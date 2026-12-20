@@ -157,7 +157,7 @@ void CheckTraits(Program& program, const PhaseUnits& units, DeclarationRecovery&
     program.deferred_copy.clear();
     for (const auto& check : bounds)
     {
-        recover(*check.unit->source, [&] { RecheckBounds(program, check); });
+        (void)RecoverNonThrowing(*check.unit->source, [&] { RecheckBounds(program, check); });
     }
     CheckInstanceArrays(program, recovery);
     for (size_t index : units.DeclarationOrder())

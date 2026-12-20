@@ -9,8 +9,6 @@
 #include <vector>
 
 #include "base/string_hash.h"
-#include "diagnostics/recovery.h"
-#include "diagnostics/stop.h"
 #include "language/lang_items.h"
 #include "model/ast.h"
 #include "model/declarations.h"
@@ -48,7 +46,8 @@ class UnitDeclarations {
   void DeclareFunctions(LexicalBinders& lexical_binders, CSymbolTable& symbols);
 
  private:
-  void DeclareName(const std::string& name, Span span, bool placeholder);
+  [[nodiscard]] SemaBailKind DeclareName(const std::string& name, Span span,
+                                         bool placeholder);
   Program& program_;
   Unit& unit_;
   DeclarationRecovery& recovery_;
@@ -62,17 +61,21 @@ void RegisterHydratedSymbols(Unit& unit, CSymbolTable& symbols) {
     const auto& f = unit.module.functions[fi];
     if (f.c_abi == Function::CAbi::Extern ||
         f.c_abi == Function::CAbi::Export) {
-      recover(source, [&] { symbols.RegisterHydratedFunction(unit, fi); });
+      (void)RecoverNonThrowing(source, [&]() -> SemaBailKind {
+        return symbols.RegisterHydratedFunction(unit, fi);
+      });
     }
   }
   for (const auto& g : unit.module.globals) {
     if (g.c_extern && !g.link_name.empty()) {
-      recover(source, [&] { symbols.RegisterGlobal(unit, g); });
+      (void)RecoverNonThrowing(source, [&]() -> SemaBailKind {
+        return symbols.RegisterGlobal(unit, g);
+      });
     }
   }
 }
-void UnitDeclarations::DeclareName(const std::string& name, Span span,
-                                   bool placeholder) {
+SemaBailKind UnitDeclarations::DeclareName(const std::string& name, Span span,
+                                           bool placeholder) {
   auto& source = *unit_.source;
   const bool reserved = Type{name}.bits() || name == "void" ||
                         name == "Result" || name == "Slice" ||
@@ -80,31 +83,38 @@ void UnitDeclarations::DeclareName(const std::string& name, Span span,
   if (!reserved) {
     auto [found, fresh] = names_.try_emplace(name, placeholder);
     if (fresh) {
-      return;
+      return SemaBailKind::kNone;
     }
     // A clash with a placeholder is a cascade of its syntax error: the
     // placeholder yields silently, a real declaration takes the name over.
     if (placeholder) {
-      throw Poisoned{};
+      return SemaBailKind::kPoisoned;
     }
     if (found->second) {
       found->second = false;
-      return;
+      return SemaBailKind::kNone;
     }
   }
-  source.fail("E0101", "duplicate or reserved declaration name '" + name + "'",
-              span);
+  return FailNonThrowing(
+      source, "E0101", "duplicate or reserved declaration name '" + name + "'",
+      span);
 }
 void UnitDeclarations::DeclareItems() {
   auto& unit = unit_;
   auto& program = program_;
   auto& source = *unit.source;
   for (const auto& import : unit.module.imports) {
-    recover(source, [&] { DeclareName(import.alias, import.span, false); });
+    (void)RecoverNonThrowing(source, [&]() -> SemaBailKind {
+      return DeclareName(import.alias, import.span, false);
+    });
   }
   for (auto& structure : unit.module.structures) {
-    recovery_.Enter(source, structure, [&] {
-      DeclareName(structure.name, structure.span, structure.placeholder);
+    recovery_.Enter(source, structure, [&]() -> SemaBailKind {
+      if (const auto bail =
+              DeclareName(structure.name, structure.span, structure.placeholder);
+          bail != SemaBailKind::kNone) {
+        return bail;
+      }
       structure.module_name = unit.module.name;
       structure.type = Type{unit.module.name + "." + structure.name};
       structure.type.traits = std::make_shared<TypeTraits>();
@@ -130,11 +140,16 @@ void UnitDeclarations::DeclareItems() {
           structure.written_fields.push_back(field.type);
         }
       }
+      return SemaBailKind::kNone;
     });
   }
   for (auto& enumeration : unit.module.enumerations) {
-    recovery_.Enter(source, enumeration, [&] {
-      DeclareName(enumeration.name, enumeration.span, enumeration.placeholder);
+    recovery_.Enter(source, enumeration, [&]() -> SemaBailKind {
+      if (const auto bail = DeclareName(enumeration.name, enumeration.span,
+                                        enumeration.placeholder);
+          bail != SemaBailKind::kNone) {
+        return bail;
+      }
       enumeration.module_name = unit.module.name;
       enumeration.type = Type{unit.module.name + '.' + enumeration.name};
       enumeration.type.traits = std::make_shared<TypeTraits>();
@@ -156,6 +171,7 @@ void UnitDeclarations::DeclareItems() {
           }
         }
       }
+      return SemaBailKind::kNone;
     });
   }
   auto& module = unit.module;
@@ -164,7 +180,9 @@ void UnitDeclarations::DeclareItems() {
   // later.
   for (auto& global : module.globals) {
     if (global.c_extern || global.is_static) {
-      recover(source, [&] { DeclareName(global.name, global.span, false); });
+      (void)RecoverNonThrowing(source, [&]() -> SemaBailKind {
+        return DeclareName(global.name, global.span, false);
+      });
     }
   }
   module.constant_index = std::make_unique<StringUnorderedMap<size_t>>();
@@ -172,36 +190,52 @@ void UnitDeclarations::DeclareItems() {
   module.constant_index->reserve(module.constants.size());
   module.alias_index->reserve(module.aliases.size());
   for (size_t i = 0; i < module.constants.size(); ++i) {
-    recovery_.Enter(source, module.constants[i], [&] {
-      DeclareName(module.constants[i].name, module.constants[i].span,
-                  module.constants[i].placeholder);
+    recovery_.Enter(source, module.constants[i], [&]() -> SemaBailKind {
+      if (const auto bail = DeclareName(module.constants[i].name,
+                                        module.constants[i].span,
+                                        module.constants[i].placeholder);
+          bail != SemaBailKind::kNone) {
+        return bail;
+      }
       (*module.constant_index)[module.constants[i].name] = i;
+      return SemaBailKind::kNone;
     });
   }
   for (size_t i = 0; i < module.aliases.size(); ++i) {
-    recovery_.Enter(source, module.aliases[i], [&] {
-      DeclareName(module.aliases[i].name, module.aliases[i].span,
-                  module.aliases[i].placeholder);
+    recovery_.Enter(source, module.aliases[i], [&]() -> SemaBailKind {
+      if (const auto bail =
+              DeclareName(module.aliases[i].name, module.aliases[i].span,
+                          module.aliases[i].placeholder);
+          bail != SemaBailKind::kNone) {
+        return bail;
+      }
       (*module.alias_index)[module.aliases[i].name] = i;
       DeclareTypeGenerics(unit, module.aliases[i].generics, false);
+      return SemaBailKind::kNone;
     });
   }
   for (auto& interface : unit.module.interfaces) {
-    recovery_.Enter(source, interface, [&] {
-      DeclareName(interface.name, interface.span, interface.placeholder);
+    recovery_.Enter(source, interface, [&]() -> SemaBailKind {
+      if (const auto bail =
+              DeclareName(interface.name, interface.span, interface.placeholder);
+          bail != SemaBailKind::kNone) {
+        return bail;
+      }
       interface.module_name = unit.module.name;
       // c2 slice 4 (D571): unbounded type parameters, substituted per impl.
       std::set<std::string> parameters;
       for (const auto& g : interface.generics) {
         if (g.const_type || !g.bounds.empty()) {
-          source.fail("E0901",
-                      "const parameters and bounds on interface parameters "
-                      "are not checked yet",
-                      g.span);
+          return FailNonThrowing(
+              source, "E0901",
+              "const parameters and bounds on interface parameters "
+              "are not checked yet",
+              g.span);
         }
         if (g.name == "Self" || !parameters.insert(g.name).second) {
-          source.fail("E0101", "duplicate type parameter '" + g.name + "'",
-                      g.span);
+          return FailNonThrowing(
+              source, "E0101", "duplicate type parameter '" + g.name + "'",
+              g.span);
         }
       }
       std::set<std::string> members;
@@ -212,29 +246,34 @@ void UnitDeclarations::DeclareItems() {
           std::set<std::string> rparams;
           for (const auto& g : r.generics) {
             if (g.const_type) {
-              source.fail("E0901",
-                          "const parameters on interface default methods are "
-                          "not checked yet",
-                          g.span);
+              return FailNonThrowing(
+                  source, "E0901",
+                  "const parameters on interface default methods are "
+                  "not checked yet",
+                  g.span);
             }
             if (g.name == "Self" || parameters.contains(g.name) ||
                 !rparams.insert(g.name).second) {
-              source.fail("E0101", "duplicate type parameter '" + g.name + "'",
-                          g.span);
+              return FailNonThrowing(
+                  source, "E0101", "duplicate type parameter '" + g.name + "'",
+                  g.span);
             }
           }
         }
         if (!members.insert(r.name).second) {
-          source.fail("E0101", "duplicate interface member '" + r.name + "'",
-                      r.span);
+          return FailNonThrowing(
+              source, "E0101", "duplicate interface member '" + r.name + "'",
+              r.span);
         }
       }
       for (const auto& a : interface.types) {
         if (!members.insert(a.name).second) {
-          source.fail("E0101", "duplicate interface member '" + a.name + "'",
-                      a.span);
+          return FailNonThrowing(
+              source, "E0101", "duplicate interface member '" + a.name + "'",
+              a.span);
         }
       }
+      return SemaBailKind::kNone;
     });
   }
 }
@@ -256,68 +295,84 @@ void UnitDeclarations::DeclareFunctions(LexicalBinders& lexical_binders,
         f.receiver_path->name.str().find('.') == std::string::npos) {
       // IS1 A6 (D701): `fn Vec3.Mul<f32>.mul` on a local type declares under
       // name + qualifier; check_conformances links it to the conformance.
-      recovery_.Enter(source, f, [&] {
+      recovery_.Enter(source, f, [&]() -> SemaBailKind {
         if (!FindWrittenInterface(program, unit, *f.conformance_qualifier)) {
-          source.fail("E0003",
-                      "'" + display_type(*f.conformance_qualifier) +
-                          "' is not an interface; a member is 'fn Type.member' "
-                          "or 'fn Type.Interface<A>.member'",
-                      f.span);
+          return FailNonThrowing(
+              source, "E0003",
+              "'" + display_type(*f.conformance_qualifier) +
+                  "' is not an interface; a member is 'fn Type.member' "
+                  "or 'fn Type.Interface<A>.member'",
+              f.span);
         }
-        DeclareName(qualified_member_name(f), f.span, f.placeholder);
+        if (const auto bail =
+                DeclareName(qualified_member_name(f), f.span, f.placeholder);
+            bail != SemaBailKind::kNone) {
+          return bail;
+        }
         AdoptOwnerGenerics(program, unit, f, &source);
         DeclareGenerics(unit, f);
+        return SemaBailKind::kNone;
       });
       continue;
     }
     if (f.receiver_path) {
-      recovery_.Enter(source, f, [&] {
+      recovery_.Enter(source, f, [&]() -> SemaBailKind {
         if (f.conformance_qualifier) {
           // IS1 A6 slice 3 (D721): no statement reads like the qualifier.
-          source.fail("E0413",
-                      "'" + qualified_member_name(f) +
-                          "' is not a requirement of a conformance of " +
-                          f.receiver_path->name.str() +
-                          " (qualifier names no conformance statement here)",
-                      f.span);
+          return FailNonThrowing(
+              source, "E0413",
+              "'" + qualified_member_name(f) +
+                  "' is not a requirement of a conformance of " +
+                  f.receiver_path->name.str() +
+                  " (qualifier names no conformance statement here)",
+              f.span);
         }
         // D707: legal only where a statement names the type (A3); with none,
         // the pre-IS1 message.
-        source.fail("E0003",
-                    "define functions inside their module; members use "
-                    "'Type.member'",
-                    f.span);
+        return FailNonThrowing(
+            source, "E0003",
+            "define functions inside their module; members use "
+            "'Type.member'",
+            f.span);
       });
       continue;
     }
-    recovery_.Enter(source, f, [&] {
-      DeclareName(f.name, f.span, f.placeholder);
+    recovery_.Enter(source, f, [&]() -> SemaBailKind {
+      if (const auto bail = DeclareName(f.name, f.span, f.placeholder);
+          bail != SemaBailKind::kNone) {
+        return bail;
+      }
       AdoptOwnerGenerics(program, unit, f, &source);
       if (f.closure && !f.generics.empty()) {
         lifted.emplace(f.name, &f);
       } else {
         DeclareGenerics(unit, f);
       }
+      return SemaBailKind::kNone;
     });
   }
   for (auto& f : unit.module.functions) {
     if (!f.conformance_statement) {
       continue;
     }
-    recovery_.Enter(source, f, [&] {
+    recovery_.Enter(source, f, [&]() -> SemaBailKind {
       // IS1 A6 slice 3: a statement's qualified member keys by its qualifier.
       const auto key =
           f.conformance_qualifier ? qualified_member_name(f) : f.name;
       if (names_.contains(key)) {
-        source.fail("E0416",
-                    "method '" + key +
-                        "' is already defined for this type (inherent or by "
-                        "another conformance); interfaces sharing a method "
-                        "name need "
-                        "distinct methods or an adapter type",
-                    f.span);
+        return FailNonThrowing(
+            source, "E0416",
+            "method '" + key +
+                "' is already defined for this type (inherent or by "
+                "another conformance); interfaces sharing a method "
+                "name need "
+                "distinct methods or an adapter type",
+            f.span);
       }
-      DeclareName(key, f.span, f.placeholder);
+      if (const auto bail = DeclareName(key, f.span, f.placeholder);
+          bail != SemaBailKind::kNone) {
+        return bail;
+      }
       RefuseMemberGenerics(source, f.generics, "conformance methods");
       // D479: a method of a statement for Holder takes Holder's params like `fn
       // Holder.m`.
@@ -325,6 +380,7 @@ void UnitDeclarations::DeclareFunctions(LexicalBinders& lexical_binders,
       if (f.owner_generics) {
         DeclareGenerics(unit, f);
       }
+      return SemaBailKind::kNone;
     });
   }
   if (!lifted.empty()) {
@@ -370,15 +426,20 @@ void UnitDeclarations::DeclareFunctions(LexicalBinders& lexical_binders,
     if (f.c_abi == Function::CAbi::Local) {
       // H6.1: the body form is an Agni fn (mangled below); only its convention
       // is foreign, so it takes no C symbol and no generics yet (H9.3d thunks).
-      recovery_.Check(source, f, [&] { CSymbolTable::CheckLocalAbi(unit, f); });
+      recovery_.Check(source, f, [&]() -> SemaBailKind {
+        return CSymbolTable::CheckLocalAbi(unit, f);
+      });
     } else if (f.c_abi == Function::CAbi::Export && !f.generics.empty()) {
-      recovery_.Check(source, f,
-                      [&] { CSymbolTable::CheckGenericExport(unit, f); });
+      recovery_.Check(source, f, [&]() -> SemaBailKind {
+        return CSymbolTable::CheckGenericExport(unit, f);
+      });
     } else if (f.c_abi != Function::CAbi::None) {
       // R6a.1 (spec 14): the declared name is the linker name, unprefixed;
       // R6a.8: `@link::name("sym")` names it instead.
       f.link_name = CSymbolTable::LinkName(f.annotations, f.name);
-      recovery_.Check(source, f, [&] { symbols.RegisterFunction(unit, f); });
+      recovery_.Check(source, f, [&]() -> SemaBailKind {
+        return symbols.RegisterFunction(unit, f);
+      });
       continue;
     }
     f.link_name = "crux_fn_" + unit.module.name + '$' +

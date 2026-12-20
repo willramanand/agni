@@ -45,7 +45,7 @@ void ResolveInterfaceSignatures(Program& program, const PhaseUnits& units, Decla
         {
             auto& interface = unit->module.interfaces[iface_idx];
             recovery.Check(*unit->source, interface,
-                           [&]
+                           [&]() -> SemaBailKind
                            {
                                const DeprecatedSuppressGuard iface_dep(
                                    FindDeprecation(interface.annotations).has_value());
@@ -55,18 +55,42 @@ void ResolveInterfaceSignatures(Program& program, const PhaseUnits& units, Decla
                                    {
                                        for (const auto& parameter : r.parameters)
                                        {
-                                           requirements.Resolve(*unit, interface, parameter.type, parameter.span);
+                                           if (const auto bail = requirements.ResolveNonThrowing(
+                                                   *unit, interface, parameter.type, parameter.span);
+                                               bail != SemaBailKind::kNone)
+                                           {
+                                               return bail;
+                                           }
                                        }
-                                       ValidateCallerParameters(program, *unit->source, r.parameters, false);
-                                       requirements.Resolve(*unit, interface, r.result, r.span);
+                                       if (const auto bail =
+                                               ValidateCallerParameters(program, *unit->source, r.parameters, false);
+                                           bail != SemaBailKind::kNone)
+                                       {
+                                           return bail;
+                                       }
+                                       if (const auto bail =
+                                               requirements.ResolveNonThrowing(*unit, interface, r.result, r.span);
+                                           bail != SemaBailKind::kNone)
+                                       {
+                                           return bail;
+                                       }
                                        if (!r.body)
                                        {
-                                           CheckRequirementSources(*unit->source, interface, r, requirements.Parts());
+                                           if (const auto bail = CheckRequirementSources(*unit->source, interface, r,
+                                                                                         requirements.Parts());
+                                               bail != SemaBailKind::kNone)
+                                           {
+                                               return bail;
+                                           }
                                        }
                                    }
                                    if (!r.body || r.generics.empty())
                                    {
-                                       CheckLendingRequirement(*unit->source, interface, r);
+                                       if (const auto bail = CheckLendingRequirement(*unit->source, interface, r);
+                                           bail != SemaBailKind::kNone)
+                                       {
+                                           return bail;
+                                       }
                                    }
                                }
                                for (const auto& a : interface.types)
@@ -74,6 +98,7 @@ void ResolveInterfaceSignatures(Program& program, const PhaseUnits& units, Decla
                                    AssociatedTypeBound(program, *unit,
                                                        a); // R4-2: bounds resolve, used or not
                                }
+                               return SemaBailKind::kNone;
                            });
             if (interface.poisoned)
             {

@@ -312,7 +312,11 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                     {
                         return bail;
                     }
-                    CheckLendingImplementation(source, *c.m_Interface, *r, f);
+                    if (const auto bail = CheckLendingImplementation(source, *c.m_Interface, *r, f);
+                        bail != SemaBailKind::kNone)
+                    {
+                        return bail;
+                    }
                     SemaBailKind match_bail = SemaBailKind::kNone;
                     bool same = m_Requirements.MatchesNonThrowing(*r, f, c, match_bail);
                     if (match_bail != SemaBailKind::kNone)
@@ -937,7 +941,12 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                     {
                         return bail;
                     }
-                    CheckLendingImplementation(source, *entry.m_Bindings.m_Interface, r, *f);
+                    if (const auto bail =
+                            CheckLendingImplementation(source, *entry.m_Bindings.m_Interface, r, *f);
+                        bail != SemaBailKind::kNone)
+                    {
+                        return bail;
+                    }
                     SemaBailKind match_bail = SemaBailKind::kNone;
                     const bool matched = m_Requirements.MatchesNonThrowing(r, *f, entry.m_Bindings, match_bail);
                     if (match_bail != SemaBailKind::kNone)

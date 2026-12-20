@@ -140,21 +140,28 @@ EffectCaptureScope::~EffectCaptureScope() {
             if (!f.destructor_target.empty() || (f.poisoned && !f.placeholder)) {
                 continue;
             }
-            if (!recover(s, [&] {
-                    // A real function takes a placeholder's name over (D227).
-                    // IS1 A6: a qualified member keys by name + qualifier.
-                    const auto key = f.conformance_qualifier ? qualified_member_name(f) : f.name;
-                    if (const auto found = functions.find(key);
-                        found != functions.end() && !found->second->placeholder) {
-                        s.fail("E0101", "duplicate function '" + key + "'", f.span);
-                    }
-                    // D670: `static_assert` names the assertion in both forms (spec section 13).
-                    if (f.name == "static_assert") {
-                        s.fail("E0101", "'static_assert' is reserved for static assertions",
-                               f.span);
-                    }
-                    functions[key] = &f;
-                })) {
+            recover_nonthrowing(s, [&] {
+                // A real function takes a placeholder's name over (D227).
+                // IS1 A6: a qualified member keys by name + qualifier.
+                const auto key = f.conformance_qualifier ? qualified_member_name(f) : f.name;
+                if (const auto found = functions.find(key);
+                    found != functions.end() && !found->second->placeholder) {
+                    fail_nonthrowing(s, "E0101", "duplicate function '" + key + "'", f.span);
+                    return;
+                }
+                // D670: `static_assert` names the assertion in both forms (spec section 13).
+                if (f.name == "static_assert") {
+                    fail_nonthrowing(s, "E0101", "'static_assert' is reserved for static assertions",
+                                     f.span);
+                    return;
+                }
+                functions[key] = &f;
+            });
+            if (aborted()) {
+                f.poisoned = true;
+                break;
+            }
+            if (!functions.contains(f.conformance_qualifier ? qualified_member_name(f) : f.name)) {
                 f.poisoned = true;
             }
         }
@@ -184,7 +191,9 @@ class Phases {
     std::vector<std::unique_ptr<Checker>> checkers;
     DeclarationRecovery recovery_;
     CSymbolTable c_symbols;
+    bool aborted_ = false;
   public:
+    bool aborted() const noexcept { return aborted_ || recovery_.stopped(); }
     void propagate() { recovery_.Propagate(program); }
     Phases(Program& program, bool executable, CheckScope scope, SemanticOptions options,
            const PassReport* report)
@@ -206,7 +215,15 @@ class Phases {
             auto& unit = *program.units[index];
             checkers[index] = std::make_unique<Checker>(program, unit, options_, report_);
             checkers[index]->register_functions();
+            if (checkers[index]->aborted()) {
+                aborted_ = true;
+                return;
+            }
             checkers[index]->constants();
+            if (checkers[index]->aborted()) {
+                aborted_ = true;
+                return;
+            }
         }
     }
     // D671: const items holding a layout query, once struct fields and instances resolve.
@@ -260,13 +277,14 @@ class Phases {
                 for (const auto& f : unit.module.functions) {
                     if (f.panic_hook) {
                         if (seen_panic_hook) {
-                            unit.source->fail("E0810",
-                                              "only one @runtime::panic function is allowed per "
-                                              "program",
-                                              f.span);
-                        } else {
-                            seen_panic_hook = &f;
+                            (void)FailNonThrowing(
+                                *unit.source, "E0810",
+                                "only one @runtime::panic function is allowed per program",
+                                f.span);
+                            aborted_ = true;
+                            return;
                         }
+                        seen_panic_hook = &f;
                     }
                 }
             }
@@ -355,6 +373,8 @@ void run_phases(Program& program, bool executable, CheckScope scope,
             program.root_rechecking = false;
         }
     } spent{program, false, root_only};
+    bool stopped = false;
+    // Wave R6e: remove catch once inner sema stops throwing
     try {
         // P2 a0: --timings splits resolve_and_typecheck per phase (no-op without a report).
         const auto* progress = report ? report->m_Progress : nullptr;
@@ -374,36 +394,61 @@ void run_phases(Program& program, bool executable, CheckScope scope,
         timed("prepare", [&] { phases.prepare(); });
         spent.counting = true;
         timed("declare", [&] { phases.declare(); });
-        timed("constants", [&] { phases.constants(); });
-        timed("signatures", [&] { phases.signatures(); });
-        timed("layout_constants", [&] { phases.layout_constants(); });
-        timed("layouts", [&] { phases.layouts(); });
-        timed("propagate", [&] { phases.propagate(); });
-        timed("traits", [&] { phases.traits(); });
-        timed("annotations_declare", [&] { phases.annotations_declare(); });
-        std::expected<void, SummaryStale> bodies_res;
-        timed("bodies", [&] {
-            BodyCheckRunStats local;
-            bodies_res = phases.bodies(check_scope, stats ? *stats : local);
-        });
-        if (!bodies_res) {
-            return;
+        stopped = phases.aborted();
+        if (!stopped) {
+            timed("constants", [&] { phases.constants(); });
+            stopped = phases.aborted();
         }
-        if (const auto collected = collect_consumed_surfaces(program); !collected) {
-            std::fprintf(stderr, "internal error: %s\n", collected.error().c_str());
-            std::fflush(stderr);
-            std::abort();
+        if (!stopped) {
+            timed("signatures", [&] { phases.signatures(); });
+            stopped = phases.aborted();
         }
-        program.phases_complete = true;
+        if (!stopped) {
+            timed("layout_constants", [&] { phases.layout_constants(); });
+            stopped = phases.aborted();
+        }
+        if (!stopped) {
+            timed("layouts", [&] { phases.layouts(); });
+            stopped = phases.aborted();
+        }
+        if (!stopped) {
+            timed("propagate", [&] { phases.propagate(); });
+            stopped = phases.aborted();
+        }
+        if (!stopped) {
+            timed("traits", [&] { phases.traits(); });
+            stopped = phases.aborted();
+        }
+        if (!stopped) {
+            timed("annotations_declare", [&] { phases.annotations_declare(); });
+            stopped = phases.aborted();
+        }
+        if (!stopped) {
+            std::expected<void, SummaryStale> bodies_res;
+            timed("bodies", [&] {
+                BodyCheckRunStats local;
+                bodies_res = phases.bodies(check_scope, stats ? *stats : local);
+            });
+            if (!bodies_res) {
+                return;
+            }
+            if (const auto collected = collect_consumed_surfaces(program); !collected) {
+                std::fprintf(stderr, "internal error: %s\n", collected.error().c_str());
+                std::fflush(stderr);
+                std::abort();
+            }
+            program.phases_complete = true;
+        }
     } catch (const Stop&) {
-        merge_diagnostics(root, root_start, starts);
-        spell_item_paths(program, root, root_start);
-        throw;
+        stopped = true;
     }
     merge_diagnostics(root, root_start, starts);
     spell_item_paths(program, root, root_start);
-    if (root.diagnostics.size() > root_start) {
+    if (stopped || root.diagnostics.size() > root_start) {
+#if defined(__cpp_exceptions)
+        // Wave R6e: remove once callers migrate to non-throwing check()
         throw Stop{};
+#endif
     }
 }
 } // namespace
@@ -425,6 +470,7 @@ void recheck_root(Program& program, bool executable, bool& needs_full, const Pas
                             [](const auto& shape) { return shape->reclaim; });
     };
     const bool forgot = std::exchange(program.instances_forgotten, false);
+    // Wave R6e: remove catch once run_phases and callers migrate to non-throwing
     try {
         run_phases(program, executable, CheckScope::kRootOnly, nullptr, report);
     } catch (const Stop&) {
@@ -486,6 +532,7 @@ auto CheckDirtyBodies(Program& program, StagedBodies& edits,
     std::vector<std::unique_ptr<Checker>> dirty_checkers;
     dirty_checkers.reserve(orderedDirty.size());
     const auto options = ReadSemanticOptions(program.body_summaries != nullptr);
+    // Wave R6e: remove catch once inner sema stops throwing
     try {
         for (const size_t u : orderedDirty) {
             auto& unit = *program.units[u];
@@ -496,11 +543,17 @@ auto CheckDirtyBodies(Program& program, StagedBodies& edits,
             const auto& repl = parsed_dirty.replaceable_fns;
             for (const size_t fi : repl) {
                 checker->check_plain_body(unit.module.functions[fi]);
+                if (checker->aborted()) {
+                    return BodyCheckStatus::Stopped;
+                }
             }
             dirty_checkers.push_back(std::move(checker));
         }
         for (const auto& checker : dirty_checkers) {
             checker->check_void_calls();
+            if (checker->aborted()) {
+                return BodyCheckStatus::Stopped;
+            }
         }
         std::vector<std::span<const ConcreteGenericCall>> dirty_calls;
         dirty_calls.reserve(dirty_checkers.size());
@@ -566,35 +619,39 @@ void insert_receiver_view_entry(std::vector<ReceiverViewEntry>& entries, Receive
     entries = std::move(kept);
 }
 } // namespace
-void resolve_receiver_view(Source& source, const Program& program, Function& f) {
+namespace {
+SemaBailKind resolve_receiver_view_nonthrowing(Source& source, const Program& program, Function& f) {
     f.exported_receiver_view = {};
     if (!f.receiver_view_written) {
-        return;
+        return SemaBailKind::kNone;
     }
     if (f.c_abi == Function::CAbi::Extern || !f.destructor_target.empty() || f.async_function ||
         f.closure) {
-        source.fail("E0102", "this function kind cannot declare a field-scoped receiver view",
-                    f.receiver_view_span);
+        return FailNonThrowing(source, "E0102",
+                               "this function kind cannot declare a field-scoped receiver view",
+                               f.receiver_view_span);
     }
     if (!f.receiver || f.parameters.empty() || !f.parameters[0].type.reference() ||
         !f.parameters[0].type.element) {
-        source.fail("E0201",
-                    "a field-scoped receiver view `.{..}` requires a method with `self: &T` or "
-                    "`self: &mut T`",
-                    f.receiver_view_span);
+        return FailNonThrowing(
+            source, "E0201",
+            "a field-scoped receiver view `.{..}` requires a method with `self: &T` or "
+            "`self: &mut T`",
+            f.receiver_view_span);
     }
     const Structure* root_struct = receiver_view_struct(program, *f.parameters[0].type.element);
     if (!root_struct) {
-        source.fail("E0102", "a field-scoped receiver view `.{..}` requires a struct receiver",
-                    f.receiver_view_span);
+        return FailNonThrowing(source, "E0102",
+                               "a field-scoped receiver view `.{..}` requires a struct receiver",
+                               f.receiver_view_span);
     }
     if (root_struct->c_union || root_struct->c_opaque || root_struct->c_enum ||
         root_struct->ref_struct) {
-        source.fail("E0102",
-                    root_struct->ref_struct
-                        ? "a field-scoped receiver view is not supported on a `ref struct`"
-                        : "cannot scope fields on a union or opaque type",
-                    f.receiver_view_span);
+        return FailNonThrowing(source, "E0102",
+                               root_struct->ref_struct
+                                   ? "a field-scoped receiver view is not supported on a `ref struct`"
+                                   : "cannot scope fields on a union or opaque type",
+                               f.receiver_view_span);
     }
     const bool shared_self = f.parameters[0].type.form == Type::SharedReference;
     ReceiverView resolved;
@@ -603,8 +660,8 @@ void resolve_receiver_view(Source& source, const Program& program, Function& f) 
         const size_t colon = raw.find(':');
         const bool excl = colon != std::string::npos && raw.substr(0, colon) == "mut";
         if (shared_self && excl) {
-            source.fail(
-                "E0201",
+            return FailNonThrowing(
+                source, "E0201",
                 "cannot request exclusive field access in a shared '&T.{...}' receiver view",
                 f.receiver_view_span);
         }
@@ -629,16 +686,18 @@ void resolve_receiver_view(Source& source, const Program& program, Function& f) 
                 }
             }
             if (!found_field) {
-                source.fail("E0100", "type '" + current->name + "' has no field '" + seg + "'",
-                            f.receiver_view_span);
+                return FailNonThrowing(source, "E0100",
+                                       "type '" + current->name + "' has no field '" + seg + "'",
+                                       f.receiver_view_span);
             }
             entry.field_names.push_back(seg);
             entry.field_indices.push_back(found_idx);
             if (!last) {
                 const Structure* next = receiver_view_struct(program, found_field->type);
                 if (!next || next->c_union || next->c_opaque) {
-                    source.fail("E0102", "cannot traverse field '" + seg + "' in a receiver view",
-                                f.receiver_view_span);
+                    return FailNonThrowing(source, "E0102",
+                                           "cannot traverse field '" + seg + "' in a receiver view",
+                                           f.receiver_view_span);
                 }
                 current = next;
                 pos = dot + 1;
@@ -649,6 +708,16 @@ void resolve_receiver_view(Source& source, const Program& program, Function& f) 
         insert_receiver_view_entry(resolved.entries, std::move(entry));
     }
     f.exported_receiver_view = std::move(resolved);
+    return SemaBailKind::kNone;
+}
+} // namespace
+void resolve_receiver_view(Source& source, const Program& program, Function& f) {
+    if (resolve_receiver_view_nonthrowing(source, program, f) != SemaBailKind::kNone) {
+#if defined(__cpp_exceptions)
+        // Wave R6e: remove once partition/* and ResultBorrows migrate
+        throw Stop{};
+#endif
+    }
 }
 std::string format_receiver_view(const Program& program, const Function& f,
                                  const ReceiverView& view) {
@@ -726,6 +795,7 @@ std::optional<SymbolReference> resolve_type_reference(Program& program, size_t u
         }
     } restore{program, program.alias_result_positions, program.root_result_positions};
     program.navigating = true;
+    // Wave R6e: remove catch once ResolveType stops throwing
     try {
         // A name that spells a type alias navigates to the alias, not through it to its target
         // (R3b.4). Only an alias checking resolved: this never resolves one (see above).

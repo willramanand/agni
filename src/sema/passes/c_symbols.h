@@ -6,6 +6,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "sema/passes/declaration_recovery.h"
 #include "source/span.h"
 
 namespace crux {
@@ -22,11 +23,15 @@ class CSymbolTable {
  public:
   static std::string LinkName(const std::vector<BuiltinAnnotation>& annotations,
                               const std::string& name);
-  static void CheckLocalAbi(Unit& unit, const Function& function);
-  static void CheckGenericExport(Unit& unit, const Function& function);
-  void RegisterFunction(Unit& unit, const Function& function);
-  void RegisterHydratedFunction(Unit& unit, size_t index);
-  void RegisterGlobal(Unit& unit, const GlobalDeclaration& global);
+  [[nodiscard]] static SemaBailKind CheckLocalAbi(Unit& unit,
+                                                  const Function& function);
+  [[nodiscard]] static SemaBailKind CheckGenericExport(
+      Unit& unit, const Function& function);
+  [[nodiscard]] SemaBailKind RegisterFunction(Unit& unit,
+                                              const Function& function);
+  [[nodiscard]] SemaBailKind RegisterHydratedFunction(Unit& unit, size_t index);
+  [[nodiscard]] SemaBailKind RegisterGlobal(Unit& unit,
+                                            const GlobalDeclaration& global);
   void CheckSignatures() const;
 
  private:
@@ -40,9 +45,10 @@ class CSymbolTable {
     size_t function;
     Symbol first;
   };
-  void Register(Unit& unit, const std::string& name, Span span, bool plain,
-                const std::string& what, bool imported, size_t function,
-                const std::vector<BuiltinAnnotation>& annotations);
+  [[nodiscard]] SemaBailKind Register(
+      Unit& unit, const std::string& name, Span span, bool plain,
+      const std::string& what, bool imported, size_t function,
+      const std::vector<BuiltinAnnotation>& annotations);
 
   std::unordered_map<std::string, Symbol> symbols_;
   std::vector<Twin> twins_;

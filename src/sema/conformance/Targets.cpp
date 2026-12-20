@@ -334,38 +334,10 @@ auto ResolveConformanceTarget(Program& program, Unit& unit, const Type& written,
     auto res = ResolveConformanceTargetNonThrowing(program, unit, written, writtenSpan);
     if (!res)
     {
+        // Wave R6e: remove once tests/sema/RequirementsTests.cpp uses non-throwing API
         ThrowBail(res.error());
     }
     return std::move(*res);
-}
-auto ResolveStatementTarget(Program& program, Unit& unit, const StatementRecord& impl) -> Type
-{
-    auto res = ResolveStatementTargetNonThrowing(program, unit, impl);
-    if (!res)
-    {
-        ThrowBail(res.error());
-    }
-    return std::move(*res);
-}
-auto ResolveStatementMethodType(Program& program, Unit& unit, Function& f, const std::string& method)
-    -> std::optional<Type>
-{
-    auto res = ResolveStatementMethodTypeNonThrowing(program, unit, f, method);
-    if (!res)
-    {
-        ThrowBail(res.error());
-    }
-    return std::move(*res);
-}
-auto RegisterStatementMethod(Program& program, Unit& unit, Function& f, const std::string& owner,
-                             const std::string& method) -> Structure*
-{
-    auto res = RegisterStatementMethodNonThrowing(program, unit, f, owner, method);
-    if (!res)
-    {
-        ThrowBail(res.error());
-    }
-    return *res;
 }
 
 } // namespace crux

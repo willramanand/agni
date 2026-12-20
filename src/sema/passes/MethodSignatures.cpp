@@ -26,7 +26,7 @@
 namespace crux
 {
 
-void ResolveDestructor(Program& program, Unit& unit, Function& f)
+auto ResolveDestructor(Program& program, Unit& unit, Function& f) -> SemaBailKind
 {
     const auto key = unit.module.name + '.' + f.destructor_target;
     auto found = program.structures->find(key);
@@ -41,10 +41,10 @@ void ResolveDestructor(Program& program, Unit& unit, Function& f)
     }
     if (f.destructor_target.find('.') != std::string::npos || (found == program.structures->end() && !enumeration))
     {
-        unit.source->fail("E0111",
-                          "destructors must name a struct or enum in their "
-                          "defining module",
-                          f.span);
+        return FailNonThrowing(*unit.source, "E0111",
+                               "destructors must name a struct or enum in their "
+                               "defining module",
+                               f.span);
     }
     const auto& type = enumeration ? enumeration->type : found->second->type;
     // c5 slice 5: a generic struct's destructor takes the parametric
@@ -87,14 +87,15 @@ void ResolveDestructor(Program& program, Unit& unit, Function& f)
     if (f.parameters.size() != 1 || f.parameters[0].name != "self" || f.parameters[0].mutable_binding ||
         f.parameters[0].type.form != Type::MutableReference || !receiver_matches(*f.parameters[0].type.element))
     {
-        unit.source->fail("E0102", "a destructor requires exactly self: &mut " + f.destructor_target, f.span);
+        return FailNonThrowing(*unit.source, "E0102",
+                               "a destructor requires exactly self: &mut " + f.destructor_target, f.span);
     }
     if (enumeration)
     {
         if (enumeration->has_backing_int())
         {
-            unit.source->fail("E0102", "integer-backed enum '" + enumeration->name + "' cannot have a destructor",
-                              f.span);
+            return FailNonThrowing(*unit.source, "E0102",
+                                   "integer-backed enum '" + enumeration->name + "' cannot have a destructor", f.span);
         }
         enumeration->destructor = &f;
     }
@@ -102,17 +103,18 @@ void ResolveDestructor(Program& program, Unit& unit, Function& f)
     {
         if (found->second->c_layout)
         {
-            unit.source->fail("E0609",
-                              std::string(found->second->c_union ? "a c union" : "a c struct") +
-                                  " has no custom destructor (C "
-                                  "frees it as plain bytes)",
-                              f.span);
+            return FailNonThrowing(*unit.source, "E0609",
+                                   std::string(found->second->c_union ? "a c union" : "a c struct") +
+                                       " has no custom destructor (C "
+                                       "frees it as plain bytes)",
+                                   f.span);
         }
         found->second->destructor = &f;
     }
     type.traits->destructor = true;
+    return SemaBailKind::kNone;
 }
-void ResolveMethod(Program& program, Unit& unit, Function& f)
+auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
 {
     auto dot = f.conformance_statement ? f.name.rfind('.') : f.name.find('.');
     if (dot != std::string::npos && !f.default_body_template)
@@ -146,7 +148,7 @@ void ResolveMethod(Program& program, Unit& unit, Function& f)
                            "function `fn ";
                 message += method;
                 message += "(..)` instead";
-                unit.source->fail("E0415", message, f.span);
+                return FailNonThrowing(*unit.source, "E0415", message, f.span);
             }
             // The receiver is `self`'s type (references stripped): `T[]` for a
             // view owner, the scalar itself otherwise.
@@ -171,7 +173,7 @@ void ResolveMethod(Program& program, Unit& unit, Function& f)
                                       "built-in ";
                 message += owner;
                 message += ')';
-                unit.source->fail("E0102", message, f.span);
+                return FailNonThrowing(*unit.source, "E0102", message, f.span);
             }
             static const std::set<std::string> view_builtins{"len", "slice", "as_ptr", "as_mut_ptr"};
             if (sealed == SealedOwner::kView && view_builtins.contains(method))
@@ -181,7 +183,7 @@ void ResolveMethod(Program& program, Unit& unit, Function& f)
                 message += "' is a built-in method of ";
                 message += owner;
                 message += " and cannot be redefined";
-                unit.source->fail("E0101", message, f.span);
+                return FailNonThrowing(*unit.source, "E0101", message, f.span);
             }
             f.method_type = receiver;
             f.sealed_builtin = true;
@@ -196,13 +198,23 @@ void ResolveMethod(Program& program, Unit& unit, Function& f)
         }
         else if (f.conformance_statement)
         {
-            if (auto target = ResolveStatementMethodType(program, unit, f, method))
+            auto target = ResolveStatementMethodTypeNonThrowing(program, unit, f, method);
+            if (!target)
             {
-                f.method_type = *target;
+                return target.error();
+            }
+            if (*target)
+            {
+                f.method_type = **target;
             }
             else
             {
-                structure = RegisterStatementMethod(program, unit, f, owner, method);
+                auto reg = RegisterStatementMethodNonThrowing(program, unit, f, owner, method);
+                if (!reg)
+                {
+                    return reg.error();
+                }
+                structure = *reg;
             }
         }
         else if (method.find('.') != std::string::npos || (!structure && !enumeration))
@@ -211,12 +223,14 @@ void ResolveMethod(Program& program, Unit& unit, Function& f)
             {
                 // IS1 A6 slice 3 (D721): no statement of the target reads
                 // like the qualifier.
-                unit.source->fail("E0413",
-                                  "'" + qualified_member_name(f) + "' is not a requirement of a conformance of " +
-                                      owner + " (qualifier names no conformance statement here)",
-                                  f.span);
+                return FailNonThrowing(*unit.source, "E0413",
+                                       "'" + qualified_member_name(f) +
+                                           "' is not a requirement of a conformance of " + owner +
+                                           " (qualifier names no conformance statement here)",
+                                       f.span);
             }
-            unit.source->fail("E0111", "methods must be defined on a type in its defining module", f.span);
+            return FailNonThrowing(*unit.source, "E0111",
+                                   "methods must be defined on a type in its defining module", f.span);
         }
         if (!f.method_type)
         {
@@ -237,7 +251,7 @@ void ResolveMethod(Program& program, Unit& unit, Function& f)
             {
                 if (field.name == method)
                 {
-                    unit.source->fail("E0101", "field and method names cannot collide", f.span);
+                    return FailNonThrowing(*unit.source, "E0101", "field and method names cannot collide", f.span);
                 }
             }
         }
@@ -251,7 +265,8 @@ void ResolveMethod(Program& program, Unit& unit, Function& f)
             }
             if (type != *f.method_type)
             {
-                unit.source->fail("E0102", "self must be the defining type or a reference to it", f.parameters[0].span);
+                return FailNonThrowing(*unit.source, "E0102", "self must be the defining type or a reference to it",
+                                       f.parameters[0].span);
             }
             // A by-value method can end a declared linear root or one
             // inherited from a linear argument. Field duties remain.
@@ -280,6 +295,7 @@ void ResolveMethod(Program& program, Unit& unit, Function& f)
             }
         }
     }
+    return SemaBailKind::kNone;
 }
 
 } // namespace crux

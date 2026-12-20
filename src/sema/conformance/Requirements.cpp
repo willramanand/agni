@@ -178,7 +178,7 @@ void RequirementMatcher::Resolve(Unit& unit, const Interface& interface, const T
     if (ResolveNonThrowing(unit, interface, t, span) != SemaBailKind::kNone)
     {
 #if defined(__cpp_exceptions)
-        // Commit 2 bridge for InterfaceSignatures.cpp (removed in Commit 3).
+        // Wave R6e: remove once tests/sema/RequirementsTests.cpp uses ResolveNonThrowing
         throw Stop{};
 #endif
     }

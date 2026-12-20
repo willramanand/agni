@@ -108,7 +108,8 @@ void RejectExplicitOwnerArgs(Program& program, Unit& unit) {
       message = "`" + written.owner + "` takes no parameters here; write `" +
                 written.suggestion + '`';
     }
-    unit.source->fail("E0419", message, written.span);
+    (void)FailNonThrowing(*unit.source, "E0419", message, written.span);
+    return;
   }
 }
 void BindConformanceStatements(Program& program, Unit& unit,
@@ -134,18 +135,19 @@ void BindConformanceStatements(Program& program, Unit& unit,
       made.emplace_back(target, *decl.statement_record);
       continue;
     }
-    recovery.Check(source, decl, [&] {
+    recovery.Check(source, decl, [&]() -> SemaBailKind {
       const std::string path = decl.interface_type.name;
       if (decl.negated || IsMarkerOverride(unit, decl)) {
-        return;  // H4.1 / LC3 / LC6: capability override or opt-out
+        return SemaBailKind::kNone;  // H4.1 / LC3 / LC6: capability override or opt-out
       }
       if (path == "Plain" &&
           !FindWrittenInterface(program, unit, decl.interface_type)) {
         // D575: the same refusal as the list form, before placement rules.
-        source.fail("E0832",
-                    "'Plain' is inferred from the type's layout and cannot be "
-                    "implemented",
-                    decl.interface_span);
+        return FailNonThrowing(
+            source, "E0832",
+            "'Plain' is inferred from the type's layout and cannot be "
+            "implemented",
+            decl.interface_span);
       }
       // is1-a7 review: hints print the interface with its args (`Mul<f32>`).
       const std::string written = qualifier_text(decl.interface_type);
@@ -183,7 +185,7 @@ void BindConformanceStatements(Program& program, Unit& unit,
         message += " in its own module; list it on the declaration: `";
         message += list_form(target);
         message += '`';
-        source.fail("E0415", message, decl.span);
+        return FailNonThrowing(source, "E0415", message, decl.span);
       }
       if (decl.target.form == Type::Named && decl.target.args) {
         // D725: a conformance covers every instance of a generic type (spec 11,
@@ -217,11 +219,11 @@ void BindConformanceStatements(Program& program, Unit& unit,
           message += ";`";
         }
         message += " (conditional conformance is a later addition)";
-        source.fail("E0102", message, decl.target_span);
+        return FailNonThrowing(source, "E0102", message, decl.target_span);
       }
       if (decl.target.form != Type::Named) {
-        source.fail(
-            "E0901",
+        return FailNonThrowing(
+            source, "E0901",
             "a conformance statement for a compound type is not implemented; "
             "name a primitive, struct or enum",
             decl.target_span);
@@ -238,6 +240,7 @@ void BindConformanceStatements(Program& program, Unit& unit,
       decl.statement_record = module.statement_records.size();
       module.statement_records.push_back(std::move(impl));
       made.emplace_back(target, *decl.statement_record);
+      return SemaBailKind::kNone;
     });
     if (decl.poisoned) {
       failed.insert(target);
@@ -344,12 +347,13 @@ void BindConformanceStatements(Program& program, Unit& unit,
     std::erase_if(owners,
                   [&](size_t i) { return claimed.contains({i, method}); });
     if (before && owners.empty()) {
-      recovery.Enter(source, f, [&] {
-        source.fail("E0416",
-                    "method '" + f.name +
-                        "' is already met by a qualified member of the same "
-                        "conformance; keep one",
-                    f.span);
+      recovery.Enter(source, f, [&]() -> SemaBailKind {
+        return FailNonThrowing(
+            source, "E0416",
+            "method '" + f.name +
+                "' is already met by a qualified member of the same "
+                "conformance; keep one",
+            f.span);
       });
       continue;
     }

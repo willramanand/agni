@@ -90,7 +90,7 @@ void CheckLayouts(Program& program, const PhaseUnits& phase_units,
     auto& source = *(made->instance_of ? made->instance_of->generic_unit
                                        : made->generic_unit)
                         ->source;
-    recover(source, [&] {
+    (void)RecoverNonThrowing(source, [&] {
       active.clear();
       MeasureLayout(program, worker, active, made->type, source, made->span);
     });
@@ -108,7 +108,7 @@ void CheckLayouts(Program& program, const PhaseUnits& phase_units,
 void CheckResultLayouts(Program& program, Unit& unit, WorkerLayouts* worker) {
   std::set<std::string> active;
   for (const auto& shape : program.result_shapes) {
-    recover(*unit.source, [&] {
+    (void)RecoverNonThrowing(*unit.source, [&] {
       active.clear();
       if (shape->module_name == unit.module.name) {
         MeasureLayout(program, worker, active, shape->type, *unit.source,

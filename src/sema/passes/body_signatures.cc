@@ -90,43 +90,55 @@ void CheckBodySignatures(Program& program, Unit& unit,
       }
     });
   }
-  const auto check_result = [&](const Function& f) {
+  const auto check_result = [&](const Function& f) -> SemaBailKind {
     if (f.result.form == Type::SharedReference &&
         f.result.element->form == Type::Named &&
         f.result.element->ref_struct() &&
         f.result.element->contains_mutable_borrow()) {
-      diagnostic_rules::fail(
+      auto d = diagnostic_rules::error(
           *unit.source, diagnostic_rules::mutable_carrier, f.span,
           "a returned shared reference to a ref struct or ref "
           "enum cannot carry mutable borrows yet",
           "declare-result",
           "The checker cannot preserve exclusive access through a shared "
-          "result. Return a shared view of just the data the caller needs.",
-          {},
-          {{"contract", diagnostic_rules::signature(f),
-            "the referenced result type contains a mutable borrow"}});
+          "result. Return a shared view of just the data the caller needs.");
+      const Span sig = diagnostic_rules::signature(f);
+      if (sig.start < sig.end && sig.end <= unit.source->text.size()) {
+        d.facts->origin.push_back(
+            {"contract", unit.source->locate(sig),
+             "the referenced result type contains a mutable borrow"});
+      }
+      return RecordStop(*unit.source, std::move(d));
     }
     ChargeNominalResults(program, *unit.source, f.result, f.span);
+    return SemaBailKind::kNone;
   };
   for (auto& function : unit.module.functions) {
-    recovery.Check(*unit.source, function, [&] {
-      check_result(function);
+    recovery.Check(*unit.source, function, [&]() -> SemaBailKind {
+      if (const auto bail = check_result(function);
+          bail != SemaBailKind::kNone) {
+        return bail;
+      }
       for (const auto& parameter : function.parameters) {
         ChargeNominalResults(program, *unit.source, parameter.type,
                              parameter.span);
       }
+      return SemaBailKind::kNone;
     });
   }
   for (auto& fp : unit.module.synthesized_methods) {
     if (!fp->default_body_template) {
       continue;
     }
-    recovery.Check(*unit.source, *fp, [&] {
-      check_result(*fp);
+    recovery.Check(*unit.source, *fp, [&]() -> SemaBailKind {
+      if (const auto bail = check_result(*fp); bail != SemaBailKind::kNone) {
+        return bail;
+      }
       for (const auto& parameter : fp->parameters) {
         ChargeNominalResults(program, *unit.source, parameter.type,
                              parameter.span);
       }
+      return SemaBailKind::kNone;
     });
   }
   recovery.Propagate(program);

@@ -6,6 +6,8 @@
 #include <utility>
 #include <vector>
 
+#include "sema/passes/declaration_recovery.h"
+
 namespace crux {
 
 struct Function;
@@ -21,22 +23,24 @@ struct Type;
 using RequirementParts =
     std::map<std::pair<const Interface*, const Type*>, Type>;
 
-void ValidateCallerParameters(const Program& program, Source& source,
-                              const std::vector<Parameter>& parameters,
-                              bool is_c_abi);
+[[nodiscard]] SemaBailKind ValidateCallerParameters(
+    const Program& program, Source& source,
+    const std::vector<Parameter>& parameters, bool is_c_abi);
 void ValidateFnBoundLending(Source& source, const GenericParam& parameter,
                             const std::string& path, const Type& result);
-void CheckClosureParameters(const Program& program, Source& source,
-                            const Function& function);
-void CheckRequirementSources(Source& source, const Interface& interface,
-                             const Function& requirement,
-                             const RequirementParts& parts);
+[[nodiscard]] SemaBailKind CheckClosureParameters(const Program& program,
+                                                  Source& source,
+                                                  const Function& function);
+[[nodiscard]] SemaBailKind CheckRequirementSources(
+    Source& source, const Interface& interface, const Function& requirement,
+    const RequirementParts& parts);
 bool MentionsRefAssociated(const Interface& interface, const Type& type);
-void CheckLendingImplementation(Source& source, const Interface& interface,
-                                const Function& requirement,
-                                const Function& implementation);
-void CheckLendingRequirement(Source& source, const Interface& interface,
-                             const Function& requirement);
+[[nodiscard]] SemaBailKind CheckLendingImplementation(
+    Source& source, const Interface& interface, const Function& requirement,
+    const Function& implementation);
+[[nodiscard]] SemaBailKind CheckLendingRequirement(Source& source,
+                                                   const Interface& interface,
+                                                   const Function& requirement);
 
 }  // namespace crux
 

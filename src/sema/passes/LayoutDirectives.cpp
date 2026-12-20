@@ -7,7 +7,6 @@
 #include <string>
 #include <vector>
 
-#include "diagnostics/stop.h"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/display.h"
@@ -30,7 +29,7 @@ namespace
 // (`@layout:: align(PAGE)`) into `number` with the parser's literal range
 // rules; E0802 when the name is no folded non-negative integer const of the
 // argument's range. Constants are checked first.
-void FoldDirectiveConstants(Program& program, Unit& unit, std::vector<BuiltinAnnotation>& directives)
+auto FoldDirectiveConstants(Program& program, Unit& unit, std::vector<BuiltinAnnotation>& directives) -> SemaBailKind
 {
     for (auto& a : directives)
     {
@@ -51,12 +50,13 @@ void FoldDirectiveConstants(Program& program, Unit& unit, std::vector<BuiltinAnn
         const Constant* found = LookupConstantOrAbort(*target, member);
         if (!found || (target != &unit.module && !found->public_symbol))
         {
-            source.fail("E0802", shown + " argument '" + *a.constant + "' names no visible const item",
-                        a.constant_span);
+            return FailNonThrowing(source, "E0802",
+                                   shown + " argument '" + *a.constant + "' names no visible const item",
+                                   a.constant_span);
         }
         if (found->poisoned)
         {
-            throw Poisoned{};
+            return SemaBailKind::kPoisoned;
         }
         if (!found->type.integer() || !found->expr->constant || *found->expr->constant < 0 ||
             *found->expr->constant > std::numeric_limits<uint64_t>::max())
@@ -71,7 +71,7 @@ void FoldDirectiveConstants(Program& program, Unit& unit, std::vector<BuiltinAnn
                 message += " (a const computed from the annotated type's own layout, like "
                            "size_of<S>() on S, is a cycle and never folds)";
             }
-            source.fail("E0802", message, a.constant_span);
+            return FailNonThrowing(source, "E0802", message, a.constant_span);
         }
         const auto value = static_cast<uint64_t>(*found->expr->constant);
         const auto* entry = annotations::Find(a.space, a.name);
@@ -82,13 +82,14 @@ void FoldDirectiveConstants(Program& program, Unit& unit, std::vector<BuiltinAnn
         }
         else if (value == 0 || (value & (value - 1)) != 0 || value > annotations::kMaxAlignment)
         {
-            source.fail("E0802",
-                        shown + " takes a power of two from 1 to 2^32; '" + *a.constant + "' is " +
-                            std::to_string(value),
-                        a.constant_span);
+            return FailNonThrowing(source, "E0802",
+                                   shown + " takes a power of two from 1 to 2^32; '" + *a.constant + "' is " +
+                                       std::to_string(value),
+                                   a.constant_span);
         }
         a.number = value;
     }
+    return SemaBailKind::kNone;
 }
 } // namespace
 void ResolveLayoutDirectives(Program& program, const PhaseUnits& units, DeclarationRecovery& recovery)
@@ -102,13 +103,22 @@ void ResolveLayoutDirectives(Program& program, const PhaseUnits& units, Declarat
         for (auto& structure : unit->module.structures)
         {
             recovery.Check(*unit->source, structure,
-                           [&]
+                           [&]() -> SemaBailKind
                            {
-                               FoldDirectiveConstants(program, *unit, structure.annotations);
+                               if (const auto bail = FoldDirectiveConstants(program, *unit, structure.annotations);
+                                   bail != SemaBailKind::kNone)
+                               {
+                                   return bail;
+                               }
                                for (auto& field : structure.fields)
                                {
-                                   FoldDirectiveConstants(program, *unit, field.annotations);
+                                   if (const auto bail = FoldDirectiveConstants(program, *unit, field.annotations);
+                                       bail != SemaBailKind::kNone)
+                                   {
+                                       return bail;
+                                   }
                                }
+                               return SemaBailKind::kNone;
                            });
         }
     }
@@ -117,7 +127,7 @@ void ResolveLayoutDirectives(Program& program, const PhaseUnits& units, Declarat
 // a struct / `c struct` field of an integer type with 1 <= W <= its width
 // (`bool`: W = 1), else E0842. Native and packed records share the target's C
 // rule (H3.3b, D-C58, D814); a c union member takes none (E0801).
-void CheckBitfield(Source& source, const Structure& structure, const Field& field)
+auto CheckBitfield(Source& source, const Structure& structure, const Field& field) -> SemaBailKind
 {
     const auto at = std::find_if(field.annotations.begin(), field.annotations.end(),
                                  [](const auto& a)
@@ -126,11 +136,11 @@ void CheckBitfield(Source& source, const Structure& structure, const Field& fiel
                                  });
     if (at == field.annotations.end())
     {
-        return;
+        return SemaBailKind::kNone;
     }
     if (structure.c_union)
     {
-        source.fail("E0801", "@layout::bits attaches to fields of struct, c struct", at->span);
+        return FailNonThrowing(source, "E0801", "@layout::bits attaches to fields of struct, c struct", at->span);
     }
     if (std::any_of(field.annotations.begin(), field.annotations.end(),
                     [](const auto& a)
@@ -141,24 +151,26 @@ void CheckBitfield(Source& source, const Structure& structure, const Field& fiel
         // clang tests the unit straddle against the type's natural alignment, then
         // rounds the offset up to the explicit one; the engine does not model that
         // yet.
-        source.fail("E0901", "'@layout::align' on a bitfield field is not modelled yet", at->span);
+        return FailNonThrowing(source, "E0901", "'@layout::align' on a bitfield field is not modelled yet", at->span);
     }
     const auto width = at->number.value_or(0);
     const Type& t = field.type;
     if (t.form != Type::Named || (!t.integer() && t.name != "bool"))
     {
-        source.fail("E0842",
-                    "@layout::bits needs an integer field type; field '" + field.name + "' has type " + display_type(t),
-                    at->span);
+        return FailNonThrowing(
+            source, "E0842",
+            "@layout::bits needs an integer field type; field '" + field.name + "' has type " + display_type(t),
+            at->span);
     }
     const auto limit = t.name == "bool" ? 1ULL : static_cast<unsigned long long>(t.bits());
     if (width == 0 || width > limit)
     {
-        source.fail("E0842",
-                    "@layout::bits(" + std::to_string(width) + ") on field '" + field.name + "' of type " +
-                        display_type(t) + " needs a width from 1 to " + std::to_string(limit),
-                    at->span);
+        return FailNonThrowing(source, "E0842",
+                               "@layout::bits(" + std::to_string(width) + ") on field '" + field.name + "' of type " +
+                                   display_type(t) + " needs a width from 1 to " + std::to_string(limit),
+                               at->span);
     }
+    return SemaBailKind::kNone;
 }
 
 } // namespace crux

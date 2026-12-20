@@ -84,9 +84,10 @@ void CheckRedundantMarkerOverrides(Unit& unit, DeclarationRecovery& recovery)
             msg += path;
             msg += "` structurally";
             recovery.Check(*unit.source, decl,
-                           [&]
+                           [&]() -> SemaBailKind
                            {
-                               unit.source->fail(path == "ReloadSafe" ? "E0864" : "E0863", msg, decl.span);
+                               return FailNonThrowing(*unit.source, path == "ReloadSafe" ? "E0864" : "E0863", msg,
+                                                      decl.span);
                            });
         }
     }

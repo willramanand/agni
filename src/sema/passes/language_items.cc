@@ -25,18 +25,22 @@ namespace {
 // A recovered source overlay and a hydrated snapshot take the same path here. A
 // declaration must match both the sealed annotation and its shipped home.
 const BuiltinAnnotation* LanguageItemMarker(const Unit& unit,
-                                            const auto& decl) {
+                                            const auto& decl,
+                                            SemaBailKind& bail) {
   const BuiltinAnnotation* marker = nullptr;
   for (const auto& a : decl.annotations) {
     if (a.space == "runtime" && a.name == "lang_item") {
       if (!unit.shipped_std) {
-        unit.source->fail(
-            "E0801",
+        bail = FailNonThrowing(
+            *unit.source, "E0801",
             "@runtime::lang_item requires a declaration in shipped std",
             a.span);
+        return nullptr;
       }
       if (marker) {
-        unit.source->fail("E0801", "duplicate @runtime::lang_item", a.span);
+        bail = FailNonThrowing(*unit.source, "E0801",
+                               "duplicate @runtime::lang_item", a.span);
+        return nullptr;
       }
       marker = &a;
     }
@@ -45,19 +49,25 @@ const BuiltinAnnotation* LanguageItemMarker(const Unit& unit,
 }
 
 template <typename Decl>
-void BindLanguageItem(const Unit& unit, const Decl& decl, LangItemKind kind,
-                      std::array<const Decl*, lang_item_specs.size()>& slots) {
-  const auto* marker = LanguageItemMarker(unit, decl);
+SemaBailKind BindLanguageItem(
+    const Unit& unit, const Decl& decl, LangItemKind kind,
+    std::array<const Decl*, lang_item_specs.size()>& slots) {
+  SemaBailKind bail = SemaBailKind::kNone;
+  const auto* marker = LanguageItemMarker(unit, decl, bail);
+  if (bail != SemaBailKind::kNone) {
+    return bail;
+  }
   if (!unit.shipped_std) {
-    return;
+    return SemaBailKind::kNone;
   }
   for (const auto& spec : lang_item_specs) {
     const bool home =
         unit.module.name == spec.module() && decl.name == spec.name();
     if (!marker || marker->text != spec.name()) {
       if (home && !marker) {
-        unit.source->fail(
-            "E0801", "missing @runtime::lang_item on " + decl.name, decl.span);
+        return FailNonThrowing(*unit.source, "E0801",
+                               "missing @runtime::lang_item on " + decl.name,
+                               decl.span);
       }
       continue;
     }
@@ -77,25 +87,34 @@ void BindLanguageItem(const Unit& unit, const Decl& decl, LangItemKind kind,
       std::string message = "lang item '";
       message.append(name).append("' is the `").append(label).append(name);
       message.append("` of ").append(module);
-      unit.source->fail("E0801", std::move(message), marker->span);
+      return FailNonThrowing(*unit.source, "E0801", std::move(message),
+                             marker->span);
     }
     auto& slot = slots[static_cast<size_t>(spec.id)];
     if (slot && slot != &decl) {
-      unit.source->fail("E0801", "duplicate lang item '" + name + "'",
-                        marker->span);
+      return FailNonThrowing(*unit.source, "E0801",
+                             "duplicate lang item '" + name + "'",
+                             marker->span);
     }
     slot = &decl;
-    return;
+    return SemaBailKind::kNone;
   }
   if (marker) {
-    unit.source->fail("E0801", "unknown lang item", marker->span);
+    return FailNonThrowing(*unit.source, "E0801", "unknown lang item",
+                           marker->span);
   }
+  return SemaBailKind::kNone;
 }
 
-void BindFunctionLanguageItem(Program& program, const Unit& unit, Function& f) {
+SemaBailKind BindFunctionLanguageItem(Program& program, const Unit& unit,
+                                      Function& f) {
   f.reflect_slot = reflect_items.size();
   f.contract_slot = contract_items.size();
-  const auto* marker = LanguageItemMarker(unit, f);
+  SemaBailKind bail = SemaBailKind::kNone;
+  const auto* marker = LanguageItemMarker(unit, f, bail);
+  if (bail != SemaBailKind::kNone) {
+    return bail;
+  }
   const bool reflect_home =
       unit.shipped_std && unit.module.name == reflect_module;
   if (reflect_home ||
@@ -106,8 +125,9 @@ void BindFunctionLanguageItem(Program& program, const Unit& unit, Function& f) {
       const auto& spec = reflect_items[i];
       if (!marker || marker->text != spec.marker) {
         if (reflect_home && !marker && f.name == spec.name) {
-          unit.source->fail("E0801", "missing @runtime::lang_item on " + f.name,
-                            f.span);
+          return FailNonThrowing(*unit.source, "E0801",
+                                 "missing @runtime::lang_item on " + f.name,
+                                 f.span);
         }
         continue;
       }
@@ -131,20 +151,20 @@ void BindFunctionLanguageItem(Program& program, const Unit& unit, Function& f) {
           f.generics.size() != f.owner_generics + spec.arity ||
           f.parameters.size() != spec.parameters || self != method ||
           (method && f.parameters.front().type.form != Type::SharedReference)) {
-        unit.source->fail("E0801",
-                          "lang item '" + *marker->text + "' is the `fn " +
-                              std::string(spec.name) + "` of std::reflect",
-                          marker->span);
+        return FailNonThrowing(*unit.source, "E0801",
+                               "lang item '" + *marker->text + "' is the `fn " +
+                                   std::string(spec.name) + "` of std::reflect",
+                               marker->span);
       }
       auto& slot = program.reflect_declarations[i];
       if (slot && slot != &f) {
-        unit.source->fail("E0801",
-                          "duplicate lang item '" + *marker->text + "'",
-                          marker->span);
+        return FailNonThrowing(*unit.source, "E0801",
+                               "duplicate lang item '" + *marker->text + "'",
+                               marker->span);
       }
       slot = &f;
       f.reflect_slot = static_cast<uint8_t>(i);
-      return;
+      return SemaBailKind::kNone;
     }
   }
   for (size_t i = 0; i < contract_items.size(); ++i) {
@@ -152,8 +172,9 @@ void BindFunctionLanguageItem(Program& program, const Unit& unit, Function& f) {
     const bool home = unit.shipped_std && unit.module.name == spec.module;
     if (!marker || marker->text != spec.marker) {
       if (home && !marker && f.name == spec.name) {
-        unit.source->fail("E0801", "missing @runtime::lang_item on " + f.name,
-                          f.span);
+        return FailNonThrowing(*unit.source, "E0801",
+                               "missing @runtime::lang_item on " + f.name,
+                               f.span);
       }
       continue;
     }
@@ -170,15 +191,17 @@ void BindFunctionLanguageItem(Program& program, const Unit& unit, Function& f) {
            pos = module_display.find('.')) {
         module_display.replace(pos, 1, "::");
       }
-      unit.source->fail("E0801",
-                        "lang item '" + *marker->text + "' is the `fn " +
-                            std::string(spec.name) + "` of " + module_display,
-                        marker->span);
+      return FailNonThrowing(
+          *unit.source, "E0801",
+          "lang item '" + *marker->text + "' is the `fn " +
+              std::string(spec.name) + "` of " + module_display,
+          marker->span);
     }
     auto& slot = program.contract_declarations[i];
     if (slot && slot != &f) {
-      unit.source->fail("E0801", "duplicate lang item '" + *marker->text + "'",
-                        marker->span);
+      return FailNonThrowing(*unit.source, "E0801",
+                             "duplicate lang item '" + *marker->text + "'",
+                             marker->span);
     }
     slot = &f;
     f.contract_slot = static_cast<uint8_t>(i);
@@ -191,18 +214,22 @@ void BindFunctionLanguageItem(Program& program, const Unit& unit, Function& f) {
         }
       }
     }
-    return;
+    return SemaBailKind::kNone;
   }
   if (marker) {
-    unit.source->fail("E0801", "unknown function lang item", marker->span);
+    return FailNonThrowing(*unit.source, "E0801", "unknown function lang item",
+                           marker->span);
   }
+  return SemaBailKind::kNone;
 }
 
-void BindBuiltin(Program& program, const Unit& unit, Function& function) {
+SemaBailKind BindBuiltin(Program& program, const Unit& unit,
+                         Function& function) {
   function.builtin_slot = builtin_roles.size();
   if (!unit.shipped_std) {
-    unit.source->fail(
-        "E0801", "@runtime::builtin attaches to fn declarations in shipped std",
+    return FailNonThrowing(
+        *unit.source, "E0801",
+        "@runtime::builtin attaches to fn declarations in shipped std",
         function.span);
   }
   for (size_t slot = 0; slot < builtin_roles.size(); ++slot) {
@@ -211,18 +238,19 @@ void BindBuiltin(Program& program, const Unit& unit, Function& function) {
       continue;
     }
     if (program.builtin_declarations[slot]) {
-      unit.source->fail("E0801",
-                        "duplicate runtime builtin '" + function.name + "'",
-                        function.span);
+      return FailNonThrowing(*unit.source, "E0801",
+                             "duplicate runtime builtin '" + function.name +
+                                 "'",
+                             function.span);
     }
     program.builtin_declarations[slot] = &function;
     function.builtin_slot = static_cast<uint8_t>(slot);
-    return;
+    return SemaBailKind::kNone;
   }
-  unit.source->fail(
-      "E0801",
-      "unknown runtime builtin '" + function.name + "' in " + unit.module.name,
-      function.span);
+  return FailNonThrowing(*unit.source, "E0801",
+                         "unknown runtime builtin '" + function.name + "' in " +
+                             unit.module.name,
+                         function.span);
 }
 
 }  // namespace
@@ -241,39 +269,40 @@ void BindLanguageItems(Program& program, DeclarationRecovery& recovery) {
     // the annotation and generic template, never an address into a Program.
     for (auto& structure : unit->module.structures) {
       if (unit->shipped_std || !structure.annotations.empty()) {
-        recovery.Check(*unit->source, structure, [&] {
+        recovery.Check(*unit->source, structure, [&]() -> SemaBailKind {
           const auto kind = structure.ref_struct ? LangItemKind::RefStruct
                             : structure.c_layout ? LangItemKind::CStruct
                                                  : LangItemKind::Struct;
-          BindLanguageItem(*unit, structure, kind, program.lang_structs);
+          return BindLanguageItem(*unit, structure, kind, program.lang_structs);
         });
       }
     }
     for (auto& enumeration : unit->module.enumerations) {
       if (unit->shipped_std || !enumeration.annotations.empty()) {
-        recovery.Check(*unit->source, enumeration, [&] {
-          BindLanguageItem(*unit, enumeration, LangItemKind::Enum,
-                           program.lang_enums);
+        recovery.Check(*unit->source, enumeration, [&]() -> SemaBailKind {
+          return BindLanguageItem(*unit, enumeration, LangItemKind::Enum,
+                                  program.lang_enums);
         });
       }
     }
     for (auto& interface : unit->module.interfaces) {
       if (unit->shipped_std || !interface.annotations.empty()) {
-        recovery.Check(*unit->source, interface, [&] {
-          BindLanguageItem(*unit, interface, LangItemKind::Interface,
-                           program.lang_interfaces);
+        recovery.Check(*unit->source, interface, [&]() -> SemaBailKind {
+          return BindLanguageItem(*unit, interface, LangItemKind::Interface,
+                                  program.lang_interfaces);
         });
       }
     }
     for (auto& function : unit->module.functions) {
       if (!function.annotations.empty() || unit->shipped_std) {
-        recovery.Check(*unit->source, function, [&] {
-          BindFunctionLanguageItem(program, *unit, function);
+        recovery.Check(*unit->source, function, [&]() -> SemaBailKind {
+          return BindFunctionLanguageItem(program, *unit, function);
         });
       }
       if (function.builtin) {
-        recovery.Check(*unit->source, function,
-                       [&] { BindBuiltin(program, *unit, function); });
+        recovery.Check(*unit->source, function, [&]() -> SemaBailKind {
+          return BindBuiltin(program, *unit, function);
+        });
       }
     }
   }

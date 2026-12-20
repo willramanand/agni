@@ -85,7 +85,7 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
         {
             recovery.Check(
                 *unit->source, structure,
-                [&]
+                [&]() -> SemaBailKind
                 {
                     const DeprecatedSuppressGuard struct_dep(FindDeprecation(structure.annotations).has_value());
                     TemplateFields scope(program, structure.generics);
@@ -97,18 +97,20 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                     const bool generic_c = structure.c_layout && !structure.generics.empty();
                     if (generic_c && (structure.c_union || structure.distinct))
                     {
-                        unit->source->fail("E0609", "a " + c_kind + " cannot be generic", structure.span);
+                        return FailNonThrowing(*unit->source, "E0609", "a " + c_kind + " cannot be generic",
+                                               structure.span);
                     }
                     else if (generic_c && (!structure.annotations.empty() || layout::HasBitfields(structure)))
                     {
-                        unit->source->fail("E0609",
-                                           "a generic c struct takes no layout annotations or "
-                                           "bit-fields",
-                                           structure.span);
+                        return FailNonThrowing(*unit->source, "E0609",
+                                               "a generic c struct takes no layout annotations or "
+                                               "bit-fields",
+                                               structure.span);
                     }
                     if (structure.c_union && structure.fields.empty())
                     {
-                        unit->source->fail("E0609", "a c union needs at least one member (C)", structure.span);
+                        return FailNonThrowing(*unit->source, "E0609", "a c union needs at least one member (C)",
+                                               structure.span);
                     }
                     std::set<std::string> fields;
                     for (auto& field : structure.fields)
@@ -116,13 +118,14 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                         const DeprecatedSuppressGuard field_dep(FindDeprecation(field.annotations).has_value());
                         if (!fields.insert(field.name).second)
                         {
-                            unit->source->fail("E0101", "duplicate field '" + field.name + "'", field.span);
+                            return FailNonThrowing(*unit->source, "E0101", "duplicate field '" + field.name + "'",
+                                                   field.span);
                         }
                         field.type = ResolveType(program, *unit, field.type, field.span);
                         // R4b b6 (spec 6): borrowed fields only in a `ref struct`; a ref
                         // struct value only in another ref struct (E0207).
                         const auto fail_ref_struct_field =
-                            [&](diagnostic_rules::Rule rule, std::string msg, std::string note)
+                            [&](diagnostic_rules::Rule rule, std::string msg, std::string note) -> SemaBailKind
                         {
                             auto d = diagnostic_rules::error(*unit->source, rule, field.span, std::move(msg),
                                                              "declare-field", std::move(note));
@@ -159,33 +162,42 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                                     }
                                 }
                             }
-                            unit->source->fail(std::move(d));
+                            return RecordStop(*unit->source, std::move(d));
                         };
                         if (!structure.ref_struct && FieldLiterallyBorrows(program, field.type) &&
                             field.type.contains_ref_struct())
                         {
-                            fail_ref_struct_field(diagnostic_rules::storage_nested_ref_struct,
-                                                  "a ref struct can only be a field of another ref struct" +
-                                                      BorrowedInstanceNote(program, field.type),
-                                                  "Keep the view local or declare the containing structure as a "
-                                                  "`ref "
-                                                  "struct`.");
+                            return fail_ref_struct_field(
+                                diagnostic_rules::storage_nested_ref_struct,
+                                "a ref struct can only be a field of another ref struct" +
+                                    BorrowedInstanceNote(program, field.type),
+                                "Keep the view local or declare the containing structure as a "
+                                "`ref "
+                                "struct`.");
                         }
                         else if (!structure.ref_struct && FieldLiterallyBorrows(program, field.type) &&
                                  stores_borrow(field.type))
                         {
-                            fail_ref_struct_field(diagnostic_rules::storage_borrowed_field,
-                                                  "borrowed references can only be stored in ref struct fields",
-                                                  "Declare a `ref struct` for borrowed fields or store an owned "
-                                                  "value.");
+                            return fail_ref_struct_field(
+                                diagnostic_rules::storage_borrowed_field,
+                                "borrowed references can only be stored in ref struct fields",
+                                "Declare a `ref struct` for borrowed fields or store an owned "
+                                "value.");
                         }
                         else if (structure.ref_struct && structure.c_layout)
                         {
-                            diagnostic_rules::fail(
+                            auto d = diagnostic_rules::error(
                                 *unit->source, diagnostic_rules::storage_borrowed_layout, field.span,
                                 "a ref struct cannot have C layout", "declare-field",
-                                "Keep the borrowed view separate from the C layout.", structure.name + "." + field.name,
-                                {{"declaration", structure.span, "the containing structure is declared here"}});
+                                "Keep the borrowed view separate from the C layout.");
+                            d.facts->place = structure.name + "." + field.name;
+                            if (structure.span.start < structure.span.end &&
+                                structure.span.end <= unit->source->text.size())
+                            {
+                                d.facts->origin.push_back({"declaration", unit->source->locate(structure.span),
+                                                           "the containing structure is declared here"});
+                            }
+                            return RecordStop(*unit->source, std::move(d));
                         }
                         else if (ReferencesBorrowing(field.type))
                         {
@@ -193,7 +205,7 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                             // locals; a field `&N` of ref struct N is self-referential.
                             const bool self = field.type.reference() && field.type.element->name.str() ==
                                                                             unit->module.name + '.' + structure.name;
-                            diagnostic_rules::fail(
+                            auto d = diagnostic_rules::error(
                                 *unit->source,
                                 self ? diagnostic_rules::storage_self_reference
                                      : diagnostic_rules::storage_ref_struct_reference,
@@ -202,15 +214,26 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                                      : "a ref struct field cannot reference a ref struct",
                                 "declare-field",
                                 "Keep the owner and view separate. Borrow the underlying data "
-                                "directly.",
-                                structure.name + "." + field.name,
-                                {{"declaration", structure.span, "the containing structure is declared here"}});
+                                "directly.");
+                            d.facts->place = structure.name + "." + field.name;
+                            if (structure.span.start < structure.span.end &&
+                                structure.span.end <= unit->source->text.size())
+                            {
+                                d.facts->origin.push_back({"declaration", unit->source->locate(structure.span),
+                                                           "the containing structure is declared here"});
+                            }
+                            return RecordStop(*unit->source, std::move(d));
                         }
                         if (field.type.name == "void")
                         {
-                            unit->source->fail("E0102", "struct fields cannot have type void", field.span);
+                            return FailNonThrowing(*unit->source, "E0102", "struct fields cannot have type void",
+                                                   field.span);
                         }
-                        CheckBitfield(*unit->source, structure, field);
+                        if (const auto bail = CheckBitfield(*unit->source, structure, field);
+                            bail != SemaBailKind::kNone)
+                        {
+                            return bail;
+                        }
                         layout::GpuFieldCheck(program, *unit->source, structure, field);
                         const bool bare_parameter =
                             generic_c &&
@@ -222,36 +245,39 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                                                                       })));
                         if (structure.c_layout && !bare_parameter && !IsCCompatible(program, field.type))
                         {
-                            unit->source->fail("E0609",
-                                               field.type.is_tuple_type()
-                                                   ? c_kind + " field '" + field.name + "' has tuple type " +
-                                                         display_type(field.type) + "; use a `c struct`"
-                                                   : c_kind + " field '" + field.name + "' has type " +
-                                                         display_type(field.type) +
-                                                         ", which has no C layout (use fixed-width numbers, "
-                                                         "raw "
-                                                         "pointers, fixed arrays or a c struct / c union)",
-                                               field.span);
+                            return FailNonThrowing(
+                                *unit->source, "E0609",
+                                field.type.is_tuple_type()
+                                    ? c_kind + " field '" + field.name + "' has tuple type " +
+                                          display_type(field.type) + "; use a `c struct`"
+                                    : c_kind + " field '" + field.name + "' has type " + display_type(field.type) +
+                                          ", which has no C layout (use fixed-width numbers, "
+                                          "raw "
+                                          "pointers, fixed arrays or a c struct / c union)",
+                                field.span);
                         }
                     }
+                    return SemaBailKind::kNone;
                 });
         }
         for (auto& enumeration : unit->module.enumerations)
         {
             recovery.Check(
                 *unit->source, enumeration,
-                [&]
+                [&]() -> SemaBailKind
                 {
                     const DeprecatedSuppressGuard enum_dep(FindDeprecation(enumeration.annotations).has_value());
                     TemplateFields scope(program, enumeration.generics);
                     if (enumeration.variants.empty())
                     {
-                        unit->source->fail("E0102", "an enum requires at least one variant", enumeration.span);
+                        return FailNonThrowing(*unit->source, "E0102", "an enum requires at least one variant",
+                                               enumeration.span);
                     }
                     // Representation bound only: the tag is an i32.
                     if (enumeration.variants.size() > static_cast<size_t>(INT32_MAX))
                     {
-                        unit->source->fail("E0002", "an enum exceeds 2^31 - 1 variants (i32 tag)", enumeration.span);
+                        return FailNonThrowing(*unit->source, "E0002", "an enum exceeds 2^31 - 1 variants (i32 tag)",
+                                               enumeration.span);
                     }
                     if (enumeration.repr_type)
                     {
@@ -259,27 +285,28 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                             ResolveType(program, *unit, *enumeration.repr_type, enumeration.repr_span);
                         if (!IsBackingInteger(*enumeration.repr_type))
                         {
-                            unit->source->fail("E0102",
-                                               "enum '" + enumeration.name +
-                                                   "' backing type must be a fixed-width integer "
-                                                   "(u8, i8, u16, i16, u32, i32, u64, i64), not " +
-                                                   display_type(*enumeration.repr_type),
-                                               enumeration.repr_span);
+                            return FailNonThrowing(*unit->source, "E0102",
+                                                   "enum '" + enumeration.name +
+                                                       "' backing type must be a fixed-width integer "
+                                                       "(u8, i8, u16, i16, u32, i32, u64, i64), not " +
+                                                       display_type(*enumeration.repr_type),
+                                                   enumeration.repr_span);
                         }
                         if (!enumeration.generics.empty())
                         {
-                            unit->source->fail("E0901", "generic integer-backed enums are not supported",
-                                               enumeration.span);
+                            return FailNonThrowing(*unit->source, "E0901",
+                                                   "generic integer-backed enums are not supported", enumeration.span);
                         }
                         if (enumeration.ref_enum)
                         {
-                            unit->source->fail("E0102", "`ref enum` cannot have an integer backing type",
-                                               enumeration.span);
+                            return FailNonThrowing(*unit->source, "E0102",
+                                                   "`ref enum` cannot have an integer backing type", enumeration.span);
                         }
                         if (enumeration.linear)
                         {
-                            unit->source->fail("E0102", "`linear enum` cannot have an integer backing type",
-                                               enumeration.span);
+                            return FailNonThrowing(*unit->source, "E0102",
+                                                   "`linear enum` cannot have an integer backing type",
+                                                   enumeration.span);
                         }
                     }
                     std::set<std::string> names;
@@ -292,34 +319,40 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                         const DeprecatedSuppressGuard var_dep_guard(var_dep);
                         if (!names.insert(variant.name).second)
                         {
-                            unit->source->fail("E0101", "duplicate enum variant '" + variant.name + "'", variant.span);
+                            return FailNonThrowing(*unit->source, "E0101",
+                                                   "duplicate enum variant '" + variant.name + "'", variant.span);
                         }
                         if (enumeration.repr_type && (!variant.fields.empty() || variant.wraps))
                         {
-                            unit->source->fail("E0102",
-                                               "integer-backed enum '" + enumeration.name +
-                                                   "' cannot have payload variants ('" + variant.name + "')",
-                                               variant.span);
+                            return FailNonThrowing(*unit->source, "E0102",
+                                                   "integer-backed enum '" + enumeration.name +
+                                                       "' cannot have payload variants ('" + variant.name + "')",
+                                                   variant.span);
                         }
                         if (!enumeration.repr_type && variant.discriminant)
                         {
-                            unit->source->fail("E0102",
-                                               "explicit discriminant on '" + variant.name +
-                                                   "' requires an integer backing type (e.g. `enum " +
-                                                   enumeration.name + ": u32`)",
-                                               variant.discriminant->span);
+                            return FailNonThrowing(*unit->source, "E0102",
+                                                   "explicit discriminant on '" + variant.name +
+                                                       "' requires an integer backing type (e.g. `enum " +
+                                                       enumeration.name + ": u32`)",
+                                                   variant.discriminant->span);
                         }
                         std::set<std::string> fields;
                         for (auto& field : variant.fields)
                         {
                             if (!fields.insert(field.name).second)
                             {
-                                unit->source->fail("E0101", "duplicate enum payload field", field.span);
+                                return FailNonThrowing(*unit->source, "E0101", "duplicate enum payload field",
+                                                       field.span);
                             }
                             field.type = ResolveType(program, *unit, field.type, field.span);
                             if (variant.wraps)
                             {
-                                CheckWrapTarget(*unit->source, field);
+                                if (const auto bail = CheckWrapTarget(*unit->source, field);
+                                    bail != SemaBailKind::kNone)
+                                {
+                                    return bail;
+                                }
                             }
                             if (enumeration.ref_enum)
                             {
@@ -335,7 +368,7 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                                     leaf = leaf->error && leaf->error->contains_ref_struct() ? leaf->error.get()
                                                                                              : leaf->element.get();
                                 }
-                                diagnostic_rules::fail(
+                                auto d = diagnostic_rules::error(
                                     *unit->source, diagnostic_rules::storage_ref_payload, field.span,
                                     leaf->borrow_parameter() ? "a `ref T` value cannot be stored in a plain enum "
                                                                "payload; declare `ref enum`"
@@ -344,29 +377,42 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                                                                    BorrowedInstanceNote(program, field.type),
                                     "declare-payload",
                                     "Use a `ref enum` for a borrowed payload or store owned "
-                                    "data.",
-                                    variant.name + "." + field.name,
-                                    {{"declaration", variant.span, "the containing variant is declared here"}});
+                                    "data.");
+                                d.facts->place = variant.name + "." + field.name;
+                                if (variant.span.start < variant.span.end &&
+                                    variant.span.end <= unit->source->text.size())
+                                {
+                                    d.facts->origin.push_back({"declaration", unit->source->locate(variant.span),
+                                                               "the containing variant is declared here"});
+                                }
+                                return RecordStop(*unit->source, std::move(d));
                             }
                             else if (FieldLiterallyBorrows(program, field.type) && stores_borrow(field.type))
                             {
-                                diagnostic_rules::fail(
+                                auto d = diagnostic_rules::error(
                                     *unit->source, diagnostic_rules::storage_borrowed_payload, field.span,
                                     "borrowed references cannot be stored in plain enum "
                                     "payloads; declare `ref enum`",
                                     "declare-payload",
                                     "Use a `ref enum` for a borrowed payload or store owned "
-                                    "data.",
-                                    variant.name + "." + field.name,
-                                    {{"declaration", variant.span, "the containing variant is declared here"}});
+                                    "data.");
+                                d.facts->place = variant.name + "." + field.name;
+                                if (variant.span.start < variant.span.end &&
+                                    variant.span.end <= unit->source->text.size())
+                                {
+                                    d.facts->origin.push_back({"declaration", unit->source->locate(variant.span),
+                                                               "the containing variant is declared here"});
+                                }
+                                return RecordStop(*unit->source, std::move(d));
                             }
                             if (field.type.name == "void")
                             {
-                                unit->source->fail("E0102", "enum payload fields cannot have type void", field.span);
+                                return FailNonThrowing(*unit->source, "E0102",
+                                                       "enum payload fields cannot have type void", field.span);
                             }
                         }
                     }
-                    CheckWraps(*unit->source, enumeration);
+                    return CheckWraps(*unit->source, enumeration);
                 });
         }
     }

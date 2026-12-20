@@ -10,18 +10,19 @@
 
 namespace crux {
 
-void CheckWrapTarget(Source& source, const Field& cause) {
+SemaBailKind CheckWrapTarget(Source& source, const Field& cause) {
   if ((cause.type.form != Type::Named && cause.type.form != Type::Parameter) ||
       cause.type.is_tuple_type()) {
-    source.fail(
-        "E0305",
+    return FailNonThrowing(
+        source, "E0305",
         "`wraps` needs a nominal error type; " + display_type(cause.type) +
             " (tuple, optional, reference, owner, pointer, array or Result) "
             "cannot be wrapped",
         cause.span);
   }
+  return SemaBailKind::kNone;
 }
-void CheckWraps(Source& source, const Enumeration& enumeration) {
+SemaBailKind CheckWraps(Source& source, const Enumeration& enumeration) {
   std::vector<const Variant*> wraps;
   for (const auto& variant : enumeration.variants) {
     if (variant.wraps) {
@@ -32,21 +33,24 @@ void CheckWraps(Source& source, const Enumeration& enumeration) {
     const auto& target = wraps[i]->fields[0].type;
     const auto& span = wraps[i]->fields[0].span;
     if (target.form == Type::Parameter && wraps.size() > 1) {
-      source.fail("E0304",
-                  "a variant wrapping type parameter " + target.name +
-                      " must be the enum's only `wraps` variant (an instance "
-                      "could wrap one type twice)",
-                  span);
+      return FailNonThrowing(
+          source, "E0304",
+          "a variant wrapping type parameter " + target.name +
+              " must be the enum's only `wraps` variant (an instance "
+              "could wrap one type twice)",
+          span);
     }
     for (size_t j = 0; j < i; ++j) {
       if (wraps[j]->fields[0].type == target) {
-        source.fail("E0304",
-                    "variants '" + wraps[j]->name + "' and '" + wraps[i]->name +
-                        "' both wrap " + display_type(target),
-                    span);
+        return FailNonThrowing(
+            source, "E0304",
+            "variants '" + wraps[j]->name + "' and '" + wraps[i]->name +
+                "' both wrap " + display_type(target),
+            span);
       }
     }
   }
+  return SemaBailKind::kNone;
 }
 
 }  // namespace crux

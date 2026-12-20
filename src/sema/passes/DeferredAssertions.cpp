@@ -14,7 +14,6 @@
 #include <vector>
 
 #include "const_eval.hpp"
-#include "diagnostics/recovery.h"
 #include "ir/builder.h"
 #include "model/arena.h"
 #include "model/ast.h"
@@ -33,6 +32,7 @@
 #include "sema/generics/VerdictBypass.hpp"
 #include "sema/generics/bindings.h"
 #include "sema/generics/const_evaluation.h"
+#include "sema/passes/declaration_recovery.h"
 #include "sema/generics/parameters.h"
 #include "sema/passes/c_signatures.h"
 #include "sema/passes/units.h"
@@ -48,14 +48,14 @@ namespace
 
 using StaticAssertMap = std::unordered_map<const Function*, std::vector<const ProgramStaticAssertReq*>>;
 
-void CheckDeferredAssertsForFn(Program& program, lowering::IrTypes& assertTypes, const StaticAssertMap& assertsByFn,
+auto CheckDeferredAssertsForFn(Program& program, lowering::IrTypes& assertTypes, const StaticAssertMap& assertsByFn,
                                const Function& fn, const std::vector<Type>& args, Source& source, Span span,
-                               const std::string& where, bool openArgs)
+                               const std::string& where, bool openArgs) -> SemaBailKind
 {
     const auto found = assertsByFn.find(&fn);
     if (found == assertsByFn.end())
     {
-        return;
+        return SemaBailKind::kNone;
     }
     if (!openArgs)
     {
@@ -63,7 +63,7 @@ void CheckDeferredAssertsForFn(Program& program, lowering::IrTypes& assertTypes,
         {
             if (TypeMentionsParameter(arg))
             {
-                return;
+                return SemaBailKind::kNone;
             }
         }
     }
@@ -78,13 +78,15 @@ void CheckDeferredAssertsForFn(Program& program, lowering::IrTypes& assertTypes,
         }
         if (!outcome.error.empty() || !outcome.value)
         {
-            source.fail("E0835", where + ": static_assert condition is not a constant: " + req->message, span);
+            return FailNonThrowing(source, "E0835",
+                                   where + ": static_assert condition is not a constant: " + req->message, span);
         }
         if (*outcome.value == 0)
         {
-            source.fail("E0835", where + ": static_assert failed: " + req->message, span);
+            return FailNonThrowing(source, "E0835", where + ": static_assert failed: " + req->message, span);
         }
     }
+    return SemaBailKind::kNone;
 }
 
 void CheckConcreteStaticAsserts(Program& program, const StaticAssertMap& assertsByFn,
@@ -151,26 +153,31 @@ void CheckConcreteStaticAsserts(Program& program, const StaticAssertMap& asserts
                 // UA2: through the generic calls the instance makes (`outer<U>` calling
                 // `needs_open<U>`), each substituted, as instantiation would.
                 std::vector<std::pair<const Function*, std::vector<Type>>> worklist{{call.fn, call.args}};
-                recover(*call.unit->source,
-                        [&]
+                (void)RecoverNonThrowing(
+                    *call.unit->source,
+                    [&]() -> SemaBailKind
+                    {
+                        for (size_t pos = 0; pos < worklist.size(); ++pos)
                         {
-                            for (size_t pos = 0; pos < worklist.size(); ++pos)
+                            const auto [fn, curArgs] = worklist[pos];
+                            std::string argsKey;
+                            for (const auto& a : curArgs)
                             {
-                                const auto [fn, curArgs] = worklist[pos];
-                                std::string argsKey;
-                                for (const auto& a : curArgs)
-                                {
-                                    argsKey += display_type(a) + ',';
-                                }
-                                if (!visited.emplace(fn, argsKey).second)
-                                {
-                                    continue;
-                                }
-                                CheckDeferredAssertsForFn(
+                                argsKey += display_type(a) + ',';
+                            }
+                            if (!visited.emplace(fn, argsKey).second)
+                            {
+                                continue;
+                            }
+                            if (const auto bail = CheckDeferredAssertsForFn(
                                     program, assertTypes, assertsByFn, *fn, curArgs, *call.unit->source, call.call_span,
                                     "in call to '" + call.fn->name + "'" +
                                         (fn == call.fn ? std::string() : " (through '" + fn->name + "')"),
                                     false);
+                                bail != SemaBailKind::kNone)
+                            {
+                                return bail;
+                            }
                                 const auto foundEdges = edgesByFn.find(fn);
                                 if (foundEdges == edgesByFn.end())
                                 {
@@ -192,6 +199,7 @@ void CheckConcreteStaticAsserts(Program& program, const StaticAssertMap& asserts
                                     worklist.emplace_back(edge.callee, std::move(nextArgs));
                                 }
                             }
+                            return SemaBailKind::kNone;
                         });
             }
         });
@@ -940,29 +948,30 @@ void CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
         if (use.m_Interface && use.m_DefaultTemplate)
         {
             bool failedRhsSelf = false;
-            recover(*use.m_Unit->source,
-                    [&]
+            (void)RecoverNonThrowing(
+                *use.m_Unit->source,
+                [&]() -> SemaBailKind
+                {
+                    for (size_t k = 0; k < use.m_Interface->generics.size() && k < use.m_InterfaceArgs.size(); ++k)
                     {
-                        for (size_t k = 0; k < use.m_Interface->generics.size() && k < use.m_InterfaceArgs.size(); ++k)
+                        const auto& gp = use.m_Interface->generics[k];
+                        if (gp.default_type && gp.default_type->name == "Self" &&
+                            use.m_InterfaceArgs[k] != use.m_Target &&
+                            defaultParamEquatesSelf(*use.m_DefaultTemplate, gp.name))
                         {
-                            const auto& gp = use.m_Interface->generics[k];
-                            if (gp.default_type && gp.default_type->name == "Self" &&
-                                use.m_InterfaceArgs[k] != use.m_Target &&
-                                defaultParamEquatesSelf(*use.m_DefaultTemplate, gp.name))
-                            {
-                                failedRhsSelf = true;
-                                use.m_Unit->source->fail("E0413",
-                                                         display_type(use.m_Target) + " impl " +
-                                                             use.m_Interface->name + "<" +
-                                                             display_type(use.m_InterfaceArgs[k]) +
-                                                             "> cannot inherit default '" + use.m_Method +
-                                                             "' (requires " + gp.name + " == Self); define `fn " +
-                                                             display_type(use.m_Target) + '.' + use.m_Method +
-                                                             "` explicitly",
-                                                         use.m_Span);
-                            }
+                            failedRhsSelf = true;
+                            return FailNonThrowing(*use.m_Unit->source, "E0413",
+                                                   display_type(use.m_Target) + " impl " + use.m_Interface->name +
+                                                       "<" + display_type(use.m_InterfaceArgs[k]) +
+                                                       "> cannot inherit default '" + use.m_Method +
+                                                       "' (requires " + gp.name + " == Self); define `fn " +
+                                                       display_type(use.m_Target) + '.' + use.m_Method +
+                                                       "` explicitly",
+                                                   use.m_Span);
                         }
-                    });
+                    }
+                    return SemaBailKind::kNone;
+                });
             if (failedRhsSelf)
             {
                 continue;
@@ -973,15 +982,16 @@ void CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
             // UA2: `Wrap<T> impl Decode` with a hidden field fails for every T.
             std::vector<Type> openArgs{use.m_Target};
             openArgs.insert(openArgs.end(), use.m_InterfaceArgs.begin(), use.m_InterfaceArgs.end());
-            recover(*use.m_Unit->source,
-                    [&]
-                    {
-                        CheckDeferredAssertsForFn(program, assertTypes, assertsByFn, *use.m_DefaultTemplate, openArgs,
-                                                  *use.m_Unit->source, use.m_Span,
-                                                  "in conformance " + display_type(use.m_Target) + " impl " +
-                                                      use.m_Interface->name,
-                                                  true);
-                    });
+            (void)RecoverNonThrowing(
+                *use.m_Unit->source,
+                [&]() -> SemaBailKind
+                {
+                    return CheckDeferredAssertsForFn(program, assertTypes, assertsByFn, *use.m_DefaultTemplate,
+                                                     openArgs, *use.m_Unit->source, use.m_Span,
+                                                     "in conformance " + display_type(use.m_Target) + " impl " +
+                                                         use.m_Interface->name,
+                                                     true);
+                });
             continue;
         }
         std::vector<Type> startArgs;
@@ -994,175 +1004,176 @@ void CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
         std::vector<std::pair<const Function*, std::vector<Type>>> worklist{
             {use.m_DefaultTemplate, std::move(startArgs)}};
         std::set<std::pair<const Function*, std::string>> visited;
-        recover(*use.m_Unit->source,
-                [&]
+        (void)RecoverNonThrowing(
+            *use.m_Unit->source,
+            [&]() -> SemaBailKind
+            {
+                for (size_t pos = 0; pos < worklist.size(); ++pos)
                 {
-                    for (size_t pos = 0; pos < worklist.size(); ++pos)
+                    const auto [fn, curArgs] = worklist[pos];
+                    std::string argsKey;
+                    for (const auto& a : curArgs)
                     {
-                        const auto [fn, curArgs] = worklist[pos];
-                        std::string argsKey;
-                        for (const auto& a : curArgs)
+                        argsKey += display_type(a) + ',';
+                    }
+                    if (!visited.emplace(fn, argsKey).second)
+                    {
+                        continue;
+                    }
+                    const bool bothKinds = fn->default_needs_record && fn->default_needs_enum;
+                    if (bothKinds)
+                    {
+                        if (!curArgs.empty() && !is_meta_record(program, curArgs[0]) &&
+                            !is_meta_enum(program, curArgs[0]) && !TypeMentionsParameter(curArgs[0]))
                         {
-                            argsKey += display_type(a) + ',';
-                        }
-                        if (!visited.emplace(fn, argsKey).second)
-                        {
-                            continue;
-                        }
-                        const bool bothKinds = fn->default_needs_record && fn->default_needs_enum;
-                        if (bothKinds)
-                        {
-                            if (!curArgs.empty() && !is_meta_record(program, curArgs[0]) &&
-                                !is_meta_enum(program, curArgs[0]) && !TypeMentionsParameter(curArgs[0]))
-                            {
-                                use.m_Unit->source->fail("E0102",
-                                                         "in conformance " + display_type(use.m_Target) + " impl " +
-                                                             use.m_Interface->name + ": type " +
-                                                             display_type(curArgs[0]) +
-                                                             " does not implement meta::Record or meta::Enum (expected "
-                                                             "a `struct`, `c struct`, or `enum`)",
-                                                         use.m_Span);
-                            }
-                        }
-                        else
-                        {
-                            if (fn->default_needs_record && !curArgs.empty() && !TypeMentionsParameter(curArgs[0]) &&
-                                !is_meta_record(program, curArgs[0]))
-                            {
-                                use.m_Unit->source->fail("E0102",
-                                                         "in conformance " + display_type(use.m_Target) + " impl " +
-                                                             use.m_Interface->name + ": type " +
-                                                             display_type(curArgs[0]) +
-                                                             " does not implement meta::Record "
-                                                             "(expected a `struct` or `c struct`)",
-                                                         use.m_Span);
-                            }
-                            if (fn->default_needs_enum && !curArgs.empty() && !TypeMentionsParameter(curArgs[0]) &&
-                                !is_meta_enum(program, curArgs[0]))
-                            {
-                                use.m_Unit->source->fail("E0102",
-                                                         "in conformance " + display_type(use.m_Target) + " impl " +
-                                                             use.m_Interface->name + ": type " +
-                                                             display_type(curArgs[0]) +
-                                                             " does not implement meta::Enum "
-                                                             "(expected an `enum`)",
-                                                         use.m_Span);
-                            }
-                        }
-                        std::vector<std::optional<Type>> bound;
-                        bound.reserve(curArgs.size());
-                        for (const auto& a : curArgs)
-                        {
-                            bound.push_back(a);
-                        }
-                        if (const auto foundReqs = reqsByFn.find(fn); foundReqs != reqsByFn.end())
-                        {
-                            for (const auto& req : foundReqs->second)
-                            {
-                                const Type subTarget = SubstituteGeneric(program, *fn, req.target, bound);
-                                if (TypeMentionsParameter(subTarget))
-                                {
-                                    continue;
-                                }
-                                if (bothKinds && fn == use.m_DefaultTemplate && req.target.form == Type::Parameter &&
-                                    req.target.name == "Self")
-                                {
-                                    if (req.is_enum && is_meta_record(program, subTarget))
-                                    {
-                                        continue;
-                                    }
-                                    if (!req.is_enum && is_meta_enum(program, subTarget))
-                                    {
-                                        continue;
-                                    }
-                                }
-                                if (req.is_enum)
-                                {
-                                    if (!is_meta_enum(program, subTarget))
-                                    {
-                                        use.m_Unit->source->fail("E0102",
-                                                                 "in conformance " + display_type(use.m_Target) +
-                                                                     " impl " + use.m_Interface->name + ": type " +
-                                                                     display_type(subTarget) +
-                                                                     " does not implement meta::Enum (expected an "
-                                                                     "`enum`)",
-                                                                 use.m_Span);
-                                    }
-                                    CheckConstForTarget(program, req, subTarget, *use.m_Unit->source, use.m_Span,
-                                                        [&] {
-                                                            return "in conformance " + display_type(use.m_Target) +
-                                                                   " impl " + use.m_Interface->name;
-                                                        });
-                                    continue;
-                                }
-                                if (!is_meta_record(program, subTarget))
-                                {
-                                    use.m_Unit->source->fail("E0102",
-                                                             "in conformance " + display_type(use.m_Target) + " impl " +
-                                                                 use.m_Interface->name + ": type " +
-                                                                 display_type(subTarget) +
-                                                                 " does not implement meta::Record (expected a "
-                                                                 "`struct` or `c struct`)",
-                                                             use.m_Span);
-                                }
-                                const std::string& siteMod =
-                                    (fn->default_body_template && bothKinds && use.m_Unit) ? use.m_Unit->module.name
-                                                                                           : req.site_module;
-                                CheckConstForTarget(
-                                    program, req, subTarget, *use.m_Unit->source, use.m_Span,
-                                    [&]
-                                    {
-                                        return "in conformance " + display_type(use.m_Target) + " impl " +
-                                               use.m_Interface->name;
-                                    },
-                                    siteMod);
-                            }
-                        }
-                        CheckDeferredAssertsForFn(program, assertTypes, assertsByFn, *fn, curArgs, *use.m_Unit->source,
-                                                  use.m_Span,
-                                                  "in conformance " + display_type(use.m_Target) + " impl " +
-                                                      use.m_Interface->name,
-                                                  false);
-                        if (const auto foundEdges = edgesByFn.find(fn); foundEdges != edgesByFn.end())
-                        {
-                            for (const auto& edge : foundEdges->second)
-                            {
-                                std::vector<Type> nextArgs;
-                                nextArgs.reserve(edge.args.size());
-                                for (const auto& a : edge.args)
-                                {
-                                    nextArgs.push_back(SubstituteGeneric(program, *fn, a, bound));
-                                }
-                                for (size_t k = 0; k < nextArgs.size() && k < edge.callee->generics.size(); ++k)
-                                {
-                                    if (edge.callee->generics[k].record_bound && !TypeMentionsParameter(nextArgs[k]) &&
-                                        !is_meta_record(program, nextArgs[k]))
-                                    {
-                                        use.m_Unit->source->fail("E0102",
-                                                                 "in conformance " + display_type(use.m_Target) +
-                                                                     " impl " + use.m_Interface->name + ": type " +
-                                                                     display_type(nextArgs[k]) +
-                                                                     " does not implement meta::Record (expected a "
-                                                                     "`struct` or `c struct`)",
-                                                                 use.m_Span);
-                                    }
-                                    if (edge.callee->generics[k].enum_bound && !TypeMentionsParameter(nextArgs[k]) &&
-                                        !is_meta_enum(program, nextArgs[k]))
-                                    {
-                                        use.m_Unit->source->fail("E0102",
-                                                                 "in conformance " + display_type(use.m_Target) +
-                                                                     " impl " + use.m_Interface->name + ": type " +
-                                                                     display_type(nextArgs[k]) +
-                                                                     " does not implement meta::Enum (expected an "
-                                                                     "`enum`)",
-                                                                 use.m_Span);
-                                    }
-                                }
-                                worklist.emplace_back(edge.callee, std::move(nextArgs));
-                            }
+                            return FailNonThrowing(*use.m_Unit->source, "E0102",
+                                                   "in conformance " + display_type(use.m_Target) + " impl " +
+                                                       use.m_Interface->name + ": type " + display_type(curArgs[0]) +
+                                                       " does not implement meta::Record or meta::Enum (expected "
+                                                       "a `struct`, `c struct`, or `enum`)",
+                                                   use.m_Span);
                         }
                     }
-                });
+                    else
+                    {
+                        if (fn->default_needs_record && !curArgs.empty() && !TypeMentionsParameter(curArgs[0]) &&
+                            !is_meta_record(program, curArgs[0]))
+                        {
+                            return FailNonThrowing(*use.m_Unit->source, "E0102",
+                                                   "in conformance " + display_type(use.m_Target) + " impl " +
+                                                       use.m_Interface->name + ": type " + display_type(curArgs[0]) +
+                                                       " does not implement meta::Record "
+                                                       "(expected a `struct` or `c struct`)",
+                                                   use.m_Span);
+                        }
+                        if (fn->default_needs_enum && !curArgs.empty() && !TypeMentionsParameter(curArgs[0]) &&
+                            !is_meta_enum(program, curArgs[0]))
+                        {
+                            return FailNonThrowing(*use.m_Unit->source, "E0102",
+                                                   "in conformance " + display_type(use.m_Target) + " impl " +
+                                                       use.m_Interface->name + ": type " + display_type(curArgs[0]) +
+                                                       " does not implement meta::Enum "
+                                                       "(expected an `enum`)",
+                                                   use.m_Span);
+                        }
+                    }
+                    std::vector<std::optional<Type>> bound;
+                    bound.reserve(curArgs.size());
+                    for (const auto& a : curArgs)
+                    {
+                        bound.push_back(a);
+                    }
+                    if (const auto foundReqs = reqsByFn.find(fn); foundReqs != reqsByFn.end())
+                    {
+                        for (const auto& req : foundReqs->second)
+                        {
+                            const Type subTarget = SubstituteGeneric(program, *fn, req.target, bound);
+                            if (TypeMentionsParameter(subTarget))
+                            {
+                                continue;
+                            }
+                            if (bothKinds && fn == use.m_DefaultTemplate && req.target.form == Type::Parameter &&
+                                req.target.name == "Self")
+                            {
+                                if (req.is_enum && is_meta_record(program, subTarget))
+                                {
+                                    continue;
+                                }
+                                if (!req.is_enum && is_meta_enum(program, subTarget))
+                                {
+                                    continue;
+                                }
+                            }
+                            if (req.is_enum)
+                            {
+                                if (!is_meta_enum(program, subTarget))
+                                {
+                                    return FailNonThrowing(*use.m_Unit->source, "E0102",
+                                                           "in conformance " + display_type(use.m_Target) + " impl " +
+                                                               use.m_Interface->name + ": type " +
+                                                               display_type(subTarget) +
+                                                               " does not implement meta::Enum (expected an "
+                                                               "`enum`)",
+                                                           use.m_Span);
+                                }
+                                CheckConstForTarget(program, req, subTarget, *use.m_Unit->source, use.m_Span,
+                                                    [&] {
+                                                        return "in conformance " + display_type(use.m_Target) +
+                                                               " impl " + use.m_Interface->name;
+                                                    });
+                                continue;
+                            }
+                            if (!is_meta_record(program, subTarget))
+                            {
+                                return FailNonThrowing(*use.m_Unit->source, "E0102",
+                                                       "in conformance " + display_type(use.m_Target) + " impl " +
+                                                           use.m_Interface->name + ": type " +
+                                                           display_type(subTarget) +
+                                                           " does not implement meta::Record (expected a "
+                                                           "`struct` or `c struct`)",
+                                                       use.m_Span);
+                            }
+                            const std::string& siteMod =
+                                (fn->default_body_template && bothKinds && use.m_Unit) ? use.m_Unit->module.name
+                                                                                       : req.site_module;
+                            CheckConstForTarget(
+                                program, req, subTarget, *use.m_Unit->source, use.m_Span,
+                                [&]
+                                {
+                                    return "in conformance " + display_type(use.m_Target) + " impl " +
+                                           use.m_Interface->name;
+                                },
+                                siteMod);
+                        }
+                    }
+                    if (const auto bail = CheckDeferredAssertsForFn(
+                            program, assertTypes, assertsByFn, *fn, curArgs, *use.m_Unit->source, use.m_Span,
+                            "in conformance " + display_type(use.m_Target) + " impl " + use.m_Interface->name, false);
+                        bail != SemaBailKind::kNone)
+                    {
+                        return bail;
+                    }
+                    if (const auto foundEdges = edgesByFn.find(fn); foundEdges != edgesByFn.end())
+                    {
+                        for (const auto& edge : foundEdges->second)
+                        {
+                            std::vector<Type> nextArgs;
+                            nextArgs.reserve(edge.args.size());
+                            for (const auto& a : edge.args)
+                            {
+                                nextArgs.push_back(SubstituteGeneric(program, *fn, a, bound));
+                            }
+                            for (size_t k = 0; k < nextArgs.size() && k < edge.callee->generics.size(); ++k)
+                            {
+                                if (edge.callee->generics[k].record_bound && !TypeMentionsParameter(nextArgs[k]) &&
+                                    !is_meta_record(program, nextArgs[k]))
+                                {
+                                    return FailNonThrowing(*use.m_Unit->source, "E0102",
+                                                           "in conformance " + display_type(use.m_Target) + " impl " +
+                                                               use.m_Interface->name + ": type " +
+                                                               display_type(nextArgs[k]) +
+                                                               " does not implement meta::Record (expected a "
+                                                               "`struct` or `c struct`)",
+                                                           use.m_Span);
+                                }
+                                if (edge.callee->generics[k].enum_bound && !TypeMentionsParameter(nextArgs[k]) &&
+                                    !is_meta_enum(program, nextArgs[k]))
+                                {
+                                    return FailNonThrowing(*use.m_Unit->source, "E0102",
+                                                           "in conformance " + display_type(use.m_Target) + " impl " +
+                                                               use.m_Interface->name + ": type " +
+                                                               display_type(nextArgs[k]) +
+                                                               " does not implement meta::Enum (expected an "
+                                                               "`enum`)",
+                                                           use.m_Span);
+                                }
+                            }
+                            worklist.emplace_back(edge.callee, std::move(nextArgs));
+                        }
+                    }
+                }
+                return SemaBailKind::kNone;
+            });
     }
 }
 
@@ -1217,80 +1228,89 @@ void CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<c
             {
                 continue;
             }
-            recover(*call.unit->source,
-                    [&]
+            (void)RecoverNonThrowing(
+                *call.unit->source,
+                [&]() -> SemaBailKind
+                {
+                    std::vector<std::pair<const Function*, std::vector<Type>>> worklist{{call.fn, call.args}};
+                    std::set<std::pair<const Function*, std::string>> visited;
+                    for (size_t pos = 0; pos < worklist.size(); ++pos)
                     {
-                        std::vector<std::pair<const Function*, std::vector<Type>>> worklist{{call.fn, call.args}};
-                        std::set<std::pair<const Function*, std::string>> visited;
-                        for (size_t pos = 0; pos < worklist.size(); ++pos)
+                        const auto [fn, curArgs] = worklist[pos];
+                        std::string argsKey;
+                        for (const auto& a : curArgs)
                         {
-                            const auto [fn, curArgs] = worklist[pos];
-                            std::string argsKey;
-                            for (const auto& a : curArgs)
+                            argsKey += display_type(a) + ',';
+                        }
+                        if (!visited.emplace(fn, argsKey).second)
+                        {
+                            continue;
+                        }
+                        std::vector<std::optional<Type>> bound;
+                        bound.reserve(curArgs.size());
+                        for (const auto& a : curArgs)
+                        {
+                            bound.push_back(a);
+                        }
+                        if (genericCExports.contains(fn))
+                        {
+                            seenCExports.insert(fn);
+                            bool allConcrete = true;
+                            for (const auto& p : fn->parameters)
                             {
-                                argsKey += display_type(a) + ',';
-                            }
-                            if (!visited.emplace(fn, argsKey).second)
-                            {
-                                continue;
-                            }
-                            std::vector<std::optional<Type>> bound;
-                            bound.reserve(curArgs.size());
-                            for (const auto& a : curArgs)
-                            {
-                                bound.push_back(a);
-                            }
-                            if (genericCExports.contains(fn))
-                            {
-                                seenCExports.insert(fn);
-                                bool allConcrete = true;
-                                for (const auto& p : fn->parameters)
-                                {
-                                    Type sub = SubstituteGeneric(program, *fn, p.type, bound);
-                                    if (TypeMentionsParameter(sub))
-                                    {
-                                        allConcrete = false;
-                                    }
-                                    else
-                                    {
-                                        CheckCSignatureType(program, *call.unit, fn->abi, sub, sub, call.call_span,
-                                                            false);
-                                    }
-                                }
-                                const Type subRes = SubstituteGeneric(program, *fn, fn->result, bound);
-                                if (TypeMentionsParameter(subRes))
+                                Type sub = SubstituteGeneric(program, *fn, p.type, bound);
+                                if (TypeMentionsParameter(sub))
                                 {
                                     allConcrete = false;
                                 }
-                                else
+                                else if (const auto bail = CheckCSignatureType(program, *call.unit, fn->abi, sub, sub,
+                                                                               call.call_span, false);
+                                         bail != SemaBailKind::kNone)
                                 {
-                                    CheckCSignatureType(program, *call.unit, fn->abi, subRes, subRes, call.call_span,
-                                                        true);
-                                }
-                                if (allConcrete)
-                                {
-                                    CheckCallingConvention(program, *call.unit->source, fn->abi, call.call_span);
+                                    return bail;
                                 }
                             }
-                            if (const auto foundEdges = edgesByFn.find(fn); foundEdges != edgesByFn.end())
+                            const Type subRes = SubstituteGeneric(program, *fn, fn->result, bound);
+                            if (TypeMentionsParameter(subRes))
                             {
-                                for (const auto& edge : foundEdges->second)
+                                allConcrete = false;
+                            }
+                            else if (const auto bail = CheckCSignatureType(program, *call.unit, fn->abi, subRes, subRes,
+                                                                           call.call_span, true);
+                                     bail != SemaBailKind::kNone)
+                            {
+                                return bail;
+                            }
+                            if (allConcrete)
+                            {
+                                if (const auto bail = CheckCallingConventionNonThrowing(program, *call.unit->source,
+                                                                                        fn->abi, call.call_span);
+                                    bail != SemaBailKind::kNone)
                                 {
-                                    if (!reachesCExport.contains(edge.callee))
-                                    {
-                                        continue;
-                                    }
-                                    std::vector<Type> nextArgs;
-                                    nextArgs.reserve(edge.args.size());
-                                    for (const auto& a : edge.args)
-                                    {
-                                        nextArgs.push_back(SubstituteGeneric(program, *fn, a, bound));
-                                    }
-                                    worklist.emplace_back(edge.callee, std::move(nextArgs));
+                                    return bail;
                                 }
                             }
                         }
-                    });
+                        if (const auto foundEdges = edgesByFn.find(fn); foundEdges != edgesByFn.end())
+                        {
+                            for (const auto& edge : foundEdges->second)
+                            {
+                                if (!reachesCExport.contains(edge.callee))
+                                {
+                                    continue;
+                                }
+                                std::vector<Type> nextArgs;
+                                nextArgs.reserve(edge.args.size());
+                                for (const auto& a : edge.args)
+                                {
+                                    nextArgs.push_back(SubstituteGeneric(program, *fn, a, bound));
+                                }
+                                worklist.emplace_back(edge.callee, std::move(nextArgs));
+                            }
+                        }
+                    }
+                    return SemaBailKind::kNone;
+                });
         }
     }
     for (const auto& entry : unitChecks)
@@ -1304,15 +1324,16 @@ void CheckGenericCExports(Program& program, const PhaseUnits& units, std::span<c
         {
             if (genericCExports.contains(&f) && !seenCExports.contains(&f))
             {
-                recover(*unit.source,
-                        [&]
-                        {
-                            unit.source->fail("E0609",
-                                              "uninstantiated generic `export C fn` '" + f.name +
-                                                  "' cannot be exported; call or take a specialization or "
-                                                  "remove `export C`",
-                                              f.span);
-                        });
+                (void)RecoverNonThrowing(
+                    *unit.source,
+                    [&]() -> SemaBailKind
+                    {
+                        return FailNonThrowing(*unit.source, "E0609",
+                                               "uninstantiated generic `export C fn` '" + f.name +
+                                                   "' cannot be exported; call or take a specialization or "
+                                                   "remove `export C`",
+                                               f.span);
+                    });
             }
         }
     }

@@ -4,7 +4,6 @@
 #include <string>
 
 #include "diagnostic_rules.hpp"
-#include "diagnostics/recovery.h"
 #include "model/declarations.h"
 #include "model/display.h"
 #include "model/module.h"
@@ -28,54 +27,65 @@ namespace
 {
 // H4.3 (spec 12 rule 8): a static's type; Share and the initializer are checked
 // with the module's bodies (Checker::static_value), once traits settle.
-void ResolveStatic(Program& program, Unit& unit, GlobalDeclaration& g, size_t index)
+auto ResolveStatic(Program& program, Unit& unit, GlobalDeclaration& g, size_t index) -> SemaBailKind
 {
     const DeprecatedSuppressGuard dep_guard(FindDeprecation(g.annotations).has_value());
     g.unit = index;
     g.type = ResolveType(program, unit, *g.annotation, g.span);
     if (g.type.contains_ref_struct())
     {
-        diagnostic_rules::fail(*unit.source, diagnostic_rules::storage_static_ref_struct, g.span,
-                               "a ref struct cannot be stored in a static" + BorrowedInstanceNote(program, g.type),
-                               "declare-static", "Store an owned value and borrow it locally when needed.", g.name);
+        auto d = diagnostic_rules::error(*unit.source, diagnostic_rules::storage_static_ref_struct, g.span,
+                                         "a ref struct cannot be stored in a static" +
+                                             BorrowedInstanceNote(program, g.type),
+                                         "declare-static", "Store an owned value and borrow it locally when needed.");
+        d.facts->place = g.name;
+        return RecordStop(*unit.source, std::move(d));
     }
     else if (g.type.contains_borrow())
     {
-        diagnostic_rules::fail(*unit.source, diagnostic_rules::storage_static_borrow, g.span,
-                               "borrowed references cannot be stored in a static", "declare-static",
-                               "Store an owned value and borrow it locally when needed.", g.name);
+        auto d = diagnostic_rules::error(*unit.source, diagnostic_rules::storage_static_borrow, g.span,
+                                         "borrowed references cannot be stored in a static", "declare-static",
+                                         "Store an owned value and borrow it locally when needed.");
+        d.facts->place = g.name;
+        return RecordStop(*unit.source, std::move(d));
     }
+    return SemaBailKind::kNone;
 }
 // R6a.7 slice 4 (spec 14 Foreign storage): an `extern C let / var` names a C
 // object of a C-compatible type: a C scalar (not native `bool`), raw / C fn /
 // nullable pointer, c enum, a sized `c struct` / `c union`, `i128` / `u128`, or
 // a fixed array of those (E0609). Its name is the C symbol (E0603 / E0611 as
 // for functions).
-void ResolveForeignStorage(Program& program, CSymbolTable& cSymbols, Unit& unit, GlobalDeclaration& g)
+auto ResolveForeignStorage(Program& program, CSymbolTable& cSymbols, Unit& unit, GlobalDeclaration& g) -> SemaBailKind
 {
     const DeprecatedSuppressGuard dep_guard(FindDeprecation(g.annotations).has_value());
     g.link_name = CSymbolTable::LinkName(g.annotations, g.name);
-    cSymbols.RegisterGlobal(unit, g);
+    if (const auto bail = cSymbols.RegisterGlobal(unit, g); bail != SemaBailKind::kNone)
+    {
+        return bail;
+    }
     const Type& spelled = *g.annotation;
     g.type = ResolveType(program, unit, spelled, g.span);
     if (!CStorageFits(program, unit, g.type, spelled))
     {
         if (g.type.is_tuple_type())
         {
-            unit.source->fail(
-                "E0609", "tuple type '" + display_type(g.type) + "' cannot be C storage; use a `c struct`", g.span);
+            return FailNonThrowing(
+                *unit.source, "E0609",
+                "tuple type '" + display_type(g.type) + "' cannot be C storage; use a `c struct`", g.span);
         }
-        unit.source->fail("E0609",
-                          "type '" + DisplayWithAlias(program, g.type) +
-                              "' cannot be the type of C storage; use C scalars (`c_int`, "
-                              "..), `c_bool`, raw pointers, c enum / c struct / c union or "
-                              "fixed arrays of them",
-                          g.span);
+        return FailNonThrowing(*unit.source, "E0609",
+                               "type '" + DisplayWithAlias(program, g.type) +
+                                   "' cannot be the type of C storage; use C scalars (`c_int`, "
+                                   "..), `c_bool`, raw pointers, c enum / c struct / c union or "
+                                   "fixed arrays of them",
+                               g.span);
     }
     for (const auto& annotation : g.annotations)
     {
         g.dllimport = g.dllimport || (annotation.space == "link" && annotation.name == "dllimport");
     }
+    return SemaBailKind::kNone;
 }
 } // namespace
 void ResolveGlobalSignatures(Program& program, Unit& unit, size_t index, DeclarationRecovery& recovery,
@@ -86,19 +96,29 @@ void ResolveGlobalSignatures(Program& program, Unit& unit, size_t index, Declara
         if (global.c_extern)
         {
             recovery.Check(*unit.source, global,
-                           [&]
+                           [&]() -> SemaBailKind
                            {
-                               ResolveForeignStorage(program, cSymbols, unit, global);
+                               if (const auto bail = ResolveForeignStorage(program, cSymbols, unit, global);
+                                   bail != SemaBailKind::kNone)
+                               {
+                                   return bail;
+                               }
                                symbols.BindForeign(global);
+                               return SemaBailKind::kNone;
                            });
         }
         if (global.is_static)
         {
             recovery.Check(*unit.source, global,
-                           [&]
+                           [&]() -> SemaBailKind
                            {
-                               ResolveStatic(program, unit, global, index);
+                               if (const auto bail = ResolveStatic(program, unit, global, index);
+                                   bail != SemaBailKind::kNone)
+                               {
+                                   return bail;
+                               }
                                symbols.BindStatic(global, global.name, global.span);
+                               return SemaBailKind::kNone;
                            });
         }
     }
@@ -115,11 +135,11 @@ void BindImportedStatics(const Program& program, const Unit& unit, BodySymbols& 
         {
             if (global.is_static && global.name == symbol.name && !global.poisoned)
             {
-                recover(*unit.source,
-                        [&]
-                        {
-                            symbols.BindStatic(global, name, symbol.import_span);
-                        });
+                (void)RecoverNonThrowing(*unit.source,
+                                         [&]
+                                         {
+                                             symbols.BindStatic(global, name, symbol.import_span);
+                                         });
             }
         }
     }

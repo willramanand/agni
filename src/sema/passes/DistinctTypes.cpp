@@ -29,7 +29,7 @@ void CheckDistinctTypesAndEnums(Unit& unit, DeclarationRecovery& recovery,
         }
         recovery.Check(
             *unit.source, structure,
-            [&]
+            [&]() -> SemaBailKind
             {
                 if (structure.c_enum)
                 {
@@ -38,19 +38,20 @@ void CheckDistinctTypesAndEnums(Unit& unit, DeclarationRecovery& recovery,
                     const auto& repr = structure.fields[0].type;
                     if (repr.form != Type::Named || !repr.integer() || repr.bits() > 64)
                     {
-                        unit.source->fail("E0609",
-                                          "c enum '" + structure.name +
-                                              "' needs an integer representation of at "
-                                              "most 64 bits, not " +
-                                              display_type(repr),
-                                          structure.fields[0].span);
+                        return FailNonThrowing(*unit.source, "E0609",
+                                               "c enum '" + structure.name +
+                                                   "' needs an integer representation of at "
+                                                   "most 64 bits, not " +
+                                                   display_type(repr),
+                                               structure.fields[0].span);
                     }
                     std::set<std::string> names;
                     for (const auto& member : structure.c_enum_members)
                     {
                         if (!names.insert(member.name).second)
                         {
-                            unit.source->fail("E0101", "duplicate c enum constant '" + member.name + "'", member.span);
+                            return FailNonThrowing(*unit.source, "E0101",
+                                                   "duplicate c enum constant '" + member.name + "'", member.span);
                         }
                     }
                     if (rangeChecks.cEnumRanges)
@@ -71,27 +72,28 @@ void CheckDistinctTypesAndEnums(Unit& unit, DeclarationRecovery& recovery,
                     const auto method = f.name.substr(dot + 1);
                     if (method == "from_repr" || (structure.c_enum && method == "from_raw"))
                     {
-                        unit.source->fail("E0101",
-                                          "'" + f.name + "' is the built-in conversion of " +
-                                              (structure.c_enum ? "c enum '" : "distinct type '") + structure.name +
-                                              "'; a method of that name would never be called",
-                                          f.span);
+                        return FailNonThrowing(*unit.source, "E0101",
+                                               "'" + f.name + "' is the built-in conversion of " +
+                                                   (structure.c_enum ? "c enum '" : "distinct type '") +
+                                                   structure.name + "'; a method of that name would never be called",
+                                               f.span);
                     }
                 }
                 if (structure.destructor)
                 {
-                    unit.source->fail("E0901",
-                                      "a destructor on distinct type '" + structure.name + "' is not implemented",
-                                      structure.span);
+                    return FailNonThrowing(*unit.source, "E0901",
+                                           "a destructor on distinct type '" + structure.name + "' is not implemented",
+                                           structure.span);
                 }
                 if (!structure.fields[0].type.copyable())
                 {
-                    unit.source->fail("E0901",
-                                      "distinct type '" + structure.name + "' over " +
-                                          display_type(structure.fields[0].type) +
-                                          ": a non-Copy representation is not implemented",
-                                      structure.fields[0].span);
+                    return FailNonThrowing(*unit.source, "E0901",
+                                           "distinct type '" + structure.name + "' over " +
+                                               display_type(structure.fields[0].type) +
+                                               ": a non-Copy representation is not implemented",
+                                           structure.fields[0].span);
                 }
+                return SemaBailKind::kNone;
             });
     }
     for (auto& enumeration : unit.module.enumerations)
@@ -110,7 +112,7 @@ void CheckDistinctTypesAndEnums(Unit& unit, DeclarationRecovery& recovery,
             continue;
         }
         recovery.Check(*unit.source, enumeration,
-                       [&]
+                       [&]() -> SemaBailKind
                        {
                            for (const auto& f : unit.module.functions)
                            {
@@ -122,17 +124,18 @@ void CheckDistinctTypesAndEnums(Unit& unit, DeclarationRecovery& recovery,
                                const auto method = f.name.substr(dot + 1);
                                if (method == "raw" || method == "from_raw")
                                {
-                                   unit.source->fail("E0101",
-                                                     "'" + f.name + "' is the built-in conversion of " +
-                                                         "integer-backed enum '" + enumeration.name +
-                                                         "'; a method of that name would never be called",
-                                                     f.span);
+                                   return FailNonThrowing(*unit.source, "E0101",
+                                                          "'" + f.name + "' is the built-in conversion of " +
+                                                              "integer-backed enum '" + enumeration.name +
+                                                              "'; a method of that name would never be called",
+                                                          f.span);
                                }
                            }
                            if (rangeChecks.backedEnumRanges)
                            {
                                rangeChecks.backedEnumRanges(enumeration);
                            }
+                           return SemaBailKind::kNone;
                        });
     }
 }

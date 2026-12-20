@@ -116,21 +116,23 @@ void CheckAnnotationDeclarations(Program& program, const PhaseUnits& units,
       }
 
       structure.meta_annotation_targets = AnnotationTargets(*meta_ann);
-      recovery.Check(*unit->source, structure, [&] {
+      recovery.Check(*unit->source, structure, [&]() -> SemaBailKind {
         if (!structure.generics.empty()) {
-          unit->source->fail(
-              "E0901", "generic `@meta::annotation` structs are not supported",
+          return FailNonThrowing(
+              *unit->source, "E0901",
+              "generic `@meta::annotation` structs are not supported",
               structure.span);
         }
         if (structure.c_union || structure.distinct || structure.c_enum ||
             structure.c_opaque || structure.linear) {
-          unit->source->fail(
-              "E0807", "@meta::annotation cannot mark '" + structure.name + "'",
+          return FailNonThrowing(
+              *unit->source, "E0807",
+              "@meta::annotation cannot mark '" + structure.name + "'",
               structure.span);
         }
         if (!structure.type.copyable()) {
-          unit->source->fail(
-              "E0807",
+          return FailNonThrowing(
+              *unit->source, "E0807",
               "@meta::annotation struct '" + structure.name + "' must be Copy",
               structure.span);
         }
@@ -142,14 +144,15 @@ void CheckAnnotationDeclarations(Program& program, const PhaseUnits& units,
             if (bad.empty()) {
               bad = display_type(field.type);
             }
-            unit->source->fail("E0807",
-                               "@meta::annotation struct '" + structure.name +
-                                   "' field '" + field.name +
-                                   "' has non-const-representable type `" +
-                                   bad + "`",
-                               field.span);
+            return FailNonThrowing(
+                *unit->source, "E0807",
+                "@meta::annotation struct '" + structure.name + "' field '" +
+                    field.name + "' has non-const-representable type `" + bad +
+                    "`",
+                field.span);
           }
         }
+        return SemaBailKind::kNone;
       });
     }
   }

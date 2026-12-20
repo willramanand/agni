@@ -7,7 +7,6 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostics/recovery.h"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/function.h"
@@ -23,7 +22,8 @@
 namespace crux
 {
 
-void ResolveRuntimeSignature(const Program& program, const Unit& unit, Function& f, ContractRole contract)
+auto ResolveRuntimeSignature(const Program& program, const Unit& unit, Function& f,
+                             ContractRole contract) -> SemaBailKind
 {
     // LC5 / L5.7: `@runtime::lang_item("scope_entry" | "scoped_spawn")` in std
     // and `@runtime::scope("entry" | "spawn")` in packages mark scoped
@@ -40,10 +40,10 @@ void ResolveRuntimeSignature(const Program& program, const Unit& unit, Function&
     }
     if (scope_entry_attr && scoped_spawn_attr)
     {
-        unit.source->fail("E0801",
-                          "@runtime::scope cannot mark one declaration as both 'entry' and "
-                          "'spawn'",
-                          f.span);
+        return FailNonThrowing(*unit.source, "E0801",
+                               "@runtime::scope cannot mark one declaration as both 'entry' and "
+                               "'spawn'",
+                               f.span);
     }
     auto stmt_has_unsafe = [](const auto& self_ref, const Stmt* st) -> bool
     {
@@ -85,18 +85,18 @@ void ResolveRuntimeSignature(const Program& program, const Unit& unit, Function&
         }
         if (recv_struct.empty())
         {
-            unit.source->fail("E0801",
-                              "@runtime::scope(\"spawn\") requires a method receiving `&Scope` "
-                              "for a struct declared in this module",
-                              f.span);
+            return FailNonThrowing(*unit.source, "E0801",
+                                   "@runtime::scope(\"spawn\") requires a method receiving `&Scope` "
+                                   "for a struct declared in this module",
+                                   f.span);
         }
         const bool has_unsafe_contract = f.unsafe_function || stmt_has_unsafe(stmt_has_unsafe, f.body.get());
         if (!has_unsafe_contract)
         {
-            unit.source->fail("E0801",
-                              "@runtime::scope(\"spawn\") requires an unsafe contract (`unsafe` "
-                              "fn or `unsafe { }` body) backing the scope lifetime",
-                              f.span);
+            return FailNonThrowing(*unit.source, "E0801",
+                                   "@runtime::scope(\"spawn\") requires an unsafe contract (`unsafe` "
+                                   "fn or `unsafe { }` body) backing the scope lifetime",
+                                   f.span);
         }
     }
     f.scoped_spawn = contract == ContractRole::ScopedSpawn || scoped_spawn_attr;
@@ -128,27 +128,29 @@ void ResolveRuntimeSignature(const Program& program, const Unit& unit, Function&
     {
         if (program.library_build)
         {
-            unit.source->fail("E0810",
-                              "@runtime::panic is only allowed in executable "
-                              "builds, not libraries",
-                              f.span);
+            return FailNonThrowing(*unit.source, "E0810",
+                                   "@runtime::panic is only allowed in executable "
+                                   "builds, not libraries",
+                                   f.span);
         }
         if (f.receiver || f.name.find('.') != std::string::npos || !f.generics.empty() ||
             f.c_abi != Function::CAbi::None || f.const_fn || f.test || f.bench)
         {
-            unit.source->fail("E0810", "@runtime::panic must be a plain non-generic free function", f.span);
+            return FailNonThrowing(*unit.source, "E0810",
+                                   "@runtime::panic must be a plain non-generic free function", f.span);
         }
         const bool param_ok = f.parameters.size() == 1 && f.parameters[0].type.form == Type::SharedReference &&
                               f.parameters[0].type.element &&
                               program.is_lang_item(LangItem::PanicInfo, *f.parameters[0].type.element);
         if (!param_ok || !f.never_result)
         {
-            unit.source->fail("E0810",
-                              "@runtime::panic function must have signature "
-                              "`fn(&std::panic::PanicInfo): never`",
-                              f.span);
+            return FailNonThrowing(*unit.source, "E0810",
+                                   "@runtime::panic function must have signature "
+                                   "`fn(&std::panic::PanicInfo): never`",
+                                   f.span);
         }
     }
+    return SemaBailKind::kNone;
 }
 void CheckScopeEntries(const Program& program, const Unit& unit)
 {
@@ -160,60 +162,62 @@ void CheckScopeEntries(const Program& program, const Unit& unit)
             {
                 continue;
             }
-            recover(*unit.source,
-                    [&]
+            (void)RecoverNonThrowing(
+                *unit.source,
+                [&]() -> SemaBailKind
+                {
+                    std::optional<Type> callback_param;
+                    if (!f.parameters.empty())
                     {
-                        std::optional<Type> callback_param;
-                        if (!f.parameters.empty())
+                        const Type& last = f.parameters.back().type;
+                        if (last.form == Type::FnPointer && last.params && last.params->size() == 1)
                         {
-                            const Type& last = f.parameters.back().type;
-                            if (last.form == Type::FnPointer && last.params && last.params->size() == 1)
+                            callback_param = (*last.params)[0];
+                        }
+                        else if (last.form == Type::Parameter)
+                        {
+                            for (const auto& gp : f.generics)
                             {
-                                callback_param = (*last.params)[0];
-                            }
-                            else if (last.form == Type::Parameter)
-                            {
-                                for (const auto& gp : f.generics)
+                                if (gp.name == last.name.str() && gp.fn_signature && gp.fn_signature->params &&
+                                    gp.fn_signature->params->size() == 1)
                                 {
-                                    if (gp.name == last.name.str() && gp.fn_signature && gp.fn_signature->params &&
-                                        gp.fn_signature->params->size() == 1)
-                                    {
-                                        callback_param = (*gp.fn_signature->params)[0];
-                                        break;
-                                    }
+                                    callback_param = (*gp.fn_signature->params)[0];
+                                    break;
                                 }
                             }
                         }
-                        std::string scope_key;
-                        if (callback_param && callback_param->form == Type::SharedReference &&
-                            callback_param->element && callback_param->element->form == Type::Named)
+                    }
+                    std::string scope_key;
+                    if (callback_param && callback_param->form == Type::SharedReference &&
+                        callback_param->element && callback_param->element->form == Type::Named)
+                    {
+                        const auto it = program.structures->find(callback_param->element->name.str());
+                        if (it != program.structures->end() && it->second->module_name == unit.module.name)
                         {
-                            const auto it = program.structures->find(callback_param->element->name.str());
-                            if (it != program.structures->end() && it->second->module_name == unit.module.name)
-                            {
-                                scope_key = callback_param->element->name.str();
-                            }
+                            scope_key = callback_param->element->name.str();
                         }
-                        const bool has_spawn =
-                            !scope_key.empty() &&
-                            std::ranges::any_of(unit.module.functions,
-                                                [&](const Function& m)
-                                                {
-                                                    return m.scoped_spawn && !m.parameters.empty() &&
-                                                           m.parameters[0].type.form == Type::SharedReference &&
-                                                           m.parameters[0].type.element &&
-                                                           m.parameters[0].type.element->form == Type::Named &&
-                                                           m.parameters[0].type.element->name.str() == scope_key;
-                                                });
-                        if (!has_spawn)
-                        {
-                            unit.source->fail("E0801",
-                                              "@runtime::scope(\"entry\") requires its callback parameter to "
-                                              "take `&Scope` for a struct with a `@runtime::scope(\"spawn\")` "
-                                              "method in this module",
-                                              f.span);
-                        }
-                    });
+                    }
+                    const bool has_spawn =
+                        !scope_key.empty() &&
+                        std::ranges::any_of(unit.module.functions,
+                                            [&](const Function& m)
+                                            {
+                                                return m.scoped_spawn && !m.parameters.empty() &&
+                                                       m.parameters[0].type.form == Type::SharedReference &&
+                                                       m.parameters[0].type.element &&
+                                                       m.parameters[0].type.element->form == Type::Named &&
+                                                       m.parameters[0].type.element->name.str() == scope_key;
+                                            });
+                    if (!has_spawn)
+                    {
+                        return FailNonThrowing(*unit.source, "E0801",
+                                               "@runtime::scope(\"entry\") requires its callback parameter to "
+                                               "take `&Scope` for a struct with a `@runtime::scope(\"spawn\")` "
+                                               "method in this module",
+                                               f.span);
+                    }
+                    return SemaBailKind::kNone;
+                });
         }
     }
 }

@@ -1,6 +1,8 @@
 #ifndef AGNI_SRC_SEMA_PASSES_ERROR_WRAPS_H_
 #define AGNI_SRC_SEMA_PASSES_ERROR_WRAPS_H_
 
+#include "sema/passes/declaration_recovery.h"
+
 namespace crux {
 
 struct Enumeration;
@@ -12,8 +14,9 @@ struct Source;
 // only (E0304); a type parameter target only as the sole `wraps` variant, so no
 // instance wraps a type twice (D-C210: checked here, at the declaration).
 
-void CheckWrapTarget(Source& source, const Field& cause);
-void CheckWraps(Source& source, const Enumeration& enumeration);
+[[nodiscard]] SemaBailKind CheckWrapTarget(Source& source, const Field& cause);
+[[nodiscard]] SemaBailKind CheckWraps(Source& source,
+                                      const Enumeration& enumeration);
 
 }  // namespace crux
 

@@ -2,12 +2,12 @@
 
 #include <utility>
 
-#include "diagnostics/recovery.h"
 #include "model/declarations.h"
 #include "model/program.h"
 #include "model/unit.h"
 #include "sema/associated_types.h"
 #include "sema/generics/instance_bounds.h"
+#include "sema/passes/declaration_recovery.h"
 #include "source/source_file.h"
 
 namespace crux
@@ -47,23 +47,23 @@ void ResolvePendingSignatureBounds(Program& program)
         {
             continue; // the instance failed to make (already reported)
         }
-        recover(*use->source,
-                [&]
-                {
-                    CheckInstanceBounds(program, s ? s->instance_of->generics : e->instance_of->generics,
-                                        s ? s->instance_args : e->instance_args,
-                                        s ? s->instance_of->name : e->instance_of->name, *use, span);
-                });
+        (void)RecoverNonThrowing(*use->source,
+                                 [&]
+                                 {
+                                     CheckInstanceBounds(program, s ? s->instance_of->generics : e->instance_of->generics,
+                                                         s ? s->instance_args : e->instance_args,
+                                                         s ? s->instance_of->name : e->instance_of->name, *use, span);
+                                 });
     }
     auto pending_aliases = std::move(program.alias_bound_checks);
     program.alias_bound_checks.clear();
     for (auto& [alias, args, use, span] : pending_aliases)
     {
-        recover(*use->source,
-                [&]
-                {
-                    CheckInstanceBounds(program, alias->generics, args, alias->name, *use, span);
-                });
+        (void)RecoverNonThrowing(*use->source,
+                                 [&]
+                                 {
+                                     CheckInstanceBounds(program, alias->generics, args, alias->name, *use, span);
+                                 });
     }
 }
 

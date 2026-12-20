@@ -25,6 +25,7 @@
 #include "sema/generics/parameters.h"
 #include "sema/generics/plain_bounds.h"
 #include "sema/generics/settle_instances.h"
+#include "sema/passes/declaration_recovery.h"
 #include "sema/types/nominal_layout.h"
 #include "sema/types/PromisePadding.hpp"
 #include "source/source_file.h"
@@ -745,24 +746,28 @@ void CheckCapabilityPromises(const Program& program, const Unit& unit)
         {
             if (const auto err = VerifyCopyPromise(program, structure); !err.empty())
             {
-                recover(*unit.source,
-                        [&]
-                        {
-                            unit.source->fail("E0102", "'" + structure.name + "' cannot satisfy `impl Copy`: " + err,
-                                              structure.promised_copy_span);
-                        });
+                (void)RecoverNonThrowing(
+                    *unit.source,
+                    [&]() -> SemaBailKind
+                    {
+                        return FailNonThrowing(*unit.source, "E0102",
+                                               "'" + structure.name + "' cannot satisfy `impl Copy`: " + err,
+                                               structure.promised_copy_span);
+                    });
             }
         }
         if (structure.promised_plain)
         {
             if (const auto err = VerifyPlainPromise(program, structure); !err.empty())
             {
-                recover(*unit.source,
-                        [&]
-                        {
-                            unit.source->fail("E0832", "'" + structure.name + "' cannot satisfy `impl Plain`: " + err,
-                                              structure.promised_plain_span);
-                        });
+                (void)RecoverNonThrowing(
+                    *unit.source,
+                    [&]() -> SemaBailKind
+                    {
+                        return FailNonThrowing(*unit.source, "E0832",
+                                               "'" + structure.name + "' cannot satisfy `impl Plain`: " + err,
+                                               structure.promised_plain_span);
+                    });
             }
         }
     }
@@ -776,25 +781,28 @@ void CheckCapabilityPromises(const Program& program, const Unit& unit)
         {
             if (const auto err = VerifyCopyPromise(program, enumeration); !err.empty())
             {
-                recover(*unit.source,
-                        [&]
-                        {
-                            unit.source->fail("E0102", "'" + enumeration.name + "' cannot satisfy `impl Copy`: " + err,
-                                              enumeration.promised_copy_span);
-                        });
+                (void)RecoverNonThrowing(
+                    *unit.source,
+                    [&]() -> SemaBailKind
+                    {
+                        return FailNonThrowing(*unit.source, "E0102",
+                                               "'" + enumeration.name + "' cannot satisfy `impl Copy`: " + err,
+                                               enumeration.promised_copy_span);
+                    });
             }
         }
         if (enumeration.promised_plain)
         {
-            recover(*unit.source,
-                    [&]
-                    {
-                        unit.source->fail("E0832",
-                                          "'" + enumeration.name +
-                                              "' cannot satisfy `impl Plain` (enums have invalid "
-                                              "bit patterns)",
-                                          enumeration.promised_plain_span);
-                    });
+            (void)RecoverNonThrowing(
+                *unit.source,
+                [&]() -> SemaBailKind
+                {
+                    return FailNonThrowing(*unit.source, "E0832",
+                                           "'" + enumeration.name +
+                                               "' cannot satisfy `impl Plain` (enums have invalid "
+                                               "bit patterns)",
+                                           enumeration.promised_plain_span);
+                });
         }
     }
 }

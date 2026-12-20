@@ -1,12 +1,16 @@
 #pragma once
 
+#include "sema/passes/declaration_recovery.h"
+
 namespace crux
 {
 
 struct Program;
 struct Function;
 struct Unit;
-void ResolveDestructor(Program& program, Unit& unit, Function& f);
-void ResolveMethod(Program& program, Unit& unit, Function& f);
+[[nodiscard]]
+auto ResolveDestructor(Program& program, Unit& unit, Function& f) -> SemaBailKind;
+[[nodiscard]]
+auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind;
 
 } // namespace crux

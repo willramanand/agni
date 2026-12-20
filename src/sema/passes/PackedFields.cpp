@@ -23,28 +23,29 @@ void CheckPackedFields(Unit& unit, DeclarationRecovery& recovery)
             continue;
         }
         recovery.Check(*unit.source, structure,
-                       [&]
+                       [&]() -> SemaBailKind
                        {
                            if (structure.destructor)
                            {
-                               unit.source->fail("E0833",
-                                                 "packed struct '" + structure.name +
-                                                     "' cannot have a destructor (packed fields are "
-                                                     "cleanup-free)",
-                                                 structure.span);
+                               return FailNonThrowing(*unit.source, "E0833",
+                                                      "packed struct '" + structure.name +
+                                                          "' cannot have a destructor (packed fields are "
+                                                          "cleanup-free)",
+                                                      structure.span);
                            }
                            for (const auto& field : structure.fields)
                            {
                                if (field.type.needs_cleanup())
                                {
-                                   unit.source->fail(
-                                       "E0833",
+                                   return FailNonThrowing(
+                                       *unit.source, "E0833",
                                        "packed field '" + field.name + "' has type " + display_type(field.type) +
                                            ", which needs cleanup (packed fields are cleanup-free); "
                                            "keep owning values outside the packed record",
                                        field.span);
                                }
                            }
+                           return SemaBailKind::kNone;
                        });
     }
 }

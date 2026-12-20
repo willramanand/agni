@@ -36,13 +36,5 @@ auto RegisterStatementMethodNonThrowing(Program& program, Unit& unit, Function& 
                                         const std::string& method) -> std::expected<Structure*, SemaBailKind>;
 [[nodiscard]]
 auto ResolveConformanceTarget(Program& program, Unit& unit, const Type& written, Span writtenSpan) -> Type;
-[[nodiscard]]
-auto ResolveStatementTarget(Program& program, Unit& unit, const StatementRecord& impl) -> Type;
-[[nodiscard]]
-auto ResolveStatementMethodType(Program& program, Unit& unit, Function& f, const std::string& method)
-    -> std::optional<Type>;
-[[nodiscard]]
-auto RegisterStatementMethod(Program& program, Unit& unit, Function& f, const std::string& owner,
-                             const std::string& method) -> Structure*;
 
 } // namespace crux

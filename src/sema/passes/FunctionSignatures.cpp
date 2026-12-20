@@ -4,7 +4,6 @@
 #include <vector>
 
 #include "diagnostic_rules.hpp"
-#include "diagnostics/stop.h"
 #include "language/builtin_roles.h"
 #include "language/lang_items.h"
 #include "model/declarations.h"
@@ -41,16 +40,22 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
     for (auto& impl : unit.module.statement_records)
     {
         recovery.Check(*unit.source, impl,
-                       [&]
+                       [&]() -> SemaBailKind
                        {
-                           impl.resolved_target = ResolveStatementTarget(program, unit, impl);
+                           auto target = ResolveStatementTargetNonThrowing(program, unit, impl);
+                           if (!target)
+                           {
+                               return target.error();
+                           }
+                           impl.resolved_target = std::move(*target);
+                           return SemaBailKind::kNone;
                        });
     }
     auto resolveFunction = [&](Function& f)
     {
         recovery.Check(
             *unit.source, f,
-            [&]
+            [&]() -> SemaBailKind
             {
                 const DeprecatedSuppressGuard fn_dep(FindDeprecation(f.annotations).has_value());
                 const void* sig_owner = nullptr;
@@ -77,7 +82,7 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
                     // the binder or prevent a literal's own diagnostics.
                     if (!lexicalBinders.at(parent).bounds_ready)
                     {
-                        throw Poisoned{};
+                        return SemaBailKind::kPoisoned;
                     }
                     f.generics = parent->generics;
                 }
@@ -108,21 +113,28 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
                     parameter.type = ResolveType(program, unit, parameter.type, parameter.span);
                     if (parameter.type.name == "void")
                     {
-                        unit.source->fail("E0102", "parameters cannot have type void", parameter.span);
+                        return FailNonThrowing(*unit.source, "E0102", "parameters cannot have type void",
+                                               parameter.span);
                     }
                     if (ReferencesBorrowing(parameter.type) &&
                         !(parameter.type.reference() && !ReferencesBorrowing(*parameter.type.element)))
                     {
-                        diagnostic_rules::fail(*unit.source, diagnostic_rules::nested_parameter, parameter.span,
-                                               "a reference to a ref struct is supported only as a whole "
-                                               "parameter type",
-                                               "declare-parameter",
-                                               "The checker cannot track inner loans through this wrapper. "
-                                               "Pass a reference to the record as a separate parameter.",
-                                               parameter.name,
-                                               {{"declaration", parameter.span,
-                                                 "this parameter nests a reference to a value carrying "
-                                                 "borrows"}});
+                        auto d = diagnostic_rules::error(
+                            *unit.source, diagnostic_rules::nested_parameter, parameter.span,
+                            "a reference to a ref struct is supported only as a whole "
+                            "parameter type",
+                            "declare-parameter",
+                            "The checker cannot track inner loans through this wrapper. "
+                            "Pass a reference to the record as a separate parameter.");
+                        d.facts->place = parameter.name;
+                        if (parameter.span.start < parameter.span.end &&
+                            parameter.span.end <= unit.source->text.size())
+                        {
+                            d.facts->origin.push_back({"declaration", unit.source->locate(parameter.span),
+                                                       "this parameter nests a reference to a value carrying "
+                                                       "borrows"});
+                        }
+                        return RecordStop(*unit.source, std::move(d));
                     }
                 }
                 // H2.1d: `never` is a result marker only, not a type (spec 7).
@@ -163,33 +175,55 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
                     !(f.result.form == Type::SharedReference && f.result.element->form == Type::Named &&
                       f.result.element->ref_struct() && !TupleStructure(program, *f.result.element)))
                 {
-                    diagnostic_rules::fail(*unit.source, diagnostic_rules::nested_result, f.span,
-                                           "only a top-level shared reference to a ref struct or ref enum can "
-                                           "be "
-                                           "returned",
-                                           "declare-result",
-                                           "The checker cannot track nested loans in this result. Return the "
-                                           "borrowed record by value or a direct shared reference with only "
-                                           "shared loans.",
-                                           {},
-                                           {{"contract", diagnostic_rules::signature(f),
-                                             "this result requires tracking a reference carrying other "
-                                             "loans"}});
+                    auto d = diagnostic_rules::error(
+                        *unit.source, diagnostic_rules::nested_result, f.span,
+                        "only a top-level shared reference to a ref struct or ref enum can "
+                        "be "
+                        "returned",
+                        "declare-result",
+                        "The checker cannot track nested loans in this result. Return the "
+                        "borrowed record by value or a direct shared reference with only "
+                        "shared loans.");
+                    const Span sig = diagnostic_rules::signature(f);
+                    if (sig.start < sig.end && sig.end <= unit.source->text.size())
+                    {
+                        d.facts->origin.push_back({"contract", unit.source->locate(sig),
+                                                   "this result requires tracking a reference carrying other "
+                                                   "loans"});
+                    }
+                    return RecordStop(*unit.source, std::move(d));
                 }
-                CheckClosureParameters(program, *unit.source, f);
-                ValidateCallerParameters(program, *unit.source, f.parameters, f.c_abi != Function::CAbi::None);
+                if (const auto bail = CheckClosureParameters(program, *unit.source, f); bail != SemaBailKind::kNone)
+                {
+                    return bail;
+                }
+                if (const auto bail =
+                        ValidateCallerParameters(program, *unit.source, f.parameters, f.c_abi != Function::CAbi::None);
+                    bail != SemaBailKind::kNone)
+                {
+                    return bail;
+                }
                 if (f.c_abi != Function::CAbi::None)
                 {
-                    CheckCSignature(program, unit, f, written);
+                    if (const auto bail = CheckCSignature(program, unit, f, written); bail != SemaBailKind::kNone)
+                    {
+                        return bail;
+                    }
                 }
                 if (!f.destructor_target.empty())
                 {
-                    ResolveDestructor(program, unit, f);
-                    return;
+                    return ResolveDestructor(program, unit, f);
                 }
-                ResolveMethod(program, unit, f);
-                ResolveRuntimeSignature(program, unit, f, contract);
-                ResolveResultBorrows(program, *unit.source, f, contract);
+                if (const auto bail = ResolveMethod(program, unit, f); bail != SemaBailKind::kNone)
+                {
+                    return bail;
+                }
+                if (const auto bail = ResolveRuntimeSignature(program, unit, f, contract);
+                    bail != SemaBailKind::kNone)
+                {
+                    return bail;
+                }
+                return ResolveResultBorrows(program, *unit.source, f, contract);
             });
     };
     for (auto& f : unit.module.functions)

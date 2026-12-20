@@ -81,11 +81,11 @@ void ResolveModuleAliases(Program& program, Unit& unit)
     {
         if (!alias.poisoned)
         {
-            recover(*unit.source,
-                    [&]
-                    {
-                        ResolveAlias(program, unit, alias);
-                    });
+            (void)RecoverNonThrowing(*unit.source,
+                                     [&]
+                                     {
+                                         ResolveAlias(program, unit, alias);
+                                     });
         }
     }
 }
