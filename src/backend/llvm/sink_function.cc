@@ -94,7 +94,8 @@ void LlvmSink::close() {
     if (!state.second) {
       const auto message = "branch to %" + label + ", which never begins";
       AdoptUnbegun();
-      llvm_internal::SinkError(message);
+      RecordError(message);
+      break;
     }
   }
   current_ = nullptr;

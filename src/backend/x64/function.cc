@@ -77,10 +77,14 @@ void FunctionEncoder::EmitInstruction(const FastInst& inst, uint32_t bi) {
       assembler_.LockCmpxchgMemR(b, kR9, 0, kRcx);
       assembler_.Setcc(kCcE, kRdx);
       const int32_t dst_off = function_.vals[inst.result].rbp_off;
-      const uint64_t ok_off =
+      const auto ok_off =
           PhysicalFieldOffset(environment_.types, inst.type, 1);
+      if (!ok_off) {
+        FailUnsupported(ok_off.error());
+        return;
+      }
       assembler_.StoreMem(b, kRbp, -dst_off, kRax);
-      assembler_.StoreMem(1, kRbp, -dst_off + static_cast<int32_t>(ok_off),
+      assembler_.StoreMem(1, kRbp, -dst_off + static_cast<int32_t>(*ok_off),
                           kRdx);
       break;
     }
@@ -132,8 +136,12 @@ void FunctionEncoder::EmitInstruction(const FastInst& inst, uint32_t bi) {
       EmitCast(inst);
       break;
     case InstKind::kExtract: {
-      const uint64_t foff =
+      const auto foff =
           PhysicalFieldOffset(environment_.types, inst.type2, inst.op);
+      if (!foff) {
+        FailUnsupported(foff.error());
+        return;
+      }
       const uint64_t fsz = environment_.types.alloc_size(inst.type);
       if (fsz == 0) {
         break;
@@ -145,7 +153,7 @@ void FunctionEncoder::EmitInstruction(const FastInst& inst, uint32_t bi) {
       } else {
         assembler_.LeaMem(kR10, kRbp, -function_.vals[inst.result].rbp_off);
         assembler_.LeaMem(kR11, kRbp,
-                          -agg_v.rbp_off + static_cast<int32_t>(foff));
+                          -agg_v.rbp_off + static_cast<int32_t>(*foff));
         EmitCopyBytes(kR10, kR11, fsz);
       }
       break;
@@ -162,10 +170,14 @@ void FunctionEncoder::EmitInstruction(const FastInst& inst, uint32_t bi) {
         assembler_.LeaMem(kR11, kRbp, -agg_v.rbp_off);
         EmitCopyBytes(kR10, kR11, agg_sz);
       }
-      const uint64_t foff =
+      const auto foff =
           PhysicalFieldOffset(environment_.types, inst.type, inst.op);
+      if (!foff) {
+        FailUnsupported(foff.error());
+        return;
+      }
       StoreValToMem(inst.c, inst.type2, kRbp,
-                    -dst_off + static_cast<int32_t>(foff));
+                    -dst_off + static_cast<int32_t>(*foff));
       break;
     }
     case InstKind::kCall: {
@@ -243,7 +255,13 @@ EncodedFunction FunctionEncoder::Encode() {
   }
 
   epilogue_label_ = assembler_.NewLabel();
-  return_plan_ = PlanReturnAbi(environment_.types, function_.callee);
+  const auto return_plan_res =
+      PlanReturnAbi(environment_.types, function_.callee);
+  if (!return_plan_res) {
+    FailUnsupported(return_plan_res.error());
+    return {{}, {}, {}, error_};
+  }
+  return_plan_ = *return_plan_res;
   // Emit each basic block (collecting --debug=lines entries if enabled)
   std::vector<DbgLineEntry> fn_lines;
   if (environment_.debug_lines && function_.has_debug) {
@@ -261,6 +279,9 @@ EncodedFunction FunctionEncoder::Encode() {
       const uint32_t inst_start_off =
           static_cast<uint32_t>(assembler_.Code().size());
       EmitInstruction(inst, bi);
+      if (HasError()) {
+        return {{}, {}, {}, error_.empty() ? assembler_.Error() : error_};
+      }
       const uint32_t inst_end_off =
           static_cast<uint32_t>(assembler_.Code().size());
       if (environment_.debug_lines && function_.has_debug &&
@@ -290,10 +311,16 @@ EncodedFunction FunctionEncoder::Encode() {
   assembler_.Pop(kRbp);
   assembler_.Ret();
 
-  assembler_.FinalizeLabels();
+  if (const auto finalized = assembler_.FinalizeLabels(); !finalized) {
+    FailUnsupported(finalized.error());
+    return {{}, {}, {}, error_};
+  }
+  if (HasError()) {
+    return {{}, {}, {}, error_.empty() ? assembler_.Error() : error_};
+  }
 
   return {std::move(assembler_.Code()), std::move(assembler_.Relocs()),
-          std::move(fn_lines)};
+          std::move(fn_lines), {}};
 }
 
 EncodedFunction EncodeFunction(FastFunc& fn, FunctionEnvironment environment) {

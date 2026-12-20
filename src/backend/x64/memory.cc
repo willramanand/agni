@@ -10,7 +10,6 @@
 #include "backend/x64/function_encoder.h"
 #include "backend/x64/function_ir.h"
 #include "backend/x64/registers.h"
-#include "backend/x64/unsupported.h"
 #include "backend/x64/value_types.h"
 #include "ir/builder.h"
 
@@ -89,7 +88,8 @@ void FunctionEncoder::EmitAtomicRmw(const FastInst& inst) {
         break;
       }
       default:
-        Unsupported("unsupported atomic_rmw op");
+        FailUnsupported("unsupported atomic_rmw op");
+        return;
     }
     assembler_.LockCmpxchgMemR(b, kR9, 0, kRdx);
     assembler_.Jcc(kCcNe, retry);
@@ -112,12 +112,17 @@ void FunctionEncoder::EmitGep(const FastInst& inst) {
     } else if (cur_ty->kind == IrTypeNode::Struct) {
       const auto& fv = function_.vals[DecodeIdx(idx_ref)];
       const auto fi = static_cast<size_t>(fv.imm);
-      const uint64_t foff = PhysicalFieldOffset(environment_.types, cur_ty, fi);
-      if (foff != 0) {
-        if (foff > static_cast<uint64_t>(std::numeric_limits<int32_t>::max())) {
-          Unsupported("struct field offset exceeds int32");
+      const auto foff = PhysicalFieldOffset(environment_.types, cur_ty, fi);
+      if (!foff) {
+        FailUnsupported(foff.error());
+        return;
+      }
+      if (*foff != 0) {
+        if (*foff > static_cast<uint64_t>(std::numeric_limits<int32_t>::max())) {
+          FailUnsupported("struct field offset exceeds int32");
+          return;
         }
-        assembler_.AddR64Imm32(kRax, static_cast<int32_t>(foff));
+        assembler_.AddR64Imm32(kRax, static_cast<int32_t>(*foff));
       }
       cur_ty = (*environment_.types.fields(cur_ty))[fi];
       continue;
@@ -141,7 +146,8 @@ void FunctionEncoder::EmitGep(const FastInst& inst) {
       } else if (fv.type->bits == 1) {
         ci = (fv.imm & 1ULL) ? -1LL : 0LL;
       } else {
-        Unsupported("unsupported GEP index width");
+        FailUnsupported("unsupported GEP index width");
+        return;
       }
       const int64_t byte_off =
           static_cast<int64_t>(static_cast<uint64_t>(ci) * stride);
@@ -166,7 +172,8 @@ void FunctionEncoder::EmitGep(const FastInst& inst) {
         assembler_.AndR64Imm32(kRcx, 1);
         assembler_.NegR64(kRcx);
       } else if (idx_ty->bits != 64) {
-        Unsupported("unsupported GEP index width");
+        FailUnsupported("unsupported GEP index width");
+        return;
       }
       if (stride != 1) {
         assembler_.MovImm64(kRdx, stride);

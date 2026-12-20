@@ -2,9 +2,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <string>
 
 #include "backend/x64/registers.h"
-#include "backend/x64/unsupported.h"
 #include "backend/x64/value_types.h"
 #include "ir/builder.h"
 
@@ -18,15 +19,17 @@ using lowering::IrTypeNode;
 using lowering::IrTypes;
 
 namespace {
-void CheckParamAttrs(const Attributes& attrs) {
+std::expected<void, std::string> CheckParamAttrs(const Attributes& attrs) {
   if (attrs.byval || attrs.stack_align != 0) {
-    Unsupported("byval/alignstack ABI attribute not supported in fast_x64");
+    return std::unexpected(
+        "byval/alignstack ABI attribute not supported in fast_x64");
   }
   for (const auto k : attrs.kinds) {
     if (k == Attribute::InReg) {
-      Unsupported("inreg attribute not supported in fast_x64");
+      return std::unexpected("inreg attribute not supported in fast_x64");
     }
   }
+  return {};
 }
 
 void AssignWindowsArguments(AbiCallPlan& plan) {
@@ -97,17 +100,27 @@ void AssignSystemVArguments(AbiCallPlan& plan) {
 
 }  // namespace
 
-AbiReturnPlan PlanReturnAbi(const IrTypes& types, const Callee& callee) {
+std::expected<AbiReturnPlan, std::string> PlanReturnAbi(const IrTypes& types,
+                                                         const Callee& callee) {
   if (callee.call_conv != 0) {
-    Unsupported("non-default calling convention not supported in fast_x64");
+    return std::unexpected(
+        "non-default calling convention not supported in fast_x64");
   }
-  CheckParamAttrs(callee.result_attributes);
+  if (auto ok = CheckParamAttrs(callee.result_attributes); !ok) {
+    return std::unexpected(std::move(ok).error());
+  }
   for (const auto& pa : callee.param_attributes) {
-    CheckParamAttrs(pa);
+    if (auto ok = CheckParamAttrs(pa); !ok) {
+      return std::unexpected(std::move(ok).error());
+    }
   }
-  CheckSupportedType(types, callee.result);
+  if (auto ok = CheckSupportedType(types, callee.result); !ok) {
+    return std::unexpected(std::move(ok).error());
+  }
   for (const auto pt : callee.params) {
-    CheckSupportedType(types, pt);
+    if (auto ok = CheckSupportedType(types, pt); !ok) {
+      return std::unexpected(std::move(ok).error());
+    }
   }
   AbiReturnPlan plan;
   if (callee.result->kind == IrTypeNode::Void) {
@@ -133,70 +146,85 @@ AbiReturnPlan PlanReturnAbi(const IrTypes& types, const Callee& callee) {
     plan.is_struct = true;
     uint8_t int_idx = 0;
     uint8_t fp_idx = 0;
-    auto collect_ret = [&](auto& self, IrType t, uint64_t base_off) -> void {
+    auto collect_ret = [&](auto& self, IrType t,
+                           uint64_t base_off) -> std::expected<void, std::string> {
       if (IrTypes::is_align_marker(t)) {
-        return;
+        return {};
       }
       if (IsI128(t)) {
         if (int_idx + 2 > 3) {
-          Unsupported("aggregate return with >3 int leaves -> LLVM fallback");
+          return std::unexpected(
+              "aggregate return with >3 int leaves -> LLVM fallback");
         }
         plan.leaves.push_back({types.i64(), base_off, false, int_idx++});
         plan.leaves.push_back({types.i64(), base_off + 8, false, int_idx++});
-        return;
+        return {};
       }
       if (IsScalarType(t)) {
         if (IsFpType(t)) {
           if (fp_idx >= 4) {
-            Unsupported(
+            return std::unexpected(
                 "aggregate return with >4 float leaves -> LLVM fallback");
           }
           plan.leaves.push_back({t, base_off, true, fp_idx++});
         } else {
           if (int_idx >= 3) {
-            Unsupported("aggregate return with >3 int leaves -> LLVM fallback");
+            return std::unexpected(
+                "aggregate return with >3 int leaves -> LLVM fallback");
           }
           plan.leaves.push_back({t, base_off, false, int_idx++});
         }
-        return;
+        return {};
       }
       if (t->kind == IrTypeNode::Struct) {
         const auto* fields = types.fields(t);
         if (!fields) {
-          Unsupported("opaque struct return");
+          return std::unexpected("opaque struct return");
         }
         for (size_t i = 0; i < fields->size(); ++i) {
           const IrType ft = (*fields)[i];
           if (IrTypes::is_align_marker(ft)) {
             continue;
           }
-          self(self, ft, base_off + PhysicalFieldOffset(types, t, i));
+          auto off = PhysicalFieldOffset(types, t, i);
+          if (!off) {
+            return std::unexpected(std::move(off).error());
+          }
+          if (auto ok = self(self, ft, base_off + *off); !ok) {
+            return ok;
+          }
         }
-        return;
+        return {};
       }
       if (t->kind == IrTypeNode::Array) {
         const uint64_t elem_sz = types.alloc_size(t->element);
         for (uint64_t i = 0; i < t->length; ++i) {
-          self(self, t->element, base_off + i * elem_sz);
+          if (auto ok = self(self, t->element, base_off + i * elem_sz); !ok) {
+            return ok;
+          }
         }
-        return;
+        return {};
       }
-      Unsupported("unsupported return type in fast_x64");
+      return std::unexpected("unsupported return type in fast_x64");
     };
-    collect_ret(collect_ret, callee.result, 0);
+    if (auto ok = collect_ret(collect_ret, callee.result, 0); !ok) {
+      return std::unexpected(std::move(ok).error());
+    }
     if (plan.leaves.empty()) {
       plan.is_void = true;
     }
     return plan;
   }
-  Unsupported("unsupported return type in fast_x64");
+  return std::unexpected("unsupported return type in fast_x64");
 }
 
-AbiCallPlan PlanCallAbi(const IrTypes& types, const Callee& callee,
-                        bool is_windows) {
+std::expected<AbiCallPlan, std::string> PlanCallAbi(const IrTypes& types,
+                                                      const Callee& callee,
+                                                      bool is_windows) {
   AbiCallPlan plan;
   uint32_t p_idx = 0;
-  auto expand_param = [&](IrType pt, const Attributes* attrs) {
+  auto expand_param = [&](IrType pt,
+                          const Attributes* attrs) -> std::expected<void, std::string> {
     bool zext = false, sext = false;
     if (attrs) {
       for (const auto k : attrs->kinds) {
@@ -213,7 +241,7 @@ AbiCallPlan PlanCallAbi(const IrTypes& types, const Callee& callee,
       plan.leaves.push_back(
           {p_idx, 8, types.i64(), false, false, false, false, 0, 0, 2});
       ++p_idx;
-      return;
+      return {};
     }
     if (IsScalarType(pt)) {
       plan.leaves.push_back(
@@ -221,65 +249,79 @@ AbiCallPlan PlanCallAbi(const IrTypes& types, const Callee& callee,
            zext || (pt->kind == IrTypeNode::Int && pt->bits == 1), sext, false,
            0, 0, 0});
       ++p_idx;
-      return;
+      return {};
     }
     if (pt->kind == IrTypeNode::Struct || pt->kind == IrTypeNode::Array) {
       auto collect_param = [&](auto& self, IrType t,
-                               uint64_t base_off) -> void {
+                               uint64_t base_off) -> std::expected<void, std::string> {
         if (IrTypes::is_align_marker(t)) {
-          return;
+          return {};
         }
         if (IsI128(t)) {
           plan.leaves.push_back({p_idx, base_off, types.i64(), false, false,
                                  false, false, 0, 0, 1});
           plan.leaves.push_back({p_idx, base_off + 8, types.i64(), false, false,
                                  false, false, 0, 0, 2});
-          return;
+          return {};
         }
         if (IsScalarType(t)) {
           plan.leaves.push_back({p_idx, base_off, t, IsFpType(t),
                                  t->kind == IrTypeNode::Int && t->bits == 1,
                                  false, false, 0, 0, 0});
-          return;
+          return {};
         }
         if (t->kind == IrTypeNode::Struct) {
           const auto* fields = types.fields(t);
           if (!fields) {
-            Unsupported("opaque struct parameter in fast_x64");
+            return std::unexpected("opaque struct parameter in fast_x64");
           }
           for (size_t i = 0; i < fields->size(); ++i) {
             const IrType ft = (*fields)[i];
             if (IrTypes::is_align_marker(ft)) {
               continue;
             }
-            self(self, ft, base_off + PhysicalFieldOffset(types, t, i));
+            auto off = PhysicalFieldOffset(types, t, i);
+            if (!off) {
+              return std::unexpected(std::move(off).error());
+            }
+            if (auto ok = self(self, ft, base_off + *off); !ok) {
+              return ok;
+            }
           }
-          return;
+          return {};
         }
         if (t->kind == IrTypeNode::Array) {
           const uint64_t elem_sz = types.alloc_size(t->element);
           for (uint64_t i = 0; i < t->length; ++i) {
-            self(self, t->element, base_off + i * elem_sz);
+            if (auto ok = self(self, t->element, base_off + i * elem_sz); !ok) {
+              return ok;
+            }
           }
-          return;
+          return {};
         }
-        Unsupported("unsupported parameter type in fast_x64");
+        return std::unexpected("unsupported parameter type in fast_x64");
       };
-      collect_param(collect_param, pt, 0);
+      if (auto ok = collect_param(collect_param, pt, 0); !ok) {
+        return ok;
+      }
       ++p_idx;
-      return;
+      return {};
     }
-    Unsupported("unsupported parameter type in fast_x64");
+    return std::unexpected("unsupported parameter type in fast_x64");
   };
 
   if (callee.sret) {
-    expand_param(types.ptr(), nullptr);
+    if (auto ok = expand_param(types.ptr(), nullptr); !ok) {
+      return std::unexpected(std::move(ok).error());
+    }
   }
   for (size_t i = 0; i < callee.params.size(); ++i) {
     const Attributes* pa = i < callee.param_attributes.size()
                                ? &callee.param_attributes[i]
                                : nullptr;
-    expand_param(callee.params[i], pa);
+    if (auto ok = expand_param(callee.params[i], pa); !ok) {
+      return std::unexpected(std::move(ok).error());
+    }
   }
 
   if (is_windows) {

@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <cstdio>
 #include <exception>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -35,16 +34,15 @@ bool InterruptedConstruction() {
   api.LLVMGetEnumAttributeKindForName = [](const char*, std::size_t) {
     return 0U;
   };
-  const crux::LlvmModule owner(api);
-  try {
+  std::string err;
+  {
+    const crux::LlvmModule owner(api);
     const crux::LlvmSink failed(api, owner.context, "interrupted",
                                 crux::host_target(), true);
-  } catch (const std::logic_error& e) {
-    return std::string_view(e.what()).find("LLVM has no attribute") !=
-               std::string_view::npos &&
-           events == "bbm";
+    err = failed.Error();
   }
-  return false;
+  return err.find("LLVM has no attribute") != std::string_view::npos &&
+         events == "bbm";
 }
 
 bool Transfer() {

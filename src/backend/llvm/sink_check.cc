@@ -62,8 +62,8 @@ std::string CheckSinks(const Program& program, const Partition& partition,
                        std::size_t cgu, const LoweringOptions& options,
                        const std::string& text) {
   const auto& api = GetLlvmApi();
-  // Module before context, on every path (a throw from lowering included: the
-  // LlvmSink inside LowerToLlvm disposes its own module first).
+  // Module before context, on every path (an early exit from lowering
+  // included: the LlvmSink inside LowerToLlvm disposes its own module first).
   LlvmModule owned(api);
   owned.module =
       LowerToLlvm(program, partition, cgu, options, owned.context, true);

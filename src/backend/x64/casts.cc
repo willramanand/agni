@@ -7,7 +7,6 @@
 #include "backend/x64/function_encoder.h"
 #include "backend/x64/function_ir.h"
 #include "backend/x64/registers.h"
-#include "backend/x64/unsupported.h"
 #include "backend/x64/value_types.h"
 #include "ir/builder.h"
 
@@ -81,7 +80,8 @@ void FunctionEncoder::EmitCast(const FastInst& inst) {
       const uint64_t sz_from = environment_.types.alloc_size(from);
       const uint64_t sz_to = environment_.types.alloc_size(to);
       if (sz_from != sz_to) {
-        Unsupported("bitcast size mismatch");
+        FailUnsupported("bitcast size mismatch");
+        return;
       }
       StoreValToMem(inst.a, from, kRbp, -function_.vals[inst.result].rbp_off);
       break;

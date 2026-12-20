@@ -8,7 +8,6 @@
 #include "backend/x64/abi.h"
 #include "backend/x64/function_ir.h"
 #include "backend/x64/sink.h"
-#include "backend/x64/unsupported.h"
 #include "backend/x64/value_types.h"
 #include "ir/builder.h"
 
@@ -37,7 +36,8 @@ void FastX64Sink::open(const std::string&, IrType) {
 void FastX64Sink::close() {
   for (const auto& b : cur_.blocks) {
     if (!b.begun) {
-      Unsupported("unbound basic block: " + b.name);
+      FailUnsupported("unbound basic block: " + b.name);
+      return;
     }
   }
   funcs_.push_back(std::move(cur_));
@@ -53,28 +53,43 @@ void FastX64Sink::begin(const std::string& label) {
 Ref FastX64Sink::parameter(const std::string& name) {
   const auto it = cur_.param_map.find(name);
   if (it == cur_.param_map.end()) {
-    Unsupported("unknown parameter: " + name);
+    FailUnsupported("unknown parameter: " + name);
+    return {};
   }
   return EncodeRef(it->second, 2);
 }
 
 Ref FastX64Sink::frame_alloca(const std::string&, IrType type) {
-  CheckSupportedType(types_, type);
+  if (const auto ok = CheckSupportedType(types_, type); !ok) {
+    FailUnsupported(ok.error());
+    return {};
+  }
   const uint32_t v = AddFnVal(ValKind::kAllocaPtr, type);
   return EncodeRef(v, 2);
 }
 
 void FastX64Sink::frame_store(Ref value, IrType type, Ref dest) {
-  CheckSupportedType(types_, type);
+  if (const auto ok = CheckSupportedType(types_, type); !ok) {
+    FailUnsupported(ok.error());
+    return;
+  }
   cur_.frame_stores.emplace_back(value, dest);
   cur_.frame_store_types.push_back(type);
 }
 
 Ref FastX64Sink::integer(IrType type, const std::string& digits) {
-  CheckSupportedType(types_, type);
+  if (const auto ok = CheckSupportedType(types_, type); !ok) {
+    FailUnsupported(ok.error());
+    return {};
+  }
+  const auto parsed = ParseDecimalU128(digits, type->bits);
+  if (!parsed) {
+    FailUnsupported(parsed.error());
+    return {};
+  }
   const uint32_t v = AddFnVal(ValKind::kImmInt, type);
   auto& fv = cur_.vals[v];
-  const auto [lo, hi] = ParseDecimalU128(digits, type->bits);
+  const auto [lo, hi] = *parsed;
   fv.imm = lo;
   fv.imm_hi = hi;
   fv.is_const_int = true;
@@ -85,14 +100,25 @@ Ref FastX64Sink::integer(IrType type, const std::string& digits) {
 }
 
 Ref FastX64Sink::floating(IrType type, const std::string& bits) {
-  CheckSupportedType(types_, type);
+  if (const auto ok = CheckSupportedType(types_, type); !ok) {
+    FailUnsupported(ok.error());
+    return {};
+  }
+  const auto parsed = ParseFloatBits(type, bits);
+  if (!parsed) {
+    FailUnsupported(parsed.error());
+    return {};
+  }
   const uint32_t v = AddFnVal(ValKind::kImmFloat, type);
-  cur_.vals[v].imm = ParseFloatBits(type, bits);
+  cur_.vals[v].imm = *parsed;
   return EncodeRef(v, 2);
 }
 
 Ref FastX64Sink::poison(IrType type) {
-  CheckSupportedType(types_, type);
+  if (const auto ok = CheckSupportedType(types_, type); !ok) {
+    FailUnsupported(ok.error());
+    return {};
+  }
   const uint32_t v = AddFnVal(ValKind::kPoison, type);
   return EncodeRef(v, 2);
 }
@@ -123,7 +149,10 @@ void FastX64Sink::store(IrType type, Ref value, Ref dest) {
 Ref FastX64Sink::null_pointer() { return null_ptr_ref_; }
 
 Ref FastX64Sink::load_access(IrType type, Ref from, unsigned, bool) {
-  CheckSupportedType(types_, type);
+  if (const auto ok = CheckSupportedType(types_, type); !ok) {
+    FailUnsupported(ok.error());
+    return {};
+  }
   const uint32_t res = AddFnVal(ValKind::kSlot, type);
   FastInst inst;
   inst.kind = InstKind::kLoad;
@@ -136,7 +165,10 @@ Ref FastX64Sink::load_access(IrType type, Ref from, unsigned, bool) {
 
 void FastX64Sink::store_access(IrType type, Ref value, Ref dest, unsigned,
                                bool) {
-  CheckSupportedType(types_, type);
+  if (const auto ok = CheckSupportedType(types_, type); !ok) {
+    FailUnsupported(ok.error());
+    return;
+  }
   FastInst inst;
   inst.kind = InstKind::kStore;
   inst.type = type;
@@ -145,20 +177,23 @@ void FastX64Sink::store_access(IrType type, Ref value, Ref dest, unsigned,
   PushInst(std::move(inst));
 }
 
-void FastX64Sink::CheckAtomicScalar(IrType type) {
+bool FastX64Sink::CheckAtomicScalar(IrType type) {
   if (type->kind == IrTypeNode::Ptr) {
-    return;
+    return true;
   }
   if (type->kind == IrTypeNode::Int && (type->bits == 8 || type->bits == 16 ||
                                         type->bits == 32 || type->bits == 64)) {
-    return;
+    return true;
   }
-  Unsupported("atomic on unsupported type -> LLVM fallback");
+  FailUnsupported("atomic on unsupported type -> LLVM fallback");
+  return false;
 }
 
 Ref FastX64Sink::atomic_load(IrType type, Ref from, unsigned /*align*/,
                              AtomicOrder order) {
-  CheckAtomicScalar(type);
+  if (!CheckAtomicScalar(type)) {
+    return {};
+  }
   const uint32_t res = AddFnVal(ValKind::kSlot, type);
   FastInst inst;
   inst.kind = InstKind::kAtomicLoad;
@@ -172,7 +207,9 @@ Ref FastX64Sink::atomic_load(IrType type, Ref from, unsigned /*align*/,
 
 void FastX64Sink::atomic_store(IrType type, Ref value, Ref dest,
                                unsigned /*align*/, AtomicOrder order) {
-  CheckAtomicScalar(type);
+  if (!CheckAtomicScalar(type)) {
+    return;
+  }
   FastInst inst;
   inst.kind = InstKind::kAtomicStore;
   inst.type = type;
@@ -184,7 +221,9 @@ void FastX64Sink::atomic_store(IrType type, Ref value, Ref dest,
 
 Ref FastX64Sink::atomic_rmw(AtomicRmw op, IrType type, Ref dest, Ref value,
                             unsigned /*align*/, AtomicOrder /*order*/) {
-  CheckAtomicScalar(type);
+  if (!CheckAtomicScalar(type)) {
+    return {};
+  }
   const uint32_t res = AddFnVal(ValKind::kSlot, type);
   FastInst inst;
   inst.kind = InstKind::kAtomicRmw;
@@ -200,7 +239,9 @@ Ref FastX64Sink::atomic_rmw(AtomicRmw op, IrType type, Ref dest, Ref value,
 Ref FastX64Sink::cmpxchg(IrType type, Ref dest, Ref expected, Ref desired,
                          unsigned /*align*/, AtomicOrder /*success*/,
                          AtomicOrder /*failure*/, bool /*weak*/) {
-  CheckAtomicScalar(type);
+  if (!CheckAtomicScalar(type)) {
+    return {};
+  }
   const IrType pair_ty = types_.literal({type, types_.i1()}, true);
   const uint32_t res = AddFnVal(ValKind::kSlot, pair_ty);
   FastInst inst;
@@ -230,7 +271,10 @@ void FastX64Sink::black_box_barrier(Ref) {
 
 Ref FastX64Sink::gep(IrType source, Ref base,
                      const std::vector<std::pair<IrType, Ref>>& indices, bool) {
-  CheckSupportedType(types_, source);
+  if (const auto ok = CheckSupportedType(types_, source); !ok) {
+    FailUnsupported(ok.error());
+    return {};
+  }
   bool all_const = true;
   // GEP sign-extends indices, then scales and adds modulo the pointer width.
   // Even checked code can contain a constant GEP on the untaken side of a
@@ -258,7 +302,8 @@ Ref FastX64Sink::gep(IrType source, Ref base,
       } else if (bits == 1) {
         ci_val = (fv.imm & 1ULL) ? -1LL : 0LL;
       } else {
-        Unsupported("unsupported GEP index width");
+        FailUnsupported("unsupported GEP index width");
+        return {};
       }
     }
     if (i == 0) {
@@ -276,13 +321,20 @@ Ref FastX64Sink::gep(IrType source, Ref base,
       }
     } else if (cur_ty->kind == IrTypeNode::Struct) {
       if (!is_ci || ci_val < 0) {
-        Unsupported("non-constant struct GEP index");
+        FailUnsupported("non-constant struct GEP index");
+        return {};
       }
       const auto fi = static_cast<size_t>(ci_val);
-      const_off += PhysicalFieldOffset(types_, cur_ty, fi);
+      const auto foff = PhysicalFieldOffset(types_, cur_ty, fi);
+      if (!foff) {
+        FailUnsupported(foff.error());
+        return {};
+      }
+      const_off += *foff;
       cur_ty = (*types_.fields(cur_ty))[fi];
     } else {
-      Unsupported("GEP into non-aggregate");
+      FailUnsupported("GEP into non-aggregate");
+      return {};
     }
   }
 
@@ -343,7 +395,10 @@ bool FastX64Sink::folded(Ref value) const {
 }
 
 Ref FastX64Sink::icmp(Pred pred, IrType type, Ref a, Ref b) {
-  CheckSupportedType(types_, type);
+  if (const auto ok = CheckSupportedType(types_, type); !ok) {
+    FailUnsupported(ok.error());
+    return {};
+  }
   const uint32_t res = AddFnVal(ValKind::kSlot, types_.i1());
   FastInst inst;
   inst.kind = InstKind::kICmp;
@@ -357,7 +412,10 @@ Ref FastX64Sink::icmp(Pred pred, IrType type, Ref a, Ref b) {
 }
 
 Ref FastX64Sink::fcmp(FPred pred, IrType type, Ref a, Ref b) {
-  CheckSupportedType(types_, type);
+  if (const auto ok = CheckSupportedType(types_, type); !ok) {
+    FailUnsupported(ok.error());
+    return {};
+  }
   const uint32_t res = AddFnVal(ValKind::kSlot, types_.i1());
   FastInst inst;
   inst.kind = InstKind::kFCmp;
@@ -371,7 +429,10 @@ Ref FastX64Sink::fcmp(FPred pred, IrType type, Ref a, Ref b) {
 }
 
 Ref FastX64Sink::select(IrType type, Ref condition, Ref a, Ref b) {
-  CheckSupportedType(types_, type);
+  if (const auto ok = CheckSupportedType(types_, type); !ok) {
+    FailUnsupported(ok.error());
+    return {};
+  }
   const uint32_t res = AddFnVal(ValKind::kSlot, type);
   FastInst inst;
   inst.kind = InstKind::kSelect;
@@ -385,7 +446,10 @@ Ref FastX64Sink::select(IrType type, Ref condition, Ref a, Ref b) {
 }
 
 Ref FastX64Sink::binary(BinOp op, IrType type, Ref a, Ref b) {
-  CheckSupportedType(types_, type);
+  if (const auto ok = CheckSupportedType(types_, type); !ok) {
+    FailUnsupported(ok.error());
+    return {};
+  }
   const uint32_t res = AddFnVal(ValKind::kSlot, type);
   FastInst inst;
   inst.kind = InstKind::kBinary;
@@ -399,7 +463,10 @@ Ref FastX64Sink::binary(BinOp op, IrType type, Ref a, Ref b) {
 }
 
 Ref FastX64Sink::fneg(IrType type, Ref a) {
-  CheckSupportedType(types_, type);
+  if (const auto ok = CheckSupportedType(types_, type); !ok) {
+    FailUnsupported(ok.error());
+    return {};
+  }
   const uint32_t res = AddFnVal(ValKind::kSlot, type);
   FastInst inst;
   inst.kind = InstKind::kFNeg;
@@ -411,8 +478,14 @@ Ref FastX64Sink::fneg(IrType type, Ref a) {
 }
 
 Ref FastX64Sink::cast(CastOp op, IrType from, Ref value, IrType to) {
-  CheckSupportedType(types_, from);
-  CheckSupportedType(types_, to);
+  if (const auto ok = CheckSupportedType(types_, from); !ok) {
+    FailUnsupported(ok.error());
+    return {};
+  }
+  if (const auto ok = CheckSupportedType(types_, to); !ok) {
+    FailUnsupported(ok.error());
+    return {};
+  }
   const uint32_t res = AddFnVal(ValKind::kSlot, to);
   FastInst inst;
   inst.kind = InstKind::kCast;
@@ -426,10 +499,14 @@ Ref FastX64Sink::cast(CastOp op, IrType from, Ref value, IrType to) {
 }
 
 Ref FastX64Sink::extract(IrType aggregate, Ref value, size_t index) {
-  CheckSupportedType(types_, aggregate);
+  if (const auto ok = CheckSupportedType(types_, aggregate); !ok) {
+    FailUnsupported(ok.error());
+    return {};
+  }
   const auto* fields = types_.fields(aggregate);
   if (!fields || index >= fields->size()) {
-    Unsupported("invalid extract index");
+    FailUnsupported("invalid extract index");
+    return {};
   }
   const IrType elem_ty = (*fields)[index];
   const uint32_t res = AddFnVal(ValKind::kSlot, elem_ty);
@@ -446,8 +523,14 @@ Ref FastX64Sink::extract(IrType aggregate, Ref value, size_t index) {
 
 Ref FastX64Sink::insert(IrType aggregate, Ref value, IrType element_type,
                         Ref element, size_t index) {
-  CheckSupportedType(types_, aggregate);
-  CheckSupportedType(types_, element_type);
+  if (const auto ok = CheckSupportedType(types_, aggregate); !ok) {
+    FailUnsupported(ok.error());
+    return {};
+  }
+  if (const auto ok = CheckSupportedType(types_, element_type); !ok) {
+    FailUnsupported(ok.error());
+    return {};
+  }
   const uint32_t res = AddFnVal(ValKind::kSlot, aggregate);
   FastInst inst;
   inst.kind = InstKind::kInsert;
@@ -462,21 +545,27 @@ Ref FastX64Sink::insert(IrType aggregate, Ref value, IrType element_type,
 }
 
 Ref FastX64Sink::extract_element(IrType, Ref, Ref) {
-  Unsupported("extract_element (SIMD) -> LLVM fallback");
+  FailUnsupported("extract_element (SIMD) -> LLVM fallback");
+  return {};
 }
 
 Ref FastX64Sink::insert_element(IrType, Ref, Ref, Ref) {
-  Unsupported("insert_element (SIMD) -> LLVM fallback");
+  FailUnsupported("insert_element (SIMD) -> LLVM fallback");
+  return {};
 }
 
 Ref FastX64Sink::shuffle(IrType, Ref, Ref, IrType,
                          const std::vector<uint32_t>&) {
-  Unsupported("shuffle (SIMD) -> LLVM fallback");
+  FailUnsupported("shuffle (SIMD) -> LLVM fallback");
+  return {};
 }
 
 Ref FastX64Sink::phi(IrType type,
                      const std::vector<std::pair<Ref, std::string>>& incoming) {
-  CheckSupportedType(types_, type);
+  if (const auto ok = CheckSupportedType(types_, type); !ok) {
+    FailUnsupported(ok.error());
+    return {};
+  }
   const uint32_t res = AddFnVal(ValKind::kSlot, type);
   for (const auto& [src, label] : incoming) {
     const uint32_t pred = GetOrCreateBlock(label);
@@ -491,9 +580,18 @@ Ref FastX64Sink::call(const Callee& callee, const std::vector<Ref>& arguments,
   const std::string sym = lowering::symbol_of(callee);
   if (sym.starts_with("llvm.")) {
     CheckSupportedIntrinsic(sym, callee);
+    if (HasError()) {
+      return {};
+    }
   } else {
-    (void)PlanReturnAbi(types_, callee);
-    (void)PlanCallAbi(types_, callee, is_windows_);
+    if (const auto r = PlanReturnAbi(types_, callee); !r) {
+      FailUnsupported(r.error());
+      return {};
+    }
+    if (const auto c = PlanCallAbi(types_, callee, is_windows_); !c) {
+      FailUnsupported(c.error());
+      return {};
+    }
   }
   const bool is_void = callee.result->kind == IrTypeNode::Void;
   const uint32_t res = is_void ? 0 : AddFnVal(ValKind::kSlot, callee.result);
@@ -510,8 +608,14 @@ Ref FastX64Sink::call(const Callee& callee, const std::vector<Ref>& arguments,
 
 Ref FastX64Sink::call_indirect(const Callee& signature, Ref target,
                                const std::vector<Ref>& arguments, Ref sret) {
-  (void)PlanReturnAbi(types_, signature);
-  (void)PlanCallAbi(types_, signature, is_windows_);
+  if (const auto r = PlanReturnAbi(types_, signature); !r) {
+    FailUnsupported(r.error());
+    return {};
+  }
+  if (const auto c = PlanCallAbi(types_, signature, is_windows_); !c) {
+    FailUnsupported(c.error());
+    return {};
+  }
   const bool is_void = signature.result->kind == IrTypeNode::Void;
   const uint32_t res = is_void ? 0 : AddFnVal(ValKind::kSlot, signature.result);
   FastInst inst;
@@ -551,7 +655,10 @@ void FastX64Sink::cond_br_weighted(Ref condition, const std::string& yes,
 void FastX64Sink::switch_(
     IrType type, Ref value, const std::string& otherwise,
     const std::vector<std::pair<Ref, std::string>>& cases) {
-  CheckSupportedType(types_, type);
+  if (const auto ok = CheckSupportedType(types_, type); !ok) {
+    FailUnsupported(ok.error());
+    return;
+  }
   FastInst inst;
   inst.kind = InstKind::kSwitch;
   inst.type = type;
@@ -565,7 +672,10 @@ void FastX64Sink::switch_(
 }
 
 void FastX64Sink::ret(IrType type, Ref value) {
-  CheckSupportedType(types_, type);
+  if (const auto ok = CheckSupportedType(types_, type); !ok) {
+    FailUnsupported(ok.error());
+    return;
+  }
   FastInst inst;
   inst.kind = InstKind::kRet;
   inst.type = type;

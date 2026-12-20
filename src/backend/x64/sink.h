@@ -95,7 +95,7 @@ class FastX64Sink final : public Sink {
   Ref null_pointer() override;
   Ref load_access(IrType type, Ref from, unsigned, bool) override;
   void store_access(IrType type, Ref value, Ref dest, unsigned, bool) override;
-  static void CheckAtomicScalar(IrType type);
+  bool CheckAtomicScalar(IrType type);
   Ref atomic_load(IrType type, Ref from, unsigned /*align*/,
                   AtomicOrder order) override;
   void atomic_store(IrType type, Ref value, Ref dest, unsigned /*align*/,
@@ -146,6 +146,12 @@ class FastX64Sink final : public Sink {
   // Final Codegen + Object Emission
 
   std::string EmitObjectBytes();
+  [[nodiscard]] bool HasError() const noexcept {
+    return !unsupported_reason_.empty();
+  }
+  [[nodiscard]] const std::string& UnsupportedReason() const noexcept {
+    return unsupported_reason_;
+  }
 
  private:
   friend struct PhiTestPeer;
@@ -221,6 +227,12 @@ class FastX64Sink final : public Sink {
 
   // Per-function x86_64 machine-code generator
   void EmitFunction(FastFunc& fn);
+  void FailUnsupported(std::string msg) {
+    if (unsupported_reason_.empty()) {
+      unsupported_reason_ = std::move(msg);
+    }
+  }
+  std::string unsupported_reason_;
 };
 
 }  // namespace crux::x64

@@ -2,6 +2,8 @@
 #define AGNI_SRC_BACKEND_X64_ABI_H_
 
 #include <cstdint>
+#include <expected>
+#include <string>
 #include <vector>
 
 #include "ir/builder.h"
@@ -49,11 +51,12 @@ struct AbiCallPlan {
   uint8_t xmm_args = 0;  // SysV register arguments, including fixed parameters
 };
 
-AbiReturnPlan PlanReturnAbi(const IrTypes& types, const Callee& callee);
+[[nodiscard]] std::expected<AbiReturnPlan, std::string> PlanReturnAbi(
+    const IrTypes& types, const Callee& callee);
 // Plan register/stack assignments for all incoming/outgoing parameters of
 // `callee`.
-AbiCallPlan PlanCallAbi(const IrTypes& types, const Callee& callee,
-                        bool is_windows);
+[[nodiscard]] std::expected<AbiCallPlan, std::string> PlanCallAbi(
+    const IrTypes& types, const Callee& callee, bool is_windows);
 
 }  // namespace crux::x64
 

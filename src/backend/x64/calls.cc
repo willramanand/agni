@@ -7,7 +7,6 @@
 #include "backend/x64/function_encoder.h"
 #include "backend/x64/function_ir.h"
 #include "backend/x64/registers.h"
-#include "backend/x64/unsupported.h"
 #include "backend/x64/value_types.h"
 #include "ir/builder.h"
 
@@ -19,9 +18,20 @@ using lowering::Ref;
 
 // Helper to emit a direct or indirect call
 void FunctionEncoder::EmitCall(const FastInst& inst, bool is_indirect) {
-  const auto call_plan =
+  const auto call_plan_res =
       PlanCallAbi(environment_.types, inst.callee, environment_.is_windows);
-  const auto call_ret_plan = PlanReturnAbi(environment_.types, inst.callee);
+  if (!call_plan_res) {
+    FailUnsupported(call_plan_res.error());
+    return;
+  }
+  const auto& call_plan = *call_plan_res;
+  const auto call_ret_plan_res =
+      PlanReturnAbi(environment_.types, inst.callee);
+  if (!call_ret_plan_res) {
+    FailUnsupported(call_ret_plan_res.error());
+    return;
+  }
+  const auto& call_ret_plan = *call_ret_plan_res;
 
   // Build expanded Ref vector matching call_plan param_index (sret first if
   // present)
@@ -62,7 +72,8 @@ void FunctionEncoder::EmitCall(const FastInst& inst, bool is_indirect) {
             8, dst, kRbp,
             -fv.rbp_off + static_cast<int32_t>(leaf.field_offset));
       } else {
-        Unsupported("unexpected i128 call arg kind");
+        FailUnsupported("unexpected i128 call arg kind");
+        return;
       }
     } else {
       LoadScalarGpr(arg, leaf.type, dst);

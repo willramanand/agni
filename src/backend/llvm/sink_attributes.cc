@@ -18,16 +18,19 @@ unsigned LlvmSink::AttributeKind(const char* name) {
   auto found = attribute_kinds_.find(sv);
   if (found == attribute_kinds_.end()) {
     const unsigned kind = api_.LLVMGetEnumAttributeKindForName(name, sv.size());
-    // 0 = no such attribute in this LLVM: stop rather than drop it silently.
+    // 0 = no such attribute in this LLVM: record the error instead of dropping
+    // it silently.
     if (kind == 0) {
-      llvm_internal::SinkError(std::string("LLVM has no attribute ") + name);
+      RecordError(std::string("LLVM has no attribute ") + name);
+      return 0;
     }
     found = attribute_kinds_.emplace(std::string(sv), kind).first;
   }
   return found->second;
 }
 LLVMAttributeRef LlvmSink::NamedAttribute(const char* name) {
-  return api_.LLVMCreateEnumAttribute(context_, AttributeKind(name), 0);
+  const unsigned kind = AttributeKind(name);
+  return kind == 0 ? nullptr : api_.LLVMCreateEnumAttribute(context_, kind, 0);
 }
 LLVMAttributeRef LlvmSink::EnumAttribute(lowering::Attribute attribute) {
   const auto idx = static_cast<size_t>(attribute);
@@ -36,11 +39,15 @@ LLVMAttributeRef LlvmSink::EnumAttribute(lowering::Attribute attribute) {
   }
   // captures(none) is the integer attribute `captures` with CaptureInfo::none()
   // = 0.
-  LLVMAttributeRef attr =
-      (attribute == lowering::Attribute::CapturesNone)
-          ? api_.LLVMCreateEnumAttribute(context_, AttributeKind("captures"), 0)
-          : NamedAttribute(lowering::text(attribute));
-  if (idx < enum_attr_cache_.size()) {
+  LLVMAttributeRef attr = nullptr;
+  if (attribute == lowering::Attribute::CapturesNone) {
+    const unsigned kind = AttributeKind("captures");
+    attr =
+        kind == 0 ? nullptr : api_.LLVMCreateEnumAttribute(context_, kind, 0);
+  } else {
+    attr = NamedAttribute(lowering::text(attribute));
+  }
+  if (attr && idx < enum_attr_cache_.size()) {
     enum_attr_cache_[idx] = attr;
   }
   return attr;
@@ -52,6 +59,9 @@ void LlvmSink::AddAttributes(LLVMValueRef function_value,
     return;
   }
   const auto add = [&](LLVMAttributeRef attribute) {
+    if (!attribute) {
+      return;
+    }
     if (call_value) {
       api_.LLVMAddCallSiteAttribute(call_value, index, attribute);
     } else {

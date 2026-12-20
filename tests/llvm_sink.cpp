@@ -177,11 +177,8 @@ void unbegun_label() {
             sink.open("@f", types.void_type());
             sink.br("never");
             if (closes) {
-                try {
-                    sink.close();
-                } catch (const std::logic_error& error) {
-                    thrown = error.what();
-                }
+                sink.close();
+                thrown = sink.Error();
             }
             // Taken before the sink dies: on the mid-function path its destructor adopts.
             built = sink.TakeModule();
@@ -222,11 +219,8 @@ void float_bits() {
         {
             IrTypes types;
             LlvmSink sink(api, context, "bad", host_target(), true);
-            try {
-                sink.floating(types.f64(), bad);
-            } catch (const std::logic_error& error) {
-                thrown = error.what();
-            }
+            sink.floating(types.f64(), bad);
+            thrown = sink.Error();
         }
         api.LLVMContextDispose(context);
         std::string expected = "internal error: LlvmSink: floating constant ";

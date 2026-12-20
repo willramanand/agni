@@ -1,13 +1,15 @@
 #include "backend/llvm/sink_support.h"
 
-#include <stdexcept>
+#include <cstdio>
+#include <cstdlib>
 #include <string>
 
 namespace crux {
 
 namespace llvm_internal {
 [[noreturn]] void SinkError(const std::string& message) {
-  throw std::logic_error("internal error: LlvmSink: " + message);
+  std::fprintf(stderr, "internal error: LlvmSink: %s\n", message.c_str());
+  std::abort();
 }
 // `%name` / `@name` / `%"name"` -> `name`.
 std::string Unsigiled(const std::string& spelled) {

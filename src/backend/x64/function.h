@@ -24,6 +24,7 @@ struct EncodedFunction {
   std::vector<uint8_t> code;
   std::vector<ObjReloc> relocs;
   std::vector<DbgLineEntry> lines;
+  std::string error;
 };
 
 // Assign stack slots in the function record and return owned machine code.

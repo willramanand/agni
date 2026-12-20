@@ -9,7 +9,6 @@
 #include "backend/x64/function_encoder.h"
 #include "backend/x64/function_ir.h"
 #include "backend/x64/registers.h"
-#include "backend/x64/unsupported.h"
 #include "backend/x64/value_types.h"
 #include "ir/builder.h"
 
@@ -68,8 +67,13 @@ void FunctionEncoder::EmitIntrinsic(const FastInst& inst) {
   if (IsSupportedOverflowIntrinsic(sym)) {
     const IrType elem_ty = inst.callee.params[0];
     const int32_t dst_off = function_.vals[inst.result].rbp_off;
-    const uint64_t ov_off =
+    const auto ov_off_res =
         PhysicalFieldOffset(environment_.types, inst.type, 1);
+    if (!ov_off_res) {
+      FailUnsupported(ov_off_res.error());
+      return;
+    }
+    const uint64_t ov_off = *ov_off_res;
     if (IsI128(elem_ty)) {
       if (sym.starts_with("llvm.sadd.") || sym.starts_with("llvm.uadd.")) {
         const bool is_signed = sym.starts_with("llvm.sadd.");
@@ -536,7 +540,7 @@ void FunctionEncoder::EmitIntrinsic(const FastInst& inst) {
     }
     return;
   }
-  Unsupported("unhandled intrinsic in emit: " + sym);
+  FailUnsupported("unhandled intrinsic in emit: " + sym);
 }
 
 }  // namespace crux::x64

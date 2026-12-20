@@ -422,7 +422,7 @@ add_library(agni_fast_x64 STATIC
   src/backend/x64/value_types.cc
   src/backend/x64/values.cc)
 target_link_libraries(agni_fast_x64 PUBLIC crux_frontend agni_lowering)
-target_compile_features(agni_fast_x64 PRIVATE cxx_std_23)
+target_compile_features(agni_fast_x64 PUBLIC cxx_std_23)
 set_target_properties(agni_fast_x64 PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_fast_x64 PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 
@@ -475,7 +475,7 @@ add_library(agni_llvm STATIC
   src/backend/llvm/warmup.cc)
 target_link_libraries(agni_llvm PUBLIC crux_frontend agni_lowering)
 target_include_directories(agni_llvm SYSTEM PRIVATE third_party/llvm/include)
-target_compile_features(agni_llvm PRIVATE cxx_std_23)
+target_compile_features(agni_llvm PUBLIC cxx_std_23)
 set_target_properties(agni_llvm PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_llvm PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 

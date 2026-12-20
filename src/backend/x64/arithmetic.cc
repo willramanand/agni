@@ -6,7 +6,6 @@
 #include "backend/x64/function_encoder.h"
 #include "backend/x64/function_ir.h"
 #include "backend/x64/registers.h"
-#include "backend/x64/unsupported.h"
 #include "backend/x64/value_types.h"
 #include "ir/builder.h"
 
@@ -144,7 +143,8 @@ void FunctionEncoder::EmitBinary(const FastInst& inst) {
         break;
       }
       default:
-        Unsupported("unsupported i128 binary op");
+        FailUnsupported("unsupported i128 binary op");
+        return;
     }
     StoreSlotI128(inst.result, kRax, kRdx);
     return;
@@ -194,7 +194,8 @@ void FunctionEncoder::EmitBinary(const FastInst& inst) {
       assembler_.XorRr(b, kRax, kRcx);
       break;
     default:
-      Unsupported("unsupported binary op");
+      FailUnsupported("unsupported binary op");
+      return;
   }
   if (inst.type->kind == IrTypeNode::Int && inst.type->bits == 1) {
     assembler_.AndR64Imm32(kRax, 1);

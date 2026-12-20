@@ -7,7 +7,6 @@
 #include "backend/x64/function_encoder.h"
 #include "backend/x64/function_ir.h"
 #include "backend/x64/registers.h"
-#include "backend/x64/unsupported.h"
 #include "backend/x64/value_types.h"
 #include "ir/builder.h"
 
@@ -29,16 +28,19 @@ unsigned FunctionEncoder::ValBytes(IrType t) {
   }
   if (t->kind == IrTypeNode::Int) {
     if (t->bits == 128) {
-      Unsupported("val_bytes called on i128");
+      FailUnsupported("val_bytes called on i128");
+      return 0;
     }
     return t->bits <= 8 ? 1U : t->bits <= 16 ? 2U : t->bits <= 32 ? 4U : 8U;
   }
-  Unsupported("non-scalar val_bytes");
+  FailUnsupported("non-scalar val_bytes");
+  return 0;
 }
 
 void FunctionEncoder::LoadI128(Ref r, Reg dst_lo, Reg dst_hi) {
   if (!IsFnRef(r)) {
-    Unsupported("unexpected non-fn ref for i128");
+    FailUnsupported("unexpected non-fn ref for i128");
+    return;
   }
   const auto& fv = function_.vals[DecodeIdx(r)];
   if (fv.kind == ValKind::kImmInt) {
@@ -56,7 +58,7 @@ void FunctionEncoder::LoadI128(Ref r, Reg dst_lo, Reg dst_hi) {
     assembler_.LoadMem(8, dst_hi, kRbp, -fv.rbp_off + 8);
     return;
   }
-  Unsupported("unexpected ValKind for i128");
+  FailUnsupported("unexpected ValKind for i128");
 }
 
 void FunctionEncoder::StoreSlotI128(uint32_t v_idx, Reg src_lo, Reg src_hi) {
@@ -76,7 +78,8 @@ void FunctionEncoder::EmitSymAddr(Reg dst, const std::string& sym,
 
 void FunctionEncoder::LoadScalarGpr(Ref r, IrType t, Reg dst) {
   if (t->kind == IrTypeNode::Int && t->bits > 64) {
-    Unsupported("integer width > 64 in load_scalar_gpr");
+    FailUnsupported("integer width > 64 in load_scalar_gpr");
+    return;
   }
   if (IsModRef(r)) {
     const auto& mv = environment_.module_values[DecodeIdx(r)];
@@ -128,7 +131,7 @@ void FunctionEncoder::LoadFpXmm(Ref r, bool is_f64, Xmm dst, Reg scratch_gpr) {
       return;
     }
   }
-  Unsupported("unexpected fp operand kind");
+  FailUnsupported("unexpected fp operand kind");
 }
 
 void FunctionEncoder::StoreSlotGpr(uint32_t v_idx, IrType t, Reg src) {
@@ -247,7 +250,8 @@ void FunctionEncoder::StoreValToMem(Ref src, IrType t, Reg dst_base,
     return;
   }
   if (!IsFnRef(src) || function_.vals[DecodeIdx(src)].kind != ValKind::kSlot) {
-    Unsupported("unsupported aggregate source ref");
+    FailUnsupported("unsupported aggregate source ref");
+    return;
   }
   const int32_t src_off = function_.vals[DecodeIdx(src)].rbp_off;
   assembler_.LeaMem(kR10, dst_base, dst_disp);

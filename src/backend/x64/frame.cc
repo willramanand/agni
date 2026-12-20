@@ -12,7 +12,6 @@
 #include "backend/x64/function_encoder.h"
 #include "backend/x64/function_ir.h"
 #include "backend/x64/registers.h"
-#include "backend/x64/unsupported.h"
 #include "backend/x64/value_types.h"
 #include "ir/builder.h"
 
@@ -35,12 +34,14 @@ uint64_t FunctionEncoder::PlanFrame() {
   auto alloc_slot = [&](uint64_t size, uint64_t align) -> int32_t {
     const uint64_t al = std::max<uint64_t>(8, align);
     if (al > 16) {
-      Unsupported("stack slot alignment > 16 -> LLVM fallback");
+      FailUnsupported("stack slot alignment > 16 -> LLVM fallback");
+      return 0;
     }
     const uint64_t sz = std::max<uint64_t>(8, RoundUpU64(size, 8));
     frame_cursor = RoundUpU64(frame_cursor + sz, al);
     if (frame_cursor > (uint64_t{1} << 29U)) {
-      Unsupported("stack frame exceeds 512 MiB");
+      FailUnsupported("stack frame exceeds 512 MiB");
+      return 0;
     }
     return static_cast<int32_t>(frame_cursor);
   };
@@ -97,13 +98,21 @@ uint64_t FunctionEncoder::PlanFrame() {
           has_any_call = true;
           const auto plan = PlanCallAbi(environment_.types, inst.callee,
                                         environment_.is_windows);
-          max_outgoing = std::max(max_outgoing, plan.outgoing_bytes);
+          if (!plan) {
+            FailUnsupported(plan.error());
+            return 0;
+          }
+          max_outgoing = std::max(max_outgoing, plan->outgoing_bytes);
         }
       } else if (inst.kind == InstKind::kCallIndirect) {
         has_any_call = true;
         const auto plan = PlanCallAbi(environment_.types, inst.callee,
                                       environment_.is_windows);
-        max_outgoing = std::max(max_outgoing, plan.outgoing_bytes);
+        if (!plan) {
+          FailUnsupported(plan.error());
+          return 0;
+        }
+        max_outgoing = std::max(max_outgoing, plan->outgoing_bytes);
       } else if (inst.kind == InstKind::kBinary && IsI128(inst.type)) {
         const auto bop = static_cast<BinOp>(inst.op);
         if (bop == BinOp::SDiv || bop == BinOp::ExactSDiv ||
@@ -133,7 +142,8 @@ uint64_t FunctionEncoder::PlanFrame() {
 
   const uint64_t total_frame = RoundUpU64(frame_cursor + max_outgoing, 16);
   if (total_frame > (uint64_t{1} << 29U)) {
-    Unsupported("total stack frame too large");
+    FailUnsupported("total stack frame too large");
+    return 0;
   }
   return total_frame;
 }
@@ -176,8 +186,13 @@ void FunctionEncoder::EmitPrologue(uint64_t total_frame) {
   }
 
   // Spill all incoming parameters into their stack slots!
-  const auto in_plan = PlanCallAbi(environment_.types, function_.callee,
-                                   environment_.is_windows);
+  const auto in_plan_res = PlanCallAbi(environment_.types, function_.callee,
+                                       environment_.is_windows);
+  if (!in_plan_res) {
+    FailUnsupported(in_plan_res.error());
+    return;
+  }
+  const auto& in_plan = *in_plan_res;
   for (const auto& leaf : in_plan.leaves) {
     const uint32_t pval = function_.param_vals[leaf.param_index];
     const int32_t dest_disp =

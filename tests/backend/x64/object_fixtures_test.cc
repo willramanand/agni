@@ -1,6 +1,8 @@
 #include "object_fixtures_test.h"
 
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <utility>
 
@@ -62,30 +64,40 @@ FastObjTestResult FastX64SelftestObjects() {
 
     obj.sections[text].data = a.Code();
     obj.sections[text].relocs = a.Relocs();
-    obj.AddSymbol("fast_test_fn", text, 0,
-                  static_cast<uint32_t>(a.Code().size()), ObjLinkage::kExternal,
-                  true);
+    auto require_ok = [](const auto& res) {
+      if (!res) {
+        std::fprintf(stderr, "object_fixtures_test: %s\n", res.error().c_str());
+        std::abort();
+      }
+    };
+    require_ok(obj.AddSymbol("fast_test_fn", text, 0,
+                             static_cast<uint32_t>(a.Code().size()),
+                             ObjLinkage::kExternal, true));
 
     const std::string msg = "hello";
     obj.sections[rdata].data.assign(msg.begin(), msg.end());
     obj.sections[rdata].data.push_back(0);
-    obj.AddSymbol("msg_ro", rdata, 0, static_cast<uint32_t>(msg.size() + 1),
-                  ObjLinkage::kLocal, false);
+    require_ok(obj.AddSymbol("msg_ro", rdata, 0,
+                             static_cast<uint32_t>(msg.size() + 1),
+                             ObjLinkage::kLocal, false));
 
     // Relocated RData section: must map to `.data.rel.ro.vtab` with SHF_WRITE
     // on ELF64.
     AppendLe64(obj.sections[rdata_vtab].data, 0);
     obj.sections[rdata_vtab].relocs.push_back(
         ObjReloc{0, "fast_test_fn", 0, ObjRelocKind::kAddr64});
-    obj.AddSymbol("vtab_ro", rdata_vtab, 0, 8, ObjLinkage::kLocal, false);
+    require_ok(
+        obj.AddSymbol("vtab_ro", rdata_vtab, 0, 8, ObjLinkage::kLocal, false));
 
     AppendLe64(obj.sections[data].data, 0);
     obj.sections[data].relocs.push_back(
         ObjReloc{0, "fast_test_fn", 0, ObjRelocKind::kAddr64});
-    obj.AddSymbol("fn_ptr_global", data, 0, 8, ObjLinkage::kHidden, false);
+    require_ok(
+        obj.AddSymbol("fn_ptr_global", data, 0, 8, ObjLinkage::kHidden, false));
 
     obj.sections[bss].bss_size = 16;
-    obj.AddSymbol("zero_buf", bss, 0, 16, ObjLinkage::kHidden, false);
+    require_ok(
+        obj.AddSymbol("zero_buf", bss, 0, 16, ObjLinkage::kHidden, false));
 
     // COMDAT function (with a call reloc so `.rela.text.comdat_fn` joins
     // `SHT_GROUP` with SHF_GROUP)
@@ -101,11 +113,13 @@ FastObjTestResult FastX64SelftestObjects() {
     ca.Ret();
     obj.sections[comdat_sec].data = ca.Code();
     obj.sections[comdat_sec].relocs = ca.Relocs();
-    obj.AddSymbol("comdat_fn", comdat_sec, 0,
-                  static_cast<uint32_t>(ca.Code().size()),
-                  ObjLinkage::kLinkOnceOdr, true);
+    require_ok(obj.AddSymbol("comdat_fn", comdat_sec, 0,
+                             static_cast<uint32_t>(ca.Code().size()),
+                             ObjLinkage::kLinkOnceOdr, true));
 
-    return is_windows ? obj.EmitCoff() : obj.EmitElf64();
+    auto emitted = is_windows ? obj.EmitCoff() : obj.EmitElf64();
+    require_ok(emitted);
+    return std::move(*emitted);
   };
 
   // Exercise ELF64 PIC visibility policy through FastX64Sink:
@@ -211,14 +225,26 @@ FastObjTestResult FastX64SelftestObjects() {
           ".text$" + sym, ObjSectionKind::kText, 16, is_windows,
           is_windows ? sym : std::string{}, 0, is_windows ? 1U : 0U);
       obj.sections[tsec].data.push_back(0xC3U);  // ret
-      obj.AddSymbol(sym, tsec, 0, 1, ObjLinkage::kExternal, true);
+      if (const auto sym_res =
+              obj.AddSymbol(sym, tsec, 0, 1, ObjLinkage::kExternal, true);
+          !sym_res) {
+        std::fprintf(stderr, "object_fixtures_test: %s\n",
+                     sym_res.error().c_str());
+        std::abort();
+      }
       if (is_windows) {
         const uint32_t psec = obj.AddSection(".pdata", ObjSectionKind::kRData,
                                              4, false, {}, tsec + 1U);
         obj.sections[psec].data.resize(12U, 0U);
       }
     }
-    return is_windows ? obj.EmitCoff() : obj.EmitElf64();
+    auto emitted = is_windows ? obj.EmitCoff() : obj.EmitElf64();
+    if (!emitted) {
+      std::fprintf(stderr, "object_fixtures_test: %s\n",
+                   emitted.error().c_str());
+      std::abort();
+    }
+    return std::move(*emitted);
   };
 
   bool staged_win = false, staged_elf = false;

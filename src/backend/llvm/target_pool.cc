@@ -128,25 +128,21 @@ struct TargetMachinePool {
       total_pass_opts = 0;
     }
     if (native_tools::IsLlvmMapped()) {
-      const auto& llvm = GetLlvmApi();
-      for (const auto& bucket : doomed) {
-        for (const auto& pm : bucket.second) {
-          DisposeMachine(llvm, pm);
+      if (const auto llvm = TryGetLlvmApi()) {
+        for (const auto& bucket : doomed) {
+          for (const auto& pm : bucket.second) {
+            DisposeMachine(**llvm, pm);
+          }
         }
-      }
-      for (const auto& bucket : doomed_opts) {
-        for (auto* opts : bucket) {
-          llvm.LLVMDisposePassBuilderOptions(opts);
+        for (const auto& bucket : doomed_opts) {
+          for (auto* opts : bucket) {
+            (*llvm)->LLVMDisposePassBuilderOptions(opts);
+          }
         }
       }
     }
   }
-  ~TargetMachinePool() {
-    try {
-      Evict();
-    } catch (...) {  // NOLINT(bugprone-empty-catch): destructor must not throw
-    }
-  }
+  ~TargetMachinePool() { Evict(); }
 };
 
 TargetMachinePool& Pool() {
@@ -170,14 +166,8 @@ MachineLease::~MachineLease() {
     return;
   }
   if (reusable) {
-    try {
-      Pool().Release(api, key, pm, resident);
-      return;
-    } catch (...) {
-      // If growing the pool failed, the lease still owns both handles.
-      DisposeMachine(api, pm);
-      return;
-    }
+    Pool().Release(api, key, pm, resident);
+    return;
   }
   DisposeMachine(api, pm);
 }
@@ -200,11 +190,7 @@ PassOptionsLease::PassOptionsLease(const LlvmApi& llvm,
 
 PassOptionsLease::~PassOptionsLease() {
   if (handle) {
-    try {
-      Pool().ReleasePassOptions(api, recipe, handle, resident);
-    } catch (...) {
-      api.LLVMDisposePassBuilderOptions(handle);
-    }
+    Pool().ReleasePassOptions(api, recipe, handle, resident);
   }
 }
 }  // namespace llvm_internal

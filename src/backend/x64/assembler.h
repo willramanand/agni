@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <limits>
 #include <string>
 #include <vector>
@@ -11,7 +12,6 @@
 #include "backend/x64/bytes.h"
 #include "backend/x64/object.h"
 #include "backend/x64/registers.h"
-#include "backend/x64/unsupported.h"
 
 namespace crux::x64 {
 
@@ -29,28 +29,43 @@ class X64Asm {
     return id;
   }
 
+  [[nodiscard]] bool HasError() const noexcept { return !error_.empty(); }
+  [[nodiscard]] const std::string& Error() const noexcept { return error_; }
+  void SetError(std::string msg) {
+    if (error_.empty()) {
+      error_ = std::move(msg);
+    }
+  }
+
   void Bind(uint32_t lbl) {
     if (code_.size() >
         static_cast<size_t>(std::numeric_limits<int32_t>::max() / 2)) {
-      Unsupported("function too large for rel32");
+      SetError("function too large for rel32");
+      return;
     }
     label_pos_[lbl] = static_cast<int32_t>(code_.size());
   }
 
-  void FinalizeLabels() {
+  [[nodiscard]] std::expected<void, std::string> FinalizeLabels() {
+    if (!error_.empty()) {
+      return std::unexpected(error_);
+    }
     if (code_.size() >
         static_cast<size_t>(std::numeric_limits<int32_t>::max() / 2)) {
-      Unsupported("function too large for rel32");
+      SetError("function too large for rel32");
+      return std::unexpected(error_);
     }
     for (const auto& fix : fixups_) {
       const int32_t target = label_pos_[fix.label];
       if (target < 0) {
-        Unsupported("branch to unbound label");
+        SetError("branch to unbound label");
+        return std::unexpected(error_);
       }
       const int32_t rel = target - static_cast<int32_t>(fix.patch_off + 4);
       PatchLe32(code_, fix.patch_off, static_cast<uint32_t>(rel));
     }
     fixups_.clear();
+    return {};
   }
 
   void Emit8(uint8_t b) { code_.push_back(b); }
@@ -176,7 +191,8 @@ class X64Asm {
     if (addend != 0) {
       if (addend < std::numeric_limits<int32_t>::min() ||
           addend > std::numeric_limits<int32_t>::max()) {
-        Unsupported("GOT symbol addend out of int32 range");
+        SetError("GOT symbol addend out of int32 range");
+        return;
       }
       AddR64Imm32(dst, static_cast<int32_t>(addend));
     }
@@ -246,7 +262,8 @@ class X64Asm {
       Emit8(0x8BU);  // mov r64, qword [base+disp]
       ModrmMem(dst, base, disp);
     } else {
-      Unsupported("invalid load_mem size");
+      SetError("invalid load_mem size");
+      return;
     }
   }
 
@@ -270,7 +287,8 @@ class X64Asm {
       Emit8(0x89U);
       ModrmMem(src, base, disp);
     } else {
-      Unsupported("invalid store_mem size");
+      SetError("invalid store_mem size");
+      return;
     }
   }
 
@@ -324,7 +342,8 @@ class X64Asm {
       Emit8(op_wide);
       ModrmRr(src, dst);
     } else {
-      Unsupported("invalid alu width");
+      SetError("invalid alu width");
+      return;
     }
   }
 
@@ -357,7 +376,8 @@ class X64Asm {
       Emit8(0xF7U);
       ModrmRr(2, r);
     } else {
-      Unsupported("invalid not_r width");
+      SetError("invalid not_r width");
+      return;
     }
   }
   void NegR(unsigned bytes, Reg r) {
@@ -379,7 +399,8 @@ class X64Asm {
       Emit8(0xF7U);
       ModrmRr(3, r);
     } else {
-      Unsupported("invalid neg_r width");
+      SetError("invalid neg_r width");
+      return;
     }
   }
 
@@ -404,7 +425,8 @@ class X64Asm {
       Emit8(0x87U);
       ModrmMem(reg, base, disp);
     } else {
-      Unsupported("invalid xchg_mem_r width");
+      SetError("invalid xchg_mem_r width");
+      return;
     }
   }
   void LockXaddMemR(unsigned bytes, Reg base, int32_t disp, Reg reg) {
@@ -431,7 +453,8 @@ class X64Asm {
       Emit8(0xC1U);
       ModrmMem(reg, base, disp);
     } else {
-      Unsupported("invalid lock_xadd_mem_r width");
+      SetError("invalid lock_xadd_mem_r width");
+      return;
     }
   }
   void LockCmpxchgMemR(unsigned bytes, Reg base, int32_t disp, Reg desired) {
@@ -458,7 +481,8 @@ class X64Asm {
       Emit8(0xB1U);
       ModrmMem(desired, base, disp);
     } else {
-      Unsupported("invalid lock_cmpxchg_mem_r width");
+      SetError("invalid lock_cmpxchg_mem_r width");
+      return;
     }
   }
 
@@ -829,6 +853,7 @@ class X64Asm {
   };
   std::vector<int32_t> label_pos_;
   std::vector<Fixup> fixups_;
+  std::string error_;
 };
 
 }  // namespace crux::x64

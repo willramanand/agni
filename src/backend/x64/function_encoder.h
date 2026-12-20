@@ -70,6 +70,15 @@ class FunctionEncoder {
   std::vector<uint32_t> block_labels_;
   uint32_t epilogue_label_ = 0;
   AbiReturnPlan return_plan_;
+  std::string error_;
+  [[nodiscard]] bool HasError() const noexcept {
+    return !error_.empty() || assembler_.HasError();
+  }
+  void FailUnsupported(std::string msg) {
+    if (error_.empty()) {
+      error_ = std::move(msg);
+    }
+  }
 };
 
 }  // namespace crux::x64

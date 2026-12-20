@@ -13,7 +13,6 @@
 #include "backend/x64/function_ir.h"
 #include "backend/x64/intrinsics.h"
 #include "backend/x64/object.h"
-#include "backend/x64/unsupported.h"
 #include "backend/x64/value_types.h"
 #include "ir/builder.h"
 #include "ir/sink.h"
@@ -92,10 +91,17 @@ void FastX64Sink::define(const std::string& linkage_str, const Callee& callee,
                          const std::vector<Parameter>& parameter_list,
                          const Attributes&) {
   if (callee.variadic) {
-    Unsupported("variadic definition not supported in fast_x64");
+    FailUnsupported("variadic definition not supported in fast_x64");
+    return;
   }
-  (void)PlanReturnAbi(types_, callee);
-  (void)PlanCallAbi(types_, callee, is_windows_);
+  if (const auto r = PlanReturnAbi(types_, callee); !r) {
+    FailUnsupported(r.error());
+    return;
+  }
+  if (const auto c = PlanCallAbi(types_, callee, is_windows_); !c) {
+    FailUnsupported(c.error());
+    return;
+  }
 
   ObjLinkage link = ObjLinkage::kLocal;
   if (linkage_str == "internal" || linkage_str == "private") {
@@ -107,9 +113,11 @@ void FastX64Sink::define(const std::string& linkage_str, const Callee& callee,
   } else if (linkage_str == "linkonce_odr hidden") {
     link = ObjLinkage::kLinkOnceOdr;
   } else if (linkage_str == "dllexport") {
-    Unsupported("dllexport function -> LLVM fallback");
+    FailUnsupported("dllexport function -> LLVM fallback");
+    return;
   } else {
-    Unsupported("unknown function linkage: " + linkage_str);
+    FailUnsupported("unknown function linkage: " + linkage_str);
+    return;
   }
 
   cur_ = FastFunc{};
@@ -126,7 +134,8 @@ void FastX64Sink::define(const std::string& linkage_str, const Callee& callee,
     cur_.param_map.emplace("%ret", v);
   }
   if (parameter_list.size() != callee.params.size()) {
-    Unsupported("parameter count mismatch");
+    FailUnsupported("parameter count mismatch");
+    return;
   }
   for (size_t i = 0; i < parameter_list.size(); ++i) {
     const uint32_t v = AddFnVal(ValKind::kSlot, callee.params[i]);
@@ -153,8 +162,14 @@ std::string FastX64Sink::EmitObjectBytes() {
       dso_local_syms_.insert(fn.name);
     }
   }
+  if (HasError()) {
+    return {};
+  }
   for (auto& fn : funcs_) {
     EmitFunction(fn);
+    if (HasError()) {
+      return {};
+    }
   }
   if (obj_.sections.empty()) {
     (void)EnsureTextSection();
@@ -166,7 +181,12 @@ std::string FastX64Sink::EmitObjectBytes() {
       EmitDwarfDebug();
     }
   }
-  return is_windows_ ? obj_.EmitCoff() : obj_.EmitElf64();
+  auto emitted = is_windows_ ? obj_.EmitCoff() : obj_.EmitElf64();
+  if (!emitted) {
+    FailUnsupported(std::move(emitted).error());
+    return {};
+  }
+  return std::move(*emitted);
 }
 
 Ref FastX64Sink::InternModSym(const std::string& sym) {
@@ -210,9 +230,15 @@ void FastX64Sink::CheckSupportedIntrinsic(std::string_view sym,
     return;
   }
   if (IsSupportedOverflowIntrinsic(sym)) {
-    CheckSupportedType(types_, callee.result);
+    if (const auto ok = CheckSupportedType(types_, callee.result); !ok) {
+      FailUnsupported(ok.error());
+      return;
+    }
     for (const auto p : callee.params) {
-      CheckSupportedType(types_, p);
+      if (const auto ok = CheckSupportedType(types_, p); !ok) {
+        FailUnsupported(ok.error());
+        return;
+      }
     }
     return;
   }
@@ -238,7 +264,7 @@ void FastX64Sink::CheckSupportedIntrinsic(std::string_view sym,
       sym == "llvm.abs.i64" || sym == "llvm.abs.i128") {
     return;
   }
-  Unsupported("unsupported intrinsic: " + std::string(sym));
+  FailUnsupported("unsupported intrinsic: " + std::string(sym));
 }
 
 std::string FastX64Sink::DbgFileFullPath(const DbgFile& f) const {
@@ -254,6 +280,10 @@ std::string FastX64Sink::DbgFileFullPath(const DbgFile& f) const {
 void FastX64Sink::EmitFunction(FastFunc& fn) {
   auto encoded = EncodeFunction(
       fn, {types_, mod_vals_, dso_local_syms_, is_windows_, debug_lines_});
+  if (!encoded.error.empty()) {
+    FailUnsupported(std::move(encoded.error));
+    return;
+  }
 
   // Place each function into its own `.text$<name>` section (COMDAT with
   // SELECT_ANY for
@@ -269,7 +299,12 @@ void FastX64Sink::EmitFunction(FastFunc& fn) {
   const auto placed_size = static_cast<uint32_t>(encoded.code.size());
   obj_.sections[placed_sec].data = std::move(encoded.code);
   obj_.sections[placed_sec].relocs = std::move(encoded.relocs);
-  obj_.AddSymbol(fn.name, placed_sec, 0, placed_size, fn.linkage, true);
+  if (const auto sym_res =
+          obj_.AddSymbol(fn.name, placed_sec, 0, placed_size, fn.linkage, true);
+      !sym_res) {
+    FailUnsupported(sym_res.error());
+    return;
+  }
   if (is_windows_) {
     AddWin64Pdata(fn.name, placed_size, placed_sec, true);
   }

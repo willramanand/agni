@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <limits>
 #include <string>
 #include <unordered_map>
@@ -10,15 +11,14 @@
 
 #include "backend/x64/bytes.h"
 #include "backend/x64/object.h"
-#include "backend/x64/unsupported.h"
 
 namespace crux::x64 {
 
 namespace {
-uint32_t CoffAlignFlag(uint32_t align) {
+std::expected<uint32_t, std::string> CoffAlignFlag(uint32_t align) {
   uint32_t a = std::max<uint32_t>(1, align);
   if (a > 8192) {
-    Unsupported("COFF section alignment > 8192");
+    return std::unexpected("COFF section alignment > 8192");
   }
   uint32_t p = 0;
   while ((uint32_t{1} << p) < a) {
@@ -29,7 +29,8 @@ uint32_t CoffAlignFlag(uint32_t align) {
 
 }  // namespace
 
-std::string ObjBuilder::EmitCoff(bool force_bigobj) const {
+std::expected<std::string, std::string> ObjBuilder::EmitCoff(
+    bool force_bigobj) const {
   // Regular COFF supports 16-bit section numbers up to 65279 (0xFEFF); emit
   // COFF BigObj (ANON_OBJECT_HEADER_BIGOBJ + 20-byte IMAGE_SYMBOL_EX) when
   // exceeded.
@@ -74,7 +75,8 @@ std::string ObjBuilder::EmitCoff(bool force_bigobj) const {
       const uint32_t off = intern_str(nm);
       const std::string ref = "/" + std::to_string(off);
       if (ref.size() > 8) {
-        Unsupported("COFF string table too large for long section name");
+        return std::unexpected(
+            "COFF string table too large for long section name");
       }
       std::memcpy(sec_short_names[i].data(), ref.data(), ref.size());
     }
@@ -193,7 +195,7 @@ std::string ObjBuilder::EmitCoff(bool force_bigobj) const {
           rtype = 0x0003U;  // IMAGE_REL_AMD64_ADDR32NB
           if (rel.addend < std::numeric_limits<int32_t>::min() ||
               rel.addend > std::numeric_limits<int32_t>::max()) {
-            Unsupported("COFF ADDR32NB addend out of int32 range");
+            return std::unexpected("COFF ADDR32NB addend out of int32 range");
           }
           if (rel.addend != 0) {
             PatchLe32(sec_raw[s], rel.offset,
@@ -205,7 +207,7 @@ std::string ObjBuilder::EmitCoff(bool force_bigobj) const {
           rtype = 0x000BU;  // IMAGE_REL_AMD64_SECREL
           if (rel.addend < std::numeric_limits<int32_t>::min() ||
               rel.addend > std::numeric_limits<int32_t>::max()) {
-            Unsupported("COFF SECREL addend out of int32 range");
+            return std::unexpected("COFF SECREL addend out of int32 range");
           }
           if (rel.addend != 0) {
             PatchLe32(sec_raw[s], rel.offset,
@@ -213,12 +215,12 @@ std::string ObjBuilder::EmitCoff(bool force_bigobj) const {
           }
         } else if (rel.kind == ObjRelocKind::kGotPcRel ||
                    rel.kind == ObjRelocKind::kElf32) {
-          Unsupported("ELF-only relocation in COFF object");
+          return std::unexpected("ELF-only relocation in COFF object");
         } else {
           rtype = 0x0004U;  // IMAGE_REL_AMD64_REL32
           if (rel.addend < std::numeric_limits<int32_t>::min() ||
               rel.addend > std::numeric_limits<int32_t>::max()) {
-            Unsupported("COFF REL32 addend out of int32 range");
+            return std::unexpected("COFF REL32 addend out of int32 range");
           }
           if (rel.addend != 0) {
             PatchLe32(sec_raw[s], rel.offset,
@@ -303,7 +305,11 @@ std::string ObjBuilder::EmitCoff(bool force_bigobj) const {
     AppendLe16(out, ovfl ? uint16_t{0xFFFFU}
                          : static_cast<uint16_t>(sec.relocs.size()));
     AppendLe16(out, 0);  // NumberOfLinenumbers
-    uint32_t flags = CoffAlignFlag(sec.align);
+    const auto align_flag = CoffAlignFlag(sec.align);
+    if (!align_flag) {
+      return std::unexpected(align_flag.error());
+    }
+    uint32_t flags = *align_flag;
     switch (sec.kind) {
       case ObjSectionKind::kText:
         flags |= 0x00000020U | 0x20000000U | 0x40000000U;  // CODE | EXEC | READ

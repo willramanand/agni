@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -8,11 +9,10 @@
 
 #include "backend/x64/bytes.h"
 #include "backend/x64/object.h"
-#include "backend/x64/unsupported.h"
 
 namespace crux::x64 {
 
-std::string ObjBuilder::EmitElf64() const {
+std::expected<std::string, std::string> ObjBuilder::EmitElf64() const {
   // Map COFF-style section names to ELF64 names.
   // Any RData section containing relocations is emitted into `.data.rel.ro`
   // (SHF_WRITE) so `ld.lld -pie` never rejects it as a TEXTREL in read-only
@@ -321,7 +321,7 @@ std::string ObjBuilder::EmitElf64() const {
         case ObjRelocKind::kAddr32Nb:
         case ObjRelocKind::kCoffSection:
         case ObjRelocKind::kCoffSecRel:
-          Unsupported("COFF-only relocation in ELF64 object");
+          return std::unexpected("COFF-only relocation in ELF64 object");
       }
       AppendLe64(rela.data, rel.offset);
       AppendLe64(rela.data, (static_cast<uint64_t>(sidx) << 32U) | rtype);

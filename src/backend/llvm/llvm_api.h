@@ -17,6 +17,7 @@
 #include <llvm-c/TargetMachine.h>
 #include <llvm-c/Transforms/PassBuilder.h>
 
+#include <expected>
 #include <filesystem>
 #include <string>
 
@@ -44,7 +45,10 @@ std::string LoadLlvmApi(const std::filesystem::path& library, LlvmApi& api);
 // "" when `major` is 23, else "LLVM library is <v>, agni needs 23.x".
 std::string CheckLlvmVersion(unsigned major, unsigned minor, unsigned patch);
 // The table for the selected LLVM 23 library, loaded and version-checked once.
-// Throws std::runtime_error with the load / version message on failure.
+// Returns the load / version message on failure.
+[[nodiscard]] std::expected<const LlvmApi*, std::string> TryGetLlvmApi();
+// The table for the selected LLVM 23 library, loaded and version-checked once.
+// Aborts after writing the load / version message to stderr on failure.
 const LlvmApi& GetLlvmApi();
 }  // namespace crux
 

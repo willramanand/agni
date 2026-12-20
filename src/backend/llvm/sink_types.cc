@@ -4,10 +4,12 @@
 #include <algorithm>
 #include <bit>
 #include <cctype>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <sstream>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -95,9 +97,11 @@ LLVMValueRef LlvmSink::FloatingValue(IrType ir, const std::string& bits) {
       !std::all_of(bits.begin() + 2, bits.end(), [](char c) {
         return std::isxdigit(static_cast<unsigned char>(c)) != 0;
       })) {
-    llvm_internal::SinkError("floating constant " + bits);
+    RecordError("floating constant " + bits);
+    return api_.LLVMGetPoison(LlvmType(ir));
   }
-  const uint64_t pattern = std::stoull(bits.substr(2), nullptr, 16);
+  uint64_t pattern = 0;
+  std::from_chars(bits.data() + 2, bits.data() + bits.size(), pattern, 16);
   if (ir->kind == IrTypeNode::Double) {
     // The exact bits: a signalling NaN stays signalling (ConstReal goes through
     // a double).
@@ -136,8 +140,9 @@ LLVMValueRef LlvmSink::InitValue(IrType ir, const lowering::Init& init) {
               resources_.module, llvm_internal::Unsigiled(init.text).c_str())) {
         return g;
       }
-      throw std::logic_error("internal error: unknown global in initializer: " +
-                             init.text);
+      std::fprintf(stderr, "internal error: unknown global in initializer: %s\n",
+                   init.text.c_str());
+      std::abort();
     }
     case Kind::Struct: {
       std::vector<LLVMValueRef> fields;
@@ -153,7 +158,8 @@ LLVMValueRef LlvmSink::InitValue(IrType ir, const lowering::Init& init) {
           context_, fields.data(), static_cast<unsigned>(fields.size()), 0);
     }
   }
-  throw std::logic_error("internal error: unknown initializer kind");
+  std::fputs("internal error: unknown initializer kind\n", stderr);
+  std::abort();
 }
 Ref LlvmSink::global(const std::string& name, const std::string& linkage,
                      IrType ir, const lowering::Init& init) {

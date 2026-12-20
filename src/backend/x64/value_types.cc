@@ -4,13 +4,13 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <limits>
 #include <string>
 #include <system_error>
 #include <utility>
 
 #include "backend/x64/bytes.h"
-#include "backend/x64/unsupported.h"
 #include "ir/builder.h"
 
 namespace crux::x64 {
@@ -37,11 +37,12 @@ std::string Unsigiled(const std::string& spelled) {
 }
 
 // Compute byte offset of physical member `member_index` in struct `struct_ty`.
-uint64_t PhysicalFieldOffset(const IrTypes& types, IrType struct_ty,
-                             size_t member_index) {
+std::expected<uint64_t, std::string> PhysicalFieldOffset(const IrTypes& types,
+                                                        IrType struct_ty,
+                                                        size_t member_index) {
   const auto* body = types.fields(struct_ty);
   if (!body || member_index >= body->size()) {
-    Unsupported("invalid struct field offset query");
+    return std::unexpected("invalid struct field offset query");
   }
   uint64_t off = 0;
   for (size_t i = 0; i <= member_index; ++i) {
@@ -56,52 +57,55 @@ uint64_t PhysicalFieldOffset(const IrTypes& types, IrType struct_ty,
 
 // Check that a type contains no unsupported leaf types (f16, bf16, non-marker
 // vectors, etc.).
-void CheckSupportedType(const IrTypes& types, IrType t, int depth) {
+std::expected<void, std::string> CheckSupportedType(const IrTypes& types,
+                                                    IrType t, int depth) {
   if (depth > 64) {
-    Unsupported("type nesting too deep");
+    return std::unexpected("type nesting too deep");
   }
   switch (t->kind) {
     case IrTypeNode::Void:
     case IrTypeNode::Ptr:
     case IrTypeNode::Float:
     case IrTypeNode::Double:
-      return;
+      return {};
     case IrTypeNode::Int:
       if (!IsSupportedIntBits(t->bits)) {
-        Unsupported("unsupported integer width i" + std::to_string(t->bits));
+        return std::unexpected("unsupported integer width i" +
+                               std::to_string(t->bits));
       }
-      return;
+      return {};
     case IrTypeNode::Half:
     case IrTypeNode::BFloat:
-      Unsupported("f16/bf16 not supported in fast_x64");
+      return std::unexpected("f16/bf16 not supported in fast_x64");
     case IrTypeNode::Vector:
-      Unsupported("SIMD/vector types not supported in fast_x64");
+      return std::unexpected("SIMD/vector types not supported in fast_x64");
     case IrTypeNode::Array:
       if (IrTypes::is_align_marker(t)) {
-        return;
+        return {};
       }
-      CheckSupportedType(types, t->element, depth + 1);
-      return;
+      return CheckSupportedType(types, t->element, depth + 1);
     case IrTypeNode::Struct: {
       const auto* body = types.fields(t);
       if (!body) {
-        Unsupported("opaque struct without body");
+        return std::unexpected("opaque struct without body");
       }
       for (const auto f : *body) {
-        CheckSupportedType(types, f, depth + 1);
+        if (auto ok = CheckSupportedType(types, f, depth + 1); !ok) {
+          return ok;
+        }
       }
-      return;
+      return {};
     }
   }
-  Unsupported("unknown IR type");
+  return std::unexpected("unknown IR type");
 }
 
 // Parse decimal integer string (signed or unsigned, up to 128 bits) -> {lo,
 // hi}.
-std::pair<uint64_t, uint64_t> ParseDecimalU128(const std::string& digits,
-                                               unsigned bits) {
+std::expected<std::pair<uint64_t, uint64_t>, std::string> ParseDecimalU128(
+    const std::string& digits, unsigned bits) {
   if (digits.empty() || !IsSupportedIntBits(bits)) {
-    Unsupported("unsupported integer constant");
+    return std::unexpected("unsupported integer constant");
   }
   size_t pos = 0;
   bool neg = false;
@@ -109,7 +113,7 @@ std::pair<uint64_t, uint64_t> ParseDecimalU128(const std::string& digits,
     neg = true;
     pos = 1;
     if (pos == digits.size()) {
-      Unsupported("malformed integer constant");
+      return std::unexpected("malformed integer constant");
     }
   }
   uint64_t lo = 0;
@@ -117,7 +121,7 @@ std::pair<uint64_t, uint64_t> ParseDecimalU128(const std::string& digits,
   for (; pos < digits.size(); ++pos) {
     const char c = digits[pos];
     if (c < '0' || c > '9') {
-      Unsupported("malformed integer constant");
+      return std::unexpected("malformed integer constant");
     }
     const uint64_t d = static_cast<uint64_t>(c - '0');
     const uint64_t lo_hi32 = lo >> 32U;
@@ -127,7 +131,7 @@ std::pair<uint64_t, uint64_t> ParseDecimalU128(const std::string& digits,
     const uint64_t new_lo = (p1 << 32U) | (p0 & 0xFFFFFFFFULL);
     const uint64_t carry = p1 >> 32U;
     if (hi > (std::numeric_limits<uint64_t>::max() - carry) / 10ULL) {
-      Unsupported("integer literal out of 128-bit range");
+      return std::unexpected("integer literal out of 128-bit range");
     }
     hi = hi * 10ULL + carry;
     lo = new_lo;
@@ -137,25 +141,27 @@ std::pair<uint64_t, uint64_t> ParseDecimalU128(const std::string& digits,
     hi = ~hi + (lo == 0ULL ? 1ULL : 0ULL);
   }
   if (bits < 64) {
-    return {lo & ((uint64_t{1} << bits) - 1ULL), 0ULL};
+    return std::pair<uint64_t, uint64_t>{lo & ((uint64_t{1} << bits) - 1ULL),
+                                         0ULL};
   }
   if (bits == 64) {
-    return {lo, 0ULL};
+    return std::pair<uint64_t, uint64_t>{lo, 0ULL};
   }
-  return {lo, hi};
+  return std::pair<uint64_t, uint64_t>{lo, hi};
 }
 
 // Parse LLVM `0x<16 hex digits>` IEEE double bit pattern -> raw float or double
 // bits.
-uint64_t ParseFloatBits(IrType t, const std::string& hex) {
+std::expected<uint64_t, std::string> ParseFloatBits(IrType t,
+                                                    const std::string& hex) {
   if (hex.size() != 18 || hex.compare(0, 2, "0x") != 0) {
-    Unsupported("malformed floating constant: " + hex);
+    return std::unexpected("malformed floating constant: " + hex);
   }
   uint64_t bits64 = 0;
   const auto res =
       std::from_chars(hex.data() + 2, hex.data() + hex.size(), bits64, 16);
   if (res.ec != std::errc() || res.ptr != hex.data() + hex.size()) {
-    Unsupported("malformed floating hex constant: " + hex);
+    return std::unexpected("malformed floating hex constant: " + hex);
   }
   if (t->kind == IrTypeNode::Double) {
     return bits64;
@@ -165,7 +171,7 @@ uint64_t ParseFloatBits(IrType t, const std::string& hex) {
     const float f = static_cast<float>(d);
     return static_cast<uint64_t>(std::bit_cast<uint32_t>(f));
   }
-  Unsupported("unsupported floating constant type");
+  return std::unexpected("unsupported floating constant type");
 }
 
 }  // namespace crux::x64

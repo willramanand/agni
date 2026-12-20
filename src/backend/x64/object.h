@@ -3,12 +3,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
-
-#include "backend/x64/unsupported.h"
 
 namespace crux::x64 {
 
@@ -83,18 +82,21 @@ struct ObjBuilder {
     return idx;
   }
 
-  void AddSymbol(std::string name, uint32_t section, uint32_t offset,
-                 uint32_t size, ObjLinkage linkage, bool is_function) {
+  [[nodiscard]] std::expected<void, std::string> AddSymbol(
+      std::string name, uint32_t section, uint32_t offset, uint32_t size,
+      ObjLinkage linkage, bool is_function) {
     if (defined_by_name.contains(name)) {
-      Unsupported("duplicate symbol definition: " + name);
+      return std::unexpected("duplicate symbol definition: " + name);
     }
     defined_by_name.emplace(name, symbols.size());
     symbols.push_back(ObjSymbolDef{std::move(name), section, offset, size,
                                    linkage, is_function});
+    return {};
   }
 
-  std::string EmitCoff(bool force_bigobj = false) const;
-  std::string EmitElf64() const;
+  [[nodiscard]] std::expected<std::string, std::string> EmitCoff(
+      bool force_bigobj = false) const;
+  [[nodiscard]] std::expected<std::string, std::string> EmitElf64() const;
 };
 
 }  // namespace crux::x64

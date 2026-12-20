@@ -42,6 +42,7 @@ class LlvmSink final : public lowering::Sink {
   LlvmSink& operator=(const LlvmSink&) = delete;
   // The built module, now owned by the caller (the sink no longer disposes it).
   LLVMModuleRef TakeModule();
+  [[nodiscard]] const std::string& Error() const noexcept { return error_; }
 
   void named_type(lowering::IrType named_struct,
                   lowering::IrType struct_body) override;
@@ -244,6 +245,12 @@ class LlvmSink final : public lowering::Sink {
   LLVMBasicBlockRef BlockFor(const std::string& label);
   LLVMValueRef InitValue(lowering::IrType type, const lowering::Init& init);
   LLVMValueRef FloatingValue(lowering::IrType type, const std::string& bits);
+  void RecordError(const std::string& message) {
+    if (error_.empty()) {
+      error_ = "internal error: LlvmSink: " + message;
+    }
+  }
+  std::string error_;
   // The name of the next instruction result: `vN` as TextSink numbers it
   // (counted even when the IRBuilder folds the instruction away), or "" when
   // names are discarded.

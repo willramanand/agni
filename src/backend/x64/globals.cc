@@ -14,7 +14,6 @@
 #include "backend/x64/function_ir.h"
 #include "backend/x64/object.h"
 #include "backend/x64/sink.h"
-#include "backend/x64/unsupported.h"
 #include "backend/x64/value_types.h"
 #include "ir/builder.h"
 
@@ -37,7 +36,10 @@ void FastX64Sink::named_type(IrType, IrType) {
 
 Ref FastX64Sink::global(const std::string& name, const std::string& linkage_str,
                         IrType type, const Init& init) {
-  CheckSupportedType(types_, type);
+  if (const auto ok = CheckSupportedType(types_, type); !ok) {
+    FailUnsupported(ok.error());
+    return {};
+  }
   const std::string sym = Unsigiled(name);
   ObjLinkage link = ObjLinkage::kExternal;
   bool is_const = false;
@@ -54,9 +56,11 @@ Ref FastX64Sink::global(const std::string& name, const std::string& linkage_str,
         } else if (tok == "global") {
           is_const = false;
         } else if (tok == "dllexport") {
-          Unsupported("dllexport global -> LLVM fallback");
+          FailUnsupported("dllexport global -> LLVM fallback");
+          return {};
         } else {
-          Unsupported("unsupported global linkage token: " + tok);
+          FailUnsupported("unsupported global linkage token: " + tok);
+          return {};
         }
         tok.clear();
       }
@@ -72,9 +76,13 @@ Ref FastX64Sink::global(const std::string& name, const std::string& linkage_str,
 Ref FastX64Sink::external_global(const std::string& name, IrType type,
                                  bool dllimport) {
   if (dllimport) {
-    Unsupported("dllimport global -> LLVM fallback");
+    FailUnsupported("dllimport global -> LLVM fallback");
+    return {};
   }
-  CheckSupportedType(types_, type);
+  if (const auto ok = CheckSupportedType(types_, type); !ok) {
+    FailUnsupported(ok.error());
+    return {};
+  }
   return InternModSym(Unsigiled(name));
 }
 
@@ -82,9 +90,13 @@ Ref FastX64Sink::static_storage(const std::string& name, IrType type,
                                 const Init* init, bool writable, uint64_t align,
                                 ThreadLocal tls) {
   if (tls != ThreadLocal::none) {
-    Unsupported("thread_local static -> LLVM fallback");
+    FailUnsupported("thread_local static -> LLVM fallback");
+    return {};
   }
-  CheckSupportedType(types_, type);
+  if (const auto ok = CheckSupportedType(types_, type); !ok) {
+    FailUnsupported(ok.error());
+    return {};
+  }
   const std::string sym = Unsigiled(name);
   if (init) {
     const uint32_t a = static_cast<uint32_t>(
@@ -97,7 +109,10 @@ Ref FastX64Sink::static_storage(const std::string& name, IrType type,
 void FastX64Sink::entry_point(const Callee& main_callee, const Attributes&,
                               const StartupHooks& hooks) {
   const auto main_ret_plan = PlanReturnAbi(types_, main_callee);
-  (void)main_ret_plan;
+  if (!main_ret_plan) {
+    FailUnsupported(main_ret_plan.error());
+    return;
+  }
   // Build a synthetic FastFunc for C `main`.
   Callee c_main;
   c_main.name = "main";
@@ -156,7 +171,7 @@ void FastX64Sink::entry_point(const Callee& main_callee, const Attributes&,
 }
 
 void FastX64Sink::fuzz_entry_point(const Callee&, const Attributes&) {
-  Unsupported("fuzz_entry_point -> LLVM fallback");
+  FailUnsupported("fuzz_entry_point -> LLVM fallback");
 }
 
 void FastX64Sink::test_entry_point(const std::vector<Callee>& tests,
@@ -198,9 +213,14 @@ Ref FastX64Sink::vtable(const std::string& name, bool comdat,
                                          ObjSectionKind::kRData, 8, true, name);
     obj_.sections[sec].data = std::move(bytes);
     obj_.sections[sec].relocs = std::move(rels);
-    obj_.AddSymbol(name, sec, 0,
-                   static_cast<uint32_t>(obj_.sections[sec].data.size()),
-                   ObjLinkage::kLinkOnceOdr, false);
+    if (const auto sym_res = obj_.AddSymbol(
+            name, sec, 0,
+            static_cast<uint32_t>(obj_.sections[sec].data.size()),
+            ObjLinkage::kLinkOnceOdr, false);
+        !sym_res) {
+      FailUnsupported(sym_res.error());
+      return {};
+    }
   } else {
     const uint32_t sec =
         rels.empty() ? EnsureRdataSection(8) : EnsureRdataRelSection(8);
@@ -212,7 +232,12 @@ Ref FastX64Sink::vtable(const std::string& name, bool comdat,
     const uint32_t sz = static_cast<uint32_t>(bytes.size());
     obj_.sections[sec].data.insert(obj_.sections[sec].data.end(), bytes.begin(),
                                    bytes.end());
-    obj_.AddSymbol(name, sec, off, sz, ObjLinkage::kLocal, false);
+    if (const auto sym_res =
+            obj_.AddSymbol(name, sec, off, sz, ObjLinkage::kLocal, false);
+        !sym_res) {
+      FailUnsupported(sym_res.error());
+      return {};
+    }
   }
   return InternModSym(name);
 }
@@ -291,8 +316,11 @@ void FastX64Sink::EnsureWin64UnwindInfo() {
       0x01, 0x06, 0x04, 0x05, 0x06, 0x03, 0x03, 0x60, 0x02, 0x70, 0x01, 0x50};
   obj_.sections[*xdata_sec_].data.assign(std::begin(kUnwindInfo),
                                          std::end(kUnwindInfo));
-  obj_.AddSymbol(".fast_x64.unwind", *xdata_sec_, 0, 12, ObjLinkage::kLocal,
-                 false);
+  if (const auto sym_res = obj_.AddSymbol(".fast_x64.unwind", *xdata_sec_, 0, 12,
+                                          ObjLinkage::kLocal, false);
+      !sym_res) {
+    FailUnsupported(sym_res.error());
+  }
 }
 
 void FastX64Sink::AddWin64Pdata(const std::string& fn_sym, uint32_t fn_size,
@@ -339,7 +367,12 @@ void FastX64Sink::SerializeInit(IrType ir, const Init& init,
     case Init::Kind::Zero:
       return;
     case Init::Kind::Integer: {
-      const auto [lo, hi] = ParseDecimalU128(init.text, ir->bits);
+      const auto parsed = ParseDecimalU128(init.text, ir->bits);
+      if (!parsed) {
+        FailUnsupported(parsed.error());
+        return;
+      }
+      const auto [lo, hi] = *parsed;
       const size_t lo_bytes = std::min<size_t>(total, 8);
       for (size_t b = 0; b < lo_bytes; ++b) {
         out[base_off + b] = static_cast<uint8_t>((lo >> (b * 8U)) & 0xFFU);
@@ -351,15 +384,20 @@ void FastX64Sink::SerializeInit(IrType ir, const Init& init,
       return;
     }
     case Init::Kind::Floating: {
-      const uint64_t val = ParseFloatBits(ir, init.text);
+      const auto val = ParseFloatBits(ir, init.text);
+      if (!val) {
+        FailUnsupported(val.error());
+        return;
+      }
       for (size_t b = 0; b < total; ++b) {
-        out[base_off + b] = static_cast<uint8_t>((val >> (b * 8U)) & 0xFFU);
+        out[base_off + b] = static_cast<uint8_t>((*val >> (b * 8U)) & 0xFFU);
       }
       return;
     }
     case Init::Kind::Bytes: {
       if (init.text.size() + 1 > total) {
-        Unsupported("Init::Bytes exceeds type size");
+        FailUnsupported("Init::Bytes exceeds type size");
+        return;
       }
       std::memcpy(out.data() + base_off, init.text.data(), init.text.size());
       out[base_off + init.text.size()] = 0;
@@ -367,7 +405,8 @@ void FastX64Sink::SerializeInit(IrType ir, const Init& init,
     }
     case Init::Kind::Address: {
       if (total != 8) {
-        Unsupported("Init::Address on non-8-byte type");
+        FailUnsupported("Init::Address on non-8-byte type");
+        return;
       }
       rels.push_back(ObjReloc{static_cast<uint32_t>(base_off),
                               Unsigiled(init.text), 0, ObjRelocKind::kAddr64});
@@ -385,29 +424,35 @@ void FastX64Sink::SerializeInit(IrType ir, const Init& init,
     case Init::Kind::Struct: {
       const auto* fields = types_.fields(init.element);
       if (!fields || fields->size() != init.elements.size()) {
-        Unsupported("Init::Struct field count mismatch");
+        FailUnsupported("Init::Struct field count mismatch");
+        return;
       }
       for (size_t i = 0; i < fields->size(); ++i) {
-        const size_t foff =
-            static_cast<size_t>(PhysicalFieldOffset(types_, init.element, i));
+        const auto foff = PhysicalFieldOffset(types_, init.element, i);
+        if (!foff) {
+          FailUnsupported(foff.error());
+          return;
+        }
         SerializeInit((*fields)[i], init.elements[i], out, rels,
-                      base_off + foff);
+                      base_off + static_cast<size_t>(*foff));
       }
       return;
     }
   }
-  Unsupported("unknown Init kind");
+  FailUnsupported("unknown Init kind");
 }
 
 void FastX64Sink::AddDataGlobal(const std::string& sym, IrType type,
                                 const Init* init, bool writable, uint32_t align,
                                 ObjLinkage link, bool is_comdat) {
   if (align > 4096) {
-    Unsupported("global alignment > 4096");
+    FailUnsupported("global alignment > 4096");
+    return;
   }
   const uint64_t sz64 = types_.alloc_size(type);
   if (sz64 > (uint64_t{1} << 28U)) {
-    Unsupported("global exceeds 256 MiB");
+    FailUnsupported("global exceeds 256 MiB");
+    return;
   }
   const uint32_t sz = std::max<uint32_t>(1, static_cast<uint32_t>(sz64));
   if (writable && init && init->kind == Init::Kind::Zero && !is_comdat) {
@@ -416,7 +461,10 @@ void FastX64Sink::AddDataGlobal(const std::string& sym, IrType type,
     const uint32_t off =
         static_cast<uint32_t>(RoundUpU64(bss, std::max<uint32_t>(1, align)));
     bss = off + sz;
-    obj_.AddSymbol(sym, sec, off, sz, link, false);
+    if (const auto sym_res = obj_.AddSymbol(sym, sec, off, sz, link, false);
+        !sym_res) {
+      FailUnsupported(sym_res.error());
+    }
     return;
   }
   std::vector<uint8_t> bytes(sz, 0);
@@ -434,7 +482,10 @@ void FastX64Sink::AddDataGlobal(const std::string& sym, IrType type,
   }
   obj_.sections[sec].data.insert(obj_.sections[sec].data.end(), bytes.begin(),
                                  bytes.end());
-  obj_.AddSymbol(sym, sec, off, sz, link, false);
+  if (const auto sym_res = obj_.AddSymbol(sym, sec, off, sz, link, false);
+      !sym_res) {
+    FailUnsupported(sym_res.error());
+  }
 }
 
 void FastX64Sink::EmitRunnerEntryPoint(const char* runner_name,
@@ -465,7 +516,12 @@ void FastX64Sink::EmitRunnerEntryPoint(const char* runner_name,
   const uint32_t tsz = static_cast<uint32_t>(table_bytes.size());
   obj_.sections[rsec].data.insert(obj_.sections[rsec].data.end(),
                                   table_bytes.begin(), table_bytes.end());
-  obj_.AddSymbol(table_name, rsec, toff, tsz, ObjLinkage::kLocal, false);
+  if (const auto sym_res =
+          obj_.AddSymbol(table_name, rsec, toff, tsz, ObjLinkage::kLocal, false);
+      !sym_res) {
+    FailUnsupported(sym_res.error());
+    return;
+  }
 
   // Emit list global
   const uint32_t lsec = EnsureRdataSection(1);
@@ -473,8 +529,14 @@ void FastX64Sink::EmitRunnerEntryPoint(const char* runner_name,
   obj_.sections[lsec].data.insert(obj_.sections[lsec].data.end(), list.begin(),
                                   list.end());
   obj_.sections[lsec].data.push_back(0);
-  obj_.AddSymbol(list_name, lsec, loff, static_cast<uint32_t>(list.size() + 1),
-                 ObjLinkage::kLocal, false);
+  if (const auto sym_res =
+          obj_.AddSymbol(list_name, lsec, loff,
+                         static_cast<uint32_t>(list.size() + 1),
+                         ObjLinkage::kLocal, false);
+      !sym_res) {
+    FailUnsupported(sym_res.error());
+    return;
+  }
 
   const Ref table_ref = InternModSym(table_name);
   const Ref list_ref = InternModSym(list_name);

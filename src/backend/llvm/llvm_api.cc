@@ -1,7 +1,9 @@
 #include "backend/llvm/llvm_api.h"
 
+#include <cstdio>
+#include <cstdlib>
+#include <expected>
 #include <filesystem>
-#include <stdexcept>
 #include <string>
 
 #include "native_tools.hpp"
@@ -75,10 +77,19 @@ std::string CheckLlvmVersion(unsigned major, unsigned minor, unsigned patch) {
          std::string(tool_name) + " needs 23.x";
 }
 
+std::expected<const LlvmApi*, std::string> TryGetLlvmApi() {
+  const Loaded& loaded = Configured();
+  if (!loaded.error.empty()) {
+    return std::unexpected(loaded.error);
+  }
+  return &loaded.api;
+}
+
 const LlvmApi& GetLlvmApi() {
   const Loaded& loaded = Configured();
   if (!loaded.error.empty()) {
-    throw std::runtime_error(loaded.error);
+    std::fprintf(stderr, "error: %s\n", loaded.error.c_str());
+    std::abort();
   }
   return loaded.api;
 }

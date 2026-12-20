@@ -1,7 +1,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <exception>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -12,7 +11,6 @@
 #include "backend/x64/emit_x64.h"
 #include "backend/x64/object.h"
 #include "backend/x64/registers.h"
-#include "backend/x64/unsupported.h"
 #include "base/hash.h"
 #include "ir/builder.h"
 #include "lowering/api/error_traces.h"
@@ -88,21 +86,27 @@ void CheckCallingConventions() {
   crux::lowering::IrTypes types;
   crux::lowering::Callee call;
   call.result = types.integer(128);
-  const auto result = x64::PlanReturnAbi(types, call);
+  const auto result_res = x64::PlanReturnAbi(types, call);
+  Require(result_res.has_value(), result_res ? "" : result_res.error());
+  const auto& result = *result_res;
   Require(result.leaves.size() == 2 && result.leaves[0].reg_idx == 0 &&
               result.leaves[1].reg_idx == 1 && result.leaves[1].offset == 8,
           "i128 return register pair");
 
   call.params = {types.i64(), types.f64(), types.i64(), types.f64(),
                  types.i64()};
-  const auto win = x64::PlanCallAbi(types, call, true);
+  const auto win_res = x64::PlanCallAbi(types, call, true);
+  Require(win_res.has_value(), win_res ? "" : win_res.error());
+  const auto& win = *win_res;
   Require(
       win.outgoing_bytes == 40 && win.leaves.size() == 5 &&
           win.leaves[0].reg == x64::kRcx && win.leaves[1].reg == x64::kXmm1 &&
           win.leaves[2].reg == x64::kR8 && win.leaves[3].reg == x64::kXmm3 &&
           !win.leaves[4].in_reg && win.leaves[4].stack_slot == 0,
       "Win64 positional registers and shadow space");
-  const auto sysv = x64::PlanCallAbi(types, call, false);
+  const auto sysv_res = x64::PlanCallAbi(types, call, false);
+  Require(sysv_res.has_value(), sysv_res ? "" : sysv_res.error());
+  const auto& sysv = *sysv_res;
   Require(
       sysv.outgoing_bytes == 0 && sysv.xmm_args == 2 &&
           sysv.leaves.size() == 5 && sysv.leaves[0].reg == x64::kRdi &&
@@ -114,7 +118,9 @@ void CheckCallingConventions() {
   // 128-bit pair must start at slot two, leaving an alignment gap.
   call.params.assign(7, types.i64());
   call.params.push_back(types.integer(128));
-  const auto wide = x64::PlanCallAbi(types, call, false);
+  const auto wide_res = x64::PlanCallAbi(types, call, false);
+  Require(wide_res.has_value(), wide_res ? "" : wide_res.error());
+  const auto& wide = *wide_res;
   Require(wide.outgoing_bytes == 32 && wide.leaves.size() == 9 &&
               !wide.leaves[7].in_reg && wide.leaves[7].stack_slot == 2 &&
               !wide.leaves[8].in_reg && wide.leaves[8].stack_slot == 3,
@@ -128,13 +134,10 @@ void CheckUnsupportedSignatures() {
     crux::lowering::Callee call;
     call.result = types.i32();
     call.params = {type};
-    try {
-      (void)crux::x64::PlanReturnAbi(types, call);
-    } catch (const crux::x64::FastX64Unsupported& error) {
-      Require(error.reason == reason, error.reason);
-      return;
-    }
-    Require(false, "missing x64 rejection for " + std::string(reason));
+    const auto res = crux::x64::PlanReturnAbi(types, call);
+    Require(!res.has_value(),
+            "missing x64 rejection for " + std::string(reason));
+    Require(res.error() == reason, res.error());
   };
   rejected(types.f16(), "f16/bf16 not supported in fast_x64");
   rejected(types.bf16(), "f16/bf16 not supported in fast_x64");
@@ -153,33 +156,31 @@ void CheckAssembler() {
   assembler.Ret();
   assembler.Bind(done);
   assembler.Jmp(entry);
-  assembler.FinalizeLabels();
+  const auto ok = assembler.FinalizeLabels();
+  Require(ok.has_value(), ok ? "" : ok.error());
   // rel32 displacements are relative to the next instruction. The first
   // jump skips one byte, the second jumps back eleven bytes.
   const std::vector<uint8_t> expected = {0xe9, 1,    0,    0,    0,   0xc3,
                                          0xe9, 0xf5, 0xff, 0xff, 0xff};
   Require(assembler.Code() == expected, "signed branch displacements");
   assembler.Jmp(assembler.NewLabel());
-  try {
-    assembler.FinalizeLabels();
-    Require(false, "accepted an unbound label");
-  } catch (const x64::FastX64Unsupported& error) {
-    Require(error.reason == "branch to unbound label", error.reason);
-  }
+  const auto bad = assembler.FinalizeLabels();
+  Require(!bad.has_value(), "accepted an unbound label");
+  Require(bad.error() == "branch to unbound label", bad.error());
 }
 
 void CheckDuplicateSymbol() {
   namespace x64 = crux::x64;
   x64::ObjBuilder object;
   const auto text = object.AddSection(".text", x64::ObjSectionKind::kText, 16);
-  object.AddSymbol("entry", text, 0, 0, x64::ObjLinkage::kExternal, true);
-  try {
-    object.AddSymbol("entry", text, 0, 0, x64::ObjLinkage::kLocal, true);
-    Require(false, "accepted a duplicate object symbol");
-  } catch (const x64::FastX64Unsupported& error) {
-    Require(error.reason == "duplicate symbol definition: entry", error.reason);
-    Require(object.symbols.size() == 1, "registered duplicate object symbol");
-  }
+  const auto first =
+      object.AddSymbol("entry", text, 0, 0, x64::ObjLinkage::kExternal, true);
+  Require(first.has_value(), first ? "" : first.error());
+  const auto dup =
+      object.AddSymbol("entry", text, 0, 0, x64::ObjLinkage::kLocal, true);
+  Require(!dup.has_value(), "accepted a duplicate object symbol");
+  Require(dup.error() == "duplicate symbol definition: entry", dup.error());
+  Require(object.symbols.size() == 1, "registered duplicate object symbol");
 }
 
 void CheckBytes(std::string_view fixture, const std::string& bytes,
