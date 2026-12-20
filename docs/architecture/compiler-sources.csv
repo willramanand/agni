@@ -64,7 +64,6 @@ src/codegen/instances.cpp,src/partition/meta_methods.cc,partition,src/partition/
 src/codegen/instances.cpp,src/partition/meta_resolution.cc,partition,src/partition/meta_resolution.cc,7,all,crux_codegen,generic specialization
 src/codegen/instances.cpp,src/partition/method_resolution.cc,partition,src/partition/method_resolution.cc,7,all,crux_codegen,generic specialization
 src/codegen/instances.cpp,src/partition/substitution.cc,partition,src/partition/substitution.cc,7,all,crux_codegen,generic specialization
-src/codegen/instances.hpp,src/codegen/instances.hpp,partition,src/partition/instance_plan.h,7,all,,split by responsibility
 src/build_cache.hpp,src/cache/products.h,cache/products,src/cache/products.h,7,all,,bounded product verification
 src/codegen/link.hpp,src/platform/vendor_catalog.h,platform,src/platform/vendor_catalog.h,7,all,,vendor catalog discovery
 src/codegen/link.cpp,src/platform/vendor_catalog.cc,platform,src/platform/vendor_catalog.cc,7,all,agni_platform,vendor catalog discovery
@@ -984,3 +983,6 @@ src/codegen/instances.cpp,src/partition/instance_origins.cc,partition,src/partit
 src/codegen/instances.cpp,src/partition/instance_origins.h,partition,src/partition/instance_origins.h,7,all,,standard-library sharing eligibility
 src/codegen/instances.cpp,src/partition/instance_shards.cc,partition,src/partition/instance_shards.cc,7,all,crux_codegen,assign instance shards and providers
 src/codegen/instances.cpp,src/partition/instance_shards.h,partition,src/partition/instance_shards.h,7,all,,assign instance shards and providers
+src/codegen/instances.hpp,src/partition/instance_plan.h,partition,src/partition/instance_plan.h,7,all,,instance placement and reachability plan
+src/codegen/instances.hpp,src/partition/instance_memo.h,partition,src/partition/instance_memo.h,7,all,,capture and materialize placement records
+src/codegen/instances.cpp,src/partition/memo_capture.cc,partition,src/partition/memo_capture.cc,7,all,crux_codegen,capture placement by stable identity

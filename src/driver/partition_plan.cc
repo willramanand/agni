@@ -14,7 +14,6 @@
 #include "base/digest.h"
 #include "cache/partition_memo.h"
 #include "cache/summary.h"
-#include "codegen/instances.hpp"
 #include "driver/instance_verdict.h"
 #include "driver/partition_strategy.h"
 #include "hash.hpp"
@@ -22,6 +21,8 @@
 #include "model/unit.h"
 #include "partition/codegen_units.h"
 #include "partition/instance_counters.h"
+#include "partition/instance_memo.h"
+#include "partition/instance_plan.h"
 #include "partition/memo.h"
 #include "partition/partition.h"
 #include "partition/reachability.h"
@@ -57,7 +58,7 @@ Partition PlanPartition(Program& program, int opt_level,
   const bool use_memo =
       !whole_program && pruning && PartitionMemoEnabled() &&
       (!program.body_summaries || program.body_summaries->read) &&
-      !instance_recheck_forced() && !program.units.empty();
+      !InstanceRecheckForced() && !program.units.empty();
   const bool trace_memo =
       EnvironmentValue("AGNI_INTERNAL_TRACE_PARTITION_MEMO") == "1";
   std::optional<fs::path> memo_dir;
@@ -89,8 +90,7 @@ Partition PlanPartition(Program& program, int opt_level,
                                       reach_opts, summary_reach, &*candidate);
           const auto t2 = std::chrono::steady_clock::now();
           if (DigestEqual(candidate->program_digest, key_info.program_digest) &&
-              materialize_partition_memo(program, *candidate, result,
-                                         counters)) {
+              MaterializePartitionMemo(program, *candidate, result, counters)) {
             const auto t3 = std::chrono::steady_clock::now();
             PopulateMemoryNames(program, result);
             const auto t4 = std::chrono::steady_clock::now();
@@ -147,16 +147,16 @@ Partition PlanPartition(Program& program, int opt_level,
   std::optional<ReachablePlan> plan;
   const Reachability* reach = nullptr;
   if (pruning) {
-    plan.emplace(plan_reachable_instances(program, result, reach_opts, replay,
-                                          counters));
+    plan.emplace(
+        PlanReachableInstances(program, result, reach_opts, replay, counters));
     reach = &plan->reach;
   }
   BuildCodegenUnits(program, result, strategy, reach);
   if (plan) {
-    finalize_reachable_instances(program, result, *plan, replay,
-                                 CheckInstanceVerdicts, borrow_work);
+    FinalizeReachableInstances(program, result, *plan, replay,
+                               CheckInstanceVerdicts, borrow_work);
   } else {
-    place_instances(program, result, counters, CheckInstanceVerdicts);
+    PlaceInstances(program, result, counters, CheckInstanceVerdicts);
   }
   if (cross_unit) {
     IndexPlacedInstances(result);
@@ -171,7 +171,7 @@ Partition PlanPartition(Program& program, int opt_level,
       out_memo.program_digest = key_info.program_digest;
       out_memo.unit_inputs = std::move(key_info.unit_inputs);
       out_memo.unit_placements = std::move(key_info.unit_placements);
-      if (capture_partition_memo(program, result, &*plan, out_memo) &&
+      if (CapturePartitionMemo(program, result, *plan, out_memo) &&
           WritePartitionMemo(*memo_secret, *memo_dir, out_memo) && trace_memo) {
         std::cerr
             << "[partition-memo] written "
