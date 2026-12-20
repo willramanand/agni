@@ -989,3 +989,5 @@ src/summary.hpp,src/model/body_summary.h,model,src/model/body_summary.h,6,all,,i
 src/summary.hpp,src/cache/summary_limits.h,cache,src/cache/summary_limits.h,7,all,,bound untrusted summary input
 src/summary.cpp,src/model/body_summaries.cc,model,src/model/body_summaries.cc,6,all,crux_frontend,body eligibility and effects
 src/summary.hpp,src/model/body_summaries.h,model,src/model/body_summaries.h,6,all,,per-build semantic and borrow summary state
+src/checker.cpp,src/sema/body/local_types.h,sema,src/sema/body/local_types.h,6,all,,resolve type annotations against active lexical scopes
+src/checker.cpp,src/sema/body/local_types.cc,sema,src/sema/body/local_types.cc,6,all,crux_frontend,resolve type annotations against active lexical scopes

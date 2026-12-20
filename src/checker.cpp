@@ -68,6 +68,7 @@
 #include "sema/associated_types.h"
 #include "sema/body/closure_rewrite.h"
 #include "sema/body/closure_scan.h"
+#include "sema/body/local_types.h"
 #include "sema/body/match_intervals.h"
 #include "sema/body/pattern_values.h"
 #include "sema/body/closure_scope.h"
@@ -6038,7 +6039,7 @@ class Checker : private FunctionContext {
                 }
                 bool same = written == structure.name;
                 if (same && pat.struct_type->args) {
-                    same = resolve_local(*pat.struct_type, pat.span).name == expected_type.name;
+                    same = ResolveLocalType(program, unit, scopes, *pat.struct_type, pat.span).name == expected_type.name;
                 }
                 if (!same) {
                     s.fail("E0102",
@@ -7232,23 +7233,6 @@ class Checker : private FunctionContext {
         e.type = common.value_or(Type{"void"});
         e.terminates = all_return;
     }
-    // Resolves a type written inside a body: array lengths must not name local bindings.
-    // The outermost scope holds the module's constants, which lengths may name.
-    // Function-local bindings (scopes above the module globals) never name constant lengths.
-    LocalNames local_names() const {
-        return [this](const std::string& name) {
-            for (size_t i = 1; i < scopes.Size(); ++i) {
-                if (scopes[i].contains(name)) {
-                    return true;
-                }
-            }
-            return false;
-        };
-    }
-    Type resolve_local(const Type& type, Span span) {
-        const LocalNames locals = local_names();
-        return ResolveType(program, unit, type, span, &locals);
-    }
     // These shortcuts take one unqualified type and a member. The parser keeps
     // both separators as dots in text, but `::` always requires module lookup.
     static bool simple_type_member_call(const Expr& e) {
@@ -7551,7 +7535,7 @@ class Checker : private FunctionContext {
         }
         Type written{e->text.substr(0, dot)};
         written.args = e->type_args;
-        const Type instance = resolve_local(written, e->span);
+        const Type instance = ResolveLocalType(program, unit, scopes, written, e->span);
         if (!e->type_args) {
             const std::string* name = nullptr;
             const std::string* module_name = nullptr;
@@ -9591,7 +9575,7 @@ class Checker : private FunctionContext {
                     if (written[wi].resolved) {
                         bound[slot] = written[wi].type;
                     } else {
-                        const LocalNames locals = local_names();
+                        const LocalNames locals = LocalBindingNames(scopes);
                         bound[slot] = const_type_argument(program, unit, param, e->text,
                                                           written[wi], &locals);
                     }
@@ -9611,7 +9595,7 @@ class Checker : private FunctionContext {
                 const UninitLinearArrayScope uninit_scope(uninit_arg);
                 bound[slot] = written[wi].resolved
                                   ? written[wi].type
-                                  : resolve_local(written[wi].type, written[wi].span);
+                                  : ResolveLocalType(program, unit, scopes, written[wi].type, written[wi].span);
                 ++wi;
             }
         }
@@ -12716,7 +12700,7 @@ class Checker : private FunctionContext {
         if (op->name == "store") {
             return Type{"void"};
         }
-        return op->orders == 2 ? resolve_local(Type::result(value, value), span) : value;
+        return op->orders == 2 ? ResolveLocalType(program, unit, scopes, Type::result(value, value), span) : value;
     }
     // The type `MemoryOrder` (std::atomic), loaded whenever Atomic<T> / a fence is in use.
     Type memory_order_type(Span span) const {
@@ -12835,7 +12819,7 @@ class Checker : private FunctionContext {
         if (op->name == "store") {
             e->type = Type{"void"};
         } else if (op->orders == 2) {
-            e->type = resolve_local(Type::result(value, value), e->span);
+            e->type = ResolveLocalType(program, unit, scopes, Type::result(value, value), e->span);
         } else {
             e->type = value;
         }
@@ -12967,7 +12951,7 @@ class Checker : private FunctionContext {
             }
             // RF1.k (Rhift F-014): resolve `U*` as a whole, so a `c opaque` U is a pointee
             // (forming `U*` needs no size), not a refused value type (E0607).
-            return resolve_local(Type::compose(receiver.form, (*type_args)[0].type),
+            return ResolveLocalType(program, unit, scopes, Type::compose(receiver.form, (*type_args)[0].type),
                                  (*type_args)[0].span);
         }
         if (name == "cast_mut" && receiver.form == Type::ConstPointer) {
@@ -14092,7 +14076,7 @@ class Checker : private FunctionContext {
             if (const auto* code = builtin_argument_error(*e, 1)) {
                 s.fail(code, spelled + " takes one type argument (the element)", e->span);
             }
-            const Type written = resolve_local((*e->type_args)[0].type, (*e->type_args)[0].span);
+            const Type written = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
             if (written != element) {
                 s.fail("E0102",
                        spelled + "<" + display_type(written) + "> needs a pointer to `" +
@@ -14227,7 +14211,7 @@ class Checker : private FunctionContext {
             }
             bool same = written == structure.name;
             if (same && pattern.type.args) {
-                same = resolve_local(pattern.type, st.span).name == target.name;
+                same = ResolveLocalType(program, unit, scopes, pattern.type, st.span).name == target.name;
             }
             if (!same) {
                 std::string message = "this pattern destructures '";
@@ -14540,7 +14524,7 @@ class Checker : private FunctionContext {
                        "reflect::fn_annotation<A>(f) takes one type argument and one function path",
                        e->span);
             }
-            const Type ann_type = resolve_local((*e->type_args)[0].type, (*e->type_args)[0].span);
+            const Type ann_type = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
             validate_meta_annotation_type(ann_type, e->span);
             const auto& arg = e->args[0];
             Function* target_fn = nullptr;
@@ -14562,8 +14546,8 @@ class Checker : private FunctionContext {
             if (const auto* code = builtin_argument_error(*e, 2, takes_index ? 1 : 0)) {
                 s.fail(code, name + "<T, A> takes two type arguments", e->span);
             }
-            const Type t = resolve_local((*e->type_args)[0].type, (*e->type_args)[0].span);
-            const Type ann = resolve_local((*e->type_args)[1].type, (*e->type_args)[1].span);
+            const Type t = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
+            const Type ann = ResolveLocalType(program, unit, scopes, (*e->type_args)[1].type, (*e->type_args)[1].span);
             validate_meta_annotation_type(ann, e->span);
             if (!TypeMentionsParameter(t)) {
                 if (name == "reflect_field_annotation") {
@@ -14588,7 +14572,7 @@ class Checker : private FunctionContext {
         if (const auto* code = builtin_argument_error(*e, 1, 0)) {
             s.fail(code, name + "<T>() takes one type argument", e->span);
         }
-        const Type t = resolve_local((*e->type_args)[0].type, (*e->type_args)[0].span);
+        const Type t = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
         if (name == "reflect_descriptor" && t.form != Type::Parameter) {
             reflect_check(t, e->span);
         }
@@ -14650,7 +14634,7 @@ class Checker : private FunctionContext {
             if (const auto* code = builtin_argument_error(*e, 1, 0)) {
                 s.fail(code, "meta::of<T>() takes one type argument and no arguments", e->span);
             }
-            const Type t = resolve_local((*e->type_args)[0].type, (*e->type_args)[0].span);
+            const Type t = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
             const auto* type_template = require_lang_struct(program, LangItem::Type, s, e->span);
             const Type type_inst =
                 InstantiateType(program, type_template, nullptr, {t}, &unit, e->span);
@@ -14679,7 +14663,7 @@ class Checker : private FunctionContext {
                        "meta::" + *found + "<A>(f) takes one type argument and one function path",
                        e->span);
             }
-            const Type ann_type = resolve_local((*e->type_args)[0].type, (*e->type_args)[0].span);
+            const Type ann_type = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
             validate_meta_annotation_type(ann_type, e->span);
             const auto& arg = e->args[0];
             Function* target_fn = nullptr;
@@ -14697,7 +14681,7 @@ class Checker : private FunctionContext {
         if (const auto* code = builtin_argument_error(*e, 1, 0)) {
             s.fail(code, "meta::has_hidden<T>() takes one type argument and no arguments", e->span);
         }
-        const Type t = resolve_local((*e->type_args)[0].type, (*e->type_args)[0].span);
+        const Type t = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
         if (!is_meta_record(program, t) && !is_self_record_ok(t)) {
             s.fail("E0102",
                    "type " + display_type(t) +
@@ -14735,7 +14719,7 @@ class Checker : private FunctionContext {
         if (const auto* code = builtin_argument_error(*e, 1)) {
             s.fail(code, spelled + " takes one type argument: " + spelled + "<T>()", e->span);
         }
-        const Type t = resolve_local((*e->type_args)[0].type, (*e->type_args)[0].span);
+        const Type t = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
         if (t == Type{"void"} || (t.form == Type::Array && t.length == Type::unsized)) {
             s.fail("E0102", spelled + " needs a sized type; `" + display_type(t) + "` has no size",
                    e->span);
@@ -14795,7 +14779,7 @@ class Checker : private FunctionContext {
         if (e->args.size() != 1) {
             s.fail("E0834", "memory::offset_of<T>(.field.path) takes one field path", e->span);
         }
-        const Type root = resolve_local((*e->type_args)[0].type, (*e->type_args)[0].span);
+        const Type root = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
         const uint64_t offset = offset_path(program, unit, root, *e);
         index_offset_path(*e->args[0], root);
         e->kind = Expr::Integer;
@@ -14985,7 +14969,7 @@ class Checker : private FunctionContext {
             if (const auto* code = builtin_argument_error(*e, 1)) {
                 s.fail(code, spelled + " takes one type argument", e->span);
             }
-            target = resolve_local((*e->type_args)[0].type, (*e->type_args)[0].span);
+            target = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
         } else if (!view) {
             s.fail("E0127", spelled + " needs its type argument: " + spelled + "<T>(..)", e->span);
         }
@@ -15195,7 +15179,7 @@ class Checker : private FunctionContext {
                 s.fail(code, "uninit_value<T>() takes one type argument", e->span);
             }
             e->kind = Expr::PointerMethod;
-            e->type = resolve_local((*e->type_args)[0].type, (*e->type_args)[0].span);
+            e->type = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
             e->cast_type = e->type;
             e->type_args.reset();
             e->is_place = false;
@@ -15210,7 +15194,7 @@ class Checker : private FunctionContext {
                 if (const auto* code = builtin_argument_error(*e, 1)) {
                     s.fail(code, "hint::black_box takes at most one type argument", e->span);
                 }
-                explicit_type = resolve_local((*e->type_args)[0].type, (*e->type_args)[0].span);
+                explicit_type = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
             }
             const auto inner_expected = explicit_type ? explicit_type : expected;
             expression(e->args[0], inner_expected);
@@ -15253,7 +15237,7 @@ class Checker : private FunctionContext {
             if (const auto* code = builtin_argument_error(*e, 1)) {
                 s.fail(code, spelled + " takes one type argument", e->span);
             }
-            element = resolve_local((*e->type_args)[0].type, (*e->type_args)[0].span);
+            element = ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
         } else if (maker) {
             s.fail("E0127", spelled + " needs the pointee type: " + spelled + "<T>(address)",
                    e->span);
@@ -15634,7 +15618,7 @@ class Checker : private FunctionContext {
                     if (w.value) {
                         return {};
                     }
-                    bound[f->owner_generics + i] = resolve_local(w.type, w.span);
+                    bound[f->owner_generics + i] = ResolveLocalType(program, unit, scopes, w.type, w.span);
                 }
             }
             if (mentions_unbound(*f, f->result, bound)) {
@@ -17224,7 +17208,7 @@ class Checker : private FunctionContext {
                 return lang_item_type(program, LangItem::TypeId, s, e->span);
             } else if (query && *query == "black_box") {
                 if (e->type_args && e->type_args->size() == 1 && !(*e->type_args)[0].value) {
-                    return resolve_local((*e->type_args)[0].type, (*e->type_args)[0].span);
+                    return ResolveLocalType(program, unit, scopes, (*e->type_args)[0].type, (*e->type_args)[0].span);
                 }
                 if (!e->args.empty()) {
                     return hint(e->args[0]);
@@ -17367,7 +17351,7 @@ class Checker : private FunctionContext {
                             all = false;
                             break;
                         }
-                        explicit_bound[i] = resolve_local(w.type, w.span);
+                        explicit_bound[i] = ResolveLocalType(program, unit, scopes, w.type, w.span);
                     }
                     if (all) {
                         return substitute(*f, f->result, explicit_bound);
@@ -17385,7 +17369,7 @@ class Checker : private FunctionContext {
                         *index < e->type_args->size() && !projection_parts(f->result)) {
                         const auto& w = (*e->type_args)[*index];
                         if (!w.value) {
-                            return resolve_local(w.type, w.span);
+                            return ResolveLocalType(program, unit, scopes, w.type, w.span);
                         }
                     }
                 }
@@ -17402,7 +17386,7 @@ class Checker : private FunctionContext {
             return {};
         }
         if (e->kind == Expr::Cast) {
-            return resolve_local(e->cast_type, e->span);
+            return ResolveLocalType(program, unit, scopes, e->cast_type, e->span);
         }
         if (e->kind == Expr::Initializer && !e->text.empty()) {
             // A generic literal's hint carries its args (`Holder<u8> { .. }` as a generic
@@ -18356,7 +18340,7 @@ class Checker : private FunctionContext {
                 s.fail("E0102", "a repeat literal requires an expected fixed array type T[N]",
                        e->span);
             }
-            const LocalNames locals = local_names();
+            const LocalNames locals = LocalBindingNames(scopes);
             const PlaceholderScope placeholder_scope;
             LengthFold count = [&] {
                 AstArenaPauseGuard pause;
@@ -19795,7 +19779,7 @@ class Checker : private FunctionContext {
         }
         case Expr::Cast: {
             expression(e->args[0]);
-            e->type = resolve_local(e->cast_type, e->span);
+            e->type = ResolveLocalType(program, unit, scopes, e->cast_type, e->span);
             {
                 // R6a.7 slice 3 (spec 14): no unchecked `as` into or out of a c enum, nor from
                 // one into a closed enum: E.from_raw(v) / e.raw() (+ a validating match).
@@ -20981,7 +20965,7 @@ class Checker : private FunctionContext {
                 }
             }
             if (st.annotation) {
-                st.annotation = resolve_local(*st.annotation, st.span);
+                st.annotation = ResolveLocalType(program, unit, scopes, *st.annotation, st.span);
             }
             if (!st.expr) {
                 // D1121: a `let` set by the statement form of its `if` initializer (an
@@ -21416,7 +21400,7 @@ class Checker : private FunctionContext {
                 resolved_prefixes.reserve(static_cast<size_t>(match_fn_arity));
                 if (st.expr->type_args) {
                     for (const auto& ta : *st.expr->type_args) {
-                        resolved_prefixes.push_back(resolve_local(ta.type, ta.span));
+                        resolved_prefixes.push_back(ResolveLocalType(program, unit, scopes, ta.type, ta.span));
                     }
                 }
                 for (auto& p : st.const_for->bounds) {
@@ -21543,7 +21527,7 @@ class Checker : private FunctionContext {
                         s.fail(code, "meta::variants<E>() takes one type argument", st.expr->span);
                     }
                     target =
-                        resolve_local((*st.expr->type_args)[0].type, (*st.expr->type_args)[0].span);
+                        ResolveLocalType(program, unit, scopes, (*st.expr->type_args)[0].type, (*st.expr->type_args)[0].span);
                     if (!is_meta_enum(program, target) && !is_self_enum_ok(target)) {
                         s.fail("E0102",
                                "type " + display_type(target) +
@@ -21561,7 +21545,7 @@ class Checker : private FunctionContext {
                         s.fail(code, "meta::methods<T>() takes one type argument", st.expr->span);
                     }
                     target =
-                        resolve_local((*st.expr->type_args)[0].type, (*st.expr->type_args)[0].span);
+                        ResolveLocalType(program, unit, scopes, (*st.expr->type_args)[0].type, (*st.expr->type_args)[0].span);
                     if (!is_meta_record(program, target) && !is_self_record_ok(target)) {
                         s.fail("E0102",
                                "type " + display_type(target) +
@@ -21580,7 +21564,7 @@ class Checker : private FunctionContext {
                         s.fail(code, "meta::fields<T>() takes one type argument", st.expr->span);
                     }
                     target =
-                        resolve_local((*st.expr->type_args)[0].type, (*st.expr->type_args)[0].span);
+                        ResolveLocalType(program, unit, scopes, (*st.expr->type_args)[0].type, (*st.expr->type_args)[0].span);
                     if (!is_meta_record(program, target) && !is_self_record_ok(target)) {
                         s.fail("E0102",
                                "type " + display_type(target) +
@@ -22968,7 +22952,7 @@ class Checker : private FunctionContext {
                     static_image(init->args[i], *type.element, offset + i * width, g);
                 }
             } else {
-                const LocalNames locals = local_names();
+                const LocalNames locals = LocalBindingNames(scopes);
                 if (fold_length(program, unit, *init->count, &locals) != type.length) {
                     s.fail("E0102",
                            "repeat literal count must equal the array length " +
