@@ -939,3 +939,5 @@ src/codegen/panic_gate.cpp,src/driver/panic_gate.cc,driver,src/driver/panic_gate
 src/codegen/panic_gate.hpp,src/driver/panic_gate.h,driver,src/driver/panic_gate.h,7,all,,specify panic gate inputs
 src/codegen/panic_gate.cpp,src/partition/panic_graph.cc,partition,src/partition/panic_graph.cc,7,all,crux_codegen,trace shortest call paths to panic sinks
 src/codegen/panic_gate.cpp,src/partition/panic_graph.h,partition,src/partition/panic_graph.h,7,all,,scan call paths in lowered text
+src/codegen/cgu.cpp,src/partition/codegen_units.cc,partition,src/partition/codegen_units.cc,7,all,crux_codegen,pack functions into codegen units
+src/codegen/cgu.cpp,src/partition/codegen_units.h,partition,src/partition/codegen_units.h,7,all,,pack functions into codegen units

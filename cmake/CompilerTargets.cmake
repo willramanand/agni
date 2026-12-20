@@ -258,6 +258,7 @@ target_sources(crux_codegen PRIVATE
   src/partition/clone_match.cc
   src/partition/clone_statement.cc
   src/partition/closure_dispatch.cc
+  src/partition/codegen_units.cc
   src/partition/concrete_expansion.cc
   src/partition/create_instance.cc
   src/partition/expanding_generics.cc
