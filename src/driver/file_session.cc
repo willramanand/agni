@@ -77,7 +77,6 @@
 #include "platform/subprocess.h"
 #include "platform/vendor_catalog.h"
 #include "progress.hpp"
-#include "source/package_plan.h"
 #include "source/package_spelling.h"
 #include "source/source_file.h"
 #include "source/source_limits.h"
@@ -154,7 +153,7 @@ int FileSession::Execute(FileAttempt attempt) {
   // D227).
   const bool syntax_failed = !source.diagnostics.empty();
   if (file_plan.source_plan) {
-    register_package_names(
+    RegisterPackageNames(
         *file_plan.source_plan);  // D237: the CLI holds one plan
   }
   AppendTestImports(file_plan, module);

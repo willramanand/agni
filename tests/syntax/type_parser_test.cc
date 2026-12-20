@@ -427,8 +427,8 @@ std::unique_ptr<crux::SourcePlan> SpellingPlan(const std::string& entry) {
 void PackageSpellingsFollowTheirPlan() {
   const auto app_entry = SpellingPlan("p_app");
   const auto lib_entry = SpellingPlan("p_lib");
-  const auto app_spellings = crux::package_spellings(*app_entry);
-  const auto lib_spellings = crux::package_spellings(*lib_entry);
+  const auto app_spellings = crux::BuildPackageSpellings(*app_entry);
+  const auto lib_spellings = crux::BuildPackageSpellings(*lib_entry);
   const auto message =
       std::string("expected p_lib.lib.Point, found p_app.main.Mine");
   // No plan bound and none registered: identities pass through untouched.
@@ -456,7 +456,7 @@ void PackageSpellingsFollowTheirPlan() {
     }
     Require(crux::display_name("p_lib.lib.Point") == "lib::lib::Point",
             "scope restores the outer plan");
-    crux::set_package_spellings(
+    crux::set_BuildPackageSpellings(
         lib_spellings);  // a request re-binds after re-analysis
     Require(crux::display_name("p_lib.lib.Point") == "lib::Point",
             "set_package_spellings rebinds");
@@ -465,7 +465,7 @@ void PackageSpellingsFollowTheirPlan() {
           "leaving a scope unbinds");
   // The process default (CLI) applies only while nothing is bound, and a scope
   // beats it.
-  crux::register_package_names(*lib_entry);
+  crux::RegisterPackageNames(*lib_entry);
   Require(crux::display_name("p_app.main.Mine") == "app::main::Mine",
           "default spells the CLI plan");
   {

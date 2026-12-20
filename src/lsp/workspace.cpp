@@ -319,7 +319,7 @@ class Builder {
         const Entry sources(*job.overlays, path_key(entry_path), entry.text);
         std::optional<PackageSpellingScope> spelling;
         if (root.plan) {
-            spelling.emplace(package_spellings(*root.plan));
+            spelling.emplace(BuildPackageSpellings(*root.plan));
         }
         ResolutionIndex resolution;
         std::optional<Program> program;

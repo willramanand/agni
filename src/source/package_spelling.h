@@ -23,11 +23,11 @@ struct PackageSpelling {
   bool entry = false;
 };
 using PackageSpellings = std::map<std::string, PackageSpelling, std::less<>>;
-std::shared_ptr<const PackageSpellings> package_spellings(
+std::shared_ptr<const PackageSpellings> BuildPackageSpellings(
     const SourcePlan& plan);
 // Process default for the CLI, which holds one plan; thread-safe. Used only
 // while no scope below is bound on the calling thread.
-void register_package_names(const SourcePlan& plan);
+void RegisterPackageNames(const SourcePlan& plan);
 void clear_package_names();
 void SetDefaultPackageSpellings(
     std::shared_ptr<const PackageSpellings> spellings);
@@ -49,7 +49,7 @@ class PackageSpellingScope {
 };
 // Switches the binding inside a scope (a request that re-analyzes its
 // document).
-void set_package_spellings(std::shared_ptr<const PackageSpellings> spellings);
+void set_BuildPackageSpellings(std::shared_ptr<const PackageSpellings> spellings);
 // `text` with every registered identity spelled for users: `<id>.` -> ``
 // (entry) or `label::`, a bare identity -> its label. Diagnostics pass through
 // it on the way out (CLI text + JSON, LSP).

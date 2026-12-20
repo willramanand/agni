@@ -333,7 +333,7 @@ std::shared_ptr<Analysis> analyze_once(const fs::path& path, const std::string& 
         result->project = project_identity(context);
         result->navigation = std::move(context.navigation);
         if (context.plan) {
-            result->spellings = package_spellings(*context.plan);
+            result->spellings = BuildPackageSpellings(*context.plan);
         }
         spelling.emplace(result->spellings);
         // Selecting here keeps inactive ranges even when loading later stops.
@@ -607,7 +607,7 @@ Analysis* Server::current(Document& document) {
         document.analysis->generation != document.generation) {
         return nullptr;
     }
-    set_package_spellings(document.analysis->spellings); // D237: spelled by its own plan
+    set_BuildPackageSpellings(document.analysis->spellings); // D237: spelled by its own plan
     return document.analysis.get();
 }
 AnalysisJob Server::job_for(const Document& document, std::shared_ptr<const std::string> text,

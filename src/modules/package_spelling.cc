@@ -10,7 +10,7 @@
 
 namespace crux {
 
-std::shared_ptr<const PackageSpellings> package_spellings(
+std::shared_ptr<const PackageSpellings> BuildPackageSpellings(
     const SourcePlan& plan) {
   // A label equal to the identity (no usable name, or name and version both
   // repeat) gets a readable stand-in, numbered in identity order.
@@ -30,8 +30,8 @@ std::shared_ptr<const PackageSpellings> package_spellings(
   }
   return spellings;
 }
-void register_package_names(const SourcePlan& plan) {
-  SetDefaultPackageSpellings(package_spellings(plan));
+void RegisterPackageNames(const SourcePlan& plan) {
+  SetDefaultPackageSpellings(BuildPackageSpellings(plan));
 }
 
 }  // namespace crux
