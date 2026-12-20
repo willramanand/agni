@@ -1099,3 +1099,4 @@ src/checker.cpp,src/driver/layout_report.cc,driver,src/driver/layout_report.cc,7
 src/checker.cpp,src/driver/layout_report.h,driver,src/driver/layout_report.h,7,all,,layout report JSON output
 src/checker.cpp,src/sema/generics/VerdictBypass.hpp,sema,src/sema/generics/VerdictBypass.hpp,6,all,,verify upstream predictions and concrete call dependencies before reusing generic verdicts
 src/checker.cpp,src/sema/generics/VerdictBypass.cpp,sema,src/sema/generics/VerdictBypass.cpp,6,all,crux_frontend,verify upstream predictions and concrete call dependencies before reusing generic verdicts
+src/checker.cpp,src/sema/generics/ConstForTarget.hpp,sema,src/sema/generics/ConstForTarget.hpp,6,all,,check field obligations with lazily materialized generic call paths

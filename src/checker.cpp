@@ -107,6 +107,7 @@
 #include "sema/generics/const_arguments.h"
 #include "sema/generics/const_evaluation.h"
 #include "sema/generics/bindings.h"
+#include "sema/generics/ConstForTarget.hpp"
 #include "sema/generics/VerdictBypass.hpp"
 #include "sema/generics/bounds.h"
 #include "sema/generics/self_types.h"
@@ -19908,72 +19909,6 @@ class Checker : private FunctionContext {
 namespace {
 using NonRootBodyChecksData = ProgramBodyChecks;
 } // namespace
-static void check_const_for_req_target(Program& program, const Checker::ConstForReq& req,
-                                       const Type& target, Source& source, Span span,
-                                       const auto& context_prefix,
-                                       const std::string& site_mod_override = {}) {
-    if (req.is_enum) {
-        const auto found = program.enumerations->find(target.name);
-        if (found == program.enumerations->end()) {
-            return;
-        }
-        for (const auto& variant : found->second->variants) {
-            if (variant.inactive) {
-                continue;
-            }
-            for (const auto& field : variant.fields) {
-                const Type ft =
-                    (!found->second->generics.empty() && target.params && !target.params->empty())
-                        ? substitute_type_params(program, found->second->generics, *target.params,
-                                                 field.type)
-                        : field.type;
-                if (const auto why = const_for_bound_miss(program, req.bound, ft); !why.empty()) {
-                    std::string msg = context_prefix();
-                    msg += ": variant '";
-                    msg += variant.name;
-                    msg += "' field '";
-                    msg += field.name;
-                    msg += "' of ";
-                    msg += display_type(target);
-                    msg += " does not satisfy `const for` bound '";
-                    msg += req.bound.name;
-                    msg += "': ";
-                    msg += why;
-                    source.fail("E0806", msg, span);
-                }
-            }
-        }
-        return;
-    }
-    const auto found = program.structures->find(target.name);
-    if (found == program.structures->end()) {
-        return;
-    }
-    const std::string& site_mod = site_mod_override.empty() ? req.site_module : site_mod_override;
-    for (const auto& field : found->second->fields) {
-        if (!meta_field_visible(*found->second, field, site_mod)) {
-            continue;
-        }
-        const Type ft =
-            (!found->second->generics.empty() && target.params && !target.params->empty())
-                ? substitute_type_params(program, found->second->generics, *target.params,
-                                         field.type)
-                : field.type;
-        if (const auto why = const_for_bound_miss(program, req.bound, ft); !why.empty()) {
-            std::string msg = context_prefix();
-            msg += ": field '";
-            msg += field.name;
-            msg += "' of ";
-            msg += display_type(target);
-            msg += " does not satisfy `const for` bound '";
-            msg += req.bound.name;
-            msg += "': ";
-            msg += why;
-            source.fail("E0806", msg, span);
-        }
-    }
-}
-
 template <typename EachChecker>
 static void check_concrete_calls_const_for(
     Program& program,
@@ -20066,7 +20001,7 @@ static void check_concrete_calls_const_for(
                                 }
                                 return prefix;
                             };
-                            check_const_for_req_target(program, req, target, *call.unit->source,
+                            CheckConstForTarget(program, req, target, *call.unit->source,
                                                        call.call_span, context);
                         }
                     }
@@ -25078,7 +25013,7 @@ class Phases {
                                                 "`enum`)",
                                             use.span);
                                     }
-                                    check_const_for_req_target(
+                                    CheckConstForTarget(
                                         program, req, sub_target, *use.unit->source, use.span, [&] {
                                             return "in conformance " + display_type(use.target) +
                                                    " impl " + use.interface->name;
@@ -25099,7 +25034,7 @@ class Phases {
                                     (fn->default_body_template && both_kinds && use.unit)
                                         ? use.unit->module.name
                                         : req.site_module;
-                                check_const_for_req_target(
+                                CheckConstForTarget(
                                     program, req, sub_target, *use.unit->source, use.span,
                                     [&] {
                                         return "in conformance " + display_type(use.target) +
