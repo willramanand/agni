@@ -152,7 +152,7 @@ int DumpRoles(crux::Source& source) {
     source.validate();
     const auto tokens = crux::Lex(source);
     crux::SyntaxLayout layout;
-    const auto module = crux::Parse(source, tokens, &layout);
+    const auto module = crux::Parse(source, tokens, {.layout = &layout});
     if (!source.diagnostics.empty()) {
       throw crux::Stop{};
     }

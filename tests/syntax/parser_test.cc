@@ -1,6 +1,7 @@
 #include "syntax/parser.h"
 
 #include <cstddef>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -32,6 +33,18 @@ void Require(bool condition, const char* message) {
 
 bool At(crux::Span span, std::size_t start, std::size_t end) {
   return span.start == start && span.end == end;
+}
+
+void CheckScanReport() {
+  crux::Source source{"scan.agni", "fn main() {}", {}};
+  const auto tokens = crux::Lex(source);
+  std::ostringstream report;
+  crux::Parse(source, tokens, {.scan_report = &report});
+  crux::Parse(source, tokens, {.scan_report = nullptr});
+  crux::ParseDeclOnly(source, tokens, {.scan_report = &report});
+  Require(report.str() == "type-scan 0\nstatement-scan 0\n"
+                          "type-scan 0\nstatement-scan 0\n",
+          "parse scan sink or count changed");
 }
 
 void CheckInterpolation() {
@@ -129,7 +142,7 @@ void CheckEntry() {
               module.imports.size() == 1 && module.imports[0].alias == "$task",
           "async entry synthesis");
   crux::SyntaxLayout layout;
-  const auto written = crux::Parse(source, tokens, &layout);
+  const auto written = crux::Parse(source, tokens, {.layout = &layout});
   Require(source.diagnostics.empty() && written.functions.size() == 1 &&
               written.functions.front().name == "main" &&
               written.imports.empty() && layout.tokens.size() == 10,
@@ -292,6 +305,7 @@ void CheckNesting() {
 }  // namespace
 
 void CheckParserContracts() {
+  CheckScanReport();
   CheckInterpolation();
   CheckLazyBodies();
   CheckEntry();

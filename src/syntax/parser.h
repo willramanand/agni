@@ -2,11 +2,13 @@
 #define AGNI_SRC_SYNTAX_PARSER_H_
 
 #include <functional>
+#include <iosfwd>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "diagnostics/scan_report.h"
 #include "model/ast.h"
 #include "model/module.h"
 #include "source/span.h"
@@ -17,11 +19,18 @@ namespace crux {
 struct Source;
 struct SyntaxLayout;
 struct Function;
+
+// Both pointers are borrowed for the duration of one parse. A null stream
+// disables scan reporting even in an instrumented process.
+struct ParseOptions {
+  SyntaxLayout* layout = nullptr;
+  std::ostream* scan_report = DefaultScanReport();
+};
 Module Parse(Source& source, const std::vector<Token>& tokens,
-             SyntaxLayout* layout = nullptr);
+             ParseOptions options = {});
 // Parse declarations and retain body spans for eligible free functions.
 Module ParseDeclOnly(Source& source, const std::vector<Token>& tokens,
-                     SyntaxLayout* layout = nullptr);
+                     ParseOptions options = {});
 // HX1.4 (L627): makes a counting `a..=b` loop stop at `b` without stepping past
 // it (`b` = the type's max overflowed the step). `loop` = `for (; c <= e; c +=
 // 1)`; it becomes `for (; flag && c <= e; if (c < e) { c += 1; } else { flag =

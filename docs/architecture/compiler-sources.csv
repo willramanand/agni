@@ -925,3 +925,5 @@ src/codegen/instances.cpp,src/partition/verdict_contract.cc,partition,src/partit
 src/codegen/instances.cpp,src/partition/verdict_layout.cc,partition,src/partition/verdict_layout.cc,7,all,crux_codegen,compute instance verdict inputs
 src/codegen/instances.cpp,src/partition/verdict_inputs.h,partition,src/partition/verdict_inputs.h,7,all,,compute instance verdict inputs
 src/codegen/instances.cpp,src/partition/verdict_inputs.cc,partition,src/partition/verdict_inputs.cc,7,all,crux_codegen,compute instance verdict inputs
+src/parser.cpp,src/diagnostics/scan_report.h,diagnostics,src/diagnostics/scan_report.h,6,all,,Host diagnostic selection for parser scan counts
+src/parser.cpp,src/diagnostics/scan_report.cc,diagnostics,src/diagnostics/scan_report.cc,6,all,crux-type-tests crux_frontend,Host diagnostic selection for parser scan counts

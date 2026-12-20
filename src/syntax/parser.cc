@@ -1,7 +1,7 @@
 #include "syntax/parser.h"
 
 #include <cstddef>
-#include <iostream>
+#include <ostream>
 #include <memory>
 #include <string>
 #include <utility>
@@ -12,11 +12,9 @@
 #include "model/ast.h"
 #include "model/function.h"
 #include "model/module.h"
-#include "platform/environment.h"
 #include "source/source_file.h"
 #include "source/span.h"
 #include "syntax/entry.h"
-#include "syntax/layout.h"
 #include "syntax/lexer_internal.h"
 #include "syntax/parser_internal.h"
 #include "syntax/token.h"
@@ -26,31 +24,23 @@ namespace crux {
 using syntax_internal::LexRange;
 using syntax_internal::Parser;
 
-// Test hook (c1 review): AGNI_INTERNAL_TYPE_SCAN=1 prints the tokens the
-// type-argument scans visited, so a test can show the scan stays linear in the
-// source (C++ parser only).
-static bool TypeScanReport() {
-  static const bool kReport =
-      EnvironmentValue("AGNI_INTERNAL_TYPE_SCAN").value_or("") == "1";
-  return kReport;
-}
 namespace {
 Module ParseImpl(Source& source, const std::vector<Token>& tokens,
-                 SyntaxLayout* layout, bool decl_only_bodies) {
+                 ParseOptions options, bool decl_only_bodies) {
   auto arena = std::make_shared<AstArena>();
   Module result;
   {
     AstArenaScope scope(arena.get());
-    Parser parser(source, tokens, layout, decl_only_bodies);
+    Parser parser(source, tokens, options.layout, decl_only_bodies);
     result = parser.ParseModule();
     result.embeds = parser.TakeEmbeds();
     result.condition_blocks = parser.TakeConditionBlocks();
     syntax_internal::FinishModule(result, tokens, parser.ParsedTextLiterals(),
                                   parser.ParsedCTextLiterals(),
-                                  layout != nullptr);
-    if (TypeScanReport()) {
-      std::cerr << "type-scan " << parser.TypeScanTokens() << '\n';
-      std::cerr << "statement-scan " << parser.StatementScanTokens() << '\n';
+                                  options.layout != nullptr);
+    if (options.scan_report) {
+      *options.scan_report << "type-scan " << parser.TypeScanTokens() << '\n';
+      *options.scan_report << "statement-scan " << parser.StatementScanTokens() << '\n';
     }
   }
   result.arena = std::move(arena);
@@ -58,12 +48,12 @@ Module ParseImpl(Source& source, const std::vector<Token>& tokens,
 }
 }  // namespace
 Module Parse(Source& source, const std::vector<Token>& tokens,
-             SyntaxLayout* layout) {
-  return ParseImpl(source, tokens, layout, false);
+             ParseOptions options) {
+  return ParseImpl(source, tokens, options, false);
 }
 Module ParseDeclOnly(Source& source, const std::vector<Token>& tokens,
-                     SyntaxLayout* layout) {
-  return ParseImpl(source, tokens, layout, true);
+                     ParseOptions options) {
+  return ParseImpl(source, tokens, options, true);
 }
 bool ParseLazyBody(Source& source, Function& f) {
   const Span span = f.lazy_body;

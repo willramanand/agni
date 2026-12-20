@@ -318,7 +318,7 @@ std::shared_ptr<Analysis> analyze_once(const fs::path& path, const std::string& 
     try {
         source.validate();
         auto tokens = Lex(source);
-        auto module = Parse(source, tokens, &result->layout);
+        auto module = Parse(source, tokens, {.layout = &result->layout});
         for (const auto& import : module.imports) {
             result->imports.emplace_back(import.path, import.span);
             result->import_aliases[import.alias] = import.path;

@@ -77,7 +77,7 @@ Syntax syntax(Source& source) {
     Syntax result;
     auto tokens = Lex(source, &result.trivia);
     result.layout.tokens.reserve(tokens.size());
-    auto module = Parse(source, tokens, &result.layout);
+    auto module = Parse(source, tokens, {.layout = &result.layout});
     if (!source.diagnostics.empty()) {
         throw Stop{};
     }

@@ -261,7 +261,7 @@ void CheckTypeParser() {
   Require(position == preserved.text.size(),
           "lossless token stream must include trailing trivia");
   crux::SyntaxLayout layout;
-  crux::Parse(preserved, original_tokens, &layout);
+  crux::Parse(preserved, original_tokens, {.layout = &layout});
   Require(preserved.diagnostics.empty(),
           "layout collection must preserve parser acceptance");
   size_t previous = 0;
