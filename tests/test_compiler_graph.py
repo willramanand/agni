@@ -164,6 +164,54 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         with self.assertRaisesRegex(ValueError, "missing fast x64 static library"):
             gate.check_fast_x64(graph, owners, rows)
 
+    def test_snapshot_libraries(self):
+        tables = "agni_snapshot_format"
+        codec = "agni_syntax_codec"
+        table_test = "agni-program-tables-tests"
+        wire_test = "agni-syntax-codec-wire-tests"
+        sources = {
+            tables: ["src/cache/snapshot/program_tables.cc"],
+            codec: ["src/cache/snapshot/syntax_" + part + ".cc"
+                    for part in ("reader", "writer", "codec")],
+        }
+        graph = {name: dict(type="STATIC_LIBRARY", dependencies=[], sources=units)
+                 for name, units in sources.items()}
+        owners = {path: [name] for name, units in sources.items() for path in units}
+        graph[codec]["dependencies"] = ["agni_ast_arena", "agni_cache_hash"]
+        graph["agni_ast_arena"] = dict(dependencies=["agni_base", "agni_stack"])
+        graph["agni_cache_hash"] = dict(dependencies=["agni_platform", "crux_blake3"])
+        for name in ("crux_blake3", "agni_platform", "agni_base", "agni_stack"):
+            graph[name] = dict(dependencies=[])
+        graph["crux_frontend"] = dict(dependencies=[codec, tables])
+        for test, library in ((table_test, tables), (wire_test, codec)):
+            fixture = "program_tables_test" if library == tables else "syntax_codec_wire_test"
+            graph[test] = dict(dependencies=[library], sources=[f"tests/cache/{fixture}.cc"], libraries=[])
+        gate.check_snapshot_libraries(graph, owners)
+        for name in (tables, codec, wire_test, table_test):
+            graph[name]["dependencies"].append("crux_frontend")
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "dependencies"):
+                gate.check_snapshot_libraries(graph, owners)
+            graph[name]["dependencies"].pop()
+        for name in (tables, codec):
+            path = sources[name][0]
+            owners[path].append("crux_frontend")
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "must belong only"):
+                gate.check_snapshot_libraries(graph, owners)
+            owners[path].pop()
+            graph[name]["sources"].append("src/checker.cpp")
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "sources"):
+                gate.check_snapshot_libraries(graph, owners)
+            graph[name]["sources"].pop()
+        for name in (wire_test, table_test):
+            for key, value in (("libraries", "-lcrux_frontend"), ("sources", "src/checker.cpp")):
+                graph[name][key].append(value)
+                with self.subTest(name=name, key=key), self.assertRaises(ValueError):
+                    gate.check_snapshot_libraries(graph, owners)
+                graph[name][key].pop()
+        graph["crux_frontend"]["dependencies"].remove(codec)
+        with self.assertRaisesRegex(ValueError, "frontend missing"):
+            gate.check_snapshot_libraries(graph, owners)
+
     def test_native_link_boundary(self):
         unit = "src/link/archive.cc"
         archive = "agni_link"

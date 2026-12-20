@@ -167,6 +167,38 @@ def check_boundaries(graph, build, config, windows):
                     f"{dependency} links the bootstrapped formatter")
 
 
+def check_snapshot_libraries(graph, owners):
+    # A round-trip through the frontend would mask new checker or cache
+    # dependencies. The format fixtures must link their owners directly.
+    tables = "agni_snapshot_format"
+    codec = "agni_syntax_codec"
+    syntax_support = {"agni_ast_arena", "agni_stack", "agni_cache_hash",
+                      "agni_platform", "agni_base", "crux_blake3"}
+    cases = (
+        (tables, "agni-program-tables-tests", {"program_tables"}, set()),
+        (codec, "agni-syntax-codec-wire-tests",
+         {"syntax_codec", "syntax_reader", "syntax_writer"}, syntax_support),
+    )
+    frontend = closure(graph, "crux_frontend")
+    for name, test, stems, support in cases:
+        target = graph.get(name)
+        require(target and target["type"] == "STATIC_LIBRARY", f"missing static library {name}")
+        units = {f"src/cache/snapshot/{stem}.cc" for stem in stems}
+        compare(set(target["sources"]), units, f"{name} sources")
+        for path in units:
+            require(owners.get(path) == [name], f"{path} must belong only to {name}")
+        compare(closure(graph, name), support | {name}, f"{name} dependencies")
+        compare(closure(graph, test), support | {name, test}, f"{test} dependencies")
+        fixture = "program_tables_test" if name == tables else "syntax_codec_wire_test"
+        compare(set(graph[test]["sources"]), {f"tests/cache/{fixture}.cc"}, f"{test} sources")
+        for item in graph[test]["libraries"]:
+            lib = item.replace("\\", "/").strip('"').split("/")[-1]
+            require(not re.fullmatch(r"(?:-l:?)?(?:lib)?(?:crux_frontend|crux_codegen|agni_compiler|llvm[\w.-]*)"
+                                     r"(?:\.(?:lib|a|so))?", lib, re.I),
+                    f"{test} links {lib}")
+        require(name in frontend, f"frontend missing {name}")
+
+
 def check_platform(graph, owners):
     platform = graph.get("agni_platform")
     require(platform and platform["type"] == "STATIC_LIBRARY" and not platform["dependencies"],
@@ -385,6 +417,7 @@ def audit(build, config, src, tests, rows, windows):
     entries = compile_entries(read_json(build / "compile_commands.json"), paths, config, multi)
     owners, graph, generated = inspect_targets(targets, entries)
     check_boundaries(graph, paths["build"], config, windows)
+    check_snapshot_libraries(graph, owners)
     check_platform(graph, owners)
     check_fast_x64(graph, owners, rows)
     check_native_link(graph, owners, rows)
