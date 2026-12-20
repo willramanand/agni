@@ -4,7 +4,6 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -285,36 +284,31 @@ std::optional<SurfaceDepManifest> ReadSurfaceDeps(const Digest& secret,
                                                   const fs::path& file,
                                                   size_t max_bytes) {
   max_bytes = std::min(max_bytes, kSurfaceDepMaxBytes);
-  try {
-    if (file.empty()) {
-      return std::nullopt;
-    }
-    const fs::path parent = file.parent_path();
-    if (!parent.empty()) {
-      RequireNoLinks(parent, file.filename(), "surface dependency file");
-    }
-    const auto read = ReadBounded(file, max_bytes);
-    if (read.status != BoundedRead::kOk) {
-      return std::nullopt;
-    }
-    return ParseSurfaceDeps(secret, read.text, max_bytes);
-  } catch (const std::exception&) {
+  if (file.empty()) {
     return std::nullopt;
   }
+  const fs::path parent = file.parent_path();
+  if (!parent.empty()) {
+    if (!TryRequireNoLinks(parent, file.filename(),
+                           "surface dependency file")) {
+      return std::nullopt;
+    }
+  }
+  const auto read = ReadBounded(file, max_bytes);
+  if (read.status != BoundedRead::kOk) {
+    return std::nullopt;
+  }
+  return ParseSurfaceDeps(secret, read.text, max_bytes);
 }
 
 bool WriteSurfaceDeps(const Digest& secret, const fs::path& dir,
                       const SurfaceDepManifest& manifest) {
-  try {
-    const auto formatted = FormatSurfaceDeps(secret, manifest);
-    if (!formatted) {
-      return false;
-    }
-    return AtomicWriteFile(dir, ToHex(manifest.slot_key) + ".sdep",
-                           "surface dependency", *formatted);
-  } catch (const std::exception&) {
+  const auto formatted = FormatSurfaceDeps(secret, manifest);
+  if (!formatted) {
     return false;
   }
+  return AtomicWriteFile(dir, ToHex(manifest.slot_key) + ".sdep",
+                         "surface dependency", *formatted);
 }
 
 Digest PackageSurfaceContextDigest(

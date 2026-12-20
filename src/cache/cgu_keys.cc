@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <expected>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -98,9 +99,8 @@ const std::string& UnitInputs::operator()(size_t unit) {
   return *slot;
 }
 
-std::vector<std::string> UnitInputDigests(const Program& program,
-                                          size_t workers,
-                                          uint64_t* source_bytes_hashed) {
+std::expected<std::vector<std::string>, std::exception_ptr> UnitInputDigests(
+    const Program& program, size_t workers, uint64_t* source_bytes_hashed) {
   const size_t count = program.units.size();
   // Phase 5B: compute per-unit interface_text + fingerprint + prefix hash in
   // parallel, then fold surface hashes in the exact serial post-order before
@@ -114,7 +114,7 @@ std::vector<std::string> UnitInputDigests(const Program& program,
   });
   for (const auto& error : escaped) {
     if (error) {
-      std::rethrow_exception(error);
+      return std::unexpected(error);
     }
   }
   if (source_bytes_hashed) {

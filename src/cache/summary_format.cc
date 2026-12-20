@@ -5,6 +5,7 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -582,11 +583,11 @@ std::optional<SummaryFile> ParseSummaries(const Digest& secret,
   return file;
 }
 
-SummaryFile ParseSummariesChecked(const Digest& secret, std::string_view bytes,
-                                  size_t max_bytes) {
+std::expected<SummaryFile, SummaryStale> ParseSummariesChecked(
+    const Digest& secret, std::string_view bytes, size_t max_bytes) {
   auto parsed = ParseSummaries(secret, bytes, max_bytes);
   if (!parsed) {
-    throw SummaryStale{};
+    return std::unexpected(SummaryStale{});
   }
   return *parsed;
 }

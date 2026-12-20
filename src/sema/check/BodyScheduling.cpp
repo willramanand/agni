@@ -1042,7 +1042,11 @@ void Checker::schedule_bodies(Program& program, const PhaseUnits& phase_units,
     auto prepare_unit_bodies = [&](Unit& unit, size_t index) {
         CheckBodySignatures(program, unit, recovery);
         if (program.body_summaries) {
-            program.body_summaries->EnterUnit(program, index, ParseLazyBody); // P2 b4
+            if (const auto entered =
+                    program.body_summaries->EnterUnit(program, index, ParseLazyBody);
+                !entered) {  // P2 b4
+                throw SummaryStale{};
+            }
         }
     };
     program.checking_phase = Program::phase_bodies;

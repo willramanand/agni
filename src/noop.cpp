@@ -13,6 +13,7 @@
 #include "source/package_plan.h"
 #include "source/source_file.h"
 #include "base/digest.h"
+#include <stdexcept>
 #include "cache/input_manifest.h"
 #include "cache/manifest.h"
 #include "cache/products.h"
@@ -841,7 +842,11 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
             *explain += '\n';
         }
     };
-    secret_value = LoadOrCreateCacheSecret();
+    auto loaded_secret = LoadOrCreateCacheSecret();
+    if (!loaded_secret) {
+        throw std::runtime_error(loaded_secret.error());
+    }
+    secret_value = *loaded_secret;
     const auto& secret = *secret_value;
     const auto request_slot =
         cache_slot(request.source_path, request.requested_output, request.option, request.trace,

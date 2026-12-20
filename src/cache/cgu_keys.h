@@ -3,6 +3,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <exception>
+#include <expected>
 #include <optional>
 #include <string>
 #include <vector>
@@ -116,13 +118,11 @@ Digest CopyKey(const Digest& secret, const Digest& base, const Program& program,
                const Partition& cgus, const std::vector<std::string>& callees,
                UnitInputs& inputs, size_t cgu_unit = SIZE_MAX);
 
-// P2 b1: unit_input_digest of every unit, in unit order, on up to `workers`
-// threads. The interface-surface memo is filled first on the calling thread, so
-// the workers only read it. Same bytes and `source_bytes_hashed` total as the
-// serial loop; rethrows a worker's exception.
-std::vector<std::string> UnitInputDigests(
-    const Program& program, size_t workers,
-    uint64_t* source_bytes_hashed = nullptr);
+// same bytes and `source_bytes_hashed` total as the serial loop; returns the
+// first worker's escaped exception instead of rethrowing.
+[[nodiscard]] std::expected<std::vector<std::string>, std::exception_ptr>
+UnitInputDigests(const Program& program, size_t workers,
+                 uint64_t* source_bytes_hashed = nullptr);
 
 }  // namespace crux
 

@@ -17,6 +17,7 @@
 // wrong summary can cost time, never output.
 
 #include <cstddef>
+#include <expected>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -27,6 +28,7 @@
 #include "base/digest.h"
 #include "model/body_summary.h"
 #include "model/function.h"
+#include "model/summary_stale.h"
 #include "model/surface_hash.h"
 #include "source/source_file.h"
 
@@ -51,8 +53,9 @@ Digest SummarySourceKey(const Digest& secret, std::string_view context,
 
 // L4.4 / L-OWN.8: verifies after check_borrows that skipped units' consumed
 // split surfaces and package-internal inferred receiver views still match
-// non-skipped upstream units (else SummaryStale).
-void VerifyPostBorrowSurfaces(const Program& program);
+// non-skipped upstream units (else returns SummaryStale).
+[[nodiscard]] std::expected<void, SummaryStale> VerifyPostBorrowSurfaces(
+    const Program& program);
 // P2 a4b (D-P2.32): what O2 per-module CGUs copied this build
 // (Partition::cross_unit_inline): the copied functions (left out of their
 // unit's summary, so always checked) and per unit the other units its CGUs

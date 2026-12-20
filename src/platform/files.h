@@ -73,6 +73,9 @@ void PublishFile(const std::filesystem::path& staged,
 // non-directory entry is unlinked first, anything that reappears fails closed),
 // writes `text`, and on POSIX copies the permission bits of `like` when it is a
 // regular file. A failed write removes `staged`.
+[[nodiscard]] std::expected<void, std::string> TryStageFile(
+    const std::filesystem::path& staged, const std::string& text,
+    const std::filesystem::path& like);
 void StageFile(const std::filesystem::path& staged, const std::string& text,
                const std::filesystem::path& like);
 // Best-effort removal of a directory tree (cleanup paths): on failure prints a

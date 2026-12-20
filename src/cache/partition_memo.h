@@ -3,6 +3,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <exception>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -43,10 +45,11 @@ Digest ComputePartitionSlotKey(const Digest& secret, const Program& program,
                                int opt_level,
                                const ReachabilityOptions& reach_opts);
 
-PartitionMemoKeyInfo ComputePartitionMemoKey(
-    const Digest& secret, const Program& program, int opt_level,
-    const ReachabilityOptions& reach_opts, const SummaryReachMap* summary_reach,
-    const PartitionMemo* candidate = nullptr);
+[[nodiscard]] std::expected<PartitionMemoKeyInfo, std::exception_ptr>
+ComputePartitionMemoKey(const Digest& secret, const Program& program,
+                        int opt_level, const ReachabilityOptions& reach_opts,
+                        const SummaryReachMap* summary_reach,
+                        const PartitionMemo* candidate = nullptr);
 
 std::optional<std::string> FormatPartitionMemo(const Digest& secret,
                                                const PartitionMemo& memo);

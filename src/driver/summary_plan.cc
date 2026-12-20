@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -88,8 +89,15 @@ void SummaryPlan::Read(const FileRequest& file_request,
     for (const auto& field : noop_context_fields(build_identity.request)) {
       summaries->context += '\n' + std::to_string(field.size()) + ':' + field;
     }
-    summaries->secret = input_probe.secret_value ? *input_probe.secret_value
-                                                 : LoadOrCreateCacheSecret();
+    if (input_probe.secret_value) {
+      summaries->secret = *input_probe.secret_value;
+    } else {
+      auto loaded = LoadOrCreateCacheSecret();
+      if (!loaded) {
+        throw std::runtime_error(loaded.error());
+      }
+      summaries->secret = *loaded;
+    }
     summaries->std_context =
         StdSummaryContext(file_request, file_plan, build_identity);
     snapshots.EnsureStdCache(file_request, summaries->secret);

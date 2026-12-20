@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <functional>
 #include <map>
 #include <memory>
@@ -19,6 +20,7 @@
 #include "model/body_effects.h"
 #include "model/body_summary.h"
 #include "model/function.h"
+#include "model/summary_stale.h"
 #include "model/surface_hash.h"
 #include "source/body_skips.h"
 #include "source/source_file.h"
@@ -147,15 +149,18 @@ struct BodySummaries final : BodySkips {
   const Digest& SourceKey(const Source& source) const;
   const Digest& StdSourceKey(const Source& source) const;
   // Before unit `index`'s bodies: computes its prediction and takes a matching
-  // summary, or parses the unit's lazy bodies.
-  void EnterUnit(Program& program, std::size_t index,
-                 bool (&parse_lazy_body)(Source&, Function&));
+  // summary, or parses the unit's lazy bodies. Returns SummaryStale on stale or
+  // invalid summary data.
+  [[nodiscard]] std::expected<void, SummaryStale> EnterUnit(
+      Program& program, std::size_t index,
+      bool (&parse_lazy_body)(Source&, Function&));
   bool Skips(std::size_t unit) const {
     return unit < used.size() && used[unit] != nullptr;
   }
 
  private:
-  void TakeSummary(Program& program, std::size_t index);
+  [[nodiscard]] std::expected<void, SummaryStale> TakeSummary(
+      Program& program, std::size_t index);
 };
 // Applies the skipped units' recorded replacement bits (before the borrow
 // check's fixpoint).

@@ -1,6 +1,7 @@
 #include "driver/cache_state.h"
 
 #include <filesystem>
+#include <stdexcept>
 
 #include "backend/ir_failure.h"
 #include "base/digest.h"
@@ -15,8 +16,16 @@ namespace fs = std::filesystem;
 namespace {
 Digest ResolveSecret(const FileRequest& request, const NoopProbe& probe,
                      SnapshotPlan& snapshots, bool use_store) {
-  const Digest secret =
-      probe.secret_value ? *probe.secret_value : LoadOrCreateCacheSecret();
+  Digest secret;
+  if (probe.secret_value) {
+    secret = *probe.secret_value;
+  } else {
+    auto loaded = LoadOrCreateCacheSecret();
+    if (!loaded) {
+      throw std::runtime_error(loaded.error());
+    }
+    secret = *loaded;
+  }
   if (use_store) snapshots.EnsureStdCache(request, secret);
   return secret;
 }

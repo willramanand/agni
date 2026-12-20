@@ -4,6 +4,7 @@
 #include <iostream>
 #include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -132,7 +133,11 @@ void ProductPublication::Publish(const fs::path& destination,
           "cannot copy dev-shared-deps runtime: missing or unreadable "
           "dev-deps-sidecar");
     }
-    const auto secret = crux::LoadOrCreateCacheSecret();
+    const auto secret_res = crux::LoadOrCreateCacheSecret();
+    if (!secret_res) {
+      throw std::runtime_error(secret_res.error());
+    }
+    const auto secret = *secret_res;
     const auto parsed = crux::parse_dev_deps_sidecar(secret, sc.text);
     if (!parsed) {
       throw project::Error(

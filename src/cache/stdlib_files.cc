@@ -5,7 +5,6 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -275,14 +274,12 @@ bool AtomicPublishBestEffort(const fs::path& staged,
   }
   // Fall back to publish_file (handles overwrite on Windows via
   // ReplaceFile/MoveFileEx).
-  try {
-    PublishFile(staged, destination);
-    return true;
-  } catch (const std::exception&) {
+  if (!TryPublishFile(staged, destination)) {
     std::error_code ignored;
     fs::remove(staged, ignored);
     return false;
   }
+  return true;
 }
 
 bool WriteAndPublishBestEffort(const fs::path& destination,
@@ -295,9 +292,7 @@ bool WriteAndPublishBestEffort(const fs::path& destination,
   const fs::path staged =
       destination.parent_path() /
       ("." + destination.filename().string() + ".tmp-" + UniqueTempSuffix());
-  try {
-    StageFile(staged, content, destination);
-  } catch (const std::exception&) {
+  if (!TryStageFile(staged, content, destination)) {
     std::error_code ignored;
     fs::remove(staged, ignored);
     return false;

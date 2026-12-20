@@ -1,6 +1,7 @@
 #include "platform/cache_location.h"
 
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <stdexcept>
@@ -19,7 +20,8 @@ namespace fs = std::filesystem;
 namespace {
 // An environment variable as a path; empty or unset -> nullopt. Windows reads
 // the UTF-16 value, so profile paths outside the ANSI code page survive.
-std::optional<fs::path> ReadEnvironmentPath(const char* name) {
+std::expected<std::optional<fs::path>, std::string> ReadEnvironmentPath(
+    const char* name) {
 #ifdef _WIN32
   const std::wstring wide(name, name + std::strlen(name));
   wchar_t* value = nullptr;
@@ -27,8 +29,8 @@ std::optional<fs::path> ReadEnvironmentPath(const char* name) {
   const auto status = _wdupenv_s(&value, &size, wide.c_str());
   std::unique_ptr<wchar_t, decltype(&std::free)> storage(value, &std::free);
   if (status) {
-    throw std::runtime_error(std::string("cannot read environment variable ") +
-                             name);
+    return std::unexpected(std::string("cannot read environment variable ") +
+                           name);
   }
   return value && *value ? std::optional<fs::path>(fs::path(value))
                          : std::nullopt;
@@ -40,37 +42,58 @@ std::optional<fs::path> ReadEnvironmentPath(const char* name) {
 }
 }  // namespace
 
-CacheKeyLocation LocateCacheKey() {
-  if (const auto file =
-          ReadEnvironmentPath("AGNI_INTERNAL_CACHE_SECRET_FILE")) {
-    const fs::path& path = *file;
+std::expected<CacheKeyLocation, std::string> TryLocateCacheKey() {
+  const auto file = ReadEnvironmentPath("AGNI_INTERNAL_CACHE_SECRET_FILE");
+  if (!file) {
+    return std::unexpected(file.error());
+  }
+  if (*file) {
+    const fs::path& path = **file;
     if (!path.is_absolute() || !path.has_filename()) {
-      throw std::runtime_error(
+      return std::unexpected(
           "AGNI_INTERNAL_CACHE_SECRET_FILE must be an absolute file path");
     }
     const auto parent = path.parent_path();
-    return {parent.parent_path(), parent.filename() / path.filename()};
+    return CacheKeyLocation{parent.parent_path(),
+                            parent.filename() / path.filename()};
   }
 #ifdef _WIN32
   const auto local = ReadEnvironmentPath("LOCALAPPDATA");
-  if (!local || !local->is_absolute()) {
-    throw std::runtime_error(
+  if (!local) {
+    return std::unexpected(local.error());
+  }
+  if (!*local || !(*local)->is_absolute()) {
+    return std::unexpected(
         "cannot locate the cache key: LOCALAPPDATA is not an absolute path");
   }
-  return {*local, fs::path("agni") / "cache-key"};
+  return CacheKeyLocation{**local, fs::path("agni") / "cache-key"};
 #else
   // XDG Base Directory: a relative XDG_CACHE_HOME is invalid and ignored.
-  if (const auto xdg = ReadEnvironmentPath("XDG_CACHE_HOME");
-      xdg && xdg->is_absolute()) {
-    return {*xdg, fs::path("agni") / "cache-key"};
+  const auto xdg = ReadEnvironmentPath("XDG_CACHE_HOME");
+  if (!xdg) {
+    return std::unexpected(xdg.error());
+  }
+  if (*xdg && (*xdg)->is_absolute()) {
+    return CacheKeyLocation{**xdg, fs::path("agni") / "cache-key"};
   }
   const auto home = ReadEnvironmentPath("HOME");
-  if (!home || !home->is_absolute()) {
-    throw std::runtime_error(
+  if (!home) {
+    return std::unexpected(home.error());
+  }
+  if (!*home || !(*home)->is_absolute()) {
+    return std::unexpected(
         "cannot locate the cache key: HOME is not an absolute path");
   }
-  return {*home / ".cache", fs::path("agni") / "cache-key"};
+  return CacheKeyLocation{**home / ".cache", fs::path("agni") / "cache-key"};
 #endif
+}
+
+CacheKeyLocation LocateCacheKey() {
+  auto location = TryLocateCacheKey();
+  if (!location) {
+    throw std::runtime_error(location.error());
+  }
+  return *location;
 }
 
 fs::path CacheSecretPath() {

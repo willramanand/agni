@@ -9,6 +9,7 @@
 #include <ios>
 #include <iostream>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -43,8 +44,16 @@ InstanceVerdicts LoadInstanceVerdicts(const Program& program,
     return bypass;
   }
 
-  const Digest secret = program.body_summaries ? program.body_summaries->secret
-                                               : LoadOrCreateCacheSecret();
+  Digest secret;
+  if (program.body_summaries) {
+    secret = program.body_summaries->secret;
+  } else {
+    auto loaded = LoadOrCreateCacheSecret();
+    if (!loaded) {
+      throw std::runtime_error(loaded.error());
+    }
+    secret = *loaded;
+  }
   const bool whole_program =
       result.cgus.size() == 1 && result.cgus[0].whole_program;
   const Digest slot_key = ComputeInstanceVerdictSlotKey(
@@ -163,10 +172,17 @@ void CheckInstanceVerdicts(Program& program, const Instantiator& inst,
       });
   if (!has_errors && next_cache) {
     if (const auto dir = InstanceVerdictCacheDirectory()) {
-      if (const Digest secret = program.body_summaries
-                                    ? program.body_summaries->secret
-                                    : LoadOrCreateCacheSecret();
-          WriteInstanceVerdictCache(secret, *dir, *next_cache)) {
+      Digest secret;
+      if (program.body_summaries) {
+        secret = program.body_summaries->secret;
+      } else {
+        auto loaded = LoadOrCreateCacheSecret();
+        if (!loaded) {
+          throw std::runtime_error(loaded.error());
+        }
+        secret = *loaded;
+      }
+      if (WriteInstanceVerdictCache(secret, *dir, *next_cache)) {
         stats.written = true;
       }
     }

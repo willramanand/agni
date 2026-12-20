@@ -4,7 +4,6 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -292,36 +291,30 @@ std::optional<InstanceVerdictCache> ParseInstanceVerdictCache(
 std::optional<InstanceVerdictCache> ReadInstanceVerdictCache(
     const Digest& secret, const fs::path& file, size_t max_bytes) {
   max_bytes = std::min(max_bytes, kInstanceVerdictMaxBytes);
-  try {
-    if (file.empty()) {
-      return std::nullopt;
-    }
-    const fs::path parent = file.parent_path();
-    if (!parent.empty()) {
-      RequireNoLinks(parent, file.filename(), "instance verdict file");
-    }
-    const auto read = ReadBounded(file, max_bytes);
-    if (read.status != BoundedRead::kOk) {
-      return std::nullopt;
-    }
-    return ParseInstanceVerdictCache(secret, read.text, max_bytes);
-  } catch (const std::exception&) {
+  if (file.empty()) {
     return std::nullopt;
   }
+  const fs::path parent = file.parent_path();
+  if (!parent.empty()) {
+    if (!TryRequireNoLinks(parent, file.filename(), "instance verdict file")) {
+      return std::nullopt;
+    }
+  }
+  const auto read = ReadBounded(file, max_bytes);
+  if (read.status != BoundedRead::kOk) {
+    return std::nullopt;
+  }
+  return ParseInstanceVerdictCache(secret, read.text, max_bytes);
 }
 
 bool WriteInstanceVerdictCache(const Digest& secret, const fs::path& dir,
                                const InstanceVerdictCache& cache) {
-  try {
-    const auto formatted = FormatInstanceVerdictCache(secret, cache);
-    if (!formatted) {
-      return false;
-    }
-    return AtomicWriteFile(dir, ToHex(cache.slot_key) + ".iver",
-                           "instance verdict", *formatted);
-  } catch (const std::exception&) {
+  const auto formatted = FormatInstanceVerdictCache(secret, cache);
+  if (!formatted) {
     return false;
   }
+  return AtomicWriteFile(dir, ToHex(cache.slot_key) + ".iver",
+                         "instance verdict", *formatted);
 }
 
 }  // namespace crux

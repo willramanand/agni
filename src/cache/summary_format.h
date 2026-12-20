@@ -3,12 +3,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <string>
 #include <string_view>
 
 #include "base/digest.h"
 #include "model/body_summary.h"
+#include "model/summary_stale.h"
 
 namespace crux {
 
@@ -32,10 +34,10 @@ std::string FormatSummaries(const Digest& secret, const SummaryFile& file);
 std::optional<SummaryFile> ParseSummaries(const Digest& secret,
                                           std::string_view bytes,
                                           size_t max_bytes);
-// Strict checked parse/read variants throwing `SummaryStale` on any tampered,
+// Strict checked parse variant returning `SummaryStale` on any tampered,
 // malformed, oversized, truncated, or unsupported summary input.
-SummaryFile ParseSummariesChecked(const Digest& secret, std::string_view bytes,
-                                  size_t max_bytes);
+[[nodiscard]] std::expected<SummaryFile, SummaryStale> ParseSummariesChecked(
+    const Digest& secret, std::string_view bytes, size_t max_bytes);
 // Slice 2: the summary file is read before the sources load (its spans steer
 // the lexer), so its read bound comes from a MAC'd size sidecar
 // ("crux-summary-size-1 <bytes> <mac hex64>\n", MAC = keyed BLAKE3 of

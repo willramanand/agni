@@ -307,9 +307,17 @@ void write_bytes(const fs::path& path, const std::string& bytes) {
     out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
 }
 
+Digest load_secret_or_throw() {
+    auto loaded = LoadOrCreateCacheSecret();
+    if (!loaded) {
+        throw std::runtime_error(loaded.error());
+    }
+    return *loaded;
+}
+
 bool refuses(const std::string& needle) {
     try {
-        (void)LoadOrCreateCacheSecret();
+        (void)load_secret_or_throw();
     } catch (const std::runtime_error& error) {
         if (std::string(error.what()).find(needle) != std::string::npos) {
             return true;
@@ -371,7 +379,7 @@ int secret_reuse_checks(const fs::path& scratch) {
     const auto dir = scratch / "reuse";
     const auto key_file = dir / "cache-key";
     set_secret_file(key_file);
-    const auto key = LoadOrCreateCacheSecret();
+    const auto key = load_secret_or_throw();
     size_t checks = 0;
 #ifndef _WIN32
     for (const mode_t mode : std::initializer_list<mode_t>{0644, 0640, 0604, 0620, 0602}) {
@@ -381,7 +389,7 @@ int secret_reuse_checks(const fs::path& scratch) {
         require(file_bytes(key_file) == as_bytes(key), "a refused key is left in place");
         ++checks;
     }
-    require(::chmod(key_file.c_str(), 0600) == 0 && LoadOrCreateCacheSecret() == key, "0600 key reused");
+    require(::chmod(key_file.c_str(), 0600) == 0 && load_secret_or_throw() == key, "0600 key reused");
     for (const mode_t mode : std::initializer_list<mode_t>{0770, 0707, 0730}) {
         require(::chmod(dir.c_str(), mode) == 0, "chmod dir");
         require(refuses("writable by other users"),
@@ -389,7 +397,7 @@ int secret_reuse_checks(const fs::path& scratch) {
         ++checks;
     }
     // Read-only for others is fine: they cannot swap the key (it stays 0600).
-    require(::chmod(dir.c_str(), 0755) == 0 && LoadOrCreateCacheSecret() == key, "0755 directory reused");
+    require(::chmod(dir.c_str(), 0755) == 0 && load_secret_or_throw() == key, "0755 directory reused");
     require(::chmod(dir.c_str(), 0700) == 0, "chmod dir back");
     // A pre-existing group-writable directory is refused before a key is created in it.
     const auto shared = scratch / "shared";
@@ -407,7 +415,7 @@ int secret_reuse_checks(const fs::path& scratch) {
         // sudo keeping HOME: root must not be told to remove the user's key (D62).
         std::string message;
         try {
-            (void)LoadOrCreateCacheSecret();
+            (void)load_secret_or_throw();
         } catch (const std::runtime_error& error) {
             message = error.what();
         }
@@ -461,7 +469,7 @@ int secret(const fs::path& scratch) {
     const auto key_file = dir / "cache-key";
     set_secret_file(key_file);
     require(CacheSecretPath() == key_file, "cache_secret_path must honour the override");
-    const auto created = LoadOrCreateCacheSecret();
+    const auto created = load_secret_or_throw();
     require(file_bytes(key_file) == as_bytes(created), "create: file must hold the returned key");
     require(created != Digest{}, "create: key must not be all zero");
 #ifndef _WIN32
@@ -475,13 +483,13 @@ int secret(const fs::path& scratch) {
 #endif
     // Reuse: same key, file untouched.
     const auto mtime = fs::last_write_time(key_file);
-    require(LoadOrCreateCacheSecret() == created, "reuse: key must be read back");
+    require(load_secret_or_throw() == created, "reuse: key must be read back");
     require(fs::last_write_time(key_file) == mtime, "reuse: key file must not be rewritten");
     // Regenerate: any size other than 32 bytes is replaced by a fresh key.
     for (size_t size : {size_t{0}, size_t{31}, size_t{33}, size_t{4096}}) {
         const std::string wrong(size, 'x');
         write_bytes(key_file, wrong);
-        const auto fresh = LoadOrCreateCacheSecret();
+        const auto fresh = load_secret_or_throw();
         require(file_bytes(key_file) == as_bytes(fresh),
                 "regenerate: file must hold the new key (size " + std::to_string(size) + ")");
         require(fresh != created, "regenerate: wrong-size file must yield a new key");
@@ -515,7 +523,7 @@ int secret(const fs::path& scratch) {
             for (size_t i = 0; i < results.size(); ++i) {
                 threads.emplace_back([&, i] {
                     try {
-                        results[i] = LoadOrCreateCacheSecret();
+                        results[i] = load_secret_or_throw();
                     } catch (const std::exception& error) {
                         errors[i] = error.what();
                     }
@@ -542,7 +550,7 @@ int secret(const fs::path& scratch) {
     // make a Windows replace fail for a moment: a lost race, never "access denied" (D62).
     const auto wrong_race = scratch / "race-wrong" / "cache-key";
     set_secret_file(wrong_race);
-    (void)LoadOrCreateCacheSecret(); // creates the owner-only directory and a key
+    (void)load_secret_or_throw(); // creates the owner-only directory and a key
     write_bytes(wrong_race, "short");
     const auto results = run_race(wrong_race, "race from a wrong-size key");
     const auto on_disk = file_bytes(wrong_race);
@@ -555,7 +563,7 @@ int secret(const fs::path& scratch) {
         returned = returned || as_bytes(result) == on_disk;
     }
     require(returned, "race from a wrong-size key: the key on disk is one a racer returned");
-    require(as_bytes(LoadOrCreateCacheSecret()) == on_disk && as_bytes(LoadOrCreateCacheSecret()) == on_disk,
+    require(as_bytes(load_secret_or_throw()) == on_disk && as_bytes(load_secret_or_throw()) == on_disk,
             "race from a wrong-size key: later calls return the key on disk");
     std::cout << "ok secret create/reuse/regenerate/refuse/race\n";
     return secret_reuse_checks(scratch);
@@ -1207,6 +1215,27 @@ void summary_format(const Digest& secret) {
 }
 
 void summary_fx_format(const Digest& secret, const fs::path& directory) {
+    const auto parse_checked = [&](const Digest& k, std::string_view bytes, size_t max_bytes) {
+        auto res = ParseSummariesChecked(k, bytes, max_bytes);
+        if (!res) {
+            throw res.error();
+        }
+        return *res;
+    };
+    const auto read_checked = [&](const Digest& k, const fs::path& file,
+                                  const fs::path& size_file) {
+        auto res = ReadSummariesChecked(k, file, size_file);
+        if (!res) {
+            throw res.error();
+        }
+        return *res;
+    };
+    const auto enter_unit_checked = [&](BodySummaries& bs, Program& prog, size_t idx) {
+        auto res = bs.EnterUnit(prog, idx, ParseLazyBody);
+        if (!res) {
+            throw res.error();
+        }
+    };
     const auto expect_stale = [&](const std::string& label, auto&& fn) {
         bool caught = false;
         try {
@@ -1243,7 +1272,7 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
     const auto text = FormatSummaries(secret, written);
     require(text.starts_with("crux-summary-4\n"), "v4 header written");
 
-    const auto read = ParseSummariesChecked(secret, text, text.size());
+    const auto read = parse_checked(secret, text, text.size());
     require(read.units.size() == 1 && read.units[0].effects == u.effects, "v4 fx round trip");
 
     fs::remove_all(directory);
@@ -1253,7 +1282,7 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
         std::ofstream(directory / "s4.size", std::ios::binary)
             << FormatSummarySize(secret, text.size());
     }
-    const auto disk_read = ReadSummariesChecked(secret, directory / "s4", directory / "s4.size");
+    const auto disk_read = read_checked(secret, directory / "s4", directory / "s4.size");
     require(disk_read.units.size() == 1 && disk_read.units[0].effects == u.effects,
             "v4 fx checked disk read");
     {
@@ -1261,48 +1290,48 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
             << FormatSummarySize(secret, text.size() - 1);
     }
     expect_stale("oversize disk read", [&] {
-        (void)ReadSummariesChecked(secret, directory / "s4", directory / "s4.size");
+        (void)read_checked(secret, directory / "s4", directory / "s4.size");
     });
     fs::remove_all(directory);
 
     // Wrong key, byte-level tamper, truncation, and read bound overflow -> SummaryStale.
     expect_stale("foreign key",
-                 [&] { (void)ParseSummariesChecked(test_key(77), text, text.size()); });
+                 [&] { (void)parse_checked(test_key(77), text, text.size()); });
     for (size_t at = 0; at < text.size(); ++at) {
         auto damaged = text;
         damaged[at] = static_cast<char>(damaged[at] ^ 0x01);
         expect_stale("tampered byte " + std::to_string(at),
-                     [&] { (void)ParseSummariesChecked(secret, damaged, text.size()); });
+                     [&] { (void)parse_checked(secret, damaged, text.size()); });
     }
     for (size_t keep = 0; keep < text.size(); ++keep) {
         expect_stale("truncated to " + std::to_string(keep), [&] {
-            (void)ParseSummariesChecked(secret, text.substr(0, keep), text.size());
+            (void)parse_checked(secret, text.substr(0, keep), text.size());
         });
     }
     expect_stale("read bound exceeded",
-                 [&] { (void)ParseSummariesChecked(secret, text, text.size() - 1); });
+                 [&] { (void)parse_checked(secret, text, text.size() - 1); });
 
     // Version compatibility: v3 & v4 read cleanly without sdep; cross-version MAC & unsupported
     // headers fail.
     const auto p = ToHex(test_key(30));
     const auto i = ToHex(test_key(31)) + ' ' + ToHex(test_key(32));
-    const auto v3_ok = ParseSummariesChecked(
+    const auto v3_ok = parse_checked(
         secret, signed_summary(secret, "unit " + p + ' ' + i + " 0\n"), 1 << 20);
     require(v3_ok.units.size() == 1 && v3_ok.units[0].effects.empty(), "v3 compat without fx");
-    const auto v4_ok = ParseSummariesChecked(
+    const auto v4_ok = parse_checked(
         secret, signed_summary_v4(secret, "unit " + p + ' ' + i + " 0\nfx tuple 0: 0: 0\n"),
         1 << 20);
     require(v4_ok.units.size() == 1 && v4_ok.units[0].effects.size() == 1 &&
                 v4_ok.units[0].surface_deps.empty(),
             "v4 compat without sdep");
     expect_stale("v3 with fx rejected", [&] {
-        (void)ParseSummariesChecked(
+        (void)parse_checked(
             secret, signed_summary(secret, "unit " + p + ' ' + i + " 0\nfx tuple 0: 0: 0\n"),
             1 << 20);
     });
     expect_stale("v4 with sdep rejected", [&] {
         const auto k = ToHex(test_key(34));
-        (void)ParseSummariesChecked(
+        (void)parse_checked(
             secret,
             signed_summary_v4(secret, "unit " + p + ' ' + i + " 0\nsdep " + k + " 1 0 " + k + ' ' +
                                           k + ' ' + k + ' ' + k + '\n'),
@@ -1312,21 +1341,21 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
         Hasher mac(secret);
         const std::string body = "unit " + p + ' ' + i + " 0\n";
         mac.Update("crux-summary-mac-4\n").Update(body);
-        (void)ParseSummariesChecked(
+        (void)parse_checked(
             secret, "crux-summary-3\nmac " + mac.GetHexDigest() + '\n' + body, 1 << 20);
     });
     expect_stale("v4 mac on v5 header", [&] {
         Hasher mac(secret);
         const std::string body = "unit " + p + ' ' + i + " 0\n";
         mac.Update("crux-summary-mac-4\n").Update(body);
-        (void)ParseSummariesChecked(
+        (void)parse_checked(
             secret, "crux-summary-5\nmac " + mac.GetHexDigest() + '\n' + body, 1 << 20);
     });
     expect_stale("unknown v6 header", [&] {
         Hasher mac(secret);
         const std::string body = "unit " + p + ' ' + i + " 0\n";
         mac.Update("crux-summary-mac-5\n").Update(body);
-        (void)ParseSummariesChecked(
+        (void)parse_checked(
             secret, "crux-summary-6\nmac " + mac.GetHexDigest() + '\n' + body, 1 << 20);
     });
 
@@ -1370,7 +1399,7 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
     };
     for (const auto& [name, body] : bad_fx) {
         expect_stale("fx grammar: " + name, [&] {
-            (void)ParseSummariesChecked(secret, signed_summary_v4(secret, body), 1 << 20);
+            (void)parse_checked(secret, signed_summary_v4(secret, body), 1 << 20);
         });
     }
 
@@ -1396,7 +1425,7 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
         partial.units.push_back(good_unit);
         const auto partial_bytes = FormatSummaries(secret, partial);
         const auto partial_parsed =
-            ParseSummariesChecked(secret, partial_bytes, partial_bytes.size());
+            parse_checked(secret, partial_bytes, partial_bytes.size());
         require(partial_parsed.units.size() == 1 &&
                     partial_parsed.units[0].predict == good_unit.predict &&
                     partial_parsed.units[0].effects == good_unit.effects,
@@ -1433,12 +1462,12 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
         bs.Index();
 
         bs.Begin(prog);
-        expect_stale("null replay_effect on non-empty effects", [&] { bs.EnterUnit(prog, 0, ParseLazyBody); });
+        expect_stale("null replay_effect on non-empty effects", [&] { enter_unit_checked(bs, prog, 0); });
         require(!bs.Skips(0), "null replay_effect must not mark unit skipped");
 
         bs.replay_effect = [](const RecordedEffect&) { return false; };
         bs.Begin(prog);
-        expect_stale("failing replay_effect", [&] { bs.EnterUnit(prog, 0, ParseLazyBody); });
+        expect_stale("failing replay_effect", [&] { enter_unit_checked(bs, prog, 0); });
         require(!bs.Skips(0), "failing replay_effect must not mark unit skipped");
 
         std::vector<RecordedEffect> replayed;
@@ -1447,7 +1476,7 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
             return true;
         };
         bs.Begin(prog);
-        bs.EnterUnit(prog, 0, ParseLazyBody);
+        enter_unit_checked(bs, prog, 0);
         require(bs.Skips(0) && replayed == recorded.effects, "valid replay_effect skips & replays");
     }
 
@@ -1614,7 +1643,7 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
     const std::string s5 = FormatSummaries(secret, sf);
     require(s5.starts_with("crux-summary-5\n"), "format_summaries emits v5");
     const auto s5_parsed = ParseSummariesChecked(secret, s5, s5.size());
-    require(s5_parsed.units.size() == 1 && s5_parsed.units[0].surface_deps == u.surface_deps,
+    require(s5_parsed && s5_parsed->units.size() == 1 && s5_parsed->units[0].surface_deps == u.surface_deps,
             "sdep round trip");
 
     fs::remove_all(directory);
@@ -1625,23 +1654,23 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
             << FormatSummarySize(secret, s5.size());
     }
     const auto s5_disk = ReadSummariesChecked(secret, directory / "s5", directory / "s5.size");
-    require(s5_disk.units.size() == 1 && s5_disk.units[0].surface_deps == u.surface_deps,
+    require(s5_disk && s5_disk->units.size() == 1 && s5_disk->units[0].surface_deps == u.surface_deps,
             "v5 checked disk read");
     expect_stale("v5 wrong secret",
-                 [&] { (void)ParseSummariesChecked(test_key(77), s5, s5.size()); });
+                 [&] { require(!ParseSummariesChecked(test_key(77), s5, s5.size()), "expected stale"); throw SummaryStale{}; });
     expect_stale("v5 trailing garbage",
-                 [&] { (void)ParseSummariesChecked(secret, s5 + "junk\n", s5.size() + 5); });
+                 [&] { require(!ParseSummariesChecked(secret, s5 + "junk\n", s5.size() + 5), "expected stale"); throw SummaryStale{}; });
     expect_stale("v5 max_bytes exceeded",
-                 [&] { (void)ParseSummariesChecked(secret, s5, s5.size() - 1); });
+                 [&] { require(!ParseSummariesChecked(secret, s5, s5.size() - 1), "expected stale"); throw SummaryStale{}; });
     for (size_t at = 0; at < s5.size(); at += std::max<size_t>(1, s5.size() / 40)) {
         auto damaged = s5;
         damaged[at] = static_cast<char>(damaged[at] ^ 0x01);
         expect_stale("v5 tamper @" + std::to_string(at),
-                     [&] { (void)ParseSummariesChecked(secret, damaged, s5.size()); });
+                     [&] { require(!ParseSummariesChecked(secret, damaged, s5.size()), "expected stale"); throw SummaryStale{}; });
     }
     for (size_t keep = 0; keep < s5.size(); keep += std::max<size_t>(1, s5.size() / 24)) {
         expect_stale("v5 truncated @" + std::to_string(keep),
-                     [&] { (void)ParseSummariesChecked(secret, s5.substr(0, keep), s5.size()); });
+                     [&] { require(!ParseSummariesChecked(secret, s5.substr(0, keep), s5.size()), "expected stale"); throw SummaryStale{}; });
     }
 
     const std::string p = ToHex(test_key(70));
@@ -1668,7 +1697,9 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
     };
     for (const auto& [name, body] : bad_sdep) {
         expect_stale("bad sdep: " + name, [&] {
-            (void)ParseSummariesChecked(secret, signed_summary_v5(secret, body), 1 << 20);
+            if (!ParseSummariesChecked(secret, signed_summary_v5(secret, body), 1 << 20)) {
+                throw SummaryStale{};
+            }
         });
     }
 
@@ -1680,7 +1711,7 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
         invalid_sf.units.push_back(bad_u);
         const auto clean_bytes = FormatSummaries(secret, invalid_sf);
         const auto clean_parsed = ParseSummariesChecked(secret, clean_bytes, clean_bytes.size());
-        require(clean_parsed.units.empty(), "format_summaries drops invalid sdep mask=0");
+        require(clean_parsed && clean_parsed->units.empty(), "format_summaries drops invalid sdep mask=0");
     }
 
     // 3. BodySummaries::take_summary honors sdep early cutoff vs invalidation.
@@ -1717,7 +1748,7 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
                 std::string(reinterpret_cast<const char*>(upstream_key.data()),
                             upstream_key.size()),
                 std::make_pair(cur_surf, cur_rep));
-            bs.EnterUnit(prog, 0, ParseLazyBody);
+            require(bs.EnterUnit(prog, 0, ParseLazyBody).has_value(), "EnterUnit succeeded");
 
             // A one-unit recheck clears stale edges. A summary hit retains its cached masks.
             prog.consumed_surfaces.resize(1);
@@ -1778,7 +1809,7 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
         const Digest shared = unit_surface_key(prog, 3);
         const std::string key(reinterpret_cast<const char*>(shared.data()), shared.size());
         bs.Begin(prog);
-        bs.EnterUnit(prog, 0, ParseLazyBody);
+        require(bs.EnterUnit(prog, 0, ParseLazyBody).has_value(), "EnterUnit succeeded");
         require(bs.used[0] == &bs.loaded.units[1] && bs.split_surface_cutoffs == 1,
                 "source fallback refreshes its own dependency");
         require(!bs.current_surface_states.contains(key),
@@ -1786,7 +1817,7 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
 
         bs.loaded.units[1].surface_deps[0].replace_bit = true;
         bs.Begin(prog);
-        bs.EnterUnit(prog, 0, ParseLazyBody);
+        require(bs.EnterUnit(prog, 0, ParseLazyBody).has_value(), "EnterUnit succeeded");
         require(bs.used[0] == &bs.std_loaded.units[0] && bs.current_surface_states.contains(key),
                 "std fallback refreshes its own dependency");
 
@@ -1795,7 +1826,7 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
         bs.Begin(prog);
         require(bs.current_surface_states.empty() && bs.unit_by_skey.empty(),
                 "begin retained the previous graph's surface state");
-        bs.EnterUnit(prog, 0, ParseLazyBody);
+        require(bs.EnterUnit(prog, 0, ParseLazyBody).has_value(), "EnterUnit succeeded");
         require(!bs.Skips(0), "removed dependency satisfied a stale std summary");
     }
 

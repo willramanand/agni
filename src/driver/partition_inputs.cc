@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <filesystem>
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -68,9 +70,16 @@ void VerifyUnitInputs(PartitionInputs& inputs, const FileRequest& file_request,
                       Timings& timings) {
   auto& unit_inputs = inputs.unit_inputs;
   auto& summaries = summary_plan.bodies;
-  const Digest build_secret = input_probe.secret_value
-                                  ? *input_probe.secret_value
-                                  : LoadOrCreateCacheSecret();
+  Digest build_secret;
+  if (input_probe.secret_value) {
+    build_secret = *input_probe.secret_value;
+  } else {
+    auto loaded = LoadOrCreateCacheSecret();
+    if (!loaded) {
+      throw std::runtime_error(loaded.error());
+    }
+    build_secret = *loaded;
+  }
   if (warm.reused && warm.cached && warm.cached->secret == build_secret &&
       warm.cached->unit_inputs.size() == program.units.size()) {
     // Phase 4A + 7A: clean units and interface-unchanged dirty non-root units
@@ -104,11 +113,15 @@ void VerifyUnitInputs(PartitionInputs& inputs, const FileRequest& file_request,
       program.deep_interface_hashes.reset();
       // P2 b1: on the pool (-j), one task per unit.
       const std::size_t units = program.units.size();
-      unit_inputs = UnitInputDigests(program,
-                                     file_request.jobs
-                                         ? std::min(file_request.jobs, units)
-                                         : DefaultWorkers(units),
-                                     &timings.counters.bytes_hashed);
+      auto computed_inputs = UnitInputDigests(
+          program,
+          file_request.jobs ? std::min(file_request.jobs, units)
+                            : DefaultWorkers(units),
+          &timings.counters.bytes_hashed);
+      if (!computed_inputs) {
+        std::rethrow_exception(computed_inputs.error());
+      }
+      unit_inputs = std::move(*computed_inputs);
       for (std::size_t u = 0; u < units; ++u) {
         if (summaries->Skips(u) &&
             std::string_view(unit_inputs[u]) !=

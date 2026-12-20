@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -226,15 +225,11 @@ std::optional<InputManifest> ParseInputManifest(const Digest& secret,
 std::optional<InputManifest> ReadInputManifest(const Digest& secret,
                                                const fs::path& file,
                                                size_t max_bytes) {
-  try {
-    const auto read = ReadBounded(file, max_bytes);
-    if (read.status != BoundedRead::kOk) {
-      return std::nullopt;
-    }
-    return ParseInputManifest(secret, read.text, max_bytes);
-  } catch (const std::exception&) {
+  const auto read = ReadBounded(file, max_bytes);
+  if (read.status != BoundedRead::kOk) {
     return std::nullopt;
   }
+  return ParseInputManifest(secret, read.text, max_bytes);
 }
 
 }  // namespace crux

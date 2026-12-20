@@ -7,6 +7,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -180,7 +181,11 @@ LinkInputs ResolveLinkInputs(const Graph& graph,
   bool crt_dirty = false;
   const auto crt_file = cache_root / "link-libraries-crt.v2";
   if (!cache_root.empty()) {
-    index.emplace(LoadOrCreateCacheSecret(),
+    auto loaded_secret = LoadOrCreateCacheSecret();
+    if (!loaded_secret) {
+      throw std::runtime_error(loaded_secret.error());
+    }
+    index.emplace(*loaded_secret,
                   cache_root / "link-libraries.stat-index.v1");
     if (windows) {
       crt_rows = internal::ReadLinkCrt(crt_file);

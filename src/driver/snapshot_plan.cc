@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -264,8 +265,16 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
       !file_request.check_conventions && !file_request.doc_command &&
       !EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
   if (std_snapshot_want && !std_root_canon.empty()) {
-    const Digest sec = input_probe.secret_value ? *input_probe.secret_value
-                                                : LoadOrCreateCacheSecret();
+    Digest sec;
+    if (input_probe.secret_value) {
+      sec = *input_probe.secret_value;
+    } else {
+      auto loaded = LoadOrCreateCacheSecret();
+      if (!loaded) {
+        throw std::runtime_error(loaded.error());
+      }
+      sec = *loaded;
+    }
     input_probe.secret_value = sec;
     EnsureStdCache(file_request, sec);
     const std::string std_ctx_str =
@@ -306,8 +315,16 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
   if (pkg_snapshot_want) {
     StageScope load_scope("load_modules");
     timings.measure("load_modules.pkg_snapshot", [&] {
-      const Digest sec = input_probe.secret_value ? *input_probe.secret_value
-                                                  : LoadOrCreateCacheSecret();
+      Digest sec;
+      if (input_probe.secret_value) {
+        sec = *input_probe.secret_value;
+      } else {
+        auto loaded = LoadOrCreateCacheSecret();
+        if (!loaded) {
+          throw std::runtime_error(loaded.error());
+        }
+        sec = *loaded;
+      }
       input_probe.secret_value = sec;
       const fs::path pkg_cache_dir =
           fs::absolute(file_request.cache_root / "packages");

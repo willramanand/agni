@@ -3,7 +3,6 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -34,8 +33,10 @@ bool AtomicWriteFile(const fs::path& dir, const std::string& name,
   std::error_code ec;
   const fs::path norm = dir.lexically_normal();
   if (!norm.parent_path().empty()) {
-    RequireNoLinks(norm.parent_path(), norm.filename(),
-                   std::string(label) + " directory");
+    if (!TryRequireNoLinks(norm.parent_path(), norm.filename(),
+                           std::string(label) + " directory")) {
+      return false;
+    }
   }
   if (!fs::exists(norm, ec)) {
     fs::create_directories(norm, ec);
@@ -43,7 +44,9 @@ bool AtomicWriteFile(const fs::path& dir, const std::string& name,
       return false;
     }
   }
-  RequireNoLinks(norm, name, label);
+  if (!TryRequireNoLinks(norm, name, label)) {
+    return false;
+  }
   const fs::path target = norm / name;
   static std::atomic<uint64_t> write_seq{0};
 #ifdef _WIN32
@@ -53,7 +56,9 @@ bool AtomicWriteFile(const fs::path& dir, const std::string& name,
 #endif
   const fs::path staged = norm / ("." + name + ".tmp-" + std::to_string(pid) +
                                   "-" + std::to_string(++write_seq));
-  StageFile(staged, content, target);
+  if (!TryStageFile(staged, content, target)) {
+    return false;
+  }
   for (int attempt = 0;; ++attempt) {
     fs::rename(staged, target, ec);
     if (!ec) {
@@ -68,14 +73,12 @@ bool AtomicWriteFile(const fs::path& dir, const std::string& name,
     break;
 #endif
   }
-  try {
-    PublishFile(staged, target);
-    return true;
-  } catch (const std::exception&) {
+  if (!TryPublishFile(staged, target)) {
     std::error_code ignored;
     fs::remove(staged, ignored);
     return false;
   }
+  return true;
 }
 
 }  // namespace cache_internal
@@ -84,37 +87,33 @@ using cache_internal::AtomicWriteFile;
 
 bool WriteRegularCacheFile(const fs::path& dir, std::string_view name,
                            std::string_view label, std::string_view bytes) {
-  try {
-    return AtomicWriteFile(dir, std::string(name), label, std::string(bytes));
-  } catch (const std::exception&) {
-    return false;
-  }
+  return AtomicWriteFile(dir, std::string(name), label, std::string(bytes));
 }
 
 std::optional<std::string> ReadRegularCacheFile(const fs::path& file,
                                                 std::string_view label,
                                                 size_t max_bytes) {
-  try {
-    if (file.empty()) {
-      return std::nullopt;
-    }
-    const fs::path norm = file.lexically_normal();
-    const fs::path parent = norm.parent_path();
-    if (!parent.empty()) {
-      if (!parent.parent_path().empty() && !parent.filename().empty()) {
-        RequireNoLinks(parent.parent_path(),
-                       parent.filename() / norm.filename(), label);
-      }
-      RequireNoLinks(parent, norm.filename(), label);
-    }
-    const auto read = ReadBounded(file, max_bytes);
-    if (read.status != BoundedRead::kOk) {
-      return std::nullopt;
-    }
-    return read.text;
-  } catch (const std::exception&) {
+  if (file.empty()) {
     return std::nullopt;
   }
+  const fs::path norm = file.lexically_normal();
+  const fs::path parent = norm.parent_path();
+  if (!parent.empty()) {
+    if (!parent.parent_path().empty() && !parent.filename().empty()) {
+      if (!TryRequireNoLinks(parent.parent_path(),
+                             parent.filename() / norm.filename(), label)) {
+        return std::nullopt;
+      }
+    }
+    if (!TryRequireNoLinks(parent, norm.filename(), label)) {
+      return std::nullopt;
+    }
+  }
+  const auto read = ReadBounded(file, max_bytes);
+  if (read.status != BoundedRead::kOk) {
+    return std::nullopt;
+  }
+  return read.text;
 }
 
 }  // namespace crux

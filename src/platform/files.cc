@@ -353,8 +353,9 @@ std::string ReadWholeFile(const std::filesystem::path& path, size_t limit) {
   }
   throw std::runtime_error("cannot read " + path.string());
 }
-void StageFile(const std::filesystem::path& staged, const std::string& text,
-               [[maybe_unused]] const std::filesystem::path& like) {
+std::expected<void, std::string> TryStageFile(
+    const std::filesystem::path& staged, const std::string& text,
+    [[maybe_unused]] const std::filesystem::path& like) {
   // A leftover staging entry is removed by name and never followed: writing
   // through a planted symlink or hard link would overwrite whatever it points
   // at. A directory is left in place, so the exclusive create below fails
@@ -366,15 +367,14 @@ void StageFile(const std::filesystem::path& staged, const std::string& text,
     std::filesystem::remove(staged, error);
   }
   const auto failed = [&](const std::string& reason) {
-    return std::runtime_error("cannot stage " + staged.string() + ": " +
-                              reason);
+    return std::unexpected("cannot stage " + staged.string() + ": " + reason);
   };
 #ifdef _WIN32
   HANDLE file = CreateFileW(
       staged.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
       FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
   if (file == INVALID_HANDLE_VALUE) {
-    throw failed("the file already exists or cannot be created");
+    return failed("the file already exists or cannot be created");
   }
   size_t total = 0;
   bool written = true;
@@ -394,7 +394,7 @@ void StageFile(const std::filesystem::path& staged, const std::string& text,
                   O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0666);
   } while (file < 0 && errno == EINTR);
   if (file < 0) {
-    throw failed("the file already exists or cannot be created");
+    return failed("the file already exists or cannot be created");
   }
   bool written = true;
   // The replacement keeps the target's permission bits (a 0600 lock stays
@@ -416,7 +416,14 @@ void StageFile(const std::filesystem::path& staged, const std::string& text,
 #endif
   if (!written) {
     std::filesystem::remove(staged, error);
-    throw failed("write failed");
+    return failed("write failed");
+  }
+  return {};
+}
+void StageFile(const std::filesystem::path& staged, const std::string& text,
+               const std::filesystem::path& like) {
+  if (const auto res = TryStageFile(staged, text, like); !res) {
+    throw std::runtime_error(res.error());
   }
 }
 bool RemoveTreeOrWarn(const std::filesystem::path& path) {

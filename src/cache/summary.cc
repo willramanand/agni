@@ -285,14 +285,17 @@ std::vector<Span> BodySummaries::SkippedBodies(const Source& source) const {
   return spans;
 }
 
-void BodySummaries::EnterUnit(Program& program, std::size_t index,
-                              bool (&parse_lazy_body)(Source&, Function&)) {
+std::expected<void, SummaryStale> BodySummaries::EnterUnit(
+    Program& program, std::size_t index,
+    bool (&parse_lazy_body)(Source&, Function&)) {
   current = index;
   if (index < used.size()) {
-    TakeSummary(program, index);
+    if (auto taken_ok = TakeSummary(program, index); !taken_ok) {
+      return taken_ok;
+    }
   }
   if (index >= program.units.size()) {
-    return;
+    return {};
   }
   // Every lazy body the taken summary (if any) does not skip runs after all
   // (a4b: a skipped unit's copied functions too). They parsed alone when
@@ -305,13 +308,15 @@ void BodySummaries::EnterUnit(Program& program, std::size_t index,
       continue;
     }
     if (!parse_lazy_body(*unit.source, f)) {
-      throw SummaryStale();
+      return std::unexpected(SummaryStale{});
     }
     ++lazy_parsed;
   }
+  return {};
 }
 
-void BodySummaries::TakeSummary(Program& program, std::size_t index) {
+std::expected<void, SummaryStale> BodySummaries::TakeSummary(
+    Program& program, std::size_t index) {
   auto* observed = trace ? &observations[index] : nullptr;
   if (observed) {
     observed->lookup = miss;
@@ -335,12 +340,12 @@ void BodySummaries::TakeSummary(Program& program, std::size_t index) {
     std_predict[index] = hasher.GetDigest();
   }
   if (!read) {
-    return;
+    return {};
   }
   bool last_surface_miss = false;
   auto try_apply = [&](const UnitSummary* candidate,
                        const std::unordered_set<std::string>& taken_set,
-                       bool from_std) -> bool {
+                       bool from_std) -> std::expected<bool, SummaryStale> {
     last_surface_miss = false;
     if (!candidate) {
       return false;
@@ -381,20 +386,21 @@ void BodySummaries::TakeSummary(Program& program, std::size_t index) {
     }
     if (candidate->effects.size() > kSummaryEffectLimit ||
         (!candidate->effects.empty() && !replay_effect)) {
-      throw SummaryStale{};
+      return std::unexpected(SummaryStale{});
     }
-    replaying_effects = true;
-    try {
+    struct ReplayGuard {
+      bool& flag;
+      explicit ReplayGuard(bool& f) : flag(f) { flag = true; }
+      ~ReplayGuard() { flag = false; }
+    };
+    {
+      const ReplayGuard guard(replaying_effects);
       for (const auto& fx : candidate->effects) {
         if (!ValidateRecordedEffect(fx) || !replay_effect(fx)) {
-          throw SummaryStale{};
+          return std::unexpected(SummaryStale{});
         }
       }
-    } catch (...) {
-      replaying_effects = false;
-      throw;
     }
-    replaying_effects = false;
     if (index < recorded.size()) {
       recorded[index] = candidate->effects;
     }
@@ -465,11 +471,15 @@ void BodySummaries::TakeSummary(Program& program, std::size_t index) {
     if (found->second && !found->second->surface_deps.empty()) {
       refresh_surface_states(*found->second);
     }
-    if (try_apply(found->second, taken, false)) {
+    const auto applied = try_apply(found->second, taken, false);
+    if (!applied) {
+      return std::unexpected(applied.error());
+    }
+    if (*applied) {
       if (found->second && any_upstream_facet_changed(*found->second)) {
         ++split_surface_cutoffs;
       }
-      return;
+      return {};
     }
   }
   if (!by_source.empty() && index < program.units.size() &&
@@ -479,9 +489,13 @@ void BodySummaries::TakeSummary(Program& program, std::size_t index) {
         found != by_source.end() && found->second &&
         !found->second->surface_deps.empty()) {
       refresh_surface_states(*found->second);
-      if (try_apply(found->second, taken, false)) {
+      const auto applied = try_apply(found->second, taken, false);
+      if (!applied) {
+        return std::unexpected(applied.error());
+      }
+      if (*applied) {
         ++split_surface_cutoffs;
-        return;
+        return {};
       }
       if (last_surface_miss) {
         ++split_surface_invalidations;
@@ -494,15 +508,20 @@ void BodySummaries::TakeSummary(Program& program, std::size_t index) {
       if (found->second && !found->second->surface_deps.empty()) {
         refresh_surface_states(*found->second);
       }
-      (void)try_apply(found->second, std_taken, true);
+      const auto applied = try_apply(found->second, std_taken, true);
+      if (!applied) {
+        return std::unexpected(applied.error());
+      }
     }
   }
+  return {};
 }
 
-void VerifyPostBorrowSurfaces(const Program& program) {
+std::expected<void, SummaryStale> VerifyPostBorrowSurfaces(
+    const Program& program) {
   auto* summaries = program.body_summaries;
   if (!summaries || summaries->skipped_units == 0) {
-    return;
+    return {};
   }
   for (size_t u = 0; u < program.units.size(); ++u) {
     RefreshUnitSurfaceState(*summaries, program, u);
@@ -516,7 +535,7 @@ void VerifyPostBorrowSurfaces(const Program& program) {
     const auto* used = summaries->used[u];
     if (used && !used->surface_deps.empty() &&
         !SurfaceDepsSatisfied(*used, summaries->current_surface_states)) {
-      throw SummaryStale{};
+      return std::unexpected(SummaryStale{});
     }
   }
   auto has_skipped_peer = [&](const Unit& unit) {
@@ -549,12 +568,12 @@ void VerifyPostBorrowSurfaces(const Program& program) {
       };
       for (const auto& f : unit.module.functions) {
         if (has_receiver_method(f)) {
-          throw SummaryStale{};
+          return std::unexpected(SummaryStale{});
         }
       }
       for (const auto& fp : unit.module.synthesized_methods) {
         if (fp && has_receiver_method(*fp)) {
-          throw SummaryStale{};
+          return std::unexpected(SummaryStale{});
         }
       }
       continue;
@@ -585,7 +604,7 @@ void VerifyPostBorrowSurfaces(const Program& program) {
       const ReceiverView& old_rv =
           (it != prev_map.end()) ? it->second : empty_rv;
       if (!ReceiverViewsEqualEntries(f.inferred_receiver_view, old_rv)) {
-        throw SummaryStale{};
+        return std::unexpected(SummaryStale{});
       }
     }
     for (const auto& fp : unit.module.synthesized_methods) {
@@ -600,13 +619,14 @@ void VerifyPostBorrowSurfaces(const Program& program) {
       const ReceiverView& old_rv =
           (it != prev_map.end()) ? it->second : empty_rv;
       if (!ReceiverViewsEqualEntries(fp->inferred_receiver_view, old_rv)) {
-        throw SummaryStale{};
+        return std::unexpected(SummaryStale{});
       }
     }
     if (matched_prev.size() != prev_map.size()) {
-      throw SummaryStale{};
+      return std::unexpected(SummaryStale{});
     }
   }
+  return {};
 }
 
 SummaryCopies CollectSummaryCopies(

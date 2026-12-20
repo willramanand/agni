@@ -71,8 +71,15 @@ Partition PlanPartition(Program& program, int opt_level,
     if (memo_dir) {
       try {
         const auto t0 = std::chrono::steady_clock::now();
-        memo_secret = program.body_summaries ? program.body_summaries->secret
-                                             : LoadOrCreateCacheSecret();
+        if (program.body_summaries) {
+          memo_secret = program.body_summaries->secret;
+        } else {
+          auto loaded = LoadOrCreateCacheSecret();
+          if (!loaded) {
+            throw std::runtime_error(loaded.error());
+          }
+          memo_secret = *loaded;
+        }
         const Digest slot_key = ComputePartitionSlotKey(*memo_secret, program,
                                                         opt_level, reach_opts);
         const fs::path memo_file = *memo_dir / (ToHex(slot_key) + ".pmem");
@@ -91,8 +98,12 @@ Partition PlanPartition(Program& program, int opt_level,
           const auto key_info =
               ComputePartitionMemoKey(*memo_secret, program, opt_level,
                                       reach_opts, summary_reach, &*candidate);
+          if (!key_info) {
+            std::rethrow_exception(key_info.error());
+          }
           const auto t2 = std::chrono::steady_clock::now();
-          if (DigestEqual(candidate->program_digest, key_info.program_digest) &&
+          if (DigestEqual(candidate->program_digest,
+                          key_info->program_digest) &&
               MaterializePartitionMemo(program, *candidate, result, counters)) {
             const auto t3 = std::chrono::steady_clock::now();
             PopulateMemoryNames(program, result);
@@ -112,10 +123,10 @@ Partition PlanPartition(Program& program, int opt_level,
             size_t mismatch_u = SIZE_MAX;
             for (size_t u = 0; u < program.units.size() &&
                                u < candidate->unit_placements.size() &&
-                               u < key_info.unit_placements.size();
+                               u < key_info->unit_placements.size();
                  ++u) {
               if (!DigestEqual(candidate->unit_placements[u],
-                               key_info.unit_placements[u])) {
+                               key_info->unit_placements[u])) {
                 mismatch_u = u;
                 break;
               }
@@ -176,11 +187,14 @@ Partition PlanPartition(Program& program, int opt_level,
     try {
       auto key_info = ComputePartitionMemoKey(
           *memo_secret, program, opt_level, reach_opts, summary_reach, nullptr);
+      if (!key_info) {
+        std::rethrow_exception(key_info.error());
+      }
       PartitionMemo out_memo;
-      out_memo.slot_key = key_info.slot_key;
-      out_memo.program_digest = key_info.program_digest;
-      out_memo.unit_inputs = std::move(key_info.unit_inputs);
-      out_memo.unit_placements = std::move(key_info.unit_placements);
+      out_memo.slot_key = key_info->slot_key;
+      out_memo.program_digest = key_info->program_digest;
+      out_memo.unit_inputs = std::move(key_info->unit_inputs);
+      out_memo.unit_placements = std::move(key_info->unit_placements);
       if (CapturePartitionMemo(program, result, *plan, out_memo) &&
           WritePartitionMemo(*memo_secret, *memo_dir, out_memo) && trace_memo) {
         std::cerr << "[partition-memo] written "

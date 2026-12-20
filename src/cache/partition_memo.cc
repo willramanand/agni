@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -121,7 +122,7 @@ Digest ComputePartitionSlotKey(const Digest& secret, const Program& program,
   return hasher.GetDigest();
 }
 
-PartitionMemoKeyInfo ComputePartitionMemoKey(
+std::expected<PartitionMemoKeyInfo, std::exception_ptr> ComputePartitionMemoKey(
     const Digest& secret, const Program& program, int opt_level,
     const ReachabilityOptions& reach_opts, const SummaryReachMap* summary_reach,
     const PartitionMemo* candidate) {
@@ -160,7 +161,7 @@ PartitionMemoKeyInfo ComputePartitionMemoKey(
                 });
     for (const auto& error : escaped) {
       if (error) {
-        std::rethrow_exception(error);
+        return std::unexpected(error);
       }
     }
   }
@@ -169,8 +170,11 @@ PartitionMemoKeyInfo ComputePartitionMemoKey(
     info.unit_inputs.resize(n);
     if (n > 0) {
       const auto raw_inputs = UnitInputDigests(program, DefaultWorkers(n));
+      if (!raw_inputs) {
+        return std::unexpected(raw_inputs.error());
+      }
       for (size_t u = 0; u < n; ++u) {
-        info.unit_inputs[u] = DigestFromRaw(raw_inputs[u]);
+        info.unit_inputs[u] = DigestFromRaw((*raw_inputs)[u]);
       }
     }
   }
@@ -664,35 +668,29 @@ std::optional<PartitionMemo> ReadPartitionMemo(const Digest& secret,
                                                const fs::path& file,
                                                size_t max_bytes) {
   max_bytes = std::min(max_bytes, kPartitionMemoMaxBytes);
-  try {
-    if (file.empty() || !file.parent_path().empty()) {
-      const fs::path parent = file.parent_path();
-      if (!parent.empty()) {
-        RequireNoLinks(parent, file.filename(), "partition memo file");
+  if (file.empty() || !file.parent_path().empty()) {
+    const fs::path parent = file.parent_path();
+    if (!parent.empty()) {
+      if (!TryRequireNoLinks(parent, file.filename(), "partition memo file")) {
+        return std::nullopt;
       }
     }
-    const auto read = ReadBounded(file, max_bytes);
-    if (read.status != BoundedRead::kOk) {
-      return std::nullopt;
-    }
-    return ParsePartitionMemo(secret, read.text, max_bytes);
-  } catch (const std::exception&) {
+  }
+  const auto read = ReadBounded(file, max_bytes);
+  if (read.status != BoundedRead::kOk) {
     return std::nullopt;
   }
+  return ParsePartitionMemo(secret, read.text, max_bytes);
 }
 
 bool WritePartitionMemo(const Digest& secret, const fs::path& dir,
                         const PartitionMemo& memo) {
-  try {
-    const auto formatted = FormatPartitionMemo(secret, memo);
-    if (!formatted) {
-      return false;
-    }
-    return AtomicWriteFile(dir, ToHex(memo.slot_key) + ".pmem",
-                           "partition memo", *formatted);
-  } catch (const std::exception&) {
+  const auto formatted = FormatPartitionMemo(secret, memo);
+  if (!formatted) {
     return false;
   }
+  return AtomicWriteFile(dir, ToHex(memo.slot_key) + ".pmem", "partition memo",
+                         *formatted);
 }
 
 }  // namespace crux

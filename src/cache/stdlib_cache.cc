@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <exception>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -330,19 +329,15 @@ bool StdlibCache::CheckDirSafe(const fs::path& leaf) const {
   if (!enabled_) {
     return false;
   }
-  try {
-    if (root_.is_relative()) {
-      RequireNoLinks({}, root_ / leaf, "stdlib cache");
-    } else if (root_.has_relative_path()) {
-      RequireNoLinks(root_.parent_path(), root_.filename() / leaf,
-                     "stdlib cache");
-    } else {
-      RequireNoLinks(root_, leaf, "stdlib cache");
-    }
-    return true;
-  } catch (const std::exception&) {
-    return false;
+  if (root_.is_relative()) {
+    return TryRequireNoLinks({}, root_ / leaf, "stdlib cache").has_value();
   }
+  if (root_.has_relative_path()) {
+    return TryRequireNoLinks(root_.parent_path(), root_.filename() / leaf,
+                             "stdlib cache")
+        .has_value();
+  }
+  return TryRequireNoLinks(root_, leaf, "stdlib cache").has_value();
 }
 
 fs::path StdlibCache::ObjectPath(const Digest& cgu_key) const {
@@ -377,31 +372,27 @@ std::optional<SummaryFile> StdlibCache::LoadSummaries(
   if (!enabled_) {
     return std::nullopt;
   }
-  try {
-    if (!CheckDirSafe("summary")) {
-      return std::nullopt;
-    }
-    const fs::path file = SummaryPath(ctx_key);
-    if (auto cached = DaemonLookupSummaryFile(file, secret_)) {
-      return cached;
-    }
-    std::error_code ec;
-    if (!fs::is_regular_file(fs::symlink_status(file, ec)) || ec) {
-      return std::nullopt;
-    }
-    const auto read = ReadBounded(file, kStdCacheMaxSummaryBytes);
-    if (read.status != BoundedRead::kOk) {
-      return std::nullopt;
-    }
-    auto parsed = ParseSummaries(secret_, read.text, kStdCacheMaxSummaryBytes);
-    if (parsed) {
-      TouchMtimeBestEffort(file);
-      DaemonStoreSummaryFile(file, secret_, *parsed);
-    }
-    return parsed;
-  } catch (const std::exception&) {
+  if (!CheckDirSafe("summary")) {
     return std::nullopt;
   }
+  const fs::path file = SummaryPath(ctx_key);
+  if (auto cached = DaemonLookupSummaryFile(file, secret_)) {
+    return cached;
+  }
+  std::error_code ec;
+  if (!fs::is_regular_file(fs::symlink_status(file, ec)) || ec) {
+    return std::nullopt;
+  }
+  const auto read = ReadBounded(file, kStdCacheMaxSummaryBytes);
+  if (read.status != BoundedRead::kOk) {
+    return std::nullopt;
+  }
+  auto parsed = ParseSummaries(secret_, read.text, kStdCacheMaxSummaryBytes);
+  if (parsed) {
+    TouchMtimeBestEffort(file);
+    DaemonStoreSummaryFile(file, secret_, *parsed);
+  }
+  return parsed;
 }
 
 std::optional<SummaryReachMap> StdlibCache::LoadReach(
@@ -409,32 +400,28 @@ std::optional<SummaryReachMap> StdlibCache::LoadReach(
   if (!enabled_) {
     return std::nullopt;
   }
-  try {
-    if (!CheckDirSafe("summary")) {
-      return std::nullopt;
-    }
-    const fs::path file = ReachPath(ctx_key);
-    if (auto cached = DaemonLookupSummaryReach(file, secret_)) {
-      return cached;
-    }
-    std::error_code ec;
-    if (!fs::is_regular_file(fs::symlink_status(file, ec)) || ec) {
-      return std::nullopt;
-    }
-    const auto read = ReadBounded(file, kStdCacheMaxSummaryBytes);
-    if (read.status != BoundedRead::kOk) {
-      return std::nullopt;
-    }
-    auto parsed =
-        ParseSummaryReach(secret_, read.text, kStdCacheMaxSummaryBytes);
-    if (parsed) {
-      TouchMtimeBestEffort(file);
-      DaemonStoreSummaryReach(file, secret_, *parsed);
-    }
-    return parsed;
-  } catch (const std::exception&) {
+  if (!CheckDirSafe("summary")) {
     return std::nullopt;
   }
+  const fs::path file = ReachPath(ctx_key);
+  if (auto cached = DaemonLookupSummaryReach(file, secret_)) {
+    return cached;
+  }
+  std::error_code ec;
+  if (!fs::is_regular_file(fs::symlink_status(file, ec)) || ec) {
+    return std::nullopt;
+  }
+  const auto read = ReadBounded(file, kStdCacheMaxSummaryBytes);
+  if (read.status != BoundedRead::kOk) {
+    return std::nullopt;
+  }
+  auto parsed =
+      ParseSummaryReach(secret_, read.text, kStdCacheMaxSummaryBytes);
+  if (parsed) {
+    TouchMtimeBestEffort(file);
+    DaemonStoreSummaryReach(file, secret_, *parsed);
+  }
+  return parsed;
 }
 
 void StdlibCache::PublishSummaries(
@@ -443,104 +430,99 @@ void StdlibCache::PublishSummaries(
   if (!enabled_ || fresh_std_units.units.empty()) {
     return;
   }
-  try {
-    if (!CheckDirSafe("summary")) {
+  if (!CheckDirSafe("summary")) {
+    return;
+  }
+  bool updated = false;
+  {
+    // Serialize concurrent load-merge-write across parallel `tests/*.agni`
+    // builds so they never drop each other's newly published stdlib unit
+    // summaries.
+    const StdCacheLock merge_lock(root_ / "summary" / "merge.lock", 250);
+    if (!merge_lock.Locked()) {
       return;
     }
-    bool updated = false;
-    {
-      // Serialize concurrent load-merge-write across parallel `tests/*.agni`
-      // builds so they never drop each other's newly published stdlib unit
-      // summaries.
-      const StdCacheLock merge_lock(root_ / "summary" / "merge.lock", 250);
-      if (!merge_lock.Locked()) {
-        return;
+    SummaryFile merged;
+    std::unordered_set<std::string> seen_predict, seen_source;
+    for (const auto& u : fresh_std_units.units) {
+      if (merged.units.size() >= kStdCacheMaxSummaryUnits) {
+        break;
       }
-      SummaryFile merged;
-      std::unordered_set<std::string> seen_predict, seen_source;
-      for (const auto& u : fresh_std_units.units) {
+      const std::string p = DigestBytes(u.predict);
+      const std::string s = DigestBytes(u.source);
+      if (seen_predict.insert(p).second && seen_source.insert(s).second) {
+        merged.units.push_back(u);
+      }
+    }
+    if (auto existing = LoadSummaries(ctx_key)) {
+      for (const auto& u : existing->units) {
         if (merged.units.size() >= kStdCacheMaxSummaryUnits) {
           break;
         }
         const std::string p = DigestBytes(u.predict);
         const std::string s = DigestBytes(u.source);
-        if (seen_predict.insert(p).second && seen_source.insert(s).second) {
+        if (!seen_predict.contains(p) && !seen_source.contains(s)) {
+          seen_predict.insert(p);
+          seen_source.insert(s);
           merged.units.push_back(u);
         }
       }
-      if (auto existing = LoadSummaries(ctx_key)) {
-        for (const auto& u : existing->units) {
-          if (merged.units.size() >= kStdCacheMaxSummaryUnits) {
-            break;
-          }
-          const std::string p = DigestBytes(u.predict);
-          const std::string s = DigestBytes(u.source);
-          if (!seen_predict.contains(p) && !seen_source.contains(s)) {
-            seen_predict.insert(p);
-            seen_source.insert(s);
-            merged.units.push_back(u);
-          }
-        }
-      }
-      std::sort(merged.units.begin(), merged.units.end(),
-                [](const UnitSummary& a, const UnitSummary& b) {
-                  return a.predict < b.predict;
-                });
+    }
+    std::sort(merged.units.begin(), merged.units.end(),
+              [](const UnitSummary& a, const UnitSummary& b) {
+                return a.predict < b.predict;
+              });
 
-      SummaryReachMap merged_reach;
-      if (auto existing_reach = LoadReach(ctx_key)) {
-        for (auto& [k, v] : existing_reach->units) {
-          if (seen_predict.contains(k)) {
-            merged_reach.units.emplace(k, std::move(v));
-          }
-        }
-      }
-      for (const auto& [k, v] : fresh_std_reach.units) {
+    SummaryReachMap merged_reach;
+    if (auto existing_reach = LoadReach(ctx_key)) {
+      for (auto& [k, v] : existing_reach->units) {
         if (seen_predict.contains(k)) {
-          merged_reach.units[k] = v;
+          merged_reach.units.emplace(k, std::move(v));
         }
       }
+    }
+    for (const auto& [k, v] : fresh_std_reach.units) {
+      if (seen_predict.contains(k)) {
+        merged_reach.units[k] = v;
+      }
+    }
 
-      const std::string sum_text = FormatSummaries(secret_, merged);
-      const std::string reach_text = FormatReachMap(secret_, merged_reach);
-      if (sum_text.size() > kStdCacheMaxSummaryBytes ||
-          reach_text.size() > kStdCacheMaxSummaryBytes) {
-        return;
-      }
-      // Write reach before summary so a reader seeing a summary always finds
-      // its reach entries.
-      const fs::path rpath = ReachPath(ctx_key);
-      std::error_code ec;
-      bool reach_same = false;
-      if (fs::is_regular_file(fs::symlink_status(rpath, ec)) && !ec) {
-        const auto cur_reach = ReadBounded(rpath, reach_text.size() + 1);
-        reach_same = cur_reach.status == BoundedRead::kOk &&
-                     cur_reach.text == reach_text;
-      }
-      if (!reach_same) {
-        updated = WriteAndPublishBestEffort(rpath, reach_text) || updated;
-      }
-      const fs::path spath = SummaryPath(ctx_key);
-      bool sum_same = false;
-      if (fs::is_regular_file(fs::symlink_status(spath, ec)) && !ec) {
-        const auto cur_sum = ReadBounded(spath, sum_text.size() + 1);
-        sum_same =
-            cur_sum.status == BoundedRead::kOk && cur_sum.text == sum_text;
-      }
-      if (!sum_same) {
-        updated = WriteAndPublishBestEffort(spath, sum_text) || updated;
-      }
-      DaemonStoreSummaryReach(rpath, secret_, merged_reach);
-      DaemonStoreSummaryFile(spath, secret_, merged);
+    const std::string sum_text = FormatSummaries(secret_, merged);
+    const std::string reach_text = FormatReachMap(secret_, merged_reach);
+    if (sum_text.size() > kStdCacheMaxSummaryBytes ||
+        reach_text.size() > kStdCacheMaxSummaryBytes) {
+      return;
     }
-    // Run GC trim outside `merge_lock` so sibling processes' summary merges do
-    // not stall on a cache directory scan.
-    if (updated) {
-      MaybeTrim();
+    // Write reach before summary so a reader seeing a summary always finds
+    // its reach entries.
+    const fs::path rpath = ReachPath(ctx_key);
+    std::error_code ec;
+    bool reach_same = false;
+    if (fs::is_regular_file(fs::symlink_status(rpath, ec)) && !ec) {
+      const auto cur_reach = ReadBounded(rpath, reach_text.size() + 1);
+      reach_same = cur_reach.status == BoundedRead::kOk &&
+                   cur_reach.text == reach_text;
     }
-  } catch (const std::exception&) {  // NOLINT(bugprone-empty-catch):
-                                     // best-effort summary publish
-                                     // Best effort.
+    if (!reach_same) {
+      updated = WriteAndPublishBestEffort(rpath, reach_text) || updated;
+    }
+    const fs::path spath = SummaryPath(ctx_key);
+    bool sum_same = false;
+    if (fs::is_regular_file(fs::symlink_status(spath, ec)) && !ec) {
+      const auto cur_sum = ReadBounded(spath, sum_text.size() + 1);
+      sum_same =
+          cur_sum.status == BoundedRead::kOk && cur_sum.text == sum_text;
+    }
+    if (!sum_same) {
+      updated = WriteAndPublishBestEffort(spath, sum_text) || updated;
+    }
+    DaemonStoreSummaryReach(rpath, secret_, merged_reach);
+    DaemonStoreSummaryFile(spath, secret_, merged);
+  }
+  // Run GC trim outside `merge_lock` so sibling processes' summary merges do
+  // not stall on a cache directory scan.
+  if (updated) {
+    MaybeTrim();
   }
 }
 
@@ -549,24 +531,20 @@ std::optional<StdSnapshot> StdlibCache::LoadSnapshot(
   if (!enabled_) {
     return std::nullopt;
   }
-  try {
-    if (!CheckDirSafe("snapshot")) {
-      return std::nullopt;
-    }
-    const fs::path file = SnapshotPath(ctx_key);
-    auto bytes = ReadRegularFileBounded(file, kStdSnapshotMaxBytes);
-    if (!bytes) {
-      return std::nullopt;
-    }
-    auto parsed = ParseStdSnapshot(secret_, expected_context_digest,
-                                   std::move(*bytes), kStdSnapshotMaxBytes);
-    if (parsed) {
-      TouchMtimeBestEffort(file);
-    }
-    return parsed;
-  } catch (const std::exception&) {
+  if (!CheckDirSafe("snapshot")) {
     return std::nullopt;
   }
+  const fs::path file = SnapshotPath(ctx_key);
+  auto bytes = ReadRegularFileBounded(file, kStdSnapshotMaxBytes);
+  if (!bytes) {
+    return std::nullopt;
+  }
+  auto parsed = ParseStdSnapshot(secret_, expected_context_digest,
+                                 std::move(*bytes), kStdSnapshotMaxBytes);
+  if (parsed) {
+    TouchMtimeBestEffort(file);
+  }
+  return parsed;
 }
 
 void StdlibCache::PublishSnapshot(const Digest& ctx_key,
@@ -576,32 +554,27 @@ void StdlibCache::PublishSnapshot(const Digest& ctx_key,
   if (!enabled_) {
     return;
   }
-  try {
-    if (!CheckDirSafe("snapshot")) {
+  if (!CheckDirSafe("snapshot")) {
+    return;
+  }
+  bool updated = false;
+  {
+    const StdCacheLock merge_lock(root_ / "snapshot" / "merge.lock", 250);
+    if (!merge_lock.Locked()) {
       return;
     }
-    bool updated = false;
-    {
-      const StdCacheLock merge_lock(root_ / "snapshot" / "merge.lock", 250);
-      if (!merge_lock.Locked()) {
-        return;
-      }
-      const auto existing = LoadSnapshot(ctx_key, context_digest);
-      const auto encoded =
-          SerializeStdSnapshot(secret_, context_digest, program, std_root,
-                               existing ? &*existing : nullptr);
-      if (!encoded || encoded->size() > kStdSnapshotMaxBytes) {
-        return;
-      }
-      const fs::path spath = SnapshotPath(ctx_key);
-      updated = WriteAndPublishBestEffort(spath, *encoded);
+    const auto existing = LoadSnapshot(ctx_key, context_digest);
+    const auto encoded =
+        SerializeStdSnapshot(secret_, context_digest, program, std_root,
+                             existing ? &*existing : nullptr);
+    if (!encoded || encoded->size() > kStdSnapshotMaxBytes) {
+      return;
     }
-    if (updated) {
-      MaybeTrim();
-    }
-  } catch (const std::exception&) {  // NOLINT(bugprone-empty-catch):
-                                     // best-effort snapshot publish
-                                     // Best effort.
+    const fs::path spath = SnapshotPath(ctx_key);
+    updated = WriteAndPublishBestEffort(spath, *encoded);
+  }
+  if (updated) {
+    MaybeTrim();
   }
 }
 
@@ -617,171 +590,161 @@ void StdlibCache::MaybeTrim() const {
   if (!enabled_ || budget == 0) {
     return;
   }
-  try {
-    // Throttle automatic trims to at most once per 60s under production budgets
-    // (>= 16 MiB) so normal builds pay zero directory-scan cost; small explicit
-    // test budgets trim right away.
-    if (budget >= (uint64_t{16} << 20)) {
-      std::error_code ec;
-      const fs::path stamp = root_ / "gc.stamp";
-      if (fs::is_regular_file(fs::symlink_status(stamp, ec)) && !ec) {
-        const auto mt = fs::last_write_time(stamp, ec);
-        if (!ec) {
-          const auto now = fs::file_time_type::clock::now();
-          if (mt > now) {
-            // Clock stepped backward: reset future stamp instead of scanning
-            // every call.
-            TouchMtimeBestEffort(stamp);
-            return;
-          }
-          if (now - mt < std::chrono::seconds(60)) {
-            return;
-          }
+  // Throttle automatic trims to at most once per 60s under production budgets
+  // (>= 16 MiB) so normal builds pay zero directory-scan cost; small explicit
+  // test budgets trim right away.
+  if (budget >= (uint64_t{16} << 20)) {
+    std::error_code ec;
+    const fs::path stamp = root_ / "gc.stamp";
+    if (fs::is_regular_file(fs::symlink_status(stamp, ec)) && !ec) {
+      const auto mt = fs::last_write_time(stamp, ec);
+      if (!ec) {
+        const auto now = fs::file_time_type::clock::now();
+        if (mt > now) {
+          // Clock stepped backward: reset future stamp instead of scanning
+          // every call.
+          TouchMtimeBestEffort(stamp);
+          return;
+        }
+        if (now - mt < std::chrono::seconds(60)) {
+          return;
         }
       }
     }
-    TrimImpl(budget, 0);
-  } catch (const std::exception&) {  // NOLINT(bugprone-empty-catch):
-                                     // best-effort cache trim
-                                     // Best effort.
   }
+  TrimImpl(budget, 0);
 }
 
 void StdlibCache::TrimImpl(uint64_t max_bytes, unsigned lock_wait_ms) const {
   if (!enabled_ || max_bytes == 0) {
     return;
   }
-  try {
-    if (!CheckDirSafe("obj") || !CheckDirSafe("copy") ||
-        !CheckDirSafe("summary") || !CheckDirSafe("snapshot")) {
-      return;
-    }
-    const StdCacheLock gc_lock(root_ / "gc.lock", lock_wait_ms);
-    if (!gc_lock.Locked()) {
-      return;
-    }
-    struct CacheEntry {
-      std::string key;
-      fs::file_time_type mtime = fs::file_time_type::min();
-      std::vector<std::pair<fs::path, uint64_t>> files;
-    };
-    std::unordered_map<std::string, CacheEntry> groups;
-    uint64_t total_bytes = 0;
-    const auto now = fs::file_time_type::clock::now();
-    auto scan_file = [&](const fs::path& file, const std::string& group_key) {
-      std::error_code ec;
-      const auto st = fs::symlink_status(file, ec);
-      if (ec || !fs::is_regular_file(st)) {
-        return;
-      }
-      const auto fname = file.filename().string();
-      if (fname == "merge.lock" || fname == "gc.lock" || fname == "gc.stamp") {
-        return;
-      }
-      const auto mt = fs::last_write_time(file, ec);
-      if (ec) {
-        return;
-      }
-      // Skip in-flight temp files unless abandoned for > 5 minutes.
-      if (!fname.empty() && fname[0] == '.') {
-        if (now - mt > std::chrono::minutes(5)) {
-          fs::remove(file, ec);
-        }
-        return;
-      }
-      const uint64_t sz = fs::file_size(file, ec);
-      if (ec) {
-        return;
-      }
-      auto& g = groups[group_key];
-      if (g.key.empty()) {
-        g.key = group_key;
-      }
-      if (mt > g.mtime) {
-        g.mtime = mt;
-      }
-      g.files.emplace_back(file, sz);
-      total_bytes += sz;
-    };
+  if (!CheckDirSafe("obj") || !CheckDirSafe("copy") ||
+      !CheckDirSafe("summary") || !CheckDirSafe("snapshot")) {
+    return;
+  }
+  const StdCacheLock gc_lock(root_ / "gc.lock", lock_wait_ms);
+  if (!gc_lock.Locked()) {
+    return;
+  }
+  struct CacheEntry {
+    std::string key;
+    fs::file_time_type mtime = fs::file_time_type::min();
+    std::vector<std::pair<fs::path, uint64_t>> files;
+  };
+  std::unordered_map<std::string, CacheEntry> groups;
+  uint64_t total_bytes = 0;
+  const auto now = fs::file_time_type::clock::now();
+  auto scan_file = [&](const fs::path& file, const std::string& group_key) {
     std::error_code ec;
-    for (const char* sharded : {"obj", "copy"}) {
-      const fs::path top = root_ / sharded;
-      if (!fs::is_directory(fs::symlink_status(top, ec)) || ec) {
+    const auto st = fs::symlink_status(file, ec);
+    if (ec || !fs::is_regular_file(st)) {
+      return;
+    }
+    const auto fname = file.filename().string();
+    if (fname == "merge.lock" || fname == "gc.lock" || fname == "gc.stamp") {
+      return;
+    }
+    const auto mt = fs::last_write_time(file, ec);
+    if (ec) {
+      return;
+    }
+    // Skip in-flight temp files unless abandoned for > 5 minutes.
+    if (!fname.empty() && fname[0] == '.') {
+      if (now - mt > std::chrono::minutes(5)) {
+        fs::remove(file, ec);
+      }
+      return;
+    }
+    const uint64_t sz = fs::file_size(file, ec);
+    if (ec) {
+      return;
+    }
+    auto& g = groups[group_key];
+    if (g.key.empty()) {
+      g.key = group_key;
+    }
+    if (mt > g.mtime) {
+      g.mtime = mt;
+    }
+    g.files.emplace_back(file, sz);
+    total_bytes += sz;
+  };
+  std::error_code ec;
+  for (const char* sharded : {"obj", "copy"}) {
+    const fs::path top = root_ / sharded;
+    if (!fs::is_directory(fs::symlink_status(top, ec)) || ec) {
+      continue;
+    }
+    for (const auto& shard_entry : fs::directory_iterator(top, ec)) {
+      if (ec) {
+        break;
+      }
+      if (!fs::is_directory(fs::symlink_status(shard_entry.path(), ec)) ||
+          ec) {
         continue;
       }
-      for (const auto& shard_entry : fs::directory_iterator(top, ec)) {
+      const std::string shard_name = shard_entry.path().filename().string();
+      for (const auto& f : fs::directory_iterator(shard_entry.path(), ec)) {
         if (ec) {
           break;
         }
-        if (!fs::is_directory(fs::symlink_status(shard_entry.path(), ec)) ||
-            ec) {
-          continue;
-        }
-        const std::string shard_name = shard_entry.path().filename().string();
-        for (const auto& f : fs::directory_iterator(shard_entry.path(), ec)) {
-          if (ec) {
-            break;
-          }
-          const std::string key = std::string(sharded) + "/" + shard_name +
-                                  "/" + f.path().stem().string();
-          scan_file(f.path(), key);
+        const std::string key = std::string(sharded) + "/" + shard_name + "/" +
+                                f.path().stem().string();
+        scan_file(f.path(), key);
+      }
+    }
+  }
+  const fs::path sum_dir = root_ / "summary";
+  if (fs::is_directory(fs::symlink_status(sum_dir, ec)) && !ec) {
+    for (const auto& f : fs::directory_iterator(sum_dir, ec)) {
+      if (ec) {
+        break;
+      }
+      scan_file(f.path(), "summary/" + f.path().stem().string());
+    }
+  }
+  const fs::path snap_dir = root_ / "snapshot";
+  if (fs::is_directory(fs::symlink_status(snap_dir, ec)) && !ec) {
+    for (const auto& f : fs::directory_iterator(snap_dir, ec)) {
+      if (ec) {
+        break;
+      }
+      scan_file(f.path(), "snapshot/" + f.path().stem().string());
+    }
+  }
+  if (total_bytes > max_bytes) {
+    std::vector<CacheEntry*> ordered;
+    ordered.reserve(groups.size());
+    for (auto& [_, entry] : groups) {
+      ordered.push_back(&entry);
+    }
+    std::sort(ordered.begin(), ordered.end(),
+              [](const CacheEntry* a, const CacheEntry* b) {
+                if (a->mtime != b->mtime) {
+                  return a->mtime < b->mtime;
+                }
+                return a->key < b->key;
+              });
+    for (const CacheEntry* entry : ordered) {
+      if (total_bytes <= max_bytes) {
+        break;
+      }
+      for (const auto& [f, f_sz] : entry->files) {
+        ec.clear();
+        const bool removed = fs::remove(f, ec);
+        if (!ec && removed) {
+          total_bytes = total_bytes > f_sz ? total_bytes - f_sz : 0;
         }
       }
     }
-    const fs::path sum_dir = root_ / "summary";
-    if (fs::is_directory(fs::symlink_status(sum_dir, ec)) && !ec) {
-      for (const auto& f : fs::directory_iterator(sum_dir, ec)) {
-        if (ec) {
-          break;
-        }
-        scan_file(f.path(), "summary/" + f.path().stem().string());
-      }
-    }
-    const fs::path snap_dir = root_ / "snapshot";
-    if (fs::is_directory(fs::symlink_status(snap_dir, ec)) && !ec) {
-      for (const auto& f : fs::directory_iterator(snap_dir, ec)) {
-        if (ec) {
-          break;
-        }
-        scan_file(f.path(), "snapshot/" + f.path().stem().string());
-      }
-    }
-    if (total_bytes > max_bytes) {
-      std::vector<CacheEntry*> ordered;
-      ordered.reserve(groups.size());
-      for (auto& [_, entry] : groups) {
-        ordered.push_back(&entry);
-      }
-      std::sort(ordered.begin(), ordered.end(),
-                [](const CacheEntry* a, const CacheEntry* b) {
-                  if (a->mtime != b->mtime) {
-                    return a->mtime < b->mtime;
-                  }
-                  return a->key < b->key;
-                });
-      for (const CacheEntry* entry : ordered) {
-        if (total_bytes <= max_bytes) {
-          break;
-        }
-        for (const auto& [f, f_sz] : entry->files) {
-          ec.clear();
-          const bool removed = fs::remove(f, ec);
-          if (!ec && removed) {
-            total_bytes = total_bytes > f_sz ? total_bytes - f_sz : 0;
-          }
-        }
-      }
-    }
-    // Record last GC time in `gc.stamp` (best effort).
-    const fs::path stamp = root_ / "gc.stamp";
-    if (fs::is_regular_file(fs::symlink_status(stamp, ec)) && !ec) {
-      TouchMtimeBestEffort(stamp);
-    } else {
-      (void)WriteAndPublishBestEffort(stamp, "1\n");
-    }
-  } catch (const std::exception&) {  // NOLINT(bugprone-empty-catch):
-                                     // best-effort gc stamp
-                                     // Best effort.
+  }
+  // Record last GC time in `gc.stamp` (best effort).
+  const fs::path stamp = root_ / "gc.stamp";
+  if (fs::is_regular_file(fs::symlink_status(stamp, ec)) && !ec) {
+    TouchMtimeBestEffort(stamp);
+  } else {
+    (void)WriteAndPublishBestEffort(stamp, "1\n");
   }
 }
 

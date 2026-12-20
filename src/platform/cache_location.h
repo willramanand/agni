@@ -1,7 +1,9 @@
 #ifndef AGNI_SRC_PLATFORM_CACHE_LOCATION_H_
 #define AGNI_SRC_PLATFORM_CACHE_LOCATION_H_
 
+#include <expected>
 #include <filesystem>
+#include <string>
 
 namespace crux {
 
@@ -12,6 +14,7 @@ struct CacheKeyLocation {
   std::filesystem::path base, relative;
 };
 
+[[nodiscard]] std::expected<CacheKeyLocation, std::string> TryLocateCacheKey();
 CacheKeyLocation LocateCacheKey();
 // Where the per-user cache secret lives: %LOCALAPPDATA%\agni\cache-key on
 // Windows, $XDG_CACHE_HOME/agni/cache-key (absolute XDG_CACHE_HOME, else

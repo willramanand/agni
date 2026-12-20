@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <filesystem>
 #include <limits>
 #include <optional>
@@ -161,15 +160,11 @@ std::optional<Manifest> ParseManifest(const Digest& secret,
 std::optional<Manifest> ReadManifest(const Digest& secret, const fs::path& file,
                                      size_t max_entries) {
   max_entries = std::min(max_entries, kManifestEntryLimit);
-  try {
-    const auto read = ReadBounded(file, ManifestSizeBound(max_entries));
-    if (read.status != BoundedRead::kOk) {
-      return std::nullopt;
-    }
-    return ParseManifest(secret, read.text, max_entries);
-  } catch (const std::exception&) {
+  const auto read = ReadBounded(file, ManifestSizeBound(max_entries));
+  if (read.status != BoundedRead::kOk) {
     return std::nullopt;
   }
+  return ParseManifest(secret, read.text, max_entries);
 }
 
 namespace {
@@ -326,15 +321,11 @@ std::optional<std::vector<CopyRecord>> ParseCopies(const Digest& secret,
 std::optional<std::vector<CopyRecord>> ReadCopies(const Digest& secret,
                                                   const fs::path& file,
                                                   size_t max_bytes) {
-  try {
-    const auto read = ReadBounded(file, max_bytes);
-    if (read.status != BoundedRead::kOk) {
-      return std::nullopt;
-    }
-    return ParseCopies(secret, read.text, max_bytes);
-  } catch (const std::exception&) {
+  const auto read = ReadBounded(file, max_bytes);
+  if (read.status != BoundedRead::kOk) {
     return std::nullopt;
   }
+  return ParseCopies(secret, read.text, max_bytes);
 }
 
 }  // namespace crux

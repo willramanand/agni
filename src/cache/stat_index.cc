@@ -6,7 +6,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <filesystem>
 #include <mutex>
 #include <optional>
@@ -268,25 +267,21 @@ StatIndex::StatIndex(const Digest& secret, fs::path file, bool bypass)
   if (DaemonLookupStatIndex(file_, secret_, entries_)) {
     return;
   }
-  try {
-    std::error_code ec;
-    if (!fs::is_regular_file(fs::symlink_status(file_, ec)) || ec) {
-      return;
+  std::error_code ec;
+  if (!fs::is_regular_file(fs::symlink_status(file_, ec)) || ec) {
+    return;
+  }
+  const auto read = ReadBounded(file_, kStatIndexMaxBytes);
+  if (read.status != BoundedRead::kOk) {
+    return;
+  }
+  if (auto parsed = ParseStatIndex(secret_, read.text, kStatIndexMaxBytes)) {
+    entries_.reserve(parsed->size());
+    for (auto& entry : *parsed) {
+      std::string key = entry.path;
+      entries_.emplace(std::move(key), std::move(entry));
     }
-    const auto read = ReadBounded(file_, kStatIndexMaxBytes);
-    if (read.status != BoundedRead::kOk) {
-      return;
-    }
-    if (auto parsed = ParseStatIndex(secret_, read.text, kStatIndexMaxBytes)) {
-      entries_.reserve(parsed->size());
-      for (auto& entry : *parsed) {
-        std::string key = entry.path;
-        entries_.emplace(std::move(key), std::move(entry));
-      }
-      DaemonStoreStatIndex(file_, secret_, entries_);
-    }
-  } catch (const std::exception&) {
-    entries_.clear();
+    DaemonStoreStatIndex(file_, secret_, entries_);
   }
 }
 
@@ -451,65 +446,63 @@ void StatIndex::Save() const {
             [](const StatIndexEntry& a, const StatIndexEntry& b) {
               return a.path < b.path;
             });
-  try {
-    // Trim from the end if the serialized form exceeds stat_index_max_bytes.
-    std::optional<std::string> formatted = FormatStatIndex(secret_, snapshot);
-    while (!formatted && !snapshot.empty()) {
-      snapshot.resize(snapshot.size() * 3 / 4);
-      formatted = FormatStatIndex(secret_, snapshot);
-    }
-    if (formatted) {
-      std::error_code ec;
-      fs::create_directories(file_.parent_path(), ec);
-      if (!ec) {
-        // Concurrent-writer-safe atomic publish via unique per-process/counter
-        // temp file (never a shared `.staged` name that races across parallel
-        // builds).
-        static std::atomic<uint64_t> save_seq{0};
+  // Trim from the end if the serialized form exceeds stat_index_max_bytes.
+  std::optional<std::string> formatted = FormatStatIndex(secret_, snapshot);
+  while (!formatted && !snapshot.empty()) {
+    snapshot.resize(snapshot.size() * 3 / 4);
+    formatted = FormatStatIndex(secret_, snapshot);
+  }
+  if (!formatted) {
+    return;
+  }
+  std::error_code ec;
+  fs::create_directories(file_.parent_path(), ec);
+  if (ec) {
+    return;
+  }
+  // Concurrent-writer-safe atomic publish via unique per-process/counter
+  // temp file (never a shared `.staged` name that races across parallel
+  // builds).
+  static std::atomic<uint64_t> save_seq{0};
 #ifdef _WIN32
-        const auto pid = static_cast<unsigned long long>(_getpid());
+  const auto pid = static_cast<unsigned long long>(_getpid());
 #else
-        const auto pid = static_cast<unsigned long long>(::getpid());
+  const auto pid = static_cast<unsigned long long>(::getpid());
 #endif
-        const fs::path staged =
-            file_.parent_path() /
-            ("." + file_.filename().string() + ".tmp-" + std::to_string(pid) +
-             "-" + std::to_string(++save_seq));
-        StageFile(staged, *formatted, file_);
-        bool published = false;
-        for (int attempt = 0;; ++attempt) {
-          fs::rename(staged, file_, ec);
-          if (!ec) {
-            published = true;
-            break;
-          }
-          if (attempt == 5) {
-            break;
-          }
-#ifdef _WIN32
-          std::this_thread::sleep_for(std::chrono::milliseconds(4));
-#else
-          break;
-#endif
-        }
-        if (!published) {
-          try {
-            PublishFile(staged, file_);
-            published = true;
-          } catch (const std::exception&) {
-            std::error_code ignored;
-            fs::remove(staged, ignored);
-          }
-        }
-        if (published) {
-          const std::shared_lock<std::shared_mutex> lock(mu_);
-          DaemonStoreStatIndex(file_, secret_, entries_);
-        }
-      }
+  const fs::path staged =
+      file_.parent_path() /
+      ("." + file_.filename().string() + ".tmp-" + std::to_string(pid) + "-" +
+       std::to_string(++save_seq));
+  if (!TryStageFile(staged, *formatted, file_)) {
+    return;
+  }
+  bool published = false;
+  for (int attempt = 0;; ++attempt) {
+    fs::rename(staged, file_, ec);
+    if (!ec) {
+      published = true;
+      break;
     }
-  } catch (const std::exception&) {  // NOLINT(bugprone-empty-catch):
-                                     // best-effort stat-index write
-    // Best effort: never fail a build on stat-index write contention.
+    if (attempt == 5) {
+      break;
+    }
+#ifdef _WIN32
+    std::this_thread::sleep_for(std::chrono::milliseconds(4));
+#else
+    break;
+#endif
+  }
+  if (!published) {
+    if (TryPublishFile(staged, file_)) {
+      published = true;
+    } else {
+      std::error_code ignored;
+      fs::remove(staged, ignored);
+    }
+  }
+  if (published) {
+    const std::shared_lock<std::shared_mutex> lock(mu_);
+    DaemonStoreStatIndex(file_, secret_, entries_);
   }
 }
 
