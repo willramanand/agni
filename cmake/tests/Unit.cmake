@@ -356,6 +356,12 @@ target_compile_options(agni-worker-outcome-tests PRIVATE -Wall -Wextra -Wconvers
 add_test(NAME worker-outcome COMMAND agni-worker-outcome-tests)
 set_tests_properties(worker-outcome PROPERTIES LABELS fast)
 
+add_executable(agni-wave-diagnostics-tests tests/sema/wave_diagnostics_test.cc)
+target_link_libraries(agni-wave-diagnostics-tests PRIVATE crux_frontend)
+target_compile_options(agni-wave-diagnostics-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME wave-diagnostics COMMAND agni-wave-diagnostics-tests)
+set_tests_properties(wave-diagnostics PROPERTIES LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)

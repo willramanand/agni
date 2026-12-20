@@ -71,6 +71,7 @@
 #include "sema/body/materialize.h"
 #include "sema/body/numeric_literals.h"
 #include "sema/body/schedule.h"
+#include "sema/body/wave_diagnostics.h"
 #include "sema/body/worker_context.h"
 #include "sema/body/worker_outcome.h"
 #include "sema/check_program.h"
@@ -35003,14 +35004,7 @@ class Phases {
                     if (wave_keys.empty()) {
                         return;
                     }
-                    std::vector<size_t> wave_diag_baseline(program.units.size(), 0);
-                    std::vector<size_t> wave_warn_baseline(program.units.size(), 0);
-                    for (size_t ui = 0; ui < program.units.size(); ++ui) {
-                        if (program.units[ui] && program.units[ui]->source) {
-                            wave_diag_baseline[ui] = program.units[ui]->source->diagnostics.size();
-                            wave_warn_baseline[ui] = program.units[ui]->source->warnings.size();
-                        }
-                    }
+                    WaveDiagnostics diagnostics(program);
                     std::vector<BodyResult> wave_results;
                     const BodyMergeStats mstats = run_parallel_body_checks(
                         program, wave_keys, 0,
@@ -35026,54 +35020,17 @@ class Phases {
 
                     // Detach diagnostics/warnings merged by run_parallel_body_checks per slot so
                     // Step 3 adopts diagnostics in exact topological `order` + `decl_index`.
-                    std::vector<size_t> diag_cursor(program.units.size(), 0);
-                    std::vector<size_t> warn_cursor(program.units.size(), 0);
-                    for (size_t ui = 0; ui < program.units.size(); ++ui) {
-                        diag_cursor[ui] = wave_diag_baseline[ui];
-                        warn_cursor[ui] = wave_warn_baseline[ui];
-                    }
                     for (size_t wi = 0; wi < wave_results.size(); ++wi) {
                         const size_t slot = slot_of(wave_results[wi].key);
                         const size_t ui = wave_results[wi].key.unit_index;
-                        auto& u = *program.units[ui];
                         auto& out = outcomes[slot];
                         if (!out.deferred && !out.skipped) {
                             committed_results[slot] = std::move(wave_results[wi]);
-                            if (u.source && out.diag_count > 0 &&
-                                diag_cursor[ui] + out.diag_count <= u.source->diagnostics.size()) {
-                                committed_results[slot].diagnostics.assign(
-                                    std::make_move_iterator(
-                                        u.source->diagnostics.begin() +
-                                        static_cast<std::ptrdiff_t>(diag_cursor[ui])),
-                                    std::make_move_iterator(u.source->diagnostics.begin() +
-                                                            static_cast<std::ptrdiff_t>(
-                                                                diag_cursor[ui] + out.diag_count)));
-                                diag_cursor[ui] += out.diag_count;
-                            }
-                            if (u.source && out.warn_count > 0 &&
-                                warn_cursor[ui] + out.warn_count <= u.source->warnings.size()) {
-                                committed_results[slot].warnings.assign(
-                                    std::make_move_iterator(
-                                        u.source->warnings.begin() +
-                                        static_cast<std::ptrdiff_t>(warn_cursor[ui])),
-                                    std::make_move_iterator(u.source->warnings.begin() +
-                                                            static_cast<std::ptrdiff_t>(
-                                                                warn_cursor[ui] + out.warn_count)));
-                                warn_cursor[ui] += out.warn_count;
-                            }
+                            diagnostics.AssignSlot(ui, out, committed_results[slot].diagnostics,
+                                                   committed_results[slot].warnings);
                         }
                     }
-                    for (size_t ui = 0; ui < program.units.size(); ++ui) {
-                        if (program.units[ui] && program.units[ui]->source) {
-                            auto* src = program.units[ui]->source;
-                            if (src->diagnostics.size() > wave_diag_baseline[ui]) {
-                                src->diagnostics.resize(wave_diag_baseline[ui]);
-                            }
-                            if (src->warnings.size() > wave_warn_baseline[ui]) {
-                                src->warnings.resize(wave_warn_baseline[ui]);
-                            }
-                        }
-                    }
+                    diagnostics.RestoreSources();
                 };
 
                 // Index planned task slots by unit_index in exact decl order before deferred rounds

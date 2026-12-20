@@ -150,6 +150,7 @@ target_sources(crux_frontend PRIVATE src/sema/effects/replay.cc src/sema/effects
 target_sources(crux_frontend PRIVATE src/sema/body/schedule.cc)
 target_sources(crux_frontend PRIVATE src/sema/body/materialize.cc)
 target_sources(crux_frontend PRIVATE src/sema/body/worker_outcome.cc)
+target_sources(crux_frontend PRIVATE src/sema/body/wave_diagnostics.cc)
 target_include_directories(crux_frontend PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(crux_frontend SYSTEM PRIVATE third_party/tomlplusplus)
 target_compile_options(crux_frontend PRIVATE -Wall -Wextra -Wconversion -Wshadow)
