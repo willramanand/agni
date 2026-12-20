@@ -46,6 +46,8 @@ src/c_source.hpp,src/c_source.hpp,package,src/package/c_source.h,5,all,,relocate
 src/capabilities.def,src/language/capabilities.inc,language,src/language/capabilities.inc,3,all,,change input and consumers together
 src/capabilities.hpp,src/language/capabilities.h,language,src/language/capabilities.h,3,all,,relocate or retain
 src/capability_graph.cpp,src/capability_graph.cpp,sema,src/sema/capability_graph.cc,6,all,crux_frontend,relocate or retain
+src/capability_graph.cpp,src/sema/capability/FormulaGraph.hpp,sema,src/sema/capability/FormulaGraph.hpp,6,all,,hash-consed capability formula DAG evaluation and canonicalization
+src/capability_graph.cpp,src/sema/capability/FormulaGraph.cpp,sema,src/sema/capability/FormulaGraph.cpp,6,all,crux_frontend,hash-consed capability formula DAG evaluation and canonicalization
 src/capability_graph.hpp,src/capability_graph.hpp,sema,src/sema/capability_graph.h,6,all,,relocate or retain
 src/checker.cpp,src/checker.cpp,sema,src/sema/check_program.cc,6,all,crux_frontend,split by responsibility
 src/checker.cpp,src/sema/context.h,sema,src/sema/context.h,6,all,,separate declaration lookup from check lifetime
