@@ -1,4 +1,5 @@
 #include "ffi/bind_c/Generator.hpp"
+#include "ffi/bind_c/bind_c.h"
 
 #include <algorithm>
 #include <array>
