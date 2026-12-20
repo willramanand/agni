@@ -268,7 +268,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         const auto& staging = *staging_scope;
         int status = 0;
         CacheState cache_state(file_request, fault, input_probe, snapshots, cache, object_directory);
-        CguArtifacts artifacts(cgu_count);
+        CguArtifacts artifacts(cgu_count, cgus.cross_unit_inline);
         // Reached extern C declarations' vendored and system link libraries (L5.1b, D-C35):
         // vendored archives linked on a miss; on a hit their notices file must still be beside
         // the output (D-C36).
@@ -309,10 +309,6 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         }
         UnitInputs unit_input(program, &timings.counters.bytes_hashed,
                               !inputs.unit_inputs.empty() ? &inputs.unit_inputs : nullptr);
-        // P2 a4 (D-P2.31): O2 per-module CGUs copy bodies of the units they call, so each is
-        // keyed by copy_key of its cgu_keys key (`base_keys`) and the callees its last build
-        // referenced (`<slot>/copies`); a CGU without a record always rebuilds.
-        if (cgus.cross_unit_inline) artifacts.callees.resize(cgu_count);
         const ArtifactValidation validation{file_request, file_plan, build_identity, program, cgus,
                                             cache, snapshots, cache_state, artifacts, timings};
         const bool hit = validation.Run(library_header, unit_input, !vendor_needed.empty(),

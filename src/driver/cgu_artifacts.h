@@ -14,12 +14,13 @@ namespace crux {
 // workers supply the remaining digests, sizes and paths in scheduled order.
 // Paths start in the shared store or staging and can change on publication.
 struct CguArtifacts {
-  explicit CguArtifacts(std::size_t count)
+  CguArtifacts(std::size_t count, bool cross_unit_inline)
       : digests(count),
         sizes(count),
         objects(count),
         reused(count),
-        std_reused(count) {}
+        std_reused(count),
+        callees(cross_unit_inline ? count : 0) {}
 
   std::vector<Digest> keys;
   std::vector<Digest> digests;

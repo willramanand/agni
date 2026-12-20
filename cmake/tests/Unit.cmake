@@ -1,3 +1,9 @@
+add_executable(agni-cgu-artifacts-tests tests/driver/cgu_artifacts_test.cc)
+target_link_libraries(agni-cgu-artifacts-tests PRIVATE agni_base)
+target_compile_options(agni-cgu-artifacts-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME cgu-artifacts COMMAND agni-cgu-artifacts-tests)
+set_tests_properties(cgu-artifacts PROPERTIES LABELS fast)
+
 add_executable(agni-link-staging-tests
   tests/driver/link_staging_test.cc src/driver/link_staging.cc)
 target_link_libraries(agni-link-staging-tests PRIVATE agni_platform)
