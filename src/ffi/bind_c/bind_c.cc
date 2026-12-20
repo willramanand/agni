@@ -10,12 +10,12 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iostream>
 #include <map>
-#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -29,19 +29,16 @@
 #include <vector>
 
 #include "base/hash.h"
-#include "config.hpp"
 #include "ffi/bind_c/c_import_cache.h"
 #include "ffi/bind_c/clang_fallback.h"
 #include "ffi/bind_c/libclang.h"
 #include "ffi/bind_c/manifest.h"
 #include "ffi/bind_c/overlay.h"
 #include "ffi/c_interop_config.h"
-#include "model/declarations.h"
 #include "model/type.h"
 #include "native_tools.hpp"
 #include "platform/cache_location.h"
 #include "platform/files.h"
-#include "source/span.h"
 #include "support/tool_name.h"
 #include "syntax/identifier.h"
 #include "target.hpp"

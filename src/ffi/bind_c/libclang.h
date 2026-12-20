@@ -127,9 +127,9 @@ enum : int { kCxDiagnosticError = 3 };
 struct LibClang {
 // The arguments are a type, a member name and a parameter list: none can be
 // parenthesized. NOLINTNEXTLINE(bugprone-macro-parentheses)
-#define CRUX_CLANG_FN(result, name, params) result(*name) params = nullptr;
+#define AGNI_CLANG_FN(result, name, params) result(*name) params = nullptr;
 #include "ffi/bind_c/libclang.inc"
-#undef CRUX_CLANG_FN
+#undef AGNI_CLANG_FN
 };
 
 // The table for AGNI_LIBCLANG (absolute path) or the configured libclang path,

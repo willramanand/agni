@@ -1,13 +1,16 @@
 #include "ffi/bind_c/manifest.h"
+#ifdef _WIN32
+#include <stdlib.h>
+#endif
 
-#include <algorithm>
-#include <cctype>
 #include <cstdint>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -18,7 +21,6 @@
 #include "platform/files.h"
 #include "platform/subprocess.h"
 #include "support/tool_name.h"
-#include "target.hpp"
 #include "toml_include.hpp"
 
 namespace crux::bind_c {

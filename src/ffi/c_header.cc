@@ -1,17 +1,26 @@
 #include "ffi/c_header.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <set>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "ir/data_layout.h"
 #include "ir/record_layout.h"
+#include "model/function.h"
+#include "model/program.h"
+#include "model/storage_layout.h"
+#include "model/unit.h"
 #include "source/package_spelling.h"
 #include "support/fingerprint.h"
 #include "support/tool_name.h"
+#include "target.hpp"
 
 namespace crux {
 namespace {

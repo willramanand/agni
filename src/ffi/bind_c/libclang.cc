@@ -3,8 +3,6 @@
 #include <filesystem>
 #include <string>
 
-#include "config.hpp"
-#include "model/function.h"
 #include "native_tools.hpp"
 #include "platform/environment.h"
 #include "platform/tool_state.h"
@@ -49,14 +47,14 @@ const LibClang* Libclang(std::string& error) {
       return true;
     }
     // NOLINTBEGIN(bugprone-macro-parentheses)
-#define CRUX_CLANG_FN(result, name, params)                     \
+#define AGNI_CLANG_FN(result, name, params)                     \
   if (void* address = handle.Find(#name)) {                     \
     Bind(s.api.name, address);                                  \
   } else if (s.error.empty()) {                                 \
     s.error = "libclang " + library.string() + " lacks " #name; \
   }
 #include "ffi/bind_c/libclang.inc"
-#undef CRUX_CLANG_FN
+#undef AGNI_CLANG_FN
     // NOLINTEND(bugprone-macro-parentheses)
     // libclang has always retained a successful OS load for process life.
     handle.KeepLoaded();
