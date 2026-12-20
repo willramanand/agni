@@ -876,3 +876,5 @@ src/checker.cpp,src/sema/generics/instance_borrows.h,sema,src/sema/generics/inst
 src/checker.cpp,src/sema/generics/instance_borrows.cc,sema,src/sema/generics/instance_borrows.cc,6,all,crux_frontend,infer borrow traits and provenance for concrete instances
 src/checker.cpp,src/sema/effects/capture.h,sema,src/sema/effects/capture.h,6,all,,scope registry deltas and active body effect capture
 src/checker.cpp,src/sema/types/result_shape.cc,sema,src/sema/types/result_shape.cc,6,all,crux_frontend,resolve and reclaim concrete result shapes
+src/summary.cpp,src/model/statement_queries.cc,model,src/model/statement_queries.cc,7,all,crux_frontend,query checked statement trees
+src/summary.hpp,src/model/statement_queries.h,model,src/model/statement_queries.h,7,all,,query checked statement trees

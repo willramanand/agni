@@ -17,7 +17,6 @@
 #include "base/concurrency/worker_pool.h"
 #include "base/digest.h"
 #include "cache/record_fields.h"
-#include "cache/summary.h"
 #include "cache/surface_dependencies.h"
 #include "codegen/cgu.hpp"
 #include "hash.hpp"
@@ -29,6 +28,7 @@
 #include "model/module.h"
 #include "model/program.h"
 #include "model/projection.h"
+#include "model/statement_queries.h"
 #include "model/surface_hash.h"
 #include "model/type.h"
 #include "model/unit.h"
@@ -524,7 +524,7 @@ std::string unit_provider_context_digest(const Program& program, size_t index) {
         f.conformance_statement.has_value() || !f.also_implements.empty() ||
         f.conformance_qualifier.has_value() || f.panic_hook || f.test ||
         f.bench || f.c_abi != Function::CAbi::None || !f.annotations.empty() ||
-        (f.body && contains_const_for(*f.body))) {
+        (f.body && ContainsConstFor(*f.body))) {
       return false;
     }
     if (!(f.span.start < f.span.end && f.span.end <= text.size())) {
@@ -563,7 +563,7 @@ std::string unit_provider_context_digest(const Program& program, size_t index) {
         !f.closure && f.generics.empty() && f.owner_generics == 0 &&
         !f.const_fn && !f.async_function && !f.instance &&
         !inline_projection(f) && f.inline_hint != "inline" &&
-        f.inline_hint != "always" && !(f.body && contains_const_for(*f.body));
+        f.inline_hint != "always" && !(f.body && ContainsConstFor(*f.body));
     const bool maskable_generic =
         !f.closure && !f.const_fn && !f.instance &&
         (!f.generics.empty() || f.owner_generics != 0);

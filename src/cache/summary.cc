@@ -26,6 +26,7 @@
 #include "model/function.h"
 #include "model/interface.h"
 #include "model/program.h"
+#include "model/statement_queries.h"
 #include "model/summary_stale.h"
 #include "model/surface_hash.h"
 #include "model/unit.h"
@@ -35,31 +36,6 @@
 
 namespace crux {
 using cache_internal::digest_bytes;
-
-bool contains_const_for(const Stmt& st) {
-  if (st.kind == Stmt::ConstFor) {
-    return true;
-  }
-  for (const auto& s : st.statements) {
-    if (s && contains_const_for(*s)) {
-      return true;
-    }
-  }
-  for (const Stmt* s :
-       {st.body.get(), st.otherwise.get(), st.init.get(), st.increment.get()}) {
-    if (s && contains_const_for(*s)) {
-      return true;
-    }
-  }
-  if (st.expr) {
-    for (const auto& arm : st.expr->arms) {
-      if (arm->body && contains_const_for(*arm->body)) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
 
 namespace {
 std::string_view summary_exclusion(const Function& f) {
@@ -81,7 +57,7 @@ std::string_view summary_exclusion(const Function& f) {
   if (!f.body) {
     return "no_body";
   }
-  if (contains_const_for(*f.body)) {
+  if (ContainsConstFor(*f.body)) {
     return "const_for";
   }
   // inline_projection needs one `return` statement; anything that shape stays

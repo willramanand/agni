@@ -33,6 +33,7 @@
 #include "model/generic_param.h"
 #include "model/link_name.h"
 #include "model/program.h"
+#include "model/statement_queries.h"
 #include "model/storage_layout.h"
 #include "model/store_plan.h"
 #include "model/type.h"
@@ -1863,13 +1864,13 @@ void place_instances_in(const Program& program, Partition& result) {
     bool any = false;
     for (size_t u = 0; u < program.units.size(); ++u) {
         for (const auto& f : program.units[u]->module.functions) {
-            if (!f.generics.empty() || (f.body && contains_const_for(*f.body))) {
+            if (!f.generics.empty() || (f.body && ContainsConstFor(*f.body))) {
                 any = true;
                 break;
             }
         }
         for (const auto& fp : program.units[u]->module.synthesized_methods) {
-            if (!fp->generics.empty() || (fp->body && contains_const_for(*fp->body))) {
+            if (!fp->generics.empty() || (fp->body && ContainsConstFor(*fp->body))) {
                 any = true;
                 break;
             }
@@ -1888,7 +1889,7 @@ void place_instances_in(const Program& program, Partition& result) {
     for (auto& cgu : result.cgus) {
         for (auto& entry : cgu.fns) {
             const Function* orig = entry.function;
-            if (!orig->generics.empty() || !orig->body || !contains_const_for(*orig->body)) {
+            if (!orig->generics.empty() || !orig->body || !ContainsConstFor(*orig->body)) {
                 continue;
             }
             const Function*& exp = expanded_non_generic[orig];

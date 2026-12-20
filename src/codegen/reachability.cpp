@@ -4,6 +4,7 @@
 #include "model/link_name.h"
 #include "platform/environment.h"
 #include "platform/files.h"
+#include "model/statement_queries.h"
 #include "model/summary_stale.h"
 #include "cache/summary.h"
 #include "base/digest.h"
@@ -797,7 +798,7 @@ Reachability compute_reachability(const Program& program, Partition& partition,
             const size_t unit_idx = require_fn_unit(f);
             const Function* walked = f;
             if (program.has_const_for && !f->summary_skipped && f->body &&
-                contains_const_for(*f->body) && expander.expand_concrete) {
+                ContainsConstFor(*f->body) && expander.expand_concrete) {
                 const Function*& exp = reach.expanded_non_generic[f];
                 if (!exp) {
                     exp = expander.expand_concrete(*f, unit_idx);

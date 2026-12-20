@@ -51,7 +51,6 @@ struct Partition;
 // frame transform needs it), no closure, and not shaped like an inline
 // projection (importers inline its checked body, D787).
 bool summary_plain_function(const Function& f);
-bool contains_const_for(const Stmt& st);
 
 // Early-cutoff verification & importer surface key calculation for L4.4 split
 // surfaces.
