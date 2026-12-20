@@ -1,0 +1,234 @@
+#include "driver/build_metadata.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <exception>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "build_cache.hpp"
+#include "codegen/cgu.hpp"
+#include "codegen/pool.hpp"
+#include "config.hpp"
+#include "daemon_cache.hpp"
+#include "driver/cache_state.h"
+#include "driver/cgu_artifacts.h"
+#include "driver/file_plan.h"
+#include "driver/file_request.h"
+#include "driver/warm_recheck.h"
+#include "hash.hpp"
+#include "model/interface.h"
+#include "model/module.h"
+#include "model/program.h"
+#include "model/unit.h"
+#include "noop.hpp"
+#include "platform/environment.h"
+#include "platform/files.h"
+#include "protocol/json_string.h"
+#include "source/source_file.h"
+#include "support/fingerprint.h"
+#include "target.hpp"
+#include "verify_incremental.hpp"
+
+namespace crux {
+namespace fs = std::filesystem;
+
+std::vector<std::string> BuildMetadata::FingerprintSources(
+    const WarmRecheck& warm) const {
+  // P2 b1: the source fingerprints on the pool (-j); each interface fingerprint
+  // taken from
+  // the interface-surface memo when the cache keys computed it (else computed
+  // on the pool).
+  const size_t unit_count = program.units.size();
+  std::vector<std::string> source_fingerprints(unit_count);
+  if (warm.reused && warm.cached &&
+      warm.cached->source_fingerprints.size() == unit_count) {
+    source_fingerprints = warm.cached->source_fingerprints;
+    for (const size_t u : warm.dirty_units) {
+      if (u < unit_count) {
+        source_fingerprints[u] = fingerprint(program.units[u]->source->text);
+      }
+    }
+  } else {
+    for (const auto& error :
+         run_pool(file_request.jobs ? std::min(file_request.jobs, unit_count)
+                                    : default_workers(unit_count),
+                  unit_count, [&](size_t i) {
+                    source_fingerprints[i] =
+                        fingerprint(program.units[i]->source->text);
+                    return true;
+                  })) {
+      if (error) {
+        std::rethrow_exception(error);
+      }
+    }
+  }
+
+  return source_fingerprints;
+}
+void BuildMetadata::AppendUnits(
+    std::string& metadata,
+    const std::vector<std::string>& source_fingerprints) const {
+  const size_t unit_count = program.units.size();
+  const auto* surfaces = program.interface_surfaces.get();
+  // Phase 5B: compute any missing interface fingerprints in parallel (now
+  // stream-free).
+  std::vector<std::pair<std::string, size_t>> missing_ifaces(unit_count);
+  std::vector<size_t> need_iface;
+  for (size_t i = 0; i < unit_count; ++i) {
+    if (!surfaces || i >= surfaces->interface_fingerprints.size() ||
+        surfaces->interface_fingerprints[i].first.empty()) {
+      need_iface.push_back(i);
+    }
+  }
+  if (need_iface.size() >= 4) {
+    const size_t w = file_request.jobs
+                         ? std::min(file_request.jobs, need_iface.size())
+                         : default_workers(need_iface.size());
+    for (const auto& error : run_pool(w, need_iface.size(), [&](size_t idx) {
+           const size_t u = need_iface[idx];
+           const std::string text = interface_text(program.units[u]->module);
+           missing_ifaces[u] = {fingerprint(text), text.size()};
+           return true;
+         })) {
+      if (error) {
+        std::rethrow_exception(error);
+      }
+    }
+  } else {
+    for (const size_t u : need_iface) {
+      const std::string text = interface_text(program.units[u]->module);
+      missing_ifaces[u] = {fingerprint(text), text.size()};
+    }
+  }
+  for (size_t i = 0; i < unit_count; ++i) {
+    const auto& unit = *program.units[i];
+    timings.counters.bytes_hashed += unit.source->text.size();
+    std::string_view surface_fingerprint;
+    if (surfaces && i < surfaces->interface_fingerprints.size() &&
+        !surfaces->interface_fingerprints[i].first.empty()) {
+      surface_fingerprint = surfaces->interface_fingerprints[i].first;
+      timings.counters.bytes_hashed +=
+          surfaces->interface_fingerprints[i].second;
+    } else {
+      surface_fingerprint = missing_ifaces[i].first;
+      timings.counters.bytes_hashed += missing_ifaces[i].second;
+    }
+    if (i) {
+      metadata.push_back(',');
+    }
+    metadata += "{\"name\":";
+    metadata += json_string(unit.module.name);
+    metadata += ",\"file\":";
+    metadata += json_string(unit.source->path);
+    metadata += ",\"source_fingerprint\":";
+    metadata += json_string(source_fingerprints[i]);
+    metadata += ",\"public_interface_fingerprint\":";
+    metadata += json_string(std::string(surface_fingerprint));
+    metadata += ",\"inactive_spans\":[";
+    for (size_t j = 0; j < unit.inactive_spans.size(); ++j) {
+      if (j) {
+        metadata.push_back(',');
+      }
+      metadata += "{\"start_byte\":";
+      metadata += std::to_string(unit.inactive_spans[j].start);
+      metadata += ",\"end_byte\":";
+      metadata += std::to_string(unit.inactive_spans[j].end);
+      metadata.push_back('}');
+    }
+    metadata += "]}";
+  }
+}
+void BuildMetadata::AppendObjects(
+    std::string& metadata, std::optional<std::string>& build_record) const {
+  const size_t cgu_count = cgus.cgus.size();
+  // 0.2 (P1c 14b): per CGU, in CGU order: name (module, `#<bucket>` when split,
+  // D36;
+  // `<program>` for the whole-program CGU), store key, object digest, whether
+  // reused.
+  metadata += "],\"cgus\":[";
+  for (size_t i = 0; i < cgu_count; ++i) {
+    const auto& cgu = cgus.cgus[i];
+    std::string name =
+        cgu.whole_program   ? std::string("<program>")
+        : cgu.std_instances ? std::string("<std-instances>")  // Phase 7B
+        : cgu.instances     ? std::string("<instances>")      // P2 b7 shard
+                            : program.units[cgu.unit]->module.name;
+    if (cgu.buckets > 1) {
+      name += '#' + std::to_string(cgu.bucket);
+    }
+    const std::string key_hex = to_hex(artifacts.keys[i]);
+    const std::string digest_hex = to_hex(artifacts.digests[i]);
+    if (i) {
+      metadata.push_back(',');
+    }
+    metadata += "{\"name\":";
+    metadata += json_string(name);
+    metadata += ",\"key\":\"";
+    metadata += key_hex;
+    metadata += "\",\"digest\":\"";
+    metadata += digest_hex;
+    metadata += "\",\"reused\":";
+    metadata += artifacts.reused[i] ? "true" : "false";
+    metadata.push_back('}');
+    if (build_record) {
+      // Where the linked object is kept: the store (a built one that could not
+      // be stored stays in staging, removed below; the verifier then copies
+      // nothing).
+      *build_record += build_record_cgu(
+          i, name, key_hex, digest_hex, artifacts.reused[i],
+          artifacts.reused[i] ? artifacts.objects[i]
+                              : cache_state.store.path(artifacts.keys[i]));
+    }
+  }
+}
+std::vector<std::string> BuildMetadata::Write(const Source& source,
+                                              const FilePlan& file_plan,
+                                              const WarmRecheck& warm,
+                                              const fs::path& cache) const {
+  const size_t cgu_count = cgus.cgus.size();
+  // P2 b8: the build record --verify-incremental compares
+  // (verify_incremental.hpp).
+  const auto build_record_file = EnvironmentValue("AGNI_INTERNAL_BUILD_RECORD");
+  std::optional<std::string> build_record;
+  if (build_record_file && !build_record_file->empty()) {
+    build_record =
+        build_record_header(fs::absolute(file_request.output), false);
+  }
+  // Content hashes (sources, interfaces) count toward the bytes_hashed counter.
+  auto content_fingerprint = [&](const std::string& text) {
+    timings.counters.bytes_hashed += text.size();
+    return fingerprint(text);
+  };
+  std::string metadata;
+  metadata.reserve(4096 + program.units.size() * 256 + cgu_count * 256);
+  metadata += "{\"schema_version\":\"0.2\",\"source_fingerprint\":";
+  metadata += json_string(content_fingerprint(source.text));
+  metadata += ",\"public_interface_fingerprint\":";
+  metadata += json_string(
+      content_fingerprint(interface_text(program.units[0]->module)));
+  metadata += ",\"target\":";
+  metadata += json_string(file_plan.triple);
+  metadata += ",\"target_model\":";
+  metadata += target_description_json(*file_plan.selected);
+  metadata += ",\"optimization\":";
+  metadata += json_string(file_plan.option);
+  metadata += ",\"llvm_version\":\"" CRUX_LLVM_VERSION "\",\"output\":";
+  metadata += json_string(file_request.output.string());
+  metadata += ",\"modules\":[";
+  auto source_fingerprints = FingerprintSources(warm);
+  AppendUnits(metadata, source_fingerprints);
+  AppendObjects(metadata, build_record);
+  metadata += "]}\n";
+  ReplaceFileContents(cache / "metadata.json", metadata);
+  if (build_record) {
+    WriteWholeFile(*build_record_file, *build_record);
+  }
+
+  return source_fingerprints;
+}
+}  // namespace crux

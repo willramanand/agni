@@ -683,3 +683,5 @@ src/ast_codec.cpp,src/cache/snapshot/syntax_reader.cc,cache/snapshot,src/cache/s
 src/ast_codec.hpp,src/cache/snapshot/syntax_codec.h,cache/snapshot,src/cache/snapshot/syntax_codec.h,7,all,,split by responsibility
 src/main.cpp,src/driver/artifact_publication.cc,driver,src/driver/artifact_publication.cc,5,all,,Object store and manifest publication
 src/main.cpp,src/driver/artifact_publication.h,driver,src/driver/artifact_publication.h,5,all,,Object store and manifest publication
+src/main.cpp,src/driver/build_metadata.cc,driver,src/driver/build_metadata.cc,5,all,,Module fingerprints and build records
+src/main.cpp,src/driver/build_metadata.h,driver,src/driver/build_metadata.h,5,all,,Module fingerprints and build records
