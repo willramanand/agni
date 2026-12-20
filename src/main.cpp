@@ -3,8 +3,6 @@
 #include "backend/ir_failure.h"
 #include "base/digest.h"
 #include "body_result.hpp"
-#include "borrow/check.h"
-#include "borrow/facts.h"
 #include "build_cache.hpp"
 #include "build_id.hpp"
 #include "c_header.hpp"
@@ -34,6 +32,7 @@
 #include "doc/model.hpp"
 #include "driver/coff_cache.h"
 #include "driver/dependencies.h"
+#include "driver/file_check.h"
 #include "driver/file_export.h"
 #include "driver/build_identity.h"
 #include "driver/file_plan.h"
@@ -46,7 +45,6 @@
 #include "driver/object_build.h"
 #include "driver/output_guard.h"
 #include "driver/output_plan.h"
-#include "driver/pinning_report.h"
 #include "driver/snapshot_plan.h"
 #include "driver/summary_plan.h"
 #include "driver/summary_retry.h"
@@ -80,7 +78,6 @@
 #include "progress.hpp"
 #include "protocol/json_string.h"
 #include "runtime_embed.hpp"
-#include "sema/check_program.h"
 #include "source/package_spelling.h"
 #include "source/shipped_std.h"
 #include "source/source_file.h"
@@ -97,7 +94,6 @@
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 #include "target.hpp"
-#include "transform/async_transform.h"
 #include "verify_incremental.hpp"
 
 #include <algorithm>
@@ -177,32 +173,11 @@ void spin_for(uint64_t milliseconds) {
         sink = sink + 1;
     }
 }
-// Test-only (R3d.5): one JSON line per borrow fact, `{"kind":"move"|"loan", ...}`, byte spans.
-void write_borrow_facts(const std::string& path, const BorrowFacts& facts) {
-    const auto span = [](Span s) {
-        return "[" + std::to_string(s.start) + "," + std::to_string(s.end) + "]";
-    };
-    std::string text;
-    for (const auto& move : facts.moves) {
-        text += "{\"kind\":\"move\",\"file\":" + json_string(move.source->path) +
-                ",\"site\":" + span(move.site) + ",\"value\":" + span(move.value) +
-                ",\"certain\":" + (move.certain ? "true" : "false") + "}\n";
-    }
-    for (const auto& loan : facts.loans) {
-        text += "{\"kind\":\"loan\",\"file\":" + json_string(loan.source->path) +
-                ",\"taken\":" + span(loan.taken) + ",\"mut\":" + (loan.mut ? "true" : "false") +
-                ",\"live\":" + std::to_string(loan.live.size()) + "}\n";
-    }
-    WriteWholeFile(path, text);
-}
-
 } // namespace
 int crux::FileSession::Execute(FileAttempt attempt) {
     const bool retry = attempt == FileAttempt::kWithoutSummaries;
     const auto& exporter = file_request.file_export.exporter;
-    std::string header_text;
-    // The header's ABI symbol (c_header.hpp): defined by the library, keyed into its CGUs.
-    std::string header_abi_symbol;
+    CHeader library_header;
         FilePlan file_plan(file_request, source);
         const auto fault = ir_fault(EnvironmentValue("AGNI_INTERNAL_IR_FAULT"));
         BuildIdentity build_identity(file_request, file_plan, source, CRUX_BUILD_ID);
@@ -283,165 +258,9 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             source.fail("E0005", "layout report must not overwrite an input source", {0, 0});
         }
         if (!warm.reused) {
-            active = "types";
-            program.library_build = file_plan.library;
-            program.executable_build = is_exec;
-            const auto recheck_val =
-                EnvironmentValue("AGNI_INTERNAL_RECHECK_INSTANCES").value_or("");
-            if (summaries && summaries->read && instance_verdict_cache_enabled() &&
-                recheck_val != "fault" && !program.units.empty()) {
-                if (const auto dir = instance_verdict_cache_directory()) {
-                    const bool wp = file_plan.optimize && o2_cgus() == O2Cgus::whole;
-                    const bool cui = file_request.opt_level >= 2 && o2_cgus() == O2Cgus::module;
-                    const bool recheck = !recheck_val.empty();
-                    const Digest slot_key = compute_instance_verdict_slot_key(
-                        summaries->secret, program, wp, cui, recheck);
-                    const fs::path iver_file = *dir / (to_hex(slot_key) + ".iver");
-                    if (auto prev = read_instance_verdict_cache(summaries->secret, iver_file,
-                                                                instance_verdict_max_bytes);
-                        prev && digest_equal(prev->slot_key, slot_key)) {
-                        std::unordered_set<std::string> passed_verdict_keys;
-                        passed_verdict_keys.reserve(prev->entries.size());
-                        for (const auto& ve : prev->entries) {
-                            if (ve.passed && ve.verdict_key != Digest{} &&
-                                ve.template_digest != Digest{} && ve.layout_digest != Digest{} &&
-                                ve.impl_digest != Digest{} && ve.const_digest != Digest{}) {
-                                passed_verdict_keys.emplace(
-                                    reinterpret_cast<const char*>(ve.verdict_key.data()),
-                                    ve.verdict_key.size());
-                            }
-                        }
-                        program.verified_instance_verdicts.reserve(prev->entries.size());
-                        for (const auto& verdict_entry : prev->entries) {
-                            if (!verdict_entry.passed || verdict_entry.verdict_key == Digest{} ||
-                                verdict_entry.template_digest == Digest{} ||
-                                verdict_entry.layout_digest == Digest{} ||
-                                verdict_entry.impl_digest == Digest{} ||
-                                verdict_entry.const_digest == Digest{}) {
-                                continue;
-                            }
-                            const bool deps_ok =
-                                std::ranges::all_of(verdict_entry.dep_keys, [&](const Digest& dk) {
-                                    return passed_verdict_keys.contains(std::string(
-                                        reinterpret_cast<const char*>(dk.data()), dk.size()));
-                                });
-                            if (!deps_ok) {
-                                continue;
-                            }
-                            program.verified_instance_verdicts.emplace(
-                                verdict_entry.instance_id, Program::VerifiedInstanceVerdict{
-                                                               verdict_entry.verdict_key,
-                                                               verdict_entry.template_digest,
-                                                               verdict_entry.layout_digest,
-                                                               verdict_entry.impl_digest,
-                                                               verdict_entry.const_digest,
-                                                               true,
-                                                               verdict_entry.is_async,
-                                                           });
-                        }
-                    }
-                }
-            }
-            try {
-                set_last_body_check_run_stats({});
-                timings.measure("resolve_and_typecheck", [&] { check(program, is_exec); });
-            } catch (const Stop&) {
-                const auto bstats = last_body_check_run_stats();
-                timings.counters.parallel_body_tasks = bstats.tasks;
-                timings.counters.parallel_body_workers = bstats.workers;
-                timings.counters.parallel_body_fallbacks = bstats.fallbacks;
-                if (!((modules.std_hydrated_units > 0 || modules.pkg_hydrated_units > 0) &&
-                      program.snapshot_reclaim_failed)) {
-                    throw;
-                }
-            }
-            if ((modules.std_hydrated_units > 0 || modules.pkg_hydrated_units > 0) &&
-                program.snapshot_reclaim_failed) {
-                modules.ReloadFromSource(*this, file_plan, snapshots, summaries ? &*summaries : nullptr, program);
-                set_last_body_check_run_stats({});
-                timings.measure("resolve_and_typecheck", [&] { check(program, is_exec); });
-            }
-            {
-                const auto bstats = last_body_check_run_stats();
-                timings.counters.parallel_body_tasks = bstats.tasks;
-                timings.counters.parallel_body_workers = bstats.workers;
-                timings.counters.parallel_body_fallbacks = bstats.fallbacks;
-            }
-            const size_t total_hydrated = modules.std_hydrated_units + modules.pkg_hydrated_units;
-            timings.counters.modules_checked =
-                program.units.size() > total_hydrated ? (program.units.size() - total_hydrated) : 0;
-            if (file_plan.library && !syntax_failed) {
-                // RF2.a1 (D-C379): one root, one artifact kind; a library has no entry shim.
-                for (const auto& f : program.units[0]->module.functions) {
-                    if (f.name == "main") {
-                        source.fail("E0005",
-                                    "a --lib root must not define fn main (one root builds one "
-                                    "artifact: drop main or build an executable)",
-                                    f.span);
-                    }
-                }
-                // RF2.b1 (D-C382): generated from the checked program; written after the link.
-                if (!file_request.header_path.empty()) {
-                    auto header = c_header(
-                        program, {file_request.header_path.filename().string(), file_request.library_kind == "shared"});
-                    header_text = std::move(header.text);
-                    header_abi_symbol = std::move(header.abi_symbol);
-                }
-            }
-            if (syntax_failed) {
-                // Types covered only what parsed: `partial` (a type error there makes it `failed`,
-                // above); an incomplete file is never borrow-checked or lowered (D227, D267).
-                checks[active] = "partial";
-                active.clear();
-                throw Stop{};
-            }
-            checks[active] = "passed";
-            active = "ownership";
-            timings.measure("reference_loans", [&] {
-                // Test-only (R3d.5 contract test): AGNI_INTERNAL_BORROW_FACTS=<file> writes the
-                // borrow facts (borrow/facts.h) as JSON lines, also when the check fails.
-                const auto facts_file = EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
-                if (!facts_file) {
-                    check_borrows(program, timings.counters.borrow_work);
-                    return;
-                }
-                BorrowFacts facts;
-                const auto write = [&] { write_borrow_facts(*facts_file, facts); };
-                try {
-                    check_borrows(program, timings.counters.borrow_work, false, &facts);
-                } catch (const Stop&) {
-                    write();
-                    throw;
-                }
-                write();
-            });
-            collect_consumed_surfaces(program);
-            verify_post_borrow_surfaces(program);
-            // R9 step 4: the async state-machine layout needs the checked, borrow-checked bodies.
-            ReportPinning(program, source);
-            async_transform(program);
-            ValidateDeclaredLinkLibraries(program);
-            // Phase 8A: best-effort atomic publish/merge of checked `shipped_std` units into
-            // `<std_cache>/snapshot/<ctx_key>.cxmod` whenever any `shipped_std` unit was checked
-            // fresh (zero write cost when all imported stdlib units hit the snapshot!).
-            if (snapshots.std_snapshot_want && !modules.decl_only_std && !snapshots.std_root_canon.empty() && snapshots.std_cache &&
-                snapshots.std_cache->enabled() && program.phases_complete && program.borrows_checked &&
-                !program.units.empty() && !program.units[0]->shipped_std) {
-                size_t total_std = 0;
-                for (size_t i = 1; i < program.units.size(); ++i) {
-                    if (program.units[i]->shipped_std) {
-                        ++total_std;
-                    }
-                }
-                if (total_std > modules.std_hydrated_units) {
-                    timings.measure("std_snapshot_write", [&] {
-                        snapshots.std_cache->publish_snapshot(snapshots.std_snap_key, snapshots.std_snap_ctx_digest, program,
-                                                    snapshots.std_root_canon);
-                    });
-                }
-            }
-            checks[active] = "passed";
-            active.clear();
+            library_header = CheckFileProgram(*this, file_plan, modules, snapshots, program,
+                                              summaries ? &*summaries : nullptr,
+                                              {is_exec, syntax_failed});
         }
         if (!file_request.layout_path.empty()) {
             WriteWholeFile(file_request.layout_path, layout_report(program));
@@ -865,7 +684,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 {build_identity.compiler_identity, build_identity.llvm_identity, target_description_json(*file_plan.selected), file_plan.triple,
                  file_plan.option, file_request.trace_resources, file_request.emit_llvm, file_plan.debug_name, file_plan.remap_text, file_plan.sanitize_key,
                  file_plan.unsafe_checks_key,
-                 header_abi_symbol.empty() ? file_request.library_kind : file_request.library_kind + " " + header_abi_symbol,
+                 library_header.abi_symbol.empty() ? file_request.library_kind : file_request.library_kind + " " + library_header.abi_symbol,
                  o2_cgus_name(o2_cgus()), file_request.test_build, file_request.bench_build, file_plan.lto_key, file_plan.backend_key},
                 program, cgus, unit_input);
             // P2 b8: no manifest = no reuse and no early cutoff (its interface-keyed entries are
@@ -1188,7 +1007,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 file_request.bench_build,
                 (file_request.library_kind == "shared" || file_request.library_kind == "reloadable") &&
                     std::string_view(file_plan.selected->os) == "windows",
-                header_abi_symbol};
+                library_header.abi_symbol};
             const bool check_sinks_enabled =
                 EnvironmentValue("AGNI_INTERNAL_SINK_CHECK") == std::optional<std::string>("1");
             // A module LLVM rejects is a compiler bug (E9000): reported with a bounded excerpt,
@@ -2192,8 +2011,8 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                             }
                         }
                     }
-                    if (!header_abi_symbol.empty()) {
-                        script += "    " + header_abi_symbol + ";\n";
+                    if (!library_header.abi_symbol.empty()) {
+                        script += "    " + library_header.abi_symbol + ";\n";
                     }
                     if (is_reloadable) {
                         script += "    crux_rt_bind_host;\n";
@@ -2701,10 +2520,10 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         // RF2.b1: the header after the library it describes (CGU-hit builds too); unchanged
         // bytes are left alone so a host build does not see a newer header.
         if (!file_request.header_path.empty()) {
-            const auto current = ReadBounded(file_request.header_path, header_text.size() + 1);
-            if (current.status != BoundedRead::kOk || current.text != header_text) {
+            const auto current = ReadBounded(file_request.header_path, library_header.text.size() + 1);
+            if (current.status != BoundedRead::kOk || current.text != library_header.text) {
                 fs::create_directories(file_request.header_path.parent_path());
-                ReplaceFileContents(file_request.header_path, header_text);
+                ReplaceFileContents(file_request.header_path, library_header.text);
             }
         }
         if (!warm.reused) {
