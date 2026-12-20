@@ -756,6 +756,11 @@ src/arena.cpp,src/model/arena.cc,model,src/model/arena.cc,3,all,agni_ast_arena,r
 src/ast_codec.cpp,src/cache/snapshot/syntax_codec.cc,cache/snapshot,src/cache/snapshot/syntax_codec.cc,7,all,agni_syntax_codec,split by responsibility
 src/ast_codec.cpp,src/cache/snapshot/syntax_writer.cc,cache/snapshot,src/cache/snapshot/syntax_writer.cc,7,all,agni_syntax_codec,split by responsibility
 src/ast_codec.cpp,src/cache/snapshot/syntax_reader.cc,cache/snapshot,src/cache/snapshot/syntax_reader.cc,7,all,agni_syntax_codec,split by responsibility
+src/cache/snapshot/syntax_reader.cc,src/cache/snapshot/SyntaxReaderInternal.hpp,cache/snapshot,src/cache/snapshot/SyntaxReaderInternal.hpp,7,all,,bounds-checked codec reader and decoder declarations shared by syntax reader units
+src/cache/snapshot/syntax_reader.cc,src/cache/snapshot/SyntaxReaderTypes.cpp,cache/snapshot,src/cache/snapshot/SyntaxReaderTypes.cpp,7,all,agni_syntax_codec,decode target predicates annotations types and generic params
+src/cache/snapshot/syntax_reader.cc,src/cache/snapshot/SyntaxReaderExprs.cpp,cache/snapshot,src/cache/snapshot/SyntaxReaderExprs.cpp,7,all,agni_syntax_codec,decode match patterns arms expressions and statements
+src/cache/snapshot/syntax_reader.cc,src/cache/snapshot/SyntaxReaderFunctions.cpp,cache/snapshot,src/cache/snapshot/SyntaxReaderFunctions.cpp,7,all,agni_syntax_codec,decode receiver views and functions
+src/cache/snapshot/syntax_reader.cc,src/cache/snapshot/SyntaxReaderDecls.cpp,cache/snapshot,src/cache/snapshot/SyntaxReaderDecls.cpp,7,all,agni_syntax_codec,decode fields associated types and module declarations
 src/stack.cpp,src/stack.cpp,base/concurrency,src/base/concurrency/stack.cc,3,all,agni_stack,relocate or retain
 src/source.cpp,src/source/source_limits.cc,source,src/source/source_limits.cc,3,all,agni_stack,extract source contracts
 src/summary.hpp,src/model/body_effects.h,model,src/model/body_effects.h,6,all,,share effect records with checker and cache

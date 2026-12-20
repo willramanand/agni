@@ -291,8 +291,10 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         wire_test = "agni-syntax-codec-wire-tests"
         sources = {
             tables: ["src/cache/snapshot/program_tables.cc"],
-            codec: ["src/cache/snapshot/syntax_" + part + ".cc"
-                    for part in ("reader", "writer", "codec")],
+            codec: ["src/cache/snapshot/" + name
+                    for name in ("syntax_reader.cc", "syntax_writer.cc", "syntax_codec.cc",
+                                 "SyntaxReaderTypes.cpp", "SyntaxReaderExprs.cpp",
+                                 "SyntaxReaderFunctions.cpp", "SyntaxReaderDecls.cpp")],
         }
         graph = {name: dict(type="STATIC_LIBRARY", dependencies=[], sources=units)
                  for name, units in sources.items()}

@@ -190,15 +190,17 @@ def check_snapshot_libraries(graph, owners):
     syntax_support = {"agni_ast_arena", "agni_stack", "agni_cache_hash",
                       "agni_platform", "agni_base", "crux_blake3"}
     cases = (
-        (tables, "agni-program-tables-tests", {"program_tables"}, set()),
+        (tables, "agni-program-tables-tests", {"program_tables.cc"}, set()),
         (codec, "agni-syntax-codec-wire-tests",
-         {"syntax_codec", "syntax_reader", "syntax_writer"}, syntax_support),
+         {"syntax_codec.cc", "syntax_reader.cc", "syntax_writer.cc",
+          "SyntaxReaderTypes.cpp", "SyntaxReaderExprs.cpp",
+          "SyntaxReaderFunctions.cpp", "SyntaxReaderDecls.cpp"}, syntax_support),
     )
     frontend = closure(graph, "crux_frontend")
-    for name, test, stems, support in cases:
+    for name, test, files, support in cases:
         target = graph.get(name)
         require(target and target["type"] == "STATIC_LIBRARY", f"missing static library {name}")
-        units = {f"src/cache/snapshot/{stem}.cc" for stem in stems}
+        units = {f"src/cache/snapshot/{file}" for file in files}
         compare(set(target["sources"]), units, f"{name} sources")
         for path in units:
             require(owners.get(path) == [name], f"{path} must belong only to {name}")
