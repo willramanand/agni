@@ -8,7 +8,7 @@
 auto main() -> int
 {
     constexpr std::array<std::string_view, 5> k_Names{"C", "sysv64", "win64", "efiapi", "vectorcall"};
-    for (std::uint8_t index = 0; index < k_Names.size(); ++index)
+    for (std::size_t index = 0; index < k_Names.size(); ++index)
     {
         const auto k_Name = k_Names[index];
         const auto k_Result = Agni::ParseAbi(k_Name);
