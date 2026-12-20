@@ -11,7 +11,6 @@
 #include "borrow/work.h"
 #include "diagnostic_rules.hpp"
 #include "model/type.h"
-#include "source/source_file.h"
 #include "source/span.h"
 
 namespace crux::borrow_internal {

@@ -40,6 +40,9 @@
 
 namespace crux::borrow_internal {
 
+// One engine run borrows its program, function, source and receiver index.
+// The table slot owns the per-run scratch state. Its pools outlive the
+// handles below and are bound to the calling thread only within run().
 class BorrowChecker {
     BorrowTablesSlot tables_slot;
     BorrowTables& tables = tables_slot.get();

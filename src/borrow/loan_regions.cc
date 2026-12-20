@@ -14,7 +14,6 @@
 #include "borrow/places.h"
 #include "borrow/tables.h"
 #include "borrow/work.h"
-#include "borrow_place.hpp"
 #include "borrow_undo.hpp"
 
 namespace crux::borrow_internal {

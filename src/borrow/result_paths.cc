@@ -15,6 +15,7 @@
 #include "borrow/work.h"
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
+#include "diagnostics/diagnostic.h"
 #include "model/ast.h"
 #include "model/declarations.h"
 #include "model/program.h"

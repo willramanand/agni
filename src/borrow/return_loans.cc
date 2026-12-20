@@ -11,7 +11,6 @@
 #include "borrow/flow_state.h"
 #include "borrow/loan_set.h"
 #include "borrow/places.h"
-#include "borrow_place.hpp"
 #include "diagnostic_rules.hpp"
 #include "model/ast.h"
 #include "model/declarations.h"

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <iostream>
 #include <optional>
 #include <queue>
@@ -27,9 +28,7 @@
 #include "diagnostics/stop.h"
 #include "model/ast.h"
 #include "model/declarations.h"
-#include "model/program.h"
 #include "model/type.h"
-#include "model/unit.h"
 #include "source/source_file.h"
 #include "source/span.h"
 

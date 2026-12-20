@@ -14,7 +14,6 @@
 #include "borrow/work.h"
 #include "borrow_cfg.hpp"
 #include "borrow_facts.hpp"
-#include "borrow_place.hpp"
 #include "diagnostic_rules.hpp"
 #include "model/ast.h"
 #include "model/declarations.h"

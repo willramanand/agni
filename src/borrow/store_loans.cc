@@ -10,12 +10,11 @@
 #include "borrow/loan_set.h"
 #include "borrow/options.h"
 #include "borrow/places.h"
-#include "borrow_place.hpp"
 #include "diagnostic_rules.hpp"
 #include "model/ast.h"
 #include "model/declarations.h"
+#include "model/store_plan.h"
 #include "model/type.h"
-#include "source/source_file.h"
 #include "source/span.h"
 
 namespace crux::borrow_internal {
