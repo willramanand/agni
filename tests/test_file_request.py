@@ -9,6 +9,24 @@ import unittest
 
 
 class FileRequest(unittest.TestCase):
+    def test_invalid_option_without_source_selects_project_only_in_unified_tool(self):
+        args = ["check", "--invalid-option", "--format", "json", "--diagnostics-version", "1.2"]
+        with tempfile.TemporaryDirectory() as root:
+            reports = []
+            for cli in COMPILERS:
+                result = subprocess.run([cli, *args], cwd=root, env=dict(os.environ, AGNI_DAEMON="off"),
+                                        capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, 1, result)
+                reports.append(json.loads(result.stdout))
+            project, bootstrap = reports
+            self.assertEqual(project["schema_version"], "1.0")
+            self.assertEqual(project["diagnostics"], [
+                {"code": "PKG0001", "message": "unknown option: --invalid-option"}])
+            self.assertEqual(bootstrap["schema_version"], "1.2")
+            diagnostic, = bootstrap["diagnostics"]
+            self.assertEqual(diagnostic["code"], "E0005")
+            self.assertNotIn("kind", diagnostic)
+
     def test_depfile_preserves_loaded_inputs(self):
         with tempfile.TemporaryDirectory() as root:
             directory = Path(root)

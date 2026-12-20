@@ -6283,7 +6283,9 @@ fn main(): i32 {
         for suffix in [(), ("1",), ("1.3",), ("",), ("1.1", "--diagnostics-version", "1.1")]:
             error = self.invoke("check", source, "--format", "json", "--diagnostics-version", *suffix)
             self.assertEqual(self.envelope(error)["diagnostics"][0]["code"], "E0005")
-        early = self.structured_report("check", "--invalid-option")
+        # The unified tool needs a positional source to select the file driver.
+        # Keep the error before both the format flags and the source path.
+        early = self.structured_report("check", "--invalid-option", source)
         self.assertEqual(early["diagnostics"][0]["code"], "E0005")
         self.assertNotIn("kind", early["diagnostics"][0])
         human = self.invoke("check", source, "--diagnostics-version", "1.2")
