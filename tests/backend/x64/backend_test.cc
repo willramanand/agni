@@ -85,7 +85,7 @@ void CheckBytes(std::string_view fixture, const std::string& bytes,
 // Both host systems emit both formats. The hash suite separately decodes
 // section tables, visibility, symbols, relocation addends and group records.
 void CheckObjects() {
-  const auto objects = crux::FastX64SelftestObjects();
+  const auto objects = crux::x64::FastX64SelftestObjects();
   Require(objects.phi_swap_staged, "parallel PHI swap");
   CheckBytes(
       "coff_bytes", objects.coff_bytes,

@@ -35,6 +35,7 @@ bool FastX64Eligible(const TargetDescription& target, int opt_level,
 FastX64Result EmitCguFastX64(const Program& program, const Partition& partition, size_t cgu,
                                 const LoweringOptions& options);
 
+namespace x64 {
 // Self-test helper for unit tests (tests/hash.cpp): builds minimal deterministic COFF & ELF64
 // objects with code, rodata, relocated rodata (.data.rel.ro), data, bss, COMDAT, GOT relocs,
 // and a parallel PHI swap-cycle function.
@@ -51,6 +52,7 @@ struct FastObjTestResult {
     std::string elf_xindex;
 };
 FastObjTestResult FastX64SelftestObjects();
+}  // namespace x64
 
 } // namespace crux
 

@@ -545,3 +545,10 @@ src/checker.cpp,src/sema/passes/error_wraps.cc,sema,src/sema/passes/error_wraps.
 src/checker.cpp,src/sema/passes/error_wraps.h,sema,src/sema/passes/error_wraps.h,6,all,,validate nominal error wrappers
 src/codegen/fast_x64.cpp,src/backend/x64/emit_x64.cc,backend/x64,src/backend/x64/emit_x64.cc,7,all,crux_codegen,split by responsibility
 src/codegen/fast_x64.hpp,src/backend/x64/emit_x64.h,backend/x64,src/backend/x64/emit_x64.h,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/assembler.h,backend/x64,src/backend/x64/assembler.h,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/bytes.h,backend/x64,src/backend/x64/bytes.h,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/coff.cc,backend/x64,src/backend/x64/coff.cc,7,all,crux_codegen,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/elf.cc,backend/x64,src/backend/x64/elf.cc,7,all,crux_codegen,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/object.h,backend/x64,src/backend/x64/object.h,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/registers.h,backend/x64,src/backend/x64/registers.h,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/unsupported.h,backend/x64,src/backend/x64/unsupported.h,7,all,,split by responsibility
