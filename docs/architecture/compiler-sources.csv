@@ -193,6 +193,16 @@ src/lint.cpp,src/lint/SafetyComments.hpp,lint,src/lint/SafetyComments.hpp,6,all,
 src/lint.cpp,src/lint/SafetyComments.cpp,lint,src/lint/SafetyComments.cpp,6,all,crux_frontend,SAFETY doc comment validation and diagnostics for unsafe constructs
 src/lint.cpp,src/lint/LocalUses.hpp,lint,src/lint/LocalUses.hpp,6,all,,local symbol usage mutation bounds and inactive span helpers for lint passes
 src/lint.cpp,src/lint/LocalUses.cpp,lint,src/lint/LocalUses.cpp,6,all,crux_frontend,local symbol usage mutation bounds and inactive span helpers for lint passes
+src/lint.cpp,src/lint/UnitRules.hpp,lint,src/lint/UnitRules.hpp,6,all,,lint rule policy directive matching inactive span and target index helpers
+src/lint.cpp,src/lint/UnitRules.cpp,lint,src/lint/UnitRules.cpp,6,all,crux_frontend,lint rule policy directive matching inactive span and target index helpers
+src/lint.cpp,src/lint/UnitDeclarations.hpp,lint,src/lint/UnitDeclarations.hpp,6,all,,unused imports std facade import and dead private item lint checks
+src/lint.cpp,src/lint/UnitDeclarations.cpp,lint,src/lint/UnitDeclarations.cpp,6,all,crux_frontend,unused imports std facade import and dead private item lint checks
+src/lint.cpp,src/lint/DeclarationRules.hpp,lint,src/lint/DeclarationRules.hpp,6,all,,unsafe marker safety redundant marker override redundant from and deref shadow checks
+src/lint.cpp,src/lint/DeclarationRules.cpp,lint,src/lint/DeclarationRules.cpp,6,all,crux_frontend,unsafe marker safety redundant marker override redundant from and deref shadow checks
+src/lint.cpp,src/lint/CallableHygiene.hpp,lint,src/lint/CallableHygiene.hpp,6,all,,callable bound hygiene and redundant ref lint checks
+src/lint.cpp,src/lint/CallableHygiene.cpp,lint,src/lint/CallableHygiene.cpp,6,all,crux_frontend,callable bound hygiene and redundant ref lint checks
+src/lint.cpp,src/lint/StatementChecks.hpp,lint,src/lint/StatementChecks.hpp,6,all,,counting for lossy cast discarded error needless discard return move and receiver view checks
+src/lint.cpp,src/lint/StatementChecks.cpp,lint,src/lint/StatementChecks.cpp,6,all,crux_frontend,counting for lossy cast discarded error needless discard return move and receiver view checks
 src/lint_idioms.def,src/lint_idioms.def,lint,src/lint/lint_idioms.def,6,all,,relocate or retain
 src/lint_idioms.inc,src/lint_idioms.inc,lint,src/lint/lint_idioms.inc,6,all,,relocate or retain
 src/lint_policy.cpp,src/lint_policy.cpp,lint,src/lint/lint_policy.cc,6,all,crux_frontend,relocate or retain
