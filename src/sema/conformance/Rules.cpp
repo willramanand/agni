@@ -1,0 +1,185 @@
+#include "sema/conformance/Rules.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "diagnostic_rules.hpp"
+#include "diagnostics/diagnostic.h"
+#include "language/lang_items.h"
+#include "model/borrow_traits.h"
+#include "model/declarations.h"
+#include "model/function.h"
+#include "model/generic_param.h"
+#include "model/program.h"
+#include "model/type.h"
+#include "model/unit.h"
+#include "sema/generics/bounds.h"
+#include "source/source_file.h"
+#include "source/span.h"
+
+namespace crux
+{
+
+auto MissingRequirementDiagnostic(const Source& source, const Interface& interface, const std::string& owner,
+                                  MissingRequirement::Kind kind, const std::string& name, std::string message,
+                                  Span span) -> Diagnostic
+{
+    return diagnostic_rules::with_subject(source, "E0412", std::move(message), span,
+                                          MissingRequirement{kind, interface.module_name, interface.name, owner, name});
+}
+// DF.3b (D124): a plain `type X;` is owned in every conformance (generic bodies
+// store `T.X` freely); only `ref type X;` admits a borrowed type (reference,
+// view, ref struct).
+void CheckAssociatedOwnership(Source& source, const Interface& interface, const std::string& name, const Type& resolved,
+                              Span span)
+{
+    for (const auto& a : interface.types)
+    {
+        if (a.name == name && !a.ref && (stores_borrow(resolved) || resolved.contains_ref_struct()))
+        {
+            std::string message = "associated type '";
+            message += name;
+            message += "' is owned (`type ";
+            message += name;
+            message += ";`), so it cannot be borrowed; declare `ref type ";
+            message += name;
+            message += ";` in the interface";
+            diagnostic_rules::fail(source, diagnostic_rules::borrow_associated_type, span, std::move(message),
+                                   "define-associated-type",
+                                   "Use an owned type or declare a `ref type` in the interface.", name);
+        }
+    }
+}
+// R5c.1 slice 3 (D-C294): resolve a conditional conformance's head bounds and
+// record them per template parameter; interface bounds only (a marker / closure
+// condition is E0901).
+void RegisterConditions(Program& program, Unit& unit, std::vector<GenericParam>& statementGenerics,
+                        const Interface* interface, const std::string& key, const std::string& arguments)
+{
+    const std::pair<const Interface*, std::string> slot{interface, key};
+    if (statementGenerics.empty())
+    {
+        return;
+    }
+    ResolveBounds(program, unit, statementGenerics, BoundSite::kType);
+    Program::ConformanceConditions conditions;
+    conditions.reserve(statementGenerics.size());
+    for (const auto& p : statementGenerics)
+    {
+        if (p.copy_bound || p.plain_bound || p.share_bound || p.transfer_bound || p.reload_safe_bound ||
+            p.record_bound || p.enum_bound || p.fn_signature || (p.linear_bound && !p.linear))
+        {
+            unit.source->fail("E0901",
+                              "a conditional conformance bound is an interface; marker and "
+                              "closure bounds are not implemented here",
+                              p.span);
+        }
+        std::vector<Program::ConformanceBound> bounds;
+        bounds.reserve(p.interfaces.size());
+        for (size_t j = 0; j < p.interfaces.size(); ++j)
+        {
+            bounds.push_back({p.interfaces[j].second, p.interface_args[j]});
+        }
+        conditions.push_back(std::move(bounds));
+    }
+    program.conformance_conditions[slot][arguments] = std::move(conditions);
+}
+// R5c.1 slice 2 review: a bounded member `fn Owner<T: B>.m` answers only
+// instances meeting its bounds, but a conformance's method serves every
+// instance of the owner and a bound dispatch skips the added bounds. Slice 3
+// (D-C294): it may serve a conditional conformance whose head names each of its
+// bounds (`Box<T: ops::Eq> impl ops::Eq;`), as then only instances meeting them
+// conform; otherwise E0419 with that spelling.
+void CheckRequirementBounds(Source& source, const std::string& path, const Function& f,
+                            const std::vector<GenericParam>& statementGenerics)
+{
+    for (size_t i = 0; i < f.owner_bounds.size() && i < f.generics.size(); ++i)
+    {
+        if (f.owner_bounds[i].bounds.empty())
+        {
+            continue;
+        }
+        const auto* condition = i < statementGenerics.size() ? &statementGenerics[i] : nullptr;
+        // merge_owner_bounds appends the member's bounds after the template's own;
+        // a builtin marker / closure bound is never a condition
+        // (register_conditions).
+        size_t added = 0;
+        bool covered = true;
+        for (const auto& b : f.owner_bounds[i].bounds)
+        {
+            if (b == "Copy" || b == "Linear" || b == "Plain" || b == "Share" || b == "Transfer" || b == "Fn" ||
+                b == "FnMut" || b == "FnOnce")
+            {
+                covered = false;
+            }
+            else
+            {
+                ++added;
+            }
+        }
+        const auto& param = f.generics[i];
+        const auto count = param.interfaces.size();
+        added = std::min(count, added);
+        // Order supplies only the default Eq. Match the arguments of every member
+        // requirement against those of the same resolved interface in the head.
+        for (size_t j = count - added; covered && j < count; ++j)
+        {
+            covered = false;
+            for (size_t k = 0; condition && k < condition->interfaces.size(); ++k)
+            {
+                if (param.interfaces[j].second == condition->interfaces[k].second &&
+                    param.interface_args[j] == condition->interface_args[k])
+                {
+                    covered = true;
+                    break;
+                }
+            }
+        }
+        if (covered)
+        {
+            continue;
+        }
+        const auto dot = f.name.rfind('.');
+        std::string message = "a bounded member cannot implement ";
+        message += path;
+        message += '.';
+        message += f.name.substr(dot + 1);
+        message += " for every instance; make the conformance conditional: `";
+        message += f.name.substr(0, dot);
+        message += '<';
+        for (size_t k = 0; k < f.owner_bounds.size(); ++k)
+        {
+            message += k ? ", " : "";
+            message += f.owner_bounds[k].name;
+            for (size_t b = 0; b < f.owner_bounds[k].bounds.size(); ++b)
+            {
+                message += b ? " + " : ": ";
+                message += f.owner_bounds[k].bounds[b];
+            }
+        }
+        message += "> impl ";
+        message += path;
+        message += ";`";
+        source.fail("E0419", std::move(message), f.span);
+    }
+}
+// c7 slice 5 (spec 11 Operators, D737): an operator method cannot declare
+// `fails` (it may trap like built-in arithmetic); E0413 with that reason
+// instead of the bare signature mismatch. `async` fns are not parsed yet (E0901
+// at the declaration).
+void CheckOperatorResult(const Program& program, Source& source, const Interface& interface, const Function& f)
+{
+    if (f.result.form == Type::Result && program.operator_role(&interface) != LangItem::Count)
+    {
+        source.fail("E0413",
+                    "operator method '" + f.name.substr(f.name.rfind('.') + 1) +
+                        "' cannot declare `fails` (spec 11 Operators: operator methods "
+                        "may trap like built-in arithmetic, not fail)",
+                    f.span);
+    }
+}
+
+} // namespace crux

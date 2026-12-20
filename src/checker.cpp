@@ -96,6 +96,7 @@
 #include "sema/body/worker_context.h"
 #include "sema/body/worker_outcome.h"
 #include "sema/check_program.h"
+#include "sema/conformance/Rules.hpp"
 #include "sema/conformance/AssociatedChecks.hpp"
 #include "sema/conformance/DefaultMethods.hpp"
 #include "sema/conformance/InterfaceResolution.hpp"
@@ -21048,29 +21049,6 @@ class Phases {
     // (interface module.name, target) -> the type argument lists declared in the unit being
     // checked, by its impls and its list conformances alike (one conformance each, E0418).
     std::map<std::pair<std::string, std::string>, std::vector<std::vector<Type>>> declared;
-    // DF.3b (D124): a plain `type X;` is owned in every conformance (generic bodies store
-    // `T.X` freely); only `ref type X;` admits a borrowed type (reference, view, ref struct).
-    template <class Source>
-    static void associated_capability_fails(Source& source, const Interface& interface,
-                                            const std::string& name, const Type& resolved,
-                                            Span span) {
-        for (const auto& a : interface.types) {
-            if (a.name == name && !a.ref &&
-                (stores_borrow(resolved) || resolved.contains_ref_struct())) {
-                std::string message = "associated type '";
-                message += name;
-                message += "' is owned (`type ";
-                message += name;
-                message += ";`), so it cannot be borrowed; declare `ref type ";
-                message += name;
-                message += ";` in the interface";
-                diagnostic_rules::fail(
-                    source, diagnostic_rules::borrow_associated_type, span, std::move(message),
-                    "define-associated-type",
-                    "Use an owned type or declare a `ref type` in the interface.", name);
-            }
-        }
-    }
     // R4-11 (D1011): an interface const's type, resolved once in the interface's unit (no
     // type parameter of the user in scope); `Self` there is E0901.
     const Type& associated_const_type(Unit& owner, const Interface& interface,
@@ -21102,13 +21080,6 @@ class Phases {
     // recorded for `T.NAME` in generic instances (program.associated_consts).
     std::map<const Constant*, const Interface*> claimed_consts;
     AssociatedChecks associated_checks_;
-    static Diagnostic missing_requirement(const Source& source, const Interface& interface,
-                                          const std::string& owner, MissingRequirement::Kind kind,
-                                          const std::string& name, std::string message, Span span) {
-        return diagnostic_rules::with_subject(
-            source, "E0412", std::move(message), span,
-            MissingRequirement{kind, interface.module_name, interface.name, owner, name});
-    }
     void check_associated_consts(Unit& unit, Unit* interface_unit, const Interface& interface,
                                  const std::string& written, const std::string& key,
                                  const std::string& what, Span span) {
@@ -21128,7 +21099,7 @@ class Phases {
                 std::string message = what + " is missing associated constant '" + r.name;
                 message.append("'; add `const ").append(written).append(".").append(r.name);
                 message.append(": ").append(display_type(r.type)).append(" = ..;`");
-                source.fail(missing_requirement(source, interface, written,
+                source.fail(MissingRequirementDiagnostic(source, interface, written,
                                                 MissingRequirement::Kind::AssocConst, r.name,
                                                 std::move(message), span));
             }
@@ -21299,7 +21270,7 @@ class Phases {
                     &unit == program.units[0].get()) {
                     program.root_conformances.emplace(interface, key);
                 }
-                register_conditions_for(unit, impl.statement_generics, interface, key,
+                RegisterConditions(program, unit, impl.statement_generics, interface, key,
                                         arguments_text);
                 std::optional<TypeParameters> stmt_scope;
                 if (!impl.statement_generics.empty()) {
@@ -21321,13 +21292,13 @@ class Phases {
                     if (!c.m_Types.emplace(a.name, assoc_type).second) {
                         source.fail("E0101", "duplicate associated type '" + a.name + "'", a.span);
                     }
-                    associated_capability_fails(source, *interface, a.name, assoc_type, a.span);
+                    CheckAssociatedOwnership(source, *interface, a.name, assoc_type, a.span);
                     associated_checks_.Enqueue(
                         {&unit, owner, interface, a.name, assoc_type, a.span});
                 }
                 for (const auto& r : interface->types) {
                     if (!c.m_Types.contains(r.name)) {
-                        source.fail(missing_requirement(
+                        source.fail(MissingRequirementDiagnostic(
                             source, *interface, impl.target.name.str(),
                             MissingRequirement::Kind::AssocType, r.name,
                             what + " is missing associated type '" + r.name + "'", impl.span));
@@ -21374,8 +21345,8 @@ class Phases {
                         message += path;
                         source.fail("E0413", std::move(message), f.span);
                     }
-                    operator_method_fails(source, *interface, f);
-                    bounded_requirement_fails(source, path, f, impl.statement_generics);
+                    CheckOperatorResult(program, source, *interface, f);
+                    CheckRequirementBounds(source, path, f, impl.statement_generics);
                     CheckLendingImplementation(source, *c.m_Interface, *r, f);
                     bool same = requirements_.Matches(*r, f, c);
                     if (!same) {
@@ -21429,7 +21400,7 @@ class Phases {
                             }
                             continue;
                         }
-                        source.fail(missing_requirement(
+                        source.fail(MissingRequirementDiagnostic(
                             source, *interface, impl.target.name.str(),
                             MissingRequirement::Kind::Method, r.name,
                             what + " is missing method '" + r.name + "'", impl.span));
@@ -21442,114 +21413,6 @@ class Phases {
                     program.associated_types[{interface, with_args}] = c.m_Types;
                 }
             });
-        }
-    }
-    // R5c.1 slice 3 (D-C294): resolve a conditional conformance's head bounds and record them
-    // per template parameter; interface bounds only (a marker / closure condition is E0901).
-    void register_conditions_for(Unit& unit, std::vector<GenericParam>& statement_generics,
-                                 const Interface* interface, const std::string& key,
-                                 const std::string& arguments) {
-        const std::pair<const Interface*, std::string> slot{interface, key};
-        if (statement_generics.empty()) {
-            return;
-        }
-        ResolveBounds(program, unit, statement_generics, BoundSite::kType);
-        Program::ConformanceConditions conditions;
-        conditions.reserve(statement_generics.size());
-        for (const auto& p : statement_generics) {
-            if (p.copy_bound || p.plain_bound || p.share_bound || p.transfer_bound ||
-                p.reload_safe_bound || p.record_bound || p.enum_bound || p.fn_signature ||
-                (p.linear_bound && !p.linear)) {
-                unit.source->fail("E0901",
-                                  "a conditional conformance bound is an interface; marker and "
-                                  "closure bounds are not implemented here",
-                                  p.span);
-            }
-            std::vector<Program::ConformanceBound> bounds;
-            bounds.reserve(p.interfaces.size());
-            for (size_t j = 0; j < p.interfaces.size(); ++j) {
-                bounds.push_back({p.interfaces[j].second, p.interface_args[j]});
-            }
-            conditions.push_back(std::move(bounds));
-        }
-        program.conformance_conditions[slot][arguments] = std::move(conditions);
-    }
-    // R5c.1 slice 2 review: a bounded member `fn Owner<T: B>.m` answers only instances meeting
-    // its bounds, but a conformance's method serves every instance of the owner and a bound
-    // dispatch skips the added bounds. Slice 3 (D-C294): it may serve a conditional conformance
-    // whose head names each of its bounds (`Box<T: ops::Eq> impl ops::Eq;`), as then only
-    // instances meeting them conform; otherwise E0419 with that spelling.
-    static void bounded_requirement_fails(Source& source, const std::string& path,
-                                          const Function& f,
-                                          const std::vector<GenericParam>& statement_generics) {
-        for (size_t i = 0; i < f.owner_bounds.size() && i < f.generics.size(); ++i) {
-            if (f.owner_bounds[i].bounds.empty()) {
-                continue;
-            }
-            const auto* condition =
-                i < statement_generics.size() ? &statement_generics[i] : nullptr;
-            // merge_owner_bounds appends the member's bounds after the template's own; a builtin
-            // marker / closure bound is never a condition (register_conditions).
-            size_t added = 0;
-            bool covered = true;
-            for (const auto& b : f.owner_bounds[i].bounds) {
-                if (b == "Copy" || b == "Linear" || b == "Plain" || b == "Share" ||
-                    b == "Transfer" || b == "Fn" || b == "FnMut" || b == "FnOnce") {
-                    covered = false;
-                } else {
-                    ++added;
-                }
-            }
-            const auto& param = f.generics[i];
-            const auto count = param.interfaces.size();
-            added = std::min(count, added);
-            // Order supplies only the default Eq. Match the arguments of every member
-            // requirement against those of the same resolved interface in the head.
-            for (size_t j = count - added; covered && j < count; ++j) {
-                covered = false;
-                for (size_t k = 0; condition && k < condition->interfaces.size(); ++k) {
-                    if (param.interfaces[j].second == condition->interfaces[k].second &&
-                        param.interface_args[j] == condition->interface_args[k]) {
-                        covered = true;
-                        break;
-                    }
-                }
-            }
-            if (covered) {
-                continue;
-            }
-            const auto dot = f.name.rfind('.');
-            std::string message = "a bounded member cannot implement ";
-            message += path;
-            message += '.';
-            message += f.name.substr(dot + 1);
-            message += " for every instance; make the conformance conditional: `";
-            message += f.name.substr(0, dot);
-            message += '<';
-            for (size_t k = 0; k < f.owner_bounds.size(); ++k) {
-                message += k ? ", " : "";
-                message += f.owner_bounds[k].name;
-                for (size_t b = 0; b < f.owner_bounds[k].bounds.size(); ++b) {
-                    message += b ? " + " : ": ";
-                    message += f.owner_bounds[k].bounds[b];
-                }
-            }
-            message += "> impl ";
-            message += path;
-            message += ";`";
-            source.fail("E0419", std::move(message), f.span);
-        }
-    }
-    // c7 slice 5 (spec 11 Operators, D737): an operator method cannot declare `fails` (it may
-    // trap like built-in arithmetic); E0413 with that reason instead of the bare signature
-    // mismatch. `async` fns are not parsed yet (E0901 at the declaration).
-    void operator_method_fails(Source& source, const Interface& interface, const Function& f) {
-        if (f.result.form == Type::Result && program.operator_role(&interface) != LangItem::Count) {
-            source.fail("E0413",
-                        "operator method '" + f.name.substr(f.name.rfind('.') + 1) +
-                            "' cannot declare `fails` (spec 11 Operators: operator methods "
-                            "may trap like built-in arithmetic, not fail)",
-                        f.span);
         }
     }
     std::vector<DefaultConformanceUse> default_conformance_uses;
@@ -21672,7 +21535,7 @@ class Phases {
                 for (const auto& a : resolved.m_InstanceArguments) {
                     arguments += display_type(a) + ',';
                 }
-                register_conditions_for(unit, decl.statement_generics, resolved.m_Interface, key,
+                RegisterConditions(program, unit, decl.statement_generics, resolved.m_Interface, key,
                                         arguments);
                 RequirementBindings c{resolved.m_Owner, &target, {}, resolved.m_Interface, resolved.m_Arguments};
                 list.push_back({&decl, std::move(resolved), std::move(c), key, arguments});
@@ -21779,7 +21642,7 @@ class Phases {
                     source.fail("E0101", "duplicate associated type '" + d.name + "'", d.span);
                 }
                 // After the emplace: a refused type still answers `Self.Name` (no cascade).
-                associated_capability_fails(source, *entry.interface.m_Interface, d.name, *d.resolved,
+                CheckAssociatedOwnership(source, *entry.interface.m_Interface, d.name, *d.resolved,
                                             d.span);
                 associated_checks_.Enqueue({&unit, entry.interface.m_Owner,
                                                      entry.interface.m_Interface, d.name, *d.resolved,
@@ -21817,7 +21680,7 @@ class Phases {
                     if (!entry.c.m_Types.contains(r.name) &&
                         !failed_definitions.contains({decl.target.name.str(), r.name})) {
                         requirement_site(
-                            missing_requirement(source, interface, decl.target.name.str(),
+                            MissingRequirementDiagnostic(source, interface, decl.target.name.str(),
                                                 MissingRequirement::Kind::AssocType, r.name,
                                                 display_type(target) + " impl " + path +
                                                     " is missing associated type '" + r.name +
@@ -21934,7 +21797,7 @@ class Phases {
                     }
                     if (!f) {
                         requirement_site(
-                            missing_requirement(source, interface, decl.target.name.str(),
+                            MissingRequirementDiagnostic(source, interface, decl.target.name.str(),
                                                 MissingRequirement::Kind::Method, r.name,
                                                 display_type(target) + " impl " + path +
                                                     " is missing method '" + r.name +
@@ -21946,8 +21809,8 @@ class Phases {
                     if (f->poisoned) {
                         throw Poisoned{}; // its own error is reported
                     }
-                    operator_method_fails(source, interface, *f);
-                    bounded_requirement_fails(source, path, *f, decl.statement_generics);
+                    CheckOperatorResult(program, source, interface, *f);
+                    CheckRequirementBounds(source, path, *f, decl.statement_generics);
                     CheckLendingImplementation(source, *entry.c.m_Interface, r, *f);
                     if (!requirements_.Matches(r, *f, entry.c)) {
                         // Another conformance of T requiring the same name: one method can

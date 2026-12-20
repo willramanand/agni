@@ -1123,3 +1123,5 @@ src/lowering/module.cpp,src/lowering/SourcePaths.hpp,lowering,src/lowering/Sourc
 src/lowering/module.cpp,src/lowering/SourcePaths.cpp,lowering,src/lowering/SourcePaths.cpp,7,all,agni_lowering,component-aware platform source path remapping
 src/checker.cpp,src/sema/body/AsyncOperations.hpp,sema,src/sema/body/AsyncOperations.hpp,6,all,,create async operations and poll methods for direct calls and conformance replay
 src/checker.cpp,src/sema/body/AsyncOperations.cpp,sema,src/sema/body/AsyncOperations.cpp,6,all,crux_frontend,create async operations and poll methods for direct calls and conformance replay
+src/checker.cpp,src/sema/conformance/Rules.hpp,sema,src/sema/conformance/Rules.hpp,6,all,,validate conditional requirements and associated ownership for both conformance syntaxes
+src/checker.cpp,src/sema/conformance/Rules.cpp,sema,src/sema/conformance/Rules.cpp,6,all,crux_frontend,validate conditional requirements and associated ownership for both conformance syntaxes
