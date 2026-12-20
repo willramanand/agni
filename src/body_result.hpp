@@ -22,6 +22,7 @@
 #include "model/surface_hash.h"
 #include "model/type.h"
 #include "platform/environment.h"
+#include "sema/body/instance_request.h"
 #include "source/source_file.h"
 #include "source/span.h"
 
@@ -84,20 +85,6 @@ struct BodyTaskKey {
         return std::tie(unit_index, is_synthesized, decl_index) <
                std::tie(other.unit_index, other.is_synthesized, other.decl_index);
     }
-};
-
-struct DeferredInstanceRequest {
-    enum class Kind : uint8_t {
-        kStructureInstance = 0,
-        kEnumerationInstance = 1,
-        kTuple = 2,
-        kResultShape = 3,
-    };
-    Kind kind{};
-    std::string canonical_key;
-    std::string template_name;
-    std::vector<Type> args;
-    Span use_span{};
 };
 
 struct BodyLocalLoans {

@@ -722,3 +722,5 @@ src/main.cpp,src/driver/link_runtime.cc,driver,src/driver/link_runtime.cc,5,all,
 src/main.cpp,src/driver/link_runtime.h,driver,src/driver/link_runtime.h,5,all,,Verified runtime staging and system libraries
 src/main.cpp,src/driver/shared_dependencies.cc,driver,src/driver/shared_dependencies.cc,5,all,,Development shared library selection and platform partitioning
 src/main.cpp,src/driver/shared_dependencies.h,driver,src/driver/shared_dependencies.h,5,all,,Development shared library selection and platform partitioning
+src/body_result.hpp,src/sema/body/instance_request.h,sema,src/sema/body/instance_request.h,6,all,,describe a request for serial instantiation
+src/checker.cpp,src/sema/body/worker_context.h,sema,src/sema/body/worker_context.h,6,all,,route worker-local source and type state
