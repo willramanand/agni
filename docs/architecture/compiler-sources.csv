@@ -473,3 +473,5 @@ src/main.cpp,src/driver/noop_probe.cc,driver,src/driver/noop_probe.cc,5,all,,gat
 src/main.cpp,src/driver/noop_probe.h,driver,src/driver/noop_probe.h,5,all,,gate no-op probes and reuse validated products
 src/main.cpp,src/driver/dependencies.cc,driver,src/driver/dependencies.cc,5,all,,describe and publish source dependencies
 src/main.cpp,src/driver/dependencies.h,driver,src/driver/dependencies.h,5,all,,describe and publish source dependencies
+src/checker.cpp,src/sema/incremental/body_compatibility.h,sema,src/sema/incremental/body_compatibility.h,6,all,,verify incremental body replacement
+src/checker.cpp,src/sema/incremental/body_compatibility.cc,sema,src/sema/incremental/body_compatibility.cc,6,all,crux_frontend,verify incremental body replacement
