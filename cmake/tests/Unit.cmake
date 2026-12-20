@@ -392,6 +392,12 @@ target_compile_options(agni-generic-instantiation-tests PRIVATE -Wall -Wextra -W
 add_test(NAME generic-instantiation COMMAND agni-generic-instantiation-tests)
 set_tests_properties(generic-instantiation PROPERTIES LABELS fast)
 
+add_executable(agni-bound-diagnostics-tests tests/sema/bound_diagnostics_test.cc)
+target_link_libraries(agni-bound-diagnostics-tests PRIVATE crux_frontend)
+target_compile_options(agni-bound-diagnostics-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME bound-diagnostics COMMAND agni-bound-diagnostics-tests)
+set_tests_properties(bound-diagnostics PROPERTIES LABELS fast)
+
 add_library(agni_x64_fixtures OBJECT tests/backend/x64/object_fixtures_test.cc)
 target_link_libraries(agni_x64_fixtures PRIVATE agni_fast_x64)
 target_compile_options(agni_x64_fixtures PRIVATE -Wall -Wextra -Wconversion -Wshadow)
