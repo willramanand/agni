@@ -68,6 +68,7 @@
 #include "sema/associated_types.h"
 #include "sema/body/closure_rewrite.h"
 #include "sema/body/closure_scan.h"
+#include "sema/body/linear_use.h"
 #include "sema/body/references.h"
 #include "sema/body/local_types.h"
 #include "sema/body/match_intervals.h"
@@ -5859,12 +5860,6 @@ class Checker : private FunctionContext {
         }
         return ranges;
     }
-    // A wildcard / unlisted element is dropped by the match arm. In a generic fn a parameter
-    // type may need cleanup in some instance: record it (instances substitute the type and
-    // lowering skips paths whose concrete type needs none).
-    static bool may_need_drop(const Type& t) {
-        return t.needs_cleanup() || TypeMentionsParameter(t);
-    }
     void check_match_subpattern(MatchArm& arm, MatchPattern& pat, const Type& expected_type,
                                 bool borrowed, Type::Form ref_form, const std::vector<size_t>& path,
                                 bool& refutable, std::vector<std::string>& out_bindings) {
@@ -5872,7 +5867,7 @@ class Checker : private FunctionContext {
         case MatchPattern::Kind::Wildcard:
             if (!borrowed) {
                 if (expected_type.contains_linear()) {
-                    fail_unconsumed(expected_type, "a linear value cannot be bound to `_`",
+                    FailUnconsumed(program, s, expected_type, "a linear value cannot be bound to `_`",
                                     pat.span);
                 }
                 if (expected_type.contains_result()) {
@@ -5880,7 +5875,7 @@ class Checker : private FunctionContext {
                            "a nested result must be bound and handled or explicitly discarded",
                            pat.span);
                 }
-                if (may_need_drop(expected_type)) {
+                if (MayNeedDrop(expected_type)) {
                     arm.drop_paths.emplace_back(path, expected_type);
                 }
             }
@@ -5942,14 +5937,14 @@ class Checker : private FunctionContext {
                 }
                 const auto& f = tup->fields[i];
                 if (f.type.contains_linear()) {
-                    fail_unconsumed(f.type, "`..` cannot drop a linear tuple element; bind it",
+                    FailUnconsumed(program, s, f.type, "`..` cannot drop a linear tuple element; bind it",
                                     pat.span);
                 }
                 if (f.type.contains_result()) {
                     s.fail("E0301", "`..` cannot drop a tuple element holding a result; bind it",
                            pat.span);
                 }
-                if (may_need_drop(f.type)) {
+                if (MayNeedDrop(f.type)) {
                     auto drop_path = path;
                     drop_path.push_back(i);
                     arm.drop_paths.emplace_back(std::move(drop_path), f.type);
@@ -5993,7 +5988,7 @@ class Checker : private FunctionContext {
             }
             const bool foreign = structure.module_name != module.name;
             if (!borrowed && foreign && (structure.linear || expected_type.traits->linear_root)) {
-                fail_foreign_destructure(
+                FailForeignDestructure(program, s,
                     expected_type,
                     "a linear struct can be destructured only in its defining module", pat.span);
             }
@@ -6048,12 +6043,12 @@ class Checker : private FunctionContext {
                            pat.span);
                 }
                 if (!borrowed && f.type.contains_linear()) {
-                    fail_unconsumed(f.type, "`..` cannot drop the linear field; bind it", pat.span);
+                    FailUnconsumed(program, s, f.type, "`..` cannot drop the linear field; bind it", pat.span);
                 }
                 if (!borrowed && f.type.contains_result()) {
                     s.fail("E0301", "`..` cannot drop a field holding a result; bind it", pat.span);
                 }
-                if (!borrowed && may_need_drop(f.type)) {
+                if (!borrowed && MayNeedDrop(f.type)) {
                     auto drop_path = path;
                     drop_path.push_back(i);
                     arm.drop_paths.emplace_back(std::move(drop_path), f.type);
@@ -6145,11 +6140,11 @@ class Checker : private FunctionContext {
                        pat.span);
             }
             if (payload[i].type.contains_linear()) {
-                fail_unconsumed(payload[i].type,
+                FailUnconsumed(program, s, payload[i].type,
                                 "a linear payload field cannot be omitted from a match pattern",
                                 pat.span);
             }
-            if (may_need_drop(payload[i].type)) {
+            if (MayNeedDrop(payload[i].type)) {
                 auto drop_path = path;
                 drop_path.push_back(MatchArm::match_variant_step | index);
                 drop_path.push_back(i);
@@ -6183,7 +6178,7 @@ class Checker : private FunctionContext {
                                "a catch-all cannot silently discard a result; bind and handle it",
                                arm->span);
                     } else if (type.contains_linear()) {
-                        fail_unconsumed(type, "a catch-all cannot drop a linear value; bind it",
+                        FailUnconsumed(program, s, type, "a catch-all cannot drop a linear value; bind it",
                                         arm->span);
                     }
                 }
@@ -6781,7 +6776,7 @@ class Checker : private FunctionContext {
                                        "and handle it or explicitly discard the scrutinee",
                                        arm->span);
                             } else if (field.type.contains_linear()) {
-                                fail_unconsumed(field.type,
+                                FailUnconsumed(program, s, field.type,
                                                 "a catch-all cannot drop a linear payload; bind it",
                                                 arm->span);
                             }
@@ -6857,11 +6852,11 @@ class Checker : private FunctionContext {
                                        "match pattern",
                                        arm->span);
                             } else if (payload[i].type.contains_linear()) {
-                                fail_unconsumed(payload[i].type,
+                                FailUnconsumed(program, s, payload[i].type,
                                                 "a linear payload field cannot be omitted from a "
                                                 "match pattern",
                                                 arm->span);
-                            } else if (may_need_drop(payload[i].type)) {
+                            } else if (MayNeedDrop(payload[i].type)) {
                                 arm->drop_paths.push_back({{i}, payload[i].type});
                             }
                         }
@@ -6902,7 +6897,7 @@ class Checker : private FunctionContext {
                                 arm->span);
                         } else if (!borrowed && arm->bindings[i] == "_" &&
                                    field->type.contains_linear()) {
-                            fail_unconsumed(field->type, "a linear payload cannot be bound to `_`",
+                            FailUnconsumed(program, s, field->type, "a linear payload cannot be bound to `_`",
                                             arm->span);
                         }
                     }
@@ -6915,7 +6910,7 @@ class Checker : private FunctionContext {
                                    arm->span);
                         } else if (!borrowed && !fields.contains(i) &&
                                    payload[i].type.contains_linear()) {
-                            fail_unconsumed(payload[i].type,
+                            FailUnconsumed(program, s, payload[i].type,
                                             "a linear payload field cannot be omitted from a match "
                                             "pattern",
                                             arm->span);
@@ -14069,25 +14064,6 @@ class Checker : private FunctionContext {
     // aggregate (array, optional, result, `own`, struct field, enum payload) holding one, or
     // an instance whose `<linear T>` argument holds one (D869). Pointers and references never
     // own their referent. `seen` stops recursive instances.
-    // DF.4a (spec 9 Linear): E0208 for a linear value that would end without a move.
-    void fail_foreign_destructure(const Type& type, std::string_view what, Span span) {
-        diagnostic_rules::fail(s, diagnostic_rules::linear_foreign, span,
-                               std::string(what) + LinearConsumeHint(program, type), "destructure",
-                               "Use a consuming operation provided by the defining module.");
-    }
-    void fail_unconsumed(const Type& type, std::string_view what, Span span,
-                         const Expr* value = nullptr, const char* operation = "match-pattern") {
-        std::string message(what);
-        message += LinearConsumeHint(program, type);
-        if (value) {
-            diagnostic_rules::fail(
-                s, diagnostic_rules::linear_unused, span, std::move(message), operation,
-                "Pass the value to a consumer or return it to the caller.", {},
-                {{"expression", value->span, "this expression produces a linear value"}});
-        }
-        diagnostic_rules::fail(s, diagnostic_rules::linear_pattern, span, std::move(message),
-                               operation, "Bind the linear value and consume it in the arm.");
-    }
     // R4-4 (spec 6 destructuring): the pattern of a destructuring `let` against its value.
     // Field privacy is checked by the `move $dN.f` bindings that follow.
     void check_destructure(Stmt& st) {
@@ -14168,7 +14144,7 @@ class Checker : private FunctionContext {
         // Argument-linear instances (`Tag<Txn>` of a `<linear T>` parameter, D869) count as linear
         // too: `..` in a foreign module would otherwise end them silently.
         if (!by_ref && foreign && (structure.linear || target.traits->linear_root)) {
-            fail_foreign_destructure(
+            FailForeignDestructure(program, s,
                 target, "a linear struct can be destructured only in its defining module", st.span);
         }
         if (!by_ref && foreign && structure.has_destructor()) {
@@ -20944,7 +20920,7 @@ class Checker : private FunctionContext {
                 resolve_operation(st.type, st.span, st.expr->span, "async let", out_type, out_link,
                                   out_call);
                 if (out_type.contains_linear() || HoldsLinearParameter(program, out_type)) {
-                    fail_unconsumed(
+                    FailUnconsumed(program, s,
                         out_type,
                         "`async let` cannot bind an operation whose output is linear; `await` it "
                         "directly",
@@ -21000,7 +20976,7 @@ class Checker : private FunctionContext {
             if (st.expr->type.contains_result()) {
                 reject_ignored_result(st, try_group_end);
             } else if (st.expr->type.contains_linear()) {
-                fail_unconsumed(st.expr->type, "a linear value is never consumed", st.span,
+                FailUnconsumed(program, s, st.expr->type, "a linear value is never consumed", st.span,
                                 st.expr.get(), "ignore");
             }
             // H2.1d: a statement call to a `never` fn ends the path, like `while (true)`.
@@ -21030,7 +21006,7 @@ class Checker : private FunctionContext {
                 const Structure& structure = *found->second;
                 if (structure.module_name != module.name) {
                     if (structure.linear || (self_type.traits && self_type.traits->linear_root)) {
-                        fail_foreign_destructure(
+                        FailForeignDestructure(program, s,
                             self_type,
                             "'consume self;' is only allowed in the type's defining module",
                             st.span);
@@ -21045,7 +21021,7 @@ class Checker : private FunctionContext {
             // R4-4: a destructuring `let` end marker ends its value (fields moved out).
             if (!st.destructure_end && st.expr->type.contains_linear()) {
                 // DF.4a (spec 9 Linear): only a move ends a linear value.
-                fail_unconsumed(st.expr->type, "`discard` cannot end a linear value", st.span,
+                FailUnconsumed(program, s, st.expr->type, "`discard` cannot end a linear value", st.span,
                                 st.expr.get(), "discard");
             }
             break;
@@ -21054,7 +21030,7 @@ class Checker : private FunctionContext {
             if (st.expr->type.contains_result()) {
                 reject_ignored_result(st);
             } else if (st.expr->type.contains_linear()) {
-                fail_unconsumed(st.expr->type, "the linear value of this match is never consumed",
+                FailUnconsumed(program, s, st.expr->type, "the linear value of this match is never consumed",
                                 st.span, st.expr.get(), "ignore-match");
             }
             return st.expr->terminates;

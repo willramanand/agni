@@ -1,0 +1,48 @@
+#include "sema/body/linear_use.h"
+
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include "diagnostic_rules.hpp"
+#include "model/ast.h"
+#include "model/type.h"
+#include "sema/generics/parameters.h"
+#include "sema/linear.h"
+#include "source/span.h"
+
+namespace crux {
+
+// A wildcard / unlisted element is dropped by the match arm. In a generic fn a
+// parameter type may need cleanup in some instance: record it (instances
+// substitute the type and lowering skips paths whose concrete type needs none).
+bool MayNeedDrop(const Type& t) {
+  return t.needs_cleanup() || TypeMentionsParameter(t);
+}
+// DF.4a (spec 9 Linear): E0208 for a linear value that would end without a
+// move.
+void FailForeignDestructure(const Program& program, Source& s, const Type& type,
+                            std::string_view what, Span span) {
+  diagnostic_rules::fail(
+      s, diagnostic_rules::linear_foreign, span,
+      std::string(what) + LinearConsumeHint(program, type), "destructure",
+      "Use a consuming operation provided by the defining module.");
+}
+void FailUnconsumed(const Program& program, Source& s, const Type& type,
+                    std::string_view what, Span span, const Expr* value,
+                    const char* operation) {
+  std::string message(what);
+  message += LinearConsumeHint(program, type);
+  if (value) {
+    diagnostic_rules::fail(
+        s, diagnostic_rules::linear_unused, span, std::move(message), operation,
+        "Pass the value to a consumer or return it to the caller.", {},
+        {{"expression", value->span,
+          "this expression produces a linear value"}});
+  }
+  diagnostic_rules::fail(s, diagnostic_rules::linear_pattern, span,
+                         std::move(message), operation,
+                         "Bind the linear value and consume it in the arm.");
+}
+
+}  // namespace crux
