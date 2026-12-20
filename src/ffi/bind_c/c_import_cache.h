@@ -1,13 +1,13 @@
 #ifndef AGNI_SRC_FFI_BIND_C_C_IMPORT_CACHE_H_
 #define AGNI_SRC_FFI_BIND_C_C_IMPORT_CACHE_H_
 
-#include "ffi/bind_c/manifest.h"
-
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "ffi/bind_c/manifest.h"
 
 namespace crux::bind_c {
 

@@ -1,23 +1,5 @@
 #include "ffi/bind_c/bind_c.h"
 
-#include "ffi/bind_c/c_import_cache.h"
-#include "ffi/c_interop_config.h"
-#include "ffi/bind_c/clang_fallback.h"
-#include "ffi/bind_c/libclang.h"
-#include "ffi/bind_c/manifest.h"
-#include "ffi/bind_c/overlay.h"
-#include "config.hpp"
-#include "base/hash.h"
-#include "model/declarations.h"
-#include "model/type.h"
-#include "native_tools.hpp"
-#include "platform/files.h"
-#include "source/span.h"
-#include "support/tool_name.h"
-#include "syntax/identifier.h"
-#include "target.hpp"
-#include "platform/cache_location.h"
-
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -45,6 +27,24 @@
 #include <thread>
 #include <utility>
 #include <vector>
+
+#include "base/hash.h"
+#include "config.hpp"
+#include "ffi/bind_c/c_import_cache.h"
+#include "ffi/bind_c/clang_fallback.h"
+#include "ffi/bind_c/libclang.h"
+#include "ffi/bind_c/manifest.h"
+#include "ffi/bind_c/overlay.h"
+#include "ffi/c_interop_config.h"
+#include "model/declarations.h"
+#include "model/type.h"
+#include "native_tools.hpp"
+#include "platform/cache_location.h"
+#include "platform/files.h"
+#include "source/span.h"
+#include "support/tool_name.h"
+#include "syntax/identifier.h"
+#include "target.hpp"
 
 namespace crux::bind_c {
 namespace fs = std::filesystem;

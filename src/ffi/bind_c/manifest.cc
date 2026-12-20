@@ -1,15 +1,5 @@
 #include "ffi/bind_c/manifest.h"
 
-#include "ffi/bind_c/c_import_cache.h"
-#include "ffi/c_interop_config.h"
-#include "base/hash.h"
-#include "platform/environment.h"
-#include "platform/files.h"
-#include "platform/subprocess.h"
-#include "support/tool_name.h"
-#include "target.hpp"
-#include "toml_include.hpp"
-
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -20,6 +10,16 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "base/hash.h"
+#include "ffi/bind_c/c_import_cache.h"
+#include "ffi/c_interop_config.h"
+#include "platform/environment.h"
+#include "platform/files.h"
+#include "platform/subprocess.h"
+#include "support/tool_name.h"
+#include "target.hpp"
+#include "toml_include.hpp"
 
 namespace crux::bind_c {
 namespace fs = std::filesystem;

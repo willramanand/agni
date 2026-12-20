@@ -1,17 +1,17 @@
 #include "ffi/c_header.h"
 
-#include "ir/data_layout.h"
-#include "ir/record_layout.h"
-#include "source/package_spelling.h"
-#include "support/fingerprint.h"
-#include "support/tool_name.h"
-
 #include <algorithm>
 #include <map>
 #include <optional>
 #include <set>
 #include <string_view>
 #include <vector>
+
+#include "ir/data_layout.h"
+#include "ir/record_layout.h"
+#include "source/package_spelling.h"
+#include "support/fingerprint.h"
+#include "support/tool_name.h"
 
 namespace crux {
 namespace {

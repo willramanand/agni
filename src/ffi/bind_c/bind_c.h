@@ -3,13 +3,13 @@
 #ifndef AGNI_SRC_FFI_BIND_C_BIND_C_H_
 #define AGNI_SRC_FFI_BIND_C_BIND_C_H_
 
-#include "ffi/bind_c/c_import_cache.h"
-
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "ffi/bind_c/c_import_cache.h"
 
 namespace crux::bind_c {
 // Resolved cache request metadata for `--cimport --cache-dir ...` arguments (no

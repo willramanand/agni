@@ -1,13 +1,13 @@
 #include "ffi/bind_c/libclang.h"
 
+#include <filesystem>
+#include <string>
+
 #include "config.hpp"
 #include "model/function.h"
 #include "native_tools.hpp"
-#include "platform/tool_state.h"
 #include "platform/environment.h"
-
-#include <filesystem>
-#include <string>
+#include "platform/tool_state.h"
 
 namespace crux::bind_c {
 namespace {

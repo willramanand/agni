@@ -1,8 +1,5 @@
 #include "ffi/bind_c/overlay.h"
 
-#include "platform/files.h"
-#include "toml_include.hpp"
-
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -10,6 +7,9 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+
+#include "platform/files.h"
+#include "toml_include.hpp"
 
 namespace crux::bind_c {
 namespace {

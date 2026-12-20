@@ -1,18 +1,6 @@
 #ifndef AGNI_SRC_FFI_BIND_C_CLANG_FALLBACK_H_
 #define AGNI_SRC_FFI_BIND_C_CLANG_FALLBACK_H_
 
-#include "ffi/c_interop_config.h"
-#include "ffi/bind_c/manifest.h"
-#include "base/hash.h"
-#include "protocol/json.h"
-#include "model/type.h"
-#include "native_tools.hpp"
-#include "platform/files.h"
-#include "platform/subprocess.h"
-#include "support/tool_name.h"
-#include "syntax/identifier.h"
-#include "target.hpp"
-
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -30,6 +18,18 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "base/hash.h"
+#include "ffi/bind_c/manifest.h"
+#include "ffi/c_interop_config.h"
+#include "model/type.h"
+#include "native_tools.hpp"
+#include "platform/files.h"
+#include "platform/subprocess.h"
+#include "protocol/json.h"
+#include "support/tool_name.h"
+#include "syntax/identifier.h"
+#include "target.hpp"
 
 namespace crux::bind_c {
 namespace fallback_detail {
