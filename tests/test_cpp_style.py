@@ -127,7 +127,8 @@ class Style(unittest.TestCase):
         self.test.write_bytes(b'int main() { return 0; }\n')
         extra = ("src/platform/sample.cc", "tests/platform/sample_test.cc", "src/driver/sample.cc",
                  "src/integrations/veyl/sample.cc", "src/package/sample.cc", "tests/driver/sample_test.cc",
-                 "src/cli/sample.cc", "tests/cli/sample_test.cc")
+                 "src/cli/sample.cc", "tests/cli/sample_test.cc",
+                 "src/backend/llvm/sample.cc", "tests/backend/llvm/sample_test.cc")
         sources = [self.source, self.test]
         for relative in extra:
             source = self.root / relative
@@ -186,7 +187,7 @@ class Style(unittest.TestCase):
 
     def test_all_migrated_headers_are_checked(self):
         headers = ("src/platform", "tests/platform", "src/driver", "src/integrations/veyl", "src/package",
-                   "tests/driver", "src/cli", "tests/cli")
+                   "tests/driver", "src/cli", "tests/cli", "src/backend/llvm", "tests/backend/llvm")
         for i, directory in enumerate(headers):
             header = self.root / directory / "sample.h"
             header.parent.mkdir(parents=True)
@@ -210,6 +211,21 @@ class Style(unittest.TestCase):
             style.run([*TOOLS.tidy_command(), str(self.source), "--", "-std=c++20", "-I", str(self.root / "src")])
         self.source.write_bytes(b'#include "platform/fileapi.h"\n' + self.source.read_bytes())
         style.run([*TOOLS.tidy_command(), str(self.source), "--", "-std=c++20", "-I", str(self.root / "src")])
+
+    def test_only_imported_llvm_symbols_keep_c_spelling(self):
+        def check(table, body):
+            source = ('#define AGNI_LLVM_FN(name) void (*name)() = nullptr;\n'
+                      'namespace crux { struct ' + table + ' { ' + body + ' }; }\n')
+            self.source.write_bytes(source.encode())
+            style.run([*TOOLS.tidy_command(), str(self.source), "--", "-std=c++20"])
+
+        check("LlvmApi", "AGNI_LLVM_FN(LLVMGetVersion)")
+        for table, field in (("LlvmApi", "int LLVMManual;"),
+                             ("LlvmApi", "AGNI_LLVM_FN(LocalMethod)"),
+                             ("AnotherApi", "AGNI_LLVM_FN(LLVMGetVersion)")):
+            with self.subTest(table=table, field=field):
+                with self.assertRaisesRegex(RuntimeError, "custom-agni-struct-field"):
+                    check(table, field)
 
     def test_naming_and_google_checks(self):
         self.source.write_bytes(GOOD.encode())

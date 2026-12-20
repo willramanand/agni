@@ -22,7 +22,8 @@
 
 // R10.3: vendored third_party/llvm/MANIFEST omits llvm-c/BitWriter.h, while
 // LLVM-C.lib / libLLVM-23.so already export LLVMWriteBitcodeToMemoryBuffer.
-extern "C" LLVMMemoryBufferRef LLVMWriteBitcodeToMemoryBuffer(LLVMModuleRef M);
+extern "C" LLVMMemoryBufferRef LLVMWriteBitcodeToMemoryBuffer(
+    LLVMModuleRef module);
 
 namespace crux {
 struct LlvmApi {

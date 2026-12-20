@@ -8,7 +8,7 @@ Checks: >-
   google-build-using-namespace,
   misc-include-cleaner
 WarningsAsErrors: '*'
-HeaderFilterRegex: '(^|[/\\])((src|tests)[/\\](base|platform|driver|cli)|src[/\\](package|integrations[/\\]veyl))[/\\]'
+HeaderFilterRegex: '(^|[/\\])((src|tests)[/\\](base|platform|driver|cli|backend[/\\]llvm)|src[/\\](package|integrations[/\\]veyl))[/\\]'
 CheckOptions:
   # Windows SDK 10 public headers provide these symbols through implementation
   # headers. LLVM 23 suggests including the implementation headers directly.
@@ -45,7 +45,8 @@ CustomChecks:
         Message: 'use lower_case_ for class fields'
         Level: Warning
   - Name: agni-struct-field
-    Query: 'match fieldDecl(unless(isExpansionInSystemHeader()), hasParent(cxxRecordDecl(isStruct())), unless(matchesName("(^|::)[a-z][a-z0-9]*(_[a-z0-9]+)*$"))).bind("field")'
+    # The binding table uses each imported C symbol verbatim as its field.
+    Query: 'match fieldDecl(unless(isExpansionInSystemHeader()), hasParent(cxxRecordDecl(isStruct())), unless(allOf(hasParent(cxxRecordDecl(hasName("crux::LlvmApi"))), anyOf(isExpandedFromMacro("AGNI_LLVM_FN"), isExpandedFromMacro("AGNI_LLVM_INIT")), matchesName("::LLVM[A-Za-z0-9_]+$"))), unless(matchesName("(^|::)[a-z][a-z0-9]*(_[a-z0-9]+)*$"))).bind("field")'
     Diagnostic:
       - BindName: field
         Message: 'use lower_case for struct fields'

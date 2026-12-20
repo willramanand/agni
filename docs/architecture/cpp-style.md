@@ -5,10 +5,16 @@
 Use the [Google C++ Style Guide](https://google.github.io/styleguide/cppguide.html)
 as reviewed on 2026-12-19 for first-party host C++ and its tests. The gate
 covers `src/base/`, `tests/base/`, `src/platform/`, `tests/platform/`, `src/driver/`,
-`tests/driver/`, `src/cli/`, `tests/cli/`, `src/integrations/veyl/` and `src/package/`.
+`tests/driver/`, `src/cli/`, `tests/cli/`, `src/integrations/veyl/`, `src/package/`,
+`src/backend/llvm/` and `tests/backend/llvm/`.
 Other directories retain their local or root formatter until their migration.
 Vendor code, generated tables and custom
 runtime builds have separate ownership and build rules.
+
+The LLVM binding table uses one spelling for a C entry point, its address
+lookup and the corresponding function pointer. Only LLVM-prefixed fields
+expanded from the two binding macros inside the table keep C spelling.
+Handwritten fields and other records still use lower case.
 
 ## Run the gates
 
