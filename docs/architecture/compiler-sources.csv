@@ -414,3 +414,5 @@ src/main.cpp,src/driver/link_staging.h,driver,src/driver/link_staging.h,5,all,,m
 src/main.cpp,src/driver/link_staging.cc,driver,src/driver/link_staging.cc,5,all,,manage staged link outputs
 src/project_main.cpp,src/cli/program_run.cc,cli,src/cli/program_run.cc,5,all,,extract program run
 src/project_main.cpp,src/cli/program_run.h,cli,src/cli/program_run.h,5,all,,extract program run
+src/project_main.cpp,src/cli/product_publication.cc,cli,src/cli/product_publication.cc,5,all,,extract product publication
+src/project_main.cpp,src/cli/product_publication.h,cli,src/cli/product_publication.h,5,all,,extract product publication

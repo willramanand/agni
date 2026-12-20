@@ -6,6 +6,7 @@
 #include "build_id.hpp"
 #include "c_source.hpp"
 #include "cli/clean_command.h"
+#include "cli/product_publication.h"
 #include "cli/program_run.h"
 #include "cli/compiler_inputs.h"
 #include "cli/fix_command.h"
@@ -2960,26 +2961,22 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             const auto plan_text = cp::source_plan(graph, active_features, profile_chain);
             const auto cache_root =
                 custom_cache ? custom_cache_root : (root / root_state_dir / "compiler");
-            auto guard_metadata = [&](const fs::path& written, const char* what) {
-                for (const auto& [id, package] : graph.packages) {
-                    (void)id;
-                    if (crux::SamePath(written, package.root / "agni.toml") ||
-                        crux::SamePath(written, package.root / "agni.lock") ||
-                        crux::SamePath(written, package.root / "crux.toml") ||
-                        crux::SamePath(written, package.root / "crux.lock")) {
-                        throw cp::Error("PKG0003",
-                                        std::string(what) +
-                                            " must not overwrite package metadata or a linked "
-                                            "alias of it");
-                    }
-                }
+            const bool copy_product = executable_command && !checking && !fuzz && !is_unit_tests &&
+                                      !is_bench_build && !skip_run && !effective_copy_to.empty();
+            const ProductPublication publication{
+                .graph = graph,
+                .root = root,
+                .copy_to = copy_product ? effective_copy_to : fs::path{},
+                .integration = ui && !checking ? &*ui : nullptr,
+                .verbose = options.verbose && !report.json,
+                .verbose_mu = verbose_mu,
             };
             fs::path report_path;
             // Parallel `tests/*.agni` runs share `compile_into`; never pass a shared timings path
             // across `agni test` workers.
             if (!options.build.timings.empty() && report.command != "test") {
                 report_path = fs::absolute(options.build.timings);
-                guard_metadata(report_path, "timings report");
+                publication.GuardMetadata(report_path, "timings report");
             }
             // RF2.a2: the root's `[lib]` kind on `agni build` (never the test/bench runners).
             const std::string library_kind =
@@ -2995,7 +2992,7 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             std::string header;
             if (!library_kind.empty() && !entry.lib_header.empty()) {
                 header = fs::absolute(entry.lib_header).lexically_normal().string();
-                guard_metadata(header, "C header");
+                publication.GuardMetadata(header, "C header");
             }
             if (!checking) {
                 if (destination.empty() && !library_kind.empty()) {
@@ -3026,29 +3023,12 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 if (!inside.empty() && (*inside.begin() == ".agni" || *inside.begin() == ".crux")) {
                     crux::RequireNoLinks(root, inside.parent_path(), "build output directory");
                 }
-                guard_metadata(destination, "output");
+                publication.GuardMetadata(destination, "output");
                 if (!destination.parent_path().empty()) {
                     fs::create_directories(destination.parent_path());
                 }
             }
-            const bool copy_product = executable_command && !checking && !fuzz && !is_unit_tests &&
-                                      !is_bench_build && !skip_run && !effective_copy_to.empty();
-            const auto ui_copy_to = copy_product ? effective_copy_to : fs::path{};
-            if (ui && !checking) {
-                if (copy_product) {
-                    const auto inside_copy = effective_copy_to.lexically_relative(root);
-                    if (!inside_copy.empty() &&
-                        (*inside_copy.begin() == ".agni" || *inside_copy.begin() == ".crux")) {
-                        crux::RequireNoLinks(root, inside_copy, "copy_to directory");
-                    }
-                    guard_metadata(effective_copy_to / destination.filename(), "copy output");
-                    if (fs::exists(effective_copy_to) && !fs::is_directory(effective_copy_to)) {
-                        throw cp::Error("PKG0002", "cannot create copy_to directory: " +
-                                                       effective_copy_to.string());
-                    }
-                }
-                ui->Preflight(destination, ui_copy_to);
-            }
+            publication.Preflight(destination);
             // H1.3a: the flag wins, else the root package's profile, else the profile default:
             // dev = full, release = none (D79, flipped at H1.4 once the budgets held: D298).
             const auto& profiles = report.graph->packages.at(report.graph->entry);
@@ -3514,173 +3494,13 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 out.exit_code = out.compiler->exit_code;
                 return out.exit_code;
             }
-            if (ui && !checking && !copy_product) {
-                ui->Deploy(destination, ui_copy_to, out.copied_artifacts);
-            }
+            publication.Publish(destination, header,
+                                {entry.entry, cache_root, opt, sanitize_key, effective_lto,
+                                 effective_dev_shared_deps},
+                                out.copied_artifacts);
             if (is_unit_tests || is_bench_build || skip_run) {
                 out.exit_code = 0;
                 return 0; // L3 / G1b / test-bundle: caller drives the binary
-            }
-            if (copy_product) {
-                const auto inside_copy = effective_copy_to.lexically_relative(root);
-                if (!inside_copy.empty() &&
-                    (*inside_copy.begin() == ".agni" || *inside_copy.begin() == ".crux")) {
-                    crux::RequireNoLinks(root, inside_copy, "copy_to directory");
-                }
-                std::error_code dir_ec;
-                fs::create_directories(effective_copy_to, dir_ec);
-                if (dir_ec || !fs::is_directory(effective_copy_to, dir_ec)) {
-                    throw cp::Error("PKG0002", "cannot create copy_to directory: " +
-                                                   effective_copy_to.string());
-                }
-                const auto copy_artifact = [&](const fs::path& src, const char* what) {
-                    std::error_code src_ec;
-                    if (src.empty() || !fs::is_regular_file(src, src_ec) || src_ec) {
-                        return;
-                    }
-                    const fs::path dst_file =
-                        (effective_copy_to / src.filename()).lexically_normal();
-                    if (crux::SamePath(src, dst_file)) {
-                        return;
-                    }
-                    guard_metadata(dst_file, what);
-                    const fs::path staged =
-                        effective_copy_to /
-                        ("." + dst_file.filename().string() + (".agni-copy.tmp"));
-                    std::error_code copy_ec;
-                    fs::copy_file(src, staged, fs::copy_options::overwrite_existing, copy_ec);
-                    if (copy_ec) {
-                        std::error_code ignored;
-                        fs::remove(staged, ignored);
-                        throw cp::Error("PKG0002", "cannot copy " + src.string() + " to " +
-                                                       dst_file.string() + ": " +
-                                                       copy_ec.message());
-                    }
-                    crux::PublishFile(staged, dst_file);
-                    out.copied_artifacts.push_back(dst_file.string());
-                    if (options.verbose && !report.json) {
-                        const std::lock_guard<std::mutex> lock(verbose_mu);
-                        const crux::progress::Hold quiet_progress;
-                        std::cerr << '[' << crux::tool_name << "] copied " << dst_file.string()
-                                  << '\n';
-                    }
-                };
-                out.copied_artifacts.clear();
-                // Validate and stage any dev-shared-deps runtime BEFORE publishing `destination`
-                // so a failed check never leaves an orphan EXE without its DLL, and verify the
-                // digest on the staged temp file to close any check-then-use TOCTOU window.
-                struct StagedDevDepsCopy {
-                    fs::path staged;
-                    fs::path dst_file;
-                };
-                std::optional<StagedDevDepsCopy> staged_dev_deps;
-                if (effective_dev_shared_deps) {
-                    const fs::path slot =
-                        crux::cache_slot(fs::absolute(entry.entry).lexically_normal().string(),
-                                         fs::absolute(destination).lexically_normal(),
-                                         crux::opt_option(opt), false, sanitize_key, effective_lto);
-                    const fs::path slot_dir = cache_root / slot;
-                    crux::RequireNoLinks(slot_dir, fs::path("dev-deps-sidecar"),
-                                         "dev-deps sidecar");
-                    const auto sc = crux::ReadBounded(slot_dir / "dev-deps-sidecar", 512);
-                    if (sc.status != crux::BoundedRead::kOk) {
-                        throw cp::Error(
-                            "PKG0002", "cannot copy dev-shared-deps runtime: missing or unreadable "
-                                       "dev-deps-sidecar");
-                    }
-                    const auto secret = crux::cache_secret();
-                    const auto parsed = crux::parse_dev_deps_sidecar(secret, sc.text);
-                    if (!parsed) {
-                        throw cp::Error("PKG0002",
-                                        "cannot copy dev-shared-deps runtime: invalid or tampered "
-                                        "dev-deps-sidecar");
-                    }
-                    if (parsed->has_runtime) {
-                        const fs::path rt_src = destination.parent_path() / parsed->filename;
-                        crux::RequireNoLinks(destination.parent_path(), fs::path(parsed->filename),
-                                             "dev-shared-deps runtime");
-                        std::error_code src_ec;
-                        if (!fs::is_regular_file(rt_src, src_ec) || src_ec) {
-                            throw cp::Error(
-                                "PKG0002",
-                                "cannot copy dev-shared-deps runtime: missing adjacent runtime "
-                                "library '" +
-                                    parsed->filename + "'");
-                        }
-                        const fs::path rt_dst =
-                            (effective_copy_to / rt_src.filename()).lexically_normal();
-                        if (!crux::SamePath(rt_src, rt_dst)) {
-                            guard_metadata(rt_dst, "copy dev-shared-deps runtime");
-                            const fs::path rt_staged =
-                                effective_copy_to /
-                                ("." + rt_dst.filename().string() + (".agni-copy.tmp"));
-                            std::error_code copy_ec;
-                            fs::copy_file(rt_src, rt_staged, fs::copy_options::overwrite_existing,
-                                          copy_ec);
-                            if (copy_ec) {
-                                std::error_code ignored;
-                                fs::remove(rt_staged, ignored);
-                                throw cp::Error("PKG0002", "cannot copy " + rt_src.string() +
-                                                               " to " + rt_dst.string() + ": " +
-                                                               copy_ec.message());
-                            }
-                            if (!crux::matches_dev_runtime(secret, rt_staged, parsed->digest)) {
-                                std::error_code ignored;
-                                fs::remove(rt_staged, ignored);
-                                throw cp::Error(
-                                    "PKG0002",
-                                    "cannot copy dev-shared-deps runtime: adjacent runtime "
-                                    "library '" +
-                                        parsed->filename + "' failed integrity verification");
-                            }
-                            staged_dev_deps = StagedDevDepsCopy{rt_staged, rt_dst};
-                        } else {
-                            if (!crux::matches_dev_runtime(secret, rt_src, parsed->digest)) {
-                                throw cp::Error(
-                                    "PKG0002",
-                                    "cannot copy dev-shared-deps runtime: adjacent runtime "
-                                    "library '" +
-                                        parsed->filename + "' failed integrity verification");
-                            }
-                        }
-                    }
-                }
-                try {
-                    if (ui) {
-                        ui->Deploy(destination, ui_copy_to, out.copied_artifacts);
-                    }
-                    copy_artifact(destination, "copy output");
-                    if (!header.empty()) {
-                        copy_artifact(fs::path(header), "copy C header");
-                    }
-                    const auto ext = destination.extension();
-                    if (ext == ".dll") {
-                        auto implib = destination;
-                        implib.replace_extension(".lib");
-                        copy_artifact(implib, "copy import library");
-                    }
-                    if (ext == ".exe" || ext == ".dll") {
-                        auto pdb = destination;
-                        pdb.replace_extension(".pdb");
-                        copy_artifact(pdb, "copy PDB");
-                    }
-                    if (staged_dev_deps) {
-                        crux::PublishFile(staged_dev_deps->staged, staged_dev_deps->dst_file);
-                        out.copied_artifacts.push_back(staged_dev_deps->dst_file.string());
-                        if (options.verbose && !report.json) {
-                            const std::lock_guard<std::mutex> lock(verbose_mu);
-                            const crux::progress::Hold quiet_progress;
-                            std::cerr << '[' << crux::tool_name << "] copied "
-                                      << staged_dev_deps->dst_file.string() << '\n';
-                        }
-                    }
-                } catch (...) {
-                    if (staged_dev_deps) {
-                        std::error_code ignored;
-                        fs::remove(staged_dev_deps->staged, ignored);
-                    }
-                    throw;
-                }
             }
             const ProgramRun run{report.command, report.json, destination, options.program_arguments,
                                  root, fuzz_directory};
