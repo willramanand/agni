@@ -148,7 +148,7 @@ target_include_directories(crux-utf8-probe PRIVATE src)
 target_compile_options(crux-utf8-probe PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME utf8-oracle COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_utf8.py" "$<TARGET_FILE:crux-utf8-probe>" "${CMAKE_CURRENT_BINARY_DIR}/test-utf8-work")
 # S1 slice 1 (history.md#crux-fmt-s1): Agni formatter lexer (tools/fmt-cx) vs the C++ token stream.
-add_executable(crux-lex-probe tests/syntax/lex_probe.cc)
+add_executable(crux-lex-probe tests/syntax/lex_probe_test.cc)
 target_link_libraries(crux-lex-probe PRIVATE crux_frontend)
 target_compile_options(crux-lex-probe PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME fmt-cx-lexer COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fmt_cx.py" "$<TARGET_FILE:agni>" "$<TARGET_FILE:crux-lex-probe>" "${CMAKE_CURRENT_BINARY_DIR}/test-fmt-cx-work")
