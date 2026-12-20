@@ -3,21 +3,19 @@
 #include "bind_c/c_interop_config.hpp"
 #include "bind_c/manifest.hpp"
 #include "borrow/check.h"
-#include "build_id.hpp"
 #include "c_source.hpp"
 #include "cli/clean_command.h"
-#include "cli/compiler_transport.h"
-#include "cli/product_publication.h"
-#include "cli/program_run.h"
 #include "cli/compiler_inputs.h"
+#include "cli/compiler_transport.h"
 #include "cli/fix_command.h"
+#include "cli/program_run.h"
+#include "cli/project_build.h"
 #include "cli/project_options.h"
 #include "cli/project_report.h"
 #include "cli/project_request.h"
 #include "cli/relay.h"
 #include "cli_help.hpp"
 #include "codegen/pool.hpp"
-#include "compiler_identity.hpp"
 #include "config.hpp"
 #include "daemon.hpp"
 #include "diagnostic_render.hpp"
@@ -72,11 +70,6 @@
 namespace cp = crux::project;
 namespace fs = std::filesystem;
 namespace {
-#ifdef _WIN32
-constexpr const char* executable_suffix = ".exe";
-#else
-constexpr const char* executable_suffix = "";
-#endif
 // R6a.9e slice 3 (D791): the agni.lock row of one generated (or vendored) output: its bind-c
 // manifest (untrusted, bounded reader) names every header opened; only inputs under the package
 // root count toward `headers` (SDK / system roots differ per machine), `output` = BLAKE3 of the
@@ -1565,7 +1558,7 @@ int run_unit_tests(crux::cli::ProjectReport& report, Compile& compile, bool& uni
                    bool release, const UnitTestOptions& opts) {
     const auto& entry = report.graph->packages.at(report.graph->entry);
     const auto binary = build_root / (release ? "release" : "dev") / "tests" /
-                        (entry.name + "-tests" + executable_suffix);
+                        (entry.name + "-tests" + crux::cli::kExecutableSuffix);
     unit_tests = true;
     const int built = compile(*report.graph, binary);
     unit_tests = false;
@@ -2022,7 +2015,7 @@ int run_benchmarks(crux::cli::ProjectReport& report, Compile& compile, bool& ben
                    const fs::path& ab_path, const std::optional<double>& max_ratio) {
     const auto& entry = report.graph->packages.at(report.graph->entry);
     const auto binary = build_root / (release ? "release" : "dev") / "bench" /
-                        (entry.name + "-bench" + executable_suffix);
+                        (entry.name + "-bench" + crux::cli::kExecutableSuffix);
     bench_build = true;
     const int built = compile(*report.graph, binary);
     bench_build = false;
@@ -2167,99 +2160,6 @@ int run_benchmarks(crux::cli::ProjectReport& report, Compile& compile, bool& ben
     }
     report.Emit(0);
     return 0;
-}
-// D70: run the compiler cache check in the project driver (src/noop.hpp).
-// A hit returns the same report without starting a compiler request.
-// The compiler handles misses and undecided cases. Test-only:
-// AGNI_INTERNAL_NOOP=spawn always spawns (the parity tests compare both decisions).
-struct InProcessHit {
-    crux::ProcessOutput output;
-    fs::path executable;
-};
-std::optional<InProcessHit> noop_in_process(
-    const fs::path& compiler, const std::string& plan_text, const fs::path& entry_source,
-    const fs::path& cache_root, const fs::path& destination, const fs::path& timings_path,
-    const std::string& option, const std::string& debug, const std::string& sanitize,
-    const std::string& jobs, const std::string& borrow_scale, const crux::TargetDescription& target,
-    bool json, crux::DiagnosticVersion version, const std::string& library,
-    const std::string& header, const std::vector<std::string>& link_archives, bool link_cpp,
-    const std::string& lto, const std::string& backend_key, bool dev_shared_deps,
-    bool& checked_miss, bool explain_cache, std::string& explain_text,
-    std::chrono::steady_clock::time_point driver_start) {
-    checked_miss = false;
-    explain_text.clear();
-    try {
-        if (crux::EnvironmentValue("AGNI_INTERNAL_NOOP") == std::optional<std::string>("spawn")) {
-            return std::nullopt;
-        }
-        crux::NoopRequest request;
-        request.toolchain = crux::noop_toolchain(compiler, CRUX_BUILD_ID);
-        // As the compiler derives them from `build <entry> --source-plan P --cache-root C -o D`.
-        request.source_path = fs::absolute(entry_source).lexically_normal().string();
-        request.module_root = fs::path(request.source_path).parent_path();
-        request.requested_output = fs::absolute(destination).lexically_normal();
-        request.cache_root = cache_root;
-        request.timings_path = timings_path;
-        crux::Source diagnostics{"<source plan>", "", {}};
-        const auto plan = crux::read_source_plan(diagnostics, "inputs.toml", &plan_text);
-        request.source_plan = plan.get();
-        request.target = &target;
-        request.option = option;
-        request.debug = debug;
-        request.sanitize = sanitize;
-        request.library = library;
-        request.header = header;
-        request.link_archives = link_archives;
-        request.link_cpp = link_cpp;
-        request.lto = lto;
-        request.backend = backend_key;
-        request.dev_shared_deps = dev_shared_deps;
-        request.jobs = jobs.empty() ? 0 : crux::parse_count(jobs).value_or(0);
-        if (!borrow_scale.empty()) {
-            const auto scale = crux::parse_count(borrow_scale);
-            if (!scale) {
-                return std::nullopt;
-            }
-            request.borrow_work_scale = *scale;
-        }
-        if (!crux::noop_allowed(request)) {
-            return std::nullopt;
-        }
-        crux::Timings timings;
-        timings.origin = driver_start; // P2 a0: a hit's total_ms covers the driver too
-        std::optional<crux::Digest> secret;
-        std::optional<crux::BoundedRead> entry_read;
-        const auto hit = crux::check_noop(request, timings, secret, entry_read,
-                                          explain_cache ? &explain_text : nullptr);
-        if (!hit) {
-            checked_miss = true;
-            return std::nullopt;
-        }
-        if (!timings_path.empty()) {
-            crux::WriteWholeFile(timings_path, timings.json(crux::llvm_library_mapped()));
-        }
-        auto [out, err] = crux::noop_hit_report(request, json, target.name, hit->output, version);
-        if (explain_cache && !explain_text.empty()) {
-            err += explain_text;
-        }
-#ifdef _WIN32
-        // The compiler writes its report through text-mode stdout / stderr: captured, lines end
-        // CRLF.
-        for (auto* text : {&out, &err}) {
-            std::string translated;
-            for (char c : *text) {
-                if (c == '\n') {
-                    translated += '\r';
-                }
-                translated += c;
-            }
-            *text = std::move(translated);
-        }
-#endif
-        return InProcessHit{{0, std::move(out), std::move(err)}, hit->output};
-    } catch (...) {
-        return std::nullopt;
-    }
 }
 } // namespace
 int crux::cli::RunProject(const ProjectRequest& invocation) {
@@ -2944,7 +2844,6 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
         // L3 (D639): set while compile() builds or checks the `--test` or `--bench` binary.
         bool unit_tests = options.check.check_tests;
         bool bench_build = false;
-        const auto root_state_dir = std::string(".agni");
         std::mutex verbose_mu;
         const CompilerTransport transport{
             .compiler = compiler,
@@ -2956,473 +2855,35 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
             .explain_cache = options.build.explain_cache,
             .verbose_mu = verbose_mu,
         };
-        auto compile_into = [&](const cp::Graph& graph, fs::path destination,
-                                const cp::FeatureSets& active_features, bool is_unit_tests,
-                                bool is_bench_build, bool suppress_tty_progress, CompileResult& out,
-                                uint32_t daemon_pool_slot = 0, bool skip_run = false) {
-            out = CompileResult{};
-            const bool checking = check_or_lint || library_build;
-            const auto& entry = graph.packages.at(graph.entry);
-            if (!custom_cache) {
-                crux::RequireNoLinks(root, fs::path(root_state_dir) / "compiler",
-                                     "cache directory");
-            }
-            const auto plan_text = cp::source_plan(graph, active_features, profile_chain);
-            const auto cache_root =
-                custom_cache ? custom_cache_root : (root / root_state_dir / "compiler");
-            const bool copy_product = executable_command && !checking && !fuzz && !is_unit_tests &&
-                                      !is_bench_build && !skip_run && !effective_copy_to.empty();
-            const ProductPublication publication{
-                .graph = graph,
-                .root = root,
-                .copy_to = copy_product ? effective_copy_to : fs::path{},
-                .integration = ui && !checking ? &*ui : nullptr,
-                .verbose = options.verbose && !report.json,
-                .verbose_mu = verbose_mu,
-            };
-            fs::path report_path;
-            // Parallel `tests/*.agni` runs share `compile_into`; never pass a shared timings path
-            // across `agni test` workers.
-            if (!options.build.timings.empty() && report.command != "test") {
-                report_path = fs::absolute(options.build.timings);
-                publication.GuardMetadata(report_path, "timings report");
-            }
-            // RF2.a2: the root's `[lib]` kind on `agni build` (never the test/bench runners).
-            const std::string library_kind =
-                report.command == "build" && !is_unit_tests && !is_bench_build ? entry.lib_kind
-                                                                               : std::string();
-            if (library_kind == "reloadable" && options.build.release) {
-                throw cp::Error("PKG0001",
-                                "[lib] kind = \"reloadable\" is dev-only and cannot be built "
-                                "with --release");
-            }
-            const bool windows_target = std::string_view(selected->os) == "windows";
-            // RF2.b1: `[lib] header` (inside the package, project.cpp) -> `--emit-header`.
-            std::string header;
-            if (!library_kind.empty() && !entry.lib_header.empty()) {
-                header = fs::absolute(entry.lib_header).lexically_normal().string();
-                publication.GuardMetadata(header, "C header");
-            }
-            if (!checking) {
-                if (destination.empty() && !library_kind.empty()) {
-                    const auto& stem = entry.lib_name.empty() ? entry.name : entry.lib_name;
-                    const bool shared = library_kind == "shared" || library_kind == "reloadable";
-                    destination =
-                        effective_build_root /
-                        (profile_chain.empty() ? (options.build.release ? "release" : "dev")
-                                               : profile_chain.front()) /
-                        ((windows_target ? "" : "lib") + stem +
-                         (windows_target ? (shared ? ".dll" : ".lib") : (shared ? ".so" : ".a")));
-                } else if (destination.empty() && fuzz) {
-                    destination = effective_build_root /
-                                  (options.build.release ? "fuzz-release" : "fuzz-dev") /
-                                  (fuzz_directory + executable_suffix);
-                } else if (destination.empty()) {
-                    // H5.3a slice 2: a custom profile builds into its own directory.
-                    destination =
-                        effective_build_root /
-                        (profile_chain.empty() ? (options.build.release ? "release" : "dev")
-                                               : profile_chain.front()) /
-                        (entry.name + executable_suffix);
-                }
-                destination = fs::absolute(destination).lexically_normal();
-                // Default (and test) products under state dir: refuse a planted link there before
-                // compiler creates, locks or replaces anything through it.
-                const auto inside = destination.lexically_relative(root);
-                if (!inside.empty() && (*inside.begin() == ".agni" || *inside.begin() == ".crux")) {
-                    crux::RequireNoLinks(root, inside.parent_path(), "build output directory");
-                }
-                publication.GuardMetadata(destination, "output");
-                if (!destination.parent_path().empty()) {
-                    fs::create_directories(destination.parent_path());
-                }
-            }
-            publication.Preflight(destination);
-            // H1.3a: the flag wins, else the root package's profile, else the profile default:
-            // dev = full, release = none (D79, flipped at H1.4 once the budgets held: D298).
-            const auto& profiles = report.graph->packages.at(report.graph->entry);
-            const auto& manifest_debug =
-                options.build.release ? profiles.debug_release : profiles.debug_dev;
-            const std::string debug_level = !options.build.debug.empty() ? options.build.debug
-                                            : !manifest_debug.empty()    ? manifest_debug
-                                            : options.build.release      ? "none"
-                                            : report.command == "test"   ? "lines"
-                                                                         : "full";
-            // P2 a6 (D-P2.35): the same order for the optimization level: flag, else the
-            // profile's opt-level, else dev 0 / release 2. The default forwards nothing (the
-            // compiler command line stays as before a6); `check` never forwards it.
-            const int manifest_opt =
-                options.build.release ? profiles.opt_level_release : profiles.opt_level_dev;
-            const int default_opt = options.build.release ? 2 : 0;
-            const int opt = !options.build.opt_level.empty() ? options.build.opt_level[0] - '0'
-                            : manifest_opt >= 0              ? manifest_opt
-                                                             : default_opt;
-            const auto& manifest_lto =
-                options.build.release ? profiles.lto_release : profiles.lto_dev;
-            const std::string lto_mode = !options.build.lto.empty() ? options.build.lto
-                                         : !manifest_lto.empty()    ? manifest_lto
-                                                                    : "off";
-            if (!checking && lto_mode == "thin" && !report.json && !options.quiet) {
-                const std::lock_guard<std::mutex> lock(verbose_mu);
-                const crux::progress::Hold quiet_progress;
-                std::cerr << "warning: lto \"thin\" runs full LTO (alias for \"full\" until true "
-                             "ThinLTO ships)\n";
-            }
-            const std::string effective_lto =
-                ((lto_mode == "full" || lto_mode == "thin") && opt >= 1) ? "full" : std::string();
-            // H1.5 slice 5c: the same order for the sanitizer set; default off. `check` never
-            // forwards it (agni check: E0005), like a manifest debug level (D505).
-            const auto& manifest_sanitize =
-                options.build.release ? profiles.sanitize_release : profiles.sanitize_dev;
-            std::string sanitize_set =
-                !options.build.sanitize.empty() ? options.build.sanitize : manifest_sanitize;
-            if (sanitize_set == "none" || checking) {
-                sanitize_set.clear();
-            }
-            // Slice 5e (D518): `agni fuzz` = flag, else a fuzzer profile set, else
-            // address,fuzzer; a profile fuzzer set never reaches build / run / test.
-            const bool fuzzer_set = sanitize_set.find("fuzzer") != std::string::npos;
-            if (fuzz && !fuzzer_set) {
-                sanitize_set = "address,fuzzer";
-            } else if (!fuzz && fuzzer_set) {
-                throw cp::Error("PKG0001", "fuzzer sanitizer sets build only through `" +
-                                               std::string(crux::tool_name) + " fuzz MODULE::FN`");
-            }
-            // The key the compiler derives for a fuzzer build (D516), for the in-process no-op
-            // check.
-            std::string sanitize_key =
-                fuzz ? sanitize_set + " target=" + fuzz_target : sanitize_set;
-            std::vector<std::string> test_modules;
-            if (is_unit_tests || is_bench_build) {
-                const std::string tag = is_bench_build ? "bench" : "test";
-                sanitize_key += sanitize_key.empty() ? tag : " " + tag;
-                // Modules nothing imports still run their tests/benches: the compiler loads each as
-                // well.
-                test_modules = crux::cli::TestModuleNames(entry);
-                if (!test_modules.empty()) {
-                    std::string joined;
-                    for (const auto& name : test_modules) {
-                        joined += name + '\n';
-                    }
-                    sanitize_key += ":" + crux::fingerprint(joined).substr(0, 16);
-                }
-            }
-            // R6a.8 (D988): every package's `[target.<selected>] libraries`, each name once, go
-            // to the compiler as `--link-lib=`; the list keys objects, no-op manifest and link (as
-            // the compiler keys it), so editing it rebuilds. `check` links nothing. CI.2:
-            // project_links (resolved once below the graph, before any compiler process) splits
-            // them into system names and confined project library files.
-            std::vector<std::string> link_libraries;
-            if (!checking) {
-                link_libraries = project_links.system;
-                for (const auto& library : cs_build.link_libraries) {
-                    if (std::find(link_libraries.begin(), link_libraries.end(), library) ==
-                        link_libraries.end()) {
-                        link_libraries.push_back(library);
-                    }
-                }
-                for (const auto& library : interop_build.link_libraries) {
-                    if (std::find(link_libraries.begin(), link_libraries.end(), library) ==
-                        link_libraries.end()) {
-                        link_libraries.push_back(library);
-                    }
-                }
-                if (link_libraries.size() > crux::max_link_libraries) {
-                    throw cp::Error("PKG0001", "the package graph names more than " +
-                                                   std::to_string(crux::max_link_libraries) +
-                                                   " libraries for target " + selected->name);
-                }
-                if (const auto key = crux::link_libraries_key(link_libraries); !key.empty()) {
-                    sanitize_key += (sanitize_key.empty() ? "" : " ") + key;
-                }
-            }
-            std::vector<std::string> link_archives;
-            if (!checking) {
-                for (const auto& archive : cs_build.archives) {
-                    link_archives.push_back(archive.string());
-                }
-                // CI.2 (D-CI2-1): a project library goes on the link line as its canonical
-                // path, the file resolve_link_inputs confined and digested; the compiler keys its
-                // bytes (link identity + no-op manifest), so a rebuilt library relinks.
-                for (const auto& library : project_links.files) {
-                    link_archives.push_back(library.file.string());
-                }
-                for (const auto& archive : interop_build.link_archives) {
-                    const std::string s = archive.string();
-                    if (std::find(link_archives.begin(), link_archives.end(), s) ==
-                        link_archives.end()) {
-                        link_archives.push_back(s);
-                    }
-                }
-                if (link_archives.size() > crux::max_link_archives) {
-                    throw cp::Error("PKG0001",
-                                    "more than " + std::to_string(crux::max_link_archives) +
-                                        " [c-source] archives and project libraries to link");
-                }
-                if (cs_build.used_cpp) {
-                    sanitize_key += (sanitize_key.empty() ? "" : " ") + std::string("cpp=1");
-                }
-            }
-            // H5.2 (D-H5.3): the root package's `[target.<selected>] cpu` / `features` only.
-            std::string cpu;
-            std::vector<std::string> target_features;
-            for (const auto& [id, package] : report.graph->packages) {
-                const bool root_pkg = id == report.graph->entry;
-                if (!root_pkg && (!package.cpus.empty() || !package.target_features.empty())) {
-                    throw cp::Error("PKG0001", "[target.*] cpu / features are root package only; "
-                                               "dependency " +
-                                                   package.name + " sets them");
-                }
-                if (const auto found = package.cpus.find(selected->name);
-                    root_pkg && found != package.cpus.end()) {
-                    cpu = found->second;
-                }
-                if (const auto found = package.target_features.find(selected->name);
-                    root_pkg && found != package.target_features.end()) {
-                    target_features = found->second;
-                }
-            }
-            // H5.2: the driver and compiler share CPU and feature keys (H5.3a slice 2:
-            // profiles + features travel in the plan, keyed per unit by condition_inputs).
-            if (const auto key = crux::target_config_key(crux::build_config(
-                    *selected, {}, options.build.release, {}, {}, false, cpu, target_features));
-                !key.empty()) {
-                sanitize_key += (sanitize_key.empty() ? "" : " ") + key;
-            }
-            // RF2.a2: use the standalone `--lib` cache key (its side products:
-            // library_products_missing).
-            if (!library_kind.empty()) {
-                sanitize_key +=
-                    (sanitize_key.empty() ? "" : " ") + crux::library_key(library_kind, header);
-            }
-            // D70: the no-op check the compiler would run first, run here: a hit spawns no
-            // compiler. RF2.d.5: a gated build never takes the fast path (the compiler refuses it
-            // too): the previous, ungated build never ran the gate.
-            const bool panic_gated =
-                !is_unit_tests && !is_bench_build && !fuzz &&
-                !(options.build.deny_panic_from.empty() ? entry.lib_deny_panic_from
-                                                        : options.build.deny_panic_from)
-                     .empty();
-            if (options.verbose && !report.json) {
-                const std::lock_guard<std::mutex> lock(verbose_mu);
-                const crux::progress::Hold quiet_progress;
-                const auto& effective_profile =
-                    profile_chain.empty() ? std::string(options.build.release ? "release" : "dev")
-                                          : profile_chain.front();
-                std::cerr << '[' << crux::tool_name << "] target=" << selected->name
-                          << " profile=" << effective_profile << " opt=" << opt
-                          << " debug=" << debug_level << " lto=" << lto_mode << '\n';
-            }
-            auto phase_start = std::chrono::steady_clock::now();
-            bool noop_missed = false;
-            std::string noop_explain;
-            const std::string effective_backend_arg = !options.build.backend.empty()
-                                                          ? options.build.backend
-                                                          : crux::backend_from_environment();
-            if (effective_backend_arg != "auto" && effective_backend_arg != "fast" &&
-                effective_backend_arg != "llvm") {
-                throw cp::Error("PKG0001", "--backend takes auto, fast or llvm");
-            }
-            const std::string effective_backend_key =
-                crux::resolve_backend_key(effective_backend_arg, crux::opt_option(opt), debug_level,
-                                          !sanitize_set.empty(), library_kind, *selected, false);
-            const bool effective_dev_shared_deps = crux::resolve_dev_shared_deps(
-                options.build.dev_shared_deps_flag, opt, library_kind, sanitize_set,
-                options.build.no_incremental, options.build.verify_incremental, *selected);
-            if (!checking && !strict_build && !panic_gated && !options.build.no_incremental &&
-                !options.build.verify_incremental &&
-                crux::compiler_has_identity(compiler, CRUX_BUILD_ID)) {
-                if (auto hit = noop_in_process(
-                        compiler, plan_text, entry.entry, cache_root, destination, report_path,
-                        crux::opt_option(opt), debug_level, sanitize_key, options.build.jobs,
-                        options.build.borrow_scale, *selected, report.json,
-                        options.diagnostics.value_or(crux::DiagnosticVersion::v11), library_kind,
-                        header, link_archives, cs_build.used_cpp, effective_lto,
-                        effective_backend_key, effective_dev_shared_deps, noop_missed,
-                        options.build.explain_cache, noop_explain, invocation.started);
-                    hit && crux::compiler_has_identity(compiler, CRUX_BUILD_ID)) {
-                    out.compiler = std::move(hit->output);
-                    out.phases.push_back({"input_manifest", crux::cli::ElapsedMilliseconds(phase_start), true});
-                    destination = hit->executable;
-                    if (options.verbose && !report.json) {
-                        const std::lock_guard<std::mutex> lock(verbose_mu);
-                        const crux::progress::Hold quiet_progress;
-                        std::cerr << '[' << crux::tool_name
-                                  << "] cache hit (no-op): " << destination.string() << '\n';
-                    }
-                }
-            } else if (options.build.explain_cache && !checking) {
-                noop_explain = options.build.no_incremental
-                                   ? "[cache] noop skipped: --no-incremental\n"
-                                   : "[cache] noop skipped: fast path disabled by build options\n";
-            }
-            if (!out.compiler) {
-                crux::cli::PlanFile plan(plan_text);
-                std::optional<crux::cli::PlanFile> module_list;
-                std::vector<std::string> command{compiler.string(),    checking ? "check" : "build",
-                                                 entry.entry.string(), "--source-plan",
-                                                 plan.Path().string(),   "--cache-root",
-                                                 cache_root.string(),  "--target",
-                                                 selected->name};
-                if (report.json) {
-                    command.insert(command.end(), {"--format", "json"});
-                    if (options.diagnostics) {
-                        command.insert(
-                            command.end(),
-                            {"--diagnostics-version",
-                             *options.diagnostics == crux::DiagnosticVersion::v12 ? "1.2" : "1.1"});
-                    }
-                }
-                if (strict_build) {
-                    command.push_back("--strict-build");
-                }
-                if (checking && options.check.lint_check) {
-                    command.push_back("--lint");
-                }
-                if (checking && options.check.deny_warnings) {
-                    command.push_back("--deny-warnings");
-                }
-                if (checking && options.check.doc_check) {
-                    command.push_back("--doc-check");
-                }
-                if (options.verbose && !report.json) {
-                    command.push_back("--verbose");
-                }
-                if (options.build.release) {
-                    command.push_back("--release");
-                }
-                if (opt != default_opt && !checking) {
-                    command.push_back("--opt-level=" + std::to_string(opt));
-                }
-                if (!effective_lto.empty() && !checking) {
-                    command.push_back("--lto=" + effective_lto);
-                }
-                if (!options.build.backend.empty() && !checking) {
-                    command.push_back("--backend=" + options.build.backend);
-                }
-                if (options.build.dev_shared_deps_flag.has_value() && !checking) {
-                    command.push_back(*options.build.dev_shared_deps_flag ? "--dev-shared-deps"
-                                                                          : "--no-dev-shared-deps");
-                }
-                if (!cpu.empty()) {
-                    command.push_back("--cpu=" + cpu); // H5.2
-                }
-                for (const auto& change : target_features) {
-                    command.push_back("--target-feature=" + change);
-                }
-                // Debug off forwards nothing: the compiler command line stays as before H1.3.
-                // The option gate rejects `check --debug`, but a manifest `[profile.dev] debug`
-                // still reaches this branch on `agni check`, which rejects --debug (E0005).
-                if (debug_level != "none" && !checking) {
-                    command.push_back("--debug=" + debug_level);
-                }
-                // Sanitize off forwards nothing (the compiler command line stays as before 5c).
-                if (!sanitize_set.empty()) {
-                    command.push_back("--sanitize=" + sanitize_set);
-                }
-                for (const auto& library : link_libraries) {
-                    command.push_back("--link-lib=" + library); // R6a.8
-                }
-                for (const auto& archive : link_archives) {
-                    command.push_back("--link-archive=" + archive); // VG G3a
-                }
-                if (!checking && cs_build.used_cpp) {
-                    command.push_back("--link-cpp"); // VG G3b
-                }
-                if (fuzz) {
-                    command.push_back("--fuzz-target=" + fuzz_target);
-                }
-                // RF2.d.5 (F-040): the panic gate, flags first, else the root's [lib] fields.
-                if (!is_unit_tests && !is_bench_build && !fuzz) {
-                    const bool flags = !options.build.deny_panic_from.empty();
-                    const auto& entries =
-                        flags ? options.build.deny_panic_from : entry.lib_deny_panic_from;
-                    if (!entries.empty()) {
-                        std::string listed;
-                        for (const auto& symbol : entries) {
-                            listed += (listed.empty() ? "" : ",") + symbol;
-                        }
-                        command.push_back("--deny-panic-from=" + listed);
-                        const auto& allowlist =
-                            flags ? options.build.panic_allowlist : entry.lib_panic_allowlist;
-                        if (!allowlist.empty()) {
-                            command.push_back("--panic-allowlist=" + allowlist.string());
-                        }
-                    }
-                }
-                if (!library_kind.empty()) {
-                    command.insert(command.end(), {"--lib", library_kind}); // RF2.a2
-                    if (!header.empty()) {
-                        command.insert(command.end(), {"--emit-header", header}); // RF2.b1
-                    }
-                }
-                if (is_unit_tests || is_bench_build) {
-                    command.push_back(is_bench_build ? "--bench" : "--test");
-                    if (!test_modules.empty()) {
-                        std::string listed;
-                        for (const auto& name : test_modules) {
-                            listed += name + '\n';
-                        }
-                        module_list.emplace(listed);
-                        command.insert(command.end(),
-                                       {"--test-modules", module_list->Path().string()});
-                    }
-                }
-                if (!report_path.empty()) {
-                    command.insert(command.end(), {"--timings", report_path.string()});
-                }
-                if (!options.build.error_limit.empty()) {
-                    command.insert(command.end(), {"--error-limit", options.build.error_limit});
-                }
-                if (!options.build.borrow_scale.empty()) {
-                    command.insert(command.end(),
-                                   {"--borrow-work-scale", options.build.borrow_scale});
-                }
-                if (options.build.no_incremental && !checking) {
-                    command.push_back("--no-incremental");
-                }
-                if (options.build.explain_cache && !checking) {
-                    command.push_back("--explain-cache");
-                }
-                if (options.build.verify_incremental && !checking) {
-                    command.push_back("--verify-incremental");
-                }
-                if (!options.build.jobs.empty() && !checking) {
-                    command.insert(command.end(), {"-j", options.build.jobs});
-                }
-                if (!options.priority_flag.empty()) {
-                    command.push_back("--priority=" + options.priority_flag);
-                }
-                transport.Execute({.arguments = std::move(command),
-                                   .destination = destination,
-                                   .checking = checking,
-                                   .timings = !report_path.empty(),
-                                   .noop_missed = noop_missed,
-                                   .noop_explain = std::move(noop_explain),
-                                   .suppress_tty_progress = suppress_tty_progress,
-                                   .daemon_pool_slot = daemon_pool_slot},
-                                  out);
-            }
-            if (out.compiler->exit_code) {
-                out.exit_code = out.compiler->exit_code;
-                return out.exit_code;
-            }
-            publication.Publish(destination, header,
-                                {entry.entry, cache_root, opt, sanitize_key, effective_lto,
-                                 effective_dev_shared_deps},
-                                out.copied_artifacts);
-            if (is_unit_tests || is_bench_build || skip_run) {
-                out.exit_code = 0;
-                return 0; // L3 / G1b / test-bundle: caller drives the binary
-            }
-            const ProgramRun run{report.command, report.json, destination, options.program_arguments,
-                                 root, fuzz_directory};
-            return run.Execute(out);
+        const ProjectBuild project_build{
+            .options = options,
+            .package_graph = *report.graph,
+            .command = report.command,
+            .json = report.json,
+            .checking = check_or_lint || library_build,
+            .strict_build = strict_build,
+            .root = root,
+            .custom_cache_root = custom_cache_root,
+            .effective_build_root = effective_build_root,
+            .effective_copy_to = effective_copy_to,
+            .profile_chain = profile_chain,
+            .selected = *selected,
+            .project_links = project_links,
+            .cs_build = cs_build,
+            .interop_libraries = interop_build.link_libraries,
+            .interop_archives = interop_build.link_archives,
+            .integration = ui ? &*ui : nullptr,
+            .fuzz_directory = fuzz_directory,
+            .fuzz_target = fuzz_target,
+            .transport = transport,
         };
         auto compile = [&](const cp::Graph& graph, fs::path destination) {
-            CompileResult local;
-            const int code = compile_into(graph, std::move(destination), feature_sets, unit_tests,
-                                          bench_build, false, local);
+            auto local = project_build.Compile({.graph = graph,
+                                                .active_features = feature_sets,
+                                                .destination = std::move(destination),
+                                                .is_unit_tests = unit_tests,
+                                                .is_bench_build = bench_build});
+            const int code = local.exit_code;
             report.compiler = std::move(local.compiler);
             report.program = std::move(local.program);
             report.phases.insert(report.phases.end(), std::make_move_iterator(local.phases.begin()),
@@ -3742,14 +3203,16 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                         const fs::path main_cx = bundle_dir / "main.agni";
                         write_file_if_changed(main_cx, dispatcher);
 
-                        bundle_exe =
-                            tests_dir / (package_name + "-prog-bundle" + executable_suffix);
+                        bundle_exe = tests_dir /
+                                     (package_name + "-prog-bundle" + crux::cli::kExecutableSuffix);
                         auto bundle_graph = make_test_bundle_graph(
                             *report.graph, bundle_dir, main_cx, import_alias, valid_import_alias);
-                        CompileResult bundle_res;
-                        const int bundle_code =
-                            compile_into(bundle_graph, bundle_exe, test_feature_sets, false, false,
-                                         false, bundle_res, 0U, true);
+                        auto bundle_res =
+                            project_build.Compile({.graph = bundle_graph,
+                                                   .active_features = test_feature_sets,
+                                                   .destination = bundle_exe,
+                                                   .skip_run = true});
+                        const int bundle_code = bundle_res.exit_code;
                         if (bundle_code == 0) {
                             report.phases.insert(report.phases.end(),
                                                  std::make_move_iterator(bundle_res.phases.begin()),
@@ -3890,12 +3353,17 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                             auto graph = make_test_program_graph(*report.graph, file, import_alias,
                                                                  valid_import_alias);
                             const auto destination =
-                                tests_dir / (file.stem().string() + executable_suffix);
+                                tests_dir / (file.stem().string() + crux::cli::kExecutableSuffix);
                             const uint32_t pool_slot =
                                 daemon_pool_size > 1 ? static_cast<uint32_t>(idx % daemon_pool_size)
                                                      : 0U;
-                            code = compile_into(graph, destination, test_feature_sets, false, false,
-                                                tty_progress, outcome.result, pool_slot);
+                            outcome.result =
+                                project_build.Compile({.graph = graph,
+                                                       .active_features = test_feature_sets,
+                                                       .destination = destination,
+                                                       .suppress_tty_progress = tty_progress,
+                                                       .daemon_pool_slot = pool_slot});
+                            code = outcome.result.exit_code;
                         }
                         outcome.rel_path = fs::relative(file, root).generic_string();
                         {
@@ -4075,9 +3543,10 @@ int crux::cli::RunProject(const ProjectRequest& invocation) {
                 for (const auto& file : test_files) {
                     auto test_graph = make_test_program_graph(*report.graph, file, import_alias,
                                                               valid_import_alias);
-                    CompileResult res;
-                    const int test_code = compile_into(test_graph, fs::path(), test_feature_sets,
-                                                       false, false, false, res);
+                    auto res = project_build.Compile({.graph = test_graph,
+                                                      .active_features = test_feature_sets,
+                                                      .destination = {}});
+                    const int test_code = res.exit_code;
                     const std::string rel_path = fs::relative(file, root).generic_string();
                     if (!report.json && res.compiler) {
                         crux::cli::Relay(std::cout, res.compiler->out);

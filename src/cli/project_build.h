@@ -1,0 +1,73 @@
+#ifndef AGNI_SRC_CLI_PROJECT_BUILD_H_
+#define AGNI_SRC_CLI_PROJECT_BUILD_H_
+
+#include <cstdint>
+#include <filesystem>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "project.hpp"
+
+namespace crux {
+struct TargetDescription;
+}
+
+namespace crux::project {
+struct ProjectArtifacts;
+struct CSourceBuildResult;
+}  // namespace crux::project
+
+namespace crux::cli {
+struct CompileResult;
+struct CompilerTransport;
+struct ProjectOptions;
+
+#ifdef _WIN32
+inline constexpr char kExecutableSuffix[] = ".exe";
+#else
+inline constexpr char kExecutableSuffix[] = "";
+#endif
+
+// One worker owns the destination and constructs its own command and output.
+struct CompileTask {
+  const project::Graph& graph;
+  const project::FeatureSets& active_features;
+  std::filesystem::path destination;
+  bool is_unit_tests = false;
+  bool is_bench_build = false;
+  bool suppress_tty_progress = false;
+  std::uint32_t daemon_pool_slot = 0;
+  bool skip_run = false;
+};
+
+// The driver owns these inputs until every worker has joined. A test program's
+// task graph can differ from the graph providing workspace profiles and links.
+struct ProjectBuild {
+  const ProjectOptions& options;
+  const project::Graph& package_graph;
+  std::string_view command;
+  bool json;
+  bool checking;
+  bool strict_build;
+  const std::filesystem::path& root;
+  const std::filesystem::path& custom_cache_root;
+  const std::filesystem::path& effective_build_root;
+  const std::filesystem::path& effective_copy_to;
+  const std::vector<std::string>& profile_chain;
+  const TargetDescription& selected;
+  const project::LinkInputs& project_links;
+  const project::CSourceBuildResult& cs_build;
+  std::span<const std::string> interop_libraries;
+  std::span<const std::filesystem::path> interop_archives;
+  const project::ProjectArtifacts* integration;
+  const std::string& fuzz_directory;
+  const std::string& fuzz_target;
+  const CompilerTransport& transport;
+
+  CompileResult Compile(CompileTask task) const;
+};
+}  // namespace crux::cli
+
+#endif  // AGNI_SRC_CLI_PROJECT_BUILD_H_
