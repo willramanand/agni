@@ -114,6 +114,7 @@
 #include "sema/reflection.h"
 #include "sema/substitution.h"
 #include "sema/types/aliases.h"
+#include "sema/types/enum_backing.h"
 #include "sema/types/array_storage.h"
 #include "sema/types/c_representation.h"
 #include "sema/types/construction.h"
@@ -752,19 +753,6 @@ const Structure* packed_record(const Program& program, const Type& t) {
                    layout::PackedCap(found->second->annotations) != 0
                ? found->second
                : nullptr;
-}
-bool is_backing_integer(const Type& t) {
-    return t.form == Type::Named &&
-           (t.name == "u8" || t.name == "i8" || t.name == "u16" || t.name == "i16" ||
-            t.name == "u32" || t.name == "i32" || t.name == "u64" || t.name == "i64");
-}
-const Enumeration* backed_enumeration(const Program& program, const Type& t) {
-    if (t.form != Type::Named || !program.enumerations || t.bits()) {
-        return nullptr;
-    }
-    const auto found = program.enumerations->find(t.name.str());
-    return found != program.enumerations->end() && found->second->has_backing_int() ? found->second
-                                                                                    : nullptr;
 }
 // L2.1 (D633): the canonical anonymous tuple structure `t` names, else null.
 const Structure* is_tuple(const Program& program, const Type& t) {
@@ -3257,7 +3245,7 @@ bool builtin_operator_conformance(const Program& program, const Type& type,
     }
     if (role == LangItem::Eq) {
         return type.numeric() || type.name == "bool" || type.character() ||
-               backed_enumeration(program, type) != nullptr;
+               BackedEnumeration(program, type) != nullptr;
     }
     if (type.character()) {
         return role == LangItem::Order;
@@ -14759,7 +14747,7 @@ class Checker {
             if (conversion_fits(DistinctStructure(program, d), raw)) {
                 return d;
             }
-            if (raw && backed_enumeration(program, d)) {
+            if (raw && BackedEnumeration(program, d)) {
                 return Type::compose(Type::Optional, d);
             }
             return std::nullopt;
@@ -14788,7 +14776,7 @@ class Checker {
             return d->fields[0].type;
         }
         if (raw) {
-            if (const auto* backed = backed_enumeration(program, recv_base)) {
+            if (const auto* backed = BackedEnumeration(program, recv_base)) {
                 return *backed->repr_type;
             }
         }
@@ -14801,7 +14789,7 @@ class Checker {
                                                          !functions.contains(e->text)) {
             const Type d = ResolveType(program, unit,
                                         Type{e->text.substr(0, e->text.size() - from)}, e->span);
-            if (const auto* backed = raw ? backed_enumeration(program, d) : nullptr) {
+            if (const auto* backed = raw ? BackedEnumeration(program, d) : nullptr) {
                 if (backed->module_name != module.name && !backed->public_symbol) {
                     s.fail("E0111", "enum '" + backed->name + "' is private", e->span);
                 }
@@ -14840,7 +14828,7 @@ class Checker {
             }
             const Type recv_base = receiver->reference() ? *receiver->element : *receiver;
             if (e->text == "raw") {
-                if (const auto* backed = backed_enumeration(program, recv_base)) {
+                if (const auto* backed = BackedEnumeration(program, recv_base)) {
                     if (e->args.size() != 1) {
                         s.fail("E0127", "raw() takes no arguments", e->span);
                     }
@@ -14894,7 +14882,7 @@ class Checker {
             while (base.reference()) {
                 base = *base.element;
             }
-            backed = backed_enumeration(program, base);
+            backed = BackedEnumeration(program, base);
             if (!backed || enum_method(base, "eq", e->span) ||
                 impl_method(base, "eq", e->span, true)) {
                 return false;
@@ -14917,7 +14905,7 @@ class Checker {
         } else if (e->kind == Expr::Call && static_eq_candidate(e)) {
             const Type d =
                 ResolveType(program, unit, Type{e->text.substr(0, e->text.size() - 3)}, e->span);
-            backed = backed_enumeration(program, d);
+            backed = BackedEnumeration(program, d);
             if (!backed || enum_method(d, "eq", e->span) || impl_method(d, "eq", e->span, true)) {
                 return false;
             }
@@ -17884,7 +17872,7 @@ class Checker {
                            left->string_view() && program.lang_interface(LangItem::Eq) != nullptr;
         if (!left || (!parameter && !scalar_left && !sv_eq && !user_operand(*left)) ||
             DistinctStructure(program, *left) ||
-            ((text == "==" || text == "!=") && backed_enumeration(program, *left))) {
+            ((text == "==" || text == "!=") && BackedEnumeration(program, *left))) {
             return false;
         }
         const std::string op = e->text;
@@ -18565,7 +18553,7 @@ class Checker {
                 while (base.reference() && base.element) {
                     base = *base.element;
                 }
-                if (backed_enumeration(program, base) && !enum_method(base, "eq", span) &&
+                if (BackedEnumeration(program, base) && !enum_method(base, "eq", span) &&
                     !impl_method(base, "eq", span, true)) {
                     return Type{"bool"};
                 }
@@ -18821,7 +18809,7 @@ class Checker {
             if (static_eq_candidate(e)) {
                 const Type d = ResolveType(program, unit,
                                             Type{e->text.substr(0, e->text.size() - 3)}, e->span);
-                if (backed_enumeration(program, d) && !enum_method(d, "eq", e->span) &&
+                if (BackedEnumeration(program, d) && !enum_method(d, "eq", e->span) &&
                     !impl_method(d, "eq", e->span, true)) {
                     return Type{"bool"};
                 }
@@ -21302,8 +21290,8 @@ class Checker {
                             " (a closed enum needs a validating match)",
                         e->span);
                 }
-                const auto* from_backed = backed_enumeration(program, e->args[0]->type);
-                const auto* to_backed = backed_enumeration(program, e->type);
+                const auto* from_backed = BackedEnumeration(program, e->args[0]->type);
+                const auto* to_backed = BackedEnumeration(program, e->type);
                 if (from_backed || to_backed) {
                     s.fail(
                         "E0605",
@@ -21525,7 +21513,7 @@ class Checker {
                 }
                 if (compare && (op == "==" || op == "!=")) {
                     if (const auto* backed =
-                            backed_enumeration(program, pointee.value_or(Type{}))) {
+                            BackedEnumeration(program, pointee.value_or(Type{}))) {
                         backed_enum_compare(e, *backed, *pointee);
                         break;
                     }
@@ -28122,7 +28110,7 @@ class Phases {
                     if (enumeration.repr_type) {
                         *enumeration.repr_type = ResolveType(
                             program, *unit, *enumeration.repr_type, enumeration.repr_span);
-                        if (!is_backing_integer(*enumeration.repr_type)) {
+                        if (!IsBackingInteger(*enumeration.repr_type)) {
                             unit->source->fail("E0102",
                                                "enum '" + enumeration.name +
                                                    "' backing type must be a fixed-width integer "

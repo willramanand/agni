@@ -945,3 +945,5 @@ src/codegen/instances.cpp,src/driver/instance_verdict.cc,driver,src/driver/insta
 src/codegen/instances.cpp,src/driver/instance_verdict.h,driver,src/driver/instance_verdict.h,7,all,,read verdict records and publish successful checks
 src/codegen/cgu.cpp,src/driver/partition_plan.cc,driver,src/driver/partition_plan.cc,7,all,crux_codegen,coordinate reachability placement and memo replay
 src/codegen/cgu.cpp,src/driver/partition_plan.h,driver,src/driver/partition_plan.h,7,all,,coordinate reachability placement and memo replay
+src/checker.cpp,src/sema/types/enum_backing.h,sema,src/sema/types/enum_backing.h,6,all,,recognize integer representation and backed enums
+src/checker.cpp,src/sema/types/enum_backing.cc,sema,src/sema/types/enum_backing.cc,6,all,crux_frontend,recognize integer representation and backed enums
