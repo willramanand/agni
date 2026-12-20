@@ -29,41 +29,6 @@
 
 namespace crux {
 namespace {
-bool identifier_start(char c) {
-    const auto byte = static_cast<unsigned char>(c);
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || byte >= 0x80;
-}
-bool identifier_part(char c) {
-    return identifier_start(c) || (c >= '0' && c <= '9');
-}
-// Skips whitespace and comments; returns the first significant byte position.
-size_t skip_trivia(const std::string& text, size_t at, size_t end) {
-    while (at < end) {
-        const char c = text[at];
-        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
-            ++at;
-        } else if (c == '/' && at + 1 < end && text[at + 1] == '/') {
-            while (at < end && text[at] != '\n') {
-                ++at;
-            }
-        } else if (c == '/' && at + 1 < end && text[at + 1] == '*') {
-            at += 2;
-            while (at + 1 < end && !(text[at] == '*' && text[at + 1] == '/')) {
-                ++at;
-            }
-            at = std::min(end, at + 2);
-        } else {
-            break;
-        }
-    }
-    return at;
-}
-size_t identifier_end(const std::string& text, size_t at, size_t end) {
-    while (at < end && identifier_part(text[at])) {
-        ++at;
-    }
-    return at;
-}
 std::string display_field(const Field& field) {
     return std::string(field.public_symbol ? "pub " : "") + field.name + ": " +
            display_type(field.type);
@@ -294,43 +259,6 @@ std::string display_function(const Function& function) {
     }
     return result;
 }
-std::vector<Span> path_spans(const std::string& text, size_t start, size_t end) {
-    std::vector<Span> result;
-    end = std::min(end, text.size());
-    auto at = skip_trivia(text, start, end);
-    if (at < end && text[at] == '.') {
-        at = skip_trivia(text, at + 1, end);
-    }
-    while (at < end && identifier_start(text[at])) {
-        const auto finish = identifier_end(text, at, end);
-        result.push_back({at, finish});
-        at = skip_trivia(text, finish, end);
-        if (at + 1 < end && text[at] == ':' && text[at + 1] == ':') {
-            at = skip_trivia(text, at + 2, end);
-        } else if (at < end && text[at] == '.' && (at + 1 >= end || text[at + 1] != '.')) {
-            at = skip_trivia(text, at + 1, end);
-        } else {
-            break;
-        }
-    }
-    return result;
-}
-std::vector<Span> keyword_path(const std::string& text, Span within, const std::string& keyword) {
-    const auto keyword_at = identifier_span(text, within, keyword);
-    if (keyword_at.end == 0) {
-        return {};
-    }
-    return path_spans(text, keyword_at.end, within.end);
-}
-std::vector<Span> module_declaration_path(const std::string& text) {
-    // Match lex() at the start of a UTF-8 file, including the original byte offsets.
-    const auto first = skip_trivia(text, text.starts_with("\xef\xbb\xbf") ? 3 : 0, text.size());
-    const auto keyword_at = identifier_span(text, {first, text.size()}, "module");
-    if (keyword_at.end == 0 || keyword_at.start != first) {
-        return {};
-    }
-    return path_spans(text, keyword_at.end, text.size());
-}
 bool can_import_name(const Unit& unit, const std::string& name) {
     // Parser recovery can leave a partial import table. Never use that table
     // to decide that a new import is safe to insert.
@@ -360,7 +288,7 @@ ImportInsertion import_position(const std::string& text, size_t last_import_end)
         if (path.empty()) {
             return {0, true, crlf};
         }
-        const size_t end = skip_trivia(text, path.back().end, text.size());
+        const size_t end = SkipPathTrivia(text, path.back().end, text.size());
         if (end == text.size() || text[end] != ';') {
             return {0, true, crlf};
         }
@@ -377,69 +305,6 @@ ImportInsertion import_position(const std::string& text, size_t last_import_end)
         return {text.size(), false, crlf};
     }
     return {end && text[end - 1] == '\r' ? end - 1 : end, false, crlf};
-}
-Span identifier_span(const std::string& text, Span within, const std::string& name) {
-    const auto end = std::min(within.end, text.size());
-    auto at = within.start;
-    while (at < end) {
-        at = skip_trivia(text, at, end);
-        if (at >= end) {
-            break;
-        }
-        const char c = text[at];
-        if (c == '"') {
-            ++at;
-            while (at < end && text[at] != '"') {
-                at += text[at] == '\\' ? 2 : 1;
-            }
-            ++at;
-        } else if (identifier_start(c)) {
-            const auto finish = identifier_end(text, at, end);
-            if (text.compare(at, finish - at, name) == 0 && finish - at == name.size()) {
-                return {at, finish};
-            }
-            at = finish;
-        } else if (c >= '0' && c <= '9') {
-            at = identifier_end(text, at, end);
-        } else {
-            ++at;
-        }
-    }
-    return {};
-}
-Span identifier_before(const std::string& text, size_t before, char separator) {
-    auto at = std::min(before, text.size());
-    auto back = [&] {
-        while (at > 0 && (text[at - 1] == ' ' || text[at - 1] == '\t' || text[at - 1] == '\r' ||
-                          text[at - 1] == '\n')) {
-            --at;
-        }
-    };
-    back();
-    if (at == 0 || text[at - 1] != separator) {
-        return {};
-    }
-    --at;
-    back();
-    const auto finish = at;
-    while (at > 0 && identifier_part(text[at - 1])) {
-        --at;
-    }
-    if (at == finish || !identifier_start(text[at])) {
-        return {};
-    }
-    return {at, finish};
-}
-Span member_after(const std::string& text, size_t after) {
-    auto at = skip_trivia(text, after, text.size());
-    if (at >= text.size() || text[at] != '.') {
-        return {};
-    }
-    at = skip_trivia(text, at + 1, text.size());
-    if (at >= text.size() || !identifier_start(text[at])) {
-        return {};
-    }
-    return {at, identifier_end(text, at, text.size())};
 }
 namespace {
 SymbolReference described(const Unit& owner, SymbolReference::Kind kind, Span declaration,

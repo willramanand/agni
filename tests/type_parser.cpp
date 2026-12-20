@@ -453,6 +453,7 @@ void merged_diagnostics_on_both_paths() {
 
 void CheckBuiltinAnnotations();
 void CheckParserContracts();
+void CheckPathSpans();
 void CheckDepthLimits();
 
 int main() {
@@ -460,6 +461,7 @@ int main() {
         CheckDepthLimits();
         CheckBuiltinAnnotations();
         CheckParserContracts();
+        CheckPathSpans();
         run();
         storage_capabilities();
         package_spellings_follow_their_plan();

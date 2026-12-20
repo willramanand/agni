@@ -9,6 +9,9 @@
 
 namespace crux {
 
+// Skip path whitespace and comments in [at, end).
+size_t SkipPathTrivia(const std::string& text, size_t at, size_t end);
+
 // Identifier spans of a '::'/'.'-joined path starting at `start` (a leading '.'
 // is skipped).
 std::vector<Span> path_spans(const std::string& text, size_t start, size_t end);

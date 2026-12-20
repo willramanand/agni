@@ -588,3 +588,4 @@ src/checker.cpp,src/sema/types/nominal_layout.cc,sema,src/sema/types/nominal_lay
 src/checker.cpp,src/sema/types/nominal_layout.h,sema,src/sema/types/nominal_layout.h,6,all,,measure nominal storage with explicit worker-local caches
 src/checker.cpp,src/sema/passes/layouts.h,sema,src/sema/passes/layouts.h,6,all,,validate checked layouts in phase order
 src/checker.cpp,src/sema/passes/layouts.cc,sema,src/sema/passes/layouts.cc,6,all,crux_frontend,validate checked layouts in phase order
+src/resolution.cpp,src/syntax/path_spans.cc,syntax,src/syntax/path_spans.cc,5,all,crux_frontend,split by responsibility
