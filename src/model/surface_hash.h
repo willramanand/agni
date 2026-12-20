@@ -37,6 +37,15 @@ struct SplitSurfaceHash {
   bool operator==(const SplitSurfaceHash&) const = default;
 };
 
+struct SurfaceDependency {
+  Digest unit_key{};
+  uint8_t consumed_mask = 0;  // non-zero subset of SurfaceFacet::All (1..15)
+  bool replace_bit = false;   // preserves Function::replacement_calls
+                              // sensitivity on borrow edits
+  SplitSurfaceHash surface{};
+  bool operator==(const SurfaceDependency&) const = default;
+};
+
 SplitSurfaceHash compute_split_surface_hash(std::string_view decl_text,
                                             std::string_view layout_text,
                                             std::string_view borrow_text,

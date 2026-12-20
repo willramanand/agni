@@ -17,6 +17,7 @@
 #include "diagnostics/diagnostic.h"
 #include "hash.hpp"
 #include "model/ast.h"
+#include "model/body_effects.h"
 #include "model/function.h"
 #include "model/program.h"
 #include "model/surface_hash.h"
@@ -24,7 +25,6 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -58,18 +58,6 @@ constexpr size_t summary_unit_limit = size_t{1} << 20;
 constexpr size_t summary_function_limit = size_t{1} << 24; // per unit
 constexpr size_t summary_parameter_limit = size_t{1} << 16;
 constexpr size_t summary_name_limit = size_t{1} << 16;
-constexpr size_t summary_effect_limit = size_t{1} << 20;     // L4.2: max fx records per unit
-constexpr size_t summary_effect_arg_limit = size_t{1} << 12; // L4.2: max args per fx record
-constexpr size_t summary_effect_str_limit = size_t{1} << 16; // L4.2: max string/key bytes per field
-constexpr size_t summary_effect_depth_limit = 32;            // L4.2: max bracket nesting depth
-enum class SummaryEffect;
-struct RecordedEffect {
-    SummaryEffect kind{};
-    std::string primary;
-    std::string member;
-    std::vector<std::string> args;
-    bool operator==(const RecordedEffect&) const = default;
-};
 constexpr size_t summary_size_bound(uint64_t source_bytes) {
     const uint64_t floor = uint64_t{16} << 20;
     const uint64_t scaled =
@@ -141,7 +129,6 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret, std::string_vie
                                            size_t max_bytes);
 // Strict checked parse/read variants throwing `SummaryStale` on any tampered, malformed,
 // oversized, truncated, or unsupported summary input.
-bool validate_recorded_effect(const RecordedEffect& effect);
 SummaryFile parse_summaries_checked(const Digest& secret, std::string_view bytes, size_t max_bytes);
 SummaryFile read_summaries_checked(const Digest& secret, const std::filesystem::path& file,
                                    const std::filesystem::path& size_file);
@@ -155,33 +142,6 @@ std::optional<SummaryFile> read_summaries(const Digest& secret, const std::files
 // The source key a unit's body spans are recorded under (stable across builds with one context).
 Digest summary_source_key(const Digest& secret, std::string_view context, const Source& source);
 
-// L4.1 observations are per build. They never enter the wire format or decide eligibility.
-enum class SummaryEffect {
-    TypeInstance,
-    Tuple,
-    ResultShape,
-    DynamicCall,
-    GenericCall,
-    Closure,
-    AsyncOperation,
-    AsyncPoll,
-    OperationPoll,
-    WriteInstance,
-    Diagnostic,
-    Registry,
-    BorrowDiagnostic,
-    Count
-};
-struct BodyEffects {
-    std::bitset<static_cast<size_t>(SummaryEffect::Count)> kinds;
-    SummaryEffect first = SummaryEffect::Count;
-    void add(SummaryEffect kind) {
-        if (kinds.none()) {
-            first = kind;
-        }
-        kinds.set(static_cast<size_t>(kind));
-    }
-};
 struct SummaryObservation {
     std::string_view lookup = "not_checked";
     std::string_view collection = "written";

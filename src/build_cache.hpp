@@ -552,14 +552,6 @@ std::optional<InstanceVerdictCache> read_instance_verdict_cache(const Digest& se
 bool write_instance_verdict_cache(const Digest& secret, const std::filesystem::path& dir,
                                   const InstanceVerdictCache& cache);
 
-struct SurfaceDependency {
-    Digest unit_key{};
-    uint8_t consumed_mask = 0; // non-zero subset of SurfaceFacet::All (1..15)
-    bool replace_bit = false;  // preserves Function::replacement_calls sensitivity on borrow edits
-    SplitSurfaceHash surface{};
-    bool operator==(const SurfaceDependency&) const = default;
-};
-
 constexpr size_t surface_dep_entry_limit = size_t{1} << 20;
 constexpr size_t surface_dep_max_bytes = size_t{64} << 20;
 size_t surface_dep_size_bound(size_t entries);

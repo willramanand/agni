@@ -15,14 +15,15 @@
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/stop.h"
 #include "model/body_checks.h"
+#include "model/body_effects.h"
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/program.h"
+#include "model/surface_hash.h"
 #include "model/type.h"
 #include "platform/environment.h"
 #include "source/source_file.h"
 #include "source/span.h"
-#include "summary.hpp"
 
 #include <algorithm>
 #include <cctype>
