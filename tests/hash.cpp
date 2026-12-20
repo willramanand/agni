@@ -17,8 +17,14 @@
 #include "base/digest.h"
 #include "borrow/check.h"
 #include "build_cache.hpp"
+#include "cache/products.h"
 #include "backend/x64/object_fixtures_test.h"
-#include "codegen/link.hpp"
+#include "link/coff_inspection.h"
+#include "link/dev_deps.h"
+#include "link/dev_index.h"
+#include "link/dev_partition.h"
+#include "link/link_plan.h"
+#include "link/std_bundle.h"
 #include "codegen/pool.hpp"
 #include "codegen/reachability.hpp"
 #include "compiler_identity.hpp"
@@ -2213,6 +2219,10 @@ int stat_index_tests(const fs::path& scratch) {
         const auto d2 = idx.product_digest_of(target, 1024, &hit);
         require(d2.has_value() && !hit && digest_equal(d2->digest, product_digest(secret, "world")),
                 "stat-index: racily-clean same-size edit must invalidate");
+        require(MatchesCachedProduct(secret, &idx, target, 5, *d2) &&
+                    !MatchesCachedProduct(secret, &idx, target, 5, *d1) &&
+                    !MatchesCachedProduct(secret, &idx, target, 4, *d2),
+                "stat-index: link product verification must check bounds and digest");
     }
     // Backdating ONLY mtime leaves ctime fresh -> racily-clean guard (`max(mtime, ctime)`) MUST
     // still refuse to persist/hit on immediate re-check.
@@ -2401,29 +2411,29 @@ int stdlib_cache_tests(const fs::path& scratch) {
     // 3b. Phase 4B stdlib bundle metadata MAC & key checks.
     {
         const FileDigest fd{product_digest(secret, "bundle-payload"), 4096};
-        const std::string bmeta = format_std_bundle_meta(secret, fd);
-        const auto parsed_bmeta = parse_std_bundle_meta(secret, bmeta);
+        const std::string bmeta = FormatStdBundleMeta(secret, fd);
+        const auto parsed_bmeta = ParseStdBundleMeta(secret, bmeta);
         require(parsed_bmeta.has_value() && parsed_bmeta->size == fd.size &&
                     digest_equal(parsed_bmeta->digest, fd.digest),
                 "std-bundle: meta round-trip failed");
         std::string bad_bmeta = bmeta;
         const auto pos = bad_bmeta.find("mac ");
         bad_bmeta[pos + 4] = bad_bmeta[pos + 4] == 'a' ? 'b' : 'a';
-        require(!parse_std_bundle_meta(secret, bad_bmeta).has_value(),
+        require(!ParseStdBundleMeta(secret, bad_bmeta).has_value(),
                 "std-bundle: tampered meta MAC accepted");
-        require(!parse_std_bundle_meta(secret, std::string_view(bmeta).substr(0, 20)).has_value(),
+        require(!ParseStdBundleMeta(secret, std::string_view(bmeta).substr(0, 20)).has_value(),
                 "std-bundle: truncated meta accepted");
         const std::vector<StdBundleMember> m1{
             {hash_bytes("k1"), hash_bytes("d1"), scratch / "1.o"},
             {hash_bytes("k2"), hash_bytes("d2"), scratch / "2.o"},
         };
-        const Digest bk1 = std_bundle_key(secret, "x86_64-pc-windows-msvc", "x86_64", m1);
-        const Digest bk2 = std_bundle_key(secret, "x86_64-unknown-linux-gnu", "x86_64", m1);
+        const Digest bk1 = StdBundleKey(secret, "x86_64-pc-windows-msvc", "x86_64", m1);
+        const Digest bk2 = StdBundleKey(secret, "x86_64-unknown-linux-gnu", "x86_64", m1);
         require(!digest_equal(bk1, bk2), "std-bundle: triple must differentiate bundle key");
 
         // Member product_digest mismatch on disk must be refused before bundling/caching.
         std::vector<StdBundleMember> bad_members;
-        for (size_t i = 0; i < std_bundle_min_objects; ++i) {
+        for (size_t i = 0; i < kStdBundleMinObjects; ++i) {
             const fs::path obj = scratch / ("bundle_m" + std::to_string(i) + ".o");
             const std::string data = "dummy-obj-payload-" + std::to_string(i);
             write_bytes(obj, data);
@@ -2434,7 +2444,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
             bad_members.push_back(StdBundleMember{hash_bytes("bk" + std::to_string(i)), pd, obj});
         }
         const auto rejected =
-            prepare_std_bundle(secret, "x86_64-unknown-linux-gnu", "x86_64", bad_members,
+            PrepareStdBundle(secret, "x86_64-unknown-linux-gnu", "x86_64", bad_members,
                                scratch / "bundle-cache-reject", scratch / "bundle-stage-reject.a",
                                nullptr, /*coff_indexed=*/false);
         require(!rejected.has_value(), "std-bundle: prepare_std_bundle must refuse member whose "
@@ -2547,7 +2557,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
                                             {"my_long_global_data", 0, 2, 2},
                                             {"ext_dep_fn", 0, 0, 2}});
         CoffSymbolSummary s1;
-        require(inspect_coff_object(obj1, s1),
+        require(InspectCoffObject(obj1, s1),
                 "dev-deps: inspect_coff_object failed on valid COFF");
         require(s1.defined_code == std::vector<std::string>{"my_long_function_name"},
                 "dev-deps: code symbol misclassified");
@@ -2562,23 +2572,23 @@ int stdlib_cache_tests(const fs::path& scratch) {
         const std::string obj_crt =
             make_coff({{".CRT$XCU", 0x40000040U}, {".drectve", 0x00100A00U}}, {});
         CoffSymbolSummary s_crt;
-        require(inspect_coff_object(obj_crt, s_crt) && s_crt.has_crt_section && s_crt.has_drectve,
+        require(InspectCoffObject(obj_crt, s_crt) && s_crt.has_crt_section && s_crt.has_drectve,
                 "dev-deps: failed to flag .CRT$ and .drectve");
         std::string bigobj(56, '\0');
         bigobj[2] = '\xFF';
         bigobj[3] = '\xFF';
         CoffSymbolSummary s_big;
-        require(!inspect_coff_object(bigobj, s_big), "dev-deps: BigObj must be rejected");
+        require(!InspectCoffObject(bigobj, s_big), "dev-deps: BigObj must be rejected");
         // Unknown COFF machine value must be rejected.
         std::string bad_mach = obj1;
         bad_mach[0] = '\x34';
         bad_mach[1] = '\x12';
         CoffSymbolSummary s_badm;
-        require(!inspect_coff_object(bad_mach, s_badm),
+        require(!InspectCoffObject(bad_mach, s_badm),
                 "dev-deps: unknown COFF machine must be rejected");
         // BSD `#1/` extended archive member name must be rejected.
         CoffSymbolSummary s_bsd;
-        require(!inspect_coff_archive(make_ar({{"#1/12", obj1}}), s_bsd),
+        require(!InspectCoffArchive(make_ar({{"#1/12", obj1}}), s_bsd),
                 "dev-deps: BSD #1/ archive member must be rejected");
 
         // 2. Archive inspection merges members and strips intra-archive definitions from undefs.
@@ -2588,7 +2598,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
             make_coff({{".text", 0x60000020U}, {".rdata", 0x40000040U}},
                       {{"fn_b", 0, 1, 2}, {"internal_tbl", 0, 2, 2}, {"outside_fn", 0, 0, 2}});
         CoffSymbolSummary ar_sum;
-        require(inspect_coff_archive(make_ar({{"a.o/", m_a}, {"b.o/", m_b}}), ar_sum),
+        require(InspectCoffArchive(make_ar({{"a.o/", m_a}, {"b.o/", m_b}}), ar_sum),
                 "dev-deps: inspect_coff_archive failed");
         require(ar_sum.defined_code == (std::vector<std::string>{"fn_a", "fn_b"}),
                 "dev-deps: archive defined_code mismatch");
@@ -2598,15 +2608,15 @@ int stdlib_cache_tests(const fs::path& scratch) {
                 "dev-deps: archive should strip intra-archive def from undefined");
 
         // 3. Export symbol filter.
-        require(is_exportable_dev_deps_symbol("std$io$println"), "dev-deps: crux sym must pass");
-        require(is_exportable_dev_deps_symbol("crux_sqlite_3_54_sqlite3_open"),
+        require(IsExportableDevDepsSymbol("std$io$println"), "dev-deps: crux sym must pass");
+        require(IsExportableDevDepsSymbol("crux_sqlite_3_54_sqlite3_open"),
                 "dev-deps: vendor C sym must pass");
-        require(!is_exportable_dev_deps_symbol("main") &&
-                    !is_exportable_dev_deps_symbol("DllMain") &&
-                    !is_exportable_dev_deps_symbol("__local_stdio_printf_options") &&
-                    !is_exportable_dev_deps_symbol("?foo@@YAXH@Z") &&
-                    !is_exportable_dev_deps_symbol("__real@4000") &&
-                    !is_exportable_dev_deps_symbol(".text"),
+        require(!IsExportableDevDepsSymbol("main") &&
+                    !IsExportableDevDepsSymbol("DllMain") &&
+                    !IsExportableDevDepsSymbol("__local_stdio_printf_options") &&
+                    !IsExportableDevDepsSymbol("?foo@@YAXH@Z") &&
+                    !IsExportableDevDepsSymbol("__real@4000") &&
+                    !IsExportableDevDepsSymbol(".text"),
                 "dev-deps: blocked/internal symbols must not be exportable");
 
         // 4. Sound partitioning fixpoint: EXE->DATA kickout + transitive DLL->EXE kickout,
@@ -2617,19 +2627,19 @@ int stdlib_cache_tests(const fs::path& scratch) {
         std::vector<DevDepsCandidate> cands;
         // cand 0: defines data_sym_0 (referenced by EXE -> must move to EXE!)
         cands.push_back(
-            {DevDepsCandidate::Kind::StdCgu, {{"fn_from_0"}, {"data_sym_0"}, {}}, true});
+            {DevDepsCandidate::Kind::kStdCgu, {{"fn_from_0"}, {"data_sym_0"}, {}}, true});
         // cand 1: calls fn_from_0 (now in EXE -> must transitively move to EXE!)
-        cands.push_back({DevDepsCandidate::Kind::StdCgu, {{"fn_from_1"}, {}, {"fn_from_0"}}, true});
+        cands.push_back({DevDepsCandidate::Kind::kStdCgu, {{"fn_from_1"}, {}, {"fn_from_0"}}, true});
         // cand 2..5: clean std CGUs + one with internal-only data NOT referenced by EXE
         cands.push_back(
-            {DevDepsCandidate::Kind::StdCgu, {{"fn_safe_2"}, {"internal_only_static"}, {}}, true});
-        cands.push_back({DevDepsCandidate::Kind::StdCgu,
+            {DevDepsCandidate::Kind::kStdCgu, {{"fn_safe_2"}, {"internal_only_static"}, {}}, true});
+        cands.push_back({DevDepsCandidate::Kind::kStdCgu,
                          {{"fn_internal_holder"}, {}, {"internal_only_static"}},
                          true});
-        cands.push_back({DevDepsCandidate::Kind::StdCgu, {{"fn_safe_4"}, {}, {}}, true});
-        cands.push_back({DevDepsCandidate::Kind::StdCgu, {{"fn_safe_5"}, {}, {}}, true});
-        cands.push_back({DevDepsCandidate::Kind::Runtime, {{"crux_allocate"}, {}, {}}, true});
-        const auto mask = partition_dev_deps_windows({exe_obj}, cands);
+        cands.push_back({DevDepsCandidate::Kind::kStdCgu, {{"fn_safe_4"}, {}, {}}, true});
+        cands.push_back({DevDepsCandidate::Kind::kStdCgu, {{"fn_safe_5"}, {}, {}}, true});
+        cands.push_back({DevDepsCandidate::Kind::kRuntime, {{"crux_allocate"}, {}, {}}, true});
+        const auto mask = PartitionDevDepsWindows({exe_obj}, cands);
         require(mask.size() == cands.size(), "dev-deps: partition unexpectedly failed");
         require(!mask[0] && !mask[1],
                 "dev-deps: data-exporting cand 0 and its caller cand 1 must stay in EXE");
@@ -2642,8 +2652,8 @@ int stdlib_cache_tests(const fs::path& scratch) {
             weak_v.defined_code = {"vendor_weak_fn"};
             weak_v.has_weak_external = true;
             std::vector<DevDepsCandidate> wc = cands;
-            wc.push_back({DevDepsCandidate::Kind::VendorArchive, weak_v, true});
-            const auto wmask = partition_dev_deps_windows({exe_obj}, wc);
+            wc.push_back({DevDepsCandidate::Kind::kVendorArchive, weak_v, true});
+            const auto wmask = PartitionDevDepsWindows({exe_obj}, wc);
             require(wmask.size() == wc.size() && !wmask.back(),
                     "dev-deps: vendor archive with weak externals must stay out of DLL");
         }
@@ -2655,19 +2665,19 @@ int stdlib_cache_tests(const fs::path& scratch) {
             dup_exe.defined_code.push_back("fn_safe_2"); // collides with cand 2's defined_code
             std::vector<DevDepsCandidate> dc = cands;
             // Add 2 extra clean std CGUs so kicking cand 2 + cand 3 + fn_caller_of_2 still leaves
-            // >= std_bundle_min_objects (4) clean std CGUs in the DLL.
-            dc.push_back({DevDepsCandidate::Kind::StdCgu, {{"fn_safe_6"}, {}, {}}, true});
-            dc.push_back({DevDepsCandidate::Kind::StdCgu, {{"fn_safe_7"}, {}, {}}, true});
+            // >= kStdBundleMinObjects (4) clean std CGUs in the DLL.
+            dc.push_back({DevDepsCandidate::Kind::kStdCgu, {{"fn_safe_6"}, {}, {}}, true});
+            dc.push_back({DevDepsCandidate::Kind::kStdCgu, {{"fn_safe_7"}, {}, {}}, true});
             // Add a candidate that calls `fn_safe_2` so we also test cascading fixpoint kick-out.
             dc.push_back(
-                {DevDepsCandidate::Kind::StdCgu, {{"fn_caller_of_2"}, {}, {"fn_safe_2"}}, true});
-            const auto dmask = partition_dev_deps_windows({dup_exe}, dc);
+                {DevDepsCandidate::Kind::kStdCgu, {{"fn_caller_of_2"}, {}, {"fn_safe_2"}}, true});
+            const auto dmask = PartitionDevDepsWindows({dup_exe}, dc);
             require(dmask.size() == dc.size() && !dmask[2] && !dmask[3] && !dmask.back(),
                     "dev-deps: duplicate EXE+DLL code symbol must kick cand & dependents to EXE");
             // Duplicate defined_data must also kick the DLL candidate back to EXE!
             CoffSymbolSummary dup_data_exe = exe_obj;
             dup_data_exe.defined_data.push_back("internal_only_static");
-            const auto ddmask = partition_dev_deps_windows({dup_data_exe}, dc);
+            const auto ddmask = PartitionDevDepsWindows({dup_data_exe}, dc);
             require(ddmask.size() == dc.size() && !ddmask[2] && !ddmask[3] && !ddmask.back(),
                     "dev-deps: duplicate EXE+DLL data symbol must kick cand & dependents to EXE");
         }
@@ -2717,8 +2727,8 @@ int stdlib_cache_tests(const fs::path& scratch) {
         // 5. DevDeps MAC sidecar & key differentiation + Bloom fast-index rejection tests.
         const DevDepsMeta dm{FileDigest{product_digest(secret, "dll-bytes"), 65536},
                              FileDigest{product_digest(secret, "lib-bytes"), 8192}};
-        const std::string dmeta = format_dev_deps_meta(secret, dm);
-        const auto parsed_dm = parse_dev_deps_meta(secret, dmeta);
+        const std::string dmeta = FormatDevDepsMeta(secret, dm);
+        const auto parsed_dm = ParseDevDepsMeta(secret, dmeta);
         require(parsed_dm.has_value() && parsed_dm->dll.size == dm.dll.size &&
                     parsed_dm->implib.size == dm.implib.size &&
                     digest_equal(parsed_dm->dll.digest, dm.dll.digest) &&
@@ -2727,9 +2737,9 @@ int stdlib_cache_tests(const fs::path& scratch) {
         std::string bad_dm = dmeta;
         const auto mpos = bad_dm.find("mac ");
         bad_dm[mpos + 4] = bad_dm[mpos + 4] == 'a' ? 'b' : 'a';
-        require(!parse_dev_deps_meta(secret, bad_dm).has_value(),
+        require(!ParseDevDepsMeta(secret, bad_dm).has_value(),
                 "dev-deps: tampered meta MAC accepted");
-        require(!parse_dev_deps_meta(secret, std::string_view(dmeta).substr(0, 30)).has_value(),
+        require(!ParseDevDepsMeta(secret, std::string_view(dmeta).substr(0, 30)).has_value(),
                 "dev-deps: truncated meta accepted");
 
         DevDepsKeyInput ki1;
@@ -2743,15 +2753,15 @@ int stdlib_cache_tests(const fs::path& scratch) {
         ki1.vendor_members.push_back({"sqlite.a", "deadbeef", scratch / "sqlite.a"});
         DevDepsKeyInput ki2 = ki1;
         ki2.debug_name = "lines";
-        require(!digest_equal(dev_deps_key(secret, ki1), dev_deps_key(secret, ki2)),
+        require(!digest_equal(DevDepsKey(secret, ki1), DevDepsKey(secret, ki2)),
                 "dev-deps: debug level must differentiate key");
 
         // Bloom fast-index: EXE referencing DLL data symbol must miss fast-hit; tampered idx MAC
         // must also miss fast-hit.
         const fs::path dd_cache = scratch / "dev-deps-bloom";
         fs::create_directories(dd_cache / "dev-deps");
-        write_dev_deps_fast_index_windows(secret, ki1, cands, dd_cache);
-        const std::string ki1_hex = to_hex(dev_deps_key(secret, ki1)).substr(0, 32);
+        WriteDevDepsFastIndexWindows(secret, ki1, cands, dd_cache);
+        const std::string ki1_hex = to_hex(DevDepsKey(secret, ki1)).substr(0, 32);
         const fs::path idx_file = dd_cache / "dev-deps" / ("idx-" + ki1_hex + ".idx");
         require(fs::is_regular_file(idx_file), "dev-deps: fast index file was not written");
         // Write valid dummy dll/lib/sha so ONLY Bloom or MAC can reject.
@@ -2761,7 +2771,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
         write_bytes(dd_cache / "dev-deps" / ("dev-deps-" + ki1_hex + ".lib"), dummy_lib);
         write_bytes(
             dd_cache / "dev-deps" / (ki1_hex + ".sha"),
-            format_dev_deps_meta(
+            FormatDevDepsMeta(
                 secret,
                 DevDepsMeta{FileDigest{product_digest(secret, dummy_dll), dummy_dll.size()},
                             FileDigest{product_digest(secret, dummy_lib), dummy_lib.size()}}));
@@ -2769,27 +2779,27 @@ int stdlib_cache_tests(const fs::path& scratch) {
         CoffSymbolSummary clean_exe;
         clean_exe.defined_code = {"main"};
         clean_exe.undefined = {"fn_safe_2"};
-        if (shared_link_available()) {
+        if (SharedLinkAvailable()) {
             const auto fast_ok =
-                try_dev_deps_fast_hit_windows(secret, ki1, {clean_exe}, dd_cache, nullptr);
+                TryDevDepsFastHitWindows(secret, ki1, {clean_exe}, dd_cache, nullptr);
             require(fast_ok.has_value() && fast_ok->cache_hit,
                     "dev-deps: clean EXE must hit Bloom fast-path");
         }
         // EXE referencing `data_sym_0` (in Bloom filter) MUST miss fast path!
         const auto fast_data_miss =
-            try_dev_deps_fast_hit_windows(secret, ki1, {exe_obj}, dd_cache, nullptr);
+            TryDevDepsFastHitWindows(secret, ki1, {exe_obj}, dd_cache, nullptr);
         require(!fast_data_miss.has_value(),
                 "dev-deps: EXE referencing DLL DATA symbol must miss Bloom fast-path");
         // M2: EXE defining a code or data symbol present in DLL MUST miss fast path!
         {
             CoffSymbolSummary dup_code_exe;
             dup_code_exe.defined_code = {"fn_safe_2"};
-            require(!try_dev_deps_fast_hit_windows(secret, ki1, {dup_code_exe}, dd_cache, nullptr)
+            require(!TryDevDepsFastHitWindows(secret, ki1, {dup_code_exe}, dd_cache, nullptr)
                          .has_value(),
                     "dev-deps: EXE defining DLL code symbol must miss Bloom fast-path");
             CoffSymbolSummary dup_data_exe;
             dup_data_exe.defined_data = {"data_sym_0"};
-            require(!try_dev_deps_fast_hit_windows(secret, ki1, {dup_data_exe}, dd_cache, nullptr)
+            require(!TryDevDepsFastHitWindows(secret, ki1, {dup_data_exe}, dd_cache, nullptr)
                          .has_value(),
                     "dev-deps: EXE defining DLL data symbol must miss Bloom fast-path");
         }
@@ -2798,7 +2808,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
         idx_bytes[24] = static_cast<char>(static_cast<unsigned char>(idx_bytes[24]) ^ 0xFFU);
         write_bytes(idx_file, idx_bytes);
         const auto fast_tampered =
-            try_dev_deps_fast_hit_windows(secret, ki1, {clean_exe}, dd_cache, nullptr);
+            TryDevDepsFastHitWindows(secret, ki1, {clean_exe}, dd_cache, nullptr);
         require(!fast_tampered.has_value(), "dev-deps: tampered fast-index MAC must be rejected");
     }
     // 4. Size-cap LRU eviction: evicts oldest untouched entry while preserving recently hit entry.

@@ -128,7 +128,7 @@ add_test(NAME link-demands COMMAND agni-link-demand-tests)
 set_tests_properties(link-demands PROPERTIES LABELS "fast;vendor" ENVIRONMENT "AGNI_INTERNAL_VENDOR_LINKS=")
 
 add_executable(crux-vendor-link-tests tests/vendor_link.cpp)
-target_link_libraries(crux-vendor-link-tests PRIVATE crux_codegen crux_frontend)
+target_link_libraries(crux-vendor-link-tests PRIVATE agni_link)
 target_compile_options(crux-vendor-link-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME vendor-link COMMAND crux-vendor-link-tests "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-link")
 set_tests_properties(vendor-link PROPERTIES LABELS "fast;vendor")

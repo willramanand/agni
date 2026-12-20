@@ -283,8 +283,14 @@ add_test(NAME fast-x64-contract COMMAND agni-fast-x64-tests)
 set_tests_properties(fast-x64-contract PROPERTIES LABELS fast)
 
 # BLAKE3 vectors, streaming, cache secret, deep interface hash (fast-builds P1c 14a).
+add_executable(agni-link-tests tests/link/link_contract_test.cc)
+target_link_libraries(agni-link-tests PRIVATE agni_link)
+target_compile_options(agni-link-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME native-link-contract COMMAND agni-link-tests "${CMAKE_CURRENT_BINARY_DIR}/test-native-link-contract")
+set_tests_properties(native-link-contract PROPERTIES LABELS fast)
+
 add_executable(crux-hash-tests tests/hash.cpp)
-target_link_libraries(crux-hash-tests PRIVATE agni_x64_fixtures agni_fast_x64 crux_frontend crux_codegen crux_noop)
+target_link_libraries(crux-hash-tests PRIVATE agni_link agni_x64_fixtures agni_fast_x64 crux_frontend crux_codegen crux_noop)
 target_compile_options(crux-hash-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME hash COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_hash.py"
   "$<TARGET_FILE:crux-hash-tests>" "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/test-hash-work")
@@ -372,7 +378,7 @@ add_test(NAME llvm-ownership COMMAND agni-llvm-ownership-tests)
 set_tests_properties(llvm-ownership PROPERTIES LABELS fast)
 
 add_executable(crux-llvm-smoke tests/llvm_smoke.cpp)
-target_link_libraries(crux-llvm-smoke PRIVATE crux_frontend crux_codegen)
+target_link_libraries(crux-llvm-smoke PRIVATE agni_link crux_frontend crux_codegen)
 target_compile_options(crux-llvm-smoke PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME llvm-smoke COMMAND crux-llvm-smoke)
 # TextSink vs LlvmSink per op group, and the D22 sink_mismatch normalisation (P1b 10a-2).

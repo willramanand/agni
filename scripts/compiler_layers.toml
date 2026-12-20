@@ -28,7 +28,7 @@ lsp = "analysis base/concurrency borrow diagnostics doc ffi/bind_c lint lsp/inte
 ir = "base model target source"
 lowering = "base ir partition target model language source"
 partition = "base base/concurrency diagnostics model sema platform ir language source support"
-link = "model platform support base"
+link = "cache/products platform support base"
 backend = "backend/llvm model platform target lowering support"
 "backend/llvm" = "base/concurrency ir model platform support target base lowering"
 "backend/x64" = "ir model partition target lowering support"
@@ -36,7 +36,8 @@ ffi = "ir model source support"
 "ffi/bind_c" = "base ffi model platform protocol support target source syntax"
 runtime = ""
 debug = "model"
-cache = "base base/concurrency cache/snapshot daemon driver model partition platform source support target diagnostics protocol"
+"cache/products" = "base platform"
+cache = "cache/products base base/concurrency cache/snapshot daemon driver model partition platform source support target diagnostics protocol"
 "cache/snapshot" = "base cache daemon model sema support platform language source target"
 daemon = "base base/concurrency cache cache/snapshot driver model partition platform diagnostics protocol source support"
 package = "base base/concurrency cache diagnostics model platform protocol support target syntax"
@@ -58,9 +59,7 @@ driver = "driver/exports driver/link analysis backend backend/llvm backend/x64 b
 "codegen/cgu.cpp" = { "build_cache.hpp" = "Move cache lookup to the driver", "summary.hpp" = "Pass partition facts" }
 "codegen/instances.cpp" = { "build_cache.hpp" = "Move specialization reuse to the session", "summary.hpp" = "Pass partition facts", "work_counts.hpp" = "Inject counters", "borrow/check.h" = "Move borrow scheduling into the pass coordinator", "transform/async_transform.h" = "Move async scheduling into the pass coordinator" }
 "codegen/emit.cpp" = { "noop.hpp" = "Move reuse decisions to the driver", "daemon.hpp" = "Pass per-request emission state", "daemon_cache.hpp" = "Move cache updates to the session" }
-"codegen/link.hpp" = { "build_cache.hpp" = "Pass a link plan without cache operations" }
 "codegen/reachability.cpp" = { "summary.hpp" = "Pass reachability facts" }
-"upgrade.cpp" = { "codegen/link.hpp" = "Extract platform tool discovery" }
 "capability_graph.cpp" = { "platform/environment.h" = "Pass capability options from the checking session" }
 "model/unit.h" = { "platform/file_stat.h" = "Move disk reuse facts into the analysis session" }
 "analysis/recheck.h" = { "platform/file_stat.h" = "Move disk reuse facts into the analysis session" }

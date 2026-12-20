@@ -9,8 +9,8 @@
 #include <unordered_map>
 #include <utility>
 
-#include "codegen/link.hpp"
 #include "daemon_cache.hpp"
+#include "link/coff_inspection.h"
 #include "platform/files.h"
 
 namespace crux {
@@ -66,8 +66,8 @@ bool InspectCachedCoff(const std::string& cache_key,
   if (read.status != BoundedRead::kOk) {
     return false;
   }
-  const bool ok = is_archive ? inspect_coff_archive(read.text, out)
-                             : inspect_coff_object(read.text, out);
+  const bool ok = is_archive ? InspectCoffArchive(read.text, out)
+                             : InspectCoffObject(read.text, out);
   if (ok && !cache_key.empty()) {
     SummaryCache().Put(cache_key, out);
   }

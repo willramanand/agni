@@ -10,7 +10,15 @@
 #include "codegen/emit.hpp"
 #include "backend/x64/emit_x64.h"
 #include "codegen/instances.hpp"
-#include "codegen/link.hpp"
+#include "link/coff_inspection.h"
+#include "link/dev_deps.h"
+#include "link/dev_index.h"
+#include "link/dev_partition.h"
+#include "link/link_options.h"
+#include "link/link_plan.h"
+#include "link/std_bundle.h"
+#include "link/vendor_notices.h"
+#include "platform/vendor_catalog.h"
 #include "backend/llvm/llvm_api.h"
 #include "backend/llvm/ownership.h"
 #include "codegen/llvm_sink.hpp"
@@ -472,7 +480,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         // Reached extern C declarations' vendored and system link libraries (L5.1b, D-C35):
         // vendored archives linked on a miss; on a hit their notices file must still be beside
         // the output (D-C36).
-        const auto link_demands = CollectProgramLinkDemands(program, cgus, &vendor_root);
+        const auto link_demands = CollectProgramLinkDemands(program, cgus, &VendorRoot);
         const auto& vendor_needed = link_demands.vendor_needed;
         if (!link_demands.system_links.empty() && !build_identity.link_identity.empty()) {
             build_identity.link_identity += "\nsys-" + link_libraries_key(link_demands.system_links);
@@ -482,15 +490,15 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         // objects relinks and rewrites the notices instead of taking the CGU-hit path. The
         // output's own notices file is a product, not an input (its absence relinks, D-C36).
         if (!vendor_needed.empty() && !build_identity.link_identity.empty()) {
-            const auto vendor_dir = vendor_root();
-            const auto link = vendor_link_inputs(vendor_needed, vendor_dir);
+            const auto vendor_dir = VendorRoot();
+            const auto link = VendorLinkInputs(vendor_needed, vendor_dir);
             build_identity.link_identity += "\nvendor-inputs";
-            const auto notices = third_party_notices_path(file_request.output);
+            const auto notices = ThirdPartyNoticesPath(file_request.output);
             const auto is_vendor_archive = [&](const fs::path& file) {
                 return std::find(link.archives.begin(), link.archives.end(), file) !=
                        link.archives.end();
             };
-            for (const auto& file : vendor_noop_inputs(link, vendor_dir, file_request.output)) {
+            for (const auto& file : VendorNoopInputs(link, vendor_dir, file_request.output)) {
                 if (file == notices) {
                     continue;
                 }
@@ -722,7 +730,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 library_products_missing(*file_plan.selected, file_request.library_kind, "", file_plan.debug_name, file_request.output);
             const bool san_missing = sanitizer_runtime_missing(*file_plan.selected, file_request.sanitize, file_request.output);
             const bool notices_missing =
-                !vendor_needed.empty() && !fs::is_regular_file(third_party_notices_path(file_request.output));
+                !vendor_needed.empty() && !fs::is_regular_file(ThirdPartyNoticesPath(file_request.output));
             bool dev_deps_missing = false;
             if (file_plan.dev_shared_deps_active) {
                 RequireNoLinks(cache, fs::path("dev-deps-sidecar"), "dev-deps sidecar");
@@ -739,7 +747,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                 const auto st = fs::symlink_status(rt_file, rt_ec);
                                 if (!rt_ec && fs::is_regular_file(st) && !fs::is_symlink(st)) {
                                     if (const auto rt_dig = stat_index.product_digest_of(
-                                            rt_file, dev_deps_max_bytes);
+                                            rt_file, kDevDepsMaxBytes);
                                         rt_dig && rt_dig->size == parsed->digest.size &&
                                         digest_equal(rt_dig->digest, parsed->digest.digest)) {
                                         placed_dev_deps_runtime = rt_file;
@@ -1394,8 +1402,8 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             // closure, every library before its deps, each archive once, after the objects that
             // call them and before the 128-bit helpers. No vendored module -> nothing added and
             // no file access, so the line is byte-identical to a build without vendored C.
-            const fs::path vendor_dir = vendor_needed.empty() ? fs::path{} : vendor_root();
-            const auto vendored = vendor_link_inputs(vendor_needed, vendor_dir);
+            const fs::path vendor_dir = vendor_needed.empty() ? fs::path{} : VendorRoot();
+            const auto vendored = VendorLinkInputs(vendor_needed, vendor_dir);
             if (!vendored.error.empty()) {
                 source.fail("E9002", "cannot link vendored C: " + vendored.error, {0, 0});
             }
@@ -1508,7 +1516,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                             }
                         }
                         if (all_vendor_digests_ok) {
-                            dev_deps_result = try_dev_deps_fast_hit_windows(
+                            dev_deps_result = TryDevDepsFastHitWindows(
                                 secret, all_cand_key, exe_summaries, file_request.cache_root, &stat_index);
                         }
                         if (dev_deps_result) {
@@ -1523,7 +1531,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                             candidates.reserve(cand_cgu_idx.size() + cand_vendor_idx.size() + 1);
                             for (const size_t i : cand_cgu_idx) {
                                 DevDepsCandidate cand;
-                                cand.kind = DevDepsCandidate::Kind::StdCgu;
+                                cand.kind = DevDepsCandidate::Kind::kStdCgu;
                                 const std::string key_str = "o:" + to_hex(digests[i]);
                                 cand.eligible = InspectCachedCoff(
                                     key_str, objects[i], object_size_limit, false, cand.symbols);
@@ -1532,7 +1540,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                             const size_t vendor_start = candidates.size();
                             for (const size_t v : cand_vendor_idx) {
                                 DevDepsCandidate cand;
-                                cand.kind = DevDepsCandidate::Kind::VendorArchive;
+                                cand.kind = DevDepsCandidate::Kind::kVendorArchive;
                                 if (!vendor_digests[v].empty()) {
                                     cand.eligible = InspectCachedCoff(
                                         "a:" + vendor_digests[v], vendored.archives[v],
@@ -1544,13 +1552,13 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                             }
                             {
                                 DevDepsCandidate rt_cand;
-                                rt_cand.kind = DevDepsCandidate::Kind::Runtime;
+                                rt_cand.kind = DevDepsCandidate::Kind::kRuntime;
                                 rt_cand.eligible =
                                     InspectCachedCoff("rt:" + build_identity.runtime_fp, linked_runtime,
                                                         object_size_limit, false, rt_cand.symbols);
                                 candidates.push_back(std::move(rt_cand));
                             }
-                            const auto mask = partition_dev_deps_windows(exe_summaries, candidates);
+                            const auto mask = PartitionDevDepsWindows(exe_summaries, candidates);
                             if (mask.size() == candidates.size()) {
                                 DevDepsKeyInput key_in;
                                 key_in.triple = file_plan.triple;
@@ -1580,7 +1588,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                             vendor_digests[v], vendored.archives[v]});
                                     }
                                     for (const auto& sym : candidates[k].symbols.defined_code) {
-                                        if (is_exportable_dev_deps_symbol(sym)) {
+                                        if (IsExportableDevDepsSymbol(sym)) {
                                             export_syms.push_back(sym);
                                         }
                                     }
@@ -1590,7 +1598,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                     std::unique(export_syms.begin(), export_syms.end()),
                                     export_syms.end());
                                 bool spawned_dll_linker = false;
-                                dev_deps_result = prepare_dev_deps(
+                                dev_deps_result = PrepareDevDeps(
                                     secret, key_in, export_syms, linked_runtime, linked_int128,
                                     system_link_args, file_request.cache_root, staging.path, &stat_index,
                                     /*windows_os=*/true, link_threads, &spawned_dll_linker);
@@ -1609,7 +1617,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                         }
                                     }
                                     if (all_in_dll) {
-                                        write_dev_deps_fast_index_windows(secret, all_cand_key,
+                                        WriteDevDepsFastIndexWindows(secret, all_cand_key,
                                                                           candidates, file_request.cache_root);
                                     }
                                 }
@@ -1643,7 +1651,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     }
                     if (all_digests_ok) {
                         bool spawned_so_linker = false;
-                        dev_deps_result = prepare_dev_deps(
+                        dev_deps_result = PrepareDevDeps(
                             secret, key_in, {}, {}, linked_int128, system_link_args, file_request.cache_root,
                             staging.path, &stat_index, /*windows_os=*/false, link_threads,
                             &spawned_so_linker);
@@ -1672,9 +1680,9 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                         std_members.push_back(StdBundleMember{keys[i], digests[i], objects[i]});
                     }
                 }
-                if (std_members.size() >= std_bundle_min_objects) {
+                if (std_members.size() >= kStdBundleMinObjects) {
                     StageScope bundle_stage("std_bundle");
-                    std_bundle_path = prepare_std_bundle(
+                    std_bundle_path = PrepareStdBundle(
                         secret, file_plan.triple, file_plan.selected->arch, std::move(std_members),
                         use_persistent_link_cache ? file_request.cache_root : fs::path{},
                         staging.path / (coff_indexed_bundle ? "std-bundle.lib" : "std-bundle.a"),
@@ -1728,7 +1736,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 timings.counters.link_input_bytes += size;
             }
             timings.counters.link_input_bytes += file_plan.runtime_bytes.size() + file_plan.int128_bytes.size();
-            // Over ~300 objects the line can pass Windows' 32767-character limit: link_command
+            // Over ~300 objects the line can pass Windows' 32767-character limit: LinkCommand
             // then moves it to a response file in staging (link-checked, under the output lock).
             // H1.1: a debug build on Windows links its CodeView into `<output>.pdb` (ELF keeps
             // DWARF in the executable). H1.3 makes the PDB a recorded product (D76).
@@ -1765,7 +1773,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             }
             if (!file_request.sanitize.empty()) {
                 // H1.5 (D82): the runtime libs the driver's -fsanitize=<set> line would add.
-                const auto extra = sanitizer_link_arguments(file_request.sanitize);
+                const auto extra = SanitizerLinkArguments(file_request.sanitize);
                 link_extra.insert(link_extra.end(), extra.begin(), extra.end());
             }
             // R6a.8 (D988): validated bare names -> `name.lib` / `-lname`, resolved by the
@@ -1785,7 +1793,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             link_extra.insert(link_extra.end(), system_link_args.begin(), system_link_args.end());
             if (dev_deps_result) {
                 if (windows_os) {
-                    const auto crt_args = windows_dev_deps_dynamic_crt_args();
+                    const auto crt_args = WindowsDevDepsDynamicCrtArgs();
                     link_extra.insert(link_extra.end(), crt_args.begin(), crt_args.end());
                     if (dev_deps_result->includes_runtime) {
                         // Moving runtime objects into dev-deps-*.dll removes their embedded
@@ -1820,13 +1828,13 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             // RF2.a1 (history.md#library-output): a shared library links the captured -shared line
             // (+ a Windows import library, a Linux soname and an export list of exactly the `export
             // C fn`s); a static one archives the same inputs (objects, runtime, helpers).
-            if (file_request.library_kind == "shared" && !shared_link_available()) {
+            if (file_request.library_kind == "shared" && !SharedLinkAvailable()) {
                 source.fail("E9002",
                             "shared libraries are unavailable: the compiler captured "
                             "no -shared link line; reconfigure the compiler",
                             {0, 0});
             }
-            if (file_request.library_kind == "static" && !archive_available()) {
+            if (file_request.library_kind == "static" && !ArchiveAvailable()) {
                 source.fail("E9002",
                             "static libraries are unavailable: no archiver (llvm-ar) "
                             "was found when the compiler was configured",
@@ -1885,12 +1893,12 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     }
                 }
 #endif
-                const auto tuned = release_link_arguments(file_request.opt_level);
+                const auto tuned = ReleaseLinkArguments(file_request.opt_level);
                 link_extra.insert(link_extra.end(), tuned.begin(), tuned.end());
-                const auto gc_args = dead_strip_link_arguments(
+                const auto gc_args = DeadStripLinkArguments(
                     file_plan.selected->os, file_request.debug_level != LoweringOptions::Debug::None);
                 link_extra.insert(link_extra.end(), gc_args.begin(), gc_args.end());
-                const auto thread_args = linker_thread_arguments(file_plan.selected->os, final_link_threads);
+                const auto thread_args = LinkerThreadArguments(file_plan.selected->os, final_link_threads);
                 link_extra.insert(link_extra.end(), thread_args.begin(), thread_args.end());
                 if (file_plan.thin_lto) {
                     const auto thinlto_cache = cache / "thinlto-cache";
@@ -1902,11 +1910,11 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             }
             const auto link_args =
                 file_request.library_kind == "static"
-                    ? archive_command(link_inputs, staged_output.path, staging.path / "link.rsp")
+                    ? ArchiveCommand(link_inputs, staged_output.path, staging.path / "link.rsp")
                 : (file_request.library_kind == "shared" || file_request.library_kind == "reloadable")
-                    ? shared_link_command(link_inputs, staged_output.path,
+                    ? SharedLinkCommand(link_inputs, staged_output.path,
                                           staging.path / "link.rsp", link_extra)
-                    : link_command(link_inputs, staged_output.path, staging.path / "link.rsp",
+                    : LinkCommand(link_inputs, staged_output.path, staging.path / "link.rsp",
                                    link_extra);
             // Test-only (vendor-cruxc-link ctest): AGNI_INTERNAL_LINK_LINE=<file> records the
             // link arguments, one per line.
@@ -2038,7 +2046,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 // H1.5 (D510): the ASan DLL beside the executable (the loader's first search
                 // dir), copied from the configured absolute path, never found on PATH; before
                 // the executable, so a published sanitized exe always has its runtime.
-                const auto dll = asan_runtime_dll();
+                const auto dll = AsanRuntimeDll();
                 const RemoveOnExit staged_dll(
                     file_request.output.parent_path() /
                     ("." + dll.filename().string() + (".agni-staged-") + UniqueStagingSuffix()));
@@ -2075,7 +2083,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     file_request.output.parent_path() / dev_deps_result->runtime_lib.filename();
                 bool need_place = true;
                 if (query_file_stat(dst_rt)) {
-                    const auto existing = stat_index.product_digest_of(dst_rt, dev_deps_max_bytes);
+                    const auto existing = stat_index.product_digest_of(dst_rt, kDevDepsMaxBytes);
                     if (existing && existing->size == dev_deps_result->runtime_digest.size &&
                         digest_equal(existing->digest, dev_deps_result->runtime_digest.digest)) {
                         need_place = false;
@@ -2091,7 +2099,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                         PublishFile(staged_rt_lib.path, dst_rt);
                     } catch (const std::runtime_error&) {
                         const auto existing =
-                            file_product_digest(secret, dst_rt, dev_deps_max_bytes);
+                            file_product_digest(secret, dst_rt, kDevDepsMaxBytes);
                         if (!existing || existing->size != dev_deps_result->runtime_digest.size ||
                             !digest_equal(existing->digest,
                                           dev_deps_result->runtime_digest.digest)) {
@@ -2128,7 +2136,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             // D-C8 / D-C34: `<output>.THIRD_PARTY_NOTICES.txt` when vendored C linked; a build
             // without it retires the one an earlier build wrote.
             if (std::string notices_error;
-                !write_third_party_notices(file_request.output, vendored.libs, vendor_dir, notices_error)) {
+                !WriteThirdPartyNotices(file_request.output, vendored.libs, vendor_dir, notices_error)) {
                 source.fail("E9000", notices_error, {0, 0});
             }
             // A good build retires the slot's earlier failed module.
@@ -2394,14 +2402,14 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             // takes the no-op too; any of them unreadable -> no manifest (CGU-hit path).
             bool vendor_recorded = true;
             if (use_store && !vendor_needed.empty()) {
-                const auto vendor_dir = vendor_root();
-                const auto link = vendor_link_inputs(vendor_needed, vendor_dir);
+                const auto vendor_dir = VendorRoot();
+                const auto link = VendorLinkInputs(vendor_needed, vendor_dir);
                 vendor_recorded = link.error.empty();
                 const auto is_vendor_archive = [&](const fs::path& file) {
                     return std::find(link.archives.begin(), link.archives.end(), file) !=
                            link.archives.end();
                 };
-                for (const auto& file : vendor_noop_inputs(link, vendor_dir, file_request.output)) {
+                for (const auto& file : VendorNoopInputs(link, vendor_dir, file_request.output)) {
                     const auto limit = is_vendor_archive(file)
                                            ? object_size_limit
                                            : static_cast<uint64_t>(source_size_limit());

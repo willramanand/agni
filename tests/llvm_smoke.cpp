@@ -4,7 +4,8 @@
 // configured link -> runs, exit 42. Tool mode `--emit IN.ll OUT.o O0|O2` emits a textual module
 // for the parity check against `clang -c` (plan "8c").
 #include "codegen/emit.hpp"
-#include "codegen/link.hpp"
+#include "link/link_options.h"
+#include "link/link_plan.h"
 #include "backend/llvm/llvm_api.h"
 #include "config.hpp"
 #include "native_tools.hpp"
@@ -93,7 +94,7 @@ void emit_link_run(const crux::LlvmApi& api, bool optimize) {
     std::filesystem::remove(program);
     crux::WriteWholeFile(object, emitted.object);
     const int linked = crux::RunProcess(
-        crux::link_command({object.string()}, program, directory / ("link-" + level + ".rsp")));
+        crux::LinkCommand({object.string()}, program, directory / ("link-" + level + ".rsp")));
     require(linked == 0, level + " link exit " + std::to_string(linked));
     const int status = crux::RunProcess({program.string()});
     require(status == 42, level + " program exit " + std::to_string(status) + ", want 42");
@@ -254,7 +255,7 @@ int main(int argc, char** argv) {
             return std::string_view(a) == "--icf=safe";
         });
         for (const std::string_view set : {"", "bogus", "address", "fuzzer", "thread"}) {
-            const auto extra = crux::sanitizer_link_arguments(set);
+            const auto extra = crux::SanitizerLinkArguments(set);
             const bool icf_none = std::ranges::find(extra, "--icf=none") != extra.end();
             const bool runtime =
                 std::ranges::any_of(extra, [](const std::string& a) { return a != "--icf=none"; });

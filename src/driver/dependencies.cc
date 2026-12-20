@@ -8,9 +8,9 @@
 #include <vector>
 
 #include "build_cache.hpp"
-#include "codegen/link.hpp"
 #include "driver/file_export.h"
 #include "driver/file_request.h"
+#include "link/vendor_notices.h"
 #include "model/program.h"
 #include "model/unit.h"
 #include "noop.hpp"
@@ -48,7 +48,7 @@ std::vector<std::string> CollectDependencies(
       deps.push_back(file.path);
     }
   }
-  const auto notices_path = third_party_notices_path(file_request.output);
+  const auto notices_path = ThirdPartyNoticesPath(file_request.output);
   for (const auto& file : extra_files) {
     if (file.path != notices_path) {
       deps.push_back(file.path);

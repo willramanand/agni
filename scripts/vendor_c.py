@@ -1074,7 +1074,7 @@ def stage(name, built, into):
     """Toolchain layout (history.md#vendored-c step 6, D-C32): <into>/<lib>/ gets the built archives, ARCHIVES
     (their link order, one file name per line: extra archives such as aws-lc-ssl before the main one),
     DEPS (recipe `deps`, one vendored library per line) and NOTICE.txt (the pinned license text).
-    `built` is the `build --out` dir of that library. agni reads exactly these files (link.cpp)."""
+    `built` is the `build --out` dir of that library. agni reads exactly these files (platform/vendor_catalog.cc)."""
     directory = lib_dir(name)
     manifest, archives, metadata = stage_layout(directory)
     built, dest = Path(built), Path(into) / manifest["name"]

@@ -14,7 +14,7 @@ install(FILES third_party/core-math/LICENSE DESTINATION share/licenses/agni RENA
 install(FILES third_party/blake3/LICENSE_A2 DESTINATION share/licenses/agni RENAME LICENSE-BLAKE3.txt)
 # Vendored C (history.md#vendored-c step 6, D-C32): `scripts/vendor_c.py stage <lib> --into` this dir lays
 # out <lib>/{archives, ARCHIVES, DEPS, NOTICE.txt}; installed as lib/agni/vendor/<lib>/ (agni
-# looks there, link.cpp vendor_root_for). Empty / absent stage = no vendored libs shipped.
+# looks there, platform/vendor_catalog.cc VendorRootFor). Empty / absent stage = no vendored libs shipped.
 set(AGNI_VENDOR_STAGE "${CMAKE_CURRENT_BINARY_DIR}/vendor-stage" CACHE PATH "Staged vendored C libraries")
 cmake_path(CONVERT "${AGNI_VENDOR_STAGE}" TO_CMAKE_PATH_LIST AGNI_INSTALL_VENDOR_STAGE NORMALIZE)
 install(DIRECTORY "${AGNI_INSTALL_VENDOR_STAGE}/" DESTINATION lib/agni/vendor OPTIONAL)

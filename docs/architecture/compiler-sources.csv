@@ -50,8 +50,39 @@ src/codegen/emit.cpp,src/codegen/emit.cpp,backend,src/backend/emit_object.cc,7,a
 src/codegen/emit.hpp,src/codegen/emit.hpp,backend,src/backend/emit_object.h,7,all,,relocate or retain
 src/codegen/instances.cpp,src/codegen/instances.cpp,partition,src/partition/instance_plan.cc,7,all,crux_codegen,split by responsibility
 src/codegen/instances.hpp,src/codegen/instances.hpp,partition,src/partition/instance_plan.h,7,all,,split by responsibility
-src/codegen/link.cpp,src/codegen/link.cpp,link,src/link/link_plan.cc,7,all,crux_codegen,split by responsibility
-src/codegen/link.hpp,src/codegen/link.hpp,link,src/link/link_plan.h,7,all,,split by responsibility
+src/build_cache.hpp,src/cache/products.h,cache/products,src/cache/products.h,7,all,,bounded product verification
+src/codegen/link.hpp,src/platform/vendor_catalog.h,platform,src/platform/vendor_catalog.h,7,all,,vendor catalog discovery
+src/codegen/link.cpp,src/platform/vendor_catalog.cc,platform,src/platform/vendor_catalog.cc,7,all,agni_platform,vendor catalog discovery
+src/codegen/link.cpp,src/link/archive.cc,link,src/link/archive.cc,7,all,agni_link,native linking
+src/codegen/link.cpp,src/link/cache_files.cc,link,src/link/cache_files.cc,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/cache_files.h,link,src/link/cache_files.h,7,all,,native linking
+src/codegen/link.hpp,src/link/coff_bytes.h,link,src/link/coff_bytes.h,7,all,,native linking
+src/codegen/link.cpp,src/link/coff_inspection.cc,link,src/link/coff_inspection.cc,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/coff_inspection.h,link,src/link/coff_inspection.h,7,all,,native linking
+src/codegen/link.cpp,src/link/dev_deps.cc,link,src/link/dev_deps.cc,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/dev_deps.h,link,src/link/dev_deps.h,7,all,,native linking
+src/codegen/link.cpp,src/link/dev_index.cc,link,src/link/dev_index.cc,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/dev_index.h,link,src/link/dev_index.h,7,all,,native linking
+src/codegen/link.cpp,src/link/dev_partition.cc,link,src/link/dev_partition.cc,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/dev_partition.h,link,src/link/dev_partition.h,7,all,,native linking
+src/codegen/link.cpp,src/link/dev_retention.cc,link,src/link/dev_retention.cc,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/dev_retention.h,link,src/link/dev_retention.h,7,all,,native linking
+src/codegen/link.hpp,src/link/flag_match.h,link,src/link/flag_match.h,7,all,,native linking
+src/codegen/link.cpp,src/link/link_options.cc,link,src/link/link_options.cc,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/link_options.h,link,src/link/link_options.h,7,all,,native linking
+src/codegen/link.cpp,src/link/link_plan.cc,link,src/link/link_plan.cc,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/link_plan.h,link,src/link/link_plan.h,7,all,,native linking
+src/codegen/link.cpp,src/link/metadata.cc,link,src/link/metadata.cc,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/parse_decimal.h,link,src/link/parse_decimal.h,7,all,,native linking
+src/codegen/link.cpp,src/link/response_file.cc,link,src/link/response_file.cc,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/response_file.h,link,src/link/response_file.h,7,all,,native linking
+src/codegen/link.hpp,src/link/sort_unique.h,link,src/link/sort_unique.h,7,all,,native linking
+src/codegen/link.cpp,src/link/std_bundle.cc,link,src/link/std_bundle.cc,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/std_bundle.h,link,src/link/std_bundle.h,7,all,,native linking
+src/codegen/link.cpp,src/link/vendor_notices.cc,link,src/link/vendor_notices.cc,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/vendor_notices.h,link,src/link/vendor_notices.h,7,all,,native linking
+src/codegen/link.cpp,src/link/windows_ctor.cc,link,src/link/windows_ctor.cc,7,all,agni_link,native linking
+src/codegen/link.hpp,src/link/windows_ctor.h,link,src/link/windows_ctor.h,7,all,,native linking
 src/codegen/llvm_api.cpp,src/backend/llvm/llvm_api.cc,backend/llvm,src/backend/llvm/llvm_api.cc,7,all,crux_codegen,relocate or retain
 src/codegen/llvm_api.def,src/backend/llvm/llvm_api.inc,backend/llvm,src/backend/llvm/llvm_api.inc,7,all,,change input and consumers together
 src/codegen/llvm_api.hpp,src/backend/llvm/llvm_api.h,backend/llvm,src/backend/llvm/llvm_api.h,7,all,,relocate or retain

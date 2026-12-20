@@ -6,9 +6,9 @@
 #include <system_error>
 #include <utility>
 
-#include "codegen/link.hpp"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
+#include "link/link_options.h"
 #include "noop.hpp"
 #include "platform/environment.h"
 #include "source/source_file.h"
@@ -129,7 +129,7 @@ void BuildIdentity::ResolveLinkInputs(const FileRequest& file_request,
   if (!file_request.sanitize.empty()) {
     // H1.5 (D509): the ASan link arguments + runtime DLL shape the executable.
     link_identity += "\nsanitize=" + file_plan.sanitize_key + "\n" +
-                     asan_runtime_dll().string();
+                     AsanRuntimeDll().string();
   }
   if (!file_request.link_libraries.empty()) {
     link_identity +=

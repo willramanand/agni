@@ -1344,6 +1344,13 @@ std::optional<FileDigest> file_product_digest(const Digest& secret, const fs::pa
     }
     return FileDigest{hasher.digest(), streamed->size};
 }
+bool MatchesCachedProduct(const Digest& secret, StatIndex* stat_index, const fs::path& path,
+                          std::uint64_t limit, const FileDigest& expected) {
+    const auto actual = stat_index ? stat_index->product_digest_of(path, limit)
+                                   : file_product_digest(secret, path, limit);
+    return actual && actual->size == expected.size && digest_equal(actual->digest, expected.digest);
+}
+
 bool matches_dev_runtime(const Digest& secret, const fs::path& file, const FileDigest& expected) {
     constexpr uint64_t max_bytes = uint64_t{512} << 20;
     const auto actual = file_product_digest(secret, file, max_bytes);

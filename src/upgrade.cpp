@@ -8,7 +8,7 @@
 #include <windows.h>
 #endif
 
-#include "codegen/link.hpp"
+#include "platform/vendor_catalog.h"
 #include "config.hpp"
 #include "diagnostic_render.hpp"
 #include "git_source.hpp"
@@ -763,7 +763,7 @@ void check_payload(const fs::path& payload, const fs::path& tool) {
     // actual linker rules, always from this payload, even with a development stage set.
     const auto vendor = payload / "lib/agni/vendor";
     const auto inputs =
-        crux::vendor_link_inputs({"argon2", "aws-lc", "blake3", "c-ares", "llhttp", "lz4",
+        crux::VendorLinkInputs({"argon2", "aws-lc", "blake3", "c-ares", "llhttp", "lz4",
                                   "nghttp2", "ngtcp2", "sqlite", "zlib-ng", "zstd"},
                                  vendor);
     if (!inputs.error.empty()) {

@@ -8,6 +8,7 @@
 // bounded and parsed strictly, and every reused object is re-hashed before it is linked.
 
 #include "base/digest.h"
+#include "cache/products.h"
 #include "hash.hpp"
 #include "model/surface_hash.h"
 #include "platform/file_stat.h"
@@ -171,17 +172,6 @@ read_copies(const Digest& secret, const std::filesystem::path& file, size_t max_
 std::vector<std::string> unit_input_digests(const Program& program, size_t workers,
                                             uint64_t* source_bytes_hashed = nullptr);
 
-// Keyed digest of a build product (object or executable): keyed BLAKE3 of "crux-file-1\n" +
-// `bytes`. The domain prefix keeps a product digest from ever equalling a manifest MAC or key.
-Digest product_digest(const Digest& secret, std::string_view bytes);
-// product_digest of a file streamed from disk, if it is a regular file (not through a link)
-// holding at most `limit` bytes; its size is returned with it.
-struct FileDigest {
-    Digest digest{};
-    uint64_t size = 0;
-};
-std::optional<FileDigest> file_product_digest(const Digest& secret,
-                                              const std::filesystem::path& file, uint64_t limit);
 // Verify the runtime bytes at their final or staging path before publishing a copied program.
 bool matches_dev_runtime(const Digest& secret, const std::filesystem::path& file,
                          const FileDigest& expected);
@@ -194,8 +184,6 @@ std::optional<Digest> executable_record(const Digest& secret, std::string_view l
                                         const std::vector<Digest>& keys,
                                         const std::filesystem::path& executable,
                                         FileDigest* product = nullptr);
-// Constant-time equality (MAC and digest comparisons).
-bool digest_equal(const Digest& a, const Digest& b);
 
 // D40 manifest, one per slot:
 //   "crux-cgu-manifest 4\n" "mac <hex64>\n" ("cgu <key hex64> <digest hex64> <size>\n")* "exe
@@ -295,9 +283,6 @@ struct StatIndexEntry {
 // Returns true when stat caching must be bypassed (`--verify-incremental` or
 // `AGNI_INTERNAL_NO_STAT_CACHE=1`).
 bool stat_index_bypassed();
-
-// Queries regular-file metadata (refusing symlinks, directories, and mount points).
-std::optional<FileStatMeta> query_file_stat(const std::filesystem::path& file);
 
 // Pure formatting and strict MAC-verified parsing for `stat-index.v1` (unit-tested).
 std::optional<std::string> format_stat_index(const Digest& secret,
