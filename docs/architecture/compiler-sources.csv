@@ -658,3 +658,5 @@ src/std_snapshot.cpp,src/cache/snapshot/model_writer.cc,cache/snapshot,src/cache
 src/std_snapshot.hpp,src/cache/snapshot/references.h,cache/snapshot,src/cache/snapshot/references.h,7,all,,split by responsibility
 src/checker.cpp,src/sema/passes/language_items.h,sema,src/sema/passes/language_items.h,6,all,,bind shipped declaration roles before checking units
 src/checker.cpp,src/sema/passes/language_items.cc,sema,src/sema/passes/language_items.cc,6,all,crux_frontend,bind shipped declaration roles before checking units
+src/checker.cpp,src/sema/passes/declare.h,sema,src/sema/passes/declare.h,6,all,,register items and bind lifted functions in each unit
+src/checker.cpp,src/sema/passes/declare.cc,sema,src/sema/passes/declare.cc,6,all,crux_frontend,register items and bind lifted functions in each unit
