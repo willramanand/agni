@@ -37,6 +37,9 @@ std::optional<size_t> ParameterPosition(
 Type SubstituteGenericParams(Program& program,
                              const std::vector<GenericParam>& generics,
                              const Type& t, const Bindings& bound) {
+  if (HasThreadBail()) {
+    return t;
+  }
   if (t.form == Type::Parameter) {
     auto index = ParameterPosition(generics, t);
     if (!index || *index >= bound.size() || !bound[*index]) {

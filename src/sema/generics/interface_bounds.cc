@@ -168,8 +168,12 @@ bool SatisfiesInterface(Program& program, const Type& type,
          it != program.conformance_homes.end() &&
          std::get<0>(it->first) == interface && std::get<1>(it->first) == key;
          ++it) {
-      if (SatisfiesInterface(program, type, interface,
-                             &std::get<2>(it->first))) {
+      const bool met = SatisfiesInterface(program, type, interface,
+                                          &std::get<2>(it->first));
+      if (HasThreadBail()) {
+        return false;
+      }
+      if (met) {
         return true;
       }
     }
@@ -253,7 +257,11 @@ bool SatisfiesBound(Program& program, const Type& type,
     if (!program.is_lang_item(LangItem::Eq, interface)) {
       return SatisfiesInterface(program, type, interface);
     }
-    if (exact()) {
+    const bool exact_met = exact();
+    if (HasThreadBail()) {
+      return false;
+    }
+    if (exact_met) {
       return true;
     }
     const Type& required = written.empty() ? type : written.front();
@@ -264,9 +272,15 @@ bool SatisfiesBound(Program& program, const Type& type,
          std::get<0>(it->first) == interface && std::get<1>(it->first) == key;
          ++it) {
       const auto* method = it->second.first;
-      if (!method || method->parameters.size() != 2 ||
-          !SatisfiesInterface(program, type, interface,
-                              &std::get<2>(it->first))) {
+      if (!method || method->parameters.size() != 2) {
+        continue;
+      }
+      const bool met = SatisfiesInterface(program, type, interface,
+                                          &std::get<2>(it->first));
+      if (HasThreadBail()) {
+        return false;
+      }
+      if (!met) {
         continue;
       }
       const Type& rhs = method->parameters[1].type;

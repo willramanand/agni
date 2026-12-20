@@ -44,7 +44,12 @@ void CheckConstForTarget(Program& program, const ProgramConstForReq& req, const 
                 {
                     return;
                 }
-                if (const auto k_Reason = const_for_bound_miss(program, req.bound, k_FieldType); !k_Reason.empty())
+                const auto k_Reason = const_for_bound_miss(program, req.bound, k_FieldType);
+                if (HasThreadBail())
+                {
+                    return;
+                }
+                if (!k_Reason.empty())
                 {
                     std::string msg = contextPrefix();
                     msg += ": variant '";
@@ -84,7 +89,12 @@ void CheckConstForTarget(Program& program, const ProgramConstForReq& req, const 
         {
             return;
         }
-        if (const auto k_Reason = const_for_bound_miss(program, req.bound, k_FieldType); !k_Reason.empty())
+        const auto k_Reason = const_for_bound_miss(program, req.bound, k_FieldType);
+        if (HasThreadBail())
+        {
+            return;
+        }
+        if (!k_Reason.empty())
         {
             std::string msg = contextPrefix();
             msg += ": field '";

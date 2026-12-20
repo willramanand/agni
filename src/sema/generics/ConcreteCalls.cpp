@@ -83,7 +83,12 @@ void ConstForChecks::Check(std::span<const ConcreteGenericCall> calls) const
         {
             continue;
         }
-        if (m_Bypass.CachedPass(*call.fn, call.args, m_Edges))
+        const bool cached_pass = m_Bypass.CachedPass(*call.fn, call.args, m_Edges);
+        if (HasThreadBail())
+        {
+            return;
+        }
+        if (cached_pass)
         {
             ++m_Program.instance_verdict_checker_hits;
             continue;

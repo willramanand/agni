@@ -546,6 +546,9 @@ Type InstantiateType(Program& program, const Structure* structure,
             // so has a generic async fn's operation (all its parameter types).
             const auto& bound_args = instance.instance_args;
             std::function<Type(const Type&)> map = [&](const Type& t) -> Type {
+              if (HasThreadBail()) {
+                return t;
+              }
               if (t.form == Type::Parameter) {
                 for (size_t i = 0; i < generics.size(); ++i) {
                   if (generics[i].name == t.name.str()) {

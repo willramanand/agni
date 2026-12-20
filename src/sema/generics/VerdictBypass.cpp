@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "base/digest.h"
+#include "diagnostics/recovery.h"
 #include "model/body_checks.h"
 #include "model/body_summaries.h"
 #include "model/declarations.h"
@@ -417,6 +418,10 @@ auto VerdictBypassContext::CachedPass(const Function& rootFunction, const std::v
                 for (const auto& ea : edge.args)
                 {
                     nextArgs.push_back(SubstituteGeneric(m_Program, *fn, ea, bound));
+                    if (HasThreadBail())
+                    {
+                        return false;
+                    }
                 }
                 worklist.emplace_back(edge.callee, std::move(nextArgs));
             }
