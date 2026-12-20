@@ -31,7 +31,7 @@ namespace Agni {
 
 bool Instantiator::StdOpsCall(const Expr& e) const {
   // The checker resolves the method call to a Call node.
-  return (e.m_Kind == Expr::Call || e.m_Kind == Expr::MethodCall) &&
+  return (e.m_Kind == Expr::Kind::Call || e.m_Kind == Expr::Kind::MethodCall) &&
          e.m_LinkName.StartsWith("crux_bound$") &&
          program_.OperatorRole(e.m_BoundInterface) != LangItem::Count;
 }
@@ -61,16 +61,16 @@ bool Instantiator::StatementConformance(const Expr& e, const Expr& c) {
 }
 
 E Instantiator::OperandValue(E e) {
-  if (e->m_Kind == Expr::Borrow) {
+  if (e->m_Kind == Expr::Kind::Borrow) {
     e = std::move(e->m_Args[0]);
-    if (e->m_Kind == Expr::Temporary) {
+    if (e->m_Kind == Expr::Kind::Temporary) {
       e = std::move(e->m_Args[0]);
     }
     return e;
   }
   while (e->m_Type.Reference()) {
     auto deref = MakeExpr();
-    deref->m_Kind = Expr::Dereference;
+    deref->m_Kind = Expr::Kind::Dereference;
     deref->m_Span = e->m_Span;
     deref->m_Type = *e->m_Type.m_Element;
     deref->m_IsPlace = true;
@@ -87,7 +87,7 @@ E Instantiator::BuiltinOperator(E& call, const std::string& op, bool compare) {
   for (auto& a : call->m_Args) {
     b->m_Args.push_back(OperandValue(std::move(a)));
   }
-  b->m_Kind = b->m_Args.size() == 1 ? Expr::Unary : Expr::Binary;
+  b->m_Kind = b->m_Args.size() == 1 ? Expr::Kind::Unary : Expr::Kind::Binary;
   b->m_Type = compare ? Type{"bool"} : b->m_Args[0]->m_Type;
   return b;
 }
@@ -106,7 +106,7 @@ E Instantiator::RewriteMetaVariantCall(const Expr& e, const std::string& method,
   const Variant& var = scope.enumeration->m_Variants[scope.variant_index];
   auto make_bool = [&](bool val) {
     auto b = MakeExpr();
-    b->m_Kind = Expr::Boolean;
+    b->m_Kind = Expr::Kind::Boolean;
     b->m_Span = e.m_Span;
     b->m_Text = val ? "true" : "false";
     b->m_Constant = Wide{val ? 1 : 0};
@@ -115,7 +115,7 @@ E Instantiator::RewriteMetaVariantCall(const Expr& e, const std::string& method,
   };
   if (method == "Variant.name") {
     auto s = MakeExpr();
-    s->m_Kind = Expr::Integer;
+    s->m_Kind = Expr::Kind::Integer;
     s->m_Literal = Expr::Literal::Text;
     s->m_Span = e.m_Span;
     s->m_Text = var.m_Name;
@@ -124,7 +124,7 @@ E Instantiator::RewriteMetaVariantCall(const Expr& e, const std::string& method,
   }
   if (method == "Variant.tag") {
     auto u = MakeExpr();
-    u->m_Kind = Expr::Integer;
+    u->m_Kind = Expr::Kind::Integer;
     u->m_Literal = Expr::Literal::Number;
     u->m_Span = e.m_Span;
     u->m_Text = std::to_string(scope.variant_index);
@@ -146,7 +146,7 @@ E Instantiator::RewriteMetaVariantCall(const Expr& e, const std::string& method,
     for (const auto& ua : var.m_UserAnnotations) {
       if (ua.m_ResolvedStruct == ann.m_Name.Str() && ua.m_Evaluated) {
         auto p = MakeExpr();
-        p->m_Kind = Expr::Present;
+        p->m_Kind = Expr::Kind::Present;
         p->m_Span = e.m_Span;
         p->m_Type = opt_type;
         p->m_Args.push_back(clone_constant_expr(*ua.m_Evaluated, e.m_Span));
@@ -154,14 +154,14 @@ E Instantiator::RewriteMetaVariantCall(const Expr& e, const std::string& method,
       }
     }
     auto n = MakeExpr();
-    n->m_Kind = Expr::Null;
+    n->m_Kind = Expr::Kind::Null;
     n->m_Span = e.m_Span;
     n->m_Type = opt_type;
     return n;
   }
   // Variant.is(e: &E): bool
   auto p = MakeExpr();
-  p->m_Kind = Expr::PointerMethod;
+  p->m_Kind = Expr::Kind::PointerMethod;
   p->m_Span = e.m_Span;
   p->m_Text = "meta_variant_is";
   p->m_Type = Type{"bool"};

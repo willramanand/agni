@@ -54,13 +54,13 @@ std::optional<std::pair<Type, std::string>> Checker::int_static(const Expr& e) c
 bool Checker::int_constant_call(E& e) {
     const auto dot = e->m_Text.find_last_of('.');
     const IntegerMethod* info = nullptr;
-    if (e->m_Kind == Expr::Call && dot != std::string::npos && !e->m_TypeArgs) {
+    if (e->m_Kind == Expr::Kind::Call && dot != std::string::npos && !e->m_TypeArgs) {
         info = FindIntegerMethod(std::string_view(e->m_Text).substr(dot + 1));
         if (!info) {
             return false;
         }
         auto object = make_expr();
-        object->m_Kind = Expr::Name;
+        object->m_Kind = Expr::Kind::Name;
         object->m_Text = e->m_Text.substr(0, dot);
         object->m_ModuleSegments = e->m_ModuleSegments;
         object->m_Span = e->m_Span;
@@ -74,15 +74,15 @@ bool Checker::int_constant_call(E& e) {
         info->RegisterHint(*self_hint);
         invalidate_hint(e.Get());
         e->m_Text = e->m_Text.substr(dot + 1);
-        e->m_Kind = Expr::MethodCall;
+        e->m_Kind = Expr::Kind::MethodCall;
         e->m_Args.insert(e->m_Args.begin(), std::move(object));
     }
-    return e->m_Kind == Expr::MethodCall && int_method(e, info);
+    return e->m_Kind == Expr::Kind::MethodCall && int_method(e, info);
 }
 // `x.count_ones()` .. on an integer receiver (MethodCall) or `T.from_be(v)` .. (Call);
 // false when `e` is neither.
 // H7.1 (spec 5 SIMD and numeric hardware rule 6, D904): compiler-known bit / byte
-// methods on every integer type. `x.op(..)` and `T.from_*(v)` become Expr::PointerMethod
+// methods on every integer type. `x.op(..)` and `T.from_*(v)` become Expr::Kind::PointerMethod
 // "int.<op>" (args = the integer or byte array [+ the u32 rotate count], cast_type = the
 // integer type T); a constant operand folds here, so constants and run time agree.
 bool Checker::int_method(E& e, const IntegerMethod* info) {
@@ -109,7 +109,7 @@ bool Checker::int_method(E& e, const IntegerMethod* info) {
                 return true;
             }
         }
-    } else if (e->m_Kind == Expr::MethodCall && !e->m_Args.empty()) {
+    } else if (e->m_Kind == Expr::Kind::MethodCall && !e->m_Args.empty()) {
         const auto self_hint = hint(e->m_Args[0]);
         if (aborted()) {
             return true;
@@ -165,7 +165,7 @@ bool Checker::int_method(E& e, const IntegerMethod* info) {
     } else {
         return false;
     }
-    e->m_Kind = Expr::PointerMethod;
+    e->m_Kind = Expr::Kind::PointerMethod;
     e->m_Type = info ? info->ResultType(t) : t;
     e->m_CastType = t;
     e->m_IsPlace = false;
@@ -184,7 +184,7 @@ bool Checker::int_method(E& e, const IntegerMethod* info) {
                 e->m_Constant = *folded;
             }
         } else if (op.ends_with("_bytes") && op.starts_with("from_") &&
-                   arg->m_Kind == Expr::ArrayLiteral) {
+                   arg->m_Kind == Expr::Kind::ArrayLiteral) {
             if (const auto folded = FoldIntegerBytes(op, *arg, t)) {
                 e->m_Constant = *folded;
             }
@@ -193,7 +193,7 @@ bool Checker::int_method(E& e, const IntegerMethod* info) {
     return true;
 }
 // H7.7 (D-H7.10, D920-D923): compiler-known math methods on `f32` / `f64`.
-// `x.op(..)` becomes Expr::PointerMethod "float.<op>" (args = the receiver + its operands,
+// `x.op(..)` becomes Expr::Kind::PointerMethod "float.<op>" (args = the receiver + its operands,
 // cast_type = the float type). Transcendentals call the correctly-rounded crux_math_*
 // runtime members; the rest are exact IEEE operations. f16 / bf16 have none yet (debt).
 Type Checker::float_method_type(Type receiver, const FloatMethod& method, Span span) {
@@ -208,7 +208,7 @@ Type Checker::float_method_type(Type receiver, const FloatMethod& method, Span s
 }
 // `x.sqrt()` .. on an f32 / f64 receiver; false when `e` is not one.
 bool Checker::float_method(E& e) {
-    if (e->m_Kind != Expr::MethodCall || e->m_Args.empty()) {
+    if (e->m_Kind != Expr::Kind::MethodCall || e->m_Args.empty()) {
         return false;
     }
     const auto self_hint = hint(e->m_Args[0]);
@@ -285,7 +285,7 @@ bool Checker::float_method(E& e) {
     if (aborted()) {
         return true;
     }
-    e->m_Kind = Expr::PointerMethod;
+    e->m_Kind = Expr::Kind::PointerMethod;
     e->m_Type = result_type;
     e->m_CastType = t;
     e->m_IsPlace = false;
@@ -334,7 +334,7 @@ void Checker::simd_binary(E& e, bool logical, bool compare, bool shift) {
     }
     if (scalar != 2) {
         auto splat = make_expr();
-        splat->m_Kind = Expr::PointerMethod;
+        splat->m_Kind = Expr::Kind::PointerMethod;
         splat->m_Text = "simd.splat";
         splat->m_Span = e->m_Args[scalar]->m_Span;
         splat->m_Type = vector;
@@ -358,7 +358,7 @@ void Checker::simd_binary(E& e, bool logical, bool compare, bool shift) {
 }
 // H7.3 (spec 5 SIMD and numeric hardware rules 2-4, history.md#simd Lane semantics):
 // compiler-known methods of `Simd<T, N>`. `v.op(..)` and `X.splat(x)` / `X.from_array(a)` (X a
-// `TxN` alias) become Expr::PointerMethod "simd.<op>" (args = the receiver first, then the
+// `TxN` alias) become Expr::Kind::PointerMethod "simd.<op>" (args = the receiver first, then the
 // arguments; cast_type = the receiver's Simd type). No constant folding: a Simd value is
 // never a constant (lowering builds it per lane, also at O0).
 Type Checker::simd_receiver(Type receiver) {
@@ -455,14 +455,14 @@ bool Checker::simd_method(E& e) {
                 return true;
             }
         }
-        e->m_Kind = Expr::PointerMethod;
+        e->m_Kind = Expr::Kind::PointerMethod;
         e->m_Type = t;
         e->m_CastType = t;
         e->m_IsPlace = false;
         e->m_Text = "simd." + op;
         return true;
     }
-    if (e->m_Kind != Expr::MethodCall || e->m_Args.empty()) {
+    if (e->m_Kind != Expr::Kind::MethodCall || e->m_Args.empty()) {
         return false;
     }
     const auto self_hint = hint(e->m_Args[0]);
@@ -651,7 +651,7 @@ bool Checker::simd_method(E& e) {
             return true;
         }
     }
-    e->m_Kind = Expr::PointerMethod;
+    e->m_Kind = Expr::Kind::PointerMethod;
     e->m_Type = produced;
     e->m_CastType = t;
     e->m_IsPlace = false;
@@ -679,7 +679,7 @@ void Checker::simd_shuffle(E& e, const Type& t, Type& shuffled) {
         }
     }
     auto& indices = e->m_Args.back();
-    if (indices->m_Kind != Expr::ArrayLiteral || indices->m_Args.empty() ||
+    if (indices->m_Kind != Expr::Kind::ArrayLiteral || indices->m_Args.empty() ||
         indices->m_Args.size() > 64) {
         fail_nonthrowing(
             s, "E0852",
@@ -771,7 +771,7 @@ void Checker::distinct_compare(E& e, const Structure& d, const Type& type) {
     for (auto& arg : e->m_Args) {
         for (const Type& link : chain) {
             auto wrapped = make_expr();
-            wrapped->m_Kind = Expr::PointerMethod;
+            wrapped->m_Kind = Expr::Kind::PointerMethod;
             wrapped->m_Text = "distinct_repr";
             wrapped->m_Span = arg->m_Span;
             wrapped->m_Type = link;
@@ -783,7 +783,7 @@ void Checker::distinct_compare(E& e, const Structure& d, const Type& type) {
     if (bitwise) {
         e->m_Type = repr;
         auto wrapped = make_expr();
-        wrapped->m_Kind = Expr::PointerMethod;
+        wrapped->m_Kind = Expr::Kind::PointerMethod;
         wrapped->m_Text = "distinct_repr";
         wrapped->m_Span = e->m_Span;
         wrapped->m_Type = type;
@@ -819,7 +819,7 @@ void Checker::backed_enum_compare(E& e, const Enumeration& en, const Type& type)
     }
     for (auto& arg : e->m_Args) {
         auto wrapped = make_expr();
-        wrapped->m_Kind = Expr::PointerMethod;
+        wrapped->m_Kind = Expr::Kind::PointerMethod;
         wrapped->m_Text = "distinct_repr";
         wrapped->m_Span = arg->m_Span;
         wrapped->m_Type = *en.m_ReprType;
@@ -829,7 +829,7 @@ void Checker::backed_enum_compare(E& e, const Enumeration& en, const Type& type)
     e->m_Type = Type{"bool"};
 }
 // H2.2c (D573, D574, D660): `Slice.from_raw_parts([anchor,] p, len)` /
-// `SliceMut.from_raw_parts_mut([anchor,] p, len)`, unsafe. Rewritten to Expr::PointerMethod
+// `SliceMut.from_raw_parts_mut([anchor,] p, len)`, unsafe. Rewritten to Expr::Kind::PointerMethod
 // (text = the method name, args as written). The view borrows the anchor reference when
 // given, else the pointer's own place (scoped like `&p`), so it never outlives either.
 // DF.3c (D772): `SliceMut.from_raw_parts_split(anchor, p, len)` is the split anchor: the
@@ -845,7 +845,7 @@ void Checker::raw_view(E& e) {
                          "SliceMut.from_raw_parts_split takes (anchor, pointer, length)", e->m_Span);
         return;
     }
-    if (split && e->m_Args[0]->m_Kind != Expr::Name) {
+    if (split && e->m_Args[0]->m_Kind != Expr::Kind::Name) {
         fail_nonthrowing(s, "E0102",
                          "a split anchor must be a named `&mut` reference or view (a local or "
                          "parameter), not an expression",
@@ -942,7 +942,7 @@ void Checker::raw_view(E& e) {
     if (aborted()) {
         return;
     }
-    e->m_Kind = Expr::PointerMethod;
+    e->m_Kind = Expr::Kind::PointerMethod;
     e->m_Text = split ? "from_raw_parts_split" : mut ? "from_raw_parts_mut" : "from_raw_parts";
     e->m_Type = Type::Compose(mut ? Type::Form::MutableReference : Type::Form::SharedReference,
                             Type::Array(element, Type::k_Unsized));

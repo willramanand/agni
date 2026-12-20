@@ -198,7 +198,7 @@ void AstReader::ReadGenericParam(GenericParam& g) {
     auto site = std::make_shared<ValueRequirement>();
     site->m_Span = r.ReadSpan();
     const auto kind = r.ReadU8();
-    if (kind > ValueRequirement::OwnerPayload) {
+    if (kind > std::to_underlying(ValueRequirement::Kind::OwnerPayload)) {
       r.Fail();
       return;
     }
@@ -324,7 +324,7 @@ StorePlan AstReader::ReadStorePlan() {
     for (size_t j = 0; j < sn; ++j) {
       si.m_Sources[j].m_Index = static_cast<size_t>(r.ReadVarUint());
       const uint8_t sk = r.ReadU8();
-      if (sk > static_cast<uint8_t>(StoreInto::Other)) {
+      if (sk > static_cast<uint8_t>(StoreInto::Kind::Other)) {
         r.Fail();
         return nullptr;
       }

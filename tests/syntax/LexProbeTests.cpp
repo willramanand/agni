@@ -51,7 +51,7 @@ void ExpressionEnds(const Agni::Expr& expression, std::vector<size_t>& ends)
 }
 void StatementEnds(const Agni::Stmt& statement, std::vector<size_t>& ends)
 {
-    if (statement.m_Kind == Agni::Stmt::Match && !statement.m_IfLetPattern)
+    if (statement.m_Kind == Agni::Stmt::Kind::Match && !statement.m_IfLetPattern)
     {
         ends.push_back(statement.m_Expr->m_Span.m_End);
     }

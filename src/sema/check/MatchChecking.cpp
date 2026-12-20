@@ -475,7 +475,7 @@ void Checker::check_if_expression(Expr& e, std::optional<Type> expected) {
         MatchArm::ValuePattern truth;
         truth.m_Span = then.m_Span;
         truth.m_Low = make_expr();
-        truth.m_Low->m_Kind = Expr::Integer;
+        truth.m_Low->m_Kind = Expr::Kind::Integer;
         truth.m_Low->m_Text = "1";
         truth.m_Low->m_Span = then.m_Span;
         truth.m_Low->m_Type = Type{"bool"};
@@ -526,9 +526,9 @@ void Checker::if_arms_done(Expr& e, const std::optional<Type>& common, bool all_
 // D1120: `if let name = optional { a } else { b }` (parser if_expression: text "if let",
 // the then arm's one binding and no pattern) binds the payload like the `if let`
 // statement (spec l.263: a borrowed scrutinee binds `&T` / `&mut T`). It always takes the
-// statement form (`Stmt::IfLet` assigning the value).
+// statement form (`Stmt::Kind::IfLet` assigning the value).
 bool Checker::if_let_name(const Expr& e) {
-    if (e.m_Kind != Expr::Match || e.m_Text != "if let" || e.m_Arms.size() != 2) {
+    if (e.m_Kind != Expr::Kind::Match || e.m_Text != "if let" || e.m_Arms.size() != 2) {
         return false;
     }
     const auto& then = *e.m_Arms[0];
@@ -581,7 +581,7 @@ void Checker::check_if_let_name(Expr& e, std::optional<Type> expected) {
 }
 E Checker::local_name(const std::string& name, int symbol, const Type& type, Span span) const {
     auto e = make_expr();
-    e->m_Kind = Expr::Name;
+    e->m_Kind = Expr::Kind::Name;
     e->m_Text = name;
     e->m_Symbol = symbol;
     e->m_Type = type;
@@ -591,13 +591,13 @@ E Checker::local_name(const std::string& name, int symbol, const Type& type, Spa
     return e;
 }
 bool Checker::if_form(const Expr& e) {
-    return e.m_Kind == Expr::Match && (e.m_Text == "if" || e.m_Text == "if let") &&
+    return e.m_Kind == Expr::Kind::Match && (e.m_Text == "if" || e.m_Text == "if let") &&
            e.m_Arms.size() == 2;
 }
 // An arm's statements followed by what it does with its value (a never call stays a call).
 S Checker::arm_block(MatchArm& arm, const ArmTarget& target) {
     auto block = MakeStmt();
-    block->m_Kind = Stmt::Block;
+    block->m_Kind = Stmt::Kind::Block;
     block->m_Span = arm.m_Span;
     if (arm.m_Body) {
         for (auto& st : arm.m_Body->m_Statements) {
@@ -611,13 +611,13 @@ S Checker::arm_block(MatchArm& arm, const ArmTarget& target) {
             block->m_Statements.push_back(if_statement(*value, target));
         } else if (arm.m_Terminates || target.kind == ArmTarget::Discard) {
             auto st = MakeStmt();
-            st->m_Kind = arm.m_Terminates ? Stmt::Expression : Stmt::Discard;
+            st->m_Kind = arm.m_Terminates ? Stmt::Kind::Expression : Stmt::Kind::Discard;
             st->m_Span = span;
             st->m_Expr = std::move(value);
             block->m_Statements.push_back(std::move(st));
         } else {
             auto st = MakeStmt();
-            st->m_Kind = Stmt::Assign;
+            st->m_Kind = Stmt::Kind::Assign;
             st->m_Op = "=";
             st->m_Span = span;
             st->m_Type = target.type;
@@ -638,14 +638,14 @@ S Checker::if_statement(Expr& e, const ArmTarget& target) {
     auto& then = *e.m_Arms[0];
     auto& otherwise = *e.m_Arms[1];
     if (e.m_Text == "if") {
-        st->m_Kind = Stmt::If;
+        st->m_Kind = Stmt::Kind::If;
         st->m_Condition = std::move(e.m_Args[0]);
         st->m_Body = arm_block(then, target);
         st->m_Otherwise = arm_block(otherwise, target);
         return st;
     }
     if (if_let_name(e)) {
-        st->m_Kind = Stmt::IfLet;
+        st->m_Kind = Stmt::Kind::IfLet;
         st->m_Name = then.m_Bindings[0];
         st->m_Symbol = then.m_Symbols[0];
         st->m_Type = then.m_Types[0];
@@ -655,7 +655,7 @@ S Checker::if_statement(Expr& e, const ArmTarget& target) {
         return st;
     }
     auto match = make_expr();
-    match->m_Kind = Expr::Match;
+    match->m_Kind = Expr::Kind::Match;
     match->m_Span = e.m_Span;
     match->m_Type = Type{"void"};
     match->m_StatementMatch = true;
@@ -665,7 +665,7 @@ S Checker::if_statement(Expr& e, const ArmTarget& target) {
         arm->m_Terminates = false;
     }
     match->m_Arms = std::move(e.m_Arms);
-    st->m_Kind = Stmt::Match;
+    st->m_Kind = Stmt::Kind::Match;
     st->m_IfLetPattern = true;
     st->m_Expr = std::move(match);
     return st;
@@ -674,25 +674,25 @@ S Checker::if_statement(Expr& e, const ArmTarget& target) {
 // be observed by them: constants, reads of immutable locals (not through a `&mut` or a raw
 // pointer), member paths of those, and borrows of a local path (an address only).
 bool Checker::inert_path(const Expr& e) {
-    if (e.m_Kind == Expr::Name) {
+    if (e.m_Kind == Expr::Kind::Name) {
         return true;
     }
-    return e.m_Kind == Expr::Member && !e.m_Args.empty() &&
+    return e.m_Kind == Expr::Kind::Member && !e.m_Args.empty() &&
            e.m_Args[0]->m_Type.m_Form != Type::Form::MutableReference && !e.m_Args[0]->m_Type.Pointer() &&
            inert_path(*e.m_Args[0]);
 }
 bool Checker::inert_operand(const Expr& e) {
     switch (e.m_Kind) {
-    case Expr::Integer:
-    case Expr::Float:
-    case Expr::Boolean:
-    case Expr::Null:
+    case Expr::Kind::Integer:
+    case Expr::Kind::Float:
+    case Expr::Kind::Boolean:
+    case Expr::Kind::Null:
         return true;
-    case Expr::Name:
+    case Expr::Kind::Name:
         return !e.m_IsPlace || !e.m_MutablePlace;
-    case Expr::Member:
+    case Expr::Kind::Member:
         return inert_path(e) && inert_operand(*e.m_Args[0]);
-    case Expr::Borrow:
+    case Expr::Kind::Borrow:
         return !e.m_Args.empty() && inert_path(*e.m_Args[0]);
     default:
         return static_cast<bool>(e.m_Constant);
@@ -715,7 +715,7 @@ size_t Checker::if_statement_form(Stmt& block, size_t i, size_t mark) {
     };
     Expr* top = child.m_Expr.Get();
     if (registered(top)) {
-        if (child.m_Kind == Stmt::Binding && !child.m_Destructure && !child.m_DestructurePart) {
+        if (child.m_Kind == Stmt::Kind::Binding && !child.m_Destructure && !child.m_DestructurePart) {
             const ArmTarget target{ArmTarget::Assign, child.m_Name, child.m_Symbol, child.m_Type};
             auto form = if_statement(*child.m_Expr, target);
             child.m_Expr = nullptr;
@@ -723,11 +723,11 @@ size_t Checker::if_statement_form(Stmt& block, size_t i, size_t mark) {
             child.m_MutableBinding = true;
             block.m_Statements.insert(at(i + 1), std::move(form));
             ++i;
-        } else if (child.m_Kind == Stmt::Return) {
+        } else if (child.m_Kind == Stmt::Kind::Return) {
             const Type type = top->m_Type;
             const std::string name = "$if" + std::to_string(++if_form_locals);
             auto local = MakeStmt();
-            local->m_Kind = Stmt::Binding;
+            local->m_Kind = Stmt::Kind::Binding;
             local->m_Span = top->m_Span;
             local->m_Name = name;
             local->m_Type = type;
@@ -739,7 +739,7 @@ size_t Checker::if_statement_form(Stmt& block, size_t i, size_t mark) {
             E read = local_name(name, local->m_Symbol, type, top->m_Span);
             if (type.NeedsCleanup() || !type.Copyable()) {
                 auto moved = make_expr();
-                moved->m_Kind = Expr::Move;
+                moved->m_Kind = Expr::Kind::Move;
                 moved->m_Text = "move";
                 moved->m_Type = type;
                 moved->m_Span = read->m_Span;
@@ -750,11 +750,11 @@ size_t Checker::if_statement_form(Stmt& block, size_t i, size_t mark) {
             block.m_Statements.insert(at(i), std::move(form));
             block.m_Statements.insert(at(i), std::move(local));
             i += 2;
-        } else if (child.m_Kind == Stmt::Discard || child.m_Kind == Stmt::Expression) {
+        } else if (child.m_Kind == Stmt::Kind::Discard || child.m_Kind == Stmt::Kind::Expression) {
             const ArmTarget target{ArmTarget::Discard, "", -1, top->m_Type};
             block.m_Statements[i] = if_statement(*child.m_Expr, target);
-        } else if (child.m_Kind == Stmt::Assign && child.m_Op == "=" && child.m_Place &&
-                   child.m_Place->m_Kind == Expr::Name && child.m_Place->m_Symbol >= 0 &&
+        } else if (child.m_Kind == Stmt::Kind::Assign && child.m_Op == "=" && child.m_Place &&
+                   child.m_Place->m_Kind == Expr::Kind::Name && child.m_Place->m_Symbol >= 0 &&
                    child.m_Place->m_LinkName.Empty()) {
             const ArmTarget target{ArmTarget::Assign, child.m_Place->m_Text, child.m_Place->m_Symbol,
                                    child.m_Place->m_Type};
@@ -864,7 +864,7 @@ void Checker::check_match(Expr& e, std::optional<Type> expected, bool statement_
             return;
         }
         auto wrapped = make_expr();
-        wrapped->m_Kind = Expr::PointerMethod;
+        wrapped->m_Kind = Expr::Kind::PointerMethod;
         wrapped->m_Text = "distinct_repr";
         wrapped->m_Span = e.m_Args[0]->m_Span;
         wrapped->m_Type = repr;
@@ -1201,7 +1201,7 @@ void Checker::check_match(Expr& e, std::optional<Type> expected, bool statement_
 // L8 (D649): the guard runs with the arm's bindings in scope and must not move anything
 // (a failed guard re-dispatches to later arms, which still see the scrutinee whole).
 const Expr* Checker::guard_move(const Expr& e) {
-    if (e.m_Kind == Expr::Move) {
+    if (e.m_Kind == Expr::Kind::Move) {
         return &e;
     }
     for (const auto& arg : e.m_Args) {
@@ -1246,7 +1246,7 @@ void Checker::match_guard(MatchArm& arm) {
 // check_if_expression to register it.
 void Checker::value_match_block_arm(MatchArm& arm, bool if_arm) {
     const Stmt& body = *arm.m_Body;
-    bool straight = body.m_Kind == Stmt::Block;
+    bool straight = body.m_Kind == Stmt::Kind::Block;
     bool loop_exit = false;
     if (straight) {
         for (const auto& st : body.m_Statements) {
@@ -1254,14 +1254,14 @@ void Checker::value_match_block_arm(MatchArm& arm, bool if_arm) {
                 continue;
             }
             switch (st->m_Kind) {
-            case Stmt::Binding:
-            case Stmt::Assign:
-            case Stmt::Expression:
-            case Stmt::Discard:
-            case Stmt::Return:
+            case Stmt::Kind::Binding:
+            case Stmt::Kind::Assign:
+            case Stmt::Kind::Expression:
+            case Stmt::Kind::Discard:
+            case Stmt::Kind::Return:
                 break;
-            case Stmt::Break:
-            case Stmt::Continue:
+            case Stmt::Kind::Break:
+            case Stmt::Kind::Continue:
                 loop_exit = true;
                 straight = false;
                 break;
@@ -1328,7 +1328,7 @@ void Checker::value_match_block_arm(MatchArm& arm, bool if_arm) {
 // natural type is void (Function::never_result), so a void call is checked without the
 // arms' expected type and leaves when the checked call terminates.
 bool Checker::void_call_value(const E& value) {
-    if (value->m_Kind != Expr::Call && value->m_Kind != Expr::MethodCall) {
+    if (value->m_Kind != Expr::Kind::Call && value->m_Kind != Expr::Kind::MethodCall) {
         return false;
     }
     const auto natural = hint(value);

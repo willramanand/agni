@@ -299,7 +299,7 @@ std::optional<std::vector<PackageSnapshotDep>> ComputePackageSnapshotDeps(
       }
       uint8_t& mask = dep_masks[du.m_PackageId];
       mask |= SurfaceFacetMask(SurfaceFacet::Decl);
-      if (sym.m_Kind == Unit::ImportedSymbol::Function) {
+      if (sym.m_Kind == Unit::ImportedSymbol::Kind::Function) {
         mask |= SurfaceFacetMask(SurfaceFacet::BorrowExport);
         if (const auto fit =
                 exported_fns.find(du.m_Module.m_Name + "::" + sym.m_Name);
@@ -307,15 +307,15 @@ std::optional<std::vector<PackageSnapshotDep>> ComputePackageSnapshotDeps(
             FnContributesInlineBody(*fit->second)) {
           mask |= SurfaceFacetMask(SurfaceFacet::Inline);
         }
-      } else if (sym.m_Kind == Unit::ImportedSymbol::Constant) {
+      } else if (sym.m_Kind == Unit::ImportedSymbol::Kind::Constant) {
         mask |= SurfaceFacetMask(SurfaceFacet::Inline);
-      } else if (sym.m_Kind == Unit::ImportedSymbol::Structure) {
+      } else if (sym.m_Kind == Unit::ImportedSymbol::Kind::Structure) {
         for (const auto& st : du.m_Module.m_Structures) {
           if (st.m_Name == sym.m_Name && !st.m_Generics.empty()) {
             mask |= SurfaceFacetMask(SurfaceFacet::Inline);
           }
         }
-      } else if (sym.m_Kind == Unit::ImportedSymbol::Enumeration) {
+      } else if (sym.m_Kind == Unit::ImportedSymbol::Kind::Enumeration) {
         for (const auto& en : du.m_Module.m_Enumerations) {
           if (en.m_Name == sym.m_Name && !en.m_Generics.empty()) {
             mask |= SurfaceFacetMask(SurfaceFacet::Inline);

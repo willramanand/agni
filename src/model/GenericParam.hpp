@@ -26,7 +26,7 @@ struct Function;
 struct ValueRequirement
 {
     // Encoded as one byte in the std snapshot.
-    enum Kind : uint8_t
+    enum class Kind : uint8_t
     {
         Field,
         TypeArgument,

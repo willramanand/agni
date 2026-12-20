@@ -43,16 +43,16 @@ void emit_lint(const Source& source, std::vector<Diagnostic>& out, std::string c
 // Only a resolved literal variant has a known raw value. An open C enum
 // variable can contain a value outside the set of declared discriminants.
 bool literal_repr_fits(const Program& program, const Expr& e, const Type& dst) {
-    if (e.m_Kind != Expr::PointerMethod || e.m_Text != "distinct_repr" || e.m_Args.size() != 1) {
+    if (e.m_Kind != Expr::Kind::PointerMethod || e.m_Text != "distinct_repr" || e.m_Args.size() != 1) {
         return false;
     }
     const auto& v = *e.m_Args.front();
     // Open C enumerators lower to a resolved representation round trip.
-    if (v.m_Kind == Expr::PointerMethod && v.m_Text == "distinct_repr" && v.m_Args.size() == 1 &&
+    if (v.m_Kind == Expr::Kind::PointerMethod && v.m_Text == "distinct_repr" && v.m_Args.size() == 1 &&
         v.m_Args.front()->m_Constant && v.m_Args.front()->m_Type == e.m_Type) {
         return integer_fits(*v.m_Args.front()->m_Constant, dst.Bits(), dst.SignedInt());
     }
-    if (v.m_Kind != Expr::Variant || v.m_Symbol < 0 || v.m_Type.m_Form != Type::Form::Named ||
+    if (v.m_Kind != Expr::Kind::Variant || v.m_Symbol < 0 || v.m_Type.m_Form != Type::Form::Named ||
         !program.m_Enumerations) {
         return false;
     }
@@ -70,8 +70,8 @@ bool literal_repr_fits(const Program& program, const Expr& e, const Type& dst) {
 bool builtin_failure(const Expr* expr) {
     // The checker rewrites only the built-in assert. A user function called
     // assert, a debug-only check or an arbitrary predicate may return normally.
-    return expr && expr->m_Kind == Expr::PointerMethod && expr->m_Text == "assert" &&
-           !expr->m_Args.empty() && expr->m_Args[0]->m_Kind == Expr::Boolean &&
+    return expr && expr->m_Kind == Expr::Kind::PointerMethod && expr->m_Text == "assert" &&
+           !expr->m_Args.empty() && expr->m_Args[0]->m_Kind == Expr::Kind::Boolean &&
            expr->m_Args[0]->m_Text == "false";
 }
 
@@ -79,7 +79,7 @@ bool builtin_failure(const Expr* expr) {
 // Do not infer termination by name, through indirect calls, or past any
 // expression that could return from the enclosing function.
 bool reporting_expression(const Expr& e) {
-    if (!e.m_Arms.empty() || e.m_Kind == Expr::Try || e.m_Count) {
+    if (!e.m_Arms.empty() || e.m_Kind == Expr::Kind::Try || e.m_Count) {
         return false;
     }
     return std::all_of(e.m_Args.begin(), e.m_Args.end(),
@@ -96,22 +96,22 @@ bool assertion_failure(const Program& program, const Unit& unit, LintTargets& ta
         return false;
     }
     const auto* body = target->function->m_Body.Get();
-    if (!body || body->m_Kind != Stmt::Block || body->m_Statements.empty()) {
+    if (!body || body->m_Kind != Stmt::Kind::Block || body->m_Statements.empty()) {
         return false;
     }
     const auto& last = body->m_Statements.back();
-    if (last->m_Kind != Stmt::Expression || !builtin_failure(last->m_Expr.Get()) ||
+    if (last->m_Kind != Stmt::Kind::Expression || !builtin_failure(last->m_Expr.Get()) ||
         span_is_inactive(merged_inactive, last->m_Span)) {
         return false;
     }
     return std::all_of(body->m_Statements.begin(), body->m_Statements.end() - 1, [](const auto& stmt) {
-        return (stmt->m_Kind == Stmt::Discard || stmt->m_Kind == Stmt::Expression) && stmt->m_Expr &&
+        return (stmt->m_Kind == Stmt::Kind::Discard || stmt->m_Kind == Stmt::Kind::Expression) && stmt->m_Expr &&
                reporting_expression(*stmt->m_Expr);
     });
 }
 
 bool bound_value(const Expr* e, int symbol) {
-    return e && e->m_Kind == Expr::Name && symbol >= 0 && e->m_Symbol == symbol;
+    return e && e->m_Kind == Expr::Kind::Name && symbol >= 0 && e->m_Symbol == symbol;
 }
 
 bool plain_arm(const MatchArm& arm) {
@@ -138,11 +138,11 @@ bool projects_result(const Expr& e) {
     }
     const auto& yes = *success->m_Expr;
     const auto& no = *failure->m_Expr;
-    if (yes.m_Kind == Expr::Boolean && no.m_Kind == Expr::Boolean) {
+    if (yes.m_Kind == Expr::Kind::Boolean && no.m_Kind == Expr::Kind::Boolean) {
         return yes.m_Text != no.m_Text;
     }
-    return e.m_Type.m_Form == Type::Form::Optional && no.m_Kind == Expr::Null &&
-           (yes.m_Kind == Expr::Present ||
+    return e.m_Type.m_Form == Type::Form::Optional && no.m_Kind == Expr::Kind::Null &&
+           (yes.m_Kind == Expr::Kind::Present ||
             (success->m_Symbols.size() == 1 && bound_value(&yes, success->m_Symbols.front()) &&
              yes.m_Type.m_Form != Type::Form::Optional));
 }
@@ -202,20 +202,20 @@ void check_counting_for(const Source& source, const Stmt& st, std::vector<Diagno
     const auto* init = st.m_Init.Get();
     const auto* cond = st.m_Condition.Get();
     const auto* step = st.m_Increment.Get();
-    if (!init || !cond || !step || !st.m_Body || init->m_Kind != Stmt::Binding ||
-        !init->m_MutableBinding || !init->m_Expr || cond->m_Kind != Expr::Binary ||
+    if (!init || !cond || !step || !st.m_Body || init->m_Kind != Stmt::Kind::Binding ||
+        !init->m_MutableBinding || !init->m_Expr || cond->m_Kind != Expr::Kind::Binary ||
         (cond->m_Text != "<" && cond->m_Text != "<=") || cond->m_Args.size() != 2 ||
-        step->m_Kind != Stmt::Assign || !step->m_Place || !step->m_Expr) {
+        step->m_Kind != Stmt::Kind::Assign || !step->m_Place || !step->m_Expr) {
         return;
     }
     const auto& name = init->m_Name;
     const auto one = [](const Expr& e) {
-        return e.m_Kind == Expr::Integer && e.m_Literal == Expr::Literal::Number && e.m_Text == "1";
+        return e.m_Kind == Expr::Kind::Integer && e.m_Literal == Expr::Literal::Number && e.m_Text == "1";
     };
-    const auto named = [&](const Expr& e) { return e.m_Kind == Expr::Name && e.m_Text == name; };
+    const auto named = [&](const Expr& e) { return e.m_Kind == Expr::Kind::Name && e.m_Text == name; };
     // `i += 1` (the checker makes its value `<place> + 1`) or `i = i + 1`.
     const auto& value = *step->m_Expr;
-    const bool plus_one = value.m_Kind == Expr::Binary && value.m_Text == "+" &&
+    const bool plus_one = value.m_Kind == Expr::Kind::Binary && value.m_Text == "+" &&
                           value.m_Args.size() == 2 && one(*value.m_Args[1]);
     const bool steps_one = step->m_Op == "+="  ? one(value) || plus_one
                            : step->m_Op == "=" ? plus_one && named(*value.m_Args[0])
@@ -367,24 +367,24 @@ void check_discarded_error_expr(const Program& program, const Unit& unit, const 
             return false;
         }
         switch (st->m_Kind) {
-        case Stmt::Return:
-        case Stmt::Break:
-        case Stmt::Continue:
+        case Stmt::Kind::Return:
+        case Stmt::Kind::Break:
+        case Stmt::Kind::Continue:
             return true;
-        case Stmt::Expression:
-        case Stmt::Match:
+        case Stmt::Kind::Expression:
+        case Stmt::Kind::Match:
             return st->m_Expr && (st->m_Expr->m_Terminates ||
                                 assertion_failure(program, unit, targets, merged_inactive,
                                                   st->m_Expr.Get()));
-        case Stmt::Block:
+        case Stmt::Kind::Block:
             for (const auto& sub : st->m_Statements) {
                 if (self(self, sub.Get())) {
                     return true;
                 }
             }
             return false;
-        case Stmt::If:
-        case Stmt::IfLet:
+        case Stmt::Kind::If:
+        case Stmt::Kind::IfLet:
             return self(self, st->m_Body.Get()) && self(self, st->m_Otherwise.Get());
         default:
             return false;
@@ -399,7 +399,7 @@ void check_discarded_error_expr(const Program& program, const Unit& unit, const 
                 assertion_failure(program, unit, targets, merged_inactive, arm.m_Expr.Get())) {
                 return true;
             }
-            if (arm.m_Expr->m_Kind == Expr::Variant && arm.m_Expr->m_ResultConstructor &&
+            if (arm.m_Expr->m_Kind == Expr::Kind::Variant && arm.m_Expr->m_ResultConstructor &&
                 (arm.m_Expr->m_Text == ".err" || arm.m_Expr->m_Text == "err")) {
                 return true;
             }
@@ -469,10 +469,10 @@ void check_needless_discard_stmt(const Program& program, const Source& source,
     }
     // Explicit early destruction (`discard move x`) and borrow/view termination
     // (`discard r`) are intentional lifetime boundaries rather than ignored results.
-    if (st.m_Expr->m_Kind == Expr::Move && (!type.Copyable() || type.NeedsCleanup())) {
+    if (st.m_Expr->m_Kind == Expr::Kind::Move && (!type.Copyable() || type.NeedsCleanup())) {
         return;
     }
-    if (st.m_Expr->m_Kind == Expr::Name && (type.Reference() || type.ContainsBorrow())) {
+    if (st.m_Expr->m_Kind == Expr::Kind::Name && (type.Reference() || type.ContainsBorrow())) {
         return;
     }
     static constexpr std::initializer_list<std::string_view> kNeedlessDiscardWords = {
@@ -529,7 +529,7 @@ void check_redundant_return_move_expr(const Source& source, const SourceIndex& i
         if (!e || span_is_inactive(merged_inactive, e->m_Span)) {
             return;
         }
-        if (e->m_Kind != Expr::Move || e->m_Args.size() != 1 || !e->m_Args[0]) {
+        if (e->m_Kind != Expr::Kind::Move || e->m_Args.size() != 1 || !e->m_Args[0]) {
             return;
         }
         const Expr& inner = *e->m_Args[0];
@@ -544,7 +544,7 @@ void check_redundant_return_move_expr(const Source& source, const SourceIndex& i
             return;
         }
         const Expr* root = &inner;
-        while (root->m_Kind == Expr::Member && !root->m_Args.empty() && root->m_Args[0]) {
+        while (root->m_Kind == Expr::Kind::Member && !root->m_Args.empty() && root->m_Args[0]) {
             root = root->m_Args[0].Get();
         }
         if (root->m_Text.empty() || root->m_Text[0] == '$') {

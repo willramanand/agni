@@ -64,7 +64,7 @@ void FailingMain(Module& m, bool& textLiterals)
     const auto k_Block = [&](std::vector<S> statements)
     {
         auto b = MakeStmt();
-        b->m_Kind = Stmt::Block;
+        b->m_Kind = Stmt::Kind::Block;
         b->m_Span = k_Span;
         b->m_Statements = std::move(statements);
         return b;
@@ -83,27 +83,27 @@ void FailingMain(Module& m, bool& textLiterals)
         a->m_Body = std::move(body);
         return a;
     };
-    auto text = k_Node(Expr::Integer, "error: ");
+    auto text = k_Node(Expr::Kind::Integer, "error: ");
     text->m_Literal = Expr::Literal::Text;
     textLiterals = true;
-    auto message = k_Node(Expr::Binary, "+");
+    auto message = k_Node(Expr::Kind::Binary, "+");
     message->m_Interpolation = true;
     message->m_Args.push_back(std::move(text));
-    message->m_Args.push_back(k_Node(Expr::Name, "$e"));
-    auto print = k_Node(Expr::Call, "$io.eprintln");
+    message->m_Args.push_back(k_Node(Expr::Kind::Name, "$e"));
+    auto print = k_Node(Expr::Kind::Call, "$io.eprintln");
     print->m_ModuleSegments = 1;
     print->m_Args.push_back(std::move(message));
     std::vector<S> failed;
-    failed.push_back(k_Statement(Stmt::Discard, std::move(print)));
-    failed.push_back(k_Statement(Stmt::Return, k_Node(Expr::Integer, "1")));
+    failed.push_back(k_Statement(Stmt::Kind::Discard, std::move(print)));
+    failed.push_back(k_Statement(Stmt::Kind::Return, k_Node(Expr::Kind::Integer, "1")));
     std::vector<S> done;
-    done.push_back(k_Statement(Stmt::Return, k_Status ? k_Node(Expr::Name, "$v") : k_Node(Expr::Integer, "0")));
-    auto match = k_Node(Expr::Match, "");
-    auto call = k_Node(Expr::Call, "$main");
+    done.push_back(k_Statement(Stmt::Kind::Return, k_Status ? k_Node(Expr::Kind::Name, "$v") : k_Node(Expr::Kind::Integer, "0")));
+    auto match = k_Node(Expr::Kind::Match, "");
+    auto call = k_Node(Expr::Kind::Call, "$main");
     if (k_IsAsync)
     {
         auto awaited = MakeExpr();
-        awaited->m_Kind = Expr::Await;
+        awaited->m_Kind = Expr::Kind::Await;
         awaited->m_Span = k_Span;
         awaited->m_Args.push_back(std::move(call));
         call = std::move(awaited);
@@ -112,7 +112,7 @@ void FailingMain(Module& m, bool& textLiterals)
     match->m_Arms.push_back(k_Arm(".ok", k_Status ? "$v" : nullptr, k_Block(std::move(done))));
     match->m_Arms.push_back(k_Arm(".err", "$e", k_Block(std::move(failed))));
     std::vector<S> body;
-    body.push_back(k_Statement(Stmt::Match, std::move(match)));
+    body.push_back(k_Statement(Stmt::Kind::Match, std::move(match)));
     Function wrapper;
     wrapper.m_Name = "main";
     wrapper.m_Span = k_Span;
@@ -151,27 +151,27 @@ void AsyncMainWrapper(Module& m)
     const bool k_ReturnsVoid = user->m_Result.m_Name == "void";
     user->m_Name = "$main_op";
     auto call = MakeExpr();
-    call->m_Kind = Expr::Call;
+    call->m_Kind = Expr::Kind::Call;
     call->m_Text = "$main_op";
     call->m_Span = k_Span;
     auto awaited = MakeExpr();
-    awaited->m_Kind = Expr::Await;
+    awaited->m_Kind = Expr::Kind::Await;
     awaited->m_Span = k_Span;
     awaited->m_Args.push_back(std::move(call));
     std::vector<S> stmts;
     if (k_ReturnsVoid)
     {
         auto disc = MakeStmt();
-        disc->m_Kind = Stmt::Discard;
+        disc->m_Kind = Stmt::Kind::Discard;
         disc->m_Span = k_Span;
         disc->m_Expr = std::move(awaited);
         stmts.push_back(std::move(disc));
         auto zero = MakeExpr();
-        zero->m_Kind = Expr::Integer;
+        zero->m_Kind = Expr::Kind::Integer;
         zero->m_Text = "0";
         zero->m_Span = k_Span;
         auto ret = MakeStmt();
-        ret->m_Kind = Stmt::Return;
+        ret->m_Kind = Stmt::Kind::Return;
         ret->m_Span = k_Span;
         ret->m_Expr = std::move(zero);
         stmts.push_back(std::move(ret));
@@ -179,18 +179,18 @@ void AsyncMainWrapper(Module& m)
     else
     {
         auto cast = MakeExpr();
-        cast->m_Kind = Expr::Cast;
+        cast->m_Kind = Expr::Kind::Cast;
         cast->m_Span = k_Span;
         cast->m_CastType = Type{"i32"};
         cast->m_Args.push_back(std::move(awaited));
         auto ret = MakeStmt();
-        ret->m_Kind = Stmt::Return;
+        ret->m_Kind = Stmt::Kind::Return;
         ret->m_Span = k_Span;
         ret->m_Expr = std::move(cast);
         stmts.push_back(std::move(ret));
     }
     auto blk = MakeStmt();
-    blk->m_Kind = Stmt::Block;
+    blk->m_Kind = Stmt::Kind::Block;
     blk->m_Span = k_Span;
     blk->m_Statements = std::move(stmts);
     Function wrapper;
@@ -222,7 +222,7 @@ void FinishModule(Module& m, const std::vector<Token>& tokens, bool textLiterals
     if (m.m_Name != "std.string.view" && (textLiterals || std::ranges::any_of(tokens,
                                                                               [](const Token& t)
                                                                               {
-                                                                                  return t.m_Kind == Token::Word &&
+                                                                                  return t.m_Kind == Token::Kind::Word &&
                                                                                          t.m_Text == "StringView";
                                                                               })))
     {
@@ -234,7 +234,7 @@ void FinishModule(Module& m, const std::vector<Token>& tokens, bool textLiterals
     if (m.m_Name != "std.ffi.cstr" && (cTextLiterals || std::ranges::any_of(tokens,
                                                                             [](const Token& t)
                                                                             {
-                                                                                return t.m_Kind == Token::Word &&
+                                                                                return t.m_Kind == Token::Kind::Word &&
                                                                                        (t.m_Text == "CStr" ||
                                                                                         t.m_Text == "WStr");
                                                                             })))

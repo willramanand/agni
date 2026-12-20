@@ -187,11 +187,11 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
                 auto add_override_edges = [&](CapProp reader_prop,
                                               const std::vector<uint8_t>& needs) {
                     static constexpr std::pair<CapProp, uint8_t> table[] = {
-                        {CapProp::Share, MarkerNeedShare},
-                        {CapProp::Transfer, MarkerNeedTransfer},
-                        {CapProp::ReloadSafe, MarkerNeedReloadSafe},
-                        {CapProp::Copyable, MarkerNeedCopy},
-                        {CapProp::Plain, MarkerNeedPlain},
+                        {CapProp::Share, k_MarkerNeedShare},
+                        {CapProp::Transfer, k_MarkerNeedTransfer},
+                        {CapProp::ReloadSafe, k_MarkerNeedReloadSafe},
+                        {CapProp::Copyable, k_MarkerNeedCopy},
+                        {CapProp::Plain, k_MarkerNeedPlain},
                     };
                     for (size_t i = 0; i < needs.size() && i < item->m_InstanceArgs.size(); ++i) {
                         for (const auto& [req_prop, bit] : table) {

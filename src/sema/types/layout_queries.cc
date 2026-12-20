@@ -92,7 +92,7 @@ bool ModuleShadowsName(const Unit& unit, std::string_view name) {
 // `$size_of` when not shadowed), else empty.
 std::optional<std::string> LayoutQueryName(Program& program, Unit& unit,
                                            const Expr& e) {
-  if (e.m_Kind != Expr::Call) {
+  if (e.m_Kind != Expr::Kind::Call) {
     return std::nullopt;
   }
   auto selected = FindModuleMember(program, unit, e.m_Text);
@@ -132,11 +132,11 @@ uint64_t OffsetPath(const Program& program, const Unit& unit, const Type& root,
   }
   std::vector<std::pair<std::string, Span>> path;
   const Expr* step = call.m_Args[0].Get();
-  while (step->m_Kind == Expr::Member) {
+  while (step->m_Kind == Expr::Kind::Member) {
     path.emplace_back(step->m_Text, step->m_Span);
     step = step->m_Args[0].Get();
   }
-  if (step->m_Kind != Expr::Variant || !step->m_Text.starts_with('.') ||
+  if (step->m_Kind != Expr::Kind::Variant || !step->m_Text.starts_with('.') ||
       !step->m_Args.empty() || step->m_Parenthesized) {
     RecordThreadStop(source, "E0834",
                      "offset_of needs a field path `.field.path`",

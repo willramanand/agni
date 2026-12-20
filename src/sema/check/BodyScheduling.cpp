@@ -246,7 +246,7 @@ void Checker::run_serial_prefix(bool executable) {
             mb && (*mb == "of" || *mb == "annotation" || *mb == "has_annotation")) {
             return true;
         }
-        if (ex.m_Kind == Expr::PointerMethod &&
+        if (ex.m_Kind == Expr::Kind::PointerMethod &&
             (ex.m_Text == "meta_fn_annotation" || ex.m_Text == "meta_fn_has_annotation")) {
             return true;
         }
@@ -265,7 +265,7 @@ void Checker::run_serial_prefix(bool executable) {
         return false;
     };
     auto has_meta_stmt = [&](const auto& self_stmt, const Stmt& st) -> bool {
-        if (st.m_Kind == Stmt::ConstFor) {
+        if (st.m_Kind == Stmt::Kind::ConstFor) {
             return true;
         }
         for (const E* p : {&st.m_Expr, &st.m_Condition, &st.m_Place}) {
@@ -458,7 +458,7 @@ void Checker::run_serial_prefix(bool executable) {
             self_ex(self_ex, arm->m_Guard);
             self_ex(self_ex, arm->m_Expr);
         }
-        if (ex->m_Kind == Expr::PointerMethod &&
+        if (ex->m_Kind == Expr::Kind::PointerMethod &&
             (ex->m_Text == "meta_fn_annotation" || ex->m_Text == "meta_fn_has_annotation") &&
             !TypeMentionsParameter(ex->m_CastType)) {
             for (const auto& u : program.m_Units) {
@@ -472,7 +472,7 @@ void Checker::run_serial_prefix(bool executable) {
                 }
             }
         }
-        if (ex->m_Kind == Expr::Call && ex->m_InstanceCall && ex->m_InstanceCall->m_Generic &&
+        if (ex->m_Kind == Expr::Kind::Call && ex->m_InstanceCall && ex->m_InstanceCall->m_Generic &&
             ex->m_InstanceCall->m_Generic->m_Builtin) {
             if (program.BuiltinFamily(*ex->m_InstanceCall->m_Generic) == BuiltinFamily::Meta &&
                 (ex->m_InstanceCall->m_Generic->m_Name == "Type.annotation" ||
@@ -1081,7 +1081,7 @@ void Checker::prepare_for_body_recheck() {
         }
     }
     for (const auto& [name, symbol] : unit.m_ImportedSymbols) {
-        if (symbol.m_Kind != Unit::ImportedSymbol::Static) {
+        if (symbol.m_Kind != Unit::ImportedSymbol::Kind::Static) {
             continue;
         }
         for (const auto& g : program.m_Units[symbol.m_Unit]->m_Module.m_Globals) {

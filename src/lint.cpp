@@ -168,7 +168,7 @@ struct Linter {
         if (!st) {
             return;
         }
-        if (!restrictions_only && st->m_Kind == Stmt::If && plain_guard(st->m_Condition.Get())) {
+        if (!restrictions_only && st->m_Kind == Stmt::Kind::If && plain_guard(st->m_Condition.Get())) {
             visit_guard(*st);
             return;
         }
@@ -179,16 +179,16 @@ struct Linter {
             return;
         }
         const bool simple =
-            st->m_Kind == Stmt::Return || st->m_Kind == Stmt::Binding || st->m_Kind == Stmt::Expression ||
-            (st->m_Kind == Stmt::Assign && st->m_Place && st->m_Place->m_Kind == Expr::Name);
+            st->m_Kind == Stmt::Kind::Return || st->m_Kind == Stmt::Kind::Binding || st->m_Kind == Stmt::Kind::Expression ||
+            (st->m_Kind == Stmt::Kind::Assign && st->m_Place && st->m_Place->m_Kind == Expr::Kind::Name);
         if (simple) {
             Touched effects;
             effects.expr(st->m_Expr.Get());
             if (effects.calls || !effects.names.empty() ||
-                (st->m_Expr && st->m_Expr->m_Kind == Expr::Match)) {
+                (st->m_Expr && st->m_Expr->m_Kind == Expr::Kind::Match)) {
                 integer_guards.invalidate_writable();
             }
-        } else if (st->m_Kind != Stmt::Block || st->m_UnsafeBlock || st->m_RangeFor || st->m_ForIn) {
+        } else if (st->m_Kind != Stmt::Kind::Block || st->m_UnsafeBlock || st->m_RangeFor || st->m_ForIn) {
             integer_guards.invalidate_writable();
         }
         const auto before = integer_guards;
@@ -199,15 +199,15 @@ struct Linter {
         }
         visit_statement(st, restrictions_only);
         integer_guards = before;
-        if (!simple || st->m_Kind == Stmt::Assign) {
+        if (!simple || st->m_Kind == Stmt::Kind::Assign) {
             integer_guards.invalidate_writable();
         }
         remember_assertion(*st, restrictions_only);
     }
 
     void remember_assertion(const Stmt& st, bool restrictions_only) {
-        if (restrictions_only || st.m_Kind != Stmt::Expression || !st.m_Expr ||
-            st.m_Expr->m_Kind != Expr::PointerMethod || st.m_Expr->m_Text != "assert" ||
+        if (restrictions_only || st.m_Kind != Stmt::Kind::Expression || !st.m_Expr ||
+            st.m_Expr->m_Kind != Expr::Kind::PointerMethod || st.m_Expr->m_Text != "assert" ||
             st.m_Expr->m_Args.empty() || !plain_guard(st.m_Expr->m_Args.front().Get())) {
             return;
         }
@@ -226,20 +226,20 @@ struct Linter {
             rules.report(std::move(d), diagnostic_rules::explicit_unsafe_block, rules.unsafe,
                          st->m_Span, current_fn_span);
         }
-        if (!restrictions_only && st->m_Kind == Stmt::For) {
+        if (!restrictions_only && st->m_Kind == Stmt::Kind::For) {
             if (rules.policy.generated || !manual_index(*st)) {
                 counting_for(*st);
             }
-        } else if (st->m_Kind == Stmt::Discard && rules.discard != LintLevel::Off &&
+        } else if (st->m_Kind == Stmt::Kind::Discard && rules.discard != LintLevel::Off &&
                    (!restrictions_only || !permits_prose(rules.discard))) {
             check_needless_discard(*st);
         } else if (rules.move != LintLevel::Off &&
                    (!restrictions_only || !permits_prose(rules.move)) &&
-                   (st->m_Kind == Stmt::Return ||
-                    (st->m_Kind == Stmt::Expression && st->m_Expr && st->m_Expr->m_Kind == Expr::Try &&
+                   (st->m_Kind == Stmt::Kind::Return ||
+                    (st->m_Kind == Stmt::Kind::Expression && st->m_Expr && st->m_Expr->m_Kind == Expr::Kind::Try &&
                      st->m_Expr->m_Text == "$return"))) {
             check_redundant_return_move(st->m_Expr, st->m_Span);
-        } else if (!restrictions_only && st->m_Kind == Stmt::Binding && !st->m_DestructureEnd) {
+        } else if (!restrictions_only && st->m_Kind == Stmt::Kind::Binding && !st->m_DestructureEnd) {
             Span search = st->m_Span;
             if (st->m_Expr && st->m_Expr->m_Span.m_Start > search.m_Start &&
                 st->m_Expr->m_Span.m_Start < search.m_End) {
@@ -255,7 +255,7 @@ struct Linter {
             }
             check_unused_binding(st->m_Name, st->m_Symbol, st->m_Span,
                                  find_ident_span(source, search, st->m_Name));
-        } else if (!restrictions_only && st->m_Kind == Stmt::IfLet) {
+        } else if (!restrictions_only && st->m_Kind == Stmt::Kind::IfLet) {
             Span search = st->m_Span;
             if (st->m_Condition && st->m_Condition->m_Span.m_Start > search.m_Start &&
                 st->m_Condition->m_Span.m_Start < search.m_End) {
@@ -267,7 +267,7 @@ struct Linter {
             }
             check_unused_binding(st->m_Name, st->m_Symbol, st->m_Span,
                                  find_ident_span(source, search, st->m_Name));
-        } else if (!restrictions_only && st->m_Kind == Stmt::Block && !st->m_RangeFor && !st->m_ForIn) {
+        } else if (!restrictions_only && st->m_Kind == Stmt::Kind::Block && !st->m_RangeFor && !st->m_ForIn) {
             if (check_safety && st->m_UnsafeBlock && !is_inactive(st->m_Span)) {
                 check_unsafe_block_safety(*st);
             }
@@ -321,7 +321,7 @@ struct Linter {
         for (const auto& s : st->m_Statements) {
             stmt(s.Get(), restrictions_only);
         }
-        const bool loop = quality_enabled && (st->m_Kind == Stmt::While || st->m_Kind == Stmt::For);
+        const bool loop = quality_enabled && (st->m_Kind == Stmt::Kind::While || st->m_Kind == Stmt::Kind::For);
         loop_depth += loop;
         stmt(st->m_Body.Get(), restrictions_only);
         loop_depth -= loop;
@@ -360,10 +360,10 @@ struct Linter {
             if (quality_enabled) {
                 quality_expression(*e, statement);
             }
-            if (e->m_Kind == Expr::Call) {
+            if (e->m_Kind == Expr::Kind::Call) {
                 boolean_runs(*e, statement);
             }
-            if (e->m_Kind == Expr::Match) {
+            if (e->m_Kind == Expr::Kind::Match) {
                 if (enabled(Idiom::manual_try) || enabled(Idiom::nested_success_path)) {
                     result_match(*e, statement);
                 }
@@ -371,7 +371,7 @@ struct Linter {
             }
         }
         if (rules.recursion != LintLevel::Off && enclosing &&
-            (e->m_Kind == Expr::Call || e->m_Kind == Expr::MethodCall) && !is_inactive(e->m_Span)) {
+            (e->m_Kind == Expr::Kind::Call || e->m_Kind == Expr::Kind::MethodCall) && !is_inactive(e->m_Span)) {
             // Generic calls point at the template even before concrete specialization.
             // Indirect calls have no direct link identity. Never infer a target from text.
             const bool self = e->m_InstanceCall ? e->m_InstanceCall->m_Generic == enclosing
@@ -390,9 +390,9 @@ struct Linter {
             if (rules.conversion != LintLevel::Off) {
                 redundant_cast(*e, statement);
             }
-        } else if (!restrictions_only && e->m_Kind == Expr::Cast) {
+        } else if (!restrictions_only && e->m_Kind == Expr::Kind::Cast) {
             check_lossy_cast(*e);
-        } else if (!restrictions_only && e->m_Kind == Expr::Match) {
+        } else if (!restrictions_only && e->m_Kind == Expr::Kind::Match) {
             if (rules.error_discard != LintLevel::Off) {
                 check_discarded_error(*e, statement);
             }
@@ -416,7 +416,7 @@ struct Linter {
         }
         // Only the right operand can rely on the short-circuit predicate.
         // A call or a write there may invalidate evidence about a mutable value.
-        if (!restrictions_only && e->m_Kind == Expr::Binary && e->m_LinkName.Empty() &&
+        if (!restrictions_only && e->m_Kind == Expr::Kind::Binary && e->m_LinkName.Empty() &&
             (e->m_Text == "&&" || e->m_Text == "||") && e->m_Args.size() == 2 &&
             plain_guard(e->m_Args.front().Get())) {
             const auto& left = *e->m_Args.front();

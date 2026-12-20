@@ -22,9 +22,9 @@ void boolean_parameters(const Function& f) {
     }
 }
 void quality_statement(const Stmt& st, const Stmt* next) {
-    if (st.m_Kind == Stmt::If && st.m_Condition) {
+    if (st.m_Kind == Stmt::Kind::If && st.m_Condition) {
         const auto& test = *st.m_Condition;
-        if (enabled(Idiom::constant_boolean_condition) && test.m_Kind == Expr::Boolean &&
+        if (enabled(Idiom::constant_boolean_condition) && test.m_Kind == Expr::Kind::Boolean &&
             (text_of(source, test.m_Span) == "true" || text_of(source, test.m_Span) == "false")) {
             suggest(Idiom::constant_boolean_condition, test.m_Span, st.m_Span,
                     "literal condition always selects the same path");
@@ -36,7 +36,7 @@ void quality_statement(const Stmt& st, const Stmt* next) {
         }
         return;
     }
-    if (st.m_Kind != Stmt::Binding || st.m_Symbol < 0 || !st.m_Expr || st.m_AsyncLet ||
+    if (st.m_Kind != Stmt::Kind::Binding || st.m_Symbol < 0 || !st.m_Expr || st.m_AsyncLet ||
         st.m_DestructurePart || st.m_DestructureEnd || !scalar_value(st.m_Type) || st.m_Name.Empty() ||
         st.m_Name[0] == '$' || st.m_Name[0] == '_' || st.m_Span.m_Start >= st.m_Expr->m_Span.m_Start) {
         return;
@@ -72,17 +72,17 @@ void quality_statement(const Stmt& st, const Stmt* next) {
     }
 }
 void quality_expression(const Expr& e, Span statement) {
-    if (e.m_Kind == Expr::Dereference && enabled(Idiom::redundant_borrow) && e.m_Args.size() == 1 &&
+    if (e.m_Kind == Expr::Kind::Dereference && enabled(Idiom::redundant_borrow) && e.m_Args.size() == 1 &&
         scalar_value(e.m_Type)) {
         const auto& operand = *e.m_Args.front();
-        if (operand.m_Kind == Expr::Borrow && operand.m_Text == "&" && operand.m_Args.size() == 1 &&
-            operand.m_Args.front()->m_Kind == Expr::Name && operand.m_Args.front()->m_Symbol >= 0 &&
+        if (operand.m_Kind == Expr::Kind::Borrow && operand.m_Text == "&" && operand.m_Args.size() == 1 &&
+            operand.m_Args.front()->m_Kind == Expr::Kind::Name && operand.m_Args.front()->m_Symbol >= 0 &&
             operand.m_Args.front()->m_Type == e.m_Type && text_of(source, e.m_Span).starts_with("*&")) {
             suggest(Idiom::redundant_borrow, e.m_Span, statement,
                     "read the local directly instead of dereferencing its shared borrow");
         }
     }
-    if (e.m_Kind != Expr::Call || e.m_Args.empty()) {
+    if (e.m_Kind != Expr::Kind::Call || e.m_Args.empty()) {
         return;
     }
     if (loop_depth && enabled(Idiom::allocation_in_loop) &&
@@ -96,14 +96,14 @@ void quality_expression(const Expr& e, Span statement) {
     }
     if (enabled(Idiom::unnecessary_clone) && e.m_Args.size() == 1) {
         const auto& arg = *e.m_Args.front();
-        if (arg.m_Kind != Expr::Borrow || arg.m_Args.size() != 1) {
+        if (arg.m_Kind != Expr::Kind::Borrow || arg.m_Args.size() != 1) {
             return;
         }
         const auto* value = arg.m_Args.front().Get();
-        if (value->m_Kind == Expr::Temporary && value->m_Args.size() == 1) {
+        if (value->m_Kind == Expr::Kind::Temporary && value->m_Args.size() == 1) {
             value = value->m_Args.front().Get();
         }
-        if (value->m_Kind == Expr::Call && standard_call(*value, "String.clone") &&
+        if (value->m_Kind == Expr::Kind::Call && standard_call(*value, "String.clone") &&
             (standard_call(e, "String.len") || standard_call(e, "String.is_empty"))) {
             suggest(Idiom::unnecessary_clone, value->m_Span, statement,
                     "read the original string length without cloning the string");

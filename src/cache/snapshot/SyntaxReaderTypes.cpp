@@ -25,7 +25,7 @@ void AstDecoder::ReadTargetPred(TargetPredicate& p) {
     return;
   }
   const uint8_t kind_raw = r.ReadU8();
-  if (r.failed_ || kind_raw > static_cast<uint8_t>(TargetPredicate::Not)) {
+  if (r.failed_ || kind_raw > static_cast<uint8_t>(TargetPredicate::Kind::Not)) {
     r.Fail();
     return;
   }

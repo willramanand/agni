@@ -216,14 +216,14 @@ auto BuildStorePlan(const Program& program, const Function& f, const Type* bound
                 }
                 // A container store has no position map either way: every loan a source
                 // carries (by value: `T`, `&mut F`, `T?`) may land anywhere in `*d`.
-                auto kind = StoreInto::Other;
+                auto kind = StoreInto::Kind::Other;
                 if (container || (exact && named(source)))
                 {
-                    kind = StoreInto::Value;
+                    kind = StoreInto::Kind::Value;
                 }
                 else if (exact && source.Reference() && named(*source.m_Element))
                 {
-                    kind = StoreInto::Referent;
+                    kind = StoreInto::Kind::Referent;
                 }
                 entry.m_Sources.push_back({s, kind});
             }

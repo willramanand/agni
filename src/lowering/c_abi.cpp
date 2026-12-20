@@ -652,7 +652,7 @@ Callee Backend::c_variadic_call(const Callee& declared, const Expr& call, size_t
     return out;
 }
 const Callee* Backend::c_callee(const Expr& call) {
-    if (call.m_Kind == Expr::Call && call.m_DynSlot == Expr::k_FnPointerSlot && !call.m_Args.empty() &&
+    if (call.m_Kind == Expr::Kind::Call && call.m_DynSlot == Expr::k_FnPointerSlot && !call.m_Args.empty() &&
         call.m_Args[0]->m_Type.CFnPointer()) {
         // R6a.7: a call through an `extern C fn(..)` pointer: the C signature of its type, with
         // a leading Scalar row for args[0] (the pointer operand) so c_params index call.args.

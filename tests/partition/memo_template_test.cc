@@ -25,9 +25,9 @@ int main() try {
     throw std::runtime_error("declaration scheduled for parallel replay");
   }
   f.m_Body = Agni::MakeStmt();
-  f.m_Body->m_Kind = Agni::Stmt::Expression;
+  f.m_Body->m_Kind = Agni::Stmt::Kind::Expression;
   f.m_Body->m_Expr = Agni::MakeExpr();
-  f.m_Body->m_Expr->m_Kind = Agni::Expr::Boolean;
+  f.m_Body->m_Expr->m_Kind = Agni::Expr::Kind::Boolean;
   f.m_Body->m_Expr->m_Symbol = 16;
   f.m_Result = Agni::Type::Result(Agni::Type{"i32"}, Agni::Type{"u8"});
   f.m_Body->m_Expr->m_Type = f.m_Result;
@@ -43,7 +43,7 @@ int main() try {
   }
   f.m_Body->m_Expr->m_LinkName = "";
   f.m_Body->m_Otherwise = Agni::MakeStmt();
-  f.m_Body->m_Otherwise->m_Kind = Agni::Stmt::ConstFor;
+  f.m_Body->m_Otherwise->m_Kind = Agni::Stmt::Kind::ConstFor;
   if (analyze().parallel) {
     throw std::runtime_error("nested constant loop accepted by worker");
   }

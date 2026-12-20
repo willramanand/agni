@@ -48,8 +48,8 @@ auto SummaryExclusion(const Function& f) -> std::string_view
     }
     // inline_projection needs one `return` statement; anything that shape stays
     // checked.
-    if (f.m_Body->m_Kind == Stmt::Block && f.m_Body->m_Statements.size() == 1 && f.m_Body->m_Statements[0] &&
-        f.m_Body->m_Statements[0]->m_Kind == Stmt::Return)
+    if (f.m_Body->m_Kind == Stmt::Kind::Block && f.m_Body->m_Statements.size() == 1 && f.m_Body->m_Statements[0] &&
+        f.m_Body->m_Statements[0]->m_Kind == Stmt::Kind::Return)
     {
         return "single_return";
     }

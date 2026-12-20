@@ -115,13 +115,13 @@ void Transform::collect(const Stmt& st, bool arm_scope) {
     const auto outer = conflict;
     const size_t outer_scope = guard_scope_depth;
     const int outer_branch = guard_branch_depth;
-    if (!arm_scope && st.m_Kind != Stmt::Binding) {
+    if (!arm_scope && st.m_Kind != Stmt::Kind::Binding) {
         ++guard_scope_depth;
     }
-    if ((st.m_Kind == Stmt::Binding || st.m_Kind == Stmt::IfLet) && st.m_Symbol >= 0) {
+    if ((st.m_Kind == Stmt::Kind::Binding || st.m_Kind == Stmt::Kind::IfLet) && st.m_Symbol >= 0) {
         slot(st.m_Symbol, st.m_Name, st.m_Type);
     }
-    if (st.m_Kind == Stmt::IfLet) {
+    if (st.m_Kind == Stmt::Kind::IfLet) {
         if (st.m_Condition) {
             collect(*st.m_Condition);
         }
@@ -144,7 +144,7 @@ void Transform::collect(const Stmt& st, bool arm_scope) {
         guard_branch_depth = outer_branch;
         return;
     }
-    if (st.m_Kind == Stmt::Binding) {
+    if (st.m_Kind == Stmt::Kind::Binding) {
         if (st.m_AsyncLet) {
             if (st.m_Expr) {
                 collect(*st.m_Expr);
@@ -173,15 +173,15 @@ void Transform::collect(const Stmt& st, bool arm_scope) {
         }
         return;
     }
-    if (st.m_Kind == Stmt::If || st.m_Kind == Stmt::While || st.m_Kind == Stmt::For) {
+    if (st.m_Kind == Stmt::Kind::If || st.m_Kind == Stmt::Kind::While || st.m_Kind == Stmt::Kind::For) {
         if (st.m_Init) {
             collect(*st.m_Init);
         }
-        if (st.m_Kind == Stmt::If && st.m_Condition) {
+        if (st.m_Kind == Stmt::Kind::If && st.m_Condition) {
             collect(*st.m_Condition);
         }
         ++guard_branch_depth;
-        if (st.m_Kind != Stmt::If) {
+        if (st.m_Kind != Stmt::Kind::If) {
             for (const E* e : {&st.m_Expr, &st.m_Condition, &st.m_Place}) {
                 if (*e) {
                     collect(**e);
@@ -205,18 +205,18 @@ void Transform::collect(const Stmt& st, bool arm_scope) {
         guard_branch_depth = outer_branch;
         return;
     }
-    if (st.m_Kind == Stmt::Assign) {
+    if (st.m_Kind == Stmt::Kind::Assign) {
         for (const E* e : {&st.m_Expr, &st.m_Place}) {
             if (*e) {
                 collect(**e);
             }
         }
         const Expr* root = st.m_Place.Get();
-        while (root && (root->m_Kind == Expr::Member || root->m_Kind == Expr::Index) &&
+        while (root && (root->m_Kind == Expr::Kind::Member || root->m_Kind == Expr::Kind::Index) &&
                !root->m_Args.empty() && root->m_Args[0] && !root->m_Args[0]->m_Type.Reference()) {
             root = root->m_Args[0].Get();
         }
-        if (root && root->m_Kind == Expr::Name && root->m_Symbol >= 0 &&
+        if (root && root->m_Kind == Expr::Kind::Name && root->m_Symbol >= 0 &&
             !not_across_await_type(program, root->m_Type).empty()) {
             const bool active = std::ranges::any_of(guard_bindings, [&](const GuardBinding& b) {
                 return b.symbol == root->m_Symbol;
@@ -232,7 +232,7 @@ void Transform::collect(const Stmt& st, bool arm_scope) {
         guard_scope_depth = outer_scope;
         return;
     }
-    if (st.m_Kind == Stmt::Defer) {
+    if (st.m_Kind == Stmt::Kind::Defer) {
         if (defer_depth == 0) {
             slot(-2 - static_cast<int>(next_defer++), "$defer", Type{"u8"});
         }
@@ -273,7 +273,7 @@ void Transform::collect(const Expr& e) {
     if (aborted()) {
         return;
     }
-    if (e.m_Kind == Expr::Binary && (e.m_Text == "&&" || e.m_Text == "||" || e.m_Text == "??") &&
+    if (e.m_Kind == Expr::Kind::Binary && (e.m_Text == "&&" || e.m_Text == "||" || e.m_Text == "??") &&
         e.m_Args.size() == 2) {
         if (e.m_Args[0]) {
             collect(*e.m_Args[0]);
@@ -291,7 +291,7 @@ void Transform::collect(const Expr& e) {
             }
         }
     }
-    if (e.m_Kind == Expr::Move && !e.m_Args.empty() && e.m_Args[0] && e.m_Args[0]->m_Kind == Expr::Name &&
+    if (e.m_Kind == Expr::Kind::Move && !e.m_Args.empty() && e.m_Args[0] && e.m_Args[0]->m_Kind == Expr::Kind::Name &&
         e.m_Args[0]->m_Symbol >= 0) {
         const int moved_sym = e.m_Args[0]->m_Symbol;
         std::erase_if(guard_bindings, [&](const GuardBinding& b) {
@@ -299,19 +299,19 @@ void Transform::collect(const Expr& e) {
         });
     }
     // A checker temporary dies with its statement, which never spans a suspension.
-    if (e.m_Kind == Expr::Await) {
+    if (e.m_Kind == Expr::Kind::Await) {
         check_child(e);
         if (aborted()) {
             return;
         }
     }
     const bool is_async_let_await =
-        e.m_Kind == Expr::Await && !e.m_Args.empty() && e.m_Args[0] &&
-        ((e.m_Args[0]->m_Kind == Expr::Move && !e.m_Args[0]->m_Args.empty() && e.m_Args[0]->m_Args[0] &&
-          e.m_Args[0]->m_Args[0]->m_Kind == Expr::Name &&
+        e.m_Kind == Expr::Kind::Await && !e.m_Args.empty() && e.m_Args[0] &&
+        ((e.m_Args[0]->m_Kind == Expr::Kind::Move && !e.m_Args[0]->m_Args.empty() && e.m_Args[0]->m_Args[0] &&
+          e.m_Args[0]->m_Args[0]->m_Kind == Expr::Kind::Name &&
           async_let_stmts.contains(e.m_Args[0]->m_Args[0]->m_Symbol)) ||
-         (e.m_Args[0]->m_Kind == Expr::Name && async_let_stmts.contains(e.m_Args[0]->m_Symbol)));
-    if (e.m_Kind == Expr::Await && !e.m_Args[0]->m_IsPlace && !is_async_let_await) {
+         (e.m_Args[0]->m_Kind == Expr::Kind::Name && async_let_stmts.contains(e.m_Args[0]->m_Symbol)));
+    if (e.m_Kind == Expr::Kind::Await && !e.m_Args[0]->m_IsPlace && !is_async_let_await) {
         slot(e.m_Symbol, "$awaiting", e.m_Args[0]->m_Type);
     }
     for (const auto& arm : e.m_Arms) {

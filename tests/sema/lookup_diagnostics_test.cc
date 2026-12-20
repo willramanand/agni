@@ -90,16 +90,16 @@ void TestLayout() {
       "size_of(){}");
   auto& unit = *program.m_Units.front();
   Expr call;
-  call.m_Kind = Expr::Call;
+  call.m_Kind = Expr::Kind::Call;
   call.m_Text = "size_of";
   Require(ModuleShadowsName(unit, call.m_Text) &&
               !LayoutQueryName(program, unit, call),
           "local function was interpreted as an implicit builtin");
   auto first = MakeExpr();
-  first->m_Kind = Expr::Variant;
+  first->m_Kind = Expr::Kind::Variant;
   first->m_Text = ".inner";
   auto step = MakeExpr();
-  step->m_Kind = Expr::Member;
+  step->m_Kind = Expr::Kind::Member;
   step->m_Text = "b";
   step->m_Args.push_back(std::move(first));
   call.m_Args.push_back(std::move(step));

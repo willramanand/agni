@@ -177,14 +177,14 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
         lexed.begin(), lexed.end(),
         [&](const Agni::Token& t) { return t.m_Span.m_Start < span.m_Start; });
     while (at != lexed.end() && at->m_Span.m_Start < span.m_End &&
-           !(at->m_Kind == Agni::Token::Word && at->m_Text == "import")) {
+           !(at->m_Kind == Agni::Token::Kind::Word && at->m_Text == "import")) {
       ++at;
     }
     if (at == lexed.end() || at->m_Span.m_Start >= span.m_End) {
       continue;
     }
     for (++at; at != lexed.end() && at + 1 != lexed.end() &&
-               at->m_Span.m_End <= span.m_End && at->m_Kind == Agni::Token::Word &&
+               at->m_Span.m_End <= span.m_End && at->m_Kind == Agni::Token::Kind::Word &&
                (at + 1)->m_Text == "::";
          at += 2) {
       tokens.push_back({at->m_Span.m_Start, at->m_Span.m_End, kNamespace, 0});
@@ -270,7 +270,7 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
   std::unique_ptr<Source> scratch;
   std::vector<Span> literals;
   for (const auto& token : analysis->layout.m_Tokens) {
-    if (token.m_Kind != Agni::Token::Text || token.m_Span.m_End > text.size()) {
+    if (token.m_Kind != Agni::Token::Kind::Text || token.m_Span.m_End > text.size()) {
       continue;
     }
     if (!token.m_Text.starts_with('$')) {
@@ -304,7 +304,7 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
           scratch->m_Diagnostics.clear();
         }
         for (const auto& part : inner) {
-          if (part.m_Kind != Agni::Token::Text || part.m_Span.m_End > hole.m_Split) {
+          if (part.m_Kind != Agni::Token::Kind::Text || part.m_Span.m_End > hole.m_Split) {
             continue;
           }
           if (part.m_Text.starts_with('$')) {

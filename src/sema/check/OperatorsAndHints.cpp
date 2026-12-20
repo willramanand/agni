@@ -37,7 +37,7 @@ std::vector<Function*> Checker::statement_operator_methods(const Type& left, con
         return {};
     }
     const bool floating = IsFloatingLiteral(operand);
-    const bool integral = !floating && operand->m_Kind == Expr::Integer &&
+    const bool integral = !floating && operand->m_Kind == Expr::Kind::Integer &&
                           operand->m_Literal == Expr::Literal::Number;
     const auto& homes = reexport_homes();
     std::vector<Function*> found;
@@ -162,11 +162,11 @@ bool Checker::flag_literal(E& e, const Type& expected) {
     }
     links_.IndexVariant(e->m_Text, e->m_Span, enumeration, variant->second);
     auto bits = make_expr();
-    bits->m_Kind = Expr::Integer;
+    bits->m_Kind = Expr::Kind::Integer;
     bits->m_Literal = Expr::Literal::Number;
     bits->m_Text = bad ? "0" : std::to_string(uint64_t{1} << variant->second);
     bits->m_Span = e->m_Span;
-    e->m_Kind = Expr::Initializer;
+    e->m_Kind = Expr::Kind::Initializer;
     e->m_Text.clear();
     e->m_FieldNames = {"bits"};
     e->m_FieldIndices.clear();
@@ -216,13 +216,13 @@ Checker::operator_interface_method(std::string_view op, bool is_unary, bool allo
     return std::nullopt;
 }
 bool Checker::operator_call(E& e, ExpectedType expected) {
-    const bool is_unary = e->m_Kind == Expr::Unary;
+    const bool is_unary = e->m_Kind == Expr::Kind::Unary;
     // L-6 (D1045): `.a | .b` (or `E.a | E.b`) where a `Flags<E>` is expected: the left
     // variant literal is a one-bit set, so the operator is the set's (no hint: `.a` alone
     // has no type).
     const Type* flag_element = !is_unary && expected ? flags_element(*expected) : nullptr;
     bool flag_left =
-        flag_element && e->m_Args[0]->m_Kind == Expr::Variant && e->m_Args[0]->m_Args.empty();
+        flag_element && e->m_Args[0]->m_Kind == Expr::Kind::Variant && e->m_Args[0]->m_Args.empty();
     auto left = flag_left ? std::optional<Type>(*expected) : hint(e->m_Args[0]);
     if (aborted()) {
         return false;
@@ -233,7 +233,7 @@ bool Checker::operator_call(E& e, ExpectedType expected) {
     }
     // RF2.d.6 (Rhift F-031): `.a | .b | .c` = `(.a | .b) | .c`; the untyped left chain
     // checks as the expected set too (its own left variant then does).
-    if (flag_element && !left && e->m_Args[0]->m_Kind == Expr::Binary) {
+    if (flag_element && !left && e->m_Args[0]->m_Kind == Expr::Kind::Binary) {
         flag_left = true;
         left = *expected;
     }
@@ -251,7 +251,7 @@ bool Checker::operator_call(E& e, ExpectedType expected) {
     // the scalar's statement conformance `f32 impl ops::Mul<V>;` (D735).
     if (!left && !is_unary &&
         (IsFloatingLiteral(e->m_Args[0]) ||
-         (e->m_Args[0]->m_Kind == Expr::Integer && e->m_Args[0]->m_Literal == Expr::Literal::Number))) {
+         (e->m_Args[0]->m_Kind == Expr::Kind::Integer && e->m_Args[0]->m_Literal == Expr::Literal::Number))) {
         left = Type{IsFloatingLiteral(e->m_Args[0]) ? "f64" : "i32"}; // an untyped literal
     }
     const std::string_view text = e->m_Text;
@@ -367,7 +367,7 @@ bool Checker::operator_call(E& e, ExpectedType expected) {
             right = *right->m_Element;
         }
         const bool floating = IsFloatingLiteral(e->m_Args[1]);
-        const bool integral = !floating && e->m_Args[1]->m_Kind == Expr::Integer &&
+        const bool integral = !floating && e->m_Args[1]->m_Kind == Expr::Kind::Integer &&
                               e->m_Args[1]->m_Literal == Expr::Literal::Number;
         for (auto* f : candidates) {
             const Type& param = f->m_Parameters[1].m_Type;
@@ -404,7 +404,7 @@ bool Checker::operator_call(E& e, ExpectedType expected) {
             return false;
         }
     }
-    if (e->m_Args[0]->m_Kind == Expr::PlaceValue && !left->Copyable()) {
+    if (e->m_Args[0]->m_Kind == Expr::Kind::PlaceValue && !left->Copyable()) {
         fail_nonthrowing(s, "E0102",
                          "compound assignment '" + op + "=' needs a copyable " +
                              display_type(*left) + " (spec 11 Operators); write `a = a " + op +
@@ -413,7 +413,7 @@ bool Checker::operator_call(E& e, ExpectedType expected) {
         return false;
     }
     auto call = make_expr();
-    call->m_Kind = Expr::MethodCall;
+    call->m_Kind = Expr::Kind::MethodCall;
     call->m_Text = std::string(method);
     call->m_Span = e->m_Span;
     call->m_Args = std::move(e->m_Args);
@@ -424,13 +424,13 @@ bool Checker::operator_call(E& e, ExpectedType expected) {
     invalidate_hint(e.Get());
     if (op == "!=") {
         e->m_Args.clear();
-        e->m_Kind = Expr::Unary;
+        e->m_Kind = Expr::Kind::Unary;
         e->m_Text = "!";
         e->m_Args.push_back(std::move(call));
     } else if (ordering) {
         // `a < b` = `a.compare(&b).is_lt()` (std::ops Ordering methods).
         e->m_Args.clear();
-        e->m_Kind = Expr::MethodCall;
+        e->m_Kind = Expr::Kind::MethodCall;
         e->m_Text = op == "<" ? "is_lt" : op == "<=" ? "is_le" : op == ">" ? "is_gt" : "is_ge";
         e->m_Args.push_back(std::move(call));
     } else {
@@ -480,12 +480,12 @@ Function* Checker::index_method(const Type& base, LangItem role, std::string_vie
     // `-1` is a unary minus over a literal: still a literal, and only a signed Idx takes it.
     const Expr* operand = index.Get();
     const bool negated =
-        operand->m_Kind == Expr::Unary && operand->m_Text == "-" && operand->m_Args.size() == 1;
+        operand->m_Kind == Expr::Kind::Unary && operand->m_Text == "-" && operand->m_Args.size() == 1;
     if (negated) {
         operand = operand->m_Args[0].Get();
     }
     const bool literal =
-        !given && operand->m_Kind == Expr::Integer && operand->m_Literal == Expr::Literal::Number;
+        !given && operand->m_Kind == Expr::Kind::Integer && operand->m_Literal == Expr::Literal::Number;
     Function* chosen = nullptr;
     Function* widened = nullptr;
     Function* integral = nullptr;
@@ -525,8 +525,8 @@ bool Checker::index_operator(E& e, const std::optional<Type>& expected) {
     if (aborted()) {
         return false;
     }
-    if (!base && e->m_Args[0]->m_Kind != Expr::ArrayLiteral &&
-        e->m_Args[0]->m_Kind != Expr::ArrayRepeat && e->m_Args[0]->m_Kind != Expr::Null) {
+    if (!base && e->m_Args[0]->m_Kind != Expr::Kind::ArrayLiteral &&
+        e->m_Args[0]->m_Kind != Expr::Kind::ArrayRepeat && e->m_Args[0]->m_Kind != Expr::Kind::Null) {
         {
             const bool prev_unsized = allow_unsized;
             allow_unsized = true;
@@ -602,7 +602,7 @@ bool Checker::index_operator(E& e, const std::optional<Type>& expected) {
         return false;
     }
     auto call = make_expr();
-    call->m_Kind = Expr::MethodCall;
+    call->m_Kind = Expr::Kind::MethodCall;
     call->m_Text = "index";
     call->m_Span = e->m_Span;
     call->m_Args = std::move(e->m_Args);
@@ -616,7 +616,7 @@ bool Checker::index_operator(E& e, const std::optional<Type>& expected) {
     operator_methods[call.Get()] = read;
     // The Index node itself becomes the Dereference, so place marks on it stay valid.
     e->m_Args.clear();
-    e->m_Kind = Expr::Dereference;
+    e->m_Kind = Expr::Kind::Dereference;
     e->m_Args.push_back(std::move(call));
     index_places[e.Get()] = write;
     expression_value(e, expected);
@@ -629,7 +629,7 @@ bool Checker::index_operator(E& e, const std::optional<Type>& expected) {
 // `*a.index(i)` it projects from (field / built-in element of it) to `*a.index_mut(i)`.
 // False when there is none or the base is not mutable (the caller reports E0104).
 bool Checker::mutable_index(Expr& place) {
-    if ((place.m_Kind == Expr::Member || place.m_Kind == Expr::Index) && !place.m_Args.empty() &&
+    if ((place.m_Kind == Expr::Kind::Member || place.m_Kind == Expr::Kind::Index) && !place.m_Args.empty() &&
         place.m_Args[0] && !place.m_Args[0]->m_Type.Reference()) {
         if (!mutable_index(*place.m_Args[0])) {
             return false;
@@ -657,7 +657,7 @@ bool Checker::mutable_index(Expr& place) {
                          place.m_Span);
         return false;
     }
-    if (call.m_Args.empty() || call.m_Args[0]->m_Kind != Expr::Borrow || call.m_Args[0]->m_Args.empty()) {
+    if (call.m_Args.empty() || call.m_Args[0]->m_Kind != Expr::Kind::Borrow || call.m_Args[0]->m_Args.empty()) {
         return false;
     }
     Expr& borrow = *call.m_Args[0];
@@ -783,7 +783,7 @@ bool Checker::try_raw_pointer_deref_step(E& expr, Span span, const std::string& 
         return false;
     }
     auto deref = make_expr();
-    deref->m_Kind = Expr::Dereference;
+    deref->m_Kind = Expr::Kind::Dereference;
     deref->m_Span = expr->m_Span;
     deref->m_Type = *expr->m_Type.m_Element;
     deref->m_IsPlace = true;
@@ -807,7 +807,7 @@ bool Checker::try_deref_step(E& receiver_expr, Span span) {
         return false;
     }
     auto call = make_expr();
-    call->m_Kind = Expr::MethodCall;
+    call->m_Kind = Expr::Kind::MethodCall;
     call->m_Text = "deref";
     call->m_Span = receiver_expr->m_Span;
     call->m_Args.push_back(std::move(receiver_expr));
@@ -846,7 +846,7 @@ bool Checker::try_deref_step(E& receiver_expr, Span span) {
     }
     const Expr* call_ptr = call.Get();
     auto deref = make_expr();
-    deref->m_Kind = Expr::Dereference;
+    deref->m_Kind = Expr::Kind::Dereference;
     deref->m_Span = call->m_Span;
     deref->m_Type = *call->m_Type.m_Element;
     deref->m_IsPlace = true;
@@ -862,12 +862,12 @@ bool Checker::try_deref_step(E& receiver_expr, Span span) {
 // right side first (Stmt::value_first).
 bool Checker::through_index_mut(const Expr* place) {
     while (place && !place->m_Args.empty()) {
-        if (place->m_Kind == Expr::Dereference && place->m_Args[0]->m_Kind == Expr::Call &&
+        if (place->m_Kind == Expr::Kind::Dereference && place->m_Args[0]->m_Kind == Expr::Kind::Call &&
             place->m_Args[0]->m_OperandsFirst) {
             return true;
         }
-        if (place->m_Kind != Expr::Member && place->m_Kind != Expr::Index &&
-            place->m_Kind != Expr::Dereference) {
+        if (place->m_Kind != Expr::Kind::Member && place->m_Kind != Expr::Kind::Index &&
+            place->m_Kind != Expr::Kind::Dereference) {
             return false;
         }
         place = place->m_Args[0].Get();
@@ -879,7 +879,7 @@ bool Checker::through_index_mut(const Expr* place) {
 // optional itself (`replace(&mut s.item, null)` on a `Token?` field), so peeling `T?` to `T`
 // first would bind `T` to the payload and clash with the arguments.
 bool Checker::returns_bare_parameter(const E& e) {
-    if (e->m_Kind != Expr::Call || e->m_TypeArgs || e->m_Text.empty() || scopes.HasLocalRoot(e->m_Text)) {
+    if (e->m_Kind != Expr::Kind::Call || e->m_TypeArgs || e->m_Text.empty() || scopes.HasLocalRoot(e->m_Text)) {
         return false;
     }
     const auto fn_it = functions.find(e->m_Text);

@@ -304,7 +304,7 @@ bool OriginIndex::IsStandardNode(const Expr& e, std::vector<size_t>& edges) {
   if (!IsStandardType(e.m_Type)) {
     return false;
   }
-  if ((e.m_Kind == Expr::Cast || e.m_Kind == Expr::PointerMethod) &&
+  if ((e.m_Kind == Expr::Kind::Cast || e.m_Kind == Expr::Kind::PointerMethod) &&
       (e.m_CastType->m_Form != Type::Form::Named || !e.m_CastType->m_Name.Empty()) &&
       !IsStandardType(e.m_CastType)) {
     return false;
@@ -323,7 +323,7 @@ bool OriginIndex::IsStandardNode(const Expr& e, std::vector<size_t>& edges) {
     }
   }
   // Interface casts carry a vtable name. Check the slot symbols instead.
-  if (e.m_Kind == Expr::Cast &&
+  if (e.m_Kind == Expr::Kind::Cast &&
       (e.m_DynInterface != nullptr || e.m_LinkName.StartsWith("crux_vt$"))) {
     for (const auto& slot : e.m_FieldNames) {
       if (!IsStandardSymbol(slot, edges, SymbolKind::kVtableSlot)) {
@@ -333,7 +333,7 @@ bool OriginIndex::IsStandardNode(const Expr& e, std::vector<size_t>& edges) {
     return true;
   }
   // These pointer methods carry payload text in link_name.
-  if (e.m_Kind == Expr::PointerMethod &&
+  if (e.m_Kind == Expr::Kind::PointerMethod &&
       (e.m_Text == "assert" || e.m_Text.starts_with("atomic.") ||
        e.m_Text == "caller_location")) {
     return true;

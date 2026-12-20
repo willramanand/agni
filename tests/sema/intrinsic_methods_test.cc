@@ -21,7 +21,7 @@ void CheckCall(std::string_view body, std::string_view method,
                std::optional<Wide> value = std::nullopt, size_t tuples = 0) {
   const auto program = CheckModule(body);
   const auto& call = Returned(program);
-  Require(call.m_Kind == Expr::PointerMethod && call.m_Text == method &&
+  Require(call.m_Kind == Expr::Kind::PointerMethod && call.m_Text == method &&
               !call.m_IsPlace && DisplayType(call.m_CastType) == receiver &&
               DisplayType(call.m_Type) == result,
           "intrinsic receiver or result changed");

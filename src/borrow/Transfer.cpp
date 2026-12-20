@@ -38,7 +38,7 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState
     }
     switch (st.m_Kind)
     {
-    case Stmt::Binding:
+    case Stmt::Kind::Binding:
     {
         m_GenericResults.Storage(st.m_Type);
         if (st.m_Name.StartsWith("$s"))
@@ -70,7 +70,7 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState
         StoreLocal(state, st.m_Symbol, st.m_Type, std::move(value), m_Scope, st.m_Span, *st.m_Expr);
         break;
     }
-    case Stmt::Assign:
+    case Stmt::Kind::Assign:
     {
         // c7 slice 4 (D736): `a[i] = v` through `a.index_mut(i)` evaluates `v`
         // first, so the
@@ -98,7 +98,7 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState
         // side moved the old value out.
         LoanSet overwritten;
         bool targetReady = false;
-        if (st.m_Op == "=" && st.m_Place->m_Kind == Expr::Name && st.m_Place->m_LinkName.Empty())
+        if (st.m_Op == "=" && st.m_Place->m_Kind == Expr::Kind::Name && st.m_Place->m_LinkName.Empty())
         {
             const auto* old = state.Local(st.m_Place->m_Symbol);
             targetReady = old && old->m_Status == Local::Ready;
@@ -116,11 +116,11 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState
             // superset, sound; imprecise: a sibling field's reborrow live across
             // the overwrite is E0202, debt row, seed FO1).
             const Expr* root = st.m_Place.Get();
-            while ((root->m_Kind == Expr::Member || root->m_Kind == Expr::Dereference) && !root->m_Args.empty())
+            while ((root->m_Kind == Expr::Kind::Member || root->m_Kind == Expr::Kind::Dereference) && !root->m_Args.empty())
             {
                 root = root->m_Args[0].Get();
             }
-            if (root->m_Kind == Expr::Name && root->m_LinkName.Empty())
+            if (root->m_Kind == Expr::Kind::Name && root->m_LinkName.Empty())
             {
                 const auto* holder = state.Local(root->m_Symbol);
                 if (holder && holder->m_Status != Local::Moved)
@@ -200,7 +200,7 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState
         {
             return;
         }
-        if (st.m_Place->m_Kind != Expr::Name && !overwritten.Empty() &&
+        if (st.m_Place->m_Kind != Expr::Kind::Name && !overwritten.Empty() &&
             !std::ranges::all_of(targets,
                                  [&](const Access& target)
                                  {
@@ -260,12 +260,12 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState
                 m_Function.m_ReplacementSpans[*parameter] = st.m_Span;
             }
         }
-        if (st.m_Place->m_Kind == Expr::Name && !st.m_Place->m_LinkName.Empty())
+        if (st.m_Place->m_Kind == Expr::Kind::Name && !st.m_Place->m_LinkName.Empty())
         {
             // R6a.7 slice 4: an `extern C var` is C storage (C-compatible, no
             // borrows, results or cleanup), not a local the checker tracks.
         }
-        else if (st.m_Place->m_Kind == Expr::Name)
+        else if (st.m_Place->m_Kind == Expr::Kind::Name)
         {
             int id = st.m_Place->m_Symbol;
             if (const auto& old = state.LocalAt(id); !old.m_PendingResults.Empty())
@@ -308,7 +308,7 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState
             const int k_Level = state.LocalAt(id).m_Scope;
             StoreLocal(state, id, st.m_Type, std::move(value), k_Level, st.m_Span, right);
         }
-        else if (st.m_Place->m_Kind == Expr::Index)
+        else if (st.m_Place->m_Kind == Expr::Kind::Index)
         {
             // PF1.b (D1036): an element write is a weak update of the array's loans
             // (the index is unknown, so every other element may still hold the old
@@ -437,8 +437,8 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState
         }
         break;
     }
-    case Stmt::Expression:
-    case Stmt::Discard:
+    case Stmt::Kind::Expression:
+    case Stmt::Kind::Discard:
         if (st.m_DestructureEnd)
         {
             auto& local = state.LocalMut(st.m_Expr->m_Symbol);
@@ -502,7 +502,7 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState
             local.m_Value.m_References.Clear();
             break;
         }
-        if (auto value = Expression(*st.m_Expr, state); st.m_Kind == Stmt::Expression && !BorrowAborted())
+        if (auto value = Expression(*st.m_Expr, state); st.m_Kind == Stmt::Kind::Expression && !BorrowAborted())
         {
             AbandonPaths(st.m_Expr->m_Type, value.m_Results);
         }
@@ -511,7 +511,7 @@ void BorrowChecker::Simple(const Stmt& st, State& state, State::HeldResultsState
             return;
         }
         break;
-    case Stmt::Defer:
+    case Stmt::Kind::Defer:
         // L7.7: registration executes nothing eagerly; body runs at exit edges in
         // ForwardBuilder.
         break;
@@ -778,7 +778,7 @@ void BorrowChecker::Transfer(const BorrowCfg::Forward& graph, const BorrowCfg::F
             return;
         }
         state.ClearHeld();
-        if (st.m_Kind == Stmt::ConstFor && st.m_Symbol >= 0)
+        if (st.m_Kind == Stmt::Kind::ConstFor && st.m_Symbol >= 0)
         {
             auto branch = state;
             Store(branch, st.m_Symbol, st.m_Type, Value{}, m_Scope + 1, st.m_Span);

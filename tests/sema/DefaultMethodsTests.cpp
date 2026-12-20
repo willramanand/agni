@@ -47,9 +47,9 @@ void TestDefaultMethodArena()
     }
     const auto& method = *uses.front().m_Synthesized;
     const auto& call = method.m_Body->m_Statements.at(0)->m_Expr;
-    Require(call && call->m_Kind == Expr::Call && call->m_InstanceCall &&
+    Require(call && call->m_Kind == Expr::Kind::Call && call->m_InstanceCall &&
                 call->m_InstanceCall->m_Generic == requirement.m_DefaultTemplate &&
-                call->m_InstanceCall->m_Args.at(0) == target && call->m_Args.at(0)->m_Kind == Expr::Name &&
+                call->m_InstanceCall->m_Args.at(0) == target && call->m_Args.at(0)->m_Kind == Expr::Kind::Name &&
                 method.m_Parameters.front().m_Type == Type::Compose(Type::Form::SharedReference, target),
             "default receiver or template dispatch changed after leaving the "
             "enclosing arena");
@@ -69,8 +69,8 @@ void TestStorePlan()
     function.m_Parameters[2].m_Type = Type::Compose(Type::Form::SharedReference, generic.m_Type);
     const auto k_Direct = BuildStorePlan(program, function);
     Require(k_Direct && k_Direct->size() == 1 && k_Direct->front().m_Exact && k_Direct->front().m_Dest == 0 &&
-                k_Direct->front().m_Sources.size() == 2 && k_Direct->front().m_Sources[0].m_Kind == StoreInto::Value &&
-                k_Direct->front().m_Sources[1].m_Kind == StoreInto::Referent,
+                k_Direct->front().m_Sources.size() == 2 && k_Direct->front().m_Sources[0].m_Kind == StoreInto::Kind::Value &&
+                k_Direct->front().m_Sources[1].m_Kind == StoreInto::Kind::Referent,
             "direct store plan lost its source kinds");
     const auto k_Callable = Type::FnInterfaceType("Fn", {function.m_Parameters[0].m_Type, generic.m_Type}, Type{"void"});
     const auto k_Bound = BuildStorePlan(program, function, &k_Callable);

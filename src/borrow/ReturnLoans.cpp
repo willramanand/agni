@@ -341,19 +341,19 @@ auto BorrowChecker::BorrowSourceLocal(const Expr& call, size_t index) -> const E
     }
     const Expr* root = call.m_Args[index].Get();
     bool borrowed = false; // `&x` of a local: a loan, whatever x's type
-    while ((root->m_Kind == Expr::Borrow || root->m_Kind == Expr::Member || root->m_Kind == Expr::Present ||
-            root->m_Kind == Expr::Index || root->m_Kind == Expr::Subslice || root->m_Kind == Expr::Dereference ||
-            root->m_Kind == Expr::Move) &&
+    while ((root->m_Kind == Expr::Kind::Borrow || root->m_Kind == Expr::Kind::Member || root->m_Kind == Expr::Kind::Present ||
+            root->m_Kind == Expr::Kind::Index || root->m_Kind == Expr::Kind::Subslice || root->m_Kind == Expr::Kind::Dereference ||
+            root->m_Kind == Expr::Kind::Move) &&
            !root->m_Args.empty() && root->m_Args[0])
     {
-        if (root->m_Kind == Expr::Dereference && root->m_Args[0]->m_Type.Pointer())
+        if (root->m_Kind == Expr::Kind::Dereference && root->m_Args[0]->m_Type.Pointer())
         {
             return nullptr; // `&*p` of a raw pointer: no loan to lose
         }
-        borrowed = borrowed || root->m_Kind == Expr::Borrow || root->m_Kind == Expr::Subslice;
+        borrowed = borrowed || root->m_Kind == Expr::Kind::Borrow || root->m_Kind == Expr::Kind::Subslice;
         root = root->m_Args[0].Get();
     }
-    if (root->m_Kind != Expr::Name || !root->m_LinkName.Empty() || root->m_Symbol < 0 ||
+    if (root->m_Kind != Expr::Kind::Name || !root->m_LinkName.Empty() || root->m_Symbol < 0 ||
         !(borrowed || root->m_Type.ContainsBorrow()))
     {
         return nullptr;

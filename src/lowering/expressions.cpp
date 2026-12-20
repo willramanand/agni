@@ -42,9 +42,9 @@ Addr Backend::referent(const Expr& reference, const Type& type) {
 }
 Addr Backend::address(const Expr& e) {
     switch (e.m_Kind) {
-    case Expr::Name:
+    case Expr::Kind::Name:
         return e.m_LinkName.Empty() ? place(e.m_Symbol) : constant(e.m_LinkName);
-    case Expr::PlaceValue:
+    case Expr::Kind::PlaceValue:
         if (!compound_place && compound_late) {
             compound_place = address(*std::exchange(compound_late, nullptr));
         }
@@ -53,7 +53,7 @@ Addr Backend::address(const Expr& e) {
             return {};
         }
         return *compound_place;
-    case Expr::Dereference: {
+    case Expr::Kind::Dereference: {
         // The pointer operand is a value (loads in it are accesses, checked: expression()
         // clears raw_place).
         const bool skip = raw_place;
@@ -63,16 +63,16 @@ Addr Backend::address(const Expr& e) {
         }
         return target;
     }
-    case Expr::Member: {
+    case Expr::Kind::Member: {
         auto base = address(*e.m_Args[0]);
         return fn.field(base, e.m_FieldIndices[0]);
     }
-    case Expr::Index: {
+    case Expr::Kind::Index: {
         // PF1.c inlines a composite `const` as its literal: a constant literal base indexes its
         // shared read-only global in place, no per-use copy of the whole array (a 16 KiB QPACK
         // Huffman table was copied per decode).
         const Expr* base = e.m_Args[0].Get();
-        if (base->m_Kind == Expr::Temporary && !base->m_Type.NeedsCleanup()) {
+        if (base->m_Kind == Expr::Kind::Temporary && !base->m_Type.NeedsCleanup()) {
             base = base->m_Args[0].Get();
         }
         if (auto global = array_constant(*base)) {
@@ -90,7 +90,7 @@ Addr Backend::address(const Expr& e) {
         }
         return fn.element(pointer, index, true);
     }
-    case Expr::Temporary: {
+    case Expr::Kind::Temporary: {
         // A checker temporary (rvalue receiver, array base, owner dereference) lives until its
         // statement ends, where pending temporaries are dropped: a statement slot when in memory.
         statement_local(e.m_Symbol, e.m_Type);
@@ -129,7 +129,7 @@ static std::optional<Wide> known_bound(const Expr& e) {
     if (e.m_Constant) {
         return *e.m_Constant >= 0 ? std::optional<Wide>(*e.m_Constant) : std::nullopt;
     }
-    if (e.m_Kind != Expr::Binary || e.m_Args.size() != 2 || !e.m_Type.Integer()) {
+    if (e.m_Kind != Expr::Kind::Binary || e.m_Args.size() != 2 || !e.m_Type.Integer()) {
         return std::nullopt;
     }
     const auto& left = *e.m_Args[0];
@@ -163,7 +163,7 @@ Addr Backend::view(const Expr& e) {
         pending_temporaries.push_back(resource);
         return resource.pointer;
     }
-    if (e.m_Kind == Expr::Member) {
+    if (e.m_Kind == Expr::Kind::Member) {
         return field(e);
     }
     auto dest = scratch(e.m_Type);
@@ -191,7 +191,7 @@ Value Backend::expression(const Expr& e) {
     const ValueScope value_scope(raw_place); // H2.4a nit: a value is never a `&raw` operand
     const DebugRestore at(*this, e.m_Span.m_Start);
     // Claim the owned slot before the operands so slot numbering stays pre-order.
-    const bool owned = e.m_Kind != Expr::Temporary && e.m_Type.NeedsCleanup() && !e.m_IsPlace;
+    const bool owned = e.m_Kind != Expr::Kind::Temporary && e.m_Type.NeedsCleanup() && !e.m_IsPlace;
     const ResourceSlot* resource = owned ? &owned_temporary(e) : nullptr;
     // A scalar result never points into scratch (borrows reach places or Temporary slots), so
     // the copies built for it, such as `make().tag`'s struct, are dead once it is computed.
@@ -239,23 +239,23 @@ Value Backend::expression_value(const Expr& e) {
     if (e.m_FloatingConstant) {
         return fn.floating_constant(ir(e.m_Type), FloatingBits(*e.m_FloatingConstant));
     }
-    if (e.m_Kind == Expr::Integer &&
+    if (e.m_Kind == Expr::Kind::Integer &&
         (e.m_Literal == Expr::Literal::Text || e.m_Literal == Expr::Literal::Bytes)) {
         // L4: `@build::embed` bytes share the static text constant ({ptr, len} like StringView).
         return text_view(e.m_Text);
     }
-    if (e.m_Kind == Expr::Integer && e.m_Literal == Expr::Literal::DirEntries) {
+    if (e.m_Kind == Expr::Kind::Integer && e.m_Literal == Expr::Literal::DirEntries) {
         return embed_dir_view(e);
     }
     switch (e.m_Kind) {
-    case Expr::Await:
+    case Expr::Kind::Await:
         fail_internal("internal error: await outside its suspension statement");
         return {};
-    case Expr::Try:
+    case Expr::Kind::Try:
         return attempt(e);
-    case Expr::Match:
+    case Expr::Kind::Match:
         return match_expression(e);
-    case Expr::New: {
+    case Expr::Kind::New: {
         // The payload is fully built before allocation, so nested `new` allocates first.
         const auto& payload = *e.m_Type.m_Element;
         const bool in_memory = memory(payload);
@@ -284,7 +284,7 @@ Value Backend::expression_value(const Expr& e) {
         consume(*e.m_Args[0]);
         return pointer.value(types);
     }
-    case Expr::Borrow:
+    case Expr::Kind::Borrow:
         if (e.m_ParamsPack && e.m_Args[0]->m_Args[0]->m_Args.empty()) {
             // R5.8a (D617): `f()` on a `params` fn = an empty view, no array: a dangling
             // pointer aligned for the element (never null: `Slice<T>?` may use the niche).
@@ -303,7 +303,7 @@ Value Backend::expression_value(const Expr& e) {
             return fn.insert(view, length, 1);
         }
         return address(*e.m_Args[0]).value(types);
-    case Expr::RawAddress: {
+    case Expr::Kind::RawAddress: {
         // The place's address, no load (history.md#raw-memory Provenance lowering); no access, so
         // no alignment check on a `*p` inside it (H2.4a). Index bounds checks still run.
         const bool outer = raw_place;
@@ -312,13 +312,13 @@ Value Backend::expression_value(const Expr& e) {
         raw_place = outer;
         return place;
     }
-    case Expr::Index:
+    case Expr::Kind::Index:
         return fn.load(address(e));
-    case Expr::Length:
+    case Expr::Kind::Length:
         return array_storage(*e.m_Args[0]).second;
-    case Expr::Subslice:
+    case Expr::Kind::Subslice:
         return subslice(e);
-    case Expr::PointerMethod: {
+    case Expr::Kind::PointerMethod: {
         if (!e.m_Type.NullNiche()) {
             return pointer_method(e, nullptr);
         }
@@ -327,17 +327,17 @@ Value Backend::expression_value(const Expr& e) {
         auto pointer = pointer_method(e, &present);
         return present ? fn.select(present, pointer, fn.null_pointer()) : pointer;
     }
-    case Expr::Null:
+    case Expr::Kind::Null:
         if (e.m_Type.NullNiche()) {
             return fn.null_pointer();
         }
         fail_internal("internal error: memory aggregate lowered as an SSA value");
         return {};
-    case Expr::Present:
+    case Expr::Kind::Present:
         if (e.m_Type.NullNiche()) {
             // `some(p)` of a never-null `T*` / code pointer is the word itself.
             if (const auto& inner = *e.m_Args[0];
-                inner.m_Kind == Expr::PointerMethod &&
+                inner.m_Kind == Expr::Kind::PointerMethod &&
                 (inner.m_Text == "with_exposed_provenance" || inner.m_Text == "without_provenance")) {
                 Value present;
                 auto pointer = pointer_method(inner, &present);
@@ -349,17 +349,17 @@ Value Backend::expression_value(const Expr& e) {
         }
         fail_internal("internal error: memory aggregate lowered as an SSA value");
         return {};
-    case Expr::ArrayLiteral:
+    case Expr::Kind::ArrayLiteral:
         if (e.m_Type.Simd()) {
             return simd_literal(e);
         }
         fail_internal("internal error: memory aggregate lowered as an SSA value");
         return {};
-    case Expr::Initializer:
-    case Expr::ArrayRepeat:
+    case Expr::Kind::Initializer:
+    case Expr::Kind::ArrayRepeat:
         fail_internal("internal error: memory aggregate lowered as an SSA value");
         return {};
-    case Expr::Variant: {
+    case Expr::Kind::Variant: {
         if (e.m_Type.m_Form == Type::Form::Named && program.m_Enumerations) {
             if (const auto en = program.m_Enumerations->find(e.m_Type.m_Name);
                 en != program.m_Enumerations->end() && en->second->HasBackingInt()) {
@@ -375,22 +375,22 @@ Value Backend::expression_value(const Expr& e) {
         fail_internal("internal error: memory aggregate lowered as an SSA value");
         return {};
     }
-    case Expr::Dereference:
+    case Expr::Kind::Dereference:
         return fn.load(address(e));
-    case Expr::Move: {
+    case Expr::Kind::Move: {
         auto value = expression(*e.m_Args[0]);
         moved_out(*e.m_Args[0]);
         return value;
     }
-    case Expr::Temporary:
-    case Expr::PlaceValue: // c7: `a op= b`'s old value
+    case Expr::Kind::Temporary:
+    case Expr::Kind::PlaceValue: // c7: `a op= b`'s old value
         return fn.load(address(e));
-    case Expr::OptionalTest: {
+    case Expr::Kind::OptionalTest: {
         auto optional = view(*e.m_Args[0]);
         auto present = optional_present(optional, e.m_Args[0]->m_Type);
         return e.m_Text == "!=" ? present : fn.binary(BinOp::Xor, present, fn.boolean(true));
     }
-    case Expr::Name:
+    case Expr::Kind::Name:
         if (e.m_DynSlot == Expr::k_FnPointerSlot) {
             return FunctionPointer(e.m_LinkName); // R4d d2
         }
@@ -398,20 +398,20 @@ Value Backend::expression_value(const Expr& e) {
             return {}; // a generic R = void local (statements.cpp Binding stores nothing)
         }
         return fn.load(address(e));
-    case Expr::Member: {
+    case Expr::Kind::Member: {
         // An integer read cannot retain a borrow of its temporary base. Read the producer's
         // slot directly so expression() can recycle scratch after the load. view() still
         // keeps an owned result alive through statement cleanup. Address-taking uses address().
         const auto& base = *e.m_Args[0];
-        if (e.m_Type.Integer() && base.m_Kind == Expr::Temporary && !async_frame &&
+        if (e.m_Type.Integer() && base.m_Kind == Expr::Kind::Temporary && !async_frame &&
             !base.m_Args[0]->m_IsPlace && memory(base.m_Type)) {
             return fn.load(fn.field(view(*base.m_Args[0]), e.m_FieldIndices[0]));
         }
         return fn.load(e.m_IsPlace ? address(e) : field(e));
     }
-    case Expr::Call:
+    case Expr::Kind::Call:
         return call_value(e, {});
-    case Expr::Cast:
+    case Expr::Kind::Cast:
         if (e.m_Type.InterfaceReference() && e.m_LinkName != k_RefOnceVtable &&
             e.m_Args[0]->m_Type.Reference() && e.m_Args[0]->m_Type.m_Element &&
             e.m_Args[0]->m_Type.m_Element->m_Form == Type::Form::Owner && e.m_Args[0]->m_Type.m_Element->m_Element &&
@@ -431,7 +431,7 @@ Value Backend::expression_value(const Expr& e) {
         }
         return cast(expression(*e.m_Args[0]), e.m_Args[0]->m_Type, e.m_Type, e.m_Span,
                     e.m_Args[0]->m_Type.Integer() ? known_bound(*e.m_Args[0]) : std::nullopt);
-    case Expr::Unary: {
+    case Expr::Kind::Unary: {
         auto a = expression(*e.m_Args[0]);
         if (e.m_Text == "+") {
             return a;
@@ -459,7 +459,7 @@ Value Backend::expression_value(const Expr& e) {
         subtract.m_Args.push_back(std::move(dummy));
         return arithmetic(subtract, fn.integer(a.type, "0"), a);
     }
-    case Expr::Binary: {
+    case Expr::Kind::Binary: {
         if (e.m_Text == "??") {
             return coalesce(e);
         }

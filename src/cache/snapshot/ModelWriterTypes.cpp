@@ -242,7 +242,7 @@ void AstWriter::WriteGenericParam(const GenericParam& g) {
   if (g.m_RequiresValue) {
     WriteUnitRef(g.m_RequiresValue->m_Unit);
     w.WriteSpan(g.m_RequiresValue->m_Span);
-    w.WriteU8(g.m_RequiresValue->m_Kind);
+    w.WriteU8(std::to_underlying(g.m_RequiresValue->m_Kind));
   }
   w.WriteVarUint(g.m_BoundArgs.size());
   for (const auto& ba : g.m_BoundArgs) {

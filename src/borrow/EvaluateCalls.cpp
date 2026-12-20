@@ -122,12 +122,12 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
         if (arg->m_Type.m_Form == Type::Form::MutableReference &&
             !(arg->m_Type.InterfaceReference() && arg->m_Type.m_Element->FnInterfaceOnce()))
         {
-            if (arg->m_Kind == Expr::Name)
+            if (arg->m_Kind == Expr::Kind::Name)
             {
                 reborrowRoot = arg.Get();
             }
-            else if (arg->m_Kind == Expr::Dereference && arg->m_IsPlace && arg->m_Type.InterfaceReference() &&
-                     arg->m_Args[0]->m_Kind == Expr::Name)
+            else if (arg->m_Kind == Expr::Kind::Dereference && arg->m_IsPlace && arg->m_Type.InterfaceReference() &&
+                     arg->m_Args[0]->m_Kind == Expr::Kind::Name)
             {
                 // R9: `*r` of `r: &mut &mut I` (a receiver through an `if let`
                 // binding of an optional interface reference) reborrows like `r`
@@ -137,21 +137,21 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
                     reborrowRoot = arg->m_Args[0].Get();
                 }
             }
-            else if (arg->m_Kind == Expr::Member && arg->m_IsPlace)
+            else if (arg->m_Kind == Expr::Kind::Member && arg->m_IsPlace)
             {
                 const Expr* base = arg.Get();
-                while ((base->m_Kind == Expr::Member && base->m_IsPlace) ||
-                       (base->m_Kind == Expr::Dereference && base->m_IsPlace && base->m_MutablePlace &&
+                while ((base->m_Kind == Expr::Kind::Member && base->m_IsPlace) ||
+                       (base->m_Kind == Expr::Kind::Dereference && base->m_IsPlace && base->m_MutablePlace &&
                         (base->m_Args[0]->m_Type.m_Form == Type::Form::MutableReference ||
                          base->m_Args[0]->m_Type.m_Form == Type::Form::Owner)))
                 {
-                    if (base->m_Kind == Expr::Dereference)
+                    if (base->m_Kind == Expr::Kind::Dereference)
                     {
                         throughDeref = true;
                     }
                     base = base->m_Args[0].Get();
                 }
-                if (base->m_Kind == Expr::Name && base->m_LinkName.Empty())
+                if (base->m_Kind == Expr::Kind::Name && base->m_LinkName.Empty())
                 {
                     reborrowRoot = base;
                 }
@@ -285,7 +285,7 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
                 return result;
             }
             const bool k_TwoPhase = k_ArgumentIndex + 1 < e.m_Args.size() && !e.m_OperandsFirst && !capture &&
-                                    !e.m_StoreInto && !e.m_ScopedSpawn && arg->m_Kind != Expr::Dereference;
+                                    !e.m_StoreInto && !e.m_ScopedSpawn && arg->m_Kind != Expr::Kind::Dereference;
             const size_t k_OwnEnd = state.Held().size();
             // Review 1 (D1123): the reborrowed reference's own path (`f`, `c.p`)
             // is accessed exclusively too: a loan of the reference or of the ref
@@ -294,10 +294,10 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
             // `&mut` both before the reborrow and, for a reservation, at
             // activation.
             std::optional<Access> holder;
-            if (arg->m_Kind != Expr::Dereference)
+            if (arg->m_Kind != Expr::Kind::Dereference)
             {
                 std::vector<const Expr*> chain;
-                for (const Expr* at = arg.Get(); at->m_Kind == Expr::Member; at = at->m_Args[0].Get())
+                for (const Expr* at = arg.Get(); at->m_Kind == Expr::Kind::Member; at = at->m_Args[0].Get())
                 {
                     chain.push_back(at);
                 }
@@ -406,7 +406,7 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
             argument = std::move(reborrow);
             sourceLocal = reborrowRoot->m_Symbol;
         }
-        else if (k_ArgumentIndex == 0 && arg->m_Kind == Expr::Borrow && !arg->m_Args.empty() && arg->m_Args[0] &&
+        else if (k_ArgumentIndex == 0 && arg->m_Kind == Expr::Kind::Borrow && !arg->m_Args.empty() && arg->m_Args[0] &&
                  !RawDerefPointer(*arg->m_Args[0]) &&
                  (arg0View ||
                   (arg->m_Type.m_Form == Type::Form::MutableReference && AutorefTwoPhase(e, *arg, capture))))
@@ -438,7 +438,7 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
             }
             Value narrowed = Unknown(arg->m_Type);
             const LoanSet k_ValueRefs = value.m_References.Def();
-            const int k_IgnoreSym = (arg->m_Kind == Expr::Name && arg->m_LinkName.Empty()) ? arg->m_Symbol : -1;
+            const int k_IgnoreSym = (arg->m_Kind == Expr::Kind::Name && arg->m_LinkName.Empty()) ? arg->m_Symbol : -1;
             for (const auto& reference : k_ValueRefs)
             {
                 if (!reference.m_At.empty() && reference.m_At[0] == k_CarriedLoans)
@@ -469,7 +469,7 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
             sourceLocal = k_IgnoreSym;
         }
         else if (arg->m_Type.InterfaceReference() && arg->m_Type.m_Element->FnInterfaceOnce() &&
-                 arg->m_Kind == Expr::Name && arg->m_LinkName.Empty())
+                 arg->m_Kind == Expr::Kind::Name && arg->m_LinkName.Empty())
         {
             // L7.4: passing `&mut FnOnce` moves its single-call right into the
             // callee.

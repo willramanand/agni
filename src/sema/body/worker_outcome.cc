@@ -44,8 +44,8 @@ class SymbolRemapper {
     }
   }
   void Walk(Expr& e) const {
-    if (e.m_Kind == Expr::Name || e.m_Kind == Expr::Temporary ||
-        e.m_Kind == Expr::PlaceValue) {
+    if (e.m_Kind == Expr::Kind::Name || e.m_Kind == Expr::Kind::Temporary ||
+        e.m_Kind == Expr::Kind::PlaceValue) {
       Shift(e.m_Symbol);
     }
     for (auto& a : e.m_Args) {

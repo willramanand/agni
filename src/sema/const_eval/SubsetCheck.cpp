@@ -33,52 +33,52 @@ struct Subset {
             return;
         }
         switch (e.m_Kind) {
-        case Expr::Integer:
-        case Expr::Boolean:
-        case Expr::Null:
-        case Expr::OptionalTest:
-        case Expr::Name:
+        case Expr::Kind::Integer:
+        case Expr::Kind::Boolean:
+        case Expr::Kind::Null:
+        case Expr::Kind::OptionalTest:
+        case Expr::Kind::Name:
             break;
-        case Expr::Present:
+        case Expr::Kind::Present:
             if (e.m_Args.size() != 1 || !e.m_Args[0] || !runnable(e.m_Type, allow_type_param)) {
                 refuse(e.m_Span, "this optional value");
                 return;
             }
             break;
-        case Expr::PlaceValue:
+        case Expr::Kind::PlaceValue:
             if (e.m_Args.size() > 1) {
                 refuse(e.m_Span, "this expression");
                 return;
             }
             break;
-        case Expr::Float:
+        case Expr::Kind::Float:
             break;
-        case Expr::Unary:
-        case Expr::Binary:
-        case Expr::Cast:
+        case Expr::Kind::Unary:
+        case Expr::Kind::Binary:
+        case Expr::Kind::Cast:
             if (!scalar(e.m_Type) || (!e.m_Args.empty() && e.m_Args[0] && !scalar(e.m_Args[0]->m_Type))) {
                 refuse(e.m_Span, "a non-scalar operand (const fn v1 operators take integers, "
                                "floats and bools)");
                 return;
             }
             break;
-        case Expr::Move:
-        case Expr::Temporary:
+        case Expr::Kind::Move:
+        case Expr::Kind::Temporary:
             break;
-        case Expr::Member:
+        case Expr::Kind::Member:
             if (e.m_FieldIndices.empty() || e.m_Args.empty() || !e.m_Args[0] ||
                 !runnable(e.m_Args[0]->m_Type, allow_type_param)) {
                 refuse(e.m_Span, "this field access");
                 return;
             }
             break;
-        case Expr::Index:
+        case Expr::Kind::Index:
             if (e.m_Args.size() != 2 || !e.m_Args[0] || e.m_Args[0]->m_Type.m_Form != Type::Form::Array) {
                 refuse(e.m_Span, "an index of a non-array value");
                 return;
             }
             break;
-        case Expr::Call:
+        case Expr::Kind::Call:
             if (is_std_meta_builtin(e, program)) {
                 const std::string& method = e.m_InstanceCall->m_Generic->m_Name;
                 if (method == "Field.name" || method == "Field.index" || method == "Field.offset" ||
@@ -100,15 +100,15 @@ struct Subset {
                 return;
             }
             break;
-        case Expr::Initializer:
-        case Expr::ArrayLiteral:
-        case Expr::ArrayRepeat:
+        case Expr::Kind::Initializer:
+        case Expr::Kind::ArrayLiteral:
+        case Expr::Kind::ArrayRepeat:
             if (!runnable(e.m_Type, allow_type_param)) {
                 refuse(e.m_Span, "a literal of a type const fn v1 cannot hold");
                 return;
             }
             break;
-        case Expr::PointerMethod:
+        case Expr::Kind::PointerMethod:
             // L-7 slice 6: `memory::size_of<T>()` / `align_of<T>()` over a type parameter
             // (a concrete one folded above).
             if (e.m_Text == "type_id" || e.m_Text == "meta_has_hidden" ||
@@ -124,20 +124,20 @@ struct Subset {
                                             "answers size_of / align_of per instance)"
                                           : "a pointer operation");
             return;
-        case Expr::RawAddress:
-        case Expr::Dereference:
+        case Expr::Kind::RawAddress:
+        case Expr::Kind::Dereference:
             refuse(e.m_Span, "a pointer operation");
             return;
-        case Expr::New:
+        case Expr::Kind::New:
             refuse(e.m_Span, "a heap allocation");
             return;
-        case Expr::Variant: // RF2.d.6 (D1098): payload fields walk below
+        case Expr::Kind::Variant: // RF2.d.6 (D1098): payload fields walk below
             if (!runnable(e.m_Type, allow_type_param)) {
                 refuse(e.m_Span, "this enum value");
                 return;
             }
             break;
-        case Expr::Match:
+        case Expr::Kind::Match:
             if (e.m_Args.empty() || !e.m_Args[0] || !runnable(e.m_Args[0]->m_Type, allow_type_param)) {
                 refuse(e.m_Span, "a match over a value const fn v1 cannot hold (it matches enums "
                                "and integers)");
@@ -165,14 +165,14 @@ struct Subset {
             refuse(e.m_Span, "this expression");
             return;
         }
-        if (e.m_Kind == Expr::Name && !runnable(e.m_Type, allow_type_param)) {
+        if (e.m_Kind == Expr::Kind::Name && !runnable(e.m_Type, allow_type_param)) {
             refuse(e.m_Span, "a value of a type const fn v1 cannot hold (it runs integers, floats, "
                            "bools and structs / arrays of them)");
             return;
         }
         // Folded constants returned above; any other name must be a parameter or local
         // (the Machine reads only those), not a `static` / global.
-        if (e.m_Kind == Expr::Name && !locals.contains(e.m_Symbol)) {
+        if (e.m_Kind == Expr::Kind::Name && !locals.contains(e.m_Symbol)) {
             refuse(e.m_Span, "a read of non-constant '" + e.m_Text + "'");
             return;
         }
@@ -187,16 +187,16 @@ struct Subset {
             return;
         }
         switch (st.m_Kind) {
-        case Stmt::Block:
+        case Stmt::Kind::Block:
             if (st.m_UnsafeBlock) {
                 refuse(st.m_Span, "an `unsafe` block");
                 return;
             }
             break;
-        case Stmt::Binding:
+        case Stmt::Kind::Binding:
             locals.insert(st.m_Symbol);
             break;
-        case Stmt::IfLet:
+        case Stmt::Kind::IfLet:
             if (!runnable(st.m_Type, allow_type_param) || !st.m_Condition ||
                 st.m_Condition->m_Type.Reference()) {
                 refuse(st.m_Span, "a borrowed or non-constant `if let`");
@@ -204,40 +204,40 @@ struct Subset {
             }
             locals.insert(st.m_Symbol);
             break;
-        case Stmt::ConstFor:
+        case Stmt::Kind::ConstFor:
             locals.insert(st.m_Symbol);
             if (st.m_Body) {
                 statement(*st.m_Body);
             }
             return;
-        case Stmt::Expression:
-        case Stmt::If:
-        case Stmt::While:
-        case Stmt::Return:
-        case Stmt::Match: // RF2.d.6: its Expr::Match walks the arms
+        case Stmt::Kind::Expression:
+        case Stmt::Kind::If:
+        case Stmt::Kind::While:
+        case Stmt::Kind::Return:
+        case Stmt::Kind::Match: // RF2.d.6: its Expr::Kind::Match walks the arms
             break;
-        case Stmt::Assign: {
+        case Stmt::Kind::Assign: {
             // A local or a field / element chain rooted at one (slice 4b).
             const Expr* root = st.m_Place.Get();
-            while (root && (root->m_Kind == Expr::Member || root->m_Kind == Expr::Index) &&
+            while (root && (root->m_Kind == Expr::Kind::Member || root->m_Kind == Expr::Kind::Index) &&
                    !root->m_Args.empty()) {
                 root = root->m_Args[0].Get();
             }
-            if (!root || root->m_Kind != Expr::Name) {
+            if (!root || root->m_Kind != Expr::Kind::Name) {
                 refuse(st.m_Span, "an assignment through a non-local place (const fn v1 writes "
                                 "locals and their fields / elements)");
                 return;
             }
             break;
         }
-        case Stmt::Break:
-        case Stmt::Continue:
+        case Stmt::Kind::Break:
+        case Stmt::Kind::Continue:
             if (!st.m_Label.Empty()) {
                 refuse(st.m_Span, "a labeled `break` / `continue`");
                 return;
             }
             break;
-        case Stmt::Defer:
+        case Stmt::Kind::Defer:
             refuse(st.m_Span, "a `defer`");
             return;
         default:

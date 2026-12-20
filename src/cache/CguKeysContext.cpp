@@ -310,7 +310,7 @@ void AppendImportedSurfaces(Hasher& hasher, const Program& program,
 
 namespace {
 void CollectBodyCallsExpr(const Expr& e, std::vector<std::string_view>& out) {
-  if (e.m_Kind == Expr::Call && !e.m_LinkName.Empty()) {
+  if (e.m_Kind == Expr::Kind::Call && !e.m_LinkName.Empty()) {
     out.push_back(e.m_LinkName.Str());
   }
   for (const auto& arg : e.m_Args) {

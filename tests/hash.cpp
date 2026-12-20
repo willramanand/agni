@@ -4077,7 +4077,7 @@ int std_snapshot_tests(const fs::path& scratch) {
         }
         for (size_t i : {3U, 4U, 5U}) {
             const auto& params = out_mod.m_Functions[i].m_Generics;
-            const auto kind = i == 5 ? ValueRequirement::OptionalPayload : ValueRequirement::Field;
+            const auto kind = i == 5 ? ValueRequirement::Kind::OptionalPayload : ValueRequirement::Kind::Field;
             const auto offset = src_text.find(i == 5 ? "value: T?;" : "val: T;");
             require(params.size() == 1 && params[0].m_RequiresValue &&
                         params[0].m_RequiresValue->m_Kind == kind &&

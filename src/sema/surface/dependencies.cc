@@ -325,7 +325,7 @@ std::expected<void, std::string> surface::CollectDependencies(
 
     std::function<void(const Expr&)> walk_expr;
     std::function<void(const Stmt&)> walk_stmt = [&](const Stmt& st) {
-      if (st.m_Kind == Stmt::Binding) {
+      if (st.m_Kind == Stmt::Kind::Binding) {
         mark_type(st.m_Type, !st.m_Type.Reference() && !st.m_Type.Pointer());
       }
       if (st.m_Expr) {
@@ -356,12 +356,12 @@ std::expected<void, std::string> surface::CollectDependencies(
       }
     };
     walk_expr = [&](const Expr& e) {
-      if ((e.m_Kind != Expr::Integer && e.m_Kind != Expr::Boolean &&
+      if ((e.m_Kind != Expr::Kind::Integer && e.m_Kind != Expr::Kind::Boolean &&
            (e.m_Constant || e.m_FloatingConstant)) ||
-          e.m_Kind == Expr::ArrayRepeat ||
-          (e.m_Kind == Expr::Integer && e.m_Literal == Expr::Literal::Text &&
+          e.m_Kind == Expr::Kind::ArrayRepeat ||
+          (e.m_Kind == Expr::Kind::Integer && e.m_Literal == Expr::Literal::Text &&
            e.m_Type.StringView() && e.m_LinkName.Empty()) ||
-          (e.m_Kind == Expr::Call && e.m_Text == "static_assert") ||
+          (e.m_Kind == Expr::Kind::Call && e.m_Text == "static_assert") ||
           e.m_LinkName == deferred_static_assert_mark) {
         saw_folded_const = true;
       }
@@ -372,17 +372,17 @@ std::expected<void, std::string> surface::CollectDependencies(
         }
       }
       const bool reads_layout =
-          e.m_Kind == Expr::Initializer || e.m_Kind == Expr::Variant ||
-          e.m_Kind == Expr::Match || e.m_Kind == Expr::Member ||
-          e.m_Kind == Expr::New || e.m_Kind == Expr::Temporary ||
-          e.m_Kind == Expr::PlaceValue || e.m_Kind == Expr::ArrayLiteral ||
-          e.m_Kind == Expr::ArrayRepeat;
+          e.m_Kind == Expr::Kind::Initializer || e.m_Kind == Expr::Kind::Variant ||
+          e.m_Kind == Expr::Kind::Match || e.m_Kind == Expr::Kind::Member ||
+          e.m_Kind == Expr::Kind::New || e.m_Kind == Expr::Kind::Temporary ||
+          e.m_Kind == Expr::Kind::PlaceValue || e.m_Kind == Expr::Kind::ArrayLiteral ||
+          e.m_Kind == Expr::Kind::ArrayRepeat;
       mark_type(e.m_Type,
                 reads_layout || (!e.m_Type.Reference() && !e.m_Type.Pointer()));
-      if (e.m_Kind == Expr::Cast) {
+      if (e.m_Kind == Expr::Kind::Cast) {
         mark_type(e.m_CastType, true);
       }
-      if (e.m_Kind == Expr::Call || e.m_Kind == Expr::MethodCall) {
+      if (e.m_Kind == Expr::Kind::Call || e.m_Kind == Expr::Kind::MethodCall) {
         size_t callee_unit = SIZE_MAX;
         const Function* callee = nullptr;
         if (e.m_InstanceCall && e.m_InstanceCall->m_Generic) {

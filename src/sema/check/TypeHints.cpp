@@ -13,7 +13,7 @@ namespace Agni {
 namespace {
 static E synthesize_caller(Span span, const Type& caller_type, const Function* current_function) {
     auto call = MakeExpr();
-    call->m_Kind = Expr::PointerMethod;
+    call->m_Kind = Expr::Kind::PointerMethod;
     call->m_Text = "caller_location";
     call->m_Type = caller_type;
     call->m_Span = span;
@@ -245,8 +245,8 @@ std::optional<Type> Checker::hint_uncached(const E& e) {
     if (aborted()) {
         return {};
     }
-    if (e->m_Kind == Expr::Try) {
-        if (e->m_Args[0]->m_Kind == Expr::New) {
+    if (e->m_Kind == Expr::Kind::Try) {
+        if (e->m_Args[0]->m_Kind == Expr::Kind::New) {
             return hint(e->m_Args[0]); // `try new T {..}`: the owner (RF1.l)
         }
         auto inner = hint(e->m_Args[0]);
@@ -256,10 +256,10 @@ std::optional<Type> Checker::hint_uncached(const E& e) {
         return inner && inner->m_Form == Type::Form::Result ? std::optional<Type>{*inner->m_Element}
                                                     : std::optional<Type>{};
     }
-    if (e->m_Kind == Expr::Initializer && e->m_Text == "$tuple") {
+    if (e->m_Kind == Expr::Kind::Initializer && e->m_Text == "$tuple") {
         return {};
     }
-    if ((e->m_Kind == Expr::Name || e->m_Kind == Expr::Initializer || e->m_Kind == Expr::Variant) &&
+    if ((e->m_Kind == Expr::Kind::Name || e->m_Kind == Expr::Kind::Initializer || e->m_Kind == Expr::Kind::Variant) &&
         !e->m_Text.starts_with('.')) {
         const auto dot = e->m_Text.find_last_of('.');
         Module* owner = nullptr;
@@ -269,7 +269,7 @@ std::optional<Type> Checker::hint_uncached(const E& e) {
         if (bare_generic) {
             return {}; // the instance comes from the expected type
         }
-        if (e->m_Kind == Expr::Name && dot != std::string::npos &&
+        if (e->m_Kind == Expr::Kind::Name && dot != std::string::npos &&
             c_enum_member(e->m_Text, {}).first) {
             auto out = ResolveType(program, unit, Type{e->m_Text.substr(0, dot)}, e->m_Span);
             return aborted() ? std::nullopt : std::optional<Type>{std::move(out)};
@@ -281,9 +281,9 @@ std::optional<Type> Checker::hint_uncached(const E& e) {
             return {};
         }
     }
-    if (e->m_Kind == Expr::New) {
+    if (e->m_Kind == Expr::Kind::New) {
         // HX1.4: `new fn [..]` has no written type to read; its owner forms when checked.
-        if (e->m_Args[0]->m_Kind == Expr::Name && e->m_Args[0]->m_Text.starts_with("$closure")) {
+        if (e->m_Args[0]->m_Kind == Expr::Kind::Name && e->m_Args[0]->m_Text.starts_with("$closure")) {
             return std::nullopt;
         }
         auto value = literal_type(*e->m_Args[0], {});
@@ -292,18 +292,18 @@ std::optional<Type> Checker::hint_uncached(const E& e) {
         }
         return Type::Compose(Type::Form::Owner, std::move(value));
     }
-    if (e->m_Kind == Expr::PlaceValue || e->m_Kind == Expr::Temporary) {
+    if (e->m_Kind == Expr::Kind::PlaceValue || e->m_Kind == Expr::Kind::Temporary) {
         return e->m_Type;
     }
-    if (e->m_Kind == Expr::Move) {
+    if (e->m_Kind == Expr::Kind::Move) {
         return hint(e->m_Args[0]);
     }
-    if (e->m_Kind == Expr::Borrow || e->m_Kind == Expr::Dereference) {
+    if (e->m_Kind == Expr::Kind::Borrow || e->m_Kind == Expr::Kind::Dereference) {
         auto inner = hint(e->m_Args[0]);
         if (aborted() || !inner) {
             return {};
         }
-        if (e->m_Kind == Expr::Borrow) {
+        if (e->m_Kind == Expr::Kind::Borrow) {
             return Type::Compose(
                 e->m_Text == "&mut" ? Type::Form::MutableReference : Type::Form::SharedReference, *inner);
         }
@@ -311,7 +311,7 @@ std::optional<Type> Checker::hint_uncached(const E& e) {
                    ? std::optional<Type>{*inner->m_Element}
                    : std::optional<Type>{};
     }
-    if (e->m_Kind == Expr::Boolean) {
+    if (e->m_Kind == Expr::Kind::Boolean) {
         return Type{"bool"};
     }
     if (const auto selected = vendor_row(*e)) {
@@ -351,7 +351,7 @@ std::optional<Type> Checker::hint_uncached(const E& e) {
     if (aborted()) {
         return {};
     }
-    if (e->m_Kind == Expr::Call) {
+    if (e->m_Kind == Expr::Kind::Call) {
         // H2.3a: layout queries are usize, so `size_of<S>() == 24` types the literal.
         if (const auto query = memory_intrinsic_name(e->m_Text);
             query && (*query == "size_of" || *query == "align_of" || *query == "offset_of")) {
@@ -376,29 +376,29 @@ std::optional<Type> Checker::hint_uncached(const E& e) {
         auto out = StringViewType(program, s, e->m_Span);
         return aborted() ? std::nullopt : std::optional<Type>{std::move(out)};
     }
-    if (e->m_Kind == Expr::Integer && e->m_Literal == Expr::Literal::Text) {
+    if (e->m_Kind == Expr::Kind::Integer && e->m_Literal == Expr::Literal::Text) {
         auto out = StringViewType(program, s, e->m_Span);
         return aborted() ? std::nullopt : std::optional<Type>{std::move(out)};
     }
-    if (e->m_Kind == Expr::Integer && e->m_Literal == Expr::Literal::Bytes) {
+    if (e->m_Kind == Expr::Kind::Integer && e->m_Literal == Expr::Literal::Bytes) {
         return embed_bytes_type();
     }
-    if (e->m_Kind == Expr::Integer && e->m_Literal == Expr::Literal::DirEntries) {
+    if (e->m_Kind == Expr::Kind::Integer && e->m_Literal == Expr::Literal::DirEntries) {
         auto out = embed_dir_type(program, unit, e->m_Span);
         return aborted() ? std::nullopt : std::optional<Type>{std::move(out)};
     }
-    if (e->m_Kind == Expr::Integer && e->m_Literal == Expr::Literal::CText) {
+    if (e->m_Kind == Expr::Kind::Integer && e->m_Literal == Expr::Literal::CText) {
         auto out = LangItemType(program, LangItem::CStr, s, e->m_Span);
         return aborted() ? std::nullopt : std::optional<Type>{std::move(out)};
     }
-    if (e->m_Kind == Expr::Integer && e->m_Literal == Expr::Literal::WText) {
+    if (e->m_Kind == Expr::Kind::Integer && e->m_Literal == Expr::Literal::WText) {
         auto out = LangItemType(program, LangItem::WStr, s, e->m_Span);
         return aborted() ? std::nullopt : std::optional<Type>{std::move(out)};
     }
-    if (e->m_Kind == Expr::Integer && e->m_Literal != Expr::Literal::Number) {
+    if (e->m_Kind == Expr::Kind::Integer && e->m_Literal != Expr::Literal::Number) {
         return Type{e->m_Literal == Expr::Literal::Char ? "char" : "u8"};
     }
-    if (e->m_Kind == Expr::Name) {
+    if (e->m_Kind == Expr::Kind::Name) {
         if (e->m_DynSlot == Expr::k_FnPointerSlot) {
             return e->m_Type;
         }
@@ -443,7 +443,7 @@ std::optional<Type> Checker::hint_uncached(const E& e) {
         if (e->m_Text.find('.') != std::string::npos && scopes.HasLocalRoot(e->m_Text)) {
             auto dot = e->m_Text.find('.');
             auto root_expr = make_expr();
-            root_expr->m_Kind = Expr::Name;
+            root_expr->m_Kind = Expr::Kind::Name;
             root_expr->m_Text = e->m_Text.substr(0, dot);
             root_expr->m_Span = e->m_Span;
             auto base = hint_uncached(root_expr);
@@ -462,7 +462,7 @@ std::optional<Type> Checker::hint_uncached(const E& e) {
         auto bound = lookup(e->m_Text, e->m_Span);
         return aborted() ? std::nullopt : std::optional<Type>{std::move(bound.type)};
     }
-    if (e->m_Kind == Expr::Call &&
+    if (e->m_Kind == Expr::Kind::Call &&
         (e->m_Text.empty() || (e->m_Text.find('.') == std::string::npos && scopes.HasLocalRoot(e->m_Text)))) {
         // R4d d2: a call through a fn pointer has the pointer's result type.
         std::optional<Type> callee;
@@ -480,11 +480,11 @@ std::optional<Type> Checker::hint_uncached(const E& e) {
         return callee && callee->FnPointer() ? std::optional<Type>{*callee->m_Element}
                                               : std::optional<Type>{};
     }
-    if (e->m_Kind == Expr::Call) {
+    if (e->m_Kind == Expr::Kind::Call) {
         auto dot = e->m_Text.find_last_of('.');
         if (dot != std::string::npos && scopes.HasLocalRoot(e->m_Text)) {
             auto object = make_expr();
-            object->m_Kind = Expr::Name;
+            object->m_Kind = Expr::Kind::Name;
             object->m_Text = e->m_Text.substr(0, dot);
             object->m_Span = e->m_Span;
             auto type = hint_uncached(object);
@@ -578,18 +578,18 @@ std::optional<Type> Checker::hint_uncached(const E& e) {
             return aborted() ? std::nullopt : std::optional<Type>{std::move(out)};
         }
     }
-    if (e->m_Kind == Expr::MethodCall) {
+    if (e->m_Kind == Expr::Kind::MethodCall) {
         auto type = hint(e->m_Args[0]);
         if (!aborted() && type) {
             return method_call_hint(*type, e->m_Text, e->m_TypeArgs.get(), e->m_Span);
         }
         return {};
     }
-    if (e->m_Kind == Expr::Cast) {
+    if (e->m_Kind == Expr::Kind::Cast) {
         auto out = ResolveLocalType(program, unit, scopes, e->m_CastType, e->m_Span);
         return aborted() ? std::nullopt : std::optional<Type>{std::move(out)};
     }
-    if (e->m_Kind == Expr::Initializer && !e->m_Text.empty()) {
+    if (e->m_Kind == Expr::Kind::Initializer && !e->m_Text.empty()) {
         // A generic literal's hint carries its args (`Holder<u8> { .. }` as a generic
         // call's argument); a bare template literal has no hint of its own.
         Module* owner = nullptr;
@@ -600,7 +600,7 @@ std::optional<Type> Checker::hint_uncached(const E& e) {
         auto out = literal_type(*e, std::nullopt);
         return aborted() ? std::nullopt : std::optional<Type>{std::move(out)};
     }
-    if (e->m_Kind == Expr::Member) {
+    if (e->m_Kind == Expr::Kind::Member) {
         if (auto base = hint(e->m_Args[0]); !aborted() && base) {
             return member_field_hint(*base, e->m_Text, e->m_Span);
         }
@@ -608,10 +608,10 @@ std::optional<Type> Checker::hint_uncached(const E& e) {
             return {};
         }
     }
-    if (e->m_Kind == Expr::Length) {
+    if (e->m_Kind == Expr::Kind::Length) {
         return Type{"usize"};
     }
-    if (e->m_Kind == Expr::RawAddress) {
+    if (e->m_Kind == Expr::Kind::RawAddress) {
         auto place = hint(e->m_Args[0]);
         if (aborted()) {
             return {};
@@ -620,10 +620,10 @@ std::optional<Type> Checker::hint_uncached(const E& e) {
                            e->m_Text == "&raw mut" ? Type::Form::Pointer : Type::Form::ConstPointer, *place)}
                      : std::nullopt;
     }
-    if (e->m_Kind == Expr::Subslice || e->m_Kind == Expr::PointerMethod) {
+    if (e->m_Kind == Expr::Kind::Subslice || e->m_Kind == Expr::Kind::PointerMethod) {
         return e->m_Type;
     }
-    if (e->m_Kind == Expr::Index) {
+    if (e->m_Kind == Expr::Kind::Index) {
         const auto written = hint(e->m_Args[0]);
         if (aborted()) {
             return {};
@@ -661,7 +661,7 @@ std::optional<Type> Checker::hint_uncached(const E& e) {
                    ? std::optional<Type>{*base->m_Element}
                    : std::optional<Type>{};
     }
-    if (e->m_Kind == Expr::Unary) {
+    if (e->m_Kind == Expr::Kind::Unary) {
         if (e->m_Text == "!") {
             return Type{"bool"};
         }
@@ -674,7 +674,7 @@ std::optional<Type> Checker::hint_uncached(const E& e) {
         }
         return aborted() ? std::nullopt : operand;
     }
-    if (e->m_Kind == Expr::Binary) {
+    if (e->m_Kind == Expr::Kind::Binary) {
         auto op = e->m_Text;
         if (op == "??") {
             auto left = hint(e->m_Args[0]);
@@ -755,7 +755,7 @@ std::optional<Type> Checker::operator_hint(std::string_view op, std::optional<Ty
     }
     if (candidates.size() > 1 && rhs) {
         const bool floating = IsFloatingLiteral(*rhs);
-        const bool integral = !floating && (*rhs)->m_Kind == Expr::Integer &&
+        const bool integral = !floating && (*rhs)->m_Kind == Expr::Kind::Integer &&
                               (*rhs)->m_Literal == Expr::Literal::Number;
         std::erase_if(candidates, [&](Function* f) {
             const Type& param = f->m_Parameters[1].m_Type;

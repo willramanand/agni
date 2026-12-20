@@ -81,9 +81,9 @@ Agni::E Agni::clone_constant_expr(const Expr& e, Span span) {
     c->m_Constant = e.m_Constant;
     c->m_FloatingConstant = e.m_FloatingConstant;
     if (e.m_Constant || e.m_FloatingConstant) {
-        c->m_Kind = e.m_Kind == Expr::Boolean ? Expr::Boolean
-                  : e.m_FloatingConstant   ? Expr::Float
-                                          : Expr::Integer;
+        c->m_Kind = e.m_Kind == Expr::Kind::Boolean ? Expr::Kind::Boolean
+                  : e.m_FloatingConstant   ? Expr::Kind::Float
+                                          : Expr::Kind::Integer;
         c->m_Literal = e.m_Literal == Expr::Literal::Char || e.m_Literal == Expr::Literal::Byte
                          ? e.m_Literal
                          : Expr::Literal::Number;
@@ -92,7 +92,7 @@ Agni::E Agni::clone_constant_expr(const Expr& e, Span span) {
     }
     c->m_Kind = e.m_Kind;
     c->m_Text = e.m_Text;
-    if (e.m_Kind == Expr::Variant) {
+    if (e.m_Kind == Expr::Kind::Variant) {
         c->m_Symbol = e.m_Symbol;
     }
     c->m_CastType = e.m_CastType;
@@ -153,18 +153,18 @@ Type embed_dir_type(Program& program, Unit& unit, Span span) {
 }
 const Expr* RawViewPointerRoot(const Expr& pointer) {
     const Expr* p = &pointer;
-    while (p->m_Kind == Expr::PointerMethod && p->m_Type.Pointer() && !p->m_Args.empty() &&
+    while (p->m_Kind == Expr::Kind::PointerMethod && p->m_Type.Pointer() && !p->m_Args.empty() &&
            p->m_Args[0]->m_Type.Pointer()) {
         p = p->m_Args[0].Get();
     }
     if (p == &pointer || !p->m_IsPlace) {
         return nullptr;
     }
-    for (const Expr* q = p; q; q = q->m_Kind == Expr::Member ? q->m_Args[0].Get() : nullptr) {
-        if (q->m_Kind == Expr::Name) {
+    for (const Expr* q = p; q; q = q->m_Kind == Expr::Kind::Member ? q->m_Args[0].Get() : nullptr) {
+        if (q->m_Kind == Expr::Kind::Name) {
             return q->m_Symbol >= 0 ? p : nullptr;
         }
-        if (q->m_Kind != Expr::Member || q->m_Args.empty()) {
+        if (q->m_Kind != Expr::Kind::Member || q->m_Args.empty()) {
             return nullptr;
         }
     }
@@ -177,10 +177,10 @@ bool thread_marker(const Program& program, const Type& type, ThreadMarker marker
 // `self: &M`): a `&mut` field read there grants no write access (`&` of `&mut` is shared).
 bool through_shared(const Expr& e) {
     for (const Expr* at = &e; at->m_IsPlace && !at->m_Args.empty();) {
-        if (at->m_Kind == Expr::Dereference) {
+        if (at->m_Kind == Expr::Kind::Dereference) {
             return at->m_Args[0]->m_Type.m_Form == Type::Form::SharedReference;
         }
-        if (at->m_Kind != Expr::Member && at->m_Kind != Expr::Index) {
+        if (at->m_Kind != Expr::Kind::Member && at->m_Kind != Expr::Kind::Index) {
             return false;
         }
         at = at->m_Args[0].Get();
@@ -555,11 +555,11 @@ bool Checker::is_self_enum_ok(const Type& t) {
 // The `extern C let / var` binding id at the root of place `e`, or -1.
 int Checker::foreign_root(const Expr& e) const {
     const Expr* root = &e;
-    while ((root->m_Kind == Expr::Member || root->m_Kind == Expr::Index) &&
+    while ((root->m_Kind == Expr::Kind::Member || root->m_Kind == Expr::Kind::Index) &&
            !root->m_Args[0]->m_Type.Reference()) {
         root = root->m_Args[0].Get();
     }
-    return root->m_Kind == Expr::Name && symbols_.IsForeign(root->m_Symbol) ? root->m_Symbol
+    return root->m_Kind == Expr::Kind::Name && symbols_.IsForeign(root->m_Symbol) ? root->m_Symbol
                                                                               : -1;
 }
 // H7.4: E0802 for a `@codegen::target_feature` name the target's table lacks.
@@ -676,25 +676,25 @@ void Checker::target_feature_need(const std::vector<std::string>& features, cons
 }
 // H7.4: the literal names a has_feature `&&` chain proves (empty when it is no such chain).
 void Checker::feature_guard_names(const Expr& e, std::vector<std::string>& names) {
-    if (e.m_Kind == Expr::Binary && e.m_Text == "&&" && e.m_Args.size() == 2) {
+    if (e.m_Kind == Expr::Kind::Binary && e.m_Text == "&&" && e.m_Args.size() == 2) {
         feature_guard_names(*e.m_Args[0], names);
         feature_guard_names(*e.m_Args[1], names);
-    } else if (e.m_Kind == Expr::PointerMethod && e.m_Text == "arch.has_feature") {
+    } else if (e.m_Kind == Expr::Kind::PointerMethod && e.m_Text == "arch.has_feature") {
         names.push_back(e.m_Args[0]->m_Text);
     }
 }
 // H7.4 slice 2: the names a false condition proves: `!chain` gives the chain's names, and
 // `a || b` false makes both false (their names joined). Anything else proves nothing.
 void Checker::feature_exit_names(const Expr& e, std::vector<std::string>& names) {
-    if (e.m_Kind == Expr::Binary && e.m_Text == "||" && e.m_Args.size() == 2) {
+    if (e.m_Kind == Expr::Kind::Binary && e.m_Text == "||" && e.m_Args.size() == 2) {
         feature_exit_names(*e.m_Args[0], names);
         feature_exit_names(*e.m_Args[1], names);
-    } else if (e.m_Kind == Expr::Unary && e.m_Text == "!" && e.m_Args.size() == 1) {
+    } else if (e.m_Kind == Expr::Kind::Unary && e.m_Text == "!" && e.m_Args.size() == 1) {
         feature_guard_names(*e.m_Args[0], names);
     }
 }
 std::optional<Checker::VendorRow> Checker::vendor_row(const Expr& e) {
-    if (!program.m_CheckIndex || e.m_Kind != Expr::Call || e.m_TypeArgs || scopes.HasLocalRoot(e.m_Text) ||
+    if (!program.m_CheckIndex || e.m_Kind != Expr::Kind::Call || e.m_TypeArgs || scopes.HasLocalRoot(e.m_Text) ||
         functions.contains(e.m_Text)) {
         return {};
     }
@@ -838,7 +838,7 @@ bool Checker::vendor_intrinsic(E& e) {
     if (aborted()) {
         return true;
     }
-    e->m_Kind = Expr::PointerMethod;
+    e->m_Kind = Expr::Kind::PointerMethod;
     e->m_Text = "arch.vendor." + std::string(row->name);
     e->m_Type = result_type;
     e->m_IsPlace = false;
@@ -851,7 +851,7 @@ const FastMathRole* Checker::fast_math_role(const Expr& e) {
     const auto* fast_owner = program.m_CheckIndex
                                  ? program.m_CheckIndex->Declarations().FastMathOwner()
                                  : nullptr;
-    if (!fast_owner || e.m_Kind != Expr::Call || e.m_TypeArgs || scopes.HasLocalRoot(e.m_Text) ||
+    if (!fast_owner || e.m_Kind != Expr::Kind::Call || e.m_TypeArgs || scopes.HasLocalRoot(e.m_Text) ||
         functions.contains(e.m_Text)) {
         return nullptr;
     }
@@ -924,7 +924,7 @@ bool Checker::fast_math_call(E& e) {
     if (aborted()) {
         return true;
     }
-    e->m_Kind = Expr::PointerMethod;
+    e->m_Kind = Expr::Kind::PointerMethod;
     e->m_Type = result_type;
     e->m_CastType = t;
     e->m_IsPlace = false;
@@ -935,7 +935,7 @@ bool Checker::fast_math_call(E& e) {
 // knows (E0802); lowering folds profile features and reads the detected word otherwise.
 void Checker::has_feature_call(E& e) {
     const bool wrong_count = e->m_TypeArgs || e->m_Args.size() != 1;
-    if (wrong_count || e->m_Args[0]->m_Kind != Expr::Integer ||
+    if (wrong_count || e->m_Args[0]->m_Kind != Expr::Kind::Integer ||
         e->m_Args[0]->m_Literal != Expr::Literal::Text) {
         fail_nonthrowing(s, wrong_count ? "E0127" : "E0102",
                          "arch::has_feature takes one feature name text literal "
@@ -970,7 +970,7 @@ void Checker::has_feature_call(E& e) {
     if (aborted()) {
         return;
     }
-    e->m_Kind = Expr::PointerMethod;
+    e->m_Kind = Expr::Kind::PointerMethod;
     e->m_Text = "arch.has_feature";
     e->m_Type = Type{"bool"};
     e->m_IsPlace = false;
@@ -983,11 +983,11 @@ void Checker::raw_value_check(Expr& e) {
         return;
     }
     const Expr* root = &e;
-    while ((root->m_Kind == Expr::Member || root->m_Kind == Expr::Index) &&
+    while ((root->m_Kind == Expr::Kind::Member || root->m_Kind == Expr::Kind::Index) &&
            !root->m_Args[0]->m_Type.Reference()) {
         root = root->m_Args[0].Get();
     }
-    if (root->m_Kind != Expr::Dereference || !root->m_Args[0]->m_Type.Pointer()) {
+    if (root->m_Kind != Expr::Kind::Dereference || !root->m_Args[0]->m_Type.Pointer()) {
         return;
     }
     e.m_RawValueRead = true;
@@ -1005,16 +1005,16 @@ void Checker::raw_value_check(Expr& e) {
 // generic fn a field of a parameter type may need cleanup in some instance: record it too
 // (instances copy the paths; a flag whose field needs no cleanup there is never read).
 void Checker::record_partial_move(const Expr& moved) {
-    if (!current_function || moved.m_Kind != Expr::Member ||
+    if (!current_function || moved.m_Kind != Expr::Kind::Member ||
         !(moved.m_Type.NeedsCleanup() || TypeMentionsParameter(moved.m_Type))) {
         return;
     }
     std::vector<size_t> path;
     const Expr* at = &moved;
-    for (; at->m_Kind == Expr::Member; at = at->m_Args[0].Get()) {
+    for (; at->m_Kind == Expr::Kind::Member; at = at->m_Args[0].Get()) {
         path.push_back(at->m_FieldIndices[0]);
     }
-    if (at->m_Kind != Expr::Name && at->m_Kind != Expr::Temporary) {
+    if (at->m_Kind != Expr::Kind::Name && at->m_Kind != Expr::Kind::Temporary) {
         return;
     }
     if (at->m_Symbol < 0 || !at->m_LinkName.Empty()) {

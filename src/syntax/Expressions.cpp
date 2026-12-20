@@ -77,8 +77,8 @@ auto Parser::Precedence(const std::string& op) -> int
 
 void Parser::ParseInitializer(Expr& e)
 {
-    MarkPrevious(SyntaxLayout::List);
-    e.m_Kind = Expr::Initializer;
+    MarkPrevious(SyntaxLayout::Role::List);
+    e.m_Kind = Expr::Kind::Initializer;
     if (!At("}"))
     {
         do
@@ -120,7 +120,7 @@ auto Parser::Synthetic(Expr::Kind kind, std::string text, Span span) -> E
 auto Parser::HiddenBinding(std::string_view name, bool mutableBinding, E value, Span span) -> S
 {
     auto st = MakeStmt();
-    st->m_Kind = Stmt::Binding;
+    st->m_Kind = Stmt::Kind::Binding;
     st->m_Name = name;
     st->m_MutableBinding = mutableBinding;
     st->m_Expr = std::move(value);
@@ -136,7 +136,7 @@ auto Parser::ParseIfExpression(const Token& t) -> E
         return {};
     }
     auto match = MakeExpr();
-    match->m_Kind = Expr::Match;
+    match->m_Kind = Expr::Kind::Match;
     match->m_Text = "if";
     match->m_Span.m_Start = t.m_Span.m_Start;
     auto then = MakeMatchArm();
@@ -290,7 +290,7 @@ auto Parser::ParseInterpolated(const Token& t) -> E
             return {};
         }
         std::string value;
-        if (!TryDecodeRawMasked(m_Source, Token{masked, {t.m_Span.m_Start + 1, t.m_Span.m_End}, Token::Text}, marks,
+        if (!TryDecodeRawMasked(m_Source, Token{masked, {t.m_Span.m_Start + 1, t.m_Span.m_End}, Token::Kind::Text}, marks,
                                 value))
         {
             m_Stopped = true;
@@ -314,7 +314,7 @@ auto Parser::ParseInterpolated(const Token& t) -> E
             // The segment's own span (quotes stand on `$"` / the braces): escape
             // errors point inside it, at the escape when no `{{` / `}}` collapsed.
             std::string decoded;
-            if (!TryDecodeText(m_Source, Token{'"' + k_Text + '"', {at - 1, k_To + 1}, Token::Text}, decoded))
+            if (!TryDecodeText(m_Source, Token{'"' + k_Text + '"', {at - 1, k_To + 1}, Token::Kind::Text}, decoded))
             {
                 m_Stopped = true;
                 return {};
@@ -326,7 +326,7 @@ auto Parser::ParseInterpolated(const Token& t) -> E
     const auto k_Text = [&](std::string value)
     {
         auto e = MakeExpr();
-        e->m_Kind = Expr::Integer;
+        e->m_Kind = Expr::Kind::Integer;
         e->m_Literal = Expr::Literal::Text;
         m_TextLiterals = true;
         e->m_Text = std::move(value);
@@ -336,7 +336,7 @@ auto Parser::ParseInterpolated(const Token& t) -> E
     const auto k_Join = [&](E left, E right)
     {
         auto e = MakeExpr();
-        e->m_Kind = Expr::Binary;
+        e->m_Kind = Expr::Kind::Binary;
         e->m_Text = "+";
         e->m_Interpolation = true;
         e->m_Span = t.m_Span;
@@ -369,7 +369,7 @@ auto Parser::ParseInterpolated(const Token& t) -> E
             m_Stopped = true;
             return {};
         }
-        if (inner.Peek().m_Kind != Token::End)
+        if (inner.Peek().m_Kind != Token::Kind::End)
         {
             Fail("E0003", "unexpected '" + inner.Peek().m_Text + "' in an interpolation hole", inner.Peek().m_Span);
             return {};
@@ -579,7 +579,7 @@ auto Parser::ParseClosureLiteral(const Token& t, bool asyncClosure, size_t spanS
     // too.
     for (size_t i = k_FirstToken; i < m_Position && f.m_Generics.empty(); ++i)
     {
-        if (m_Tokens[i].m_Kind == Token::Word && std::ranges::any_of(outerGenerics,
+        if (m_Tokens[i].m_Kind == Token::Kind::Word && std::ranges::any_of(outerGenerics,
                                                                      [&](const GenericParam& g)
                                                                      {
                                                                          return g.m_Name == m_Tokens[i].m_Text;
@@ -590,7 +590,7 @@ auto Parser::ParseClosureLiteral(const Token& t, bool asyncClosure, size_t spanS
     }
     f.m_Span.m_End = f.m_Body->m_Span.m_End;
     auto name = MakeExpr();
-    name->m_Kind = Expr::Name;
+    name->m_Kind = Expr::Kind::Name;
     name->m_Text = f.m_Name;
     name->m_Span = f.m_Span;
     m_Closures.push_back(std::move(f));
@@ -613,7 +613,7 @@ auto Parser::ParseExpressionBody(Function& f, bool closure) -> S
     statement->m_Span.m_Start = Peek().m_Span.m_Start;
     const bool k_PlainVoid = f.m_Result.m_Form == Type::Form::Named && !f.m_Result.m_Args &&
                              (f.m_Result.m_Name == "void" || f.m_Result.m_Name == "never");
-    statement->m_Kind = k_PlainVoid ? Stmt::Expression : Stmt::Return;
+    statement->m_Kind = k_PlainVoid ? Stmt::Kind::Expression : Stmt::Kind::Return;
     statement->m_Expr = ParseExpression();
     if (m_Stopped)
     {
@@ -628,7 +628,7 @@ auto Parser::ParseExpressionBody(Function& f, bool closure) -> S
     }
     statement->m_Span.m_End = end;
     auto b = MakeStmt();
-    b->m_Kind = Stmt::Block;
+    b->m_Kind = Stmt::Kind::Block;
     b->m_Span = {arrow.m_Span.m_Start, end};
     b->m_Statements.push_back(std::move(statement));
     f.m_ExpressionBody = true;

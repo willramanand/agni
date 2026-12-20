@@ -12,8 +12,8 @@ void collect_used_symbols_stmt(const Stmt* st, LocalUses& used) {
   if (!st) {
     return;
   }
-  if (used.track_mutations && st->m_Kind == Stmt::Assign && st->m_Place &&
-      st->m_Place->m_Kind == Expr::Name && st->m_Place->m_Symbol >= 0) {
+  if (used.track_mutations && st->m_Kind == Stmt::Kind::Assign && st->m_Place &&
+      st->m_Place->m_Kind == Expr::Kind::Name && st->m_Place->m_Symbol >= 0) {
     used.symbols[st->m_Place->m_Symbol].needs_mutability = true;
   }
   collect_used_symbols_expr(st->m_Expr.Get(), used);
@@ -32,16 +32,16 @@ void collect_used_symbols_expr(const Expr* e, LocalUses& used) {
   if (!e) {
     return;
   }
-  if (e->m_Kind == Expr::Name && e->m_Symbol >= 0) {
+  if (e->m_Kind == Expr::Kind::Name && e->m_Symbol >= 0) {
     auto& last = used.symbols[e->m_Symbol].last;
     last = std::max(last, e->m_Span.m_End);
   }
   if (used.track_mutations &&
-      (e->m_Kind == Expr::Borrow || e->m_Kind == Expr::RawAddress ||
-       e->m_Kind == Expr::MethodCall) &&
+      (e->m_Kind == Expr::Kind::Borrow || e->m_Kind == Expr::Kind::RawAddress ||
+       e->m_Kind == Expr::Kind::MethodCall) &&
       !e->m_Args.empty()) {
     const auto& place = *e->m_Args.front();
-    if (place.m_Kind == Expr::Name && place.m_Symbol >= 0) {
+    if (place.m_Kind == Expr::Kind::Name && place.m_Symbol >= 0) {
       used.symbols[place.m_Symbol].needs_mutability = true;
     }
   }
@@ -59,31 +59,31 @@ void collect_used_symbols_expr(const Expr* e, LocalUses& used) {
 }
 
 bool condition_gated_block(const Source& source, const Stmt& st) {
-  return st.m_Kind == Stmt::Block && st.m_Span.m_Start < source.m_Text.size() &&
+  return st.m_Kind == Stmt::Kind::Block && st.m_Span.m_Start < source.m_Text.size() &&
          source.m_Text[st.m_Span.m_Start] == '@';
 }
 
 bool stmt_terminates(const Source& source, const Stmt& st) {
   switch (st.m_Kind) {
-    case Stmt::Return:
-    case Stmt::Break:
-    case Stmt::Continue:
+    case Stmt::Kind::Return:
+    case Stmt::Kind::Break:
+    case Stmt::Kind::Continue:
       return true;
-    case Stmt::Block:
+    case Stmt::Kind::Block:
       if (st.m_RangeFor || st.m_ForIn || condition_gated_block(source, st)) {
         return false;
       }
       return std::ranges::any_of(st.m_Statements, [&](const S& inner) {
         return inner && stmt_terminates(source, *inner);
       });
-    case Stmt::If:
+    case Stmt::Kind::If:
       return st.m_Body && st.m_Otherwise && stmt_terminates(source, *st.m_Body) &&
              stmt_terminates(source, *st.m_Otherwise);
-    case Stmt::Expression:
-    case Stmt::Discard:
-    case Stmt::Binding:
-    case Stmt::Assign:
-    case Stmt::Match:
+    case Stmt::Kind::Expression:
+    case Stmt::Kind::Discard:
+    case Stmt::Kind::Binding:
+    case Stmt::Kind::Assign:
+    case Stmt::Kind::Match:
       return st.m_Expr && st.m_Expr->m_Terminates;
     default:
       return false;
@@ -105,22 +105,22 @@ void add_pattern_binding_spans(const Source& source, const MatchArm& arm,
 }
 
 bool literal_bound(const Expr& e) {
-  if (e.m_Kind == Expr::Unary && e.m_Text == "-" && e.m_Args.size() == 1) {
+  if (e.m_Kind == Expr::Kind::Unary && e.m_Text == "-" && e.m_Args.size() == 1) {
     return literal_bound(*e.m_Args[0]);
   }
-  return e.m_Kind == Expr::Integer && e.m_Literal == Expr::Literal::Number;
+  return e.m_Kind == Expr::Kind::Integer && e.m_Literal == Expr::Literal::Number;
 }
 
 // The local a place expression is rooted at (`xs`, `s.items`, `*p`), else
 // nullptr.
 const Expr* root_name(const Expr* e) {
   while (e) {
-    if (e->m_Kind == Expr::Name) {
+    if (e->m_Kind == Expr::Kind::Name) {
       return e;
     }
-    if ((e->m_Kind == Expr::Member || e->m_Kind == Expr::Dereference ||
-         e->m_Kind == Expr::Borrow || e->m_Kind == Expr::Index ||
-         e->m_Kind == Expr::Length || e->m_Kind == Expr::PlaceValue) &&
+    if ((e->m_Kind == Expr::Kind::Member || e->m_Kind == Expr::Kind::Dereference ||
+         e->m_Kind == Expr::Kind::Borrow || e->m_Kind == Expr::Kind::Index ||
+         e->m_Kind == Expr::Kind::Length || e->m_Kind == Expr::Kind::PlaceValue) &&
         !e->m_Args.empty()) {
       e = e->m_Args[0].Get();
       continue;
@@ -134,12 +134,12 @@ const Expr* root_name(const Expr* e) {
 // `b.len()`), else nullptr. A len call is rooted at its first argument, not at
 // the call itself.
 const Expr* bound_root(const Expr& e) {
-  if (e.m_Kind == Expr::Name || e.m_Kind == Expr::Member) {
+  if (e.m_Kind == Expr::Kind::Name || e.m_Kind == Expr::Kind::Member) {
     return root_name(&e);
   }
   const bool len =
-      e.m_Kind == Expr::Length ||
-      ((e.m_Kind == Expr::Call || e.m_Kind == Expr::MethodCall) &&
+      e.m_Kind == Expr::Kind::Length ||
+      ((e.m_Kind == Expr::Kind::Call || e.m_Kind == Expr::Kind::MethodCall) &&
        (e.m_Text == "len" || e.m_Text.ends_with(".len")) && e.m_Args.size() == 1);
   return len && !e.m_Args.empty() ? root_name(e.m_Args[0].Get()) : nullptr;
 }
@@ -174,12 +174,12 @@ void Touched::expr(const Expr* e) {
   if (!e) {
     return;
   }
-  if (e->m_Kind == Expr::Call || e->m_Kind == Expr::MethodCall) {
+  if (e->m_Kind == Expr::Kind::Call || e->m_Kind == Expr::Kind::MethodCall) {
     calls = true;
   }
-  if ((e->m_Kind == Expr::Borrow && e->m_Text.starts_with("&mut")) ||
-      (e->m_Kind == Expr::RawAddress && e->m_Text == "&raw mut") ||
-      (e->m_Kind == Expr::MethodCall && !e->m_Args.empty())) {
+  if ((e->m_Kind == Expr::Kind::Borrow && e->m_Text.starts_with("&mut")) ||
+      (e->m_Kind == Expr::Kind::RawAddress && e->m_Text == "&raw mut") ||
+      (e->m_Kind == Expr::Kind::MethodCall && !e->m_Args.empty())) {
     add(e->m_Args[0].Get());
   }
   for (const auto& a : e->m_Args) {
@@ -196,7 +196,7 @@ void Touched::stmt(const Stmt* st) {
   if (!st) {
     return;
   }
-  if (st->m_Kind == Stmt::Assign) {
+  if (st->m_Kind == Stmt::Kind::Assign) {
     add(st->m_Place.Get());
   }
   expr(st->m_Expr.Get());

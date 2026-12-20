@@ -44,7 +44,7 @@ void WalkStmtLoopCalls(const Stmt& st, bool in_loop,
 
 void WalkExprLoopCalls(const Expr& e, bool in_loop,
                        std::unordered_set<std::string>& out) {
-  if (in_loop && e.m_Kind == Expr::Call && !e.m_LinkName.Empty()) {
+  if (in_loop && e.m_Kind == Expr::Kind::Call && !e.m_LinkName.Empty()) {
     out.insert(e.m_LinkName.Str());
   }
   for (const auto& arg : e.m_Args) {
@@ -71,7 +71,7 @@ void WalkExprLoopCalls(const Expr& e, bool in_loop,
 void WalkStmtLoopCalls(const Stmt& st, bool in_loop,
                        std::unordered_set<std::string>& out) {
   const bool body_loop =
-      in_loop || st.m_Kind == Stmt::While || st.m_Kind == Stmt::For;
+      in_loop || st.m_Kind == Stmt::Kind::While || st.m_Kind == Stmt::Kind::For;
   if (st.m_Init) {
     WalkStmtLoopCalls(*st.m_Init, in_loop, out);
   }

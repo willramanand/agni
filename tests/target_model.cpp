@@ -145,7 +145,7 @@ void run() {
         require(condition_predicate("build::test"),
                 "condition_predicate must recognize build::test");
         TargetPredicate test_leaf{"build::test", "", {0, 0}};
-        TargetPredicate not_test{"not", "", {0, 0}, {test_leaf}, TargetPredicate::Not};
+        TargetPredicate not_test{"not", "", {0, 0}, {test_leaf}, TargetPredicate::Kind::Not};
         require(TargetConditionText(test_leaf) == "build::test",
                 "condition_text for build::test must omit parentheses");
         require(TargetAnnotationText(test_leaf) == "@build::test",

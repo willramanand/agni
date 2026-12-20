@@ -74,7 +74,7 @@ inline bool runnable(const Type& t, bool allow_type_param = false) {
 }
 
 inline bool is_std_meta_builtin(const Expr& e, const Program* program = nullptr) {
-    if (e.m_Kind != Expr::Call || !e.m_InstanceCall || !e.m_InstanceCall->m_Generic ||
+    if (e.m_Kind != Expr::Kind::Call || !e.m_InstanceCall || !e.m_InstanceCall->m_Generic ||
         !e.m_InstanceCall->m_Generic->m_Builtin) {
         return false;
     }

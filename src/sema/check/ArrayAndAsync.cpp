@@ -115,7 +115,7 @@ void Checker::subslice(E& e, const std::optional<Type>& expected, int access) {
             return;
         }
     }
-    e->m_Kind = Expr::Subslice;
+    e->m_Kind = Expr::Kind::Subslice;
     e->m_Type = Type::Compose(mutable_view ? Type::Form::MutableReference : Type::Form::SharedReference,
                             Type::Array(*base.m_Element, Type::k_Unsized));
 }
@@ -143,7 +143,7 @@ void Checker::text_slice(E& e, int access) {
     }
     const Type text = e->m_Args[0]->m_Type;
     auto bytes = make_expr();
-    bytes->m_Kind = Expr::Cast;
+    bytes->m_Kind = Expr::Kind::Cast;
     bytes->m_Span = e->m_Args[0]->m_Span;
     bytes->m_Type = Type::Compose(Type::Form::SharedReference, Type::Array(Type{"u8"}, Type::k_Unsized));
     bytes->m_Args.push_back(std::move(e->m_Args[0]));
@@ -162,11 +162,11 @@ void Checker::text_slice(E& e, int access) {
             return;
         }
     }
-    e->m_Kind = Expr::Subslice;
+    e->m_Kind = Expr::Kind::Subslice;
     e->m_Text = "utf8";
     e->m_Type = Type::Compose(Type::Form::SharedReference, Type::Array(Type{"u8"}, Type::k_Unsized));
     auto back = make_expr();
-    back->m_Kind = Expr::Cast;
+    back->m_Kind = Expr::Kind::Cast;
     back->m_Span = e->m_Span;
     back->m_Type = text;
     back->m_Args.push_back(std::move(e));
@@ -182,8 +182,8 @@ void Checker::params_arguments(E& e, const Function& f) {
     const Type& element = *view.m_Element->m_Element;
     if (e->m_Args.size() == f.m_Parameters.size()) {
         auto& arg = e->m_Args[last];
-        if (arg->m_Kind == Expr::Borrow && !arg->m_ParamsPack) {
-            if (arg->m_Args[0]->m_Kind == Expr::ArrayLiteral) {
+        if (arg->m_Kind == Expr::Kind::Borrow && !arg->m_ParamsPack) {
+            if (arg->m_Args[0]->m_Kind == Expr::Kind::ArrayLiteral) {
                 // HX1.4 (L422): the pack is a shared view; a written `&mut [..]` would
                 // silently turn shared, so it is refused.
                 if (arg->m_Text == "&mut") {
@@ -213,9 +213,9 @@ void Checker::params_arguments(E& e, const Function& f) {
                 return; // `f(view)`
             }
             if (told->m_Form == Type::Form::Array && told->m_Length != Type::k_Unsized &&
-                element.m_Form != Type::Form::Array && arg->m_Kind != Expr::ArrayLiteral) {
+                element.m_Form != Type::Form::Array && arg->m_Kind != Expr::Kind::ArrayLiteral) {
                 std::string message = "a fixed array is not a `params` view; note: write `&";
-                message += arg->m_Kind == Expr::Name ? arg->m_Text : std::string("arr");
+                message += arg->m_Kind == Expr::Kind::Name ? arg->m_Text : std::string("arr");
                 message += "` to pass it";
                 fail_nonthrowing(s, "E0102", message, arg->m_Span);
                 return;
@@ -223,7 +223,7 @@ void Checker::params_arguments(E& e, const Function& f) {
         }
     }
     auto literal = make_expr();
-    literal->m_Kind = Expr::ArrayLiteral;
+    literal->m_Kind = Expr::Kind::ArrayLiteral;
     literal->m_Span = last < e->m_Args.size()
                         ? Span{e->m_Args[last]->m_Span.m_Start, e->m_Args.back()->m_Span.m_End}
                         : e->m_Span;
@@ -232,7 +232,7 @@ void Checker::params_arguments(E& e, const Function& f) {
     }
     e->m_Args.resize(last);
     auto pack = make_expr();
-    pack->m_Kind = Expr::Borrow;
+    pack->m_Kind = Expr::Kind::Borrow;
     pack->m_Text = "&";
     pack->m_Span = literal->m_Span;
     pack->m_ParamsPack = true;
@@ -269,7 +269,7 @@ void Checker::params_pack(E& e, const std::optional<Type>& expected) {
     }
     literal->m_Type = Type::Array(*element, literal->m_Args.size());
     auto temporary = make_expr();
-    temporary->m_Kind = Expr::Temporary;
+    temporary->m_Kind = Expr::Kind::Temporary;
     temporary->m_Span = literal->m_Span;
     temporary->m_Type = literal->m_Type;
     temporary->m_Symbol = symbols_.FreshId(temporary->m_Span);
@@ -307,7 +307,7 @@ void Checker::array_place(E& e) {
     }
     if (!e->m_IsPlace) {
         auto temporary = make_expr();
-        temporary->m_Kind = Expr::Temporary;
+        temporary->m_Kind = Expr::Kind::Temporary;
         temporary->m_Span = e->m_Span;
         temporary->m_Type = e->m_Type;
         temporary->m_Symbol = symbols_.FreshId(temporary->m_Span);
@@ -368,7 +368,7 @@ const Enumeration* Checker::wrapping_enum(const Type& type) const {
 // return ok();`), so the wrap is the one `try` lowers.
 bool Checker::wrap_return(Stmt& st) {
     if (!st.m_Expr || result.m_Form != Type::Form::Result ||
-        (st.m_Expr->m_Kind == Expr::Call && (st.m_Expr->m_Text == "ok" || st.m_Expr->m_Text == "err"))) {
+        (st.m_Expr->m_Kind == Expr::Kind::Call && (st.m_Expr->m_Text == "ok" || st.m_Expr->m_Text == "err"))) {
         return false;
     }
     const auto given = hint(st.m_Expr);
@@ -382,12 +382,12 @@ bool Checker::wrap_return(Stmt& st) {
     }
     const auto span = st.m_Expr->m_Span;
     auto attempt = make_expr();
-    attempt->m_Kind = Expr::Try;
+    attempt->m_Kind = Expr::Kind::Try;
     attempt->m_Text = "$return";
     attempt->m_Span = span;
     attempt->m_Args.push_back(std::move(st.m_Expr));
     auto made = make_expr();
-    made->m_Kind = Expr::Call;
+    made->m_Kind = Expr::Kind::Call;
     made->m_Text = "ok";
     made->m_Span = span;
     if (result.m_Element->m_Name != "void" || result.m_Element->m_Form != Type::Form::Named) {
@@ -396,14 +396,14 @@ bool Checker::wrap_return(Stmt& st) {
         return false;
     }
     auto first = MakeStmt();
-    first->m_Kind = Stmt::Expression;
+    first->m_Kind = Stmt::Kind::Expression;
     first->m_Span = span;
     first->m_Expr = std::move(attempt);
     auto last = MakeStmt();
-    last->m_Kind = Stmt::Return;
+    last->m_Kind = Stmt::Kind::Return;
     last->m_Span = st.m_Span;
     last->m_Expr = std::move(made);
-    st.m_Kind = Stmt::Block;
+    st.m_Kind = Stmt::Kind::Block;
     st.m_Statements.push_back(std::move(first));
     st.m_Statements.push_back(std::move(last));
     return true;
@@ -447,7 +447,7 @@ void Checker::move_return_value(E& e) {
             return;
         }
         auto move = make_expr();
-        move->m_Kind = Expr::Move;
+        move->m_Kind = Expr::Kind::Move;
         move->m_Text = "move";
         move->m_Span = leaf->m_Span;
         move->m_Args.push_back(std::move(leaf));
@@ -613,7 +613,7 @@ void Checker::resolve_operation(const Type& op, Span expr_span, Span err_span, c
 E Checker::make_async_let_condition(Type out_type, InternedString out_link,
                            std::shared_ptr<const InstanceCall> out_call, Span span) {
     auto cond = make_expr();
-    cond->m_Kind = Expr::Call;
+    cond->m_Kind = Expr::Kind::Call;
     cond->m_Text = "$async_let";
     cond->m_Span = span;
     cond->m_Type = std::move(out_type);
@@ -646,14 +646,14 @@ E Checker::make_async_let_condition(Type out_type, InternedString out_link,
             }
             if (fn_new && fn_scope) {
                 auto call_new = make_expr();
-                call_new->m_Kind = Expr::Call;
+                call_new->m_Kind = Expr::Kind::Call;
                 call_new->m_Span = span;
                 call_new->m_Type = fn_new->m_Result;
                 call_new->m_LinkName = fn_new->m_LinkName;
                 cond->m_Args.push_back(std::move(call_new));
 
                 auto call_scope = make_expr();
-                call_scope->m_Kind = Expr::Call;
+                call_scope->m_Kind = Expr::Kind::Call;
                 call_scope->m_Span = span;
                 call_scope->m_Type = fn_scope->m_Result;
                 call_scope->m_LinkName = fn_scope->m_LinkName;
@@ -681,7 +681,7 @@ void Checker::await_expression(E& e) {
         bool saved;
         ~AllowGuard() { flag = saved; }
     } allow_guard{allow_async_let_await, saved_allow_al};
-    allow_async_let_await = e->m_Args[0] && e->m_Args[0]->m_Kind == Expr::Name;
+    allow_async_let_await = e->m_Args[0] && e->m_Args[0]->m_Kind == Expr::Kind::Name;
     expression(e->m_Args[0]);
     allow_async_let_await = saved_allow_al;
     if (aborted()) {
@@ -693,9 +693,9 @@ void Checker::await_expression(E& e) {
     if (aborted()) {
         return;
     }
-    if (e->m_Args[0]->m_Kind == Expr::Name && async_let_polls.contains(e->m_Args[0]->m_Symbol)) {
+    if (e->m_Args[0]->m_Kind == Expr::Kind::Name && async_let_polls.contains(e->m_Args[0]->m_Symbol)) {
         auto move = make_expr();
-        move->m_Kind = Expr::Move;
+        move->m_Kind = Expr::Kind::Move;
         move->m_Text = "move";
         move->m_Span = e->m_Args[0]->m_Span;
         move->m_Args.push_back(std::move(e->m_Args[0]));

@@ -399,7 +399,7 @@ struct Program
     // RemeasureAsyncFrames (which store pointers into transient
     // Partition::instances), disqualifying WarmProgramCache.
     bool m_PartitionMutatedAsync = false;
-    // Phase 5B: true if any unit's checked body contains a `Stmt::ConstFor`,
+    // Phase 5B: true if any unit's checked body contains a `Stmt::Kind::ConstFor`,
     // letting reachability skip whole-AST `contains_const_for` pre-scans on
     // programs without compile-time reflection loops.
     bool m_HasConstFor = false;

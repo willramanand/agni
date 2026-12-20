@@ -195,7 +195,7 @@ std::optional<OwnerWord> FindOwnerWord(const Analysis& analysis,
       tokens.begin(), tokens.end(),
       [&](const Token& token) { return token.m_Span.m_End < offset; });
   if (at == tokens.end() || at->m_Span.m_Start > offset ||
-      at->m_Kind != Token::Word) {
+      at->m_Kind != Token::Kind::Word) {
     return std::nullopt;
   }
   OwnerWord word{at->m_Span, "", at->m_Text == "Self"};
@@ -390,7 +390,7 @@ Json Server::Hover(Document& document, const Json& params) {
            t != lexed.end() && t->m_Span.m_Start < limit &&
            close == std::string::npos;
            ++t) {
-        if (t->m_Kind != Agni::Token::Symbol) {
+        if (t->m_Kind != Agni::Token::Kind::Symbol) {
           continue;
         }
         if (t->m_Text == "<") {

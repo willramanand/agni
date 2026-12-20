@@ -623,7 +623,7 @@ class Backend {
                           const Value& pointer);
     std::optional<Init> const_annotation_init(const Expr& e);
     Value subslice(const Expr& e);
-    // H2.2a `p.add(n)` .. `p.cast<U>()` (Expr::PointerMethod). `present`: the D588 null test of a
+    // H2.2a `p.add(n)` .. `p.cast<U>()` (Expr::Kind::PointerMethod). `present`: the D588 null test of a
     // `T*?` result (wrapping_* / with_addr), set when non-null.
     Value pointer_method(const Expr& e, Value* present);
     // H4.2 `Atomic<T>` ops / fences (text `atomic.<op>`, link_name the orderings, cast_type T):

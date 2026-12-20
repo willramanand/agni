@@ -36,7 +36,7 @@ struct InstanceCall
 
 struct Expr
 {
-    enum Kind
+    enum class Kind
     {
         Integer,
         Float,
@@ -82,7 +82,8 @@ struct Expr
         // `cast`, ..); args = {receiver pointer, operand?}. Made by the checker
         // from a MethodCall.
         PointerMethod
-    } m_Kind;
+    };
+    Kind m_Kind{};
     Span m_Span;
     std::string m_Text;
     std::vector<AstPtr<Expr>> m_Args;
@@ -253,7 +254,7 @@ using E = AstPtr<Expr>;
 
 struct Stmt
 {
-    enum Kind : uint8_t
+    enum class Kind : uint8_t
     {
         Block,
         Binding,
@@ -270,7 +271,8 @@ struct Stmt
         Match,
         Discard,
         ConstFor
-    } m_Kind;
+    };
+    Kind m_Kind{};
     bool m_MutableBinding = false;
     // R4c c7 slice 4 (D736): an assignment whose place holds an `a.index_mut(i)`
     // call: the right side is evaluated before the place (Rust's order for `a[i]

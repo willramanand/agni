@@ -62,14 +62,14 @@ void CheckCopies() {
 void CheckLoopCalls() {
   Agni::Function f{};
   f.m_Body = Agni::MakeStmt();
-  f.m_Body->m_Kind = Agni::Stmt::For;
+  f.m_Body->m_Kind = Agni::Stmt::Kind::For;
   f.m_Body->m_Init = Agni::MakeStmt();
-  f.m_Body->m_Init->m_Kind = Agni::Stmt::Expression;
+  f.m_Body->m_Init->m_Kind = Agni::Stmt::Kind::Expression;
   f.m_Body->m_Init->m_Expr = Agni::MakeExpr();
-  f.m_Body->m_Init->m_Expr->m_Kind = Agni::Expr::Call;
+  f.m_Body->m_Init->m_Expr->m_Kind = Agni::Expr::Kind::Call;
   f.m_Body->m_Init->m_Expr->m_LinkName = "once";
   f.m_Body->m_Condition = Agni::MakeExpr();
-  f.m_Body->m_Condition->m_Kind = Agni::Expr::Call;
+  f.m_Body->m_Condition->m_Kind = Agni::Expr::Kind::Call;
   f.m_Body->m_Condition->m_LinkName = "repeat";
   Agni::Cgu cgu;
   cgu.fns.push_back({0, &f});

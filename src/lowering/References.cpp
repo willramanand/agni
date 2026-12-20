@@ -15,7 +15,7 @@ namespace Agni::lowering {
 // when sized, else its first element.
 std::pair<Addr, Value> Backend::array_storage(const Expr& base) {
     if (base.m_Type.m_Length == Type::k_Unsized) {
-        if (base.m_Kind != Expr::Dereference) {
+        if (base.m_Kind != Expr::Kind::Dereference) {
             fail_internal("internal error: unsized array without a slice view");
             return {};
         }
@@ -296,7 +296,7 @@ Value Backend::attempt_new(const Expr& e, const Addr& dest) {
     return owner;
 }
 Value Backend::attempt(const Expr& e, const Addr& dest) {
-    if (e.m_Args[0]->m_Kind == Expr::New && e.m_Args[0]->m_Text == "try") {
+    if (e.m_Args[0]->m_Kind == Expr::Kind::New && e.m_Args[0]->m_Text == "try") {
         return attempt_new(e, dest);
     }
     const auto& from = e.m_Args[0]->m_Type;

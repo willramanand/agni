@@ -56,7 +56,7 @@ bool CollectConcreteNominalsImpl(const Type& t, OnName&& on_name) {
 template <class OnFn>
 void ForEachDynConformanceMethod(const Program& program, const Expr& e,
                                  OnFn&& on_fn) {
-  if (e.m_Kind != Expr::Cast || !e.m_DynInterface || e.m_Args.empty() ||
+  if (e.m_Kind != Expr::Kind::Cast || !e.m_DynInterface || e.m_Args.empty() ||
       !e.m_Args[0] || !e.m_Args[0]->m_Type.m_Element) {
     return;
   }

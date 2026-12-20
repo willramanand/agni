@@ -239,7 +239,7 @@ void AstReader::ReadTargetPred(TargetPredicate& p) {
     return;
   }
   const uint8_t k = r.ReadU8();
-  if (k > static_cast<uint8_t>(TargetPredicate::Not)) {
+  if (k > static_cast<uint8_t>(TargetPredicate::Kind::Not)) {
     r.Fail();
     return;
   }

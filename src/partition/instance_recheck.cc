@@ -62,7 +62,7 @@ struct ResidueCheck {
       return;
     }
     CheckType(expr.m_Type, expr.m_Span);
-    if (kind == BodyKind::kInstance && expr.m_Kind == Expr::Cast) {
+    if (kind == BodyKind::kInstance && expr.m_Kind == Expr::Kind::Cast) {
       CheckType(expr.m_CastType, expr.m_Span);
     }
   }
@@ -71,7 +71,7 @@ struct ResidueCheck {
     if (failed && *failed) {
       return;
     }
-    if (stmt.m_Kind == Stmt::ConstFor && stmt.m_Body) {
+    if (stmt.m_Kind == Stmt::Kind::ConstFor && stmt.m_Body) {
       std::string message =
           kind == BodyKind::kInstance
               ? "internal compiler error: unexpanded `const for` "

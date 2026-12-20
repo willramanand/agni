@@ -187,7 +187,7 @@ bool PlainBoundSlot(const std::vector<Token>& tokens, size_t index) {
       return false;
     }
   }
-  if (!found || colon < 2 || tokens[colon - 1].m_Kind != Token::Word) {
+  if (!found || colon < 2 || tokens[colon - 1].m_Kind != Token::Kind::Word) {
     return false;
   }
   depth = 0;
@@ -242,13 +242,13 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
     return std::make_pair(at->m_Span, "```agni\n" + code + "\n```\n\n" +
                                         std::string(doc) + manual(chapter));
   };
-  if (at->m_Kind == Token::Symbol && at->m_Text == "*") {
+  if (at->m_Kind == Token::Kind::Symbol && at->m_Text == "*") {
     // `T*` / `const T*` in a type slot: the star right after a type the checker
     // resolved (or after another such star, `T**`). A dereference `*p` follows
     // no type path.
     size_t stars = 1;
     auto before = at;
-    while (before != tokens.begin() && (before - 1)->m_Kind == Token::Symbol &&
+    while (before != tokens.begin() && (before - 1)->m_Kind == Token::Kind::Symbol &&
            (before - 1)->m_Text == "*" &&
            (before - 1)->m_Span.m_End == before->m_Span.m_Start) {
       --before, ++stars;
@@ -267,7 +267,7 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
     const auto* qualifier = previous(std::partition_point(
         tokens.begin(), tokens.end(),
         [&](const Token& token) { return token.m_Span.m_Start < path->m_Start; }));
-    const bool read_only = qualifier && qualifier->m_Kind == Token::Word &&
+    const bool read_only = qualifier && qualifier->m_Kind == Token::Kind::Word &&
                            qualifier->m_Text == "const";
     const auto pointee =
         analysis.source->m_Text.substr(path->m_Start, path->m_End - path->m_Start) +
@@ -276,7 +276,7 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
     // `none`).
     const auto after = at + 1;
     const bool optional = after != tokens.end() &&
-                          after->m_Kind == Token::Symbol && after->m_Text == "?" &&
+                          after->m_Kind == Token::Kind::Symbol && after->m_Text == "?" &&
                           after->m_Span.m_Start == at->m_Span.m_End;
     const auto code =
         (read_only ? "const " : "") + pointee + "*" + (optional ? "?" : "");
@@ -293,7 +293,7 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
             (read_only ? "; the pointee is read-only." : "."),
         kUnsafeChapter);
   }
-  if (at->m_Kind == Token::Text && at->m_Text.starts_with('$')) {
+  if (at->m_Kind == Token::Kind::Text && at->m_Text.starts_with('$')) {
     // A builtin type inside a `$"` hole (`{x as i32}`): the layout token is the
     // whole literal, so descend through the holes (nested `$"` too) to the hole
     // word.
@@ -317,19 +317,19 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
       }
       const auto part =
           std::find_if(inner.begin(), inner.end(), [&](const Token& t) {
-            return t.m_Kind != Token::End && t.m_Span.m_Start <= offset &&
+            return t.m_Kind != Token::Kind::End && t.m_Span.m_Start <= offset &&
                    offset < t.m_Span.m_End;
           });
       if (part == inner.end()) {
         return std::nullopt;
       }
-      if (part->m_Kind == Token::Text &&
+      if (part->m_Kind == Token::Kind::Text &&
           scan.m_Text.compare(part->m_Span.m_Start, 1, "$") == 0) {
         start = part->m_Span.m_Start;
         continue;
       }
       const auto* doc =
-          part->m_Kind == Token::Word ? BuiltinDoc(part->m_Text) : nullptr;
+          part->m_Kind == Token::Kind::Word ? BuiltinDoc(part->m_Text) : nullptr;
       if (!doc || doc->name == "raw" || doc->name == "Plain") {
         return std::nullopt;
       }
@@ -338,7 +338,7 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
                           std::string(doc->doc) + manual(doc->chapter));
     }
   }
-  if (at->m_Kind != Token::Word) {
+  if (at->m_Kind != Token::Kind::Word) {
     return std::nullopt;
   }
   // Resolve the user's alias or full path and follow any facade re-export.
@@ -347,9 +347,9 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
       colons && colons->m_Text == "::" && colons != &tokens.front() &&
       analysis.program && !analysis.program->m_Units.empty()) {
     const auto* module = colons - 1;
-    if (module->m_Kind == Token::Word) {
+    if (module->m_Kind == Token::Kind::Word) {
       while (module - &tokens.front() >= 2 && (module - 1)->m_Text == "::" &&
-             (module - 2)->m_Kind == Token::Word) {
+             (module - 2)->m_Kind == Token::Kind::Word) {
         module -= 2;
       }
       std::string prefix;
@@ -389,7 +389,7 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
   // (`x.StringView.from_utf8_unchecked(..)`, c-debt-batch2). In a type slot the
   // full path is legal (full_path below).
   const auto names_string_view = [&](const Token* receiver) {
-    if (receiver->m_Kind != Token::Word ||
+    if (receiver->m_Kind != Token::Kind::Word ||
         (receiver != &tokens.front() &&
          ((receiver - 1)->m_Text == "::" || (receiver - 1)->m_Text == "."))) {
       return false;
@@ -431,7 +431,7 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
     // SAFETY:` comment (manual ch. 14 convention) sits on the comment lines
     // right above it.
     const auto next = at + 1;
-    if (next != tokens.end() && next->m_Kind == Token::Word &&
+    if (next != tokens.end() && next->m_Kind == Token::Kind::Word &&
         next->m_Text == "fn") {
       return answer("unsafe fn",
                     "Declares a contract the compiler cannot check: every call "
@@ -556,9 +556,9 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
     const auto* amp = previous(at);
     const auto next = at + 1;
     if (!amp || amp->m_Text != "&" || next == tokens.end() ||
-        next->m_Kind == Token::End ||
-        (next->m_Kind == Token::Symbol && next->m_Text != "*") ||
-        (next->m_Kind == Token::Word &&
+        next->m_Kind == Token::Kind::End ||
+        (next->m_Kind == Token::Kind::Symbol && next->m_Text != "*") ||
+        (next->m_Kind == Token::Kind::Word &&
          (next->m_Text == "as" || next->m_Text == "else"))) {
       return std::nullopt;
     }

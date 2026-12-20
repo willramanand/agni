@@ -93,7 +93,7 @@ std::string generic_names(const std::vector<GenericParam>& generics) {
 // type, folded leaves (integers as four 64-bit words, floats as bits), children
 // in order.
 void CompositeConstantText(const Expr& e, std::string& out) {
-  if (e.m_Kind == Expr::Integer && e.m_Literal == Expr::Literal::Text) {
+  if (e.m_Kind == Expr::Kind::Integer && e.m_Literal == Expr::Literal::Text) {
     out += "(text ";
     AppendSurfaceInt(out, e.m_Text.size());
     out.push_back(':');
@@ -117,7 +117,7 @@ void CompositeConstantText(const Expr& e, std::string& out) {
     out += " f";
     out += FloatingBits(*e.m_FloatingConstant);
   }
-  if (e.m_Kind == Expr::Variant) {
+  if (e.m_Kind == Expr::Kind::Variant) {
     out += " v";  // RF2.d.1 (F-034): the tag; an importer copies it
     AppendSurfaceInt(out, e.m_Symbol);
   }
@@ -232,7 +232,7 @@ void ConstFnSpeller::SpellExpr(const Expr& e) {
     out += " f";
     out += FloatingBits(*e.m_FloatingConstant);
   } else {
-    if (e.m_Kind == Expr::Cast) {
+    if (e.m_Kind == Expr::Kind::Cast) {
       out += " as ";
       out += DisplayType(e.m_CastType);
     }
@@ -240,7 +240,7 @@ void ConstFnSpeller::SpellExpr(const Expr& e) {
       out += " @";
       out += e.m_LinkName;
     }
-    if (e.m_Kind == Expr::Name) {
+    if (e.m_Kind == Expr::Kind::Name) {
       Symbol(e.m_Symbol);
     }
     for (const auto index : e.m_FieldIndices) {
@@ -284,7 +284,7 @@ void ConstFnSpeller::SpellStmt(const Stmt& st) {
   AppendSurfaceInt(out, static_cast<int>(st.m_Kind));
   out.push_back(' ');
   out += st.m_Label;
-  if (st.m_Kind == Stmt::Binding) {
+  if (st.m_Kind == Stmt::Kind::Binding) {
     Symbol(st.m_Symbol);
   }
   for (const auto* e : {&st.m_Expr, &st.m_Condition, &st.m_Place}) {
@@ -320,23 +320,23 @@ bool ProjectionExpr(const Function& f, const Expr& e) {
     return e.m_Args.size() == count && e.m_Args[0] && ProjectionExpr(f, *e.m_Args[0]);
   };
   switch (e.m_Kind) {
-    case Expr::Name:
+    case Expr::Kind::Name:
       return e.m_LinkName.Empty() && e.m_DynSlot == -1 && e.m_Args.empty() &&
              std::ranges::any_of(f.m_Parameters, [&](const Parameter& p) {
                return p.m_Symbol == e.m_Symbol;
              });
-    case Expr::Member:
+    case Expr::Kind::Member:
       return !e.m_FieldIndices.empty() && operand(1);
-    case Expr::Dereference:
+    case Expr::Kind::Dereference:
       return e.m_Args.size() == 1 && e.m_Args[0] && !e.m_Args[0]->m_Type.Pointer() &&
              operand(1);
-    case Expr::Length:
+    case Expr::Kind::Length:
       return operand(1);
-    case Expr::PointerMethod:
+    case Expr::Kind::PointerMethod:
       return (e.m_Text == "as_ptr" || e.m_Text == "cast" ||
               e.m_Text == "cast_const") &&
              operand(1);
-    case Expr::Cast:
+    case Expr::Kind::Cast:
       return e.m_Args.size() == 1 && e.m_Args[0] && e.m_Args[0]->m_Type.StringView() &&
              operand(1);
     default:
@@ -349,7 +349,7 @@ void ProjectionSpell(const Function& f, const Expr& e, std::string& out) {
   out += ':';
   // A parameter read spells its index (below), not its name: renaming a
   // parameter is not an interface change and must not rekey importers.
-  if (e.m_Kind != Expr::Name) {
+  if (e.m_Kind != Expr::Kind::Name) {
     out += e.m_Text;
   }
   out += ':';
@@ -358,7 +358,7 @@ void ProjectionSpell(const Function& f, const Expr& e, std::string& out) {
     out += '.';
     out += std::to_string(index);
   }
-  if (e.m_Kind == Expr::Name) {
+  if (e.m_Kind == Expr::Kind::Name) {
     for (size_t i = 0; i < f.m_Parameters.size(); ++i) {
       if (f.m_Parameters[i].m_Symbol == e.m_Symbol) {
         out += "#" + std::to_string(i);
@@ -379,13 +379,13 @@ const Expr* InlineProjection(const Function& f) {
       f.m_PartialBody || f.m_Closure || f.m_Instance || f.m_NeverResult ||
       f.m_UnsafeFunction || f.m_CAbi != Function::CAbi::None ||
       !f.m_Generics.empty() || f.m_OwnerGenerics != 0 ||
-      f.m_InlineHint == "noinline" || !f.m_Body || f.m_Body->m_Kind != Stmt::Block ||
+      f.m_InlineHint == "noinline" || !f.m_Body || f.m_Body->m_Kind != Stmt::Kind::Block ||
       f.m_Body->m_Statements.size() != 1 || f.m_Result.NeedsCleanup() ||
       f.m_Result.m_Name == "void") {
     return nullptr;
   }
   const auto& only = *f.m_Body->m_Statements[0];
-  if (only.m_Kind != Stmt::Return || !only.m_Expr) {
+  if (only.m_Kind != Stmt::Kind::Return || !only.m_Expr) {
     return nullptr;
   }
   for (const auto& p : f.m_Parameters) {

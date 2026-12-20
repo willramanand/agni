@@ -13,7 +13,7 @@ namespace Agni
 
 struct SyntaxLayout
 {
-    enum Role
+    enum class Role
     {
         None,
         Prefix,
@@ -65,7 +65,7 @@ struct SyntaxLayout
                                    {
                                        return entry.first < position;
                                    });
-        return at != m_Roles.end() && at->first == byte ? at->second : None;
+        return at != m_Roles.end() && at->first == byte ? at->second : Role::None;
     }
 };
 

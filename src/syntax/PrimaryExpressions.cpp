@@ -75,7 +75,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
     else if (t.m_Text == "match")
     {
         left = MakeExpr();
-        left->m_Kind = Expr::Match;
+        left->m_Kind = Expr::Kind::Match;
         auto scrut = ParseExpression(1, false);
         if (m_Stopped)
         {
@@ -87,8 +87,8 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
         {
             return {};
         }
-        Mark(lbrace, SyntaxLayout::Match);
-        while (!At("}") && Peek().m_Kind != Token::End)
+        Mark(lbrace, SyntaxLayout::Role::Match);
+        while (!At("}") && Peek().m_Kind != Token::Kind::End)
         {
             auto arm = MakeMatchArm();
             arm->m_Span.m_Start = Peek().m_Span.m_Start;
@@ -155,32 +155,32 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
     else if (t.m_Text == "try")
     {
         left = MakeExpr();
-        left->m_Kind = Expr::Try;
+        left->m_Kind = Expr::Kind::Try;
         left->m_Args.push_back(ParseExpression(k_PrefixOperand, namedInitializer));
     }
     else if (t.m_Text == "await")
     {
         // R9 step 3: `try await f()` = `try (await f())` (spec 20).
         left = MakeExpr();
-        left->m_Kind = Expr::Await;
+        left->m_Kind = Expr::Kind::Await;
         left->m_Args.push_back(ParseExpression(k_PrefixOperand, namedInitializer));
     }
     else if (t.m_Text == ".")
     {
-        Mark(t, SyntaxLayout::Prefix);
+        Mark(t, SyntaxLayout::Role::Prefix);
         left = MakeExpr();
-        left->m_Kind = Expr::Variant;
+        left->m_Kind = Expr::Kind::Variant;
         left->m_Text = '.' + ParseIdentifier().m_Text;
         if (!m_Stopped && namedInitializer && Eat("{"))
         {
             ParseInitializer(*left);
-            left->m_Kind = Expr::Variant;
+            left->m_Kind = Expr::Kind::Variant;
         }
     }
     else if (t.m_Text == "new")
     {
         left = MakeExpr();
-        left->m_Kind = Expr::New;
+        left->m_Kind = Expr::Kind::New;
         if (At("fn"))
         {
             // R4d d4 slice 3 (D753): `new fn [move x](..) { .. }` boxes the closure's
@@ -237,10 +237,10 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
     {
         // `&raw place` / `&raw mut place` (D595: `raw` is contextual right after
         // `&`).
-        Mark(t, SyntaxLayout::Prefix);
+        Mark(t, SyntaxLayout::Role::Prefix);
         Take();
         left = MakeExpr();
-        left->m_Kind = Expr::RawAddress;
+        left->m_Kind = Expr::Kind::RawAddress;
         left->m_Text = Eat("mut") ? "&raw mut" : "&raw";
         left->m_Args.push_back(ParseExpression(k_PrefixOperand, namedInitializer));
     }
@@ -248,18 +248,18 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
     {
         if (t.m_Text != "move")
         {
-            Mark(t, SyntaxLayout::Prefix);
+            Mark(t, SyntaxLayout::Role::Prefix);
         }
         left = MakeExpr();
-        left->m_Kind = t.m_Text == "&" ? Expr::Borrow : t.m_Text == "*" ? Expr::Dereference : Expr::Move;
+        left->m_Kind = t.m_Text == "&" ? Expr::Kind::Borrow : t.m_Text == "*" ? Expr::Kind::Dereference : Expr::Kind::Move;
         left->m_Text = t.m_Text == "&" && Eat("mut") ? "&mut" : t.m_Text;
         left->m_Args.push_back(ParseExpression(k_PrefixOperand, namedInitializer));
     }
     else if (t.m_Text == "-" || t.m_Text == "-%" || t.m_Text == "+" || t.m_Text == "!" || t.m_Text == "~")
     {
-        Mark(t, SyntaxLayout::Prefix);
+        Mark(t, SyntaxLayout::Role::Prefix);
         left = MakeExpr();
-        left->m_Kind = Expr::Unary;
+        left->m_Kind = Expr::Kind::Unary;
         left->m_Text = t.m_Text;
         left->m_Args.push_back(ParseExpression(k_PrefixOperand, namedInitializer));
     }
@@ -272,7 +272,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
         }
         const auto k_CheckNamed = [&]
         {
-            if (Peek().m_Kind == Token::Word && m_Position + 1 < m_Tokens.size() &&
+            if (Peek().m_Kind == Token::Kind::Word && m_Position + 1 < m_Tokens.size() &&
                 m_Tokens[m_Position + 1].m_Text == ":")
             {
                 FailNote("E0003", "tuple elements cannot be named", m_Tokens[m_Position + 1].m_Span,
@@ -296,9 +296,9 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
                 Fail("E0003", "tuples require at least 2 elements (no 1-tuples)", Peek().m_Span);
                 return {};
             }
-            Mark(t, SyntaxLayout::List);
+            Mark(t, SyntaxLayout::Role::List);
             left = MakeExpr();
-            left->m_Kind = Expr::Initializer;
+            left->m_Kind = Expr::Kind::Initializer;
             left->m_Text = "$tuple";
             left->m_Args.push_back(std::move(first));
             while (!At(")"))
@@ -342,9 +342,9 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
     }
     else if (t.m_Text == "[")
     {
-        Mark(t, SyntaxLayout::List);
+        Mark(t, SyntaxLayout::Role::List);
         left = MakeExpr();
-        left->m_Kind = Expr::ArrayLiteral;
+        left->m_Kind = Expr::Kind::ArrayLiteral;
         if (!At("]"))
         {
             left->m_Args.push_back(ParseExpression());
@@ -354,7 +354,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
             }
             if (Eat(";"))
             {
-                left->m_Kind = Expr::ArrayRepeat;
+                left->m_Kind = Expr::Kind::ArrayRepeat;
                 AstArenaPauseGuard pause;
                 left->m_Count = ToSharedExpr(ParseExpression());
             }
@@ -372,7 +372,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
         }
         Need("]");
     }
-    else if (t.m_Kind == Token::Text && t.m_Text.front() == '$')
+    else if (t.m_Kind == Token::Kind::Text && t.m_Text.front() == '$')
     {
         left = ParseInterpolated(t);
     }
@@ -385,13 +385,13 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
             left->m_Text.clear();
             ParseInitializer(*left);
         }
-        else if (t.m_Kind == Token::Number)
+        else if (t.m_Kind == Token::Kind::Number)
         {
-            left->m_Kind = Expr::Integer;
+            left->m_Kind = Expr::Kind::Integer;
         }
-        else if (t.m_Kind == Token::Char)
+        else if (t.m_Kind == Token::Kind::Char)
         {
-            left->m_Kind = Expr::Integer;
+            left->m_Kind = Expr::Kind::Integer;
             left->m_Literal = t.m_Text.front() == 'b' ? Expr::Literal::Byte : Expr::Literal::Char;
             size_t at = t.m_Span.m_Start;
             uint32_t ch = 0;
@@ -402,11 +402,11 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
             }
             left->m_Text = std::to_string(ch);
         }
-        else if (t.m_Kind == Token::Text && (t.m_Text.front() == 'c' || t.m_Text.front() == 'w'))
+        else if (t.m_Kind == Token::Kind::Text && (t.m_Text.front() == 'c' || t.m_Text.front() == 'w'))
         {
             // R6a.9f: a C string literal (static CStr / WStr, NUL appended in
             // lowering).
-            left->m_Kind = Expr::Integer;
+            left->m_Kind = Expr::Kind::Integer;
             left->m_Literal = t.m_Text.front() == 'c' ? Expr::Literal::CText : Expr::Literal::WText;
             m_CTextLiterals = true;
             if (!TryDecodeCText(m_Source, t, left->m_Text))
@@ -415,11 +415,11 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
                 return {};
             }
         }
-        else if (t.m_Kind == Token::Text && t.m_Text.front() == 'b')
+        else if (t.m_Kind == Token::Kind::Text && t.m_Text.front() == 'b')
         {
             // R6a.9g: a byte string literal, a static `Slice<u8>` like
             // `@build::embed`.
-            left->m_Kind = Expr::Integer;
+            left->m_Kind = Expr::Kind::Integer;
             left->m_Literal = Expr::Literal::Bytes;
             if (!TryDecodeByteText(m_Source, t, left->m_Text))
             {
@@ -427,12 +427,12 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
                 return {};
             }
         }
-        else if (t.m_Kind == Token::Text)
+        else if (t.m_Kind == Token::Kind::Text)
         {
             // A string literal: a static StringView over its decoded UTF-8 bytes (R2
             // step 3). An Integer node like char literals, so borrow analysis sees a
             // constant.
-            left->m_Kind = Expr::Integer;
+            left->m_Kind = Expr::Kind::Integer;
             left->m_Literal = Expr::Literal::Text;
             m_TextLiterals = true;
             if (!TryDecodeText(m_Source, t, left->m_Text))
@@ -441,31 +441,31 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
                 return {};
             }
         }
-        else if (t.m_Kind == Token::FloatNumber)
+        else if (t.m_Kind == Token::Kind::FloatNumber)
         {
-            left->m_Kind = Expr::Float;
+            left->m_Kind = Expr::Kind::Float;
         }
         else if (t.m_Text == "true" || t.m_Text == "false")
         {
-            left->m_Kind = Expr::Boolean;
+            left->m_Kind = Expr::Kind::Boolean;
         }
         else if (t.m_Text == "null")
         {
-            left->m_Kind = Expr::Null;
+            left->m_Kind = Expr::Kind::Null;
         }
         else if (t.m_Text == "try")
         {
             Fail("E0901", "expression feature '" + t.m_Text + "' is not implemented", t.m_Span);
             return {};
         }
-        else if (t.m_Kind == Token::Word)
+        else if (t.m_Kind == Token::Kind::Word)
         {
             ValidateIdentifier(t);
             if (m_Stopped)
             {
                 return {};
             }
-            left->m_Kind = Expr::Name;
+            left->m_Kind = Expr::Kind::Name;
             while (Eat("::"))
             {
                 left->m_Text += '.' + ParseIdentifier().m_Text;
@@ -502,7 +502,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
     {
         return {};
     }
-    if (statementMatch && left->m_Kind == Expr::Match &&
+    if (statementMatch && left->m_Kind == Expr::Kind::Match &&
         std::any_of(left->m_Arms.begin(), left->m_Arms.end(),
                     [](const auto& arm)
                     {
@@ -518,7 +518,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
             Fail("E0003", "'::' qualifies modules; use '.' for type/value members", Peek().m_Span);
             return {};
         }
-        if (namedInitializer && At("{") && left->m_Kind == Expr::Name && lowest <= 13)
+        if (namedInitializer && At("{") && left->m_Kind == Expr::Kind::Name && lowest <= 13)
         {
             Take();
             ParseInitializer(*left);
@@ -530,21 +530,21 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
         }
         if (At("(") && lowest <= 13)
         {
-            if (left->m_Kind == Expr::Variant)
+            if (left->m_Kind == Expr::Kind::Variant)
             {
                 Fail("E0102", "an enum variant is not callable", left->m_Span);
                 return {};
             }
-            if ((left->m_Kind != Expr::Name && left->m_Kind != Expr::Member) || left->m_Parenthesized)
+            if ((left->m_Kind != Expr::Kind::Name && left->m_Kind != Expr::Kind::Member) || left->m_Parenthesized)
             {
                 // R4d d2: a call through a function pointer value (`(s.f)(x)`,
                 // `a[i](x)`): a Call with empty text, args[0] = the callee.
                 auto callee = std::move(left);
                 left = MakeExpr();
-                left->m_Kind = Expr::Call;
+                left->m_Kind = Expr::Kind::Call;
                 left->m_Span = callee->m_Span;
                 left->m_Args.push_back(std::move(callee));
-                Mark(Take(), SyntaxLayout::List);
+                Mark(Take(), SyntaxLayout::Role::List);
                 if (!At(")"))
                 {
                     do
@@ -569,9 +569,9 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
                 }
                 continue;
             }
-            Mark(Take(), SyntaxLayout::List);
-            left->m_Kind = left->m_Kind == Expr::Member ? Expr::MethodCall : Expr::Call;
-            if (left->m_Kind == Expr::Call &&
+            Mark(Take(), SyntaxLayout::Role::List);
+            left->m_Kind = left->m_Kind == Expr::Kind::Member ? Expr::Kind::MethodCall : Expr::Kind::Call;
+            if (left->m_Kind == Expr::Kind::Call &&
                 (left->m_Text == "size_of" || left->m_Text == "align_of" || left->m_Text == "offset_of"))
             {
                 m_LayoutQueryUsed = true;
@@ -604,7 +604,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
         {
             Take();
             auto cast = MakeExpr();
-            cast->m_Kind = Expr::Cast;
+            cast->m_Kind = Expr::Kind::Cast;
             cast->m_Span.m_Start = left->m_Span.m_Start;
             // D591: no pointer suffix after `as` (no cast makes a pointer), so
             // `x as u64 * 2` stays a multiplication.
@@ -628,7 +628,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
             continue;
         }
         if (At(".") && lowest <= 13 && m_Position + 1 < m_Tokens.size() &&
-            (m_Tokens[m_Position + 1].m_Kind == Token::Number || m_Tokens[m_Position + 1].m_Kind == Token::FloatNumber))
+            (m_Tokens[m_Position + 1].m_Kind == Token::Kind::Number || m_Tokens[m_Position + 1].m_Kind == Token::Kind::FloatNumber))
         {
             const auto k_PureDigits = [](std::string_view text)
             {
@@ -636,7 +636,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
             };
             Take();
             auto tok = Take();
-            if (tok.m_Kind == Token::Number)
+            if (tok.m_Kind == Token::Kind::Number)
             {
                 if (!k_PureDigits(tok.m_Text))
                 {
@@ -644,7 +644,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
                     return {};
                 }
                 auto member = MakeExpr();
-                member->m_Kind = Expr::Member;
+                member->m_Kind = Expr::Kind::Member;
                 member->m_Text = tok.m_Text;
                 member->m_Span = {left->m_Span.m_Start, tok.m_Span.m_End};
                 member->m_Args.push_back(std::move(left));
@@ -666,7 +666,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
                 return {};
             }
             auto outer = MakeExpr();
-            outer->m_Kind = Expr::Member;
+            outer->m_Kind = Expr::Kind::Member;
             outer->m_Text = k_First;
             outer->m_Span = {left->m_Span.m_Start, tok.m_Span.m_Start + k_Dot};
             outer->m_Args.push_back(std::move(left));
@@ -676,7 +676,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
                 return {};
             }
             auto inner = MakeExpr();
-            inner->m_Kind = Expr::Member;
+            inner->m_Kind = Expr::Kind::Member;
             inner->m_Text = k_Second;
             if (k_SecondIdent && TypeArgumentsFollow())
             {
@@ -696,7 +696,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
             left = std::move(inner);
             continue;
         }
-        if (At(".") && left->m_Kind == Expr::Name)
+        if (At(".") && left->m_Kind == Expr::Kind::Name)
         {
             Take();
             left->m_TypeArgsOnType = left->m_TypeArgsOnType || left->m_TypeArgs != nullptr;
@@ -737,7 +737,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
         {
             Take();
             auto member = MakeExpr();
-            member->m_Kind = Expr::Member;
+            member->m_Kind = Expr::Kind::Member;
             auto mname = MemberName();
             if (m_Stopped)
             {
@@ -766,16 +766,16 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
         }
         if (At("[") && lowest <= 13)
         {
-            Mark(Take(), SyntaxLayout::Tight);
+            Mark(Take(), SyntaxLayout::Role::Tight);
             auto index = MakeExpr();
-            index->m_Kind = Expr::Index;
+            index->m_Kind = Expr::Kind::Index;
             index->m_Args.push_back(std::move(left));
             // L1 (D632): `xs[a..b]` / `[a..=b]` / `[..b]` / `[a..]` / `[..]` is a
             // view of the source (args = base, start [, end]; no end = to the
             // length).
             if (At("..") || At("..="))
             {
-                index->m_Args.push_back(Synthetic(Expr::Integer, "0", Peek().m_Span));
+                index->m_Args.push_back(Synthetic(Expr::Kind::Integer, "0", Peek().m_Span));
             }
             else
             {
@@ -799,9 +799,9 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
                     }
                     if (k_Dots.m_Text == "..=")
                     {
-                        auto bump = Synthetic(Expr::Binary, "+", end->m_Span);
+                        auto bump = Synthetic(Expr::Kind::Binary, "+", end->m_Span);
                         bump->m_Args.push_back(std::move(end));
-                        bump->m_Args.push_back(Synthetic(Expr::Integer, "1", k_Dots.m_Span));
+                        bump->m_Args.push_back(Synthetic(Expr::Kind::Integer, "1", k_Dots.m_Span));
                         end = std::move(bump);
                     }
                     index->m_Args.push_back(std::move(end));
@@ -838,14 +838,14 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
             return {};
         }
         bool comparison = p == 7 || p == 8;
-        if (comparison && !left->m_Parenthesized && left->m_Kind == Expr::Binary &&
+        if (comparison && !left->m_Parenthesized && left->m_Kind == Expr::Kind::Binary &&
             (Precedence(left->m_Text) == 7 || Precedence(left->m_Text) == 8))
         {
             Fail("E0004", "chained comparisons require explicit boolean operations", op.m_Span);
             return {};
         }
         auto binary = MakeExpr();
-        binary->m_Kind = Expr::Binary;
+        binary->m_Kind = Expr::Kind::Binary;
         binary->m_Text = op.m_Text;
         binary->m_Span = {left->m_Span.m_Start, right->m_Span.m_End};
         binary->m_Args.push_back(std::move(left));

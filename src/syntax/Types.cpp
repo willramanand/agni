@@ -35,7 +35,7 @@ auto Parser::ParseTypeHead(FailsOwner owner) -> Type
     }
     if (Eat("&"))
     {
-        MarkPrevious(SyntaxLayout::Prefix);
+        MarkPrevious(SyntaxLayout::Role::Prefix);
         auto form = Eat("mut") ? Type::Form::MutableReference : Type::Form::SharedReference;
         auto inner = ParseTypeHead(owner);
         if (m_Stopped)
@@ -49,7 +49,7 @@ auto Parser::ParseTypeHead(FailsOwner owner) -> Type
         // CX-279: `&&T` / `&&mut T` in type position is two `&` (the lexer's
         // longest match makes one `&&` token): `& &T` / `& &mut T`, as Rust splits
         // it.
-        MarkPrevious(SyntaxLayout::Prefix);
+        MarkPrevious(SyntaxLayout::Role::Prefix);
         auto form = Eat("mut") ? Type::Form::MutableReference : Type::Form::SharedReference;
         auto inner = ParseTypeHead(owner);
         if (m_Stopped)
@@ -96,7 +96,7 @@ auto Parser::ParseTypeHead(FailsOwner owner) -> Type
         if (At("*="))
         {
             // `let q:i32*=p;`: the lexer formed `*=`; take the `*` and leave `=`.
-            SplitFirst(SyntaxLayout::Suffix);
+            SplitFirst(SyntaxLayout::Role::Suffix);
             result = Type::Compose(pendingConst ? Type::Form::ConstPointer : Type::Form::Pointer, std::move(result));
             outerConst = pendingConst;
             pendingConst = false;
@@ -104,7 +104,7 @@ auto Parser::ParseTypeHead(FailsOwner owner) -> Type
         }
         if (At("*"))
         {
-            Mark(Take(), SyntaxLayout::Suffix);
+            Mark(Take(), SyntaxLayout::Role::Suffix);
             result = Type::Compose(pendingConst ? Type::Form::ConstPointer : Type::Form::Pointer, std::move(result));
             outerConst = pendingConst;
             pendingConst = false;
@@ -112,7 +112,7 @@ auto Parser::ParseTypeHead(FailsOwner owner) -> Type
         }
         outerConst = false;
         auto opening = Take();
-        Mark(opening, SyntaxLayout::Tight);
+        Mark(opening, SyntaxLayout::Role::Tight);
         if (At("]"))
         {
             Fail("E0102", "unsized arrays exist only behind views; write Slice<T>", opening.m_Span);
@@ -170,7 +170,7 @@ auto Parser::ParseTypeArguments() -> std::shared_ptr<const TypeArguments>
     {
         return nullptr;
     }
-    Mark(langle, SyntaxLayout::AngleOpen);
+    Mark(langle, SyntaxLayout::Role::AngleOpen);
     if (At(">"))
     {
         Fail("E0003", "a type argument list needs at least one argument", Peek().m_Span);
@@ -181,11 +181,11 @@ auto Parser::ParseTypeArguments() -> std::shared_ptr<const TypeArguments>
     {
         TypeArgument argument;
         argument.m_Span.m_Start = Peek().m_Span.m_Start;
-        if (Peek().m_Kind == Token::Number || Peek().m_Kind == Token::Char || At("-"))
+        if (Peek().m_Kind == Token::Kind::Number || Peek().m_Kind == Token::Kind::Char || At("-"))
         {
             if (At("-"))
             {
-                Mark(Peek(), SyntaxLayout::Prefix);
+                Mark(Peek(), SyntaxLayout::Role::Prefix);
             }
             {
                 AstArenaPauseGuard pause;
@@ -223,7 +223,7 @@ auto Parser::ParseGenericParams() -> std::vector<GenericParam>
     {
         return params;
     }
-    Mark(Take(), SyntaxLayout::AngleOpen);
+    Mark(Take(), SyntaxLayout::Role::AngleOpen);
     if (At(">"))
     {
         Fail("E0003", "a generic parameter list needs at least one parameter", Peek().m_Span);
@@ -240,7 +240,7 @@ auto Parser::ParseGenericParams() -> std::vector<GenericParam>
         // `linear` followed by a name is the prefix; a lone `linear` is a parameter
         // named linear.
         if (At("linear") && !m_TypeRemainder && m_Position + 1 < m_Tokens.size() &&
-            m_Tokens[m_Position + 1].m_Kind == Token::Word)
+            m_Tokens[m_Position + 1].m_Kind == Token::Kind::Word)
         {
             Take();
             param.m_Linear = true;
@@ -249,7 +249,7 @@ auto Parser::ParseGenericParams() -> std::vector<GenericParam>
         // (the order of `linear ref struct`). Same rule: a lone `ref` is a
         // parameter named ref.
         if (At("ref") && !m_TypeRemainder && m_Position + 1 < m_Tokens.size() &&
-            m_Tokens[m_Position + 1].m_Kind == Token::Word)
+            m_Tokens[m_Position + 1].m_Kind == Token::Kind::Word)
         {
             Take();
             param.m_Ref = true;
@@ -293,7 +293,7 @@ auto Parser::ParseGenericParams() -> std::vector<GenericParam>
                 if (FnInterfaceName(bound) && At("("))
                 {
                     // R4d d3 slice 2 (spec grammar fn_interface): `Fn(A, B): R`.
-                    Mark(Take(), SyntaxLayout::List);
+                    Mark(Take(), SyntaxLayout::Role::List);
                     std::vector<Type> inputs;
                     if (!At(")"))
                     {
@@ -407,7 +407,7 @@ void Parser::ScanTypeArguments(size_t from) const
         // The catch-all `else` below fails the same way but must stay last (it
         // tests what the earlier branches did not match), so the two cannot merge.
         // NOLINTNEXTLINE(bugprone-branch-clone)
-        if (t.m_Kind == Token::End)
+        if (t.m_Kind == Token::Kind::End)
         {
             failAll();
         }
@@ -480,7 +480,7 @@ void Parser::ScanTypeArguments(size_t from) const
         }
         else if (x == "-")
         {
-            if ((before != "<" && before != ",") || m_Tokens[i + 1].m_Kind != Token::Number)
+            if ((before != "<" && before != ",") || m_Tokens[i + 1].m_Kind != Token::Kind::Number)
             {
                 failAll();
             }
@@ -496,7 +496,7 @@ void Parser::ScanTypeArguments(size_t from) const
                 failAll();
             }
         }
-        else if (t.m_Kind == Token::Word)
+        else if (t.m_Kind == Token::Kind::Word)
         {
             const bool k_Pointee =
                 x == "const" && (before == "<" || before == "," || before == "(" || before == ":" || before == "fails");
@@ -517,10 +517,10 @@ void Parser::ScanTypeArguments(size_t from) const
         }
         else if ((x == ":" && before == ")" && parens >= 0) ||
                  (x == "..." && parens > 0 && (before == "," || before == "(")) ||
-                 (x == "." && m_Tokens[i + 1].m_Kind == Token::Word &&
+                 (x == "." && m_Tokens[i + 1].m_Kind == Token::Kind::Word &&
                   ((before == "Self" ||
                     std::ranges::find(m_TypeParameterNames, before) != m_TypeParameterNames.end()) ||
-                   (m_Tokens[i + 1].m_Text == "Op" && i >= from + 3 && m_Tokens[i - 1].m_Kind == Token::Word &&
+                   (m_Tokens[i + 1].m_Text == "Op" && i >= from + 3 && m_Tokens[i - 1].m_Kind == Token::Kind::Word &&
                     m_Tokens[i - 2].m_Text == "." &&
                     (m_Tokens[i - 3].m_Text == "Self" ||
                      std::ranges::find(m_TypeParameterNames, m_Tokens[i - 3].m_Text) != m_TypeParameterNames.end())))))
@@ -530,7 +530,7 @@ void Parser::ScanTypeArguments(size_t from) const
             // an associated type of a type parameter (`ArrayList<B.Cl?>.new()`).
             // L10.10 (D1138): `H.m.Op` / `Self.m.Op` async operation associated type.
         }
-        else if (t.m_Kind != Token::Number && t.m_Kind != Token::Char && x != "::" && x != "," && x != "&" &&
+        else if (t.m_Kind != Token::Kind::Number && t.m_Kind != Token::Kind::Char && x != "::" && x != "," && x != "&" &&
                  x != "?" && x != "[" && x != "]")
         {
             failAll();
@@ -547,7 +547,7 @@ void Parser::ScanTypeArguments(size_t from) const
 
 auto Parser::AbiWord(const std::string& keyword, const Token& word) -> Agni::Abi
 {
-    if (word.m_Kind == Token::Word)
+    if (word.m_Kind == Token::Kind::Word)
     {
         if (const auto k_Abi = Agni::ParseAbi(word.m_Text))
         {
@@ -615,7 +615,7 @@ auto Parser::ParseTypeAtom(FailsOwner owner) -> Type
         }
         const auto k_RejectNamedElement = [&]
         {
-            if (Peek().m_Kind == Token::Word && !ReservedWord(Peek().m_Text) && m_Position + 1 < m_Tokens.size() &&
+            if (Peek().m_Kind == Token::Kind::Word && !ReservedWord(Peek().m_Text) && m_Position + 1 < m_Tokens.size() &&
                 m_Tokens[m_Position + 1].m_Text == ":")
             {
                 FailNote("E0003", "tuple elements cannot be named", Peek().m_Span, "use a struct for named fields");
@@ -702,7 +702,7 @@ auto Parser::ParseTypeAtom(FailsOwner owner) -> Type
         {
             return Type{""};
         }
-        Mark(lparen, SyntaxLayout::List);
+        Mark(lparen, SyntaxLayout::Role::List);
         std::vector<Type> params;
         bool variadic = false;
         if (!At(")"))
@@ -767,7 +767,7 @@ auto Parser::ParseTypeAtom(FailsOwner owner) -> Type
         {
             return Type{""};
         }
-        Mark(lparen, SyntaxLayout::List);
+        Mark(lparen, SyntaxLayout::Role::List);
         std::vector<Type> params;
         if (!At(")"))
         {
@@ -850,7 +850,7 @@ auto Parser::ParseTypeAtom(FailsOwner owner) -> Type
         {
             return Type{""};
         }
-        Mark(langle, SyntaxLayout::AngleOpen);
+        Mark(langle, SyntaxLayout::Role::AngleOpen);
         auto value = ParseType();
         Need(",");
         auto error = ParseType();
@@ -870,7 +870,7 @@ auto Parser::ParseTypeAtom(FailsOwner owner) -> Type
         {
             return Type{""};
         }
-        Mark(langle, SyntaxLayout::AngleOpen);
+        Mark(langle, SyntaxLayout::Role::AngleOpen);
         auto element = ParseType();
         CloseAngle();
         if (m_Stopped)
@@ -911,7 +911,7 @@ auto Parser::ParseType(FailsOwner owner) -> Type
     }
     if (Eat("?"))
     {
-        MarkPrevious(SyntaxLayout::Suffix);
+        MarkPrevious(SyntaxLayout::Role::Suffix);
         result = Type::Compose(Type::Form::Optional, std::move(result));
     }
     if (At("?") || At("??"))
@@ -1029,7 +1029,7 @@ void Parser::ParseSignature(Function& f)
     {
         return;
     }
-    Mark(lparen, SyntaxLayout::List);
+    Mark(lparen, SyntaxLayout::Role::List);
     if (!At(")"))
     {
         do
@@ -1060,7 +1060,7 @@ void Parser::ParseSignature(Function& f)
             // R5.8a (D615): `params` is contextual: a keyword only before a parameter
             // name.
             const bool k_Variadic = At("params") && m_Position + 1 < m_Tokens.size() && !m_TypeRemainder &&
-                                    m_Tokens[m_Position + 1].m_Kind == Token::Word &&
+                                    m_Tokens[m_Position + 1].m_Kind == Token::Kind::Word &&
                                     !ReservedWord(m_Tokens[m_Position + 1].m_Text);
             if (!f.m_Parameters.empty() && f.m_Parameters.back().m_Params)
             {
@@ -1081,12 +1081,12 @@ void Parser::ParseSignature(Function& f)
                     return false;
                 }
                 const auto& next = m_Tokens[m_Position + 1];
-                if (next.m_Kind == Token::Word && !ReservedWord(next.m_Text))
+                if (next.m_Kind == Token::Kind::Word && !ReservedWord(next.m_Text))
                 {
                     return true;
                 }
                 if (allowVar && next.m_Text == "var" && m_Position + 2 < m_Tokens.size() &&
-                    m_Tokens[m_Position + 2].m_Kind == Token::Word && !ReservedWord(m_Tokens[m_Position + 2].m_Text))
+                    m_Tokens[m_Position + 2].m_Kind == Token::Kind::Word && !ReservedWord(m_Tokens[m_Position + 2].m_Text))
                 {
                     return true;
                 }
@@ -1107,7 +1107,7 @@ void Parser::ParseSignature(Function& f)
             }
             bool mut = Eat("var");
             if (At("pin") && !m_TypeRemainder && m_Position + 1 < m_Tokens.size() &&
-                m_Tokens[m_Position + 1].m_Kind == Token::Word && !ReservedWord(m_Tokens[m_Position + 1].m_Text))
+                m_Tokens[m_Position + 1].m_Kind == Token::Kind::Word && !ReservedWord(m_Tokens[m_Position + 1].m_Text))
             {
                 const Token k_Tok = Take();
                 if (pinning)
@@ -1125,7 +1125,7 @@ void Parser::ParseSignature(Function& f)
                 }
             }
             if (pinning && At("params") && m_Position + 1 < m_Tokens.size() &&
-                m_Tokens[m_Position + 1].m_Kind == Token::Word && !ReservedWord(m_Tokens[m_Position + 1].m_Text))
+                m_Tokens[m_Position + 1].m_Kind == Token::Kind::Word && !ReservedWord(m_Tokens[m_Position + 1].m_Text))
             {
                 Fail("E0003", "`pin` cannot be combined with `params`", Peek().m_Span);
                 return;
@@ -1217,7 +1217,7 @@ void Parser::ParseSignature(Function& f)
                 {
                     return;
                 }
-                Mark(k_Open, SyntaxLayout::List);
+                Mark(k_Open, SyntaxLayout::Role::List);
                 f.m_ReceiverViewWritten = true;
                 f.m_ReceiverViewSpan = {k_RvStart, k_Open.m_Span.m_End};
                 if (!At("}"))
@@ -1228,7 +1228,7 @@ void Parser::ParseSignature(Function& f)
                         bool explicitMut = false;
                         if (Eat("&"))
                         {
-                            MarkPrevious(SyntaxLayout::Prefix);
+                            MarkPrevious(SyntaxLayout::Role::Prefix);
                             explicitShared = true;
                         }
                         else if (Eat("mut"))
@@ -1481,7 +1481,7 @@ auto Parser::QualifierFollows() const -> bool
     for (size_t i = m_Position; i < m_Tokens.size(); ++i)
     {
         const auto& x = m_Tokens[i].m_Text;
-        if (m_Tokens[i].m_Kind == Token::End || x == "(" || x == ")" || x == "{" || x == "}" || x == ";" || x == "=")
+        if (m_Tokens[i].m_Kind == Token::Kind::End || x == "(" || x == ")" || x == "{" || x == "}" || x == ";" || x == "=")
         {
             return false;
         }
@@ -1519,7 +1519,7 @@ auto Parser::ParseBareOwnerParams(size_t from, std::vector<std::string>& names) 
     for (size_t i = from + 1; i + 1 < m_Position; ++i)
     {
         const bool k_NameSlot = (i - from) % 2 == 1;
-        if (k_NameSlot ? m_Tokens[i].m_Kind != Token::Word : m_Tokens[i].m_Text != ",")
+        if (k_NameSlot ? m_Tokens[i].m_Kind != Token::Kind::Word : m_Tokens[i].m_Text != ",")
         {
             names.clear();
             return false;
@@ -1560,7 +1560,7 @@ auto Parser::SkipOwnerArgs() -> std::optional<Span>
     }
     constexpr int k_MaxDepth = 64;
     int nesting = 0;
-    for (size_t i = m_Position; i < m_Tokens.size() && m_Tokens[i].m_Kind != Token::End; ++i)
+    for (size_t i = m_Position; i < m_Tokens.size() && m_Tokens[i].m_Kind != Token::Kind::End; ++i)
     {
         const auto& t = m_Tokens[i].m_Text;
         if (t == "<")

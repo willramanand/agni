@@ -80,12 +80,12 @@ auto ModuleLoader::ResolveSymbol(Unit& unit, const Import& import, size_t depend
         }
         return true;
     };
-    if (!find(target.m_Structures, Unit::ImportedSymbol::Structure) ||
-        !find(target.m_Enumerations, Unit::ImportedSymbol::Enumeration) ||
-        !find(target.m_Functions, Unit::ImportedSymbol::Function) ||
-        !find(target.m_Constants, Unit::ImportedSymbol::Constant) ||
-        !find(target.m_Aliases, Unit::ImportedSymbol::Alias) ||
-        !find(target.m_Interfaces, Unit::ImportedSymbol::Interface))
+    if (!find(target.m_Structures, Unit::ImportedSymbol::Kind::Structure) ||
+        !find(target.m_Enumerations, Unit::ImportedSymbol::Kind::Enumeration) ||
+        !find(target.m_Functions, Unit::ImportedSymbol::Kind::Function) ||
+        !find(target.m_Constants, Unit::ImportedSymbol::Kind::Constant) ||
+        !find(target.m_Aliases, Unit::ImportedSymbol::Kind::Alias) ||
+        !find(target.m_Interfaces, Unit::ImportedSymbol::Kind::Interface))
     { // D733: `import std::ops::Add;`
         return false;
     }
@@ -130,7 +130,7 @@ auto ModuleLoader::ResolveSymbol(Unit& unit, const Import& import, size_t depend
                             import.m_Span);
                 return false;
             }
-            result = Unit::ImportedSymbol{Unit::ImportedSymbol::Static, dependency, name, global.m_Span, import.m_Span,
+            result = Unit::ImportedSymbol{Unit::ImportedSymbol::Kind::Static, dependency, name, global.m_Span, import.m_Span,
                                           import.m_PublicSymbol};
         }
     }

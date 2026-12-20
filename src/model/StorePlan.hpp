@@ -16,7 +16,7 @@ namespace Agni
 // only mentions `T` (`&mut T?`) is not `exact`: every source is `Other` for it.
 struct StoreInto
 {
-    enum Kind : uint8_t
+    enum class Kind : uint8_t
     {
         Value,
         Referent,

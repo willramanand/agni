@@ -37,7 +37,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
     }
     const bool index_widening = allow_index_widening;
     allow_index_widening = false;
-    if ((e->m_Kind == Expr::MethodCall || e->m_Kind == Expr::Call) && !e->m_Args.empty() &&
+    if ((e->m_Kind == Expr::Kind::MethodCall || e->m_Kind == Expr::Kind::Call) && !e->m_Args.empty() &&
         interpolation_handler(e)) {
         if (aborted()) {
             return;
@@ -60,7 +60,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
     while (constructor_context && constructor_context->m_Form == Type::Form::Optional) {
         constructor_context = constructor_context->m_Element.get();
     }
-    if (e->m_Kind == Expr::Call && (e->m_Text == "ok" || e->m_Text == "err") &&
+    if (e->m_Kind == Expr::Kind::Call && (e->m_Text == "ok" || e->m_Text == "err") &&
         (!functions.contains(e->m_Text) ||
          (constructor_context && constructor_context->m_Form == Type::Form::Result))) {
         if (!constructor_context || constructor_context->m_Form != Type::Form::Result) {
@@ -74,13 +74,13 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             fail_nonthrowing(s, "E0102", "incorrect result constructor payload count", e->m_Span);
             return;
         }
-        e->m_Kind = Expr::Variant;
+        e->m_Kind = Expr::Kind::Variant;
         e->m_Text = ok ? ".ok" : ".err";
         e->m_FieldNames.assign(count, "payload");
         e->m_ResultConstructor = true;
     }
     // An expected `E?` wraps below: the constant is checked against E there (HX1.5).
-    if ((e->m_Kind == Expr::Name || (e->m_Kind == Expr::Variant && e->m_Args.empty())) &&
+    if ((e->m_Kind == Expr::Kind::Name || (e->m_Kind == Expr::Kind::Variant && e->m_Args.empty())) &&
         !(expected && expected->m_Form == Type::Form::Optional) && c_enum_constant(e, expected)) {
         if (aborted()) {
             return;
@@ -95,23 +95,23 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         return;
     }
     const Enumeration* declared_variant =
-        e->m_Kind == Expr::Initializer ? bare_generic_variant(*e) : nullptr;
+        e->m_Kind == Expr::Kind::Initializer ? bare_generic_variant(*e) : nullptr;
     if (declared_variant) {
-        e->m_Kind = Expr::Variant; // D485: the Variant case infers or takes `expected`
-    } else if (e->m_Kind == Expr::Name || e->m_Kind == Expr::Initializer) {
+        e->m_Kind = Expr::Kind::Variant; // D485: the Variant case infers or takes `expected`
+    } else if (e->m_Kind == Expr::Kind::Name || e->m_Kind == Expr::Kind::Initializer) {
         auto resolved = variant_named(e->m_Text, e->m_Span, expected, e.Get());
         if (aborted()) {
             return;
         }
         if (resolved) {
             declared_variant = resolved->first;
-            e->m_Kind = Expr::Variant;
+            e->m_Kind = Expr::Kind::Variant;
         }
     }
     // Presence is contextual: a fresh/copyable payload can initialize its optional type.
     // Existing optionals retain their identity rather than being silently unwrapped or widened.
-    if (expected && expected->m_Form == Type::Form::Optional && e->m_Kind != Expr::Null &&
-        e->m_Kind != Expr::Match) {
+    if (expected && expected->m_Form == Type::Form::Optional && e->m_Kind != Expr::Kind::Null &&
+        e->m_Kind != Expr::Kind::Match) {
         auto natural = hint(e);
         if (aborted()) {
             return;
@@ -128,7 +128,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 return;
             }
             auto present = make_expr();
-            present->m_Kind = Expr::Present;
+            present->m_Kind = Expr::Kind::Present;
             present->m_Span = e->m_Span;
             present->m_Type = *expected;
             present->m_Args.push_back(std::move(e));
@@ -137,11 +137,11 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         }
     }
     switch (e->m_Kind) {
-    case Expr::Await: {
+    case Expr::Kind::Await: {
         await_expression(e);
         break;
     }
-    case Expr::Try: {
+    case Expr::Kind::Try: {
         if (defer_depth > 0) {
             fail_nonthrowing(s, "E0303", "`try` cannot leave a `defer`", e->m_Span);
             return;
@@ -152,7 +152,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                        "Handle the result locally or review the enclosing failure contract.");
             return;
         }
-        if (e->m_Args[0]->m_Kind == Expr::Call &&
+        if (e->m_Args[0]->m_Kind == Expr::Kind::Call &&
             (e->m_Args[0]->m_Text == "ok" || e->m_Args[0]->m_Text == "err")) {
             auto target = Type::Result(expected.value_or(*result.m_Element), *result.m_Error);
             target = ResolveType(program, unit, target, e->m_Span);
@@ -160,7 +160,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 return;
             }
             expression(e->m_Args[0], target);
-        } else if (e->m_Args[0]->m_Kind == Expr::New) {
+        } else if (e->m_Args[0]->m_Kind == Expr::Kind::New) {
             // RF1.l (spec 6): `try new T { .. }` = the fallible `new`, whose operand is
             // `own T fails AllocError` (out of memory -> `AllocError.out_of_memory`).
             e->m_Args[0]->m_Text = "try";
@@ -204,10 +204,10 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         e->m_Type = *e->m_Args[0]->m_Type.m_Element;
         break;
     }
-    case Expr::Match:
+    case Expr::Kind::Match:
         check_match(*e, expected, false);
         break;
-    case Expr::ArrayLiteral: {
+    case Expr::Kind::ArrayLiteral: {
         if (expected && expected->Simd()) {
             // H7.3 (spec SIMD rule 2): `let v: f32x4 = [1.0, 2.0, 3.0, 4.0];`, one value
             // per lane.
@@ -251,7 +251,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         e->m_Type = *expected;
         break;
     }
-    case Expr::ArrayRepeat: {
+    case Expr::Kind::ArrayRepeat: {
         if (!expected || expected->m_Form != Type::Form::Array || expected->m_Length == Type::k_Unsized) {
             fail_nonthrowing(s, "E0102",
                              "a repeat literal requires an expected fixed array type T[N]",
@@ -300,7 +300,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         // DF.1a: `[null; N]` fills each slot with a fresh `null` (no value is copied).
         if (!expected->m_Element->Copyable() &&
             !(repeat_in_static_or_const && !expected->m_Element->NeedsCleanup()) &&
-            (expected->m_Element->m_Form != Type::Form::Optional || e->m_Args[0]->m_Kind != Expr::Null)) {
+            (expected->m_Element->m_Form != Type::Form::Optional || e->m_Args[0]->m_Kind != Expr::Kind::Null)) {
             fail_nonthrowing(
                 s, "E0102",
                 "a repeat literal requires a copyable element type or the constant `null`",
@@ -314,7 +314,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         e->m_Type = *expected;
         break;
     }
-    case Expr::Index: {
+    case Expr::Kind::Index: {
         if (e->m_RangeIndex) {
             subslice(e, expected);
             break;
@@ -354,15 +354,15 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         raw_value_check(*e);
         break;
     }
-    case Expr::Length:
+    case Expr::Kind::Length:
         std::fputs("internal error: length expression checked twice\n", stderr);
         std::fflush(stderr);
         std::abort();
-    case Expr::Subslice:
+    case Expr::Kind::Subslice:
         std::fputs("internal error: slice expression checked twice\n", stderr);
         std::fflush(stderr);
         std::abort();
-    case Expr::Variant: {
+    case Expr::Kind::Variant: {
         if (expected && e->m_Args.empty() && flag_literal(e, *expected)) {
             break;
         }
@@ -431,9 +431,9 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         }
         break;
     }
-    case Expr::New: {
+    case Expr::Kind::New: {
         const bool fallible = e->m_Text == "try";
-        if (e->m_Args[0]->m_Kind == Expr::Name && e->m_Args[0]->m_Text.starts_with("$closure")) {
+        if (e->m_Args[0]->m_Kind == Expr::Kind::Name && e->m_Args[0]->m_Text.starts_with("$closure")) {
             if (fallible) {
                 fail_nonthrowing(s, "E0901", "`try new` of a closure is not supported yet",
                                  e->m_Span);
@@ -499,7 +499,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             }
             const Type error = alloc_error->m_Type;
             auto failure = make_expr();
-            failure->m_Kind = Expr::Variant;
+            failure->m_Kind = Expr::Kind::Variant;
             failure->m_Text = ".out_of_memory";
             failure->m_Span = e->m_Span;
             e->m_Args.push_back(std::move(failure));
@@ -511,18 +511,18 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         }
         break;
     }
-    case Expr::PlaceValue:
+    case Expr::Kind::PlaceValue:
         break;
-    case Expr::Temporary:
+    case Expr::Kind::Temporary:
         std::fputs("internal error: a receiver temporary was checked twice\n", stderr);
         std::fflush(stderr);
         std::abort();
-    case Expr::Borrow:
+    case Expr::Kind::Borrow:
         if (e->m_ParamsPack) {
             params_pack(e, expected);
             break;
         }
-        if (e->m_Args[0]->m_Kind == Expr::Index && e->m_Args[0]->m_RangeIndex) {
+        if (e->m_Args[0]->m_Kind == Expr::Kind::Index && e->m_Args[0]->m_RangeIndex) {
             // L1 (D632): `&xs[a..b]` / `&mut xs[a..b]` is the view itself (`Slice` /
             // `SliceMut`), not a borrow of one.
             auto view = std::move(e->m_Args[0]);
@@ -540,11 +540,11 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             std::optional<Type> operand_expected;
             if (e->m_Text == "&" && expected && expected->m_Form == Type::Form::SharedReference &&
                 expected->m_Element && !expected->Slice() &&
-                (op_kind == Expr::Integer || op_kind == Expr::Float ||
-                 op_kind == Expr::Boolean || op_kind == Expr::Null ||
-                 op_kind == Expr::Variant || op_kind == Expr::Initializer ||
-                 op_kind == Expr::ArrayLiteral || op_kind == Expr::ArrayRepeat ||
-                 op_kind == Expr::Unary)) {
+                (op_kind == Expr::Kind::Integer || op_kind == Expr::Kind::Float ||
+                 op_kind == Expr::Kind::Boolean || op_kind == Expr::Kind::Null ||
+                 op_kind == Expr::Kind::Variant || op_kind == Expr::Kind::Initializer ||
+                 op_kind == Expr::Kind::ArrayLiteral || op_kind == Expr::Kind::ArrayRepeat ||
+                 op_kind == Expr::Kind::Unary)) {
                 operand_expected = *expected->m_Element;
             }
             // A borrowed pointer or interface gives a concrete signature.
@@ -574,7 +574,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 e->m_Args[0]->m_Type.m_Name != "never") {
                 // DF.6b e8 (D-DF3): `&expr` on a value expression binds a statement temporary.
                 auto temporary = make_expr();
-                temporary->m_Kind = Expr::Temporary;
+                temporary->m_Kind = Expr::Kind::Temporary;
                 temporary->m_Span = e->m_Args[0]->m_Span;
                 temporary->m_Type = e->m_Args[0]->m_Type;
                 temporary->m_Symbol = symbols_.FreshId(temporary->m_Span);
@@ -617,18 +617,18 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             e->m_Type = *expected;
         }
         break;
-    case Expr::RawAddress: {
+    case Expr::Kind::RawAddress: {
         // Spec 15 Raw memory rule 2: safe, no reference made (the borrow engine checks
         // only the place's move state, D579). `&raw mut` needs a mutable place.
         {
             // `&raw *p` / `&raw (*p).f[i]`: the projected `*p` is no access (op 2 safe form);
             // an index operand (`&raw a[*p]`) still reads.
             Expr* projected = e->m_Args[0].Get();
-            while (projected->m_Kind == Expr::Member || projected->m_Kind == Expr::Index) {
+            while (projected->m_Kind == Expr::Kind::Member || projected->m_Kind == Expr::Kind::Index) {
                 projected = projected->m_Args[0].Get();
             }
             const bool marked =
-                projected->m_Kind == Expr::Dereference && raw_operands.insert(projected).second;
+                projected->m_Kind == Expr::Kind::Dereference && raw_operands.insert(projected).second;
             struct Unmark {
                 std::unordered_set<const Expr*>& set;
                 const Expr* expr;
@@ -667,18 +667,18 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         e->m_Type = Type::Compose(writable ? Type::Form::Pointer : Type::Form::ConstPointer, place.m_Type);
         // Catalogue A23: the address of an Indirect parameter's slot may escape the call.
         const Expr* root = &place;
-        while ((root->m_Kind == Expr::Member || root->m_Kind == Expr::Index) &&
+        while ((root->m_Kind == Expr::Kind::Member || root->m_Kind == Expr::Kind::Index) &&
                !root->m_Args[0]->m_Type.Reference()) {
             root = root->m_Args[0].Get();
         }
-        if (root->m_Kind == Expr::Name && root->m_LinkName.Empty() && current_function) {
+        if (root->m_Kind == Expr::Kind::Name && root->m_LinkName.Empty() && current_function) {
             for (auto& p : current_function->m_Parameters) {
                 p.m_RawAddress = p.m_RawAddress || p.m_Symbol == root->m_Symbol;
             }
         }
         break;
     }
-    case Expr::Dereference: {
+    case Expr::Kind::Dereference: {
         // `**p` reads through the reference stored at `*p`; no loan is copied out.
         PlaceMark operand{place_operands, e->m_Args[0].Get()};
         expression(e->m_Args[0]);
@@ -744,30 +744,30 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         e->m_MutablePlace =
             e->m_Args[0]->m_Type.m_Form == Type::Form::MutableReference && !through_shared(*e->m_Args[0]);
         break;
-    case Expr::Move:
+    case Expr::Kind::Move:
         expression(e->m_Args[0]);
         if (aborted()) {
             return;
         }
         check_move(*e);
         break;
-    case Expr::Null:
+    case Expr::Kind::Null:
         if (!expected || expected->m_Form != Type::Form::Optional) {
             fail_nonthrowing(s, "E0102", "null requires an expected optional type", e->m_Span);
             return;
         }
         e->m_Type = *expected;
         break;
-    case Expr::Present:
-    case Expr::OptionalTest:
-    case Expr::PointerMethod: // made from a checked Call / MethodCall, never re-checked
+    case Expr::Kind::Present:
+    case Expr::Kind::OptionalTest:
+    case Expr::Kind::PointerMethod: // made from a checked Call / MethodCall, never re-checked
         if (e->m_Text == "caller_location") {
             break;
         }
         std::fputs("internal error: expression checked twice\n", stderr);
         std::fflush(stderr);
         std::abort();
-    case Expr::Integer:
+    case Expr::Kind::Integer:
         if (e->m_EmbedPending) {
             // Only load_program reads embed files; a bare parse + check never does.
             fail_nonthrowing(s, "E0891",
@@ -808,18 +808,18 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             return;
         }
         break;
-    case Expr::Float:
+    case Expr::Kind::Float:
         e->m_Type = expected && expected->Floating() ? *expected : Type{"f64"};
         e->m_FloatingConstant = floating(*e, e->m_Type);
         if (aborted()) {
             return;
         }
         break;
-    case Expr::Boolean:
+    case Expr::Kind::Boolean:
         e->m_Type = Type{"bool"};
         e->m_Constant = e->m_Text == "true";
         break;
-    case Expr::Name: {
+    case Expr::Kind::Name: {
         refuse_capture(e->m_Text, e->m_Span);
         if (aborted()) {
             return;
@@ -839,7 +839,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             return;
         }
         if (variant_named(e->m_Text, e->m_Span, expected, e.Get())) {
-            e->m_Kind = Expr::Variant;
+            e->m_Kind = Expr::Kind::Variant;
             expression(e, expected);
             return;
         }
@@ -994,7 +994,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 e->m_Text.resize(dot);
                 for (auto& name : fields) {
                     auto member = make_expr();
-                    member->m_Kind = Expr::Member;
+                    member->m_Kind = Expr::Kind::Member;
                     member->m_Text = std::move(name);
                     member->m_Span = e->m_Span;
                     member->m_Args.push_back(std::move(e));
@@ -1079,7 +1079,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         e->m_MutablePlace = b.mut;
         break;
     }
-    case Expr::Initializer: {
+    case Expr::Kind::Initializer: {
         if (e->m_Text == "$tuple") {
             const Structure* want = expected ? TupleStructure(program, *expected) : nullptr;
             if (want && want->m_Fields.size() != e->m_Args.size()) {
@@ -1121,7 +1121,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 return;
             }
             if (resolved) {
-                e->m_Kind = Expr::Variant;
+                e->m_Kind = Expr::Kind::Variant;
                 expression(e, expected);
                 return;
             }
@@ -1231,7 +1231,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         }
         break;
     }
-    case Expr::Member: {
+    case Expr::Kind::Member: {
         {
             PlaceMark base{place_operands, e->m_Args[0].Get()};
             expression(e->m_Args[0]);
@@ -1242,10 +1242,10 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         member_of_checked_base(e);
         break;
     }
-    case Expr::Call:
-    case Expr::MethodCall: {
+    case Expr::Kind::Call:
+    case Expr::Kind::MethodCall: {
         // D671: a deferred const item's layout query folds like in a body.
-        if (constant_initializer && e->m_Kind == Expr::Call &&
+        if (constant_initializer && e->m_Kind == Expr::Kind::Call &&
             ((LayoutQueryName(program, unit, *e) && memory_intrinsic(e)) ||
              (meta_builtin_name(e->m_Text) == "has_hidden" && meta_builtin(e)))) {
             break;
@@ -1253,13 +1253,13 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         if (aborted()) {
             return;
         }
-        if (e->m_Kind == Expr::Call && int_method(e)) {
+        if (e->m_Kind == Expr::Kind::Call && int_method(e)) {
             break; // H7.1 `T.from_be(v)` / `T.from_le_bytes(b)` ..
         }
         if (aborted()) {
             return;
         }
-        if (e->m_Kind == Expr::Call && simd_method(e)) {
+        if (e->m_Kind == Expr::Kind::Call && simd_method(e)) {
             break; // H7.3 `f32x4.splat(x)` / `f32x4.from_array(a)`
         }
         if (aborted()) {
@@ -1274,7 +1274,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         if (constant_initializer) {
             // Signatures are not resolved yet while constants are checked: resolve the
             // callee name only, so unknown functions keep E0100.
-            if (e->m_Kind == Expr::Call && !scopes.HasLocalRoot(e->m_Text)) {
+            if (e->m_Kind == Expr::Kind::Call && !scopes.HasLocalRoot(e->m_Text)) {
                 auto* found = find_function(e->m_Text, e->m_Span);
                 if (aborted()) {
                     return;
@@ -1307,7 +1307,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 fail_nonthrowing(s, "E0501", "constant is not a Unicode scalar value", e->m_Span);
                 return;
             }
-            e->m_Kind = Expr::Cast;
+            e->m_Kind = Expr::Kind::Cast;
             e->m_Text.clear();
             e->m_Type = Type::Compose(Type::Form::Optional, Type{"char"});
             e->m_CastType = e->m_Type;
@@ -1342,14 +1342,14 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             if (aborted()) {
                 return;
             }
-            e->m_Kind = Expr::Cast;
+            e->m_Kind = Expr::Kind::Cast;
             e->m_Text.clear();
             e->m_Type = sv_type;
             e->m_CastType = e->m_Type;
             // D776: the view keeps the slice's bytes and its loans (src/borrow/evaluate.cc).
             break;
         }
-        if (e->m_Kind == Expr::Call) {
+        if (e->m_Kind == Expr::Kind::Call) {
             bool handled = memory_intrinsic(e, expected);
             if (aborted()) {
                 return;
@@ -1382,7 +1382,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 break;
             }
         }
-        if (e->m_Kind == Expr::Call && e->m_Text == "static_assert" && !scopes.HasLocalRoot(e->m_Text)) {
+        if (e->m_Kind == Expr::Kind::Call && e->m_Text == "static_assert" && !scopes.HasLocalRoot(e->m_Text)) {
             // D670: a module item or block statement only, never a value.
             if (e.Get() != assert_statement) {
                 fail_nonthrowing(
@@ -1396,7 +1396,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             static_assertion(e, true);
             break;
         }
-        if (e->m_Kind == Expr::Call && e->m_Text == "assert" && !scopes.HasLocalRoot(e->m_Text) &&
+        if (e->m_Kind == Expr::Kind::Call && e->m_Text == "assert" && !scopes.HasLocalRoot(e->m_Text) &&
             !functions.contains("assert")) {
             assertion(e);
             break;
@@ -1405,34 +1405,34 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             raw_view(e);
             break;
         }
-        if (e->m_Kind == Expr::Call) {
+        if (e->m_Kind == Expr::Kind::Call) {
             refuse_capture(e->m_Text, e->m_Span);
             if (aborted()) {
                 return;
             }
         }
-        if (e->m_Kind == Expr::Call && e->m_Args.empty() && constant_receiver(e->m_Text)) {
+        if (e->m_Kind == Expr::Kind::Call && e->m_Args.empty() && constant_receiver(e->m_Text)) {
             const auto dot = e->m_Text.find_last_of('.');
             auto object = make_expr();
-            object->m_Kind = Expr::Name;
+            object->m_Kind = Expr::Kind::Name;
             object->m_Text = e->m_Text.substr(0, dot);
             object->m_ModuleSegments = e->m_ModuleSegments; // RF1.j `vk::E.V.raw()`
             e->m_ModuleSegments = 0;
             object->m_Span = e->m_Span;
             e->m_Text = e->m_Text.substr(dot + 1);
-            e->m_Kind = Expr::MethodCall;
+            e->m_Kind = Expr::Kind::MethodCall;
             e->m_Args.insert(e->m_Args.begin(), std::move(object));
         }
-        if (e->m_Kind == Expr::Call && scopes.HasLocalRoot(e->m_Text) &&
+        if (e->m_Kind == Expr::Kind::Call && scopes.HasLocalRoot(e->m_Text) &&
             e->m_Text.find('.') != std::string::npos) {
             auto dot = e->m_Text.find_last_of('.');
             auto object = make_expr();
-            object->m_Kind = Expr::Name;
+            object->m_Kind = Expr::Kind::Name;
             object->m_Text = e->m_Text.substr(0, dot);
             object->m_Span = e->m_Span;
             invalidate_hint(e.Get());
             e->m_Text = e->m_Text.substr(dot + 1);
-            e->m_Kind = Expr::MethodCall;
+            e->m_Kind = Expr::Kind::MethodCall;
             e->m_Args.insert(e->m_Args.begin(), std::move(object));
         }
         if (distinct_conversion(e)) {
@@ -1471,7 +1471,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         if (aborted()) {
             return;
         }
-        bool instance = e->m_Kind == Expr::MethodCall;
+        bool instance = e->m_Kind == Expr::Kind::MethodCall;
         // A local with this name shadows the module function, but is not callable.
         for (auto i = scopes.ReverseBegin(); i != scopes.ReverseEnd(); ++i) {
             if (!instance && i->contains(e->m_Text)) {
@@ -1498,7 +1498,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 if (aborted()) {
                     return;
                 }
-                e->m_Kind = Expr::PointerMethod;
+                e->m_Kind = Expr::Kind::PointerMethod;
                 e->m_Type = Type::Compose(mut ? Type::Form::Pointer : Type::Form::ConstPointer,
                                         *receiver_type->m_Element->m_Element);
                 e->m_IsPlace = false;
@@ -1557,7 +1557,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             if (aborted()) {
                 return;
             }
-            e->m_Kind = Expr::Cast;
+            e->m_Kind = Expr::Kind::Cast;
             e->m_Type = *builtin;
             break;
         }
@@ -1570,7 +1570,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             if (aborted()) {
                 return;
             }
-            e->m_Kind = Expr::Length;
+            e->m_Kind = Expr::Kind::Length;
             e->m_Type = Type{"usize"};
             break;
         }
@@ -1610,7 +1610,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                    (e->m_Args[0]->m_Type.m_Element->InterfaceReference() ||
                     IsOwnedInterfaceType(*e->m_Args[0]->m_Type.m_Element))) {
                 auto deref = make_expr();
-                deref->m_Kind = Expr::Dereference;
+                deref->m_Kind = Expr::Kind::Dereference;
                 deref->m_Span = e->m_Args[0]->m_Span;
                 deref->m_Type = *e->m_Args[0]->m_Type.m_Element;
                 deref->m_IsPlace = true;
@@ -1640,7 +1640,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                             if (aborted()) {
                                 return;
                             }
-                            e->m_Kind = Expr::PointerMethod;
+                            e->m_Kind = Expr::Kind::PointerMethod;
                             e->m_Type = Type::Compose(mut ? Type::Form::Pointer : Type::Form::ConstPointer,
                                                     *e->m_Args[0]->m_Type.m_Element->m_Element);
                             e->m_IsPlace = false;
@@ -1665,7 +1665,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                             if (aborted()) {
                                 return;
                             }
-                            e->m_Kind = Expr::Cast;
+                            e->m_Kind = Expr::Kind::Cast;
                             e->m_Type = *post_builtin;
                             break;
                         }
@@ -1678,7 +1678,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                             if (aborted()) {
                                 return;
                             }
-                            e->m_Kind = Expr::Length;
+                            e->m_Kind = Expr::Kind::Length;
                             e->m_Type = Type{"usize"};
                             break;
                         }
@@ -1729,14 +1729,14 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                     break;
                 }
             }
-            if (!function && !callee && e->m_Kind != Expr::MethodCall) {
+            if (!function && !callee && e->m_Kind != Expr::Kind::MethodCall) {
                 break;
             }
             if (callee) {
                 // CI.3 (D-CI3-2): no method `f`, a fn-pointer field `f`: `v.f(x)` is
                 // `(v.f)(x)` with the same checks (E0830 unsafe for C, arity, types).
                 auto member = make_expr();
-                member->m_Kind = Expr::Member;
+                member->m_Kind = Expr::Kind::Member;
                 member->m_Text = e->m_Text;
                 member->m_Span = e->m_Span;
                 member->m_Args.push_back(std::move(e->m_Args[0]));
@@ -1745,7 +1745,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                     return;
                 }
                 e->m_Args[0] = std::move(member);
-                e->m_Kind = Expr::Call;
+                e->m_Kind = Expr::Kind::Call;
                 e->m_Text.clear();
                 fn_pointer_call(e, true);
                 break;
@@ -1779,7 +1779,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         const bool meta_variant_builtin = is_meta_std && function->m_Name.starts_with("Variant.");
         const bool meta_method_builtin = is_meta_std && function->m_Name.starts_with("Method.");
         const bool meta_type_builtin = is_meta_std && function->m_Name.starts_with("Type.");
-        if (instance && !e->m_Args.empty() && e->m_Args[0]->m_Kind == Expr::Name &&
+        if (instance && !e->m_Args.empty() && e->m_Args[0]->m_Kind == Expr::Kind::Name &&
             const_for_symbols.contains(e->m_Args[0]->m_Symbol)) {
             const ConstForHandle handle_kind = const_for_symbols.at(e->m_Args[0]->m_Symbol);
             if (handle_kind == ConstForHandle::Variant) {
@@ -1854,7 +1854,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             }
         }
         if (meta_field_builtin) {
-            if (!instance || e->m_Args.empty() || e->m_Args[0]->m_Kind != Expr::Name ||
+            if (!instance || e->m_Args.empty() || e->m_Args[0]->m_Kind != Expr::Kind::Name ||
                 !const_for_symbols.contains(e->m_Args[0]->m_Symbol) ||
                 (const_for_symbols.at(e->m_Args[0]->m_Symbol) != ConstForHandle::StructField &&
                  const_for_symbols.at(e->m_Args[0]->m_Symbol) != ConstForHandle::VariantField)) {
@@ -1865,7 +1865,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 return;
             }
         } else if (meta_variant_builtin) {
-            if (!instance || e->m_Args.empty() || e->m_Args[0]->m_Kind != Expr::Name ||
+            if (!instance || e->m_Args.empty() || e->m_Args[0]->m_Kind != Expr::Kind::Name ||
                 !const_for_symbols.contains(e->m_Args[0]->m_Symbol) ||
                 const_for_symbols.at(e->m_Args[0]->m_Symbol) != ConstForHandle::Variant) {
                 fail_nonthrowing(
@@ -1876,7 +1876,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 return;
             }
         } else if (meta_method_builtin) {
-            if (!instance || e->m_Args.empty() || e->m_Args[0]->m_Kind != Expr::Name ||
+            if (!instance || e->m_Args.empty() || e->m_Args[0]->m_Kind != Expr::Kind::Name ||
                 !const_for_symbols.contains(e->m_Args[0]->m_Symbol) ||
                 const_for_symbols.at(e->m_Args[0]->m_Symbol) != ConstForHandle::Method) {
                 fail_nonthrowing(
@@ -1965,7 +1965,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
                 }
             }
             e->m_Type = f.m_Result;
-            e->m_Kind = Expr::Call;
+            e->m_Kind = Expr::Kind::Call;
             e->m_Terminates = f.m_NeverResult;
             break;
         }
@@ -2066,7 +2066,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             // value from elsewhere is not: it may run under another scope). R8.7: the body is
             // the last argument (`Pool.scope` has the pool first).
             if (f.m_ScopeEntry && !e->m_Args.empty() &&
-                e->m_Args.back()->m_Kind == Expr::Initializer &&
+                e->m_Args.back()->m_Kind == Expr::Kind::Initializer &&
                 e->m_Args.back()->m_Type.m_Form == Type::Form::Named) {
                 if (const auto env = program.m_Structures->find(e->m_Args.back()->m_Type.m_Name.Str());
                     env != program.m_Structures->end() && env->second->m_Closure) {
@@ -2159,7 +2159,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         if (aborted()) {
             return;
         }
-        e->m_Kind = Expr::Call;
+        e->m_Kind = Expr::Kind::Call;
         // H2.1d: a call to a `never` fn has no value (void) and ends reachability.
         e->m_Terminates = f.m_NeverResult;
         if (meta_type_builtin && !e->m_Args.empty()) {
@@ -2180,7 +2180,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         }
         break;
     }
-    case Expr::Cast: {
+    case Expr::Kind::Cast: {
         expression(e->m_Args[0]);
         if (aborted()) {
             return;
@@ -2320,7 +2320,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         }
         break;
     }
-    case Expr::Unary: {
+    case Expr::Kind::Unary: {
         if (e->m_Text != "!" && operator_call(e, expected)) {
             break; // R4c c7: ops::Neg / ops::BitNot on a user type
         }
@@ -2339,7 +2339,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             }
             target = op_hint.value_or(Type{IsFloatingLiteral(e->m_Args[0]) ? "f64" : "i32"});
         }
-        if (e->m_Text == "-" && e->m_Args[0]->m_Kind == Expr::Integer &&
+        if (e->m_Text == "-" && e->m_Args[0]->m_Kind == Expr::Kind::Integer &&
             e->m_Args[0]->m_Literal == Expr::Literal::Number && target.Integer()) {
             e->m_Type = target;
             e->m_Constant = integer(*e->m_Args[0], target, true);
@@ -2403,7 +2403,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         }
         break;
     }
-    case Expr::Binary: {
+    case Expr::Kind::Binary: {
         const auto& op = e->m_Text;
         if (op == "+" &&
             (e->m_Interpolation || text_operand(*e->m_Args[0]) || text_operand(*e->m_Args[1]))) {
@@ -2412,7 +2412,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         }
         if (op == "??") {
             bool fallback_checked = false;
-            if (e->m_Args[0]->m_Kind == Expr::Null) {
+            if (e->m_Args[0]->m_Kind == Expr::Kind::Null) {
                 auto payload = expected;
                 if (!payload) {
                     expression(e->m_Args[1]);
@@ -2448,8 +2448,8 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             break;
         }
         if ((op == "==" || op == "!=") &&
-            (e->m_Args[0]->m_Kind == Expr::Null || e->m_Args[1]->m_Kind == Expr::Null)) {
-            size_t value_index = e->m_Args[0]->m_Kind == Expr::Null ? 1 : 0;
+            (e->m_Args[0]->m_Kind == Expr::Kind::Null || e->m_Args[1]->m_Kind == Expr::Kind::Null)) {
+            size_t value_index = e->m_Args[0]->m_Kind == Expr::Kind::Null ? 1 : 0;
             expression(e->m_Args[value_index]);
             if (aborted()) {
                 return;
@@ -2464,7 +2464,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
             invalidate_hint(e->m_Args[1].Get());
             e->m_Args.clear();
             e->m_Args.push_back(std::move(value));
-            e->m_Kind = Expr::OptionalTest;
+            e->m_Kind = Expr::Kind::OptionalTest;
             e->m_Type = Type{"bool"};
             break;
         }
@@ -2518,7 +2518,7 @@ void Checker::expression_value(E& e, ExpectedType expected, ExpectedType callbac
         if (!logical && !a && !b && !(!compare && expected && expected->Numeric())) {
             const auto number = [&](const E& x) {
                 return IsFloatingLiteral(x) ||
-                       (x->m_Kind == Expr::Integer && x->m_Literal == Expr::Literal::Number);
+                       (x->m_Kind == Expr::Kind::Integer && x->m_Literal == Expr::Literal::Number);
             };
             const bool first = number(e->m_Args[0]), second = number(e->m_Args[1]);
             // `1 + 2 == 3.0` and `id(2) == 2.0` have no hint only because their literals
@@ -2753,7 +2753,7 @@ void Checker::member_of_checked_base(E& e) {
     // a second unconsumed temporary).
     if (!e->m_Args[0]->m_IsPlace) {
         auto temporary = make_expr();
-        temporary->m_Kind = Expr::Temporary;
+        temporary->m_Kind = Expr::Kind::Temporary;
         temporary->m_Span = e->m_Args[0]->m_Span;
         temporary->m_Type = e->m_Args[0]->m_Type;
         temporary->m_Symbol = symbols_.FreshId(temporary->m_Span);

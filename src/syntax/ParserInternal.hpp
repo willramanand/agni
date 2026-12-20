@@ -156,7 +156,7 @@ class Parser
     static auto PortableSignature(const Function& f) -> bool;
     auto AtLazyBody() const -> bool
     {
-        return Peek().m_Kind == Token::Symbol && Peek().m_Text == k_LazyBodyText;
+        return Peek().m_Kind == Token::Kind::Symbol && Peek().m_Text == k_LazyBodyText;
     }
     bool m_DeclOnlyBodies = false;
     // L5.3: non-generic, non-const, synchronous fn/method bodies in
@@ -267,7 +267,7 @@ class Parser
     auto Take() -> Token
     {
         auto t = Peek();
-        if (t.m_Kind != Token::End)
+        if (t.m_Kind != Token::Kind::End)
         {
             if (m_Layout)
             {
@@ -379,7 +379,7 @@ class Parser
     auto BoundedStatementHead() const -> bool;
     auto StatementWord(size_t k) const -> bool
     {
-        return k < m_Tokens.size() && m_Tokens[k].m_Kind == Token::Word && !ReservedWord(m_Tokens[k].m_Text);
+        return k < m_Tokens.size() && m_Tokens[k].m_Kind == Token::Kind::Word && !ReservedWord(m_Tokens[k].m_Text);
     }
     // Tokens the statement-head scans visited (AGNI_INTERNAL_TYPE_SCAN hook,
     // `statement-scan`).
@@ -460,7 +460,7 @@ class Parser
         {
             return Peek();
         }
-        if (Peek().m_Kind == Token::Word && Peek().m_Text == "new")
+        if (Peek().m_Kind == Token::Kind::Word && Peek().m_Text == "new")
         {
             return Take();
         }
@@ -508,7 +508,7 @@ class Parser
     auto IsConstImportCAt(size_t idx) const -> bool
     {
         return idx + 4 < m_Tokens.size() && m_Tokens[idx].m_Text == "const" &&
-               m_Tokens[idx + 1].m_Kind == Token::Word && m_Tokens[idx + 2].m_Text == "=" &&
+               m_Tokens[idx + 1].m_Kind == Token::Kind::Word && m_Tokens[idx + 2].m_Text == "=" &&
                m_Tokens[idx + 3].m_Text == "@" && m_Tokens[idx + 4].m_Text == "import_c";
     }
     static auto ValidCHeaderSpec(std::string_view raw) -> bool;
@@ -553,14 +553,14 @@ class Parser
         // In a type, consume one closing angle even when the lexer formed >= or >>.
         if (Peek().m_Text.size() > 1 && Peek().m_Text.starts_with('>'))
         {
-            SplitFirst(SyntaxLayout::AngleClose);
+            SplitFirst(SyntaxLayout::Role::AngleClose);
         }
         else
         {
             auto tok = Need(">");
             if (!m_Stopped)
             {
-                Mark(tok, SyntaxLayout::AngleClose);
+                Mark(tok, SyntaxLayout::Role::AngleClose);
             }
         }
     }
@@ -627,7 +627,7 @@ class Parser
         }
         // A call through a dotted name keeps its segments' depth (see the name fold
         // in postfix parsing).
-        e.m_TreeDepth = e.m_Kind == Expr::Call ? 1 + static_cast<size_t>(std::ranges::count(e.m_Text, '.')) : 1;
+        e.m_TreeDepth = e.m_Kind == Expr::Kind::Call ? 1 + static_cast<size_t>(std::ranges::count(e.m_Text, '.')) : 1;
         for (const auto& arg : e.m_Args)
         {
             e.m_TreeDepth = std::max(e.m_TreeDepth, arg->m_TreeDepth + 1);
@@ -657,11 +657,11 @@ class Parser
     static auto HiddenBinding(std::string_view name, bool mutableBinding, E value, Span span) -> S;
     static auto LiteralBound(const Expr& e) -> bool
     {
-        if (e.m_Kind == Expr::Unary && e.m_Text == "-")
+        if (e.m_Kind == Expr::Kind::Unary && e.m_Text == "-")
         {
             return LiteralBound(*e.m_Args[0]);
         }
-        return e.m_Kind == Expr::Integer && e.m_Literal == Expr::Literal::Number;
+        return e.m_Kind == Expr::Kind::Integer && e.m_Literal == Expr::Literal::Number;
     }
     // L1 (history.md#core-ergonomics section 1, D627-D631): `for (x in a..b)` /
     // `a..=b` and `for (x in xs)` over an array or view. `loop` has consumed `for
@@ -691,7 +691,7 @@ class Parser
     // negated. L8 (D-C221): `if let PATTERN = value { A } else { B }` with any
     // match pattern is the statement `match value { PATTERN => { A } _ => { B }
     // }`, so it keeps every match rule (bindings, exhaustiveness-free catch-all,
-    // borrow narrowing). `if let name = optional` stays Stmt::IfLet. `st` has
+    // borrow narrowing). `if let name = optional` stays Stmt::Kind::IfLet. `st` has
     // consumed `if let`.
     auto ParseIfLetPattern(S st) -> S;
     // D1107: an `if` expression arm `{ statements.. value }`: the last statement,
@@ -702,7 +702,7 @@ class Parser
     // followed by `(` / `let` starts a nested `if` expression.
     void ParseIfArm(MatchArm& arm);
     // D1107: `if c { a } else { b }` in expression position (`t` = the taken
-    // `if`) is the value match `Expr::Match` with text "if": args = {c}, arms =
+    // `if`) is the value match `Expr::Kind::Match` with text "if": args = {c}, arms =
     // {then, else (wildcard)}; the checker types c as bool and dispatches on it.
     // `else if` nests another such expression as the else arm's value; `if let
     // PATTERN = v { a } else { b }` is text "if let" with the pattern arm (the
@@ -718,7 +718,7 @@ class Parser
     auto SubPatternFollows() const -> bool
     {
         return At("(") || At("{") || TypedStructPatternFollows() || At("true") || At("false") || At("-") ||
-               Peek().m_Kind == Token::Number || Peek().m_Kind == Token::Char || At(".") || ResultPatternFollows();
+               Peek().m_Kind == Token::Kind::Number || Peek().m_Kind == Token::Kind::Char || At(".") || ResultPatternFollows();
     }
     auto ParseValuePatterns() -> std::vector<MatchValuePattern>;
     auto ParseMatchPattern(std::vector<std::string>& outBindings) -> std::shared_ptr<MatchPattern>;
@@ -773,7 +773,7 @@ class Parser
     };
     auto TypedStructPatternFollows() const -> bool
     {
-        return Peek().m_Kind == Token::Word && m_Position + 1 < m_Tokens.size() &&
+        return Peek().m_Kind == Token::Kind::Word && m_Position + 1 < m_Tokens.size() &&
                (m_Tokens[m_Position + 1].m_Text == "{" || m_Tokens[m_Position + 1].m_Text == "::" ||
                 m_Tokens[m_Position + 1].m_Text == "<");
     }

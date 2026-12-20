@@ -219,9 +219,9 @@ bool MarkerRule(const Program& program, const Type& t, MarkerKind kind,
                                   const std::vector<uint8_t>& needs,
                                   const std::vector<Type>& args) {
     static constexpr std::pair<MarkerKind, uint8_t> kTable[] = {
-        {MarkerKind::kShare, MarkerNeedShare},
-        {MarkerKind::kTransfer, MarkerNeedTransfer},
-        {MarkerKind::kReloadSafe, MarkerNeedReloadSafe},
+        {MarkerKind::kShare, k_MarkerNeedShare},
+        {MarkerKind::kTransfer, k_MarkerNeedTransfer},
+        {MarkerKind::kReloadSafe, k_MarkerNeedReloadSafe},
     };
     for (size_t i = 0; i < needs.size() && i < args.size(); ++i) {
       for (const auto& [req_kind, bit] : kTable) {

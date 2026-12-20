@@ -389,7 +389,7 @@ Json Server::InlayHints(Document& document, const Json& params) {
         }
       };
       visit_stmt = [&](const Stmt& st) {
-        if (st.m_Kind == Stmt::ConstFor && st.m_ConstFor && st.m_Body) {
+        if (st.m_Kind == Stmt::Kind::ConstFor && st.m_ConstFor && st.m_Body) {
           const auto& info = *st.m_ConstFor;
           if (!TypeHasParam(info.m_TargetType)) {
             const auto at = index.scan.CodeEndBefore(text, st.m_Body->m_Span.m_Start,

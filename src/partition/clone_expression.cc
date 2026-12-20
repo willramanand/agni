@@ -44,30 +44,30 @@ E Instantiator::Clone(const Expr& e) {
   }
   const bool keep_place = preserve_place_;
   preserve_place_ = false;
-  if (e.m_Kind == Expr::PointerMethod && e.m_Text == "meta_has_hidden") {
+  if (e.m_Kind == Expr::Kind::PointerMethod && e.m_Text == "meta_has_hidden") {
     const Type sub_t = Substitute(e.m_CastType);
     const bool hidden = meta_has_hidden(
         program_, sub_t, program_.m_Units[current_unit_]->m_Module.m_Name);
     auto b = MakeExpr();
-    b->m_Kind = Expr::Boolean;
+    b->m_Kind = Expr::Kind::Boolean;
     b->m_Span = e.m_Span;
     b->m_Text = hidden ? "true" : "false";
     b->m_Constant = Wide{hidden ? 1 : 0};
     b->m_Type = Type{"bool"};
     return b;
   }
-  if (e.m_Kind == Expr::Boolean && e.m_LinkName == deferred_static_assert_mark &&
+  if (e.m_Kind == Expr::Kind::Boolean && e.m_LinkName == deferred_static_assert_mark &&
       e.m_Args.size() == 2 && e.m_Args[0]) {
     CheckDeferredAssert(e);
     auto b = MakeExpr();
-    b->m_Kind = Expr::Boolean;
+    b->m_Kind = Expr::Kind::Boolean;
     b->m_Span = e.m_Span;
     b->m_Text = "true";
     b->m_Constant = Wide{1};
     b->m_Type = Type{"bool"};
     return b;
   }
-  if (e.m_Kind == Expr::PointerMethod &&
+  if (e.m_Kind == Expr::Kind::PointerMethod &&
       (e.m_Text == "meta_fn_annotation" || e.m_Text == "meta_fn_has_annotation")) {
     const Type ann = Substitute(e.m_CastType);
     const Structure* found_st =
@@ -99,7 +99,7 @@ E Instantiator::Clone(const Expr& e) {
     if (e.m_Text == "meta_fn_has_annotation") {
       const bool found_ann = hit != nullptr;
       auto b = MakeExpr();
-      b->m_Kind = Expr::Boolean;
+      b->m_Kind = Expr::Kind::Boolean;
       b->m_Span = e.m_Span;
       b->m_Text = found_ann ? "true" : "false";
       b->m_Constant = Wide{found_ann ? 1 : 0};
@@ -109,19 +109,19 @@ E Instantiator::Clone(const Expr& e) {
     const Type opt_type = Type::Compose(Type::Form::Optional, ann);
     if (hit && hit->m_Evaluated) {
       auto p = MakeExpr();
-      p->m_Kind = Expr::Present;
+      p->m_Kind = Expr::Kind::Present;
       p->m_Span = e.m_Span;
       p->m_Type = opt_type;
       p->m_Args.push_back(clone_constant_expr(*hit->m_Evaluated, e.m_Span));
       return p;
     }
     auto n = MakeExpr();
-    n->m_Kind = Expr::Null;
+    n->m_Kind = Expr::Kind::Null;
     n->m_Span = e.m_Span;
     n->m_Type = opt_type;
     return n;
   }
-  if (e.m_Kind == Expr::PointerMethod &&
+  if (e.m_Kind == Expr::Kind::PointerMethod &&
       (e.m_Text == "reflect_type_annotation" ||
        e.m_Text == "reflect_field_annotation" ||
        e.m_Text == "reflect_variant_annotation")) {
@@ -152,7 +152,7 @@ E Instantiator::Clone(const Expr& e) {
       return MakeExpr();
     }
   }
-  if (e.m_Kind == Expr::Call && e.m_InstanceCall && e.m_InstanceCall->m_Generic &&
+  if (e.m_Kind == Expr::Kind::Call && e.m_InstanceCall && e.m_InstanceCall->m_Generic &&
       e.m_InstanceCall->m_Generic->m_Builtin) {
     if (program_.BuiltinFamily(*e.m_InstanceCall->m_Generic) ==
         BuiltinFamily::Meta) {
@@ -209,7 +209,7 @@ E Instantiator::Clone(const Expr& e) {
         }
         if (method == "Type.name") {
           auto s = MakeExpr();
-          s->m_Kind = Expr::Integer;
+          s->m_Kind = Expr::Kind::Integer;
           s->m_Literal = Expr::Literal::Text;
           s->m_Span = e.m_Span;
           if (target.m_Form == Type::Form::Named) {
@@ -255,7 +255,7 @@ E Instantiator::Clone(const Expr& e) {
         if (method == "Type.has") {
           const bool found_ann = hit != nullptr;
           auto b = MakeExpr();
-          b->m_Kind = Expr::Boolean;
+          b->m_Kind = Expr::Kind::Boolean;
           b->m_Span = e.m_Span;
           b->m_Text = found_ann ? "true" : "false";
           b->m_Constant = Wide{found_ann ? 1 : 0};
@@ -265,22 +265,22 @@ E Instantiator::Clone(const Expr& e) {
         const Type opt_type = Substitute(e.m_Type);
         if (hit && hit->m_Evaluated) {
           auto p = MakeExpr();
-          p->m_Kind = Expr::Present;
+          p->m_Kind = Expr::Kind::Present;
           p->m_Span = e.m_Span;
           p->m_Type = opt_type;
           p->m_Args.push_back(clone_constant_expr(*hit->m_Evaluated, e.m_Span));
           return p;
         }
         auto n = MakeExpr();
-        n->m_Kind = Expr::Null;
+        n->m_Kind = Expr::Kind::Null;
         n->m_Span = e.m_Span;
         n->m_Type = opt_type;
         return n;
       }
     }
   }
-  if (e.m_Kind == Expr::Member && !keep_place && e.m_Args.size() == 1 &&
-      e.m_Args[0]->m_Kind == Expr::Name) {
+  if (e.m_Kind == Expr::Kind::Member && !keep_place && e.m_Args.size() == 1 &&
+      e.m_Args[0]->m_Kind == Expr::Kind::Name) {
     const int bound_sym = RemapSymbol(e.m_Args[0]->m_Symbol);
     if (const auto found = const_struct_bindings_.find(bound_sym);
         found != const_struct_bindings_.end()) {
@@ -304,7 +304,7 @@ E Instantiator::Clone(const Expr& e) {
   }
   static const std::map<std::string, std::string, std::less<>> kOrderingTests =
       {{"is_lt", "<"}, {"is_le", "<="}, {"is_gt", ">"}, {"is_ge", ">="}};
-  const auto test = (e.m_Kind == Expr::Call || e.m_Kind == Expr::MethodCall) &&
+  const auto test = (e.m_Kind == Expr::Kind::Call || e.m_Kind == Expr::Kind::MethodCall) &&
                             e.m_Args.size() == 1 && StdOpsCall(*e.m_Args[0]) &&
                             e.m_Args[0]->m_Text == "compare"
                         ? kOrderingTests.find(e.m_Text)
@@ -326,8 +326,8 @@ E Instantiator::Clone(const Expr& e) {
   auto c = CloneNode(e);
   for (size_t i = 0; i < e.m_Args.size(); ++i) {
     if (i == 0 &&
-        (e.m_Kind == Expr::Borrow ||
-         (keep_place && (e.m_Kind == Expr::Member || e.m_Kind == Expr::Index)))) {
+        (e.m_Kind == Expr::Kind::Borrow ||
+         (keep_place && (e.m_Kind == Expr::Kind::Member || e.m_Kind == Expr::Kind::Index)))) {
       preserve_place_ = true;
     }
     c->m_Args.push_back(Clone(*e.m_Args[i]));
@@ -382,7 +382,7 @@ E Instantiator::Clone(const Expr& e) {
             }
             for (const auto& fn : u->m_Module.m_Functions) {
               if (fn.m_Name == target_name) {
-                c->m_Kind = Expr::Call;
+                c->m_Kind = Expr::Kind::Call;
                 c->m_LinkName = fn.m_LinkName;
                 c->m_BoundInterface = nullptr;
                 c->m_BoundArguments.reset();

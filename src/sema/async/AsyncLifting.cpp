@@ -22,7 +22,7 @@ void Transform::refuse(const std::string& what, Span span) {
 // `$awaitN` read back where the `await` stood (moved out when it owns a resource).
 E Transform::read(const Stmt& binding, Span span) {
     auto name = MakeExpr();
-    name->m_Kind = Expr::Name;
+    name->m_Kind = Expr::Kind::Name;
     name->m_Text = binding.m_Name;
     name->m_Symbol = binding.m_Symbol;
     name->m_Type = binding.m_Type;
@@ -32,7 +32,7 @@ E Transform::read(const Stmt& binding, Span span) {
         return name;
     }
     auto moved = MakeExpr();
-    moved->m_Kind = Expr::Move;
+    moved->m_Kind = Expr::Kind::Move;
     moved->m_Type = binding.m_Type;
     moved->m_Span = span;
     moved->m_Args.push_back(std::move(name));
@@ -45,8 +45,8 @@ void Transform::suspension(Stmt& st, std::vector<S>& before) {
     if (aborted()) {
         return;
     }
-    if (st.m_Kind != Stmt::Binding) {
-        st.m_Kind = Stmt::Binding;
+    if (st.m_Kind != Stmt::Kind::Binding) {
+        st.m_Kind = Stmt::Kind::Binding;
         st.m_Name = "$await" + std::to_string(awaits);
         st.m_Type = st.m_Expr->m_Type;
         st.m_Symbol = next++;
@@ -58,7 +58,7 @@ void Transform::suspension(Stmt& st, std::vector<S>& before) {
 // A fresh local `let <name> = value;` (lowering gives it a frame slot like any binding).
 S Transform::local(const std::string& name, E value) {
     auto st = MakeStmt();
-    st->m_Kind = Stmt::Binding;
+    st->m_Kind = Stmt::Kind::Binding;
     st->m_Span = value->m_Span;
     st->m_Name = name + std::to_string(next);
     st->m_Type = value->m_Type;
@@ -69,7 +69,7 @@ S Transform::local(const std::string& name, E value) {
 // D1118: an `if c { .. } else { .. }` expression (text "if", a bool value match) whose arms
 // await; D1124: also an `if let PATTERN = v` or value `match` expression.
 bool Transform::if_awaits(const Expr& e) {
-    return e.m_Kind == Expr::Match && !e.m_StatementMatch && !e.m_Args.empty() &&
+    return e.m_Kind == Expr::Kind::Match && !e.m_StatementMatch && !e.m_Args.empty() &&
            std::any_of(e.m_Arms.begin(), e.m_Arms.end(),
                        [](const auto& arm) { return arm_awaits(*arm); });
 }
@@ -79,7 +79,7 @@ bool Transform::holds_awaiting_if(const Expr& e) {
     if (if_awaits(e)) {
         return true;
     }
-    return e.m_Kind != Expr::Match &&
+    return e.m_Kind != Expr::Kind::Match &&
            std::any_of(e.m_Args.begin(), e.m_Args.end(),
                        [](const auto& a) { return a && holds_awaiting_if(*a); });
 }
@@ -89,16 +89,16 @@ bool Transform::holds_awaiting_if(const Expr& e) {
 // fields (not through `&mut` or a raw pointer).
 bool Transform::inert(const Expr& e) {
     switch (e.m_Kind) {
-    case Expr::Integer:
-    case Expr::Float:
-    case Expr::Boolean:
-    case Expr::Null:
+    case Expr::Kind::Integer:
+    case Expr::Kind::Float:
+    case Expr::Kind::Boolean:
+    case Expr::Kind::Null:
         return true;
-    case Expr::Name:
+    case Expr::Kind::Name:
         return !e.m_IsPlace || !e.m_MutablePlace;
-    case Expr::Move:
-        return !e.m_Args.empty() && e.m_Args[0]->m_Kind == Expr::Name && inert(*e.m_Args[0]);
-    case Expr::Member:
+    case Expr::Kind::Move:
+        return !e.m_Args.empty() && e.m_Args[0]->m_Kind == Expr::Kind::Name && inert(*e.m_Args[0]);
+    case Expr::Kind::Member:
         return !e.m_Args.empty() && e.m_Args[0]->m_Type.m_Form != Type::Form::MutableReference &&
                !e.m_Args[0]->m_Type.Pointer() && inert(*e.m_Args[0]);
     default:
@@ -109,7 +109,7 @@ bool Transform::inert(const Expr& e) {
 // an await after a call is refused first) is evaluated into a fresh slot first (`let $argN
 // = x;`), so it keeps its place in the evaluation order.
 bool Transform::copied_read(const Expr& e) {
-    return e.m_Type.Copyable() && !e.m_Type.NeedsCleanup() && e.m_Kind != Expr::Move &&
+    return e.m_Type.Copyable() && !e.m_Type.NeedsCleanup() && e.m_Kind != Expr::Kind::Move &&
            !expression_awaits(e);
 }
 // D1118: makes each arm of the awaiting `if` expression `e` suspend in its own statements.
@@ -134,7 +134,7 @@ void Transform::if_arms(Expr& e, std::vector<S>& before) {
                    e.m_Span);
             return;
         }
-    } else if (e.m_Args[0]->m_Kind != Expr::Name && e.m_Args[0]->m_Kind != Expr::Boolean) {
+    } else if (e.m_Args[0]->m_Kind != Expr::Kind::Name && e.m_Args[0]->m_Kind != Expr::Kind::Boolean) {
         auto condition = local("$if", std::move(e.m_Args[0]));
         e.m_Args[0] = read(*condition, condition->m_Span);
         before.push_back(std::move(condition));
@@ -165,7 +165,7 @@ void Transform::if_arms(Expr& e, std::vector<S>& before) {
             }
             if (!arm->m_Body) {
                 arm->m_Body = MakeStmt();
-                arm->m_Body->m_Kind = Stmt::Block;
+                arm->m_Body->m_Kind = Stmt::Kind::Block;
                 arm->m_Body->m_Span = arm->m_Expr->m_Span;
             }
             for (auto& part : value) {
@@ -178,7 +178,7 @@ void Transform::lift(E& e, std::vector<S>& before, bool conditional) {
     if (aborted() || !e || !expression_awaits(*e)) {
         return;
     }
-    if (e->m_Kind == Expr::Await) {
+    if (e->m_Kind == Expr::Kind::Await) {
         if (conditional) {
             refuse("an `await` that runs only on some paths of an expression (`&&`, `||`, "
                    "`??`)",
@@ -187,7 +187,7 @@ void Transform::lift(E& e, std::vector<S>& before, bool conditional) {
         }
         const Span span = e->m_Span;
         auto st = MakeStmt();
-        st->m_Kind = Stmt::Binding;
+        st->m_Kind = Stmt::Kind::Binding;
         st->m_Span = span;
         st->m_Name = "$await" + std::to_string(awaits);
         st->m_Type = e->m_Type;
@@ -220,7 +220,7 @@ void Transform::lift(E& e, std::vector<S>& before, bool conditional) {
         return;
     }
     const bool short_circuit =
-        e->m_Kind == Expr::Binary && (e->m_Text == "&&" || e->m_Text == "||" || e->m_Text == "??");
+        e->m_Kind == Expr::Kind::Binary && (e->m_Text == "&&" || e->m_Text == "||" || e->m_Text == "??");
     bool effects = false;
     for (size_t i = 0; i < e->m_Args.size(); ++i) {
         auto& a = e->m_Args[i];
@@ -262,7 +262,7 @@ void Transform::nested(S& body) {
     if (aborted() || !body) {
         return;
     }
-    if (body->m_Kind == Stmt::Block) {
+    if (body->m_Kind == Stmt::Kind::Block) {
         block(body->m_Statements);
         return;
     }
@@ -272,7 +272,7 @@ void Transform::nested(S& body) {
         return;
     }
     auto wrapped = MakeStmt();
-    wrapped->m_Kind = Stmt::Block;
+    wrapped->m_Kind = Stmt::Kind::Block;
     wrapped->m_Span = body->m_Span;
     before.push_back(std::move(body));
     wrapped->m_Statements = std::move(before);
@@ -283,17 +283,17 @@ void Transform::statement(S& st, std::vector<S>& before) {
         return;
     }
     switch (st->m_Kind) {
-    case Stmt::Block:
+    case Stmt::Kind::Block:
         block(st->m_Statements);
         break;
-    case Stmt::Binding:
-    case Stmt::Expression:
-    case Stmt::Discard:
-        if (st->m_Kind == Stmt::Binding && st->m_AsyncLet) {
+    case Stmt::Kind::Binding:
+    case Stmt::Kind::Expression:
+    case Stmt::Kind::Discard:
+        if (st->m_Kind == Stmt::Kind::Binding && st->m_AsyncLet) {
             has_async_let = true;
             ++awaits;
             lift(st->m_Expr, before, false);
-        } else if (st->m_Expr && st->m_Expr->m_Kind == Expr::Await && !st->m_DestructureEnd) {
+        } else if (st->m_Expr && st->m_Expr->m_Kind == Expr::Kind::Await && !st->m_DestructureEnd) {
             suspension(*st, before);
         } else if (st->m_Expr && if_awaits(*st->m_Expr)) {
             if_arms(*st->m_Expr, before); // the whole value: it stays in place (D1118)
@@ -301,18 +301,18 @@ void Transform::statement(S& st, std::vector<S>& before) {
             lift(st->m_Expr, before, false);
         }
         break;
-    case Stmt::Assign:
+    case Stmt::Kind::Assign:
         if (st->m_Place && expression_awaits(*st->m_Place)) {
             refuse("an `await` in an assignment's place", st->m_Place->m_Span);
             return;
         }
         lift(st->m_Expr, before, false);
         break;
-    case Stmt::Return:
+    case Stmt::Kind::Return:
         lift(st->m_Expr, before, false);
         break;
-    case Stmt::If:
-    case Stmt::IfLet:
+    case Stmt::Kind::If:
+    case Stmt::Kind::IfLet:
         lift(st->m_Condition, before, false);
         if (aborted()) {
             return;
@@ -320,8 +320,8 @@ void Transform::statement(S& st, std::vector<S>& before) {
         nested(st->m_Body);
         nested(st->m_Otherwise);
         break;
-    case Stmt::While:
-    case Stmt::For:
+    case Stmt::Kind::While:
+    case Stmt::Kind::For:
         if (st->m_Init) {
             statement(st->m_Init, before);
             if (aborted()) {
@@ -335,9 +335,9 @@ void Transform::statement(S& st, std::vector<S>& before) {
         }
         nested(st->m_Body);
         break;
-    case Stmt::Match: {
+    case Stmt::Kind::Match: {
         auto& m = *st->m_Expr;
-        if (m.m_Kind != Expr::Match) {
+        if (m.m_Kind != Expr::Kind::Match) {
             lift(st->m_Expr, before, false);
             break;
         }
@@ -359,12 +359,12 @@ void Transform::statement(S& st, std::vector<S>& before) {
                 // D1124: `p => await op,` runs as the block arm `p => { discard await op; }`.
                 auto value = MakeStmt();
                 const auto& type = arm->m_Expr->m_Type;
-                value->m_Kind = type.m_Form == Type::Form::Named && type.m_Name == "void" ? Stmt::Expression
-                                                                              : Stmt::Discard;
+                value->m_Kind = type.m_Form == Type::Form::Named && type.m_Name == "void" ? Stmt::Kind::Expression
+                                                                              : Stmt::Kind::Discard;
                 value->m_Span = arm->m_Expr->m_Span;
                 value->m_Expr = std::move(arm->m_Expr);
                 arm->m_Body = MakeStmt();
-                arm->m_Body->m_Kind = Stmt::Block;
+                arm->m_Body->m_Kind = Stmt::Kind::Block;
                 arm->m_Body->m_Span = value->m_Span;
                 arm->m_Body->m_Statements.push_back(std::move(value));
             }
@@ -381,7 +381,7 @@ void Transform::statement(S& st, std::vector<S>& before) {
         }
         break;
     }
-    case Stmt::Defer:
+    case Stmt::Kind::Defer:
         if (transform_defer_depth == 0 && is_defer_await(*st)) {
             ++transform_defer_depth;
             has_defer_await = true;

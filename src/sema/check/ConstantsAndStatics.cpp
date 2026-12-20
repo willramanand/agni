@@ -34,8 +34,8 @@ uint64_t require_field_offset(lowering::IrTypes& types, lowering::IrType shape,
 // `T.from_le_bytes([..])` / `from_be_bytes` / `from_ne_bytes` on an integer T: an array literal
 // argument that folds to a scalar (H7.1), so it is no composite constant.
 static bool int_bytes_call(const Expr& e) {
-    if (e.m_Kind != Expr::Call || e.m_Args.size() != 1 || !e.m_Args[0] ||
-        e.m_Args[0]->m_Kind != Expr::ArrayLiteral) {
+    if (e.m_Kind != Expr::Kind::Call || e.m_Args.size() != 1 || !e.m_Args[0] ||
+        e.m_Args[0]->m_Kind != Expr::Kind::ArrayLiteral) {
         return false;
     }
     const auto dot = e.m_Text.find('.');
@@ -62,11 +62,11 @@ bool composite_value(const Expr& root) {
             continue;
         }
         switch (e.m_Kind) {
-        case Expr::Initializer:
-        case Expr::Variant:
-        case Expr::New:
-        case Expr::ArrayLiteral:
-        case Expr::ArrayRepeat:
+        case Expr::Kind::Initializer:
+        case Expr::Kind::Variant:
+        case Expr::Kind::New:
+        case Expr::Kind::ArrayLiteral:
+        case Expr::Kind::ArrayRepeat:
             return true;
         default:
             break;
@@ -106,7 +106,7 @@ void Checker::constants() {
         // struct / array constant naming one (`up: Vec3 = UP`, in any order).
         if (!c.m_Placeholder && !c.m_Poisoned &&
             (holds_layout_query(*c.m_Expr) || CompositeConstant(c) ||
-             (c.m_Expr->m_Kind == Expr::Name &&
+             (c.m_Expr->m_Kind == Expr::Kind::Name &&
               (c.m_Type.m_Form == Type::Form::Array ||
                (c.m_Type.m_Form == Type::Form::Named && c.m_Type.Bits() == 0))))) {
             late_constants.push_back(&c);
@@ -136,10 +136,10 @@ void Checker::check_constant(Constant& c) {
     }
 }
 bool Checker::holds_const_call(const Expr& e) {
-    if (e.m_Kind == Expr::MethodCall && e.m_Text == "raw") {
+    if (e.m_Kind == Expr::Kind::MethodCall && e.m_Text == "raw") {
         return true;
     }
-    if (e.m_Kind == Expr::Call && !scopes.HasLocalRoot(e.m_Text)) {
+    if (e.m_Kind == Expr::Kind::Call && !scopes.HasLocalRoot(e.m_Text)) {
         if (e.m_Text.ends_with(".raw") || e.m_Text.ends_with(".from_raw")) {
             return true;
         }
@@ -164,7 +164,7 @@ bool Checker::holds_const_call(const Expr& e) {
         }
     }
     // A dotted name reads a member of its first segment (`K.attrs[0]`).
-    if (e.m_Kind == Expr::Name && call_names.contains(e.m_Text.substr(0, e.m_Text.find('.')))) {
+    if (e.m_Kind == Expr::Kind::Name && call_names.contains(e.m_Text.substr(0, e.m_Text.find('.')))) {
         return true;
     }
     return std::any_of(e.m_Args.begin(), e.m_Args.end(),
@@ -222,8 +222,8 @@ void Checker::const_fn_subset(Function& f) {
 void Checker::spelled(const Expr& e, std::vector<std::string>& calls,
                     std::vector<std::string>& names) {
     // A dotted name (`K.f`) depends on its first segment.
-    (e.m_Kind == Expr::Call ? calls : names)
-        .push_back(e.m_Kind == Expr::Call ? e.m_Text : e.m_Text.substr(0, e.m_Text.find('.')));
+    (e.m_Kind == Expr::Kind::Call ? calls : names)
+        .push_back(e.m_Kind == Expr::Kind::Call ? e.m_Text : e.m_Text.substr(0, e.m_Text.find('.')));
     for (const auto& arg : e.m_Args) {
         if (arg) {
             spelled(*arg, calls, names);
@@ -336,7 +336,7 @@ bool Checker::names_imported_late_constant(const Expr& e) {
 }
 bool Checker::holds_layout_query(const Expr& e) {
     if (LayoutQueryName(program, unit, e) || meta_builtin_name(e.m_Text) == "has_hidden" ||
-        (e.m_Kind == Expr::Name &&
+        (e.m_Kind == Expr::Kind::Name &&
          (late_names.contains(e.m_Text) || names_imported_late_constant(e)))) {
         return true;
     }
@@ -477,7 +477,7 @@ void Checker::layout_constants() {
 }
 bool Checker::names_pending(const Expr& e, const std::unordered_set<std::string>& pending,
                           const std::string& self) {
-    if (e.m_Kind == Expr::Name && e.m_Text != self && pending.contains(e.m_Text)) {
+    if (e.m_Kind == Expr::Kind::Name && e.m_Text != self && pending.contains(e.m_Text)) {
         return true;
     }
     return std::any_of(e.m_Args.begin(), e.m_Args.end(),
@@ -536,11 +536,11 @@ bool Checker::static_aggregate(E& init, const Type& type, uint64_t offset, Globa
                       bool check_privacy) {
     lowering::IrTypes types;
     std::set<std::string> open;
-    if ((init->m_Kind == Expr::ArrayLiteral || init->m_Kind == Expr::ArrayRepeat) &&
+    if ((init->m_Kind == Expr::Kind::ArrayLiteral || init->m_Kind == Expr::Kind::ArrayRepeat) &&
         type.m_Form == Type::Form::Array && type.m_Element && type.m_Length != Type::k_Unsized) {
         const auto element = CheckedIrShape(types, program, *type.m_Element, open);
         const uint64_t width = element ? types.alloc_size(*element) : 0;
-        if (init->m_Kind == Expr::ArrayLiteral) {
+        if (init->m_Kind == Expr::Kind::ArrayLiteral) {
             if (init->m_Args.size() != type.m_Length) {
                 fail_nonthrowing(s, "E0102",
                                  "array literal has " + std::to_string(init->m_Args.size()) +
@@ -578,10 +578,10 @@ bool Checker::static_aggregate(E& init, const Type& type, uint64_t offset, Globa
         }
         return true;
     }
-    if (init->m_Kind == Expr::Null && type.m_Form == Type::Form::Optional) {
+    if (init->m_Kind == Expr::Kind::Null && type.m_Form == Type::Form::Optional) {
         return true;
     }
-    if (init->m_Kind == Expr::Present && type.m_Form == Type::Form::Optional && type.m_Element &&
+    if (init->m_Kind == Expr::Kind::Present && type.m_Form == Type::Form::Optional && type.m_Element &&
         !init->m_Args.empty()) {
         if (type.NullNiche()) {
             static_image(init->m_Args[0], *type.m_Element, offset, g);
@@ -596,7 +596,7 @@ bool Checker::static_aggregate(E& init, const Type& type, uint64_t offset, Globa
                      offset + require_field_offset(types, *laid, {1}), g);
         return !aborted();
     }
-    if (init->m_Kind == Expr::Variant && type.m_Form == Type::Form::Named && program.m_Enumerations) {
+    if (init->m_Kind == Expr::Kind::Variant && type.m_Form == Type::Form::Named && program.m_Enumerations) {
         const auto found = program.m_Enumerations->find(type.m_Name);
         if (found != program.m_Enumerations->end() && init->m_Symbol >= 0 &&
             static_cast<size_t>(init->m_Symbol) < found->second->m_Variants.size()) {
@@ -632,7 +632,7 @@ bool Checker::static_aggregate(E& init, const Type& type, uint64_t offset, Globa
             return true;
         }
     }
-    if (type.m_Form != Type::Form::Named || init->m_Kind != Expr::Initializer) {
+    if (type.m_Form != Type::Form::Named || init->m_Kind != Expr::Kind::Initializer) {
         return false;
     }
     const auto found = program.m_Structures->find(type.m_Name);
@@ -732,7 +732,7 @@ E Checker::field_default(const Structure& structure, size_t index, Span span) {
             return nullptr;
         }
         auto e = make_expr();
-        e->m_Kind = Expr::Name;
+        e->m_Kind = Expr::Kind::Name;
         e->m_Text = name;
         e->m_Span = span;
         if (StaticViewLiteral(*found)) {
@@ -756,7 +756,7 @@ E Checker::field_default(const Structure& structure, size_t index, Span span) {
 // the borrow checker, the shared text global in lowering).
 void Checker::view_constant_use(Expr& e, const Constant& c) {
     const Expr& literal = *c.m_Expr;
-    e.m_Kind = Expr::Integer;
+    e.m_Kind = Expr::Kind::Integer;
     e.m_Literal = literal.m_Literal;
     e.m_Text = literal.m_Text;
     e.m_Args.clear();
@@ -779,16 +779,16 @@ void Checker::view_constant_use(Expr& e, const Constant& c) {
 // PF1.c (P-007): the first element of a checked composite constant that is not a folded
 // scalar, `none` or a nested array / struct / enum literal of them; nullptr = all constant.
 const Expr* Checker::non_constant_element(const Expr& e) {
-    if (e.m_Constant || e.m_FloatingConstant || e.m_Kind == Expr::Null ||
-        (e.m_Kind == Expr::Integer && e.m_Literal == Expr::Literal::Text && e.m_Type.StringView())) {
+    if (e.m_Constant || e.m_FloatingConstant || e.m_Kind == Expr::Kind::Null ||
+        (e.m_Kind == Expr::Kind::Integer && e.m_Literal == Expr::Literal::Text && e.m_Type.StringView())) {
         return nullptr;
     }
     switch (e.m_Kind) {
-    case Expr::ArrayLiteral:
-    case Expr::ArrayRepeat:
-    case Expr::Initializer:
-    case Expr::Variant:
-    case Expr::Present:
+    case Expr::Kind::ArrayLiteral:
+    case Expr::Kind::ArrayRepeat:
+    case Expr::Kind::Initializer:
+    case Expr::Kind::Variant:
+    case Expr::Kind::Present:
         for (const auto& arg : e.m_Args) {
             if (!arg) {
                 return &e;
@@ -816,24 +816,24 @@ E Checker::constant_tree(const const_eval::Value& v, const Type& type, Span span
     e->m_Span = span;
     e->m_Type = type;
     const auto leaf_bad = [&] {
-        e->m_Kind = Expr::Name;
+        e->m_Kind = Expr::Kind::Name;
         return std::move(e);
     };
     if (type.m_Form == Type::Form::Named && type.Character()) {
-        e->m_Kind = Expr::Integer;
+        e->m_Kind = Expr::Kind::Integer;
         e->m_Literal = Expr::Literal::Char;
         e->m_Constant = v.bits;
         e->m_Text = WideDecimal(v.bits);
         return e;
     }
     if (type.m_Form == Type::Form::Named && type.StringView() && v.text) {
-        e->m_Kind = Expr::Integer;
+        e->m_Kind = Expr::Kind::Integer;
         e->m_Literal = Expr::Literal::Text;
         e->m_Text = *v.text;
         return e;
     }
     if (type.m_Form == Type::Form::Named && (type.Integer() || type.m_Name == "bool")) {
-        e->m_Kind = type.m_Name == "bool" ? Expr::Boolean : Expr::Integer;
+        e->m_Kind = type.m_Name == "bool" ? Expr::Kind::Boolean : Expr::Kind::Integer;
         e->m_Literal = Expr::Literal::Number;
         e->m_Constant = v.bits;
         e->m_Text = type.m_Name == "bool" ? (v.bits != 0 ? "true" : "false")
@@ -841,7 +841,7 @@ E Checker::constant_tree(const const_eval::Value& v, const Type& type, Span span
         return e;
     }
     if (type.m_Form == Type::Form::Named && type.Floating()) {
-        e->m_Kind = Expr::Float;
+        e->m_Kind = Expr::Kind::Float;
         e->m_Literal = Expr::Literal::Number;
         e->m_FloatingConstant = const_eval::float_value(v.bits);
         e->m_Text = std::to_string(*e->m_FloatingConstant);
@@ -849,13 +849,13 @@ E Checker::constant_tree(const const_eval::Value& v, const Type& type, Span span
     }
     if (type.m_Form == Type::Form::Optional && type.m_Element) {
         if (v.bits == 0) {
-            e->m_Kind = Expr::Null;
+            e->m_Kind = Expr::Kind::Null;
             return e;
         }
         if (v.parts.size() != 1) {
             return leaf_bad();
         }
-        e->m_Kind = Expr::Present;
+        e->m_Kind = Expr::Kind::Present;
         e->m_Args.push_back(constant_tree(v.parts[0], *type.m_Element, span));
         return e;
     }
@@ -863,7 +863,7 @@ E Checker::constant_tree(const const_eval::Value& v, const Type& type, Span span
         if (v.parts.size() != type.m_Length) {
             return leaf_bad();
         }
-        e->m_Kind = Expr::ArrayLiteral;
+        e->m_Kind = Expr::Kind::ArrayLiteral;
         for (const auto& part : v.parts) {
             e->m_Args.push_back(constant_tree(part, *type.m_Element, span));
         }
@@ -881,7 +881,7 @@ E Checker::constant_tree(const const_eval::Value& v, const Type& type, Span span
             if (v.parts.size() != variant.m_Fields.size()) {
                 return leaf_bad();
             }
-            e->m_Kind = Expr::Variant;
+            e->m_Kind = Expr::Kind::Variant;
             e->m_Symbol = static_cast<int>(v.bits);
             e->m_Text = type.m_Name.Str() + "." + variant.m_Name;
             for (size_t i = 0; i < v.parts.size(); ++i) {
@@ -898,7 +898,7 @@ E Checker::constant_tree(const const_eval::Value& v, const Type& type, Span span
         v.parts.size() != found->second->m_Fields.size()) {
         return leaf_bad();
     }
-    e->m_Kind = Expr::Initializer;
+    e->m_Kind = Expr::Kind::Initializer;
     e->m_Text = type.m_Name.Str();
     for (size_t i = 0; i < v.parts.size(); ++i) {
         const Field& f = found->second->m_Fields[i];
@@ -1026,7 +1026,7 @@ void Checker::static_image(E& init, const Type& type, uint64_t offset, GlobalDec
     if (static_aggregate(init, type, offset, g) || aborted()) {
         return;
     }
-    if (init->m_Kind == Expr::Call) {
+    if (init->m_Kind == Expr::Kind::Call) {
         struct RepeatGuard {
             bool& flag;
             bool saved;
@@ -1080,7 +1080,7 @@ void Checker::static_image(E& init, const Type& type, uint64_t offset, GlobalDec
     if (static_aggregate(init, type, offset, g, false) || aborted()) {
         return;
     }
-    if (init->m_Kind == Expr::Null && type.NullNiche()) {
+    if (init->m_Kind == Expr::Kind::Null && type.NullNiche()) {
         return; // H4.2c: a niche None is one null (all-zero) word
     }
     lowering::IrTypes types;
@@ -1167,7 +1167,7 @@ void Checker::constant(Constant& c) {
     }
     // PF1.c (P-007): an array / struct literal of constants, checked late (struct fields
     // resolved); each use is a copy of the checked tree (composite_use).
-    if (c.m_Late && (CompositeConstant(c) || c.m_Expr->m_Kind == Expr::Name) &&
+    if (c.m_Late && (CompositeConstant(c) || c.m_Expr->m_Kind == Expr::Kind::Name) &&
         (c.m_Type.m_Form == Type::Form::Array || c.m_Type.m_Form == Type::Form::Optional ||
          (c.m_Type.m_Form == Type::Form::Named && c.m_Type.Bits() == 0))) {
         constant_initializer = true;

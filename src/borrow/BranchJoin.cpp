@@ -36,7 +36,7 @@ void BorrowChecker::BranchIf(const Stmt& st, State state, std::vector<std::optio
 {
     // Spec l.263: `if let v = &opt` / `&mut opt` binds `&T` / `&mut T` to the
     // payload.
-    const bool k_Borrowed = st.m_Kind == Stmt::IfLet && st.m_Condition->m_Type.Reference();
+    const bool k_Borrowed = st.m_Kind == Stmt::Kind::IfLet && st.m_Condition->m_Type.Reference();
     Value value;
     {
         FullExprScope fullExpr(*this);
@@ -71,7 +71,7 @@ void BorrowChecker::BranchIf(const Stmt& st, State state, std::vector<std::optio
         outs[1] = std::move(state);
         return;
     }
-    if (st.m_Kind == Stmt::IfLet)
+    if (st.m_Kind == Stmt::Kind::IfLet)
     {
         if (value.Present())
         {

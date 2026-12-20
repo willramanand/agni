@@ -41,7 +41,7 @@ bool RecheckDisabled() {
 namespace {
 int MaxSymbolInStmt(const Stmt& s);
 int MaxSymbolInExpr(const Expr& e) {
-  int m = e.m_Kind == Expr::Variant ? -1 : e.m_Symbol;
+  int m = e.m_Kind == Expr::Kind::Variant ? -1 : e.m_Symbol;
   for (const auto& a : e.m_Args) {
     if (a) {
       m = std::max(m, MaxSymbolInExpr(*a));

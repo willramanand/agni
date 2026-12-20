@@ -44,7 +44,7 @@ bool meta_field_visible(const Structure& structure, const Field& field,
 bool meta_has_hidden(const Program& program, const Type& type,
                      const std::string& site_module);
 // UA2: the `link_name` of a block `static_assert` the checker deferred to its
-// instances (an Expr::Boolean keeping args = {condition, message}); the
+// instances (an Expr::Kind::Boolean keeping args = {condition, message}); the
 // instantiator folds it per instance.
 inline constexpr std::string_view deferred_static_assert_mark =
     "crux.deferred_static_assert";

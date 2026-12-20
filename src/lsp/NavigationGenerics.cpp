@@ -35,8 +35,8 @@ size_t DeclarationEnd(const std::vector<Token>& tokens, size_t from,
       tokens.begin(), tokens.end(), from,
       [](const Token& t, size_t offset) { return t.m_Span.m_Start < offset; });
   int depth = 0;
-  for (; at != tokens.end() && at->m_Kind != Token::End; ++at) {
-    if (at->m_Kind != Token::Symbol) {
+  for (; at != tokens.end() && at->m_Kind != Token::Kind::End; ++at) {
+    if (at->m_Kind != Token::Kind::Symbol) {
       continue;
     }
     const auto& s = at->m_Text;
@@ -195,7 +195,7 @@ std::vector<Span> GenericUses(const std::vector<Token>& tokens,
       tokens.begin(), tokens.end(), param.m_Span.m_End,
       [](const Token& t, size_t offset) { return t.m_Span.m_Start < offset; });
   for (; at != tokens.end() && at->m_Span.m_End <= site.scope_end; ++at) {
-    if (at->m_Kind == Token::Word && at->m_Text == param.m_Name &&
+    if (at->m_Kind == Token::Kind::Word && at->m_Text == param.m_Name &&
         (at == tokens.begin() || std::prev(at)->m_Text != ".")) {
       uses.push_back(at->m_Span);
     }
@@ -221,13 +221,13 @@ std::optional<InstanceHover> DescribeInstance(const Analysis& analysis,
   auto at = std::partition_point(
       tokens.begin(), tokens.end(),
       [&](const Token& t) { return t.m_Span.m_End <= offset; });
-  if (at == tokens.end() || at->m_Kind != Token::Word ||
+  if (at == tokens.end() || at->m_Kind != Token::Kind::Word ||
       at + 1 == tokens.end() || at[1].m_Text != "<") {
     return std::nullopt;
   }
   std::string args;
   int depth = 0;
-  for (auto t = at + 1; t != tokens.end() && t->m_Kind != Token::End; ++t) {
+  for (auto t = at + 1; t != tokens.end() && t->m_Kind != Token::Kind::End; ++t) {
     const int closes = t->m_Text == ">" ? 1 : t->m_Text == ">>" ? 2 : 0;
     if (t->m_Text == "<") {
       if (depth++ == 0) {
@@ -301,8 +301,8 @@ std::optional<InstanceHover> DescribeInstance(const Analysis& analysis,
       const bool member = !out.empty() && out.back() == '.';
       if (const auto symbol = unit.m_ImportedSymbols.find(word);
           !member && symbol != unit.m_ImportedSymbols.end() &&
-          (symbol->second.m_Kind == Unit::ImportedSymbol::Structure ||
-           symbol->second.m_Kind == Unit::ImportedSymbol::Enumeration)) {
+          (symbol->second.m_Kind == Unit::ImportedSymbol::Kind::Structure ||
+           symbol->second.m_Kind == Unit::ImportedSymbol::Kind::Enumeration)) {
         const auto* name = module_of(symbol->second.m_Unit);
         out += (name ? *name + "." : std::string()) + symbol->second.m_Name;
       } else if (!member && local_nominal(word)) {
@@ -383,7 +383,7 @@ std::optional<GenericHit> GenericAt(const Analysis& analysis, size_t offset) {
           tokens.begin(), tokens.end(),
           [&](const Token& t) { return t.m_Span.m_Start < use.m_End; });
       if (next != tokens.end() && next->m_Text == "." &&
-          next + 1 != tokens.end() && next[1].m_Kind == Token::Word &&
+          next + 1 != tokens.end() && next[1].m_Kind == Token::Kind::Word &&
           inside(next[1].m_Span)) {
         return GenericHit{site, &unit, use, next[1].m_Span};
       }
@@ -515,7 +515,7 @@ std::optional<std::string> MethodInstanceNote(
         return std::nullopt;
       }
     }
-  } else if (at[-2].m_Kind == Token::Word) {
+  } else if (at[-2].m_Kind == Token::Kind::Word) {
     const auto receiver = resolve(at[-2].m_Span.m_Start);
     if (!receiver || (receiver->m_Kind != SymbolReference::Local &&
                       receiver->m_Kind != SymbolReference::Field)) {

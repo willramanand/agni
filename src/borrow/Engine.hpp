@@ -470,7 +470,7 @@ class BorrowChecker
     // explicit `f(&mut x, x)` stays one phase.
     static auto AutorefTwoPhase(const Expr& call, const Expr& arg, bool capture) -> bool
     {
-        return arg.m_Kind == Expr::Borrow && arg.m_Autoref && !arg.m_Args.empty() && arg.m_Args[0] &&
+        return arg.m_Kind == Expr::Kind::Borrow && arg.m_Autoref && !arg.m_Args.empty() && arg.m_Args[0] &&
                call.m_Args.size() > 1 && !call.m_OperandsFirst && !capture && !call.m_StoreInto &&
                !call.m_ScopedSpawn && arg.m_Type.m_Element && !arg.m_Type.m_Element->ContainsBorrow() &&
                !arg.m_Type.m_Element->ContainsResult();
@@ -591,8 +591,8 @@ class BorrowChecker
     // Only the exact place `&mut local` (including method autoref) is tracked.
     static auto BorrowedLocal(const Expr& arg) -> int
     {
-        if (arg.m_Kind == Expr::Borrow && arg.m_Type.m_Form == Type::Form::MutableReference && arg.m_Args.size() == 1 &&
-            arg.m_Args[0]->m_Kind == Expr::Name && arg.m_Args[0]->m_LinkName.Empty())
+        if (arg.m_Kind == Expr::Kind::Borrow && arg.m_Type.m_Form == Type::Form::MutableReference && arg.m_Args.size() == 1 &&
+            arg.m_Args[0]->m_Kind == Expr::Kind::Name && arg.m_Args[0]->m_LinkName.Empty())
         {
             return arg.m_Args[0]->m_Symbol;
         }
@@ -983,11 +983,11 @@ class BorrowChecker
     static auto RawDerefPointer(const Expr& operand) -> const Expr*
     {
         const Expr* root = &operand;
-        while (root->m_Kind == Expr::Member || root->m_Kind == Expr::Index)
+        while (root->m_Kind == Expr::Kind::Member || root->m_Kind == Expr::Kind::Index)
         {
             root = root->m_Args[0].Get();
         }
-        return root->m_Kind == Expr::Dereference && root->m_Args[0]->m_Type.Pointer() && root->m_Args[0]->m_IsPlace
+        return root->m_Kind == Expr::Kind::Dereference && root->m_Args[0]->m_Type.Pointer() && root->m_Args[0]->m_IsPlace
                    ? root->m_Args[0].Get()
                    : nullptr;
     }
@@ -1127,11 +1127,11 @@ class BorrowChecker
     // early.
     static auto RestorableValue(const Expr& e, int symbol, size_t& uses) -> bool
     {
-        if (e.m_Kind == Expr::Match || e.m_Kind == Expr::Try || !e.m_Arms.empty())
+        if (e.m_Kind == Expr::Kind::Match || e.m_Kind == Expr::Kind::Try || !e.m_Arms.empty())
         {
             return false;
         }
-        if (e.m_Kind == Expr::Name && e.m_Symbol == symbol)
+        if (e.m_Kind == Expr::Kind::Name && e.m_Symbol == symbol)
         {
             ++uses;
         }

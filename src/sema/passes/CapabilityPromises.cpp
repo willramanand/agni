@@ -43,7 +43,7 @@ bool ParamAssumedCopy(const std::vector<GenericParam>& generics, const std::vect
     if (const auto* p = FindTemplateParam(generics, name, &idx))
     {
         return p->m_CopyBound || p->m_PlainBound ||
-               (idx < needs.size() && (needs[idx] & (MarkerNeedCopy | MarkerNeedPlain)) != 0);
+               (idx < needs.size() && (needs[idx] & (k_MarkerNeedCopy | k_MarkerNeedPlain)) != 0);
     }
     for (const auto& p : generics)
     {
@@ -64,7 +64,7 @@ bool ParamAssumedPlain(const std::vector<GenericParam>& generics, const std::vec
     size_t idx = 0;
     if (const auto* p = FindTemplateParam(generics, name, &idx))
     {
-        return p->m_PlainBound || (idx < needs.size() && (needs[idx] & MarkerNeedPlain) != 0);
+        return p->m_PlainBound || (idx < needs.size() && (needs[idx] & k_MarkerNeedPlain) != 0);
     }
     for (const auto& p : generics)
     {
@@ -227,7 +227,7 @@ bool VerifyCopyPromiseType(const Program& program, const Type& t, const std::vec
                     {
                         const uint8_t req = req_needs[i];
                         std::string inner;
-                        if ((req & MarkerNeedPlain) != 0)
+                        if ((req & k_MarkerNeedPlain) != 0)
                         {
                             if (!VerifyPlainPromiseType(program, inst.m_InstanceArgs[i], generics, needs, open, inner))
                             {
@@ -236,7 +236,7 @@ bool VerifyCopyPromiseType(const Program& program, const Type& t, const std::vec
                                 return false;
                             }
                         }
-                        else if ((req & MarkerNeedCopy) != 0)
+                        else if ((req & k_MarkerNeedCopy) != 0)
                         {
                             if (!VerifyCopyPromiseType(program, inst.m_InstanceArgs[i], generics, needs, open, inner))
                             {
@@ -317,7 +317,7 @@ bool VerifyCopyPromiseType(const Program& program, const Type& t, const std::vec
                 {
                     const uint8_t req = root->m_CopyNeeds[i];
                     std::string inner;
-                    if ((req & MarkerNeedPlain) != 0)
+                    if ((req & k_MarkerNeedPlain) != 0)
                     {
                         if (!VerifyPlainPromiseType(program, inst.m_InstanceArgs[i], generics, needs, open, inner))
                         {
@@ -326,7 +326,7 @@ bool VerifyCopyPromiseType(const Program& program, const Type& t, const std::vec
                             return false;
                         }
                     }
-                    else if ((req & MarkerNeedCopy) != 0)
+                    else if ((req & k_MarkerNeedCopy) != 0)
                     {
                         if (!VerifyCopyPromiseType(program, inst.m_InstanceArgs[i], generics, needs, open, inner))
                         {
@@ -630,7 +630,7 @@ bool VerifyPlainPromiseType(const Program& program, const Type& t, const std::ve
     {
         for (size_t i = 0; i < root->m_PlainNeeds.size() && i < inst.m_InstanceArgs.size(); ++i)
         {
-            if ((root->m_PlainNeeds[i] & MarkerNeedPlain) == 0)
+            if ((root->m_PlainNeeds[i] & k_MarkerNeedPlain) == 0)
             {
                 continue;
             }

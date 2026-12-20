@@ -414,7 +414,7 @@ auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std
             }
             if (trivia)
             {
-                trivia->push_back({Trivia::Whitespace, {start, i}});
+                trivia->push_back({Trivia::Kind::Whitespace, {start, i}});
             }
             continue;
         }
@@ -426,7 +426,7 @@ auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std
             }
             if (trivia)
             {
-                trivia->push_back({Trivia::LineComment, {start, i}});
+                trivia->push_back({Trivia::Kind::LineComment, {start, i}});
             }
             continue;
         }
@@ -442,17 +442,17 @@ auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std
             i = end + 2;
             if (trivia)
             {
-                trivia->push_back({Trivia::BlockComment, {start, i}});
+                trivia->push_back({Trivia::Kind::BlockComment, {start, i}});
             }
             continue;
         }
-        Token::Kind kind = Token::Symbol;
+        Token::Kind kind = Token::Kind::Symbol;
         if (c == '$' && s.m_Text.compare(i, 2, "$\"") == 0)
         {
             // Interpolated `$"..."` / `$"""..."""` (history.md#string-format F0): one
             // Text token; the parser splits it into text segments and hole
             // expressions.
-            kind = Token::Text;
+            kind = Token::Kind::Text;
             if (!TryScanInterpolated(s, start, nullptr, 0, scans, i))
             {
                 return false;
@@ -460,7 +460,7 @@ auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std
         }
         else if (s.m_Text.compare(i, 3, "\"\"\"") == 0)
         {
-            kind = Token::Text;
+            kind = Token::Kind::Text;
             if (!ScanRawText(s, start, i))
             {
                 return false;
@@ -473,7 +473,7 @@ auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std
         }
         else if (c == '"')
         {
-            kind = Token::Text;
+            kind = Token::Kind::Text;
             if (!ScanPlainText(s, start, i))
             {
                 return false;
@@ -489,7 +489,7 @@ auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std
             // R6a.9f (D-C262 / D-C270): `c"..."` / `w"..."` C string literals; plain
             // escapes only, no raw `c"""` form. One Text token whose text keeps the
             // prefix.
-            kind = Token::Text;
+            kind = Token::Kind::Text;
             if (s.m_Text.compare(i + 1, 3, "\"\"\"") == 0)
             {
                 FailLex(s, "E0007", "a C string literal has no raw form; write c\"...\" with escapes", {start, i + 4});
@@ -509,7 +509,7 @@ auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std
         {
             // R6a.9g (D-C280): `b"..."` byte string, a static `Slice<u8>`; no raw
             // form (D-C282).
-            kind = Token::Text;
+            kind = Token::Kind::Text;
             if (s.m_Text.compare(i + 1, 3, "\"\"\"") == 0)
             {
                 FailLex(s, "E0007",
@@ -530,7 +530,7 @@ auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std
         }
         else if (c == '\'' || (c == 'b' && s.m_Text.compare(i, 2, "b'") == 0))
         {
-            kind = Token::Char;
+            kind = Token::Kind::Char;
             uint32_t ch = 0;
             if (!TryScanCharLiteral(s, i, ch))
             {
@@ -539,7 +539,7 @@ auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std
         }
         else if (Alpha(c))
         {
-            kind = Token::Word;
+            kind = Token::Kind::Word;
             while (i < n && (Alpha(s.m_Text[i]) || Digit(s.m_Text[i])))
             {
                 ++i;
@@ -547,7 +547,7 @@ auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std
         }
         else if (Digit(c))
         {
-            kind = Token::Number;
+            kind = Token::Kind::Number;
             if (s.m_Text.compare(i, 2, "0x") == 0 || s.m_Text.compare(i, 2, "0b") == 0)
             {
                 while (i < n && (Alpha(s.m_Text[i]) || Digit(s.m_Text[i])))
@@ -565,7 +565,7 @@ auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std
                 // fraction.
                 if (i < n && s.m_Text[i] == '.' && (i + 1 >= n || s.m_Text[i + 1] != '.'))
                 {
-                    kind = Token::FloatNumber;
+                    kind = Token::Kind::FloatNumber;
                     ++i;
                     while (i < n && (Digit(s.m_Text[i]) || s.m_Text[i] == '_'))
                     {
@@ -574,7 +574,7 @@ auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std
                 }
                 if (i < n && (s.m_Text[i] == 'e' || s.m_Text[i] == 'E'))
                 {
-                    kind = Token::FloatNumber;
+                    kind = Token::Kind::FloatNumber;
                     ++i;
                     if (i < n && (s.m_Text[i] == '+' || s.m_Text[i] == '-'))
                     {
@@ -620,10 +620,10 @@ auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std
             }
         }
         const size_t k_Kept =
-            scans && c == '$' && kind == Token::Text ? (s.m_Text.compare(start, 4, "$\"\"\"") == 0 ? 4 : 2) : i - start;
+            scans && c == '$' && kind == Token::Kind::Text ? (s.m_Text.compare(start, 4, "$\"\"\"") == 0 ? 4 : 2) : i - start;
         out.push_back({s.m_Text.substr(start, k_Kept), {start, i}, kind});
     }
-    out.push_back({"<eof>", {i, i}, Token::End});
+    out.push_back({"<eof>", {i, i}, Token::Kind::End});
     return true;
 }
 
@@ -668,7 +668,7 @@ auto TryLex(Source& s, std::vector<Token>& out, std::vector<Trivia>* trivia) -> 
         i = 3;
         if (trivia)
         {
-            trivia->push_back({Trivia::ByteOrderMark, {0, i}});
+            trivia->push_back({Trivia::Kind::ByteOrderMark, {0, i}});
         }
     }
     return TryLexRange(s, i, s.m_Text.size(), trivia, out);
@@ -715,7 +715,7 @@ auto LexSkipping(Source& s, const std::vector<Span>& skips) -> std::optional<std
         {
             out.insert(out.end(), std::make_move_iterator(part.begin()), std::make_move_iterator(part.end()));
         }
-        out.push_back({std::string(k_LazyBodyText), skip, Token::Symbol});
+        out.push_back({std::string(k_LazyBodyText), skip, Token::Kind::Symbol});
         i = skip.m_End;
     }
     std::vector<Token> rest;

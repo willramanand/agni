@@ -126,13 +126,13 @@ private:
             m_StagedScopes.emplace_back(k_Scope, symbol);
         }
     }
-    // The call temporaries `e` materializes (Expr::Temporary) live in the scope
+    // The call temporaries `e` materializes (Expr::Kind::Temporary) live in the scope
     // that holds the statement, as a binding does, so its Close step drops them
     // (D105). Arms of a `match` expression are walked too: their payload bindings
     // close with the arm, their temporaries with this scope.
     void Temporaries(const Expr& e)
     {
-        if (e.m_Kind == Expr::Integer)
+        if (e.m_Kind == Expr::Kind::Integer)
         {
             return;
         }
@@ -159,7 +159,7 @@ private:
                     }
                     Temporaries(st->m_Place);
                     Temporaries(st->m_Expr);
-                    if (st->m_Kind == Stmt::Binding)
+                    if (st->m_Kind == Stmt::Kind::Binding)
                     {
                         Declare(st->m_Symbol);
                     }
@@ -170,7 +170,7 @@ private:
                 Temporaries(*arm->m_Expr);
             }
         }
-        if (e.m_Kind == Expr::Temporary)
+        if (e.m_Kind == Expr::Kind::Temporary)
         {
             Declare(e.m_Symbol);
         }
@@ -208,7 +208,7 @@ private:
                 {
                     m_ActiveDefers.push_back(k_Item.m_DeferSt);
                     Emit({Step::ClearHeld});
-                    if (k_Item.m_DeferSt->m_Body->m_Kind == Stmt::Block)
+                    if (k_Item.m_DeferSt->m_Body->m_Kind == Stmt::Kind::Block)
                     {
                         Statement(*k_Item.m_DeferSt->m_Body);
                     }
@@ -306,7 +306,7 @@ private:
 
     static auto HasEarlyExit(const Stmt& st) -> bool
     {
-        if (st.m_Kind == Stmt::Defer)
+        if (st.m_Kind == Stmt::Kind::Defer)
         {
             return false;
         }
@@ -332,7 +332,7 @@ private:
     }
     static auto HasEarlyExit(const Expr& e) -> bool
     {
-        if (e.m_Kind == Expr::Try || e.m_Kind == Expr::Await)
+        if (e.m_Kind == Expr::Kind::Try || e.m_Kind == Expr::Kind::Await)
         {
             return true;
         }
@@ -386,7 +386,7 @@ private:
         Emit({Step::Enter, 0, &st});
         switch (st.m_Kind)
         {
-        case Stmt::Block:
+        case Stmt::Kind::Block:
         {
             Open();
             Statements(st);
@@ -402,7 +402,7 @@ private:
             }
             return;
         }
-        case Stmt::Binding:
+        case Stmt::Kind::Binding:
             Emit({Step::Simple, 0, &st});
             Temporaries(st.m_Expr);
             if (HasEarlyExit(st.m_Expr))
@@ -411,13 +411,13 @@ private:
             }
             Declare(st.m_Symbol);
             return;
-        case Stmt::Defer:
+        case Stmt::Kind::Defer:
             Emit({Step::Simple, 0, &st});
             m_ScopeItems.back().push_back(DeferItem{true, 0, &st});
             return;
-        case Stmt::Assign:
-        case Stmt::Expression:
-        case Stmt::Discard:
+        case Stmt::Kind::Assign:
+        case Stmt::Kind::Expression:
+        case Stmt::Kind::Discard:
             Emit({Step::Simple, 0, &st});
             Temporaries(st.m_Place);
             Temporaries(st.m_Expr);
@@ -428,12 +428,12 @@ private:
             // H2.1d: a `never` call ends the path; no return-time obligation checks
             // run, the following code starts in a block without predecessors
             // (unreachable).
-            if (st.m_Kind == Stmt::Expression && st.m_Expr->m_Kind == Expr::Call && st.m_Expr->m_Terminates)
+            if (st.m_Kind == Stmt::Kind::Expression && st.m_Expr->m_Kind == Expr::Kind::Call && st.m_Expr->m_Terminates)
             {
                 m_Current = Block();
             }
             return;
-        case Stmt::Return:
+        case Stmt::Kind::Return:
             if (HasActiveDefers())
             {
                 Emit({Step::ReturnEval, 0, &st});
@@ -447,14 +447,14 @@ private:
             }
             m_Current = Block();
             return;
-        case Stmt::Break:
+        case Stmt::Kind::Break:
             Jump(TargetLoop(m_Loops, st).m_Exit, TargetLoop(m_Loops, st).m_Level);
             return;
-        case Stmt::Continue:
+        case Stmt::Kind::Continue:
             Jump(TargetLoop(m_Loops, st).m_Next, TargetLoop(m_Loops, st).m_Level);
             return;
-        case Stmt::If:
-        case Stmt::IfLet:
+        case Stmt::Kind::If:
+        case Stmt::Kind::IfLet:
         {
             Branch(ForwardBlock::If, st);
             Temporaries(st.m_Condition);
@@ -467,7 +467,7 @@ private:
             {
                 TryFailureBranch();
             }
-            if (st.m_Kind == Stmt::IfLet)
+            if (st.m_Kind == Stmt::Kind::IfLet)
             {
                 Open();
                 Declare(st.m_Symbol);
@@ -494,7 +494,7 @@ private:
             Emit({Step::Prune, 0, &st});
             return;
         }
-        case Stmt::Match:
+        case Stmt::Kind::Match:
         {
             Branch(ForwardBlock::Match, st);
             Temporaries(*st.m_Expr->m_Args[0]);
@@ -551,8 +551,8 @@ private:
             Emit({Step::Prune, 0, &st});
             return;
         }
-        case Stmt::While:
-        case Stmt::For:
+        case Stmt::Kind::While:
+        case Stmt::Kind::For:
         {
             Open();
             if (st.m_Init)
@@ -596,7 +596,7 @@ private:
             Emit({Step::Prune, 0, &st});
             return;
         }
-        case Stmt::ConstFor:
+        case Stmt::Kind::ConstFor:
         {
             if (st.m_Body)
             {

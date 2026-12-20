@@ -86,14 +86,14 @@ class ClosureScanner {
   void PlaceRoot(const Expr* place) {
     bool deref = false, nested = false;
     while (place &&
-           (place->m_Kind == Expr::Member || place->m_Kind == Expr::Index ||
-            place->m_Kind == Expr::Dereference) &&
+           (place->m_Kind == Expr::Kind::Member || place->m_Kind == Expr::Kind::Index ||
+            place->m_Kind == Expr::Kind::Dereference) &&
            !place->m_Args.empty()) {
-      deref = deref || place->m_Kind == Expr::Dereference;
+      deref = deref || place->m_Kind == Expr::Kind::Dereference;
       nested = true;
       place = place->m_Args[0].Get();
     }
-    if (place && place->m_Kind == Expr::Name) {
+    if (place && place->m_Kind == Expr::Kind::Name) {
       if (auto* c = Capture(place->m_Text)) {
         // d3 slice 4: `*x = v` / `x.f = v` write through x (a `&mut T` capture
         // reborrows exclusively); only `x = v` / `x.f` assign the binding
@@ -108,7 +108,7 @@ class ClosureScanner {
     if (!e) {
       return;
     }
-    if (e->m_Kind == Expr::Name && e->m_Text.starts_with("$closure")) {
+    if (e->m_Kind == Expr::Kind::Name && e->m_Text.starts_with("$closure")) {
       if (const auto* g = nested_(e->m_Text); g && g != &function_) {
         for (const auto& gc : g->m_ClosureCaptures) {
           if (auto* c = Capture(gc.m_Name, true)) {
@@ -125,9 +125,9 @@ class ClosureScanner {
           }
         }
       }
-    } else if (e->m_Kind == Expr::Name) {
+    } else if (e->m_Kind == Expr::Kind::Name) {
       Capture(e->m_Text);
-    } else if (e->m_Kind == Expr::Call && !e->m_Text.empty()) {
+    } else if (e->m_Kind == Expr::Kind::Call && !e->m_Text.empty()) {
       if (auto* c = Capture(e->m_Text)) {
         const auto dot = e->m_Text.find('.');
         if (dot == std::string::npos) {
@@ -141,18 +141,18 @@ class ClosureScanner {
       if (e->m_Text.find('.') == std::string::npos) {
         for (size_t i = 0; i < e->m_Args.size(); ++i) {
           const Expr* arg = e->m_Args[i].Get();
-          if (arg && arg->m_Kind == Expr::Name) {
+          if (arg && arg->m_Kind == Expr::Kind::Name) {
             if (auto* c = Capture(arg->m_Text)) {
               c->m_Passed.emplace_back(e->m_Text, i);
             }
           }
         }
       }
-    } else if (e->m_Kind == Expr::Borrow && e->m_Text == "&mut" &&
+    } else if (e->m_Kind == Expr::Kind::Borrow && e->m_Text == "&mut" &&
                !e->m_Args.empty()) {
       PlaceRoot(e->m_Args[0].Get());
-    } else if (e->m_Kind == Expr::Move && !e->m_Args.empty() && e->m_Args[0] &&
-               e->m_Args[0]->m_Kind == Expr::Name) {
+    } else if (e->m_Kind == Expr::Kind::Move && !e->m_Args.empty() && e->m_Args[0] &&
+               e->m_Args[0]->m_Kind == Expr::Kind::Name) {
       // d4 (D751): `move x` / `move x.f` on a capture consumes it (FnOnce when
       // moved).
       if (auto* c = Capture(e->m_Args[0]->m_Text)) {
@@ -175,11 +175,11 @@ class ClosureScanner {
     if (!st) {
       return;
     }
-    if (st->m_Kind == Stmt::Assign) {
+    if (st->m_Kind == Stmt::Kind::Assign) {
       PlaceRoot(st->m_Place.Get());
     }
-    if (st->m_Kind == Stmt::Binding || st->m_Kind == Stmt::For ||
-        st->m_Kind == Stmt::ConstFor || st->m_Kind == Stmt::IfLet) {
+    if (st->m_Kind == Stmt::Kind::Binding || st->m_Kind == Stmt::Kind::For ||
+        st->m_Kind == Stmt::Kind::ConstFor || st->m_Kind == Stmt::Kind::IfLet) {
       rebound_.push_back(st->m_Name);
     }
     Expression(st->m_Expr.Get());

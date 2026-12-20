@@ -183,7 +183,7 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
   int brace_depth = 0;
   for (size_t i = 0; i < tokens.size(); ++i) {
     const auto& tok = tokens[i];
-    if (tok.m_Kind == Agni::Token::Symbol) {
+    if (tok.m_Kind == Agni::Token::Kind::Symbol) {
       if (tok.m_Text == "{") {
         ++brace_depth;
       } else if (tok.m_Text == "}") {
@@ -196,12 +196,12 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
     if (brace_depth != 0 || in_inactive(tok.m_Span.m_Start)) {
       continue;
     }
-    if (!module_decl_span && tok.m_Kind == Agni::Token::Word &&
+    if (!module_decl_span && tok.m_Kind == Agni::Token::Kind::Word &&
         tok.m_Text == "module") {
       for (size_t j = i + 1; j < tokens.size(); ++j) {
-        if (tokens[j].m_Kind == Agni::Token::Symbol && tokens[j].m_Text == ";") {
+        if (tokens[j].m_Kind == Agni::Token::Kind::Symbol && tokens[j].m_Text == ";") {
           module_decl_span = Agni::Span{tok.m_Span.m_Start, tokens[j].m_Span.m_End};
-          if (j == i + 2 && tokens[i + 1].m_Kind == Agni::Token::Word) {
+          if (j == i + 2 && tokens[i + 1].m_Kind == Agni::Token::Kind::Word) {
             orig_module_name = tokens[i + 1].m_Text;
           }
           i = j;
@@ -210,10 +210,10 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
       }
       continue;
     }
-    if (tok.m_Kind == Agni::Token::Word && tok.m_Text == "fn" &&
-        i + 2 < tokens.size() && tokens[i + 1].m_Kind == Agni::Token::Word &&
+    if (tok.m_Kind == Agni::Token::Kind::Word && tok.m_Text == "fn" &&
+        i + 2 < tokens.size() && tokens[i + 1].m_Kind == Agni::Token::Kind::Word &&
         tokens[i + 1].m_Text == "main" &&
-        tokens[i + 2].m_Kind == Agni::Token::Symbol &&
+        tokens[i + 2].m_Kind == Agni::Token::Kind::Symbol &&
         tokens[i + 2].m_Text == "(") {
       main_name_span = tokens[i + 1].m_Span;
       ++main_token_hits;
@@ -264,7 +264,7 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
       !orig_shadowed_by_import) {
     for (size_t i = 0; i + 1 < tokens.size(); ++i) {
       const auto& tok = tokens[i];
-      if (tok.m_Kind != Agni::Token::Word || tok.m_Text != orig_module_name ||
+      if (tok.m_Kind != Agni::Token::Kind::Word || tok.m_Text != orig_module_name ||
           in_inactive(tok.m_Span.m_Start)) {
         continue;
       }
@@ -272,10 +272,10 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
           tok.m_Span.m_End <= module_decl_span->m_End) {
         continue;
       }
-      if (tokens[i + 1].m_Kind == Agni::Token::Symbol &&
+      if (tokens[i + 1].m_Kind == Agni::Token::Kind::Symbol &&
           tokens[i + 1].m_Text == "::") {
         const bool preceded_by_sep =
-            i > 0 && tokens[i - 1].m_Kind == Agni::Token::Symbol &&
+            i > 0 && tokens[i - 1].m_Kind == Agni::Token::Kind::Symbol &&
             (tokens[i - 1].m_Text == "::" || tokens[i - 1].m_Text == ".");
         if (!preceded_by_sep) {
           edits.push_back({tok.m_Span.m_Start, tok.m_Span.m_End, staged_mod_name});

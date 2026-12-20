@@ -256,9 +256,9 @@ void EditorLinks::IndexMember(const Expr& e, const Field& f) {
     size_t depth = 0;
     for (const Expr* node = &e; node;
          node = node->m_Args.empty() ? nullptr : node->m_Args[0].Get()) {
-      if (node->m_Kind == Expr::Member) {
+      if (node->m_Kind == Expr::Kind::Member) {
         ++depth;
-      } else if (node->m_Kind == Expr::Name) {
+      } else if (node->m_Kind == Expr::Kind::Name) {
         break;
       }
     }

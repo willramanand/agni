@@ -24,7 +24,7 @@ namespace Agni::lowering {
 namespace {
 void collect_defers_expr(const Expr& e, std::vector<const Stmt*>& out, size_t depth);
 void collect_defers_stmt(const Stmt& st, std::vector<const Stmt*>& out, size_t depth = 0) {
-    if (st.m_Kind == Stmt::Defer) {
+    if (st.m_Kind == Stmt::Kind::Defer) {
         if (depth == 0) {
             out.push_back(&st);
         }
@@ -33,7 +33,7 @@ void collect_defers_stmt(const Stmt& st, std::vector<const Stmt*>& out, size_t d
         }
         return;
     }
-    if (st.m_Kind == Stmt::IfLet) {
+    if (st.m_Kind == Stmt::Kind::IfLet) {
         if (st.m_Condition) {
             collect_defers_expr(*st.m_Condition, out, depth);
         }
@@ -45,7 +45,7 @@ void collect_defers_stmt(const Stmt& st, std::vector<const Stmt*>& out, size_t d
         }
         return;
     }
-    if (st.m_Kind == Stmt::Binding) {
+    if (st.m_Kind == Stmt::Kind::Binding) {
         for (const E* e : {&st.m_Expr, &st.m_Condition, &st.m_Place}) {
             if (*e) {
                 collect_defers_expr(**e, out, depth);
@@ -53,14 +53,14 @@ void collect_defers_stmt(const Stmt& st, std::vector<const Stmt*>& out, size_t d
         }
         return;
     }
-    if (st.m_Kind == Stmt::If || st.m_Kind == Stmt::While || st.m_Kind == Stmt::For) {
+    if (st.m_Kind == Stmt::Kind::If || st.m_Kind == Stmt::Kind::While || st.m_Kind == Stmt::Kind::For) {
         if (st.m_Init) {
             collect_defers_stmt(*st.m_Init, out, depth);
         }
-        if (st.m_Kind == Stmt::If && st.m_Condition) {
+        if (st.m_Kind == Stmt::Kind::If && st.m_Condition) {
             collect_defers_expr(*st.m_Condition, out, depth);
         }
-        if (st.m_Kind != Stmt::If) {
+        if (st.m_Kind != Stmt::Kind::If) {
             for (const E* e : {&st.m_Expr, &st.m_Condition, &st.m_Place}) {
                 if (*e) {
                     collect_defers_expr(**e, out, depth);
@@ -78,7 +78,7 @@ void collect_defers_stmt(const Stmt& st, std::vector<const Stmt*>& out, size_t d
         }
         return;
     }
-    if (st.m_Kind == Stmt::Assign) {
+    if (st.m_Kind == Stmt::Kind::Assign) {
         for (const E* e : {&st.m_Expr, &st.m_Place}) {
             if (*e) {
                 collect_defers_expr(**e, out, depth);
@@ -125,11 +125,11 @@ const Type& Backend::lowered_result(const Function& f) {
     return f.m_AsyncOp ? f.m_AsyncOp->m_Type : f.m_Result;
 }
 bool Backend::is_async_defer(const Stmt& st) {
-    if (st.m_Kind != Stmt::Defer || !st.m_Body) {
+    if (st.m_Kind != Stmt::Kind::Defer || !st.m_Body) {
         return false;
     }
     const Stmt* inner = st.m_Body.Get();
-    return inner->m_Kind != Stmt::Block && inner->m_Expr && inner->m_Expr->m_Kind == Expr::Await;
+    return inner->m_Kind != Stmt::Kind::Block && inner->m_Expr && inner->m_Expr->m_Kind == Expr::Kind::Await;
 }
 void Backend::lower_async_constructor(const Function& f) {
     // L10.10: `async fn main` and async closures reuse this constructor path uniformly
@@ -435,10 +435,10 @@ void Backend::await_binding(const Stmt& st, bool shielded) {
     const auto& operand = *awaited.m_Args[0];
     local_slot(st.m_Symbol, st.m_Type);
     int async_let_sym = -1;
-    if (operand.m_Kind == Expr::Move && !operand.m_Args.empty() &&
-        operand.m_Args[0]->m_Kind == Expr::Name && frame.async_lets.contains(operand.m_Args[0]->m_Symbol)) {
+    if (operand.m_Kind == Expr::Kind::Move && !operand.m_Args.empty() &&
+        operand.m_Args[0]->m_Kind == Expr::Kind::Name && frame.async_lets.contains(operand.m_Args[0]->m_Symbol)) {
         async_let_sym = operand.m_Args[0]->m_Symbol;
-    } else if (operand.m_Kind == Expr::Name && frame.async_lets.contains(operand.m_Symbol)) {
+    } else if (operand.m_Kind == Expr::Kind::Name && frame.async_lets.contains(operand.m_Symbol)) {
         async_let_sym = operand.m_Symbol;
     }
     const bool is_async_let = async_let_sym >= 0;
@@ -604,8 +604,8 @@ void Backend::emit_async_defers() {
         }
         const Stmt& st = *target.defer_stmt;
         const Stmt* inner = st.m_Body.Get();
-        if (!inner || inner->m_Kind == Stmt::Block || !inner->m_Expr ||
-            inner->m_Expr->m_Kind != Expr::Await) {
+        if (!inner || inner->m_Kind == Stmt::Kind::Block || !inner->m_Expr ||
+            inner->m_Expr->m_Kind != Expr::Kind::Await) {
             continue;
         }
         begin(target.entry_label);

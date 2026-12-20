@@ -122,10 +122,10 @@ void Parser::ParseBuiltinAnnotation(const Token& start, const Token& space, bool
     {
         if (At("("))
         {
-            Mark(Take(), SyntaxLayout::Tight);
+            Mark(Take(), SyntaxLayout::Role::Tight);
             if (!At(")"))
             {
-                if (Peek().m_Kind == Token::Text)
+                if (Peek().m_Kind == Token::Kind::Text)
                 {
                     std::string decoded;
                     if (!TryDecodeText(m_Source, Take(), decoded))
@@ -151,7 +151,7 @@ void Parser::ParseBuiltinAnnotation(const Token& start, const Token& space, bool
                     std::string noteVal;
                     do
                     {
-                        if (Peek().m_Kind != Token::Word)
+                        if (Peek().m_Kind != Token::Kind::Word)
                         {
                             Fail("E0802",
                                  "@deprecated takes a string literal or named fields "
@@ -173,7 +173,7 @@ void Parser::ParseBuiltinAnnotation(const Token& start, const Token& space, bool
                                  Peek().m_Span);
                             return;
                         }
-                        if (Peek().m_Kind != Token::Text)
+                        if (Peek().m_Kind != Token::Kind::Text)
                         {
                             Fail("E0802",
                                  "@deprecated '" + k_Key.m_Text +
@@ -232,11 +232,11 @@ void Parser::ParseBuiltinAnnotation(const Token& start, const Token& space, bool
     if (At("("))
     {
         parenthesized = true;
-        Mark(Take(), SyntaxLayout::Tight);
+        Mark(Take(), SyntaxLayout::Role::Tight);
         if (!At(")"))
         {
             auto argument = Take();
-            if (argument.m_Kind == Token::Number)
+            if (argument.m_Kind == Token::Kind::Number)
             {
                 a.m_Number = LiteralNumber(argument.m_Text);
                 if (!a.m_Number)
@@ -245,7 +245,7 @@ void Parser::ParseBuiltinAnnotation(const Token& start, const Token& space, bool
                     return;
                 }
             }
-            else if (argument.m_Kind == Token::Text)
+            else if (argument.m_Kind == Token::Kind::Text)
             {
                 std::string decoded;
                 if (!TryDecodeText(m_Source, argument, decoded))
@@ -255,7 +255,7 @@ void Parser::ParseBuiltinAnnotation(const Token& start, const Token& space, bool
                 }
                 a.m_Text = std::move(decoded);
             }
-            else if (argument.m_Kind == Token::Word)
+            else if (argument.m_Kind == Token::Kind::Word)
             {
                 // H3.1b3 (D702): a const item name, `m::NAME` across modules; the
                 // checker folds it (and checks its range) before layouts.
@@ -290,7 +290,7 @@ void Parser::ParseBuiltinAnnotation(const Token& start, const Token& space, bool
             {
                 Take();
                 const auto k_More = Take();
-                if (k_More.m_Kind != Token::Text)
+                if (k_More.m_Kind != Token::Kind::Text)
                 {
                     Fail("E0802",
                          DirectiveName(a) +
@@ -572,7 +572,7 @@ void Parser::ParseUserAnnotation(const Token& start, const Token& first)
     {
         AstArenaPauseGuard pause;
         init = std::make_shared<Expr>();
-        init->m_Kind = Expr::Initializer;
+        init->m_Kind = Expr::Kind::Initializer;
         init->m_Text = ua.m_Path;
         init->m_ModuleSegments = segments - 1;
         init->m_Span = {start.m_Span.m_Start, ua.m_PathSpan.m_End};
@@ -824,7 +824,7 @@ auto Parser::DirectiveAttachable() const -> bool
     const bool k_Function =
         word == "fn" || (word == "unsafe" && atToken + 1 < m_Tokens.size() && m_Tokens[atToken + 1].m_Text == "fn");
     if (atToken == m_Position && m_Tokens[atToken].m_Text == "test" && atToken + 1 < m_Tokens.size() &&
-        m_Tokens[atToken + 1].m_Kind == Token::Text && !m_Tokens[atToken + 1].m_Text.empty() &&
+        m_Tokens[atToken + 1].m_Kind == Token::Kind::Text && !m_Tokens[atToken + 1].m_Text.empty() &&
         m_Tokens[atToken + 1].m_Text.front() == '"')
     {
         return true;
@@ -848,8 +848,8 @@ auto Parser::ParseFieldBuiltins(bool gpuRecord, bool cRecord, bool allowUser, st
         return {};
     }
     std::vector<BuiltinAnnotation> result;
-    AttachBuiltins(result, Annotations::Field | (gpuRecord ? Annotations::GpuField : 0U) |
-                               (cRecord ? Annotations::CField : 0U));
+    AttachBuiltins(result, Annotations::Target::k_Field | (gpuRecord ? Annotations::Target::k_GpuField : 0U) |
+                               (cRecord ? Annotations::Target::k_CField : 0U));
     if (m_Stopped)
     {
         return {};
@@ -909,7 +909,7 @@ auto Parser::ParseTargetAnnotations() -> std::vector<TargetPredicate>
         }
         Take();
         auto start = m_Tokens[m_Position - 1];
-        Mark(start, SyntaxLayout::Prefix);
+        Mark(start, SyntaxLayout::Role::Prefix);
         auto space = ParseIdentifier();
         if (m_Stopped)
         {
@@ -1000,16 +1000,16 @@ auto Parser::ConditionTerm(const Token& start) -> TargetPredicate
         return ConditionLeaf(start, predicate, name.m_Span);
     }
     TargetPredicate node;
-    node.m_Kind = predicate == "any"   ? TargetPredicate::Any
-                  : predicate == "all" ? TargetPredicate::All
-                                       : TargetPredicate::Not;
+    node.m_Kind = predicate == "any"   ? TargetPredicate::Kind::Any
+                  : predicate == "all" ? TargetPredicate::Kind::All
+                                       : TargetPredicate::Kind::Not;
     node.m_Predicate = predicate;
     auto lparen = Need("(");
     if (m_Stopped)
     {
         return {};
     }
-    Mark(lparen, SyntaxLayout::Tight);
+    Mark(lparen, SyntaxLayout::Role::Tight);
     if (!At(")"))
     {
         do
@@ -1027,10 +1027,10 @@ auto Parser::ConditionTerm(const Token& start) -> TargetPredicate
         return {};
     }
     node.m_Span = {start.m_Span.m_Start, end.m_Span.m_End};
-    if (node.m_Children.empty() || (node.m_Kind == TargetPredicate::Not && node.m_Children.size() != 1))
+    if (node.m_Children.empty() || (node.m_Kind == TargetPredicate::Kind::Not && node.m_Children.size() != 1))
     {
         Fail("E0122",
-             node.m_Kind == TargetPredicate::Not ? "@target::not takes exactly one condition"
+             node.m_Kind == TargetPredicate::Kind::Not ? "@target::not takes exactly one condition"
                                                  : "@target::" + predicate + " takes at least one condition",
              node.m_Span);
         return {};
@@ -1060,8 +1060,8 @@ auto Parser::ConditionLeaf(const Token& start, const std::string& predicate, std
     {
         return {};
     }
-    Mark(lparen, SyntaxLayout::Tight);
-    if (Peek().m_Kind != Token::Text)
+    Mark(lparen, SyntaxLayout::Role::Tight);
+    if (Peek().m_Kind != Token::Kind::Text)
     {
         Fail("E0122", "target predicates require one compile-time string literal", Peek().m_Span);
         return {};

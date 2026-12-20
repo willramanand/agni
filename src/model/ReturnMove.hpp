@@ -14,7 +14,7 @@ inline bool IsOwnedInterfaceType(const Type& t)
 inline bool ReturnMovePlace(const Expr& e)
 {
     const Expr* root = &e;
-    while (root->m_Kind == Expr::Member)
+    while (root->m_Kind == Expr::Kind::Member)
     {
         if (root->m_Args.empty() || !root->m_Args[0])
         {
@@ -26,7 +26,7 @@ inline bool ReturnMovePlace(const Expr& e)
             return false;
         }
     }
-    return root->m_Kind == Expr::Name && root->m_Symbol >= 0 && root->m_LinkName.Empty();
+    return root->m_Kind == Expr::Kind::Name && root->m_Symbol >= 0 && root->m_LinkName.Empty();
 }
 
 template <typename ExprPtr, typename Fn>
@@ -36,7 +36,7 @@ inline void VisitReturnMoveTargets(ExprPtr& e, Fn&& fn)
     {
         return;
     }
-    if (e->m_Kind == Expr::Match)
+    if (e->m_Kind == Expr::Kind::Match)
     {
         for (auto& arm : e->m_Arms)
         {
@@ -48,9 +48,9 @@ inline void VisitReturnMoveTargets(ExprPtr& e, Fn&& fn)
         return;
     }
     const bool k_InterfaceCast =
-        e->m_Kind == Expr::Cast && (e->m_Type.InterfaceReference() || IsOwnedInterfaceType(e->m_Type));
-    if (e->m_Kind == Expr::Present || k_InterfaceCast || (e->m_Kind == Expr::Variant && e->m_ResultConstructor) ||
-        (e->m_Kind == Expr::Try && e->m_Text == "$return"))
+        e->m_Kind == Expr::Kind::Cast && (e->m_Type.InterfaceReference() || IsOwnedInterfaceType(e->m_Type));
+    if (e->m_Kind == Expr::Kind::Present || k_InterfaceCast || (e->m_Kind == Expr::Kind::Variant && e->m_ResultConstructor) ||
+        (e->m_Kind == Expr::Kind::Try && e->m_Text == "$return"))
     {
         if (!e->m_Args.empty())
         {

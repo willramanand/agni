@@ -82,7 +82,7 @@ struct FunctionContext {
   // innermost `defer`.
   size_t defer_depth = 0;
   size_t defer_loop_floor = 0;
-  // Whether the current Expr::Name is the direct operand of await.
+  // Whether the current Expr::Kind::Name is the direct operand of await.
   bool allow_async_let_await = false;
   // H7.4 (spec 15 SIMD rule 7): the literal names of each enclosing
   // `if (arch::has_feature("x") && ..)` then-block.

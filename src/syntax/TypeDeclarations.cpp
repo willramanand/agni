@@ -42,7 +42,7 @@ void Parser::ParseConstDeclaration(Module& m, Function& f)
         assocConst = true;
     }
     std::vector<BuiltinAnnotation> constAnns;
-    AttachBuiltins(constAnns, assocConst ? 0U : Annotations::Constant);
+    AttachBuiltins(constAnns, assocConst ? 0U : Annotations::Target::k_Constant);
     if (m_Stopped)
     {
         return;
@@ -162,7 +162,7 @@ void Parser::ParseTypeOrAssocDeclaration(Module& m, Function& f)
         return;
     }
     std::vector<BuiltinAnnotation> aliasAnns;
-    AttachBuiltins(aliasAnns, Annotations::TypeAlias);
+    AttachBuiltins(aliasAnns, Annotations::Target::k_TypeAlias);
     if (m_Stopped)
     {
         return;
@@ -198,7 +198,7 @@ void Parser::ParseEnumDeclaration(Module& m, Function& f, bool linearEnum, bool 
     enumeration.m_ModuleName = m.m_Name;
     enumeration.m_PublicSymbol = f.m_PublicSymbol;
     enumeration.m_TargetConditions = std::move(f.m_TargetConditions);
-    AttachBuiltins(enumeration.m_Annotations, Annotations::Enum);
+    AttachBuiltins(enumeration.m_Annotations, Annotations::Target::k_Enum);
     if (m_Stopped)
     {
         return;
@@ -233,8 +233,8 @@ void Parser::ParseEnumDeclaration(Module& m, Function& f, bool linearEnum, bool 
     {
         return;
     }
-    Mark(open, SyntaxLayout::Enum);
-    while (!At("}") && Peek().m_Kind != Token::End)
+    Mark(open, SyntaxLayout::Role::Enum);
+    while (!At("}") && Peek().m_Kind != Token::Kind::End)
     {
         // H5.4b: `@build::feature("d3d12") d3d12 { .. },` gates one variant;
         // UA.1: user annotations may attach to variants too.
@@ -245,7 +245,7 @@ void Parser::ParseEnumDeclaration(Module& m, Function& f, bool linearEnum, bool 
         if (At("@"))
         {
             variantConditions = ParseTargetAnnotations();
-            AttachBuiltins(variantBuiltins, Annotations::Variant);
+            AttachBuiltins(variantBuiltins, Annotations::Target::k_Variant);
             if (m_Stopped)
             {
                 return;
@@ -279,7 +279,7 @@ void Parser::ParseEnumDeclaration(Module& m, Function& f, bool linearEnum, bool 
         }
         else if (Eat("{"))
         {
-            MarkPrevious(SyntaxLayout::List);
+            MarkPrevious(SyntaxLayout::Role::List);
             if (!At("}"))
             {
                 do
@@ -352,7 +352,7 @@ void Parser::ParseDistinctDeclaration(Module& m, Function& f)
     structure.m_ModuleName = m.m_Name;
     structure.m_PublicSymbol = f.m_PublicSymbol;
     structure.m_TargetConditions = std::move(f.m_TargetConditions);
-    AttachBuiltins(structure.m_Annotations, Annotations::Distinct);
+    AttachBuiltins(structure.m_Annotations, Annotations::Target::k_Distinct);
     Need(":");
     const auto k_ReprStart = Peek().m_Span.m_Start;
     auto repr = ParseType();
@@ -383,7 +383,7 @@ void Parser::ParseCTypeDeclaration(Module& m, Function& f, bool cEnum, bool cOpa
     structure.m_ModuleName = m.m_Name;
     structure.m_PublicSymbol = f.m_PublicSymbol;
     structure.m_TargetConditions = std::move(f.m_TargetConditions);
-    AttachBuiltins(structure.m_Annotations, Annotations::Distinct);
+    AttachBuiltins(structure.m_Annotations, Annotations::Target::k_Distinct);
     if (m_Stopped)
     {
         return;
@@ -425,8 +425,8 @@ void Parser::ParseCTypeDeclaration(Module& m, Function& f, bool cEnum, bool cOpa
     {
         return;
     }
-    Mark(open, SyntaxLayout::Enum);
-    while (!At("}") && Peek().m_Kind != Token::End)
+    Mark(open, SyntaxLayout::Role::Enum);
+    while (!At("}") && Peek().m_Kind != Token::Kind::End)
     {
         const auto k_Member = ParseIdentifier();
         Need("=");
@@ -437,11 +437,11 @@ void Parser::ParseCTypeDeclaration(Module& m, Function& f, bool cEnum, bool cOpa
         std::string value;
         if (At("-"))
         {
-            Mark(Take(), SyntaxLayout::Prefix);
+            Mark(Take(), SyntaxLayout::Role::Prefix);
             value = "-";
         }
         const auto k_Number = Take();
-        if (k_Number.m_Kind != Token::Number)
+        if (k_Number.m_Kind != Token::Kind::Number)
         {
             Fail("E0003", "a c enum constant takes an integer literal", k_Number.m_Span);
             return;
@@ -481,9 +481,9 @@ void Parser::ParseStructDeclaration(Module& m, Function& f, bool reflectStruct, 
     structure.m_ModuleName = m.m_Name;
     structure.m_PublicSymbol = f.m_PublicSymbol;
     structure.m_TargetConditions = std::move(f.m_TargetConditions);
-    AttachBuiltins(structure.m_Annotations, cUnion    ? Annotations::CUnion
-                                            : cStruct ? Annotations::CStruct
-                                                      : Annotations::Struct);
+    AttachBuiltins(structure.m_Annotations, cUnion    ? Annotations::Target::k_CUnion
+                                            : cStruct ? Annotations::Target::k_CStruct
+                                                      : Annotations::Target::k_Struct);
     if (m_Stopped)
     {
         return;
@@ -527,7 +527,7 @@ void Parser::ParseStructDeclaration(Module& m, Function& f, bool reflectStruct, 
     {
         return;
     }
-    Mark(open, SyntaxLayout::Members);
+    Mark(open, SyntaxLayout::Role::Members);
     // RF2.d.2 (F-030): field types may project the struct's params
     // (`B.Device`).
     m_TypeParameterNames.clear();
@@ -540,7 +540,7 @@ void Parser::ParseStructDeclaration(Module& m, Function& f, bool reflectStruct, 
                                          {
                                              return a.m_Space == "layout" && a.m_Name == "gpu";
                                          });
-    while (!At("}") && Peek().m_Kind != Token::End)
+    while (!At("}") && Peek().m_Kind != Token::Kind::End)
     {
         std::vector<UserAnnotation> fieldUsers;
         auto fieldAnnotations = ParseFieldBuiltins(k_GpuRecord, cStruct && !cUnion, !cUnion, &fieldUsers);
@@ -759,7 +759,7 @@ void Parser::ParseInterfaceMember(Interface& interface)
 void Parser::ParseInterfaceDeclaration(Module& m, Function& f, bool unsafeInterface)
 {
     Interface interface;
-    AttachBuiltins(interface.m_Annotations, Annotations::Interface);
+    AttachBuiltins(interface.m_Annotations, Annotations::Target::k_Interface);
     if (m_Stopped)
     {
         return;
@@ -781,8 +781,8 @@ void Parser::ParseInterfaceDeclaration(Module& m, Function& f, bool unsafeInterf
     {
         return;
     }
-    Mark(lbrace, SyntaxLayout::Members);
-    while (!At("}") && Peek().m_Kind != Token::End)
+    Mark(lbrace, SyntaxLayout::Role::Members);
+    while (!At("}") && Peek().m_Kind != Token::Kind::End)
     {
         const size_t k_MemberStart = m_Position;
         ParseInterfaceMember(interface);

@@ -247,7 +247,7 @@ void CheckTypeParser()
     std::vector<Agni::Span> pieces;
     for (const auto& token : originalTokens)
     {
-        if (token.m_Kind != Agni::Token::End)
+        if (token.m_Kind != Agni::Token::Kind::End)
         {
             pieces.push_back(token.m_Span);
         }

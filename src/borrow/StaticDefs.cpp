@@ -89,7 +89,7 @@ void MayDefs::Named(const Expr& e, std::vector<int>& out)
 {
     // A checker temporary (rvalue receiver / scrutinee / array base) is defined
     // here too.
-    if ((e.m_Kind == Expr::Name || e.m_Kind == Expr::Temporary) && e.m_Symbol >= 0)
+    if ((e.m_Kind == Expr::Kind::Name || e.m_Kind == Expr::Kind::Temporary) && e.m_Symbol >= 0)
     {
         out.push_back(e.m_Symbol);
     }
@@ -254,12 +254,12 @@ auto MayDefs::Address(const Expr& e) -> int32_t
 {
     switch (e.m_Kind)
     {
-    case Expr::Name:
+    case Expr::Kind::Name:
         return Node(e.m_Symbol);
-    case Expr::Member:
-    case Expr::Index:
-    case Expr::Subslice:
-    case Expr::Length:
+    case Expr::Kind::Member:
+    case Expr::Kind::Index:
+    case Expr::Kind::Subslice:
+    case Expr::Kind::Length:
     {
         for (size_t i = 1; i < e.m_Args.size(); ++i)
         {
@@ -268,9 +268,9 @@ auto MayDefs::Address(const Expr& e) -> int32_t
         const auto& base = *e.m_Args[0];
         return base.m_Type.Reference() ? Value(base) : Address(base);
     }
-    case Expr::Dereference:
+    case Expr::Kind::Dereference:
         return Owner(*e.m_Args[0]) ? Address(*e.m_Args[0]) : Value(*e.m_Args[0]);
-    case Expr::Temporary:
+    case Expr::Kind::Temporary:
         Value(e);
         return Node(e.m_Symbol);
     default:
@@ -287,28 +287,28 @@ auto MayDefs::Value(const Expr& e) -> int32_t
 {
     switch (e.m_Kind)
     {
-    case Expr::Name:
+    case Expr::Kind::Name:
         return e.m_Symbol >= 0 ? Deref(Node(e.m_Symbol)) : -1;
-    case Expr::Borrow:
+    case Expr::Kind::Borrow:
         return Address(*e.m_Args[0]);
-    case Expr::Subslice: // HX1.2: a view points into its base's storage (like
+    case Expr::Kind::Subslice: // HX1.2: a view points into its base's storage (like
                          // a borrow)
         return Address(e);
-    case Expr::RawAddress: // HX1.2: `&raw mut v` points to v's storage
+    case Expr::Kind::RawAddress: // HX1.2: `&raw mut v` points to v's storage
         return Address(*e.m_Args[0]);
-    case Expr::Temporary:
+    case Expr::Kind::Temporary:
     {
         const int32_t k_V = Value(*e.m_Args[0]);
         Bind(e.m_Symbol, k_V, false);
         return k_V;
     }
-    case Expr::Dereference:
+    case Expr::Kind::Dereference:
         return Owner(*e.m_Args[0]) ? Value(*e.m_Args[0]) : Deref(Value(*e.m_Args[0]));
-    case Expr::Member:
-    case Expr::Index:
-    case Expr::Length:
+    case Expr::Kind::Member:
+    case Expr::Kind::Index:
+    case Expr::Kind::Length:
         return Deref(Address(e));
-    case Expr::Match:
+    case Expr::Kind::Match:
     {
         const int32_t k_Scrutinee = Value(*e.m_Args[0]);
         int32_t joined = -1;
@@ -336,11 +336,11 @@ auto MayDefs::Value(const Expr& e) -> int32_t
     }
     default:
     {
-        if (e.m_Kind == Expr::Integer)
+        if (e.m_Kind == Expr::Kind::Integer)
         {
             return -1;
         }
-        const bool k_Call = e.m_Kind == Expr::Call || e.m_Kind == Expr::MethodCall;
+        const bool k_Call = e.m_Kind == Expr::Kind::Call || e.m_Kind == Expr::Kind::MethodCall;
         int32_t joined = -1;
         for (const auto& arg : e.m_Args)
         {
@@ -378,11 +378,11 @@ auto MayDefs::Indirect(const Expr& e) -> bool
 {
     switch (e.m_Kind)
     {
-    case Expr::Dereference:
+    case Expr::Kind::Dereference:
         return !Owner(*e.m_Args[0]) || Indirect(*e.m_Args[0]);
-    case Expr::Member:
-    case Expr::Index:
-    case Expr::Subslice:
+    case Expr::Kind::Member:
+    case Expr::Kind::Index:
+    case Expr::Kind::Subslice:
         return e.m_Args[0]->m_Type.Reference() || Indirect(*e.m_Args[0]);
     default:
         return false;
@@ -393,7 +393,7 @@ void MayDefs::Statement(const Stmt& st)
 {
     switch (st.m_Kind)
     {
-    case Stmt::Binding:
+    case Stmt::Kind::Binding:
         if (st.m_Expr)
         {
             Bind(st.m_Symbol, Value(*st.m_Expr), false);
@@ -406,7 +406,7 @@ void MayDefs::Statement(const Stmt& st)
             m_Parameters.push_back(st.m_Symbol);
         }
         break;
-    case Stmt::Assign:
+    case Stmt::Kind::Assign:
     {
         const int32_t k_V = st.m_Expr ? Value(*st.m_Expr) : -1;
         const int32_t k_Slot = Address(*st.m_Place);
@@ -419,7 +419,7 @@ void MayDefs::Statement(const Stmt& st)
         }
         break;
     }
-    case Stmt::IfLet:
+    case Stmt::Kind::IfLet:
     {
         const int32_t k_V = Value(*st.m_Condition);
         Bind(st.m_Symbol, k_V, false);
@@ -511,13 +511,13 @@ void StaticDefs::Statement(MayDefs& classes, const Stmt& st, std::vector<int>& r
             Expression(classes, **e, row, skipM);
         }
     }
-    if (!skipM && st.m_Kind == Stmt::Assign)
+    if (!skipM && st.m_Kind == Stmt::Kind::Assign)
     {
         classes.SlotMembers(st, row);
     }
     // D419: `if let v = &opt` / `= r` binds into the referent (as a borrowed
     // match).
-    if (!skipM && st.m_Kind == Stmt::IfLet && st.m_Condition && st.m_Condition->m_Type.Reference())
+    if (!skipM && st.m_Kind == Stmt::Kind::IfLet && st.m_Condition && st.m_Condition->m_Type.Reference())
     {
         std::vector<int> scrutinee;
         MayDefs::Named(*st.m_Condition, scrutinee);
@@ -535,9 +535,9 @@ void StaticDefs::Calls(MayDefs& classes, const Expr& e, std::vector<int>& row)
     // sp6j slice 2: a read through a reference (`*q` of a Result) may write the
     // referent (its result obligation is observed), so a dereference reaches like
     // one too.
-    const bool k_Borrowed = (e.m_Kind == Expr::Match || e.m_Kind == Expr::Dereference) && !e.m_Args.empty() &&
+    const bool k_Borrowed = (e.m_Kind == Expr::Kind::Match || e.m_Kind == Expr::Kind::Dereference) && !e.m_Args.empty() &&
                             e.m_Args[0] && e.m_Args[0]->m_Type.Reference();
-    if (e.m_Kind == Expr::Call || e.m_Kind == Expr::MethodCall || k_Borrowed)
+    if (e.m_Kind == Expr::Kind::Call || e.m_Kind == Expr::Kind::MethodCall || k_Borrowed)
     {
         std::vector<int> args;
         for (const auto& arg : e.m_Args)
@@ -584,7 +584,7 @@ void StaticDefs::Calls(MayDefs& classes, const Expr& e, std::vector<int>& row)
                         Calls(classes, **inner, row);
                     }
                 }
-                if (st->m_Kind == Stmt::Assign)
+                if (st->m_Kind == Stmt::Kind::Assign)
                 {
                     classes.SlotMembers(*st, row);
                 }

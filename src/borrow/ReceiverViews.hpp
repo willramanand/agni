@@ -79,7 +79,7 @@ struct ReceiverViewLookup
 
     auto TaskEffect(const Expr& e) const -> TaskEffect
     {
-        if (!m_TaskNew || !m_TaskSpawn || !m_TaskRun || !m_TaskTake || e.m_Kind != Expr::Call || e.m_DynSlot != -1 ||
+        if (!m_TaskNew || !m_TaskSpawn || !m_TaskRun || !m_TaskTake || e.m_Kind != Expr::Kind::Call || e.m_DynSlot != -1 ||
             e.m_Args.empty())
         {
             return TaskEffect::None;

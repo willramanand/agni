@@ -46,18 +46,18 @@ void BorrowChecker::SuggestArgumentMove(const Expr& e, const State& state, const
     }
     const Expr* root = &e;
     bool derefRoot = false;
-    const bool k_DirectField = e.m_Kind == Expr::Member && e.m_IsPlace && e.m_Args.size() == 1;
+    const bool k_DirectField = e.m_Kind == Expr::Kind::Member && e.m_IsPlace && e.m_Args.size() == 1;
     if (k_DirectField)
     {
         root = e.m_Args.front().Get();
-        if (root->m_Kind == Expr::Dereference && root->m_IsPlace && root->m_Args.size() == 1 &&
+        if (root->m_Kind == Expr::Kind::Dereference && root->m_IsPlace && root->m_Args.size() == 1 &&
             (root->m_Args.front()->m_Type.Reference() || root->m_Args.front()->m_Type.m_Form == Type::Form::Owner))
         {
             root = root->m_Args.front().Get();
             derefRoot = true;
         }
     }
-    if (root->m_Kind != Expr::Name || !root->m_LinkName.Empty() || root->m_Symbol < 0 ||
+    if (root->m_Kind != Expr::Kind::Name || !root->m_LinkName.Empty() || root->m_Symbol < 0 ||
         !ValidIdentifier(root->m_Text) || (k_DirectField && !ValidIdentifier(e.m_Text)))
     {
         return;
@@ -130,11 +130,11 @@ auto BorrowChecker::IsolatedMove(const Expr& e, const Expr& root, size_t start) 
         // its operands, and an indexed store can evaluate its RHS first.
         // In either case an earlier spelling may be a later read.
         if (use && k_Encloses(use->m_Span) &&
-            (use->m_OperandsFirst || (use->m_Kind == Expr::Index && use->m_Type.ContainsBorrow())))
+            (use->m_OperandsFirst || (use->m_Kind == Expr::Kind::Index && use->m_Type.ContainsBorrow())))
         {
             return false;
         }
-        if (use && use != &root && use->m_Kind == Expr::Name && use->m_Symbol == root.m_Symbol &&
+        if (use && use != &root && use->m_Kind == Expr::Kind::Name && use->m_Symbol == root.m_Symbol &&
             use->m_Span.m_Start >= start)
         {
             return false;
@@ -143,14 +143,14 @@ auto BorrowChecker::IsolatedMove(const Expr& e, const Expr& root, size_t start) 
         // Lazy defers run in reverse order at exit. The liveness graph omits owner
         // reads, so inspect the deferred body before offering a move at any earlier
         // use.
-        if (st && st->m_Kind == Stmt::Defer && instruction.m_Kind == BorrowCfg::Instruction::Before)
+        if (st && st->m_Kind == Stmt::Kind::Defer && instruction.m_Kind == BorrowCfg::Instruction::Before)
         {
             bool deferred = false;
             typed_walk::walk_reach_stmt_impl(
                 *st,
                 [&](const Expr& x)
                 {
-                    if (x.m_Kind == Expr::Name && x.m_LinkName.Empty() && x.m_Symbol == root.m_Symbol)
+                    if (x.m_Kind == Expr::Kind::Name && x.m_LinkName.Empty() && x.m_Symbol == root.m_Symbol)
                     {
                         deferred = true;
                     }
@@ -164,8 +164,8 @@ auto BorrowChecker::IsolatedMove(const Expr& e, const Expr& root, size_t start) 
             }
         }
         if (st && k_Encloses(st->m_Span) &&
-            (st->m_ValueFirst || st->m_Kind == Stmt::While || st->m_Kind == Stmt::For || st->m_Kind == Stmt::ConstFor ||
-             (st->m_Kind == Stmt::Assign && st->m_Place && BorrowCfg::ChainRoot(*st->m_Place) == root.m_Symbol)))
+            (st->m_ValueFirst || st->m_Kind == Stmt::Kind::While || st->m_Kind == Stmt::Kind::For || st->m_Kind == Stmt::Kind::ConstFor ||
+             (st->m_Kind == Stmt::Kind::Assign && st->m_Place && BorrowCfg::ChainRoot(*st->m_Place) == root.m_Symbol)))
         {
             return false;
         }
@@ -182,7 +182,7 @@ void BorrowChecker::RejectDiscard(const Expr& e, const Local& local, const char*
     for (const auto& step : m_Cfg.m_Instructions)
     {
         const auto* st = step.m_Stmt;
-        if (!st || st->m_Kind != Stmt::Discard || st->m_DestructureEnd || st->m_Expr.Get() != &e)
+        if (!st || st->m_Kind != Stmt::Kind::Discard || st->m_DestructureEnd || st->m_Expr.Get() != &e)
         {
             continue;
         }
@@ -226,9 +226,9 @@ auto BorrowChecker::EvaluateBorrow(const Expr& e, State& state) -> Value
         {
             return value;
         }
-        for (const Expr* at = e.m_Args[0].Get(); at->m_Kind != Expr::Dereference; at = at->m_Args[0].Get())
+        for (const Expr* at = e.m_Args[0].Get(); at->m_Kind != Expr::Kind::Dereference; at = at->m_Args[0].Get())
         {
-            if (at->m_Kind == Expr::Index)
+            if (at->m_Kind == Expr::Kind::Index)
             {
                 Expression(*at->m_Args[1], state);
                 if (BorrowAborted())
@@ -275,7 +275,7 @@ auto BorrowChecker::EvaluateMove(const Expr& e, State& state) -> Value
 {
     const auto& operand = *e.m_Args[0];
     const bool k_Projected = m_GenericResults.Tracks(e.m_Type) && operand.m_IsPlace &&
-                             (operand.m_Kind == Expr::Dereference || operand.m_Kind == Expr::Member);
+                             (operand.m_Kind == Expr::Kind::Dereference || operand.m_Kind == Expr::Kind::Member);
     m_ConsumeNext = k_Projected;
     auto value = Expression(operand, state, true);
     m_ConsumeNext = false;
@@ -293,12 +293,12 @@ auto BorrowChecker::EvaluateMove(const Expr& e, State& state) -> Value
     }
     if (!e.m_Type.Copyable())
     {
-        if (e.m_Args[0]->m_Kind == Expr::Member)
+        if (e.m_Args[0]->m_Kind == Expr::Kind::Member)
         {
             MoveField(e, value, state);
             return value;
         }
-        if (e.m_Args[0]->m_Kind == Expr::Index)
+        if (e.m_Args[0]->m_Kind == Expr::Kind::Index)
         {
             // DF.1a (D-DF8): an element is borrowed or replaced, never moved out.
             FailBorrow(m_Source, "E0206",
@@ -308,12 +308,12 @@ auto BorrowChecker::EvaluateMove(const Expr& e, State& state) -> Value
                        e.m_Span);
             return value;
         }
-        if (e.m_Args[0]->m_Kind == Expr::Name && !e.m_Args[0]->m_LinkName.Empty())
+        if (e.m_Args[0]->m_Kind == Expr::Kind::Name && !e.m_Args[0]->m_LinkName.Empty())
         {
             FailBorrow(m_Source, "E0205", "a static is never moved out; borrow it with `&`", e.m_Span);
             return value;
         }
-        if (e.m_Args[0]->m_Kind != Expr::Name)
+        if (e.m_Args[0]->m_Kind != Expr::Kind::Name)
         {
             FailBorrow(m_Source, "E0901", "partial moves of noncopyable places are not implemented", e.m_Span);
             return value;
@@ -351,7 +351,7 @@ auto BorrowChecker::EvaluateMove(const Expr& e, State& state) -> Value
 
 auto BorrowChecker::EvaluatePlace(const Expr& e, State& state, bool inspect) -> Value
 {
-    if (e.m_Kind == Expr::Index)
+    if (e.m_Kind == Expr::Kind::Index)
     {
         if (!inspect && !e.m_Type.Copyable())
         {
@@ -550,7 +550,7 @@ auto BorrowChecker::EvaluatePlace(const Expr& e, State& state, bool inspect) -> 
         {
             return Unknown(e.m_Type);
         }
-        if (e.m_Kind != Expr::Member)
+        if (e.m_Kind != Expr::Kind::Member)
         {
             return Unknown(e.m_Type);
         }

@@ -7,13 +7,14 @@ namespace Agni
 
 struct Trivia
 {
-    enum Kind
+    enum class Kind
     {
         Whitespace,
         LineComment,
         BlockComment,
         ByteOrderMark
-    } m_Kind;
+    };
+    Kind m_Kind{};
     Span m_Span;
 };
 

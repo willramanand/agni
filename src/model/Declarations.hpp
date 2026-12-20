@@ -46,7 +46,7 @@ inline auto StaticViewLiteral(const Constant& c) -> const Expr*
     const bool k_View = x.m_Literal == Expr::Literal::Bytes || x.m_Literal == Expr::Literal::Text ||
                         x.m_Literal == Expr::Literal::CText || x.m_Literal == Expr::Literal::WText ||
                         x.m_Literal == Expr::Literal::DirEntries;
-    return x.m_Kind == Expr::Integer && k_View ? &x : nullptr;
+    return x.m_Kind == Expr::Kind::Integer && k_View ? &x : nullptr;
 }
 // PF1.c (P-007): a composite constant (`const ZERO: f32[4] = [0.0; 4]`, a
 // struct literal of constants): no global; each use is a copy of its checked
@@ -56,9 +56,9 @@ inline auto CompositeConstant(const Constant& c) -> bool
 {
     const Expr& x = *c.m_Expr;
     return !x.m_Constant && !x.m_FloatingConstant &&
-           (x.m_Kind == Expr::ArrayLiteral || x.m_Kind == Expr::ArrayRepeat || x.m_Kind == Expr::Initializer ||
-            x.m_Kind == Expr::Variant ||
-            ((x.m_Kind == Expr::Null || x.m_Kind == Expr::Present) && c.m_Type.m_Form == Type::Form::Optional));
+           (x.m_Kind == Expr::Kind::ArrayLiteral || x.m_Kind == Expr::Kind::ArrayRepeat || x.m_Kind == Expr::Kind::Initializer ||
+            x.m_Kind == Expr::Kind::Variant ||
+            ((x.m_Kind == Expr::Kind::Null || x.m_Kind == Expr::Kind::Present) && c.m_Type.m_Form == Type::Form::Optional));
 }
 struct Import
 {
@@ -319,14 +319,11 @@ struct Enumeration
 };
 // H4.1b: the markers a conditional override or promise needs of one type
 // argument.
-enum MarkerNeed : uint8_t
-{
-    MarkerNeedShare = 1,
-    MarkerNeedTransfer = 2,
-    MarkerNeedReloadSafe = 4,
-    MarkerNeedCopy = 8,
-    MarkerNeedPlain = 16,
-};
+inline constexpr uint8_t k_MarkerNeedShare = 1U;
+inline constexpr uint8_t k_MarkerNeedTransfer = 2U;
+inline constexpr uint8_t k_MarkerNeedReloadSafe = 4U;
+inline constexpr uint8_t k_MarkerNeedCopy = 8U;
+inline constexpr uint8_t k_MarkerNeedPlain = 16U;
 struct GlobalDeclaration
 {
     std::string m_Name;

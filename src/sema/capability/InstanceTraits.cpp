@@ -27,11 +27,11 @@ bool drop_fn_releases(const TypeTraits& traits, const Type& field) {
 
 bool override_satisfied(const std::vector<uint8_t>& needs, const std::vector<Type>& args) {
     static constexpr std::pair<CapProp, uint8_t> table[] = {
-        {CapProp::Share, MarkerNeedShare},
-        {CapProp::Transfer, MarkerNeedTransfer},
-        {CapProp::ReloadSafe, MarkerNeedReloadSafe},
-        {CapProp::Copyable, MarkerNeedCopy},
-        {CapProp::Plain, MarkerNeedPlain},
+        {CapProp::Share, k_MarkerNeedShare},
+        {CapProp::Transfer, k_MarkerNeedTransfer},
+        {CapProp::ReloadSafe, k_MarkerNeedReloadSafe},
+        {CapProp::Copyable, k_MarkerNeedCopy},
+        {CapProp::Plain, k_MarkerNeedPlain},
     };
     for (size_t i = 0; i < needs.size() && i < args.size(); ++i) {
         if (needs[i] == 0) {
@@ -168,9 +168,9 @@ bool type_holds_structural_marker(const Type& root_type, CapProp prop,
     };
     std::vector<Entry> stack{{&root_type, prop}};
     std::unordered_set<const Type*> seen_share, seen_transfer, seen_reload;
-    const auto bit = prop == CapProp::Share      ? MarkerNeedShare
-                     : prop == CapProp::Transfer ? MarkerNeedTransfer
-                                                 : MarkerNeedReloadSafe;
+    const auto bit = prop == CapProp::Share      ? k_MarkerNeedShare
+                     : prop == CapProp::Transfer ? k_MarkerNeedTransfer
+                                                 : k_MarkerNeedReloadSafe;
     while (!stack.empty()) {
         const auto [t, cur_prop] = stack.back();
         stack.pop_back();
@@ -186,9 +186,9 @@ bool type_holds_structural_marker(const Type& root_type, CapProp prop,
         switch (CapLeafRule(t->m_Form)) {
         case CapLeafRule::Parameter: {
             bool ok = false;
-            const auto b = cur_prop == CapProp::Share      ? MarkerNeedShare
-                           : cur_prop == CapProp::Transfer ? MarkerNeedTransfer
-                                                           : MarkerNeedReloadSafe;
+            const auto b = cur_prop == CapProp::Share      ? k_MarkerNeedShare
+                           : cur_prop == CapProp::Transfer ? k_MarkerNeedTransfer
+                                                           : k_MarkerNeedReloadSafe;
             for (size_t i = 0; i < generics.size() && i < needs.size(); ++i) {
                 if (generics[i].m_Name == t->m_Name.Str()) {
                     ok = (needs[i] & b) != 0;

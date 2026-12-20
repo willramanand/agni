@@ -56,7 +56,7 @@ void Parser::ParseCAbiPrefix(Function& f, bool& cStorage)
     f.m_UnsafeFunction = f.m_CAbi == Function::CAbi::Extern;
     if (!cStorage)
     {
-        AttachBuiltins(f.m_Annotations, Annotations::CFunction); // R6a.8
+        AttachBuiltins(f.m_Annotations, Annotations::Target::k_CFunction); // R6a.8
         if (m_Stopped)
         {
             return;
@@ -87,7 +87,7 @@ auto Parser::ParseGlobalDeclaration(Module& m, Function& f, size_t declarationSt
         global.m_PerThread = perThread;
         global.m_PublicSymbol = f.m_PublicSymbol;
         global.m_TargetConditions = std::move(f.m_TargetConditions);
-        AttachBuiltins(global.m_Annotations, Annotations::Static);
+        AttachBuiltins(global.m_Annotations, Annotations::Target::k_Static);
         if (m_Stopped)
         {
             return true;
@@ -120,7 +120,7 @@ auto Parser::ParseGlobalDeclaration(Module& m, Function& f, size_t declarationSt
         global.m_MutableBinding = Take().m_Text == "var";
         global.m_PublicSymbol = f.m_PublicSymbol;
         global.m_TargetConditions = std::move(f.m_TargetConditions);
-        AttachBuiltins(global.m_Annotations, Annotations::Static);
+        AttachBuiltins(global.m_Annotations, Annotations::Target::k_Static);
         if (m_Stopped)
         {
             return true;
@@ -252,7 +252,7 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f, bool writtenUnsafe
     if (f.m_CAbi == Function::CAbi::None)
     {
         // SA.6 slice 3 (D-C296): `@runtime::builtin` on a plain fn.
-        AttachBuiltins(f.m_Annotations, Annotations::Function);
+        AttachBuiltins(f.m_Annotations, Annotations::Target::k_Function);
         if (m_Stopped)
         {
             return;
@@ -434,7 +434,7 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f, bool writtenUnsafe
             return;
         }
         auto empty = MakeStmt();
-        empty->m_Kind = Stmt::Block;
+        empty->m_Kind = Stmt::Kind::Block;
         empty->m_Span = end.m_Span;
         f.m_Body = std::move(empty);
         m_TypeParameterNames.clear();
@@ -448,7 +448,7 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f, bool writtenUnsafe
         // P2 b4 slice 2: a body the lexer skipped (LexSkipping).
         const auto k_Skipped = Take();
         auto empty = MakeStmt();
-        empty->m_Kind = Stmt::Block;
+        empty->m_Kind = Stmt::Kind::Block;
         empty->m_Span = k_Skipped.m_Span;
         f.m_Body = std::move(empty);
         f.m_LazyBody = k_Skipped.m_Span;
@@ -493,7 +493,7 @@ auto Parser::ParseTestDeclaration(const Module& m, size_t start, std::vector<Tar
     f.m_Test = true;
     f.m_Span = {start, start};
     f.m_TargetConditions = std::move(conditions);
-    AttachBuiltins(f.m_Annotations, Annotations::Test);
+    AttachBuiltins(f.m_Annotations, Annotations::Target::k_Test);
     if (m_Stopped)
     {
         return f;
@@ -529,7 +529,7 @@ auto Parser::ParseTestDeclaration(const Module& m, size_t start, std::vector<Tar
     if (Eat("panics"))
     {
         const auto k_Code = Take();
-        const bool k_Valid = k_Code.m_Kind == Token::Word && k_Code.m_Text.size() == 5 && k_Code.m_Text[0] == 'P' &&
+        const bool k_Valid = k_Code.m_Kind == Token::Kind::Word && k_Code.m_Text.size() == 5 && k_Code.m_Text[0] == 'P' &&
                              std::all_of(k_Code.m_Text.begin() + 1, k_Code.m_Text.end(),
                                          [](char c)
                                          {

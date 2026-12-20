@@ -286,7 +286,7 @@ void AstReader::ReadExpr(Expr& e) {
   }
   const uint8_t k = r.ReadU8();
   const uint8_t lit = r.ReadU8();
-  if (r.failed_ || k > static_cast<uint8_t>(Expr::PointerMethod) ||
+  if (r.failed_ || k > static_cast<uint8_t>(Expr::Kind::PointerMethod) ||
       lit > static_cast<uint8_t>(Expr::Literal::DirEntries)) {
     r.Fail();
     return;
@@ -552,7 +552,7 @@ void AstReader::ReadStmt(Stmt& s) {
     return;
   }
   const uint8_t k = r.ReadU8();
-  if (r.failed_ || k > static_cast<uint8_t>(Stmt::ConstFor)) {
+  if (r.failed_ || k > static_cast<uint8_t>(Stmt::Kind::ConstFor)) {
     r.Fail();
     return;
   }

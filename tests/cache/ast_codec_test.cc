@@ -370,11 +370,11 @@ bool TestRejectMalformedAndBounds() {
     Agni::EnsureArena(deep);
     Agni::AstArenaScope scope(deep.m_Arena.get());
     auto e = Agni::MakeExpr<Agni::Expr>();
-    e->m_Kind = Agni::Expr::Integer;
+    e->m_Kind = Agni::Expr::Kind::Integer;
     e->m_Text = "1";
     for (size_t i = 0; i < Agni::kAstCodecMaxDepth + 8; ++i) {
       auto wrap = Agni::MakeExpr<Agni::Expr>();
-      wrap->m_Kind = Agni::Expr::Unary;
+      wrap->m_Kind = Agni::Expr::Kind::Unary;
       wrap->m_Text = "-";
       wrap->m_Args.push_back(std::move(e));
       e = std::move(wrap);
@@ -414,7 +414,7 @@ bool TestRejectMalformedAndBounds() {
     // target_conditions count = 1, nested Not chain of depth (max_depth + 5)
     PushVaru(p, 1);
     for (size_t d = 0; d < Agni::kAstCodecMaxDepth + 5; ++d) {
-      p.push_back(static_cast<char>(Agni::TargetPredicate::Not));
+      p.push_back(static_cast<char>(Agni::TargetPredicate::Kind::Not));
       PushVaru(p, 0);
       PushVaru(p, 0);
       PushVaru(p, 0);

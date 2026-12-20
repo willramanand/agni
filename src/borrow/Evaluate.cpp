@@ -95,7 +95,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
     const bool k_LangText = (e.m_Literal == Expr::Literal::Text || e.m_Literal == Expr::Literal::CText ||
                              e.m_Literal == Expr::Literal::WText) &&
                             e.m_Type.RefStruct();
-    if (e.m_Kind == Expr::Integer &&
+    if (e.m_Kind == Expr::Kind::Integer &&
         (e.m_Literal == Expr::Literal::Bytes || e.m_Literal == Expr::Literal::DirEntries || k_LangText))
     {
         // L4: `@build::embed` bytes: a shared loan on the static-text root (program
@@ -118,7 +118,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
     }
     switch (e.m_Kind)
     {
-    case Expr::Await:
+    case Expr::Kind::Await:
     {
         // R9 step 3: an operation temporary is consumed; a named one is polled in
         // place (D1058, read here; step 5 makes it the loan holder across the
@@ -160,7 +160,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
         }
         return result;
     }
-    case Expr::Try:
+    case Expr::Kind::Try:
     {
         const auto k_Outer = state.HeldResults();
         auto value = Expression(*e.m_Args[0], state);
@@ -195,7 +195,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
         payload.m_Moves = std::move(value.m_Moves);
         return payload;
     }
-    case Expr::Match:
+    case Expr::Kind::Match:
     {
         const size_t k_OuterHeld = state.Held().size();
         const auto k_HeldResults = state.HeldResults();
@@ -307,7 +307,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
                         --m_Scope;
                         return Unknown(e.m_Type);
                     }
-                    if (st->m_Kind == Stmt::Binding && st->m_Symbol >= 0)
+                    if (st->m_Kind == Stmt::Kind::Binding && st->m_Symbol >= 0)
                     {
                         armLocals.push_back(st->m_Symbol);
                     }
@@ -392,7 +392,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
         value->m_Moves.Insert(scrutinee.m_Moves.begin(), scrutinee.m_Moves.end());
         return std::move(*value);
     }
-    case Expr::Name:
+    case Expr::Kind::Name:
     {
         for (const auto& place : Places(e, state))
         {
@@ -490,22 +490,22 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
         }
         return found->m_Value;
     }
-    case Expr::Borrow:
+    case Expr::Kind::Borrow:
         return EvaluateBorrow(e, state);
-    case Expr::RawAddress:
+    case Expr::Kind::RawAddress:
         // Spec 15 Raw memory rule 2 / D579: the place's move state is checked
         // (moved or partly moved -> E0201 / E0203 / E0206), but no loan is made
         // and no live loan is consulted, so `&raw` works under a live `&mut`. The
         // pointer carries no reference.
         Places(*e.m_Args[0], state);
         return {};
-    case Expr::Move:
+    case Expr::Kind::Move:
         return EvaluateMove(e, state);
-    case Expr::Index:
-    case Expr::Dereference:
-    case Expr::Member:
+    case Expr::Kind::Index:
+    case Expr::Kind::Dereference:
+    case Expr::Kind::Member:
         return EvaluatePlace(e, state, inspect);
-    case Expr::Length:
+    case Expr::Kind::Length:
         for (const auto& place : Places(*e.m_Args[0], state))
         {
             CheckAccess(place, false, state, e.m_Span);
@@ -515,7 +515,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
             }
         }
         return Unknown(e.m_Type);
-    case Expr::ArrayLiteral:
+    case Expr::Kind::ArrayLiteral:
     {
         // PF1.b (D1036): an array of borrowed elements holds the join of their
         // loans.
@@ -536,9 +536,9 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
         }
         return joined;
     }
-    case Expr::Subslice:
+    case Expr::Kind::Subslice:
         return Subslice(e, state);
-    case Expr::ArrayRepeat:
+    case Expr::Kind::ArrayRepeat:
         // The element is evaluated once (even for count 0) and copied; the count
         // is constant. PF1.b: every copy holds the element's loans.
         if (auto item = Expression(*e.m_Args[0], state); e.m_Type.ContainsBorrow())
@@ -546,7 +546,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
             return item;
         }
         return Unknown(e.m_Type);
-    case Expr::Null:
+    case Expr::Kind::Null:
     {
         Value value;
         value.m_Terminal = false;
@@ -554,7 +554,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
         SetTags(value, {}, {0});
         return value;
     }
-    case Expr::Present:
+    case Expr::Kind::Present:
     {
         auto payload = Expression(*e.m_Args[0], state);
         if (BorrowAborted())
@@ -569,13 +569,13 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
         RefreshPresence(result, e.m_Type);
         return result;
     }
-    case Expr::OptionalTest:
+    case Expr::Kind::OptionalTest:
         Expression(*e.m_Args[0], state, true);
         return Unknown(e.m_Type);
-    case Expr::Call:
+    case Expr::Kind::Call:
         return EvaluateCall(e, state);
-    case Expr::Initializer:
-    case Expr::Variant:
+    case Expr::Kind::Initializer:
+    case Expr::Kind::Variant:
     {
         auto result = Unknown(e.m_Type);
         result.m_Results.Clear();
@@ -588,14 +588,14 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
             }
             result.m_Moves.Insert(value.m_Moves.begin(), value.m_Moves.end());
             Projection prefix;
-            if (e.m_Kind == Expr::Variant)
+            if (e.m_Kind == Expr::Kind::Variant)
             {
                 prefix.push_back(static_cast<size_t>(e.m_Symbol));
             }
             prefix.push_back(e.m_FieldIndices[i]);
             Embed(result, prefix, value);
         }
-        if (e.m_Kind == Expr::Variant)
+        if (e.m_Kind == Expr::Kind::Variant)
         {
             SetTags(result, {}, {static_cast<size_t>(e.m_Symbol)});
         }
@@ -608,7 +608,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
         }
         return result;
     }
-    case Expr::Binary:
+    case Expr::Kind::Binary:
         if (e.m_Text == "??" || e.m_Text == "&&" || e.m_Text == "||")
         {
             size_t held = state.Held().size();

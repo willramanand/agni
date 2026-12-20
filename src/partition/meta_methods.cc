@@ -67,7 +67,7 @@ E Instantiator::MakeFunctionPointer(
     const MetaScope& scope, const Type& fn_ptr_type,
     const std::shared_ptr<const InstanceCall>& call, Span span) {
   auto fn_expr = MakeExpr();
-  fn_expr->m_Kind = Expr::Name;
+  fn_expr->m_Kind = Expr::Kind::Name;
   fn_expr->m_Span = span;
   fn_expr->m_Text = scope.method_short_name;
   fn_expr->m_Type = fn_ptr_type;
@@ -101,7 +101,7 @@ E Instantiator::RewriteMetaMethodCall(const Expr& e, const std::string& method,
   const Function* m = scope.method;
   auto make_bool = [&](bool val) {
     auto b = MakeExpr();
-    b->m_Kind = Expr::Boolean;
+    b->m_Kind = Expr::Kind::Boolean;
     b->m_Span = e.m_Span;
     b->m_Text = val ? "true" : "false";
     b->m_Constant = Wide{val ? 1 : 0};
@@ -110,7 +110,7 @@ E Instantiator::RewriteMetaMethodCall(const Expr& e, const std::string& method,
   };
   auto make_usize = [&](uint64_t val) {
     auto u = MakeExpr();
-    u->m_Kind = Expr::Integer;
+    u->m_Kind = Expr::Kind::Integer;
     u->m_Literal = Expr::Literal::Number;
     u->m_Span = e.m_Span;
     u->m_Text = std::to_string(val);
@@ -120,7 +120,7 @@ E Instantiator::RewriteMetaMethodCall(const Expr& e, const std::string& method,
   };
   if (method == "Method.name") {
     auto s = MakeExpr();
-    s->m_Kind = Expr::Integer;
+    s->m_Kind = Expr::Kind::Integer;
     s->m_Literal = Expr::Literal::Text;
     s->m_Span = e.m_Span;
     s->m_Text = scope.method_short_name;
@@ -150,7 +150,7 @@ E Instantiator::RewriteMetaMethodCall(const Expr& e, const std::string& method,
     for (const auto& ua : m->m_UserAnnotations) {
       if (ua.m_ResolvedStruct == ann.m_Name.Str() && ua.m_Evaluated) {
         auto p = MakeExpr();
-        p->m_Kind = Expr::Present;
+        p->m_Kind = Expr::Kind::Present;
         p->m_Span = e.m_Span;
         p->m_Type = opt_type;
         p->m_Args.push_back(clone_constant_expr(*ua.m_Evaluated, e.m_Span));
@@ -158,7 +158,7 @@ E Instantiator::RewriteMetaMethodCall(const Expr& e, const std::string& method,
       }
     }
     auto n = MakeExpr();
-    n->m_Kind = Expr::Null;
+    n->m_Kind = Expr::Kind::Null;
     n->m_Span = e.m_Span;
     n->m_Type = opt_type;
     return n;
@@ -174,14 +174,14 @@ E Instantiator::RewriteMetaMethodCall(const Expr& e, const std::string& method,
   if (want_fn.m_Form == Type::Form::FnPointer && actual_fn == want_fn &&
       MethodCanBecomeFnPtr(*m, ret)) {
     auto p = MakeExpr();
-    p->m_Kind = Expr::Present;
+    p->m_Kind = Expr::Kind::Present;
     p->m_Span = e.m_Span;
     p->m_Type = opt_type;
     p->m_Args.push_back(MakeFunctionPointer(scope, actual_fn, call, e.m_Span));
     return p;
   }
   auto n = MakeExpr();
-  n->m_Kind = Expr::Null;
+  n->m_Kind = Expr::Kind::Null;
   n->m_Span = e.m_Span;
   n->m_Type = opt_type;
   return n;

@@ -9,7 +9,7 @@ namespace Agni
 
 auto ContainsConstFor(const Stmt& st) -> bool
 {
-    if (st.m_Kind == Stmt::ConstFor)
+    if (st.m_Kind == Stmt::Kind::ConstFor)
     {
         return true;
     }

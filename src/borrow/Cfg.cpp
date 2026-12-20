@@ -42,12 +42,12 @@ auto MayNeedCleanup(const Type& t) -> bool
 auto ChainRoot(const Expr& e) -> int
 {
     const Expr* at = &e;
-    while ((at->m_Kind == Expr::Member || at->m_Kind == Expr::Index || at->m_Kind == Expr::Dereference) &&
+    while ((at->m_Kind == Expr::Kind::Member || at->m_Kind == Expr::Kind::Index || at->m_Kind == Expr::Kind::Dereference) &&
            !at->m_Args.empty() && at->m_Args[0])
     {
         at = at->m_Args[0].Get();
     }
-    return at->m_Kind == Expr::Name && at->m_LinkName.Empty() ? at->m_Symbol : -1;
+    return at->m_Kind == Expr::Kind::Name && at->m_LinkName.Empty() ? at->m_Symbol : -1;
 }
 
 namespace
@@ -66,21 +66,21 @@ void ReferentRoots(const Expr& e, const std::vector<std::vector<int>>& referents
     // A view of a place (`xs[a..b]`, `&xs[..]`, the `for (x in xs)` view)
     // borrows its base like `&xs` does: without it, reads through the view
     // never kept xs's loans live.
-    if ((e.m_Kind == Expr::Borrow || e.m_Kind == Expr::Subslice) && !e.m_Args.empty() && e.m_Args[0])
+    if ((e.m_Kind == Expr::Kind::Borrow || e.m_Kind == Expr::Kind::Subslice) && !e.m_Args.empty() && e.m_Args[0])
     {
         const Expr* root = e.m_Args[0].Get();
-        while ((root->m_Kind == Expr::Member || root->m_Kind == Expr::Index || root->m_Kind == Expr::Subslice) &&
+        while ((root->m_Kind == Expr::Kind::Member || root->m_Kind == Expr::Kind::Index || root->m_Kind == Expr::Kind::Subslice) &&
                !root->m_Args.empty() && root->m_Args[0])
         {
             root = root->m_Args[0].Get();
         }
-        if (root->m_Kind == Expr::Name && root->m_LinkName.Empty() && root->m_Symbol >= 0 &&
+        if (root->m_Kind == Expr::Kind::Name && root->m_LinkName.Empty() && root->m_Symbol >= 0 &&
             root->m_Type.ContainsBorrow())
         {
             k_Add(root->m_Symbol);
         }
     }
-    if (e.m_Kind == Expr::Name && e.m_LinkName.Empty() && e.m_Symbol >= 0 &&
+    if (e.m_Kind == Expr::Kind::Name && e.m_LinkName.Empty() && e.m_Symbol >= 0 &&
         static_cast<size_t>(e.m_Symbol) < referents.size())
     {
         for (const int k_Symbol : referents[static_cast<size_t>(e.m_Symbol)])
@@ -88,7 +88,7 @@ void ReferentRoots(const Expr& e, const std::vector<std::vector<int>>& referents
             k_Add(k_Symbol);
         }
     }
-    if (e.m_Kind == Expr::Integer)
+    if (e.m_Kind == Expr::Kind::Integer)
     {
         return;
     }
@@ -112,11 +112,11 @@ void ReferentRoots(const Expr& e, const std::vector<std::vector<int>>& referents
 void ArmSources(Expr& e, std::vector<std::pair<int, const Expr*>>& out);
 void ReferentSources(Stmt& st, std::vector<std::pair<int, const Expr*>>& out)
 {
-    if (st.m_Kind == Stmt::Binding && st.m_Symbol >= 0 && st.m_Expr && st.m_Type.ContainsBorrow())
+    if (st.m_Kind == Stmt::Kind::Binding && st.m_Symbol >= 0 && st.m_Expr && st.m_Type.ContainsBorrow())
     {
         out.emplace_back(st.m_Symbol, st.m_Expr.Get());
     }
-    else if (st.m_Kind == Stmt::Assign && st.m_Place && st.m_Place->m_Kind == Expr::Name && st.m_Place->m_Symbol >= 0 &&
+    else if (st.m_Kind == Stmt::Kind::Assign && st.m_Place && st.m_Place->m_Kind == Expr::Kind::Name && st.m_Place->m_Symbol >= 0 &&
              st.m_Expr && st.m_Place->m_Type.ContainsBorrow())
     {
         out.emplace_back(st.m_Place->m_Symbol, st.m_Expr.Get());

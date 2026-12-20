@@ -81,7 +81,7 @@ auto TryLexSkipping(Source& s, const std::vector<Span>& skips, std::optional<std
         {
             tokens.insert(tokens.end(), std::make_move_iterator(part.begin()), std::make_move_iterator(part.end()));
         }
-        tokens.push_back({std::string(k_LazyBodyText), skip, Token::Symbol});
+        tokens.push_back({std::string(k_LazyBodyText), skip, Token::Kind::Symbol});
         i = skip.m_End;
     }
     std::vector<Token> rest;

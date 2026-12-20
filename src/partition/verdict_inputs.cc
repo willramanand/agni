@@ -87,7 +87,7 @@ Digest LayoutDigest(const Program& program, const std::vector<Type>& args,
       std::unordered_set<std::string>& seen;
       void operator()(const Expr& e) {
         HashLayoutAndCaps(program, h, e.m_Type, seen);
-        if (e.m_Kind == Expr::Cast) {
+        if (e.m_Kind == Expr::Kind::Cast) {
           HashLayoutAndCaps(program, h, e.m_CastType, seen);
         }
       }
@@ -128,7 +128,7 @@ Digest ImplementationDigest(
       Hasher& h;
       std::set<std::string> seen_links;
       void operator()(const Expr& e) {
-        if (!e.m_LinkName.Empty() && e.m_Kind != Expr::Cast &&
+        if (!e.m_LinkName.Empty() && e.m_Kind != Expr::Kind::Cast &&
             seen_links.insert(e.m_LinkName.Str()).second) {
           VerdictField(h, e.m_LinkName.Str());
           const Function* callee = nullptr;
@@ -143,7 +143,7 @@ Digest ImplementationDigest(
             HashFnContract(h, *callee);
           }
         }
-        if (e.m_Kind == Expr::Cast && e.m_DynInterface) {
+        if (e.m_Kind == Expr::Kind::Cast && e.m_DynInterface) {
           VerdictField(h, e.m_DynInterface->m_Name);
           for (const auto& slot : e.m_FieldNames) {
             VerdictField(h, slot);
@@ -181,8 +181,8 @@ Digest ConstantDigest(const std::vector<Type>& args, const Function& f) {
     struct ConstVisit {
       Hasher& h;
       void operator()(const Expr& e) {
-        if (e.m_Kind == Expr::Integer || e.m_Kind == Expr::Boolean ||
-            (e.m_Kind == Expr::PointerMethod && e.m_Text == "static_assert")) {
+        if (e.m_Kind == Expr::Kind::Integer || e.m_Kind == Expr::Kind::Boolean ||
+            (e.m_Kind == Expr::Kind::PointerMethod && e.m_Text == "static_assert")) {
           VerdictField(h, e.m_Text);
           HashWideConst(h, e.m_Constant);
         }

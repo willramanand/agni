@@ -377,7 +377,7 @@ void CheckDeferredStaticAssertParity()
     auto& inner = unit.m_Module.m_Functions.at(1);
 
     auto falseCond = std::make_shared<Expr>();
-    falseCond->m_Kind = Expr::Boolean;
+    falseCond->m_Kind = Expr::Kind::Boolean;
     falseCond->m_Text = "false";
 
     const ProgramStaticAssertReq assertReq{&inner, falseCond.get(), "boom", "test", falseCond};

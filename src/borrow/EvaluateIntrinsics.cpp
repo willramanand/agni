@@ -22,7 +22,7 @@ auto BorrowChecker::EvaluateCastAndIntrinsics(const Expr& e, State& state) -> Va
     // R4d d1: `&T` -> `&I` keeps the operand's loans (the fat ref is the same
     // borrow). d4 slice 3 (D753): `own Env` -> `own Fn(..)` moves its operand
     // in the same way.
-    if (e.m_Kind == Expr::Cast &&
+    if (e.m_Kind == Expr::Kind::Cast &&
         (e.m_Type.InterfaceReference() ||
          (e.m_Type.m_Form == Type::Form::Owner && e.m_Type.m_Element && e.m_Type.m_Element->m_Form == Type::Form::Interface)))
     {
@@ -32,9 +32,9 @@ auto BorrowChecker::EvaluateCastAndIntrinsics(const Expr& e, State& state) -> Va
             return result;
         }
         if (state.Reachable() && e.m_Type.m_Form == Type::Form::MutableReference && e.m_Type.InterfaceReference() &&
-            e.m_Type.m_Element->FnInterfaceOnce() && e.m_Args[0]->m_Kind == Expr::Borrow &&
+            e.m_Type.m_Element->FnInterfaceOnce() && e.m_Args[0]->m_Kind == Expr::Kind::Borrow &&
             !e.m_Args[0]->m_Args.empty() &&
-            (e.m_Args[0]->m_Args[0]->m_Kind == Expr::Name || e.m_Args[0]->m_Args[0]->m_Kind == Expr::Temporary) &&
+            (e.m_Args[0]->m_Args[0]->m_Kind == Expr::Kind::Name || e.m_Args[0]->m_Args[0]->m_Kind == Expr::Kind::Temporary) &&
             e.m_Args[0]->m_Args[0]->m_Symbol >= 0)
         {
             // L7.4: coercing `&mut f` to `&mut FnOnce(..)` consumes `f`
@@ -73,9 +73,9 @@ auto BorrowChecker::EvaluateCastAndIntrinsics(const Expr& e, State& state) -> Va
     // also return compiler-emitted static data (an annotation value such as
     // `json::typed::Member { name: StringView }`): same loan; the index
     // operand is evaluated like any value.
-    const bool k_StaticAnnotation = e.m_Kind == Expr::PointerMethod && (e.m_Text == "reflect_field_annotation" ||
+    const bool k_StaticAnnotation = e.m_Kind == Expr::Kind::PointerMethod && (e.m_Text == "reflect_field_annotation" ||
                                                                         e.m_Text == "reflect_variant_annotation");
-    if (e.m_Kind == Expr::PointerMethod && (e.m_Args.empty() || k_StaticAnnotation) && e.m_Type.ContainsBorrow())
+    if (e.m_Kind == Expr::Kind::PointerMethod && (e.m_Args.empty() || k_StaticAnnotation) && e.m_Type.ContainsBorrow())
     {
         for (const auto& arg : e.m_Args)
         {
@@ -116,17 +116,17 @@ auto BorrowChecker::EvaluateCastAndIntrinsics(const Expr& e, State& state) -> Va
     // operand the same way (an anchor). UA.5: `meta_variant_field[_mut](&e)`
     // borrows `&E` into `&F?` / `&mut F?`.
     const bool k_BytesView =
-        e.m_Kind == Expr::PointerMethod && (e.m_Text == "bytes_of" || e.m_Text == "bytes_of_mut" ||
+        e.m_Kind == Expr::Kind::PointerMethod && (e.m_Text == "bytes_of" || e.m_Text == "bytes_of_mut" ||
                                             e.m_Text == "meta_variant_field" || e.m_Text == "meta_variant_field_mut");
-    if (e.m_Kind == Expr::PointerMethod && e.m_Text == "meta_variant_is")
+    if (e.m_Kind == Expr::Kind::PointerMethod && e.m_Text == "meta_variant_is")
     {
         const auto& arg = *e.m_Args[0];
-        const bool k_Reborrow = arg.m_Kind == Expr::Name && arg.m_Type.m_Form == Type::Form::MutableReference;
+        const bool k_Reborrow = arg.m_Kind == Expr::Kind::Name && arg.m_Type.m_Form == Type::Form::MutableReference;
         auto target = Expression(arg, state, k_Reborrow);
         result.m_Moves.Insert(target.m_Moves.begin(), target.m_Moves.end());
         return result;
     }
-    if (e.m_Kind == Expr::PointerMethod && e.m_Text == "from_raw_parts_split")
+    if (e.m_Kind == Expr::Kind::PointerMethod && e.m_Text == "from_raw_parts_split")
     {
         // DF.3c (D772): the split anchor. The named anchor is read, not moved;
         // the owner stays borrowed (writing it while a view lives is E0202) and
@@ -187,7 +187,7 @@ auto BorrowChecker::EvaluateCastAndIntrinsics(const Expr& e, State& state) -> Va
         }
         return result;
     }
-    if (e.m_Kind == Expr::PointerMethod &&
+    if (e.m_Kind == Expr::Kind::PointerMethod &&
         (k_BytesView || e.m_Text == "from_raw_parts" || e.m_Text == "from_raw_parts_mut"))
     {
         const bool k_Mut =
@@ -198,7 +198,7 @@ auto BorrowChecker::EvaluateCastAndIntrinsics(const Expr& e, State& state) -> Va
             // A `&mut` local anchor is reborrowed like a call argument, not
             // moved.
             const auto& arg = *e.m_Args[0];
-            const bool k_Reborrow = arg.m_Kind == Expr::Name && arg.m_Type.m_Form == Type::Form::MutableReference;
+            const bool k_Reborrow = arg.m_Kind == Expr::Kind::Name && arg.m_Type.m_Form == Type::Form::MutableReference;
             const size_t k_Start = state.Held().size();
             auto anchor = Expression(arg, state, k_Reborrow);
             if (BorrowAborted())
@@ -299,7 +299,7 @@ auto BorrowChecker::EvaluateCastAndIntrinsics(const Expr& e, State& state) -> Va
     // param slice's caller loans. D780: the view is a ref struct `{ data:
     // Slice<u8> }` (D781), so the loans move between the slice's own path and
     // the view's field 0.
-    if (e.m_Kind == Expr::Cast && e.m_Args.size() == 1 && (e.m_Args[0]->m_Type.StringView() || e.m_Type.StringView()) &&
+    if (e.m_Kind == Expr::Kind::Cast && e.m_Args.size() == 1 && (e.m_Args[0]->m_Type.StringView() || e.m_Type.StringView()) &&
         e.m_Type.ContainsBorrow() && e.m_Args[0]->m_Type.ContainsBorrow())
     {
         auto value = Expression(*e.m_Args[0], state);
@@ -327,7 +327,7 @@ auto BorrowChecker::EvaluateCastAndIntrinsics(const Expr& e, State& state) -> Va
     // its elements: the operand (`*view` after the checker's rewrite) is
     // inspected, not copied, so a view of noncopyable `T` has a data pointer
     // too (was E0205).
-    const bool k_Address = e.m_Kind == Expr::PointerMethod && (e.m_Text == "as_ptr" || e.m_Text == "as_mut_ptr");
+    const bool k_Address = e.m_Kind == Expr::Kind::PointerMethod && (e.m_Text == "as_ptr" || e.m_Text == "as_mut_ptr");
     for (const auto& arg : e.m_Args)
     {
         auto value = Expression(*arg, state, k_Address);

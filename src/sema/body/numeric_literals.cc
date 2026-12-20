@@ -331,12 +331,12 @@ std::optional<double> FloatingLiteralValue(const Program& program,
 }
 
 bool HasUntypedNumber(const E& e) {
-  if (e->m_Kind == Expr::Float ||
-      (e->m_Kind == Expr::Integer && e->m_Literal == Expr::Literal::Number) ||
-      e->m_Kind == Expr::Match) {
+  if (e->m_Kind == Expr::Kind::Float ||
+      (e->m_Kind == Expr::Kind::Integer && e->m_Literal == Expr::Literal::Number) ||
+      e->m_Kind == Expr::Kind::Match) {
     return true;
   }
-  if (e->m_Kind == Expr::Cast) {
+  if (e->m_Kind == Expr::Kind::Cast) {
     return false;
   }
   return std::ranges::any_of(e->m_Args,

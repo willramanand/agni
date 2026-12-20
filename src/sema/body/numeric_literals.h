@@ -27,8 +27,8 @@ std::optional<double> FloatingLiteralValue(const Program& program,
 bool HasUntypedNumber(const E& e);
 
 inline bool IsFloatingLiteral(const E& e) {
-  return e->m_Kind == Expr::Float ||
-         (e->m_Kind == Expr::Unary && IsFloatingLiteral(e->m_Args[0]));
+  return e->m_Kind == Expr::Kind::Float ||
+         (e->m_Kind == Expr::Kind::Unary && IsFloatingLiteral(e->m_Args[0]));
 }
 
 }  // namespace Agni

@@ -184,7 +184,7 @@ auto SynthesizeDefaultMethod(Program& program, std::vector<DefaultConformanceUse
     made->m_StoreInto = BuildStorePlan(program, *made);
 
     auto call = MakeExpr();
-    call->m_Kind = Expr::Call;
+    call->m_Kind = Expr::Kind::Call;
     call->m_Span = conformanceSpan;
     call->m_Text = tmpl->m_Name;
     call->m_Type = r.m_AsyncFunction && tmpl->m_AsyncOp
@@ -201,7 +201,7 @@ auto SynthesizeDefaultMethod(Program& program, std::vector<DefaultConformanceUse
     for (size_t i = 0; i < made->m_Parameters.size(); ++i)
     {
         auto arg = MakeExpr();
-        arg->m_Kind = Expr::Name;
+        arg->m_Kind = Expr::Kind::Name;
         arg->m_Span = conformanceSpan;
         arg->m_Text = made->m_Parameters[i].m_Name;
         arg->m_Type = made->m_Parameters[i].m_Type;
@@ -210,7 +210,7 @@ auto SynthesizeDefaultMethod(Program& program, std::vector<DefaultConformanceUse
         if (!made->m_Parameters[i].m_Type.Reference())
         {
             auto mv = MakeExpr();
-            mv->m_Kind = Expr::Move;
+            mv->m_Kind = Expr::Kind::Move;
             mv->m_Span = conformanceSpan;
             mv->m_Text = "move";
             mv->m_Type = made->m_Parameters[i].m_Type;
@@ -226,7 +226,7 @@ auto SynthesizeDefaultMethod(Program& program, std::vector<DefaultConformanceUse
     if (r.m_AsyncFunction)
     {
         auto awaited = MakeExpr();
-        awaited->m_Kind = Expr::Await;
+        awaited->m_Kind = Expr::Kind::Await;
         awaited->m_Span = conformanceSpan;
         awaited->m_Type = made->m_Result;
         if (tmpl->m_AsyncPoll)
@@ -244,11 +244,11 @@ auto SynthesizeDefaultMethod(Program& program, std::vector<DefaultConformanceUse
         bodyExpr = std::move(awaited);
     }
     auto stmt = MakeStmt();
-    stmt->m_Kind = made->m_Result.m_Name == "void" ? Stmt::Expression : Stmt::Return;
+    stmt->m_Kind = made->m_Result.m_Name == "void" ? Stmt::Kind::Expression : Stmt::Kind::Return;
     stmt->m_Span = conformanceSpan;
     stmt->m_Expr = std::move(bodyExpr);
     auto blk = MakeStmt();
-    blk->m_Kind = Stmt::Block;
+    blk->m_Kind = Stmt::Kind::Block;
     blk->m_Span = conformanceSpan;
     blk->m_Statements.push_back(std::move(stmt));
     made->m_Body = std::move(blk);

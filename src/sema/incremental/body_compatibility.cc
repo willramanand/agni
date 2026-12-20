@@ -47,7 +47,7 @@ bool ExprHasConstFor(const Expr& ex) {
 }
 
 bool StmtHasConstFor(const Stmt& st) {
-  if (st.m_Kind == Stmt::ConstFor) {
+  if (st.m_Kind == Stmt::Kind::ConstFor) {
     return true;
   }
   for (const E* ex : {&st.m_Expr, &st.m_Condition, &st.m_Place}) {
@@ -104,7 +104,7 @@ bool SameTokensOutsideBodies(const Source& old_src,
     bool saw_close = false;
     for (size_t ti = 0; ti < toks.size(); ++ti) {
       const auto& t = toks[ti];
-      if (t.m_Kind == Token::End) {
+      if (t.m_Kind == Token::Kind::End) {
         if (in_body) {
           return false;
         }
@@ -114,7 +114,7 @@ bool SameTokensOutsideBodies(const Source& old_src,
       if (bi < bodies.size() && t.m_Span.m_Start >= bodies[bi].m_Start &&
           t.m_Span.m_End <= bodies[bi].m_End) {
         if (!in_body) {
-          if (t.m_Span.m_Start != bodies[bi].m_Start || t.m_Kind != Token::Symbol ||
+          if (t.m_Span.m_Start != bodies[bi].m_Start || t.m_Kind != Token::Kind::Symbol ||
               t.m_Text != "{") {
             return false;
           }
@@ -124,7 +124,7 @@ bool SameTokensOutsideBodies(const Source& old_src,
           seq.push_back(-1 - static_cast<int64_t>(bi));
         }
         if (t.m_Span.m_End == bodies[bi].m_End) {
-          if (t.m_Kind != Token::Symbol || t.m_Text != "}") {
+          if (t.m_Kind != Token::Kind::Symbol || t.m_Text != "}") {
             return false;
           }
           saw_close = true;
@@ -164,7 +164,7 @@ bool SameTokensOutsideBodies(const Source& old_src,
     if (ot.m_Kind != nt.m_Kind || ot.m_Text != nt.m_Text) {
       return false;
     }
-    if (ot.m_Kind == Token::Text || ot.m_Kind == Token::Char) {
+    if (ot.m_Kind == Token::Kind::Text || ot.m_Kind == Token::Kind::Char) {
       if (ot.m_Span.m_End > old_src.m_Text.size() ||
           nt.m_Span.m_End > new_src.m_Text.size()) {
         return false;
@@ -301,8 +301,8 @@ bool IsBodyOnlyCompatible(const Unit& old_unit, const Source& new_source,
     const bool replaceable =
         of.m_Generics.empty() && nf.m_Generics.empty() && of.m_OwnerGenerics == 0 &&
         !of.m_ConstFn && !of.m_Builtin && of.m_CAbi != Function::CAbi::Extern &&
-        of.m_Body && nf.m_Body && of.m_Body->m_Kind == Stmt::Block &&
-        nf.m_Body->m_Kind == Stmt::Block && !of.m_ExpressionBody &&
+        of.m_Body && nf.m_Body && of.m_Body->m_Kind == Stmt::Kind::Block &&
+        nf.m_Body->m_Kind == Stmt::Kind::Block && !of.m_ExpressionBody &&
         !of.m_DefaultBodyTemplate && !of.m_HasDefaultBody &&
         !StmtHasConstFor(*nf.m_Body);
     if (replaceable) {

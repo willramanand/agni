@@ -59,7 +59,7 @@ private:
     size_t m_DeferEvalDepth = 0;
     size_t m_DeferDropsFloor = 0;
     std::vector<const Stmt*> m_ActiveDefers;
-    // The level a call temporary (Expr::Temporary) of the current statement drops
+    // The level a call temporary (Expr::Kind::Temporary) of the current statement drops
     // with: the statement's own level, or a `match` statement arm's (D764).
     size_t m_TempLevel = 0;
     // D765: the root local of the current assignment's place (written, not read,
@@ -122,7 +122,7 @@ private:
                         ++m_DeferEvalDepth;
                         const size_t k_SavedFloor = m_DeferDropsFloor;
                         m_DeferDropsFloor = m_Drops.size();
-                        if (deferSt->m_Body->m_Kind != Stmt::Block)
+                        if (deferSt->m_Body->m_Kind != Stmt::Kind::Block)
                         {
                             DropLevel({}, {},
                                       [&]
@@ -149,13 +149,13 @@ private:
     void AddressRoot(const Expr& e)
     {
         const Expr* at = &e;
-        while ((at->m_Kind == Expr::Member || at->m_Kind == Expr::Index || at->m_Kind == Expr::Subslice ||
-                at->m_Kind == Expr::Dereference) &&
+        while ((at->m_Kind == Expr::Kind::Member || at->m_Kind == Expr::Kind::Index || at->m_Kind == Expr::Kind::Subslice ||
+                at->m_Kind == Expr::Kind::Dereference) &&
                !at->m_Args.empty() && at->m_Args[0])
         {
             at = at->m_Args[0].Get();
         }
-        if ((at->m_Kind == Expr::Name || at->m_Kind == Expr::Temporary) && at->m_Symbol >= 0)
+        if ((at->m_Kind == Expr::Kind::Name || at->m_Kind == Expr::Kind::Temporary) && at->m_Symbol >= 0)
         {
             m_Graph.m_Addressed.push_back(at->m_Symbol);
         }
@@ -286,24 +286,24 @@ private:
         // `&` operand roots; D401: an `Index` base is held (a shared loan) while
         // the index runs. A subslice also borrows its base, including when written
         // without an explicit &.
-        if ((e.m_Kind == Expr::Borrow || e.m_Kind == Expr::Index || e.m_Kind == Expr::Subslice) && !e.m_Args.empty() &&
+        if ((e.m_Kind == Expr::Kind::Borrow || e.m_Kind == Expr::Kind::Index || e.m_Kind == Expr::Kind::Subslice) && !e.m_Args.empty() &&
             e.m_Args[0])
         {
             AddressRoot(*e.m_Args[0]);
         }
-        else if (e.m_Kind == Expr::Temporary && e.m_Symbol >= 0)
+        else if (e.m_Kind == Expr::Kind::Temporary && e.m_Symbol >= 0)
         {
             m_Graph.m_Addressed.push_back(e.m_Symbol);
         }
         // D764 (K20): a call temporary whose drop reads its loans is used where it
         // drops.
         const bool k_TemporaryDrop =
-            e.m_Kind == Expr::Temporary && e.m_Symbol >= 0 && m_TempLevel < m_Drops.size() && DropReadsLoans(e.m_Type);
+            e.m_Kind == Expr::Kind::Temporary && e.m_Symbol >= 0 && m_TempLevel < m_Drops.size() && DropReadsLoans(e.m_Type);
         if (k_TemporaryDrop)
         {
             m_Drops[m_TempLevel].push_back(e.m_Symbol);
         }
-        if (e.m_Kind == Expr::Match)
+        if (e.m_Kind == Expr::Kind::Match)
         {
             if (e.m_Args[0]->m_Type.Reference())
             {
@@ -341,7 +341,7 @@ private:
             }
             return;
         }
-        if (e.m_Kind == Expr::Integer)
+        if (e.m_Kind == Expr::Kind::Integer)
         {
             if (m_DeferEvalDepth == 0)
             {
@@ -351,10 +351,10 @@ private:
         }
         // A place under `&` (and the base of a member path under it) is addressed,
         // not read.
-        const bool k_ChildAddress = (address && e.m_Kind == Expr::Member) || e.m_Kind == Expr::Borrow;
+        const bool k_ChildAddress = (address && e.m_Kind == Expr::Kind::Member) || e.m_Kind == Expr::Kind::Borrow;
         // PF1.b (D1036): a borrowed element read takes the array's loans after the
         // index ran, so the base is read (live) until then.
-        const bool k_IndexLast = e.m_Kind == Expr::Index && e.m_Args.size() > 1 && e.m_Type.ContainsBorrow();
+        const bool k_IndexLast = e.m_Kind == Expr::Kind::Index && e.m_Args.size() > 1 && e.m_Type.ContainsBorrow();
         if ((e.m_OperandsFirst || k_IndexLast) && e.m_Args.size() > 1)
         { // c7 slice 4: engine order
             for (size_t i = 1; i < e.m_Args.size(); ++i)
@@ -374,14 +374,14 @@ private:
         // reference, view) reads t's loans (the reference carries them); an
         // assignment's target root does not (it is overwritten), unless it is a ref
         // struct (as before).
-        const bool k_Reads = e.m_Kind == Expr::Name && e.m_LinkName.Empty() && e.m_Type.ContainsBorrow() &&
+        const bool k_Reads = e.m_Kind == Expr::Kind::Name && e.m_LinkName.Empty() && e.m_Type.ContainsBorrow() &&
                              (!address || e.m_Type.RefStruct() || &e != m_AssignRoot);
         // D769: a read of rr, and every level of a place chain rooted at it
         // (`(*rr).a`), reads r's loans; used before the level's record point, where
         // the forward pass touches r, so r is pruned at the chain's outermost level
         // when that was its last use.
-        const int k_Root = e.m_Kind == Expr::Name ? (k_Reads ? e.m_Symbol : -1)
-                           : e.m_Kind == Expr::Member || e.m_Kind == Expr::Dereference || e.m_Kind == Expr::Index
+        const int k_Root = e.m_Kind == Expr::Kind::Name ? (k_Reads ? e.m_Symbol : -1)
+                           : e.m_Kind == Expr::Kind::Member || e.m_Kind == Expr::Kind::Dereference || e.m_Kind == Expr::Kind::Index
                                ? ChainRoot(e)
                                : -1;
         if (k_Root >= 0 && static_cast<size_t>(k_Root) < m_Referents.size())
@@ -395,7 +395,7 @@ private:
         {
             Emit({Instruction::Evaluate, k_Reads ? e.m_Symbol : -1, m_DeferEvalDepth > 0 ? nullptr : &e});
         }
-        if (e.m_Kind == Expr::Try || e.m_Kind == Expr::Await)
+        if (e.m_Kind == Expr::Kind::Try || e.m_Kind == Expr::Kind::Await)
         {
             // `try` failure and `await` cancellation both exit running active defer
             // uses.
@@ -411,7 +411,7 @@ private:
     void AssignPlace(Stmt& st)
     {
         const Expr* root = st.m_Place.Get();
-        while (root && root->m_Kind == Expr::Member && !root->m_Args.empty())
+        while (root && root->m_Kind == Expr::Kind::Member && !root->m_Args.empty())
         {
             root = root->m_Args[0].Get();
         }
@@ -437,7 +437,7 @@ private:
         }
         switch (st.m_Kind)
         {
-        case Stmt::Block:
+        case Stmt::Kind::Block:
             m_Drops.emplace_back();
             m_Defers.emplace_back();
             for (auto& inner : st.m_Statements)
@@ -448,7 +448,7 @@ private:
             m_Drops.pop_back();
             m_Defers.pop_back();
             break;
-        case Stmt::Binding:
+        case Stmt::Kind::Binding:
             Value(st.m_Expr);
             Emit({Instruction::Kill, st.m_Symbol});
             if (!m_Drops.empty() && st.m_Symbol >= 0 && (st.m_AsyncLet || DropReadsLoans(st.m_Type)))
@@ -456,9 +456,9 @@ private:
                 m_Drops.back().push_back(st.m_Symbol);
             }
             break;
-        case Stmt::Assign:
+        case Stmt::Kind::Assign:
             // D401: a projected target is reserved (a loan on its root).
-            if (st.m_Place && st.m_Place->m_Kind != Expr::Name)
+            if (st.m_Place && st.m_Place->m_Kind != Expr::Kind::Name)
             {
                 AddressRoot(*st.m_Place);
             }
@@ -473,30 +473,30 @@ private:
                 AssignPlace(st);
                 Value(st.m_Expr);
             }
-            if (st.m_Place->m_Kind == Expr::Name && st.m_Op == "=")
+            if (st.m_Place->m_Kind == Expr::Kind::Name && st.m_Op == "=")
             {
                 Emit({Instruction::Kill, st.m_Place->m_Symbol});
             }
             break;
         // L7.7: lazy `defer` has no eager argument evaluation; its body runs on
         // exit edges.
-        case Stmt::Defer:
+        case Stmt::Kind::Defer:
             if (!m_Defers.empty())
             {
                 m_Defers.back().push_back(&st);
             }
             break;
-        case Stmt::Expression:
-        case Stmt::Discard:
+        case Stmt::Kind::Expression:
+        case Stmt::Kind::Discard:
             Value(st.m_Expr);
             // H2.1d: a statement call to a `never` fn leaves like `return` (nothing
             // live after).
-            if (st.m_Kind == Stmt::Expression && st.m_Expr->m_Kind == Expr::Call && st.m_Expr->m_Terminates)
+            if (st.m_Kind == Stmt::Kind::Expression && st.m_Expr->m_Kind == Expr::Kind::Call && st.m_Expr->m_Terminates)
             {
                 Jump(k_ExitBlock);
             }
             break;
-        case Stmt::Match:
+        case Stmt::Kind::Match:
             if (st.m_Expr->m_Args[0]->m_Type.Reference())
             { // a borrowed scrutinee
                 AddressRoot(*st.m_Expr->m_Args[0]);
@@ -518,7 +518,7 @@ private:
                      }
                  });
             break;
-        case Stmt::Return:
+        case Stmt::Kind::Return:
             Value(st.m_Expr);
             DropUses(0);
             Jump(k_ExitBlock);
@@ -526,18 +526,18 @@ private:
         // Conservative (D763): every open level's drops, not only the loop's own
         // levels (an outer binding is used at its scope end anyway, which the
         // loop exit reaches).
-        case Stmt::Break:
+        case Stmt::Kind::Break:
             DropUses(m_DeferEvalDepth > 0 ? m_DeferDropsFloor : 0);
             Jump(TargetLoop(m_Loops, st).m_Exit);
             break;
-        case Stmt::Continue:
+        case Stmt::Kind::Continue:
             DropUses(m_DeferEvalDepth > 0 ? m_DeferDropsFloor : 0);
             Jump(TargetLoop(m_Loops, st).m_Next);
             break;
-        case Stmt::If:
-        case Stmt::IfLet:
+        case Stmt::Kind::If:
+        case Stmt::Kind::IfLet:
         {
-            if (st.m_Kind == Stmt::IfLet && st.m_Condition && st.m_Condition->m_Type.Reference())
+            if (st.m_Kind == Stmt::Kind::IfLet && st.m_Condition && st.m_Condition->m_Type.Reference())
             {
                 AddressRoot(*st.m_Condition); // a borrowed scrutinee
             }
@@ -546,7 +546,7 @@ private:
             const uint32_t k_Join = Block();
             m_Current = Block();
             Edge(k_From, m_Current);
-            if (st.m_Kind == Stmt::IfLet)
+            if (st.m_Kind == Stmt::Kind::IfLet)
             {
                 Emit({Instruction::Kill, st.m_Symbol});
                 // D764: the binding drops at the body's end (its own level).
@@ -575,8 +575,8 @@ private:
             m_Current = k_Join;
             break;
         }
-        case Stmt::While:
-        case Stmt::For:
+        case Stmt::Kind::While:
+        case Stmt::Kind::For:
         {
             // D764: the init binding and condition temporaries drop at the loop
             // exit (one level).
@@ -616,7 +616,7 @@ private:
             m_Defers.pop_back();
             break;
         }
-        case Stmt::ConstFor:
+        case Stmt::Kind::ConstFor:
         {
             if (st.m_Body)
             {

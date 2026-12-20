@@ -484,7 +484,7 @@ class Checker : private FunctionContext {
         const Expr*& slot;
         const Expr* saved;
         BorrowRoot(const Expr*& root, const Expr* place) : slot(root), saved(root) {
-            while (place && (place->m_Kind == Expr::Member || place->m_Kind == Expr::Index) &&
+            while (place && (place->m_Kind == Expr::Kind::Member || place->m_Kind == Expr::Kind::Index) &&
                    !place->m_Args.empty()) {
                 place = place->m_Args[0].Get();
             }
@@ -563,7 +563,7 @@ class Checker : private FunctionContext {
     // D1120: `if let name = optional { a } else { b }` (parser if_expression: text "if let",
     // the then arm's one binding and no pattern) binds the payload like the `if let`
     // statement (spec l.263: a borrowed scrutinee binds `&T` / `&mut T`). It always takes the
-    // statement form (`Stmt::IfLet` assigning the value).
+    // statement form (`Stmt::Kind::IfLet` assigning the value).
     static bool if_let_name(const Expr& e);
     void check_if_let_name(Expr& e, std::optional<Type> expected);
     E local_name(const std::string& name, int symbol, const Type& type, Span span) const;
@@ -601,7 +601,7 @@ class Checker : private FunctionContext {
             const Span span = slot->m_Span;
             const std::string name = "$if" + std::to_string(++if_form_locals);
             auto local = MakeStmt();
-            local->m_Kind = Stmt::Binding;
+            local->m_Kind = Stmt::Kind::Binding;
             local->m_Span = span;
             local->m_Name = name;
             local->m_Type = type;
@@ -613,7 +613,7 @@ class Checker : private FunctionContext {
             E read = local_name(name, local->m_Symbol, type, span);
             if (!borrowed && (type.NeedsCleanup() || !type.Copyable())) {
                 auto moved = make_expr();
-                moved->m_Kind = Expr::Move;
+                moved->m_Kind = Expr::Kind::Move;
                 moved->m_Text = "move";
                 moved->m_Type = type;
                 moved->m_Span = span;
@@ -638,8 +638,8 @@ class Checker : private FunctionContext {
                 hoist(e, borrowed);
                 return;
             }
-            if (e->m_Kind == Expr::Match ||
-                (e->m_Kind == Expr::Binary &&
+            if (e->m_Kind == Expr::Kind::Match ||
+                (e->m_Kind == Expr::Kind::Binary &&
                  (e->m_Text == "&&" || e->m_Text == "||" || e->m_Text == "??"))) {
                 if (!e->m_Args.empty()) {
                     self(self, e->m_Args[0], false);
@@ -647,10 +647,10 @@ class Checker : private FunctionContext {
                 blocked = true;
                 return;
             }
-            if (e->m_Kind == Expr::Borrow && !e->m_Args.empty() && inert_path(*e->m_Args[0])) {
+            if (e->m_Kind == Expr::Kind::Borrow && !e->m_Args.empty() && inert_path(*e->m_Args[0])) {
                 return;
             }
-            const bool borrows = e->m_Kind == Expr::Borrow;
+            const bool borrows = e->m_Kind == Expr::Kind::Borrow;
             const size_t n = e->m_Args.size();
             for (size_t step = 0; step < n; ++step) {
                 const size_t k = e->m_OperandsFirst && n > 1 ? (step + 1) % n : step;
@@ -661,23 +661,23 @@ class Checker : private FunctionContext {
             }
         };
         switch (st.m_Kind) {
-        case Stmt::Binding:
-        case Stmt::Expression:
-        case Stmt::Discard:
-        case Stmt::Return:
+        case Stmt::Kind::Binding:
+        case Stmt::Kind::Expression:
+        case Stmt::Kind::Discard:
+        case Stmt::Kind::Return:
             visit(visit, st.m_Expr, false);
             break;
-        case Stmt::Assign:
+        case Stmt::Kind::Assign:
             if (st.m_Op == "=" && st.m_Place && inert_path(*st.m_Place)) {
                 visit(visit, st.m_Expr, false);
             }
             break;
-        case Stmt::If:
-        case Stmt::IfLet:
+        case Stmt::Kind::If:
+        case Stmt::Kind::IfLet:
             visit(visit, st.m_Condition, false);
             break;
-        case Stmt::Match:
-            if (st.m_Expr && st.m_Expr->m_Kind == Expr::Match && !st.m_Expr->m_Args.empty()) {
+        case Stmt::Kind::Match:
+            if (st.m_Expr && st.m_Expr->m_Kind == Expr::Kind::Match && !st.m_Expr->m_Args.empty()) {
                 visit(visit, st.m_Expr->m_Args[0], false);
             }
             break;
@@ -1059,7 +1059,7 @@ class Checker : private FunctionContext {
     // table). The type check runs where an `Atomic<T>` instance is made (`AtomicLockFree`), so
     // the operation check only has the operation / T match left.
     void atomic_width(const Type& value, const AtomicOperation& op, Span span);
-    // `a.load()`, `a.store_explicit(v, .release)`, ..: rewritten to Expr::PointerMethod
+    // `a.load()`, `a.store_explicit(v, .release)`, ..: rewritten to Expr::Kind::PointerMethod
     // `atomic.<op>` (args = `&Atomic<T>` + the values, link_name = the orderings `a[,b]`,
     // cast_type = T); false when `e` is no Atomic<T> method.
     bool atomic_method(E& e);
@@ -1094,7 +1094,7 @@ class Checker : private FunctionContext {
     // `E.member` -> the identity "distinct_repr" over its literal (type E), like E.from_raw(v).
     bool c_enum_constant(E& e, ExpectedType expected);
     // H3.1c (D-C63): `D.from_repr(t)` -> D and `d.repr()` -> T, the only conversions of a
-    // `distinct D: T`. Both become the identity Expr::PointerMethod "distinct_repr" (args =
+    // `distinct D: T`. Both become the identity Expr::Kind::PointerMethod "distinct_repr" (args =
     // {operand}): D lowers to T, so lowering passes the value through.
     // The type a `D.from_repr(..)` / `d.repr()` call has (hint), else nullopt.
     // R6a.7 slice 3: a `c enum` also spells them `E.from_raw(t)` / `e.raw()` (spec 14); the
@@ -1127,12 +1127,12 @@ class Checker : private FunctionContext {
     // `x.count_ones()` .. on an integer receiver (MethodCall) or `T.from_be(v)` .. (Call);
     // false when `e` is neither.
     // H7.1 (spec 5 SIMD and numeric hardware rule 6, D904): compiler-known bit / byte
-    // methods on every integer type. `x.op(..)` and `T.from_*(v)` become Expr::PointerMethod
+    // methods on every integer type. `x.op(..)` and `T.from_*(v)` become Expr::Kind::PointerMethod
     // "int.<op>" (args = the integer or byte array [+ the u32 rotate count], cast_type = the
     // integer type T); a constant operand folds here, so constants and run time agree.
     bool int_method(E& e, const IntegerMethod* info = nullptr);
     // H7.7 (D-H7.10, D920-D923): compiler-known math methods on `f32` / `f64`.
-    // `x.op(..)` becomes Expr::PointerMethod "float.<op>" (args = the receiver + its operands,
+    // `x.op(..)` becomes Expr::Kind::PointerMethod "float.<op>" (args = the receiver + its operands,
     // cast_type = the float type). Transcendentals call the correctly-rounded crux_math_*
     // runtime members; the rest are exact IEEE operations. f16 / bf16 have none yet (debt).
     Type float_method_type(Type receiver, const FloatMethod& method, Span span = {});
@@ -1143,7 +1143,7 @@ class Checker : private FunctionContext {
     void simd_binary(E& e, bool logical, bool compare, bool shift);
     // H7.3 (spec 5 SIMD and numeric hardware rules 2-4, history.md#simd Lane semantics):
     // compiler-known methods of `Simd<T, N>`. `v.op(..)` and `X.splat(x)` / `X.from_array(a)` (X a
-    // `TxN` alias) become Expr::PointerMethod "simd.<op>" (args = the receiver first, then the
+    // `TxN` alias) become Expr::Kind::PointerMethod "simd.<op>" (args = the receiver first, then the
     // arguments; cast_type = the receiver's Simd type). No constant folding: a Simd value is
     // never a constant (lowering builds it per lane, also at O0).
     static Type simd_receiver(Type receiver);
@@ -1166,7 +1166,7 @@ class Checker : private FunctionContext {
     void distinct_compare(E& e, const Structure& d, const Type& type);
     void backed_enum_compare(E& e, const Enumeration& en, const Type& type);
     // H2.2c (D573, D574, D660): `Slice.from_raw_parts([anchor,] p, len)` /
-    // `SliceMut.from_raw_parts_mut([anchor,] p, len)`, unsafe. Rewritten to Expr::PointerMethod
+    // `SliceMut.from_raw_parts_mut([anchor,] p, len)`, unsafe. Rewritten to Expr::Kind::PointerMethod
     // (text = the method name, args as written). The view borrows the anchor reference when
     // given, else the pointer's own place (scoped like `&p`), so it never outlives either.
     // DF.3c (D772): `SliceMut.from_raw_parts_split(anchor, p, len)` is the split anchor: the
@@ -1234,7 +1234,7 @@ class Checker : private FunctionContext {
     // inside it (c-static-assert-ed3 module items, c-raw-mem-ed4 block statements).
     // L3 (D638): `assert(cond)` / `assert(cond, "message")`, a builtin on in every profile:
     // false panics P0009 at the call with the message and the condition's source text. Becomes
-    // Expr::PointerMethod "assert" (args = the condition); link_name carries the whole panic
+    // Expr::Kind::PointerMethod "assert" (args = the condition); link_name carries the whole panic
     // text, fixed at compile time (a lazy `$"..."` message waits, hardening-debt L3).
     void assertion(E& e);
     // RF2.d.6 (D1099): whether `e` reads a field / element of a literal aggregate (a composite
@@ -1246,14 +1246,14 @@ class Checker : private FunctionContext {
     bool asks_generic_query(const Expr& e) const;
     void static_assertion(E& e, bool keep_operands = false);
     // H2.3b (spec section 15 Raw memory rules 3 / 4 / 7): the byte-level operations, rewritten
-    // to Expr::PointerMethod (text = the name, cast_type = the target / element type).
+    // to Expr::Kind::PointerMethod (text = the name, cast_type = the target / element type).
     // `bitcast<U>(v)` / `zeroed<T>()` / `bytes_of[_mut](&v)` / `read_from<T>(bytes, offset)`
     // are safe for Plain types only (E0832); `transmute<U>(v)` is unsafe (E0830) for any type.
     // A size mismatch is E0831; a generic side cannot be sized here, so it is E0831 too (D674).
     static bool byte_operation_name(std::string_view name);
     void byte_operation(E& e, const std::string& name);
     // H2.2a slice 2 + H2.2b: the compiler-provided `std::memory` functions (history.md#raw-memory
-    // Unsafe operations rows 5 / 6, Provenance lowering). Rewritten to Expr::PointerMethod
+    // Unsafe operations rows 5 / 6, Provenance lowering). Rewritten to Expr::Kind::PointerMethod
     // (text = the function name, args as written); false for any other call.
     // SA.6 slice 3 (D-C296): calls bind by the `@runtime::builtin` declaration (std::memory::core
     // declares them bodiless; the facade re-exports them), not by a name list.

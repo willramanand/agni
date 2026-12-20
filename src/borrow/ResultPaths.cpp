@@ -230,7 +230,7 @@ void BorrowChecker::BindingOrigin(DiagnosticFacts& facts, int id, const char* su
     for (const auto& step : m_Cfg.m_Instructions)
     {
         if (const auto* st = step.m_Stmt;
-            st && st->m_Symbol == id && (st->m_Kind == Stmt::Binding || st->m_Kind == Stmt::IfLet))
+            st && st->m_Symbol == id && (st->m_Kind == Stmt::Kind::Binding || st->m_Kind == Stmt::Kind::IfLet))
         {
             k_Bind(st->m_Name, st->m_Span);
             return;

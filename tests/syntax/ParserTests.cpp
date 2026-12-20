@@ -60,12 +60,12 @@ void CheckInterpolation()
     Agni::Source source{"format.agni", "// note\n$\"a {x + 2:04} b\"", {}};
     std::vector<Agni::Trivia> trivia;
     const auto k_Tokens = Agni::Lex(source, &trivia);
-    Require(trivia.size() == 2 && trivia[0].m_Kind == Agni::Trivia::LineComment && At(trivia[0].m_Span, 0, 7) &&
-                trivia[1].m_Kind == Agni::Trivia::Whitespace && At(trivia[1].m_Span, 7, 8),
+    Require(trivia.size() == 2 && trivia[0].m_Kind == Agni::Trivia::Kind::LineComment && At(trivia[0].m_Span, 0, 7) &&
+                trivia[1].m_Kind == Agni::Trivia::Kind::Whitespace && At(trivia[1].m_Span, 7, 8),
             "comment and newline spans");
-    Require(k_Tokens.size() == 2 && k_Tokens.front().m_Kind == Agni::Token::Text &&
+    Require(k_Tokens.size() == 2 && k_Tokens.front().m_Kind == Agni::Token::Kind::Text &&
                 k_Tokens.front().m_Text == source.m_Text.substr(8) && At(k_Tokens.front().m_Span, 8, 25) &&
-                k_Tokens.back().m_Kind == Agni::Token::End && At(k_Tokens.back().m_Span, 25, 25),
+                k_Tokens.back().m_Kind == Agni::Token::Kind::End && At(k_Tokens.back().m_Span, 25, 25),
             "interpolation token and EOF spans");
     const auto k_Holes = Agni::InterpolationHoles(source, 8);
     Require(k_Holes.size() == 1 && k_Holes[0].m_Open == 12 && k_Holes[0].m_Split == 18 && k_Holes[0].m_Close == 21,
@@ -83,12 +83,12 @@ void CheckFunction(const Agni::Function& fn)
                 fn.m_Result.m_Name == "i32",
             "declaration and signature");
     Require(fn.m_Body && At(fn.m_Body->m_Span, 38, 59) && fn.m_Body->m_Statements.size() == 1 &&
-                fn.m_Body->m_Statements[0]->m_Kind == Agni::Stmt::Return,
+                fn.m_Body->m_Statements[0]->m_Kind == Agni::Stmt::Kind::Return,
             "function body");
     const auto& expr = fn.m_Body->m_Statements[0]->m_Expr;
-    Require(expr && expr->m_Kind == Agni::Expr::Binary && expr->m_Text == "+" && At(expr->m_Span, 47, 56) &&
+    Require(expr && expr->m_Kind == Agni::Expr::Kind::Binary && expr->m_Text == "+" && At(expr->m_Span, 47, 56) &&
                 expr->m_Args.size() == 2 && expr->m_Args[0]->m_Text == "x" &&
-                expr->m_Args[1]->m_Kind == Agni::Expr::Binary && expr->m_Args[1]->m_Text == "*" &&
+                expr->m_Args[1]->m_Kind == Agni::Expr::Kind::Binary && expr->m_Args[1]->m_Text == "*" &&
                 expr->m_Args[1]->m_Args.size() == 2 && expr->m_Args[1]->m_Args[0]->m_Text == "2" &&
                 expr->m_Args[1]->m_Args[1]->m_Text == "3",
             "arithmetic precedence and expression span");
@@ -216,7 +216,7 @@ void CheckRecoverySites()
             "parse statement recovery fixture");
     Require(body.m_Functions.at(0).m_PartialBody && body.m_Functions[0].m_Body &&
                 body.m_Functions[0].m_Body->m_Statements.size() == 1 &&
-                body.m_Functions[0].m_Body->m_Statements.front()->m_Kind == Agni::Stmt::Return &&
+                body.m_Functions[0].m_Body->m_Statements.front()->m_Kind == Agni::Stmt::Kind::Return &&
                 statements.m_Diagnostics.size() == 2 && statements.m_Diagnostics[0].m_Code == "E0004" &&
                 At(statements.m_Diagnostics[0].m_Span, 40, 41) && statements.m_Diagnostics[1].m_Code == "E0106" &&
                 At(statements.m_Diagnostics[1].m_Span, 45, 46),

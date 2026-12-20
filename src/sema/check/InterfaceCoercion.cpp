@@ -547,7 +547,7 @@ void Checker::fn_interface_coercion(E& e, const Type& target) {
     };
     const auto erased_cast = [&](std::string_view link) {
         auto cast = make_expr();
-        cast->m_Kind = Expr::Cast;
+        cast->m_Kind = Expr::Kind::Cast;
         cast->m_Type = target;
         cast->m_CastType = target;
         cast->m_Span = e->m_Span;
@@ -555,9 +555,9 @@ void Checker::fn_interface_coercion(E& e, const Type& target) {
         // A `&mut` place (`f: &mut F` passed on) is not copyable: reborrow it as `&mut *f`
         // like any `&mut` argument, so the source stays usable after the call.
         if (e->m_Type.m_Form == Type::Form::MutableReference &&
-            (e->m_Kind == Expr::Name || (e->m_Kind == Expr::Member && e->m_IsPlace))) {
+            (e->m_Kind == Expr::Kind::Name || (e->m_Kind == Expr::Kind::Member && e->m_IsPlace))) {
             auto dereference = make_expr();
-            dereference->m_Kind = Expr::Dereference;
+            dereference->m_Kind = Expr::Kind::Dereference;
             dereference->m_Span = e->m_Span;
             dereference->m_Type = *e->m_Type.m_Element;
             dereference->m_IsPlace = true;
@@ -565,7 +565,7 @@ void Checker::fn_interface_coercion(E& e, const Type& target) {
             const Type reference = e->m_Type;
             dereference->m_Args.push_back(std::move(e));
             auto borrow = make_expr();
-            borrow->m_Kind = Expr::Borrow;
+            borrow->m_Kind = Expr::Kind::Borrow;
             borrow->m_Text = "&mut";
             borrow->m_Span = dereference->m_Span;
             borrow->m_Type = reference;
@@ -625,8 +625,8 @@ void Checker::fn_interface_coercion(E& e, const Type& target) {
             return;
         }
         if (sig.FnInterfaceOnce()) {
-            if (e->m_Kind != Expr::Borrow || e->m_Args.empty() ||
-                (e->m_Args[0]->m_Kind != Expr::Name && e->m_Args[0]->m_Kind != Expr::Temporary) ||
+            if (e->m_Kind != Expr::Kind::Borrow || e->m_Args.empty() ||
+                (e->m_Args[0]->m_Kind != Expr::Kind::Name && e->m_Args[0]->m_Kind != Expr::Kind::Temporary) ||
                 e->m_Args[0]->m_Symbol < 0) {
                 fail_nonthrowing(s, "E0423",
                                  mismatch + ": coerce directly from a closure binding (`&mut f`)",
@@ -691,7 +691,7 @@ void Checker::fn_interface_coercion(E& e, const Type& target) {
             if (aborted()) {
                 return;
             }
-            if (e->m_Kind == Expr::Name && e->m_Symbol == -1 && !e->m_LinkName.Empty()) {
+            if (e->m_Kind == Expr::Kind::Name && e->m_Symbol == -1 && !e->m_LinkName.Empty()) {
                 const InternedString target_link = e->m_LinkName;
                 erased_cast(k_StaticFnVtable);
                 e->m_FieldNames = {target_link};
@@ -754,7 +754,7 @@ void Checker::fn_interface_coercion(E& e, const Type& target) {
         return;
     }
     auto cast = make_expr();
-    cast->m_Kind = Expr::Cast;
+    cast->m_Kind = Expr::Kind::Cast;
     cast->m_Type = target;
     cast->m_CastType = target;
     cast->m_Span = e->m_Span;
@@ -765,8 +765,8 @@ void Checker::fn_interface_coercion(E& e, const Type& target) {
                              e->m_Span);
             return;
         }
-        if (e->m_Kind != Expr::Borrow || e->m_Args.empty() ||
-            (e->m_Args[0]->m_Kind != Expr::Name && e->m_Args[0]->m_Kind != Expr::Temporary) ||
+        if (e->m_Kind != Expr::Kind::Borrow || e->m_Args.empty() ||
+            (e->m_Args[0]->m_Kind != Expr::Kind::Name && e->m_Args[0]->m_Kind != Expr::Kind::Temporary) ||
             e->m_Args[0]->m_Symbol < 0) {
             fail_nonthrowing(s, "E0423",
                              mismatch + ": coerce directly from a closure binding (`&mut f`)",
@@ -900,13 +900,13 @@ void Checker::owned_interface_coercion(E& e, const Type& target) {
 // `own Env` -> `own Fn(..)`: the d1 vtable Cast of fn_interface_coercion over an owner (the
 // data pointer is the box); the source moves into the fat owner.
 void Checker::owned_closure_coercion(E& e, const Type& target) {
-    if (e->m_IsPlace && e->m_Kind == Expr::Name) {
+    if (e->m_IsPlace && e->m_Kind == Expr::Kind::Name) {
         auto name = make_expr();
-        name->m_Kind = Expr::Name;
+        name->m_Kind = Expr::Kind::Name;
         name->m_Text = e->m_Text;
         name->m_Span = e->m_Span;
         auto moved = make_expr();
-        moved->m_Kind = Expr::Move;
+        moved->m_Kind = Expr::Kind::Move;
         moved->m_Text = "move";
         moved->m_Span = e->m_Span;
         moved->m_Args.push_back(std::move(name));
@@ -946,7 +946,7 @@ void Checker::interface_coercion(E& e, const Type& target) {
         return;
     }
     auto cast = make_expr();
-    cast->m_Kind = Expr::Cast;
+    cast->m_Kind = Expr::Kind::Cast;
     cast->m_Type = target;
     cast->m_CastType = target;
     cast->m_Span = e->m_Span;

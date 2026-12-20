@@ -674,40 +674,40 @@ class ContractAnalyzer {
 
   void WalkExpr(const Expr& e, ContractCard& card, bool conditional) {
     switch (e.m_Kind) {
-      case Expr::New:
+      case Expr::Kind::New:
         MergeLevel(card.alloc, ContractLevel::kYes, conditional);
         break;
-      case Expr::Binary:
+      case Expr::Kind::Binary:
         if (IsPanickingBinaryOp(e.m_Text,
                                 e.m_Args.empty() ? e.m_Type : e.m_Args[0]->m_Type) &&
             !BinaryCannotPanic(e)) {
           MergeLevel(card.panics, ContractLevel::kMay, conditional);
         }
         break;
-      case Expr::Unary:
+      case Expr::Kind::Unary:
         if (e.m_Text == "-" && e.m_Type.m_Form == Type::Form::Named &&
             IsSignedIntName(e.m_Type.m_Name.Str())) {
           MergeLevel(card.panics, ContractLevel::kMay, conditional);
         }
         break;
-      case Expr::Cast:
+      case Expr::Kind::Cast:
         if (CastMayPanic(e)) {
           MergeLevel(card.panics, ContractLevel::kMay, conditional);
         }
         break;
-      case Expr::Index:
-      case Expr::Subslice:
+      case Expr::Kind::Index:
+      case Expr::Kind::Subslice:
         MergeLevel(card.panics, ContractLevel::kMay, conditional);
         break;
-      case Expr::PointerMethod:
+      case Expr::Kind::PointerMethod:
         if (e.m_Text == "alloc" || e.m_Text == "realloc") {
           MergeLevel(card.alloc, ContractLevel::kYes, conditional);
         } else if (e.m_Text == "assert" || e.m_Text == "debug_assert") {
           MergeLevel(card.panics, ContractLevel::kMay, conditional);
         }
         break;
-      case Expr::Call:
-      case Expr::MethodCall: {
+      case Expr::Kind::Call:
+      case Expr::Kind::MethodCall: {
         const std::string_view link =
             e.m_LinkName.Empty() ? std::string_view{} : e.m_LinkName.Str();
         if (!link.empty()) {
@@ -761,7 +761,7 @@ class ContractAnalyzer {
           // `e.text` (MethodCall / synthetic Call) or `e.args[0]->text` (parsed
           // Call).
           std::string_view call_text = e.m_Text;
-          if (call_text.empty() && e.m_Kind == Expr::Call && !e.m_Args.empty() &&
+          if (call_text.empty() && e.m_Kind == Expr::Kind::Call && !e.m_Args.empty() &&
               e.m_Args[0]) {
             call_text = e.m_Args[0]->m_Text;
           }
@@ -811,7 +811,7 @@ class ContractAnalyzer {
         }
         break;
       }
-      case Expr::Match:
+      case Expr::Kind::Match:
         for (const auto& arg : e.m_Args) {
           if (arg) {
             WalkExpr(*arg, card, conditional);
@@ -832,7 +832,7 @@ class ContractAnalyzer {
           }
         }
         return;
-      case Expr::Try:
+      case Expr::Kind::Try:
         for (const auto& arg : e.m_Args) {
           if (arg) {
             WalkExpr(*arg, card, conditional);
@@ -864,11 +864,11 @@ class ContractAnalyzer {
   }
 
   static bool HasTryOrEarlyReturn(const Stmt& st) {
-    if (st.m_Kind == Stmt::Return || st.m_Kind == Stmt::Break ||
-        st.m_Kind == Stmt::Continue) {
+    if (st.m_Kind == Stmt::Kind::Return || st.m_Kind == Stmt::Kind::Break ||
+        st.m_Kind == Stmt::Kind::Continue) {
       return true;
     }
-    return st.m_Expr && st.m_Expr->m_Kind == Expr::Try;
+    return st.m_Expr && st.m_Expr->m_Kind == Expr::Kind::Try;
   }
 
   void WalkStmt(const Stmt& st, ContractCard& card, bool conditional) {
@@ -881,12 +881,12 @@ class ContractAnalyzer {
     if (st.m_Condition) {
       WalkExpr(*st.m_Condition, card, conditional);
     }
-    if (st.m_Kind == Stmt::Assign && st.m_Place &&
+    if (st.m_Kind == Stmt::Kind::Assign && st.m_Place &&
         IsPanickingBinaryOp(st.m_Op.Str(), st.m_Place->m_Type)) {
       MergeLevel(card.panics, ContractLevel::kMay, conditional);
     }
     switch (st.m_Kind) {
-      case Stmt::Block: {
+      case Stmt::Kind::Block: {
         bool saw_exit = conditional;
         for (const auto& child : st.m_Statements) {
           if (!child) {
@@ -899,8 +899,8 @@ class ContractAnalyzer {
         }
         return;
       }
-      case Stmt::If:
-      case Stmt::IfLet:
+      case Stmt::Kind::If:
+      case Stmt::Kind::IfLet:
         if (st.m_Body) {
           WalkStmt(*st.m_Body, card, true);
         }
@@ -908,9 +908,9 @@ class ContractAnalyzer {
           WalkStmt(*st.m_Otherwise, card, true);
         }
         return;
-      case Stmt::While:
-      case Stmt::For:
-      case Stmt::ConstFor:
+      case Stmt::Kind::While:
+      case Stmt::Kind::For:
+      case Stmt::Kind::ConstFor:
         if (st.m_Init) {
           WalkStmt(*st.m_Init, card, conditional);
         }
@@ -921,7 +921,7 @@ class ContractAnalyzer {
           WalkStmt(*st.m_Body, card, true);
         }
         return;
-      case Stmt::Defer:
+      case Stmt::Kind::Defer:
         if (st.m_Body) {
           WalkStmt(*st.m_Body, card, conditional);
         }

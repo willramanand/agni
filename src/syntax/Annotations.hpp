@@ -16,37 +16,37 @@ namespace Agni::Annotations
 
 // What a directive attaches to (bit set). `c struct` landed in H3.1b2 (D-C57),
 // `c union` in H3.1b3.
-enum Target : unsigned
+namespace Target
 {
-    Declaration = 1U << 0, // any top-level declaration or import (`@target`)
-    Struct = 1U << 1,
-    CStruct = 1U << 2,
-    CUnion = 1U << 3,
-    Field = 1U << 4,    // field of a struct / c struct / c union
-    GpuField = 1U << 5, // field of a `@layout::gpu` c struct
-    Static = 1U << 6,   // module-level `let` / `var`
-    // L4 (D-C217): an expression; only `@build::embed` / `@build::embed_text`,
-    // which the parser reads in expression position (Parser::ParseEmbedding),
-    // never through a declaration stack.
-    Expression = 1U << 7,
-    // R6a.8: an `extern C fn` / `export C fn` (`@link::name`).
-    CFunction = 1U << 8,
-    // SA.6 slice 3 (D-C296): a plain `fn` declaration (`@runtime::builtin`,
-    // shipped std only).
-    Function = 1U << 9,
-    // H9.2b (D-C69): a field of a `c struct` (`@link::name` = the `load_table`
-    // symbol).
-    CField = 1U << 10,
-    // UA.1 (D-GX.79): `enum` and `variant` targets for `@meta::annotation(...)`.
-    Enum = 1U << 11,
-    Variant = 1U << 12,
-    // Test declarations (`@test::tag(...)`, `@test::serial`).
-    Test = 1U << 13,
-    Interface = 1U << 14,
-    TypeAlias = 1U << 15,
-    Constant = 1U << 16,
-    Distinct = 1U << 17,
-};
+inline constexpr unsigned k_Declaration = 1U << 0U; // any top-level declaration or import (`@target`)
+inline constexpr unsigned k_Struct = 1U << 1U;
+inline constexpr unsigned k_CStruct = 1U << 2U;
+inline constexpr unsigned k_CUnion = 1U << 3U;
+inline constexpr unsigned k_Field = 1U << 4U;    // field of a struct / c struct / c union
+inline constexpr unsigned k_GpuField = 1U << 5U; // field of a `@layout::gpu` c struct
+inline constexpr unsigned k_Static = 1U << 6U;   // module-level `let` / `var`
+// L4 (D-C217): an expression; only `@build::embed` / `@build::embed_text`,
+// which the parser reads in expression position (Parser::ParseEmbedding),
+// never through a declaration stack.
+inline constexpr unsigned k_Expression = 1U << 7U;
+// R6a.8: an `extern C fn` / `export C fn` (`@link::name`).
+inline constexpr unsigned k_CFunction = 1U << 8U;
+// SA.6 slice 3 (D-C296): a plain `fn` declaration (`@runtime::builtin`,
+// shipped std only).
+inline constexpr unsigned k_Function = 1U << 9U;
+// H9.2b (D-C69): a field of a `c struct` (`@link::name` = the `load_table`
+// symbol).
+inline constexpr unsigned k_CField = 1U << 10U;
+// UA.1 (D-GX.79): `enum` and `variant` targets for `@meta::annotation(...)`.
+inline constexpr unsigned k_Enum = 1U << 11U;
+inline constexpr unsigned k_Variant = 1U << 12U;
+// Test declarations (`@test::tag(...)`, `@test::serial`).
+inline constexpr unsigned k_Test = 1U << 13U;
+inline constexpr unsigned k_Interface = 1U << 14U;
+inline constexpr unsigned k_TypeAlias = 1U << 15U;
+inline constexpr unsigned k_Constant = 1U << 16U;
+inline constexpr unsigned k_Distinct = 1U << 17U;
+} // namespace Target
 
 enum class Argument
 {

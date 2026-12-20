@@ -38,7 +38,7 @@ E Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method,
                          : scope.structure->m_Fields[scope.field_index];
   auto make_bool = [&](bool val) {
     auto b = MakeExpr();
-    b->m_Kind = Expr::Boolean;
+    b->m_Kind = Expr::Kind::Boolean;
     b->m_Span = e.m_Span;
     b->m_Text = val ? "true" : "false";
     b->m_Constant = Wide{val ? 1 : 0};
@@ -47,7 +47,7 @@ E Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method,
   };
   auto make_usize = [&](uint64_t val) {
     auto u = MakeExpr();
-    u->m_Kind = Expr::Integer;
+    u->m_Kind = Expr::Kind::Integer;
     u->m_Literal = Expr::Literal::Number;
     u->m_Span = e.m_Span;
     u->m_Text = std::to_string(val);
@@ -57,14 +57,14 @@ E Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method,
   };
   auto make_borrow = [&](bool is_mut, const Type& ref_type) {
     auto deref = MakeExpr();
-    deref->m_Kind = Expr::Dereference;
+    deref->m_Kind = Expr::Kind::Dereference;
     deref->m_Span = e.m_Span;
     deref->m_Type = scope.target_type;
     deref->m_IsPlace = true;
     deref->m_MutablePlace = is_mut;
     deref->m_Args.push_back(Clone(*e.m_Args[1]));
     auto mem = MakeExpr();
-    mem->m_Kind = Expr::Member;
+    mem->m_Kind = Expr::Kind::Member;
     mem->m_Span = e.m_Span;
     mem->m_Text = fld.m_Name;
     mem->m_Type = scope.field_type;
@@ -73,7 +73,7 @@ E Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method,
     mem->m_MutablePlace = is_mut;
     mem->m_Args.push_back(std::move(deref));
     auto brw = MakeExpr();
-    brw->m_Kind = Expr::Borrow;
+    brw->m_Kind = Expr::Kind::Borrow;
     brw->m_Span = e.m_Span;
     brw->m_Text = is_mut ? "&mut" : "&";
     brw->m_Type = ref_type;
@@ -83,7 +83,7 @@ E Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method,
   };
   if (method == "Field.name") {
     auto s = MakeExpr();
-    s->m_Kind = Expr::Integer;
+    s->m_Kind = Expr::Kind::Integer;
     s->m_Literal = Expr::Literal::Text;
     s->m_Span = e.m_Span;
     s->m_Text = fld.m_Name;
@@ -111,7 +111,7 @@ E Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method,
     for (const auto& ua : fld.m_UserAnnotations) {
       if (ua.m_ResolvedStruct == ann.m_Name.Str() && ua.m_Evaluated) {
         auto p = MakeExpr();
-        p->m_Kind = Expr::Present;
+        p->m_Kind = Expr::Kind::Present;
         p->m_Span = e.m_Span;
         p->m_Type = opt_type;
         p->m_Args.push_back(clone_constant_expr(*ua.m_Evaluated, e.m_Span));
@@ -119,7 +119,7 @@ E Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method,
       }
     }
     auto n = MakeExpr();
-    n->m_Kind = Expr::Null;
+    n->m_Kind = Expr::Kind::Null;
     n->m_Span = e.m_Span;
     n->m_Type = opt_type;
     return n;
@@ -172,7 +172,7 @@ E Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method,
   }
   if (method == "Field.get_in" || method == "Field.get_mut_in") {
     auto pm = MakeExpr();
-    pm->m_Kind = Expr::PointerMethod;
+    pm->m_Kind = Expr::Kind::PointerMethod;
     pm->m_Span = e.m_Span;
     pm->m_Text = method == "Field.get_mut_in" ? "meta_variant_field_mut"
                                             : "meta_variant_field";
@@ -188,7 +188,7 @@ E Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method,
     const Type opt_type = Substitute(e.m_Type);
     if (scope.field_type == want) {
       auto pm = MakeExpr();
-      pm->m_Kind = Expr::PointerMethod;
+      pm->m_Kind = Expr::Kind::PointerMethod;
       pm->m_Span = e.m_Span;
       pm->m_Text = method == "Field.get_mut_if_in" ? "meta_variant_field_mut"
                                                  : "meta_variant_field";
@@ -200,7 +200,7 @@ E Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method,
       return pm;
     }
     auto n = MakeExpr();
-    n->m_Kind = Expr::Null;
+    n->m_Kind = Expr::Kind::Null;
     n->m_Span = e.m_Span;
     n->m_Type = opt_type;
     return n;
@@ -210,14 +210,14 @@ E Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method,
   const Type opt_type = Substitute(e.m_Type);
   if (scope.field_type == want) {
     auto p = MakeExpr();
-    p->m_Kind = Expr::Present;
+    p->m_Kind = Expr::Kind::Present;
     p->m_Span = e.m_Span;
     p->m_Type = opt_type;
     p->m_Args.push_back(make_borrow(is_mut, *opt_type.m_Element));
     return p;
   }
   auto n = MakeExpr();
-  n->m_Kind = Expr::Null;
+  n->m_Kind = Expr::Kind::Null;
   n->m_Span = e.m_Span;
   n->m_Type = opt_type;
   return n;

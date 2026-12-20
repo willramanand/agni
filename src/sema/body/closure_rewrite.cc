@@ -47,11 +47,11 @@ class ClosureRewriter {
   void ReturnedCapture(const Expr& value, Function::Capture* capture) {
     const Expr* root = &value;
     std::vector<std::string> suffix;
-    while (root->m_Kind == Expr::Member) {
+    while (root->m_Kind == Expr::Kind::Member) {
       suffix.push_back(root->m_Text);
       root = root->m_Args[0].Get();
     }
-    if (root->m_Kind != Expr::Name) {
+    if (root->m_Kind != Expr::Kind::Name) {
       return;
     }
     // Before expand_name, x.a is usually a dotted Name, (x).a a Member.
@@ -98,14 +98,14 @@ class ClosureRewriter {
   static E EnvRead(const std::string& name, Span span,
                    const Function::Capture& capture) {
     auto field = MakeExpr();
-    field->m_Kind = Expr::Name;
+    field->m_Kind = Expr::Kind::Name;
     field->m_Text = "$env." + name;
     field->m_Span = span;
     if (capture.m_ByCopy) {
       return field;
     }
     auto deref = MakeExpr();
-    deref->m_Kind = Expr::Dereference;
+    deref->m_Kind = Expr::Kind::Dereference;
     deref->m_Text = "*";
     deref->m_Span = span;
     deref->m_Args.push_back(std::move(field));
@@ -118,13 +118,13 @@ class ClosureRewriter {
 
     const Type* payload = nullptr;
     auto* capture =
-        (e->m_Kind == Expr::Name || (e->m_Kind == Expr::Call && !e->m_Text.empty()))
+        (e->m_Kind == Expr::Kind::Name || (e->m_Kind == Expr::Kind::Call && !e->m_Text.empty()))
             ? FindCapture(e->m_Text)
             : nullptr;
     if (returning && !env_.m_ClosureOnce) {
       ReturnedCapture(*e, capture);
       // Only result contexts turn an unqualified ok/err into a constructor.
-      if (e->m_Kind == Expr::Call && (e->m_Text == "ok" || e->m_Text == "err")) {
+      if (e->m_Kind == Expr::Kind::Call && (e->m_Text == "ok" || e->m_Text == "err")) {
         const Type* target = returning;
         while (target->m_Form == Type::Form::Optional) {
           target = target->m_Element.get();
@@ -135,24 +135,24 @@ class ClosureRewriter {
         }
       }
     }
-    if (e->m_Kind == Expr::Call) {
+    if (e->m_Kind == Expr::Kind::Call) {
       // H4.6: `g(x)` with an exclusive `&mut T` capture x -> `g(&mut *$env.x)`
       // (a reborrow; `$env.x` itself would copy the field's `&mut` out = a
       // move).
       for (auto& a : e->m_Args) {
-        if (!a || a->m_Kind != Expr::Name ||
+        if (!a || a->m_Kind != Expr::Kind::Name ||
             a->m_Text.find('.') != std::string::npos) {
           continue;
         }
         if (const auto* argument = FindCapture(a->m_Text);
             argument && argument->m_Reborrow == 2) {
           auto place = MakeExpr();
-          place->m_Kind = Expr::Dereference;
+          place->m_Kind = Expr::Kind::Dereference;
           place->m_Text = "*";
           place->m_Span = a->m_Span;
           place->m_Args.push_back(EnvRead(a->m_Text, a->m_Span, *argument));
           auto borrow = MakeExpr();
-          borrow->m_Kind = Expr::Borrow;
+          borrow->m_Kind = Expr::Kind::Borrow;
           borrow->m_Text = "&mut";
           borrow->m_Span = a->m_Span;
           borrow->m_Args.push_back(std::move(place));
@@ -160,14 +160,14 @@ class ClosureRewriter {
         }
       }
     }
-    if (e->m_Kind == Expr::Name && capture) {
+    if (e->m_Kind == Expr::Kind::Name && capture) {
       if (e->m_Text.find('.') != std::string::npos) {
         e->m_Text = "$env." + e->m_Text;
       } else {
         e = EnvRead(e->m_Text, e->m_Span, *capture);
         return;
       }
-    } else if (e->m_Kind == Expr::Call && !e->m_Text.empty() && capture) {
+    } else if (e->m_Kind == Expr::Kind::Call && !e->m_Text.empty() && capture) {
       const auto dot = e->m_Text.find('.');
       if (dot != std::string::npos &&
           e->m_Text.find('.', dot + 1) == std::string::npos &&
@@ -176,17 +176,17 @@ class ClosureRewriter {
         // `(*$env.x).m(..)` (the field's `&mut` reborrows; copying it out would
         // move it).
         auto field = MakeExpr();
-        field->m_Kind = Expr::Name;
+        field->m_Kind = Expr::Kind::Name;
         field->m_Text = "$env." + e->m_Text.substr(0, dot);
         field->m_Span = e->m_Span;
         auto deref = MakeExpr();
-        deref->m_Kind = Expr::Dereference;
+        deref->m_Kind = Expr::Kind::Dereference;
         deref->m_Text = "*";
         deref->m_Span = e->m_Span;
         deref->m_Args.push_back(std::move(field));
         e->m_Args.insert(e->m_Args.begin(), std::move(deref));
         e->m_Text = e->m_Text.substr(dot + 1);
-        e->m_Kind = Expr::MethodCall;
+        e->m_Kind = Expr::Kind::MethodCall;
         for (size_t i = 1; i < e->m_Args.size(); ++i) {
           Expression(e->m_Args[i]);
         }
@@ -200,7 +200,7 @@ class ClosureRewriter {
         e->m_Args.insert(e->m_Args.begin(),
                        EnvRead(e->m_Text.substr(0, dot), e->m_Span, *capture));
         e->m_Text = e->m_Text.substr(dot + 1);
-        e->m_Kind = Expr::MethodCall;
+        e->m_Kind = Expr::Kind::MethodCall;
         for (size_t i = 1; i < e->m_Args.size(); ++i) {
           Expression(e->m_Args[i]);
         }
@@ -231,7 +231,7 @@ class ClosureRewriter {
       return;
     }
     const bool returned =
-        st->m_Kind == Stmt::Return || (function_.m_InferClosureResult &&
+        st->m_Kind == Stmt::Kind::Return || (function_.m_InferClosureResult &&
                                      st == function_.m_Body->m_Statements.front());
     Expression(st->m_Expr, returned ? (function_.m_InferClosureResult && output_
                                          ? output_

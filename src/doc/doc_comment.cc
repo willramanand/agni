@@ -21,7 +21,7 @@ namespace Agni::doc {
 namespace {
 
 bool IsDocLine(const std::string& text, const Trivia& trivia) {
-  if (trivia.m_Kind != Trivia::LineComment) {
+  if (trivia.m_Kind != Trivia::Kind::LineComment) {
     return false;
   }
   std::string_view line(text.data() + trivia.m_Span.m_Start,
@@ -104,7 +104,7 @@ std::vector<DocBlock> DocBlocks(const std::string& text,
     }
     // Extend over `///` lines one newline apart.
     while (next + 1 < trivia.size() &&
-           trivia[next].m_Kind == Trivia::Whitespace &&
+           trivia[next].m_Kind == Trivia::Kind::Whitespace &&
            Newlines(text, trivia[next].m_Span) == 1 &&
            trivia[next + 1].m_Span.m_Start == trivia[next].m_Span.m_End &&
            IsDocLine(text, trivia[next + 1])) {
@@ -113,7 +113,7 @@ std::vector<DocBlock> DocBlocks(const std::string& text,
     }
     // Directly above a token: at most one newline of whitespace, then no
     // further trivia.
-    if (next < trivia.size() && trivia[next].m_Kind == Trivia::Whitespace &&
+    if (next < trivia.size() && trivia[next].m_Kind == Trivia::Kind::Whitespace &&
         trivia[next].m_Span.m_Start == block.span.m_End &&
         Newlines(text, trivia[next].m_Span) <= 1) {
       auto end = trivia[next].m_Span.m_End;

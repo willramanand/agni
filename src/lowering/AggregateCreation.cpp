@@ -73,7 +73,7 @@ std::optional<Init> Backend::constant_init(const Expr& e) {
     if (e.m_FloatingConstant) {
         return Init::floating(FloatingBits(*e.m_FloatingConstant));
     }
-    if (e.m_Kind == Expr::ArrayRepeat) {
+    if (e.m_Kind == Expr::Kind::ArrayRepeat) {
         // Only an all-zero repeat is constant: spelling out N elements would make the IR
         // grow with N.
         auto element = constant_init(*e.m_Args[0]);
@@ -82,7 +82,7 @@ std::optional<Init> Backend::constant_init(const Expr& e) {
         }
         return std::nullopt;
     }
-    if (e.m_Kind != Expr::ArrayLiteral) {
+    if (e.m_Kind != Expr::Kind::ArrayLiteral) {
         return std::nullopt;
     }
     if (e.m_Args.empty()) {
@@ -104,7 +104,7 @@ std::optional<Init> Backend::constant_init(const Expr& e) {
 }
 // UA-11: constant initializer for evaluated annotation values placed in static .rodata tables.
 std::optional<Init> Backend::const_annotation_init(const Expr& e) {
-    if (e.m_Type.StringView() && e.m_Kind == Expr::Integer) {
+    if (e.m_Type.StringView() && e.m_Kind == Expr::Kind::Integer) {
         const auto sv_ir = ir(e.m_Type);
         const auto slice_ir = types.fields(sv_ir)->at(0);
         const auto sym = text_global_name(e.m_Text);
@@ -118,7 +118,7 @@ std::optional<Init> Backend::const_annotation_init(const Expr& e) {
     if (e.m_FloatingConstant) {
         return Init::floating(FloatingBits(*e.m_FloatingConstant));
     }
-    if (e.m_Kind == Expr::Variant) {
+    if (e.m_Kind == Expr::Kind::Variant) {
         if (e.m_Symbol < 0) {
             return std::nullopt;
         }
@@ -138,7 +138,7 @@ std::optional<Init> Backend::const_annotation_init(const Expr& e) {
         parts[0] = Init::integer(std::to_string(e.m_Symbol));
         return Init::record(enum_ir, std::move(parts));
     }
-    if (e.m_Kind == Expr::ArrayLiteral) {
+    if (e.m_Kind == Expr::Kind::ArrayLiteral) {
         if (e.m_Args.empty()) {
             return Init::zero();
         }
@@ -153,7 +153,7 @@ std::optional<Init> Backend::const_annotation_init(const Expr& e) {
         }
         return Init::array(ir(*e.m_Type.m_Element), std::move(elements));
     }
-    if (e.m_Kind == Expr::Initializer) {
+    if (e.m_Kind == Expr::Kind::Initializer) {
         const auto st_ir = ir(e.m_Type);
         const auto* ir_fields = types.fields(st_ir);
         if (!ir_fields) {
@@ -176,7 +176,7 @@ std::optional<Init> Backend::const_annotation_init(const Expr& e) {
     return std::nullopt;
 }
 std::optional<Addr> Backend::array_constant(const Expr& e) {
-    if (e.m_Kind != Expr::ArrayLiteral || e.m_Args.empty()) {
+    if (e.m_Kind != Expr::Kind::ArrayLiteral || e.m_Args.empty()) {
         return std::nullopt;
     }
     auto constant = constant_init(e);
@@ -194,28 +194,28 @@ std::optional<Addr> Backend::array_constant(const Expr& e) {
 }
 // Builds the memory-typed rvalue `e` in the fresh slot `dest`.
 void Backend::construct(const Expr& e, const Addr& dest) {
-    if (e.m_Type.StringView() && e.m_Kind == Expr::Integer) {
+    if (e.m_Type.StringView() && e.m_Kind == Expr::Kind::Integer) {
         // D780: a text literal's StringView holds the static text's {ptr, len} as field 0.
         fn.store(text_view(e.m_Text), fn.field(dest, 0));
         return;
     }
-    if (e.m_Type.CString() && e.m_Kind == Expr::Integer) {
+    if (e.m_Type.CString() && e.m_Kind == Expr::Kind::Integer) {
         // SA.5: a `c"..."` / `w"..."` literal's CStr / WStr holds the NUL-terminated global's
         // {ptr, len without the NUL} as field 0.
         fn.store(e.m_Literal == Expr::Literal::WText ? wide_text_view(e.m_Text) : text_view(e.m_Text),
                  fn.field(dest, 0));
         return;
     }
-    if (e.m_Type.StringView() && e.m_Kind == Expr::Cast && e.m_Args[0]->m_Type.Slice()) {
+    if (e.m_Type.StringView() && e.m_Kind == Expr::Kind::Cast && e.m_Args[0]->m_Type.Slice()) {
         // D556 `StringView.from_utf8_unchecked` / a text slice: the bytes become field 0.
         fn.store(expression(*e.m_Args[0]), fn.field(dest, 0));
         return;
     }
     switch (e.m_Kind) {
-    case Expr::PlaceValue: // c7: `a op= b`'s old value (a copyable type)
+    case Expr::Kind::PlaceValue: // c7: `a op= b`'s old value (a copyable type)
         copy(dest, address(e));
         return;
-    case Expr::Initializer:
+    case Expr::Kind::Initializer:
         if (e.m_Args.empty()) {
             zero(dest);
             return;
@@ -232,7 +232,7 @@ void Backend::construct(const Expr& e, const Addr& dest) {
             consume(*arg);
         }
         return;
-    case Expr::ArrayLiteral: {
+    case Expr::Kind::ArrayLiteral: {
         if (e.m_Args.empty()) {
             zero(dest);
             return;
@@ -257,17 +257,17 @@ void Backend::construct(const Expr& e, const Addr& dest) {
         }
         return;
     }
-    case Expr::ArrayRepeat:
+    case Expr::Kind::ArrayRepeat:
         repeat(e, dest);
         return;
-    case Expr::Move:
+    case Expr::Kind::Move:
         into(*e.m_Args[0], dest);
         moved_out(*e.m_Args[0]);
         return;
-    case Expr::Member:
+    case Expr::Kind::Member:
         copy(dest, e.m_IsPlace ? address(e) : field(e));
         return;
-    case Expr::Variant:
+    case Expr::Kind::Variant:
         // Inactive payload bytes stay uninitialised: drops and matches switch on the tag first.
         if (e.m_Symbol < 0) { // RF2.d.1 (F-034): never store an unresolved tag as -1
             fail_internal("internal error: variant '" + e.m_Text + "' has no resolved tag");
@@ -284,9 +284,9 @@ void Backend::construct(const Expr& e, const Addr& dest) {
             record_error_trace(0, e.m_Span.m_Start);
         }
         return;
-    case Expr::Present:
+    case Expr::Kind::Present:
         if (const auto& inner = *e.m_Args[0];
-            inner.m_Kind == Expr::PointerMethod &&
+            inner.m_Kind == Expr::Kind::PointerMethod &&
             (inner.m_Text == "with_exposed_provenance" || inner.m_Text == "without_provenance")) {
             // A14 / D588: a pointer maker into `T*?` is None at address 0 (no P0008 check).
             Value present;
@@ -300,7 +300,7 @@ void Backend::construct(const Expr& e, const Addr& dest) {
         into(*e.m_Args[0], optional_payload(dest, e.m_Type));
         consume(*e.m_Args[0]);
         return;
-    case Expr::Cast: {
+    case Expr::Kind::Cast: {
         // `char.from_u32(x)`: present iff x < 0xD800 or 0xE000 <= x <= 0x10FFFF (D535).
         auto value = expression(*e.m_Args[0]);
         auto low = fn.icmp(Pred::Ult, value, fn.integer(value.type, "55296"));
@@ -311,10 +311,10 @@ void Backend::construct(const Expr& e, const Addr& dest) {
         fn.store(value, fn.field(dest, 1));
         return;
     }
-    case Expr::Null:
+    case Expr::Kind::Null:
         optional_none(dest, e.m_Type);
         return;
-    case Expr::PointerMethod: {
+    case Expr::Kind::PointerMethod: {
         if (e.m_Text == "distinct_repr") {
             into(*e.m_Args[0], dest); // H3.1c: D and T share one IR type
             return;
@@ -569,19 +569,19 @@ void Backend::construct(const Expr& e, const Addr& dest) {
         optional_pointer(dest, e.m_Type, present, pointer);
         return;
     }
-    case Expr::Match:
+    case Expr::Kind::Match:
         match_expression(e, dest);
         return;
-    case Expr::Await:
+    case Expr::Kind::Await:
         fail_internal("internal error: await outside its suspension statement");
         return;
-    case Expr::Try:
+    case Expr::Kind::Try:
         attempt(e, dest);
         return;
-    case Expr::Binary:
+    case Expr::Kind::Binary:
         coalesce(e, dest);
         return;
-    case Expr::Call: {
+    case Expr::Kind::Call: {
         // An Indirect result is built by the callee straight into `dest` (sret).
         auto value = call_value(e, dest);
         if (const auto* c = c_callee(e)) {

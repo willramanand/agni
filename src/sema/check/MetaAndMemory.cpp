@@ -132,7 +132,7 @@ void Checker::fold_meta_fn_query(E& e, bool has_only, const Function& target_fn,
         }
         if (has_only) {
             const bool found_ann = hit != nullptr;
-            e->m_Kind = Expr::Boolean;
+            e->m_Kind = Expr::Kind::Boolean;
             e->m_Text = found_ann ? "true" : "false";
             e->m_Constant = Wide{found_ann ? 1 : 0};
             e->m_Type = Type{"bool"};
@@ -146,16 +146,16 @@ void Checker::fold_meta_fn_query(E& e, bool has_only, const Function& target_fn,
         e->m_TypeArgs.reset();
         e->m_IsPlace = false;
         if (hit && hit->m_Evaluated) {
-            e->m_Kind = Expr::Present;
+            e->m_Kind = Expr::Kind::Present;
             e->m_Type = opt_type;
             e->m_Args.push_back(clone_constant(*hit->m_Evaluated, e->m_Span));
         } else {
-            e->m_Kind = Expr::Null;
+            e->m_Kind = Expr::Kind::Null;
             e->m_Type = opt_type;
         }
         return;
     }
-    e->m_Kind = Expr::PointerMethod;
+    e->m_Kind = Expr::Kind::PointerMethod;
     e->m_Text = has_only ? "meta_fn_has_annotation" : "meta_fn_annotation";
     e->m_Type = has_only ? Type{"bool"} : Type::Compose(Type::Form::Optional, ann_type);
     e->m_CastType = ann_type;
@@ -171,7 +171,7 @@ void Checker::fold_meta_type_query(E& e, const std::string& method, const Type& 
         if (aborted()) {
             return;
         }
-        e->m_Kind = Expr::Integer;
+        e->m_Kind = Expr::Kind::Integer;
         e->m_Literal = Expr::Literal::Text;
         e->m_Text = meta_short_type_name(program, target);
         e->m_Type = sv_type;
@@ -202,7 +202,7 @@ void Checker::fold_meta_type_query(E& e, const std::string& method, const Type& 
     }
     if (method == "Type.has") {
         const bool found_ann = hit != nullptr;
-        e->m_Kind = Expr::Boolean;
+        e->m_Kind = Expr::Kind::Boolean;
         e->m_Text = found_ann ? "true" : "false";
         e->m_Constant = Wide{found_ann ? 1 : 0};
         e->m_Type = Type{"bool"};
@@ -221,11 +221,11 @@ void Checker::fold_meta_type_query(E& e, const std::string& method, const Type& 
     e->m_TypeArgs.reset();
     e->m_IsPlace = false;
     if (hit && hit->m_Evaluated) {
-        e->m_Kind = Expr::Present;
+        e->m_Kind = Expr::Kind::Present;
         e->m_Type = opt_type;
         e->m_Args.push_back(clone_constant(*hit->m_Evaluated, e->m_Span));
     } else {
-        e->m_Kind = Expr::Null;
+        e->m_Kind = Expr::Kind::Null;
         e->m_Type = opt_type;
     }
 }
@@ -251,7 +251,7 @@ void Checker::reflect_builtin(E& e, const std::string& name) {
         }
         const auto& arg = e->m_Args[0];
         Function* target_fn = nullptr;
-        if (arg && arg->m_Kind == Expr::Name && !scopes.HasLocalRoot(arg->m_Text)) {
+        if (arg && arg->m_Kind == Expr::Kind::Name && !scopes.HasLocalRoot(arg->m_Text)) {
             target_fn = find_function(arg->m_Text, arg->m_Span);
             if (aborted()) {
                 return;
@@ -305,7 +305,7 @@ void Checker::reflect_builtin(E& e, const std::string& name) {
                 return;
             }
         }
-        e->m_Kind = Expr::PointerMethod;
+        e->m_Kind = Expr::Kind::PointerMethod;
         e->m_Text = name;
         e->m_Type = Type::Compose(Type::Form::Optional, ann);
         e->m_CastType = t;
@@ -327,7 +327,7 @@ void Checker::reflect_builtin(E& e, const std::string& name) {
             return;
         }
     }
-    e->m_Kind = Expr::PointerMethod;
+    e->m_Kind = Expr::Kind::PointerMethod;
     e->m_Text = name;
     if (name == "type_id" || name == "layout_id") {
         const auto id = name == "layout_id" ? LangItem::LayoutId : LangItem::TypeId;
@@ -408,13 +408,13 @@ bool Checker::meta_builtin(E& e) {
             return true;
         }
         auto zero = make_expr();
-        zero->m_Kind = Expr::Integer;
+        zero->m_Kind = Expr::Kind::Integer;
         zero->m_Literal = Expr::Literal::Number;
         zero->m_Text = "0";
         zero->m_Constant = Wide{0};
         zero->m_Type = Type{"u8"};
         zero->m_Span = e->m_Span;
-        e->m_Kind = Expr::Initializer;
+        e->m_Kind = Expr::Kind::Initializer;
         e->m_Text = type_inst.m_Name.Str();
         e->m_Type = type_inst;
         e->m_Args.clear();
@@ -444,7 +444,7 @@ bool Checker::meta_builtin(E& e) {
         }
         const auto& arg = e->m_Args[0];
         Function* target_fn = nullptr;
-        if (arg && arg->m_Kind == Expr::Name && !scopes.HasLocalRoot(arg->m_Text)) {
+        if (arg && arg->m_Kind == Expr::Kind::Name && !scopes.HasLocalRoot(arg->m_Text)) {
             target_fn = find_function(arg->m_Text, arg->m_Span);
             if (aborted()) {
                 return true;
@@ -479,7 +479,7 @@ bool Checker::meta_builtin(E& e) {
     }
     if (!TypeMentionsParameter(t)) {
         const bool hidden = meta_has_hidden(program, t, module.m_Name);
-        e->m_Kind = Expr::Boolean;
+        e->m_Kind = Expr::Kind::Boolean;
         e->m_Text = hidden ? "true" : "false";
         e->m_Constant = Wide{hidden ? 1 : 0};
         e->m_Type = Type{"bool"};
@@ -488,7 +488,7 @@ bool Checker::meta_builtin(E& e) {
         e->m_IsPlace = false;
         return true;
     }
-    e->m_Kind = Expr::PointerMethod;
+    e->m_Kind = Expr::Kind::PointerMethod;
     e->m_Text = "meta_has_hidden";
     e->m_Type = Type{"bool"};
     e->m_CastType = t;
@@ -521,7 +521,7 @@ void Checker::layout_query(E& e, const std::string& name) {
                          e->m_Span);
         return;
     }
-    e->m_Kind = Expr::PointerMethod;
+    e->m_Kind = Expr::Kind::PointerMethod;
     e->m_Text = name;
     e->m_Type = Type{"usize"};
     e->m_CastType = t;
@@ -546,7 +546,7 @@ void Checker::index_offset_path(const Expr& path, Type at) {
     }
     std::vector<const Expr*> steps;
     for (const Expr* step = &path; step;
-         step = step->m_Kind == Expr::Member ? step->m_Args[0].Get() : nullptr) {
+         step = step->m_Kind == Expr::Kind::Member ? step->m_Args[0].Get() : nullptr) {
         steps.push_back(step);
     }
     std::reverse(steps.begin(), steps.end());
@@ -556,14 +556,14 @@ void Checker::index_offset_path(const Expr& path, Type at) {
             return;
         }
         const auto& structure = *found->second;
-        const auto name = step->m_Kind == Expr::Member ? step->m_Text : step->m_Text.substr(1);
+        const auto name = step->m_Kind == Expr::Kind::Member ? step->m_Text : step->m_Text.substr(1);
         const auto field = std::find_if(structure.m_Fields.begin(), structure.m_Fields.end(),
                                         [&](const Field& f) { return f.m_Name == name; });
         if (field == structure.m_Fields.end()) {
             return;
         }
         const auto use = MemberAfter(
-            s.m_Text, step->m_Kind == Expr::Member ? step->m_Args[0]->m_Span.m_End : step->m_Span.m_Start);
+            s.m_Text, step->m_Kind == Expr::Kind::Member ? step->m_Args[0]->m_Span.m_End : step->m_Span.m_Start);
         if (const auto* owner = FindUnitByModule(program, structure.m_ModuleName)) {
             IndexLink(program, s, use, Describe(*owner, structure, *field));
         }
@@ -592,7 +592,7 @@ void Checker::offset_query(E& e) {
         return;
     }
     index_offset_path(*e->m_Args[0], root);
-    e->m_Kind = Expr::Integer;
+    e->m_Kind = Expr::Kind::Integer;
     e->m_Literal = Expr::Literal::Number;
     e->m_Text = std::to_string(offset);
     e->m_Type = Type{"usize"};
@@ -609,12 +609,12 @@ void Checker::offset_query(E& e) {
 // inside it (c-static-assert-ed3 module items, c-raw-mem-ed4 block statements).
 // L3 (D638): `assert(cond)` / `assert(cond, "message")`, a builtin on in every profile:
 // false panics P0009 at the call with the message and the condition's source text. Becomes
-// Expr::PointerMethod "assert" (args = the condition); link_name carries the whole panic
+// Expr::Kind::PointerMethod "assert" (args = the condition); link_name carries the whole panic
 // text, fixed at compile time (a lazy `$"..."` message waits, hardening-debt L3).
 void Checker::assertion(E& e) {
     const bool wrong_count = e->m_Args.empty() || e->m_Args.size() > 2;
     if (wrong_count || (e->m_Args.size() == 2 && (e->m_Args[1]->m_Literal != Expr::Literal::Text ||
-                                                e->m_Args[1]->m_Kind != Expr::Integer))) {
+                                                e->m_Args[1]->m_Kind != Expr::Kind::Integer))) {
         fail_nonthrowing(s, wrong_count ? "E0127" : "E0102",
                          "assert takes a condition and an optional string literal message",
                          e->m_Span);
@@ -632,7 +632,7 @@ void Checker::assertion(E& e) {
     std::string text = "P0009: assertion failed: ";
     text += e->m_Args.size() == 2 ? e->m_Args[1]->m_Text + " (" + condition + ")" : condition;
     e->m_Args.resize(1);
-    e->m_Kind = Expr::PointerMethod;
+    e->m_Kind = Expr::Kind::PointerMethod;
     e->m_Text = "assert";
     e->m_LinkName = text;
     e->m_Type = Type{"void"};
@@ -641,20 +641,20 @@ void Checker::assertion(E& e) {
 // RF2.d.6 (D1099): whether `e` reads a field / element of a literal aggregate (a composite
 // constant's copied tree: `P.x`, `ARR[1]`).
 bool Checker::reads_literal_part(const Expr& e) {
-    if (e.m_Kind == Expr::Variant || (e.m_Kind == Expr::PointerMethod &&
+    if (e.m_Kind == Expr::Kind::Variant || (e.m_Kind == Expr::Kind::PointerMethod &&
                                     (e.m_Text == "distinct_repr" || e.m_Text == "enum_from_raw"))) {
         return true;
     }
-    if ((e.m_Kind == Expr::Member || e.m_Kind == Expr::Index) && !e.m_Args.empty() && e.m_Args[0]) {
+    if ((e.m_Kind == Expr::Kind::Member || e.m_Kind == Expr::Kind::Index) && !e.m_Args.empty() && e.m_Args[0]) {
         const Expr* base = e.m_Args[0].Get();
         // Rvalue field and array access materialize the copied literal in a temporary.
-        while ((base->m_Kind == Expr::Member || base->m_Kind == Expr::Index ||
-                base->m_Kind == Expr::Temporary) &&
+        while ((base->m_Kind == Expr::Kind::Member || base->m_Kind == Expr::Kind::Index ||
+                base->m_Kind == Expr::Kind::Temporary) &&
                !base->m_Args.empty() && base->m_Args[0]) {
             base = base->m_Args[0].Get();
         }
-        if (base->m_Kind == Expr::Initializer || base->m_Kind == Expr::ArrayLiteral ||
-            base->m_Kind == Expr::ArrayRepeat) {
+        if (base->m_Kind == Expr::Kind::Initializer || base->m_Kind == Expr::Kind::ArrayLiteral ||
+            base->m_Kind == Expr::Kind::ArrayRepeat) {
             return true;
         }
     }
@@ -665,11 +665,11 @@ bool Checker::reads_literal_part(const Expr& e) {
 // call about a type that mentions a type parameter, so it folds only per instance. A bare
 // generic layout query (`size_of<T>` etc.) stays E0835 (test_static_assert pins it).
 bool Checker::asks_generic_query(const Expr& e) const {
-    if (e.m_Kind == Expr::PointerMethod && e.m_Text == "meta_has_hidden" &&
+    if (e.m_Kind == Expr::Kind::PointerMethod && e.m_Text == "meta_has_hidden" &&
         TypeMentionsParameter(e.m_CastType)) {
         return true;
     }
-    if (e.m_Kind == Expr::Call && e.m_InstanceCall && e.m_InstanceCall->m_Generic) {
+    if (e.m_Kind == Expr::Kind::Call && e.m_InstanceCall && e.m_InstanceCall->m_Generic) {
         const Function* g = e.m_InstanceCall->m_Generic;
         const bool meta_type_query = g->m_Builtin &&
                                      program.BuiltinFamily(*g) == BuiltinFamily::Meta &&
@@ -693,7 +693,7 @@ bool Checker::asks_generic_query(const Expr& e) const {
 void Checker::static_assertion(E& e, bool keep_operands) {
     const bool wrong_count = e->m_Args.size() != 2;
     if (wrong_count || e->m_Args[1]->m_Literal != Expr::Literal::Text ||
-        e->m_Args[1]->m_Kind != Expr::Integer) {
+        e->m_Args[1]->m_Kind != Expr::Kind::Integer) {
         fail_nonthrowing(s, wrong_count ? "E0127" : "E0102",
                          "static_assert takes a condition and a string literal message", e->m_Span);
         return;
@@ -727,7 +727,7 @@ void Checker::static_assertion(E& e, bool keep_operands) {
         // interface body); the program pass checks it at each conformance / concrete call.
         fn_static_assert_reqs.push_back(
             {current_function, e->m_Args[0].Get(), message, module.m_Name});
-        e->m_Kind = Expr::Boolean;
+        e->m_Kind = Expr::Kind::Boolean;
         e->m_Text = "true";
         // The instantiator re-checks it in every instance it clones (codegen/instances.cpp),
         // which also covers instances this pass cannot see (a generic conformance's target,
@@ -747,7 +747,7 @@ void Checker::static_assertion(E& e, bool keep_operands) {
         fail_nonthrowing(s, "E0835", "static_assert failed: " + message, e->m_Args[0]->m_Span);
         return;
     }
-    e->m_Kind = Expr::Boolean;
+    e->m_Kind = Expr::Kind::Boolean;
     e->m_Text = "true";
     if (!keep_operands) {
         e->m_Args.clear();
@@ -757,7 +757,7 @@ void Checker::static_assertion(E& e, bool keep_operands) {
     e->m_IsPlace = false;
 }
 // H2.3b (spec section 15 Raw memory rules 3 / 4 / 7): the byte-level operations, rewritten
-// to Expr::PointerMethod (text = the name, cast_type = the target / element type).
+// to Expr::Kind::PointerMethod (text = the name, cast_type = the target / element type).
 // `bitcast<U>(v)` / `zeroed<T>()` / `bytes_of[_mut](&v)` / `read_from<T>(bytes, offset)`
 // are safe for Plain types only (E0832); `transmute<U>(v)` is unsafe (E0830) for any type.
 // A size mismatch is E0831; a generic side cannot be sized here, so it is E0831 too (D674).
@@ -933,7 +933,7 @@ void Checker::byte_operation(E& e, const std::string& name) {
         }
         produced = *target;
     }
-    e->m_Kind = Expr::PointerMethod;
+    e->m_Kind = Expr::Kind::PointerMethod;
     e->m_Text = name;
     e->m_Type = produced;
     e->m_CastType = *target;
@@ -941,7 +941,7 @@ void Checker::byte_operation(E& e, const std::string& name) {
     e->m_IsPlace = false;
 }
 // H2.2a slice 2 + H2.2b: the compiler-provided `std::memory` functions (history.md#raw-memory
-// Unsafe operations rows 5 / 6, Provenance lowering). Rewritten to Expr::PointerMethod
+// Unsafe operations rows 5 / 6, Provenance lowering). Rewritten to Expr::Kind::PointerMethod
 // (text = the function name, args as written); false for any other call.
 // SA.6 slice 3 (D-C296): calls bind by the `@runtime::builtin` declaration (std::memory::core
 // declares them bodiless; the facade re-exports them), not by a name list.
@@ -1023,7 +1023,7 @@ void Checker::raw_allocation(E& e, const std::string& name) {
             return;
         }
     }
-    e->m_Kind = Expr::PointerMethod;
+    e->m_Kind = Expr::Kind::PointerMethod;
     e->m_Text = name;
     e->m_Type = name == "free" ? Type{"void"} : Type::Compose(Type::Form::Optional, byte_pointer);
     e->m_IsPlace = false;
@@ -1066,7 +1066,7 @@ bool Checker::memory_intrinsic(E& e, const std::optional<Type>& expected) {
         if (aborted()) {
             return true;
         }
-        e->m_Kind = Expr::PointerMethod;
+        e->m_Kind = Expr::Kind::PointerMethod;
         e->m_Type = t;
         e->m_CastType = e->m_Type;
         e->m_TypeArgs.reset();
@@ -1100,7 +1100,7 @@ bool Checker::memory_intrinsic(E& e, const std::optional<Type>& expected) {
             fail_nonthrowing(s, "E0102", "hint::black_box cannot take void", e->m_Span);
             return true;
         }
-        e->m_Kind = Expr::PointerMethod;
+        e->m_Kind = Expr::Kind::PointerMethod;
         e->m_Text = "black_box";
         e->m_Type = result_type;
         e->m_CastType = result_type;
@@ -1232,7 +1232,7 @@ bool Checker::memory_intrinsic(E& e, const std::optional<Type>& expected) {
             return true;
         }
     }
-    e->m_Kind = Expr::PointerMethod;
+    e->m_Kind = Expr::Kind::PointerMethod;
     e->m_Text = name;
     e->m_Type = call_type;
     e->m_TypeArgs.reset();

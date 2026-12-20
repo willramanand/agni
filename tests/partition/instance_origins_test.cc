@@ -21,10 +21,10 @@
 namespace {
 void AddCall(Agni::Function& f, const char* callee) {
   f.m_Body = Agni::MakeStmt();
-  f.m_Body->m_Kind = Agni::Stmt::Expression;
+  f.m_Body->m_Kind = Agni::Stmt::Kind::Expression;
   f.m_Body->m_Type = Agni::Type{"void"};
   f.m_Body->m_Expr = Agni::MakeExpr();
-  f.m_Body->m_Expr->m_Kind = Agni::Expr::Call;
+  f.m_Body->m_Expr->m_Kind = Agni::Expr::Kind::Call;
   f.m_Body->m_Expr->m_Type = Agni::Type{"void"};
   f.m_Body->m_Expr->m_LinkName = callee;
 }
@@ -83,7 +83,7 @@ int main() try {
     throw std::runtime_error("runtime symbol rejected");
   }
   auto& cast = *partition.instances[6]->m_Body->m_Expr;
-  cast.m_Kind = Agni::Expr::Cast;
+  cast.m_Kind = Agni::Expr::Kind::Cast;
   cast.m_CastType = Agni::Type{"i32"};
   cast.m_LinkName = "crux_vt$example";
   cast.m_FieldNames = {"", "fn3"};

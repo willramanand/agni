@@ -428,7 +428,7 @@ void SpecializeDualKindDefaults(Program& program, const std::vector<DefaultConfo
             {
                 continue;
             }
-            if (sub->m_Kind == Stmt::ConstFor && sub->m_ConstFor &&
+            if (sub->m_Kind == Stmt::Kind::ConstFor && sub->m_ConstFor &&
                 !matchesTargetKind(sub->m_ConstFor->m_Kind, keepRecord))
             {
                 continue;
@@ -441,11 +441,11 @@ void SpecializeDualKindDefaults(Program& program, const std::vector<DefaultConfo
             {
                 return nullptr;
             }
-            if (child->m_Kind == Stmt::ConstFor && child->m_ConstFor &&
+            if (child->m_Kind == Stmt::Kind::ConstFor && child->m_ConstFor &&
                 !matchesTargetKind(child->m_ConstFor->m_Kind, keepRecord))
             {
                 auto empty = MakeStmt();
-                empty->m_Kind = Stmt::Block;
+                empty->m_Kind = Stmt::Kind::Block;
                 empty->m_Span = child->m_Span;
                 empty->m_Type = Type{"void"};
                 return empty;
@@ -505,7 +505,7 @@ void SpecializeDualKindDefaults(Program& program, const std::vector<DefaultConfo
         size_t di = 0;
         for (const auto& sub : src.m_Statements)
         {
-            if (!sub || (sub->m_Kind == Stmt::ConstFor && sub->m_ConstFor &&
+            if (!sub || (sub->m_Kind == Stmt::Kind::ConstFor && sub->m_ConstFor &&
                          !matchesTargetKind(sub->m_ConstFor->m_Kind, keepRecord)))
             {
                 continue;
@@ -517,13 +517,13 @@ void SpecializeDualKindDefaults(Program& program, const std::vector<DefaultConfo
             ++di;
         }
         if (src.m_Body && dst.m_Body &&
-            !(src.m_Body->m_Kind == Stmt::ConstFor && src.m_Body->m_ConstFor &&
+            !(src.m_Body->m_Kind == Stmt::Kind::ConstFor && src.m_Body->m_ConstFor &&
               !matchesTargetKind(src.m_Body->m_ConstFor->m_Kind, keepRecord)))
         {
             fixStmtMatches(*dst.m_Body, *src.m_Body, keepRecord);
         }
         if (src.m_Otherwise && dst.m_Otherwise &&
-            !(src.m_Otherwise->m_Kind == Stmt::ConstFor && src.m_Otherwise->m_ConstFor &&
+            !(src.m_Otherwise->m_Kind == Stmt::Kind::ConstFor && src.m_Otherwise->m_ConstFor &&
               !matchesTargetKind(src.m_Otherwise->m_ConstFor->m_Kind, keepRecord)))
         {
             fixStmtMatches(*dst.m_Otherwise, *src.m_Otherwise, keepRecord);
@@ -651,7 +651,7 @@ void SpecializeDualKindDefaults(Program& program, const std::vector<DefaultConfo
                     use.m_Synthesized->m_Body->m_Statements[0]->m_Expr)
                 {
                     auto& top = use.m_Synthesized->m_Body->m_Statements[0]->m_Expr;
-                    Expr& call = top->m_Kind == Expr::Await && !top->m_Args.empty() ? *top->m_Args[0] : *top;
+                    Expr& call = top->m_Kind == Expr::Kind::Await && !top->m_Args.empty() ? *top->m_Args[0] : *top;
                     call.m_Text = specSlot->m_Name;
                     if (call.m_InstanceCall)
                     {
@@ -663,7 +663,7 @@ void SpecializeDualKindDefaults(Program& program, const std::vector<DefaultConfo
                         }
                         call.m_InstanceCall = std::move(nextIc);
                     }
-                    if (top->m_Kind == Expr::Await && specSlot->m_AsyncPoll && top->m_InstanceCall)
+                    if (top->m_Kind == Expr::Kind::Await && specSlot->m_AsyncPoll && top->m_InstanceCall)
                     {
                         auto pollIc = std::make_shared<InstanceCall>(*top->m_InstanceCall);
                         pollIc->m_Generic = specSlot->m_AsyncPoll;
@@ -680,7 +680,7 @@ void SpecializeDualKindDefaults(Program& program, const std::vector<DefaultConfo
             !use.m_Synthesized->m_Body->m_Statements.empty() && use.m_Synthesized->m_Body->m_Statements[0]->m_Expr)
         {
             const auto& top = use.m_Synthesized->m_Body->m_Statements[0]->m_Expr;
-            Expr& call = top->m_Kind == Expr::Await && !top->m_Args.empty() ? *top->m_Args[0] : *top;
+            Expr& call = top->m_Kind == Expr::Kind::Await && !top->m_Args.empty() ? *top->m_Args[0] : *top;
             if (call.m_InstanceCall && call.m_InstanceCall->m_Generic)
             {
                 ProgramGenericCallEdge edge{use.m_Synthesized, call.m_InstanceCall->m_Generic, call.m_InstanceCall->m_Args};
@@ -803,11 +803,11 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
             {
                 return;
             }
-            if ((e.m_Kind == Expr::Call || e.m_Kind == Expr::MethodCall) && e.m_InstanceCall && e.m_InstanceCall->m_Generic)
+            if ((e.m_Kind == Expr::Kind::Call || e.m_Kind == Expr::Kind::MethodCall) && e.m_InstanceCall && e.m_InstanceCall->m_Generic)
             {
                 const Function& callee = *e.m_InstanceCall->m_Generic;
                 const size_t offset =
-                    (e.m_Kind == Expr::MethodCall && e.m_Args.size() == callee.m_Parameters.size() + 1) ? 1 : 0;
+                    (e.m_Kind == Expr::Kind::MethodCall && e.m_Args.size() == callee.m_Parameters.size() + 1) ? 1 : 0;
                 for (size_t i = 0; i + offset < e.m_Args.size() && i < callee.m_Parameters.size(); ++i)
                 {
                     if (!e.m_Args[i + offset])
@@ -835,12 +835,12 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
                     }
                 }
             }
-            else if (e.m_Kind == Expr::Call || e.m_Kind == Expr::MethodCall)
+            else if (e.m_Kind == Expr::Kind::Call || e.m_Kind == Expr::Kind::MethodCall)
             {
                 if (const Function* callee = findFnByLink(e.m_LinkName.Str()))
                 {
                     const size_t offset =
-                        (e.m_Kind == Expr::MethodCall && e.m_Args.size() == callee->m_Parameters.size() + 1) ? 1 : 0;
+                        (e.m_Kind == Expr::Kind::MethodCall && e.m_Args.size() == callee->m_Parameters.size() + 1) ? 1 : 0;
                     for (size_t i = 0; i + offset < e.m_Args.size() && i < callee->m_Parameters.size(); ++i)
                     {
                         if (e.m_Args[i + offset] && typesEquate(e.m_Args[i + offset]->m_Type, callee->m_Parameters[i].m_Type))
@@ -851,13 +851,13 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
                     }
                 }
             }
-            if (e.m_Kind == Expr::Binary && e.m_Args.size() == 2 && e.m_Args[0] && e.m_Args[1] &&
+            if (e.m_Kind == Expr::Kind::Binary && e.m_Args.size() == 2 && e.m_Args[0] && e.m_Args[1] &&
                 typesEquate(e.m_Args[0]->m_Type, e.m_Args[1]->m_Type))
             {
                 found = true;
                 return;
             }
-            if (e.m_Kind == Expr::ArrayLiteral || e.m_Kind == Expr::ArrayRepeat)
+            if (e.m_Kind == Expr::Kind::ArrayLiteral || e.m_Kind == Expr::Kind::ArrayRepeat)
             {
                 const Type elem = e.m_Type.m_Element ? *e.m_Type.m_Element : e.m_Type;
                 for (const auto& a : e.m_Args)
@@ -869,7 +869,7 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
                     }
                 }
             }
-            if (e.m_Kind == Expr::Match)
+            if (e.m_Kind == Expr::Kind::Match)
             {
                 for (const auto& arm : e.m_Arms)
                 {
@@ -905,17 +905,17 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
             {
                 return;
             }
-            if (st.m_Kind == Stmt::Binding && st.m_Expr && typesEquate(st.m_Type, st.m_Expr->m_Type))
+            if (st.m_Kind == Stmt::Kind::Binding && st.m_Expr && typesEquate(st.m_Type, st.m_Expr->m_Type))
             {
                 found = true;
                 return;
             }
-            if (st.m_Kind == Stmt::Assign && st.m_Place && st.m_Expr && typesEquate(st.m_Place->m_Type, st.m_Expr->m_Type))
+            if (st.m_Kind == Stmt::Kind::Assign && st.m_Place && st.m_Expr && typesEquate(st.m_Place->m_Type, st.m_Expr->m_Type))
             {
                 found = true;
                 return;
             }
-            if (st.m_Kind == Stmt::Return && st.m_Expr && typesEquate(tmpl.m_Result, st.m_Expr->m_Type))
+            if (st.m_Kind == Stmt::Kind::Return && st.m_Expr && typesEquate(tmpl.m_Result, st.m_Expr->m_Type))
             {
                 found = true;
                 return;

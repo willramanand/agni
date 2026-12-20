@@ -350,7 +350,7 @@ void check_callable_hygiene_unit(const Program& program, const Unit& unit,
             }
             const Parameter& target_param = f.m_Parameters[*matching_param];
             auto is_target_expr = [&](const Expr& ex) {
-                if (ex.m_Kind != Expr::Name) {
+                if (ex.m_Kind != Expr::Kind::Name) {
                     return false;
                 }
                 if (target_param.m_Symbol >= 0 && ex.m_Symbol >= 0) {
@@ -363,10 +363,10 @@ void check_callable_hygiene_unit(const Program& program, const Unit& unit,
                     return false;
                 }
                 const Expr* inner = arg0;
-                if ((inner->m_Kind == Expr::Borrow || inner->m_Kind == Expr::Move) &&
+                if ((inner->m_Kind == Expr::Kind::Borrow || inner->m_Kind == Expr::Kind::Move) &&
                     inner->m_Args.size() == 1) {
                     inner = inner->m_Args[0].Get();
-                    if (mut_ref && inner && inner->m_Kind == Expr::Dereference &&
+                    if (mut_ref && inner && inner->m_Kind == Expr::Kind::Dereference &&
                         inner->m_Args.size() == 1) {
                         inner = inner->m_Args[0].Get();
                     }
@@ -380,11 +380,11 @@ void check_callable_hygiene_unit(const Program& program, const Unit& unit,
                 if (!e || !safe_usage) {
                     return 0;
                 }
-                if (e->m_Kind == Expr::Name && is_target_expr(*e)) {
+                if (e->m_Kind == Expr::Kind::Name && is_target_expr(*e)) {
                     safe_usage = false;
                     return 0;
                 }
-                if (e->m_Kind == Expr::Call && e->m_LinkName == k_ClosureBoundCall &&
+                if (e->m_Kind == Expr::Kind::Call && e->m_LinkName == k_ClosureBoundCall &&
                     !e->m_Args.empty() && is_direct_bound_callee(e->m_Args[0].Get())) {
                     uint8_t total = 1;
                     for (size_t a_idx = 1; a_idx < e->m_Args.size(); ++a_idx) {
@@ -393,7 +393,7 @@ void check_callable_hygiene_unit(const Program& program, const Unit& unit,
                     total = sat_add(total, self(self, e->m_Count.get()));
                     return total;
                 }
-                if (e->m_Kind == Expr::Match) {
+                if (e->m_Kind == Expr::Kind::Match) {
                     uint8_t total = 0;
                     total = sat_add(total, self(self, e->m_Count.get()));
                     for (const auto& arg : e->m_Args) {
@@ -433,7 +433,7 @@ void check_callable_hygiene_unit(const Program& program, const Unit& unit,
                 if (!st || !safe_usage) {
                     return {};
                 }
-                if (st->m_Kind == Stmt::Block) {
+                if (st->m_Kind == Stmt::Kind::Block) {
                     FlowResult acc;
                     for (const auto& sub : st->m_Statements) {
                         if (acc.exits || !safe_usage) {
@@ -450,7 +450,7 @@ void check_callable_hygiene_unit(const Program& program, const Unit& unit,
                     }
                     return acc;
                 }
-                if (st->m_Kind == Stmt::If || st->m_Kind == Stmt::IfLet) {
+                if (st->m_Kind == Stmt::Kind::If || st->m_Kind == Stmt::Kind::IfLet) {
                     const uint8_t cond_c = expr_calls(expr_calls, st->m_Condition.Get());
                     const FlowResult t = stmt_calls(st->m_Body.Get());
                     const FlowResult oth =
@@ -468,8 +468,8 @@ void check_callable_hygiene_unit(const Program& program, const Unit& unit,
                     const uint8_t fall_c = all_exits ? uint8_t{0} : sat_add(cond_c, branch_fall);
                     return {fall_c, exit_c, all_exits};
                 }
-                if (st->m_Kind == Stmt::While || st->m_Kind == Stmt::For ||
-                    st->m_Kind == Stmt::ConstFor) {
+                if (st->m_Kind == Stmt::Kind::While || st->m_Kind == Stmt::Kind::For ||
+                    st->m_Kind == Stmt::Kind::ConstFor) {
                     const FlowResult init_r = stmt_calls(st->m_Init.Get());
                     const uint8_t loop_c =
                         sat_add(expr_calls(expr_calls, st->m_Condition.Get()),
@@ -489,8 +489,8 @@ void check_callable_hygiene_unit(const Program& program, const Unit& unit,
                 for (const auto& sub : st->m_Statements) {
                     total = sat_add(total, stmt_calls(sub.Get()).max_calls());
                 }
-                if (st->m_Kind == Stmt::Return || st->m_Kind == Stmt::Break ||
-                    st->m_Kind == Stmt::Continue) {
+                if (st->m_Kind == Stmt::Kind::Return || st->m_Kind == Stmt::Kind::Break ||
+                    st->m_Kind == Stmt::Kind::Continue) {
                     return {0, total, true};
                 }
                 return {total, 0, false};

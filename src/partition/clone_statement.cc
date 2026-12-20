@@ -33,17 +33,17 @@ namespace Agni {
 
 namespace {
 static std::optional<bool> EvalMetaConstBool(const Expr& e) {
-  if (e.m_Kind == Expr::Boolean && e.m_Constant) {
+  if (e.m_Kind == Expr::Kind::Boolean && e.m_Constant) {
     return *e.m_Constant != 0;
   }
-  if (e.m_Kind == Expr::Unary && e.m_Text == "!" && e.m_Args.size() == 1 &&
+  if (e.m_Kind == Expr::Kind::Unary && e.m_Text == "!" && e.m_Args.size() == 1 &&
       e.m_Args[0]) {
     if (const auto inner = EvalMetaConstBool(*e.m_Args[0])) {
       return !*inner;
     }
     return std::nullopt;
   }
-  if (e.m_Kind == Expr::Binary && e.m_Args.size() == 2 && e.m_Args[0] && e.m_Args[1]) {
+  if (e.m_Kind == Expr::Kind::Binary && e.m_Args.size() == 2 && e.m_Args[0] && e.m_Args[1]) {
     if (e.m_Text == "&&") {
       const auto l = EvalMetaConstBool(*e.m_Args[0]);
       if (l && !*l) {
@@ -67,7 +67,7 @@ static std::optional<bool> EvalMetaConstBool(const Expr& e) {
       return std::nullopt;
     }
     const auto is_int_or_bool = [](const Expr& x) {
-      return (x.m_Kind == Expr::Integer || x.m_Kind == Expr::Boolean) && x.m_Constant;
+      return (x.m_Kind == Expr::Kind::Integer || x.m_Kind == Expr::Kind::Boolean) && x.m_Constant;
     };
     if (is_int_or_bool(*e.m_Args[0]) && is_int_or_bool(*e.m_Args[1])) {
       const Wide& l = *e.m_Args[0]->m_Constant;
@@ -99,10 +99,10 @@ S Instantiator::Clone(const Stmt& s) {
   if (Bailed()) {
     return MakeStmt();
   }
-  if (s.m_Kind == Stmt::ConstFor && s.m_ConstFor && s.m_Body) {
+  if (s.m_Kind == Stmt::Kind::ConstFor && s.m_ConstFor && s.m_Body) {
     const std::string& site_module = program_.m_Units[current_unit_]->m_Module.m_Name;
     auto out = MakeStmt();
-    out->m_Kind = Stmt::ConstFor;
+    out->m_Kind = Stmt::Kind::ConstFor;
     out->m_Span = s.m_Span;
     out->m_Name = s.m_Name;
     out->m_Label = s.m_Label;
@@ -311,7 +311,7 @@ S Instantiator::Clone(const Stmt& s) {
           Type::FunctionPointer(std::move(m_params), m_ret);
       const int f_sym = DeclareRemappedSymbol(s.m_Symbol);
       auto bind_stmt = MakeStmt();
-      bind_stmt->m_Kind = Stmt::Binding;
+      bind_stmt->m_Kind = Stmt::Kind::Binding;
       bind_stmt->m_Span = s.m_Span;
       bind_stmt->m_Name = s.m_Name;
       bind_stmt->m_Type = concrete_fn;
@@ -319,7 +319,7 @@ S Instantiator::Clone(const Stmt& s) {
       bind_stmt->m_Expr =
           MakeFunctionPointer(parent_copy, concrete_fn, m_call, s.m_Span);
       auto iter_block = MakeStmt();
-      iter_block->m_Kind = Stmt::Block;
+      iter_block->m_Kind = Stmt::Kind::Block;
       iter_block->m_Span = s.m_Span;
       iter_block->m_Type = Type{"void"};
       iter_block->m_Statements.push_back(std::move(bind_stmt));
@@ -419,10 +419,10 @@ S Instantiator::Clone(const Stmt& s) {
     return out;
   }
   E precloned_cond;
-  if (!meta_scopes_.empty() && (s.m_Kind == Stmt::If || s.m_Kind == Stmt::IfLet) &&
+  if (!meta_scopes_.empty() && (s.m_Kind == Stmt::Kind::If || s.m_Kind == Stmt::Kind::IfLet) &&
       s.m_Condition) {
     precloned_cond = Clone(*s.m_Condition);
-    if (s.m_Kind == Stmt::If && precloned_cond) {
+    if (s.m_Kind == Stmt::Kind::If && precloned_cond) {
       if (const auto b = EvalMetaConstBool(*precloned_cond)) {
         if (!*b) {
           if (s.m_Otherwise) {
@@ -432,19 +432,19 @@ S Instantiator::Clone(const Stmt& s) {
           return Clone(*s.m_Body);
         }
         auto empty = MakeStmt();
-        empty->m_Kind = Stmt::Block;
+        empty->m_Kind = Stmt::Kind::Block;
         empty->m_Span = s.m_Span;
         empty->m_Type = Type{"void"};
         return empty;
       }
     }
-    if (s.m_Kind == Stmt::IfLet && precloned_cond &&
-        precloned_cond->m_Kind == Expr::Null) {
+    if (s.m_Kind == Stmt::Kind::IfLet && precloned_cond &&
+        precloned_cond->m_Kind == Expr::Kind::Null) {
       if (s.m_Otherwise) {
         return Clone(*s.m_Otherwise);
       }
       auto empty = MakeStmt();
-      empty->m_Kind = Stmt::Block;
+      empty->m_Kind = Stmt::Kind::Block;
       empty->m_Span = s.m_Span;
       empty->m_Type = Type{"void"};
       return empty;
@@ -478,14 +478,14 @@ S Instantiator::Clone(const Stmt& s) {
     c->m_Annotation = Substitute(*s.m_Annotation);
   }
   c->m_Type = Substitute(s.m_Type);
-  c->m_Symbol = (s.m_Kind == Stmt::Binding || s.m_Kind == Stmt::IfLet)
+  c->m_Symbol = (s.m_Kind == Stmt::Kind::Binding || s.m_Kind == Stmt::Kind::IfLet)
                   ? DeclareRemappedSymbol(s.m_Symbol)
                   : s.m_Symbol;
   c->m_Expr = s.m_Expr ? Clone(*s.m_Expr) : nullptr;
   c->m_Condition = precloned_cond ? std::move(precloned_cond)
                                 : (s.m_Condition ? Clone(*s.m_Condition) : nullptr);
   if (s.m_Place) {
-    preserve_place_ = (s.m_Kind == Stmt::Assign);
+    preserve_place_ = (s.m_Kind == Stmt::Kind::Assign);
     c->m_Place = Clone(*s.m_Place);
     preserve_place_ = false;
   }
@@ -498,10 +498,10 @@ S Instantiator::Clone(const Stmt& s) {
   if (s.m_Body) {
     bool bound_const_struct = false;
     std::optional<const Expr*> prev_binding;
-    if (s.m_Kind == Stmt::IfLet && !s.m_MutableBinding && c->m_Condition &&
-        c->m_Condition->m_Kind == Expr::Present &&
+    if (s.m_Kind == Stmt::Kind::IfLet && !s.m_MutableBinding && c->m_Condition &&
+        c->m_Condition->m_Kind == Expr::Kind::Present &&
         !c->m_Condition->m_Type.Reference() && c->m_Condition->m_Args.size() == 1 &&
-        c->m_Condition->m_Args[0]->m_Kind == Expr::Initializer) {
+        c->m_Condition->m_Args[0]->m_Kind == Expr::Kind::Initializer) {
       if (const auto prev = const_struct_bindings_.find(c->m_Symbol);
           prev != const_struct_bindings_.end()) {
         prev_binding = prev->second;

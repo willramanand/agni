@@ -59,7 +59,7 @@ struct Graph
     std::vector<uint32_t> m_Predecessors;
     // A (D186), sorted, unique: every local a loan path can start at (place
     // roots under `&` through Member / Index / Dereference, every
-    // Expr::Temporary, borrowed `if let` / `match` scrutinee roots). Loan-path
+    // Expr::Kind::Temporary, borrowed `if let` / `match` scrutinee roots). Loan-path
     // reads only reach these.
     std::vector<int> m_Addressed;
     // DF.3b slice 7 (D769): per borrow-carrying local, the borrow-carrying locals

@@ -22,7 +22,7 @@ namespace Agni {
 // These shortcuts take one unqualified type and a member. The parser keeps
 // both separators as dots in text, but `::` always requires module lookup.
 bool Checker::simple_type_member_call(const Expr& e) {
-    return e.m_Kind == Expr::Call && e.m_ModuleSegments == 0;
+    return e.m_Kind == Expr::Kind::Call && e.m_ModuleSegments == 0;
 }
 bool Checker::char_from_u32(const Expr& e) const {
     return simple_type_member_call(e) && e.m_Text == "char.from_u32" && !scopes.HasLocalRoot(e.m_Text);
@@ -53,7 +53,7 @@ bool Checker::raw_view_call(const Expr& e) const {
            !scopes.HasLocalRoot(e.m_Text);
 }
 void Checker::expand_name(E& e) {
-    if (e->m_Kind != Expr::Name || e->m_Text.find('.') == std::string::npos ||
+    if (e->m_Kind != Expr::Kind::Name || e->m_Text.find('.') == std::string::npos ||
         !scopes.HasLocalRoot(e->m_Text)) {
         return;
     }
@@ -61,14 +61,14 @@ void Checker::expand_name(E& e) {
     auto span = e->m_Span;
     size_t dot = text.find('.');
     auto base = make_expr();
-    base->m_Kind = Expr::Name;
+    base->m_Kind = Expr::Kind::Name;
     base->m_Text = text.substr(0, dot);
     base->m_Span = span;
     while (dot != std::string::npos) {
         size_t start = dot + 1;
         dot = text.find('.', start);
         auto member = make_expr();
-        member->m_Kind = Expr::Member;
+        member->m_Kind = Expr::Kind::Member;
         member->m_Text = text.substr(start, dot - start);
         member->m_Span = span;
         member->m_Args.push_back(std::move(base));
@@ -265,14 +265,14 @@ Type Checker::literal_type(const Expr& e, const std::optional<Type>& expected) {
     return ResolveType(program, unit, written, e.m_Span);
 }
 bool Checker::template_path(const Expr& e) {
-    if (e.m_Kind != Expr::Name && e.m_Kind != Expr::Initializer) {
+    if (e.m_Kind != Expr::Kind::Name && e.m_Kind != Expr::Kind::Initializer) {
         return false;
     }
     Module* owner = nullptr;
     // D477: a generic alias names its target's instance in a literal / variant path
     // (`Twin<u8> { .. }`, `OptA<u8>.some { .. }`); what it expands to is checked there.
     if (!e.m_TypeArgsOnType) {
-        return e.m_Kind == Expr::Initializer &&
+        return e.m_Kind == Expr::Kind::Initializer &&
                (FindTemplate(program, unit, e.m_Text, &owner).first ||
                 FindGenericAlias(program, unit, e.m_Text, &owner));
     }
@@ -315,7 +315,7 @@ std::string Checker::spelling_from_unit(const std::string& module_name, const st
 // target's method: the text becomes the target's template (`Flags.empty`) and its args
 // move onto the type, as if written `Flags<Feature>.empty()`.
 void Checker::alias_owner_call(const E& e) {
-    if (e->m_Kind != Expr::Call || (e->m_TypeArgs && !e->m_TypeArgsOnType)) {
+    if (e->m_Kind != Expr::Kind::Call || (e->m_TypeArgs && !e->m_TypeArgsOnType)) {
         return;
     }
     const auto dot = e->m_Text.find_last_of('.');
@@ -492,7 +492,7 @@ std::string Checker::resolved_qualified_call(const std::string& owner_text, cons
     return hits.empty() ? std::string() : hits[0].first;
 }
 void Checker::qualified_member_call(const E& e) {
-    if (e->m_Kind != Expr::Call || !e->m_TypeArgs || !e->m_TypeArgsOnType) {
+    if (e->m_Kind != Expr::Kind::Call || !e->m_TypeArgs || !e->m_TypeArgsOnType) {
         return;
     }
     const auto last = e->m_Text.rfind('.');
@@ -520,7 +520,7 @@ void Checker::qualified_member_call(const E& e) {
 // H4.3: `m::S.rest` / `m::S.rest(..)` with `S` another module's static -> a member /
 // method chain on the place `m::S` (a qualified constant's members stay a value path).
 void Checker::static_path(Expr& e) {
-    if ((e.m_Kind != Expr::Name && e.m_Kind != Expr::Call) || e.m_ModuleSegments == 0) {
+    if ((e.m_Kind != Expr::Kind::Name && e.m_Kind != Expr::Kind::Call) || e.m_ModuleSegments == 0) {
         return;
     }
     size_t boundary = e.m_Text.find('.');
@@ -544,13 +544,13 @@ void Checker::static_path(Expr& e) {
         return;
     }
     auto chain = make_expr();
-    chain->m_Kind = Expr::Name;
+    chain->m_Kind = Expr::Kind::Name;
     chain->m_Text = path;
     chain->m_ModuleSegments = e.m_ModuleSegments;
     chain->m_Span = e.m_Span;
     std::string rest = e.m_Text.substr(member_end + 1);
     std::string method;
-    if (e.m_Kind == Expr::Call) {
+    if (e.m_Kind == Expr::Kind::Call) {
         const auto last = rest.rfind('.');
         method = last == std::string::npos ? rest : rest.substr(last + 1);
         rest = last == std::string::npos ? std::string() : rest.substr(0, last);
@@ -559,16 +559,16 @@ void Checker::static_path(Expr& e) {
     while (!rest.empty() && start <= rest.size()) {
         const auto end = std::min(rest.find('.', start), rest.size());
         auto field = make_expr();
-        field->m_Kind = Expr::Member;
+        field->m_Kind = Expr::Kind::Member;
         field->m_Text = rest.substr(start, end - start);
         field->m_Span = e.m_Span;
         field->m_Args.push_back(std::move(chain));
         chain = std::move(field);
         start = end + 1;
     }
-    if (e.m_Kind == Expr::Call) {
+    if (e.m_Kind == Expr::Kind::Call) {
         e.m_Args.insert(e.m_Args.begin(), std::move(chain));
-        e.m_Kind = Expr::MethodCall;
+        e.m_Kind = Expr::Kind::MethodCall;
         e.m_Text = method;
         e.m_ModuleSegments = 0;
     } else {
@@ -577,18 +577,18 @@ void Checker::static_path(Expr& e) {
 }
 void Checker::validate_qualification(const E& e) {
     static_path(*e);
-    if (e->m_Kind == Expr::Call &&
+    if (e->m_Kind == Expr::Kind::Call &&
         (payloadless_variant_receiver(*e) || imported_constant_receiver(*e))) {
         // Call the method on the variant or constant value.
         const auto dot = e->m_Text.find_last_of('.');
         auto object = make_expr();
-        object->m_Kind = Expr::Name;
+        object->m_Kind = Expr::Kind::Name;
         object->m_Text = e->m_Text.substr(0, dot);
         object->m_ModuleSegments = e->m_ModuleSegments;
         object->m_Span = e->m_Span;
         e->m_ModuleSegments = 0;
         e->m_Text = e->m_Text.substr(dot + 1);
-        e->m_Kind = Expr::MethodCall;
+        e->m_Kind = Expr::Kind::MethodCall;
         e->m_Args.insert(e->m_Args.begin(), std::move(object));
     }
     qualified_member_call(e);
@@ -643,12 +643,12 @@ void Checker::validate_qualification(const E& e) {
         if (aborted()) {
             return false;
         }
-        return e->m_Kind == Expr::Name && !scopes.HasLocalRoot(e->m_Text) &&
+        return e->m_Kind == Expr::Kind::Name && !scopes.HasLocalRoot(e->m_Text) &&
                (e->m_TypeArgsOnType ? owner_args()
                                      : find_function(e->m_Text, e->m_Span) != nullptr);
     };
     const auto call = [&] {
-        if (aborted() || e->m_Kind != Expr::Call) {
+        if (aborted() || e->m_Kind != Expr::Kind::Call) {
             return false;
         }
         if (e->m_TypeArgsOnType && !owner_args()) {
@@ -661,7 +661,7 @@ void Checker::validate_qualification(const E& e) {
         }
         return memory_intrinsic_name(e->m_Text) || find_function(e->m_Text, e->m_Span);
     };
-    if (e->m_TypeArgs && !template_path(*e) && e->m_Kind != Expr::MethodCall && !fn_value() &&
+    if (e->m_TypeArgs && !template_path(*e) && e->m_Kind != Expr::Kind::MethodCall && !fn_value() &&
         !raw_view_call(*e) && !call()) {
         if (aborted()) {
             return;
@@ -673,7 +673,7 @@ void Checker::validate_qualification(const E& e) {
                              "binding '" + path + "' is not generic; drop the type arguments", at);
             return;
         }
-        if (e->m_Kind == Expr::Initializer || e->m_TypeArgsOnType) {
+        if (e->m_Kind == Expr::Kind::Initializer || e->m_TypeArgsOnType) {
             // A qualifier like Vec.Mul<u8>.mul names a member, not a module
             // or a type called Vec.Mul. A failed qualifier lookup stays here.
             if (static_cast<size_t>(std::ranges::count(path, '.')) == e->m_ModuleSegments) {
@@ -698,7 +698,7 @@ void Checker::validate_qualification(const E& e) {
             return;
         }
         const bool nullary =
-            e->m_Kind == Expr::Call && e->m_Args.empty() && e->m_TypeArgs->size() == 1;
+            e->m_Kind == Expr::Kind::Call && e->m_Args.empty() && e->m_TypeArgs->size() == 1;
         FailLookup(program, unit, path, at,
                     nullary ? MissingLookup::kNullaryGenericCall : MissingLookup::kFunction);
         return;
@@ -706,7 +706,7 @@ void Checker::validate_qualification(const E& e) {
     if (aborted()) {
         return;
     }
-    if (e->m_Kind != Expr::Name && e->m_Kind != Expr::Call && e->m_Kind != Expr::Initializer) {
+    if (e->m_Kind != Expr::Kind::Name && e->m_Kind != Expr::Kind::Call && e->m_Kind != Expr::Kind::Initializer) {
         return;
     }
     const auto dot = e->m_Text.find('.');
@@ -781,7 +781,7 @@ void Checker::dereference_one(E& e) {
     }
     if (e->m_Type.m_Form == Type::Form::Owner && !e->m_IsPlace) {
         auto temporary = make_expr();
-        temporary->m_Kind = Expr::Temporary;
+        temporary->m_Kind = Expr::Kind::Temporary;
         temporary->m_Span = e->m_Span;
         temporary->m_Type = e->m_Type;
         temporary->m_Symbol = symbols_.FreshId(temporary->m_Span);
@@ -793,7 +793,7 @@ void Checker::dereference_one(E& e) {
         e = std::move(temporary);
     }
     auto deref = make_expr();
-    deref->m_Kind = Expr::Dereference;
+    deref->m_Kind = Expr::Kind::Dereference;
     deref->m_Span = e->m_Span;
     deref->m_Type = *e->m_Type.m_Element;
     deref->m_IsPlace = true;
@@ -1175,7 +1175,7 @@ Function* Checker::find_function(const std::string& name, Span span) {
     }
     if (name.find('.') == std::string::npos) {
         const auto* symbol = FindImportedSymbol(unit, name);
-        if (!symbol || symbol->m_Kind != Unit::ImportedSymbol::Function) {
+        if (!symbol || symbol->m_Kind != Unit::ImportedSymbol::Kind::Function) {
             return nullptr;
         }
     }

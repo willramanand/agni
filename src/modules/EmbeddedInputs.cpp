@@ -446,12 +446,12 @@ auto EmbedDir(Unit& unit, Expr& e, const Fs::path& moduleRoot, const SourcePlan*
     {
         unit.m_Embedded.push_back({item.m_CanonPath, item.m_Bytes});
         auto pathExpr = MakeExpr();
-        pathExpr->m_Kind = Expr::Integer;
+        pathExpr->m_Kind = Expr::Kind::Integer;
         pathExpr->m_Literal = Expr::Literal::Text;
         pathExpr->m_Text = std::move(item.m_RelPath);
         pathExpr->m_Span = e.m_Span;
         auto bytesExpr = MakeExpr();
-        bytesExpr->m_Kind = Expr::Integer;
+        bytesExpr->m_Kind = Expr::Kind::Integer;
         bytesExpr->m_Literal = Expr::Literal::Bytes;
         bytesExpr->m_Text = std::move(item.m_Bytes);
         bytesExpr->m_Span = e.m_Span;

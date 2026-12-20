@@ -33,8 +33,8 @@ struct Item
 {
     std::string m_Text;
     Span m_Span;
-    Role m_Role = SyntaxLayout::None;
-    Token::Kind m_Kind = Token::Symbol;
+    Role m_Role = SyntaxLayout::Role::None;
+    Token::Kind m_Kind = Token::Kind::Symbol;
     bool m_Comment = false, m_LineComment = false, m_StatementEnd = false;
     char m_ArmLayout = 0; // an `if` expression arm (IfArm): 0 undecided, 1 one line, 2 broken
 };
@@ -65,7 +65,7 @@ void ExpressionEnds(const Expr& expression, std::vector<size_t>& ends)
 }
 void StatementEnds(const Stmt& statement, std::vector<size_t>& ends)
 {
-    if (statement.m_Kind == Stmt::Match && !statement.m_IfLetPattern)
+    if (statement.m_Kind == Stmt::Kind::Match && !statement.m_IfLetPattern)
     {
         ends.push_back(statement.m_Expr->m_Span.m_End);
     }
@@ -226,7 +226,7 @@ auto Columns(const std::string& text) -> size_t
 auto CommentText(const Source& source, const Trivia& trivia) -> std::string
 {
     auto text = source.m_Text.substr(trivia.m_Span.m_Start, trivia.m_Span.m_End - trivia.m_Span.m_Start);
-    if (trivia.m_Kind == Trivia::LineComment)
+    if (trivia.m_Kind == Trivia::Kind::LineComment)
     {
         while (!text.empty() && text.back() == '\r')
         {
@@ -242,7 +242,7 @@ auto DetectNewline(const Source& source, const Syntax& syntax) -> FormatOptions:
     for (const auto& trivia : syntax.m_Trivia)
     {
         size_t end = std::string::npos;
-        if (trivia.m_Kind == Trivia::Whitespace)
+        if (trivia.m_Kind == Trivia::Kind::Whitespace)
         {
             end = source.m_Text.find('\n', trivia.m_Span.m_Start);
             if (end >= trivia.m_Span.m_End)
@@ -250,7 +250,7 @@ auto DetectNewline(const Source& source, const Syntax& syntax) -> FormatOptions:
                 end = std::string::npos;
             }
         }
-        else if (trivia.m_Kind == Trivia::LineComment && trivia.m_Span.m_End < source.m_Text.size())
+        else if (trivia.m_Kind == Trivia::Kind::LineComment && trivia.m_Span.m_End < source.m_Text.size())
         {
             end = trivia.m_Span.m_End; // the lexer stops a line comment at the '\n'
         }
@@ -420,8 +420,8 @@ auto SpaceBetween(const Item* previous, const Item& current) -> bool
     }
     const auto& left = previous->m_Text;
     const auto& right = current.m_Text;
-    if (right == "," || right == ";" || right == ":" || right == "::" || current.m_Role == SyntaxLayout::Suffix ||
-        current.m_Role == SyntaxLayout::AngleClose)
+    if (right == "," || right == ";" || right == ":" || right == "::" || current.m_Role == SyntaxLayout::Role::Suffix ||
+        current.m_Role == SyntaxLayout::Role::AngleClose)
     {
         return false;
     }
@@ -432,44 +432,44 @@ auto SpaceBetween(const Item* previous, const Item& current) -> bool
     {
         return false;
     }
-    if (right == "." && current.m_Role != SyntaxLayout::Prefix)
+    if (right == "." && current.m_Role != SyntaxLayout::Role::Prefix)
     {
-        return previous->m_Kind == Token::Number;
+        return previous->m_Kind == Token::Kind::Number;
     }
-    if (left == "." || left == "::" || left == "(" || left == "[" || previous->m_Role == SyntaxLayout::AngleOpen)
+    if (left == "." || left == "::" || left == "(" || left == "[" || previous->m_Role == SyntaxLayout::Role::AngleOpen)
     {
         return false;
     }
-    if (previous->m_Role == SyntaxLayout::Prefix)
+    if (previous->m_Role == SyntaxLayout::Role::Prefix)
     {
         return left == "&" && right == "&";
     }
-    if (current.m_Role == SyntaxLayout::AngleOpen)
+    if (current.m_Role == SyntaxLayout::Role::AngleOpen)
     {
         return left == "for";
     }
     if (right == "(")
     {
-        if (current.m_Role == SyntaxLayout::Tight)
+        if (current.m_Role == SyntaxLayout::Role::Tight)
         {
             return false;
         }
-        if (current.m_Role == SyntaxLayout::Control && previous->m_Role == SyntaxLayout::AngleClose)
+        if (current.m_Role == SyntaxLayout::Role::Control && previous->m_Role == SyntaxLayout::Role::AngleClose)
         {
             return false;
         }
-        if (current.m_Role == SyntaxLayout::List)
+        if (current.m_Role == SyntaxLayout::Role::List)
         {
-            if (left == ")" || left == "]" || previous->m_Role == SyntaxLayout::AngleClose)
+            if (left == ")" || left == "]" || previous->m_Role == SyntaxLayout::Role::AngleClose)
             {
                 return false;
             }
-            if (previous->m_Kind == Token::FloatNumber && !left.empty() &&
+            if (previous->m_Kind == Token::Kind::FloatNumber && !left.empty() &&
                 (std::isalpha(static_cast<unsigned char>(left.back())) || left.back() == '_'))
             {
                 return false;
             }
-            if (previous->m_Kind != Token::Word)
+            if (previous->m_Kind != Token::Kind::Word)
             {
                 return true;
             }
@@ -484,7 +484,7 @@ auto SpaceBetween(const Item* previous, const Item& current) -> bool
     // spaced operands.
     if (right == "[")
     {
-        return current.m_Role != SyntaxLayout::Tight;
+        return current.m_Role != SyntaxLayout::Role::Tight;
     }
     return true;
 }
@@ -500,14 +500,14 @@ class Formatter
     [[nodiscard]]
     auto Hard(Role role) const -> bool
     {
-        return role == SyntaxLayout::Block || role == SyntaxLayout::Members || role == SyntaxLayout::Enum ||
-               role == SyntaxLayout::Match;
+        return role == SyntaxLayout::Role::Block || role == SyntaxLayout::Role::Members || role == SyntaxLayout::Role::Enum ||
+               role == SyntaxLayout::Role::Match;
     }
     [[nodiscard]]
     auto Opening(const Item& item) const -> bool
     {
         return !item.m_Comment && (item.m_Text == "(" || item.m_Text == "{" || item.m_Text == "[" ||
-                                   item.m_Role == SyntaxLayout::AngleOpen);
+                                   item.m_Role == SyntaxLayout::Role::AngleOpen);
     }
     [[nodiscard]]
     auto NewlineBetween(size_t left, size_t right, size_t minimum = 1) const -> bool
@@ -583,8 +583,8 @@ class Formatter
     }
     static auto LogicalContext(Role context) -> bool
     {
-        return context == SyntaxLayout::None || context == SyntaxLayout::Block || context == SyntaxLayout::IfArm ||
-               context == SyntaxLayout::Control;
+        return context == SyntaxLayout::Role::None || context == SyntaxLayout::Role::Block || context == SyntaxLayout::Role::IfArm ||
+               context == SyntaxLayout::Role::Control;
     }
     [[nodiscard]]
     auto InlineTailWidth(size_t end, size_t limitEnd, bool parentMulti, Role parentContext) const -> size_t
@@ -654,7 +654,7 @@ class Formatter
             }
         }
         if (!sawCommaOrStop && parentMulti && m_Options.m_Commas == FormatOptions::Commas::Multiline &&
-            (parentContext == SyntaxLayout::List || parentContext == SyntaxLayout::Enum))
+            (parentContext == SyntaxLayout::Role::List || parentContext == SyntaxLayout::Role::Enum))
         {
             ++tail;
         }
@@ -732,7 +732,7 @@ class Formatter
         while (last + 2 < m_Items.size() && !m_Items[last + 1].m_Comment && m_Items[last + 1].m_Text == "else")
         {
             size_t k = last + 2;
-            while (k < m_Items.size() && !(Opening(m_Items[k]) && m_Items[k].m_Role == SyntaxLayout::IfArm))
+            while (k < m_Items.size() && !(Opening(m_Items[k]) && m_Items[k].m_Role == SyntaxLayout::Role::IfArm))
             {
                 k = Opening(m_Items[k]) ? m_Closing[k] + 1 : k + 1;
             }
@@ -766,7 +766,7 @@ class Formatter
         {
             return false;
         }
-        if (m_Items[begin].m_Role == SyntaxLayout::IfArm)
+        if (m_Items[begin].m_Role == SyntaxLayout::Role::IfArm)
         {
             return m_Items[begin].m_ArmLayout != 1;
         }
@@ -779,13 +779,13 @@ class Formatter
         {
             return true;
         }
-        const bool k_AngleWrappable = m_Items[begin].m_Role == SyntaxLayout::AngleOpen &&
+        const bool k_AngleWrappable = m_Items[begin].m_Role == SyntaxLayout::Role::AngleOpen &&
                                       m_Options.m_Wrapping == FormatOptions::Wrapping::Width &&
                                       HasTopLevelComma(begin, end);
-        const bool k_ControlWrappable = m_Items[begin].m_Role == SyntaxLayout::Control &&
+        const bool k_ControlWrappable = m_Items[begin].m_Role == SyntaxLayout::Role::Control &&
                                         m_Options.m_Wrapping == FormatOptions::Wrapping::Width &&
                                         !ForControlHeader(begin, end) && HasTopLevelLogicalOp(begin, end);
-        if (m_Items[begin].m_Role != SyntaxLayout::List && !k_AngleWrappable && !k_ControlWrappable)
+        if (m_Items[begin].m_Role != SyntaxLayout::Role::List && !k_AngleWrappable && !k_ControlWrappable)
         {
             return false;
         }
@@ -899,12 +899,12 @@ class Formatter
             if (Opening(item))
             {
                 const size_t k_Last = m_Closing[i];
-                if (item.m_Role == SyntaxLayout::IfArm && item.m_ArmLayout == 0)
+                if (item.m_Role == SyntaxLayout::Role::IfArm && item.m_ArmLayout == 0)
                 {
                     IfChain(i, end, multi, context);
                 }
                 const bool k_Wrapped = Multiline(i, k_Last, end, multi, context);
-                if ((Hard(item.m_Role) || (item.m_Role == SyntaxLayout::IfArm && k_Wrapped)) &&
+                if ((Hard(item.m_Role) || (item.m_Role == SyntaxLayout::Role::IfArm && k_Wrapped)) &&
                     m_Options.m_Braces == FormatOptions::Braces::NextLine)
                 {
                     m_Out.Line();
@@ -919,7 +919,7 @@ class Formatter
                     m_Out.Line();
                     m_Out.Indent();
                     if (m_Options.m_Commas == FormatOptions::Commas::Multiline &&
-                        (item.m_Role == SyntaxLayout::List || item.m_Role == SyntaxLayout::Enum))
+                        (item.m_Role == SyntaxLayout::Role::List || item.m_Role == SyntaxLayout::Role::Enum))
                     {
                         size_t tail = k_Last - 1;
                         while (tail > i && m_Items[tail].m_Comment)
@@ -953,8 +953,8 @@ class Formatter
                 }
                 m_Out.Write(m_Items[k_Last].m_Text);
                 Suffix(k_Last, multi);
-                if (item.m_Role == SyntaxLayout::Block || item.m_Role == SyntaxLayout::Members ||
-                    item.m_Role == SyntaxLayout::Enum || m_Items[k_Last].m_StatementEnd)
+                if (item.m_Role == SyntaxLayout::Role::Block || item.m_Role == SyntaxLayout::Role::Members ||
+                    item.m_Role == SyntaxLayout::Role::Enum || m_Items[k_Last].m_StatementEnd)
                 {
                     const auto k_Next = k_Last + 1 < end ? m_Items[k_Last + 1].m_Text : "";
                     if (k_Next != "else" && k_Next != "," && k_Next != ";" && k_Next != ")")
@@ -987,7 +987,7 @@ class Formatter
                 }
                 // `for (init; condition; step)` and repeat literals `[value; count]`
                 // stay on a line.
-                if (context == SyntaxLayout::Control || context == SyntaxLayout::List)
+                if (context == SyntaxLayout::Role::Control || context == SyntaxLayout::Role::List)
                 {
                     m_Out.Space();
                 }
@@ -998,7 +998,7 @@ class Formatter
             }
             else if (item.m_Text == ",")
             {
-                if (multi && context != SyntaxLayout::Control && !conformanceHead)
+                if (multi && context != SyntaxLayout::Role::Control && !conformanceHead)
                 {
                     m_Out.Line();
                 }
@@ -1041,12 +1041,12 @@ class Formatter
             {
                 continue;
             }
-            if (item.m_Text == "-" && item.m_Role == SyntaxLayout::None && before &&
+            if (item.m_Text == "-" && item.m_Role == SyntaxLayout::Role::None && before &&
                 (before->m_Text == "..=" || before->m_Text == ".." || before->m_Text == "|" || before->m_Text == "," ||
                  before->m_Text == "{" || before->m_Text == "(" || before->m_Text == ":") &&
-                i + 1 < m_Items.size() && m_Items[i + 1].m_Kind == Token::Number)
+                i + 1 < m_Items.size() && m_Items[i + 1].m_Kind == Token::Kind::Number)
             {
-                item.m_Role = SyntaxLayout::Prefix;
+                item.m_Role = SyntaxLayout::Role::Prefix;
             }
             before = &item;
         }
@@ -1065,10 +1065,10 @@ public:
         }
         for (const auto& trivia : syntax.m_Trivia)
         {
-            if (trivia.m_Kind == Trivia::LineComment || trivia.m_Kind == Trivia::BlockComment)
+            if (trivia.m_Kind == Trivia::Kind::LineComment || trivia.m_Kind == Trivia::Kind::BlockComment)
             {
-                m_Items.push_back({CommentText(source, trivia), trivia.m_Span, SyntaxLayout::None, Token::Symbol, true,
-                                   trivia.m_Kind == Trivia::LineComment});
+                m_Items.push_back({CommentText(source, trivia), trivia.m_Span, SyntaxLayout::Role::None, Token::Kind::Symbol, true,
+                                   trivia.m_Kind == Trivia::Kind::LineComment});
             }
         }
         std::sort(m_Items.begin(), m_Items.end(),
@@ -1087,7 +1087,7 @@ public:
             }
             else if (!m_Items[i].m_Comment &&
                      (m_Items[i].m_Text == ")" || m_Items[i].m_Text == "}" || m_Items[i].m_Text == "]" ||
-                      m_Items[i].m_Role == SyntaxLayout::AngleClose))
+                      m_Items[i].m_Role == SyntaxLayout::Role::AngleClose))
             {
                 if (stack.empty())
                 {
@@ -1109,7 +1109,7 @@ public:
         {
             return std::unexpected(*m_InitError);
         }
-        Render(0, m_Items.size(), SyntaxLayout::None, true);
+        Render(0, m_Items.size(), SyntaxLayout::Role::None, true);
         auto text = m_Out.Finish();
         if (!text)
         {
@@ -1131,11 +1131,11 @@ auto Signature(const Source& source, const Syntax& syntax) -> std::vector<std::s
         {
             continue;
         }
-        pieces.push_back({token.m_Span.m_Start, std::to_string(token.m_Kind) + ':' + token.m_Text});
+        pieces.push_back({token.m_Span.m_Start, std::to_string(std::to_underlying(token.m_Kind)) + ':' + token.m_Text});
     }
     for (const auto& trivia : syntax.m_Trivia)
     {
-        if (trivia.m_Kind != Trivia::Whitespace)
+        if (trivia.m_Kind != Trivia::Kind::Whitespace)
         {
             pieces.push_back({trivia.m_Span.m_Start, "trivia:" + CommentText(source, trivia)});
         }

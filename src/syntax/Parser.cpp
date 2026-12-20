@@ -32,7 +32,7 @@ namespace
 auto TryParseImpl(Source& source, const std::vector<Token>& tokens, ParseOptions options, bool declOnlyBodies,
                   Module& out) -> bool
 {
-    if (tokens.empty() || tokens.back().m_Kind != Token::End)
+    if (tokens.empty() || tokens.back().m_Kind != Token::Kind::End)
     {
         return false;
     }

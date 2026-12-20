@@ -413,7 +413,7 @@ void UnitDeclarations::DeclareFunctions(LexicalBinders& lexical_binders,
       auto& parent = *pending.back();
       pending.pop_back();
       const auto bind = [&](const Expr& e) {
-        if (e.m_Kind != Expr::Name || !e.m_Text.starts_with("$closure")) {
+        if (e.m_Kind != Expr::Kind::Name || !e.m_Text.starts_with("$closure")) {
           return;
         }
         const auto it = lifted.find(e.m_Text);

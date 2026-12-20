@@ -135,7 +135,7 @@ auto BindImportedStatics(const Program& program, const Unit& unit, BodySymbols& 
 {
     for (const auto& [name, symbol] : unit.m_ImportedSymbols)
     {
-        if (symbol.m_Kind != Unit::ImportedSymbol::Static)
+        if (symbol.m_Kind != Unit::ImportedSymbol::Kind::Static)
         {
             continue;
         }

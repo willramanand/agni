@@ -208,10 +208,10 @@ Digest UnitEffectMultisetDigest(const Program& program, size_t index,
         record_link(f.m_AsyncBody->m_LinkName);
       }
       std::function<void(const Expr&)> walk_plain = [&](const Expr& e) {
-        if (!e.m_LinkName.Empty() && e.m_Kind != Expr::Cast) {
+        if (!e.m_LinkName.Empty() && e.m_Kind != Expr::Kind::Cast) {
           record_link(e.m_LinkName);
         }
-        if (e.m_Kind == Expr::Cast &&
+        if (e.m_Kind == Expr::Kind::Cast &&
             (e.m_DynInterface || e.m_Type.InterfaceReference() ||
              e.m_Type.OwnedClosure())) {
           for (const auto& slot : e.m_FieldNames) {
@@ -267,10 +267,10 @@ Digest UnitEffectMultisetDigest(const Program& program, size_t index,
           !e.m_InstanceCall->m_Generic->m_Builtin) {
         add_call("inst:", *e.m_InstanceCall);
       }
-      if (!e.m_LinkName.Empty() && e.m_Kind != Expr::Cast) {
+      if (!e.m_LinkName.Empty() && e.m_Kind != Expr::Kind::Cast) {
         items.push_back("call:" + e.m_LinkName.Str());
       }
-      if (e.m_Kind == Expr::Cast &&
+      if (e.m_Kind == Expr::Kind::Cast &&
           (e.m_DynInterface || e.m_Type.InterfaceReference() ||
            e.m_Type.OwnedClosure())) {
         for (const auto& slot : e.m_FieldNames) {

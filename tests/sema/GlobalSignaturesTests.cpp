@@ -37,9 +37,9 @@ void CheckImportOwnership()
     auto& globals = program.m_Units.front()->m_Module.m_Globals;
     globals.at(1).m_Poisoned = true;
     auto& unit = *program.m_Units.emplace_back(testing::ParseModule("", "consumer", false));
-    unit.m_ImportedSymbols["alias"] = {Unit::ImportedSymbol::Static, 0, "N", {1, 2}, {3, 4}};
-    unit.m_ImportedSymbols["failed"] = {Unit::ImportedSymbol::Static, 0, "M", {1, 2}, {5, 6}};
-    unit.m_ImportedSymbols["other"] = {Unit::ImportedSymbol::Constant, 0, "N", {1, 2}, {7, 8}};
+    unit.m_ImportedSymbols["alias"] = {Unit::ImportedSymbol::Kind::Static, 0, "N", {1, 2}, {3, 4}};
+    unit.m_ImportedSymbols["failed"] = {Unit::ImportedSymbol::Kind::Static, 0, "M", {1, 2}, {5, 6}};
+    unit.m_ImportedSymbols["other"] = {Unit::ImportedSymbol::Kind::Constant, 0, "N", {1, 2}, {7, 8}};
     BindingScopes scopes;
     BodySymbols symbols(program, unit, *unit.m_Source, scopes);
     BindImportedStatics(program, unit, symbols);

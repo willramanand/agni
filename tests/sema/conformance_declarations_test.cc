@@ -66,7 +66,7 @@ void TestConditionalMarker() {
       "struct A<T>{p:T*?;}\n/// Invariant.\nA<T:Share> impl unsafe Share;");
   const auto& record = guarded.m_Units[0]->m_Module.m_Structures.at(0);
   Require(record.m_UnsafeShare && record.m_ShareNeeds.size() == 1 &&
-              record.m_ShareNeeds.at(0) == MarkerNeedShare,
+              record.m_ShareNeeds.at(0) == k_MarkerNeedShare,
           "marker condition lost its parameter");
   const auto plain = CheckModule("pub struct P impl Plain {pub a:u32;}");
   Require(plain.m_Units[0]->m_Module.m_Structures.at(0).m_PromisedPlain,

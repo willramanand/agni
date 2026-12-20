@@ -110,7 +110,7 @@ auto ResolveRuntimeSignature(const Program& program, const Unit& unit, Function&
         auto plan = *f.m_StoreInto;
         plan[0].m_Whole = true;
         plan[0].m_Opaque = true;
-        plan[0].m_Sources = {{1, StoreInto::Value}};
+        plan[0].m_Sources = {{1, StoreInto::Kind::Value}};
         f.m_StoreInto = std::make_shared<const std::vector<StoreInto>>(std::move(plan));
     }
     // H9.2b / LC5: sealed dylib table loaders bound by

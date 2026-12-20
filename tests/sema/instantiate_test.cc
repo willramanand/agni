@@ -108,7 +108,7 @@ void TestFailureContext() {
                 DeprecatedSuppressGuard::Suppressed(),
             "nested owner lost");
     const VoidResultUse callback(program, caller, {1, 2}, nullptr, nullptr);
-    VoidResultUse::Fail(program, source, {2, 3}, ValueRequirement::Field);
+    VoidResultUse::Fail(program, source, {2, 3}, ValueRequirement::Kind::Field);
   }
   bool stopped = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
@@ -121,7 +121,7 @@ void TestFailureContext() {
               source.m_Diagnostics.empty(),
           "error routed to wrong site");
   ClearThreadBail();
-  VoidResultUse::Fail(program, source, {2, 3}, ValueRequirement::Field);
+  VoidResultUse::Fail(program, source, {2, 3}, ValueRequirement::Kind::Field);
   stopped = CurrentThreadBail() == ThreadBailKind::Stop;
   ClearThreadBail();
   Require(stopped && source.m_Diagnostics.size() == 1 &&

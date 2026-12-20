@@ -38,7 +38,7 @@ auto AddFunction(Agni::Program& program, Agni::Partition& partition, const std::
     function.m_Name = name;
     function.m_LinkName = name;
     function.m_Body = Agni::MakeStmt();
-    function.m_Body->m_Kind = Agni::Stmt::Block;
+    function.m_Body->m_Kind = Agni::Stmt::Kind::Block;
     function.m_Result = Agni::Type("void");
     function.m_Span = {0, 128};
     partition.functions.emplace(function.m_LinkName, &function);
@@ -50,9 +50,9 @@ auto AddFunction(Agni::Program& program, Agni::Partition& partition, const std::
 void Call(Agni::Function& caller, const Agni::Function& callee)
 {
     auto& statement = *caller.m_Body->m_Statements.emplace_back(Agni::MakeStmt());
-    statement.m_Kind = Agni::Stmt::Expression;
+    statement.m_Kind = Agni::Stmt::Kind::Expression;
     statement.m_Expr = Agni::MakeExpr();
-    statement.m_Expr->m_Kind = Agni::Expr::Call;
+    statement.m_Expr->m_Kind = Agni::Expr::Kind::Call;
     statement.m_Expr->m_LinkName = callee.m_LinkName;
     statement.m_Expr->m_Type = callee.m_Result;
 }
@@ -193,7 +193,7 @@ auto CheckImports() -> bool
     // Loop eligibility is local to direct calls. The cache marker must
     // survive a refused copy as well as an admitted one.
     auto loop = Agni::MakeStmt();
-    loop->m_Kind = Agni::Stmt::For;
+    loop->m_Kind = Agni::Stmt::Kind::For;
     loop->m_Body = std::move(root.m_Body);
     root.m_Body = std::move(loop);
     outer.m_InlineHint.clear();
@@ -263,14 +263,14 @@ auto CheckPointerThunk() -> bool
     for (int i = 0; i < 2; ++i)
     {
         auto& statement = *root.m_Body->m_Statements.emplace_back(Agni::MakeStmt());
-        statement.m_Kind = Agni::Stmt::Discard;
+        statement.m_Kind = Agni::Stmt::Kind::Discard;
         statement.m_Expr = Agni::MakeExpr();
         auto& cast = *statement.m_Expr;
-        cast.m_Kind = Agni::Expr::Cast;
+        cast.m_Kind = Agni::Expr::Kind::Cast;
         cast.m_Type = Type::Compose(Type::Form::SharedReference, Type::FnInterfaceType("Fn", k_Parameters, Type("i32")));
         cast.m_LinkName = std::string(Agni::k_FnPointerVtable);
         auto& local = *cast.m_Args.emplace_back(Agni::MakeExpr());
-        local.m_Kind = Agni::Expr::Name;
+        local.m_Kind = Agni::Expr::Kind::Name;
         local.m_Type = parameter.m_Type;
         local.m_Symbol = parameter.m_Symbol;
         local.m_IsPlace = true;

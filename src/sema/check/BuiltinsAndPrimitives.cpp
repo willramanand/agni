@@ -72,7 +72,7 @@ std::string Checker::atomic_order(E& arg, std::string_view role) {
         return {};
     }
     std::string name;
-    if (arg->m_Kind == Expr::Variant && arg->m_Args.empty()) {
+    if (arg->m_Kind == Expr::Kind::Variant && arg->m_Args.empty()) {
         const auto dot = arg->m_Text.find_last_of('.');
         name = dot == std::string::npos ? arg->m_Text : arg->m_Text.substr(dot + 1);
     }
@@ -126,7 +126,7 @@ void Checker::atomic_width(const Type& value, const AtomicOperation& op, Span sp
         return;
     }
 }
-// `a.load()`, `a.store_explicit(v, .release)`, ..: rewritten to Expr::PointerMethod
+// `a.load()`, `a.store_explicit(v, .release)`, ..: rewritten to Expr::Kind::PointerMethod
 // `atomic.<op>` (args = `&Atomic<T>` + the values, link_name = the orderings `a[,b]`,
 // cast_type = T); false when `e` is no Atomic<T> method.
 bool Checker::atomic_method(E& e) {
@@ -197,7 +197,7 @@ bool Checker::atomic_method(E& e) {
     } else if (op->orders == 2) {
         orders = "seq_cst,seq_cst";
     }
-    e->m_Kind = Expr::PointerMethod;
+    e->m_Kind = Expr::Kind::PointerMethod;
     e->m_LinkName = orders;
     e->m_CastType = value;
     e->m_IsPlace = false;
@@ -244,7 +244,7 @@ bool Checker::atomic_fence(E& e) {
         return false;
     }
     e->m_Args.clear();
-    e->m_Kind = Expr::PointerMethod;
+    e->m_Kind = Expr::Kind::PointerMethod;
     e->m_Text = "atomic." + name;
     e->m_Type = Type{"void"};
     e->m_IsPlace = false;
@@ -462,7 +462,7 @@ void Checker::pointer_method(E& e) {
             e->m_Span);
         return;
     }
-    e->m_Kind = Expr::PointerMethod;
+    e->m_Kind = Expr::Kind::PointerMethod;
     e->m_Type = *method_type;
     e->m_TypeArgs.reset();
     e->m_IsPlace = false;
@@ -518,7 +518,7 @@ Checker::c_enum_member(const std::string& text, ExpectedType expected) {
 // The member's value as a checked literal of the representation (sign kept as a unary).
 E Checker::c_enum_literal(const Structure::CEnumMember& member, Span span) {
     auto value = make_expr();
-    value->m_Kind = Expr::Integer;
+    value->m_Kind = Expr::Kind::Integer;
     value->m_Span = span;
     const bool negative = member.m_Value.starts_with('-');
     value->m_Text = negative ? member.m_Value.substr(1) : member.m_Value;
@@ -526,7 +526,7 @@ E Checker::c_enum_literal(const Structure::CEnumMember& member, Span span) {
         return value;
     }
     auto unary = make_expr();
-    unary->m_Kind = Expr::Unary;
+    unary->m_Kind = Expr::Kind::Unary;
     unary->m_Text = "-";
     unary->m_Span = span;
     unary->m_Args.push_back(std::move(value));
@@ -565,7 +565,7 @@ bool Checker::c_enum_constant(E& e, ExpectedType expected) {
     if (aborted()) {
         return false;
     }
-    e->m_Kind = Expr::PointerMethod;
+    e->m_Kind = Expr::Kind::PointerMethod;
     e->m_Text = "distinct_repr";
     e->m_Args.clear();
     e->m_Args.push_back(std::move(literal));
@@ -574,7 +574,7 @@ bool Checker::c_enum_constant(E& e, ExpectedType expected) {
     return true;
 }
 // H3.1c (D-C63): `D.from_repr(t)` -> D and `d.repr()` -> T, the only conversions of a
-// `distinct D: T`. Both become the identity Expr::PointerMethod "distinct_repr" (args =
+// `distinct D: T`. Both become the identity Expr::Kind::PointerMethod "distinct_repr" (args =
 // {operand}): D lowers to T, so lowering passes the value through.
 // The type a `D.from_repr(..)` / `d.repr()` call has (hint), else nullopt.
 // R6a.7 slice 3: a `c enum` also spells them `E.from_raw(t)` / `e.raw()` (spec 14); the
@@ -640,7 +640,7 @@ bool Checker::imported_constant_receiver(const Expr& e) {
     if (!e.m_ModuleSegments) {
         const auto item = unit.m_ImportedSymbols.find(receiver);
         return item != unit.m_ImportedSymbols.end() &&
-               item->second.m_Kind == Unit::ImportedSymbol::Constant && !scopes.HasLocalRoot(e.m_Text) &&
+               item->second.m_Kind == Unit::ImportedSymbol::Kind::Constant && !scopes.HasLocalRoot(e.m_Text) &&
                !static_bound_param(e.m_Text);
     }
     if (static_cast<size_t>(std::ranges::count(receiver, '.')) != e.m_ModuleSegments) {
@@ -662,7 +662,7 @@ bool Checker::constant_receiver(const std::string& text) {
 }
 std::optional<Type> Checker::distinct_conversion_type(const Expr& e) {
     bool raw = false;
-    if (const auto from = from_suffix(e.m_Text, raw); e.m_Kind == Expr::Call && !e.m_TypeArgs &&
+    if (const auto from = from_suffix(e.m_Text, raw); e.m_Kind == Expr::Kind::Call && !e.m_TypeArgs &&
                                                     from && !scopes.HasLocalRoot(e.m_Text) &&
                                                     !functions.contains(e.m_Text)) {
         Type d =
@@ -680,19 +680,19 @@ std::optional<Type> Checker::distinct_conversion_type(const Expr& e) {
     }
     std::optional<Type> receiver;
     if (const auto repr = read_suffix(e.m_Text, raw);
-        e.m_Kind == Expr::Call && e.m_Args.empty() && repr &&
+        e.m_Kind == Expr::Kind::Call && e.m_Args.empty() && repr &&
         (scopes.HasLocalRoot(e.m_Text) || constant_receiver(e.m_Text) ||
          (raw && payloadless_variant_receiver(e)))) {
         if (aborted()) {
             return std::nullopt;
         }
         auto object = make_expr();
-        object->m_Kind = Expr::Name;
+        object->m_Kind = Expr::Kind::Name;
         object->m_Text = e.m_Text.substr(0, e.m_Text.size() - repr);
         object->m_ModuleSegments = e.m_ModuleSegments; // RF1.j `vk::E.V.raw()`
         object->m_Span = e.m_Span;
         receiver = hint_uncached(object);
-    } else if (e.m_Kind == Expr::MethodCall && (e.m_Text == "repr" || e.m_Text == "raw") &&
+    } else if (e.m_Kind == Expr::Kind::MethodCall && (e.m_Text == "repr" || e.m_Text == "raw") &&
                e.m_Args.size() == 1) {
         raw = e.m_Text == "raw";
         receiver = hint(e.m_Args[0]);
@@ -713,7 +713,7 @@ std::optional<Type> Checker::distinct_conversion_type(const Expr& e) {
 }
 bool Checker::distinct_conversion(E& e) {
     bool raw = false;
-    if (const auto from = from_suffix(e->m_Text, raw); e->m_Kind == Expr::Call && !e->m_TypeArgs &&
+    if (const auto from = from_suffix(e->m_Text, raw); e->m_Kind == Expr::Kind::Call && !e->m_TypeArgs &&
                                                      from && !scopes.HasLocalRoot(e->m_Text) &&
                                                      !functions.contains(e->m_Text)) {
         const Type d = ResolveType(program, unit,
@@ -738,7 +738,7 @@ bool Checker::distinct_conversion(E& e) {
                 return false;
             }
             e->m_Type = Type::Compose(Type::Form::Optional, d);
-            e->m_Kind = Expr::PointerMethod;
+            e->m_Kind = Expr::Kind::PointerMethod;
             e->m_Text = "enum_from_raw";
             e->m_CastType = d;
             e->m_IsPlace = false;
@@ -765,7 +765,7 @@ bool Checker::distinct_conversion(E& e) {
             return false;
         }
         e->m_Type = d;
-    } else if (e->m_Kind == Expr::MethodCall && (e->m_Text == "repr" || e->m_Text == "raw") &&
+    } else if (e->m_Kind == Expr::Kind::MethodCall && (e->m_Text == "repr" || e->m_Text == "raw") &&
                !e->m_Args.empty()) {
         const auto receiver = hint(e->m_Args[0]);
         if (aborted() || !receiver) {
@@ -787,7 +787,7 @@ bool Checker::distinct_conversion(E& e) {
                     return false;
                 }
                 e->m_Type = *backed->m_ReprType;
-                e->m_Kind = Expr::PointerMethod;
+                e->m_Kind = Expr::Kind::PointerMethod;
                 e->m_Text = "distinct_repr";
                 e->m_IsPlace = false;
                 return true;
@@ -813,7 +813,7 @@ bool Checker::distinct_conversion(E& e) {
     } else {
         return false;
     }
-    e->m_Kind = Expr::PointerMethod;
+    e->m_Kind = Expr::Kind::PointerMethod;
     e->m_Text = "distinct_repr";
     e->m_IsPlace = false;
     return true;
@@ -832,7 +832,7 @@ bool Checker::static_eq_candidate(const E& e) {
 bool Checker::backed_enum_eq_method(E& e) {
     const Enumeration* backed = nullptr;
     Type enum_type;
-    if (e->m_Kind == Expr::MethodCall && e->m_Text == "eq" && !e->m_Args.empty()) {
+    if (e->m_Kind == Expr::Kind::MethodCall && e->m_Text == "eq" && !e->m_Args.empty()) {
         const auto receiver = hint(e->m_Args[0]);
         if (aborted() || !receiver) {
             return false;
@@ -881,7 +881,7 @@ bool Checker::backed_enum_eq_method(E& e) {
         if (aborted()) {
             return false;
         }
-    } else if (e->m_Kind == Expr::Call && static_eq_candidate(e)) {
+    } else if (e->m_Kind == Expr::Kind::Call && static_eq_candidate(e)) {
         const Type d =
             ResolveType(program, unit, Type{e->m_Text.substr(0, e->m_Text.size() - 3)}, e->m_Span);
         if (aborted()) {
@@ -927,14 +927,14 @@ bool Checker::backed_enum_eq_method(E& e) {
     }
     for (auto& arg : e->m_Args) {
         auto wrapped = make_expr();
-        wrapped->m_Kind = Expr::PointerMethod;
+        wrapped->m_Kind = Expr::Kind::PointerMethod;
         wrapped->m_Text = "distinct_repr";
         wrapped->m_Span = arg->m_Span;
         wrapped->m_Type = *backed->m_ReprType;
         wrapped->m_Args.push_back(std::move(arg));
         arg = std::move(wrapped);
     }
-    e->m_Kind = Expr::Binary;
+    e->m_Kind = Expr::Kind::Binary;
     e->m_Text = "==";
     e->m_Type = Type{"bool"};
     e->m_IsPlace = false;

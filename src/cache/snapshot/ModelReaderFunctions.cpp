@@ -322,7 +322,7 @@ void AstReader::ReadFunction(Function& f, bool as_poll) {
   f.m_Body = ReadOptStmt();
   if (f.m_InferClosureResult &&
       (!f.m_Closure || !f.m_ExpressionBody || as_poll || f.m_AsyncFunction ||
-       !f.m_Body || f.m_Body->m_Kind != Stmt::Block || f.m_Body->m_Statements.empty())) {
+       !f.m_Body || f.m_Body->m_Kind != Stmt::Kind::Block || f.m_Body->m_Statements.empty())) {
     r.Fail();
     return;
   }

@@ -99,7 +99,7 @@ std::vector<Access> BorrowChecker::PlacePaths(const Expr& e, State& state, bool 
 {
     switch (e.m_Kind)
     {
-    case Expr::Name:
+    case Expr::Kind::Name:
         if (!e.m_LinkName.Empty())
         {
             return {{{GlobalRoot(e.m_LinkName), {}}, {}, false, true}};
@@ -119,7 +119,7 @@ std::vector<Access> BorrowChecker::PlacePaths(const Expr& e, State& state, bool 
         state.Touch(e.m_Symbol); // a read can be the holder's last (prune)
         TouchReferents(state, e.m_Symbol);
         return {{{LocalRoot(e.m_Symbol), {}}, {}, e.m_MutablePlace, true}};
-    case Expr::Member:
+    case Expr::Kind::Member:
     {
         auto result = PlacePaths(*e.m_Args[0], state);
         if (BorrowAborted())
@@ -137,7 +137,7 @@ std::vector<Access> BorrowChecker::PlacePaths(const Expr& e, State& state, bool 
         }
         return result;
     }
-    case Expr::Dereference:
+    case Expr::Kind::Dereference:
     {
         if (e.m_Args[0]->m_Type.m_Form == Type::Form::Owner)
         {
@@ -162,7 +162,7 @@ std::vector<Access> BorrowChecker::PlacePaths(const Expr& e, State& state, bool 
         }
         return DerefPlaces(*e.m_Args[0], e.m_Type, e.m_Span, state);
     }
-    case Expr::Index:
+    case Expr::Kind::Index:
     {
         // Element writes and reads conservatively access the whole array or slice
         // referent. The base address is computed before the index, so the base
@@ -210,7 +210,7 @@ std::vector<Access> BorrowChecker::PlacePaths(const Expr& e, State& state, bool 
         }
         return result;
     }
-    case Expr::Temporary:
+    case Expr::Kind::Temporary:
     {
         auto value = Expression(*e.m_Args[0], state);
         if (BorrowAborted())
@@ -406,27 +406,27 @@ auto BorrowChecker::BorrowPlaces(const Expr& point, const Type& referentType, co
 auto BorrowChecker::NarrowsLocal(const Expr& right, int id) -> bool
 {
     const Expr* view = &right;
-    if (view->m_Kind != Expr::Subslice || view->m_Type.m_Form != Type::Form::MutableReference)
+    if (view->m_Kind != Expr::Kind::Subslice || view->m_Type.m_Form != Type::Form::MutableReference)
     {
         return false;
     }
     do
     {
         const auto& base = *view->m_Args[0];
-        if (base.m_Kind != Expr::Dereference)
+        if (base.m_Kind != Expr::Kind::Dereference)
         {
             return false;
         }
         view = base.m_Args[0].Get();
-    } while (view->m_Kind == Expr::Subslice);
-    return view->m_Kind == Expr::Move && view->m_Args[0]->m_Kind == Expr::Name && view->m_Args[0]->m_Symbol == id;
+    } while (view->m_Kind == Expr::Kind::Subslice);
+    return view->m_Kind == Expr::Kind::Move && view->m_Args[0]->m_Kind == Expr::Kind::Name && view->m_Args[0]->m_Symbol == id;
 }
 
 auto BorrowChecker::Subslice(const Expr& e, State& state) -> Value
 {
     const Expr& base = *e.m_Args[0];
     const Expr* view =
-        base.m_Kind == Expr::Dereference && base.m_Args[0]->m_Type.Reference() ? base.m_Args[0].Get() : nullptr;
+        base.m_Kind == Expr::Kind::Dereference && base.m_Args[0]->m_Type.Reference() ? base.m_Args[0].Get() : nullptr;
     // A shared view is freely copyable and a consumed view (`(move m)`, a call
     // result) has no other user: the subview carries the operand's loans instead
     // of a new reborrow.
@@ -511,7 +511,7 @@ auto BorrowChecker::Subslice(const Expr& e, State& state) -> Value
 
 auto BorrowChecker::ScrutineeValue(const Expr& arg, State& state) -> Value
 {
-    if (arg.m_Kind != Expr::Name || arg.m_Type.m_Form != Type::Form::MutableReference)
+    if (arg.m_Kind != Expr::Kind::Name || arg.m_Type.m_Form != Type::Form::MutableReference)
     {
         return Expression(arg, state);
     }
@@ -663,10 +663,10 @@ void BorrowChecker::MoveField(const Expr& e, const Value& movedValue, State& sta
     const Expr* at = e.m_Args[0].Get();
     bool through = false;
     size_t hops = 0;
-    for (; at->m_Kind == Expr::Member || at->m_Kind == Expr::Dereference; at = at->m_Args[0].Get())
+    for (; at->m_Kind == Expr::Kind::Member || at->m_Kind == Expr::Kind::Dereference; at = at->m_Args[0].Get())
     {
         const auto& base = at->m_Args[0]->m_Type;
-        if (at->m_Kind == Expr::Dereference || base.Reference())
+        if (at->m_Kind == Expr::Kind::Dereference || base.Reference())
         {
             if (!base.Reference())
             {
@@ -682,7 +682,7 @@ void BorrowChecker::MoveField(const Expr& e, const Value& movedValue, State& sta
             }
             through = true;
             ++hops;
-            if (at->m_Kind == Expr::Dereference)
+            if (at->m_Kind == Expr::Kind::Dereference)
             {
                 continue;
             }
@@ -699,7 +699,7 @@ void BorrowChecker::MoveField(const Expr& e, const Value& movedValue, State& sta
             return;
         }
         const bool k_Destructuring =
-            at->m_Args[0]->m_Kind == Expr::Name && m_Destructured.contains(at->m_Args[0]->m_Symbol);
+            at->m_Args[0]->m_Kind == Expr::Kind::Name && m_Destructured.contains(at->m_Args[0]->m_Symbol);
         if (found->second->HasDestructor() && !k_Destructuring)
         {
             FailBorrow(m_Source, "E0206",
@@ -710,12 +710,12 @@ void BorrowChecker::MoveField(const Expr& e, const Value& movedValue, State& sta
         }
         path.push_back(at->m_FieldIndices[0]);
     }
-    if (at->m_Kind == Expr::Name && !at->m_LinkName.Empty())
+    if (at->m_Kind == Expr::Kind::Name && !at->m_LinkName.Empty())
     {
         FailBorrow(m_Source, "E0205", "a static is never moved out; borrow it with `&`", e.m_Span);
         return;
     }
-    if (at->m_Kind != Expr::Name)
+    if (at->m_Kind != Expr::Kind::Name)
     {
         FailBorrow(m_Source, "E0901", "partial moves of noncopyable places are not implemented", e.m_Span);
         return;
@@ -844,7 +844,7 @@ void BorrowChecker::MoveRestore(const Expr& e, const Expr& root, const Value& mo
 void BorrowChecker::MoveOut(const Expr& e, const Expr& root, size_t hops, const Projection& path, const Value& moved,
                             State& state)
 {
-    const bool k_Parameter = root.m_Kind == Expr::Name && root.m_LinkName.Empty() &&
+    const bool k_Parameter = root.m_Kind == Expr::Kind::Name && root.m_LinkName.Empty() &&
                              root.m_Type.m_Form == Type::Form::MutableReference &&
                              std::any_of(m_Function.m_Parameters.begin(), m_Function.m_Parameters.end(),
                                          [&](const auto& p)
@@ -980,14 +980,14 @@ void BorrowChecker::LeavingArm(const Stmt& body, State& branch)
         {
             continue;
         }
-        if (st->m_Kind != Stmt::Return)
+        if (st->m_Kind != Stmt::Kind::Return)
         {
             Simple(*st, branch, k_Outer);
             if (BorrowAborted())
             {
                 return;
             }
-            if (st->m_Kind == Stmt::Expression && st->m_Expr && st->m_Expr->m_Kind == Expr::Call &&
+            if (st->m_Kind == Stmt::Kind::Expression && st->m_Expr && st->m_Expr->m_Kind == Expr::Kind::Call &&
                 st->m_Expr->m_Terminates)
             {
                 branch.SetReachable(false);
@@ -1062,11 +1062,11 @@ auto BorrowChecker::SamePlace(const Expr& a, const Expr& b) -> bool
     }
     switch (a.m_Kind)
     {
-    case Expr::Name:
+    case Expr::Kind::Name:
         return a.m_Symbol >= 0 && a.m_Symbol == b.m_Symbol && a.m_LinkName.Empty() && b.m_LinkName.Empty();
-    case Expr::Member:
+    case Expr::Kind::Member:
         return a.m_FieldIndices == b.m_FieldIndices && SamePlace(*a.m_Args[0], *b.m_Args[0]);
-    case Expr::Dereference:
+    case Expr::Kind::Dereference:
         return SamePlace(*a.m_Args[0], *b.m_Args[0]);
     default:
         return false;

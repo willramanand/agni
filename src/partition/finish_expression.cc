@@ -53,11 +53,11 @@ E Instantiator::FinishClone(const Expr& e, E c) {
   c->m_Count = e.m_Count;
   c->m_Type = Substitute(e.m_Type);
   c->m_CastType = Substitute(e.m_CastType);
-  if (e.m_Kind == Expr::ArrayRepeat && e.m_Count && !c->m_Type.m_LengthExpr &&
+  if (e.m_Kind == Expr::Kind::ArrayRepeat && e.m_Count && !c->m_Type.m_LengthExpr &&
       c->m_Type.m_Form == Type::Form::Array && c->m_Type.m_Length != Type::k_Unsized) {
     AstArenaPauseGuard pause;
     auto count_expr = MakeExpr();
-    count_expr->m_Kind = Expr::Integer;
+    count_expr->m_Kind = Expr::Kind::Integer;
     count_expr->m_Span = e.m_Count->m_Span;
     count_expr->m_Text = std::to_string(c->m_Type.m_Length);
     count_expr->m_Type = Type{"usize"};
@@ -66,7 +66,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
   }
   // D1092: an ordinary generic T can conceal a frame or a holder that
   // needs its drop glue. Recheck both no-drop sinks after substitution.
-  if (e.m_Kind == Expr::PointerMethod && e.m_Text == "forget" &&
+  if (e.m_Kind == Expr::Kind::PointerMethod && e.m_Text == "forget" &&
       c->m_Args.size() == 1 && c->m_Args[0]->m_Type.ContainsReleasedLinear()) {
     Fail(current_unit_, "E0102",
          "memory::forget cannot end a value whose cleanup may release a Linear "
@@ -76,7 +76,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
   }
   // The checker saw `T*`, not `void*`: an instance with T = void must not reach
   // the GEP.
-  if (e.m_Kind == Expr::PointerMethod && PointerArithmeticMethod(e.m_Text) &&
+  if (e.m_Kind == Expr::Kind::PointerMethod && PointerArithmeticMethod(e.m_Text) &&
       c->m_Args[0]->m_Type.Pointer() && *c->m_Args[0]->m_Type.m_Element == Type{"void"}) {
     Fail(current_unit_, "E0102",
          "pointer arithmetic needs a sized pointee; this generic instance "
@@ -90,7 +90,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
   }
   // D665: the checker saw `T`, not a borrow; T = &U (or a view) would copy a
   // loan out of raw memory with no lifetime.
-  if (e.m_Kind == Expr::PointerMethod && PointerReadMethod(e.m_Text) &&
+  if (e.m_Kind == Expr::Kind::PointerMethod && PointerReadMethod(e.m_Text) &&
       c->m_Args[0]->m_Type.Pointer() && StoresBorrow(*c->m_Args[0]->m_Type.m_Element)) {
     Fail(current_unit_, "E0102",
          "'" + e.m_Text + "' copies `" +
@@ -103,7 +103,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
   }
   // RF1.d (D1027): a generic-side transmute / bitcast, sized now that T is
   // concrete.
-  if (e.m_Kind == Expr::PointerMethod &&
+  if (e.m_Kind == Expr::Kind::PointerMethod &&
       (e.m_Text == "transmute" || e.m_Text == "bitcast") && c->m_Args.size() == 1 &&
       (TypeMentionsAnyParameter(e.m_Args[0]->m_Type) ||
        TypeMentionsAnyParameter(e.m_Type))) {
@@ -134,8 +134,8 @@ E Instantiator::FinishClone(const Expr& e, E c) {
   c->m_Autoref = e.m_Autoref;
   c->m_Constant = e.m_Constant;
   c->m_FloatingConstant = e.m_FloatingConstant;
-  c->m_Symbol = e.m_Kind == Expr::Temporary ? DeclareRemappedSymbol(e.m_Symbol)
-              : e.m_Kind == Expr::Name    ? RemapSymbol(e.m_Symbol)
+  c->m_Symbol = e.m_Kind == Expr::Kind::Temporary ? DeclareRemappedSymbol(e.m_Symbol)
+              : e.m_Kind == Expr::Kind::Name    ? RemapSymbol(e.m_Symbol)
                                         : e.m_Symbol;
   c->m_Parenthesized = e.m_Parenthesized;
   c->m_Literal = e.m_Literal;
@@ -177,13 +177,13 @@ E Instantiator::FinishClone(const Expr& e, E c) {
   c->m_FieldNames = e.m_FieldNames;
   c->m_FieldIndices = e.m_FieldIndices;
   c->m_DynSlotCalls = e.m_DynSlotCalls;
-  if (e.m_Kind == Expr::Cast && e.m_DynInterface) {
+  if (e.m_Kind == Expr::Kind::Cast && e.m_DynInterface) {
     DynVtable(*c);
   }
-  if (e.m_Kind == Expr::Name && e.m_BoundInterface) {
+  if (e.m_Kind == Expr::Kind::Name && e.m_BoundInterface) {
     AssociatedConstant(*c);
   }
-  if (e.m_Kind == Expr::Name && e.m_Symbol == -1 &&
+  if (e.m_Kind == Expr::Kind::Name && e.m_Symbol == -1 &&
       e.m_DynSlot != Expr::k_FnPointerSlot && !e.m_BoundInterface &&
       e.m_LinkName.Empty() && generic_ && arguments_) {
     for (size_t i = 0; i < generic_->m_Generics.size() && i < arguments_->size();
@@ -195,13 +195,13 @@ E Instantiator::FinishClone(const Expr& e, E c) {
         c->m_Constant = value;
         c->m_Literal = Expr::Literal::Number;
         if (value >= 0) {
-          c->m_Kind = Expr::Integer;
+          c->m_Kind = Expr::Kind::Integer;
           c->m_Text = const_argument_text(value);
         } else {
-          c->m_Kind = Expr::Unary;
+          c->m_Kind = Expr::Kind::Unary;
           c->m_Text = "-";
           auto pos = MakeExpr();
-          pos->m_Kind = Expr::Integer;
+          pos->m_Kind = Expr::Kind::Integer;
           pos->m_Span = e.m_Span;
           pos->m_Text = const_argument_text(-value);
           pos->m_Type = c->m_Type;
@@ -215,7 +215,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
   }
   // d4 slice 4 (D756): `own Fn(..)` of a generic fn's closure fills its vtable
   // here too.
-  if (e.m_Kind == Expr::Cast && e.m_LinkName.Empty() &&
+  if (e.m_Kind == Expr::Kind::Cast && e.m_LinkName.Empty() &&
       (c->m_Type.InterfaceReference() || c->m_Type.OwnedClosure()) &&
       c->m_Type.m_Element->FnInterface()) {
     return FnVtable(std::move(c));
@@ -235,7 +235,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
       c->m_Args[0]->m_Type.m_Element->m_Element &&
       c->m_Args[0]->m_Type.m_Element->m_Element->m_Form == Type::Form::Named) {
     auto dereference = MakeExpr();
-    dereference->m_Kind = Expr::Dereference;
+    dereference->m_Kind = Expr::Kind::Dereference;
     dereference->m_Span = c->m_Args[0]->m_Span;
     dereference->m_Type = *c->m_Args[0]->m_Type.m_Element;
     dereference->m_IsPlace = true;
@@ -244,19 +244,19 @@ E Instantiator::FinishClone(const Expr& e, E c) {
     // pointee as &T, the receiver required by this shared-only bound.
     if (dereference->m_Type.m_Form == Type::Form::MutableReference) {
       auto pointee = MakeExpr();
-      pointee->m_Kind = Expr::Dereference;
+      pointee->m_Kind = Expr::Kind::Dereference;
       pointee->m_Span = dereference->m_Span;
       pointee->m_Type = *dereference->m_Type.m_Element;
       pointee->m_IsPlace = true;
       // Fold *(&place) before borrowing so the loan follows the original place.
       auto& receiver = dereference->m_Args[0];
-      if (receiver->m_Kind == Expr::Borrow) {
+      if (receiver->m_Kind == Expr::Kind::Borrow) {
         pointee->m_Args.push_back(OperandValue(std::move(receiver)));
       } else {
         pointee->m_Args.push_back(std::move(dereference));
       }
       auto shared = MakeExpr();
-      shared->m_Kind = Expr::Borrow;
+      shared->m_Kind = Expr::Kind::Borrow;
       shared->m_Span = pointee->m_Span;
       shared->m_Text = "&";
       shared->m_Type = Type::Compose(Type::Form::SharedReference, pointee->m_Type);
@@ -272,7 +272,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
     for (const auto& argument : e.m_InstanceCall->m_Args) {
       call->m_Args.push_back(Substitute(argument));
     }
-    if (!in_unsafe_block_ && e.m_Kind == Expr::Call && c->m_Args.size() > 1 &&
+    if (!in_unsafe_block_ && e.m_Kind == Expr::Kind::Call && c->m_Args.size() > 1 &&
         !call->m_Generic->m_Parameters.empty() &&
         call->m_Generic->m_Parameters[0].m_Name == "self") {
       const Type* base = &c->m_Args[0]->m_Type;
@@ -313,7 +313,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
     c->m_LinkName = InstanceLinkName(call->m_Generic->m_LinkName, call->m_Args);
     c->m_InstanceCall = call;
     QueueCallee(call, e.m_Span);
-  } else if (e.m_LinkName.StartsWith("crux_bound$") && e.m_Kind == Expr::Call &&
+  } else if (e.m_LinkName.StartsWith("crux_bound$") && e.m_Kind == Expr::Kind::Call &&
              e.m_CastType->m_Form == Type::Form::Parameter) {
     // R4-1 (D946): `T.name(..)` names its Self type (cast_type) instead of a
     // receiver: the instance's T picks the concrete fn, a direct call (no
@@ -344,7 +344,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
   } else if (e.m_LinkName.StartsWith("crux_bound$") && !c->m_Args.empty()) {
     c->m_LinkName = ConcreteMethod(e, c->m_Args[0]->m_Type);
     NoteCallee(c->m_LinkName);
-  } else if (e.m_Kind == Expr::Await && e.m_LinkName.Empty() && !e.m_InstanceCall &&
+  } else if (e.m_Kind == Expr::Kind::Await && e.m_LinkName.Empty() && !e.m_InstanceCall &&
              !c->m_Args.empty()) {
     const Type& op_type = c->m_Args[0]->m_Type;
     if (const Structure* s = op_type.m_Form == Type::Form::Named
@@ -379,7 +379,7 @@ E Instantiator::FinishClone(const Expr& e, E c) {
         }
       }
     }
-  } else if (e.m_Kind == Expr::Call || e.m_Kind == Expr::MethodCall) {
+  } else if (e.m_Kind == Expr::Kind::Call || e.m_Kind == Expr::Kind::MethodCall) {
     NoteCallee(e.m_LinkName);
   }
   return c;

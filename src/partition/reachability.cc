@@ -303,10 +303,10 @@ std::expected<Reachability, ReachabilityError> ComputeReachability(
     if (e.m_InstanceCall && !e.m_InstanceCall->m_Generic->m_Builtin) {
       queue_instance(e.m_InstanceCall, e.m_Span, active_unit);
     }
-    if (!e.m_LinkName.Empty() && e.m_Kind != Expr::Cast) {
+    if (!e.m_LinkName.Empty() && e.m_Kind != Expr::Kind::Cast) {
       mark_link_name(e.m_LinkName);
     }
-    if (e.m_Kind == Expr::Cast &&
+    if (e.m_Kind == Expr::Kind::Cast &&
         (e.m_DynInterface || e.m_Type.InterfaceReference() ||
          e.m_Type.OwnedClosure())) {
       for (const auto& slot : e.m_FieldNames) {

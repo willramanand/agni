@@ -30,7 +30,7 @@ struct Unit
     std::vector<const Module*> m_ImplicitImportUses;
     struct ImportedSymbol
     {
-        enum Kind
+        enum class Kind
         {
             Structure,
             Enumeration,
@@ -39,7 +39,8 @@ struct Unit
             Alias,
             Interface,
             Static
-        } m_Kind;
+        };
+        Kind m_Kind{};
         size_t m_Unit; // the defining unit, also through `pub import` re-exports
                        // (R5.3d)
         std::string m_Name;

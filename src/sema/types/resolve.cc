@@ -83,7 +83,7 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
       }
       if (resolved.m_Name == "void") {
         VoidResultUse::Fail(program, src, span,
-                            ValueRequirement::FunctionParameter);
+                            ValueRequirement::Kind::FunctionParameter);
         return Type{};
       }
       params.push_back(std::move(resolved));
@@ -223,7 +223,7 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
         }
         if (part.m_Name == "void") {
           VoidResultUse::Fail(program, src, span,
-                              ValueRequirement::TupleElement);
+                              ValueRequirement::Kind::TupleElement);
           return Type{};
         }
         resolved.push_back(std::move(part));
@@ -242,7 +242,7 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
     }
     if (error.m_Name == "void") {
       VoidResultUse::Fail(program, src, span,
-                          ValueRequirement::ResultError);
+                          ValueRequirement::Kind::ResultError);
       return Type{};
     }
     auto result = Type::Result(std::move(value), std::move(error));
@@ -255,7 +255,7 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
     }
     if (element.m_Name == "void") {
       VoidResultUse::Fail(program, src, span,
-                          ValueRequirement::ArrayElement);
+                          ValueRequirement::Kind::ArrayElement);
       return Type{};
     }
     // PF1.b (D1036): arrays and slices of borrowed elements (`StringView[N]`,
@@ -280,7 +280,7 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
     }
     if (element.m_Name == "void") {
       VoidResultUse::Fail(program, src, span,
-                          ValueRequirement::OptionalPayload);
+                          ValueRequirement::Kind::OptionalPayload);
       return Type{};
     }
     return Type::Compose(Type::Form::Optional, std::move(element));
@@ -351,7 +351,7 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
     }
     if (element.m_Name == "void") {
       VoidResultUse::Fail(program, src, span,
-                          ValueRequirement::ReferencePayload);
+                          ValueRequirement::Kind::ReferencePayload);
       return Type{};
     }
     // R4b b7 (D745) + DF.3b slice 3 (D765, spec 6): a reference to any
@@ -408,7 +408,7 @@ Type ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
     }
     if (element.m_Name == "void") {
       VoidResultUse::Fail(program, src, span,
-                          ValueRequirement::OwnerPayload);
+                          ValueRequirement::Kind::OwnerPayload);
       return Type{};
     }
     return Type::Compose(Type::Form::Owner, std::move(element));

@@ -199,11 +199,11 @@ void BorrowChecker::DropCarried(const LoanSet& carried, const State& state, std:
 
 auto BorrowChecker::DiagnosticPlace(const Expr* named, Span span) const -> std::string
 {
-    if (named && named->m_Kind == Expr::Borrow && !named->m_Args.empty())
+    if (named && named->m_Kind == Expr::Kind::Borrow && !named->m_Args.empty())
     {
         named = named->m_Args.front().Get();
     }
-    if (named && named->m_Kind == Expr::Name && ValidIdentifier(named->m_Text))
+    if (named && named->m_Kind == Expr::Kind::Name && ValidIdentifier(named->m_Text))
     {
         return named->m_Text;
     }
@@ -283,12 +283,12 @@ auto BorrowChecker::DeferredReceiver(const State& state, int id, const Loan& loa
     }
     for (const auto& action : state.Deferred())
     {
-        if (!action.m_Site || action.m_Site->m_Kind != Stmt::Defer || !action.m_Site->m_Expr)
+        if (!action.m_Site || action.m_Site->m_Kind != Stmt::Kind::Defer || !action.m_Site->m_Expr)
         {
             continue;
         }
         const auto& call = *action.m_Site->m_Expr;
-        if (call.m_Kind != Expr::Call || call.m_DynSlot != -1 || call.m_Args.empty())
+        if (call.m_Kind != Expr::Kind::Call || call.m_DynSlot != -1 || call.m_Args.empty())
         {
             continue;
         }
@@ -599,8 +599,8 @@ auto BorrowChecker::Borrow(const Expr& point, const Access& place, bool mut, Sta
         // shared id adds no permission (it is already in r's permits). Keep the
         // normal access check, ancestor permits and liveness below. Exclusive
         // loans and referents carrying other borrows still need distinct origins.
-        const bool k_SharedReborrow = !mut && point.m_Kind == Expr::Borrow &&
-                                      point.m_Args[0]->m_Kind == Expr::Dereference &&
+        const bool k_SharedReborrow = !mut && point.m_Kind == Expr::Kind::Borrow &&
+                                      point.m_Args[0]->m_Kind == Expr::Kind::Dereference &&
                                       point.m_Args[0]->m_Args[0]->m_Type.m_Form == Type::Form::SharedReference &&
                                       !point.m_Args[0]->m_Type.ContainsBorrow();
         if (!k_SharedReborrow)

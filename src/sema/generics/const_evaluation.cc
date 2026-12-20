@@ -27,7 +27,7 @@ const Function* const_callee_of(const Program& program, const Expr& call,
   const std::string& key = call.m_InstanceCall && call.m_InstanceCall->m_Generic
                                ? call.m_InstanceCall->m_Generic->m_LinkName
                                : call.m_LinkName.Str();
-  if (call.m_Kind != Expr::Call || key.empty()) {
+  if (call.m_Kind != Expr::Kind::Call || key.empty()) {
     return nullptr;
   }
   const auto found = program.m_ConstFunctions.find(key);

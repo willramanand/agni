@@ -74,7 +74,7 @@ const Function* ReadyConstFn(Program& program, Unit& unit,
 }
 E MakeLengthInt(Wide value, Span span) {
   auto out = MakeExpr();
-  out->m_Kind = Expr::Integer;
+  out->m_Kind = Expr::Kind::Integer;
   out->m_Span = span;
   out->m_Text = const_argument_text(value);
   out->m_Constant = value;
@@ -82,14 +82,14 @@ E MakeLengthInt(Wide value, Span span) {
 }
 E MakeLengthName(std::string name, Span span) {
   auto out = MakeExpr();
-  out->m_Kind = Expr::Name;
+  out->m_Kind = Expr::Kind::Name;
   out->m_Span = span;
   out->m_Text = std::move(name);
   return out;
 }
 E MakeLengthUnary(std::string op, E inner, Span span) {
   auto out = MakeExpr();
-  out->m_Kind = Expr::Unary;
+  out->m_Kind = Expr::Kind::Unary;
   out->m_Span = span;
   out->m_Text = std::move(op);
   out->m_Args.push_back(std::move(inner));
@@ -97,7 +97,7 @@ E MakeLengthUnary(std::string op, E inner, Span span) {
 }
 E MakeLengthBinary(std::string op, E lhs, E rhs, Span span) {
   auto out = MakeExpr();
-  out->m_Kind = Expr::Binary;
+  out->m_Kind = Expr::Kind::Binary;
   out->m_Span = span;
   out->m_Text = std::move(op);
   out->m_Args.push_back(std::move(lhs));
@@ -149,9 +149,9 @@ LengthFold SubstituteLengthNode(
     std::abort();
   };
   switch (e.m_Kind) {
-    case Expr::Integer:
+    case Expr::Kind::Integer:
       return {*e.m_Constant, nullptr};
-    case Expr::Name:
+    case Expr::Kind::Name:
       if (const Type* bound = lookup(e.m_Text)) {
         if (IsConstArgument(*bound)) {
           const Wide value = const_argument_value(*bound);
@@ -166,7 +166,7 @@ LengthFold SubstituteLengthNode(
         }
       }
       return {1, MakeLengthName(e.m_Text, e.m_Span)};
-    case Expr::Unary: {
+    case Expr::Kind::Unary: {
       LengthFold inner = SubstituteLengthNode(*e.m_Args[0], lookup, source);
       if (HasThreadBail()) {
         return {};
@@ -180,7 +180,7 @@ LengthFold SubstituteLengthNode(
       }
       return {0, nullptr};
     }
-    case Expr::Binary: {
+    case Expr::Kind::Binary: {
       LengthFold a = SubstituteLengthNode(*e.m_Args[0], lookup, source);
       if (HasThreadBail()) {
         return {};
@@ -356,7 +356,7 @@ LengthFold FoldLengthNode(Program& program, Unit& unit, const Expr& e,
   };
   const Wide limit = (Wide{1} << 64) - 1;
   switch (e.m_Kind) {
-    case Expr::Integer: {
+    case Expr::Kind::Integer: {
       if (e.m_Literal == Expr::Literal::Text ||
           e.m_Literal == Expr::Literal::Bytes ||
           e.m_Literal == Expr::Literal::CText ||
@@ -422,7 +422,7 @@ LengthFold FoldLengthNode(Program& program, Unit& unit, const Expr& e,
       }
       return {value, nullptr};
     }
-    case Expr::Name: {
+    case Expr::Kind::Name: {
       if (const auto* p = ConstParameter(program, e.m_Text)) {
         // D484: an instance's const argument; the template's own field check (a
         // parametric leaf) folds a placeholder 1 so `T[N]` checks its element
@@ -450,7 +450,7 @@ LengthFold FoldLengthNode(Program& program, Unit& unit, const Expr& e,
       }
       return {value, nullptr};
     }
-    case Expr::Unary:
+    case Expr::Kind::Unary:
       if (e.m_Text == "-") {
         const bool outer = std::exchange(fold_placeholder, false);
         LengthFold child = FoldLengthNode(program, unit, *e.m_Args[0], locals);
@@ -469,7 +469,7 @@ LengthFold FoldLengthNode(Program& program, Unit& unit, const Expr& e,
         return {0, nullptr};
       }
       break;
-    case Expr::Binary: {
+    case Expr::Kind::Binary: {
       const auto& op = e.m_Text;
       if (op != "+" && op != "-" && op != "*" && op != "/") {
         break;
@@ -499,7 +499,7 @@ LengthFold FoldLengthNode(Program& program, Unit& unit, const Expr& e,
       }
       return {EvalLengthBinary(a.value, b.value, op, invalid), nullptr};
     }
-    case Expr::Call:
+    case Expr::Kind::Call:
       if (const auto query = LayoutQueryName(program, unit, e)) {
         // D671: struct fields and signatures resolve in these phases, so no
         // layout yet.
@@ -631,7 +631,7 @@ LengthFold FoldLengthNode(Program& program, Unit& unit, const Expr& e,
         return {*outcome.value, nullptr};
       }
       [[fallthrough]];
-    case Expr::MethodCall:
+    case Expr::Kind::MethodCall:
       RecordThreadStop(
           source, "E0901",
           "array lengths call only a `const fn` whose body is checked "
@@ -726,13 +726,13 @@ std::string const_argument_text(Wide value) {
 }
 std::string canonical_length_text(const Expr& expr) {
   switch (expr.m_Kind) {
-    case Expr::Integer:
+    case Expr::Kind::Integer:
       return expr.m_Constant ? const_argument_text(*expr.m_Constant) : expr.m_Text;
-    case Expr::Name:
+    case Expr::Kind::Name:
       return expr.m_Text;
-    case Expr::Unary:
+    case Expr::Kind::Unary:
       return "(" + expr.m_Text + canonical_length_text(*expr.m_Args[0]) + ")";
-    case Expr::Binary:
+    case Expr::Kind::Binary:
       return "(" + canonical_length_text(*expr.m_Args[0]) + " " + expr.m_Text +
              " " + canonical_length_text(*expr.m_Args[1]) + ")";
     default:

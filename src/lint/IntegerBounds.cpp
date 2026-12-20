@@ -26,7 +26,7 @@ bool integer_fits(Wide value, int bits, bool is_signed) {
 }
 
 bool is_std_math_int_clamp(const Expr& expr) {
-  if ((expr.m_Kind != Expr::Call && expr.m_Kind != Expr::MethodCall) ||
+  if ((expr.m_Kind != Expr::Kind::Call && expr.m_Kind != Expr::Kind::MethodCall) ||
       !expr.m_Type.Integer() || expr.m_Args.size() != 3 || !expr.m_Args[0] ||
       !expr.m_Args[1] || !expr.m_Args[2]) {
     return false;
@@ -60,14 +60,14 @@ bool expr_is_nonneg(const Expr& expr, int depth) {
       *expr.m_Args[1]->m_Constant <= *expr.m_Args[2]->m_Constant) {
     return true;
   }
-  if (expr.m_Kind == Expr::Cast && expr.m_Args.size() == 1 && expr.m_Args[0]) {
+  if (expr.m_Kind == Expr::Kind::Cast && expr.m_Args.size() == 1 && expr.m_Args[0]) {
     const Type& inner = expr.m_Args[0]->m_Type;
     if (inner.Integer() && !inner.SignedInt() && expr.m_Type.Integer() &&
         expr.m_Type.Bits() > inner.Bits()) {
       return true;
     }
   }
-  if (expr.m_Kind == Expr::Binary && expr.m_Args.size() == 2 && expr.m_Args[0] &&
+  if (expr.m_Kind == Expr::Kind::Binary && expr.m_Args.size() == 2 && expr.m_Args[0] &&
       expr.m_Args[1]) {
     if (expr.m_Text == "&") {
       return (expr.m_Args[0]->m_Constant && *expr.m_Args[0]->m_Constant >= Wide{0}) ||
@@ -93,7 +93,7 @@ std::optional<Wide> unsigned_limit(const Expr& e, Wide cap, int depth) {
                ? std::optional<Wide>{*e.m_Constant}
                : std::nullopt;
   }
-  if (e.m_Kind != Expr::Binary || !e.m_LinkName.Empty() || e.m_Args.size() != 2) {
+  if (e.m_Kind != Expr::Kind::Binary || !e.m_LinkName.Empty() || e.m_Args.size() != 2) {
     return std::nullopt;
   }
   const auto& right = *e.m_Args[1];
@@ -127,12 +127,12 @@ bool expr_fits_integer(const Expr& expr, int dst_bits, bool dst_signed,
   if (expr.m_Constant) {
     return integer_fits(*expr.m_Constant, dst_bits, dst_signed);
   }
-  if (expr.m_Kind == Expr::Binary && (expr.m_Text == "+" || expr.m_Text == "*") &&
+  if (expr.m_Kind == Expr::Kind::Binary && (expr.m_Text == "+" || expr.m_Text == "*") &&
       unsigned_limit(expr, (Wide{1} << (dst_bits - (dst_signed ? 1 : 0))) - 1,
                      depth)) {
     return true;
   }
-  if (expr.m_Kind == Expr::Cast && expr.m_Args.size() == 1 && expr.m_Args[0]) {
+  if (expr.m_Kind == Expr::Kind::Cast && expr.m_Args.size() == 1 && expr.m_Args[0]) {
     const Type& inner = expr.m_Args[0]->m_Type;
     if (inner.Integer() && expr.m_Type.Integer() &&
         expr.m_Type.Bits() >= inner.Bits() &&
@@ -150,7 +150,7 @@ bool expr_fits_integer(const Expr& expr, int dst_bits, bool dst_signed,
       integer_fits(*expr.m_Args[2]->m_Constant, dst_bits, dst_signed)) {
     return true;
   }
-  if (expr.m_Kind == Expr::Binary && expr.m_Args.size() == 2 && expr.m_Args[0] &&
+  if (expr.m_Kind == Expr::Kind::Binary && expr.m_Args.size() == 2 && expr.m_Args[0] &&
       expr.m_Args[1]) {
     if (expr.m_Text == "&") {
       if ((expr.m_Args[0]->m_Constant && *expr.m_Args[0]->m_Constant >= Wide{0} &&
@@ -197,7 +197,7 @@ bool expr_fits_integer(const Expr& expr, int dst_bits, bool dst_signed,
 
 void IntegerInterval::narrow(const Expr& test, bool truth, int symbol,
                              int depth) {
-  if (depth >= 16 || test.m_Kind != Expr::Binary || test.m_Args.size() != 2) {
+  if (depth >= 16 || test.m_Kind != Expr::Kind::Binary || test.m_Args.size() != 2) {
     return;
   }
   const Expr* name = test.m_Args[0].Get();
@@ -212,7 +212,7 @@ void IntegerInterval::narrow(const Expr& test, bool truth, int symbol,
   if (reversed) {
     std::swap(name, limit);
   }
-  if (name->m_Kind != Expr::Name || name->m_Symbol != symbol || !limit->m_Constant ||
+  if (name->m_Kind != Expr::Kind::Name || name->m_Symbol != symbol || !limit->m_Constant ||
       !limit->m_Type.Integer() || !name->m_Type.Integer() ||
       !integer_fits(*limit->m_Constant, name->m_Type.Bits(),
                     name->m_Type.SignedInt())) {
@@ -239,19 +239,19 @@ bool plain_guard(const Expr* e, int depth) {
   }
   // A resolved scalar constant can carry a link name. Its checked value
   // is as precise as a literal. Still exclude overloaded operators.
-  if (e->m_Kind == Expr::Name && e->m_Constant) {
+  if (e->m_Kind == Expr::Kind::Name && e->m_Constant) {
     return e->m_Type.Integer();
   }
   if (!e->m_LinkName.Empty()) {
     return false;
   }
-  if (e->m_Kind == Expr::Name || e->m_Constant) {
+  if (e->m_Kind == Expr::Kind::Name || e->m_Constant) {
     return e->m_Type.Integer();
   }
-  if (e->m_Kind == Expr::Cast && e->m_Type.Integer() && e->m_Args.size() == 1) {
+  if (e->m_Kind == Expr::Kind::Cast && e->m_Type.Integer() && e->m_Args.size() == 1) {
     return plain_guard(e->m_Args.front().Get(), depth + 1);
   }
-  if (e->m_Kind != Expr::Binary || e->m_Args.size() != 2) {
+  if (e->m_Kind != Expr::Kind::Binary || e->m_Args.size() != 2) {
     return false;
   }
   const std::string_view op = e->m_Text;
@@ -266,7 +266,7 @@ bool plain_guard(const Expr* e, int depth) {
 }
 
 bool immutable_guard(const Expr& test) {
-  if (test.m_Kind == Expr::Name && !test.m_Constant) {
+  if (test.m_Kind == Expr::Kind::Name && !test.m_Constant) {
     return !test.m_MutablePlace && test.m_Symbol >= 0;
   }
   return test.m_Constant ||
@@ -281,21 +281,21 @@ bool RangeBounds::read(const Stmt& range) {
   const auto& loop = *range.m_Statements.back();
   const auto* test = loop.m_Condition.Get();
   // Inclusive ranges stop via a synthetic flag before the last increment.
-  if (test && test->m_Kind == Expr::Binary && test->m_Text == "&&" &&
+  if (test && test->m_Kind == Expr::Kind::Binary && test->m_Text == "&&" &&
       test->m_Args.size() == 2) {
     test = test->m_Args[1].Get();
   }
-  if (loop.m_Kind != Stmt::For || !loop.m_Body || loop.m_Body->m_Statements.empty() ||
-      !test || test->m_Kind != Expr::Binary ||
+  if (loop.m_Kind != Stmt::Kind::For || !loop.m_Body || loop.m_Body->m_Statements.empty() ||
+      !test || test->m_Kind != Expr::Kind::Binary ||
       (test->m_Text != "<" && test->m_Text != "<=") || test->m_Args.size() != 2 ||
-      test->m_Args[0]->m_Kind != Expr::Name || test->m_Args[1]->m_Kind != Expr::Name ||
+      test->m_Args[0]->m_Kind != Expr::Kind::Name || test->m_Args[1]->m_Kind != Expr::Kind::Name ||
       !test->m_LinkName.Empty()) {
     return false;
   }
   const auto& binding = *loop.m_Body->m_Statements.front();
-  if (binding.m_Kind != Stmt::Binding || binding.m_MutableBinding ||
+  if (binding.m_Kind != Stmt::Kind::Binding || binding.m_MutableBinding ||
       binding.m_Symbol < 0 || !binding.m_Type.Integer() || !binding.m_Expr ||
-      binding.m_Expr->m_Kind != Expr::Name ||
+      binding.m_Expr->m_Kind != Expr::Kind::Name ||
       binding.m_Expr->m_Symbol != test->m_Args[0]->m_Symbol) {
     return false;
   }
@@ -303,7 +303,7 @@ bool RangeBounds::read(const Stmt& range) {
   inclusive = test->m_Text == "<=";
   for (size_t i = 0; i < 2; ++i) {
     const auto& bound = *range.m_Statements[i];
-    if (bound.m_Kind != Stmt::Binding || !bound.m_Expr || !bound.m_Expr->m_Constant ||
+    if (bound.m_Kind != Stmt::Kind::Binding || !bound.m_Expr || !bound.m_Expr->m_Constant ||
         bound.m_Type != binding.m_Type || !bound.m_Expr->m_Type.Integer()) {
       continue;
     }
@@ -321,7 +321,7 @@ void IntegerGuards::add(const Expr& condition, bool truth) {
   // or taking a disjunction provides no interval refinement. In particular,
   // failed equality tests in a dispatch chain must not crowd out inner bounds.
   const std::string_view op = condition.m_Text;
-  if (condition.m_Kind != Expr::Binary || op == (truth ? "!=" : "==") ||
+  if (condition.m_Kind != Expr::Kind::Binary || op == (truth ? "!=" : "==") ||
       op == (truth ? "||" : "&&")) {
     return;
   }
@@ -341,7 +341,7 @@ void IntegerGuards::invalidate_writable() {
 }
 
 bool IntegerGuards::fits(const Expr& value, const Type& dst) const {
-  if ((!ranges && size == 0) || value.m_Kind != Expr::Name || value.m_Symbol < 0 ||
+  if ((!ranges && size == 0) || value.m_Kind != Expr::Kind::Name || value.m_Symbol < 0 ||
       !value.m_Type.Integer() || !dst.Integer()) {
     return false;
   }

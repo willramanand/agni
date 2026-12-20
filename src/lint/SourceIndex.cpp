@@ -33,9 +33,9 @@ size_t index_interpolation(Source& source, SourceIndex& index, size_t start) {
   for (const auto& hole : holes) {
     for (const auto& token :
          LexInterpolationHole(source, hole.m_Open + 1, hole.m_Split)) {
-      if (token.m_Kind == Token::Word) {
+      if (token.m_Kind == Token::Kind::Word) {
         index.code_words[text_of(source, token.m_Span)].push_back(token.m_Span);
-      } else if (token.m_Kind == Token::Text && token.m_Text.starts_with('$')) {
+      } else if (token.m_Kind == Token::Kind::Text && token.m_Text.starts_with('$')) {
         index_interpolation(source, index, token.m_Span.m_Start);
       }
     }

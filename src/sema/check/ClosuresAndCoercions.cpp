@@ -62,7 +62,7 @@ void Checker::refuse_packed_borrow(const Expr& place, const std::string& what) {
         return;
     }
     const std::string name =
-        place.m_Kind == Expr::Member ? "field '" + place.m_Text + "'" : "place";
+        place.m_Kind == Expr::Kind::Member ? "field '" + place.m_Text + "'" : "place";
     const uint64_t align = natural_alignment(place.m_Type);
     if (aborted()) {
         return;
@@ -95,7 +95,7 @@ void Checker::receiver(E& e, const Type& expected) {
         }
         if (!e->m_IsPlace) {
             auto temporary = make_expr();
-            temporary->m_Kind = Expr::Temporary;
+            temporary->m_Kind = Expr::Kind::Temporary;
             temporary->m_Span = e->m_Span;
             temporary->m_Type = e->m_Type;
             temporary->m_Symbol = symbols_.FreshId(temporary->m_Span);
@@ -107,7 +107,7 @@ void Checker::receiver(E& e, const Type& expected) {
             e = std::move(temporary);
         }
         auto borrow = make_expr();
-        borrow->m_Kind = Expr::Borrow;
+        borrow->m_Kind = Expr::Kind::Borrow;
         borrow->m_Autoref = true;
         borrow->m_Text = expected.m_Form == Type::Form::MutableReference ? "&mut" : "&";
         borrow->m_Span = e->m_Span;
@@ -161,7 +161,7 @@ void Checker::receiver(E& e, const Type& expected) {
     }
     if (!e->m_IsPlace) {
         auto temporary = make_expr();
-        temporary->m_Kind = Expr::Temporary;
+        temporary->m_Kind = Expr::Kind::Temporary;
         temporary->m_Span = e->m_Span;
         temporary->m_Type = e->m_Type;
         temporary->m_Symbol = symbols_.FreshId(temporary->m_Span);
@@ -188,7 +188,7 @@ void Checker::receiver(E& e, const Type& expected) {
         return;
     }
     auto borrow = make_expr();
-    borrow->m_Kind = Expr::Borrow;
+    borrow->m_Kind = Expr::Kind::Borrow;
     borrow->m_Autoref = true;
     borrow->m_Type = auto_view ? Type::Compose(expected.m_Form, e->m_Type) : expected;
     borrow->m_Span = e->m_Span;
@@ -220,7 +220,7 @@ Function* Checker::named_function_value(const std::string& name, Span span) {
     if (name.find('.') == std::string::npos) {
         if (!functions.contains(name)) {
             const auto* symbol = FindImportedSymbol(unit, name);
-            if (!symbol || symbol->m_Kind != Unit::ImportedSymbol::Function) {
+            if (!symbol || symbol->m_Kind != Unit::ImportedSymbol::Kind::Function) {
                 return nullptr;
             }
         }
@@ -375,7 +375,7 @@ void Checker::check_closure_bound_call(E& e, const Type& sig, bool lending) {
     e->m_MovesOpaqueInputs =
         e->m_Type.BorrowParameter() && !e->m_Type.Copyable() && !sig.m_Params->empty() &&
         std::all_of(e->m_Args.begin() + 1, e->m_Args.end(), [&](const auto& arg) {
-            return arg->m_Kind == Expr::Move && arg->m_Type == e->m_Type;
+            return arg->m_Kind == Expr::Kind::Move && arg->m_Type == e->m_Type;
         });
     bool exclusive = false;
     std::vector<size_t> more;
@@ -409,7 +409,7 @@ void Checker::check_closure_bound_call(E& e, const Type& sig, bool lending) {
         if (e->m_BorrowSource && *e->m_BorrowSource < e->m_Args.size() &&
             e->m_Args[*e->m_BorrowSource]) {
             const auto& bs_arg = *e->m_Args[*e->m_BorrowSource];
-            if (bs_arg.m_Kind == Expr::Name) {
+            if (bs_arg.m_Kind == Expr::Kind::Name) {
                 place = bs_arg.m_Text;
             }
             contract_span = bs_arg.m_Span;
@@ -431,7 +431,7 @@ void Checker::check_closure_bound_call(E& e, const Type& sig, bool lending) {
 // = the callee). False for every other call. `callee_checked`: args[0] is checked already
 // (CI.3: the Member a `v.f(x)` call through a fn-pointer field made).
 bool Checker::fn_pointer_call(E& e, bool callee_checked) {
-    if (e->m_Kind != Expr::Call) {
+    if (e->m_Kind != Expr::Kind::Call) {
         return false;
     }
     if (!e->m_Text.empty()) {
@@ -439,7 +439,7 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
             return false;
         }
         auto callee = make_expr();
-        callee->m_Kind = Expr::Name;
+        callee->m_Kind = Expr::Kind::Name;
         callee->m_Text = e->m_Text;
         callee->m_Span = {e->m_Span.m_Start, e->m_Span.m_Start + e->m_Text.size()};
         e->m_Args.insert(e->m_Args.begin(), std::move(callee));
@@ -484,7 +484,7 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
                 break;
             }
             auto dereference = make_expr();
-            dereference->m_Kind = Expr::Dereference;
+            dereference->m_Kind = Expr::Kind::Dereference;
             dereference->m_Span = e->m_Args[0]->m_Span;
             dereference->m_Type = elem;
             dereference->m_IsPlace = true;
@@ -524,20 +524,20 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
     // for FnMut) as the callee; each instance turns it into a direct call of the closure
     // type's fn (or a call through a `fn(A): R` argument), see Instantiator::clone.
     if (const auto* bound = fn_bounded(pointer)) {
-        if (e->m_Args[0]->m_Kind != Expr::Name && !e->m_Args[0]->m_IsPlace) {
+        if (e->m_Args[0]->m_Kind != Expr::Kind::Name && !e->m_Args[0]->m_IsPlace) {
             fail_nonthrowing(s, "E0901",
                              "calling a closure parameter needs its name (`f(x)`); bind it first",
                              e->m_Args[0]->m_Span);
             return false;
         }
         const auto& sig = *bound->m_FnSignature;
-        if (e->m_Args[0]->m_Kind != Expr::Name) {
+        if (e->m_Args[0]->m_Kind != Expr::Kind::Name) {
             // d4 slice 4 (D756): a captured `f` (`$env.f` / `*$env.f` inside a closure):
             // wrap the checked place as the Name path's Borrow / Move comes out.
             auto view = make_expr();
             view->m_Span = e->m_Args[0]->m_Span;
             if (bound->m_FnBoundOnce) {
-                view->m_Kind = Expr::Move;
+                view->m_Kind = Expr::Kind::Move;
                 view->m_Text = "move";
                 view->m_Type = pointer;
                 record_partial_move(*e->m_Args[0]);
@@ -545,7 +545,7 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
                     return false;
                 }
             } else {
-                view->m_Kind = Expr::Borrow;
+                view->m_Kind = Expr::Kind::Borrow;
                 view->m_Text = bound->m_FnBoundMutable ? "&mut" : "&";
                 if (bound->m_FnBoundMutable && !e->m_Args[0]->m_MutablePlace) {
                     fail_nonthrowing(s, "E0104", "an exclusive borrow requires a mutable place",
@@ -572,14 +572,14 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
                              e->m_Span);
             return false;
         }
-        if (e->m_Args[0]->m_Kind == Expr::Name) {
+        if (e->m_Args[0]->m_Kind == Expr::Kind::Name) {
             auto name = make_expr();
-            name->m_Kind = Expr::Name;
+            name->m_Kind = Expr::Kind::Name;
             name->m_Text = e->m_Args[0]->m_Text;
             name->m_Span = e->m_Args[0]->m_Span;
             auto borrow = make_expr();
             // d4 slice 2 (D752): an FnOnce-bounded `f` is passed by value (`move f`).
-            borrow->m_Kind = bound->m_FnBoundOnce ? Expr::Move : Expr::Borrow;
+            borrow->m_Kind = bound->m_FnBoundOnce ? Expr::Kind::Move : Expr::Kind::Borrow;
             borrow->m_Text = bound->m_FnBoundOnce      ? "move"
                            : bound->m_FnBoundMutable ? "&mut"
                                                      : "&";
@@ -600,7 +600,7 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
         found != program.m_Structures->end() && found->second->m_Closure) {
         auto borrow = make_expr();
         // d4 (D751): an FnOnce closure is passed by value: the call consumes it.
-        borrow->m_Kind = found->second->m_ClosureOnce ? Expr::Move : Expr::Borrow;
+        borrow->m_Kind = found->second->m_ClosureOnce ? Expr::Kind::Move : Expr::Kind::Borrow;
         borrow->m_Text = found->second->m_ClosureOnce      ? "move"
                        : found->second->m_ClosureMutable ? "&mut"
                                                         : "&";
@@ -642,19 +642,19 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
                              e->m_Args[0]->m_Span);
             return false;
         }
-        if (pointer.m_Form == Type::Form::MutableReference && e->m_Args[0]->m_Kind != Expr::Name &&
+        if (pointer.m_Form == Type::Form::MutableReference && e->m_Args[0]->m_Kind != Expr::Kind::Name &&
             e->m_Args[0]->m_IsPlace) {
             // d4 slice 4 (D756): a captured `f: &mut F` (`$env.f`) reborrows as
             // `&mut *$env.f`, so the env keeps it for the next call.
             auto dereference = make_expr();
-            dereference->m_Kind = Expr::Dereference;
+            dereference->m_Kind = Expr::Kind::Dereference;
             dereference->m_Span = e->m_Args[0]->m_Span;
             dereference->m_Type = *pointer.m_Element;
             dereference->m_IsPlace = true;
             dereference->m_MutablePlace = true;
             dereference->m_Args.push_back(std::move(e->m_Args[0]));
             auto borrow = make_expr();
-            borrow->m_Kind = Expr::Borrow;
+            borrow->m_Kind = Expr::Kind::Borrow;
             borrow->m_Text = "&mut";
             borrow->m_Span = dereference->m_Span;
             borrow->m_Type = pointer;
@@ -691,7 +691,7 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
         auto view = make_expr();
         view->m_Span = e->m_Args[0]->m_Span;
         if (sig.FnInterfaceOnce()) {
-            view->m_Kind = Expr::Move;
+            view->m_Kind = Expr::Kind::Move;
             view->m_Text = "move";
             view->m_Type = pointer;
             record_partial_move(*e->m_Args[0]);
@@ -699,7 +699,7 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
                 return false;
             }
         } else {
-            view->m_Kind = Expr::Borrow;
+            view->m_Kind = Expr::Kind::Borrow;
             view->m_Text = sig.FnInterfaceMutable() ? "&mut" : "&";
             if (sig.FnInterfaceMutable() && !e->m_Args[0]->m_MutablePlace) {
                 fail_nonthrowing(s, "E0104", "an exclusive borrow requires a mutable place",
@@ -713,7 +713,7 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
         view->m_Args.push_back(std::move(e->m_Args[0]));
         if (!sig.FnInterfaceOnce()) {
             auto cast = make_expr();
-            cast->m_Kind = Expr::Cast;
+            cast->m_Kind = Expr::Kind::Cast;
             cast->m_Type = Type::Compose(sig.FnInterfaceMutable() ? Type::Form::MutableReference
                                                                   : Type::Form::SharedReference,
                                        sig);
@@ -763,9 +763,9 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
                              e->m_Args[0]->m_Span);
             return false;
         }
-        if (sig.FnInterfaceOnce() && e->m_Args[0]->m_IsPlace && e->m_Args[0]->m_Kind != Expr::Move) {
+        if (sig.FnInterfaceOnce() && e->m_Args[0]->m_IsPlace && e->m_Args[0]->m_Kind != Expr::Kind::Move) {
             auto view = make_expr();
-            view->m_Kind = Expr::Move;
+            view->m_Kind = Expr::Kind::Move;
             view->m_Text = "move";
             view->m_Type = pointer;
             view->m_Span = e->m_Args[0]->m_Span;
@@ -803,7 +803,7 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
     }
     if (!pointer.FnPointer()) {
         fail_nonthrowing(s, "E0102",
-                         e->m_Args[0]->m_Kind == Expr::Name
+                         e->m_Args[0]->m_Kind == Expr::Kind::Name
                              ? "binding '" + e->m_Args[0]->m_Text + "' is not callable"
                              : "a value of type " + display(pointer) +
                                    " is not callable (only fn pointers are)",
@@ -860,7 +860,7 @@ bool Checker::fn_pointer_call(E& e, bool callee_checked) {
 // H9.1a (spec 14 C variadic imports, D-C66): an argument in a `...` slot must already have a
 // C default-promoted type; Agni never promotes implicitly (E0870 names the explicit fix).
 void Checker::variadic_argument(E& arg) {
-    if (arg->m_Kind == Expr::Null) {
+    if (arg->m_Kind == Expr::Kind::Null) {
         fail_nonthrowing(
             s, "E0870",
             "untyped `null` cannot be a C variadic argument (its type is unknown); pass a "
@@ -868,7 +868,7 @@ void Checker::variadic_argument(E& arg) {
             arg->m_Span);
         return;
     }
-    const bool literal = arg->m_Kind == Expr::Integer && arg->m_Literal == Expr::Literal::Number;
+    const bool literal = arg->m_Kind == Expr::Kind::Integer && arg->m_Literal == Expr::Literal::Number;
     if (literal) {
         // An integer literal types to `c_int` there; a larger one needs its C type.
         expression(arg, Type{"u64"});
@@ -1028,7 +1028,7 @@ Binding Checker::lookup(const std::string& name, Span span) {
         }
     }
     if (const auto* symbol = FindImportedSymbol(unit, name);
-        symbol && symbol->m_Kind == Unit::ImportedSymbol::Constant) {
+        symbol && symbol->m_Kind == Unit::ImportedSymbol::Kind::Constant) {
         const auto& constants = program.m_Units[symbol->m_Unit]->m_Module.m_Constants;
         for (const auto& constant : constants) {
             if (constant.m_Name == symbol->m_Name) {
@@ -1159,7 +1159,7 @@ void Checker::infer_closure(Function& f, ExpectedType output, bool force_body) {
             }
         }
         f.m_Result = *output;
-        f.m_Body->m_Statements.front()->m_Kind = Stmt::Return;
+        f.m_Body->m_Statements.front()->m_Kind = Stmt::Kind::Return;
     } else {
         inferred_return.site = f.m_Body->m_Statements.front().Get();
     }
@@ -1232,14 +1232,14 @@ void Checker::closure_value(E& e, Function& closure, const std::optional<Type>& 
     };
     const auto source_place = [&](const Source& src, const std::string& name) -> E {
         auto field = make_expr();
-        field->m_Kind = Expr::Name;
+        field->m_Kind = Expr::Kind::Name;
         field->m_Text = src.chained ? "$env." + name : name;
         field->m_Span = e->m_Span;
         if (!src.chained || src.outer_copy) {
             return field;
         }
         auto deref = make_expr();
-        deref->m_Kind = Expr::Dereference;
+        deref->m_Kind = Expr::Kind::Dereference;
         deref->m_Text = "*";
         deref->m_Span = e->m_Span;
         deref->m_Args.push_back(std::move(field));
@@ -1589,7 +1589,7 @@ void Checker::closure_value(E& e, Function& closure, const std::optional<Type>& 
     if (aborted()) {
         return;
     }
-    e->m_Kind = Expr::Initializer;
+    e->m_Kind = Expr::Kind::Initializer;
     e->m_Text.clear();
     e->m_FieldNames.clear();
     e->m_Args.clear();
@@ -1598,7 +1598,7 @@ void Checker::closure_value(E& e, Function& closure, const std::optional<Type>& 
         auto name = source_place(sources[i], c.m_Name);
         if (c.m_Moved && !sources[i].type.Copyable()) {
             auto moved = make_expr();
-            moved->m_Kind = Expr::Move;
+            moved->m_Kind = Expr::Kind::Move;
             moved->m_Text = "move";
             moved->m_Span = e->m_Span;
             moved->m_InferredCapture = inferred_moves[i];
@@ -1609,12 +1609,12 @@ void Checker::closure_value(E& e, Function& closure, const std::optional<Type>& 
         }
         if (c.m_ByCopy && c.m_Reborrow != 0) {
             auto deref = make_expr();
-            deref->m_Kind = Expr::Dereference;
+            deref->m_Kind = Expr::Kind::Dereference;
             deref->m_Text = "*";
             deref->m_Span = e->m_Span;
             deref->m_Args.push_back(std::move(name));
             auto borrow = make_expr();
-            borrow->m_Kind = Expr::Borrow;
+            borrow->m_Kind = Expr::Kind::Borrow;
             borrow->m_Text = c.m_Reborrow == 2 ? "&mut" : "&";
             borrow->m_Span = e->m_Span;
             borrow->m_Args.push_back(std::move(deref));
@@ -1628,7 +1628,7 @@ void Checker::closure_value(E& e, Function& closure, const std::optional<Type>& 
             continue;
         }
         auto borrow = make_expr();
-        borrow->m_Kind = Expr::Borrow;
+        borrow->m_Kind = Expr::Kind::Borrow;
         borrow->m_Text = env_type_field_mutable(env_type, i) ? "&mut" : "&";
         borrow->m_Span = e->m_Span;
         borrow->m_Args.push_back(std::move(name));
@@ -1710,7 +1710,7 @@ void Checker::check_index_operand(E& idx) {
 // This diagnostic precedes payload checking. Inspect literals and existing
 // bindings without invoking expression() or committing another diagnostic.
 bool Checker::field_may_match(const Expr& value, const Type& field) const {
-    if (value.m_Kind == Expr::Null) {
+    if (value.m_Kind == Expr::Kind::Null) {
         return field.m_Form == Type::Form::Optional;
     }
     const Type* target = &field;
@@ -1718,15 +1718,15 @@ bool Checker::field_may_match(const Expr& value, const Type& field) const {
         target = target->m_Element.get();
     }
     const auto& expected = *target;
-    const bool negative = value.m_Kind == Expr::Unary && value.m_Text == "-";
+    const bool negative = value.m_Kind == Expr::Kind::Unary && value.m_Text == "-";
     const auto& number = negative ? *value.m_Args[0] : value;
-    if (number.m_Kind == Expr::Float ||
-        (number.m_Kind == Expr::Integer && number.m_Literal == Expr::Literal::Number &&
+    if (number.m_Kind == Expr::Kind::Float ||
+        (number.m_Kind == Expr::Kind::Integer && number.m_Literal == Expr::Literal::Number &&
          expected.Floating())) {
         return expected.Floating() &&
                FloatingLiteralValue(program, number, expected, nullptr).has_value();
     }
-    if (number.m_Kind == Expr::Integer) {
+    if (number.m_Kind == Expr::Kind::Integer) {
         if (negative && number.m_Literal != Expr::Literal::Number) {
             return false;
         }
@@ -1744,18 +1744,18 @@ bool Checker::field_may_match(const Expr& value, const Type& field) const {
             return false;
         }
     }
-    if (value.m_Kind == Expr::Boolean) {
+    if (value.m_Kind == Expr::Kind::Boolean) {
         return expected.m_Name == "bool";
     }
     const auto accepts = [&](const Type& actual) {
         return actual == field || actual == expected || widens(actual, expected);
     };
-    if (value.m_Kind == Expr::Call && !scopes.HasLocalRoot(value.m_Text)) {
+    if (value.m_Kind == Expr::Kind::Call && !scopes.HasLocalRoot(value.m_Text)) {
         const auto fn = functions.find(value.m_Text);
         return fn != functions.end() && fn->second->m_Generics.empty() &&
                accepts(fn->second->m_Result);
     }
-    if (value.m_Kind == Expr::Name) {
+    if (value.m_Kind == Expr::Kind::Name) {
         for (auto it = scopes.ReverseBegin(); it != scopes.ReverseEnd(); ++it) {
             if (const auto found = it->find(value.m_Text); found != it->end()) {
                 const auto& actual = found->second.type;
@@ -1802,10 +1802,10 @@ bool Checker::matches_payload(const Expr& e, const Type& arm) {
     // A bare literal took the default i32 because Result itself is not
     // numeric. Check its actual value, including the sign, for each arm.
     const auto literal = [](const Expr& value) {
-        return value.m_Kind == Expr::Integer && value.m_Literal == Expr::Literal::Number;
+        return value.m_Kind == Expr::Kind::Integer && value.m_Literal == Expr::Literal::Number;
     };
     if (arm.Integer() && e.m_Constant &&
-        (literal(e) || (e.m_Kind == Expr::Unary && e.m_Text == "-" && literal(*e.m_Args[0])))) {
+        (literal(e) || (e.m_Kind == Expr::Kind::Unary && e.m_Text == "-" && literal(*e.m_Args[0])))) {
         return *e.m_Constant >= Minimum(arm) && *e.m_Constant <= Maximum(arm);
     }
     return arm.m_Name != "void" && (e.m_Type == arm || widens(e.m_Type, arm));
@@ -1852,11 +1852,11 @@ bool Checker::whole_conversion(Span span) const {
 }
 bool Checker::return_borrow_input(const Expr& e) const {
     const auto* base = &e;
-    while (base->m_Kind == Expr::Member || base->m_Kind == Expr::Index ||
-           base->m_Kind == Expr::Dereference) {
+    while (base->m_Kind == Expr::Kind::Member || base->m_Kind == Expr::Kind::Index ||
+           base->m_Kind == Expr::Kind::Dereference) {
         base = base->m_Args.front().Get();
     }
-    if (!current_function || base->m_Kind != Expr::Name || !base->m_Type.Reference()) {
+    if (!current_function || base->m_Kind != Expr::Kind::Name || !base->m_Type.Reference()) {
         return false;
     }
     const auto& f = *current_function;
@@ -1921,11 +1921,11 @@ void Checker::reject_mismatch(const E& value, const Type& target, std::string me
         if (accepts(*target.m_Error)) {
             offer("Wrap in 'err(...)'", separate ? " err(" : "err(", ")");
         }
-    } else if (e.m_Kind == Expr::Name || e.m_Kind == Expr::Member || e.m_Kind == Expr::Index ||
-               e.m_Kind == Expr::Integer || e.m_Kind == Expr::Float || e.m_Kind == Expr::Boolean ||
-               (e.m_Kind == Expr::Call && !operator_methods.contains(&e)) ||
-               e.m_Kind == Expr::MethodCall || e.m_Kind == Expr::PointerMethod ||
-               e.m_Kind == Expr::Length) {
+    } else if (e.m_Kind == Expr::Kind::Name || e.m_Kind == Expr::Kind::Member || e.m_Kind == Expr::Kind::Index ||
+               e.m_Kind == Expr::Kind::Integer || e.m_Kind == Expr::Kind::Float || e.m_Kind == Expr::Kind::Boolean ||
+               (e.m_Kind == Expr::Kind::Call && !operator_methods.contains(&e)) ||
+               e.m_Kind == Expr::Kind::MethodCall || e.m_Kind == Expr::Kind::PointerMethod ||
+               e.m_Kind == Expr::Kind::Length) {
         if (target.Numeric() && e.m_Type.Numeric() && whole_conversion(span) &&
             cast_fits(e, target)) {
             offer("Convert to " + target.m_Name + " with 'as'", {}, " as " + target.m_Name);
@@ -1949,7 +1949,7 @@ void Checker::reject_mismatch(const E& value, const Type& target, std::string me
     return;
 }
 void Checker::coerce(E& e, const Type& target) {
-    if (e.Get() == cast_site.value && e->m_Kind == Expr::Cast && e->m_Type == target &&
+    if (e.Get() == cast_site.value && e->m_Kind == Expr::Kind::Cast && e->m_Type == target &&
         e->m_Args.size() == 1 && e->m_Args[0]->m_Span.m_End < e->m_Span.m_End &&
         (e->m_Args[0]->m_Type == target || widens(e->m_Args[0]->m_Type, target))) {
         e->m_RedundantCast = true;
@@ -1959,7 +1959,7 @@ void Checker::coerce(E& e, const Type& target) {
     }
     if (widens(e->m_Type, target) || (allow_index_widening && index_widens(e->m_Type, target))) {
         auto cast = make_expr();
-        cast->m_Kind = Expr::Cast;
+        cast->m_Kind = Expr::Kind::Cast;
         cast->m_Type = target;
         cast->m_CastType = target;
         cast->m_Span = e->m_Span;
@@ -2025,7 +2025,7 @@ void Checker::coerce(E& e, const Type& target) {
                 return;
             }
             auto cast = make_expr();
-            cast->m_Kind = Expr::Cast;
+            cast->m_Kind = Expr::Kind::Cast;
             cast->m_Type = target;
             cast->m_CastType = target;
             cast->m_Span = e->m_Span;
@@ -2043,14 +2043,14 @@ void Checker::coerce(E& e, const Type& target) {
     if (e->m_Type.m_Form == Type::Form::MutableReference && target.m_Form == Type::Form::SharedReference &&
         *e->m_Type.m_Element == *target.m_Element && !target.InterfaceReference()) {
         auto dereference = make_expr();
-        dereference->m_Kind = Expr::Dereference;
+        dereference->m_Kind = Expr::Kind::Dereference;
         dereference->m_Span = e->m_Span;
         dereference->m_Type = *e->m_Type.m_Element;
         dereference->m_IsPlace = true;
         dereference->m_MutablePlace = true;
         dereference->m_Args.push_back(std::move(e));
         auto borrow = make_expr();
-        borrow->m_Kind = Expr::Borrow;
+        borrow->m_Kind = Expr::Kind::Borrow;
         borrow->m_Text = "&";
         borrow->m_Span = dereference->m_Span;
         borrow->m_Type = target;
@@ -2066,7 +2066,7 @@ void Checker::coerce(E& e, const Type& target) {
             const bool was_prechecked = raw->m_Prechecked;
             raw->m_Prechecked = true;
             auto call = make_expr();
-            call->m_Kind = Expr::MethodCall;
+            call->m_Kind = Expr::Kind::MethodCall;
             call->m_Text = method;
             call->m_Span = e->m_Span;
             call->m_Args.push_back(std::move(e));
@@ -2123,12 +2123,12 @@ bool Checker::checkable_first(const E& e) {
         return true;
     }
     const Expr* base = e.Get();
-    while ((base->m_Kind == Expr::Member || base->m_Kind == Expr::Dereference ||
-            base->m_Kind == Expr::Borrow || base->m_Kind == Expr::Move) &&
+    while ((base->m_Kind == Expr::Kind::Member || base->m_Kind == Expr::Kind::Dereference ||
+            base->m_Kind == Expr::Kind::Borrow || base->m_Kind == Expr::Kind::Move) &&
            !base->m_Args.empty()) {
         base = base->m_Args[0].Get();
     }
-    if (base->m_Kind != Expr::Call || scopes.HasLocalRoot(base->m_Text)) {
+    if (base->m_Kind != Expr::Kind::Call || scopes.HasLocalRoot(base->m_Text)) {
         return false;
     }
     const auto* f = find_function(base->m_Text, base->m_Span);

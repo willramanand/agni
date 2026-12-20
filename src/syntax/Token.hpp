@@ -11,7 +11,7 @@ struct Token
 {
     std::string m_Text;
     Span m_Span;
-    enum Kind
+    enum class Kind
     {
         Word,
         Number,
@@ -20,7 +20,8 @@ struct Token
         End,
         Text,
         Char
-    } m_Kind;
+    };
+    Kind m_Kind{};
 };
 
 } // namespace Agni

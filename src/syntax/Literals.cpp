@@ -155,11 +155,11 @@ auto TryDecodeRawMasked(Source& source, const Token& token, const std::vector<Ra
 auto TryDecodeText(Source& source, const Token& token, std::string& out) -> bool
 {
     out.clear();
-    if (token.m_Kind == Token::Text && token.m_Text.starts_with("\"\"\""))
+    if (token.m_Kind == Token::Kind::Text && token.m_Text.starts_with("\"\"\""))
     {
         return TryDecodeRaw(source, token, nullptr, out);
     }
-    if (token.m_Kind != Token::Text || token.m_Text.size() < 2 || token.m_Text.front() != '"' ||
+    if (token.m_Kind != Token::Kind::Text || token.m_Text.size() < 2 || token.m_Text.front() != '"' ||
         token.m_Text.back() != '"')
     {
         FailLiteral(source, "E0007", "expected a complete text literal", token.m_Span);
@@ -259,13 +259,13 @@ auto TryDecodeText(Source& source, const Token& token, std::string& out) -> bool
 auto TryDecodeCText(Source& source, const Token& token, std::string& out) -> bool
 {
     out.clear();
-    if (token.m_Kind != Token::Text || token.m_Text.size() < 3 ||
+    if (token.m_Kind != Token::Kind::Text || token.m_Text.size() < 3 ||
         (token.m_Text.front() != 'c' && token.m_Text.front() != 'w'))
     {
         FailLiteral(source, "E0007", "expected a complete C string literal", token.m_Span);
         return false;
     }
-    const Token k_Body{token.m_Text.substr(1), {token.m_Span.m_Start + 1, token.m_Span.m_End}, Token::Text};
+    const Token k_Body{token.m_Text.substr(1), {token.m_Span.m_Start + 1, token.m_Span.m_End}, Token::Kind::Text};
     std::string result;
     if (!TryDecodeText(source, k_Body, result))
     {
@@ -294,7 +294,7 @@ auto TryDecodeByteText(Source& source, const Token& token, std::string& out) -> 
 {
     out.clear();
     const std::string_view k_Text = token.m_Text;
-    if (token.m_Kind != Token::Text || k_Text.size() < 3 || !k_Text.starts_with("b\"") || k_Text.back() != '"')
+    if (token.m_Kind != Token::Kind::Text || k_Text.size() < 3 || !k_Text.starts_with("b\"") || k_Text.back() != '"')
     {
         FailLiteral(source, "E0007", "expected a complete byte string literal", token.m_Span);
         return false;

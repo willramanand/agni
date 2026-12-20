@@ -33,7 +33,7 @@ auto Parser::OwnerParams(const std::string& owner) -> const std::vector<std::str
         for (size_t i = 0; i + 2 < m_Tokens.size(); ++i)
         {
             if ((m_Tokens[i].m_Text != "struct" && m_Tokens[i].m_Text != "enum") ||
-                m_Tokens[i + 1].m_Kind != Token::Word || m_Tokens[i + 2].m_Text != "<")
+                m_Tokens[i + 1].m_Kind != Token::Kind::Word || m_Tokens[i + 2].m_Text != "<")
             {
                 continue;
             }
@@ -63,9 +63,9 @@ auto Parser::OwnerParams(const std::string& owner) -> const std::vector<std::str
                 {
                     expect = true;
                 }
-                else if (angleDepth == 1 && expect && m_Tokens[j].m_Kind == Token::Word &&
+                else if (angleDepth == 1 && expect && m_Tokens[j].m_Kind == Token::Kind::Word &&
                          !((t == "linear" || t == "ref" || t == "const") && j + 1 < m_Tokens.size() &&
-                           m_Tokens[j + 1].m_Kind == Token::Word))
+                           m_Tokens[j + 1].m_Kind == Token::Kind::Word))
                 {
                     genericNames.push_back(t);
                     expect = false;
@@ -95,7 +95,7 @@ void Parser::DropEmbeds(size_t origin)
 
 auto Parser::ParseEmbedding(const Token& atSign) -> E
 {
-    Mark(atSign, SyntaxLayout::Prefix);
+    Mark(atSign, SyntaxLayout::Role::Prefix);
     ParseIdentifier(); // `build` (expr() checked it)
     Need("::");
     auto name = ParseIdentifier();
@@ -118,8 +118,8 @@ auto Parser::ParseEmbedding(const Token& atSign) -> E
     {
         return {};
     }
-    Mark(lparen, SyntaxLayout::Tight);
-    if (Peek().m_Kind != Token::Text || Peek().m_Text.front() == '$')
+    Mark(lparen, SyntaxLayout::Role::Tight);
+    if (Peek().m_Kind != Token::Kind::Text || Peek().m_Text.front() == '$')
     {
         Fail("E0802", k_Spelled + " takes one string literal path", Peek().m_Span);
         return {};
@@ -136,7 +136,7 @@ auto Parser::ParseEmbedding(const Token& atSign) -> E
         return {};
     }
     auto e = MakeExpr();
-    e->m_Kind = Expr::Integer;
+    e->m_Kind = Expr::Kind::Integer;
     if (name.m_Text == "embed_dir")
     {
         e->m_Literal = Expr::Literal::DirEntries;
@@ -212,7 +212,7 @@ auto Parser::BodyUnchanged(const BodyMark& mark) const -> bool
     for (size_t k = mark.m_Pos; k < k_Now.m_Pos && k < m_Tokens.size(); ++k)
     {
         const auto& t = m_Tokens[k];
-        if (t.m_Kind == Token::Word && (t.m_Text == "StringView" || t.m_Text == "CStr" || t.m_Text == "WStr" ||
+        if (t.m_Kind == Token::Kind::Word && (t.m_Text == "StringView" || t.m_Text == "CStr" || t.m_Text == "WStr" ||
                                         t.m_Text == "struct" || t.m_Text == "enum"))
         {
             return false;
@@ -267,10 +267,10 @@ auto Parser::TrySkipDeclOnlyBody(Function& f) -> bool
     const Token k_Lbrace = Take();
     Token rbrace = k_Lbrace;
     size_t braceDepth = 1;
-    while (braceDepth > 0 && Peek().m_Kind != Token::End)
+    while (braceDepth > 0 && Peek().m_Kind != Token::Kind::End)
     {
         const Token k_T = Take();
-        if (k_T.m_Kind == Token::Symbol)
+        if (k_T.m_Kind == Token::Kind::Symbol)
         {
             if (k_T.m_Text == "{")
             {
@@ -285,7 +285,7 @@ auto Parser::TrySkipDeclOnlyBody(Function& f) -> bool
                 }
             }
             else if (k_T.m_Text == ".." || k_T.m_Text == "..=" ||
-                     (k_T.m_Text == "@" && Peek().m_Kind == Token::Word &&
+                     (k_T.m_Text == "@" && Peek().m_Kind == Token::Kind::Word &&
                       (Peek().m_Text == "build" || Peek().m_Text == "target")))
             {
                 // Range syntax may represent slice slicing, for-headers, or value
@@ -296,9 +296,9 @@ auto Parser::TrySkipDeclOnlyBody(Function& f) -> bool
                 return false;
             }
         }
-        else if (k_T.m_Kind == Token::Word)
+        else if (k_T.m_Kind == Token::Kind::Word)
         {
-            if (k_T.m_Text == "fn" && Peek().m_Kind == Token::Symbol &&
+            if (k_T.m_Text == "fn" && Peek().m_Kind == Token::Kind::Symbol &&
                 (Peek().m_Text == "(" || Peek().m_Text == "[" || Peek().m_Text == "<"))
             {
                 // Closures lift $closureN functions into Module::functions.
@@ -310,7 +310,7 @@ auto Parser::TrySkipDeclOnlyBody(Function& f) -> bool
                 m_LayoutQueryUsed = true;
             }
         }
-        else if (k_T.m_Kind == Token::Text)
+        else if (k_T.m_Kind == Token::Kind::Text)
         {
             if (!k_T.m_Text.empty() && k_T.m_Text.front() == '$')
             {
@@ -334,7 +334,7 @@ auto Parser::TrySkipDeclOnlyBody(Function& f) -> bool
         return false;
     }
     auto empty = MakeStmt();
-    empty->m_Kind = Stmt::Block;
+    empty->m_Kind = Stmt::Kind::Block;
     empty->m_Span = {k_Lbrace.m_Span.m_Start, rbrace.m_Span.m_End};
     f.m_Body = std::move(empty);
     f.m_LazyBody = f.m_Body->m_Span;
@@ -351,8 +351,8 @@ auto Parser::RawAddressFollows() const -> bool
     static const std::set<std::string, std::less<>> k_OperandKeywords = {"mut", "true",  "false", "null", "move",
                                                                          "new", "match", "try",   "await"};
     const auto& next = m_Tokens[m_Position + 1];
-    return (next.m_Kind == Token::Word && (!ReservedWord(next.m_Text) || k_OperandKeywords.contains(next.m_Text))) ||
-           next.m_Kind == Token::Number || next.m_Kind == Token::Char || next.m_Kind == Token::Text ||
+    return (next.m_Kind == Token::Kind::Word && (!ReservedWord(next.m_Text) || k_OperandKeywords.contains(next.m_Text))) ||
+           next.m_Kind == Token::Kind::Number || next.m_Kind == Token::Kind::Char || next.m_Kind == Token::Kind::Text ||
            next.m_Text == "*" ||
            // H2.2c (D661): `&raw (*p).f` is a raw address; a call of a fn named
            // `raw` is borrowed as `&(raw(..))`.
@@ -368,7 +368,7 @@ auto Parser::ParseVisibility(std::optional<Span>* stdOnly, bool* package) -> boo
     if (At("public") && m_Position + 1 < m_Tokens.size())
     {
         const auto& nxt = m_Tokens[m_Position + 1].m_Text;
-        const bool k_FieldDecl = package && !stdOnly && m_Tokens[m_Position + 1].m_Kind == Token::Word &&
+        const bool k_FieldDecl = package && !stdOnly && m_Tokens[m_Position + 1].m_Kind == Token::Kind::Word &&
                                  m_Position + 2 < m_Tokens.size() && m_Tokens[m_Position + 2].m_Text == ":";
         if (k_FieldDecl || nxt == "fn" || nxt == "struct" || nxt == "enum" || nxt == "const" || nxt == "type" ||
             nxt == "static" || nxt == "interface" || nxt == "distinct" || nxt == "inline" || nxt == "noinline" ||
@@ -398,7 +398,7 @@ auto Parser::ParseVisibility(std::optional<Span>* stdOnly, bool* package) -> boo
             Fail("E0003", "pub(pkg) applies to declarations and struct fields only", k_Start);
             return false;
         }
-        Mark(Take(), SyntaxLayout::Tight);
+        Mark(Take(), SyntaxLayout::Role::Tight);
         Take();
         const auto end = Take().m_Span.m_End;
         if (package)
@@ -457,7 +457,7 @@ auto Parser::RecoverMember(size_t open, size_t memberStart) -> Parser::Recovery
     {
         braceDepth += m_Tokens[i].m_Text == "{" ? 1 : m_Tokens[i].m_Text == "}" ? -1 : 0;
     }
-    while (Peek().m_Kind != Token::End)
+    while (Peek().m_Kind != Token::Kind::End)
     {
         if (braceDepth <= 0)
         {
@@ -614,7 +614,7 @@ auto Parser::AngleGroup(size_t q0) const -> Parser::AngleClose
         }
         const auto& x = m_Tokens[i].m_Text;
         const char k_Closer = frames.back().m_Closer;
-        if (m_Tokens[i].m_Kind == Token::End || x == "{" || x == "}" || x == "=" || (x == ";" && k_Closer != ']'))
+        if (m_Tokens[i].m_Kind == Token::Kind::End || x == "{" || x == "}" || x == "=" || (x == ";" && k_Closer != ']'))
         {
             k_AbortAll();
             break;
@@ -677,14 +677,14 @@ auto Parser::Recover(size_t origin, RecoverySite site) -> Parser::Recovery
         return Recovery::Propagate;
     }
     const bool k_Declaration = site == RecoverySite::Declaration;
-    if (m_Position == origin && Peek().m_Kind != Token::End)
+    if (m_Position == origin && Peek().m_Kind != Token::Kind::End)
     {
         Take();
     }
     int braces = 0;
     static const std::set<std::string> k_StatementStarts = {"let",   "var",      "if",    "while", "for",    "return",
                                                             "break", "continue", "match", "defer", "discard"};
-    while (Peek().m_Kind != Token::End)
+    while (Peek().m_Kind != Token::Kind::End)
     {
         if (braces == 0)
         {
@@ -734,7 +734,7 @@ auto Parser::ForeignTokenNote(const std::string& x) const -> const char*
                "(no postfix "
                "`?`)";
     }
-    if (found == "!" && m_Position > 0 && m_Tokens[m_Position - 1].m_Kind == Token::Word &&
+    if (found == "!" && m_Position > 0 && m_Tokens[m_Position - 1].m_Kind == Token::Kind::Word &&
         m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Text == "(")
     {
         return "Agni has no macros (`name!(..)`); call a function";
@@ -757,7 +757,7 @@ auto Parser::ForeignTokenNote(const std::string& x) const -> const char*
 
 void Parser::ValidateIdentifier(const Token& token)
 {
-    if (token.m_Kind != Token::Word || ReservedWord(token.m_Text))
+    if (token.m_Kind != Token::Kind::Word || ReservedWord(token.m_Text))
     {
         if (token.m_Text == "mut")
         {
@@ -796,7 +796,7 @@ auto Parser::ParseLazyBody(const Function& f) -> S
         return nullptr;
     }
     const bool k_Ok = f.m_BodyPortable ? BodyUnchanged(k_Mark) : BodyModuleSideEffectsClear(k_Mark);
-    if (Peek().m_Kind != Token::End || !k_Ok)
+    if (Peek().m_Kind != Token::Kind::End || !k_Ok)
     {
         return nullptr;
     }

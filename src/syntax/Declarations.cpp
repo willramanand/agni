@@ -74,7 +74,7 @@ auto Parser::ValidCHeaderSpec(std::string_view raw) -> bool
 
 auto Parser::ParseCHeaderSpec(Token& outTok) -> std::string
 {
-    if (Peek().m_Kind != Token::Text || Peek().m_Text.empty() || Peek().m_Text.front() != '"' ||
+    if (Peek().m_Kind != Token::Kind::Text || Peek().m_Text.empty() || Peek().m_Text.front() != '"' ||
         Peek().m_Text.starts_with("\"\"\""))
     {
         Fail("E0003", "expected single-line string literal C header path", Peek().m_Span);
@@ -176,7 +176,7 @@ auto Parser::ParseImportTree(const std::string& prefix, std::vector<ImportItem>&
         if (At("{"))
         {
             const auto k_Open = Take();
-            Mark(k_Open, SyntaxLayout::List);
+            Mark(k_Open, SyntaxLayout::Role::List);
             if (At("}"))
             {
                 const auto k_Close = Take(); // resync then resumes at the `;`
@@ -264,7 +264,7 @@ auto Parser::ParseModule() -> Module
         return m;
     }
     bool declarationsStarted = false;
-    while (Peek().m_Kind != Token::End)
+    while (Peek().m_Kind != Token::Kind::End)
     {
         auto origin = m_Position;
         // A module declaration cannot capture parameters of an earlier function.
@@ -356,7 +356,7 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
             Fail("E0003", "imports must precede other declarations", {k_DeclarationStart, Peek().m_Span.m_Start});
             return;
         }
-        if (At("c") && m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Kind == Token::Text)
+        if (At("c") && m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Kind == Token::Kind::Text)
         {
             Take(); // `c`
             Token headerTok;
@@ -409,14 +409,14 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
             Fail("E0003", "imports must precede other declarations", {k_DeclarationStart, Peek().m_Span.m_Start});
             return;
         }
-        Mark(Take(), SyntaxLayout::Prefix); // `@`
+        Mark(Take(), SyntaxLayout::Role::Prefix); // `@`
         ParseIdentifier();                  // `import_c`
         auto lparen = Need("(");
         if (m_Stopped)
         {
             return;
         }
-        Mark(lparen, SyntaxLayout::Tight);
+        Mark(lparen, SyntaxLayout::Role::Tight);
         Token headerTok;
         const std::string k_HeaderSpec = ParseCHeaderSpec(headerTok);
         if (m_Stopped)
@@ -451,14 +451,14 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
         {
             return;
         }
-        Mark(Take(), SyntaxLayout::Prefix); // `@`
+        Mark(Take(), SyntaxLayout::Role::Prefix); // `@`
         ParseIdentifier();                  // `import_c`
         auto lparen = Need("(");
         if (m_Stopped)
         {
             return;
         }
-        Mark(lparen, SyntaxLayout::Tight);
+        Mark(lparen, SyntaxLayout::Role::Tight);
         Token headerTok;
         std::string headerSpec = ParseCHeaderSpec(headerTok);
         Need(")");
@@ -486,7 +486,7 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
         {
             return;
         }
-        if (assertion->m_Kind != Expr::Call)
+        if (assertion->m_Kind != Expr::Kind::Call)
         {
             Fail("E0003", "expected static_assert(condition, \"message\");", assertion->m_Span);
             return;
@@ -494,7 +494,7 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
         m.m_StaticAsserts.push_back({std::move(assertion), {k_DeclarationStart, end}, std::move(conditions)});
         return;
     }
-    if (At("test") && m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Kind == Token::Text &&
+    if (At("test") && m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Kind == Token::Kind::Text &&
         m_Tokens[m_Position + 1].m_Text.front() == '"')
     {
         auto testFn = ParseTestDeclaration(m, k_DeclarationStart, std::move(conditions));
@@ -505,7 +505,7 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
         m.m_Functions.push_back(std::move(testFn));
         return;
     }
-    if (At("bench") && m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Kind == Token::Text &&
+    if (At("bench") && m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Kind == Token::Kind::Text &&
         m_Tokens[m_Position + 1].m_Text.front() == '"')
     {
         auto benchFn = BenchDeclaration(m, k_DeclarationStart, std::move(conditions));
@@ -681,7 +681,7 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
     }
     bool cStorage = false; // R6a.7 slice 4: `extern C let / var`
     if ((At("extern") || At("export")) && m_Position + 1 < m_Tokens.size() &&
-        m_Tokens[m_Position + 1].m_Kind == Token::Word)
+        m_Tokens[m_Position + 1].m_Kind == Token::Kind::Word)
     {
         ParseCAbiPrefix(f, cStorage);
         if (m_Stopped)
@@ -770,7 +770,7 @@ void Parser::KeepFailed(Module& m)
     auto emptyBody = [&]
     {
         auto body = MakeStmt();
-        body->m_Kind = Stmt::Block;
+        body->m_Kind = Stmt::Kind::Block;
         body->m_Span = {k_Span.m_End, k_Span.m_End};
         return body;
     };

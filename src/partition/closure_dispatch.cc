@@ -30,7 +30,7 @@ namespace Agni {
 void Instantiator::ClosureCall(Expr& c, Span span) {
   // d4 slice 2 (D752): an FnOnce-bounded call passes `move f` (args[0] typed F
   // itself).
-  const bool by_value = c.m_Args[0]->m_Kind == Expr::Move;
+  const bool by_value = c.m_Args[0]->m_Kind == Expr::Kind::Move;
   const Type target = by_value ? c.m_Args[0]->m_Type : *c.m_Args[0]->m_Type.m_Element;
   // d3 slice 5 (D750): F = `&Fn(A): R` / `&mut FnMut(A): R` -> a vtable slot 0
   // call on the fat reference (as the checker shapes a direct `&Fn` call).
@@ -38,12 +38,12 @@ void Instantiator::ClosureCall(Expr& c, Span span) {
       target.InterfaceReference() && target.m_Element->FnInterface();
   if (target.FnPointer() || fn_reference) {
     // By value (`&f` / `move f` here) -> `f`; d3 slice 3 `f: &F` -> `*f`.
-    if (c.m_Args[0]->m_Kind == Expr::Borrow || by_value) {
+    if (c.m_Args[0]->m_Kind == Expr::Kind::Borrow || by_value) {
       auto callee = std::move(c.m_Args[0]->m_Args[0]);
       c.m_Args[0] = std::move(callee);
     } else {
       auto deref = MakeExpr();
-      deref->m_Kind = Expr::Dereference;
+      deref->m_Kind = Expr::Kind::Dereference;
       deref->m_Span = c.m_Args[0]->m_Span;
       deref->m_Type = target;
       deref->m_IsPlace = true;
@@ -69,7 +69,7 @@ void Instantiator::ClosureCall(Expr& c, Span span) {
   // so the call borrows `f` (dropped at its scope end as usual); an FnOnce env
   // stays by value.
   if (by_value && !found->m_ClosureOnce) {
-    c.m_Args[0]->m_Kind = Expr::Borrow;
+    c.m_Args[0]->m_Kind = Expr::Kind::Borrow;
     c.m_Args[0]->m_Text = found->m_ClosureMutable ? "&mut" : "&";
     c.m_Args[0]->m_Type = found->m_ClosureMutable
                           ? Type::Compose(Type::Form::MutableReference, target)
@@ -80,7 +80,7 @@ void Instantiator::ClosureCall(Expr& c, Span span) {
     // borrows it.
     if (found->m_ClosureMutable) {
       for (Expr* place = c.m_Args[0]->m_Args[0].Get(); place;
-           place = place->m_Kind == Expr::Member ? place->m_Args[0].Get()
+           place = place->m_Kind == Expr::Kind::Member ? place->m_Args[0].Get()
                                                : nullptr) {
         place->m_MutablePlace = true;
       }
@@ -131,7 +131,7 @@ E Instantiator::FnVtable(E c) {
       return c;
     }
     auto deref = MakeExpr();
-    deref->m_Kind = Expr::Dereference;
+    deref->m_Kind = Expr::Kind::Dereference;
     deref->m_Span = c->m_Span;
     deref->m_Type = concrete;
     deref->m_IsPlace = true;

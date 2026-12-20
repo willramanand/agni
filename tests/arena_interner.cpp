@@ -168,13 +168,13 @@ void check_arena_and_to_shared_expr() {
             AstArenaScope scope(arena.get());
             // Allocate > 300 nodes across multiple 128-entry slabs.
             auto root = MakeStmt();
-            root->m_Kind = Stmt::Block;
+            root->m_Kind = Stmt::Kind::Block;
             CHECK(root.IsArena());
             for (int i = 0; i < 300; ++i) {
                 auto st = MakeStmt();
-                st->m_Kind = Stmt::Expression;
+                st->m_Kind = Stmt::Kind::Expression;
                 auto ex = MakeExpr();
-                ex->m_Kind = Expr::Integer;
+                ex->m_Kind = Expr::Kind::Integer;
                 ex->m_Text = std::to_string(i);
                 CHECK(st.IsArena() && ex.IsArena());
                 st->m_Expr = std::move(ex);
@@ -188,16 +188,16 @@ void check_arena_and_to_shared_expr() {
 
             // Arena Expr -> to_shared_expr must deep-clone to heap.
             auto a_parent = MakeExpr();
-            a_parent->m_Kind = Expr::Call;
+            a_parent->m_Kind = Expr::Kind::Call;
             a_parent->m_LinkName = "callee_link";
             auto a_child = MakeExpr();
-            a_child->m_Kind = Expr::Name;
+            a_child->m_Kind = Expr::Kind::Name;
             a_child->m_Text = "x";
             auto arm = MakeMatchArm();
             arm->m_Variant = ".ok";
-            arm->m_TargetConditions = {{"os", "linux", Span{1, 5}, {}, TargetPredicate::Leaf}};
+            arm->m_TargetConditions = {{"os", "linux", Span{1, 5}, {}, TargetPredicate::Kind::Leaf}};
             arm->m_Expr = MakeExpr();
-            arm->m_Expr->m_Kind = Expr::Boolean;
+            arm->m_Expr->m_Kind = Expr::Kind::Boolean;
             arm->m_Expr->m_Text = "true";
             a_parent->m_Args.push_back(std::move(a_child));
             a_parent->m_Arms.push_back(std::move(arm));
@@ -217,10 +217,10 @@ void check_arena_and_to_shared_expr() {
                 mixed = MakeExpr();
                 CHECK(!mixed.IsArena());
             }
-            mixed->m_Kind = Expr::Binary;
+            mixed->m_Kind = Expr::Kind::Binary;
             mixed->m_Text = "+";
             auto arena_rhs = MakeExpr();
-            arena_rhs->m_Kind = Expr::Integer;
+            arena_rhs->m_Kind = Expr::Kind::Integer;
             arena_rhs->m_Text = "7";
             CHECK(arena_rhs.IsArena());
             mixed->m_Args.push_back(std::move(arena_rhs));
@@ -232,7 +232,7 @@ void check_arena_and_to_shared_expr() {
             {
                 AstArenaPauseGuard pause;
                 auto pure_heap = MakeExpr();
-                pure_heap->m_Kind = Expr::Integer;
+                pure_heap->m_Kind = Expr::Kind::Integer;
                 pure_heap->m_Text = "99";
                 zero_copy_raw = pure_heap.Get();
                 surviving_zero_copy = ToSharedExpr(std::move(pure_heap));
@@ -255,33 +255,33 @@ void check_arena_and_to_shared_expr() {
 
 void check_borrow_cfg_csr() {
     auto body = MakeStmt();
-    body->m_Kind = Stmt::Block;
+    body->m_Kind = Stmt::Kind::Block;
 
     auto b0 = MakeStmt();
-    b0->m_Kind = Stmt::Binding;
+    b0->m_Kind = Stmt::Kind::Binding;
     b0->m_Name = "x";
     b0->m_Symbol = 0;
     b0->m_Type = Type{"i32"};
     b0->m_Expr = MakeExpr();
-    b0->m_Expr->m_Kind = Expr::Integer;
+    b0->m_Expr->m_Kind = Expr::Kind::Integer;
     b0->m_Expr->m_Text = "1";
     body->m_Statements.push_back(std::move(b0));
 
     auto cond = MakeExpr();
-    cond->m_Kind = Expr::Boolean;
+    cond->m_Kind = Expr::Kind::Boolean;
     cond->m_Text = "true";
 
     auto then_blk = MakeStmt();
-    then_blk->m_Kind = Stmt::Block;
+    then_blk->m_Kind = Stmt::Kind::Block;
     auto ret = MakeStmt();
-    ret->m_Kind = Stmt::Return;
+    ret->m_Kind = Stmt::Kind::Return;
     then_blk->m_Statements.push_back(std::move(ret));
 
     auto else_blk = MakeStmt();
-    else_blk->m_Kind = Stmt::Block;
+    else_blk->m_Kind = Stmt::Kind::Block;
 
     auto if_st = MakeStmt();
-    if_st->m_Kind = Stmt::If;
+    if_st->m_Kind = Stmt::Kind::If;
     if_st->m_Condition = std::move(cond);
     if_st->m_Body = std::move(then_blk);
     if_st->m_Otherwise = std::move(else_blk);
@@ -324,20 +324,20 @@ void check_ast_ptr_self_child_move() {
     // Heap parent -> heap child self-reassignment: must not delete parent before moving child!
     AstArenaPauseGuard pause;
     E child = MakeExpr();
-    child->m_Kind = Expr::Name;
+    child->m_Kind = Expr::Kind::Name;
     child->m_Text = "inner_expr";
     E parent = MakeExpr();
-    parent->m_Kind = Expr::Call;
+    parent->m_Kind = Expr::Kind::Call;
     parent->m_Args.push_back(std::move(child));
     CHECK(!parent.IsArena() && !parent->m_Args[0].IsArena());
     parent = std::move(parent->m_Args[0]);
     CHECK(parent && !parent.IsArena() && parent->m_Text == "inner_expr");
 
     S inner_stmt = MakeStmt();
-    inner_stmt->m_Kind = Stmt::Return;
+    inner_stmt->m_Kind = Stmt::Kind::Return;
     inner_stmt->m_Name = "ret_stmt";
     S outer_stmt = MakeStmt();
-    outer_stmt->m_Kind = Stmt::If;
+    outer_stmt->m_Kind = Stmt::Kind::If;
     outer_stmt->m_Body = std::move(inner_stmt);
     CHECK(!outer_stmt.IsArena() && !outer_stmt->m_Body.IsArena());
     outer_stmt = std::move(outer_stmt->m_Body);

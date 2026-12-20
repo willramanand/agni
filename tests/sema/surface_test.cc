@@ -153,8 +153,8 @@ void TestDependencies() {
   program.m_Units[2]->m_PackageId = "pkg";
   using Symbol = Unit::ImportedSymbol;
   root.m_ImportedSymbols = {
-      {"pub_name", {Symbol::Structure, 2, "Thing", {}, {}, true}},
-      {"local", {Symbol::Function, 4, "call", {}, {}, false}}};
+      {"pub_name", {Symbol::Kind::Structure, 2, "Thing", {}, {}, true}},
+      {"local", {Symbol::Kind::Function, 4, "call", {}, {}, false}}};
   const auto order = DeepImportOrder(program, 0);
   Require(order.has_value() && *order == std::vector<size_t>{2, 4, 3, 1},
           "imports must be distinct and ordered by module");

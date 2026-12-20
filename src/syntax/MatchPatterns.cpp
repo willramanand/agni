@@ -72,7 +72,7 @@ auto Parser::ParseMatchPattern(std::vector<std::string>& outBindings) -> std::sh
         p->m_BoolVal = m_Tokens[m_Position - 1].m_Text == "true";
         return p;
     }
-    if (At("-") || Peek().m_Kind == Token::Number || Peek().m_Kind == Token::Char)
+    if (At("-") || Peek().m_Kind == Token::Kind::Number || Peek().m_Kind == Token::Kind::Char)
     {
         p->m_Kind = MatchPattern::Kind::Value;
         p->m_Span.m_Start = Peek().m_Span.m_Start;
@@ -92,7 +92,7 @@ auto Parser::ParseMatchPattern(std::vector<std::string>& outBindings) -> std::sh
         {
             return nullptr;
         }
-        Mark(k_Opening, SyntaxLayout::List);
+        Mark(k_Opening, SyntaxLayout::Role::List);
         if (At(")"))
         {
             Fail("E0003", "a tuple pattern needs at least 2 elements",
@@ -161,7 +161,7 @@ auto Parser::ParseMatchPattern(std::vector<std::string>& outBindings) -> std::sh
         {
             return nullptr;
         }
-        Mark(k_Opening, SyntaxLayout::List);
+        Mark(k_Opening, SyntaxLayout::Role::List);
         while (!At("}"))
         {
             if (Eat(".."))
@@ -228,7 +228,7 @@ auto Parser::ParseMatchPattern(std::vector<std::string>& outBindings) -> std::sh
         {
             return nullptr;
         }
-        Mark(lparen, SyntaxLayout::Tight);
+        Mark(lparen, SyntaxLayout::Role::Tight);
         if (!At(")"))
         {
             auto sub = ParseMatchPattern(outBindings);
@@ -256,7 +256,7 @@ auto Parser::ParseMatchPattern(std::vector<std::string>& outBindings) -> std::sh
         {
             return nullptr;
         }
-        Mark(k_Dot, SyntaxLayout::Prefix);
+        Mark(k_Dot, SyntaxLayout::Role::Prefix);
         p->m_Span.m_Start = k_Dot.m_Span.m_Start;
         const auto k_Name = ParseIdentifier();
         if (m_Stopped)
@@ -267,7 +267,7 @@ auto Parser::ParseMatchPattern(std::vector<std::string>& outBindings) -> std::sh
         p->m_Span.m_End = k_Name.m_Span.m_End;
         if (Eat("{"))
         {
-            MarkPrevious(SyntaxLayout::List);
+            MarkPrevious(SyntaxLayout::Role::List);
             while (!At("}"))
             {
                 const auto k_Field = ParseIdentifier();
@@ -343,7 +343,7 @@ void Parser::ParseVariantArmPattern(Target& out)
         {
             return;
         }
-        Mark(lparen, SyntaxLayout::Tight);
+        Mark(lparen, SyntaxLayout::Role::Tight);
         if (!At(")"))
         {
             out.m_Fields.push_back("payload");
@@ -375,7 +375,7 @@ void Parser::ParseVariantArmPattern(Target& out)
         {
             return;
         }
-        Mark(dot, SyntaxLayout::Prefix);
+        Mark(dot, SyntaxLayout::Role::Prefix);
         auto vname = ParseIdentifier();
         if (m_Stopped)
         {
@@ -384,7 +384,7 @@ void Parser::ParseVariantArmPattern(Target& out)
         out.m_Variant = '.' + vname.m_Text;
         if (Eat("{"))
         {
-            MarkPrevious(SyntaxLayout::List);
+            MarkPrevious(SyntaxLayout::Role::List);
             bool hasSub = false;
             std::vector<std::shared_ptr<MatchPattern>> subPats;
             if (!At("}"))
@@ -577,20 +577,20 @@ auto Parser::ParsePatternLiteral() -> E
     auto start = Peek().m_Span.m_Start;
     bool negative = Eat("-");
     auto t = Take();
-    if (t.m_Kind != Token::Number && t.m_Kind != Token::Char)
+    if (t.m_Kind != Token::Kind::Number && t.m_Kind != Token::Kind::Char)
     {
         Fail("E0003", "expected a pattern: `_`, `.variant`, or an integer / char literal", t.m_Span);
         return {};
     }
-    if (negative && t.m_Kind == Token::Char)
+    if (negative && t.m_Kind == Token::Kind::Char)
     {
         Fail("E0003", "negative char literal: a char or byte pattern cannot be negated", {start, t.m_Span.m_End});
         return {};
     }
     auto value = MakeExpr();
-    value->m_Kind = Expr::Integer;
+    value->m_Kind = Expr::Kind::Integer;
     value->m_Text = t.m_Text;
-    if (t.m_Kind == Token::Char)
+    if (t.m_Kind == Token::Kind::Char)
     {
         value->m_Literal = t.m_Text.front() == 'b' ? Expr::Literal::Byte : Expr::Literal::Char;
         size_t at = t.m_Span.m_Start;
@@ -608,7 +608,7 @@ auto Parser::ParsePatternLiteral() -> E
         return value;
     }
     auto unary = MakeExpr();
-    unary->m_Kind = Expr::Unary;
+    unary->m_Kind = Expr::Kind::Unary;
     unary->m_Text = "-";
     unary->m_Span = {start, t.m_Span.m_End};
     unary->m_Args.push_back(std::move(value));

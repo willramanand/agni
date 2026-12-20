@@ -44,18 +44,18 @@ bool arm_awaits(const MatchArm& arm) {
 // await-bearing `defer` form; nested `await` inside its operand or multi-stmt `defer` blocks stay
 // refused.
 bool is_defer_await(const Stmt& st) {
-    if (st.m_Kind != Stmt::Defer || !st.m_Body) {
+    if (st.m_Kind != Stmt::Kind::Defer || !st.m_Body) {
         return false;
     }
     const Stmt* inner = st.m_Body.Get();
-    if ((inner->m_Kind != Stmt::Expression && inner->m_Kind != Stmt::Discard) || !inner->m_Expr ||
-        inner->m_Expr->m_Kind != Expr::Await || inner->m_Expr->m_Args.empty() || !inner->m_Expr->m_Args[0]) {
+    if ((inner->m_Kind != Stmt::Kind::Expression && inner->m_Kind != Stmt::Kind::Discard) || !inner->m_Expr ||
+        inner->m_Expr->m_Kind != Expr::Kind::Await || inner->m_Expr->m_Args.empty() || !inner->m_Expr->m_Args[0]) {
         return false;
     }
     return !expression_awaits(*inner->m_Expr->m_Args[0]);
 }
 bool expression_awaits(const Expr& e) {
-    if (e.m_Kind == Expr::Await) {
+    if (e.m_Kind == Expr::Kind::Await) {
         return true;
     }
     for (const auto& a : e.m_Args) {
@@ -72,7 +72,7 @@ bool expression_awaits(const Expr& e) {
 }
 // Whether evaluating `e` runs code with effects that lifting an `await` past it would reorder.
 bool expression_calls(const Expr& e) {
-    if (e.m_Kind == Expr::Call || e.m_Kind == Expr::MethodCall || e.m_Kind == Expr::New) {
+    if (e.m_Kind == Expr::Kind::Call || e.m_Kind == Expr::Kind::MethodCall || e.m_Kind == Expr::Kind::New) {
         return true;
     }
     for (const auto& a : e.m_Args) {

@@ -29,17 +29,17 @@ auto EvaluateTarget(const TargetPredicate& condition, const BuildConfig& build) 
     const auto& target = *build.target;
     switch (condition.m_Kind)
     {
-    case TargetPredicate::Any:
+    case TargetPredicate::Kind::Any:
         return std::any_of(condition.m_Children.begin(), condition.m_Children.end(),
                            [&](const TargetPredicate& child)
                            {
                                return EvaluateTarget(child, build);
                            });
-    case TargetPredicate::All:
+    case TargetPredicate::Kind::All:
         return EvaluateTarget(condition.m_Children, build);
-    case TargetPredicate::Not:
+    case TargetPredicate::Kind::Not:
         return !condition.m_Children.empty() && !EvaluateTarget(condition.m_Children.front(), build);
-    case TargetPredicate::Leaf:
+    case TargetPredicate::Kind::Leaf:
         break;
     }
     const std::string_view k_Predicate = condition.m_Predicate;
@@ -100,7 +100,7 @@ auto EvaluateTarget(const std::vector<TargetPredicate>& conditions, const BuildC
 }
 auto TargetConditionText(const TargetPredicate& condition) -> std::string
 {
-    if (condition.m_Kind == TargetPredicate::Leaf)
+    if (condition.m_Kind == TargetPredicate::Kind::Leaf)
     {
         if (condition.m_Predicate == "build::test")
         {
@@ -108,8 +108,8 @@ auto TargetConditionText(const TargetPredicate& condition) -> std::string
         }
         return condition.m_Predicate + "(" + Agni::Support::JsonString(condition.m_Value) + ")";
     }
-    std::string text = condition.m_Kind == TargetPredicate::Any   ? "any("
-                       : condition.m_Kind == TargetPredicate::All ? "all("
+    std::string text = condition.m_Kind == TargetPredicate::Kind::Any   ? "any("
+                       : condition.m_Kind == TargetPredicate::Kind::All ? "all("
                                                                   : "not(";
     for (size_t i = 0; i < condition.m_Children.size(); ++i)
     {
@@ -156,11 +156,11 @@ auto TrySelectTarget(Source& source, Module& module, const BuildConfig& build, s
         {
             return;
         }
-        if (condition.m_Kind != TargetPredicate::Leaf)
+        if (condition.m_Kind != TargetPredicate::Kind::Leaf)
         {
             for (const auto& child : condition.m_Children)
             {
-                self(self, child, negated != (condition.m_Kind == TargetPredicate::Not), visible);
+                self(self, child, negated != (condition.m_Kind == TargetPredicate::Kind::Not), visible);
                 if (failed)
                 {
                     return;

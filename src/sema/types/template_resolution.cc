@@ -210,7 +210,7 @@ Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
     }
     if (arg.m_Name == "void") {
       VoidResultUse::Fail(program, src, written[i].m_Span,
-                          ValueRequirement::TypeArgument);
+                          ValueRequirement::Kind::TypeArgument);
       return Type{};
     }
     if (!param.m_Ref && !param.m_OwnedBound && !param.m_FnSignature &&

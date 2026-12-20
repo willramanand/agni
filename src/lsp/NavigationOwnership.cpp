@@ -123,15 +123,15 @@ std::optional<LocalBindingInfo> FindLocalBinding(const Module& module,
       if (found) {
         return;
       }
-      if ((st.m_Kind == Stmt::Binding || st.m_Kind == Stmt::IfLet ||
-           st.m_Kind == Stmt::For) &&
+      if ((st.m_Kind == Stmt::Kind::Binding || st.m_Kind == Stmt::Kind::IfLet ||
+           st.m_Kind == Stmt::Kind::For) &&
           st.m_Symbol >= 0 && st.m_Name == name && st.m_Span.m_Start <= decl.m_Start &&
           decl.m_End <= st.m_Span.m_End) {
         const Span id = IdentifierSpan(text, st.m_Span, st.m_Name);
         if (id.m_Start == decl.m_Start && id.m_End == decl.m_End) {
           found = LocalBindingInfo{
               enclosing, &st.m_Type, st.m_Symbol,
-              st.m_Kind == Stmt::Binding ? st.m_Expr.Get() : nullptr, st.m_Name};
+              st.m_Kind == Stmt::Kind::Binding ? st.m_Expr.Get() : nullptr, st.m_Name};
           return;
         }
       }
@@ -172,7 +172,7 @@ const Function* ClosureFromExpr(const Program& program, const Module& module,
       return it->second->m_Closure;
     }
   }
-  if (e->m_Kind == Expr::Name && e->m_Text.starts_with("$closure")) {
+  if (e->m_Kind == Expr::Kind::Name && e->m_Text.starts_with("$closure")) {
     for (const auto& f : module.m_Functions) {
       if (f.m_Name == e->m_Text && f.m_Closure) {
         return &f;
@@ -432,10 +432,10 @@ AsyncAwaitSummary CollectAsyncLiveVars(const Function& fn) {
       }
     }
     void VisitExpr(const Expr& e) {
-      if (e.m_Kind == Expr::Await) {
+      if (e.m_Kind == Expr::Kind::Await) {
         await_positions.push_back(e.m_Span.m_Start);
       }
-      if (e.m_Kind == Expr::Name && !e.m_Text.empty()) {
+      if (e.m_Kind == Expr::Kind::Name && !e.m_Text.empty()) {
         RecordUse(e.m_Text, e.m_Symbol, e.m_Span.m_End);
       }
       for (const auto& a : e.m_Args) {
@@ -469,11 +469,11 @@ AsyncAwaitSummary CollectAsyncLiveVars(const Function& fn) {
       }
     }
     void VisitStmt(const Stmt& st) {
-      if ((st.m_Kind == Stmt::Binding || st.m_Kind == Stmt::IfLet ||
-           st.m_Kind == Stmt::For) &&
+      if ((st.m_Kind == Stmt::Kind::Binding || st.m_Kind == Stmt::Kind::IfLet ||
+           st.m_Kind == Stmt::Kind::For) &&
           !st.m_Name.Empty() && !st.m_Name.StartsWith('$')) {
         const size_t init_use =
-            st.m_Kind == Stmt::Binding ? st.m_Span.m_End : st.m_Span.m_Start;
+            st.m_Kind == Stmt::Kind::Binding ? st.m_Span.m_End : st.m_Span.m_Start;
         bindings.push_back(
             {st.m_Name, st.m_Symbol, &st.m_Type, st.m_Span.m_Start, init_use});
       }

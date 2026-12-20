@@ -223,7 +223,7 @@ void UnitRules::report(Diagnostic d, const Rule& rule, LintLevel level, Span sit
 }
 
 const LintTargets::Target* LintTargets::find(const Program& program, const Expr& call) {
-    if (call.m_Kind != Expr::Call || (call.m_LinkName.Empty() && !call.m_InstanceCall)) {
+    if (call.m_Kind != Expr::Kind::Call || (call.m_LinkName.Empty() && !call.m_InstanceCall)) {
         return nullptr;
     }
     if (!indexed) {

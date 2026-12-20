@@ -168,7 +168,7 @@ std::optional<std::string> RequirementSignature(
   size_t parameter = 0;
   for (size_t i = method + 2; i + 1 < tokens.size(); ++i) {
     const auto& token = tokens[i];
-    if (token.m_Kind != Token::Word) {
+    if (token.m_Kind != Token::Kind::Word) {
       continue;
     }
     if (parameter < requirement.m_Parameters.size() &&
@@ -285,7 +285,7 @@ const Expr* MatchAt(const Expr* e, Span span) {
   if (!e) {
     return nullptr;
   }
-  if (e->m_Kind == Expr::Match && e->m_Span.m_Start == span.m_Start &&
+  if (e->m_Kind == Expr::Kind::Match && e->m_Span.m_Start == span.m_Start &&
       e->m_Span.m_End == span.m_End) {
     return e;
   }
@@ -385,7 +385,7 @@ std::optional<EnclosingStmt> FindEnclosingStmt(const Stmt* s, Span target,
                                                const std::string& text) {
   if (!s || target.m_Start < s->m_Span.m_Start || target.m_End > s->m_Span.m_End ||
       s->m_DestructurePart || s->m_DestructureEnd ||
-      (s->m_Kind == Stmt::Binding && s->m_Name.StartsWith('$'))) {
+      (s->m_Kind == Stmt::Kind::Binding && s->m_Name.StartsWith('$'))) {
     return std::nullopt;
   }
   const bool next_unsafe = in_unsafe || s->m_UnsafeBlock;
@@ -400,7 +400,7 @@ std::optional<EnclosingStmt> FindEnclosingStmt(const Stmt* s, Span target,
     }
     return EnclosingStmt{nullptr, s, next_unsafe};
   }
-  if (s->m_Kind == Stmt::Block) {
+  if (s->m_Kind == Stmt::Kind::Block) {
     for (const auto& child : s->m_Statements) {
       if (auto found =
               FindEnclosingStmt(child.Get(), target, next_unsafe, text)) {
@@ -412,8 +412,8 @@ std::optional<EnclosingStmt> FindEnclosingStmt(const Stmt* s, Span target,
     }
     return std::nullopt;
   }
-  if (s->m_Kind == Stmt::If || s->m_Kind == Stmt::IfLet || s->m_Kind == Stmt::While ||
-      s->m_Kind == Stmt::For || s->m_Kind == Stmt::ConstFor) {
+  if (s->m_Kind == Stmt::Kind::If || s->m_Kind == Stmt::Kind::IfLet || s->m_Kind == Stmt::Kind::While ||
+      s->m_Kind == Stmt::Kind::For || s->m_Kind == Stmt::Kind::ConstFor) {
     for (const auto* branch : {s->m_Body.Get(), s->m_Otherwise.Get()}) {
       if (auto found = FindEnclosingStmt(branch, target, next_unsafe, text)) {
         return found;
@@ -421,7 +421,7 @@ std::optional<EnclosingStmt> FindEnclosingStmt(const Stmt* s, Span target,
     }
     return EnclosingStmt{nullptr, s, next_unsafe};
   }
-  if (s->m_Kind == Stmt::Match) {
+  if (s->m_Kind == Stmt::Kind::Match) {
     if (auto found =
             FindEnclosingStmtInExpr(s->m_Expr.Get(), target, next_unsafe, text)) {
       return found;
@@ -439,7 +439,7 @@ std::optional<EnclosingStmt> FindEnclosingStmt(const Stmt* s, Span target,
       return found;
     }
   }
-  const bool tail_expr = s->m_Kind == Stmt::Expression &&
+  const bool tail_expr = s->m_Kind == Stmt::Kind::Expression &&
                          (s->m_Span.m_End == 0 || s->m_Span.m_End > text.size() ||
                           text[s->m_Span.m_End - 1] != ';');
   if (tail_expr) {
@@ -537,7 +537,7 @@ std::optional<std::string> AssocConstStub(const Program& program,
   if (const auto symbol = unit->m_ImportedSymbols.find(name);
       symbol != unit->m_ImportedSymbols.end()) {
     const auto& binding = symbol->second;
-    if (binding.m_Kind != Unit::ImportedSymbol::Alias ||
+    if (binding.m_Kind != Unit::ImportedSymbol::Kind::Alias ||
         binding.m_Unit >= program.m_Units.size() ||
         (unit != &home && !binding.m_Reexported)) {
       return std::nullopt;
@@ -575,7 +575,7 @@ std::optional<std::string> AssocConstStub(const Program& program,
 bool UnsafeWrapHidesBinding(const EnclosingStmt& found,
                             const std::vector<Token>& tokens) {
   const auto& stmt = *found.stmt;
-  if (stmt.m_Kind != Stmt::Binding) {
+  if (stmt.m_Kind != Stmt::Kind::Binding) {
     return false;
   }
   if (found.scope_end <= stmt.m_Span.m_End || tokens.empty()) {
@@ -586,8 +586,8 @@ bool UnsafeWrapHidesBinding(const EnclosingStmt& found,
       tokens.begin(), tokens.end(),
       [&](const Token& t) { return t.m_Span.m_Start < stmt.m_Span.m_End; });
   for (; it != tokens.end() && it->m_Span.m_Start < found.scope_end; ++it) {
-    if ((it->m_Kind == Token::Word && it->m_Text == name) ||
-        (it->m_Kind == Token::Text && it->m_Text.find('{') != std::string::npos &&
+    if ((it->m_Kind == Token::Kind::Word && it->m_Text == name) ||
+        (it->m_Kind == Token::Kind::Text && it->m_Text.find('{') != std::string::npos &&
          it->m_Text.find(name) != std::string::npos)) {
       return true;
     }

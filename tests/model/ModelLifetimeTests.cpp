@@ -111,9 +111,9 @@ auto ArenaLifetime() -> bool
         {
             Agni::AstArenaScope scope(module.m_Arena.get());
             function.m_Body = Agni::MakeStmt();
-            function.m_Body->m_Kind = Agni::Stmt::Return;
+            function.m_Body->m_Kind = Agni::Stmt::Kind::Return;
             function.m_Body->m_Expr = Agni::MakeExpr();
-            function.m_Body->m_Expr->m_Kind = Expr::Integer;
+            function.m_Body->m_Expr->m_Kind = Expr::Kind::Integer;
             function.m_Body->m_Expr->m_Text = "7";
         }
         auto* node = function.m_Body->m_Expr.Get();

@@ -569,11 +569,11 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
         };
         const auto override_formula = [&](const std::vector<uint8_t>& needs) -> uint32_t {
             static constexpr std::pair<CapProp, uint8_t> table[] = {
-                {CapProp::Share, MarkerNeedShare},
-                {CapProp::Transfer, MarkerNeedTransfer},
-                {CapProp::ReloadSafe, MarkerNeedReloadSafe},
-                {CapProp::Copyable, MarkerNeedCopy},
-                {CapProp::Plain, MarkerNeedPlain},
+                {CapProp::Share, k_MarkerNeedShare},
+                {CapProp::Transfer, k_MarkerNeedTransfer},
+                {CapProp::ReloadSafe, k_MarkerNeedReloadSafe},
+                {CapProp::Copyable, k_MarkerNeedCopy},
+                {CapProp::Plain, k_MarkerNeedPlain},
             };
             uint32_t acc = CapFormulaGraph::k_True;
             for (size_t i = 0; i < needs.size() && i < item.m_Generics.size(); ++i) {

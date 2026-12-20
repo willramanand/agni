@@ -140,14 +140,14 @@ void BorrowChecker::SameLoanStore(const Expr& place, const std::vector<Access>& 
     bool through = false;
     bool indexed = false;
     for (const Expr* at = &place;
-         at->m_Kind == Expr::Member || at->m_Kind == Expr::Index || at->m_Kind == Expr::Dereference;
+         at->m_Kind == Expr::Kind::Member || at->m_Kind == Expr::Kind::Index || at->m_Kind == Expr::Kind::Dereference;
          at = at->m_Args[0].Get())
     {
-        if (at->m_Kind == Expr::Member)
+        if (at->m_Kind == Expr::Kind::Member)
         {
             extra.insert(extra.begin(), at->m_FieldIndices[0]);
         }
-        else if (at->m_Kind == Expr::Index)
+        else if (at->m_Kind == Expr::Kind::Index)
         {
             indexed = true;
         }
@@ -346,7 +346,7 @@ void BorrowChecker::StoreIntoLocal(const Path& path, const LoanSet& stored, Stat
 auto BorrowChecker::StoreSourceLoans(const Expr& arg, StoreInto::Kind kind, const Value& argument,
                                      const State& state) const -> LoanSet
 {
-    if (kind != StoreInto::Referent)
+    if (kind != StoreInto::Kind::Referent)
     {
         return argument.m_References.Check();
     }
@@ -416,7 +416,7 @@ auto BorrowChecker::RelaxedStore(size_t dest, int loan) const -> bool
         }
         for (const auto& from : entry.m_Sources)
         {
-            if (from.m_Kind != StoreInto::Value)
+            if (from.m_Kind != StoreInto::Kind::Value)
             {
                 continue;
             }
@@ -547,7 +547,7 @@ auto BorrowChecker::StoreCall(const Expr& e, const std::vector<LoanSet>& stored,
         for (const auto& sourceEntry : entry.m_Sources)
         {
             const auto& from = stored[sourceEntry.m_Index];
-            if (sourceEntry.m_Kind == StoreInto::Other && !from.Empty() && m_RegionChecks)
+            if (sourceEntry.m_Kind == StoreInto::Kind::Other && !from.Empty() && m_RegionChecks)
             {
                 FailBorrowRule(m_Source, diagnostic_rules::borrow_store_argument, e.m_Args[sourceEntry.m_Index]->m_Span,
                                "this call may store a borrow from an argument whose type only "

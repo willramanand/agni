@@ -33,7 +33,7 @@ E Leaf(Expr::Kind kind, std::string text) {
   return expr;
 }
 E Binary(E left, std::string op, E right) {
-  auto expr = Leaf(Expr::Binary, std::move(op));
+  auto expr = Leaf(Expr::Kind::Binary, std::move(op));
   expr->m_Args.push_back(std::move(left));
   expr->m_Args.push_back(std::move(right));
   return expr;
@@ -42,7 +42,7 @@ void TestArithmetic() {
   auto program = testing::CheckModule("");
   auto& unit = *program.m_Units.front();
   auto valid =
-      Binary(Leaf(Expr::Integer, "0x1_0"), "*", Leaf(Expr::Integer, "0b10"));
+      Binary(Leaf(Expr::Kind::Integer, "0x1_0"), "*", Leaf(Expr::Kind::Integer, "0b10"));
   Require(FoldLength(program, unit, *valid, nullptr) == 32,
           "binary and hex literal folding changed");
   auto reject = [&](E expr, const char* code) {
@@ -53,12 +53,12 @@ void TestArithmetic() {
     Require(stopped && unit.m_Source->m_Diagnostics.back().m_Code == code,
             "wrong length diagnostic");
   };
-  reject(Leaf(Expr::Integer, "1__2"), "E0003");
-  reject(Leaf(Expr::Integer, "18446744073709551616"), "E0501");
-  reject(Leaf(Expr::Integer, "9223372036854775808"), "E0002");
-  reject(Binary(Leaf(Expr::Integer, "3"), "/", Leaf(Expr::Integer, "0")),
+  reject(Leaf(Expr::Kind::Integer, "1__2"), "E0003");
+  reject(Leaf(Expr::Kind::Integer, "18446744073709551616"), "E0501");
+  reject(Leaf(Expr::Kind::Integer, "9223372036854775808"), "E0002");
+  reject(Binary(Leaf(Expr::Kind::Integer, "3"), "/", Leaf(Expr::Kind::Integer, "0")),
          "E0501");
-  reject(Binary(Leaf(Expr::Integer, "1"), "-", Leaf(Expr::Integer, "2")),
+  reject(Binary(Leaf(Expr::Kind::Integer, "1"), "-", Leaf(Expr::Kind::Integer, "2")),
          "E0501");
   Require(FoldLength(program, unit, *valid, nullptr) == 32,
           "a failed fold poisoned subsequent work");
@@ -77,7 +77,7 @@ void TestSubstitution() {
     const AstArenaScope active(&arena);
     const TypeParameters params(program, function);
     const auto count =
-        Binary(Leaf(Expr::Name, "N"), "-", Leaf(Expr::Integer, "2"));
+        Binary(Leaf(Expr::Kind::Name, "N"), "-", Leaf(Expr::Kind::Integer, "2"));
     array = ResolveArrayType(program, unit, Type{"u8"}, *count, nullptr);
     Require(
         g_CurrentAstArena == &arena && array.m_LengthExpr && array.m_Length == 1,

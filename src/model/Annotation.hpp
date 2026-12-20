@@ -19,17 +19,18 @@ namespace Agni
 // stacked annotations, ANDed.
 struct TargetPredicate
 {
-    enum Kind : uint8_t
+    enum class Kind : uint8_t
     {
         Leaf,
         Any,
         All,
         Not
     };
-    std::string m_Predicate, m_Value;
+    std::string m_Predicate;
+    std::string m_Value;
     Span m_Span;
     std::vector<TargetPredicate> m_Children = {};
-    Kind m_Kind = Leaf;
+    Kind m_Kind = Kind::Leaf;
 };
 // H3.1a: one non-target built-in directive (`@layout::align(16)`), checked
 // against the src/syntax/annotations.h registry at parse; number / text = its

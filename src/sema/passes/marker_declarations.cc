@@ -175,7 +175,7 @@ std::vector<uint8_t> MarkerNeeds(Unit& unit, const ConformanceDecl& decl,
                 p.m_Span);
             return {};
           }
-          need |= bound == "Copy" ? MarkerNeedCopy : MarkerNeedPlain;
+          need |= bound == "Copy" ? k_MarkerNeedCopy : k_MarkerNeedPlain;
         } else if (need_mode == 2) {
           if (bound != "Plain") {
             bail = FailNonThrowing(
@@ -186,7 +186,7 @@ std::vector<uint8_t> MarkerNeeds(Unit& unit, const ConformanceDecl& decl,
                 p.m_Span);
             return {};
           }
-          need |= MarkerNeedPlain;
+          need |= k_MarkerNeedPlain;
         } else {
           if (bound != "Share" && bound != "Transfer" &&
               bound != "ReloadSafe") {
@@ -212,9 +212,9 @@ std::vector<uint8_t> MarkerNeeds(Unit& unit, const ConformanceDecl& decl,
             bail = RecordStop(source, std::move(d));
             return {};
           }
-          need |= bound == "Share"      ? MarkerNeedShare
-                  : bound == "Transfer" ? MarkerNeedTransfer
-                                        : MarkerNeedReloadSafe;
+          need |= bound == "Share"      ? k_MarkerNeedShare
+                  : bound == "Transfer" ? k_MarkerNeedTransfer
+                                        : k_MarkerNeedReloadSafe;
         }
       }
       any = any || need != 0;

@@ -303,7 +303,7 @@ Wide Machine::value(const Expr& e) {
 // L-7 slice 4b: the local a place chain (`x`, `x.f`, `x[i].g`) names, or nullptr when `e`
 // is no place rooted at a local. Index operands run (and are bounds-checked) here.
 Value* Machine::place(const Expr& e) {
-    if (e.m_Kind == Expr::Name) {
+    if (e.m_Kind == Expr::Kind::Name) {
         if (locals) {
             if (const auto found = locals->find(e.m_Symbol); found != locals->end()) {
                 return &found->second;
@@ -311,7 +311,7 @@ Value* Machine::place(const Expr& e) {
         }
         return nullptr;
     }
-    if ((e.m_Kind == Expr::Member || e.m_Kind == Expr::Index) && !e.m_Args.empty() && e.m_Args[0]) {
+    if ((e.m_Kind == Expr::Kind::Member || e.m_Kind == Expr::Kind::Index) && !e.m_Args.empty() && e.m_Args[0]) {
         Value* base = place(*e.m_Args[0]);
         return base ? part(*base, e) : nullptr;
     }
@@ -320,14 +320,14 @@ Value* Machine::place(const Expr& e) {
 
 // The field / element of aggregate `base` that Member / Index `e` selects.
 Value* Machine::part(Value& base, const Expr& e) {
-    const Wide at = e.m_Kind == Expr::Member
+    const Wide at = e.m_Kind == Expr::Kind::Member
                         ? Wide(e.m_FieldIndices.empty() ? -1 : Wide(e.m_FieldIndices[0]))
                         : value(*e.m_Args[1]);
     if (failed()) {
         return nullptr;
     }
     if (at < 0 || at >= Wide(base.parts.size())) {
-        if (e.m_Kind == Expr::Index) {
+        if (e.m_Kind == Expr::Kind::Index) {
             fail("index " + std::to_string(static_cast<long long>(at)) +
                      " out of bounds for length " + std::to_string(base.parts.size()) +
                      " in const fn evaluation",
@@ -342,7 +342,7 @@ Value* Machine::part(Value& base, const Expr& e) {
 
 Value Machine::aggregate(const Expr& e) {
     Value out;
-    if (e.m_Kind == Expr::ArrayRepeat) {
+    if (e.m_Kind == Expr::Kind::ArrayRepeat) {
         const Value element = eval(*e.m_Args[0]);
         if (failed()) {
             return {};
@@ -363,7 +363,7 @@ Value Machine::aggregate(const Expr& e) {
     }
     out.parts.resize(e.m_Args.size());
     for (size_t i = 0; i < e.m_Args.size(); ++i) {
-        const size_t at = e.m_Kind == Expr::Initializer ? e.m_FieldIndices[i] : i;
+        const size_t at = e.m_Kind == Expr::Kind::Initializer ? e.m_FieldIndices[i] : i;
         if (at >= out.parts.size()) {
             fail("a `c union` value cannot run in const fn evaluation", e.m_Span);
             return {};
@@ -387,7 +387,7 @@ Value Machine::eval(const Expr& e) {
         return encode(*e.m_FloatingConstant, e.m_Type);
     }
     switch (e.m_Kind) {
-    case Expr::Integer:
+    case Expr::Kind::Integer:
         if (e.m_Literal == Expr::Literal::Text && e.m_Type.StringView()) {
             if (!charge(std::max<uint64_t>(1, e.m_Text.size()), e.m_Span)) {
                 return {};
@@ -397,11 +397,11 @@ Value Machine::eval(const Expr& e) {
             return v;
         }
         break;
-    case Expr::Boolean:
+    case Expr::Kind::Boolean:
         return e.m_Text == "true";
-    case Expr::Null:
+    case Expr::Kind::Null:
         return Value{0};
-    case Expr::OptionalTest:
+    case Expr::Kind::OptionalTest:
         if (e.m_Args.size() == 1 && e.m_Args[0]) {
             const bool present = eval(*e.m_Args[0]).bits != 0;
             if (failed()) {
@@ -410,7 +410,7 @@ Value Machine::eval(const Expr& e) {
             return Value{Wide{(e.m_Text == "!=" ? present : !present) ? 1 : 0}};
         }
         break;
-    case Expr::Present:
+    case Expr::Kind::Present:
         if (e.m_Args.size() == 1 && e.m_Args[0]) {
             Value v(1);
             v.parts.push_back(eval(*e.m_Args[0]));
@@ -420,7 +420,7 @@ Value Machine::eval(const Expr& e) {
             return v;
         }
         break;
-    case Expr::PlaceValue:
+    case Expr::Kind::PlaceValue:
         if (e.m_Args.empty() && place_value) {
             return copied(*place_value, e.m_Span);
         }
@@ -428,19 +428,19 @@ Value Machine::eval(const Expr& e) {
             return eval(*e.m_Args[0]);
         }
         break;
-    case Expr::Name:
+    case Expr::Kind::Name:
         if (const Value* local = place(e)) {
             return copied(*local, e.m_Span);
         }
         break;
-    case Expr::Move:
-    case Expr::Temporary: // the checker's slot for an rvalue base (`f().xs[i]`)
+    case Expr::Kind::Move:
+    case Expr::Kind::Temporary: // the checker's slot for an rvalue base (`f().xs[i]`)
         if (e.m_Args.size() == 1 && e.m_Args[0]) {
             return eval(*e.m_Args[0]);
         }
         break;
-    case Expr::Member:
-    case Expr::Index:
+    case Expr::Kind::Member:
+    case Expr::Kind::Index:
         if (e.m_Args.empty() || !e.m_Args[0]) {
             break;
         }
@@ -459,11 +459,11 @@ Value Machine::eval(const Expr& e) {
             Value* elem = part(base, e);
             return elem ? std::move(*elem) : Value{};
         }
-    case Expr::Initializer:
-    case Expr::ArrayLiteral:
-    case Expr::ArrayRepeat:
+    case Expr::Kind::Initializer:
+    case Expr::Kind::ArrayLiteral:
+    case Expr::Kind::ArrayRepeat:
         return aggregate(e);
-    case Expr::Unary: {
+    case Expr::Kind::Unary: {
         const Wide a = value(*e.m_Args[0]);
         if (failed()) {
             return {};
@@ -480,9 +480,9 @@ Value Machine::eval(const Expr& e) {
         }
         break;
     }
-    case Expr::Binary:
+    case Expr::Kind::Binary:
         return binary(e);
-    case Expr::Cast:
+    case Expr::Kind::Cast:
         if (scalar(e.m_Type) && scalar(e.m_Args[0]->m_Type)) {
             const Wide a = value(*e.m_Args[0]);
             if (failed()) {
@@ -514,7 +514,7 @@ Value Machine::eval(const Expr& e) {
             return e.m_Type.m_Name == "bool" ? Wide(a != 0) : checked(a, e.m_Type, "as", e.m_Span);
         }
         break;
-    case Expr::Call:
+    case Expr::Kind::Call:
         if (is_std_meta_builtin(e, generics ? generics->program : nullptr)) {
             return meta_call(e);
         }
@@ -540,7 +540,7 @@ Value Machine::eval(const Expr& e) {
             return invoke(*f, std::move(args), e.m_Span, std::move(type_args));
         }
         break;
-    case Expr::PointerMethod:
+    case Expr::Kind::PointerMethod:
         // L-7 slice 6: a layout query over a type parameter, answered per instance.
         if (e.m_LayoutQuery && generics && (e.m_Text == "size_of" || e.m_Text == "align_of")) {
             if (const auto laid = generics->layout(e.m_Text, concrete(e.m_CastType))) {
@@ -639,7 +639,7 @@ Value Machine::eval(const Expr& e) {
             return Value{0};
         }
         break;
-    case Expr::Variant: {
+    case Expr::Kind::Variant: {
         // RF2.d.6 (D1098): an enum value = its tag in `bits`, payload fields in `parts`
         // (declared field order).
         if (e.m_Symbol < 0) {
@@ -659,7 +659,7 @@ Value Machine::eval(const Expr& e) {
         }
         return v;
     }
-    case Expr::Match:
+    case Expr::Kind::Match:
         if (const MatchArm* arm = select(e); arm && arm->m_Expr) {
             if (arm->m_Body) { // D1107: an `if` arm's straight-line statements first
                 for (const auto& st : arm->m_Body->m_Statements) {
@@ -781,9 +781,9 @@ Flow Machine::statement(const Stmt& st) {
         return Flow::Normal;
     }
     switch (st.m_Kind) {
-    case Stmt::Block:
+    case Stmt::Kind::Block:
         return statements(st.m_Statements);
-    case Stmt::Binding: {
+    case Stmt::Kind::Binding: {
         Value bound = st.m_Expr ? eval(*st.m_Expr) : Value{};
         if (failed()) {
             return Flow::Normal;
@@ -791,12 +791,12 @@ Flow Machine::statement(const Stmt& st) {
         (*locals)[st.m_Symbol] = std::move(bound);
         return Flow::Normal;
     }
-    case Stmt::Expression:
+    case Stmt::Kind::Expression:
         if (st.m_Expr) {
             value(*st.m_Expr);
         }
         return Flow::Normal;
-    case Stmt::Assign: {
+    case Stmt::Kind::Assign: {
         // A local or a field / element chain of one (slice 4b). The target is found
         // first; the value cannot move it (calls run in their own frames).
         Value* target = place(*st.m_Place);
@@ -817,7 +817,7 @@ Flow Machine::statement(const Stmt& st) {
         *target = std::move(v);
         return Flow::Normal;
     }
-    case Stmt::If: {
+    case Stmt::Kind::If: {
         const Wide cond = value(*st.m_Condition);
         if (failed()) {
             return Flow::Normal;
@@ -827,7 +827,7 @@ Flow Machine::statement(const Stmt& st) {
         }
         return st.m_Otherwise ? statement(*st.m_Otherwise) : Flow::Normal;
     }
-    case Stmt::IfLet: {
+    case Stmt::Kind::IfLet: {
         Value opt = eval(*st.m_Condition);
         if (failed()) {
             return Flow::Normal;
@@ -842,9 +842,9 @@ Flow Machine::statement(const Stmt& st) {
         }
         return st.m_Otherwise ? statement(*st.m_Otherwise) : Flow::Normal;
     }
-    case Stmt::ConstFor:
+    case Stmt::Kind::ConstFor:
         return const_for_statement(st);
-    case Stmt::While:
+    case Stmt::Kind::While:
         while (true) {
             const Wide cond = value(*st.m_Condition);
             if (failed() || cond == 0) {
@@ -862,11 +862,11 @@ Flow Machine::statement(const Stmt& st) {
             }
         }
         return Flow::Normal;
-    case Stmt::Break:
+    case Stmt::Kind::Break:
         return Flow::Break;
-    case Stmt::Continue:
+    case Stmt::Kind::Continue:
         return Flow::Continue;
-    case Stmt::Return: {
+    case Stmt::Kind::Return: {
         Value val = st.m_Expr ? eval(*st.m_Expr) : Value{};
         if (failed()) {
             return Flow::Normal;
@@ -874,8 +874,8 @@ Flow Machine::statement(const Stmt& st) {
         returned = std::move(val);
         return Flow::Return;
     }
-    case Stmt::Match:
-        if (st.m_Expr && st.m_Expr->m_Kind == Expr::Match) {
+    case Stmt::Kind::Match:
+        if (st.m_Expr && st.m_Expr->m_Kind == Expr::Kind::Match) {
             const MatchArm* arm = select(*st.m_Expr);
             if (failed() || !arm) {
                 return Flow::Normal;

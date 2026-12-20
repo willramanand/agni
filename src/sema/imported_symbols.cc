@@ -33,7 +33,7 @@ Module* FindImportedInterface(const Program& program, const Unit& unit,
     }
   }
   const auto* symbol = FindImportedSymbol(unit, name);
-  if (!symbol || symbol->m_Kind != Unit::ImportedSymbol::Interface) {
+  if (!symbol || symbol->m_Kind != Unit::ImportedSymbol::Kind::Interface) {
     return nullptr;
   }
   name = symbol->m_Name;
@@ -41,9 +41,9 @@ Module* FindImportedInterface(const Program& program, const Unit& unit,
 }
 bool IsImportedType(const Unit& unit, const std::string& name) {
   const auto* symbol = FindImportedSymbol(unit, name);
-  return symbol && (symbol->m_Kind == Unit::ImportedSymbol::Structure ||
-                    symbol->m_Kind == Unit::ImportedSymbol::Enumeration ||
-                    symbol->m_Kind == Unit::ImportedSymbol::Alias);
+  return symbol && (symbol->m_Kind == Unit::ImportedSymbol::Kind::Structure ||
+                    symbol->m_Kind == Unit::ImportedSymbol::Kind::Enumeration ||
+                    symbol->m_Kind == Unit::ImportedSymbol::Kind::Alias);
 }
 
 // A module-scope item `name` the unit declares or imports (shadows a builtin

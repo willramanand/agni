@@ -72,10 +72,10 @@ const Expr* FoldedText(const Module& module, Span span) {
     // outermost node (seen first) decides; an unfolded join means a runtime
     // hole.
     if (e->m_Span.m_Start == span.m_Start && e->m_Span.m_End == span.m_End) {
-      if (e->m_Kind == Expr::Integer && e->m_Literal == Expr::Literal::Text) {
+      if (e->m_Kind == Expr::Kind::Integer && e->m_Literal == Expr::Literal::Text) {
         return e;
       }
-      if (e->m_Kind == Expr::Binary && e->m_Interpolation) {
+      if (e->m_Kind == Expr::Kind::Binary && e->m_Interpolation) {
         return nullptr;
       }
     }
@@ -218,7 +218,7 @@ std::optional<std::pair<Span, std::string>> Server::NewSite(Analysis& analysis,
   if ((at == tokens.end() || at->m_Span.m_Start > offset) && at != tokens.begin()) {
     --at;
   }
-  if (at == tokens.end() || at->m_Kind != Token::Word || at->m_Text != "new" ||
+  if (at == tokens.end() || at->m_Kind != Token::Kind::Word || at->m_Text != "new" ||
       at->m_Span.m_Start > offset || at->m_Span.m_End < offset) {
     return std::nullopt;
   }
@@ -227,7 +227,7 @@ std::optional<std::pair<Span, std::string>> Server::NewSite(Analysis& analysis,
   // path from the root.
   std::string name, spelled;  // spelled: as written (`mod::T`, c-debt-batch10)
   // Words joined by `::`: step over each `::` to the next word.
-  for (++at; at != tokens.end() && at->m_Kind == Token::Word; at += 2) {
+  for (++at; at != tokens.end() && at->m_Kind == Token::Kind::Word; at += 2) {
     name += at->m_Text;
     spelled += at->m_Text;
     if (at + 1 == tokens.end() || at[1].m_Text != "::") {
@@ -262,7 +262,7 @@ std::optional<std::pair<Span, std::string>> Server::LiteralSite(
       tokens.begin(), tokens.end(),
       [&](const Token& token) { return token.m_Span.m_End <= offset; });
   if (found == tokens.end() || found->m_Span.m_Start > offset ||
-      (found->m_Kind != Token::Char && found->m_Kind != Token::Text)) {
+      (found->m_Kind != Token::Kind::Char && found->m_Kind != Token::Kind::Text)) {
     return std::nullopt;
   }
   // Inside a `$"` hole (c-lsp-interp): the literal under the cursor in the hole
@@ -270,7 +270,7 @@ std::optional<std::pair<Span, std::string>> Server::LiteralSite(
   // r2-7-end); hole code that is no literal and no symbol has no hover. The
   // braces belong to the outer literal.
   Token chosen = *found;
-  if (chosen.m_Kind == Token::Text && chosen.m_Text.starts_with('$')) {
+  if (chosen.m_Kind == Token::Kind::Text && chosen.m_Text.starts_with('$')) {
     Source scan;
     scan.m_Text = analysis.source->m_Text;
     for (;;) {
@@ -290,11 +290,11 @@ std::optional<std::pair<Span, std::string>> Server::LiteralSite(
       }
       const auto part =
           std::find_if(inner.begin(), inner.end(), [&](const Token& t) {
-            return t.m_Kind != Token::End && t.m_Span.m_Start <= offset &&
+            return t.m_Kind != Token::Kind::End && t.m_Span.m_Start <= offset &&
                    offset < t.m_Span.m_End;
           });
       if (part == inner.end() ||
-          (part->m_Kind != Token::Text && part->m_Kind != Token::Char)) {
+          (part->m_Kind != Token::Kind::Text && part->m_Kind != Token::Kind::Char)) {
         return std::nullopt;
       }
       chosen = Token{scan.m_Text.substr(part->m_Span.m_Start,
@@ -309,7 +309,7 @@ std::optional<std::pair<Span, std::string>> Server::LiteralSite(
   Source scratch;
   scratch.m_Text = at->m_Text;
   std::string code, note;
-  if (at->m_Kind == Token::Char) {
+  if (at->m_Kind == Token::Kind::Char) {
     size_t cursor = 0;
     uint32_t scalar = 0;
     if (!TryScanCharLiteral(scratch, cursor, scalar)) {
@@ -335,7 +335,7 @@ std::optional<std::pair<Span, std::string>> Server::LiteralSite(
     // count.
     const bool byte_string = at->m_Text.starts_with("b\"");
     const size_t prefix = interpolated || byte_string ? 1 : 0;
-    const Token whole{at->m_Text, {0, at->m_Text.size()}, Token::Text};
+    const Token whole{at->m_Text, {0, at->m_Text.size()}, Token::Kind::Text};
     std::string bytes;
     if (!interpolated) {
       const bool decoded = byte_string
@@ -439,7 +439,7 @@ std::optional<std::pair<Span, std::string>> Server::LayoutSite(
       tokens.begin(), tokens.end(),
       [&](const Token& token) { return token.m_Span.m_End <= offset; });
   if (at == tokens.end() || at->m_Span.m_Start > offset ||
-      at->m_Kind != Token::Word) {
+      at->m_Kind != Token::Kind::Word) {
     return std::nullopt;
   }
   const auto& word = at->m_Text;
@@ -459,10 +459,10 @@ std::optional<std::pair<Span, std::string>> Server::LayoutSite(
     // Integer (args gone); size_of / align_of stay a PointerMethod (a generic
     // `T` is answered per instance, no constant); a held assertion = `true`.
     const bool match =
-        assertion ? e.m_Kind == Expr::Boolean && e.m_Span.m_Start == at->m_Span.m_Start
+        assertion ? e.m_Kind == Expr::Kind::Boolean && e.m_Span.m_Start == at->m_Span.m_Start
         : word == "offset_of"
-            ? e.m_LayoutQuery && e.m_Kind == Expr::Integer
-            : e.m_LayoutQuery && e.m_Kind == Expr::PointerMethod && e.m_Text == word;
+            ? e.m_LayoutQuery && e.m_Kind == Expr::Kind::Integer
+            : e.m_LayoutQuery && e.m_Kind == Expr::Kind::PointerMethod && e.m_Text == word;
     if (match) {
       best = &e;
     }

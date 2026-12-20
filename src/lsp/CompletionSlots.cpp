@@ -442,22 +442,22 @@ std::vector<Candidate> AnnotationCandidates(const Program& program,
   if (reserved || (qualifier == "task" && (mask & kAnnAsync))) {
     unsigned builtin_mask = 0;
     if (mask & kAnnStruct) {
-      builtin_mask |= Annotations::Struct | Annotations::CStruct |
-                      Annotations::CUnion | Annotations::Declaration;
+      builtin_mask |= Annotations::Target::k_Struct | Annotations::Target::k_CStruct |
+                      Annotations::Target::k_CUnion | Annotations::Target::k_Declaration;
     }
     if (mask & kAnnEnum) {
-      builtin_mask |= Annotations::Enum | Annotations::Declaration;
+      builtin_mask |= Annotations::Target::k_Enum | Annotations::Target::k_Declaration;
     }
     if (mask & kAnnField) {
       builtin_mask |=
-          Annotations::Field | Annotations::GpuField | Annotations::CField;
+          Annotations::Target::k_Field | Annotations::Target::k_GpuField | Annotations::Target::k_CField;
     }
     if (mask & kAnnVariant) {
-      builtin_mask |= Annotations::Variant;
+      builtin_mask |= Annotations::Target::k_Variant;
     }
     if (mask & kAnnFn) {
-      builtin_mask |= Annotations::Function | Annotations::CFunction |
-                      Annotations::Declaration;
+      builtin_mask |= Annotations::Target::k_Function | Annotations::Target::k_CFunction |
+                      Annotations::Target::k_Declaration;
     }
     for (const auto& entry : Annotations::Entries()) {
       if (entry.m_Space == qualifier && (entry.m_Targets & builtin_mask) != 0 &&

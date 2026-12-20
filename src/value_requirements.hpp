@@ -45,22 +45,22 @@ class ValueRequirements {
         if (t.m_Element) {
             visit(*t.m_Element, span);
             if (t.m_Form == Type::Form::Optional) {
-                require_value(*t.m_Element, span, ValueRequirement::OptionalPayload);
+                require_value(*t.m_Element, span, ValueRequirement::Kind::OptionalPayload);
             } else if (t.m_Form == Type::Form::Array) {
-                require_value(*t.m_Element, span, ValueRequirement::ArrayElement);
+                require_value(*t.m_Element, span, ValueRequirement::Kind::ArrayElement);
             } else if (t.Reference()) {
-                require_value(*t.m_Element, span, ValueRequirement::ReferencePayload);
+                require_value(*t.m_Element, span, ValueRequirement::Kind::ReferencePayload);
             } else if (t.m_Form == Type::Form::Owner) {
-                require_value(*t.m_Element, span, ValueRequirement::OwnerPayload);
+                require_value(*t.m_Element, span, ValueRequirement::Kind::OwnerPayload);
             }
         }
         if (t.m_Error) {
             visit(*t.m_Error, span);
-            require_value(*t.m_Error, span, ValueRequirement::ResultError);
+            require_value(*t.m_Error, span, ValueRequirement::Kind::ResultError);
         }
         if (t.m_Params) {
-            const auto kind = t.IsTupleType() ? ValueRequirement::TupleElement
-                                                : ValueRequirement::FunctionParameter;
+            const auto kind = t.IsTupleType() ? ValueRequirement::Kind::TupleElement
+                                                : ValueRequirement::Kind::FunctionParameter;
             for (const auto& p : *t.m_Params) {
                 visit(p, span);
                 require_value(p, span, kind);
@@ -105,7 +105,7 @@ class ValueRequirements {
                     continue;
                 }
                 work.push_back(&arg.m_Type);
-                require_value(arg.m_Type, arg.m_Span, ValueRequirement::TypeArgument);
+                require_value(arg.m_Type, arg.m_Span, ValueRequirement::Kind::TypeArgument);
             }
         }
     }
@@ -173,7 +173,7 @@ class ValueRequirements {
                     visit(field.m_Type, at);
                     if (owner && owner->m_GenericUnit && !owner->m_Closure && !owner->m_AsyncFn) {
                         require_slot(fn, field.m_Type, *owner->m_GenericUnit, field.m_Span,
-                                     ValueRequirement::Field);
+                                     ValueRequirement::Kind::Field);
                     }
                 }
                 if (owner && owner->m_GenericUnit) {

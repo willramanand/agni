@@ -78,7 +78,7 @@ Type ConstTypeArgument(Program& program, Unit& unit, const GenericParam& param,
     return Type{};
   }
   const Expr& e = *written.m_Value;
-  const bool negative = e.m_Kind == Expr::Unary && e.m_Text == "-";
+  const bool negative = e.m_Kind == Expr::Kind::Unary && e.m_Text == "-";
   LengthFold folded;
   {
     const PlaceholderScope placeholder_scope;

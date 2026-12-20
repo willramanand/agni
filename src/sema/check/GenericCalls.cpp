@@ -17,14 +17,14 @@ std::optional<size_t> Checker::parameter_index(const Function& f, const Type& t)
     return GenericParameterIndex(f, t);
 }
 bool Checker::length_mentions_unbound(const Function& f, const Expr& e, const Bindings& bound) {
-    if (e.m_Kind == Expr::Name) {
+    if (e.m_Kind == Expr::Kind::Name) {
         auto index = parameter_index(f, Type{e.m_Text});
         return index && !bound[*index];
     }
-    if (e.m_Kind == Expr::Unary) {
+    if (e.m_Kind == Expr::Kind::Unary) {
         return length_mentions_unbound(f, *e.m_Args[0], bound);
     }
-    if (e.m_Kind == Expr::Binary) {
+    if (e.m_Kind == Expr::Kind::Binary) {
         return length_mentions_unbound(f, *e.m_Args[0], bound) ||
                length_mentions_unbound(f, *e.m_Args[1], bound);
     }
@@ -146,7 +146,7 @@ bool Checker::unify(const Function& f, const Type& pattern, const Type& actual, 
             if (actual.m_LengthExpr || pattern.m_Length != actual.m_Length) {
                 return false;
             }
-        } else if (pattern.m_LengthExpr->m_Kind == Expr::Name) {
+        } else if (pattern.m_LengthExpr->m_Kind == Expr::Kind::Name) {
             auto index = parameter_index(f, Type{pattern.m_LengthExpr->m_Text});
             if (!index) {
                 if (!actual.m_LengthExpr || pattern.m_LengthText != actual.m_LengthText) {
@@ -159,7 +159,7 @@ bool Checker::unify(const Function& f, const Type& pattern, const Type& actual, 
                 } else if (*bound[*index] != inferred) {
                     return false;
                 }
-            } else if (actual.m_LengthExpr->m_Kind == Expr::Name) {
+            } else if (actual.m_LengthExpr->m_Kind == Expr::Kind::Name) {
                 const auto* p = ConstParameter(program, actual.m_LengthExpr->m_Text);
                 Type inferred = p ? p->m_Type : Type{actual.m_LengthExpr->m_Text};
                 inferred.m_Form = Type::Form::Parameter;
@@ -425,7 +425,7 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
     // A bare generic call argument (`make()`) cannot tell its own parameters alone; it waits
     // for the other arguments, then takes the substituted parameter type as its expected one.
     const auto bare_generic_call = [&](const E& arg) {
-        if (arg->m_Kind != Expr::Call || arg->m_TypeArgs ||
+        if (arg->m_Kind != Expr::Kind::Call || arg->m_TypeArgs ||
             arg->m_Text.find_last_of('.') != std::string::npos) {
             return false;
         }
@@ -481,15 +481,15 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
         std::optional<Type> closure_expected;
         std::optional<Type> callback_result;
         const auto& arg = *e->m_Args[i];
-        const bool borrowed = pattern.Reference() && arg.m_Kind == Expr::Borrow;
+        const bool borrowed = pattern.Reference() && arg.m_Kind == Expr::Kind::Borrow;
         const auto& value = borrowed ? *arg.m_Args[0] : arg;
         const auto& parameter = borrowed ? *pattern.m_Element : pattern;
         const auto closure_lit = [&](const Expr& v) -> Function* {
             const Expr* target = &v;
-            if (target->m_Kind == Expr::New && target->m_Args.size() == 1 && target->m_Args[0]) {
+            if (target->m_Kind == Expr::Kind::New && target->m_Args.size() == 1 && target->m_Args[0]) {
                 target = target->m_Args[0].Get();
             }
-            if (target->m_Kind == Expr::Name && target->m_Text.starts_with("$closure")) {
+            if (target->m_Kind == Expr::Kind::Name && target->m_Text.starts_with("$closure")) {
                 const auto it = functions.find(target->m_Text);
                 return it != functions.end() && it->second->m_Closure ? it->second : nullptr;
             }

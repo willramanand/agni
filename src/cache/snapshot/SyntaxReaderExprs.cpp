@@ -211,7 +211,7 @@ void AstDecoder::ReadExpr(Expr& e) {
   r.expr_by_id_.push_back(&e);
   const uint8_t kind_raw = r.ReadU8();
   const uint8_t lit_raw = r.ReadU8();
-  if (r.failed_ || kind_raw > static_cast<uint8_t>(Expr::PointerMethod) ||
+  if (r.failed_ || kind_raw > static_cast<uint8_t>(Expr::Kind::PointerMethod) ||
       lit_raw > static_cast<uint8_t>(Expr::Literal::DirEntries)) {
     r.Fail();
     return;
@@ -382,7 +382,7 @@ void AstDecoder::ReadStmt(Stmt& s) {
   }
   r.stmt_by_id_.push_back(&s);
   const uint8_t kind_raw = r.ReadU8();
-  if (r.failed_ || kind_raw > static_cast<uint8_t>(Stmt::ConstFor)) {
+  if (r.failed_ || kind_raw > static_cast<uint8_t>(Stmt::Kind::ConstFor)) {
     r.Fail();
     return;
   }

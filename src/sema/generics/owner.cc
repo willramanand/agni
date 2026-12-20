@@ -185,11 +185,11 @@ class SelfRewriter {
     // instance too.
     const std::string_view head =
         e.m_SelfSpelled ? std::string_view(owner_) : "Self";
-    const bool bare = e.m_Text == head && e.m_Kind == Expr::Initializer;
+    const bool bare = e.m_Text == head && e.m_Kind == Expr::Kind::Initializer;
     const bool path = e.m_Text.size() > head.size() && e.m_Text.starts_with(head) &&
                       e.m_Text[head.size()] == '.' &&
-                      (e.m_Kind == Expr::Call || e.m_Kind == Expr::Name ||
-                       e.m_Kind == Expr::Initializer || e.m_Kind == Expr::Variant);
+                      (e.m_Kind == Expr::Kind::Call || e.m_Kind == Expr::Kind::Name ||
+                       e.m_Kind == Expr::Kind::Initializer || e.m_Kind == Expr::Kind::Variant);
     // A non-generic owner (`fn Sq.m`, IS1 A2) rewrites with no args; only a
     // composed stand-in (`T?` for Option, `&T[]` for a view) keeps the written
     // `Self`.

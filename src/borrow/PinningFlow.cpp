@@ -120,7 +120,7 @@ void FunctionPinChecker::Run()
                     FlowState edgeState = blockOut[edge.m_From];
                     const auto& pred = cfg.m_Blocks[edge.m_From];
                     if (pred.m_Branch == BorrowCfg::ForwardBlock::If && pred.m_Stmt &&
-                        pred.m_Stmt->m_Kind == Stmt::IfLet && edge.m_Index == 0)
+                        pred.m_Stmt->m_Kind == Stmt::Kind::IfLet && edge.m_Index == 0)
                     {
                         ApplyIfLetBinding(*pred.m_Stmt, blkMatchPin[edge.m_From], blkMatchMustPin[edge.m_From],
                                           blkMatchPlaces[edge.m_From], edgeState);
@@ -225,7 +225,7 @@ auto FunctionPinChecker::ExtractTrackedPlace(const Expr& e, const FlowState& sta
 {
     switch (e.m_Kind)
     {
-    case Expr::Name:
+    case Expr::Kind::Name:
         if (e.m_Symbol >= 0 && e.m_LinkName.Empty())
         {
             out.m_Symbol = e.m_Symbol;
@@ -234,7 +234,7 @@ auto FunctionPinChecker::ExtractTrackedPlace(const Expr& e, const FlowState& sta
             return true;
         }
         return false;
-    case Expr::Member:
+    case Expr::Kind::Member:
         if (!e.m_Args.empty() && e.m_Args[0])
         {
             if (!ExtractTrackedPlace(*e.m_Args[0], state, out, allowUnpinnedRawInUnsafe, allowRefOrigin))
@@ -246,7 +246,7 @@ auto FunctionPinChecker::ExtractTrackedPlace(const Expr& e, const FlowState& sta
             return true;
         }
         return false;
-    case Expr::Index:
+    case Expr::Kind::Index:
         // Only fixed-size array indexing (`Type::Form::Array`, non-slice) is
         // structurally tracked.
         if (!e.m_Args.empty() && e.m_Args[0] && e.m_Args[0]->m_Type.m_Form == Type::Form::Array &&
@@ -261,12 +261,12 @@ auto FunctionPinChecker::ExtractTrackedPlace(const Expr& e, const FlowState& sta
             return true;
         }
         return false;
-    case Expr::Dereference:
+    case Expr::Kind::Dereference:
         if (!e.m_Args.empty() && e.m_Args[0])
         {
             const Expr& ptr = *e.m_Args[0];
             Type ptrType = ptr.m_Type;
-            if (ptrType.m_Form == Type::Form::Named && ptrType.m_Name.Empty() && ptr.m_Kind == Expr::Name &&
+            if (ptrType.m_Form == Type::Form::Named && ptrType.m_Name.Empty() && ptr.m_Kind == Expr::Kind::Name &&
                 ptr.m_Symbol >= 0)
             {
                 if (const auto k_Sit = m_SymbolTypes.find(ptr.m_Symbol); k_Sit != m_SymbolTypes.end())
@@ -284,7 +284,7 @@ auto FunctionPinChecker::ExtractTrackedPlace(const Expr& e, const FlowState& sta
                 out.m_PinnedAt = e.m_Span;
                 return true;
             }
-            if (ptrType.m_Form == Type::Form::MutableReference && ptr.m_Kind == Expr::Name && ptr.m_Symbol >= 0 &&
+            if (ptrType.m_Form == Type::Form::MutableReference && ptr.m_Kind == Expr::Kind::Name && ptr.m_Symbol >= 0 &&
                 (allowRefOrigin
                      ? (state.m_MustPinRefs.contains(ptr.m_Symbol) || state.m_RefOrigins.contains(ptr.m_Symbol))
                      : state.m_PinRefs.contains(ptr.m_Symbol)))
@@ -306,7 +306,7 @@ auto FunctionPinChecker::ExtractTrackedPlace(const Expr& e, const FlowState& sta
             }
         }
         return false;
-    case Expr::Cast:
+    case Expr::Kind::Cast:
         if (!e.m_Args.empty() && e.m_Args[0] && e.m_Args[0]->m_IsPlace)
         {
             return ExtractTrackedPlace(*e.m_Args[0], state, out, allowUnpinnedRawInUnsafe, allowRefOrigin);
@@ -410,7 +410,7 @@ auto FunctionPinChecker::RootedInsideOwn(const Expr& e) const -> bool
     const Expr* cur = &e;
     while (cur)
     {
-        if (cur->m_Kind == Expr::Dereference && !cur->m_Args.empty() && cur->m_Args[0])
+        if (cur->m_Kind == Expr::Kind::Dereference && !cur->m_Args.empty() && cur->m_Args[0])
         {
             if (cur->m_Args[0]->m_Type.m_Form == Type::Form::Owner)
             {
@@ -419,7 +419,7 @@ auto FunctionPinChecker::RootedInsideOwn(const Expr& e) const -> bool
             cur = cur->m_Args[0].Get();
             continue;
         }
-        if ((cur->m_Kind == Expr::Member || cur->m_Kind == Expr::Index) && !cur->m_Args.empty())
+        if ((cur->m_Kind == Expr::Kind::Member || cur->m_Kind == Expr::Kind::Index) && !cur->m_Args.empty())
         {
             cur = cur->m_Args[0].Get();
             continue;
@@ -440,7 +440,7 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
 {
     switch (e.m_Kind)
     {
-    case Expr::Borrow:
+    case Expr::Kind::Borrow:
     {
         if (e.m_Args.empty() || !e.m_Args[0])
         {
@@ -497,7 +497,7 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
         else
         {
             const Expr* cur = &target;
-            while ((cur->m_Kind == Expr::Member || cur->m_Kind == Expr::Index) && !cur->m_Args.empty() &&
+            while ((cur->m_Kind == Expr::Kind::Member || cur->m_Kind == Expr::Kind::Index) && !cur->m_Args.empty() &&
                    cur->m_Args[0])
             {
                 for (size_t k = 1; k < cur->m_Args.size(); ++k)
@@ -509,7 +509,7 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
                 }
                 cur = cur->m_Args[0].Get();
             }
-            if (cur->m_Kind == Expr::Dereference && !cur->m_Args.empty() && cur->m_Args[0] &&
+            if (cur->m_Kind == Expr::Kind::Dereference && !cur->m_Args.empty() && cur->m_Args[0] &&
                 cur->m_Type.m_Form != Type::Form::Owner)
             {
                 const ExprValue k_Base = EvalExprExt(*cur->m_Args[0], state, emitDiags);
@@ -527,8 +527,8 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
         {
             pointeeOpt = *e.m_Type.m_Element;
         }
-        else if (k_IsMut && target.m_Kind == Expr::Dereference && !target.m_Args.empty() && target.m_Args[0] &&
-                 target.m_Args[0]->m_Kind == Expr::Name && target.m_Args[0]->m_Symbol >= 0)
+        else if (k_IsMut && target.m_Kind == Expr::Kind::Dereference && !target.m_Args.empty() && target.m_Args[0] &&
+                 target.m_Args[0]->m_Kind == Expr::Kind::Name && target.m_Args[0]->m_Symbol >= 0)
         {
             if (const auto k_Sit = m_SymbolTypes.find(target.m_Args[0]->m_Symbol);
                 k_Sit != m_SymbolTypes.end() && k_Sit->second.m_Element)
@@ -536,7 +536,7 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
                 pointeeOpt = *k_Sit->second.m_Element;
             }
         }
-        else if (k_IsMut && target.m_Kind == Expr::Name && target.m_Symbol >= 0)
+        else if (k_IsMut && target.m_Kind == Expr::Kind::Name && target.m_Symbol >= 0)
         {
             if (const auto k_Sit = m_SymbolTypes.find(target.m_Symbol); k_Sit != m_SymbolTypes.end())
             {
@@ -550,7 +550,7 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
         }
         return {isPin, mustPin, std::move(origins)};
     }
-    case Expr::Move:
+    case Expr::Kind::Move:
     {
         if (e.m_Args.empty() || !e.m_Args[0])
         {
@@ -587,7 +587,7 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
         // Dereference through pin-ref expression `*get_pin_ref()` or
         // `(*get_pin_ref()).op`.
         const Expr* cur = &target;
-        while ((cur->m_Kind == Expr::Member || cur->m_Kind == Expr::Index) && !cur->m_Args.empty() && cur->m_Args[0])
+        while ((cur->m_Kind == Expr::Kind::Member || cur->m_Kind == Expr::Kind::Index) && !cur->m_Args.empty() && cur->m_Args[0])
         {
             for (size_t k = 1; k < cur->m_Args.size(); ++k)
             {
@@ -598,7 +598,7 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
             }
             cur = cur->m_Args[0].Get();
         }
-        if (cur->m_Kind == Expr::Dereference && !cur->m_Args.empty() && cur->m_Args[0])
+        if (cur->m_Kind == Expr::Kind::Dereference && !cur->m_Args.empty() && cur->m_Args[0])
         {
             const ExprValue k_Base = EvalExprExt(*cur->m_Args[0], state, emitDiags);
             if (k_Base.m_IsPinRef && IsPinKindUnsafeForMove(ClassifyType(m_Program, m_Fixed, target.m_Type, &m_Fn)))
@@ -616,7 +616,7 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
         EvalExprExt(target, state, emitDiags);
         return {};
     }
-    case Expr::Await:
+    case Expr::Kind::Await:
     {
         if (!e.m_Args.empty() && e.m_Args[0])
         {
@@ -633,7 +633,7 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
                 }
                 else
                 {
-                    if (op.m_Kind == Expr::Name && op.m_Symbol >= 0 &&
+                    if (op.m_Kind == Expr::Kind::Name && op.m_Symbol >= 0 &&
                         (state.m_MustPinRefs.contains(op.m_Symbol) || state.m_RefOrigins.contains(op.m_Symbol)))
                     {
                         // awaiting via deref of a tracked pin-ref is fine
@@ -669,8 +669,8 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
         }
         return {};
     }
-    case Expr::Call:
-    case Expr::MethodCall:
+    case Expr::Kind::Call:
+    case Expr::Kind::MethodCall:
     {
         const Function* callee = ResolveCallee(e);
         const size_t k_N = e.m_Args.size();
@@ -688,7 +688,7 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
             const bool k_ParamPins = IsPinParameter(m_Program, m_Lookup, m_Overrides, callee, i, &e);
             if (k_ParamPins)
             {
-                if (arg.m_Kind == Expr::Borrow && !arg.m_Args.empty() && arg.m_Args[0])
+                if (arg.m_Kind == Expr::Kind::Borrow && !arg.m_Args.empty() && arg.m_Args[0])
                 {
                     const Expr& placeExpr = *arg.m_Args[0];
                     TrackedPlace p;
@@ -754,7 +754,7 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
                         {
                             RecordPinningPlace(orig, arg.m_Span, state);
                         }
-                        if (arg.m_Kind == Expr::Name && arg.m_Symbol >= 0)
+                        if (arg.m_Kind == Expr::Kind::Name && arg.m_Symbol >= 0)
                         {
                             state.m_PinRefs.try_emplace(arg.m_Symbol, PinRefInfo{arg.m_Span});
                             state.m_MustPinRefs.insert(arg.m_Symbol);
@@ -785,10 +785,10 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
             argVals[i] = k_Val;
 
             // By-value pass of a pinned place (or `*own_box` of Fixed/MaybeFixed)
-            // without explicit `Expr::Move` wrapper: enforce base no-move and P2.
+            // without explicit `Expr::Kind::Move` wrapper: enforce base no-move and P2.
             if (callee && i < callee->m_Parameters.size() &&
                 callee->m_Parameters[i].m_Type.m_Form != Type::Form::SharedReference &&
-                callee->m_Parameters[i].m_Type.m_Form != Type::Form::MutableReference && arg.m_Kind != Expr::Move)
+                callee->m_Parameters[i].m_Type.m_Form != Type::Form::MutableReference && arg.m_Kind != Expr::Kind::Move)
             {
                 if (RootedInsideOwn(arg) && IsPinKindUnsafeForMove(ClassifyType(m_Program, m_Fixed, arg.m_Type, &m_Fn)))
                 {
@@ -905,7 +905,7 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
         }
         return {};
     }
-    case Expr::Name:
+    case Expr::Kind::Name:
     {
         if (e.m_Symbol < 0)
         {
@@ -917,10 +917,10 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
         return {k_IsPin, k_MustPin,
                 k_OrigIt != state.m_RefOrigins.end() ? k_OrigIt->second : std::vector<TrackedPlace>{}};
     }
-    case Expr::Initializer:
-    case Expr::Variant:
-    case Expr::ArrayLiteral:
-    case Expr::ArrayRepeat:
+    case Expr::Kind::Initializer:
+    case Expr::Kind::Variant:
+    case Expr::Kind::ArrayLiteral:
+    case Expr::Kind::ArrayRepeat:
     {
         for (const auto& a : e.m_Args)
         {
@@ -943,7 +943,7 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
         }
         return {};
     }
-    case Expr::New:
+    case Expr::Kind::New:
     {
         // Check closure captures: closures lifting &mut pin-ref violate P4;
         // `[move p]` on pinned `p` violates base no-move.
@@ -963,7 +963,7 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
         }
         return {};
     }
-    case Expr::Match:
+    case Expr::Kind::Match:
     {
         bool scrutineePin = false;
         bool scrutineeMustPin = false;
@@ -1026,7 +1026,7 @@ void FunctionPinChecker::ResolveMatchScrutinee(const Expr& scrutinee, const Flow
 {
     scrutPin = scrutVal.m_IsPinRef;
     scrutMustPin = scrutVal.m_MustPinRef;
-    const Expr* target = (scrutinee.m_Kind == Expr::Borrow && !scrutinee.m_Args.empty() && scrutinee.m_Args[0])
+    const Expr* target = (scrutinee.m_Kind == Expr::Kind::Borrow && !scrutinee.m_Args.empty() && scrutinee.m_Args[0])
                              ? scrutinee.m_Args[0].Get()
                              : &scrutinee;
     TrackedPlace scrutPlace;
@@ -1125,13 +1125,13 @@ void FunctionPinChecker::BindArmPatterns(const MatchArm& arm, bool scrutineePin,
 void FunctionPinChecker::WalkStmt(const Stmt& st, FlowState& state, bool emitDiags)
 {
     const bool k_PrevUnsafe = m_InUnsafeBlock;
-    if (st.m_Kind == Stmt::Block && st.m_UnsafeBlock)
+    if (st.m_Kind == Stmt::Kind::Block && st.m_UnsafeBlock)
     {
         m_InUnsafeBlock = true;
     }
     switch (st.m_Kind)
     {
-    case Stmt::Block:
+    case Stmt::Kind::Block:
         for (const auto& sub : st.m_Statements)
         {
             if (sub)
@@ -1140,7 +1140,7 @@ void FunctionPinChecker::WalkStmt(const Stmt& st, FlowState& state, bool emitDia
             }
         }
         break;
-    case Stmt::Binding:
+    case Stmt::Kind::Binding:
         if (st.m_Symbol >= 0)
         {
             m_SymbolTypes[st.m_Symbol] = st.m_Type;
@@ -1166,11 +1166,11 @@ void FunctionPinChecker::WalkStmt(const Stmt& st, FlowState& state, bool emitDia
             }
         }
         break;
-    case Stmt::Assign:
+    case Stmt::Kind::Assign:
     {
         auto finishAssign = [&](bool hasLhs, const TrackedPlace& lhs, const ExprValue& rhsVal)
         {
-            const bool k_LocalMutRef = st.m_Place && st.m_Place->m_Kind == Expr::Name && st.m_Place->m_Symbol >= 0 &&
+            const bool k_LocalMutRef = st.m_Place && st.m_Place->m_Kind == Expr::Kind::Name && st.m_Place->m_Symbol >= 0 &&
                                        st.m_Place->m_Type.m_Form == Type::Form::MutableReference;
             if (k_LocalMutRef)
             {
@@ -1235,9 +1235,9 @@ void FunctionPinChecker::WalkStmt(const Stmt& st, FlowState& state, bool emitDia
         }
         break;
     }
-    case Stmt::Expression:
-    case Stmt::Discard:
-    case Stmt::Return:
+    case Stmt::Kind::Expression:
+    case Stmt::Kind::Discard:
+    case Stmt::Kind::Return:
         if (st.m_Expr)
         {
             EvalExpr(*st.m_Expr, state, emitDiags);
@@ -1261,7 +1261,7 @@ void FunctionPinChecker::RunBlock(const BorrowCfg::Forward& cfg, const BorrowCfg
                                   bool emitDiags)
 {
     const bool k_PrevUnsafe = m_InUnsafeBlock;
-    if (blk.m_Stmt && blk.m_Stmt->m_Kind == Stmt::Block && blk.m_Stmt->m_UnsafeBlock)
+    if (blk.m_Stmt && blk.m_Stmt->m_Kind == Stmt::Kind::Block && blk.m_Stmt->m_UnsafeBlock)
     {
         m_InUnsafeBlock = true;
     }
@@ -1281,14 +1281,14 @@ void FunctionPinChecker::RunBlock(const BorrowCfg::Forward& cfg, const BorrowCfg
         case BorrowCfg::Step::Enter:
             if (step.m_Stmt)
             {
-                if (step.m_Stmt->m_Kind == Stmt::Block && step.m_Stmt->m_UnsafeBlock)
+                if (step.m_Stmt->m_Kind == Stmt::Kind::Block && step.m_Stmt->m_UnsafeBlock)
                 {
                     ++state.m_UnsafeDepth;
                 }
                 m_InUnsafeBlock = state.m_UnsafeDepth > 0;
                 const Expr* scrutinee = nullptr;
-                if (step.m_Stmt->m_Kind == Stmt::Match && step.m_Stmt->m_Expr &&
-                    step.m_Stmt->m_Expr->m_Kind == Expr::Match && !step.m_Stmt->m_Expr->m_Args.empty())
+                if (step.m_Stmt->m_Kind == Stmt::Kind::Match && step.m_Stmt->m_Expr &&
+                    step.m_Stmt->m_Expr->m_Kind == Expr::Kind::Match && !step.m_Stmt->m_Expr->m_Args.empty())
                 {
                     scrutinee = step.m_Stmt->m_Expr->m_Args[0].Get();
                 }
@@ -1303,7 +1303,7 @@ void FunctionPinChecker::RunBlock(const BorrowCfg::Forward& cfg, const BorrowCfg
                 if (scrutinee)
                 {
                     const ExprValue k_ScrutVal = EvalExprExt(*scrutinee, state, emitDiags);
-                    if (step.m_Stmt->m_Kind == Stmt::Match || step.m_Stmt->m_Kind == Stmt::IfLet)
+                    if (step.m_Stmt->m_Kind == Stmt::Kind::Match || step.m_Stmt->m_Kind == Stmt::Kind::IfLet)
                     {
                         bool scrutPin = false;
                         bool scrutMustPin = false;
@@ -1360,7 +1360,7 @@ void FunctionPinChecker::RunBlock(const BorrowCfg::Forward& cfg, const BorrowCfg
             }
             break;
         case BorrowCfg::Step::Prune:
-            if (step.m_Stmt && step.m_Stmt->m_Kind == Stmt::Block && step.m_Stmt->m_UnsafeBlock &&
+            if (step.m_Stmt && step.m_Stmt->m_Kind == Stmt::Kind::Block && step.m_Stmt->m_UnsafeBlock &&
                 state.m_UnsafeDepth > 0)
             {
                 --state.m_UnsafeDepth;

@@ -219,7 +219,7 @@ struct RvMethodWalk
     {
         m_RevScratch.clear();
         const Expr* at = &e;
-        while (at->m_Kind == Expr::Member)
+        while (at->m_Kind == Expr::Kind::Member)
         {
             if (!at->m_IsPlace || at->m_UnionMember || at->m_FieldIndices.empty() || at->m_Args.empty() ||
                 !at->m_Args[0])
@@ -229,8 +229,8 @@ struct RvMethodWalk
             m_RevScratch.push_back(at->m_FieldIndices[0]);
             at = at->m_Args[0].Get();
         }
-        if (at->m_Kind != Expr::Dereference || at->m_Args.size() != 1 || !at->m_Args[0] ||
-            at->m_Args[0]->m_Kind != Expr::Name || at->m_Args[0]->m_Symbol != m_SelfSym ||
+        if (at->m_Kind != Expr::Kind::Dereference || at->m_Args.size() != 1 || !at->m_Args[0] ||
+            at->m_Args[0]->m_Kind != Expr::Kind::Name || at->m_Args[0]->m_Symbol != m_SelfSym ||
             !at->m_Args[0]->m_LinkName.Empty())
         {
             return false;
@@ -255,7 +255,7 @@ struct RvMethodWalk
     auto IsWholeSelfReceiver(const Expr& arg) const -> bool
     {
         const Expr* p = &arg;
-        if (p->m_Kind == Expr::Borrow || p->m_Kind == Expr::Move)
+        if (p->m_Kind == Expr::Kind::Borrow || p->m_Kind == Expr::Kind::Move)
         {
             if (p->m_Args.size() != 1 || !p->m_Args[0])
             {
@@ -263,11 +263,11 @@ struct RvMethodWalk
             }
             p = p->m_Args[0].Get();
         }
-        if (p->m_Kind == Expr::Dereference && p->m_Args.size() == 1 && p->m_Args[0])
+        if (p->m_Kind == Expr::Kind::Dereference && p->m_Args.size() == 1 && p->m_Args[0])
         {
             p = p->m_Args[0].Get();
         }
-        return p->m_Kind == Expr::Name && p->m_Symbol == m_SelfSym && p->m_LinkName.Empty();
+        return p->m_Kind == Expr::Kind::Name && p->m_Symbol == m_SelfSym && p->m_LinkName.Empty();
     }
 
     void MarkWhole(Span sp)
@@ -281,7 +281,7 @@ struct RvMethodWalk
 
     void WalkExpr(const Expr& e, bool exclusiveCtx)
     {
-        if (e.m_Kind == Expr::Member)
+        if (e.m_Kind == Expr::Kind::Member)
         {
             m_ChainScratch.clear();
             if (ExtractMemberChain(e, m_ChainScratch))
@@ -296,13 +296,13 @@ struct RvMethodWalk
         }
         switch (e.m_Kind)
         {
-        case Expr::Name:
+        case Expr::Kind::Name:
             if (e.m_Symbol == m_SelfSym && e.m_LinkName.Empty())
             {
                 MarkWhole(e.m_Span);
             }
             return;
-        case Expr::Borrow:
+        case Expr::Kind::Borrow:
         {
             const bool k_Mut = e.m_Type.m_Form == Type::Form::MutableReference;
             if (!e.m_Args.empty() && e.m_Args[0])
@@ -311,7 +311,7 @@ struct RvMethodWalk
             }
             return;
         }
-        case Expr::RawAddress:
+        case Expr::Kind::RawAddress:
         {
             const bool k_Mut = e.m_Type.m_Form == Type::Form::Pointer;
             if (!e.m_Args.empty() && e.m_Args[0])
@@ -320,7 +320,7 @@ struct RvMethodWalk
             }
             return;
         }
-        case Expr::Subslice:
+        case Expr::Kind::Subslice:
             if (!e.m_Args.empty() && e.m_Args[0])
             {
                 WalkExpr(*e.m_Args[0], e.m_Type.m_Form == Type::Form::MutableReference);
@@ -333,13 +333,13 @@ struct RvMethodWalk
                 }
             }
             return;
-        case Expr::Move:
+        case Expr::Kind::Move:
             if (!e.m_Args.empty() && e.m_Args[0])
             {
                 WalkExpr(*e.m_Args[0], true);
             }
             return;
-        case Expr::Index:
+        case Expr::Kind::Index:
             if (!e.m_Args.empty() && e.m_Args[0])
             {
                 WalkExpr(*e.m_Args[0], exclusiveCtx);
@@ -352,7 +352,7 @@ struct RvMethodWalk
                 }
             }
             return;
-        case Expr::Call:
+        case Expr::Kind::Call:
         {
             size_t startArg = 0;
             if (e.m_DynSlot == -1 && !e.m_Args.empty() && e.m_Args[0] && IsWholeSelfReceiver(*e.m_Args[0]))
@@ -426,8 +426,8 @@ struct RvMethodWalk
             }
             return;
         }
-        case Expr::Member:
-        case Expr::Dereference:
+        case Expr::Kind::Member:
+        case Expr::Kind::Dereference:
             if (!e.m_Args.empty() && e.m_Args[0])
             {
                 WalkExpr(*e.m_Args[0], exclusiveCtx);
@@ -462,7 +462,7 @@ struct RvMethodWalk
 
     void WalkStmt(const Stmt& s)
     {
-        if (s.m_Kind == Stmt::Assign)
+        if (s.m_Kind == Stmt::Kind::Assign)
         {
             if (s.m_Place)
             {

@@ -74,10 +74,10 @@ SummaryFunctionReach ExtractFunctionReach(const Program& program,
     record_link(f.m_AsyncBody->m_LinkName);
   }
   auto on_expr = [&](const Expr& e) {
-    if (!e.m_LinkName.Empty() && e.m_Kind != Expr::Cast) {
+    if (!e.m_LinkName.Empty() && e.m_Kind != Expr::Kind::Cast) {
       record_link(e.m_LinkName);
     }
-    if (e.m_Kind == Expr::Cast &&
+    if (e.m_Kind == Expr::Kind::Cast &&
         (e.m_DynInterface || e.m_Type.InterfaceReference() ||
          e.m_Type.OwnedClosure())) {
       for (const auto& slot : e.m_FieldNames) {
