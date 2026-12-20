@@ -166,8 +166,7 @@ cp::CImportLock CImportLockRow(const cp::Package& package,
                ? crux::bind_c::TextDigest(bytes.text)
                : std::string("unreadable"));
   }
-  const auto bytes =
-      crux::ReadBounded(output, crux::bind_c::kManifestMaxBytes);
+  const auto bytes = crux::ReadBounded(output, crux::bind_c::kManifestMaxBytes);
   if (bytes.status != crux::BoundedRead::kOk) {
     throw cp::Error(
         "PKG0001", "[c-import." + name + "] output is unreadable or too large");

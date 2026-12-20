@@ -160,8 +160,7 @@ bool ContractKind(std::string_view kind) {
   return false;
 }
 
-std::optional<Overlay> ParseOverlay(std::string_view text,
-                                     std::string& error) {
+std::optional<Overlay> ParseOverlay(std::string_view text, std::string& error) {
   if (text.size() > kOverlayMaxBytes) {
     error = "overlay exceeds 8 MiB";
     return std::nullopt;
@@ -373,7 +372,7 @@ std::optional<Overlay> ParseOverlay(std::string_view text,
 }
 
 std::optional<Overlay> ReadOverlay(const std::filesystem::path& path,
-                                    std::string& error) {
+                                   std::string& error) {
   const BoundedRead input = ReadBounded(path, kOverlayMaxBytes);
   if (input.status == BoundedRead::kTooLarge) {
     error = "overlay exceeds 8 MiB";

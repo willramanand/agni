@@ -10,7 +10,6 @@
 #include "base/hash.h"
 #include "borrow/check.h"
 #include "borrow/facts.h"
-#include "ffi/c_header.h"
 #include "cache/instance_verdict.h"
 #include "cache/stdlib_cache.h"
 #include "cache/summary.h"
@@ -23,6 +22,7 @@
 #include "driver/partition_strategy.h"
 #include "driver/pinning_report.h"
 #include "driver/snapshot_plan.h"
+#include "ffi/c_header.h"
 #include "model/body_summaries.h"
 #include "model/function.h"
 #include "model/interface.h"
@@ -175,8 +175,9 @@ CHeader LibraryHeader(const FileRequest& file_request,
   // RF2.b1 (D-C382): generated from the checked program; written after the
   // link.
   if (!file_request.header_path.empty()) {
-    return GenerateCHeader(program, {file_request.header_path.filename().string(),
-                              file_request.library_kind == "shared"});
+    return GenerateCHeader(program,
+                           {file_request.header_path.filename().string(),
+                            file_request.library_kind == "shared"});
   }
 
   return {};

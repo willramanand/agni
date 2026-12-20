@@ -39,8 +39,8 @@ std::string ComputeCImportRequestKey(const CImportRequestKeyInput& input);
 
 // Returns `<cache_dir>/<target_profile>-<req_hash>.{cx,manifest.toml}`.
 CImportCachePaths CImportCachePaths(const std::filesystem::path& cache_dir,
-                                       std::string_view target_profile,
-                                       const CImportRequestKeyInput& input);
+                                    std::string_view target_profile,
+                                    const CImportRequestKeyInput& input);
 
 // Verifies cached `.manifest.toml` (generator version, target, request key,
 // options digest, confined transitive `[[input]]` `text_digest()` checks) and

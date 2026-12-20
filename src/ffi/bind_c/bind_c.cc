@@ -158,7 +158,7 @@ std::string Cat(const Parts&... parts) {
 // (`type` -> `type_`, `u8` -> `u8_`).
 std::string AgniName(const std::string& c_name) {
   return ReservedWord(c_name) || ReservedTypeName(c_name) ? c_name + "_"
-                                                            : c_name;
+                                                          : c_name;
 }
 
 bool ModulePathOk(std::string_view path) {
@@ -604,8 +604,8 @@ class Generator {
     const std::string agni_name = AgniName(name);
     if (Claim(agni_name, "macro", name)) {
       uses_cstr_ = true;
-      constants_.push_back("pub const " + agni_name + ": CStr = c\"" + *encoded +
-                           "\";\n");
+      constants_.push_back("pub const " + agni_name + ": CStr = c\"" +
+                           *encoded + "\";\n");
       constant_notes_.push_back({agni_name, name, "CStr"});
     }
     return true;
@@ -758,9 +758,9 @@ class Generator {
             std::string_view reason) {
     std::string line(kind);
     line += ' ';
-    line += name.empty()               ? std::string("<anonymous>")
+    line += name.empty()             ? std::string("<anonymous>")
             : AsciiCIdentifier(name) ? name
-                                       : std::string("<non-ASCII name>");
+                                     : std::string("<non-ASCII name>");
     line += ": ";
     line += reason;
     skipped_.push_back(std::move(line));
@@ -781,7 +781,7 @@ class Generator {
         const std::string relative =
             path.lexically_relative(root).generic_string();
         return SafeRelativePath(relative) ? relative
-                                            : std::string("<non-ASCII path>");
+                                          : std::string("<non-ASCII path>");
       }
     }
     return "<unknown>";
@@ -857,8 +857,8 @@ class Generator {
   // Agni name differs. Bounded: a symbol over dylib_table_max_symbol bytes
   // stays out (noted), past dylib_table_max_fields fails.
   void TableField(const std::string& agni_name, const std::string& symbol,
-                   const char* abi, const std::string& types,
-                   const std::string& result) {
+                  const char* abi, const std::string& types,
+                  const std::string& result) {
     if (symbol.size() > kDylibTableMaxSymbol) {
       Skip("dylib table", symbol,
            "symbol name over 1024 bytes (not in the table)");
@@ -872,14 +872,15 @@ class Generator {
     if (agni_name != symbol) {
       field = Cat("    @link::name(\"", symbol, "\")\n");
     }
-    field += Cat("    pub ", agni_name, ": extern ", abi, " fn(", types, ")", result,
-                 ";\n");
+    field += Cat("    pub ", agni_name, ": extern ", abi, " fn(", types, ")",
+                 result, ";\n");
     table_fields_.push_back(std::move(field));
   }
 
   bool Claim(const std::string& agni_name, std::string_view kind,
              const std::string& c_name) {
-    auto [it, fresh] = names_.emplace(agni_name, std::string(kind) + " " + c_name);
+    auto [it, fresh] =
+        names_.emplace(agni_name, std::string(kind) + " " + c_name);
     if (fresh) {
       return true;
     }
@@ -936,15 +937,14 @@ class Generator {
         const CXType type = clang_.clang_getCursorType(cursor);
         const std::string literal =
             clang_.clang_isConstQualifiedType(type)
-                ? EvaluatedLiteral(clang_,
-                                    clang_.clang_Cursor_Evaluate(cursor))
+                ? EvaluatedLiteral(clang_, clang_.clang_Cursor_Evaluate(cursor))
                 : std::string();
         if (name.starts_with("crux_")) {
           // The generator's own names (`crux_bind_c_macro_N`) never come from a
           // header.
-          Skip("variable", name,
-               "name reserved by the " + std::string(BrandTitle()) +
-                   " runtime");
+          Skip(
+              "variable", name,
+              "name reserved by the " + std::string(BrandTitle()) + " runtime");
         } else if (literal.empty() || !AsciiCIdentifier(name)) {
           Skip("variable", name, "C globals are not bound yet");
         } else {
@@ -1178,7 +1178,7 @@ class Generator {
   // or a decimal constant; anything else is not resolved (N27: contract
   // `unknown`, never guessed).
   static bool SalLength(const std::string& arg,
-                         const std::set<std::string>& params) {
+                        const std::set<std::string>& params) {
     if (!arg.empty() && std::all_of(arg.begin(), arg.end(), [](char c) {
           return c >= '0' && c <= '9';
         })) {
@@ -1201,9 +1201,8 @@ class Generator {
 
   // The source contract of one SAL site; `unknown` (with `why`) for an
   // unresolved length.
-  Contract SalContract(const SalSite& site,
-                        const std::set<std::string>& params,
-                        std::string& why) const {
+  Contract SalContract(const SalSite& site, const std::set<std::string>& params,
+                       std::string& why) const {
     Contract contract{SalKind(site.name), ""};
     if (contract.kind.starts_with("reads") ||
         contract.kind.starts_with("writes")) {
@@ -1220,9 +1219,9 @@ class Generator {
   // Merges a source (SAL) and an overlay contract: equal or one-sided -> that
   // one; an `unknown` side yields to the other; otherwise E0803 (source vs
   // binding configuration).
-  std::optional<Contract> MergeContract(
-      const std::string& where, const std::optional<Contract>& source,
-      const std::optional<Contract>& stated) {
+  std::optional<Contract> MergeContract(const std::string& where,
+                                        const std::optional<Contract>& source,
+                                        const std::optional<Contract>& stated) {
     if (!source || (stated && source->kind == "unknown")) {
       return stated;
     }
@@ -1397,10 +1396,10 @@ class Generator {
   }
 
   std::optional<std::string> MapType(CXType type, Use use,
-                                      std::string& reason) {
+                                     std::string& reason) {
     if (use == Use::kField && Nullability(type) == "nonnull") {
       use = Use::kAlias;  // D890: a `T* _Nonnull` field keeps the header's
-                         // promise: `T*`
+                          // promise: `T*`
     }
     type = Unwrap(type);
     if (const char* name = Scalar(type.kind)) {
@@ -1547,7 +1546,7 @@ class Generator {
         // elsewhere bare.
         const auto element =
             MapType(clang_.clang_getArrayElementType(type),
-                     use == Use::kField ? Use::kField : Use::kAlias, reason);
+                    use == Use::kField ? Use::kField : Use::kAlias, reason);
         if (!element) {
           return std::nullopt;
         }
@@ -1743,7 +1742,8 @@ class Generator {
       return;
     }
     enums_[where] = agni_name;
-    std::string item = "pub c enum " + agni_name + ": " + members->first + " {\n";
+    std::string item =
+        "pub c enum " + agni_name + ": " + members->first + " {\n";
     for (size_t i = 0; i < members->second.size(); ++i) {
       const auto& [name, value] = members->second[i];
       item += "    " + AgniName(name) + " = " + value;
@@ -1947,9 +1947,8 @@ class Generator {
       }
     }
     if (overlay_ && overlay_->results.contains(name)) {
-      result_contract =
-          MergeContract(name + " result", result_contract,
-                         Contract{overlay_->results.at(name), ""});
+      result_contract = MergeContract(name + " result", result_contract,
+                                      Contract{overlay_->results.at(name), ""});
     }
     sal_floor_[here.file] = OffsetOf(
         clang_.clang_getRangeEnd(clang_.clang_getCursorExtent(cursor)));
@@ -2037,8 +2036,8 @@ class Generator {
     if (agni_name != name) {
       item << "@link::name(\"" << name << "\")\n";
     }
-    item << "pub extern " << abi << " fn " << agni_name << "(" << params.str() << ")"
-         << result << ";\n";
+    item << "pub extern " << abi << " fn " << agni_name << "(" << params.str()
+         << ")" << result << ";\n";
     items_.push_back(item.str());
     if (!dylib_table_.empty()) {
       TableField(agni_name, name, abi, types.str(), result);
@@ -2061,12 +2060,12 @@ class Generator {
     Note("function", agni_name, name, Origin(cursor), extra);
   }
 
-  // `c struct` / `c union` for a record definition; `agni_name` is its Agni name
-  // (the typedef name for an anonymous `typedef struct { .. } T;`). A bit-field
-  // binds as `@layout::bits(N)` (H3 storage layout = the C layout, D-C253).
-  // RF1.e: the first named field of a record, looking through leading anonymous
-  // members; it sits at the record's offset 0, so the enclosing record's offset
-  // of it is the member's.
+  // `c struct` / `c union` for a record definition; `agni_name` is its Agni
+  // name (the typedef name for an anonymous `typedef struct { .. } T;`). A
+  // bit-field binds as `@layout::bits(N)` (H3 storage layout = the C layout,
+  // D-C253). RF1.e: the first named field of a record, looking through leading
+  // anonymous members; it sits at the record's offset 0, so the enclosing
+  // record's offset of it is the member's.
   std::string FirstLeafField(CXCursor record_cursor) {
     std::pair<Generator*, std::string> state{this, {}};
     clang_.clang_visitChildren(
@@ -2115,10 +2114,11 @@ class Generator {
     records_[where] = agni_name;
     // H9.3b: `XVtbl` in COM mode: its function-pointer fields are X's method
     // slots.
-    const std::string vtbl_of =
-        com_ && kind == "struct" && agni_name.size() > 4 && agni_name.ends_with("Vtbl")
-            ? agni_name.substr(0, agni_name.size() - 4)
-            : std::string();
+    const std::string vtbl_of = com_ && kind == "struct" &&
+                                        agni_name.size() > 4 &&
+                                        agni_name.ends_with("Vtbl")
+                                    ? agni_name.substr(0, agni_name.size() - 4)
+                                    : std::string();
     struct Fields {
       Generator* self;
       std::ostringstream body;
@@ -2137,7 +2137,8 @@ class Generator {
       std::vector<Placed> offsets;
       std::string vtbl_of;         // H9.3b: the interface whose vtable this is
       std::vector<ComSlot> slots;  // its method slots
-      std::string agni_name;   // this record's Agni name (anonymous members' prefix)
+      std::string
+          agni_name;      // this record's Agni name (anonymous members' prefix)
       int anonymous = 0;  // anonymous members so far
       bool partial = false;  // H9.3d: a slot bound as untyped `void*?`
     } fields{this, {},   {}, {},      {}, cursor.kind == kCxCursorUnionDecl,
@@ -2450,8 +2451,8 @@ class Generator {
         (body == "    pub lpVtbl: (const " + agni_name + "Vtbl*)?;\n" ||
          body == "    pub lpVtbl: " + agni_name + "Vtbl*?;\n")) {
       head = "pub struct " + agni_name;
-      body =
-          "    lpVtbl: const " + agni_name + "Vtbl*;\n    com_seal: com::Sealed;\n";
+      body = "    lpVtbl: const " + agni_name +
+             "Vtbl*;\n    com_seal: com::Sealed;\n";
       com_interfaces_.push_back(agni_name);
       if (guids_.contains(agni_name) && !bad_guids_.contains(agni_name)) {
         head =
@@ -2570,7 +2571,7 @@ class Generator {
         FixedHresult(name, underlying)
             ? std::optional<std::string>{"i32"}
             : MapType(underlying, opaque_alias ? Use::kPointee : Use::kAlias,
-                       reason);
+                      reason);
     if (!mapped) {
       typedefs_[where] = "";
       Skip("typedef", name, reason);
@@ -2587,7 +2588,8 @@ class Generator {
         clang_.clang_getTypeSpelling(clang_.clang_getCanonicalType(declared)));
     if (const auto it = typedef_texts_.find(agni_name);
         it != typedef_texts_.end() &&
-        (it->second == *mapped || typedef_canonical_.at(agni_name) == canonical)) {
+        (it->second == *mapped ||
+         typedef_canonical_.at(agni_name) == canonical)) {
       typedefs_[where] = agni_name;
       return;
     }
@@ -2644,7 +2646,7 @@ class Generator {
   }
 
   void RecordGuid(const std::string& name,
-                   const std::array<unsigned long long, 11>& parts) {
+                  const std::array<unsigned long long, 11>& parts) {
     if (const auto [it, fresh] = guids_.emplace(name, parts);
         !fresh && it->second != parts) {
       bad_guids_.insert(name);
@@ -2689,19 +2691,20 @@ class Generator {
   }
 
   static bool ParseUuid(std::string_view uuid,
-                         std::array<unsigned long long, 11>& parts) {
+                        std::array<unsigned long long, 11>& parts) {
     // Groups: 8-4-4-4-12; parts 3..10 are the last 16 digits as bytes.
-    static constexpr std::array<std::pair<size_t, size_t>, 11> kSpans{{{0, 8},
-                                                                      {9, 4},
-                                                                      {14, 4},
-                                                                      {19, 2},
-                                                                      {21, 2},
-                                                                      {24, 2},
-                                                                      {26, 2},
-                                                                      {28, 2},
-                                                                      {30, 2},
-                                                                      {32, 2},
-                                                                      {34, 2}}};
+    static constexpr std::array<std::pair<size_t, size_t>, 11> kSpans{
+        {{0, 8},
+         {9, 4},
+         {14, 4},
+         {19, 2},
+         {21, 2},
+         {24, 2},
+         {26, 2},
+         {28, 2},
+         {30, 2},
+         {32, 2},
+         {34, 2}}};
     if (uuid.size() != 36 || uuid[8] != '-' || uuid[13] != '-' ||
         uuid[18] != '-' || uuid[23] != '-') {
       return false;
@@ -2793,7 +2796,7 @@ class Generator {
       if (com_implement_.contains(iface)) {
         std::string reason;
         if (auto server = ComServer(iface, com_implement_.at(iface),
-                                     slots->second, methods, reason)) {
+                                    slots->second, methods, reason)) {
           items_.push_back(std::move(*server));
         } else {
           Skip("interface", iface,
@@ -2828,10 +2831,10 @@ class Generator {
   // IAgileObject: that is a promise), since the object hands out one pointer
   // for all of them.
   std::optional<std::string> ComServer(const std::string& iface,
-                                        const std::vector<std::string>& bases,
-                                        const std::vector<ComSlot>& slots,
-                                        std::set<std::string>& methods,
-                                        std::string& reason) {
+                                       const std::vector<std::string>& bases,
+                                       const std::vector<ComSlot>& slots,
+                                       std::set<std::string>& methods,
+                                       std::string& reason) {
     const std::string vtbl = iface + "Vtbl";
     if (!com_with_iid_.contains(iface)) {
       reason = "no IID";
@@ -2898,8 +2901,8 @@ class Generator {
       return std::nullopt;
     }
     for (const std::string& name : own) {
-      names_.emplace(
-          name, std::string(BrandTitle()) + " implementation of " + iface);
+      names_.emplace(name,
+                     std::string(BrandTitle()) + " implementation of " + iface);
     }
     // The listed interfaces this object also is (checked vtable prefixes), for
     // QueryInterface.
@@ -3336,9 +3339,9 @@ class Generator {
             clang_.clang_getTypeDeclaration(declared)));
       }
       return PointerFree(declared.kind == kCxTypeConstantArray
-                              ? clang_.clang_getArrayElementType(declared)
-                              : clang_.clang_getArrayElementType(canonical),
-                          depth + 1);
+                             ? clang_.clang_getArrayElementType(declared)
+                             : clang_.clang_getArrayElementType(canonical),
+                         depth + 1);
     }
     if (canonical.kind != kCxTypeRecord) {
       return false;
@@ -3464,7 +3467,7 @@ class Generator {
   // D-C359), so a pointer is proved only when overlay `[[single]]` names it
   // (`single`).
   ComParam ComParam(const ComSlot& slot, int index, CXType arg,
-                     std::string& reason, bool counted, bool single) {
+                    std::string& reason, bool counted, bool single) {
     const auto raw = [&]() -> ComParam {
       const auto mapped = MapParam(arg, reason);
       if (!mapped) {
@@ -3565,8 +3568,8 @@ class Generator {
   // RetVal)`) -> `R`;
   // - anything else -> the slot's own result.
   std::optional<std::string> ComWrapper(const std::string& iface,
-                                         const ComSlot& slot,
-                                         std::string& reason) {
+                                        const ComSlot& slot,
+                                        std::string& reason) {
     const CXType function = slot.function;
     const int count = clang_.clang_getNumArgTypes(function);
     const CXType result = clang_.clang_getResultType(function);
@@ -3587,10 +3590,10 @@ class Generator {
     } shape;
     // The `Y` of a trailing `Y**` out-parameter (a bound COM interface), else
     // empty.
-    const std::string out_iface =
-        hresult && count >= 2 ? ComOutInterface(clang_.clang_getArgType(
-                                    function, unsigned(count - 1)))
-                              : std::string();
+    const std::string out_iface = hresult && count >= 2
+                                      ? ComOutInterface(clang_.clang_getArgType(
+                                            function, unsigned(count - 1)))
+                                      : std::string();
     std::string record;  // Member / RetVal result type
     int last = count;    // parameters 1..last-1 are the wrapper's own
     if (canonical_result.kind == kCxTypeRecord) {
@@ -3638,7 +3641,8 @@ class Generator {
     } else if (hresult) {
       shape = Shape::kRequire;
     } else {
-      shape = canonical_result.kind == kCxTypeVoid ? Shape::kVoid : Shape::kPlain;
+      shape =
+          canonical_result.kind == kCxTypeVoid ? Shape::kVoid : Shape::kPlain;
     }
     std::string params = "self: &" + iface;
     std::string args = "com_this";
@@ -3911,9 +3915,9 @@ std::string FloatLiteral(double value) {
 // crux_bind_c_macro_N = (M);` per macro; clang evaluates each initializer. Not
 // an integer / finite floating constant -> listed (E0606).
 void EvaluateMacros(const LibClang& clang, CXIndex index,
-                     const fs::path& header,
-                     const std::vector<std::string>& arguments,
-                     Generator& generator, bool string_macros) {
+                    const fs::path& header,
+                    const std::vector<std::string>& arguments,
+                    Generator& generator, bool string_macros) {
   const std::vector<std::string>& macros = generator.Macros();
   if (macros.empty()) {
     return;
@@ -3994,8 +3998,8 @@ void EvaluateMacros(const LibClang& clang, CXIndex index,
     const auto it = state.found.find(i);
     const std::string literal =
         EvaluatedLiteral(clang, it == state.found.end()
-                                     ? nullptr
-                                     : clang.clang_Cursor_Evaluate(it->second));
+                                    ? nullptr
+                                    : clang.clang_Cursor_Evaluate(it->second));
     if (literal.empty()) {
       if (!string_macros || !generator.TryStringMacro(macros[i])) {
         generator.MacroSkipped(macros[i]);
@@ -4180,8 +4184,7 @@ std::string LibclangDigest() {
     return memo_digest;
   }
   const std::string stamp = StatStamp(library);
-  const fs::path file =
-      stamp.empty() ? fs::path() : LibclangMemoFile(library);
+  const fs::path file = stamp.empty() ? fs::path() : LibclangMemoFile(library);
   std::string digest;
   if (!file.empty()) {
     std::ifstream memo(file, std::ios::binary);
@@ -4223,9 +4226,8 @@ std::string LibclangDigest() {
 // F-019, D-C372): content only, no absolute root path or libclang path / mtime
 // (libclang by content digest), so the same headers bound from another (temp)
 // directory or machine give the same key.
-std::string CacheKey(const Options& options,
-                      const std::vector<fs::path>& roots,
-                      const std::vector<ManifestInput>& inputs) {
+std::string CacheKey(const Options& options, const std::vector<fs::path>& roots,
+                     const std::vector<ManifestInput>& inputs) {
   Hasher hasher;
   const auto field = [&](std::string_view value) {
     hasher.Update(std::to_string(value.size()));
@@ -4351,7 +4353,7 @@ std::string OptionsDigest(const Options& options) {
 // re-read from the current roots (confined to its root), the key recomputed,
 // the output bytes unchanged.
 bool UpToDate(const Manifest& old, const Options& options,
-                const std::vector<fs::path>& roots, const fs::path& out) {
+              const std::vector<fs::path>& roots, const fs::path& out) {
   if (old.generator != kGeneratorVersion || old.target != options.target ||
       old.module != options.module || old.options != OptionsDigest(options)) {
     return false;  // an older manifest without `options` regenerates once
@@ -4456,13 +4458,13 @@ PreparedRequest PrepareRequest(Options& options) {
     throw Failure("--com-implement needs --com");
   }
   std::error_code error;
-  const fs::path base_caller_dir = CanonicalConfinedPath(
-      options.caller_dir.empty() ? fs::current_path(error)
-                                 : options.caller_dir);
+  const fs::path base_caller_dir =
+      CanonicalConfinedPath(options.caller_dir.empty() ? fs::current_path(error)
+                                                       : options.caller_dir);
   for (const std::string& entry : options.env_includes) {
     std::string env_err;
-    const auto resolved = ResolveInteropPath(
-        base_caller_dir, entry, !options.dependency_mode, env_err);
+    const auto resolved = ResolveInteropPath(base_caller_dir, entry,
+                                             !options.dependency_mode, env_err);
     if (!resolved) {
       throw Failure(env_err);
     }
@@ -4473,8 +4475,8 @@ PreparedRequest PrepareRequest(Options& options) {
   }
   for (const std::string& entry : options.env_system_includes) {
     std::string env_err;
-    const auto resolved = ResolveInteropPath(
-        base_caller_dir, entry, !options.dependency_mode, env_err);
+    const auto resolved = ResolveInteropPath(base_caller_dir, entry,
+                                             !options.dependency_mode, env_err);
     if (!resolved) {
       throw Failure(env_err);
     }
@@ -4487,7 +4489,7 @@ PreparedRequest PrepareRequest(Options& options) {
     std::string pkg_err;
     const auto pkg_cfg =
         ResolvePkgConfig(options.pkg_configs, !options.dependency_mode,
-                           options.pkg_config_bin, 30000, pkg_err);
+                         options.pkg_config_bin, 30000, pkg_err);
     if (!pkg_cfg) {
       throw Failure(pkg_err);
     }
@@ -4703,7 +4705,7 @@ int Generate(Options options, const Overlay* overlay) {
   if (!options.cache_dir.empty()) {
     if (const auto hit =
             ProbeCImportCache(req.cache_paths, req.key_input, options.target,
-                                 options.module, roots)) {
+                              options.module, roots)) {
       ReportSkips(hit->manifest.skipped);
       std::cout << "bind-c: " << req.cache_paths.cx_path.filename().string()
                 << " is up to date\n";
@@ -4909,7 +4911,7 @@ int Generate(Options options, const Overlay* overlay) {
   }
   generator.Collect(unit);
   EvaluateMacros(*clang, index, header, arguments, generator,
-                  options.string_macros);
+                 options.string_macros);
   if (!generator.Conflicts().empty()) {
     for (const std::string& line : generator.Conflicts()) {
       std::cerr << line << "\n";
@@ -4956,9 +4958,9 @@ int Generate(Options options, const Overlay* overlay) {
            << TomlQuote(Text(*clang, clang->clang_getClangVersion())) << "\n"
            << "key = "
            << TomlQuote(!cacheable ? std::string(64, '0')
-                                    : (!request_key_override.empty()
-                                           ? request_key_override
-                                           : CacheKey(options, roots, inputs)))
+                                   : (!request_key_override.empty()
+                                          ? request_key_override
+                                          : CacheKey(options, roots, inputs)))
            << "\n"
            << "options = " << TomlQuote(OptionsDigest(options)) << "\n"
            << "output = " << TomlQuote(TextDigest(output)) << "\n";
@@ -4997,8 +4999,7 @@ std::optional<std::string> OptionsDigest(
   try {
     Options options = ParseOptions(static_cast<int>(argv.size()), argv.data());
     if (options.overlay) {
-      const BoundedRead bytes =
-          ReadBounded(*options.overlay, kOverlayMaxBytes);
+      const BoundedRead bytes = ReadBounded(*options.overlay, kOverlayMaxBytes);
       if (bytes.status != BoundedRead::kOk) {
         throw Failure("--overlay is unreadable or too large");
       }
@@ -5022,8 +5023,7 @@ std::optional<CImportResolvedRequest> ResolveCImportRequest(
   try {
     Options options = ParseOptions(static_cast<int>(argv.size()), argv.data());
     if (options.overlay) {
-      const BoundedRead bytes =
-          ReadBounded(*options.overlay, kOverlayMaxBytes);
+      const BoundedRead bytes = ReadBounded(*options.overlay, kOverlayMaxBytes);
       if (bytes.status != BoundedRead::kOk) {
         throw Failure("--overlay is unreadable or too large");
       }

@@ -750,8 +750,7 @@ class FallbackTranslator {
         long64_(!windows_ && target.pointer_bits == 64) {}
 
   FallbackResult Run() {
-    const std::string clang_bin =
-        FindClangExecutable(opts_.explicit_clang_bin);
+    const std::string clang_bin = FindClangExecutable(opts_.explicit_clang_bin);
     if (clang_bin.empty()) {
       throw std::runtime_error(
           "clang AST fallback needs an absolute Clang 23 path "
@@ -919,9 +918,9 @@ class FallbackTranslator {
         << "clang = " << TomlQuote(clang_ver) << "\n"
         << "key = "
         << TomlQuote(!cacheable ? std::string(64, '0')
-                                 : (opts_.request_key_override.empty()
-                                        ? ComputeFallbackCacheKey(inputs)
-                                        : opts_.request_key_override))
+                                : (opts_.request_key_override.empty()
+                                       ? ComputeFallbackCacheKey(inputs)
+                                       : opts_.request_key_override))
         << "\n"
         << "options = " << TomlQuote(opts_.options_digest) << "\n"
         << "output = " << TomlQuote(TextDigest(cx_output)) << "\n";
@@ -968,7 +967,7 @@ class FallbackTranslator {
     std::vector<fs::path> res;
     std::vector<std::string> args{
         clang_bin, "--no-default-config", "-x", "c",
-        "-target", TargetTriple(),       "-E", "-Wp,-v",
+        "-target", TargetTriple(),        "-E", "-Wp,-v",
         "-"};
     std::string empty_in;
     try {
@@ -1041,7 +1040,7 @@ class FallbackTranslator {
   }
 
   void AddSkip(std::string_view kind, std::string_view name,
-                std::string_view reason) {
+               std::string_view reason) {
     skips_.push_back(
         {std::string(kind), std::string(name), std::string(reason)});
     skipped_lines_.push_back(std::string(kind) + " " + std::string(name) +
@@ -1080,7 +1079,7 @@ class FallbackTranslator {
   }
 
   std::string MapQualType(std::string_view raw_qt, bool is_sig,
-                            std::string& reason_out) const {
+                          std::string& reason_out) const {
     std::string qt = TrimCopy(raw_qt);
     // Strip outer array param decay `[N]` if present cleanly.
     if (qt.find("va_list") != std::string::npos ||
@@ -1219,8 +1218,7 @@ class FallbackTranslator {
         const std::string_view dim =
             TrimView(std::string_view(qt).substr(lb + 1, rb - lb - 1));
         const std::string elem_qt = qt.substr(0, lb) + qt.substr(rb + 1);
-        const std::string mapped_elem =
-            MapQualType(elem_qt, false, reason_out);
+        const std::string mapped_elem = MapQualType(elem_qt, false, reason_out);
         if (!mapped_elem.empty() && !dim.empty()) {
           return mapped_elem.ends_with('?')
                      ? ("(" + mapped_elem + ")[" + std::string(dim) + "]")
@@ -1251,7 +1249,7 @@ class FallbackTranslator {
   }
 
   std::string FnProtoFromNode(const crux::lsp::Json& proto,
-                                 std::string& reason_out) const {
+                              std::string& reason_out) const {
     const crux::lsp::Json* inner = proto.Get("inner");
     if (!inner || !inner->IsArray() || inner->Items().empty()) {
       reason_out = "function prototype missing return type";
@@ -1323,7 +1321,7 @@ class FallbackTranslator {
   }
 
   void HandleRecord(const crux::lsp::Json& node,
-                     std::string_view typedef_alias = {}) {
+                    std::string_view typedef_alias = {}) {
     const std::string* name_ptr = node.StringAt("name");
     const std::string name = (!typedef_alias.empty())
                                  ? std::string(typedef_alias)
@@ -1365,7 +1363,7 @@ class FallbackTranslator {
         }
         if (*mkind == "PackedAttr") {
           AddSkip(tag_kw, name,
-                   "packed record unsupported in clang AST fallback");
+                  "packed record unsupported in clang AST fallback");
           return;
         }
         if (*mkind != "FieldDecl") {
@@ -1373,7 +1371,7 @@ class FallbackTranslator {
         }
         if (member.Get("isBitfield") && member.Get("isBitfield")->AsBoolean()) {
           AddSkip(tag_kw, name,
-                   "bit-field records unsupported in clang AST fallback");
+                  "bit-field records unsupported in clang AST fallback");
           return;
         }
         const std::string* fname = member.StringAt("name");
@@ -1581,7 +1579,7 @@ class FallbackTranslator {
     }
     if (node.Get("variadic") && node.Get("variadic")->AsBoolean()) {
       AddSkip("function", raw_name,
-               "variadic functions are not supported by bind-c");
+              "variadic functions are not supported by bind-c");
       return;
     }
     if (!seen_fns_.insert(raw_name).second) {
@@ -1602,9 +1600,8 @@ class FallbackTranslator {
       return;
     }
     if (open_p + 1 < qt->size() && (*qt)[open_p + 1] == '*') {
-      AddSkip(
-          "function", raw_name,
-          "function-pointer return type unsupported in clang AST fallback");
+      AddSkip("function", raw_name,
+              "function-pointer return type unsupported in clang AST fallback");
       return;
     }
     std::string reason;
@@ -1672,7 +1669,7 @@ class FallbackTranslator {
   }
 
   void CollectMacros(const std::string& dm_output,
-                      const std::vector<fs::path>& user_headers) {
+                     const std::vector<fs::path>& user_headers) {
     std::set<std::string> user_macro_names;
     std::set<std::string> visited;
     for (const fs::path& hdr : user_headers) {

@@ -69,7 +69,7 @@ struct Overlay {
 bool ContractKind(std::string_view kind);
 // nullopt with `error` naming the first problem (never echoes file bytes).
 std::optional<Overlay> ReadOverlay(const std::filesystem::path& path,
-                                    std::string& error);
+                                   std::string& error);
 std::optional<Overlay> ParseOverlay(std::string_view text, std::string& error);
 }  // namespace crux::bind_c
 

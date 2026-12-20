@@ -39,9 +39,8 @@ bool Printable(std::string_view text) {
 // A bounded, non-empty, printable string field (no terminal escapes reach a
 // replayed report).
 std::optional<std::string> StringField(const toml::table& table,
-                                        std::string_view key,
-                                        std::string& error,
-                                        std::string_view where) {
+                                       std::string_view key, std::string& error,
+                                       std::string_view where) {
   auto value = table[key].value_exact<std::string>();
   if (!value || value->empty() || value->size() > kManifestMaxString ||
       !Printable(*value)) {
@@ -55,7 +54,7 @@ std::optional<std::string> StringField(const toml::table& table,
 }
 
 const toml::array* TableArray(const toml::table& doc, std::string_view key,
-                               bool required, std::string& error) {
+                              bool required, std::string& error) {
   const toml::node* node = doc.get(key);
   if (!node) {
     if (required) {
@@ -157,7 +156,7 @@ bool SafeRelativePath(std::string_view path) {
 }
 
 std::optional<Manifest> ParseManifest(std::string_view text,
-                                       std::string& error) {
+                                      std::string& error) {
   if (text.size() > kManifestMaxBytes) {
     error = "manifest exceeds 16 MiB";
     return std::nullopt;
@@ -273,8 +272,7 @@ std::optional<Manifest> ParseManifest(std::string_view text,
   return manifest;
 }
 
-std::optional<Manifest> ReadManifest(const fs::path& path,
-                                      std::string& error) {
+std::optional<Manifest> ReadManifest(const fs::path& path, std::string& error) {
   const BoundedRead input = ReadBounded(path, kManifestMaxBytes);
   if (input.status == BoundedRead::kTooLarge) {
     error = "manifest exceeds 16 MiB";
@@ -346,7 +344,7 @@ bool ValidPkgConfigDir(std::string_view dir) {
 }
 
 bool TokenizeFlags(std::string_view text, std::vector<std::string>& out,
-                    std::string& error) {
+                   std::string& error) {
   std::string cur;
   bool in_token = false;
   bool in_single = false;
@@ -408,8 +406,8 @@ bool TokenizeFlags(std::string_view text, std::vector<std::string>& out,
 }
 }  // namespace
 
-std::optional<ValidatedHeaderSpec> ValidateHeaderSpec(
-    std::string_view raw_spec, std::string& error) {
+std::optional<ValidatedHeaderSpec> ValidateHeaderSpec(std::string_view raw_spec,
+                                                      std::string& error) {
   if (raw_spec.empty() || raw_spec.size() > kManifestMaxString ||
       !Printable(raw_spec)) {
     error = "header specifier must be a non-empty printable ASCII path";
@@ -465,7 +463,7 @@ bool PathWithinRoot(const fs::path& candidate, const fs::path& root) {
 }
 
 bool PathWithinAnyRoot(const fs::path& candidate,
-                          const std::vector<fs::path>& allowed_roots) {
+                       const std::vector<fs::path>& allowed_roots) {
   for (const fs::path& root : allowed_roots) {
     if (PathWithinRoot(candidate, root)) {
       return true;
@@ -475,12 +473,11 @@ bool PathWithinAnyRoot(const fs::path& candidate,
 }
 
 std::optional<fs::path> ResolveInteropPath(const fs::path& package_root,
-                                             std::string_view entry,
-                                             bool is_root_package,
-                                             std::string& error,
-                                             fs::path* out_env_root) {
-  if (entry.empty() || entry.size() > kManifestMaxString ||
-      !Printable(entry)) {
+                                           std::string_view entry,
+                                           bool is_root_package,
+                                           std::string& error,
+                                           fs::path* out_env_root) {
+  if (entry.empty() || entry.size() > kManifestMaxString || !Printable(entry)) {
     error = "interop path must be a non-empty printable ASCII string";
     return std::nullopt;
   }
@@ -736,8 +733,8 @@ std::string ComputeCImportRequestKey(const CImportRequestKeyInput& input) {
 }
 
 CImportCachePaths CImportCachePaths(const fs::path& cache_dir,
-                                       std::string_view target_profile,
-                                       const CImportRequestKeyInput& input) {
+                                    std::string_view target_profile,
+                                    const CImportRequestKeyInput& input) {
   const std::string req_hash = ComputeCImportRequestKey(input);
   std::string safe_target;
   safe_target.reserve(target_profile.size());

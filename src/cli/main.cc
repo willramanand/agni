@@ -5,7 +5,6 @@
 #include <string>
 #include <string_view>
 
-#include "ffi/bind_c/bind_c.h"
 #include "cli/cli_help.h"
 #include "cli/command_route.h"
 #include "cli/daemon_command.h"
@@ -14,6 +13,7 @@
 #include "cli/terminal_menu.h"
 #include "diagnostic_index.hpp"
 #include "driver/file_invocation.h"
+#include "ffi/bind_c/bind_c.h"
 #include "format/formatter.h"
 #include "integrations/veyl/model_export.h"
 #include "lsp/language_server.h"

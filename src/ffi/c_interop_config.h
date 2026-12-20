@@ -25,23 +25,21 @@ struct ResolvedPkgConfig {
 // Validates an import C header specifier ("foo/bar.h" or "<vulkan/vulkan.h>").
 // Rejects leading '/', '\\', drive letters, UNC paths, NUL/control chars, and
 // '.' / '..' segments.
-std::optional<ValidatedHeaderSpec> ValidateHeaderSpec(
-    std::string_view raw_spec, std::string& error);
+std::optional<ValidatedHeaderSpec> ValidateHeaderSpec(std::string_view raw_spec,
+                                                      std::string& error);
 
 // Canonicalizes `path` (weakly_canonical over absolute), returning empty on
 // error.
-std::filesystem::path CanonicalConfinedPath(
-    const std::filesystem::path& path);
+std::filesystem::path CanonicalConfinedPath(const std::filesystem::path& path);
 
 // Returns true iff `candidate` equals or lies strictly underneath canonical
 // `root`.
 bool PathWithinRoot(const std::filesystem::path& candidate,
-                      const std::filesystem::path& root);
+                    const std::filesystem::path& root);
 
 // Confines a path against at least one canonical root in `allowed_roots`.
-bool PathWithinAnyRoot(
-    const std::filesystem::path& candidate,
-    const std::vector<std::filesystem::path>& allowed_roots);
+bool PathWithinAnyRoot(const std::filesystem::path& candidate,
+                       const std::vector<std::filesystem::path>& allowed_roots);
 
 // Expands and confines a package-relative or `${ENV}/sub` entry.
 // When `is_root_package == false`, `${ENV}` interpolation is rejected

@@ -13,13 +13,13 @@
 #include <vector>
 
 #include "base/hash.h"
-#include "ffi/bind_c/bind_c.h"
-#include "ffi/bind_c/c_import_cache.h"
-#include "ffi/c_interop_config.h"
-#include "ffi/bind_c/manifest.h"
 #include "cli/compiler_inputs.h"
 #include "cli/manifest_bindings.h"
 #include "diagnostics/stop.h"
+#include "ffi/bind_c/bind_c.h"
+#include "ffi/bind_c/c_import_cache.h"
+#include "ffi/bind_c/manifest.h"
+#include "ffi/c_interop_config.h"
 #include "model/module.h"
 #include "package/c_imports.h"
 #include "package/c_inputs.h"
@@ -503,8 +503,8 @@ void PackageBindings::Bind(
 
   if (request.locked && !request.allow_generate) {
     hit = crux::bind_c::ProbeCImportCache(req->paths, req->key_input,
-                                             req->target_profile, req->module,
-                                             req->roots);
+                                          req->target_profile, req->module,
+                                          req->roots);
     if (!hit) {
       throw cp::Error(
           "PKG0007",
@@ -520,8 +520,8 @@ void PackageBindings::Bind(
                                      job.header_spec + "' bind-c failed");
     }
     hit = crux::bind_c::ProbeCImportCache(req->paths, req->key_input,
-                                             req->target_profile, req->module,
-                                             req->roots);
+                                          req->target_profile, req->module,
+                                          req->roots);
     if (!hit) {
       throw cp::Error("PKG0002", "package " + pkg.name +
                                      " [c-interop] cache output "
@@ -591,7 +591,7 @@ BindingPaths PackageBindings::ResolvePaths(
   const auto resolve = [&](const std::string& raw, bool confine) {
     std::string reason;
     auto resolved = crux::bind_c::ResolveInteropPath(pkg.root, raw, is_root,
-                                                       reason, nullptr);
+                                                     reason, nullptr);
     if (!resolved) {
       throw cp::Error("PKG0001",
                       "package " + pkg.name + " [c-interop]: " + reason);
@@ -651,8 +651,8 @@ void PackageBindings::ResolveLinks(
   std::vector<fs::path> eff_lib_dirs = resolved_lib_dirs;
   if (!cfg.pkg_config.empty()) {
     std::string perr;
-    const auto pkg_cfg = crux::bind_c::ResolvePkgConfig(
-        cfg.pkg_config, is_root, "", 30000, perr);
+    const auto pkg_cfg = crux::bind_c::ResolvePkgConfig(cfg.pkg_config, is_root,
+                                                        "", 30000, perr);
     if (!pkg_cfg) {
       throw cp::Error("PKG0001",
                       "package " + pkg.name + " [c-interop]: " + perr);

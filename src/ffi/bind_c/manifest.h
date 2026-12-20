@@ -67,9 +67,9 @@ struct Manifest {
 std::filesystem::path ManifestPath(const std::filesystem::path& out);
 // nullopt with `error` naming the first problem (never echoes file bytes).
 std::optional<Manifest> ReadManifest(const std::filesystem::path& path,
-                                      std::string& error);
+                                     std::string& error);
 std::optional<Manifest> ParseManifest(std::string_view text,
-                                       std::string& error);
+                                      std::string& error);
 // TOML basic string literal (quotes, backslash and control escapes).
 std::string TomlQuote(std::string_view text);
 // 64 lower-case hex digits (a BLAKE3 digest).

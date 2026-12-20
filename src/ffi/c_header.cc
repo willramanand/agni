@@ -29,86 +29,87 @@ namespace {
 // trailing `_`.
 bool CReserved(std::string_view word) {
   static constexpr std::string_view kWords[] = {"_Alignas",
-                                               "_Alignof",
-                                               "_Atomic",
-                                               "_Bool",
-                                               "_Complex",
-                                               "_Generic",
-                                               "_Imaginary",
-                                               "_Noreturn",
-                                               "_Static_assert",
-                                               "_Thread_local",
-                                               "alignas",
-                                               "alignof",
-                                               "and",
-                                               "asm",
-                                               "auto",
-                                               "bool",
-                                               "break",
-                                               "case",
-                                               "catch",
-                                               "char",
-                                               "class",
-                                               "const",
-                                               "constexpr",
-                                               "continue",
-                                               "decltype",
-                                               "default",
-                                               "delete",
-                                               "do",
-                                               "double",
-                                               "else",
-                                               "enum",
-                                               "explicit",
-                                               "export",
-                                               "extern",
-                                               "false",
-                                               "float",
-                                               "for",
-                                               "friend",
-                                               "goto",
-                                               "if",
-                                               "inline",
-                                               "int",
-                                               "long",
-                                               "mutable",
-                                               "namespace",
-                                               "new",
-                                               "noexcept",
-                                               "not",
-                                               "nullptr",
-                                               "operator",
-                                               "or",
-                                               "private",
-                                               "protected",
-                                               "public",
-                                               "register",
-                                               "restrict",
-                                               "return",
-                                               "short",
-                                               "signed",
-                                               "sizeof",
-                                               "static",
-                                               "static_assert",
-                                               "struct",
-                                               "switch",
-                                               "template",
-                                               "this",
-                                               "throw",
-                                               "true",
-                                               "try",
-                                               "typedef",
-                                               "typeid",
-                                               "typename",
-                                               "union",
-                                               "unsigned",
-                                               "using",
-                                               "virtual",
-                                               "void",
-                                               "volatile",
-                                               "while",
-                                               "xor"};
-  return std::find(std::begin(kWords), std::end(kWords), word) != std::end(kWords);
+                                                "_Alignof",
+                                                "_Atomic",
+                                                "_Bool",
+                                                "_Complex",
+                                                "_Generic",
+                                                "_Imaginary",
+                                                "_Noreturn",
+                                                "_Static_assert",
+                                                "_Thread_local",
+                                                "alignas",
+                                                "alignof",
+                                                "and",
+                                                "asm",
+                                                "auto",
+                                                "bool",
+                                                "break",
+                                                "case",
+                                                "catch",
+                                                "char",
+                                                "class",
+                                                "const",
+                                                "constexpr",
+                                                "continue",
+                                                "decltype",
+                                                "default",
+                                                "delete",
+                                                "do",
+                                                "double",
+                                                "else",
+                                                "enum",
+                                                "explicit",
+                                                "export",
+                                                "extern",
+                                                "false",
+                                                "float",
+                                                "for",
+                                                "friend",
+                                                "goto",
+                                                "if",
+                                                "inline",
+                                                "int",
+                                                "long",
+                                                "mutable",
+                                                "namespace",
+                                                "new",
+                                                "noexcept",
+                                                "not",
+                                                "nullptr",
+                                                "operator",
+                                                "or",
+                                                "private",
+                                                "protected",
+                                                "public",
+                                                "register",
+                                                "restrict",
+                                                "return",
+                                                "short",
+                                                "signed",
+                                                "sizeof",
+                                                "static",
+                                                "static_assert",
+                                                "struct",
+                                                "switch",
+                                                "template",
+                                                "this",
+                                                "throw",
+                                                "true",
+                                                "try",
+                                                "typedef",
+                                                "typeid",
+                                                "typename",
+                                                "union",
+                                                "unsigned",
+                                                "using",
+                                                "virtual",
+                                                "void",
+                                                "volatile",
+                                                "while",
+                                                "xor"};
+  return std::find(std::begin(kWords), std::end(kWords), word) !=
+         std::end(kWords);
 }
 
 std::string CWord(const std::string& word) {
@@ -299,13 +300,13 @@ class Writer {
         upper += (c >= 'a' && c <= 'z') ? static_cast<char>(c - 'a' + 'A') : c;
       }
       simd_types_ += "#ifndef " + upper + "\n#define " + upper +
-                    "\n#if defined(__clang__)\n" + "typedef " + lane + " " +
-                    name + " __attribute__((ext_vector_type(" +
-                    std::to_string(t.length) + ")));\n#else\ntypedef struct " +
-                    name + " {\n" + "    " + prefix_ + "_ALIGNAS(" +
-                    std::to_string(shape.align) + ") " + lane + " v[" +
-                    std::to_string(t.length) + "];\n} " + name +
-                    ";\n#endif\n#endif\n" + AssertSize(name, shape) + "\n";
+                     "\n#if defined(__clang__)\n" + "typedef " + lane + " " +
+                     name + " __attribute__((ext_vector_type(" +
+                     std::to_string(t.length) + ")));\n#else\ntypedef struct " +
+                     name + " {\n" + "    " + prefix_ + "_ALIGNAS(" +
+                     std::to_string(shape.align) + ") " + lane + " v[" +
+                     std::to_string(t.length) + "];\n} " + name +
+                     ";\n#endif\n#endif\n" + AssertSize(name, shape) + "\n";
     }
     return name;
   }
@@ -499,9 +500,9 @@ class Writer {
           " offset\");\n");
     }
     definitions_ += DocLines(UnitOf(record.module_name), record.span.start) +
-                   std::string(record.c_union ? "union " : "struct ") + name +
-                   " {\n" + body + "};\n" + AssertSize(name, laid.whole) +
-                   asserts + "\n";
+                    std::string(record.c_union ? "union " : "struct ") + name +
+                    " {\n" + body + "};\n" + AssertSize(name, laid.whole) +
+                    asserts + "\n";
   }
 
   // The `///` lines directly above the declaration starting at byte `start` of
