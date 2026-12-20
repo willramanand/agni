@@ -38,6 +38,6 @@
 
 namespace crux::lsp {
 namespace fs = std::filesystem;
-} // namespace crux::lsp
+}  // namespace crux::lsp
 
 #endif  // AGNI_SRC_LSP_INTERNAL_COMMON_H_
