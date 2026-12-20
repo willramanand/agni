@@ -1,0 +1,24 @@
+#ifndef AGNI_SRC_SEMA_MEMBER_LOOKUP_H_
+#define AGNI_SRC_SEMA_MEMBER_LOOKUP_H_
+
+#include <optional>
+#include <string>
+#include <utility>
+
+namespace crux {
+
+struct Module;
+struct Program;
+struct Unit;
+Module* ExactModule(Program& program, Unit& unit, const std::string& prefix);
+// A qualified name follows a public re-export to the defining declaration.
+std::pair<Module*, std::string> ExactMember(Program& program, Unit& unit,
+                                            const std::string& prefix,
+                                            const std::string& name);
+// Try an explicit symbol binding before module paths and built-in type imports.
+std::optional<std::pair<Module*, std::string>> FindModuleMember(
+    Program& program, Unit& unit, const std::string& name);
+
+}  // namespace crux
+
+#endif  // AGNI_SRC_SEMA_MEMBER_LOOKUP_H_

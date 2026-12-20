@@ -75,6 +75,7 @@
 #include "sema/incremental/stage_bodies.h"
 #include "sema/instance_types.h"
 #include "sema/linear.h"
+#include "sema/member_lookup.h"
 #include "sema/name_lookup.h"
 #include "sema/passes/c_symbols.h"
 #include "sema/passes/annotation_declarations.h"
@@ -787,78 +788,6 @@ TypeAlias* find_alias(Module& module, const std::string& name) {
     auto found = module.alias_index->find(name);
     return found == module.alias_index->end() ? nullptr : &module.aliases[found->second];
 }
-Module* exact_module(Program& program, Unit& unit, const std::string& prefix) {
-    // Every unit is owned mutable by `program`; exact_unit is const only to serve the LSP.
-    const auto* found = exact_unit(program, unit, prefix);
-    return found ? &const_cast<Unit*>(found)->module : nullptr;
-}
-// `prefix::name` through a module import: the module and the member's name in it. A member the
-// module only re-exports (`pub import`, R5.3d) resolves to the defining module and item; the
-// module is null when `prefix` names no imported module.
-std::pair<Module*, std::string> exact_member(Program& program, Unit& unit,
-                                             const std::string& prefix, const std::string& name) {
-    const auto* found = exact_unit(program, unit, prefix);
-    if (!found) {
-        return {nullptr, name};
-    }
-    if (auto re = found->imported_symbols.find(name);
-        found != &unit && re != found->imported_symbols.end() && re->second.reexported) {
-        return {&program.units[re->second.unit]->module, re->second.name};
-    }
-    return {&const_cast<Unit*>(found)->module, name};
-}
-std::optional<std::pair<Module*, std::string>> module_member(Program& program, Unit& unit,
-                                                             const std::string& name) {
-    if (const auto* symbol = FindImportedSymbol(unit, name)) {
-        return std::pair{&program.units[symbol->unit]->module, symbol->name};
-    }
-    auto boundary = name.find_last_of('.');
-    while (boundary != std::string::npos) {
-        if (const auto* symbol = FindImportedSymbol(unit, name.substr(0, boundary))) {
-            return std::pair{&program.units[symbol->unit]->module,
-                             symbol->name + name.substr(boundary)};
-        }
-        if (const auto* found = exact_unit(program, unit, name.substr(0, boundary))) {
-            auto rest = name.substr(boundary + 1);
-            // R5.3d: `facade::X` names what the facade's `pub import` re-exports: the
-            // defining declaration (same identity), never a copy in the facade.
-            const auto first = rest.find('.');
-            if (auto re = found->imported_symbols.find(rest.substr(0, first));
-                found != &unit && re != found->imported_symbols.end() && re->second.reexported) {
-                return std::pair{&program.units[re->second.unit]->module,
-                                 re->second.name +
-                                     (first == std::string::npos ? "" : rest.substr(first))};
-            }
-            return std::pair{&const_cast<Unit*>(found)->module, std::move(rest)};
-        }
-        boundary = boundary == 0 ? std::string::npos : name.find_last_of('.', boundary - 1);
-    }
-    // A built-in type import (`import std::ffi::CStr;`, D780 / D785) binds no symbol: its
-    // static members (`CStr.from_bytes_with_nul_unchecked`) live in the lang item's leaf module.
-    const auto root = name.find('.');
-    if (const auto builtin = unit.builtin_types.find(name.substr(0, root));
-        root != std::string::npos && builtin != unit.builtin_types.end()) {
-        const std::string_view internal = lang_item_spec(builtin->second).path;
-        const auto dot = internal.rfind('.');
-        const std::string_view mod_name = internal.substr(0, dot);
-        if (program.check_index) {
-            const auto found = program.check_index->Declarations().UnitsNamed(mod_name);
-            if (!found.empty()) {
-                return std::pair{&found.front()->module,
-                                 std::string(internal.substr(dot + 1)) + name.substr(root)};
-            }
-        } else {
-            for (auto& candidate : program.units) {
-                if (candidate->module.name == mod_name) {
-                    return std::pair{&candidate->module,
-                                     std::string(internal.substr(dot + 1)) + name.substr(root)};
-                }
-            }
-        }
-    }
-    return {};
-}
-
 namespace {
 thread_local int deprecated_suppress_depth = 0;
 thread_local const void* deprecated_self_owner = nullptr;
@@ -1121,7 +1050,7 @@ const Interface* reference_interface(Program& program, Unit& unit, const Type& w
     Module* home = &unit.module;
     if (auto dot = name.rfind('.'); dot != std::string::npos) {
         std::tie(home, name) =
-            exact_member(program, unit, name.substr(0, dot), name.substr(dot + 1));
+            ExactMember(program, unit, name.substr(0, dot), name.substr(dot + 1));
     } else if (Module* imported = FindImportedInterface(program, unit, name)) {
         home = imported;
     }
@@ -1190,7 +1119,7 @@ const Interface* written_interface(Program& program, Unit& unit, const Type& wri
     std::string name = path;
     if (auto dot = path.rfind('.'); dot != std::string::npos) {
         std::tie(home, name) =
-            exact_member(program, unit, path.substr(0, dot), path.substr(dot + 1));
+            ExactMember(program, unit, path.substr(0, dot), path.substr(dot + 1));
     } else if (Module* imported = FindImportedInterface(program, unit, name)) {
         home = imported;
     }
@@ -1265,7 +1194,7 @@ std::optional<std::string> spelling_key(Program& program, Unit& unit, const Type
     const std::string name = type.name.str();
     Module* home = &unit.module;
     std::string local = name;
-    if (auto member = module_member(program, unit, name)) {
+    if (auto member = FindModuleMember(program, unit, name)) {
         home = member->first;
         local = member->second;
     }
@@ -1592,7 +1521,7 @@ void fold_directive_constants(Program& program, Unit& unit,
         const std::string shown = "@" + a.space + "::" + a.name;
         Module* target = &unit.module;
         std::string member = *a.constant;
-        if (auto selected = module_member(program, unit, member)) {
+        if (auto selected = FindModuleMember(program, unit, member)) {
             target = selected->first;
             member = selected->second;
         }
@@ -3153,10 +3082,10 @@ std::optional<std::string> layout_query_name(Program& program, Unit& unit, const
     if (e.kind != Expr::Call) {
         return std::nullopt;
     }
-    auto selected = module_member(program, unit, e.text);
+    auto selected = FindModuleMember(program, unit, e.text);
     if (!selected && (e.text == "size_of" || e.text == "align_of" || e.text == "offset_of") &&
         !module_shadows_name(unit, e.text)) {
-        selected = module_member(program, unit, "$" + e.text);
+        selected = FindModuleMember(program, unit, "$" + e.text);
     }
     if (!selected) {
         return std::nullopt;
@@ -3518,7 +3447,7 @@ const_eval::Generics const_generics_of(Program& program, lowering::IrTypes& type
 const Function* ready_const_fn(Program& program, Unit& unit, const std::string& name) {
     const Module* owner = &unit.module;
     std::string member = name;
-    if (const auto selected = module_member(program, unit, name)) {
+    if (const auto selected = FindModuleMember(program, unit, name)) {
         owner = selected->first;
         member = selected->second;
     }
@@ -3639,7 +3568,7 @@ std::optional<Wide> find_checked_int_constant(Program& program, Unit& unit, cons
     }
     Module* target = &unit.module;
     std::string member = name;
-    if (auto selected = module_member(program, unit, name)) {
+    if (auto selected = FindModuleMember(program, unit, name)) {
         target = selected->first;
         member = selected->second;
     } else if (name.find('.') != std::string::npos && find_constant(unit.module, name)) {
@@ -4652,7 +4581,7 @@ struct VisibleAlias {
 std::optional<VisibleAlias> visible_alias(Program& program, Unit& unit, const std::string& name) {
     Module* target = &unit.module;
     std::string member = name;
-    if (auto selected = module_member(program, unit, name)) {
+    if (auto selected = FindModuleMember(program, unit, name)) {
         target = selected->first;
         member = selected->second;
     } else if (name.find('.') != std::string::npos) {
@@ -5026,7 +4955,7 @@ std::pair<Structure*, Enumeration*> find_template(Program& program, Unit& unit,
                                                   const std::string& name, Module** owner) {
     Module* target = &unit.module;
     std::string member = name;
-    if (auto selected = module_member(program, unit, member)) {
+    if (auto selected = FindModuleMember(program, unit, member)) {
         target = selected->first;
         member = selected->second;
     } else if (member.find('.') != std::string::npos) {
@@ -5359,7 +5288,7 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
             PrivateDeclaration{target->name, structure ? structure->name : enumeration->name,
                                structure ? structure->span : enumeration->span}));
     }
-    if (const auto selected = module_member(program, unit, type.name.str())) {
+    if (const auto selected = FindModuleMember(program, unit, type.name.str())) {
         refuse_std_internal(program, unit, *target, selected->second, type.name.str(), span);
     }
     const bool poisoned = structure     ? structure->poisoned
@@ -5526,7 +5455,7 @@ TypeAlias* find_generic_alias(Program& program, Unit& unit, const std::string& n
                               bool any) {
     Module* target = &unit.module;
     std::string member = name;
-    if (auto selected = module_member(program, unit, member)) {
+    if (auto selected = FindModuleMember(program, unit, member)) {
         target = selected->first;
         member = selected->second;
     } else if (member.find('.') != std::string::npos) {
@@ -7182,7 +7111,7 @@ bool simd_template(Program& program, Unit& unit, const std::string& name) {
     if (name == "simd.Simd") {
         // A symbol-only import also makes its full path available, including
         // a re-export or an item imported under another name.
-        return !module_member(program, unit, name) && !shadows_simd(program, unit, "simd");
+        return !FindModuleMember(program, unit, name) && !shadows_simd(program, unit, "simd");
     }
     return name == "std.simd.Simd" || (name == "Simd" && !shadows_simd(program, unit, name));
 }
@@ -7581,7 +7510,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
     }
     Module* target = &unit.module;
     std::string member = type.name;
-    if (auto selected = module_member(program, unit, member)) {
+    if (auto selected = FindModuleMember(program, unit, member)) {
         target = selected->first;
         member = selected->second;
     } else if (member.find('.') != std::string::npos) {
@@ -9755,7 +9684,7 @@ void resolve_bounds_in(Program& program, Unit& unit, std::vector<GenericParam>& 
             std::string name = path;
             if (auto dot = path.rfind('.'); dot != std::string::npos) {
                 std::tie(home, name) =
-                    exact_member(program, unit, path.substr(0, dot), path.substr(dot + 1));
+                    ExactMember(program, unit, path.substr(0, dot), path.substr(dot + 1));
             } else if (Module* imported = FindImportedInterface(program, unit, name)) {
                 home = imported;
             }
@@ -10531,7 +10460,7 @@ class Checker {
             functions.contains(e.text)) {
             return {};
         }
-        const auto selected = module_member(program, unit, e.text);
+        const auto selected = FindModuleMember(program, unit, e.text);
         if (!selected || selected->second.find('.') != std::string::npos) {
             return {};
         }
@@ -10665,7 +10594,7 @@ class Checker {
             functions.contains(e.text)) {
             return nullptr;
         }
-        const auto selected = module_member(program, unit, e.text);
+        const auto selected = FindModuleMember(program, unit, e.text);
         if (!selected || selected->first != fast_owner) {
             return nullptr;
         }
@@ -10860,7 +10789,7 @@ class Checker {
                             std::shared_ptr<const TypeArguments> args = nullptr) {
         Module* target = &module;
         auto member = name;
-        if (auto selected = module_member(program, unit, name)) {
+        if (auto selected = FindModuleMember(program, unit, name)) {
             target = selected->first;
             member = selected->second;
         } else if (name.find('.') != std::string::npos) {
@@ -12870,7 +12799,7 @@ class Checker {
             const std::string name = qualifier.name.str();
             const Module* home = &unit.module;
             std::string local = name;
-            if (auto member = module_member(program, unit, name)) {
+            if (auto member = FindModuleMember(program, unit, name)) {
                 home = member->first;
                 local = member->second;
             }
@@ -12881,7 +12810,7 @@ class Checker {
         // (`m::Vec3.Mul<m::Vec3>`): its name read there, its args here.
         std::optional<std::string> wanted_there;
         if (auto member =
-                caller_interface ? std::nullopt : module_member(program, unit, owner_text)) {
+                caller_interface ? std::nullopt : FindModuleMember(program, unit, owner_text)) {
             Unit* there = unit_of(program, *member->first);
             auto name =
                 there ? spelling_key(program, *there, Type{qualifier.name.str()}) : std::nullopt;
@@ -12975,7 +12904,7 @@ class Checker {
             return;
         }
         const auto path = e.text.substr(0, member_end);
-        const auto imported = module_member(program, unit, path);
+        const auto imported = FindModuleMember(program, unit, path);
         if (!imported || !imported->first) {
             return;
         }
@@ -13142,8 +13071,8 @@ class Checker {
             const auto prefix = e->text.substr(0, boundary);
             const auto member_end = e->text.find('.', boundary + 1);
             const bool explicit_symbol = unit.symbol_paths.contains(e->text.substr(0, member_end));
-            if (!exact_module(program, unit, prefix) && !explicit_symbol) {
-                if (exact_module(program, unit, root) || IsImportedType(unit, prefix) ||
+            if (!ExactModule(program, unit, prefix) && !explicit_symbol) {
+                if (ExactModule(program, unit, root) || IsImportedType(unit, prefix) ||
                     IsImportedType(unit, root) ||
                     program.structures->contains(module.name + '.' + root) ||
                     program.enumerations->contains(module.name + '.' + root)) {
@@ -13163,7 +13092,7 @@ class Checker {
         }
     }
     bool module_import(const std::string& name) {
-        return module_member(program, unit, name).has_value();
+        return FindModuleMember(program, unit, name).has_value();
     }
     void dereference_one(E& e) {
         if (e->type.owned_closure()) {
@@ -13290,7 +13219,7 @@ class Checker {
         if (name.find('.') == std::string::npos || local_root(name)) {
             return std::string::npos;
         }
-        const auto imported = module_member(program, unit, name);
+        const auto imported = FindModuleMember(program, unit, name);
         if (!imported) {
             return std::string::npos;
         }
@@ -13314,7 +13243,7 @@ class Checker {
                 s.fail("E0102", "binding '" + alias + "' is not a module", span);
             }
         }
-        auto imported = module_member(program, unit, name);
+        auto imported = FindModuleMember(program, unit, name);
         if (!imported) {
             probe_name(name);
             if (alias == "memory" && dot != std::string::npos &&
@@ -18345,7 +18274,7 @@ class Checker {
             }
             name = local->second->name;
         } else {
-            const auto selected = module_member(program, unit, e->text);
+            const auto selected = FindModuleMember(program, unit, e->text);
             if (!selected || program.builtin_family(*selected->first, selected->second) !=
                                  BuiltinFamily::Atomic) {
                 return false;
@@ -18572,7 +18501,7 @@ class Checker {
         }
         const Module* target = &module;
         auto member = name;
-        if (auto selected = module_member(program, unit, name)) {
+        if (auto selected = FindModuleMember(program, unit, name)) {
             target = selected->first;
             member = selected->second;
         } else if (name.find('.') != std::string::npos) {
@@ -18735,7 +18664,7 @@ class Checker {
         if (static_cast<size_t>(std::ranges::count(receiver, '.')) != e.module_segments) {
             return false; // The method must follow a dot, not another module separator.
         }
-        const auto selected = module_member(program, unit, receiver);
+        const auto selected = FindModuleMember(program, unit, receiver);
         return selected && selected->first->constant_index &&
                selected->second.find('.') == std::string::npos &&
                find_constant(*selected->first, selected->second);
@@ -18876,7 +18805,7 @@ class Checker {
             local_root(e->text) || functions.contains(e->text)) {
             return false;
         }
-        const auto member = module_member(program, unit, e->text);
+        const auto member = FindModuleMember(program, unit, e->text);
         return !member || member->second.find('.') != std::string::npos;
     }
     bool backed_enum_eq_method(E& e) {
@@ -20098,7 +20027,7 @@ class Checker {
         if (local_root(text)) {
             return std::nullopt;
         }
-        const auto selected = module_member(program, unit, text);
+        const auto selected = FindModuleMember(program, unit, text);
         if (!selected) {
             return std::nullopt;
         }
@@ -20598,10 +20527,10 @@ class Checker {
         if (local_root(text)) {
             return std::nullopt;
         }
-        auto selected = module_member(program, unit, text);
+        auto selected = FindModuleMember(program, unit, text);
         if (!selected && (text == "size_of" || text == "align_of" || text == "offset_of") &&
             !module_shadows_name(unit, text)) {
-            selected = module_member(program, unit, "$" + text);
+            selected = FindModuleMember(program, unit, "$" + text);
         }
         if (!selected || !memory_intrinsic_declared(*selected->first, selected->second)) {
             return std::nullopt;
@@ -23311,7 +23240,7 @@ class Checker {
             return false;
         }
         const auto is_std_string_name = [&](const std::string& type_name) {
-            if (auto member = module_member(program, unit, type_name)) {
+            if (auto member = FindModuleMember(program, unit, type_name)) {
                 return member->first->name == "std.string" && member->second == "String";
             }
             if (const auto* sym = FindImportedSymbol(unit, type_name)) {
@@ -25754,7 +25683,7 @@ class Checker {
         }
         // SA.6 slice 2 (D-C295): the callee declares the rewrite: `@runtime::print("kind")` on a
         // shipped-std fn; its module's `fmt::Handler` type is the hidden local.
-        const auto member = module_member(program, unit, call.text);
+        const auto member = FindModuleMember(program, unit, call.text);
         if (!member) {
             return false;
         }
@@ -27003,7 +26932,7 @@ class Checker {
                            "`m.match_fn*()`",
                            st.expr ? st.expr->span : st.span);
                 }
-                const auto selected = module_member(program, unit, st.expr->text);
+                const auto selected = FindModuleMember(program, unit, st.expr->text);
                 if (!selected ||
                     program.builtin_family(*selected->first, selected->second) !=
                         BuiltinFamily::Meta ||
@@ -27391,7 +27320,7 @@ class Checker {
     std::optional<SymbolReference> index_nominal(const std::string& name) {
         Module* target = &module;
         auto member = name;
-        if (auto selected = module_member(program, unit, name)) {
+        if (auto selected = FindModuleMember(program, unit, name)) {
             target = selected->first;
             member = selected->second;
         } else if (name.find('.') != std::string::npos) {
@@ -27452,7 +27381,7 @@ class Checker {
             if (local_root(prefix)) {
                 break;
             }
-            if (auto* target = exact_module(program, unit, prefix)) {
+            if (auto* target = ExactModule(program, unit, prefix)) {
                 if (const auto* owner = unit_named(target->name)) {
                     index_link(segments[i], describe_module(*owner));
                 }
@@ -27505,7 +27434,7 @@ class Checker {
                 }
             }
         }
-        if (auto selected = module_member(program, unit, e.text)) {
+        if (auto selected = FindModuleMember(program, unit, e.text)) {
             for (const auto& constant : selected->first->constants) {
                 if (constant.name == selected->second) {
                     if (const auto* owner = unit_owning(constant, &Module::constants)) {
@@ -27635,7 +27564,7 @@ class Checker {
             if (local_root(prefix)) {
                 return;
             }
-            if (auto* target = exact_module(program, unit, prefix)) {
+            if (auto* target = ExactModule(program, unit, prefix)) {
                 if (const auto* owner = unit_named(target->name)) {
                     index_link(segments[i], describe_module(*owner));
                 }
@@ -27748,7 +27677,7 @@ class Checker {
         }
         Module* target = &module;
         auto member = name;
-        if (auto selected = module_member(program, unit, name)) {
+        if (auto selected = FindModuleMember(program, unit, name)) {
             target = selected->first;
             member = selected->second;
         } else if (name.find('.') != std::string::npos) {
@@ -27788,7 +27717,7 @@ class Checker {
             return;
         }
         const auto prefix = name.substr(0, dot);
-        if (const auto* target = exact_module(program, unit, prefix)) {
+        if (const auto* target = ExactModule(program, unit, prefix)) {
             probe->kind = CompletionProbe::Module;
             probe->module = target->name;
             return;
@@ -28078,7 +28007,7 @@ class Checker {
                 found != functions.end() && found->second->const_fn) {
                 return true;
             }
-            if (const auto selected = module_member(program, unit, e.text);
+            if (const auto selected = FindModuleMember(program, unit, e.text);
                 selected && selected->first != &module) {
                 for (const auto& f : selected->first->functions) {
                     if (f.name == selected->second && f.const_fn) {
@@ -28254,7 +28183,7 @@ class Checker {
     // D690: a late const of an imported module (`d::SZ`, an item import) makes this one late
     // too; imports check first (constants() and layout_constants() run deps first).
     bool names_imported_late_constant(const Expr& e) {
-        const auto selected = module_member(program, unit, e.text);
+        const auto selected = FindModuleMember(program, unit, e.text);
         if (!selected || selected->first == &module || !selected->first->constant_index) {
             return false;
         }
@@ -29378,7 +29307,7 @@ class Checker {
                                 needs_ua = true;
                                 break;
                             }
-                            if (const auto sel = module_member(program, unit, c)) {
+                            if (const auto sel = FindModuleMember(program, unit, c)) {
                                 for (const auto& rf : sel->first->functions) {
                                     if (rf.name == sel->second && rf.body &&
                                         has_meta_stmt(has_meta_stmt, *rf.body)) {
@@ -30219,7 +30148,7 @@ class Checker {
             std::unordered_set<std::string> seen;
             for (auto& ua : list) {
                 recover(s, [&] {
-                    auto selected = module_member(program, unit, ua.path);
+                    auto selected = FindModuleMember(program, unit, ua.path);
                     if (!selected) {
                         s.fail("E0801", "unknown annotation '@" + ua.path + "'", ua.path_span);
                     }
@@ -34229,7 +34158,7 @@ class Phases {
                 std::string name = path;
                 if (auto dot = path.rfind('.'); dot != std::string::npos) {
                     std::tie(home, name) =
-                        exact_member(program, unit, path.substr(0, dot), path.substr(dot + 1));
+                        ExactMember(program, unit, path.substr(0, dot), path.substr(dot + 1));
                 } else if (Module* imported = FindImportedInterface(program, unit, name)) {
                     home = imported;
                 }
@@ -34572,7 +34501,7 @@ class Phases {
         if (dot == std::string::npos || written.substr(dot + 1) != name) {
             return false;
         }
-        const Module* home = exact_module(program, unit, written.substr(0, dot));
+        const Module* home = ExactModule(program, unit, written.substr(0, dot));
         return home && home->name == module_name;
     }
     bool names_struct(Unit& unit, const std::string& written, const Structure& structure) {
@@ -34843,7 +34772,7 @@ class Phases {
         std::string name = path;
         if (auto dot = path.rfind('.'); dot != std::string::npos) {
             std::tie(home, name) =
-                exact_member(program, unit, path.substr(0, dot), path.substr(dot + 1));
+                ExactMember(program, unit, path.substr(0, dot), path.substr(dot + 1));
             if (!home) {
                 source.fail("E0102", "unknown interface '" + path + "'", span);
             }
@@ -35106,7 +35035,7 @@ class Phases {
             }
             const Module* home = &unit.module;
             std::string local = dotted;
-            if (auto member = module_member(program, unit, dotted)) {
+            if (auto member = FindModuleMember(program, unit, dotted)) {
                 home = member->first;
                 local = member->second;
             }
