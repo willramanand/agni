@@ -1,0 +1,436 @@
+#include "cache/snapshot/package_store.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <limits>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+#include "base/digest.h"
+#include "build_cache.hpp"
+#include "cache/snapshot/binary.h"
+#include "cache/snapshot/format.h"
+#include "cache/snapshot/pointer_lookup.h"
+#include "cache/snapshot/snapshot_store.h"
+#include "cache/snapshot/snapshot_writer.h"
+#include "cache/snapshot/source_stamp.h"
+#include "capability_graph.hpp"
+#include "daemon.hpp"
+#include "daemon_cache.hpp"
+#include "hash.hpp"
+#include "model/program.h"
+#include "model/surface_hash.h"
+#include "model/unit.h"
+#include "platform/environment.h"
+#include "platform/file_stat.h"
+#include "source/shipped_std.h"
+#include "source/source_file.h"
+
+namespace crux {
+
+namespace fs = std::filesystem;
+
+using snapshot_internal::append_u32_le;
+using snapshot_internal::BinReader;
+using snapshot_internal::BinWriter;
+using snapshot_internal::PtrLookup;
+using snapshot_internal::read_source_stamp;
+using snapshot_internal::read_u32_le_raw;
+using snapshot_internal::serialize_snapshot_impl;
+using snapshot_internal::valid_export_rel_path;
+using snapshot_internal::write_source_stamp;
+
+namespace {
+
+constexpr std::string_view pkg_snapshot_mac_domain =
+    "crux-pkg-cxpkgmod-mac-1\n";
+constexpr std::string_view pkg_snapshot_ctx_domain =
+    "crux-pkg-cxpkgmod-ctx-1\n";
+
+}  // namespace
+
+Digest package_snapshot_context_digest(
+    std::string_view summary_context, std::string_view package_id,
+    const fs::path& package_root,
+    const std::vector<PackageSnapshotDep>& upstream_deps) {
+  Hasher h;
+  h.update(pkg_snapshot_ctx_domain);
+  h.update(std::to_string(std_snapshot_version)).update("\n");
+  h.update(std::to_string(pkg_snapshot_version)).update("\n");
+  h.update(std::to_string(summary_context.size()))
+      .update(":")
+      .update(summary_context)
+      .update("\n");
+  h.update(std::to_string(package_id.size()))
+      .update(":")
+      .update(package_id)
+      .update("\n");
+  const std::string root_str = package_root.generic_string();
+  h.update(std::to_string(root_str.size()))
+      .update(":")
+      .update(root_str)
+      .update("\n");
+  if (strict_capability_promises_enabled()) {
+    h.update("strict_cap_promises=1\n");
+  }
+  const Digest surface_ctx = package_surface_context_digest(
+      Digest{}, summary_context, package_id, package_root, upstream_deps);
+  h.update(surface_ctx.data(), surface_ctx.size());
+  return h.digest();
+}
+
+bool package_inputs_fresh(const PackageSnapshot& snapshot, const fs::path& root,
+                          const fs::path& package_root, int64_t now_ns,
+                          std::unordered_map<std::string, Digest>& verified) {
+  auto fresh = [&](const PackageSourceInput& input, const fs::path& base) {
+    FileStatMeta stat{};
+    return !base.empty() &&
+           verify_std_snapshot_file_fresh(
+               input.source_blake3, input.stat,
+               static_cast<uint32_t>(input.stat.size), input.stored_at_ns,
+               base / input.rel_path, now_ns, stat);
+  };
+  for (const auto& input : snapshot.facade_inputs) {
+    if (!fresh(input, package_root)) {
+      return false;
+    }
+  }
+  for (const auto& input : snapshot.std_inputs) {
+    if (auto it = verified.find(input.rel_path); it != verified.end()) {
+      if (!digest_equal(it->second, input.source_blake3)) {
+        return false;
+      }
+      continue;
+    }
+    if (!fresh(input, root)) {
+      return false;
+    }
+    verified.emplace(input.rel_path, input.source_blake3);
+  }
+  return true;
+}
+
+std::optional<std::string> serialize_package_snapshot(
+    const Digest& secret, const Digest& context_digest,
+    std::string_view package_id, const fs::path& package_root,
+    const SplitSurfaceHash& package_surface,
+    const std::vector<PackageSnapshotDep>& upstream_deps,
+    const Program& program) {
+  if (!program.phases_complete || !program.borrows_checked ||
+      program.units.empty() || package_id.empty() || package_root.empty() ||
+      upstream_deps.size() > pkg_snapshot_max_deps) {
+    return std::nullopt;
+  }
+  std::vector<PackageSnapshotDep> sorted_deps = upstream_deps;
+  std::sort(sorted_deps.begin(), sorted_deps.end(),
+            [](const PackageSnapshotDep& a, const PackageSnapshotDep& b) {
+              return a.package_id < b.package_id;
+            });
+  for (size_t i = 0; i < sorted_deps.size(); ++i) {
+    if (sorted_deps[i].package_id.empty() ||
+        !valid_surface_mask(sorted_deps[i].consumed_mask) ||
+        sorted_deps[i].package_id == package_id ||
+        (i > 0 && sorted_deps[i - 1].package_id == sorted_deps[i].package_id)) {
+      return std::nullopt;
+    }
+  }
+
+  std::unordered_set<size_t> owned_set;
+  std::vector<size_t> owned_indices;
+  for (size_t i = 0; i < program.units.size(); ++i) {
+    const auto& u = *program.units[i];
+    if (!u.shipped_std && u.package_id == package_id) {
+      owned_set.insert(i);
+      owned_indices.push_back(i);
+    }
+  }
+  if (owned_indices.empty()) {
+    return std::nullopt;
+  }
+
+  const PtrLookup ptrs = PtrLookup::build_filtered(program, owned_set, true);
+  const auto inner_bundle =
+      serialize_snapshot_impl(secret, context_digest, program, package_root,
+                              ptrs, owned_indices, nullptr, true);
+  if (!inner_bundle || inner_bundle->size() > std_snapshot_max_bytes) {
+    if (EnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP") ==
+        std::optional<std::string>("1")) {
+      std::fprintf(
+          stderr,
+          "[pkg-snap] serialize_snapshot_impl failed for %.*s (ok=%d)\n",
+          static_cast<int>(package_id.size()), package_id.data(),
+          inner_bundle ? 1 : 0);
+    }
+    return std::nullopt;
+  }
+
+  // A cached package can carry a concrete enum whose generic parameter
+  // refers to a byte offset in a std unit. Even a private edit can shift
+  // that offset. Include transitively loaded sources and bypassed facades.
+  const auto& std_root = shipped_std_root();
+  if (std_root.empty()) {
+    return std::nullopt;
+  }
+  std::map<std::string, PackageSourceInput> std_inputs, facade_inputs;
+  const int64_t stored = std_snapshot_now_ns();
+  auto add_input = [&](auto& inputs, const fs::path& base, const fs::path& path,
+                       std::string_view text,
+                       std::optional<FileStatMeta> stat) {
+    const std::string rel = path.lexically_relative(base).generic_string();
+    if (!valid_export_rel_path(rel) ||
+        text.size() > std::numeric_limits<uint32_t>::max()) {
+      return false;
+    }
+    Hasher hash;
+    hash.update(text);
+    const Digest digest = hash.digest();
+    if (const auto prev = inputs.find(rel); prev != inputs.end()) {
+      return digest_equal(digest, prev->second.source_blake3);
+    }
+    // Only metadata captured with the source may authorize a stat-only hit.
+    // Facades retained as embedded bytes have no such read-time metadata.
+    const int64_t stamp_time = stat ? stored : 0;
+    if (!stat) {
+      stat = query_file_stat(path);
+    }
+    if (!stat || stat->size != text.size()) {
+      return false;
+    }
+    inputs.emplace(rel, PackageSourceInput{rel, digest, *stat, stamp_time});
+    return inputs.size() <= std_snapshot_max_units;
+  };
+  for (const auto& u : program.units) {
+    if (u->shipped_std &&
+        (!u->source || !add_input(std_inputs, std_root, u->source->path,
+                                  u->source->text, u->read_stat))) {
+      return std::nullopt;
+    }
+    for (const auto& file : u->embedded) {
+      const auto rel = fs::path(file.path).lexically_relative(std_root);
+      if (!rel.empty() && *rel.begin() != "..") {
+        if (!add_input(std_inputs, std_root, file.path, file.bytes,
+                       std::nullopt)) {
+          return std::nullopt;
+        }
+      } else if (u->package_id == package_id &&
+                 !add_input(facade_inputs, package_root, file.path, file.bytes,
+                            std::nullopt)) {
+        // Never publish a package with an unbound re-export.
+        return std::nullopt;
+      }
+    }
+  }
+
+  BinWriter pw;
+  pw.raw_str(package_id);
+  pw.bytes(package_surface.decl.data(), hash_size);
+  pw.bytes(package_surface.layout.data(), hash_size);
+  pw.bytes(package_surface.borrow_export.data(), hash_size);
+  pw.bytes(package_surface.inline_body.data(), hash_size);
+  pw.varu(sorted_deps.size());
+  for (const auto& dep : sorted_deps) {
+    pw.raw_str(dep.package_id);
+    pw.bytes(dep.surface_key.data(), hash_size);
+    pw.u8(dep.consumed_mask);
+    pw.u8(dep.replace_bit ? 1u : 0u);
+    pw.bytes(dep.surface.decl.data(), hash_size);
+    pw.bytes(dep.surface.layout.data(), hash_size);
+    pw.bytes(dep.surface.borrow_export.data(), hash_size);
+    pw.bytes(dep.surface.inline_body.data(), hash_size);
+  }
+  for (const auto* inputs : {&std_inputs, &facade_inputs}) {
+    pw.varu(inputs->size());
+    for (const auto& [_, input] : *inputs) {
+      write_source_stamp(pw, input);
+    }
+  }
+  pw.u32(static_cast<uint32_t>(inner_bundle->size()));
+  pw.bytes(inner_bundle->data(), inner_bundle->size());
+  if (pw.failed ||
+      std_snapshot_header_bytes + pw.buf.size() > std_snapshot_max_bytes) {
+    return std::nullopt;
+  }
+
+  std::string out;
+  out.reserve(std_snapshot_header_bytes + pw.buf.size());
+  out.append(pkg_snapshot_magic, sizeof(pkg_snapshot_magic));
+  append_u32_le(out, pkg_snapshot_version);
+  append_u32_le(out, 0u);
+  out.append(hash_size, '\0');
+  out.append(pw.buf);
+
+  Hasher mh(secret);
+  mh.update(pkg_snapshot_mac_domain)
+      .update(std::string_view(out.data(), 16))
+      .update(std::string_view(out.data() + std_snapshot_header_bytes,
+                               out.size() - std_snapshot_header_bytes));
+  const Digest mac = mh.digest();
+  std::memcpy(out.data() + 16, mac.data(), hash_size);
+  return out;
+}
+
+std::optional<PackageSnapshot> parse_package_snapshot(
+    const Digest& secret, std::string_view expected_package_id,
+    const Digest& expected_context_digest, std::string bytes,
+    size_t max_bytes) {
+  max_bytes = std::min(max_bytes, std_snapshot_max_bytes);
+  if (bytes.size() < std_snapshot_header_bytes || bytes.size() > max_bytes ||
+      std::memcmp(bytes.data(), pkg_snapshot_magic,
+                  sizeof(pkg_snapshot_magic)) != 0) {
+    return std::nullopt;
+  }
+  const uint32_t version = read_u32_le_raw(bytes.data() + 8);
+  const uint32_t flags = read_u32_le_raw(bytes.data() + 12);
+  if (version != pkg_snapshot_version || flags != 0) {
+    return std::nullopt;
+  }
+  Digest recorded_mac{};
+  std::memcpy(recorded_mac.data(), bytes.data() + 16, hash_size);
+  const std::string_view header16(bytes.data(), 16);
+  const std::string_view payload(bytes.data() + std_snapshot_header_bytes,
+                                 bytes.size() - std_snapshot_header_bytes);
+  Hasher mh(secret);
+  mh.update(pkg_snapshot_mac_domain).update(header16).update(payload);
+  if (!digest_equal(recorded_mac, mh.digest())) {
+    return std::nullopt;
+  }
+
+  BinReader r(payload.data(), payload.size());
+  PackageSnapshot snap;
+  snap.package_id = r.raw_str();
+  if (r.failed || snap.package_id.empty() ||
+      (!expected_package_id.empty() &&
+       snap.package_id != expected_package_id)) {
+    return std::nullopt;
+  }
+  if (!r.read_bytes(snap.package_surface.decl.data(), hash_size) ||
+      !r.read_bytes(snap.package_surface.layout.data(), hash_size) ||
+      !r.read_bytes(snap.package_surface.borrow_export.data(), hash_size) ||
+      !r.read_bytes(snap.package_surface.inline_body.data(), hash_size)) {
+    return std::nullopt;
+  }
+  const size_t dep_count = r.count(pkg_snapshot_max_deps, 130);
+  if (r.failed) {
+    return std::nullopt;
+  }
+  snap.upstream_deps.resize(dep_count);
+  for (size_t i = 0; i < dep_count; ++i) {
+    auto& dep = snap.upstream_deps[i];
+    dep.package_id = r.raw_str();
+    if (!r.read_bytes(dep.surface_key.data(), hash_size)) {
+      return std::nullopt;
+    }
+    dep.consumed_mask = r.u8();
+    const uint8_t rep_byte = r.u8();
+    if (!r.read_bytes(dep.surface.decl.data(), hash_size) ||
+        !r.read_bytes(dep.surface.layout.data(), hash_size) ||
+        !r.read_bytes(dep.surface.borrow_export.data(), hash_size) ||
+        !r.read_bytes(dep.surface.inline_body.data(), hash_size)) {
+      return std::nullopt;
+    }
+    if (r.failed || dep.package_id.empty() ||
+        dep.package_id == snap.package_id ||
+        !valid_surface_mask(dep.consumed_mask) ||
+        (rep_byte != 0 && rep_byte != 1) ||
+        (i > 0 && !(snap.upstream_deps[i - 1].package_id < dep.package_id))) {
+      return std::nullopt;
+    }
+    dep.replace_bit = (rep_byte == 1);
+  }
+  for (auto* inputs : {&snap.std_inputs, &snap.facade_inputs}) {
+    const size_t count = r.count(std_snapshot_max_units, hash_size + 57);
+    if (r.failed) {
+      return std::nullopt;
+    }
+    (*inputs).resize(count);
+    for (size_t i = 0; i < count; ++i) {
+      auto& file = (*inputs)[i];
+      if (!read_source_stamp(r, file) ||
+          file.stat.size > std::numeric_limits<uint32_t>::max() ||
+          (i > 0 && (*inputs)[i - 1].rel_path >= file.rel_path)) {
+        return std::nullopt;
+      }
+    }
+  }
+  const uint32_t bundle_size = r.u32();
+  if (r.failed || bundle_size < std_snapshot_header_bytes ||
+      bundle_size != r.remaining()) {
+    return std::nullopt;
+  }
+  std::string bundle_bytes(bundle_size, '\0');
+  if (!r.read_bytes(bundle_bytes.data(), bundle_size) || r.failed ||
+      r.remaining() != 0) {
+    return std::nullopt;
+  }
+  auto parsed_bundle = parse_std_snapshot(secret, expected_context_digest,
+                                          std::move(bundle_bytes), max_bytes);
+  if (!parsed_bundle) {
+    return std::nullopt;
+  }
+  snap.bundle = std::move(*parsed_bundle);
+  return snap;
+}
+
+std::optional<PackageSnapshot> read_package_snapshot(
+    const Digest& secret, std::string_view expected_package_id,
+    const Digest& expected_context_digest, const fs::path& file,
+    size_t max_bytes) {
+  max_bytes = std::min(max_bytes, std_snapshot_max_bytes);
+  if (daemon_is_server_process()) {
+    PackageSnapshotLookup lookup;
+    if (daemon_lookup_package_snapshot(file, secret, expected_package_id,
+                                       expected_context_digest, max_bytes,
+                                       lookup)) {
+      return std::move(lookup.snapshot);
+    }
+    std::optional<FileStatMeta> pre_stat = lookup.stat;
+    std::optional<std::string> raw = std::move(lookup.fresh_bytes);
+    std::optional<Digest> disk_digest = lookup.fresh_digest;
+    std::optional<FileStatMeta> post_stat = lookup.stat;
+    if (!raw) {
+      pre_stat = query_file_stat(file);
+      raw = read_regular_cache_file(file, "package snapshot file", max_bytes);
+      if (!raw) {
+        return std::nullopt;
+      }
+      post_stat = query_file_stat(file);
+      disk_digest = hash_bytes(*raw);
+    } else if (!disk_digest) {
+      disk_digest = hash_bytes(*raw);
+    }
+    auto parsed = parse_package_snapshot(secret, expected_package_id,
+                                         expected_context_digest,
+                                         std::move(*raw), max_bytes);
+    if (parsed && pre_stat && post_stat && *pre_stat == *post_stat &&
+        disk_digest) {
+      daemon_store_package_snapshot(file, secret, expected_package_id,
+                                    expected_context_digest, *post_stat,
+                                    *disk_digest, *parsed);
+    }
+    return parsed;
+  }
+  const auto raw =
+      read_regular_cache_file(file, "package snapshot file", max_bytes);
+  if (!raw) {
+    return std::nullopt;
+  }
+  return parse_package_snapshot(secret, expected_package_id,
+                                expected_context_digest, *raw, max_bytes);
+}
+
+bool write_package_snapshot(const fs::path& dir, std::string_view filename,
+                            const std::string& bytes) {
+  return write_regular_cache_file(dir, filename, "package snapshot", bytes);
+}
+
+}  // namespace crux

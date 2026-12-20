@@ -248,7 +248,6 @@ src/source_plan.cpp,src/source_plan.cpp,modules,src/modules/source_plan.cc,5,all
 src/stack.cpp,src/stack.cpp,base/concurrency,src/base/concurrency/stack.cc,3,all,crux-type-tests crux_frontend,relocate or retain
 src/stack.hpp,src/stack.hpp,base/concurrency,src/base/concurrency/stack.h,3,all,,relocate or retain
 src/stage_timer.hpp,src/stage_timer.hpp,driver,src/driver/stage_timer.h,5,all,,relocate or retain
-src/std_snapshot.cpp,src/std_snapshot.cpp,cache/snapshot,src/cache/snapshot/snapshot_store.cc,7,all,crux_frontend,split by responsibility
 src/stdlib_cache.cpp,src/stdlib_cache.cpp,cache,src/cache/stdlib_cache.cc,7,all,crux_codegen,relocate or retain
 src/stdlib_cache.hpp,src/stdlib_cache.hpp,cache,src/cache/stdlib_cache.h,7,all,,relocate or retain
 src/summary.cpp,src/summary.cpp,cache,src/cache/summary.cc,7,all,crux_frontend,relocate or retain
@@ -671,3 +670,9 @@ src/std_snapshot.hpp,src/cache/snapshot/package_surface.h,cache/snapshot,src/cac
 src/std_snapshot.cpp,src/cache/snapshot/source_stamp.h,cache/snapshot,src/cache/snapshot/source_stamp.h,7,all,,split by responsibility
 src/std_snapshot.cpp,src/cache/snapshot/package_surface.cc,cache/snapshot,src/cache/snapshot/package_surface.cc,7,all,crux_frontend,split by responsibility
 src/std_snapshot.cpp,src/cache/snapshot/hydrate.cc,cache/snapshot,src/cache/snapshot/hydrate.cc,7,all,crux_frontend,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/manifest.h,cache/snapshot,src/cache/snapshot/manifest.h,7,all,,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/manifest.cc,cache/snapshot,src/cache/snapshot/manifest.cc,7,all,crux_frontend,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/snapshot_writer.h,cache/snapshot,src/cache/snapshot/snapshot_writer.h,7,all,,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/snapshot_writer.cc,cache/snapshot,src/cache/snapshot/snapshot_writer.cc,7,all,crux_frontend,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/package_store.cc,cache/snapshot,src/cache/snapshot/package_store.cc,7,all,crux_frontend,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/snapshot_store.cc,cache/snapshot,src/cache/snapshot/snapshot_store.cc,7,all,crux_frontend,split by responsibility
