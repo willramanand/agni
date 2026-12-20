@@ -99,7 +99,7 @@ std::vector<std::string> Names(const toml::node& value, bool types) {
 }
 
 struct DiskSources final : SourceProvider {
-  const std::string* text(const fs::path&) const override { return nullptr; }
+  const std::string* Text(const fs::path&) const override { return nullptr; }
 };
 
 void CheckImports(Program& program, const Selection& selection) {
@@ -203,8 +203,8 @@ std::unique_ptr<ModelSelection> Open(Source& entry, const fs::path& file) {
 
 Program Selection::Load(Source& entry, Module entry_module,
                         const fs::path& root, const BuildConfig& build) const {
-  auto loaded = load_program_partial(entry, std::move(entry_module), root,
-                                     nullptr, build, DiskSources{});
+  auto loaded = LoadProgramPartial(entry, std::move(entry_module), root,
+                                   nullptr, build, DiskSources{});
   CheckImports(loaded, *this);
   if (!entry.diagnostics.empty()) {
     throw Stop{};

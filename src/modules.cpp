@@ -193,7 +193,7 @@ class Loader final {
         return DaemonDecodeModuleAst(canonical_path, *cached.ast_bytes, source.text.size(),
                                         module);
     }
-    // load_program_partial (D245): an import that stops in the module it loads (a syntax error
+    // LoadProgramPartial (D245): an import that stops in the module it loads (a syntax error
     // there, an error reported in that unit) is dropped like any failed import, not fatal.
     bool partial = false;
     // P2 b3 (D-P2.40): parallel load. Before the import walk, waves of frontend worker threads
@@ -842,7 +842,7 @@ class Loader final {
   private:
     // Open editor documents take precedence over disk; without a provider only disk is used.
     const std::string* overlay(const fs::path& path) const {
-        return sources ? sources->text(path) : nullptr;
+        return sources ? sources->Text(path) : nullptr;
     }
     bool within_root(const fs::path& path, const fs::path& allowed_root) const {
         auto r = allowed_root.begin(), p = path.begin();
@@ -2553,7 +2553,7 @@ class Loader final {
             }
         }
     }
-    // `partial`: return what loaded even after errors (load_program_partial).
+    // `partial`: return what loaded even after errors (LoadProgramPartial).
     Program run(bool keep_partial = false) {
         partial = keep_partial;
         const size_t entry_start = entry.diagnostics.size();
@@ -2604,21 +2604,21 @@ Program run_loader(Source& entry, Module module, const fs::path& root,
     return loader.run();
 }
 } // namespace
-Program load_program(Source& entry, Module module, const fs::path& root,
+Program LoadProgram(Source& entry, Module module, const fs::path& root,
                      const SourcePlan* source_plan, const TargetDescription& target) {
     return run_loader(entry, std::move(module), root, source_plan, BuildConfig{&target}, nullptr);
 }
-Program load_program(Source& entry, Module module, const fs::path& root,
+Program LoadProgram(Source& entry, Module module, const fs::path& root,
                      const SourcePlan* source_plan, const BuildConfig& build) {
     return run_loader(entry, std::move(module), root, source_plan, build, nullptr);
 }
-Program load_program(Source& entry, Module module, const fs::path& root,
+Program LoadProgram(Source& entry, Module module, const fs::path& root,
                      const SourcePlan* source_plan, const BuildConfig& build,
                      const BodySkips* skips, const StdSnapshot* std_snapshot, bool decl_only_std) {
     return run_loader(entry, std::move(module), root, source_plan, build, skips, std_snapshot,
                       decl_only_std);
 }
-Program load_program_with_pkg_snapshots(
+Program LoadProgramWithPkgSnapshots(
     Source& entry, Module module, const fs::path& root, const SourcePlan* source_plan,
     const BuildConfig& build, const BodySkips* skips, const StdSnapshot* std_snapshot,
     const std::unordered_map<std::string, const PackageSnapshot*>* pkg_snapshots,
@@ -2631,30 +2631,30 @@ Program load_program_with_pkg_snapshots(
     loader.set_decl_only_std(decl_only_std);
     return loader.run();
 }
-Program load_program_decl_only_std(Source& entry, Module module, const fs::path& root,
+Program LoadProgramDeclOnlyStd(Source& entry, Module module, const fs::path& root,
                                    const SourcePlan* source_plan, const BuildConfig& build,
                                    const BodySkips* skips, const StdSnapshot* std_snapshot) {
     return run_loader(entry, std::move(module), root, source_plan, build, skips, std_snapshot,
                       true);
 }
-Program load_program(Source& entry, Module module, const fs::path& root,
+Program LoadProgram(Source& entry, Module module, const fs::path& root,
                      const SourcePlan* source_plan, const TargetDescription& target,
                      const SourceProvider& sources) {
     return Loader(entry, std::move(module), root, source_plan, BuildConfig{&target}, &sources)
         .run();
 }
-Program load_program(Source& entry, Module module, const fs::path& root,
+Program LoadProgram(Source& entry, Module module, const fs::path& root,
                      const SourcePlan* source_plan, const BuildConfig& build,
                      const SourceProvider& sources) {
     return Loader(entry, std::move(module), root, source_plan, build, &sources).run();
 }
-Program load_program_partial(Source& entry, Module module, const fs::path& root,
+Program LoadProgramPartial(Source& entry, Module module, const fs::path& root,
                              const SourcePlan* source_plan, const TargetDescription& target,
                              const SourceProvider& sources) {
     return Loader(entry, std::move(module), root, source_plan, BuildConfig{&target}, &sources)
         .run(true);
 }
-Program load_program_partial(Source& entry, Module module, const fs::path& root,
+Program LoadProgramPartial(Source& entry, Module module, const fs::path& root,
                              const SourcePlan* source_plan, const BuildConfig& build,
                              const SourceProvider& sources) {
     return Loader(entry, std::move(module), root, source_plan, build, &sources).run(true);

@@ -64,7 +64,7 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& file_plan,
         return models->Load(source, std::move(module), file_request.module_root,
                             file_plan.build);
       }
-      Program loaded = load_program_with_pkg_snapshots(
+      Program loaded = LoadProgramWithPkgSnapshots(
           source, std::move(module), file_request.module_root,
           file_plan.source_plan ? &*file_plan.source_plan : nullptr,
           file_plan.build, summaries,
@@ -132,7 +132,7 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& file_plan,
         auto fresh_tokens = Lex(source);
         auto fresh_root = Parse(source, fresh_tokens);
         AppendTestImports(file_plan, fresh_root);
-        loaded = load_program_with_pkg_snapshots(
+        loaded = LoadProgramWithPkgSnapshots(
             source, std::move(fresh_root), file_request.module_root,
             file_plan.source_plan ? &*file_plan.source_plan : nullptr,
             file_plan.build, summaries,
@@ -188,7 +188,7 @@ void ModuleLoad::ReloadFromSource(FileSession& session,
   auto fresh_root = Parse(source, fresh_tokens);
   AppendTestImports(file_plan, fresh_root);
   program = timings.measure("load_modules", [&] {
-    return load_program(
+    return LoadProgram(
         source, std::move(fresh_root), file_request.module_root,
         file_plan.source_plan ? &*file_plan.source_plan : nullptr,
         file_plan.build, summaries, nullptr, decl_only_std);

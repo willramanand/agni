@@ -56,7 +56,7 @@ static int probe(int argc, char** argv) {
                 source.validate();
                 auto tokens = crux::Lex(source);
                 auto module = crux::Parse(source, tokens);
-                program = crux::load_program(source, std::move(module), path.parent_path(), nullptr,
+                program = crux::LoadProgram(source, std::move(module), path.parent_path(), nullptr,
                                              target);
             } catch (...) {
                 source.report(false, {}, "check", target.name);

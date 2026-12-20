@@ -348,7 +348,7 @@ Program check_pkg(const fs::path& entry_path, const fs::path& root_dir,
     auto tokens = Lex(*entry_storage);
     auto mod = Parse(*entry_storage, tokens);
     Program p =
-        load_program(*entry_storage, std::move(mod), root_dir, nullptr, target);
+        LoadProgram(*entry_storage, std::move(mod), root_dir, nullptr, target);
     for (auto& u : p.units) {
       if (!u->shipped_std) {
         u->package_id = pkg_id;
@@ -651,7 +651,7 @@ pub fn main(): i32 {
     auto toks = Lex(*std_only_src);
     auto m = Parse(*std_only_src, toks);
     Program base =
-        load_program(*std_only_src, std::move(m), work, nullptr, target);
+        LoadProgram(*std_only_src, std::move(m), work, nullptr, target);
     check(base, true);
     uint64_t bw = 0;
     check_borrows(base, bw);
@@ -766,7 +766,7 @@ pub fn main(): i32 {
     write_text(work / "stub2.agni", stub_src->text);
     auto toks = Lex(*stub_src);
     auto m = Parse(*stub_src, toks);
-    p = load_program(*stub_src, std::move(m), work, nullptr, target);
+    p = LoadProgram(*stub_src, std::move(m), work, nullptr, target);
     check(p, true);
     uint64_t bw = 0;
     check_borrows(p, bw);
@@ -949,7 +949,7 @@ pub fn main(): i32 {
       write_text(work / "stub2.agni", stub_src->text);
       auto toks = Lex(*stub_src);
       auto m = Parse(*stub_src, toks);
-      Program p = load_program(*stub_src, std::move(m), work, nullptr, target);
+      Program p = LoadProgram(*stub_src, std::move(m), work, nullptr, target);
       check(p, true);
       uint64_t bw = 0;
       check_borrows(p, bw);

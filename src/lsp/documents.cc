@@ -418,9 +418,9 @@ std::shared_ptr<Analysis> AnalyzeOnce(
     } else {
       result->index.probe_focus.reset();
       result->index.probe_bodies_skipped = 0;
-      result->program.emplace(load_program(source, std::move(module),
-                                           context.root, context.plan.get(),
-                                           build, overlays));
+      result->program.emplace(LoadProgram(source, std::move(module),
+                                          context.root, context.plan.get(),
+                                          build, overlays));
       auto& program = *result->program;
       result->depends_on_everything = false;
       for (const auto& unit : program.units) {

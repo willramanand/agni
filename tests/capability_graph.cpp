@@ -171,7 +171,7 @@ void late_singleton() {
                   "drop fn Cell(self: &mut Self) {} "
                   "fn main() { let start: Cell<u8>? = null; }",
                   {}};
-    auto program = load_program(source, Parse(source, Lex(source)), ".");
+    auto program = LoadProgram(source, Parse(source, Lex(source)), ".");
     check(program, true);
     require(source.diagnostics.empty(), "recursive singleton must check");
     for (const auto& instance : program.structure_instances) {

@@ -65,7 +65,7 @@ void loader_polls() {
     Source source{"cancel.agni", entry_text, {}};
     auto module = parsed(source);
     const CancellationScope scope(&set);
-    require(cancels([&] { (void)load_program(source, std::move(module), "."); }),
+    require(cancels([&] { (void)LoadProgram(source, std::move(module), "."); }),
             "the loader stops a cancelled analysis at its module step");
 }
 void checker_polls() {
@@ -73,7 +73,7 @@ void checker_polls() {
     Source source{"cancel.agni", entry_text, {}};
     auto module = parsed(source);
     const CancellationScope scope(&flag);
-    auto program = load_program(source, std::move(module), ".");
+    auto program = LoadProgram(source, std::move(module), ".");
     flag.store(true);
     require(cancels([&] { check(program, false); }),
             "checking stops a cancelled analysis at its first declaration");

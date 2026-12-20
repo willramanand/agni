@@ -111,8 +111,8 @@ void Analyze(Source& entry, Program& program, const fs::path& src_path,
   try {
     auto toks = Lex(entry);
     auto mod = Parse(entry, toks);
-    program = load_program(entry, std::move(mod), src_path.parent_path(),
-                           nullptr, target);
+    program = LoadProgram(entry, std::move(mod), src_path.parent_path(),
+                          nullptr, target);
     check(program, true);
     uint64_t borrow_work = 0;
     check_borrows(program, borrow_work);

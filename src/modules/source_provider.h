@@ -16,7 +16,7 @@ struct SourceProvider {
   virtual ~SourceProvider() = default;
   // Returns the overlay text for a path, or null when the path is read from
   // disk.
-  virtual const std::string* text(const std::filesystem::path& path) const = 0;
+  virtual const std::string* Text(const std::filesystem::path& path) const = 0;
 };
 
 }  // namespace crux

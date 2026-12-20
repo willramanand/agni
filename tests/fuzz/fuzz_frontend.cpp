@@ -73,7 +73,7 @@ using BorrowOutcome = std::vector<std::pair<std::string, size_t>>;
         auto tokens = Lex(source);
         auto module = Parse(source, tokens);
         const bool syntax_failed = !source.diagnostics.empty();
-        auto program = load_program(source, std::move(module), empty_module_root());
+        auto program = LoadProgram(source, std::move(module), empty_module_root());
         check(program, false);
         if (syntax_failed) {
             return std::nullopt;
@@ -165,7 +165,7 @@ void run_stage(crux::Source& source) {
     }
     // Recovered syntax errors still load and check, as in the driver and the editor (D227).
     const bool syntax_failed = !source.diagnostics.empty();
-    auto program = load_program(source, std::move(module), empty_module_root());
+    auto program = LoadProgram(source, std::move(module), empty_module_root());
     check(program, false);
     if (syntax_failed) {
         throw Stop{}; // a diagnosed input; never borrow-checked

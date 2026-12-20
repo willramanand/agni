@@ -21,7 +21,7 @@ namespace crux::lsp {
 class Overlays final : public SourceProvider {
  public:
   std::map<std::string, std::shared_ptr<const std::string>> texts_;
-  const std::string* text(const fs::path& path) const override {
+  const std::string* Text(const fs::path& path) const override {
     auto found = texts_.find(PathKey(path));
     return found == texts_.end() ? nullptr : found->second.get();
   }

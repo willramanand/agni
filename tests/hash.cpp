@@ -605,7 +605,7 @@ void index_independent(Program& program) {
     std::cout << "ok deep index: swapped units " << a << " / " << b << ", " << before.size()
               << " hashes kept\n";
 }
-// A cycle (load_program rejects them before any hash) throws instead of looping forever.
+// A cycle (LoadProgram rejects them before any hash) throws instead of looping forever.
 void cycle_refused(Program& program) {
     for (size_t i = 0; i < program.units.size(); ++i) {
         const auto imports = deep_import_order(program, i);
@@ -1852,7 +1852,7 @@ int deep(const fs::path& entry_path) {
         source.validate();
         auto tokens = Lex(source);
         auto module = Parse(source, tokens);
-        auto program = load_program(source, std::move(module), entry_path.parent_path());
+        auto program = LoadProgram(source, std::move(module), entry_path.parent_path());
         check(program, true);
         for (size_t i = 0; i < program.units.size(); ++i) {
             const auto& unit = *program.units[i];
@@ -4293,7 +4293,7 @@ int std_snapshot_async_tests(const fs::path& scratch) {
         Source& entry = *entries.back();
         auto tokens = Lex(entry);
         auto module = Parse(entry, tokens);
-        return load_program(entry, std::move(module), scratch, nullptr, BuildConfig{&target},
+        return LoadProgram(entry, std::move(module), scratch, nullptr, BuildConfig{&target},
                             nullptr, snap);
     };
     auto check_all = [&](Program& p) {

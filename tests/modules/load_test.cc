@@ -53,7 +53,7 @@ struct Files final : SourceProvider {
     std::error_code error;
     fs::remove_all(root, error);
   }
-  const std::string* text(const fs::path& path) const override {
+  const std::string* Text(const fs::path& path) const override {
     const auto it = open.find(path.filename().string());
     return it == open.end() ? nullptr : &it->second;
   }
@@ -81,8 +81,8 @@ void Discovery() {
   files.open["left.agni"] = "module left; import leaf;";
   files.open["right.agni"] = "module right; import leaf;";
   Source entry = files.Entry("module app; import left; import right;");
-  const Program program = load_program(entry, Read(entry), files.root, nullptr,
-                                       host_target(), files);
+  const Program program = LoadProgram(entry, Read(entry), files.root, nullptr,
+                                      host_target(), files);
   Require(entry.diagnostics.empty() && program.units.size() == 4,
           "diamond import loaded once");
   const auto& units = program.units;
@@ -103,8 +103,8 @@ void Partial() {
   files.Write("valid.agni", "module valid;");
   Source entry =
       files.Entry("module app; import missing; import bad; import valid;");
-  const Program program = load_program_partial(entry, Read(entry), files.root,
-                                               nullptr, host_target(), files);
+  const Program program = LoadProgramPartial(entry, Read(entry), files.root,
+                                             nullptr, host_target(), files);
   Require(entry.diagnostics.size() == 2 &&
               entry.diagnostics[0].code == "E0110" &&
               entry.diagnostics[1].code == "E0112",
@@ -124,7 +124,7 @@ void Reject(const std::string& declaration, std::string_view code) {
   Require(entry.diagnostics.empty(), "clean admission input");
   parsed.std_only.emplace_back("hidden", Span{0, 6});
   try {
-    (void)load_program(entry, std::move(parsed), files.root);
+    (void)LoadProgram(entry, std::move(parsed), files.root);
   } catch (const Stop&) {
     Require(entry.diagnostics.size() == 1 && entry.diagnostics[0].code == code,
             "admission order and identity");
@@ -146,11 +146,11 @@ void Reuse() {
   auto run = [&](const BodySkips* skips, bool overlay = false) {
     Source entry = files.Entry("module app; import helper;");
     const BuildConfig build{&host_target()};
-    const Program program = overlay
-                                ? load_program(entry, Read(entry), files.root,
-                                               nullptr, build, files)
-                                : load_program(entry, Read(entry), files.root,
-                                               nullptr, build, skips);
+    const Program program =
+        overlay
+            ? LoadProgram(entry, Read(entry), files.root, nullptr, build, files)
+            : LoadProgram(entry, Read(entry), files.root, nullptr, build,
+                          skips);
     Require(program.units.size() == 2 && entry.diagnostics.empty(),
             "successful repeated load");
     return program.units[1]->source->text;
@@ -194,7 +194,7 @@ void StalePackage() {
   const std::unordered_map<std::string, const PackageSnapshot*> snapshots{
       {"root", &snapshot}};
   const std::unordered_map<std::string, fs::path> roots{{"root", files.root}};
-  const Program program = load_program_with_pkg_snapshots(
+  const Program program = LoadProgramWithPkgSnapshots(
       entry, Read(entry), files.root, &plan, BuildConfig{&host_target()},
       nullptr, nullptr, &snapshots, &roots);
   Require(program.snapshot_hydration &&

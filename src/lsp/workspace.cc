@@ -256,7 +256,7 @@ class Builder {
             [&](const fs::path& manifest) { return Under(file, manifest); })) {
       return;
     }
-    const auto* open = job_.overlays->text(file);
+    const auto* open = job_.overlays->Text(file);
     std::string text;
     if (open) {
       text = *open;
@@ -319,7 +319,7 @@ class Builder {
       }
       const auto& path = root.files[i];
       WorkspaceIndex::Degraded file{path.string(), PathKey(path), nullptr};
-      if (const auto* open = job_.overlays->text(path)) {
+      if (const auto* open = job_.overlays->Text(path)) {
         file.text = std::make_shared<const std::string>(*open);
       } else if (auto read = ReadBounded(path, source_size_limit());
                  read.status == BoundedRead::kOk) {
@@ -353,8 +353,8 @@ class Builder {
       Entry(const SourceProvider& overlays, std::string entry_key,
             const std::string& body)
           : base(overlays), key(std::move(entry_key)), entry_text(body) {}
-      const std::string* text(const fs::path& path) const override {
-        return PathKey(path) == key ? &entry_text : base.text(path);
+      const std::string* Text(const fs::path& path) const override {
+        return PathKey(path) == key ? &entry_text : base.Text(path);
       }
     };
     Source entry{entry_path.string(), text, {}};
@@ -368,8 +368,8 @@ class Builder {
     try {
       BuildConfig build{job_.target};
       build.test_build = job_.test_build;
-      program.emplace(load_program_partial(entry, std::move(module), root.path,
-                                           root.plan.get(), build, sources));
+      program.emplace(LoadProgramPartial(entry, std::move(module), root.path,
+                                         root.plan.get(), build, sources));
       program->resolutions = &resolution;
       check(*program, false);
     } catch (const Stop&) {  // NOLINT(bugprone-empty-catch): what checked stays

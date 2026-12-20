@@ -93,8 +93,8 @@ bool EmitConventionViolations(const ProjectBuild& build,
   auto tokens = crux::Lex(src);
   auto mod = crux::Parse(src, tokens);
   auto prog =
-      crux::load_program(src, std::move(mod), entry_pkg.entry.parent_path(),
-                         sp.get(), build.selected);
+      crux::LoadProgram(src, std::move(mod), entry_pkg.entry.parent_path(),
+                        sp.get(), build.selected);
   crux::check(prog, false);
   uint64_t borrow_work = 0;
   crux::check_borrows(prog, borrow_work);

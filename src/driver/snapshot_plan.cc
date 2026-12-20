@@ -396,7 +396,7 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
           if (!dep_source.diagnostics.empty()) {
             continue;
           }
-          Program dep_program = load_program_with_pkg_snapshots(
+          Program dep_program = LoadProgramWithPkgSnapshots(
               dep_source, std::move(dep_mod), dep_pkg.source_root, &dep_plan,
               file_plan.build, nullptr, std_snapshot ? &*std_snapshot : nullptr,
               &active_pkg_snapshots, &pkg_roots, false, dep_pkg.label);
@@ -441,7 +441,7 @@ SnapshotPlan::SnapshotPlan(const FileRequest& file_request,
             dep_source.warnings.clear();
             auto fresh_tokens = Lex(dep_source);
             auto fresh_mod = Parse(dep_source, fresh_tokens);
-            dep_program = load_program_with_pkg_snapshots(
+            dep_program = LoadProgramWithPkgSnapshots(
                 dep_source, std::move(fresh_mod), dep_pkg.source_root,
                 &dep_plan, file_plan.build, nullptr, nullptr, nullptr, nullptr,
                 false, dep_pkg.label);

@@ -16,14 +16,14 @@ fs::path probe_path(const std::string& bytes) {
 // path, else one at a path the loader resolved to it (modules.cpp Loader::load).
 const std::string* loader_overlay(const Program& program, const std::string& path,
                                   const SourceProvider& sources) {
-    if (const auto* text = sources.text(fs::path(path))) {
+    if (const auto* text = sources.Text(fs::path(path))) {
         return text;
     }
     const auto unit_bytes = ProbePathBytes(fs::path(path));
     for (const auto& probe : program.inputs_log) {
         if (probe.kind == InputProbe::Canonical && probe.result == unit_bytes &&
             probe.path != probe.result) {
-            if (const auto* text = sources.text(probe_path(probe.path))) {
+            if (const auto* text = sources.Text(probe_path(probe.path))) {
                 return text;
             }
         }
@@ -39,13 +39,13 @@ std::string loader_answer(const InputProbe& probe, const SourceProvider& sources
         std::error_code error;
         switch (probe.kind) {
         case InputProbe::Exists: {
-            if (sources.text(path)) {
+            if (sources.Text(path)) {
                 return "1";
             }
             return EvaluateProbe(probe);
         }
         case InputProbe::Regular: {
-            if (sources.text(path)) {
+            if (sources.Text(path)) {
                 return "1";
             }
             const bool value = fs::is_regular_file(path, error);
@@ -56,7 +56,7 @@ std::string loader_answer(const InputProbe& probe, const SourceProvider& sources
             if (error) {
                 return "!";
             }
-            const auto value = sources.text(path) && !exists ? fs::weakly_canonical(path, error)
+            const auto value = sources.Text(path) && !exists ? fs::weakly_canonical(path, error)
                                                              : fs::canonical(path, error);
             return error ? "!" : ProbePathBytes(value);
         }

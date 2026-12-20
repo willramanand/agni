@@ -186,14 +186,14 @@ drop fn Foo(self: &mut Foo) {}
     Source e_decl{"app.agni", entry_text, {}};
     e_decl.validate();
     Module m_decl_entry = Parse(e_decl, Lex(e_decl));
-    Program p_decl = load_program_decl_only_std(e_decl, std::move(m_decl_entry),
-                                                app_root, nullptr, cfg);
+    Program p_decl = LoadProgramDeclOnlyStd(e_decl, std::move(m_decl_entry),
+                                            app_root, nullptr, cfg);
 
     Source e_full{"app.agni", entry_text, {}};
     e_full.validate();
     Module m_full_entry = Parse(e_full, Lex(e_full));
     Program p_full =
-        load_program(e_full, std::move(m_full_entry), app_root, nullptr, cfg);
+        LoadProgram(e_full, std::move(m_full_entry), app_root, nullptr, cfg);
 
     check_or_die(p_full.units.size() == p_decl.units.size(),
                  "closure unit count mismatch");
@@ -242,8 +242,8 @@ drop fn Foo(self: &mut Foo) {}
     Source e_decl2{"app2.agni", entry_text, {}};
     e_decl2.validate();
     Module m_decl2 = Parse(e_decl2, Lex(e_decl2));
-    Program p_decl2 = load_program_decl_only_std(e_decl2, std::move(m_decl2),
-                                                 app_root, nullptr, cfg);
+    Program p_decl2 = LoadProgramDeclOnlyStd(e_decl2, std::move(m_decl2),
+                                             app_root, nullptr, cfg);
     Digest secret{};
     Digest ctx{};
     check_or_die(
