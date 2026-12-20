@@ -393,7 +393,7 @@ struct Program {
   // consuming project's perspective.
   std::shared_ptr<ProgramBodyChecks> non_root_body_checks;
   // Phase 4A: set when partition() mutates Program via async_instance /
-  // remeasure_async_frames (which store pointers into transient
+  // RemeasureAsyncFrames (which store pointers into transient
   // Partition::instances), disqualifying WarmProgramCache.
   bool partition_mutated_async = false;
   // Phase 5B: true if any unit's checked body contains a `Stmt::ConstFor`,

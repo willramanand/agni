@@ -24,6 +24,7 @@
 #include "sema/receiver_view.h"
 #include "sema/reflection.h"
 #include "sema/substitution.h"
+#include "sema/types/FrameLayout.hpp"
 #include "source/span.h"
 #include "transform/async_transform.h"
 
@@ -66,7 +67,7 @@ void Instantiator::FinishFrameLayouts() {
   }
   auto& mutable_program = MutableProgram();
   mutable_program.partition_mutated_async = true;
-  remeasure_async_frames(mutable_program, frames_);
+  RemeasureAsyncFrames(mutable_program, frames_);
   for (const auto& [name, storage] : structural_storage_) {
     CheckStorage(storage.type, storage.unit, storage.span);
   }
