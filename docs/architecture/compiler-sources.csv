@@ -482,3 +482,5 @@ src/project_main.cpp,src/cli/c_interop.cc,cli,src/cli/c_interop.cc,5,all,,extrac
 src/project_main.cpp,src/cli/c_interop.h,cli,src/cli/c_interop.h,5,all,,extract c interop
 src/noop.cpp,src/platform/tool_state.h,platform,src/platform/tool_state.h,7,all,,observe LLVM mapping without loading the toolchain
 src/noop.cpp,src/platform/tool_state.cc,platform,src/platform/tool_state.cc,7,all,,observe LLVM mapping without loading the toolchain
+src/borrowing.cpp,src/borrow/receiver_views.cc,borrow,src/borrow/receiver_views.cc,6,all,crux_frontend,split by responsibility
+src/borrowing.cpp,src/borrow/receiver_views.h,borrow,src/borrow/receiver_views.h,6,all,,split by responsibility
