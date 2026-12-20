@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cpp_source import source_paths, without_comments  # noqa: E402
+from cpp_source import blocks, compact, source_paths, without_comments  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -109,18 +109,30 @@ class LangItemInventory(unittest.TestCase):
             for match in pattern.finditer(text):
                 self.fail(f'{source} uses a sealed role by spelling: {match[0]}')
 
+    def literal_body(self, code, signature, result):
+        # Declarations can use either return style. Inspect each definition
+        # independently of declaration order, indentation and nested blocks.
+        prefixes = (compact(f'{result} {signature}'), compact(f'auto {signature} -> {result}'))
+        bodies = [code[start:end] for prefix in prefixes for start, end in blocks(code, prefix)]
+        self.assertEqual(len(bodies), 1, signature)
+        return bodies[0]
+
     def test_literal_predicates_require_traits(self):
-        header = INDEX['model/type.hpp'].read_text(encoding='utf-8')
+        header = compact(INDEX['model/type.hpp'].read_text(encoding='utf-8'))
         for predicate in ('string_view', 'c_string'):
-            body = re.search(r'bool ' + predicate + r'\(\) const \{([^{}]*)\}', header)
-            self.assertIsNotNone(body)
-            self.assertNotRegex(body[1], r'\bname\b|_path\b')
-        checker = INDEX['checker.cpp'].read_text(encoding='utf-8')
-        resolver = re.search(r'static const Structure\* require_lang_struct\(.*?\n\}'
-                             r'\s*static Type lang_item_type\(.*?\n\}', checker, re.S)
-        self.assertIsNotNone(resolver)
-        self.assertIn('program.lang_struct(id)', resolver[0])
-        self.assertNotRegex(resolver[0], r'\bcanonical_type\(|\bType\s*\{')
+            body = self.literal_body(header, predicate + '() const', 'bool')
+            self.assertIn('literal_role()', body)
+            self.assertNotRegex(body, r'\bname\b|_path\b')
+
+        source = compact(INDEX['sema/types/language_types.cpp'].read_text(encoding='utf-8'))
+        parameters = '(const Program& program, LangItem id, Source& source, Span span)'
+        lookup = self.literal_body(source, 'RequireLangStruct' + parameters, 'const Structure*')
+        resolver = self.literal_body(source, 'LangItemType' + parameters, 'Type')
+        self.assertIn('program.lang_struct(id)', lookup)
+        self.assertIn('declaration->type.literal_role()!=spec.literal', lookup)
+        self.assertIn('return RequireLangStruct(program,id,source,span)->type;', resolver)
+        for body in (lookup, resolver):
+            self.assertNotRegex(body, r'\b(?:canonical_type|CanonicalType)\(|\bType\{')
 
     def test_no_role_lookup_by_module(self):
         module = re.compile(r'"(std\.(?:iter|task|ops|hash|meta|reflect|flags|test|math\.(?:fast|linalg)))"')
@@ -136,7 +148,7 @@ class LangItemInventory(unittest.TestCase):
         declarations = 'syntax/declarations.cpp' if 'syntax/declarations.cpp' in INDEX else 'parser.cpp'
         language = [(entry, 'std.string.view'), (entry, 'std.ffi.cstr'),
                     (declarations, 'std.memory.core'),
-                    ('checker.cpp', 'std.simd.Simd'),
+                    ('sema/types/simd.cpp', 'std.simd.Simd'),
                     ('checker.cpp', 'std.collection.array_list'),
                     ('checker.cpp', 'std.string'),
                     ('checker.cpp', 'std.string'),
