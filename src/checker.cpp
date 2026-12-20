@@ -294,88 +294,6 @@ EffectCaptureScope::~EffectCaptureScope() {
 }
 
 namespace {
-Constant* find_constant(Module& module, const std::string& name) {
-    if (!module.constant_index) {
-        throw std::logic_error("constant lookup before the declare pass");
-    }
-    auto found = module.constant_index->find(name);
-    return found == module.constant_index->end() ? nullptr : &module.constants[found->second];
-}
-// R4d d1: the interface a written `&X` / `&mut X` referent names (`I`, `m::I`, an imported
-// `I`), else null. Privacy and generic interfaces are refused here (E0111 / E0901).
-static bool is_owned_interface(const Type& t) {
-    return is_owned_interface_type(t);
-}
-
-const Interface* reference_interface(Program& program, Unit& unit, const Type& written, Span span) {
-    if (written.form != Type::Named) {
-        return nullptr;
-    }
-    std::string name = written.name;
-    Module* home = &unit.module;
-    if (auto dot = name.rfind('.'); dot != std::string::npos) {
-        std::tie(home, name) =
-            ExactMember(program, unit, name.substr(0, dot), name.substr(dot + 1));
-    } else if (Module* imported = FindImportedInterface(program, unit, name)) {
-        home = imported;
-    }
-    if (!home) {
-        return nullptr;
-    }
-    for (const auto& candidate : home->interfaces) {
-        if (candidate.name != name) {
-            continue;
-        }
-        if (home != &unit.module && !candidate.public_symbol) {
-            ActiveUnitSource(unit).fail(
-                "E0111", "interface '" + written.name + "' is private to module " + home->name,
-                span);
-        }
-        if (!candidate.generics.empty() || written.args) {
-            ActiveUnitSource(unit).fail("E0901",
-                                          "a reference to generic interface '" + written.name +
-                                              "' (dynamic dispatch) is not implemented",
-                                          span);
-        }
-        if (const auto info = FindDeprecation(candidate.annotations)) {
-            EmitDeprecationWarning(program, unit, ActiveUnitSource(unit), span, candidate.name,
-                                     *info, &candidate);
-        }
-        return &candidate;
-    }
-    return nullptr;
-}
-// R4d d1: the interface an interface reference's referent names (Type::Interface).
-const Interface* interface_of(const Program& program, const Type& referent) {
-    const std::string& name = referent.name;
-    const auto dot = name.rfind('.');
-    if (dot == std::string::npos) {
-        return nullptr;
-    }
-    const std::string_view mod_name = std::string_view(name).substr(0, dot);
-    const std::string_view iface_name = std::string_view(name).substr(dot + 1);
-    if (program.check_index) {
-        for (const Unit* u : program.check_index->Declarations().UnitsNamed(mod_name)) {
-            for (const auto& candidate : u->module.interfaces) {
-                if (candidate.name == iface_name) {
-                    return &candidate;
-                }
-            }
-        }
-        return nullptr;
-    }
-    for (const auto& u : program.units) {
-        if (u->module.name != mod_name) {
-            continue;
-        }
-        for (const auto& candidate : u->module.interfaces) {
-            if (candidate.name == iface_name) {
-                return &candidate;
-            }
-        }
-    }
-    return nullptr;
-}
 // SO.2 D939: a `pub(std)` member of `target` named from a unit outside the shipped std.
 // D1106: a `pub(pkg)` member of `target` named from a unit of another package.
 static void refuse_package_internal(const Program& program, const Unit& from, const Module& target,
@@ -463,7 +381,7 @@ void fold_directive_constants(Program& program, Unit& unit,
             target = selected->first;
             member = selected->second;
         }
-        const Constant* found = find_constant(*target, member);
+        const Constant* found = FindConstant(*target, member);
         if (!found || (target != &unit.module && !found->public_symbol)) {
             source.fail("E0802",
                         shown + " argument '" + *a.constant + "' names no visible const item",
@@ -990,7 +908,7 @@ std::optional<Wide> find_checked_int_constant(Program& program, Unit& unit, cons
     if (auto selected = FindModuleMember(program, unit, name)) {
         target = selected->first;
         member = selected->second;
-    } else if (name.find('.') != std::string::npos && find_constant(unit.module, name)) {
+    } else if (name.find('.') != std::string::npos && FindConstant(unit.module, name)) {
         // R4-11: a concrete conformance's `const S.N` is a module constant named "S.N".
     } else if (name.find('.') != std::string::npos) {
         if (!require_found) {
@@ -1000,7 +918,7 @@ std::optional<Wide> find_checked_int_constant(Program& program, Unit& unit, cons
                     std::string("unknown module qualification in ") + context + " '" + name + "'",
                     span);
     }
-    if (const Constant* found = find_constant(*target, member)) {
+    if (const Constant* found = FindConstant(*target, member)) {
         const Constant& constant = *found;
         if (target != &unit.module && !constant.public_symbol) {
             source.fail(diagnostic_rules::with_subject(
@@ -2313,7 +2231,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
     if (type.reference()) {
         // R4d d1 (spec 11 Object safety): `&I` / `&mut I` naming an interface is a fat
         // interface reference; a generic interface (`&I<A>`) is not dispatchable yet.
-        if (const auto* interface = reference_interface(program, unit, *type.element, span)) {
+        if (const auto* interface = ReferenceInterface(program, unit, *type.element, span)) {
             Type referent(TypeName(interface->module_name + '.' + interface->name));
             referent.form = Type::Interface;
             return Type::compose(type.form, std::move(referent));
@@ -2336,7 +2254,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         return Type::compose(type.form, ResolveType(program, unit, *type.element, span, locals));
     }
     if (type.form == Type::Owner) {
-        if (const auto* interface = reference_interface(program, unit, *type.element, span)) {
+        if (const auto* interface = ReferenceInterface(program, unit, *type.element, span)) {
             Type referent(TypeName(interface->module_name + '.' + interface->name));
             referent.form = Type::Interface;
             return Type::compose(Type::Owner, std::move(referent));
@@ -6563,7 +6481,7 @@ class Checker : private FunctionContext {
                        " has no readable referent; call it or borrow the closure directly",
                    e->span);
         }
-        if (is_owned_interface(e->type)) {
+        if (is_owned_interface_type(e->type)) {
             s.fail("E0102",
                    "an owned interface object " + display(e->type) +
                        " has no readable referent; call its methods",
@@ -6687,11 +6605,11 @@ class Checker : private FunctionContext {
         }
         const auto& [target, member] = *imported;
         const auto dot = member.find('.');
-        if (dot == std::string::npos || find_constant(*target, member)) {
+        if (dot == std::string::npos || FindConstant(*target, member)) {
             return std::string::npos;
         }
         const auto base = member.substr(0, dot);
-        const bool value = find_constant(*target, base) ||
+        const bool value = FindConstant(*target, base) ||
                            std::ranges::any_of(target->globals, [&](const auto& g) {
                                return g.is_static && g.name == base;
                            });
@@ -6833,7 +6751,7 @@ class Checker : private FunctionContext {
             e.mutable_place = false;
             return true;
         }
-        const Constant* found = find_constant(module, e.text);
+        const Constant* found = FindConstant(module, e.text);
         if (!found) {
             return false;
         }
@@ -7359,7 +7277,7 @@ class Checker : private FunctionContext {
                    display(receiver) + " has no method '" + name + "'; call the closure as `f(..)`",
                    span);
         }
-        const Interface* interface = interface_of(program, *receiver.element);
+        const Interface* interface = InterfaceOf(program, *receiver.element);
         if (!interface) {
             throw std::logic_error("internal error: interface reference without an interface");
         }
@@ -7447,7 +7365,7 @@ class Checker : private FunctionContext {
         if (receiver.interface_reference()) {
             return dyn_method(receiver, name, span);
         }
-        if (is_owned_interface(receiver) && !receiver.owned_closure()) {
+        if (is_owned_interface_type(receiver) && !receiver.owned_closure()) {
             return dyn_method(Type::compose(Type::MutableReference, *receiver.element), name, span);
         }
         struct Restore {
@@ -7786,7 +7704,7 @@ class Checker : private FunctionContext {
     // (T, I) vtable (link_name) and its slots in requirement order (field_names; "" = a
     // requirement not callable through `&I`, D946). Layout: notes history.md#r4-foundations d1.
     void interface_coercion(E& e, const Type& target) {
-        const Interface* interface = interface_of(program, *target.element);
+        const Interface* interface = InterfaceOf(program, *target.element);
         const Type concrete = *e->type.element;
         const std::string shown = display(*target.element);
         if (!interface) {
@@ -9413,7 +9331,7 @@ class Checker : private FunctionContext {
             coerce(e, expected);
             return;
         }
-        if (is_owned_interface(e->type) && expected.interface_reference() &&
+        if (is_owned_interface_type(e->type) && expected.interface_reference() &&
             *e->type.element == *expected.element) {
             if (expected.form == Type::MutableReference && e->is_place && !e->mutable_place &&
                 !mutable_index(*e)) {
@@ -9523,7 +9441,7 @@ class Checker : private FunctionContext {
             return find_function(name, span); // `Type.method` of this module
         }
         auto [target, member] = qualified(name, span);
-        if (find_constant(*target, member) || member.find('.') != std::string::npos) {
+        if (FindConstant(*target, member) || member.find('.') != std::string::npos) {
             return nullptr;
         }
         for (const auto& f : target->functions) {
@@ -10151,7 +10069,7 @@ class Checker : private FunctionContext {
                 return b;
             }
             auto [target, member] = qualified(name, span);
-            if (const Constant* found = find_constant(*target, member)) {
+            if (const Constant* found = FindConstant(*target, member)) {
                 const Constant& c = *found;
                 if (target != &module && !c.public_symbol) {
                     s.fail(diagnostic_rules::with_subject(
@@ -11138,8 +11056,8 @@ class Checker : private FunctionContext {
             owned_closure_coercion(e, target);
             return;
         }
-        if (is_owned_interface(target) && !target.owned_closure() && e->type.form == Type::Owner &&
-            !is_owned_interface(e->type)) {
+        if (is_owned_interface_type(target) && !target.owned_closure() && e->type.form == Type::Owner &&
+            !is_owned_interface_type(e->type)) {
             owned_interface_coercion(e, target);
             return;
         }
@@ -11155,7 +11073,7 @@ class Checker : private FunctionContext {
                 fn_interface_coercion(e, target);
                 return;
             }
-            if (is_owned_interface(*e->type.element) && !e->type.element->owned_closure()) {
+            if (is_owned_interface_type(*e->type.element) && !e->type.element->owned_closure()) {
                 if (*e->type.element->element != *target.element) {
                     reject_mismatch(e, target,
                                     "expected " + display(target) + ", found " + display(e->type));
@@ -11851,7 +11769,7 @@ class Checker : private FunctionContext {
         const auto selected = FindModuleMember(program, unit, receiver);
         return selected && selected->first->constant_index &&
                selected->second.find('.') == std::string::npos &&
-               find_constant(*selected->first, selected->second);
+               FindConstant(*selected->first, selected->second);
     }
     bool constant_receiver(const std::string& text) {
         bool raw = false;
@@ -16921,7 +16839,7 @@ class Checker : private FunctionContext {
             // A fat closure owner has no addressable Fn payload. Leave the borrow on
             // the owner for fn_interface_coercion, even when the signatures match.
             if (expected && expected->reference() && e->args[0]->type.form == Type::Owner &&
-                !is_owned_interface(e->args[0]->type) &&
+                !is_owned_interface_type(e->args[0]->type) &&
                 *expected->element == *e->args[0]->type.element) {
                 dereference_one(e->args[0]);
             }
@@ -17686,7 +17604,7 @@ class Checker : private FunctionContext {
                 // `(&mut I)?`) calls through the inner one: read it in place, no move.
                 while (e->args[0]->type.reference() && e->args[0]->type.element &&
                        (e->args[0]->type.element->interface_reference() ||
-                        is_owned_interface(*e->args[0]->type.element))) {
+                        is_owned_interface_type(*e->args[0]->type.element))) {
                     auto deref = make_expr();
                     deref->kind = Expr::Dereference;
                     deref->span = e->args[0]->span;
@@ -17745,7 +17663,7 @@ class Checker : private FunctionContext {
                             }
                         }
                     }
-                    if (is_owned_interface(e->args[0]->type) && !e->args[0]->type.owned_closure()) {
+                    if (is_owned_interface_type(e->args[0]->type) && !e->args[0]->type.owned_closure()) {
                         const bool mut_recv = !e->args[0]->is_place || e->args[0]->mutable_place ||
                                               index_places.contains(e->args[0].get());
                         const Type recv_ref =
@@ -18158,7 +18076,7 @@ class Checker : private FunctionContext {
                         e->span);
                 }
             }
-            if (is_owned_interface(e->type) && !e->type.owned_closure()) {
+            if (is_owned_interface_type(e->type) && !e->type.owned_closure()) {
                 auto inner = std::move(e->args[0]);
                 if (inner->type == e->type) {
                     e = std::move(inner);
@@ -20610,7 +20528,7 @@ class Checker : private FunctionContext {
         if (!selected || selected->first == &module || !selected->first->constant_index) {
             return false;
         }
-        const Constant* found = find_constant(*selected->first, selected->second);
+        const Constant* found = FindConstant(*selected->first, selected->second);
         return found && found->late;
     }
     bool holds_layout_query(const Expr& e) {
@@ -20945,7 +20863,7 @@ class Checker : private FunctionContext {
             if (candidate->module.name != own.module_name) {
                 continue;
             }
-            const Constant* found = find_constant(candidate->module, name);
+            const Constant* found = FindConstant(candidate->module, name);
             if (!found) {
                 return nullptr;
             }

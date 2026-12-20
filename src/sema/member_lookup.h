@@ -5,7 +5,10 @@
 #include <string>
 #include <utility>
 
+#include "source/span.h"
+
 namespace crux {
+struct Constant;
 
 struct Interface;
 struct Type;
@@ -28,6 +31,10 @@ std::optional<std::pair<Module*, std::string>> FindModuleMember(
 const Interface* FindWrittenInterface(Program& program, Unit& unit,
                                       const Type& written);
 
+const Constant* FindConstant(const Module& module, const std::string& name);
+const Interface* ReferenceInterface(Program& program, Unit& unit,
+                                    const Type& written, Span span);
+const Interface* InterfaceOf(const Program& program, const Type& referent);
 }  // namespace crux
 
 #endif  // AGNI_SRC_SEMA_MEMBER_LOOKUP_H_

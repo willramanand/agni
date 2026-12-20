@@ -1,6 +1,7 @@
 #include "sema/member_lookup.h"
 
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -12,10 +13,14 @@
 #include "model/program.h"
 #include "model/type.h"
 #include "model/unit.h"
+#include "sema/body/worker_context.h"
 #include "sema/context.h"
 #include "sema/declaration_index.h"
 #include "sema/imported_symbols.h"
 #include "sema/name_lookup.h"
+#include "sema/passes/deprecation.h"
+#include "source/source_file.h"
+#include "source/span.h"
 
 namespace crux {
 
@@ -124,22 +129,111 @@ std::optional<std::pair<Module*, std::string>> FindModuleMember(
   return {};
 }
 
-// Resolve a statement's interface in its declaring unit. Both method
-// registration and operator lookup need the same declaration through aliases.
-const Interface* FindWrittenInterface(Program& program, Unit& unit,
-                                      const Type& written) {
-  const std::string path = written.name;
-  Module* home = &unit.module;
-  std::string name = path;
-  if (auto dot = path.rfind('.'); dot != std::string::npos) {
+const Constant* FindConstant(const Module& module, const std::string& name) {
+  if (!module.constant_index) {
+    throw std::logic_error("constant lookup before the declare pass");
+  }
+  auto found = module.constant_index->find(name);
+  return found == module.constant_index->end()
+             ? nullptr
+             : &module.constants[found->second];
+}
+
+namespace {
+// Both declaration registration and a written interface reference need the
+// first matching declaration. The latter also checks visibility and arity.
+const Interface* LookupInterface(Program& program, Unit& unit,
+                                 const Type& written, Module*& home) {
+  std::string name = written.name;
+  home = &unit.module;
+  if (auto dot = name.rfind('.'); dot != std::string::npos) {
     std::tie(home, name) =
-        ExactMember(program, unit, path.substr(0, dot), path.substr(dot + 1));
+        ExactMember(program, unit, name.substr(0, dot), name.substr(dot + 1));
   } else if (Module* imported = FindImportedInterface(program, unit, name)) {
     home = imported;
   }
-  if (home) {
-    for (const auto& candidate : home->interfaces) {
-      if (candidate.name == name) {
+  if (!home) {
+    return nullptr;
+  }
+  for (const auto& candidate : home->interfaces) {
+    if (candidate.name != name) {
+      continue;
+    }
+
+    return &candidate;
+  }
+  return nullptr;
+}
+}  // namespace
+
+const Interface* FindWrittenInterface(Program& program, Unit& unit,
+                                      const Type& written) {
+  Module* home = nullptr;
+  return LookupInterface(program, unit, written, home);
+}
+// R4d d1: the interface a written `&X` / `&mut X` referent names (`I`, `m::I`,
+// an imported `I`), else null. Privacy and generic interfaces are refused here
+// (E0111 / E0901).
+
+const Interface* ReferenceInterface(Program& program, Unit& unit,
+                                    const Type& written, Span span) {
+  if (written.form != Type::Named) {
+    return nullptr;
+  }
+  Module* home = nullptr;
+  const auto* found = LookupInterface(program, unit, written, home);
+  if (!found) {
+    return nullptr;
+  }
+  const auto& candidate = *found;
+  if (home != &unit.module && !candidate.public_symbol) {
+    ActiveUnitSource(unit).fail(
+        "E0111",
+        "interface '" + written.name + "' is private to module " + home->name,
+        span);
+  }
+  if (!candidate.generics.empty() || written.args) {
+    ActiveUnitSource(unit).fail("E0901",
+                                "a reference to generic interface '" +
+                                    written.name +
+                                    "' (dynamic dispatch) is not implemented",
+                                span);
+  }
+  if (const auto info = FindDeprecation(candidate.annotations)) {
+    EmitDeprecationWarning(program, unit, ActiveUnitSource(unit), span,
+                           candidate.name, *info, &candidate);
+  }
+
+  return found;
+}
+
+// R4d d1: the interface an interface reference's referent names
+// (Type::Interface).
+const Interface* InterfaceOf(const Program& program, const Type& referent) {
+  const std::string& name = referent.name;
+  const auto dot = name.rfind('.');
+  if (dot == std::string::npos) {
+    return nullptr;
+  }
+  const std::string_view mod_name = std::string_view(name).substr(0, dot);
+  const std::string_view iface_name = std::string_view(name).substr(dot + 1);
+  if (program.check_index) {
+    for (const Unit* u :
+         program.check_index->Declarations().UnitsNamed(mod_name)) {
+      for (const auto& candidate : u->module.interfaces) {
+        if (candidate.name == iface_name) {
+          return &candidate;
+        }
+      }
+    }
+    return nullptr;
+  }
+  for (const auto& u : program.units) {
+    if (u->module.name != mod_name) {
+      continue;
+    }
+    for (const auto& candidate : u->module.interfaces) {
+      if (candidate.name == iface_name) {
         return &candidate;
       }
     }
