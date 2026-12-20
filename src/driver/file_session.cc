@@ -1,0 +1,120 @@
+#include "driver/file_session.h"
+
+#include <exception>
+#include <filesystem>
+#include <iostream>
+#include <optional>
+
+#include "diagnostic_render.hpp"
+#include "diagnostics/stop.h"
+#include "driver/file_export.h"
+#include "driver/file_invocation.h"
+#include "driver/file_request.h"
+#include "driver/information.h"
+#include "model/summary_stale.h"
+#include "platform/environment.h"
+#include "platform/process_tuning.h"
+#include "progress.hpp"
+#include "source/source_file.h"
+#include "stage_timer.hpp"
+
+namespace crux {
+namespace fs = std::filesystem;
+namespace {
+// Only the current attempt contributes to its stage map, including any
+// nested loader/checker scopes. Restore the previous binding on every exit.
+class ActiveStages {
+ public:
+  explicit ActiveStages(StageMap& stages) : previous_(active_stages) {
+    active_stages = &stages;
+  }
+  ActiveStages(const ActiveStages&) = delete;
+  ActiveStages& operator=(const ActiveStages&) = delete;
+  ~ActiveStages() { active_stages = previous_; }
+
+ private:
+  StageMap* const previous_;
+};
+}  // namespace
+
+FileSession::FileSession(int argc, char** argv, const FileExporter& exporter)
+    : file_request(argc, argv, exporter) {
+  timings.adopt_driver_origin();
+}
+
+bool FileSession::Prepare(int argc, char** argv) {
+  file_request.ParseOptions(argc, argv, source);
+  if (HandleInformationRequest(file_request, source)) {
+    return false;
+  }
+  SetProcessPriority(ResolveProcessPriority(file_request.priority_flag));
+  file_request.ValidateCompilation(source);
+  // Under the project driver (stderr captured) the driver decides:
+  // AGNI_PROGRESS=always plus AGNI_INTERNAL_PROGRESS_CONSOLE=1 = draw on the
+  // terminal itself. Test-only: =stderr = draw the terminal line on stderr
+  // anyway, at every stage start.
+  if (const auto mode =
+          progress::resolve(file_request.progress_flag, file_request.json)) {
+    const auto console_value =
+        EnvironmentValue("AGNI_INTERNAL_PROGRESS_CONSOLE");
+    const bool plain = *mode == progress::Mode::plain;
+    const bool console = plain && console_value.value_or("") == "1";
+    const bool on_stderr = plain && console_value.value_or("") == "stderr";
+    progress::draw_at_begin(on_stderr);
+    progress::start(console || on_stderr ? progress::Mode::tty : *mode,
+                    console);
+  }
+  set_diagnostic_color(
+      resolve_color(file_request.color_flag, file_request.json));
+  set_diagnostic_style(
+      resolve_diagnostic_style(file_request.diagnostic_style_flag,
+                               file_request.color_flag, file_request.json));
+  source.path = fs::absolute(file_request.input).lexically_normal().string();
+
+  return true;
+}
+
+void FileSession::RecordFailure() {
+  if (!active.empty()) {
+    checks[active] = !source.diagnostics.empty() &&
+                             (source.diagnostics.back().code == "E0901" ||
+                              source.diagnostics.back().code == "E0902")
+                         ? "unsupported"
+                         : "failed";
+  }
+}
+int FileSession::ReportFailure() const {
+  progress::stop();
+  source.report(
+      file_request.json, checks,
+      file_request.command == "check" || file_request.command == "capabilities"
+          ? file_request.command
+          : "build",
+      file_request.target, std::cout, std::cerr, false, file_request.version);
+  return 1;
+}
+
+int RunFileAttempt(int argc, char** argv, const FileExporter& exporter,
+                   FileAttempt attempt) {
+  FileSession session(argc, argv, exporter);
+  const ActiveStages stages(session.timings.stages);
+  const progress::Session progress_session;
+  try {
+    if (!session.Prepare(argc, argv)) {
+      return 0;
+    }
+    return session.Execute(attempt);
+  } catch (const Stop&) {
+    session.RecordFailure();
+  } catch (const SummaryStale&) {
+    throw;
+  } catch (const std::exception& error) {
+    session.source.diagnostics.push_back(
+        {"E9000", error.what(), {0, 0}, std::nullopt});
+    if (!session.active.empty()) {
+      session.checks[session.active] = "failed";
+    }
+  }
+  return session.ReportFailure();
+}
+}  // namespace crux

@@ -33,10 +33,9 @@
 #include "doc/model.hpp"
 #include "driver/file_export.h"
 #include "driver/build_identity.h"
-#include "driver/file_invocation.h"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
-#include "driver/information.h"
+#include "driver/file_session.h"
 #include "driver/link_demands.h"
 #include "driver/link_staging.h"
 #include "driver/output_guard.h"
@@ -421,52 +420,12 @@ bool package_snapshot_replace_bit_from_bundle(const PackageSnapshot& snap,
 }
 
 } // namespace
-int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, FileAttempt attempt) {
+int crux::FileSession::Execute(FileAttempt attempt) {
     const bool retry = attempt == FileAttempt::kWithoutSummaries;
-    FileRequest file_request(argc, argv, exporter);
-    std::unique_ptr<ModelSelection> models;
-    Source source{"<command>", "", {}};
-    std::map<std::string, std::string> checks = {
-        {"syntax", "not_run"}, {"types", "not_run"}, {"ownership", "not_run"}};
-    Timings timings;
-    // P2 a0: under the project driver the report's clock starts at the driver's start; the
-    // frontend's nested timers (loader, checker phases) add to this build's stages.
-    timings.adopt_driver_origin();
-    active_stages = &timings.stages;
-    struct ActiveStagesReset {
-        ActiveStagesReset() = default;
-        ActiveStagesReset(const ActiveStagesReset&) = delete;
-        ActiveStagesReset& operator=(const ActiveStagesReset&) = delete;
-        ~ActiveStagesReset() {
-            active_stages = nullptr;
-        }
-    } active_stages_reset;
-    std::string active;
+    const auto& exporter = file_request.file_export.exporter;
     std::string header_text;
     // The header's ABI symbol (c_header.hpp): defined by the library, keyed into its CGUs.
     std::string header_abi_symbol;
-    const progress::Session progress_session; // every exit clears the progress line
-    try {
-        file_request.ParseOptions(argc, argv, source);
-        if (HandleInformationRequest(file_request, source)) {
-            return 0;
-        }
-        SetProcessPriority(ResolveProcessPriority(file_request.priority_flag));
-        file_request.ValidateCompilation(source);
-        // Under the project driver (stderr captured) the driver decides: AGNI_PROGRESS=always plus
-        // AGNI_INTERNAL_PROGRESS_CONSOLE=1 = draw on the terminal itself. Test-only: =stderr =
-        // draw the terminal line on stderr anyway, at every stage start.
-        if (const auto mode = progress::resolve(file_request.progress_flag, file_request.json)) {
-            const auto console_value = EnvironmentValue("AGNI_INTERNAL_PROGRESS_CONSOLE");
-            const bool plain = *mode == progress::Mode::plain;
-            const bool console = plain && console_value.value_or("") == "1";
-            const bool on_stderr = plain && console_value.value_or("") == "stderr";
-            progress::draw_at_begin(on_stderr);
-            progress::start(console || on_stderr ? progress::Mode::tty : *mode, console);
-        }
-        set_diagnostic_color(resolve_color(file_request.color_flag, file_request.json));
-        set_diagnostic_style(resolve_diagnostic_style(file_request.diagnostic_style_flag, file_request.color_flag, file_request.json));
-        source.path = fs::absolute(file_request.input).lexically_normal().string();
         FilePlan file_plan(file_request, source);
         const auto fault = ir_fault(EnvironmentValue("AGNI_INTERNAL_IR_FAULT"));
         BuildIdentity build_identity(file_request, file_plan, source, CRUX_BUILD_ID);
@@ -4553,24 +4512,4 @@ int crux::RunFileAttempt(int argc, char** argv, const FileExporter& exporter, Fi
         std::fflush(nullptr);
         std::_Exit(0);
 #endif
-    } catch (const Stop&) {
-        if (!active.empty()) {
-            checks[active] =
-                !source.diagnostics.empty() && (source.diagnostics.back().code == "E0901" ||
-                                                source.diagnostics.back().code == "E0902")
-                    ? "unsupported"
-                    : "failed";
-        }
-    } catch (const SummaryStale&) {
-        throw; // P2 b4: main() reruns the build without reading summaries
-    } catch (const std::exception& e) {
-        source.diagnostics.push_back({"E9000", e.what(), {0, 0}, std::nullopt});
-        if (!active.empty()) {
-            checks[active] = "failed";
-        }
-    }
-    progress::stop();
-    source.report(file_request.json, checks, file_request.command == "check" || file_request.command == "capabilities" ? file_request.command : "build",
-                  file_request.target, std::cout, std::cerr, false, file_request.version);
-    return 1;
 }
