@@ -531,3 +531,5 @@ src/borrowing.cpp,src/borrow/replay.cc,borrow,src/borrow/replay.cc,6,all,crux_fr
 src/borrowing.cpp,src/borrow/check_borrows.cc,borrow,src/borrow/check_borrows.cc,6,all,crux_frontend,split by responsibility
 src/main.cpp,src/driver/pinning_report.cc,driver,src/driver/pinning_report.cc,5,all,,route pinning diagnostics for full and snapshot checks
 src/main.cpp,src/driver/pinning_report.h,driver,src/driver/pinning_report.h,5,all,,route pinning diagnostics for full and snapshot checks
+src/main.cpp,src/driver/warm_recheck.cc,driver,src/driver/warm_recheck.cc,5,all,,plan and execute warm daemon rechecks
+src/main.cpp,src/driver/warm_recheck.h,driver,src/driver/warm_recheck.h,5,all,,plan and execute warm daemon rechecks

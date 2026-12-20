@@ -46,6 +46,7 @@
 #include "driver/output_plan.h"
 #include "driver/pinning_report.h"
 #include "driver/summary_retry.h"
+#include "driver/warm_recheck.h"
 #include "ir/data_layout.h"
 #include "lint_policy.hpp"
 #include "lowering/api/emit.h"
@@ -423,411 +424,14 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             }
             return ctx;
         };
-        const bool root_has_async = std::any_of(module.functions.begin(), module.functions.end(),
-                                                [](const Function& f) { return f.async_function; });
-        const bool root_has_conds =
-            !module.target_conditions.empty() || !module.condition_blocks.empty() ||
-            std::any_of(module.imports.begin(), module.imports.end(),
-                        [](const Import& imp) { return !imp.target_conditions.empty(); });
         const bool is_exec = file_request.command != "check" && !file_request.test_build && !file_request.bench_build && !file_plan.library;
-        const bool warm_program_eligible =
-            daemon_is_server_process() && (file_request.command == "build" || file_request.command == "check") &&
-            !syntax_failed && !file_request.no_incremental && !retry && fault == IrFault::None &&
-            !file_plan.library && !file_request.test_build && !file_request.bench_build && !file_request.emit_llvm && !file_request.emit_obj &&
-            file_request.layout_path.empty() && !file_request.lint_check && !file_request.doc_check && !file_request.check_conventions &&
-            !file_request.doc_command && !file_plan.fuzzer && file_request.panic_gate.entries.empty() &&
-            file_request.panic_gate.allowlist_path.empty() && file_request.test_modules_path.empty() &&
-            !EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS") && module.embeds.empty() &&
-            !root_has_async && !root_has_conds;
-        std::string warm_program_key;
-        if (warm_program_eligible) {
-            Hasher kh;
-            kh.update("agni-warm-program-4\n");
-            const auto add_field = [&](std::string_view v) {
-                kh.update(std::to_string(v.size())).update(":").update(v).update("\n");
-            };
-            add_field(file_plan.backend_key);
-            add_field(source.path);
-            add_field(file_request.module_root.string());
-            add_field(file_request.std_root.string());
-            add_field(file_plan.selected->name);
-            add_field(target_description_json(*file_plan.selected));
-            add_field(build_conditions_key(file_plan.build));
-            std::string profiles_key;
-            for (const auto& p : file_plan.build.profiles) {
-                profiles_key += p;
-                profiles_key += ',';
-            }
-            add_field(profiles_key);
-            add_field(file_plan.build.resolved_cpu);
-            add_field(file_plan.build.resolved_features);
-            add_field(file_plan.source_plan ? file_plan.source_plan->identity : std::string());
-            add_field(file_request.command);
-            add_field(std::to_string(build_identity.request.borrow_work_scale));
-            add_field(std::to_string(error_limit()));
-            add_field(file_plan.option);
-            add_field(o2_cgus_name(o2_cgus()));
-            add_field(instance_placement() == InstancePlacement::owned ? "owned" : "copies");
-            add_field(file_plan.debug_name);
-            add_field(file_plan.remap_text);
-            add_field(file_request.trace_resources ? "1" : "0");
-            add_field(file_plan.sanitize_key);
-            add_field(file_plan.unsafe_checks_key);
-            add_field(file_plan.lto_key);
-            add_field(fs::absolute(file_request.cache_root).lexically_normal().string());
-            add_field(AgniEnv("STD_CACHE").value_or(""));
-            add_field(EnvironmentValue("AGNI_INTERNAL_SUMMARIES").value_or(""));
-            add_field(EnvironmentValue("AGNI_INTERNAL_BORROW_SMALL").value_or(""));
-            add_field(file_plan.dev_shared_deps_active ? "dev_shared_deps=1" : "dev_shared_deps=0");
-            warm_program_key = kh.hex_digest();
-        }
-
-        // Phase 4A + 6B + 7A: Attempt daemon warm incremental recheck against a cached checked
-        // Program for root-only edits, ANY user non-root plain-body edits, or zero-dirty rechecks.
-        // On any root or non-root error BEFORE `partition()`, scrub/roll back partial state and
-        // return the clean baseline to `WarmProgramCache` so `edit -> error -> fix` stays warm
-        // (`modules_checked == 1`).
-        auto capture_unit_warnings = [](const Program& prog, const Source& root_src,
-                                        std::vector<std::vector<Diagnostic>>& out_units,
-                                        std::vector<Diagnostic>& out_extra) {
-            const size_t n = prog.units.size();
-            out_units.assign(n, {});
-            out_extra.clear();
-            std::unordered_map<std::string, size_t> unit_order;
-            unit_order.reserve(n);
-            for (size_t i = 0; i < n; ++i) {
-                unit_order.emplace(prog.units[i]->source->path, i);
-            }
-            for (const auto& w : root_src.warnings) {
-                if (!w.location || w.location->file == root_src.path) {
-                    if (n > 0) {
-                        out_units[0].push_back(w);
-                    }
-                } else {
-                    const auto it = unit_order.find(w.location->file);
-                    if (it != unit_order.end()) {
-                        out_units[it->second].push_back(w);
-                    } else {
-                        out_extra.push_back(w);
-                    }
-                }
-            }
-            for (size_t i = 1; i < n; ++i) {
-                for (const auto& w : prog.units[i]->source->warnings) {
-                    out_units[i].push_back(w);
-                }
-            }
-        };
-        auto append_non_root_warnings = [](Source& root_src, const WarmProgramEntry& entry) {
-            for (size_t i = 1; i < entry.unit_warnings.size(); ++i) {
-                if (!entry.unit_warnings[i].empty()) {
-                    root_src.warnings.insert(root_src.warnings.end(),
-                                             entry.unit_warnings[i].begin(),
-                                             entry.unit_warnings[i].end());
-                }
-            }
-            if (!entry.extra_non_root_warnings.empty()) {
-                root_src.warnings.insert(root_src.warnings.end(),
-                                         entry.extra_non_root_warnings.begin(),
-                                         entry.extra_non_root_warnings.end());
-            }
-        };
-        auto unit_has_skipped_body = [](const Unit& u) {
-            return std::any_of(u.module.functions.begin(), u.module.functions.end(),
-                               [](const Function& f) { return f.summary_skipped; });
-        };
-        std::unique_ptr<WarmProgramEntry> warm_entry;
-        bool used_warm_program = false;
-        bool warm_root_dirty = false;
-        std::vector<size_t> warm_dirty_units;
-        if (warm_program_eligible) {
-            if (auto candidate = daemon_take_warm_program(warm_program_key)) {
-                auto try_return_warm_candidate = [&](std::unique_ptr<WarmProgramEntry>& cand,
-                                                     bool root_was_installed) {
-                    if (!cand || !cand->program || !cand->root_source ||
-                        cand->program->units.empty() || cand->program->partition_mutated_async ||
-                        cand->program->instances_forgotten || cand->program->reclaim_failed ||
-                        cand->program->snapshot_reclaim_failed) {
-                        cand.reset();
-                        return;
-                    }
-                    if (!root_was_installed && !cand->root_stubbed &&
-                        !cand->program->phases_complete) {
-                        cand.reset();
-                        return;
-                    }
-                    for (size_t i = 1; i < cand->program->units.size(); ++i) {
-                        if (!cand->program->units[i]->source->diagnostics.empty()) {
-                            cand.reset();
-                            return;
-                        }
-                    }
-                    try {
-                        if (root_was_installed) {
-                            forget_root_checking(*cand->program);
-                            if (cand->program->instances_forgotten ||
-                                cand->program->reclaim_failed ||
-                                cand->program->snapshot_reclaim_failed) {
-                                cand.reset();
-                                return;
-                            }
-                            auto& root_unit = *cand->program->units[0];
-                            Module clean_stub;
-                            clean_stub.name = std::move(root_unit.module.name);
-                            clean_stub.imports = std::move(root_unit.module.imports);
-                            root_unit.module = std::move(clean_stub);
-                            root_unit.inactive_spans.clear();
-                            root_unit.implicit_import_uses.clear();
-                            root_unit.source = cand->root_source.get();
-                            cand->root_stubbed = true;
-                        } else {
-                            cand->program->units[0]->source = cand->root_source.get();
-                        }
-                        cand->program->body_summaries = nullptr;
-                        daemon_store_warm_program(std::move(cand));
-                    } catch (...) {
-                        cand.reset();
-                    }
-                };
-                const size_t val_workers = file_request.jobs ? file_request.jobs : default_workers(64);
-                WarmProgramDiff diff;
-                bool blocker_clear = true;
-                timings.measure("load_modules", [&] {
-                    if (daemon_diff_warm_program(*candidate, source, source_size_limit(),
-                                                 val_workers, diff) &&
-                        diff.root_dirty) {
-                        blocker_clear = root_blocker(*candidate->program, module, file_plan.source_plan.get(),
-                                                     source.text.size())
-                                            .empty();
-                    }
-                });
-                if (diff.usable) {
-                    for (const auto& [u, st, ref_ns] : diff.refreshed_stamps) {
-                        if (u >= 1 && u - 1 < candidate->non_root_stamps.size()) {
-                            candidate->non_root_stamps[u - 1].stat = st;
-                            candidate->non_root_stamps[u - 1].stored_at_ns = ref_ns;
-                        }
-                    }
-                    if (candidate->unit_warnings.size() != candidate->program->units.size()) {
-                        candidate->unit_warnings.resize(candidate->program->units.size());
-                    }
-                    if (diff.root_dirty && !blocker_clear) {
-                        // Non-root units & probes remain valid; only the root's
-                        // imports/name/budgets differed. Keep the untouched warm baseline for the
-                        // next request.
-                        try_return_warm_candidate(candidate, false);
-                    } else if (!diff.root_dirty && diff.dirty_non_root.empty()) {
-                        // Zero units changed (e.g. repeated `agni check` or `touch` on non-root).
-                        candidate->program->units[0]->source = &source;
-                        checks["syntax"] = "passed";
-                        checks["types"] = "passed";
-                        checks["ownership"] = "passed";
-                        active.clear();
-                        timings.counters.modules_checked = 0;
-                        source.warnings = candidate->unit_warnings[0];
-                        append_non_root_warnings(source, *candidate);
-                        warm_entry = std::move(candidate);
-                        used_warm_program = true;
-                        daemon_note_cache_hit();
-                    } else {
-                        // Phase 7A: If any non-root user units changed, attempt isolated plain-body
-                        // recheck first (preserves clean baseline on syntax/interface/check
-                        // error!).
-                        bool non_root_ok = true;
-                        std::vector<size_t> checked_non_root;
-                        if (!diff.dirty_non_root.empty()) {
-                            candidate->program->units[0]->source = &source;
-                            std::vector<DirtyUnitInput> dirty_inputs;
-                            dirty_inputs.reserve(diff.dirty_non_root.size());
-                            for (auto& d : diff.dirty_non_root) {
-                                DirtyUnitInput inp;
-                                inp.unit_index = d.unit_index;
-                                inp.source_text = std::move(d.source_text);
-                                if (d.stat.file_id_lo != 0 || d.stat.file_id_hi != 0) {
-                                    inp.read_stat = d.stat;
-                                }
-                                dirty_inputs.push_back(std::move(inp));
-                            }
-                            double nr_resolve_ms = 0.0;
-                            double nr_borrow_ms = 0.0;
-                            const auto nr = recheck_non_root_bodies(
-                                *candidate->program, dirty_inputs, is_exec,
-                                timings.counters.borrow_work, &nr_resolve_ms, &nr_borrow_ms);
-                            if (nr.syntax_or_check_error) {
-                                if (diff.root_dirty) {
-                                    // Both root and non-root changed: fall back cleanly so full
-                                    // check produces exact `--no-daemon` diagnostics & phase order
-                                    // while preserving the rolled-back warm baseline in cache.
-                                    source.diagnostics.clear();
-                                    try_return_warm_candidate(candidate, false);
-                                    non_root_ok = false;
-                                } else {
-                                    // Dirty non-root unit had a type/borrow error; diagnostics are
-                                    // in `source.diagnostics` and `candidate->program` was rolled
-                                    // back!
-                                    checks["syntax"] = "passed";
-                                    if (nr.failed_in_borrow) {
-                                        checks["types"] = "passed";
-                                        active = "ownership";
-                                    } else {
-                                        active = "types";
-                                    }
-                                    try_return_warm_candidate(candidate, false);
-                                    throw Stop{};
-                                }
-                            } else if (!nr.applied || nr.fallback_full) {
-                                // Declaration/interface/side-effect change or syntax error: keep
-                                // the untouched warm baseline in cache and fall back to full check.
-                                try_return_warm_candidate(candidate, false);
-                                non_root_ok = false;
-                            } else {
-                                timings.stages["resolve_and_typecheck"] += nr_resolve_ms;
-                                timings.stages["reference_loans"] += nr_borrow_ms;
-                                checked_non_root = nr.checked_units;
-                                for (const size_t u : checked_non_root) {
-                                    candidate->unit_warnings[u] =
-                                        candidate->program->units[u]->source->warnings;
-                                    if (u < candidate->unit_had_skipped_bodies.size() &&
-                                        !unit_has_skipped_body(*candidate->program->units[u])) {
-                                        candidate->unit_had_skipped_bodies[u] = 0;
-                                    }
-                                }
-                            }
-                        }
-
-                        if (non_root_ok && !diff.root_dirty) {
-                            // Pure non-root plain-body hit: root (`units[0]`) did NOT change!
-                            checks["syntax"] = "passed";
-                            checks["types"] = "passed";
-                            checks["ownership"] = "passed";
-                            active.clear();
-                            timings.counters.modules_checked = checked_non_root.size();
-                            source.warnings = candidate->unit_warnings[0];
-                            append_non_root_warnings(source, *candidate);
-                            warm_dirty_units = std::move(checked_non_root);
-                            warm_entry = std::move(candidate);
-                            used_warm_program = true;
-                            daemon_note_cache_hit();
-                        } else if (non_root_ok && diff.root_dirty) {
-                            // If non-root units were also updated, refresh their stamps & caches so
-                            // `try_return_warm_candidate` remains consistent if root recheck fails.
-                            bool stamps_ok = true;
-                            for (const size_t u : checked_non_root) {
-                                if (u >= 1 && u - 1 < candidate->non_root_stamps.size()) {
-                                    if (!daemon_capture_single_warm_stamp(
-                                            *candidate->program->units[u], source_size_limit(),
-                                            candidate->non_root_stamps[u - 1])) {
-                                        stamps_ok = false;
-                                    }
-                                }
-                                if (u < candidate->unit_inputs.size()) {
-                                    candidate->unit_inputs[u] = unit_input_digest(
-                                        *candidate->program, u, &timings.counters.bytes_hashed);
-                                }
-                                if (u < candidate->source_fingerprints.size()) {
-                                    candidate->source_fingerprints[u] =
-                                        fingerprint(candidate->program->units[u]->source->text);
-                                }
-                                if (u < candidate->source_digests.size()) {
-                                    candidate->source_digests[u] =
-                                        product_digest(candidate->secret,
-                                                       candidate->program->units[u]->source->text);
-                                }
-                            }
-                            checks["syntax"] = "passed";
-                            active = "types";
-                            std::vector<Span> inactive;
-                            bool root_installed = false;
-                            bool needs_full = false;
-                            bool stopped = false;
-                            try {
-                                // Run prepare_root BEFORE forget_root_checking so an invalid
-                                // `@target::...` error in root leaves `candidate->program`
-                                // completely untouched!
-                                prepare_root(source, module, file_plan.source_plan.get(), file_plan.build, inactive);
-                                forget_root_checking(*candidate->program);
-                                install_root(*candidate->program, source, std::move(module),
-                                             std::move(inactive));
-                                root_installed = true;
-                                refuse_std_only(*candidate->program->units[0]);
-                                timings.measure("resolve_and_typecheck", [&] {
-                                    recheck_root(*candidate->program, is_exec, needs_full);
-                                });
-                            } catch (const Stop&) {
-                                stopped = true;
-                            }
-                            bool non_root_diag = false;
-                            for (size_t i = 1; i < candidate->program->units.size(); ++i) {
-                                if (!candidate->program->units[i]->source->diagnostics.empty()) {
-                                    non_root_diag = true;
-                                    break;
-                                }
-                            }
-                            const bool hit_budget =
-                                std::any_of(source.diagnostics.begin(), source.diagnostics.end(),
-                                            [](const Diagnostic& d) { return d.code == "E0002"; });
-                            if (candidate->program->snapshot_reclaim_failed) {
-                                needs_full = true;
-                            }
-                            if (stopped && !needs_full && !non_root_diag && !hit_budget) {
-                                if (stamps_ok) {
-                                    try_return_warm_candidate(candidate, root_installed);
-                                }
-                                throw Stop{};
-                            }
-                            if (!stopped && !needs_full && !non_root_diag && !hit_budget) {
-                                checks["types"] = "passed";
-                                active = "ownership";
-                                try {
-                                    timings.measure("reference_loans", [&] {
-                                        check_borrows(*candidate->program,
-                                                      timings.counters.borrow_work, true);
-                                    });
-                                    ReportPinning(*candidate->program, source);
-                                    async_transform(*candidate->program, true);
-                                } catch (const Stop&) {
-                                    if (stamps_ok) {
-                                        try_return_warm_candidate(candidate, true);
-                                    }
-                                    throw;
-                                }
-                                checks["ownership"] = "passed";
-                                active.clear();
-                                candidate->root_stubbed = false;
-                                candidate->unit_warnings[0] = source.warnings;
-                                append_non_root_warnings(source, *candidate);
-                                warm_root_dirty = true;
-                                warm_dirty_units.push_back(0);
-                                warm_dirty_units.insert(warm_dirty_units.end(),
-                                                        checked_non_root.begin(),
-                                                        checked_non_root.end());
-                                timings.counters.modules_checked = warm_dirty_units.size();
-                                warm_entry = std::move(candidate);
-                                used_warm_program = true;
-                                module = Module{};
-                                daemon_note_cache_hit();
-                            } else {
-                                // Fall back cleanly to a full load + check from the freshly parsed
-                                // root.
-                                source.diagnostics.clear();
-                                source.warnings.clear();
-                                checks["types"] = "not_run";
-                                active = "syntax";
-                                candidate.reset();
-                                auto fresh_tokens = lex(source);
-                                module = parse(source, fresh_tokens);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
+        auto warm = TryWarmRecheck(*this, file_plan, build_identity, module,
+                                   {is_exec, retry, syntax_failed, fault});
         // Phase 8A: binary precompiled checked-stdlib snapshot (`std.cxmod`) inside
         // `AGNI_STD_CACHE` (eliminates redundant stdlib parse, check, and borrow-check on
         // cold and direct non-daemon builds).
         const bool std_snapshot_want =
-            !used_warm_program && std_snapshot_enabled() && !file_request.no_incremental && !retry &&
+            !warm.reused && std_snapshot_enabled() && !file_request.no_incremental && !retry &&
             !syntax_failed && fault == IrFault::None && file_request.layout_path.empty() && !file_request.lint_check &&
             !file_request.doc_check && !file_request.check_conventions && !file_request.doc_command &&
             !EnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
@@ -866,7 +470,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         std::unordered_map<std::string, Digest> pkg_surface_keys;
         const bool pkg_snapshot_want =
             file_plan.source_plan && file_plan.source_plan->packages.size() > 1 && pkg_snapshot_enabled() &&
-            file_request.std_root.empty() && !std_root_canon.empty() && !used_warm_program && !file_request.no_incremental &&
+            file_request.std_root.empty() && !std_root_canon.empty() && !warm.reused && !file_request.no_incremental &&
             !retry && !syntax_failed && fault == IrFault::None && file_request.layout_path.empty() &&
             !file_request.lint_check && !file_request.doc_check && !file_request.check_conventions && !file_request.doc_command &&
             file_request.panic_gate.entries.empty() && file_request.panic_gate.allowlist_path.empty() &&
@@ -1122,7 +726,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         std::optional<BodySummaries> summaries;
         const auto summary_file = fs::absolute(file_request.cache_root / request_slot / "summaries");
         const auto summary_size_file = fs::absolute(file_request.cache_root / request_slot / "summaries.size");
-        if (!used_warm_program && file_request.command != "check" && !(file_plan.optimize && o2_cgus() == O2Cgus::whole) &&
+        if (!warm.reused && file_request.command != "check" && !(file_plan.optimize && o2_cgus() == O2Cgus::whole) &&
             !file_request.emit_obj && !file_request.emit_llvm && fault == IrFault::None && !file_plan.library && file_request.header_path.empty() &&
             file_request.layout_path.empty() && !file_request.lint_check && !file_request.doc_check && !file_request.check_conventions &&
             !file_request.doc_command && !file_plan.fuzzer && file_request.panic_gate.entries.empty() &&
@@ -1191,9 +795,9 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                    !file_request.check_conventions && !file_request.lint_check && file_request.std_root.empty() &&
                                    file_request.layout_path.empty() && file_request.panic_gate.entries.empty() &&
                                    file_request.panic_gate.allowlist_path.empty();
-        if (used_warm_program) {
+        if (warm.reused) {
             timings.counters.daemon_program_hit = 1;
-            program = std::move(*warm_entry->program);
+            program = std::move(*warm.cached->program);
         } else {
             program = timings.measure("load_modules", [&] {
                 if (models) {
@@ -1304,7 +908,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         if (!file_request.layout_path.empty() && output_guard.Protects(file_request.layout_path)) {
             source.fail("E0005", "layout report must not overwrite an input source", {0, 0});
         }
-        if (!used_warm_program) {
+        if (!warm.reused) {
             active = "types";
             program.library_build = file_plan.library;
             program.executable_build = is_exec;
@@ -1662,13 +1266,13 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 }
                 return false;
             };
-            if (warm_program_eligible && !warm_program_key.empty() && program.units.size() > 1 &&
+            if (warm.eligible && !warm.key.empty() && program.units.size() > 1 &&
                 program.phases_complete && program.borrows_checked && !program_has_async()) {
                 bool can_store = true;
                 auto warm_store =
-                    warm_entry ? std::move(warm_entry) : std::make_unique<WarmProgramEntry>();
-                warm_store->context_key = warm_program_key;
-                if (!used_warm_program) {
+                    warm.cached ? std::move(warm.cached) : std::make_unique<WarmProgramEntry>();
+                warm_store->context_key = warm.key;
+                if (!warm.reused) {
                     can_store = daemon_capture_warm_non_root_stamps(program, source_size_limit(),
                                                                     warm_store->non_root_stamps);
                     if (can_store) {
@@ -1685,11 +1289,11 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                             }
                         }
                         warm_store->unit_had_skipped_bodies.assign(program.units.size(), 0);
-                        capture_unit_warnings(program, source, warm_store->unit_warnings,
+                        CaptureUnitWarnings(program, source, warm_store->unit_warnings,
                                               warm_store->extra_non_root_warnings);
                     }
                 } else {
-                    for (const size_t u : warm_dirty_units) {
+                    for (const size_t u : warm.dirty_units) {
                         if (u >= 1 && u - 1 < warm_store->non_root_stamps.size()) {
                             if (!daemon_capture_single_warm_stamp(
                                     *program.units[u], source_size_limit(),
@@ -1698,7 +1302,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                                 break;
                             }
                             if (u < warm_store->unit_had_skipped_bodies.size() &&
-                                !unit_has_skipped_body(*program.units[u])) {
+                                !UnitHasSkippedBody(*program.units[u])) {
                                 warm_store->unit_had_skipped_bodies[u] = 0;
                             }
                         }
@@ -1745,31 +1349,31 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         std::optional<SummaryReachMap> summary_reach;
         std::optional<SummaryReachMap> std_reach;
         const Digest build_secret = input_probe.secret_value ? *input_probe.secret_value : cache_secret();
-        if (used_warm_program && warm_entry && warm_entry->secret == build_secret &&
-            warm_entry->unit_inputs.size() == program.units.size()) {
+        if (warm.reused && warm.cached && warm.cached->secret == build_secret &&
+            warm.cached->unit_inputs.size() == program.units.size()) {
             // Phase 4A + 7A: clean units and interface-unchanged dirty non-root units keep their
             // invariant interface surface hashes & unit_inputs; recompute ONLY dirty units fresh!
-            if (warm_entry->interface_surface_hashes.size() == program.units.size()) {
+            if (warm.cached->interface_surface_hashes.size() == program.units.size()) {
                 auto restored = std::make_unique<Program::InterfaceSurfaces>();
-                restored->hashes = warm_entry->interface_surface_hashes;
-                restored->interface_fingerprints = warm_entry->interface_fingerprints;
-                if (warm_root_dirty) {
+                restored->hashes = warm.cached->interface_surface_hashes;
+                restored->interface_fingerprints = warm.cached->interface_fingerprints;
+                if (warm.root_dirty) {
                     restored->hashes[0].clear();
                     if (!restored->interface_fingerprints.empty()) {
                         restored->interface_fingerprints[0] = {};
                     }
                 }
-                restored->units_by_module = warm_entry->units_by_module;
+                restored->units_by_module = warm.cached->units_by_module;
                 program.interface_surfaces = std::move(restored);
             }
-            unit_inputs = warm_entry->unit_inputs;
-            for (const size_t u : warm_dirty_units) {
+            unit_inputs = warm.cached->unit_inputs;
+            for (const size_t u : warm.dirty_units) {
                 if (u < unit_inputs.size()) {
                     unit_inputs[u] = unit_input_digest(program, u, &timings.counters.bytes_hashed);
                 }
             }
-            summary_reach = warm_entry->cached_summary_reach;
-            program.body_summaries = warm_entry->cached_body_summaries.get();
+            summary_reach = warm.cached->cached_summary_reach;
+            program.body_summaries = warm.cached->cached_body_summaries.get();
         } else if (summaries) {
             timings.measure("summary_verify", [&] {
                 program.interface_surfaces.reset();
@@ -2239,12 +1843,12 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     timings.counters.bodies_unparsed += f.lazy_body.end != 0 ? 1 : 0;
                 }
             }
-        } else if (used_warm_program && warm_entry) {
+        } else if (warm.reused && warm.cached) {
             for (const auto i : misses) {
                 const auto& cgu = cgus.cgus[i];
                 if (cgu.whole_program ||
-                    (!cgu.instances && cgu.unit < warm_entry->unit_had_skipped_bodies.size() &&
-                     warm_entry->unit_had_skipped_bodies[cgu.unit])) {
+                    (!cgu.instances && cgu.unit < warm.cached->unit_had_skipped_bodies.size() &&
+                     warm.cached->unit_had_skipped_bodies[cgu.unit])) {
                     throw SummaryStale{};
                 }
             }
@@ -3630,10 +3234,10 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         // the interface-surface memo when the cache keys computed it (else computed on the pool).
         const size_t unit_count = program.units.size();
         std::vector<std::string> source_fingerprints(unit_count);
-        if (used_warm_program && warm_entry &&
-            warm_entry->source_fingerprints.size() == unit_count) {
-            source_fingerprints = warm_entry->source_fingerprints;
-            for (const size_t u : warm_dirty_units) {
+        if (warm.reused && warm.cached &&
+            warm.cached->source_fingerprints.size() == unit_count) {
+            source_fingerprints = warm.cached->source_fingerprints;
+            for (const size_t u : warm.dirty_units) {
                 if (u < unit_count) {
                     source_fingerprints[u] = fingerprint(program.units[u]->source->text);
                 }
@@ -3824,7 +3428,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         }
         // P2 b4: this build's summaries (every unit no plain body tainted), beside the input
         // manifest's slot; unchanged bytes are left alone.
-        if (summaries && !used_warm_program) {
+        if (summaries && !warm.reused) {
             timings.measure("summary_write", [&] {
                 check_cache_links(file_request.cache_root, request_slot);
                 // a4b: what this build's O2 CGUs copied (built or recorded) stays checked.
@@ -3927,10 +3531,10 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 record.files.reserve(program.units.size());
                 // P2 b1: the source digests on the pool (-j), recorded in unit order.
                 std::vector<Digest> source_digests(unit_count);
-                if (used_warm_program && warm_entry && warm_entry->secret == secret &&
-                    warm_entry->source_digests.size() == unit_count) {
-                    source_digests = warm_entry->source_digests;
-                    for (const size_t u : warm_dirty_units) {
+                if (warm.reused && warm.cached && warm.cached->secret == secret &&
+                    warm.cached->source_digests.size() == unit_count) {
+                    source_digests = warm.cached->source_digests;
+                    for (const size_t u : warm.dirty_units) {
                         if (u < unit_count) {
                             source_digests[u] =
                                 product_digest(secret, program.units[u]->source->text);
@@ -4030,13 +3634,13 @@ int crux::FileSession::Execute(FileAttempt attempt) {
             }
             return false;
         };
-        if (warm_program_eligible && !warm_program_key.empty() && program.units.size() > 1 &&
+        if (warm.eligible && !warm.key.empty() && program.units.size() > 1 &&
             program.phases_complete && program.borrows_checked && !program_has_async()) {
             bool can_store = true;
             auto warm_store =
-                warm_entry ? std::move(warm_entry) : std::make_unique<WarmProgramEntry>();
-            warm_store->context_key = warm_program_key;
-            if (!used_warm_program) {
+                warm.cached ? std::move(warm.cached) : std::make_unique<WarmProgramEntry>();
+            warm_store->context_key = warm.key;
+            if (!warm.reused) {
                 can_store = daemon_capture_warm_non_root_stamps(program, source_size_limit(),
                                                                 warm_store->non_root_stamps);
                 if (can_store) {
@@ -4079,13 +3683,13 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     } else {
                         warm_store->cached_body_summaries.reset();
                     }
-                    capture_unit_warnings(program, source, warm_store->unit_warnings,
+                    CaptureUnitWarnings(program, source, warm_store->unit_warnings,
                                           warm_store->extra_non_root_warnings);
                 }
             } else {
                 // Phase 7A: Refresh stamps and per-unit cached hashes for every dirty unit so the
                 // next warm hit sees the updated state with zero stale entries.
-                for (const size_t u : warm_dirty_units) {
+                for (const size_t u : warm.dirty_units) {
                     if (u >= 1 && u - 1 < warm_store->non_root_stamps.size()) {
                         if (!daemon_capture_single_warm_stamp(*program.units[u],
                                                               source_size_limit(),
@@ -4094,7 +3698,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                             break;
                         }
                         if (u < warm_store->unit_had_skipped_bodies.size() &&
-                            !unit_has_skipped_body(*program.units[u])) {
+                            !UnitHasSkippedBody(*program.units[u])) {
                             warm_store->unit_had_skipped_bodies[u] = 0;
                         }
                     }
@@ -4111,7 +3715,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                         warm_store->source_digests[u] = saved_source_digests[u];
                     }
                 }
-                if (can_store && warm_root_dirty && !warm_store->interface_surface_hashes.empty()) {
+                if (can_store && warm.root_dirty && !warm_store->interface_surface_hashes.empty()) {
                     if (program.interface_surfaces && !program.interface_surfaces->hashes.empty()) {
                         warm_store->interface_surface_hashes[0] =
                             program.interface_surfaces->hashes[0];
