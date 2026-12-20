@@ -12,7 +12,7 @@ auto main() -> int
     for (const auto k_Value : k_Valid)
     {
         const auto k_Text = std::to_string(k_Value);
-        if (crux::parse_count(k_Text) != k_Value || crux::parse_count("000" + k_Text) != k_Value)
+        if (Agni::ParseCount(k_Text) != k_Value || Agni::ParseCount("000" + k_Text) != k_Value)
         {
             return 1;
         }
@@ -21,7 +21,7 @@ auto main() -> int
     auto overflow = std::to_string(k_Limit);
     // SIZE_MAX is a power of two minus one and its final digit is never nine.
     ++overflow.back();
-    if (crux::parse_count(overflow) || crux::parse_count(std::to_string(k_Limit) + "0"))
+    if (Agni::ParseCount(overflow) || Agni::ParseCount(std::to_string(k_Limit) + "0"))
     {
         return 2;
     }
@@ -30,7 +30,7 @@ auto main() -> int
         "", "+1", "-1", " 1", "1 ", "1_0", "1.0", "99x", std::string{"1\0", 2}, "\xFF"};
     for (const auto& text : k_Invalid)
     {
-        if (crux::parse_count(text))
+        if (Agni::ParseCount(text))
         {
             return 3;
         }

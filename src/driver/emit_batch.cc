@@ -179,7 +179,7 @@ void EmissionBatch::Run(FileSession& session,
                    [](const Cgu& unit) { return unit.entry; }) -
       cgus.cgus.begin());
   if (const auto chosen = EnvironmentValue("AGNI_INTERNAL_IR_FAULT_CGU")) {
-    if (const auto index = parse_count(*chosen)) {
+    if (const auto index = Agni::ParseCount(*chosen)) {
       crash_cgu = fatal_cgu = *index;
     }
   }

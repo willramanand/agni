@@ -361,7 +361,7 @@ fs::path StageBundle(const fs::path& root, const fs::path& bundle_dir,
     const std::string fname = it->path().filename().string();
     if (fname.size() > 6 && fname[0] == 'p' && fname.ends_with(".agni")) {
       const std::string num_str = fname.substr(1, fname.size() - 6);
-      if (const auto parsed = crux::parse_count(num_str);
+      if (const auto parsed = Agni::ParseCount(num_str);
           parsed && *parsed >= bundle_entries.size()) {
         std::error_code rm_ec;
         fs::remove(it->path(), rm_ec);

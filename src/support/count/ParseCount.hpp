@@ -2,12 +2,13 @@
 
 #include <cstddef>
 #include <optional>
-#include <string>
+#include <string_view>
 
-namespace crux {
+namespace Agni {
 
 // Decimal count without sign or separators; nullopt when malformed or above
 // SIZE_MAX.
-std::optional<size_t> parse_count(const std::string& text);
+[[nodiscard]]
+auto ParseCount(std::string_view text) noexcept -> std::optional<std::size_t>;
 
-}  // namespace crux
+}  // namespace Agni

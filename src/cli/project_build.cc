@@ -389,9 +389,9 @@ std::optional<InProcessHit> BuildPlan::CheckCachedBuild(
     request.dev_shared_deps = effective_dev_shared_deps;
     const auto& jobs = options.build.jobs;
     const auto& borrow_scale = options.build.borrow_scale;
-    request.jobs = jobs.empty() ? 0 : crux::parse_count(jobs).value_or(0);
+    request.jobs = jobs.empty() ? 0 : Agni::ParseCount(jobs).value_or(0);
     if (!borrow_scale.empty()) {
-      const auto scale = crux::parse_count(borrow_scale);
+      const auto scale = Agni::ParseCount(borrow_scale);
       if (!scale) {
         return std::nullopt;
       }

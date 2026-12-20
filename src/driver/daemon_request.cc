@@ -103,15 +103,15 @@ int RunDaemonServer(int argc, char** argv, const FileExporter& exporter) {
   for (int i = 2; i < argc; ++i) {
     const std::string_view arg(argv[i]);
     if (arg.starts_with("--idle-timeout=")) {
-      if (const auto v = parse_count(std::string(arg.substr(15)))) {
+      if (const auto v = Agni::ParseCount(arg.substr(15))) {
         idle_override = *v;
       }
     } else if (arg.starts_with("--max-rss-mib=")) {
-      if (const auto v = parse_count(std::string(arg.substr(14)))) {
+      if (const auto v = Agni::ParseCount(arg.substr(14))) {
         max_rss_override = *v;
       }
     } else if (arg.starts_with("--pool-slot=")) {
-      if (const auto v = parse_count(std::string(arg.substr(12)));
+      if (const auto v = Agni::ParseCount(arg.substr(12));
           v && *v < daemon_max_pool_workers) {
         pool_slot = static_cast<uint32_t>(*v);
       }

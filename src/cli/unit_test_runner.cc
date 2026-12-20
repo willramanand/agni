@@ -304,7 +304,7 @@ int RunUnitTests(ProjectReport& report, const ProjectBuild& build,
             const bool begin = line.starts_with("crux-test-begin ");
             if (begin || line.starts_with("crux-test-end ")) {
               const auto digits = line.substr(begin ? 16 : 14);
-              const auto index = crux::parse_count(std::string(digits));
+              const auto index = Agni::ParseCount(digits);
               if (index && *index < all.size()) {
                 (begin ? began : ended)[*index] = Clock::now();
                 std::lock_guard<std::mutex> lock(io_mu);

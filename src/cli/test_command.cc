@@ -110,9 +110,9 @@ int RunTestCommand(ProjectReport& report, const ProjectBuild& project_build,
   const auto& options = project_build.options;
   const auto& root = project_build.root;
   const size_t test_workers =
-      !options.test.jobs.empty() ? *crux::parse_count(options.test.jobs)
+      !options.test.jobs.empty() ? *Agni::ParseCount(options.test.jobs)
                                  : (!options.build.jobs.empty()
-                                        ? *crux::parse_count(options.build.jobs)
+                                        ? *Agni::ParseCount(options.build.jobs)
                                         : 0);
   if (test_workers > 0) {
     crux::SetFrontendJobs(test_workers);

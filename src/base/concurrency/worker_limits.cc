@@ -40,7 +40,7 @@ namespace {
 std::atomic<size_t> frontend_jobs{0};
 std::optional<size_t> EnvJobsOverride() {
   if (const auto forced = AgniEnv("JOBS")) {
-    if (const auto parsed = parse_count(*forced); parsed && *parsed > 0) {
+    if (const auto parsed = Agni::ParseCount(*forced); parsed && *parsed > 0) {
       return *parsed;
     }
   }
@@ -123,11 +123,11 @@ size_t ComputePhysicalCpus() {
         val.remove_prefix(1);
       }
       if (key == "physical id") {
-        if (const auto n = parse_count(std::string(val))) {
+        if (const auto n = Agni::ParseCount(val)) {
           phys_id = static_cast<int>(*n);
         }
       } else if (key == "core id") {
-        if (const auto n = parse_count(std::string(val))) {
+        if (const auto n = Agni::ParseCount(val)) {
           core_id = static_cast<int>(*n);
         }
       }
@@ -206,7 +206,7 @@ void SetFrontendJobs(size_t jobs) { frontend_jobs.store(jobs); }
 size_t FrontendWorkers(size_t count) {
   size_t jobs = frontend_jobs.load();
   if (const auto forced = AgniEnv("FRONTEND_THREADS")) {
-    if (const auto parsed = parse_count(*forced); parsed && *parsed > 0) {
+    if (const auto parsed = Agni::ParseCount(*forced); parsed && *parsed > 0) {
       jobs = *parsed;
     }
   }

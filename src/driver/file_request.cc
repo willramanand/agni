@@ -386,7 +386,7 @@ bool FileRequest::ParsePathOption(const Argument& option, Source& source) {
 bool FileRequest::ParseLimitOption(const Argument& option, Source& source) {
   const auto& arg = option.spelling;
   if (arg == "--error-limit") {
-    const auto limit = parse_count(option.Value(source));
+    const auto limit = Agni::ParseCount(option.Value(source));
     if (!limit) {
       source.fail("E0005",
                   "--error-limit takes a decimal count (0 = unlimited)",
@@ -394,7 +394,7 @@ bool FileRequest::ParseLimitOption(const Argument& option, Source& source) {
     }
     set_error_limit(*limit);
   } else if (arg == "--borrow-work-scale") {
-    const auto scale = parse_count(option.Value(source));
+    const auto scale = Agni::ParseCount(option.Value(source));
     if (!scale) {
       source.fail(
           "E0005",
@@ -403,7 +403,7 @@ bool FileRequest::ParseLimitOption(const Argument& option, Source& source) {
     }
     set_borrow_work_scale(*scale);
   } else if (arg == "-j") {
-    const auto count = parse_count(option.Value(source));
+    const auto count = Agni::ParseCount(option.Value(source));
     if (!count || *count == 0) {
       source.fail("E0005", "-j takes a positive decimal thread count", {0, 0});
     }

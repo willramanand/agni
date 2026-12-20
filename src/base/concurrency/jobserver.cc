@@ -45,7 +45,7 @@ bool JobserverDisabled() {
 
 size_t MaxGlobalJobs(bool& custom) {
   if (const auto env = AgniEnv("MAX_GLOBAL_JOBS"); env && !env->empty()) {
-    if (const auto parsed = parse_count(*env); parsed && *parsed > 0) {
+    if (const auto parsed = Agni::ParseCount(*env); parsed && *parsed > 0) {
       custom = true;
       return std::clamp<size_t>(*parsed, 1, 1024);
     }

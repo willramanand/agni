@@ -200,7 +200,7 @@ ProjectOptions::ProjectOptions(const ProjectRequest& invocation,
       build.target = value();
     } else if (arg == "--error-limit") {
       build.error_limit = value();
-      if (!crux::parse_count(build.error_limit)) {
+      if (!Agni::ParseCount(build.error_limit)) {
         throw project::Error(
             "PKG0001", "--error-limit takes a decimal count (0 = unlimited)");
       }
@@ -224,21 +224,21 @@ ProjectOptions::ProjectOptions(const ProjectRequest& invocation,
       build.verify_incremental = true;
     } else if (arg == "--borrow-work-scale") {
       build.borrow_scale = value();
-      if (!crux::parse_count(build.borrow_scale)) {
+      if (!Agni::ParseCount(build.borrow_scale)) {
         throw project::Error(
             "PKG0001",
             "--borrow-work-scale takes a decimal multiplier (0 = unlimited)");
       }
     } else if (arg == "-j") {
       build.jobs = value();
-      const auto count = crux::parse_count(build.jobs);
+      const auto count = Agni::ParseCount(build.jobs);
       if (!count || *count == 0) {
         throw project::Error("PKG0001",
                              "-j takes a positive decimal thread count");
       }
     } else if (arg == "--test-jobs" || arg.starts_with("--test-jobs=")) {
       test.jobs = arg == "--test-jobs" ? value() : arg.substr(12);
-      const auto count = crux::parse_count(test.jobs);
+      const auto count = Agni::ParseCount(test.jobs);
       if (!count || *count == 0) {
         throw project::Error(
             "PKG0001", "--test-jobs takes a positive decimal thread count");

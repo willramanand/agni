@@ -89,14 +89,14 @@ int RunDaemonCommand(int argc, const char* const* argv) {
     for (int i = 3; i < argc; ++i) {
       const std::string_view arg(argv[i]);
       if (arg.starts_with("--idle-timeout=")) {
-        idle_secs = crux::parse_count(std::string(arg.substr(15)));
+        idle_secs = Agni::ParseCount(arg.substr(15));
         if (!idle_secs) {
           std::cerr << crux::tool_name
                     << ": error: --idle-timeout takes a positive integer\n";
           return 1;
         }
       } else if (arg.starts_with("--max-rss-mib=")) {
-        max_rss_mib = crux::parse_count(std::string(arg.substr(14)));
+        max_rss_mib = Agni::ParseCount(arg.substr(14));
         if (!max_rss_mib) {
           std::cerr << crux::tool_name
                     << ": error: --max-rss-mib takes a positive integer\n";
