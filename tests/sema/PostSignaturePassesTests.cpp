@@ -1,21 +1,32 @@
+#include "sema/passes/DeferredAssertions.hpp"
 #include "sema/passes/DistinctTypes.hpp"
 #include "sema/passes/MarkerOverrides.hpp"
 #include "sema/passes/PackedFields.hpp"
+#include "sema/passes/TraitValidation.hpp"
 
 #include <exception>
 #include <iostream>
 #include <memory>
+#include <span>
 #include <string>
+#include <vector>
 
 #include "checked_module.h"
+#include "language/capabilities.h"
 #include "model/annotation.h"
+#include "model/ast.h"
+#include "model/body_checks.h"
 #include "model/declarations.h"
 #include "model/function.h"
 #include "model/module.h"
+#include "model/program.h"
+#include "model/storage_layout.h"
 #include "model/traits.h"
 #include "model/type.h"
 #include "model/unit.h"
+#include "sema/body/worker_outcome.h"
 #include "sema/passes/declaration_recovery.h"
+#include "sema/passes/units.h"
 #include "source/source_file.h"
 #include "source/span.h"
 
@@ -290,6 +301,113 @@ void CheckDistinctAndEnumValidation()
             "unbacked enum discriminants were not populated sequentially");
     Require(cEnumRangeCalls == 1 && backedEnumRangeCalls == 1, "expected range callbacks only for valid declarations");
 }
+
+void CheckTraitValidationOrchestration()
+{
+    auto unit = testing::ParseModule("", "trait_validation_test", false);
+    Structure validStruct;
+    validStruct.name = "Point";
+    validStruct.type = Type{"Point"};
+    validStruct.type.traits = std::make_shared<TypeTraits>();
+    validStruct.fields.push_back({"x", Type{"i32"}, {1, 2}});
+
+    Structure badPacked;
+    badPacked.name = "BadPacked";
+    badPacked.type = Type{"BadPacked"};
+    badPacked.type.traits = std::make_shared<TypeTraits>();
+    badPacked.annotations.push_back(MakePackedAnnotation());
+    badPacked.fields.push_back({"owned", MakeCleanupType("Owned"), {15, 20}});
+
+    Enumeration unbacked;
+    unbacked.name = "Tag";
+    unbacked.type = Type{"Tag"};
+    unbacked.type.traits = std::make_shared<TypeTraits>();
+    unbacked.variants.push_back({"A", {21, 22}, {}});
+    unbacked.variants.push_back({"B", {23, 24}, {}});
+
+    Enumeration backed;
+    backed.name = "Code";
+    backed.type = Type{"Code"};
+    backed.type.traits = std::make_shared<TypeTraits>();
+    backed.repr_type = Type{"u8"};
+
+    unit->module.structures.push_back(std::move(validStruct));
+    unit->module.structures.push_back(std::move(badPacked));
+    unit->module.enumerations.push_back(std::move(unbacked));
+    unit->module.enumerations.push_back(std::move(backed));
+
+    Program program;
+    program.units.push_back(std::move(unit));
+    program.nominal_layouts = std::make_unique<StringUnorderedMap<StorageLayout>>();
+    const PhaseUnits units(program, CheckScope::kFull);
+    DeclarationRecovery recovery;
+
+    std::size_t backedCalls = 0;
+    CheckTraits(program, units, recovery, false,
+                [&](std::size_t unitIndex)
+                {
+                    Require(unitIndex == 0, "unexpected unit index passed to range callback provider");
+                    DistinctTypeRangeChecks checks;
+                    checks.backedEnumRanges = [&](Enumeration& e)
+                    {
+                        Require(e.name == "Code", "unexpected backed enum passed to range callback");
+                        ++backedCalls;
+                    };
+                    return checks;
+                });
+
+    Require(program.traits_final, "CheckTraits did not mark traits_final");
+    Require(program.strict_capability_promises == kStrictCapabilityPromises,
+            "CheckTraits did not propagate strict_capability_promises");
+    Require(backedCalls == 1, "CheckTraits did not invoke backed enum range callback");
+    const auto& diags = program.units[0]->source->diagnostics;
+    Require(diags.size() == 1 && diags[0].code == "E0833" && diags[0].span.start == 15,
+            "CheckTraits did not report packed cleanup field diagnostic");
+    const auto& variants = program.units[0]->module.enumerations[0].variants;
+    Require(variants[0].has_discriminant && variants[0].discriminant_value == 0 && variants[1].has_discriminant &&
+                variants[1].discriminant_value == 1,
+            "CheckTraits did not populate sequential discriminants for unbacked enum");
+}
+
+void CheckDeferredStaticAssertParity()
+{
+    auto program = testing::CheckModule("fn entry(){} fn inner<T>(){}");
+    auto& unit = *program.units.front();
+    auto& entry = unit.module.functions.at(0);
+    auto& inner = unit.module.functions.at(1);
+
+    auto falseCond = std::make_shared<Expr>();
+    falseCond->kind = Expr::Boolean;
+    falseCond->text = "false";
+
+    const ProgramStaticAssertReq assertReq{&inner, falseCond.get(), "boom", "test", falseCond};
+    const ProgramGenericCallEdge edge{&entry, &inner, {Type{"u32"}}};
+    const std::vector<ProgramStaticAssertReq> assertReqs{assertReq};
+    const std::vector<ProgramGenericCallEdge> edges{edge};
+    const std::vector<ConcreteGenericCall> calls{{&entry, {}, &unit, {7, 9}}};
+
+    const std::vector<DeferredUnitChecks> unitChecks{{&unit, {}, edges, assertReqs, {}, calls}};
+    const PhaseUnits snapshotUnits(program, CheckScope::kDependencySnapshot);
+    CheckDeferredBodyObligations(program, snapshotUnits, {}, unitChecks);
+
+    Require(program.non_root_body_checks != nullptr, "snapshot check did not retain non-root body checks");
+    Require(program.non_root_body_checks->static_assert_reqs.size() == 1,
+            "snapshot check did not save static_assert requirement");
+    const auto& fullDiags = unit.source->diagnostics;
+    Require(fullDiags.size() == 1 && fullDiags[0].code == "E0835" && fullDiags[0].span.start == 7 &&
+                fullDiags[0].message == "in call to 'entry' (through 'inner'): static_assert failed: boom",
+            "full deferred static_assert diagnostic mismatch");
+
+    const auto fullMsg = fullDiags[0].message;
+    unit.source->diagnostics.clear();
+    const std::vector<std::span<const ConcreteGenericCall>> dirtyCallLists{calls};
+    CheckDirtyDeferredObligations(program, dirtyCallLists);
+
+    const auto& dirtyDiags = unit.source->diagnostics;
+    Require(dirtyDiags.size() == 1 && dirtyDiags[0].code == "E0835" && dirtyDiags[0].span.start == 7 &&
+                dirtyDiags[0].message == fullMsg,
+            "dirty deferred static_assert diagnostic did not match full check");
+}
 } // namespace
 } // namespace crux
 
@@ -300,6 +418,8 @@ auto main() -> int
         crux::CheckPackedFieldRejection();
         crux::CheckMarkerOverrideRejection();
         crux::CheckDistinctAndEnumValidation();
+        crux::CheckTraitValidationOrchestration();
+        crux::CheckDeferredStaticAssertParity();
     }
     catch (const std::exception& error)
     {
