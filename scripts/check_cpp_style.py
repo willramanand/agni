@@ -215,13 +215,18 @@ def check(args, report):
             and args.config != tools.cache.get("CMAKE_BUILD_TYPE")):
         raise RuntimeError(f"configuration {args.config} does not match {build}")
     report.update(version=tools.version, checks=sorted(CHECKS))
+    import check_host_standard
+
+    host_modules = tuple(ROOT / module for module in check_host_standard.MODULES)
     files = []
     for name in PILOTS:
         directory = ROOT / name
         # Do not filter by an allowlist of valid C++ suffixes before checking
         # paths. Otherwise a new .c++ or .h++ could bypass the entire pilot.
+        # Hand off subtrees owned by the Agni 1.1 host-standard profile.
         group = sorted(path for path in directory.rglob("*") if path.is_file()
                        and path != directory / ".clang-format"
+                       and not any(path.is_relative_to(module) for module in host_modules)
                        and path.suffix not in {".md", ".inc", ".def", ".in"})
         if not group:
             raise RuntimeError(f"no migrated C++ files in {directory}")

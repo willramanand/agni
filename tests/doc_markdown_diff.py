@@ -161,7 +161,7 @@ def repr_cases() -> list[dict]:
 
     Built by hand from Python's repr(), not by the Converter: its link regex treats Unicode
     spaces as spaces (D322), so it never reaches the message for some of these targets."""
-    table = (ROOT / "src" / "doc" / "nonprintable.inc").read_text(encoding="utf-8")
+    table = (ROOT / "src" / "doc" / "markdown" / "NonPrintable.inc").read_text(encoding="utf-8")
     version = table.splitlines()[1].split()[2].rstrip(":")
     if version != unicodedata.unidata_version:
         print("NOTE repr cases skipped: table Unicode %s, this Python %s (rerun "
