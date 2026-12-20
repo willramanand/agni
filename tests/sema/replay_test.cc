@@ -25,7 +25,7 @@ Program Fresh(BodySummaries& summaries) {
   Program program;
   program.units.push_back(testing::ParseModule(kBody, "test", false));
   program.order = {0};
-  summaries.begin(program);
+  summaries.Begin(program);
   program.body_summaries = &summaries;
   return program;
 }
@@ -47,7 +47,7 @@ UnitSummary Record() {
 void Replay(const UnitSummary& entry, bool expect_stale) {
   BodySummaries summaries;
   summaries.loaded.units.push_back(entry);
-  summaries.index();
+  summaries.Index();
   auto program = Fresh(summaries);
   bool stale = false;
   try {

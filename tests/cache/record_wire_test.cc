@@ -120,10 +120,10 @@ void CheckFormats() {
   crux::SummaryFile summaries;
   summaries.units.emplace_back();
   CheckRecord(
-      "summaries", crux::format_summaries(key, summaries),
+      "summaries", crux::FormatSummaries(key, summaries),
       "65cb970c6d07c6a956ce6c82767a51402019408be30dbb6e53387372fa3995da",
       [&](std::string_view data) {
-        return crux::parse_summaries(key, data, data.size());
+        return crux::ParseSummaries(key, data, data.size());
       });
 
   // Captured before moving the shared stdlib cache at 8a0f610d1.

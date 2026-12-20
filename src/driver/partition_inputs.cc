@@ -107,7 +107,7 @@ void VerifyUnitInputs(PartitionInputs& inputs, const FileRequest& file_request,
                                            : DefaultWorkers(units),
                                        &timings.counters.bytes_hashed);
       for (std::size_t u = 0; u < units; ++u) {
-        if (summaries->skips(u) &&
+        if (summaries->Skips(u) &&
             std::string_view(unit_inputs[u]) !=
                 std::string_view(reinterpret_cast<const char*>(
                                      summaries->used[u]->input.data()),
@@ -137,7 +137,7 @@ void LoadReachability(PartitionInputs& inputs, const FileRequest& file_request,
       summary_reach = std::move(*cached_reach);
     } else {
       summary_reach = ReadSummaryReach(summaries->secret, summary_reach_file,
-                                       summary_size_bound(total_source_bytes));
+                                       SummarySizeBound(total_source_bytes));
       if (summary_reach) {
         DaemonStoreSummaryReach(summary_reach_file, summaries->secret,
                                 *summary_reach);
@@ -179,7 +179,7 @@ void LoadReachability(PartitionInputs& inputs, const FileRequest& file_request,
     }
     if (summary_reach) {
       for (std::size_t u = 0; u < program.units.size(); ++u) {
-        if (!summaries->skips(u) || u >= summaries->predict.size() ||
+        if (!summaries->Skips(u) || u >= summaries->predict.size() ||
             !summaries->used[u]) {
           continue;
         }

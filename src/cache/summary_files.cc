@@ -14,25 +14,25 @@
 
 namespace crux {
 
-SummaryFile read_summaries_checked(const Digest& secret,
-                                   const std::filesystem::path& file,
-                                   const std::filesystem::path& size_file) {
-  auto read = read_summaries(secret, file, size_file);
+SummaryFile ReadSummariesChecked(const Digest& secret,
+                                 const std::filesystem::path& file,
+                                 const std::filesystem::path& size_file) {
+  auto read = ReadSummaries(secret, file, size_file);
   if (!read) {
     throw SummaryStale{};
   }
   return *read;
 }
 
-std::optional<SummaryFile> read_summaries(
+std::optional<SummaryFile> ReadSummaries(
     const Digest& secret, const std::filesystem::path& file,
     const std::filesystem::path& size_file) {
   try {
-    const auto sized = ReadBounded(size_file, summary_size_file_bound);
+    const auto sized = ReadBounded(size_file, kSummarySizeFileBound);
     if (sized.status != BoundedRead::kOk) {
       return std::nullopt;
     }
-    const auto size = parse_summary_size(secret, sized.text);
+    const auto size = ParseSummarySize(secret, sized.text);
     if (!size || *size > std::numeric_limits<size_t>::max()) {
       return std::nullopt;
     }
@@ -41,7 +41,7 @@ std::optional<SummaryFile> read_summaries(
     if (read.status != BoundedRead::kOk || read.text.size() != bound) {
       return std::nullopt;
     }
-    return parse_summaries(secret, read.text, bound);
+    return ParseSummaries(secret, read.text, bound);
   } catch (const std::exception&) {
     return std::nullopt;
   }

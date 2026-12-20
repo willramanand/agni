@@ -71,7 +71,7 @@ void CaptureBuildData(WarmProgramEntry& entry, const Program& program,
                       WarmBuildData& data) {
   if (data.summaries) {
     for (std::size_t i = 0; i < program.units.size(); ++i) {
-      entry.unit_had_skipped_bodies[i] = data.summaries->skips(i) ? 1 : 0;
+      entry.unit_had_skipped_bodies[i] = data.summaries->Skips(i) ? 1 : 0;
     }
   }
   entry.secret = data.secret;

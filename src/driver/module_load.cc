@@ -118,7 +118,7 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& file_plan,
       }
       if (std_hydrate_failed || pkg_hydrate_failed) {
         if (summaries) {
-          summaries->clear_source_keys();
+          summaries->ClearSourceKeys();
         }
         if (std_hydrate_failed) {
           snapshots.std_snapshot.reset();
@@ -160,7 +160,7 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& file_plan,
       }
     }
     if (summaries) {
-      summaries->begin(program);
+      summaries->Begin(program);
       program.body_summaries = summaries;
     }
     session.checks[session.active] = syntax_failed ? "failed" : "passed";
@@ -182,7 +182,7 @@ void ModuleLoad::ReloadFromSource(FileSession& session,
   snapshots.std_snapshot.reset();
   snapshots.active_pkg_snapshots.clear();
   if (summaries) {
-    summaries->clear_source_keys();
+    summaries->ClearSourceKeys();
   }
   auto fresh_tokens = Lex(source);
   auto fresh_root = Parse(source, fresh_tokens);
@@ -194,7 +194,7 @@ void ModuleLoad::ReloadFromSource(FileSession& session,
         file_plan.build, summaries, nullptr, decl_only_std);
   });
   if (summaries) {
-    summaries->begin(program);
+    summaries->Begin(program);
     program.body_summaries = summaries;
   }
   program.library_build = file_plan.library;

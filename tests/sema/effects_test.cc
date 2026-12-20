@@ -25,7 +25,7 @@ void CheckEffects(std::string_view body,
   program.order = {0};
   summaries.trace = true;
   summaries.read = false;
-  summaries.begin(program);
+  summaries.Begin(program);
   program.body_summaries = &summaries;
   bool stopped = false;
   try {

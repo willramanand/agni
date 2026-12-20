@@ -10,10 +10,10 @@
 namespace crux {
 
 // Throws SummaryStale if either file is missing or invalid.
-SummaryFile read_summaries_checked(const Digest& secret,
-                                   const std::filesystem::path& file,
-                                   const std::filesystem::path& size_file);
-std::optional<SummaryFile> read_summaries(
+SummaryFile ReadSummariesChecked(const Digest& secret,
+                                 const std::filesystem::path& file,
+                                 const std::filesystem::path& size_file);
+std::optional<SummaryFile> ReadSummaries(
     const Digest& secret, const std::filesystem::path& file,
     const std::filesystem::path& size_file);
 

@@ -136,7 +136,7 @@ Digest unit_effect_multiset_digest(const Program& program, size_t index,
   };
 
   const bool skipped =
-      program.body_summaries && program.body_summaries->skips(index);
+      program.body_summaries && program.body_summaries->Skips(index);
   const bool use_summary_fx =
       program.body_summaries && !unit.shipped_std && !unit.snapshot_hydrated &&
       (skipped || index < program.body_summaries->recorded.size());
@@ -180,7 +180,7 @@ Digest unit_effect_multiset_digest(const Program& program, size_t index,
     if (f.summary_skipped || !f.body) {
       return;
     }
-    if (use_summary_fx && summary_plain_function(f)) {
+    if (use_summary_fx && SummaryPlainFunction(f)) {
       items.push_back("sr:" + f.link_name);
       std::vector<std::string> callees;
       std::vector<std::string> nominals;

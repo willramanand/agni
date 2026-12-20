@@ -1072,38 +1072,38 @@ std::string signed_summary_v5(const Digest& secret, const std::string& body) {
 
 // P2 b4 slice 2: the size sidecar bounds the pre-load read; it is MAC'd like the file.
 void summary_size_format(const Digest& secret, const fs::path& directory) {
-    const auto text = format_summary_size(secret, 12345);
-    require(parse_summary_size(secret, text) == uint64_t{12345}, "size round trip");
-    require(!parse_summary_size(test_key(77), text), "foreign secret's size refused");
+    const auto text = FormatSummarySize(secret, 12345);
+    require(ParseSummarySize(secret, text) == uint64_t{12345}, "size round trip");
+    require(!ParseSummarySize(test_key(77), text), "foreign secret's size refused");
     for (size_t at = 0; at < text.size(); ++at) {
         auto damaged = text;
         damaged[at] = static_cast<char>(damaged[at] ^ 0x01);
-        require(!parse_summary_size(secret, damaged), "forged size byte " + std::to_string(at));
+        require(!ParseSummarySize(secret, damaged), "forged size byte " + std::to_string(at));
     }
     for (size_t keep = 0; keep < text.size(); ++keep) {
-        require(!parse_summary_size(secret, text.substr(0, keep)),
+        require(!ParseSummarySize(secret, text.substr(0, keep)),
                 "size truncated to " + std::to_string(keep));
     }
-    require(!parse_summary_size(secret, format_summary_size(secret, 0) + "x"), "trailing byte");
+    require(!ParseSummarySize(secret, FormatSummarySize(secret, 0) + "x"), "trailing byte");
     // The file read must be exactly the recorded size (a grown or shrunk file is refused).
     fs::remove_all(directory);
     fs::create_directories(directory);
     SummaryFile one;
     one.units.push_back({test_key(1), test_key(2), test_key(3), {}, {}, {}, {}, {}});
-    const auto body = format_summaries(secret, one);
+    const auto body = FormatSummaries(secret, one);
     const auto write = [&](const fs::path& path, const std::string& bytes) {
         std::ofstream(path, std::ios::binary) << bytes;
     };
     write(directory / "s", body);
-    write(directory / "s.size", format_summary_size(secret, body.size()));
-    require(read_summaries(secret, directory / "s", directory / "s.size").has_value(),
+    write(directory / "s.size", FormatSummarySize(secret, body.size()));
+    require(ReadSummaries(secret, directory / "s", directory / "s.size").has_value(),
             "sized read");
-    write(directory / "s.size", format_summary_size(secret, body.size() - 1));
-    require(!read_summaries(secret, directory / "s", directory / "s.size"), "file over size");
-    write(directory / "s.size", format_summary_size(secret, body.size() + 1));
-    require(!read_summaries(secret, directory / "s", directory / "s.size"), "file under size");
+    write(directory / "s.size", FormatSummarySize(secret, body.size() - 1));
+    require(!ReadSummaries(secret, directory / "s", directory / "s.size"), "file over size");
+    write(directory / "s.size", FormatSummarySize(secret, body.size() + 1));
+    require(!ReadSummaries(secret, directory / "s", directory / "s.size"), "file under size");
     fs::remove(directory / "s.size");
-    require(!read_summaries(secret, directory / "s", directory / "s.size"), "no sidecar");
+    require(!ReadSummaries(secret, directory / "s", directory / "s.size"), "no sidecar");
     fs::remove_all(directory);
 }
 
@@ -1117,8 +1117,8 @@ void summary_format(const Digest& secret) {
         {test_key(1), test_key(2), test_key(8), {{0, "a", {}}, lazy}, {}, {}, {}, {}});
     written.units.push_back(
         {test_key(3), test_key(4), test_key(9), {}, {test_key(1), test_key(5)}, {}, {}, {}});
-    const auto text = format_summaries(secret, written);
-    const auto read = parse_summaries(secret, text, text.size());
+    const auto text = FormatSummaries(secret, written);
+    const auto read = ParseSummaries(secret, text, text.size());
     require(read && read->units.size() == 2 && read->units[0].predict == test_key(1) &&
                 read->units[0].input == test_key(2) && read->units[0].source == test_key(8) &&
                 read->units[0].functions.size() == 2 && read->units[0].functions[0].body_end == 0 &&
@@ -1130,24 +1130,24 @@ void summary_format(const Digest& secret) {
                 read->units[0].deps.empty() &&
                 read->units[1].deps == std::vector<Digest>{test_key(1), test_key(5)},
             "summary round trip");
-    require(!parse_summaries(test_key(77), text, text.size()), "foreign secret's summary refused");
+    require(!ParseSummaries(test_key(77), text, text.size()), "foreign secret's summary refused");
     for (size_t at = 0; at < text.size(); ++at) {
         auto damaged = text;
         damaged[at] = static_cast<char>(damaged[at] ^ 0x01);
-        require(!parse_summaries(secret, damaged, text.size()),
+        require(!ParseSummaries(secret, damaged, text.size()),
                 "forged byte " + std::to_string(at));
     }
     for (size_t keep = 0; keep < text.size(); ++keep) {
-        require(!parse_summaries(secret, text.substr(0, keep), text.size()),
+        require(!ParseSummaries(secret, text.substr(0, keep), text.size()),
                 "truncated to " + std::to_string(keep));
     }
-    require(!parse_summaries(secret, text, text.size() - 1), "over the read bound");
-    require(parse_summaries(secret, signed_summary(secret, ""), 1024).has_value(),
+    require(!ParseSummaries(secret, text, text.size() - 1), "over the read bound");
+    require(ParseSummaries(secret, signed_summary(secret, ""), 1024).has_value(),
             "empty body is valid");
     // Authenticated but malformed: the grammar is strict even under a valid MAC.
     const auto p = to_hex(test_key(5)), i = to_hex(test_key(6)) + ' ' + to_hex(test_key(7));
     const auto q = to_hex(test_key(10)), j = to_hex(test_key(6)) + ' ' + to_hex(test_key(12));
-    require(parse_summaries(secret,
+    require(ParseSummaries(secret,
                             signed_summary(secret, "unit " + p + ' ' + i +
                                                        " 1\nfn 0 - 0:4294967295 1:a\nunit " + q +
                                                        ' ' + j + " 0\n"),
@@ -1173,7 +1173,7 @@ void summary_format(const Digest& secret) {
         {"span leading zero", "unit " + p + ' ' + i + " 1\nfn 0 - 01:4 1:a\n"},
         {"span no colon", "unit " + p + ' ' + i + " 1\nfn 0 - 14 1:a\n"},
         {"function count bound",
-         "unit " + p + ' ' + i + ' ' + std::to_string(summary_function_limit + 1) + "\n"},
+         "unit " + p + ' ' + i + ' ' + std::to_string(kSummaryFunctionLimit + 1) + "\n"},
         // P2 a4b: copy deps follow the unit's fn lines, strictly ascending, lower-case hex.
         {"dep before fn", "unit " + p + ' ' + i + " 1\ndep " + q + "\nfn 0 - - 1:a\n"},
         {"dep repeated", "unit " + p + ' ' + i + " 0\ndep " + q + "\ndep " + q + '\n'},
@@ -1188,14 +1188,14 @@ void summary_format(const Digest& secret) {
         {"dep missing newline", "unit " + p + ' ' + i + " 0\ndep " + p},
     };
     require(
-        parse_summaries(secret,
+        ParseSummaries(secret,
                         signed_summary(secret, "unit " + p + ' ' + i + " 1\nfn 0 - - 1:a\ndep " +
                                                    q + "\ndep " + to_hex(test_key(13)) + '\n'),
                         1 << 20)
             .has_value(),
         "copy deps after the fn lines");
     for (const auto& [name, body] : bad) {
-        require(!parse_summaries(secret, signed_summary(secret, body), 1 << 20),
+        require(!ParseSummaries(secret, signed_summary(secret, body), 1 << 20),
                 "summary grammar: " + name);
     }
     std::printf("ok summary format: %zu bytes, %zu grammar cases\n", text.size(), bad.size());
@@ -1235,10 +1235,10 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
         {SummaryEffect::kWriteInstance, "std::fmt::write", "", {"pkg::Buf"}},
     };
     written.units.push_back(u);
-    const auto text = format_summaries(secret, written);
+    const auto text = FormatSummaries(secret, written);
     require(text.starts_with("crux-summary-4\n"), "v4 header written");
 
-    const auto read = parse_summaries_checked(secret, text, text.size());
+    const auto read = ParseSummariesChecked(secret, text, text.size());
     require(read.units.size() == 1 && read.units[0].effects == u.effects, "v4 fx round trip");
 
     fs::remove_all(directory);
@@ -1246,58 +1246,58 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
     {
         std::ofstream(directory / "s4", std::ios::binary) << text;
         std::ofstream(directory / "s4.size", std::ios::binary)
-            << format_summary_size(secret, text.size());
+            << FormatSummarySize(secret, text.size());
     }
-    const auto disk_read = read_summaries_checked(secret, directory / "s4", directory / "s4.size");
+    const auto disk_read = ReadSummariesChecked(secret, directory / "s4", directory / "s4.size");
     require(disk_read.units.size() == 1 && disk_read.units[0].effects == u.effects,
             "v4 fx checked disk read");
     {
         std::ofstream(directory / "s4.size", std::ios::binary)
-            << format_summary_size(secret, text.size() - 1);
+            << FormatSummarySize(secret, text.size() - 1);
     }
     expect_stale("oversize disk read", [&] {
-        (void)read_summaries_checked(secret, directory / "s4", directory / "s4.size");
+        (void)ReadSummariesChecked(secret, directory / "s4", directory / "s4.size");
     });
     fs::remove_all(directory);
 
     // Wrong key, byte-level tamper, truncation, and read bound overflow -> SummaryStale.
     expect_stale("foreign key",
-                 [&] { (void)parse_summaries_checked(test_key(77), text, text.size()); });
+                 [&] { (void)ParseSummariesChecked(test_key(77), text, text.size()); });
     for (size_t at = 0; at < text.size(); ++at) {
         auto damaged = text;
         damaged[at] = static_cast<char>(damaged[at] ^ 0x01);
         expect_stale("tampered byte " + std::to_string(at),
-                     [&] { (void)parse_summaries_checked(secret, damaged, text.size()); });
+                     [&] { (void)ParseSummariesChecked(secret, damaged, text.size()); });
     }
     for (size_t keep = 0; keep < text.size(); ++keep) {
         expect_stale("truncated to " + std::to_string(keep), [&] {
-            (void)parse_summaries_checked(secret, text.substr(0, keep), text.size());
+            (void)ParseSummariesChecked(secret, text.substr(0, keep), text.size());
         });
     }
     expect_stale("read bound exceeded",
-                 [&] { (void)parse_summaries_checked(secret, text, text.size() - 1); });
+                 [&] { (void)ParseSummariesChecked(secret, text, text.size() - 1); });
 
     // Version compatibility: v3 & v4 read cleanly without sdep; cross-version MAC & unsupported
     // headers fail.
     const auto p = to_hex(test_key(30));
     const auto i = to_hex(test_key(31)) + ' ' + to_hex(test_key(32));
-    const auto v3_ok = parse_summaries_checked(
+    const auto v3_ok = ParseSummariesChecked(
         secret, signed_summary(secret, "unit " + p + ' ' + i + " 0\n"), 1 << 20);
     require(v3_ok.units.size() == 1 && v3_ok.units[0].effects.empty(), "v3 compat without fx");
-    const auto v4_ok = parse_summaries_checked(
+    const auto v4_ok = ParseSummariesChecked(
         secret, signed_summary_v4(secret, "unit " + p + ' ' + i + " 0\nfx tuple 0: 0: 0\n"),
         1 << 20);
     require(v4_ok.units.size() == 1 && v4_ok.units[0].effects.size() == 1 &&
                 v4_ok.units[0].surface_deps.empty(),
             "v4 compat without sdep");
     expect_stale("v3 with fx rejected", [&] {
-        (void)parse_summaries_checked(
+        (void)ParseSummariesChecked(
             secret, signed_summary(secret, "unit " + p + ' ' + i + " 0\nfx tuple 0: 0: 0\n"),
             1 << 20);
     });
     expect_stale("v4 with sdep rejected", [&] {
         const auto k = to_hex(test_key(34));
-        (void)parse_summaries_checked(
+        (void)ParseSummariesChecked(
             secret,
             signed_summary_v4(secret, "unit " + p + ' ' + i + " 0\nsdep " + k + " 1 0 " + k + ' ' +
                                           k + ' ' + k + ' ' + k + '\n'),
@@ -1307,21 +1307,21 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
         Hasher mac(secret);
         const std::string body = "unit " + p + ' ' + i + " 0\n";
         mac.update("crux-summary-mac-4\n").update(body);
-        (void)parse_summaries_checked(
+        (void)ParseSummariesChecked(
             secret, "crux-summary-3\nmac " + mac.hex_digest() + '\n' + body, 1 << 20);
     });
     expect_stale("v4 mac on v5 header", [&] {
         Hasher mac(secret);
         const std::string body = "unit " + p + ' ' + i + " 0\n";
         mac.update("crux-summary-mac-4\n").update(body);
-        (void)parse_summaries_checked(
+        (void)ParseSummariesChecked(
             secret, "crux-summary-5\nmac " + mac.hex_digest() + '\n' + body, 1 << 20);
     });
     expect_stale("unknown v6 header", [&] {
         Hasher mac(secret);
         const std::string body = "unit " + p + ' ' + i + " 0\n";
         mac.update("crux-summary-mac-5\n").update(body);
-        (void)parse_summaries_checked(
+        (void)ParseSummariesChecked(
             secret, "crux-summary-6\nmac " + mac.hex_digest() + '\n' + body, 1 << 20);
     });
 
@@ -1365,7 +1365,7 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
     };
     for (const auto& [name, body] : bad_fx) {
         expect_stale("fx grammar: " + name, [&] {
-            (void)parse_summaries_checked(secret, signed_summary_v4(secret, body), 1 << 20);
+            (void)ParseSummariesChecked(secret, signed_summary_v4(secret, body), 1 << 20);
         });
     }
 
@@ -1389,9 +1389,9 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
         partial.units.push_back(bad_kind);
         partial.units.push_back(bad_size);
         partial.units.push_back(good_unit);
-        const auto partial_bytes = format_summaries(secret, partial);
+        const auto partial_bytes = FormatSummaries(secret, partial);
         const auto partial_parsed =
-            parse_summaries_checked(secret, partial_bytes, partial_bytes.size());
+            ParseSummariesChecked(secret, partial_bytes, partial_bytes.size());
         require(partial_parsed.units.size() == 1 &&
                     partial_parsed.units[0].predict == good_unit.predict &&
                     partial_parsed.units[0].effects == good_unit.effects,
@@ -1422,28 +1422,28 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
         UnitSummary recorded;
         recorded.predict = pred;
         std::copy(udigest.begin(), udigest.end(), recorded.input.begin());
-        recorded.source = summary_source_key(secret, ctx, *prog.units[0]->source);
+        recorded.source = SummarySourceKey(secret, ctx, *prog.units[0]->source);
         recorded.effects = {{SummaryEffect::kTuple, "", "", {"i32"}}};
         bs.loaded.units.push_back(recorded);
-        bs.index();
+        bs.Index();
 
-        bs.begin(prog);
+        bs.Begin(prog);
         expect_stale("null replay_effect on non-empty effects", [&] { bs.EnterUnit(prog, 0, ParseLazyBody); });
-        require(!bs.skips(0), "null replay_effect must not mark unit skipped");
+        require(!bs.Skips(0), "null replay_effect must not mark unit skipped");
 
         bs.replay_effect = [](const RecordedEffect&) { return false; };
-        bs.begin(prog);
+        bs.Begin(prog);
         expect_stale("failing replay_effect", [&] { bs.EnterUnit(prog, 0, ParseLazyBody); });
-        require(!bs.skips(0), "failing replay_effect must not mark unit skipped");
+        require(!bs.Skips(0), "failing replay_effect must not mark unit skipped");
 
         std::vector<RecordedEffect> replayed;
         bs.replay_effect = [&](const RecordedEffect& fx) {
             replayed.push_back(fx);
             return true;
         };
-        bs.begin(prog);
+        bs.Begin(prog);
         bs.EnterUnit(prog, 0, ParseLazyBody);
-        require(bs.skips(0) && replayed == recorded.effects, "valid replay_effect skips & replays");
+        require(bs.Skips(0) && replayed == recorded.effects, "valid replay_effect skips & replays");
     }
 
     std::printf("ok summary fx format: %zu bytes, %zu tamper/grammar cases\n", text.size(),
@@ -1528,7 +1528,7 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
 
     auto make_key = [&](uint8_t mask, bool replace_bit, const SplitSurfaceHash& s) {
         std::vector<SurfaceDependency> deps{{upstream_key, mask, replace_bit, s}};
-        return compute_importer_summary_key(secret, "ctx-l4-4", imp_src, deps);
+        return ComputeImporterSummaryKey(secret, "ctx-l4-4", imp_src, deps);
     };
 
     const Digest base_k_decl = make_key(m_decl, false, base);
@@ -1606,9 +1606,9 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
         {test_key(64), static_cast<uint8_t>(m_borrow | m_inline), true, probes[2].edited},
     };
     sf.units.push_back(u);
-    const std::string s5 = format_summaries(secret, sf);
+    const std::string s5 = FormatSummaries(secret, sf);
     require(s5.starts_with("crux-summary-5\n"), "format_summaries emits v5");
-    const auto s5_parsed = parse_summaries_checked(secret, s5, s5.size());
+    const auto s5_parsed = ParseSummariesChecked(secret, s5, s5.size());
     require(s5_parsed.units.size() == 1 && s5_parsed.units[0].surface_deps == u.surface_deps,
             "sdep round trip");
 
@@ -1617,26 +1617,26 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
     {
         std::ofstream(directory / "s5", std::ios::binary) << s5;
         std::ofstream(directory / "s5.size", std::ios::binary)
-            << format_summary_size(secret, s5.size());
+            << FormatSummarySize(secret, s5.size());
     }
-    const auto s5_disk = read_summaries_checked(secret, directory / "s5", directory / "s5.size");
+    const auto s5_disk = ReadSummariesChecked(secret, directory / "s5", directory / "s5.size");
     require(s5_disk.units.size() == 1 && s5_disk.units[0].surface_deps == u.surface_deps,
             "v5 checked disk read");
     expect_stale("v5 wrong secret",
-                 [&] { (void)parse_summaries_checked(test_key(77), s5, s5.size()); });
+                 [&] { (void)ParseSummariesChecked(test_key(77), s5, s5.size()); });
     expect_stale("v5 trailing garbage",
-                 [&] { (void)parse_summaries_checked(secret, s5 + "junk\n", s5.size() + 5); });
+                 [&] { (void)ParseSummariesChecked(secret, s5 + "junk\n", s5.size() + 5); });
     expect_stale("v5 max_bytes exceeded",
-                 [&] { (void)parse_summaries_checked(secret, s5, s5.size() - 1); });
+                 [&] { (void)ParseSummariesChecked(secret, s5, s5.size() - 1); });
     for (size_t at = 0; at < s5.size(); at += std::max<size_t>(1, s5.size() / 40)) {
         auto damaged = s5;
         damaged[at] = static_cast<char>(damaged[at] ^ 0x01);
         expect_stale("v5 tamper @" + std::to_string(at),
-                     [&] { (void)parse_summaries_checked(secret, damaged, s5.size()); });
+                     [&] { (void)ParseSummariesChecked(secret, damaged, s5.size()); });
     }
     for (size_t keep = 0; keep < s5.size(); keep += std::max<size_t>(1, s5.size() / 24)) {
         expect_stale("v5 truncated @" + std::to_string(keep),
-                     [&] { (void)parse_summaries_checked(secret, s5.substr(0, keep), s5.size()); });
+                     [&] { (void)ParseSummariesChecked(secret, s5.substr(0, keep), s5.size()); });
     }
 
     const std::string p = to_hex(test_key(70));
@@ -1663,7 +1663,7 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
     };
     for (const auto& [name, body] : bad_sdep) {
         expect_stale("bad sdep: " + name, [&] {
-            (void)parse_summaries_checked(secret, signed_summary_v5(secret, body), 1 << 20);
+            (void)ParseSummariesChecked(secret, signed_summary_v5(secret, body), 1 << 20);
         });
     }
 
@@ -1673,8 +1673,8 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
         UnitSummary bad_u = u;
         bad_u.surface_deps = {{test_key(63), 0, false, base}};
         invalid_sf.units.push_back(bad_u);
-        const auto clean_bytes = format_summaries(secret, invalid_sf);
-        const auto clean_parsed = parse_summaries_checked(secret, clean_bytes, clean_bytes.size());
+        const auto clean_bytes = FormatSummaries(secret, invalid_sf);
+        const auto clean_parsed = ParseSummariesChecked(secret, clean_bytes, clean_bytes.size());
         require(clean_parsed.units.empty(), "format_summaries drops invalid sdep mask=0");
     }
 
@@ -1698,7 +1698,7 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
         UnitSummary rec;
         rec.predict = pred;
         std::copy(udigest.begin(), udigest.end(), rec.input.begin());
-        rec.source = summary_source_key(secret, ctx, *prog.units[0]->source);
+        rec.source = SummarySourceKey(secret, ctx, *prog.units[0]->source);
         rec.surface_deps = {{upstream_key, static_cast<uint8_t>(m_decl | m_layout), false, base}};
 
         auto run_take = [&](const SplitSurfaceHash& cur_surf, bool cur_rep) -> bool {
@@ -1706,8 +1706,8 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
             bs.secret = secret;
             bs.context = ctx;
             bs.loaded.units = {rec};
-            bs.index();
-            bs.begin(prog);
+            bs.Index();
+            bs.Begin(prog);
             bs.current_surface_states.emplace(
                 std::string(reinterpret_cast<const char*>(upstream_key.data()),
                             upstream_key.size()),
@@ -1720,9 +1720,9 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
             prog.body_summaries = &bs;
             collect_consumed_surfaces(prog);
             prog.body_summaries = nullptr;
-            require(prog.consumed_surfaces[0].contains(1) == bs.skips(0),
+            require(prog.consumed_surfaces[0].contains(1) == bs.Skips(0),
                     "single-unit surface mask follows summary reuse");
-            return bs.skips(0);
+            return bs.Skips(0);
         };
 
         // Unconsumed facets (`borrow_export`, `inline`) edited -> early cutoff HIT!
@@ -1769,10 +1769,10 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
         bs.loaded.units[0].source = test_key(71);  // prediction only
         bs.loaded.units[1].predict = test_key(72); // source fallback only
         bs.std_loaded.units = {candidate(3, false)};
-        bs.index();
+        bs.Index();
         const Digest shared = unit_surface_key(prog, 3);
         const std::string key(reinterpret_cast<const char*>(shared.data()), shared.size());
-        bs.begin(prog);
+        bs.Begin(prog);
         bs.EnterUnit(prog, 0, ParseLazyBody);
         require(bs.used[0] == &bs.loaded.units[1] && bs.split_surface_cutoffs == 1,
                 "source fallback refreshes its own dependency");
@@ -1780,18 +1780,18 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
                 "unrelated split surface computed during local lookup");
 
         bs.loaded.units[1].surface_deps[0].replace_bit = true;
-        bs.begin(prog);
+        bs.Begin(prog);
         bs.EnterUnit(prog, 0, ParseLazyBody);
         require(bs.used[0] == &bs.std_loaded.units[0] && bs.current_surface_states.contains(key),
                 "std fallback refreshes its own dependency");
 
         prog.units.pop_back();
         prog.consumed_surfaces.clear();
-        bs.begin(prog);
+        bs.Begin(prog);
         require(bs.current_surface_states.empty() && bs.unit_by_skey.empty(),
                 "begin retained the previous graph's surface state");
         bs.EnterUnit(prog, 0, ParseLazyBody);
-        require(!bs.skips(0), "removed dependency satisfied a stale std summary");
+        require(!bs.Skips(0), "removed dependency satisfied a stale std summary");
     }
 
     // 4. SurfaceDepManifest build_cache store persistence, MAC, and bounds.

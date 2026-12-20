@@ -381,7 +381,7 @@ struct ValidationPass final : ArtifactValidation {
         // checked.
         const auto& cgu = cgus.cgus[i];
         if (cgu.whole_program ||
-            (!cgu.instances && summaries->skips(cgu.unit))) {
+            (!cgu.instances && summaries->Skips(cgu.unit))) {
           throw SummaryStale{};
         }
       }

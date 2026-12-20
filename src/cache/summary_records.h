@@ -17,11 +17,11 @@ namespace crux {
 // summary_size_bound(source bytes): every recorded unit and function is a unit
 // / function of the program, so it is proportional to the program.
 // Representation limits, not project caps.
-constexpr size_t summary_unit_limit = size_t{1} << 20;
-constexpr size_t summary_function_limit = size_t{1} << 24;  // per unit
-constexpr size_t summary_parameter_limit = size_t{1} << 16;
-constexpr size_t summary_name_limit = size_t{1} << 16;
-constexpr size_t summary_size_bound(uint64_t source_bytes) {
+constexpr size_t kSummaryUnitLimit = size_t{1} << 20;
+constexpr size_t kSummaryFunctionLimit = size_t{1} << 24;  // per unit
+constexpr size_t kSummaryParameterLimit = size_t{1} << 16;
+constexpr size_t kSummaryNameLimit = size_t{1} << 16;
+constexpr size_t SummarySizeBound(uint64_t source_bytes) {
   const uint64_t floor = uint64_t{16} << 20;
   const uint64_t scaled = source_bytes > (uint64_t{1} << 40)
                               ? (uint64_t{1} << 42)
@@ -31,9 +31,9 @@ constexpr size_t summary_size_bound(uint64_t source_bytes) {
 
 // A recorded body span must fit 32 bits (a larger source file just records no
 // spans).
-constexpr uint64_t summary_offset_limit = UINT32_MAX;
+constexpr uint64_t kSummaryOffsetLimit = UINT32_MAX;
 // The size sidecar's own read bound (one short line).
-constexpr size_t summary_size_file_bound = 256;
+constexpr size_t kSummarySizeFileBound = 256;
 
 struct SummaryReceiverView {
   uint32_t fn_index = 0;

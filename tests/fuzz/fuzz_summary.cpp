@@ -96,20 +96,20 @@ void lex_spans(const crux::UnitSummary& unit, std::string_view text) {
 }
 
 bool exercise(std::string_view bytes) {
-    const auto parsed = crux::parse_summaries(secret, bytes, bytes.size());
+    const auto parsed = crux::ParseSummaries(secret, bytes, bytes.size());
     if (!parsed) {
         return false;
     }
-    require(parsed->units.size() <= crux::summary_unit_limit, "accepted over the unit bound");
+    require(parsed->units.size() <= crux::kSummaryUnitLimit, "accepted over the unit bound");
     if (!bytes.starts_with("crux-summary-3\n")) {
-        require(crux::format_summaries(secret, *parsed) == bytes,
+        require(crux::FormatSummaries(secret, *parsed) == bytes,
                 "accepted bytes are not the canonical encoding");
     }
-    require(!crux::parse_summaries(foreign, bytes, bytes.size()), "a foreign secret accepted it");
-    require(!bytes.empty() && !crux::parse_summaries(secret, bytes, bytes.size() - 1),
+    require(!crux::ParseSummaries(foreign, bytes, bytes.size()), "a foreign secret accepted it");
+    require(!bytes.empty() && !crux::ParseSummaries(secret, bytes, bytes.size() - 1),
             "accepted over the byte bound");
     for (const auto& unit : parsed->units) {
-        require(unit.functions.size() <= crux::summary_function_limit,
+        require(unit.functions.size() <= crux::kSummaryFunctionLimit,
                 "accepted over the function bound");
         lex_spans(unit, bytes);
     }
@@ -117,12 +117,12 @@ bool exercise(std::string_view bytes) {
 }
 
 bool exercise_size(std::string_view bytes) {
-    const auto size = crux::parse_summary_size(secret, bytes);
+    const auto size = crux::ParseSummarySize(secret, bytes);
     if (!size) {
         return false;
     }
-    require(crux::format_summary_size(secret, *size) == bytes, "size: not canonical");
-    require(!crux::parse_summary_size(foreign, bytes), "size: a foreign secret accepted it");
+    require(crux::FormatSummarySize(secret, *size) == bytes, "size: not canonical");
+    require(!crux::ParseSummarySize(foreign, bytes), "size: a foreign secret accepted it");
     return true;
 }
 
@@ -160,7 +160,7 @@ int write_seeds(const std::filesystem::path& directory) {
                            {}});
     valid.units.push_back(
         {make_key(13), make_key(11), make_key(14), {}, {make_key(10)}, {}, {}, {}});
-    const auto text = crux::format_summaries(secret, valid);
+    const auto text = crux::FormatSummaries(secret, valid);
     const auto p = crux::to_hex(make_key(20)), i = crux::to_hex(make_key(21)),
                s = crux::to_hex(make_key(22));
     const auto unit = "unit " + p + ' ' + i + ' ' + s + ' ';
@@ -171,7 +171,7 @@ int write_seeds(const std::filesystem::path& directory) {
     put("accept-span-on-brace", sign(secret, unit + "1\nfn 0 - 0:1 1:a\n"));
     put("refuse-empty", "");
     put("refuse-truncated", text.substr(0, text.size() - 1));
-    put("refuse-foreign-secret", crux::format_summaries(foreign, valid));
+    put("refuse-foreign-secret", crux::FormatSummaries(foreign, valid));
     put("refuse-v1-header", "crux-summary-1\nmac " + std::string(64, '0') + '\n');
     auto bad_mac = text;
     bad_mac[20] = bad_mac[20] == '0' ? '1' : '0';
@@ -188,8 +188,8 @@ int write_seeds(const std::filesystem::path& directory) {
     put("refuse-dep-order", sign(secret, unit + "0\ndep " + s + "\ndep " + p + '\n'));
     // P2 a7: a unit never copies from itself (summary_copies), so a self dep is forged.
     put("refuse-dep-self", sign(secret, unit + "0\ndep " + p + '\n'));
-    put("accept-size-valid", crux::format_summary_size(secret, 4096));
-    put("refuse-size-foreign", crux::format_summary_size(foreign, 4096));
+    put("accept-size-valid", crux::FormatSummarySize(secret, 4096));
+    put("refuse-size-foreign", crux::FormatSummarySize(foreign, 4096));
     put("refuse-size-leading-zero", "crux-summary-size-1 04096 " + std::string(64, '0') + '\n');
     std::printf("wrote seeds to %s\n", directory.string().c_str());
     return 0;

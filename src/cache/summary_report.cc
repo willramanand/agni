@@ -14,7 +14,7 @@
 
 namespace crux {
 
-void SummaryObservation::record(const Function& function, BodyEffects effects) {
+void SummaryObservation::Record(const Function& function, BodyEffects effects) {
   if (first == SummaryEffect::kCount) {
     first = effects.first;
     first_function = function.name;
@@ -27,23 +27,23 @@ void SummaryObservation::record(const Function& function, BodyEffects effects) {
 }
 
 namespace {
-constexpr std::array effect_names{
+constexpr std::array kEffectNames{
     "type_instance",    "tuple",          "result_shape",    "dynamic_call",
     "generic_call",     "closure",        "async_operation", "async_poll",
     "operation_poll",   "write_instance", "diagnostic",      "registry",
     "borrow_diagnostic"};
-static_assert(effect_names.size() ==
+static_assert(kEffectNames.size() ==
               static_cast<size_t>(SummaryEffect::kCount));
 
 using Histogram = std::map<std::string_view, uint64_t>;
-void count_effects(Histogram& counts, const BodyEffects& effects) {
-  for (size_t i = 0; i < effect_names.size(); ++i) {
+void CountEffects(Histogram& counts, const BodyEffects& effects) {
+  for (size_t i = 0; i < kEffectNames.size(); ++i) {
     if (effects.kinds.test(i)) {
-      ++counts[effect_names[i]];
+      ++counts[kEffectNames[i]];
     }
   }
 }
-std::string histogram_json(const Histogram& counts) {
+std::string HistogramJson(const Histogram& counts) {
   std::string out = "{";
   for (const auto& [name, count] : counts) {
     if (out.size() > 1) {
@@ -58,7 +58,7 @@ struct SummaryCounts {
   uint64_t functions = 0;
   Histogram lookup, collection, excluded, units_by_effect, fns_by_effect;
 
-  void count(const SummaryObservation& observed) {
+  void Count(const SummaryObservation& observed) {
     ++lookup[observed.lookup];
     ++collection[observed.collection];
     for (const auto& [reason, n] : observed.excluded) {
@@ -69,32 +69,32 @@ struct SummaryCounts {
       functions += observed.functions.size();
       BodyEffects combined;
       for (const auto& entry : observed.functions) {
-        count_effects(fns_by_effect, entry.second);
+        CountEffects(fns_by_effect, entry.second);
         combined.kinds |= entry.second.kinds;
       }
-      count_effects(units_by_effect, combined);
+      CountEffects(units_by_effect, combined);
     }
   }
-  std::string json() const {
-    return "{\"lookup\":" + histogram_json(lookup) +
-           ",\"collection\":" + histogram_json(collection) +
-           ",\"excluded_fns\":" + histogram_json(excluded) +
+  std::string Json() const {
+    return "{\"lookup\":" + HistogramJson(lookup) +
+           ",\"collection\":" + HistogramJson(collection) +
+           ",\"excluded_fns\":" + HistogramJson(excluded) +
            ",\"units_tainted\":" + std::to_string(units) +
            ",\"fns_tainted\":" + std::to_string(functions) +
-           ",\"units_by_effect\":" + histogram_json(units_by_effect) +
-           ",\"fns_by_effect\":" + histogram_json(fns_by_effect) + "}";
+           ",\"units_by_effect\":" + HistogramJson(units_by_effect) +
+           ",\"fns_by_effect\":" + HistogramJson(fns_by_effect) + "}";
   }
 };
 }  // namespace
 
-SummaryReport BodySummaries::report(const Program& program,
+SummaryReport BodySummaries::Report(const Program& program,
                                     bool explain) const {
   SummaryCounts user, standard;
   SummaryReport result;
   for (size_t i = 0; i < observations.size(); ++i) {
     const auto& observed = observations[i];
     const auto& unit = *program.units[i];
-    (unit.shipped_std ? standard : user).count(observed);
+    (unit.shipped_std ? standard : user).Count(observed);
     if (explain) {
       auto& line = result.explanation;
       line += "[cache] summary " + unit.module.name + " lookup=";
@@ -103,7 +103,7 @@ SummaryReport BodySummaries::report(const Program& program,
       line += observed.collection;
       if (observed.first != SummaryEffect::kCount) {
         line += " first_effect=";
-        line += effect_names[static_cast<size_t>(observed.first)];
+        line += kEffectNames[static_cast<size_t>(observed.first)];
         line += " function=" + observed.first_function;
       }
       line += '\n';
@@ -112,7 +112,7 @@ SummaryReport BodySummaries::report(const Program& program,
   result.units_tainted = user.units + standard.units;
   result.fns_tainted = user.functions + standard.functions;
   result.json =
-      "{\"user\":" + user.json() + ",\"std\":" + standard.json() + "}";
+      "{\"user\":" + user.Json() + ",\"std\":" + standard.Json() + "}";
   return result;
 }
 

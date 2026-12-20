@@ -394,7 +394,7 @@ std::optional<SummaryFile> StdlibCache::LoadSummaries(
     if (read.status != BoundedRead::kOk) {
       return std::nullopt;
     }
-    auto parsed = parse_summaries(secret_, read.text, kStdCacheMaxSummaryBytes);
+    auto parsed = ParseSummaries(secret_, read.text, kStdCacheMaxSummaryBytes);
     if (parsed) {
       TouchMtimeBestEffort(file);
       DaemonStoreSummaryFile(file, secret_, *parsed);
@@ -502,7 +502,7 @@ void StdlibCache::PublishSummaries(
         }
       }
 
-      const std::string sum_text = format_summaries(secret_, merged);
+      const std::string sum_text = FormatSummaries(secret_, merged);
       const std::string reach_text = FormatReachMap(secret_, merged_reach);
       if (sum_text.size() > kStdCacheMaxSummaryBytes ||
           reach_text.size() > kStdCacheMaxSummaryBytes) {

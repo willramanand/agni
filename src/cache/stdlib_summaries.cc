@@ -51,27 +51,27 @@ SummaryFile CollectStdSummaries(const Program& program, const Partition& cgus,
     UnitSummary unit;
     unit.predict = pred;
     std::copy(inputs[index].begin(), inputs[index].end(), unit.input.begin());
-    unit.source = summaries->std_source_key(*unit_ptr->source);
+    unit.source = summaries->StdSourceKey(*unit_ptr->source);
     if (!seen_source.insert(digest_bytes(unit.source)).second) {
       continue;
     }
     const auto& functions = unit_ptr->module.functions;
-    if (functions.size() > summary_function_limit ||
+    if (functions.size() > kSummaryFunctionLimit ||
         file.units.size() >= kStdCacheMaxSummaryUnits) {
       continue;
     }
     bool fits = true;
     for (size_t i = 0; i < functions.size(); ++i) {
       const auto& f = functions[i];
-      if (!summary_plain_function(f)) {
+      if (!SummaryPlainFunction(f)) {
         continue;
       }
-      if ((copies && copies->has(&f)) ||
+      if ((copies && copies->Has(&f)) ||
           (cgus.cross_unit_inline && copied_from(cgus, f))) {
         continue;
       }
-      if (f.parameters.size() > summary_parameter_limit ||
-          f.link_name.size() > summary_name_limit ||
+      if (f.parameters.size() > kSummaryParameterLimit ||
+          f.link_name.size() > kSummaryNameLimit ||
           f.link_name.find('\n') != std::string::npos) {
         fits = false;
         break;
@@ -89,7 +89,7 @@ SummaryFile CollectStdSummaries(const Program& program, const Partition& cgus,
       } else if (f.body_portable && f.body) {
         body = f.body->span;
       }
-      if (body.start < body.end && body.end <= summary_offset_limit) {
+      if (body.start < body.end && body.end <= kSummaryOffsetLimit) {
         function.body_start = static_cast<uint32_t>(body.start);
         function.body_end = static_cast<uint32_t>(body.end);
       }
@@ -161,10 +161,10 @@ SummaryReachMap CollectStdSummaryReach(const Program& program,
     std::unordered_map<std::string, SummaryFunctionReach> unit_entries;
     bool ok = true;
     for (const auto& f : program.units[index]->module.functions) {
-      if (!summary_plain_function(f)) {
+      if (!SummaryPlainFunction(f)) {
         continue;
       }
-      if (f.link_name.size() > summary_name_limit) {
+      if (f.link_name.size() > kSummaryNameLimit) {
         ok = false;
         break;
       }

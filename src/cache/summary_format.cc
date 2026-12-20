@@ -27,42 +27,42 @@ namespace crux {
 
 using cache_internal::digest_bytes;
 namespace {
-constexpr std::string_view summary_header_v3 = "crux-summary-3\n";
-constexpr std::string_view summary_mac_domain_v3 = "crux-summary-mac-3\n";
-constexpr std::string_view summary_header_v4 = "crux-summary-4\n";
-constexpr std::string_view summary_mac_domain_v4 = "crux-summary-mac-4\n";
-constexpr std::string_view summary_header_v5 = "crux-summary-5\n";
-constexpr std::string_view summary_mac_domain_v5 = "crux-summary-mac-5\n";
-constexpr std::string_view size_header = "crux-summary-size-1 ";
-constexpr std::string_view size_mac_domain = "crux-summary-size-mac-1\n";
-constexpr size_t hex_digits = 2 * hash_size;
+constexpr std::string_view kSummaryHeaderV3 = "crux-summary-3\n";
+constexpr std::string_view kSummaryMacDomainV3 = "crux-summary-mac-3\n";
+constexpr std::string_view kSummaryHeaderV4 = "crux-summary-4\n";
+constexpr std::string_view kSummaryMacDomainV4 = "crux-summary-mac-4\n";
+constexpr std::string_view kSummaryHeaderV5 = "crux-summary-5\n";
+constexpr std::string_view kSummaryMacDomainV5 = "crux-summary-mac-5\n";
+constexpr std::string_view kSizeHeader = "crux-summary-size-1 ";
+constexpr std::string_view kSizeMacDomain = "crux-summary-size-mac-1\n";
+constexpr size_t kHexDigits = 2 * hash_size;
 
-constexpr std::array<std::string_view, 13> summary_effect_wire_names{
+constexpr std::array<std::string_view, 13> kSummaryEffectWireNames{
     "type_instance",    "tuple",          "result_shape",    "dynamic_call",
     "generic_call",     "closure",        "async_operation", "async_poll",
     "operation_poll",   "write_instance", "diagnostic",      "registry",
     "borrow_diagnostic"};
-static_assert(summary_effect_wire_names.size() ==
+static_assert(kSummaryEffectWireNames.size() ==
               static_cast<size_t>(SummaryEffect::kCount));
 
-std::optional<SummaryEffect> parse_effect_kind(std::string_view name) {
+std::optional<SummaryEffect> ParseEffectKind(std::string_view name) {
   for (size_t i = 0; i <= static_cast<size_t>(SummaryEffect::kWriteInstance);
        ++i) {
-    if (summary_effect_wire_names[i] == name) {
+    if (kSummaryEffectWireNames[i] == name) {
       return static_cast<SummaryEffect>(i);
     }
   }
   return std::nullopt;
 }
 
-Digest summary_mac(const Digest& secret, std::string_view domain,
-                   std::string_view body) {
+Digest SummaryMac(const Digest& secret, std::string_view domain,
+                  std::string_view body) {
   Hasher hasher(secret);
   hasher.update(domain).update(body);
   return hasher.digest();
 }
-std::optional<Digest> parse_digest(std::string_view text) {
-  if (text.size() != hex_digits) {
+std::optional<Digest> ParseDigest(std::string_view text) {
+  if (text.size() != kHexDigits) {
     return std::nullopt;
   }
   Digest digest{};
@@ -85,7 +85,7 @@ std::optional<Digest> parse_digest(std::string_view text) {
   return digest;
 }
 // Decimal without sign or leading zeros, at most `limit`.
-std::optional<size_t> parse_count(std::string_view text, size_t limit) {
+std::optional<size_t> ParseCount(std::string_view text, size_t limit) {
   if (text.empty() || text.size() > 20 || (text.size() > 1 && text[0] == '0')) {
     return std::nullopt;
   }
@@ -100,7 +100,7 @@ std::optional<size_t> parse_count(std::string_view text, size_t limit) {
 }
 // The next `\n`-terminated line (without it), or nothing at the end / on a
 // missing newline.
-std::optional<std::string_view> next_line(std::string_view& bytes) {
+std::optional<std::string_view> NextLine(std::string_view& bytes) {
   const auto end = bytes.find('\n');
   if (end == std::string_view::npos) {
     return std::nullopt;
@@ -110,7 +110,7 @@ std::optional<std::string_view> next_line(std::string_view& bytes) {
   return line;
 }
 // Splits off the text up to the next space.
-std::optional<std::string_view> word(std::string_view& line) {
+std::optional<std::string_view> Word(std::string_view& line) {
   const auto end = line.find(' ');
   if (end == std::string_view::npos) {
     return std::nullopt;
@@ -119,13 +119,13 @@ std::optional<std::string_view> word(std::string_view& line) {
   line.remove_prefix(end + 1);
   return token;
 }
-Digest size_mac(const Digest& secret, uint64_t size) {
+Digest SizeMac(const Digest& secret, uint64_t size) {
   Hasher hasher(secret);
-  hasher.update(size_mac_domain).update(std::to_string(size));
+  hasher.update(kSizeMacDomain).update(std::to_string(size));
   return hasher.digest();
 }
 // "<start>:<end>" with start < end <= summary_offset_limit, or "-".
-bool parse_body_span(std::string_view text, SummaryFunction& function) {
+bool ParseBodySpan(std::string_view text, SummaryFunction& function) {
   if (text == "-") {
     return true;
   }
@@ -133,8 +133,8 @@ bool parse_body_span(std::string_view text, SummaryFunction& function) {
   if (colon == std::string_view::npos) {
     return false;
   }
-  const auto start = parse_count(text.substr(0, colon), summary_offset_limit);
-  const auto end = parse_count(text.substr(colon + 1), summary_offset_limit);
+  const auto start = ParseCount(text.substr(0, colon), kSummaryOffsetLimit);
+  const auto end = ParseCount(text.substr(colon + 1), kSummaryOffsetLimit);
   if (!start || !end || *start >= *end) {
     return false;
   }
@@ -142,14 +142,14 @@ bool parse_body_span(std::string_view text, SummaryFunction& function) {
   function.body_end = static_cast<uint32_t>(*end);
   return true;
 }
-std::optional<std::string_view> parse_sized_field(std::string_view& line,
-                                                  size_t max_len,
-                                                  bool require_trailing_space) {
+std::optional<std::string_view> ParseSizedField(std::string_view& line,
+                                                size_t max_len,
+                                                bool require_trailing_space) {
   const auto colon = line.find(':');
   if (colon == std::string_view::npos) {
     return std::nullopt;
   }
-  const auto len = parse_count(line.substr(0, colon), max_len);
+  const auto len = ParseCount(line.substr(0, colon), max_len);
   if (!len || line.size() - colon - 1 < *len) {
     return std::nullopt;
   }
@@ -164,13 +164,13 @@ std::optional<std::string_view> parse_sized_field(std::string_view& line,
   return value;
 }
 }  // namespace
-std::string format_summaries(const Digest& secret, const SummaryFile& file) {
+std::string FormatSummaries(const Digest& secret, const SummaryFile& file) {
   std::string body;
   bool has_surface_deps = false;
   for (const auto& unit : file.units) {
     if (unit.effects.size() > kSummaryEffectLimit ||
-        unit.surface_deps.size() > summary_unit_limit ||
-        unit.inferred_views.size() > summary_function_limit ||
+        unit.surface_deps.size() > kSummaryUnitLimit ||
+        unit.inferred_views.size() > kSummaryFunctionLimit ||
         !std::all_of(unit.effects.begin(), unit.effects.end(),
                      ValidateRecordedEffect)) {
       continue;
@@ -216,7 +216,7 @@ std::string format_summaries(const Digest& secret, const SummaryFile& file) {
     }
     for (const auto& fx : unit.effects) {
       const auto kind_name =
-          summary_effect_wire_names[static_cast<size_t>(fx.kind)];
+          kSummaryEffectWireNames[static_cast<size_t>(fx.kind)];
       body += "fx ";
       body.append(kind_name);
       body += ' ' + std::to_string(fx.primary.size()) + ':' + fx.primary + ' ' +
@@ -252,71 +252,71 @@ std::string format_summaries(const Digest& secret, const SummaryFile& file) {
     }
   }
   const std::string_view hdr =
-      has_surface_deps ? summary_header_v5 : summary_header_v4;
+      has_surface_deps ? kSummaryHeaderV5 : kSummaryHeaderV4;
   const std::string_view mac_dom =
-      has_surface_deps ? summary_mac_domain_v5 : summary_mac_domain_v4;
-  return std::string(hdr) + "mac " +
-         to_hex(summary_mac(secret, mac_dom, body)) + '\n' + body;
+      has_surface_deps ? kSummaryMacDomainV5 : kSummaryMacDomainV4;
+  return std::string(hdr) + "mac " + to_hex(SummaryMac(secret, mac_dom, body)) +
+         '\n' + body;
 }
 
-std::optional<SummaryFile> parse_summaries(const Digest& secret,
-                                           std::string_view bytes,
-                                           size_t max_bytes) {
+std::optional<SummaryFile> ParseSummaries(const Digest& secret,
+                                          std::string_view bytes,
+                                          size_t max_bytes) {
   if (bytes.size() > max_bytes) {
     return std::nullopt;
   }
   bool allow_effects = false;
   bool allow_surface_deps = false;
   std::string_view mac_domain;
-  if (bytes.starts_with(summary_header_v5)) {
-    bytes.remove_prefix(summary_header_v5.size());
-    mac_domain = summary_mac_domain_v5;
+  if (bytes.starts_with(kSummaryHeaderV5)) {
+    bytes.remove_prefix(kSummaryHeaderV5.size());
+    mac_domain = kSummaryMacDomainV5;
     allow_effects = true;
     allow_surface_deps = true;
-  } else if (bytes.starts_with(summary_header_v4)) {
-    bytes.remove_prefix(summary_header_v4.size());
-    mac_domain = summary_mac_domain_v4;
+  } else if (bytes.starts_with(kSummaryHeaderV4)) {
+    bytes.remove_prefix(kSummaryHeaderV4.size());
+    mac_domain = kSummaryMacDomainV4;
     allow_effects = true;
-  } else if (bytes.starts_with(summary_header_v3)) {
-    bytes.remove_prefix(summary_header_v3.size());
-    mac_domain = summary_mac_domain_v3;
+  } else if (bytes.starts_with(kSummaryHeaderV3)) {
+    bytes.remove_prefix(kSummaryHeaderV3.size());
+    mac_domain = kSummaryMacDomainV3;
   } else {
     return std::nullopt;
   }
-  constexpr std::string_view mac_tag = "mac ";
-  if (bytes.size() < mac_tag.size() + hex_digits + 1 ||
-      !bytes.starts_with(mac_tag) ||
-      bytes[mac_tag.size() + hex_digits] != '\n') {
+  constexpr std::string_view kMacTag = "mac ";
+  if (bytes.size() < kMacTag.size() + kHexDigits + 1 ||
+      !bytes.starts_with(kMacTag) ||
+      bytes[kMacTag.size() + kHexDigits] != '\n') {
     return std::nullopt;
   }
-  const auto recorded = parse_digest(bytes.substr(mac_tag.size(), hex_digits));
+  const auto recorded = ParseDigest(bytes.substr(kMacTag.size(), kHexDigits));
   if (!recorded) {
     return std::nullopt;
   }
-  bytes.remove_prefix(mac_tag.size() + hex_digits + 1);
+  bytes.remove_prefix(kMacTag.size() + kHexDigits + 1);
   // Authenticate before parsing: an unauthenticated body is never interpreted.
-  if (!DigestEqual(*recorded, summary_mac(secret, mac_domain, bytes))) {
+  if (!DigestEqual(*recorded, SummaryMac(secret, mac_domain, bytes))) {
     return std::nullopt;
   }
   SummaryFile file;
   std::unordered_map<std::string, bool> seen, seen_source;
   while (!bytes.empty()) {
-    auto line = next_line(bytes);
+    auto line = NextLine(bytes);
     if (!line || !line->starts_with("unit ") ||
-        file.units.size() >= summary_unit_limit) {
+        file.units.size() >= kSummaryUnitLimit) {
       return std::nullopt;
     }
     line->remove_prefix(5);
-    const auto predict_text = word(*line);
-    const auto input_text = word(*line);
-    const auto source_text = word(*line);
+    const auto predict_text = Word(*line);
+    const auto input_text = Word(*line);
+    const auto source_text = Word(*line);
     if (!predict_text || !input_text || !source_text) {
       return std::nullopt;
     }
-    const auto predict = parse_digest(*predict_text);
-    const auto input = parse_digest(*input_text);
-    const auto source = parse_digest(*source_text);
-    const auto count = parse_count(*line, summary_function_limit);
+    const auto predict = ParseDigest(*predict_text);
+    const auto input = ParseDigest(*input_text);
+    const auto source = ParseDigest(*source_text);
+    const auto count = ParseCount(*line, kSummaryFunctionLimit);
     if (!predict || !input || !source || !count || *count > bytes.size() / 5 ||
         !seen.emplace(digest_bytes(*predict), true).second ||
         !seen_source.emplace(digest_bytes(*source), true).second) {
@@ -324,29 +324,29 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret,
     }
     UnitSummary unit{*predict, *input, *source, {}, {}, {}, {}, {}};
     for (size_t i = 0; i < *count; ++i) {
-      auto fn = next_line(bytes);
+      auto fn = NextLine(bytes);
       if (!fn || !fn->starts_with("fn ")) {
         return std::nullopt;
       }
       fn->remove_prefix(3);
-      const auto index_text = word(*fn);
-      const auto bits = word(*fn);
-      const auto span_text = word(*fn);
+      const auto index_text = Word(*fn);
+      const auto bits = Word(*fn);
+      const auto span_text = Word(*fn);
       if (!index_text || !bits || !span_text) {
         return std::nullopt;
       }
-      const auto index = parse_count(*index_text, summary_function_limit - 1);
+      const auto index = ParseCount(*index_text, kSummaryFunctionLimit - 1);
       if (!index ||
           (!unit.functions.empty() && *index <= unit.functions.back().index)) {
         return std::nullopt;
       }
       SummaryFunction function;
       function.index = static_cast<uint32_t>(*index);
-      if (!parse_body_span(*span_text, function)) {
+      if (!ParseBodySpan(*span_text, function)) {
         return std::nullopt;
       }
       if (*bits != "-") {
-        if (bits->empty() || bits->size() > summary_parameter_limit) {
+        if (bits->empty() || bits->size() > kSummaryParameterLimit) {
           return std::nullopt;
         }
         for (const char c : *bits) {
@@ -360,7 +360,7 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret,
       if (colon == std::string_view::npos) {
         return std::nullopt;
       }
-      const auto length = parse_count(fn->substr(0, colon), summary_name_limit);
+      const auto length = ParseCount(fn->substr(0, colon), kSummaryNameLimit);
       if (!length || fn->size() - colon - 1 != *length) {
         return std::nullopt;
       }
@@ -371,14 +371,14 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret,
     // order). a7: never the unit itself (summary_copies skips copies from the
     // own unit), so a self dep is forged or corrupt: the file is refused like
     // any other grammar break.
-    constexpr std::string_view dep_tag = "dep ";
-    while (bytes.starts_with(dep_tag)) {
-      auto dep = next_line(bytes);
-      if (!dep || unit.deps.size() >= summary_unit_limit) {
+    constexpr std::string_view kDepTag = "dep ";
+    while (bytes.starts_with(kDepTag)) {
+      auto dep = NextLine(bytes);
+      if (!dep || unit.deps.size() >= kSummaryUnitLimit) {
         return std::nullopt;
       }
-      dep->remove_prefix(dep_tag.size());
-      const auto digest = parse_digest(*dep);
+      dep->remove_prefix(kDepTag.size());
+      const auto digest = ParseDigest(*dep);
       if (!digest || *digest == unit.predict ||
           (!unit.deps.empty() && !(unit.deps.back() < *digest))) {
         return std::nullopt;
@@ -388,36 +388,36 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret,
     // L4.2 (v4 only): bounded "fx <kind> <plen>:<primary> <mlen>:<member>
     // <arg_count>
     // [<alen>:<arg>...]\n".
-    constexpr std::string_view fx_tag = "fx ";
-    while (bytes.starts_with(fx_tag)) {
+    constexpr std::string_view kFxTag = "fx ";
+    while (bytes.starts_with(kFxTag)) {
       if (!allow_effects) {
         return std::nullopt;
       }
-      auto fx = next_line(bytes);
+      auto fx = NextLine(bytes);
       if (!fx || unit.effects.size() >= kSummaryEffectLimit) {
         return std::nullopt;
       }
-      fx->remove_prefix(fx_tag.size());
-      const auto kind_text = word(*fx);
+      fx->remove_prefix(kFxTag.size());
+      const auto kind_text = Word(*fx);
       if (!kind_text) {
         return std::nullopt;
       }
-      const auto kind = parse_effect_kind(*kind_text);
+      const auto kind = ParseEffectKind(*kind_text);
       if (!kind) {
         return std::nullopt;
       }
-      const auto primary = parse_sized_field(*fx, kSummaryEffectStrLimit, true);
-      const auto member = parse_sized_field(*fx, kSummaryEffectStrLimit, true);
+      const auto primary = ParseSizedField(*fx, kSummaryEffectStrLimit, true);
+      const auto member = ParseSizedField(*fx, kSummaryEffectStrLimit, true);
       if (!primary || !member) {
         return std::nullopt;
       }
       std::optional<size_t> arg_count;
       const auto space = fx->find(' ');
       if (space == std::string_view::npos) {
-        arg_count = parse_count(*fx, kSummaryEffectArgLimit);
+        arg_count = ParseCount(*fx, kSummaryEffectArgLimit);
         fx->remove_prefix(fx->size());
       } else {
-        arg_count = parse_count(fx->substr(0, space), kSummaryEffectArgLimit);
+        arg_count = ParseCount(fx->substr(0, space), kSummaryEffectArgLimit);
         if (!arg_count || *arg_count == 0) {
           return std::nullopt;
         }
@@ -437,7 +437,7 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret,
       for (size_t a = 0; a < *arg_count; ++a) {
         const bool need_space = (a + 1 < *arg_count);
         const auto arg =
-            parse_sized_field(*fx, kSummaryEffectStrLimit, need_space);
+            ParseSizedField(*fx, kSummaryEffectStrLimit, need_space);
         if (!arg) {
           return std::nullopt;
         }
@@ -449,35 +449,35 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret,
       unit.effects.push_back(std::move(effect));
     }
     // L4.4 (v5 only): bounded split surface deps for early cutoff.
-    constexpr std::string_view sdep_tag = "sdep ";
+    constexpr std::string_view kSdepTag = "sdep ";
     std::unordered_set<std::string> seen_sdeps;
-    while (bytes.starts_with(sdep_tag)) {
+    while (bytes.starts_with(kSdepTag)) {
       if (!allow_surface_deps ||
-          unit.surface_deps.size() >= summary_unit_limit) {
+          unit.surface_deps.size() >= kSummaryUnitLimit) {
         return std::nullopt;
       }
-      auto sd_line = next_line(bytes);
+      auto sd_line = NextLine(bytes);
       if (!sd_line) {
         return std::nullopt;
       }
-      sd_line->remove_prefix(sdep_tag.size());
-      const auto unit_key_tok = word(*sd_line);
-      const auto mask_tok = word(*sd_line);
-      const auto rep_tok = word(*sd_line);
-      const auto decl_tok = word(*sd_line);
-      const auto layout_tok = word(*sd_line);
-      const auto borrow_tok = word(*sd_line);
+      sd_line->remove_prefix(kSdepTag.size());
+      const auto unit_key_tok = Word(*sd_line);
+      const auto mask_tok = Word(*sd_line);
+      const auto rep_tok = Word(*sd_line);
+      const auto decl_tok = Word(*sd_line);
+      const auto layout_tok = Word(*sd_line);
+      const auto borrow_tok = Word(*sd_line);
       if (!unit_key_tok || !mask_tok || !rep_tok || !decl_tok || !layout_tok ||
           !borrow_tok || sd_line->empty()) {
         return std::nullopt;
       }
-      const auto unit_key = parse_digest(*unit_key_tok);
+      const auto unit_key = ParseDigest(*unit_key_tok);
       const auto mask =
-          parse_count(*mask_tok, surface_facet_mask(SurfaceFacet::All));
-      const auto decl = parse_digest(*decl_tok);
-      const auto layout = parse_digest(*layout_tok);
-      const auto borrow_export = parse_digest(*borrow_tok);
-      const auto inline_body = parse_digest(*sd_line);
+          ParseCount(*mask_tok, surface_facet_mask(SurfaceFacet::All));
+      const auto decl = ParseDigest(*decl_tok);
+      const auto layout = ParseDigest(*layout_tok);
+      const auto borrow_export = ParseDigest(*borrow_tok);
+      const auto inline_body = ParseDigest(*sd_line);
       if (!unit_key || !mask ||
           !valid_surface_mask(static_cast<uint8_t>(*mask)) ||
           (*rep_tok != "0" && *rep_tok != "1") || !decl || !layout ||
@@ -508,17 +508,17 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret,
       cur.remove_prefix(sp == std::string_view::npos ? cur.size() : sp + 1);
       return tok;
     };
-    constexpr std::string_view irv_tag = "irv ";
-    while (bytes.starts_with(irv_tag)) {
+    constexpr std::string_view kIrvTag = "irv ";
+    while (bytes.starts_with(kIrvTag)) {
       if (!allow_surface_deps ||
-          unit.inferred_views.size() >= summary_function_limit) {
+          unit.inferred_views.size() >= kSummaryFunctionLimit) {
         return std::nullopt;
       }
-      auto iv_line = next_line(bytes);
+      auto iv_line = NextLine(bytes);
       if (!iv_line) {
         return std::nullopt;
       }
-      iv_line->remove_prefix(irv_tag.size());
+      iv_line->remove_prefix(kIrvTag.size());
       const auto fn_tok = next_tok(*iv_line);
       const auto name_tok = next_tok(*iv_line);
       const auto synth_tok = next_tok(*iv_line);
@@ -527,13 +527,13 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret,
       if (!fn_tok || !name_tok || !synth_tok || !act_tok || !cnt_tok) {
         return std::nullopt;
       }
-      const auto fn_idx = parse_count(*fn_tok, summary_function_limit - 1);
+      const auto fn_idx = ParseCount(*fn_tok, kSummaryFunctionLimit - 1);
       const auto colon = name_tok->find(':');
       const auto name_len =
           colon == std::string_view::npos
               ? std::nullopt
-              : parse_count(name_tok->substr(0, colon), summary_name_limit);
-      const auto cnt = parse_count(*cnt_tok, summary_parameter_limit);
+              : ParseCount(name_tok->substr(0, colon), kSummaryNameLimit);
+      const auto cnt = ParseCount(*cnt_tok, kSummaryParameterLimit);
       if (!fn_idx || !name_len || name_tok->size() != colon + 1 + *name_len ||
           (*synth_tok != "0" && *synth_tok != "1") ||
           (*act_tok != "0" && *act_tok != "1") || !cnt) {
@@ -551,7 +551,7 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret,
         if (!excl_tok || !plen_tok || (*excl_tok != "0" && *excl_tok != "1")) {
           return std::nullopt;
         }
-        const auto plen = parse_count(*plen_tok, summary_parameter_limit);
+        const auto plen = ParseCount(*plen_tok, kSummaryParameterLimit);
         if (!plen || *plen == 0) {
           return std::nullopt;
         }
@@ -563,7 +563,7 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret,
           if (!idx_tok) {
             return std::nullopt;
           }
-          const auto fidx = parse_count(*idx_tok, summary_parameter_limit);
+          const auto fidx = ParseCount(*idx_tok, kSummaryParameterLimit);
           if (!fidx) {
             return std::nullopt;
           }
@@ -581,36 +581,35 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret,
   return file;
 }
 
-SummaryFile parse_summaries_checked(const Digest& secret,
-                                    std::string_view bytes, size_t max_bytes) {
-  auto parsed = parse_summaries(secret, bytes, max_bytes);
+SummaryFile ParseSummariesChecked(const Digest& secret, std::string_view bytes,
+                                  size_t max_bytes) {
+  auto parsed = ParseSummaries(secret, bytes, max_bytes);
   if (!parsed) {
     throw SummaryStale{};
   }
   return *parsed;
 }
 
-std::string format_summary_size(const Digest& secret, uint64_t size) {
-  return std::string(size_header) + std::to_string(size) + ' ' +
-         to_hex(size_mac(secret, size)) + '\n';
+std::string FormatSummarySize(const Digest& secret, uint64_t size) {
+  return std::string(kSizeHeader) + std::to_string(size) + ' ' +
+         to_hex(SizeMac(secret, size)) + '\n';
 }
 
-std::optional<uint64_t> parse_summary_size(const Digest& secret,
-                                           std::string_view bytes) {
-  if (bytes.size() > summary_size_file_bound ||
-      !bytes.starts_with(size_header) || !bytes.ends_with('\n')) {
+std::optional<uint64_t> ParseSummarySize(const Digest& secret,
+                                         std::string_view bytes) {
+  if (bytes.size() > kSummarySizeFileBound || !bytes.starts_with(kSizeHeader) ||
+      !bytes.ends_with('\n')) {
     return std::nullopt;
   }
-  bytes.remove_prefix(size_header.size());
+  bytes.remove_prefix(kSizeHeader.size());
   bytes.remove_suffix(1);
-  const auto size_text = word(bytes);
+  const auto size_text = Word(bytes);
   if (!size_text) {
     return std::nullopt;
   }
-  const auto size =
-      parse_count(*size_text, summary_size_bound(uint64_t{1} << 41));
-  const auto recorded = parse_digest(bytes);
-  if (!size || !recorded || !DigestEqual(*recorded, size_mac(secret, *size))) {
+  const auto size = ParseCount(*size_text, SummarySizeBound(uint64_t{1} << 41));
+  const auto recorded = ParseDigest(bytes);
+  if (!size || !recorded || !DigestEqual(*recorded, SizeMac(secret, *size))) {
     return std::nullopt;
   }
   return static_cast<uint64_t>(*size);

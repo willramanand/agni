@@ -144,7 +144,7 @@ std::optional<SummaryReachMap> ParseSummaryReach(const Digest& secret,
   while (!bytes.empty()) {
     auto line = NextLine(bytes);
     if (!line || !line->starts_with("unit ") ||
-        map.units.size() >= summary_unit_limit) {
+        map.units.size() >= kSummaryUnitLimit) {
       return std::nullopt;
     }
     line->remove_prefix(5);
@@ -153,7 +153,7 @@ std::optional<SummaryReachMap> ParseSummaryReach(const Digest& secret,
       return std::nullopt;
     }
     const auto predict = ParseDigestHex(*predict_text);
-    const auto fn_count = ParseUint(*line, summary_function_limit);
+    const auto fn_count = ParseUint(*line, kSummaryFunctionLimit);
     if (!predict || !fn_count || *fn_count > bytes.size() / kMinFnBytes) {
       return std::nullopt;
     }
@@ -164,7 +164,7 @@ std::optional<SummaryReachMap> ParseSummaryReach(const Digest& secret,
         return std::nullopt;
       }
       fn_line->remove_prefix(3);
-      const auto name = ParseLenStr(*fn_line, summary_name_limit);
+      const auto name = ParseLenStr(*fn_line, kSummaryNameLimit);
       if (!name || fn_line->empty() || (*fn_line)[0] != ' ') {
         return std::nullopt;
       }
@@ -173,8 +173,8 @@ std::optional<SummaryReachMap> ParseSummaryReach(const Digest& secret,
       if (!n_callees) {
         return std::nullopt;
       }
-      const auto c_count = ParseUint(*n_callees, summary_function_limit);
-      const auto t_count = ParseUint(*fn_line, summary_function_limit);
+      const auto c_count = ParseUint(*n_callees, kSummaryFunctionLimit);
+      const auto t_count = ParseUint(*fn_line, kSummaryFunctionLimit);
       if (!c_count || !t_count) {
         return std::nullopt;
       }
@@ -193,7 +193,7 @@ std::optional<SummaryReachMap> ParseSummaryReach(const Digest& secret,
           return std::nullopt;
         }
         c_line->remove_prefix(2);
-        const auto c_name = ParseLenStr(*c_line, summary_name_limit);
+        const auto c_name = ParseLenStr(*c_line, kSummaryNameLimit);
         if (!c_name || !c_line->empty()) {
           return std::nullopt;
         }
@@ -205,7 +205,7 @@ std::optional<SummaryReachMap> ParseSummaryReach(const Digest& secret,
           return std::nullopt;
         }
         t_line->remove_prefix(2);
-        const auto t_name = ParseLenStr(*t_line, summary_name_limit);
+        const auto t_name = ParseLenStr(*t_line, kSummaryNameLimit);
         if (!t_name || !t_line->empty()) {
           return std::nullopt;
         }
@@ -251,10 +251,10 @@ std::string FormatSummaryReach(const Digest& secret, const Program& program,
     }
     bool ok = true;
     for (const auto& f : functions) {
-      if (!summary_plain_function(f)) {
+      if (!SummaryPlainFunction(f)) {
         continue;
       }
-      if (f.link_name.size() > summary_name_limit) {
+      if (f.link_name.size() > kSummaryNameLimit) {
         ok = false;
         break;
       }

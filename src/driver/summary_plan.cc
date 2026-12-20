@@ -101,8 +101,8 @@ void SummaryPlan::Read(const FileRequest& file_request,
         if (auto cached_sum =
                 DaemonLookupSummaryFile(summary_file, summaries->secret)) {
           summaries->loaded = std::move(*cached_sum);
-        } else if (auto file = read_summaries(summaries->secret, summary_file,
-                                              summary_size_file)) {
+        } else if (auto file = ReadSummaries(summaries->secret, summary_file,
+                                             summary_size_file)) {
           DaemonStoreSummaryFile(summary_file, summaries->secret, *file);
           summaries->loaded = std::move(*file);
         } else if (summaries->trace) {
@@ -124,7 +124,7 @@ void SummaryPlan::Read(const FileRequest& file_request,
         }
       });
     }
-    summaries->index();
+    summaries->Index();
   }
 }
 void SummaryPlan::Publish(const FileRequest& file_request,
@@ -138,12 +138,12 @@ void SummaryPlan::Publish(const FileRequest& file_request,
     check_cache_links(file_request.cache_root, request_slot);
     // a4b: what this build's O2 CGUs copied (built or recorded) stays checked.
     const auto copied =
-        summary_copies(products.program, products.cgus, products.callees);
+        CollectSummaryCopies(products.program, products.cgus, products.callees);
     const auto collected_sum =
-        collect_summaries(products.program, products.unit_inputs, &copied);
+        CollectSummaries(products.program, products.unit_inputs, &copied);
     if (summaries->trace) {
       auto report =
-          summaries->report(products.program, file_request.explain_cache);
+          summaries->Report(products.program, file_request.explain_cache);
       timings.counters.units_tainted = report.units_tainted;
       timings.counters.fns_tainted = report.fns_tainted;
       timings.summary_json = std::move(report.json);
@@ -152,7 +152,7 @@ void SummaryPlan::Publish(const FileRequest& file_request,
         std::cerr << report.explanation;
       }
     }
-    const auto text = format_summaries(summaries->secret, collected_sum);
+    const auto text = FormatSummaries(summaries->secret, collected_sum);
     const auto current = ReadBounded(summary_file, text.size() + 1);
     if (current.status != BoundedRead::kOk || current.text != text) {
       fs::create_directories(summary_file.parent_path());
@@ -160,7 +160,7 @@ void SummaryPlan::Publish(const FileRequest& file_request,
     }
     DaemonStoreSummaryFile(summary_file, summaries->secret, collected_sum);
     // The size sidecar bounds the next build's pre-load read (cache/summary.h).
-    const auto size_text = format_summary_size(summaries->secret, text.size());
+    const auto size_text = FormatSummarySize(summaries->secret, text.size());
     const auto sized = ReadBounded(summary_size_file, size_text.size() + 1);
     if (sized.status != BoundedRead::kOk || sized.text != size_text) {
       ReplaceFileContents(summary_size_file, size_text);

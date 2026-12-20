@@ -23995,7 +23995,7 @@ class Checker {
             return true;
         }
         auto* const summaries = program.body_summaries;
-        const bool plain = summaries && summary_plain_function(f);
+        const bool plain = summaries && SummaryPlainFunction(f);
         if (plain && f.summary_skipped) {
             return true;
         }
@@ -24045,7 +24045,7 @@ class Checker {
             }
             const bool committed = !untracked_registry && non_replayable == 0 &&
                                    report_delta == 0 && checked && !summaries->capture_failed &&
-                                   summaries->commit_pending_effects(summaries->current);
+                                   summaries->CommitPendingEffects(summaries->current);
             if (!committed) {
                 summaries->pending_effects.clear();
                 summaries->tainted[summaries->current] = 1;
@@ -24057,7 +24057,7 @@ class Checker {
                     if (untracked_registry || !effects.kinds.any()) {
                         effects.Add(SummaryEffect::kRegistry);
                     }
-                    summaries->observations[summaries->current].record(f, effects);
+                    summaries->observations[summaries->current].Record(f, effects);
                 }
             }
         }
@@ -24462,7 +24462,7 @@ class Checker {
 
         auto draft = CloneFunctionForBody(orig);
         auto* const summaries = parent.program.body_summaries;
-        const bool plain = summaries && summary_plain_function(orig);
+        const bool plain = summaries && SummaryPlainFunction(orig);
         out.plain = plain;
 
         BodyCheckContext ctx;
@@ -24625,7 +24625,7 @@ class Checker {
                     out.non_replayable_effects == 0 && report_delta == 0 && out.checked &&
                     !out.capture_failed && !out.stopped && [&] {
                         summaries->pending_effects = std::move(br.effects);
-                        return summaries->commit_pending_effects(summaries->current);
+                        return summaries->CommitPendingEffects(summaries->current);
                     }();
                 if (!committed) {
                     summaries->pending_effects.clear();
@@ -24638,7 +24638,7 @@ class Checker {
                         if (!effects.kinds.any()) {
                             effects.Add(SummaryEffect::kRegistry);
                         }
-                        summaries->observations[summaries->current].record(orig, effects);
+                        summaries->observations[summaries->current].Record(orig, effects);
                     }
                 }
             }
@@ -26208,7 +26208,7 @@ struct VerdictBypassContext {
         if (program.units[unit]->snapshot_hydrated) {
             return true;
         }
-        if (!program.body_summaries || !program.body_summaries->skips(unit) ||
+        if (!program.body_summaries || !program.body_summaries->Skips(unit) ||
             unit >= program.body_summaries->predict.size() ||
             unit >= program.body_summaries->used.size() || !program.body_summaries->used[unit]) {
             return false;
@@ -33176,7 +33176,7 @@ std::string format_receiver_view(const Program& program, const Function& f,
 }
 void collect_consumed_surfaces(const Program& program) {
     surface::CollectDependencies(program, [](const Program& checked, size_t unit) {
-        return checked.body_summaries && checked.body_summaries->skips(unit);
+        return checked.body_summaries && checked.body_summaries->Skips(unit);
     });
 }
 

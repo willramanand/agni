@@ -20,7 +20,7 @@ bool CheckSourceReuse() {
   summaries.std_context = "shared";
   auto& local = summaries.loaded.units.emplace_back();
   local.source =
-      crux::summary_source_key(summaries.secret, summaries.context, source);
+      crux::SummarySourceKey(summaries.secret, summaries.context, source);
   local.functions.resize(3);
   local.functions[0].body_start = 5;
   local.functions[0].body_end = 7;
@@ -28,18 +28,18 @@ bool CheckSourceReuse() {
   local.functions[2].body_end = 4;
   auto& shared = summaries.std_loaded.units.emplace_back();
   shared.source =
-      crux::summary_source_key(summaries.secret, summaries.std_context, source);
+      crux::SummarySourceKey(summaries.secret, summaries.std_context, source);
   shared.functions.resize(1);
   shared.functions[0].body_start = 2;
   shared.functions[0].body_end = 3;
-  summaries.index();
+  summaries.Index();
   const crux::BodySkips& loader = summaries;
   const auto spans = loader.SkippedBodies(source);
   if (spans.size() != 2 || spans[0].start != 1 || spans[0].end != 4 ||
       spans[1].start != 5 || spans[1].end != 7)
     return false;
   summaries.loaded.units.clear();
-  summaries.index();
+  summaries.Index();
   const auto fallback = loader.SkippedBodies(source);
   if (fallback.size() != 1 || fallback.front().start != 2 ||
       fallback.front().end != 3)

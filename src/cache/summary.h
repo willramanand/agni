@@ -50,22 +50,21 @@ struct Partition;
 // checked bodies), not a const fn (constants run it), not async / gen (the
 // frame transform needs it), no closure, and not shaped like an inline
 // projection (importers inline its checked body, D787).
-bool summary_plain_function(const Function& f);
+bool SummaryPlainFunction(const Function& f);
 
 // Early-cutoff verification & importer surface key calculation for L4.4 split
 // surfaces.
-bool surface_deps_satisfied(
+bool SurfaceDepsSatisfied(
     const UnitSummary& importer,
     const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>&
         upstream_states);
-Digest compute_importer_summary_key(const Digest& secret,
-                                    std::string_view context,
-                                    const Source& importer_source,
-                                    const std::vector<SurfaceDependency>& deps);
+Digest ComputeImporterSummaryKey(const Digest& secret, std::string_view context,
+                                 const Source& importer_source,
+                                 const std::vector<SurfaceDependency>& deps);
 // The source key a unit's body spans are recorded under (stable across builds
 // with one context).
-Digest summary_source_key(const Digest& secret, std::string_view context,
-                          const Source& source);
+Digest SummarySourceKey(const Digest& secret, std::string_view context,
+                        const Source& source);
 
 struct SummaryObservation {
   std::string_view lookup = "not_checked";
@@ -77,7 +76,7 @@ struct SummaryObservation {
   // A borrow worker writes only its unit. Merge after the final pass, never
   // from a failed try.
   std::vector<const Function*> borrow_reports;
-  void record(const Function& function, BodyEffects effects);
+  void Record(const Function& function, BodyEffects effects);
 };
 struct SummaryReport {
   uint64_t units_tainted = 0;
@@ -111,7 +110,7 @@ struct BodySummaries final : BodySkips {
   std::string_view miss = "prediction_miss";
   BodyEffects active_effects;  // the checker processes plain bodies serially
   std::vector<SummaryObservation> observations;  // empty unless tracing
-  SummaryReport report(const Program& program, bool explain) const;
+  SummaryReport Report(const Program& program, bool explain) const;
   // By unit index, sized at begin():
   std::vector<const UnitSummary*>
       used;                     // the summary a skipped unit took, else null
@@ -166,34 +165,34 @@ struct BodySummaries final : BodySkips {
   uint32_t effect_scope_depth = 0;
   uint64_t scope_entry_reg = 0;
   uint64_t scope_reg_delta = 0;
-  bool commit_pending_effects(std::size_t index);
+  bool CommitPendingEffects(std::size_t index);
   // After `loaded` (and optional `std_loaded`) is read (before the load): the
   // lookup tables.
-  void index();
-  void begin(const Program& program);
+  void Index();
+  void Begin(const Program& program);
   std::vector<Span> SkippedBodies(const Source& source) const override;
   void ForgetSource(const Source& source) const override;
-  void clear_source_keys() const;
-  const Digest& source_key(const Source& source) const;
-  const Digest& std_source_key(const Source& source) const;
+  void ClearSourceKeys() const;
+  const Digest& SourceKey(const Source& source) const;
+  const Digest& StdSourceKey(const Source& source) const;
   // Before unit `index`'s bodies: computes its prediction and takes a matching
   // summary, or parses the unit's lazy bodies.
   void EnterUnit(Program& program, std::size_t index,
                  bool (&parse_lazy_body)(Source&, Function&));
-  bool skips(std::size_t unit) const {
+  bool Skips(std::size_t unit) const {
     return unit < used.size() && used[unit] != nullptr;
   }
 
  private:
-  void take_summary(Program& program, std::size_t index);
+  void TakeSummary(Program& program, std::size_t index);
 };
 // Applies the skipped units' recorded replacement bits (before the borrow
 // check's fixpoint).
-void apply_summary_bits(Program& program);
+void ApplySummaryBits(Program& program);
 // L4.4 / L-OWN.8: verifies after check_borrows that skipped units' consumed
 // split surfaces and package-internal inferred receiver views still match
 // non-skipped upstream units (else SummaryStale).
-void verify_post_borrow_surfaces(const Program& program);
+void VerifyPostBorrowSurfaces(const Program& program);
 // P2 a4b (D-P2.32): what O2 per-module CGUs copied this build
 // (Partition::cross_unit_inline): the copied functions (left out of their
 // unit's summary, so always checked) and per unit the other units its CGUs
@@ -201,18 +200,18 @@ void verify_post_borrow_surfaces(const Program& program);
 struct SummaryCopies {
   std::vector<const Function*> copied;    // ascending, distinct
   std::vector<std::vector<size_t>> deps;  // by unit index, ascending
-  [[nodiscard]] bool has(const Function* f) const;
+  [[nodiscard]] bool Has(const Function* f) const;
 };
 // From each CGU's referenced other-unit functions (IrCounts::cross_unit_callees
 // or its copy record; nothing = unknown, which only a non-copying build has).
-SummaryCopies summary_copies(
+SummaryCopies CollectSummaryCopies(
     const Program& program, const Partition& cgus,
     const std::vector<std::optional<std::vector<std::string>>>& callees);
 // The summary file this build writes: every unit no plain body tainted, with
 // `inputs` (by unit index) as each one's input digest.
-SummaryFile collect_summaries(const Program& program,
-                              const std::vector<std::string>& inputs,
-                              const SummaryCopies* copies = nullptr);
+SummaryFile CollectSummaries(const Program& program,
+                             const std::vector<std::string>& inputs,
+                             const SummaryCopies* copies = nullptr);
 }  // namespace crux
 
 #endif  // AGNI_SRC_CACHE_SUMMARY_H_

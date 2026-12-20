@@ -137,7 +137,7 @@ PartitionMemoKeyInfo compute_partition_memo_key(
       DigestEqual(candidate->slot_key, info.slot_key);
   for (size_t u = 0; u < n; ++u) {
     if (can_reuse_placements && program.body_summaries &&
-        program.body_summaries->skips(u) && program.body_summaries->used[u] &&
+        program.body_summaries->Skips(u) && program.body_summaries->used[u] &&
         DigestEqual(program.body_summaries->used[u]->input,
                     candidate->unit_inputs[u])) {
       info.unit_placements[u] = candidate->unit_placements[u];

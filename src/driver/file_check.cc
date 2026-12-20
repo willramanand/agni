@@ -202,7 +202,7 @@ void CheckOwnership(Program& program, Source& source, Timings& timings) {
     write();
   });
   collect_consumed_surfaces(program);
-  verify_post_borrow_surfaces(program);
+  VerifyPostBorrowSurfaces(program);
   // R9 step 4: the async state-machine layout needs the checked, borrow-checked
   // bodies.
   ReportPinning(program, source);

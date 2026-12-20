@@ -282,7 +282,7 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
   auto* const summaries =
       (root_only || only_units) ? nullptr : program.body_summaries;
   if (summaries) {
-    apply_summary_bits(program);
+    ApplySummaryBits(program);
   }
   const ReceiverViewLookup rv_lookup(program);
   const size_t rv_workers = FrontendWorkers(order.size());
@@ -313,7 +313,7 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
     };
     auto& unit = *program.units[index];
     const progress::Step step(&unit.module.name);
-    const bool skipped = summaries && summaries->skips(index);
+    const bool skipped = summaries && summaries->Skips(index);
     auto check_fn = [&](Function& function) {
       if (function.c_abi == Function::CAbi::Extern || function.builtin ||
           (unit.shipped_std && function.lazy_body.end != 0)) {
@@ -323,7 +323,7 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
         function.replacement_spans.assign(function.parameters.size(), Span{});
         return;
       }
-      const bool plain = summaries && summary_plain_function(function);
+      const bool plain = summaries && SummaryPlainFunction(function);
       if (plain && skipped && function.summary_skipped) {
         return;  // a4b: a skipped unit's copied bodies are still walked
       }
@@ -472,7 +472,7 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
     effects.Add(SummaryEffect::kBorrowDiagnostic);
     for (auto& observation : summaries->observations) {
       for (const Function* function : observation.borrow_reports) {
-        observation.record(*function, effects);
+        observation.Record(*function, effects);
       }
       observation.borrow_reports.clear();
     }
