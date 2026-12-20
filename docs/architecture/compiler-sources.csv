@@ -475,3 +475,4 @@ src/main.cpp,src/driver/dependencies.cc,driver,src/driver/dependencies.cc,5,all,
 src/main.cpp,src/driver/dependencies.h,driver,src/driver/dependencies.h,5,all,,describe and publish source dependencies
 src/checker.cpp,src/sema/incremental/body_compatibility.h,sema,src/sema/incremental/body_compatibility.h,6,all,,verify incremental body replacement
 src/checker.cpp,src/sema/incremental/body_compatibility.cc,sema,src/sema/incremental/body_compatibility.cc,6,all,crux_frontend,verify incremental body replacement
+src/checker.cpp,src/diagnostics/item_paths.cc,diagnostics,src/diagnostics/item_paths.cc,6,all,crux_frontend,spell diagnostic item paths
