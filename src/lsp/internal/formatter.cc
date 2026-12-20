@@ -15,9 +15,9 @@ namespace crux::lsp {
 // Shared formatter; unsafe or unsupported input yields no edits and a message.
 std::optional<std::string> Server::Formatted(const Document& document) {
   try {
-    auto configuration = format_configuration(document.path);
+    auto configuration = FormatConfiguration(document.path);
     Source source{DisplayPath(document.path), document.text, {}};
-    return format_source(source, configuration.options);
+    return FormatSource(source, configuration.options);
   } catch (const FormatError& error) {
     ShowMessage(
         2, "Agni formatting refused (" + error.code + "): " + error.what());

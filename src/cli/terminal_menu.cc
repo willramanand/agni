@@ -40,52 +40,52 @@ struct Size {
 };
 
 enum class Key {
-  idle,
-  previous,
-  next,
-  first,
-  last,
-  number,
-  hover,
-  click,
-  accept,
-  guide,
-  back,
-  focus,
-  quit,
-  interrupt
+  kIdle,
+  kPrevious,
+  kNext,
+  kFirst,
+  kLast,
+  kNumber,
+  kHover,
+  kClick,
+  kAccept,
+  kGuide,
+  kBack,
+  kFocus,
+  kQuit,
+  kInterrupt
 };
 struct Event {
-  Key key = Key::idle;
+  Key key = Key::kIdle;
   int x = 0, y = 0;  // one-based terminal cells
 };
 
-Event character(int ch) {
+Event Character(int ch) {
   if (ch >= '1' && ch <= '7') {
-    return {Key::number, ch - '1'};
+    return {Key::kNumber, ch - '1'};
   }
   switch (ch) {
     case 'K':
     case 'k':
-      return {Key::previous};
+      return {Key::kPrevious};
     case 'J':
     case 'j':
     case '\t':
-      return {Key::next};
+      return {Key::kNext};
     case '\n':
     case '\r':
-      return {Key::accept};
+      return {Key::kAccept};
     case '?':
-      return {Key::guide};
+      return {Key::kGuide};
     case 27:
-      return {Key::back};
+      return {Key::kBack};
     case 3:
-      return {Key::interrupt, 130};
+      return {Key::kInterrupt, 130};
     case 4:
     case 26:
     case 'q':
     case 'Q':
-      return {Key::quit};
+      return {Key::kQuit};
     default:
       return {};
   }
@@ -187,7 +187,7 @@ Event escape_key(bool& pasting) {
 }
 #endif
 
-bool write_frame(std::string_view text) {
+bool WriteFrame(std::string_view text) {
   return std::fwrite(text.data(), 1, text.size(), stdout) == text.size() &&
          std::fflush(stdout) == 0;
 }
@@ -195,11 +195,11 @@ bool write_frame(std::string_view text) {
 // Own mode changes even if an intermediate operation fails.
 class Screen {
 #ifdef _WIN32
-  HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
-  HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
-  DWORD old_input = 0, old_output = 0;
-  bool saved = false;
-  bool pressed = false;
+  HANDLE input_ = GetStdHandle(STD_INPUT_HANDLE);
+  HANDLE output_ = GetStdHandle(STD_OUTPUT_HANDLE);
+  DWORD old_input_ = 0, old_output_ = 0;
+  bool saved_ = false;
+  bool pressed_ = false;
 #else
   termios saved{};
   bool raw = false, pasting = false;
@@ -208,25 +208,25 @@ class Screen {
   std::array<struct sigaction, signals.size()> old{};
   size_t installed = 0;
 #endif
-  bool visible = false;
+  bool visible_ = false;
 
  public:
   Screen() = default;
   Screen(const Screen&) = delete;
   Screen& operator=(const Screen&) = delete;
 
-  bool open() {
+  bool Open() {
     if (!stdout_terminal() || EnvironmentValue("TERM") == "dumb") {
       return false;
     }
 #ifdef _WIN32
-    if (!GetConsoleMode(input, &old_input) ||
-        !GetConsoleMode(output, &old_output)) {
+    if (!GetConsoleMode(input_, &old_input_) ||
+        !GetConsoleMode(output_, &old_output_)) {
       return false;
     }
-    saved = true;
+    saved_ = true;
     if (!enable_terminal_vt(true) ||
-        !SetConsoleMode(input, ENABLE_MOUSE_INPUT | ENABLE_WINDOW_INPUT |
+        !SetConsoleMode(input_, ENABLE_MOUSE_INPUT | ENABLE_WINDOW_INPUT |
                                    ENABLE_EXTENDED_FLAGS)) {
       return false;
     }
@@ -256,12 +256,12 @@ class Screen {
     }
     raw = true;
 #endif
-    const auto size = dimensions();
+    const auto size = Dimensions();
     if (size.width <= 0 || size.height <= 0) {
       return false;
     }
-    visible = true;
-    return write_frame(
+    visible_ = true;
+    return WriteFrame(
         "\033[?1049h\033[?25l"
 #ifndef _WIN32
         "\033[?1003h\033[?1006h\033[?2004h\033[?1004h"
@@ -270,17 +270,17 @@ class Screen {
   }
 
   ~Screen() {
-    if (visible) {
-      write_frame(
+    if (visible_) {
+      WriteFrame(
 #ifndef _WIN32
           "\033[?1004l\033[?2004l\033[?1006l\033[?1003l"
 #endif
           "\033[0m\033[?25h\033[?1049l");
     }
 #ifdef _WIN32
-    if (saved) {
-      SetConsoleMode(input, old_input);
-      SetConsoleMode(output, old_output);
+    if (saved_) {
+      SetConsoleMode(input_, old_input_);
+      SetConsoleMode(output_, old_output_);
     }
 #else
     if (raw) {
@@ -294,10 +294,10 @@ class Screen {
 #endif
   }
 
-  Size dimensions() const {
+  Size Dimensions() const {
 #ifdef _WIN32
     CONSOLE_SCREEN_BUFFER_INFO info{};
-    if (GetConsoleScreenBufferInfo(output, &info)) {
+    if (GetConsoleScreenBufferInfo(output_, &info)) {
       const auto& area = info.srWindow;
       return {area.Right - area.Left + 1, area.Bottom - area.Top + 1};
     }
@@ -310,50 +310,50 @@ class Screen {
     return {};
   }
 
-  Event read() {
+  Event Read() {
 #ifdef _WIN32
     INPUT_RECORD record{};
     DWORD count = 0;
-    if (!ReadConsoleInputW(input, &record, 1, &count) || count == 0) {
-      return {Key::quit};
+    if (!ReadConsoleInputW(input_, &record, 1, &count) || count == 0) {
+      return {Key::kQuit};
     }
     if (record.EventType == FOCUS_EVENT ||
         record.EventType == WINDOW_BUFFER_SIZE_EVENT) {
-      pressed = false;
-      return {Key::focus};
+      pressed_ = false;
+      return {Key::kFocus};
     }
     if (record.EventType == KEY_EVENT && record.Event.KeyEvent.bKeyDown) {
       const auto& key = record.Event.KeyEvent;
       switch (key.wVirtualKeyCode) {
         case VK_F1:
-          return {Key::guide};
+          return {Key::kGuide};
         case VK_UP:
-          return {Key::previous};
+          return {Key::kPrevious};
         case VK_DOWN:
-          return {Key::next};
+          return {Key::kNext};
         case VK_TAB:
-          return {(key.dwControlKeyState & SHIFT_PRESSED) ? Key::previous
-                                                          : Key::next};
+          return {(key.dwControlKeyState & SHIFT_PRESSED) ? Key::kPrevious
+                                                          : Key::kNext};
         case VK_HOME:
-          return {Key::first};
+          return {Key::kFirst};
         case VK_END:
-          return {Key::last};
+          return {Key::kLast};
         default:
-          return character(key.uChar.UnicodeChar);
+          return Character(key.uChar.UnicodeChar);
       }
     }
     if (record.EventType == MOUSE_EVENT) {
       const auto& m = record.Event.MouseEvent;
       const bool down = (m.dwButtonState & FROM_LEFT_1ST_BUTTON_PRESSED) != 0;
-      const bool click = down && !pressed && m.dwEventFlags == 0;
-      pressed = down;
+      const bool click = down && !pressed_ && m.dwEventFlags == 0;
+      pressed_ = down;
       if (m.dwEventFlags == MOUSE_WHEELED) {
-        return {static_cast<SHORT>(HIWORD(m.dwButtonState)) > 0 ? Key::previous
-                                                                : Key::next};
+        return {static_cast<SHORT>(HIWORD(m.dwButtonState)) > 0 ? Key::kPrevious
+                                                                : Key::kNext};
       }
       CONSOLE_SCREEN_BUFFER_INFO info{};
-      if (GetConsoleScreenBufferInfo(output, &info)) {
-        return {click ? Key::click : Key::hover,
+      if (GetConsoleScreenBufferInfo(output_, &info)) {
+        return {click ? Key::kClick : Key::kHover,
                 m.dwMousePosition.X - info.srWindow.Left + 1,
                 m.dwMousePosition.Y - info.srWindow.Top + 1};
       }
@@ -382,7 +382,7 @@ struct Action {
   std::string_view summary, goal, result;
 };
 
-constexpr std::array actions{
+constexpr std::array kActions{
     Action{"Check", "check", "Check types and ownership",
            "Find issues before building.", "No program is launched."},
     Action{"Build", "build", "Compile the project",
@@ -404,34 +404,34 @@ struct Context {
   std::string title;
 };
 
-Context context() {
-  constexpr int help = 5;
+Context Context() {
+  constexpr int kHelp = 5;
   fs::path root;
   try {
     root = Discover(".");
   } catch (const Error&) {
-    return {help, "No package / agni new NAME"};
+    return {kHelp, "No package / agni new NAME"};
   } catch (const fs::filesystem_error&) {
-    return {help, "Cannot read this directory"};
+    return {kHelp, "Cannot read this directory"};
   }
   try {
     if (VirtualWorkspaceRoot(root)) {
-      return {help, "Open a workspace member"};
+      return {kHelp, "Open a workspace member"};
     }
     return {0, "Package / " + ManifestPackageName(root)};
   } catch (const fs::filesystem_error&) {
-    return {help, "Cannot read this workspace"};
+    return {kHelp, "Cannot read this workspace"};
   } catch (const Error&) {
     // Leave the original diagnostic and its source spans to the check command.
     return {0, "Check the project manifest"};
   }
 }
 
-constexpr int action_count = static_cast<int>(actions.size());
-constexpr int launch = action_count, close_menu = action_count + 1,
-              guide_button = action_count + 2;
-constexpr std::string_view open_label = "[Enter] Launch";
-constexpr std::string_view guide_label = "[?] Guide";
+constexpr int kActionCount = static_cast<int>(kActions.size());
+constexpr int kLaunch = kActionCount, kCloseMenu = kActionCount + 1,
+              kGuideButton = kActionCount + 2;
+constexpr std::string_view kOpenLabel = "[Enter] Launch";
+constexpr std::string_view kGuideLabel = "[?] Guide";
 
 struct Layout {
   int first, left, top, width, rows, footer;
@@ -440,38 +440,38 @@ struct Layout {
   Layout(Size size, int start)
       : first(start),
         left(std::max(1, (size.width - 76) / 2 + 1)),
-        top(std::max(1, (size.height - (action_count - start + 7)) / 2 + 1)),
+        top(std::max(1, (size.height - (kActionCount - start + 7)) / 2 + 1)),
         width(std::min(size.width - 1, 76)),
         rows(top + 3),
-        footer(rows + action_count - start + 2),
-        usable(width >= 32 && size.height >= action_count - start + 6) {}
+        footer(rows + kActionCount - start + 2),
+        usable(width >= 32 && size.height >= kActionCount - start + 6) {}
 
-  int guide_col() const {
-    return width - static_cast<int>(guide_label.size()) - 1;
+  int GuideCol() const {
+    return width - static_cast<int>(kGuideLabel.size()) - 1;
   }
 
-  int hit(Event where, bool guide) const {
+  int Hit(Event where, bool guide) const {
     const int col = where.x - left;
     if (!usable || col < 0 || col >= width) {
       return -1;
     }
-    if (where.y == top && col >= guide_col()) {
-      return guide_button;
+    if (where.y == top && col >= GuideCol()) {
+      return kGuideButton;
     }
     if (where.y == footer) {
-      if (col <= static_cast<int>(open_label.size())) {
-        return launch;
+      if (col <= static_cast<int>(kOpenLabel.size())) {
+        return kLaunch;
       }
       if (col >= 17 && col <= (guide ? 27 : 28)) {
-        return close_menu;
+        return kCloseMenu;
       }
     }
-    return !guide && where.y >= rows && where.y < rows + action_count - first
+    return !guide && where.y >= rows && where.y < rows + kActionCount - first
                ? first + where.y - rows
                : -1;
   }
 
-  std::string draw(const Context& page, int selected, int hover, bool color,
+  std::string Draw(const Context& page, int selected, int hover, bool color,
                    bool clear, bool guide) const {
     std::string frame = clear ? "\033[H\033[2J" : "";
     frame.reserve(1600);
@@ -497,7 +497,7 @@ struct Layout {
       paint(1, 0, "Resize or Esc to close");
       return frame;
     }
-    const auto& current = actions[static_cast<size_t>(selected)];
+    const auto& current = kActions[static_cast<size_t>(selected)];
     auto button = [&](int y, int col, int id, std::string_view label) {
       paint(y, col, hover == id ? "*" : " ");
       paint(y, col + 1, label, hover == id ? "\033[7m" : "\033[1m");
@@ -506,7 +506,7 @@ struct Layout {
     paint(top, 0, "AGNI", "\033[1;33m");
     // All titles use validated ASCII metadata. Keep both ends of long names.
     std::string_view title = page.title;
-    const auto room = static_cast<size_t>(guide_col() - 8);
+    const auto room = static_cast<size_t>(GuideCol() - 8);
     if (title.size() > room && title.starts_with("Package / ")) {
       title.remove_prefix(10);
     } else if (title.size() > room) {
@@ -522,7 +522,7 @@ struct Layout {
     } else {
       paint(top, 7, title);
     }
-    button(top, guide_col(), guide_button, guide ? "[?] Back " : guide_label);
+    button(top, GuideCol(), kGuideButton, guide ? "[?] Back " : kGuideLabel);
     paint(top + 1, 0, rule, "\033[2m");
     if (guide) {
       paint(top + 2, 0, "Guide / " + std::string(current.name), "\033[1;33m");
@@ -538,8 +538,8 @@ struct Layout {
         paint(rows + 1, 32, "1 - 2    Select", "\033[1;36m");
       }
     } else {
-      for (int i = first; i < action_count; ++i) {
-        const auto& action = actions[static_cast<size_t>(i)];
+      for (int i = first; i < kActionCount; ++i) {
+        const auto& action = kActions[static_cast<size_t>(i)];
         std::string row = selected == i ? ">" : " ";
         row += hover == i ? "* " : "  ";
         row += std::to_string(i - first + 1) + "  ";
@@ -563,8 +563,8 @@ struct Layout {
     paint(footer - 2, 0, rule, "\033[2m");
     paint(footer - 1, 0, "  $ agni " + std::string(current.command),
           "\033[1;36m");
-    button(footer, 0, launch, open_label);
-    button(footer, 17, close_menu, guide ? "[Esc] Back" : "[Esc] Close");
+    button(footer, 0, kLaunch, kOpenLabel);
+    button(footer, 17, kCloseMenu, guide ? "[Esc] Back" : "[Esc] Close");
     if (width >= 56) {
       paint(footer, 32, "Up/Down or wheel to move", "\033[2m");
     }
@@ -576,18 +576,18 @@ struct Layout {
 };
 }  // namespace
 
-MenuResult terminal_menu(std::string_view color_flag) {
+MenuResult TerminalMenu(std::string_view color_flag) {
   Screen screen;
-  if (!screen.open()) {
+  if (!screen.Open()) {
     return {"--help", 0};
   }
   const bool color = resolve_color(color_flag, false, true);
-  const auto page = context();
+  const auto page = Context();
   Size size{};
   int selected = page.first, hover = -1;
   bool dirty = true, guide = false, clear = false;
   for (;;) {
-    const auto current = screen.dimensions();
+    const auto current = screen.Dimensions();
     if (current.width <= 0 || current.height <= 0) {
       return {nullptr, 1};
     }
@@ -598,76 +598,76 @@ MenuResult terminal_menu(std::string_view color_flag) {
       dirty = true;
     }
     const Layout view(size, page.first);
-    if (dirty && !write_frame(view.draw(page, selected, hover, color,
+    if (dirty && !WriteFrame(view.Draw(page, selected, hover, color,
                                         resized || clear, guide))) {
       return {nullptr, 1};
     }
     dirty = false;
     clear = false;
-    const auto event = screen.read();
-    if (event.key == Key::quit || event.key == Key::interrupt) {
+    const auto event = screen.Read();
+    if (event.key == Key::kQuit || event.key == Key::kInterrupt) {
       return {nullptr, event.x};
     }
-    if (event.key == Key::back && (!guide || !view.usable)) {
+    if (event.key == Key::kBack && (!guide || !view.usable)) {
       return {nullptr, 0};
     }
-    if (event.key == Key::focus) {
+    if (event.key == Key::kFocus) {
       hover = -1;
       clear = dirty = true;
       continue;
     }
-    if (!view.usable || event.key == Key::idle || screen.dimensions() != size) {
+    if (!view.usable || event.key == Key::kIdle || screen.Dimensions() != size) {
       continue;
     }
     const int before = selected, pointer = hover;
     hover = -1;
     switch (event.key) {
-      case Key::guide:
-      case Key::back:
+      case Key::kGuide:
+      case Key::kBack:
         guide = !guide;
         clear = true;
         break;
-      case Key::first:
+      case Key::kFirst:
         selected = page.first;
         break;
-      case Key::last:
-        selected = action_count - 1;
+      case Key::kLast:
+        selected = kActionCount - 1;
         break;
-      case Key::previous:
+      case Key::kPrevious:
         selected = std::max(page.first, selected - 1);
         break;
-      case Key::next:
-        selected = std::min(action_count - 1, selected + 1);
+      case Key::kNext:
+        selected = std::min(kActionCount - 1, selected + 1);
         break;
-      case Key::number:
-        if (page.first + event.x < action_count) {
+      case Key::kNumber:
+        if (page.first + event.x < kActionCount) {
           selected = page.first + event.x;
         }
         break;
-      case Key::click:
-      case Key::hover:
-        hover = view.hit(event, guide);
-        if (event.key == Key::hover) {
+      case Key::kClick:
+      case Key::kHover:
+        hover = view.Hit(event, guide);
+        if (event.key == Key::kHover) {
           break;
         }
-        if (hover == guide_button || (hover == close_menu && guide)) {
+        if (hover == kGuideButton || (hover == kCloseMenu && guide)) {
           guide = !guide;
           clear = true;
           hover = -1;
           break;
         }
-        if (hover == close_menu) {
+        if (hover == kCloseMenu) {
           return {nullptr, 0};
         }
-        if (hover != launch) {
+        if (hover != kLaunch) {
           if (hover >= 0) {
             selected = hover;
           }
           break;
         }
         [[fallthrough]];
-      case Key::accept:
-        return {actions[static_cast<size_t>(selected)].command, 0};
+      case Key::kAccept:
+        return {kActions[static_cast<size_t>(selected)].command, 0};
       default:
         break;
     }

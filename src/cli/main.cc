@@ -22,7 +22,7 @@
 #include "support/tool_name.h"
 
 int main(int argc, char** argv) {
-  if (const auto result = crux::try_cli_help(argc, argv)) {
+  if (const auto result = crux::TryCliHelp(argc, argv)) {
     return *result;
   }
   const auto route = crux::cli::RouteCommand(argc, argv);
@@ -33,7 +33,7 @@ int main(int argc, char** argv) {
     std::string selection;
     char* chosen[3]{};
     if (argc == 1 || (argc == 2 && std::string_view(argv[1]) == "ui")) {
-      const auto result = crux::project::terminal_menu();
+      const auto result = crux::project::TerminalMenu();
       if (!result.command) {
         return result.status;
       }
@@ -52,7 +52,7 @@ int main(int argc, char** argv) {
       using crux::cli::CommandRoute;
       switch (route) {
         case CommandRoute::kFormatter:
-          return crux::run_formatter(argc - 1, argv + 1);
+          return crux::RunFormatter(argc - 1, argv + 1);
         case CommandRoute::kExplain:
           return crux::run_explain(argc - 1, argv + 1);
         case CommandRoute::kLanguageServer:

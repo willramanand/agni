@@ -139,7 +139,7 @@ void run_stage(crux::Source& source) {
             // Self-test build: proves a self-check failure fails the harness.
             source.fail("F0001", "injected formatter self-check failure", {0, 0});
 #else
-            (void)format_source(source);
+            (void)FormatSource(source);
 #endif
         } catch (const Stop&) {
             // F0001 is the formatter's self-check failing (its output does not reparse or does

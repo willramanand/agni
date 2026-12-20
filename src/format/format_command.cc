@@ -48,11 +48,11 @@ struct FileEdit {
   fs::path logical, target, config;
   std::string original, formatted;
   bool written = false;
-  bool changed() const { return original != formatted; }
+  bool Changed() const { return original != formatted; }
 };
 // Source reads are bounded by the bytes read, not the stat size, which a
 // growing file or a /proc-style file (size 0) understates.
-std::string source_text(const FileEdit& edit) {
+std::string SourceText(const FileEdit& edit) {
   auto source = ReadBounded(edit.target, source_size_limit());
   if (source.status == BoundedRead::kTooLarge) {
     throw FormatError("FMT0001", "source exceeds " + source_size_limit_text() +
@@ -66,11 +66,11 @@ std::string source_text(const FileEdit& edit) {
 }
 // The target still holds exactly the bytes that were formatted (no larger read
 // than that).
-bool unchanged(const FileEdit& edit) {
+bool Unchanged(const FileEdit& edit) {
   const auto current = ReadBounded(edit.target, edit.original.size());
   return current.status == BoundedRead::kOk && current.text == edit.original;
 }
-void replace(FileEdit& edit) {
+void Replace(FileEdit& edit) {
   fs::path directory, temporary;
   std::random_device random;
   for (size_t attempt = 0; attempt < 16; ++attempt) {
@@ -99,7 +99,7 @@ void replace(FileEdit& edit) {
           "cannot completely write formatted source: " + edit.logical.string());
     }
     fs::permissions(temporary, fs::status(edit.target).permissions());
-    if (!unchanged(edit)) {
+    if (!Unchanged(edit)) {
       throw FormatError("FMT0002", "source changed during formatting; retry: " +
                                        edit.logical.string());
     }
@@ -118,7 +118,7 @@ void replace(FileEdit& edit) {
 // No pointer passed to Agni outlives this call. Windows OsString uses WTF-8,
 // including unpaired UTF-16 surrogates. Narrow CRT argv would lose them.
 #ifdef _WIN32
-void append_windows_arg(std::string& packed, const wchar_t* arg) {
+void AppendWindowsArg(std::string& packed, const wchar_t* arg) {
   for (; *arg; ++arg) {
     uint32_t c = *arg;
     if (c >= 0xd800 && c <= 0xdbff && arg[1] >= 0xdc00 && arg[1] <= 0xdfff) {
@@ -146,7 +146,7 @@ void append_windows_arg(std::string& packed, const wchar_t* arg) {
 }
 #endif
 
-int run_agni_formatter(int argc, char** argv,
+int RunAgniFormatter(int argc, char** argv,
                        const std::string* standard_input) {
   std::string packed;
 #ifdef _WIN32
@@ -158,7 +158,7 @@ int run_agni_formatter(int argc, char** argv,
     throw FormatError("FMT0002", "cannot read native formatter arguments");
   }
   for (int i = 1; i < count; ++i) {
-    append_windows_arg(packed, args[i]);
+    AppendWindowsArg(packed, args[i]);
   }
   (void)argv;
 #else
@@ -179,7 +179,7 @@ int run_agni_formatter(int argc, char** argv,
                       standard_input ? standard_input->size() : 0);
 }
 
-std::string input() {
+std::string Input() {
   std::string text;
   std::array<char, 8192> buffer;
   while (std::cin) {
@@ -202,7 +202,7 @@ std::string input() {
 // (MetadataSizeLimit). Each path must be UTF-8 without NUL bytes (a NUL would
 // silently cut the path at the OS boundary; invalid UTF-8 has no portable path
 // spelling): such a line is refused as FMT0001 naming `@LIST:LINE`.
-std::vector<fs::path> response_file(const std::string& name) {
+std::vector<fs::path> ResponseFile(const std::string& name) {
   if (name.empty()) {
     throw FormatError("FMT0001", "@ must be followed by a path list file");
   }
@@ -241,7 +241,7 @@ std::vector<fs::path> response_file(const std::string& name) {
   }
   return paths;
 }
-void report(int code, bool check, const std::vector<FileEdit>& files,
+void Report(int code, bool check, const std::vector<FileEdit>& files,
             const std::string& diagnostic = {}, const std::string& message = {},
             const std::vector<Diagnostic>& syntax_diagnostics = {},
             bool stdin_mode = false) {
@@ -259,7 +259,7 @@ void report(int code, bool check, const std::vector<FileEdit>& files,
     const auto& file = files[i];
     std::cout << (i ? "," : "")
               << "{\"path\":" << JsonString(file.logical.string())
-              << ",\"changed\":" << (file.changed() ? "true" : "false")
+              << ",\"changed\":" << (file.Changed() ? "true" : "false")
               << ",\"written\":" << (file.written ? "true" : "false")
               << ",\"config\":"
               << (file.config.empty() ? "null"
@@ -296,7 +296,7 @@ void report(int code, bool check, const std::vector<FileEdit>& files,
 }  // namespace
 // Called synchronously before any edit. Reuse the parser's locations on the
 // exact rejected bytes. Do not reopen the file, re-read stdin or apply edits.
-extern "C" void agni_fmt_refused(const uint8_t* name, size_t name_len,
+extern "C" void AgniFmtRefused(const uint8_t* name, size_t name_len,
                                  const uint8_t* data, size_t len,
                                  uint32_t reason) noexcept {
   try {
@@ -360,7 +360,7 @@ extern "C" void agni_fmt_refused(const uint8_t* name, size_t name_len,
   }
 }
 
-int run_formatter(int argc, char** argv) {
+int RunFormatter(int argc, char** argv) {
   bool json = false, check = false, stdin_mode = false;
   fs::path stdin_path, config;
   // Explicit lists remain operands even when they contain no paths.
@@ -406,12 +406,12 @@ int run_formatter(int argc, char** argv) {
         }
         json = format == "json";
       } else if (argument == "--help" || argument == "-h") {
-        constexpr std::string_view cli = "agni";
+        constexpr std::string_view kCli = "agni";
         std::cout
-            << cli
+            << kCli
             << " fmt [FILE|DIR|@LIST]... [--check] [--config PATH] "
                "[--format human|json]\n"
-            << cli
+            << kCli
             << " fmt --stdin --stdin-filepath PATH [--check] [--config PATH]\n"
                "No operand: every .agni source of the package around the "
                "current directory.\n"
@@ -429,7 +429,7 @@ int run_formatter(int argc, char** argv) {
         throw FormatError("FMT0001", "unknown formatter option: " + argument);
       } else if (argument.starts_with('@')) {
         has_operand = true;
-        for (auto& listed : response_file(argument.substr(1))) {
+        for (auto& listed : ResponseFile(argument.substr(1))) {
           operands.push_back(std::move(listed));
         }
       } else {
@@ -445,7 +445,7 @@ int run_formatter(int argc, char** argv) {
     }
     std::optional<std::string> standard_input;
     if (stdin_mode) {
-      standard_input = input();
+      standard_input = Input();
     }
     // D-C261: the C++ engine owns JSON and no-operand package discovery.
     // An explicit differential oracle never changes the default route.
@@ -454,7 +454,7 @@ int run_formatter(int argc, char** argv) {
       throw FormatError("FMT0001", "AGNI_FMT_ENGINE must be agni or cxx");
     }
     if (!json && (stdin_mode || has_operand) && engine != "cxx") {
-      return run_agni_formatter(argc, argv,
+      return RunAgniFormatter(argc, argv,
                                 standard_input ? &*standard_input : nullptr);
     }
     // Operands: a file is formatted as given (twice is an error); a directory,
@@ -513,12 +513,12 @@ int run_formatter(int argc, char** argv) {
           continue;
         }
       }
-      auto configuration = format_configuration(edit.logical, config);
+      auto configuration = FormatConfiguration(edit.logical, config);
       edit.config = configuration.path;
-      edit.original = stdin_mode ? *standard_input : source_text(edit);
+      edit.original = stdin_mode ? *standard_input : SourceText(edit);
       Source source{edit.logical.string(), edit.original, {}};
       try {
-        edit.formatted = format_source(source, configuration.options);
+        edit.formatted = FormatSource(source, configuration.options);
       } catch (const Stop&) {
         diagnostics = std::move(source.diagnostics);
         throw FormatError(
@@ -532,25 +532,25 @@ int run_formatter(int argc, char** argv) {
     const int code = check && changed ? 1 : 0;
     if (!check && !stdin_mode) {
       for (const auto& edit : edits) {
-        if (!unchanged(edit)) {
+        if (!Unchanged(edit)) {
           throw FormatError("FMT0002",
                             "source changed during formatting; retry: " +
                                 edit.logical.string());
         }
       }
       for (auto& edit : edits) {
-        if (edit.changed()) {
-          replace(edit);
+        if (edit.Changed()) {
+          Replace(edit);
         }
       }
     }
     if (json) {
-      report(code, check, edits, {}, {}, {}, stdin_mode);
+      Report(code, check, edits, {}, {}, {}, stdin_mode);
     } else if (stdin_mode && !check) {
       std::cout << edits[0].formatted;
     } else if (check && changed) {
       for (const auto& edit : edits) {
-        if (edit.changed()) {
+        if (edit.Changed()) {
           std::cerr << "needs formatting: " << edit.logical.string() << '\n';
         }
       }
@@ -558,7 +558,7 @@ int run_formatter(int argc, char** argv) {
     return code;
   } catch (const FormatError& error) {
     if (json) {
-      report(2, check, edits, error.code, error.what(), diagnostics);
+      Report(2, check, edits, error.code, error.what(), diagnostics);
     } else {
       std::cerr << error.code << ": " << error.what() << '\n';
       for (const auto& diagnostic : diagnostics) {
@@ -570,7 +570,7 @@ int run_formatter(int argc, char** argv) {
     }
   } catch (const std::exception& error) {
     if (json) {
-      report(2, check, edits, "FMT0002", error.what());
+      Report(2, check, edits, "FMT0002", error.what());
     } else {
       std::cerr << "FMT0002: " << error.what() << '\n';
     }

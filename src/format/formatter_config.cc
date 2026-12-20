@@ -4,7 +4,7 @@
 
 namespace crux {
 namespace fs = std::filesystem;
-FormatConfiguration format_configuration(const fs::path& logical_file,
+FormatConfiguration FormatConfiguration(const fs::path& logical_file,
                                          const fs::path& explicit_config) {
   FormatConfiguration result;
   if (!explicit_config.empty()) {
@@ -83,32 +83,32 @@ FormatConfiguration format_configuration(const fs::path& logical_file,
       if (!text || (*text != "attached" && *text != "next_line")) {
         invalid();
       }
-      result.options.braces = *text == "attached" ? FormatOptions::Attached
-                                                  : FormatOptions::NextLine;
+      result.options.braces = *text == "attached" ? FormatOptions::kAttached
+                                                  : FormatOptions::kNextLine;
     } else if (name == "wrap") {
       const auto text = value.value<std::string>();
       if (!text ||
           (*text != "width" && *text != "preserve" && *text != "always")) {
         invalid();
       }
-      result.options.wrapping = *text == "width"      ? FormatOptions::Width
-                                : *text == "preserve" ? FormatOptions::Preserve
-                                                      : FormatOptions::Always;
+      result.options.wrapping = *text == "width"      ? FormatOptions::kWidth
+                                : *text == "preserve" ? FormatOptions::kPreserve
+                                                      : FormatOptions::kAlways;
     } else if (name == "trailing_commas") {
       const auto text = value.value<std::string>();
       if (!text || (*text != "preserve" && *text != "multiline")) {
         invalid();
       }
       result.options.commas =
-          *text == "preserve" ? FormatOptions::Keep : FormatOptions::Multiline;
+          *text == "preserve" ? FormatOptions::kKeep : FormatOptions::kMultiline;
     } else if (name == "newline") {
       const auto text = value.value<std::string>();
       if (!text || (*text != "auto" && *text != "lf" && *text != "crlf")) {
         invalid();
       }
-      result.options.newline = *text == "auto" ? FormatOptions::Auto
-                               : *text == "lf" ? FormatOptions::Lf
-                                               : FormatOptions::Crlf;
+      result.options.newline = *text == "auto" ? FormatOptions::kAuto
+                               : *text == "lf" ? FormatOptions::kLf
+                                               : FormatOptions::kCrlf;
     } else {
       throw FormatError("FMT0001", "unknown formatter setting '" + name +
                                        "' in " + result.path.string());

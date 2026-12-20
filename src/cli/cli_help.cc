@@ -18,7 +18,7 @@ struct Topic {
 
 // Keep presentation independent of command recognition. A help request never
 // opens the current project, starts a worker or runs an example.
-constexpr Topic topics[] = {
+constexpr Topic kTopics[] = {
     {"check", "Check code without producing a program.",
      "check [FILE.agni] [options]",
      "A file checks its imports. Without a file, check the current package.\n"
@@ -278,8 +278,8 @@ constexpr Topic topics[] = {
      "agni check hello.agni --diagnostic-style=rich --color=never"},
 };
 
-const Topic* lookup(std::string_view name) {
-  for (const auto& topic : topics) {
+const Topic* Lookup(std::string_view name) {
+  for (const auto& topic : kTopics) {
     if (topic.name == name) {
       return &topic;
     }
@@ -287,7 +287,7 @@ const Topic* lookup(std::string_view name) {
   return nullptr;
 }
 
-void examples(std::string_view lines, const AnsiPalette& p, bool usage) {
+void Examples(std::string_view lines, const AnsiPalette& p, bool usage) {
   while (!lines.empty()) {
     const auto n = lines.find('\n');
     std::cout << "  " << p.green_bold << (usage ? "agni " : "")
@@ -299,22 +299,22 @@ void examples(std::string_view lines, const AnsiPalette& p, bool usage) {
   }
 }
 
-void show_topic(const Topic& topic, std::string_view color) {
+void ShowTopic(const Topic& topic, std::string_view color) {
   const auto p = ansi_palette(resolve_color(color, false, true));
   std::cout << p.cyan_bold << "agni help " << topic.name << p.reset << "  "
             << topic.summary << "\n\n"
             << p.bold << "Usage" << p.reset << '\n';
-  examples(topic.usage, p, true);
+  Examples(topic.usage, p, true);
   std::cout << '\n'
             << topic.details << "\n\n"
             << p.bold << "Examples" << p.reset << '\n';
-  examples(topic.example, p, false);
+  Examples(topic.example, p, false);
   std::cout << "\n"
             << p.cyan_bold << "agni help" << p.reset
             << "  All commands and guides\n";
 }
 
-int usage_error(std::string_view message, std::string_view color) {
+int UsageError(std::string_view message, std::string_view color) {
   const auto p = ansi_palette(resolve_color(color, false));
   std::cerr << p.red_bold << "error:" << p.reset << ' ' << message << '\n'
             << p.cyan_bold << "usage:" << p.reset
@@ -324,7 +324,7 @@ int usage_error(std::string_view message, std::string_view color) {
 }
 }  // namespace
 
-void print_cli_help(std::string_view color_flag) {
+void PrintCliHelp(std::string_view color_flag) {
   const auto p = ansi_palette(resolve_color(color_flag, false, true));
   auto heading = [&](std::string_view title) {
     std::cout << '\n' << p.cyan_bold << title << p.reset << '\n';
@@ -369,7 +369,7 @@ void print_cli_help(std::string_view color_flag) {
                "AGNI_BUILD_DIR\n";
 }
 
-std::optional<int> try_cli_help(int argc, char** argv) {
+std::optional<int> TryCliHelp(int argc, char** argv) {
   if (argc < 2) {
     return std::nullopt;
   }
@@ -378,7 +378,7 @@ std::optional<int> try_cli_help(int argc, char** argv) {
   };
   const std::string_view first = argv[1];
   const bool dedicated = first == "help" || is_help(first);
-  if (!dedicated && (argc < 3 || !is_help(argv[2]) || !lookup(first))) {
+  if (!dedicated && (argc < 3 || !is_help(argv[2]) || !Lookup(first))) {
     return std::nullopt;
   }
   // These commands have richer domain-specific help. Preserve their own writer.
@@ -411,14 +411,14 @@ std::optional<int> try_cli_help(int argc, char** argv) {
     }
   }
   if (!problem.empty()) {
-    return usage_error(problem, color);
+    return UsageError(problem, color);
   }
   if (name.empty()) {
-    print_cli_help(color);
-  } else if (const auto* topic = lookup(name)) {
-    show_topic(*topic, color);
+    PrintCliHelp(color);
+  } else if (const auto* topic = Lookup(name)) {
+    ShowTopic(*topic, color);
   } else {
-    return usage_error("Unknown help topic.", color);
+    return UsageError("Unknown help topic.", color);
   }
   return 0;
 }

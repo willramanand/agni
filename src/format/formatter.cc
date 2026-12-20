@@ -39,41 +39,41 @@ struct Syntax {
   std::vector<Trivia> trivia;
   std::vector<size_t> statement_ends;
 };
-void statement_ends(const Stmt& statement, std::vector<size_t>& ends);
-void expression_ends(const Expr& expression, std::vector<size_t>& ends) {
+void StatementEnds(const Stmt& statement, std::vector<size_t>& ends);
+void ExpressionEnds(const Expr& expression, std::vector<size_t>& ends) {
   for (const auto& argument : expression.args) {
-    expression_ends(*argument, ends);
+    ExpressionEnds(*argument, ends);
   }
   for (const auto& arm : expression.arms) {
     if (arm->expr) {
-      expression_ends(*arm->expr, ends);
+      ExpressionEnds(*arm->expr, ends);
     }
     if (arm->body) {
-      statement_ends(*arm->body, ends);
+      StatementEnds(*arm->body, ends);
     }
   }
 }
-void statement_ends(const Stmt& statement, std::vector<size_t>& ends) {
+void StatementEnds(const Stmt& statement, std::vector<size_t>& ends) {
   if (statement.kind == Stmt::Match && !statement.if_let_pattern) {
     ends.push_back(statement.expr->span.end);
   }
   for (const auto& child : statement.statements) {
-    statement_ends(*child, ends);
+    StatementEnds(*child, ends);
   }
   for (const auto* child : {statement.body.get(), statement.otherwise.get(),
                             statement.init.get(), statement.increment.get()}) {
     if (child) {
-      statement_ends(*child, ends);
+      StatementEnds(*child, ends);
     }
   }
   for (const auto* expression : {statement.expr.get(), statement.place.get(),
                                  statement.condition.get()}) {
     if (expression) {
-      expression_ends(*expression, ends);
+      ExpressionEnds(*expression, ends);
     }
   }
 }
-Syntax syntax(Source& source) {
+Syntax Syntax(Source& source) {
   source.validate();
   Syntax result;
   auto tokens = Lex(source, &result.trivia);
@@ -83,17 +83,17 @@ Syntax syntax(Source& source) {
     throw Stop{};
   }
   for (const auto& function : module.functions) {
-    statement_ends(*function.body, result.statement_ends);
+    StatementEnds(*function.body, result.statement_ends);
   }
   for (const auto& interface : module.interfaces) {
     for (const auto& requirement : interface.requirements) {
       if (requirement.body) {
-        statement_ends(*requirement.body, result.statement_ends);
+        StatementEnds(*requirement.body, result.statement_ends);
       }
     }
   }
   for (const auto& constant : module.constants) {
-    expression_ends(*constant.expr, result.statement_ends);
+    ExpressionEnds(*constant.expr, result.statement_ends);
   }
   auto annotation_ends = [&](const auto& declarations) {
     for (const auto& declaration : declarations) {
@@ -133,7 +133,7 @@ Syntax syntax(Source& source) {
         result.statement_ends.push_back(annotation.span.end);
       }
       if (variant.discriminant) {
-        expression_ends(*variant.discriminant, result.statement_ends);
+        ExpressionEnds(*variant.discriminant, result.statement_ends);
       }
       for (const auto& field : variant.fields) {
         for (const auto& annotation : field.user_annotations) {
@@ -164,13 +164,13 @@ Syntax syntax(Source& source) {
   annotation_ends(module.static_asserts);
   for (const auto& global : module.globals) {
     if (global.initializer) {  // null for `extern C let / var`
-      expression_ends(*global.initializer, result.statement_ends);
+      ExpressionEnds(*global.initializer, result.statement_ends);
     }
   }
   std::sort(result.statement_ends.begin(), result.statement_ends.end());
   return result;
 }
-size_t columns(const std::string& text) {
+size_t Columns(const std::string& text) {
   return static_cast<size_t>(
       std::count_if(text.begin(), text.end(), [](char c) {
         return (static_cast<unsigned char>(c) & 0xc0) != 0x80 && c != '\r';
@@ -180,7 +180,7 @@ size_t columns(const std::string& text) {
 // terminator, so the
 // `\r` of a CRLF end is not part of it (it would otherwise survive an `lf`
 // rewrite); block comments are kept byte-for-byte, embedded line ends included.
-std::string comment_text(const Source& source, const Trivia& trivia) {
+std::string CommentText(const Source& source, const Trivia& trivia) {
   auto text = source.text.substr(trivia.span.start,
                                  trivia.span.end - trivia.span.start);
   if (trivia.kind == Trivia::kLineComment) {
@@ -192,7 +192,7 @@ std::string comment_text(const Source& source, const Trivia& trivia) {
 }
 // D206: the first line end outside block comments decides `auto`; no line end
 // means LF.
-FormatOptions::Newline detect_newline(const Source& source,
+FormatOptions::Newline DetectNewline(const Source& source,
                                       const Syntax& syntax) {
   for (const auto& trivia : syntax.trivia) {
     size_t end = std::string::npos;
@@ -206,91 +206,91 @@ FormatOptions::Newline detect_newline(const Source& source,
       end = trivia.span.end;  // the lexer stops a line comment at the '\n'
     }
     if (end != std::string::npos) {
-      return end > 0 && source.text[end - 1] == '\r' ? FormatOptions::Crlf
-                                                     : FormatOptions::Lf;
+      return end > 0 && source.text[end - 1] == '\r' ? FormatOptions::kCrlf
+                                                     : FormatOptions::kLf;
     }
   }
-  return FormatOptions::Lf;
+  return FormatOptions::kLf;
 }
 class Writer {
-  const FormatOptions& options;
-  std::string output;
-  size_t column = 0, pending_lines = 0,
-         line_ends = 0;  // line_ends: terminators closing output
-  bool pending_space = false;
-  void budget(size_t extra) const {
-    if (extra > source_size_limit() - output.size()) {
+  const FormatOptions& options_;
+  std::string output_;
+  size_t column_ = 0, pending_lines_ = 0,
+         line_ends_ = 0;  // line_ends: terminators closing output
+  bool pending_space_ = false;
+  void Budget(size_t extra) const {
+    if (extra > source_size_limit() - output_.size()) {
       throw FormatError("FMT0001", "formatted source would exceed " +
                                        source_size_limit_text() +
                                        "; source unchanged");
     }
   }
-  void flush_lines() {
-    if (pending_lines && !output.empty()) {
+  void FlushLines() {
+    if (pending_lines_ && !output_.empty()) {
       const std::string_view ending =
-          options.newline == FormatOptions::Crlf ? "\r\n" : "\n";
-      if (line_ends < pending_lines) {
-        budget((pending_lines - line_ends) * ending.size());
-        for (size_t i = line_ends; i < pending_lines; ++i) {
-          output += ending;
+          options_.newline == FormatOptions::kCrlf ? "\r\n" : "\n";
+      if (line_ends_ < pending_lines_) {
+        Budget((pending_lines_ - line_ends_) * ending.size());
+        for (size_t i = line_ends_; i < pending_lines_; ++i) {
+          output_ += ending;
         }
-        line_ends = pending_lines;
+        line_ends_ = pending_lines_;
       }
-      column = 0;
+      column_ = 0;
     }
-    pending_lines = 0;
+    pending_lines_ = 0;
   }
 
  public:
   size_t depth = 0;
-  explicit Writer(const FormatOptions& options) : options(options) {}
-  void space() { pending_space = true; }
-  void tight() { pending_space = false; }
-  void line(size_t count = 1) {
-    pending_lines = std::max(pending_lines, count);
-    pending_space = false;
+  explicit Writer(const FormatOptions& options) : options_(options) {}
+  void Space() { pending_space_ = true; }
+  void Tight() { pending_space_ = false; }
+  void Line(size_t count = 1) {
+    pending_lines_ = std::max(pending_lines_, count);
+    pending_space_ = false;
   }
-  void attach_comment() {
-    if (pending_lines == 1 && !output.empty() && output.back() != '\n') {
-      pending_lines = 0;
+  void AttachComment() {
+    if (pending_lines_ == 1 && !output_.empty() && output_.back() != '\n') {
+      pending_lines_ = 0;
     }
-    space();
+    Space();
   }
-  bool fits(size_t length) const {
-    const size_t start = pending_lines || column == 0
-                             ? depth * options.indent_width
-                             : column + (pending_space ? 1 : 0);
-    return start + length <= options.line_width;
+  bool Fits(size_t length) const {
+    const size_t start = pending_lines_ || column_ == 0
+                             ? depth * options_.indent_width
+                             : column_ + (pending_space_ ? 1 : 0);
+    return start + length <= options_.line_width;
   }
-  bool starts_line() const { return pending_lines || column == 0; }
-  void write(const std::string& text) {
-    flush_lines();
-    if (column == 0) {
-      budget(options.use_tabs ? depth : depth * options.indent_width);
-      output.append(options.use_tabs ? depth : depth * options.indent_width,
-                    options.use_tabs ? '\t' : ' ');
-      column = depth * options.indent_width;
-    } else if (pending_space && !output.empty() && output.back() != ' ' &&
-               output.back() != '\t') {
-      budget(1);
-      output += ' ';
-      ++column;
+  bool StartsLine() const { return pending_lines_ || column_ == 0; }
+  void Write(const std::string& text) {
+    FlushLines();
+    if (column_ == 0) {
+      Budget(options_.use_tabs ? depth : depth * options_.indent_width);
+      output_.append(options_.use_tabs ? depth : depth * options_.indent_width,
+                    options_.use_tabs ? '\t' : ' ');
+      column_ = depth * options_.indent_width;
+    } else if (pending_space_ && !output_.empty() && output_.back() != ' ' &&
+               output_.back() != '\t') {
+      Budget(1);
+      output_ += ' ';
+      ++column_;
     }
-    pending_space = false;
-    budget(text.size());
-    output += text;
-    line_ends = 0;
+    pending_space_ = false;
+    Budget(text.size());
+    output_ += text;
+    line_ends_ = 0;
     const auto newline = text.find_last_of('\n');
-    column = newline == std::string::npos ? column + columns(text)
-                                          : columns(text.substr(newline + 1));
+    column_ = newline == std::string::npos ? column_ + Columns(text)
+                                          : Columns(text.substr(newline + 1));
   }
-  std::string finish() {
-    line();
-    flush_lines();
-    return std::move(output);
+  std::string Finish() {
+    Line();
+    FlushLines();
+    return std::move(output_);
   }
 };
-bool space_between(const Item* previous, const Item& current) {
+bool SpaceBetween(const Item* previous, const Item& current) {
   if (!previous) {
     return false;
   }
@@ -341,12 +341,12 @@ bool space_between(const Item* previous, const Item& current) {
       if (previous->kind != Token::kWord) {
         return true;
       }
-      static constexpr std::array<std::string_view, 17> spaced_words{
+      static constexpr std::array<std::string_view, 17> kSpacedWords{
           "let",   "var",  "return", "match", "in",    "discard",
           "defer", "move", "try",    "await", "spawn", "else",
           "as",    "if",   "while",  "for",   "fails"};
-      return std::find(spaced_words.begin(), spaced_words.end(), left) !=
-             spaced_words.end();
+      return std::find(kSpacedWords.begin(), kSpacedWords.end(), left) !=
+             kSpacedWords.end();
     }
     return true;
   }
@@ -358,84 +358,84 @@ bool space_between(const Item* previous, const Item& current) {
   return true;
 }
 class Formatter {
-  const Source& source;
-  const FormatOptions& options;
-  std::vector<Item> items;
-  std::vector<size_t> closing;
-  std::set<size_t> extra_commas;
-  Writer out;
-  bool hard(Role role) const {
+  const Source& source_;
+  const FormatOptions& options_;
+  std::vector<Item> items_;
+  std::vector<size_t> closing_;
+  std::set<size_t> extra_commas_;
+  Writer out_;
+  bool Hard(Role role) const {
     return role == SyntaxLayout::kBlock || role == SyntaxLayout::kMembers ||
            role == SyntaxLayout::kEnum || role == SyntaxLayout::kMatch;
   }
-  bool opening(const Item& item) const {
+  bool Opening(const Item& item) const {
     return !item.comment &&
            (item.text == "(" || item.text == "{" || item.text == "[" ||
             item.role == SyntaxLayout::kAngleOpen);
   }
-  bool newline_between(size_t left, size_t right, size_t minimum = 1) const {
-    const auto gap = std::string_view(source.text).substr(left, right - left);
+  bool NewlineBetween(size_t left, size_t right, size_t minimum = 1) const {
+    const auto gap = std::string_view(source_.text).substr(left, right - left);
     return static_cast<size_t>(std::count(gap.begin(), gap.end(), '\n')) >=
            minimum;
   }
-  std::optional<size_t> flat_width(size_t begin, size_t end) const {
+  std::optional<size_t> FlatWidth(size_t begin, size_t end) const {
     size_t length = 2;
     for (size_t i = begin + 1; i < end; ++i) {
-      const auto& item = items[i];
+      const auto& item = items_[i];
       if (item.line_comment || item.statement_end ||
           item.text.find('\n') != std::string::npos ||
           (item.comment &&
-           (newline_between(items[i - 1].span.end, item.span.start) ||
-            newline_between(item.span.end, items[i + 1].span.start))) ||
-          (opening(item) && hard(item.role) && closing[i] > i + 1)) {
+           (NewlineBetween(items_[i - 1].span.end, item.span.start) ||
+            NewlineBetween(item.span.end, items_[i + 1].span.start))) ||
+          (Opening(item) && Hard(item.role) && closing_[i] > i + 1)) {
         return {};
       }
-      length += columns(item.text) + 1;
+      length += Columns(item.text) + 1;
     }
     return length;
   }
-  bool has_top_level_comma(size_t begin, size_t end) const {
+  bool HasTopLevelComma(size_t begin, size_t end) const {
     for (size_t i = begin + 1; i < end; ++i) {
-      if (opening(items[i])) {
-        i = closing[i];
-      } else if (!items[i].comment && items[i].text == ",") {
+      if (Opening(items_[i])) {
+        i = closing_[i];
+      } else if (!items_[i].comment && items_[i].text == ",") {
         return true;
       }
     }
     return false;
   }
-  bool has_top_level_logical_op(size_t begin, size_t end) const {
+  bool HasTopLevelLogicalOp(size_t begin, size_t end) const {
     for (size_t i = begin + 1; i < end; ++i) {
-      if (opening(items[i])) {
-        i = closing[i];
-      } else if (!items[i].comment &&
-                 (items[i].text == "&&" || items[i].text == "||")) {
+      if (Opening(items_[i])) {
+        i = closing_[i];
+      } else if (!items_[i].comment &&
+                 (items_[i].text == "&&" || items_[i].text == "||")) {
         return true;
       }
     }
     return false;
   }
-  bool for_control_header(size_t begin, size_t end) const {
+  bool ForControlHeader(size_t begin, size_t end) const {
     for (size_t i = begin + 1; i < end; ++i) {
-      if (opening(items[i])) {
-        i = closing[i];
-      } else if (!items[i].comment && items[i].text == ";") {
+      if (Opening(items_[i])) {
+        i = closing_[i];
+      } else if (!items_[i].comment && items_[i].text == ";") {
         return true;
       }
     }
     return false;
   }
-  static bool logical_context(Role context) {
+  static bool LogicalContext(Role context) {
     return context == SyntaxLayout::kNone || context == SyntaxLayout::kBlock ||
            context == SyntaxLayout::kIfArm || context == SyntaxLayout::kControl;
   }
-  size_t inline_tail_width(size_t end, size_t limit_end, bool parent_multi,
+  size_t InlineTailWidth(size_t end, size_t limit_end, bool parent_multi,
                            Role parent_context) const {
     size_t tail = 0;
-    const Item* prev = &items[end];
+    const Item* prev = &items_[end];
     bool saw_comma_or_stop = false;
     for (size_t k = end + 1; k < limit_end; ++k) {
-      const auto& item = items[k];
+      const auto& item = items_[k];
       if (item.comment) {
         saw_comma_or_stop = true;
         break;
@@ -445,97 +445,97 @@ class Formatter {
         saw_comma_or_stop = true;
         break;
       }
-      if (opening(item) && hard(item.role)) {
-        if (options.braces == FormatOptions::Attached) {
-          if (space_between(prev, item)) {
+      if (Opening(item) && Hard(item.role)) {
+        if (options_.braces == FormatOptions::kAttached) {
+          if (SpaceBetween(prev, item)) {
             ++tail;
           }
-          tail += columns(item.text);
+          tail += Columns(item.text);
         }
         saw_comma_or_stop = true;
         break;
       }
-      if (space_between(prev, item)) {
+      if (SpaceBetween(prev, item)) {
         ++tail;
       }
-      tail += columns(item.text);
+      tail += Columns(item.text);
       prev = &item;
       if (item.text == ";" || item.statement_end ||
-          (options.wrapping == FormatOptions::Width &&
-           logical_context(parent_context) &&
+          (options_.wrapping == FormatOptions::kWidth &&
+           LogicalContext(parent_context) &&
            (item.text == "&&" || item.text == "||"))) {
         saw_comma_or_stop = true;
         break;
       }
-      if (opening(item)) {
-        const size_t nested_end = closing[k];
+      if (Opening(item)) {
+        const size_t nested_end = closing_[k];
         for (size_t m = k + 1; m <= nested_end && m < limit_end; ++m) {
-          if (items[m].comment || items[m].statement_end ||
-              items[m].text.find('\n') != std::string::npos ||
-              (opening(items[m]) && hard(items[m].role) &&
-               closing[m] > m + 1)) {
+          if (items_[m].comment || items_[m].statement_end ||
+              items_[m].text.find('\n') != std::string::npos ||
+              (Opening(items_[m]) && Hard(items_[m].role) &&
+               closing_[m] > m + 1)) {
             return tail;
           }
-          if (space_between(prev, items[m])) {
+          if (SpaceBetween(prev, items_[m])) {
             ++tail;
           }
-          tail += columns(items[m].text);
-          prev = &items[m];
+          tail += Columns(items_[m].text);
+          prev = &items_[m];
         }
         k = nested_end;
       }
     }
     if (!saw_comma_or_stop && parent_multi &&
-        options.commas == FormatOptions::Multiline &&
+        options_.commas == FormatOptions::kMultiline &&
         (parent_context == SyntaxLayout::kList ||
          parent_context == SyntaxLayout::kEnum)) {
       ++tail;
     }
     return tail;
   }
-  size_t logical_clause_width(size_t after_op, size_t limit_end,
+  size_t LogicalClauseWidth(size_t after_op, size_t limit_end,
                               bool parent_multi) const {
     size_t len = 0;
     const Item* prev = nullptr;
     for (size_t k = after_op + 1; k < limit_end; ++k) {
-      const auto& item = items[k];
+      const auto& item = items_[k];
       if (item.comment) {
         break;
       }
       if (item.text == "&&" || item.text == "||" || item.text == ";") {
-        len += item.text == ";" ? 1 : (1 + columns(item.text));
+        len += item.text == ";" ? 1 : (1 + Columns(item.text));
         break;
       }
       if (parent_multi && item.text == ",") {
         ++len;
         break;
       }
-      if (opening(item) && hard(item.role)) {
-        if (options.braces == FormatOptions::Attached) {
-          if (prev && space_between(prev, item)) {
+      if (Opening(item) && Hard(item.role)) {
+        if (options_.braces == FormatOptions::kAttached) {
+          if (prev && SpaceBetween(prev, item)) {
             ++len;
           }
-          len += columns(item.text);
+          len += Columns(item.text);
         }
         break;
       }
-      if (prev && space_between(prev, item)) {
+      if (prev && SpaceBetween(prev, item)) {
         ++len;
       }
-      len += columns(item.text);
+      len += Columns(item.text);
       prev = &item;
       if (item.statement_end) {
         break;
       }
-      if (opening(item)) {
-        const size_t nested_end = closing[k];
-        if (const auto inner = flat_width(k, nested_end)) {
-          len += *inner - columns(item.text);
+      if (Opening(item)) {
+        const size_t nested_end = closing_[k];
+        if (const auto inner = FlatWidth(k, nested_end)) {
+          len += *inner - Columns(item.text);
         } else {
           break;
         }
         k = nested_end;
-        prev = &items[nested_end];
+        prev = &items_[nested_end];
       }
     }
     return len;
@@ -544,262 +544,262 @@ class Formatter {
   // `first` (`if c { a } else if d { b } else { e }`) stay on one line when the
   // chain from that `{` to its last `}` fits and every arm is just its value;
   // otherwise every arm breaks.
-  void if_chain(size_t first, size_t limit_end, bool parent_multi,
+  void IfChain(size_t first, size_t limit_end, bool parent_multi,
                 Role parent_context) {
     std::vector<size_t> arms{first};
-    size_t last = closing[first];
-    while (last + 2 < items.size() && !items[last + 1].comment &&
-           items[last + 1].text == "else") {
+    size_t last = closing_[first];
+    while (last + 2 < items_.size() && !items_[last + 1].comment &&
+           items_[last + 1].text == "else") {
       size_t k = last + 2;
-      while (k < items.size() &&
-             !(opening(items[k]) && items[k].role == SyntaxLayout::kIfArm)) {
-        k = opening(items[k]) ? closing[k] + 1 : k + 1;
+      while (k < items_.size() &&
+             !(Opening(items_[k]) && items_[k].role == SyntaxLayout::kIfArm)) {
+        k = Opening(items_[k]) ? closing_[k] + 1 : k + 1;
       }
-      if (k >= items.size()) {
+      if (k >= items_.size()) {
         break;
       }
       arms.push_back(k);
-      last = closing[k];
+      last = closing_[k];
     }
     // A statement in an arm (its `;`) breaks the chain.
     bool values = true;
     for (size_t k = first + 1; k < last && values; ++k) {
-      values = items[k].comment || items[k].text != ";";
+      values = items_[k].comment || items_[k].text != ";";
     }
-    const auto width = values ? flat_width(first, last) : std::nullopt;
+    const auto width = values ? FlatWidth(first, last) : std::nullopt;
     const size_t tail =
-        options.wrapping == FormatOptions::Width
-            ? inline_tail_width(last, limit_end, parent_multi, parent_context)
+        options_.wrapping == FormatOptions::kWidth
+            ? InlineTailWidth(last, limit_end, parent_multi, parent_context)
             : 0;
-    const char layout = width && out.fits(*width + tail) ? 1 : 2;
+    const char layout = width && out_.Fits(*width + tail) ? 1 : 2;
     for (const size_t arm : arms) {
-      items[arm].arm_layout = layout;
+      items_[arm].arm_layout = layout;
     }
   }
-  bool multiline(size_t begin, size_t end, size_t limit_end, bool parent_multi,
+  bool Multiline(size_t begin, size_t end, size_t limit_end, bool parent_multi,
                  Role parent_context) const {
     if (end == begin + 1) {
       return false;
     }
-    if (items[begin].role == SyntaxLayout::kIfArm) {
-      return items[begin].arm_layout != 1;
+    if (items_[begin].role == SyntaxLayout::kIfArm) {
+      return items_[begin].arm_layout != 1;
     }
-    if (hard(items[begin].role)) {
+    if (Hard(items_[begin].role)) {
       return true;
     }
-    auto width = flat_width(begin, end);
+    auto width = FlatWidth(begin, end);
     if (!width) {
       return true;
     }
     const bool angle_wrappable =
-        items[begin].role == SyntaxLayout::kAngleOpen &&
-        options.wrapping == FormatOptions::Width &&
-        has_top_level_comma(begin, end);
+        items_[begin].role == SyntaxLayout::kAngleOpen &&
+        options_.wrapping == FormatOptions::kWidth &&
+        HasTopLevelComma(begin, end);
     const bool control_wrappable =
-        items[begin].role == SyntaxLayout::kControl &&
-        options.wrapping == FormatOptions::Width &&
-        !for_control_header(begin, end) && has_top_level_logical_op(begin, end);
-    if (items[begin].role != SyntaxLayout::kList && !angle_wrappable &&
+        items_[begin].role == SyntaxLayout::kControl &&
+        options_.wrapping == FormatOptions::kWidth &&
+        !ForControlHeader(begin, end) && HasTopLevelLogicalOp(begin, end);
+    if (items_[begin].role != SyntaxLayout::kList && !angle_wrappable &&
         !control_wrappable) {
       return false;
     }
-    if (options.wrapping == FormatOptions::Always) {
+    if (options_.wrapping == FormatOptions::kAlways) {
       return true;
     }
-    if (options.wrapping == FormatOptions::Preserve) {
-      return newline_between(items[begin].span.end, items[end].span.start);
+    if (options_.wrapping == FormatOptions::kPreserve) {
+      return NewlineBetween(items_[begin].span.end, items_[end].span.start);
     }
-    return !out.fits(*width + inline_tail_width(end, limit_end, parent_multi,
+    return !out_.Fits(*width + InlineTailWidth(end, limit_end, parent_multi,
                                                 parent_context));
   }
   // `[value; count]` takes no trailing comma: its top level holds a `;`.
-  bool repeat_literal(size_t begin, size_t end) const {
+  bool RepeatLiteral(size_t begin, size_t end) const {
     for (size_t i = begin + 1; i < end; ++i) {
-      if (opening(items[i])) {
-        i = closing[i];
-      } else if (!items[i].comment && items[i].text == ";") {
+      if (Opening(items_[i])) {
+        i = closing_[i];
+      } else if (!items_[i].comment && items_[i].text == ";") {
         return true;
       }
     }
     return false;
   }
-  void suffix(size_t index, bool multi) {
-    if (extra_commas.contains(index)) {
-      out.tight();
-      out.write(",");
+  void Suffix(size_t index, bool multi) {
+    if (extra_commas_.contains(index)) {
+      out_.Tight();
+      out_.Write(",");
       if (multi) {
-        out.line();
+        out_.Line();
       }
     }
   }
   // A signature's `from a, b` (contextual `from`: not a field `from:`, a
   // binding or a call).
-  bool borrow_sources(size_t i, size_t end, const Item* previous) const {
-    if (items[i].text != "from" || !previous || i + 1 >= end ||
-        items[i + 1].comment) {
+  bool BorrowSources(size_t i, size_t end, const Item* previous) const {
+    if (items_[i].text != "from" || !previous || i + 1 >= end ||
+        items_[i + 1].comment) {
       return false;
     }
-    static constexpr std::array<std::string_view, 6> not_before{
+    static constexpr std::array<std::string_view, 6> kNotBefore{
         "{", ",", "(", "let", "var", "."};
-    static constexpr std::array<std::string_view, 7> not_after{
+    static constexpr std::array<std::string_view, 7> kNotAfter{
         ":", "=", "(", ".", ",", ";", ")"};
-    return std::find(not_before.begin(), not_before.end(), previous->text) ==
-               not_before.end() &&
-           std::find(not_after.begin(), not_after.end(), items[i + 1].text) ==
-               not_after.end();
+    return std::find(kNotBefore.begin(), kNotBefore.end(), previous->text) ==
+               kNotBefore.end() &&
+           std::find(kNotAfter.begin(), kNotAfter.end(), items_[i + 1].text) ==
+               kNotAfter.end();
   }
-  void render(size_t begin, size_t end, Role context, bool multi) {
+  void Render(size_t begin, size_t end, Role context, bool multi) {
     const Item* previous = nullptr;
     // IS1 C2: `struct S impl A, B {` / `u32 impl A, B;`: the conformance list's
     // commas stay on the head line (a top-level `,` otherwise breaks).
     bool conformance_head = false;
     bool expr_cont = false;
     for (size_t i = begin; i < end; ++i) {
-      const auto& item = items[i];
+      const auto& item = items_[i];
       // R4-14 (D949): `fn f(..): &T from a, b {` keeps its source list on the
       // head line too.
       if (!item.comment &&
-          (item.text == "impl" || borrow_sources(i, end, previous))) {
+          (item.text == "impl" || BorrowSources(i, end, previous))) {
         conformance_head = true;
       } else if (!item.comment && (item.text == ";" || item.text == "{")) {
         conformance_head = false;
       }
-      if (multi && i > 0 && out.starts_line() &&
-          newline_between(items[i - 1].span.end, item.span.start, 2)) {
-        out.line(2);
+      if (multi && i > 0 && out_.StartsLine() &&
+          NewlineBetween(items_[i - 1].span.end, item.span.start, 2)) {
+        out_.Line(2);
       }
       if (item.comment) {
-        if (i > 0 && !newline_between(items[i - 1].span.end, item.span.start)) {
-          out.attach_comment();
+        if (i > 0 && !NewlineBetween(items_[i - 1].span.end, item.span.start)) {
+          out_.AttachComment();
         } else {
-          out.line();
+          out_.Line();
         }
-        out.write(item.text);
+        out_.Write(item.text);
         if (item.line_comment || item.text.find('\n') != std::string::npos ||
-            (i + 1 < items.size() &&
-             newline_between(item.span.end, items[i + 1].span.start))) {
-          out.line();
+            (i + 1 < items_.size() &&
+             NewlineBetween(item.span.end, items_[i + 1].span.start))) {
+          out_.Line();
         } else {
-          out.space();
+          out_.Space();
         }
         continue;
       }
-      if (space_between(previous, item)) {
-        out.space();
+      if (SpaceBetween(previous, item)) {
+        out_.Space();
       }
-      if (opening(item)) {
-        const size_t last = closing[i];
+      if (Opening(item)) {
+        const size_t last = closing_[i];
         if (item.role == SyntaxLayout::kIfArm && item.arm_layout == 0) {
-          if_chain(i, end, multi, context);
+          IfChain(i, end, multi, context);
         }
-        const bool wrapped = multiline(i, last, end, multi, context);
-        if ((hard(item.role) ||
+        const bool wrapped = Multiline(i, last, end, multi, context);
+        if ((Hard(item.role) ||
              (item.role == SyntaxLayout::kIfArm && wrapped)) &&
-            options.braces == FormatOptions::NextLine) {
-          out.line();
+            options_.braces == FormatOptions::kNextLine) {
+          out_.Line();
         }
-        out.write(item.text);
+        out_.Write(item.text);
         // D1104: an import group `a::{X, Y}` and receiver view `.{a, &b}` stay
         // tight.
         const bool padded =
             item.text == "{" && last > i + 1 &&
             !(previous && (previous->text == "::" || previous->text == "."));
         if (wrapped) {
-          out.line();
-          ++out.depth;
-          if (options.commas == FormatOptions::Multiline &&
+          out_.Line();
+          ++out_.depth;
+          if (options_.commas == FormatOptions::kMultiline &&
               (item.role == SyntaxLayout::kList ||
                item.role == SyntaxLayout::kEnum)) {
             size_t tail = last - 1;
-            while (tail > i && items[tail].comment) {
+            while (tail > i && items_[tail].comment) {
               --tail;
             }
-            if (tail > i && items[tail].text != "," &&
-                items[tail].text != "..." && !repeat_literal(i, last)) {
-              extra_commas.insert(tail);
+            if (tail > i && items_[tail].text != "," &&
+                items_[tail].text != "..." && !RepeatLiteral(i, last)) {
+              extra_commas_.insert(tail);
             }
           }
         } else if (padded) {
-          out.space();
+          out_.Space();
         }
-        render(i + 1, last, item.role, wrapped);
+        Render(i + 1, last, item.role, wrapped);
         if (wrapped) {
-          --out.depth;
-          out.line();
+          --out_.depth;
+          out_.Line();
         } else {
-          out.tight();
+          out_.Tight();
           if (padded) {
-            out.space();
+            out_.Space();
           }
         }
-        out.write(items[last].text);
-        suffix(last, multi);
+        out_.Write(items_[last].text);
+        Suffix(last, multi);
         if (item.role == SyntaxLayout::kBlock ||
             item.role == SyntaxLayout::kMembers ||
-            item.role == SyntaxLayout::kEnum || items[last].statement_end) {
-          const auto next = last + 1 < end ? items[last + 1].text : "";
+            item.role == SyntaxLayout::kEnum || items_[last].statement_end) {
+          const auto next = last + 1 < end ? items_[last + 1].text : "";
           if (next != "else" && next != "," && next != ";" && next != ")") {
-            out.line();
+            out_.Line();
           }
         }
-        previous = &items[last];
+        previous = &items_[last];
         i = last;
         continue;
       }
-      out.write(item.text);
-      suffix(i, multi);
-      if (options.wrapping == FormatOptions::Width &&
-          logical_context(context) &&
+      out_.Write(item.text);
+      Suffix(i, multi);
+      if (options_.wrapping == FormatOptions::kWidth &&
+          LogicalContext(context) &&
           (item.text == "&&" || item.text == "||") &&
-          !out.fits(1 + logical_clause_width(i, end, multi))) {
+          !out_.Fits(1 + LogicalClauseWidth(i, end, multi))) {
         if (!expr_cont) {
-          ++out.depth;
+          ++out_.depth;
           expr_cont = true;
         }
-        out.line();
+        out_.Line();
       } else if (item.text == ";") {
         if (expr_cont) {
-          --out.depth;
+          --out_.depth;
           expr_cont = false;
         }
         // `for (init; condition; step)` and repeat literals `[value; count]`
         // stay on a line.
         if (context == SyntaxLayout::kControl ||
             context == SyntaxLayout::kList) {
-          out.space();
+          out_.Space();
         } else {
-          out.line();
+          out_.Line();
         }
       } else if (item.text == ",") {
         if (multi && context != SyntaxLayout::kControl && !conformance_head) {
-          out.line();
+          out_.Line();
         } else {
-          out.space();
+          out_.Space();
         }
       } else if (item.statement_end) {
         if (expr_cont) {
-          --out.depth;
+          --out_.depth;
           expr_cont = false;
         }
-        const auto next = i + 1 < end ? items[i + 1].text : "";
+        const auto next = i + 1 < end ? items_[i + 1].text : "";
         if (next != "else" && next != "," && next != ";" && next != ")") {
-          out.line();
+          out_.Line();
         }
       }
       previous = &item;
     }
     if (expr_cont) {
-      --out.depth;
+      --out_.depth;
     }
   }
 
   // A pattern bound's `-` (parser pattern_literal) carries no Prefix role: mark
   // it when it starts a pattern alternative or range end, so `-5..=-1` is not
   // printed `- 5..=- 1`.
-  void mark_pattern_signs() {
+  void MarkPatternSigns() {
     const Item* before = nullptr;
-    for (size_t i = 0; i < items.size(); ++i) {
-      auto& item = items[i];
+    for (size_t i = 0; i < items_.size(); ++i) {
+      auto& item = items_[i];
       if (item.comment) {
         continue;
       }
@@ -807,7 +807,7 @@ class Formatter {
           (before->text == "..=" || before->text == ".." ||
            before->text == "|" || before->text == "," || before->text == "{" ||
            before->text == "(" || before->text == ":") &&
-          i + 1 < items.size() && items[i + 1].kind == Token::kNumber) {
+          i + 1 < items_.size() && items_[i + 1].kind == Token::kNumber) {
         item.role = SyntaxLayout::kPrefix;
       }
       before = &item;
@@ -817,41 +817,41 @@ class Formatter {
  public:
   Formatter(const Source& source, const Syntax& syntax,
             const FormatOptions& options)
-      : source(source), options(options), out(options) {
-    items.reserve(syntax.layout.tokens.size() + syntax.trivia.size());
+      : source_(source), options_(options), out_(options) {
+    items_.reserve(syntax.layout.tokens.size() + syntax.trivia.size());
     for (const auto& token : syntax.layout.tokens) {
-      items.push_back({token.text, token.span,
+      items_.push_back({token.text, token.span,
                        syntax.layout.RoleAt(token.span.start), token.kind});
-      items.back().statement_end =
+      items_.back().statement_end =
           std::binary_search(syntax.statement_ends.begin(),
                              syntax.statement_ends.end(), token.span.end);
     }
     for (const auto& trivia : syntax.trivia) {
       if (trivia.kind == Trivia::kLineComment ||
           trivia.kind == Trivia::kBlockComment) {
-        items.push_back({comment_text(source, trivia), trivia.span,
+        items_.push_back({CommentText(source, trivia), trivia.span,
                          SyntaxLayout::kNone, Token::kSymbol, true,
                          trivia.kind == Trivia::kLineComment});
       }
     }
-    std::sort(items.begin(), items.end(),
+    std::sort(items_.begin(), items_.end(),
               [](const auto& left, const auto& right) {
                 return left.span.start < right.span.start;
               });
-    mark_pattern_signs();
-    closing.resize(items.size());
+    MarkPatternSigns();
+    closing_.resize(items_.size());
     std::vector<size_t> stack;
-    for (size_t i = 0; i < items.size(); ++i) {
-      if (opening(items[i])) {
+    for (size_t i = 0; i < items_.size(); ++i) {
+      if (Opening(items_[i])) {
         stack.push_back(i);
-      } else if (!items[i].comment &&
-                 (items[i].text == ")" || items[i].text == "}" ||
-                  items[i].text == "]" ||
-                  items[i].role == SyntaxLayout::kAngleClose)) {
+      } else if (!items_[i].comment &&
+                 (items_[i].text == ")" || items_[i].text == "}" ||
+                  items_[i].text == "]" ||
+                  items_[i].role == SyntaxLayout::kAngleClose)) {
         if (stack.empty()) {
           throw std::logic_error("formatter delimiter mismatch");
         }
-        closing[stack.back()] = i;
+        closing_[stack.back()] = i;
         stack.pop_back();
       }
     }
@@ -859,14 +859,14 @@ class Formatter {
       throw std::logic_error("formatter unclosed delimiter");
     }
   }
-  std::string run() {
-    render(0, items.size(), SyntaxLayout::kNone, true);
-    auto text = out.finish();
-    return source.text.starts_with("\xef\xbb\xbf") ? "\xef\xbb\xbf" + text
+  std::string Run() {
+    Render(0, items_.size(), SyntaxLayout::kNone, true);
+    auto text = out_.Finish();
+    return source_.text.starts_with("\xef\xbb\xbf") ? "\xef\xbb\xbf" + text
                                                    : text;
   }
 };
-std::vector<std::string> signature(const Source& source, const Syntax& syntax) {
+std::vector<std::string> Signature(const Source& source, const Syntax& syntax) {
   std::vector<std::pair<size_t, std::string>> pieces;
   pieces.reserve(syntax.layout.tokens.size() + syntax.trivia.size());
   for (size_t i = 0; i < syntax.layout.tokens.size(); ++i) {
@@ -883,7 +883,7 @@ std::vector<std::string> signature(const Source& source, const Syntax& syntax) {
   for (const auto& trivia : syntax.trivia) {
     if (trivia.kind != Trivia::kWhitespace) {
       pieces.push_back(
-          {trivia.span.start, "trivia:" + comment_text(source, trivia)});
+          {trivia.span.start, "trivia:" + CommentText(source, trivia)});
     }
   }
   std::sort(pieces.begin(), pieces.end());
@@ -895,42 +895,42 @@ std::vector<std::string> signature(const Source& source, const Syntax& syntax) {
   return result;
 }
 }  // namespace
-std::string format_source(Source& source, const FormatOptions& options) {
+std::string FormatSource(Source& source, const FormatOptions& options) {
   if (options.indent_width < 1 || options.indent_width > 16 ||
       options.line_width < 40 || options.line_width > 240 ||
-      (options.braces != FormatOptions::Attached &&
-       options.braces != FormatOptions::NextLine) ||
-      (options.wrapping != FormatOptions::Width &&
-       options.wrapping != FormatOptions::Preserve &&
-       options.wrapping != FormatOptions::Always) ||
-      (options.commas != FormatOptions::Keep &&
-       options.commas != FormatOptions::Multiline) ||
-      (options.newline != FormatOptions::Auto &&
-       options.newline != FormatOptions::Lf &&
-       options.newline != FormatOptions::Crlf)) {
+      (options.braces != FormatOptions::kAttached &&
+       options.braces != FormatOptions::kNextLine) ||
+      (options.wrapping != FormatOptions::kWidth &&
+       options.wrapping != FormatOptions::kPreserve &&
+       options.wrapping != FormatOptions::kAlways) ||
+      (options.commas != FormatOptions::kKeep &&
+       options.commas != FormatOptions::kMultiline) ||
+      (options.newline != FormatOptions::kAuto &&
+       options.newline != FormatOptions::kLf &&
+       options.newline != FormatOptions::kCrlf)) {
     source.fail("E0005", "invalid formatter configuration", {0, 0});
   }
-  auto original = syntax(source);
+  auto original = Syntax(source);
   // The output carries one line end everywhere outside comments, so the
   // reformat below
   // (`auto` again, on the output) picks the same one.
   auto resolve = [&](const Source& text, const Syntax& tree) {
     FormatOptions resolved = options;
-    if (resolved.newline == FormatOptions::Auto) {
-      resolved.newline = detect_newline(text, tree);
+    if (resolved.newline == FormatOptions::kAuto) {
+      resolved.newline = DetectNewline(text, tree);
     }
     return resolved;
   };
-  auto result = Formatter(source, original, resolve(source, original)).run();
+  auto result = Formatter(source, original, resolve(source, original)).Run();
   if (result.size() > source_size_limit()) {
     source.fail("E0002", "formatted source exceeds " + source_size_limit_text(),
                 {0, 0});
   }
   Source formatted{source.path, result, {}};
   try {
-    auto checked = syntax(formatted);
-    if (signature(source, original) == signature(formatted, checked) &&
-        Formatter(formatted, checked, resolve(formatted, checked)).run() ==
+    auto checked = Syntax(formatted);
+    if (Signature(source, original) == Signature(formatted, checked) &&
+        Formatter(formatted, checked, resolve(formatted, checked)).Run() ==
             result) {
       return result;
     }

@@ -410,7 +410,7 @@ int RunProject(const ProjectRequest& invocation) {
     ProjectOptions options(invocation, report);
     if (report.command == "help" || report.command == "--help" ||
         report.command == "-h") {
-      crux::print_cli_help(report.json ? "never" : options.color_flag);
+      crux::PrintCliHelp(report.json ? "never" : options.color_flag);
       return 0;
     }
     const ProjectEnvironment environment(options, report);

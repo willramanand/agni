@@ -94,7 +94,7 @@ void PrintCapabilities(const TargetDescription& selected) {
 bool HandleInformationRequest(const FileRequest& request, Source& source) {
   if (request.command == "help" || request.command == "--help" ||
       request.command == "-h") {
-    crux::print_cli_help(request.json ? "never" : request.color_flag);
+    crux::PrintCliHelp(request.json ? "never" : request.color_flag);
     return true;
   }
   if (request.command == "--version") {
