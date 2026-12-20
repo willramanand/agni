@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <cstddef>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -12,7 +14,6 @@
 
 #include "diagnostics/stop.h"
 #include "model/ast.h"
-#include "model/wide_constant.h"
 #include "source/source_file.h"
 #include "source/source_limits.h"
 #include "source/span.h"

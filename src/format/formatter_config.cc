@@ -1,3 +1,6 @@
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
 #include "format/formatter.h"
 #include "platform/files.h"
 #include "toml_include.hpp"

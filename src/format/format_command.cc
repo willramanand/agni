@@ -1,14 +1,26 @@
+#include <algorithm>
+#include <stdio.h>
 #include <array>
+#include <cstdint>
 #include <cstdio>
+#include <exception>
+#include <filesystem>
 #include <fstream>
+#include <ios>
+#include <iostream>
 #include <map>
 #include <memory>
 #include <optional>
 #include <random>
+#include <string>
 #include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
 
 #include "agni_fmt.h"
 #include "config.hpp"
+#include "diagnostics/diagnostic.h"
 #include "diagnostics/stop.h"
 #include "format/formatter.h"
 #include "lint_policy.hpp"
@@ -27,15 +39,15 @@
 #include "utf8.h"
 #ifdef _WIN32
 #include <fcntl.h>
-#include <io.h>
+#include <io.h>  // IWYU pragma: keep
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <windows.h>
 // Shell declarations require the types and macros from windows.h.
+#include <windows.h>  // IWYU pragma: keep
 #include <shellapi.h>
 #else
 #include <csignal>

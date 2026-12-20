@@ -1,6 +1,9 @@
 #include "cli/cli_help.h"
 
+#include <cstddef>
 #include <iostream>
+#include <optional>
+#include <string_view>
 
 #include "config.hpp"
 #include "diagnostic_render.hpp"

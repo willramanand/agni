@@ -2,11 +2,11 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cstddef>
 #include <cstdio>
 #include <filesystem>
 #include <string>
+#include <string_view>
 
 #include "diagnostic_render.hpp"
 #include "package/discovery.h"
@@ -20,7 +20,7 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <windows.h>
+#include <windows.h>  // IWYU pragma: keep
 #else
 #include <poll.h>
 #include <sys/ioctl.h>
@@ -28,7 +28,9 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <charconv>
 #include <csignal>
+#include <system_error>
 #endif
 
 namespace crux::project {
