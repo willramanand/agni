@@ -51,6 +51,10 @@ class LintResolver {
     std::expected<const LintPolicy*, std::string> try_resolve(
         const std::filesystem::path& file);
 };
+[[nodiscard]] std::expected<std::vector<Diagnostic>, std::string> try_lint_with_policy(
+    const Program& program, const Source* only, bool check_format, const SourcePlan* plan,
+    std::string_view generated_tree = {});
+// Wave R6: remove once cli/lsp use try_lint_with_policy
 std::vector<Diagnostic> lint_with_policy(const Program& program, const Source* only,
                                          bool check_format, const SourcePlan* plan,
                                          std::string_view generated_tree = {});

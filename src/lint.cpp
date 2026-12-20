@@ -33,6 +33,7 @@
 #include "source/span.h"
 
 #include <algorithm>
+#include <expected>
 #include <stdexcept>
 #include <array>
 #include <cstddef>
@@ -510,17 +511,23 @@ std::vector<Diagnostic> lint(const Program& program, const Source* only, bool ch
     return lint_with_policy(program, only, check_format, nullptr);
 }
 
-std::vector<Diagnostic> lint_with_policy(const Program& program, const Source* only,
-                                         bool check_format, const SourcePlan* plan,
-                                         std::string_view generated_tree) {
+std::expected<std::vector<Diagnostic>, std::string> try_lint_with_policy(
+    const Program& program, const Source* only, bool check_format, const SourcePlan* plan,
+    std::string_view generated_tree) {
     std::vector<Diagnostic> out;
     if (program.units.empty()) {
         return out;
     }
     LintTargets targets;
-    LintResolver resolver(plan ? plan->packages.at(plan->entry_package).root
-                               : std::filesystem::path{},
-                          generated_tree);
+    std::filesystem::path package_root;
+    if (plan) {
+        const auto it = plan->packages.find(plan->entry_package);
+        if (it == plan->packages.end()) {
+            return std::unexpected("missing entry package in source plan");
+        }
+        package_root = it->second.root;
+    }
+    LintResolver resolver(package_root, generated_tree);
     const auto& package = program.units[0]->package_id;
     std::unordered_set<const Function*> conformance_fns;
     for (const auto& entry : program.conformance_methods) {
@@ -537,8 +544,12 @@ std::vector<Diagnostic> lint_with_policy(const Program& program, const Source* o
             facade_names.insert(u->module.name);
         }
     }
-    const bool std_safety_lint = AgniEnv("STD_SAFETY_LINT") == std::optional<std::string>("1") ||
-                                 AgniEnv("STD_SAFETY_LINT") == std::optional<std::string>("error");
+    const auto safety_lint_env = TryAgniEnv("STD_SAFETY_LINT");
+    if (!safety_lint_env) {
+        return std::unexpected(safety_lint_env.error());
+    }
+    const bool std_safety_lint = *safety_lint_env == std::optional<std::string>("1") ||
+                                 *safety_lint_env == std::optional<std::string>("error");
     for (const auto& unit : program.units) {
         if (unit->package_id != package || (only && unit->source != only) ||
             (unit->shipped_std && !program.units[0]->shipped_std)) {
@@ -549,7 +560,7 @@ std::vector<Diagnostic> lint_with_policy(const Program& program, const Source* o
         const bool check_safety = !is_std_unit || std_safety_lint;
         const auto resolved = resolver.try_resolve(unit->source->path);
         if (!resolved) {
-            throw std::runtime_error(resolved.error());
+            return std::unexpected(resolved.error());
         }
         const LintPolicy& policy = **resolved;
         if (check_format && !policy.generated) {
@@ -594,6 +605,17 @@ std::vector<Diagnostic> lint_with_policy(const Program& program, const Source* o
         }
     }
     return out;
+}
+
+// Wave R6: remove once cli/lsp use try_lint_with_policy
+std::vector<Diagnostic> lint_with_policy(const Program& program, const Source* only,
+                                         bool check_format, const SourcePlan* plan,
+                                         std::string_view generated_tree) {
+    auto result = try_lint_with_policy(program, only, check_format, plan, generated_tree);
+    if (!result) {
+        throw std::runtime_error(result.error());
+    }
+    return std::move(*result);
 }
 
 } // namespace crux

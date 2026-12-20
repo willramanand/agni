@@ -1104,13 +1104,11 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     }
     // Products, under the output lock: the executable and the CGU manifest it was linked under
     // are the ones this manifest vouches for.
-    // Narrow catch retained until Wave R5 adds a non-throwing FileLock factory in src/platform/.
-    std::optional<FileLock> output_lock;
-    try {
-        output_lock.emplace(recorded_output.parent_path() /
-                            ("." + recorded_output.filename().string() + (".agni-lock")));
-    } catch (const std::exception& error) {
-        note(std::string("noop check failed: ") + error.what());
+    auto output_lock =
+        FileLock::TryAcquire(recorded_output.parent_path() /
+                             ("." + recorded_output.filename().string() + ".agni-lock"));
+    if (!output_lock) {
+        note("noop check failed: " + output_lock.error());
         return std::nullopt;
     }
     const auto executable = stat_index.ProductDigestOf(recorded_output, UINT64_MAX);
