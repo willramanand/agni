@@ -728,3 +728,5 @@ src/checker.cpp,src/sema/effects/record.h,sema,src/sema/effects/record.h,6,all,,
 src/checker.cpp,src/sema/effects/record.cc,sema,src/sema/effects/record.cc,6,all,crux_frontend,record bounded body effects into a caller-selected destination
 src/main.cpp,src/driver/link_inputs.cc,driver,src/driver/link_inputs.cc,5,all,,Object ordering and optional std bundles
 src/main.cpp,src/driver/link_inputs.h,driver,src/driver/link_inputs.h,5,all,,Object ordering and optional std bundles
+src/main.cpp,src/driver/native_command.cc,driver,src/driver/native_command.cc,5,all,,Native command construction and process execution
+src/main.cpp,src/driver/native_command.h,driver,src/driver/native_command.h,5,all,,Native command construction and process execution
