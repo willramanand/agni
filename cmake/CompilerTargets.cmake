@@ -145,7 +145,7 @@ target_sources(crux_frontend PRIVATE
 target_sources(crux_frontend PRIVATE src/driver/module_session.cc)
 target_sources(crux_frontend PRIVATE src/analysis/module_admission.cc)
 target_sources(crux_frontend PRIVATE src/analysis/BodyRecheck.cpp)
-target_sources(crux_frontend PRIVATE src/capability_graph.cpp src/sema/capability/FormulaGraph.cpp src/source/filesystem_probe.cc)
+target_sources(crux_frontend PRIVATE src/capability_graph.cpp src/sema/capability/FormulaGraph.cpp src/sema/capability/InstanceTraits.cpp src/source/filesystem_probe.cc)
 target_sources(crux_frontend PRIVATE src/borrow/receiver_views.cc)
 # A pass captures its switches before launching the first worker.
 add_library(agni_borrow_options STATIC src/borrow/options.cc src/analysis/borrow_policy.cc)
