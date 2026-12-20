@@ -1027,3 +1027,5 @@ src/lowering/ir.cpp,src/ir/operand_text.cc,ir,src/ir/operand_text.cc,7,all,agni_
 src/lowering/ir.hpp,src/ir/operand_text.h,ir,src/ir/operand_text.h,7,all,,SSA slot names
 src/checker.cpp,src/model/type_identity.cc,model,src/model/type_identity.cc,7,all,crux_frontend,type and layout identities
 src/checker.cpp,src/model/type_identity.h,model,src/model/type_identity.h,7,all,,type and layout identities
+src/checker.cpp,src/sema/types/type_limits.h,sema,src/sema/types/type_limits.h,6,all,,account for type names across interning and root rechecks
+src/checker.cpp,src/sema/types/type_limits.cc,sema,src/sema/types/type_limits.cc,6,all,crux_frontend,account for type names across interning and root rechecks

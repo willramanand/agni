@@ -140,6 +140,7 @@
 #include "sema/reflection.h"
 #include "sema/substitution.h"
 #include "sema/types/aliases.h"
+#include "sema/types/type_limits.h"
 #include "sema/types/enum_backing.h"
 #include "sema/types/array_storage.h"
 #include "sema/types/c_representation.h"
@@ -1285,28 +1286,6 @@ Type resolve_array_type(Program& program, Unit& unit, Type element, const Expr& 
     }
     return Type::array(std::move(element), static_cast<uint64_t>(folded.value));
 }
-// Aliases make short source expand to large types, so resolved types are bounded: structural
-// depth and resolve_type recursion (lazy alias chains nest resolutions) and alias chain length
-// by stack-derived guards (depth_limits), and the text of distinct type names (which spell out
-// the whole tree, e.g. doubling `type B = Result<A, A>` chains) by a budget relative to the
-// program's source (Program::type_name_budget). Alias uses are interned and cost O(1).
-constexpr size_t type_name_bytes_per_source_byte = Program::type_name_bytes_per_source_byte;
-// What this check (and, for a root recheck, the checks before it: D243) spent on distinct type
-// names. Interning is per thread; a lookup on another thread (editor navigation) sees no spend.
-size_t type_names_spent(const Program& program) {
-    const size_t now = interned_type_name_bytes();
-    const size_t own =
-        now >= program.type_name_bytes_start ? now - program.type_name_bytes_start : 0;
-    return own > SIZE_MAX - program.type_name_bytes_prior ? SIZE_MAX
-                                                          : program.type_name_bytes_prior + own;
-}
-size_t type_nesting_limit() {
-    return GetDepthLimits().type;
-}
-std::string type_nesting_message() {
-    return "type nesting exceeds the compiler's stack-derived limit of " +
-           std::to_string(type_nesting_limit()) + " levels, including expanded type aliases";
-}
 LengthFold substitute_length_node(const Expr& e,
                                   const std::function<const Type*(std::string_view)>& lookup,
                                   Source* source) {
@@ -1759,8 +1738,8 @@ void finish_alias(Program& program, Unit& owner, TypeAlias& alias, size_t outer_
                            alias.span);
     }
     alias.depth = type_depth(resolved);
-    if (alias.depth > type_nesting_limit()) {
-        owner.source->fail("E0002", type_nesting_message(), alias.span);
+    if (alias.depth > GetDepthLimits().type) {
+        owner.source->fail("E0002", TypeNestingMessage(), alias.span);
     }
     resolved.spelling.clear();
     alias.result_positions = ResultPositions(program, resolved);
@@ -2825,8 +2804,8 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         }
         const DeprecatedSuppressGuard dep_guard(true);
         ActiveAliasLevel(program) = std::max(ActiveAliasLevel(program), alias.level);
-        if (ActiveTypeNesting(program) + alias.depth > type_nesting_limit()) {
-            ActiveUnitSource(unit).fail("E0002", type_nesting_message(), span);
+        if (ActiveTypeNesting(program) + alias.depth > GetDepthLimits().type) {
+            ActiveUnitSource(unit).fail("E0002", TypeNestingMessage(), span);
         }
         if (ActiveAliasTargetsResolving(program) == 0) {
             SpendResultPositions(program, ActiveUnitSource(unit), alias.result_positions);
@@ -2929,8 +2908,8 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
 Type ResolveType(Program& program, Unit& unit, const Type& type, Span span,
                   const LocalNames* locals) {
     const bool pointee = std::exchange(ActiveOpaquePointee(program), false);
-    if (ActiveTypeNesting(program) >= type_nesting_limit()) {
-        ActiveUnitSource(unit).fail("E0002", type_nesting_message(), span);
+    if (ActiveTypeNesting(program) >= GetDepthLimits().type) {
+        ActiveUnitSource(unit).fail("E0002", TypeNestingMessage(), span);
     }
     struct Nesting {
         size_t& depth;
@@ -2953,10 +2932,10 @@ Type ResolveType(Program& program, Unit& unit, const Type& type, Span span,
                                           span);
         }
     }
-    if (type_names_spent(program) > program.type_name_budget) {
+    if (TypeNamesSpent(program) > program.type_name_budget) {
         ActiveUnitSource(unit).fail(
             "E0002",
-            "distinct type names exceed " + std::to_string(type_name_bytes_per_source_byte) +
+            "distinct type names exceed " + std::to_string(Program::type_name_bytes_per_source_byte) +
                 " bytes per source byte (at least 64 MiB); type aliases expand "
                 "into names that spell the whole type",
             span);
@@ -29703,7 +29682,7 @@ void run_phases(Program& program, bool executable, CheckScope scope,
         bool root_only = false;
         ~Spent() {
             if (counting) {
-                program.type_name_bytes_spent = type_names_spent(program);
+                program.type_name_bytes_spent = TypeNamesSpent(program);
                 if (!root_only) {
                     program.type_name_bytes_full = program.type_name_bytes_spent;
                 }
@@ -30175,7 +30154,7 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
         struct PhaseGuard {
             Program& p;
             ~PhaseGuard() {
-                p.type_name_bytes_spent = type_names_spent(p);
+                p.type_name_bytes_spent = TypeNamesSpent(p);
                 p.checking_phase = Program::phase_other;
                 p.checking_unit = nullptr;
                 p.root_rechecking = false;
