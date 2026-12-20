@@ -1132,3 +1132,5 @@ src/checker.cpp,src/sema/conformance/Registration.cpp,sema,src/sema/conformance/
 src/lowering/module.cpp,src/lowering/CallResolution.cpp,lowering,src/lowering/CallResolution.cpp,7,all,agni_lowering,callee resolution and imported symbol ownership
 src/checker.cpp,src/sema/incremental/CheckDirtyBodies.hpp,sema,src/sema/incremental/CheckDirtyBodies.hpp,6,all,,semantic phase for installed body edits
 src/checker.cpp,src/analysis/BodyRecheck.cpp,analysis,src/analysis/BodyRecheck.cpp,6,all,crux_frontend,stage dirty edits and coordinate semantic and borrow passes
+src/lowering/module.cpp,src/lowering/CopyBudget.hpp,lowering,src/lowering/CopyBudget.hpp,7,all,,per-CGU optional copy accounting
+src/lowering/module.cpp,src/lowering/CopyBudget.cpp,lowering,src/lowering/CopyBudget.cpp,7,all,agni_lowering,clone limits and accounting for direct and loop-called imports

@@ -1,3 +1,4 @@
+#include "lowering/CopyBudget.hpp"
 #include "lowering/SourcePaths.hpp"
 #include "lowering/api/lower.h"
 #include "lowering/api/options.h"
@@ -592,20 +593,9 @@ void Backend::run() {
     }
     size_t lowered_unit = SIZE_MAX;
     size_t current_depth = 0;
-    // G0.3 A2 (fair budget, CrossUnitInlineBudget): plain and explicit-`inline`/loop-hot optional
-    // copies count against separate pools; a tiny callee against neither.
-    struct CopyPool {
-        size_t clones = 0, bytes = 0;
-    };
-    CopyPool plain_pool, hot_pool;
+    CopyBudget copyBudget(partition);
     const auto loop_called =
         partition.cross_unit_inline ? CollectLoopCalled(cgu) : std::unordered_set<std::string>{};
-    const auto pool_of = [&](const Function& f, bool loop_hot_copy) -> CopyPool* {
-        if (FunctionSourceBytes(f) <= partition.cross_unit_budget.tiny_callee_max_bytes) {
-            return nullptr;
-        }
-        return (f.inline_hint == "inline" || loop_hot_copy) ? &hot_pool : &plain_pool;
-    };
     std::vector<size_t> import_depths;
     auto base_resolve = std::move(module.resolve);
     struct RestoreResolve {
@@ -622,41 +612,12 @@ void Backend::run() {
             if (const auto found = partition.functions.find(name);
                 found != partition.functions.end() && !found->second->builtin) {
                 const Function& f = *found->second;
-                const auto unit = partition.function_units.find(&f);
-                if (unit != partition.function_units.end() &&
-                    CopiedFrom(partition, f, loop_hot, current_depth)) {
-                    const bool must_copy_instance = f.instance && !partition.instances_owned;
-                    const bool must_copy_internal =
-                        !f.instance &&
-                        !CguVisible(partition, f, partition.unit_buckets[unit->second]);
-                    if (!must_copy_internal && !must_copy_instance) {
-                        const auto& budget = partition.cross_unit_budget;
-                        const CopyOrigin origin = unit->second < partition.unit_origins.size()
-                                                      ? partition.unit_origins[unit->second]
-                                                      : CopyOrigin::kRoot;
-                        const bool explicit_inline = f.inline_hint == "inline";
-                        const bool loop_hot_copy =
-                            !explicit_inline && loop_hot && current_depth == 0 &&
-                            FunctionSourceBytes(f) > budget.CalleeMaxBytes(origin);
-                        const bool use_hot_pool = explicit_inline || loop_hot_copy;
-                        const size_t max_depth = budget.MaxDepth(origin);
-                        const size_t fn_bytes = FunctionSourceBytes(f);
-                        const CopyPool* pool = pool_of(f, loop_hot_copy);
-                        const size_t clone_cap = use_hot_pool ? budget.hot_max_clones_per_cgu
-                                                              : budget.max_clones_per_cgu;
-                        const size_t byte_cap =
-                            use_hot_pool ? budget.hot_max_bytes_per_cgu : budget.max_bytes_per_cgu;
-                        const bool over_depth = !explicit_inline && current_depth >= max_depth;
-                        const bool over_budget = pool && (pool->clones >= clone_cap ||
-                                                          pool->bytes + fn_bytes > byte_cap);
-                        if (over_depth || over_budget) {
-                            if (cgu.instances || unit->second != cgu.unit) {
-                                cross_unit_callees.push_back(loop_hot ? "*" + f.link_name
-                                                                      : f.link_name);
-                            }
-                            return signature(f);
-                        }
+                if (const auto from = CopiedFrom(partition, f, loop_hot, current_depth);
+                    from && copyBudget.Exceeded(f, *from, loop_hot, current_depth)) {
+                    if (cgu.instances || *from != cgu.unit) {
+                        cross_unit_callees.push_back(loop_hot ? "*" + f.link_name : f.link_name);
                     }
+                    return signature(f);
                 }
             }
         }
@@ -665,24 +626,7 @@ void Backend::run() {
         if (imports.size() > before) {
             import_depths.resize(imports.size(), current_depth + 1);
             for (size_t idx = before; idx < imports.size(); ++idx) {
-                const Function& imported = *imports[idx].function;
-                const size_t imported_unit = imports[idx].unit;
-                const bool must_copy_instance = imported.instance && !partition.instances_owned;
-                const bool must_copy_internal =
-                    !imported.instance && imported_unit < partition.unit_buckets.size() &&
-                    !CguVisible(partition, imported, partition.unit_buckets[imported_unit]);
-                const CopyOrigin origin = imported_unit < partition.unit_origins.size()
-                                              ? partition.unit_origins[imported_unit]
-                                              : CopyOrigin::kRoot;
-                const bool loop_hot_copy = imported.inline_hint != "inline" && loop_hot &&
-                                           current_depth == 0 &&
-                                           FunctionSourceBytes(imported) >
-                                               partition.cross_unit_budget.CalleeMaxBytes(origin);
-                if (CopyPool* pool = pool_of(imported, loop_hot_copy);
-                    pool && !must_copy_internal && !must_copy_instance) {
-                    ++pool->clones;
-                    pool->bytes += FunctionSourceBytes(imported);
-                }
+                copyBudget.Record(imports[idx], loop_hot, current_depth);
             }
         }
         return resolved;
