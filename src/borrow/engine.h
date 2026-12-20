@@ -38,7 +38,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 // One engine run borrows its program, function, source and receiver index.
 // The table slot owns the per-run scratch state. Its pools outlive the
@@ -1270,6 +1270,6 @@ class BorrowChecker {
   void analyse();
 };
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal
 
 #endif  // AGNI_SRC_BORROW_ENGINE_H_

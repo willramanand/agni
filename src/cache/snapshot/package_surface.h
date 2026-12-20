@@ -13,7 +13,7 @@
 #include "model/program.h"
 #include "model/surface_hash.h"
 
-namespace crux {
+namespace Agni {
 
 SplitSurfaceHash ComputePackageSplitSurface(const Program& program,
                                             std::string_view package_id);
@@ -24,6 +24,6 @@ std::optional<std::vector<PackageSnapshotDep>> ComputePackageSnapshotDeps(
         upstream_states,
     const std::unordered_map<std::string, Digest>& upstream_surface_keys);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_SNAPSHOT_PACKAGE_SURFACE_H_

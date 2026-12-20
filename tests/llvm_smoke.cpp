@@ -61,7 +61,7 @@ void require(bool value, const std::string& message) {
 }
 // Builds `define i32 @main() { ret i32 42 }`, emits it, links it with the configured link line
 // and runs it.
-void emit_link_run(const crux::LlvmApi& api, bool optimize) {
+void emit_link_run(const Agni::LlvmApi& api, bool optimize) {
     const std::string level = optimize ? "O2" : "O0";
     LLVMContextRef context = api.LLVMContextCreate();
     LLVMModuleRef module = api.LLVMModuleCreateWithNameInContext("smoke", context);
@@ -73,8 +73,8 @@ void emit_link_run(const crux::LlvmApi& api, bool optimize) {
                                  api.LLVMAppendBasicBlockInContext(context, function, "entry"));
     api.LLVMBuildRet(builder, api.LLVMConstInt(i32, 42, 0));
     api.LLVMDisposeBuilder(builder);
-    const crux::EmitResult emitted =
-        crux::EmitObject(module, {crux::host_target().llvm_triple, optimize, true});
+    const Agni::EmitResult emitted =
+        Agni::EmitObject(module, {Agni::host_target().llvm_triple, optimize, true});
     api.LLVMDisposeModule(module);
     api.LLVMContextDispose(context);
     require(emitted.error.empty(), level + " emit_object: " + emitted.error);
@@ -88,37 +88,37 @@ void emit_link_run(const crux::LlvmApi& api, bool optimize) {
     const char* const executable_suffix = "";
 #endif
     require(std::string_view(emitted.object).starts_with(magic), level + " object magic");
-    const auto self = crux::TryExecutablePath();
+    const auto self = Agni::TryExecutablePath();
     require(self.has_value(), self ? "" : self.error());
     const std::filesystem::path directory = self->parent_path() / "llvm-smoke-out";
     std::filesystem::create_directories(directory);
     const std::filesystem::path object = directory / ("main-" + level + ".o");
     const std::filesystem::path program = directory / ("main-" + level + executable_suffix);
     std::filesystem::remove(program);
-    const auto wrote = crux::TryWriteWholeFile(object, emitted.object);
+    const auto wrote = Agni::TryWriteWholeFile(object, emitted.object);
     require(wrote.has_value(), wrote ? "" : wrote.error());
     const auto link_cmd =
-        crux::LinkCommand({object.string()}, program, directory / ("link-" + level + ".rsp"));
+        Agni::LinkCommand({object.string()}, program, directory / ("link-" + level + ".rsp"));
     require(link_cmd.has_value(), link_cmd ? "" : link_cmd.error());
-    const auto linked = crux::TryRunProcess(*link_cmd);
+    const auto linked = Agni::TryRunProcess(*link_cmd);
     require(linked.has_value(), linked ? "" : linked.error());
     require(*linked == 0, level + " link exit " + std::to_string(*linked));
-    const auto status = crux::TryRunProcess({program.string()});
+    const auto status = Agni::TryRunProcess({program.string()});
     require(status.has_value(), status ? "" : status.error());
     require(*status == 42, level + " program exit " + std::to_string(*status) + ", want 42");
 }
 // 6c D-C40: the per-function section scheme follows the triple's object format. Emits a module
 // with one defined function for each format, x86_64 and (H7.0b) aarch64: a Mach-O triple must not
 // take the ELF `.text.<fn>` branch (fatal "segment,section" error).
-void emit_each_object_format(const crux::LlvmApi& api) {
-    require(crux::ObjectFormatForTriple("x86_64-pc-windows-msvc") == crux::ObjectFormat::kCoff, "msvc");
-    require(crux::ObjectFormatForTriple("x86_64-w64-windows-gnu") == crux::ObjectFormat::kCoff, "mingw");
-    require(crux::ObjectFormatForTriple("x86_64-unknown-linux-gnu") == crux::ObjectFormat::kElf, "linux");
-    require(crux::ObjectFormatForTriple("x86_64-apple-darwin") == crux::ObjectFormat::kMachO, "darwin");
-    require(crux::ObjectFormatForTriple("arm64-apple-darwin") == crux::ObjectFormat::kMachO, "arm64");
-    require(crux::ObjectFormatForTriple("x86_64-apple-macosx14.0") == crux::ObjectFormat::kMachO, "macosx");
-    require(crux::ObjectFormatForTriple("x86_64-pc-windows-elf") == crux::ObjectFormat::kElf, "win elf");
-    require(crux::ObjectFormatForTriple("x86_64-windowsx-linux-gnu") == crux::ObjectFormat::kElf,
+void emit_each_object_format(const Agni::LlvmApi& api) {
+    require(Agni::ObjectFormatForTriple("x86_64-pc-windows-msvc") == Agni::ObjectFormat::kCoff, "msvc");
+    require(Agni::ObjectFormatForTriple("x86_64-w64-windows-gnu") == Agni::ObjectFormat::kCoff, "mingw");
+    require(Agni::ObjectFormatForTriple("x86_64-unknown-linux-gnu") == Agni::ObjectFormat::kElf, "linux");
+    require(Agni::ObjectFormatForTriple("x86_64-apple-darwin") == Agni::ObjectFormat::kMachO, "darwin");
+    require(Agni::ObjectFormatForTriple("arm64-apple-darwin") == Agni::ObjectFormat::kMachO, "arm64");
+    require(Agni::ObjectFormatForTriple("x86_64-apple-macosx14.0") == Agni::ObjectFormat::kMachO, "macosx");
+    require(Agni::ObjectFormatForTriple("x86_64-pc-windows-elf") == Agni::ObjectFormat::kElf, "win elf");
+    require(Agni::ObjectFormatForTriple("x86_64-windowsx-linux-gnu") == Agni::ObjectFormat::kElf,
             "component match");
     struct Case {
         const char* triple;
@@ -145,9 +145,9 @@ void emit_each_object_format(const crux::LlvmApi& api) {
                                      api.LLVMAppendBasicBlockInContext(context, function, "entry"));
         api.LLVMBuildRet(builder, api.LLVMConstInt(i32, 7, 0));
         api.LLVMDisposeBuilder(builder);
-        crux::EmitOptions options{item.triple, false, true};
+        Agni::EmitOptions options{item.triple, false, true};
         options.cpu = std::string_view(item.triple).starts_with("x86_64") ? "x86-64" : "generic";
-        const crux::EmitResult emitted = crux::EmitObject(module, options);
+        const Agni::EmitResult emitted = Agni::EmitObject(module, options);
         api.LLVMDisposeModule(module);
         api.LLVMContextDispose(context);
         const std::string label = item.triple;
@@ -160,7 +160,7 @@ void emit_each_object_format(const crux::LlvmApi& api) {
 // `--emit IN.ll OUT.o O0|O2`: parses a textual module and writes emit_object's host object.
 int emit_tool(const char* input, const char* output, std::string_view level) {
     require(level == "O0" || level == "O2", "level must be O0 or O2");
-    const crux::LlvmApi& api = crux::GetLlvmApi();
+    const Agni::LlvmApi& api = Agni::GetLlvmApi();
     LLVMMemoryBufferRef buffer = nullptr;
     char* message = nullptr;
     if (api.LLVMCreateMemoryBufferWithContentsOfFile(input, &buffer, &message)) {
@@ -177,12 +177,12 @@ int emit_tool(const char* input, const char* output, std::string_view level) {
         api.LLVMContextDispose(context);
         throw std::runtime_error("cannot parse " + std::string(input) + ": " + text);
     }
-    const crux::EmitResult emitted =
-        crux::EmitObject(module, {crux::host_target().llvm_triple, level == "O2", true});
+    const Agni::EmitResult emitted =
+        Agni::EmitObject(module, {Agni::host_target().llvm_triple, level == "O2", true});
     api.LLVMDisposeModule(module);
     api.LLVMContextDispose(context);
     require(emitted.error.empty(), "emit_object: " + emitted.error);
-    const auto wrote = crux::TryWriteWholeFile(output, emitted.object);
+    const auto wrote = Agni::TryWriteWholeFile(output, emitted.object);
     require(wrote.has_value(), wrote ? "" : wrote.error());
     return 0;
 }
@@ -194,13 +194,13 @@ int main(int argc, char** argv) {
             return emit_tool(argv[2], argv[3], argv[4]);
         }
         require(argc == 1, "usage: crux-llvm-smoke [--emit IN.ll OUT.o O0|O2]");
-        require(!crux::native_tools::IsLlvmMapped(), "LLVM mapped before the first use");
-        const crux::LlvmApi& api = crux::GetLlvmApi();
-        require(crux::native_tools::IsLlvmMapped(), "LLVM not mapped after llvm_api()");
+        require(!Agni::native_tools::IsLlvmMapped(), "LLVM mapped before the first use");
+        const Agni::LlvmApi& api = Agni::GetLlvmApi();
+        require(Agni::native_tools::IsLlvmMapped(), "LLVM not mapped after llvm_api()");
         unsigned major = 0, minor = 0, patch = 0;
         api.LLVMGetVersion(&major, &minor, &patch);
         require(major == 23, "LLVMGetVersion major " + std::to_string(major) + ", want 23");
-        require(&crux::GetLlvmApi() == &api, "llvm_api() not a single table");
+        require(&Agni::GetLlvmApi() == &api, "llvm_api() not a single table");
         // The context / module entry points work (and dispose) through the table.
         LLVMContextRef context = api.LLVMContextCreate();
         LLVMModuleRef module = api.LLVMModuleCreateWithNameInContext("smoke", context);
@@ -208,22 +208,22 @@ int main(int argc, char** argv) {
         api.LLVMDisposeModule(module);
         api.LLVMContextDispose(context);
 
-        crux::LlvmApi other;
-        const auto self = crux::TryExecutablePath();
+        Agni::LlvmApi other;
+        const auto self = Agni::TryExecutablePath();
         require(self.has_value(), self ? "" : self.error());
         const std::filesystem::path missing =
             self->parent_path() / "missing" / "LLVM-C.dll";
-        const std::string error = crux::LoadLlvmApi(missing, other);
+        const std::string error = Agni::LoadLlvmApi(missing, other);
         require(error.find("cannot load") != std::string::npos,
                 "missing library error: '" + error + "'");
-        require(crux::LoadLlvmApi({}, other).find("cannot load") != std::string::npos,
+        require(Agni::LoadLlvmApi({}, other).find("cannot load") != std::string::npos,
                 "empty path must report cannot load");
         // Never a loader search or a working-directory lookup: a bare name and a relative path
         // are refused before any load, even when the bare name would resolve.
         const std::filesystem::path configured = CRUX_LLVM_LIBRARY;
         for (const auto& relative :
              {configured.filename(), std::filesystem::path("lib") / configured.filename()}) {
-            const std::string refused = crux::LoadLlvmApi(relative, other);
+            const std::string refused = Agni::LoadLlvmApi(relative, other);
             require(refused.find("not absolute") != std::string::npos,
                     "relative path " + relative.string() + ": '" + refused + "'");
             require(other.LLVMGetVersion == nullptr, "relative path bound a table");
@@ -231,19 +231,19 @@ int main(int argc, char** argv) {
 
         // A loadable library without the table: reports the first missing symbol, unloads, and
         // leaves the table empty.
-        crux::LlvmApi foreign;
+        Agni::LlvmApi foreign;
         const std::filesystem::path foreign_path = non_llvm_library();
         require(foreign_path.is_absolute(), "non-LLVM library path not absolute");
-        const bool mapped_before = crux::IsLibraryMapped(foreign_path);
-        const std::string lacks = crux::LoadLlvmApi(foreign_path, foreign);
+        const bool mapped_before = Agni::IsLibraryMapped(foreign_path);
+        const std::string lacks = Agni::LoadLlvmApi(foreign_path, foreign);
         require(lacks.find("lacks LLVMGetVersion") != std::string::npos,
                 "non-LLVM library error: '" + lacks + "'");
         require(foreign.LLVMGetVersion == nullptr, "table not reset after a missing symbol");
-        require(crux::IsLibraryMapped(foreign_path) == mapped_before,
+        require(Agni::IsLibraryMapped(foreign_path) == mapped_before,
                 "a rejected library changed the set of loaded tools");
 
-        require(!crux::CheckLlvmVersion(22, 1, 0).empty(), "22.1.0 accepted");
-        require(crux::CheckLlvmVersion(23, 1, 6).empty(), "23.1.6 refused");
+        require(!Agni::CheckLlvmVersion(22, 1, 0).empty(), "22.1.0 accepted");
+        require(Agni::CheckLlvmVersion(23, 1, 6).empty(), "23.1.6 refused");
 
         emit_link_run(api, false);
         emit_link_run(api, true);
@@ -251,8 +251,8 @@ int main(int argc, char** argv) {
         // A triple with no initialized target is refused before any target-machine call.
         LLVMContextRef other_context = api.LLVMContextCreate();
         LLVMModuleRef other_module = api.LLVMModuleCreateWithNameInContext("other", other_context);
-        const crux::EmitResult refused =
-            crux::EmitObject(other_module, {"mips64-unknown-linux-gnu", false, true});
+        const Agni::EmitResult refused =
+            Agni::EmitObject(other_module, {"mips64-unknown-linux-gnu", false, true});
         api.LLVMDisposeModule(other_module);
         api.LLVMContextDispose(other_context);
         require(refused.object.empty() &&
@@ -266,7 +266,7 @@ int main(int argc, char** argv) {
             return std::string_view(a) == "--icf=safe";
         });
         for (const std::string_view set : {"", "bogus", "address", "fuzzer", "thread"}) {
-            const auto extra_res = crux::SanitizerLinkArguments(set);
+            const auto extra_res = Agni::SanitizerLinkArguments(set);
             require(extra_res.has_value(), extra_res ? "" : extra_res.error());
             const auto& extra = *extra_res;
             const bool icf_none = std::ranges::find(extra, "--icf=none") != extra.end();

@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 // These shortcuts take one unqualified type and a member. The parser keeps
 // both separators as dots in text, but `::` always requires module lookup.
@@ -2020,4 +2020,4 @@ Function* Checker::find_method(const Type& receiver_type, const std::string& nam
     }
 }
 
-}  // namespace crux
+}  // namespace Agni

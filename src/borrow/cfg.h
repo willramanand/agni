@@ -14,7 +14,7 @@
 #include "model/ast.h"
 #include "model/type.h"
 
-namespace crux::borrow_cfg {
+namespace Agni::borrow_cfg {
 
 // A generic body is checked once for every instance: true when a value of `t`
 // may run a destructor in some instance (moved from borrowing.cpp; DF.3b K20
@@ -201,6 +201,6 @@ Forward build_forward(const Stmt& body);
 // Unreachable blocks rank UINT32_MAX.
 std::vector<uint32_t> forward_rank(const Forward& graph);
 
-}  // namespace crux::borrow_cfg
+}  // namespace Agni::borrow_cfg
 
 #endif  // AGNI_SRC_BORROW_CFG_H_

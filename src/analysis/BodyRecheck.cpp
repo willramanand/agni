@@ -31,7 +31,7 @@
 #include "source/source_origin.h"
 #include "source/span.h"
 
-namespace crux
+namespace Agni
 {
 UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program, const std::vector<DirtyUnitInput>& dirty_units,
                                                bool executable, uint64_t& borrow_work, double* resolve_ms_out,
@@ -627,4 +627,4 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program, const std::vect
     out.checked_units = std::move(ordered_dirty);
     return out;
 }
-} // namespace crux
+} // namespace Agni

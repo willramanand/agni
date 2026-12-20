@@ -3,13 +3,13 @@
 #include "build_id.hpp"
 #include "compiler_identity.hpp"
 
-namespace crux {
+namespace Agni {
 const char kCompilerBuildId[] = CRUX_BUILD_ID;
-}  // namespace crux
+}  // namespace Agni
 
 // The installed tool and bootstrap carry this fixed read-only section.
 // Readers inspect the bytes without loading the compiler or its libraries.
-static_assert(crux::valid_compiler_id(CRUX_BUILD_ID));
+static_assert(Agni::valid_compiler_id(CRUX_BUILD_ID));
 extern "C" {
 #ifdef _WIN32
 #pragma section(".cruxid", read)

@@ -17,10 +17,10 @@
 #include "support/tool_name.h"
 #include "upgrade.hpp"
 
-namespace crux::cli {
+namespace Agni::cli {
 namespace {
 namespace fs = std::filesystem;
-namespace cp = crux::project;
+namespace cp = Agni::project;
 fs::path TryDiscoverProjectRoot(const fs::path& manifest) {
   auto root = cp::TryDiscover(manifest);
   return root ? std::move(*root) : fs::path{};
@@ -321,15 +321,15 @@ std::expected<void, cp::Error> RunUpgrade(const ProjectOptions& options,
                   << " is available (current: " << res->current_version
                   << ", asset: " << res->asset_name << ")\n";
       } else {
-        std::cout << crux::tool_name << " " << res->current_version
+        std::cout << Agni::tool_name << " " << res->current_version
                   << " is already up to date (latest: " << res->target_version
                   << ")\n";
       }
     } else if (!res->upgraded) {
-      std::cout << crux::tool_name << " " << res->current_version
+      std::cout << Agni::tool_name << " " << res->current_version
                 << " is already up to date (use --force to reinstall)\n";
     } else {
-      std::cout << "Upgraded " << crux::tool_name << " from "
+      std::cout << "Upgraded " << Agni::tool_name << " from "
                 << res->current_version << " to " << res->target_version
                 << " in " << res->install_root << "\n";
     }
@@ -477,4 +477,4 @@ std::expected<bool, cp::Error> RunPackageCommand(const ProjectOptions& options,
   report.Emit(0);
   return true;
 }
-}  // namespace crux::cli
+}  // namespace Agni::cli

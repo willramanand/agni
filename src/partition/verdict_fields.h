@@ -6,7 +6,7 @@
 
 #include "base/hash.h"
 
-namespace crux {
+namespace Agni {
 
 inline void VerdictField(Hasher& h, std::string_view sv) {
   const uint64_t len = static_cast<uint64_t>(sv.size());
@@ -18,6 +18,6 @@ inline void VerdictField(Hasher& h, std::string_view sv) {
 
 inline void VerdictU64(Hasher& h, uint64_t v) { h.Update(&v, sizeof(v)); }
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PARTITION_VERDICT_FIELDS_H_

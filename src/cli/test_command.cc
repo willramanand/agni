@@ -36,10 +36,10 @@
 #include "support/count/ParseCount.hpp"
 #include "support/tool_name.h"
 
-namespace crux::cli {
+namespace Agni::cli {
 namespace {
 namespace fs = std::filesystem;
-namespace cp = crux::project;
+namespace cp = Agni::project;
 struct IntegrationOutcome {
   bool completed = false;
   CompileResult result;
@@ -50,20 +50,20 @@ struct IntegrationOutcome {
 void PrintProgramOutcome(const ProjectReport& report,
                          const IntegrationOutcome& outcome) {
   const auto& res = outcome.result;
-  const crux::progress::Hold hold;
+  const Agni::progress::Hold hold;
   if (res.compiler) {
     if (!report.quiet || res.exit_code != 0) {
-      crux::cli::Relay(std::cout, res.compiler->out);
+      Agni::cli::Relay(std::cout, res.compiler->out);
     }
-    crux::cli::Relay(std::cerr, res.compiler->err);
+    Agni::cli::Relay(std::cerr, res.compiler->err);
   }
   if (res.program) {
-    crux::cli::Relay(std::cout, res.program->out);
-    crux::cli::Relay(std::cerr, res.program->err);
+    Agni::cli::Relay(std::cout, res.program->out);
+    Agni::cli::Relay(std::cerr, res.program->err);
   }
   // One status line per program, like `test module::name ... ok`.
   if (res.exit_code != 0 || !report.quiet) {
-    const auto p = crux::ansi_palette(report.color);
+    const auto p = Agni::ansi_palette(report.color);
     std::cout << "program " << outcome.rel_path << " ... ";
     if (res.exit_code == 0) {
       std::cout << p.green_bold << "ok" << p.reset << '\n';
@@ -83,23 +83,23 @@ std::expected<CompileResult, cp::Error> RunBundledProgram(
     const fs::path& executable, size_t slot) {
   CompileResult result;
   const auto phase_start = std::chrono::steady_clock::now();
-  auto proc = crux::TryCaptureProcess(
+  auto proc = Agni::TryCaptureProcess(
       {executable.string(), "--agni-run-prog=" + std::to_string(slot)},
-      crux::cli::kProgramOutputLimit, false, 0, nullptr, nullptr, nullptr,
+      Agni::cli::kProgramOutputLimit, false, 0, nullptr, nullptr, nullptr,
       nullptr, false, true);
   if (!proc) {
     return std::unexpected(cp::Error("PKG0002", proc.error()));
   }
   result.program = std::move(*proc);
   result.phases.push_back(
-      {"execution", crux::cli::ElapsedMilliseconds(phase_start), std::nullopt});
+      {"execution", Agni::cli::ElapsedMilliseconds(phase_start), std::nullopt});
   if (result.program->err.find("crux-frame ") != std::string::npos) {
     std::string warning;
     result.program->err =
         SymbolizeLog(executable, result.program->err, warning);
     if (!warning.empty()) {
       result.program->err +=
-          std::string(crux::tool_name) + ": warning: " + warning + "\n";
+          std::string(Agni::tool_name) + ": warning: " + warning + "\n";
     }
   }
   result.exit_code = result.program->exit_code;
@@ -118,7 +118,7 @@ std::expected<int, cp::Error> RunTestCommand(
                                         ? *Agni::ParseCount(options.build.jobs)
                                         : 0);
   if (test_workers > 0) {
-    crux::SetFrontendJobs(test_workers);
+    Agni::SetFrontendJobs(test_workers);
   }
   // A build failure stops the command. Failed unit tests allow the other
   // programs to run unless --fail-fast was requested.
@@ -158,7 +158,7 @@ std::expected<int, cp::Error> RunTestCommand(
   const std::string& package_name =
       report.graph->packages.at(report.graph->entry).name;
   if (!tests.HasAlias() && !files.empty()) {
-    std::cerr << crux::tool_name << ": warning: package name '" << package_name
+    std::cerr << Agni::tool_name << ": warning: package name '" << package_name
               << "' is not an import alias, so tests/*.agni cannot import the "
                  "package "
                  "by name\n";
@@ -181,7 +181,7 @@ std::expected<int, cp::Error> RunTestCommand(
     const auto inside_tests = tests_dir.lexically_relative(root);
     if (!inside_tests.empty() && (*inside_tests.begin() == ".agni" ||
                                   *inside_tests.begin() == ".crux")) {
-      if (const auto ok = crux::TryRequireNoLinks(root, inside_tests,
+      if (const auto ok = Agni::TryRequireNoLinks(root, inside_tests,
                                                   "build output directory");
           !ok) {
         return std::unexpected(cp::Error("PKG0002", ok.error()));
@@ -203,21 +203,21 @@ std::expected<int, cp::Error> RunTestCommand(
     const size_t integration_workers =
         test_workers > 0
             ? std::min(test_workers, std::max<size_t>(1, files.size()))
-            : crux::DefaultWorkers(files.size());
+            : Agni::DefaultWorkers(files.size());
     const bool parallel_integration =
         files.size() > 1 && integration_workers > 1;
     const uint32_t daemon_pool_size =
         parallel_integration
-            ? std::min<uint32_t>(crux::resolve_daemon_max_workers(),
+            ? std::min<uint32_t>(Agni::resolve_daemon_max_workers(),
                                  static_cast<uint32_t>(std::min<size_t>(
                                      integration_workers, files.size())))
             : 1U;
     const bool tty_progress =
         parallel_integration &&
-        crux::progress::mode() == crux::progress::Mode::tty;
+        Agni::progress::mode() == Agni::progress::Mode::tty;
     std::vector<IntegrationOutcome> outcomes(files.size());
     std::vector<std::string> labels;
-    std::optional<crux::progress::Scope> stage;
+    std::optional<Agni::progress::Scope> stage;
     if (tty_progress) {
       labels.reserve(files.size());
       for (const auto& file : files) {
@@ -225,7 +225,7 @@ std::expected<int, cp::Error> RunTestCommand(
         const auto rel = fs::relative(file, root, rel_ec);
         labels.push_back((rel_ec || rel.empty() ? file : rel).generic_string());
       }
-      stage.emplace(crux::progress::Stage::tests, files.size());
+      stage.emplace(Agni::progress::Stage::tests, files.size());
     }
     std::mutex flush_mu;
     size_t next_to_flush = 0;
@@ -248,10 +248,10 @@ std::expected<int, cp::Error> RunTestCommand(
         }
       }
     };
-    crux::RunPool(integration_workers, files.size(), [&](size_t idx) {
+    Agni::RunPool(integration_workers, files.size(), [&](size_t idx) {
           const auto& file = files[idx];
           if (tty_progress) {
-            crux::progress::working_on(&labels[idx]);
+            Agni::progress::working_on(&labels[idx]);
           }
           auto& outcome = outcomes[idx];
           int code = 0;
@@ -272,7 +272,7 @@ std::expected<int, cp::Error> RunTestCommand(
             // name (`import rhift;`) like a downstream consumer.
             auto graph = tests.GraphFor(file);
             const auto destination = tests_dir / (file.stem().string() +
-                                                  crux::cli::kExecutableSuffix);
+                                                  Agni::cli::kExecutableSuffix);
             const uint32_t pool_slot =
                 daemon_pool_size > 1
                     ? static_cast<uint32_t>(idx % daemon_pool_size)
@@ -301,9 +301,9 @@ std::expected<int, cp::Error> RunTestCommand(
             outcome.completed = true;
             if (tty_progress) {
               if (code != 0) {
-                crux::progress::add(crux::progress::state.failed);
+                Agni::progress::add(Agni::progress::state.failed);
               }
-              crux::progress::advance();
+              Agni::progress::advance();
             }
             flush_ordered();
           }
@@ -344,7 +344,7 @@ std::expected<int, cp::Error> RunTestCommand(
       }
     }
     if (!report.json) {
-      const auto p = crux::ansi_palette(report.color);
+      const auto p = Agni::ansi_palette(report.color);
       std::cout << "program result: "
                 << (failures.empty() ? std::string(p.green_bold) + "ok"
                                      : std::string(p.red_bold) + "FAILED")
@@ -390,4 +390,4 @@ std::expected<int, cp::Error> RunTestCommand(
   report.Emit(0);
   return 0;
 }
-}  // namespace crux::cli
+}  // namespace Agni::cli

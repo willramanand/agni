@@ -8,7 +8,7 @@
 #include "model/type.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 SemaBailKind CheckWrapTarget(Source& source, const Field& cause) {
   if ((cause.type.form != Type::Named && cause.type.form != Type::Parameter) ||
@@ -53,4 +53,4 @@ SemaBailKind CheckWraps(Source& source, const Enumeration& enumeration) {
   return SemaBailKind::kNone;
 }
 
-}  // namespace crux
+}  // namespace Agni

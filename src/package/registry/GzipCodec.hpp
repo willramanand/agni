@@ -9,7 +9,7 @@
 
 #include "package/error.h"
 
-namespace crux::project::registry_internal {
+namespace Agni::project::registry_internal {
 
 // ---------- CRC32 + RFC 1951 Inflate + RFC 1952 Gzip ----------
 
@@ -42,6 +42,6 @@ struct HuffTable {
     const std::vector<uint8_t>& gz, size_t max_out);
 std::vector<uint8_t> gzip_stored_deterministic(const std::vector<uint8_t>& raw);
 
-} // namespace crux::project::registry_internal
+} // namespace Agni::project::registry_internal
 
 #endif // AGNI_SRC_PACKAGE_REGISTRY_GZIP_CODEC_HPP_

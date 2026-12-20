@@ -17,7 +17,7 @@
 #include "target.hpp"
 #include "toml_include.hpp"
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 namespace fs = std::filesystem;
 
 std::expected<CInteropSpec, Error> CInteropFromToml(const toml::node& node,
@@ -515,4 +515,4 @@ std::expected<CInteropSpec, Error> CInteropFromToml(const toml::node& node,
   return spec;
 }
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal

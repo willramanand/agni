@@ -22,7 +22,7 @@
 #include "source/span.h"
 #include "syntax/path_spans.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 namespace {
 
 const Unit* UnitByPath(const Program& program, const std::string& path) {
@@ -775,4 +775,4 @@ std::string OwnershipHoverNotes(const Analysis& analysis,
   return out;
 }
 
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

@@ -3,7 +3,7 @@
 
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 
@@ -13,6 +13,6 @@ struct Program;
 // fields:[{name, offset, size, align}]}]}.
 std::string LayoutReport(const Program& program);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DRIVER_LAYOUT_REPORT_H_

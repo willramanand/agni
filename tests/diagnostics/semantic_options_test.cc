@@ -7,14 +7,14 @@
 
 namespace {
 bool Check(const std::string& value, bool preview, bool verify) {
-  if (!crux::ProcessVariable("AGNI_PREVIEW_CAPABILITY_PROMISES", value)
+  if (!Agni::ProcessVariable("AGNI_PREVIEW_CAPABILITY_PROMISES", value)
            .Apply() ||
-      !crux::ProcessVariable("AGNI_INTERNAL_VERIFY_INCREMENTAL", value)
+      !Agni::ProcessVariable("AGNI_INTERNAL_VERIFY_INCREMENTAL", value)
            .Apply()) {
     return false;
   }
-  const auto recording = crux::ReadSemanticOptions(true);
-  const auto ordinary = crux::ReadSemanticOptions(false);
+  const auto recording = Agni::ReadSemanticOptions(true);
+  const auto ordinary = Agni::ReadSemanticOptions(false);
   if (recording.preview_capability_promises != preview ||
       ordinary.preview_capability_promises != preview ||
       recording.verify_summary_effects != verify ||
@@ -29,7 +29,7 @@ bool Check(const std::string& value, bool preview, bool verify) {
 
 int main() {
   if (!Check("1", true, true)) return 1;
-  const auto first = crux::ReadSemanticOptions(true);
+  const auto first = Agni::ReadSemanticOptions(true);
   if (!Check("0", false, false) || !Check("true", true, false) ||
       !Check("True", false, false) || !Check("on", true, false) ||
       !Check("yes", false, false) || !Check("", false, false)) {

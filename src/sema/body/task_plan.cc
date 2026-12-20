@@ -10,7 +10,7 @@
 #include "model/program.h"
 #include "model/unit.h"
 
-namespace crux {
+namespace Agni {
 
 // Assigns non-overlapping local symbol intervals `[base_symbol, base_symbol +
 // stride)` in fixed
@@ -89,4 +89,4 @@ std::expected<std::vector<BodyTaskKey>, std::string> PlanBodyTasks(
   return keys;
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -32,7 +32,7 @@
 #include "platform/environment.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 namespace {
@@ -232,4 +232,4 @@ void CheckInstanceVerdicts(Program& program, const Instantiator& inst,
   result.instance_verdict_misses = stats.new_count + stats.invalidated_count;
 }
 
-}  // namespace crux
+}  // namespace Agni

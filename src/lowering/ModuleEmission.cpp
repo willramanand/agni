@@ -10,7 +10,7 @@
 #include "partition/partition.h"
 #include "target.hpp"
 
-namespace crux::lowering
+namespace Agni::lowering
 {
 namespace
 {
@@ -99,4 +99,4 @@ auto Lower(const Program& program, const Partition& partition, size_t cgu, const
 {
     return Backend(program, partition, cgu, options, types, sink).Emit();
 }
-} // namespace crux::lowering
+} // namespace Agni::lowering

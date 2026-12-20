@@ -10,7 +10,7 @@
 #include "sema/types/facts.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 // R4b b7 (D745): whether a type holds a reference to reference-containing
 // storage (`&R`, R a ref struct) anywhere. Two-level loans are supported only
@@ -82,4 +82,4 @@ void ValidateInstantiatedBorrowResult(const Program& program, Source& s,
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

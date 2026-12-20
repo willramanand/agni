@@ -9,7 +9,7 @@
 #include "source/span.h"
 #include "syntax/annotations.h"
 
-namespace crux {
+namespace Agni {
 
 struct BuiltinAnnotation;
 struct Constant;
@@ -39,6 +39,6 @@ void WarnFieldDeprecated(const Program& program, const Unit& unit, Source& s,
                          const Structure& structure, size_t field_idx,
                          Span span);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_PASSES_DEPRECATION_H_

@@ -10,7 +10,7 @@
 #include "lsp/server.h"
 #include "protocol/Json.hpp"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 using Agni::Protocol::Json;
 Json Server::Formatting(const Document& document) {
   auto result = Formatted(document);
@@ -102,4 +102,4 @@ size_t Server::LineRest(const std::string& text, size_t offset) {
   const auto end = text.find('\n', offset);
   return (end == std::string::npos ? text.size() : end) - offset;
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

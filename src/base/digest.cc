@@ -2,7 +2,7 @@
 
 #include <cstddef>
 
-namespace crux {
+namespace Agni {
 
 bool DigestEqual(const Digest& a, const Digest& b) {
   unsigned char difference = 0;
@@ -12,4 +12,4 @@ bool DigestEqual(const Digest& a, const Digest& b) {
   return difference == 0;
 }
 
-}  // namespace crux
+}  // namespace Agni

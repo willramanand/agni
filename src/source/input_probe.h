@@ -3,7 +3,7 @@
 
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 // P1c 15 (D42): one filesystem fact the frontend's result depends on (import
 // probes, negative lookups included; canonical paths), logged while loading and
@@ -28,6 +28,6 @@ struct InputProbe {
   bool operator==(const InputProbe&) const = default;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SOURCE_INPUT_PROBE_H_

@@ -14,7 +14,7 @@
 #include "model/program.h"
 #include "model/unit.h"
 
-namespace crux {
+namespace Agni {
 
 void forget_root_checking(Program& program) {
   if (program.units.empty() || !program.structures || !program.enumerations) {
@@ -259,4 +259,4 @@ void forget_root_checking(Program& program) {
   program.navigating = false;
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -16,7 +16,7 @@
 #include "support/json_escape/JsonEscape.hpp"
 #include "toml_include.hpp"
 
-namespace crux::project {
+namespace Agni::project {
 
 std::expected<FeatureSets, Error> TryResolveFeatures(
     const Graph& graph, const FeatureRequest& root) {
@@ -199,4 +199,4 @@ std::string RenderGraphJson(const Graph& graph) {
   return result + ']';
 }
 
-}  // namespace crux::project
+}  // namespace Agni::project

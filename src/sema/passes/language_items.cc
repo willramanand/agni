@@ -19,7 +19,7 @@
 #include "sema/passes/declaration_recovery.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // A recovered source overlay and a hydrated snapshot take the same path here. A
@@ -310,4 +310,4 @@ void BindLanguageItems(Program& program, DeclarationRecovery& recovery) {
   program.enumerations->reserve(program.enumerations->size() + enum_count);
 }
 
-}  // namespace crux
+}  // namespace Agni

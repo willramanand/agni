@@ -7,7 +7,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 struct Constant;
 struct Expr;
@@ -44,4 +44,4 @@ struct ConstFnSpeller {
   void SpellStmt(const Stmt& st);
 };
 
-}  // namespace crux
+}  // namespace Agni

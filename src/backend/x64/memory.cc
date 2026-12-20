@@ -13,7 +13,7 @@
 #include "backend/x64/value_types.h"
 #include "ir/builder.h"
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 using lowering::AtomicRmw;
 using lowering::IrType;
@@ -185,4 +185,4 @@ void FunctionEncoder::EmitGep(const FastInst& inst) {
   StoreSlotGpr(inst.result, environment_.types.ptr(), kRax);
 }
 
-}  // namespace crux::x64
+}  // namespace Agni::x64

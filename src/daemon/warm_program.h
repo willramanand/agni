@@ -21,7 +21,7 @@
 #include "source/input_probe.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 // --- 4. In-memory Warm Checked Program Cache (Root & Any-Module Body Recheck
 // Fast Path) ---
@@ -115,6 +115,6 @@ bool DaemonValidateWarmProgram(const WarmProgramEntry& entry,
 // Stores (or returns) a clean WarmProgramEntry into the bounded LRU cache.
 void DaemonStoreWarmProgram(std::unique_ptr<WarmProgramEntry> entry);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DAEMON_WARM_PROGRAM_H_

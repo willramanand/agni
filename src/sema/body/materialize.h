@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Unit;
@@ -25,6 +25,6 @@ class InstanceMaterializer {
   std::vector<size_t> warning_marks_;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_MATERIALIZE_H_

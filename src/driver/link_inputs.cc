@@ -21,7 +21,7 @@
 #include "stage_timer.hpp"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 std::vector<std::string> OrderLinkInputs(const SharedDependencyPlan& plan,
                                          const SharedDependencies& shared,
@@ -111,4 +111,4 @@ std::vector<std::string> OrderLinkInputs(const SharedDependencyPlan& plan,
 
   return link_inputs;
 }
-}  // namespace crux
+}  // namespace Agni

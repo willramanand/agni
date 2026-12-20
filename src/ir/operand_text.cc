@@ -2,8 +2,8 @@
 
 #include <string>
 
-namespace crux::lowering {
+namespace Agni::lowering {
 
 std::string SlotName(int id) { return "%s" + std::to_string(id); }
 
-}  // namespace crux::lowering
+}  // namespace Agni::lowering

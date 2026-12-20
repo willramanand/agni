@@ -7,7 +7,7 @@
 #include "cache/snapshot/syntax_codec.h"
 #include "model/module.h"
 
-namespace crux {
+namespace Agni {
 
 std::optional<EncodedModuleAst> EncodeModuleAst(const Module& module) {
   syntax_codec_internal::CodecWriter writer;
@@ -37,4 +37,4 @@ std::optional<EncodedModuleAst> EncodeModuleAst(const Module& module) {
   return out;
 }
 
-}  // namespace crux
+}  // namespace Agni

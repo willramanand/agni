@@ -21,7 +21,7 @@
 // which lists only pub fields) and each one pointer word (an `extern C fn` pointer, a raw
 // pointer or the null-niche optional of either) at its natural place. Else false and `why`
 // says which field (E0872 text).
-bool crux::symbol_table_shape(const Program& program, const Type& t, std::string& why) {
+bool Agni::symbol_table_shape(const Program& program, const Type& t, std::string& why) {
     const auto found =
         t.form == Type::Named ? program.structures->find(t.name) : program.structures->end();
     if (found == program.structures->end() || !found->second->c_layout || found->second->c_union ||
@@ -74,7 +74,7 @@ bool crux::symbol_table_shape(const Program& program, const Type& t, std::string
     }
     return true;
 }
-crux::E crux::clone_constant_expr(const Expr& e, Span span) {
+Agni::E Agni::clone_constant_expr(const Expr& e, Span span) {
     auto c = make_expr();
     c->span = span;
     c->type = e.type;
@@ -110,7 +110,7 @@ crux::E crux::clone_constant_expr(const Expr& e, Span span) {
     }
     return c;
 }
-namespace crux {
+namespace Agni {
 
 namespace {
 void record_rule_failure(Checker& checker, Source& source, diagnostic_rules::Rule rule, Span span,
@@ -1200,4 +1200,4 @@ Checker::validate_subpattern_values(const Type& type, std::vector<MatchValuePatt
     return ranges;
 }
 
-}  // namespace crux
+}  // namespace Agni

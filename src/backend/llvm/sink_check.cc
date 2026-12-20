@@ -11,7 +11,7 @@
 #include "backend/llvm/sink_diff.h"
 #include "lowering/api/options.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // Runs instsimplify on `module` and prints it; "" + `error` on a pass failure.
@@ -82,4 +82,4 @@ std::string CheckSinks(const Program& program, const Partition& partition,
   return SinkMismatch(api, text, owned.module);
 }
 
-}  // namespace crux
+}  // namespace Agni

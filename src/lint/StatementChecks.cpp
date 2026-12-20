@@ -26,7 +26,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 namespace {
 
 void emit_lint(const Source& source, std::vector<Diagnostic>& out, std::string code,
@@ -624,4 +624,4 @@ void check_receiver_view_fn(const Program& program, const Source& source, const 
               f.receiver_view_span, narrowed);
 }
 
-} // namespace crux
+} // namespace Agni

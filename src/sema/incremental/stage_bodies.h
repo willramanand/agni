@@ -11,7 +11,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct DirtyUnitInput;
@@ -37,6 +37,6 @@ struct StagedBodies {
 std::optional<StagedBodies> StageBodyChanges(
     const Program& program, const std::vector<DirtyUnitInput>& dirty_units);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_INCREMENTAL_STAGE_BODIES_H_

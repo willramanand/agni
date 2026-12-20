@@ -13,7 +13,7 @@
 #include <string_view>
 #include <vector>
 
-namespace crux::bind_c {
+namespace Agni::bind_c {
 
 // H9.3b: `DEFINE_GUID(IID_X, l, w1, w2, b1, .., b8)` in a bound header: X's
 // IID. Header text is untrusted: exactly 12 arguments, each part an integer
@@ -1196,4 +1196,4 @@ std::optional<std::string> Generator::ComWrapper(const std::string& iface,
 }
 
 
-}  // namespace crux::bind_c
+}  // namespace Agni::bind_c

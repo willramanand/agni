@@ -11,7 +11,7 @@
 #include "sema/context.h"
 #include "sema/declaration_index.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 template <typename Declaration>
@@ -42,4 +42,4 @@ const Unit* FindDeclarationOwner(const Program& program,
   return UnitOwning(program, declaration, &Module::constants);
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -11,7 +11,7 @@
 #include "sema/body/schedule.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 void TestBatches() {
@@ -62,11 +62,11 @@ void TestCapture() {
       "prefix lost diagnostics or stop state");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestBatches();
-    crux::TestCapture();
+    Agni::TestBatches();
+    Agni::TestCapture();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

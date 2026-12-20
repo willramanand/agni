@@ -13,15 +13,15 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 struct Diagnostic;
 struct Module;
 struct Source;
 struct Token;
 struct Trivia;
-}  // namespace crux
+}  // namespace Agni
 
-namespace crux::doc {
+namespace Agni::doc {
 
 // A run of consecutive `///` lines (one newline apart, nothing else between).
 // `target` = the byte offset of the token directly below the block, or npos
@@ -81,6 +81,6 @@ std::string_view FenceInfo(std::string_view line);
 bool AgniInfo(std::string_view info);
 std::string SummaryOf(std::string_view body);
 
-}  // namespace crux::doc
+}  // namespace Agni::doc
 
 #endif  // AGNI_SRC_DOC_DOC_COMMENT_H_

@@ -10,7 +10,7 @@
 #include "model/program.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 
 struct Source;
 struct SourcePlan;
@@ -44,6 +44,6 @@ Program LoadProgramDeclOnlyStd(Source& entry, Module module,
                                const BodySkips* skips = nullptr,
                                const StdSnapshot* std_snapshot = nullptr);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DRIVER_MODULE_SESSION_H_

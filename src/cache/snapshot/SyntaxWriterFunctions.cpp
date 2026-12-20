@@ -5,7 +5,7 @@
 
 #include "model/function.h"
 
-namespace crux::syntax_codec_internal {
+namespace Agni::syntax_codec_internal {
 
 void AstEncoder::WriteReceiverView(const ReceiverView& rv) {
   w.WriteBool(rv.active);
@@ -240,4 +240,4 @@ void AstEncoder::WriteFunction(const Function& f) {
   }
 }
 
-}  // namespace crux::syntax_codec_internal
+}  // namespace Agni::syntax_codec_internal

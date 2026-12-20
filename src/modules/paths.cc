@@ -23,7 +23,7 @@
 #include "syntax/parser.h"
 #include "syntax/selection.h"
 
-namespace crux::modules_internal {
+namespace Agni::modules_internal {
 
 std::string ModuleLoader::ImportSpelling(const std::string& path) {
   std::string result;
@@ -356,4 +356,4 @@ fs::path ModuleLoader::WeaklyCanonicalPath(const fs::path& path,
   return result;
 }
 
-}  // namespace crux::modules_internal
+}  // namespace Agni::modules_internal

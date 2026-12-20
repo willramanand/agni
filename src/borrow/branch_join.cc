@@ -29,7 +29,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 void BorrowChecker::branch_if(const Stmt& st, State state,
                               std::vector<std::optional<State>>& outs) {
@@ -849,4 +849,4 @@ void BorrowChecker::analyse() {
   }
 }
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal

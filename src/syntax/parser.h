@@ -14,7 +14,7 @@
 #include "source/span.h"
 #include "syntax/token.h"
 
-namespace crux {
+namespace Agni {
 
 struct Source;
 struct SyntaxLayout;
@@ -62,6 +62,6 @@ std::optional<std::vector<Token>> LexSkipping(Source& source,
 // portably.
 bool ParseLazyBody(Source& source, Function& f);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SYNTAX_PARSER_H_

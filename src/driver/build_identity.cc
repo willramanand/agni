@@ -19,7 +19,7 @@
 #include "support/fingerprint.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 BuildIdentity::BuildIdentity(const FileRequest& file_request,
@@ -185,4 +185,4 @@ bool BuildIdentity::ResolveLinkInputs(const FileRequest& file_request,
   }
   return true;
 }
-}  // namespace crux
+}  // namespace Agni

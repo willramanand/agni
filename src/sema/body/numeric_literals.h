@@ -7,7 +7,7 @@
 #include "model/ast.h"
 #include "model/wide_constant.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Source;
@@ -31,6 +31,6 @@ inline bool IsFloatingLiteral(const E& e) {
          (e->kind == Expr::Unary && IsFloatingLiteral(e->args[0]));
 }
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_NUMERIC_LITERALS_H_

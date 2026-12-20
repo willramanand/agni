@@ -17,7 +17,7 @@
 #include "target.hpp"
 #include "upgrade.hpp"
 
-namespace crux::cli {
+namespace Agni::cli {
 struct ProjectPhase {
   std::string name;
   double milliseconds;
@@ -26,8 +26,8 @@ struct ProjectPhase {
 // Each compilation owns its result. Parallel test workers merge these on
 // the driver thread in input order.
 struct CompileResult {
-  std::optional<crux::ProcessOutput> compiler;
-  std::optional<crux::ProcessOutput> program;
+  std::optional<Agni::ProcessOutput> compiler;
+  std::optional<Agni::ProcessOutput> program;
   std::vector<ProjectPhase> phases;
   std::vector<std::string> copied_artifacts;
   int exit_code = 0;
@@ -78,11 +78,11 @@ struct MigrationSummary {
 };
 struct ProjectReport : ProjectReportOptions {
   bool color = false, quiet = false;
-  std::optional<crux::DiagnosticStyle> style;
-  const crux::TargetDescription* target = &crux::host_target();
+  std::optional<Agni::DiagnosticStyle> style;
+  const Agni::TargetDescription* target = &Agni::host_target();
   std::vector<ProjectPhase> phases;
   std::optional<project::Graph> graph;
-  std::optional<crux::ProcessOutput> compiler, program;
+  std::optional<Agni::ProcessOutput> compiler, program;
   std::vector<TestResult> tests;
   std::vector<UnitTestResult> unit_tests;
   std::size_t unit_filtered = 0;
@@ -99,6 +99,6 @@ struct ProjectReport : ProjectReportOptions {
   void Emit(int code, const std::string& diagnostic = {},
             const std::string& message = {}) const;
 };
-}  // namespace crux::cli
+}  // namespace Agni::cli
 
 #endif  // AGNI_SRC_CLI_PROJECT_REPORT_H_

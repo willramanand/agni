@@ -13,7 +13,7 @@
 #include "link/coff_inspection.h"
 #include "platform/files.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 struct CoffSummaryCache {
   std::mutex mu;
@@ -74,4 +74,4 @@ bool InspectCachedCoff(const std::string& cache_key,
   return ok;
 }
 
-}  // namespace crux
+}  // namespace Agni

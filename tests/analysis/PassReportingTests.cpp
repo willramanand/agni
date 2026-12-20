@@ -30,45 +30,45 @@
 
 namespace
 {
-void AddUnit(crux::Program& program, std::string_view text, bool shipped)
+void AddUnit(Agni::Program& program, std::string_view text, bool shipped)
 {
-    auto& unit = *program.units.emplace_back(std::make_unique<crux::Unit>());
-    unit.storage = std::make_unique<crux::Source>();
+    auto& unit = *program.units.emplace_back(std::make_unique<Agni::Unit>());
+    unit.storage = std::make_unique<Agni::Source>();
     unit.source = unit.storage.get();
     unit.source->text = text;
-    std::vector<crux::Token> tokens;
-    (void)crux::TryLex(*unit.source, tokens);
-    (void)crux::TryParse(*unit.source, tokens, unit.module);
+    std::vector<Agni::Token> tokens;
+    (void)Agni::TryLex(*unit.source, tokens);
+    (void)Agni::TryParse(*unit.source, tokens, unit.module);
     unit.source->path = unit.module.name + ".agni";
     unit.shipped_std = shipped;
 }
 
 struct Capture final
 {
-    crux::StageMap* m_PreviousStages;
+    Agni::StageMap* m_PreviousStages;
     std::streambuf* m_PreviousErrors;
 
-    Capture(crux::StageMap& stages, std::ostringstream& lines)
-        : m_PreviousStages(crux::active_stages), m_PreviousErrors(std::cerr.rdbuf(lines.rdbuf()))
+    Capture(Agni::StageMap& stages, std::ostringstream& lines)
+        : m_PreviousStages(Agni::active_stages), m_PreviousErrors(std::cerr.rdbuf(lines.rdbuf()))
     {
-        crux::active_stages = &stages;
-        crux::progress::set_capture_stderr(true);
+        Agni::active_stages = &stages;
+        Agni::progress::set_capture_stderr(true);
     }
     Capture(const Capture&) = delete;
     auto operator=(const Capture&) -> Capture& = delete;
     ~Capture()
     {
-        crux::progress::set_capture_stderr(false);
+        Agni::progress::set_capture_stderr(false);
         std::cerr.rdbuf(m_PreviousErrors);
-        crux::active_stages = m_PreviousStages;
+        Agni::active_stages = m_PreviousStages;
     }
 };
 
 [[nodiscard]]
 auto CheckRequest(std::size_t workers, bool reject) -> bool
 {
-    crux::SetFrontendJobs(workers);
-    crux::Program program;
+    Agni::SetFrontendJobs(workers);
+    Agni::Program program;
     AddUnit(program,
             reject ? "module app; import util as u; fn f():i32{var n:i32=1; let r=&n; n=2; return *r;}"
                    : "module app; import util as u; fn f():i32{return u::value();}",
@@ -77,31 +77,31 @@ auto CheckRequest(std::size_t workers, bool reject) -> bool
     program.units.front()->imports.emplace("u", 1);
     program.order = {1, 0};
 
-    crux::BuildWork counters;
-    const crux::WorkScope k_WorkScope(&counters);
-    crux::StageMap stages;
+    Agni::BuildWork counters;
+    const Agni::WorkScope k_WorkScope(&counters);
+    Agni::StageMap stages;
     std::ostringstream lines;
     bool stopped = false;
     {
         const Capture k_Capture(stages, lines);
-        const crux::progress::Session k_Session;
-        if (!crux::progress::start(crux::progress::Mode::plain))
+        const Agni::progress::Session k_Session;
+        if (!Agni::progress::start(Agni::progress::Mode::plain))
         {
             return false;
         }
-        crux::ClearThreadBail();
-            const auto k_Report = crux::progress::CurrentPassReport();
-            crux::check(program, false, nullptr, &k_Report);
-            if (crux::HasThreadBail())
+        Agni::ClearThreadBail();
+            const auto k_Report = Agni::progress::CurrentPassReport();
+            Agni::check(program, false, nullptr, &k_Report);
+            if (Agni::HasThreadBail())
             {
-                crux::ClearThreadBail();
+                Agni::ClearThreadBail();
                 stopped = true;
             }
             else
             {
                 std::uint64_t work = 0;
-                stopped = !crux::TryCheckBorrows(program, work, false, nullptr, &k_Report);
-                crux::ClearThreadBail();
+                stopped = !Agni::TryCheckBorrows(program, work, false, nullptr, &k_Report);
+                Agni::ClearThreadBail();
             }
     }
     const auto k_Text = lines.str();
@@ -110,7 +110,7 @@ auto CheckRequest(std::size_t workers, bool reject) -> bool
            counters.user.borrow_runs == 1 && counters.standard.borrow_runs == 1 && stages.size() == 10 &&
            stages.contains("resolve_and_typecheck.bodies") && k_Text.starts_with("progress: check 2/2 ") &&
            k_Borrow != std::string::npos && k_Text.find('\n', k_Borrow + 1) == k_Text.size() - 1 &&
-           !crux::progress::enabled() && !crux::progress::state.item && !crux::progress::state.phase;
+           !Agni::progress::enabled() && !Agni::progress::state.item && !Agni::progress::state.phase;
 }
 
 // A failed dependency reaches the file error limit before its importer is
@@ -118,31 +118,31 @@ auto CheckRequest(std::size_t workers, bool reject) -> bool
 [[nodiscard]]
 auto CheckRetry(std::size_t workers, std::uint64_t& work) -> bool
 {
-    crux::SetFrontendJobs(workers);
-    crux::Program program;
+    Agni::SetFrontendJobs(workers);
+    Agni::Program program;
     AddUnit(program, "module app; import util as u; fn f():i32{return u::value();}", false);
     AddUnit(program, "module util; pub fn value():i32{var n:i32=1; let r=&n; n=2; return *r;}", true);
     program.units.front()->imports.emplace("u", 1);
     program.order = {1, 0};
-    crux::check(program, false);
+    Agni::check(program, false);
 
-    crux::BuildWork counters;
-    const crux::WorkScope k_WorkScope(&counters);
-    crux::StageMap stages;
+    Agni::BuildWork counters;
+    const Agni::WorkScope k_WorkScope(&counters);
+    Agni::StageMap stages;
     std::ostringstream lines;
     bool stopped = false;
     {
         const Capture k_Capture(stages, lines);
-        const crux::progress::Session k_Session;
-        if (!crux::progress::start(crux::progress::Mode::plain))
+        const Agni::progress::Session k_Session;
+        if (!Agni::progress::start(Agni::progress::Mode::plain))
         {
             return false;
         }
-        const auto k_Report = crux::progress::CurrentPassReport();
-        const auto k_Limit = crux::error_limit();
-        crux::set_error_limit(1);
-        stopped = !crux::TryCheckBorrows(program, work, false, nullptr, &k_Report);
-        crux::set_error_limit(k_Limit);
+        const auto k_Report = Agni::progress::CurrentPassReport();
+        const auto k_Limit = Agni::error_limit();
+        Agni::set_error_limit(1);
+        stopped = !Agni::TryCheckBorrows(program, work, false, nullptr, &k_Report);
+        Agni::set_error_limit(k_Limit);
     }
     const auto& errors = program.units.front()->source->diagnostics;
     return stopped && !program.borrows_checked && counters.user.borrow_runs == 0 &&
@@ -153,45 +153,45 @@ auto CheckRetry(std::size_t workers, std::uint64_t& work) -> bool
 [[nodiscard]]
 auto CheckReentry() -> bool
 {
-    crux::Program program;
+    Agni::Program program;
     AddUnit(program, "module app; import util as u; fn main(){}", false);
     AddUnit(program, "module util; pub fn value():i32{return 1;}", false);
     program.units.front()->imports.emplace("u", 1);
     program.order = {1, 0};
-    crux::BuildWork outer;
-    const crux::WorkScope k_WorkScope(&outer);
-    crux::StageMap stages;
+    Agni::BuildWork outer;
+    const Agni::WorkScope k_WorkScope(&outer);
+    Agni::StageMap stages;
     std::ostringstream lines;
     {
         const Capture k_Capture(stages, lines);
-        const crux::progress::Session k_Session;
-        if (!crux::progress::start(crux::progress::Mode::plain))
+        const Agni::progress::Session k_Session;
+        if (!Agni::progress::start(Agni::progress::Mode::plain))
         {
             return false;
         }
-        const crux::progress::Scope k_Stage(crux::progress::Stage::check, 2);
-        const auto k_Report = crux::progress::CurrentPassReport();
-        crux::check(program, false, nullptr, &k_Report);
+        const Agni::progress::Scope k_Stage(Agni::progress::Stage::check, 2);
+        const auto k_Report = Agni::progress::CurrentPassReport();
+        Agni::check(program, false, nullptr, &k_Report);
         // The nested check did not close the caller's stage.
-        if (!lines.str().empty() || crux::progress::state.done != 2)
+        if (!lines.str().empty() || Agni::progress::state.done != 2)
         {
             return false;
         }
     }
     std::uint64_t work = 0;
-    if (!crux::TryCheckBorrows(program, work))
+    if (!Agni::TryCheckBorrows(program, work))
     {
         return false;
     }
-    crux::OriginWork inner;
-    const crux::PassReport k_Inner{{&inner, nullptr}};
-    const crux::DirtyUnitInput k_Edit{1, "module util; pub fn value():i32{return 2;}", {}};
-    const auto k_Result = crux::recheck_non_root_bodies(program, {k_Edit}, false, work, nullptr, nullptr, &k_Inner);
+    Agni::OriginWork inner;
+    const Agni::PassReport k_Inner{{&inner, nullptr}};
+    const Agni::DirtyUnitInput k_Edit{1, "module util; pub fn value():i32{return 2;}", {}};
+    const auto k_Result = Agni::recheck_non_root_bodies(program, {k_Edit}, false, work, nullptr, nullptr, &k_Inner);
     if (!k_Result.applied || inner.bodies_checked != 1 || inner.borrow_runs != 1)
     {
         return false;
     }
-    const auto k_CheckInstance = crux::TryInstanceBorrowChecker(program, &work, k_Inner.m_Work);
+    const auto k_CheckInstance = Agni::TryInstanceBorrowChecker(program, &work, k_Inner.m_Work);
     if (!k_CheckInstance(1, program.units[1]->module.functions.front()))
     {
         return false;

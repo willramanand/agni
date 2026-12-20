@@ -16,11 +16,11 @@
 #include "package/package_graph.h"
 #include "package/paths.h"
 
-namespace crux::project {
+namespace Agni::project {
 namespace fs = std::filesystem;
-}  // namespace crux::project
+}  // namespace Agni::project
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 namespace {
 
 // Regular .agni files under `directory`, in sorted order. Links are neither
@@ -121,9 +121,9 @@ std::expected<std::vector<fs::path>, Error> TryModuleSources(
 }
 
 }  // namespace
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
-namespace crux::project {
+namespace Agni::project {
 
 std::expected<std::vector<fs::path>, Error> TryModuleSources(
     const Package& package) {
@@ -155,4 +155,4 @@ std::expected<std::vector<fs::path>, std::string> TryDirectorySources(
   return std::vector<fs::path>{sources.begin(), sources.end()};
 }
 
-}  // namespace crux::project
+}  // namespace Agni::project

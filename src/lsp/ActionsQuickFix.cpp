@@ -34,7 +34,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 
 void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis,
                             const Document& document, const Unit* root,
@@ -694,4 +694,4 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis,
   }
 }
 
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

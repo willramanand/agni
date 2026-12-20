@@ -7,7 +7,7 @@
 
 #include "base/digest.h"
 
-namespace crux {
+namespace Agni {
 
 // A replayable placement describes functions and types by stable identity.
 // It owns all names and indices independently of the live program and arena.
@@ -62,6 +62,6 @@ struct PartitionMemo {
   bool operator==(const PartitionMemo&) const = default;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PARTITION_MEMO_H_

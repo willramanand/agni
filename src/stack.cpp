@@ -25,7 +25,7 @@
 #include <sys/resource.h>
 #endif
 
-namespace crux {
+namespace Agni {
 namespace {
 // About 8x the worst measured stack cost of one level of each recursion kind across parse,
 // check, borrow and lower (clang 23 Debug builds: Windows with the MSVC STL for every kind,
@@ -352,4 +352,4 @@ DepthLimits GetDepthLimits() {
     return {budget / nesting_level_bytes, budget / expression_level_bytes,
             budget / type_level_bytes, budget / alias_level_bytes, budget / aggregate_level_bytes};
 }
-} // namespace crux
+} // namespace Agni

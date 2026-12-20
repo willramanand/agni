@@ -12,7 +12,7 @@
 #include "model/program.h"
 #include "model/unit.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 class SymbolRemapper {
@@ -270,4 +270,4 @@ void ApplyWorkerState(Program& program, Unit& unit, const WorkerOutcome& out) {
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

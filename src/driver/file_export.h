@@ -8,7 +8,7 @@
 #include <string>
 #include <string_view>
 
-namespace crux {
+namespace Agni {
 struct Source;
 struct BuildConfig;
 struct Module;
@@ -56,6 +56,6 @@ struct FileExport {
   }
   std::expected<bool, const char*> Validate(bool standalone_check) const;
 };
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DRIVER_FILE_EXPORT_H_

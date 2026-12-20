@@ -7,7 +7,7 @@
 #include "model/unit.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::CheckModule;
 using testing::Require;
@@ -91,13 +91,13 @@ void TestWraps() {
              47);
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestPropagation();
-    crux::TestLayoutCycle();
-    crux::TestDuplicate();
-    crux::TestWraps();
+    Agni::TestPropagation();
+    Agni::TestLayoutCycle();
+    Agni::TestDuplicate();
+    Agni::TestWraps();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

@@ -5,7 +5,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Function;
 struct GenericParam;
@@ -25,6 +25,6 @@ void AppendAsyncOpProjections(Program& program, GenericParam& owner_param,
                               const Interface& interface, Span span,
                               const std::string& prefix);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_GENERICS_SELF_TYPES_H_

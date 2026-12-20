@@ -5,7 +5,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Source;
@@ -35,6 +35,6 @@ void CheckFieldArrays(const Program& program, Source& source, const Type& type,
 void ValidateArrayStorage(const Program& program, Source& source,
                           const Type& type, Span span);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_TYPES_ARRAY_STORAGE_H_

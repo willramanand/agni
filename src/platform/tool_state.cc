@@ -19,7 +19,7 @@
 #include <dlfcn.h>
 #endif
 
-namespace crux {
+namespace Agni {
 bool IsLibraryMapped(const std::filesystem::path& library) {
   if (library.empty()) {
     return false;
@@ -90,4 +90,4 @@ ToolLibrary::~ToolLibrary() {
   ::dlclose(handle_);
 #endif
 }
-}  // namespace crux
+}  // namespace Agni

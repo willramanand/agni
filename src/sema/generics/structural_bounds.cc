@@ -10,7 +10,7 @@
 #include "sema/generics/parameters.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 bool ReadsNominalCopy(const Type& type) {
   const auto* part = &type;
@@ -132,4 +132,4 @@ bool TryStructuralBound(Source& source, GenericParam& p,
   return true;
 }
 
-}  // namespace crux
+}  // namespace Agni

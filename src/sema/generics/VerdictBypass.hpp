@@ -9,7 +9,7 @@
 
 #include "model/body_checks.h"
 
-namespace crux
+namespace Agni
 {
 
 struct Enumeration;
@@ -51,4 +51,4 @@ private:
     std::unordered_map<std::string, std::vector<size_t>> m_ImplementationUnits;
 };
 
-} // namespace crux
+} // namespace Agni

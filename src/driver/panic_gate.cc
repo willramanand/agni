@@ -30,7 +30,7 @@
 #include "source/package_spelling.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // An allowlist is a small hand-written file (D1008).
@@ -293,4 +293,4 @@ std::expected<void, SummaryStale> CheckPanicReachability(
   return {};
 }
 
-}  // namespace crux
+}  // namespace Agni

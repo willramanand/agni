@@ -3,7 +3,7 @@
 #include "language/lang_items.h"
 #include "sema/passes/declaration_recovery.h"
 
-namespace crux
+namespace Agni
 {
 
 struct Program;
@@ -17,4 +17,4 @@ auto ResolveRuntimeSignature(const Program& program, const Unit& unit, Function&
 [[nodiscard]]
 auto CheckScopeEntries(const Program& program, const Unit& unit) -> SemaBailKind;
 
-} // namespace crux
+} // namespace Agni

@@ -14,7 +14,7 @@
 #include "model/generic_param.h"
 #include "model/program.h"
 #include "model/unit.h"
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 void TestDraft() {
@@ -128,11 +128,11 @@ void TestState() {
   Require(!site.CallbackFor(4), "ambiguous callback picked an owner");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestDraft();
-    crux::TestState();
+    Agni::TestDraft();
+    Agni::TestState();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

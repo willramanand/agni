@@ -7,7 +7,7 @@
 #include <unordered_map>
 #include <utility>
 
-namespace crux {
+namespace Agni {
 
 // Generic bounded LRU cache with both entry-count and byte-budget limits (not
 // internally locked; callers hold a mutex when shared across threads).
@@ -94,6 +94,6 @@ class DaemonLru {
   std::unordered_map<Key, typename std::list<Node>::iterator> map_;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DAEMON_LRU_H_

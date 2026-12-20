@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-namespace crux {
+namespace Agni {
 
 struct Type;
 struct StorageLayout {
@@ -21,6 +21,6 @@ constexpr uint64_t storage_limit = uint64_t{1} << 20;
 // size.
 StorageLayout simd_layout(const Type& simd);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_STORAGE_LAYOUT_H_

@@ -2,7 +2,7 @@
 
 #include <functional>
 
-namespace crux
+namespace Agni
 {
 
 struct Enumeration;
@@ -21,4 +21,4 @@ struct DistinctTypeRangeChecks
 void CheckDistinctTypesAndEnums(Unit& unit, DeclarationRecovery& recovery,
                                 const DistinctTypeRangeChecks& rangeChecks = {});
 
-} // namespace crux
+} // namespace Agni

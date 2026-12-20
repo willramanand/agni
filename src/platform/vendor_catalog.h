@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 // Vendored C archives (history.md#vendored-c step 6, D-C32). Installed layout,
 // written by `scripts/vendor_c.py stage`: `<vendor_root>/<lib>/` holds the
@@ -33,6 +33,6 @@ std::filesystem::path VendorRootFor(const std::filesystem::path& compiler);
 // AGNI_INTERNAL_VENDOR_ROOT=<dir> replaces it (fake installed trees).
 [[nodiscard]] std::expected<std::filesystem::path, std::string> TryVendorRoot();
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PLATFORM_VENDOR_CATALOG_H_

@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 // Integer, SIMD and condition code fields use the x86-64 encoding.
 
@@ -56,6 +56,6 @@ enum Cc : uint8_t {
   kCcG = 0xF,   // ZF=0 && SF==OF (sgt)
 };
 
-}  // namespace crux::x64
+}  // namespace Agni::x64
 
 #endif  // AGNI_SRC_BACKEND_X64_REGISTERS_H_

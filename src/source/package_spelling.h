@@ -7,7 +7,7 @@
 #include <string>
 #include <string_view>
 
-namespace crux {
+namespace Agni {
 
 struct SourcePlan;
 // Project builds prefix module and type names with a package identity
@@ -58,6 +58,6 @@ std::string user_text(std::string_view text);
 // signatures, symbols).
 std::string display_name(std::string_view internal);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SOURCE_PACKAGE_SPELLING_H_

@@ -27,7 +27,7 @@
 #include "stage_timer.hpp"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 DevDepsKeyInput SharedDependencyPlan::Key(bool include_runtime) const {
   DevDepsKeyInput key;
   key.triple = file_plan.triple;
@@ -261,4 +261,4 @@ SharedDependencies SharedDependencyPlan::Prepare(
   }
   return shared;
 }
-}  // namespace crux
+}  // namespace Agni

@@ -18,7 +18,7 @@
 
 #include "lsp/workspace.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 // Everything one analysis reads, copied or shared immutably at submission.
 struct AnalysisJob {
   uint64_t ticket = 0;
@@ -73,6 +73,6 @@ class AnalysisWorker {
   bool stopping_ = false;
   std::thread thread_;
 };
-}  // namespace crux::lsp
+}  // namespace Agni::lsp
 
 #endif  // AGNI_SRC_LSP_WORKER_H_

@@ -13,7 +13,7 @@
 #include "package/package_graph.h"
 #include "toml_include.hpp"
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 // Depth-first with an explicit stack (no native recursion), so a dependency
 // chain may be as long as the graph.
@@ -78,9 +78,9 @@ std::expected<void, Error> ValidateCycle(const Graph& graph) {
   return {};
 }
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 namespace {
 
 void InsertUniqueSorted(std::vector<std::string>& items,
@@ -95,9 +95,9 @@ void InsertUniqueSorted(std::vector<std::string>& items,
 }
 
 }  // namespace
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 std::expected<std::vector<std::string>, Error> ReadLockGitRefs(
     const toml::table& row, const char* single_key, const char* multi_key,
@@ -155,4 +155,4 @@ void PopulateGitPackageSelectors(Graph& graph) {
   }
 }
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal

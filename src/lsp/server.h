@@ -24,7 +24,7 @@
 #include "protocol/Json.hpp"
 #include "syntax/token.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 class Server {
   Inbox& inbox_;
   struct Pending {
@@ -434,6 +434,6 @@ ImportInsertion FindImportInsertion(
 // label spells it.
 std::optional<std::string> ImportModulePath(const std::string& module,
                                             bool package_entry);
-}  // namespace crux::lsp
+}  // namespace Agni::lsp
 
 #endif  // AGNI_SRC_LSP_SERVER_H_

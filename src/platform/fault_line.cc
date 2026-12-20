@@ -15,7 +15,7 @@
 #include <unistd.h>
 #endif
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // Mirrors for ClearFaultLine, which runs in a crash handler (no lock, no
@@ -90,4 +90,4 @@ void ClearFaultLine() noexcept {
   put(kBlanks, 1);
 }
 
-}  // namespace crux
+}  // namespace Agni

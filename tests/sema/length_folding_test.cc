@@ -22,7 +22,7 @@
 #include "sema/substitution.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 E Leaf(Expr::Kind kind, std::string text) {
@@ -124,12 +124,12 @@ void TestConstRange() {
           "unrepresentable constant admitted");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestArithmetic();
-    crux::TestSubstitution();
-    crux::TestConstRange();
+    Agni::TestArithmetic();
+    Agni::TestSubstitution();
+    Agni::TestConstRange();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

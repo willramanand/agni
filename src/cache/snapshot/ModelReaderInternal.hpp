@@ -3,7 +3,7 @@
 
 #include "cache/snapshot/binary.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 struct DepthGuard {
   BinReader& r;
@@ -18,6 +18,6 @@ struct DepthGuard {
   DepthGuard& operator=(const DepthGuard&) = delete;
 };
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal
 
 #endif  // AGNI_SRC_CACHE_SNAPSHOT_MODEL_READER_INTERNAL_HPP_

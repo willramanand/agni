@@ -19,7 +19,7 @@
 #include "source/package_plan.h"
 #include "source/span.h"
 
-namespace crux::doc {
+namespace Agni::doc {
 
 // Derived behavioral contract dimensions for `pub fn` items (L5.4 / LD-040).
 enum class ContractLevel : uint8_t { kNo = 0, kMay = 1, kYes = 2 };
@@ -79,6 +79,6 @@ std::string SpellModule(std::string_view dotted);
 std::string DocJson(const Program& program, const SourcePlan* plan = nullptr,
                     SourceTexts* sources = nullptr);
 
-}  // namespace crux::doc
+}  // namespace Agni::doc
 
 #endif  // AGNI_SRC_DOC_MODEL_H_

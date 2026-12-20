@@ -38,7 +38,7 @@
 #include <cerrno>
 #endif
 
-namespace crux::stdlib_internal {
+namespace Agni::stdlib_internal {
 
 namespace fs = std::filesystem;
 
@@ -420,4 +420,4 @@ std::optional<std::string> ReadRegularFileBounded(const fs::path& file,
 #endif
 }
 
-}  // namespace crux::stdlib_internal
+}  // namespace Agni::stdlib_internal

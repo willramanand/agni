@@ -8,7 +8,7 @@
 #include "analysis/resolution_index.h"
 #include "lsp/documents.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 // The markdown block under the declaration `found` names: size / align / field
 // offsets / padding for a structure, size / align for an enumeration, the
 // folded value of a constant, the
@@ -21,6 +21,6 @@ std::string SystemsBlock(const Analysis& analysis,
 // declared name).
 std::string NewAllocation(const Analysis& analysis, const SymbolReference& type,
                           std::string_view spelled = {});
-}  // namespace crux::lsp
+}  // namespace Agni::lsp
 
 #endif  // AGNI_SRC_LSP_SYSTEMS_H_

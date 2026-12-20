@@ -9,7 +9,7 @@
 #include "modules/candidate.h"
 #include "source/package_plan.h"
 
-namespace crux
+namespace Agni
 {
 void AppendImportCandidates(const std::filesystem::path& moduleRoot, const std::filesystem::path& standardRoot,
                             const SourcePlan* sourcePlan, const std::string& packageId, const std::string& logicalName,
@@ -52,4 +52,4 @@ void AppendImportCandidates(const std::filesystem::path& moduleRoot, const std::
         k_AppendRelative(standardRoot, logicalName, packageId, true);
     }
 }
-} // namespace crux
+} // namespace Agni

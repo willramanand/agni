@@ -10,7 +10,7 @@
 
 #include "package/error.h"
 
-namespace crux::cli {
+namespace Agni::cli {
 struct CompileResult;
 
 // Cap buffered user output even for a program that prints continuously.
@@ -28,6 +28,6 @@ struct ProgramRun {
   [[nodiscard]] std::expected<int, project::Error> Execute(
       CompileResult& out) const;
 };
-}  // namespace crux::cli
+}  // namespace Agni::cli
 
 #endif  // AGNI_SRC_CLI_PROGRAM_RUN_H_

@@ -5,7 +5,7 @@
 #include <optional>
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 // Editor analysis support. Open documents shadow disk files during module
 // loading.
@@ -19,6 +19,6 @@ struct SourceProvider {
   virtual const std::string* Text(const std::filesystem::path& path) const = 0;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODULES_SOURCE_PROVIDER_H_

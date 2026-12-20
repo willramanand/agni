@@ -12,7 +12,7 @@
 #include "model/declarations.h"
 #include "source/span.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 
 struct ConformanceSite {
   Span at;
@@ -38,6 +38,6 @@ std::optional<ConformanceSite> FindConformanceSite(const Analysis& analysis,
 std::vector<Location> InterfaceImplMethods(
     const std::optional<Program>& program, const SymbolReference& found);
 
-}  // namespace crux::lsp
+}  // namespace Agni::lsp
 
 #endif  // AGNI_SRC_LSP_NAVIGATION_CONFORMANCE_H_

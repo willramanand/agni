@@ -9,7 +9,7 @@
 #include <string_view>
 #include <utility>
 
-namespace crux {
+namespace Agni {
 
 // H4.2 (history.md#memory-model B, D-H4.3): `Atomic<T>` from std::atomic (an instance), or
 // null.
@@ -941,4 +941,4 @@ bool Checker::backed_enum_eq_method(E& e) {
     return true;
 }
 
-}  // namespace crux
+}  // namespace Agni

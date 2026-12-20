@@ -12,7 +12,7 @@
 #include "ir/builder.h"
 #include "lowering/api/lower.h"
 
-namespace crux {
+namespace Agni {
 struct FileRequest;
 struct FilePlan;
 class IrFaultPlan;
@@ -62,5 +62,5 @@ inline double ElapsedMs(std::chrono::steady_clock::time_point since) {
 void RunSlowIrHook();
 std::string ObjectName(std::size_t index);
 std::string IrName(std::size_t index);
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_EMIT_UNIT_H_

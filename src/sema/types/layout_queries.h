@@ -7,7 +7,7 @@
 #include <string>
 #include <string_view>
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Unit;
@@ -25,6 +25,6 @@ std::optional<std::string> LayoutQueryName(Program& program, Unit& unit,
 uint64_t OffsetPath(const Program& program, const Unit& unit, const Type& root,
                     const Expr& call);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_TYPES_LAYOUT_QUERIES_H_

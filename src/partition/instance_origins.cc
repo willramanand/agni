@@ -22,7 +22,7 @@
 #include "partition/instantiator.h"
 #include "partition/partition.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // A single placement borrows the program and instance graph while building
@@ -437,4 +437,4 @@ std::vector<bool> ClassifyStandardInstances(const Program& program,
   return pure;
 }
 
-}  // namespace crux
+}  // namespace Agni

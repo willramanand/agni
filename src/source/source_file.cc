@@ -11,7 +11,7 @@
 #include "source/span.h"
 #include "utf8.h"
 
-namespace crux {
+namespace Agni {
 
 std::pair<size_t, size_t> Source::position(size_t byte) const {
   const size_t end = std::min(byte, text.size());
@@ -73,4 +73,4 @@ bool Source::try_validate() {
   return true;
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -7,7 +7,7 @@
 #include "sema/types/resolve.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct GenericParam;
@@ -21,6 +21,6 @@ Type ConstTypeArgument(Program& program, Unit& unit, const GenericParam& param,
                        const std::string& owner, const TypeArgument& written,
                        const LocalNames* locals);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_GENERICS_CONST_ARGUMENTS_H_

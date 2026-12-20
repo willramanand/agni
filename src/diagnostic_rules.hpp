@@ -13,7 +13,7 @@
 #include <string_view>
 #include <utility>
 
-namespace crux::diagnostic_rules {
+namespace Agni::diagnostic_rules {
 // Rules describe a failing check. The code alone cannot establish its certainty.
 struct Rule {
     const char* code;
@@ -508,4 +508,4 @@ inline const MigrationGuide* migration_guide_for(std::string_view rule, std::str
     }
     return nullptr;
 }
-} // namespace crux::diagnostic_rules
+} // namespace Agni::diagnostic_rules

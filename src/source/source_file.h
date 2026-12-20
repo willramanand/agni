@@ -12,7 +12,7 @@
 #include "diagnostics/diagnostic.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Source {
   std::string path, text;
@@ -43,6 +43,6 @@ struct Source {
   std::vector<Diagnostic> warnings = {};
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SOURCE_SOURCE_FILE_H_

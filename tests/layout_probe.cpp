@@ -10,11 +10,11 @@
 #include <string>
 #include <vector>
 
-using namespace crux::lowering;
+using namespace Agni::lowering;
 
 int main() {
     try {
-        for (const auto& target : crux::target_descriptions()) {
+        for (const auto& target : Agni::target_descriptions()) {
             std::printf("target %s %s\n", target.llvm_triple, target.llvm_datalayout);
         }
         IrTypes t;

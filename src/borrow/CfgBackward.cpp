@@ -12,7 +12,7 @@
 #include "model/ast.h"
 #include "model/type.h"
 
-namespace crux::borrow_cfg {
+namespace Agni::borrow_cfg {
 namespace {
 constexpr uint32_t entry_block = 0;
 constexpr uint32_t exit_block = 1;
@@ -586,4 +586,4 @@ Graph build(Stmt& body) {
   return graph;
 }
 
-}  // namespace crux::borrow_cfg
+}  // namespace Agni::borrow_cfg

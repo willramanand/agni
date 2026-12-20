@@ -22,7 +22,7 @@
 #include "syntax/token.h"
 #include "target.hpp"
 
-namespace crux::syntax_internal {
+namespace Agni::syntax_internal {
 
 std::optional<unsigned long long> Parser::LiteralNumber(
     const std::string& text) {
@@ -970,4 +970,4 @@ TargetPredicate Parser::ConditionLeaf(const Token& start,
   return {predicate, std::move(value), {start.span.start, end.span.end}};
 }
 
-}  // namespace crux::syntax_internal
+}  // namespace Agni::syntax_internal

@@ -3,7 +3,7 @@
 
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 struct AssociatedType;
 struct GenericParam;
@@ -20,6 +20,6 @@ void ResolveBounds(Program& program, Unit& unit,
 const GenericParam* AssociatedTypeBound(Program& program, Unit& owner,
                                         const AssociatedType& associated);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_GENERICS_BOUNDS_H_

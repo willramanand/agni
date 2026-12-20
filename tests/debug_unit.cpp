@@ -22,7 +22,7 @@ void expect(const std::string& what, const std::string& got, const std::string& 
 }
 using Remap = std::vector<std::pair<std::string, std::string>>;
 int run() {
-    using crux::RemapSourcePath;
+    using Agni::RemapSourcePath;
     expect("no flags", RemapSourcePath("/src/a.agni", {}), "/src/a.agni");
     expect("prefix", RemapSourcePath("/src/a.agni", Remap{{"/src", "/r"}}), "/r/a.agni");
     expect("whole path", RemapSourcePath("/src", Remap{{"/src", "/r"}}), "/r");

@@ -5,7 +5,7 @@
 #include <string>
 #include <unordered_map>
 
-namespace crux {
+namespace Agni {
 namespace {
 
 // A literal's view with its length taken from the array type: no char_traits::length loop in
@@ -278,4 +278,4 @@ std::vector<std::string_view> split_arch_list(std::string_view list) {
     return parts;
 }
 
-} // namespace crux
+} // namespace Agni

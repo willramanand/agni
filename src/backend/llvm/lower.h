@@ -7,7 +7,7 @@
 #include <expected>
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Partition;
@@ -29,6 +29,6 @@ struct LowerDiagnostic;
     lowering::LowerFailureKind* failure = nullptr,
     lowering::LowerDiagnostic* diagnostic = nullptr);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BACKEND_LLVM_LOWER_H_

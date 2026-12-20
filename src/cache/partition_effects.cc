@@ -30,7 +30,7 @@
 #include "platform/file_stat.h"
 #include "typed_walk.hpp"
 
-namespace crux {
+namespace Agni {
 
 using cache_internal::HashField;
 
@@ -410,4 +410,4 @@ Digest DigestFromRaw(std::string_view raw) {
 
 }  // namespace cache_internal
 
-}  // namespace crux
+}  // namespace Agni

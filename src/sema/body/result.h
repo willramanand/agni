@@ -18,7 +18,7 @@
 #include "sema/body/instance_request.h"
 #include "sema/body/task_plan.h"
 
-namespace crux {
+namespace Agni {
 
 struct BodyLocalLoans {
   std::vector<bool> replaces_parameters;
@@ -112,6 +112,6 @@ struct BodyResult {
   }
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_RESULT_H_

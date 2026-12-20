@@ -13,14 +13,14 @@
 #include "borrow/cfg.h"
 #include "borrow/work.h"
 
-namespace crux::borrow_ssa {
+namespace Agni::borrow_ssa {
 namespace {
 using borrow_cfg::Instruction;
 constexpr uint32_t exit_block = 1;
 
 uint32_t checked(size_t value) {
   if (value >= none) {
-    crux::borrow_internal::fatal_borrow_error(
+    Agni::borrow_internal::fatal_borrow_error(
         "internal error: borrow liveness tables exceed 32-bit ids");
   }
   return static_cast<uint32_t>(value);
@@ -62,7 +62,7 @@ Liveness::Liveness(const borrow_cfg::Graph& graph, Charge meter)
   };
   std::vector<uint32_t> stamp(count, none), stack;
   for (uint32_t h = count; h-- > 0;) {
-    if (crux::borrow_internal::borrow_aborted()) {
+    if (Agni::borrow_internal::borrow_aborted()) {
       return;
     }
     const auto preds = graph.block_predecessors(h);
@@ -81,7 +81,7 @@ Liveness::Liveness(const borrow_cfg::Graph& graph, Charge meter)
       }
     }
     while (!stack.empty()) {
-      if (crux::borrow_internal::borrow_aborted()) {
+      if (Agni::borrow_internal::borrow_aborted()) {
         return;
       }
       const uint32_t x = stack.back();
@@ -103,7 +103,7 @@ Liveness::Liveness(const borrow_cfg::Graph& graph, Charge meter)
       }
     }
     if (find(preds[0]) == h) {
-      crux::borrow_internal::fatal_borrow_error(
+      Agni::borrow_internal::fatal_borrow_error(
           "internal error: irreducible loop in the borrow CFG");
     }
   }
@@ -248,7 +248,7 @@ Liveness::Liveness(const borrow_cfg::Graph& graph, Charge meter)
   // break leaves one).
   std::vector<std::vector<uint32_t>> exits(count);
   for (uint32_t p = 0; p < count; ++p) {
-    if (crux::borrow_internal::borrow_aborted()) {
+    if (Agni::borrow_internal::borrow_aborted()) {
       return;
     }
     const auto successors = graph.block_successors(p);
@@ -261,7 +261,7 @@ Liveness::Liveness(const borrow_cfg::Graph& graph, Charge meter)
       }
       for (uint32_t h = innermost[p]; h != none && !in_loop(h, s);
            h = parent[h]) {
-        if (crux::borrow_internal::borrow_aborted()) {
+        if (Agni::borrow_internal::borrow_aborted()) {
           return;
         }
         exits[h].push_back(s);
@@ -335,13 +335,13 @@ Liveness::Liveness(const borrow_cfg::Graph& graph, Charge meter)
       charge(1 + preds.size());
     };
     for (const auto& site : use_sites[index]) {
-      if (crux::borrow_internal::borrow_aborted()) {
+      if (Agni::borrow_internal::borrow_aborted()) {
         return;
       }
       walk_back(site.block, site.index);
     }
     while (!worklist.empty()) {
-      if (crux::borrow_internal::borrow_aborted()) {
+      if (Agni::borrow_internal::borrow_aborted()) {
         return;
       }
       const uint32_t b = worklist.back();
@@ -371,7 +371,7 @@ Liveness::Liveness(const borrow_cfg::Graph& graph, Charge meter)
       }
     }
     charge(1 + covers.size() + candidates.size());
-    if (crux::borrow_internal::borrow_aborted()) {
+    if (Agni::borrow_internal::borrow_aborted()) {
       return;
     }
     interval_start[index + 1] = checked(intervals.size());
@@ -609,7 +609,7 @@ Liveness::Liveness(const borrow_cfg::Graph& graph, Charge meter)
       // predecessor.
       for (uint32_t runner = p; idom[runner] != none && runner != idom[b];
            runner = idom[runner]) {
-        if (crux::borrow_internal::borrow_aborted()) {
+        if (Agni::borrow_internal::borrow_aborted()) {
           return;
         }
         charge(1);
@@ -643,7 +643,7 @@ Liveness::Liveness(const borrow_cfg::Graph& graph, Charge meter)
       const uint32_t b = worklist.back();
       worklist.pop_back();
       for (uint32_t join : frontier[b]) {
-        if (crux::borrow_internal::borrow_aborted()) {
+        if (Agni::borrow_internal::borrow_aborted()) {
           return;
         }
         charge(1);
@@ -723,7 +723,7 @@ Liveness::Liveness(const borrow_cfg::Graph& graph, Charge meter)
   enter(0);
   frames.back().undo_mark = 0;
   while (!frames.empty()) {
-    if (crux::borrow_internal::borrow_aborted()) {
+    if (Agni::borrow_internal::borrow_aborted()) {
       return;
     }
     auto& frame = frames.back();
@@ -789,11 +789,11 @@ bool Liveness::dominates(uint32_t a, uint32_t b) const {
 }
 
 void Liveness::check() const {
-  if (crux::borrow_internal::borrow_aborted()) {
+  if (Agni::borrow_internal::borrow_aborted()) {
     return;
   }
   auto fail = [](const char* what) {
-    crux::borrow_internal::fatal_borrow_error(
+    Agni::borrow_internal::fatal_borrow_error(
         std::string("internal error: borrow liveness: ") + what);
   };
   const auto& blocks = graph.blocks;
@@ -894,4 +894,4 @@ void Liveness::check() const {
   }
 }
 
-}  // namespace crux::borrow_ssa
+}  // namespace Agni::borrow_ssa

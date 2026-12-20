@@ -12,7 +12,7 @@
 #include "base/digest.h"
 #include "partition/memo.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct ReachabilityOptions;
@@ -58,6 +58,6 @@ std::optional<PartitionMemo> ReadPartitionMemo(
 bool WritePartitionMemo(const Digest& secret, const std::filesystem::path& dir,
                         const PartitionMemo& memo);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_PARTITION_MEMO_H_

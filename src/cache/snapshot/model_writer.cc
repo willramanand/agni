@@ -10,7 +10,7 @@
 #include "model/module.h"
 #include "model/unit.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 void AstWriter::Touch(const std::string& mod) {
   if (touched_modules && !mod.empty()) {
@@ -401,4 +401,4 @@ void AstWriter::WriteUnitBlob(const Unit& u, bool allow_bypassed_hops) {
   }
 }
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal

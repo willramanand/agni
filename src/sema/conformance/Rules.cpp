@@ -20,7 +20,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux
+namespace Agni
 {
 
 auto MissingRequirementDiagnostic(const Source& source, const Interface& interface, const std::string& owner,
@@ -190,4 +190,4 @@ auto CheckOperatorResult(const Program& program, Source& source, const Interface
     return SemaBailKind::kNone;
 }
 
-} // namespace crux
+} // namespace Agni

@@ -17,7 +17,7 @@
 #include "ir/builder.h"
 #include "ir/sink.h"
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 using lowering::Attributes;
 using lowering::Callee;
@@ -316,4 +316,4 @@ void FastX64Sink::EmitFunction(FastFunc& fn) {
   }
 }
 
-}  // namespace crux::x64
+}  // namespace Agni::x64

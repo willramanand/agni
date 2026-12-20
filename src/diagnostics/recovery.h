@@ -12,7 +12,7 @@
 #include "source/source_file.h"
 #include "source/source_limits.h"
 
-namespace crux {
+namespace Agni {
 
 // Record one error in thread report order and continue. Use this only when
 // the operation can still finish, e.g. registering a conformance despite a
@@ -78,6 +78,6 @@ void with_merged_diagnostics(Source& root, const Units& units, Work&& work) {
   merge_diagnostics(root, root_start, starts);
 }
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DIAGNOSTICS_RECOVERY_H_

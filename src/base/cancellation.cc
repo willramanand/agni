@@ -4,7 +4,7 @@
 #include <functional>
 #include <utility>
 
-namespace crux {
+namespace Agni {
 
 namespace {
 thread_local const std::atomic<bool>* cancellation = nullptr;
@@ -34,4 +34,4 @@ bool CancellationBound() {
   return cancellation != nullptr || poll_observer != nullptr;
 }
 
-}  // namespace crux
+}  // namespace Agni

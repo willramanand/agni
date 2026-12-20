@@ -8,7 +8,7 @@
 
 #include "daemon/warm_program.h"
 
-namespace crux {
+namespace Agni {
 struct BuildIdentity;
 struct FileSession;
 struct FilePlan;
@@ -40,6 +40,6 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
                            RecheckOptions options);
 
 bool UnitHasSkippedBody(const Unit& unit);
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DRIVER_WARM_RECHECK_H_

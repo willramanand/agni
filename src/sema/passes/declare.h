@@ -3,7 +3,7 @@
 
 #include <map>
 
-namespace crux {
+namespace Agni {
 
 struct Function;
 struct Program;
@@ -22,6 +22,6 @@ class PhaseUnits;
 void DeclareProgram(Program& program, const PhaseUnits& phase_units,
                     DeclarationRecovery& recovery,
                     LexicalBinders& lexical_binders, CSymbolTable& c_symbols);
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_PASSES_DECLARE_H_

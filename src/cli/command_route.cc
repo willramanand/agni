@@ -2,7 +2,7 @@
 
 #include <string_view>
 
-namespace crux::cli {
+namespace Agni::cli {
 // The project and compiler option parsers retain responsibility for validation.
 // Consume option values before looking for a source, even if a value looks like
 // a path or starts with '-'. Only four commands accept both forms.
@@ -110,4 +110,4 @@ CommandRoute RouteCommand(int argc, const char* const* argv) {
   }
   return CommandRoute::kProject;
 }
-}  // namespace crux::cli
+}  // namespace Agni::cli

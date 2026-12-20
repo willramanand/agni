@@ -22,7 +22,7 @@
 #include "model/type_name.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 
 std::string ReflectTypeName(const Type& t) {
   const std::string shown = display_type(t);
@@ -170,4 +170,4 @@ std::optional<std::string> ReflectDescriptor(const Program& program,
   return text;
 }
 
-}  // namespace crux
+}  // namespace Agni

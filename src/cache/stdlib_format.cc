@@ -12,7 +12,7 @@
 #include "base/hash.h"
 #include "cache/stdlib_count.h"
 
-namespace crux {
+namespace Agni {
 
 using cache_internal::ParseU64;
 namespace {
@@ -175,4 +175,4 @@ std::optional<std::vector<std::string>> ParseStdCallees(const Digest& secret,
   return out;
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -5,7 +5,7 @@
 
 #include "partition/instantiator.h"
 
-namespace crux {
+namespace Agni {
 
 struct Function;
 
@@ -19,6 +19,6 @@ struct MemoTemplate {
 MemoTemplate AnalyzeMemoTemplate(const Instantiator& instantiator,
                                  const Function& tmpl);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PARTITION_MEMO_TEMPLATE_H_

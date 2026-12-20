@@ -20,7 +20,7 @@
 #include "support/tool_name.h"
 #include "toml_include.hpp"
 
-namespace crux::project {
+namespace Agni::project {
 namespace fs = std::filesystem;
 
 std::expected<std::vector<CSourceLock>, Error> TryReadCSourceLock(
@@ -167,4 +167,4 @@ std::expected<void, Error> TryRecordCSourceLock(
 }
 
 
-}  // namespace crux::project
+}  // namespace Agni::project

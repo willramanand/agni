@@ -33,7 +33,7 @@
 #include "source/span.h"
 #include "utf8.h"
 
-namespace crux::modules_internal
+namespace Agni::modules_internal
 {
 namespace fs = std::filesystem;
 namespace
@@ -502,4 +502,4 @@ LoadOutcome ResolveEmbeds(Unit& unit, const fs::path& moduleRoot, const SourcePl
     return LoadOutcome::kOk;
 }
 
-} // namespace crux::modules_internal
+} // namespace Agni::modules_internal

@@ -21,7 +21,7 @@
 #include "sema/generics/parameters.h"
 #include "target.hpp"
 
-namespace crux
+namespace Agni
 {
 
 namespace
@@ -377,4 +377,4 @@ std::string GenericPlainPaddingReason(const Program& program, const Structure& d
     return {};
 }
 
-} // namespace crux
+} // namespace Agni

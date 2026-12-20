@@ -13,7 +13,7 @@
 #include <memory>
 #include <string>
 
-namespace crux {
+namespace Agni {
 // What a fault writes instead of the normal diagnostics output.
 struct CrashEnvelope {
   // 1 (stdout, --format json) or 2 (stderr, human diagnostics).
@@ -108,6 +108,6 @@ void RaiseCrashForTest();
 // Test-only abort (AGNI_INTERNAL_IR_FAULT=llvm-abort): std::abort() inside the
 // guard.
 [[noreturn]] void AbortForTest();
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PLATFORM_CRASH_H_

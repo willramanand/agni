@@ -8,7 +8,7 @@
 #include "model/storage_layout.h"
 #include "model/type.h"
 
-namespace crux {
+namespace Agni {
 
 namespace layout {
 // Struct layout arithmetic, saturating just above the storage limit (no
@@ -90,6 +90,6 @@ StorageLayout LayoutWith(const Type& type, const Nominal& nominal) {
 
 }  // namespace layout
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_IR_TYPE_STORAGE_H_

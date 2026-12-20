@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 namespace link_internal {
@@ -138,4 +138,4 @@ void TrimDevDepsCache(const fs::path& deps_dir, std::string_view keep_key32) {
 }
 }  // namespace link_internal
 
-}  // namespace crux
+}  // namespace Agni

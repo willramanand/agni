@@ -5,7 +5,7 @@
 
 #include "backend/llvm/llvm_api.h"
 
-namespace crux {
+namespace Agni {
 
 namespace llvm_internal {
 // Own every C handle created during sink construction, even if setup of
@@ -25,6 +25,6 @@ struct SinkResources {
 };
 }  // namespace llvm_internal
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BACKEND_LLVM_SINK_RESOURCES_H_

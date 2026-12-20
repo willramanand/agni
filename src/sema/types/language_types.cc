@@ -10,7 +10,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 // An incomplete editor overlay may omit a required declaration. Report the
 // missing role at its use before constructing a concrete type or an instance.
@@ -38,4 +38,4 @@ Type StringViewType(const Program& program, Source& source, Span span) {
   return LangItemType(program, LangItem::StringView, source, span);
 }
 
-}  // namespace crux
+}  // namespace Agni

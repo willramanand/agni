@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::lsp {
+namespace Agni::lsp {
 
 bool IdentifierChar(char c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
@@ -450,4 +450,4 @@ std::optional<std::pair<std::string, size_t>> SlotProbeText(
   return std::pair{head + std::string(probe_identifier) + ";\n" + tail, focus};
 }
 
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

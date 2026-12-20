@@ -21,7 +21,7 @@
 #include "model/wide_constant.h"
 #include "source/span.h"
 
-namespace crux::syntax_codec_internal {
+namespace Agni::syntax_codec_internal {
 
 class CodecReader {
  public:
@@ -293,6 +293,6 @@ struct AstDecoder {
   void ReadModule(Module& m);
 };
 
-}  // namespace crux::syntax_codec_internal
+}  // namespace Agni::syntax_codec_internal
 
 #endif  // AGNI_SRC_CACHE_SNAPSHOT_SYNTAX_READER_INTERNAL_HPP_

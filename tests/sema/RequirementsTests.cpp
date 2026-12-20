@@ -21,7 +21,7 @@
 #include "source/source_file.h"
 #include "source/source_limits.h"
 #include "source/span.h"
-namespace crux
+namespace Agni
 {
 namespace
 {
@@ -187,16 +187,16 @@ void TestRequirementParts()
     Require(!matcher.Matches(requirement, method, bindings), "stale projection reused across matches");
 }
 } // namespace
-} // namespace crux
+} // namespace Agni
 auto main() -> int
 {
     try
     {
-        crux::TestSafetyDiagnostics();
-        crux::TestInterfaceArguments();
-        crux::TestSafetyCutoff();
-        crux::TestSafetyRegistration();
-        crux::TestRequirementParts();
+        Agni::TestSafetyDiagnostics();
+        Agni::TestInterfaceArguments();
+        Agni::TestSafetyCutoff();
+        Agni::TestSafetyRegistration();
+        Agni::TestRequirementParts();
     }
     catch (const std::exception& error)
     {

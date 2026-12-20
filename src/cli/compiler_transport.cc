@@ -20,14 +20,14 @@
 #include "progress.hpp"
 #include "support/tool_name.h"
 
-namespace crux::cli {
+namespace Agni::cli {
 std::expected<void, project::Error> CompilerTransport::Execute(
     CompilerCommand request, CompileResult& out) const {
   auto& command = request.arguments;
   // Re-read per invocation. A project can run multiple builds, and
   // even a replacement with identical metadata invalidates both shortcuts.
   const bool compiler_matches_toolchain =
-      crux::compiler_has_identity(compiler, crux::kCompilerBuildId);
+      Agni::compiler_has_identity(compiler, Agni::kCompilerBuildId);
   if (!compiler_matches_toolchain) {
     command.push_back("--no-daemon");
     request.noop_missed = false;
@@ -45,7 +45,7 @@ std::expected<void, project::Error> CompilerTransport::Execute(
   std::vector<std::pair<std::string, std::string>> origin;
   if (request.timings) {
     origin.emplace_back("AGNI_INTERNAL_TIMINGS_ORIGIN",
-                        crux::Timings::driver_origin(started));
+                        Agni::Timings::driver_origin(started));
   }
   // P2 b1: the no-op check above ran to a miss on these inputs; the compiler
   // skips its own copy of it (a wrong hint only costs a rebuild, never a stale
@@ -61,14 +61,14 @@ std::expected<void, project::Error> CompilerTransport::Execute(
                   progress_environment.end());
   }
   origin.insert(origin.end(), diag_environment.begin(), diag_environment.end());
-  std::optional<crux::progress::Hold> compiler_draws;
+  std::optional<Agni::progress::Hold> compiler_draws;
   if (!request.suppress_tty_progress) {
     compiler_draws.emplace();  // the compiler owns the progress line meanwhile
   }
   if (verbose) {
     const std::lock_guard<std::mutex> lock(verbose_mu);
-    const crux::progress::Hold quiet_progress;
-    std::cerr << '[' << crux::tool_name << "] running:";
+    const Agni::progress::Hold quiet_progress;
+    std::cerr << '[' << Agni::tool_name << "] running:";
     for (const auto& part : command) {
       std::cerr << ' ' << part;
     }
@@ -76,14 +76,14 @@ std::expected<void, project::Error> CompilerTransport::Execute(
   }
   // Phase 6B: the project driver can send requests directly to the daemon.
   const bool want_daemon =
-      daemon_flag.value_or(crux::daemon_env_enabled().value_or(false));
+      daemon_flag.value_or(Agni::daemon_env_enabled().value_or(false));
   const bool try_direct_daemon = want_daemon && compiler_matches_toolchain &&
-                                 !crux::daemon_should_bypass(command);
+                                 !Agni::daemon_should_bypass(command);
   bool used_direct_daemon = false;
   if (try_direct_daemon) {
     std::vector<std::pair<std::string, std::string>> daemon_env = origin;
     if (!request.suppress_tty_progress &&
-        crux::progress::mode() == crux::progress::Mode::tty) {
+        Agni::progress::mode() == Agni::progress::Mode::tty) {
       // A detached daemon has no attached console; suppress TTY progress lines
       // rather than letting `\r` updates land in captured stderr.
       for (auto& [k, v] : daemon_env) {
@@ -94,13 +94,13 @@ std::expected<void, project::Error> CompilerTransport::Execute(
         }
       }
     }
-    auto req = crux::build_daemon_compile_req(command, daemon_env, true);
-    crux::DaemonCompileResp resp;
-    if (crux::daemon_try_compile(crux::kCompilerBuildId, compiler,
+    auto req = Agni::build_daemon_compile_req(command, daemon_env, true);
+    Agni::DaemonCompileResp resp;
+    if (Agni::daemon_try_compile(Agni::kCompilerBuildId, compiler,
                                  std::move(req), resp, true,
                                  request.daemon_pool_slot)) {
       out.compiler =
-          crux::ProcessOutput{resp.exit_code, std::move(resp.stdout_bytes),
+          Agni::ProcessOutput{resp.exit_code, std::move(resp.stdout_bytes),
                               std::move(resp.stderr_bytes), false};
       used_direct_daemon = true;
     }
@@ -116,7 +116,7 @@ std::expected<void, project::Error> CompilerTransport::Execute(
       fallback_command.push_back("--no-daemon");
     }
     const std::vector<std::string> drop_hint{"AGNI_INTERNAL_NOOP_CHECKED"};
-    auto captured = crux::TryCaptureProcess(
+    auto captured = Agni::TryCaptureProcess(
         fallback_command, SIZE_MAX, false, 0, nullptr,
         compiler_matches_toolchain ? nullptr : &drop_hint, &origin);
     if (!captured) {
@@ -143,4 +143,4 @@ std::expected<void, project::Error> CompilerTransport::Execute(
        ElapsedMilliseconds(phase_start), std::nullopt});
   return {};
 }
-}  // namespace crux::cli
+}  // namespace Agni::cli

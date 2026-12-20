@@ -17,7 +17,7 @@
 #include "source/span.h"
 #include "syntax/token.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 
 void EmitWarningActions(const ActionSink& sink, const Analysis& analysis,
                         size_t from, size_t to) {
@@ -149,7 +149,7 @@ void EmitReceiverViewActions(const ActionSink& sink, const Analysis& analysis,
     const size_t search_from = f.parameters[0].span.end;
     auto it = std::partition_point(
         lexed.begin(), lexed.end(),
-        [&](const crux::Token& t) { return t.span.start < search_from; });
+        [&](const Agni::Token& t) { return t.span.start < search_from; });
     if (it == lexed.end() || it->text != ":") {
       continue;
     }
@@ -189,4 +189,4 @@ void EmitReceiverViewActions(const ActionSink& sink, const Analysis& analysis,
   }
 }
 
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

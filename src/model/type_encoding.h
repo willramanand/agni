@@ -7,7 +7,7 @@
 
 #include "model/type.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 
@@ -20,6 +20,6 @@ std::string encode_memo_type(const Program& program, const Type& type);
 std::optional<Type> DecodeMemoType(const Program& program,
                                    std::string_view encoded);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_TYPE_ENCODING_H_

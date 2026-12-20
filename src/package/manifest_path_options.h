@@ -9,7 +9,7 @@
 #include "package/package_graph.h"
 #include "toml_include.hpp"
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 [[nodiscard]] std::expected<std::filesystem::path, Error>
 ResolveRelativeManifestPath(const std::filesystem::path& root,
@@ -25,6 +25,6 @@ ResolveEnvManifestPath(const std::string& text, const std::string& where,
     const toml::table& data, const std::filesystem::path& canonical_root,
     Package& package);
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
 #endif  // AGNI_SRC_PACKAGE_MANIFEST_PATH_OPTIONS_H_

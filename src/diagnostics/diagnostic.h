@@ -12,7 +12,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 enum class DiagnosticVersion { v11, v12 };
 std::optional<DiagnosticVersion> diagnostic_version(std::string_view value);
@@ -80,6 +80,6 @@ struct Diagnostic {
   }
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DIAGNOSTICS_DIAGNOSTIC_H_

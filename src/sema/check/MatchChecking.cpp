@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 void Checker::check_match_subpattern(MatchArm& arm, MatchPattern& pat, const Type& expected_type,
                             bool borrowed, Type::Form ref_form, const std::vector<size_t>& path,
@@ -1466,4 +1466,4 @@ void Checker::check_value_match(Expr& e, const Type& type, std::optional<Type> e
     e.terminates = all_return;
 }
 
-}  // namespace crux
+}  // namespace Agni

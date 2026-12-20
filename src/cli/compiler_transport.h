@@ -13,7 +13,7 @@
 
 #include "package/error.h"
 
-namespace crux::cli {
+namespace Agni::cli {
 struct CompileResult;
 
 // The caller keeps all source-plan and test-list files alive through Execute.
@@ -43,6 +43,6 @@ struct CompilerTransport {
   [[nodiscard]] std::expected<void, project::Error> Execute(
       CompilerCommand request, CompileResult& out) const;
 };
-}  // namespace crux::cli
+}  // namespace Agni::cli
 
 #endif  // AGNI_SRC_CLI_COMPILER_TRANSPORT_H_

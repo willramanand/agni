@@ -42,7 +42,7 @@ template <class T> const T& named(const std::vector<T>& items, const std::string
     throw std::runtime_error("no item " + name);
 }
 
-std::string slice(const crux::Source& source, crux::Span span) {
+std::string slice(const Agni::Source& source, Agni::Span span) {
     return source.text.substr(span.start, span.end - span.start);
 }
 
@@ -51,36 +51,36 @@ void fixture(const std::string& path) {
     require(bool(in), "cannot open " + path);
     std::stringstream text;
     text << in.rdbuf();
-    crux::Source source{path, text.str(), {}};
-    std::vector<crux::Trivia> trivia;
-    auto tokens = crux::Lex(source, &trivia);
-    auto module = crux::Parse(source, tokens);
+    Agni::Source source{path, text.str(), {}};
+    std::vector<Agni::Trivia> trivia;
+    auto tokens = Agni::Lex(source, &trivia);
+    auto module = Agni::Parse(source, tokens);
     require(source.diagnostics.empty(), "fixture parses");
-    auto warnings = crux::doc::AttachDocComments(source, tokens, trivia, module);
+    auto warnings = Agni::doc::AttachDocComments(source, tokens, trivia, module);
 
     // Module doc: block above `module geo;`.
-    auto module_doc = crux::doc::ParseDocComment(source.text, module.doc);
+    auto module_doc = Agni::doc::ParseDocComment(source.text, module.doc);
     require(module_doc.body == "Geometry helpers. Second sentence.\n\nMore detail.", "module body");
     require(module_doc.summary == "Geometry helpers.", "module summary");
 
     // Struct + field (with and without `pub`), enum + variant.
     const auto& point = named(module.structures, "Point");
     require(slice(source, point.doc) == "/// A point on the grid.", "struct doc");
-    require(crux::doc::ParseDocComment(source.text, named(point.fields, "x").doc).body ==
+    require(Agni::doc::ParseDocComment(source.text, named(point.fields, "x").doc).body ==
                 "Horizontal position.",
             "pub field doc");
     require(named(point.fields, "y").doc.end == 0, "undocumented field has no doc");
     const auto& error = named(module.enumerations, "LoadError");
-    require(crux::doc::ParseDocComment(source.text, error.doc).summary ==
+    require(Agni::doc::ParseDocComment(source.text, error.doc).summary ==
                 "Why a point fails to load.",
             "enum doc");
-    require(crux::doc::ParseDocComment(source.text, named(error.variants, "missing").doc).body ==
+    require(Agni::doc::ParseDocComment(source.text, named(error.variants, "missing").doc).body ==
                 "The file is missing.",
             "variant doc");
     require(named(error.variants, "invalid").doc.end == 0, "undocumented variant");
 
     // fn with params / returns / fails / example; a fenced `@` line stays body.
-    auto scale = crux::doc::ParseDocComment(source.text, named(module.functions, "scale").doc);
+    auto scale = Agni::doc::ParseDocComment(source.text, named(module.functions, "scale").doc);
     require(scale.summary == "Scales a value.", "fn summary");
     require(scale.body.find("@not_a_tag inside a fence") != std::string::npos, "fenced @ is body");
     require(scale.tags.size() == 5, "five tags");
@@ -112,15 +112,15 @@ void fixture(const std::string& path) {
 void edge_cases() {
     // `////` is a plain comment; a plain comment between block and item breaks attachment; a block
     // at end of file is an orphan; an `@target` line belongs to the item below the block.
-    crux::Source source{"edge.agni",
+    Agni::Source source{"edge.agni",
                         "module m;\n//// not doc\nfn a() {}\n/// broken\n// plain\nfn b() {}\n"
                         "/// targeted\n@target::os(\"linux\")\nfn c() {}\n/// end",
                         {}};
-    std::vector<crux::Trivia> trivia;
-    auto tokens = crux::Lex(source, &trivia);
-    auto module = crux::Parse(source, tokens);
+    std::vector<Agni::Trivia> trivia;
+    auto tokens = Agni::Lex(source, &trivia);
+    auto module = Agni::Parse(source, tokens);
     require(source.diagnostics.empty(), "edge parses");
-    auto warnings = crux::doc::AttachDocComments(source, tokens, trivia, module);
+    auto warnings = Agni::doc::AttachDocComments(source, tokens, trivia, module);
     require(named(module.functions, "a").doc.end == 0, "//// is not doc");
     require(named(module.functions, "b").doc.end == 0, "plain comment breaks attachment");
     require(slice(source, named(module.functions, "c").doc) == "/// targeted", "@target item doc");
@@ -130,16 +130,16 @@ void edge_cases() {
 void trailing_and_import() {
     // A `///` after code on its line documents nothing (W0701), never the next item; a block above
     // `import` is an orphan too (imports are not documented items).
-    crux::Source source{
+    Agni::Source source{
         "trail.agni",
         "module m;\n/// on import\nimport std::io;\nconst A: i32 = 1; /// the answer\n"
         "const B: i32 = 2;\n",
         {}};
-    std::vector<crux::Trivia> trivia;
-    auto tokens = crux::Lex(source, &trivia);
-    auto module = crux::Parse(source, tokens);
+    std::vector<Agni::Trivia> trivia;
+    auto tokens = Agni::Lex(source, &trivia);
+    auto module = Agni::Parse(source, tokens);
     require(source.diagnostics.empty(), "trail parses");
-    auto warnings = crux::doc::AttachDocComments(source, tokens, trivia, module);
+    auto warnings = Agni::doc::AttachDocComments(source, tokens, trivia, module);
     require(named(module.constants, "B").doc.end == 0, "trailing /// does not document B");
     require(warnings.size() == 2,
             "import + trailing orphans, got " + std::to_string(warnings.size()));
@@ -147,53 +147,53 @@ void trailing_and_import() {
     require(slice(source, warnings[1].span) == "/// the answer", "trailing orphan");
 }
 
-crux::Module parse_doc(crux::Source& source, std::vector<crux::Diagnostic>& warnings) {
-    std::vector<crux::Trivia> trivia;
-    auto tokens = crux::Lex(source, &trivia);
-    auto module = crux::Parse(source, tokens);
+Agni::Module parse_doc(Agni::Source& source, std::vector<Agni::Diagnostic>& warnings) {
+    std::vector<Agni::Trivia> trivia;
+    auto tokens = Agni::Lex(source, &trivia);
+    auto module = Agni::Parse(source, tokens);
     require(source.diagnostics.empty(), source.path + " parses");
-    warnings = crux::doc::AttachDocComments(source, tokens, trivia, module);
+    warnings = Agni::doc::AttachDocComments(source, tokens, trivia, module);
     return module;
 }
 
 void crlf_and_bom() {
     // CRLF lines: the `\r` never lands in body / tag text; blocks still attach.
-    crux::Source crlf{
+    Agni::Source crlf{
         "crlf.agni",
         "/// Mod doc.\r\nmodule m;\r\n/// Adds.\r\n/// More.\r\n/// @returns the sum\r\n"
         "///   on two lines\r\nfn a() {}\r\n",
         {}};
-    std::vector<crux::Diagnostic> warnings;
+    std::vector<Agni::Diagnostic> warnings;
     auto module = parse_doc(crlf, warnings);
     require(warnings.empty(), "crlf: no orphan");
-    auto fn = crux::doc::ParseDocComment(crlf.text, named(module.functions, "a").doc);
+    auto fn = Agni::doc::ParseDocComment(crlf.text, named(module.functions, "a").doc);
     require(fn.body == "Adds.\nMore." && fn.summary == "Adds.", "crlf body: " + fn.body);
     require(fn.tags.size() == 1 && fn.tags[0].text == "the sum\n  on two lines", "crlf tag text");
-    require(crux::doc::ParseDocComment(crlf.text, module.doc).body == "Mod doc.", "crlf module");
+    require(Agni::doc::ParseDocComment(crlf.text, module.doc).body == "Mod doc.", "crlf module");
 
     // A UTF-8 BOM before a `///` on the first line: the line still starts the block, so the
     // module doc attaches (it used to be an orphan: the BOM bytes counted as code before it).
-    crux::Source bom{"bom.agni", "\xEF\xBB\xBF/// Mod doc.\nmodule m;\n", {}};
+    Agni::Source bom{"bom.agni", "\xEF\xBB\xBF/// Mod doc.\nmodule m;\n", {}};
     auto bom_module = parse_doc(bom, warnings);
     require(warnings.empty(), "bom: module doc is no orphan");
-    require(crux::doc::ParseDocComment(bom.text, bom_module.doc).body == "Mod doc.", "bom doc");
+    require(Agni::doc::ParseDocComment(bom.text, bom_module.doc).body == "Mod doc.", "bom doc");
 }
 
 void indented_fence() {
     // An `@` line inside an indented fence (`///   ```agni`) is body, not a tag; the example
     // fence is found through the indent too.
-    crux::Source source{
+    Agni::Source source{
         "fence.agni",
         "module m;\n/// Does it.\n///   ```agni\n///   @example nope\n///   "
         "```\n/// @example run\n///   ```agni\n///   fn x() {}\n///   ```\nfn a() {}\n",
         {}};
-    std::vector<crux::Diagnostic> warnings;
+    std::vector<Agni::Diagnostic> warnings;
     auto module = parse_doc(source, warnings);
     const auto& doc = named(module.functions, "a").doc;
-    auto parsed = crux::doc::ParseDocComment(source.text, doc);
+    auto parsed = Agni::doc::ParseDocComment(source.text, doc);
     require(parsed.body.find("@example nope") != std::string::npos, "indented fence keeps @ line");
     require(parsed.tags.size() == 1 && parsed.tags[0].argument == "run", "one real tag");
-    auto examples = crux::doc::DocExamples(source.text, doc);
+    auto examples = Agni::doc::DocExamples(source.text, doc);
     require(examples.size() == 1 && examples[0].code == "  fn x() {}\n",
             "example in indented fence");
 }
@@ -204,8 +204,8 @@ void editor_markdown() {
                              "/// @fails missing when\n///   absent\n/// @param n the count\n"
                              "/// @deprecated use {@link c label}\n/// @odd skipped\n"
                              "/// @example run\n/// ```agni\n/// module m;\n/// ```\n";
-    auto comment = crux::doc::ParseDocComment(text, {0, text.size()});
-    auto markdown = crux::doc::EditorMarkdown(comment);
+    auto comment = Agni::doc::ParseDocComment(text, {0, text.size()});
+    auto markdown = Agni::doc::EditorMarkdown(comment);
     require(markdown == "Reads `a::b` and `{@link raw}`.\n\n**Parameters**\n\n- `n` the count"
                         "\n\n**Fails**\n\n- `missing` when absent\n\n**Deprecated** use label"
                         "\n\n**Example**\n\n```agni\nmodule m;\n```",
@@ -215,15 +215,15 @@ void editor_markdown() {
 // Search-index summaries (C bench 4): Markdown marks dropped, text kept.
 void plain_text() {
     auto plain =
-        crux::doc::PlainText("Moves *a* **point**; see {@link Point.x} and {@link Side.left the "
+        Agni::doc::PlainText("Moves *a* **point**; see {@link Point.x} and {@link Side.left the "
                               "left side}, `a * b`, [the lower one]({@link foo}).");
     require(plain == "Moves a point; see Point.x and the left side, a * b, the lower one.",
             "plain text: " + plain);
-    plain = crux::doc::PlainText("No marks [here] (x) at\nall.");
+    plain = Agni::doc::PlainText("No marks [here] (x) at\nall.");
     require(plain == "No marks [here] (x) at all.", "plain text verbatim: " + plain);
     // C bench 5: only paired emphasis delimiters go; literal `*` / `_` (math, snake_case) stay.
     plain =
-        crux::doc::PlainText("Returns a * b or 2*n for snake_case __bold__ _it_ ***both*** *x.");
+        Agni::doc::PlainText("Returns a * b or 2*n for snake_case __bold__ _it_ ***both*** *x.");
     require(plain == "Returns a * b or 2*n for snake_case bold it both *x.",
             "plain text literal marks: " + plain);
     // C bench 6 (D340): mixed-length runs pair per CommonMark; only the unpaired mark stays.
@@ -231,7 +231,7 @@ void plain_text() {
                                                          {"x *d**", "x d*"},   {"***e***", "e"},
                                                          {"*f**g**h*", "fgh"}, {"a**b*", "a**b*"}};
     for (const auto& [markdown, want] : mixed) {
-        plain = crux::doc::PlainText(markdown);
+        plain = Agni::doc::PlainText(markdown);
         require(plain == want, std::string("plain text mixed runs: ") + markdown + " -> " + plain);
     }
 }
@@ -244,7 +244,7 @@ void plain_text() {
 // CRUX_TEST_TIMEOUT_SCALE says the host is busy); a quadratic search fails every attempt.
 struct LinksCorpus {
     std::string text;
-    std::vector<crux::Span> docs;
+    std::vector<Agni::Span> docs;
     explicit LinksCorpus(size_t blocks) {
         for (size_t i = 0; i < blocks; ++i) {
             const size_t start = text.size();
@@ -257,7 +257,7 @@ struct LinksCorpus {
         size_t found = 0;
         const auto begin = std::chrono::steady_clock::now();
         for (const auto& doc : docs) {
-            found += crux::doc::DocLinks(text, doc).size();
+            found += Agni::doc::DocLinks(text, doc).size();
         }
         const std::chrono::duration<double> took = std::chrono::steady_clock::now() - begin;
         require(found == 0, "links scaling: no links expected");
@@ -269,7 +269,7 @@ struct LinksCorpus {
 // parse_doc_comment still copied a huge `///` line whole (old: body ~1 MB). Now at most twice
 // the editor budget is parsed, cut on a UTF-8 boundary, and the Markdown ends in "...".
 void huge_doc_line_is_bounded() {
-    const size_t budget = crux::lsp::kMaxCompletionDocBytes;
+    const size_t budget = Agni::lsp::kMaxCompletionDocBytes;
     for (const std::string& unit : {std::string("x"), std::string("\xc3\xa9")}) {
         std::string text = "module m;\n/// x";
         for (size_t i = 0; i < 500000; ++i) {
@@ -277,7 +277,7 @@ void huge_doc_line_is_bounded() {
         }
         text += "\nfn f(): i32 { return 0; }\n";
         const auto at = text.find("fn f");
-        crux::lsp::Docs docs;
+        Agni::lsp::Docs docs;
         const auto& markdown = docs(text, {at, at + 4});
         require(markdown.size() <= budget + 3 && markdown.ends_with("..."),
                 "huge doc line markdown size " + std::to_string(markdown.size()));
@@ -292,7 +292,7 @@ void huge_doc_line_is_bounded() {
         std::string tagged = "/// " + std::string(500000, 'y') +
                              "\n/// @param x the value\nfn f(x: i32): i32 { return x; }\n";
         const auto at = tagged.find("fn f");
-        crux::lsp::Docs docs;
+        Agni::lsp::Docs docs;
         const auto& comment = docs.Comment(tagged, {at, at + 4});
         require(comment.body.size() <= budget + 1, "huge first line body size");
         require(comment.tags.size() == 1 && comment.tags[0].name == "param" &&
@@ -302,14 +302,14 @@ void huge_doc_line_is_bounded() {
     // A small block is untouched.
     const std::string text = "/// Short.\nfn f(): i32 { return 0; }\n";
     const auto at = text.find("fn f");
-    crux::lsp::Docs docs;
+    Agni::lsp::Docs docs;
     require(docs(text, {at, at + 4}) == "Short.", "small doc block: " + docs(text, {at, at + 4}));
 }
 
 void links_scale_linearly() {
     const LinksCorpus small_corpus(6000), large_corpus(24000);
     double scale = 1;
-    if (const auto env_res = crux::TryEnvironmentValue("CRUX_TEST_TIMEOUT_SCALE");
+    if (const auto env_res = Agni::TryEnvironmentValue("CRUX_TEST_TIMEOUT_SCALE");
         env_res && *env_res) {
         const auto& env = **env_res;
         char* end = nullptr;

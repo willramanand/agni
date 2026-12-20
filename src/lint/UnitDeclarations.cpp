@@ -23,7 +23,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 namespace {
 
 // D1105: W0922, an explicit `import` whose binding the module never names. Conservative (no
@@ -369,4 +369,4 @@ void std_facade_imports(const Unit& unit, const std::unordered_set<std::string_v
     }
 }
 
-} // namespace crux
+} // namespace Agni

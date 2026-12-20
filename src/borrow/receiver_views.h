@@ -15,11 +15,11 @@
 #include "model/function.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 struct Program;
 }
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 enum class TaskEffect { None, Create, Spawn, Run, Take };
 
@@ -101,6 +101,6 @@ ResolvedCallReceiverView resolve_call_receiver_view(
 void infer_receiver_views(Program& program, const ReceiverViewLookup& lookup,
                           const std::vector<size_t>& order, size_t workers);
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal
 
 #endif  // AGNI_SRC_BORROW_RECEIVER_VIEWS_H_

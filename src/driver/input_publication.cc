@@ -31,7 +31,7 @@
 #include "source/source_file.h"
 #include "source/source_limits.h"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 std::expected<bool, std::string> InputPublication::RecordVendorFiles(
     const std::vector<std::string>& vendor_needed,
@@ -176,4 +176,4 @@ std::expected<RecordedInputs, std::string> InputPublication::Write(
 
   return result;
 }
-}  // namespace crux
+}  // namespace Agni

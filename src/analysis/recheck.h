@@ -9,7 +9,7 @@
 
 #include "base/file_metadata.h"
 
-namespace crux {
+namespace Agni {
 
 struct PassReport;
 struct Program;
@@ -48,6 +48,6 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(
     bool executable, uint64_t& borrow_work, double* resolve_ms_out = nullptr,
     double* borrow_ms_out = nullptr, const PassReport* report = nullptr);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_ANALYSIS_RECHECK_H_

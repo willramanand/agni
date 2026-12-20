@@ -9,7 +9,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 const char* Explanation(ValueRequirement::Kind kind) {
@@ -62,4 +62,4 @@ void VoidResultUse::Fail(const Program& p, Source& source, Span span,
   RecordThreadStop(site->caller, std::move(diagnostic));
 }
 
-}  // namespace crux
+}  // namespace Agni

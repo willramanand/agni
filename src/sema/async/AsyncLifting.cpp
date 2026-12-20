@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::async_internal {
+namespace Agni::async_internal {
 
 void Transform::refuse(const std::string& what, Span span) {
     fail_nonthrowing("E0901",
@@ -416,4 +416,4 @@ void Transform::block(std::vector<S>& statements) {
     statements = std::move(out);
 }
 
-}  // namespace crux::async_internal
+}  // namespace Agni::async_internal

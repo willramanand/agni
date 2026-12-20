@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 struct CHeader;
 struct FilePlan;
 struct FileRequest;
@@ -54,5 +54,5 @@ struct NativeCommandPlan {
   [[nodiscard]] std::expected<size_t, std::string> AddTuning(
       size_t link_threads, std::vector<std::string>& link_extra) const;
 };
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_NATIVE_COMMAND_H_

@@ -37,7 +37,7 @@
 #include <unistd.h>
 #endif
 
-namespace crux {
+namespace Agni {
 
 namespace fs = std::filesystem;
 
@@ -510,4 +510,4 @@ size_t StatIndex::size() const {
   return entries_.size();
 }
 
-}  // namespace crux
+}  // namespace Agni

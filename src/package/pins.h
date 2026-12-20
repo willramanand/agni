@@ -9,7 +9,7 @@
 
 #include "toml_include.hpp"
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 struct GitKeepPin {
   std::string rev;
@@ -32,6 +32,6 @@ std::map<std::pair<std::string, std::string>, GitKeepPin> ExtractLockPins(
     std::map<std::pair<std::string, std::string>, RegistryKeepPin>*
         reg_pins_out = nullptr);
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
 #endif  // AGNI_SRC_PACKAGE_PINS_H_

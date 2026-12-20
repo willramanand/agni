@@ -8,13 +8,13 @@
 #include "cli/project_request.h"
 
 namespace {
-using crux::cli::CommandRoute;
+using Agni::cli::CommandRoute;
 int failures = 0;
 
 void Check(std::initializer_list<const char*> args, CommandRoute expected,
            bool json = false) {
-  const crux::cli::ProjectRequest request{std::span(args), {}};
-  if (crux::cli::RouteCommand(static_cast<int>(args.size()), args.begin()) !=
+  const Agni::cli::ProjectRequest request{std::span(args), {}};
+  if (Agni::cli::RouteCommand(static_cast<int>(args.size()), args.begin()) !=
           expected ||
       (expected == CommandRoute::kProject && request.WantsJson() != json) ||
       request.Command() !=

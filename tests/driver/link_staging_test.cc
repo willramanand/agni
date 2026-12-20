@@ -24,24 +24,24 @@ void TestStaging(const fs::path& root) {
   const auto output = root / "image";
   const auto sibling = root / ".image.pdb";
   std::ofstream(sibling) << "untouched";
-  const auto stable = crux::StageLinkOutput(output);
+  const auto stable = Agni::StageLinkOutput(output);
   Check(stable.executable == root / ".image.agni-staged-link", "name");
   Check(stable.pdb == root / ".image.agni-staged-link.pdb", "symbols");
   std::ofstream(stable.executable) << "stale executable";
   std::ofstream(stable.pdb) << "stale symbols";
-  const auto next = crux::StageLinkOutput(output);
+  const auto next = Agni::StageLinkOutput(output);
   Check(next.executable == stable.executable && next.pdb == stable.pdb,
         "unstable staging path");
   Check(!fs::exists(next.executable) && !fs::exists(next.pdb), "leftovers");
 
   fs::create_directory(stable.executable);
-  const auto other = crux::StageLinkOutput(output);
+  const auto other = Agni::StageLinkOutput(output);
   Check(other.executable != stable.executable && other.pdb != stable.pdb,
         "fallback");
   Check(fs::is_directory(stable.executable), "occupied staging path");
   {
-    const crux::RemoveOnExit file(other.executable);
-    const crux::RemoveOnExit symbols(other.pdb);
+    const Agni::RemoveOnExit file(other.executable);
+    const Agni::RemoveOnExit symbols(other.pdb);
     std::ofstream(file.path) << "publish";
     std::ofstream(symbols.path) << "discard";
     fs::rename(file.path, output);
@@ -55,7 +55,7 @@ void TestStaging(const fs::path& root) {
     for (std::size_t i = 0; i < workers.size(); ++i) {
       workers[i] = std::jthread([&, i] {
         for (std::size_t j = i; j < names.size(); j += workers.size()) {
-          names[j] = crux::UniqueStagingSuffix();
+          names[j] = Agni::UniqueStagingSuffix();
         }
       });
     }
@@ -75,7 +75,7 @@ int main(int argc, char** argv) {
     fs::create_directories(root);
     std::ofstream(root / "old") << "previous run";
     {
-      const crux::ScratchDirectory scratch(root);
+      const Agni::ScratchDirectory scratch(root);
       Check(fs::is_empty(scratch.path), "scratch not cleared");
       TestStaging(scratch.path);
     }

@@ -22,7 +22,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::project {
+namespace Agni::project {
 namespace fs = std::filesystem;
 
 namespace registry_internal {
@@ -144,7 +144,7 @@ std::expected<void, Error> read_config_table(
     }
     std::ostringstream ss;
     ss << in.rdbuf();
-    auto tbl_res = crux::TryParseToml(ss.str(), cfg_path.string());
+    auto tbl_res = Agni::TryParseToml(ss.str(), cfg_path.string());
     if (!tbl_res) {
         return reg_error("PKG0001", "invalid TOML in " + cfg_path.string() + ": " +
                                         tbl_res.error().description);
@@ -460,7 +460,7 @@ std::expected<std::optional<std::string>, Error> try_load_registry_token(
     }
     std::ostringstream ss;
     ss << in.rdbuf();
-    auto tbl_res = crux::TryParseToml(ss.str(), cred_path.string());
+    auto tbl_res = Agni::TryParseToml(ss.str(), cred_path.string());
     if (!tbl_res) {
         return reg_error("PKG0003", "invalid TOML in " + cred_path.string() + ": " +
                                         tbl_res.error().description);
@@ -503,7 +503,7 @@ std::expected<void, Error> try_save_registry_token(const RegistryConfig& cfg,
         if (in) {
             std::ostringstream ss;
             ss << in.rdbuf();
-            if (auto parsed = crux::TryParseToml(ss.str(), cred_path.string())) {
+            if (auto parsed = Agni::TryParseToml(ss.str(), cred_path.string())) {
                 root_tbl = std::move(*parsed);
             } else {
                 root_tbl = toml::table{};
@@ -540,7 +540,7 @@ std::expected<bool, Error> try_remove_registry_token(const RegistryConfig& cfg) 
     std::ostringstream ss;
     ss << in.rdbuf();
     in.close();
-    auto root_tbl_res = crux::TryParseToml(ss.str(), cred_path.string());
+    auto root_tbl_res = Agni::TryParseToml(ss.str(), cred_path.string());
     if (!root_tbl_res) {
         return reg_error("PKG0003", "invalid TOML in " + cred_path.string() + ": " +
                                         root_tbl_res.error().description);
@@ -569,4 +569,4 @@ std::expected<PackedArchive, Error> try_pack_package_tar_gz(const fs::path& pack
 }
 
 
-} // namespace crux::project
+} // namespace Agni::project

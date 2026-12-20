@@ -6,7 +6,7 @@
 
 #include "model/summary_stale.h"
 
-namespace crux {
+namespace Agni {
 struct BodySummaries;
 struct BuildIdentity;
 struct CacheState;
@@ -41,5 +41,5 @@ struct ArtifactValidation {
       bool require_notices, const BodySummaries* summaries,
       const WarmRecheck& warm) const;
 };
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_ARTIFACT_VALIDATION_H_

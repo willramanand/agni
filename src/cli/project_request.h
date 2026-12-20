@@ -5,7 +5,7 @@
 #include <span>
 #include <string_view>
 
-namespace crux::cli {
+namespace Agni::cli {
 
 // Borrows the argument strings and array until the frontend thread joins.
 // Capture the timing origin before process tuning, including for cache hits.
@@ -18,6 +18,6 @@ struct ProjectRequest {
 };
 
 int RunProject(const ProjectRequest& invocation);
-}  // namespace crux::cli
+}  // namespace Agni::cli
 
 #endif  // AGNI_SRC_CLI_PROJECT_REQUEST_H_

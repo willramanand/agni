@@ -4,7 +4,7 @@
 
 #include <utility>
 
-namespace crux {
+namespace Agni {
 
 namespace llvm_internal {
 SinkResources::~SinkResources() {
@@ -31,4 +31,4 @@ LLVMModuleRef SinkResources::TakeModule() {
 }
 }  // namespace llvm_internal
 
-}  // namespace crux
+}  // namespace Agni

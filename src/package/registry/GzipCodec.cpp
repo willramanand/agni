@@ -10,7 +10,7 @@
 #include <expected>
 #include <string>
 
-namespace crux::project::registry_internal {
+namespace Agni::project::registry_internal {
 namespace {
 
 uint32_t crc32_ieee(const uint8_t* data, size_t len) {
@@ -398,4 +398,4 @@ std::vector<uint8_t> gzip_stored_deterministic(const std::vector<uint8_t>& raw) 
     return gz;
 }
 
-} // namespace crux::project::registry_internal
+} // namespace Agni::project::registry_internal

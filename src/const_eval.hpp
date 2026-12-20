@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::const_eval {
+namespace Agni::const_eval {
 
 constexpr uint64_t step_budget = 1'000'000;
 constexpr int depth_budget = 256;
@@ -83,4 +83,4 @@ Outcome call(const Function& f, const std::vector<Wide>& args, const Resolve& re
 std::optional<std::pair<Span, std::string>>
 refused_construct(const Function& f, const Resolve& resolve, const Program* program = nullptr);
 
-} // namespace crux::const_eval
+} // namespace Agni::const_eval

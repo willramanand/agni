@@ -9,7 +9,7 @@
 
 #include "backend/llvm/llvm_api.h"
 
-namespace crux {
+namespace Agni {
 
 // The C binding table supplies the matching deleter for each owned result.
 // Borrowed references and buffers consumed by the legacy parser stay outside
@@ -75,6 +75,6 @@ inline std::string TakePassError(const LlvmApi& api, LLVMErrorRef error,
   return owner.handle ? std::string(owner.handle) : std::string(fallback);
 }
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BACKEND_LLVM_OWNERSHIP_H_

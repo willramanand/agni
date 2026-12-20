@@ -17,7 +17,7 @@
 #include "model/type_name.h"
 #include "model/wide_decimal.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // Canonical, length-prefixed spelling of a resolved type for instance mangling
@@ -264,4 +264,4 @@ std::pair<uint64_t, uint64_t> ReflectLayoutId(const Program& program,
   return IdentityWords(key);
 }
 
-}  // namespace crux
+}  // namespace Agni

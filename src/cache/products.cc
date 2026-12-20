@@ -28,7 +28,7 @@
 #include <system_error>
 #endif
 
-namespace crux {
+namespace Agni {
 
 namespace fs = std::filesystem;
 
@@ -159,4 +159,4 @@ std::optional<FileDigest> FileProductDigest(const Digest& secret,
   return FileDigest{hasher.GetDigest(), streamed->size};
 }
 
-}  // namespace crux
+}  // namespace Agni

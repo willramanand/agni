@@ -25,7 +25,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux
+namespace Agni
 {
 
 // R5.7b (D840): a conformance's `impl unsafe I` must match I's safety.
@@ -255,4 +255,4 @@ auto ClaimConformance(Program& program, Source& source, const Interface* interfa
     return SemaBailKind::kNone;
 }
 
-} // namespace crux
+} // namespace Agni

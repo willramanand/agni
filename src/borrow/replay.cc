@@ -18,7 +18,7 @@
 #include "model/type.h"
 #include "source/source_file.h"
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 // Activates this thread's TypeFlags memo for the body checks of a check_borrows
 // run.
@@ -216,4 +216,4 @@ void check_body(Source& source, Function& function, Program& program,
   }
 }
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal

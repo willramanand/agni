@@ -7,7 +7,7 @@
 #include "model/program.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 
 struct Source;
 struct SourcePlan;
@@ -46,6 +46,6 @@ Program LoadProgramPartial(Source& entry, Module module,
                            const BuildConfig& build,
                            const SourceProvider& sources);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODULES_LOAD_H_

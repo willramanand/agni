@@ -20,7 +20,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux::layout {
+namespace Agni::layout {
 
 namespace {
 // One field's GPU view under a rule: size, base alignment, array stride (0 =
@@ -417,4 +417,4 @@ void GpuFieldCheck(const Program& program, Source& source,
   }
 }
 
-}  // namespace crux::layout
+}  // namespace Agni::layout

@@ -15,7 +15,7 @@
 
 #include "backend/llvm/sink_check.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // `line` with every `#N` or `!N` outside a quoted string replaced by its body.
@@ -280,4 +280,4 @@ std::string KnownSinkDifference(const std::string& mismatch) {
   return "";
 }
 
-}  // namespace crux
+}  // namespace Agni

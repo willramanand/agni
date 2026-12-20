@@ -24,7 +24,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::project::registry_internal {
+namespace Agni::project::registry_internal {
 namespace fs = std::filesystem;
 namespace {
 
@@ -687,9 +687,9 @@ std::expected<PackedArchive, Error> pack_tar_gz_deterministic(const fs::path& pa
     if (packed.bytes.size() > max_registry_archive_bytes) {
         return reg_error("PKG0001", "compressed package archive exceeds 10 MiB limit");
     }
-    packed.archive_sha256 = crux::sha256_hex(
+    packed.archive_sha256 = Agni::sha256_hex(
         std::string_view(reinterpret_cast<const char*>(packed.bytes.data()), packed.bytes.size()));
     return packed;
 }
 
-} // namespace crux::project::registry_internal
+} // namespace Agni::project::registry_internal

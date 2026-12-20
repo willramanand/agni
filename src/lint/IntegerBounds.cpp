@@ -8,7 +8,7 @@
 #include "model/ast.h"
 #include "model/type.h"
 
-namespace crux {
+namespace Agni {
 
 bool integer_fits(Wide value, int bits, bool is_signed) {
   if (bits <= 0 || bits > 128) {
@@ -373,4 +373,4 @@ bool IntegerGuards::fits(const Expr& value, const Type& dst) const {
          integer_fits(interval.high, dst.bits(), dst.signed_int());
 }
 
-}  // namespace crux
+}  // namespace Agni

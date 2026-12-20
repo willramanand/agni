@@ -8,7 +8,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Source;
@@ -30,6 +30,6 @@ std::string DeclaredBoundHelp(const Program& program, const Function& function);
 std::string MissingBoundHint(const Program& program, const Type& argument,
                              const Interface* interface);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_GENERICS_BOUND_DIAGNOSTICS_H_

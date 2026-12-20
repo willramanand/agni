@@ -11,7 +11,7 @@
 //
 #include <cstdint>
 
-namespace crux {
+namespace Agni {
 
 // --- Cache management & stats ---
 
@@ -28,6 +28,6 @@ using DaemonExtraEvictHook = void (*)();
 void DaemonRegisterExtraEvictHook(DaemonExtraEvictHook hook);
 void DaemonCacheEvictAll();
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DAEMON_DAEMON_CACHE_H_

@@ -14,7 +14,7 @@
 #include <string>
 #include <string_view>
 
-namespace crux {
+namespace Agni {
 namespace {
 
 uint64_t ReadU64Unaligned(const char* p) noexcept {
@@ -215,4 +215,4 @@ std::ostream& operator<<(std::ostream& out, InternedString s) {
   return out << s.str();
 }
 
-}  // namespace crux
+}  // namespace Agni

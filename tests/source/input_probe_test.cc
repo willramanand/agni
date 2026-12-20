@@ -3,7 +3,7 @@
 #include <type_traits>
 
 namespace {
-using crux::InputProbe;
+using Agni::InputProbe;
 
 static_assert(std::is_aggregate_v<InputProbe>);
 static_assert(std::is_same_v<std::underlying_type_t<InputProbe::Kind>, char>);

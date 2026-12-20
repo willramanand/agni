@@ -13,12 +13,12 @@
 #include "package/package_graph.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 struct TargetDescription;
 struct ProcessOutput;
-}  // namespace crux
+}  // namespace Agni
 
-namespace crux::cli {
+namespace Agni::cli {
 struct ProjectBuildOptions;
 struct ProjectFixOptions;
 struct ProjectReport;
@@ -52,6 +52,6 @@ struct FixRequest {
       const project::Graph& inputs, const project::FeatureSets& features,
       const char* diagnostics_version, bool unit_tests = false) const;
 };
-}  // namespace crux::cli
+}  // namespace Agni::cli
 
 #endif  // AGNI_SRC_CLI_FIX_COMMAND_H_

@@ -9,7 +9,7 @@
 #include <optional>
 #include <string>
 
-namespace crux {
+namespace Agni {
 namespace {
 // Each line of `text`, without its line end.
 template <class F> void each_line(const std::string& text, F visit) {
@@ -115,4 +115,4 @@ std::expected<void, std::string> try_save_failed_ir(
     const std::filesystem::path& staged, const std::filesystem::path& dump) {
     return TryPublishFile(staged, dump);
 }
-} // namespace crux
+} // namespace Agni

@@ -18,7 +18,7 @@
 #include "sema/types/construction.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 
 std::optional<std::string_view> EffectReplay::TakeLenPrefixed(
     std::string_view& cur) {
@@ -299,4 +299,4 @@ std::optional<std::vector<Type>> EffectReplay::DecodeAllArgs(
   return out;
 }
 
-}  // namespace crux
+}  // namespace Agni

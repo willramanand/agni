@@ -12,11 +12,11 @@ namespace {
 constexpr char kVariable[] = "AGNI_TEST_INPUT_LIMIT";
 
 bool Check(const std::string& text, size_t ceiling, size_t expected) {
-  if (!crux::ProcessVariable(kVariable, text).Apply()) {
+  if (!Agni::ProcessVariable(kVariable, text).Apply()) {
     std::fputs("Cannot set the input limit variable\n", stderr);
     return false;
   }
-  const auto actual = crux::ReadLoweredLimit(kVariable, ceiling);
+  const auto actual = Agni::ReadLoweredLimit(kVariable, ceiling);
   if (actual == expected) {
     return true;
   }
@@ -31,8 +31,8 @@ int main() {
   constexpr auto kMax = std::numeric_limits<size_t>::max();
   std::string overflow = std::to_string(kMax);
   ++overflow.back();  // Unsigned size maxima end in 5 on supported platforms.
-  if (!crux::ProcessVariable(kVariable).Apply() ||
-      crux::ReadLoweredLimit(kVariable, 7) != 7) {
+  if (!Agni::ProcessVariable(kVariable).Apply() ||
+      Agni::ReadLoweredLimit(kVariable, 7) != 7) {
     return 1;
   }
   return Check("", 7, 7) && Check("0", 7, 0) && Check("005", 7, 5) &&

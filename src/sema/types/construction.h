@@ -6,7 +6,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Type;
 struct Program;
@@ -37,6 +37,6 @@ Type MakeTuple(Program& program, Unit* use, std::vector<Type> elements,
 Type ResolveResultShape(Program& program, const Unit& unit, const Type& result,
                         Span span);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_TYPES_CONSTRUCTION_H_

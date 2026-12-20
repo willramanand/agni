@@ -15,7 +15,7 @@
 #include <unistd.h>
 #endif
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 namespace link_internal {
@@ -42,4 +42,4 @@ bool PublishBundleBestEffort(const fs::path& staged, const fs::path& dest) {
 }
 }  // namespace link_internal
 
-}  // namespace crux
+}  // namespace Agni

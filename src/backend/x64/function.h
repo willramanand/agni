@@ -10,7 +10,7 @@
 #include "backend/x64/object.h"
 #include "ir/builder.h"
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 struct FunctionEnvironment {
   lowering::IrTypes& types;
@@ -31,6 +31,6 @@ struct EncodedFunction {
 // All references in the environment are borrowed for this call only.
 EncodedFunction EncodeFunction(FastFunc& fn, FunctionEnvironment environment);
 
-}  // namespace crux::x64
+}  // namespace Agni::x64
 
 #endif  // AGNI_SRC_BACKEND_X64_FUNCTION_H_

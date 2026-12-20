@@ -1,6 +1,6 @@
 #pragma once
 
-namespace crux
+namespace Agni
 {
 
 class PhaseUnits;
@@ -10,4 +10,4 @@ class RequirementMatcher;
 void ResolveInterfaceSignatures(Program& program, const PhaseUnits& units, DeclarationRecovery& recovery,
                                 RequirementMatcher& requirements);
 
-} // namespace crux
+} // namespace Agni

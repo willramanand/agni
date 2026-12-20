@@ -10,7 +10,7 @@
 #include "sema/passes/declaration_recovery.h"
 #include "source/span.h"
 
-namespace crux
+namespace Agni
 {
 
 struct Interface;
@@ -44,4 +44,4 @@ auto ClaimConformance(Program& program, Source& source, const Interface* interfa
                       const std::vector<Type>& arguments, const Module& module, Span span, const std::string& path,
                       const Type& target) -> SemaBailKind;
 
-} // namespace crux
+} // namespace Agni

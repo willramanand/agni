@@ -13,7 +13,7 @@
 #include "support/generated_source_tree.h"
 #include "toml_include.hpp"
 
-namespace crux::project {
+namespace Agni::project {
 namespace fs = std::filesystem;
 namespace {
 std::expected<std::shared_ptr<const ProjectInputs>, Error> ParseSection(
@@ -80,4 +80,4 @@ std::expected<std::shared_ptr<const ProjectInputs>, Error> ParseSection(
 }  // namespace
 const std::string_view kGeneratedSourceTree = kGeneratedTree;
 const ManifestSection kProjectSection{"veyl", ParseSection};
-}  // namespace crux::project
+}  // namespace Agni::project

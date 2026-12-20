@@ -12,7 +12,7 @@
 #include "ir/sink.h"
 #include "model/function.h"
 
-namespace crux::lowering {
+namespace Agni::lowering {
 namespace {
 bool integer(IrType type) { return type->kind == IrTypeNode::Int; }
 bool floating(IrType type) {
@@ -982,4 +982,4 @@ std::optional<Value> FunctionBuilder::call_through(
   }
   return Value{callee.result, ref};
 }
-}  // namespace crux::lowering
+}  // namespace Agni::lowering

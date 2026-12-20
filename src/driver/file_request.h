@@ -13,7 +13,7 @@
 #include "driver/panic_gate.h"
 #include "lowering/api/options.h"
 
-namespace crux {
+namespace Agni {
 struct Source;
 
 // Options for one file-driver attempt. The exporter outlives this request.
@@ -120,6 +120,6 @@ struct FileRequest {
   bool ParseConsoleOption(const std::string& arg, Source& source);
   void ReadDiagnosticPreferences(int argc, char* const* argv);
 };
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DRIVER_FILE_REQUEST_H_

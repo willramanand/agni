@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <string_view>
 
-namespace crux::cli {
+namespace Agni::cli {
 std::string_view ProjectRequest::Command() const {
   return arguments.size() > 1 ? arguments[1] : "help";
 }
@@ -23,4 +23,4 @@ bool ProjectRequest::WantsJson() const {
   }
   return false;
 }
-}  // namespace crux::cli
+}  // namespace Agni::cli

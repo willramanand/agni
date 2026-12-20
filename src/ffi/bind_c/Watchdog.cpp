@@ -4,7 +4,7 @@
 #include <cstdlib>
 #include <iostream>
 
-namespace crux::bind_c {
+namespace Agni::bind_c {
 
 Watchdog::Watchdog(unsigned seconds) {
   thread_ = std::thread([this, seconds] {
@@ -28,4 +28,4 @@ Watchdog::~Watchdog() {
   thread_.join();
 }
 
-}  // namespace crux::bind_c
+}  // namespace Agni::bind_c

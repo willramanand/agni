@@ -20,7 +20,7 @@
 #include "sema/types/facts.h"
 #include "sema/types/result_positions.h"
 #include "source/source_file.h"
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 void TestFacts() {
@@ -141,12 +141,12 @@ void TestLinearScope() {
           "scope leaked into following check");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestFacts();
-    crux::TestAccounting();
-    crux::TestLinearScope();
+    Agni::TestFacts();
+    Agni::TestAccounting();
+    Agni::TestLinearScope();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

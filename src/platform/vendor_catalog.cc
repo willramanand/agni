@@ -13,7 +13,7 @@
 
 #include "platform/environment.h"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 namespace {
@@ -159,4 +159,4 @@ std::expected<fs::path, std::string> TryVendorRoot() {
   return installed;
 }
 
-}  // namespace crux
+}  // namespace Agni

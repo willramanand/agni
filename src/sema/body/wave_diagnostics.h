@@ -6,7 +6,7 @@
 
 #include "diagnostics/diagnostic.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct WorkerOutcome;
@@ -33,6 +33,6 @@ class WaveDiagnostics {
   std::vector<Mark> marks_;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_WAVE_DIAGNOSTICS_H_

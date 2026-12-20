@@ -3,7 +3,7 @@
 
 #include <cstddef>
 
-namespace crux {
+namespace Agni {
 
 // Recursion guards, each "levels the deepest pass can take within the calling
 // thread's stack". A level's worst measured cost (all passes, clang Debug
@@ -24,6 +24,6 @@ struct DepthLimits {
 // Uses the current thread budget established by the stack owner.
 DepthLimits GetDepthLimits();
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BASE_DEPTH_LIMITS_H_

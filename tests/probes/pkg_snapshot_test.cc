@@ -43,7 +43,7 @@
 #include "transform/async_transform.h"
 
 namespace fs = std::filesystem;
-using namespace crux;
+using namespace Agni;
 
 namespace {
 
@@ -1279,6 +1279,6 @@ int main(int argc, char** argv) {
           fs::path(argv[3]).parent_path().parent_path() / "pkg_alpha");
     }
     require(argc == 2, "usage: pkg_snapshot_probe <work_dir>");
-    return crux::run_on_frontend_stack(
+    return Agni::run_on_frontend_stack(
         [&] { return run_suite(fs::path(argv[1])); });
 }

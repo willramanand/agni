@@ -6,7 +6,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Type;
@@ -27,6 +27,6 @@ void RejectMarkerBound(const Program& program, Source& source,
                        std::string operation, std::string message,
                        const std::string& hint);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_GENERICS_MARKER_BOUNDS_H_

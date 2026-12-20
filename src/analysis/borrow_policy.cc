@@ -7,7 +7,7 @@
 #include "borrow/options/BorrowOptions.hpp"
 #include "platform/environment.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 // D424: an individual differential test can explicitly select either engine.
 thread_local std::optional<bool> dense_override;
@@ -52,4 +52,4 @@ Agni::Borrow::BorrowOptions ReadBorrowOptions() {
   return options;
 }
 
-}  // namespace crux
+}  // namespace Agni

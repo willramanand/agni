@@ -10,7 +10,7 @@
 #include "backend/llvm/sink_support.h"
 #include "ir/builder.h"
 
-namespace crux {
+namespace Agni {
 
 using lowering::IrType;
 using lowering::Ref;
@@ -168,4 +168,4 @@ void LlvmSink::frame_store(Ref stored, IrType, Ref dest) {
                                    ValueOf(dest));
 }
 
-}  // namespace crux
+}  // namespace Agni

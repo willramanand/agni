@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_ANALYSIS_MODULE_ADMISSION_H_
 #define AGNI_SRC_ANALYSIS_MODULE_ADMISSION_H_
 
-namespace crux {
+namespace Agni {
 
 struct Unit;
 
@@ -9,6 +9,6 @@ struct Unit;
 // Returns false after recording a diagnostic on `unit.source`.
 [[nodiscard]] bool RefuseStdOnly(const Unit& unit);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_ANALYSIS_MODULE_ADMISSION_H_

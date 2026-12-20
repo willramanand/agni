@@ -23,7 +23,7 @@
 #include "source/source_file.h"
 #include "source/source_limits.h"
 
-namespace crux {
+namespace Agni {
 
 namespace fs = std::filesystem;
 
@@ -287,4 +287,4 @@ bool DaemonValidateWarmProgram(const WarmProgramEntry& entry,
          diff.dirty_non_root.empty();
 }
 
-}  // namespace crux
+}  // namespace Agni

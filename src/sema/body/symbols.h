@@ -11,7 +11,7 @@
 #include "model/wide_constant.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Unit;
@@ -65,6 +65,6 @@ class BodySymbols {
   std::map<int, SymbolReference> binding_declarations_;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_SYMBOLS_H_

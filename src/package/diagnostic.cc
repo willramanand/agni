@@ -11,7 +11,7 @@
 #include "package/error.h"
 #include "package/link_inputs.h"
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 std::unexpected<Error> PackageError(const std::string& code,
                                      const std::string& message) {
@@ -78,9 +78,9 @@ bool ValidLibraryDir(std::string_view text) {
   return true;
 }
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
-namespace crux::project {
+namespace Agni::project {
 
 bool ValidAlias(const std::string& value) {
   if (value.empty() ||
@@ -101,4 +101,4 @@ bool ValidAlias(const std::string& value) {
          });
 }
 
-}  // namespace crux::project
+}  // namespace Agni::project

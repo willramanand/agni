@@ -21,7 +21,7 @@
 #include "source/span.h"
 #include "syntax/token.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 namespace {
 
 // End of the declaration whose generic parameters start at `from`: the `}`
@@ -566,4 +566,4 @@ std::optional<std::string> MethodInstanceNote(
   return "At this call: `" + owner + ">" + name.substr(dot) + signature + "`";
 }
 
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

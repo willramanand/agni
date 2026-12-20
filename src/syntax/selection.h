@@ -6,7 +6,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Source;
 struct Module;
@@ -36,6 +36,6 @@ void SelectTarget(Source& source, Module& module,
                   const TargetDescription& target,
                   std::vector<Span>& inactive_spans);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SYNTAX_SELECTION_H_

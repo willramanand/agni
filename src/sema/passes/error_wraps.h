@@ -3,7 +3,7 @@
 
 #include "sema/passes/declaration_recovery.h"
 
-namespace crux {
+namespace Agni {
 
 struct Enumeration;
 struct Field;
@@ -18,6 +18,6 @@ struct Source;
 [[nodiscard]] SemaBailKind CheckWraps(Source& source,
                                       const Enumeration& enumeration);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_PASSES_ERROR_WRAPS_H_

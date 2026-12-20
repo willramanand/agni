@@ -14,7 +14,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 // --- 1. In-memory Module Source & Parsed-AST Cache ---
 
@@ -65,6 +65,6 @@ void DaemonResetAstReuseCount() noexcept;
 void DaemonNoteAstSkipMismatch(const std::filesystem::path& canonical_path);
 bool DaemonAstFaultInjectionActive() noexcept;
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DAEMON_MODULE_CACHE_H_

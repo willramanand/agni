@@ -12,7 +12,7 @@
 #include "model/storage_layout.h"
 #include "target.hpp"
 
-namespace crux::layout {
+namespace Agni::layout {
 
 std::uint64_t RecordAlignment(
     const std::vector<BuiltinAnnotation>& annotations) {
@@ -165,4 +165,4 @@ RecordPlaces CStructPlaces(const Structure& record,
   return out;
 }
 
-}  // namespace crux::layout
+}  // namespace Agni::layout

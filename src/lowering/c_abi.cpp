@@ -54,7 +54,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::lowering {
+namespace Agni::lowering {
 namespace {
 enum class Eight : uint8_t { None, Integer, Sse, Memory };
 Eight merge(Eight a, Eight b) {
@@ -666,7 +666,7 @@ const Callee* Backend::c_callee(const Expr& call) {
             shape.link_name = "cfnptr";
             shape.result = *pointer.element;
             for (const auto& type : *pointer.params) {
-                crux::Parameter p{};
+                Agni::Parameter p{};
                 p.type = type;
                 shape.parameters.push_back(std::move(p));
             }
@@ -776,4 +776,4 @@ Value Backend::c_load_result(const CPass& how, const Addr& slot) {
     pair = fn.insert(pair, lo, 0);
     return fn.insert(pair, hi, 1);
 }
-} // namespace crux::lowering
+} // namespace Agni::lowering

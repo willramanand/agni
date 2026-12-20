@@ -30,7 +30,7 @@
 #define TOML_EXCEPTIONS 0
 #include <toml.hpp> // IWYU pragma: export
 
-namespace crux {
+namespace Agni {
 struct TomlParseError {
   std::string description;
   std::size_t line = 0;
@@ -38,4 +38,4 @@ struct TomlParseError {
 // Parse TOML without propagating toml::parse_error across exception-free TUs.
 std::expected<toml::table, TomlParseError> TryParseToml(
     std::string_view text, std::string_view source_path = {});
-}  // namespace crux
+}  // namespace Agni

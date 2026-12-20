@@ -17,7 +17,7 @@
 #include "syntax/parser.h"
 #include "syntax/path_spans.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 using Agni::Protocol::Json;
 Json Server::Symbol(const std::string& name, int kind,
                     const std::string& detail, const LineIndex& lines,
@@ -237,4 +237,4 @@ Json Server::DocumentSymbols(Document& document) const {
   document.symbols = Json::Array().Push(std::move(root));
   return *document.symbols;
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

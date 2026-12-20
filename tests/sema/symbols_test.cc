@@ -19,7 +19,7 @@
 #include "sema/body/worker_context.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 void TestBindings() {
@@ -120,11 +120,11 @@ void TestBudgets() {
           "worker exhaustion touched the serial table");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestBindings();
-    crux::TestBudgets();
+    Agni::TestBindings();
+    Agni::TestBudgets();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

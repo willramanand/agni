@@ -19,7 +19,7 @@
 #include "syntax/token.h"
 #include "target.hpp"
 
-namespace crux::syntax_internal {
+namespace Agni::syntax_internal {
 
 void Parser::ParseCAbiPrefix(Function& f, bool& c_storage) {
   // R6a.1 (spec 14): `extern C fn f(..): R;` / `export C [unsafe] fn
@@ -550,4 +550,4 @@ Function Parser::BenchDeclaration(const Module& m, size_t start,
   return f;
 }
 
-}  // namespace crux::syntax_internal
+}  // namespace Agni::syntax_internal

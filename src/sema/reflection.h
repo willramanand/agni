@@ -10,7 +10,7 @@
 #include "model/ast.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Type;
 struct Program;
@@ -50,6 +50,6 @@ inline constexpr std::string_view deferred_static_assert_mark =
     "crux.deferred_static_assert";
 E clone_constant_expr(const Expr& e, Span span);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_REFLECTION_H_

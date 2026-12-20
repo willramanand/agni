@@ -22,7 +22,7 @@
 #include "sema/generics/VerdictBypass.hpp"
 #include "source/source_file.h"
 
-namespace crux
+namespace Agni
 {
 namespace
 {
@@ -106,13 +106,13 @@ void TestDeferredReference()
             "nested reference from an indirect instance missed the outer call site");
 }
 } // namespace
-} // namespace crux
+} // namespace Agni
 auto main() -> int
 {
     try
     {
-        crux::TestTransitiveRequirement();
-        crux::TestDeferredReference();
+        Agni::TestTransitiveRequirement();
+        Agni::TestDeferredReference();
     }
     catch (const std::exception& error)
     {

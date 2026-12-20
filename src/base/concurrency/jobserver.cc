@@ -34,7 +34,7 @@
 #include <cerrno>
 #endif
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 namespace {
@@ -401,4 +401,4 @@ size_t JobserverSlot::Count() const noexcept {
   return server_ && server_->Enabled() ? held_.size() : fallback_count_;
 }
 
-}  // namespace crux
+}  // namespace Agni

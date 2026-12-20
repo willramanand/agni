@@ -27,7 +27,7 @@
 #include "partition/reachability.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 using cache_internal::DigestBytes;
 SummaryFile CollectStdSummaries(const Program& program, const Partition& cgus,
@@ -200,4 +200,4 @@ SummaryReachMap CollectStdSummaryReach(const Program& program,
   return out;
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::lowering {
+namespace Agni::lowering {
 namespace {
 void collect_defers_expr(const Expr& e, std::vector<const Stmt*>& out, size_t depth);
 void collect_defers_stmt(const Stmt& st, std::vector<const Stmt*>& out, size_t depth = 0) {
@@ -144,7 +144,7 @@ void Backend::lower_async_constructor(const Function& f) {
             }
             const auto parameter =
                 std::find_if(f.parameters.begin(), f.parameters.end(),
-                             [&](const crux::Parameter& p) { return p.symbol == slot.symbol; });
+                             [&](const Agni::Parameter& p) { return p.symbol == slot.symbol; });
             if (parameter == f.parameters.end()) {
                 continue;
             }
@@ -888,4 +888,4 @@ void Backend::drop_async_frame(const Structure& op, const Addr& object) {
         guarded_drop(resource);
     }
 }
-} // namespace crux::lowering
+} // namespace Agni::lowering

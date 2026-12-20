@@ -19,23 +19,23 @@
 #include "support/count/ParseCount.hpp"
 #include "support/tool_name.h"
 
-namespace crux::cli {
+namespace Agni::cli {
 int RunDaemonCommand(int argc, const char* const* argv) {
   const std::string sub = argc >= 3 ? std::string(argv[2]) : std::string();
   if (sub != "status" && sub != "stop" && sub != "start") {
     std::cerr
-        << "usage: " << crux::tool_name
+        << "usage: " << Agni::tool_name
         << " daemon start [--idle-timeout=N] [--max-rss-mib=M] | status "
            "[--format json] | stop\n";
     return 1;
   }
-  const auto compiler_res = crux::TryExecutablePath();
+  const auto compiler_res = Agni::TryExecutablePath();
   if (!compiler_res) {
-    std::cerr << crux::tool_name << ": error: " << compiler_res.error() << '\n';
+    std::cerr << Agni::tool_name << ": error: " << compiler_res.error() << '\n';
     return 1;
   }
   const std::filesystem::path& compiler = *compiler_res;
-  const bool sibling = compiler_has_identity(compiler, crux::kCompilerBuildId);
+  const bool sibling = compiler_has_identity(compiler, Agni::kCompilerBuildId);
   if (sub == "status") {
     bool json = false;
     for (int i = 3; i < argc; ++i) {
@@ -48,13 +48,13 @@ int RunDaemonCommand(int argc, const char* const* argv) {
     }
     if (sibling) {
       const auto workers =
-          crux::daemon_query_all_status(crux::kCompilerBuildId, compiler);
+          Agni::daemon_query_all_status(Agni::kCompilerBuildId, compiler);
       if (json) {
-        std::cout << crux::format_daemon_status_json(
-            workers, crux::kCompilerBuildId,
-            crux::daemon_endpoint_address(crux::kCompilerBuildId, compiler));
+        std::cout << Agni::format_daemon_status_json(
+            workers, Agni::kCompilerBuildId,
+            Agni::daemon_endpoint_address(Agni::kCompilerBuildId, compiler));
       } else {
-        std::cout << crux::format_daemon_status_human(workers);
+        std::cout << Agni::format_daemon_status_human(workers);
       }
       return workers.empty() ? 1 : 0;
     }
@@ -62,9 +62,9 @@ int RunDaemonCommand(int argc, const char* const* argv) {
     for (int i = 3; i < argc; ++i) {
       cmd.emplace_back(argv[i]);
     }
-    const auto res = crux::TryCaptureProcess(cmd);
+    const auto res = Agni::TryCaptureProcess(cmd);
     if (!res) {
-      std::cerr << crux::tool_name << ": error: " << res.error() << '\n';
+      std::cerr << Agni::tool_name << ": error: " << res.error() << '\n';
       return 1;
     }
     Relay(std::cout, res->out);
@@ -74,7 +74,7 @@ int RunDaemonCommand(int argc, const char* const* argv) {
   if (sub == "stop") {
     if (sibling) {
       const std::uint32_t stopped =
-          crux::daemon_request_stop_all(crux::kCompilerBuildId, compiler);
+          Agni::daemon_request_stop_all(Agni::kCompilerBuildId, compiler);
       if (stopped == 0) {
         std::cout << "Daemon not running\n";
       } else if (stopped == 1) {
@@ -85,9 +85,9 @@ int RunDaemonCommand(int argc, const char* const* argv) {
       return 0;
     }
     const auto res =
-        crux::TryCaptureProcess({compiler.string(), "--daemon-stop"});
+        Agni::TryCaptureProcess({compiler.string(), "--daemon-stop"});
     if (!res) {
-      std::cerr << crux::tool_name << ": error: " << res.error() << '\n';
+      std::cerr << Agni::tool_name << ": error: " << res.error() << '\n';
       return 1;
     }
     Relay(std::cout, res->out);
@@ -102,47 +102,47 @@ int RunDaemonCommand(int argc, const char* const* argv) {
     if (arg.starts_with("--idle-timeout=")) {
       idle_secs = Agni::ParseCount(arg.substr(15));
       if (!idle_secs) {
-        std::cerr << crux::tool_name
+        std::cerr << Agni::tool_name
                   << ": error: --idle-timeout takes a positive integer\n";
         return 1;
       }
     } else if (arg.starts_with("--max-rss-mib=")) {
       max_rss_mib = Agni::ParseCount(arg.substr(14));
       if (!max_rss_mib) {
-        std::cerr << crux::tool_name
+        std::cerr << Agni::tool_name
                   << ": error: --max-rss-mib takes a positive integer\n";
         return 1;
       }
     } else {
-      std::cerr << crux::tool_name
+      std::cerr << Agni::tool_name
                 << ": error: unknown daemon start option: " << arg << '\n';
       return 1;
     }
   }
   if (sibling) {
-    if (!crux::daemon_start_detached(compiler, crux::kCompilerBuildId,
+    if (!Agni::daemon_start_detached(compiler, Agni::kCompilerBuildId,
                                      idle_secs, max_rss_mib, 0)) {
-      std::cerr << crux::tool_name
+      std::cerr << Agni::tool_name
                 << ": error: compiler daemon did not become ready in time\n";
       return 1;
     }
     const auto workers =
-        crux::daemon_query_all_status(crux::kCompilerBuildId, compiler);
-    std::cout << crux::format_daemon_status_human(workers);
+        Agni::daemon_query_all_status(Agni::kCompilerBuildId, compiler);
+    std::cout << Agni::format_daemon_status_human(workers);
     return 0;
   }
   // Unverified pair: use the selected compiler's own management CLI.
   auto check_running = [&]() {
-    return crux::TryCaptureProcess({compiler.string(), "--daemon-status"});
+    return Agni::TryCaptureProcess({compiler.string(), "--daemon-status"});
   };
   if (auto st = check_running(); st && st->exit_code == 0) {
     Relay(std::cout, st->out);
     return 0;
   }
-  const bool spawned = crux::daemon_spawn_server_process(compiler, idle_secs,
+  const bool spawned = Agni::daemon_spawn_server_process(compiler, idle_secs,
                                                        max_rss_mib, 0);
   if (!spawned) {
-    std::cerr << crux::tool_name
+    std::cerr << Agni::tool_name
               << ": error: failed to start compiler daemon\n";
     return 1;
   }
@@ -155,8 +155,8 @@ int RunDaemonCommand(int argc, const char* const* argv) {
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
   }
-  std::cerr << crux::tool_name
+  std::cerr << Agni::tool_name
             << ": error: compiler daemon did not become ready in time\n";
   return 1;
 }
-}  // namespace crux::cli
+}  // namespace Agni::cli

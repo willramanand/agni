@@ -20,7 +20,7 @@
 #include <unistd.h>
 #endif
 
-namespace crux {
+namespace Agni {
 
 namespace fs = std::filesystem;
 
@@ -116,4 +116,4 @@ std::optional<std::string> ReadRegularCacheFile(const fs::path& file,
   return read.text;
 }
 
-}  // namespace crux
+}  // namespace Agni

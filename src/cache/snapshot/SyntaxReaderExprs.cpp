@@ -11,7 +11,7 @@
 #include "model/ast.h"
 #include "model/type.h"
 
-namespace crux::syntax_codec_internal {
+namespace Agni::syntax_codec_internal {
 
 AstPtr<Expr> AstDecoder::ReadOptExpr() {
   if (!r.ReadBool() || r.failed_) {
@@ -501,4 +501,4 @@ void AstDecoder::ReadStmt(Stmt& s) {
   s.increment = ReadOptStmt();
 }
 
-}  // namespace crux::syntax_codec_internal
+}  // namespace Agni::syntax_codec_internal

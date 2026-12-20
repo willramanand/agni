@@ -20,7 +20,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 // Only the producing session interprets these references. A prefetch worker
 // can discard its own result, but only the serial walk can attach it.
@@ -82,6 +82,6 @@ struct SnapshotProvider {
   ~SnapshotProvider() = default;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODULES_SNAPSHOT_PROVIDER_H_

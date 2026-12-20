@@ -11,7 +11,7 @@
 #include "model/body_summary.h"
 #include "partition/reachability.h"
 
-namespace crux {
+namespace Agni {
 
 // --- 2. In-memory StatIndex Cache ---
 
@@ -35,6 +35,6 @@ void DaemonStoreSummaryReach(const std::filesystem::path& file,
                              const Digest& secret,
                              const SummaryReachMap& reach);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DAEMON_METADATA_CACHE_H_

@@ -25,7 +25,7 @@
 #include "sema/substitution.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 void Instantiator::ClosureCall(Expr& c, Span span) {
   // d4 slice 2 (D752): an FnOnce-bounded call passes `move f` (args[0] typed F
@@ -162,4 +162,4 @@ E Instantiator::CloneNode(const Expr& e) {
   return c;
 }
 
-}  // namespace crux
+}  // namespace Agni

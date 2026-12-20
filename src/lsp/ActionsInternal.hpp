@@ -11,7 +11,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 struct Diagnostic;
 struct DiagnosticFacts;
 struct Expr;
@@ -26,9 +26,9 @@ struct SymbolReference;
 struct Token;
 struct Type;
 struct Unit;
-}  // namespace crux
+}  // namespace Agni
 
-namespace crux::lsp {
+namespace Agni::lsp {
 
 struct Analysis;
 struct Document;
@@ -104,4 +104,4 @@ void EmitWarningActions(const ActionSink& sink, const Analysis& analysis,
 void EmitReceiverViewActions(const ActionSink& sink, const Analysis& analysis,
                              const Unit& root, size_t from, size_t to);
 
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

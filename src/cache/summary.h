@@ -32,7 +32,7 @@
 #include "model/surface_hash.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 struct Program;
 struct Function;
 struct Partition;
@@ -75,6 +75,6 @@ SummaryCopies CollectSummaryCopies(
 SummaryFile CollectSummaries(const Program& program,
                              const std::vector<std::string>& inputs,
                              const SummaryCopies* copies = nullptr);
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_SUMMARY_H_

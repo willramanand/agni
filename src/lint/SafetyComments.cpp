@@ -7,7 +7,7 @@
 #include "lint/SourceIndex.hpp"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 bool is_valid_safety_class(std::string_view tag) {
   if (tag.size() == 2 && tag[0] == 'M' && tag[1] >= '1' && tag[1] <= '7') {
@@ -181,4 +181,4 @@ void check_safety_target(const Source& source, const SourceIndex& index,
   out.push_back(std::move(d));
 }
 
-}  // namespace crux
+}  // namespace Agni

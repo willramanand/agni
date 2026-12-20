@@ -20,7 +20,7 @@
 #include "sema/name_lookup.h"
 #include "source/span.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 
 // The interface a bound / impl path names from `unit`, as the checker resolves
 // it (shared exact_unit, c-static-assert-ed3: was a copy): the parser stores
@@ -401,4 +401,4 @@ std::vector<Location> Server::RequirementSites(
   return {};
 }
 
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

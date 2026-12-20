@@ -22,7 +22,7 @@
 #include "model/program.h"
 #include "model/type.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 struct SnapshotUnitRecord {
   StdSnapshotUnitIndex index;
@@ -87,6 +87,6 @@ std::optional<std::string> AssembleSnapshotBytes(
     std::map<std::string, SnapshotUnitRecord>& merged_units,
     const ProgramTablesBlob& pt, bool trace_pkg);
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal
 
 #endif  // AGNI_SRC_CACHE_SNAPSHOT_SNAPSHOT_WRITER_INTERNAL_HPP_

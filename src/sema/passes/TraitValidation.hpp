@@ -5,7 +5,7 @@
 
 #include "sema/passes/DistinctTypes.hpp"
 
-namespace crux
+namespace Agni
 {
 
 class DeclarationRecovery;
@@ -19,4 +19,4 @@ void CheckTraits(Program& program, const PhaseUnits& units, DeclarationRecovery&
                  bool previewCapabilityPromises,
                  const std::function<DistinctTypeRangeChecks(size_t)>& rangeChecks = {});
 
-} // namespace crux
+} // namespace Agni

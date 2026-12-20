@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 // H3.2a (history.md#layout-control "Packed", spec section 15 rule 2): a reference promises its
 // type's alignment, which a packed field place may not have.
@@ -2155,4 +2155,4 @@ double Checker::floating(const Expr& e, const Type& target) {
     return 0.0;
 }
 
-}  // namespace crux
+}  // namespace Agni

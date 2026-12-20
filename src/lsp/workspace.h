@@ -12,7 +12,7 @@
 
 #include "lsp/documents.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 // The synthetic entry's file name under each indexed root. It is never read
 // from disk; a real file of that name is not indexed (and
 // AGNI_INTERNAL_ANALYSIS_STALL may name it to hold a build in tests).
@@ -103,6 +103,6 @@ bool UnderFolders(const fs::path& file, const std::vector<fs::path>& folders);
 // Runs on the analysis worker: stops via ThreadBailKind::kCancelled when the
 // thread's flag is set.
 std::shared_ptr<WorkspaceIndex> BuildWorkspace(const WorkspaceJob& job);
-}  // namespace crux::lsp
+}  // namespace Agni::lsp
 
 #endif  // AGNI_SRC_LSP_WORKSPACE_H_

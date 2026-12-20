@@ -10,7 +10,7 @@
 
 #include "platform/files.h"
 
-namespace crux {
+namespace Agni {
 struct FileRequest;
 struct SourcePlan;
 struct Program;
@@ -56,5 +56,5 @@ class OutputGuard {
   std::vector<GuardEntry> always_;
   std::unordered_map<std::uintmax_t, std::vector<LoadedInput>> inputs_by_size_;
 };
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_OUTPUT_GUARD_H_

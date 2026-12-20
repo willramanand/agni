@@ -6,7 +6,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Function;
 struct Structure;
@@ -21,6 +21,6 @@ using ClosureFieldLookup =
 void RewriteClosure(Function& function, Structure& environment,
                     const Type* output, const ClosureFieldLookup& lookup);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_CLOSURE_REWRITE_H_

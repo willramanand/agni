@@ -21,7 +21,7 @@
 #include "source/source_limits.h"
 #include "source/span.h"
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 // Borrow-check work meter (history.md#borrow-stopgap, D52): units = analysis
 // facts touched by the operations whose cost grows with the analysed body
@@ -327,6 +327,6 @@ struct MeterPause {
   }
 };
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal
 
 #endif  // AGNI_SRC_BORROW_WORK_H_

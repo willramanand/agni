@@ -20,7 +20,7 @@
 #include "syntax/token.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 
 std::optional<StagedBodies> StageBodyChanges(
     const Program& program, const std::vector<DirtyUnitInput>& dirty_units) {
@@ -122,4 +122,4 @@ std::optional<StagedBodies> StageBodyChanges(
   return edits;
 }
 
-}  // namespace crux
+}  // namespace Agni

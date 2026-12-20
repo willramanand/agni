@@ -11,7 +11,7 @@
 #include "model/unit.h"
 #include "sema/body/worker_outcome.h"
 #include "source/source_file.h"
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 void TestWave() {
@@ -63,10 +63,10 @@ void TestWave() {
           "wave retained or discarded diagnostics");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestWave();
+    Agni::TestWave();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

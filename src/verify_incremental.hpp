@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 // Record lines (tab-separated): "crux-build-record-1", "output <abs path>", "noop 0|1", then one
 // "cgu <index> <name> <key hex> <digest hex> <reused 0|1> <object path>" per CGU.
 std::string build_record_header(const std::filesystem::path& output, bool noop);
@@ -31,4 +31,4 @@ std::optional<std::vector<std::string>> verify_incremental_arguments(int argc, c
 // Runs both builds and compares them; returns the incremental build's exit code, or 1 on a
 // difference.
 int verify_incremental(const std::vector<std::string>& arguments);
-} // namespace crux
+} // namespace Agni

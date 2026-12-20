@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace crux {
+namespace Agni {
 
 // A bodiless @runtime::builtin declaration is sealed to one implementation
 // family. The registry slot is process-local and rebound after hydration.
@@ -176,6 +176,6 @@ inline constexpr auto fast_math_roles = std::to_array<FastMathRole>({
     {"recip", 1},
 });
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_LANGUAGE_BUILTIN_ROLES_H_

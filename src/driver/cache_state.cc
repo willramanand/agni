@@ -14,7 +14,7 @@
 #include "driver/noop_probe.h"
 #include "driver/snapshot_plan.h"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 std::expected<Digest, std::string> CacheState::ResolveSecret(
@@ -54,4 +54,4 @@ CacheState::CacheState(const FileRequest& request, IrFault fault, Digest secret,
                  }(),
                  request.no_incremental || !use_store || StatIndexBypassed()),
       store(object_directory, secret) {}
-}  // namespace crux
+}  // namespace Agni

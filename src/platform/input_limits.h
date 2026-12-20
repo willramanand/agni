@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <string>
 
-namespace crux {
+namespace Agni {
 // `ceiling`, or a lower decimal count from the test-only variable `name`;
 // garbage, empty or larger values leave `ceiling`, so the override can only
 // tighten a bound.
@@ -19,5 +19,5 @@ size_t MetadataSizeLimit();
 // "the N-byte metadata limit", for diagnostics.
 std::string MetadataSizeLimitText();
 
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_PLATFORM_INPUT_LIMITS_H_

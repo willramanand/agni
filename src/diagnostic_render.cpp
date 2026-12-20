@@ -33,7 +33,7 @@
 
 namespace fs = std::filesystem;
 
-namespace crux {
+namespace Agni {
 namespace {
 
 std::atomic<bool> g_diag_color{false};
@@ -553,4 +553,4 @@ std::string sha256_hex(std::string_view data) {
     return out;
 }
 
-} // namespace crux
+} // namespace Agni

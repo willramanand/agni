@@ -6,7 +6,7 @@
 #include "modules/discovery.h"
 #include "source/input_probe.h"
 
-namespace crux
+namespace Agni
 {
 struct Unit;
 struct SourcePlan;
@@ -18,4 +18,4 @@ namespace modules_internal
                                         const SourcePlan* sourcePlan,
                                         std::vector<InputProbe>& inputLog);
 } // namespace modules_internal
-} // namespace crux
+} // namespace Agni

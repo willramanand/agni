@@ -4,7 +4,7 @@
 
 #include "sema/passes/declaration_recovery.h"
 
-namespace crux
+namespace Agni
 {
 
 struct Program;
@@ -16,4 +16,4 @@ void ResolveGlobalSignatures(Program& program, Unit& unit, size_t index, Declara
 // Bind an imported static only once its defining unit has resolved its type.
 auto BindImportedStatics(const Program& program, const Unit& unit, BodySymbols& symbols) -> SemaBailKind;
 
-} // namespace crux
+} // namespace Agni

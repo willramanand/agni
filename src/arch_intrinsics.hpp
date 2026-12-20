@@ -6,7 +6,7 @@
 #include <string_view>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 // Generated intrinsics have no individual source declarations. Each table
 // belongs to exactly one shipped module, including the empty NEON namespace.
@@ -74,4 +74,4 @@ const std::vector<const ArchIntrinsic*>& arch_intrinsics(std::string_view arch);
 // `a,b,c` -> {a, b, c}; splits only at top-level commas (none inside `<..>`), empty -> {}.
 std::vector<std::string_view> split_arch_list(std::string_view list);
 
-} // namespace crux
+} // namespace Agni

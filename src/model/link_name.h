@@ -7,7 +7,7 @@
 
 #include "model/type.h"
 
-namespace crux {
+namespace Agni {
 
 // R4d d3 slice 2 (D747): the link-name marker of a call `f(a)` on a Fn-bounded
 // `f: F` in a generic body (args[0] = `&f` / `&mut f`); each instance rewrites
@@ -26,6 +26,6 @@ inline constexpr std::string_view ref_once_vtable = "crux_vt$refonce";
 std::string instance_link_name(const std::string& base,
                                const std::vector<Type>& args);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_LINK_NAME_H_

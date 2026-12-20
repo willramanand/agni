@@ -12,7 +12,7 @@
 #include "diagnostics/recovery.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Source;
@@ -157,6 +157,6 @@ class DeclarationRecovery {
   SemaBailKind stopped_ = SemaBailKind::kNone;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_PASSES_DECLARATION_RECOVERY_H_

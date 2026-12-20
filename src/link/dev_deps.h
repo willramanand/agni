@@ -13,7 +13,7 @@
 #include "cache/products.h"
 #include "link/std_bundle.h"
 
-namespace crux {
+namespace Agni {
 
 // Phase 8B: `--dev-shared-deps` (`AGNI_DEV_SHARED_DEPS=1`) pre-linked dynamic
 // dev dependencies.
@@ -77,6 +77,6 @@ std::optional<DevDepsResult> PrepareDevDeps(
 // process-wide dynamic UCRT heap and stdio table.
 std::vector<std::string> WindowsDevDepsDynamicCrtArgs();
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_LINK_DEV_DEPS_H_

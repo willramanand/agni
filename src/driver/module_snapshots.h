@@ -16,7 +16,7 @@
 #include "modules/snapshot_provider.h"
 #include "source/export_route.h"
 
-namespace crux {
+namespace Agni {
 
 struct StdSnapshot;
 struct StdSnapshotHydration;
@@ -59,6 +59,6 @@ class SessionSnapshots final : public SnapshotProvider {
   std::shared_ptr<StdSnapshotHydration> hydration_;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DRIVER_MODULE_SNAPSHOTS_H_

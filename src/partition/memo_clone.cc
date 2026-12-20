@@ -32,7 +32,7 @@
 #include "sema/substitution.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 void Instantiator::PrewarmMemoTypes(
     const Function& g, const std::vector<Type>& args, size_t owner_unit,
@@ -221,4 +221,4 @@ void Instantiator::MergeStorage(const Instantiator& other) {
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

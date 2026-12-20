@@ -12,7 +12,7 @@
 #include "package/package_graph.h"
 #include "target.hpp"
 
-namespace crux::project {
+namespace Agni::project {
 
 // CI.2 (project-link-inputs.md): a `libraries` name found in its package's
 // `library-dirs`
@@ -57,6 +57,6 @@ struct LinkInputs {
     const std::string& target, const std::vector<ProjectLibrary>& current,
     bool locked);
 
-}  // namespace crux::project
+}  // namespace Agni::project
 
 #endif  // AGNI_SRC_PACKAGE_LINK_INPUTS_H_

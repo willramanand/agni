@@ -18,7 +18,7 @@
 #include "model/program.h"
 #include "model/unit.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 struct HydrateContext {
   Program& program;
@@ -107,6 +107,6 @@ bool HydrateConformanceAndChecks(HydrateContext& ctx,
                                  const ProgramTablesBlob& pt);
 bool CheckHydrationCompleteness(HydrateContext& ctx);
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal
 
 #endif  // AGNI_SRC_CACHE_SNAPSHOT_HYDRATE_INTERNAL_H_

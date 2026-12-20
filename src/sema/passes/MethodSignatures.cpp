@@ -23,7 +23,7 @@
 #include "sema/types/resolve.h"
 #include "source/source_file.h"
 
-namespace crux
+namespace Agni
 {
 
 auto ResolveDestructor(Program& program, Unit& unit, Function& f) -> SemaBailKind
@@ -302,4 +302,4 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
     return SemaBailKind::kNone;
 }
 
-} // namespace crux
+} // namespace Agni

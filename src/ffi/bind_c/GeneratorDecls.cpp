@@ -12,7 +12,7 @@
 #include <string_view>
 #include <vector>
 
-namespace crux::bind_c {
+namespace Agni::bind_c {
 
 // `pub c enum E: T { a = 1, .. }` (R6a.7 slice 3): T = the enum's integer
 // type on this target, values exact.
@@ -884,4 +884,4 @@ void Generator::TypedefDecl(CXCursor cursor, const std::string& name) {
 }
 
 
-}  // namespace crux::bind_c
+}  // namespace Agni::bind_c

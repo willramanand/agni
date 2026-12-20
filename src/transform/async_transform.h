@@ -3,7 +3,7 @@
 
 #include "base/origin_work.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Source;
@@ -18,6 +18,6 @@ void async_transform(Program& program, bool root_only = false,
 void async_transform_instance(Program& program, Source& source, Function& f,
                               OriginCounters counters);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_TRANSFORM_ASYNC_TRANSFORM_H_

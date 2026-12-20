@@ -19,7 +19,7 @@
 #include "source/span.h"
 #include "target.hpp"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 void AstReader::ReadReceiverView(ReceiverView& rv) {
   rv.active = r.ReadBool();
@@ -439,4 +439,4 @@ void AstReader::ReadFunction(Function& f, bool as_poll) {
   }
 }
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal

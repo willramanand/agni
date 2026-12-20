@@ -8,7 +8,7 @@
 #include "partition/partition.h"
 #include "partition/reachability.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct SummaryReachMap;
@@ -30,6 +30,6 @@ Partition PlanPartition(Program& program, int opt_level,
     const SummaryReachMap* summary_reach = nullptr,
     uint64_t* borrow_work = nullptr);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DRIVER_PARTITION_PLAN_H_

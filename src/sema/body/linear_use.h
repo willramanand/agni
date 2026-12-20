@@ -5,7 +5,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Source;
@@ -19,6 +19,6 @@ void FailUnconsumed(const Program& program, Source& s, const Type& type,
                     const Expr* value = nullptr,
                     const char* operation = "match-pattern");
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_LINEAR_USE_H_

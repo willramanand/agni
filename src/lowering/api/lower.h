@@ -8,14 +8,14 @@
 #include "ir/builder.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 struct Program;
 struct LoweringOptions;
 struct Partition;
 struct Source;
-}  // namespace crux
+}  // namespace Agni
 
-namespace crux::lowering {
+namespace Agni::lowering {
 class IrTypes;
 class Sink;
 
@@ -54,6 +54,6 @@ struct LowerOutcome {
 LowerOutcome Lower(const Program& program, const Partition& partition,
                    size_t cgu, const LoweringOptions& options, IrTypes& types,
                    Sink& sink);
-}  // namespace crux::lowering
+}  // namespace Agni::lowering
 
 #endif  // AGNI_SRC_LOWERING_API_LOWER_H_

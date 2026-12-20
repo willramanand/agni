@@ -11,7 +11,7 @@
 #include "backend/x64/sink.h"
 #include "support/tool_name.h"
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 void FastX64Sink::EmitDwarfDebug() {
   // Emit DWARF v4 `.debug_abbrev`, `.debug_ranges`, `.debug_line`,
@@ -254,4 +254,4 @@ void FastX64Sink::EmitDwarfDebug() {
   }
 }
 
-}  // namespace crux::x64
+}  // namespace Agni::x64

@@ -26,7 +26,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux
+namespace Agni
 {
 
 namespace
@@ -249,4 +249,4 @@ void RecordAssociatedOperation(Program& program, Unit& unit, Source* operationSo
     types[method + ".Op"] = std::move(operationType);
 }
 
-} // namespace crux
+} // namespace Agni

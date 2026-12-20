@@ -9,7 +9,7 @@
 
 #include "base/digest.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Partition;
@@ -121,6 +121,6 @@ Digest CopyKey(const Digest& secret, const Digest& base, const Program& program,
     const Program& program, size_t workers,
     uint64_t* source_bytes_hashed = nullptr);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_CGU_KEYS_H_

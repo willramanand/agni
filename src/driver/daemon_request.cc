@@ -32,7 +32,7 @@
 #include "support/count/ParseCount.hpp"
 #include "support/tool_name.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 namespace fs = std::filesystem;
 
@@ -117,7 +117,7 @@ int RunDaemonServer(int argc, char** argv, const FileExporter& exporter) {
                            : resolve_daemon_idle_secs());
   opts.max_rss_mib = resolve_daemon_max_rss_mib(max_rss_override);
   opts.pool_slot = pool_slot;
-  opts.build_id = crux::kCompilerBuildId;
+  opts.build_id = Agni::kCompilerBuildId;
   const auto exe = TryExecutablePath();
   if (!exe) {
     std::cerr << tool_name << ": fatal error: " << exe.error() << '\n';
@@ -192,7 +192,7 @@ int RunDaemonServer(int argc, char** argv, const FileExporter& exporter) {
         }
         cargv.push_back(nullptr);
         ClearThreadBail();
-          resp.exit_code = crux::run_on_frontend_stack([&] {
+          resp.exit_code = Agni::run_on_frontend_stack([&] {
             const auto outcome = RunWithSummaryRetry(
                 [&](FileAttempt attempt) -> FileAttemptOutcome {
                   bool stale = false;
@@ -227,4 +227,4 @@ int RunDaemonServer(int argc, char** argv, const FileExporter& exporter) {
                       &DaemonCacheTotalEntries);
 }
 
-}  // namespace crux
+}  // namespace Agni

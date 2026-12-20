@@ -22,7 +22,7 @@
 #include "support/tool_name.h"
 #include "toml_include.hpp"
 
-namespace crux::bind_c {
+namespace Agni::bind_c {
 namespace fs = std::filesystem;
 namespace {
 bool Printable(std::string_view text) {
@@ -793,4 +793,4 @@ std::optional<CImportCacheHit> ProbeCImportCache(
   }
   return CImportCacheHit{paths, *manifest, cx_bytes.text};
 }
-}  // namespace crux::bind_c
+}  // namespace Agni::bind_c

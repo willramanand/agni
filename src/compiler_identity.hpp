@@ -4,7 +4,7 @@
 #include <filesystem>
 #include <string_view>
 
-namespace crux {
+namespace Agni {
 inline constexpr size_t compiler_id_size = 64;
 
 inline constexpr bool valid_compiler_id(std::string_view id) {
@@ -14,4 +14,4 @@ inline constexpr bool valid_compiler_id(std::string_view id) {
 
 // Compatibility marker only. Never use the section to authenticate an executable.
 bool compiler_has_identity(const std::filesystem::path& path, std::string_view expected);
-} // namespace crux
+} // namespace Agni

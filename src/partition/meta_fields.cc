@@ -28,7 +28,7 @@
 #include "sema/substitution.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 E Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method,
                                      const MetaScope& scope) {
@@ -223,4 +223,4 @@ E Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method,
   return n;
 }
 
-}  // namespace crux
+}  // namespace Agni

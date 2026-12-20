@@ -35,7 +35,7 @@
 #include "syntax/token.h"
 #include "target.hpp"
 
-namespace crux::syntax_internal {
+namespace Agni::syntax_internal {
 
 // One parser borrows a source, its immutable tokens and optional formatter
 // layout for a single parse. Nested interpolation parsers share the scan cache.
@@ -849,6 +849,6 @@ class Parser {
   void KeepFailed(Module& m);
 };
 
-}  // namespace crux::syntax_internal
+}  // namespace Agni::syntax_internal
 
 #endif  // AGNI_SRC_SYNTAX_PARSER_INTERNAL_H_

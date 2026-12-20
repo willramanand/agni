@@ -15,7 +15,7 @@
 #include "partition/instantiator.h"
 #include "sema/reflection.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // Preserve first use of each parametric name. The serial phase resolves
@@ -155,4 +155,4 @@ MemoTemplate AnalyzeMemoTemplate(const Instantiator& instantiator,
   return meta;
 }
 
-}  // namespace crux
+}  // namespace Agni

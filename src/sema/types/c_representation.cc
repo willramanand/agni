@@ -10,7 +10,7 @@
 #include "model/type.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // H3.1b2 (spec section 15 C interop, D699): a `c struct` field type:
@@ -152,4 +152,4 @@ bool IsCDistinctValue(const Program& program, const Type& t) {
   return repr.integer() && repr.bits() <= 64;
 }
 
-}  // namespace crux
+}  // namespace Agni

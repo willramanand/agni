@@ -30,7 +30,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::borrow_view {
+namespace Agni::borrow_view {
 
 template <class Traits>
 class Dense {
@@ -244,6 +244,6 @@ class Dense {
   bool reachable_ = true;
 };
 
-}  // namespace crux::borrow_view
+}  // namespace Agni::borrow_view
 
 #endif  // AGNI_SRC_BORROW_VIEW_H_

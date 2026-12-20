@@ -23,7 +23,7 @@
 #include "source/source_file.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 // H1.5 slice 5d (D83, D516): the `--fuzz-target=<fn>` function: `fn <fn>(data:
 // Slice<u8>)` in the root module, returning nothing; nullptr when there is
@@ -179,4 +179,4 @@ bool PrepareBuildOutput(FileSession& session, const FilePlan& file_plan,
   }
   return true;
 }
-}  // namespace crux
+}  // namespace Agni

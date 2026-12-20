@@ -2,7 +2,7 @@
 
 #include <string>
 
-namespace crux
+namespace Agni
 {
 
 struct Program;
@@ -11,4 +11,4 @@ struct Structure;
 // or an empty string if all probes passed.
 std::string GenericPlainPaddingReason(const Program& program, const Structure& decl);
 
-} // namespace crux
+} // namespace Agni

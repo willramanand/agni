@@ -13,7 +13,7 @@
 #include "model/summary_stale.h"
 #include "platform/files.h"
 
-namespace crux {
+namespace Agni {
 
 std::expected<SummaryFile, SummaryStale> ReadSummariesChecked(
     const Digest& secret, const std::filesystem::path& file,
@@ -44,4 +44,4 @@ std::optional<SummaryFile> ReadSummaries(
   return ParseSummaries(secret, read.text, bound);
 }
 
-}  // namespace crux
+}  // namespace Agni

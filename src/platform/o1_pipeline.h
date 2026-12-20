@@ -4,7 +4,7 @@
 #include <string>
 #include <string_view>
 
-namespace crux {
+namespace Agni {
 
 // The AGNI_INTERNAL_O1_PIPELINE text (empty = the shipped O1 recipe).
 std::string O1PipelineOverride();
@@ -13,6 +13,6 @@ std::string O1PipelineOverride();
 // malformed.
 bool O1PipelineValid(std::string_view recipe);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PLATFORM_O1_PIPELINE_H_

@@ -6,7 +6,7 @@
 #include <memory>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 // SA.12 (history.md#sa12-store-loans, D-C314): a `d: &mut T` parameter (`T` a
 // `ref` type parameter) the callee may store any `T` it receives into, and the
@@ -36,6 +36,6 @@ struct StoreInto {
 };
 using StorePlan = std::shared_ptr<const std::vector<StoreInto>>;
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_STORE_PLAN_H_

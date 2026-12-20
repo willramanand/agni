@@ -11,7 +11,7 @@
 #include "model/type.h"
 #include "model/unit.h"
 
-namespace crux {
+namespace Agni {
 
 bool IsPoisonedNominal(const Program& program, const Type& type) {
   if (auto found = program.enumerations->find(type.name);
@@ -105,4 +105,4 @@ void DeclarationRecovery::PoisonActive(Program& program,
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

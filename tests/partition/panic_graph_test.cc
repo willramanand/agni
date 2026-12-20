@@ -7,7 +7,7 @@
 #include <unordered_map>
 
 int main() try {
-  crux::PanicGraph graph;
+  Agni::PanicGraph graph;
   graph.AddModule(R"ir(define void @entry() {
   call void @cycle()
   call void @"generic$g123"()

@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 enum class ObjLinkage : uint8_t { kLocal, kHidden, kExternal, kLinkOnceOdr };
 enum class ObjSectionKind : uint8_t { kText, kRData, kData, kBss, kDebug };
@@ -99,6 +99,6 @@ struct ObjBuilder {
   [[nodiscard]] std::expected<std::string, std::string> EmitElf64() const;
 };
 
-}  // namespace crux::x64
+}  // namespace Agni::x64
 
 #endif  // AGNI_SRC_BACKEND_X64_OBJECT_H_

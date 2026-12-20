@@ -16,7 +16,7 @@
 #include "model/unit.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 bool PathChar(char c) {
@@ -165,4 +165,4 @@ void spell_item_paths(const Program& program, Source& root, size_t start) {
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

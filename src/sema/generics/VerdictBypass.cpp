@@ -29,7 +29,7 @@
 #include "sema/generics/bindings.h"
 #include "sema/generics/parameters.h"
 
-namespace crux
+namespace Agni
 {
 
 namespace
@@ -430,4 +430,4 @@ auto VerdictBypassContext::CachedPass(const Function& rootFunction, const std::v
     return true;
 }
 
-} // namespace crux
+} // namespace Agni

@@ -11,7 +11,7 @@
 #include "model/type.h"
 #include "partition/reachability.h"
 
-namespace crux {
+namespace Agni {
 
 namespace reach_internal {
 template <class OnName>
@@ -90,6 +90,6 @@ void ForEachDynConformanceMethod(const Program& program, const Expr& e,
 
 }  // namespace reach_internal
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PARTITION_REACH_WALK_H_

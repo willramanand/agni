@@ -13,7 +13,7 @@
 #include "sema/passes/units.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 void PrepareCheck(Program& program, const PhaseUnits& units) {
   size_t source_bytes = 0;
@@ -60,4 +60,4 @@ void PrepareCheck(Program& program, const PhaseUnits& units) {
       std::max(program.alias_result_budget, source_bytes);
 }
 
-}  // namespace crux
+}  // namespace Agni

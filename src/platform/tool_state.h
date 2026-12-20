@@ -4,7 +4,7 @@
 #include <filesystem>
 #include <string>
 
-namespace crux {
+namespace Agni {
 // Query the process without loading the requested library.
 bool IsLibraryMapped(const std::filesystem::path& library);
 
@@ -28,6 +28,6 @@ class ToolLibrary {
  private:
   void* handle_ = nullptr;
 };
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PLATFORM_TOOL_STATE_H_

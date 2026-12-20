@@ -10,8 +10,8 @@
 namespace {
 int failures = 0;
 void expect_link(const char* code, const std::string& expected) {
-    const auto explanation = crux::explain_diagnostic(code);
-    const auto link = explanation ? crux::manual_link(*explanation) : std::string("<unknown>");
+    const auto explanation = Agni::explain_diagnostic(code);
+    const auto link = explanation ? Agni::manual_link(*explanation) : std::string("<unknown>");
     if (link != expected) {
         std::fprintf(stderr, "%s: expected '%s', got '%s'\n", code, expected.c_str(), link.c_str());
         ++failures;

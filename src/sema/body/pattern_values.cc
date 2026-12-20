@@ -15,7 +15,7 @@
 #include "source/source_file.h"
 #include "syntax/selection.h"
 
-namespace crux {
+namespace Agni {
 
 // H5.4b (D-H5.11): an arm naming a gated variant repeats its conditions (as a
 // set of stacked annotations), so the pairing holds in every configuration.
@@ -87,4 +87,4 @@ MatchArm::FieldTest::Range SubpatternRange(Source& s,
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

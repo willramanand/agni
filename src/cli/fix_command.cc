@@ -33,7 +33,7 @@
 #include "source/source_limits.h"
 #include "target.hpp"
 
-namespace crux::cli {
+namespace Agni::cli {
 namespace fs = std::filesystem;
 
 namespace {
@@ -87,13 +87,13 @@ ResolveFixTargetPath(const fs::path& root, const fs::path& norm_root_raw,
   const fs::path raw_rel_canon = raw_abs.lexically_relative(norm_root);
   if (!raw_rel_raw.empty() && *raw_rel_raw.begin() != "..") {
     if (const auto ok =
-            crux::TryRequireNoLinks(root, raw_rel_raw, "fix target source");
+            Agni::TryRequireNoLinks(root, raw_rel_raw, "fix target source");
         !ok) {
       return std::unexpected(project::Error("PKG0002", ok.error()));
     }
   } else if (!raw_rel_canon.empty() && *raw_rel_canon.begin() != "..") {
     if (const auto ok =
-            crux::TryRequireNoLinks(root, raw_rel_canon, "fix target source");
+            Agni::TryRequireNoLinks(root, raw_rel_canon, "fix target source");
         !ok) {
       return std::unexpected(project::Error("PKG0002", ok.error()));
     }
@@ -112,7 +112,7 @@ ResolveFixTargetPath(const fs::path& root, const fs::path& norm_root_raw,
       return std::optional<std::pair<fs::path, std::string>>(std::nullopt);
     }
   }
-  if (const auto ok = crux::TryRequireNoLinks(root, rel, "fix target source");
+  if (const auto ok = Agni::TryRequireNoLinks(root, rel, "fix target source");
       !ok) {
     return std::unexpected(project::Error("PKG0002", ok.error()));
   }
@@ -372,8 +372,8 @@ CollectMigrationDiagnostics(const Agni::Protocol::Json& diagnostics,
     const auto* explicit_mig = diag.StringAt("migration_id");
     const auto* guide =
         (explicit_mig && !explicit_mig->empty())
-            ? crux::diagnostic_rules::find_migration_guide(*explicit_mig)
-            : crux::diagnostic_rules::migration_guide_for(rule, code);
+            ? Agni::diagnostic_rules::find_migration_guide(*explicit_mig)
+            : Agni::diagnostic_rules::migration_guide_for(rule, code);
     const std::string diag_mig_id = (explicit_mig && !explicit_mig->empty())
                                         ? *explicit_mig
                                         : (guide ? guide->id() : std::string());
@@ -504,7 +504,7 @@ CollectMigrationDiagnostics(const Agni::Protocol::Json& diagnostics,
 std::expected<ProcessOutput, project::Error> FixRequest::Check(
     const project::Graph& inputs, const project::FeatureSets& features,
     const char* diagnostics_version, bool unit_tests) const {
-  const auto compiler_res = crux::TryExecutablePath();
+  const auto compiler_res = Agni::TryExecutablePath();
   if (!compiler_res) {
     return std::unexpected(project::Error("PKG0002", compiler_res.error()));
   }
@@ -512,7 +512,7 @@ std::expected<ProcessOutput, project::Error> FixRequest::Check(
   const auto& entry = inputs.packages.at(inputs.entry);
   const auto state_dir = std::string(".agni");
   if (!custom_cache) {
-    if (const auto ok = crux::TryRequireNoLinks(
+    if (const auto ok = Agni::TryRequireNoLinks(
             root, fs::path(state_dir) / "compiler", "cache directory");
         !ok) {
       return std::unexpected(project::Error("PKG0002", ok.error()));
@@ -581,7 +581,7 @@ std::expected<ProcessOutput, project::Error> FixRequest::Check(
   if (!priority_flag.empty()) {
     cmd.push_back("--priority=" + priority_flag);
   }
-  auto res = crux::TryCaptureProcess(cmd, SIZE_MAX, false, 0, nullptr, nullptr,
+  auto res = Agni::TryCaptureProcess(cmd, SIZE_MAX, false, 0, nullptr, nullptr,
                                      &diag_environment);
   if (!res) {
     return std::unexpected(project::Error("PKG0002", res.error()));
@@ -595,11 +595,11 @@ std::expected<int, project::Error> FixRequest::RunMigration(
   const bool dry_run = !options.apply_flag;
   const auto& diagnostics_json_path = options.diagnostics_json_path;
   if (migrate_target.empty() ||
-      !crux::diagnostic_rules::is_valid_migration_target(migrate_target)) {
+      !Agni::diagnostic_rules::is_valid_migration_target(migrate_target)) {
     return std::unexpected(project::Error(
         "PKG0001", "unknown migration id '" + migrate_target +
                        "'; valid ids: " +
-                       crux::diagnostic_rules::valid_migration_targets_list()));
+                       Agni::diagnostic_rules::valid_migration_targets_list()));
   }
   Agni::Protocol::Json parsed;
   std::error_code ec;
@@ -610,8 +610,8 @@ std::expected<int, project::Error> FixRequest::RunMigration(
           project::Error("PKG0002", "cannot resolve diagnostics json path"));
     }
     const auto abs_diag = abs_diag_res.lexically_normal();
-    const auto read = crux::ReadBounded(abs_diag, crux::source_size_limit());
-    if (read.status != crux::BoundedRead::kOk) {
+    const auto read = Agni::ReadBounded(abs_diag, Agni::source_size_limit());
+    if (read.status != Agni::BoundedRead::kOk) {
       return std::unexpected(project::Error(
           "PKG0002", "cannot read diagnostics json: " + abs_diag.string()));
     }
@@ -674,13 +674,13 @@ std::expected<int, project::Error> FixRequest::RunMigration(
 
   for (auto& [file_path, edits] : plan.by_file) {
     const auto& rel_str = plan.rel_names[file_path];
-    const auto read = crux::ReadBounded(file_path, crux::source_size_limit());
-    if (read.status != crux::BoundedRead::kOk) {
+    const auto read = Agni::ReadBounded(file_path, Agni::source_size_limit());
+    if (read.status != Agni::BoundedRead::kOk) {
       return std::unexpected(project::Error(
           "PKG0002", "cannot read fix target source: " + rel_str));
     }
     const std::string& text = read.text;
-    const std::string file_sha = crux::sha256_hex(text);
+    const std::string file_sha = Agni::sha256_hex(text);
 
     for (const auto& e : edits) {
       if (e.original_sha256.empty() || e.original_sha256 != file_sha) {
@@ -732,7 +732,7 @@ std::expected<int, project::Error> FixRequest::RunMigration(
   if (!dry_run) {
     for (const auto& pf : planned_files) {
       if (const auto ok =
-              crux::TryReplaceFileContents(pf.file_path, pf.updated);
+              Agni::TryReplaceFileContents(pf.file_path, pf.updated);
           !ok) {
         return std::unexpected(project::Error("PKG0002", ok.error()));
       }
@@ -784,7 +784,7 @@ std::expected<int, project::Error> FixRequest::RunMigration(
   if (!report.json) {
     report.compiler.reset();
     if (!report.quiet) {
-      const auto p = crux::ansi_palette(report.color);
+      const auto p = Agni::ansi_palette(report.color);
       if (dry_run) {
         std::cerr << p.cyan_bold << "Dry run (--migrate " << migrate_target
                   << "):" << p.reset << " would apply " << total_edits
@@ -834,7 +834,7 @@ std::expected<int, project::Error> FixRequest::RunFix(
   const auto excluded_roots = DependencyRoots(graph, norm_root);
   std::map<fs::path, std::vector<FixEdit>> by_file;
   auto collect_from_check =
-      [&](const crux::ProcessOutput& checked) -> std::expected<bool, project::Error> {
+      [&](const Agni::ProcessOutput& checked) -> std::expected<bool, project::Error> {
     report.compiler = checked;
     const auto parsed_outcome = Agni::Protocol::TryParseJson(checked.out);
     if (!parsed_outcome.m_Value) {
@@ -855,12 +855,12 @@ std::expected<int, project::Error> FixRequest::RunFix(
                       const auto* code = d.StringAt("code");
                       return severity && code &&
                              (*severity != "error" ||
-                              !crux::lint_rule_name(*code).empty());
+                              !Agni::lint_rule_name(*code).empty());
                     });
     if (!status || (*status != "success" && !only_lints) || !diagnostics ||
         !diagnostics->IsArray()) {
       if (!report.json && diagnostics && diagnostics->IsArray()) {
-        const auto p = crux::ansi_palette(report.color);
+        const auto p = Agni::ansi_palette(report.color);
         for (const auto& diag : diagnostics->Items()) {
           const auto* sev = diag.StringAt("severity");
           if (!sev || *sev != "error") {
@@ -981,17 +981,17 @@ std::expected<int, project::Error> FixRequest::RunFix(
   std::map<fs::path, std::string> replacements;
   std::size_t total_fixes = 0;
   std::size_t modified_files = 0;
-  const auto p = crux::ansi_palette(report.color);
+  const auto p = Agni::ansi_palette(report.color);
   for (auto& [file_path, edits] : by_file) {
     const auto rel_str =
         file_path.lexically_relative(norm_root).generic_string();
-    const auto read = crux::ReadBounded(file_path, crux::source_size_limit());
-    if (read.status != crux::BoundedRead::kOk) {
+    const auto read = Agni::ReadBounded(file_path, Agni::source_size_limit());
+    if (read.status != Agni::BoundedRead::kOk) {
       return std::unexpected(project::Error(
           "PKG0002", "cannot read fix target source: " + rel_str));
     }
     const std::string& text = read.text;
-    const std::string file_sha = crux::sha256_hex(text);
+    const std::string file_sha = Agni::sha256_hex(text);
     std::sort(edits.begin(), edits.end(),
               [](const FixEdit& a, const FixEdit& b) {
                 return std::tie(a.start, a.end, a.replacement, a.code) <
@@ -1039,7 +1039,7 @@ std::expected<int, project::Error> FixRequest::RunFix(
   }
 
   for (const auto& [file_path, updated] : replacements) {
-    if (const auto ok = crux::TryReplaceFileContents(file_path, updated); !ok) {
+    if (const auto ok = Agni::TryReplaceFileContents(file_path, updated); !ok) {
       return std::unexpected(project::Error("PKG0002", ok.error()));
     }
   }
@@ -1062,4 +1062,4 @@ std::expected<int, project::Error> FixRequest::RunFix(
   return 0;
 }
 
-}  // namespace crux::cli
+}  // namespace Agni::cli

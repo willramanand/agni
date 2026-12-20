@@ -8,7 +8,7 @@
 
 #include "base/digest.h"
 
-namespace crux {
+namespace Agni {
 class StatIndex;
 
 // Keyed digest of a build product (object or executable): keyed BLAKE3 of
@@ -31,6 +31,6 @@ std::optional<FileDigest> FileProductDigest(const Digest& secret,
 bool MatchesCachedProduct(const Digest& secret, StatIndex* stat_index,
                           const std::filesystem::path& path,
                           std::uint64_t limit, const FileDigest& expected);
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_PRODUCTS_H_

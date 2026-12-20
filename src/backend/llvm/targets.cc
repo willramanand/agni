@@ -9,7 +9,7 @@
 #include "backend/llvm/ownership.h"
 #include "support/tool_name.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // One LLVM target per architecture, each registered once per process (H7.0b:
@@ -90,4 +90,4 @@ void InitializeFuzzerCoverage() {
   });
 }
 
-}  // namespace crux
+}  // namespace Agni

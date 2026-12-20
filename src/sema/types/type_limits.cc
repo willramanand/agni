@@ -8,7 +8,7 @@
 #include "model/program.h"
 #include "model/type.h"
 
-namespace crux {
+namespace Agni {
 
 // Aliases make short source expand to large types, so resolved types are
 // bounded: structural depth and ResolveType recursion (lazy alias chains nest
@@ -34,4 +34,4 @@ std::string TypeNestingMessage() {
          " levels, including expanded type aliases";
 }
 
-}  // namespace crux
+}  // namespace Agni

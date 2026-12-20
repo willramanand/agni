@@ -9,7 +9,7 @@
 #include "source/source_file.h"
 #include "syntax/token.h"
 
-namespace crux {
+namespace Agni {
 
 // Decodes the char / byte literal starting at `at` (`'x'` or `b'x'`), reporting
 // E0008 / E0009; `at` moves past the closing quote. The lexer and the parser
@@ -40,6 +40,6 @@ uint32_t ScanCharLiteral(Source& source, size_t& at);
 std::string DecodeText(Source& source, const Token& token);
 std::string DecodeByteText(Source& source, const Token& token);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SYNTAX_LITERALS_H_

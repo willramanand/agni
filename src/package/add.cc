@@ -30,11 +30,11 @@
 #include "registry_source.hpp"
 #include "toml_include.hpp"
 
-namespace crux::project {
+namespace Agni::project {
 namespace fs = std::filesystem;
-}  // namespace crux::project
+}  // namespace Agni::project
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 namespace {
 
 std::string TomlBasicString(std::string_view text) {
@@ -419,9 +419,9 @@ std::expected<std::string, Error> UpdateManifestDependency(
 }
 
 }  // namespace
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
-namespace crux::project {
+namespace Agni::project {
 
 std::expected<void, Error> TryAddDependency(const fs::path& root,
                                             const std::string& alias,
@@ -901,4 +901,4 @@ std::expected<Graph, Error> TryUpdate(const fs::path& root,
 }
 
 
-}  // namespace crux::project
+}  // namespace Agni::project

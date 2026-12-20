@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <string>
 
-namespace crux {
+namespace Agni {
 struct Unit;
 bool can_import_name(const Unit& unit, const std::string& name);
 // The parser gives flat imports a declaration span, but a grouped import
@@ -19,4 +19,4 @@ struct ImportInsertion {
     }
 };
 ImportInsertion import_position(const std::string& text, size_t last_import_end);
-} // namespace crux
+} // namespace Agni

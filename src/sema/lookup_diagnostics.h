@@ -7,7 +7,7 @@
 #include "model/type.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Source;
 struct Program;
@@ -32,6 +32,6 @@ void FailLookup(Program& program, Unit& unit, const std::string& name,
                 Span span, MissingLookup lookup,
                 const std::string& written = {});
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_LOOKUP_DIAGNOSTICS_H_

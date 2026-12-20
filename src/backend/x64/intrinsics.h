@@ -3,7 +3,7 @@
 
 #include <string_view>
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 // Shared by the lowering check and the matching instruction encoder.
 inline bool IsSupportedOverflowIntrinsic(std::string_view sym) {
@@ -15,6 +15,6 @@ inline bool IsSupportedOverflowIntrinsic(std::string_view sym) {
          sym.starts_with("llvm.umul.with.overflow.i");
 }
 
-}  // namespace crux::x64
+}  // namespace Agni::x64
 
 #endif  // AGNI_SRC_BACKEND_X64_INTRINSICS_H_

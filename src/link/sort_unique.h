@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 namespace link_internal {
 inline void SortUniqueStrings(std::vector<std::string>& v) {
@@ -14,6 +14,6 @@ inline void SortUniqueStrings(std::vector<std::string>& v) {
 }
 }  // namespace link_internal
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_LINK_SORT_UNIQUE_H_

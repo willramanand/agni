@@ -15,7 +15,7 @@
 #include "sema/generics/structural_bounds.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 void TestReads() {
@@ -118,12 +118,12 @@ void TestBorrowedInstance() {
           "lost enum borrow");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestReads();
-    crux::TestDeclaration();
-    crux::TestBorrowedInstance();
+    Agni::TestReads();
+    Agni::TestDeclaration();
+    Agni::TestBorrowedInstance();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

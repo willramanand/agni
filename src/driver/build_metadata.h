@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 struct CacheState;
 struct CguArtifacts;
 struct FilePlan;
@@ -37,5 +37,5 @@ struct BuildMetadata {
   void AppendObjects(std::string& metadata,
                      std::optional<std::string>& build_record) const;
 };
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_BUILD_METADATA_H_

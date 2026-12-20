@@ -6,7 +6,7 @@
 
 #include "base/digest.h"
 
-namespace crux {
+namespace Agni {
 
 // L4.4 (D3.3, docs/architecture/l4-3-l4-4-l4-9-incremental.md): 4-part split
 // surface hash
@@ -51,6 +51,6 @@ SplitSurfaceHash compute_split_surface_hash(std::string_view decl_text,
                                             std::string_view borrow_text,
                                             std::string_view inline_text);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_SURFACE_HASH_H_

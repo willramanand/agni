@@ -11,7 +11,7 @@
 #include "base/digest.h"
 #include "model/surface_hash.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Module;
@@ -71,6 +71,6 @@ std::expected<std::vector<size_t>, std::string> deep_import_order(
 std::expected<std::string, std::string> imported_symbol_identities(
     const Program& program, size_t unit, bool reexported_only);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_INTERFACE_H_

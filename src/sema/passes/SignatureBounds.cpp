@@ -10,7 +10,7 @@
 #include "sema/passes/declaration_recovery.h"
 #include "source/source_file.h"
 
-namespace crux
+namespace Agni
 {
 
 void BeginSignatureBounds(Program& program)
@@ -78,4 +78,4 @@ auto ResolvePendingSignatureBounds(Program& program) -> SemaBailKind
     return SemaBailKind::kNone;
 }
 
-} // namespace crux
+} // namespace Agni

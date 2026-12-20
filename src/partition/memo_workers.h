@@ -7,7 +7,7 @@
 
 #include "model/type.h"
 
-namespace crux {
+namespace Agni {
 
 class Instantiator;
 struct Function;
@@ -36,6 +36,6 @@ struct MemoBodyJobs {
   void RunSerial(Partition& result, Instantiator& instantiator) const;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PARTITION_MEMO_WORKERS_H_

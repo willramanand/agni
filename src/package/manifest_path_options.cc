@@ -13,7 +13,7 @@
 #include "platform/environment.h"
 #include "toml_include.hpp"
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 namespace fs = std::filesystem;
 
 std::expected<fs::path, Error> ResolveRelativeManifestPath(
@@ -88,7 +88,7 @@ std::expected<fs::path, Error> ResolveEnvManifestPath(const std::string& text,
                                        "} sub-path must be relative, without "
                                        "'..'");
   }
-  const auto value = crux::TryEnvironmentValue(name.c_str());
+  const auto value = Agni::TryEnvironmentValue(name.c_str());
   if (!value) {
     return PackageError("PKG0002", where + " " + value.error());
   }
@@ -124,9 +124,9 @@ std::expected<fs::path, Error> ResolveEnvManifestPath(const std::string& text,
   return path;
 }
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 namespace {
 
 std::expected<fs::path, Error> ResolveBuildPath(
@@ -151,9 +151,9 @@ std::expected<fs::path, Error> ResolveBuildPath(
 }
 
 }  // namespace
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 std::expected<void, Error> ParseBuildTable(const toml::table& data,
                                            const fs::path& canonical_root,
@@ -195,4 +195,4 @@ std::expected<void, Error> ParseBuildTable(const toml::table& data,
   return {};
 }
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal

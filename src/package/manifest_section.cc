@@ -11,7 +11,7 @@
 #include "package/package_graph.h"
 #include "toml_include.hpp"
 
-namespace crux::project {
+namespace Agni::project {
 namespace fs = std::filesystem;
 std::expected<std::shared_ptr<const ProjectInputs>, Error> ReadProjectInputs(
     const toml::table& data, const fs::path& root, const fs::path& workspace,
@@ -36,4 +36,4 @@ std::expected<std::shared_ptr<const ProjectInputs>, Error> ReadProjectInputs(
   }
   return kProjectSection.parse(*table, root, rules);
 }
-}  // namespace crux::project
+}  // namespace Agni::project

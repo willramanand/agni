@@ -9,7 +9,7 @@
 #include "sema/body/instance_request.h"
 #include "sema/body/result.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 
@@ -34,6 +34,6 @@ BodyMergeStats MergeBodyResults(
         on_unique_instance = {},
     const std::function<void(const BodyResult&)>& on_unit_effects = {});
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_MERGE_H_

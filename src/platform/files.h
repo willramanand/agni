@@ -10,7 +10,7 @@
 #include <string>
 #include <string_view>
 
-namespace crux {
+namespace Agni {
 
 struct BoundedRead {
   enum Status {
@@ -92,6 +92,6 @@ bool RemoveTreeOrWarn(const std::filesystem::path& path);
     const std::filesystem::path& base, const std::filesystem::path& relative,
     std::string_view what);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PLATFORM_FILES_H_

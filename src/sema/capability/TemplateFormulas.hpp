@@ -9,13 +9,13 @@
 #include <variant>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 struct Structure;
 struct Enumeration;
 struct TypeTraits;
-} // namespace crux
+} // namespace Agni
 
-namespace crux::capability_detail {
+namespace Agni::capability_detail {
 
 struct PropNode {
     std::vector<size_t> inputs, readers;
@@ -75,4 +75,4 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
                              const std::unordered_map<const TypeTraits*, size_t>& writers,
                              const std::shared_ptr<CapFormulaGraph>& graph, bool strict_promises);
 
-} // namespace crux::capability_detail
+} // namespace Agni::capability_detail

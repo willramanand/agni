@@ -14,7 +14,7 @@
 #include "backend/llvm/optimization.h"
 #include "native_tools.hpp"
 
-namespace crux {
+namespace Agni {
 
 namespace llvm_internal {
 namespace {
@@ -197,4 +197,4 @@ PassOptionsLease::~PassOptionsLease() {
 
 void EvictTargetMachinePool() { llvm_internal::Pool().Evict(); }
 
-}  // namespace crux
+}  // namespace Agni

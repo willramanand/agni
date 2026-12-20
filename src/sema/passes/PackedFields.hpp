@@ -1,6 +1,6 @@
 #pragma once
 
-namespace crux
+namespace Agni
 {
 
 struct Unit;
@@ -10,4 +10,4 @@ class DeclarationRecovery;
 // would need a reference to an under-aligned place).
 void CheckPackedFields(Unit& unit, DeclarationRecovery& recovery);
 
-} // namespace crux
+} // namespace Agni

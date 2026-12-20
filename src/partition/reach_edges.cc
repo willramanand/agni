@@ -15,7 +15,7 @@
 #include "partition/reachability.h"
 #include "typed_walk.hpp"
 
-namespace crux {
+namespace Agni {
 
 using reach_internal::CollectConcreteNominalsImpl;
 using reach_internal::ForEachDynConformanceMethod;
@@ -122,4 +122,4 @@ std::span<const ReachabilityReplay::Call> ReachabilityReplay::FunctionCalls(
   return {};
 }
 
-}  // namespace crux
+}  // namespace Agni

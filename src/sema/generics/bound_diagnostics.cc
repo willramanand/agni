@@ -24,7 +24,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // D555: a StringView may view borrowed bytes (`utf8::view`), so it is a
@@ -296,4 +296,4 @@ std::string MissingBoundHint(const Program& program, const Type& argument,
   return hint;
 }
 
-}  // namespace crux
+}  // namespace Agni

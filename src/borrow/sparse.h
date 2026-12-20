@@ -23,7 +23,7 @@
 
 #include "borrow/undo.h"
 
-namespace crux::borrow_sparse {
+namespace Agni::borrow_sparse {
 
 // The writes Dense's mutators made during the current block's transfer (null:
 // no static-defs hook): (symbol, -1) = a def, (symbol, -3) = a death.
@@ -627,6 +627,6 @@ class Regions {
       holder_edges_;  // sp6g2b
 };
 
-}  // namespace crux::borrow_sparse
+}  // namespace Agni::borrow_sparse
 
 #endif  // AGNI_SRC_BORROW_SPARSE_H_

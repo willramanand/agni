@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::async_internal {
+namespace Agni::async_internal {
 
 bool expression_awaits(const Expr& e);
 bool statement_awaits(const Stmt& st);
@@ -113,4 +113,4 @@ class Transform {
     void run(OriginCounters counters);
 };
 
-}  // namespace crux::async_internal
+}  // namespace Agni::async_internal

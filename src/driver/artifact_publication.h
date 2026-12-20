@@ -7,7 +7,7 @@
 
 #include "base/digest.h"
 
-namespace crux {
+namespace Agni {
 struct CacheState;
 struct CguArtifacts;
 struct Partition;
@@ -27,5 +27,5 @@ void PublishBuiltObjects(const Program& program, const Partition& cgus,
 [[nodiscard]] std::expected<void, std::string> PublishObjectManifest(
     const Partition& cgus, const CacheState& cache_state,
     const CguArtifacts& artifacts, const Digest& executable);
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_ARTIFACT_PUBLICATION_H_

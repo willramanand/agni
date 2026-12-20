@@ -10,7 +10,7 @@
 
 #include "language/lang_items.h"
 
-namespace crux::annotations {
+namespace Agni::annotations {
 namespace {
 
 constexpr std::array<std::string_view, 8> kNamespaces = {
@@ -613,4 +613,4 @@ bool ParseLeadingDeprecation(std::string_view source_text, size_t start,
   }
 }
 
-}  // namespace crux::annotations
+}  // namespace Agni::annotations

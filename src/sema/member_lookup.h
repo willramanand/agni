@@ -8,7 +8,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 struct Constant;
 
 struct Interface;
@@ -39,6 +39,6 @@ const Constant* LookupConstantOrAbort(const Module& module,
 const Interface* ReferenceInterface(Program& program, Unit& unit,
                                     const Type& written, Span span);
 const Interface* InterfaceOf(const Program& program, const Type& referent);
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_MEMBER_LOOKUP_H_

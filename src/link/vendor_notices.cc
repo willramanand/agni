@@ -11,7 +11,7 @@
 
 #include "platform/vendor_catalog.h"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 fs::path ThirdPartyNoticesPath(const fs::path& output) {
@@ -83,4 +83,4 @@ bool WriteThirdPartyNotices(const fs::path& output,
   return true;
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -18,7 +18,7 @@
 #include "cache/record_fields.h"
 #include "platform/files.h"
 
-namespace crux {
+namespace Agni {
 
 namespace fs = std::filesystem;
 
@@ -328,4 +328,4 @@ std::optional<std::vector<CopyRecord>> ReadCopies(const Digest& secret,
   return ParseCopies(secret, read.text, max_bytes);
 }
 
-}  // namespace crux
+}  // namespace Agni

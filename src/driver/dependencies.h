@@ -10,7 +10,7 @@
 #include "cache/input_manifest.h"
 #include "source/input_probe.h"
 
-namespace crux {
+namespace Agni {
 struct FileRequest;
 struct Program;
 
@@ -27,5 +27,5 @@ std::vector<std::string> CollectDependencies(
 [[nodiscard]] std::expected<void, std::string> WriteDepfile(
     const FileRequest& request, std::string_view target,
     const std::vector<std::string>& deps);
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_DEPENDENCIES_H_

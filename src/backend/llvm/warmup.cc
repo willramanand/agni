@@ -13,7 +13,7 @@
 #include "backend/llvm/targets.h"
 #include "support/tool_name.h"
 
-namespace crux {
+namespace Agni {
 
 void WarmLlvmParallelEmit(const EmitOptions& options, LlvmPoolPolicy pool) {
   if (options.triple.find("windows") != std::string::npos) {
@@ -105,4 +105,4 @@ void WarmLlvmParallelEmit(const EmitOptions& options, LlvmPoolPolicy pool) {
   });
 }
 
-}  // namespace crux
+}  // namespace Agni

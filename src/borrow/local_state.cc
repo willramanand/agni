@@ -25,7 +25,7 @@
 #include "source/span.h"
 #include "syntax/identifier.h"
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 bool BorrowChecker::match_arm_possible(const Expr& e, const MatchArm& arm,
                                        const Value& value,
@@ -290,4 +290,4 @@ void BorrowChecker::retain(State& state, const Value& value) {
   }
 }
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal

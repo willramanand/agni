@@ -4,7 +4,7 @@
 #include <string>
 #include <string_view>
 
-namespace crux {
+namespace Agni {
 
 // Copy available native CPU settings while the LLVM messages are owned.
 // Leave a missing field unchanged for the driver's target-specific fallback.
@@ -21,6 +21,6 @@ bool InitializeLlvmTarget(std::string_view triple);
 // process; main thread, before the pool.
 void InitializeFuzzerCoverage();
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BACKEND_LLVM_TARGETS_H_

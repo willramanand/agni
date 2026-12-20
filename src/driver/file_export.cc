@@ -2,7 +2,7 @@
 
 #include <expected>
 
-namespace crux {
+namespace Agni {
 std::expected<bool, const char*> FileExport::Validate(
     bool standalone_check) const {
   if (selector.empty() && output.empty()) return false;
@@ -11,4 +11,4 @@ std::expected<bool, const char*> FileExport::Validate(
   }
   return true;
 }
-}  // namespace crux
+}  // namespace Agni

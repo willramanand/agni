@@ -8,7 +8,7 @@
 #include <string_view>
 #include <utility>
 
-namespace crux {
+namespace Agni {
 namespace daemon_internal {
 
 void append_u8(std::string& out, uint8_t v) {
@@ -295,4 +295,4 @@ bool decode_compile_resp(std::string_view payload, DaemonCompileResp& out) {
     return true;
 }
 
-} // namespace crux
+} // namespace Agni

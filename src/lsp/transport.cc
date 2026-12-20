@@ -23,7 +23,7 @@
 #include "protocol/Json.hpp"
 #include "support/tool_name.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 using Agni::Protocol::Json;
 namespace {
 size_t ReadInput(char* buffer, size_t size) {
@@ -158,4 +158,4 @@ void Log(const std::string& message) {
                cli.data(), message.c_str());
   std::fflush(stderr);
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

@@ -19,7 +19,7 @@
 #include <windows.h>
 #endif
 
-namespace crux::daemon_internal {
+namespace Agni::daemon_internal {
 
 std::string current_user_identity();
 
@@ -76,4 +76,4 @@ int connect_posix_socket(const std::string& sock_path, uint32_t timeout_ms, bool
 bool send_rpc(const std::string& endpoint_addr, const std::string& encoded_req,
               DaemonFrame& resp_out, uint32_t connect_timeout_ms, bool& not_found_out);
 
-} // namespace crux::daemon_internal
+} // namespace Agni::daemon_internal

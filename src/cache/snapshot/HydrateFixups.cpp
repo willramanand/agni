@@ -19,7 +19,7 @@
 #include "model/type_name.h"
 #include "model/unit.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 bool ApplyUnitFixups(HydrateContext& ctx, StdSnapshotHydration& hydration) {
   Program& program = ctx.program;
@@ -396,4 +396,4 @@ bool HydrateNominalTables(HydrateContext& ctx,
   return true;
 }
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal

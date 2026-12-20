@@ -6,7 +6,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Field;
 struct Module;
@@ -21,6 +21,6 @@ void RequireVisibleMember(const Program& program, const Unit& from,
                           const Module& target, std::string_view member,
                           const std::string& shown, Span span);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_VISIBILITY_H_

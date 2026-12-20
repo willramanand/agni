@@ -23,7 +23,7 @@
 #include "syntax/parser_internal.h"
 #include "syntax/token.h"
 
-namespace crux::syntax_internal {
+namespace Agni::syntax_internal {
 
 int Parser::Precedence(const std::string& op) {
   if (op == "??") {
@@ -553,4 +553,4 @@ S Parser::ParseExpressionBody(Function& f, bool closure) {
   return b;
 }
 
-}  // namespace crux::syntax_internal
+}  // namespace Agni::syntax_internal

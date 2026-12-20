@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_LOWERING_API_ERROR_TRACES_H_
 #define AGNI_SRC_LOWERING_API_ERROR_TRACES_H_
 
-namespace crux::lowering {
+namespace Agni::lowering {
 
 // Workers in one emission batch read the same setting. The caller keeps
 // this scope active until the batch has joined.
@@ -18,6 +18,6 @@ class ErrorTraceScope {
   bool previous_;
 };
 
-}  // namespace crux::lowering
+}  // namespace Agni::lowering
 
 #endif  // AGNI_SRC_LOWERING_API_ERROR_TRACES_H_

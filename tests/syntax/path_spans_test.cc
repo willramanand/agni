@@ -9,8 +9,8 @@ void CheckPathSpans() {
   const std::string text =
       "\xef\xbb\xbf// module ignored;\r\nmodule /* ignored */ "
       "caf\xc3\xa9::api.io;";
-  const auto path = crux::ModuleDeclarationPath(text);
-  const auto word = [&](crux::Span span) {
+  const auto path = Agni::ModuleDeclarationPath(text);
+  const auto word = [&](Agni::Span span) {
     return text.substr(span.start, span.end - span.start);
   };
   if (path.size() != 3 || path[0].start != text.find("caf") ||
@@ -18,25 +18,25 @@ void CheckPathSpans() {
       word(path[2]) != "io") {
     throw std::runtime_error("module path lost byte offsets or separators");
   }
-  if (!crux::ModuleDeclarationPath("fn f() {} module later;").empty() ||
-      !crux::ModuleDeclarationPath("/* unfinished module later;").empty()) {
+  if (!Agni::ModuleDeclarationPath("fn f() {} module later;").empty() ||
+      !Agni::ModuleDeclarationPath("/* unfinished module later;").empty()) {
     throw std::runtime_error("a later identifier cannot introduce a module");
   }
   const std::string imports =
       "\"import hidden\" /* import ignored */ import .local::file;";
   const auto selected =
-      crux::KeywordPath(imports, {0, imports.size()}, "import");
+      Agni::KeywordPath(imports, {0, imports.size()}, "import");
   if (selected.size() != 2 || selected[0].start != imports.find("local") ||
       selected[1].end != imports.find(';') ||
-      crux::IdentifierSpan(imports, {0, imports.size()}, "hidden").end != 0) {
+      Agni::IdentifierSpan(imports, {0, imports.size()}, "hidden").end != 0) {
     throw std::runtime_error("keyword path included trivia or a literal");
   }
   const std::string member = "receiver /* c */ .\tfield : ";
-  const auto after = crux::MemberAfter(member, member.find(' '));
-  const auto before = crux::IdentifierBefore(member, member.size(), ':');
+  const auto after = Agni::MemberAfter(member, member.find(' '));
+  const auto before = Agni::IdentifierBefore(member, member.size(), ':');
   if (after.start != member.find("field") || before.start != after.start ||
       before.end != after.end || after.end != after.start + 5 ||
-      crux::IdentifierBefore(member, member.size(), '<').end != 0) {
+      Agni::IdentifierBefore(member, member.size(), '<').end != 0) {
     throw std::runtime_error("member boundaries changed");
   }
 }

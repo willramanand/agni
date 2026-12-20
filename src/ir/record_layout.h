@@ -16,14 +16,14 @@
 
 #include "model/storage_layout.h"
 
-namespace crux {
+namespace Agni {
 struct BuiltinAnnotation;
 struct Structure;
 struct Field;
 struct TargetDescription;
-}  // namespace crux
+}  // namespace Agni
 
-namespace crux::layout {
+namespace Agni::layout {
 
 // Round a bounded layout offset up to the next multiple of a nonzero alignment.
 std::uint64_t AlignUp(std::uint64_t value, std::uint64_t align);
@@ -88,6 +88,6 @@ RecordPlaces CStructPlaces(const Structure& record,
                            const std::vector<StorageLayout>& fields,
                            const TargetDescription& target);
 
-}  // namespace crux::layout
+}  // namespace Agni::layout
 
 #endif  // AGNI_SRC_IR_RECORD_LAYOUT_H_

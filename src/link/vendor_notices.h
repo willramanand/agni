@@ -7,7 +7,7 @@
 
 #include "platform/vendor_catalog.h"
 
-namespace crux {
+namespace Agni {
 
 // D-C34: `<output file name>.THIRD_PARTY_NOTICES.txt` beside `output` (one per
 // output, so two programs in one directory never overwrite each other's
@@ -30,6 +30,6 @@ bool WriteThirdPartyNotices(const std::filesystem::path& output,
                             const std::filesystem::path& vendor_root,
                             std::string& error);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_LINK_VENDOR_NOTICES_H_

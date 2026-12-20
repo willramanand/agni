@@ -20,7 +20,7 @@
 #include "source/input_probe.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 std::vector<InputProbe> UniqueInputProbes(const Program& program) {
   std::vector<InputProbe> probes;
   std::set<
@@ -92,4 +92,4 @@ std::expected<void, std::string> WriteDepfile(
   return TryWriteWholeFile(file_request.emit_deps_path,
                            format_depfile(dep_target, deps));
 }
-}  // namespace crux
+}  // namespace Agni

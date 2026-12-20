@@ -7,7 +7,7 @@
 #include "model/type.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Function;
 struct Source;
@@ -24,6 +24,6 @@ bool FillClosureContext(Source& source, const Function* enclosing,
                         Function& closure, const ClosureContext& context,
                         Span literal_span);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_CLOSURE_CONTEXT_H_

@@ -25,7 +25,7 @@
 #include "lowering/api/options.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 
 class LlvmSink final : public lowering::Sink {
  public:
@@ -302,6 +302,6 @@ class LlvmSink final : public lowering::Sink {
   std::string name_buffer_;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BACKEND_LLVM_LLVM_SINK_H_

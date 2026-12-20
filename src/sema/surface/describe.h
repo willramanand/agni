@@ -5,7 +5,7 @@
 #include <expected>
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 
@@ -20,6 +20,6 @@ struct SplitInterfaceText {
 std::expected<SplitInterfaceText, std::string> DescribeInterface(
     const Program& program, size_t unit);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_SURFACE_DESCRIBE_H_

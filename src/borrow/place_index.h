@@ -23,7 +23,7 @@
 #include "borrow/undo.h"
 #include "borrow/work.h"
 
-namespace crux::borrow_place {
+namespace Agni::borrow_place {
 
 using Charge = void (*)(uint64_t);
 
@@ -72,7 +72,7 @@ class SetPool {
   uint64_t size(Id id) const { return nodes[id].size; }
   Id leaf(int key, std::vector<Item> bucket) {
     if (key < 0) {
-      crux::borrow_internal::fatal_borrow_error(
+      Agni::borrow_internal::fatal_borrow_error(
           "internal error: negative key in an interned borrow set");
     }
     Node candidate;
@@ -256,7 +256,7 @@ class SetPool {
   }
   Id intern(Node candidate) {
     if (nodes.size() >= UINT32_MAX) {
-      crux::borrow_internal::fatal_borrow_error(
+      Agni::borrow_internal::fatal_borrow_error(
           "internal error: interned borrow set ids exhausted");
     }
     nodes.push_back(std::move(candidate));
@@ -467,6 +467,6 @@ class PlaceIndex {
   std::unordered_map<Edge, uint32_t, EdgeHash> edges;
 };
 
-}  // namespace crux::borrow_place
+}  // namespace Agni::borrow_place
 
 #endif  // AGNI_SRC_BORROW_PLACE_INDEX_H_

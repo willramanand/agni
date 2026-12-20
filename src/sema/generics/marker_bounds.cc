@@ -26,7 +26,7 @@
 #include "source/span.h"
 #include "syntax/identifier.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 
@@ -456,4 +456,4 @@ void RejectMarkerBound(const Program& program, Source& source,
   RecordThreadStop(source, std::move(diagnostic));
 }
 
-}  // namespace crux
+}  // namespace Agni

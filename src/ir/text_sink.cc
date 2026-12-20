@@ -10,7 +10,7 @@
 #include "ir/builder.h"
 #include "model/function.h"
 
-namespace crux::lowering {
+namespace Agni::lowering {
 namespace {
 // A parameter's type as the definition and every call print it: `T` or `T
 // attrs`.
@@ -626,4 +626,4 @@ void TextSink::ret(IrType type, Ref value) {
 }
 void TextSink::ret_void() { line("ret void"); }
 void TextSink::unreachable() { line("unreachable"); }
-}  // namespace crux::lowering
+}  // namespace Agni::lowering

@@ -15,7 +15,7 @@
 #include "sema/passes/units.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 bool Representable(const Program& program, const Type& t,
@@ -158,4 +158,4 @@ void CheckAnnotationDeclarations(Program& program, const PhaseUnits& units,
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -21,7 +21,7 @@
 #include <windows.h>
 #endif
 
-namespace crux::lsp {
+namespace Agni::lsp {
 namespace {
 int HexValue(char c) {
   if (c >= '0' && c <= '9') {
@@ -188,4 +188,4 @@ std::string PathUri(const fs::path& path) {
   }
   return encoded.starts_with('/') ? "file://" + encoded : "file:///" + encoded;
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

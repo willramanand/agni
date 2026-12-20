@@ -51,7 +51,7 @@
 #include "support/count/ParseCount.hpp"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 namespace {
 CrashEnvelope MakeCrashEnvelope(FileSession& session, IrFault fault) {
   const auto& file_request = session.file_request;
@@ -497,4 +497,4 @@ std::expected<void, SummaryStale> EmissionBatch::Run(
   crash_guard.reset();
   return {};
 }
-}  // namespace crux
+}  // namespace Agni

@@ -19,7 +19,7 @@
 #include "source/span.h"
 #include "syntax/identifier.h"
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 bool BorrowChecker::returned_below(int loan, int held) const {
   const auto& base = loans.at(static_cast<size_t>(held)).path;
@@ -622,4 +622,4 @@ void BorrowChecker::verify_split_return(const Value& value,
   }
 }
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal

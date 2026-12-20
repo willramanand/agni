@@ -5,7 +5,7 @@
 
 #include "model/type.h"
 
-namespace crux {
+namespace Agni {
 
 // H2.2a: the pointer methods that need a sized pointee (GEP element / size_of
 // divisor); a `void*` receiver is E0102 (D653), also after a generic instance
@@ -60,6 +60,6 @@ inline bool static_text_result(const Type& type) {
          (!type.error || static_text_result(*type.error));
 }
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_BORROW_TRAITS_H_

@@ -11,7 +11,7 @@
 #include "model/ast.h"
 #include "model/type.h"
 
-namespace crux::borrow_cfg {
+namespace Agni::borrow_cfg {
 // A generic body is checked once for every instance: a type parameter (not
 // `Copy`) or a generic struct / enum over one may need cleanup in some instance
 // (`Box<own Item>`), while `needs_cleanup` is false for it here. References
@@ -214,4 +214,4 @@ std::vector<uint32_t> forward_rank(const Forward& graph) {
   return rank;
 }
 
-}  // namespace crux::borrow_cfg
+}  // namespace Agni::borrow_cfg

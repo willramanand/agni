@@ -28,7 +28,7 @@
 #include <vector>
 #endif
 
-namespace crux {
+namespace Agni {
 namespace {
 // The active guard's envelope; read by the handlers only. Atomic (lock-free, so
 // a signal handler may load it) so a handler never sees a torn or reordered
@@ -361,4 +361,4 @@ void RaiseCrashForTest() {
 #endif
 }
 void AbortForTest() { std::abort(); }
-}  // namespace crux
+}  // namespace Agni

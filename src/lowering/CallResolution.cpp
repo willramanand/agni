@@ -14,7 +14,7 @@
 #include "partition/partition.h"
 #include "source/source_file.h"
 
-namespace crux::lowering
+namespace Agni::lowering
 {
 namespace
 {
@@ -292,4 +292,4 @@ auto Backend::Linkage(const Function& f) const -> std::string
     }
     return !cgu.whole_program && CguVisible(partition, f, cgu.buckets) ? "hidden" : "internal";
 }
-} // namespace crux::lowering
+} // namespace Agni::lowering

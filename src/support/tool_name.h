@@ -3,10 +3,10 @@
 
 #include <string_view>
 
-namespace crux {
+namespace Agni {
 
 inline constexpr std::string_view tool_name = "agni";
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SUPPORT_TOOL_NAME_H_

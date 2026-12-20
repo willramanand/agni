@@ -18,7 +18,7 @@
 #include "model/type.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 
@@ -864,4 +864,4 @@ bool ParsedModulesEquivalent(const Module& a, const Module& b,
   return checker.EqModule(a, b);
 }
 
-}  // namespace crux
+}  // namespace Agni

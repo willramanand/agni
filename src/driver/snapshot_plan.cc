@@ -57,7 +57,7 @@
 #include "target.hpp"
 #include "transform/async_transform.h"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 namespace {
 bool PackageSnapshotEnabled() {
@@ -578,4 +578,4 @@ std::expected<void, std::string> SnapshotPlan::Load(
   }
   return {};
 }
-}  // namespace crux
+}  // namespace Agni

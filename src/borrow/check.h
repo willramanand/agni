@@ -9,7 +9,7 @@
 
 #include "base/origin_work.h"
 
-namespace crux {
+namespace Agni {
 
 struct PassReport;
 struct Program;
@@ -60,6 +60,6 @@ std::function<void(size_t, Function&)> instance_borrow_checker(
 // choice again.
 void set_borrow_engine_for_testing(std::optional<bool> dense);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BORROW_CHECK_H_

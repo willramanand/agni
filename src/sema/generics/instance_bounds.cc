@@ -26,7 +26,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 std::string InstanceBoundMessage(const Program& program, const Type& argument,
@@ -221,4 +221,4 @@ void CheckInstanceBounds(Program& program,
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

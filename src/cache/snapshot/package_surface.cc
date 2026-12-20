@@ -23,7 +23,7 @@
 #include "model/surface_hash.h"
 #include "model/unit.h"
 
-namespace crux {
+namespace Agni {
 
 using snapshot_internal::AstWriter;
 using snapshot_internal::BinWriter;
@@ -528,4 +528,4 @@ bool PackageHasReplaceBit(const Program& program, std::string_view package_id) {
   return false;
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -50,7 +50,7 @@
 #include "target.hpp"
 #include "transform/async_transform.h"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 namespace {
 bool Eligible(const FileRequest& file_request, const FilePlan& file_plan,
@@ -486,4 +486,4 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
 
   return warm;
 }
-}  // namespace crux
+}  // namespace Agni

@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::project {
+namespace Agni::project {
 namespace fs = std::filesystem;
 namespace {
 
@@ -323,7 +323,7 @@ std::expected<fs::path, Error> try_registry_checkout(const RegistryConfig& cfg,
                                         "): " + body_error_hint(*resp));
     }
 
-    const std::string got_sha = crux::sha256_hex(
+    const std::string got_sha = Agni::sha256_hex(
         std::string_view(reinterpret_cast<const char*>(resp->body.data()), resp->body.size()));
     if (got_sha != expected_archive_sha256) {
         return reg_error("PKG0007", "archive_sha256 mismatch for '" + pkg_name + "' " + version +
@@ -387,4 +387,4 @@ const RegistryOrigin* registry_origin(const fs::path& root) {
     return nullptr;
 }
 
-} // namespace crux::project
+} // namespace Agni::project

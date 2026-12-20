@@ -14,12 +14,12 @@
 #include "cli/symbolize_support.h"
 #include "support/tool_name.h"
 
-namespace crux::cli {
+namespace Agni::cli {
 int RunSymbolizeCommand(int argc, const char* const* argv) {
   // H1.6 (D85): `agni symbolize <exe> [<log>]` (log default stdin) ->
   // symbolized log.
   if (argc < 3 || argc > 4) {
-    std::cerr << "usage: " << crux::tool_name << " symbolize <exe> [<log>]\n";
+    std::cerr << "usage: " << Agni::tool_name << " symbolize <exe> [<log>]\n";
     return 2;
   }
   // H1.6b (D524): the log is bounded (file or stdin), read in chunks up to
@@ -34,7 +34,7 @@ int RunSymbolizeCommand(int argc, const char* const* argv) {
   if (argc == 4) {
     file.open(argv[3], std::ios::binary);
     if (!file) {
-      std::cerr << crux::tool_name << ": error: cannot read " << argv[3]
+      std::cerr << Agni::tool_name << ": error: cannot read " << argv[3]
                 << '\n';
       return 1;
     }
@@ -45,7 +45,7 @@ int RunSymbolizeCommand(int argc, const char* const* argv) {
     in.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
     log.append(chunk.data(), static_cast<std::size_t>(in.gcount()));
     if (log.size() > SymbolizeLimits::kLog) {
-      std::cerr << crux::tool_name << ": error: log over "
+      std::cerr << Agni::tool_name << ": error: log over "
                 << (SymbolizeLimits::kLog >> 20) << " MiB\n";
       return 1;
     }
@@ -54,8 +54,8 @@ int RunSymbolizeCommand(int argc, const char* const* argv) {
   std::cout << SymbolizeLog(std::filesystem::path(argv[2]), log, warning);
   std::cout.flush();
   if (!warning.empty()) {
-    std::cerr << crux::tool_name << ": warning: " << warning << '\n';
+    std::cerr << Agni::tool_name << ": warning: " << warning << '\n';
   }
   return 0;
 }
-}  // namespace crux::cli
+}  // namespace Agni::cli

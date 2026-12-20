@@ -23,7 +23,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 
@@ -146,4 +146,4 @@ void RecheckInstances(Program& program, const Partition& result,
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

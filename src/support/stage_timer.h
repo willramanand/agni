@@ -6,7 +6,7 @@
 #include <string>
 #include <utility>
 
-namespace crux {
+namespace Agni {
 
 using StageMap = std::map<std::string, double>;
 
@@ -38,6 +38,6 @@ class StageTimer {
   std::chrono::steady_clock::time_point start_;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SUPPORT_STAGE_TIMER_H_

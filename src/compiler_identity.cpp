@@ -16,7 +16,7 @@
 #include <unistd.h>
 #endif
 
-namespace crux {
+namespace Agni {
 #if defined(_WIN32) || defined(__linux__)
 namespace {
 constexpr std::string_view section_name(".cruxid\0", 8);
@@ -236,4 +236,4 @@ bool compiler_has_identity(const std::filesystem::path& path, std::string_view e
     return false;
 #endif
 }
-} // namespace crux
+} // namespace Agni

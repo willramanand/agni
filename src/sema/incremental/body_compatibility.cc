@@ -18,7 +18,7 @@
 #include "syntax/lexer.h"
 #include "syntax/token.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 bool StmtHasConstFor(const Stmt& st);
@@ -349,4 +349,4 @@ bool IsBodyOnlyCompatible(const Unit& old_unit, const Source& new_source,
                                  new_source, new_tokens, new_bodies);
 }
 
-}  // namespace crux
+}  // namespace Agni

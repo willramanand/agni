@@ -12,7 +12,7 @@
 #include <sstream>
 #include <system_error>
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 namespace {
 struct Rule {
@@ -659,4 +659,4 @@ std::expected<std::string, std::string> describe_lint_policy(const LintPolicy& p
     }
     return out.str();
 }
-} // namespace crux
+} // namespace Agni

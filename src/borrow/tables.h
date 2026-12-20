@@ -21,7 +21,7 @@
 #include "model/function.h"
 #include "model/type.h"
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 struct PermitEntry {
   uint64_t generation;
@@ -170,6 +170,6 @@ struct BorrowTablesSlot {
   BorrowTables& get() const noexcept { return *owned; }
 };
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal
 
 #endif  // AGNI_SRC_BORROW_TABLES_H_

@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::project {
+namespace Agni::project {
 namespace fs = std::filesystem;
 namespace {
 
@@ -51,7 +51,7 @@ std::expected<PublishSummary, Error> try_registry_publish(const fs::path& projec
     }
     std::ostringstream ss;
     ss << mf.rdbuf();
-    auto manifest_res = crux::TryParseToml(ss.str(), manifest_opt->string());
+    auto manifest_res = Agni::TryParseToml(ss.str(), manifest_opt->string());
     if (!manifest_res) {
         return reg_error("PKG0001", "invalid TOML in manifest: " + manifest_res.error().description);
     }
@@ -316,4 +316,4 @@ std::expected<void, Error> try_registry_owner_mutate(const RegistryConfig& cfg,
 }
 
 
-} // namespace crux::project
+} // namespace Agni::project

@@ -42,7 +42,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::project::registry_internal {
+namespace Agni::project::registry_internal {
 namespace fs = std::filesystem;
 namespace {
 
@@ -90,7 +90,7 @@ std::string trim_copy(std::string_view sv) {
 }
 
 std::string registry_dir_id(std::string_view canonical_url) {
-    return crux::sha256_hex(canonical_url).substr(0, 24);
+    return Agni::sha256_hex(canonical_url).substr(0, 24);
 }
 
 std::string json_text_view(const std::vector<uint8_t>& bytes) {
@@ -304,7 +304,7 @@ std::expected<void, Error> atomic_write_text(const fs::path& target, std::string
         }
 #endif
     }
-    if (auto published = crux::TryPublishFile(tmp, target); !published) {
+    if (auto published = Agni::TryPublishFile(tmp, target); !published) {
         fs::remove(tmp, ec);
         return reg_error("PKG0003", published.error());
     }
@@ -623,4 +623,4 @@ std::expected<void, Error> hydrate_config_json(RegistryConfig& cfg, bool offline
     return {};
 }
 
-} // namespace crux::project::registry_internal
+} // namespace Agni::project::registry_internal

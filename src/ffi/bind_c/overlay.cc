@@ -14,7 +14,7 @@
 #include "platform/files.h"
 #include "toml_include.hpp"
 
-namespace crux::bind_c {
+namespace Agni::bind_c {
 namespace {
 bool Identifier(std::string_view name) {
   if (name.empty() || name.size() > kOverlayMaxString ||
@@ -384,4 +384,4 @@ std::optional<Overlay> ReadOverlay(const std::filesystem::path& path,
   }
   return ParseOverlay(input.text, error);
 }
-}  // namespace crux::bind_c
+}  // namespace Agni::bind_c

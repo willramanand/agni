@@ -3,7 +3,7 @@
 
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 struct GenericParam;
 struct Source;
@@ -21,6 +21,6 @@ bool SatisfiesOwned(const Type& type, const GenericParam* declared);
 bool TryStructuralBound(Source& source, GenericParam& parameter,
                         const std::string& path, bool shadowed);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_GENERICS_STRUCTURAL_BOUNDS_H_

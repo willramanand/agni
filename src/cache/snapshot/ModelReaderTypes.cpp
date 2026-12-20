@@ -20,7 +20,7 @@
 #include "model/unit.h"
 #include "source/span.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 void AstReader::ReadTypeArg(TypeArgument& a) {
   ReadType(a.type, false);
@@ -351,4 +351,4 @@ std::pair<SnapFnRef, std::vector<Type>> AstReader::ReadInstanceCallRaw() {
   return out;
 }
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal

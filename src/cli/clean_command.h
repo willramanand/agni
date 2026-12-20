@@ -7,11 +7,11 @@
 
 #include "package/error.h"
 
-namespace crux::cli {
+namespace Agni::cli {
 struct ProjectReport;
 [[nodiscard]] std::expected<int, project::Error> RunCleanCommand(
     const std::filesystem::path& manifest, const std::string& cli_build_dir,
     const ProjectReport& report);
-}  // namespace crux::cli
+}  // namespace Agni::cli
 
 #endif  // AGNI_SRC_CLI_CLEAN_COMMAND_H_

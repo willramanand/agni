@@ -12,14 +12,14 @@
 #include "backend/llvm/llvm_api.h"
 
 namespace {
-using crux::LlvmApi;
-using crux::LlvmBuffer;
-using crux::LlvmModule;
+using Agni::LlvmApi;
+using Agni::LlvmBuffer;
+using Agni::LlvmModule;
 
 static_assert(!std::is_copy_constructible_v<LlvmModule>);
 static_assert(!std::is_move_constructible_v<LlvmBuffer>);
 static_assert(
-    !std::is_copy_assignable_v<crux::OwnedLlvm<char*, void (*)(char*)>>);
+    !std::is_copy_assignable_v<Agni::OwnedLlvm<char*, void (*)(char*)>>);
 
 struct Interrupted {};
 std::string events;
@@ -76,11 +76,11 @@ int main() {
     throw Interrupted{};
   } catch (const Interrupted&) {
   }
-  if (crux::TakeLlvmMessage(api, diagnostic) != diagnostic ||
-      crux::TakeLlvmMessage(api, nullptr) != "unknown LLVM error" ||
-      crux::TakeLlvmMessage(api, nullptr, "no diagnostic") != "no diagnostic" ||
-      !crux::TakeLlvmMessage(api, nullptr, "").empty() ||
-      crux::TakePassError(api, nullptr, "fallback") != diagnostic ||
+  if (Agni::TakeLlvmMessage(api, diagnostic) != diagnostic ||
+      Agni::TakeLlvmMessage(api, nullptr) != "unknown LLVM error" ||
+      Agni::TakeLlvmMessage(api, nullptr, "no diagnostic") != "no diagnostic" ||
+      !Agni::TakeLlvmMessage(api, nullptr, "").empty() ||
+      Agni::TakePassError(api, nullptr, "fallback") != diagnostic ||
       events != "CcCBbmcde") {
     std::cerr << "Unexpected LLVM ownership events " << events << '\n';
     return 1;

@@ -15,7 +15,7 @@
 
 namespace {
 namespace fs = std::filesystem;
-namespace project = crux::project;
+namespace project = Agni::project;
 
 void Check(bool ok, const char* message) {
   if (!ok) throw std::runtime_error(message);

@@ -17,7 +17,7 @@
 #include "source/span.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 bool HasLinkVendor(const std::vector<BuiltinAnnotation>& annotations) {
@@ -230,4 +230,4 @@ SemaBailKind CSymbolTable::CheckSignatures() const {
   return SemaBailKind::kNone;
 }
 
-}  // namespace crux
+}  // namespace Agni

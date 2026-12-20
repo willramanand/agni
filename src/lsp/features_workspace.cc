@@ -27,7 +27,7 @@
 #include "protocol/Json.hpp"
 #include "syntax/token.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 using Agni::Protocol::Json;
 namespace {
 std::string Lowered(std::string text) {
@@ -584,4 +584,4 @@ Json Server::WorkspaceSymbols(const Json& params) {
   }
   return result;
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

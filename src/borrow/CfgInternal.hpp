@@ -7,7 +7,7 @@
 #include "borrow/cfg.h"
 #include "model/ast.h"
 
-namespace crux::borrow_cfg {
+namespace Agni::borrow_cfg {
 
 // L5: the loop a `break` / `continue` jumps to: the innermost, or the labeled
 // one the checker resolved (`loop_depth` indexes the same per-body loop stack).
@@ -21,6 +21,6 @@ const Loop& target_loop(const std::vector<Loop>& loops, const Stmt& st) {
 // returns the per-symbol referent lists for backward CFG construction.
 std::vector<std::vector<int>> collect_referents(Stmt& body, Graph& graph);
 
-}  // namespace crux::borrow_cfg
+}  // namespace Agni::borrow_cfg
 
 #endif  // AGNI_SRC_BORROW_CFG_INTERNAL_H_

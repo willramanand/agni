@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 namespace {
 void record_rule_failure(Checker& checker, Source& source, diagnostic_rules::Rule rule, Span span,
@@ -949,4 +949,4 @@ void Checker::raw_view(E& e) {
     e->is_place = false;
 }
 
-}  // namespace crux
+}  // namespace Agni

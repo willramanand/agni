@@ -22,7 +22,7 @@
 #include "syntax/parser_internal.h"
 #include "syntax/token.h"
 
-namespace crux::syntax_internal {
+namespace Agni::syntax_internal {
 
 bool Parser::ForInPatternFollows() const {
   if (position_ >= tokens_.size()) {
@@ -1272,9 +1272,9 @@ S Parser::ParseStatement() {
   return st;
 }
 
-}  // namespace crux::syntax_internal
+}  // namespace Agni::syntax_internal
 
-namespace crux {
+namespace Agni {
 S InclusiveRangeStep(Stmt& loop, const std::function<E(Span)>& counter,
                      const std::function<E(Span)>& end, const std::string& flag,
                      Span head) {
@@ -1320,4 +1320,4 @@ S InclusiveRangeStep(Stmt& loop, const std::function<E(Span)>& counter,
   binding->span = head;
   return binding;
 }
-}  // namespace crux
+}  // namespace Agni

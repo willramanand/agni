@@ -5,7 +5,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Token {
   std::string text;
@@ -13,6 +13,6 @@ struct Token {
   enum Kind { kWord, kNumber, kFloatNumber, kSymbol, kEnd, kText, kChar } kind;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SYNTAX_TOKEN_H_

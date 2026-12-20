@@ -9,7 +9,7 @@
 #include "base/digest.h"
 #include "base/file_metadata.h"
 
-namespace crux {
+namespace Agni {
 
 // A discovered re-export route can outlive a load, including a load without a
 // snapshot. Preserve every bypassed source observation in walk order.
@@ -32,6 +32,6 @@ struct ModuleExportRoute {
   std::vector<ModuleExportHop> hops;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SOURCE_EXPORT_ROUTE_H_

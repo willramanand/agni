@@ -26,7 +26,7 @@
 #include "sema/imported_symbols.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 // R5c.1 (D-R5c.10): the built-in owners of sealed std methods. `View` owners
 // (`Slice`, `SliceMut`) take one element param `T`; scalar owners (ints,
@@ -479,4 +479,4 @@ void AdoptOwnerGenerics(const Program& program, Unit& unit, Function& f,
   SelfRewriter(owner, with, associated).Rewrite(f);
 }
 
-}  // namespace crux
+}  // namespace Agni

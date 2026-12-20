@@ -9,7 +9,7 @@
 
 #include "ffi/bind_c/manifest.h"
 
-namespace crux::bind_c {
+namespace Agni::bind_c {
 
 struct CImportRequestKeyInput {
   std::string target_triple;
@@ -51,6 +51,6 @@ std::optional<CImportCacheHit> ProbeCImportCache(
     std::string_view target_profile, std::string_view expected_module,
     const std::vector<std::filesystem::path>& roots);
 
-}  // namespace crux::bind_c
+}  // namespace Agni::bind_c
 
 #endif  // AGNI_SRC_FFI_BIND_C_C_IMPORT_CACHE_H_

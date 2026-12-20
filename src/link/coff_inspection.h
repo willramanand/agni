@@ -5,7 +5,7 @@
 #include <string_view>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 struct CoffSymbolSummary {
   std::vector<std::string>
@@ -29,6 +29,6 @@ bool InspectCoffObject(std::string_view bytes, CoffSymbolSummary& out);
 // Returns false on malformed input, import libraries, or unsupported members.
 bool InspectCoffArchive(std::string_view bytes, CoffSymbolSummary& out);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_LINK_COFF_INSPECTION_H_

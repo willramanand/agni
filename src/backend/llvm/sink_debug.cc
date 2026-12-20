@@ -16,7 +16,7 @@
 #include "lowering/api/options.h"
 #include "support/tool_name.h"
 
-namespace crux {
+namespace Agni {
 
 using lowering::Ref;
 
@@ -334,4 +334,4 @@ void LlvmSink::scope_close() {
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

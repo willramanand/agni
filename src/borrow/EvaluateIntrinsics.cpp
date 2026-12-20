@@ -14,7 +14,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 Value BorrowChecker::evaluate_cast_and_intrinsics(const Expr& e,
                                                   State& state) {
@@ -311,4 +311,4 @@ Value BorrowChecker::evaluate_cast_and_intrinsics(const Expr& e,
   return result;
 }
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal

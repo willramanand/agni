@@ -7,7 +7,7 @@
 #include "noop.hpp"
 #include "platform/files.h"
 
-namespace crux {
+namespace Agni {
 struct FileRequest;
 struct FileSession;
 enum class IrFault;
@@ -26,5 +26,5 @@ struct NoopProbe {
 int ReuseOutput(FileSession& session, const NoopRequest& request,
                 const NoopHit& hit);
 
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_NOOP_PROBE_H_

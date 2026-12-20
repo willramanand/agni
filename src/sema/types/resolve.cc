@@ -56,7 +56,7 @@
 #include "syntax/annotations.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 
 // Diagnostics show both spellings of an aliased type (top level only): `Bytes
 // (= u8[4])`.
@@ -821,4 +821,4 @@ Type ResolveType(Program& program, Unit& unit, const Type& type, Span span,
   return resolved;
 }
 
-}  // namespace crux
+}  // namespace Agni

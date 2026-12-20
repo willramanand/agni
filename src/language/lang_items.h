@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace crux {
+namespace Agni {
 
 // Only the registry names a lang item's defining declaration. The order of
 // these rows is also the order advertised by the annotation registry in
@@ -259,6 +259,6 @@ static_assert([] {
   return true;
 }());
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_LANGUAGE_LANG_ITEMS_H_

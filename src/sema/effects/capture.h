@@ -5,7 +5,7 @@
 
 #include "sema/effects/record.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct BodySummaries;
@@ -28,6 +28,6 @@ class EffectCaptureScope {
   bool entered_ = false;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_EFFECTS_CAPTURE_H_

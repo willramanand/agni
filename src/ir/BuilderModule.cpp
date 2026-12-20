@@ -11,7 +11,7 @@
 
 #include "ir/sink.h"
 
-namespace crux::lowering {
+namespace Agni::lowering {
 namespace {
 bool integer(IrType type) { return type->kind == IrTypeNode::Int; }
 bool floating(IrType type) {
@@ -391,4 +391,4 @@ const Callee& ModuleBuilder::intrinsic(const Callee& callee) {
   }
   return found->second;
 }
-}  // namespace crux::lowering
+}  // namespace Agni::lowering

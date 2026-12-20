@@ -29,7 +29,7 @@
 #include <system_error>
 #include <utility>
 
-namespace crux::project {
+namespace Agni::project {
 namespace fs = std::filesystem;
 namespace {
 
@@ -968,4 +968,4 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
     return out;
 }
 
-} // namespace crux::project
+} // namespace Agni::project

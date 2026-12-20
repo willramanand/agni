@@ -6,7 +6,7 @@
 #include <unordered_set>
 #include <utility>
 
-namespace crux::const_eval {
+namespace Agni::const_eval {
 namespace {
 
 using internal::is_std_meta_builtin;
@@ -283,4 +283,4 @@ refused_construct(const Function& f, const Resolve& resolve, const Program* prog
     return subset.found;
 }
 
-} // namespace crux::const_eval
+} // namespace Agni::const_eval

@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 // Parser recovery reports at most this many diagnostics per file, then stops
 // with E0002: a UX cutoff like clang's -ferror-limit, not a capacity bound.
@@ -53,6 +53,6 @@ size_t embed_dir_size_limit();
 constexpr size_t embed_dir_file_ceiling = 4096;
 size_t embed_dir_file_limit();
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SOURCE_SOURCE_LIMITS_H_

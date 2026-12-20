@@ -10,7 +10,7 @@
 
 #include "model/summary_stale.h"
 
-namespace crux {
+namespace Agni {
 struct Program;
 struct Source;
 
@@ -34,6 +34,6 @@ struct PanicGateOptions {
 // Allowlisted functions are not entered. A bad entry or allowlist is E0005.
 [[nodiscard]] std::expected<void, SummaryStale> CheckPanicReachability(
     Program& program, Source& report, const PanicGateOptions& options);
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DRIVER_PANIC_GATE_H_

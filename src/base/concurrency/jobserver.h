@@ -7,7 +7,7 @@
 #include <optional>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 // Kernel-reclaimable per-slot file-lock jobserver (`LockFileEx` on Windows,
 // `flock` on POSIX). Holding threads/processes acquire up to `wanted` exclusive
@@ -52,6 +52,6 @@ class JobserverSlot {
 
 Jobserver& DefaultJobserver();
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BASE_CONCURRENCY_JOBSERVER_H_

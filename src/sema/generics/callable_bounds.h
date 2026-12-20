@@ -5,7 +5,7 @@
 
 #include "model/type.h"
 
-namespace crux {
+namespace Agni {
 
 struct Function;
 struct GenericParam;
@@ -23,6 +23,6 @@ std::optional<FnConformance> ClosureFnConformance(Program& program,
 bool SatisfiesFnBound(Program& program, const GenericParam& p, const Type& sig,
                       const Type& argument, const GenericParam* own = nullptr);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_GENERICS_CALLABLE_BOUNDS_H_

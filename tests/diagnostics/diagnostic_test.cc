@@ -6,12 +6,12 @@
 
 #include "diagnostic_related.hpp"
 
-static_assert(std::is_aggregate_v<crux::Diagnostic>);
+static_assert(std::is_aggregate_v<Agni::Diagnostic>);
 
 bool CheckDiagnosticRecords() {
-  const crux::Location site{"unit.agni", {2, 5}, {1, 3}, {1, 6}};
-  crux::Diagnostic error{"E0100", "unknown name", site.bytes, site};
-  if (error.sequence != 0 || error.lint_level != crux::LintLevel::Warn ||
+  const Agni::Location site{"unit.agni", {2, 5}, {1, 3}, {1, 6}};
+  Agni::Diagnostic error{"E0100", "unknown name", site.bytes, site};
+  if (error.sequence != 0 || error.lint_level != Agni::LintLevel::Warn ||
       error.edit_range(site.bytes).start != 2) {
     return false;
   }
@@ -28,7 +28,7 @@ bool CheckDiagnosticRecords() {
   error.facts->origin.push_back({"use", site, "also here"});
   const auto messages = [&](bool structured) {
     std::vector<std::string> result;
-    crux::for_each_related(
+    Agni::for_each_related(
         error, structured,
         [&](const auto&, const auto& text) { result.push_back(text); });
     return result;

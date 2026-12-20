@@ -10,7 +10,7 @@
 #include "backend/llvm/llvm_sink.h"
 #include "ir/builder.h"
 
-namespace crux {
+namespace Agni {
 
 using lowering::IrType;
 using lowering::IrTypeNode;
@@ -159,4 +159,4 @@ void LlvmSink::ret(IrType, Ref returned) {
 void LlvmSink::ret_void() { api_.LLVMBuildRetVoid(resources_.builder); }
 void LlvmSink::unreachable() { api_.LLVMBuildUnreachable(resources_.builder); }
 
-}  // namespace crux
+}  // namespace Agni

@@ -43,7 +43,7 @@
 #include "progress.hpp"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 namespace {
 ReachabilityOptions ReachOptions(const FileRequest& file_request,
@@ -273,4 +273,4 @@ std::expected<Partition, ReachabilityError> PartitionInputs::Prepare(
 
   return cgus;
 }
-}  // namespace crux
+}  // namespace Agni

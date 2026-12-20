@@ -7,7 +7,7 @@
 #include <string>
 #include <string_view>
 
-namespace crux::daemon_internal {
+namespace Agni::daemon_internal {
 
 // --- Little-endian binary serialization helpers ---
 
@@ -99,4 +99,4 @@ bool valid_msg_type(uint32_t raw);
 bool ascii_iequals(std::string_view a, std::string_view b);
 bool ascii_istarts_with(std::string_view s, std::string_view prefix);
 
-} // namespace crux::daemon_internal
+} // namespace Agni::daemon_internal

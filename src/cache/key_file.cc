@@ -41,7 +41,7 @@
 #include <cerrno>
 #endif
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 namespace {
@@ -539,4 +539,4 @@ std::expected<Digest, std::string> LoadOrCreateCacheSecret() {
                          ": it keeps changing (concurrent writers?)");
 }
 
-}  // namespace crux
+}  // namespace Agni

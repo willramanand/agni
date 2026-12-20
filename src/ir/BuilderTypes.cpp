@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::lowering {
+namespace Agni::lowering {
 const char* text(Attribute attribute) {
   switch (attribute) {
     case Attribute::NoAlias:
@@ -780,4 +780,4 @@ uint64_t IrTypes::alloc_size(IrType type) const {
   type->cached_size = result;
   return result;
 }
-}  // namespace crux::lowering
+}  // namespace Agni::lowering

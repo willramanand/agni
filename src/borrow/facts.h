@@ -19,7 +19,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 // `move value` at `site`. `certain`: the move happens whenever `site` runs
 // (every move expression today; reserved for an engine that reports a
 // conditional consume).
@@ -116,6 +116,6 @@ inline void dedupe_borrow_facts(BorrowFacts& facts) {
         fact.live.end());
   }
 }
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BORROW_FACTS_H_

@@ -22,7 +22,7 @@
 #include <windows.h>
 #endif
 
-namespace crux::daemon_internal {
+namespace Agni::daemon_internal {
 
 inline constexpr size_t daemon_max_queued_compiles = 12;
 
@@ -81,4 +81,4 @@ class CompileWorker {
     std::thread worker_;
 };
 
-} // namespace crux::daemon_internal
+} // namespace Agni::daemon_internal

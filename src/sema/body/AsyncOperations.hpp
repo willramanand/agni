@@ -7,7 +7,7 @@
 #include "model/type.h"
 #include "source/span.h"
 
-namespace crux
+namespace Agni
 {
 
 struct Function;
@@ -25,4 +25,4 @@ auto InstantiateAsyncOperation(Program& program, Unit& unit, Source& source, con
 void RecordAssociatedOperation(Program& program, Unit& unit, Source* operationSource, const Function& fn,
                                const std::string& method, std::map<std::string, Type>& types);
 
-} // namespace crux
+} // namespace Agni

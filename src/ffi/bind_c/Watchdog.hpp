@@ -5,7 +5,7 @@
 #include <mutex>
 #include <thread>
 
-namespace crux::bind_c {
+namespace Agni::bind_c {
 
 // R6a.9e slice 3 (D794): libclang has no cancellation and some hostile headers
 // never finish parsing (tests/fuzz/bind_c/include_file_macro.h hangs clang
@@ -25,6 +25,6 @@ class Watchdog {
   bool done_ = false;
 };
 
-}  // namespace crux::bind_c
+}  // namespace Agni::bind_c
 
 #endif  // AGNI_SRC_FFI_BIND_C_WATCHDOG_HPP_

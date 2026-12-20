@@ -35,7 +35,7 @@
 #include "target.hpp"
 #include "verify_incremental.hpp"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 std::vector<std::string> BuildMetadata::FingerprintSources(
@@ -233,4 +233,4 @@ std::expected<std::vector<std::string>, std::string> BuildMetadata::Write(
 
   return source_fingerprints;
 }
-}  // namespace crux
+}  // namespace Agni

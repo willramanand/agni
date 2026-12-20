@@ -24,7 +24,7 @@
 #include "source/span.h"
 #include "syntax/selection.h"
 
-namespace crux::doc {
+namespace Agni::doc {
 namespace {
 
 // Declaration text from `start` to the first `stops` char outside brackets,
@@ -339,4 +339,4 @@ std::string DocJson(const Program& program, const SourcePlan* plan,
   return out.str();
 }
 
-}  // namespace crux::doc
+}  // namespace Agni::doc

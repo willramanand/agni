@@ -12,7 +12,7 @@
 #include "sema/passes/declaration_recovery.h"
 #include "source/source_file.h"
 
-namespace crux
+namespace Agni
 {
 
 void CheckRedundantMarkerOverrides(Unit& unit, DeclarationRecovery& recovery)
@@ -93,4 +93,4 @@ void CheckRedundantMarkerOverrides(Unit& unit, DeclarationRecovery& recovery)
     }
 }
 
-} // namespace crux
+} // namespace Agni

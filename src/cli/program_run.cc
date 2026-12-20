@@ -29,7 +29,7 @@
 #include "platform/subprocess.h"
 #include "support/tool_name.h"
 
-namespace crux::cli {
+namespace Agni::cli {
 namespace fs = std::filesystem;
 namespace {
 #ifdef _WIN32
@@ -78,7 +78,7 @@ std::expected<int, project::Error> ProgramRun::Execute(
     const auto phase_start = std::chrono::steady_clock::now();
     std::vector<std::string> run{destination.string()};
     run.insert(run.end(), arguments.begin(), arguments.end());
-    auto res = crux::TryCaptureProcess(run, kProgramOutputLimit, false, 0,
+    auto res = Agni::TryCaptureProcess(run, kProgramOutputLimit, false, 0,
                                        nullptr, nullptr, nullptr, nullptr,
                                        false, true);
     if (!res) {
@@ -94,7 +94,7 @@ std::expected<int, project::Error> ProgramRun::Execute(
       out.program->err = SymbolizeLog(destination, out.program->err, warning);
       if (!warning.empty()) {
         out.program->err +=
-            std::string(crux::tool_name) + ": warning: " + warning + "\n";
+            std::string(Agni::tool_name) + ": warning: " + warning + "\n";
       }
     }
     out.exit_code = out.program->exit_code;
@@ -107,7 +107,7 @@ std::expected<int, project::Error> ProgramRun::Execute(
     // last flag wins).
     const auto base = root / "target" / "fuzz" / fuzz_directory;
     const auto inside = fs::path("target") / "fuzz" / fuzz_directory;
-    if (const auto ok = crux::TryRequireNoLinks(root, inside, "fuzz directory");
+    if (const auto ok = Agni::TryRequireNoLinks(root, inside, "fuzz directory");
         !ok) {
       return std::unexpected(project::Error("PKG0002", ok.error()));
     }
@@ -124,12 +124,12 @@ std::expected<int, project::Error> ProgramRun::Execute(
           "PKG0002",
           "cannot create fuzz artifact directory: " + ec.message()));
     }
-    if (const auto ok = crux::TryRequireNoLinks(root, inside / "corpus",
+    if (const auto ok = Agni::TryRequireNoLinks(root, inside / "corpus",
                                                 "fuzz corpus directory");
         !ok) {
       return std::unexpected(project::Error("PKG0002", ok.error()));
     }
-    if (const auto ok = crux::TryRequireNoLinks(root, inside / "artifacts",
+    if (const auto ok = Agni::TryRequireNoLinks(root, inside / "artifacts",
                                                 "fuzz artifact directory");
         !ok) {
       return std::unexpected(project::Error("PKG0002", ok.error()));
@@ -143,7 +143,7 @@ std::expected<int, project::Error> ProgramRun::Execute(
     if (json) {
       // The envelope carries the output; keep its tail (the final crash
       // report).
-      auto res = crux::TryCaptureProcess(run, kProgramOutputLimit, true, 0,
+      auto res = Agni::TryCaptureProcess(run, kProgramOutputLimit, true, 0,
                                          nullptr, nullptr, nullptr, nullptr,
                                          false, true);
       if (!res) {
@@ -165,7 +165,7 @@ std::expected<int, project::Error> ProgramRun::Execute(
     std::cerr.flush();
     std::fflush(nullptr);
     InterruptGuard interrupt;
-    const auto code_res = crux::TryRunProcess(run);
+    const auto code_res = Agni::TryRunProcess(run);
     if (!code_res) {
       return std::unexpected(project::Error("PKG0002", code_res.error()));
     }
@@ -178,4 +178,4 @@ std::expected<int, project::Error> ProgramRun::Execute(
   out.exit_code = 0;
   return 0;
 }
-}  // namespace crux::cli
+}  // namespace Agni::cli

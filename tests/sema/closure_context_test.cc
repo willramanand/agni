@@ -16,7 +16,7 @@
 #include "sema/body/closure_borrows.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 void TestInference() {
@@ -119,11 +119,11 @@ void TestLoanSources() {
   ExpectRejected(closure, exclusive, "borrow.missing-input");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestInference();
-    crux::TestLoanSources();
+    Agni::TestInference();
+    Agni::TestLoanSources();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

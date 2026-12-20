@@ -23,7 +23,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 inline constexpr char daemon_magic[8] = {'C', 'L', 'X', 'D', '0', '1', '\0', '\0'};
 inline constexpr uint32_t daemon_protocol_version = 2;
@@ -200,4 +200,4 @@ using DaemonCacheCountCallback = std::function<uint64_t()>;
 int daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& handler,
                  const DaemonEvictCallback& on_evict, const DaemonCacheCountCallback& cache_count);
 
-} // namespace crux
+} // namespace Agni

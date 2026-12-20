@@ -19,7 +19,7 @@
 #include "platform/files.h"
 #include "toml_include.hpp"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 std::expected<std::string, FormatError> DisplayFormatPath(
@@ -226,4 +226,4 @@ std::expected<FormatConfiguration, FormatError> ReadFormatConfiguration(
   }
   return result;
 }
-}  // namespace crux
+}  // namespace Agni

@@ -16,7 +16,7 @@
 #include "model/type.h"
 #include "partition/partition.h"
 
-namespace crux::lowering
+namespace Agni::lowering
 {
 namespace
 {
@@ -27,7 +27,7 @@ auto PointerShape(const Type& pointer, std::string_view linkName) -> Function
     shape.result = *pointer.element;
     for (const auto& param : *pointer.params)
     {
-        crux::Parameter p{};
+        Agni::Parameter p{};
         p.type = param;
         shape.parameters.push_back(std::move(p));
     }
@@ -400,4 +400,4 @@ void Backend::EmitOnceThunk(const OnceThunk& thunk)
     }
     close_function();
 }
-} // namespace crux::lowering
+} // namespace Agni::lowering

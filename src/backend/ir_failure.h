@@ -7,7 +7,7 @@
 #include <optional>
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 // Internal fault injection (src/ir_failure.cpp): AGNI_INTERNAL_IR_FAULT makes
 // code generation fail on purpose, so every internal-error path is testable in
@@ -55,6 +55,6 @@ std::filesystem::path failed_ir_path(const std::filesystem::path& slot);
 [[nodiscard]] std::expected<void, std::string> try_save_failed_ir(
     const std::filesystem::path& staged, const std::filesystem::path& dump);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BACKEND_IR_FAILURE_H_

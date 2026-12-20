@@ -14,7 +14,7 @@
 #include "cache/snapshot/format.h"
 #include "model/storage_layout.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 namespace {
 void WriteRawEntries(BinWriter& w, const std::vector<RawProgramEntry>& v) {
@@ -184,4 +184,4 @@ bool AllReqsLive(const std::vector<std::string>& reqs,
   return true;
 }
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal

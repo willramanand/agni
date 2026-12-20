@@ -17,7 +17,7 @@
 #include "platform/environment.h"
 #include "platform/files.h"
 
-namespace crux::cli {
+namespace Agni::cli {
 namespace fs = std::filesystem;
 namespace {
 std::string FormatBytes(std::uintmax_t bytes) {
@@ -80,7 +80,7 @@ std::expected<int, project::Error> RunCleanCommand(
       return {};
     }
     if (rel.has_parent_path()) {
-      if (const auto ok = crux::TryRequireNoLinks(root, rel.parent_path(),
+      if (const auto ok = Agni::TryRequireNoLinks(root, rel.parent_path(),
                                                   "clean artifact parent");
           !ok) {
         return std::unexpected(project::Error("PKG0002", ok.error()));
@@ -91,7 +91,7 @@ std::expected<int, project::Error> RunCleanCommand(
     }
     return remove_dir_tree(full);
   };
-  const auto env_build = crux::TryAgniEnv("BUILD_DIR");
+  const auto env_build = Agni::TryAgniEnv("BUILD_DIR");
   const bool cli_or_env_build =
       !cli_build_dir.empty() ||
       (env_build && *env_build && !(*env_build)->empty());
@@ -115,10 +115,10 @@ std::expected<int, project::Error> RunCleanCommand(
   if (const auto ok = clean_dir(fs::path("build") / "doc"); !ok) {
     return std::unexpected(ok.error());
   }
-  if (!crux::SamePath(effective_build_root, root / state_dir / "build") &&
-      !crux::SamePath(effective_build_root, root / state_dir) &&
-      !crux::SamePath(effective_build_root, root / ".agni/build") &&
-      !crux::SamePath(effective_build_root, root / ".crux/build")) {
+  if (!Agni::SamePath(effective_build_root, root / state_dir / "build") &&
+      !Agni::SamePath(effective_build_root, root / state_dir) &&
+      !Agni::SamePath(effective_build_root, root / ".agni/build") &&
+      !Agni::SamePath(effective_build_root, root / ".crux/build")) {
     std::error_code ec;
     const auto status = fs::symlink_status(effective_build_root, ec);
     if (!ec && status.type() != fs::file_type::not_found) {
@@ -137,9 +137,9 @@ std::expected<int, project::Error> RunCleanCommand(
                                          !rel_to_target.is_absolute() &&
                                          *rel_to_target.begin() != "..";
         if (canon_ec || canon_target.empty() ||
-            crux::SamePath(canon_target, root) ||
-            crux::SamePath(canon_target, canon_target.root_path()) ||
-            crux::SamePath(canon_target, root.root_path()) ||
+            Agni::SamePath(canon_target, root) ||
+            Agni::SamePath(canon_target, canon_target.root_path()) ||
+            Agni::SamePath(canon_target, root.root_path()) ||
             is_ancestor_of_root) {
           return std::unexpected(
               project::Error("PKG0003",
@@ -149,7 +149,7 @@ std::expected<int, project::Error> RunCleanCommand(
         const auto inside = effective_build_root.lexically_relative(root);
         if (!inside.empty() && !inside.is_absolute() &&
             *inside.begin() != "..") {
-          if (const auto ok = crux::TryRequireNoLinks(
+          if (const auto ok = Agni::TryRequireNoLinks(
                   root, inside, "clean build directory");
               !ok) {
             return std::unexpected(project::Error("PKG0002", ok.error()));
@@ -170,7 +170,7 @@ std::expected<int, project::Error> RunCleanCommand(
     }
   }
   if (!report.json && !report.quiet) {
-    const auto p = crux::ansi_palette(report.color);
+    const auto p = Agni::ansi_palette(report.color);
     if (removed_files > 0 || removed_dirs > 0) {
       std::cerr << p.green_bold << "Cleaned" << p.reset << ' ' << removed_files
                 << " file(s) (" << FormatBytes(removed_bytes) << ")\n";
@@ -182,4 +182,4 @@ std::expected<int, project::Error> RunCleanCommand(
   return 0;
 }
 
-}  // namespace crux::cli
+}  // namespace Agni::cli

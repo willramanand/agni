@@ -9,7 +9,7 @@
 
 #include "base/digest.h"
 
-namespace crux {
+namespace Agni {
 
 class Instantiator;
 struct Partition;
@@ -74,6 +74,6 @@ InstanceVerdicts EvaluateInstanceVerdicts(const Program& program,
                                           const Digest& slot_key,
                                           const InstanceVerdictCache* previous);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PARTITION_INSTANCE_VERDICT_H_

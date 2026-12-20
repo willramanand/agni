@@ -7,7 +7,7 @@
 
 #include "analysis/resolution_index.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Unit;
@@ -41,6 +41,6 @@ std::optional<SymbolReference> resolve_type_reference(Program& program,
                                                       size_t unit,
                                                       const std::string& name);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_ANALYSIS_RESOLUTION_H_

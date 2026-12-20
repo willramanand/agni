@@ -19,17 +19,17 @@
 #include "progress.hpp"
 #include "support/tool_name.h"
 
-namespace crux::cli {
+namespace Agni::cli {
 namespace fs = std::filesystem;
 
 std::expected<void, project::Error> ProductPublication::GuardMetadata(
     const fs::path& written, const char* what) const {
   for (const auto& [id, package] : graph.packages) {
     (void)id;
-    if (crux::SamePath(written, package.root / "agni.toml") ||
-        crux::SamePath(written, package.root / "agni.lock") ||
-        crux::SamePath(written, package.root / "crux.toml") ||
-        crux::SamePath(written, package.root / "crux.lock")) {
+    if (Agni::SamePath(written, package.root / "agni.toml") ||
+        Agni::SamePath(written, package.root / "agni.lock") ||
+        Agni::SamePath(written, package.root / "crux.toml") ||
+        Agni::SamePath(written, package.root / "crux.lock")) {
       return std::unexpected(project::Error(
           "PKG0003", std::string(what) +
                          " must not overwrite package metadata or a linked "
@@ -47,7 +47,7 @@ std::expected<void, project::Error> ProductPublication::Preflight(
       if (!inside_copy.empty() && (*inside_copy.begin() == ".agni" ||
                                    *inside_copy.begin() == ".crux")) {
         if (const auto ok =
-                crux::TryRequireNoLinks(root, inside_copy, "copy_to directory");
+                Agni::TryRequireNoLinks(root, inside_copy, "copy_to directory");
             !ok) {
           return std::unexpected(project::Error("PKG0002", ok.error()));
         }
@@ -86,7 +86,7 @@ std::expected<void, project::Error> ProductPublication::Publish(
   if (!inside_copy.empty() &&
       (*inside_copy.begin() == ".agni" || *inside_copy.begin() == ".crux")) {
     if (const auto ok =
-            crux::TryRequireNoLinks(root, inside_copy, "copy_to directory");
+            Agni::TryRequireNoLinks(root, inside_copy, "copy_to directory");
         !ok) {
       return std::unexpected(project::Error("PKG0002", ok.error()));
     }
@@ -105,7 +105,7 @@ std::expected<void, project::Error> ProductPublication::Publish(
       return {};
     }
     const fs::path dst_file = (copy_to / src.filename()).lexically_normal();
-    if (crux::SamePath(src, dst_file)) {
+    if (Agni::SamePath(src, dst_file)) {
       return {};
     }
     if (const auto ok = GuardMetadata(dst_file, what); !ok) {
@@ -122,7 +122,7 @@ std::expected<void, project::Error> ProductPublication::Publish(
           "PKG0002", "cannot copy " + src.string() + " to " +
                          dst_file.string() + ": " + copy_ec.message()));
     }
-    if (const auto pub = crux::TryPublishFile(staged, dst_file); !pub) {
+    if (const auto pub = Agni::TryPublishFile(staged, dst_file); !pub) {
       std::error_code ignored;
       fs::remove(staged, ignored);
       return std::unexpected(project::Error("PKG0002", pub.error()));
@@ -130,8 +130,8 @@ std::expected<void, project::Error> ProductPublication::Publish(
     copied.push_back(dst_file.string());
     if (verbose) {
       const std::lock_guard<std::mutex> lock(verbose_mu);
-      const crux::progress::Hold quiet_progress;
-      std::cerr << '[' << crux::tool_name << "] copied " << dst_file.string()
+      const Agni::progress::Hold quiet_progress;
+      std::cerr << '[' << Agni::tool_name << "] copied " << dst_file.string()
                 << '\n';
     }
     return {};
@@ -165,29 +165,29 @@ std::expected<void, project::Error> ProductPublication::Publish(
       return std::unexpected(
           project::Error("PKG0002", "cannot resolve dev-shared-deps paths"));
     }
-    const fs::path slot = crux::cache_slot(
+    const fs::path slot = Agni::cache_slot(
         abs_src.lexically_normal().string(), abs_dst.lexically_normal(),
-        crux::opt_option(runtime.opt), false, runtime.sanitize_key,
+        Agni::opt_option(runtime.opt), false, runtime.sanitize_key,
         runtime.effective_lto);
     const fs::path slot_dir = runtime.cache_root / slot;
-    if (const auto ok = crux::TryRequireNoLinks(
+    if (const auto ok = Agni::TryRequireNoLinks(
             slot_dir, fs::path("dev-deps-sidecar"), "dev-deps sidecar");
         !ok) {
       return std::unexpected(project::Error("PKG0002", ok.error()));
     }
-    const auto sc = crux::ReadBounded(slot_dir / "dev-deps-sidecar", 512);
-    if (sc.status != crux::BoundedRead::kOk) {
+    const auto sc = Agni::ReadBounded(slot_dir / "dev-deps-sidecar", 512);
+    if (sc.status != Agni::BoundedRead::kOk) {
       return std::unexpected(project::Error(
           "PKG0002",
           "cannot copy dev-shared-deps runtime: missing or unreadable "
           "dev-deps-sidecar"));
     }
-    const auto secret_res = crux::LoadOrCreateCacheSecret();
+    const auto secret_res = Agni::LoadOrCreateCacheSecret();
     if (!secret_res) {
       return std::unexpected(project::Error("PKG0002", secret_res.error()));
     }
     const auto secret = *secret_res;
-    const auto parsed = crux::parse_dev_deps_sidecar(secret, sc.text);
+    const auto parsed = Agni::parse_dev_deps_sidecar(secret, sc.text);
     if (!parsed) {
       return std::unexpected(project::Error(
           "PKG0002",
@@ -196,7 +196,7 @@ std::expected<void, project::Error> ProductPublication::Publish(
     }
     if (parsed->has_runtime) {
       const fs::path rt_src = destination.parent_path() / parsed->filename;
-      if (const auto ok = crux::TryRequireNoLinks(destination.parent_path(),
+      if (const auto ok = Agni::TryRequireNoLinks(destination.parent_path(),
                                                   fs::path(parsed->filename),
                                                   "dev-shared-deps runtime");
           !ok) {
@@ -211,7 +211,7 @@ std::expected<void, project::Error> ProductPublication::Publish(
                 parsed->filename + "'"));
       }
       const fs::path rt_dst = (copy_to / rt_src.filename()).lexically_normal();
-      if (!crux::SamePath(rt_src, rt_dst)) {
+      if (!Agni::SamePath(rt_src, rt_dst)) {
         if (const auto ok =
                 GuardMetadata(rt_dst, "copy dev-shared-deps runtime");
             !ok) {
@@ -229,7 +229,7 @@ std::expected<void, project::Error> ProductPublication::Publish(
               "PKG0002", "cannot copy " + rt_src.string() + " to " +
                              rt_dst.string() + ": " + copy_ec.message()));
         }
-        if (!crux::MatchesDevRuntime(secret, rt_staged, parsed->digest)) {
+        if (!Agni::MatchesDevRuntime(secret, rt_staged, parsed->digest)) {
           std::error_code ignored;
           fs::remove(rt_staged, ignored);
           return std::unexpected(project::Error(
@@ -240,7 +240,7 @@ std::expected<void, project::Error> ProductPublication::Publish(
         }
         staged_dev_deps.emplace(rt_staged, rt_dst, false);
       } else {
-        if (!crux::MatchesDevRuntime(secret, rt_src, parsed->digest)) {
+        if (!Agni::MatchesDevRuntime(secret, rt_src, parsed->digest)) {
           return std::unexpected(project::Error(
               "PKG0002",
               "cannot copy dev-shared-deps runtime: adjacent runtime "
@@ -280,7 +280,7 @@ std::expected<void, project::Error> ProductPublication::Publish(
     }
   }
   if (staged_dev_deps) {
-    if (const auto pub = crux::TryPublishFile(staged_dev_deps->staged,
+    if (const auto pub = Agni::TryPublishFile(staged_dev_deps->staged,
                                               staged_dev_deps->dst_file);
         !pub) {
       return std::unexpected(project::Error("PKG0002", pub.error()));
@@ -289,11 +289,11 @@ std::expected<void, project::Error> ProductPublication::Publish(
     copied.push_back(staged_dev_deps->dst_file.string());
     if (verbose) {
       const std::lock_guard<std::mutex> lock(verbose_mu);
-      const crux::progress::Hold quiet_progress;
-      std::cerr << '[' << crux::tool_name << "] copied "
+      const Agni::progress::Hold quiet_progress;
+      std::cerr << '[' << Agni::tool_name << "] copied "
                 << staged_dev_deps->dst_file.string() << '\n';
     }
   }
   return {};
 }
-}  // namespace crux::cli
+}  // namespace Agni::cli

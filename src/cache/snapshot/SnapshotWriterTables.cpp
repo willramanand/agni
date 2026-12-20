@@ -23,7 +23,7 @@
 #include "model/unit.h"
 #include "platform/environment.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 bool WriteProgramConformanceTables(
     const Program& program, const PtrLookup& ptrs,
@@ -636,4 +636,4 @@ bool WriteProgramConformanceTables(
   return true;
 }
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal

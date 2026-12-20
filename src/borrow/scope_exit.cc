@@ -18,7 +18,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 void BorrowChecker::exit_drop(const State& state, uint32_t h, uint32_t c,
                               uint32_t point, uint64_t& walked,
@@ -343,4 +343,4 @@ const Loan* BorrowChecker::outliving_loan(const State& state, int level,
   return found;
 }
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal

@@ -7,7 +7,7 @@
 #include <string_view>
 #include <unordered_set>
 
-namespace crux {
+namespace Agni {
 
 struct Function;
 struct Cgu;
@@ -37,6 +37,6 @@ std::optional<size_t> CopiedFrom(const Partition& partition, const Function& f,
 // bodies in `cgu`.
 std::unordered_set<std::string> CollectLoopCalled(const Cgu& cgu);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PARTITION_CROSS_UNIT_H_

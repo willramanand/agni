@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::project {
+namespace Agni::project {
 namespace git_internal {
 
 // H5.5 rule: fetched names and git's own messages are untrusted text in a diagnostic; shown as
@@ -487,4 +487,4 @@ std::expected<std::string, Error> try_tree_checksum(const fs::path& root) {
 }
 
 
-} // namespace crux::project
+} // namespace Agni::project

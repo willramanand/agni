@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_SEMA_BODY_DECLARATION_OWNER_H_
 #define AGNI_SRC_SEMA_BODY_DECLARATION_OWNER_H_
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Unit;
@@ -15,6 +15,6 @@ const Unit* FindDeclarationOwner(const Program& program,
 const Unit* FindDeclarationOwner(const Program& program,
                                  const Constant& declaration);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_DECLARATION_OWNER_H_

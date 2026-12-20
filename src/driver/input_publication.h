@@ -11,7 +11,7 @@
 #include "cache/input_manifest.h"
 #include "cache/products.h"
 
-namespace crux {
+namespace Agni {
 struct BuildIdentity;
 struct CacheState;
 struct FileRequest;
@@ -48,5 +48,5 @@ struct InputPublication {
   std::vector<Digest> RecordSources(InputManifest& record,
                                     const WarmRecheck& warm) const;
 };
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_INPUT_PUBLICATION_H_

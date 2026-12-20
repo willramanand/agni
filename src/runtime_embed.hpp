@@ -1,7 +1,7 @@
 #pragma once
 #include <string_view>
 
-namespace crux {
+namespace Agni {
 // The panic runtime (runtime/panic.c) precompiled at compiler build time for the host target,
 // one object per optimization level x resource tracing x ASan (CMakeLists.txt, crux_runtime);
 // Linux hosts also embed TSan objects (D883; elsewhere `thread_sanitizer` gets the plain one).
@@ -20,4 +20,4 @@ std::string_view embedded_int128(std::string_view llvm_triple);
 std::string_view embedded_runtime_triple();
 // H1.3b: runtime/debug/crux.natvis as shipped (the fixed views; D500).
 std::string_view embedded_natvis();
-} // namespace crux
+} // namespace Agni

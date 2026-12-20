@@ -14,7 +14,7 @@
 #include "link/sort_unique.h"
 #include "link/std_bundle.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 constexpr std::string_view kStdBundleMetaHeader = "crux-std-bundle-meta-1\n";
@@ -247,4 +247,4 @@ std::optional<DevDepsMeta> ParseDevDepsMeta(const Digest& secret,
                      FileDigest{*lib_prod, *lib_size}};
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace crux {
+namespace Agni {
 
 // Read bounds (untrusted input). The file never exceeds
 // SummarySizeBound(source bytes): every recorded unit and function is a unit
@@ -28,6 +28,6 @@ constexpr uint64_t kSummaryOffsetLimit = UINT32_MAX;
 // The size sidecar's own read bound (one short line).
 constexpr size_t kSummarySizeFileBound = 256;
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_SUMMARY_LIMITS_H_

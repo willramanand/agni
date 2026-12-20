@@ -7,7 +7,7 @@
 #include "platform/environment.h"
 #include "platform/tool_state.h"
 
-namespace crux::bind_c {
+namespace Agni::bind_c {
 namespace {
 template <class Function>
 void Bind(Function& slot, void* address) {
@@ -71,4 +71,4 @@ const LibClang* Libclang(std::string& error) {
 }
 
 std::filesystem::path LibclangPath() { return ConfiguredPath(); }
-}  // namespace crux::bind_c
+}  // namespace Agni::bind_c

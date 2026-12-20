@@ -10,7 +10,7 @@
 #include "sema/body/instance_request.h"
 #include "sema/types/construction.h"
 
-namespace crux {
+namespace Agni {
 
 InstanceMaterializer::InstanceMaterializer(Program& program)
     : program_(program),
@@ -120,4 +120,4 @@ bool InstanceMaterializer::Try(Unit& unit,
   return true;
 }
 
-}  // namespace crux
+}  // namespace Agni

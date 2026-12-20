@@ -2,7 +2,7 @@
 
 #include "sema/passes/declare.h"
 
-namespace crux
+namespace Agni
 {
 
 struct Program;
@@ -13,4 +13,4 @@ class DeclarationRecovery;
 void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery& recovery,
                                LexicalBinders& lexicalBinders, bool prepareOperations);
 
-} // namespace crux
+} // namespace Agni

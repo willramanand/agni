@@ -25,7 +25,7 @@
 #include "source/source_file.h"
 #include "syntax/annotations.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 size_t TypeDepth(const Type& type) {
@@ -196,4 +196,4 @@ TypeAlias* FindGenericAlias(Program& program, Unit& unit,
   return found;
 }
 
-}  // namespace crux
+}  // namespace Agni

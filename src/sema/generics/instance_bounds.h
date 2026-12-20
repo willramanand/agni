@@ -6,7 +6,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct GenericParam;
@@ -22,6 +22,6 @@ void CheckInstanceBounds(Program& program,
                          Unit& use, Span span);
 void RecheckBounds(Program& program, const DeferredBoundCheck& check);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_GENERICS_INSTANCE_BOUNDS_H_

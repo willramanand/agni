@@ -6,7 +6,7 @@
 
 #include "platform/vendor_catalog.h"
 
-namespace crux {
+namespace Agni {
 struct BuildIdentity;
 struct CacheState;
 struct FilePlan;
@@ -32,5 +32,5 @@ struct LinkRuntime {
   std::vector<std::string> system_link_args;
   bool ok = true;
 };
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_LINK_RUNTIME_H_

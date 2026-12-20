@@ -24,7 +24,7 @@
 #include "model/unit.h"
 #include "source/span.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 namespace {
 bool NamedAs(const Type& type, std::string_view name) {
@@ -600,4 +600,4 @@ void AstReader::ReadAssocConst(AssociatedConst& c) {
   ReadOptType(c.resolved);
 }
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal

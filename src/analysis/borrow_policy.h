@@ -3,11 +3,11 @@
 
 #include "borrow/options/BorrowOptions.hpp"
 
-namespace crux {
+namespace Agni {
 
 // Resolve test overrides on the initiating thread, before worker dispatch.
 Agni::Borrow::BorrowOptions ReadBorrowOptions();
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_ANALYSIS_BORROW_POLICY_H_

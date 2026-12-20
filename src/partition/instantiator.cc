@@ -33,7 +33,7 @@
 #include "sema/substitution.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 // HX1.4 (L924 / L878): `Instantiator::Clone` copies Expr / Stmt fields by hand
 // and `create` copies the generic's Function fields, so a new field silently
@@ -148,4 +148,4 @@ std::optional<size_t> Instantiator::MaybeUnitOfLink(
   return std::nullopt;
 }
 
-}  // namespace crux
+}  // namespace Agni

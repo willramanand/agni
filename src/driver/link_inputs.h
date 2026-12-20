@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 struct SharedDependencies;
 struct SharedDependencyPlan;
 
@@ -13,5 +13,5 @@ std::vector<std::string> OrderLinkInputs(const SharedDependencyPlan& plan,
                                          const SharedDependencies& shared,
                                          bool coff_indexed_bundle,
                                          bool use_persistent_link_cache);
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_LINK_INPUTS_H_

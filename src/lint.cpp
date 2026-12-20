@@ -45,7 +45,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 namespace {
 
 struct Linter {
@@ -614,4 +614,4 @@ std::expected<std::vector<Diagnostic>, std::string> try_lint_with_policy(
     return out;
 }
 
-} // namespace crux
+} // namespace Agni

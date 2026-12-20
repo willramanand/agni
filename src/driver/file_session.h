@@ -12,7 +12,7 @@
 #include "noop.hpp"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 enum class FileAttempt;
 
 // One attempt owns both the parsed arguments and the state needed to report
@@ -34,5 +34,5 @@ struct FileSession {
   std::string active;
 };
 
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_FILE_SESSION_H_

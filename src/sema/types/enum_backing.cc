@@ -4,7 +4,7 @@
 #include "model/program.h"
 #include "model/type.h"
 
-namespace crux {
+namespace Agni {
 
 bool IsBackingInteger(const Type& t) {
   return t.form == Type::Named &&
@@ -23,4 +23,4 @@ const Enumeration* BackedEnumeration(const Program& program, const Type& t) {
              : nullptr;
 }
 
-}  // namespace crux
+}  // namespace Agni

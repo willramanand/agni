@@ -28,7 +28,7 @@
 #include "platform/files.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 namespace {
 // Test-only (perf gate tests): AGNI_INTERNAL_SLOW_LLVM_IR_MS=N (decimal, <=
 // 600000) makes the llvm_ir stage busy-wait N ms. A spin, not a sleep: the gate
@@ -235,4 +235,4 @@ bool UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options,
   outcome.object_generation_ms = ElapsedMs(started);
   return outcome.emit_error.empty();
 }
-}  // namespace crux
+}  // namespace Agni

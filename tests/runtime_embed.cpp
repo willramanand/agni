@@ -22,7 +22,7 @@ unsigned byte(std::string_view bytes, size_t at) {
     return static_cast<unsigned char>(bytes[at]);
 }
 void require_host_object(std::string_view object, const std::string& name) {
-    const auto& host = crux::host_target();
+    const auto& host = Agni::host_target();
     if (std::string_view(host.os) == "windows") {
         // COFF header: Machine = IMAGE_FILE_MACHINE_AMD64 (0x8664), little-endian.
         require(object.size() > 20 && byte(object, 0) == 0x64 && byte(object, 1) == 0x86,
@@ -66,7 +66,7 @@ std::vector<std::string> archive_symbols(std::string_view archive, const std::st
     return names;
 }
 void run() {
-    using namespace crux;
+    using namespace Agni;
     size_t native = 0;
     for (const auto& target : target_descriptions()) {
         const std::string name = target.name;

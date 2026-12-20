@@ -12,7 +12,7 @@
 #include "lowering/api/emit.h"
 #include "platform/environment.h"
 
-namespace crux {
+namespace Agni {
 IrFaultPlan::IrFaultPlan()
     : fault_([] {
         const auto env = TryEnvironmentValue("AGNI_INTERNAL_IR_FAULT");
@@ -46,4 +46,4 @@ std::expected<void, IrFaultError> IrFaultPlan::ParseText(
   }
   return {};
 }
-}  // namespace crux
+}  // namespace Agni

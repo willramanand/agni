@@ -16,7 +16,7 @@
 #include "sema/types/nominal_layout.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 void CheckLayouts(Program& program, const PhaseUnits& phase_units,
                   DeclarationRecovery& recovery, WorkerLayouts* worker) {
@@ -134,4 +134,4 @@ void CheckResultLayouts(Program& program, Unit& unit, WorkerLayouts* worker) {
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

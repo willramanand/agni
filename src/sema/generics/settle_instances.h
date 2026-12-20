@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_SEMA_GENERICS_SETTLE_INSTANCES_H_
 #define AGNI_SRC_SEMA_GENERICS_SETTLE_INSTANCES_H_
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Structure;
@@ -11,6 +11,6 @@ bool StructureHasNoPadding(const Program& program, const Structure& structure);
 void SettlePendingInstances(Program& program);
 void DiscardPendingInstances(Program& program);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_GENERICS_SETTLE_INSTANCES_H_

@@ -2,7 +2,7 @@
 
 #include "model/display.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 std::string escape(std::string_view text) {
     std::string out;
@@ -92,4 +92,4 @@ std::string natvis_for(const Program& program, std::string_view fixed) {
     }
     return out;
 }
-} // namespace crux
+} // namespace Agni

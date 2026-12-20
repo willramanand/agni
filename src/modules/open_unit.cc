@@ -44,7 +44,7 @@
 #include "target.hpp"
 #include "utf8.h"
 
-namespace crux::modules_internal {
+namespace Agni::modules_internal {
 
 namespace {
 bool TryLexSkipping(Source& s, const std::vector<Span>& skips,
@@ -469,4 +469,4 @@ bool ModuleLoader::LoadUnit(Unit& unit, const Import& import,
   return true;
 }
 
-}  // namespace crux::modules_internal
+}  // namespace Agni::modules_internal

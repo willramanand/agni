@@ -42,7 +42,7 @@
 #include "support/tool_name.h"
 #include "target.hpp"
 
-namespace crux::cli {
+namespace Agni::cli {
 namespace fs = std::filesystem;
 namespace {
 // D70: run the compiler cache check in the project driver (src/noop.hpp).
@@ -51,7 +51,7 @@ namespace {
 // AGNI_INTERNAL_NOOP=spawn always spawns (the parity tests compare both
 // decisions).
 struct InProcessHit {
-  crux::ProcessOutput output;
+  Agni::ProcessOutput output;
   fs::path executable;
 };
 
@@ -104,7 +104,7 @@ struct BuildPlan {
 
 std::expected<void, project::Error> BuildPlan::Prepare() {
   if (build.custom_cache_root.empty()) {
-    if (const auto ok = crux::TryRequireNoLinks(
+    if (const auto ok = Agni::TryRequireNoLinks(
             build.root, fs::path(".agni") / "compiler", "cache directory");
         !ok) {
       return std::unexpected(project::Error("PKG0002", ok.error()));
@@ -210,7 +210,7 @@ std::expected<void, project::Error> BuildPlan::PrepareOutputs() {
     const auto inside = task.destination.lexically_relative(build.root);
     if (!inside.empty() &&
         (*inside.begin() == ".agni" || *inside.begin() == ".crux")) {
-      if (const auto ok = crux::TryRequireNoLinks(
+      if (const auto ok = Agni::TryRequireNoLinks(
               build.root, inside.parent_path(), "build output directory");
           !ok) {
         return std::unexpected(project::Error("PKG0002", ok.error()));
@@ -261,7 +261,7 @@ std::expected<void, project::Error> BuildPlan::ResolveProfile() {
                                         : "off";
   if (!build.checking && lto_mode == "thin" && !build.json && !options.quiet) {
     const std::lock_guard<std::mutex> lock(build.transport.verbose_mu);
-    const crux::progress::Hold quiet_progress;
+    const Agni::progress::Hold quiet_progress;
     std::cerr
         << "warning: lto \"thin\" runs full LTO (alias for \"full\" until true "
            "ThinLTO ships)\n";
@@ -286,7 +286,7 @@ std::expected<void, project::Error> BuildPlan::ResolveProfile() {
   } else if (!fuzz && fuzzer_set) {
     return std::unexpected(project::Error(
         "PKG0001", "fuzzer sanitizer sets build only through `" +
-                       std::string(crux::tool_name) + " fuzz MODULE::FN`"));
+                       std::string(Agni::tool_name) + " fuzz MODULE::FN`"));
   }
   // The key the compiler derives for a fuzzer build (D516), for the in-process
   // no-op check.
@@ -308,7 +308,7 @@ std::expected<void, project::Error> BuildPlan::ResolveProfile() {
       for (const auto& name : test_modules) {
         joined += name + '\n';
       }
-      sanitize_key += ":" + crux::fingerprint(joined).substr(0, 16);
+      sanitize_key += ":" + Agni::fingerprint(joined).substr(0, 16);
     }
   }
   return {};
@@ -335,13 +335,13 @@ std::expected<void, project::Error> BuildPlan::ResolveLinks() {
         link_libraries.push_back(library);
       }
     }
-    if (link_libraries.size() > crux::max_link_libraries) {
+    if (link_libraries.size() > Agni::max_link_libraries) {
       return std::unexpected(project::Error(
           "PKG0001", "the package graph names more than " +
-                         std::to_string(crux::max_link_libraries) +
+                         std::to_string(Agni::max_link_libraries) +
                          " libraries for target " + build.selected.name));
     }
-    if (const auto key = crux::link_libraries_key(link_libraries);
+    if (const auto key = Agni::link_libraries_key(link_libraries);
         !key.empty()) {
       sanitize_key += (sanitize_key.empty() ? "" : " ") + key;
     }
@@ -364,9 +364,9 @@ std::expected<void, project::Error> BuildPlan::ResolveLinks() {
         link_archives.push_back(s);
       }
     }
-    if (link_archives.size() > crux::max_link_archives) {
+    if (link_archives.size() > Agni::max_link_archives) {
       return std::unexpected(project::Error(
-          "PKG0001", "more than " + std::to_string(crux::max_link_archives) +
+          "PKG0001", "more than " + std::to_string(Agni::max_link_archives) +
                          " [c-source] archives and project libraries to link"));
     }
   }
@@ -393,8 +393,8 @@ std::expected<void, project::Error> BuildPlan::ResolveLinks() {
   // H5.2: the driver and compiler share CPU and feature keys (H5.3a slice 2:
   // profiles + features travel in the plan, keyed per unit by
   // condition_inputs).
-  if (const auto key = crux::target_config_key(
-          crux::build_config(build.selected, {}, options.build.release, {}, {},
+  if (const auto key = Agni::target_config_key(
+          Agni::build_config(build.selected, {}, options.build.release, {}, {},
                              false, cpu, target_features));
       !key.empty()) {
     sanitize_key += (sanitize_key.empty() ? "" : " ") + key;
@@ -403,7 +403,7 @@ std::expected<void, project::Error> BuildPlan::ResolveLinks() {
   // library_products_missing).
   if (!library_kind.empty()) {
     sanitize_key += (sanitize_key.empty() ? "" : " ") +
-                    crux::library_key(library_kind, header);
+                    Agni::library_key(library_kind, header);
   }
   return {};
 }
@@ -411,13 +411,13 @@ std::optional<InProcessHit> BuildPlan::CheckCachedBuild(
     const std::string& option, const std::string& backend_key) {
   noop_missed = false;
   noop_explain.clear();
-  if (crux::TryEnvironmentValue("AGNI_INTERNAL_NOOP")
+  if (Agni::TryEnvironmentValue("AGNI_INTERNAL_NOOP")
           .value_or(std::nullopt) == std::optional<std::string>("spawn")) {
     return std::nullopt;
   }
-  crux::NoopRequest request;
+  Agni::NoopRequest request;
   request.toolchain =
-      crux::noop_toolchain(build.transport.compiler, crux::kCompilerBuildId);
+      Agni::noop_toolchain(build.transport.compiler, Agni::kCompilerBuildId);
   // As the compiler derives them from `build <entry> --source-plan P
   // --cache-root C -o D`.
   std::error_code ec;
@@ -434,9 +434,9 @@ std::optional<InProcessHit> BuildPlan::CheckCachedBuild(
   request.requested_output = abs_output.lexically_normal();
   request.cache_root = cache_root;
   request.timings_path = report_path;
-  crux::Source diagnostics{"<source plan>", "", {}};
-  std::unique_ptr<crux::SourcePlan> plan =
-      crux::try_read_source_plan(diagnostics, "inputs.toml", &plan_text);
+  Agni::Source diagnostics{"<source plan>", "", {}};
+  std::unique_ptr<Agni::SourcePlan> plan =
+      Agni::try_read_source_plan(diagnostics, "inputs.toml", &plan_text);
   if (!plan) {
     return std::nullopt;
   }
@@ -464,32 +464,32 @@ std::optional<InProcessHit> BuildPlan::CheckCachedBuild(
     }
     request.borrow_work_scale = *scale;
   }
-  if (!crux::noop_allowed(request)) {
+  if (!Agni::noop_allowed(request)) {
     return std::nullopt;
   }
-  crux::Timings timings;
+  Agni::Timings timings;
   timings.origin =
       build.transport
           .started;  // P2 a0: a hit's total_ms covers the driver too
-  std::optional<crux::Digest> secret;
-  std::optional<crux::BoundedRead> entry_read;
+  std::optional<Agni::Digest> secret;
+  std::optional<Agni::BoundedRead> entry_read;
   const auto hit =
-      crux::check_noop(request, timings, secret, entry_read,
+      Agni::check_noop(request, timings, secret, entry_read,
                        options.build.explain_cache ? &noop_explain : nullptr);
   if (!hit) {
     noop_missed = true;
     return std::nullopt;
   }
   if (!report_path.empty()) {
-    if (const auto written = crux::TryWriteWholeFile(
-            report_path, timings.json(crux::native_tools::IsLlvmMapped()));
+    if (const auto written = Agni::TryWriteWholeFile(
+            report_path, timings.json(Agni::native_tools::IsLlvmMapped()));
         !written) {
       return std::nullopt;
     }
   }
-  auto [out, err] = crux::noop_hit_report(
+  auto [out, err] = Agni::noop_hit_report(
       request, build.json, build.selected.name, hit->output,
-      options.diagnostics.value_or(crux::DiagnosticVersion::v11));
+      options.diagnostics.value_or(Agni::DiagnosticVersion::v11));
   if (options.build.explain_cache && !noop_explain.empty()) {
     err += noop_explain;
   }
@@ -521,47 +521,47 @@ std::expected<void, project::Error> BuildPlan::ProbeCache(CompileResult& out) {
            .empty();
   if (options.verbose && !build.json) {
     const std::lock_guard<std::mutex> lock(build.transport.verbose_mu);
-    const crux::progress::Hold quiet_progress;
+    const Agni::progress::Hold quiet_progress;
     const auto& effective_profile =
         build.profile_chain.empty()
             ? std::string(options.build.release ? "release" : "dev")
             : build.profile_chain.front();
-    std::cerr << '[' << crux::tool_name << "] target=" << build.selected.name
+    std::cerr << '[' << Agni::tool_name << "] target=" << build.selected.name
               << " profile=" << effective_profile << " opt=" << opt
               << " debug=" << debug_level << " lto=" << lto_mode << '\n';
   }
   auto phase_start = std::chrono::steady_clock::now();
   const std::string effective_backend_arg =
       !options.build.backend.empty() ? options.build.backend
-                                     : crux::backend_from_environment();
+                                     : Agni::backend_from_environment();
   if (effective_backend_arg != "auto" && effective_backend_arg != "fast" &&
       effective_backend_arg != "llvm") {
     return std::unexpected(
         project::Error("PKG0001", "--backend takes auto, fast or llvm"));
   }
-  const std::string effective_backend_key = crux::resolve_backend_key(
-      effective_backend_arg, crux::opt_option(opt), debug_level,
+  const std::string effective_backend_key = Agni::resolve_backend_key(
+      effective_backend_arg, Agni::opt_option(opt), debug_level,
       !sanitize_set.empty(), library_kind, build.selected, false);
-  effective_dev_shared_deps = crux::resolve_dev_shared_deps(
+  effective_dev_shared_deps = Agni::resolve_dev_shared_deps(
       options.build.dev_shared_deps_flag, opt, library_kind, sanitize_set,
       options.build.no_incremental, options.build.verify_incremental,
       build.selected);
   if (!build.checking && !build.strict_build && !panic_gated &&
       !options.build.no_incremental && !options.build.verify_incremental &&
-      crux::compiler_has_identity(build.transport.compiler,
-                                  crux::kCompilerBuildId)) {
+      Agni::compiler_has_identity(build.transport.compiler,
+                                  Agni::kCompilerBuildId)) {
     if (auto hit =
-            CheckCachedBuild(crux::opt_option(opt), effective_backend_key);
-        hit && crux::compiler_has_identity(build.transport.compiler,
-                                           crux::kCompilerBuildId)) {
+            CheckCachedBuild(Agni::opt_option(opt), effective_backend_key);
+        hit && Agni::compiler_has_identity(build.transport.compiler,
+                                           Agni::kCompilerBuildId)) {
       out.compiler = std::move(hit->output);
       out.phases.push_back(
           {"input_manifest", ElapsedMilliseconds(phase_start), true});
       task.destination = hit->executable;
       if (options.verbose && !build.json) {
         const std::lock_guard<std::mutex> lock(build.transport.verbose_mu);
-        const crux::progress::Hold quiet_progress;
-        std::cerr << '[' << crux::tool_name
+        const Agni::progress::Hold quiet_progress;
+        std::cerr << '[' << Agni::tool_name
                   << "] cache hit (no-op): " << task.destination.string()
                   << '\n';
       }
@@ -597,7 +597,7 @@ std::expected<void, project::Error> BuildPlan::InvokeCompiler(
       command.insert(
           command.end(),
           {"--diagnostics-version",
-           *options.diagnostics == crux::DiagnosticVersion::v12 ? "1.2"
+           *options.diagnostics == Agni::DiagnosticVersion::v12 ? "1.2"
                                                                 : "1.1"});
     }
   }
@@ -811,4 +811,4 @@ std::expected<int, project::Error> ProjectBuild::CompilePrimary(
   }
   return local->exit_code;
 }
-}  // namespace crux::cli
+}  // namespace Agni::cli

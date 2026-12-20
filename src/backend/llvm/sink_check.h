@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 struct LlvmApi;
 struct Program;
@@ -35,6 +35,6 @@ std::string CheckSinks(const Program& program, const Partition& partition,
 // built side keeps as a typed GEP; else "".
 std::string KnownSinkDifference(const std::string& mismatch);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BACKEND_LLVM_SINK_CHECK_H_

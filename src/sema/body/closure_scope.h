@@ -3,7 +3,7 @@
 
 #include <memory>
 
-namespace crux {
+namespace Agni {
 
 struct FunctionContext;
 
@@ -22,6 +22,6 @@ class ClosureScope {
   std::unique_ptr<FunctionContext> saved_;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_CLOSURE_SCOPE_H_

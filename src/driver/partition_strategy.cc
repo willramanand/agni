@@ -5,7 +5,7 @@
 #include "partition/codegen_units.h"
 #include "platform/environment.h"
 
-namespace crux {
+namespace Agni {
 
 O2Cgus GetO2Cgus() {
   // D-P2.30: per-module CGUs by default; read once (a build partitions twice:
@@ -31,4 +31,4 @@ InstancePlacement GetInstancePlacement() {
   return kValue;
 }
 
-}  // namespace crux
+}  // namespace Agni

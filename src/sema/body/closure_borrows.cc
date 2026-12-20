@@ -16,7 +16,7 @@
 #include "sema/body/borrowed_results.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 void ValidateClosureBorrowResult(Source& s, Function& f, const Type& out) {
   if (ReferencesBorrowing(out)) {
@@ -161,4 +161,4 @@ void ValidateClosureBorrowResult(Source& s, Function& f, const Type& out) {
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

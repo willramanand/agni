@@ -5,7 +5,7 @@
 
 #include "diagnostics/diagnostic.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Source;
@@ -16,6 +16,6 @@ std::vector<Diagnostic> lint(const Program& program,
                              const Source* only = nullptr,
                              bool check_format = false);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_LINT_LINT_H_

@@ -19,7 +19,7 @@
 #include "partition/partition.h"
 #include "support/fingerprint.h"
 
-namespace crux {
+namespace Agni {
 
 // PF1.a (P-008): the nominal types `t` names, so a CGU's key folds their
 // transitive layout (a private struct in `ArrayList<S>` changes the clone's
@@ -216,4 +216,4 @@ void AssignInstanceShards(const Program& program,
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

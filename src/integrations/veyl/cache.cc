@@ -21,7 +21,7 @@
 #include "platform/files.h"
 #include "protocol/Json.hpp"
 
-namespace crux::project {
+namespace Agni::project {
 namespace fs = std::filesystem;
 using Agni::Protocol::Json;
 using Agni::Protocol::TryParseJson;
@@ -188,4 +188,4 @@ std::expected<std::filesystem::path, Error> TryAttachProjectCache(
       "PKG0002", "run agni check to prepare the Veyl interface");
 }
 
-}  // namespace crux::project
+}  // namespace Agni::project

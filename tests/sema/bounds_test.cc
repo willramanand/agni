@@ -21,7 +21,7 @@
 #include "sema/generics/type_parameters.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 std::vector<GenericParam> Parameters(const Unit& unit,
@@ -161,13 +161,13 @@ void TestAsyncProjections() {
           "poisoned async requirement reported borrows");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestLocalBounds();
-    crux::TestDeclaredBounds();
-    crux::TestClosureBounds();
-    crux::TestAsyncProjections();
+    Agni::TestLocalBounds();
+    Agni::TestDeclaredBounds();
+    Agni::TestClosureBounds();
+    Agni::TestAsyncProjections();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

@@ -14,7 +14,7 @@
 
 #include "model/type.h"
 
-namespace crux {
+namespace Agni {
 
 struct Function;
 struct InstanceCall;
@@ -65,6 +65,6 @@ class EffectReplay {
   size_t indexed_async_polls_ = 0;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_EFFECTS_REPLAY_H_

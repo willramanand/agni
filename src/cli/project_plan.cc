@@ -34,8 +34,8 @@
 #include "support/tool_name.h"
 #include "target.hpp"
 
-namespace crux::cli {
-namespace cp = crux::project;
+namespace Agni::cli {
+namespace cp = Agni::project;
 namespace fs = std::filesystem;
 
 std::expected<ProjectPlan, cp::Error> ProjectPlan::Create(
@@ -96,7 +96,7 @@ std::expected<ProjectPlan, cp::Error> ProjectPlan::Create(
     }
   }
   const auto& entry_build_pkg = report.graph->packages.at(report.graph->entry);
-  plan.effective_build_root = crux::cli::ResolveBuildRoot(
+  plan.effective_build_root = Agni::cli::ResolveBuildRoot(
       plan.root, options.build.build_dir,
       entry_build_pkg.build_dir_path.empty()
           ? std::nullopt
@@ -177,7 +177,7 @@ std::expected<void, cp::Error> ProjectPlan::Resolve(
   }
   report.phases.push_back({report.graph->reused_lock ? "locked_graph_validation"
                                                      : "local_resolution",
-                           crux::cli::ElapsedMilliseconds(start),
+                           Agni::cli::ElapsedMilliseconds(start),
                            report.graph->reused_lock});
   return {};
 }
@@ -238,7 +238,7 @@ std::expected<void, cp::Error> ProjectPlan::PrepareBindings(
       (report.command == "fix" && options.check.check_tests)) {
     interop_test_files = CollectTestPrograms(root);
   }
-  const auto exe_path = crux::TryExecutablePath();
+  const auto exe_path = Agni::TryExecutablePath();
   if (!exe_path) {
     return std::unexpected(cp::Error("PKG0002", exe_path.error()));
   }
@@ -338,10 +338,10 @@ std::expected<void, cp::Error> ProjectPlan::PrepareCompilation(
     }
     integration = std::move(*prep_res);
     report.phases.push_back({integration->phase,
-                             crux::cli::ElapsedMilliseconds(began),
+                             Agni::cli::ElapsedMilliseconds(began),
                              integration->cached});
   }
-  auto compiler_res = crux::TryExecutablePath();
+  auto compiler_res = Agni::TryExecutablePath();
   if (!compiler_res) {
     return std::unexpected(cp::Error("PKG0002", compiler_res.error()));
   }
@@ -352,7 +352,7 @@ std::expected<void, cp::Error> ProjectPlan::PrepareCompilation(
        (report.graph->root != root &&
         fs::exists(
             fs::symlink_status(report.graph->root / "agni-lint.toml", ec))))) {
-    crux::LintResolver resolver({}, cp::kGeneratedSourceTree);
+    Agni::LintResolver resolver({}, cp::kGeneratedSourceTree);
     const auto policy = resolver.try_resolve(root / "agni.toml");
     if (!policy) {
       return std::unexpected(
@@ -370,7 +370,7 @@ std::expected<void, cp::Error> ProjectPlan::PrepareCompilation(
       (report.command == "run" || report.command == "fuzz")) {
     return std::unexpected(
         cp::Error("PKG0001", "a [lib] package builds a library: " +
-                                 std::string(crux::tool_name) + " " +
+                                 std::string(Agni::tool_name) + " " +
                                  report.command + " has nothing to run"));
   }
   library_build = report.command == "build" && lib_kind.empty() &&
@@ -397,7 +397,7 @@ std::expected<void, cp::Error> ProjectPlan::ResolveLinks(
   const bool custom_cache = !custom_cache_root.empty();
   const auto links_state_dir = std::string(".agni");
   if (!custom_cache) {
-    if (const auto ok = crux::TryRequireNoLinks(
+    if (const auto ok = Agni::TryRequireNoLinks(
             root, fs::path(links_state_dir) / "compiler", "cache directory");
         !ok) {
       return std::unexpected(cp::Error("PKG0002", ok.error()));
@@ -430,4 +430,4 @@ std::expected<void, cp::Error> ProjectPlan::ResolveLinks(
   }
   return {};
 }
-}  // namespace crux::cli
+}  // namespace Agni::cli

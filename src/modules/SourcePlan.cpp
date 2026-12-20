@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 std::expected<toml::table, TomlParseError> TryParseToml(std::string_view text,
                                                         std::string_view source_path) {
     toml::parse_result parsed = toml::parse(text, source_path);
@@ -289,4 +289,4 @@ std::unique_ptr<SourcePlan> read_source_plan(Source& diagnostics, const fs::path
     }
     return result;
 }
-} // namespace crux
+} // namespace Agni

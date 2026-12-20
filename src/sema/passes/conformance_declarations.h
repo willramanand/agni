@@ -3,7 +3,7 @@
 
 #include "sema/passes/declaration_recovery.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Unit;
@@ -14,6 +14,6 @@ struct Unit;
 void BindConformanceStatements(Program& program, Unit& unit,
                                DeclarationRecovery& recovery);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_PASSES_CONFORMANCE_DECLARATIONS_H_

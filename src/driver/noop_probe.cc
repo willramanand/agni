@@ -21,7 +21,7 @@
 #include "source/source_file.h"
 #include "verify_incremental.hpp"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 NoopProbe::NoopProbe(const FileRequest& file_request,
@@ -126,4 +126,4 @@ int ReuseOutput(FileSession& session, const NoopRequest& request,
   }
   return 0;
 }
-}  // namespace crux
+}  // namespace Agni

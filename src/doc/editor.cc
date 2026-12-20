@@ -10,7 +10,7 @@
 
 #include "doc/doc_comment.h"
 
-namespace crux::doc {
+namespace Agni::doc {
 namespace {
 std::string_view Trim(std::string_view text) {
   auto first = text.find_first_not_of(" \t\r\n");
@@ -293,4 +293,4 @@ std::string EditorMarkdown(const DocComment& comment) {
   return out;
 }
 
-}  // namespace crux::doc
+}  // namespace Agni::doc

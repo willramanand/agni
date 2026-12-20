@@ -29,7 +29,7 @@
 #include "progress.hpp"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 namespace {
@@ -242,4 +242,4 @@ std::expected<void, std::string> SummaryPlan::Publish(
   });
   return result;
 }
-}  // namespace crux
+}  // namespace Agni

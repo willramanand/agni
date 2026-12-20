@@ -6,7 +6,7 @@
 
 #include "source/package_plan.h"
 
-namespace crux {
+namespace Agni {
 
 struct Source;
 // Reads and resolves the plan at `path`; with `text`, parses those bytes as
@@ -24,4 +24,4 @@ std::unique_ptr<SourcePlan> read_source_plan(Source& diagnostics,
 // identity (read_source_plan, the editor).
 void assign_package_labels(SourcePlan& plan);
 
-}  // namespace crux
+}  // namespace Agni

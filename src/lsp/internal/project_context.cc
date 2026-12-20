@@ -25,8 +25,8 @@
 #include "source/package_plan.h"
 #include "support/fingerprint.h"
 
-namespace crux::lsp {
-namespace cp = crux::project;
+namespace Agni::lsp {
+namespace cp = Agni::project;
 namespace fs = std::filesystem;
 namespace {
 bool IsInside(const fs::path& child, const fs::path& parent) {
@@ -315,4 +315,4 @@ std::vector<WorkspacePackage> WorkspacePackages(const fs::path& manifest_root,
   }
   return result;
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

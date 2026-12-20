@@ -27,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 // Work counters for scripts/perf_gate.py. The gate fixes the host platform and bypasses
 // the age-sensitive stat index for reproducible object read counts.
 struct Counters {
@@ -301,4 +301,4 @@ std::pair<std::string, std::string> noop_hit_report(const NoopRequest& request, 
                                                     const std::string& target,
                                                     const std::filesystem::path& output,
                                                     DiagnosticVersion version);
-} // namespace crux
+} // namespace Agni

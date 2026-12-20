@@ -15,9 +15,9 @@ bool Require(bool ok, const char* message) {
 }
 
 bool CheckWireBytes() {
-  using crux::snapshot_internal::DecodeProgramTables;
-  using crux::snapshot_internal::EncodeProgramTables;
-  using crux::snapshot_internal::ProgramTablesBlob;
+  using Agni::snapshot_internal::DecodeProgramTables;
+  using Agni::snapshot_internal::EncodeProgramTables;
+  using Agni::snapshot_internal::ProgramTablesBlob;
 
   // Nonempty first and last categories expose changes in order or framing.
   constexpr char kBytes[] =

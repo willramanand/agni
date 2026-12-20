@@ -29,7 +29,7 @@
 #include "source/span.h"
 #include "typed_walk.hpp"
 
-namespace crux {
+namespace Agni {
 
 using reach_internal::CollectConcreteNominalsImpl;
 using reach_internal::ForEachDynConformanceMethod;
@@ -545,4 +545,4 @@ std::expected<Reachability, ReachabilityError> ComputeReachability(
   return reach;
 }
 
-}  // namespace crux
+}  // namespace Agni

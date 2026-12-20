@@ -22,7 +22,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::lowering {
+namespace Agni::lowering {
 namespace {
 Attributes layout_attributes(std::vector<Attribute> kinds, const StorageLayout& layout) {
     Attributes attributes{std::move(kinds)};
@@ -536,7 +536,7 @@ Value Backend::dynamic_call(const Expr& call, const std::vector<Arg>& operands, 
     Function shape;
     shape.result = call.type;
     for (const auto& arg : call.args) {
-        crux::Parameter p{};
+        Agni::Parameter p{};
         p.type = arg->type;
         shape.parameters.push_back(std::move(p));
     }
@@ -573,7 +573,7 @@ Value Backend::pointer_call(const Expr& call, const std::vector<Arg>& operands, 
     Function shape;
     shape.result = call.type;
     for (size_t i = 1; i < call.args.size(); ++i) {
-        crux::Parameter p{};
+        Agni::Parameter p{};
         p.type = call.args[i]->type;
         shape.parameters.push_back(std::move(p));
     }
@@ -809,4 +809,4 @@ void Backend::emit_entry_point() {
         }
     }
 }
-} // namespace crux::lowering
+} // namespace Agni::lowering

@@ -21,7 +21,7 @@
 #include "support/fingerprint.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 void FilePlan::ResolveNativeCpu() {
@@ -317,4 +317,4 @@ bool FilePlan::ReadSourcePlan(FileRequest& request, Source& source) {
   }
   return true;
 }
-}  // namespace crux
+}  // namespace Agni

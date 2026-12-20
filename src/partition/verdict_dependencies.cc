@@ -13,7 +13,7 @@
 #include "base/hash.h"
 #include "partition/verdict_fields.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 struct Components {
@@ -177,4 +177,4 @@ std::vector<Digest> ComputeVerdictKeys(
   return final_keys;
 }
 
-}  // namespace crux
+}  // namespace Agni

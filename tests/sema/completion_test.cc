@@ -15,7 +15,7 @@
 #include "sema/body/symbols.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 void TestProbeScope() {
@@ -85,11 +85,11 @@ void TestProbeKinds() {
           "initializer probe lost field order");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestProbeScope();
-    crux::TestProbeKinds();
+    Agni::TestProbeScope();
+    Agni::TestProbeKinds();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

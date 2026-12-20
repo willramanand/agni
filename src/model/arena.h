@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 struct Expr;
 struct Stmt;
@@ -300,6 +300,6 @@ inline AstPtr<Node> make_match_arm(Args&&... args) {
 // heap under AstArenaPauseGuard.
 std::shared_ptr<Expr> to_shared_expr(AstPtr<Expr>&& root);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_ARENA_H_

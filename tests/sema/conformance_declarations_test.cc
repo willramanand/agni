@@ -9,7 +9,7 @@
 #include "model/unit.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::CheckModule;
 using testing::Require;
@@ -102,12 +102,12 @@ void TestStatementMethods() {
           "alias owner did not match canonical target");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestRejections();
-    crux::TestConditionalMarker();
-    crux::TestStatementMethods();
+    Agni::TestRejections();
+    Agni::TestConditionalMarker();
+    Agni::TestStatementMethods();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

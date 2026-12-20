@@ -11,7 +11,7 @@
 #include "backend/llvm/sink_support.h"
 #include "ir/builder.h"
 
-namespace crux {
+namespace Agni {
 
 using lowering::IrType;
 using lowering::Ref;
@@ -253,4 +253,4 @@ Ref LlvmSink::phi(IrType ir,
   return MakeRef(built);
 }
 
-}  // namespace crux
+}  // namespace Agni

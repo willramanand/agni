@@ -17,7 +17,7 @@
 #include "backend/llvm/sink_support.h"
 #include "ir/builder.h"
 
-namespace crux {
+namespace Agni {
 
 using lowering::IrType;
 using lowering::IrTypeNode;
@@ -224,4 +224,4 @@ lowering::Ref LlvmSink::static_storage(const std::string& name,
   return MakeAddress(variable);
 }
 
-}  // namespace crux
+}  // namespace Agni

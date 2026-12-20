@@ -32,7 +32,7 @@ struct Ops {
   }
   static uint64_t key(const Refs& refs) { return refs.bits; }
 };
-using Table = crux::borrow_sparse::Regions<Refs, Ops>;
+using Table = Agni::borrow_sparse::Regions<Refs, Ops>;
 
 int failures = 0;
 void check(bool ok, const char* what) {

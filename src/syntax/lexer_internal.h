@@ -9,7 +9,7 @@
 #include "syntax/token.h"
 #include "syntax/trivia.h"
 
-namespace crux {
+namespace Agni {
 struct Source;
 namespace syntax_internal {
 inline bool Alpha(char c) {
@@ -41,6 +41,6 @@ using InterpolationScans = std::unordered_map<size_t, InterpolationScan>;
                                InterpolationScans* scans = nullptr);
 
 }  // namespace syntax_internal
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SYNTAX_LEXER_INTERNAL_H_

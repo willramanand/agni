@@ -7,7 +7,7 @@
 #include <optional>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 struct Diagnostic;
 struct Function;
@@ -40,4 +40,4 @@ void check_redundant_return_move_expr(const Source& source, const SourceIndex& i
 void check_receiver_view_fn(const Program& program, const Source& source, const SourceIndex& index,
                             const Function& f, std::vector<Diagnostic>& out);
 
-} // namespace crux
+} // namespace Agni

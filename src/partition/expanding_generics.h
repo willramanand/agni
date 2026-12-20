@@ -6,11 +6,11 @@
 #include "model/function.h"
 #include "model/program.h"
 
-namespace crux {
+namespace Agni {
 
 // Generic calls whose parameter substitution can grow on recursion.
 std::unordered_set<const Function*> ExpandingGenerics(const Program& program);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PARTITION_EXPANDING_GENERICS_H_

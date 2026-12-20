@@ -10,7 +10,7 @@
 #include "sema/conformance/DefaultMethods.hpp"
 #include "sema/passes/declaration_recovery.h"
 
-namespace crux
+namespace Agni
 {
 
 class PhaseUnits;
@@ -43,4 +43,4 @@ auto CheckDirtyDeferredObligations(Program& program,
                                    std::span<const std::span<const ConcreteGenericCall>> concreteCallLists)
     -> SemaBailKind;
 
-} // namespace crux
+} // namespace Agni

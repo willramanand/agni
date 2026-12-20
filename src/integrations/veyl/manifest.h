@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-namespace crux::project {
+namespace Agni::project {
 // The project graph does not inspect these immutable, per-package values.
 struct ProjectInputs {
   enum class Assets { kProfile, kEmbed, kExternal };
@@ -14,6 +14,6 @@ struct ProjectInputs {
   Assets assets = Assets::kProfile;
 };
 inline constexpr std::string_view kGeneratedTree = ".agni/veyl/";
-}  // namespace crux::project
+}  // namespace Agni::project
 
 #endif  // AGNI_SRC_INTEGRATIONS_VEYL_MANIFEST_H_

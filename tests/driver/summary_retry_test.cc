@@ -3,8 +3,8 @@
 #include <stdexcept>
 
 int main() {
-  using crux::FileAttempt;
-  using crux::FileAttemptOutcome;
+  using Agni::FileAttempt;
+  using Agni::FileAttemptOutcome;
   int attempts = 0;
   int resets = 0;
   auto reset = [&] { ++resets; };
@@ -15,7 +15,7 @@ int main() {
     }
     return {resets == 1 ? 19 : 1, false};
   };
-  const auto first = crux::RunWithSummaryRetry(stale, reset);
+  const auto first = Agni::RunWithSummaryRetry(stale, reset);
   if (first.summary_stale || first.exit_code != 19 || attempts != 2 ||
       resets != 1) {
     return 1;
@@ -25,7 +25,7 @@ int main() {
   auto next = [](FileAttempt attempt) -> FileAttemptOutcome {
     return {attempt == FileAttempt::kInitial ? 37 : 1, false};
   };
-  const auto second = crux::RunWithSummaryRetry(next, reset);
+  const auto second = Agni::RunWithSummaryRetry(next, reset);
   if (second.summary_stale || second.exit_code != 37 || resets != 1) {
     return 2;
   }
@@ -34,7 +34,7 @@ int main() {
     ++attempts;
     return {0, true};
   };
-  const auto repeated = crux::RunWithSummaryRetry(repeat, reset);
+  const auto repeated = Agni::RunWithSummaryRetry(repeat, reset);
   if (!repeated.summary_stale || attempts != 4 || resets != 2) {
     return 3;
   }
@@ -43,7 +43,7 @@ int main() {
     throw std::runtime_error("error");
   };
   try {
-    (void)crux::RunWithSummaryRetry(error, reset);
+    (void)Agni::RunWithSummaryRetry(error, reset);
     return 5;
   } catch (const std::runtime_error&) {
     if (resets != 2) {

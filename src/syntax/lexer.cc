@@ -23,7 +23,7 @@
 #include "syntax/token.h"
 #include "syntax/trivia.h"
 
-namespace crux {
+namespace Agni {
 
 using syntax_internal::Alpha;
 using syntax_internal::Digit;
@@ -601,4 +601,4 @@ std::optional<std::vector<Token>> LexSkipping(Source& s,
   return out;
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -6,7 +6,7 @@
 #include <string_view>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 struct DiagnosticChapter {
     const char* file;    // "06-borrowing.md"
     const char* title;   // the chapter's `#` heading
@@ -35,4 +35,4 @@ std::string explain_markdown(const DiagnosticExplanation& explanation, std::stri
 std::string manual_link(const DiagnosticExplanation& explanation);
 // `agni explain CODE`: prints to stdout; 0 on success, 1 for an unknown code, 2 for bad usage.
 int run_explain(int argc, char** argv);
-} // namespace crux
+} // namespace Agni

@@ -4,7 +4,7 @@
 #include <string_view>
 
 void CheckBuiltinAnnotations() {
-  namespace annotations = crux::annotations;
+  namespace annotations = Agni::annotations;
   const auto entries = annotations::Entries();
   if (entries.empty() || !annotations::Find("layout", "align") ||
       annotations::Find("layout", "not_a_directive") ||

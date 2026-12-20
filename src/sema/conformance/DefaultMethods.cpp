@@ -27,7 +27,7 @@
 #include "sema/types/construction.h"
 #include "source/span.h"
 
-namespace crux
+namespace Agni
 {
 
 namespace
@@ -259,4 +259,4 @@ auto SynthesizeDefaultMethod(Program& program, std::vector<DefaultConformanceUse
     return raw;
 }
 
-} // namespace crux
+} // namespace Agni

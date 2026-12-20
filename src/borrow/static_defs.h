@@ -10,14 +10,14 @@
 
 #include "borrow/cfg.h"
 
-namespace crux {
+namespace Agni {
 struct Expr;
 struct Stmt;
 struct Function;
 struct Program;
-}  // namespace crux
+}  // namespace Agni
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 // sp5 slice 6 (D174): flow-insensitive Steensgaard points-to over one body. A
 // class (union-find node) stands for the storage of some locals,
@@ -173,6 +173,6 @@ class ShareForest {
               const std::vector<uint32_t>& innermost, uint32_t h, uint32_t p);
 };
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal
 
 #endif  // AGNI_SRC_BORROW_STATIC_DEFS_H_

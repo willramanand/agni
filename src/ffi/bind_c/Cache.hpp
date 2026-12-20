@@ -9,7 +9,7 @@
 #include "ffi/bind_c/Options.hpp"
 #include "ffi/bind_c/manifest.h"
 
-namespace crux::bind_c {
+namespace Agni::bind_c {
 
 // D795: `<dir>/../lib/clang/<v>/include` (Windows bin/libclang.dll) or
 // `<dir>/clang/<v>/include` (lib/libclang.so) holding stddef.h; the highest
@@ -36,6 +36,6 @@ bool UpToDate(const Manifest& old, const Options& options,
 // macros).
 void ReportSkips(const std::vector<ManifestSkip>& skips);
 
-}  // namespace crux::bind_c
+}  // namespace Agni::bind_c
 
 #endif  // AGNI_SRC_FFI_BIND_C_CACHE_HPP_

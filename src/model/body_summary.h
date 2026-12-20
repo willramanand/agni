@@ -10,7 +10,7 @@
 #include "model/function.h"
 #include "model/surface_hash.h"
 
-namespace crux {
+namespace Agni {
 
 struct SummaryReceiverView {
   uint32_t fn_index = 0;
@@ -56,6 +56,6 @@ struct SummaryFile {
   std::vector<UnitSummary> units;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_BODY_SUMMARY_H_

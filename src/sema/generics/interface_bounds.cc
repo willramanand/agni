@@ -21,7 +21,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 // The nominal a conformance is recorded for: an instance's template (one impl
 // covers every instance, D479), else the type itself.
@@ -380,4 +380,4 @@ void CheckOutputIsSelf(Program& program, const GenericParam& p, size_t j,
       span);
 }
 
-}  // namespace crux
+}  // namespace Agni

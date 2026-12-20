@@ -7,7 +7,7 @@
 #include "sema/types/resolve.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Enumeration;
 struct Module;
@@ -26,6 +26,6 @@ std::pair<Structure*, Enumeration*> FindTemplate(Program& program, Unit& unit,
 Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
                          Span span, const LocalNames* locals);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_TYPES_TEMPLATE_RESOLUTION_H_

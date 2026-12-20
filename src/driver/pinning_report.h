@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_DRIVER_PINNING_REPORT_H_
 #define AGNI_SRC_DRIVER_PINNING_REPORT_H_
 
-namespace crux {
+namespace Agni {
 struct Program;
 struct Source;
 enum class PinningFailure { kStop, kCollect };
@@ -10,6 +10,6 @@ enum class PinningFailure { kStop, kCollect };
 // Returns true when no new pinning diagnostics were emitted.
 bool ReportPinning(Program& program, Source& source,
                    PinningFailure failure = PinningFailure::kStop);
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DRIVER_PINNING_REPORT_H_

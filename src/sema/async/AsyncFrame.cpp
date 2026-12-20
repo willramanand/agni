@@ -23,7 +23,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::async_internal {
+namespace Agni::async_internal {
 
 void Transform::record_stop(Diagnostic&& diagnostic) {
     RecordFailure(source, std::move(diagnostic));
@@ -462,4 +462,4 @@ void Transform::run(OriginCounters counters) {
     }
 }
 
-}  // namespace crux::async_internal
+}  // namespace Agni::async_internal

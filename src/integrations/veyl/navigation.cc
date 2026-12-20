@@ -19,7 +19,7 @@
 #include "protocol/Json.hpp"
 #include "source/span.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 using Agni::Protocol::Json;
 using Agni::Protocol::TryParseJson;
 namespace {
@@ -288,4 +288,4 @@ TryLoadProjectNavigation(project::Graph& graph,
   return std::optional<ProjectNavigation>{
       ProjectNavigation{std::move(*index), Query}};
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

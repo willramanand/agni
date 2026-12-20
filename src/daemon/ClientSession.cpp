@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 namespace {
@@ -245,4 +245,4 @@ std::string format_daemon_status_human(const std::vector<DaemonWorkerStatus>& wo
     return oss.str();
 }
 
-} // namespace crux
+} // namespace Agni

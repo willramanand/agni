@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_PARTITION_INSTANCE_MEMO_H_
 #define AGNI_SRC_PARTITION_INSTANCE_MEMO_H_
 
-namespace crux {
+namespace Agni {
 
 struct InstanceCounters;
 struct Partition;
@@ -18,6 +18,6 @@ bool CapturePartitionMemo(const Program& program, const Partition& result,
 bool MaterializePartitionMemo(Program& program, const PartitionMemo& memo,
                               Partition& result, InstanceCounters counters);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PARTITION_INSTANCE_MEMO_H_

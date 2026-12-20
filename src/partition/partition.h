@@ -13,7 +13,7 @@
 
 #include "model/arena.h"
 
-namespace crux {
+namespace Agni {
 
 struct Function;
 struct Constant;
@@ -193,6 +193,6 @@ struct Partition {
   std::unordered_set<std::string_view> memory_names;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PARTITION_PARTITION_H_

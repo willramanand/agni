@@ -7,7 +7,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Type;
@@ -33,6 +33,6 @@ void CheckOutputIsSelf(Program& program, const GenericParam& p, size_t j,
                        const Type& argument, const std::string& where,
                        Source& source, Span span);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_GENERICS_INTERFACE_BOUNDS_H_

@@ -2,7 +2,7 @@
 
 #include <atomic>
 
-namespace crux::lowering {
+namespace Agni::lowering {
 
 namespace {
 std::atomic<bool> error_traces_enabled{false};
@@ -21,4 +21,4 @@ ErrorTraceScope::~ErrorTraceScope() {
   error_traces_enabled.store(previous_, std::memory_order_relaxed);
 }
 
-}  // namespace crux::lowering
+}  // namespace Agni::lowering

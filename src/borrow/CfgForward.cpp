@@ -11,7 +11,7 @@
 #include "model/ast.h"
 #include "model/type.h"
 
-namespace crux::borrow_cfg {
+namespace Agni::borrow_cfg {
 
 namespace {
 // Lowers one body into the forward graph. Scope levels follow the old recursive
@@ -546,4 +546,4 @@ Forward build_forward(const Stmt& body) {
   return graph;
 }
 
-}  // namespace crux::borrow_cfg
+}  // namespace Agni::borrow_cfg

@@ -17,7 +17,7 @@
 #include "support/tool_name.h"
 #include "target.hpp"
 
-namespace crux::cli {
+namespace Agni::cli {
 double ElapsedMilliseconds(std::chrono::steady_clock::time_point start) {
   return std::chrono::duration<double, std::milli>(
              std::chrono::steady_clock::now() - start)
@@ -26,7 +26,7 @@ double ElapsedMilliseconds(std::chrono::steady_clock::time_point start) {
 
 void ProjectReport::Emit(int code, const std::string& diagnostic,
                          const std::string& message) const {
-  crux::progress::stop();  // the report never lands on the progress line
+  Agni::progress::stop();  // the report never lands on the progress line
   if (!json) {
     if (code == 0 && migration.active && !migration.unified_diff.empty()) {
       Relay(std::cout, migration.unified_diff);
@@ -38,8 +38,8 @@ void ProjectReport::Emit(int code, const std::string& diagnostic,
       }
       Relay(std::cerr, compiler->err);
     }
-    const bool rich = style == crux::DiagnosticStyle::Rich;
-    const auto p = crux::ansi_palette(color);
+    const bool rich = style == Agni::DiagnosticStyle::Rich;
+    const auto p = Agni::ansi_palette(color);
     if (!quiet && graph) {
       for (const auto& w : graph->warnings) {
         if (rich) {
@@ -63,20 +63,20 @@ void ProjectReport::Emit(int code, const std::string& diagnostic,
       }
       if (rich && suggest_usage) {
         std::cerr << "  " << p.cyan_bold << "help:" << p.reset << " Run `"
-                  << crux::tool_name << " --help` for commands and options.\n";
+                  << Agni::tool_name << " --help` for commands and options.\n";
       }
     }
     return;
   }
   std::cout << "{\"schema_version\":\"1.0\",\"component\":"
-            << Agni::Support::JsonString(std::string(crux::tool_name))
+            << Agni::Support::JsonString(std::string(Agni::tool_name))
             << ",\"tool_version\":"
                "\"" CRUX_COMPILER_VERSION "\",\"command\":"
             << Agni::Support::JsonString(command) << ",\"status\":"
             << Agni::Support::JsonString(code == 0 ? "success" : "error")
             << ",\"exit_code\":" << code
             << ",\"offline\":" << (offline ? "true" : "false")
-            << ",\"target_model\":" << crux::target_description_json(*target)
+            << ",\"target_model\":" << Agni::target_description_json(*target)
             << ",\"locked\":" << (locked ? "true" : "false") << ",\"phases\":[";
   bool first = true;
   for (const auto& phase : phases) {
@@ -272,4 +272,4 @@ void ProjectReport::Emit(int code, const std::string& diagnostic,
   std::cout << "]}\n";
 }
 
-}  // namespace crux::cli
+}  // namespace Agni::cli

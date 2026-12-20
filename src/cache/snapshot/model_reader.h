@@ -22,7 +22,7 @@
 #include "model/unit.h"
 #include "source/span.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 Function* ResolveUnitFn(Unit& u, const SnapFnRef& ref);
 
@@ -103,6 +103,6 @@ struct AstReader {
   void ReadUnitBlob(Module& m, std::vector<Span>& inactive_spans);
 };
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal
 
 #endif  // AGNI_SRC_CACHE_SNAPSHOT_MODEL_READER_H_

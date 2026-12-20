@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 struct Program;
 struct Partition;
 
@@ -45,6 +45,6 @@ ProgramLinkDemands CollectProgramLinkDemands(
 // archive.
 std::vector<std::string_view> VendorArchiveSystemLinks(
     std::string_view vendor_lib, std::string_view os);
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DRIVER_LINK_DEMANDS_H_

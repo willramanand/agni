@@ -16,7 +16,7 @@
 #include "lsp/bounds.h"
 #include "protocol/Json.hpp"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 struct Frame {
   std::string body;
   bool eof = false;
@@ -96,6 +96,6 @@ struct TransportHooks {
 extern TransportHooks transport_hooks;
 void Send(const Agni::Protocol::Json& message);
 void Log(const std::string& message);
-}  // namespace crux::lsp
+}  // namespace Agni::lsp
 
 #endif  // AGNI_SRC_LSP_TRANSPORT_H_

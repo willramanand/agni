@@ -7,7 +7,7 @@
 #include "syntax/lexer.h"
 #include "syntax/token.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 
 size_t skip_quoted_literal(std::string_view text, size_t pos, char quote) {
@@ -458,4 +458,4 @@ bool contains_as_keyword(std::string_view text) {
   return false;
 }
 
-}  // namespace crux
+}  // namespace Agni

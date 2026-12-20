@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-namespace crux {
+namespace Agni {
 
 namespace {
 bool ReplayableEffectKind(SummaryEffect kind) {
@@ -50,4 +50,4 @@ bool ValidateRecordedEffect(const RecordedEffect& effect) {
       [](const std::string& arg) { return ValidEffectString(arg); });
 }
 
-}  // namespace crux
+}  // namespace Agni

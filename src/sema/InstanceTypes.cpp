@@ -21,7 +21,7 @@
 #include "sema/types/construction.h"
 #include "source/span.h"
 
-namespace crux
+namespace Agni
 {
 
 // R8.1: a generic instance's clone forms `T fails E` shapes nothing spelled
@@ -175,4 +175,4 @@ std::string atomic_instance_lock_free(const Program& program, const Type& type)
     return AtomicLockFree(program, atomic->instance_args[0]);
 }
 
-} // namespace crux
+} // namespace Agni

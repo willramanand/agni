@@ -7,7 +7,7 @@
 #include "base/file_metadata.h"
 #include "cache/stat_index.h"
 
-namespace crux::daemon_internal {
+namespace Agni::daemon_internal {
 
 inline int64_t WallNowNs() {
   const auto now = std::chrono::system_clock::now().time_since_epoch();
@@ -29,6 +29,6 @@ inline bool StatOutsideRacyWindow(const FileStatMeta& st, int64_t ref_ns) {
   return true;
 }
 
-}  // namespace crux::daemon_internal
+}  // namespace Agni::daemon_internal
 
 #endif  // AGNI_SRC_DAEMON_FILE_CLOCK_H_

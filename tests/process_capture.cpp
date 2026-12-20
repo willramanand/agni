@@ -79,7 +79,7 @@ int main(int argc, char** argv) {
         }
         if (argc >= 3 && std::string(argv[1]) == "--dump-env") {
             for (int i = 2; i < argc; ++i) {
-                const auto val = crux::TryEnvironmentValue(argv[i]);
+                const auto val = Agni::TryEnvironmentValue(argv[i]);
                 if (!val) {
                     std::fprintf(stderr, "EnvironmentValue failed: %s\n", val.error().c_str());
                     return 1;
@@ -98,7 +98,7 @@ int main(int argc, char** argv) {
             return 0;
         }
 #endif
-        const auto self_path = crux::TryExecutablePath();
+        const auto self_path = Agni::TryExecutablePath();
         require(self_path.has_value(), self_path ? "" : self_path.error());
         const std::string self = self_path->string();
 #ifdef _WIN32
@@ -111,7 +111,7 @@ int main(int argc, char** argv) {
             const auto parent = affinity();
             for (const auto jobs : {1, 4, 128}) {
                 const auto linked =
-                    crux::TryCaptureLinker({self, "--print-affinity"}, static_cast<size_t>(jobs));
+                    Agni::TryCaptureLinker({self, "--print-affinity"}, static_cast<size_t>(jobs));
                 require(linked.has_value(), linked ? "" : linked.error());
                 require(linked->exit_code == 7 && linked->err == "linker stderr",
                         "linker exit status and stderr must survive capture");
@@ -121,14 +121,14 @@ int main(int argc, char** argv) {
                         "linker must stay within both its job budget and inherited affinity");
                 require(affinity() == parent, "linker changed the parent affinity");
             }
-            const auto refused = crux::TryCaptureLinker({self + ".missing.exe"}, 1);
+            const auto refused = Agni::TryCaptureLinker({self + ".missing.exe"}, 1);
             require(!refused && refused.error().find("cannot launch") != std::string::npos &&
                         affinity() == parent,
                     "failed linker launch affected the parent");
         }
 #endif
         auto capture = [](const auto&... args) {
-            auto result = crux::TryCaptureProcess(args...);
+            auto result = Agni::TryCaptureProcess(args...);
             require(result.has_value(), result ? "" : result.error());
             return std::move(*result);
         };
@@ -181,7 +181,7 @@ int main(int argc, char** argv) {
                 try {
                     const size_t out_n = 128 + i * 37;
                     const size_t err_n = 64 + i * 29;
-                    const auto res = crux::TryCaptureProcess(
+                    const auto res = Agni::TryCaptureProcess(
                         {self, "--emit", std::to_string(out_n), std::to_string(err_n)}, 10000);
                     if (!res) {
                         errors[i] = res.error();
@@ -220,8 +220,8 @@ int main(int argc, char** argv) {
         require(normalized == "CRUX_CAP_A_B=a_b\nCRUX_CAP_AA=aa\nCRUX_CAP__UNDER=under\n"
                               "CRUX_CAP_Z=z\n",
                 "unexpected child environment output: " + normalized);
-        const auto cap_ab = crux::TryEnvironmentValue("CRUX_CAP_A_B");
-        const auto cap_aa = crux::TryEnvironmentValue("CRUX_CAP_AA");
+        const auto cap_ab = Agni::TryEnvironmentValue("CRUX_CAP_A_B");
+        const auto cap_aa = Agni::TryEnvironmentValue("CRUX_CAP_AA");
         require(cap_ab && !cap_ab->has_value() && cap_aa && !cap_aa->has_value(),
                 "capture_process must not mutate parent environment");
 #if defined(__linux__)
@@ -232,19 +232,19 @@ int main(int argc, char** argv) {
         const int base_nice = getpriority(PRIO_PROCESS, 0);
         require(errno == 0, "getpriority failed");
         if (base_nice < 10) {
-            crux::SetProcessPriority(crux::ProcessPriority::kBelowNormal);
+            Agni::SetProcessPriority(Agni::ProcessPriority::kBelowNormal);
             std::string tool_nice, user_nice, failure;
             std::thread worker([&] {
                 try {
-                    crux::TuneWorkerThread();
-                    const auto tool = crux::TryCaptureProcess({self, "--print-nice"});
+                    Agni::TuneWorkerThread();
+                    const auto tool = Agni::TryCaptureProcess({self, "--print-nice"});
                     if (!tool) {
                         failure = tool.error();
                         return;
                     }
                     tool_nice = tool->out;
                     const auto user =
-                        crux::TryCaptureProcess({self, "--print-nice"}, SIZE_MAX, false, 0, nullptr,
+                        Agni::TryCaptureProcess({self, "--print-nice"}, SIZE_MAX, false, 0, nullptr,
                                                 nullptr, nullptr, nullptr, false, true);
                     if (!user) {
                         failure = user.error();

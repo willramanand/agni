@@ -101,11 +101,11 @@
 #define CRUX_NO_FAST_EXIT 0
 #endif
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   const auto fail = [&](std::string code, std::string message) -> int {
-    ::crux::RecordFailure(source,
+    ::Agni::RecordFailure(source,
                           Diagnostic{std::move(code), std::move(message),
                                      {0, 0}, source.locate({0, 0})});
     return 1;
@@ -120,7 +120,7 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   const IrFaultPlan fault_plan;
   const auto fault = fault_plan.Mode();
   BuildIdentity build_identity(file_request, file_plan, source,
-                               crux::kCompilerBuildId);
+                               Agni::kCompilerBuildId);
   if (!build_identity.ok) {
     return 1;
   }
@@ -644,4 +644,4 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
   std::_Exit(0);
 #endif
 }
-}  // namespace crux
+}  // namespace Agni

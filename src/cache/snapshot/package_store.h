@@ -19,7 +19,7 @@
 #include "model/program.h"
 #include "model/surface_hash.h"
 
-namespace crux {
+namespace Agni {
 
 // L4.9: Generalized per-package checked snapshots (`.cxpkgmod`).
 struct PackageSourceInput {
@@ -85,6 +85,6 @@ bool HydratePackageSnapshotUnits(
         upstream_states = {},
     bool require_surface_match = false, int64_t now_ns = StdSnapshotNowNs());
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_SNAPSHOT_PACKAGE_STORE_H_

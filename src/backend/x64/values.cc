@@ -10,7 +10,7 @@
 #include "backend/x64/value_types.h"
 #include "ir/builder.h"
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 using lowering::IrType;
 using lowering::IrTypeNode;
@@ -259,4 +259,4 @@ void FunctionEncoder::StoreValToMem(Ref src, IrType t, Reg dst_base,
   EmitCopyBytes(kR10, kR11, sz);
 }
 
-}  // namespace crux::x64
+}  // namespace Agni::x64

@@ -10,7 +10,7 @@
 #include "sema/types/nominal_layout.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::CheckModule;
 using testing::Require;
@@ -105,14 +105,14 @@ void TestLimit() {
           "oversized aggregate diagnostic changed");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestNested();
-    crux::TestRecordRules();
-    crux::TestInstances();
-    crux::TestLimit();
-    crux::TestWorkerLayouts();
+    Agni::TestNested();
+    Agni::TestRecordRules();
+    Agni::TestInstances();
+    Agni::TestLimit();
+    Agni::TestWorkerLayouts();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

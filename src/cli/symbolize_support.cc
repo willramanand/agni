@@ -29,7 +29,7 @@
 #include "platform/input_limits.h"
 #include "platform/subprocess.h"
 
-namespace crux::cli {
+namespace Agni::cli {
 namespace fs = std::filesystem;
 namespace {
 std::string_view Trimmed(std::string_view line) {
@@ -461,7 +461,7 @@ std::string SymbolizeLog(const fs::path& executable, const std::string& log,
     (void)error;
     command.push_back("0x" + std::string(buffer, end));
   }
-  const auto proc = crux::TryCaptureProcess(
+  const auto proc = Agni::TryCaptureProcess(
       command, SymbolizeLimits::kSymbolizerOutput, false, timeout_ms);
   if (!proc) {
     warning = proc.error() + "; frames left raw";
@@ -493,4 +493,4 @@ std::string SymbolizeLog(const fs::path& executable, const std::string& log,
   }
   return rewritten;
 }
-}  // namespace crux::cli
+}  // namespace Agni::cli

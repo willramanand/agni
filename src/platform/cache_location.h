@@ -5,7 +5,7 @@
 #include <filesystem>
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 // The secret's location split for RequireNoLinks: `base` is trusted (the user's
 // own cache root, or the test override's grandparent); every entry of
@@ -22,6 +22,6 @@ struct CacheKeyLocation {
 [[nodiscard]] std::expected<std::filesystem::path, std::string>
 TryCacheSecretPath();
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PLATFORM_CACHE_LOCATION_H_

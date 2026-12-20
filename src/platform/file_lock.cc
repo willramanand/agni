@@ -25,7 +25,7 @@
 #include <cerrno>
 #endif
 
-namespace crux {
+namespace Agni {
 
 namespace {
 enum class LockAttempt { kLocked, kBusy, kFailed };
@@ -168,4 +168,4 @@ FileLock::~FileLock() {
 #endif
 }
 
-}  // namespace crux
+}  // namespace Agni

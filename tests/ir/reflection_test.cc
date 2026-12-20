@@ -18,9 +18,9 @@
 
 namespace {
 
-using crux::Program;
-using crux::Structure;
-using crux::Type;
+using Agni::Program;
+using Agni::Structure;
+using Agni::Type;
 
 void Check(bool passed, const char* description) {
   if (!passed) {
@@ -31,7 +31,7 @@ void Check(bool passed, const char* description) {
 void CheckFailure(const Program& program, const Type& type,
                   std::string_view expected) {
   std::string why;
-  Check(!crux::ReflectDescriptor(program, type, why) && why == expected,
+  Check(!Agni::ReflectDescriptor(program, type, why) && why == expected,
         "unexpected descriptor diagnostic");
 }
 
@@ -69,7 +69,7 @@ void CheckFields(Program& program, Structure& record, const Type& type) {
       "1\0"
       "resolve_entry\0";
   std::string why;
-  Check(crux::ReflectDescriptor(program, type, why) ==
+  Check(Agni::ReflectDescriptor(program, type, why) ==
             std::string_view(kDescriptor, sizeof(kDescriptor) - 1),
         "descriptor wire spelling changed");
   link.text = std::string("symbol\0extra", 12);
@@ -83,19 +83,19 @@ void CheckFields(Program& program, Structure& record, const Type& type) {
 }
 
 void CheckKinds(Program& program) {
-  auto target = crux::host_target();
+  auto target = Agni::host_target();
   program.target = &target;
   target.pointer_bits = 32;
-  Check(crux::ReflectKind(program, Type("usize")) == 7 &&
-            crux::ReflectKind(program, Type("isize")) == 3,
+  Check(Agni::ReflectKind(program, Type("usize")) == 7 &&
+            Agni::ReflectKind(program, Type("isize")) == 3,
         "32-bit integer reflection");
   target.pointer_bits = 64;
-  Check(crux::ReflectKind(program, Type("usize")) == 8 &&
-            crux::ReflectKind(program, Type("isize")) == 4,
+  Check(Agni::ReflectKind(program, Type("usize")) == 8 &&
+            Agni::ReflectKind(program, Type("isize")) == 4,
         "64-bit integer reflection");
-  program.target = &crux::host_target();
-  Check(crux::ReflectKind(program, Type("Table")) == 11, "record reflection");
-  Check(crux::ReflectTypeName(Type::array(Type("pkg.Widget"), 3)) ==
+  program.target = &Agni::host_target();
+  Check(Agni::ReflectKind(program, Type("Table")) == 11, "record reflection");
+  Check(Agni::ReflectTypeName(Type::array(Type("pkg.Widget"), 3)) ==
             "pkg::Widget[3]",
         "qualified names in composed types");
 }
@@ -106,7 +106,7 @@ int main() try {
   Structure record;
   record.name = "Table";
   Program program;
-  program.structures = std::make_unique<crux::StringUnorderedMap<Structure*>>();
+  program.structures = std::make_unique<Agni::StringUnorderedMap<Structure*>>();
   program.structures->emplace(record.name, &record);
   CheckFields(program, record, Type("Table"));
   CheckKinds(program);
@@ -114,9 +114,9 @@ int main() try {
   // The lookup used by lowering requires an actual enum declaration.
   const Type tag("Tag");
   Check(!program.IsConcreteEnum(tag), "missing enumeration table");
-  crux::Enumeration enumeration;
+  Agni::Enumeration enumeration;
   program.enumerations =
-      std::make_unique<crux::StringUnorderedMap<crux::Enumeration*>>();
+      std::make_unique<Agni::StringUnorderedMap<Agni::Enumeration*>>();
   program.enumerations->emplace("Tag", &enumeration);
   auto parameter = tag;
   parameter.form = Type::Parameter;

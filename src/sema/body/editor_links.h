@@ -14,7 +14,7 @@
 #include "model/type.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Enumeration;
 struct Expr;
@@ -87,6 +87,6 @@ class EditorLinks {
                         const Expr* receiver_expr);
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_EDITOR_LINKS_H_

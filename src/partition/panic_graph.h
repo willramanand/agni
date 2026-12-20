@@ -8,7 +8,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 // Parses only the text IR produced by the compiler. Multiple definitions of
 // the same symbol (linkonce instances) contribute a union of their edges.
@@ -29,6 +29,6 @@ class PanicGraph {
   std::unordered_map<std::string, std::string> panic_codes_;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PARTITION_PANIC_GRAPH_H_

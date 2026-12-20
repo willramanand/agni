@@ -31,7 +31,7 @@
 #include "source/span.h"
 #include "syntax/identifier.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 using Agni::Protocol::Json;
 namespace {
 std::string Spelled(const std::string& text, Span span) {
@@ -480,4 +480,4 @@ Json Server::Rename(Document& document, const Json& params) {
   result.Set("changes", std::move(by_uri));
   return result;
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

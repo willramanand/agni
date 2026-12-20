@@ -21,7 +21,7 @@
 #include "sema/body/references.h"
 #include "sema/linear.h"
 #include "source/source_file.h"
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 void TestLocalTypes() {
@@ -94,12 +94,12 @@ void TestLinearUse() {
           "linear violation changed");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestLocalTypes();
-    crux::TestDestructure();
-    crux::TestLinearUse();
+    Agni::TestLocalTypes();
+    Agni::TestDestructure();
+    Agni::TestLinearUse();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

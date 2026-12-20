@@ -9,7 +9,7 @@
 #include "base/digest.h"
 #include "blake3.h"
 
-namespace crux {
+namespace Agni {
 
 Hasher::Hasher() { blake3_hasher_init(&state_); }
 Hasher::Hasher(const Digest& key) {
@@ -51,4 +51,4 @@ std::string ToHex(const Digest& digest) {
 }
 std::string HashHex(std::string_view bytes) { return ToHex(HashBytes(bytes)); }
 
-}  // namespace crux
+}  // namespace Agni

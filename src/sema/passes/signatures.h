@@ -8,7 +8,7 @@
 
 #include "sema/passes/declaration_recovery.h"
 
-namespace crux {
+namespace Agni {
 
 struct Function;
 struct GenericParam;
@@ -42,6 +42,6 @@ bool MentionsRefAssociated(const Interface& interface, const Type& type);
                                                    const Interface& interface,
                                                    const Function& requirement);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_PASSES_SIGNATURES_H_

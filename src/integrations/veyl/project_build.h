@@ -8,7 +8,7 @@
 
 #include "package/error.h"
 
-namespace crux::project {
+namespace Agni::project {
 struct Graph;
 // One invocation owns a prepared set of runtime artifacts. Check both
 // destinations before compilation and repeat checks immediately before writing.
@@ -25,6 +25,6 @@ struct ProjectArtifacts {
 };
 [[nodiscard]] std::expected<ProjectArtifacts, Error> TryPrepareProjectInputs(
     Graph& graph, bool release, const std::string& target);
-}  // namespace crux::project
+}  // namespace Agni::project
 
 #endif  // AGNI_SRC_INTEGRATIONS_VEYL_PROJECT_BUILD_H_

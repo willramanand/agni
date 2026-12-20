@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::lsp {
+namespace Agni::lsp {
 namespace {
 
 // The interface `path` names from `unit` (bare = this module's; `a.b.I` through
@@ -524,4 +524,4 @@ std::vector<Candidate> AnnotationCandidates(const Program& program,
   return out;
 }
 
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

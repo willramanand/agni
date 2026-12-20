@@ -8,7 +8,7 @@
 #include "model/declarations.h"
 #include "model/module.h"
 
-namespace crux::syntax_codec_internal {
+namespace Agni::syntax_codec_internal {
 
 void AstDecoder::ReadField(Field& f) {
   f.name = r.ReadString();
@@ -617,4 +617,4 @@ void AstDecoder::ReadModule(Module& m) {
   }
 }
 
-}  // namespace crux::syntax_codec_internal
+}  // namespace Agni::syntax_codec_internal

@@ -8,7 +8,7 @@
 
 #include "partition/reachability.h"
 
-namespace crux {
+namespace Agni {
 struct FileRequest;
 struct FilePlan;
 struct NoopProbe;
@@ -31,5 +31,5 @@ struct PartitionInputs {
   std::optional<SummaryReachMap> summary_reach;
   std::optional<SummaryReachMap> std_reach;
 };
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_PARTITION_INPUTS_H_

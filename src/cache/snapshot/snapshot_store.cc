@@ -39,7 +39,7 @@
 #include "source/source_limits.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 // Every route the loader can discover must fit the persisted format.
 static_assert(kModuleExportHopLimit == kStdSnapshotMaxExportHops);
 
@@ -383,4 +383,4 @@ bool VerifyStdSnapshotUnitFresh(const StdSnapshotUnitIndex& entry,
                                     full_path, now_ns, out_stat);
 }
 
-}  // namespace crux
+}  // namespace Agni

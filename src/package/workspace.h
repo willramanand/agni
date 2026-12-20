@@ -10,7 +10,7 @@
 #include "package/error.h"
 #include "package/package_graph.h"
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 // D-B20 workspaces: `[workspace] members = ["dir", ..]` in a root manifest
 // (with or without its own `[package]`) shares one agni.lock at the workspace
@@ -47,6 +47,6 @@ void MemberView(Graph& graph, const std::filesystem::path& root,
     const LockScope& scope, const std::filesystem::path& root,
     const char* command);
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
 #endif  // AGNI_SRC_PACKAGE_WORKSPACE_H_

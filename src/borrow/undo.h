@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::borrow_undo {
+namespace Agni::borrow_undo {
 
 using Journal = std::vector<std::function<void()>>;
 
@@ -126,6 +126,6 @@ class MemoUndoScope {
   }
 };
 
-}  // namespace crux::borrow_undo
+}  // namespace Agni::borrow_undo
 
 #endif  // AGNI_SRC_BORROW_UNDO_H_

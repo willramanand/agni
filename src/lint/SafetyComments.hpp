@@ -6,7 +6,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Diagnostic;
 struct Source;
@@ -31,4 +31,4 @@ void check_safety_target(const Source& source, const SourceIndex& index,
                          std::string op, std::string missing_msg,
                          std::vector<Diagnostic>& out);
 
-}  // namespace crux
+}  // namespace Agni

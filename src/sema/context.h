@@ -7,7 +7,7 @@
 
 #include "sema/declaration_index.h"
 
-namespace crux {
+namespace Agni {
 struct Program;
 struct Source;
 
@@ -37,5 +37,5 @@ struct CheckIndex final {
   mutable std::mutex edit_lock_;
   mutable std::unordered_map<const Source*, std::string> edit_hashes_;
 };
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_SEMA_CONTEXT_H_

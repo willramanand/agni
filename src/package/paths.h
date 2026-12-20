@@ -9,7 +9,7 @@
 
 #include "package/error.h"
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 std::optional<std::filesystem::path> ManifestIn(
     const std::filesystem::path& directory);
@@ -30,6 +30,6 @@ std::filesystem::path NormalizeLogical(const std::filesystem::path& p);
 
 const std::set<std::string>& UnownedDirectories();
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
 #endif  // AGNI_SRC_PACKAGE_PATHS_H_

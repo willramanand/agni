@@ -15,7 +15,7 @@
 #include "source/span.h"
 #include "abi/CallingConvention.hpp"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // Use the same spelling for pointers, slices, tuples and other wrappers in
@@ -191,4 +191,4 @@ std::string display_diagnostic_type(const Program& program, const Type& type) {
       type, [&](const Type& named) { return DiagnosticName(program, named); });
 }
 
-}  // namespace crux
+}  // namespace Agni

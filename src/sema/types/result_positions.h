@@ -5,7 +5,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Type;
 struct Program;
@@ -21,6 +21,6 @@ void ChargeNominalResults(Program& program, Source& source, const Type& type,
 void ChargeValueResults(Program& program, Source& source, const Type& type,
                         Span span);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_TYPES_RESULT_POSITIONS_H_

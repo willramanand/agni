@@ -13,7 +13,7 @@
 #include "sema/passes/ResultBorrows.hpp"
 #include "source/source_file.h"
 
-namespace crux
+namespace Agni
 {
 namespace
 {
@@ -68,15 +68,15 @@ void CheckEntryOrder()
             "entry without a spawn method missed validation");
 }
 } // namespace
-} // namespace crux
+} // namespace Agni
 
 auto main() -> int
 {
     try
     {
-        crux::CheckReceiverAndDestructor();
-        crux::CheckDeclaredAndAsyncLoans();
-        crux::CheckEntryOrder();
+        Agni::CheckReceiverAndDestructor();
+        Agni::CheckDeclaredAndAsyncLoans();
+        Agni::CheckEntryOrder();
     }
     catch (const std::exception& error)
     {

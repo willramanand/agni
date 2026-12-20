@@ -29,7 +29,7 @@
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 
-namespace crux {
+namespace Agni {
 void AppendTestImports(const FilePlan& file_plan, Module& module) {
   // L3: a root-package module nothing imports still has its tests run; the
   // entry gets a synthetic import of each (the editor workspace entry does the
@@ -225,4 +225,4 @@ void ModuleLoad::ReloadFromSource(FileSession& session,
   }
   program.library_build = file_plan.library;
 }
-}  // namespace crux
+}  // namespace Agni

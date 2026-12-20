@@ -6,7 +6,7 @@
 #include "model/unit.h"
 #include "partition/partition.h"
 
-namespace crux {
+namespace Agni {
 
 bool IsStdCacheEligible(const Program& program, const Partition& cgus,
                         size_t index) {
@@ -47,4 +47,4 @@ bool IsStdCacheEligible(const Program& program, const Partition& cgus,
   return true;
 }
 
-}  // namespace crux
+}  // namespace Agni

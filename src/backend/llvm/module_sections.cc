@@ -11,7 +11,7 @@
 #include "backend/llvm/llvm_api.h"
 #include "target/object_format.h"
 
-namespace crux {
+namespace Agni {
 
 namespace llvm_internal {
 // Vendored C 6c slice 2 (D-C40): the C API target machine has no
@@ -137,4 +137,4 @@ void CtorsToInitArray(const LlvmApi& api, LLVMModuleRef module) {
 }
 }  // namespace llvm_internal
 
-}  // namespace crux
+}  // namespace Agni

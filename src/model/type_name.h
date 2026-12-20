@@ -13,7 +13,7 @@
 
 #include "base/interner.h"
 
-namespace crux {
+namespace Agni {
 
 // Hybrid 8-byte immutable spelling of a type.
 // - Bit 0 == 1: interned SymbolId ((id << 1) | 1) in StringInterner for names
@@ -236,6 +236,6 @@ static_assert(sizeof(TypeName) == sizeof(uintptr_t),
 // remaining drop-in compatible with read/assign/compare operations.
 using CompactString = InternedString;
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_TYPE_NAME_H_

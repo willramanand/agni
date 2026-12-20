@@ -21,7 +21,7 @@
 #include <thread>
 #endif
 
-namespace crux {
+namespace Agni {
 
 namespace fs = std::filesystem;
 
@@ -120,4 +120,4 @@ fs::path ObjectStore::Put(const Digest& key, const fs::path& staged,
   return error ? staged : destination;
 }
 
-}  // namespace crux
+}  // namespace Agni

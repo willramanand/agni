@@ -10,7 +10,7 @@
 #include "platform/tool_state.h"
 #include "support/tool_name.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 template <class Function>
 void Bind(Function& slot, void* address) {
@@ -94,4 +94,4 @@ const LlvmApi& GetLlvmApi() {
   return loaded.api;
 }
 
-}  // namespace crux
+}  // namespace Agni

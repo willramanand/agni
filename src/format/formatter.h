@@ -8,7 +8,7 @@
 
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 struct FormatOptions {
   size_t indent_width = 4;
   size_t line_width = 100;
@@ -41,6 +41,6 @@ std::expected<FormatConfiguration, FormatError> ReadFormatConfiguration(
 std::expected<std::string, FormatError> FormatSource(
     Source& source, const FormatOptions& options = {});
 int RunFormatter(int argc, char** argv);
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_FORMAT_FORMATTER_H_

@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux
+namespace Agni
 {
 auto RemapSourcePath(const std::string& path, const std::vector<std::pair<std::string, std::string>>& remap)
     -> std::string
@@ -53,4 +53,4 @@ auto RemapSourcePath(const std::string& path, const std::vector<std::pair<std::s
     }
     return path;
 }
-} // namespace crux
+} // namespace Agni

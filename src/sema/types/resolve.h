@@ -6,7 +6,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Unit;
@@ -20,6 +20,6 @@ Type ResolveType(Program& program, Unit& unit, const Type& type, Span span,
 // Include the original alias spelling in top-level type diagnostics.
 std::string DisplayWithAlias(const Program& program, const Type& type);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_TYPES_RESOLVE_H_

@@ -11,7 +11,7 @@
 #include "package/error.h"
 #include "package/features.h"
 
-namespace crux::cli {
+namespace Agni::cli {
 struct ProjectBuild;
 struct ProjectReport;
 class TestPackage;
@@ -28,6 +28,6 @@ struct TestBundle {
     const project::FeatureSets& features,
     const std::filesystem::path& tests_dir,
     std::span<const std::filesystem::path> files, ProjectReport& report);
-}  // namespace crux::cli
+}  // namespace Agni::cli
 
 #endif  // AGNI_SRC_CLI_TEST_BUNDLE_H_

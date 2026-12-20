@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::lowering {
+namespace Agni::lowering {
 IrType ir_type(IrTypes& types, const Program& program, const Type& t) {
     auto shape = IrShape(types, t, [&](const Type& named) -> std::optional<IrType> {
         if (named.name == "void") {
@@ -349,4 +349,4 @@ const Addr& Backend::constant(const std::string& link_name) {
     return constants[link_name] =
                module.global('@' + link_name, "private constant", ir(c.type), constant_value(c));
 }
-} // namespace crux::lowering
+} // namespace Agni::lowering

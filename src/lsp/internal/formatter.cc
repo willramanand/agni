@@ -9,7 +9,7 @@
 #include "lsp/server.h"
 #include "source/source_file.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 // Shared formatter; unsafe or unsupported input yields no edits and a message.
 std::optional<std::string> Server::Formatted(const Document& document) {
   auto configuration = ReadFormatConfiguration(document.path);
@@ -37,4 +37,4 @@ std::optional<std::string> Server::Formatted(const Document& document) {
   }
   return std::move(*formatted);
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

@@ -12,7 +12,7 @@
 #include "model/function.h"
 #include "model/type.h"
 
-namespace crux::syntax_codec_internal {
+namespace Agni::syntax_codec_internal {
 
 void AstDecoder::ReadReceiverView(ReceiverView& rv) {
   rv.active = r.ReadBool();
@@ -349,4 +349,4 @@ void AstDecoder::ReadFunction(Function& f) {
   }
 }
 
-}  // namespace crux::syntax_codec_internal
+}  // namespace Agni::syntax_codec_internal

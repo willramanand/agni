@@ -9,7 +9,7 @@
 
 #include "base/digest.h"
 
-namespace crux {
+namespace Agni {
 
 bool WriteRegularCacheFile(const std::filesystem::path& dir,
                            std::string_view name, std::string_view label,
@@ -23,6 +23,6 @@ bool AtomicWriteFile(const std::filesystem::path& dir, const std::string& name,
                      std::string_view label, const std::string& content);
 }  // namespace cache_internal
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_FILES_H_

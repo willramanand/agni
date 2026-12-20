@@ -5,7 +5,7 @@
 
 #include "model/summary_stale.h"
 
-namespace crux {
+namespace Agni {
 struct FileSession;
 struct FilePlan;
 struct BuildIdentity;
@@ -22,5 +22,5 @@ class OutputGuard;
     const BuildIdentity& build_identity, const NoopProbe& input_probe,
     OutputGuard& output_guard, WarmRecheck& warm,
     const BodySummaries* summaries);
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_CHECKED_ACTIONS_H_

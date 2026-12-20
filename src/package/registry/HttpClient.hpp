@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::project::registry_internal {
+namespace Agni::project::registry_internal {
 
 std::optional<std::filesystem::path> abs_env_path(const char* name);
 std::optional<std::filesystem::path> abs_agni_env_path(const char* suffix);
@@ -69,6 +69,6 @@ std::string body_error_hint(const HttpResponse& resp);
                                                              bool fill_index = true,
                                                              bool fill_dl = true);
 
-} // namespace crux::project::registry_internal
+} // namespace Agni::project::registry_internal
 
 #endif // AGNI_SRC_PACKAGE_REGISTRY_HTTP_CLIENT_HPP_

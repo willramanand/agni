@@ -40,7 +40,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // Runs on normal return and on unwind (when callbacks into sema/borrow still
@@ -644,4 +644,4 @@ void FinalizeReachableInstances(Program& program, Partition& result,
 
 bool InstanceRecheckForced() { return !RecheckMode().empty(); }
 
-}  // namespace crux
+}  // namespace Agni

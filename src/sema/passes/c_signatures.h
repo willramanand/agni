@@ -7,7 +7,7 @@
 #include "source/span.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 
 struct Function;
 struct Program;
@@ -32,6 +32,6 @@ bool CStorageFits(Program& program, Unit& unit, const Type& resolved,
                                            const Function& f,
                                            const std::vector<Type>& written);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_PASSES_C_SIGNATURES_H_

@@ -14,7 +14,7 @@
 #include "source/source_file.h"
 #include "source/source_origin.h"
 
-namespace crux {
+namespace Agni {
 
 struct Unit {
   Source* source;
@@ -80,6 +80,6 @@ inline bool same_package(const Unit& a, const Unit& b) {
          (a.shipped_std || a.package_id == b.package_id);
 }
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_UNIT_H_

@@ -10,7 +10,7 @@
 #include "model/body_summary.h"
 #include "partition/reachability.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Partition;
@@ -34,6 +34,6 @@ SummaryReachMap CollectStdSummaryReach(const Program& program,
                                        const SummaryReachMap* previous_local,
                                        const SummaryReachMap* previous_std);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_STDLIB_SUMMARIES_H_

@@ -18,7 +18,7 @@
 #include <vector>
 
 namespace {
-using namespace crux;
+using namespace Agni;
 void require(bool condition, const char* message) {
     if (!condition) {
         std::fprintf(stderr, "Analysis cancellation test failed: %s\n", message);

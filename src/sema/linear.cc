@@ -7,7 +7,7 @@
 #include "model/program.h"
 #include "model/type.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // DF.4a: the first linear-root struct inside `type` (depth-capped: `own` makes
@@ -74,4 +74,4 @@ std::string LinearConsumeHint(const Program& program, const Type& type) {
   return hint;
 }
 
-}  // namespace crux
+}  // namespace Agni

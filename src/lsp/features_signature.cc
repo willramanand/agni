@@ -27,7 +27,7 @@
 #include "protocol/Json.hpp"
 #include "source/span.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 using Agni::Protocol::Json;
 namespace {
 bool IdentifierChar(char c) {
@@ -312,4 +312,4 @@ Json Server::SignatureHelp(Document& document, const Json& params) {
       .Set("activeSignature", Json::Number(0))
       .Set("activeParameter", Json::Number(static_cast<int64_t>(active)));
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

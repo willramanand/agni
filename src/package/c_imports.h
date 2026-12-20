@@ -12,7 +12,7 @@
 #include "package/error.h"
 #include "package/package_graph.h"
 
-namespace crux::project {
+namespace Agni::project {
 
 // R6a.9e: where the build cache keeps the generated module of `import` of the
 // package at `root`
@@ -51,6 +51,6 @@ bool CImportIsVendored(const std::filesystem::path& root,
     Graph& graph, const std::vector<CImport>& extra = {},
     const std::map<std::string, std::vector<CImport>>& per_pkg_extra = {});
 
-}  // namespace crux::project
+}  // namespace Agni::project
 
 #endif  // AGNI_SRC_PACKAGE_C_IMPORTS_H_

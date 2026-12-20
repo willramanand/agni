@@ -25,7 +25,7 @@
 #include "partition/verdict_fields.h"
 #include "sema/substitution.h"
 
-namespace crux {
+namespace Agni {
 
 using verdict_internal::HashConformanceFor;
 using verdict_internal::HashFnContract;
@@ -311,4 +311,4 @@ std::vector<InstanceVerdictKeyInputs> BuildVerdictInputs(
   return key_inputs;
 }
 
-}  // namespace crux
+}  // namespace Agni

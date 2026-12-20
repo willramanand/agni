@@ -3,7 +3,7 @@
 
 #include "language/lang_items.h"
 
-namespace crux {
+namespace Agni {
 
 struct TypeTraits {
   bool copyable = true, cleanup = false;
@@ -54,6 +54,6 @@ struct TypeTraits {
   LiteralRole literal = LiteralRole::None;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_TRAITS_H_

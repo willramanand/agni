@@ -14,7 +14,7 @@
 #include "borrow/undo.h"
 #include "borrow/work.h"
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 BorrowChecker::Live BorrowChecker::active(
     const State& state, int ignore_local,
@@ -576,4 +576,4 @@ const Loan* BorrowChecker::outliving_c(const State& state, int level,
   return live.empty() ? nullptr : &loans.at(static_cast<size_t>(*live.begin()));
 }
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal

@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 // D584 / D659: whether a value of `t` owns a Linear value: a `<linear T>` parameter, or an
 // aggregate (array, optional, result, `own`, struct field, enum payload) holding one, or
@@ -119,7 +119,7 @@ std::string Checker::meta_short_type_name(const Program& program, const Type& t)
             return en->second->name;
         }
     }
-    return crux::display_type(t);
+    return Agni::display_type(t);
 }
 void Checker::fold_meta_fn_query(E& e, bool has_only, const Function& target_fn, const Type& ann_type) {
     if (!TypeMentionsParameter(ann_type) && user_annotations_checked) {
@@ -1240,4 +1240,4 @@ bool Checker::memory_intrinsic(E& e, const std::optional<Type>& expected) {
     return true;
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -36,11 +36,11 @@
 #include "target.hpp"
 #include "toml_include.hpp"
 
-namespace crux::project {
+namespace Agni::project {
 namespace fs = std::filesystem;
-}  // namespace crux::project
+}  // namespace Agni::project
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 namespace {
 
 std::expected<void, Error> CheckPackageName(std::string_view name) {
@@ -58,9 +58,9 @@ std::expected<void, Error> CheckPackageName(std::string_view name) {
 }
 
 }  // namespace
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 std::expected<Package, Error> ReadPackage(
     GitFetch git_fetch, const fs::path& root, const fs::path& workspace,
@@ -418,9 +418,9 @@ std::expected<Package, Error> ReadPackage(
           "PKG0001",
           "[profile] must be a table of [profile.dev] / [profile.release]");
     }
-    if (profiles->size() > crux::max_build_features) {
+    if (profiles->size() > Agni::max_build_features) {
       return PackageError("PKG0001", "[profile] declares more than " +
-                                         std::to_string(crux::max_build_features) +
+                                         std::to_string(Agni::max_build_features) +
                                          " profiles");
     }
     for (const auto& [name, node] : *profiles) {
@@ -432,7 +432,7 @@ std::expected<Package, Error> ReadPackage(
         const auto* inherits = custom && custom->size() == 1
                                    ? (*custom)["inherits"].as_string()
                                    : nullptr;
-        if (!crux::valid_build_name(name.str()) || !inherits ||
+        if (!Agni::valid_build_name(name.str()) || !inherits ||
             (inherits->get() != "dev" && inherits->get() != "release")) {
           return PackageError(
               "PKG0001",
@@ -517,24 +517,24 @@ std::expected<Package, Error> ReadPackage(
       return PackageError("PKG0001",
                           "[features] must be a table of name = [features]");
     }
-    if (table->size() > crux::max_build_features) {
+    if (table->size() > Agni::max_build_features) {
       return PackageError("PKG0001", "[features] declares more than " +
-                                         std::to_string(crux::max_build_features) +
+                                         std::to_string(Agni::max_build_features) +
                                          " features");
     }
     for (const auto& [name, node] : *table) {
       const auto* list = node.as_array();
       const bool is_default = name.str() == "default";
-      if (!list || (!is_default && !crux::valid_build_name(name.str()))) {
+      if (!list || (!is_default && !Agni::valid_build_name(name.str()))) {
         return PackageError(
             "PKG0001",
             "a [features] entry is name = [\"feature\", ..] with a name of "
             "lowercase ASCII letters, digits, '_' or '-', at most 64 bytes");
       }
-      if (list->size() > crux::max_build_features) {
+      if (list->size() > Agni::max_build_features) {
         return PackageError("PKG0001",
                             "a [features] entry lists more than " +
-                                std::to_string(crux::max_build_features) +
+                                std::to_string(Agni::max_build_features) +
                                 " features");
       }
       std::vector<std::string> entries;
@@ -545,9 +545,9 @@ std::expected<Package, Error> ReadPackage(
         // below / at resolution).
         const auto slash = text ? text->get().find('/') : std::string::npos;
         if (!text || (slash == std::string::npos
-                          ? !crux::valid_build_name(text->get())
+                          ? !Agni::valid_build_name(text->get())
                           : !ValidAlias(text->get().substr(0, slash)) ||
-                                !crux::valid_build_name(
+                                !Agni::valid_build_name(
                                     text->get().substr(slash + 1)))) {
           return PackageError(
               "PKG0001",
@@ -1070,17 +1070,17 @@ std::expected<Package, Error> ReadPackage(
       // declaration digest.
       if (requirement && requirement->contains("features")) {
         const auto* list = (*requirement)["features"].as_array();
-        if (!list || list->size() > crux::max_build_features) {
+        if (!list || list->size() > Agni::max_build_features) {
           return PackageError("PKG0001",
                               "[dependencies] " + alias +
                                   " features must be an array of at most " +
-                                  std::to_string(crux::max_build_features) +
+                                  std::to_string(Agni::max_build_features) +
                                   " names");
         }
         toml::array names;
         for (const auto& item : *list) {
           const auto* name = item.as_string();
-          if (!name || !crux::valid_build_name(name->get())) {
+          if (!name || !Agni::valid_build_name(name->get())) {
             return PackageError(
                 "PKG0001",
                 "[dependencies] " + alias +
@@ -1269,9 +1269,9 @@ std::expected<Package, Error> ReadPackage(
   return package;
 }
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
-namespace crux::project {
+namespace Agni::project {
 
 std::expected<std::string, Error> TryManifestPackageName(const fs::path& root) {
   const auto data = internal::ReadDocument(internal::RequiredManifestIn(root));
@@ -1314,4 +1314,4 @@ std::expected<std::optional<fs::path>, Error> TryConfiguredBuildDir(
 }
 
 
-}  // namespace crux::project
+}  // namespace Agni::project

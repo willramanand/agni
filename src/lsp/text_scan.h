@@ -14,7 +14,7 @@
 #include "lsp/bounds.h"
 #include "source/span.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 struct ScanFrame {
   char open = '(';     // '(', '[' or '{'
   uint32_t start = 0;  // offset of the opener
@@ -72,6 +72,6 @@ struct TextScan {
 // tokens (`truncated`).
 TextScan ScanText(const std::string& text,
                   const std::vector<size_t>& probes = {});
-}  // namespace crux::lsp
+}  // namespace Agni::lsp
 
 #endif  // AGNI_SRC_LSP_TEXT_SCAN_H_

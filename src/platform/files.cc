@@ -39,7 +39,7 @@
 #include <climits>
 #endif
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // HX1.7: `path` (canonical) is `root` or below it, component-wise; Windows
@@ -586,4 +586,4 @@ std::expected<void, std::string> TryReplaceFileContents(
   return TryPublishFile(staged, path);
 }
 
-}  // namespace crux
+}  // namespace Agni

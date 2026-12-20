@@ -11,7 +11,7 @@
 #include "sema/types/resolve.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Unit;
@@ -52,6 +52,6 @@ uint64_t FoldLength(Program& program, Unit& unit, const Expr& e,
 Type ResolveArrayType(Program& program, Unit& unit, Type element,
                       const Expr& length_expr, const LocalNames* locals);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_TYPES_LENGTH_FOLDING_H_

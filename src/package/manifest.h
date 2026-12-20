@@ -11,7 +11,7 @@
 #include "package/package_graph.h"
 #include "toml_include.hpp"
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 [[nodiscard]] std::expected<Package, Error> ReadPackage(
     GitFetch git_fetch, const std::filesystem::path& root,
@@ -24,6 +24,6 @@ namespace crux::project::internal {
     const RegistryResolverFn* registry_resolver = nullptr,
     std::shared_ptr<const ProjectInputs>* application_inputs = nullptr);
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
 #endif  // AGNI_SRC_PACKAGE_MANIFEST_H_

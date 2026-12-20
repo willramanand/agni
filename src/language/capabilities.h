@@ -9,7 +9,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 // Shared by checking, exported surfaces and serialized snapshot contexts.
 inline constexpr bool kStrictCapabilityPromises = true;
@@ -280,6 +280,6 @@ struct CapFormulas {
   std::string canonical_text() const;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_LANGUAGE_CAPABILITIES_H_

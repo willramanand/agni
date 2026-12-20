@@ -13,7 +13,7 @@
 #include <string_view>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 enum class Idiom : size_t {
     LastCoreRule = 7,
 #define AGNI_IDIOM(name, code, severity, description) name,
@@ -58,4 +58,4 @@ void check_lint_format(const Source& source, const LintPolicy& policy,
                        std::vector<Diagnostic>& out);
 std::expected<std::string, std::string> describe_lint_policy(
     const LintPolicy& policy, const std::filesystem::path& file, bool json);
-} // namespace crux
+} // namespace Agni

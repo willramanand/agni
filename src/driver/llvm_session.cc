@@ -6,7 +6,7 @@
 #include "daemon.hpp"
 #include "daemon/daemon_cache.h"
 
-namespace crux {
+namespace Agni {
 
 LlvmPoolPolicy DriverLlvmPool() {
   static std::once_flag once;
@@ -15,4 +15,4 @@ LlvmPoolPolicy DriverLlvmPool() {
   return {daemon_is_server_process(), &DaemonNoteCacheHit};
 }
 
-}  // namespace crux
+}  // namespace Agni

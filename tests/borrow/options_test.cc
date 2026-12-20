@@ -13,15 +13,15 @@ namespace {
 using Agni::Borrow::Engine;
 using Agni::Borrow::Fault;
 using Agni::Borrow::NoteSite;
-using crux::ReadBorrowOptions;
-using crux::set_borrow_engine_for_testing;
+using Agni::ReadBorrowOptions;
+using Agni::set_borrow_engine_for_testing;
 
 void Require(bool pass, const char* message) {
   if (!pass) throw std::runtime_error(message);
 }
 
 void Set(const char* name, const std::string& value) {
-  Require(crux::ProcessVariable(name, value).Apply(), name);
+  Require(Agni::ProcessVariable(name, value).Apply(), name);
 }
 
 void CheckRequests() {

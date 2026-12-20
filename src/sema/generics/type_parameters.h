@@ -6,7 +6,7 @@
 #include "model/function.h"
 #include "sema/body/worker_context.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct GenericParam;
@@ -34,6 +34,6 @@ class TypeParameters {
   ~TypeParameters() { slot_ = outer_; }
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_GENERICS_TYPE_PARAMETERS_H_

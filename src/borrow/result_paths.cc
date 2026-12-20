@@ -23,7 +23,7 @@
 #include "source/span.h"
 #include "syntax/identifier.h"
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 void BorrowChecker::result_paths(const Type& type, Projection prefix,
                                  Facts<Projection>& paths,
@@ -476,4 +476,4 @@ void BorrowChecker::check_results(const State& state, Span span,
   }
 }
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal

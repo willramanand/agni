@@ -15,7 +15,7 @@
 #include "backend/x64/value_types.h"
 #include "ir/builder.h"
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 using lowering::BinOp;
 using lowering::CastOp;
@@ -239,4 +239,4 @@ void FunctionEncoder::EmitPrologue(uint64_t total_frame) {
   }
 }
 
-}  // namespace crux::x64
+}  // namespace Agni::x64

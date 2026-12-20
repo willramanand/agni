@@ -22,7 +22,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux::pinning::detail {
+namespace Agni::pinning::detail {
 
 FunctionPinChecker::FunctionPinChecker(const Program& program, const FixedIndex& fixed,
                    const FnLookup& lookup, const PinParamOverride* overrides,
@@ -1234,4 +1234,4 @@ void FunctionPinChecker::run_block(const borrow_cfg::Forward& cfg,
   in_unsafe_block = prev_unsafe;
 }
 
-}  // namespace crux::pinning::detail
+}  // namespace Agni::pinning::detail

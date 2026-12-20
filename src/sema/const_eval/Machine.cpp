@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::const_eval::internal {
+namespace Agni::const_eval::internal {
 
 const Machine::MetaScope* Machine::find_meta_scope(int sym) const {
     for (auto it = meta_scopes.rbegin(); it != meta_scopes.rend(); ++it) {
@@ -896,4 +896,4 @@ Flow Machine::statement(const Stmt& st) {
     return Flow::Normal;
 }
 
-} // namespace crux::const_eval::internal
+} // namespace Agni::const_eval::internal

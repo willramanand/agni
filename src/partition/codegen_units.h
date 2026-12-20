@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_PARTITION_CODEGEN_UNITS_H_
 #define AGNI_SRC_PARTITION_CODEGEN_UNITS_H_
 
-namespace crux {
+namespace Agni {
 
 struct Partition;
 struct Program;
@@ -25,6 +25,6 @@ void BuildCodegenUnits(const Program& program, Partition& result,
 void IndexPlacedInstances(Partition& result);
 void PopulateMemoryNames(const Program& program, Partition& result);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PARTITION_CODEGEN_UNITS_H_

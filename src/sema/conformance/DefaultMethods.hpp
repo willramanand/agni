@@ -9,7 +9,7 @@
 #include "model/type.h"
 #include "source/span.h"
 
-namespace crux
+namespace Agni
 {
 
 struct Function;
@@ -40,4 +40,4 @@ auto SynthesizeDefaultMethod(Program& program, std::vector<DefaultConformanceUse
                              const std::vector<Type>& interfaceArgs, const std::map<std::string, Type>& associatedTypes,
                              std::optional<size_t> conformanceStatement = std::nullopt) -> Function*;
 
-} // namespace crux
+} // namespace Agni

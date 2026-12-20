@@ -20,7 +20,7 @@
 #include "platform/file_stat.h"
 #include "platform/files.h"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 namespace {
@@ -280,4 +280,4 @@ std::optional<FileDigest> WriteStdBundleArchive(
   return FileDigest{prod, archive.size()};
 }
 
-}  // namespace crux
+}  // namespace Agni

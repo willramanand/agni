@@ -38,7 +38,7 @@
 #include "source/shipped_std.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 namespace fs = std::filesystem;
 
@@ -433,4 +433,4 @@ bool WritePackageSnapshot(const fs::path& dir, std::string_view filename,
   return WriteRegularCacheFile(dir, filename, "package snapshot", bytes);
 }
 
-}  // namespace crux
+}  // namespace Agni

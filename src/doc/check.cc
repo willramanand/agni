@@ -24,7 +24,7 @@
 #include "source/span.h"
 #include "syntax/lexer.h"
 
-namespace crux::doc {
+namespace Agni::doc {
 namespace {
 
 constexpr std::array<std::string_view, 8> kNownTags{
@@ -590,4 +590,4 @@ std::vector<Diagnostic> CheckConventions(
   return out;
 }
 
-}  // namespace crux::doc
+}  // namespace Agni::doc

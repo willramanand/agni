@@ -6,8 +6,8 @@
 
 namespace {
 
-using crux::InternedString;
-using crux::StringInterner;
+using Agni::InternedString;
+using Agni::StringInterner;
 
 static_assert(std::is_convertible_v<const char*, InternedString>);
 static_assert(std::is_convertible_v<std::string_view, InternedString>);

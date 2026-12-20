@@ -3,7 +3,7 @@
 
 #include <cstddef>
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Partition;
@@ -16,6 +16,6 @@ struct Partition;
 bool IsStdCacheEligible(const Program& program, const Partition& cgus,
                         size_t index);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_STDLIB_ELIGIBILITY_H_

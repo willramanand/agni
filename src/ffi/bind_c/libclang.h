@@ -10,7 +10,7 @@
 #include <filesystem>
 #include <string>
 
-namespace crux::bind_c {
+namespace Agni::bind_c {
 // clang-c/Index.h types (layout-compatible subset).
 struct CXString {
   const void* data;
@@ -141,6 +141,6 @@ const LibClang* Libclang(std::string& error);
 // may be empty). R6a.9c: its identity is part of the bind-c cache key, checked
 // without loading it.
 std::filesystem::path LibclangPath();
-}  // namespace crux::bind_c
+}  // namespace Agni::bind_c
 
 #endif  // AGNI_SRC_FFI_BIND_C_LIBCLANG_H_

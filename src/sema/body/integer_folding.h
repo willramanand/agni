@@ -7,7 +7,7 @@
 #include "model/wide_constant.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Expr;
 struct Program;
@@ -29,6 +29,6 @@ std::optional<Wide> FoldIntegerMethod(const Program& program, Source& source,
 std::optional<Wide> FoldIntegerBytes(std::string_view op, const Expr& bytes,
                                      const Type& type);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_INTEGER_FOLDING_H_

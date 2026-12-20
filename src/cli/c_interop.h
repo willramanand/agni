@@ -14,11 +14,11 @@
 #include "package/package_graph.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 struct TargetDescription;
 }
 
-namespace crux::cli {
+namespace Agni::cli {
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map move allocates on MSVC
 struct CInteropPrepared {
   std::vector<project::CImport> entry_c_imports;
@@ -46,6 +46,6 @@ struct CInteropRequest {
 
   [[nodiscard]] std::expected<CInteropPrepared, project::Error> Prepare() const;
 };
-}  // namespace crux::cli
+}  // namespace Agni::cli
 
 #endif  // AGNI_SRC_CLI_C_INTEROP_H_

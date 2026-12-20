@@ -5,7 +5,7 @@
 #include <filesystem>
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 // Exclusive OS advisory lock (LockFileEx / flock) on a persistent lock file,
 // held until destruction; the OS releases it if the process dies. Lock files
@@ -31,6 +31,6 @@ class FileLock {
 #endif
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PLATFORM_FILE_LOCK_H_

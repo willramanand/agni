@@ -24,7 +24,7 @@
 #include "support/tool_name.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 FileRequest::FileRequest(int argc, char* const* argv,
@@ -796,4 +796,4 @@ bool FileRequest::ValidateOutputs(Source& source) const {
   return true;
 }
 
-}  // namespace crux
+}  // namespace Agni

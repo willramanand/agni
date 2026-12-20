@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 CapFormulaGraph::CapFormulaGraph() {
     nodes.push_back({CapFormulaNode::ConstFalse, 0, 0, 0, 0});
@@ -487,4 +487,4 @@ std::string CapFormulas::canonical_text() const {
     return out;
 }
 
-} // namespace crux
+} // namespace Agni

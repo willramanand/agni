@@ -19,7 +19,7 @@
 #include "model/wide_constant.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Source;
 struct MatchArm;
@@ -456,6 +456,6 @@ struct MatchArm {
   std::vector<TargetPredicate> target_conditions = {};
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_AST_H_

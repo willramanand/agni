@@ -23,7 +23,7 @@
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 void AddUnit(Program& program, std::string_view text) {
   auto& unit = *program.units.emplace_back(std::make_unique<Unit>());
@@ -237,15 +237,15 @@ void TestLookupOrder() {
 }
 
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 
 int main() {
   try {
-    crux::TestCSymbols();
-    crux::TestBorrowSignatures();
-    crux::TestBinders();
-    crux::TestOwners();
-    crux::TestLookupOrder();
+    Agni::TestCSymbols();
+    Agni::TestBorrowSignatures();
+    Agni::TestBinders();
+    Agni::TestOwners();
+    Agni::TestLookupOrder();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

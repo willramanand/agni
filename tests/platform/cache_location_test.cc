@@ -16,25 +16,25 @@ void Require(bool condition, const char* message) {
 }
 
 void Set(const char* name, const std::string& value) {
-  Require(crux::ProcessVariable(name, value).Apply(), "set test path");
+  Require(Agni::ProcessVariable(name, value).Apply(), "set test path");
 }
 
 void Unset(const char* name) {
-  Require(crux::ProcessVariable(name).Apply(), "unset test path");
+  Require(Agni::ProcessVariable(name).Apply(), "unset test path");
 }
 
 void CheckPath(const fs::path& base, const fs::path& relative) {
-  const auto location = crux::TryLocateCacheKey();
+  const auto location = Agni::TryLocateCacheKey();
   Require(location.has_value(), "expected valid cache key location");
   Require(location->base == base, "wrong trusted root");
   Require(location->relative == relative, "wrong checked path");
-  const auto secret = crux::TryCacheSecretPath();
+  const auto secret = Agni::TryCacheSecretPath();
   Require(secret.has_value() && *secret == base / relative,
           "wrong cache key path");
 }
 
 void CheckRejected(const char* expected) {
-  const auto location = crux::TryLocateCacheKey();
+  const auto location = Agni::TryLocateCacheKey();
   Require(!location.has_value(), "accepted invalid location");
   Require(location.error() == expected, "wrong path diagnostic");
 }

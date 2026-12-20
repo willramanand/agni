@@ -15,7 +15,7 @@
 #include "protocol/Json.hpp"
 #include "source/span.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 namespace fs = std::filesystem;
 size_t SequenceLength(unsigned char lead);
 class LineIndex {
@@ -122,6 +122,6 @@ std::string DisplayPath(const fs::path& path);
 std::string PathKey(const fs::path& path);
 std::optional<fs::path> UriPath(const std::string& uri);
 std::string PathUri(const fs::path& path);
-}  // namespace crux::lsp
+}  // namespace Agni::lsp
 
 #endif  // AGNI_SRC_LSP_POSITIONS_H_

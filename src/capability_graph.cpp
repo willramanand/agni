@@ -18,7 +18,7 @@
 #include <variant>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 using namespace capability_detail;
 
@@ -363,4 +363,4 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
 
     return work;
 }
-} // namespace crux
+} // namespace Agni

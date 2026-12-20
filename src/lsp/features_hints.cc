@@ -31,7 +31,7 @@
 #include "protocol/Json.hpp"
 #include "sema/reflection.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 using Agni::Protocol::Json;
 namespace {
 bool Space(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
@@ -294,7 +294,7 @@ Json Server::InlayHints(Document& document, const Json& params) {
             st = found->second;
           }
         }
-        if (st && analysis->program->is_lang_item(crux::LangItem::Caller, st)) {
+        if (st && analysis->program->is_lang_item(Agni::LangItem::Caller, st)) {
           const auto slash = path.find_last_of("/\\");
           const auto basename =
               slash == std::string::npos ? path : path.substr(slash + 1);
@@ -586,4 +586,4 @@ Json Server::InlayHints(Document& document, const Json& params) {
   }
   return result;
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

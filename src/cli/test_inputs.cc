@@ -11,7 +11,7 @@
 #include "package/features.h"
 #include "package/package_graph.h"
 
-namespace crux::cli {
+namespace Agni::cli {
 namespace fs = std::filesystem;
 
 std::vector<fs::path> CollectTestPrograms(const fs::path& root) {
@@ -66,4 +66,4 @@ project::Graph TestPackage::GraphFor(const fs::path& entry,
   graph.packages.emplace(program.id, std::move(program));
   return graph;
 }
-}  // namespace crux::cli
+}  // namespace Agni::cli

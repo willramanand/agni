@@ -10,7 +10,7 @@
 #include "sema/passes/signatures.h"
 #include "source/span.h"
 
-namespace crux
+namespace Agni
 {
 
 struct Program;
@@ -64,4 +64,4 @@ private:
     std::map<std::pair<const Interface*, const Type*>, uint64_t> m_Lengths;
 };
 
-} // namespace crux
+} // namespace Agni

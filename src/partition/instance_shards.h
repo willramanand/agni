@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 class Instantiator;
 struct Function;
@@ -23,6 +23,6 @@ void SortUniqueGenericProviders(
 void AssignInstanceShards(const Program& program,
                           const Instantiator& instantiator, Partition& result);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PARTITION_INSTANCE_SHARDS_H_

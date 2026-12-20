@@ -3,7 +3,7 @@
 
 #include <string_view>
 
-namespace crux {
+namespace Agni {
 struct Function;
 struct BuildIdentity;
 struct FilePlan;
@@ -20,6 +20,6 @@ const Function* FuzzTargetFunction(const Program& program,
 bool PrepareBuildOutput(FileSession& session, const FilePlan& file_plan,
                         const BuildIdentity& build_identity,
                         const Program& program, OutputGuard& output_guard);
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DRIVER_OUTPUT_PLAN_H_

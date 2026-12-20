@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <functional>
 
-namespace crux {
+namespace Agni {
 // Stack reserved for the thread that runs a whole compiler or project-tool invocation (parse,
 // check, borrow analysis, lowering, formatting and every destructor of their trees). The frontend
 // recurses once per nesting level of source; its depth guards are derived from this reservation
@@ -35,4 +35,4 @@ size_t run_on_worker_threads(size_t count, const std::function<void(size_t)>& bo
 // Stack budget of the calling thread: its run_on_frontend_stack reservation, else
 // main_thread_stack_size (on POSIX lowered to the RLIMIT_STACK soft limit, `ulimit -s`).
 size_t current_stack_budget();
-} // namespace crux
+} // namespace Agni

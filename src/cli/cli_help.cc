@@ -8,7 +8,7 @@
 #include "config.hpp"
 #include "diagnostic_render.hpp"
 
-namespace crux {
+namespace Agni {
 namespace {
 
 struct Topic {
@@ -425,4 +425,4 @@ std::optional<int> TryCliHelp(int argc, char** argv) {
   }
   return 0;
 }
-}  // namespace crux
+}  // namespace Agni

@@ -10,7 +10,7 @@
 #include "model/storage_layout.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Source;
@@ -35,6 +35,6 @@ MeasuredLayout MeasureLayout(Program& program, WorkerLayouts* worker,
                              std::set<std::string>& active, const Type& type,
                              Source& source, Span span);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_TYPES_NOMINAL_LAYOUT_H_

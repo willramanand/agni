@@ -55,7 +55,7 @@ std::string joined(const std::vector<std::string>& names) {
     return text;
 }
 
-std::string archive_names(const crux::VendorLink& link) {
+std::string archive_names(const Agni::VendorLink& link) {
     std::vector<std::string> names;
     names.reserve(link.archives.size());
     for (const auto& path : link.archives) {
@@ -79,14 +79,14 @@ int run(int argc, char** argv) {
     lib(root, "loop-b", {"loop-b-1.0.a"}, {"loop-a"});
 
     // Used -> each archive once, every lib before its deps.
-    auto link = crux::VendorLinkInputs({"curl"}, root);
+    auto link = Agni::VendorLinkInputs({"curl"}, root);
     expect("curl closure", link.error.empty() && joined(link.libs) == "curl aws-lc nghttp2 c-ares",
            link.error + joined(link.libs));
     expect("curl archives ordered",
            archive_names(link) == "curl-8.14.1.a aws-lc-ssl-5.12.0.a aws-lc-5.12.0.a "
                                   "nghttp2-1.66.0.a c-ares-1.34.5.a",
            archive_names(link));
-    link = crux::VendorLinkInputs({"nghttp2", "curl", "zlib-ng", "curl", "nghttp2"}, root);
+    link = Agni::VendorLinkInputs({"nghttp2", "curl", "zlib-ng", "curl", "nghttp2"}, root);
     // Order among independent libs is any valid one (deterministic for a given input); the rule
     // is each once + users before deps.
     expect("shared dep once, after its user",
@@ -94,22 +94,22 @@ int run(int argc, char** argv) {
                link.archives.size() == 6,
            link.error + joined(link.libs));
     // Unused -> nothing, and no file access at all (missing root is fine).
-    link = crux::VendorLinkInputs({}, work / "no-such-root");
+    link = Agni::VendorLinkInputs({}, work / "no-such-root");
     expect("unused -> no archives",
            link.error.empty() && link.libs.empty() && link.archives.empty());
-    link = crux::VendorLinkInputs({"zlib-ng"}, root);
+    link = Agni::VendorLinkInputs({"zlib-ng"}, root);
     expect("unrelated lib alone",
            joined(link.libs) == "zlib-ng" && archive_names(link) == "zlib-ng-2.2.4.a");
     // Refusals.
-    link = crux::VendorLinkInputs({"openssl"}, root);
+    link = Agni::VendorLinkInputs({"openssl"}, root);
     expect("unknown lib refused", !link.error.empty() && link.archives.empty(), link.error);
-    link = crux::VendorLinkInputs({"../curl"}, root);
+    link = Agni::VendorLinkInputs({"../curl"}, root);
     expect("path-like name refused", link.error.find("invalid") != std::string::npos, link.error);
-    link = crux::VendorLinkInputs({"loop-a"}, root);
+    link = Agni::VendorLinkInputs({"loop-a"}, root);
     expect("dependency cycle refused", link.error.find("cycle") != std::string::npos, link.error);
     write(root / "broken" / "DEPS", "");
     write(root / "broken" / "ARCHIVES", "missing-1.0.a\n");
-    link = crux::VendorLinkInputs({"broken"}, root);
+    link = Agni::VendorLinkInputs({"broken"}, root);
     expect("listed archive missing refused", link.error.find("missing") != std::string::npos,
            link.error);
 
@@ -119,11 +119,11 @@ int run(int argc, char** argv) {
     std::string error;
     const fs::path notices_file = out.parent_path() / "app.exe.THIRD_PARTY_NOTICES.txt";
     expect("notices named after the output (D-C34)",
-           crux::ThirdPartyNoticesPath(out) == notices_file);
-    expect("no libs -> ok", crux::WriteThirdPartyNotices(out, {}, root, error));
+           Agni::ThirdPartyNoticesPath(out) == notices_file);
+    expect("no libs -> ok", Agni::WriteThirdPartyNotices(out, {}, root, error));
     expect("no libs -> no notices file", !fs::exists(notices_file));
-    link = crux::VendorLinkInputs({"curl"}, root);
-    expect("notices written", crux::WriteThirdPartyNotices(out, link.libs, root, error), error);
+    link = Agni::VendorLinkInputs({"curl"}, root);
+    expect("notices written", Agni::WriteThirdPartyNotices(out, link.libs, root, error), error);
     std::ostringstream text;
     {
         // Closed before remove_all: Windows refuses to delete an open file.
@@ -139,19 +139,19 @@ int run(int argc, char** argv) {
                notices.find("zlib-ng") == std::string::npos,
            notices);
     // A rebuild without vendored code retires our notices, never a file someone else wrote.
-    expect("no libs again -> ok", crux::WriteThirdPartyNotices(out, {}, root, error), error);
+    expect("no libs again -> ok", Agni::WriteThirdPartyNotices(out, {}, root, error), error);
     expect("stale agni notices removed", !fs::exists(notices_file));
     write(notices_file, "my own notes\n");
-    expect("foreign file -> ok", crux::WriteThirdPartyNotices(out, {}, root, error), error);
+    expect("foreign file -> ok", Agni::WriteThirdPartyNotices(out, {}, root, error), error);
     expect("foreign file kept", fs::exists(notices_file));
     // Depth bound has its own message (not "invalid name").
     for (int i = 0; i < 70; ++i) {
         write(root / ("deep" + std::to_string(i)) / "DEPS", "deep" + std::to_string(i + 1) + "\n");
     }
-    link = crux::VendorLinkInputs({"deep0"}, root);
+    link = Agni::VendorLinkInputs({"deep0"}, root);
     expect("depth limit refused", link.error.find("deeper than 64") != std::string::npos,
            link.error);
-    expect("vendor root beside bin", crux::VendorRootFor(fs::path("C:/t/bin/agni.exe")) ==
+    expect("vendor root beside bin", Agni::VendorRootFor(fs::path("C:/t/bin/agni.exe")) ==
                                          fs::path("C:/t/lib/agni/vendor"));
 
     if (failures) {

@@ -21,7 +21,7 @@
 #include "model/wide_constant.h"
 #include "source/span.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 inline constexpr size_t kMaxVecItems = size_t{1} << 20;
 
@@ -479,6 +479,6 @@ class BinReader {
   }
 };
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal
 
 #endif  // AGNI_SRC_CACHE_SNAPSHOT_BINARY_H_

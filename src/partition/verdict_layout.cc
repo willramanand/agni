@@ -20,7 +20,7 @@
 #include "partition/verdict_contract.h"
 #include "partition/verdict_fields.h"
 
-namespace crux {
+namespace Agni {
 
 namespace verdict_internal {
 void HashLayoutAndCaps(const Program& program, Hasher& h, const Type& t,
@@ -182,4 +182,4 @@ void HashConformanceFor(
 }
 }  // namespace verdict_internal
 
-}  // namespace crux
+}  // namespace Agni

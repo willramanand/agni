@@ -5,7 +5,7 @@
 #include "base/digest.h"
 #include "base/hash.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 
@@ -20,4 +20,4 @@ Digest AstCodecChecksum(std::string_view prefix20, std::string_view payload) {
   return h.GetDigest();
 }
 
-}  // namespace crux
+}  // namespace Agni

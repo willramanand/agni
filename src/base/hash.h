@@ -10,7 +10,7 @@
 #include "base/digest.h"
 #include "blake3.h"
 
-namespace crux {
+namespace Agni {
 
 constexpr size_t kHashSize = BLAKE3_OUT_LEN;
 static_assert(Digest{}.size() == kHashSize);
@@ -42,6 +42,6 @@ Digest KeyedHash(const Digest& key, std::string_view bytes);
 std::string ToHex(const Digest& digest);
 std::string HashHex(std::string_view bytes);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BASE_HASH_H_

@@ -8,7 +8,7 @@
 #include "model/unit.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::CheckModule;
 using testing::Require;
@@ -60,12 +60,12 @@ void TestRejections() {
          "unknown type 'Missing'", 55, 68, 0);
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 
 int main() {
   try {
-    crux::TestAnnotationTargets();
-    crux::TestRejections();
+    Agni::TestAnnotationTargets();
+    Agni::TestRejections();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

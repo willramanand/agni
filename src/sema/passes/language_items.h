@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_SEMA_PASSES_LANGUAGE_ITEMS_H_
 #define AGNI_SRC_SEMA_PASSES_LANGUAGE_ITEMS_H_
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 class DeclarationRecovery;
@@ -9,6 +9,6 @@ class DeclarationRecovery;
 // Hydrated and unchanged dependencies participate even in a root-only check.
 void BindLanguageItems(Program& program, DeclarationRecovery& recovery);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_PASSES_LANGUAGE_ITEMS_H_

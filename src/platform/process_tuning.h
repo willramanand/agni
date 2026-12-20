@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 uint64_t NativeProcessId();
 #ifdef _WIN32
@@ -67,6 +67,6 @@ struct ProcessOutput;
 // never for toolchain children, which keep the lowered nice.
 void RunAtProcessPriority(const std::function<void()>& spawn);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PLATFORM_PROCESS_TUNING_H_

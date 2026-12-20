@@ -16,7 +16,7 @@
 #include "sema/body/instance_request.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Unit;
 struct Program;
@@ -98,6 +98,6 @@ void CommitFunctionDraft(Function& orig, Function& draft, int32_t old_base,
                          int32_t next_local_symbol, int& next_id);
 void ApplyWorkerState(Program& program, Unit& unit, const WorkerOutcome& out);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_WORKER_OUTCOME_H_

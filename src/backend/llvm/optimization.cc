@@ -8,7 +8,7 @@
 #include "backend/llvm/emit.h"
 #include "platform/o1_pipeline.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // LLVM 23 new pass manager pipeline string for ThinLTO pre-link at optimization
@@ -88,4 +88,4 @@ OptRecipe SelectOptRecipe(const EmitOptions& options) {
   return recipe;
 }
 
-}  // namespace crux
+}  // namespace Agni

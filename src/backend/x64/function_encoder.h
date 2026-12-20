@@ -14,7 +14,7 @@
 #include "backend/x64/registers.h"
 #include "ir/builder.h"
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 using lowering::IrType;
 using lowering::Ref;
@@ -82,6 +82,6 @@ class FunctionEncoder {
   }
 };
 
-}  // namespace crux::x64
+}  // namespace Agni::x64
 
 #endif  // AGNI_SRC_BACKEND_X64_FUNCTION_ENCODER_H_

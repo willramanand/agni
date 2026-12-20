@@ -9,7 +9,7 @@
 
 #include "base/digest.h"
 
-namespace crux::stdlib_internal {
+namespace Agni::stdlib_internal {
 
 std::string UniqueTempSuffix();
 // Streams a regular file (without following links) up to `limit` bytes,
@@ -39,6 +39,6 @@ void TouchMtimeBestEffort(const std::filesystem::path& file);
 std::optional<std::string> ReadRegularFileBounded(
     const std::filesystem::path& file, size_t limit);
 
-}  // namespace crux::stdlib_internal
+}  // namespace Agni::stdlib_internal
 
 #endif  // AGNI_SRC_CACHE_STDLIB_FILES_H_

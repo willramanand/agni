@@ -35,7 +35,7 @@
 #include "source/span.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // While an instance's fields resolve, their storage checks wait (ResolveType).
@@ -841,4 +841,4 @@ Type MakeTuple(Program& program, Unit* use, std::vector<Type> elements,
   return instance.type;
 }
 
-}  // namespace crux
+}  // namespace Agni

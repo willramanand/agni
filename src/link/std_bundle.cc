@@ -16,7 +16,7 @@
 #include "platform/file_stat.h"
 #include "platform/files.h"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 std::optional<fs::path> PrepareStdBundle(
@@ -134,4 +134,4 @@ std::optional<fs::path> PrepareStdBundle(
   return bundle_path;
 }
 
-}  // namespace crux
+}  // namespace Agni

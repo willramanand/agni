@@ -36,7 +36,7 @@
 #endif
 #endif
 
-namespace crux::daemon_internal {
+namespace Agni::daemon_internal {
 
 namespace fs = std::filesystem;
 
@@ -804,4 +804,4 @@ bool send_rpc(const std::string& endpoint_addr, const std::string& encoded_req,
 #endif
 }
 
-} // namespace crux::daemon_internal
+} // namespace Agni::daemon_internal

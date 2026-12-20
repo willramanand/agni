@@ -20,7 +20,7 @@
 #include "source/span.h"
 #include "syntax/annotations.h"
 
-namespace crux {
+namespace Agni {
 
 std::optional<annotations::DeprecationInfo> FindDeprecation(
     const std::vector<BuiltinAnnotation>& annotations) {
@@ -298,4 +298,4 @@ void WarnFieldDeprecated(const Program& program, const Unit& unit, Source& s,
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

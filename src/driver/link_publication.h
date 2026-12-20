@@ -9,7 +9,7 @@
 #include "base/digest.h"
 #include "cache/products.h"
 
-namespace crux {
+namespace Agni {
 struct BuildIdentity;
 struct CacheState;
 struct CguArtifacts;
@@ -55,5 +55,5 @@ struct LinkPublication {
   [[nodiscard]] std::expected<void, std::string> PublishSharedDependencies(
       const SharedDependencies& shared) const;
 };
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_LINK_PUBLICATION_H_

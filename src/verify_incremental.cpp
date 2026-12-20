@@ -28,7 +28,7 @@ extern char** environ;
 
 namespace fs = std::filesystem;
 
-namespace crux {
+namespace Agni {
 namespace {
 constexpr const char* record_magic = "crux-build-record-1";
 
@@ -384,4 +384,4 @@ int verify_incremental(const std::vector<std::string>& arguments) {
     }
     return incremental_code;
 }
-} // namespace crux
+} // namespace Agni

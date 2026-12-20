@@ -9,7 +9,7 @@
 #include "package/package_graph.h"
 #include "toml_include.hpp"
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 [[nodiscard]] std::expected<void, Error> ValidateCycle(const Graph& graph);
 
@@ -19,6 +19,6 @@ namespace crux::project::internal {
 
 void PopulateGitPackageSelectors(Graph& graph);
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
 #endif  // AGNI_SRC_PACKAGE_GRAPH_CHECKS_H_

@@ -11,10 +11,10 @@
 #include <string>
 #include <string_view>
 
-namespace crux {
+namespace Agni {
 struct PassReport;
 }
-namespace crux::progress {
+namespace Agni::progress {
 // Capture the current request at a driver call site. The borrowed sinks
 // remain valid until the caller leaves its work, timing and progress scopes.
 [[nodiscard]] PassReport CurrentPassReport();
@@ -152,4 +152,4 @@ class Session {
         stop();
     }
 };
-} // namespace crux::progress
+} // namespace Agni::progress

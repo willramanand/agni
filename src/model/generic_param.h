@@ -12,7 +12,7 @@
 #include "model/type.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 // `<T: A + B, const N: usize>` on a fn / struct / enum / alias (R4c c1, D114):
 // parsed and kept for the formatter / tools. R4c c3: free generic fns check
@@ -115,6 +115,6 @@ struct GenericParam {
   std::vector<GenericParam> projections = {};
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_GENERIC_PARAM_H_

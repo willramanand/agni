@@ -5,7 +5,7 @@
 
 #include "base/origin_work.h"
 
-namespace crux {
+namespace Agni {
 
 // Borrowed from the driver for one request. Submit totals on the caller
 // thread. Parallel clones do not have access to the request counters.
@@ -25,6 +25,6 @@ struct InstanceCounters {
   }
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PARTITION_INSTANCE_COUNTERS_H_

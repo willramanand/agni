@@ -8,7 +8,7 @@
 #include "link/coff_inspection.h"
 #include "link/std_bundle.h"
 
-namespace crux {
+namespace Agni {
 
 namespace link_internal {
 // MSVC/clang-cl per-binary private COMDATs (immutable string/float/SIMD
@@ -263,4 +263,4 @@ std::vector<bool> PartitionDevDepsWindows(
   return in_dll;
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -7,7 +7,7 @@
 #include "model/program.h"
 #include "model/type.h"
 
-namespace crux {
+namespace Agni {
 
 // Shared by substitution, expression rechecks and replay.
 int MaxSymbolInFn(const Function& fn);
@@ -16,6 +16,6 @@ bool CanQueryStorageLayout(const Program& program, const Type& type,
 const std::string& RecheckMode();
 bool RecheckDisabled();
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PARTITION_INSTANCE_QUERIES_H_

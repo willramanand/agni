@@ -11,7 +11,7 @@
 
 #include "ffi/bind_c/clang_fallback.h"
 
-namespace crux::bind_c {
+namespace Agni::bind_c {
 
 std::string EvaluatedLiteral(const LibClang& clang, CXEvalResult result) {
   std::string literal;
@@ -447,4 +447,4 @@ void EvaluateMacros(const LibClang& clang, CXIndex index,
 }
 
 
-}  // namespace crux::bind_c
+}  // namespace Agni::bind_c

@@ -22,7 +22,7 @@
 #include "platform/files.h"
 #include "support/tool_name.h"
 
-namespace crux::cli {
+namespace Agni::cli {
 namespace fs = std::filesystem;
 
 PlanFile::PlanFile(fs::path directory, fs::path path)
@@ -60,11 +60,11 @@ std::expected<PlanFile, project::Error> PlanFile::Create(
   for (std::size_t attempt = 0; attempt < 16; ++attempt) {
     const auto directory =
         temp_root /
-        (std::string(crux::tool_name) + "-inputs-" +
+        (std::string(Agni::tool_name) + "-inputs-" +
          std::to_string(random()) + '-' + std::to_string(random()));
     if (fs::create_directory(directory, ec) && !ec) {
       const auto path = directory / "inputs.toml";
-      if (const auto written = crux::TryWriteWholeFile(path, data); !written) {
+      if (const auto written = Agni::TryWriteWholeFile(path, data); !written) {
         std::error_code rm_ec;
         fs::remove(path, rm_ec);
         fs::remove(directory, rm_ec);
@@ -94,8 +94,8 @@ std::expected<bool, project::Error> WriteGeneratedFileIfChanged(
     const fs::path& dst, std::string_view content) {
   std::error_code ec;
   if (fs::is_regular_file(dst, ec)) {
-    const auto existing = crux::ReadBounded(dst, size_t{64} * 1024 * 1024);
-    if (existing.status == crux::BoundedRead::kOk && existing.text == content) {
+    const auto existing = Agni::ReadBounded(dst, size_t{64} * 1024 * 1024);
+    if (existing.status == Agni::BoundedRead::kOk && existing.text == content) {
       return false;
     }
   }
@@ -164,7 +164,7 @@ fs::path ResolveBuildRoot(const fs::path& root,
     const auto abs = fs::absolute(cli_build_dir, ec);
     return (ec ? fs::path(cli_build_dir) : abs).lexically_normal();
   }
-  if (const auto env_build = crux::TryAgniEnv("BUILD_DIR");
+  if (const auto env_build = Agni::TryAgniEnv("BUILD_DIR");
       env_build && *env_build && !(*env_build)->empty()) {
     const auto abs = fs::absolute(**env_build, ec);
     return (ec ? fs::path(**env_build) : abs).lexically_normal();
@@ -175,4 +175,4 @@ fs::path ResolveBuildRoot(const fs::path& root,
   return root / std::string(".agni") / "build";
 }
 
-}  // namespace crux::cli
+}  // namespace Agni::cli

@@ -12,7 +12,7 @@
 #include "sema/body/worker_context.h"
 #include "sema/effects/capture.h"
 #include "sema/types/construction.h"
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 void TestResultShape() {
@@ -82,10 +82,10 @@ void TestResultShape() {
           "reclaimed changed root spelling");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestResultShape();
+    Agni::TestResultShape();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

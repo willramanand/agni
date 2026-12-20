@@ -5,7 +5,7 @@
 
 #include "platform/environment.h"
 
-namespace crux {
+namespace Agni {
 size_t ReadLoweredLimit(const char* name, size_t ceiling) {
   const auto raw = TryEnvironmentValue(name);
   if (!raw || !*raw || (*raw)->empty()) {
@@ -34,4 +34,4 @@ std::string MetadataSizeLimitText() {
   return "the " + std::to_string(MetadataSizeLimit()) + "-byte metadata limit";
 }
 
-}  // namespace crux
+}  // namespace Agni

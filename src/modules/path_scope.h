@@ -3,7 +3,7 @@
 
 #include <filesystem>
 
-namespace crux {
+namespace Agni {
 
 // Component comparison only. The caller chooses lexical or canonical paths.
 inline bool WithinRoot(const std::filesystem::path& path,
@@ -17,6 +17,6 @@ inline bool WithinRoot(const std::filesystem::path& path,
   return true;
 }
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODULES_PATH_SCOPE_H_

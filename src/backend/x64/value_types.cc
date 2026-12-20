@@ -13,7 +13,7 @@
 #include "backend/x64/bytes.h"
 #include "ir/builder.h"
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 using lowering::IrType;
 using lowering::IrTypeNode;
@@ -174,4 +174,4 @@ std::expected<uint64_t, std::string> ParseFloatBits(IrType t,
   return std::unexpected("unsupported floating constant type");
 }
 
-}  // namespace crux::x64
+}  // namespace Agni::x64

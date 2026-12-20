@@ -25,7 +25,7 @@
 #include "syntax/token.h"
 #include "target.hpp"
 
-namespace crux::syntax_internal {
+namespace Agni::syntax_internal {
 
 bool Parser::ValidCHeaderSpec(std::string_view raw) {
   if (raw.empty()) {
@@ -769,4 +769,4 @@ void Parser::KeepFailed(Module& m) {
   }
 }
 
-}  // namespace crux::syntax_internal
+}  // namespace Agni::syntax_internal

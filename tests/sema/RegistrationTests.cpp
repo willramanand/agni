@@ -21,7 +21,7 @@
 #include "sema/generics/type_parameters.h"
 #include "source/source_file.h"
 
-namespace crux
+namespace Agni
 {
 namespace
 {
@@ -90,13 +90,13 @@ void TestOperationReadiness()
             "existing operation was not reused for the associated output");
 }
 } // namespace
-} // namespace crux
+} // namespace Agni
 auto main() -> int
 {
     try
     {
-        crux::TestConstantClaims();
-        crux::TestOperationReadiness();
+        Agni::TestConstantClaims();
+        Agni::TestOperationReadiness();
     }
     catch (const std::exception& error)
     {

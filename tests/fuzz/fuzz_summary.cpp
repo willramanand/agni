@@ -39,7 +39,7 @@
 #include <vector>
 
 namespace {
-using crux::Digest;
+using Agni::Digest;
 
 constexpr Digest make_key(unsigned char seed) noexcept {
     Digest key{};
@@ -59,26 +59,26 @@ void require(bool condition, const char* what) {
 }
 
 std::string sign(const Digest& key, std::string_view body) {
-    crux::Hasher mac(key);
+    Agni::Hasher mac(key);
     mac.Update("crux-summary-mac-4\n").Update(body);
     return "crux-summary-4\nmac " + mac.GetHexDigest() + '\n' + std::string(body);
 }
 
 // The spans one accepted unit records, lexed against `text`.
-void lex_spans(const crux::UnitSummary& unit, std::string_view text) {
-    std::vector<crux::Span> spans;
+void lex_spans(const Agni::UnitSummary& unit, std::string_view text) {
+    std::vector<Agni::Span> spans;
     for (const auto& f : unit.functions) {
         if (f.body_end != 0) {
             spans.push_back({f.body_start, f.body_end});
         }
     }
-    crux::Source source;
+    Agni::Source source;
     source.path = "fuzz.agni";
     source.text = std::string(text);
-    crux::ClearThreadBail();
-    auto tokens = crux::LexSkipping(source, spans);
-    if (crux::HasThreadBail()) {
-        crux::ClearThreadBail();
+    Agni::ClearThreadBail();
+    auto tokens = Agni::LexSkipping(source, spans);
+    if (Agni::HasThreadBail()) {
+        Agni::ClearThreadBail();
         return; // a lex error in the text between spans: a diagnostic, not a crash
     }
     if (!tokens) {
@@ -86,7 +86,7 @@ void lex_spans(const crux::UnitSummary& unit, std::string_view text) {
     }
     size_t at = 0;
     for (const auto& token : *tokens) {
-        if (token.text != crux::kLazyBodyText) {
+        if (token.text != Agni::kLazyBodyText) {
             continue;
         }
         require(at < spans.size() && token.span.start == spans[at].start &&
@@ -98,20 +98,20 @@ void lex_spans(const crux::UnitSummary& unit, std::string_view text) {
 }
 
 bool exercise(std::string_view bytes) {
-    const auto parsed = crux::ParseSummaries(secret, bytes, bytes.size());
+    const auto parsed = Agni::ParseSummaries(secret, bytes, bytes.size());
     if (!parsed) {
         return false;
     }
-    require(parsed->units.size() <= crux::kSummaryUnitLimit, "accepted over the unit bound");
+    require(parsed->units.size() <= Agni::kSummaryUnitLimit, "accepted over the unit bound");
     if (!bytes.starts_with("crux-summary-3\n")) {
-        require(crux::FormatSummaries(secret, *parsed) == bytes,
+        require(Agni::FormatSummaries(secret, *parsed) == bytes,
                 "accepted bytes are not the canonical encoding");
     }
-    require(!crux::ParseSummaries(foreign, bytes, bytes.size()), "a foreign secret accepted it");
-    require(!bytes.empty() && !crux::ParseSummaries(secret, bytes, bytes.size() - 1),
+    require(!Agni::ParseSummaries(foreign, bytes, bytes.size()), "a foreign secret accepted it");
+    require(!bytes.empty() && !Agni::ParseSummaries(secret, bytes, bytes.size() - 1),
             "accepted over the byte bound");
     for (const auto& unit : parsed->units) {
-        require(unit.functions.size() <= crux::kSummaryFunctionLimit,
+        require(unit.functions.size() <= Agni::kSummaryFunctionLimit,
                 "accepted over the function bound");
         lex_spans(unit, bytes);
     }
@@ -119,12 +119,12 @@ bool exercise(std::string_view bytes) {
 }
 
 bool exercise_size(std::string_view bytes) {
-    const auto size = crux::ParseSummarySize(secret, bytes);
+    const auto size = Agni::ParseSummarySize(secret, bytes);
     if (!size) {
         return false;
     }
-    require(crux::FormatSummarySize(secret, *size) == bytes, "size: not canonical");
-    require(!crux::ParseSummarySize(foreign, bytes), "size: a foreign secret accepted it");
+    require(Agni::FormatSummarySize(secret, *size) == bytes, "size: not canonical");
+    require(!Agni::ParseSummarySize(foreign, bytes), "size: a foreign secret accepted it");
     return true;
 }
 
@@ -146,13 +146,13 @@ int write_seeds(const std::filesystem::path& directory) {
     namespace fs = std::filesystem;
     fs::create_directories(directory);
     const auto put = [&](const std::string& name, const std::string& bytes) {
-        if (const auto wrote = crux::TryWriteWholeFile(directory / name, bytes); !wrote) {
+        if (const auto wrote = Agni::TryWriteWholeFile(directory / name, bytes); !wrote) {
             std::fprintf(stderr, "fuzz_summary: %s\n", wrote.error().c_str());
             std::exit(1);
         }
     };
-    crux::SummaryFile valid;
-    crux::SummaryFunction lazy{2, "crux_fn_lib$f", {true, false}};
+    Agni::SummaryFile valid;
+    Agni::SummaryFunction lazy{2, "crux_fn_lib$f", {true, false}};
     lazy.body_start = 3;
     lazy.body_end = 9;
     valid.units.push_back({make_key(10),
@@ -165,9 +165,9 @@ int write_seeds(const std::filesystem::path& directory) {
                            {}});
     valid.units.push_back(
         {make_key(13), make_key(11), make_key(14), {}, {make_key(10)}, {}, {}, {}});
-    const auto text = crux::FormatSummaries(secret, valid);
-    const auto p = crux::ToHex(make_key(20)), i = crux::ToHex(make_key(21)),
-               s = crux::ToHex(make_key(22));
+    const auto text = Agni::FormatSummaries(secret, valid);
+    const auto p = Agni::ToHex(make_key(20)), i = Agni::ToHex(make_key(21)),
+               s = Agni::ToHex(make_key(22));
     const auto unit = "unit " + p + ' ' + i + ' ' + s + ' ';
     put("accept-valid", text);
     put("accept-empty-body", sign(secret, ""));
@@ -176,7 +176,7 @@ int write_seeds(const std::filesystem::path& directory) {
     put("accept-span-on-brace", sign(secret, unit + "1\nfn 0 - 0:1 1:a\n"));
     put("refuse-empty", "");
     put("refuse-truncated", text.substr(0, text.size() - 1));
-    put("refuse-foreign-secret", crux::FormatSummaries(foreign, valid));
+    put("refuse-foreign-secret", Agni::FormatSummaries(foreign, valid));
     put("refuse-v1-header", "crux-summary-1\nmac " + std::string(64, '0') + '\n');
     auto bad_mac = text;
     bad_mac[20] = bad_mac[20] == '0' ? '1' : '0';
@@ -186,15 +186,15 @@ int write_seeds(const std::filesystem::path& directory) {
     put("refuse-span-over-limit", sign(secret, unit + "1\nfn 0 - 0:4294967296 1:a\n"));
     put("refuse-span-missing", sign(secret, unit + "1\nfn 0 - 1:a\n"));
     put("refuse-duplicate-source",
-        sign(secret, unit + "0\nunit " + crux::ToHex(make_key(23)) + ' ' + i + ' ' + s + " 0\n"));
+        sign(secret, unit + "0\nunit " + Agni::ToHex(make_key(23)) + ' ' + i + ' ' + s + " 0\n"));
     put("refuse-index-order", sign(secret, unit + "2\nfn 1 - - 1:a\nfn 1 - - 1:b\n"));
     put("refuse-crlf", sign(secret, unit + "0\r\n"));
     put("refuse-v2-header", "crux-summary-2\nmac " + std::string(64, '0') + '\n');
     put("refuse-dep-order", sign(secret, unit + "0\ndep " + s + "\ndep " + p + '\n'));
     // P2 a7: a unit never copies from itself (summary_copies), so a self dep is forged.
     put("refuse-dep-self", sign(secret, unit + "0\ndep " + p + '\n'));
-    put("accept-size-valid", crux::FormatSummarySize(secret, 4096));
-    put("refuse-size-foreign", crux::FormatSummarySize(foreign, 4096));
+    put("accept-size-valid", Agni::FormatSummarySize(secret, 4096));
+    put("refuse-size-foreign", Agni::FormatSummarySize(foreign, 4096));
     put("refuse-size-leading-zero", "crux-summary-size-1 04096 " + std::string(64, '0') + '\n');
     std::printf("wrote seeds to %s\n", directory.string().c_str());
     return 0;
@@ -205,7 +205,7 @@ int main(int argc, char** argv) {
     namespace fs = std::filesystem;
     size_t inputs = 0, accepted = 0, refused = 0;
     auto replay = [&](const fs::path& path) {
-        const auto text = crux::TryReadWholeFile(path);
+        const auto text = Agni::TryReadWholeFile(path);
         if (!text) {
             std::fprintf(stderr, "input %zu failed to read: %s\n", inputs + 1,
                          text.error().c_str());

@@ -21,7 +21,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 void BorrowChecker::check_moved(const Path& path, const State& state,
                                 bool overwrite, Span span) const {
@@ -943,4 +943,4 @@ bool BorrowChecker::same_place(const Expr& a, const Expr& b) {
   }
 }
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal

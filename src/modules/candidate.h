@@ -4,7 +4,7 @@
 #include <filesystem>
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 struct ModuleCandidate {
   std::filesystem::path path;
@@ -14,6 +14,6 @@ struct ModuleCandidate {
       false;  // true only for `std` / `std.*` guesses under `std_root()`
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODULES_CANDIDATE_H_

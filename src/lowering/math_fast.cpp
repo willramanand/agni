@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::lowering {
+namespace Agni::lowering {
 namespace {
 // Scalar-or-vector f32 helpers over one Value shape (`<N x float>` or `float`).
 struct Lanes {
@@ -410,4 +410,4 @@ Value Backend::simd_lane_math(const Expr& e, std::string_view op, const Value& v
     }
     return out;
 }
-} // namespace crux::lowering
+} // namespace Agni::lowering

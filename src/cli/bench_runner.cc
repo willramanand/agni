@@ -25,9 +25,9 @@
 #include "support/json_escape/JsonEscape.hpp"
 #include "support/tool_name.h"
 
-namespace crux::cli {
+namespace Agni::cli {
 namespace {
-namespace cp = crux::project;
+namespace cp = Agni::project;
 namespace fs = std::filesystem;
 
 struct BenchEntry {
@@ -40,7 +40,7 @@ struct BenchSampleRun {
 };
 std::expected<std::vector<BenchEntry>, cp::Error> ListBenchEntries(
     const fs::path& binary) {
-  const auto listing = crux::TryCaptureProcess(
+  const auto listing = Agni::TryCaptureProcess(
       {binary.string(), "--crux-bench-list"}, kProgramOutputLimit);
   if (!listing) {
     return std::unexpected(
@@ -75,7 +75,7 @@ std::expected<BenchSampleRun, cp::Error> RunBenchProcess(const fs::path& binary,
                                                          size_t index,
                                                          size_t warmup_ms,
                                                          size_t samples) {
-  auto res = crux::TryCaptureProcess(
+  auto res = Agni::TryCaptureProcess(
       {binary.string(), "--crux-bench-run", std::to_string(index),
        "--warmup-ms", std::to_string(warmup_ms), "--samples",
        std::to_string(samples)},
@@ -226,7 +226,7 @@ std::expected<int, cp::Error> RunBenchmarks(
     BenchCaseResult row{b.module, b.name, n,   run.iters, med,
                         p95,      min_v,  mad, cw,        mbps};
     if (cw < 0.9 && !report.json) {
-      std::cerr << crux::tool_name << ": warning: bench " << b.module
+      std::cerr << Agni::tool_name << ": warning: bench " << b.module
                 << "::" << b.name << " cpu/wall = " << cw
                 << " (< 0.9, possible machine contention)\n";
     }
@@ -331,7 +331,7 @@ std::expected<int, cp::Error> RunBenchmarks(
             << ",\"cpu_wall_ratio\":" << b.cpu_wall_ratio << '}';
     }
     saved << "]}\n";
-    if (const auto written = crux::TryWriteWholeFile(save_path, saved.str());
+    if (const auto written = Agni::TryWriteWholeFile(save_path, saved.str());
         !written) {
       return std::unexpected(cp::Error("PKG0002", written.error()));
     }
@@ -344,4 +344,4 @@ std::expected<int, cp::Error> RunBenchmarks(
   report.Emit(0);
   return 0;
 }
-}  // namespace crux::cli
+}  // namespace Agni::cli

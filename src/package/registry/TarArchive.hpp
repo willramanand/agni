@@ -13,7 +13,7 @@
 #include <string_view>
 #include <vector>
 
-namespace crux::project::registry_internal {
+namespace Agni::project::registry_internal {
 
 // ---------- Path Security & Tar Rules (§4.2 & §5.3) ----------
 
@@ -54,6 +54,6 @@ bool builtin_excluded_entry(std::string_view rel_path, std::string_view base_nam
 [[nodiscard]] std::expected<PackedArchive, Error> pack_tar_gz_deterministic(
     const std::filesystem::path& package_root);
 
-} // namespace crux::project::registry_internal
+} // namespace Agni::project::registry_internal
 
 #endif // AGNI_SRC_PACKAGE_REGISTRY_TAR_ARCHIVE_HPP_

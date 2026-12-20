@@ -9,7 +9,7 @@
 #include "model/unit.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 bool ReportPinning(Program& program, Source& source, PinningFailure failure) {
   struct SourceStart {
     Source* unit_source = nullptr;
@@ -43,4 +43,4 @@ bool ReportPinning(Program& program, Source& source, PinningFailure failure) {
   return !(any_new && failure == PinningFailure::kStop);
 }
 
-}  // namespace crux
+}  // namespace Agni

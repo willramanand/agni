@@ -13,8 +13,8 @@
 #include <stdexcept>
 #include <string>
 
-using namespace crux;
-using namespace crux::lowering;
+using namespace Agni;
+using namespace Agni::lowering;
 
 namespace {
 void require(bool condition, const std::string& message) {

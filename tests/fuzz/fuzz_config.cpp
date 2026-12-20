@@ -44,7 +44,7 @@
 
 namespace {
 namespace fs = std::filesystem;
-namespace cp = crux::project;
+namespace cp = Agni::project;
 
 [[noreturn]] void fail(const char* stage, const char* what) {
     std::fprintf(stderr, "fuzz_config: %s: %s\n", stage, what);
@@ -78,11 +78,11 @@ const Scratch& scratch() {
         result.root = fs::canonical(result.root);
         result.manifest_file = cp::FindManifestFile(result.root).value();
         result.lock_file = cp::LockPath(result.root);
-        const auto manifest = crux::TryReadWholeFile(result.manifest_file);
+        const auto manifest = Agni::TryReadWholeFile(result.manifest_file);
         if (!manifest) {
             fail("scratch", manifest.error().c_str());
         }
-        const auto lock = crux::TryReadWholeFile(result.lock_file);
+        const auto lock = Agni::TryReadWholeFile(result.lock_file);
         if (!lock) {
             fail("scratch", lock.error().c_str());
         }
@@ -109,7 +109,7 @@ void exercise(std::string_view bytes) {
     guarded("manifest", [&] {
         std::error_code ignored;
         fs::remove(lock, ignored);
-        if (const auto wrote = crux::TryWriteWholeFile(manifest, bytes); !wrote) {
+        if (const auto wrote = Agni::TryWriteWholeFile(manifest, bytes); !wrote) {
             fail("manifest", wrote.error().c_str());
         }
         if (!cp::TryResolve(s.root, false, false)) {
@@ -118,10 +118,10 @@ void exercise(std::string_view bytes) {
     });
     // crux.lock beside the valid manifest: every entry validated before anything loads.
     guarded("lock", [&] {
-        if (const auto wrote = crux::TryWriteWholeFile(manifest, s.manifest); !wrote) {
+        if (const auto wrote = Agni::TryWriteWholeFile(manifest, s.manifest); !wrote) {
             fail("lock", wrote.error().c_str());
         }
-        if (const auto wrote = crux::TryWriteWholeFile(lock, bytes); !wrote) {
+        if (const auto wrote = Agni::TryWriteWholeFile(lock, bytes); !wrote) {
             fail("lock", wrote.error().c_str());
         }
         if (!cp::TryResolve(s.root, true, false)) {
@@ -133,16 +133,16 @@ void exercise(std::string_view bytes) {
             ++refusals;
         }
     });
-    if (const auto wrote = crux::TryWriteWholeFile(lock, s.lock); !wrote) {
+    if (const auto wrote = Agni::TryWriteWholeFile(lock, s.lock); !wrote) {
         fail("lock", wrote.error().c_str());
     }
     // Formatter configuration, named explicitly.
     guarded("formatter config", [&] {
         const auto config = s.root / "agni-fmt.toml";
-        if (const auto wrote = crux::TryWriteWholeFile(config, bytes); !wrote) {
+        if (const auto wrote = Agni::TryWriteWholeFile(config, bytes); !wrote) {
             fail("formatter config", wrote.error().c_str());
         }
-        const auto read = crux::ReadFormatConfiguration(s.root / "src" / "main.agni", config);
+        const auto read = Agni::ReadFormatConfiguration(s.root / "src" / "main.agni", config);
         if (!read) {
             ++refusals;
             return;
@@ -155,9 +155,9 @@ void exercise(std::string_view bytes) {
     });
     // Source plan bytes (crux's in-process no-op check reads them this way, D70).
     guarded("source plan", [&] {
-        crux::Source diagnostics{(s.root / "plan.toml").string(), {}, {}};
+        Agni::Source diagnostics{(s.root / "plan.toml").string(), {}, {}};
         const std::string text(bytes);
-        if (!crux::try_read_source_plan(diagnostics, s.root / "plan.toml", &text)) {
+        if (!Agni::try_read_source_plan(diagnostics, s.root / "plan.toml", &text)) {
             // A refusal is one E0005 diagnostic.
             if (diagnostics.diagnostics.size() != 1 || diagnostics.diagnostics[0].code != "E0005") {
                 fail("source plan", "refused without its E0005 diagnostic");
@@ -179,7 +179,7 @@ int write_seeds(const fs::path& directory) {
     const auto& s = scratch();
     fs::create_directories(directory);
     auto write_checked = [](const fs::path& path, std::string_view text) {
-        if (const auto wrote = crux::TryWriteWholeFile(path, text); !wrote) {
+        if (const auto wrote = Agni::TryWriteWholeFile(path, text); !wrote) {
             fail("write_seeds", wrote.error().c_str());
         }
     };

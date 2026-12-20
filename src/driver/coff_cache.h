@@ -4,7 +4,7 @@
 #include <filesystem>
 #include <string>
 
-namespace crux {
+namespace Agni {
 struct CoffSymbolSummary;
 
 // Reuse successful symbol summaries across daemon requests. Empty keys
@@ -13,5 +13,5 @@ bool InspectCachedCoff(const std::string& cache_key,
                        const std::filesystem::path& path,
                        std::uint64_t max_bytes, bool is_archive,
                        CoffSymbolSummary& out);
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_COFF_CACHE_H_

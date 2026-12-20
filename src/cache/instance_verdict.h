@@ -10,7 +10,7 @@
 #include "base/digest.h"
 #include "partition/instance_verdict.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 
@@ -40,6 +40,6 @@ bool WriteInstanceVerdictCache(const Digest& secret,
                                const std::filesystem::path& dir,
                                const InstanceVerdictCache& cache);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_INSTANCE_VERDICT_H_

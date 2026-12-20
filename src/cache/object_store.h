@@ -12,7 +12,7 @@
 #include "base/digest.h"
 #include "cache/products.h"
 
-namespace crux {
+namespace Agni {
 
 // Verify the runtime bytes at their final or staging path before publishing a
 // copied program.
@@ -69,6 +69,6 @@ class ObjectStore {
   Digest secret_;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_OBJECT_STORE_H_

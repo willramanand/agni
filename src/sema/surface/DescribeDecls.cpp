@@ -17,7 +17,7 @@
 #include "model/type.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 
 std::string interface_text(const Module& module) {
   std::string out;
@@ -629,4 +629,4 @@ std::string interface_text(const Module& module) {
   return out;
 }
 
-}  // namespace crux
+}  // namespace Agni

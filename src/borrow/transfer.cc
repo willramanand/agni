@@ -26,7 +26,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 void BorrowChecker::simple(const Stmt& st, State& state,
                            State::HeldResults outer) {
@@ -711,4 +711,4 @@ void BorrowChecker::transfer(const borrow_cfg::Forward& graph,
   defs_check();
 }
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal

@@ -14,15 +14,15 @@
 namespace {
 std::string events;
 
-crux::LlvmApi ObserveDisposal() {
-  auto api = crux::GetLlvmApi();
+Agni::LlvmApi ObserveDisposal() {
+  auto api = Agni::GetLlvmApi();
   api.LLVMDisposeBuilder = [](LLVMBuilderRef builder) {
     events.push_back('b');
-    crux::GetLlvmApi().LLVMDisposeBuilder(builder);
+    Agni::GetLlvmApi().LLVMDisposeBuilder(builder);
   };
   api.LLVMDisposeModule = [](LLVMModuleRef module) {
     events.push_back('m');
-    crux::GetLlvmApi().LLVMDisposeModule(module);
+    Agni::GetLlvmApi().LLVMDisposeModule(module);
   };
   return api;
 }
@@ -36,9 +36,9 @@ bool InterruptedConstruction() {
   };
   std::string err;
   {
-    const crux::LlvmModule owner(api);
-    const crux::LlvmSink failed(api, owner.context, "interrupted",
-                                crux::host_target(), true);
+    const Agni::LlvmModule owner(api);
+    const Agni::LlvmSink failed(api, owner.context, "interrupted",
+                                Agni::host_target(), true);
     err = failed.Error();
   }
   return err.find("LLVM has no attribute") != std::string_view::npos &&
@@ -49,9 +49,9 @@ bool Transfer() {
   events.clear();
   const auto api = ObserveDisposal();
   {
-    crux::LlvmModule owner(api);
+    Agni::LlvmModule owner(api);
     {
-      crux::LlvmSink sink(api, owner.context, "transfer", crux::host_target(),
+      Agni::LlvmSink sink(api, owner.context, "transfer", Agni::host_target(),
                           true);
       owner.module = sink.TakeModule();
     }

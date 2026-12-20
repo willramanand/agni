@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace crux::project {
+namespace Agni::project {
 
 // R6a.9e (D-C236 / D-C237): one `[c-import.<name>]` table. `header` /
 // `includes` are canonical paths inside the package root; `module` is the
@@ -123,6 +123,6 @@ inline constexpr size_t kMaxCImportDefines = 256;
 inline constexpr size_t kMaxCImportDefineBytes = 1024;
 inline constexpr size_t kMaxCImportTotalBytes = size_t{64} * 1024;
 
-}  // namespace crux::project
+}  // namespace Agni::project
 
 #endif  // AGNI_SRC_PACKAGE_C_INPUTS_H_

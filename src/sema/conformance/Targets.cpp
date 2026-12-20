@@ -29,7 +29,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux
+namespace Agni
 {
 
 auto IsStatementMethodTarget(const Program& program, const Type& t) -> bool
@@ -327,4 +327,4 @@ auto ResolveConformanceTarget(Program& program, Unit& unit, const Type& written,
     return std::move(*res);
 }
 
-} // namespace crux
+} // namespace Agni

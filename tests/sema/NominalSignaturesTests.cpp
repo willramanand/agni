@@ -12,7 +12,7 @@
 #include "model/unit.h"
 #include "sema/body/worker_context.h"
 #include "source/source_file.h"
-namespace crux
+namespace Agni
 {
 namespace
 {
@@ -59,14 +59,14 @@ void CheckDefaultBodyOwnership()
             "default body ownership or receiver changed");
 }
 } // namespace
-} // namespace crux
+} // namespace Agni
 auto main() -> int
 {
     try
     {
-        crux::CheckTemplateFields();
-        crux::CheckNamedLayoutArguments();
-        crux::CheckDefaultBodyOwnership();
+        Agni::CheckTemplateFields();
+        Agni::CheckNamedLayoutArguments();
+        Agni::CheckDefaultBodyOwnership();
     }
     catch (const std::exception& error)
     {

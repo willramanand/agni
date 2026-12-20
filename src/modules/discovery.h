@@ -14,7 +14,7 @@
 #include "source/span.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 
 struct SnapshotProvider;
 struct BodySkips;
@@ -61,6 +61,6 @@ Program DiscoverModules(Source& entry, Module module,
                         SnapshotProvider& snapshots,
                         const DiscoveryInputs& inputs);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODULES_DISCOVERY_H_

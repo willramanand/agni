@@ -16,7 +16,7 @@
 #include "model/wide_constant.h"
 #include "support/fingerprint.h"
 
-namespace crux {
+namespace Agni {
 
 void AppendGenericNames(std::string& out,
                         const std::vector<GenericParam>& generics) {
@@ -402,4 +402,4 @@ std::string projection_text(const Function& f, const Expr& body) {
   return text;
 }
 
-}  // namespace crux
+}  // namespace Agni

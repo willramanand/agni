@@ -14,7 +14,7 @@
 #include "source/span.h"
 #include "syntax/token.h"
 
-namespace crux::syntax_internal {
+namespace Agni::syntax_internal {
 
 namespace {
 // R6a.4e slice 2 (D851): `fn main(): T fails E` (T = void or an integer, SO.2
@@ -218,4 +218,4 @@ void FinishModule(Module& m, const std::vector<Token>& tokens,
   }
 }
 
-}  // namespace crux::syntax_internal
+}  // namespace Agni::syntax_internal

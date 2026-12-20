@@ -11,7 +11,7 @@
 #include <system_error>
 #include <vector>
 
-namespace crux::native_tools {
+namespace Agni::native_tools {
 namespace fs = std::filesystem;
 
 // Shared with stdlib resolution. A copied executable never uses build-machine paths.
@@ -231,4 +231,4 @@ inline bool sanitizer_available(const char* const* args) {
 inline bool IsLlvmMapped() {
     return IsLibraryMapped(library(false));
 }
-} // namespace crux::native_tools
+} // namespace Agni::native_tools

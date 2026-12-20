@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-namespace crux {
+namespace Agni {
 
 // The caller owns this record through one attempt, including diagnostic stops.
 struct BodyCheckRunStats {
@@ -15,6 +15,6 @@ struct BodyCheckRunStats {
   std::uint64_t deduped_instances = 0;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_RUN_STATS_H_

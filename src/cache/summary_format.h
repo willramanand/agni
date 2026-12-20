@@ -12,7 +12,7 @@
 #include "model/body_summary.h"
 #include "model/summary_stale.h"
 
-namespace crux {
+namespace Agni {
 
 // "crux-summary-5\n" (when any unit records `sdep`) or "crux-summary-4\n" (when
 // none do), then "mac <hex64>\n" (and reads legacy
@@ -46,6 +46,6 @@ std::string FormatSummarySize(const Digest& secret, uint64_t size);
 std::optional<uint64_t> ParseSummarySize(const Digest& secret,
                                          std::string_view bytes);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_SUMMARY_FORMAT_H_

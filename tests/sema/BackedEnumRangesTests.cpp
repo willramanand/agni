@@ -12,7 +12,7 @@
 #include "sema/check_program.h"
 #include "source/source_file.h"
 
-namespace crux
+namespace Agni
 {
 namespace
 {
@@ -74,13 +74,13 @@ void CheckOverflowDoesNotLeakConstantState()
     VerifyDiagnostics("enum Good:u8 { a=0 } fn ok(){} fn go(){ok();}", {}, "valid backed enum control failed");
 }
 } // namespace
-} // namespace crux
+} // namespace Agni
 
 auto main() -> int
 {
     try
     {
-        crux::CheckOverflowDoesNotLeakConstantState();
+        Agni::CheckOverflowDoesNotLeakConstantState();
     }
     catch (const std::exception& error)
     {

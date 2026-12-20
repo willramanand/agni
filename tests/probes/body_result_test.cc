@@ -27,7 +27,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 
 void Require(bool cond, const std::string& msg) {
@@ -365,11 +365,11 @@ static int RunProbe() {
   return 0;
 }
 
-}  // namespace crux
+}  // namespace Agni
 
 int main() {
   try {
-    return crux::RunProbe();
+    return Agni::RunProbe();
   } catch (const std::exception& error) {
     std::fprintf(stderr, "%s\n", error.what());
     return 1;

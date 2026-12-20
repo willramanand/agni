@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 // Where one loaded unit's text came from, for the next edit's reuse check: an open document
 // (compared by text then) or a disk file, stamped (size, write time) around the loader's read
 // (Unit::disk_stamp).
@@ -60,4 +60,4 @@ void prepare_root(Source& source, Module& module, const SourcePlan* plan, const 
 // inactive spans; the import bookkeeping the loader derived from it stays (root_blocker proved
 // it equal) with its spans moved to the new text.
 void install_root(Program& program, Source& source, Module module, std::vector<Span> inactive);
-} // namespace crux
+} // namespace Agni

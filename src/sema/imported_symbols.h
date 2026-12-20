@@ -5,7 +5,7 @@
 
 #include "model/unit.h"
 
-namespace crux {
+namespace Agni {
 
 struct Module;
 struct Program;
@@ -19,6 +19,6 @@ Module* FindImportedInterface(const Program& program, const Unit& unit,
 bool IsImportedType(const Unit& unit, const std::string& name);
 bool HasScopeItem(const Unit& unit, const std::string& name);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_IMPORTED_SYMBOLS_H_

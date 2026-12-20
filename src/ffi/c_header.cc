@@ -22,7 +22,7 @@
 #include "support/fingerprint.h"
 #include "support/tool_name.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 
 // Words a C11 or C++17 compiler reserves: an Agni name spelled like one gets a
@@ -668,4 +668,4 @@ CHeader GenerateCHeader(const Program& program, const CHeaderOptions& options) {
   return Writer(program, options).Run();
 }
 
-}  // namespace crux
+}  // namespace Agni

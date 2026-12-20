@@ -5,7 +5,7 @@
 
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 struct EmitOptions;
 // P2 a6: one optimization level's LLVM settings (pass pipeline +
@@ -22,6 +22,6 @@ struct OptRecipe {
 // Empty pipeline -> the hook text is malformed (EmitObject reports it).
 OptRecipe SelectOptRecipe(const EmitOptions& options);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BACKEND_LLVM_OPTIMIZATION_H_

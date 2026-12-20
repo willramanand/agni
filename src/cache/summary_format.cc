@@ -25,7 +25,7 @@
 #include "model/summary_stale.h"
 #include "model/surface_hash.h"
 
-namespace crux {
+namespace Agni {
 
 using cache_internal::DigestBytes;
 namespace {
@@ -617,4 +617,4 @@ std::optional<uint64_t> ParseSummarySize(const Digest& secret,
   return static_cast<uint64_t>(*size);
 }
 
-}  // namespace crux
+}  // namespace Agni

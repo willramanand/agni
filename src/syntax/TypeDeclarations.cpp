@@ -18,7 +18,7 @@
 #include "syntax/token.h"
 #include "target.hpp"
 
-namespace crux::syntax_internal {
+namespace Agni::syntax_internal {
 
 void Parser::ParseConstDeclaration(Module& m, Function& f) {
   bool assoc_const = false;
@@ -726,4 +726,4 @@ void Parser::ParseInterfaceDeclaration(Module& m, Function& f,
   m.interfaces.back().span.end = rbrace.span.end;
 }
 
-}  // namespace crux::syntax_internal
+}  // namespace Agni::syntax_internal

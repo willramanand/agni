@@ -8,7 +8,7 @@
 #include "model/type.h"
 #include "sema/conformance/AssociatedConstants.hpp"
 
-namespace crux
+namespace Agni
 {
 
 struct Program;
@@ -45,4 +45,4 @@ private:
     std::map<std::pair<std::string, std::string>, std::vector<std::vector<Type>>> m_Declared;
 };
 
-} // namespace crux
+} // namespace Agni

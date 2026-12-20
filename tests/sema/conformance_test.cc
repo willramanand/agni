@@ -16,7 +16,7 @@
 #include "sema/generics/interface_bounds.h"
 #include "sema/types/enum_backing.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 void TestConditionalConformance() {
@@ -105,12 +105,12 @@ void TestClosure() {
           "closure signature leaked environment");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestConditionalConformance();
-    crux::TestCallableKind();
-    crux::TestClosure();
+    Agni::TestConditionalConformance();
+    Agni::TestCallableKind();
+    Agni::TestClosure();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

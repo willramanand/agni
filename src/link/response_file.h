@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 // 30000 (headroom under Windows' 32767); test-only
 // AGNI_INTERNAL_LINK_RSP_THRESHOLD=N overrides it (0 = always use a response
@@ -25,6 +25,6 @@ std::string ResponseFileArgument(std::string_view argument);
 WithResponseFile(std::vector<std::string> arguments,
                  const std::filesystem::path& response_file);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_LINK_RESPONSE_FILE_H_

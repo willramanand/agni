@@ -16,7 +16,7 @@
 #include "target.hpp"
 #include "toml_include.hpp"
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 namespace fs = std::filesystem;
 
 std::expected<std::map<std::string, CSource>, Error> CSourcesFromToml(
@@ -260,7 +260,7 @@ std::expected<std::map<std::string, CSource>, Error> CSourcesFromToml(
         auto s = text_of(entry, where + " feature");
         if (!s) return std::unexpected(s.error());
         cs.feature = std::move(*s);
-        if (!crux::valid_build_name(cs.feature)) {
+        if (!Agni::valid_build_name(cs.feature)) {
           return PackageError(
               "PKG0001",
               where + " feature must be a valid feature identifier");
@@ -316,4 +316,4 @@ std::expected<std::map<std::string, CSource>, Error> CSourcesFromToml(
   return result;
 }
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal

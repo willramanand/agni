@@ -22,7 +22,7 @@
 #include "syntax/parser_internal.h"
 #include "syntax/token.h"
 
-namespace crux::syntax_internal {
+namespace Agni::syntax_internal {
 
 const std::vector<std::string>* Parser::OwnerParams(const std::string& owner) {
   if (!owner_generic_names_) {
@@ -675,4 +675,4 @@ S Parser::ParseLazyBody(const Function& f) {
   return body;
 }
 
-}  // namespace crux::syntax_internal
+}  // namespace Agni::syntax_internal

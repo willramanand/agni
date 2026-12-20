@@ -8,7 +8,7 @@
 #include "syntax/token.h"
 #include "syntax/trivia.h"
 
-namespace crux {
+namespace Agni {
 
 [[nodiscard]] bool TryLex(Source& source, std::vector<Token>& out,
                           std::vector<Trivia>* trivia = nullptr);
@@ -32,6 +32,6 @@ struct InterpolationHole {
 std::vector<InterpolationHole> InterpolationHoles(Source& source, size_t start);
 std::vector<Token> LexInterpolationHole(Source& source, size_t from, size_t to);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SYNTAX_LEXER_H_

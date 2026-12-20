@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace crux
+namespace Agni
 {
 struct PassReport;
 struct Program;
@@ -22,4 +22,4 @@ enum class BodyCheckStatus
 [[nodiscard]]
 auto CheckDirtyBodies(Program& program, StagedBodies& edits, const std::vector<std::size_t>& orderedDirty,
                       bool executable, const PassReport* report) -> BodyCheckStatus;
-} // namespace crux
+} // namespace Agni

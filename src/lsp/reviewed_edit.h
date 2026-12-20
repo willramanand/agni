@@ -3,7 +3,7 @@
 
 #include "diagnostic_render.hpp"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 // Construct once per code-action request from the current document. Never
 // accept the client's diagnostic message or its copy of an edit as evidence.
 class ReviewedEdits {
@@ -43,6 +43,6 @@ class ReviewedEdits {
     return *hash_ == fix.original_sha256;
   }
 };
-}  // namespace crux::lsp
+}  // namespace Agni::lsp
 
 #endif  // AGNI_SRC_LSP_REVIEWED_EDIT_H_

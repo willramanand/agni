@@ -19,7 +19,7 @@
 #include "source/source_file.h"
 #include "source/source_limits.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 // Async frames can point into a transient partition after code generation.
 bool HasAsyncFrames(const Program& program) {
@@ -185,4 +185,4 @@ void StoreWarmProgram(WarmRecheck& warm, Source& source, Program& program,
   entry->program->units[0]->source = entry->root_source.get();
   DaemonStoreWarmProgram(std::move(entry));
 }
-}  // namespace crux
+}  // namespace Agni

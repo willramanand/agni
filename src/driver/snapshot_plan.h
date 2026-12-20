@@ -13,7 +13,7 @@
 #include "cache/snapshot/snapshot_store.h"
 #include "cache/stdlib_cache.h"
 #include "model/surface_hash.h"
-namespace crux {
+namespace Agni {
 struct FilePlan;
 struct FileRequest;
 struct BuildIdentity;
@@ -59,5 +59,5 @@ struct SnapshotPlan {
   std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>
       pkg_upstream_states;
 };
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_SNAPSHOT_PLAN_H_

@@ -22,7 +22,7 @@
 #include "sema/types/language_types.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 
@@ -127,12 +127,12 @@ void TestLiteralRole() {
           "valid text role was rejected");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestVisibility();
-    crux::TestInterfaceLookup();
-    crux::TestLiteralRole();
+    Agni::TestVisibility();
+    Agni::TestInterfaceLookup();
+    Agni::TestLiteralRole();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

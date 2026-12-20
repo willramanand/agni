@@ -19,7 +19,7 @@
 #include "sema/types/type_limits.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 void TestAliasScope() {
@@ -125,12 +125,12 @@ void TestTypeBudget() {
           "budget failure leaked a recursive frame");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestAliasScope();
-    crux::TestWorkerReplay();
-    crux::TestTypeBudget();
+    Agni::TestAliasScope();
+    Agni::TestWorkerReplay();
+    Agni::TestTypeBudget();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

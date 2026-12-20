@@ -13,7 +13,7 @@
 
 #include "model/type.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 [[noreturn]] void fail_non_integer_range() noexcept {
@@ -149,4 +149,4 @@ std::string floating_bits(double value) {
   return out.str();
 }
 
-}  // namespace crux
+}  // namespace Agni

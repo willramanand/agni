@@ -42,7 +42,7 @@
 #include "support/tool_name.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 std::expected<void, std::string> NativeCommandPlan::AddCommonOptions(
@@ -378,4 +378,4 @@ bool NativeCommand::Execute(Source& source, Timings& timings) const {
   }
   return true;
 }
-}  // namespace crux
+}  // namespace Agni

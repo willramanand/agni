@@ -22,7 +22,7 @@
 #include "model/type_name.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Expr;
 
@@ -766,6 +766,6 @@ Type canonical_type(const TypeName& name);
 void append_parameter_key(std::string& name, const Type& type,
                           std::string_view owner = {});
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_TYPE_H_

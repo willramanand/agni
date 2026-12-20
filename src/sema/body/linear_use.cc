@@ -12,7 +12,7 @@
 #include "sema/linear.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 // A wildcard / unlisted element is dropped by the match arm. In a generic fn a
 // parameter type may need cleanup in some instance: record it (instances
@@ -52,4 +52,4 @@ void FailUnconsumed(const Program& program, Source& s, const Type& type,
              operation, "Bind the linear value and consume it in the arm."));
 }
 
-}  // namespace crux
+}  // namespace Agni

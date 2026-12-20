@@ -11,11 +11,11 @@
 #include "package/discovery.h"
 #include "support/tool_name.h"
 
-namespace crux::project {
+namespace Agni::project {
 namespace fs = std::filesystem;
-}  // namespace crux::project
+}  // namespace Agni::project
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 namespace {
 
 // Whether any entry occupies `path`. Unlike fs::exists this does not follow
@@ -36,9 +36,9 @@ std::expected<bool, Error> PathOccupied(const fs::path& path) {
 }
 
 }  // namespace
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 std::optional<fs::path> ManifestIn(const fs::path& directory) {
   auto path = directory / "agni.toml";
@@ -109,9 +109,9 @@ std::expected<fs::path, Error> ContainedPath(const fs::path& root,
   return path;
 }
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
-namespace crux::project {
+namespace Agni::project {
 
 std::optional<fs::path> FindManifestFile(const fs::path& directory) {
   return internal::ManifestIn(directory);
@@ -169,9 +169,9 @@ std::expected<fs::path, Error> TryDiscover(const fs::path& start,
   }
 }
 
-}  // namespace crux::project
+}  // namespace Agni::project
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 // Tool and dependency trees a source walk never enters (hidden directories are
 // skipped too).
@@ -182,4 +182,4 @@ const std::set<std::string>& UnownedDirectories() {
   return kNames;
 }
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal

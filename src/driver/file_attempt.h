@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_DRIVER_FILE_ATTEMPT_H_
 #define AGNI_SRC_DRIVER_FILE_ATTEMPT_H_
 
-namespace crux {
+namespace Agni {
 struct FileExporter;
 enum class FileAttempt;
 
@@ -10,6 +10,6 @@ enum class FileAttempt;
 // so the invocation boundary retries without summaries.
 int RunFileAttempt(int argc, char** argv, const FileExporter& exporter,
                    FileAttempt attempt, bool* summary_stale = nullptr);
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DRIVER_FILE_ATTEMPT_H_

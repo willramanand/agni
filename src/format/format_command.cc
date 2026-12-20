@@ -48,7 +48,7 @@
 #include <csignal>
 #endif
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 namespace {
 struct FileEdit {
@@ -678,4 +678,4 @@ int RunFormatter(int argc, char** argv) {
   }
   return code;
 }
-}  // namespace crux
+}  // namespace Agni

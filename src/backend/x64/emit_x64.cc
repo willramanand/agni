@@ -15,7 +15,7 @@
 #include "partition/partition.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 
 bool FastX64Eligible(const TargetDescription& target, int opt_level,
                      const LoweringOptions& options, const Cgu& cgu,
@@ -81,4 +81,4 @@ FastX64Result EmitCguFastX64(const Program& program, const Partition& partition,
   return out;
 }
 
-}  // namespace crux
+}  // namespace Agni

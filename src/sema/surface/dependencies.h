@@ -5,7 +5,7 @@
 #include <expected>
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 namespace surface {
@@ -16,6 +16,6 @@ std::expected<void, std::string> CollectDependencies(const Program& program,
                                                      ReplayedUnit replayed);
 }  // namespace surface
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_SURFACE_DEPENDENCIES_H_

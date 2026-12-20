@@ -16,7 +16,7 @@
 #include "model/unit.h"
 #include "source/package_spelling.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 std::string NormalizeDisplayDots(std::string_view tv) {
   std::string out;
@@ -143,4 +143,4 @@ PtrLookup PtrLookup::Build(const Program& program) {
   return BuildFiltered(program, std_indices, false);
 }
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal

@@ -14,7 +14,7 @@
 #include "sema/body/result.h"
 #include "sema/body/task_plan.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 
@@ -73,6 +73,6 @@ BodyMergeStats RunParallelBodyChecks(
   return stats;
 }
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_DISPATCH_H_

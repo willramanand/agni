@@ -27,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 namespace {
 
 Span marker_removal_span(std::string_view text, const ConformanceDecl& decl) {
@@ -615,4 +615,4 @@ void check_deref_shadow_unit(const Program& program, const Unit& unit,
     }
 }
 
-} // namespace crux
+} // namespace Agni

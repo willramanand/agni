@@ -8,7 +8,7 @@
 #include "package/error.h"
 #include "package/package_graph.h"
 
-namespace crux::project {
+namespace Agni::project {
 
 // `agni add ALIAS --path DIR` or `--git URL [--rev H | --tag T | --branch B |
 // --version V]
@@ -35,6 +35,6 @@ struct AddSource {
     const std::filesystem::path& root, const std::string& alias, bool offline,
     const std::filesystem::path& logical_root = {});
 
-}  // namespace crux::project
+}  // namespace Agni::project
 
 #endif  // AGNI_SRC_PACKAGE_ADD_H_

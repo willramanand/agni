@@ -27,7 +27,7 @@
 #include <unistd.h>
 #endif
 
-namespace crux {
+namespace Agni {
 
 #ifdef _WIN32
 namespace {
@@ -201,4 +201,4 @@ std::expected<std::filesystem::path, std::string> TryExecutablePath() {
 #endif
 }
 
-}  // namespace crux
+}  // namespace Agni

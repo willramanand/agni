@@ -25,10 +25,10 @@
 #include "support/tool_name.h"
 #include "target.hpp"
 
-namespace crux::cli {
+namespace Agni::cli {
 namespace {
 namespace fs = std::filesystem;
-namespace cp = crux::project;
+namespace cp = Agni::project;
 // R6a.9e slice 3 (D791): the agni.lock row of one generated (or vendored)
 // output: its bind-c manifest (untrusted, bounded reader) names every header
 // opened; only inputs under the package root count toward `headers` (SDK /
@@ -46,7 +46,7 @@ namespace cp = crux::project;
 // recomputed from (CI.1).
 std::vector<std::string> CImportArguments(const cp::Package& package,
                                           const cp::CImport& import,
-                                          const crux::TargetDescription& target,
+                                          const Agni::TargetDescription& target,
                                           const fs::path& output) {
   std::vector<std::string> arguments{"bind-c",
                                      "--header",
@@ -95,12 +95,12 @@ constexpr uint64_t kImportLockReadBudget = uint64_t{1} << 30;
 enum class LockRowSource { kGenerated, kVendored, kCached };
 std::expected<cp::CImportLock, cp::Error> CImportLockRow(
     const cp::Package& package, const std::string& name,
-    const cp::CImport& import, const crux::TargetDescription& target,
+    const cp::CImport& import, const Agni::TargetDescription& target,
     const fs::path& output, LockRowSource source) {
   const bool vendored = source == LockRowSource::kVendored;
   std::string why;
   const auto manifest =
-      crux::bind_c::ReadManifest(crux::bind_c::ManifestPath(output), why);
+      Agni::bind_c::ReadManifest(Agni::bind_c::ManifestPath(output), why);
   if (!manifest) {
     return std::unexpected(cp::Error(
         "PKG0001", "[c-import." + name + "] bind-c manifest is unusable: " +
@@ -111,7 +111,7 @@ std::expected<cp::CImportLock, cp::Error> CImportLockRow(
         "PKG0001",
         "[c-import." + name +
             "] output was generated for another target; run " +
-            std::string(crux::tool_name) +
+            std::string(Agni::tool_name) +
             (vendored ? " bind-c --vendor --target " : " build --target ") +
             std::string(target.name)));
   }
@@ -151,32 +151,32 @@ std::expected<cp::CImportLock, cp::Error> CImportLockRow(
       continue;  // bind-c read these bytes just now: nothing to re-read
     }
     const auto bytes =
-        crux::ReadBounded(file, static_cast<size_t>(std::min<uint64_t>(
-                                    crux::bind_c::kHeaderMaxBytes, budget)));
-    if (bytes.status == crux::BoundedRead::kOk) {
+        Agni::ReadBounded(file, static_cast<size_t>(std::min<uint64_t>(
+                                    Agni::bind_c::kHeaderMaxBytes, budget)));
+    if (bytes.status == Agni::BoundedRead::kOk) {
       budget -= bytes.text.size();
-    } else if (bytes.status == crux::BoundedRead::kTooLarge &&
-               budget < crux::bind_c::kHeaderMaxBytes) {
+    } else if (bytes.status == Agni::BoundedRead::kTooLarge &&
+               budget < Agni::bind_c::kHeaderMaxBytes) {
       return std::unexpected(cp::Error(
           "PKG0001",
           "[c-import." + name + "] the headers its manifest lists exceed " +
               std::to_string(kImportLockReadBudget >> 20) + " MiB in all"));
     }
     append(live, spelled,
-           bytes.status == crux::BoundedRead::kOk
-               ? crux::bind_c::TextDigest(bytes.text)
+           bytes.status == Agni::BoundedRead::kOk
+               ? Agni::bind_c::TextDigest(bytes.text)
                : std::string("unreadable"));
   }
-  const auto bytes = crux::ReadBounded(output, crux::bind_c::kManifestMaxBytes);
-  if (bytes.status != crux::BoundedRead::kOk) {
+  const auto bytes = Agni::ReadBounded(output, Agni::bind_c::kManifestMaxBytes);
+  if (bytes.status != Agni::BoundedRead::kOk) {
     return std::unexpected(cp::Error(
         "PKG0001", "[c-import." + name + "] output is unreadable or too large"));
   }
   cp::CImportLock row{
       name,
       target.name,
-      crux::HashHex(source == LockRowSource::kCached ? live : recorded),
-      crux::bind_c::TextDigest(bytes.text),
+      Agni::HashHex(source == LockRowSource::kCached ? live : recorded),
+      Agni::bind_c::TextDigest(bytes.text),
       manifest->generator,
       ""};
   row.vendored = vendored;
@@ -191,7 +191,7 @@ std::expected<cp::CImportLock, cp::Error> CImportLockRow(
     // what bind-c would bind (a define can change a struct's layout) without
     // touching a header byte. A cache manifest from before CI.1 has no options
     // digest; the next build regenerates.
-    const auto current = crux::bind_c::OptionsDigest(
+    const auto current = Agni::bind_c::OptionsDigest(
         CImportArguments(package, import, target, output), why);
     if (!current) {
       return std::unexpected(
@@ -216,7 +216,7 @@ int RunProjectBinding(std::span<std::string> arguments) {
     std::streambuf* saved;
     ~CoutRestore() { std::cout.rdbuf(saved); }
   } restore{std::cout.rdbuf(std::cerr.rdbuf())};
-  return crux::bind_c::RunBindC(static_cast<int>(argv.size()), argv.data());
+  return Agni::bind_c::RunBindC(static_cast<int>(argv.size()), argv.data());
 }
 
 // R6a.9e (D-C236): runs `agni bind-c` in process for each `[c-import.*]` of the
@@ -248,7 +248,7 @@ std::expected<void, cp::Error> ManifestBindings::Generate(
       if (!fs::is_regular_file(vendored, ec)) {
         return std::unexpected(cp::Error(
             "PKG0002", "[c-import." + name + "] is not vendored; run " +
-                           std::string(crux::tool_name) + " bind-c --vendor"));
+                           std::string(Agni::tool_name) + " bind-c --vendor"));
       }
       auto row = CImportLockRow(package, name, import, target, vendored,
                                 LockRowSource::kVendored);
@@ -261,7 +261,7 @@ std::expected<void, cp::Error> ManifestBindings::Generate(
                   << "] was vendored before the options check; its [c-import] "
                      "options "
                      "are not checked (re-run "
-                  << crux::tool_name << " bind-c --vendor)\n";
+                  << Agni::tool_name << " bind-c --vendor)\n";
       }
       if (const auto& stale = rows.back().stale; !stale.empty() && !locked) {
         // D-CI1-1: no libclang on this path (D792), so nothing is regenerated;
@@ -272,7 +272,7 @@ std::expected<void, cp::Error> ManifestBindings::Generate(
                                          : "] a header changed")
                   << " since it was vendored; the build uses vendor/c-import "
                      "as it is (run "
-                  << crux::tool_name << " bind-c --vendor)\n";
+                  << Agni::tool_name << " bind-c --vendor)\n";
       }
       continue;
     }
@@ -280,8 +280,8 @@ std::expected<void, cp::Error> ManifestBindings::Generate(
     // Every directory down to the output, the output and its manifest: none may
     // be a link (a planted link would redirect bind-c's writes outside the
     // cache).
-    for (const auto& written : {output, crux::bind_c::ManifestPath(output)}) {
-      if (const auto ok = crux::TryRequireNoLinks(
+    for (const auto& written : {output, Agni::bind_c::ManifestPath(output)}) {
+      if (const auto ok = Agni::TryRequireNoLinks(
               package.root, written.lexically_relative(package.root),
               "c-import cache path");
           !ok) {
@@ -295,7 +295,7 @@ std::expected<void, cp::Error> ManifestBindings::Generate(
                          ec.message()));
     }
     auto arguments = CImportArguments(package, import, target, output);
-    crux::InternalRaceHook("AGNI_INTERNAL_C_IMPORT_RACE");
+    Agni::InternalRaceHook("AGNI_INTERNAL_C_IMPORT_RACE");
     const int code = RunProjectBinding(arguments);
     if (code != 0) {
       return std::unexpected(cp::Error(
@@ -314,8 +314,8 @@ std::expected<void, cp::Error> ManifestBindings::Generate(
       // vendor/c-import; no link anywhere from the package root down to them.
       const auto vendored = cp::CImportVendored(package.root, import);
       for (const auto& written :
-           {vendored, crux::bind_c::ManifestPath(vendored)}) {
-        if (const auto ok = crux::TryRequireNoLinks(
+           {vendored, Agni::bind_c::ManifestPath(vendored)}) {
+        if (const auto ok = Agni::TryRequireNoLinks(
                 package.root, written.lexically_relative(package.root),
                 "c-import vendor path");
             !ok) {
@@ -334,8 +334,8 @@ std::expected<void, cp::Error> ManifestBindings::Generate(
             cp::Error("PKG0002", "cannot copy vendored binding: " +
                                      ec.message()));
       }
-      fs::copy_file(crux::bind_c::ManifestPath(output),
-                    crux::bind_c::ManifestPath(vendored),
+      fs::copy_file(Agni::bind_c::ManifestPath(output),
+                    Agni::bind_c::ManifestPath(vendored),
                     fs::copy_options::overwrite_existing, ec);
       if (ec) {
         return std::unexpected(cp::Error(
@@ -383,4 +383,4 @@ std::expected<void, cp::Error> ManifestBindings::CheckLock() const {
                                   true, extra_known_names);
 }
 
-}  // namespace crux::cli
+}  // namespace Agni::cli

@@ -11,7 +11,7 @@
 #include "model/type.h"
 #include "model/type_facts.h"
 #include "sema/body/worker_context.h"
-namespace crux {
+namespace Agni {
 
 // Trait-dependent facts of one distinct type, built from its parts' memoized
 // facts so a deep alias (`type A4000 = A3999[1]`) costs O(1) per use instead of
@@ -135,4 +135,4 @@ const Structure* TupleStructure(const Program& program, const Type& t) {
              : nullptr;
 }
 
-}  // namespace crux
+}  // namespace Agni

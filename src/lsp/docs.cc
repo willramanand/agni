@@ -10,7 +10,7 @@
 #include "lsp/bounds.h"
 #include "source/span.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 namespace {
 // Annotation lines skipped between a doc block and its declaration: bounded
 // work per request (a declaration under more stacked annotations shows no docs,
@@ -114,4 +114,4 @@ const Docs::Entry& Docs::LookupEntry(const std::string& text,
   }
   return result;
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

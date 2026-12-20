@@ -54,7 +54,7 @@ const std::filesystem::path& empty_module_root() {
 // The borrow diagnostics (code, primary span start), or nothing when an earlier stage diagnosed it.
 using BorrowOutcome = std::vector<std::pair<std::string, size_t>>;
 [[maybe_unused]] std::optional<BorrowOutcome> borrow_outcome(const std::string& text, bool dense) {
-    using namespace crux;
+    using namespace Agni;
     struct Engine {
         explicit Engine(bool dense) {
             set_borrow_engine_for_testing(dense);
@@ -104,8 +104,8 @@ using BorrowOutcome = std::vector<std::pair<std::string, size_t>>;
     }
     return outcome;
 }
-bool run_stage(crux::Source& source) {
-    using namespace crux;
+bool run_stage(Agni::Source& source) {
+    using namespace Agni;
     ClearThreadBail();
     if constexpr (CRUX_FUZZ_STAGE == 5) {
         // The default (sparse) engine against the dense oracle (D176): same diagnostics, except
@@ -219,14 +219,14 @@ namespace {
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
-    crux::Source source{"fuzz.agni", std::string(reinterpret_cast<const char*>(data), size), {}};
+    Agni::Source source{"fuzz.agni", std::string(reinterpret_cast<const char*>(data), size), {}};
     if (!run_stage(source)) {
         // Diagnosed input: the expected outcome for most mutations.
         ++diagnosed_inputs;
     }
     // Inputs are independent compilations: drop this one's interned types (the parser stages
     // never reach check(), which resets too).
-    crux::reset_type_interning();
+    Agni::reset_type_interning();
     // Any other exception escapes: libFuzzer reports it as a crash (an internal compiler error).
     return 0;
 }
@@ -235,7 +235,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
 int main(int argc, char** argv) {
     size_t inputs = 0;
     auto replay = [&](const std::filesystem::path& path) -> bool {
-        const auto text = crux::TryReadWholeFile(path);
+        const auto text = Agni::TryReadWholeFile(path);
         if (!text) {
             std::fprintf(stderr, "input %zu failed to read: %s\n", inputs + 1,
                          text.error().c_str());

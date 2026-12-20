@@ -29,7 +29,7 @@ __declspec(dllimport) int __stdcall CloseHandle(void*);
 #include <thread>
 #endif
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // The timeout warning: whole seconds as "N s", anything else in milliseconds
@@ -159,4 +159,4 @@ std::expected<int, std::string> TryRunProcess(
 #endif
 }
 
-}  // namespace crux
+}  // namespace Agni

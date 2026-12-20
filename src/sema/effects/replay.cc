@@ -19,7 +19,7 @@
 #include "sema/types/construction.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 bool ArgsMatchGenerics(const std::vector<GenericParam>& generics,
@@ -261,4 +261,4 @@ ReplayAction EffectReplay::Apply(const RecordedEffect& fx, size_t unit_idx) {
   return false;
 }
 
-}  // namespace crux
+}  // namespace Agni

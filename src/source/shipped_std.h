@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-namespace crux {
+namespace Agni {
 
 // Canonical stdlib directory of this executable. Empty if the distribution has
 // no stdlib.
@@ -23,6 +23,6 @@ std::string shipped_std_text(std::string_view relative);
 inline constexpr std::array<std::string_view, 4> sealed_method_modules{
     "std.string", "std.slice", "std.option", "std.result"};
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SOURCE_SHIPPED_STD_H_

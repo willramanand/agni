@@ -38,7 +38,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 using cache_internal::DigestBytes;
 
 bool SurfaceDepsSatisfied(
@@ -887,4 +887,4 @@ SummaryFile CollectSummaries(const Program& program,
   }
   return file;
 }
-}  // namespace crux
+}  // namespace Agni

@@ -3,7 +3,7 @@
 
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Function;
@@ -17,6 +17,6 @@ void resolve_receiver_view(Source& source, const Program& program, Function& f);
 std::string format_receiver_view(const Program& program, const Function& f,
                                  const ReceiverView& view);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_RECEIVER_VIEW_H_

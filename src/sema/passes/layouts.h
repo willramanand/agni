@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_SEMA_PASSES_LAYOUTS_H_
 #define AGNI_SRC_SEMA_PASSES_LAYOUTS_H_
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Unit;
@@ -17,6 +17,6 @@ void CheckLayouts(Program& program, const PhaseUnits& units,
 // Newly synthesized result shapes become visible at each body boundary.
 void CheckResultLayouts(Program& program, Unit& unit, WorkerLayouts* worker);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_PASSES_LAYOUTS_H_

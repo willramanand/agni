@@ -54,7 +54,7 @@
 
 namespace fs = std::filesystem;
 
-namespace crux {
+namespace Agni {
 void Counters::count_ir(const std::string& ir) {
     bool body = false;
     for (size_t at = 0; at < ir.size();) {
@@ -1259,4 +1259,4 @@ std::pair<std::string, std::string> noop_hit_report(const NoopRequest& request, 
     }
     return {out.str(), err.str()};
 }
-} // namespace crux
+} // namespace Agni

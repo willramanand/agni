@@ -7,13 +7,13 @@
 #include "package/error.h"
 #include "package/features.h"
 
-namespace crux::cli {
+namespace Agni::cli {
 struct ProjectBuild;
 struct ProjectReport;
 
 [[nodiscard]] std::expected<int, project::Error> RunBenchmarks(
     ProjectReport& report, const ProjectBuild& build,
     const project::FeatureSets& features, const std::string& filter);
-}  // namespace crux::cli
+}  // namespace Agni::cli
 
 #endif  // AGNI_SRC_CLI_BENCH_RUNNER_H_

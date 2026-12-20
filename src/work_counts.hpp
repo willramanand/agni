@@ -6,7 +6,7 @@
 
 #include <utility>
 
-namespace crux {
+namespace Agni {
 struct BuildWork {
     OriginWork user, standard;
     OriginWork& for_unit(bool shipped_std) {
@@ -26,4 +26,4 @@ class WorkScope {
         active_work = previous;
     }
 };
-} // namespace crux
+} // namespace Agni

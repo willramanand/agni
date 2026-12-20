@@ -15,7 +15,7 @@
 #include "model/unit.h"
 #include "partition/instance_walk.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 void CollectParameters(const Function& f, const Type& t,
@@ -107,4 +107,4 @@ std::unordered_set<const Function*> ExpandingGenerics(const Program& program) {
   return expanding;
 }
 
-}  // namespace crux
+}  // namespace Agni

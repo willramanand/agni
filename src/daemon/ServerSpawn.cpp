@@ -28,7 +28,7 @@
 #include <unistd.h>
 #endif
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 namespace daemon_internal {
@@ -187,4 +187,4 @@ void daemon_close_inherited_fds() noexcept {
 #endif
 }
 
-} // namespace crux
+} // namespace Agni

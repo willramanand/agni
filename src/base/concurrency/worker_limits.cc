@@ -34,7 +34,7 @@
 #include <utility>
 #endif
 
-namespace crux {
+namespace Agni {
 
 namespace {
 std::atomic<size_t> frontend_jobs{0};
@@ -240,4 +240,4 @@ std::size_t BodyWorkerPolicy::Workers(std::size_t tasks) const {
   return std::max<std::size_t>(1, FrontendWorkers(tasks));
 }
 
-}  // namespace crux
+}  // namespace Agni

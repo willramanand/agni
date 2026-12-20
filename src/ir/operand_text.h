@@ -3,10 +3,10 @@
 
 #include <string>
 
-namespace crux::lowering {
+namespace Agni::lowering {
 
 std::string SlotName(int id);
 
-}  // namespace crux::lowering
+}  // namespace Agni::lowering
 
 #endif  // AGNI_SRC_IR_OPERAND_TEXT_H_

@@ -9,7 +9,7 @@
 
 #include "package/c_inputs.h"
 
-namespace crux::project {
+namespace Agni::project {
 
 struct Dependency {
   std::filesystem::path path;  // the selected directory (a git checkout's cache
@@ -141,6 +141,6 @@ struct Graph {
   Graph& operator=(const Graph&) = default;
 };
 
-}  // namespace crux::project
+}  // namespace Agni::project
 
 #endif  // AGNI_SRC_PACKAGE_PACKAGE_GRAPH_H_

@@ -10,19 +10,19 @@
 
 namespace {
 bool EligibleUnits() {
-  crux::Program program;
+  Agni::Program program;
   for (int i = 0; i < 4; ++i)
-    program.units.push_back(std::make_unique<crux::Unit>());
+    program.units.push_back(std::make_unique<Agni::Unit>());
   // The root cannot be shared even if it carries the shipped flag.
   program.units[0]->shipped_std = true;
   program.units[1]->shipped_std = true;
   program.units[2]->shipped_std = true;
-  crux::Partition partition;
+  Agni::Partition partition;
   auto& cgu = partition.cgus.emplace_back();
   auto eligible = [&] {
-    return crux::IsStdCacheEligible(program, partition, 0);
+    return Agni::IsStdCacheEligible(program, partition, 0);
   };
-  if (eligible() || crux::IsStdCacheEligible(program, partition, 1))
+  if (eligible() || Agni::IsStdCacheEligible(program, partition, 1))
     return false;
   cgu.unit = 1;
   if (!eligible()) return false;

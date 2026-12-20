@@ -28,7 +28,7 @@ void write(const fs::path& path, const std::string& text) {
 }
 
 void excerpt() {
-    using crux::ir_error_excerpt;
+    using Agni::ir_error_excerpt;
     const std::string staged = "C:\\cache\\slot\\staging\\module.ll";
     auto text = ir_error_excerpt("note: first\n" + staged +
                                      ":3:1: error: expected top-level entity\nnext error: line\n",
@@ -53,8 +53,8 @@ void excerpt() {
 }
 
 void dump(const fs::path& root) {
-    using crux::failed_ir_path;
-    using crux::try_save_failed_ir;
+    using Agni::failed_ir_path;
+    using Agni::try_save_failed_ir;
     fs::remove_all(root);
     const auto slot = root / "slot", staging = slot / "staging";
     fs::create_directories(staging);
@@ -101,7 +101,7 @@ std::string escaped(const char* reason, bool json, size_t* largest = nullptr) {
         std::string text;
         size_t largest = 0;
     } collect;
-    crux::EscapeFatalReason(
+    Agni::EscapeFatalReason(
         reason, json,
         [](void* context, const char* data, size_t size) {
             auto& into = *static_cast<Collect*>(context);
@@ -131,27 +131,27 @@ void fatal_reason() {
 }
 
 void fault_kinds() {
-    using crux::IrFault;
-    require(crux::ir_fault(std::string("ir-text")) == IrFault::Text, "ir-text");
-    require(crux::ir_fault(std::string("ir-verify")) == IrFault::Verify, "ir-verify");
-    require(crux::ir_fault(std::string("ir-type")) == IrFault::Type, "ir-type");
-    require(crux::ir_fault(std::string("ir-width")) == IrFault::Width, "ir-width");
-    require(crux::ir_fault(std::string("sink-mismatch")) == IrFault::SinkMismatch, "sink-mismatch");
-    require(crux::ir_fault(std::string("llvm-fatal")) == IrFault::LlvmFatal, "llvm-fatal");
-    require(crux::ir_fault(std::string("llvm-crash")) == IrFault::LlvmCrash, "llvm-crash");
-    require(crux::ir_fault(std::string("llvm-abort")) == IrFault::LlvmAbort, "llvm-abort");
-    require(crux::ir_fault(std::nullopt) == IrFault::None, "unset");
-    require(crux::ir_fault(std::string("IR-TEXT")) == IrFault::None, "exact spelling only");
+    using Agni::IrFault;
+    require(Agni::ir_fault(std::string("ir-text")) == IrFault::Text, "ir-text");
+    require(Agni::ir_fault(std::string("ir-verify")) == IrFault::Verify, "ir-verify");
+    require(Agni::ir_fault(std::string("ir-type")) == IrFault::Type, "ir-type");
+    require(Agni::ir_fault(std::string("ir-width")) == IrFault::Width, "ir-width");
+    require(Agni::ir_fault(std::string("sink-mismatch")) == IrFault::SinkMismatch, "sink-mismatch");
+    require(Agni::ir_fault(std::string("llvm-fatal")) == IrFault::LlvmFatal, "llvm-fatal");
+    require(Agni::ir_fault(std::string("llvm-crash")) == IrFault::LlvmCrash, "llvm-crash");
+    require(Agni::ir_fault(std::string("llvm-abort")) == IrFault::LlvmAbort, "llvm-abort");
+    require(Agni::ir_fault(std::nullopt) == IrFault::None, "unset");
+    require(Agni::ir_fault(std::string("IR-TEXT")) == IrFault::None, "exact spelling only");
     std::string ir = "; module\n";
-    crux::inject_ir_fault(ir, IrFault::None);
+    Agni::inject_ir_fault(ir, IrFault::None);
     require(ir == "; module\n", "no fault, no change");
-    crux::inject_ir_fault(ir, IrFault::SinkMismatch);
+    Agni::inject_ir_fault(ir, IrFault::SinkMismatch);
     require(ir == "; module\n", "sink-mismatch leaves the written IR alone");
-    crux::inject_ir_fault(ir, IrFault::Verify);
+    Agni::inject_ir_fault(ir, IrFault::Verify);
     require(ir == "; module\n", "ir-verify is injected by lowering, not into the text");
-    crux::inject_sink_fault(ir, IrFault::None);
+    Agni::inject_sink_fault(ir, IrFault::None);
     require(ir == "; module\n", "no sink fault, no change");
-    crux::inject_sink_fault(ir, IrFault::SinkMismatch);
+    Agni::inject_sink_fault(ir, IrFault::SinkMismatch);
     require(ir != "; module\n", "sink-mismatch changes the checked text");
 }
 } // namespace

@@ -48,7 +48,7 @@
 #include "syntax/token.h"
 #include "target.hpp"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 namespace {
 // Test-only hold (history.md#lsp): AGNI_INTERNAL_ANALYSIS_STALL="<file
 // name>:<ms>[:<poll>]" keeps the analysis of that document running for at least
@@ -601,4 +601,4 @@ std::shared_ptr<Analysis> Analyze(const fs::path& path, const std::string& text,
   return result;
 }
 
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

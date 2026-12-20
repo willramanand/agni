@@ -22,7 +22,7 @@
 #include "model/wide_constant.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // D-H7.5: the sign of (decimal literal `digits` - v), v >= 0 finite, compared
@@ -343,4 +343,4 @@ bool HasUntypedNumber(const E& e) {
                              [&](const E& a) { return HasUntypedNumber(a); });
 }
 
-}  // namespace crux
+}  // namespace Agni

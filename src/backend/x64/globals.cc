@@ -17,7 +17,7 @@
 #include "backend/x64/value_types.h"
 #include "ir/builder.h"
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 using lowering::Attributes;
 using lowering::Callee;
@@ -563,4 +563,4 @@ void FastX64Sink::EmitRunnerEntryPoint(const char* runner_name,
   close();
 }
 
-}  // namespace crux::x64
+}  // namespace Agni::x64

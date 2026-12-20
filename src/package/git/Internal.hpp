@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::project::git_internal {
+namespace Agni::project::git_internal {
 
 namespace fs = std::filesystem;
 
@@ -81,4 +81,4 @@ std::string cache_key(const std::string& url, const std::string& rev);
                                                              GitFetch fetch);
 std::vector<std::pair<std::string, std::string>> parse_ls_remote_lines(std::string_view out);
 
-} // namespace crux::project::git_internal
+} // namespace Agni::project::git_internal

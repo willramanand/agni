@@ -22,7 +22,7 @@
 #include "sema/types/aliases.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 // IS1 A8 (D727, user 2026-11-22): one spelling for a generic owner's members,
 // the owner's params implicit (`fn Holder.I<A>.m`, D476); written args are no
@@ -391,4 +391,4 @@ void BindConformanceStatements(Program& program, Unit& unit,
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

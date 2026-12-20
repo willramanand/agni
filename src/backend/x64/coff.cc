@@ -12,7 +12,7 @@
 #include "backend/x64/bytes.h"
 #include "backend/x64/object.h"
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 namespace {
 std::expected<uint32_t, std::string> CoffAlignFlag(uint32_t align) {
@@ -357,4 +357,4 @@ std::expected<std::string, std::string> ObjBuilder::EmitCoff(
   return std::string(reinterpret_cast<const char*>(out.data()), out.size());
 }
 
-}  // namespace crux::x64
+}  // namespace Agni::x64

@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::const_eval {
+namespace Agni::const_eval {
 
 double float_value(Wide bits) {
     return std::bit_cast<double>(static_cast<uint64_t>(bits));
@@ -52,4 +52,4 @@ Outcome call(const Function& f, const std::vector<Wide>& args, const Resolve& re
     return {v.bits, std::move(v), {}, {}};
 }
 
-} // namespace crux::const_eval
+} // namespace Agni::const_eval

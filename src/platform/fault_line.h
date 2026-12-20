@@ -3,7 +3,7 @@
 
 #include <cstddef>
 
-namespace crux {
+namespace Agni {
 
 // The progress renderer publishes the current terminal and visible width.
 // A fault claims the terminal and clears that line before writing its report.
@@ -19,6 +19,6 @@ bool FaultReported() noexcept;
 // Only lock-free atomics and direct system calls are safe in signal handlers.
 void ClearFaultLine() noexcept;
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PLATFORM_FAULT_LINE_H_

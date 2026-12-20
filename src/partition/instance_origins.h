@@ -3,7 +3,7 @@
 
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 class Instantiator;
 struct Program;
@@ -15,6 +15,6 @@ std::vector<bool> ClassifyStandardInstances(const Program& program,
                                             const Instantiator& instantiator,
                                             const Partition& result);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PARTITION_INSTANCE_ORIGINS_H_

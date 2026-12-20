@@ -2,7 +2,7 @@
 #define AGNI_SRC_DRIVER_MODULE_LOAD_H_
 #include <cstddef>
 
-namespace crux {
+namespace Agni {
 struct BodySummaries;
 struct FilePlan;
 struct FileSession;
@@ -27,5 +27,5 @@ struct ModuleLoad {
   std::size_t pkg_hydrated_units = 0;
   bool decl_only_std = false;
 };
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_MODULE_LOAD_H_

@@ -7,7 +7,7 @@
 
 #include "protocol/Json.hpp"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 Agni::Protocol::Json ErrorResponse(const Agni::Protocol::Json& id, int code,
                                    const std::string& message);
 Agni::Protocol::Json ResultResponse(const Agni::Protocol::Json& id,
@@ -32,6 +32,6 @@ bool TestingSetting(const Agni::Protocol::Json* settings);
 // (the current value stays).
 std::optional<bool> InlayHintSetting(const Agni::Protocol::Json* settings,
                                      const std::string& key);
-}  // namespace crux::lsp
+}  // namespace Agni::lsp
 
 #endif  // AGNI_SRC_LSP_PROTOCOL_H_

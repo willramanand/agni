@@ -18,7 +18,7 @@
 #include "sema/types/PromisePadding.hpp"
 #include "source/source_file.h"
 
-namespace crux
+namespace Agni
 {
 namespace
 {
@@ -112,14 +112,14 @@ void TestPromises()
             "parameter layout probes missed conditional padding");
 }
 } // namespace
-} // namespace crux
+} // namespace Agni
 int main()
 {
     try
     {
-        crux::TestProjection();
-        crux::TestEarlyInstance();
-        crux::TestPromises();
+        Agni::TestProjection();
+        Agni::TestEarlyInstance();
+        Agni::TestPromises();
     }
     catch (const std::exception& error)
     {

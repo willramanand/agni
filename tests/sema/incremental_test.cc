@@ -29,7 +29,7 @@
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 constexpr std::string_view kPlain =
     "module util; pub fn value():i32{return 1;}";
@@ -250,27 +250,27 @@ void TestItemPaths() {
 }
 
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 
 int main() {
   try {
-    crux::TestBodyEdit();
-    crux::TestBodyStats();
-    crux::TestBatch();
-    crux::TestRollback();
-    crux::TestBorrowRollback();
-    crux::TestBorrowCancellation();
-    crux::TestFallback(crux::kPlain,
+    Agni::TestBodyEdit();
+    Agni::TestBodyStats();
+    Agni::TestBatch();
+    Agni::TestRollback();
+    Agni::TestBorrowRollback();
+    Agni::TestBorrowCancellation();
+    Agni::TestFallback(Agni::kPlain,
                        "module util; pub fn value():u32{return 2;}");
-    crux::TestFallback(crux::kPlain,
+    Agni::TestFallback(Agni::kPlain,
                        "module util; pub fn value():i32{return 2;");
-    crux::TestFallback("module util; pub const fn value():i32{return 1;}",
+    Agni::TestFallback("module util; pub const fn value():i32{return 1;}",
                        "module util; pub const fn value():i32{return 2;}");
-    crux::TestFallback("module util; pub fn value():i32=>1;",
+    Agni::TestFallback("module util; pub fn value():i32=>1;",
                        "module util; pub fn value():i32=>2;");
-    crux::TestFallback("module util; pub fn value<T>(a:T):T{return a;}",
+    Agni::TestFallback("module util; pub fn value<T>(a:T):T{return a;}",
                        "module util; pub fn value<T>(a:T):T{return move a;}");
-    crux::TestItemPaths();
+    Agni::TestItemPaths();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

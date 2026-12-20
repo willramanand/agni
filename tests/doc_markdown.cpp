@@ -72,8 +72,8 @@ int run(int argc, char** argv) {
         R"({"modules":[{"path":"m","items":[{"id":"x","kind":"struct","name":"P"}]}]})";
     const std::string good =
         R"({"modules":[{"path":"m","items":[{"id":"m::P","kind":"struct","name":"P"}]}]})";
-    auto refused = crux::doc::RenderSite(bad, {});
-    auto rendered = crux::doc::RenderSite(good, {});
+    auto refused = Agni::doc::RenderSite(bad, {});
+    auto rendered = Agni::doc::RenderSite(good, {});
     bool empty_url = false;
     for (const auto& page : rendered.pages) {
         empty_url = empty_url || (page.path == "search-index.js" &&
@@ -116,7 +116,7 @@ int run(int argc, char** argv) {
     const std::string crafted =
         R"({"modules":[{"path":"..\\..\\x","items":[{"id":"..\\..\\x::P/Q:R","kind":"struct",)"
         R"("name":"P/Q:R"}]},{"path":"C:/evil","items":[]},{"path":"..","items":[]}]})";
-    auto hostile = crux::doc::RenderSite(crafted, {});
+    auto hostile = Agni::doc::RenderSite(crafted, {});
     bool escaped = static_cast<bool>(hostile.error);
     for (const auto& page : hostile.pages) {
         // At most `dir/file`, the file not a dot name, no separator or drive bytes in it.
@@ -134,7 +134,7 @@ int run(int argc, char** argv) {
         R"({"modules":[{"path":"con","items":[{"id":"con::P","kind":"struct","name":"P"}]},)"
         R"({"path":"NUL","items":[]},{"path":"com1","items":[]},{"path":"lpt9","items":[]},)"
         R"({"path":"aux","items":[]},{"path":"app::con","items":[]},{"path":"com0","items":[]}]})";
-    auto named = crux::doc::RenderSite(devices, {});
+    auto named = Agni::doc::RenderSite(devices, {});
     bool device_page = static_cast<bool>(named.error);
     bool renamed = false;
     for (const auto& page : named.pages) {
@@ -156,7 +156,7 @@ int run(int argc, char** argv) {
     const std::string unicode_case =
         R"({"modules":[{"path":"m","items":[{"id":"m::Äb","kind":"struct","name":"Äb"},)"
         R"({"id":"m::äb","kind":"struct","name":"äb"}]}]})";
-    auto folded = crux::doc::RenderSite(unicode_case, {});
+    auto folded = Agni::doc::RenderSite(unicode_case, {});
     std::set<std::string> type_pages;
     for (const auto& page : folded.pages) {
         if (page.path.starts_with("t/")) {
@@ -186,10 +186,10 @@ int run(int argc, char** argv) {
     const std::string members =
         R"({"modules":[{"path":"m","items":[{"id":"m::P","kind":"struct","name":"P"},)"
         R"({"id":"m::P.x","kind":"field","name":"P.x"}]}]})";
-    if (crux::doc::RenderSite(twice, {}).error != "malformed doc JSON: duplicate id `m::f`" ||
-        crux::doc::RenderSite(foreign, {}).error !=
+    if (Agni::doc::RenderSite(twice, {}).error != "malformed doc JSON: duplicate id `m::f`" ||
+        Agni::doc::RenderSite(foreign, {}).error !=
             "malformed doc JSON: member id `m::Q.x` is not `m::P.x`" ||
-        crux::doc::RenderSite(members, {}).error) {
+        Agni::doc::RenderSite(members, {}).error) {
         ++failures;
         std::fprintf(stderr, "render_site ids: duplicate / foreign member id not refused\n");
     }
@@ -200,7 +200,7 @@ int run(int argc, char** argv) {
         R"({"modules":[{"path":"m","items":[{"id":"m::A","kind":"type","name":"A"},)"
         R"({"id":"m::A.get","kind":"fn","name":"A.get"},{"id":"m::get","kind":"fn","name":"get"},)"
         R"({"id":"m::f","kind":"fn","name":"f","doc":"## get\n\nSee [it](#get).","summary":"f"}]}]})";
-    auto anchored = crux::doc::RenderSite(anchors, {});
+    auto anchored = Agni::doc::RenderSite(anchors, {});
     std::string module_html;
     for (const auto& page : anchored.pages) {
         if (page.path == "m/m.html") {
@@ -228,7 +228,7 @@ int run(int argc, char** argv) {
         R"({"modules":[{"path":"m","items":[)"
         R"({"id":"m::f","kind":"fn","name":"f","doc":"## notes\n\nF.","summary":"f"},)"
         R"({"id":"m::g","kind":"fn","name":"g","doc":"## notes\n\nG.","summary":"g"}]}]})";
-    auto twins = crux::doc::RenderSite(twin_headings, {});
+    auto twins = Agni::doc::RenderSite(twin_headings, {});
     std::string twins_html;
     for (const auto& page : twins.pages) {
         if (page.path == "m/m.html") {
@@ -247,9 +247,9 @@ int run(int argc, char** argv) {
         const std::set<std::string, std::less<>> items = {"get"};
         const std::string body = "<h2 id=\"notes\">N</h2><h2 id=\"get\">G</h2>";
         std::set<std::string, std::less<>> first_page, second_page;
-        const auto first = crux::doc::DedupeHeadingIds(body, items, first_page);
-        const auto again = crux::doc::DedupeHeadingIds(body, items, second_page);
-        const auto shared = crux::doc::DedupeHeadingIds(body, items, first_page);
+        const auto first = Agni::doc::DedupeHeadingIds(body, items, first_page);
+        const auto again = Agni::doc::DedupeHeadingIds(body, items, second_page);
+        const auto shared = Agni::doc::DedupeHeadingIds(body, items, first_page);
         if (first != again || first != "<h2 id=\"notes\">N</h2><h2 id=\"doc-get\">G</h2>" ||
             shared != "<h2 id=\"notes-2\">N</h2><h2 id=\"doc-get-2\">G</h2>") {
             ++failures;

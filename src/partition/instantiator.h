@@ -28,7 +28,7 @@
 #include "partition/partition.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 // One pending instance: the call (args concrete), where its span lives, its
 // chain depth.
 struct InstantiationRequest {
@@ -298,6 +298,6 @@ class Instantiator {
   S Clone(const Stmt& s);
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PARTITION_INSTANTIATOR_H_

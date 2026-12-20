@@ -5,7 +5,7 @@
 
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 struct EmitOptions {
   std::string
@@ -82,6 +82,6 @@ class LlvmFatalScope {
   const LlvmApi& api_;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BACKEND_LLVM_EMIT_H_

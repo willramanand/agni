@@ -8,7 +8,7 @@
 
 #include "package/error.h"
 
-namespace crux::project {
+namespace Agni::project {
 
 bool ValidAlias(const std::string& text);
 std::optional<std::filesystem::path> FindManifestFile(
@@ -31,6 +31,6 @@ std::filesystem::path LockPath(const std::filesystem::path& scope_root);
 [[nodiscard]] std::expected<std::optional<std::filesystem::path>, Error>
 TryConfiguredBuildDir(const std::filesystem::path& root);
 
-}  // namespace crux::project
+}  // namespace Agni::project
 
 #endif  // AGNI_SRC_PACKAGE_DISCOVERY_H_

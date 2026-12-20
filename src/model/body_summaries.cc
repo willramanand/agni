@@ -13,7 +13,7 @@
 #include "model/unit.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 std::string_view SummaryExclusion(const Function& f) {
   if (!f.generics.empty() || f.owner_generics != 0) {
@@ -132,4 +132,4 @@ void ApplySummaryBits(Program& program) {
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -3,5 +3,5 @@
 #include "integrations/veyl/model_export.h"
 
 int main(int argc, char** argv) {
-  return crux::RunCompilerCli(argc, argv, crux::veyl::kModelExporter);
+  return Agni::RunCompilerCli(argc, argv, Agni::veyl::kModelExporter);
 }

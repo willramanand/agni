@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <string_view>
 
-namespace crux {
+namespace Agni {
 
 // The object file format LLVM picks for a triple (llvm::Triple's default: apple
 // / darwin / macos / ios -> Mach-O, windows / win32 / cygwin -> COFF,
@@ -50,6 +50,6 @@ inline bool TripleHasComdats(std::string_view triple) {
   return ObjectFormatForTriple(triple) != ObjectFormat::kMachO;
 }
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_TARGET_OBJECT_FORMAT_H_

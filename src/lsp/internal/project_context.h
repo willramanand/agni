@@ -11,7 +11,7 @@
 #include "lsp/project_navigation.h"
 #include "source/package_plan.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 struct ProjectContext {
   std::optional<ProjectNavigation> navigation;
   std::unique_ptr<SourcePlan> plan;
@@ -49,6 +49,6 @@ std::vector<WorkspacePackage> WorkspacePackages(
 
 // Number of resolution attempts, exposed by agni/stats.
 int64_t ProjectResolutions();
-}  // namespace crux::lsp
+}  // namespace Agni::lsp
 
 #endif  // AGNI_SRC_LSP_INTERNAL_PROJECT_CONTEXT_H_

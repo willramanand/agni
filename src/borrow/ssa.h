@@ -16,7 +16,7 @@
 
 #include "borrow/cfg.h"
 
-namespace crux::borrow_ssa {
+namespace Agni::borrow_ssa {
 
 using Charge = void (*)(uint64_t);
 constexpr uint32_t none = UINT32_MAX;
@@ -156,6 +156,6 @@ class Liveness {
   std::unordered_map<const MatchArm*, uint32_t> arm_points;
 };
 
-}  // namespace crux::borrow_ssa
+}  // namespace Agni::borrow_ssa
 
 #endif  // AGNI_SRC_BORROW_SSA_H_

@@ -33,7 +33,7 @@
 #include "source/span.h"
 #include "typed_walk.hpp"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // One module namespace survives through conformance statement preparation.
@@ -525,4 +525,4 @@ void DeclareProgram(Program& program, const PhaseUnits& phase_units,
     }
   }
 }
-}  // namespace crux
+}  // namespace Agni

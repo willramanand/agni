@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <utility>
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Type;
@@ -14,6 +14,6 @@ std::pair<uint64_t, uint64_t> ReflectTypeId(const Type& type);
 std::pair<uint64_t, uint64_t> ReflectLayoutId(const Program& program,
                                               const Type& type);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_TYPE_IDENTITY_H_

@@ -31,7 +31,7 @@
 #include "syntax/identifier.h"
 #include "target.hpp"
 
-namespace crux::bind_c {
+namespace Agni::bind_c {
 namespace fallback_detail {
 namespace fs = std::filesystem;
 
@@ -1852,6 +1852,6 @@ class FallbackTranslator {
 };
 
 }  // namespace fallback_detail
-}  // namespace crux::bind_c
+}  // namespace Agni::bind_c
 
 #endif  // AGNI_SRC_FFI_BIND_C_CLANG_FALLBACK_H_

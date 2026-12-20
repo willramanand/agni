@@ -8,7 +8,7 @@
 #include "model/summary_stale.h"
 #include "progress.hpp"
 
-namespace crux {
+namespace Agni {
 struct CHeader;
 struct CguArtifacts;
 struct FilePlan;
@@ -38,5 +38,5 @@ struct EmissionBatch {
       FileSession& session,
       std::optional<progress::Scope>& codegen_stage) const;
 };
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_EMIT_BATCH_H_

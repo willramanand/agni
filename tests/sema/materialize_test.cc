@@ -13,7 +13,7 @@
 #include "sema/body/instance_request.h"
 #include "sema/passes/units.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 void TestMaterialization() {
@@ -78,10 +78,10 @@ void TestMaterialization() {
       "non-diagnostic failure escaped speculation");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestMaterialization();
+    Agni::TestMaterialization();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-namespace crux::cli {
+namespace Agni::cli {
 // H1.6 (D85): `log` with each `crux-frame` line of a panic trace rewritten
 // through llvm-symbolizer against `executable`; unchanged (and `warning` set)
 // when it cannot.
@@ -41,6 +41,6 @@ TraceScan ScanTrace(std::string_view log);
 std::string RewriteTrace(std::string_view log, const TraceScan& scan,
                          std::string_view symbolizer_output, bool& resolved);
 std::string ExecutableBuildId(std::string_view image);
-}  // namespace crux::cli
+}  // namespace Agni::cli
 
 #endif  // AGNI_SRC_CLI_SYMBOLIZE_SUPPORT_H_

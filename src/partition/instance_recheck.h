@@ -6,7 +6,7 @@
 
 #include "base/origin_work.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Partition;
@@ -17,6 +17,6 @@ void RecheckInstances(Program& program, const Partition& result,
                       std::span<const uint8_t> need_recheck,
                       uint64_t* borrow_work, OriginCounters counters);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PARTITION_INSTANCE_RECHECK_H_

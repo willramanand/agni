@@ -17,7 +17,7 @@
 
 #include "ir/builder.h"
 
-namespace crux::lowering {
+namespace Agni::lowering {
 // H1.2a: an Agni type as debug info describes it, built by lowering
 // (debug_types.cpp) so a sink needs no checker types. `key` is the type's
 // identity (a sink caches its node by it).
@@ -269,6 +269,6 @@ class Sink {
   virtual void scope_close() {}
 };
 
-}  // namespace crux::lowering
+}  // namespace Agni::lowering
 
 #endif  // AGNI_SRC_IR_SINK_H_

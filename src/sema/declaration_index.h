@@ -14,7 +14,7 @@
 #include "arch_intrinsics.hpp"
 #include "base/string_hash.h"
 
-namespace crux {
+namespace Agni {
 struct Function;
 struct Module;
 struct Program;
@@ -82,5 +82,5 @@ class DeclarationIndex {
       conformance_target_method_;
   bool body_indexes_ready_ = false;
 };
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_SEMA_DECLARATION_INDEX_H_

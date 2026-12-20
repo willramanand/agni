@@ -23,40 +23,40 @@ void Require(bool condition, const char* reason) {
 }
 
 void TestFiles(const fs::path& root) {
-  using crux::BoundedRead;
+  using Agni::BoundedRead;
   const fs::path lock = root / "work.lock";
   const fs::path file = root / "input.bin";
   const std::string bytes("a\0b", 3);
   {
-    const auto held = crux::FileLock::TryAcquire(lock);
+    const auto held = Agni::FileLock::TryAcquire(lock);
     Require(held.has_value(), held ? "" : held.error().c_str());
     Require(
-        !crux::QueryFileStat(root) && !crux::QueryFileStat(root / "missing"),
+        !Agni::QueryFileStat(root) && !Agni::QueryFileStat(root / "missing"),
         "directories and missing files have no regular file metadata");
-    const auto wrote = crux::TryWriteWholeFile(file, bytes);
+    const auto wrote = Agni::TryWriteWholeFile(file, bytes);
     Require(wrote.has_value(), wrote ? "" : wrote.error().c_str());
-    const auto metadata = crux::QueryFileStat(file);
+    const auto metadata = Agni::QueryFileStat(file);
     Require(metadata && metadata->size == bytes.size() &&
-                crux::QueryFileStat(root / "." / "input.bin") == metadata,
+                Agni::QueryFileStat(root / "." / "input.bin") == metadata,
             "stable metadata and byte count for a regular file");
-    Require(crux::ReadBounded(file, 2).status == BoundedRead::kTooLarge,
+    Require(Agni::ReadBounded(file, 2).status == BoundedRead::kTooLarge,
             "bounded read");
-    const auto read = crux::ReadBoundedConfined(file, bytes.size(), root);
+    const auto read = Agni::ReadBoundedConfined(file, bytes.size(), root);
     Require(read.status == BoundedRead::kOk && read.text == bytes,
             "confined exact limit");
-    const auto identity = crux::GetFileIdentity(file);
+    const auto identity = Agni::GetFileIdentity(file);
     Require(identity.has_value() &&
-                crux::GetFileIdentity(root / "." / "input.bin") == identity,
+                Agni::GetFileIdentity(root / "." / "input.bin") == identity,
             "file identity");
-    Require(crux::SamePath(file, root / "." / "input.bin"), "equivalent path");
+    Require(Agni::SamePath(file, root / "." / "input.bin"), "equivalent path");
   }
   {
     Require(fs::exists(lock), "persistent lock file");
-    const auto held = crux::FileLock::TryAcquire(lock);
+    const auto held = Agni::FileLock::TryAcquire(lock);
     Require(held.has_value(), held ? "" : held.error().c_str());
-    const auto replaced = crux::TryReplaceFileContents(file, "replacement");
+    const auto replaced = Agni::TryReplaceFileContents(file, "replacement");
     Require(replaced.has_value(), replaced ? "" : replaced.error().c_str());
-    const auto content = crux::TryReadWholeFile(file);
+    const auto content = Agni::TryReadWholeFile(file);
     Require(content && *content == "replacement", "published content");
     Require(!fs::exists(root / "input.bin.staged"), "staging cleanup");
   }
@@ -65,15 +65,15 @@ void TestFiles(const fs::path& root) {
 }
 
 void TestEnvironment() {
-  const auto env = crux::TryAgniEnv("PLATFORM_TEST");
+  const auto env = Agni::TryAgniEnv("PLATFORM_TEST");
   Require(env && *env == "example", "canonical environment");
-  const auto empty_env = crux::TryAgniEnv("");
+  const auto empty_env = Agni::TryAgniEnv("");
   Require(empty_env && !*empty_env, "empty setting name");
-  const bool original = crux::StderrIsTerminal();
-  crux::SetStderrIsTerminalOverride(!original);
-  Require(crux::StderrIsTerminal() != original, "terminal override");
-  crux::SetStderrIsTerminalOverride(std::nullopt);
-  Require(crux::StderrIsTerminal() == original, "terminal restored");
+  const bool original = Agni::StderrIsTerminal();
+  Agni::SetStderrIsTerminalOverride(!original);
+  Require(Agni::StderrIsTerminal() != original, "terminal override");
+  Agni::SetStderrIsTerminalOverride(std::nullopt);
+  Require(Agni::StderrIsTerminal() == original, "terminal restored");
 }
 }  // namespace
 
@@ -89,10 +89,10 @@ int main(int argc, char** argv) {
     fs::create_directories(root);
     TestFiles(fs::canonical(root));
     TestEnvironment();
-    const auto self = crux::TryExecutablePath();
+    const auto self = Agni::TryExecutablePath();
     Require(self.has_value(), self ? "" : self.error().c_str());
     const auto exit_code =
-        crux::TryRunProcess({self->string(), "--child", "two words"}, 30000);
+        Agni::TryRunProcess({self->string(), "--child", "two words"}, 30000);
     Require(exit_code && *exit_code == 7, "child exit or argv");
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

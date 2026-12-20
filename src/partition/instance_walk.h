@@ -4,7 +4,7 @@
 #include "model/arena.h"
 #include "model/ast.h"
 
-namespace crux {
+namespace Agni {
 
 template <class F>
 void WalkExpr(const Expr& e, F& visit);
@@ -56,6 +56,6 @@ void WalkExpr(const Expr& e, F& visit) {
   }
 }
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PARTITION_INSTANCE_WALK_H_

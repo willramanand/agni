@@ -5,7 +5,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Source;
 // P2 b4 slice 2: the `{..}` fn bodies of an imported file the loader may leave
@@ -23,6 +23,6 @@ struct BodySkips {
   ~BodySkips() = default;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SOURCE_BODY_SKIPS_H_

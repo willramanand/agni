@@ -12,7 +12,7 @@
 #include "backend/x64/value_types.h"
 #include "ir/builder.h"
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 using lowering::IrType;
 
@@ -543,4 +543,4 @@ void FunctionEncoder::EmitIntrinsic(const FastInst& inst) {
   FailUnsupported("unhandled intrinsic in emit: " + sym);
 }
 
-}  // namespace crux::x64
+}  // namespace Agni::x64

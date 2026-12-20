@@ -13,7 +13,7 @@
 #include "backend/x64/value_types.h"
 #include "ir/builder.h"
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 using lowering::AtomicOrder;
 using lowering::IrTypeNode;
@@ -333,4 +333,4 @@ EncodedFunction EncodeFunction(FastFunc& fn, FunctionEnvironment environment) {
   return FunctionEncoder(fn, environment).Encode();
 }
 
-}  // namespace crux::x64
+}  // namespace Agni::x64

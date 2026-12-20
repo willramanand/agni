@@ -9,7 +9,7 @@
 #include "source/package_plan.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 struct FileRequest;
 struct Source;
 
@@ -54,6 +54,6 @@ struct FilePlan {
   bool ReadSourcePlan(FileRequest& request, Source& source);
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DRIVER_FILE_PLAN_H_

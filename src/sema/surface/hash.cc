@@ -26,7 +26,7 @@
 #include "source/source_file.h"
 #include "support/fingerprint.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 Digest HashSurfaceFacet(std::string_view domain, std::string_view text) {
@@ -549,4 +549,4 @@ interface_surface_hash(const Program& program, size_t unit) {
   return std::cref(memo[unit]);
 }
 
-}  // namespace crux
+}  // namespace Agni

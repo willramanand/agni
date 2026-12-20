@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 namespace {
 uint64_t require_field_offset(lowering::IrTypes& types, lowering::IrType shape,
@@ -355,7 +355,7 @@ void Checker::c_enum_ranges(const Structure& d) {
     }
 }
 E Checker::clone_parsed_expr(const Expr& src) {
-    auto copy = crux::make_expr();
+    auto copy = Agni::make_expr();
     copy->kind = src.kind;
     copy->span = src.span;
     copy->text = src.text;
@@ -1274,4 +1274,4 @@ void Checker::constant(Constant& c) {
     scopes.Current()[c.name].link_name = c.link_name;
 }
 
-}  // namespace crux
+}  // namespace Agni

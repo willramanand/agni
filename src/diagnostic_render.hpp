@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 bool valid_color_value(std::string_view value);
 bool valid_diagnostic_style(std::string_view value);
@@ -49,4 +49,4 @@ void render_diagnostics_human(const Source& primary_source,
 
 std::string sha256_hex(std::string_view data);
 
-} // namespace crux
+} // namespace Agni

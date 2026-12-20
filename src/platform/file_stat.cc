@@ -18,7 +18,7 @@
 #include <sys/stat.h>
 #endif
 
-namespace crux {
+namespace Agni {
 
 namespace fs = std::filesystem;
 
@@ -131,4 +131,4 @@ std::optional<FileStatMeta> QueryFileStat(const fs::path& file) {
 #endif
 }
 
-}  // namespace crux
+}  // namespace Agni

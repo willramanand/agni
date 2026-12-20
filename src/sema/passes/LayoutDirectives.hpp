@@ -2,7 +2,7 @@
 
 #include "sema/passes/declaration_recovery.h"
 
-namespace crux
+namespace Agni
 {
 
 class PhaseUnits;
@@ -14,4 +14,4 @@ void ResolveLayoutDirectives(Program& program, const PhaseUnits& units, Declarat
 [[nodiscard]]
 auto CheckBitfield(Source& source, const Structure& structure, const Field& field) -> SemaBailKind;
 
-} // namespace crux
+} // namespace Agni

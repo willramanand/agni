@@ -7,7 +7,7 @@
 
 #include "base/hash.h"
 
-namespace crux::cache_internal {
+namespace Agni::cache_internal {
 
 struct Streamed {
   uint64_t size = 0;  // bytes hashed (at most the limit)
@@ -22,6 +22,6 @@ std::optional<Streamed> StreamFile(Hasher& hasher,
                                    uint64_t limit, Hasher* also = nullptr,
                                    uint64_t* bytes_streamed = nullptr);
 
-}  // namespace crux::cache_internal
+}  // namespace Agni::cache_internal
 
 #endif  // AGNI_SRC_CACHE_PRODUCT_STREAM_H_

@@ -5,7 +5,7 @@
 #include <optional>
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 // Scratch directories belong to one cache slot. The caller holds its lock.
 struct ScratchDirectory {
@@ -39,6 +39,6 @@ StagedLink StageLinkOutput(const std::filesystem::path& output);
 // Process id and a unique counter for temporary names and reloadable images.
 std::string UniqueStagingSuffix();
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DRIVER_LINK_STAGING_H_

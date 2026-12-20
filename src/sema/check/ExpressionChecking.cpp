@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 // Every value borrow analysis and lowering track spends its result positions here.
 void Checker::expression(E& e, ExpectedType expected, ExpectedType callback_result) {
@@ -2832,4 +2832,4 @@ void Checker::probe_arguments(E& e, bool instance) {
     }
 }
 
-}  // namespace crux
+}  // namespace Agni

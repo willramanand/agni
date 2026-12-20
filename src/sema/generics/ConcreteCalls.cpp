@@ -26,7 +26,7 @@
 #include "sema/passes/declaration_recovery.h"
 #include "source/source_file.h"
 
-namespace crux
+namespace Agni
 {
 
 namespace
@@ -302,4 +302,4 @@ void DeferredReferenceChecks::Check(std::span<const ConcreteGenericCall> calls) 
     }
 }
 
-} // namespace crux
+} // namespace Agni

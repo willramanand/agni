@@ -16,7 +16,7 @@
 #include "model/wide_constant.h"
 #include "sema/substitution.h"
 
-namespace crux {
+namespace Agni {
 
 // The const_eval resolvers: `any` = every const fn (the v1 subset check of a
 // body), else only one whose checked body passed it (evaluation).
@@ -58,4 +58,4 @@ const_eval::Generics ConstGenericsOf(Program& program, lowering::IrTypes& types,
           &program, std::move(site_module)};
 }
 
-}  // namespace crux
+}  // namespace Agni

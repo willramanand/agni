@@ -8,7 +8,7 @@
 #include "model/ast.h"
 #include "model/clone.h"
 
-namespace crux {
+namespace Agni {
 
 static_assert(sizeof(AstPtr<Expr>) == sizeof(void*),
               "AstPtr<Expr> must be 8 bytes");
@@ -424,4 +424,4 @@ std::shared_ptr<Expr> to_shared_expr(AstPtr<Expr>&& root) {
   return std::shared_ptr<Expr>(cloned.release_heap_raw());
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -8,7 +8,7 @@
 #include "backend/llvm/llvm_sink.h"
 #include "ir/builder.h"
 
-namespace crux {
+namespace Agni {
 
 using lowering::IrTypeNode;
 
@@ -260,4 +260,4 @@ void LlvmSink::fuzz_entry_point(const lowering::Callee& target,
   api_.LLVMBuildRet(resources_.builder, api_.LLVMConstInt(i32, 0, 0));
 }
 
-}  // namespace crux
+}  // namespace Agni

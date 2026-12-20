@@ -12,7 +12,7 @@
 
 #include "platform/environment.h"
 
-namespace crux {
+namespace Agni {
 
 // The canonical key is case-insensitive on Windows. Retain the actual
 // spelling so restoration also preserves the original environment block.
@@ -48,6 +48,6 @@ class RequestScope {
   std::vector<ProcessVariable> restore_;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DRIVER_REQUEST_SCOPE_H_

@@ -9,7 +9,7 @@
 #include "package/error.h"
 #include "package/package_graph.h"
 
-namespace crux::project {
+namespace Agni::project {
 
 // The package's modules: `.agni` files under its source root, not those of
 // nested packages, and not tests/ or examples/ when the source root is the
@@ -25,6 +25,6 @@ TryDiscoverPackageSources(const std::filesystem::path& start);
 std::expected<std::vector<std::filesystem::path>, std::string>
 TryDirectorySources(const std::filesystem::path& directory);
 
-}  // namespace crux::project
+}  // namespace Agni::project
 
 #endif  // AGNI_SRC_PACKAGE_SOURCE_WALK_H_

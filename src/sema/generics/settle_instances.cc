@@ -21,7 +21,7 @@
 #include "sema/types/nominal_layout.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 bool StructureHasNoPadding(const Program& program, const Structure& s) {
   if (s.type.traits &&
@@ -189,4 +189,4 @@ void SettlePendingInstances(Program& program) {
   guard.active = false;
 }
 
-}  // namespace crux
+}  // namespace Agni

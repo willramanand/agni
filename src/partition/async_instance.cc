@@ -28,7 +28,7 @@
 #include "source/span.h"
 #include "transform/async_transform.h"
 
-namespace crux {
+namespace Agni {
 
 std::unique_ptr<Function> Instantiator::MakeAsyncInstance(
     Function& f, const Structure& op_template, const Function& poll,
@@ -74,4 +74,4 @@ void Instantiator::FinishFrameLayouts() {
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

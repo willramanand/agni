@@ -3,7 +3,7 @@
 
 #include <string>
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 // The object and hash suites use these deterministic COFF and ELF fixtures.
 // They cover code, rodata, relocated rodata (.data.rel.ro), data, bss,
@@ -22,6 +22,6 @@ struct FastObjTestResult {
 };
 FastObjTestResult FastX64SelftestObjects();
 
-}  // namespace crux::x64
+}  // namespace Agni::x64
 
 #endif  // AGNI_TESTS_BACKEND_X64_OBJECT_FIXTURES_TEST_H_

@@ -21,7 +21,7 @@
 #include <variant>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 void Checker::check_void_calls() {
     value_requirements.publish();
@@ -902,7 +902,7 @@ void Checker::annotation_display_text(const const_eval::Value& v, const Type& ty
         }
         if (const auto en = program.enumerations->find(type.name);
             en != program.enumerations->end()) {
-            out << crux::display_type(type);
+            out << Agni::display_type(type);
             const auto& variants = en->second->variants;
             if (v.bits >= 0 && v.bits < static_cast<Wide>(variants.size())) {
                 out << '.' << variants[static_cast<size_t>(v.bits)].name;
@@ -912,7 +912,7 @@ void Checker::annotation_display_text(const const_eval::Value& v, const Type& ty
         if (const auto st = program.structures->find(type.name);
             st != program.structures->end()) {
             const Structure& structure = *st->second;
-            out << crux::display_type(type) << " {";
+            out << Agni::display_type(type) << " {";
             for (size_t i = 0; i < structure.fields.size() && i < v.parts.size(); ++i) {
                 out << (i == 0 ? " " : ", ") << structure.fields[i].name << ": ";
                 annotation_display_text(v.parts[i], structure.fields[i].type, program, out);
@@ -1582,4 +1582,4 @@ std::expected<void, SummaryStale> Checker::schedule_bodies(
     return {};
 }
 
-}  // namespace crux
+}  // namespace Agni

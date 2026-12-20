@@ -23,7 +23,7 @@
 #include "support/tool_name.h"
 #include "target/object_format.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 struct HostCpuInfo {
@@ -227,4 +227,4 @@ LlvmFatalScope::LlvmFatalScope(const LlvmApi& llvm) : api_(llvm) {
 }
 LlvmFatalScope::~LlvmFatalScope() { api_.LLVMResetFatalErrorHandler(); }
 
-}  // namespace crux
+}  // namespace Agni

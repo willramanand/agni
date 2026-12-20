@@ -22,11 +22,11 @@
 #include "model/type.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 struct Stmt;
 }
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 // These small analysis sets move without allocating, including with MSVC's
 // debug STL.
@@ -528,6 +528,6 @@ struct StateTraits {
 using State = borrow_view::Dense<StateTraits>;
 State unite(State a, const State& b);
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal
 
 #endif  // AGNI_SRC_BORROW_FLOW_STATE_H_

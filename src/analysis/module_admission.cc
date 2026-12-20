@@ -7,7 +7,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 // Check the written declaration even when the caller has already prefixed a
 // package ID. Shipped imports are resolved under std_root(). Entry files use
@@ -35,4 +35,4 @@ bool RefuseStdOnly(const Unit& unit) {
   return true;
 }
 
-}  // namespace crux
+}  // namespace Agni

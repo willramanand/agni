@@ -49,7 +49,7 @@
 extern char** environ;
 #endif
 
-namespace crux {
+namespace Agni {
 namespace {
 using File = std::unique_ptr<FILE, decltype(&std::fclose)>;
 std::expected<File, std::string> Temporary() {
@@ -817,4 +817,4 @@ std::expected<ProcessOutput, std::string> TryCaptureLinker(
   return CaptureImpl(arguments, SIZE_MAX, false, 0, nullptr, nullptr, nullptr,
                      nullptr, true, false, cpu_budget);
 }
-}  // namespace crux
+}  // namespace Agni

@@ -3,7 +3,7 @@
 
 #include <string_view>
 
-namespace crux::project {
+namespace Agni::project {
 struct MenuResult {
   const char* command;  // static argument for the normal driver, null to exit
                         // with status
@@ -14,6 +14,6 @@ struct MenuResult {
 // painting if interactive input or output is unavailable. Always restores
 // terminal state first.
 MenuResult TerminalMenu(std::string_view color_flag = {});
-}  // namespace crux::project
+}  // namespace Agni::project
 
 #endif  // AGNI_SRC_CLI_TERMINAL_MENU_H_

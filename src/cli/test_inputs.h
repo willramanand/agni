@@ -8,7 +8,7 @@
 #include "package/features.h"
 #include "package/package_graph.h"
 
-namespace crux::cli {
+namespace Agni::cli {
 std::vector<std::filesystem::path> CollectTestPrograms(
     const std::filesystem::path& root);
 
@@ -30,6 +30,6 @@ class TestPackage {
   std::string alias_;
   bool valid_alias_;
 };
-}  // namespace crux::cli
+}  // namespace Agni::cli
 
 #endif  // AGNI_SRC_CLI_TEST_INPUTS_H_

@@ -15,7 +15,7 @@
 #include "sema/generics/parameter_lookup.h"
 #include "sema/types/construction.h"
 
-namespace crux {
+namespace Agni {
 
 std::optional<FnConformance> ClosureFnConformance(Program& program,
                                                   const Type& argument) {
@@ -126,4 +126,4 @@ bool SatisfiesFnBound(Program& program, const GenericParam& p, const Type& sig,
   return false;
 }
 
-}  // namespace crux
+}  // namespace Agni

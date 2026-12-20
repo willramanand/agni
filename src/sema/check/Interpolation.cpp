@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 bool Checker::text_operand(const Expr& e) {
     return (e.kind == Expr::Integer && e.literal == Expr::Literal::Text) ||
@@ -595,4 +595,4 @@ void Checker::reject_try(diagnostic_rules::Rule rule, const Expr& attempt,
     return;
 }
 
-}  // namespace crux
+}  // namespace Agni

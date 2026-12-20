@@ -10,7 +10,7 @@
 #include <iostream>
 #include <iterator>
 
-namespace crux {
+namespace Agni {
 namespace {
 #include "diagnostic_chapters.inc"
 #define DIAGNOSTIC(code, meaning, chapters) {#code, meaning, links_##code},
@@ -205,4 +205,4 @@ int run_explain(int argc, char** argv) {
     std::cout.write(text.data(), static_cast<std::streamsize>(text.size()));
     return 0;
 }
-} // namespace crux
+} // namespace Agni

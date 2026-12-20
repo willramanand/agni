@@ -27,7 +27,7 @@
 #include "sema/substitution.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 bool Instantiator::StdOpsCall(const Expr& e) const {
   // The checker resolves the method call to a Call node.
@@ -171,4 +171,4 @@ E Instantiator::RewriteMetaVariantCall(const Expr& e, const std::string& method,
   return p;
 }
 
-}  // namespace crux
+}  // namespace Agni

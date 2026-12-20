@@ -10,7 +10,7 @@
 #include "model/unit.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 Program CheckClosure(std::string_view body, std::string_view code = {},
@@ -125,13 +125,13 @@ void TestReborrows() {
           "shared reference was not captured by copy");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestNested();
-    crux::TestMoves();
-    crux::TestReturns();
-    crux::TestReborrows();
+    Agni::TestNested();
+    Agni::TestMoves();
+    Agni::TestReturns();
+    Agni::TestReborrows();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

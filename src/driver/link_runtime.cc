@@ -23,7 +23,7 @@
 #include "stage_timer.hpp"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 namespace {
 // The embedded runtime + builtins archive: reused content-addressed from
@@ -184,4 +184,4 @@ LinkRuntime::LinkRuntime(const FileRequest& file_request,
     }
   }
 }
-}  // namespace crux
+}  // namespace Agni

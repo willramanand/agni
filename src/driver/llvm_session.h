@@ -3,12 +3,12 @@
 
 #include "backend/llvm/emit.h"
 
-namespace crux {
+namespace Agni {
 
 // Register daemon eviction once and select resident or command-line reuse
 // limits for the emission about to run.
 LlvmPoolPolicy DriverLlvmPool();
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DRIVER_LLVM_SESSION_H_

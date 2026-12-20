@@ -2,7 +2,7 @@
 
 #include "model/store_plan.h"
 
-namespace crux
+namespace Agni
 {
 
 struct Function;
@@ -13,4 +13,4 @@ struct Type;
 [[nodiscard]]
 auto BuildStorePlan(const Program& program, const Function& f, const Type* bound = nullptr) -> StorePlan;
 
-} // namespace crux
+} // namespace Agni

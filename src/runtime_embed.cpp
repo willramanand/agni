@@ -1,6 +1,6 @@
 #include "runtime_embed.hpp"
 
-namespace crux {
+namespace Agni {
 namespace {
 #include "natvis.inc"
 #include "runtime_objects.inc"
@@ -80,4 +80,4 @@ std::string_view embedded_runtime(std::string_view llvm_triple, bool optimized,
     return {};
 #endif
 }
-} // namespace crux
+} // namespace Agni

@@ -41,7 +41,7 @@
 extern char** environ;
 #endif
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 namespace {
@@ -538,4 +538,4 @@ void daemon_set_server_process(bool value) noexcept {
     g_is_server_process.store(value, std::memory_order_release);
 }
 
-} // namespace crux
+} // namespace Agni

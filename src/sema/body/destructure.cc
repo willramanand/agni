@@ -22,7 +22,7 @@
 #include "sema/types/facts.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 // R4-4 (spec 6 destructuring): the pattern of a destructuring `let` against its
 // value. Field privacy is checked by the `move $dN.f` bindings that follow.
@@ -230,4 +230,4 @@ void CheckDestructure(Program& program, Unit& unit, Source& s,
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

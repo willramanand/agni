@@ -10,7 +10,7 @@
 #include "model/storage_layout.h"
 #include "model/type.h"
 
-namespace crux {
+namespace Agni {
 
 StorageLayout storage_layout(const Program& program, const Type& type) {
   return layout::LayoutWith(type, [&](const Type& named) {
@@ -49,4 +49,4 @@ RecordLayout record_layout(const Program& program, const Structure& structure) {
   return out;
 }
 
-}  // namespace crux
+}  // namespace Agni

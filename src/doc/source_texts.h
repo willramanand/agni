@@ -4,10 +4,10 @@
 #include <map>
 #include <string>
 
-namespace crux::doc {
+namespace Agni::doc {
 // Keys match the file names emitted in doc JSON, including the module prefix
 // for shipped sources outside a standalone file's root.
 using SourceTexts = std::map<std::string, std::string, std::less<>>;
-}  // namespace crux::doc
+}  // namespace Agni::doc
 
 #endif  // AGNI_SRC_DOC_SOURCE_TEXTS_H_

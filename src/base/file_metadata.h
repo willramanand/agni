@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-namespace crux {
+namespace Agni {
 
 // The observation is a value. Only the platform layer queries a file by path.
 struct FileStatMeta {
@@ -20,6 +20,6 @@ struct FileStatMeta {
   bool operator==(const FileStatMeta&) const = default;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BASE_FILE_METADATA_H_

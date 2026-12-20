@@ -10,7 +10,7 @@
 #include "backend/x64/value_types.h"
 #include "ir/builder.h"
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 using lowering::IrType;
 using lowering::IrTypeNode;
@@ -214,4 +214,4 @@ void FunctionEncoder::EmitCall(const FastInst& inst, bool is_indirect) {
   }
 }
 
-}  // namespace crux::x64
+}  // namespace Agni::x64

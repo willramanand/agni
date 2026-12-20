@@ -30,7 +30,7 @@
 #include "partition/partition.h"
 #include "work_counts.hpp"
 
-namespace crux {
+namespace Agni {
 
 using cache_internal::AppendImportedSurfaces;
 using cache_internal::CollectBodyCallsStmt;
@@ -667,4 +667,4 @@ Digest CopyKey(const Digest& secret, const Digest& base, const Program& program,
   return hasher.GetDigest();
 }
 
-}  // namespace crux
+}  // namespace Agni

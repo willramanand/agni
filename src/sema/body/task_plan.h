@@ -8,7 +8,7 @@
 #include <tuple>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 
@@ -42,6 +42,6 @@ std::expected<std::vector<BodyTaskKey>, std::string> PlanBodyTasks(
     int32_t initial_base_symbol, int32_t symbol_stride = 1 << 16,
     bool include_synthesized = true);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_TASK_PLAN_H_

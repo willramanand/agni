@@ -14,7 +14,7 @@
 #include "model/generic_param.h"
 #include "model/type.h"
 
-namespace crux {
+namespace Agni {
 
 struct SnapUnitRef {
   std::string module_name;  // empty = null
@@ -127,6 +127,6 @@ struct StdSnapshotUnitFixups {
   std::vector<AsyncFnFixup> async_fns;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_SNAPSHOT_REFERENCES_H_

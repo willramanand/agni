@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 // Resolved source identities used by the loader, editor and cache key.
 struct CompilerPackage {
@@ -35,6 +35,6 @@ struct SourcePlan {
   SourcePlan& operator=(const SourcePlan&) = delete;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SOURCE_PACKAGE_PLAN_H_

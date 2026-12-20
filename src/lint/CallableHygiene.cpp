@@ -23,7 +23,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 namespace {
 
 bool type_mentions_param(const Type& t, std::string_view param_name,
@@ -560,4 +560,4 @@ void check_callable_hygiene_unit(const Program& program, const Unit& unit,
     }
 }
 
-} // namespace crux
+} // namespace Agni

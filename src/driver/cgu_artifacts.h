@@ -9,7 +9,7 @@
 
 #include "base/digest.h"
 
-namespace crux {
+namespace Agni {
 // All columns use partition indices. Reuse validation fills hits. The joined
 // workers supply the remaining digests, sizes and paths in scheduled order.
 // Paths start in the shared store or staging and can change on publication.
@@ -35,5 +35,5 @@ struct CguArtifacts {
   std::vector<Digest> base_keys;
   std::vector<std::optional<std::vector<std::string>>> callees;
 };
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_CGU_ARTIFACTS_H_

@@ -11,7 +11,7 @@
 #include "model/wide_constant.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Expr;
 struct Program;
@@ -34,6 +34,6 @@ const Function* const_callee_of(const Program& program, const Expr& call,
 Wide const_argument_value(const Type& t);
 std::string const_argument_text(Wide value);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_SUBSTITUTION_H_

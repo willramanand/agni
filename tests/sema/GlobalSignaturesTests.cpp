@@ -16,7 +16,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux
+namespace Agni
 {
 namespace
 {
@@ -65,15 +65,15 @@ void CheckBoundQueueLifetime()
             "pending checks did not drain after conformance registration");
 }
 } // namespace
-} // namespace crux
+} // namespace Agni
 
 auto main() -> int
 {
     try
     {
-        crux::CheckForeignRecovery();
-        crux::CheckImportOwnership();
-        crux::CheckBoundQueueLifetime();
+        Agni::CheckForeignRecovery();
+        Agni::CheckImportOwnership();
+        Agni::CheckBoundQueueLifetime();
     }
     catch (const std::exception& error)
     {

@@ -8,7 +8,7 @@
 #include "sema/passes/declaration_recovery.h"
 #include "source/span.h"
 
-namespace crux
+namespace Agni
 {
 
 struct Function;
@@ -37,4 +37,4 @@ auto RegisterStatementMethodNonThrowing(Program& program, Unit& unit, Function& 
 [[nodiscard]]
 auto ResolveConformanceTarget(Program& program, Unit& unit, const Type& written, Span writtenSpan) -> Type;
 
-} // namespace crux
+} // namespace Agni

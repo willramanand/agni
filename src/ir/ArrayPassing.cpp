@@ -8,7 +8,7 @@
 #include "model/type_name.h"
 #include <string>
 
-namespace crux
+namespace Agni
 {
 namespace
 {
@@ -114,4 +114,4 @@ bool ContainsArray(const Program& program, const Type& type)
 {
     return ArrayPassing(program, nullptr).Contains(type);
 }
-} // namespace crux
+} // namespace Agni

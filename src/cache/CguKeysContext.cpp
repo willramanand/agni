@@ -31,7 +31,7 @@
 #include "model/unit.h"
 #include "model/wide_constant.h"
 
-namespace crux::cache_internal {
+namespace Agni::cache_internal {
 
 // PF1.a (P-008): the transitive layout of the nominal types `roots` names, as
 // the clones of a generic over them see it: per struct / enum (instances
@@ -364,9 +364,9 @@ void CollectBodyCallsStmt(const Stmt& st, std::vector<std::string_view>& out) {
   }
 }
 
-}  // namespace crux::cache_internal
+}  // namespace Agni::cache_internal
 
-namespace crux {
+namespace Agni {
 
 using cache_internal::AppendImportedSurfaces;
 using cache_internal::CollectBodyCallsStmt;
@@ -630,4 +630,4 @@ std::string UnitProviderContextDigest(const Program& program, size_t index) {
   return {reinterpret_cast<const char*>(digest.data()), digest.size()};
 }
 
-}  // namespace crux
+}  // namespace Agni

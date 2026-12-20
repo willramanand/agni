@@ -18,7 +18,7 @@
 #include "syntax/annotations.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 namespace {
 std::string TargetCapabilities() {
   std::string result = "[";
@@ -96,7 +96,7 @@ void PrintCapabilities(const TargetDescription& selected) {
 bool HandleInformationRequest(const FileRequest& request, Source& source) {
   if (request.command == "help" || request.command == "--help" ||
       request.command == "-h") {
-    crux::PrintCliHelp(request.json ? "never" : request.color_flag);
+    Agni::PrintCliHelp(request.json ? "never" : request.color_flag);
     return true;
   }
   if (request.command == "--version") {
@@ -123,4 +123,4 @@ bool HandleInformationRequest(const FileRequest& request, Source& source) {
   }
   return false;
 }
-}  // namespace crux
+}  // namespace Agni

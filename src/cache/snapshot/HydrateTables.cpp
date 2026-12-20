@@ -20,7 +20,7 @@
 #include "model/type.h"
 #include "model/unit.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 bool HydrateConformanceAndChecks(HydrateContext& ctx,
                                  const ProgramTablesBlob& pt) {
@@ -452,4 +452,4 @@ bool CheckHydrationCompleteness(HydrateContext& ctx) {
   return true;
 }
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal

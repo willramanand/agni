@@ -22,7 +22,7 @@
 #include "model/unit.h"
 #include "source/span.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 // A live unit's function named by `ref` (kind 1 / 2 / 3), else null. Kind 3 =
 // the poll of `module.functions[fn_idx]` (G5.0), attached by hydration before
@@ -734,4 +734,4 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactive_spans) {
   }
 }
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal

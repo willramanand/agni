@@ -24,7 +24,7 @@
 #include "sema/substitution.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 const Function* Instantiator::ExpandConcrete(const Function& g, size_t unit) {
   if (Bailed()) {
@@ -133,4 +133,4 @@ int Instantiator::DeclareRemappedSymbol(int sym) {
   return fresh;
 }
 
-}  // namespace crux
+}  // namespace Agni

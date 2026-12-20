@@ -15,7 +15,7 @@
 #include "source/package_spelling.h"
 #include "syntax/layout.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 // Every open document's text as an immutable snapshot (D212): an analysis on
 // the worker reads these while the main thread goes on editing the documents
 // themselves.
@@ -196,6 +196,6 @@ std::shared_ptr<Analysis> Analyze(
     bool probing = false, const std::shared_ptr<Analysis>& base = nullptr,
     std::optional<size_t> focus = std::nullopt, bool trust_disk = false,
     bool test_build = true);
-}  // namespace crux::lsp
+}  // namespace Agni::lsp
 
 #endif  // AGNI_SRC_LSP_DOCUMENTS_H_

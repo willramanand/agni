@@ -10,7 +10,7 @@
 #include "model/type.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Unit;
 // A storage check on a resolved type that waits for the layouts of the
@@ -38,6 +38,6 @@ struct DeferredBoundCheck {
   std::vector<size_t> param_indices;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_DEFERRED_CHECKS_H_

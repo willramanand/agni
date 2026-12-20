@@ -29,7 +29,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 std::string LocateDeclSpan(const Program& program, const std::string& module,
                            Span span) {
@@ -379,4 +379,4 @@ std::string ZeroValidFailure(const Program& program, const Type& t,
   return {};
 }
 
-}  // namespace crux
+}  // namespace Agni

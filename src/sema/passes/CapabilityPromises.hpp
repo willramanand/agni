@@ -2,7 +2,7 @@
 
 #include "sema/passes/declaration_recovery.h"
 
-namespace crux
+namespace Agni
 {
 
 struct Program;
@@ -12,4 +12,4 @@ auto CheckCapabilityPromises(const Program& program, const Unit& unit) -> SemaBa
 // Report missing public promises only when the caller enables the preview.
 void PreviewCapabilityPromises(const Program& program);
 
-} // namespace crux
+} // namespace Agni

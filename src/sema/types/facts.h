@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_SEMA_TYPES_FACTS_H_
 #define AGNI_SRC_SEMA_TYPES_FACTS_H_
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Type;
@@ -18,6 +18,6 @@ StorageLayout MemoizedLayout(const Program& program, const Type& type);
 
 struct Structure;
 const Structure* TupleStructure(const Program& program, const Type& type);
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_TYPES_FACTS_H_

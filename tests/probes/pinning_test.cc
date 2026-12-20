@@ -25,7 +25,7 @@
 #include "target.hpp"
 
 namespace fs = std::filesystem;
-using namespace crux;
+using namespace Agni;
 
 namespace {
 

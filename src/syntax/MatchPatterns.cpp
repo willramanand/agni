@@ -13,7 +13,7 @@
 #include "syntax/parser_internal.h"
 #include "syntax/token.h"
 
-namespace crux::syntax_internal {
+namespace Agni::syntax_internal {
 
 std::vector<MatchValuePattern> Parser::ParseValuePatterns() {
   std::vector<MatchValuePattern> list;
@@ -507,4 +507,4 @@ E Parser::ParsePatternLiteral() {
   return unary;
 }
 
-}  // namespace crux::syntax_internal
+}  // namespace Agni::syntax_internal

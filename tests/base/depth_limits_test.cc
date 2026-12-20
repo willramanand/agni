@@ -7,8 +7,8 @@
 
 // Exercise the calling thread's own budget, including a lowered POSIX limit.
 void CheckDepthLimits() {
-  const auto budget = crux::current_stack_budget();
-  const auto limits = crux::GetDepthLimits();
+  const auto budget = Agni::current_stack_budget();
+  const auto limits = Agni::GetDepthLimits();
   constexpr std::size_t kKibibyte = 1024;
   if (limits.nesting != budget / (192 * kKibibyte) ||
       limits.expression != budget / (256 * kKibibyte) ||

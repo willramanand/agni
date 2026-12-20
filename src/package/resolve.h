@@ -7,7 +7,7 @@
 #include "package/error.h"
 #include "package/package_graph.h"
 
-namespace crux::project {
+namespace Agni::project {
 
 // `offline` (RF2.c PK.1): a git dependency missing from the cache is an error,
 // never fetched.
@@ -18,6 +18,6 @@ namespace crux::project {
 [[nodiscard]] std::expected<void, Error> TryCreateProject(
     const std::filesystem::path& destination, bool library);
 
-}  // namespace crux::project
+}  // namespace Agni::project
 
 #endif  // AGNI_SRC_PACKAGE_RESOLVE_H_

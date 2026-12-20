@@ -14,7 +14,7 @@
 #include "lsp/bounds.h"
 #include "source/span.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 // Results are cut at max_completion_doc_bytes. Line starts and results are
 // cached per request, so untrusted text costs O(size) however many items share
 // a line.
@@ -38,6 +38,6 @@ class Docs {
     return LookupEntry(text, declaration).comment;
   }
 };
-}  // namespace crux::lsp
+}  // namespace Agni::lsp
 
 #endif  // AGNI_SRC_LSP_DOCS_H_

@@ -34,7 +34,7 @@
 #include "sema/substitution.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 void Instantiator::ResolveMetaMethodSig(
     const MetaScope& scope, std::vector<Type>& out_params, Type& out_ret,
@@ -249,4 +249,4 @@ void Instantiator::CheckDeferredAssert(const Expr& e) {
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

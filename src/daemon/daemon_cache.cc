@@ -44,7 +44,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 namespace fs = std::filesystem;
 
@@ -1003,4 +1003,4 @@ void DaemonCacheEvictAll() {
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

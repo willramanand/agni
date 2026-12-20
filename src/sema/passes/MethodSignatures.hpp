@@ -2,7 +2,7 @@
 
 #include "sema/passes/declaration_recovery.h"
 
-namespace crux
+namespace Agni
 {
 
 struct Program;
@@ -13,4 +13,4 @@ auto ResolveDestructor(Program& program, Unit& unit, Function& f) -> SemaBailKin
 [[nodiscard]]
 auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind;
 
-} // namespace crux
+} // namespace Agni

@@ -40,7 +40,7 @@
 #include "sema/substitution.h"
 #include "source/source_file.h"
 
-namespace crux
+namespace Agni
 {
 
 namespace
@@ -1578,4 +1578,4 @@ auto CheckDirtyDeferredObligations(Program& program,
     return CurrentThreadBail();
 }
 
-} // namespace crux
+} // namespace Agni

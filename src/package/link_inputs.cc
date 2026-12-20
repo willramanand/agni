@@ -29,11 +29,11 @@
 #include "target.hpp"
 #include "toml_include.hpp"
 
-namespace crux::project {
+namespace Agni::project {
 namespace fs = std::filesystem;
-}  // namespace crux::project
+}  // namespace Agni::project
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 namespace {
 
 // CI.2: `path` lies at or below `root` component-wise (both canonical: same
@@ -165,9 +165,9 @@ std::expected<std::vector<LinkLibraryLock>, Error> LinkLibraryRows(
 }
 
 }  // namespace
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
-namespace crux::project {
+namespace Agni::project {
 
 std::expected<LinkInputs, Error> TryResolveLinkInputs(
     const Graph& graph, const TargetDescription& target,
@@ -547,4 +547,4 @@ std::expected<void, Error> TryRecordLinkLibraryLock(
 }
 
 
-}  // namespace crux::project
+}  // namespace Agni::project

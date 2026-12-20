@@ -32,7 +32,7 @@
 #include "sema/substitution.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 std::shared_ptr<InstanceCall> Instantiator::TemplateMethod(
     const Expr& e, const Type& receiver) const {
@@ -323,4 +323,4 @@ std::string Instantiator::ImplMethod(const Expr& e, const Type& type) const {
   return found;
 }
 
-}  // namespace crux
+}  // namespace Agni

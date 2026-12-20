@@ -8,7 +8,7 @@
 #include "backend/x64/value_types.h"
 #include "ir/builder.h"
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 using lowering::FPred;
 using lowering::IrTypeNode;
@@ -168,4 +168,4 @@ void FunctionEncoder::EmitFCmp(const FastInst& inst) {
   StoreSlotGpr(inst.result, environment_.types.i1(), kRax);
 }
 
-}  // namespace crux::x64
+}  // namespace Agni::x64

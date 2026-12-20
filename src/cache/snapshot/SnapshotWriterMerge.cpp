@@ -25,7 +25,7 @@
 #include "model/program.h"
 #include "source/export_route.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 namespace fs = std::filesystem;
 
@@ -296,4 +296,4 @@ std::optional<std::string> AssembleSnapshotBytes(
   return out;
 }
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal

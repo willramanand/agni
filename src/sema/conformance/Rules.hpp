@@ -7,7 +7,7 @@
 #include "sema/passes/declaration_recovery.h"
 #include "source/span.h"
 
-namespace crux
+namespace Agni
 {
 
 struct Function;
@@ -35,4 +35,4 @@ auto CheckRequirementBounds(Source& source, const std::string& path, const Funct
 auto CheckOperatorResult(const Program& program, Source& source, const Interface& interface,
                          const Function& f) -> SemaBailKind;
 
-} // namespace crux
+} // namespace Agni

@@ -17,7 +17,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 Value BorrowChecker::expression(const Expr& e, State& state, bool inspect) {
   if (!state.reachable()) {
@@ -598,4 +598,4 @@ Value BorrowChecker::evaluate(const Expr& e, State& state, bool inspect) {
   }
 }
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal

@@ -12,7 +12,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 bool ClosureNeedsInference(const Function& f) {
   if (!f.closure) {
@@ -114,4 +114,4 @@ bool FillClosureContext(Source& s, const Function* current_function,
   return filled;
 }
 
-}  // namespace crux
+}  // namespace Agni

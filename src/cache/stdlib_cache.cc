@@ -51,7 +51,7 @@
 #include <unistd.h>
 #endif
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 using cache_internal::DigestBytes;
@@ -751,4 +751,4 @@ void StdlibCache::TrimImpl(uint64_t max_bytes, unsigned lock_wait_ms) const {
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

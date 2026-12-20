@@ -19,7 +19,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 void TestLookup() {
@@ -114,12 +114,12 @@ void TestLayout() {
           "unknown field accepted in layout query");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestLookup();
-    crux::TestPath();
-    crux::TestLayout();
+    Agni::TestLookup();
+    Agni::TestPath();
+    Agni::TestLayout();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

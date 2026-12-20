@@ -14,7 +14,7 @@
 
 #include "model/program.h"
 
-namespace crux {
+namespace Agni {
 
 struct CHeaderOptions {
   // The header's file name (`cmath.h`): the include guard and macro prefix
@@ -37,6 +37,6 @@ struct CHeader {
 // with one C name, ...).
 CHeader GenerateCHeader(const Program& program, const CHeaderOptions& options);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_FFI_C_HEADER_H_

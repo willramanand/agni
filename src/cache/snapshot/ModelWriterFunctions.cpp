@@ -6,7 +6,7 @@
 #include "cache/snapshot/binary.h"
 #include "model/function.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 void AstWriter::WriteReceiverView(const ReceiverView& rv) {
   w.WriteBool(rv.active);
@@ -259,4 +259,4 @@ void AstWriter::WriteFunction(const Function& f, bool as_poll) {
   }
 }
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal

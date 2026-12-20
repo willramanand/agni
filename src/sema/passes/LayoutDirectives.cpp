@@ -20,7 +20,7 @@
 #include "source/source_file.h"
 #include "syntax/annotations.h"
 
-namespace crux
+namespace Agni
 {
 
 namespace
@@ -173,4 +173,4 @@ auto CheckBitfield(Source& source, const Structure& structure, const Field& fiel
     return SemaBailKind::kNone;
 }
 
-} // namespace crux
+} // namespace Agni

@@ -6,7 +6,7 @@
 
 #include "model/wide_constant.h"
 
-namespace crux {
+namespace Agni {
 
 struct Expr;
 struct Stmt;
@@ -67,4 +67,4 @@ struct IntegerGuards {
   bool fits(const Expr& value, const Type& dst) const;
 };
 
-}  // namespace crux
+}  // namespace Agni

@@ -12,7 +12,7 @@
 #include <string>
 #include <string_view>
 
-namespace crux::annotations {
+namespace Agni::annotations {
 
 // What a directive attaches to (bit set). `c struct` landed in H3.1b2 (D-C57),
 // `c union` in H3.1b3.
@@ -100,6 +100,6 @@ std::string FormatDeprecationMessage(std::string_view item_name,
 bool ParseLeadingDeprecation(std::string_view source_text, size_t start,
                              size_t end, DeprecationInfo& out);
 
-}  // namespace crux::annotations
+}  // namespace Agni::annotations
 
 #endif  // AGNI_SRC_SYNTAX_ANNOTATIONS_H_

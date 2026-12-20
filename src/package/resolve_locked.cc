@@ -34,7 +34,7 @@
 #include "target.hpp"
 #include "toml_include.hpp"
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 namespace fs = std::filesystem;
 namespace {
 
@@ -118,9 +118,9 @@ std::expected<fs::path, Error> LockedPath(const fs::path& root,
 }
 
 }  // namespace
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 // Audit #13: every lock entry is validated (fields, digests, paths) and reached
 // from the root over the lock's own edges before any package is loaded. Loading
@@ -233,16 +233,16 @@ std::expected<std::optional<Graph>, Error> ReadLockedGraph(
     // locked_graph comparison below.
     if (selection->contains("features")) {
       const auto* names = (*selection)["features"].as_array();
-      if (!names || names->size() > crux::max_build_features ||
+      if (!names || names->size() > Agni::max_build_features ||
           !std::all_of(names->begin(), names->end(),
                        [](const toml::node& name) {
                          const auto* text = name.as_string();
-                         return text && crux::valid_build_name(text->get());
+                         return text && Agni::valid_build_name(text->get());
                        })) {
         return PackageError("PKG0007",
                             "locked package features must be an array of at "
                             "most " +
-                                std::to_string(crux::max_build_features) +
+                                std::to_string(Agni::max_build_features) +
                                 " feature names");
       }
     }
@@ -758,4 +758,4 @@ std::expected<std::optional<Graph>, Error> ReadLockedGraph(
   return std::optional<Graph>{std::move(graph)};
 }
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal

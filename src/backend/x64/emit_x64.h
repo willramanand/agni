@@ -8,7 +8,7 @@
 #include "ir/builder.h"
 #include "lowering/api/lower.h"
 
-namespace crux {
+namespace Agni {
 
 struct Cgu;
 struct LoweringOptions;
@@ -40,6 +40,6 @@ bool FastX64Eligible(const TargetDescription& target, int opt_level,
 FastX64Result EmitCguFastX64(const Program& program, const Partition& partition,
                              size_t cgu, const LoweringOptions& options);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BACKEND_X64_EMIT_X64_H_

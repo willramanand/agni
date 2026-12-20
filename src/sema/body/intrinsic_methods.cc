@@ -10,7 +10,7 @@
 #include "model/type.h"
 #include "model/type_name.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 template <typename Method, size_t N>
@@ -239,4 +239,4 @@ Type SimdView(const Type& t, bool exclusive) {
       Type::array(*t.element, Type::unsized));
 }
 
-}  // namespace crux
+}  // namespace Agni

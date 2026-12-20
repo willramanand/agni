@@ -7,7 +7,7 @@
 
 #include "model/type.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Function;
@@ -18,6 +18,6 @@ std::optional<size_t> GenericParameterIndex(const Function& function,
 Type SubstituteGeneric(Program& program, const Function& function,
                        const Type& type, const Bindings& bound);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_GENERICS_BINDINGS_H_

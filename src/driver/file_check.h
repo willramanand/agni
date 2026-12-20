@@ -4,7 +4,7 @@
 
 #include "ffi/c_header.h"
 #include "model/summary_stale.h"
-namespace crux {
+namespace Agni {
 struct FileSession;
 struct FilePlan;
 struct ModuleLoad;
@@ -24,5 +24,5 @@ struct FileCheckOptions {
     FileSession& session, const FilePlan& file_plan, ModuleLoad& modules,
     SnapshotPlan& snapshots, Program& program, BodySummaries* summaries,
     FileCheckOptions options);
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_FILE_CHECK_H_

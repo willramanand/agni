@@ -5,7 +5,7 @@
 #include <optional>
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Unit;
@@ -20,6 +20,6 @@ const Unit* exact_unit(const Program& program, const Unit& unit,
 std::string HiddenUnitPrefix(size_t index);
 std::optional<size_t> HiddenUnitIndex(const std::string& prefix);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_NAME_LOOKUP_H_

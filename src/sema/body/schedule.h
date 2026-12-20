@@ -6,7 +6,7 @@
 
 #include "diagnostics/diagnostic.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Source;
@@ -31,6 +31,6 @@ class UnitPrefixCapture {
   std::vector<Diagnostic> warnings_;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_SCHEDULE_H_

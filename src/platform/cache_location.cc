@@ -14,7 +14,7 @@
 #include "platform/environment.h"
 #endif
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 namespace {
 // An environment variable as a path; empty or unset -> nullopt. Windows reads
@@ -99,4 +99,4 @@ std::expected<fs::path, std::string> TryCacheSecretPath() {
   return location->base / location->relative;
 }
 
-}  // namespace crux
+}  // namespace Agni

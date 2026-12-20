@@ -8,7 +8,7 @@
 #include "model/storage_layout.h"
 #include "model/type_name.h"
 
-namespace crux {
+namespace Agni {
 
 // Trait-dependent facts of one distinct type (LookupTypeFacts), memoized
 // per name identity; `name` keeps that identity alive.
@@ -21,6 +21,6 @@ struct TypeFacts {
   std::optional<size_t> nominal_results;  // nominal result count
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_TYPE_FACTS_H_

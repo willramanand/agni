@@ -13,7 +13,7 @@
 #include "platform/file_lock.h"
 #include "platform/files.h"
 
-namespace crux::project {
+namespace Agni::project {
 namespace fs = std::filesystem;
 namespace {
 std::expected<std::string, Error> ReadFileText(
@@ -208,4 +208,4 @@ std::expected<void, Error> ProjectArtifacts::TryDeploy(
     std::vector<std::string>& copied) const {
   return Deployment(*this, binary, copy_to, &copied);
 }
-}  // namespace crux::project
+}  // namespace Agni::project

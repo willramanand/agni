@@ -14,7 +14,7 @@
 
 #include "base/hash.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 constexpr uint64_t fnv_seed_a = 14695981039346656037ull,
@@ -66,4 +66,4 @@ std::string lock_fingerprint(const std::string& text) {
   return s.str();
 }
 
-}  // namespace crux
+}  // namespace Agni

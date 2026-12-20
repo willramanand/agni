@@ -6,11 +6,11 @@
 
 #include "base/file_metadata.h"
 
-namespace crux {
+namespace Agni {
 
 // Return metadata only for a regular file. Reject links and directories.
 std::optional<FileStatMeta> QueryFileStat(const std::filesystem::path& file);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PLATFORM_FILE_STAT_H_

@@ -11,7 +11,7 @@
 #include <string_view>
 #include <vector>
 
-namespace crux::bind_c {
+namespace Agni::bind_c {
 
 const char* Generator::WellKnown(const std::string& name) {
   static const std::map<std::string, const char*, std::less<>> kTable = {
@@ -494,4 +494,4 @@ std::string Generator::ClangType(CXType type) const {
   return spelled;
 }
 
-}  // namespace crux::bind_c
+}  // namespace Agni::bind_c

@@ -24,7 +24,7 @@
 #include "protocol/Json.hpp"
 #include "support/json_escape/JsonEscape.hpp"
 
-namespace crux::doc {
+namespace Agni::doc {
 namespace {
 
 using Agni::Protocol::Json;
@@ -1071,4 +1071,4 @@ Site RenderSite(std::string_view doc_json, const SourceTexts& sources) {
   return site;
 }
 
-}  // namespace crux::doc
+}  // namespace Agni::doc

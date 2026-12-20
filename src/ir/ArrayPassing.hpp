@@ -1,6 +1,6 @@
 #pragma once
 
-namespace crux
+namespace Agni
 {
 struct Program;
 struct Type;
@@ -12,4 +12,4 @@ void SettleLoweringMemos(const Program& program);
 // Whether the ABI must move this value through memory. Includes arrays,
 // packed records, bitfields and C unions. Never writes through the program.
 bool ContainsArray(const Program& program, const Type& type);
-} // namespace crux
+} // namespace Agni

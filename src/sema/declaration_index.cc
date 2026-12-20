@@ -17,7 +17,7 @@
 #include "model/program.h"
 #include "model/unit.h"
 
-namespace crux {
+namespace Agni {
 
 DeclarationIndex::DeclarationIndex(const Program& program) {
   units_by_name_.reserve(program.units.size());
@@ -156,4 +156,4 @@ bool DeclarationIndex::HasConformanceMethod(std::string_view target,
   return conformance_target_method_.contains({target, method});
 }
 
-}  // namespace crux
+}  // namespace Agni

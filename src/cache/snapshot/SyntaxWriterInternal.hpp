@@ -22,7 +22,7 @@
 #include "model/wide_constant.h"
 #include "source/span.h"
 
-namespace crux::syntax_codec_internal {
+namespace Agni::syntax_codec_internal {
 
 inline void AppendU32Le(std::string& out, uint32_t v) {
   out.push_back(static_cast<char>(v & 0xFFu));
@@ -286,6 +286,6 @@ struct AstEncoder {
   void WriteModule(const Module& m);
 };
 
-}  // namespace crux::syntax_codec_internal
+}  // namespace Agni::syntax_codec_internal
 
 #endif  // AGNI_SRC_CACHE_SNAPSHOT_SYNTAX_WRITER_INTERNAL_HPP_

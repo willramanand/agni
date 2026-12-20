@@ -17,7 +17,7 @@
 #include "model/program.h"
 #include "model/type.h"
 
-namespace crux::pinning::detail {
+namespace Agni::pinning::detail {
 
 bool has_task_fixed_ann(const std::vector<BuiltinAnnotation>& annotations) {
   for (const auto& a : annotations) {
@@ -535,4 +535,4 @@ void FlowState::erase_symbol(int sym) {
   ref_origins.erase(sym);
 }
 
-}  // namespace crux::pinning::detail
+}  // namespace Agni::pinning::detail

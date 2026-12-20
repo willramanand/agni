@@ -16,7 +16,7 @@
 #include "ir/builder.h"
 #include "ir/sink.h"
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 // One sink records a single lowering session. It owns the function records
 // and sections. The caller retains the IR types until serialization ends.
@@ -235,6 +235,6 @@ class FastX64Sink final : public Sink {
   std::string unsupported_reason_;
 };
 
-}  // namespace crux::x64
+}  // namespace Agni::x64
 
 #endif  // AGNI_SRC_BACKEND_X64_SINK_H_

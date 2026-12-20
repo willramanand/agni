@@ -3,7 +3,7 @@
 
 #include <cstddef>
 
-namespace crux {
+namespace Agni {
 
 // Logical CPUs this process may run on: its CPU affinity (taskset, cpusets,
 // start /affinity) where the OS reports one, else
@@ -43,6 +43,6 @@ BodyWorkerPolicy ReadBodyWorkerPolicy(std::size_t explicit_jobs = 0);
 // separately configured system-wide limit even in this mode.
 bool HasExplicitJobs() noexcept;
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BASE_CONCURRENCY_WORKER_LIMITS_H_

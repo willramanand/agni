@@ -6,7 +6,7 @@
 #include "package/error.h"
 #include "package/features.h"
 
-namespace crux::cli {
+namespace Agni::cli {
 struct ProjectBuild;
 struct ProjectReport;
 
@@ -19,6 +19,6 @@ struct ProjectReport;
 [[nodiscard]] std::expected<int, project::Error> RunDocCommand(
     const ProjectBuild& build, const project::FeatureSets& feature_sets,
     ProjectReport& report);
-}  // namespace crux::cli
+}  // namespace Agni::cli
 
 #endif  // AGNI_SRC_CLI_DOC_COMMAND_H_

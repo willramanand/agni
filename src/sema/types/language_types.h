@@ -3,7 +3,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Structure;
@@ -18,6 +18,6 @@ Type LangItemType(const Program& program, LangItem id, Source& source,
                   Span span);
 Type StringViewType(const Program& program, Source& source, Span span);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_TYPES_LANGUAGE_TYPES_H_

@@ -27,7 +27,7 @@
 #include "model/type.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 struct Partition;
 
 struct ReachabilityOptions {
@@ -129,6 +129,6 @@ ComputeReachability(const Program& program, Partition& partition,
 // for `summaries.reach`).
 SummaryFunctionReach ExtractFunctionReach(const Program& program,
                                           const Function& f);
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PARTITION_REACHABILITY_H_

@@ -24,7 +24,7 @@
 #include "syntax/token.h"
 #include "syntax/trivia.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using Role = SyntaxLayout::Role;
 struct Item {
@@ -1009,4 +1009,4 @@ std::expected<std::string, FormatError> FormatSource(
       "formatter cannot safely preserve this syntax; source unchanged",
       {0, 0}));
 }
-}  // namespace crux
+}  // namespace Agni

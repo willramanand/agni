@@ -13,7 +13,7 @@
 #include "lowering/api/options.h"
 #include "model/program.h"
 
-namespace crux {
+namespace Agni {
 
 std::expected<LLVMModuleRef, std::string> LowerToLlvm(
     const Program& program, const Partition& partition, std::size_t cgu,
@@ -59,4 +59,4 @@ std::expected<LLVMModuleRef, std::string> LowerToLlvm(
   return sink.TakeModule();
 }
 
-}  // namespace crux
+}  // namespace Agni

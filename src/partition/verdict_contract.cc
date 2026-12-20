@@ -19,7 +19,7 @@
 #include "partition/verdict_fields.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 namespace verdict_internal {
 void HashWide(Hasher& h, Wide w) {
@@ -295,4 +295,4 @@ void HashFnSourceOrAst(const Program& program, size_t unit, const Function& f,
 }
 }  // namespace verdict_internal
 
-}  // namespace crux
+}  // namespace Agni

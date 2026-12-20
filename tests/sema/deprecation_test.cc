@@ -16,7 +16,7 @@
 #include "source/span.h"
 #include "syntax/annotations.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 void TestWarning() {
@@ -111,12 +111,12 @@ void TestUseSite() {
           "checked call did not warn at the use site");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestWarning();
-    crux::TestComments();
-    crux::TestUseSite();
+    Agni::TestWarning();
+    Agni::TestComments();
+    Agni::TestUseSite();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

@@ -9,7 +9,7 @@
 
 #include "lsp/bounds.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 namespace {
 bool WordStart(char c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
@@ -215,4 +215,4 @@ TextScan ScanText(const std::string& text, const std::vector<size_t>& probes) {
   }
   return out;
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

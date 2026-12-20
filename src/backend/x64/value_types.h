@@ -9,7 +9,7 @@
 
 #include "ir/builder.h"
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 // Supported scalar shapes, aggregate layout and literal representations.
 
@@ -44,6 +44,6 @@ ParseDecimalU128(const std::string& digits, unsigned bits);
 [[nodiscard]] std::expected<uint64_t, std::string> ParseFloatBits(
     IrType t, const std::string& hex);
 
-}  // namespace crux::x64
+}  // namespace Agni::x64
 
 #endif  // AGNI_SRC_BACKEND_X64_VALUE_TYPES_H_

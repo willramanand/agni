@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 // `timeout_ms` 0 = wait forever; else a child still running at the deadline is
 // killed and this returns "<tool> timed out" (H1.6b, D524). `tool` (P2 a6): a
@@ -55,6 +55,6 @@ struct ProcessOutput {
     const std::function<void(std::string_view)>* watch = nullptr,
     bool tune_priority = false, bool user_program = false);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PLATFORM_SUBPROCESS_H_

@@ -11,7 +11,7 @@
 #include "base/concurrency/worker_limits.h"
 #include "native_tools.hpp"
 
-namespace crux {
+namespace Agni {
 
 namespace fs = std::filesystem;
 namespace {
@@ -51,4 +51,4 @@ std::vector<std::string> ThinLtoLinkArguments(std::string_view os,
   return {};
 }
 
-}  // namespace crux
+}  // namespace Agni

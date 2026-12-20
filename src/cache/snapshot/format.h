@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace crux {
+namespace Agni {
 
 inline constexpr char kStdSnapshotMagic[8] = {'C', 'X', 'M',  'D',
                                               '0', '1', '\0', '\0'};
@@ -43,6 +43,6 @@ inline constexpr char kPkgSnapshotMagic[8] = {'C', 'X', 'P',  'K',
 inline constexpr uint32_t kPkgSnapshotVersion = 11;
 inline constexpr size_t kPkgSnapshotMaxDeps = 4096;
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_SNAPSHOT_FORMAT_H_

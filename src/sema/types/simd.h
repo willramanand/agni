@@ -9,7 +9,7 @@
 #include "model/wide_constant.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Source;
@@ -24,6 +24,6 @@ bool ShadowsSimd(const Program& program, const Unit& unit,
 bool SimdTemplate(Program& program, Unit& unit, const std::string& name);
 Type SimdType(Source& source, const Type& lane, Wide lanes, Span span);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_TYPES_SIMD_H_

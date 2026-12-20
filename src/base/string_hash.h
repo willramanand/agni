@@ -9,7 +9,7 @@
 
 #include "base/interner.h"
 
-namespace crux {
+namespace Agni {
 
 struct StringHash {
   // Heterogeneous lookup requires this exact standard library spelling.
@@ -32,6 +32,6 @@ template <typename Value>
 using StringUnorderedMap =
     std::unordered_map<std::string, Value, StringHash, std::equal_to<>>;
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BASE_STRING_HASH_H_

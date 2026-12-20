@@ -13,7 +13,7 @@
 #include "model/declarations.h"
 #include "source/span.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 
 struct InstanceHover {
   std::string text, facts;
@@ -45,6 +45,6 @@ std::optional<std::string> MethodInstanceNote(
     const Analysis& analysis, const SymbolReference& found,
     const std::function<std::optional<SymbolReference>(size_t)>& resolve);
 
-}  // namespace crux::lsp
+}  // namespace Agni::lsp
 
 #endif  // AGNI_SRC_LSP_NAVIGATION_GENERICS_H_

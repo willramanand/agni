@@ -20,7 +20,7 @@
 #include "sema/body/instance_request.h"
 #include "sema/types/nominal_layout.h"
 
-namespace crux {
+namespace Agni {
 
 struct BodyResult;
 struct GenericParam;
@@ -210,6 +210,6 @@ class ScopedWorkerContext {
   BodyCheckContext* previous_;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_WORKER_CONTEXT_H_

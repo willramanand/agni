@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 void Checker::array_base(E& e) {
     allow_unsized = true;
@@ -707,4 +707,4 @@ void Checker::await_expression(E& e) {
     }
 }
 
-}  // namespace crux
+}  // namespace Agni

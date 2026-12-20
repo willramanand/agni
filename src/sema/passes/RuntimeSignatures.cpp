@@ -19,7 +19,7 @@
 #include "sema/generics/StorePlan.hpp"
 #include "source/source_file.h"
 
-namespace crux
+namespace Agni
 {
 
 auto ResolveRuntimeSignature(const Program& program, const Unit& unit, Function& f,
@@ -227,4 +227,4 @@ auto CheckScopeEntries(const Program& program, const Unit& unit) -> SemaBailKind
     return SemaBailKind::kNone;
 }
 
-} // namespace crux
+} // namespace Agni

@@ -18,7 +18,7 @@
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 
 constexpr std::string_view kSource = R"(module surface;
@@ -190,12 +190,12 @@ void TestDependencies() {
 }
 
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 
 int main() {
   try {
-    crux::TestSurface();
-    crux::TestDependencies();
+    Agni::TestSurface();
+    Agni::TestDependencies();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

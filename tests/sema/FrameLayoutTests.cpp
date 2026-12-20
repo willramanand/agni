@@ -14,32 +14,32 @@
 
 namespace
 {
-using crux::StringUnorderedMap;
-using crux::Structure;
-using crux::Type;
+using Agni::StringUnorderedMap;
+using Agni::Structure;
+using Agni::Type;
 
 bool CheckDependentFrames()
 {
-    crux::Source source;
+    Agni::Source source;
     Structure frame;
     frame.type = Type("ZFrame");
-    frame.type.traits = std::make_shared<crux::TypeTraits>();
+    frame.type.traits = std::make_shared<Agni::TypeTraits>();
     frame.fields.push_back({"state", Type("u8"), {}});
     Structure parent;
     parent.type = Type("AParent");
-    parent.type.traits = std::make_shared<crux::TypeTraits>();
+    parent.type.traits = std::make_shared<Agni::TypeTraits>();
     parent.fields.push_back({"tag", Type("u8"), {}});
     parent.fields.push_back({"frames", Type::array(frame.type, 2), {}});
-    crux::Program program;
-    program.units.emplace_back(std::make_unique<crux::Unit>())->source = &source;
+    Agni::Program program;
+    program.units.emplace_back(std::make_unique<Agni::Unit>())->source = &source;
     program.structures = std::make_unique<StringUnorderedMap<Structure*>>();
     program.structures->emplace("ZFrame", &frame);
     program.structures->emplace("AParent", &parent);
-    program.enumerations = std::make_unique<StringUnorderedMap<crux::Enumeration*>>();
-    program.nominal_layouts = std::make_unique<StringUnorderedMap<crux::StorageLayout>>();
+    program.enumerations = std::make_unique<StringUnorderedMap<Agni::Enumeration*>>();
+    program.nominal_layouts = std::make_unique<StringUnorderedMap<Agni::StorageLayout>>();
     program.nominal_depths = std::make_unique<StringUnorderedMap<std::size_t>>();
-    crux::MeasureAsyncFrame(program, parent, source);
-    if (crux::storage_layout(program, parent.type).size != 3)
+    Agni::MeasureAsyncFrame(program, parent, source);
+    if (Agni::storage_layout(program, parent.type).size != 3)
     {
         return false;
     }
@@ -47,11 +47,11 @@ bool CheckDependentFrames()
     // Finalizing a frame changes the outer record even through an array.
     // The parent sorts first. Its first read must already see the new child.
     frame.fields.push_back({"live", Type("u64"), {}});
-    crux::RemeasureAsyncFrames(program, {&frame, &frame});
-    const auto k_Final = crux::record_layout(program, parent);
+    Agni::RemeasureAsyncFrames(program, {&frame, &frame});
+    const auto k_Final = Agni::record_layout(program, parent);
     return k_Final.whole.size == 40 && k_Final.whole.align == 8 && k_Final.fields.size() == 2 &&
            k_Final.fields[1].offset == 8 && k_Final.fields[1].storage.size == 32 &&
-           program.nominal_depths->at("AParent") == 3 && crux::storage_layout(program, frame.type).size == 16;
+           program.nominal_depths->at("AParent") == 3 && Agni::storage_layout(program, frame.type).size == 16;
 }
 } // namespace
 

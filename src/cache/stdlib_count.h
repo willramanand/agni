@@ -7,7 +7,7 @@
 #include <string_view>
 #include <system_error>
 
-namespace crux::cache_internal {
+namespace Agni::cache_internal {
 
 inline std::optional<uint64_t> ParseU64(std::string_view text, uint64_t limit) {
   if (text.empty() || text.size() > 20 || (text.size() > 1 && text[0] == '0')) {
@@ -22,6 +22,6 @@ inline std::optional<uint64_t> ParseU64(std::string_view text, uint64_t limit) {
   return value;
 }
 
-}  // namespace crux::cache_internal
+}  // namespace Agni::cache_internal
 
 #endif  // AGNI_SRC_CACHE_STDLIB_COUNT_H_

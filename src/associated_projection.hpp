@@ -8,7 +8,7 @@
 #include <string>
 #include <string_view>
 
-namespace crux {
+namespace Agni {
 // A checked type can name a whole path such as U.Middle.Inner. Each
 // member comes from the previous member's bound. An open receiver
 // carries the remaining path intact to the next substitution.
@@ -49,4 +49,4 @@ std::optional<Type> project_members(const GenericParam& owner, Type actual, std:
     }
     return actual;
 }
-} // namespace crux
+} // namespace Agni

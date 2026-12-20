@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Unit;
@@ -21,6 +21,6 @@ TypeAlias* FindGenericAlias(Program& program, Unit& unit,
                             const std::string& name, Module** owner,
                             bool any = false);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_TYPES_RESOLVE_ALIAS_H_

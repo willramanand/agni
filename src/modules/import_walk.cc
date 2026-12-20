@@ -31,7 +31,7 @@
 #include "syntax/parser.h"
 #include "syntax/selection.h"
 
-namespace crux::modules_internal {
+namespace Agni::modules_internal {
 
 namespace {
 void FailRuleAndStop(
@@ -406,4 +406,4 @@ LoadOutcome ModuleLoader::VisitImports(size_t root_index) {
   return LoadOutcome::kOk;
 }
 
-}  // namespace crux::modules_internal
+}  // namespace Agni::modules_internal

@@ -10,11 +10,11 @@
 
 #include "package/error.h"
 
-namespace crux::project {
+namespace Agni::project {
 struct Package;
 }
 
-namespace crux::cli {
+namespace Agni::cli {
 // Own one isolated command input until the compiler has consumed it.
 class PlanFile {
  public:
@@ -45,6 +45,6 @@ TestModuleNames(const project::Package& package);
 std::filesystem::path ResolveBuildRoot(
     const std::filesystem::path& root, const std::string& cli_build_dir,
     const std::optional<std::filesystem::path>& manifest_build_dir);
-}  // namespace crux::cli
+}  // namespace Agni::cli
 
 #endif  // AGNI_SRC_CLI_COMPILER_INPUTS_H_

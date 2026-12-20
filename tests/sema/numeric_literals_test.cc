@@ -11,7 +11,7 @@
 #include "model/wide_constant.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 
 using testing::CheckModule;
@@ -89,11 +89,11 @@ void TestNumbers() {
 }
 
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 
 int main() {
   try {
-    crux::TestNumbers();
+    Agni::TestNumbers();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

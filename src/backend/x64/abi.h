@@ -8,7 +8,7 @@
 
 #include "ir/builder.h"
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 // Plan the same lowered signature for callers and callees. Offsets name
 // bytes in the lowered value, not source-level field numbers.
@@ -58,6 +58,6 @@ struct AbiCallPlan {
 [[nodiscard]] std::expected<AbiCallPlan, std::string> PlanCallAbi(
     const IrTypes& types, const Callee& callee, bool is_windows);
 
-}  // namespace crux::x64
+}  // namespace Agni::x64
 
 #endif  // AGNI_SRC_BACKEND_X64_ABI_H_

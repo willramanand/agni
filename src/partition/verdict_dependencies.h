@@ -8,7 +8,7 @@
 
 #include "base/digest.h"
 
-namespace crux {
+namespace Agni {
 
 struct InstanceVerdictKeyInputs {
   std::string instance_id;
@@ -31,6 +31,6 @@ std::vector<Digest> ComputeVerdictKeys(
     const Digest& secret, std::span<InstanceVerdictKeyInputs> inputs,
     std::span<const std::vector<size_t>> callees);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PARTITION_VERDICT_DEPENDENCIES_H_

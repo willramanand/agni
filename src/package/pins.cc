@@ -16,7 +16,7 @@
 #include "registry_source.hpp"
 #include "toml_include.hpp"
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 namespace fs = std::filesystem;
 
 std::map<std::pair<std::string, std::string>, GitKeepPin> ExtractLockPins(
@@ -145,4 +145,4 @@ std::map<std::pair<std::string, std::string>, GitKeepPin> ExtractLockPins(
   return pins;
 }
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal

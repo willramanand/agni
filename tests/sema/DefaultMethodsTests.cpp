@@ -20,7 +20,7 @@
 #include "sema/generics/StorePlan.hpp"
 #include "source/source_file.h"
 
-namespace crux
+namespace Agni
 {
 namespace
 {
@@ -97,14 +97,14 @@ void TestMarkerDeferral()
             "deferred marker was lost or repeated");
 }
 } // namespace
-} // namespace crux
+} // namespace Agni
 auto main() -> int
 {
     try
     {
-        crux::TestDefaultMethodArena();
-        crux::TestStorePlan();
-        crux::TestMarkerDeferral();
+        Agni::TestDefaultMethodArena();
+        Agni::TestStorePlan();
+        Agni::TestMarkerDeferral();
     }
     catch (const std::exception& error)
     {

@@ -20,7 +20,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux::pinning {
+namespace Agni::pinning {
 namespace detail {
 
 const Function* find_iface_requirement(const Interface* iface,
@@ -501,4 +501,4 @@ size_t check_pinning(Program& program, Source& root_source,
   return total_emitted;
 }
 
-}  // namespace crux::pinning
+}  // namespace Agni::pinning

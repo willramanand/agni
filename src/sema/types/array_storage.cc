@@ -21,7 +21,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // DF.1a (D-DF8): whether `type` is, or by value holds, a `<linear T>` parameter
@@ -246,4 +246,4 @@ void ValidateArrayStorage(const Program& program, Source& source,
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

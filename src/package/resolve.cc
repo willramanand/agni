@@ -24,7 +24,7 @@
 #include "support/tool_name.h"
 #include "toml_include.hpp"
 
-namespace crux::project {
+namespace Agni::project {
 namespace fs = std::filesystem;
 
 std::expected<Graph, Error> TryResolve(const fs::path& root, bool locked,
@@ -162,4 +162,4 @@ std::expected<void, Error> TryCreateProject(const fs::path& destination,
   return {};
 }
 
-}  // namespace crux::project
+}  // namespace Agni::project

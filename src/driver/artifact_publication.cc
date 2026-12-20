@@ -33,7 +33,7 @@
 #include "platform/input_limits.h"
 #include "support/tool_name.h"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 void PublishBuiltObjects(const Program& program, const Partition& cgus,
                          const SnapshotPlan& snapshots,
@@ -192,4 +192,4 @@ std::expected<void, std::string> PublishObjectManifest(
   }
   return {};
 }
-}  // namespace crux
+}  // namespace Agni

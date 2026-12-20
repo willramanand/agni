@@ -31,7 +31,7 @@
 #include "platform/environment.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // Runs on normal return and on unwind (when callbacks into sema/borrow still
@@ -465,4 +465,4 @@ bool MaterializePartitionMemo(Program& program, const PartitionMemo& memo,
   return materialized;
 }
 
-}  // namespace crux
+}  // namespace Agni

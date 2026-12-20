@@ -24,7 +24,7 @@
 #include "syntax/lexer.h"
 #include "syntax/token.h"
 
-namespace crux::project {
+namespace Agni::project {
 namespace fs = std::filesystem;
 namespace {
 using Agni::Protocol::Json;
@@ -909,4 +909,4 @@ std::expected<std::string, std::string> TryBindingNotes(
   return notes;
 }
 
-}  // namespace crux::project
+}  // namespace Agni::project

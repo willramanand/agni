@@ -14,7 +14,7 @@
 #include <string_view>
 #include <vector>
 
-namespace crux::bind_c {
+namespace Agni::bind_c {
 constexpr long long kManifestSchemaVersion = 1;
 // Bumped whenever the generated text or manifest for the same input can change.
 // 3: H9.3a SAL contracts; 4: RF1.m u64 constants / `const (T*)*`, RF1.e
@@ -81,6 +81,6 @@ std::string TextDigest(std::string_view bytes);
 // Non-empty printable ASCII path of `/`-separated components, none empty, `.`
 // or `..`; no leading `/`, no backslash, no drive colon.
 bool SafeRelativePath(std::string_view path);
-}  // namespace crux::bind_c
+}  // namespace Agni::bind_c
 
 #endif  // AGNI_SRC_FFI_BIND_C_MANIFEST_H_

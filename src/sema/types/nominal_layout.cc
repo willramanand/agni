@@ -18,7 +18,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 std::string AggregateMessage(size_t limit) {
@@ -209,4 +209,4 @@ MeasuredLayout MeasureLayout(Program& program, WorkerLayouts* worker,
   return {result, depth};
 }
 
-}  // namespace crux
+}  // namespace Agni

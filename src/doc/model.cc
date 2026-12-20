@@ -23,7 +23,7 @@
 #include "source/package_spelling.h"
 #include "source/span.h"
 
-namespace crux::doc {
+namespace Agni::doc {
 namespace {
 
 bool Blank(char c) { return c == ' ' || c == '\t' || c == '\r'; }
@@ -1012,4 +1012,4 @@ std::string ContractSummaryText(const ContractCard& card) {
          "` · `thread=" + ThreadContractName(card.thread) + "`";
 }
 
-}  // namespace crux::doc
+}  // namespace Agni::doc

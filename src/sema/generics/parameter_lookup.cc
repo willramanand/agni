@@ -4,7 +4,7 @@
 #include "model/type.h"
 #include "sema/body/worker_context.h"
 
-namespace crux {
+namespace Agni {
 
 // The scope's type parameter `t` names (the innermost, last, non-const one),
 // else null; CheckInstanceBounds and MarkerRule read the same one.
@@ -29,4 +29,4 @@ const GenericParam* ScopeTypeParameter(const Program& program, const Type& t) {
   return found;
 }
 
-}  // namespace crux
+}  // namespace Agni

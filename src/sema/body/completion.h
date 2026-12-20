@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Unit;
@@ -29,6 +29,6 @@ void ProbeVariant(const Program& program, const Unit& unit,
 void ProbeInitializer(const Program& program, const Unit& unit, const Expr& e,
                       size_t field);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_COMPLETION_H_

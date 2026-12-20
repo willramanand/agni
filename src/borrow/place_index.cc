@@ -6,7 +6,7 @@
 
 #include "borrow/work.h"
 
-namespace crux::borrow_place {
+namespace Agni::borrow_place {
 
 uint32_t PlaceIndex::add_loan(Root root, const std::vector<size_t>& fields,
                               bool exclusive) {
@@ -22,7 +22,7 @@ uint32_t PlaceIndex::add_loan(Root root, const std::vector<size_t>& fields,
     const uint32_t next = child(at, label);
     if (next == UINT32_MAX) {
       if (nodes.size() >= UINT32_MAX) {
-        crux::borrow_internal::fatal_borrow_error(
+        Agni::borrow_internal::fatal_borrow_error(
             "internal error: borrow place index exhausted");
       }
       const auto id = static_cast<uint32_t>(nodes.size());
@@ -84,4 +84,4 @@ uint64_t PlaceIndex::overlapping(Root root, const std::vector<size_t>& fields,
   return total + nodes[at].subtree.of(exclusive_only);
 }
 
-}  // namespace crux::borrow_place
+}  // namespace Agni::borrow_place

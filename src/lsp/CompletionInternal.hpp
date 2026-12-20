@@ -8,13 +8,13 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 struct CompletionProbe;
 struct Program;
 struct Unit;
-}  // namespace crux
+}  // namespace Agni
 
-namespace crux::lsp {
+namespace Agni::lsp {
 
 struct Analysis;
 
@@ -103,4 +103,4 @@ std::vector<Candidate> CollectCandidates(const Program& program,
                                          bool snippet_support,
                                          bool call_snippets, bool top_level);
 
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

@@ -12,7 +12,7 @@
 #include "sema/check_program.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 
@@ -71,10 +71,10 @@ void TestBodies() {
       {}, true, true);
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestBodies();
+    Agni::TestBodies();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

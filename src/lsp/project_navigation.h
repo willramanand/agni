@@ -11,12 +11,12 @@
 
 #include "protocol/Json.hpp"
 
-namespace crux::project {
+namespace Agni::project {
 struct Error;
 struct Graph;
 }
 
-namespace crux::lsp {
+namespace Agni::lsp {
 enum class NavigationKind {
   kDefinition,
   kHover,
@@ -55,6 +55,6 @@ std::expected<std::optional<ProjectNavigation>, project::Error>
 TryLoadProjectNavigation(
     project::Graph& graph,
     const std::function<void(const std::filesystem::path&)>& watch);
-}  // namespace crux::lsp
+}  // namespace Agni::lsp
 
 #endif  // AGNI_SRC_LSP_PROJECT_NAVIGATION_H_

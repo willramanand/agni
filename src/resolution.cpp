@@ -24,7 +24,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 namespace {
 std::string display_field(const Field& field) {
     return std::string(field.public_symbol ? "pub " : "") + field.name + ": " +
@@ -349,4 +349,4 @@ void index_declarations(const Program& program, size_t unit_index, ResolutionInd
         }
     }
 }
-} // namespace crux
+} // namespace Agni

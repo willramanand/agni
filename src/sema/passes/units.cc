@@ -7,7 +7,7 @@
 #include "model/program.h"
 #include "model/unit.h"
 
-namespace crux {
+namespace Agni {
 
 PhaseUnits::PhaseUnits(const Program& program, CheckScope scope)
     : program_(program), scope_(scope) {
@@ -52,4 +52,4 @@ ScopedUnitVisit::ScopedUnitVisit(Program& program, const Unit* unit,
 
 ScopedUnitVisit::~ScopedUnitVisit() { program_.checking_unit = outer_; }
 
-}  // namespace crux
+}  // namespace Agni

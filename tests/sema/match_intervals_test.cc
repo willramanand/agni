@@ -17,7 +17,7 @@
 #include "sema/body/pattern_values.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 template <typename Check>
@@ -117,12 +117,12 @@ void TestPatterns() {
           "gated conditions changed order");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestOverlaps();
-    crux::TestDomains();
-    crux::TestPatterns();
+    Agni::TestOverlaps();
+    Agni::TestDomains();
+    Agni::TestPatterns();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

@@ -19,7 +19,7 @@
 #include "syntax/literals.h"
 #include "syntax/token.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 namespace {
 
 // The checker folds a constant `$"..."` in place to one text literal (D607)
@@ -503,4 +503,4 @@ std::optional<std::pair<Span, std::string>> Server::LayoutSite(
   return std::make_pair(best->span, "```agni\n" + code + "\n```\n\n" + note);
 }
 
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

@@ -10,7 +10,7 @@
 #include "backend/llvm/emit.h"
 #include "backend/llvm/optimization.h"
 
-namespace crux {
+namespace Agni {
 
 namespace llvm_internal {
 // The target machine and its associated data layout move together.
@@ -47,6 +47,6 @@ struct PassOptionsLease {
 };
 }  // namespace llvm_internal
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BACKEND_LLVM_TARGET_POOL_H_

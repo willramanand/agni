@@ -15,7 +15,7 @@
 #include "sema/declaration_index.h"
 #include "sema/member_lookup.h"
 
-namespace crux {
+namespace Agni {
 
 TypeAlias* FindAlias(Module& module, const std::string& name) {
   if (!module.alias_index) {
@@ -165,4 +165,4 @@ std::optional<std::string> SpellingKey(Program& program, Unit& unit,
                                        const Type& type) {
   return SpellingKeyAtDepth(program, unit, type, 0);
 }
-}  // namespace crux
+}  // namespace Agni

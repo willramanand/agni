@@ -32,7 +32,7 @@
 #include "target.hpp"
 #include "toml_include.hpp"
 
-namespace crux::project {
+namespace Agni::project {
 namespace fs = std::filesystem;
 namespace {
 using Agni::Protocol::Json;
@@ -706,4 +706,4 @@ std::expected<ProjectArtifacts, Error> TryPrepareProjectInputs(
   return artifacts(fresh, false);
 }
 
-}  // namespace crux::project
+}  // namespace Agni::project

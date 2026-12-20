@@ -29,16 +29,16 @@ void Require(bool ok, std::string_view what) {
 }
 
 void CheckEligibility() {
-  crux::LoweringOptions options;
-  crux::Cgu unit;
-  const auto eligible = [&](const crux::TargetDescription& target, int opt = 0,
+  Agni::LoweringOptions options;
+  Agni::Cgu unit;
+  const auto eligible = [&](const Agni::TargetDescription& target, int opt = 0,
                             bool ir = false, bool lto = false,
                             bool compare = false) {
-    return crux::FastX64Eligible(target, opt, options, unit, ir, lto, compare);
+    return Agni::FastX64Eligible(target, opt, options, unit, ir, lto, compare);
   };
-  const crux::lowering::ErrorTraceScope disabled(false);
+  const Agni::lowering::ErrorTraceScope disabled(false);
   int accepted = 0;
-  for (const auto& target : crux::target_descriptions()) {
+  for (const auto& target : Agni::target_descriptions()) {
     const std::string_view name(target.name);
     const bool supported = name == "windows-x64" || name == "linux-x64";
     Require(eligible(target) == supported, name);
@@ -53,18 +53,18 @@ void CheckEligibility() {
     unit.whole_program = true;
     Require(!eligible(target), "whole program");
     unit.whole_program = false;
-    options.debug = crux::LoweringOptions::Debug::Lines;
+    options.debug = Agni::LoweringOptions::Debug::Lines;
     Require(eligible(target), "line tables");
-    options.debug = crux::LoweringOptions::Debug::Full;
+    options.debug = Agni::LoweringOptions::Debug::Full;
     Require(!eligible(target), "full debug info");
-    options.debug = crux::LoweringOptions::Debug::None;
-    for (auto flag : {&crux::LoweringOptions::address_sanitizer,
-                      &crux::LoweringOptions::thread_sanitizer,
-                      &crux::LoweringOptions::dll_export,
-                      &crux::LoweringOptions::type_fault,
-                      &crux::LoweringOptions::width_fault,
-                      &crux::LoweringOptions::verify_fault,
-                      &crux::LoweringOptions::fatal_fault}) {
+    options.debug = Agni::LoweringOptions::Debug::None;
+    for (auto flag : {&Agni::LoweringOptions::address_sanitizer,
+                      &Agni::LoweringOptions::thread_sanitizer,
+                      &Agni::LoweringOptions::dll_export,
+                      &Agni::LoweringOptions::type_fault,
+                      &Agni::LoweringOptions::width_fault,
+                      &Agni::LoweringOptions::verify_fault,
+                      &Agni::LoweringOptions::fatal_fault}) {
       options.*flag = true;
       Require(!eligible(target), "sanitizer, DLL export or injected fault");
       options.*flag = false;
@@ -75,16 +75,16 @@ void CheckEligibility() {
     options.abi_symbol = "abi";
     Require(!eligible(target), "ABI symbol");
     options.abi_symbol.clear();
-    const crux::lowering::ErrorTraceScope enabled(true);
+    const Agni::lowering::ErrorTraceScope enabled(true);
     Require(!eligible(target), "error traces");
   }
   Require(accepted == 2, "expected both supported x64 targets");
 }
 
 void CheckCallingConventions() {
-  namespace x64 = crux::x64;
-  crux::lowering::IrTypes types;
-  crux::lowering::Callee call;
+  namespace x64 = Agni::x64;
+  Agni::lowering::IrTypes types;
+  Agni::lowering::Callee call;
   call.result = types.integer(128);
   const auto result_res = x64::PlanReturnAbi(types, call);
   Require(result_res.has_value(), result_res ? "" : result_res.error());
@@ -128,13 +128,13 @@ void CheckCallingConventions() {
 }
 
 void CheckUnsupportedSignatures() {
-  crux::lowering::IrTypes types;
-  const auto rejected = [&](crux::lowering::IrType type,
+  Agni::lowering::IrTypes types;
+  const auto rejected = [&](Agni::lowering::IrType type,
                             std::string_view reason) {
-    crux::lowering::Callee call;
+    Agni::lowering::Callee call;
     call.result = types.i32();
     call.params = {type};
-    const auto res = crux::x64::PlanReturnAbi(types, call);
+    const auto res = Agni::x64::PlanReturnAbi(types, call);
     Require(!res.has_value(),
             "missing x64 rejection for " + std::string(reason));
     Require(res.error() == reason, res.error());
@@ -147,7 +147,7 @@ void CheckUnsupportedSignatures() {
 }
 
 void CheckAssembler() {
-  namespace x64 = crux::x64;
+  namespace x64 = Agni::x64;
   x64::X64Asm assembler;
   const auto entry = assembler.NewLabel();
   const auto done = assembler.NewLabel();
@@ -170,7 +170,7 @@ void CheckAssembler() {
 }
 
 void CheckDuplicateSymbol() {
-  namespace x64 = crux::x64;
+  namespace x64 = Agni::x64;
   x64::ObjBuilder object;
   const auto text = object.AddSection(".text", x64::ObjSectionKind::kText, 16);
   const auto first =
@@ -185,7 +185,7 @@ void CheckDuplicateSymbol() {
 
 void CheckBytes(std::string_view fixture, const std::string& bytes,
                 std::string_view expected) {
-  const auto actual = crux::HashHex(bytes);
+  const auto actual = Agni::HashHex(bytes);
   if (actual != expected) {
     Require(false, std::string(fixture) + " bytes changed, got " + actual);
   }
@@ -195,7 +195,7 @@ void CheckBytes(std::string_view fixture, const std::string& bytes,
 // Both host systems emit both formats. The hash suite separately decodes
 // section tables, visibility, symbols, relocation addends and group records.
 void CheckObjects() {
-  const auto objects = crux::x64::FastX64SelftestObjects();
+  const auto objects = Agni::x64::FastX64SelftestObjects();
   Require(objects.phi_swap_staged, "parallel PHI swap");
   CheckBytes(
       "coff_bytes", objects.coff_bytes,

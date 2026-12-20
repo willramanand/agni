@@ -5,7 +5,7 @@
 #include <optional>
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Type;
@@ -19,6 +19,6 @@ std::optional<std::string> ReflectDescriptor(const Program& program,
 uint32_t ReflectKind(const Program& program, const Type& type);
 std::string ReflectTypeName(const Type& type);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_IR_REFLECTION_H_

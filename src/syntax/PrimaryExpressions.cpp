@@ -16,7 +16,7 @@
 #include "syntax/parser_internal.h"
 #include "syntax/token.h"
 
-namespace crux::syntax_internal {
+namespace Agni::syntax_internal {
 
 E Parser::ParseExpression(int lowest, bool named_initializer,
                           bool statement_match) {
@@ -707,4 +707,4 @@ E Parser::ParseExpression(int lowest, bool named_initializer,
   return left;
 }
 
-}  // namespace crux::syntax_internal
+}  // namespace Agni::syntax_internal

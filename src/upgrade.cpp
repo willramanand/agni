@@ -40,7 +40,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::project {
+namespace Agni::project {
 namespace fs = std::filesystem;
 namespace {
 
@@ -849,7 +849,7 @@ std::expected<void, Error> check_payload(const fs::path& payload, const fs::path
     // actual linker rules, always from this payload, even with a development stage set.
     const auto vendor = payload / "lib/agni/vendor";
     const auto inputs =
-        crux::VendorLinkInputs({"argon2", "aws-lc", "blake3", "c-ares", "llhttp", "lz4",
+        Agni::VendorLinkInputs({"argon2", "aws-lc", "blake3", "c-ares", "llhttp", "lz4",
                                   "nghttp2", "ngtcp2", "sqlite", "zlib-ng", "zstd"},
                                  vendor);
     if (!inputs.error.empty()) {
@@ -937,7 +937,7 @@ std::expected<void, Error> install_payload(const fs::path& payload, const fs::pa
 #else
     constexpr auto suffix = "";
 #endif
-    const fs::path tool = std::string(crux::tool_name) + suffix;
+    const fs::path tool = std::string(Agni::tool_name) + suffix;
     const auto executable = fs::path("bin") / tool;
     if (const auto ok = check_payload(payload, tool); !ok) {
         return ok;
@@ -1125,7 +1125,7 @@ std::expected<UpgradeResult, Error> run_upgrade(const UpgradeOptions& options) {
 
     std::string raw_api_url = options.api_url;
     if (raw_api_url.empty()) {
-        if (const auto env_api = crux::TryAgniEnv("UPGRADE_API_URL");
+        if (const auto env_api = Agni::TryAgniEnv("UPGRADE_API_URL");
             env_api && *env_api && !(*env_api)->empty()) {
             raw_api_url = **env_api;
         } else {
@@ -1154,7 +1154,7 @@ std::expected<UpgradeResult, Error> run_upgrade(const UpgradeOptions& options) {
         }
     }
 
-    const auto self_exe_res = crux::TryExecutablePath();
+    const auto self_exe_res = Agni::TryExecutablePath();
     if (!self_exe_res) {
         return make_error("PKG0002", self_exe_res.error());
     }
@@ -1358,7 +1358,7 @@ std::expected<UpgradeResult, Error> run_upgrade(const UpgradeOptions& options) {
     if (!archive_bytes) {
         return std::unexpected(archive_bytes.error());
     }
-    const std::string got_sha256 = crux::sha256_hex(*archive_bytes);
+    const std::string got_sha256 = Agni::sha256_hex(*archive_bytes);
     if (got_sha256 != *want_sha256) {
         return make_error("PKG0007", "SHA-256 checksum mismatch for '" + expected_asset +
                                          "': expected " + *want_sha256 + ", got " + got_sha256);
@@ -1384,4 +1384,4 @@ std::expected<UpgradeResult, Error> run_upgrade(const UpgradeOptions& options) {
     return result;
 }
 
-} // namespace crux::project
+} // namespace Agni::project

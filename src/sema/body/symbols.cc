@@ -24,7 +24,7 @@
 #include "source/span.h"
 #include "syntax/path_spans.h"
 
-namespace crux {
+namespace Agni {
 
 // Local symbol ids are per module (one Checker per unit) and stored as int:
 // checked, so a module can never wrap them (a module of at most
@@ -162,4 +162,4 @@ const SymbolReference* BodySymbols::DeclarationFor(int id) const {
   return found == binding_declarations_.end() ? nullptr : &found->second;
 }
 
-}  // namespace crux
+}  // namespace Agni

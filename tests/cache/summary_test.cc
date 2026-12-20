@@ -18,13 +18,13 @@
 
 namespace {
 bool CheckEffectCommit() {
-  crux::BodySummaries summaries;
+  Agni::BodySummaries summaries;
   summaries.recorded.resize(1);
   summaries.recorded_keys.resize(1);
-  const crux::RecordedEffect first{
-      crux::SummaryEffect::kGenericCall, "fn", "", {"ab", "c"}};
-  const crux::RecordedEffect other{
-      crux::SummaryEffect::kGenericCall, "fn", "", {"a", "bc"}};
+  const Agni::RecordedEffect first{
+      Agni::SummaryEffect::kGenericCall, "fn", "", {"ab", "c"}};
+  const Agni::RecordedEffect other{
+      Agni::SummaryEffect::kGenericCall, "fn", "", {"a", "bc"}};
   summaries.pending_effects = {first, first, other};
   if (!summaries.CommitPendingEffects(0) ||
       !summaries.pending_effects.empty() || summaries.recorded[0].size() != 2 ||
@@ -36,7 +36,7 @@ bool CheckEffectCommit() {
     return false;
   }
   auto invalid = first;
-  invalid.kind = crux::SummaryEffect::kDiagnostic;
+  invalid.kind = Agni::SummaryEffect::kDiagnostic;
   summaries.pending_effects.push_back(invalid);
   if (summaries.CommitPendingEffects(0) || !summaries.pending_effects.empty() ||
       summaries.recorded[0].size() != 2) {
@@ -48,10 +48,10 @@ bool CheckEffectCommit() {
 }
 
 bool CheckBorrowReplay() {
-  crux::UnitSummary saved;
-  crux::BodySummaries summaries;
-  crux::Program program;
-  auto& unit = *program.units.emplace_back(std::make_unique<crux::Unit>());
+  Agni::UnitSummary saved;
+  Agni::BodySummaries summaries;
+  Agni::Program program;
+  auto& unit = *program.units.emplace_back(std::make_unique<Agni::Unit>());
   auto& function = unit.module.functions.emplace_back();
   function.link_name = "f";
   function.parameters.resize(2);
@@ -63,13 +63,13 @@ bool CheckBorrowReplay() {
   view.view.active = true;
   program.body_summaries = &summaries;
   summaries.used = {nullptr};
-  crux::ApplySummaryBits(program);
+  Agni::ApplySummaryBits(program);
   if (!function.replaces_parameters.empty() ||
       function.replacement_calls.empty()) {
     return false;
   }
   summaries.used[0] = &saved;
-  crux::ApplySummaryBits(program);
+  Agni::ApplySummaryBits(program);
   if (function.replaces_parameters != record.replaces ||
       function.replacement_spans.size() != 2 ||
       !function.replacement_calls.empty() ||
@@ -78,20 +78,20 @@ bool CheckBorrowReplay() {
   }
   record.replaces.clear();
   view.link_name = function.link_name;
-  crux::ApplySummaryBits(program);
+  Agni::ApplySummaryBits(program);
   return function.inferred_receiver_view.active &&
          function.replaces_parameters.size() == 2 &&
          !function.replaces_parameters[0] && !function.replaces_parameters[1];
 }
 
 bool CheckSourceReuse() {
-  crux::Source source{"m.agni", "abcdefg", {}};
-  crux::BodySummaries summaries;
+  Agni::Source source{"m.agni", "abcdefg", {}};
+  Agni::BodySummaries summaries;
   summaries.context = "project";
   summaries.std_context = "shared";
   auto& local = summaries.loaded.units.emplace_back();
   local.source =
-      crux::SummarySourceKey(summaries.secret, summaries.context, source);
+      Agni::SummarySourceKey(summaries.secret, summaries.context, source);
   local.functions.resize(3);
   local.functions[0].body_start = 5;
   local.functions[0].body_end = 7;
@@ -99,12 +99,12 @@ bool CheckSourceReuse() {
   local.functions[2].body_end = 4;
   auto& shared = summaries.std_loaded.units.emplace_back();
   shared.source =
-      crux::SummarySourceKey(summaries.secret, summaries.std_context, source);
+      Agni::SummarySourceKey(summaries.secret, summaries.std_context, source);
   shared.functions.resize(1);
   shared.functions[0].body_start = 2;
   shared.functions[0].body_end = 3;
   summaries.Index();
-  const crux::BodySkips& loader = summaries;
+  const Agni::BodySkips& loader = summaries;
   const auto spans = loader.SkippedBodies(source);
   if (spans.size() != 2 || spans[0].start != 1 || spans[0].end != 4 ||
       spans[1].start != 5 || spans[1].end != 7)
@@ -123,34 +123,34 @@ bool CheckSourceReuse() {
 }
 
 bool CheckLazyBodies() {
-  crux::Source source{
+  Agni::Source source{
       "unit.agni",
       "module demo; pub fn calc(x: i32): i32 { return x + 2 * 3; }",
       {}};
-  crux::Program program;
-  auto& unit = *program.units.emplace_back(std::make_unique<crux::Unit>());
+  Agni::Program program;
+  auto& unit = *program.units.emplace_back(std::make_unique<Agni::Unit>());
   unit.source = &source;
-  unit.module = crux::ParseDeclOnly(source, crux::Lex(source));
+  unit.module = Agni::ParseDeclOnly(source, Agni::Lex(source));
   auto& fn = unit.module.functions.at(0);
-  crux::BodySummaries summaries;
-  const auto* outer = crux::current_ast_arena;
+  Agni::BodySummaries summaries;
+  const auto* outer = Agni::current_ast_arena;
   fn.summary_skipped = true;
-  if (!summaries.EnterUnit(program, 0, crux::ParseLazyBody)) return false;
+  if (!summaries.EnterUnit(program, 0, Agni::ParseLazyBody)) return false;
   if (!fn.lazy_body.end || summaries.lazy_parsed != 0 ||
-      crux::current_ast_arena != outer)
+      Agni::current_ast_arena != outer)
     return false;
   fn.summary_skipped = false;
   source.text[47] = ')';
-  if (summaries.EnterUnit(program, 0, crux::ParseLazyBody)) return false;
+  if (summaries.EnterUnit(program, 0, Agni::ParseLazyBody)) return false;
   if (!fn.lazy_body.end || summaries.lazy_parsed ||
       !source.diagnostics.empty() || !source.warnings.empty() ||
-      crux::current_ast_arena != outer)
+      Agni::current_ast_arena != outer)
     return false;
   source.text[47] = 'x';
-  if (!summaries.EnterUnit(program, 0, crux::ParseLazyBody)) return false;
-  if (!summaries.EnterUnit(program, 0, crux::ParseLazyBody)) return false;
+  if (!summaries.EnterUnit(program, 0, Agni::ParseLazyBody)) return false;
+  if (!summaries.EnterUnit(program, 0, Agni::ParseLazyBody)) return false;
   return !fn.lazy_body.end && summaries.lazy_parsed == 1 &&
-         crux::current_ast_arena == outer;
+         Agni::current_ast_arena == outer;
 }
 }  // namespace
 

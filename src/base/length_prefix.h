@@ -8,7 +8,7 @@
 #include <string_view>
 #include <system_error>
 
-namespace crux {
+namespace Agni {
 
 // Cache wire records and type identities use a decimal byte count.
 inline void AppendLengthPrefixed(std::string& out, std::string_view bytes) {
@@ -45,6 +45,6 @@ inline std::optional<std::string_view> TakeLengthPrefixed(std::string_view& cur,
   return out;
 }
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BASE_LENGTH_PREFIX_H_

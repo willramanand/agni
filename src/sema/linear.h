@@ -3,7 +3,7 @@
 
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Type;
@@ -12,6 +12,6 @@ struct Type;
 // moving it, or with L.finish`).
 std::string LinearConsumeHint(const Program& program, const Type& type);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_LINEAR_H_

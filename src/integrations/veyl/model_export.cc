@@ -34,7 +34,7 @@
 #include "target.hpp"
 #include "toml_include.hpp"
 
-namespace crux::veyl {
+namespace Agni::veyl {
 namespace fs = std::filesystem;
 namespace {
 struct Selection final : ModelSelection {
@@ -533,4 +533,4 @@ const FileExporter kModelExporter{
     "for a standalone model export",
     "Veyl export conflicts with another file: ",
     Open};
-}  // namespace crux::veyl
+}  // namespace Agni::veyl

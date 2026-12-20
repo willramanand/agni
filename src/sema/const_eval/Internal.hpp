@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::const_eval::internal {
+namespace Agni::const_eval::internal {
 
 inline Wide low_of(const Type& t) {
     if (t.name == "bool" || !t.signed_int()) {
@@ -171,4 +171,4 @@ struct Machine {
     Flow statement(const Stmt& st);
 };
 
-} // namespace crux::const_eval::internal
+} // namespace Agni::const_eval::internal

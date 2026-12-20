@@ -1,14 +1,14 @@
 #ifndef AGNI_SRC_SEMA_GPU_LAYOUT_H_
 #define AGNI_SRC_SEMA_GPU_LAYOUT_H_
 
-namespace crux {
+namespace Agni {
 struct Program;
 struct Structure;
 struct Field;
 struct Source;
-}  // namespace crux
+}  // namespace Agni
 
-namespace crux::layout {
+namespace Agni::layout {
 
 // H3.4a (history.md#layout-control "GPU check", rule 6, D-C60):
 // `@layout::gpu("std140" | "std430" | "scalar")` on `record` only checks, never
@@ -29,6 +29,6 @@ void GpuCheck(const Program& program, Source& source, const Structure& record);
 void GpuFieldCheck(const Program& program, Source& source,
                    const Structure& record, const Field& field);
 
-}  // namespace crux::layout
+}  // namespace Agni::layout
 
 #endif  // AGNI_SRC_SEMA_GPU_LAYOUT_H_

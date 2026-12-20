@@ -15,7 +15,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // D1106: a `pub(pkg)` member of `target` named from a unit of another package.
@@ -74,4 +74,4 @@ void RequireVisibleMember(const Program& program, const Unit& from,
   RefusePackageInternal(program, from, target, member, shown, span);
 }
 
-}  // namespace crux
+}  // namespace Agni

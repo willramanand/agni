@@ -12,7 +12,7 @@
 #include "base/digest.h"
 #include "source/input_probe.h"
 
-namespace crux {
+namespace Agni {
 
 // D42 / D64 no-op input manifest, one per build request (source, explicit
 // output, options):
@@ -67,6 +67,6 @@ std::optional<InputManifest> ParseInputManifest(const Digest& secret,
 std::optional<InputManifest> ReadInputManifest(
     const Digest& secret, const std::filesystem::path& file, size_t max_bytes);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_INPUT_MANIFEST_H_

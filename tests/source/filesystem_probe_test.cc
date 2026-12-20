@@ -20,9 +20,9 @@ void Require(bool condition, const char* reason) {
 }
 
 void CheckProbes(const fs::path& root) {
-  using crux::EvaluateProbe;
-  using crux::InputProbe;
-  using crux::ProbePathBytes;
+  using Agni::EvaluateProbe;
+  using Agni::InputProbe;
+  using Agni::ProbePathBytes;
   const auto file = root / "z";
   const auto directory = root / "alpha";
   const auto path = ProbePathBytes(file);
@@ -54,9 +54,9 @@ void CheckProbes(const fs::path& root) {
           "canonical");
   // Independent oracle for the stored directory probe. Sort the two names,
   // append NUL and the entry kind, then prefix each field with its byte count.
-  const auto expected = crux::HashHex(std::string("7:alpha\0d3:z\0f", 14));
+  const auto expected = Agni::HashHex(std::string("7:alpha\0d3:z\0f", 14));
   Require(EvaluateProbe(listing) == expected, "listing bytes");
-  Require(crux::DirectoryListingProbe(file) == "!", "file as directory");
+  Require(Agni::DirectoryListingProbe(file) == "!", "file as directory");
   fs::remove(file);
   fs::remove(directory);
 }

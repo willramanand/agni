@@ -4,7 +4,7 @@
 #include "model/ast.h"
 #include "model/type.h"
 
-namespace crux {
+namespace Agni {
 
 inline bool is_owned_interface_type(const Type& t) {
   return t.form == Type::Owner && t.element &&
@@ -53,6 +53,6 @@ inline void visit_return_move_targets(ExprPtr& e, Fn&& fn) {
   fn(e);
 }
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_RETURN_MOVE_H_

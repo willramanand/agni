@@ -6,7 +6,7 @@
 #include <string>
 #include <utility>
 
-namespace crux {
+namespace Agni {
 
 struct Type;
 // Host integer for constants (D44): operands lie in [-2^127, 2^128 - 1] (i128
@@ -133,6 +133,6 @@ double integer_to_floating(Wide value, const Type& type);
 bool floating_in_integer_range(double value, const Type& integer_type);
 std::string floating_bits(double value);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_WIDE_CONSTANT_H_

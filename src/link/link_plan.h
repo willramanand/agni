@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 // The configured native link (config.hpp, scripts/link_command.cmake): the
 // captured driver arguments with the placeholder input replaced by `objects`
@@ -46,6 +46,6 @@ ArchiveCommand(const std::vector<std::string>& members,
                const std::filesystem::path& output,
                const std::filesystem::path& response_file);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_LINK_LINK_PLAN_H_

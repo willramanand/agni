@@ -25,7 +25,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::lsp {
+namespace Agni::lsp {
 namespace {
 
 constexpr std::array<std::string_view, 20> kBodyKeywords = {
@@ -424,7 +424,7 @@ class Collector {
       }
     }
     if (!static_only &&
-        program_.is_lang_item(crux::LangItem::Atomic, &structure)) {
+        program_.is_lang_item(Agni::LangItem::Atomic, &structure)) {
       AtomicMembers(structure.instance_args.size() == 1
                         ? &structure.instance_args[0]
                         : nullptr);
@@ -438,8 +438,8 @@ class Collector {
     const bool pointer = value && (value->pointer() || value->null_niche());
     const bool flag =
         value && value->form == Type::Named && value->name.str() == "bool";
-    for (const auto& op : crux::atomic_methods) {
-      if (!crux::atomic_method_allowed(op, pointer, flag)) {
+    for (const auto& op : Agni::atomic_methods) {
+      if (!Agni::atomic_method_allowed(op, pointer, flag)) {
         continue;
       }
       const std::string_view orders =
@@ -583,4 +583,4 @@ std::vector<Candidate> CollectCandidates(const Program& program,
   return collect.Take();
 }
 
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

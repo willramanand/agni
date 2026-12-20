@@ -10,7 +10,7 @@
 
 #include "ir/text_sink.h"
 
-namespace crux::lowering {
+namespace Agni::lowering {
 namespace {
 void require(bool condition, const std::string& message) {
   if (!condition) {
@@ -844,15 +844,15 @@ void attributes_and_branch_weights() {
           "branch_weights metadata:\n" + full);
 }
 }  // namespace
-}  // namespace crux::lowering
+}  // namespace Agni::lowering
 
 int main() {
-  crux::lowering::types();
-  crux::lowering::goldens();
-  crux::lowering::mismatches();
-  crux::lowering::arguments();
-  crux::lowering::cgu_linkage();
-  crux::lowering::attributes_and_branch_weights();
+  Agni::lowering::types();
+  Agni::lowering::goldens();
+  Agni::lowering::mismatches();
+  Agni::lowering::arguments();
+  Agni::lowering::cgu_linkage();
+  Agni::lowering::attributes_and_branch_weights();
   std::puts("ir-builder: ok");
   return 0;
 }

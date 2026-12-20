@@ -16,7 +16,7 @@
 #include "native_tools.hpp"
 #include "platform/environment.h"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 namespace link_internal {
@@ -224,4 +224,4 @@ std::vector<std::string> ThinLtoCacheArguments(std::string_view os,
 
 fs::path AsanRuntimeDll() { return native_tools::runtime_file(CRUX_ASAN_DLL); }
 
-}  // namespace crux
+}  // namespace Agni

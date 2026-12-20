@@ -9,7 +9,7 @@
 #include "cache/snapshot/snapshot_store.h"
 #include "source/export_route.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 namespace {
 
@@ -61,4 +61,4 @@ Digest ComputeManifestDigest(const std::vector<StdSnapshotUnitIndex>& units,
   return h.GetDigest();
 }
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal

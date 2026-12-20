@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 struct Function;
 
@@ -18,6 +18,6 @@ using NestedClosureLookup = std::function<const Function*(const std::string&)>;
 void ScanClosure(Function& function, std::vector<std::string>& rebound,
                  const NestedClosureLookup& nested);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_CLOSURE_SCAN_H_

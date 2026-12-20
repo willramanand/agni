@@ -2,7 +2,7 @@
 
 #include "sema/passes/declaration_recovery.h"
 
-namespace crux
+namespace Agni
 {
 
 class PhaseUnits;
@@ -12,4 +12,4 @@ void ResolveTemplateBounds(Program& program, const PhaseUnits& units, Declaratio
 [[nodiscard]]
 auto ResolveModuleAliases(Program& program, Unit& unit) -> SemaBailKind;
 
-} // namespace crux
+} // namespace Agni

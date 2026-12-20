@@ -18,7 +18,7 @@
 #include "platform/input_limits.h"
 #include "source/input_probe.h"
 
-namespace crux {
+namespace Agni {
 
 namespace fs = std::filesystem;
 
@@ -232,4 +232,4 @@ std::optional<InputManifest> ReadInputManifest(const Digest& secret,
   return ParseInputManifest(secret, read.text, max_bytes);
 }
 
-}  // namespace crux
+}  // namespace Agni

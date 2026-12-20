@@ -6,7 +6,7 @@
 
 #include "borrow/place_index.h"
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 using borrow_place::Root;
 using borrow_place::RootHash;
@@ -110,6 +110,6 @@ inline bool summary(const Projection& path) {
   return path.size() >= 2 && path[path.size() - 2] == every_result;
 }
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal
 
 #endif  // AGNI_SRC_BORROW_PLACES_H_

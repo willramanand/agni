@@ -10,7 +10,7 @@
 #include "platform/environment.h"
 #include "platform/files.h"
 
-namespace crux {
+namespace Agni {
 
 bool native_tools::development() {
   static const bool located = [] {
@@ -84,4 +84,4 @@ std::string shipped_std_text(std::string_view relative) {
   return read.status == BoundedRead::kOk ? read.text : std::string{};
 }
 
-}  // namespace crux
+}  // namespace Agni

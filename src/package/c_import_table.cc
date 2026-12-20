@@ -18,7 +18,7 @@
 #include "syntax/identifier.h"
 #include "toml_include.hpp"
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 namespace fs = std::filesystem;
 namespace {
 
@@ -38,9 +38,9 @@ std::string CImportFolded(std::string_view text) {
 }
 
 }  // namespace
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 bool CImportIdentifier(std::string_view text) {
   if (text.empty() || text.size() > 255 || ReservedWord(text) ||
@@ -77,9 +77,9 @@ std::vector<std::string> CImportSegments(std::string_view path) {
   }
 }
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 namespace {
 
 std::expected<fs::path, Error> CImportPath(const fs::path& root,
@@ -117,9 +117,9 @@ std::expected<fs::path, Error> CImportRoot(const fs::path& root,
 }
 
 }  // namespace
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 std::expected<std::map<std::string, CImport>, Error> CImports(
     const toml::node& node, const fs::path& root) {
@@ -324,4 +324,4 @@ std::expected<std::map<std::string, CImport>, Error> CImports(
   return result;
 }
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal

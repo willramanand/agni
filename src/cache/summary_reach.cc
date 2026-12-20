@@ -23,7 +23,7 @@
 #include "partition/reachability.h"
 #include "platform/files.h"
 
-namespace crux {
+namespace Agni {
 
 using cache_internal::DigestBytes;
 
@@ -294,4 +294,4 @@ std::string FormatSummaryReach(const Digest& secret, const Program& program,
          '\n' + body;
 }
 
-}  // namespace crux
+}  // namespace Agni

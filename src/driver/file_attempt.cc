@@ -18,7 +18,7 @@
 #include "stage_timer.hpp"
 #include "support/stage_timer.h"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 namespace {
 // Only the current attempt contributes to its stage map, including any
@@ -141,4 +141,4 @@ int RunFileAttempt(int argc, char** argv, const FileExporter& exporter,
     }
     return *result;
 }
-}  // namespace crux
+}  // namespace Agni

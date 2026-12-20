@@ -9,7 +9,7 @@
 #include "model/body_summary.h"
 #include "model/summary_stale.h"
 
-namespace crux {
+namespace Agni {
 
 // Returns SummaryStale if either file is missing or invalid.
 [[nodiscard]] std::expected<SummaryFile, SummaryStale> ReadSummariesChecked(
@@ -19,6 +19,6 @@ std::optional<SummaryFile> ReadSummaries(
     const Digest& secret, const std::filesystem::path& file,
     const std::filesystem::path& size_file);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_SUMMARY_FILES_H_

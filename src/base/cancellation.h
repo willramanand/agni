@@ -4,7 +4,7 @@
 #include <atomic>
 #include <functional>
 
-namespace crux {
+namespace Agni {
 
 // Cooperative cancellation of one editor analysis (D212). A
 // CancellationScope binds a flag to the calling thread;
@@ -37,6 +37,6 @@ class PollObserver {
 };
 bool CancellationBound();
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BASE_CANCELLATION_H_

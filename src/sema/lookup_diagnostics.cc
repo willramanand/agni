@@ -22,7 +22,7 @@
 #include "source/span.h"
 #include "syntax/path_spans.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // AX (D-C250): a type name other languages use -> a note naming the Agni
@@ -175,4 +175,4 @@ void FailLookup(Program& program, Unit& unit, const std::string& name,
   RecordThreadStop(source, std::move(diagnostic));
 }
 
-}  // namespace crux
+}  // namespace Agni

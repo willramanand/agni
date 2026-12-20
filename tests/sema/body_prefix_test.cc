@@ -9,7 +9,7 @@
 #include "model/program.h"
 #include "model/unit.h"
 #include "sema/check_program.h"
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 // Force enough independent plain functions for the parallel configuration.
@@ -54,10 +54,10 @@ void TestPrefix() {
       "y=(P<i32>{field:x},x);return y.0.field;}");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestPrefix();
+    Agni::TestPrefix();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

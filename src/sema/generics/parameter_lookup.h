@@ -8,7 +8,7 @@
 
 #include "model/generic_param.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Type;
@@ -49,6 +49,6 @@ inline const GenericParam* FindTemplateParam(
   return nullptr;
 }
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_GENERICS_PARAMETER_LOOKUP_H_

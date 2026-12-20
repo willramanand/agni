@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::project {
+namespace Agni::project {
 namespace fs = std::filesystem;
 namespace {
 
@@ -408,4 +408,4 @@ std::optional<GitLocation> git_location(const fs::path& path) {
     }
 }
 
-} // namespace crux::project
+} // namespace Agni::project

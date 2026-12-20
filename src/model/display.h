@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 struct Function;
 struct Interface;
@@ -24,6 +24,6 @@ std::string bound_arguments_text(const Interface& interface,
                                  const std::vector<Type>& written,
                                  const Type& self);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_DISPLAY_H_

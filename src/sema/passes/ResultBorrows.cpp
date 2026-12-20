@@ -20,7 +20,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux
+namespace Agni
 {
 
 auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& f,
@@ -305,4 +305,4 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
     return SemaBailKind::kNone;
 }
 
-} // namespace crux
+} // namespace Agni

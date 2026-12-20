@@ -34,7 +34,7 @@
 #include "support/fingerprint.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 std::expected<void, std::string> LinkPublication::PublishIr() const {
   std::error_code ignored;
@@ -333,4 +333,4 @@ std::expected<Digest, std::string> LinkPublication::Publish(
 
   return *linked;
 }
-}  // namespace crux
+}  // namespace Agni

@@ -8,7 +8,7 @@
 #include "sema/types/resolve.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 // Resolves a type written inside a body: array lengths must not name local
 // bindings. The outermost scope holds the module's constants, which lengths may
@@ -30,4 +30,4 @@ Type ResolveLocalType(Program& program, Unit& unit, const BindingScopes& scopes,
   return ResolveType(program, unit, type, span, &locals);
 }
 
-}  // namespace crux
+}  // namespace Agni

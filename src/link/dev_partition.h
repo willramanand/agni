@@ -7,7 +7,7 @@
 
 #include "link/coff_inspection.h"
 
-namespace crux {
+namespace Agni {
 
 constexpr std::size_t kDevDepsMaxExports = 60000;
 // Returns whether a COFF defined code symbol is safe to export via a Windows
@@ -35,6 +35,6 @@ namespace link_internal {
 bool IsMsvcPrivateComdatSymbol(std::string_view name);
 }  // namespace link_internal
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_LINK_DEV_PARTITION_H_

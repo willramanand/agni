@@ -30,7 +30,7 @@
 #include "sema/types/resolve.h"
 #include "source/source_file.h"
 
-namespace crux
+namespace Agni
 {
 
 void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery& recovery,
@@ -265,4 +265,4 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
     }
 }
 
-} // namespace crux
+} // namespace Agni

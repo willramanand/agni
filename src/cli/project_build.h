@@ -15,16 +15,16 @@
 #include "package/package_graph.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 struct TargetDescription;
 }
 
-namespace crux::project {
+namespace Agni::project {
 struct ProjectArtifacts;
 struct CSourceBuildResult;
-}  // namespace crux::project
+}  // namespace Agni::project
 
-namespace crux::cli {
+namespace Agni::cli {
 struct CompileResult;
 struct CompilerTransport;
 struct ProjectOptions;
@@ -81,6 +81,6 @@ struct ProjectBuild {
       ProjectReport& report, const project::FeatureSets& features,
       std::filesystem::path destination, CompileKind kind) const;
 };
-}  // namespace crux::cli
+}  // namespace Agni::cli
 
 #endif  // AGNI_SRC_CLI_PROJECT_BUILD_H_

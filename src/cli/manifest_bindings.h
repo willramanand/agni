@@ -8,15 +8,15 @@
 
 #include "package/error.h"
 
-namespace crux {
+namespace Agni {
 struct TargetDescription;
 namespace project {
 struct CImport;
 struct Package;
 }  // namespace project
-}  // namespace crux
+}  // namespace Agni
 
-namespace crux::cli {
+namespace Agni::cli {
 // Project bindings report progress on stderr so stdout remains available
 // for the requested project report.
 int RunProjectBinding(std::span<std::string> arguments);
@@ -30,6 +30,6 @@ struct ManifestBindings {
       bool locked, bool vendor, std::span<const project::CImport> extra) const;
   [[nodiscard]] std::expected<void, project::Error> CheckLock() const;
 };
-}  // namespace crux::cli
+}  // namespace Agni::cli
 
 #endif  // AGNI_SRC_CLI_MANIFEST_BINDINGS_H_

@@ -7,7 +7,7 @@
 
 #include "model/arena.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Unit;
@@ -55,6 +55,6 @@ class ScopedUnitVisit {
   AstArenaScope arena_scope_;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_PASSES_UNITS_H_

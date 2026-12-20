@@ -35,7 +35,7 @@
 #include "sema/substitution.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 size_t TypeDepth(const Type& t) {
@@ -292,4 +292,4 @@ void Instantiator::QueueCallee(const std::shared_ptr<const InstanceCall>& call,
   callee_units_[current_].insert(unit_of_.at(call->generic));
 }
 
-}  // namespace crux
+}  // namespace Agni

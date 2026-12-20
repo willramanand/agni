@@ -21,7 +21,7 @@
 #include "syntax/token.h"
 #include "syntax/trivia.h"
 
-namespace crux {
+namespace Agni {
 
 using syntax_internal::Parser;
 using syntax_internal::TryLexRange;
@@ -121,4 +121,4 @@ bool ParseLazyBody(Source& source, Function& f) {
   return true;
 }
 
-}  // namespace crux
+}  // namespace Agni

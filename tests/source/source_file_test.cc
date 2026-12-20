@@ -12,7 +12,7 @@
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/recovery.h"
 
-static_assert(std::is_aggregate_v<crux::Source>);
+static_assert(std::is_aggregate_v<Agni::Source>);
 
 bool CheckDiagnosticRecords();
 
@@ -22,7 +22,7 @@ using Position = std::pair<std::size_t, std::size_t>;
 
 bool CheckLocations() {
   // Three scalars in seven bytes, then CRLF and a final newline.
-  crux::Source source{"unit.agni", "a\xc3\xa9\xf0\x9f\xa7\xad\r\nx\n", {}};
+  Agni::Source source{"unit.agni", "a\xc3\xa9\xf0\x9f\xa7\xad\r\nx\n", {}};
   const auto correct = [&] {
     const auto at = source.locate({3, 7});
     return at.file == source.path && at.bytes.start == 3 && at.bytes.end == 7 &&
@@ -55,7 +55,7 @@ bool CheckLocations() {
 }
 
 bool CheckInvalidUtf8() {
-  crux::Source source{"bad.agni", "x\n\xff", {}};
+  Agni::Source source{"bad.agni", "x\n\xff", {}};
   if (source.try_validate() || source.diagnostics.size() != 1) {
     return false;
   }
@@ -65,23 +65,23 @@ bool CheckInvalidUtf8() {
          error.location->start == Position{2, 1};
 }
 
-void RecordFailure(crux::Source& source, const char* code,
+void RecordFailure(Agni::Source& source, const char* code,
                    const char* message) {
   source.record_error(code, message, {0, 1});
-  crux::ClearThreadBail();
+  Agni::ClearThreadBail();
 }
 
 bool CheckReporting() {
-  crux::Source root{"entry.agni", "x\n", {}};
-  crux::Source unit{"unit.agni", "y\n", {}};
-  const auto first_sequence = crux::last_failure().count;
+  Agni::Source root{"entry.agni", "x\n", {}};
+  Agni::Source unit{"unit.agni", "y\n", {}};
+  const auto first_sequence = Agni::last_failure().count;
   RecordFailure(unit, "E0001", "first");
   RecordFailure(root, "E0002", "second");
-  if (crux::last_failure().source != &root ||
-      crux::last_failure().count != first_sequence + 2) {
+  if (Agni::last_failure().source != &root ||
+      Agni::last_failure().count != first_sequence + 2) {
     return false;
   }
-  crux::merge_diagnostics(root, 0, {{&unit, 0}});
+  Agni::merge_diagnostics(root, 0, {{&unit, 0}});
   root.warnings.push_back({"W0001", "third", {0, 1}, root.locate({0, 1})});
 
   std::ostringstream out, err;
@@ -93,12 +93,12 @@ bool CheckReporting() {
     return false;
   }
   for (const auto version :
-       {crux::DiagnosticVersion::v11, crux::DiagnosticVersion::v12}) {
+       {Agni::DiagnosticVersion::v11, Agni::DiagnosticVersion::v12}) {
     std::ostringstream json, errors;
     root.report(true, {{"types", "failed"}}, "check", "target", json, errors,
                 false, version);
     const auto text = json.str();
-    const auto schema = version == crux::DiagnosticVersion::v11
+    const auto schema = version == Agni::DiagnosticVersion::v11
                             ? R"({"schema_version":"1.1",)"
                             : R"({"schema_version":"1.2",)";
     const auto first =

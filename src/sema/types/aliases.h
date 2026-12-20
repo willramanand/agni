@@ -4,7 +4,7 @@
 #include <optional>
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 struct Module;
 struct Program;
@@ -40,6 +40,6 @@ bool SpellsNativeBool(Program& program, Unit& unit, const Type& written);
 // Value arguments have no canonical spelling and require an exact match.
 std::optional<std::string> SpellingKey(Program& program, Unit& unit,
                                        const Type& type);
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_TYPES_ALIASES_H_

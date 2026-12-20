@@ -14,7 +14,7 @@
 #include "backend/x64/sink.h"
 #include "ir/builder.h"
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 using lowering::BinOp;
 using lowering::Callee;
@@ -262,4 +262,4 @@ FastObjTestResult FastX64SelftestObjects() {
                            build_large_sections(false)};
 }
 
-}  // namespace crux::x64
+}  // namespace Agni::x64

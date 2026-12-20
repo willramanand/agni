@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 namespace {
 static E synthesize_caller(Span span, const Type& caller_type, const Function* current_function) {
@@ -40,7 +40,7 @@ void Checker::invalidate_hint_tree(const Expr& e) const {
     }
 }
 E Checker::make_expr() const {
-    auto out = crux::make_expr();
+    auto out = Agni::make_expr();
     // Evict any stale cache entry from a previously freed Expr at this same address.
     invalidate_hint(out.get());
     return out;
@@ -847,4 +847,4 @@ Wide Checker::fold(const std::string& op, Wide a, Wide b, Type t, Span span) {
     return v;
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -39,7 +39,7 @@
 #include <unistd.h>
 #endif
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 namespace {
@@ -612,4 +612,4 @@ int daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& 
 #endif
 }
 
-} // namespace crux
+} // namespace Agni

@@ -14,7 +14,7 @@
 #include "partition/verdict_dependencies.h"
 #include "partition/verdict_inputs.h"
 
-namespace crux {
+namespace Agni {
 
 InstanceVerdicts EvaluateInstanceVerdicts(
     const Program& program, const Instantiator& inst, const Partition& result,
@@ -105,4 +105,4 @@ InstanceVerdicts EvaluateInstanceVerdicts(
   return decision;
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -34,7 +34,7 @@
 #include "source/source_file.h"
 #include "work_counts.hpp"
 
-namespace crux {
+namespace Agni {
 
 Partition PlanPartition(Program& program, int opt_level) {
   return PlanPartition(program, opt_level, ReachabilityOptions{});
@@ -239,4 +239,4 @@ std::expected<Partition, ReachabilityError> TryPlanPartition(
   return result;
 }
 
-}  // namespace crux
+}  // namespace Agni

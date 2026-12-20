@@ -17,7 +17,7 @@
 #include "model/program.h"
 #include "model/type.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 inline bool IsPkgExportedName(const Module& m, bool public_symbol,
                               std::string_view name) {
@@ -72,6 +72,6 @@ struct PkgReachState {
   void MarkEnum(const Enumeration* e, const Module* m = nullptr);
 };
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal
 
 #endif  // AGNI_SRC_CACHE_SNAPSHOT_PACKAGE_SURFACE_INTERNAL_HPP_

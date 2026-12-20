@@ -7,7 +7,7 @@
 
 #include "backend/ir_failure.h"
 
-namespace crux {
+namespace Agni {
 struct Program;
 struct Partition;
 struct LoweringOptions;
@@ -33,5 +33,5 @@ class IrFaultPlan final {
  private:
   const IrFault fault_;
 };
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_IR_FAULT_PLAN_H_

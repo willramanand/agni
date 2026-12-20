@@ -29,7 +29,7 @@
 #include "syntax/lexer.h"
 #include "syntax/token.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 
 // Match the workspace's LSP SymbolKind to the lookup the checker attempted.
 // A bare binding can be a function value as well as a constant.
@@ -621,4 +621,4 @@ std::vector<std::pair<Span, std::string>> UnsafeWrapEdits(
   return edits;
 }
 
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

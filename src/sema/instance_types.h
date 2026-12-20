@@ -8,7 +8,7 @@
 
 #include "model/type.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Structure;
@@ -33,6 +33,6 @@ std::string byte_cast_instance_error(const Program& program,
                                      const std::string& name, const Type& from,
                                      const Type& to);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_INSTANCE_TYPES_H_

@@ -17,7 +17,7 @@
 
 #include "doc/source_texts.h"
 
-namespace crux::doc {
+namespace Agni::doc {
 
 struct SitePage {
   std::string path;  // relative to the site root, `/`-separated
@@ -43,6 +43,6 @@ std::string DedupeHeadingIds(std::string html,
 // Module id `a::b` -> page stem `a.b` (D323).
 std::string ModuleStem(std::string_view module_id);
 
-}  // namespace crux::doc
+}  // namespace Agni::doc
 
 #endif  // AGNI_SRC_DOC_HTML_H_

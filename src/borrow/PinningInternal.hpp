@@ -22,7 +22,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux::pinning::detail {
+namespace Agni::pinning::detail {
 
 bool has_task_fixed_ann(const std::vector<BuiltinAnnotation>& annotations);
 
@@ -182,6 +182,6 @@ class FunctionPinChecker {
                  bool emit_diags);
 };
 
-}  // namespace crux::pinning::detail
+}  // namespace Agni::pinning::detail
 
 #endif  // AGNI_SRC_BORROW_PINNING_INTERNAL_H_

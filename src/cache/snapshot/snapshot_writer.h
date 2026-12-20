@@ -12,7 +12,7 @@
 #include "cache/snapshot/snapshot_store.h"
 #include "model/program.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 std::optional<std::string> SerializeSnapshotImpl(
     const Digest& secret, const Digest& context_digest, const Program& program,
@@ -20,6 +20,6 @@ std::optional<std::string> SerializeSnapshotImpl(
     const std::vector<size_t>& owned_unit_indices,
     const StdSnapshot* existing_to_merge, bool is_pkg_mode);
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal
 
 #endif  // AGNI_SRC_CACHE_SNAPSHOT_SNAPSHOT_WRITER_H_

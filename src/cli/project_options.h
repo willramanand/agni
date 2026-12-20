@@ -11,7 +11,7 @@
 #include "diagnostics/diagnostic.h"
 #include "package/error.h"
 
-namespace crux::cli {
+namespace Agni::cli {
 struct ProjectRequest;
 
 // Retained if an invalid flag interrupts parsing. Diagnostics must reflect the
@@ -131,6 +131,6 @@ struct ProjectOptions {
   ProjectUpgradeOptions upgrade;
 };
 
-}  // namespace crux::cli
+}  // namespace Agni::cli
 
 #endif  // AGNI_SRC_CLI_PROJECT_OPTIONS_H_

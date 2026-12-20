@@ -7,7 +7,7 @@
 #include "base/hash.h"
 #include "cache/snapshot/binary.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 inline bool ValidExportToken(std::string_view s) {
   if (s.empty() || s.size() > 4096) {
@@ -74,6 +74,6 @@ bool ReadSourceStamp(BinReader& r, auto& file) {
   return !r.failed_;
 }
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal
 
 #endif  // AGNI_SRC_CACHE_SNAPSHOT_SOURCE_STAMP_H_

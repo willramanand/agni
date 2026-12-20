@@ -5,7 +5,7 @@
 
 #include "model/module.h"
 
-namespace crux {
+namespace Agni {
 
 // Compares two parsed Modules field-by-field (including pointed-to `embeds` and
 // `condition_blocks` nodes) and returns true iff they are structurally
@@ -13,6 +13,6 @@ namespace crux {
 bool ParsedModulesEquivalent(const Module& a, const Module& b,
                              std::string* mismatch = nullptr);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_TESTS_CACHE_PARSED_MODULE_EQUIVALENCE_H_

@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_SEMA_TYPES_C_REPRESENTATION_H_
 #define AGNI_SRC_SEMA_TYPES_C_REPRESENTATION_H_
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Structure;
@@ -14,6 +14,6 @@ bool IsCDistinctValue(const Program& program, const Type& type);
 // First nested field kind the target cannot pass by value, or null.
 const char* CRecordHolds(const Program& program, const Type& root, bool simd);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_TYPES_C_REPRESENTATION_H_

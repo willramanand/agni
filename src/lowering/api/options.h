@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 struct LoweringOptions {
   bool trace_resources = false;
@@ -67,6 +67,6 @@ struct LoweringOptions {
   std::string abi_symbol;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_LOWERING_API_OPTIONS_H_

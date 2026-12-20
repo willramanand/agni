@@ -19,7 +19,7 @@
 #include "support/tool_name.h"
 #include "toml_include.hpp"
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 namespace fs = std::filesystem;
 
 std::string NormalizeLf(std::string_view value) {
@@ -199,4 +199,4 @@ std::expected<void, Error> WriteMetadata(const fs::path& path,
   return WriteIfChanged(path, value);
 }
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal

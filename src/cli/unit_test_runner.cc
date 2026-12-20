@@ -30,9 +30,9 @@
 #include "progress.hpp"
 #include "support/count/ParseCount.hpp"
 
-namespace crux::cli {
+namespace Agni::cli {
 namespace {
-namespace cp = crux::project;
+namespace cp = Agni::project;
 namespace fs = std::filesystem;
 
 // The `agni test` progress summary (stderr, progress on only): counts, wall
@@ -71,7 +71,7 @@ void PrintTestSummary(
     line += (i ? ", " : "; slowest: ") + labels[times[i].second] + " " +
             seconds(times[i].first);
   }
-  crux::progress::print_line(line);
+  Agni::progress::print_line(line);
 }
 }  // namespace
 
@@ -107,7 +107,7 @@ std::expected<int, cp::Error> RunUnitTests(ProjectReport& report,
   }
   report.compiler.reset();
   report.unit_ran = true;
-  const auto listing = crux::TryCaptureProcess(
+  const auto listing = Agni::TryCaptureProcess(
       {binary.string(), "--crux-test-list"}, kProgramOutputLimit);
   if (!listing) {
     return std::unexpected(
@@ -200,7 +200,7 @@ std::expected<int, cp::Error> RunUnitTests(ProjectReport& report,
   std::vector<std::string> rendered(all.size());
   size_t next_to_print = 0;
   using Clock = std::chrono::steady_clock;
-  const bool live = crux::progress::enabled();
+  const bool live = Agni::progress::enabled();
   std::vector<std::string> labels;
   std::vector<std::optional<Clock::time_point>> began, ended;
   if (live) {
@@ -211,13 +211,13 @@ std::expected<int, cp::Error> RunUnitTests(ProjectReport& report,
     began.resize(all.size());
     ended.resize(all.size());
   }
-  std::optional<crux::progress::Scope> stage;
+  std::optional<Agni::progress::Scope> stage;
   if (live) {
-    stage.emplace(crux::progress::Stage::tests, pending.size());
+    stage.emplace(Agni::progress::Stage::tests, pending.size());
   }
   std::mutex io_mu;
   const auto print_result = [&](const std::string& text) {
-    const crux::progress::Hold hold;
+    const Agni::progress::Hold hold;
     std::cout << text;
     std::cout.flush();
   };
@@ -250,14 +250,14 @@ std::expected<int, cp::Error> RunUnitTests(ProjectReport& report,
     done[index] = true;
     if (live) {
       if (!expected) {
-        crux::progress::add(crux::progress::state.failed);
+        Agni::progress::add(Agni::progress::state.failed);
       }
       if (!ended_in_watch) {
-        crux::progress::advance();
+        Agni::progress::advance();
       }
     }
     if (!report.json && !(report.quiet && expected)) {
-      const auto p = crux::ansi_palette(report.color);
+      const auto p = Agni::ansi_palette(report.color);
       const std::string status_label =
           expected
               ? (std::string(p.green_bold) + "ok" + std::string(p.reset))
@@ -278,11 +278,11 @@ std::expected<int, cp::Error> RunUnitTests(ProjectReport& report,
     std::lock_guard<std::mutex> lock(io_mu);
     done[index] = true;
     if (live) {
-      crux::progress::add(crux::progress::state.skipped);
-      crux::progress::advance();
+      Agni::progress::add(Agni::progress::state.skipped);
+      Agni::progress::advance();
     }
     if (!report.json && !report.quiet) {
-      const auto p = crux::ansi_palette(report.color);
+      const auto p = Agni::ansi_palette(report.color);
       rendered[index] = "test " + test.module + "::" + test.name + " ... " +
                         std::string(p.yellow_bold) + "skipped" +
                         std::string(p.reset) +
@@ -321,9 +321,9 @@ std::expected<int, cp::Error> RunUnitTests(ProjectReport& report,
                 (begin ? began : ended)[*index] = Clock::now();
                 std::lock_guard<std::mutex> lock(io_mu);
                 if (begin) {
-                  crux::progress::working_on(&labels[*index]);
+                  Agni::progress::working_on(&labels[*index]);
                 } else {
-                  crux::progress::advance();
+                  Agni::progress::advance();
                 }
               }
             }
@@ -344,7 +344,7 @@ std::expected<int, cp::Error> RunUnitTests(ProjectReport& report,
         length += index.size() + 3;  // quotes + separator
         run.push_back(std::move(index));
       }
-      auto result = crux::TryCaptureProcess(run, kProgramOutputLimit, false, 0,
+      auto result = Agni::TryCaptureProcess(run, kProgramOutputLimit, false, 0,
                                             nullptr, nullptr, nullptr,
                                             live ? &watch : nullptr, false,
                                             true);
@@ -453,7 +453,7 @@ std::expected<int, cp::Error> RunUnitTests(ProjectReport& report,
   const size_t workers =
       test_workers > 0
           ? std::min(test_workers, std::max<size_t>(1, parallel_pending.size()))
-          : crux::DefaultWorkers(parallel_pending.size());
+          : Agni::DefaultWorkers(parallel_pending.size());
   if (!parallel_pending.empty()) {
     if (workers <= 1) {
       run_slice(parallel_pending, 0, parallel_pending.size());
@@ -461,7 +461,7 @@ std::expected<int, cp::Error> RunUnitTests(ProjectReport& report,
       const size_t chunk =
           std::clamp<size_t>(parallel_pending.size() / (workers * 4), 1, 32);
       const size_t chunk_count = (parallel_pending.size() + chunk - 1) / chunk;
-      crux::RunPool(workers, chunk_count, [&](size_t chunk_idx) {
+      Agni::RunPool(workers, chunk_count, [&](size_t chunk_idx) {
         const size_t begin = chunk_idx * chunk;
         const size_t end = std::min(begin + chunk, parallel_pending.size());
         run_slice(parallel_pending, begin, end);
@@ -484,13 +484,13 @@ std::expected<int, cp::Error> RunUnitTests(ProjectReport& report,
     skips += test.status == "skipped" ? 1 : 0;
   }
   if (live) {
-    crux::progress::reset_counts(pending.size(), report.unit_tests.size());
+    Agni::progress::reset_counts(pending.size(), report.unit_tests.size());
     stage.reset();  // the plain `progress: tests` line, before the summary
     PrintTestSummary(report.unit_tests.size() - failed - skips, failed, skips,
                      Clock::now() - start, pending, labels, began, ended);
   }
   if (!report.json) {
-    const auto p = crux::ansi_palette(report.color);
+    const auto p = Agni::ansi_palette(report.color);
     const std::string summary_status =
         failed ? (std::string(p.red_bold) + "FAILED" + std::string(p.reset))
                : (std::string(p.green_bold) + "ok" + std::string(p.reset));
@@ -507,4 +507,4 @@ std::expected<int, cp::Error> RunUnitTests(ProjectReport& report,
   }
   return 0;
 }
-}  // namespace crux::cli
+}  // namespace Agni::cli

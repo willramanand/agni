@@ -23,7 +23,7 @@
 #include "syntax/token.h"
 #include "target.hpp"
 
-namespace crux::syntax_internal {
+namespace Agni::syntax_internal {
 
 Type Parser::ParseTypeHead(FailsOwner owner) {
   Guard guard(*this);
@@ -1433,4 +1433,4 @@ Parser::ReceiverTail Parser::ParseReceiverTail() {
   return tail;
 }
 
-}  // namespace crux::syntax_internal
+}  // namespace Agni::syntax_internal

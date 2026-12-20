@@ -8,11 +8,11 @@ namespace {
 int run() {
     const std::string text = "// \xf0\x9f\x98\x80\r\ntake(x)";
     const auto at = text.find('x');
-    crux::Diagnostic d{"E0205", "original", {at, at + 1}, std::nullopt};
-    crux::lsp::ReviewedEdits current("case.agni", text);
+    Agni::Diagnostic d{"E0205", "original", {at, at + 1}, std::nullopt};
+    Agni::lsp::ReviewedEdits current("case.agni", text);
     auto& facts = d.facts.emplace("proven", "move.consuming-argument", "pass-by-value");
     auto& fix =
-        facts.reviews.emplace_back("Insert explicit 'move'", "case.agni", crux::sha256_hex(text));
+        facts.reviews.emplace_back("Insert explicit 'move'", "case.agni", Agni::sha256_hex(text));
     if (current.Matches(fix)) {
         return 1;
     }
@@ -24,12 +24,12 @@ int run() {
     if (!current.Matches(fix)) {
         return 3;
     }
-    if (crux::lsp::ReviewedEdits("other.agni", text).Matches(fix) ||
-        crux::lsp::ReviewedEdits("case.agni", "// new text\r\ntake(x)").Matches(fix)) {
+    if (Agni::lsp::ReviewedEdits("other.agni", text).Matches(fix) ||
+        Agni::lsp::ReviewedEdits("case.agni", "// new text\r\ntake(x)").Matches(fix)) {
         return 4;
     }
-    for (const auto range : {crux::Span{4, 4}, crux::Span{0, 4}, crux::Span{8, 8},
-                             crux::Span{at, 0}, crux::Span{at, text.size() + 1}}) {
+    for (const auto range : {Agni::Span{4, 4}, Agni::Span{0, 4}, Agni::Span{8, 8},
+                             Agni::Span{at, 0}, Agni::Span{at, text.size() + 1}}) {
         fix.edits.front().first = range;
         if (current.Matches(fix)) {
             std::fprintf(stderr, "invalid edit accepted: %zu..%zu\n", range.start, range.end);
@@ -40,8 +40,8 @@ int run() {
     if (!current.Matches(fix)) {
         return 6;
     }
-    for (const auto range : {crux::Span{at, at}, crux::Span{at, at + 1}, crux::Span{0, 1},
-                             crux::Span{at + 1, text.size() + 1}}) {
+    for (const auto range : {Agni::Span{at, at}, Agni::Span{at, at + 1}, Agni::Span{0, 1},
+                             Agni::Span{at + 1, text.size() + 1}}) {
         fix.edits.back().first = range;
         if (current.Matches(fix)) {
             return 7;

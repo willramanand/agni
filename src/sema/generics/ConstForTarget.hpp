@@ -13,7 +13,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux
+namespace Agni
 {
 
 // Build the caller path only on a failed field obligation.
@@ -111,4 +111,4 @@ void CheckConstForTarget(Program& program, const ProgramConstForReq& req, const 
     }
 }
 
-} // namespace crux
+} // namespace Agni

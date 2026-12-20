@@ -11,7 +11,7 @@
 #include "sema/body/binding_scopes.h"
 #include "sema/body/function_context.h"
 #include "sema/body/worker_context.h"
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 static_assert(!std::is_copy_constructible_v<ClosureScope>);
@@ -103,9 +103,9 @@ void TestScopeRestoration() {
           "saved control state lost");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
-  crux::TestPooledScopes();
-  crux::TestScopeRestoration();
+  Agni::TestPooledScopes();
+  Agni::TestScopeRestoration();
   return 0;
 }

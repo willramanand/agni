@@ -228,7 +228,7 @@
 #include <vector>
 
 
-namespace crux {
+namespace Agni {
 
 struct ExpectedType {
     const Type* ptr = nullptr;
@@ -1683,7 +1683,7 @@ class Checker : private FunctionContext {
                         return;
                     }
                     AstArenaPauseGuard pause;
-                    auto checked_expr = crux::make_expr(std::move(*ua.init));
+                    auto checked_expr = Agni::make_expr(std::move(*ua.init));
                     invalidate_hint_tree(*checked_expr);
                     const size_t before = s.diagnostics.size();
                     const Unwind restore(*this);
@@ -1804,6 +1804,6 @@ class Checker : private FunctionContext {
         BodyCheckRunStats& total_stats, const PassReport* report, bool executable);
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_CHECKER_INTERNAL_HPP_

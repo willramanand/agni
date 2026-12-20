@@ -5,7 +5,7 @@
 
 #include "noop.hpp"
 
-namespace crux {
+namespace Agni {
 struct FileRequest;
 struct FilePlan;
 struct Source;
@@ -32,6 +32,6 @@ struct BuildIdentity {
                          Source& source);
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DRIVER_BUILD_IDENTITY_H_

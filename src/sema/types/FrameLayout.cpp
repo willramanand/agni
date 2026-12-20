@@ -22,7 +22,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace crux
+namespace Agni
 {
 void MeasureAsyncFrame(Program& program, const Structure& op, Source& source)
 {
@@ -145,4 +145,4 @@ void RemeasureAsyncFrames(Program& program, const std::vector<const Structure*>&
         }
     }
 }
-} // namespace crux
+} // namespace Agni

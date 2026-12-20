@@ -14,7 +14,7 @@
 #include "model/type.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // R4d d3: rewrites each captured `x` in a closure body to `*$env.x` (`x.f` /
@@ -258,4 +258,4 @@ void RewriteClosure(Function& function, Structure& environment,
   ClosureRewriter(function, environment, output, lookup).Rewrite();
 }
 
-}  // namespace crux
+}  // namespace Agni

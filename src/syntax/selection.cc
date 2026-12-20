@@ -21,7 +21,7 @@
 #include "source/span.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 
 bool EvaluateTarget(const TargetPredicate& condition,
                     const BuildConfig& build) {
@@ -427,4 +427,4 @@ bool TrySelectTarget(Source& source, Module& module, const BuildConfig& build,
   return true;
 }
 
-}  // namespace crux
+}  // namespace Agni

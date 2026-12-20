@@ -15,7 +15,7 @@
 #include "model/unit.h"
 #include "model/wide_constant.h"
 #include "model/wide_decimal.h"
-namespace crux {
+namespace Agni {
 namespace {
 using exhaustive::Pat;
 using exhaustive::Row;
@@ -85,12 +85,12 @@ void TestVariants() {
   Require(!space.Missing({{Pat{}}}, columns), "wildcard did not cover");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestScalarBoundaries();
-    crux::TestProduct();
-    crux::TestVariants();
+    Agni::TestScalarBoundaries();
+    Agni::TestProduct();
+    Agni::TestVariants();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

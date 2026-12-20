@@ -29,7 +29,7 @@
 #include "sema/substitution.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 static std::optional<bool> EvalMetaConstBool(const Expr& e) {
@@ -524,4 +524,4 @@ S Instantiator::Clone(const Stmt& s) {
   return c;
 }
 
-}  // namespace crux
+}  // namespace Agni

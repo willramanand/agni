@@ -5,7 +5,7 @@
 
 #include "platform/input_limits.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 std::atomic<size_t> configured_error_limit{default_error_limit};
@@ -55,4 +55,4 @@ std::string source_size_limit_text() {
          " bytes (line and column are 32-bit)";
 }
 
-}  // namespace crux
+}  // namespace Agni

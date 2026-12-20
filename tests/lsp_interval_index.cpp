@@ -8,7 +8,7 @@
 #include <vector>
 
 namespace {
-using crux::lsp::IntervalIndex;
+using Agni::lsp::IntervalIndex;
 void require(bool value, const char* message) {
     if (!value) {
         throw std::runtime_error(message);
@@ -55,9 +55,9 @@ void run() {
     const IntervalIndex overlap({{0, 10, 0}, {4, 6, 1}, {5, 5, 2}});
     const auto hits = overlap.Containing(5);
     require(hits.size() == 3 && hits.front() == 0, "overlap hits");
-    require(crux::lsp::LowestRank(hits, [](size_t id) { return id == 0 ? 2 : 1; }) == 1,
+    require(Agni::lsp::LowestRank(hits, [](size_t id) { return id == 0 ? 2 : 1; }) == 1,
             "error over warning");
-    require(crux::lsp::LowestRank(hits, [](size_t id) { return id == 2 ? 1 : 2; }) == 2,
+    require(Agni::lsp::LowestRank(hits, [](size_t id) { return id == 2 ? 1 : 2; }) == 2,
             "rank beats id");
 }
 } // namespace

@@ -30,7 +30,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::lowering {
+namespace Agni::lowering {
 // A runtime allocation (crux_allocate / crux_try_allocate) is untyped memory that now holds
 // the payload: the one escape both `new` paths share.
 Addr allocation(IrTypes& types, const Value& pointer, IrType payload) {
@@ -506,4 +506,4 @@ Addr Backend::caller_location(const Expr& e) {
     return module.global("@.caller." + std::to_string(caller_counter++), "private constant",
                          record_type, init);
 }
-} // namespace crux::lowering
+} // namespace Agni::lowering

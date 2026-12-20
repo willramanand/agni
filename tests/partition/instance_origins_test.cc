@@ -19,31 +19,31 @@
 #include "partition/partition.h"
 
 namespace {
-void AddCall(crux::Function& f, const char* callee) {
-  f.body = crux::make_stmt();
-  f.body->kind = crux::Stmt::Expression;
-  f.body->type = crux::Type{"void"};
-  f.body->expr = crux::make_expr();
-  f.body->expr->kind = crux::Expr::Call;
-  f.body->expr->type = crux::Type{"void"};
+void AddCall(Agni::Function& f, const char* callee) {
+  f.body = Agni::make_stmt();
+  f.body->kind = Agni::Stmt::Expression;
+  f.body->type = Agni::Type{"void"};
+  f.body->expr = Agni::make_expr();
+  f.body->expr->kind = Agni::Expr::Call;
+  f.body->expr->type = Agni::Type{"void"};
   f.body->expr->link_name = callee;
 }
 }  // namespace
 
 int main() try {
-  crux::Program program;
-  program.units.emplace_back(std::make_unique<crux::Unit>());
-  program.units.emplace_back(std::make_unique<crux::Unit>());
+  Agni::Program program;
+  program.units.emplace_back(std::make_unique<Agni::Unit>());
+  program.units.emplace_back(std::make_unique<Agni::Unit>());
   program.units[1]->shipped_std = true;
-  crux::Partition partition;
-  crux::Function generic{};
-  crux::Instantiator inst(program, partition, crux::InstanceCounters{});
+  Agni::Partition partition;
+  Agni::Function generic{};
+  Agni::Instantiator inst(program, partition, Agni::InstanceCounters{});
   constexpr size_t kCount = 8;
   for (size_t i = 0; i < kCount; ++i) {
     auto& f =
-        *partition.instances.emplace_back(std::make_unique<crux::Function>());
+        *partition.instances.emplace_back(std::make_unique<Agni::Function>());
     f.link_name = "fn" + std::to_string(i);
-    f.result = crux::Type{"i32"};
+    f.result = Agni::Type{"i32"};
     partition.instance_units.push_back(i == 4 ? 0 : 1);
     inst.templates_.push_back(&generic);
   }
@@ -60,7 +60,7 @@ int main() try {
   AddCall(*partition.instances[5], "fn3");
   AddCall(*partition.instances[6], "unresolved");
   const auto classify = [&] {
-    return crux::ClassifyStandardInstances(program, inst, partition);
+    return Agni::ClassifyStandardInstances(program, inst, partition);
   };
   if (classify() !=
       std::vector<bool>{true, true, true, true, false, true, false, true}) {
@@ -73,7 +73,7 @@ int main() try {
         "transitive user dependency crossed a shared shard");
   }
   inst.callee_units_[2].clear();
-  inst.args_of_[2].push_back(crux::Type{"unknown_user_type"});
+  inst.args_of_[2].push_back(Agni::Type{"unknown_user_type"});
   if (classify()[0]) {
     throw std::runtime_error("unknown nominal argument classified as standard");
   }
@@ -83,8 +83,8 @@ int main() try {
     throw std::runtime_error("runtime symbol rejected");
   }
   auto& cast = *partition.instances[6]->body->expr;
-  cast.kind = crux::Expr::Cast;
-  cast.cast_type = crux::Type{"i32"};
+  cast.kind = Agni::Expr::Cast;
+  cast.cast_type = Agni::Type{"i32"};
   cast.link_name = "crux_vt$example";
   cast.field_names = {"", "fn3"};
   if (!classify()[6]) {

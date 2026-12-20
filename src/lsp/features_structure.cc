@@ -19,7 +19,7 @@
 #include "protocol/Json.hpp"
 #include "source/span.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 using Agni::Protocol::Json;
 namespace {
 bool Blank(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
@@ -316,4 +316,4 @@ Json Server::SelectionRanges(Document& document, const Json& params) const {
   }
   return result;
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

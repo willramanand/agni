@@ -20,7 +20,7 @@
 #include "sema/types/void_result.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 void TestConstruction() {
@@ -130,12 +130,12 @@ void TestFailureContext() {
           "caller context escaped");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestConstruction();
-    crux::TestDeferredBounds();
-    crux::TestFailureContext();
+    Agni::TestConstruction();
+    Agni::TestDeferredBounds();
+    Agni::TestFailureContext();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

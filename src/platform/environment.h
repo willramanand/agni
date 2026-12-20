@@ -6,7 +6,7 @@
 #include <optional>
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 // Value of an environment variable, or nullopt when unset.
 [[nodiscard]] std::expected<std::optional<std::string>, std::string>
@@ -43,6 +43,6 @@ void SetStderrIsTerminalOverride(std::optional<bool> value);
 [[nodiscard]] std::expected<std::filesystem::path, std::string>
 TryExecutablePath();
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PLATFORM_ENVIRONMENT_H_

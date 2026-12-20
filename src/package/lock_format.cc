@@ -12,7 +12,7 @@
 #include "support/tool_name.h"
 #include "toml_include.hpp"
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 std::expected<void, Error> CheckLockFormat(
     const toml::table& data, const std::filesystem::path& lock_file) {
@@ -66,4 +66,4 @@ bool LowerHex64(std::string_view text) {
          });
 }
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal

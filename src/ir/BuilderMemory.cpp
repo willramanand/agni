@@ -11,7 +11,7 @@
 
 #include "ir/sink.h"
 
-namespace crux::lowering {
+namespace Agni::lowering {
 namespace {
 bool integer(IrType type) { return type->kind == IrTypeNode::Int; }
 }  // namespace
@@ -490,4 +490,4 @@ void FunctionBuilder::raw_memory(const char* intrinsic, const Value& dest,
                         {}});
   call(callee, {dest, source, bytes, boolean(false)});
 }
-}  // namespace crux::lowering
+}  // namespace Agni::lowering

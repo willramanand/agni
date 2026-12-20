@@ -8,7 +8,7 @@
 #include "lsp/transport.h"
 #include "protocol/Json.hpp"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 using Agni::Protocol::Json;
 Json ErrorResponse(const Json& id, int code, const std::string& message) {
   return Json::Object()
@@ -89,4 +89,4 @@ std::optional<bool> InlayHintSetting(const Json* settings,
   const auto* hints = settings->Get("inlayHints");
   return hints && hints->IsObject() ? boolean(hints->Get(key)) : std::nullopt;
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

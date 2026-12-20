@@ -8,7 +8,7 @@
 
 #include "model/body_summaries.h"
 
-namespace crux {
+namespace Agni {
 struct FileRequest;
 struct FilePlan;
 struct BuildIdentity;
@@ -58,5 +58,5 @@ struct SummaryPlan {
   const std::filesystem::path summary_size_file;
   std::optional<BodySummaries> bodies;
 };
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_SUMMARY_PLAN_H_

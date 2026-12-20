@@ -6,7 +6,7 @@
 #include "model/ast.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 void collect_used_symbols_stmt(const Stmt* st, LocalUses& used) {
   if (!st) {
@@ -232,4 +232,4 @@ std::vector<Span> merge_inactive_spans(const std::vector<Span>& spans) {
   return out;
 }
 
-}  // namespace crux
+}  // namespace Agni

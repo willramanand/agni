@@ -3,7 +3,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Type;
 struct Program;
@@ -15,6 +15,6 @@ void ValidateInstantiatedBorrowResult(const Program& program, Source& source,
                                       Span span, const Function& function,
                                       const Type& result);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_BORROWED_RESULTS_H_

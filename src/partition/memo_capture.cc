@@ -18,7 +18,7 @@
 #include "partition/partition.h"
 #include "partition/reachability.h"
 
-namespace crux {
+namespace Agni {
 
 bool CapturePartitionMemo(const Program& program, const Partition& result,
                           const ReachablePlan& plan, PartitionMemo& memo) {
@@ -169,4 +169,4 @@ bool CapturePartitionMemo(const Program& program, const Partition& result,
   return true;
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -8,7 +8,7 @@
 #include "model/type.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 // A speculative miss carries value data to the deterministic serial pass.
 struct DeferredInstanceRequest {
@@ -25,6 +25,6 @@ struct DeferredInstanceRequest {
   Span use_span{};
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_INSTANCE_REQUEST_H_

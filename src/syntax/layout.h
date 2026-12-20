@@ -9,7 +9,7 @@
 #include "source/span.h"
 #include "syntax/token.h"
 
-namespace crux {
+namespace Agni {
 
 struct SyntaxLayout {
   enum Role {
@@ -58,6 +58,6 @@ struct SyntaxLayout {
   }
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SYNTAX_LAYOUT_H_

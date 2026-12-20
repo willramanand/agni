@@ -21,11 +21,11 @@
 #include "platform/input_limits.h"
 #include "toml_include.hpp"
 
-namespace crux::project {
+namespace Agni::project {
 namespace fs = std::filesystem;
-}  // namespace crux::project
+}  // namespace Agni::project
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 namespace {
 
 // The `[workspace]` of the manifest in `directory`, checked: only `members`,
@@ -118,9 +118,9 @@ std::expected<std::optional<Workspace>, Error> WorkspaceAt(
 }
 
 }  // namespace
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 std::expected<fs::path, Error> LocateGitPackage(
     const fs::path& checkout, const std::string& package_name,
@@ -228,9 +228,9 @@ std::expected<fs::path, Error> LocateGitPackage(
   return matches.front();
 }
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 namespace {
 
 // The workspace the package at `root` belongs to: its own `[workspace]`, else
@@ -308,9 +308,9 @@ std::expected<std::optional<Workspace>, Error> WorkspaceOf(
 }
 
 }  // namespace
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 std::expected<LockScope, Error> FindLockScope(const fs::path& root,
                                                const fs::path& logical_root) {
@@ -406,9 +406,9 @@ std::expected<void, Error> RefuseVirtualRoot(const LockScope& scope,
   return {};
 }
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
-namespace crux::project {
+namespace Agni::project {
 
 std::expected<bool, Error> TryVirtualWorkspaceRoot(const fs::path& root) {
   const auto workspace = internal::WorkspaceOf(root);
@@ -419,4 +419,4 @@ std::expected<bool, Error> TryVirtualWorkspaceRoot(const fs::path& root) {
          root == (*workspace)->root;
 }
 
-}  // namespace crux::project
+}  // namespace Agni::project

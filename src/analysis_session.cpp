@@ -6,7 +6,7 @@
 
 #include <set>
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 namespace {
 fs::path probe_path(const std::string& bytes) {
@@ -256,4 +256,4 @@ void install_root(Program& program, Source& source, Module module, std::vector<S
         }
     }
 }
-} // namespace crux
+} // namespace Agni

@@ -13,7 +13,7 @@
 #include "model/unit.h"
 #include "support/json_escape/JsonEscape.hpp"
 
-namespace crux {
+namespace Agni {
 
 std::string LayoutReport(const Program& program) {
   std::map<std::string, std::string> records;
@@ -65,4 +65,4 @@ std::string LayoutReport(const Program& program) {
   return out + "]}\n";
 }
 
-}  // namespace crux
+}  // namespace Agni

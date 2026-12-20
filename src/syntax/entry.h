@@ -5,7 +5,7 @@
 
 #include "syntax/token.h"
 
-namespace crux {
+namespace Agni {
 struct Module;
 namespace syntax_internal {
 // Called inside the module's arena scope after declarations are complete.
@@ -13,6 +13,6 @@ namespace syntax_internal {
 void FinishModule(Module& module, const std::vector<Token>& tokens,
                   bool text_literals, bool c_text_literals, bool layout);
 }  // namespace syntax_internal
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SYNTAX_ENTRY_H_

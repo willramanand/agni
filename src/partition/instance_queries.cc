@@ -14,7 +14,7 @@
 #include "platform/environment.h"
 #include "sema/instance_types.h"
 
-namespace crux {
+namespace Agni {
 
 // AGNI_INTERNAL_RECHECK_INSTANCES: default = on (L4.3 verdict-cache gated);
 // "off"/"0" = disable recheck; "1"/"fault" = force recheck bypassing partition
@@ -130,4 +130,4 @@ bool CanQueryStorageLayout(const Program& program, const Type& t, int depth) {
   return program.nominal_layouts && program.nominal_layouts->contains(t.name);
 }
 
-}  // namespace crux
+}  // namespace Agni

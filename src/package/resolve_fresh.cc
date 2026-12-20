@@ -26,7 +26,7 @@
 #include "registry_source.hpp"
 #include "toml_include.hpp"
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 namespace fs = std::filesystem;
 namespace {
 
@@ -92,9 +92,9 @@ std::string DescribeGitConstraint(const GitDepSpec& spec) {
 }
 
 }  // namespace
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 // `entries` (D-B20 workspaces): the member roots, walked in order into one
 // graph (default: just `root`); `replaced` is the package whose manifest
@@ -1218,4 +1218,4 @@ std::expected<Graph, Error> ResolveFreshGraph(
                       "git dependency constraint resolution did not converge");
 }
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal

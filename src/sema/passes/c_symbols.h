@@ -9,7 +9,7 @@
 #include "sema/passes/declaration_recovery.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct BuiltinAnnotation;
 struct Function;
@@ -54,6 +54,6 @@ class CSymbolTable {
   std::vector<Twin> twins_;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_PASSES_C_SYMBOLS_H_

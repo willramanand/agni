@@ -29,7 +29,7 @@
 #include "source/span.h"
 #include "syntax/identifier.h"
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
   struct CallScope {
@@ -1146,4 +1146,4 @@ Value BorrowChecker::evaluate_call(const Expr& e, State& state) {
   return result;
 }
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal

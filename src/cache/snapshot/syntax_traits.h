@@ -6,7 +6,7 @@
 #include "language/lang_items.h"
 #include "model/traits.h"
 
-namespace crux::syntax_codec_internal {
+namespace Agni::syntax_codec_internal {
 
 inline uint32_t PackTraits(const TypeTraits& t) noexcept {
   uint32_t bits = (static_cast<uint32_t>(t.literal) & 0xFu) << 20u;
@@ -103,6 +103,6 @@ inline TypeTraits UnpackTraits(uint32_t bits) noexcept {
   return t;
 }
 
-}  // namespace crux::syntax_codec_internal
+}  // namespace Agni::syntax_codec_internal
 
 #endif  // AGNI_SRC_CACHE_SNAPSHOT_SYNTAX_TRAITS_H_

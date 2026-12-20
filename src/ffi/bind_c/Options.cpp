@@ -10,7 +10,7 @@
 #include "support/tool_name.h"
 #include "syntax/identifier.h"
 
-namespace crux::bind_c {
+namespace Agni::bind_c {
 
 bool AsciiCIdentifier(std::string_view name) {
   if (name.empty()) {
@@ -378,4 +378,4 @@ void Usage(std::ostream& out) {
          "`resolve_table`.\n";
 }
 
-}  // namespace crux::bind_c
+}  // namespace Agni::bind_c

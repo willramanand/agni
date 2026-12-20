@@ -1,6 +1,6 @@
 #pragma once
 
-namespace crux
+namespace Agni
 {
 
 class PhaseUnits;
@@ -8,4 +8,4 @@ class DeclarationRecovery;
 struct Program;
 void ResolveNominalSignatures(Program& program, const PhaseUnits& units, DeclarationRecovery& recovery);
 
-} // namespace crux
+} // namespace Agni

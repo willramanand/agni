@@ -44,7 +44,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 #include "transform/async_transform.h"
-namespace crux {
+namespace Agni {
 namespace {
 namespace fs = std::filesystem;
 // Test-only (R3d.5): one JSON line per borrow fact, `{"kind":"move"|"loan",
@@ -356,4 +356,4 @@ std::expected<CHeader, SummaryStale> CheckFileProgram(
   active.clear();
   return header;
 }
-}  // namespace crux
+}  // namespace Agni

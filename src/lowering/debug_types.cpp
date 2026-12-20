@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::lowering {
+namespace Agni::lowering {
 namespace {
 uint64_t align_up(uint64_t value, uint64_t align) {
     return align <= 1 ? value : (value + align - 1) / align * align;
@@ -312,4 +312,4 @@ void Backend::debug_variable(const std::string& name, size_t at, const Type& typ
         async_frame->declared.push_back({name, at, type, storage});
     }
 }
-} // namespace crux::lowering
+} // namespace Agni::lowering

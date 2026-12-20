@@ -22,7 +22,7 @@ void require(bool condition, const char* message) {
     }
 }
 void run() {
-    using namespace crux;
+    using namespace Agni;
     const auto all = target_descriptions();
     require(all.size() == 6, "target catalog must document every configured analysis profile");
     for (const auto& target : all) {

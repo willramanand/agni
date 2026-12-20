@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::lowering {
+namespace Agni::lowering {
 namespace {
 bool half_lanes(const Type& t) {
     return t.element->half();
@@ -355,4 +355,4 @@ Value Backend::simd_method(const Expr& e) {
     fail_internal("internal error: unknown Simd method " + e.text);
     return {};
 }
-} // namespace crux::lowering
+} // namespace Agni::lowering

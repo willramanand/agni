@@ -14,7 +14,7 @@
 #include "target.hpp"
 #include "target/object_format.h"
 
-namespace crux {
+namespace Agni {
 
 using lowering::Ref;
 
@@ -96,4 +96,4 @@ const char* LlvmSink::LocalName(const std::string& spelled) {
   return name_buffer_.c_str();
 }
 
-}  // namespace crux
+}  // namespace Agni

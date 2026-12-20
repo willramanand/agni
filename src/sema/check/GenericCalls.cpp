@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 std::optional<size_t> Checker::parameter_index(const Function& f, const Type& t) {
     return GenericParameterIndex(f, t);
@@ -964,4 +964,4 @@ Type Checker::generic_call(E& e, const Function& f, const std::optional<Type>& e
     return made;
 }
 
-}  // namespace crux
+}  // namespace Agni

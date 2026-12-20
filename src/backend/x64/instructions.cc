@@ -11,7 +11,7 @@
 #include "backend/x64/value_types.h"
 #include "ir/builder.h"
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 using lowering::AtomicOrder;
 using lowering::AtomicRmw;
@@ -695,4 +695,4 @@ void FastX64Sink::unreachable() {
   PushInst(std::move(inst));
 }
 
-}  // namespace crux::x64
+}  // namespace Agni::x64

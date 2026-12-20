@@ -21,7 +21,7 @@
 #include "sema/member_lookup.h"
 #include "sema/types/aliases.h"
 
-namespace crux {
+namespace Agni {
 
 // The completion probe to fill when `name` (a '.'-joined path) ends in the
 // probe identifier inside the root unit and nothing was recorded yet (D207);
@@ -146,4 +146,4 @@ void ProbeInitializer(const Program& program, const Unit& unit, const Expr& e,
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::project {
+namespace Agni::project {
 namespace {
 
 using git_internal::is_digits;
@@ -448,4 +448,4 @@ std::optional<GitTagRef> select_semver_tag(const std::vector<GitTagRef>& tags,
     return pick_with("", false);
 }
 
-} // namespace crux::project
+} // namespace Agni::project

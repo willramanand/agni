@@ -26,7 +26,7 @@
 #include <unordered_set>
 #include <utility>
 
-namespace crux::lowering {
+namespace Agni::lowering {
 // The IR type of an Agni type, interned in `types`.
 IrType ir_type(IrTypes& types, const Program& program, const Type& t);
 // A runtime allocation (crux_allocate / crux_try_allocate) is untyped memory that now holds
@@ -760,4 +760,4 @@ class Backend {
     [[nodiscard]]
     auto Emit() && -> LowerOutcome;
 };
-} // namespace crux::lowering
+} // namespace Agni::lowering

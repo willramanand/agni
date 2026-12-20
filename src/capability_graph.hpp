@@ -7,7 +7,7 @@
 #include <variant>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 struct Structure;
 struct Enumeration;
 
@@ -57,4 +57,4 @@ class CapabilityGraph {
     void add(Enumeration& enumeration);
     Work settle() const;
 };
-} // namespace crux
+} // namespace Agni

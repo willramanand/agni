@@ -21,7 +21,7 @@
 #include "sema/passes/declaration_recovery.h"
 #include "source/source_file.h"
 
-namespace crux
+namespace Agni
 {
 
 auto AssociatedChecks::CheckBounds(Program& program) -> SemaBailKind
@@ -122,4 +122,4 @@ void AssociatedChecks::CheckMarkers(const Program& program)
     }
 }
 
-} // namespace crux
+} // namespace Agni

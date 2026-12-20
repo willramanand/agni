@@ -21,7 +21,7 @@
 #include "platform/environment.h"
 #endif
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 namespace {
@@ -357,4 +357,4 @@ std::expected<std::vector<std::string>, std::string> ExpandLinkLine(
 }
 }  // namespace
 
-}  // namespace crux
+}  // namespace Agni

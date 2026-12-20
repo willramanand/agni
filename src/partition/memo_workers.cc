@@ -20,7 +20,7 @@
 #include "partition/instantiator.h"
 #include "partition/partition.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 bool CloneBody(const MemoBodyJob& job, Partition& result,
@@ -122,4 +122,4 @@ void MemoBodyJobs::RunSerial(Partition& result,
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

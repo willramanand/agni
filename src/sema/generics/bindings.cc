@@ -18,7 +18,7 @@
 #include "sema/substitution.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 std::optional<size_t> ParameterPosition(
@@ -126,4 +126,4 @@ Type substitute_type_params(Program& program,
   return SubstituteGenericParams(program, generics, t, bound);
 }
 
-}  // namespace crux
+}  // namespace Agni

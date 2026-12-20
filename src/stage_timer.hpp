@@ -8,7 +8,7 @@
 
 #include "support/stage_timer.h"
 
-namespace crux {
+namespace Agni {
 // The stage map of the build running on this thread; set by Agni for the frontend only (the
 // codegen pool reports through its own outcome fields).
 inline thread_local StageMap* active_stages = nullptr;
@@ -24,4 +24,4 @@ class StageScope {
   private:
     StageTimer timer_;
 };
-} // namespace crux
+} // namespace Agni

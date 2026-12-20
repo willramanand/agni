@@ -5,7 +5,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 struct Diagnostic;
 struct Function;
@@ -21,4 +21,4 @@ void check_deref_shadow_unit(const Program& program, const Unit& unit,
                              const std::unordered_set<const Function*>& conformance_fns,
                              std::vector<Diagnostic>& out);
 
-} // namespace crux
+} // namespace Agni

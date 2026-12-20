@@ -26,7 +26,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 
@@ -167,6 +167,6 @@ struct BodySummaries final : BodySkips {
 // check's fixpoint).
 void ApplySummaryBits(Program& program);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_BODY_SUMMARIES_H_

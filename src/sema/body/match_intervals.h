@@ -7,7 +7,7 @@
 #include "model/wide_constant.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Source;
 struct Type;
@@ -32,6 +32,6 @@ class MatchIntervals {
   std::vector<Interval> intervals_;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_MATCH_INTERVALS_H_

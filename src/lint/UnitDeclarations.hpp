@@ -4,7 +4,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 struct Diagnostic;
 struct Function;
@@ -20,4 +20,4 @@ void std_facade_imports(const Unit& unit, const std::unordered_set<std::string_v
                         const std::unordered_set<std::string_view>& unit_names,
                         std::vector<Diagnostic>& out);
 
-} // namespace crux
+} // namespace Agni

@@ -6,7 +6,7 @@
 
 #include "base/digest.h"
 
-namespace crux {
+namespace Agni {
 
 // The 32-byte per-user secret that keys build-cache MACs (D39). Reads
 // CacheSecretPath() when it holds exactly 32 bytes; otherwise (missing, or any
@@ -17,6 +17,6 @@ namespace crux {
 // or junction, or a key path that is not a regular file.
 [[nodiscard]] std::expected<Digest, std::string> LoadOrCreateCacheSecret();
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_KEY_FILE_H_

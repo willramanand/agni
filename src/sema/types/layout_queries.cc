@@ -33,7 +33,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 // H3.1b3: whether `t` names a `c union` (member access unsafe, E0612).
 bool CUnionType(const Program& program, const Type& t) {
@@ -270,4 +270,4 @@ bool MemoryLayoutQuery(std::string_view name) {
   return name == "size_of" || name == "align_of" || name == "offset_of";
 }
 
-}  // namespace crux
+}  // namespace Agni

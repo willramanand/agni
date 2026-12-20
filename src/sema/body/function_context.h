@@ -14,7 +14,7 @@
 #include "sema/body/binding_scopes.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct GenericParam;
 struct Function;
@@ -98,6 +98,6 @@ struct FunctionContext {
       hint_cache;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_FUNCTION_CONTEXT_H_

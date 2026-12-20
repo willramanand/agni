@@ -29,7 +29,7 @@
 #include "source/span.h"
 #include "syntax/path_spans.h"
 
-namespace crux {
+namespace Agni {
 
 void EditorLinks::RecordRequirement(const Function* method, const Unit* owner,
                                     const Function* requirement) {
@@ -494,4 +494,4 @@ void EditorLinks::IndexVariant(const std::string& text, Span span,
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 // COFF, ELF, CodeView and DWARF records are always little endian.
 
@@ -60,6 +60,6 @@ inline void AppendSleb128(std::vector<uint8_t>& out, int64_t v) {
   }
 }
 
-}  // namespace crux::x64
+}  // namespace Agni::x64
 
 #endif  // AGNI_SRC_BACKEND_X64_BYTES_H_

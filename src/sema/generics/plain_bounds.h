@@ -6,7 +6,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Type;
@@ -21,6 +21,6 @@ std::string PlainFailureTail(const Program& program, const Type& type);
 std::string ZeroValidFailure(const Program& program, const Type& type,
                              std::set<std::string>& open);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_GENERICS_PLAIN_BOUNDS_H_

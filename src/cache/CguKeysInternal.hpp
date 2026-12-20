@@ -10,7 +10,7 @@
 #include "model/ast.h"
 #include "model/program.h"
 
-namespace crux::cache_internal {
+namespace Agni::cache_internal {
 
 std::string LayoutText(const Program& program,
                        const std::vector<std::string>& roots);
@@ -18,6 +18,6 @@ void AppendImportedSurfaces(Hasher& hasher, const Program& program,
                             size_t index);
 void CollectBodyCallsStmt(const Stmt& st, std::vector<std::string_view>& out);
 
-}  // namespace crux::cache_internal
+}  // namespace Agni::cache_internal
 
 #endif  // AGNI_SRC_CACHE_CGU_KEYS_INTERNAL_H_

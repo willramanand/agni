@@ -42,7 +42,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::project {
+namespace Agni::project {
 namespace {
 
 using registry_internal::body_error_hint;
@@ -198,7 +198,7 @@ std::expected<std::string, Error> try_registry_whoami(const RegistryConfig& cfg,
 
 std::expected<std::string, Error> try_registry_login_browser(const RegistryConfig& cfg) {
     const auto verifier = base64url_nopad(random_bytes(32));
-    const auto sha_hex = crux::sha256_hex(verifier);
+    const auto sha_hex = Agni::sha256_hex(verifier);
     const auto challenge = base64url_nopad(hex_decode_bytes(sha_hex));
     const auto state = base64url_nopad(random_bytes(24));
 
@@ -466,4 +466,4 @@ std::expected<std::string, Error> try_registry_login_device(const RegistryConfig
 }
 
 
-} // namespace crux::project
+} // namespace Agni::project

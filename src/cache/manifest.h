@@ -11,7 +11,7 @@
 
 #include "base/digest.h"
 
-namespace crux {
+namespace Agni {
 
 // Per-CGU build cache (fast-builds P1c 14b, D40 / D41). One object per CGU in a
 // store shared by every cache slot, `<cache root>/objects/<key hex>.o`, and one
@@ -131,6 +131,6 @@ std::optional<Manifest> ReadManifest(const Digest& secret,
                                      const std::filesystem::path& file,
                                      size_t max_entries);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_MANIFEST_H_

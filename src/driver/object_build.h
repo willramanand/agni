@@ -5,7 +5,7 @@
 
 #include "model/summary_stale.h"
 
-namespace crux {
+namespace Agni {
 struct FileSession;
 struct FilePlan;
 struct Program;
@@ -16,6 +16,6 @@ struct BodySummaries;
 [[nodiscard]] std::expected<int, SummaryStale> EmitObjects(
     FileSession& session, const FilePlan& file_plan, Program& program,
     const BodySummaries* summaries);
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DRIVER_OBJECT_BUILD_H_

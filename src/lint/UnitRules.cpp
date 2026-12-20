@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 bool span_is_inactive(const std::vector<Span>& merged_inactive, Span s) {
     if (s.start >= s.end || merged_inactive.empty()) {
@@ -255,4 +255,4 @@ const LintTargets::Target* LintTargets::find(const Program& program, const Expr&
     return it == direct.end() || !it->second.function ? nullptr : &it->second;
 }
 
-} // namespace crux
+} // namespace Agni

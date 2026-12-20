@@ -7,7 +7,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Unit;
@@ -18,6 +18,6 @@ const Unit* FindUnitByModule(const Program& program, const std::string& name);
 std::optional<size_t> IndexLink(Program& program, const Source& source,
                                 Span use, SymbolReference target);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_REFERENCES_H_

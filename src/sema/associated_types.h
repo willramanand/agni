@@ -7,7 +7,7 @@
 
 #include "model/type.h"
 
-namespace crux {
+namespace Agni {
 
 struct AssociatedType;
 struct GenericParam;
@@ -46,6 +46,6 @@ void ReprojectInstanceFields(Program& program);
 const char* AssociatedMarkerMiss(const Program& program,
                                  const GenericParam& bound, const Type& type);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_ASSOCIATED_TYPES_H_

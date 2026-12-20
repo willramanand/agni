@@ -8,7 +8,7 @@
 #include "lowering/api/lower.h"
 #include "lowering/api/options.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Partition;
@@ -39,6 +39,6 @@ struct LowerTextOutcome {
 LowerTextOutcome llvm_ir(const Program& program, const Partition& partition,
                          size_t cgu, const LoweringOptions& options = {});
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_LOWERING_API_EMIT_H_

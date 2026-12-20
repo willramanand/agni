@@ -5,7 +5,7 @@
 #include <string>
 #include <utility>
 
-namespace crux {
+namespace Agni {
 
 // Half-open UTF-8 byte offsets into one source snapshot.
 struct Span {
@@ -19,6 +19,6 @@ struct Location {
   std::pair<std::size_t, std::size_t> start, end;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SOURCE_SPAN_H_

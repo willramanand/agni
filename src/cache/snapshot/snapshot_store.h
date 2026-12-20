@@ -46,7 +46,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 // Returns false when `AGNI_STD_SNAPSHOT` (fallback `CRUX_STD_SNAPSHOT`) is
 // `"off"`, `"0"`, or `"false"`; true otherwise.
@@ -199,6 +199,6 @@ std::optional<std::string> SerializeStdSnapshot(
     const std::filesystem::path& std_root,
     const StdSnapshot* existing_to_merge = nullptr);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_SNAPSHOT_SNAPSHOT_STORE_H_

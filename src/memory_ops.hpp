@@ -3,7 +3,7 @@
 #include <array>
 #include <string_view>
 
-namespace crux {
+namespace Agni {
 
 // H4.2 (history.md#memory-model B, D-H4.3): the compiler-provided `Atomic<T>` methods (each also as
 // `<name>_explicit` taking `orders` constant `MemoryOrder`s after the values).
@@ -57,4 +57,4 @@ inline constexpr const AtomicOperation* find_atomic_method(std::string_view name
     return nullptr;
 }
 
-} // namespace crux
+} // namespace Agni

@@ -10,7 +10,7 @@
 #include "base/digest.h"
 #include "partition/reachability.h"
 
-namespace crux {
+namespace Agni {
 
 struct BodySummaries;
 struct Program;
@@ -32,6 +32,6 @@ std::string FormatSummaryReach(const Digest& secret, const Program& program,
                                const BodySummaries& summaries,
                                const SummaryReachMap* previous);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_SUMMARY_REACH_H_

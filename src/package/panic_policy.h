@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <string_view>
 
-namespace crux::project {
+namespace Agni::project {
 
 // RF2.d.5 (F-040): `[lib] deny-panic-from` / `agni check --deny-panic-from`
 // entries (untrusted manifest / command line): at most this many, each a C
@@ -23,6 +23,6 @@ inline bool ValidCSymbol(std::string_view name) {
   return true;
 }
 
-}  // namespace crux::project
+}  // namespace Agni::project
 
 #endif  // AGNI_SRC_PACKAGE_PANIC_POLICY_H_

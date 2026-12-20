@@ -15,7 +15,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 bool TypeMentionsParameter(const Type& t) {
   // RF2.d.6 (F-035): `ArenaList<&Fn(&mut Pass<T>)>` is parametric through the
   // Fn leaf's params, so a generic body's clone substitutes it.
@@ -220,4 +220,4 @@ bool NeedsSubstitution(const Type& t) {
           }));
 }
 
-}  // namespace crux
+}  // namespace Agni

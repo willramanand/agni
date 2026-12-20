@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 // L4.1 observations are per build. They never enter the wire format or decide
 // eligibility.
@@ -55,6 +55,6 @@ struct RecordedEffect {
 
 bool ValidateRecordedEffect(const RecordedEffect& effect);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_BODY_EFFECTS_H_

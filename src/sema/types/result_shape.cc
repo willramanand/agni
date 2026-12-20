@@ -15,7 +15,7 @@
 #include "sema/types/construction.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // Same type and the same alias spellings throughout (display only, so
@@ -145,4 +145,4 @@ Type ResolveResultShape(Program& program, const Unit& unit, const Type& result,
   return result;
 }
 
-}  // namespace crux
+}  // namespace Agni

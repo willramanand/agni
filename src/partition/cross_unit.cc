@@ -9,7 +9,7 @@
 #include "model/function.h"
 #include "partition/partition.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // P2 a3 (D-P2.30): a body another CGU can lower as its own `internal` copy
@@ -163,4 +163,4 @@ std::optional<size_t> CopiedFrom(const Partition& partition, const Function& f,
   return unit->second;
 }
 
-}  // namespace crux
+}  // namespace Agni

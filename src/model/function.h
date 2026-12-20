@@ -19,7 +19,7 @@
 #include "model/type.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Parameter {
   std::string name;
@@ -357,6 +357,6 @@ inline std::string_view TaskPolicy(const Function& f) {
   return {};
 }
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_FUNCTION_H_

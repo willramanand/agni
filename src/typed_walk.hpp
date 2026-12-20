@@ -6,7 +6,7 @@
 
 // The checker and reachability analysis both inspect checked bodies, including
 // embedded types, patterns, guards and statements inside expression arms.
-namespace crux::typed_walk {
+namespace Agni::typed_walk {
 // Diagnostic visitors also need the enclosing source location. Reachability
 // visitors only need the type.
 template <class OnType> void visit_type(OnType& on_type, const Type& type, Span span) {
@@ -139,4 +139,4 @@ void walk_reach_stmt_impl(const Stmt& s, OnExpr&& on_expr, OnType&& on_type) {
         }
     }
 }
-} // namespace crux::typed_walk
+} // namespace Agni::typed_walk

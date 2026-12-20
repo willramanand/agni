@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 void RefSet::join(const RefSet& other) {
   if (RefRegions* table = ref_regions()) {
@@ -31,4 +31,4 @@ void RefSet::join(const RefSet& other) {
   }
 }
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal

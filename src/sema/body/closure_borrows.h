@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_SEMA_BODY_CLOSURE_BORROWS_H_
 #define AGNI_SRC_SEMA_BODY_CLOSURE_BORROWS_H_
 
-namespace crux {
+namespace Agni {
 
 struct Source;
 struct Function;
@@ -11,6 +11,6 @@ struct Type;
 void ValidateClosureBorrowResult(Source& source, Function& closure,
                                  const Type& result);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_CLOSURE_BORROWS_H_

@@ -14,7 +14,7 @@
 #include "sema/types/resolve_alias.h"
 #include "source/source_file.h"
 
-namespace crux
+namespace Agni
 {
 
 void ResolveTemplateBounds(Program& program, const PhaseUnits& units, DeclarationRecovery& recovery)
@@ -95,4 +95,4 @@ auto ResolveModuleAliases(Program& program, Unit& unit) -> SemaBailKind
     return SemaBailKind::kNone;
 }
 
-} // namespace crux
+} // namespace Agni

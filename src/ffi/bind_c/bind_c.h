@@ -11,7 +11,7 @@
 
 #include "ffi/bind_c/c_import_cache.h"
 
-namespace crux::bind_c {
+namespace Agni::bind_c {
 // Resolved cache request metadata for `--cimport --cache-dir ...` arguments (no
 // libclang load).
 struct CImportResolvedRequest {
@@ -43,6 +43,6 @@ inline std::string_view Banner() { return kBannerAgni; }
 inline std::string_view BrandTitle() { return "Agni"; }
 inline constexpr std::string_view kBannerFrom = " from ";
 inline constexpr std::string_view kBannerEnd = ". Do not edit.";
-}  // namespace crux::bind_c
+}  // namespace Agni::bind_c
 
 #endif  // AGNI_SRC_FFI_BIND_C_BIND_C_H_

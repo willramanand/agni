@@ -12,7 +12,7 @@
 #include "base/string_hash.h"
 #include "model/storage_layout.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 // ============================================================================
 // Program-Level Blob Format (for merge & subset-filtered hydration)
@@ -55,6 +55,6 @@ void MergeRawEntries(std::vector<RawProgramEntry>& dst,
 bool AllReqsLive(const std::vector<std::string>& reqs,
                  const StringUnorderedMap<size_t>& live_by_mod);
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal
 
 #endif  // AGNI_SRC_CACHE_SNAPSHOT_PROGRAM_TABLES_H_

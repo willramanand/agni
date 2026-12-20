@@ -21,7 +21,7 @@
 #include "model/surface_hash.h"
 #include "platform/files.h"
 
-namespace crux {
+namespace Agni {
 
 namespace fs = std::filesystem;
 
@@ -353,4 +353,4 @@ bool PackageSnapshotDepsMatch(
   return true;
 }
 
-}  // namespace crux
+}  // namespace Agni

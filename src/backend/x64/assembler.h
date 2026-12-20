@@ -14,7 +14,7 @@
 #include "backend/x64/object.h"
 #include "backend/x64/registers.h"
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 // Encoder for one function. Local branch displacements resolve when all
 // labels have been bound. External references remain symbolic relocations.
@@ -857,6 +857,6 @@ class X64Asm {
   std::string error_;
 };
 
-}  // namespace crux::x64
+}  // namespace Agni::x64
 
 #endif  // AGNI_SRC_BACKEND_X64_ASSEMBLER_H_

@@ -20,7 +20,7 @@
 #include "model/wide_constant.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Constant {
   std::string name, link_name;
@@ -518,6 +518,6 @@ struct TypeAlias {
                   // empty = none
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_DECLARATIONS_H_

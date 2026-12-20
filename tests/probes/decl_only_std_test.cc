@@ -20,7 +20,7 @@
 #include "syntax/parser.h"
 #include "target.hpp"
 
-using namespace crux;
+using namespace Agni;
 namespace fs = std::filesystem;
 
 static void check_or_die(bool cond, const char* msg) {

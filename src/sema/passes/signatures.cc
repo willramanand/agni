@@ -16,7 +16,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // Whether `t` names type parameter `name` anywhere (instances via their args).
@@ -276,4 +276,4 @@ SemaBailKind CheckLendingRequirement(Source& source, const Interface& interface,
   return SemaBailKind::kNone;
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -16,7 +16,7 @@
 #include "platform/crash.h"
 #include "stack.hpp"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 thread_local bool in_pool_task = false;
@@ -191,4 +191,4 @@ void RunPoolUnthrottled(size_t workers, size_t count,
   RunPoolImpl(false, true, workers, count, task);
 }
 
-}  // namespace crux
+}  // namespace Agni

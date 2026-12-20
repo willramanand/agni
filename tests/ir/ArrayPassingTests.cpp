@@ -10,11 +10,11 @@
 
 namespace
 {
-using crux::Enumeration;
-using crux::Program;
-using crux::StringUnorderedMap;
-using crux::Structure;
-using crux::Type;
+using Agni::Enumeration;
+using Agni::Program;
+using Agni::StringUnorderedMap;
+using Agni::Structure;
+using Agni::Type;
 
 bool Check(bool ok, const char* why)
 {
@@ -43,7 +43,7 @@ bool CheckPassing()
     Enumeration choice;
     choice.variants.emplace_back().fields.push_back({"row", Type("Row"), {}});
     Type tag("Choice");
-    tag.traits = std::make_shared<crux::TypeTraits>();
+    tag.traits = std::make_shared<Agni::TypeTraits>();
     tag.traits->enumeration = true;
     Program program;
     program.structures = std::make_unique<StringUnorderedMap<Structure*>>();
@@ -56,25 +56,25 @@ bool CheckPassing()
     program.structures->emplace("Overlay", &overlay);
     program.enumerations->emplace("Choice", &choice);
     bool ok = true;
-    crux::SettleLoweringMemos(program);
-    ok &= Check(crux::ContainsArray(program, tag) && program.nominal_contains_array->empty(),
+    Agni::SettleLoweringMemos(program);
+    ok &= Check(Agni::ContainsArray(program, tag) && program.nominal_contains_array->empty(),
                 "unfinalized traits entered the shared memo");
 
     program.traits_final = true;
-    ok &= Check(crux::ContainsArray(program, tag) && program.nominal_contains_array->empty(),
+    ok &= Check(Agni::ContainsArray(program, tag) && program.nominal_contains_array->empty(),
                 "a worker query published a new passing fact");
-    crux::SettleLoweringMemos(program);
+    Agni::SettleLoweringMemos(program);
     const auto k_Snapshot = *program.nominal_contains_array;
     ok &= Check(k_Snapshot.size() == 6 && k_Snapshot.at("Row") && !k_Snapshot.at("Link") && k_Snapshot.at("Packed") &&
                     k_Snapshot.at("Bits") && k_Snapshot.at("Overlay") && k_Snapshot.at("Choice"),
                 "aggregate passing classification changed");
-    ok &= Check(crux::ContainsArray(program, tag) && crux::ContainsArray(program, Type::compose(Type::Optional, tag)),
+    ok &= Check(Agni::ContainsArray(program, tag) && Agni::ContainsArray(program, Type::compose(Type::Optional, tag)),
                 "nested by-value array was missed");
-    ok &= Check(!crux::ContainsArray(program, Type::compose(Type::Owner, tag)) &&
-                    !crux::ContainsArray(program, Type::compose(Type::SharedReference, k_Words)),
+    ok &= Check(!Agni::ContainsArray(program, Type::compose(Type::Owner, tag)) &&
+                    !Agni::ContainsArray(program, Type::compose(Type::SharedReference, k_Words)),
                 "indirection counted as a value array");
-    ok &= Check(!crux::ContainsArray(program, Type("Unknown")), "unknown type classified as holding an array");
-    crux::SettleLoweringMemos(program);
+    ok &= Check(!Agni::ContainsArray(program, Type("Unknown")), "unknown type classified as holding an array");
+    Agni::SettleLoweringMemos(program);
     ok &= Check(*program.nominal_contains_array == k_Snapshot, "subsequent queries changed settled passing facts");
     return ok;
 }

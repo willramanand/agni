@@ -8,7 +8,7 @@
 
 #include "source/package_plan.h"
 
-namespace crux {
+namespace Agni {
 
 std::shared_ptr<const PackageSpellings> BuildPackageSpellings(
     const SourcePlan& plan) {
@@ -34,4 +34,4 @@ void RegisterPackageNames(const SourcePlan& plan) {
   SetDefaultPackageSpellings(BuildPackageSpellings(plan));
 }
 
-}  // namespace crux
+}  // namespace Agni

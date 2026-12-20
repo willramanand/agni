@@ -14,7 +14,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 Type ConstArgRangeCheck(Source& source, const GenericParam& param,
                         const std::string& owner, Wide value, Span span) {
@@ -99,4 +99,4 @@ Type ConstTypeArgument(Program& program, Unit& unit, const GenericParam& param,
   return ConstArgRangeCheck(source, param, owner, value, written.span);
 }
 
-}  // namespace crux
+}  // namespace Agni

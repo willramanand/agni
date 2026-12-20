@@ -15,7 +15,7 @@
 #include "model/program.h"
 #include "model/type.h"
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 MayDefs::MayDefs(const Function& function, const Program& program)
     : program(program) {
@@ -685,4 +685,4 @@ bool ShareForest::linked(const borrow_cfg::Forward& graph,
   }
 }
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal

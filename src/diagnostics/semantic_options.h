@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_DIAGNOSTICS_SEMANTIC_OPTIONS_H_
 #define AGNI_SRC_DIAGNOSTICS_SEMANTIC_OPTIONS_H_
 
-namespace crux {
+namespace Agni {
 
 // Captured before checking a program, shared by all workers and closures.
 struct SemanticOptions {
@@ -11,6 +11,6 @@ struct SemanticOptions {
 
 SemanticOptions ReadSemanticOptions(bool recording_summaries);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DIAGNOSTICS_SEMANTIC_OPTIONS_H_

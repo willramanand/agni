@@ -17,7 +17,7 @@
 
 #include "base/hash.h"
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 namespace {
 
 uint16_t ReadLe16(const unsigned char* p) {
@@ -927,9 +927,9 @@ bool ScanCoffArchiveDynamicCrt(std::istream& in, uint64_t file_size) {
 }
 
 }  // namespace
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 // BLAKE3 of at most `limit` bytes; nullopt when unreadable or longer (it may
 // grow while read). `dynamic_crt` (COFF): true when the bytes hold a
@@ -981,4 +981,4 @@ std::optional<std::string> BoundedFileDigest(const std::filesystem::path& file,
   return hasher.GetHexDigest();
 }
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal

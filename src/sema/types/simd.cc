@@ -23,7 +23,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 // H7.3 (spec SIMD rule 1): `TxN` names `Simd<T, N>` when N * bits(T) is 64,
 // 128, 256 or 512 and T is an integer, float or half lane type; nullopt for
@@ -108,4 +108,4 @@ Type SimdType(Source& source, const Type& lane, Wide lanes, Span span) {
   return Type::simd_of(lane, static_cast<uint64_t>(lanes));
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -22,7 +22,7 @@
 #include "syntax/lexer.h"
 #include "syntax/token.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 namespace {
 struct BuiltinDoc {
   std::string_view name, code, doc, chapter;
@@ -400,11 +400,11 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
     if (root) {
       if (const auto found = root->builtin_types.find(receiver->text);
           found != root->builtin_types.end()) {
-        return found->second == crux::LangItem::StringView &&
+        return found->second == Agni::LangItem::StringView &&
                analysis.program->lang_struct(found->second);
       }
       const auto* view =
-          analysis.program->lang_struct(crux::LangItem::StringView);
+          analysis.program->lang_struct(Agni::LangItem::StringView);
       return root->shipped_std && view && receiver->text == view->name;
     }
     const auto bound = analysis.import_aliases.find(receiver->text);
@@ -565,4 +565,4 @@ std::optional<std::pair<Span, std::string>> Server::BuiltinSite(
   }
   return answer(std::string(doc->code), doc->doc, doc->chapter);
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

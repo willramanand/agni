@@ -14,7 +14,7 @@
 #endif
 #include <windows.h>
 
-namespace crux::native_tools {
+namespace Agni::native_tools {
 namespace {
 
 using Version = std::array<unsigned, 4>;
@@ -126,4 +126,4 @@ const WindowsSdk& installed_windows_sdk() {
     static const WindowsSdk sdk = discover();
     return sdk;
 }
-} // namespace crux::native_tools
+} // namespace Agni::native_tools

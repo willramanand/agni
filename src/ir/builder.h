@@ -24,7 +24,7 @@
 
 #include "base/string_hash.h"
 
-namespace crux::lowering {
+namespace Agni::lowering {
 // What lowering emitted, counted by the IR builder as it hands instructions to
 // the sink: the `define`s (helpers and the entry point included) and the
 // instruction lines inside them, as the perf gate's functions_lowered /
@@ -907,6 +907,6 @@ class FunctionBuilder {
   // field()/at()/element()).
   std::vector<std::pair<IrType, Ref>> gep_indices_buf;
 };
-}  // namespace crux::lowering
+}  // namespace Agni::lowering
 
 #endif  // AGNI_SRC_IR_BUILDER_H_

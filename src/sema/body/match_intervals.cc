@@ -17,7 +17,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 void MatchIntervals::Add(Source& s, const MatchValuePattern& pattern, Wide low,
                          Wide high, size_t arm_index, bool guarded) {
@@ -127,4 +127,4 @@ void MatchIntervals::Check(const Program& program, Source& s, const Type& type,
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

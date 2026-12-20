@@ -15,7 +15,7 @@
 #include "partition/reachability.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // D36: the source size one bucket covers.
@@ -383,4 +383,4 @@ void IndexPlacedInstances(Partition& result) {
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

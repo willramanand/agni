@@ -15,7 +15,7 @@
 #include "model/program.h"
 #include "model/type.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 namespace {
 
@@ -537,4 +537,4 @@ PureStdSelection ClassifyPureStdInstances(const Program& program,
   return out;
 }
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal

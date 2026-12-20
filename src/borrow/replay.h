@@ -9,13 +9,13 @@
 #include "borrow/results.h"
 #include "diagnostics/diagnostic.h"
 
-namespace crux {
+namespace Agni {
 struct Function;
 struct Program;
 struct Source;
-}  // namespace crux
+}  // namespace Agni
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 struct ReceiverViewLookup;
 // D182 (sp6c): the sparse engine decides accept / reject; a body it rejects is
@@ -54,6 +54,6 @@ void check_body(Source& source, Function& function, Program& program,
                 size_t current_unit = SIZE_MAX, bool cancellation = false,
                 borrow_results::Edges* result_calls = nullptr);
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal
 
 #endif  // AGNI_SRC_BORROW_REPLAY_H_

@@ -39,7 +39,7 @@
 #include "progress.hpp"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 namespace fs = std::filesystem;
 
@@ -363,4 +363,4 @@ std::expected<std::optional<int>, SummaryStale> RunCheckedActions(
         FinishCheck(session, program, output_guard, warm, summaries));
   return std::optional<int>(std::nullopt);
 }
-}  // namespace crux
+}  // namespace Agni

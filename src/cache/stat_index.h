@@ -16,7 +16,7 @@
 #include "cache/manifest.h"
 #include "cache/products.h"
 
-namespace crux {
+namespace Agni {
 
 // Phase 3A: persisted, MAC-verified stat-index (`<cache_root>/stat-index.v1`)
 // for fast unchanged-file digest validation. Strictly bypassed under
@@ -101,6 +101,6 @@ class StatIndex {
   bool dirty_ = false;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_STAT_INDEX_H_

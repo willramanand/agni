@@ -9,7 +9,7 @@
 #include <string>
 #include <utility>
 
-namespace crux::lowering {
+namespace Agni::lowering {
 // The pooled slots are allocas of the function that closes: none may reach the next function (a
 // Sink that builds LLVM values would hand it another function's alloca).
 void Backend::close_function() {
@@ -245,4 +245,4 @@ const Addr& Backend::place(int symbol) const {
     }
     return found->second.slot;
 }
-} // namespace crux::lowering
+} // namespace Agni::lowering

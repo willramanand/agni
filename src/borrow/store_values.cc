@@ -11,7 +11,7 @@
 #include "model/type.h"
 #include "source/span.h"
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 void BorrowChecker::store(State& state, int id, Type type, Value value,
                           int level, Span span, bool temp_store) {
@@ -217,4 +217,4 @@ void BorrowChecker::store_value(State& state, int id, Type type, Value value,
   }
 }
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal

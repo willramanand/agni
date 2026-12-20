@@ -28,7 +28,7 @@
 #include "source/span.h"
 #include "support/tool_name.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 using Agni::Protocol::Json;
 const std::string* Server::UnitText(const Analysis& analysis,
                                     const std::string& file) const {
@@ -386,4 +386,4 @@ void Server::PublishRefused(Document& document) {
                        .Set("source", Json::String(std::string(tool_name)))
                        .Set("message", Json::String(document.refused))))));
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

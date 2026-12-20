@@ -28,7 +28,7 @@
 #include "sema/passes/units.h"
 #include "source/source_file.h"
 
-namespace crux
+namespace Agni
 {
 
 void ResolveInterfaceSignatures(Program& program, const PhaseUnits& units, DeclarationRecovery& recovery,
@@ -190,4 +190,4 @@ void ResolveInterfaceSignatures(Program& program, const PhaseUnits& units, Decla
     }
 }
 
-} // namespace crux
+} // namespace Agni

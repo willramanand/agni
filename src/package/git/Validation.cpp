@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <string_view>
 
-namespace crux::project {
+namespace Agni::project {
 namespace {
 
 using git_internal::lower_hex;
@@ -203,4 +203,4 @@ std::string_view git_subdir_basename(std::string_view subdir) {
     return slash == std::string_view::npos ? subdir : subdir.substr(slash + 1);
 }
 
-} // namespace crux::project
+} // namespace Agni::project

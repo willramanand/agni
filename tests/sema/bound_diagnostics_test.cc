@@ -21,7 +21,7 @@
 #include "sema/generics/plain_bounds.h"
 #include "sema/generics/type_parameters.h"
 #include "source/source_file.h"
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 void TestScope() {
@@ -110,12 +110,12 @@ void TestOriginOrder() {
           "wrong origin chain");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestScope();
-    crux::TestPlain();
-    crux::TestOriginOrder();
+    Agni::TestScope();
+    Agni::TestPlain();
+    Agni::TestOriginOrder();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

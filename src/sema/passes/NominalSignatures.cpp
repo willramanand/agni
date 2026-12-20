@@ -38,7 +38,7 @@
 #include "source/source_file.h"
 #include "syntax/annotations.h"
 
-namespace crux
+namespace Agni
 {
 
 namespace
@@ -430,4 +430,4 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
     }
 }
 
-} // namespace crux
+} // namespace Agni

@@ -4,7 +4,7 @@
 
 #include "model/ast.h"
 
-namespace crux {
+namespace Agni {
 
 bool ContainsConstFor(const Stmt& st) {
   if (st.kind == Stmt::ConstFor) {
@@ -31,4 +31,4 @@ bool ContainsConstFor(const Stmt& st) {
   return false;
 }
 
-}  // namespace crux
+}  // namespace Agni

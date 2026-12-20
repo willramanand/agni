@@ -25,7 +25,7 @@ void Require(bool condition, const char* message) {
 }
 
 std::optional<std::string> EnvValue(const char* name) {
-  const auto value = crux::TryEnvironmentValue(name);
+  const auto value = Agni::TryEnvironmentValue(name);
   Require(value.has_value(), value ? "" : value.error().c_str());
   return *value;
 }
@@ -38,7 +38,7 @@ void CheckDisconnectedStreams(bool throwing) {
   auto* errors = std::cerr.rdbuf(nullptr);
   const auto mask = std::cout.exceptions();
   {
-    crux::RequestScope scope(reusable);
+    Agni::RequestScope scope(reusable);
     scope.Capture(out, err);
     if (throwing) {
       std::cout.exceptions(std::ios::badbit);
@@ -55,18 +55,18 @@ void CheckRollback(const fs::path& child) {
   const auto original = fs::current_path();
   auto* output = std::cout.rdbuf();
   auto* errors = std::cerr.rdbuf();
-  const auto seed = crux::ProcessVariable::TryCreate(kVariable, "original");
+  const auto seed = Agni::ProcessVariable::TryCreate(kVariable, "original");
   Require(seed && seed->Apply(), "seed");
-  const auto clear = crux::ProcessVariable::TryCreate(kExtra);
+  const auto clear = Agni::ProcessVariable::TryCreate(kExtra);
   Require(clear && clear->Apply(), "clear");
-  const crux::ForwardedEnvironment baseline{
+  const Agni::ForwardedEnvironment baseline{
       {kVariable, {kVariable, "original"}}};
   bool reusable = true;
   for (int stage = 0; stage < 5; ++stage) {
     std::ostringstream out;
     std::ostringstream err;
     try {
-      crux::RequestScope scope(reusable);
+      Agni::RequestScope scope(reusable);
       scope.Capture(out, err);
       if (stage == 0) {
         throw Interrupted{};
@@ -110,7 +110,7 @@ void CheckRollback(const fs::path& child) {
       Require(out.str() == "next" && err.str() == "attempt", "retry");
     }
   }
-  crux::RequestScope invalid(reusable);
+  Agni::RequestScope invalid(reusable);
   Require(static_cast<bool>(invalid.EnterDirectory(child / "missing")),
           "missing cwd accepted");
   Require(fs::equivalent(original, fs::current_path()), "failed cwd");

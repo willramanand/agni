@@ -21,7 +21,7 @@
 #include <variant>
 #include <vector>
 
-namespace crux::capability_detail {
+namespace Agni::capability_detail {
 
 size_t count_item_components(std::vector<ItemNode>& nodes) {
     const auto order = postorder_readers(nodes);
@@ -920,4 +920,4 @@ void build_template_formulas(const std::vector<std::variant<Structure*, Enumerat
     }
 }
 
-} // namespace crux::capability_detail
+} // namespace Agni::capability_detail

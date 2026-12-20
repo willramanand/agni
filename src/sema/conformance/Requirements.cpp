@@ -32,7 +32,7 @@
 #include "source/span.h"
 #include "value_requirements.hpp"
 
-namespace crux
+namespace Agni
 {
 
 static auto InterfaceParameter(const Interface& interface, const Type& t) -> bool
@@ -446,4 +446,4 @@ auto RequirementMatcher::MatchesInScope(const Function& r, const Function& f, co
     return same;
 }
 
-} // namespace crux
+} // namespace Agni

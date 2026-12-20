@@ -36,7 +36,7 @@
 #include "sema/substitution.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 E Instantiator::Clone(const Expr& e) {
   if (Bailed()) {
@@ -403,4 +403,4 @@ E Instantiator::Clone(const Expr& e) {
   return FinishClone(e, std::move(c));
 }
 
-}  // namespace crux
+}  // namespace Agni

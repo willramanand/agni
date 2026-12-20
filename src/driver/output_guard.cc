@@ -17,7 +17,7 @@
 #include "source/source_file.h"
 #include "stage_timer.hpp"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 void OutputGuard::IndexRequiredInputs() {
@@ -141,4 +141,4 @@ bool OutputGuard::MatchesLoadedInput(const fs::path& destination,
   }
   return false;
 }
-}  // namespace crux
+}  // namespace Agni

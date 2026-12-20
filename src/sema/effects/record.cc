@@ -16,7 +16,7 @@
 #include "model/type.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 void AppendLenPrefixed(std::string& out, std::string_view text) {
@@ -334,4 +334,4 @@ void EffectRecorder::AsyncOperation(const Function& fn) {
   Push(std::move(fx));
 }
 
-}  // namespace crux
+}  // namespace Agni

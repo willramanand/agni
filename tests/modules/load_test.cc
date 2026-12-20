@@ -41,7 +41,7 @@
 #include "syntax/token.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 namespace {
 namespace fs = std::filesystem;
 void Require(bool ok, const char* message) {
@@ -308,17 +308,17 @@ void PackageReuse() {
           "stale package reads source without snapshot fixups");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 
 int main() {
   try {
-    crux::Observers();
-    crux::Discovery();
-    crux::Partial();
-    crux::Reject("module std::bad; pub fn hidden() {}", "E0116");
-    crux::Reject("module local; pub fn hidden() {}", "E0111");
-    crux::Reuse();
-    crux::PackageReuse();
+    Agni::Observers();
+    Agni::Discovery();
+    Agni::Partial();
+    Agni::Reject("module std::bad; pub fn hidden() {}", "E0116");
+    Agni::Reject("module local; pub fn hidden() {}", "E0111");
+    Agni::Reuse();
+    Agni::PackageReuse();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

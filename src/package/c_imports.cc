@@ -25,7 +25,7 @@
 #include "support/tool_name.h"
 #include "toml_include.hpp"
 
-namespace crux::project {
+namespace Agni::project {
 namespace fs = std::filesystem;
 
 fs::path CImportOutput(const fs::path& root, const CImport& import) {
@@ -63,9 +63,9 @@ bool CImportIsVendored(const fs::path& root, const CImport& import) {
                           error);
 }
 
-}  // namespace crux::project
+}  // namespace Agni::project
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 namespace {
 
 constexpr std::string_view kCImportLockKey = "c_import";
@@ -153,9 +153,9 @@ std::expected<std::vector<CImportLock>, Error> CImportRows(
 }
 
 }  // namespace
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
-namespace crux::project {
+namespace Agni::project {
 
 std::expected<std::vector<CImportLock>, Error> TryReadCImportLock(
     const fs::path& root) {
@@ -400,4 +400,4 @@ std::expected<void, Error> TryAttachCImports(
 }
 
 
-}  // namespace crux::project
+}  // namespace Agni::project

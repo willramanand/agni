@@ -22,7 +22,7 @@
 #include "sema/passes/units.h"
 #include "sema/types/array_storage.h"
 
-namespace crux
+namespace Agni
 {
 
 namespace
@@ -184,4 +184,4 @@ void CheckTraits(Program& program, const PhaseUnits& units, DeclarationRecovery&
     }
 }
 
-} // namespace crux
+} // namespace Agni

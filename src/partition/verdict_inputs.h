@@ -6,7 +6,7 @@
 #include "base/digest.h"
 #include "partition/verdict_dependencies.h"
 
-namespace crux {
+namespace Agni {
 
 class Instantiator;
 struct Program;
@@ -18,6 +18,6 @@ std::vector<InstanceVerdictKeyInputs> BuildVerdictInputs(
     const Program& program, const Instantiator& inst, const Partition& result,
     const Digest& slot_key);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PARTITION_VERDICT_INPUTS_H_

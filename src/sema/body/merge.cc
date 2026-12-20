@@ -19,7 +19,7 @@
 #include "sema/body/result.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 void SortBodyResults(std::vector<BodyResult>& results) {
@@ -167,4 +167,4 @@ BodyMergeStats MergeBodyResults(
   return stats;
 }
 
-}  // namespace crux
+}  // namespace Agni

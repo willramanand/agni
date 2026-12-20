@@ -11,7 +11,7 @@
 #include "cache/object_store.h"
 #include "cache/products.h"
 #include "cache/stat_index.h"
-namespace crux {
+namespace Agni {
 struct FileRequest;
 struct NoopProbe;
 struct SnapshotPlan;
@@ -42,5 +42,5 @@ struct CacheState {
   std::filesystem::path placed_dev_deps_runtime;
   std::optional<FileDigest> placed_dev_deps_digest;
 };
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_CACHE_STATE_H_

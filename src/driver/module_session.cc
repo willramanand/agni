@@ -26,7 +26,7 @@
 #include "support/stage_timer.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 
 namespace fs = std::filesystem;
 namespace {
@@ -165,4 +165,4 @@ Program LoadProgramPartial(Source& entry, Module module, const fs::path& root,
                          {.sources = &sources, .keep_partial = true});
 }
 
-}  // namespace crux
+}  // namespace Agni

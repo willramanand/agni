@@ -8,7 +8,7 @@
 #include "model/generic_param.h"
 #include "model/type.h"
 
-namespace crux::syntax_codec_internal {
+namespace Agni::syntax_codec_internal {
 
 void AstEncoder::WriteTargetPred(const TargetPredicate& p) {
   const CodecWriter::DepthGuard dg(w);
@@ -277,4 +277,4 @@ void AstEncoder::WriteGenericParams(const std::vector<GenericParam>& gs) {
   }
 }
 
-}  // namespace crux::syntax_codec_internal
+}  // namespace Agni::syntax_codec_internal

@@ -18,7 +18,7 @@
 #include "model/type.h"
 #include "source/span.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 E AstReader::ReadOptExpr() {
   if (!r.ReadBool()) {
@@ -671,4 +671,4 @@ void AstReader::ReadStmt(Stmt& s) {
   s.increment = ReadOptStmt();
 }
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal

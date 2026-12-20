@@ -9,7 +9,7 @@
 #include "package/error.h"
 #include "registry_source.hpp"
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 struct GitDepSpec {
   std::string url, rev, tag, branch, version, subdir, package;
@@ -45,6 +45,6 @@ using RegistryResolverFn =
         const std::string& requirer_name, const std::string& alias,
         const RegistryDepSpec& spec)>;
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
 #endif  // AGNI_SRC_PACKAGE_DEPENDENCY_CHOICE_H_

@@ -9,7 +9,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct SymbolReference {
   enum Kind {
@@ -76,6 +76,6 @@ struct ResolutionIndex {
   size_t probe_bodies_skipped = 0;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_ANALYSIS_RESOLUTION_INDEX_H_

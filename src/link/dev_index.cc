@@ -23,7 +23,7 @@
 #include "platform/file_stat.h"
 #include "platform/files.h"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 namespace {
@@ -243,4 +243,4 @@ void WriteDevDepsFastIndexWindows(
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

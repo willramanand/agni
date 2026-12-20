@@ -2,7 +2,7 @@
 
 #include <vector>
 
-namespace crux
+namespace Agni
 {
 struct Program;
 struct Structure;
@@ -14,4 +14,4 @@ void MeasureAsyncFrame(Program& program, const Structure& operation, Source& sou
 // Invalidate all by-value parents before remeasuring finalized instances.
 // A parent cannot retain its child's provisional frame layout.
 void RemeasureAsyncFrames(Program& program, const std::vector<const Structure*>& frames);
-} // namespace crux
+} // namespace Agni

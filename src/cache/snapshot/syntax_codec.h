@@ -23,7 +23,7 @@
 #include "base/digest.h"
 #include "model/module.h"
 
-namespace crux {
+namespace Agni {
 
 inline constexpr char kAstCodecMagic[8] = {'C', 'L', 'X',  'A',
                                            '0', '1', '\0', '\0'};
@@ -65,6 +65,6 @@ std::optional<EncodedModuleAst> EncodeModuleAst(const Module& module);
 // span checks.
 bool DecodeModuleAst(std::string_view bytes, size_t source_size, Module& out);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_SNAPSHOT_SYNTAX_CODEC_H_

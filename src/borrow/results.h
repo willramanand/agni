@@ -30,7 +30,7 @@
 #include "sema/substitution.h"
 #include "source/source_file.h"
 
-namespace crux::borrow_results {
+namespace Agni::borrow_results {
 // A call can transfer a duty through storage or a projected type. Keep
 // the declaration, not just its name, until all workers have joined.
 struct Edge {
@@ -858,6 +858,6 @@ inline void validate(Program& program, const std::vector<Edges>& units,
     }
   }
 }
-}  // namespace crux::borrow_results
+}  // namespace Agni::borrow_results
 
 #endif  // AGNI_SRC_BORROW_RESULTS_H_

@@ -10,7 +10,7 @@
 #include "model/ast.h"
 #include "model/function.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 class ClosureScanner {
@@ -210,4 +210,4 @@ void ScanClosure(Function& function, std::vector<std::string>& rebound,
   ClosureScanner(function, rebound, nested).Scan();
 }
 
-}  // namespace crux
+}  // namespace Agni

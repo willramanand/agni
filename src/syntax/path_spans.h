@@ -7,7 +7,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 // Skip path whitespace and comments in [at, end).
 size_t SkipPathTrivia(const std::string& text, size_t at, size_t end);
@@ -33,6 +33,6 @@ Span IdentifierBefore(const std::string& text, size_t before, char separator);
 // access.
 Span MemberAfter(const std::string& text, size_t after);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SYNTAX_PATH_SPANS_H_

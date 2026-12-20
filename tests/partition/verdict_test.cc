@@ -10,19 +10,19 @@
 #include "partition/verdict_dependencies.h"
 
 namespace {
-std::vector<crux::InstanceVerdictKeyInputs> Fixture() {
-  std::vector<crux::InstanceVerdictKeyInputs> inputs(5);
+std::vector<Agni::InstanceVerdictKeyInputs> Fixture() {
+  std::vector<Agni::InstanceVerdictKeyInputs> inputs(5);
   size_t i = 0;
   for (const char* name : {"a", "b", "c", "d", "e"}) {
     auto& input = inputs[i++];
     input.instance_id = name;
-    input.slot_digest = crux::HashBytes("slot");
-    input.template_digest = crux::HashBytes(name);
-    input.substitution_digest = crux::HashBytes("substitution");
-    input.layout_digest = crux::HashBytes("layout");
-    input.impl_digest = crux::HashBytes("impl");
-    input.const_digest = crux::HashBytes("const");
-    input.receiver_result_digest = crux::HashBytes("receiver");
+    input.slot_digest = Agni::HashBytes("slot");
+    input.template_digest = Agni::HashBytes(name);
+    input.substitution_digest = Agni::HashBytes("substitution");
+    input.layout_digest = Agni::HashBytes("layout");
+    input.impl_digest = Agni::HashBytes("impl");
+    input.const_digest = Agni::HashBytes("const");
+    input.receiver_result_digest = Agni::HashBytes("receiver");
   }
   return inputs;
 }
@@ -40,14 +40,14 @@ void CheckDependencies() {
       "ec19c9ef9e8a9a08ef38e0566bf98c222e98426b5b68130a9d5b9bfc6eef17a3",
       "d4eceb83ffbbbe597b82b91a89ddcabb4f6f33da8965d9bee6baa4c07f6e0648",
   };
-  const auto secret = crux::HashBytes("fixture");
+  const auto secret = Agni::HashBytes("fixture");
   auto inputs = Fixture();
-  const auto keys = crux::ComputeVerdictKeys(secret, inputs, edges);
+  const auto keys = Agni::ComputeVerdictKeys(secret, inputs, edges);
   if (keys.size() != kExpected.size()) {
     throw std::runtime_error("verdict count");
   }
   for (size_t i = 0; i < keys.size(); ++i) {
-    if (crux::ToHex(keys[i]) != kExpected[i]) {
+    if (Agni::ToHex(keys[i]) != kExpected[i]) {
       throw std::runtime_error("pre-split key bytes");
     }
   }
@@ -60,13 +60,13 @@ void CheckDependencies() {
   auto reordered = edges;
   reordered[0] = {2, 1};
   auto same = Fixture();
-  if (crux::ComputeVerdictKeys(secret, same, reordered) != keys) {
+  if (Agni::ComputeVerdictKeys(secret, same, reordered) != keys) {
     throw std::runtime_error("duplicate and reordered calls");
   }
 
   auto edited = Fixture();
-  edited[3].layout_digest = crux::HashBytes("changed");
-  const auto changed = crux::ComputeVerdictKeys(secret, edited, edges);
+  edited[3].layout_digest = Agni::HashBytes("changed");
+  const auto changed = Agni::ComputeVerdictKeys(secret, edited, edges);
   // Leaf, cycle and root change together. The disconnected node stays fixed.
   for (size_t i = 0; i < 4; ++i) {
     if (keys[i] == changed[i]) {

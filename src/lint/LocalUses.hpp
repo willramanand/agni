@@ -9,7 +9,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Expr;
 struct MatchArm;
@@ -67,4 +67,4 @@ struct Touched {
 
 std::vector<Span> merge_inactive_spans(const std::vector<Span>& spans);
 
-}  // namespace crux
+}  // namespace Agni

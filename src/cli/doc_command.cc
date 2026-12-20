@@ -39,9 +39,9 @@
 #include "syntax/token.h"
 #include "target.hpp"
 
-namespace crux::cli {
+namespace Agni::cli {
 namespace fs = std::filesystem;
-namespace cp = crux::project;
+namespace cp = Agni::project;
 namespace {
 // `agni doc --open`: hands `target` to the desktop opener and returns at once.
 // The opener is never waited on (xdg-open may block until the browser exits);
@@ -90,8 +90,8 @@ std::expected<bool, project::Error> EmitConventionViolations(
   }
   const auto& entry_pkg = graph.packages.at(graph.entry);
   const auto read =
-      crux::ReadBounded(entry_pkg.entry, size_t{256} * 1024 * 1024);
-  if (read.status != crux::BoundedRead::kOk) {
+      Agni::ReadBounded(entry_pkg.entry, size_t{256} * 1024 * 1024);
+  if (read.status != Agni::BoundedRead::kOk) {
     return std::unexpected(project::Error(
         "PKG0002", "cannot read entry source: " + entry_pkg.entry.string()));
   }
@@ -101,44 +101,44 @@ std::expected<bool, project::Error> EmitConventionViolations(
     return std::unexpected(plan_text_res.error());
   }
   const std::string& plan_text = *plan_text_res;
-  std::vector<crux::Diagnostic> findings;
-  crux::ClearThreadBail();
+  std::vector<Agni::Diagnostic> findings;
+  Agni::ClearThreadBail();
   const auto bail_error = []() {
     const bool cancelled =
-        crux::CurrentThreadBail() == crux::ThreadBailKind::kCancelled;
-    crux::ClearThreadBail();
+        Agni::CurrentThreadBail() == Agni::ThreadBailKind::kCancelled;
+    Agni::ClearThreadBail();
     return std::unexpected(project::Error(
         "PKG0002", cancelled ? "compilation cancelled" : "compilation stopped"));
   };
-    crux::Source src{entry_pkg.entry.string(), read.text, {}};
+    Agni::Source src{entry_pkg.entry.string(), read.text, {}};
     if (!src.try_validate()) {
       return std::unexpected(project::Error("PKG0002", "compilation stopped"));
     }
-    const auto sp = crux::try_read_source_plan(src, fs::path(), &plan_text);
+    const auto sp = Agni::try_read_source_plan(src, fs::path(), &plan_text);
     if (!sp) {
       return std::unexpected(project::Error("PKG0002", "compilation stopped"));
     }
-    std::vector<crux::Token> tokens;
-    crux::Module mod;
-    if (!crux::TryLex(src, tokens) || !crux::TryParse(src, tokens, mod)) {
+    std::vector<Agni::Token> tokens;
+    Agni::Module mod;
+    if (!Agni::TryLex(src, tokens) || !Agni::TryParse(src, tokens, mod)) {
       return std::unexpected(project::Error("PKG0002", "compilation stopped"));
     }
     auto prog =
-        crux::LoadProgram(src, std::move(mod), entry_pkg.entry.parent_path(),
+        Agni::LoadProgram(src, std::move(mod), entry_pkg.entry.parent_path(),
                           sp.get(), build.selected);
-    if (crux::HasThreadBail()) {
+    if (Agni::HasThreadBail()) {
       return bail_error();
     }
-    crux::check(prog, false);
-    if (crux::HasThreadBail()) {
+    Agni::check(prog, false);
+    if (Agni::HasThreadBail()) {
       return bail_error();
     }
     uint64_t borrow_work = 0;
-    if (!crux::TryCheckBorrows(prog, borrow_work) || crux::HasThreadBail()) {
+    if (!Agni::TryCheckBorrows(prog, borrow_work) || Agni::HasThreadBail()) {
       return bail_error();
     }
-    findings = crux::doc::CheckConventions(prog);
-    if (crux::HasThreadBail()) {
+    findings = Agni::doc::CheckConventions(prog);
+    if (Agni::HasThreadBail()) {
       return bail_error();
     }
   if (findings.empty()) {
@@ -171,7 +171,7 @@ std::expected<int, project::Error> RunDocCommand(
   const auto& entry = graph.packages.at(graph.entry);
   const auto doc_state_dir = std::string(".agni");
   if (!custom_cache) {
-    if (const auto ok = crux::TryRequireNoLinks(
+    if (const auto ok = Agni::TryRequireNoLinks(
             root, fs::path(doc_state_dir) / "compiler", "cache directory");
         !ok) {
       return std::unexpected(project::Error("PKG0002", ok.error()));
@@ -196,7 +196,7 @@ std::expected<int, project::Error> RunDocCommand(
   if (!plan_text_res) {
     return std::unexpected(plan_text_res.error());
   }
-  auto plan = crux::cli::PlanFile::Create(*plan_text_res);
+  auto plan = Agni::cli::PlanFile::Create(*plan_text_res);
   if (!plan) {
     const std::string code =
         plan.error().code.empty() ? std::string("PKG0002") : plan.error().code;
@@ -223,7 +223,7 @@ std::expected<int, project::Error> RunDocCommand(
     command.push_back("--priority=" + options.priority_flag);
   }
   const auto start = std::chrono::steady_clock::now();
-  auto captured = crux::TryCaptureProcess(command, SIZE_MAX, false, 0, nullptr,
+  auto captured = Agni::TryCaptureProcess(command, SIZE_MAX, false, 0, nullptr,
                                           nullptr,
                                           &build.transport.diag_environment);
   if (!captured) {
@@ -231,7 +231,7 @@ std::expected<int, project::Error> RunDocCommand(
   }
   report.compiler = std::move(*captured);
   report.phases.push_back(
-      {"compiler_doc", crux::cli::ElapsedMilliseconds(start), std::nullopt});
+      {"compiler_doc", Agni::cli::ElapsedMilliseconds(start), std::nullopt});
   const int code = report.compiler->exit_code;
   if (code == 0 && options.open_site) {
     // Hand index.html to the desktop's default browser, detached (never waited
@@ -259,4 +259,4 @@ std::expected<int, project::Error> RunDocCommand(
   report.Emit(code);
   return code;
 }
-}  // namespace crux::cli
+}  // namespace Agni::cli

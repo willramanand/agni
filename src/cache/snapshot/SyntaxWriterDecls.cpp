@@ -6,7 +6,7 @@
 #include "model/declarations.h"
 #include "model/module.h"
 
-namespace crux::syntax_codec_internal {
+namespace Agni::syntax_codec_internal {
 
 void AstEncoder::WriteField(const Field& f) {
   w.WriteString(f.name);
@@ -425,4 +425,4 @@ void AstEncoder::WriteModule(const Module& m) {
   }
 }
 
-}  // namespace crux::syntax_codec_internal
+}  // namespace Agni::syntax_codec_internal

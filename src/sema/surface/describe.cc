@@ -21,7 +21,7 @@
 #include "sema/surface/DescribeInternal.hpp"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 
 std::expected<SplitInterfaceText, std::string> DescribeInterface(
     const Program& program, size_t unit_idx) {
@@ -629,4 +629,4 @@ std::expected<SplitInterfaceText, std::string> DescribeInterface(
   return parts;
 }
 
-}  // namespace crux
+}  // namespace Agni

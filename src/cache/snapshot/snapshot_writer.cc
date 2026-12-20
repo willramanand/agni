@@ -31,7 +31,7 @@
 #include "platform/environment.h"
 #include "platform/file_stat.h"
 
-namespace crux {
+namespace Agni {
 
 namespace fs = std::filesystem;
 
@@ -465,4 +465,4 @@ std::optional<std::string> SerializeStdSnapshot(
                                std_unit_indices, existing_to_merge, false);
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -7,7 +7,7 @@
 
 #include "base/file_metadata.h"
 
-namespace crux {
+namespace Agni {
 
 // Both observations belong to a particular revision. Replace them together
 // when installing edited bytes, and restore them together on rollback.
@@ -26,6 +26,6 @@ struct SourceOrigin {
   std::optional<FileStatMeta> read_stat;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SOURCE_SOURCE_ORIGIN_H_

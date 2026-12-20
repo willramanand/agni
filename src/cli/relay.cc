@@ -6,7 +6,7 @@
 #include <cstddef>
 #endif
 
-namespace crux::cli {
+namespace Agni::cli {
 // Writes captured child output to one of our streams. On Windows the stream is
 // text mode (it turns '\n' into CRLF) while the compiler already wrote CRLF
 // through its own text-mode streams, so a CR before '\n' is dropped here: each
@@ -25,4 +25,4 @@ void Relay(std::ostream& stream, const std::string& text) {
   stream << text;
 #endif
 }
-}  // namespace crux::cli
+}  // namespace Agni::cli

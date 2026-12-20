@@ -10,7 +10,7 @@
 #include "sema/types/array_storage.h"
 #include "sema/types/result_positions.h"
 
-namespace crux {
+namespace Agni {
 
 void CheckBodySignatures(Program& program, Unit& unit,
                          DeclarationRecovery& recovery) {
@@ -144,4 +144,4 @@ void CheckBodySignatures(Program& program, Unit& unit,
   recovery.Propagate(program);
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -17,7 +17,7 @@
 #include "model/type.h"
 #include "target.hpp"
 
-namespace crux::syntax_codec_internal {
+namespace Agni::syntax_codec_internal {
 
 void AstDecoder::ReadTargetPred(TargetPredicate& p) {
   const CodecReader::DepthGuard dg(r);
@@ -345,4 +345,4 @@ void AstDecoder::ReadGenericParams(std::vector<GenericParam>& out) {
   }
 }
 
-}  // namespace crux::syntax_codec_internal
+}  // namespace Agni::syntax_codec_internal

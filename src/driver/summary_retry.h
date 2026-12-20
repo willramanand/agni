@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_DRIVER_SUMMARY_RETRY_H_
 #define AGNI_SRC_DRIVER_SUMMARY_RETRY_H_
 
-namespace crux {
+namespace Agni {
 enum class FileAttempt { kInitial, kWithoutSummaries };
 
 struct FileAttemptOutcome {
@@ -22,6 +22,6 @@ template <typename Compile, typename Reset>
   reset();
   return compile(FileAttempt::kWithoutSummaries);
 }
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DRIVER_SUMMARY_RETRY_H_

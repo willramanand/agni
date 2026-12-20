@@ -9,7 +9,7 @@
 #include "backend/x64/value_types.h"
 #include "ir/builder.h"
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 using lowering::BinOp;
 using lowering::IrTypeNode;
@@ -203,4 +203,4 @@ void FunctionEncoder::EmitBinary(const FastInst& inst) {
   StoreSlotGpr(inst.result, inst.type, kRax);
 }
 
-}  // namespace crux::x64
+}  // namespace Agni::x64

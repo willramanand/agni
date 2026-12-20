@@ -6,12 +6,12 @@
 #include "analysis/resolution_index.h"
 #include "lsp/documents.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 
 std::string OwnershipHoverNotes(const Analysis& analysis,
                                 const SymbolReference& found,
                                 const std::string& systems);
 
-}  // namespace crux::lsp
+}  // namespace Agni::lsp
 
 #endif  // AGNI_SRC_LSP_NAVIGATION_OWNERSHIP_H_

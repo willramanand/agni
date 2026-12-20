@@ -22,7 +22,7 @@
 #include "sema/context.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 void TestDeclarationOwner() {
@@ -134,12 +134,12 @@ void TestDerefLink() {
           "discarded reference restored during refresh");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestDeclarationOwner();
-    crux::TestSourceLinks();
-    crux::TestDerefLink();
+    Agni::TestDeclarationOwner();
+    Agni::TestSourceLinks();
+    Agni::TestDerefLink();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

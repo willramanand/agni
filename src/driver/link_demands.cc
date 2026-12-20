@@ -25,7 +25,7 @@
 #include "source/span.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 namespace {
 void CollectAnnotationLibraryNames(const BuiltinAnnotation& a,
@@ -323,4 +323,4 @@ std::vector<std::string_view> VendorArchiveSystemLinks(
   }
   return {};
 }
-}  // namespace crux
+}  // namespace Agni

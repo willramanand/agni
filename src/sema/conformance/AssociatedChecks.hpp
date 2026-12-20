@@ -8,7 +8,7 @@
 #include "sema/passes/declaration_recovery.h"
 #include "source/span.h"
 
-namespace crux
+namespace Agni
 {
 
 struct GenericParam;
@@ -46,4 +46,4 @@ private:
     std::vector<std::pair<PendingAssociatedBound, const GenericParam*>> m_Markers;
 };
 
-} // namespace crux
+} // namespace Agni

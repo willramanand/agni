@@ -20,7 +20,7 @@
 #include "sema/types/resolve.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 // R9 step 1: `Self` / `Self.Name` inside a requirement's type arguments
 // (`Poll<Self.Output>`) resolve with `Self` as one more type parameter, bound
@@ -174,4 +174,4 @@ void AppendAsyncOpProjections(Program& program, GenericParam& owner_param,
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

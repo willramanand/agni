@@ -12,7 +12,7 @@
 #include "ffi/bind_c/bind_c.h"
 #include "ffi/bind_c/clang_fallback.h"
 
-namespace crux::bind_c {
+namespace Agni::bind_c {
 
 std::string Text(const LibClang& clang, CXString value) {
   const char* raw = clang.clang_getCString(value);
@@ -551,4 +551,4 @@ void Generator::TopLevel(CXCursor cursor) {
   }
 }
 
-}  // namespace crux::bind_c
+}  // namespace Agni::bind_c

@@ -10,7 +10,7 @@
 #include "model/arena.h"
 #include "model/module.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 
@@ -79,4 +79,4 @@ bool DecodeModuleAst(std::string_view bytes, size_t source_size, Module& out) {
   return true;
 }
 
-}  // namespace crux
+}  // namespace Agni

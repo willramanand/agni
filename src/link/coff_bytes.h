@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-namespace crux {
+namespace Agni {
 
 namespace link_internal {
 inline std::uint16_t ReadLe16(const unsigned char* p) {
@@ -19,6 +19,6 @@ inline std::uint32_t ReadLe32(const unsigned char* p) {
 }
 }  // namespace link_internal
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_LINK_COFF_BYTES_H_

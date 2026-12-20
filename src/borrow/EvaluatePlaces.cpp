@@ -25,7 +25,7 @@
 #include "syntax/identifier.h"
 #include "typed_walk.hpp"
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 void BorrowChecker::suggest_argument_move(const Expr& e, const State& state,
                                           const char* message) const {
@@ -540,4 +540,4 @@ Value BorrowChecker::evaluate_place(const Expr& e, State& state,
   return unknown(e.type);
 }
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal

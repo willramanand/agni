@@ -11,7 +11,7 @@
 
 #include "doc/doc_comment.h"
 
-namespace crux::doc {
+namespace Agni::doc {
 
 // `{@link path}` -> `` `path` ``, `{@link path label}` -> `label`, outside ```
 // fences and code spans (the doc_links rule); everything else verbatim. The
@@ -33,6 +33,6 @@ std::string TagLine(std::string_view text);
 // tags are left out (W0707 flags them).
 std::string EditorMarkdown(const DocComment& comment);
 
-}  // namespace crux::doc
+}  // namespace Agni::doc
 
 #endif  // AGNI_SRC_DOC_EDITOR_H_

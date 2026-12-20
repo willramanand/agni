@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_SEMA_PASSES_BODY_SIGNATURES_H_
 #define AGNI_SRC_SEMA_PASSES_BODY_SIGNATURES_H_
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Unit;
@@ -12,6 +12,6 @@ class DeclarationRecovery;
 void CheckBodySignatures(Program& program, Unit& unit,
                          DeclarationRecovery& recovery);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_PASSES_BODY_SIGNATURES_H_

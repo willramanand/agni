@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 bool overlaps(const Path& a, const Path& b) {
   if (a.root != b.root) {
@@ -39,4 +39,4 @@ bool overlaps(const Path& a, const Path& b) {
   return true;
 }
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal

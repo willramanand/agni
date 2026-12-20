@@ -21,7 +21,7 @@
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 
 struct Case {
@@ -91,10 +91,10 @@ void Run(const Case& test, bool dense) {
   }
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 
 int main() {
-  using crux::Case;
+  using Agni::Case;
   // Work units and diagnostic spans recorded before the borrow split. The
   // engine override bypasses the small-body shortcut for both runs.
   constexpr Case kCases[] = {
@@ -123,7 +123,7 @@ int main() {
   for (const auto& test : kCases) {
     for (bool dense : {false, true}) {
       try {
-        crux::Run(test, dense);
+        Agni::Run(test, dense);
       } catch (const std::exception& error) {
         std::cerr << (dense ? "dense" : "sparse") << " failed " << error.what()
                   << "\n"
@@ -132,5 +132,5 @@ int main() {
       }
     }
   }
-  crux::set_borrow_engine_for_testing(std::nullopt);
+  Agni::set_borrow_engine_for_testing(std::nullopt);
 }

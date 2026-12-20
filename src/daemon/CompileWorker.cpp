@@ -9,7 +9,7 @@
 #include <unistd.h>
 #endif
 
-namespace crux::daemon_internal {
+namespace Agni::daemon_internal {
 
 CompileWorker::CompileWorker(CompileWorkerContext ctx) : ctx_(std::move(ctx)) {}
 
@@ -154,4 +154,4 @@ void CompileWorker::run() {
     }
 }
 
-} // namespace crux::daemon_internal
+} // namespace Agni::daemon_internal

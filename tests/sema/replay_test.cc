@@ -13,7 +13,7 @@
 #include "model/unit.h"
 #include "sema/check_program.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 
@@ -92,10 +92,10 @@ void TestReplay() {
   Replay(changed, true);
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestReplay();
+    Agni::TestReplay();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

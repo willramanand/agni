@@ -16,7 +16,7 @@
 #include "native_tools.hpp"
 #include "platform/files.h"
 
-namespace crux::bind_c {
+namespace Agni::bind_c {
 namespace {
 std::optional<fs::path> ClangBuiltinIncludeFromBinary(
     const fs::path& bin_or_lib) {
@@ -398,4 +398,4 @@ void ReportSkips(const std::vector<ManifestSkip>& skips) {
   }
 }
 
-}  // namespace crux::bind_c
+}  // namespace Agni::bind_c

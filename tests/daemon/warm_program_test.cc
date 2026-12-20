@@ -11,14 +11,14 @@
 #include "model/program.h"
 
 namespace {
-std::unique_ptr<crux::WarmProgramEntry> Entry(std::string key,
+std::unique_ptr<Agni::WarmProgramEntry> Entry(std::string key,
                                               std::string warning = {}) {
-  auto entry = std::make_unique<crux::WarmProgramEntry>();
+  auto entry = std::make_unique<Agni::WarmProgramEntry>();
   entry->context_key = std::move(key);
-  entry->program = std::make_unique<crux::Program>();
+  entry->program = std::make_unique<Agni::Program>();
   entry->unit_warnings.resize(2);
   if (!warning.empty()) {
-    crux::Diagnostic first{};
+    Agni::Diagnostic first{};
     first.message = warning + " first";
     first.sequence = 8;
     entry->unit_warnings[1].push_back(first);
@@ -30,7 +30,7 @@ std::unique_ptr<crux::WarmProgramEntry> Entry(std::string key,
   return entry;
 }
 
-bool MatchesWarnings(const crux::WarmProgramEntry& entry,
+bool MatchesWarnings(const Agni::WarmProgramEntry& entry,
                      const std::string& name) {
   if (entry.unit_warnings.size() != 2 || !entry.unit_warnings[0].empty())
     return false;
@@ -43,21 +43,21 @@ bool MatchesWarnings(const crux::WarmProgramEntry& entry,
 }
 
 bool CheckRequests() {
-  using crux::DaemonCacheTotalEntries;
-  using crux::DaemonConsumeCacheHit;
-  using crux::DaemonStoreWarmProgram;
-  using crux::DaemonTakeWarmProgram;
+  using Agni::DaemonCacheTotalEntries;
+  using Agni::DaemonConsumeCacheHit;
+  using Agni::DaemonStoreWarmProgram;
+  using Agni::DaemonTakeWarmProgram;
   DaemonStoreWarmProgram(Entry("disabled"));
   if (DaemonCacheTotalEntries() != 0 || DaemonConsumeCacheHit()) return false;
-  crux::daemon_set_server_process(true);
+  Agni::daemon_set_server_process(true);
   DaemonStoreWarmProgram(Entry("first", "a"));
   DaemonStoreWarmProgram(Entry("second", "b"));
   auto program = DaemonTakeWarmProgram("first");
   if (!program || !MatchesWarnings(*program, "a") ||
       DaemonTakeWarmProgram("first") || DaemonCacheTotalEntries() != 1)
     return false;
-  crux::DaemonNoteCacheHit();
-  crux::DaemonNoteCacheHit();
+  Agni::DaemonNoteCacheHit();
+  Agni::DaemonNoteCacheHit();
   if (!DaemonConsumeCacheHit() || DaemonConsumeCacheHit()) return false;
   DaemonStoreWarmProgram(std::move(program));
   DaemonStoreWarmProgram(Entry("first"));
@@ -72,15 +72,15 @@ bool CheckRequests() {
   if (!other || !MatchesWarnings(*other, "b") || DaemonCacheTotalEntries() != 0)
     return false;
   DaemonStoreWarmProgram(std::move(other));
-  crux::DaemonCacheEvictAll();
+  Agni::DaemonCacheEvictAll();
   return DaemonCacheTotalEntries() == 0 && !DaemonTakeWarmProgram("second");
 }
 }  // namespace
 
 int main() {
   const bool ok = CheckRequests();
-  crux::DaemonCacheEvictAll();
-  crux::daemon_set_server_process(false);
+  Agni::DaemonCacheEvictAll();
+  Agni::daemon_set_server_process(false);
   if (!ok)
     std::cerr << "warm program ownership, warning order or request hit "
                  "accounting changed\n";

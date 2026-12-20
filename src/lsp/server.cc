@@ -37,7 +37,7 @@
 #include "support/tool_name.h"
 #include "target.hpp"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 using Agni::Protocol::Json;
 using Agni::Protocol::TryParseJson;
 // Only ids a request may carry (integer, or a string of at most 256 bytes) are
@@ -886,4 +886,4 @@ int RunLanguageServer(int argc, char** argv) {
   // destructors.
   std::_Exit(code);
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

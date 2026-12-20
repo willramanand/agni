@@ -36,7 +36,7 @@
 #include <unistd.h>
 #endif
 
-namespace crux::progress {
+namespace Agni::progress {
 namespace {
 using Clock = std::chrono::steady_clock;
 // The terminal line is redrawn at most this often (and only when its text changed).
@@ -323,7 +323,7 @@ bool valid_value(std::string_view value) {
     return value == "auto" || value == "always" || value == "never";
 }
 bool stderr_terminal() {
-    return crux::StderrIsTerminal();
+    return Agni::StderrIsTerminal();
 }
 std::optional<Mode> resolve(std::string_view flag, bool json) {
     std::string value(flag);
@@ -529,4 +529,4 @@ void print_line(const std::string& line) {
     std::fwrite(text.data(), 1, text.size(), stderr);
     std::fflush(stderr);
 }
-} // namespace crux::progress
+} // namespace Agni::progress

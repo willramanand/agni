@@ -14,7 +14,7 @@
 #include "model/program.h"
 #include "model/type.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 bool FieldHoldsBorrow(const Field& field) {
@@ -342,4 +342,4 @@ std::string BorrowedInstanceNote(const Program& program, const Type& type) {
   return note;
 }
 
-}  // namespace crux
+}  // namespace Agni

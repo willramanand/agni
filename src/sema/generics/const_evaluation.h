@@ -3,7 +3,7 @@
 
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 namespace lowering {
@@ -17,6 +17,6 @@ struct Generics;
 const_eval::Generics ConstGenericsOf(Program& program, lowering::IrTypes& types,
                                      std::string site_module = {});
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_GENERICS_CONST_EVALUATION_H_

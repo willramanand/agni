@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_SEMA_PASSES_ANNOTATION_DECLARATIONS_H_
 #define AGNI_SRC_SEMA_PASSES_ANNOTATION_DECLARATIONS_H_
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 class PhaseUnits;
@@ -12,6 +12,6 @@ class DeclarationRecovery;
 void CheckAnnotationDeclarations(Program& program, const PhaseUnits& units,
                                  DeclarationRecovery& recovery);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_PASSES_ANNOTATION_DECLARATIONS_H_

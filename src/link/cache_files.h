@@ -5,7 +5,7 @@
 #include <filesystem>
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 constexpr std::size_t kStdBundleMaxMetaBytes = 512;
 constexpr std::size_t kDevDepsMaxMetaBytes = 1024;
@@ -15,6 +15,6 @@ bool PublishBundleBestEffort(const std::filesystem::path& staged,
                              const std::filesystem::path& dest);
 }  // namespace link_internal
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_LINK_CACHE_FILES_H_

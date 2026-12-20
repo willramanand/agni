@@ -13,7 +13,7 @@
 #include "lsp/workspace.h"
 #include "stack.hpp"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 AnalysisWorker::AnalysisWorker(std::function<void()> done_hook)
     : finished_(std::move(done_hook)) {
   // The frontend recurses per nesting level, so analyses need the frontend
@@ -91,4 +91,4 @@ void AnalysisWorker::Loop() {
     finished_();
   }
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

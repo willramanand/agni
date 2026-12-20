@@ -10,7 +10,7 @@
 #include "package/error.h"
 #include "toml_include.hpp"
 
-namespace crux::project {
+namespace Agni::project {
 struct ProjectInputs;
 
 // Package-owned validators. The integration borrows the table only while
@@ -34,6 +34,6 @@ extern const ManifestSection kProjectSection;
 std::expected<std::shared_ptr<const ProjectInputs>, Error> ReadProjectInputs(
     const toml::table& data, const std::filesystem::path& root,
     const std::filesystem::path& workspace, const ManifestRules& rules);
-}  // namespace crux::project
+}  // namespace Agni::project
 
 #endif  // AGNI_SRC_PACKAGE_MANIFEST_SECTION_H_

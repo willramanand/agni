@@ -35,7 +35,7 @@
 #include "source/input_probe.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 
 struct ResolutionIndex;
 struct BodySummaries;
@@ -429,6 +429,6 @@ inline bool library_export(const Program& program, const Unit& unit,
           unit.package_id == program.units[0]->package_id);
 }
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_PROGRAM_H_

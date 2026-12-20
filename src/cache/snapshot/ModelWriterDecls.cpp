@@ -11,7 +11,7 @@
 #include "language/capabilities.h"
 #include "model/declarations.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 void AstWriter::WriteField(const Field& f) {
   w.WriteString(f.name);
@@ -386,4 +386,4 @@ void AstWriter::WriteAssocConst(const AssociatedConst& c) {
   WriteOptType(c.resolved);
 }
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal

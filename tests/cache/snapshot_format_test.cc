@@ -23,8 +23,8 @@
 #include "source/span.h"
 
 namespace {
-static_assert(crux::kStdSnapshotVersion == 23);
-static_assert(crux::kPkgSnapshotVersion == 11);
+static_assert(Agni::kStdSnapshotVersion == 23);
+static_assert(Agni::kPkgSnapshotVersion == 11);
 
 bool Require(bool ok, const char* message) {
   if (!ok) {
@@ -37,16 +37,16 @@ bool Require(bool ok, const char* message) {
 bool CheckSnapshot(bool package) {
   const std::filesystem::path root = "fixture";
   const auto file = root / "std" / "sample.agni";
-  crux::Program program;
+  Agni::Program program;
   program.phases_complete = true;
   program.borrows_checked = true;
-  program.units.push_back(std::make_unique<crux::Unit>());
-  auto unit = std::make_unique<crux::Unit>();
-  unit->storage = std::make_unique<crux::Source>();
+  program.units.push_back(std::make_unique<Agni::Unit>());
+  auto unit = std::make_unique<Agni::Unit>();
+  unit->storage = std::make_unique<Agni::Source>();
   unit->source = unit->storage.get();
   unit->source->text = "module std::sample;\npub fn answer(): i32;\n";
   unit->source->path = file.string();
-  unit->origin.read_stat = crux::FileStatMeta{};
+  unit->origin.read_stat = Agni::FileStatMeta{};
   unit->origin.read_stat->size = unit->source->text.size();
   unit->module.name = "std.sample";
   unit->shipped_std = !package;
@@ -55,24 +55,24 @@ bool CheckSnapshot(bool package) {
   fn.name = "answer";
   fn.link_name = "sample.answer";
   fn.public_symbol = true;
-  fn.result = crux::Type{"i32"};
+  fn.result = Agni::Type{"i32"};
   fn.span = {20, 41};
   unit->inactive_spans.push_back({1, 4});
   program.units.push_back(std::move(unit));
 
-  const auto secret = crux::HashBytes("snapshot fixture");
-  const auto context = crux::HashBytes("snapshot context");
+  const auto secret = Agni::HashBytes("snapshot fixture");
+  const auto context = Agni::HashBytes("snapshot context");
   const auto bytes =
-      package ? crux::SerializePackageSnapshot(secret, context, "demo", root,
+      package ? Agni::SerializePackageSnapshot(secret, context, "demo", root,
                                                {}, {}, program)
-              : crux::SerializeStdSnapshot(secret, context, program, root);
+              : Agni::SerializeStdSnapshot(secret, context, program, root);
   if (!Require(bytes.has_value(), "serializing fixture")) return false;
   auto parse = [&](std::string data) {
     if (!package)
-      return crux::ParseStdSnapshot(secret, context, std::move(data));
+      return Agni::ParseStdSnapshot(secret, context, std::move(data));
     auto outer =
-        crux::ParsePackageSnapshot(secret, "demo", context, std::move(data));
-    return outer ? std::optional<crux::StdSnapshot>(std::move(outer->bundle))
+        Agni::ParsePackageSnapshot(secret, "demo", context, std::move(data));
+    return outer ? std::optional<Agni::StdSnapshot>(std::move(outer->bundle))
                  : std::nullopt;
   };
   const std::string_view magic(package ? "CXPK01\0\0" : "CXMD01\0\0", 8);
@@ -106,20 +106,20 @@ bool CheckSnapshot(bool package) {
       snapshot->RawView().substr(snapshot->prog_offset, snapshot->prog_size);
   // Recorded before splitting std_snapshot.cpp at 127d6316c. The enclosing
   // manifest includes a wall-clock timestamp. These payloads are deterministic.
-  if (!Require(blob.size() == 126 && crux::HashHex(blob) ==
+  if (!Require(blob.size() == 126 && Agni::HashHex(blob) ==
                                          "6bb59470ddbddff3b0bddadf3e8ed81b3b396"
                                          "7105a4aabf0a562d1a459b08b93",
                "unit wire bytes"))
     return false;
-  if (!Require(tables.size() == 19 && crux::HashHex(tables) ==
+  if (!Require(tables.size() == 19 && Agni::HashHex(tables) ==
                                           "8889cccff881662bea300cf9973c7790ccb9"
                                           "0002d4fb29ff0860680e6db2582e",
                "program tables wire bytes"))
     return false;
-  crux::Source source;
-  crux::Module module;
-  std::vector<crux::Span> inactive;
-  crux::StdSnapshotUnitFixups fixups;
+  Agni::Source source;
+  Agni::Module module;
+  std::vector<Agni::Span> inactive;
+  Agni::StdSnapshotUnitFixups fixups;
   auto decode = [&] {
     return snapshot->DecodeUnit(0, file, source, module, inactive, fixups);
   };

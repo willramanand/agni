@@ -6,7 +6,7 @@
 #include "cache/snapshot/binary.h"
 #include "model/ast.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 void AstWriter::WriteOptExpr(const Expr* e) {
   w.WriteBool(e != nullptr);
@@ -509,4 +509,4 @@ void AstWriter::WriteStmt(const Stmt& s) {
   WriteOptStmt(s.increment.get());
 }
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal

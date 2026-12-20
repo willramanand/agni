@@ -10,7 +10,7 @@
 #include "backend/x64/bytes.h"
 #include "backend/x64/object.h"
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 std::expected<std::string, std::string> ObjBuilder::EmitElf64() const {
   // Map COFF-style section names to ELF64 names.
@@ -510,4 +510,4 @@ std::expected<std::string, std::string> ObjBuilder::EmitElf64() const {
   return std::string(reinterpret_cast<const char*>(out.data()), out.size());
 }
 
-}  // namespace crux::x64
+}  // namespace Agni::x64

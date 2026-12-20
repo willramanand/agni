@@ -14,7 +14,7 @@
 #include "base/digest.h"
 #include "model/surface_hash.h"
 
-namespace crux {
+namespace Agni {
 
 constexpr size_t kSurfaceDepEntryLimit = size_t{1} << 20;
 constexpr size_t kSurfaceDepMaxBytes = size_t{64} << 20;
@@ -68,6 +68,6 @@ bool PackageSnapshotDepsMatch(
     const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>&
         upstream_states);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_SURFACE_DEPENDENCIES_H_

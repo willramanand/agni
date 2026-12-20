@@ -29,8 +29,8 @@ namespace {
 // Copy of the formatter's `statement_ends` walk (src/format/formatter.cc,
 // file-local there): statement `match` ends + `@target` annotation ends, the
 // bytes after which the Writer breaks the line.
-void StatementEnds(const crux::Stmt& statement, std::vector<size_t>& ends);
-void ExpressionEnds(const crux::Expr& expression, std::vector<size_t>& ends) {
+void StatementEnds(const Agni::Stmt& statement, std::vector<size_t>& ends);
+void ExpressionEnds(const Agni::Expr& expression, std::vector<size_t>& ends) {
   for (const auto& argument : expression.args) {
     ExpressionEnds(*argument, ends);
   }
@@ -43,8 +43,8 @@ void ExpressionEnds(const crux::Expr& expression, std::vector<size_t>& ends) {
     }
   }
 }
-void StatementEnds(const crux::Stmt& statement, std::vector<size_t>& ends) {
-  if (statement.kind == crux::Stmt::Match && !statement.if_let_pattern) {
+void StatementEnds(const Agni::Stmt& statement, std::vector<size_t>& ends) {
+  if (statement.kind == Agni::Stmt::Match && !statement.if_let_pattern) {
     ends.push_back(statement.expr->span.end);
   }
   for (const auto& child : statement.statements) {
@@ -63,7 +63,7 @@ void StatementEnds(const crux::Stmt& statement, std::vector<size_t>& ends) {
     }
   }
 }
-std::vector<size_t> ModuleEnds(const crux::Module& module) {
+std::vector<size_t> ModuleEnds(const Agni::Module& module) {
   std::vector<size_t> ends;
   for (const auto& function : module.functions) {
     StatementEnds(*function.body, ends);
@@ -147,12 +147,12 @@ std::vector<size_t> ModuleEnds(const crux::Module& module) {
 // (roles sorted by byte), then `s <byte>` per logical token split (a logical
 // token starting where no lexer token does: the rest of a split `>>` / `>=`). A
 // lex or parse error: `error <code> <start> <end>`.
-int DumpRoles(crux::Source& source) {
-  std::vector<crux::Token> tokens;
-  crux::SyntaxLayout layout;
-  crux::Module module;
-  if (!source.try_validate() || !crux::TryLex(source, tokens) ||
-      !crux::TryParse(source, tokens, module, {.layout = &layout}) ||
+int DumpRoles(Agni::Source& source) {
+  std::vector<Agni::Token> tokens;
+  Agni::SyntaxLayout layout;
+  Agni::Module module;
+  if (!source.try_validate() || !Agni::TryLex(source, tokens) ||
+      !Agni::TryParse(source, tokens, module, {.layout = &layout}) ||
       !source.diagnostics.empty()) {
     if (source.diagnostics.empty()) {
       std::fprintf(stderr, "parse stopped without a diagnostic\n");
@@ -202,15 +202,15 @@ int main(int argc, char** argv) try {
     std::fprintf(stderr, "cannot read %s\n", file);
     return 2;
   }
-  crux::Source source{
+  Agni::Source source{
       file, std::string(std::istreambuf_iterator<char>(in), {}), {}};
   if (roles) {
-    return crux::run_on_frontend_stack([&] { return DumpRoles(source); });
+    return Agni::run_on_frontend_stack([&] { return DumpRoles(source); });
   }
   // Tokens and trivia merged in source order; trivia kind = 8 + Trivia::Kind.
-  std::vector<crux::Trivia> trivia;
-  std::vector<crux::Token> tokens;
-  if (!source.try_validate() || !crux::TryLex(source, tokens, &trivia)) {
+  std::vector<Agni::Trivia> trivia;
+  std::vector<Agni::Token> tokens;
+  if (!source.try_validate() || !Agni::TryLex(source, tokens, &trivia)) {
     // `error <code number> <start> <end>`: the first diagnostic (E0007 -> 7)
     // and its span.
     if (source.diagnostics.empty()) {

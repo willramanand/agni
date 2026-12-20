@@ -15,7 +15,7 @@
 #include "sema/passes/prepare.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 void Require(bool value, const char* message) {
   if (!value) {
@@ -112,12 +112,12 @@ void TestNestedVisits() {
           "visit escaped the check");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 
 int main() {
   try {
-    crux::TestOrders();
-    crux::TestNestedVisits();
+    Agni::TestOrders();
+    Agni::TestNestedVisits();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

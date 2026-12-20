@@ -46,7 +46,7 @@
 #include "syntax/parser.h"
 #include "syntax/selection.h"
 
-namespace crux::modules_internal {
+namespace Agni::modules_internal {
 
 bool ModuleLoader::Fetch(Fetched& fetched) const {
   const auto& path = fetched.candidate.path;
@@ -452,4 +452,4 @@ LoadOutcome ModuleLoader::Prefetch() {
   return LoadOutcome::kOk;
 }
 
-}  // namespace crux::modules_internal
+}  // namespace Agni::modules_internal

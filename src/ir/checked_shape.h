@@ -7,7 +7,7 @@
 
 #include "ir/builder.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Type;
@@ -18,6 +18,6 @@ std::optional<lowering::IrType> CheckedIrShape(lowering::IrTypes& types,
                                                const Type& t,
                                                std::set<std::string>& open);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_IR_CHECKED_SHAPE_H_

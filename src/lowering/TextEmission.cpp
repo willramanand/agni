@@ -9,7 +9,7 @@
 #include "model/program.h"
 #include "target.hpp"
 
-namespace crux
+namespace Agni
 {
 auto llvm_ir(const Program& program, const Partition& partition, size_t cgu, const LoweringOptions& options)
     -> LowerTextOutcome
@@ -25,4 +25,4 @@ auto llvm_ir(const Program& program, const Partition& partition, size_t cgu, con
     }
     return LowerTextOutcome{sink.finish(), lowering::LowerFailureKind::None, {}, std::nullopt};
 }
-} // namespace crux
+} // namespace Agni

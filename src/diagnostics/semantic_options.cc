@@ -4,7 +4,7 @@
 
 #include "platform/environment.h"
 
-namespace crux {
+namespace Agni {
 
 SemanticOptions ReadSemanticOptions(bool recording_summaries) {
   const auto preview = TryAgniEnv("PREVIEW_CAPABILITY_PROMISES");
@@ -21,4 +21,4 @@ SemanticOptions ReadSemanticOptions(bool recording_summaries) {
   };
 }
 
-}  // namespace crux
+}  // namespace Agni

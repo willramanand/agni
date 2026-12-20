@@ -31,7 +31,7 @@
 #include "sema/substitution.h"
 #include "sema/types/resolve.h"
 
-namespace crux
+namespace Agni
 {
 
 Type projection_type(const Type& parameter, const std::string& name, bool borrows, bool copies, bool plain, bool share,
@@ -483,4 +483,4 @@ std::string associated_bound_miss(Program& program, const GenericParam& paramete
     return {};
 }
 
-} // namespace crux
+} // namespace Agni

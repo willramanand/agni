@@ -13,7 +13,7 @@
 #include "package/features.h"
 #include "package/link_inputs.h"
 
-namespace crux::cli {
+namespace Agni::cli {
 struct ProjectOptions;
 struct ProjectReport;
 
@@ -57,6 +57,6 @@ struct ProjectPlan {
       const ProjectReport& report,
       const std::filesystem::path& custom_cache_root);
 };
-}  // namespace crux::cli
+}  // namespace Agni::cli
 
 #endif  // AGNI_SRC_CLI_PROJECT_PLAN_H_

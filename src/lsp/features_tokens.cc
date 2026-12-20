@@ -25,7 +25,7 @@
 #include "syntax/path_spans.h"
 #include "syntax/token.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 using Agni::Protocol::Json;
 namespace {
 // Legend order is the wire encoding: the index into these arrays.
@@ -175,16 +175,16 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
     const auto& lexed = analysis->layout.tokens;
     auto at = std::partition_point(
         lexed.begin(), lexed.end(),
-        [&](const crux::Token& t) { return t.span.start < span.start; });
+        [&](const Agni::Token& t) { return t.span.start < span.start; });
     while (at != lexed.end() && at->span.start < span.end &&
-           !(at->kind == crux::Token::kWord && at->text == "import")) {
+           !(at->kind == Agni::Token::kWord && at->text == "import")) {
       ++at;
     }
     if (at == lexed.end() || at->span.start >= span.end) {
       continue;
     }
     for (++at; at != lexed.end() && at + 1 != lexed.end() &&
-               at->span.end <= span.end && at->kind == crux::Token::kWord &&
+               at->span.end <= span.end && at->kind == Agni::Token::kWord &&
                (at + 1)->text == "::";
          at += 2) {
       tokens.push_back({at->span.start, at->span.end, kNamespace, 0});
@@ -270,7 +270,7 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
   std::unique_ptr<Source> scratch;
   std::vector<Span> literals;
   for (const auto& token : analysis->layout.tokens) {
-    if (token.kind != crux::Token::kText || token.span.end > text.size()) {
+    if (token.kind != Agni::Token::kText || token.span.end > text.size()) {
       continue;
     }
     if (!token.text.starts_with('$')) {
@@ -297,14 +297,14 @@ std::optional<std::vector<uint32_t>> Server::SemanticData(Document& document,
       auto hole_from = literal.start;
       for (const auto& hole : holes) {
         string_lines(hole_from, hole.open);
-        std::vector<crux::Token> inner;
+        std::vector<Agni::Token> inner;
         if (!TryLexInterpolationHole(*scratch, hole.open + 1, hole.split,
                                      inner)) {
           inner.clear();
           scratch->diagnostics.clear();
         }
         for (const auto& part : inner) {
-          if (part.kind != crux::Token::kText || part.span.end > hole.split) {
+          if (part.kind != Agni::Token::kText || part.span.end > hole.split) {
             continue;
           }
           if (part.text.starts_with('$')) {
@@ -447,4 +447,4 @@ Json Server::SemanticTokensRange(Document& document, const Json& params) {
   }
   return Json::Object().Set("data", Encoded(*data));
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

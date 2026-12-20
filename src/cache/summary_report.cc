@@ -11,7 +11,7 @@
 #include "model/unit.h"
 #include "support/json_escape/JsonEscape.hpp"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 constexpr std::array kEffectNames{
@@ -103,4 +103,4 @@ SummaryReport BodySummaries::Report(const Program& program,
   return result;
 }
 
-}  // namespace crux
+}  // namespace Agni

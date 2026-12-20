@@ -9,7 +9,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Source;
 
@@ -57,4 +57,4 @@ Span find_decl_name_span(const Source& source, Span range,
                          std::string_view decl_name, std::string_view kw);
 bool contains_as_keyword(std::string_view text);
 
-}  // namespace crux
+}  // namespace Agni

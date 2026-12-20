@@ -13,7 +13,7 @@
 #include "sema/body/instance_request.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 void Require(bool ok, const char* message) {
   if (!ok) {
@@ -88,10 +88,10 @@ void TestWorkerLifetime() {
           "serial context not restored");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestWorkerLifetime();
+    Agni::TestWorkerLifetime();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

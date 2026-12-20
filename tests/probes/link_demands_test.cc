@@ -29,11 +29,11 @@ std::expected<std::filesystem::path, std::string> VendorRoot() {
   return std::filesystem::path{};
 }
 void CheckInputs() {
-  crux::Source root;
-  crux::Source imported;
-  crux::Program program;
+  Agni::Source root;
+  Agni::Source imported;
+  Agni::Program program;
   for (auto* source : {&root, &imported}) {
-    auto unit = std::make_unique<crux::Unit>();
+    auto unit = std::make_unique<Agni::Unit>();
     unit->source = source;
     program.units.push_back(std::move(unit));
   }
@@ -47,7 +47,7 @@ void CheckInputs() {
   names.text = "pthread";
   names.more_texts = {"dl", "pthread"};
   auto& vendor = module.functions.emplace_back();
-  vendor.c_abi = crux::Function::CAbi::Extern;
+  vendor.c_abi = Agni::Function::CAbi::Extern;
   auto& library = vendor.annotations.emplace_back();
   library.space = "link";
   library.name = "library";
@@ -55,12 +55,12 @@ void CheckInputs() {
   auto& marker = vendor.annotations.emplace_back();
   marker.space = "link";
   marker.name = "vendor";
-  Require(crux::ValidateDeclaredLinkLibraries(program),
+  Require(Agni::ValidateDeclaredLinkLibraries(program),
           "valid library rejected");
-  crux::Partition partition;
+  Agni::Partition partition;
   partition.reached_extern_functions.emplace_back(1, &vendor);
   auto selected =
-      crux::TryCollectProgramLinkDemands(program, partition, &VendorRoot);
+      Agni::TryCollectProgramLinkDemands(program, partition, &VendorRoot);
   Require(selected.has_value(), selected ? "" : selected.error().c_str());
   Require(lookups == 0 &&
               selected->vendor_needed == std::vector<std::string>{"sqlite"} &&
@@ -68,13 +68,13 @@ void CheckInputs() {
           "unreached declarations and explicit vendors");
   partition.reached_extern_globals.emplace_back(1, &system);
   selected =
-      crux::TryCollectProgramLinkDemands(program, partition, &VendorRoot);
+      Agni::TryCollectProgramLinkDemands(program, partition, &VendorRoot);
   Require(selected.has_value(), selected ? "" : selected.error().c_str());
   Require(lookups == 1 && selected->system_links ==
                               std::vector<std::string>{"pthread", "dl"},
           "system link order, uniqueness and lazy lookup");
   names.text = "../invalid";
-  Require(!crux::ValidateDeclaredLinkLibraries(program),
+  Require(!Agni::ValidateDeclaredLinkLibraries(program),
           "invalid library accepted");
   Require(root.diagnostics.size() == 1 && imported.diagnostics.size() == 1 &&
               root.diagnostics[0].code == "E0801" &&
@@ -84,14 +84,14 @@ void CheckInputs() {
 }  // namespace
 
 int main() {
-  Require(crux::ValidDeclaredLinkLibrary(std::string(128, 'a')) &&
-              !crux::ValidDeclaredLinkLibrary(std::string(129, 'a')) &&
-              !crux::ValidDeclaredLinkLibrary("-bad") &&
-              !crux::ValidDeclaredLinkLibrary("a..b"),
+  Require(Agni::ValidDeclaredLinkLibrary(std::string(128, 'a')) &&
+              !Agni::ValidDeclaredLinkLibrary(std::string(129, 'a')) &&
+              !Agni::ValidDeclaredLinkLibrary("-bad") &&
+              !Agni::ValidDeclaredLinkLibrary("a..b"),
           "library name limits");
-  Require(crux::VendorArchiveSystemLinks("sqlite", "linux") ==
+  Require(Agni::VendorArchiveSystemLinks("sqlite", "linux") ==
                   std::vector<std::string_view>{"pthread"} &&
-              crux::VendorArchiveSystemLinks("ngtcp2", "windows") ==
+              Agni::VendorArchiveSystemLinks("ngtcp2", "windows") ==
                   std::vector<std::string_view>{"ws2_32"},
           "platform dependencies");
   CheckInputs();

@@ -26,7 +26,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 namespace {
 struct AsyncRecoverOutcome {
@@ -250,4 +250,4 @@ void async_transform_instance(Program& program, Source& source, Function& f,
     }
 }
 
-}  // namespace crux
+}  // namespace Agni

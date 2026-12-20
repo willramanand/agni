@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // The runtime callees that end the process (D1005): `crux_panic` (every check,
@@ -220,4 +220,4 @@ std::optional<std::string> PanicGraph::ShortestPath(
   return path;
 }
 
-}  // namespace crux
+}  // namespace Agni

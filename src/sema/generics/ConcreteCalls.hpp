@@ -8,7 +8,7 @@
 #include "model/body_checks.h"
 #include "sema/generics/VerdictBypass.hpp"
 
-namespace crux
+namespace Agni
 {
 
 struct ConcreteGenericCall;
@@ -68,4 +68,4 @@ void CheckConcreteCalls(Program& program, const ConstForRequirements& requiremen
     }
 }
 
-} // namespace crux
+} // namespace Agni

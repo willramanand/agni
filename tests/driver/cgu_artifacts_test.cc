@@ -5,7 +5,7 @@
 
 namespace {
 bool CheckColumns(std::size_t count, bool copying) {
-  const crux::CguArtifacts artifacts(count, copying);
+  const Agni::CguArtifacts artifacts(count, copying);
   if (artifacts.digests.size() != count || artifacts.sizes.size() != count ||
       artifacts.objects.size() != count || artifacts.reused.size() != count ||
       artifacts.std_reused.size() != count ||

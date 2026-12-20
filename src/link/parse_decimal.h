@@ -7,7 +7,7 @@
 #include <string_view>
 #include <system_error>
 
-namespace crux {
+namespace Agni {
 
 namespace link_internal {
 inline std::optional<std::uint64_t> ParseBundleU64(std::string_view text,
@@ -25,6 +25,6 @@ inline std::optional<std::uint64_t> ParseBundleU64(std::string_view text,
 }
 }  // namespace link_internal
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_LINK_PARSE_DECIMAL_H_

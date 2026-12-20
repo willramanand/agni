@@ -17,7 +17,7 @@
 #include "model/type_name.h"
 #include "abi/CallingConvention.hpp"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // Composite types interned by the identity of their parts' names: building
@@ -486,4 +486,4 @@ int Type::bits() const {
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

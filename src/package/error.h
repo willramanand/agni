@@ -5,7 +5,7 @@
 #include <string>
 #include <utility>
 
-namespace crux::project {
+namespace Agni::project {
 
 struct Error : std::runtime_error {
   std::string code;
@@ -13,6 +13,6 @@ struct Error : std::runtime_error {
       : std::runtime_error(message), code(std::move(code)) {}
 };
 
-}  // namespace crux::project
+}  // namespace Agni::project
 
 #endif  // AGNI_SRC_PACKAGE_ERROR_H_

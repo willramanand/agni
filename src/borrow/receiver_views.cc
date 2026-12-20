@@ -22,7 +22,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 namespace {
 bool same_package_units(const Program& program, size_t unit_a, size_t unit_b) {
@@ -661,4 +661,4 @@ ReceiverViewLookup::ReceiverViewLookup(const Program& program) {
   }
 }
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal

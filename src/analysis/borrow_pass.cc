@@ -47,7 +47,7 @@
 #include <unistd.h>
 #endif
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 namespace {
 std::atomic<uint64_t> borrow_runs{0};
 
@@ -514,9 +514,9 @@ bool check_borrow_functions(Program& program, uint64_t& work, bool root_only,
   }
   return true;
 }
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal
 
-namespace crux {
+namespace Agni {
 using borrow_internal::borrow_abort;
 using borrow_internal::BorrowAbort;
 using borrow_internal::borrow_runs;
@@ -713,4 +713,4 @@ void check_borrows_units(Program& program, const std::vector<size_t>& units,
     SetThreadBail(ThreadBailKind::kStop);
   }
 }
-}  // namespace crux
+}  // namespace Agni

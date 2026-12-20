@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace crux::lsp {
+namespace Agni::lsp {
 
 class Overlays;
 struct ProjectContext;
@@ -15,4 +15,4 @@ std::string ProjectIdentity(const ProjectContext& context);
 std::function<void()> RecheckHold(const std::filesystem::path& path,
                                   bool probing);
 
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

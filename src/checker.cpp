@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 // Non-replayable body effect (e.g. Closure) that still taints plain functions conservatively.
 void record_body_effect(Program& program, SummaryEffect effect) {
     if (auto* ctx = active_body_ctx) {
@@ -883,4 +883,4 @@ std::optional<SymbolReference> resolve_type_reference(Program& program, size_t u
     }
     return {};
 }
-} // namespace crux
+} // namespace Agni

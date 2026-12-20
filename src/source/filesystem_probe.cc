@@ -24,7 +24,7 @@
 #include <windows.h>  // IWYU pragma: keep
 #endif
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 namespace {
@@ -272,4 +272,4 @@ std::string EvaluateProbe(const InputProbe& probe) {
   return "!";
 }
 
-}  // namespace crux
+}  // namespace Agni

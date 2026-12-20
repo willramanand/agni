@@ -9,7 +9,7 @@
 #include "model/store_plan.h"
 #include "model/type.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 void AstWriter::WriteTargetPred(const TargetPredicate& p) {
   w.WriteU8(static_cast<uint8_t>(p.kind));
@@ -324,4 +324,4 @@ void AstWriter::WriteInstanceCall(const InstanceCall& ic) {
   }
 }
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal

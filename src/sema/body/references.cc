@@ -11,7 +11,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 const Unit* FindUnitByModule(const Program& program,
                              const std::string& module_name) {
@@ -34,4 +34,4 @@ std::optional<size_t> IndexLink(Program& program, const Source& s, Span use,
   return program.resolutions->references.size() - 1;
 }
 
-}  // namespace crux
+}  // namespace Agni

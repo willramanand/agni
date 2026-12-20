@@ -15,7 +15,7 @@
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 
-namespace crux {
+namespace Agni {
 
 namespace testing {
 inline void Require(bool value, const char* message) {
@@ -63,6 +63,6 @@ inline const Expr& Returned(const Program& program) {
 
 }  // namespace testing
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_TESTS_SEMA_CHECKED_MODULE_H_

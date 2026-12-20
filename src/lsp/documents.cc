@@ -24,7 +24,7 @@
 #include "source/span.h"
 #include "target.hpp"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 using Agni::Protocol::Json;
 
 void Server::DidOpen(const Json& params) {
@@ -416,4 +416,4 @@ Json Server::DumpAnalysis(Document& document, const Json& params) {
       .Set("fallback", Json::String(analysis->fallback));
 }
 
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

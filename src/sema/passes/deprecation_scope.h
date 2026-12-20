@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_SEMA_PASSES_DEPRECATION_SCOPE_H_
 #define AGNI_SRC_SEMA_PASSES_DEPRECATION_SCOPE_H_
 
-namespace crux {
+namespace Agni {
 
 // Suppress duplicate warnings while substituting a declaration. The current
 // owner is restored when nested signature resolution exits.
@@ -44,6 +44,6 @@ class DeprecatedOwnerGuard {
   const void* prev_;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_PASSES_DEPRECATION_SCOPE_H_

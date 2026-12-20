@@ -6,7 +6,7 @@
 
 #include "source/input_probe.h"
 
-namespace crux {
+namespace Agni {
 
 // Preserve the host's UTF-8 spelling, including path separators.
 std::string ProbePathBytes(const std::filesystem::path& path);
@@ -17,6 +17,6 @@ std::string DirectoryListingProbe(const std::filesystem::path& dir);
 // the filesystem.
 std::string EvaluateProbe(const InputProbe& probe);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SOURCE_FILESYSTEM_PROBE_H_

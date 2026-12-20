@@ -6,7 +6,7 @@
 
 #include "support/stage_timer.h"
 
-namespace crux {
+namespace Agni {
 
 // Progress belongs to the serial walk. Timing scopes can also open on workers,
 // so consult the calling thread's sink every time, never a captured main map.
@@ -33,6 +33,6 @@ class LoadProgress final {
   LoadObserver& observer_;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODULES_LOAD_OBSERVER_H_

@@ -18,11 +18,11 @@
 #include "borrow/work.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 struct Stmt;
 }
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 // Interned sets (history.md#borrow-sparse sp2, D172): the body's pools,
 // installed by BorrowChecker::run for the analysis of one body (thread-local:
@@ -375,6 +375,6 @@ struct Access {
   IdSet parents = {};
 };
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal
 
 #endif  // AGNI_SRC_BORROW_LOAN_SET_H_

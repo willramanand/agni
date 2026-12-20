@@ -10,7 +10,7 @@
 
 #include "model/wide_constant.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Type;
@@ -70,6 +70,6 @@ class Space {
 };
 }  // namespace exhaustive
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_EXHAUSTIVENESS_H_

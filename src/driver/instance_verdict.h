@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Partition;
@@ -14,6 +14,6 @@ class Instantiator;
 void CheckInstanceVerdicts(Program& program, const Instantiator& inst,
                            Partition& result, uint64_t* borrow_work);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DRIVER_INSTANCE_VERDICT_H_

@@ -22,24 +22,24 @@
 #include "source/source_file.h"
 
 namespace {
-using crux::AstArena;
-using crux::BuiltinFamily;
-using crux::Expr;
-using crux::Function;
-using crux::Program;
-using crux::Type;
+using Agni::AstArena;
+using Agni::BuiltinFamily;
+using Agni::Expr;
+using Agni::Function;
+using Agni::Program;
+using Agni::Type;
 
-static_assert(sizeof(crux::TypeName) == sizeof(void*));
-static_assert(sizeof(crux::CompactType) == sizeof(void*));
-static_assert(sizeof(crux::E) == sizeof(void*));
-static_assert(alignof(crux::WideConstant) == 16);
-static_assert(!std::is_copy_constructible_v<crux::E>);
-static_assert(std::is_nothrow_move_constructible_v<crux::E>);
+static_assert(sizeof(Agni::TypeName) == sizeof(void*));
+static_assert(sizeof(Agni::CompactType) == sizeof(void*));
+static_assert(sizeof(Agni::E) == sizeof(void*));
+static_assert(alignof(Agni::WideConstant) == 16);
+static_assert(!std::is_copy_constructible_v<Agni::E>);
+static_assert(std::is_nothrow_move_constructible_v<Agni::E>);
 static_assert(!std::is_move_constructible_v<AstArena>);
 static_assert(std::is_aggregate_v<Program>);
 
 bool TypeIdentity() {
-  crux::reset_type_interning();
+  Agni::reset_type_interning();
   Type lane("i32");
   const auto first = Type::array(lane, 4);
   const auto second = Type::array(lane, 4);
@@ -51,24 +51,24 @@ bool TypeIdentity() {
   if (text.string_view()) {
     return false;
   }
-  text.traits = std::make_shared<crux::TypeTraits>();
-  text.traits->literal = crux::LiteralRole::Text;
+  text.traits = std::make_shared<Agni::TypeTraits>();
+  text.traits->literal = Agni::LiteralRole::Text;
   auto result = Type::result(first, text);
-  crux::reset_type_interning();
-  return crux::interned_type_name_bytes() == 0 && result.element &&
+  Agni::reset_type_interning();
+  return Agni::interned_type_name_bytes() == 0 && result.element &&
          result.element->element == first.element && result.error &&
          result.error->string_view() && !result.error->c_string();
 }
 
 bool DeclarationIdentity() {
   Program program;
-  auto& unit = *program.units.emplace_back(std::make_unique<crux::Unit>());
-  unit.storage = std::make_unique<crux::Source>();
+  auto& unit = *program.units.emplace_back(std::make_unique<Agni::Unit>());
+  unit.storage = std::make_unique<Agni::Source>();
   unit.source = unit.storage.get();
   auto& declarations = unit.module.functions;
   declarations.resize(2);
   for (Function& fn : declarations) {
-    fn.name = crux::builtin_roles.front().name;
+    fn.name = Agni::builtin_roles.front().name;
     fn.builtin = true;
     fn.builtin_slot = 0;
   }
@@ -76,7 +76,7 @@ bool DeclarationIdentity() {
   program.builtin_declarations[0] = original;
   auto& interfaces = unit.module.interfaces;
   interfaces.resize(2);
-  constexpr auto kRole = crux::LangItem::Add;
+  constexpr auto kRole = Agni::LangItem::Add;
   program.lang_interfaces[static_cast<std::size_t>(kRole)] = &interfaces[0];
 
   Program moved = std::move(program);
@@ -84,7 +84,7 @@ bool DeclarationIdentity() {
       moved.builtin_family(*original) != BuiltinFamily::Memory ||
       moved.builtin_family(declarations.back()) != BuiltinFamily::None ||
       moved.operator_role(&interfaces[0]) != kRole ||
-      moved.operator_role(&interfaces[1]) != crux::LangItem::Count) {
+      moved.operator_role(&interfaces[1]) != Agni::LangItem::Count) {
     return false;
   }
   // A recheck can bind the same slot to a different declaration.
@@ -98,29 +98,29 @@ bool ArenaLifetime() {
   std::weak_ptr<AstArena> retained;
   bool released_before_arenas = false;
   {
-    crux::Module module;
-    current = crux::ensure_arena(module);
+    Agni::Module module;
+    current = Agni::ensure_arena(module);
     retained =
         module.retained_arenas.emplace_back(std::make_shared<AstArena>());
     auto& function = module.functions.emplace_back();
     {
-      crux::AstArenaScope scope(module.arena.get());
-      function.body = crux::make_stmt();
-      function.body->kind = crux::Stmt::Return;
-      function.body->expr = crux::make_expr();
+      Agni::AstArenaScope scope(module.arena.get());
+      function.body = Agni::make_stmt();
+      function.body->kind = Agni::Stmt::Return;
+      function.body->expr = Agni::make_expr();
       function.body->expr->kind = Expr::Integer;
       function.body->expr->text = "7";
     }
     auto* node = function.body->expr.get();
     // Heap-owned nodes must be destroyed while both arenas still exist.
     auto& root = module.constants.emplace_back().expr;
-    root = crux::make_expr();
+    root = Agni::make_expr();
     root->count =
         std::shared_ptr<const Expr>(new Expr(), [&](const Expr* expr) {
           released_before_arenas = !current.expired() && !retained.expired();
           delete expr;
         });
-    crux::Module moved = std::move(module);
+    Agni::Module moved = std::move(module);
     auto& body = moved.functions.front().body;
     if (!body.is_arena() || body->expr.get() != node || node->text != "7" ||
         moved.constants.front().expr.is_arena()) {

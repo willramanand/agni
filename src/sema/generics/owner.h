@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 struct Function;
 struct Program;
@@ -20,6 +20,6 @@ SealedOwner ClassifySealedOwner(const Program& program, const Unit& unit,
 void AdoptOwnerGenerics(const Program& program, Unit& unit, Function& function,
                         Source* source);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_GENERICS_OWNER_H_

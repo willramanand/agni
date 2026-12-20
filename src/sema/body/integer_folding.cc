@@ -13,7 +13,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 std::optional<Wide> FoldIntegerMethod(const Program& program, Source& source,
                                       std::string_view op, Wide v, Wide n,
@@ -113,4 +113,4 @@ std::optional<Wide> FoldIntegerBytes(std::string_view op, const Expr& bytes,
              : static_cast<Wide>(r);
 }
 
-}  // namespace crux
+}  // namespace Agni

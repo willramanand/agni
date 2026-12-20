@@ -22,7 +22,7 @@
 #include "source/span.h"
 #include "syntax/selection.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 namespace {
 std::string WideText(Wide value) {
   const bool negative = value < 0;
@@ -283,4 +283,4 @@ std::string NewAllocation(const Analysis& analysis, const SymbolReference& type,
   }
   return {};
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

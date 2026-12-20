@@ -12,7 +12,7 @@
 #include "model/program.h"
 #include "source/source_file.h"
 
-namespace crux::doc {
+namespace Agni::doc {
 
 // Attaches `///` blocks (re-lexing each unit with trivia) and checks them for
 // every unit of the entry package (program.units[0]'s). Codes: W0700 W0701
@@ -33,6 +33,6 @@ std::vector<Diagnostic> CheckDocs(Program& program,
 std::vector<Diagnostic> CheckConventions(
     const Program& program, const std::filesystem::path& std_root = {});
 
-}  // namespace crux::doc
+}  // namespace Agni::doc
 
 #endif  // AGNI_SRC_DOC_CHECK_H_

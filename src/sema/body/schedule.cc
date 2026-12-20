@@ -11,7 +11,7 @@
 #include "model/unit.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 std::vector<std::vector<size_t>> PlanBodyBatches(
     const Program& program, const std::vector<size_t>& order) {
@@ -76,4 +76,4 @@ void UnitPrefixCapture::Restore(Source& source) {
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

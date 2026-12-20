@@ -23,7 +23,7 @@
 #include "platform/files.h"
 #include "platform/subprocess.h"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 std::optional<DevDepsResult> PrepareDevDeps(
@@ -306,4 +306,4 @@ std::vector<std::string> WindowsDevDepsDynamicCrtArgs() {
   };
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -14,7 +14,7 @@
 #include "model/unit.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::CheckModule;
 using testing::Require;
@@ -109,13 +109,13 @@ void TestRejections() {
          "duplicate or reserved declaration name 'Result'", 13, 31);
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 
 int main() {
   try {
-    crux::TestRoles();
-    crux::TestRejections();
-    crux::TestRootReplacement();
+    Agni::TestRoles();
+    Agni::TestRejections();
+    Agni::TestRootReplacement();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

@@ -15,7 +15,7 @@
 #include <unordered_map>
 #include <utility>
 
-namespace crux {
+namespace Agni {
 
 using SymbolId = uint32_t;
 
@@ -258,12 +258,12 @@ class InternedString {
 static_assert(sizeof(InternedString) == sizeof(SymbolId),
               "InternedString must remain 4 bytes");
 
-}  // namespace crux
+}  // namespace Agni
 
 template <>
-struct std::hash<crux::InternedString> {
-  size_t operator()(crux::InternedString s) const noexcept {
-    return std::hash<crux::SymbolId>{}(s.id());
+struct std::hash<Agni::InternedString> {
+  size_t operator()(Agni::InternedString s) const noexcept {
+    return std::hash<Agni::SymbolId>{}(s.id());
   }
 };
 

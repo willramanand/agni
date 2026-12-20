@@ -23,7 +23,7 @@
 #include "source/source_limits.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 std::optional<DiagnosticVersion> diagnostic_version(std::string_view value) {
   if (value == "1.1") {
@@ -217,4 +217,4 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
   out << "]}\n";
 }
 
-}  // namespace crux
+}  // namespace Agni

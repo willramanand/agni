@@ -5,7 +5,7 @@
 
 #include "model/ast.h"
 
-namespace crux::syntax_codec_internal {
+namespace Agni::syntax_codec_internal {
 
 void AstEncoder::WriteOptExpr(const Expr* e) {
   w.WriteBool(e != nullptr);
@@ -428,4 +428,4 @@ void AstEncoder::WriteStmt(const Stmt& s) {
   WriteOptStmt(s.increment.get());
 }
 
-}  // namespace crux::syntax_codec_internal
+}  // namespace Agni::syntax_codec_internal

@@ -45,7 +45,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux
+namespace Agni
 {
 
 void ConformanceRegistration::Register(Unit& unit, Source* operationSource)
@@ -1003,4 +1003,4 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
     }
 }
 
-} // namespace crux
+} // namespace Agni

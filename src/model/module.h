@@ -18,7 +18,7 @@
 #include "model/function.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Module {
   // Declared FIRST so reverse member destruction frees ASTs BEFORE releasing
@@ -136,6 +136,6 @@ struct Module {
   bool inactive = false;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_MODULE_H_

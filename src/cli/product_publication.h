@@ -9,12 +9,12 @@
 
 #include "package/error.h"
 
-namespace crux::project {
+namespace Agni::project {
 struct Graph;
 struct ProjectArtifacts;
-}  // namespace crux::project
+}  // namespace Agni::project
 
-namespace crux::cli {
+namespace Agni::cli {
 struct RuntimeSidecar {
   const std::filesystem::path& source;
   const std::filesystem::path& cache_root;
@@ -40,6 +40,6 @@ struct ProductPublication {
       const std::filesystem::path& destination, const std::string& header,
       const RuntimeSidecar& runtime, std::vector<std::string>& copied) const;
 };
-}  // namespace crux::cli
+}  // namespace Agni::cli
 
 #endif  // AGNI_SRC_CLI_PRODUCT_PUBLICATION_H_

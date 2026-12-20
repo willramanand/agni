@@ -18,7 +18,7 @@
 #include "model/type.h"
 #include "source/source_file.h"
 
-namespace crux::pinning {
+namespace Agni::pinning {
 
 enum class PinKind : uint8_t {
   NonFixed = 0,
@@ -72,6 +72,6 @@ size_t check_pinning(Program& program, Source& root_source,
 // mismatched conformance `pin` modifiers.
 size_t check_pin_signatures(const Program& program);
 
-}  // namespace crux::pinning
+}  // namespace Agni::pinning
 
 #endif  // AGNI_SRC_BORROW_PINNING_H_

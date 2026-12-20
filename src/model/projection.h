@@ -3,7 +3,7 @@
 
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 struct Expr;
 struct Function;
@@ -15,6 +15,6 @@ struct Function;
 const Expr* inline_projection(const Function& f);
 std::string projection_text(const Function& f, const Expr& body);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_PROJECTION_H_

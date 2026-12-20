@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 namespace {
 void record_rule_failure(Checker& checker, Source& source, diagnostic_rules::Rule rule, Span span,
@@ -2019,4 +2019,4 @@ bool Checker::statement(Stmt& st, bool own_scope) {
     return false;
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -3,7 +3,7 @@
 
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 namespace llvm_internal {
 // Compare complete printed modules after simplification. The first differing
@@ -12,6 +12,6 @@ std::string CompareSinkIr(const std::string& text_printed,
                           const std::string& llvm_printed);
 }  // namespace llvm_internal
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BACKEND_LLVM_SINK_DIFF_H_

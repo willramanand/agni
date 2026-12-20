@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 Type Checker::bound_signature_type(const Type& want, const Type& self, Unit& owner, Span span,
                           const Interface* bound) {
@@ -1030,4 +1030,4 @@ void Checker::interface_coercion(E& e, const Type& target) {
     e = std::move(cast);
 }
 
-}  // namespace crux
+}  // namespace Agni

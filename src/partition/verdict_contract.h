@@ -13,7 +13,7 @@
 #include "model/type.h"
 #include "model/wide_constant.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Interface;
@@ -35,6 +35,6 @@ void HashConformanceFor(
     const std::unordered_map<std::string_view, size_t>& fn_unit_map, Hasher& h);
 }  // namespace verdict_internal
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PARTITION_VERDICT_CONTRACT_H_

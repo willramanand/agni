@@ -18,7 +18,7 @@
 #include "model/wide_decimal.h"
 #include "sema/types/facts.h"
 
-namespace crux {
+namespace Agni {
 
 namespace exhaustive {
 Pat Space::Lower(const MatchPattern& pat, const Type& type) const {
@@ -331,4 +331,4 @@ std::string Space::Render(const Type& type, const Ctor& ctor,
 
 }  // namespace exhaustive
 
-}  // namespace crux
+}  // namespace Agni

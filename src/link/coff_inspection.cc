@@ -16,7 +16,7 @@
 #include "link/parse_decimal.h"
 #include "link/sort_unique.h"
 
-namespace crux {
+namespace Agni {
 
 bool InspectCoffObject(std::string_view bytes, CoffSymbolSummary& out) {
   out = {};
@@ -270,4 +270,4 @@ bool InspectCoffArchive(std::string_view bytes, CoffSymbolSummary& out) {
   return true;
 }
 
-}  // namespace crux
+}  // namespace Agni

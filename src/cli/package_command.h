@@ -5,7 +5,7 @@
 
 #include "package/error.h"
 
-namespace crux::cli {
+namespace Agni::cli {
 struct ProjectOptions;
 struct ProjectReport;
 
@@ -13,6 +13,6 @@ struct ProjectReport;
 // command. Other commands continue to project graph planning.
 [[nodiscard]] std::expected<bool, project::Error> RunPackageCommand(
     const ProjectOptions& options, ProjectReport& report);
-}  // namespace crux::cli
+}  // namespace Agni::cli
 
 #endif  // AGNI_SRC_CLI_PACKAGE_COMMAND_H_

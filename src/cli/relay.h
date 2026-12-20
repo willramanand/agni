@@ -4,8 +4,8 @@
 #include <iosfwd>
 #include <string>
 
-namespace crux::cli {
+namespace Agni::cli {
 void Relay(std::ostream& stream, const std::string& text);
-}  // namespace crux::cli
+}  // namespace Agni::cli
 
 #endif  // AGNI_SRC_CLI_RELAY_H_

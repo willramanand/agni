@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::capability_detail {
+namespace Agni::capability_detail {
 
 // RF2.d.6 F-044 (D1092): a struct with a `drop fn` does not inherit linearity from an optional
 // field (`cmd: Cmd?`).
@@ -924,4 +924,4 @@ bool marker_override_is_redundant_impl(const Enumeration& item, CapProp prop) {
     return marker_override_is_redundant_impl_t(item, prop);
 }
 
-} // namespace crux::capability_detail
+} // namespace Agni::capability_detail

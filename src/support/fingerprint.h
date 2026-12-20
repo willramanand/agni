@@ -8,7 +8,7 @@
 #include <string_view>
 #include <utility>
 
-namespace crux {
+namespace Agni {
 
 // Two FNV-1a lanes: a deterministic partition parameter (CGU buckets, D36), not
 // a security hash.
@@ -24,6 +24,6 @@ std::string fingerprint(std::string_view text);
 // not change.
 std::string lock_fingerprint(const std::string& text);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SUPPORT_FINGERPRINT_H_

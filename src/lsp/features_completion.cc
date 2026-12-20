@@ -24,7 +24,7 @@
 #include "source/package_spelling.h"
 #include "source/span.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 using Agni::Protocol::Json;
 
 Json Server::Completion(Document& document, const Json& params) {
@@ -386,4 +386,4 @@ Json Server::Completion(Document& document, const Json& params) {
       .Set("items", std::move(items));
 }
 
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

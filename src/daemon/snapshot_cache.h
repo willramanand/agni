@@ -13,7 +13,7 @@
 #include "cache/snapshot/package_store.h"
 #include "cache/snapshot/snapshot_store.h"
 
-namespace crux {
+namespace Agni {
 
 // --- 5. In-memory Decoded Snapshot Cache (`std.cxmod` & `.cxpkgmod`) ---
 
@@ -68,6 +68,6 @@ uint64_t DaemonSnapshotMemHitCount() noexcept;
 uint64_t DaemonSnapshotMemMissCount() noexcept;
 void DaemonResetSnapshotMemCounts() noexcept;
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DAEMON_SNAPSHOT_CACHE_H_

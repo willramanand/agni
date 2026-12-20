@@ -46,7 +46,7 @@
 #include "syntax/identifier.h"
 #include "target.hpp"
 
-namespace crux::bind_c {
+namespace Agni::bind_c {
 namespace fs = std::filesystem;
 namespace {
 
@@ -713,4 +713,4 @@ int RunBindC(int argc, char** argv) {
   }
   return *result;
 }
-}  // namespace crux::bind_c
+}  // namespace Agni::bind_c

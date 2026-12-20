@@ -8,7 +8,7 @@
 #include "model/program.h"
 #include "model/unit.h"
 
-namespace crux {
+namespace Agni {
 
 // RF2.d.2 rest (F-031): a call through an imported type alias
 // (`FeatureSet.empty()` with only `import sub::FeatureSet;`) reaches the alias
@@ -57,4 +57,4 @@ const Unit* exact_unit(const Program& program, const Unit& unit,
   return nullptr;
 }
 
-}  // namespace crux
+}  // namespace Agni

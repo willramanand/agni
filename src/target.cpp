@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 bool valid_link_library(std::string_view name) {
     // Untrusted (manifest / command line): a bare library name, never a flag (`-`, `/`),
     // a path (no separator in the charset) or a relative step (no leading `.`).
@@ -723,4 +723,4 @@ std::string build_conditions_key(const BuildConfig& build) {
     }
     return key;
 }
-} // namespace crux
+} // namespace Agni

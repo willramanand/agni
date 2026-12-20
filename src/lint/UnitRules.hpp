@@ -11,7 +11,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 struct Diagnostic;
 struct Expr;
@@ -89,4 +89,4 @@ struct LintTargets {
     const Target* find(const Program& program, const Expr& call);
 };
 
-} // namespace crux
+} // namespace Agni

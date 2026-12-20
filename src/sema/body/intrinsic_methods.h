@@ -6,7 +6,7 @@
 
 #include "model/type.h"
 
-namespace crux {
+namespace Agni {
 
 // Method descriptors have static lifetime and borrow no program or AST data.
 // Checkers retain one descriptor from receiver inference through validation.
@@ -50,6 +50,6 @@ struct SimdMethod {
 const SimdMethod* FindSimdMethod(const Type& receiver, std::string_view name);
 Type SimdView(const Type& receiver, bool exclusive);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_INTRINSIC_METHODS_H_

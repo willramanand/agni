@@ -6,7 +6,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Function;
 struct GenericParam;
@@ -33,6 +33,6 @@ void MergeOwnerBounds(const Function& function, const std::string& owner,
 
 // Substitution visits every parameter list, including unresolved shapes.
 bool NeedsSubstitution(const Type& type);
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_GENERICS_PARAMETERS_H_

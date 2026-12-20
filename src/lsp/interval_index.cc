@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::lsp {
+namespace Agni::lsp {
 IntervalIndex::IntervalIndex(std::vector<Entry> entries)
     : sorted_(std::move(entries)) {
   std::sort(sorted_.begin(), sorted_.end(), [](const Entry& a, const Entry& b) {
@@ -56,4 +56,4 @@ std::vector<size_t> IntervalIndex::Containing(size_t offset) const {
   std::sort(out.begin(), out.end());
   return out;
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

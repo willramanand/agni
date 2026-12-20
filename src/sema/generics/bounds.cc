@@ -30,7 +30,7 @@
 #include "source/package_spelling.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // Resolve all linear parameters before reading bounds. A function signature
@@ -523,4 +523,4 @@ void ResolveBounds(Program& program, Unit& unit,
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

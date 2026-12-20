@@ -17,7 +17,7 @@
 #include "cache/stdlib_format.h"
 #include "platform/files.h"
 
-namespace crux {
+namespace Agni {
 
 namespace fs = std::filesystem;
 
@@ -214,4 +214,4 @@ void StdlibCache::PublishCallees(
   (void)WriteAndPublishBestEffort(file, text);
 }
 
-}  // namespace crux
+}  // namespace Agni

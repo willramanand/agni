@@ -16,7 +16,7 @@
 #include "model/type.h"
 #include "source/span.h"
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 std::optional<std::vector<Reference>> BorrowChecker::recorded_carried(
     const Root& root, const Projection& fields) const {
@@ -537,4 +537,4 @@ LoanSet BorrowChecker::store_call(const Expr& e,
   return result_stored;
 }
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal

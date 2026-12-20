@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::project {
+namespace Agni::project {
 
 struct RegistryConfig {
     std::string name;          // alias from config ("default", "corp") or empty
@@ -151,4 +151,4 @@ try_registry_owners(const RegistryConfig& cfg, const std::string& pkg_name);
                                                                    bool add);
 
 // Helpers exposed for testing or unit verification of archive/index helpers cleanly.
-} // namespace crux::project
+} // namespace Agni::project

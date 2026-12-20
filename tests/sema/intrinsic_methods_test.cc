@@ -11,7 +11,7 @@
 #include "model/wide_constant.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::CheckModule;
 using testing::Require;
@@ -108,14 +108,14 @@ void TestSimdMethods() {
          "sin needs f32 or f64 lanes; `Simd<i32, 4>` has i32 lanes", 40, 47);
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 
 int main() {
   try {
-    crux::TestRejectedArrayBudget();
-    crux::TestIntegerMethods();
-    crux::TestFloatMethods();
-    crux::TestSimdMethods();
+    Agni::TestRejectedArrayBudget();
+    Agni::TestIntegerMethods();
+    Agni::TestFloatMethods();
+    Agni::TestSimdMethods();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

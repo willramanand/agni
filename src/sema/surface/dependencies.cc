@@ -26,7 +26,7 @@
 #include "sema/reflection.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 std::expected<std::string, std::string> imported_symbol_identities(
     const Program& program, size_t unit, bool reexported_only) {
@@ -519,4 +519,4 @@ std::expected<void, std::string> surface::CollectDependencies(
   return {};
 }
 
-}  // namespace crux
+}  // namespace Agni

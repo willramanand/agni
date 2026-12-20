@@ -14,7 +14,7 @@
 #include "package/pins.h"
 #include "toml_include.hpp"
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 [[nodiscard]] std::expected<Graph, Error> ResolveFreshGraph(
     GitFetch git_fetch, const std::filesystem::path& root,
@@ -28,6 +28,6 @@ namespace crux::project::internal {
     const std::map<std::pair<std::string, std::string>, RegistryKeepPin>*
         kept_reg_pins = nullptr);
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
 #endif  // AGNI_SRC_PACKAGE_RESOLVE_FRESH_H_

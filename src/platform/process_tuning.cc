@@ -32,7 +32,7 @@
 #endif
 #endif
 
-namespace crux {
+namespace Agni {
 uint64_t NativeProcessId() {
 #ifdef _WIN32
   return GetCurrentProcessId();
@@ -276,4 +276,4 @@ void RunAtProcessPriority(const std::function<void()>& spawn) {
   spawn();
 }
 
-}  // namespace crux
+}  // namespace Agni

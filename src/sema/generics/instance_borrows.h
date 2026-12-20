@@ -3,7 +3,7 @@
 
 #include <string>
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Type;
@@ -19,6 +19,6 @@ void ComputeInstanceBorrows(Enumeration& instance);
 bool FieldLiterallyBorrows(const Program& program, const Type& type);
 std::string BorrowedInstanceNote(const Program& program, const Type& type);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_GENERICS_INSTANCE_BORROWS_H_

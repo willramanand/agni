@@ -12,7 +12,7 @@
 
 namespace {
 int failures = 0;
-std::string joined(const std::string& text, const std::vector<crux::Span>& spans) {
+std::string joined(const std::string& text, const std::vector<Agni::Span>& spans) {
     std::string out;
     for (const auto& span : spans) {
         out += (out.empty() ? "" : "::") + text.substr(span.start, span.end - span.start);
@@ -20,7 +20,7 @@ std::string joined(const std::string& text, const std::vector<crux::Span>& spans
     return out;
 }
 void expect(const std::string& text, const std::string& expected) {
-    const auto got = joined(text, crux::ModuleDeclarationPath(text));
+    const auto got = joined(text, Agni::ModuleDeclarationPath(text));
     if (got != expected) {
         std::fprintf(stderr, "'%s': expected '%s', got '%s'\n", text.c_str(), expected.c_str(),
                      got.c_str());

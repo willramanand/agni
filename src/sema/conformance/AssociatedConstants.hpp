@@ -6,7 +6,7 @@
 #include "sema/passes/declaration_recovery.h"
 #include "source/span.h"
 
-namespace crux
+namespace Agni
 {
 
 struct Constant;
@@ -31,4 +31,4 @@ private:
     std::map<const Constant*, const Interface*> m_Claims;
 };
 
-} // namespace crux
+} // namespace Agni

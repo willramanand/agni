@@ -22,7 +22,7 @@
 #include <windows.h>  // IWYU pragma: keep
 #endif
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 namespace {
@@ -141,4 +141,4 @@ std::expected<std::vector<std::string>, std::string> WithResponseFile(
   return std::vector<std::string>{arguments[0], "@" + response_file.string()};
 }
 
-}  // namespace crux
+}  // namespace Agni

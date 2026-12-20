@@ -44,7 +44,7 @@
 #include "source/package_spelling.h"
 #include "source/span.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 using Agni::Protocol::Json;
 
 std::optional<std::string> ImportModulePath(const std::string& module,
@@ -210,4 +210,4 @@ Json Server::CodeActions(Document& document, const Json& params) {
   return actions;
 }
 
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

@@ -11,7 +11,7 @@
 #include "model/type.h"
 #include "abi/CallingConvention.hpp"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 
@@ -179,4 +179,4 @@ std::string encode_memo_type(const Program& program, const Type& type) {
   return out;
 }
 
-}  // namespace crux
+}  // namespace Agni

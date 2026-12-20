@@ -36,9 +36,9 @@ namespace {
 
 std::string BuildSignedRecord(std::string_view payload) {
   std::string prefix;
-  prefix.reserve(crux::kAstCodecPrefixBytes);
-  prefix.append(crux::kAstCodecMagic, sizeof(crux::kAstCodecMagic));
-  const uint32_t ver = crux::kAstCodecVersion;
+  prefix.reserve(Agni::kAstCodecPrefixBytes);
+  prefix.append(Agni::kAstCodecMagic, sizeof(Agni::kAstCodecMagic));
+  const uint32_t ver = Agni::kAstCodecVersion;
   const uint32_t flg = 0;
   const uint32_t len = static_cast<uint32_t>(payload.size());
   for (uint32_t v : {ver, flg, len}) {
@@ -47,9 +47,9 @@ std::string BuildSignedRecord(std::string_view payload) {
     prefix.push_back(static_cast<char>((v >> 16u) & 0xFFu));
     prefix.push_back(static_cast<char>((v >> 24u) & 0xFFu));
   }
-  const crux::Digest d = crux::AstCodecChecksum(prefix, payload);
+  const Agni::Digest d = Agni::AstCodecChecksum(prefix, payload);
   std::string out;
-  out.reserve(crux::kAstCodecHeaderBytes + payload.size());
+  out.reserve(Agni::kAstCodecHeaderBytes + payload.size());
   out.append(prefix);
   out.append(reinterpret_cast<const char*>(d.data()), d.size());
   out.append(payload);
@@ -140,32 +140,32 @@ test "corpus_smoke" {
 }
 )CX";
 
-  crux::Source source{"corpus.agni", src_text, {}};
+  Agni::Source source{"corpus.agni", src_text, {}};
   try {
     if (!source.try_validate()) {
       std::cerr << "FAIL: corpus validate failed\n";
       return false;
     }
-    auto tokens = crux::Lex(source);
-    crux::Module parsed = crux::Parse(source, tokens);
+    auto tokens = Agni::Lex(source);
+    Agni::Module parsed = Agni::Parse(source, tokens);
     if (!source.diagnostics.empty()) {
       std::cerr << "FAIL: corpus parse had " << source.diagnostics.size()
                 << " diagnostics: " << source.diagnostics.front().message
                 << "\n";
       return false;
     }
-    const auto encoded = crux::EncodeModuleAst(parsed);
+    const auto encoded = Agni::EncodeModuleAst(parsed);
     if (!encoded) {
       std::cerr << "FAIL: encode_module_ast returned nullopt\n";
       return false;
     }
-    crux::Module decoded;
-    if (!crux::DecodeModuleAst(encoded->bytes, source.text.size(), decoded)) {
+    Agni::Module decoded;
+    if (!Agni::DecodeModuleAst(encoded->bytes, source.text.size(), decoded)) {
       std::cerr << "FAIL: decode_module_ast failed on valid corpus\n";
       return false;
     }
     std::string mismatch;
-    if (!crux::ParsedModulesEquivalent(parsed, decoded, &mismatch)) {
+    if (!Agni::ParsedModulesEquivalent(parsed, decoded, &mismatch)) {
       std::cerr << "FAIL: decoded module != parsed: " << mismatch << "\n";
       return false;
     }
@@ -194,15 +194,15 @@ pub async fn main(): i32 {
     return 0;
 }
 )CX";
-    crux::Source l10_source{"l10_10_codec.agni", l10_10_src, {}};
+    Agni::Source l10_source{"l10_10_codec.agni", l10_10_src, {}};
     if (!l10_source.try_validate()) {
       std::cerr << "FAIL: l10_10 validate failed\n";
       return false;
     }
-    auto l10_tokens = crux::Lex(l10_source);
-    crux::SyntaxLayout l10_layout;
-    crux::Module l10_parsed =
-        crux::Parse(l10_source, l10_tokens, {.layout = &l10_layout});
+    auto l10_tokens = Agni::Lex(l10_source);
+    Agni::SyntaxLayout l10_layout;
+    Agni::Module l10_parsed =
+        Agni::Parse(l10_source, l10_tokens, {.layout = &l10_layout});
     if (!l10_source.diagnostics.empty()) {
       std::cerr << "FAIL: l10_10 parse had " << l10_source.diagnostics.size()
                 << " diagnostics: " << l10_source.diagnostics.front().message
@@ -228,18 +228,18 @@ pub async fn main(): i32 {
       std::cerr << "FAIL: async closure or async fn main missing in AST\n";
       return false;
     }
-    const auto l10_enc = crux::EncodeModuleAst(l10_parsed);
+    const auto l10_enc = Agni::EncodeModuleAst(l10_parsed);
     if (!l10_enc) {
       std::cerr << "FAIL: encode_module_ast failed on l10_10 fixture\n";
       return false;
     }
-    crux::Module l10_dec;
-    if (!crux::DecodeModuleAst(l10_enc->bytes, l10_source.text.size(),
+    Agni::Module l10_dec;
+    if (!Agni::DecodeModuleAst(l10_enc->bytes, l10_source.text.size(),
                                l10_dec)) {
       std::cerr << "FAIL: decode_module_ast failed on l10_10 fixture\n";
       return false;
     }
-    if (!crux::ParsedModulesEquivalent(l10_parsed, l10_dec, &mismatch)) {
+    if (!Agni::ParsedModulesEquivalent(l10_parsed, l10_dec, &mismatch)) {
       std::cerr << "FAIL: decoded l10_10 module != parsed: " << mismatch
                 << "\n";
       return false;
@@ -255,28 +255,28 @@ pub async fn main(): i32 {
 }
 
 bool TestRejectMalformedAndBounds() {
-  crux::Source source{"tiny.agni",
+  Agni::Source source{"tiny.agni",
                       "module tiny;\npub fn f(x: i32): i32 { return x + 1; }\n",
                       {}};
   if (!source.try_validate()) {
     std::cerr << "FAIL: tiny validate failed\n";
     return false;
   }
-  auto tokens = crux::Lex(source);
-  crux::Module parsed = crux::Parse(source, tokens);
-  auto enc = crux::EncodeModuleAst(parsed);
+  auto tokens = Agni::Lex(source);
+  Agni::Module parsed = Agni::Parse(source, tokens);
+  auto enc = Agni::EncodeModuleAst(parsed);
   if (!enc) {
     std::cerr << "FAIL: tiny encode failed\n";
     return false;
   }
   const std::string valid = enc->bytes;
-  crux::Module out;
+  Agni::Module out;
 
   // 1. Bad magic
   {
     std::string bad = valid;
     bad[0] = 'X';
-    if (crux::DecodeModuleAst(bad, source.text.size(), out)) {
+    if (Agni::DecodeModuleAst(bad, source.text.size(), out)) {
       std::cerr << "FAIL: bad magic accepted\n";
       return false;
     }
@@ -285,7 +285,7 @@ bool TestRejectMalformedAndBounds() {
   {
     std::string bad = valid;
     bad[8] = 99;
-    if (crux::DecodeModuleAst(bad, source.text.size(), out)) {
+    if (Agni::DecodeModuleAst(bad, source.text.size(), out)) {
       std::cerr << "FAIL: bad version accepted\n";
       return false;
     }
@@ -294,14 +294,14 @@ bool TestRejectMalformedAndBounds() {
   {
     std::string bad = valid;
     bad.back() ^= 0x01;
-    if (crux::DecodeModuleAst(bad, source.text.size(), out)) {
+    if (Agni::DecodeModuleAst(bad, source.text.size(), out)) {
       std::cerr << "FAIL: corrupted payload accepted\n";
       return false;
     }
   }
   // 4. Truncated at every header and body cut point
   for (size_t cut = 0; cut < valid.size(); ++cut) {
-    if (crux::DecodeModuleAst(std::string_view(valid).substr(0, cut),
+    if (Agni::DecodeModuleAst(std::string_view(valid).substr(0, cut),
                               source.text.size(), out)) {
       std::cerr << "FAIL: truncated record at " << cut << " accepted\n";
       return false;
@@ -311,13 +311,13 @@ bool TestRejectMalformedAndBounds() {
   {
     std::string bad = valid;
     bad.push_back('\x42');
-    if (crux::DecodeModuleAst(bad, source.text.size(), out)) {
+    if (Agni::DecodeModuleAst(bad, source.text.size(), out)) {
       std::cerr << "FAIL: trailing outer bytes accepted\n";
       return false;
     }
-    std::string signed_trailing = valid.substr(crux::kAstCodecHeaderBytes);
+    std::string signed_trailing = valid.substr(Agni::kAstCodecHeaderBytes);
     signed_trailing.push_back('\x42');
-    if (crux::DecodeModuleAst(BuildSignedRecord(signed_trailing),
+    if (Agni::DecodeModuleAst(BuildSignedRecord(signed_trailing),
                               source.text.size(), out)) {
       std::cerr << "FAIL: trailing signed payload bytes accepted\n";
       return false;
@@ -326,8 +326,8 @@ bool TestRejectMalformedAndBounds() {
   // 6. Valid checksum + oversized string table count
   {
     std::string p;
-    PushVaru(p, crux::kAstCodecMaxStrings + 1);
-    if (crux::DecodeModuleAst(BuildSignedRecord(p), SIZE_MAX, out)) {
+    PushVaru(p, Agni::kAstCodecMaxStrings + 1);
+    if (Agni::DecodeModuleAst(BuildSignedRecord(p), SIZE_MAX, out)) {
       std::cerr << "FAIL: oversized string table count accepted\n";
       return false;
     }
@@ -338,7 +338,7 @@ bool TestRejectMalformedAndBounds() {
     PushVaru(p, 1);
     PushVaru(p, 999999);
     p.append("abc");
-    if (crux::DecodeModuleAst(BuildSignedRecord(p), SIZE_MAX, out)) {
+    if (Agni::DecodeModuleAst(BuildSignedRecord(p), SIZE_MAX, out)) {
       std::cerr << "FAIL: oversized string length accepted\n";
       return false;
     }
@@ -357,8 +357,8 @@ bool TestRejectMalformedAndBounds() {
     PushVaru(p, 0);
     PushVaru(p, 0);
     p.push_back(0);
-    PushVaru(p, crux::kAstCodecMaxVecItems + 10);
-    if (crux::DecodeModuleAst(BuildSignedRecord(p), SIZE_MAX, out)) {
+    PushVaru(p, Agni::kAstCodecMaxVecItems + 10);
+    if (Agni::DecodeModuleAst(BuildSignedRecord(p), SIZE_MAX, out)) {
       std::cerr << "FAIL: oversized vector count accepted\n";
       return false;
     }
@@ -366,25 +366,25 @@ bool TestRejectMalformedAndBounds() {
   // 9. Deeply nested expression > kAstCodecMaxDepth (512) rejected on encode
   // AND decode
   {
-    crux::Module deep;
-    crux::ensure_arena(deep);
-    crux::AstArenaScope scope(deep.arena.get());
-    auto e = crux::make_expr<crux::Expr>();
-    e->kind = crux::Expr::Integer;
+    Agni::Module deep;
+    Agni::ensure_arena(deep);
+    Agni::AstArenaScope scope(deep.arena.get());
+    auto e = Agni::make_expr<Agni::Expr>();
+    e->kind = Agni::Expr::Integer;
     e->text = "1";
-    for (size_t i = 0; i < crux::kAstCodecMaxDepth + 8; ++i) {
-      auto wrap = crux::make_expr<crux::Expr>();
-      wrap->kind = crux::Expr::Unary;
+    for (size_t i = 0; i < Agni::kAstCodecMaxDepth + 8; ++i) {
+      auto wrap = Agni::make_expr<Agni::Expr>();
+      wrap->kind = Agni::Expr::Unary;
       wrap->text = "-";
       wrap->args.push_back(std::move(e));
       e = std::move(wrap);
     }
-    crux::Constant c;
+    Agni::Constant c;
     c.name = "DEEP";
     c.expr = std::move(e);
     c.public_symbol = false;
     deep.constants.push_back(std::move(c));
-    if (crux::EncodeModuleAst(deep).has_value()) {
+    if (Agni::EncodeModuleAst(deep).has_value()) {
       std::cerr << "FAIL: encoder accepted depth > ast_codec_max_depth\n";
       return false;
     }
@@ -413,15 +413,15 @@ bool TestRejectMalformedAndBounds() {
     }
     // target_conditions count = 1, nested Not chain of depth (max_depth + 5)
     PushVaru(p, 1);
-    for (size_t d = 0; d < crux::kAstCodecMaxDepth + 5; ++d) {
-      p.push_back(static_cast<char>(crux::TargetPredicate::Not));
+    for (size_t d = 0; d < Agni::kAstCodecMaxDepth + 5; ++d) {
+      p.push_back(static_cast<char>(Agni::TargetPredicate::Not));
       PushVaru(p, 0);
       PushVaru(p, 0);
       PushVaru(p, 0);
       PushVaru(p, 0);
       PushVaru(p, 1);  // 1 child
     }
-    if (crux::DecodeModuleAst(BuildSignedRecord(p), SIZE_MAX, out)) {
+    if (Agni::DecodeModuleAst(BuildSignedRecord(p), SIZE_MAX, out)) {
       std::cerr << "FAIL: deep recursion bomb accepted by decoder\n";
       return false;
     }
@@ -459,49 +459,49 @@ bool TestDaemonAstCacheLifecycle() {
     f << v1;
   }
 
-  crux::daemon_set_server_process(true);
-  crux::DaemonCacheEvictAll();
-  crux::DaemonResetAstReuseCount();
+  Agni::daemon_set_server_process(true);
+  Agni::DaemonCacheEvictAll();
+  Agni::DaemonResetAstReuseCount();
 
-  crux::Source s1{mod_path.string(), v1, {}};
+  Agni::Source s1{mod_path.string(), v1, {}};
   if (!s1.try_validate()) {
     std::cerr << "FAIL: s1 validate failed\n";
     fs::remove_all(work, ec);
     return false;
   }
-  auto tok1 = crux::Lex(s1);
-  crux::Module m1 = crux::Parse(s1, tok1);
-  const auto st1 = crux::QueryFileStat(mod_path);
+  auto tok1 = Agni::Lex(s1);
+  Agni::Module m1 = Agni::Parse(s1, tok1);
+  const auto st1 = Agni::QueryFileStat(mod_path);
   if (!st1) {
     std::cerr << "FAIL: QueryFileStat returned nullopt\n";
     fs::remove_all(work, ec);
     return false;
   }
 
-  crux::DaemonStoreModuleAst(mod_path, *st1, s1, {}, m1);
+  Agni::DaemonStoreModuleAst(mod_path, *st1, s1, {}, m1);
 
-  crux::ModuleAstLookup hit;
-  if (!crux::DaemonLookupModuleAst(mod_path, 1U << 20, hit) ||
+  Agni::ModuleAstLookup hit;
+  if (!Agni::DaemonLookupModuleAst(mod_path, 1U << 20, hit) ||
       !hit.source_hit || !hit.ast_hit || !hit.ast_bytes) {
     std::cerr << "FAIL: warm daemon AST lookup missed\n";
     fs::remove_all(work, ec);
     return false;
   }
 
-  crux::Module m1_dec;
-  if (!crux::DaemonDecodeModuleAst(mod_path, *hit.ast_bytes,
+  Agni::Module m1_dec;
+  if (!Agni::DaemonDecodeModuleAst(mod_path, *hit.ast_bytes,
                                    hit.source_text.size(), m1_dec)) {
     std::cerr << "FAIL: daemon_decode_module_ast failed\n";
     fs::remove_all(work, ec);
     return false;
   }
-  if (crux::DaemonAstReuseCount() != 1) {
+  if (Agni::DaemonAstReuseCount() != 1) {
     std::cerr << "FAIL: expected ast reuse count == 1\n";
     fs::remove_all(work, ec);
     return false;
   }
   std::string mismatch;
-  if (!crux::ParsedModulesEquivalent(m1, m1_dec, &mismatch)) {
+  if (!Agni::ParsedModulesEquivalent(m1, m1_dec, &mismatch)) {
     std::cerr << "FAIL: cached decoded AST mismatch: " << mismatch << "\n";
     fs::remove_all(work, ec);
     return false;
@@ -511,14 +511,14 @@ bool TestDaemonAstCacheLifecycle() {
   // count.
   std::string bad_blob = *hit.ast_bytes;
   bad_blob[bad_blob.size() / 2] ^= 0x55;
-  crux::Module m_bad;
-  if (crux::DaemonDecodeModuleAst(mod_path, bad_blob, hit.source_text.size(),
+  Agni::Module m_bad;
+  if (Agni::DaemonDecodeModuleAst(mod_path, bad_blob, hit.source_text.size(),
                                   m_bad)) {
     std::cerr << "FAIL: corrupted daemon AST blob decoded cleanly\n";
     fs::remove_all(work, ec);
     return false;
   }
-  if (crux::DaemonAstReuseCount() != 1) {
+  if (Agni::DaemonAstReuseCount() != 1) {
     std::cerr << "FAIL: corrupt decode incremented reuse count\n";
     fs::remove_all(work, ec);
     return false;
@@ -532,16 +532,16 @@ bool TestDaemonAstCacheLifecycle() {
     std::ofstream f(mod_path, std::ios::binary | std::ios::trunc);
     f << v2;
   }
-  crux::ModuleAstLookup miss;
-  if (crux::DaemonLookupModuleAst(mod_path, 1U << 20, miss) || miss.ast_hit ||
+  Agni::ModuleAstLookup miss;
+  if (Agni::DaemonLookupModuleAst(mod_path, 1U << 20, miss) || miss.ast_hit ||
       miss.ast_bytes) {
     std::cerr << "FAIL: mutated file still hit stale AST cache\n";
     fs::remove_all(work, ec);
     return false;
   }
 
-  crux::DaemonCacheEvictAll();
-  crux::daemon_set_server_process(false);
+  Agni::DaemonCacheEvictAll();
+  Agni::daemon_set_server_process(false);
   fs::remove_all(work, ec);
   return true;
 }

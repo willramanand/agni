@@ -31,7 +31,7 @@
 #include "syntax/path_spans.h"
 #include "syntax/token.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 using Agni::Protocol::Json;
 // Interval indexes over this document's references and type paths, built once
 // per analysis.
@@ -383,14 +383,14 @@ Json Server::Hover(Document& document, const Json& params) {
       const auto& lexed = analysis->layout.tokens;
       size_t depth = 0;
       for (auto t = std::partition_point(lexed.begin(), lexed.end(),
-                                         [&](const crux::Token& token) {
+                                         [&](const Agni::Token& token) {
                                            return token.span.start <
                                                   found->declaration.end;
                                          });
            t != lexed.end() && t->span.start < limit &&
            close == std::string::npos;
            ++t) {
-        if (t->kind != crux::Token::kSymbol) {
+        if (t->kind != Agni::Token::kSymbol) {
           continue;
         }
         if (t->text == "<") {
@@ -743,4 +743,4 @@ Json Server::TypeDefinition(Document& document, const Json& params) {
   }
   return {};
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

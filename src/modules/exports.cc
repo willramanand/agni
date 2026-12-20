@@ -42,7 +42,7 @@
 #include "syntax/selection.h"
 #include "target.hpp"
 
-namespace crux::modules_internal {
+namespace Agni::modules_internal {
 
 const ModuleLoader::ExportSummary* ModuleLoader::PeekExportSummary(
     const Request& req) {
@@ -492,4 +492,4 @@ bool ModuleLoader::ResolveExportRoute(Unit& importer, const Request& start_req,
   return false;
 }
 
-}  // namespace crux::modules_internal
+}  // namespace Agni::modules_internal

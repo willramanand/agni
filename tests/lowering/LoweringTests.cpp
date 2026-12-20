@@ -23,23 +23,23 @@
 
 namespace
 {
-auto AddFunction(crux::Program& program, crux::Partition& partition, const std::string& name) -> crux::Function&
+auto AddFunction(Agni::Program& program, Agni::Partition& partition, const std::string& name) -> Agni::Function&
 {
     if (!program.structures)
     {
-        program.structures = std::make_unique<crux::StringUnorderedMap<crux::Structure*>>();
+        program.structures = std::make_unique<Agni::StringUnorderedMap<Agni::Structure*>>();
     }
     const auto k_Index = program.units.size();
-    auto& unit = *program.units.emplace_back(std::make_unique<crux::Unit>());
-    unit.storage = std::make_unique<crux::Source>();
+    auto& unit = *program.units.emplace_back(std::make_unique<Agni::Unit>());
+    unit.storage = std::make_unique<Agni::Source>();
     unit.source = unit.storage.get();
     unit.source->path = "src/" + name + ".agni";
     auto& function = unit.module.functions.emplace_back();
     function.name = name;
     function.link_name = name;
-    function.body = crux::make_stmt();
-    function.body->kind = crux::Stmt::Block;
-    function.result = crux::Type("void");
+    function.body = Agni::make_stmt();
+    function.body->kind = Agni::Stmt::Block;
+    function.result = Agni::Type("void");
     function.span = {0, 128};
     partition.functions.emplace(function.link_name, &function);
     partition.function_units.emplace(&function, k_Index);
@@ -47,12 +47,12 @@ auto AddFunction(crux::Program& program, crux::Partition& partition, const std::
     return function;
 }
 
-void Call(crux::Function& caller, const crux::Function& callee)
+void Call(Agni::Function& caller, const Agni::Function& callee)
 {
-    auto& statement = *caller.body->statements.emplace_back(crux::make_stmt());
-    statement.kind = crux::Stmt::Expression;
-    statement.expr = crux::make_expr();
-    statement.expr->kind = crux::Expr::Call;
+    auto& statement = *caller.body->statements.emplace_back(Agni::make_stmt());
+    statement.kind = Agni::Stmt::Expression;
+    statement.expr = Agni::make_expr();
+    statement.expr->kind = Agni::Expr::Call;
     statement.expr->link_name = callee.link_name;
     statement.expr->type = callee.result;
 }
@@ -60,21 +60,21 @@ void Call(crux::Function& caller, const crux::Function& callee)
 [[nodiscard]]
 auto CheckLowering() -> bool
 {
-    crux::Program program;
-    crux::Partition partition;
+    Agni::Program program;
+    Agni::Partition partition;
     auto& function = AddFunction(program, partition, "probe");
     auto& cgu = partition.cgus.emplace_back();
     cgu.fns.push_back({0, &function});
 
-    crux::LoweringOptions options;
+    Agni::LoweringOptions options;
     options.remap.emplace_back("src", "mapped");
     const auto& target = *program.target;
-    crux::lowering::IrTypes types;
-    crux::lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
-    const auto k_Outcome = crux::lowering::Lower(program, partition, 0, options, types, sink);
+    Agni::lowering::IrTypes types;
+    Agni::lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
+    const auto k_Outcome = Agni::lowering::Lower(program, partition, 0, options, types, sink);
     const auto& k_Counts = k_Outcome.counts;
     const auto k_Text = sink.finish();
-    const auto k_Ir = crux::llvm_ir(program, partition, 0, options);
+    const auto k_Ir = Agni::llvm_ir(program, partition, 0, options);
     // TextSink renders each byte of "mapped/probe.agni" as a hex escape.
     constexpr auto k_Source = R"(\6d\61\70\70\65\64\2f\70\72\6f\62\65\2e\61\67\6e\69\00)";
     if (!k_Outcome.ok() || !k_Ir.ok() || types.on_named || k_Counts.functions != 1 || k_Counts.instructions != 1 ||
@@ -89,15 +89,15 @@ auto CheckLowering() -> bool
     }
     // Unreferenced definitions are not roots in whole-program mode.
     cgu.whole_program = true;
-    const auto k_Whole = crux::llvm_ir(program, partition, 0, options);
+    const auto k_Whole = Agni::llvm_ir(program, partition, 0, options);
     return k_Whole.ok() && k_Whole.text.find("@probe(") == std::string::npos;
 }
 
 [[nodiscard]]
 auto CheckImports() -> bool
 {
-    crux::Program program;
-    crux::Partition partition;
+    Agni::Program program;
+    Agni::Partition partition;
     partition.cross_unit_inline = true;
     auto& root = AddFunction(program, partition, "root");
     auto& outer = AddFunction(program, partition, "outer");
@@ -112,9 +112,9 @@ auto CheckImports() -> bool
     const auto& target = *program.target;
     const auto k_Check = [&](const std::vector<std::string>& expected, const std::string& declaration)
     {
-        crux::lowering::IrTypes types;
-        crux::lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
-        const auto k_Outcome = crux::lowering::Lower(program, partition, 0, {}, types, sink);
+        Agni::lowering::IrTypes types;
+        Agni::lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
+        const auto k_Outcome = Agni::lowering::Lower(program, partition, 0, {}, types, sink);
         const auto k_Text = sink.finish();
         if (!k_Outcome.ok() || k_Outcome.counts.cross_unit_callees != expected ||
             k_Text.find(declaration) == std::string::npos)
@@ -192,8 +192,8 @@ auto CheckImports() -> bool
     }
     // Loop eligibility is local to direct calls. The cache marker must
     // survive a refused copy as well as an admitted one.
-    auto loop = crux::make_stmt();
-    loop->kind = crux::Stmt::For;
+    auto loop = Agni::make_stmt();
+    loop->kind = Agni::Stmt::For;
     loop->body = std::move(root.body);
     root.body = std::move(loop);
     outer.inline_hint.clear();
@@ -209,17 +209,17 @@ auto CheckImports() -> bool
     }
 
     inner.summary_skipped = true;
-    crux::lowering::IrTypes types;
-    crux::lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
-    const auto k_Stale = crux::lowering::Lower(program, partition, 0, {}, types, sink);
+    Agni::lowering::IrTypes types;
+    Agni::lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
+    const auto k_Stale = Agni::lowering::Lower(program, partition, 0, {}, types, sink);
     return k_Stale.summary_stale() && !types.on_named;
 }
 
 [[nodiscard]]
 auto CheckDropQueue() -> bool
 {
-    crux::Program program;
-    crux::Partition partition;
+    Agni::Program program;
+    Agni::Partition partition;
     auto& root = AddFunction(program, partition, "release");
     partition.cgus.emplace_back().fns.push_back({0, &root});
     // The array helper creates another drop request while the queue is
@@ -227,12 +227,12 @@ auto CheckDropQueue() -> bool
     auto& parameter = root.parameters.emplace_back();
     parameter.symbol = 0;
     parameter.name = "items";
-    parameter.type = crux::Type::array(crux::Type::compose(crux::Type::Owner, crux::Type("i32")), 2);
+    parameter.type = Agni::Type::array(Agni::Type::compose(Agni::Type::Owner, Agni::Type("i32")), 2);
 
     const auto& target = *program.target;
-    crux::lowering::IrTypes types;
-    crux::lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
-    const auto k_Outcome = crux::lowering::Lower(program, partition, 0, {}, types, sink);
+    Agni::lowering::IrTypes types;
+    Agni::lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
+    const auto k_Outcome = Agni::lowering::Lower(program, partition, 0, {}, types, sink);
     const auto k_Text = sink.finish();
     if (!k_Outcome.ok() || k_Outcome.counts.functions != 3 ||
         k_Text.find("call void @crux_deallocate(") == std::string::npos ||
@@ -248,9 +248,9 @@ auto CheckDropQueue() -> bool
 [[nodiscard]]
 auto CheckPointerThunk() -> bool
 {
-    using crux::Type;
-    crux::Program program;
-    crux::Partition partition;
+    using Agni::Type;
+    Agni::Program program;
+    Agni::Partition partition;
     auto& root = AddFunction(program, partition, "adapt");
     partition.cgus.emplace_back().fns.push_back({0, &root});
     // Coercing the same pointer twice must register one thunk. Its
@@ -262,24 +262,24 @@ auto CheckPointerThunk() -> bool
     parameter.type = Type::compose(Type::SharedReference, Type::function_pointer(k_Parameters, Type("i32")));
     for (int i = 0; i < 2; ++i)
     {
-        auto& statement = *root.body->statements.emplace_back(crux::make_stmt());
-        statement.kind = crux::Stmt::Discard;
-        statement.expr = crux::make_expr();
+        auto& statement = *root.body->statements.emplace_back(Agni::make_stmt());
+        statement.kind = Agni::Stmt::Discard;
+        statement.expr = Agni::make_expr();
         auto& cast = *statement.expr;
-        cast.kind = crux::Expr::Cast;
+        cast.kind = Agni::Expr::Cast;
         cast.type = Type::compose(Type::SharedReference, Type::fn_interface_type("Fn", k_Parameters, Type("i32")));
-        cast.link_name = std::string(crux::fn_pointer_vtable);
-        auto& local = *cast.args.emplace_back(crux::make_expr());
-        local.kind = crux::Expr::Name;
+        cast.link_name = std::string(Agni::fn_pointer_vtable);
+        auto& local = *cast.args.emplace_back(Agni::make_expr());
+        local.kind = Agni::Expr::Name;
         local.type = parameter.type;
         local.symbol = parameter.symbol;
         local.is_place = true;
     }
 
     const auto& target = *program.target;
-    crux::lowering::IrTypes types;
-    crux::lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
-    const auto k_Outcome = crux::lowering::Lower(program, partition, 0, {}, types, sink);
+    Agni::lowering::IrTypes types;
+    Agni::lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
+    const auto k_Outcome = Agni::lowering::Lower(program, partition, 0, {}, types, sink);
     const auto k_Text = sink.finish();
     if (!k_Outcome.ok() || k_Outcome.counts.functions != 2 || k_Text.find("crux_fnthunk$") == std::string::npos ||
         k_Text.find("call i32 %") == std::string::npos ||
@@ -294,20 +294,20 @@ auto CheckPointerThunk() -> bool
 [[nodiscard]]
 auto CheckFaultRouting() -> bool
 {
-    crux::Program program;
-    crux::Partition partition;
+    Agni::Program program;
+    Agni::Partition partition;
     AddFunction(program, partition, "root");
     auto& cgu = partition.cgus.emplace_back();
-    crux::LoweringOptions options;
+    Agni::LoweringOptions options;
     options.test = true;
     options.verify_fault = true;
-    const auto k_Plain = crux::llvm_ir(program, partition, 0, options);
+    const auto k_Plain = Agni::llvm_ir(program, partition, 0, options);
     if (!k_Plain.ok() || k_Plain.text.find("@crux.fault") != std::string::npos)
     {
         return false;
     }
     options.fatal_fault = true;
-    const auto k_Worker = crux::llvm_ir(program, partition, 0, options);
+    const auto k_Worker = Agni::llvm_ir(program, partition, 0, options);
     if (!k_Worker.ok() || k_Worker.text.find("define internal void @crux.fault.fatal()") == std::string::npos ||
         k_Worker.text.find("@crux.fault()") != std::string::npos)
     {
@@ -315,7 +315,7 @@ auto CheckFaultRouting() -> bool
     }
     cgu.entry = true;
     options.fatal_fault = false;
-    const auto k_Entry = crux::llvm_ir(program, partition, 0, options);
+    const auto k_Entry = Agni::llvm_ir(program, partition, 0, options);
     return k_Entry.ok() && k_Entry.text.find("define internal void @crux.fault()") != std::string::npos &&
            k_Entry.text.find("@crux.fault.fatal()") == std::string::npos;
 }

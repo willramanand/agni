@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace crux::lsp {
+namespace Agni::lsp {
 class IntervalIndex {
  public:
   struct Entry {
@@ -42,6 +42,6 @@ size_t LowestRank(const std::vector<size_t>& ids, Rank rank) {
   }
   return best;
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp
 
 #endif  // AGNI_SRC_LSP_INTERVAL_INDEX_H_

@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-namespace crux {
+namespace Agni {
 
 // Per-origin totals shared by request accounting and the passes that
 // contribute to it. The driver owns these counters.
@@ -26,6 +26,6 @@ struct OriginCounters {
   }
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BASE_ORIGIN_WORK_H_

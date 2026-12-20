@@ -14,12 +14,12 @@
 
 #include "ir/builder.h"
 
-namespace crux {
+namespace Agni {
 struct Program;
 struct Type;
-}  // namespace crux
+}  // namespace Agni
 
-namespace crux::lowering {
+namespace Agni::lowering {
 // Answers a named type that is no builtin (a user struct / enum, `void`);
 // nullopt stops the walk.
 using NamedShape = std::function<std::optional<IrType>(const Type&)>;
@@ -41,6 +41,6 @@ std::optional<IrType> NamedBody(IrTypes& types, const Program& program,
 // invalid field index (recorded on `types`).
 std::optional<uint64_t> FieldOffset(IrTypes& types, IrType shape,
                                     const std::vector<size_t>& indices);
-}  // namespace crux::lowering
+}  // namespace Agni::lowering
 
 #endif  // AGNI_SRC_IR_TYPE_SHAPE_H_

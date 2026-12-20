@@ -4,7 +4,7 @@
 
 #include <algorithm>
 
-namespace crux {
+namespace Agni {
 // Preserve the old notes first. A move or loan can also have a typed origin
 // at the same location. Include it only once in the related-location view.
 template <typename Emit> void for_each_related(const Diagnostic& d, bool structured, Emit emit) {
@@ -25,4 +25,4 @@ template <typename Emit> void for_each_related(const Diagnostic& d, bool structu
         }
     }
 }
-} // namespace crux
+} // namespace Agni

@@ -9,7 +9,7 @@
 #include "model/type.h"
 
 namespace {
-static_assert(crux::kAstCodecVersion == 6);
+static_assert(Agni::kAstCodecVersion == 6);
 
 // Captured from the version 6 writer at 127d6316c. Decoding this record
 // independently of the current encoder guards field order and framing.
@@ -40,8 +40,8 @@ bool Require(bool ok, const char* message) {
 bool CheckWireFormat() {
   const std::string_view wire(reinterpret_cast<const char*>(kVersion6),
                               sizeof kVersion6);
-  crux::Module decoded;
-  if (!Require(crux::DecodeModuleAst(wire, 24, decoded),
+  Agni::Module decoded;
+  if (!Require(Agni::DecodeModuleAst(wire, 24, decoded),
                "existing syntax record")) {
     return false;
   }
@@ -55,14 +55,14 @@ bool CheckWireFormat() {
     return false;
   }
 
-  crux::Module module;
+  Agni::Module module;
   module.name = "fixture";
   auto& fn = module.functions.emplace_back();
   fn.name = "answer";
   fn.public_symbol = true;
   fn.span = {11, 24};
-  fn.result = crux::Type{"i32"};
-  const auto encoded = crux::EncodeModuleAst(module);
+  fn.result = Agni::Type{"i32"};
+  const auto encoded = Agni::EncodeModuleAst(module);
   if (!Require(encoded && encoded->bytes == wire && encoded->node_count == 1 &&
                    encoded->string_count == 4,
                "syntax record changed")) {
@@ -70,16 +70,16 @@ bool CheckWireFormat() {
   }
 
   for (size_t end = 0; end < wire.size(); ++end) {
-    if (!Require(!crux::DecodeModuleAst(wire.substr(0, end), 24, decoded),
+    if (!Require(!Agni::DecodeModuleAst(wire.substr(0, end), 24, decoded),
                  "truncated syntax record")) {
       return false;
     }
   }
-  if (!Require(!crux::DecodeModuleAst(wire, 23, decoded),
+  if (!Require(!Agni::DecodeModuleAst(wire, 23, decoded),
                "span beyond source")) {
     return false;
   }
-  return Require(!crux::DecodeModuleAst(std::string(wire) + "!", 24, decoded),
+  return Require(!Agni::DecodeModuleAst(std::string(wire) + "!", 24, decoded),
                  "trailing syntax bytes");
 }
 }  // namespace

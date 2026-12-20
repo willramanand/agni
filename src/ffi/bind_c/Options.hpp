@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace crux::bind_c {
+namespace Agni::bind_c {
 
 namespace fs = std::filesystem;
 
@@ -102,6 +102,6 @@ bool Under(const fs::path& file, const fs::path& root);
                                                                char** argv);
 void Usage(std::ostream& out);
 
-}  // namespace crux::bind_c
+}  // namespace Agni::bind_c
 
 #endif  // AGNI_SRC_FFI_BIND_C_OPTIONS_HPP_

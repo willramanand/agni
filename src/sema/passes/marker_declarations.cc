@@ -22,7 +22,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 // H4.1 / LC3 / LC6: conformance to builtin marker or capability (`Share`,
 // `Transfer`, `ReloadSafe`, `Copy`, `Plain`, not a user item so named).
@@ -553,4 +553,4 @@ void RegisterMarkerOverrides(Unit& unit, DeclarationRecovery& recovery) {
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

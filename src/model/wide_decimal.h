@@ -5,7 +5,7 @@
 
 #include "model/wide_constant.h"
 
-namespace crux {
+namespace Agni {
 
 // Spell the signed remainder one digit at a time. Negating the full value
 // would overflow for the lowest representable intermediate.
@@ -25,6 +25,6 @@ inline std::string WideDecimal(Wide n) {
   return {digits.rbegin(), digits.rend()};
 }
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_WIDE_DECIMAL_H_

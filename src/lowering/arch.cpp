@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::lowering {
+namespace Agni::lowering {
 namespace {
 
 void recipe_error(IrTypes& types, std::string_view row, std::string_view what) {
@@ -485,4 +485,4 @@ Value Backend::vendor_call(const Expr& e) {
     return {};
 }
 
-} // namespace crux::lowering
+} // namespace Agni::lowering

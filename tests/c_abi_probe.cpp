@@ -41,7 +41,7 @@ static int probe(int argc, char** argv) {
             --argc;
         }
         const std::filesystem::path path = std::filesystem::absolute(argv[1]);
-        for (const auto& target : crux::target_descriptions()) {
+        for (const auto& target : Agni::target_descriptions()) {
             // R6a.6b: optional target names after the source keep only those targets.
             bool wanted = argc == 2;
             for (int i = 2; i < argc; ++i) {
@@ -50,35 +50,35 @@ static int probe(int argc, char** argv) {
             if (!wanted) {
                 continue;
             }
-            const auto contents = crux::TryReadWholeFile(path);
+            const auto contents = Agni::TryReadWholeFile(path);
             if (!contents) {
                 std::fprintf(stderr, "probe failed: %s\n", contents.error().c_str());
                 return 1;
             }
-            crux::Source source{path.string(), *contents, {}};
-            crux::Program program;
+            Agni::Source source{path.string(), *contents, {}};
+            Agni::Program program;
             try {
                 if (!source.try_validate()) {
                     source.report(false, {}, "check", target.name);
                     std::fputs("probe failed: diagnostic\n", stderr);
                     return 1;
                 }
-                auto tokens = crux::Lex(source);
-                auto module = crux::Parse(source, tokens);
-                program = crux::LoadProgram(source, std::move(module), path.parent_path(), nullptr,
+                auto tokens = Agni::Lex(source);
+                auto module = Agni::Parse(source, tokens);
+                program = Agni::LoadProgram(source, std::move(module), path.parent_path(), nullptr,
                                              target);
             } catch (...) {
                 source.report(false, {}, "check", target.name);
                 throw;
             }
             try {
-                crux::check(program, true);
+                Agni::check(program, true);
                 uint64_t work = 0;
-                crux::check_borrows(program, work);
-                const auto cgus = crux::PlanPartition(program, false);
+                Agni::check_borrows(program, work);
+                const auto cgus = Agni::PlanPartition(program, false);
                 std::printf("target %s %s\n", target.name, target.llvm_triple);
                 for (size_t i = 0; i < cgus.cgus.size(); ++i) {
-                    const auto lowered = crux::llvm_ir(program, cgus, i);
+                    const auto lowered = Agni::llvm_ir(program, cgus, i);
                     if (!lowered.ok()) {
                         std::fprintf(stderr, "probe failed: %s\n", lowered.message.c_str());
                         return 1;
@@ -122,5 +122,5 @@ int main(int argc, char** argv) {
     }
     // The frontend's depth guards derive from this thread's stack (src/stack.hpp): the twin
     // sources nest sums deeper than the plain main-thread budget allows.
-    return crux::run_on_frontend_stack([&] { return probe(argc, argv); });
+    return Agni::run_on_frontend_stack([&] { return probe(argc, argv); });
 }

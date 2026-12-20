@@ -12,7 +12,7 @@
 #include "model/program.h"
 #include "model/type.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 void WriteFnDeclSignature(BinWriter& w, AstWriter& aw, const Function& f) {
   w.WriteString(f.name);
@@ -431,4 +431,4 @@ void PkgReachState::MarkStmt(const Stmt& s) {
   }
 }
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal

@@ -23,7 +23,7 @@
 #include "source/shipped_std.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 namespace fs = std::filesystem;
 
@@ -191,4 +191,4 @@ void SessionSnapshots::Finish(Program& program,
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

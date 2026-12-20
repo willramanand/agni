@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 // H1.5 (D82): the link arguments `--sanitize=<set>` appends (`address`,
 // `fuzzer`, `address,fuzzer`; empty: that set's runtime was not captured on
@@ -43,6 +43,6 @@ std::vector<std::string> ThinLtoCacheArguments(
 // without ASan).
 std::filesystem::path AsanRuntimeDll();
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_LINK_LINK_OPTIONS_H_

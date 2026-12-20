@@ -8,7 +8,7 @@
 #include <string_view>
 #include <utility>
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // D237: identity -> spelling. A request or analysis binds the spellings of its
@@ -143,4 +143,4 @@ std::string display_name(std::string_view internal) {
   return result;
 }
 
-}  // namespace crux
+}  // namespace Agni

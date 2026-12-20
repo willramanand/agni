@@ -6,7 +6,7 @@
 
 #include "modules/candidate.h"
 
-namespace crux
+namespace Agni
 {
 struct SourcePlan;
 
@@ -15,4 +15,4 @@ struct SourcePlan;
 void AppendImportCandidates(const std::filesystem::path& moduleRoot, const std::filesystem::path& standardRoot,
                             const SourcePlan* sourcePlan, const std::string& packageId, const std::string& logicalName,
                             std::vector<ModuleCandidate>& candidates);
-} // namespace crux
+} // namespace Agni

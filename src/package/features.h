@@ -9,7 +9,7 @@
 #include "package/error.h"
 #include "package/package_graph.h"
 
-namespace crux::project {
+namespace Agni::project {
 
 // H5.3a slice 2: the root's feature choice (CLI); dependents' requests come
 // from manifests.
@@ -35,6 +35,6 @@ using FeatureSets = std::map<std::string, std::vector<std::string>>;
     const Graph& graph);
 std::string RenderGraphJson(const Graph& graph);
 
-}  // namespace crux::project
+}  // namespace Agni::project
 
 #endif  // AGNI_SRC_PACKAGE_FEATURES_H_

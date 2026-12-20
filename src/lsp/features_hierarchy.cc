@@ -25,7 +25,7 @@
 #include "lsp/workspace.h"
 #include "protocol/Json.hpp"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 using Agni::Protocol::Json;
 namespace {
 bool Callable(const WorkspaceIndex::Symbol& symbol) {
@@ -215,4 +215,4 @@ Json Server::CallHierarchy(const Json& params, bool incoming) {
   }
   return result;
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

@@ -17,7 +17,7 @@
 #include "sema/context.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 
 static_assert(
@@ -129,12 +129,12 @@ void TestLifetime() {
 }
 
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 
 int main() {
   try {
-    crux::TestDeclarations();
-    crux::TestLifetime();
+    Agni::TestDeclarations();
+    Agni::TestLifetime();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

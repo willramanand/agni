@@ -18,7 +18,7 @@
 #include "model/wide_constant.h"
 #include "abi/CallingConvention.hpp"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 
@@ -316,4 +316,4 @@ std::optional<Type> DecodeMemoType(const Program& program,
   return t;
 }
 
-}  // namespace crux
+}  // namespace Agni

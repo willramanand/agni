@@ -10,7 +10,7 @@
 #include "model/type.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Expr;
 struct Function;
@@ -44,6 +44,6 @@ struct ProgramBodyChecks {
   std::vector<ProgramStaticAssertReq> static_assert_reqs;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_BODY_CHECKS_H_

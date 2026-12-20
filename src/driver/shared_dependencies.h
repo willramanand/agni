@@ -6,7 +6,7 @@
 
 #include "link/dev_deps.h"
 
-namespace crux {
+namespace Agni {
 struct BuildIdentity;
 struct CacheState;
 struct CguArtifacts;
@@ -47,5 +47,5 @@ struct SharedDependencyPlan {
   void PrepareWindows(SharedDependencies& shared) const;
   void PrepareElf(SharedDependencies& shared) const;
 };
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_SHARED_DEPENDENCIES_H_

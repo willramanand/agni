@@ -41,7 +41,7 @@
 #include "source/source_file.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 std::expected<int, SummaryStale> EmitObjects(FileSession& session,
@@ -258,4 +258,4 @@ std::expected<int, SummaryStale> EmitObjects(FileSession& session,
   }
   return 0;
 }
-}  // namespace crux
+}  // namespace Agni

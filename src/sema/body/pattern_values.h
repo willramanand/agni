@@ -4,7 +4,7 @@
 #include "model/ast.h"
 #include "model/wide_constant.h"
 
-namespace crux {
+namespace Agni {
 
 struct Source;
 struct Program;
@@ -18,6 +18,6 @@ MatchArm::FieldTest::Range SubpatternRange(Source& source,
                                            const MatchValuePattern& pattern,
                                            Wide low, Wide high);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_PATTERN_VALUES_H_

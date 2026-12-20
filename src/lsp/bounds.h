@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace crux::lsp {
+namespace Agni::lsp {
 constexpr size_t kMaxMessageBytes = size_t{16} * 1024 * 1024;
 constexpr size_t kMaxHeaderBytes = 8192;
 constexpr size_t kMaxDocumentBytes = size_t{4} * 1024 * 1024;
@@ -86,6 +86,6 @@ constexpr auto kWorkspaceDebounce = std::chrono::milliseconds(200);
 // after the last such change before its background analysis starts; its own
 // edits and requests never wait.
 constexpr auto kDependentDebounce = std::chrono::milliseconds(200);
-}  // namespace crux::lsp
+}  // namespace Agni::lsp
 
 #endif  // AGNI_SRC_LSP_BOUNDS_H_

@@ -5,7 +5,7 @@
 
 #include "target/object_format.h"
 
-namespace crux {
+namespace Agni {
 
 struct LlvmApi;
 namespace llvm_internal {
@@ -14,6 +14,6 @@ void FunctionSections(const LlvmApi& api, LLVMModuleRef module,
 void CtorsToInitArray(const LlvmApi& api, LLVMModuleRef module);
 }  // namespace llvm_internal
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BACKEND_LLVM_MODULE_SECTIONS_H_

@@ -6,7 +6,7 @@
 
 #include "model/storage_layout.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Type;
@@ -29,6 +29,6 @@ struct RecordLayout {
 };
 RecordLayout record_layout(const Program& program, const Structure& structure);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_IR_DATA_LAYOUT_H_

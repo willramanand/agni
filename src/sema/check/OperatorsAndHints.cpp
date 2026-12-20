@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 bool Checker::user_operand(const Type& t) const {
     // D780: the StringView lang item keeps its built-in text operators (`+` fold, slicing).
@@ -920,4 +920,4 @@ bool Checker::returns_bare_parameter(const E& e) {
     return false;
 }
 
-}  // namespace crux
+}  // namespace Agni

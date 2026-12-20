@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 
 struct Module;
 struct Source;
@@ -18,6 +18,6 @@ bool IsBodyOnlyCompatible(const Unit& old_unit, const Source& new_source,
                           const std::vector<Token>& new_tokens,
                           std::vector<size_t>& replaceable_fn_indices);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_INCREMENTAL_BODY_COMPATIBILITY_H_

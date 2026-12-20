@@ -11,7 +11,7 @@
 #include "backend/x64/sink.h"
 #include "support/tool_name.h"
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 void FastX64Sink::EmitCodeviewDebug() {
   // 1. Emit minimal `.debug$T` type stream:
@@ -234,4 +234,4 @@ void FastX64Sink::EmitCodeviewDebug() {
   }
 }
 
-}  // namespace crux::x64
+}  // namespace Agni::x64

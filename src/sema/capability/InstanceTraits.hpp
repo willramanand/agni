@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-namespace crux::capability_detail {
+namespace Agni::capability_detail {
 
 inline constexpr size_t kSolverProps = kCapPropCount;
 
@@ -195,4 +195,4 @@ bool type_holds_structural_marker(const Type& root_type, CapProp prop,
 bool marker_override_is_redundant_impl(const Structure& item, CapProp prop);
 bool marker_override_is_redundant_impl(const Enumeration& item, CapProp prop);
 
-} // namespace crux::capability_detail
+} // namespace Agni::capability_detail

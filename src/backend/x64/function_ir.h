@@ -12,7 +12,7 @@
 #include "backend/x64/object.h"
 #include "ir/builder.h"
 
-namespace crux::x64 {
+namespace Agni::x64 {
 
 // Per-function records owned by one sink. References encode indices, never
 // pointers into vectors that can reallocate while recording instructions.
@@ -157,6 +157,6 @@ struct FastFunc {
   uint32_t dbg_line = 0;
 };
 
-}  // namespace crux::x64
+}  // namespace Agni::x64
 
 #endif  // AGNI_SRC_BACKEND_X64_FUNCTION_IR_H_

@@ -12,7 +12,7 @@
 #include "model/program.h"
 #include "sema/body/worker_context.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 
@@ -84,11 +84,11 @@ void TestNestedSlot() {
           "parent retained an expired binding");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestRestoration();
-    crux::TestNestedSlot();
+    Agni::TestRestoration();
+    Agni::TestNestedSlot();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

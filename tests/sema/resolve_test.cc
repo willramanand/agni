@@ -22,7 +22,7 @@
 #include "sema/types/template_resolution.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 using testing::Require;
 void TestTemplates() {
@@ -108,12 +108,12 @@ void TestWorkerStorage() {
           "worker storage or diagnostics escaped to the program");
 }
 }  // namespace
-}  // namespace crux
+}  // namespace Agni
 int main() {
   try {
-    crux::TestTemplates();
-    crux::TestSimd();
-    crux::TestWorkerStorage();
+    Agni::TestTemplates();
+    Agni::TestSimd();
+    Agni::TestWorkerStorage();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

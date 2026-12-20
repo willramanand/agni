@@ -5,7 +5,7 @@
 #include "base/origin_work.h"
 #include "support/stage_timer.h"
 
-namespace crux
+namespace Agni
 {
 enum class AnalysisPass
 {
@@ -82,4 +82,4 @@ public:
 private:
     const IPassProgress* m_Progress;
 };
-} // namespace crux
+} // namespace Agni

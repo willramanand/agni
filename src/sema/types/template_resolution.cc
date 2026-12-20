@@ -38,7 +38,7 @@
 #include "source/span.h"
 #include "syntax/annotations.h"
 
-namespace crux {
+namespace Agni {
 
 // R4c c5: the generic struct / enum template a type path names (no reports;
 // nulls when the path names something else).
@@ -291,4 +291,4 @@ Type ResolveTemplateType(Program& program, Unit& unit, const Type& type,
                          &unit, span);
 }
 
-}  // namespace crux
+}  // namespace Agni

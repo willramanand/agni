@@ -40,7 +40,7 @@
 #include "syntax/token.h"
 #include "target.hpp"
 
-namespace crux::cli {
+namespace Agni::cli {
 namespace {
 namespace fs = std::filesystem;
 struct StagedTestProgram {
@@ -55,11 +55,11 @@ struct StagedTestProgram {
 // `main` signatures so the caller falls back transparently to a per-program
 // binary.
 std::optional<StagedTestProgram> StageTestProgramForBundle(
-    const fs::path& file, size_t bundle_slot, const crux::BuildConfig& cfg,
+    const fs::path& file, size_t bundle_slot, const Agni::BuildConfig& cfg,
     const std::string& import_alias, bool valid_import_alias,
     const std::map<std::string, std::string>& dependencies) {
-  const auto read = crux::ReadBounded(file, size_t{16} * 1024 * 1024);
-  if (read.status != crux::BoundedRead::kOk) {
+  const auto read = Agni::ReadBounded(file, size_t{16} * 1024 * 1024);
+  if (read.status != Agni::BoundedRead::kOk) {
     return std::nullopt;
   }
   const std::string& text = read.text;
@@ -67,17 +67,17 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
       text.find("embed_text") != std::string::npos) {
     return std::nullopt;
   }
-  crux::Source src{file.generic_string(), text, {}};
-  std::vector<crux::Token> tokens;
-  crux::Module mod;
-  std::vector<crux::Span> inactive;
-  if (!crux::TryLex(src, tokens) || !crux::TryParseDeclOnly(src, tokens, mod) ||
-      !crux::TrySelectTarget(src, mod, cfg, inactive)) {
+  Agni::Source src{file.generic_string(), text, {}};
+  std::vector<Agni::Token> tokens;
+  Agni::Module mod;
+  std::vector<Agni::Span> inactive;
+  if (!Agni::TryLex(src, tokens) || !Agni::TryParseDeclOnly(src, tokens, mod) ||
+      !Agni::TrySelectTarget(src, mod, cfg, inactive)) {
     return std::nullopt;
   }
 
   auto has_link_annotation =
-      [](const std::vector<crux::BuiltinAnnotation>& anns) {
+      [](const std::vector<Agni::BuiltinAnnotation>& anns) {
         for (const auto& ann : anns) {
           if (ann.space == "link") {
             return true;
@@ -107,13 +107,13 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
     }
   }
 
-  const crux::Function* failing_main_fn = nullptr;
-  const crux::Function* plain_main_fn = nullptr;
+  const Agni::Function* failing_main_fn = nullptr;
+  const Agni::Function* plain_main_fn = nullptr;
   size_t failing_main_count = 0;
   size_t plain_main_count = 0;
   for (const auto& fn : mod.functions) {
-    if (fn.c_abi == crux::Function::CAbi::Export ||
-        fn.c_abi == crux::Function::CAbi::Extern ||
+    if (fn.c_abi == Agni::Function::CAbi::Export ||
+        fn.c_abi == Agni::Function::CAbi::Extern ||
         has_link_annotation(fn.annotations)) {
       return std::nullopt;
     }
@@ -133,16 +133,16 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
   bool is_void_result = false;
   if (failing_main_count == 1) {
     const auto& fn = *failing_main_fn;
-    if (fn.result.form != crux::Type::Result || !fn.result.element ||
+    if (fn.result.form != Agni::Type::Result || !fn.result.element ||
         !fn.parameters.empty() || !fn.generics.empty() || fn.async_function ||
-        fn.unsafe_function || fn.c_abi != crux::Function::CAbi::None ||
+        fn.unsafe_function || fn.c_abi != Agni::Function::CAbi::None ||
         fn.never_result) {
       return std::nullopt;
     }
     const auto& elem = *fn.result.element;
-    if (elem.form == crux::Type::Named && elem.name == "void") {
+    if (elem.form == Agni::Type::Named && elem.name == "void") {
       is_void_result = true;
-    } else if (elem.form == crux::Type::Named && elem.name == "i32") {
+    } else if (elem.form == Agni::Type::Named && elem.name == "i32") {
       is_void_result = false;
     } else {
       return std::nullopt;
@@ -151,13 +151,13 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
   } else if (failing_main_count == 0 && plain_main_count == 1) {
     const auto& fn = *plain_main_fn;
     if (!fn.parameters.empty() || !fn.generics.empty() || fn.async_function ||
-        fn.unsafe_function || fn.c_abi != crux::Function::CAbi::None ||
+        fn.unsafe_function || fn.c_abi != Agni::Function::CAbi::None ||
         fn.never_result) {
       return std::nullopt;
     }
-    if (fn.result.form == crux::Type::Named && fn.result.name == "void") {
+    if (fn.result.form == Agni::Type::Named && fn.result.name == "void") {
       is_void_result = true;
-    } else if (fn.result.form == crux::Type::Named && fn.result.name == "i32") {
+    } else if (fn.result.form == Agni::Type::Named && fn.result.name == "i32") {
       is_void_result = false;
     } else {
       return std::nullopt;
@@ -176,14 +176,14 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
     return false;
   };
 
-  std::optional<crux::Span> module_decl_span;
+  std::optional<Agni::Span> module_decl_span;
   std::string orig_module_name;
-  std::optional<crux::Span> main_name_span;
+  std::optional<Agni::Span> main_name_span;
   size_t main_token_hits = 0;
   int brace_depth = 0;
   for (size_t i = 0; i < tokens.size(); ++i) {
     const auto& tok = tokens[i];
-    if (tok.kind == crux::Token::kSymbol) {
+    if (tok.kind == Agni::Token::kSymbol) {
       if (tok.text == "{") {
         ++brace_depth;
       } else if (tok.text == "}") {
@@ -196,12 +196,12 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
     if (brace_depth != 0 || in_inactive(tok.span.start)) {
       continue;
     }
-    if (!module_decl_span && tok.kind == crux::Token::kWord &&
+    if (!module_decl_span && tok.kind == Agni::Token::kWord &&
         tok.text == "module") {
       for (size_t j = i + 1; j < tokens.size(); ++j) {
-        if (tokens[j].kind == crux::Token::kSymbol && tokens[j].text == ";") {
-          module_decl_span = crux::Span{tok.span.start, tokens[j].span.end};
-          if (j == i + 2 && tokens[i + 1].kind == crux::Token::kWord) {
+        if (tokens[j].kind == Agni::Token::kSymbol && tokens[j].text == ";") {
+          module_decl_span = Agni::Span{tok.span.start, tokens[j].span.end};
+          if (j == i + 2 && tokens[i + 1].kind == Agni::Token::kWord) {
             orig_module_name = tokens[i + 1].text;
           }
           i = j;
@@ -210,10 +210,10 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
       }
       continue;
     }
-    if (tok.kind == crux::Token::kWord && tok.text == "fn" &&
-        i + 2 < tokens.size() && tokens[i + 1].kind == crux::Token::kWord &&
+    if (tok.kind == Agni::Token::kWord && tok.text == "fn" &&
+        i + 2 < tokens.size() && tokens[i + 1].kind == Agni::Token::kWord &&
         tokens[i + 1].text == "main" &&
-        tokens[i + 2].kind == crux::Token::kSymbol &&
+        tokens[i + 2].kind == Agni::Token::kSymbol &&
         tokens[i + 2].text == "(") {
       main_name_span = tokens[i + 1].span;
       ++main_token_hits;
@@ -264,7 +264,7 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
       !orig_shadowed_by_import) {
     for (size_t i = 0; i + 1 < tokens.size(); ++i) {
       const auto& tok = tokens[i];
-      if (tok.kind != crux::Token::kWord || tok.text != orig_module_name ||
+      if (tok.kind != Agni::Token::kWord || tok.text != orig_module_name ||
           in_inactive(tok.span.start)) {
         continue;
       }
@@ -272,10 +272,10 @@ std::optional<StagedTestProgram> StageTestProgramForBundle(
           tok.span.end <= module_decl_span->end) {
         continue;
       }
-      if (tokens[i + 1].kind == crux::Token::kSymbol &&
+      if (tokens[i + 1].kind == Agni::Token::kSymbol &&
           tokens[i + 1].text == "::") {
         const bool preceded_by_sep =
-            i > 0 && tokens[i - 1].kind == crux::Token::kSymbol &&
+            i > 0 && tokens[i - 1].kind == Agni::Token::kSymbol &&
             (tokens[i - 1].text == "::" || tokens[i - 1].text == ".");
         if (!preceded_by_sep) {
           edits.push_back({tok.span.start, tok.span.end, staged_mod_name});
@@ -344,7 +344,7 @@ std::expected<fs::path, project::Error> StageBundle(
   const auto inside_bundle = bundle_dir.lexically_relative(root);
   if (!inside_bundle.empty() && (*inside_bundle.begin() == ".agni" ||
                                  *inside_bundle.begin() == ".crux")) {
-    if (const auto ok = crux::TryRequireNoLinks(root, inside_bundle,
+    if (const auto ok = Agni::TryRequireNoLinks(root, inside_bundle,
                                                 "test bundle directory");
         !ok) {
       return std::unexpected(project::Error("PKG0002", ok.error()));
@@ -358,7 +358,7 @@ std::expected<fs::path, project::Error> StageBundle(
                                       dir_ec.message()));
   }
   for (const auto& entry : bundle_entries) {
-    if (const auto ok = crux::cli::WriteGeneratedFileIfChanged(
+    if (const auto ok = Agni::cli::WriteGeneratedFileIfChanged(
             bundle_dir / ("p" + std::to_string(entry.slot) + ".agni"),
             entry.staged_source);
         !ok) {
@@ -411,7 +411,7 @@ std::expected<fs::path, project::Error> StageBundle(
   dispatcher += "    return 2;\n";
   dispatcher += "}\n";
   const fs::path main_cx = bundle_dir / "main.agni";
-  if (const auto ok = crux::cli::WriteGeneratedFileIfChanged(main_cx, dispatcher);
+  if (const auto ok = Agni::cli::WriteGeneratedFileIfChanged(main_cx, dispatcher);
       !ok) {
     return std::unexpected(ok.error());
   }
@@ -427,7 +427,7 @@ std::expected<TestBundle, project::Error> BuildTestBundle(
     const std::filesystem::path& tests_dir,
     std::span<const std::filesystem::path> files, ProjectReport& report) {
   const auto sep_env =
-      crux::TryAgniEnv("SEPARATE_TEST_BINS").value_or(std::nullopt).value_or("");
+      Agni::TryAgniEnv("SEPARATE_TEST_BINS").value_or(std::nullopt).value_or("");
   const bool separate_test_bins =
       build.options.test.separate_bins || (!sep_env.empty() && sep_env != "0");
   TestBundle bundle;
@@ -436,7 +436,7 @@ std::expected<TestBundle, project::Error> BuildTestBundle(
     return bundle;
   }
   const auto& own = build.package_graph.packages.at(build.package_graph.entry);
-  crux::BuildConfig test_cfg;
+  Agni::BuildConfig test_cfg;
   test_cfg.target = &build.selected;
   test_cfg.profiles =
       build.profile_chain.empty()
@@ -471,7 +471,7 @@ std::expected<TestBundle, project::Error> BuildTestBundle(
     return std::unexpected(main_cx.error());
   }
   bundle.executable =
-      tests_dir / (own.name + "-prog-bundle" + crux::cli::kExecutableSuffix);
+      tests_dir / (own.name + "-prog-bundle" + Agni::cli::kExecutableSuffix);
   auto bundle_graph = tests.GraphFor(*main_cx, bundle_dir);
   auto bundle_res = build.Compile({.graph = bundle_graph,
                                    .active_features = features,
@@ -492,15 +492,15 @@ std::expected<TestBundle, project::Error> BuildTestBundle(
     bundle.executable.clear();
     if (build.transport.verbose) {
       const std::lock_guard<std::mutex> lock(build.transport.verbose_mu);
-      const crux::progress::Hold quiet_progress;
-      std::cerr << '[' << crux::tool_name << "] test bundle build failed (exit "
+      const Agni::progress::Hold quiet_progress;
+      std::cerr << '[' << Agni::tool_name << "] test bundle build failed (exit "
                 << bundle_code << "); falling back to separate test binaries\n";
       if (bundle_res->compiler) {
-        crux::cli::Relay(std::cerr, bundle_res->compiler->out);
-        crux::cli::Relay(std::cerr, bundle_res->compiler->err);
+        Agni::cli::Relay(std::cerr, bundle_res->compiler->out);
+        Agni::cli::Relay(std::cerr, bundle_res->compiler->err);
       }
     }
   }
   return bundle;
 }
-}  // namespace crux::cli
+}  // namespace Agni::cli

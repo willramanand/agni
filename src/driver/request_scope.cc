@@ -10,7 +10,7 @@
 
 #include "platform/environment.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 void RestoreStream(std::ostream& stream, std::streambuf* original) noexcept {
   // Clear stream exception flags so flushing or detaching a disconnected
@@ -100,4 +100,4 @@ RequestScope::~RequestScope() {
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

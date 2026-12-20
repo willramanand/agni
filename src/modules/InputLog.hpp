@@ -8,7 +8,7 @@
 #include "source/filesystem_probe.h"
 #include "source/input_probe.h"
 
-namespace crux::modules_internal
+namespace Agni::modules_internal
 {
 // Preserve every observation, including failed lookups, in replay order.
 inline void RecordProbe(std::vector<InputProbe>& inputLog, InputProbe::Kind kind, const std::filesystem::path& path,
@@ -23,4 +23,4 @@ inline void RecordProbe(std::vector<InputProbe>& inputLog, InputProbe::Kind kind
 {
     RecordProbe(inputLog, kind, path, std::string(result ? "1" : "0"), other);
 }
-} // namespace crux::modules_internal
+} // namespace Agni::modules_internal

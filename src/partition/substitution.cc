@@ -37,7 +37,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 Type Instantiator::Substitute(const Type& t) const {
   return SubstituteIn(t, generic_, arguments_, true);
@@ -342,4 +342,4 @@ void Instantiator::Fail(size_t unit, const std::string& code,
   RequestSerialBail("fail");
 }
 
-}  // namespace crux
+}  // namespace Agni

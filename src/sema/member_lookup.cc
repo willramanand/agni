@@ -25,7 +25,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 Unit* LookupUnit(const Program& program, const Module& module) {
@@ -262,4 +262,4 @@ const Interface* InterfaceOf(const Program& program, const Type& referent) {
   return nullptr;
 }
 
-}  // namespace crux
+}  // namespace Agni

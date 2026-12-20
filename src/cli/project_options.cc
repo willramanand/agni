@@ -24,7 +24,7 @@
 #include "support/count/ParseCount.hpp"
 #include "target.hpp"
 
-namespace crux::cli {
+namespace Agni::cli {
 namespace {
 bool ValidTestTag(std::string_view tag) {
   if (tag.empty() || tag.size() > 64) {
@@ -92,7 +92,7 @@ std::expected<ProjectOptions, project::Error> ProjectOptions::Parse(
       if (!raw) {
         return std::unexpected(raw.error());
       }
-      const auto requested = crux::diagnostic_version(*raw);
+      const auto requested = Agni::diagnostic_version(*raw);
       if (!requested || opts.diagnostics) {
         return fail("specify --diagnostics-version once with 1.1 or 1.2");
       }
@@ -146,7 +146,7 @@ std::expected<ProjectOptions, project::Error> ProjectOptions::Parse(
         return std::unexpected(val.error());
       }
       opts.build.profile = *val;
-      if (!crux::valid_build_name(opts.build.profile)) {
+      if (!Agni::valid_build_name(opts.build.profile)) {
         return fail("--profile takes a profile name");
       }
       if (opts.build.profile == "release") {
@@ -162,8 +162,8 @@ std::expected<ProjectOptions, project::Error> ProjectOptions::Parse(
       for (std::size_t at = 0; at <= list->size();) {
         const auto comma = std::min(list->find(',', at), list->size());
         opts.build.requested_features.push_back(list->substr(at, comma - at));
-        if (!crux::valid_build_name(opts.build.requested_features.back()) ||
-            opts.build.requested_features.size() > crux::max_build_features) {
+        if (!Agni::valid_build_name(opts.build.requested_features.back()) ||
+            opts.build.requested_features.size() > Agni::max_build_features) {
           return fail("--features takes comma-separated feature names");
         }
         at = comma + 1;
@@ -201,9 +201,9 @@ std::expected<ProjectOptions, project::Error> ProjectOptions::Parse(
       // H1.5 slice 5c (D515): a compiler sanitizer set name or `none` (off);
       // wins over the manifest profile. The compiler validates the selected
       // sets (E0816); value never echoed.
-      const auto set = crux::sanitizer_set(std::string_view(arg).substr(11));
+      const auto set = Agni::sanitizer_set(std::string_view(arg).substr(11));
       if (!set && arg.substr(11) != "none") {
-        return fail("--sanitize takes " + crux::sanitizer_choices(true, false));
+        return fail("--sanitize takes " + Agni::sanitizer_choices(true, false));
       }
       opts.build.sanitize = set ? *set : std::string("none");
     } else if (arg == "--vendor" && report.command == "bind-c" && i == 2) {
@@ -618,7 +618,7 @@ std::expected<ProjectOptions, project::Error> ProjectOptions::Parse(
         if (part.empty()) {
           return fail("empty diagnostic code in --code");
         }
-        const auto explained = crux::explain_diagnostic(part);
+        const auto explained = Agni::explain_diagnostic(part);
         if (!explained) {
           return fail("unknown diagnostic code '" + std::string(part) +
                       "' in --code");
@@ -646,22 +646,22 @@ std::expected<ProjectOptions, project::Error> ProjectOptions::Parse(
       opts.verbose = true;
     } else if (arg.starts_with("--color=")) {
       opts.color_flag = arg.substr(8);
-      if (!crux::valid_color_value(opts.color_flag)) {
+      if (!Agni::valid_color_value(opts.color_flag)) {
         return fail("--color takes auto, always or never");
       }
     } else if (arg.starts_with("--diagnostic-style=")) {
       opts.diagnostic_style_flag = arg.substr(19);
-      if (!crux::valid_diagnostic_style(opts.diagnostic_style_flag)) {
+      if (!Agni::valid_diagnostic_style(opts.diagnostic_style_flag)) {
         return fail("--diagnostic-style takes auto, short, plain or rich");
       }
     } else if (arg.starts_with("--progress=")) {
       opts.progress_flag = arg.substr(11);
-      if (!crux::progress::valid_value(opts.progress_flag)) {
+      if (!Agni::progress::valid_value(opts.progress_flag)) {
         return fail("--progress takes auto, always or never");
       }
     } else if (arg.starts_with("--priority=")) {
       opts.priority_flag = arg.substr(11);
-      if (!crux::ValidProcessPriority(opts.priority_flag)) {
+      if (!Agni::ValidProcessPriority(opts.priority_flag)) {
         return fail("--priority takes below-normal, normal or high");
       }
     } else if (arg.starts_with('-')) {
@@ -784,4 +784,4 @@ std::expected<void, project::Error> ProjectOptions::ValidateForCommand(
   }
   return {};
 }
-}  // namespace crux::cli
+}  // namespace Agni::cli

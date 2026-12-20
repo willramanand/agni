@@ -8,7 +8,7 @@
 #include "model/function.h"
 #include "model/type.h"
 
-namespace crux {
+namespace Agni {
 
 // IS1 A6: `fn Vec3.Mul<f32>.mul` keeps `Vec3.mul` as its name (receiver +
 // method, so `Self` / method_type work) and declares / links as
@@ -30,6 +30,6 @@ inline std::string qualified_member_name(const Function& f) {
          qualifier_text(*f.conformance_qualifier) + f.name.substr(dot);
 }
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_QUALIFIED_MEMBER_H_

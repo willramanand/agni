@@ -3,7 +3,7 @@
 
 #include "partition/codegen_units.h"
 
-namespace crux {
+namespace Agni {
 
 // AGNI_INTERNAL_O2_CGUS=whole selects a single module. The returned
 // strategy name participates in persistent cache keys.
@@ -14,6 +14,6 @@ const char* O2CgusName(O2Cgus strategy);
 // Read AGNI_INTERNAL_INSTANCES once, on the first build eligible for shards.
 InstancePlacement GetInstancePlacement();
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_DRIVER_PARTITION_STRATEGY_H_

@@ -7,7 +7,7 @@
 
 #include "model/body_effects.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Structure;
@@ -50,6 +50,6 @@ class EffectRecorder {
   BodyEffects* trace_;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_EFFECTS_RECORD_H_

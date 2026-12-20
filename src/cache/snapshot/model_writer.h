@@ -18,7 +18,7 @@
 #include "model/type.h"
 #include "model/unit.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 struct AstWriter {
   BinWriter& w;
@@ -91,6 +91,6 @@ struct AstWriter {
   void WriteUnitBlob(const Unit& u, bool allow_bypassed_hops = false);
 };
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal
 
 #endif  // AGNI_SRC_CACHE_SNAPSHOT_MODEL_WRITER_H_

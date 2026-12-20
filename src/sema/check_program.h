@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_SEMA_CHECK_PROGRAM_H_
 #define AGNI_SRC_SEMA_CHECK_PROGRAM_H_
 
-namespace crux {
+namespace Agni {
 
 struct PassReport;
 struct Program;
@@ -19,6 +19,6 @@ enum class ThreadMarker { Transfer, Share };
 bool thread_marker(const Program& program, const Type& type,
                    ThreadMarker marker);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_CHECK_PROGRAM_H_

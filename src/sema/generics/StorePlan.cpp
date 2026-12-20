@@ -18,7 +18,7 @@
 #include "model/traits.h"
 #include "model/type.h"
 
-namespace crux
+namespace Agni
 {
 
 namespace
@@ -240,4 +240,4 @@ auto BuildStorePlan(const Program& program, const Function& f, const Type* bound
     return std::make_shared<const std::vector<StoreInto>>(std::move(plan));
 }
 
-} // namespace crux
+} // namespace Agni

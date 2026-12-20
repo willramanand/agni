@@ -19,7 +19,7 @@
 #include "sema/substitution.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 std::shared_ptr<MatchPattern> Instantiator::ClonePattern(
     const std::shared_ptr<MatchPattern>& pat,
@@ -109,4 +109,4 @@ AstPtr<MatchArm> Instantiator::Clone(const MatchArm& arm) {
   return c;
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -11,7 +11,7 @@
 
 namespace {
 namespace fs = std::filesystem;
-using namespace crux;
+using namespace Agni;
 using Agni::Protocol::Json;
 
 void expect(bool condition, const std::string& message) {

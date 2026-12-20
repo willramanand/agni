@@ -12,7 +12,7 @@
 #include "backend/llvm/sink_support.h"
 #include "ir/builder.h"
 
-namespace crux {
+namespace Agni {
 
 using lowering::AtomicOrder;
 using lowering::AtomicRmw;
@@ -212,4 +212,4 @@ void LlvmSink::black_box_barrier(Ref pointer) {
   api_.LLVMBuildCall2(resources_.builder, fn_type, asm_fn, &arg, 1, "");
 }
 
-}  // namespace crux
+}  // namespace Agni

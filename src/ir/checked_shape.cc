@@ -9,7 +9,7 @@
 #include "model/program.h"
 #include "model/type.h"
 
-namespace crux {
+namespace Agni {
 
 // H2.3a (D666, D668): the IR shape lowering gives `t`, from the walker lowering
 // itself uses (ir/type_shape.h IrShape + NamedBody), named structs /
@@ -41,4 +41,4 @@ std::optional<lowering::IrType> CheckedIrShape(lowering::IrTypes& types,
   return lowering::IrShape(types, t, named, true);
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -6,12 +6,12 @@
 #include <optional>
 #include <string>
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 std::optional<std::string> BoundedFileDigest(const std::filesystem::path& file,
                                              uintmax_t limit,
                                              bool* dynamic_crt = nullptr);
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
 #endif  // AGNI_SRC_PACKAGE_COFF_RUNTIME_H_

@@ -10,7 +10,7 @@
 #include "base/hash.h"
 #include "cache/manifest.h"
 
-namespace crux::cache_internal {
+namespace Agni::cache_internal {
 
 inline void HashField(Hasher& hasher, std::string_view bytes) {
   hasher.UpdateField(bytes);
@@ -64,6 +64,6 @@ inline std::optional<uint64_t> ParseSize(std::string_view text) {
   return value;
 }
 
-}  // namespace crux::cache_internal
+}  // namespace Agni::cache_internal
 
 #endif  // AGNI_SRC_CACHE_RECORD_FIELDS_H_

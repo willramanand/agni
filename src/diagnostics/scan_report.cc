@@ -6,7 +6,7 @@
 
 #include "platform/environment.h"
 
-namespace crux {
+namespace Agni {
 
 std::ostream* DefaultScanReport() {
   static const bool kReport = [] {
@@ -16,4 +16,4 @@ std::ostream* DefaultScanReport() {
   return kReport ? &std::cerr : nullptr;
 }
 
-}  // namespace crux
+}  // namespace Agni

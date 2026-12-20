@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <functional>
 
-namespace crux {
+namespace Agni {
 
 // Worker pools for parallel codegen, hashing, and frontend work (fast-builds
 // P1c step 13, D37; perf P1a persistent pools & cross-process jobserver):
@@ -33,6 +33,6 @@ void RunFrontendPool(std::size_t workers, std::size_t count,
 void RunPoolUnthrottled(std::size_t workers, std::size_t count,
                         const std::function<bool(std::size_t)>& task);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BASE_CONCURRENCY_WORKER_POOL_H_

@@ -10,7 +10,7 @@
 #include "model/function.h"
 #include "source/source_file.h"
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 void BorrowChecker::run(bool check_cancellation, uint64_t* run_counter) {
   // Include dense reruns, cancellation checks and default-on instance checks.
   if (run_counter) ++*run_counter;
@@ -99,4 +99,4 @@ void BorrowChecker::run(bool check_cancellation, uint64_t* run_counter) {
                 function.span);
   }
 }
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal

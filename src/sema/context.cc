@@ -7,7 +7,7 @@
 #include "model/program.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 CheckIndex::CheckIndex(Program& program, Start start)
     : program_(program), outer_(program.check_index), declarations_(program) {
   if (start == Start::kBodies) {
@@ -28,4 +28,4 @@ std::string CheckIndex::EditHash(const Source& source) const {
   }
   return entry->second;
 }
-}  // namespace crux
+}  // namespace Agni

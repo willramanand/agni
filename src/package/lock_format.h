@@ -9,7 +9,7 @@
 #include "package/error.h"
 #include "toml_include.hpp"
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 // H5.3a slice 2: agni.lock format 2 adds per-package `features`. VG G3a (PK.2):
 // format 3 adds
@@ -28,6 +28,6 @@ bool LockedSubdir(std::string_view text);
 
 bool LowerHex64(std::string_view text);
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
 #endif  // AGNI_SRC_PACKAGE_LOCK_FORMAT_H_

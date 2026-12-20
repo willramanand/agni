@@ -10,7 +10,7 @@
 
 #include "base/digest.h"
 
-namespace crux {
+namespace Agni {
 
 constexpr size_t kStdCacheMaxObjBytes = size_t{64}
                                         << 20;  // 64 MiB per stdlib object
@@ -36,6 +36,6 @@ std::optional<std::vector<std::string>> ParseStdCallees(
     const Digest& secret, std::string_view bytes,
     size_t max_bytes = kStdCacheMaxCalleesBytes);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_STDLIB_FORMAT_H_

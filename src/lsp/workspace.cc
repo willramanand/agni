@@ -33,7 +33,7 @@
 #include "syntax/path_spans.h"
 #include "target.hpp"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 std::string DeclarationIdentity(const std::string& target_key,
                                 Span declaration) {
   return target_key + '#' + std::to_string(declaration.start) + '-' +
@@ -527,4 +527,4 @@ std::shared_ptr<WorkspaceIndex> BuildWorkspace(const WorkspaceJob& job) {
   }
   return Builder(job).Run();
 }
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

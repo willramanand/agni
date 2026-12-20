@@ -37,7 +37,7 @@
 #include "source/span.h"
 #include "target.hpp"
 
-namespace crux::modules_internal {
+namespace Agni::modules_internal {
 namespace fs = std::filesystem;
 
 inline void FailAndStop(Source& source, std::string code, std::string message,
@@ -366,6 +366,6 @@ class ModuleLoader final {
   [[nodiscard]] LoadOutcome TryRun(Program& out);
 };
 
-}  // namespace crux::modules_internal
+}  // namespace Agni::modules_internal
 
 #endif  // AGNI_SRC_MODULES_LOADER_H_

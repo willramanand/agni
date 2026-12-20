@@ -17,7 +17,7 @@
 #include "syntax/token.h"
 #include "syntax/trivia.h"
 
-namespace crux::doc {
+namespace Agni::doc {
 namespace {
 
 bool IsDocLine(const std::string& text, const Trivia& trivia) {
@@ -421,4 +421,4 @@ std::string SummaryOf(std::string_view body) {
   return out;
 }
 
-}  // namespace crux::doc
+}  // namespace Agni::doc

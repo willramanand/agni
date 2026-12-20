@@ -12,7 +12,7 @@
 #include "platform/process_tuning.h"
 #include "support/tool_name.h"
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 
 ScratchDirectory::ScratchDirectory(fs::path directory)
@@ -88,4 +88,4 @@ StagedLink StageLinkOutput(const fs::path& output) {
   return {parent / (unique + ext), parent / (unique + ".pdb")};
 }
 
-}  // namespace crux
+}  // namespace Agni

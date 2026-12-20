@@ -45,7 +45,7 @@
 #include "model/body_summary.h"
 #include "partition/reachability.h"
 
-namespace crux {
+namespace Agni {
 struct Program;
 constexpr uint64_t kStdCacheDefaultMaxBytes = uint64_t{512}
                                               << 20;  // 512 MiB total cache cap
@@ -137,6 +137,6 @@ class StdlibCache {
   mutable std::atomic<uint64_t> written_bytes_{0};
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_CACHE_STDLIB_CACHE_H_

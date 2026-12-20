@@ -2,7 +2,7 @@
 
 #include "sema/passes/declaration_recovery.h"
 
-namespace crux
+namespace Agni
 {
 
 struct Program;
@@ -12,4 +12,4 @@ struct Program;
 void BeginSignatureBounds(Program& program);
 auto ResolvePendingSignatureBounds(Program& program) -> SemaBailKind;
 
-} // namespace crux
+} // namespace Agni

@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux {
+namespace Agni {
 // A wrapper can store a callback result without exposing it in its signature.
 // Infer the restriction once in the defining unit, before an importer hashes
 // that unit's public interface. The caller never inspects a provider's body.
@@ -231,4 +231,4 @@ class ValueRequirements {
         }
     }
 };
-} // namespace crux
+} // namespace Agni

@@ -33,7 +33,7 @@ void require(bool condition, const char* what) {
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
-    namespace cli = crux::cli;
+    namespace cli = Agni::cli;
     const std::string_view input(reinterpret_cast<const char*>(data), size);
     constexpr std::string_view separator = "\n--crux-symbolizer--\n";
     const auto split = input.find(separator);

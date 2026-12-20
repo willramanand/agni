@@ -16,7 +16,7 @@
 #include "ffi/bind_c/overlay.h"
 #include "target.hpp"
 
-namespace crux::bind_c {
+namespace Agni::bind_c {
 
 std::string Text(const LibClang& clang, CXString value);
 std::string FloatLiteral(double value);
@@ -564,6 +564,6 @@ void EvaluateMacros(const LibClang& clang, CXIndex index,
                     const std::vector<std::string>& arguments,
                     Generator& generator, bool string_macros);
 
-}  // namespace crux::bind_c
+}  // namespace Agni::bind_c
 
 #endif  // AGNI_SRC_FFI_BIND_C_GENERATOR_HPP_

@@ -20,7 +20,7 @@
 #include "sema/types/resolve.h"
 #include "source/source_file.h"
 
-namespace crux
+namespace Agni
 {
 
 namespace
@@ -158,4 +158,4 @@ auto BindImportedStatics(const Program& program, const Unit& unit, BodySymbols& 
     return SemaBailKind::kNone;
 }
 
-} // namespace crux
+} // namespace Agni

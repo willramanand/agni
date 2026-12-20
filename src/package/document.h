@@ -11,7 +11,7 @@
 #include "package/error.h"
 #include "toml_include.hpp"
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 std::string NormalizeLf(std::string_view value);
 
@@ -38,6 +38,6 @@ std::string FormatDocument(const toml::table& table);
 [[nodiscard]] std::expected<void, Error> WriteMetadata(
     const std::filesystem::path& path, const std::string& value);
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal
 
 #endif  // AGNI_SRC_PACKAGE_DOCUMENT_H_

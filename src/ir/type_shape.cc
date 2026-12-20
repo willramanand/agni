@@ -16,7 +16,7 @@
 #include "model/storage_layout.h"
 #include "model/type.h"
 
-namespace crux::lowering {
+namespace Agni::lowering {
 
 std::optional<IrType> IrShape(IrTypes& types, const Type& t,
                               const NamedShape& named, bool sized_only) {
@@ -302,4 +302,4 @@ std::optional<uint64_t> FieldOffset(IrTypes& types, IrType shape,
   return offset;
 }
 
-}  // namespace crux::lowering
+}  // namespace Agni::lowering

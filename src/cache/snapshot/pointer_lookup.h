@@ -15,7 +15,7 @@
 #include "model/program.h"
 #include "model/unit.h"
 
-namespace crux::snapshot_internal {
+namespace Agni::snapshot_internal {
 
 std::string NormalizeDisplayDots(std::string_view tv);
 
@@ -50,6 +50,6 @@ struct PtrLookup {
   static PtrLookup Build(const Program& program);
 };
 
-}  // namespace crux::snapshot_internal
+}  // namespace Agni::snapshot_internal
 
 #endif  // AGNI_SRC_CACHE_SNAPSHOT_POINTER_LOOKUP_H_

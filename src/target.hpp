@@ -9,7 +9,7 @@
 
 #include "abi/CallingConvention.hpp"
 
-namespace crux {
+namespace Agni {
 struct TargetDescription {
     const char* name;
     const char* os;
@@ -159,4 +159,4 @@ std::string link_library_argument(const TargetDescription& target, std::string_v
 // The build-cache / no-op key part for a library list: empty for none (keys unchanged), else
 // `libs=a,b`.
 std::string link_libraries_key(const std::vector<std::string>& names);
-} // namespace crux
+} // namespace Agni

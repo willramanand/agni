@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::const_eval::internal {
+namespace Agni::const_eval::internal {
 
 Value Machine::annotation_lookup(const std::vector<UserAnnotation>* list, const Type& ann,
                                  bool has_only) {
@@ -371,4 +371,4 @@ Flow Machine::const_for_statement(const Stmt& st) {
     return Flow::Normal;
 }
 
-} // namespace crux::const_eval::internal
+} // namespace Agni::const_eval::internal

@@ -21,7 +21,7 @@
 #include "source/span.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 
 // H6.1 (spec 15): an `extern <abi>` signature names a convention the target has
 // (E0608). H6.1b: vectorcall records and `i128` pass by value (HFA / HVA rule,
@@ -189,4 +189,4 @@ SemaBailKind CheckCSignature(Program& program, Unit& unit, const Function& f,
   return SemaBailKind::kNone;
 }
 
-}  // namespace crux
+}  // namespace Agni

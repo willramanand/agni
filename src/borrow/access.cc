@@ -30,7 +30,7 @@
 #include "source/span.h"
 #include "syntax/identifier.h"
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 void BorrowChecker::add_loan(Loan loan, bool signature) {
   // D188 A guard: the sparse engine's stale-reference mask (D186) is sound only
@@ -648,4 +648,4 @@ void BorrowChecker::check_permits_closure(const Reference& reference) {
   }
 }
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal

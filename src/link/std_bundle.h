@@ -12,7 +12,7 @@
 #include "base/digest.h"
 #include "cache/products.h"
 
-namespace crux {
+namespace Agni {
 
 // Phase 4B: cached pre-archived unchanged `shipped_std` CGU bundle for fast O0
 // dev linking.
@@ -58,6 +58,6 @@ std::optional<std::filesystem::path> PrepareStdBundle(
     const std::filesystem::path& staging_output, StatIndex* stat_index,
     bool coff_indexed, bool* cache_hit = nullptr);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_LINK_STD_BUNDLE_H_

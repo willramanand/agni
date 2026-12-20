@@ -21,7 +21,7 @@
 #include "model/type.h"
 #include "model/unit.h"
 
-namespace crux {
+namespace Agni {
 
 using snapshot_internal::FnContributesInlineBody;
 
@@ -442,4 +442,4 @@ std::optional<std::vector<PackageSnapshotDep>> ComputePackageSnapshotDeps(
   return out;
 }
 
-}  // namespace crux
+}  // namespace Agni

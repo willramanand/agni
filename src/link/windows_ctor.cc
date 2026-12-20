@@ -4,7 +4,7 @@
 #include <string>
 #include <string_view>
 
-namespace crux {
+namespace Agni {
 
 namespace link_internal {
 // Synthesizes a minimal deterministic Win64 COFF object whose `.CRT$XCU`
@@ -134,4 +134,4 @@ std::string MakeWindowsMarkExecutableCtorObj() {
 }
 }  // namespace link_internal
 
-}  // namespace crux
+}  // namespace Agni

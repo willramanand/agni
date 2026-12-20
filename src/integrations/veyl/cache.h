@@ -12,7 +12,7 @@
 #include "package/error.h"
 #include "protocol/Json.hpp"
 
-namespace crux::project {
+namespace Agni::project {
 struct Graph;
 namespace veyl_cache {
 bool CompatibleVersion(const std::string& version);
@@ -36,6 +36,6 @@ bool Matches(const Agni::Protocol::Json& current, const char* field,
 TryAttachProjectCache(
     Graph& graph,
     const std::function<void(const std::filesystem::path&)>& watch);
-}  // namespace crux::project
+}  // namespace Agni::project
 
 #endif  // AGNI_SRC_INTEGRATIONS_VEYL_CACHE_H_

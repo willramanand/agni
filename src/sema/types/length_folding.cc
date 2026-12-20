@@ -44,7 +44,7 @@
 #include "source/span.h"
 #include "syntax/annotations.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 // Folds an array length: integer literals, integer const items, layout queries
@@ -791,4 +791,4 @@ Type substitute_array_length(
   return Type::array(std::move(element), static_cast<uint64_t>(folded.value));
 }
 
-}  // namespace crux
+}  // namespace Agni

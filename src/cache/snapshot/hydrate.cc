@@ -44,7 +44,7 @@
 #include "source/shipped_std.h"
 #include "source/source_file.h"
 
-namespace crux {
+namespace Agni {
 
 namespace fs = std::filesystem;
 
@@ -491,4 +491,4 @@ bool HydratePackageSnapshotUnits(
   return true;
 }
 
-}  // namespace crux
+}  // namespace Agni

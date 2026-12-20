@@ -9,7 +9,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 // One build condition (spec 16 "Build conditions"). A leaf tests
 // `predicate("value")`: a target predicate (`os`, `arch`, `family`, `abi`,
@@ -59,6 +59,6 @@ struct UserAnnotation {
   std::shared_ptr<Expr> evaluated;
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_MODEL_ANNOTATION_H_

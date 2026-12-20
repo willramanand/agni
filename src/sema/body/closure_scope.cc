@@ -5,7 +5,7 @@
 
 #include "sema/body/function_context.h"
 
-namespace crux {
+namespace Agni {
 
 ClosureScope::ClosureScope(FunctionContext& context)
     : active_(context), saved_(std::make_unique<FunctionContext>()) {
@@ -46,4 +46,4 @@ void ClosureScope::Exchange() noexcept {
   swap(active_.owning_closure_context, saved_->owning_closure_context);
 }
 
-}  // namespace crux
+}  // namespace Agni

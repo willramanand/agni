@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace crux::lowering {
+namespace Agni::lowering {
 // Spill slot and drop flags for an owned scrutinee, one set per match expression. The spill slot
 // is a pooled statement slot: arms copy bindings out of it, and every drop that reads it (the
 // wildcard's whole value, unbound fields) runs on the arm's exits, inside the statement.
@@ -685,4 +685,4 @@ void Backend::match_guard(const MatchArm& arm, size_t arm_index,
     jump(retry->second);
     begin(pass);
 }
-} // namespace crux::lowering
+} // namespace Agni::lowering

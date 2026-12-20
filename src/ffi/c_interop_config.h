@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-namespace crux::bind_c {
+namespace Agni::bind_c {
 
 struct ValidatedHeaderSpec {
   std::string inner_path;
@@ -66,6 +66,6 @@ std::optional<ResolvedPkgConfig> ResolvePkgConfig(
 std::optional<ResolvedPkgConfig> ParsePkgConfigFlags(
     std::string_view stdout_text, std::string& error);
 
-}  // namespace crux::bind_c
+}  // namespace Agni::bind_c
 
 #endif  // AGNI_SRC_FFI_C_INTEROP_CONFIG_H_

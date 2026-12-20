@@ -7,7 +7,7 @@
 #include "model/program.h"
 #include "model/unit.h"
 
-namespace crux {
+namespace Agni {
 
 const Unit::ImportedSymbol* FindImportedSymbol(const Unit& unit,
                                                const std::string& name) {
@@ -57,4 +57,4 @@ bool HasScopeItem(const Unit& unit, const std::string& name) {
          std::ranges::any_of(m.enumerations, named);
 }
 
-}  // namespace crux
+}  // namespace Agni

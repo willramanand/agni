@@ -24,7 +24,7 @@ namespace
 {
 namespace Fs = std::filesystem;
 
-struct DiskSources final : crux::SourceProvider
+struct DiskSources final : Agni::SourceProvider
 {
     [[nodiscard]]
     auto Text(const Fs::path&) const noexcept -> const std::string* override
@@ -43,9 +43,9 @@ auto Write(const Fs::path& path, std::string_view contents) -> bool
 }
 
 [[nodiscard]]
-auto ParseFixture(crux::Source& source) -> crux::Module
+auto ParseFixture(Agni::Source& source) -> Agni::Module
 {
-    auto module = crux::Parse(source, crux::Lex(source));
+    auto module = Agni::Parse(source, Agni::Lex(source));
     // Text literals add an implicit standard string view import. Isolate the
     // embed walk from the installed library and its transitive source probes.
     module.imports.clear();
@@ -66,7 +66,7 @@ auto ReadInputs(const Fs::path& root) -> bool
     {
         return false;
     }
-    crux::Source entry{(root / "main.agni").string(),
+    Agni::Source entry{(root / "main.agni").string(),
                        R"(module app;
            fn read() {
                let bytes = @build::embed("assets/pictures/logo");
@@ -77,7 +77,7 @@ auto ReadInputs(const Fs::path& root) -> bool
     {
         return false;
     }
-    const auto k_Program = crux::LoadProgram(entry, ParseFixture(entry), root);
+    const auto k_Program = Agni::LoadProgram(entry, ParseFixture(entry), root);
     if (!entry.diagnostics.empty() || k_Program.units.size() != 1)
     {
         return false;
@@ -98,7 +98,7 @@ auto ReadInputs(const Fs::path& root) -> bool
     unsigned listings = 0;
     for (const auto& probe : k_Program.inputs_log)
     {
-        if (probe.kind == crux::InputProbe::DirListing)
+        if (probe.kind == Agni::InputProbe::DirListing)
         {
             ++listings;
         }
@@ -113,7 +113,7 @@ auto RecoverInOrder(const Fs::path& root) -> bool
     {
         return false;
     }
-    crux::Source entry{(root / "other.agni").string(),
+    Agni::Source entry{(root / "other.agni").string(),
                        R"(module other;
         fn read() {
             let reserved = @build::embed("NUL.txt");
@@ -128,7 +128,7 @@ auto RecoverInOrder(const Fs::path& root) -> bool
     }
     const DiskSources k_Files;
     const auto k_Program =
-        crux::LoadProgramPartial(entry, ParseFixture(entry), root, nullptr, crux::host_target(), k_Files);
+        Agni::LoadProgramPartial(entry, ParseFixture(entry), root, nullptr, Agni::host_target(), k_Files);
     if (entry.diagnostics.size() != 3 || entry.diagnostics[0].code != "E0890" || entry.diagnostics[1].code != "E0891" ||
         entry.diagnostics[2].code != "E0894" || k_Program.units.size() != 1)
     {

@@ -6,7 +6,7 @@
 
 #include "platform/environment.h"
 
-namespace crux {
+namespace Agni {
 
 std::string O1PipelineOverride() {
   const auto raw = TryEnvironmentValue("AGNI_INTERNAL_O1_PIPELINE");
@@ -19,4 +19,4 @@ bool O1PipelineValid(std::string_view recipe) {
                      [](char c) { return c > ' ' && c < 0x7f; });
 }
 
-}  // namespace crux
+}  // namespace Agni

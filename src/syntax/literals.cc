@@ -16,7 +16,7 @@
 #include "syntax/token.h"
 #include "utf8.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 void FailLiteral(Source& source, std::string code, std::string message,
@@ -482,4 +482,4 @@ std::string DecodeByteText(Source& source, const Token& token) {
   return out;
 }
 
-}  // namespace crux
+}  // namespace Agni

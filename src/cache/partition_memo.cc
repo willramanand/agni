@@ -35,7 +35,7 @@
 #include "platform/files.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 
 namespace fs = std::filesystem;
 
@@ -692,4 +692,4 @@ bool WritePartitionMemo(const Digest& secret, const fs::path& dir,
                          *formatted);
 }
 
-}  // namespace crux
+}  // namespace Agni

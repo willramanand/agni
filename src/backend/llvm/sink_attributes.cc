@@ -11,7 +11,7 @@
 #include "backend/llvm/sink_support.h"
 #include "ir/builder.h"
 
-namespace crux {
+namespace Agni {
 
 unsigned LlvmSink::AttributeKind(const char* name) {
   const std::string_view sv(name);
@@ -197,4 +197,4 @@ void LlvmSink::declare_external(const lowering::Callee& callee) {
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

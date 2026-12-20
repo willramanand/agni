@@ -11,7 +11,7 @@
 #include "link/dev_deps.h"
 #include "link/dev_partition.h"
 
-namespace crux {
+namespace Agni {
 
 // Phase 8B fast-path index for Windows `--dev-shared-deps`: a MAC-verified
 // zero-false-negative Bloom filter snapshot stored in
@@ -29,6 +29,6 @@ void WriteDevDepsFastIndexWindows(
     const std::vector<DevDepsCandidate>& candidates,
     const std::filesystem::path& cache_root);
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_LINK_DEV_INDEX_H_

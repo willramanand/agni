@@ -21,7 +21,7 @@
 #include "support/tool_name.h"
 #include "verify_incremental.hpp"
 
-namespace crux {
+namespace Agni {
 namespace {
 int ReportDaemonStatus(int argc, char** argv) {
   bool json = false;
@@ -35,14 +35,14 @@ int ReportDaemonStatus(int argc, char** argv) {
   }
   const auto exe = TryExecutablePath();
   if (!exe) {
-    std::cerr << crux::tool_name << ": fatal error: " << exe.error() << '\n';
+    std::cerr << Agni::tool_name << ": fatal error: " << exe.error() << '\n';
     return 1;
   }
-  const auto workers = daemon_query_all_status(crux::kCompilerBuildId, *exe);
+  const auto workers = daemon_query_all_status(Agni::kCompilerBuildId, *exe);
   if (json) {
     std::cout << format_daemon_status_json(
-        workers, crux::kCompilerBuildId,
-        daemon_endpoint_address(crux::kCompilerBuildId, *exe));
+        workers, Agni::kCompilerBuildId,
+        daemon_endpoint_address(Agni::kCompilerBuildId, *exe));
   } else {
     std::cout << format_daemon_status_human(workers);
   }
@@ -52,11 +52,11 @@ int ReportDaemonStatus(int argc, char** argv) {
 int StopDaemon() {
   const auto exe = TryExecutablePath();
   if (!exe) {
-    std::cerr << crux::tool_name << ": fatal error: " << exe.error() << '\n';
+    std::cerr << Agni::tool_name << ": fatal error: " << exe.error() << '\n';
     return 1;
   }
   const uint32_t stopped =
-      daemon_request_stop_all(crux::kCompilerBuildId, *exe);
+      daemon_request_stop_all(Agni::kCompilerBuildId, *exe);
   if (stopped == 0) {
     std::cout << "Daemon not running\n";
   } else if (stopped == 1) {
@@ -71,7 +71,7 @@ int StopDaemon() {
 
 int RunCompilerCli(int argc, char** argv, const FileExporter& exporter) {
   ClearThreadBail();
-    crux::TuneProcess();
+    Agni::TuneProcess();
     if (argc >= 2) {
       const std::string_view cmd(argv[1]);
       if (cmd == "--daemon-serve") {
@@ -96,13 +96,13 @@ int RunCompilerCli(int argc, char** argv, const FileExporter& exporter) {
       }
     }
     const bool use_daemon =
-        cli_daemon.value_or(crux::daemon_env_enabled().value_or(false)) &&
-        !crux::daemon_should_bypass(argc, argv);
+        cli_daemon.value_or(Agni::daemon_env_enabled().value_or(false)) &&
+        !Agni::daemon_should_bypass(argc, argv);
     if (use_daemon) {
-      auto req = crux::build_daemon_compile_req(argc, argv);
-      crux::DaemonCompileResp resp;
-      const auto exe = crux::TryExecutablePath();
-      if (exe && crux::daemon_try_compile(crux::kCompilerBuildId, *exe,
+      auto req = Agni::build_daemon_compile_req(argc, argv);
+      Agni::DaemonCompileResp resp;
+      const auto exe = Agni::TryExecutablePath();
+      if (exe && Agni::daemon_try_compile(Agni::kCompilerBuildId, *exe,
                                           std::move(req), resp, true)) {
         if (!resp.stdout_bytes.empty()) {
           std::cout.write(
@@ -132,7 +132,7 @@ int RunCompilerCli(int argc, char** argv, const FileExporter& exporter) {
     // (stack.hpp). P2 b4: a stale module summary throws before anything is
     // published; the build then reruns once with summaries recorded but not
     // read.
-    return crux::run_on_frontend_stack([&] {
+    return Agni::run_on_frontend_stack([&] {
       const auto outcome = RunWithSummaryRetry(
           [&](FileAttempt attempt) -> FileAttemptOutcome {
             bool stale = false;
@@ -142,7 +142,7 @@ int RunCompilerCli(int argc, char** argv, const FileExporter& exporter) {
           },
           [] {});
       if (outcome.summary_stale) {
-        const std::string_view brand = crux::tool_name;
+        const std::string_view brand = Agni::tool_name;
         std::fprintf(stderr, "%.*s: fatal error: stale module summary\n",
                      static_cast<int>(brand.size()),
                      brand.empty() ? "" : brand.data());
@@ -151,4 +151,4 @@ int RunCompilerCli(int argc, char** argv, const FileExporter& exporter) {
       return outcome.exit_code;
     });
 }
-}  // namespace crux
+}  // namespace Agni

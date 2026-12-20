@@ -9,7 +9,7 @@
 #include "model/unit.h"
 #include "sema/body/worker_outcome.h"
 
-namespace crux {
+namespace Agni {
 
 namespace {
 void AssignRange(std::vector<Diagnostic>& source, size_t& cursor, size_t count,
@@ -65,4 +65,4 @@ void WaveDiagnostics::RestoreSources() {
   }
 }
 
-}  // namespace crux
+}  // namespace Agni

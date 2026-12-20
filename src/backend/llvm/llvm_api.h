@@ -26,7 +26,7 @@
 extern "C" LLVMMemoryBufferRef LLVMWriteBitcodeToMemoryBuffer(
     LLVMModuleRef module);
 
-namespace crux {
+namespace Agni {
 struct LlvmApi {
 // The argument names a member and a global function: it cannot be
 // parenthesized. NOLINTNEXTLINE(bugprone-macro-parentheses)
@@ -50,6 +50,6 @@ std::string CheckLlvmVersion(unsigned major, unsigned minor, unsigned patch);
 // The table for the selected LLVM 23 library, loaded and version-checked once.
 // Aborts after writing the load / version message to stderr on failure.
 const LlvmApi& GetLlvmApi();
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_BACKEND_LLVM_LLVM_API_H_

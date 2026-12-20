@@ -16,7 +16,7 @@
 #include <string>
 #include <string_view>
 
-namespace crux::bind_c {
+namespace Agni::bind_c {
 constexpr size_t kOverlayMaxBytes = size_t{8} * 1024 * 1024;
 constexpr size_t kOverlayMaxEntries = size_t{1} << 18;
 constexpr size_t kOverlayMaxString = 1024;
@@ -71,6 +71,6 @@ bool ContractKind(std::string_view kind);
 std::optional<Overlay> ReadOverlay(const std::filesystem::path& path,
                                    std::string& error);
 std::optional<Overlay> ParseOverlay(std::string_view text, std::string& error);
-}  // namespace crux::bind_c
+}  // namespace Agni::bind_c
 
 #endif  // AGNI_SRC_FFI_BIND_C_OVERLAY_H_

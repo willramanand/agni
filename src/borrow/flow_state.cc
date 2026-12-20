@@ -10,7 +10,7 @@
 #include "borrow/work.h"
 #include "model/type.h"
 
-namespace crux::borrow_internal {
+namespace Agni::borrow_internal {
 
 void replace(Facts<Projection>& paths, const Projection& prefix,
              const Facts<Projection>& replacement) {
@@ -140,4 +140,4 @@ State unite(State a, const State& b) {
   return State::unite(std::move(a), b);
 }
 
-}  // namespace crux::borrow_internal
+}  // namespace Agni::borrow_internal

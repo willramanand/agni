@@ -15,7 +15,7 @@
 #include "package/paths.h"
 #include "toml_include.hpp"
 
-namespace crux::project::internal {
+namespace Agni::project::internal {
 
 std::expected<toml::table, Error> EncodeLock(const Graph& graph) {
   // H5.3a slice 2 (D-H5.6): format 2 records each package's default feature
@@ -157,4 +157,4 @@ toml::table WithCImportRows(toml::table fresh, const toml::table& old) {
   return fresh;
 }
 
-}  // namespace crux::project::internal
+}  // namespace Agni::project::internal

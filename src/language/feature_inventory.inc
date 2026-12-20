@@ -2,7 +2,7 @@
 #pragma once
 #include <ostream>
 
-namespace crux::inventory {
+namespace Agni::inventory {
 inline void write(std::ostream& out) {
     out << R"json("schema_version":"2.0")json";
     out << R"json(,"edition":null)json";
@@ -163,4 +163,4 @@ inline void write(std::ostream& out) {
     out << R"json(,"language_server":{"transport":"stdio","code_generation":false,"features":["diagnostics","document_symbols","hover","definition","type_definition","completion","signature_help","folding_ranges","selection_ranges","formatting","range_formatting","references","document_highlight","workspace_symbols","rename","semantic_tokens","inlay_hints","call_hierarchy","code_actions"]})json";
 }
 
-} // namespace crux::inventory
+} // namespace Agni::inventory

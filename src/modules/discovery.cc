@@ -35,7 +35,7 @@
 #include "syntax/selection.h"
 #include "target.hpp"
 
-namespace crux::modules_internal {
+namespace Agni::modules_internal {
 
 ModuleLoader::~ModuleLoader() {
   for (const auto& [path, parsed] : prefetched_) {
@@ -200,9 +200,9 @@ LoadOutcome ModuleLoader::TryRun(Program& out) {
   return LoadOutcome::kOk;
 }
 
-}  // namespace crux::modules_internal
+}  // namespace Agni::modules_internal
 
-namespace crux {
+namespace Agni {
 namespace fs = std::filesystem;
 LoadOutcome TryDiscoverModules(Source& entry, Module module,
                                const fs::path& root, const SourcePlan* plan,
@@ -234,4 +234,4 @@ Program DiscoverModules(Source& entry, Module module, const fs::path& root,
   return out;
 }
 
-}  // namespace crux
+}  // namespace Agni

@@ -6,7 +6,7 @@
 #include "model/generic_param.h"
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 
 struct Program;
 struct Source;
@@ -40,6 +40,6 @@ struct VoidResultUse {
                    ValueRequirement::Kind kind);
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_TYPES_VOID_RESULT_H_

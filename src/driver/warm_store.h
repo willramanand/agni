@@ -8,7 +8,7 @@
 #include "base/digest.h"
 #include "partition/reachability.h"
 
-namespace crux {
+namespace Agni {
 struct BodySummaries;
 struct Program;
 struct Source;
@@ -29,5 +29,5 @@ struct WarmBuildData {
 // and program together. Check-only calls have no build hashes to publish.
 void StoreWarmProgram(WarmRecheck& warm, Source& source, Program& program,
                       WarmBuildData* build = nullptr);
-}  // namespace crux
+}  // namespace Agni
 #endif  // AGNI_SRC_DRIVER_WARM_STORE_H_

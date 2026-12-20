@@ -7,7 +7,7 @@
 
 #include "source/span.h"
 
-namespace crux {
+namespace Agni {
 namespace {
 bool IdentifierStart(char c) {
   const auto byte = static_cast<unsigned char>(c);
@@ -154,4 +154,4 @@ Span MemberAfter(const std::string& text, size_t after) {
   return {at, IdentifierEnd(text, at, text.size())};
 }
 
-}  // namespace crux
+}  // namespace Agni

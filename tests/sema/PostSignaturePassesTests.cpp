@@ -30,7 +30,7 @@
 #include "source/source_file.h"
 #include "source/span.h"
 
-namespace crux
+namespace Agni
 {
 namespace
 {
@@ -410,17 +410,17 @@ void CheckDeferredStaticAssertParity()
             "dirty deferred static_assert diagnostic did not match full check");
 }
 } // namespace
-} // namespace crux
+} // namespace Agni
 
 auto main() -> int
 {
     try
     {
-        crux::CheckPackedFieldRejection();
-        crux::CheckMarkerOverrideRejection();
-        crux::CheckDistinctAndEnumValidation();
-        crux::CheckTraitValidationOrchestration();
-        crux::CheckDeferredStaticAssertParity();
+        Agni::CheckPackedFieldRejection();
+        Agni::CheckMarkerOverrideRejection();
+        Agni::CheckDistinctAndEnumValidation();
+        Agni::CheckTraitValidationOrchestration();
+        Agni::CheckDeferredStaticAssertParity();
     }
     catch (const std::exception& error)
     {

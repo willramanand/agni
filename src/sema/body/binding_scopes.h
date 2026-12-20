@@ -12,7 +12,7 @@
 #include "model/type.h"
 #include "model/wide_constant.h"
 
-namespace crux {
+namespace Agni {
 
 struct Constant;
 struct Binding {
@@ -87,6 +87,6 @@ class BindingScopes {
   }
 };
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_SEMA_BODY_BINDING_SCOPES_H_

@@ -41,9 +41,9 @@
 #include "support/tool_name.h"
 #include "target.hpp"
 
-namespace crux::cli {
+namespace Agni::cli {
 namespace {
-namespace cp = crux::project;
+namespace cp = Agni::project;
 namespace fs = std::filesystem;
 
 struct ProjectEnvironment {
@@ -54,33 +54,33 @@ struct ProjectEnvironment {
           cp::Error("PKG0001", "--quiet and --verbose cannot be combined"));
     }
     ProjectEnvironment env;
-    const bool use_color = crux::resolve_color(options.color_flag, report.json);
-    report.style = crux::resolve_diagnostic_style(
+    const bool use_color = Agni::resolve_color(options.color_flag, report.json);
+    report.style = Agni::resolve_diagnostic_style(
         options.diagnostic_style_flag, options.color_flag, report.json);
-    const auto* style_name = crux::diagnostic_style_name(*report.style);
+    const auto* style_name = Agni::diagnostic_style_name(*report.style);
     report.color = use_color;
     report.quiet = options.quiet;
     if (report.command != "bench" || !options.priority_flag.empty()) {
-      crux::SetProcessPriority(
-          crux::ResolveProcessPriority(options.priority_flag));
+      Agni::SetProcessPriority(
+          Agni::ResolveProcessPriority(options.priority_flag));
     }
     // The terminal line is drawn on the console device: while a child runs,
     // this process's stderr points at the capture file (capture_process).
     const auto progress_mode =
         (options.quiet && options.progress_flag.empty())
-            ? crux::progress::Mode::off
-            : crux::progress::resolve(options.progress_flag, report.json)
-                  .value_or(crux::progress::Mode::off);
-    if (!crux::progress::start(progress_mode,
-                               progress_mode == crux::progress::Mode::tty)) {
-      crux::progress::start(crux::progress::Mode::off);
+            ? Agni::progress::Mode::off
+            : Agni::progress::resolve(options.progress_flag, report.json)
+                  .value_or(Agni::progress::Mode::off);
+    if (!Agni::progress::start(progress_mode,
+                               progress_mode == Agni::progress::Mode::tty)) {
+      Agni::progress::start(Agni::progress::Mode::off);
     }
     // Compiler child inherits the decision (its stderr is captured, so it
     // cannot see the terminal).
     env.progress_environment = {
-        {"AGNI_PROGRESS", crux::progress::enabled() ? "always" : "never"},
+        {"AGNI_PROGRESS", Agni::progress::enabled() ? "always" : "never"},
         {"AGNI_INTERNAL_PROGRESS_CONSOLE",
-         crux::progress::mode() == crux::progress::Mode::tty ? "1" : ""}};
+         Agni::progress::mode() == Agni::progress::Mode::tty ? "1" : ""}};
     env.diag_environment = {{"AGNI_COLOR", use_color ? "always" : "never"},
                             {"AGNI_DIAGNOSTIC_STYLE", style_name}};
     return env;
@@ -103,21 +103,21 @@ void RecoverDiagnosticStyle(const ProjectRequest& invocation,
         break;
       }
       if (arg.starts_with("--color=") &&
-          crux::valid_color_value(arg.substr(8))) {
+          Agni::valid_color_value(arg.substr(8))) {
         color = arg.substr(8);
       } else if (arg.starts_with("--diagnostic-style=") &&
-                 crux::valid_diagnostic_style(arg.substr(19))) {
+                 Agni::valid_diagnostic_style(arg.substr(19))) {
         style = arg.substr(19);
       }
     }
-    report.color = crux::resolve_color(color, false);
-    report.style = crux::resolve_diagnostic_style(style, color, false);
+    report.color = Agni::resolve_color(color, false);
+    report.style = Agni::resolve_diagnostic_style(style, color, false);
   }
 }
 
 std::expected<void, cp::Error> SelectTarget(ProjectOptions& options,
                                              ProjectReport& report) {
-  const auto* selected = crux::find_target(options.build.target);
+  const auto* selected = Agni::find_target(options.build.target);
   if (!selected) {
     return std::unexpected(
         cp::Error("PKG0901", "unknown target profile: " + options.build.target));
@@ -130,7 +130,7 @@ std::expected<void, cp::Error> SelectTarget(ProjectOptions& options,
   }
   if ((report.command == "build" || report.command == "run" ||
        report.command == "test" || bench_cmd || fuzz) &&
-      !crux::native_target_available(*selected)) {
+      !Agni::native_target_available(*selected)) {
     return std::unexpected(cp::Error(
         "PKG0901", "target is unavailable in this native host toolchain: " +
                        options.build.target));
@@ -142,7 +142,7 @@ std::expected<fs::path, cp::Error> CustomCacheRoot(
     const ProjectOptions& options) {
   std::string effective_cache_dir = options.build.cache_dir;
   if (effective_cache_dir.empty()) {
-    if (const auto env_cache = crux::TryAgniEnv("CACHE_DIR");
+    if (const auto env_cache = Agni::TryAgniEnv("CACHE_DIR");
         env_cache && *env_cache && !(*env_cache)->empty()) {
       effective_cache_dir = **env_cache;
     }
@@ -174,12 +174,12 @@ std::expected<FuzzTarget, cp::Error> ResolveFuzzTarget(ProjectOptions& options,
   if (fuzzer_flag && !fuzz) {
     return std::unexpected(cp::Error(
         "PKG0001", "fuzzer sanitizer sets build only through `" +
-                       std::string(crux::tool_name) + " fuzz MODULE::FN`"));
+                       std::string(Agni::tool_name) + " fuzz MODULE::FN`"));
   }
   if (fuzz && !options.build.sanitize.empty() && !fuzzer_flag) {
     return std::unexpected(
         cp::Error("PKG0001",
-                  std::string(crux::tool_name) +
+                  std::string(Agni::tool_name) +
                       " fuzz takes --sanitize=fuzzer or address,fuzzer"));
   }
   if (fuzz) {
@@ -253,7 +253,7 @@ std::expected<int, cp::Error> InspectPolicy(const ProjectOptions& options,
                   "policy source must be an existing .agni file in this "
                   "project"));
   }
-  crux::LintResolver resolver(virtual_ws ? fs::path{} : root,
+  Agni::LintResolver resolver(virtual_ws ? fs::path{} : root,
                               cp::kGeneratedSourceTree);
   const auto policy = resolver.try_resolve(file);
   if (!policy) {
@@ -261,7 +261,7 @@ std::expected<int, cp::Error> InspectPolicy(const ProjectOptions& options,
         cp::Error("PKG0001", "invalid lint policy: " + policy.error()));
   }
   const auto description =
-      crux::describe_lint_policy(**policy, file, report.json);
+      Agni::describe_lint_policy(**policy, file, report.json);
   if (!description) {
     return std::unexpected(
         cp::Error("PKG0001", "invalid lint policy: " + description.error()));
@@ -351,8 +351,8 @@ std::expected<int, cp::Error> CompileProject(const ProjectBuild& project_build,
       cp::FeatureSets test_feature_sets = feature_sets;
       tests.AddFeatures(test_feature_sets);
       if (!report.json && report.compiler) {
-        crux::cli::Relay(std::cout, report.compiler->out);
-        crux::cli::Relay(std::cerr, report.compiler->err);
+        Agni::cli::Relay(std::cout, report.compiler->out);
+        Agni::cli::Relay(std::cerr, report.compiler->err);
         report.compiler.reset();
       }
       for (const auto& file : test_files) {
@@ -370,8 +370,8 @@ std::expected<int, cp::Error> CompileProject(const ProjectBuild& project_build,
         const std::string rel_path =
             fs::relative(file, project_build.root, rel_ec).generic_string();
         if (!report.json && res.compiler) {
-          crux::cli::Relay(std::cout, res.compiler->out);
-          crux::cli::Relay(std::cerr, res.compiler->err);
+          Agni::cli::Relay(std::cout, res.compiler->out);
+          Agni::cli::Relay(std::cerr, res.compiler->err);
         }
         report.phases.insert(report.phases.end(),
                              std::make_move_iterator(res.phases.begin()),
@@ -463,7 +463,7 @@ std::expected<int, cp::Error> Execute(
 }  // namespace
 
 int RunProject(const ProjectRequest& invocation) {
-  const crux::progress::Session
+  const Agni::progress::Session
       progress_session;  // every exit clears the progress line
   ProjectReport report;
   report.command = invocation.Command();
@@ -484,7 +484,7 @@ int RunProject(const ProjectRequest& invocation) {
   ProjectOptions options = std::move(*options_res);
   if (report.command == "help" || report.command == "--help" ||
       report.command == "-h") {
-    crux::PrintCliHelp(report.json ? "never" : options.color_flag);
+    Agni::PrintCliHelp(report.json ? "never" : options.color_flag);
     return 0;
   }
   auto env_res = ProjectEnvironment::Create(options, report);
@@ -532,8 +532,8 @@ int RunProject(const ProjectRequest& invocation) {
       "test",  "bench", "plan", "doc", "fuzz"};
   if (report.command == "bind-c" && !options.vendor) {
     return emit_error(cp::Error(
-        "PKG0001", std::string(crux::tool_name) + " bind-c project mode is " +
-                       std::string(crux::tool_name) + " bind-c --vendor"));
+        "PKG0001", std::string(Agni::tool_name) + " bind-c project mode is " +
+                       std::string(Agni::tool_name) + " bind-c --vendor"));
   }
   // L3 (D639): `agni test [FILTER]` runs the tests whose name contains
   // FILTER.
@@ -554,7 +554,7 @@ int RunProject(const ProjectRequest& invocation) {
       !options.positional.empty()) {
     report.suggest_usage = true;
     return emit_error(cp::Error("PKG0901", "command is not implemented; consult " +
-                                               std::string(crux::tool_name) +
+                                               std::string(Agni::tool_name) +
                                                " capabilities"));
   }
   auto plan_res =
@@ -575,4 +575,4 @@ int RunProject(const ProjectRequest& invocation) {
   }
   return *exec_res;
 }
-}  // namespace crux::cli
+}  // namespace Agni::cli

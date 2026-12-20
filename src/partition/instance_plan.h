@@ -7,7 +7,7 @@
 
 #include "partition/reachability.h"
 
-namespace crux {
+namespace Agni {
 
 struct InstanceCounters;
 class Instantiator;
@@ -53,6 +53,6 @@ void FinalizeReachableInstances(Program& program, Partition& result,
 
 bool InstanceRecheckForced();
 
-}  // namespace crux
+}  // namespace Agni
 
 #endif  // AGNI_SRC_PARTITION_INSTANCE_PLAN_H_

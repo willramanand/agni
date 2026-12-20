@@ -26,7 +26,7 @@
 #include "platform/files.h"
 #include "target.hpp"
 
-namespace crux {
+namespace Agni {
 
 namespace fs = std::filesystem;
 
@@ -318,4 +318,4 @@ bool WriteInstanceVerdictCache(const Digest& secret, const fs::path& dir,
                          "instance verdict", *formatted);
 }
 
-}  // namespace crux
+}  // namespace Agni

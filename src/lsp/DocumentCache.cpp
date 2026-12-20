@@ -18,7 +18,7 @@
 #include "protocol/Json.hpp"
 #include "source/package_spelling.h"
 
-namespace crux::lsp {
+namespace Agni::lsp {
 using Agni::Protocol::Json;
 
 Document* Server::find(const Json* params) {
@@ -578,4 +578,4 @@ Document* Server::NextStale(
   return ready;
 }
 
-}  // namespace crux::lsp
+}  // namespace Agni::lsp

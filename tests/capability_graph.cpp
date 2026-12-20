@@ -20,7 +20,7 @@
 #include <vector>
 
 namespace {
-using namespace crux;
+using namespace Agni;
 
 // The std snapshot stores these ordinal values directly. Keep this list
 // independent of the rows that generate Type::Form and the rule table.
