@@ -628,6 +628,9 @@ src/borrow_ssa.hpp,src/borrow/ssa.h,borrow,src/borrow/ssa.h,6,all,,relocate
 src/borrow_undo.hpp,src/borrow/undo.h,borrow,src/borrow/undo.h,6,all,,relocate
 src/borrow_view.hpp,src/borrow/view.h,borrow,src/borrow/view.h,6,all,,relocate
 src/pinning.cpp,src/borrow/pinning.cc,borrow,src/borrow/pinning.cc,6,all,crux_frontend,relocate
+src/pinning.cpp,src/borrow/PinningInternal.hpp,borrow,src/borrow/PinningInternal.hpp,6,all,,internal pinning types and FunctionPinChecker declaration
+src/pinning.cpp,src/borrow/PinningContracts.cpp,borrow,src/borrow/PinningContracts.cpp,6,all,crux_frontend,fixed type classification tracked place geometry and flow state lattice
+src/pinning.cpp,src/borrow/PinningFlow.cpp,borrow,src/borrow/PinningFlow.cpp,6,all,crux_frontend,FunctionPinChecker CFG flow analysis expression and statement checking
 src/pinning.hpp,src/borrow/pinning.h,borrow,src/borrow/pinning.h,6,all,,relocate
 src/borrow_place.cpp,src/borrow/place_index.cc,borrow,src/borrow/place_index.cc,6,all,crux_frontend,relocate
 src/borrow_place.hpp,src/borrow/place_index.h,borrow,src/borrow/place_index.h,6,all,,relocate
