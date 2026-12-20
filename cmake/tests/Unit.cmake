@@ -1,3 +1,8 @@
+add_executable(agni-count-tests tests/host/ParseCountTests.cpp)
+target_link_libraries(agni-count-tests PRIVATE agni_base)
+add_test(NAME parse-count COMMAND agni-count-tests)
+set_tests_properties(parse-count PROPERTIES LABELS fast)
+
 add_executable(agni-calling-convention-tests tests/host/CallingConventionTests.cpp)
 agni_host_core(agni-calling-convention-tests)
 target_link_libraries(agni-calling-convention-tests PRIVATE agni_abi)
