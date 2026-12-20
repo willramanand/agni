@@ -1,21 +1,17 @@
 #ifndef AGNI_SRC_BACKEND_X64_EMIT_X64_H_
 #define AGNI_SRC_BACKEND_X64_EMIT_X64_H_
 
-// Phase 5A: Fast non-LLVM O0 x86_64 codegen backend + deterministic COFF/ELF64 object emitter.
-// Consumes the typed SSA stream from `crux::lowering::lower(...)` directly through a Sink without
-// ever loading LLVM-C.dll. Any unsupported IR construct aborts cleanly with `supported = false`
-// so the driver seamlessly falls back that CGU to LLVM.
-
-#include "codegen/cgu.hpp"
-#include "lowering/api/options.h"
-#include "lowering/builder.hpp"
-#include "model/program.h"
-#include "target.hpp"
-
+#include <cstddef>
 #include <string>
+#include "lowering/builder.hpp"
 
 namespace crux {
 
+struct Cgu;
+struct LoweringOptions;
+struct Partition;
+struct Program;
+struct TargetDescription;
 struct FastX64Result {
     bool supported = false;
     std::string fallback_reason;
@@ -25,35 +21,17 @@ struct FastX64Result {
     double emit_ms = 0.0;
 };
 
-// Cheap pre-check before lowering a CGU with fast_x64.
+// Reject incompatible targets and options before allocating a sink.
 bool FastX64Eligible(const TargetDescription& target, int opt_level,
                        const LoweringOptions& options, const Cgu& cgu, bool emit_llvm,
                        bool thin_lto, bool check_sinks);
 
 // Lower and emit CGU `cgu` directly to a deterministic x86_64 COFF or ELF64 object file.
-// Never loads LLVM-C.dll.
+// Returns an owned object on success. On unsupported input, discard the sink
+// and tell the driver why this CGU needs LLVM. Allocation failure propagates.
 FastX64Result EmitCguFastX64(const Program& program, const Partition& partition, size_t cgu,
                                 const LoweringOptions& options);
 
-namespace x64 {
-// Self-test helper for unit tests (tests/hash.cpp): builds minimal deterministic COFF & ELF64
-// objects with code, rodata, relocated rodata (.data.rel.ro), data, bss, COMDAT, GOT relocs,
-// and a parallel PHI swap-cycle function.
-struct FastObjTestResult {
-    std::string coff_bytes;
-    std::string elf_bytes;
-    bool phi_swap_staged = false;
-    std::string phi_swap_coff;
-    std::string phi_swap_elf;
-    std::string pic_vis_elf;
-    std::string debug_lines_coff;
-    std::string debug_lines_elf;
-    std::string bigobj_coff;
-    std::string elf_xindex;
-};
-FastObjTestResult FastX64SelftestObjects();
-}  // namespace x64
-
-} // namespace crux
+}  // namespace crux
 
 #endif  // AGNI_SRC_BACKEND_X64_EMIT_X64_H_

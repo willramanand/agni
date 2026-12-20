@@ -96,9 +96,15 @@ target_compile_options(crux_noop PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_library(crux_codegen STATIC src/backend/llvm/llvm_api.cc src/codegen/link.cpp src/codegen/lto.cpp src/codegen/emit.cpp src/codegen/llvm_sink.cpp src/codegen/sink_check.cpp src/codegen/cgu.cpp src/codegen/instances.cpp src/codegen/reachability.cpp src/codegen/panic_gate.cpp src/stdlib_cache.cpp)
 target_sources(crux_codegen PRIVATE
   src/backend/x64/abi.cc
+  src/backend/x64/codeview.cc
   src/backend/x64/coff.cc
+  src/backend/x64/dwarf.cc
   src/backend/x64/elf.cc
   src/backend/x64/emit_x64.cc
+  src/backend/x64/function.cc
+  src/backend/x64/globals.cc
+  src/backend/x64/instructions.cc
+  src/backend/x64/sink.cc
   src/backend/x64/value_types.cc)
 target_include_directories(crux_codegen PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(crux_codegen SYSTEM PUBLIC third_party/llvm/include)

@@ -5,6 +5,7 @@
 
 #include "codegen/cgu.hpp"
 #include "backend/x64/emit_x64.h"
+#include "object_fixtures.h"
 #include "hash.hpp"
 #include "lowering/api/options.h"
 #include "lowering/ir.hpp"

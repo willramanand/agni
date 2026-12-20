@@ -557,3 +557,10 @@ src/codegen/fast_x64.cpp,src/backend/x64/abi.h,backend/x64,src/backend/x64/abi.h
 src/codegen/fast_x64.cpp,src/backend/x64/function_ir.h,backend/x64,src/backend/x64/function_ir.h,7,all,,split by responsibility
 src/codegen/fast_x64.cpp,src/backend/x64/value_types.cc,backend/x64,src/backend/x64/value_types.cc,7,all,crux_codegen,split by responsibility
 src/codegen/fast_x64.cpp,src/backend/x64/value_types.h,backend/x64,src/backend/x64/value_types.h,7,all,,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/codeview.cc,backend/x64,src/backend/x64/codeview.cc,7,all,crux_codegen,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/dwarf.cc,backend/x64,src/backend/x64/dwarf.cc,7,all,crux_codegen,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/function.cc,backend/x64,src/backend/x64/function.cc,7,all,crux_codegen,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/globals.cc,backend/x64,src/backend/x64/globals.cc,7,all,crux_codegen,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/instructions.cc,backend/x64,src/backend/x64/instructions.cc,7,all,crux_codegen,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/sink.cc,backend/x64,src/backend/x64/sink.cc,7,all,crux_codegen,split by responsibility
+src/codegen/fast_x64.cpp,src/backend/x64/sink.h,backend/x64,src/backend/x64/sink.h,7,all,,split by responsibility
