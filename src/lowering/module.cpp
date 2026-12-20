@@ -1,5 +1,4 @@
-#include "ir/text_sink.h"
-#include "lowering/api/emit.h"
+#include "lowering/SourcePaths.hpp"
 #include "lowering/api/lower.h"
 #include "lowering/api/options.h"
 #include "lowering/backend.hpp"
@@ -402,7 +401,7 @@ void Backend::linear_field_check(const Structure& structure, const Addr& object)
         const auto& unit = *program.units[index];
         auto& file = drop_sources[index];
         if (!file) {
-            const auto path = remap_path(
+            const auto path = RemapSourcePath(
                 unit.runtime_path.empty() ? unit.source->path : unit.runtime_path, options.remap);
             const std::string src_sym = (cgu.std_instances || unit.shipped_std)
                                             ? "@.source.drop." + unit.module.name
@@ -924,7 +923,7 @@ void Backend::run() {
             projections.clear();
             const auto& unit = *program.units[index];
             source = unit.source;
-            const auto path = remap_path(
+            const auto path = RemapSourcePath(
                 unit.runtime_path.empty() ? source->path : unit.runtime_path, options.remap);
             if (debug()) {
                 // File per module (H1.1): directory + name, both after remapping.
@@ -1072,49 +1071,3 @@ IrCounts Lower(const Program& program, const Partition& partition, size_t cgu,
     return counts;
 }
 } // namespace crux::lowering
-
-namespace crux {
-std::string remap_path(const std::string& path,
-                       const std::vector<std::pair<std::string, std::string>>& remap) {
-    // GCC / Clang semantics (D294): the last matching flag wins; a prefix matches on a path
-    // component boundary only. Windows paths: `/` == `\`, ASCII case-insensitive.
-#ifdef _WIN32
-    constexpr bool windows = true;
-#else
-    constexpr bool windows = false;
-#endif
-    const auto separator = [](char c) { return c == '/' || (windows && c == '\\'); };
-    const auto same = [&](char a, char b) {
-        if (separator(a) && separator(b)) {
-            return true;
-        }
-        const auto ua = static_cast<unsigned char>(a), ub = static_cast<unsigned char>(b);
-        if (windows && ua < 0x80 && ub < 0x80) {
-            return std::tolower(ua) == std::tolower(ub);
-        }
-        return a == b;
-    };
-    for (auto entry = remap.rbegin(); entry != remap.rend(); ++entry) {
-        const auto& [from, to] = *entry;
-        if (from.empty() || from.size() > path.size()) {
-            continue;
-        }
-        bool match = true;
-        for (size_t i = 0; i < from.size() && match; ++i) {
-            match = same(path[i], from[i]);
-        }
-        if (match && (path.size() == from.size() || separator(from.back()) ||
-                      separator(path[from.size()]))) {
-            return to + path.substr(from.size());
-        }
-    }
-    return path;
-}
-std::string llvm_ir(const Program& program, const Partition& partition, size_t cgu,
-                    const LoweringOptions& options) {
-    lowering::IrTypes types;
-    lowering::TextSink sink(types, program.target->llvm_datalayout, program.target->llvm_triple);
-    lowering::Lower(program, partition, cgu, options, types, sink);
-    return sink.finish();
-}
-} // namespace crux

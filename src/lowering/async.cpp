@@ -6,6 +6,7 @@
 // resume state that polls the child and returns `pending` until it is ready. Dropping the frame
 // at any state drops exactly the slots whose flags are set (drop_async_frame).
 #include "language/lang_items.h"
+#include "lowering/SourcePaths.hpp"
 #include "lowering/api/options.h"
 #include "lowering/backend.hpp"
 #include "model/ast.h"
@@ -799,7 +800,7 @@ void Backend::drop_async_frame(const Structure& op, const Addr& object) {
             auto& drop_file = drop_sources[op_unit];
             if (!drop_file) {
                 const auto path =
-                    remap_path(unit.runtime_path.empty() ? unit.source->path : unit.runtime_path,
+                    RemapSourcePath(unit.runtime_path.empty() ? unit.source->path : unit.runtime_path,
                                options.remap);
                 const std::string src_sym = (cgu.std_instances || unit.shipped_std)
                                                 ? "@.source.drop." + unit.module.name

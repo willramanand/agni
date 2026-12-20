@@ -1,4 +1,5 @@
 #include "ir/reflection.h"
+#include "lowering/SourcePaths.hpp"
 #include "lowering/api/error_traces.h"
 #include "lowering/api/options.h"
 #include "lowering/backend.hpp"
@@ -1861,7 +1862,7 @@ Value Backend::atomic_operation(const Expr& e, const Addr* dest) {
 Addr Backend::caller_location(const Expr& e) {
     const auto& unit = *program.units[current_unit];
     const auto path =
-        remap_path(unit.runtime_path.empty() ? source->path : unit.runtime_path, options.remap);
+        RemapSourcePath(unit.runtime_path.empty() ? source->path : unit.runtime_path, options.remap);
     const auto& fn_name = e.link_name;
     const auto [line, column] = source->position(e.span.start);
     const auto file_sym = text_global_name(path);
