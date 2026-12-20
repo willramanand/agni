@@ -256,7 +256,7 @@ std::string sink_mismatch(const LlvmApi& api, const std::string& text, LLVMModul
 
 std::string check_sinks(const Program& program, const Partition& partition, size_t cgu,
                         const LoweringOptions& options, const std::string& text) {
-    const auto& api = llvm_api();
+    const auto& api = GetLlvmApi();
     // Module before context, on every path (a throw from lowering included: the LlvmSink inside
     // lower_to_llvm disposes its own module first).
     class Owned {

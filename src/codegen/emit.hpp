@@ -55,7 +55,7 @@ struct EmitResult {
 // Initializes the target for `options.triple` once (x86_64 / aarch64 / arm64 / riscv triples), sets
 // the module's triple and data layout, runs the pass pipeline and emits an object file. Mutates
 // `module`.
-// Throws std::runtime_error only when the LLVM library cannot be loaded (llvm_api()).
+// Throws std::runtime_error only when the LLVM library cannot be loaded (GetLlvmApi()).
 EmitResult emit_object(LLVMModuleRef module, const EmitOptions& options);
 // Warms LLVM's process-global DWARF / target / pass-builder static tables once on the main
 // thread before the CGU worker pool starts (prevents lazy static init races under TSan in an
@@ -66,7 +66,7 @@ void evict_target_machine_pool();
 // Registers the LLVM target for `triple` (X86, AArch64, RISCV; once per process) and returns
 // whether it is available. emit_object calls it too; the driver calls it on the main thread before
 // the CGU pool starts (P1c 13), so workers only read LLVM's target registry. Throws
-// std::runtime_error only when the LLVM library cannot be loaded (llvm_api()).
+// std::runtime_error only when the LLVM library cannot be loaded (GetLlvmApi()).
 bool initialize_llvm_target(std::string_view triple);
 // H1.5 slice 5d (D81): sets clang's `-fsanitize=fuzzer` SanitizerCoverage cl::opts (edge level,
 // inline 8-bit counters, PC table, trace-cmp) once per process; main thread, before the pool.

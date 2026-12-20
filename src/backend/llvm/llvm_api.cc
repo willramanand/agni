@@ -1,8 +1,9 @@
 #include "backend/llvm/llvm_api.h"
 
+#include <filesystem>
 #include <stdexcept>
+#include <string>
 
-#include "config.hpp"
 #include "native_tools.hpp"
 #include "platform/tool_state.h"
 #include "support/tool_name.h"
@@ -10,29 +11,29 @@
 namespace crux {
 namespace {
 template <class Function>
-void bind(Function& slot, void* address) {
+void Bind(Function& slot, void* address) {
   slot = reinterpret_cast<Function>(address);
 }
 struct Loaded {
   LlvmApi api;
   std::string error;
 };
-const Loaded& configured() {
-  static const Loaded loaded = [] {
+const Loaded& Configured() {
+  static const Loaded kLoaded = [] {
     Loaded result;
-    result.error = load_llvm_api(native_tools::library(false), result.api);
+    result.error = LoadLlvmApi(native_tools::library(false), result.api);
     if (result.error.empty()) {
       unsigned major = 0, minor = 0, patch = 0;
       result.api.LLVMGetVersion(&major, &minor, &patch);
-      result.error = check_llvm_version(major, minor, patch);
+      result.error = CheckLlvmVersion(major, minor, patch);
     }
     return result;
   }();
-  return loaded;
+  return kLoaded;
 }
 }  // namespace
 
-std::string load_llvm_api(const std::filesystem::path& library, LlvmApi& api) {
+std::string LoadLlvmApi(const std::filesystem::path& library, LlvmApi& api) {
   const std::string shown = library.string();
   std::string os_error;
   // Only an absolute path: a bare name would go through the loader search
@@ -51,21 +52,21 @@ std::string load_llvm_api(const std::filesystem::path& library, LlvmApi& api) {
                 : os_error);
   }
   LlvmApi loaded;
-#define CRUX_LLVM_FN(name)                            \
+#define AGNI_LLVM_FN(name)                            \
   if (void* symbol = handle.Find(#name)) {            \
-    bind(loaded.name, symbol);                        \
+    Bind(loaded.name, symbol);                        \
   } else {                                            \
     api = LlvmApi{};                                  \
     return "LLVM library " + shown + " lacks " #name; \
   }
-#define CRUX_LLVM_INIT(name) CRUX_LLVM_FN(name)
+#define AGNI_LLVM_INIT(name) AGNI_LLVM_FN(name)
 #include "backend/llvm/llvm_api.inc"
   handle.KeepLoaded();
   api = loaded;
   return "";
 }
 
-std::string check_llvm_version(unsigned major, unsigned minor, unsigned patch) {
+std::string CheckLlvmVersion(unsigned major, unsigned minor, unsigned patch) {
   if (major == 23) {
     return "";
   }
@@ -74,8 +75,8 @@ std::string check_llvm_version(unsigned major, unsigned minor, unsigned patch) {
          std::string(tool_name) + " needs 23.x";
 }
 
-const LlvmApi& llvm_api() {
-  const Loaded& loaded = configured();
+const LlvmApi& GetLlvmApi() {
+  const Loaded& loaded = Configured();
   if (!loaded.error.empty()) {
     throw std::runtime_error(loaded.error);
   }

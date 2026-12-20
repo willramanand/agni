@@ -1614,7 +1614,7 @@ LLVMModuleRef lower_to_llvm(const Program& program, const Partition& partition, 
                             const LoweringOptions& options, LLVMContextRef context, bool keep_names,
                             lowering::IrCounts* counts) {
     lowering::IrTypes types;
-    LlvmSink sink(llvm_api(), context, "crux", *program.target, keep_names);
+    LlvmSink sink(GetLlvmApi(), context, "crux", *program.target, keep_names);
     sink.enable_debug(options.debug);
     const auto emitted = lowering::lower(program, partition, cgu, options, types, sink);
     if (counts) {

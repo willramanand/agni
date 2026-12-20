@@ -445,7 +445,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
         }
         const WorkScope work_scope(file_request.timings_path.empty() ? nullptr : &timings.counters.work);
         if (file_plan.build.cpu == "native") {
-            const auto& api = llvm_api();
+            const auto& api = GetLlvmApi();
             if (char* name = api.LLVMGetHostCPUName()) {
                 file_plan.build.resolved_cpu = name;
                 api.LLVMDisposeMessage(name);
@@ -1914,7 +1914,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 if (llvm_ready) {
                     return;
                 }
-                emit_obj_fatal.emplace(llvm_api());
+                emit_obj_fatal.emplace(GetLlvmApi());
                 if (!initialize_llvm_target(file_plan.triple)) {
                     source.fail("E9001",
                                 "LLVM object generation failed: no LLVM target for " +
@@ -1940,7 +1940,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                     }
                 }
                 ensure_llvm_ready();
-                LlvmModule built(llvm_api());
+                LlvmModule built(GetLlvmApi());
                 built.module = lower_to_llvm(program, cgus, cgu, lowering_options, built.context,
                                              false, nullptr);
                 char* message = nullptr;
@@ -2668,7 +2668,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                 std::optional<LlvmModule> built;
                 auto started = std::chrono::steady_clock::now();
                 {
-                    built.emplace(llvm_api());
+                    built.emplace(GetLlvmApi());
                     const auto& api = built->api;
                     if (fault == IrFault::Text && cgu == 0) {
                         // ir-text: the first CGU's TextSink text with a parse error appended goes
@@ -2854,7 +2854,7 @@ int crux::FileSession::Execute(FileAttempt attempt) {
                         // Lazy LLVM-C.dll load + target setup ONLY when needed!
                         {
                             StageScope llvm_setup("cgu_codegen.llvm_setup");
-                            fatal_scope.emplace(llvm_api());
+                            fatal_scope.emplace(GetLlvmApi());
                             initialize_llvm_target(file_plan.triple);
                             if (file_plan.fuzzer) {
                                 // D81: the `sancov-module` options are process-global cl::opts.

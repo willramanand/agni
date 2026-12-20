@@ -319,7 +319,7 @@ struct TargetMachinePool {
             total_pass_opts = 0;
         }
         if ((!doomed.empty() || !doomed_opts.empty()) && native_tools::IsLlvmMapped()) {
-            const LlvmApi& llvm = llvm_api();
+            const LlvmApi& llvm = GetLlvmApi();
             for (const PooledMachine& pm : doomed) {
                 if (pm.data_layout) {
                     llvm.LLVMDisposeTargetData(pm.data_layout);
@@ -352,7 +352,7 @@ void evict_target_machine_pool() {
 }
 
 bool initialize_llvm_target(std::string_view triple) {
-    return initialize_target(llvm_api(), triple);
+    return initialize_target(GetLlvmApi(), triple);
 }
 void initialize_fuzzer_coverage() {
     static std::once_flag once;
@@ -363,7 +363,7 @@ void initialize_fuzzer_coverage() {
                                                 "-sanitizer-coverage-inline-8bit-counters",
                                                 "-sanitizer-coverage-pc-table",
                                                 "-sanitizer-coverage-trace-compares"};
-        llvm_api().LLVMParseCommandLineOptions(static_cast<int>(std::size(arguments)), arguments,
+        GetLlvmApi().LLVMParseCommandLineOptions(static_cast<int>(std::size(arguments)), arguments,
                                                nullptr);
     });
 }
@@ -438,7 +438,7 @@ OptRecipe opt_recipe(const EmitOptions& options) {
     return recipe;
 }
 EmitResult emit_object(LLVMModuleRef module, const EmitOptions& options) {
-    const LlvmApi& api = llvm_api();
+    const LlvmApi& api = GetLlvmApi();
     EmitResult result;
     if (!initialize_target(api, options.triple)) {
         result.error = "no LLVM target for " + options.triple;
@@ -643,7 +643,7 @@ void warm_llvm_parallel_emit(const EmitOptions& options) {
     }
     static std::once_flag once;
     std::call_once(once, [&] {
-        const LlvmApi& api = llvm_api();
+        const LlvmApi& api = GetLlvmApi();
         if (!initialize_target(api, options.triple)) {
             return;
         }

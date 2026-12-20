@@ -151,7 +151,7 @@ void emit_each_object_format(const crux::LlvmApi& api) {
 // `--emit IN.ll OUT.o O0|O2`: parses a textual module and writes emit_object's host object.
 int emit_tool(const char* input, const char* output, std::string_view level) {
     require(level == "O0" || level == "O2", "level must be O0 or O2");
-    const crux::LlvmApi& api = crux::llvm_api();
+    const crux::LlvmApi& api = crux::GetLlvmApi();
     LLVMMemoryBufferRef buffer = nullptr;
     char* message = nullptr;
     if (api.LLVMCreateMemoryBufferWithContentsOfFile(input, &buffer, &message)) {
@@ -185,12 +185,12 @@ int main(int argc, char** argv) {
         }
         require(argc == 1, "usage: crux-llvm-smoke [--emit IN.ll OUT.o O0|O2]");
         require(!crux::native_tools::IsLlvmMapped(), "LLVM mapped before the first use");
-        const crux::LlvmApi& api = crux::llvm_api();
+        const crux::LlvmApi& api = crux::GetLlvmApi();
         require(crux::native_tools::IsLlvmMapped(), "LLVM not mapped after llvm_api()");
         unsigned major = 0, minor = 0, patch = 0;
         api.LLVMGetVersion(&major, &minor, &patch);
         require(major == 23, "LLVMGetVersion major " + std::to_string(major) + ", want 23");
-        require(&crux::llvm_api() == &api, "llvm_api() not a single table");
+        require(&crux::GetLlvmApi() == &api, "llvm_api() not a single table");
         // The context / module entry points work (and dispose) through the table.
         LLVMContextRef context = api.LLVMContextCreate();
         LLVMModuleRef module = api.LLVMModuleCreateWithNameInContext("smoke", context);
@@ -201,17 +201,17 @@ int main(int argc, char** argv) {
         crux::LlvmApi other;
         const std::filesystem::path missing =
             crux::ExecutablePath().parent_path() / "missing" / "LLVM-C.dll";
-        const std::string error = crux::load_llvm_api(missing, other);
+        const std::string error = crux::LoadLlvmApi(missing, other);
         require(error.find("cannot load") != std::string::npos,
                 "missing library error: '" + error + "'");
-        require(crux::load_llvm_api({}, other).find("cannot load") != std::string::npos,
+        require(crux::LoadLlvmApi({}, other).find("cannot load") != std::string::npos,
                 "empty path must report cannot load");
         // Never a loader search or a working-directory lookup: a bare name and a relative path
         // are refused before any load, even when the bare name would resolve.
         const std::filesystem::path configured = CRUX_LLVM_LIBRARY;
         for (const auto& relative :
              {configured.filename(), std::filesystem::path("lib") / configured.filename()}) {
-            const std::string refused = crux::load_llvm_api(relative, other);
+            const std::string refused = crux::LoadLlvmApi(relative, other);
             require(refused.find("not absolute") != std::string::npos,
                     "relative path " + relative.string() + ": '" + refused + "'");
             require(other.LLVMGetVersion == nullptr, "relative path bound a table");
@@ -223,15 +223,15 @@ int main(int argc, char** argv) {
         const std::filesystem::path foreign_path = non_llvm_library();
         require(foreign_path.is_absolute(), "non-LLVM library path not absolute");
         const bool mapped_before = crux::IsLibraryMapped(foreign_path);
-        const std::string lacks = crux::load_llvm_api(foreign_path, foreign);
+        const std::string lacks = crux::LoadLlvmApi(foreign_path, foreign);
         require(lacks.find("lacks LLVMGetVersion") != std::string::npos,
                 "non-LLVM library error: '" + lacks + "'");
         require(foreign.LLVMGetVersion == nullptr, "table not reset after a missing symbol");
         require(crux::IsLibraryMapped(foreign_path) == mapped_before,
                 "a rejected library changed the set of loaded tools");
 
-        require(!crux::check_llvm_version(22, 1, 0).empty(), "22.1.0 accepted");
-        require(crux::check_llvm_version(23, 1, 6).empty(), "23.1.6 refused");
+        require(!crux::CheckLlvmVersion(22, 1, 0).empty(), "22.1.0 accepted");
+        require(crux::CheckLlvmVersion(23, 1, 6).empty(), "23.1.6 refused");
 
         emit_link_run(api, false);
         emit_link_run(api, true);

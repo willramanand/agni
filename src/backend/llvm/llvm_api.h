@@ -28,9 +28,9 @@ namespace crux {
 struct LlvmApi {
 // The argument names a member and a global function: it cannot be
 // parenthesized. NOLINTNEXTLINE(bugprone-macro-parentheses)
-#define CRUX_LLVM_FN(name) decltype(&::name) name = nullptr;
+#define AGNI_LLVM_FN(name) decltype(&::name) name = nullptr;
 // NOLINTNEXTLINE(bugprone-macro-parentheses)
-#define CRUX_LLVM_INIT(name) void (*name)() = nullptr;
+#define AGNI_LLVM_INIT(name) void (*name)() = nullptr;
 #include "backend/llvm/llvm_api.inc"
 };
 
@@ -39,12 +39,12 @@ struct LlvmApi {
 // <p>: <os error>" or "LLVM library <p> lacks <sym>". On success the library
 // stays loaded for the life of the process; on a missing symbol it is unloaded
 // again and `api` is left empty.
-std::string load_llvm_api(const std::filesystem::path& library, LlvmApi& api);
+std::string LoadLlvmApi(const std::filesystem::path& library, LlvmApi& api);
 // "" when `major` is 23, else "LLVM library is <v>, agni needs 23.x".
-std::string check_llvm_version(unsigned major, unsigned minor, unsigned patch);
+std::string CheckLlvmVersion(unsigned major, unsigned minor, unsigned patch);
 // The table for the selected LLVM 23 library, loaded and version-checked once.
 // Throws std::runtime_error with the load / version message on failure.
-const LlvmApi& llvm_api();
+const LlvmApi& GetLlvmApi();
 }  // namespace crux
 
 #endif  // AGNI_SRC_BACKEND_LLVM_LLVM_API_H_

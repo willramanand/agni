@@ -50,7 +50,7 @@ LLVMModuleRef parse(const LlvmApi& api, LLVMContextRef context, const std::strin
 // `instructions`, when given, receives the builder's instruction count on each side.
 std::string both(const std::string& what, const Emit& emit,
                  std::pair<uint64_t, uint64_t>* instructions = nullptr) {
-    const auto& api = llvm_api();
+    const auto& api = GetLlvmApi();
     const auto& target = host_target();
     IrTypes text_types;
     TextSink text(text_types, target.llvm_datalayout, target.llvm_triple);
@@ -130,7 +130,7 @@ void memory() {
 
 // keep_names == false: the context discards local names, the module still verifies.
 void discarded_names() {
-    const auto& api = llvm_api();
+    const auto& api = GetLlvmApi();
     auto* context = api.LLVMContextCreate();
     LLVMModuleRef built = nullptr;
     {
@@ -161,7 +161,7 @@ void discarded_names() {
 // and context then go away cleanly (the block is adopted by the function, not leaked), also when
 // the sink dies mid-function without close().
 void unbegun_label() {
-    const auto& api = llvm_api();
+    const auto& api = GetLlvmApi();
     const auto run = [&](bool closes) {
         auto* context = api.LLVMContextCreate();
         std::string thrown;
@@ -213,7 +213,7 @@ void float_bits() {
         fn.ret(fn.load(slot));
         fn.close();
     });
-    const auto& api = llvm_api();
+    const auto& api = GetLlvmApi();
     for (const std::string bad :
          {"0x+FF0000000000001", "0x 7F0000000000001", "0x0x00000000000000"}) {
         auto* context = api.LLVMContextCreate();
@@ -490,7 +490,7 @@ void constant_gep_on_global() {
 
 // D22 normalisation on hand-written modules.
 void normalisation() {
-    const auto& api = llvm_api();
+    const auto& api = GetLlvmApi();
     const auto check = [&](const std::string& text, const std::string& other) {
         auto* context = api.LLVMContextCreate();
         auto* module = parse(api, context, other);
