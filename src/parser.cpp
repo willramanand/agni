@@ -18,7 +18,7 @@
 #include "source/source_file.h"
 #include "source/source_limits.h"
 #include "source/span.h"
-#include "stack.hpp"
+#include "base/depth_limits.h"
 #include "syntax/identifier.h"
 #include "syntax/layout.h"
 #include "syntax/lexer.h"
@@ -200,7 +200,7 @@ static size_t scan_interpolated_body(Source& s, size_t start, std::vector<Interp
                                      size_t depth, InterpolationScans* scans) {
     // Holes nest literals (`$"{$"{...}"}"`): the scan recurses per level and the parser
     // re-scans each level, so the shared stack-derived nesting limit bounds both (E0002).
-    if (const size_t limit = depth_limits().nesting; depth > limit) {
+    if (const size_t limit = GetDepthLimits().nesting; depth > limit) {
         s.fail("E0002",
                "interpolated literal nesting exceeds the compiler's stack-derived limit of " +
                    std::to_string(limit) + " levels",
@@ -827,9 +827,9 @@ class Parser {
     size_t depth = 0;
     // Interpolated literal scans this parse and its hole parsers share (made on first use).
     std::shared_ptr<InterpolationScans> scans;
-    // Recursion guards derived from this thread's stack (stack.hpp). Later passes recurse once
+    // Recursion guards derived from this thread's stack (base/depth_limits.h). Later passes recurse once
     // per syntax level too, so these also bound the checker, borrow analysis and lowering.
-    const DepthLimits limits = depth_limits();
+    const DepthLimits limits = GetDepthLimits();
     struct Guard {
         Parser& p;
         explicit Guard(Parser& p) : p(p) {

@@ -4,6 +4,7 @@
 #include "annotations.hpp"
 #include "arch_intrinsics.hpp"
 #include "async_checks.hpp"
+#include "base/depth_limits.h"
 #include "base/digest.h"
 #include "base/interner.h"
 #include "base/string_hash.h"
@@ -76,7 +77,6 @@
 #include "source/source_file.h"
 #include "source/source_limits.h"
 #include "source/span.h"
-#include "stack.hpp"
 #include "stage_timer.hpp"
 #include "summary.hpp"
 #include "syntax/identifier.h"
@@ -4097,7 +4097,7 @@ bool same_spellings(const Type& a, const Type& b) {
     return same_spellings(a, b, seen);
 }
 size_t type_nesting_limit() {
-    return depth_limits().type;
+    return GetDepthLimits().type;
 }
 std::string type_nesting_message() {
     return "type nesting exceeds the compiler's stack-derived limit of " +
@@ -4904,7 +4904,7 @@ void finish_alias(Program& program, Unit& owner, TypeAlias& alias, size_t outer_
     }();
     alias.level = active_alias_level(program) + 1;
     active_alias_level(program) = outer_level;
-    if (const auto limit = depth_limits().alias; alias.level > limit) {
+    if (const auto limit = GetDepthLimits().alias; alias.level > limit) {
         owner.source->fail("E0002",
                            "type alias chain exceeds the compiler's stack-derived limit of " +
                                std::to_string(limit),
@@ -8664,7 +8664,7 @@ bool poisoned_nominal(const Program& program, const Type& type) {
 // being measured).
 Measured measure_layout(Program& program, std::set<std::string>& active, const Type& type,
                         Source& source, Span span) {
-    const size_t aggregate_limit = depth_limits().aggregate;
+    const size_t aggregate_limit = GetDepthLimits().aggregate;
     const auto check = [&](const Measured& measured) {
         if (measured.first.size > storage_limit) {
             source.fail("E0002", "aggregate layout exceeds 1 MiB", span);

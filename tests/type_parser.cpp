@@ -452,9 +452,11 @@ void merged_diagnostics_on_both_paths() {
 } // namespace
 
 void CheckParserContracts();
+void CheckDepthLimits();
 
 int main() {
     try {
+        CheckDepthLimits();
         CheckParserContracts();
         run();
         storage_capabilities();

@@ -7,6 +7,7 @@
 #include "codegen/instances.hpp"
 
 #include "associated_projection.hpp"
+#include "base/depth_limits.h"
 #include "base/digest.h"
 #include "base/string_hash.h"
 #include "borrow/check.h"
@@ -43,7 +44,6 @@
 #include "sema/substitution.h"
 #include "source/source_file.h"
 #include "source/span.h"
-#include "stack.hpp"
 #include "summary.hpp"
 #include "support/fingerprint.h"
 #include "transform/async_transform.h"
@@ -1102,7 +1102,7 @@ class Instantiator {
         }
         // D117: bounded by the representation limits only; polymorphic recursion (`f<&T>` from
         // `f<T>`) grows the argument types until the type nesting limit stops it: E0002.
-        const size_t limit = depth_limits().type;
+        const size_t limit = GetDepthLimits().type;
         for (const auto& argument : call.args) {
             if (expanding.contains(call.generic) || request.depth > limit ||
                 type_depth(argument) > limit) {

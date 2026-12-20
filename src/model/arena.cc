@@ -3,9 +3,9 @@
 #include <algorithm>
 #include <stdexcept>
 
+#include "base/depth_limits.h"
 #include "model/ast.h"
 #include "model/clone.h"
-#include "stack.hpp"
 
 namespace crux {
 
@@ -49,7 +49,7 @@ size_t AstArena::allocated_bytes() const noexcept {
 namespace {
 
 size_t max_clone_depth() {
-  const DepthLimits limits = depth_limits();
+  const DepthLimits limits = GetDepthLimits();
   return std::max<size_t>(256, std::max(limits.expression, limits.nesting) * 4);
 }
 

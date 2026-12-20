@@ -424,3 +424,4 @@ src/checker.cpp,src/sema/passes/c_symbols.h,sema,src/sema/passes/c_symbols.h,6,a
 src/checker.cpp,src/sema/passes/c_symbols.cc,sema,src/sema/passes/c_symbols.cc,6,all,crux_frontend,collect and compare C symbols
 src/checker.cpp,src/sema/generics/parameters.h,sema,src/sema/generics/parameters.h,6,all,,bind generic declaration parameters
 src/checker.cpp,src/sema/generics/parameters.cc,sema,src/sema/generics/parameters.cc,6,all,crux_frontend,bind generic declaration parameters
+src/stack.hpp,src/base/depth_limits.h,base,src/base/depth_limits.h,3,all,,share recursion guard contracts

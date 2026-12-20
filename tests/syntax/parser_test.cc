@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "base/depth_limits.h"
 #include "diagnostics/diagnostic.h"
 #include "diagnostics/stop.h"
 #include "model/arena.h"
@@ -15,7 +16,6 @@
 #include "model/type.h"
 #include "source/source_file.h"
 #include "source/span.h"
-#include "stack.hpp"
 #include "syntax/layout.h"
 #include "syntax/lexer.h"
 #include "syntax/token.h"
@@ -167,7 +167,7 @@ void CheckRecovery() {
 }
 
 void CheckNesting() {
-  const auto limit = crux::depth_limits().nesting;
+  const auto limit = crux::GetDepthLimits().nesting;
   crux::Source source{
       "depth.agni",
       "module demo; fn f() { let x = " + std::string(limit + 5, '(') + "1" +

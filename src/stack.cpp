@@ -1,5 +1,6 @@
 #include "stack.hpp"
 
+#include "base/depth_limits.h"
 #include "platform/environment.h"
 #include "platform/process_tuning.h"
 #include "source/source_limits.h"
@@ -358,7 +359,7 @@ int run_on_frontend_stack(const std::function<int()>& body) {
 size_t current_stack_budget() {
     return stack_budget;
 }
-DepthLimits depth_limits() {
+DepthLimits GetDepthLimits() {
     const size_t budget = stack_budget;
     return {budget / nesting_level_bytes, budget / expression_level_bytes,
             budget / type_level_bytes, budget / alias_level_bytes, budget / aggregate_level_bytes};

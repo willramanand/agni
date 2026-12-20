@@ -49,7 +49,7 @@ driver = "driver/exports driver/link analysis backend backend/llvm backend/x64 b
 "hash.cpp" = { "platform/environment.h" = "Move user configuration into cache setup", "platform/files.h" = "Separate persistent cache key storage from hashing" }
 "crash.cpp" = { "progress.hpp" = "Inject the reporting sink" }
 "lowering/ir.cpp" = { "lowering/backend.hpp" = "Separate shared IR contracts from the lowering context" }
-"parser.cpp" = { "platform/environment.h" = "Pass parser options with the syntax request", "stack.hpp" = "Separate recursion limits from worker scheduling" }
+"parser.cpp" = { "platform/environment.h" = "Pass parser options with the syntax request" }
 "modules.cpp" = { "daemon_cache.hpp" = "Inject source provider", "progress.hpp" = "Pass reporting sink", "stage_timer.hpp" = "Supply timing observer", "std_snapshot.hpp" = "Separate snapshot reuse from module resolution", "sema/check_program.h" = "Move semantic admission out of module discovery" }
 "body_result.hpp" = { "platform/environment.h" = "Pass analysis options through the checking session", "summary.hpp" = "Extract surface dependency facts" }
 "borrowing.cpp" = { "platform/environment.h" = "Pass engine selection through borrow options", "progress.hpp" = "Supply reporting observer", "summary.hpp" = "Separate borrow facts from storage", "work_counts.hpp" = "Inject counters" }
@@ -62,7 +62,6 @@ driver = "driver/exports driver/link analysis backend backend/llvm backend/x64 b
 "codegen/reachability.cpp" = { "summary.hpp" = "Pass reachability facts" }
 "upgrade.cpp" = { "codegen/link.hpp" = "Extract platform tool discovery" }
 "capability_graph.cpp" = { "platform/environment.h" = "Pass capability options from the checking session" }
-"model/arena.cc" = { "stack.hpp" = "Separate recursion limits from worker scheduling" }
 "model/unit.h" = { "platform/file_stat.h" = "Move disk reuse facts into the analysis session" }
 "analysis/recheck.h" = { "platform/file_stat.h" = "Move disk reuse facts into the analysis session" }
 "stack.cpp" = { "source/source_limits.h" = "Separate the lower-only override from source bounds" }
