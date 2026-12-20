@@ -20,6 +20,9 @@
 #include <string>
 #include <string_view>
 
+#include "base/digest.h"
+#include "model/module.h"
+
 namespace crux {
 
 inline constexpr char ast_codec_magic[8] = {'C', 'L', 'X',  'A',
