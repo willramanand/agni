@@ -511,6 +511,12 @@ target_compile_options(agni-summary-tests PRIVATE -Wall -Wextra -Wconversion -Ws
 add_test(NAME summary-body-skips COMMAND agni-summary-tests)
 set_tests_properties(summary-body-skips PROPERTIES LABELS fast)
 
+add_executable(agni-operand-text-tests tests/ir/operand_text_test.cc)
+target_link_libraries(agni-operand-text-tests PRIVATE crux_frontend)
+target_compile_options(agni-operand-text-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+add_test(NAME ir-operand-text COMMAND agni-operand-text-tests)
+set_tests_properties(ir-operand-text PROPERTIES LABELS fast)
+
 add_executable(agni-cross-unit-tests tests/partition/cross_unit_test.cc)
 target_link_libraries(agni-cross-unit-tests PRIVATE agni_partition_policy)
 target_compile_options(agni-cross-unit-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
