@@ -1,7 +1,8 @@
 #include "model/arena.h"
 
 #include <algorithm>
-#include <stdexcept>
+#include <cstdio>
+#include <cstdlib>
 
 #include "base/depth_limits.h"
 #include "model/ast.h"
@@ -53,10 +54,13 @@ size_t max_clone_depth() {
   return std::max<size_t>(256, std::max(limits.expression, limits.nesting) * 4);
 }
 
-void check_depth(size_t depth, size_t max_depth) {
+void check_depth(size_t depth, size_t max_depth) noexcept {
   if (depth > max_depth) {
-    throw std::runtime_error(
-        "AST recursion depth limit exceeded in to_shared_expr");
+    std::fputs(
+        "internal error: AST recursion depth limit exceeded in to_shared_expr\n",
+        stderr);
+    std::fflush(stderr);
+    std::abort();
   }
 }
 

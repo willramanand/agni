@@ -4,6 +4,9 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <limits>
 #include <memory>
 #include <new>
 #include <utility>
@@ -146,15 +149,27 @@ class TypedSlabPool {
   T* reserve_slot() {
     static_assert(alignof(T) >= 8,
                   "AST node alignment must keep pointer tag bit 0 clear");
+    static_assert(
+        SlabCount > 0 &&
+            sizeof(T) <= std::numeric_limits<size_t>::max() / SlabCount,
+        "AST arena slab size overflow");
     if (slabs_.empty() || slabs_.back().used == SlabCount) {
-      slabs_.push_back(Slab{nullptr, 0});
-      try {
-        slabs_.back().storage = static_cast<std::byte*>(::operator new(
-            sizeof(T) * SlabCount, std::align_val_t{alignof(T)}));
-      } catch (...) {
-        slabs_.pop_back();
-        throw;
+      if (slabs_.size() == slabs_.capacity()) {
+        const size_t current = slabs_.capacity();
+        const size_t max_slabs = slabs_.max_size();
+        const size_t next_cap =
+            current == 0 ? size_t{1}
+                         : (current > max_slabs / 2 ? max_slabs : current * 2);
+        slabs_.reserve(next_cap);
       }
+      auto* storage = static_cast<std::byte*>(::operator new(
+          sizeof(T) * SlabCount, std::align_val_t{alignof(T)}, std::nothrow));
+      if (!storage) {
+        std::fputs("fatal error: AST arena slab allocation failed\n", stderr);
+        std::fflush(stderr);
+        std::abort();
+      }
+      slabs_.push_back(Slab{storage, 0});
     }
     Slab& slab = slabs_.back();
     return reinterpret_cast<T*>(slab.storage) + slab.used;
