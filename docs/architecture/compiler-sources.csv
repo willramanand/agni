@@ -972,3 +972,6 @@ src/checker.cpp,src/diagnostics/semantic_options.h,diagnostics,src/diagnostics/s
 src/lowering/module.cpp,src/partition/cross_unit.cc,partition,src/partition/cross_unit.cc,7,all,agni_partition_policy,copy and visibility decisions for lowering and cache keys
 src/lowering/module.cpp,src/partition/cross_unit.h,partition,src/partition/cross_unit.h,7,all,,copy and visibility decisions for lowering and cache keys
 src/checker.cpp,src/sema/body/binding_scopes.h,sema,src/sema/body/binding_scopes.h,6,all,,own pooled local bindings and preserve the module scope
+src/checker.cpp,src/sema/body/closure_scope.h,sema,src/sema/body/closure_scope.h,6,all,,save and restore only function-local state while checking closures
+src/checker.cpp,src/sema/body/closure_scope.cc,sema,src/sema/body/closure_scope.cc,6,all,crux_frontend,save and restore only function-local state while checking closures
+src/checker.cpp,src/sema/body/function_context.h,sema,src/sema/body/function_context.h,6,all,,isolate function-local checker state from module ownership

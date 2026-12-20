@@ -68,6 +68,8 @@
 #include "sema/associated_types.h"
 #include "sema/body/closure_rewrite.h"
 #include "sema/body/closure_scan.h"
+#include "sema/body/closure_scope.h"
+#include "sema/body/function_context.h"
 #include "sema/body/binding_scopes.h"
 #include "sema/body/exhaustiveness.h"
 #include "sema/body/closure_borrows.h"
@@ -4962,7 +4964,7 @@ struct ExpectedType {
         return ptr ? std::optional<Type>(*ptr) : std::nullopt;
     }
 };
-class Checker {
+class Checker : private FunctionContext {
     const SemanticOptions options_;
     Source& s;
     Module& module;
@@ -4979,8 +4981,6 @@ class Checker {
     }
     StringUnorderedMap<Function*> functions;
     std::unordered_set<std::string> checked_closures;
-    bool owning_closure_context = false;
-    BindingScopes scopes;
     std::vector<Module*> cached_reexport_homes_;
     bool cached_reexport_homes_ready_ = false;
     const std::vector<Module*>& reexport_homes() {
@@ -5131,22 +5131,8 @@ class Checker {
     std::unordered_map<int, ConstForHandle> const_for_symbols;
     std::unordered_map<int, Type> const_for_variant_enums;
     std::unordered_map<int, Type> const_for_method_targets;
-    std::vector<const GenericParam*> const_for_params;
-    bool allow_meta_receiver = false;
-    // CI.3 (D-CI3-2): set while method_or_field looks up `v.f(..)`; find_method then answers
-    // a fn-pointer field `f` with no method `f` by storing the field here, not E0102.
-    const Field** callable_field_probe = nullptr;
     bool user_annotations_checked = false;
-    bool if_statement_form_needed = false; // D1121 (value_match_block_arm)
-    bool constant_initializer = false;
-    bool repeat_in_static_or_const = false;
-    // Set while generic_call infers from an argument's hint: a nested generic call's own
-    // parameters then hint nothing (see hint()).
-    bool infer_hint = false;
-    // Unsized `T[]` places exist only as the base of an index, length, slice or borrow.
-    bool allow_unsized = false;
     bool allow_index_widening = false;
-    bool generic_operator = false; // generic_call on an operator's method (`a == b`, generic owner)
 
   public:
     using ConstForReq = ProgramConstForReq;
@@ -5306,14 +5292,6 @@ class Checker {
         return root->kind == Expr::Name && foreign_symbols.contains(root->symbol) ? root->symbol
                                                                                   : -1;
     }
-    // One entry per enclosing loop: whether a `break` targets it, its L5 label (empty = none)
-    // and whether a labeled jump names it.
-    struct LoopFrame {
-        bool broke = false;
-        bool label_used = false;
-        std::string_view label;
-    };
-    std::vector<LoopFrame> loop_breaks;
     // The per-expression state a Stop can leave behind mid-expression, restored on scope exit
     // (a balanced expression already restored it, so restoring again is a no-op).
     class Unwind {
@@ -5340,42 +5318,8 @@ class Checker {
             checker.clear_hint_cache();
         }
     };
-    Type result;
-    // Keep the source statement as rewrites insert helper statements around it.
-    // A bare early return may precede the value that determines the result.
-    struct InferredReturn {
-        const Stmt* site = nullptr;
-        std::optional<Span> void_return;
-    } inferred_return;
-    // The function whose body is being checked (null outside bodies: constants, defaults).
-    Function* current_function = nullptr;
-    // The expression statement being checked: the one place a block `static_assert` may sit.
-    const Expr* assert_statement = nullptr;
-    // SO.2 slice 2 (W0921): the argument / returned value being checked against a fixed type
-    // (non-generic parameter, function result). Only there is a written widening `as` redundant:
-    // a generic parameter infers from the cast, an arithmetic operand computes in its type.
-    struct ConversionSite {
-        const Expr* value = nullptr;
-        const E* slot = nullptr;          // stays valid when expand_name replaces the node
-        const Function* callee = nullptr; // null on a return
-        bool returned = false;            // includes arguments that supply a returned loan
-    } cast_site;
-    // `scopes` index where the current body's own scopes start (below it: module constants).
-    size_t scope_floor = 1;
-    // Nesting of `unsafe { }` blocks around the statement being checked (D556).
-    size_t unsafe_depth = 0;
-    // L7.7: nesting of `defer` bodies and the loop stack depth on entry to the innermost `defer`.
-    size_t defer_depth = 0;
-    size_t defer_loop_floor = 0;
-    // L10.6b: symbols bound by `async let` (mapped to their poll link_name) and whether the
-    // current Expr::Name is the direct operand of `await <name>`.
+    // L10.6b: symbols bound by `async let` (mapped to their poll link_name).
     std::unordered_map<int, InternedString> async_let_polls;
-    bool allow_async_let_await = false;
-    // H7.4 (spec 15 SIMD rule 7): the literal names of each enclosing
-    // `if (arch::has_feature("x") && ..)` then-block.
-    std::vector<std::vector<std::string>> feature_guards;
-    // H7.4 slice 2: names an exiting `if` just proved for the statements after it.
-    std::vector<std::string> exit_guard;
     // H7.4: E0802 for a `@codegen::target_feature` name the target's table lacks.
     void target_feature_declaration(const Function& f) {
         for (const auto& a : f.annotations) {
@@ -6485,9 +6429,6 @@ class Checker {
         if_statement_form_needed = outer_form;
         if_arms_done(e, common, all_return, true);
     }
-    // D1121: the `if` expressions checked so far that take their statement form, innermost
-    // first; the block holding the statement rewrites them (if_statement_form).
-    std::vector<Expr*> statement_forms;
     E local_name(const std::string& name, int symbol, const Type& type, Span span) const {
         auto e = make_expr();
         e->kind = Expr::Name;
@@ -11882,53 +11823,6 @@ class Checker {
         }
         return f->closure_captures.empty() ? nullptr : f;
     }
-    // A lifted expression closure must check before its value gets a type. Isolate
-    // function-local state just as for a separately checked body. Keep the module
-    // scope, symbol counter, call edges and generated methods on the same checker.
-    class ClosureScope {
-        Checker& checker;
-        std::unique_ptr<Checker> saved;
-
-        void exchange() {
-            using std::swap;
-            swap(checker.scopes, saved->scopes);
-            swap(checker.scopes.ModuleScope(), saved->scopes.ModuleScope());
-            swap(checker.current_function, saved->current_function);
-            swap(checker.result, saved->result);
-            swap(checker.inferred_return, saved->inferred_return);
-            swap(checker.scope_floor, saved->scope_floor);
-            swap(checker.unsafe_depth, saved->unsafe_depth);
-            swap(checker.defer_depth, saved->defer_depth);
-            swap(checker.defer_loop_floor, saved->defer_loop_floor);
-            swap(checker.loop_breaks, saved->loop_breaks);
-            swap(checker.feature_guards, saved->feature_guards);
-            swap(checker.exit_guard, saved->exit_guard);
-            swap(checker.const_for_params, saved->const_for_params);
-            swap(checker.allow_meta_receiver, saved->allow_meta_receiver);
-            swap(checker.allow_async_let_await, saved->allow_async_let_await);
-            swap(checker.callable_field_probe, saved->callable_field_probe);
-            swap(checker.if_statement_form_needed, saved->if_statement_form_needed);
-            swap(checker.statement_forms, saved->statement_forms);
-            swap(checker.constant_initializer, saved->constant_initializer);
-            swap(checker.repeat_in_static_or_const, saved->repeat_in_static_or_const);
-            swap(checker.infer_hint, saved->infer_hint);
-            swap(checker.allow_unsized, saved->allow_unsized);
-            swap(checker.generic_operator, saved->generic_operator);
-            swap(checker.assert_statement, saved->assert_statement);
-            swap(checker.cast_site, saved->cast_site);
-            swap(checker.hint_cache, saved->hint_cache);
-            swap(checker.owning_closure_context, saved->owning_closure_context);
-        }
-
-      public:
-        explicit ClosureScope(Checker& owner)
-            : checker(owner), saved(std::make_unique<Checker>(owner.program, owner.unit, owner.options_)) {
-            exchange();
-        }
-        ~ClosureScope() {
-            exchange();
-        }
-    };
     void infer_closure(Function& f, ExpectedType output, bool force_body = false) {
         if (f.closure && active_body_ctx && active_body_ctx->speculative) {
             DeferNonInstanceTask();
@@ -15582,7 +15476,6 @@ class Checker {
         e->is_place = false;
         return true;
     }
-    mutable std::array<std::unordered_map<const Expr*, std::optional<Type>>, 2> hint_cache;
     void invalidate_hint(const Expr* e) const {
         if (!hint_cache[0].empty()) {
             hint_cache[0].erase(e);
