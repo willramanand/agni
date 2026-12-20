@@ -25,7 +25,7 @@ The previous total was 2,528,684 bytes. The two differences account for all 825,
 additional bytes.
 
 - The backend accounts for 823,896 bytes. The fast emitter assigns stack slots to
-  intermediate values and spills parameters in `src/codegen/fast_x64.cpp`. The objects
+  intermediate values and spills parameters in `src/backend/x64/frame.cc`. The objects
   contain more machine code. Their combined text sections grow from 817,390 to
   1,727,775 bytes. The larger executable is a real cost of this development backend.
 - The runtime accounts for 1,456 bytes. Compiling the O0 panic translation unit from

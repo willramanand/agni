@@ -18,7 +18,7 @@ When `--error-traces` is not passed:
 
 When `--error-traces` is passed:
 1. `sanitize_key` includes `"error-traces"`, separating cache slots, CGU cache keys, NOOP manifests, warm program keys, and link identities between trace-on and trace-off builds.
-2. `fast_x64_eligible` returns `false` so `-O0` builds emit instrumented LLVM IR through `lowering`.
+2. `FastX64Eligible` returns `false` so `-O0` builds emit instrumented LLVM IR through `lowering`.
 3. `src/lowering/expressions.cpp` emits `crux_error_trace_record(kind, fn, file, line, col)` at:
    - Error origin (`kind = 0`): `Expr::Variant` constructing `Type::Result` tag `1` (`err(...)` / `Result.err(...)`).
    - Error propagation (`kind = 1`): `Backend::attempt` (`try`) error branch and `Backend::attempt_new` (`try new`) allocation-failure branch, before `finish_return()`.

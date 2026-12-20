@@ -14,10 +14,12 @@ of XMM argument registers assigned by the call plan. Count both fixed and traili
 and exclude stack arguments. The C lowering code already supplies the complete signature of
 each call, including its promoted scalar arguments. Keep that as the only source of types.
 
-In `src/codegen/fast_x64.cpp`, record the count while assigning registers. Set it just before
-the direct or indirect call, after the argument loaders have finished using `rax` as scratch.
-The indirect target stays in `r11`. Retain the fallback for variadic definitions and for
-Windows calls, where floating-point arguments would also need copies in integer registers.
+The call planner in `src/backend/x64/abi.cc` records the count while assigning registers.
+The encoder in `src/backend/x64/calls.cc` sets `al` just before a direct or indirect call,
+after the argument loaders have finished using `rax` as scratch. The indirect target stays
+in `r11`. On Windows the encoder mirrors the first four argument slots' floating-point
+registers into the corresponding integer registers. Variadic definitions still fall back
+to LLVM.
 Regular calls keep their existing instruction sequence.
 
 ## Verification

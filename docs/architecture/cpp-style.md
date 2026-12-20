@@ -6,7 +6,7 @@ Use the [Google C++ Style Guide](https://google.github.io/styleguide/cppguide.ht
 as reviewed on 2026-12-19 for first-party host C++ and its tests. The gate
 covers `src/base/`, `tests/base/`, `src/platform/`, `tests/platform/`, `src/driver/`,
 `tests/driver/`, `src/cli/`, `tests/cli/`, `src/integrations/veyl/`, `src/package/`,
-`src/backend/llvm/` and `tests/backend/llvm/`.
+`src/backend/llvm/`, `tests/backend/llvm/`, `src/backend/x64/` and `tests/backend/x64/`.
 Other directories retain their local or root formatter until their migration.
 Vendor code, generated tables and custom
 runtime builds have separate ownership and build rules.
