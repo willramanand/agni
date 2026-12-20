@@ -257,6 +257,8 @@ struct ExpectedType {
     }
 };
 
+// Non-replayable body effect (e.g. Closure) that still taints plain functions conservatively.
+void record_body_effect(Program& program, SummaryEffect effect);
 // R4b b7 (D745): whether place `e` is reached through a shared reference (`self.m` with
 // `self: &M`): a `&mut` field read there grants no write access (`&` of `&mut` is shared).
 bool through_shared(const Expr& e);
