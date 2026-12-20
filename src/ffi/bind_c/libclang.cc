@@ -12,24 +12,24 @@
 namespace crux::bind_c {
 namespace {
 template <class Function>
-void bind(Function& slot, void* address) {
+void Bind(Function& slot, void* address) {
   slot = reinterpret_cast<Function>(address);
 }
 struct Loaded {
   LibClang api;
   std::string error;
 };
-Loaded& state() {
+Loaded& State() {
   static Loaded loaded;
   return loaded;
 }
-std::filesystem::path configured_path() { return native_tools::library(true); }
+std::filesystem::path ConfiguredPath() { return native_tools::library(true); }
 }  // namespace
 
-const LibClang* libclang(std::string& error) {
-  static const bool attempted = [] {
-    Loaded& s = state();
-    const std::filesystem::path library = configured_path();
+const LibClang* Libclang(std::string& error) {
+  static const bool kAttempted = [] {
+    Loaded& s = State();
+    const std::filesystem::path library = ConfiguredPath();
     if (library.empty()) {
       if (const auto chosen = EnvironmentValue("AGNI_LIBCLANG")) {
         s.error = std::filesystem::path(*chosen).is_absolute()
@@ -51,7 +51,7 @@ const LibClang* libclang(std::string& error) {
     // NOLINTBEGIN(bugprone-macro-parentheses)
 #define CRUX_CLANG_FN(result, name, params)                     \
   if (void* address = handle.Find(#name)) {                     \
-    bind(s.api.name, address);                                  \
+    Bind(s.api.name, address);                                  \
   } else if (s.error.empty()) {                                 \
     s.error = "libclang " + library.string() + " lacks " #name; \
   }
@@ -62,8 +62,8 @@ const LibClang* libclang(std::string& error) {
     handle.KeepLoaded();
     return true;
   }();
-  (void)attempted;
-  const Loaded& s = state();
+  (void)kAttempted;
+  const Loaded& s = State();
   if (!s.error.empty()) {
     error = s.error;
     return nullptr;
@@ -71,5 +71,5 @@ const LibClang* libclang(std::string& error) {
   return &s.api;
 }
 
-std::filesystem::path libclang_path() { return configured_path(); }
+std::filesystem::path LibclangPath() { return ConfiguredPath(); }
 }  // namespace crux::bind_c

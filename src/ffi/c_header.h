@@ -35,7 +35,7 @@ struct CHeader {
 // The header. A signature the header cannot spell fails with E0614 at the
 // export (bitfield or packed records, a non-C calling convention, two types
 // with one C name, ...).
-CHeader c_header(const Program& program, const CHeaderOptions& options);
+CHeader GenerateCHeader(const Program& program, const CHeaderOptions& options);
 
 }  // namespace crux
 

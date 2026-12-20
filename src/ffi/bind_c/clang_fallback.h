@@ -64,14 +64,14 @@ struct FallbackResult {
   std::vector<ManifestSkip> skips;
 };
 
-inline std::string find_clang_executable(std::string_view explicit_bin) {
+inline std::string FindClangExecutable(std::string_view explicit_bin) {
   return (explicit_bin.empty()
               ? native_tools::clang()
               : native_tools::regular(fs::path(explicit_bin), true))
       .string();
 }
 
-inline std::string digest_tool_file(const fs::path& tool) {
+inline std::string DigestToolFile(const fs::path& tool) {
   std::ifstream file(tool, std::ios::binary);
   if (!file) {
     return HashHex(tool.generic_string());
@@ -85,7 +85,7 @@ inline std::string digest_tool_file(const fs::path& tool) {
   return file.bad() ? std::string("?") : hasher.GetHexDigest();
 }
 
-inline std::string_view trim_view(std::string_view s) {
+inline std::string_view TrimView(std::string_view s) {
   size_t b = 0;
   while (b < s.size() &&
          (s[b] == ' ' || s[b] == '\t' || s[b] == '\r' || s[b] == '\n')) {
@@ -99,11 +99,11 @@ inline std::string_view trim_view(std::string_view s) {
   return s.substr(b, e - b);
 }
 
-inline std::string trim_copy(std::string_view s) {
-  return std::string(trim_view(s));
+inline std::string TrimCopy(std::string_view s) {
+  return std::string(TrimView(s));
 }
 
-inline bool fb_ascii_c_id(std::string_view name) {
+inline bool FbAsciiCId(std::string_view name) {
   if (name.empty()) {
     return false;
   }
@@ -118,14 +118,14 @@ inline bool fb_ascii_c_id(std::string_view name) {
   return true;
 }
 
-inline std::string fb_crux_name(const std::string& name) {
+inline std::string FbCruxName(const std::string& name) {
   const bool reserved_ty = Type{name}.bits() || name == "void" ||
                            name == "Result" || name == "Slice" ||
                            name == "SliceMut";
   return (ReservedWord(name) || reserved_ty) ? (name + "_") : name;
 }
 
-inline std::optional<std::string> decode_c_string_token_sequence(
+inline std::optional<std::string> DecodeCStringTokenSequence(
     std::string_view body) {
   size_t i = 0;
   std::string decoded;
@@ -245,8 +245,8 @@ inline std::optional<std::string> decode_c_string_token_sequence(
                      : std::nullopt;
 }
 
-inline std::optional<std::string> encode_c_literal_body(std::string_view raw) {
-  static constexpr char hex[] = "0123456789abcdef";
+inline std::optional<std::string> EncodeCLiteralBody(std::string_view raw) {
+  static constexpr char kHex[] = "0123456789abcdef";
   std::string out;
   out.reserve(raw.size() + 4);
   size_t i = 0;
@@ -269,8 +269,8 @@ inline std::optional<std::string> encode_c_literal_body(std::string_view raw) {
         out += "\\t";
       } else if (c < 0x20 || c == 0x7f) {
         out += "\\u{";
-        out.push_back(hex[c >> 4]);
-        out.push_back(hex[c & 0xf]);
+        out.push_back(kHex[c >> 4]);
+        out.push_back(kHex[c & 0xf]);
         out.push_back('}');
       } else {
         out.push_back(static_cast<char>(c));
@@ -330,10 +330,10 @@ class MacroConstEval {
     double f = 0.0;
   };
 
-  static std::optional<Val> evaluate(std::string_view expr) {
+  static std::optional<Val> Evaluate(std::string_view expr) {
     MacroConstEval ev(expr);
-    auto res = ev.parse_or();
-    ev.skip_ws();
+    auto res = ev.ParseOr();
+    ev.SkipWs();
     if (!res || ev.pos_ != ev.src_.size()) {
       return std::nullopt;
     }
@@ -347,15 +347,15 @@ class MacroConstEval {
   unsigned depth_ = 0;
   static constexpr unsigned kMaxDepth = 64;
 
-  void skip_ws() {
+  void SkipWs() {
     while (pos_ < src_.size() && (src_[pos_] == ' ' || src_[pos_] == '\t' ||
                                   src_[pos_] == '\r' || src_[pos_] == '\n')) {
       ++pos_;
     }
   }
 
-  bool consume(char c) {
-    skip_ws();
+  bool Consume(char c) {
+    SkipWs();
     if (pos_ < src_.size() && src_[pos_] == c) {
       ++pos_;
       return true;
@@ -363,8 +363,8 @@ class MacroConstEval {
     return false;
   }
 
-  bool consume2(char a, char b) {
-    skip_ws();
+  bool Consume2(char a, char b) {
+    SkipWs();
     if (pos_ + 1 < src_.size() && src_[pos_] == a && src_[pos_ + 1] == b) {
       pos_ += 2;
       return true;
@@ -372,17 +372,17 @@ class MacroConstEval {
     return false;
   }
 
-  std::optional<Val> parse_or() {
-    auto lhs = parse_xor();
+  std::optional<Val> ParseOr() {
+    auto lhs = ParseXor();
     if (!lhs) {
       return std::nullopt;
     }
     while (true) {
-      skip_ws();
+      SkipWs();
       if (pos_ < src_.size() && src_[pos_] == '|' &&
           !(pos_ + 1 < src_.size() && src_[pos_ + 1] == '|')) {
         ++pos_;
-        auto rhs = parse_xor();
+        auto rhs = ParseXor();
         if (!rhs || lhs->is_float || rhs->is_float) {
           return std::nullopt;
         }
@@ -399,13 +399,13 @@ class MacroConstEval {
     return lhs;
   }
 
-  std::optional<Val> parse_xor() {
-    auto lhs = parse_and();
+  std::optional<Val> ParseXor() {
+    auto lhs = ParseAnd();
     if (!lhs) {
       return std::nullopt;
     }
-    while (consume('^')) {
-      auto rhs = parse_and();
+    while (Consume('^')) {
+      auto rhs = ParseAnd();
       if (!rhs || lhs->is_float || rhs->is_float) {
         return std::nullopt;
       }
@@ -419,17 +419,17 @@ class MacroConstEval {
     return lhs;
   }
 
-  std::optional<Val> parse_and() {
-    auto lhs = parse_shift();
+  std::optional<Val> ParseAnd() {
+    auto lhs = ParseShift();
     if (!lhs) {
       return std::nullopt;
     }
     while (true) {
-      skip_ws();
+      SkipWs();
       if (pos_ < src_.size() && src_[pos_] == '&' &&
           !(pos_ + 1 < src_.size() && src_[pos_ + 1] == '&')) {
         ++pos_;
-        auto rhs = parse_shift();
+        auto rhs = ParseShift();
         if (!rhs || lhs->is_float || rhs->is_float) {
           return std::nullopt;
         }
@@ -446,14 +446,14 @@ class MacroConstEval {
     return lhs;
   }
 
-  std::optional<Val> parse_shift() {
-    auto lhs = parse_add();
+  std::optional<Val> ParseShift() {
+    auto lhs = ParseAdd();
     if (!lhs) {
       return std::nullopt;
     }
     while (true) {
-      if (consume2('<', '<')) {
-        auto rhs = parse_add();
+      if (Consume2('<', '<')) {
+        auto rhs = ParseAdd();
         if (!rhs || lhs->is_float || rhs->is_float) {
           return std::nullopt;
         }
@@ -466,8 +466,8 @@ class MacroConstEval {
             lhs->is_unsigned ? lhs->u : static_cast<uint64_t>(lhs->s);
         lhs->u = base << sh;
         lhs->s = static_cast<int64_t>(lhs->u);
-      } else if (consume2('>', '>')) {
-        auto rhs = parse_add();
+      } else if (Consume2('>', '>')) {
+        auto rhs = ParseAdd();
         if (!rhs || lhs->is_float || rhs->is_float) {
           return std::nullopt;
         }
@@ -490,14 +490,14 @@ class MacroConstEval {
     return lhs;
   }
 
-  std::optional<Val> parse_add() {
-    auto lhs = parse_mul();
+  std::optional<Val> ParseAdd() {
+    auto lhs = ParseMul();
     if (!lhs) {
       return std::nullopt;
     }
     while (true) {
-      if (consume('+')) {
-        auto rhs = parse_mul();
+      if (Consume('+')) {
+        auto rhs = ParseMul();
         if (!rhs) {
           return std::nullopt;
         }
@@ -520,8 +520,8 @@ class MacroConstEval {
                    (rhs->is_unsigned ? rhs->u : static_cast<uint64_t>(rhs->s));
           lhs->s = static_cast<int64_t>(lhs->u);
         }
-      } else if (consume('-')) {
-        auto rhs = parse_mul();
+      } else if (Consume('-')) {
+        auto rhs = ParseMul();
         if (!rhs) {
           return std::nullopt;
         }
@@ -551,13 +551,13 @@ class MacroConstEval {
     return lhs;
   }
 
-  std::optional<Val> parse_mul() {
-    auto lhs = parse_unary();
+  std::optional<Val> ParseMul() {
+    auto lhs = ParseUnary();
     if (!lhs) {
       return std::nullopt;
     }
-    while (consume('*')) {
-      auto rhs = parse_unary();
+    while (Consume('*')) {
+      auto rhs = ParseUnary();
       if (!rhs) {
         return std::nullopt;
       }
@@ -584,7 +584,7 @@ class MacroConstEval {
     return lhs;
   }
 
-  std::optional<Val> parse_unary() {
+  std::optional<Val> ParseUnary() {
     if (depth_ >= kMaxDepth) {
       return std::nullopt;
     }
@@ -593,11 +593,11 @@ class MacroConstEval {
       unsigned& d;
       ~Guard() { --d; }
     } guard{depth_};
-    if (consume('+')) {
-      return parse_unary();
+    if (Consume('+')) {
+      return ParseUnary();
     }
-    if (consume('-')) {
-      auto v = parse_unary();
+    if (Consume('-')) {
+      auto v = ParseUnary();
       if (!v) {
         return std::nullopt;
       }
@@ -614,8 +614,8 @@ class MacroConstEval {
       }
       return v;
     }
-    if (consume('~')) {
-      auto v = parse_unary();
+    if (Consume('~')) {
+      auto v = ParseUnary();
       if (!v || v->is_float) {
         return std::nullopt;
       }
@@ -623,12 +623,12 @@ class MacroConstEval {
       v->s = static_cast<int64_t>(v->u);
       return v;
     }
-    return parse_primary();
+    return ParsePrimary();
   }
 
-  std::optional<Val> parse_primary() {
-    skip_ws();
-    if (consume('(')) {
+  std::optional<Val> ParsePrimary() {
+    SkipWs();
+    if (Consume('(')) {
       if (depth_ >= kMaxDepth) {
         return std::nullopt;
       }
@@ -637,8 +637,8 @@ class MacroConstEval {
         unsigned& d;
         ~Guard() { --d; }
       } guard{depth_};
-      auto inner = parse_or();
-      if (!inner || !consume(')')) {
+      auto inner = ParseOr();
+      if (!inner || !Consume(')')) {
         return std::nullopt;
       }
       return inner;
@@ -749,26 +749,26 @@ class FallbackTranslator {
         windows_(std::string_view(target.os) == "windows"),
         long64_(!windows_ && target.pointer_bits == 64) {}
 
-  FallbackResult run() {
+  FallbackResult Run() {
     const std::string clang_bin =
-        find_clang_executable(opts_.explicit_clang_bin);
+        FindClangExecutable(opts_.explicit_clang_bin);
     if (clang_bin.empty()) {
       throw std::runtime_error(
           "clang AST fallback needs an absolute Clang 23 path "
           "(AGNI_CLANG)");
     }
-    const fs::path header_canon = canonical_confined_path(opts_.header);
+    const fs::path header_canon = CanonicalConfinedPath(opts_.header);
 
     const bool strict_roots =
         !opts_.system_includes.empty() || opts_.sysroot.has_value() ||
         opts_.explicit_confine || opts_.use_clang_builtins;
     std::vector<fs::path> trusted_system_roots = opts_.all_roots;
     if (opts_.sysroot) {
-      trusted_system_roots.push_back(canonical_confined_path(*opts_.sysroot));
+      trusted_system_roots.push_back(CanonicalConfinedPath(*opts_.sysroot));
     }
     if (!strict_roots) {
       const std::vector<fs::path> probe_roots =
-          probe_clang_system_roots(clang_bin);
+          ProbeClangSystemRoots(clang_bin);
       trusted_system_roots.insert(trusted_system_roots.end(),
                                   probe_roots.begin(), probe_roots.end());
     }
@@ -777,7 +777,7 @@ class FallbackTranslator {
     // confinement).
     std::vector<std::string> base_args{
         clang_bin, "--no-default-config", "-x", "c", "-std=c11",
-        "-target", target_triple()};
+        "-target", TargetTriple()};
     if (strict_roots) {
       base_args.push_back("-nostdinc");
     }
@@ -817,7 +817,7 @@ class FallbackTranslator {
     // diagnostics from outside files.
     std::vector<fs::path> opened_user_files{header_canon};
     std::set<std::pair<size_t, std::string>> manifest_inside;
-    record_manifest_input(header_canon, manifest_inside);
+    RecordManifestInput(header_canon, manifest_inside);
     {
       std::istringstream err_stream(ast_proc.err);
       std::string line;
@@ -833,17 +833,17 @@ class FallbackTranslator {
           continue;
         }
         const fs::path inc_canon =
-            canonical_confined_path(fs::path(line.substr(dots + 1)));
+            CanonicalConfinedPath(fs::path(line.substr(dots + 1)));
         if (inc_canon.empty() ||
-            !path_within_any_root(inc_canon, trusted_system_roots)) {
+            !PathWithinAnyRoot(inc_canon, trusted_system_roots)) {
           throw std::runtime_error(
               "header opens a file outside the declared include roots: " +
               line.substr(dots + 1));
         }
-        if (path_within_any_root(inc_canon, opts_.bound_roots)) {
+        if (PathWithinAnyRoot(inc_canon, opts_.bound_roots)) {
           opened_user_files.push_back(inc_canon);
         }
-        record_manifest_input(inc_canon, manifest_inside);
+        RecordManifestInput(inc_canon, manifest_inside);
       }
     }
     if (ast_proc.exit_code != 0) {
@@ -876,15 +876,15 @@ class FallbackTranslator {
       throw std::runtime_error("clang AST JSON missing top-level inner array");
     }
 
-    collect_ast(*inner);
-    collect_macros(macro_proc.out, opened_user_files);
+    CollectAst(*inner);
+    CollectMacros(macro_proc.out, opened_user_files);
 
     // Emit incomplete forward structs as opaque only if no complete definition
     // appeared.
     for (const std::string& tag : opaque_order_) {
       if (!complete_records_.contains(tag)) {
-        const std::string cname = fb_crux_name(tag);
-        if (claim(cname, "opaque", tag)) {
+        const std::string cname = FbCruxName(tag);
+        if (Claim(cname, "opaque", tag)) {
           items_.push_back("pub c opaque " + cname + ";\n");
         }
       }
@@ -895,45 +895,45 @@ class FallbackTranslator {
                                collisions_.front());
     }
 
-    const std::string cx_output = render_cx();
+    const std::string cx_output = RenderCx();
     std::vector<ManifestInput> inputs;
     bool cacheable = true;
     for (const auto& [root_idx, rel] : manifest_inside) {
       const BoundedRead br = ReadBounded(
-          opts_.all_roots[root_idx] / fs::path(rel), header_max_bytes);
-      if (br.status != BoundedRead::kOk || !safe_relative_path(rel)) {
+          opts_.all_roots[root_idx] / fs::path(rel), kHeaderMaxBytes);
+      if (br.status != BoundedRead::kOk || !SafeRelativePath(rel)) {
         cacheable = false;
         continue;
       }
-      inputs.push_back({root_idx, rel, text_digest(br.text)});
+      inputs.push_back({root_idx, rel, TextDigest(br.text)});
     }
 
     std::string clang_ver = "clang AST fallback";
     std::ostringstream man;
     man << "# Generated by " << tool_name << " bind-c. Do not edit.\n"
-        << "schema_version = " << manifest_schema_version << "\n"
-        << "generator = " << generator_version << "\n"
-        << "target = " << toml_quote(opts_.target_profile) << "\n"
-        << "triple = " << toml_quote(target_triple()) << "\n"
-        << "module = " << toml_quote(opts_.module) << "\n"
-        << "clang = " << toml_quote(clang_ver) << "\n"
+        << "schema_version = " << kManifestSchemaVersion << "\n"
+        << "generator = " << kGeneratorVersion << "\n"
+        << "target = " << TomlQuote(opts_.target_profile) << "\n"
+        << "triple = " << TomlQuote(TargetTriple()) << "\n"
+        << "module = " << TomlQuote(opts_.module) << "\n"
+        << "clang = " << TomlQuote(clang_ver) << "\n"
         << "key = "
-        << toml_quote(!cacheable ? std::string(64, '0')
+        << TomlQuote(!cacheable ? std::string(64, '0')
                                  : (opts_.request_key_override.empty()
-                                        ? compute_fallback_cache_key(inputs)
+                                        ? ComputeFallbackCacheKey(inputs)
                                         : opts_.request_key_override))
         << "\n"
-        << "options = " << toml_quote(opts_.options_digest) << "\n"
-        << "output = " << toml_quote(text_digest(cx_output)) << "\n";
+        << "options = " << TomlQuote(opts_.options_digest) << "\n"
+        << "output = " << TomlQuote(TextDigest(cx_output)) << "\n";
     for (const ManifestInput& in : inputs) {
       man << "\n[[input]]\nroot = " << in.root
-          << "\npath = " << toml_quote(in.path)
-          << "\ndigest = " << toml_quote(in.digest) << "\n";
+          << "\npath = " << TomlQuote(in.path)
+          << "\ndigest = " << TomlQuote(in.digest) << "\n";
     }
     for (const ManifestSkip& sk : skips_) {
-      man << "\n[[skipped]]\nkind = " << toml_quote(sk.kind)
-          << "\nname = " << toml_quote(sk.name)
-          << "\nreason = " << toml_quote(sk.reason) << "\n";
+      man << "\n[[skipped]]\nkind = " << TomlQuote(sk.kind)
+          << "\nname = " << TomlQuote(sk.name)
+          << "\nreason = " << TomlQuote(sk.reason) << "\n";
     }
     return {cx_output, man.str(), skips_};
   }
@@ -957,18 +957,18 @@ class FallbackTranslator {
   std::set<std::string> seen_fns_;
   bool uses_cstr_ = false;
 
-  std::string target_triple() const {
+  std::string TargetTriple() const {
     const TargetDescription* td = find_target(opts_.target_profile);
     return td ? std::string(td->llvm_triple)
               : std::string("x86_64-unknown-linux-gnu");
   }
 
-  std::vector<fs::path> probe_clang_system_roots(
+  std::vector<fs::path> ProbeClangSystemRoots(
       const std::string& clang_bin) const {
     std::vector<fs::path> res;
     std::vector<std::string> args{
         clang_bin, "--no-default-config", "-x", "c",
-        "-target", target_triple(),       "-E", "-Wp,-v",
+        "-target", TargetTriple(),       "-E", "-Wp,-v",
         "-"};
     std::string empty_in;
     try {
@@ -990,9 +990,9 @@ class FallbackTranslator {
           if (line.find("End of search list.") != std::string::npos) {
             break;
           }
-          const std::string trimmed = trim_copy(line);
+          const std::string trimmed = TrimCopy(line);
           if (!trimmed.empty()) {
-            const fs::path p = canonical_confined_path(fs::path(trimmed));
+            const fs::path p = CanonicalConfinedPath(fs::path(trimmed));
             if (!p.empty()) {
               res.push_back(p);
             }
@@ -1005,11 +1005,11 @@ class FallbackTranslator {
     return res;
   }
 
-  void record_manifest_input(
+  void RecordManifestInput(
       const fs::path& file_canon,
       std::set<std::pair<size_t, std::string>>& out) const {
     for (size_t i = 0; i < opts_.all_roots.size(); ++i) {
-      if (path_within_root(file_canon, opts_.all_roots[i])) {
+      if (PathWithinRoot(file_canon, opts_.all_roots[i])) {
         out.emplace(
             i,
             file_canon.lexically_relative(opts_.all_roots[i]).generic_string());
@@ -1018,7 +1018,7 @@ class FallbackTranslator {
     }
   }
 
-  std::string compute_fallback_cache_key(
+  std::string ComputeFallbackCacheKey(
       const std::vector<ManifestInput>& inputs) const {
     Hasher h;
     const auto f = [&](std::string_view v) {
@@ -1027,7 +1027,7 @@ class FallbackTranslator {
       h.Update(v);
     };
     f("agni-clang-fb-1");
-    f(std::to_string(generator_version));
+    f(std::to_string(kGeneratorVersion));
     f(opts_.target_profile);
     f(opts_.module);
     f(opts_.options_digest);
@@ -1040,7 +1040,7 @@ class FallbackTranslator {
     return h.GetHexDigest();
   }
 
-  void add_skip(std::string_view kind, std::string_view name,
+  void AddSkip(std::string_view kind, std::string_view name,
                 std::string_view reason) {
     skips_.push_back(
         {std::string(kind), std::string(name), std::string(reason)});
@@ -1048,7 +1048,7 @@ class FallbackTranslator {
                              ": " + std::string(reason));
   }
 
-  bool claim(const std::string& crux_id, std::string_view kind,
+  bool Claim(const std::string& crux_id, std::string_view kind,
              std::string_view c_name) {
     const std::string label =
         std::string(kind) + " `" + std::string(c_name) + "`";
@@ -1061,7 +1061,7 @@ class FallbackTranslator {
     return true;
   }
 
-  void update_loc_file(const crux::lsp::Json& node) {
+  void UpdateLocFile(const crux::lsp::Json& node) {
     const crux::lsp::Json* loc = node.Get("loc");
     if (!loc || !loc->IsObject()) {
       return;
@@ -1070,18 +1070,18 @@ class FallbackTranslator {
     const crux::lsp::Json* target_loc =
         (expansion && expansion->IsObject()) ? expansion : loc;
     if (const std::string* file = target_loc->StringAt("file")) {
-      cur_file_ = canonical_confined_path(fs::path(*file));
+      cur_file_ = CanonicalConfinedPath(fs::path(*file));
     }
   }
 
-  bool cur_is_bound() const {
+  bool CurIsBound() const {
     return !cur_file_.empty() &&
-           path_within_any_root(cur_file_, opts_.bound_roots);
+           PathWithinAnyRoot(cur_file_, opts_.bound_roots);
   }
 
-  std::string map_qual_type(std::string_view raw_qt, bool is_sig,
+  std::string MapQualType(std::string_view raw_qt, bool is_sig,
                             std::string& reason_out) const {
-    std::string qt = trim_copy(raw_qt);
+    std::string qt = TrimCopy(raw_qt);
     // Strip outer array param decay `[N]` if present cleanly.
     if (qt.find("va_list") != std::string::npos ||
         qt.find("__builtin_va_list") != std::string::npos) {
@@ -1167,17 +1167,17 @@ class FallbackTranslator {
     // *const *".
     if (qt.ends_with('*')) {
       std::string inner =
-          trim_copy(std::string_view(qt).substr(0, qt.size() - 1));
+          TrimCopy(std::string_view(qt).substr(0, qt.size() - 1));
       bool is_const = false;
       const bool has_inner_ptr = inner.find('*') != std::string::npos;
       if (!has_inner_ptr && inner.starts_with("const ")) {
         is_const = true;
-        inner = trim_copy(std::string_view(inner).substr(6));
+        inner = TrimCopy(std::string_view(inner).substr(6));
       } else if (inner.ends_with(" const")) {
         is_const = true;
-        inner = trim_copy(std::string_view(inner).substr(0, inner.size() - 6));
+        inner = TrimCopy(std::string_view(inner).substr(0, inner.size() - 6));
       }
-      const std::string pointee = map_qual_type(inner, false, reason_out);
+      const std::string pointee = MapQualType(inner, false, reason_out);
       if (pointee.empty()) {
         return {};
       }
@@ -1195,13 +1195,13 @@ class FallbackTranslator {
     if (is_sig && qt.ends_with(']')) {
       const size_t lb = qt.find('[');
       if (lb != std::string::npos) {
-        std::string elem = trim_copy(std::string_view(qt).substr(0, lb));
+        std::string elem = TrimCopy(std::string_view(qt).substr(0, lb));
         bool is_const = false;
         if (elem.find('*') == std::string::npos && elem.starts_with("const ")) {
           is_const = true;
-          elem = trim_copy(std::string_view(elem).substr(6));
+          elem = TrimCopy(std::string_view(elem).substr(6));
         }
-        const std::string mapped_elem = map_qual_type(elem, false, reason_out);
+        const std::string mapped_elem = MapQualType(elem, false, reason_out);
         if (!mapped_elem.empty()) {
           return is_const ? ("(const " + mapped_elem + "*)?")
                           : (mapped_elem + "*?");
@@ -1217,10 +1217,10 @@ class FallbackTranslator {
           lb != std::string::npos ? qt.find(']', lb + 1) : std::string::npos;
       if (lb != std::string::npos && rb != std::string::npos) {
         const std::string_view dim =
-            trim_view(std::string_view(qt).substr(lb + 1, rb - lb - 1));
+            TrimView(std::string_view(qt).substr(lb + 1, rb - lb - 1));
         const std::string elem_qt = qt.substr(0, lb) + qt.substr(rb + 1);
         const std::string mapped_elem =
-            map_qual_type(elem_qt, false, reason_out);
+            MapQualType(elem_qt, false, reason_out);
         if (!mapped_elem.empty() && !dim.empty()) {
           return mapped_elem.ends_with('?')
                      ? ("(" + mapped_elem + ")[" + std::string(dim) + "]")
@@ -1230,17 +1230,17 @@ class FallbackTranslator {
     }
 
     if (qt.starts_with("const ")) {
-      qt = trim_copy(std::string_view(qt).substr(6));
+      qt = TrimCopy(std::string_view(qt).substr(6));
     }
     if (qt.starts_with("struct ")) {
-      qt = trim_copy(std::string_view(qt).substr(7));
+      qt = TrimCopy(std::string_view(qt).substr(7));
     } else if (qt.starts_with("union ")) {
-      qt = trim_copy(std::string_view(qt).substr(6));
+      qt = TrimCopy(std::string_view(qt).substr(6));
     } else if (qt.starts_with("enum ")) {
-      qt = trim_copy(std::string_view(qt).substr(5));
+      qt = TrimCopy(std::string_view(qt).substr(5));
     }
-    if (fb_ascii_c_id(qt)) {
-      std::string cname = fb_crux_name(qt);
+    if (FbAsciiCId(qt)) {
+      std::string cname = FbCruxName(qt);
       if (is_sig && typedefs_.contains(cname)) {
         return typedefs_.at(cname);
       }
@@ -1250,7 +1250,7 @@ class FallbackTranslator {
     return {};
   }
 
-  std::string fn_proto_from_node(const crux::lsp::Json& proto,
+  std::string FnProtoFromNode(const crux::lsp::Json& proto,
                                  std::string& reason_out) const {
     const crux::lsp::Json* inner = proto.Get("inner");
     if (!inner || !inner->IsArray() || inner->Items().empty()) {
@@ -1266,7 +1266,7 @@ class FallbackTranslator {
       reason_out = "function prototype missing return qualType";
       return {};
     }
-    const std::string ret_mapped = map_qual_type(*ret_qt, true, reason_out);
+    const std::string ret_mapped = MapQualType(*ret_qt, true, reason_out);
     if (ret_mapped.empty()) {
       return {};
     }
@@ -1281,7 +1281,7 @@ class FallbackTranslator {
         reason_out = "function prototype parameter missing type";
         return {};
       }
-      const std::string pm = map_qual_type(*pqt, true, reason_out);
+      const std::string pm = MapQualType(*pqt, true, reason_out);
       if (pm.empty()) {
         return {};
       }
@@ -1294,16 +1294,16 @@ class FallbackTranslator {
     return out;
   }
 
-  void collect_ast(const crux::lsp::Json& nodes) {
+  void CollectAst(const crux::lsp::Json& nodes) {
     for (const crux::lsp::Json& node : nodes.Items()) {
       if (!node.IsObject()) {
         continue;
       }
-      update_loc_file(node);
+      UpdateLocFile(node);
       if (node.Get("isImplicit") && node.Get("isImplicit")->AsBoolean()) {
         continue;
       }
-      if (!cur_is_bound()) {
+      if (!CurIsBound()) {
         continue;
       }
       const std::string* kind = node.StringAt("kind");
@@ -1311,18 +1311,18 @@ class FallbackTranslator {
         continue;
       }
       if (*kind == "RecordDecl") {
-        handle_record(node);
+        HandleRecord(node);
       } else if (*kind == "EnumDecl") {
-        handle_enum(node);
+        HandleEnum(node);
       } else if (*kind == "TypedefDecl") {
-        handle_typedef(node);
+        HandleTypedef(node);
       } else if (*kind == "FunctionDecl") {
-        handle_function(node);
+        HandleFunction(node);
       }
     }
   }
 
-  void handle_record(const crux::lsp::Json& node,
+  void HandleRecord(const crux::lsp::Json& node,
                      std::string_view typedef_alias = {}) {
     const std::string* name_ptr = node.StringAt("name");
     const std::string name = (!typedef_alias.empty())
@@ -1346,7 +1346,7 @@ class FallbackTranslator {
       }
       return;
     }
-    const std::string cname = fb_crux_name(name);
+    const std::string cname = FbCruxName(name);
     if (!complete_records_.insert(name).second) {
       return;
     }
@@ -1364,7 +1364,7 @@ class FallbackTranslator {
           continue;
         }
         if (*mkind == "PackedAttr") {
-          add_skip(tag_kw, name,
+          AddSkip(tag_kw, name,
                    "packed record unsupported in clang AST fallback");
           return;
         }
@@ -1372,7 +1372,7 @@ class FallbackTranslator {
           continue;
         }
         if (member.Get("isBitfield") && member.Get("isBitfield")->AsBoolean()) {
-          add_skip(tag_kw, name,
+          AddSkip(tag_kw, name,
                    "bit-field records unsupported in clang AST fallback");
           return;
         }
@@ -1380,32 +1380,32 @@ class FallbackTranslator {
         const crux::lsp::Json* fty = member.Get("type");
         const std::string* fqt = fty ? fty->StringAt("qualType") : nullptr;
         if (!fname || fname->empty() || !fqt) {
-          add_skip(tag_kw, name, "anonymous or untyped record member");
+          AddSkip(tag_kw, name, "anonymous or untyped record member");
           return;
         }
         std::string reason;
-        const std::string mapped = map_qual_type(*fqt, false, reason);
+        const std::string mapped = MapQualType(*fqt, false, reason);
         if (mapped.empty()) {
-          add_skip(tag_kw, name, reason);
+          AddSkip(tag_kw, name, reason);
           return;
         }
-        os << "    pub " << fb_crux_name(*fname) << ": " << mapped << ";\n";
+        os << "    pub " << FbCruxName(*fname) << ": " << mapped << ";\n";
       }
     }
     os << "}\n";
-    if (claim(cname, tag_kw, name)) {
+    if (Claim(cname, tag_kw, name)) {
       items_.push_back(os.str());
     }
   }
 
-  void handle_enum(const crux::lsp::Json& node) {
+  void HandleEnum(const crux::lsp::Json& node) {
     const std::string* name_ptr = node.StringAt("name");
     const std::string raw_name = name_ptr ? *name_ptr : "";
     std::string underlying = windows_ ? "c_int" : "c_uint";
     if (const crux::lsp::Json* fut = node.Get("fixedUnderlyingType")) {
       if (const std::string* fqt = fut->StringAt("qualType")) {
         std::string r;
-        const std::string mapped = map_qual_type(*fqt, false, r);
+        const std::string mapped = MapQualType(*fqt, false, r);
         if (!mapped.empty()) {
           underlying = mapped;
         }
@@ -1449,8 +1449,8 @@ class FallbackTranslator {
     }
     if (raw_name.empty()) {
       for (const auto& [ename, val] : entries) {
-        const std::string cname = fb_crux_name(ename);
-        if (claim(cname, "constant", ename)) {
+        const std::string cname = FbCruxName(ename);
+        if (Claim(cname, "constant", ename)) {
           enum_const_values_[cname] = val;
           std::string decl = "pub const ";
           decl += cname;
@@ -1464,20 +1464,20 @@ class FallbackTranslator {
       }
       return;
     }
-    const std::string cname = fb_crux_name(raw_name);
-    if (!claim(cname, "enum", raw_name)) {
+    const std::string cname = FbCruxName(raw_name);
+    if (!Claim(cname, "enum", raw_name)) {
       return;
     }
     std::ostringstream os;
     os << "pub c enum " << cname << ": " << underlying << " {\n";
     for (const auto& [ename, val] : entries) {
-      os << "    " << fb_crux_name(ename) << " = " << val << ",\n";
+      os << "    " << FbCruxName(ename) << " = " << val << ",\n";
     }
     os << "}\n";
     items_.push_back(os.str());
   }
 
-  void handle_typedef(const crux::lsp::Json& node) {
+  void HandleTypedef(const crux::lsp::Json& node) {
     const std::string* name_ptr = node.StringAt("name");
     const crux::lsp::Json* ty = node.Get("type");
     const std::string* qt = ty ? ty->StringAt("qualType") : nullptr;
@@ -1485,7 +1485,7 @@ class FallbackTranslator {
       return;
     }
     const std::string raw_name = *name_ptr;
-    const std::string cname = fb_crux_name(raw_name);
+    const std::string cname = FbCruxName(raw_name);
     // Check PointerType -> ParenType -> FunctionProtoType inside `inner` for fn
     // pointers.
     if (const crux::lsp::Json* inner = node.Get("inner");
@@ -1502,12 +1502,12 @@ class FallbackTranslator {
                 *ppi->Items()[0].StringAt("kind") == "FunctionProtoType") {
               std::string reason;
               const std::string fn_sig =
-                  fn_proto_from_node(ppi->Items()[0], reason);
+                  FnProtoFromNode(ppi->Items()[0], reason);
               if (fn_sig.empty()) {
-                add_skip("typedef", raw_name, reason);
+                AddSkip("typedef", raw_name, reason);
                 return;
               }
-              if (claim(cname, "typedef", raw_name)) {
+              if (Claim(cname, "typedef", raw_name)) {
                 typedefs_[cname] = cname + "?";
                 items_.push_back("pub type " + cname + " = " + fn_sig + ";\n");
               }
@@ -1528,7 +1528,7 @@ class FallbackTranslator {
           if (const std::string* did = decl->StringAt("id")) {
             if (const auto anon_it = anon_records_.find(*did);
                 anon_it != anon_records_.end()) {
-              handle_record(anon_it->second, raw_name);
+              HandleRecord(anon_it->second, raw_name);
               anon_records_.erase(anon_it);
               return;
             }
@@ -1549,22 +1549,22 @@ class FallbackTranslator {
     }
     if (stripped == raw_name) {
       if (!names_.contains(cname)) {
-        add_skip("typedef", raw_name, "unbound or anonymous tag typedef");
+        AddSkip("typedef", raw_name, "unbound or anonymous tag typedef");
       }
       return;
     }
     std::string reason;
-    const std::string mapped = map_qual_type(*qt, false, reason);
+    const std::string mapped = MapQualType(*qt, false, reason);
     if (mapped.empty()) {
-      add_skip("typedef", raw_name, reason);
+      AddSkip("typedef", raw_name, reason);
       return;
     }
-    if (claim(cname, "typedef", raw_name)) {
+    if (Claim(cname, "typedef", raw_name)) {
       items_.push_back("pub type " + cname + " = " + mapped + ";\n");
     }
   }
 
-  void handle_function(const crux::lsp::Json& node) {
+  void HandleFunction(const crux::lsp::Json& node) {
     const std::string* name_ptr = node.StringAt("name");
     if (!name_ptr || name_ptr->empty()) {
       return;
@@ -1572,15 +1572,15 @@ class FallbackTranslator {
     const std::string raw_name = *name_ptr;
     if (const std::string* sc = node.StringAt("storageClass");
         sc && *sc == "static") {
-      add_skip("function", raw_name, "no external linkage (static / inline)");
+      AddSkip("function", raw_name, "no external linkage (static / inline)");
       return;
     }
     if (node.Get("inline") && node.Get("inline")->AsBoolean()) {
-      add_skip("function", raw_name, "no external linkage (static / inline)");
+      AddSkip("function", raw_name, "no external linkage (static / inline)");
       return;
     }
     if (node.Get("variadic") && node.Get("variadic")->AsBoolean()) {
-      add_skip("function", raw_name,
+      AddSkip("function", raw_name,
                "variadic functions are not supported by bind-c");
       return;
     }
@@ -1590,7 +1590,7 @@ class FallbackTranslator {
     const crux::lsp::Json* ty = node.Get("type");
     const std::string* qt = ty ? ty->StringAt("qualType") : nullptr;
     if (!qt) {
-      add_skip("function", raw_name, "missing function type spelling");
+      AddSkip("function", raw_name, "missing function type spelling");
       return;
     }
     // Extract return type spelling cleanly before top-level argument `(`;
@@ -1598,20 +1598,20 @@ class FallbackTranslator {
     // the return position.
     const size_t open_p = qt->find('(');
     if (open_p == std::string::npos) {
-      add_skip("function", raw_name, "malformed function type spelling");
+      AddSkip("function", raw_name, "malformed function type spelling");
       return;
     }
     if (open_p + 1 < qt->size() && (*qt)[open_p + 1] == '*') {
-      add_skip(
+      AddSkip(
           "function", raw_name,
           "function-pointer return type unsupported in clang AST fallback");
       return;
     }
     std::string reason;
     const std::string ret_mapped =
-        map_qual_type(std::string_view(*qt).substr(0, open_p), true, reason);
+        MapQualType(std::string_view(*qt).substr(0, open_p), true, reason);
     if (ret_mapped.empty()) {
-      add_skip("function", raw_name, reason);
+      AddSkip("function", raw_name, reason);
       return;
     }
     std::vector<std::pair<std::string, std::string>> params;
@@ -1627,16 +1627,16 @@ class FallbackTranslator {
         const crux::lsp::Json* pty = child.Get("type");
         const std::string* pqt = pty ? pty->StringAt("qualType") : nullptr;
         if (!pqt) {
-          add_skip("function", raw_name, "parameter missing type");
+          AddSkip("function", raw_name, "parameter missing type");
           return;
         }
-        const std::string pm = map_qual_type(*pqt, true, reason);
+        const std::string pm = MapQualType(*pqt, true, reason);
         if (pm.empty()) {
-          add_skip("function", raw_name, reason);
+          AddSkip("function", raw_name, reason);
           return;
         }
         const std::string arg_name = (pname && !pname->empty())
-                                         ? fb_crux_name(*pname)
+                                         ? FbCruxName(*pname)
                                          : ("arg" + std::to_string(arg_idx));
         params.emplace_back(arg_name, pm);
         ++arg_idx;
@@ -1648,13 +1648,13 @@ class FallbackTranslator {
         crux_fn.size() > opts_.strip_prefix.size()) {
       crux_fn = crux_fn.substr(opts_.strip_prefix.size());
     }
-    crux_fn = fb_crux_name(crux_fn);
-    if (!claim(crux_fn, "function", raw_name)) {
+    crux_fn = FbCruxName(crux_fn);
+    if (!Claim(crux_fn, "function", raw_name)) {
       return;
     }
     std::ostringstream os;
     if (crux_fn != raw_name) {
-      os << "@link::name(" << toml_quote(raw_name) << ")\n";
+      os << "@link::name(" << TomlQuote(raw_name) << ")\n";
     }
     os << "pub extern C fn " << crux_fn << "(";
     for (size_t i = 0; i < params.size(); ++i) {
@@ -1671,7 +1671,7 @@ class FallbackTranslator {
     items_.push_back(os.str());
   }
 
-  void collect_macros(const std::string& dm_output,
+  void CollectMacros(const std::string& dm_output,
                       const std::vector<fs::path>& user_headers) {
     std::set<std::string> user_macro_names;
     std::set<std::string> visited;
@@ -1679,24 +1679,24 @@ class FallbackTranslator {
       if (!visited.insert(hdr.generic_string()).second) {
         continue;
       }
-      const BoundedRead br = ReadBounded(hdr, header_max_bytes);
+      const BoundedRead br = ReadBounded(hdr, kHeaderMaxBytes);
       if (br.status != BoundedRead::kOk) {
         continue;
       }
       std::istringstream iss(br.text);
       std::string hdr_line;
       while (std::getline(iss, hdr_line)) {
-        const std::string tr = trim_copy(hdr_line);
+        const std::string tr = TrimCopy(hdr_line);
         if (!tr.starts_with('#')) {
           continue;
         }
-        std::string_view rest = trim_view(std::string_view(tr).substr(1));
+        std::string_view rest = TrimView(std::string_view(tr).substr(1));
         if (!rest.starts_with("define")) {
           continue;
         }
         rest = rest.substr(6);
         if (!rest.empty() && (rest[0] == ' ' || rest[0] == '\t')) {
-          rest = trim_view(rest);
+          rest = TrimView(rest);
           size_t nend = 0;
           while (nend < rest.size() &&
                  (std::isalnum(static_cast<unsigned char>(rest[nend])) ||
@@ -1734,27 +1734,27 @@ class FallbackTranslator {
         continue;
       }
       if (nend < rest.size() && rest[nend] == '(') {
-        add_skip("macro", name, "function-like macros are not bound");
+        AddSkip("macro", name, "function-like macros are not bound");
         continue;
       }
-      const std::string body = trim_copy(rest.substr(nend));
+      const std::string body = TrimCopy(rest.substr(nend));
       if (body.empty()) {
         continue;  // empty guard macro
       }
-      if (!fb_ascii_c_id(name)) {
-        add_skip("macro", name, "name is not an ASCII C identifier");
+      if (!FbAsciiCId(name)) {
+        AddSkip("macro", name, "name is not an ASCII C identifier");
         continue;
       }
       if (opts_.string_macros) {
         std::string_view str_body = body;
         if (str_body.size() >= 2 && str_body.front() == '(' &&
             str_body.back() == ')') {
-          str_body = trim_view(str_body.substr(1, str_body.size() - 2));
+          str_body = TrimView(str_body.substr(1, str_body.size() - 2));
         }
-        if (const auto decoded = decode_c_string_token_sequence(str_body)) {
-          if (const auto encoded = encode_c_literal_body(*decoded)) {
-            const std::string cname = fb_crux_name(name);
-            if (claim(cname, "macro", name)) {
+        if (const auto decoded = DecodeCStringTokenSequence(str_body)) {
+          if (const auto encoded = EncodeCLiteralBody(*decoded)) {
+            const std::string cname = FbCruxName(name);
+            if (Claim(cname, "macro", name)) {
               uses_cstr_ = true;
               constants_.push_back("pub const " + cname + ": CStr = c\"" +
                                    *encoded + "\";\n");
@@ -1763,11 +1763,11 @@ class FallbackTranslator {
           }
         }
       }
-      if (const auto val = MacroConstEval::evaluate(body)) {
-        const std::string cname = fb_crux_name(name);
+      if (const auto val = MacroConstEval::Evaluate(body)) {
+        const std::string cname = FbCruxName(name);
         if (val->is_float) {
           if (!std::isfinite(val->f)) {
-            add_skip("macro", name, "E0606 non-finite floating constant");
+            AddSkip("macro", name, "E0606 non-finite floating constant");
             continue;
           }
           char buf[64];
@@ -1777,7 +1777,7 @@ class FallbackTranslator {
             const size_t exp = fl.find('e');
             fl.insert(exp == std::string::npos ? fl.size() : exp, ".0");
           }
-          if (claim(cname, "macro", name)) {
+          if (Claim(cname, "macro", name)) {
             std::string decl = "pub const ";
             decl += cname;
             decl += ": f64 = ";
@@ -1807,7 +1807,7 @@ class FallbackTranslator {
               taken != enum_const_values_.end() && taken->second == lit) {
             continue;
           }
-          if (claim(cname, "macro", name)) {
+          if (Claim(cname, "macro", name)) {
             std::string decl = "pub const ";
             decl += cname;
             decl += ": ";
@@ -1819,12 +1819,12 @@ class FallbackTranslator {
           }
         }
       } else {
-        add_skip("macro", name, "E0606 not an integer or floating constant");
+        AddSkip("macro", name, "E0606 not an integer or floating constant");
       }
     }
   }
 
-  std::string render_cx() const {
+  std::string RenderCx() const {
     std::ostringstream out;
     out << "// Generated by " << tool_name << " bind-c";
     out << ". Do not edit.\nmodule " << opts_.module << ";\n";

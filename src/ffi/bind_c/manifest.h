@@ -15,7 +15,7 @@
 #include <vector>
 
 namespace crux::bind_c {
-constexpr long long manifest_schema_version = 1;
+constexpr long long kManifestSchemaVersion = 1;
 // Bumped whenever the generated text or manifest for the same input can change.
 // 3: H9.3a SAL contracts; 4: RF1.m u64 constants / `const (T*)*`, RF1.e
 // anonymous members; 5: RF2.b2 clang / gcc vector types -> Simd aliases; 6:
@@ -24,16 +24,16 @@ constexpr long long manifest_schema_version = 1;
 // bases only (`--com-implement X:Base`, D-C399), argN fallback spelling; 9:
 // NC.1 `--strip-prefix` emits `@link::name` for prefixed vendored C symbols 10:
 // variadic skip reasons and COM documentation use public terminology.
-constexpr long long generator_version = 10;
-constexpr size_t manifest_max_bytes = size_t{16} * 1024 * 1024;
+constexpr long long kGeneratorVersion = 10;
+constexpr size_t kManifestMaxBytes = size_t{16} * 1024 * 1024;
 // Per array ([[input]], [[skipped]]); far above any real SDK closure / skip
 // list.
-constexpr size_t manifest_max_entries = size_t{1} << 20;
-constexpr size_t manifest_max_string = 4096;
-constexpr long long manifest_max_root = 65535;
+constexpr size_t kManifestMaxEntries = size_t{1} << 20;
+constexpr size_t kManifestMaxString = 4096;
+constexpr long long kManifestMaxRoot = 65535;
 // Bound on one header read for the cache / lock digests (the parse itself is
 // clang's).
-constexpr size_t header_max_bytes = size_t{256} * 1024 * 1024;
+constexpr size_t kHeaderMaxBytes = size_t{256} * 1024 * 1024;
 
 // One header the parse opened: `path` relative to include root `root` (0 = the
 // header's directory, then each --include in order, then the sysroot), `digest`
@@ -64,23 +64,23 @@ struct Manifest {
 };
 
 // `dir/stem.bind-c.toml` for output `dir/stem.agni`.
-std::filesystem::path manifest_path(const std::filesystem::path& out);
+std::filesystem::path ManifestPath(const std::filesystem::path& out);
 // nullopt with `error` naming the first problem (never echoes file bytes).
-std::optional<Manifest> read_manifest(const std::filesystem::path& path,
+std::optional<Manifest> ReadManifest(const std::filesystem::path& path,
                                       std::string& error);
-std::optional<Manifest> parse_manifest(std::string_view text,
+std::optional<Manifest> ParseManifest(std::string_view text,
                                        std::string& error);
 // TOML basic string literal (quotes, backslash and control escapes).
-std::string toml_quote(std::string_view text);
+std::string TomlQuote(std::string_view text);
 // 64 lower-case hex digits (a BLAKE3 digest).
-bool hex_digest(std::string_view text);
+bool HexDigest(std::string_view text);
 // BLAKE3 hex of `bytes` with every CRLF read as LF: a header or vendored output
 // checks out as CRLF on Windows (core.autocrlf) and LF on Linux; a lock row /
 // cache digest must not tell them apart.
-std::string text_digest(std::string_view bytes);
+std::string TextDigest(std::string_view bytes);
 // Non-empty printable ASCII path of `/`-separated components, none empty, `.`
 // or `..`; no leading `/`, no backslash, no drive colon.
-bool safe_relative_path(std::string_view path);
+bool SafeRelativePath(std::string_view path);
 }  // namespace crux::bind_c
 
 #endif  // AGNI_SRC_FFI_BIND_C_MANIFEST_H_

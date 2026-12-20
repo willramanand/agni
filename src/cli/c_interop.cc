@@ -94,7 +94,7 @@ std::vector<fs::path> DiscoverVendorStageIncludes(const fs::path& pkg_root,
     if (p.empty() || fs::is_symlink(p, ec) || !fs::is_directory(p, ec)) {
       return;
     }
-    const fs::path canon = crux::bind_c::canonical_confined_path(p);
+    const fs::path canon = crux::bind_c::CanonicalConfinedPath(p);
     if (!canon.empty() && std::find(stage_roots.begin(), stage_roots.end(),
                                     canon) == stage_roots.end()) {
       stage_roots.push_back(canon);
@@ -121,9 +121,9 @@ std::vector<fs::path> DiscoverVendorStageIncludes(const fs::path& pkg_root,
       if (fs::is_symlink(inc, ec) || !fs::is_directory(inc, ec)) {
         continue;
       }
-      const fs::path canon_inc = crux::bind_c::canonical_confined_path(inc);
+      const fs::path canon_inc = crux::bind_c::CanonicalConfinedPath(inc);
       if (!canon_inc.empty() &&
-          crux::bind_c::path_within_root(canon_inc, stage)) {
+          crux::bind_c::PathWithinRoot(canon_inc, stage)) {
         lib_dirs.push_back(canon_inc);
       }
     }
@@ -140,9 +140,9 @@ std::vector<fs::path> DiscoverVendorStageIncludes(const fs::path& pkg_root,
 std::vector<fs::path> CollectPkgCSourceIncludeDirs(const cp::Package& pkg) {
   std::vector<fs::path> out;
   std::error_code ec;
-  const fs::path canon_pkg = crux::bind_c::canonical_confined_path(pkg.root);
+  const fs::path canon_pkg = crux::bind_c::CanonicalConfinedPath(pkg.root);
   auto push_unique = [&](const fs::path& dir) {
-    const fs::path canon = crux::bind_c::canonical_confined_path(dir);
+    const fs::path canon = crux::bind_c::CanonicalConfinedPath(dir);
     if (!canon.empty() && fs::is_directory(canon, ec) &&
         std::find(out.begin(), out.end(), canon) == out.end()) {
       out.push_back(canon);
@@ -154,23 +154,23 @@ std::vector<fs::path> CollectPkgCSourceIncludeDirs(const cp::Package& pkg) {
       crux::RequireNoLinks(pkg.root, cs.path, "c-source path");
     }
     const fs::path base = cs.path.empty() ? pkg.root : (pkg.root / cs.path);
-    const fs::path canon_base = crux::bind_c::canonical_confined_path(base);
-    if (!crux::bind_c::path_within_root(canon_base, canon_pkg)) {
+    const fs::path canon_base = crux::bind_c::CanonicalConfinedPath(base);
+    if (!crux::bind_c::PathWithinRoot(canon_base, canon_pkg)) {
       continue;
     }
     for (const auto& inc : cs.includes) {
       crux::RequireNoLinks(canon_base, inc, "c-source include");
       const fs::path cand =
-          crux::bind_c::canonical_confined_path(canon_base / inc);
-      if (crux::bind_c::path_within_root(cand, canon_base)) {
+          crux::bind_c::CanonicalConfinedPath(canon_base / inc);
+      if (crux::bind_c::PathWithinRoot(cand, canon_base)) {
         push_unique(cand);
       }
     }
     for (const auto& hdr : cs.headers) {
       crux::RequireNoLinks(canon_base, hdr, "c-source header");
       const fs::path cand =
-          crux::bind_c::canonical_confined_path(canon_base / hdr);
-      if (crux::bind_c::path_within_root(cand, canon_base) &&
+          crux::bind_c::CanonicalConfinedPath(canon_base / hdr);
+      if (crux::bind_c::PathWithinRoot(cand, canon_base) &&
           fs::is_regular_file(cand, ec)) {
         push_unique(cand.parent_path());
       }
@@ -269,7 +269,7 @@ cp::CImportLock CInteropLockRow(const std::string& lock_name,
     append(recorded, spelled, input.digest);
   }
   const auto bytes =
-      crux::ReadBounded(cx_path, crux::bind_c::manifest_max_bytes);
+      crux::ReadBounded(cx_path, crux::bind_c::kManifestMaxBytes);
   if (bytes.status != crux::BoundedRead::kOk) {
     throw cp::Error("PKG0001",
                     "[c-interop] cached module unreadable or too large: " +
@@ -279,7 +279,7 @@ cp::CImportLock CInteropLockRow(const std::string& lock_name,
       lock_name,
       target.name,
       crux::HashHex(recorded),
-      crux::bind_c::text_digest(bytes.text),
+      crux::bind_c::TextDigest(bytes.text),
       manifest.generator,
       "",
   };
@@ -461,7 +461,7 @@ void PackageBindings::Bind(
 
   auto args = Arguments(job, synth, pkg_cs_include_dirs);
   std::string req_err;
-  const auto req = crux::bind_c::resolve_c_import_request(args, req_err);
+  const auto req = crux::bind_c::ResolveCImportRequest(args, req_err);
   if (!req) {
     throw cp::Error("PKG0001", "package " + pkg.name + " [c-interop] '" +
                                    job.header_spec + "': " + req_err);
@@ -478,10 +478,10 @@ void PackageBindings::Bind(
   std::optional<crux::bind_c::CImportCacheHit> hit;
   if (vendored_root) {
     const auto vend_cx = cp::CImportVendored(root, synth);
-    const auto vend_man = crux::bind_c::manifest_path(vend_cx);
+    const auto vend_man = crux::bind_c::ManifestPath(vend_cx);
     std::string mwhy;
-    const auto man = crux::bind_c::read_manifest(vend_man, mwhy);
-    const auto cxb = crux::ReadBounded(vend_cx, crux::bind_c::header_max_bytes);
+    const auto man = crux::bind_c::ReadManifest(vend_man, mwhy);
+    const auto cxb = crux::ReadBounded(vend_cx, crux::bind_c::kHeaderMaxBytes);
     if (!man || cxb.status != crux::BoundedRead::kOk) {
       throw cp::Error("PKG0002", "vendored [c-interop] module '" + job.module +
                                      "' is missing or unreadable");
@@ -502,7 +502,7 @@ void PackageBindings::Bind(
   }
 
   if (request.locked && !request.allow_generate) {
-    hit = crux::bind_c::probe_c_import_cache(req->paths, req->key_input,
+    hit = crux::bind_c::ProbeCImportCache(req->paths, req->key_input,
                                              req->target_profile, req->module,
                                              req->roots);
     if (!hit) {
@@ -519,7 +519,7 @@ void PackageBindings::Bind(
       throw cp::Error("PKG0001", "package " + pkg.name + " [c-interop] '" +
                                      job.header_spec + "' bind-c failed");
     }
-    hit = crux::bind_c::probe_c_import_cache(req->paths, req->key_input,
+    hit = crux::bind_c::ProbeCImportCache(req->paths, req->key_input,
                                              req->target_profile, req->module,
                                              req->roots);
     if (!hit) {
@@ -565,10 +565,10 @@ void PackageBindings::Bind(
     const auto vend_cx = cp::CImportVendored(root, synth);
     crux::cli::WriteGeneratedFileIfChanged(vend_cx, hit->cx_text);
     const auto man_bytes = crux::ReadBounded(hit->paths.manifest_path,
-                                             crux::bind_c::manifest_max_bytes);
+                                             crux::bind_c::kManifestMaxBytes);
     if (man_bytes.status == crux::BoundedRead::kOk) {
       crux::cli::WriteGeneratedFileIfChanged(
-          crux::bind_c::manifest_path(vend_cx), man_bytes.text);
+          crux::bind_c::ManifestPath(vend_cx), man_bytes.text);
     }
   }
 
@@ -590,14 +590,14 @@ BindingPaths PackageBindings::ResolvePaths(
   // overlays and entire environment roots must stay outside this list.
   const auto resolve = [&](const std::string& raw, bool confine) {
     std::string reason;
-    auto resolved = crux::bind_c::resolve_interop_path(pkg.root, raw, is_root,
+    auto resolved = crux::bind_c::ResolveInteropPath(pkg.root, raw, is_root,
                                                        reason, nullptr);
     if (!resolved) {
       throw cp::Error("PKG0001",
                       "package " + pkg.name + " [c-interop]: " + reason);
     }
     if (confine) {
-      const fs::path canon = crux::bind_c::canonical_confined_path(*resolved);
+      const fs::path canon = crux::bind_c::CanonicalConfinedPath(*resolved);
       if (!canon.empty() &&
           std::find(paths.confined.begin(), paths.confined.end(), canon) ==
               paths.confined.end()) {
@@ -625,7 +625,7 @@ void PackageBindings::ResolveLinks(
     const cp::CInteropConfig& cfg,
     const std::vector<fs::path>& resolved_lib_dirs) const {
   auto push_link_lib = [&](const std::string& lib) {
-    if (!crux::bind_c::valid_link_lib_name(lib)) {
+    if (!crux::bind_c::ValidLinkLibName(lib)) {
       throw cp::Error("PKG0001", "[c-interop] invalid library name");
     }
     if (std::find(out.link_libraries.begin(), out.link_libraries.end(), lib) ==
@@ -651,7 +651,7 @@ void PackageBindings::ResolveLinks(
   std::vector<fs::path> eff_lib_dirs = resolved_lib_dirs;
   if (!cfg.pkg_config.empty()) {
     std::string perr;
-    const auto pkg_cfg = crux::bind_c::resolve_pkg_config(
+    const auto pkg_cfg = crux::bind_c::ResolvePkgConfig(
         cfg.pkg_config, is_root, "", 30000, perr);
     if (!pkg_cfg) {
       throw cp::Error("PKG0001",
@@ -675,7 +675,7 @@ void PackageBindings::ResolveLinks(
     std::optional<fs::path> static_arch;
     std::error_code ec;
     for (const auto& ldir : eff_lib_dirs) {
-      const fs::path canon_ldir = crux::bind_c::canonical_confined_path(ldir);
+      const fs::path canon_ldir = crux::bind_c::CanonicalConfinedPath(ldir);
       const fs::path cand =
           ldir / (windows ? (lib_name + ".lib") : ("lib" + lib_name + ".a"));
       if (fs::is_symlink(cand, ec)) {
@@ -684,8 +684,8 @@ void PackageBindings::ResolveLinks(
                             " [c-interop] symlinked library disallowed");
       }
       if (fs::is_regular_file(cand, ec)) {
-        const fs::path canon_cand = crux::bind_c::canonical_confined_path(cand);
-        if (!crux::bind_c::path_within_root(canon_cand, canon_ldir)) {
+        const fs::path canon_cand = crux::bind_c::CanonicalConfinedPath(cand);
+        if (!crux::bind_c::PathWithinRoot(canon_cand, canon_ldir)) {
           throw cp::Error("PKG0001",
                           "package " + pkg.name +
                               " [c-interop] library escapes library_dirs");
@@ -771,7 +771,7 @@ void PackageBindings::Prepare(
     job.alias = alias;
     job.module = module_path;
     job.header_spec = header_spec;
-    job.caller_dir = crux::bind_c::canonical_confined_path(caller_dir);
+    job.caller_dir = crux::bind_c::CanonicalConfinedPath(caller_dir);
     job.cfg = cfg;
     auto paths = ResolvePaths(cfg);
     job.inc_confine = std::move(paths.confined);
@@ -799,7 +799,7 @@ void PackageBindings::Prepare(
     {
       std::string herr;
       if (const auto spec =
-              crux::bind_c::validate_header_spec(header_spec, herr)) {
+              crux::bind_c::ValidateHeaderSpec(header_spec, herr)) {
         std::vector<fs::path> search_roots;
         if (spec->is_angled_system) {
           search_roots.insert(search_roots.end(), job.sys_dirs.begin(),
@@ -813,10 +813,10 @@ void PackageBindings::Prepare(
         }
         std::error_code rec;
         for (const auto& sr : search_roots) {
-          const fs::path csr = crux::bind_c::canonical_confined_path(sr);
-          const fs::path cand = crux::bind_c::canonical_confined_path(
+          const fs::path csr = crux::bind_c::CanonicalConfinedPath(sr);
+          const fs::path cand = crux::bind_c::CanonicalConfinedPath(
               csr / fs::path(spec->inner_path));
-          if (crux::bind_c::path_within_root(cand, csr) &&
+          if (crux::bind_c::PathWithinRoot(cand, csr) &&
               fs::is_regular_file(cand, rec)) {
             job.resolved_header = cand;
             break;

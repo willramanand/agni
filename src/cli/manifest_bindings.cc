@@ -100,7 +100,7 @@ cp::CImportLock CImportLockRow(const cp::Package& package,
   const bool vendored = source == LockRowSource::kVendored;
   std::string why;
   const auto manifest =
-      crux::bind_c::read_manifest(crux::bind_c::manifest_path(output), why);
+      crux::bind_c::ReadManifest(crux::bind_c::ManifestPath(output), why);
   if (!manifest) {
     throw cp::Error("PKG0001", "[c-import." + name +
                                    "] bind-c manifest is unusable: " + why);
@@ -151,11 +151,11 @@ cp::CImportLock CImportLockRow(const cp::Package& package,
     }
     const auto bytes =
         crux::ReadBounded(file, static_cast<size_t>(std::min<uint64_t>(
-                                    crux::bind_c::header_max_bytes, budget)));
+                                    crux::bind_c::kHeaderMaxBytes, budget)));
     if (bytes.status == crux::BoundedRead::kOk) {
       budget -= bytes.text.size();
     } else if (bytes.status == crux::BoundedRead::kTooLarge &&
-               budget < crux::bind_c::header_max_bytes) {
+               budget < crux::bind_c::kHeaderMaxBytes) {
       throw cp::Error(
           "PKG0001",
           "[c-import." + name + "] the headers its manifest lists exceed " +
@@ -163,11 +163,11 @@ cp::CImportLock CImportLockRow(const cp::Package& package,
     }
     append(live, spelled,
            bytes.status == crux::BoundedRead::kOk
-               ? crux::bind_c::text_digest(bytes.text)
+               ? crux::bind_c::TextDigest(bytes.text)
                : std::string("unreadable"));
   }
   const auto bytes =
-      crux::ReadBounded(output, crux::bind_c::manifest_max_bytes);
+      crux::ReadBounded(output, crux::bind_c::kManifestMaxBytes);
   if (bytes.status != crux::BoundedRead::kOk) {
     throw cp::Error(
         "PKG0001", "[c-import." + name + "] output is unreadable or too large");
@@ -176,7 +176,7 @@ cp::CImportLock CImportLockRow(const cp::Package& package,
       name,
       target.name,
       crux::HashHex(source == LockRowSource::kCached ? live : recorded),
-      crux::bind_c::text_digest(bytes.text),
+      crux::bind_c::TextDigest(bytes.text),
       manifest->generator,
       ""};
   row.vendored = vendored;
@@ -191,7 +191,7 @@ cp::CImportLock CImportLockRow(const cp::Package& package,
     // what bind-c would bind (a define can change a struct's layout) without
     // touching a header byte. A cache manifest from before CI.1 has no options
     // digest; the next build regenerates.
-    const auto current = crux::bind_c::options_digest(
+    const auto current = crux::bind_c::OptionsDigest(
         CImportArguments(package, import, target, output), why);
     if (!current) {
       throw cp::Error("PKG0001",
@@ -214,7 +214,7 @@ int RunProjectBinding(std::span<std::string> arguments) {
   auto* const saved = std::cout.rdbuf(std::cerr.rdbuf());
   int code = 1;
   try {
-    code = crux::bind_c::run_bind_c(static_cast<int>(argv.size()), argv.data());
+    code = crux::bind_c::RunBindC(static_cast<int>(argv.size()), argv.data());
   } catch (...) {
     std::cout.rdbuf(saved);
     throw;
@@ -279,7 +279,7 @@ void ManifestBindings::Generate(bool locked, bool vendor,
     // Every directory down to the output, the output and its manifest: none may
     // be a link (a planted link would redirect bind-c's writes outside the
     // cache).
-    for (const auto& written : {output, crux::bind_c::manifest_path(output)}) {
+    for (const auto& written : {output, crux::bind_c::ManifestPath(output)}) {
       crux::RequireNoLinks(package.root,
                            written.lexically_relative(package.root),
                            "c-import cache path");
@@ -301,15 +301,15 @@ void ManifestBindings::Generate(bool locked, bool vendor,
       // vendor/c-import; no link anywhere from the package root down to them.
       const auto vendored = cp::CImportVendored(package.root, import);
       for (const auto& written :
-           {vendored, crux::bind_c::manifest_path(vendored)}) {
+           {vendored, crux::bind_c::ManifestPath(vendored)}) {
         crux::RequireNoLinks(package.root,
                              written.lexically_relative(package.root),
                              "c-import vendor path");
       }
       fs::create_directories(vendored.parent_path());
       fs::copy_file(output, vendored, fs::copy_options::overwrite_existing);
-      fs::copy_file(crux::bind_c::manifest_path(output),
-                    crux::bind_c::manifest_path(vendored),
+      fs::copy_file(crux::bind_c::ManifestPath(output),
+                    crux::bind_c::ManifestPath(vendored),
                     fs::copy_options::overwrite_existing);
       std::cerr << "bind-c: vendored [c-import." << name << "] into "
                 << vendored.lexically_relative(package.root).generic_string()

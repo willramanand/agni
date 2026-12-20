@@ -35,10 +35,10 @@ struct CImportCacheHit {
 
 // Computes deterministic 64-hex BLAKE3 request key from inputs known before
 // parsing headers.
-std::string compute_c_import_request_key(const CImportRequestKeyInput& input);
+std::string ComputeCImportRequestKey(const CImportRequestKeyInput& input);
 
 // Returns `<cache_dir>/<target_profile>-<req_hash>.{cx,manifest.toml}`.
-CImportCachePaths c_import_cache_paths(const std::filesystem::path& cache_dir,
+CImportCachePaths CImportCachePaths(const std::filesystem::path& cache_dir,
                                        std::string_view target_profile,
                                        const CImportRequestKeyInput& input);
 
@@ -46,7 +46,7 @@ CImportCachePaths c_import_cache_paths(const std::filesystem::path& cache_dir,
 // options digest, confined transitive `[[input]]` `text_digest()` checks) and
 // `.agni` `output` `text_digest()`. Returns nullopt on any miss or mismatch so
 // the caller re-translates without trusting stale cache.
-std::optional<CImportCacheHit> probe_c_import_cache(
+std::optional<CImportCacheHit> ProbeCImportCache(
     const CImportCachePaths& paths, const CImportRequestKeyInput& input,
     std::string_view target_profile, std::string_view expected_module,
     const std::vector<std::filesystem::path>& roots);

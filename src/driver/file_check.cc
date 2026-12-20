@@ -175,7 +175,7 @@ CHeader LibraryHeader(const FileRequest& file_request,
   // RF2.b1 (D-C382): generated from the checked program; written after the
   // link.
   if (!file_request.header_path.empty()) {
-    return c_header(program, {file_request.header_path.filename().string(),
+    return GenerateCHeader(program, {file_request.header_path.filename().string(),
                               file_request.library_kind == "shared"});
   }
 

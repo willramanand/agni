@@ -58,7 +58,7 @@ int main(int argc, char** argv) {
         case CommandRoute::kLanguageServer:
           return crux::lsp::RunLanguageServer(argc - 1, argv + 1);
         case CommandRoute::kBindC:
-          return crux::bind_c::run_bind_c(argc - 1, argv + 1);
+          return crux::bind_c::RunBindC(argc - 1, argv + 1);
         case CommandRoute::kFile:
           // Handled before opening the menu or starting a frontend thread.
           return 1;

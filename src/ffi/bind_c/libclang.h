@@ -36,9 +36,9 @@ using CXDiagnostic = void*;
 using CXClientData = void*;
 using CXEvalResult = void*;
 struct CXUnsavedFile {
-  const char* Filename;
-  const char* Contents;
-  unsigned long Length;  // NOLINT(google-runtime-int): clang-c ABI
+  const char* filename;
+  const char* contents;
+  unsigned long length;  // NOLINT(google-runtime-int): clang-c ABI
 };
 struct CXSourceRange {
   const void* ptr_data[2];
@@ -50,9 +50,9 @@ struct CXToken {
   void* ptr_data;
 };
 enum CXChildVisitResult {
-  CXChildVisit_Break,
-  CXChildVisit_Continue,
-  CXChildVisit_Recurse
+  kCxChildVisitBreak,
+  kCxChildVisitContinue,
+  kCxChildVisitRecurse
 };
 using CXCursorVisitor = CXChildVisitResult (*)(CXCursor, CXCursor,
                                                CXClientData);
@@ -62,67 +62,67 @@ using CXInclusionVisitor = void (*)(CXFile, CXSourceLocation*, unsigned,
 // Cursor / type kinds and flags used by bind-c (values fixed by the libclang C
 // ABI).
 enum : int {
-  CXCursor_StructDecl = 2,
-  CXCursor_UnionDecl = 3,
-  CXCursor_EnumDecl = 5,
-  CXCursor_FieldDecl = 6,
-  CXCursor_EnumConstantDecl = 7,
-  CXCursor_FunctionDecl = 8,
-  CXCursor_VarDecl = 9,
-  CXCursor_ParmDecl = 10,
-  CXCursor_TypedefDecl = 20,
-  CXCursor_MacroDefinition = 501,
-  CXCursor_MacroExpansion = 502,
+  kCxCursorStructDecl = 2,
+  kCxCursorUnionDecl = 3,
+  kCxCursorEnumDecl = 5,
+  kCxCursorFieldDecl = 6,
+  kCxCursorEnumConstantDecl = 7,
+  kCxCursorFunctionDecl = 8,
+  kCxCursorVarDecl = 9,
+  kCxCursorParmDecl = 10,
+  kCxCursorTypedefDecl = 20,
+  kCxCursorMacroDefinition = 501,
+  kCxCursorMacroExpansion = 502,
 };
 enum : int {
-  CXType_Invalid = 0,
-  CXType_Void = 2,
-  CXType_Bool = 3,
-  CXType_Char_U = 4,
-  CXType_UChar = 5,
-  CXType_UShort = 8,
-  CXType_UInt = 9,
-  CXType_ULong = 10,
-  CXType_ULongLong = 11,
-  CXType_UInt128 = 12,
-  CXType_Char_S = 13,
-  CXType_SChar = 14,
-  CXType_WChar = 15,
-  CXType_Short = 16,
-  CXType_Int = 17,
-  CXType_Long = 18,
-  CXType_LongLong = 19,
-  CXType_Int128 = 20,
-  CXType_Float = 21,
-  CXType_Double = 22,
-  CXType_Pointer = 101,
-  CXType_Record = 105,
-  CXType_Enum = 106,
-  CXType_Typedef = 107,
-  CXType_FunctionNoProto = 110,
-  CXType_FunctionProto = 111,
-  CXType_ConstantArray = 112,
-  CXType_Vector = 113,
-  CXType_IncompleteArray = 114,
-  CXType_Elaborated = 119,
-  CXType_Attributed = 163,
-  CXType_ExtVector = 176,
+  kCxTypeInvalid = 0,
+  kCxTypeVoid = 2,
+  kCxTypeBool = 3,
+  kCxTypeCharU = 4,
+  kCxTypeUChar = 5,
+  kCxTypeUShort = 8,
+  kCxTypeUInt = 9,
+  kCxTypeULong = 10,
+  kCxTypeULongLong = 11,
+  kCxTypeUInt128 = 12,
+  kCxTypeCharS = 13,
+  kCxTypeSChar = 14,
+  kCxTypeWChar = 15,
+  kCxTypeShort = 16,
+  kCxTypeInt = 17,
+  kCxTypeLong = 18,
+  kCxTypeLongLong = 19,
+  kCxTypeInt128 = 20,
+  kCxTypeFloat = 21,
+  kCxTypeDouble = 22,
+  kCxTypePointer = 101,
+  kCxTypeRecord = 105,
+  kCxTypeEnum = 106,
+  kCxTypeTypedef = 107,
+  kCxTypeFunctionNoProto = 110,
+  kCxTypeFunctionProto = 111,
+  kCxTypeConstantArray = 112,
+  kCxTypeVector = 113,
+  kCxTypeIncompleteArray = 114,
+  kCxTypeElaborated = 119,
+  kCxTypeAttributed = 163,
+  kCxTypeExtVector = 176,
 };
 enum : int {
-  CXCallingConv_C = 1,
-  CXCallingConv_X86StdCall = 2,
-  CXCallingConv_X86FastCall = 3,
-  CXCallingConv_Win64 = 10,
-  CXCallingConv_X86_64SysV = 11,
-  CXCallingConv_X86VectorCall = 12
+  kCxCallingConvC = 1,
+  kCxCallingConvX86StdCall = 2,
+  kCxCallingConvX86FastCall = 3,
+  kCxCallingConvWin64 = 10,
+  kCxCallingConvX8664SysV = 11,
+  kCxCallingConvX86VectorCall = 12
 };
 enum : unsigned {
-  CXTranslationUnit_DetailedPreprocessingRecord = 0x01,
-  CXTranslationUnit_SkipFunctionBodies = 0x40,
-  CXTranslationUnit_IncludeAttributedTypes = 0x1000,
+  kCxTranslationUnitDetailedPreprocessingRecord = 0x01,
+  kCxTranslationUnitSkipFunctionBodies = 0x40,
+  kCxTranslationUnitIncludeAttributedTypes = 0x1000,
 };
-enum : int { CXEval_Int = 1, CXEval_Float = 2 };
-enum : int { CXDiagnostic_Error = 3 };
+enum : int { kCxEvalInt = 1, kCxEvalFloat = 2 };
+enum : int { kCxDiagnosticError = 3 };
 
 struct LibClang {
 // The arguments are a type, a member name and a parameter list: none can be
@@ -136,11 +136,11 @@ struct LibClang {
 // loaded once. Returns null and sets `error` ("cannot load libclang <p>: <os
 // error>", "libclang <p> lacks <sym>", "libclang is not configured ...") on
 // failure.
-const LibClang* libclang(std::string& error);
+const LibClang* Libclang(std::string& error);
 // The library path libclang() loads (AGNI_LIBCLANG, else the configured one;
 // may be empty). R6a.9c: its identity is part of the bind-c cache key, checked
 // without loading it.
-std::filesystem::path libclang_path();
+std::filesystem::path LibclangPath();
 }  // namespace crux::bind_c
 
 #endif  // AGNI_SRC_FFI_BIND_C_LIBCLANG_H_
