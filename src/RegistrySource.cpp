@@ -410,7 +410,7 @@ auto ValidRegistryPackageName(std::string_view name) -> bool
             return false;
         }
     }
-    static const std::set<std::string_view> k_Reserved = {"std", "core", "c", "main", "test", "agni", "crux"};
+    static const std::set<std::string_view> k_Reserved = {"std", "core", "c", "main", "test", "agni"};
     return !k_Reserved.contains(name);
 }
 

@@ -1930,23 +1930,23 @@ private:
                 ++argIdx;
             }
         }
-        std::string cruxFn = k_RawName;
-        if (!m_Opts.m_StripPrefix.empty() && cruxFn.starts_with(m_Opts.m_StripPrefix) &&
-            cruxFn.size() > m_Opts.m_StripPrefix.size())
+        std::string agniFn = k_RawName;
+        if (!m_Opts.m_StripPrefix.empty() && agniFn.starts_with(m_Opts.m_StripPrefix) &&
+            agniFn.size() > m_Opts.m_StripPrefix.size())
         {
-            cruxFn = cruxFn.substr(m_Opts.m_StripPrefix.size());
+            agniFn = agniFn.substr(m_Opts.m_StripPrefix.size());
         }
-        cruxFn = FbAgniName(cruxFn);
-        if (!Claim(cruxFn, "function", k_RawName))
+        agniFn = FbAgniName(agniFn);
+        if (!Claim(agniFn, "function", k_RawName))
         {
             return;
         }
         std::ostringstream os;
-        if (cruxFn != k_RawName)
+        if (agniFn != k_RawName)
         {
             os << "@link::name(" << TomlQuote(k_RawName) << ")\n";
         }
-        os << "pub extern C fn " << cruxFn << "(";
+        os << "pub extern C fn " << agniFn << "(";
         for (size_t i = 0; i < params.size(); ++i)
         {
             if (i > 0)

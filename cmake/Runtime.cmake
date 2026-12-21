@@ -102,7 +102,7 @@ if(AGNI_RUNTIME_TRIPLE)
   # builtins.a with the int128 helpers: lazy, so programs without math link none of it. Built
   # freestanding with the libc OS / errno / fenv / assert layers configured away
   # (scripts/vendor_llvm_headers.py LIBC_MATH_FLAGS, same flags); kind = runtime/math.cpp signature.
-  set(CRUX_LIBC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/llvm-libc")
+  set(AGNI_LIBC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/llvm-libc")
   set(AGNI_CORE_MATH_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/core-math/src/binary64")
   set(AGNI_MATH_FUNCTIONS
       cbrtf:1 hypotf:2 expf:1 exp2f:1 expm1f:1 logf:1 log2f:1 log10f:1 log1pf:1 powf:2
@@ -118,14 +118,14 @@ if(AGNI_RUNTIME_TRIPLE)
     # Kind 7 (H7.7f, D930): f64 hyperbolics LLVM libc lacks, from vendored CORE-MATH
     # (third_party/core-math, MIT; scripts/vendor_core_math.py), entry cr_<name> renamed.
     set(header -include "shared/math/${name}.h")
-    set(header_file "${CRUX_LIBC_DIR}/shared/math/${name}.h")
+    set(header_file "${AGNI_LIBC_DIR}/shared/math/${name}.h")
     if(kind EQUAL 7)
       set(header "-I${AGNI_CORE_MATH_DIR}/${name}" "-Dcr_${name}=agni_math_${name}")
       set(header_file "${AGNI_CORE_MATH_DIR}/${name}/${name}.c")
     elseif(kind EQUAL 8 OR kind EQUAL 9)
       # D931: the software fma behind `mul_add` below the FMA feature (no shared/math header).
       set(header "")
-      set(header_file "${CRUX_LIBC_DIR}/src/__support/FPUtil/generic/FMA.h")
+      set(header_file "${AGNI_LIBC_DIR}/src/__support/FPUtil/generic/FMA.h")
     endif()
     set(member "${AGNI_RUNTIME_DIR}/math/agni_math_${name}.o")
     set(math_inputs "${CMAKE_CURRENT_SOURCE_DIR}/runtime/math.cpp" "${header_file}")
@@ -136,8 +136,8 @@ if(AGNI_RUNTIME_TRIPLE)
       COMMAND "${AGNI_CLANG}" -x c++ -target "${AGNI_RUNTIME_TRIPLE}" -std=c++17 -O2 -ffreestanding
               -nostdinc++ -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-math-errno -ffp-contract=off -U__linux__
               -U__APPLE__ -U__MACH__ -DLIBC_FULL_BUILD -DLIBC_ERRNO_MODE=LIBC_ERRNO_MODE_UNDEFINED
-              -DLIBC_COPT_USE_C_ASSERT "-DLIBC_ASSERT(x)=" -DLIBC_NAMESPACE=__crux_libc -DLIBC_MATH=0x2C
-              "-I${CRUX_LIBC_DIR}" "-I${CRUX_LIBC_DIR}/include" ${header}
+              -DLIBC_COPT_USE_C_ASSERT "-DLIBC_ASSERT(x)=" -DLIBC_NAMESPACE=__agni_libc -DLIBC_MATH=0x2C
+              "-I${AGNI_LIBC_DIR}" "-I${AGNI_LIBC_DIR}/include" ${header}
               "-DAGNI_MATH_NAME=${name}" "-DAGNI_MATH_KIND=${kind}" -ffunction-sections -fdata-sections
               -c "${CMAKE_CURRENT_SOURCE_DIR}/runtime/math.cpp" -MD -MF "${member}.d" -o "${member}"
       DEPENDS ${math_inputs}

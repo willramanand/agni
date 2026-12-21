@@ -2068,7 +2068,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 return;
             }
             if (const auto* param = StaticBoundParam(e->m_Text);
-                param && function && function->m_LinkName.starts_with("crux_bound$"))
+                param && function && function->m_LinkName.starts_with("agni_bound$"))
             {
                 e->m_CastType = param->m_Type; // R4-1: lowering picks T's fn per instance
             }

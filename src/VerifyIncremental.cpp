@@ -222,7 +222,7 @@ void WriteDump(const Fs::path& dir, const std::vector<std::string>& incremental,
     for (const char* const* variable = k_Variables; variable && *variable; ++variable)
     {
         const std::string_view k_Entry(*variable);
-        if (k_Entry.starts_with("AGNI_") || k_Entry.starts_with("CRUX_"))
+        if (k_Entry.starts_with("AGNI_"))
         {
             inputs += *variable;
             inputs += '\n';

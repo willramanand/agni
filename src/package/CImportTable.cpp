@@ -318,7 +318,7 @@ auto CImports(const toml::node& node, const Fs::path& root) -> std::expected<std
                     return PackageError("PKG0001", k_Where + " module must be at least two identifiers joined "
                                                              "by :: (like vk::raw)");
                 }
-                if (k_Segments.front() == "std" || k_Segments.front() == "crux" || k_Segments.front() == "agni")
+                if (k_Segments.front() == "std" || k_Segments.front() == "agni")
                 {
                     return PackageError("PKG0001", k_Where + " module must not start with the reserved root " +
                                                        k_Segments.front());

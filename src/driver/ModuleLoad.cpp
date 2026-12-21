@@ -40,7 +40,7 @@ void AppendTestImports(const FilePlan& filePlan, Module& module)
     {
         Import import;
         import.m_Path = filePlan.m_TestModules[i];
-        import.m_Alias = "__crux_t" + std::to_string(i);
+        import.m_Alias = "__agni_t" + std::to_string(i);
         module.m_Imports.push_back(std::move(import));
     }
 }

@@ -76,18 +76,18 @@ enum {
     AGNI_FEATURE_COUNT
 };
 
-static void crux_cpuid(uint32_t leaf, uint32_t sub, uint32_t out[4]) {
+static void agni_cpuid(uint32_t leaf, uint32_t sub, uint32_t out[4]) {
     __asm__ volatile("cpuid"
                      : "=a"(out[0]), "=b"(out[1]), "=c"(out[2]), "=d"(out[3])
                      : "a"(leaf), "c"(sub));
 }
 
-static uint64_t crux_cpu_probe(void) {
+static uint64_t agni_cpu_probe(void) {
     uint64_t word = 0;
     uint32_t r[4];
-    crux_cpuid(0, 0, r);
+    agni_cpuid(0, 0, r);
     const uint32_t max_leaf = r[0];
-    crux_cpuid(1, 0, r);
+    agni_cpuid(1, 0, r);
     const uint32_t ecx1 = r[2];
 #define AGNI_SET(cond, bit) word |= (cond) ? (UINT64_C(1) << (bit)) : 0
     AGNI_SET(ecx1 & (1u << 0), AGNI_SSE3);
@@ -122,7 +122,7 @@ static uint64_t crux_cpu_probe(void) {
     AGNI_SET(avx_os && (ecx1 & (1u << 12)), AGNI_FMA);
     AGNI_SET(avx_os && (ecx1 & (1u << 29)), AGNI_F16C);
     if (max_leaf >= 7) {
-        crux_cpuid(7, 0, r);
+        agni_cpuid(7, 0, r);
         const uint32_t ebx7 = r[1], ecx7 = r[2];
         AGNI_SET(ebx7 & (1u << 3), AGNI_BMI);
         AGNI_SET(avx_os && (ebx7 & (1u << 5)), AGNI_AVX2);
@@ -149,7 +149,7 @@ static uint64_t crux_cpu_probe(void) {
         AGNI_SET(avx512_os && (ecx7 & (1u << 12)), AGNI_AVX512BITALG);
         AGNI_SET(avx512_os && (edx7 & (1u << 23)), AGNI_AVX512FP16);
         if (max_sub7 >= 1) {
-            crux_cpuid(7, 1, r);
+            agni_cpuid(7, 1, r);
             const uint32_t eax71 = r[0], edx71 = r[3];
             AGNI_SET(avx_os && (eax71 & (1u << 0)), AGNI_SHA512);
             AGNI_SET(avx_os && (eax71 & (1u << 1)), AGNI_SM3);
@@ -161,22 +161,22 @@ static uint64_t crux_cpu_probe(void) {
             AGNI_SET(avx_os && (edx71 & (1u << 5)), AGNI_AVXNECONVERT);
             // AVX10: 7.1 EDX bit 19, version = leaf 0x24 EBX[7:0].
             if (avx512_os && (edx71 & (1u << 19)) && max_leaf >= 0x24) {
-                crux_cpuid(0x24, 0, r);
+                agni_cpuid(0x24, 0, r);
                 const uint32_t version = r[1] & 0xff;
                 AGNI_SET(version >= 1, AGNI_AVX101);
                 AGNI_SET(version >= 2, AGNI_AVX102);
             }
         }
     }
-    crux_cpuid(0x80000000u, 0, r);
+    agni_cpuid(0x80000000u, 0, r);
     const uint32_t max_ext = r[0];
     if (max_ext >= 0x80000001u) {
-        crux_cpuid(0x80000001u, 0, r);
+        agni_cpuid(0x80000001u, 0, r);
         AGNI_SET(r[2] & (1u << 0), AGNI_SAHF);
         AGNI_SET(r[2] & (1u << 5), AGNI_LZCNT);
     }
     if (max_ext >= 0x80000021u) {
-        crux_cpuid(0x80000021u, 0, r);
+        agni_cpuid(0x80000021u, 0, r);
         AGNI_SET(avx512_os && (r[0] & (1u << 23)), AGNI_AVX512BMM);
     }
 #undef AGNI_SET
@@ -185,7 +185,7 @@ static uint64_t crux_cpu_probe(void) {
 
 // A feature whose prerequisite is gone is gone too (src/target.cpp feature_rows implies), so
 // `-avx` also clears avx2 / fma / .. and a guard never proves an impossible CPU.
-static const uint8_t crux_cpu_requires[][2] = {{AGNI_SSSE3, AGNI_SSE3},
+static const uint8_t agni_cpu_requires[][2] = {{AGNI_SSSE3, AGNI_SSE3},
                                                {AGNI_SSE41, AGNI_SSSE3},
                                                {AGNI_SSE42, AGNI_SSE41},
                                                {AGNI_AVX, AGNI_SSE42},
@@ -248,7 +248,7 @@ static const char* const agni_cpu_feature_names[] = {
 enum {
     AGNI_FP,
     AGNI_NEON,
-    CRUX_CRC,
+    AGNI_CRC,
     AGNI_AES,
     AGNI_SHA2,
     AGNI_LSE,
@@ -267,7 +267,7 @@ static int agni_sysctl_flag(const char* name) {
 }
 #endif
 
-static uint64_t crux_cpu_probe(void) {
+static uint64_t agni_cpu_probe(void) {
     uint64_t word = 0;
 #define AGNI_SET(cond, bit) word |= (cond) ? (UINT64_C(1) << (bit)) : 0
 #if defined(__linux__)
@@ -277,7 +277,7 @@ static uint64_t crux_cpu_probe(void) {
     AGNI_SET(hw & (1ul << 1), AGNI_NEON);
     AGNI_SET((hw & (1ul << 3)) && (hw & (1ul << 4)), AGNI_AES);  // AES + PMULL
     AGNI_SET((hw & (1ul << 5)) && (hw & (1ul << 6)), AGNI_SHA2); // SHA1 + SHA2
-    AGNI_SET(hw & (1ul << 7), CRUX_CRC);
+    AGNI_SET(hw & (1ul << 7), AGNI_CRC);
     AGNI_SET(hw & (1ul << 8), AGNI_LSE);
     AGNI_SET((hw & (1ul << 9)) && (hw & (1ul << 10)), AGNI_FULLFP16); // FPHP + ASIMDHP
     AGNI_SET(hw & (1ul << 12), AGNI_RDM);
@@ -292,7 +292,7 @@ static uint64_t crux_cpu_probe(void) {
     AGNI_SET(agni_sysctl_flag("hw.optional.arm.FEAT_SHA1") &&
                  agni_sysctl_flag("hw.optional.arm.FEAT_SHA256"),
              AGNI_SHA2);
-    AGNI_SET(agni_sysctl_flag("hw.optional.armv8_crc32"), CRUX_CRC);
+    AGNI_SET(agni_sysctl_flag("hw.optional.armv8_crc32"), AGNI_CRC);
     AGNI_SET(agni_sysctl_flag("hw.optional.arm.FEAT_LSE"), AGNI_LSE);
     AGNI_SET(agni_sysctl_flag("hw.optional.arm.FEAT_RDM"), AGNI_RDM);
     AGNI_SET(agni_sysctl_flag("hw.optional.arm.FEAT_DotProd"), AGNI_DOTPROD);
@@ -305,7 +305,7 @@ static uint64_t crux_cpu_probe(void) {
     AGNI_SET(1, AGNI_NEON);
     AGNI_SET(IsProcessorFeaturePresent(30), AGNI_AES);     // PF_ARM_V8_CRYPTO_INSTRUCTIONS
     AGNI_SET(IsProcessorFeaturePresent(30), AGNI_SHA2);    // (AES, PMULL, SHA1, SHA2)
-    AGNI_SET(IsProcessorFeaturePresent(31), CRUX_CRC);     // PF_ARM_V8_CRC32_INSTRUCTIONS
+    AGNI_SET(IsProcessorFeaturePresent(31), AGNI_CRC);     // PF_ARM_V8_CRC32_INSTRUCTIONS
     AGNI_SET(IsProcessorFeaturePresent(34), AGNI_LSE);     // PF_ARM_V81_ATOMIC_INSTRUCTIONS
     AGNI_SET(IsProcessorFeaturePresent(43), AGNI_DOTPROD); // PF_ARM_V82_DP_INSTRUCTIONS
     AGNI_SET(IsProcessorFeaturePresent(45), AGNI_RCPC);    // PF_ARM_V83_LRCPC_INSTRUCTIONS
@@ -314,7 +314,7 @@ static uint64_t crux_cpu_probe(void) {
     return word;
 }
 
-static const uint8_t crux_cpu_requires[][2] = {{AGNI_NEON, AGNI_FP},      {AGNI_AES, AGNI_NEON},
+static const uint8_t agni_cpu_requires[][2] = {{AGNI_NEON, AGNI_FP},      {AGNI_AES, AGNI_NEON},
                                                {AGNI_SHA2, AGNI_NEON},    {AGNI_RDM, AGNI_NEON},
                                                {AGNI_DOTPROD, AGNI_NEON}, {AGNI_FULLFP16, AGNI_FP}};
 #define AGNI_CPU_DETECTS 1
@@ -323,7 +323,7 @@ static const uint8_t crux_cpu_requires[][2] = {{AGNI_NEON, AGNI_FP},      {AGNI_
 #ifdef AGNI_CPU_DETECTS
 // D-H7.6: `-name` entries of AGNI_CPU_FEATURES clear their bit; anything else is ignored.
 // Then every feature missing a prerequisite is cleared (to a fixed point).
-static uint64_t crux_cpu_override(uint64_t word) {
+static uint64_t agni_cpu_override(uint64_t word) {
     char text[1024];
     const char* env = NULL;
 #ifdef _WIN32
@@ -353,9 +353,9 @@ static uint64_t crux_cpu_override(uint64_t word) {
     }
     for (int changed = 1; changed;) {
         changed = 0;
-        for (size_t i = 0; i < sizeof crux_cpu_requires / sizeof crux_cpu_requires[0]; ++i) {
-            const uint64_t bit = UINT64_C(1) << crux_cpu_requires[i][0];
-            if ((word & bit) && !(word & (UINT64_C(1) << crux_cpu_requires[i][1]))) {
+        for (size_t i = 0; i < sizeof agni_cpu_requires / sizeof agni_cpu_requires[0]; ++i) {
+            const uint64_t bit = UINT64_C(1) << agni_cpu_requires[i][0];
+            if ((word & bit) && !(word & (UINT64_C(1) << agni_cpu_requires[i][1]))) {
                 word &= ~bit;
                 changed = 1;
             }
@@ -372,7 +372,7 @@ uint64_t agni_cpu_detect(void) {
         return word;
     }
 #ifdef AGNI_CPU_DETECTS
-    word = crux_cpu_override(crux_cpu_probe());
+    word = agni_cpu_override(agni_cpu_probe());
 #endif
     word |= AGNI_CPU_FILLED;
     __atomic_store_n(&agni_cpu_features, word, __ATOMIC_RELEASE);

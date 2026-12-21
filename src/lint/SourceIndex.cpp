@@ -268,8 +268,7 @@ auto CommentAllows(std::string_view rawComment, std::string_view lowerCode, std:
     const std::string k_AllowRule = "allow(" + std::string(ruleName) + ")";
     if (k_Lower.find(k_AllowCode) != std::string::npos || k_Lower.find(k_AllowRule) != std::string::npos ||
         k_Lower.find("allow(all)") != std::string::npos || ContainsWordPrefix(k_Lower, "nolint") ||
-        k_Lower.find("lint:ignore") != std::string::npos || k_Lower.find("agni:allow") != std::string::npos ||
-        k_Lower.find("crux:allow") != std::string::npos)
+        k_Lower.find("lint:ignore") != std::string::npos || k_Lower.find("agni:allow") != std::string::npos)
     {
         return true;
     }

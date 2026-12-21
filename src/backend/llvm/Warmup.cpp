@@ -38,7 +38,7 @@ void WarmLlvmParallelEmit(const EmitOptions& options, LlvmPoolPolicy pool)
                 return;
             }
             const OwnedLlvm k_Context(api.m_LlvmContextCreate(), api.m_LlvmContextDispose);
-            const OwnedLlvm k_Module(api.m_LlvmModuleCreateWithNameInContext("__crux_warm", k_Context.m_Handle),
+            const OwnedLlvm k_Module(api.m_LlvmModuleCreateWithNameInContext("__agni_warm", k_Context.m_Handle),
                                      api.m_LlvmDisposeModule);
             auto* i32 = api.m_LlvmInt32TypeInContext(k_Context.m_Handle);
             const auto k_AddFlag = [&](const char* key, unsigned long long value)
@@ -66,12 +66,12 @@ void WarmLlvmParallelEmit(const EmitOptions& options, LlvmPoolPolicy pool)
 
             LLVMTypeRef params[] = {i32};
             auto* fnType = api.m_LlvmFunctionType(i32, params, 1, 0);
-            auto* fn = api.m_LlvmAddFunction(k_Module.m_Handle, "__crux_warm", fnType);
+            auto* fn = api.m_LlvmAddFunction(k_Module.m_Handle, "__agni_warm", fnType);
             auto* bb = api.m_LlvmAppendBasicBlockInContext(k_Context.m_Handle, fn, "entry");
             const OwnedLlvm k_Builder(api.m_LlvmCreateBuilderInContext(k_Context.m_Handle), api.m_LlvmDisposeBuilder);
             api.m_LlvmPositionBuilderAtEnd(k_Builder.m_Handle, bb);
 
-            static constexpr std::string_view k_FnName = "__crux_warm";
+            static constexpr std::string_view k_FnName = "__agni_warm";
             auto* sp = api.m_LlvmdiBuilderCreateFunction(k_Di.m_Handle, diFile, k_FnName.data(), k_FnName.size(),
                                                          k_FnName.data(), k_FnName.size(), diFile, 1, diSub, 1, 1, 1,
                                                          LLVMDIFlagPrototyped, 0);

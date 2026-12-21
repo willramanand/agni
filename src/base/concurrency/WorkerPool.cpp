@@ -94,7 +94,7 @@ void RunPoolImpl(bool frontendStack, bool bypassJobserver, size_t workers, size_
         return;
     }
     Jobserver& server = DefaultJobserver();
-    // Respect explicit `-j N` unless AGNI_MAX_GLOBAL_JOBS / CRUX_MAX_GLOBAL_JOBS
+    // Respect explicit `-j N` unless AGNI_MAX_GLOBAL_JOBS
     // was explicitly set; internal selftests can also pass bypass_jobserver=true.
     const bool k_ExplicitUserJobs = HasExplicitJobs();
     const bool k_Throttle = !bypassJobserver && server.Enabled() && (!k_ExplicitUserJobs || server.CustomCapacity());

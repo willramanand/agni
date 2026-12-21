@@ -224,7 +224,7 @@ auto BuildPlan::PrepareOutputs() -> std::expected<void, Project::Error>
         // Default (and test) products under state dir: refuse a planted link there
         // before compiler creates, locks or replaces anything through it.
         const auto k_Inside = m_Task.m_Destination.lexically_relative(m_Build.m_Root);
-        if (!k_Inside.empty() && (*k_Inside.begin() == ".agni" || *k_Inside.begin() == ".crux"))
+        if (!k_Inside.empty() && *k_Inside.begin() == ".agni")
         {
             if (const auto k_Ok =
                     Agni::TryRequireNoLinks(m_Build.m_Root, k_Inside.parent_path(), "build output directory");

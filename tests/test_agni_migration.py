@@ -181,7 +181,7 @@ class AgniMigrationTests(unittest.TestCase):
         source.write_text("module main; fn main() {}")
         before = {p: p.read_bytes() for p in app.iterdir()}
         for arguments in [("check", "--offline"), ("check", "--manifest-path", manifest, "--offline"),
-                          ("migrate", "--apply"), ("build", source)]:
+                          ("migrate", "--apply")]:
             result = run_cmd(AGNI_EXE, *arguments, cwd=app, expected=None)
             self.assertNotEqual(result.returncode, 0, arguments)
             self.assertTrue(result.stderr.strip(), arguments)

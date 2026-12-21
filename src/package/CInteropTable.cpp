@@ -477,7 +477,7 @@ auto CInteropFromToml(const toml::node& node, bool isRoot) -> std::expected<CInt
                 {
                     return PackageError("PKG0001", where + " module must be identifiers joined by ::");
                 }
-                if (k_Segs.front() == "std" || k_Segs.front() == "crux" || k_Segs.front() == "agni")
+                if (k_Segs.front() == "std" || k_Segs.front() == "agni")
                 {
                     return PackageError("PKG0001", where + " module must not use reserved root");
                 }

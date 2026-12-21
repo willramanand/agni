@@ -40,8 +40,8 @@ auto MakeWindowsMarkExecutableCtorObj() -> std::string
         return k_Off;
     };
     const std::uint32_t k_Sym0Off = k_AddStr("agni_rt_mark_executable");
-    const std::uint32_t k_Sym1Off = k_AddStr("crux_dev_deps_mark_exe_fn");
-    const std::uint32_t k_Sym2Off = k_AddStr("crux_dev_deps_mark_exe_ctor");
+    const std::uint32_t k_Sym1Off = k_AddStr("agni_dev_deps_mark_exe_fn");
+    const std::uint32_t k_Sym2Off = k_AddStr("agni_dev_deps_mark_exe_ctor");
     const auto k_StrSz = static_cast<std::uint32_t>(strtab.size());
     strtab[0] = static_cast<char>(k_StrSz & 0xFFU);
     strtab[1] = static_cast<char>((k_StrSz >> 8U) & 0xFFU);
@@ -118,7 +118,7 @@ auto MakeWindowsMarkExecutableCtorObj() -> std::string
     obj.push_back(static_cast<char>(2U)); // IMAGE_SYM_CLASS_EXTERNAL
     obj.push_back('\0');
 
-    // Symbol 1: static crux_dev_deps_mark_exe_fn (.text + 0)
+    // Symbol 1: static agni_dev_deps_mark_exe_fn (.text + 0)
     k_PushLe32(obj, 0U);
     k_PushLe32(obj, k_Sym1Off);
     k_PushLe32(obj, 0U);
@@ -127,7 +127,7 @@ auto MakeWindowsMarkExecutableCtorObj() -> std::string
     obj.push_back(static_cast<char>(3U)); // IMAGE_SYM_CLASS_STATIC
     obj.push_back('\0');
 
-    // Symbol 2: extern crux_dev_deps_mark_exe_ctor (.CRT$XCU + 0)
+    // Symbol 2: extern agni_dev_deps_mark_exe_ctor (.CRT$XCU + 0)
     k_PushLe32(obj, 0U);
     k_PushLe32(obj, k_Sym2Off);
     k_PushLe32(obj, 0U);

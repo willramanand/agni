@@ -302,7 +302,7 @@ auto Checker::BoundMethod(const Type& type, const std::string& name, Span span, 
     }
     auto f = std::make_unique<Function>();
     f->m_Name = param->m_Name + '.' + (qualified ? *qualified : name);
-    f->m_LinkName = "crux_bound$" + m_Module.m_Name + '$' + param->m_Name + '$' + name;
+    f->m_LinkName = "agni_bound$" + m_Module.m_Name + '$' + param->m_Name + '$' + name;
     f->m_BoundInterface = bound;
     if (written && !written->empty())
     {

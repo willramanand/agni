@@ -48,7 +48,7 @@
 namespace Agni
 {
 
-// Returns false when `AGNI_STD_SNAPSHOT` (fallback `CRUX_STD_SNAPSHOT`) is
+// Returns false when `AGNI_STD_SNAPSHOT` is
 // `"off"`, `"0"`, or `"false"`; true otherwise.
 auto StdSnapshotEnabled() -> bool;
 

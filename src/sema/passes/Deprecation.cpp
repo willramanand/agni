@@ -78,7 +78,7 @@ auto CommentAllowsW0937(std::string_view raw) -> bool
     {
         return true;
     }
-    for (const std::string_view k_Prefix : {"agni:allow", "crux:allow", "allow"})
+    for (const std::string_view k_Prefix : {"agni:allow", "allow"})
     {
         size_t pos = 0;
         while ((pos = lower.find(k_Prefix, pos)) != std::string::npos)

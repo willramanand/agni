@@ -44,7 +44,7 @@ void CollectLinkedModulesExpr(const Expr* e, std::unordered_set<std::string_view
         return;
     }
     std::string_view link = e->m_LinkName.Str();
-    for (const std::string_view k_Prefix : {"agni_fn_", "crux_const_", "agni_static_"})
+    for (const std::string_view k_Prefix : {"agni_fn_", "agni_const_", "agni_static_"})
     {
         if (link.starts_with(k_Prefix))
         {
@@ -256,7 +256,7 @@ void UnusedImports(const Program& program, const Unit& unit, UnitRules& rules)
     // imports carry no or borrowed spans.
     const auto k_Written = [&](const Import& import)
     {
-        return !import.m_Alias.empty() && import.m_Alias.front() != '$' && !import.m_Alias.starts_with("__crux") &&
+        return !import.m_Alias.empty() && import.m_Alias.front() != '$' && !import.m_Alias.starts_with("__agni") &&
                import.m_Span.m_Start < import.m_Span.m_End && import.m_Span.m_End <= text.size();
     };
     size_t header = 0;

@@ -1,4 +1,4 @@
-"""Crux GDB pretty-printers (H1.3b, docs/history.md#debug-sanitizers H1.3; docs/history.md#toolchain).
+"""Agni GDB pretty-printers (H1.3b, docs/history.md#debug-sanitizers H1.3; docs/history.md#toolchain).
 
 Load once per session (or from ~/.gdbinit):
     source <toolchain>/share/agni/debug/agni_gdb.py
@@ -148,7 +148,7 @@ def lookup(value):
     for pattern, printer in _PATTERNS:
         if pattern.match(name):
             return printer(value)
-    # DWARF `i8` reads back as plain `char` on Linux; Crux `char` is UTF-32, never C `char`.
+    # DWARF `i8` reads back as plain `char` on Linux; Agni `char` is UTF-32, never C `char`.
     if name in ("i8", "u8", "char", "signed char", "unsigned char", "int8_t", "uint8_t"):
         return ByteInt(value)
     if _is_payload_enum(type_):

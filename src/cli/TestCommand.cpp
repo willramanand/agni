@@ -197,7 +197,7 @@ auto RunTestCommand(ProjectReport& report, const ProjectBuild& projectBuild, con
         }
         const auto k_TestsDir = k_AbsTests.lexically_normal();
         const auto k_InsideTests = k_TestsDir.lexically_relative(root);
-        if (!k_InsideTests.empty() && (*k_InsideTests.begin() == ".agni" || *k_InsideTests.begin() == ".crux"))
+        if (!k_InsideTests.empty() && *k_InsideTests.begin() == ".agni")
         {
             if (const auto k_Ok = Agni::TryRequireNoLinks(root, k_InsideTests, "build output directory"); !k_Ok)
             {

@@ -342,7 +342,7 @@ auto Instantiator::Clone(const Expr& e) -> E
         m_OrderingCompare = e.m_Args[0].Get();
         auto inner = Clone(*e.m_Args[0]);
         m_OrderingCompare = nullptr;
-        if (inner->m_LinkName.StartsWith("crux_bound$"))
+        if (inner->m_LinkName.StartsWith("agni_bound$"))
         { // a scalar T: kept for here
             return BuiltinOperator(inner, k_Test->second, true);
         }

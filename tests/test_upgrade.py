@@ -353,7 +353,7 @@ class UpgradeTests(unittest.TestCase):
 
     def test_legacy_tools_retired_without_claiming_unrelated_files(self) -> None:
         self.stdlib_dir.rename(self.install_dir / "stdlib")
-        for name in ("agnic", "cruxc", "fmt-cx"):
+        for name in ("agnic", "fmt-cx"):
             (self.bin_dir / f"{name}{EXE}").write_bytes(b"legacy")
         custom = self.bin_dir / f"crux{EXE}"
         custom.write_bytes(b"other program")
@@ -362,7 +362,7 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         previous = self._assert_upgraded()
         self.assertEqual(custom.read_bytes(), b"other program")
-        for name in ("agnic", "cruxc", "fmt-cx"):
+        for name in ("agnic", "fmt-cx"):
             filename = f"{name}{EXE}"
             self.assertFalse((self.bin_dir / filename).exists())
             self.assertEqual((previous / "bin" / filename).read_bytes(), b"legacy")

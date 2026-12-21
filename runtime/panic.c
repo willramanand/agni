@@ -35,7 +35,7 @@ const char agni_runtime_variant[] =
 // addresses are return addresses (the symbolizer looks up address - 1). Build id: PE RSDS GUID
 // + age (PDB linked) else TimeDateStamp + SizeOfImage; ELF NT_GNU_BUILD_ID (`--build-id`).
 #define AGNI_TRACE_FRAMES 64
-static void crux_hex(const unsigned char* bytes, size_t size) {
+static void agni_hex(const unsigned char* bytes, size_t size) {
     for (size_t i = 0; i < size; ++i) {
         fprintf(stderr, "%02x", bytes[i]);
     }
@@ -67,7 +67,7 @@ __attribute__((noinline)) static void agni_trace(unsigned skip) {
             const unsigned char* record = base + entry[i].AddressOfRawData;
             if (entry[i].Type == IMAGE_DEBUG_TYPE_CODEVIEW && entry[i].AddressOfRawData &&
                 entry[i].SizeOfData >= 24 && !memcmp(record, "RSDS", 4)) {
-                crux_hex(record + 4, 20); // GUID (16) + age (4), as stored
+                agni_hex(record + 4, 20); // GUID (16) + age (4), as stored
                 found = 1;
             }
         }
@@ -76,7 +76,7 @@ __attribute__((noinline)) static void agni_trace(unsigned skip) {
         unsigned char stamp[8];
         memcpy(stamp, &nt->FileHeader.TimeDateStamp, 4);
         memcpy(stamp + 4, &image, 4);
-        crux_hex(stamp, sizeof(stamp));
+        agni_hex(stamp, sizeof(stamp));
     }
     fputc('\n', stderr);
     void* frames[AGNI_TRACE_FRAMES];
@@ -98,7 +98,7 @@ typedef struct {
     const unsigned char* id;
     size_t id_size;
 } AgniImage;
-static int crux_image(struct dl_phdr_info* info, size_t size, void* data) {
+static int agni_image(struct dl_phdr_info* info, size_t size, void* data) {
     (void)size;
     AgniImage* image = (AgniImage*)data;
     image->bias = info->dlpi_addr;
@@ -138,7 +138,7 @@ typedef struct {
     const AgniImage* image;
     unsigned skip, printed, seen;
 } AgniWalk;
-static _Unwind_Reason_Code crux_frame(struct _Unwind_Context* context, void* data) {
+static _Unwind_Reason_Code agni_frame(struct _Unwind_Context* context, void* data) {
     AgniWalk* walk = (AgniWalk*)data;
     const uintptr_t pc = _Unwind_GetIP(context);
     if (walk->seen++ < walk->skip || !pc) {
@@ -155,12 +155,12 @@ static _Unwind_Reason_Code crux_frame(struct _Unwind_Context* context, void* dat
 }
 __attribute__((noinline)) static void agni_trace(unsigned skip) {
     AgniImage image = {0, 0, 0, NULL, 0};
-    dl_iterate_phdr(crux_image, &image);
+    dl_iterate_phdr(agni_image, &image);
     fputs("agni-trace build-id=", stderr);
-    crux_hex(image.id, image.id_size);
+    agni_hex(image.id, image.id_size);
     fputc('\n', stderr);
     AgniWalk walk = {&image, 1 + skip, 0, 0};
-    _Unwind_Backtrace(crux_frame, &walk);
+    _Unwind_Backtrace(agni_frame, &walk);
 }
 #else
 // H1.6b (D525): other hosts (macOS) print the header only, no frames, until an image walk exists
@@ -183,8 +183,8 @@ typedef void (*AgniThreadStackInit)(void);
 static AgniThreadLabel agni_thread_label;
 static AgniThreadCurrent agni_thread_current;
 static AgniThreadStackInit agni_thread_stack_init;
-static uint64_t crux_main_thread;
-static int crux_hooks_set;
+static uint64_t agni_main_thread;
+static int agni_hooks_set;
 // 0 = no panic yet; else the OS id of the one thread allowed to print its panic.
 static uint64_t agni_panic_owner;
 
@@ -215,12 +215,12 @@ void agni_rt_record_main_thread(void) {
 #else
     const uint64_t id = (uint64_t)(uintptr_t)pthread_self();
 #endif
-    __atomic_store_n(&crux_main_thread, id, __ATOMIC_RELEASE);
+    __atomic_store_n(&agni_main_thread, id, __ATOMIC_RELEASE);
 }
 // R8.5: whether the caller is the process's initial thread when no entry shim recorded one
 // (a library build): 1 yes, 0 no, -1 unknown (Windows has no such query; the first
 // claimer stands in).
-static int crux_initial_thread(void) {
+static int agni_initial_thread(void) {
 #if defined(__APPLE__)
     return pthread_main_np() != 0;
 #elif defined(__linux__)
@@ -234,28 +234,28 @@ static int crux_initial_thread(void) {
 // initial thread (Linux / macOS know; Windows takes the first starter).
 void agni_rt_threads_started(AgniThreadLabel label, AgniThreadCurrent current,
                              uint64_t main_thread) {
-    if (__atomic_load_n(&crux_main_thread, __ATOMIC_ACQUIRE) == 0 && crux_initial_thread() != 0) {
+    if (__atomic_load_n(&agni_main_thread, __ATOMIC_ACQUIRE) == 0 && agni_initial_thread() != 0) {
         uint64_t none = 0;
-        __atomic_compare_exchange_n(&crux_main_thread, &none, main_thread, 0, __ATOMIC_ACQ_REL,
+        __atomic_compare_exchange_n(&agni_main_thread, &none, main_thread, 0, __ATOMIC_ACQ_REL,
                                     __ATOMIC_ACQUIRE);
     }
-    if (!__atomic_exchange_n(&crux_hooks_set, 1, __ATOMIC_ACQ_REL)) {
+    if (!__atomic_exchange_n(&agni_hooks_set, 1, __ATOMIC_ACQ_REL)) {
         __atomic_store_n(&agni_thread_current, current, __ATOMIC_RELEASE);
         __atomic_store_n(&agni_thread_label, label, __ATOMIC_RELEASE);
     }
 }
 // The main thread's id (entry shim or first starter), or 0 when neither ran yet.
 uint64_t agni_rt_main_thread(void) {
-    return __atomic_load_n(&crux_main_thread, __ATOMIC_ACQUIRE);
+    return __atomic_load_n(&agni_main_thread, __ATOMIC_ACQUIRE);
 }
 // R8.5: std::thread's MainThread.with. Returns the main thread's id; when none was recorded yet
 // (a library build before any start), `id` claims it if it may be the initial thread.
 uint64_t agni_rt_claim_main_thread(uint64_t id) {
-    uint64_t main_thread = __atomic_load_n(&crux_main_thread, __ATOMIC_ACQUIRE);
-    if (main_thread != 0 || crux_initial_thread() == 0) {
+    uint64_t main_thread = __atomic_load_n(&agni_main_thread, __ATOMIC_ACQUIRE);
+    if (main_thread != 0 || agni_initial_thread() == 0) {
         return main_thread;
     }
-    if (__atomic_compare_exchange_n(&crux_main_thread, &main_thread, id, 0, __ATOMIC_ACQ_REL,
+    if (__atomic_compare_exchange_n(&agni_main_thread, &main_thread, id, 0, __ATOMIC_ACQ_REL,
                                     __ATOMIC_ACQUIRE)) {
         return id;
     }
@@ -326,22 +326,22 @@ typedef struct {
     uint64_t (*claim_main_thread)(uint64_t);
 } AgniHostRt;
 
-static int crux_executable = 0;
+static int agni_executable = 0;
 static AgniPanicHook agni_panic_hook = NULL;
-static const AgniHostRt* crux_host_rt = NULL;
+static const AgniHostRt* agni_host_rt = NULL;
 
 void agni_rt_bind_host(const AgniHostRt* host) {
     if (host && host->version == 1) {
-        __atomic_store_n(&crux_host_rt, host, __ATOMIC_RELEASE);
+        __atomic_store_n(&agni_host_rt, host, __ATOMIC_RELEASE);
     }
 }
 
 void agni_rt_mark_executable(void) {
-    crux_executable = 1;
+    agni_executable = 1;
 }
 
 int agni_rt_is_executable(void) {
-    return crux_executable;
+    return agni_executable;
 }
 
 void agni_rt_set_panic_hook(AgniPanicHook hook) {
@@ -355,7 +355,7 @@ static char agni_no_text[1];
 
 // LD-033: registered only when an --error-traces binary calls agni_error_trace_record; zero
 // cost and no TLS linkage when error tracing is disabled.
-static void (*crux_error_trace_reporter)(void) = NULL;
+static void (*agni_error_trace_reporter)(void) = NULL;
 
 // `skip` = runtime frames above this one the trace drops, so `agni-frame 0` is the code that
 // panicked (or a panic hook calling agni_rt_panic_report), never the runtime (H1.6 D85).
@@ -374,7 +374,7 @@ __attribute__((noinline)) static void agni_report(const AgniPanicInfo* info, uns
     }
     agni_trace(skip + 1);
     {
-        void (*err_reporter)(void) = __atomic_load_n(&crux_error_trace_reporter, __ATOMIC_ACQUIRE);
+        void (*err_reporter)(void) = __atomic_load_n(&agni_error_trace_reporter, __ATOMIC_ACQUIRE);
         if (err_reporter) {
             err_reporter();
         }
@@ -393,7 +393,7 @@ _Noreturn void agni_rt_panic_exit(void) {
 }
 
 _Noreturn void agni_panic(const char* category, const char* file, unsigned line, unsigned column) {
-    const AgniHostRt* host = __atomic_load_n(&crux_host_rt, __ATOMIC_ACQUIRE);
+    const AgniHostRt* host = __atomic_load_n(&agni_host_rt, __ATOMIC_ACQUIRE);
     if (host && host->panic && host->panic != agni_panic) {
         agni_rt_flush_stdout_local(); // a guest's own std::io bytes; the host flushes its own
         host->panic(category, file, line, column);
@@ -408,7 +408,7 @@ _Noreturn void agni_panic(const char* category, const char* file, unsigned line,
         if (none != self) {
             agni_panic_park();
         }
-        fprintf(stderr, "crux recursive panic: %s at %s:%u:%u\n", category ? category : agni_no_text,
+        fprintf(stderr, "agni recursive panic: %s at %s:%u:%u\n", category ? category : agni_no_text,
                 file ? file : agni_no_text, line, column);
         agni_trace(1);
         fflush(stderr);
@@ -471,7 +471,7 @@ size_t __sanitizer_get_allocated_size(const volatile void* pointer);
 static int agni_align_valid(size_t align) {
     return align && !(align & (align - 1));
 }
-static void* crux_block_allocate(size_t size, size_t align) {
+static void* agni_block_allocate(size_t size, size_t align) {
     if (!size) {
         size = 1;
     }
@@ -511,7 +511,7 @@ static void* crux_block_allocate(size_t size, size_t align) {
 #ifdef AGNI_ASAN
 // A free whose size / align differ from the block's allocation is UB; the ASan variants stop.
 // A block ASan does not own (double free, foreign pointer) is left to free()'s own report.
-static void crux_block_check(void* block, size_t size, size_t align) {
+static void agni_block_check(void* block, size_t size, size_t align) {
     const void* chunk = block;
     size_t expected = size ? size : 1;
     int bad = !agni_align_valid(align) || ((uintptr_t)block & (align - 1)) != 0;
@@ -532,9 +532,9 @@ static void crux_block_check(void* block, size_t size, size_t align) {
     }
 }
 #endif
-static void crux_block_free(void* block, size_t size, size_t align) {
+static void agni_block_free(void* block, size_t size, size_t align) {
 #ifdef AGNI_ASAN
-    crux_block_check(block, size, align);
+    agni_block_check(block, size, align);
 #else
     (void)size;
 #endif
@@ -556,7 +556,7 @@ static void crux_block_free(void* block, size_t size, size_t align) {
 // The trace id sits in the 8 bytes before the payload; the header area is max(16, align) bytes,
 // so the payload keeps the block's alignment.
 static uint64_t next_resource;
-static size_t crux_header_size(size_t align) {
+static size_t agni_header_size(size_t align) {
     return align > AGNI_MALLOC_ALIGN ? align : AGNI_MALLOC_ALIGN;
 }
 #endif
@@ -608,11 +608,11 @@ void* agni_try_allocate(size_t bytes, size_t align, const char* type) {
         bytes = 1;
     }
 #if AGNI_TRACE_RESOURCES
-    const size_t header = crux_header_size(align);
+    const size_t header = agni_header_size(align);
     if (bytes > AGNI_SIZE_LIMIT - header || next_resource == UINT64_MAX) {
         return NULL;
     }
-    char* block = crux_block_allocate(header + bytes, align);
+    char* block = agni_block_allocate(header + bytes, align);
     if (!block) {
         return NULL;
     }
@@ -626,7 +626,7 @@ void* agni_try_allocate(size_t bytes, size_t align, const char* type) {
     return payload;
 #else
     (void)type;
-    void* pointer = crux_block_allocate(bytes, align);
+    void* pointer = agni_block_allocate(bytes, align);
 #ifdef AGNI_ASAN_FAULT
     // Same test fault as agni_allocate, so ASan fault injection covers `try new` too.
     if (pointer) {
@@ -638,7 +638,7 @@ void* agni_try_allocate(size_t bytes, size_t align, const char* type) {
 }
 void* agni_allocate(size_t bytes, size_t align, const char* type, const char* file, unsigned line,
                     unsigned column) {
-    const AgniHostRt* host = __atomic_load_n(&crux_host_rt, __ATOMIC_ACQUIRE);
+    const AgniHostRt* host = __atomic_load_n(&agni_host_rt, __ATOMIC_ACQUIRE);
     if (host && host->allocate && host->allocate != agni_allocate) {
         return host->allocate(bytes, align, type, file, line, column);
     }
@@ -649,11 +649,11 @@ void* agni_allocate(size_t bytes, size_t align, const char* type, const char* fi
         agni_panic("P0005: allocation failed", file, line, column);
     }
 #if AGNI_TRACE_RESOURCES
-    const size_t header = crux_header_size(align);
+    const size_t header = agni_header_size(align);
     if (bytes > AGNI_SIZE_LIMIT - header || next_resource == UINT64_MAX) {
         agni_panic("P0005: allocation failed", file, line, column);
     }
-    char* block = crux_block_allocate(header + bytes, align);
+    char* block = agni_block_allocate(header + bytes, align);
     if (!block) {
         agni_panic("P0005: allocation failed", file, line, column);
     }
@@ -667,7 +667,7 @@ void* agni_allocate(size_t bytes, size_t align, const char* type, const char* fi
     return payload;
 #else
     (void)type;
-    void* pointer = crux_block_allocate(bytes, align);
+    void* pointer = agni_block_allocate(bytes, align);
     if (!pointer) {
         agni_panic("P0005: allocation failed", file, line, column);
     }
@@ -678,7 +678,7 @@ void* agni_allocate(size_t bytes, size_t align, const char* type, const char* fi
 #endif
 }
 void agni_deallocate(void* pointer, size_t bytes, size_t align, const char* type) {
-    const AgniHostRt* host = __atomic_load_n(&crux_host_rt, __ATOMIC_ACQUIRE);
+    const AgniHostRt* host = __atomic_load_n(&agni_host_rt, __ATOMIC_ACQUIRE);
     if (host && host->deallocate && host->deallocate != agni_deallocate) {
         host->deallocate(pointer, bytes, align, type);
         return;
@@ -688,28 +688,28 @@ void agni_deallocate(void* pointer, size_t bytes, size_t align, const char* type
     uint64_t id;
     memcpy(&id, payload - sizeof id, sizeof id);
     fprintf(stderr, "agni.free %llu %s\n", (unsigned long long)id, type);
-    crux_block_free(payload - crux_header_size(align),
-                    crux_header_size(align) + (bytes ? bytes : 1), align);
+    agni_block_free(payload - agni_header_size(align),
+                    agni_header_size(align) + (bytes ? bytes : 1), align);
 #else
     (void)type;
-    crux_block_free(pointer, bytes, align);
+    agni_block_free(pointer, bytes, align);
 #endif
 }
 // R5.1b: the raw `std::memory` trio (alloc / free / realloc). NULL on failure (the
 // caller's `u8*?`), never a panic; the compiler validates align before the call (P0010). No
 // trace header: these blocks never meet agni_deallocate.
 void* agni_rt_allocate(size_t size, size_t align) {
-    return crux_block_allocate(size, align);
+    return agni_block_allocate(size, align);
 }
 void agni_rt_deallocate(void* pointer, size_t size, size_t align) {
     if (pointer) {
-        crux_block_free(pointer, size, align);
+        agni_block_free(pointer, size, align);
     }
 }
 // On failure the old block stays live and untouched (C realloc contract).
 void* agni_rt_reallocate(void* pointer, size_t old_size, size_t align, size_t new_size) {
     if (!pointer) {
-        return crux_block_allocate(new_size, align);
+        return agni_block_allocate(new_size, align);
     }
     if (!new_size) {
         new_size = 1;
@@ -719,20 +719,20 @@ void* agni_rt_reallocate(void* pointer, size_t old_size, size_t align, size_t ne
     }
     if (align <= AGNI_MALLOC_ALIGN) {
 #ifdef AGNI_ASAN
-        crux_block_check(pointer, old_size, align);
+        agni_block_check(pointer, old_size, align);
 #endif
         return realloc(pointer, new_size);
     }
-    void* moved = crux_block_allocate(new_size, align);
+    void* moved = agni_block_allocate(new_size, align);
     if (!moved) {
         return NULL;
     }
     memcpy(moved, pointer, old_size < new_size ? old_size : new_size);
-    crux_block_free(pointer, old_size, align);
+    agni_block_free(pointer, old_size, align);
     return moved;
 }
 void agni_note_drop(const char* type) {
-    const AgniHostRt* host = __atomic_load_n(&crux_host_rt, __ATOMIC_ACQUIRE);
+    const AgniHostRt* host = __atomic_load_n(&agni_host_rt, __ATOMIC_ACQUIRE);
     if (host && host->note_drop && host->note_drop != agni_note_drop) {
         host->note_drop(type);
         return;
@@ -769,7 +769,7 @@ int agni_test_main(int argc, char** argv, uint64_t count, const AgniTest* tests,
     }
     const int selected = argc >= 2 && strcmp(argv[1], "--agni-test-run") == 0;
     if (argc >= 2 && !selected) {
-        fputs("crux test binary: usage: [--agni-test-list | --agni-test-run INDEX...]\n", stderr);
+        fputs("agni test binary: usage: [--agni-test-list | --agni-test-run INDEX...]\n", stderr);
         return 2;
     }
     const uint64_t runs = selected ? (uint64_t)(argc - 2) : count;
@@ -779,7 +779,7 @@ int agni_test_main(int argc, char** argv, uint64_t count, const AgniTest* tests,
             char* end = NULL;
             index = strtoull(argv[k + 2], &end, 10);
             if (end == argv[k + 2] || *end != '\0' || index >= count) {
-                fprintf(stderr, "crux test binary: no test %s\n", argv[k + 2]);
+                fprintf(stderr, "agni test binary: no test %s\n", argv[k + 2]);
                 return 2;
             }
         }
@@ -804,7 +804,7 @@ typedef struct {
     uint64_t state;
 } AgniBencher;
 typedef void (*AgniBench)(AgniBencher*);
-static uint64_t crux_bench_now_ns(void) {
+static uint64_t agni_bench_now_ns(void) {
 #ifdef _WIN32
     LARGE_INTEGER f, c;
     if (!QueryPerformanceFrequency(&f) || !QueryPerformanceCounter(&c) || f.QuadPart <= 0) {
@@ -853,13 +853,13 @@ int agni_bench_main(int argc, char** argv, uint64_t count, const AgniBench* benc
                 samples = 1;
             }
         } else {
-            fprintf(stderr, "crux bench binary: usage: [--agni-bench-list | --agni-bench-run I "
+            fprintf(stderr, "agni bench binary: usage: [--agni-bench-list | --agni-bench-run I "
                             "[--warmup-ms M] [--samples S]]\n");
             return 2;
         }
     }
     if (has_run && target_index >= count) {
-        fprintf(stderr, "crux bench binary: no bench %llu\n", (unsigned long long)target_index);
+        fprintf(stderr, "agni bench binary: no bench %llu\n", (unsigned long long)target_index);
         return 2;
     }
     uint64_t start_idx = has_run ? target_index : 0;
@@ -869,12 +869,12 @@ int agni_bench_main(int argc, char** argv, uint64_t count, const AgniBench* benc
         uint64_t n = 1;
         uint64_t warmup_budget = warmup_ms * 1000000ULL;
         uint64_t target_sample_ns = 10000000ULL;
-        uint64_t warmup_start = crux_bench_now_ns();
+        uint64_t warmup_start = agni_bench_now_ns();
         for (;;) {
             AgniBencher b = {n, n, 0, 0, 0, 0, 0, 0};
             benches[idx](&b);
             uint64_t dt = b.end_ns >= b.start_ns ? b.end_ns - b.start_ns : 0;
-            uint64_t elapsed = crux_bench_now_ns() - warmup_start;
+            uint64_t elapsed = agni_bench_now_ns() - warmup_start;
             if (dt >= target_sample_ns || n >= (1ULL << 30)) {
                 if (dt > target_sample_ns * 2 && n > 1) {
                     uint64_t scaled = (n * target_sample_ns) / dt;
@@ -955,18 +955,18 @@ typedef struct {
     uint64_t total;
 } AgniErrorTraceRing;
 
-static int crux_error_trace_tls_state = 0; // 0 = uninit, 1 = creating, 2 = ready, -1 = failed
+static int agni_error_trace_tls_state = 0; // 0 = uninit, 1 = creating, 2 = ready, -1 = failed
 #ifdef _WIN32
-static DWORD crux_error_trace_tls_key = 0;
-static void WINAPI crux_error_trace_fls_free(PVOID ptr) {
+static DWORD agni_error_trace_tls_key = 0;
+static void WINAPI agni_error_trace_fls_free(PVOID ptr) {
     free(ptr);
 }
 #else
-static pthread_key_t crux_error_trace_tls_key;
+static pthread_key_t agni_error_trace_tls_key;
 #endif
 
-static int crux_error_trace_init_key(void) {
-    int state = __atomic_load_n(&crux_error_trace_tls_state, __ATOMIC_ACQUIRE);
+static int agni_error_trace_init_key(void) {
+    int state = __atomic_load_n(&agni_error_trace_tls_state, __ATOMIC_ACQUIRE);
     if (state == 2) {
         return 1;
     }
@@ -974,26 +974,26 @@ static int crux_error_trace_init_key(void) {
         return 0;
     }
     int expected = 0;
-    if (__atomic_compare_exchange_n(&crux_error_trace_tls_state, &expected, 1, 0,
+    if (__atomic_compare_exchange_n(&agni_error_trace_tls_state, &expected, 1, 0,
                                     __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
 #ifdef _WIN32
-        DWORD key = FlsAlloc(crux_error_trace_fls_free);
+        DWORD key = FlsAlloc(agni_error_trace_fls_free);
         if (key == FLS_OUT_OF_INDEXES) {
-            __atomic_store_n(&crux_error_trace_tls_state, -1, __ATOMIC_RELEASE);
+            __atomic_store_n(&agni_error_trace_tls_state, -1, __ATOMIC_RELEASE);
             return 0;
         }
-        crux_error_trace_tls_key = key;
+        agni_error_trace_tls_key = key;
 #else
-        if (pthread_key_create(&crux_error_trace_tls_key, free) != 0) {
-            __atomic_store_n(&crux_error_trace_tls_state, -1, __ATOMIC_RELEASE);
+        if (pthread_key_create(&agni_error_trace_tls_key, free) != 0) {
+            __atomic_store_n(&agni_error_trace_tls_state, -1, __ATOMIC_RELEASE);
             return 0;
         }
 #endif
-        __atomic_store_n(&crux_error_trace_tls_state, 2, __ATOMIC_RELEASE);
+        __atomic_store_n(&agni_error_trace_tls_state, 2, __ATOMIC_RELEASE);
         return 1;
     }
     for (;;) {
-        state = __atomic_load_n(&crux_error_trace_tls_state, __ATOMIC_ACQUIRE);
+        state = __atomic_load_n(&agni_error_trace_tls_state, __ATOMIC_ACQUIRE);
         if (state == 2) {
             return 1;
         }
@@ -1003,24 +1003,24 @@ static int crux_error_trace_init_key(void) {
     }
 }
 
-static AgniErrorTraceRing* crux_error_trace_ring_get(int create) {
-    if (!crux_error_trace_init_key()) {
+static AgniErrorTraceRing* agni_error_trace_ring_get(int create) {
+    if (!agni_error_trace_init_key()) {
         return NULL;
     }
 #ifdef _WIN32
-    AgniErrorTraceRing* ring = (AgniErrorTraceRing*)FlsGetValue(crux_error_trace_tls_key);
+    AgniErrorTraceRing* ring = (AgniErrorTraceRing*)FlsGetValue(agni_error_trace_tls_key);
     if (!ring && create) {
         ring = (AgniErrorTraceRing*)calloc(1, sizeof(AgniErrorTraceRing));
-        if (ring && !FlsSetValue(crux_error_trace_tls_key, ring)) {
+        if (ring && !FlsSetValue(agni_error_trace_tls_key, ring)) {
             free(ring);
             ring = NULL;
         }
     }
 #else
-    AgniErrorTraceRing* ring = (AgniErrorTraceRing*)pthread_getspecific(crux_error_trace_tls_key);
+    AgniErrorTraceRing* ring = (AgniErrorTraceRing*)pthread_getspecific(agni_error_trace_tls_key);
     if (!ring && create) {
         ring = (AgniErrorTraceRing*)calloc(1, sizeof(AgniErrorTraceRing));
-        if (ring && pthread_setspecific(crux_error_trace_tls_key, ring) != 0) {
+        if (ring && pthread_setspecific(agni_error_trace_tls_key, ring) != 0) {
             free(ring);
             ring = NULL;
         }
@@ -1029,8 +1029,8 @@ static AgniErrorTraceRing* crux_error_trace_ring_get(int create) {
     return ring;
 }
 
-static const AgniErrorTraceEntry* crux_error_trace_at(uint32_t index) {
-    const AgniErrorTraceRing* ring = crux_error_trace_ring_get(0);
+static const AgniErrorTraceEntry* agni_error_trace_at(uint32_t index) {
+    const AgniErrorTraceRing* ring = agni_error_trace_ring_get(0);
     if (!ring || index >= ring->count) {
         return NULL;
     }
@@ -1042,13 +1042,13 @@ static const AgniErrorTraceEntry* crux_error_trace_at(uint32_t index) {
 }
 
 void agni_rt_error_trace_print(void) {
-    const AgniErrorTraceRing* ring = crux_error_trace_ring_get(0);
+    const AgniErrorTraceRing* ring = agni_error_trace_ring_get(0);
     if (!ring || ring->count == 0) {
         return;
     }
     fprintf(stderr, "agni-error-trace count=%u\n", (unsigned)ring->count);
     for (uint32_t i = 0; i < ring->count; ++i) {
-        const AgniErrorTraceEntry* entry = crux_error_trace_at(i);
+        const AgniErrorTraceEntry* entry = agni_error_trace_at(i);
         if (!entry) {
             continue;
         }
@@ -1062,10 +1062,10 @@ void agni_rt_error_trace_print(void) {
 
 void agni_error_trace_record(uint32_t kind, const char* fn, const char* file, uint32_t line,
                              uint32_t col) {
-    if (!__atomic_load_n(&crux_error_trace_reporter, __ATOMIC_RELAXED)) {
-        __atomic_store_n(&crux_error_trace_reporter, agni_rt_error_trace_print, __ATOMIC_RELEASE);
+    if (!__atomic_load_n(&agni_error_trace_reporter, __ATOMIC_RELAXED)) {
+        __atomic_store_n(&agni_error_trace_reporter, agni_rt_error_trace_print, __ATOMIC_RELEASE);
     }
-    AgniErrorTraceRing* ring = crux_error_trace_ring_get(1);
+    AgniErrorTraceRing* ring = agni_error_trace_ring_get(1);
     if (!ring) {
         return;
     }
@@ -1086,12 +1086,12 @@ void agni_error_trace_record(uint32_t kind, const char* fn, const char* file, ui
 }
 
 uint32_t agni_rt_error_trace_count(void) {
-    const AgniErrorTraceRing* ring = crux_error_trace_ring_get(0);
+    const AgniErrorTraceRing* ring = agni_error_trace_ring_get(0);
     return ring ? ring->count : 0u;
 }
 
 void agni_rt_error_trace_clear(void) {
-    AgniErrorTraceRing* ring = crux_error_trace_ring_get(0);
+    AgniErrorTraceRing* ring = agni_error_trace_ring_get(0);
     if (ring) {
         ring->count = 0u;
         ring->total = 0ULL;
@@ -1099,27 +1099,27 @@ void agni_rt_error_trace_clear(void) {
 }
 
 uint32_t agni_rt_error_trace_kind(uint32_t index) {
-    const AgniErrorTraceEntry* entry = crux_error_trace_at(index);
+    const AgniErrorTraceEntry* entry = agni_error_trace_at(index);
     return entry ? entry->kind : 0u;
 }
 
 uint32_t agni_rt_error_trace_line(uint32_t index) {
-    const AgniErrorTraceEntry* entry = crux_error_trace_at(index);
+    const AgniErrorTraceEntry* entry = agni_error_trace_at(index);
     return entry ? entry->line : 0u;
 }
 
 uint32_t agni_rt_error_trace_col(uint32_t index) {
-    const AgniErrorTraceEntry* entry = crux_error_trace_at(index);
+    const AgniErrorTraceEntry* entry = agni_error_trace_at(index);
     return entry ? entry->col : 0u;
 }
 
 const char* agni_rt_error_trace_fn(uint32_t index) {
-    const AgniErrorTraceEntry* entry = crux_error_trace_at(index);
+    const AgniErrorTraceEntry* entry = agni_error_trace_at(index);
     return entry && entry->fn ? entry->fn : agni_no_text;
 }
 
 const char* agni_rt_error_trace_file(uint32_t index) {
-    const AgniErrorTraceEntry* entry = crux_error_trace_at(index);
+    const AgniErrorTraceEntry* entry = agni_error_trace_at(index);
     return entry && entry->file ? entry->file : agni_no_text;
 }
 

@@ -549,7 +549,7 @@ auto HttpGetToFile(const std::string& url, const Fs::path& outPath, const Fs::pa
         cfg += '\n';
     }
 
-    static const std::vector<std::string> k_StripEnv = {"AGNI_REGISTRY_TOKEN", "CRUX_REGISTRY_TOKEN"};
+    static const std::vector<std::string> k_StripEnv = {"AGNI_REGISTRY_TOKEN"};
     const auto k_Res = TryCaptureProcess({*k_CurlExe, "--config", "-"}, size_t{64} * 1024, false,
                                          k_UpgradeHttpTimeoutMs, &cfg, &k_StripEnv);
     if (!k_Res)
@@ -1066,24 +1066,6 @@ auto InstalledEntry(const Fs::path& prefix, const Fs::path& relative, Fs::file_t
     return true;
 }
 
-auto MatchingFiles(const Fs::path& a, const Fs::path& b) -> bool
-{
-    std::ifstream left(a, std::ios::binary);
-    std::ifstream right(b, std::ios::binary);
-    std::array<char, 32768> x{};
-    std::array<char, 32768> y{};
-    while (left && right)
-    {
-        left.read(x.data(), static_cast<std::streamsize>(x.size()));
-        right.read(y.data(), static_cast<std::streamsize>(y.size()));
-        if (left.gcount() != right.gcount() || !std::equal(x.begin(), x.begin() + left.gcount(), y.begin()))
-        {
-            return false;
-        }
-    }
-    return left.eof() && right.eof() && !left.bad() && !right.bad();
-}
-
 auto MoveUpgradeFile(const Fs::path& from, const Fs::path& to) -> std::error_code
 {
     std::error_code ec;
@@ -1162,7 +1144,7 @@ auto InstallPayload(const Fs::path& payload, const Fs::path& prefix, const Fs::p
     if (legacy)
     {
         // Move former tools outside PATH. Do not remove equivalently named user programs.
-        for (const char* name : {"agnic", "fmt-cx", "crux", "cruxc"})
+        for (const char* name : {"agnic", "fmt-cx"})
         {
             const auto k_Rel = Fs::path("bin") / (std::string(name) + k_Suffix);
             const auto k_Path = prefix / k_Rel;
@@ -1176,11 +1158,6 @@ auto InstallPayload(const Fs::path& payload, const Fs::path& prefix, const Fs::p
                 return std::unexpected(k_HasRel.error());
             }
             if (!*k_HasRel)
-            {
-                continue;
-            }
-            if ((std::string_view(name) == "crux" && !MatchingFiles(k_Path, self)) ||
-                (std::string_view(name) == "cruxc" && !MatchingFiles(k_Path, prefix / k_Previous)))
             {
                 continue;
             }

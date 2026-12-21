@@ -3782,7 +3782,7 @@ fn main(): i32 {
         # A cached success must not hide the fault: the hook forces a rebuild.
         initial = build()
         self.assertEqual(initial.returncode, 0, initial.stdout + initial.stderr)
-        for fault, line, reason in (("ir-text", "crux_internal_ir_fault ir-text", "expected top-level entity"),
+        for fault, line, reason in (("ir-text", "agni_internal_ir_fault ir-text", "expected top-level entity"),
                                     ("ir-verify", "define internal void @agni.fault()", "does not have terminator")):
             with self.subTest(fault=fault):
                 for attempt in range(2):

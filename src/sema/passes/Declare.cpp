@@ -562,7 +562,7 @@ void UnitDeclarations::DeclareFunctions(LexicalBinders& lexicalBinders, CSymbolT
     }
     for (auto& c : unit.m_Module.m_Constants)
     {
-        c.m_LinkName = "crux_const_" + unit.m_Module.m_Name + '$' + c.m_Name;
+        c.m_LinkName = "agni_const_" + unit.m_Module.m_Name + '$' + c.m_Name;
     }
     for (auto& g : unit.m_Module.m_Globals)
     {

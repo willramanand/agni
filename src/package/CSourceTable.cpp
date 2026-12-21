@@ -278,7 +278,7 @@ auto CSourcesFromToml(const toml::node& node) -> std::expected<std::map<std::str
                 cs.m_Module = std::move(*s);
                 const auto k_Segs = CImportSegments(cs.m_Module);
                 if (k_Segs.empty() || !std::all_of(k_Segs.begin(), k_Segs.end(), CImportIdentifier) ||
-                    k_Segs.front() == "std" || k_Segs.front() == "crux" || k_Segs.front() == "agni")
+                    k_Segs.front() == "std" || k_Segs.front() == "agni")
                 {
                     return PackageError("PKG0001", k_Where + " module must be valid Agni identifier segments");
                 }

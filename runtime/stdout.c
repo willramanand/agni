@@ -22,7 +22,7 @@ void agni_rt_flush_stdout_local(void) {
 // operation (a panic there), so a flush that fails or re-enters is dropped.
 void agni_rt_flush_stdout(void) {
     agni_rt_flush_stdout_local();
-    const AgniHostRt* host = __atomic_load_n(&crux_host_rt, __ATOMIC_ACQUIRE);
+    const AgniHostRt* host = __atomic_load_n(&agni_host_rt, __ATOMIC_ACQUIRE);
     if (host && host->flush_stdout && host->flush_stdout != agni_rt_flush_stdout) {
         host->flush_stdout();
     }

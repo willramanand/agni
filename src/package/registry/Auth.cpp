@@ -141,9 +141,7 @@ void OpenBrowserUrl(const std::string& url)
         return buf;
     };
     const auto k_SavedAgni = k_ReadWenv(L"AGNI_REGISTRY_TOKEN");
-    const auto k_SavedCrux = k_ReadWenv(L"CRUX_REGISTRY_TOKEN");
     SetEnvironmentVariableW(L"AGNI_REGISTRY_TOKEN", nullptr);
-    SetEnvironmentVariableW(L"CRUX_REGISTRY_TOKEN", nullptr);
     const int k_Wlen = MultiByteToWideChar(CP_UTF8, 0, url.data(), static_cast<int>(url.size()), nullptr, 0);
     if (k_Wlen > 0)
     {
@@ -154,10 +152,6 @@ void OpenBrowserUrl(const std::string& url)
     if (k_SavedAgni)
     {
         SetEnvironmentVariableW(L"AGNI_REGISTRY_TOKEN", k_SavedAgni->c_str());
-    }
-    if (k_SavedCrux)
-    {
-        SetEnvironmentVariableW(L"CRUX_REGISTRY_TOKEN", k_SavedCrux->c_str());
     }
 #else
 #if defined(__APPLE__)
@@ -172,7 +166,6 @@ void OpenBrowserUrl(const std::string& url)
         if (k_Grand == 0)
         {
             ::unsetenv("AGNI_REGISTRY_TOKEN");
-            ::unsetenv("CRUX_REGISTRY_TOKEN");
             execlp(k_Opener, k_Opener, url.c_str(), static_cast<char*>(nullptr));
             _exit(127);
         }

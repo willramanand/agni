@@ -239,7 +239,7 @@ auto Instantiator::FinishClone(const Expr& e, E c) -> E
     // reads_through_shared_self); its bound calls get
     // `&P` = `& &T`, so the receiver is read once to reach the `&T` the method
     // takes.
-    if (e.m_LinkName.StartsWith("crux_bound$") && !c->m_Args.empty() && c->m_Args[0]->m_Type.Reference() &&
+    if (e.m_LinkName.StartsWith("agni_bound$") && !c->m_Args.empty() && c->m_Args[0]->m_Type.Reference() &&
         c->m_Args[0]->m_Type.m_Element && c->m_Args[0]->m_Type.m_Element->Reference() &&
         c->m_Args[0]->m_Type.m_Element->m_Element &&
         c->m_Args[0]->m_Type.m_Element->m_Element->m_Form == Type::Form::Named)
@@ -337,7 +337,7 @@ auto Instantiator::FinishClone(const Expr& e, E c) -> E
         c->m_InstanceCall = k_Call;
         QueueCallee(k_Call, e.m_Span);
     }
-    else if (e.m_LinkName.StartsWith("crux_bound$") && e.m_Kind == Expr::Kind::Call &&
+    else if (e.m_LinkName.StartsWith("agni_bound$") && e.m_Kind == Expr::Kind::Call &&
              e.m_CastType->m_Form == Type::Form::Parameter)
     {
         // R4-1 (D946): `T.name(..)` names its Self type (cast_type) instead of a
@@ -360,7 +360,7 @@ auto Instantiator::FinishClone(const Expr& e, E c) -> E
             NoteCallee(c->m_LinkName);
         }
     }
-    else if (const auto k_Call = e.m_LinkName.StartsWith("crux_bound$") && !c->m_Args.empty()
+    else if (const auto k_Call = e.m_LinkName.StartsWith("agni_bound$") && !c->m_Args.empty()
                                      ? TemplateMethod(e, c->m_Args[0]->m_Type)
                                      : nullptr)
     {
@@ -371,7 +371,7 @@ auto Instantiator::FinishClone(const Expr& e, E c) -> E
         c->m_InstanceCall = k_Call;
         QueueCallee(k_Call, e.m_Span);
     }
-    else if (e.m_LinkName.StartsWith("crux_bound$") && !c->m_Args.empty())
+    else if (e.m_LinkName.StartsWith("agni_bound$") && !c->m_Args.empty())
     {
         c->m_LinkName = ConcreteMethod(e, c->m_Args[0]->m_Type);
         NoteCallee(c->m_LinkName);

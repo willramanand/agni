@@ -213,7 +213,7 @@ auto PrepareDevDeps(const Digest& secret, const DevDepsKeyInput& input, const st
         dllExtra.push_back("/IMPLIB:" + k_StagedLib.string());
         if (!ctorObjPath.empty())
         {
-            dllExtra.emplace_back("/INCLUDE:crux_dev_deps_mark_exe_ctor");
+            dllExtra.emplace_back("/INCLUDE:agni_dev_deps_mark_exe_ctor");
         }
     }
     else

@@ -7,7 +7,7 @@
 // `<instances>` shards or whole-program CGUs).
 //
 // Location:
-//   - Controlled by `AGNI_STD_CACHE` (fallback `CRUX_STD_CACHE`):
+//   - Controlled by `AGNI_STD_CACHE`:
 //     - `"off"` / `"0"` / `"false"` -> disabled.
 //     - Non-empty path -> use that directory.
 //     - Unset/empty -> `%LOCALAPPDATA%/agni/std-cache` on Windows,
@@ -54,7 +54,7 @@ constexpr uint64_t k_StdCacheDefaultMaxBytes = uint64_t{512} << 20U; // 512 MiB 
 auto ResolveStdlibCacheDir(bool noIncremental, bool verifyIncremental) -> std::optional<std::filesystem::path>;
 
 // Resolves the total global stdlib cache size budget in bytes
-// (`AGNI_STD_CACHE_MAX_MIB`, fallback `CRUX_STD_CACHE_MAX_MIB`; `0` =
+// (`AGNI_STD_CACHE_MAX_MIB`; `0` =
 // unlimited, default 512 MiB).
 auto ResolveStdlibCacheMaxBytes() -> uint64_t;
 

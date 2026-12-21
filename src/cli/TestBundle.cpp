@@ -406,7 +406,7 @@ auto StageBundle(const Fs::path& root, const Fs::path& bundleDir, std::span<cons
     -> std::expected<Fs::path, Project::Error>
 {
     const auto k_InsideBundle = bundleDir.lexically_relative(root);
-    if (!k_InsideBundle.empty() && (*k_InsideBundle.begin() == ".agni" || *k_InsideBundle.begin() == ".crux"))
+    if (!k_InsideBundle.empty() && *k_InsideBundle.begin() == ".agni")
     {
         if (const auto k_Ok = Agni::TryRequireNoLinks(root, k_InsideBundle, "test bundle directory"); !k_Ok)
         {

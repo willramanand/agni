@@ -174,7 +174,7 @@ auto ValidateArchiveRelpath(std::string_view raw, bool isDir) -> std::expected<s
             return RegError("PKG0007", "archive entry uses Windows reserved name: " + Shown(raw));
         }
         const std::string k_Low = AsciiLower(k_Seg);
-        if (k_Low == ".git" || k_Low == ".agni" || k_Low == ".crux" || k_Low.starts_with(".env"))
+        if (k_Low == ".git" || k_Low == ".agni" || k_Low.starts_with(".env"))
         {
             return RegError("PKG0007", "archive contains forbidden metadata path: " + Shown(raw));
         }
@@ -458,7 +458,7 @@ auto GitignoredBy(const std::vector<GitignoreRule>& rules, std::string_view relP
 auto BuiltinExcludedEntry(std::string_view relPath, std::string_view baseName, bool isDir) -> bool
 {
     const std::string k_Low = AsciiLower(baseName);
-    if (k_Low == ".git" || k_Low == ".agni" || k_Low == ".crux" || k_Low == ".ds_store" || k_Low.starts_with(".env") ||
+    if (k_Low == ".git" || k_Low == ".agni" || k_Low == ".ds_store" || k_Low.starts_with(".env") ||
         k_Low.ends_with(".staged") || (isDir && (k_Low == "target" || k_Low == "build" || k_Low.starts_with("build-"))))
     {
         return true;

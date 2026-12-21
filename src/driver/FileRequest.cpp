@@ -950,10 +950,6 @@ auto FileRequest::ValidateOutputs(Source& source) const -> bool
         return RecordRequestFailure(
             source, "E0005", "provide an .agni source file; use " + std::string(k_ToolName) + " for manifest builds");
     }
-    if (Fs::path(m_Input).extension() == ".cx")
-    {
-        return RecordRequestFailure(source, "E0005", "rename the source to use the .agni extension");
-    }
     return true;
 }
 

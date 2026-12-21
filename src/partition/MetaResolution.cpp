@@ -34,7 +34,7 @@ auto Instantiator::StdOpsCall(const Expr& e) const -> bool
 {
     // The checker resolves the method call to a Call node.
     return (e.m_Kind == Expr::Kind::Call || e.m_Kind == Expr::Kind::MethodCall) &&
-           e.m_LinkName.StartsWith("crux_bound$") && m_Program.OperatorRole(e.m_BoundInterface) != LangItem::Count;
+           e.m_LinkName.StartsWith("agni_bound$") && m_Program.OperatorRole(e.m_BoundInterface) != LangItem::Count;
 }
 
 auto Instantiator::ScalarReceiver(const Expr& c) -> bool

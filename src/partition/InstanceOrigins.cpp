@@ -358,7 +358,7 @@ auto OriginIndex::IsStandardSymbol(std::string_view name, std::vector<size_t>& e
             return IsStandardUnit(k_It->second);
         }
     }
-    return name.starts_with("agni_rt_") || name.starts_with("agni_math_") || name.starts_with("crux_cpu_") ||
+    return name.starts_with("agni_rt_") || name.starts_with("agni_math_") || name.starts_with("agni_cpu_") ||
            name.starts_with("agni_try_") || name == "agni_panic" || name == "agni_allocate" ||
            name == "agni_deallocate" || name == "agni_note_drop";
 }

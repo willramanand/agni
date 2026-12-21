@@ -126,8 +126,7 @@ auto RunCleanCommand(const Fs::path& manifest, const std::string& cliBuildDir, c
     }
     if (!Agni::SamePath(k_EffectiveBuildRoot, root / k_StateDir / "build") &&
         !Agni::SamePath(k_EffectiveBuildRoot, root / k_StateDir) &&
-        !Agni::SamePath(k_EffectiveBuildRoot, root / ".agni/build") &&
-        !Agni::SamePath(k_EffectiveBuildRoot, root / ".crux/build"))
+        !Agni::SamePath(k_EffectiveBuildRoot, root / ".agni/build"))
     {
         std::error_code ec;
         const auto k_Status = Fs::symlink_status(k_EffectiveBuildRoot, ec);

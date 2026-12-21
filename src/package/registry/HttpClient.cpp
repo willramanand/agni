@@ -584,7 +584,7 @@ auto HttpRequest(const std::string& method, const std::string& url,
         cfg += "data-binary = " + *k_EscReq + "\n";
     }
 
-    static const std::vector<std::string> k_StripEnv = {"AGNI_REGISTRY_TOKEN", "CRUX_REGISTRY_TOKEN"};
+    static const std::vector<std::string> k_StripEnv = {"AGNI_REGISTRY_TOKEN"};
     const auto k_Res =
         TryCaptureProcess({*k_CurlExe, "--config", "-"}, size_t{64} * 1024, false, k_HttpTimeoutMs, &cfg, &k_StripEnv);
     if (!k_Res)

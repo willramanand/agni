@@ -5,16 +5,16 @@
 string(REPLACE ";" "|" AGNI_GEN_TEST_INCLUDE "${AGNI_HOST_INCLUDE}")
 string(REPLACE ";" "|" AGNI_GEN_TEST_LIB "${AGNI_HOST_LIB}")
 # Reference twins (step 2): optional toolchains; a missing one is reported and skipped.
-find_program(CRUX_BENCH_CARGO cargo)
-find_program(CRUX_BENCH_GO go)
-find_program(CRUX_BENCH_C3C c3c HINTS "C:/Program Files/c3")
-set(CRUX_BENCH_NINJA "")
+find_program(AGNI_BENCH_CARGO cargo)
+find_program(AGNI_BENCH_GO go)
+find_program(AGNI_BENCH_C3C c3c HINTS "C:/Program Files/c3")
+set(AGNI_BENCH_NINJA "")
 if(CMAKE_GENERATOR MATCHES "Ninja")
-  set(CRUX_BENCH_NINJA "${CMAKE_MAKE_PROGRAM}")
+  set(AGNI_BENCH_NINJA "${CMAKE_MAKE_PROGRAM}")
 endif()
-set(CRUX_BENCH_TOOLS "ninja=${CRUX_BENCH_NINJA}" "cargo=$<$<BOOL:${CRUX_BENCH_CARGO}>:${CRUX_BENCH_CARGO}>"
-  "go=$<$<BOOL:${CRUX_BENCH_GO}>:${CRUX_BENCH_GO}>" "c3c=$<$<BOOL:${CRUX_BENCH_C3C}>:${CRUX_BENCH_C3C}>")
-add_test(NAME gen-project COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_gen_project.py" "$<TARGET_FILE:agni>" "${AGNI_CLANG}" "${CMAKE_CURRENT_BINARY_DIR}/test-gen-work" "include=${AGNI_GEN_TEST_INCLUDE}" "lib=${AGNI_GEN_TEST_LIB}" ${CRUX_BENCH_TOOLS})
+set(AGNI_BENCH_TOOLS "ninja=${AGNI_BENCH_NINJA}" "cargo=$<$<BOOL:${AGNI_BENCH_CARGO}>:${AGNI_BENCH_CARGO}>"
+  "go=$<$<BOOL:${AGNI_BENCH_GO}>:${AGNI_BENCH_GO}>" "c3c=$<$<BOOL:${AGNI_BENCH_C3C}>:${AGNI_BENCH_C3C}>")
+add_test(NAME gen-project COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_gen_project.py" "$<TARGET_FILE:agni>" "${AGNI_CLANG}" "${CMAKE_CURRENT_BINARY_DIR}/test-gen-work" "include=${AGNI_GEN_TEST_INCLUDE}" "lib=${AGNI_GEN_TEST_LIB}" ${AGNI_BENCH_TOOLS})
 add_test(NAME host-lease COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_host_lease.py"
   "${CMAKE_CURRENT_BINARY_DIR}/test-host-lease-work")
 # P2 a2: harness children (agni fmt) die with the harness (orphans from a killed G2).
@@ -59,8 +59,8 @@ add_test(NAME runtime-struct-step COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CU
 add_test(NAME bench-builds COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/scripts/benchmark_builds.py"
   --agni "$<TARGET_FILE:agni>" --baseline-agni "$<TARGET_FILE:agni>" --work "${CMAKE_CURRENT_BINARY_DIR}/test-bench-work"
   --out "${CMAKE_CURRENT_BINARY_DIR}/test-bench-work/result.json" --label test --sizes 10k --opts O0 --samples 1
-  --clang "${AGNI_CLANG}" "--ninja=${CRUX_BENCH_NINJA}" "--cargo=$<$<BOOL:${CRUX_BENCH_CARGO}>:${CRUX_BENCH_CARGO}>"
-  "--go=$<$<BOOL:${CRUX_BENCH_GO}>:${CRUX_BENCH_GO}>" "--c3c=$<$<BOOL:${CRUX_BENCH_C3C}>:${CRUX_BENCH_C3C}>"
+  --clang "${AGNI_CLANG}" "--ninja=${AGNI_BENCH_NINJA}" "--cargo=$<$<BOOL:${AGNI_BENCH_CARGO}>:${AGNI_BENCH_CARGO}>"
+  "--go=$<$<BOOL:${AGNI_BENCH_GO}>:${AGNI_BENCH_GO}>" "--c3c=$<$<BOOL:${AGNI_BENCH_C3C}>:${AGNI_BENCH_C3C}>"
   "--include=${AGNI_GEN_TEST_INCLUDE}" "--lib=${AGNI_GEN_TEST_LIB}" --check
   --lease "${CMAKE_CURRENT_BINARY_DIR}/test-bench-work/host-lease.json" --lease-owner ctest)
 # Perf counter gate (fast-builds step 3): exact `--timings` counters of the 10k project (cold,

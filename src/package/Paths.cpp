@@ -173,15 +173,6 @@ auto TryDiscover(const Fs::path& start, Fs::path* logicalOut) -> std::expected<F
             }
             return canonical;
         }
-        const auto k_Legacy = Internal::PathOccupied(root / "crux.toml");
-        if (!k_Legacy)
-        {
-            return std::unexpected(k_Legacy.error());
-        }
-        if (*k_Legacy)
-        {
-            return Internal::PackageError("PKG0002", "legacy project found. Convert it to agni.toml before using Agni");
-        }
         if (root == root.parent_path())
         {
             return Internal::PackageError("PKG0002", "no agni.toml found; create a project with " +

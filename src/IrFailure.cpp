@@ -105,7 +105,7 @@ void InjectIrFault(std::string& ir, IrFault fault)
 {
     if (fault == IrFault::Text)
     {
-        ir += "crux_internal_ir_fault ir-text\n";
+        ir += "agni_internal_ir_fault ir-text\n";
     }
 }
 auto IrErrorExcerpt(const std::string& diagnostics, const std::string& staged, const std::string& dumpName,

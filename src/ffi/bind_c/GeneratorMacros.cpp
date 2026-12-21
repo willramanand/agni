@@ -413,7 +413,7 @@ void EvaluateMacros(const LibClang& clang, CXIndex index, const Fs::path& header
     }
     // Same directory as the header: every opened file stays the header's own set
     // (D985).
-    const std::string k_Name = (header.parent_path() / "crux_bind_c_macros.c").string();
+    const std::string k_Name = (header.parent_path() / "agni_bind_c_macros.c").string();
     CXUnsavedFile unsaved{k_Name.c_str(), source.c_str(),
                           static_cast<unsigned long>(source.size())}; // NOLINT(google-runtime-int)
     std::vector<const char*> argv;

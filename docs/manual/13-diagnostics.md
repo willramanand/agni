@@ -604,7 +604,7 @@ A reserved code identifies a planned check. The compiler does not yet issue that
 | `E0608` | unsupported calling convention (`extern Rust fn`: only `C`) | [17](17-c-interop.md) |
 | `E0609` | type has no C layout here: `c struct` field of a non-C type (`bool`, `char`, `i32?`, view, ...), generic `c struct`, `drop fn` on a `c struct`; or a native type in a C function signature; or a `c struct` / `c union` by value on a target without its C rule yet (an `f16` / `bf16` record on x86_64, a `Simd` record on x86_64 Linux / macOS) or of size zero | 13, [17](17-c-interop.md) |
 | `E0610` | C binding feature not implemented yet (`export C let` / `var`: Agni-defined storage C reads) | [17](17-c-interop.md) |
-| `E0611` | duplicate C symbol across the program (`@link::name` symbols included), or one reserved by the runtime (`main`, `crux_*`) | [17](17-c-interop.md) |
+| `E0611` | duplicate C symbol across the program (`@link::name` symbols included), or one reserved by the runtime (`main`, `agni_*`) | [17](17-c-interop.md) |
 | `E0612` | `c union` member read / write / borrow outside an `unsafe { }` block (no active member is tracked) | 13 |
 | `E0613` | an `export C fn` named by `--deny-panic-from` can reach a panic (run-time check, `panic`, allocation failure, or a call through a function pointer); the message names the call chain | [17](17-c-interop.md) |
 | `E0614` | `--emit-header` cannot spell an export in C: a bitfield or packed record, a non-C calling convention, a type with no C form, or two types with one C name | [17](17-c-interop.md) |

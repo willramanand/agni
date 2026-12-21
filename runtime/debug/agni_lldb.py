@@ -1,9 +1,9 @@
-"""Crux LLDB formatters (H1.3b, docs/history.md#debug-sanitizers H1.3; docs/history.md#toolchain).
+"""Agni LLDB formatters (H1.3b, docs/history.md#debug-sanitizers H1.3; docs/history.md#toolchain).
 
 Load once per session (or from ~/.lldbinit):
     command script import <toolchain>/share/agni/debug/agni_lldb.py
 
-Shapes as cruxc describes them (D296, D297, D501):
+Shapes as agni describes them (D296, D297, D501):
   Slice<T> / SliceMut<T>   {ptr: *T, len: usize}         -> len=N + the N elements
   ArrayList<T>             {ptr, count, room, alloc}      -> len=N + the N elements (R5.4c)
   String                   {bytes: ArrayList<u8>}         -> the text, quoted (R5.5c)
@@ -180,7 +180,7 @@ def result_summary(value, internal_dict):
 
 
 def is_payload_enum(sbtype, internal_dict):
-    """A Crux payload enum: a struct whose first member is `tag` of type `<E>::tag`."""
+    """An Agni payload enum: a struct whose first member is `tag` of type `<E>::tag`."""
     sbtype = sbtype.GetCanonicalType()
     if sbtype.GetTypeClass() not in (lldb.eTypeClassStruct, lldb.eTypeClassClass):
         return False
@@ -236,7 +236,7 @@ def __lldb_init_module(debugger, internal_dict):
     def run(command):
         debugger.HandleCommand(command)
 
-    category = "-w crux"
+    category = "-w agni"
     for pattern in ("^Slice<.+>$", "^SliceMut<.+>$"):
         run(f'type synthetic add {category} -x "{pattern}" -l {MODULE}.ViewProvider')
         run(f'type summary add -e {category} -x "{pattern}" -F {MODULE}.view_summary')
@@ -251,8 +251,8 @@ def __lldb_init_module(debugger, internal_dict):
     run(f"type synthetic add {category} --recognizer-function {MODULE}.is_payload_enum -l {MODULE}.EnumProvider")
     run(f"type summary add -e {category} --recognizer-function {MODULE}.is_payload_enum -F {MODULE}.enum_summary")
     # D295: CodeView (and lldb's builtin mapping) shows 1-byte ints as characters. DWARF `i8`
-    # reads back as plain `char` on Linux; Crux `char` is a UTF-32 type, never C `char`.
+    # reads back as plain `char` on Linux; Agni `char` is a UTF-32 type, never C `char`.
     for name, form in (("signed char", "d"), ("unsigned char", "u"), ("char", "d"),
                        ("int8_t", "d"), ("uint8_t", "u")):
         run(f'type format add {category} -f {form} "{name}"')
-    run("type category enable crux")
+    run("type category enable agni")

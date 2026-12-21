@@ -454,7 +454,7 @@ auto BuildWindowsEnvironment(const std::vector<std::string>* unsetEnvironment,
                              const std::vector<std::pair<std::string, std::string>>* setEnvironment)
     -> std::expected<std::wstring, std::string>
 {
-    std::vector<std::wstring> dropKeys{L"AGNI_REGISTRY_TOKEN", L"CRUX_REGISTRY_TOKEN"};
+    std::vector<std::wstring> dropKeys{L"AGNI_REGISTRY_TOKEN"};
     if (unsetEnvironment)
     {
         for (const auto& name : *unsetEnvironment)
@@ -569,7 +569,7 @@ auto BuildPosixEnvironment(const std::vector<std::string>* unsetEnvironment,
                            const std::vector<std::pair<std::string, std::string>>* setEnvironment)
     -> std::vector<std::string>
 {
-    std::vector<std::string> dropKeys{"AGNI_REGISTRY_TOKEN", "CRUX_REGISTRY_TOKEN"};
+    std::vector<std::string> dropKeys{"AGNI_REGISTRY_TOKEN"};
     if (unsetEnvironment)
     {
         dropKeys.insert(dropKeys.end(), unsetEnvironment->begin(), unsetEnvironment->end());

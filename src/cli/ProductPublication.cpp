@@ -30,9 +30,7 @@ auto ProductPublication::GuardMetadata(const Fs::path& written, const char* what
     {
         (void)k_Id;
         if (Agni::SamePath(written, k_Package.m_Root / "agni.toml") ||
-            Agni::SamePath(written, k_Package.m_Root / "agni.lock") ||
-            Agni::SamePath(written, k_Package.m_Root / "crux.toml") ||
-            Agni::SamePath(written, k_Package.m_Root / "crux.lock"))
+            Agni::SamePath(written, k_Package.m_Root / "agni.lock"))
         {
             return std::unexpected(Project::Error("PKG0003", std::string(what) +
                                                                  " must not overwrite package metadata or a linked "
@@ -49,7 +47,7 @@ auto ProductPublication::Preflight(const Fs::path& destination) const -> std::ex
         if (!m_CopyTo.empty())
         {
             const auto k_InsideCopy = m_CopyTo.lexically_relative(m_Root);
-            if (!k_InsideCopy.empty() && (*k_InsideCopy.begin() == ".agni" || *k_InsideCopy.begin() == ".crux"))
+            if (!k_InsideCopy.empty() && *k_InsideCopy.begin() == ".agni")
             {
                 if (const auto k_Ok = Agni::TryRequireNoLinks(m_Root, k_InsideCopy, "copy_to directory"); !k_Ok)
                 {
@@ -90,7 +88,7 @@ auto ProductPublication::Publish(const Fs::path& destination, const std::string&
         return {};
     }
     const auto k_InsideCopy = m_CopyTo.lexically_relative(m_Root);
-    if (!k_InsideCopy.empty() && (*k_InsideCopy.begin() == ".agni" || *k_InsideCopy.begin() == ".crux"))
+    if (!k_InsideCopy.empty() && *k_InsideCopy.begin() == ".agni")
     {
         if (const auto k_Ok = Agni::TryRequireNoLinks(m_Root, k_InsideCopy, "copy_to directory"); !k_Ok)
         {
