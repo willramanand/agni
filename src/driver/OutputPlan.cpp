@@ -23,160 +23,158 @@
 #include "source/SourceFile.hpp"
 #include "target.hpp"
 
-namespace Agni {
-namespace fs = std::filesystem;
+namespace Agni
+{
+namespace Fs = std::filesystem;
 // H1.5 slice 5d (D83, D516): the `--fuzz-target=<fn>` function: `fn <fn>(data:
 // Slice<u8>)` in the root module, returning nothing; nullptr when there is
 // none. Slice 5e (D518): `<module>::<fn>` (what `agni fuzz` passes) names the
 // same function when <module> is the root module's name (`a.b` spelled `a::b`);
 // another module is refused.
-const Function* FuzzTargetFunction(const Program& program,
-                                   std::string_view name) {
-  // In a package build the root's name carries the package id
-  // (`<id>.<declared>`, modules/open_unit.cc): the declared name is what the
-  // user writes.
-  const auto& unit = *program.m_Units[0];
-  const auto& root = unit.m_Module;
-  if (const auto split = name.rfind("::"); split != std::string_view::npos) {
-    std::string_view declared = root.m_Name;
-    const std::string prefix = unit.m_PackageId + '.';
-    if (!unit.m_PackageId.empty() && declared.starts_with(prefix)) {
-      declared.remove_prefix(prefix.size());
+auto FuzzTargetFunction(const Program& program, std::string_view name) -> const Function*
+{
+    // In a package build the root's name carries the package id
+    // (`<id>.<declared>`, modules/open_unit.cc): the declared name is what the
+    // user writes.
+    const auto& unit = *program.m_Units[0];
+    const auto& root = unit.m_Module;
+    if (const auto k_Split = name.rfind("::"); k_Split != std::string_view::npos)
+    {
+        std::string_view declared = root.m_Name;
+        const std::string k_Prefix = unit.m_PackageId + '.';
+        if (!unit.m_PackageId.empty() && declared.starts_with(k_Prefix))
+        {
+            declared.remove_prefix(k_Prefix.size());
+        }
+        std::string spelled;
+        for (const char k_C : declared)
+        {
+            spelled += k_C == '.' ? std::string("::") : std::string(1, k_C);
+        }
+        if (name.substr(0, k_Split) != spelled)
+        {
+            return nullptr;
+        }
+        name = name.substr(k_Split + 2);
     }
-    std::string spelled;
-    for (char c : declared) {
-      spelled += c == '.' ? std::string("::") : std::string(1, c);
+    for (const auto& f : root.m_Functions)
+    {
+        // A generic fn has no body of its own to call until c4 lowers instances
+        // (D115).
+        if (f.m_Name != name || !f.m_Generics.empty())
+        {
+            continue;
+        }
+        const bool k_TakesBytes = f.m_Parameters.size() == 1 && f.m_Parameters[0].m_Type.Slice() &&
+                                  f.m_Parameters[0].m_Type.m_Form == Type::Form::SharedReference &&
+                                  f.m_Parameters[0].m_Type.m_Element->m_Element &&
+                                  f.m_Parameters[0].m_Type.m_Element->m_Element->m_Form == Type::Form::Named &&
+                                  f.m_Parameters[0].m_Type.m_Element->m_Element->m_Name == "u8";
+        return k_TakesBytes && f.m_Result.m_Form == Type::Form::Named && f.m_Result.m_Name == "void" ? &f : nullptr;
     }
-    if (name.substr(0, split) != spelled) {
-      return nullptr;
-    }
-    name = name.substr(split + 2);
-  }
-  for (const auto& f : root.m_Functions) {
-    // A generic fn has no body of its own to call until c4 lowers instances
-    // (D115).
-    if (f.m_Name != name || !f.m_Generics.empty()) {
-      continue;
-    }
-    const bool takes_bytes =
-        f.m_Parameters.size() == 1 && f.m_Parameters[0].m_Type.Slice() &&
-        f.m_Parameters[0].m_Type.m_Form == Type::Form::SharedReference &&
-        f.m_Parameters[0].m_Type.m_Element->m_Element &&
-        f.m_Parameters[0].m_Type.m_Element->m_Element->m_Form == Type::Form::Named &&
-        f.m_Parameters[0].m_Type.m_Element->m_Element->m_Name == "u8";
-    return takes_bytes && f.m_Result.m_Form == Type::Form::Named &&
-                   f.m_Result.m_Name == "void"
-               ? &f
-               : nullptr;
-  }
-  return nullptr;
+    return nullptr;
 }
 // Takes an LLVM-allocated message (LLVMDisposeMessage).
 
-bool PrepareBuildOutput(FileSession& session, const FilePlan& file_plan,
-                        const BuildIdentity& build_identity,
-                        const Program& program, OutputGuard& output_guard) {
-  auto& file_request = session.file_request;
-  auto& source = session.source;
-  const auto fail = [&](std::string code, std::string message) -> bool {
-    RecordFailure(source, Diagnostic{std::move(code), std::move(message),
-                                     {0, 0}, source.Locate({0, 0})});
-    return false;
-  };
-  const auto state_root = fs::path(".agni");
-  if (file_request.emit_obj && file_request.output.empty()) {
-    // D919: a directory of objects, one per CGU, beside the default
-    // executables.
-    file_request.output =
-        state_root / "build" /
-        (program.m_Units[0]->m_Module.m_Name + "-" + file_request.target + "-obj");
-    if (auto ok = TryRequireNoLinks({}, file_request.output.parent_path(),
-                                    "build output directory");
-        !ok) {
-      return fail("E9000", ok.error());
+auto PrepareBuildOutput(FileSession& session, const FilePlan& filePlan, const BuildIdentity& buildIdentity,
+                        const Program& program, OutputGuard& outputGuard) -> bool
+{
+    auto& fileRequest = session.m_FileRequest;
+    auto& source = session.m_Source;
+    const auto k_Fail = [&](std::string code, std::string message) -> bool
+    {
+        RecordFailure(source, Diagnostic{std::move(code), std::move(message), {0, 0}, source.Locate({0, 0})});
+        return false;
+    };
+    const auto k_StateRoot = Fs::path(".agni");
+    if (fileRequest.m_EmitObj && fileRequest.m_Output.empty())
+    {
+        // D919: a directory of objects, one per CGU, beside the default
+        // executables.
+        fileRequest.m_Output =
+            k_StateRoot / "build" / (program.m_Units[0]->m_Module.m_Name + "-" + fileRequest.m_Target + "-obj");
+        if (auto ok = TryRequireNoLinks({}, fileRequest.m_Output.parent_path(), "build output directory"); !ok)
+        {
+            return k_Fail("E9000", ok.error());
+        }
     }
-  }
-  if (file_request.output.empty() && file_plan.library) {
-    // RF2.a1: `<name>.dll` / `<name>.lib` on Windows, `lib<name>.so` /
-    // `lib<name>.a`.
-    const bool windows = std::string_view(file_plan.selected->os) == "windows";
-    const bool shared = file_request.library_kind == "shared" ||
-                        file_request.library_kind == "reloadable";
-    file_request.output =
-        state_root / "build" /
-        ((windows ? "" : "lib") + program.m_Units[0]->m_Module.m_Name +
-         (windows ? (shared ? ".dll" : ".lib") : (shared ? ".so" : ".a")));
-    if (auto ok = TryRequireNoLinks({}, file_request.output.parent_path(),
-                                    "build output directory");
-        !ok) {
-      return fail("E9000", ok.error());
+    if (fileRequest.m_Output.empty() && filePlan.m_Library)
+    {
+        // RF2.a1: `<name>.dll` / `<name>.lib` on Windows, `lib<name>.so` /
+        // `lib<name>.a`.
+        const bool k_Windows = std::string_view(filePlan.m_Selected->os) == "windows";
+        const bool k_Shared = fileRequest.m_LibraryKind == "shared" || fileRequest.m_LibraryKind == "reloadable";
+        fileRequest.m_Output = k_StateRoot / "build" /
+                               ((k_Windows ? "" : "lib") + program.m_Units[0]->m_Module.m_Name +
+                                (k_Windows ? (k_Shared ? ".dll" : ".lib") : (k_Shared ? ".so" : ".a")));
+        if (auto ok = TryRequireNoLinks({}, fileRequest.m_Output.parent_path(), "build output directory"); !ok)
+        {
+            return k_Fail("E9000", ok.error());
+        }
     }
-  }
-  if (file_request.output.empty()) {
-    file_request.output = state_root / "build" /
-                          (program.m_Units[0]->m_Module.m_Name +
+    if (fileRequest.m_Output.empty())
+    {
+        fileRequest.m_Output = k_StateRoot / "build" /
+                               (program.m_Units[0]->m_Module.m_Name +
 #ifdef _WIN32
-                           ".exe"
+                                ".exe"
 #else
-                           ""
+                                ""
 #endif
-                          );
-    // The working directory may be an untrusted checkout: a planted `.agni`
-    // link must not redirect the output, its lock or staged link products
-    // elsewhere.
-    if (auto ok = TryRequireNoLinks({}, file_request.output.parent_path(),
-                                    "build output directory");
-        !ok) {
-      return fail("E9000", ok.error());
+                               );
+        // The working directory may be an untrusted checkout: a planted `.agni`
+        // link must not redirect the output, its lock or staged link products
+        // elsewhere.
+        if (auto ok = TryRequireNoLinks({}, fileRequest.m_Output.parent_path(), "build output directory"); !ok)
+        {
+            return k_Fail("E9000", ok.error());
+        }
     }
-  }
-  std::error_code out_ec;
-  const auto abs_out = fs::absolute(file_request.output, out_ec);
-  file_request.output =
-      (out_ec ? file_request.output : abs_out).lexically_normal();
-  if (output_guard.Protects(file_request.output)) {
-    return fail("E0005", "output must not overwrite an input source");
-  }
-  if (!file_request.timings_path.empty() &&
-      SamePath(file_request.output, file_request.timings_path)) {
-    return fail("E0005", "executable and timings destinations must differ");
-  }
-  if (!file_request.emit_deps_path.empty() &&
-      SamePath(file_request.output, file_request.emit_deps_path)) {
-    return fail("E0005", "executable and depfile destinations must differ");
-  }
-  if (!file_request.output.parent_path().empty()) {
-    std::error_code dir_ec;
-    fs::create_directories(file_request.output.parent_path(), dir_ec);
-    if (dir_ec) {
-      return fail("E9000",
-                  "cannot create output directory " +
-                      file_request.output.parent_path().string() + ": " +
-                      dir_ec.message());
+    std::error_code outEc;
+    const auto k_AbsOut = Fs::absolute(fileRequest.m_Output, outEc);
+    fileRequest.m_Output = (outEc ? fileRequest.m_Output : k_AbsOut).lexically_normal();
+    if (outputGuard.Protects(fileRequest.m_Output))
+    {
+        return k_Fail("E0005", "output must not overwrite an input source");
     }
-  }
-  // Reported here, after the frontend and the output checks, as before the fast
-  // path existed: the probes above only set the flags (a missing one also
-  // disables the fast path, whose key would not match anyway).
-  if (build_identity.llvm_missing) {
-    return fail("E9000",
-                "configured LLVM library is missing; reconfigure Agni with "
-                "LLVM " CRUX_LLVM_VERSION
-                " or set AGNI_LLVM_LIBRARY to an absolute path");
-  }
-  if (build_identity.linker_missing && !file_request.emit_obj) {
-    return fail("E9000",
-                "configured linker is missing; reconfigure the compiler or set "
-                "AGNI_LLD and AGNI_CLANG to absolute paths");
-  }
-  if (file_plan.fuzzer &&
-      !FuzzTargetFunction(program, file_request.fuzz_target)) {
-    // D83: the shim passes libFuzzer's bytes as one shared view and ignores no
-    // result.
-    return fail("E0005",
-                "--fuzz-target names no `fn " + file_request.fuzz_target +
-                    "(data: Slice<u8>)` in the root module");
-  }
-  return true;
+    if (!fileRequest.m_TimingsPath.empty() && SamePath(fileRequest.m_Output, fileRequest.m_TimingsPath))
+    {
+        return k_Fail("E0005", "executable and timings destinations must differ");
+    }
+    if (!fileRequest.m_EmitDepsPath.empty() && SamePath(fileRequest.m_Output, fileRequest.m_EmitDepsPath))
+    {
+        return k_Fail("E0005", "executable and depfile destinations must differ");
+    }
+    if (!fileRequest.m_Output.parent_path().empty())
+    {
+        std::error_code dirEc;
+        Fs::create_directories(fileRequest.m_Output.parent_path(), dirEc);
+        if (dirEc)
+        {
+            return k_Fail("E9000", "cannot create output directory " + fileRequest.m_Output.parent_path().string() +
+                                       ": " + dirEc.message());
+        }
+    }
+    // Reported here, after the frontend and the output checks, as before the fast
+    // path existed: the probes above only set the flags (a missing one also
+    // disables the fast path, whose key would not match anyway).
+    if (buildIdentity.m_LlvmMissing)
+    {
+        return k_Fail("E9000", "configured LLVM library is missing; reconfigure Agni with "
+                               "LLVM " CRUX_LLVM_VERSION " or set AGNI_LLVM_LIBRARY to an absolute path");
+    }
+    if (buildIdentity.m_LinkerMissing && !fileRequest.m_EmitObj)
+    {
+        return k_Fail("E9000", "configured linker is missing; reconfigure the compiler or set "
+                               "AGNI_LLD and AGNI_CLANG to absolute paths");
+    }
+    if (filePlan.m_Fuzzer && !FuzzTargetFunction(program, fileRequest.m_FuzzTarget))
+    {
+        // D83: the shim passes libFuzzer's bytes as one shared view and ignores no
+        // result.
+        return k_Fail("E0005", "--fuzz-target names no `fn " + fileRequest.m_FuzzTarget +
+                                   "(data: Slice<u8>)` in the root module");
+    }
+    return true;
 }
-}  // namespace Agni
+} // namespace Agni

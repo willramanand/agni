@@ -2,10 +2,11 @@
 
 #include "backend/llvm/Emit.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 // Register daemon eviction once and select resident or command-line reuse
 // limits for the emission about to run.
-LlvmPoolPolicy DriverLlvmPool();
+auto DriverLlvmPool() -> LlvmPoolPolicy;
 
-}  // namespace Agni
+} // namespace Agni

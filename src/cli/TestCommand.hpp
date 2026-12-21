@@ -6,11 +6,12 @@
 #include "package/Error.hpp"
 #include "package/Features.hpp"
 
-namespace Agni::cli {
+namespace Agni::Cli
+{
 struct ProjectReport;
 struct ProjectBuild;
 
-[[nodiscard]] std::expected<int, Project::Error> RunTestCommand(
-    ProjectReport& report, const ProjectBuild& project_build,
-    const Project::FeatureSets& feature_sets, const std::string& test_filter);
-}  // namespace Agni::cli
+[[nodiscard]]
+auto RunTestCommand(ProjectReport& report, const ProjectBuild& projectBuild, const Project::FeatureSets& featureSets,
+                    const std::string& testFilter) -> std::expected<int, Project::Error>;
+} // namespace Agni::Cli

@@ -12,7 +12,8 @@
 #include "cache/snapshot/SnapshotStore.hpp"
 #include "cache/StdlibCache.hpp"
 #include "model/SurfaceHash.hpp"
-namespace Agni {
+namespace Agni
+{
 struct FilePlan;
 struct FileRequest;
 struct BuildIdentity;
@@ -20,42 +21,41 @@ struct NoopProbe;
 struct Timings;
 enum class IrFault;
 
-struct SnapshotOptions {
-  bool warm;
-  bool retry;
-  bool syntax_failed;
-  IrFault fault;
+struct SnapshotOptions
+{
+    bool m_Warm;
+    bool m_Retry;
+    bool m_SyntaxFailed;
+    IrFault m_Fault;
 };
 
-std::string StdSummaryContext(const FileRequest& file_request,
-                              const FilePlan& file_plan,
-                              const BuildIdentity& build_identity);
+auto StdSummaryContext(const FileRequest& fileRequest, const FilePlan& filePlan, const BuildIdentity& buildIdentity)
+    -> std::string;
 
 // Owns the loaded snapshots until the program and its borrowed views are
 // destroyed. The active index points into loaded_pkg_snapshots. Clearing the
 // index on fallback leaves the original storage alive.
-struct SnapshotPlan {
-  SnapshotPlan();
-  SnapshotPlan(const SnapshotPlan&) = delete;
-  SnapshotPlan& operator=(const SnapshotPlan&) = delete;
-  [[nodiscard]] std::expected<void, std::string> Load(
-      const FileRequest& file_request, const FilePlan& file_plan,
-      const BuildIdentity& build_identity, NoopProbe& input_probe,
-      Timings& timings, SnapshotOptions options);
-  void EnsureStdCache(const FileRequest& file_request, const Digest& sec);
+struct SnapshotPlan
+{
+    SnapshotPlan();
+    SnapshotPlan(const SnapshotPlan&) = delete;
+    auto operator=(const SnapshotPlan&) -> SnapshotPlan& = delete;
+    [[nodiscard]]
+    auto Load(const FileRequest& fileRequest, const FilePlan& filePlan, const BuildIdentity& buildIdentity,
+              NoopProbe& inputProbe, Timings& timings, SnapshotOptions options) -> std::expected<void, std::string>;
+    void EnsureStdCache(const FileRequest& fileRequest, const Digest& sec);
 
-  std::optional<StdlibCache> std_cache;
-  Digest std_ctx_key{};
-  bool std_snapshot_want = false;
-  const std::filesystem::path& std_root_canon;
-  Digest std_snap_ctx_digest{};
-  Digest std_snap_key{};
-  std::optional<StdSnapshot> std_snapshot;
-  std::vector<std::string> pkg_topo_order;
-  std::unordered_map<std::string, PackageSnapshot> loaded_pkg_snapshots;
-  std::unordered_map<std::string, const PackageSnapshot*> active_pkg_snapshots;
-  std::unordered_map<std::string, std::filesystem::path> pkg_roots;
-  std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>
-      pkg_upstream_states;
+    std::optional<StdlibCache> m_StdCache;
+    Digest m_StdCtxKey{};
+    bool m_StdSnapshotWant = false;
+    const std::filesystem::path& m_StdRootCanon;
+    Digest m_StdSnapCtxDigest{};
+    Digest m_StdSnapKey{};
+    std::optional<StdSnapshot> m_StdSnapshot;
+    std::vector<std::string> m_PkgTopoOrder;
+    std::unordered_map<std::string, PackageSnapshot> m_LoadedPkgSnapshots;
+    std::unordered_map<std::string, const PackageSnapshot*> m_ActivePkgSnapshots;
+    std::unordered_map<std::string, std::filesystem::path> m_PkgRoots;
+    std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>> m_PkgUpstreamStates;
 };
-}  // namespace Agni
+} // namespace Agni

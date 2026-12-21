@@ -2,7 +2,8 @@
 
 #include <string_view>
 
-namespace Agni {
+namespace Agni
+{
 struct Function;
 struct BuildIdentity;
 struct FilePlan;
@@ -11,12 +12,10 @@ class OutputGuard;
 struct Program;
 
 // Both validation and lowering use the root package spelling and signature.
-const Function* FuzzTargetFunction(const Program& program,
-                                   std::string_view name);
+auto FuzzTargetFunction(const Program& program, std::string_view name) -> const Function*;
 
 // Resolve default names and path collisions before reporting a missing
 // toolchain. Existing frontend diagnostics take precedence over both.
-bool PrepareBuildOutput(FileSession& session, const FilePlan& file_plan,
-                        const BuildIdentity& build_identity,
-                        const Program& program, OutputGuard& output_guard);
-}  // namespace Agni
+auto PrepareBuildOutput(FileSession& session, const FilePlan& filePlan, const BuildIdentity& buildIdentity,
+                        const Program& program, OutputGuard& outputGuard) -> bool;
+} // namespace Agni

@@ -13,65 +13,82 @@
 #include "link/CoffInspection.hpp"
 #include "platform/Files.hpp"
 
-namespace Agni {
-namespace {
-struct CoffSummaryCache {
-  std::mutex mu;
-  std::unordered_map<std::string, CoffSymbolSummary> entries;
-  static constexpr std::size_t kMaxEntries = 512;
+namespace Agni
+{
+namespace
+{
+struct CoffSummaryCache
+{
+    std::mutex m_Mu;
+    std::unordered_map<std::string, CoffSymbolSummary> m_Entries;
+    static constexpr std::size_t k_MaxEntries = 512;
 
-  std::optional<CoffSymbolSummary> Get(const std::string& key) {
-    const std::lock_guard<std::mutex> lock(mu);
-    const auto it = entries.find(key);
-    if (it == entries.end()) {
-      return std::nullopt;
+    auto Get(const std::string& key) -> std::optional<CoffSymbolSummary>
+    {
+        const std::lock_guard<std::mutex> k_Lock(m_Mu);
+        const auto k_It = m_Entries.find(key);
+        if (k_It == m_Entries.end())
+        {
+            return std::nullopt;
+        }
+        return k_It->second;
     }
-    return it->second;
-  }
-  void Put(const std::string& key, const CoffSymbolSummary& summary) {
-    const std::lock_guard<std::mutex> lock(mu);
-    if (entries.size() >= kMaxEntries) {
-      entries.clear();
+    void Put(const std::string& key, const CoffSymbolSummary& summary)
+    {
+        const std::lock_guard<std::mutex> k_Lock(m_Mu);
+        if (m_Entries.size() >= k_MaxEntries)
+        {
+            m_Entries.clear();
+        }
+        m_Entries.emplace(key, summary);
     }
-    entries.emplace(key, summary);
-  }
-  void Evict() {
-    const std::lock_guard<std::mutex> lock(mu);
-    entries.clear();
-  }
+    void Evict()
+    {
+        const std::lock_guard<std::mutex> k_Lock(m_Mu);
+        m_Entries.clear();
+    }
 };
 
-CoffSummaryCache& SummaryCache() {
-  static CoffSummaryCache cache;
-  static std::once_flag once;
-  std::call_once(once, [] {
-    DaemonRegisterExtraEvictHook([] { SummaryCache().Evict(); });
-  });
-  return cache;
+auto SummaryCache() -> CoffSummaryCache&
+{
+    static CoffSummaryCache cache;
+    static std::once_flag once;
+    std::call_once(once,
+                   []
+                   {
+                       DaemonRegisterExtraEvictHook(
+                           []
+                           {
+                               SummaryCache().Evict();
+                           });
+                   });
+    return cache;
 }
 
-}  // namespace
+} // namespace
 
-bool InspectCachedCoff(const std::string& cache_key,
-                       const std::filesystem::path& path,
-                       std::uint64_t max_bytes, bool is_archive,
-                       CoffSymbolSummary& out) {
-  if (!cache_key.empty()) {
-    if (auto hit = SummaryCache().Get(cache_key)) {
-      out = std::move(*hit);
-      return true;
+auto InspectCachedCoff(const std::string& cacheKey, const std::filesystem::path& path, std::uint64_t maxBytes,
+                       bool isArchive, CoffSymbolSummary& out) -> bool
+{
+    if (!cacheKey.empty())
+    {
+        if (auto hit = SummaryCache().Get(cacheKey))
+        {
+            out = std::move(*hit);
+            return true;
+        }
     }
-  }
-  const auto read = ReadBounded(path, static_cast<std::size_t>(max_bytes));
-  if (read.m_Status != BoundedRead::Status::Ok) {
-    return false;
-  }
-  const bool ok = is_archive ? InspectCoffArchive(read.m_Text, out)
-                             : InspectCoffObject(read.m_Text, out);
-  if (ok && !cache_key.empty()) {
-    SummaryCache().Put(cache_key, out);
-  }
-  return ok;
+    const auto k_Read = ReadBounded(path, static_cast<std::size_t>(maxBytes));
+    if (k_Read.m_Status != BoundedRead::Status::Ok)
+    {
+        return false;
+    }
+    const bool k_Ok = isArchive ? InspectCoffArchive(k_Read.m_Text, out) : InspectCoffObject(k_Read.m_Text, out);
+    if (k_Ok && !cacheKey.empty())
+    {
+        SummaryCache().Put(cacheKey, out);
+    }
+    return k_Ok;
 }
 
-}  // namespace Agni
+} // namespace Agni

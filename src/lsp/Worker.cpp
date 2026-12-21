@@ -13,82 +13,106 @@
 #include "lsp/Workspace.hpp"
 #include "stack.hpp"
 
-namespace Agni::lsp {
-AnalysisWorker::AnalysisWorker(std::function<void()> done_hook)
-    : finished_(std::move(done_hook)) {
-  // The frontend recurses per nesting level, so analyses need the frontend
-  // stack. When that thread cannot start, the loop runs on this plain thread
-  // under its smaller budget (the depth guards shrink, as for
-  // run_on_frontend_stack).
-  thread_ = std::thread([this] {
-    if (run_on_frontend_threads(1, [this](size_t) { Loop(); }) == 0) {
-      Loop();
-    }
-  });
+namespace Agni::Lsp
+{
+AnalysisWorker::AnalysisWorker(std::function<void()> doneHook) : m_Finished(std::move(doneHook))
+{
+    // The frontend recurses per nesting level, so analyses need the frontend
+    // stack. When that thread cannot start, the loop runs on this plain thread
+    // under its smaller budget (the depth guards shrink, as for
+    // run_on_frontend_stack).
+    m_Thread = std::thread(
+        [this]
+        {
+            if (run_on_frontend_threads(1,
+                                        [this](size_t)
+                                        {
+                                            Loop();
+                                        }) == 0)
+            {
+                Loop();
+            }
+        });
 }
-AnalysisWorker::~AnalysisWorker() {
-  {
-    std::lock_guard lock(mutex_);
-    stopping_ = true;
-    if (running_) {
-      running_->store(true);
-    }
-  }
-  wake_.notify_all();
-  thread_.join();
-}
-void AnalysisWorker::Submit(AnalysisJob job) {
-  {
-    std::lock_guard lock(mutex_);
-    queued_ = std::move(job);
-  }
-  wake_.notify_all();
-}
-std::optional<AnalysisDone> AnalysisWorker::Take() {
-  std::lock_guard lock(mutex_);
-  return std::exchange(done_, std::nullopt);
-}
-void AnalysisWorker::Loop() {
-  for (;;) {
-    std::optional<AnalysisJob> job;
+AnalysisWorker::~AnalysisWorker()
+{
     {
-      std::unique_lock lock(mutex_);
-      wake_.wait(lock, [&] { return stopping_ || queued_.has_value(); });
-      if (stopping_) {
-        return;
-      }
-      job = std::exchange(queued_, std::nullopt);
-      running_ = job->cancel;
-    }
-    AnalysisDone result;
-    result.ticket = job->ticket;
-    ClearThreadBail();
-    {
-      const CancellationScope cancellation(job->cancel.get());
-        if (job->workspace) {
-          result.workspace = BuildWorkspace(*job->workspace);
-        } else {
-          result.analysis =
-              Analyze(job->path, *job->text, job->version, *job->overlays,
-                      *job->target, job->probing, job->base, job->focus,
-                      job->trust_disk, job->test_build);
-        }
-        if (CurrentThreadBail() == ThreadBailKind::Cancelled) {
-          result.cancelled = true;
-          result.analysis.reset();
-          result.workspace.reset();
-          ClearThreadBail();
-        } else if (HasThreadBail()) {
-          ClearThreadBail();
+        const std::lock_guard k_Lock(m_Mutex);
+        m_Stopping = true;
+        if (m_Running)
+        {
+            m_Running->store(true);
         }
     }
-    job.reset();  // the snapshots die here, not on the main thread's watch
-    {
-      std::lock_guard lock(mutex_);
-      running_.reset();
-      done_ = std::move(result);
-    }
-    finished_();
-  }
+    m_Wake.notify_all();
+    m_Thread.join();
 }
-}  // namespace Agni::lsp
+void AnalysisWorker::Submit(const AnalysisJob& job)
+{
+    {
+        const std::lock_guard k_Lock(m_Mutex);
+        m_Queued = std::move(job);
+    }
+    m_Wake.notify_all();
+}
+auto AnalysisWorker::Take() -> std::optional<AnalysisDone>
+{
+    const std::lock_guard k_Lock(m_Mutex);
+    return std::exchange(m_Done, std::nullopt);
+}
+void AnalysisWorker::Loop()
+{
+    for (;;)
+    {
+        std::optional<AnalysisJob> job;
+        {
+            std::unique_lock lock(m_Mutex);
+            m_Wake.wait(lock,
+                        [&]
+                        {
+                            return m_Stopping || m_Queued.has_value();
+                        });
+            if (m_Stopping)
+            {
+                return;
+            }
+            job = std::exchange(m_Queued, std::nullopt);
+            m_Running = job->m_Cancel;
+        }
+        AnalysisDone result;
+        result.m_Ticket = job->m_Ticket;
+        ClearThreadBail();
+        {
+            const CancellationScope k_Cancellation(job->m_Cancel.get());
+            if (job->m_Workspace)
+            {
+                result.m_Workspace = BuildWorkspace(*job->m_Workspace);
+            }
+            else
+            {
+                result.m_Analysis =
+                    Analyze(job->m_Path, *job->m_Text, job->m_Version, *job->m_Overlays, *job->m_Target, job->m_Probing,
+                            job->m_Base, job->m_Focus, job->m_TrustDisk, job->m_TestBuild);
+            }
+            if (CurrentThreadBail() == ThreadBailKind::Cancelled)
+            {
+                result.m_Cancelled = true;
+                result.m_Analysis.reset();
+                result.m_Workspace.reset();
+                ClearThreadBail();
+            }
+            else if (HasThreadBail())
+            {
+                ClearThreadBail();
+            }
+        }
+        job.reset(); // the snapshots die here, not on the main thread's watch
+        {
+            const std::lock_guard k_Lock(m_Mutex);
+            m_Running.reset();
+            m_Done = std::move(result);
+        }
+        m_Finished();
+    }
+}
+} // namespace Agni::Lsp

@@ -7,7 +7,8 @@
 #include "partition/Partition.hpp"
 #include "partition/Reachability.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 struct SummaryReachMap;
@@ -19,14 +20,12 @@ struct SummaryReachMap;
 // reachability pruning is active; live summary-eligible units retain all their
 // non-generic functions/statics stably so module summaries and CGU keys stay
 // caller-independent.
-Partition PlanPartition(Program& program, int opt_level);
-Partition PlanPartition(Program& program, int opt_level,
-                        const ReachabilityOptions& reach_opts,
-                        const SummaryReachMap* summary_reach = nullptr,
-                        uint64_t* borrow_work = nullptr);
-[[nodiscard]] std::expected<Partition, ReachabilityError> TryPlanPartition(
-    Program& program, int opt_level, const ReachabilityOptions& reach_opts,
-    const SummaryReachMap* summary_reach = nullptr,
-    uint64_t* borrow_work = nullptr);
+auto PlanPartition(Program& program, int optLevel) -> Partition;
+auto PlanPartition(Program& program, int optLevel, const ReachabilityOptions& reachOpts,
+                   const SummaryReachMap* summaryReach = nullptr, uint64_t* borrowWork = nullptr) -> Partition;
+[[nodiscard]]
+auto TryPlanPartition(Program& program, int optLevel, const ReachabilityOptions& reachOpts,
+                      const SummaryReachMap* summaryReach = nullptr, uint64_t* borrowWork = nullptr)
+    -> std::expected<Partition, ReachabilityError>;
 
-}  // namespace Agni
+} // namespace Agni

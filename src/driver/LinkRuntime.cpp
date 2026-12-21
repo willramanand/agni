@@ -23,165 +23,172 @@
 #include "stage_timer.hpp"
 #include "target.hpp"
 
-namespace Agni {
-namespace fs = std::filesystem;
-namespace {
+namespace Agni
+{
+namespace Fs = std::filesystem;
+namespace
+{
 // The embedded runtime + builtins archive: reused content-addressed from
 // `<cache_root>/embedded-runtime/` when persistent incremental caching is
 // active (never `<cache_root>/runtime/`, verified via `require_no_links` +
 // `stat_index` or streaming BLAKE3, atomic temp+publish on miss), falling back
 // to private staging.
 
-fs::path Materialize(const fs::path& root, StatIndex& stat_index,
-                     bool use_persistent_link_cache,
-                     const fs::path& staged_fallback,
-                     const std::string& cached_name, std::string_view bytes,
-                     const std::string& expected_fp, Source& source) {
-  if (use_persistent_link_cache) {
-    fs::path tmp;
-    std::error_code ec;
-    const auto fail_cache = [&]() {
-      if (!tmp.empty()) {
-        fs::remove(tmp, ec);
-        tmp.clear();
-      }
+auto Materialize(const Fs::path& root, StatIndex& statIndex, bool usePersistentLinkCache,
+                 const Fs::path& stagedFallback, const std::string& cachedName, std::string_view bytes,
+                 const std::string& expectedFp, Source& source) -> Fs::path
+{
+    if (usePersistentLinkCache)
+    {
+        Fs::path tmp;
+        std::error_code ec;
+        const auto k_FailCache = [&]()
+        {
+            if (!tmp.empty())
+            {
+                Fs::remove(tmp, ec);
+                tmp.clear();
+            }
+        };
+        if (TryRequireNoLinks(root, Fs::path("embedded-runtime"), "embedded runtime cache directory"))
+        {
+            const Fs::path k_RtDir = root / "embedded-runtime";
+            const auto k_DirSt = Fs::symlink_status(k_RtDir, ec);
+            const bool k_NotDir = !ec && Fs::exists(k_DirSt) && !Fs::is_directory(k_DirSt);
+            if (!k_NotDir)
+            {
+                if (ec || !Fs::exists(k_DirSt))
+                {
+                    ec.clear();
+                    Fs::create_directories(k_RtDir, ec);
+                }
+                if (!ec && TryRequireNoLinks(root, Fs::path("embedded-runtime"), "embedded runtime cache directory") &&
+                    TryRequireNoLinks(k_RtDir, Fs::path(cachedName), "embedded runtime cache file"))
+                {
+                    const Fs::path k_Cached = k_RtDir / cachedName;
+                    const auto k_Verified = [&]()
+                    {
+                        if (!QueryFileStat(k_Cached))
+                        {
+                            return false;
+                        }
+                        const auto k_Actual = statIndex.RawFingerprintOf(k_Cached, bytes.size() + 1);
+                        return k_Actual && *k_Actual == expectedFp;
+                    };
+                    if (k_Verified())
+                    {
+                        return k_Cached;
+                    }
+                    tmp = k_RtDir / ("." + cachedName + ".tmp-" + UniqueStagingSuffix());
+                    if (TryWriteWholeFile(tmp, bytes))
+                    {
+                        if (TryPublishFile(tmp, k_Cached))
+                        {
+                            return k_Cached;
+                        }
+                        k_FailCache();
+                        if (k_Verified())
+                        {
+                            return k_Cached;
+                        }
+                    }
+                    else
+                    {
+                        k_FailCache();
+                    }
+                }
+            }
+        }
+    }
+    if (auto wr = TryWriteWholeFile(stagedFallback, bytes); !wr)
+    {
+        RecordFailure(source, Diagnostic{"E9000", wr.error(), {0, 0}, source.Locate({0, 0})});
+        return {};
+    }
+    return stagedFallback;
+}
+} // namespace
+
+LinkRuntime::LinkRuntime(const FileRequest& fileRequest, const FilePlan& filePlan, const BuildIdentity& buildIdentity,
+                         CacheState& cacheState, const ProgramLinkDemands& linkDemands, Source& source,
+                         const Fs::path& stagedRuntime, const Fs::path& stagedInt128, bool usePersistentLinkCache)
+{
+    const auto& vendorNeeded = linkDemands.m_VendorNeeded;
+    StageScope runtimeStage("runtime_stage");
+    m_LinkedRuntime = Materialize(fileRequest.m_CacheRoot, cacheState.m_StatIndex, usePersistentLinkCache,
+                                  stagedRuntime, "rt-" + buildIdentity.m_RuntimeFp + ".o", filePlan.m_RuntimeBytes,
+                                  buildIdentity.m_RuntimeFp, source);
+    if (m_LinkedRuntime.empty())
+    {
+        m_Ok = false;
+        return;
+    }
+    // Vendored C (history.md#vendored-c step 6 slice 2, D-C35): the used modules'
+    // `links` closure, every library before its deps, each archive once, after
+    // the objects that call them and before the 128-bit helpers. No vendored
+    // module -> nothing added and no file access, so the line is byte-identical
+    // to a build without vendored C.
+    if (!vendorNeeded.empty())
+    {
+        const auto k_VendorDirRes = TryVendorRoot();
+        if (!k_VendorDirRes)
+        {
+            RecordFailure(source, Diagnostic{"E9000", k_VendorDirRes.error(), {0, 0}, source.Locate({0, 0})});
+            m_Ok = false;
+            return;
+        }
+        m_VendorDir = *k_VendorDirRes;
+    }
+    else
+    {
+        m_VendorDir.clear();
+    }
+    m_Vendored = VendorLinkInputs(vendorNeeded, m_VendorDir);
+    if (!m_Vendored.m_Error.empty())
+    {
+        RecordFailure(
+            source,
+            Diagnostic{"E9002", "cannot link vendored C: " + m_Vendored.m_Error, {0, 0}, source.Locate({0, 0})});
+        m_Ok = false;
+        return;
+    }
+    // R1d step 2 (D531): the 128-bit helpers, after every object that may call
+    // them (an archive resolves only earlier references) and before the
+    // toolchain's own libraries, so ours win over libgcc / clang_rt.
+    m_LinkedInt128 = Materialize(fileRequest.m_CacheRoot, cacheState.m_StatIndex, usePersistentLinkCache, stagedInt128,
+                                 "builtins-" + buildIdentity.m_Int128Fp + ".a", filePlan.m_Int128Bytes,
+                                 buildIdentity.m_Int128Fp, source);
+    if (m_LinkedInt128.empty())
+    {
+        m_Ok = false;
+        return;
+    }
+    runtimeStage.stop();
+
+    // L5.1b: OS import libraries from reached `@link::library` externs plus any
+    // OS system libraries required by linked vendored C static archives, once
+    // each, unless
+    // `--link-lib` already named them.
+    const auto k_AddSystemLink = [&](std::string_view system)
+    {
+        if (std::find(fileRequest.m_LinkLibraries.begin(), fileRequest.m_LinkLibraries.end(), system) ==
+                fileRequest.m_LinkLibraries.end() &&
+            std::find(m_SystemLinks.begin(), m_SystemLinks.end(), system) == m_SystemLinks.end())
+        {
+            m_SystemLinks.emplace_back(system);
+            m_SystemLinkArgs.push_back(link_library_argument(*filePlan.m_Selected, system));
+        }
     };
-    if (TryRequireNoLinks(root, fs::path("embedded-runtime"),
-                          "embedded runtime cache directory")) {
-      const fs::path rt_dir = root / "embedded-runtime";
-      const auto dir_st = fs::symlink_status(rt_dir, ec);
-      const bool not_dir =
-          !ec && fs::exists(dir_st) && !fs::is_directory(dir_st);
-      if (!not_dir) {
-        if (ec || !fs::exists(dir_st)) {
-          ec.clear();
-          fs::create_directories(rt_dir, ec);
+    for (const auto& system : linkDemands.m_SystemLinks)
+    {
+        k_AddSystemLink(system);
+    }
+    for (const auto& vlib : m_Vendored.m_Libs)
+    {
+        for (const auto k_System : VendorArchiveSystemLinks(vlib, filePlan.m_Selected->os))
+        {
+            k_AddSystemLink(k_System);
         }
-        if (!ec &&
-            TryRequireNoLinks(root, fs::path("embedded-runtime"),
-                              "embedded runtime cache directory") &&
-            TryRequireNoLinks(rt_dir, fs::path(cached_name),
-                              "embedded runtime cache file")) {
-          const fs::path cached = rt_dir / cached_name;
-          auto verified = [&]() {
-            if (!QueryFileStat(cached)) {
-              return false;
-            }
-            const auto actual =
-                stat_index.RawFingerprintOf(cached, bytes.size() + 1);
-            return actual && *actual == expected_fp;
-          };
-          if (verified()) {
-            return cached;
-          }
-          tmp = rt_dir / ("." + cached_name + ".tmp-" + UniqueStagingSuffix());
-          if (TryWriteWholeFile(tmp, bytes)) {
-            if (TryPublishFile(tmp, cached)) {
-              return cached;
-            }
-            fail_cache();
-            if (verified()) {
-              return cached;
-            }
-          } else {
-            fail_cache();
-          }
-        }
-      }
     }
-  }
-  if (auto wr = TryWriteWholeFile(staged_fallback, bytes); !wr) {
-    RecordFailure(source,
-                  Diagnostic{"E9000", wr.error(), {0, 0},
-                             source.Locate({0, 0})});
-    return {};
-  }
-  return staged_fallback;
 }
-}  // namespace
-
-LinkRuntime::LinkRuntime(const FileRequest& file_request,
-                         const FilePlan& file_plan,
-                         const BuildIdentity& build_identity,
-                         CacheState& cache_state,
-                         const ProgramLinkDemands& link_demands, Source& source,
-                         const fs::path& staged_runtime,
-                         const fs::path& staged_int128,
-                         bool use_persistent_link_cache) {
-  const auto& vendor_needed = link_demands.vendor_needed;
-  StageScope runtime_stage("runtime_stage");
-  linked_runtime =
-      Materialize(file_request.cache_root, cache_state.stat_index,
-                  use_persistent_link_cache, staged_runtime,
-                  "rt-" + build_identity.runtime_fp + ".o",
-                  file_plan.runtime_bytes, build_identity.runtime_fp, source);
-  if (linked_runtime.empty()) {
-    ok = false;
-    return;
-  }
-  // Vendored C (history.md#vendored-c step 6 slice 2, D-C35): the used modules'
-  // `links` closure, every library before its deps, each archive once, after
-  // the objects that call them and before the 128-bit helpers. No vendored
-  // module -> nothing added and no file access, so the line is byte-identical
-  // to a build without vendored C.
-  if (!vendor_needed.empty()) {
-    const auto vendor_dir_res = TryVendorRoot();
-    if (!vendor_dir_res) {
-      RecordFailure(source,
-                    Diagnostic{"E9000", vendor_dir_res.error(), {0, 0},
-                               source.Locate({0, 0})});
-      ok = false;
-      return;
-    }
-    vendor_dir = *vendor_dir_res;
-  } else {
-    vendor_dir.clear();
-  }
-  vendored = VendorLinkInputs(vendor_needed, vendor_dir);
-  if (!vendored.m_Error.empty()) {
-    RecordFailure(source,
-                  Diagnostic{"E9002", "cannot link vendored C: " + vendored.m_Error,
-                             {0, 0}, source.Locate({0, 0})});
-    ok = false;
-    return;
-  }
-  // R1d step 2 (D531): the 128-bit helpers, after every object that may call
-  // them (an archive resolves only earlier references) and before the
-  // toolchain's own libraries, so ours win over libgcc / clang_rt.
-  linked_int128 =
-      Materialize(file_request.cache_root, cache_state.stat_index,
-                  use_persistent_link_cache, staged_int128,
-                  "builtins-" + build_identity.int128_fp + ".a",
-                  file_plan.int128_bytes, build_identity.int128_fp, source);
-  if (linked_int128.empty()) {
-    ok = false;
-    return;
-  }
-  runtime_stage.stop();
-
-  // L5.1b: OS import libraries from reached `@link::library` externs plus any
-  // OS system libraries required by linked vendored C static archives, once
-  // each, unless
-  // `--link-lib` already named them.
-  auto add_system_link = [&](std::string_view system) {
-    if (std::find(file_request.link_libraries.begin(),
-                  file_request.link_libraries.end(),
-                  system) == file_request.link_libraries.end() &&
-        std::find(system_links.begin(), system_links.end(), system) ==
-            system_links.end()) {
-      system_links.emplace_back(system);
-      system_link_args.push_back(
-          link_library_argument(*file_plan.selected, system));
-    }
-  };
-  for (const auto& system : link_demands.system_links) {
-    add_system_link(system);
-  }
-  for (const auto& vlib : vendored.m_Libs) {
-    for (const auto system :
-         VendorArchiveSystemLinks(vlib, file_plan.selected->os)) {
-      add_system_link(system);
-    }
-  }
-}
-}  // namespace Agni
+} // namespace Agni

@@ -9,19 +9,21 @@
 
 #include "model/SummaryStale.hpp"
 
-namespace Agni {
+namespace Agni
+{
 struct Program;
 struct Source;
 
-struct PanicGateOptions {
-  // The `export C fn` symbols to prove panic-free (in command-line order, no
-  // duplicates).
-  std::vector<std::string> entries;
-  // `--panic-allowlist=FILE`: `name: reason` lines; empty = none.
-  std::string allowlist_path;
-  // The build's settings that change which checks lowering emits.
-  bool release = false;
-  bool unsafe_checks = false;
+struct PanicGateOptions
+{
+    // The `export C fn` symbols to prove panic-free (in command-line order, no
+    // duplicates).
+    std::vector<std::string> m_Entries;
+    // `--panic-allowlist=FILE`: `name: reason` lines; empty = none.
+    std::string m_AllowlistPath;
+    // The build's settings that change which checks lowering emits.
+    bool m_Release = false;
+    bool m_UnsafeChecks = false;
 };
 
 // Lowers the program to text IR (the build's own partition and checks), builds
@@ -31,6 +33,7 @@ struct PanicGateOptions {
 // pointer (assumed to panic) is an E0613 on the entry naming the shortest call
 // chain; all entries are reported, then returns with diagnostics recorded.
 // Allowlisted functions are not entered. A bad entry or allowlist is E0005.
-[[nodiscard]] std::expected<void, SummaryStale> CheckPanicReachability(
-    Program& program, Source& report, const PanicGateOptions& options);
-}  // namespace Agni
+[[nodiscard]]
+auto CheckPanicReachability(Program& program, Source& report, const PanicGateOptions& options)
+    -> std::expected<void, SummaryStale>;
+} // namespace Agni

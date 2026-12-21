@@ -31,149 +31,155 @@
 #include "source/SourceFile.hpp"
 #include "source/SourceLimits.hpp"
 
-namespace Agni {
-namespace fs = std::filesystem;
-std::expected<bool, std::string> InputPublication::RecordVendorFiles(
-    const std::vector<std::string>& vendor_needed,
-    std::vector<InputFile>& vendor_files) const {
-  // H1.3a: debug / remap builds record one too (their level is a context
-  // field).
-  // D-C38 (D-C36 follow-up): a vendored build records the vendored install
-  // files, the archives it linked and its notices file as inputs, so an
-  // unchanged vendored build takes the no-op too; any of them unreadable -> no
-  // manifest (CGU-hit path).
-  bool vendor_recorded = true;
-  if (cache_state.use_store && !vendor_needed.empty()) {
-    const auto vendor_dir_res = TryVendorRoot();
-    if (!vendor_dir_res) {
-      return std::unexpected(vendor_dir_res.error());
+namespace Agni
+{
+namespace Fs = std::filesystem;
+auto InputPublication::RecordVendorFiles(const std::vector<std::string>& vendorNeeded,
+                                         std::vector<InputFile>& vendorFiles) const -> std::expected<bool, std::string>
+{
+    // H1.3a: debug / remap builds record one too (their level is a context
+    // field).
+    // D-C38 (D-C36 follow-up): a vendored build records the vendored install
+    // files, the archives it linked and its notices file as inputs, so an
+    // unchanged vendored build takes the no-op too; any of them unreadable -> no
+    // manifest (CGU-hit path).
+    bool vendorRecorded = true;
+    if (m_CacheState.k_UseStore && !vendorNeeded.empty())
+    {
+        const auto k_VendorDirRes = TryVendorRoot();
+        if (!k_VendorDirRes)
+        {
+            return std::unexpected(k_VendorDirRes.error());
+        }
+        const auto& vendorDir = *k_VendorDirRes;
+        const auto k_Link = VendorLinkInputs(vendorNeeded, vendorDir);
+        vendorRecorded = k_Link.m_Error.empty();
+        const auto k_IsVendorArchive = [&](const Fs::path& file)
+        {
+            return std::find(k_Link.m_Archives.begin(), k_Link.m_Archives.end(), file) != k_Link.m_Archives.end();
+        };
+        for (const auto& file : VendorNoopInputs(k_Link, vendorDir, m_FileRequest.m_Output))
+        {
+            const auto k_Limit = k_IsVendorArchive(file) ? k_ObjectSizeLimit : static_cast<uint64_t>(SourceSizeLimit());
+            const auto k_Digest = m_CacheState.m_StatIndex.ProductDigestOf(file, k_Limit);
+            if (!k_Digest || !vendorRecorded)
+            {
+                vendorRecorded = false;
+                break;
+            }
+            m_Timings.counters.bytes_hashed += k_Digest->m_Size;
+            vendorFiles.push_back({file.string(), k_Digest->m_Size, k_Digest->m_Digest});
+        }
     }
-    const auto& vendor_dir = *vendor_dir_res;
-    const auto link = VendorLinkInputs(vendor_needed, vendor_dir);
-    vendor_recorded = link.m_Error.empty();
-    const auto is_vendor_archive = [&](const fs::path& file) {
-      return std::find(link.m_Archives.begin(), link.m_Archives.end(), file) !=
-             link.m_Archives.end();
-    };
-    for (const auto& file :
-         VendorNoopInputs(link, vendor_dir, file_request.output)) {
-      const auto limit = is_vendor_archive(file)
-                             ? k_ObjectSizeLimit
-                             : static_cast<uint64_t>(SourceSizeLimit());
-      const auto digest = cache_state.stat_index.ProductDigestOf(file, limit);
-      if (!digest || !vendor_recorded) {
-        vendor_recorded = false;
-        break;
-      }
-      timings.counters.bytes_hashed += digest->m_Size;
-      vendor_files.push_back({file.string(), digest->m_Size, digest->m_Digest});
-    }
-  }
 
-  return vendor_recorded;
+    return vendorRecorded;
 }
-std::vector<Digest> InputPublication::RecordSources(
-    InputManifest& record, const WarmRecheck& warm) const {
-  const size_t unit_count = program.m_Units.size();
-  std::vector<Digest> source_digests(unit_count);
-  if (warm.reused && warm.cached && warm.cached->m_Secret == cache_state.secret &&
-      warm.cached->m_SourceDigests.size() == unit_count) {
-    source_digests = warm.cached->m_SourceDigests;
-    for (const size_t u : warm.dirty_units) {
-      if (u < unit_count) {
-        source_digests[u] =
-            ProductDigest(cache_state.secret, program.m_Units[u]->m_Source->m_Text);
-      }
+auto InputPublication::RecordSources(InputManifest& record, const WarmRecheck& warm) const -> std::vector<Digest>
+{
+    const size_t k_UnitCount = m_Program.m_Units.size();
+    std::vector<Digest> sourceDigests(k_UnitCount);
+    if (warm.m_Reused && warm.m_Cached && warm.m_Cached->m_Secret == m_CacheState.k_Secret &&
+        warm.m_Cached->m_SourceDigests.size() == k_UnitCount)
+    {
+        sourceDigests = warm.m_Cached->m_SourceDigests;
+        for (const size_t k_U : warm.m_DirtyUnits)
+        {
+            if (k_U < k_UnitCount)
+            {
+                sourceDigests[k_U] = ProductDigest(m_CacheState.k_Secret, m_Program.m_Units[k_U]->m_Source->m_Text);
+            }
+        }
     }
-  } else {
-    RunPool(file_request.jobs ? std::min(file_request.jobs, unit_count)
-                              : DefaultWorkers(unit_count),
-            unit_count, [&](size_t i) {
-              source_digests[i] = ProductDigest(
-                  cache_state.secret, program.m_Units[i]->m_Source->m_Text);
-              return true;
-            });
-  }
-  for (size_t i = 0; i < unit_count; ++i) {
-    const auto& unit = program.m_Units[i];
-    const auto& text_now = unit->m_Source->m_Text;
-    timings.counters.bytes_hashed += text_now.size();
-    record.m_Files.push_back(
-        {unit->m_Source->m_Path, text_now.size(), source_digests[i]});
-    // L4 (D642): the bytes this build embedded (not a re-read), so an edit to
-    // an embedded file is never a no-op hit.
-    for (const auto& file : unit->m_Embedded) {
-      timings.counters.bytes_hashed += file.m_Bytes.size();
-      record.m_Files.push_back({file.m_Path, file.m_Bytes.size(),
-                              ProductDigest(cache_state.secret, file.m_Bytes)});
+    else
+    {
+        RunPool(m_FileRequest.m_Jobs ? std::min(m_FileRequest.m_Jobs, k_UnitCount) : DefaultWorkers(k_UnitCount),
+                k_UnitCount,
+                [&](size_t i)
+                {
+                    sourceDigests[i] = ProductDigest(m_CacheState.k_Secret, m_Program.m_Units[i]->m_Source->m_Text);
+                    return true;
+                });
     }
-  }
+    for (size_t i = 0; i < k_UnitCount; ++i)
+    {
+        const auto& unit = m_Program.m_Units[i];
+        const auto& textNow = unit->m_Source->m_Text;
+        m_Timings.counters.bytes_hashed += textNow.size();
+        record.m_Files.push_back({unit->m_Source->m_Path, textNow.size(), sourceDigests[i]});
+        // L4 (D642): the bytes this build embedded (not a re-read), so an edit to
+        // an embedded file is never a no-op hit.
+        for (const auto& file : unit->m_Embedded)
+        {
+            m_Timings.counters.bytes_hashed += file.m_Bytes.size();
+            record.m_Files.push_back(
+                {file.m_Path, file.m_Bytes.size(), ProductDigest(m_CacheState.k_Secret, file.m_Bytes)});
+        }
+    }
 
-  return source_digests;
+    return sourceDigests;
 }
-std::expected<RecordedInputs, std::string> InputPublication::Write(
-    const fs::path& input_manifest_file, const fs::path& request_slot,
-    const fs::path& slot, const std::vector<std::string>& vendor_needed,
-    const WarmRecheck& warm, const std::optional<FileDigest>& linked_product,
-    size_t cgu_count) const {
-  RecordedInputs result;
-  if (request_slot != slot) {
-    if (const auto links_ok =
-            try_check_cache_links(file_request.cache_root, request_slot);
-        !links_ok) {
-      return std::unexpected(links_ok.error());
+auto InputPublication::Write(const Fs::path& inputManifestFile, const Fs::path& requestSlot, const Fs::path& slot,
+                             const std::vector<std::string>& vendorNeeded, const WarmRecheck& warm,
+                             const std::optional<FileDigest>& linkedProduct, size_t cguCount) const
+    -> std::expected<RecordedInputs, std::string>
+{
+    RecordedInputs result;
+    if (requestSlot != slot)
+    {
+        if (const auto k_LinksOk = try_check_cache_links(m_FileRequest.m_CacheRoot, requestSlot); !k_LinksOk)
+        {
+            return std::unexpected(k_LinksOk.error());
+        }
     }
-  }
-  std::optional<std::string> text;
-  const auto cgu_manifest =
-      ReadBounded(cache_state.manifest_file,
-                  ManifestSizeBound(ManifestReadEntries(cgu_count)));
-  const auto executable =
-      linked_product ? linked_product
-                     : FileProductDigest(cache_state.secret,
-                                         file_request.output, UINT64_MAX);
-  const auto vendor_recorded_res =
-      RecordVendorFiles(vendor_needed, result.vendor_files);
-  if (!vendor_recorded_res) {
-    return std::unexpected(vendor_recorded_res.error());
-  }
-  const bool vendor_recorded = *vendor_recorded_res;
-  if (cache_state.use_store && vendor_recorded &&
-      cgu_manifest.m_Status == BoundedRead::Status::Ok && executable) {
-    InputManifest record;
-    record.m_Context = InputContext(cache_state.secret,
-                                  noop_context_fields(build_identity.request));
-    record.m_Output = file_request.output.string();
-    record.m_CguManifest = ProductDigest(cache_state.secret, cgu_manifest.m_Text);
-    record.m_CguCount = cgu_count;
-    record.m_Executable = executable->m_Digest;
-    record.m_Files.reserve(program.m_Units.size());
-    // P2 b1: the source digests on the pool (-j), recorded in unit order.
-    result.saved_source_digests = RecordSources(record, warm);
-    record.m_Files.insert(record.m_Files.end(), result.vendor_files.begin(),
-                        result.vendor_files.end());
-    if (!cache_state.placed_dev_deps_runtime.empty() &&
-        cache_state.placed_dev_deps_digest) {
-      timings.counters.bytes_hashed += cache_state.placed_dev_deps_digest->m_Size;
-      record.m_Files.push_back({cache_state.placed_dev_deps_runtime.string(),
-                              cache_state.placed_dev_deps_digest->m_Size,
-                              cache_state.placed_dev_deps_digest->m_Digest});
+    std::optional<std::string> text;
+    const auto k_CguManifest =
+        ReadBounded(m_CacheState.k_ManifestFile, ManifestSizeBound(ManifestReadEntries(cguCount)));
+    const auto k_Executable =
+        linkedProduct ? linkedProduct : FileProductDigest(m_CacheState.k_Secret, m_FileRequest.m_Output, UINT64_MAX);
+    const auto k_VendorRecordedRes = RecordVendorFiles(vendorNeeded, result.m_VendorFiles);
+    if (!k_VendorRecordedRes)
+    {
+        return std::unexpected(k_VendorRecordedRes.error());
     }
-    record.m_Probes = UniqueInputProbes(program);
-    text = FormatInputManifest(cache_state.secret, record,
-                               InputManifestSizeBound());
-  }
-  if (text) {
-    std::error_code ec;
-    fs::create_directories(input_manifest_file.parent_path(), ec);
-    if (auto wr = TryReplaceFileContents(input_manifest_file, *text); !wr) {
-      return std::unexpected(wr.error());
+    const bool k_VendorRecorded = *k_VendorRecordedRes;
+    if (m_CacheState.k_UseStore && k_VendorRecorded && k_CguManifest.m_Status == BoundedRead::Status::Ok &&
+        k_Executable)
+    {
+        InputManifest record;
+        record.m_Context = InputContext(m_CacheState.k_Secret, noop_context_fields(m_BuildIdentity.m_Request));
+        record.m_Output = m_FileRequest.m_Output.string();
+        record.m_CguManifest = ProductDigest(m_CacheState.k_Secret, k_CguManifest.m_Text);
+        record.m_CguCount = cguCount;
+        record.m_Executable = k_Executable->m_Digest;
+        record.m_Files.reserve(m_Program.m_Units.size());
+        // P2 b1: the source digests on the pool (-j), recorded in unit order.
+        result.m_SavedSourceDigests = RecordSources(record, warm);
+        record.m_Files.insert(record.m_Files.end(), result.m_VendorFiles.begin(), result.m_VendorFiles.end());
+        if (!m_CacheState.m_PlacedDevDepsRuntime.empty() && m_CacheState.m_PlacedDevDepsDigest)
+        {
+            m_Timings.counters.bytes_hashed += m_CacheState.m_PlacedDevDepsDigest->m_Size;
+            record.m_Files.push_back({m_CacheState.m_PlacedDevDepsRuntime.string(),
+                                      m_CacheState.m_PlacedDevDepsDigest->m_Size,
+                                      m_CacheState.m_PlacedDevDepsDigest->m_Digest});
+        }
+        record.m_Probes = UniqueInputProbes(m_Program);
+        text = FormatInputManifest(m_CacheState.k_Secret, record, InputManifestSizeBound());
     }
-  } else {
-    std::error_code ignored;
-    fs::remove(input_manifest_file, ignored);
-  }
+    if (text)
+    {
+        std::error_code ec;
+        Fs::create_directories(inputManifestFile.parent_path(), ec);
+        if (auto wr = TryReplaceFileContents(inputManifestFile, *text); !wr)
+        {
+            return std::unexpected(wr.error());
+        }
+    }
+    else
+    {
+        std::error_code ignored;
+        Fs::remove(inputManifestFile, ignored);
+    }
 
-  return result;
+    return result;
 }
-}  // namespace Agni
+} // namespace Agni

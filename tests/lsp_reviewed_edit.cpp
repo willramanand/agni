@@ -9,7 +9,7 @@ int run() {
     const std::string text = "// \xf0\x9f\x98\x80\r\ntake(x)";
     const auto at = text.find('x');
     Agni::Diagnostic d{"E0205", "original", {at, at + 1}, std::nullopt};
-    Agni::lsp::ReviewedEdits current("case.agni", text);
+    Agni::Lsp::ReviewedEdits current("case.agni", text);
     auto& facts = d.m_Facts.emplace("proven", "move.consuming-argument", "pass-by-value");
     auto& fix =
         facts.m_Reviews.emplace_back("Insert explicit 'move'", "case.agni", Agni::sha256_hex(text));
@@ -24,8 +24,8 @@ int run() {
     if (!current.Matches(fix)) {
         return 3;
     }
-    if (Agni::lsp::ReviewedEdits("other.agni", text).Matches(fix) ||
-        Agni::lsp::ReviewedEdits("case.agni", "// new text\r\ntake(x)").Matches(fix)) {
+    if (Agni::Lsp::ReviewedEdits("other.agni", text).Matches(fix) ||
+        Agni::Lsp::ReviewedEdits("case.agni", "// new text\r\ntake(x)").Matches(fix)) {
         return 4;
     }
     for (const auto range : {Agni::Span{4, 4}, Agni::Span{0, 4}, Agni::Span{8, 8},

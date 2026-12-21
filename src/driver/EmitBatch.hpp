@@ -7,7 +7,8 @@
 #include "model/SummaryStale.hpp"
 #include "progress.hpp"
 
-namespace Agni {
+namespace Agni
+{
 struct CHeader;
 struct CguArtifacts;
 struct FilePlan;
@@ -19,22 +20,23 @@ class UnitInputs;
 
 // The caller owns the staging directory, output cleanup and progress scope.
 // This batch borrows their paths until the last worker joins.
-struct EmissionBatch {
-  const FilePlan& file_plan;
-  const IrFaultPlan& fault_plan;
-  const Program& program;
-  const Partition& cgus;
-  const CHeader& library_header;
-  const std::filesystem::path& cache;
-  const std::filesystem::path& staging;
-  const std::filesystem::path& staged_ir;
-  const std::filesystem::path& staged_irs;
-  const Digest& secret;
-  UnitInputs& unit_input;
-  CguArtifacts& artifacts;
+struct EmissionBatch
+{
+    const FilePlan& m_FilePlan;
+    const IrFaultPlan& m_FaultPlan;
+    const Program& m_Program;
+    const Partition& m_Cgus;
+    const CHeader& m_LibraryHeader;
+    const std::filesystem::path& m_Cache;
+    const std::filesystem::path& m_Staging;
+    const std::filesystem::path& m_StagedIr;
+    const std::filesystem::path& m_StagedIrs;
+    const Digest& m_Secret;
+    UnitInputs& m_UnitInput;
+    CguArtifacts& m_Artifacts;
 
-  [[nodiscard]] std::expected<void, SummaryStale> Run(
-      FileSession& session,
-      std::optional<progress::Scope>& codegen_stage) const;
+    [[nodiscard]]
+    auto Run(FileSession& session, std::optional<progress::Scope>& codegenStage) const
+        -> std::expected<void, SummaryStale>;
 };
-}  // namespace Agni
+} // namespace Agni

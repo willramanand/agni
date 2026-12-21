@@ -13,36 +13,41 @@
 #include "package/PackageGraph.hpp"
 #include "target.hpp"
 
-namespace Agni {
+namespace Agni
+{
 struct TargetDescription;
-}
+} // namespace Agni
 
-namespace Agni::cli {
+namespace Agni::Cli
+{
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map move allocates on MSVC
-struct CInteropPrepared {
-  std::vector<Project::CImport> entry_c_imports;
-  std::map<std::string, std::vector<Project::CImport>> per_pkg_c_imports;
-  std::vector<std::string> link_libraries;
-  std::vector<std::filesystem::path> link_archives;
-  std::vector<Project::CImportLock> lock_rows;
-  std::set<std::string> lock_names;
+struct CInteropPrepared
+{
+    std::vector<Project::CImport> m_EntryCImports;
+    std::map<std::string, std::vector<Project::CImport>> m_PerPkgCImports;
+    std::vector<std::string> m_LinkLibraries;
+    std::vector<std::filesystem::path> m_LinkArchives;
+    std::vector<Project::CImportLock> m_LockRows;
+    std::set<std::string> m_LockNames;
 };
 
 // Binding discovery reads a resolved graph. The caller owns the graph and
 // attaches generated packages only after the lock checks succeed.
-struct CInteropRequest {
-  const Project::Graph& graph;
-  const TargetDescription& target;
-  const Project::FeatureSets& feature_sets;
-  const std::vector<std::string>& profile_chain;
-  const std::filesystem::path& root;
-  const std::filesystem::path& exe_dir;
-  const std::vector<std::filesystem::path>& test_files;
-  bool allow_generate;
-  bool locked;
-  bool vendor;
-  bool test_command;
+struct CInteropRequest
+{
+    const Project::Graph& m_Graph;
+    const TargetDescription& m_Target;
+    const Project::FeatureSets& m_FeatureSets;
+    const std::vector<std::string>& m_ProfileChain;
+    const std::filesystem::path& m_Root;
+    const std::filesystem::path& m_ExeDir;
+    const std::vector<std::filesystem::path>& m_TestFiles;
+    bool m_AllowGenerate;
+    bool m_Locked;
+    bool m_Vendor;
+    bool m_TestCommand;
 
-  [[nodiscard]] std::expected<CInteropPrepared, Project::Error> Prepare() const;
+    [[nodiscard]]
+    auto Prepare() const -> std::expected<CInteropPrepared, Project::Error>;
 };
-}  // namespace Agni::cli
+} // namespace Agni::Cli

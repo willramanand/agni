@@ -17,176 +17,215 @@
 #include "source/Span.hpp"
 #include "syntax/Token.hpp"
 
-namespace Agni::lsp {
+namespace Agni::Lsp
+{
 
-void EmitWarningActions(const ActionSink& sink, const Analysis& analysis,
-                        size_t from, size_t to) {
-  const auto& source = *analysis.source;
-  const auto& text = source.m_Text;
-  // Doc-check warnings of the open file (D347, D377): W0701 turns the stray
-  // `///` block into plain `//` comments; a tag the check rejects (W0703
-  // @returns on nothing, W0707 unknown tag, E0702 bad @param) is removed with
-  // its continuation lines (the `///` lines up to the next tag or the block
-  // end, as the doc parser groups them).
-  const auto line_start = [&](size_t at) {
-    while (at > 0 && text[at - 1] != '\n') {
-      --at;
+void EmitWarningActions(const ActionSink& sink, const Analysis& analysis, size_t from, size_t to)
+{
+    const auto& source = *analysis.m_Source;
+    const auto& text = source.m_Text;
+    // Doc-check warnings of the open file (D347, D377): W0701 turns the stray
+    // `///` block into plain `//` comments; a tag the check rejects (W0703
+    // @returns on nothing, W0707 unknown tag, E0702 bad @param) is removed with
+    // its continuation lines (the `///` lines up to the next tag or the block
+    // end, as the doc parser groups them).
+    const auto k_LineStart = [&](size_t at)
+    {
+        while (at > 0 && text[at - 1] != '\n')
+        {
+            --at;
+        }
+        return at;
+    };
+    const auto k_FirstNonBlank = [&](size_t at)
+    {
+        while (at < text.size() && (text[at] == ' ' || text[at] == '\t'))
+        {
+            ++at;
+        }
+        return at;
+    };
+    for (const auto& warning : source.m_Warnings)
+    {
+        const auto k_Span = warning.m_Span;
+        if (k_Span.m_End < from || k_Span.m_Start > to || k_Span.m_End > text.size() || k_Span.m_Start >= k_Span.m_End)
+        {
+            continue;
+        }
+        if (warning.m_Code == "W0920" && warning.m_Fix)
+        {
+            sink.m_Emit("Rewrite as a range `for`", source.m_Path, text, {{k_Span, *warning.m_Fix}}, true);
+        }
+        else if (warning.m_Code == "W0921" && warning.m_Fix)
+        {
+            sink.m_Emit("Remove redundant cast", source.m_Path, text, {{k_Span, *warning.m_Fix}}, true);
+        }
+        else if (warning.m_Code == "W0923" && warning.m_Fix)
+        {
+            sink.m_Emit("Prefix unused variable with '_'", source.m_Path, text, {{k_Span, *warning.m_Fix}}, true);
+        }
+        else if (warning.m_Code == "W0924" && warning.m_Fix)
+        {
+            sink.m_Emit("Prefix unused parameter with '_'", source.m_Path, text, {{k_Span, *warning.m_Fix}}, true);
+        }
+        else if (warning.m_Code == "W0929" && warning.m_Fix)
+        {
+            sink.m_Emit("Narrow receiver view", source.m_Path, text, {{k_Span, *warning.m_Fix}}, true);
+        }
+        else if (warning.m_Code == "W0922" && warning.m_Fix)
+        {
+            // Include the line break only when the edit removes the whole line.
+            auto removed = warning.EditRange(k_Span);
+            const auto k_Start = k_LineStart(removed.m_Start);
+            auto end = removed.m_End;
+            while (end < text.size() && (text[end] == ' ' || text[end] == '\t' || text[end] == '\r'))
+            {
+                ++end;
+            }
+            if (k_FirstNonBlank(k_Start) == removed.m_Start && (end == text.size() || text[end] == '\n'))
+            {
+                removed = {k_Start, end == text.size() ? end : end + 1};
+            }
+            sink.m_Emit("Remove unused import", source.m_Path, text, {{removed, *warning.m_Fix}}, true);
+        }
+        else if (warning.m_Code == "W0701")
+        {
+            std::vector<std::pair<Span, std::string>> edits;
+            for (auto at = k_Span.m_Start; at < k_Span.m_End;)
+            {
+                const auto k_Mark = k_FirstNonBlank(at);
+                if (text.compare(k_Mark, 3, "///") == 0)
+                {
+                    edits.emplace_back(Span{k_Mark, k_Mark + 3}, "//");
+                }
+                const auto k_Next = text.find('\n', k_Mark);
+                if (k_Next == std::string::npos)
+                {
+                    break;
+                }
+                at = k_Next + 1;
+            }
+            if (!edits.empty())
+            {
+                sink.m_Emit("Make it a plain comment", source.m_Path, text, std::move(edits), true);
+            }
+        }
+        else if (warning.m_Code == "W0703" || warning.m_Code == "W0707" || warning.m_Code == "E0702")
+        {
+            const auto k_Start = k_LineStart(k_Span.m_Start);
+            const auto k_Own = k_FirstNonBlank(k_Start);
+            if (text.compare(k_Own, 3, "///") != 0)
+            {
+                continue; // a tag not at the start of its doc line: leave it
+            }
+            auto end = text.find('\n', k_Span.m_Start);
+            end = end == std::string::npos ? text.size() : end + 1;
+            bool fence = false;
+            while (end < text.size())
+            {
+                const auto k_Mark = k_FirstNonBlank(end);
+                if (text.compare(k_Mark, 3, "///") != 0)
+                {
+                    break; // the block ends
+                }
+                const auto k_Rest = k_FirstNonBlank(k_Mark + 3);
+                if (text.compare(k_Rest, 3, "```") == 0)
+                {
+                    fence = !fence;
+                }
+                if (!fence && k_Rest + 1 < text.size() && text[k_Rest] == '@' &&
+                    std::isalpha(static_cast<unsigned char>(text[k_Rest + 1])))
+                {
+                    break; // the next tag
+                }
+                const auto k_Next = text.find('\n', k_Mark);
+                end = k_Next == std::string::npos ? text.size() : k_Next + 1;
+            }
+            const auto k_TagEnd = text.find_first_of(" \t\r\n", k_Span.m_Start);
+            const auto k_Tag = text.substr(k_Span.m_Start, std::min(k_TagEnd, k_Span.m_End) - k_Span.m_Start);
+            sink.m_Emit("Remove the " + k_Tag + " tag", source.m_Path, text, {{Span{k_Start, end}, ""}}, true);
+        }
     }
-    return at;
-  };
-  const auto first_non_blank = [&](size_t at) {
-    while (at < text.size() && (text[at] == ' ' || text[at] == '\t')) {
-      ++at;
-    }
-    return at;
-  };
-  for (const auto& warning : source.m_Warnings) {
-    const auto span = warning.m_Span;
-    if (span.m_End < from || span.m_Start > to || span.m_End > text.size() ||
-        span.m_Start >= span.m_End) {
-      continue;
-    }
-    if (warning.m_Code == "W0920" && warning.m_Fix) {
-      sink.emit("Rewrite as a range `for`", source.m_Path, text,
-                {{span, *warning.m_Fix}}, true);
-    } else if (warning.m_Code == "W0921" && warning.m_Fix) {
-      sink.emit("Remove redundant cast", source.m_Path, text,
-                {{span, *warning.m_Fix}}, true);
-    } else if (warning.m_Code == "W0923" && warning.m_Fix) {
-      sink.emit("Prefix unused variable with '_'", source.m_Path, text,
-                {{span, *warning.m_Fix}}, true);
-    } else if (warning.m_Code == "W0924" && warning.m_Fix) {
-      sink.emit("Prefix unused parameter with '_'", source.m_Path, text,
-                {{span, *warning.m_Fix}}, true);
-    } else if (warning.m_Code == "W0929" && warning.m_Fix) {
-      sink.emit("Narrow receiver view", source.m_Path, text,
-                {{span, *warning.m_Fix}}, true);
-    } else if (warning.m_Code == "W0922" && warning.m_Fix) {
-      // Include the line break only when the edit removes the whole line.
-      auto removed = warning.EditRange(span);
-      const auto start = line_start(removed.m_Start);
-      auto end = removed.m_End;
-      while (end < text.size() &&
-             (text[end] == ' ' || text[end] == '\t' || text[end] == '\r')) {
-        ++end;
-      }
-      if (first_non_blank(start) == removed.m_Start &&
-          (end == text.size() || text[end] == '\n')) {
-        removed = {start, end == text.size() ? end : end + 1};
-      }
-      sink.emit("Remove unused import", source.m_Path, text,
-                {{removed, *warning.m_Fix}}, true);
-    } else if (warning.m_Code == "W0701") {
-      std::vector<std::pair<Span, std::string>> edits;
-      for (auto at = span.m_Start; at < span.m_End;) {
-        const auto mark = first_non_blank(at);
-        if (text.compare(mark, 3, "///") == 0) {
-          edits.push_back({Span{mark, mark + 3}, "//"});
-        }
-        const auto next = text.find('\n', mark);
-        if (next == std::string::npos) {
-          break;
-        }
-        at = next + 1;
-      }
-      if (!edits.empty()) {
-        sink.emit("Make it a plain comment", source.m_Path, text,
-                  std::move(edits), true);
-      }
-    } else if (warning.m_Code == "W0703" || warning.m_Code == "W0707" ||
-               warning.m_Code == "E0702") {
-      const auto start = line_start(span.m_Start);
-      const auto own = first_non_blank(start);
-      if (text.compare(own, 3, "///") != 0) {
-        continue;  // a tag not at the start of its doc line: leave it
-      }
-      auto end = text.find('\n', span.m_Start);
-      end = end == std::string::npos ? text.size() : end + 1;
-      bool fence = false;
-      while (end < text.size()) {
-        const auto mark = first_non_blank(end);
-        if (text.compare(mark, 3, "///") != 0) {
-          break;  // the block ends
-        }
-        auto rest = first_non_blank(mark + 3);
-        if (text.compare(rest, 3, "```") == 0) {
-          fence = !fence;
-        }
-        if (!fence && rest + 1 < text.size() && text[rest] == '@' &&
-            std::isalpha(static_cast<unsigned char>(text[rest + 1]))) {
-          break;  // the next tag
-        }
-        const auto next = text.find('\n', mark);
-        end = next == std::string::npos ? text.size() : next + 1;
-      }
-      const auto tag_end = text.find_first_of(" \t\r\n", span.m_Start);
-      const auto tag =
-          text.substr(span.m_Start, std::min(tag_end, span.m_End) - span.m_Start);
-      sink.emit("Remove the " + tag + " tag", source.m_Path, text,
-                {{Span{start, end}, ""}}, true);
-    }
-  }
 }
 
-void EmitReceiverViewActions(const ActionSink& sink, const Analysis& analysis,
-                             const Unit& root, size_t from, size_t to) {
-  if (!analysis.program || analysis.layout.m_Tokens.empty()) {
-    return;
-  }
-  const auto& source = *analysis.source;
-  const auto& text = source.m_Text;
-  const auto& lexed = analysis.layout.m_Tokens;
-  for (const auto& f : root.m_Module.m_Functions) {
-    if (!f.m_PublicSymbol || f.m_ReceiverViewWritten ||
-        !f.m_InferredReceiverView.m_Active || f.m_Parameters.empty() ||
-        f.m_Span.m_Start >= f.m_Span.m_End) {
-      continue;
+void EmitReceiverViewActions(const ActionSink& sink, const Analysis& analysis, const Unit& root, size_t from, size_t to)
+{
+    if (!analysis.m_Program || analysis.m_Layout.m_Tokens.empty())
+    {
+        return;
     }
-    const size_t header_end = f.m_Body ? f.m_Body->m_Span.m_Start : f.m_Span.m_End;
-    if (to < f.m_Span.m_Start || from > header_end) {
-      continue;
-    }
-    const size_t search_from = f.m_Parameters[0].m_Span.m_End;
-    auto it = std::partition_point(
-        lexed.begin(), lexed.end(),
-        [&](const Agni::Token& t) { return t.m_Span.m_Start < search_from; });
-    if (it == lexed.end() || it->m_Text != ":") {
-      continue;
-    }
-    ++it;
-    size_t depth = 0;
-    std::optional<size_t> insert_at;
-    for (; it != lexed.end() && it->m_Span.m_Start < header_end; ++it) {
-      if (depth == 0 && (it->m_Text == "," || it->m_Text == ")")) {
-        break;
-      }
-      if (it->m_Text == "(" || it->m_Text == "[" || it->m_Text == "<") {
-        ++depth;
-      } else if (it->m_Text == ")" || it->m_Text == "]") {
-        if (depth > 0) {
-          --depth;
+    const auto& source = *analysis.m_Source;
+    const auto& text = source.m_Text;
+    const auto& lexed = analysis.m_Layout.m_Tokens;
+    for (const auto& f : root.m_Module.m_Functions)
+    {
+        if (!f.m_PublicSymbol || f.m_ReceiverViewWritten || !f.m_InferredReceiverView.m_Active ||
+            f.m_Parameters.empty() || f.m_Span.m_Start >= f.m_Span.m_End)
+        {
+            continue;
         }
-      } else if (!it->m_Text.empty() && it->m_Text[0] == '>') {
-        for (char c : it->m_Text) {
-          if (c == '>' && depth > 0) {
-            --depth;
-          } else {
-            break;
-          }
+        const size_t k_HeaderEnd = f.m_Body ? f.m_Body->m_Span.m_Start : f.m_Span.m_End;
+        if (to < f.m_Span.m_Start || from > k_HeaderEnd)
+        {
+            continue;
         }
-      }
-      insert_at = it->m_Span.m_End;
+        const size_t k_SearchFrom = f.m_Parameters[0].m_Span.m_End;
+        auto it = std::partition_point(lexed.begin(), lexed.end(),
+                                       [&](const Agni::Token& t)
+                                       {
+                                           return t.m_Span.m_Start < k_SearchFrom;
+                                       });
+        if (it == lexed.end() || it->m_Text != ":")
+        {
+            continue;
+        }
+        ++it;
+        size_t depth = 0;
+        std::optional<size_t> insertAt;
+        for (; it != lexed.end() && it->m_Span.m_Start < k_HeaderEnd; ++it)
+        {
+            if (depth == 0 && (it->m_Text == "," || it->m_Text == ")"))
+            {
+                break;
+            }
+            if (it->m_Text == "(" || it->m_Text == "[" || it->m_Text == "<")
+            {
+                ++depth;
+            }
+            else if (it->m_Text == ")" || it->m_Text == "]")
+            {
+                if (depth > 0)
+                {
+                    --depth;
+                }
+            }
+            else if (!it->m_Text.empty() && it->m_Text[0] == '>')
+            {
+                for (const char k_C : it->m_Text)
+                {
+                    if (k_C == '>' && depth > 0)
+                    {
+                        --depth;
+                    }
+                    else
+                    {
+                        break;
+                    }
+                }
+            }
+            insertAt = it->m_Span.m_End;
+        }
+        if (!insertAt || *insertAt > text.size())
+        {
+            continue;
+        }
+        const std::string k_Suffix = FormatReceiverView(*analysis.m_Program, f, f.m_InferredReceiverView);
+        if (!k_Suffix.empty())
+        {
+            sink.m_Emit("Write inferred receiver view", source.m_Path, text, {{Span{*insertAt, *insertAt}, k_Suffix}},
+                        false);
+        }
     }
-    if (!insert_at || *insert_at > text.size()) {
-      continue;
-    }
-    const std::string suffix =
-        FormatReceiverView(*analysis.program, f, f.m_InferredReceiverView);
-    if (!suffix.empty()) {
-      sink.emit("Write inferred receiver view", source.m_Path, text,
-                {{Span{*insert_at, *insert_at}, suffix}}, false);
-    }
-  }
 }
 
-}  // namespace Agni::lsp
+} // namespace Agni::Lsp

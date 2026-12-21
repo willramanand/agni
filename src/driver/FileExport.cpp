@@ -2,13 +2,18 @@
 
 #include <expected>
 
-namespace Agni {
-std::expected<bool, const char*> FileExport::Validate(
-    bool standalone_check) const {
-  if (selector.empty() && output.empty()) return false;
-  if (!standalone_check || selector.empty() || output.empty()) {
-    return std::unexpected(exporter.usage);
-  }
-  return true;
+namespace Agni
+{
+auto FileExport::Validate(bool standaloneCheck) const -> std::expected<bool, const char*>
+{
+    if (m_Selector.empty() && m_Output.empty())
+    {
+        return false;
+    }
+    if (!standaloneCheck || m_Selector.empty() || m_Output.empty())
+    {
+        return std::unexpected(m_Exporter.m_Usage);
+    }
+    return true;
 }
-}  // namespace Agni
+} // namespace Agni

@@ -12,43 +12,46 @@
 #include "package/PackageGraph.hpp"
 #include "target.hpp"
 
-namespace Agni {
+namespace Agni
+{
 struct TargetDescription;
 struct ProcessOutput;
-}  // namespace Agni
+} // namespace Agni
 
-namespace Agni::cli {
+namespace Agni::Cli
+{
 struct ProjectBuildOptions;
 struct ProjectFixOptions;
 struct ProjectReport;
 
 // All references borrow the project driver's state for this command. No files
 // are replaced until the entire edit set has passed validation.
-struct FixRequest {
-  const std::filesystem::path& root;
-  const Project::Graph& graph;
-  const Project::FeatureSets& feature_sets;
-  const std::vector<std::string>& profile_chain;
-  const std::filesystem::path& custom_cache_root;
-  bool custom_cache;
-  const TargetDescription& selected;
-  const ProjectBuildOptions& build;
-  const std::string& cpu;
-  const std::vector<std::string>& target_features;
-  const std::string& priority_flag;
-  const std::vector<std::pair<std::string, std::string>>& diag_environment;
+struct FixRequest
+{
+    const std::filesystem::path& m_Root;
+    const Project::Graph& m_Graph;
+    const Project::FeatureSets& m_FeatureSets;
+    const std::vector<std::string>& m_ProfileChain;
+    const std::filesystem::path& m_CustomCacheRoot;
+    bool m_CustomCache;
+    const TargetDescription& m_Selected;
+    const ProjectBuildOptions& m_Build;
+    const std::string& m_Cpu;
+    const std::vector<std::string>& m_TargetFeatures;
+    const std::string& m_PriorityFlag;
+    const std::vector<std::pair<std::string, std::string>>& m_DiagEnvironment;
 
-  [[nodiscard]] std::expected<int, Project::Error> RunMigration(
-      const ProjectFixOptions& options, ProjectReport& report) const;
-  [[nodiscard]] std::expected<int, Project::Error> RunFix(
-      bool dry_run, const std::set<std::string>& code_filters,
-      bool include_tests, const std::vector<Project::Graph>& test_graphs,
-      const Project::FeatureSets& test_feature_sets,
-      ProjectReport& report) const;
+    [[nodiscard]]
+    auto RunMigration(const ProjectFixOptions& options, ProjectReport& report) const
+        -> std::expected<int, Project::Error>;
+    [[nodiscard]]
+    auto RunFix(bool dryRun, const std::set<std::string>& codeFilters, bool includeTests,
+                const std::vector<Project::Graph>& testGraphs, const Project::FeatureSets& testFeatureSets,
+                ProjectReport& report) const -> std::expected<int, Project::Error>;
 
- private:
-  [[nodiscard]] std::expected<ProcessOutput, Project::Error> Check(
-      const Project::Graph& inputs, const Project::FeatureSets& features,
-      const char* diagnostics_version, bool unit_tests = false) const;
+private:
+    [[nodiscard]]
+    auto Check(const Project::Graph& inputs, const Project::FeatureSets& features, const char* diagnosticsVersion,
+               bool unitTests = false) const -> std::expected<ProcessOutput, Project::Error>;
 };
-}  // namespace Agni::cli
+} // namespace Agni::Cli

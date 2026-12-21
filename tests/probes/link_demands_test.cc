@@ -63,14 +63,14 @@ void CheckInputs() {
       Agni::TryCollectProgramLinkDemands(program, partition, &VendorRoot);
   Require(selected.has_value(), selected ? "" : selected.error().c_str());
   Require(lookups == 0 &&
-              selected->vendor_needed == std::vector<std::string>{"sqlite"} &&
-              selected->system_links.empty(),
+              selected->m_VendorNeeded == std::vector<std::string>{"sqlite"} &&
+              selected->m_SystemLinks.empty(),
           "unreached declarations and explicit vendors");
   partition.m_ReachedExternGlobals.emplace_back(1, &system);
   selected =
       Agni::TryCollectProgramLinkDemands(program, partition, &VendorRoot);
   Require(selected.has_value(), selected ? "" : selected.error().c_str());
-  Require(lookups == 1 && selected->system_links ==
+  Require(lookups == 1 && selected->m_SystemLinks ==
                               std::vector<std::string>{"pthread", "dl"},
           "system link order, uniqueness and lazy lookup");
   names.m_Text = "../invalid";

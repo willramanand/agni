@@ -18,8 +18,9 @@
 #include "protocol/Json.hpp"
 #include "source/Span.hpp"
 
-namespace Agni::lsp
+namespace Agni::Lsp
 {
+namespace Fs = std::filesystem;
 using Agni::Protocol::Json;
 using Agni::Protocol::TryParseJson;
 namespace
@@ -65,18 +66,18 @@ struct IndexedFile
     Json m_Version;
     std::set<std::pair<size_t, size_t>> m_Spans;
 };
-auto Query(const fs::path& index, const NavigationQuery& query) -> std::optional<Json>
+auto Query(const Fs::path& index, const NavigationQuery& query) -> std::optional<Json>
 {
-    const auto& params = query.params;
-    const auto k_Kind = query.kind;
-    const auto k_Utf8 = query.utf8;
-    const auto k_DocumentChanges = query.document_changes;
-    const bool k_Rename = k_Kind == NavigationKind::kRename || k_Kind == NavigationKind::kPrepareRename;
+    const auto& params = query.m_Params;
+    const auto k_Kind = query.m_Kind;
+    const auto k_Utf8 = query.m_Utf8;
+    const auto k_DocumentChanges = query.m_DocumentChanges;
+    const bool k_Rename = k_Kind == NavigationKind::Rename || k_Kind == NavigationKind::PrepareRename;
     const auto k_Reject = [&](const char* why) -> std::optional<Json>
     {
         if (k_Rename)
         {
-            query.refuse(std::string("cannot rename Veyl declaration: ") + why);
+            query.m_Refuse(std::string("cannot rename Veyl declaration: ") + why);
             return Json{};
         }
         return std::nullopt;
@@ -98,13 +99,13 @@ auto Query(const fs::path& index, const NavigationQuery& query) -> std::optional
     {
         return std::nullopt;
     }
-    const auto k_SavedRead = ReadBounded(query.path, 16 * size_t{1024} * 1024);
+    const auto k_SavedRead = ReadBounded(query.m_Path, 16 * size_t{1024} * 1024);
     if (k_SavedRead.m_Status != BoundedRead::Status::Ok)
     {
         return k_Reject("index unavailable, run agni check");
     }
     const auto& saved = k_SavedRead.m_Text;
-    if (!SameLines(saved, query.text))
+    if (!SameLines(saved, query.m_Text))
     {
         return std::nullopt;
     }
@@ -122,7 +123,7 @@ auto Query(const fs::path& index, const NavigationQuery& query) -> std::optional
         {
             auto span = VeylSpan(site);
             auto file = site.StringAt("file");
-            if (file && span && *k_Cursor >= span->m_Start && *k_Cursor <= span->m_End && PathKey(*file) == query.key)
+            if (file && span && *k_Cursor >= span->m_Start && *k_Cursor <= span->m_End && PathKey(*file) == query.m_Key)
             {
                 match = &symbol;
                 hit = *span;
@@ -180,12 +181,12 @@ auto Query(const fs::path& index, const NavigationQuery& query) -> std::optional
     {
         auto path = site.StringAt("file");
         auto span = VeylSpan(site);
-        if (!path || !span || !fs::path(*path).is_absolute())
+        if (!path || !span || !Fs::path(*path).is_absolute())
         {
             return false;
         }
         std::error_code ec;
-        const auto k_File = fs::canonical(*path, ec);
+        const auto k_File = Fs::canonical(*path, ec);
         if (ec)
         {
             return false;
@@ -201,7 +202,7 @@ auto Query(const fs::path& index, const NavigationQuery& query) -> std::optional
             return !declaration; // never rewrite a generated wrapper
         }
         const auto k_Key = PathKey(k_File);
-        if (k_Rename && !query.editable(k_Key))
+        if (k_Rename && !query.m_Editable(k_Key))
         {
             return false;
         }
@@ -214,15 +215,15 @@ auto Query(const fs::path& index, const NavigationQuery& query) -> std::optional
             {
                 return false;
             }
-            if (auto open = query.open(k_Key))
+            if (auto open = query.m_Open(k_Key))
             {
                 entry.m_Text = std::move(fileRead.m_Text);
-                if (!SameLines(entry.m_Text, open->text))
+                if (!SameLines(entry.m_Text, open->m_Text))
                 {
                     return false;
                 }
-                entry.m_Uri = open->uri;
-                entry.m_Version = Json::Number(open->version);
+                entry.m_Uri = open->m_Uri;
+                entry.m_Version = Json::Number(open->m_Version);
             }
             else
             {
@@ -263,11 +264,11 @@ auto Query(const fs::path& index, const NavigationQuery& query) -> std::optional
             return k_Reject("reference changed or outside the workspace, run agni check");
         }
     }
-    if (k_Kind == NavigationKind::kDefinition)
+    if (k_Kind == NavigationKind::Definition)
     {
         return definition;
     }
-    if (k_Kind == NavigationKind::kHover)
+    if (k_Kind == NavigationKind::Hover)
     {
         return Json::Object()
             .Set("range", k_Lines.Range(hit, k_Utf8))
@@ -275,7 +276,7 @@ auto Query(const fs::path& index, const NavigationQuery& query) -> std::optional
                                  .Set("kind", Json::String("plaintext"))
                                  .Set("value", Json::String(*qualified + "\n" + *detail)));
     }
-    if (k_Kind == NavigationKind::kPrepareRename)
+    if (k_Kind == NavigationKind::PrepareRename)
     {
         return Json::Object().Set("range", k_Lines.Range(hit, k_Utf8)).Set("placeholder", Json::String(*name));
     }
@@ -319,7 +320,7 @@ auto Query(const fs::path& index, const NavigationQuery& query) -> std::optional
 }
 } // namespace
 
-auto TryLoadProjectNavigation(Project::Graph& graph, const std::function<void(const fs::path&)>& watch)
+auto TryLoadProjectNavigation(Project::Graph& graph, const std::function<void(const Fs::path&)>& watch)
     -> std::expected<std::optional<ProjectNavigation>, Project::Error>
 {
     auto index = Project::TryAttachProjectCache(graph, watch);
@@ -333,4 +334,4 @@ auto TryLoadProjectNavigation(Project::Graph& graph, const std::function<void(co
     }
     return std::optional<ProjectNavigation>{ProjectNavigation{std::move(*index), Query}};
 }
-} // namespace Agni::lsp
+} // namespace Agni::Lsp

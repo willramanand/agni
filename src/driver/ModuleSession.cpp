@@ -26,143 +26,143 @@
 #include "support/StageTimer.hpp"
 #include "target.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-namespace fs = std::filesystem;
-namespace {
-bool SameSkipSpans(const std::vector<Span>& a,
-                   const std::vector<Span>& b) noexcept {
-  if (a.size() != b.size()) {
-    return false;
-  }
-  for (size_t i = 0; i < a.size(); ++i) {
-    if (a[i].m_Start != b[i].m_Start || a[i].m_End != b[i].m_End) {
-      return false;
+namespace Fs = std::filesystem;
+namespace
+{
+auto SameSkipSpans(const std::vector<Span>& a, const std::vector<Span>& b) noexcept -> bool
+{
+    if (a.size() != b.size())
+    {
+        return false;
     }
-  }
-  return true;
+    for (size_t i = 0; i < a.size(); ++i)
+    {
+        if (a[i].m_Start != b[i].m_Start || a[i].m_End != b[i].m_End)
+        {
+            return false;
+        }
+    }
+    return true;
 }
-bool TryReuseModuleAst(const BodySkips* body_skips,
-                       const fs::path& canonical_path,
-                       const ModuleAstLookup& cached, const Source& source,
-                       Module& module) {
-  if (!cached.m_SourceHit || !cached.m_AstHit || !cached.m_AstBytes) {
-    return false;
-  }
-  const std::vector<Span> wanted_skips =
-      body_skips ? body_skips->SkippedBodies(source) : std::vector<Span>{};
-  if (!SameSkipSpans(cached.m_SkipSpans, wanted_skips)) {
-    DaemonNoteAstSkipMismatch(canonical_path);
-    return false;
-  }
-  return DaemonDecodeModuleAst(canonical_path, *cached.m_AstBytes,
-                               source.m_Text.size(), module);
-}
-
-void StoreModuleAst(const fs::path& path, const FileStatMeta& stat,
-                    const Source& source, const std::vector<Span>& used_skips,
-                    const Module& module) {
-  if (!DaemonAstFaultInjectionActive()) {
-    DaemonStoreModuleAst(path, stat, source, used_skips, module);
-  }
+auto TryReuseModuleAst(const BodySkips* bodySkips, const Fs::path& canonicalPath, const ModuleAstLookup& cached,
+                       const Source& source, Module& module) -> bool
+{
+    if (!cached.m_SourceHit || !cached.m_AstHit || !cached.m_AstBytes)
+    {
+        return false;
+    }
+    const std::vector<Span> k_WantedSkips = bodySkips ? bodySkips->SkippedBodies(source) : std::vector<Span>{};
+    if (!SameSkipSpans(cached.m_SkipSpans, k_WantedSkips))
+    {
+        DaemonNoteAstSkipMismatch(canonicalPath);
+        return false;
+    }
+    return DaemonDecodeModuleAst(canonicalPath, *cached.m_AstBytes, source.m_Text.size(), module);
 }
 
-class SessionObserver final : public LoadObserver {
- public:
-  void Begin(size_t loaded) override {
-    scope_.emplace(progress::Stage::load, 0);
-    progress::reset_counts(0, loaded);
-  }
-  void Advance(const std::string& path) override { progress::advance(&path); }
-  void End() noexcept override { scope_.reset(); }
-  StageMap* Timings() const noexcept override { return active_stages; }
+void StoreModuleAst(const Fs::path& path, const FileStatMeta& stat, const Source& source,
+                    const std::vector<Span>& usedSkips, const Module& module)
+{
+    if (!DaemonAstFaultInjectionActive())
+    {
+        DaemonStoreModuleAst(path, stat, source, usedSkips, module);
+    }
+}
 
- private:
-  std::optional<progress::Scope> scope_;
+class SessionObserver final : public LoadObserver
+{
+public:
+    void Begin(size_t loaded) override
+    {
+        m_Scope.emplace(progress::Stage::load, 0);
+        progress::reset_counts(0, loaded);
+    }
+    void Advance(const std::string& path) override
+    {
+        progress::advance(&path);
+    }
+    void End() noexcept override
+    {
+        m_Scope.reset();
+    }
+    [[nodiscard]]
+    auto Timings() const noexcept -> StageMap* override
+    {
+        return active_stages;
+    }
+
+private:
+    std::optional<progress::Scope> m_Scope;
 };
 
-constexpr ModuleReuse kReuse{DaemonLookupModuleAst, TryReuseModuleAst,
-                             StoreModuleAst};
+constexpr ModuleReuse k_Reuse{DaemonLookupModuleAst, TryReuseModuleAst, StoreModuleAst};
 
-}  // namespace
-Program LoadProgram(Source& entry, Module module, const fs::path& root,
-                    const SourcePlan* source_plan,
-                    const TargetDescription& target) {
-  return LoadProgram(entry, std::move(module), root, source_plan,
-                     BuildConfig{&target});
+} // namespace
+auto LoadProgram(Source& entry, Module module, const Fs::path& root, const SourcePlan* sourcePlan,
+                 const TargetDescription& target) -> Program
+{
+    return LoadProgram(entry, std::move(module), root, sourcePlan, BuildConfig{&target});
 }
-Program LoadProgram(Source& entry, Module module, const fs::path& root,
-                    const SourcePlan* source_plan, const BuildConfig& build) {
-  SessionObserver observer;
-  SessionSnapshots snapshots(nullptr, nullptr, nullptr);
-  return DiscoverModules(entry, std::move(module), root, source_plan, build,
-                         kReuse, observer, snapshots, {});
+auto LoadProgram(Source& entry, Module module, const Fs::path& root, const SourcePlan* sourcePlan,
+                 const BuildConfig& build) -> Program
+{
+    SessionObserver observer;
+    SessionSnapshots snapshots(nullptr, nullptr, nullptr);
+    return DiscoverModules(entry, std::move(module), root, sourcePlan, build, k_Reuse, observer, snapshots, {});
 }
-Program LoadProgram(Source& entry, Module module, const fs::path& root,
-                    const SourcePlan* source_plan, const BuildConfig& build,
-                    const BodySkips* skips, const StdSnapshot* std_snapshot,
-                    bool decl_only_std) {
-  SessionObserver observer;
-  SessionSnapshots snapshots(std_snapshot, nullptr, nullptr);
-  return DiscoverModules(entry, std::move(module), root, source_plan, build,
-                         kReuse, observer, snapshots,
-                         {.m_Skips = skips, .m_DeclOnlyStd = decl_only_std});
+auto LoadProgram(Source& entry, Module module, const Fs::path& root, const SourcePlan* sourcePlan,
+                 const BuildConfig& build, const BodySkips* skips, const StdSnapshot* stdSnapshot, bool declOnlyStd)
+    -> Program
+{
+    SessionObserver observer;
+    SessionSnapshots snapshots(stdSnapshot, nullptr, nullptr);
+    return DiscoverModules(entry, std::move(module), root, sourcePlan, build, k_Reuse, observer, snapshots,
+                           {.m_Skips = skips, .m_DeclOnlyStd = declOnlyStd});
 }
-Program LoadProgramWithPkgSnapshots(
-    Source& entry, Module module, const fs::path& root,
-    const SourcePlan* source_plan, const BuildConfig& build,
-    const BodySkips* skips, const StdSnapshot* std_snapshot,
-    const std::unordered_map<std::string, const PackageSnapshot*>*
-        pkg_snapshots,
-    const std::unordered_map<std::string, fs::path>* pkg_roots,
-    bool decl_only_std, std::string_view root_pkg_label_override) {
-  SessionObserver observer;
-  SessionSnapshots snapshots(std_snapshot, pkg_snapshots, pkg_roots);
-  return DiscoverModules(entry, std::move(module), root, source_plan, build,
-                         kReuse, observer, snapshots,
-                         {.m_Skips = skips,
-                          .m_DeclOnlyStd = decl_only_std,
-                          .m_LabelOverride = root_pkg_label_override});
+auto LoadProgramWithPkgSnapshots(Source& entry, Module module, const Fs::path& root, const SourcePlan* sourcePlan,
+                                 const BuildConfig& build, const BodySkips* skips, const StdSnapshot* stdSnapshot,
+                                 const std::unordered_map<std::string, const PackageSnapshot*>* pkgSnapshots,
+                                 const std::unordered_map<std::string, Fs::path>* pkgRoots, bool declOnlyStd,
+                                 std::string_view rootPkgLabelOverride) -> Program
+{
+    SessionObserver observer;
+    SessionSnapshots snapshots(stdSnapshot, pkgSnapshots, pkgRoots);
+    return DiscoverModules(entry, std::move(module), root, sourcePlan, build, k_Reuse, observer, snapshots,
+                           {.m_Skips = skips, .m_DeclOnlyStd = declOnlyStd, .m_LabelOverride = rootPkgLabelOverride});
 }
-Program LoadProgramDeclOnlyStd(Source& entry, Module module,
-                               const fs::path& root,
-                               const SourcePlan* source_plan,
-                               const BuildConfig& build, const BodySkips* skips,
-                               const StdSnapshot* std_snapshot) {
-  return LoadProgram(entry, std::move(module), root, source_plan, build, skips,
-                     std_snapshot, true);
+auto LoadProgramDeclOnlyStd(Source& entry, Module module, const Fs::path& root, const SourcePlan* sourcePlan,
+                            const BuildConfig& build, const BodySkips* skips, const StdSnapshot* stdSnapshot) -> Program
+{
+    return LoadProgram(entry, std::move(module), root, sourcePlan, build, skips, stdSnapshot, true);
 }
-Program LoadProgram(Source& entry, Module module, const fs::path& root,
-                    const SourcePlan* source_plan,
-                    const TargetDescription& target,
-                    const SourceProvider& sources) {
-  return LoadProgram(entry, std::move(module), root, source_plan,
-                     BuildConfig{&target}, sources);
+auto LoadProgram(Source& entry, Module module, const Fs::path& root, const SourcePlan* sourcePlan,
+                 const TargetDescription& target, const SourceProvider& sources) -> Program
+{
+    return LoadProgram(entry, std::move(module), root, sourcePlan, BuildConfig{&target}, sources);
 }
-Program LoadProgram(Source& entry, Module module, const fs::path& root,
-                    const SourcePlan* source_plan, const BuildConfig& build,
-                    const SourceProvider& sources) {
-  SessionObserver observer;
-  SessionSnapshots snapshots(nullptr, nullptr, nullptr);
-  return DiscoverModules(entry, std::move(module), root, source_plan, build,
-                         kReuse, observer, snapshots, {.m_Sources = &sources});
+auto LoadProgram(Source& entry, Module module, const Fs::path& root, const SourcePlan* sourcePlan,
+                 const BuildConfig& build, const SourceProvider& sources) -> Program
+{
+    SessionObserver observer;
+    SessionSnapshots snapshots(nullptr, nullptr, nullptr);
+    return DiscoverModules(entry, std::move(module), root, sourcePlan, build, k_Reuse, observer, snapshots,
+                           {.m_Sources = &sources});
 }
-Program LoadProgramPartial(Source& entry, Module module, const fs::path& root,
-                           const SourcePlan* source_plan,
-                           const TargetDescription& target,
-                           const SourceProvider& sources) {
-  return LoadProgramPartial(entry, std::move(module), root, source_plan,
-                            BuildConfig{&target}, sources);
+auto LoadProgramPartial(Source& entry, Module module, const Fs::path& root, const SourcePlan* sourcePlan,
+                        const TargetDescription& target, const SourceProvider& sources) -> Program
+{
+    return LoadProgramPartial(entry, std::move(module), root, sourcePlan, BuildConfig{&target}, sources);
 }
-Program LoadProgramPartial(Source& entry, Module module, const fs::path& root,
-                           const SourcePlan* source_plan,
-                           const BuildConfig& build,
-                           const SourceProvider& sources) {
-  SessionObserver observer;
-  SessionSnapshots snapshots(nullptr, nullptr, nullptr);
-  return DiscoverModules(entry, std::move(module), root, source_plan, build,
-                         kReuse, observer, snapshots,
-                         {.m_Sources = &sources, .m_KeepPartial = true});
+auto LoadProgramPartial(Source& entry, Module module, const Fs::path& root, const SourcePlan* sourcePlan,
+                        const BuildConfig& build, const SourceProvider& sources) -> Program
+{
+    SessionObserver observer;
+    SessionSnapshots snapshots(nullptr, nullptr, nullptr);
+    return DiscoverModules(entry, std::move(module), root, sourcePlan, build, k_Reuse, observer, snapshots,
+                           {.m_Sources = &sources, .m_KeepPartial = true});
 }
 
-}  // namespace Agni
+} // namespace Agni

@@ -5,7 +5,8 @@
 
 #include "link/DevDeps.hpp"
 
-namespace Agni {
+namespace Agni
+{
 struct BuildIdentity;
 struct CacheState;
 struct CguArtifacts;
@@ -19,31 +20,34 @@ struct Timings;
 
 // Only omit objects and archives from the executable if a usable shared
 // library contains them. Each mask follows its original link order.
-struct SharedDependencies {
-  std::optional<DevDepsResult> result;
-  std::vector<bool> units;
-  std::vector<bool> archives;
+struct SharedDependencies
+{
+    std::optional<DevDepsResult> m_Result;
+    std::vector<bool> m_Units;
+    std::vector<bool> m_Archives;
 };
 
-struct SharedDependencyPlan {
-  const FileRequest& file_request;
-  const FilePlan& file_plan;
-  const BuildIdentity& build_identity;
-  const Program& program;
-  const Partition& cgus;
-  const CguArtifacts& artifacts;
-  const LinkRuntime& runtime;
-  const ScratchDirectory& staging;
-  CacheState& cache_state;
-  Timings& timings;
-  size_t link_threads;
+struct SharedDependencyPlan
+{
+    const FileRequest& m_FileRequest;
+    const FilePlan& m_FilePlan;
+    const BuildIdentity& m_BuildIdentity;
+    const Program& m_Program;
+    const Partition& m_Cgus;
+    const CguArtifacts& m_Artifacts;
+    const LinkRuntime& m_Runtime;
+    const ScratchDirectory& m_Staging;
+    CacheState& m_CacheState;
+    Timings& m_Timings;
+    size_t m_LinkThreads;
 
-  SharedDependencies Prepare(bool windows_os,
-                             bool use_persistent_link_cache) const;
+    [[nodiscard]]
+    auto Prepare(bool windowsOs, bool usePersistentLinkCache) const -> SharedDependencies;
 
- private:
-  DevDepsKeyInput Key(bool include_runtime) const;
-  void PrepareWindows(SharedDependencies& shared) const;
-  void PrepareElf(SharedDependencies& shared) const;
+private:
+    [[nodiscard]]
+    auto Key(bool includeRuntime) const -> DevDepsKeyInput;
+    void PrepareWindows(SharedDependencies& shared) const;
+    void PrepareElf(SharedDependencies& shared) const;
 };
-}  // namespace Agni
+} // namespace Agni

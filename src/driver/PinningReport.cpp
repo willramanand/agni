@@ -9,38 +9,44 @@
 #include "model/Unit.hpp"
 #include "source/SourceFile.hpp"
 
-namespace Agni {
-bool ReportPinning(Program& program, Source& source, PinningFailure failure) {
-  struct SourceStart {
-    Source* unit_source = nullptr;
-    std::size_t start = 0;
-  };
-  std::vector<SourceStart> starts;
-  starts.reserve(program.m_Units.size());
-  std::unordered_set<const Source*> seen;
-  seen.reserve(program.m_Units.size());
-  for (const auto& unit : program.m_Units) {
-    if (!unit || !unit->m_Source || !seen.insert(unit->m_Source).second) {
-      continue;
+namespace Agni
+{
+auto ReportPinning(const Program& program, Source& source, PinningFailure failure) -> bool
+{
+    struct SourceStart
+    {
+        Source* m_UnitSource = nullptr;
+        std::size_t m_Start = 0;
+    };
+    std::vector<SourceStart> starts;
+    starts.reserve(program.m_Units.size());
+    std::unordered_set<const Source*> seen;
+    seen.reserve(program.m_Units.size());
+    for (const auto& unit : program.m_Units)
+    {
+        if (!unit || !unit->m_Source || !seen.insert(unit->m_Source).second)
+        {
+            continue;
+        }
+        starts.push_back({unit->m_Source, unit->m_Source->m_Diagnostics.size()});
     }
-    starts.push_back({unit->m_Source, unit->m_Source->m_Diagnostics.size()});
-  }
-  const std::size_t emitted = Pinning::CheckPinning(program, source);
-  bool any_new = emitted > 0;
-  for (const auto& entry : starts) {
-    if (!entry.unit_source || entry.unit_source == &source) {
-      continue;
+    const std::size_t k_Emitted = Pinning::CheckPinning(program, source);
+    bool anyNew = k_Emitted > 0;
+    for (const auto& entry : starts)
+    {
+        if (!entry.m_UnitSource || entry.m_UnitSource == &source)
+        {
+            continue;
+        }
+        auto& diags = entry.m_UnitSource->m_Diagnostics;
+        if (diags.size() > entry.m_Start)
+        {
+            anyNew = true;
+            source.m_Diagnostics.insert(source.m_Diagnostics.end(),
+                                        diags.begin() + static_cast<std::ptrdiff_t>(entry.m_Start), diags.end());
+        }
     }
-    auto& diags = entry.unit_source->m_Diagnostics;
-    if (diags.size() > entry.start) {
-      any_new = true;
-      source.m_Diagnostics.insert(
-          source.m_Diagnostics.end(),
-          diags.begin() + static_cast<std::ptrdiff_t>(entry.start),
-          diags.end());
-    }
-  }
-  return !(any_new && failure == PinningFailure::kStop);
+    return !anyNew || failure != PinningFailure::Stop;
 }
 
-}  // namespace Agni
+} // namespace Agni

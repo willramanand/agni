@@ -2,112 +2,126 @@
 
 #include <string_view>
 
-namespace Agni::cli {
+namespace Agni::Cli
+{
 // The project and compiler option parsers retain responsibility for validation.
 // Consume option values before looking for a source, even if a value looks like
 // a path or starts with '-'. Only four commands accept both forms.
-CommandRoute RouteCommand(int argc, const char* const* argv) {
-  if (argc < 2) {
-    return CommandRoute::kProject;
-  }
-  const std::string_view command = argv[1];
-  if (command == "capabilities") {
-    return CommandRoute::kFile;
-  }
-  if (command == "--daemon-serve" || command == "--daemon-status" ||
-      command == "--daemon-stop") {
-    return CommandRoute::kFile;
-  }
-  if (command == "fmt") {
-    return CommandRoute::kFormatter;
-  }
-  if (command == "explain") {
-    return CommandRoute::kExplain;
-  }
-  if (command == "lsp") {
-    return CommandRoute::kLanguageServer;
-  }
-  if (command == "symbolize") {
-    return CommandRoute::kSymbolize;
-  }
-  if (command == "daemon") {
-    return CommandRoute::kDaemon;
-  }
-  // --vendor generates imports for a package. Plain bind-c loads libclang.
-  if (command == "bind-c" &&
-      (argc < 3 || std::string_view(argv[2]) != "--vendor")) {
-    return CommandRoute::kBindC;
-  }
-  if (command != "check" && command != "build" && command != "run" &&
-      command != "doc") {
-    return CommandRoute::kProject;
-  }
-  // --lib is a switch on new, a valued argument on a file build.
-  constexpr std::string_view kWithValue[] = {
-      "--ab",
-      "--add",
-      "--api-url",
-      "--borrow-work-scale",
-      "--branch",
-      "--build-dir",
-      "--cache-dir",
-      "--cache-root",
-      "--code",
-      "--copy-to",
-      "--diagnostics-json",
-      "--diagnostics-version",
-      "--emit-deps",
-      "--emit-header",
-      "--emit-layout",
-      "--error-limit",
-      "--exclude",
-      "--exclude-tag",
-      "--features",
-      "--format",
-      "--git",
-      "--lib",
-      "--manifest-path",
-      "--max-ratio",
-      "--migrate",
-      "--module-root",
-      "--out",
-      "--output",
-      "--package",
-      "--path",
-      "--profile",
-      "--reason",
-      "--registry",
-      "--remove",
-      "--repo",
-      "--rev",
-      "--save",
-      "--source-plan",
-      "--std-root",
-      "--subdir",
-      "--tag",
-      "--target",
-      "--test-jobs",
-      "--test-modules",
-      "--timings",
-      "--version",
-      "-j",
-      "-o",
-  };
-  for (int i = 2; i < argc; ++i) {
-    const std::string_view token = argv[i];
-    if (!token.starts_with('-')) {
-      return CommandRoute::kFile;
+auto RouteCommand(int argc, const char* const* argv) -> CommandRoute
+{
+    if (argc < 2)
+    {
+        return CommandRoute::Project;
     }
-    if (token == "--") {
-      return CommandRoute::kProject;
+    const std::string_view k_Command = argv[1];
+    if (k_Command == "capabilities")
+    {
+        return CommandRoute::File;
     }
-    for (const auto option : kWithValue) {
-      if (token == option) {
-        ++i;
-        break;
-      }
+    if (k_Command == "--daemon-serve" || k_Command == "--daemon-status" || k_Command == "--daemon-stop")
+    {
+        return CommandRoute::File;
     }
-  }
-  return CommandRoute::kProject;
+    if (k_Command == "fmt")
+    {
+        return CommandRoute::Formatter;
+    }
+    if (k_Command == "explain")
+    {
+        return CommandRoute::Explain;
+    }
+    if (k_Command == "lsp")
+    {
+        return CommandRoute::LanguageServer;
+    }
+    if (k_Command == "symbolize")
+    {
+        return CommandRoute::Symbolize;
+    }
+    if (k_Command == "daemon")
+    {
+        return CommandRoute::Daemon;
+    }
+    // --vendor generates imports for a package. Plain bind-c loads libclang.
+    if (k_Command == "bind-c" && (argc < 3 || std::string_view(argv[2]) != "--vendor"))
+    {
+        return CommandRoute::BindC;
+    }
+    if (k_Command != "check" && k_Command != "build" && k_Command != "run" && k_Command != "doc")
+    {
+        return CommandRoute::Project;
+    }
+    // --lib is a switch on new, a valued argument on a file build.
+    constexpr std::string_view k_WithValue[] = {
+        "--ab",
+        "--add",
+        "--api-url",
+        "--borrow-work-scale",
+        "--branch",
+        "--build-dir",
+        "--cache-dir",
+        "--cache-root",
+        "--code",
+        "--copy-to",
+        "--diagnostics-json",
+        "--diagnostics-version",
+        "--emit-deps",
+        "--emit-header",
+        "--emit-layout",
+        "--error-limit",
+        "--exclude",
+        "--exclude-tag",
+        "--features",
+        "--format",
+        "--git",
+        "--lib",
+        "--manifest-path",
+        "--max-ratio",
+        "--migrate",
+        "--module-root",
+        "--out",
+        "--output",
+        "--package",
+        "--path",
+        "--profile",
+        "--reason",
+        "--registry",
+        "--remove",
+        "--repo",
+        "--rev",
+        "--save",
+        "--source-plan",
+        "--std-root",
+        "--subdir",
+        "--tag",
+        "--target",
+        "--test-jobs",
+        "--test-modules",
+        "--timings",
+        "--version",
+        "-j",
+        "-o",
+    };
+    for (int i = 2; i < argc; ++i)
+    {
+        const std::string_view k_Token = argv[i];
+        if (!k_Token.starts_with('-'))
+        {
+            return CommandRoute::File;
+        }
+        if (k_Token == "--")
+        {
+            return CommandRoute::Project;
+        }
+        for (const auto k_Option : k_WithValue)
+        {
+            if (k_Token == k_Option)
+            {
+                ++i;
+                break;
+            }
+        }
+    }
+    return CommandRoute::Project;
 }
-}  // namespace Agni::cli
+} // namespace Agni::Cli

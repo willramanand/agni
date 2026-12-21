@@ -10,96 +10,109 @@
 #include "lsp/Server.hpp"
 #include "protocol/Json.hpp"
 
-namespace Agni::lsp {
+namespace Agni::Lsp
+{
 using Agni::Protocol::Json;
-Json Server::Formatting(const Document& document) {
-  auto result = Formatted(document);
-  if (!result || *result == document.text) {
-    return Json::Array();
-  }
-  const LineIndex lines(document.text);
-  return Json::Array().Push(
-      Json::Object()
-          .Set("range", lines.Range({0, document.text.size()}, utf8_))
-          .Set("newText", Json::String(*result)));
-}
-std::vector<std::string> Server::SplitLines(const std::string& text) {
-  std::vector<std::string> result;
-  size_t start = 0;
-  while (start <= text.size()) {
-    const auto end = text.find('\n', start);
-    if (end == std::string::npos) {
-      result.push_back(text.substr(start));
-      break;
+auto Server::Formatting(const Document& document) -> Json
+{
+    auto result = Formatted(document);
+    if (!result || *result == document.m_Text)
+    {
+        return Json::Array();
     }
-    result.push_back(text.substr(start, end - start + 1));
-    start = end + 1;
-  }
-  return result;
+    const LineIndex k_Lines(document.m_Text);
+    return Json::Array().Push(Json::Object()
+                                  .Set("range", k_Lines.Range({0, document.m_Text.size()}, m_Utf8))
+                                  .Set("newText", Json::String(*result)));
 }
-Json Server::RangeFormatting(const Document& document, const Json& params) {
-  const auto* range = params.Get("range");
-  if (!range) {
-    return Json::Array();
-  }
-  auto result = Formatted(document);
-  if (!result || *result == document.text) {
-    return Json::Array();
-  }
-  // The whole document is formatted once; the edit is accepted only when every
-  // changed line lies inside the requested range.
-  const auto before = SplitLines(document.text), after = SplitLines(*result);
-  size_t prefix = 0;
-  while (prefix < before.size() && prefix < after.size() &&
-         before[prefix] == after[prefix]) {
-    ++prefix;
-  }
-  size_t suffix = 0;
-  while (suffix < before.size() - prefix && suffix < after.size() - prefix &&
-         before[before.size() - 1 - suffix] ==
-             after[after.size() - 1 - suffix]) {
-    ++suffix;
-  }
-  const LineIndex lines(document.text);
-  const auto first = lines.Offset(range->Get("start"), utf8_);
-  const auto last = lines.Offset(range->Get("end"), utf8_);
-  size_t changed_start = 0;
-  for (size_t i = 0; i < prefix; ++i) {
-    changed_start += before[i].size();
-  }
-  size_t changed_end = document.text.size();
-  for (size_t i = 0; i < suffix; ++i) {
-    changed_end -= before[before.size() - 1 - i].size();
-  }
-  const auto allowed_end = [&](size_t offset) {
-    const auto end = offset + LineRest(document.text, offset);
-    return end < document.text.size() ? end + 1 : end;
-  };
-  if (!first || !last || changed_start < LineStart(document.text, *first) ||
-      changed_end > allowed_end(*last)) {
-    ShowMessage(
-        3,
-        "Agni range formatting would change lines outside the selection; "
-        "use document formatting");
-    return Json::Array();
-  }
-  std::string replacement;
-  for (size_t i = prefix; i < after.size() - suffix; ++i) {
-    replacement += after[i];
-  }
-  return Json::Array().Push(
-      Json::Object()
-          .Set("range", lines.Range({changed_start, changed_end}, utf8_))
-          .Set("newText", Json::String(replacement)));
+auto Server::SplitLines(const std::string& text) -> std::vector<std::string>
+{
+    std::vector<std::string> result;
+    size_t start = 0;
+    while (start <= text.size())
+    {
+        const auto end = text.find('\n', start);
+        if (end == std::string::npos)
+        {
+            result.push_back(text.substr(start));
+            break;
+        }
+        result.push_back(text.substr(start, end - start + 1));
+        start = end + 1;
+    }
+    return result;
 }
-size_t Server::LineStart(const std::string& text, size_t offset) {
-  while (offset > 0 && text[offset - 1] != '\n') {
-    --offset;
-  }
-  return offset;
+auto Server::RangeFormatting(const Document& document, const Json& params) -> Json
+{
+    const auto* range = params.Get("range");
+    if (!range)
+    {
+        return Json::Array();
+    }
+    auto result = Formatted(document);
+    if (!result || *result == document.m_Text)
+    {
+        return Json::Array();
+    }
+    // The whole document is formatted once; the edit is accepted only when every
+    // changed line lies inside the requested range.
+    const auto k_Before = SplitLines(document.m_Text), k_After = SplitLines(*result);
+    size_t prefix = 0;
+    while (prefix < k_Before.size() && prefix < k_After.size() && k_Before[prefix] == k_After[prefix])
+    {
+        ++prefix;
+    }
+    size_t suffix = 0;
+    while (suffix < k_Before.size() - prefix && suffix < k_After.size() - prefix &&
+           k_Before[k_Before.size() - 1 - suffix] == k_After[k_After.size() - 1 - suffix])
+    {
+        ++suffix;
+    }
+    const LineIndex k_Lines(document.m_Text);
+    const auto k_First = k_Lines.Offset(range->Get("start"), m_Utf8);
+    const auto k_Last = k_Lines.Offset(range->Get("end"), m_Utf8);
+    size_t changedStart = 0;
+    for (size_t i = 0; i < prefix; ++i)
+    {
+        changedStart += k_Before[i].size();
+    }
+    size_t changedEnd = document.m_Text.size();
+    for (size_t i = 0; i < suffix; ++i)
+    {
+        changedEnd -= k_Before[k_Before.size() - 1 - i].size();
+    }
+    const auto k_AllowedEnd = [&](size_t offset)
+    {
+        const auto end = offset + LineRest(document.m_Text, offset);
+        return end < document.m_Text.size() ? end + 1 : end;
+    };
+    if (!k_First || !k_Last || changedStart < LineStart(document.m_Text, *k_First) ||
+        changedEnd > k_AllowedEnd(*k_Last))
+    {
+        ShowMessage(3, "Agni range formatting would change lines outside the selection; "
+                       "use document formatting");
+        return Json::Array();
+    }
+    std::string replacement;
+    for (size_t i = prefix; i < k_After.size() - suffix; ++i)
+    {
+        replacement += k_After[i];
+    }
+    return Json::Array().Push(Json::Object()
+                                  .Set("range", k_Lines.Range({changedStart, changedEnd}, m_Utf8))
+                                  .Set("newText", Json::String(replacement)));
 }
-size_t Server::LineRest(const std::string& text, size_t offset) {
-  const auto end = text.find('\n', offset);
-  return (end == std::string::npos ? text.size() : end) - offset;
+auto Server::LineStart(const std::string& text, size_t offset) -> size_t
+{
+    while (offset > 0 && text[offset - 1] != '\n')
+    {
+        --offset;
+    }
+    return offset;
 }
-}  // namespace Agni::lsp
+auto Server::LineRest(const std::string& text, size_t offset) -> size_t
+{
+    const auto end = text.find('\n', offset);
+    return (end == std::string::npos ? text.size() : end) - offset;
+}
+} // namespace Agni::Lsp

@@ -1,24 +1,32 @@
 #pragma once
 
-namespace Agni {
-enum class FileAttempt { kInitial, kWithoutSummaries };
+namespace Agni
+{
+enum class FileAttempt
+{
+    Initial,
+    WithoutSummaries
+};
 
-struct FileAttemptOutcome {
-  int exit_code = 0;
-  bool summary_stale = false;
+struct FileAttemptOutcome
+{
+    int m_ExitCode = 0;
+    bool m_SummaryStale = false;
 };
 
 // A new request always starts with its configured cache policy. Only the
 // first stale signal triggers a retry. The daemon discards its captured
 // output and restores per-request settings after the first attempt returns.
 template <typename Compile, typename Reset>
-[[nodiscard]] FileAttemptOutcome RunWithSummaryRetry(Compile compile,
-                                                     Reset reset) {
-  const FileAttemptOutcome first = compile(FileAttempt::kInitial);
-  if (!first.summary_stale) {
-    return first;
-  }
-  reset();
-  return compile(FileAttempt::kWithoutSummaries);
+[[nodiscard]]
+auto RunWithSummaryRetry(Compile compile, Reset reset) -> FileAttemptOutcome
+{
+    const FileAttemptOutcome k_First = compile(FileAttempt::Initial);
+    if (!k_First.m_SummaryStale)
+    {
+        return k_First;
+    }
+    reset();
+    return compile(FileAttempt::WithoutSummaries);
 }
-}  // namespace Agni
+} // namespace Agni

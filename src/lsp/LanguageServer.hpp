@@ -3,6 +3,7 @@
 // Agni language server (stdio LSP). Shares the compiler frontend for analysis
 // and the formatter; never generates code, links, fetches dependencies or runs
 // recipes.
-namespace Agni::lsp {
-int RunLanguageServer(int argc, char** argv);
-}  // namespace Agni::lsp
+namespace Agni::Lsp
+{
+auto RunLanguageServer(int argc, char** argv) -> int;
+} // namespace Agni::Lsp

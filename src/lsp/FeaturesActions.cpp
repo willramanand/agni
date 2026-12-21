@@ -44,170 +44,197 @@
 #include "source/PackageSpelling.hpp"
 #include "source/Span.hpp"
 
-namespace Agni::lsp {
+namespace Agni::Lsp
+{
 using Agni::Protocol::Json;
 
-std::optional<std::string> ImportModulePath(const std::string& module,
-                                            bool package_entry) {
-  auto path = DisplayName(module);
-  // A package this plan can only spell by an internal label is not importable.
-  if (path.find_first_of("#@") != std::string::npos) {
-    return std::nullopt;
-  }
-  // Another package's entry module is imported by the package name alone.
-  if (const auto last = path.rfind("::");
-      package_entry && last != std::string::npos) {
-    path.erase(last);
-  }
-  return path;
+auto ImportModulePath(const std::string& module, bool packageEntry) -> std::optional<std::string>
+{
+    auto path = DisplayName(module);
+    // A package this plan can only spell by an internal label is not importable.
+    if (path.find_first_of("#@") != std::string::npos)
+    {
+        return std::nullopt;
+    }
+    // Another package's entry module is imported by the package name alone.
+    if (const auto k_Last = path.rfind("::"); packageEntry && k_Last != std::string::npos)
+    {
+        path.erase(k_Last);
+    }
+    return path;
 }
 
-ImportInsertion FindImportInsertion(
-    const std::string& text,
-    const std::vector<std::pair<std::string, Span>>& imports) {
-  size_t last = 0;
-  for (const auto& [path, where] : imports) {
-    (void)path;
-    last = std::max(last, where.m_End);
-  }
-  return import_position(text, last);
+auto FindImportInsertion(const std::string& text, const std::vector<std::pair<std::string, Span>>& imports)
+    -> ImportInsertion
+{
+    size_t last = 0;
+    for (const auto& [k_Path, k_Where] : imports)
+    {
+        (void)k_Path;
+        last = std::max(last, k_Where.m_End);
+    }
+    return import_position(text, last);
 }
 
-Json Server::CodeActions(Document& document, const Json& params) {
-  auto* analysis = Current(document);
-  // A syntax error (E0006) leaves no program: its text-only fixes still apply.
-  if (!analysis || !analysis->source) {
-    return Json::Array();
-  }
-  const auto& source = *analysis->source;
-  const auto& text = source.m_Text;
-  const LineIndex lines(text);
-  const auto* range = params.Get("range");
-  const auto from = lines.Offset(range->Get("start"), utf8_);
-  const auto to = lines.Offset(range->Get("end"), utf8_);
-  auto actions = Json::Array();
-  if (!from || !to || *to < *from) {
+auto Server::CodeActions(Document& document, const Json& params) -> Json
+{
+    auto* analysis = Current(document);
+    // A syntax error (E0006) leaves no program: its text-only fixes still apply.
+    if (!analysis || !analysis->m_Source)
+    {
+        return Json::Array();
+    }
+    const auto& source = *analysis->m_Source;
+    const auto& text = source.m_Text;
+    const LineIndex k_Lines(text);
+    const auto* range = params.Get("range");
+    const auto k_From = k_Lines.Offset(range->Get("start"), m_Utf8);
+    const auto k_To = k_Lines.Offset(range->Get("end"), m_Utf8);
+    auto actions = Json::Array();
+    if (!k_From || !k_To || *k_To < *k_From)
+    {
+        return actions;
+    }
+    std::optional<TextScan> scan; // lazily, once per request
+    const Unit* root = nullptr;
+    if (analysis->m_Program)
+    {
+        for (const auto& unit : analysis->m_Program->m_Units)
+        {
+            if (unit->m_Source->m_Path == source.m_Path)
+            {
+                root = unit.get();
+            }
+        }
+    }
+    // One single-file edit: open documents carry their version (as rename does).
+    const auto k_Action = [&](std::string title, const std::string& path, const std::string& fileText,
+                              std::vector<std::pair<Span, std::string>> edits, bool preferred)
+    {
+        const auto k_Key = PathKey(Fs::path(path));
+        auto uri = PathUri(Fs::path(path));
+        Json version;
+        if (const auto k_Open = m_Documents.find(k_Key); k_Open != m_Documents.end())
+        {
+            uri = k_Open->second.m_Uri;
+            version = Json::Number(k_Open->second.m_Version);
+        }
+        const LineIndex k_FileLines(fileText);
+        auto list = Json::Array();
+        for (auto& [span, replacement] : edits)
+        {
+            list.Push(Json::Object()
+                          .Set("range", k_FileLines.Range(span, m_Utf8))
+                          .Set("newText", Json::String(std::move(replacement))));
+        }
+        // A client without workspaceEdit.documentChanges gets the unversioned
+        // `changes` map (uri -> edits), as rename answers (D346, D355).
+        Json edit;
+        if (m_DocumentChanges)
+        {
+            auto change =
+                Json::Object()
+                    .Set("textDocument",
+                         Json::Object().Set("uri", Json::String(std::move(uri))).Set("version", std::move(version)))
+                    .Set("edits", std::move(list));
+            edit = Json::Object().Set("documentChanges", Json::Array().Push(std::move(change)));
+        }
+        else
+        {
+            edit = Json::Object().Set("changes", Json::Object().Set(std::move(uri), std::move(list)));
+        }
+        auto item = Json::Object()
+                        .Set("title", Json::String(std::move(title)))
+                        .Set("kind", Json::String("quickfix"))
+                        .Set("edit", std::move(edit));
+        if (preferred)
+        {
+            item.Set("isPreferred", Json::Boolean(true));
+        }
+        actions.Push(std::move(item));
+    };
+    // A quick fix that is a client command (no edit).
+    const auto k_ActionCommand = [&](std::string title, std::string command)
+    {
+        actions.Push(Json::Object()
+                         .Set("title", Json::String(title))
+                         .Set("kind", Json::String("quickfix"))
+                         .Set("command", Json::Object()
+                                             .Set("title", Json::String(std::move(title)))
+                                             .Set("command", Json::String(std::move(command)))));
+    };
+    const ActionSink k_Sink{
+        k_Action,
+        k_ActionCommand,
+        [&]
+        {
+            return CurrentWorkspace();
+        },
+        [&](const std::string& key, const std::string& unitText)
+        {
+            if (!Editable(key))
+            {
+                return false;
+            }
+            if (const auto k_Open = m_Documents.find(key);
+                k_Open != m_Documents.end() && (k_Open->second.m_Text != unitText || !k_Open->second.m_Refused.empty()))
+            {
+                return false;
+            }
+            return true;
+        },
+        [&](size_t offset)
+        {
+            return ResolveAt(*analysis, offset);
+        },
+    };
+    ReviewedEdits reviewed(source.m_Path, document.m_Text);
+    for (const auto& diagnostic : source.m_Diagnostics)
+    {
+        if (diagnostic.m_Location && PathKey(diagnostic.m_Location->m_File) != PathKey(source.m_Path))
+        {
+            continue; // another module's error: its own document offers the fix
+        }
+        const auto k_Span = diagnostic.m_Span;
+        if (k_Span.m_End < *k_From || k_Span.m_Start > *k_To || k_Span.m_End > text.size())
+        {
+            continue;
+        }
+        const ReviewedFix* facade = nullptr;
+        if (diagnostic.m_Facts && !diagnostic.m_Facts->m_Reviews.empty())
+        {
+            for (const auto& fix : diagnostic.m_Facts->m_Reviews)
+            {
+                if (reviewed.Matches(fix))
+                {
+                    k_Action(fix.m_Title, fix.m_File, text, fix.m_Edits, false);
+                    if (diagnostic.m_Code == "E0100")
+                    {
+                        facade = &fix;
+                    }
+                }
+            }
+            if (!facade)
+            {
+                continue;
+            }
+        }
+        EmitDiagnosticQuickFix(k_Sink, *analysis, document, root, diagnostic, facade, scan);
+        if (m_Interrupted)
+        {
+            return {};
+        }
+    }
+    EmitWarningActions(k_Sink, *analysis, *k_From, *k_To);
+    if (m_Interrupted)
+    {
+        return {};
+    }
+    if (root)
+    {
+        EmitReceiverViewActions(k_Sink, *analysis, *root, *k_From, *k_To);
+    }
     return actions;
-  }
-  std::optional<TextScan> scan;  // lazily, once per request
-  const Unit* root = nullptr;
-  if (analysis->program) {
-    for (const auto& unit : analysis->program->m_Units) {
-      if (unit->m_Source->m_Path == source.m_Path) {
-        root = unit.get();
-      }
-    }
-  }
-  // One single-file edit: open documents carry their version (as rename does).
-  const auto action = [&](std::string title, const std::string& path,
-                          const std::string& file_text,
-                          std::vector<std::pair<Span, std::string>> edits,
-                          bool preferred) {
-    const auto key = PathKey(fs::path(path));
-    auto uri = PathUri(fs::path(path));
-    Json version;
-    if (auto open = documents_.find(key); open != documents_.end()) {
-      uri = open->second.uri;
-      version = Json::Number(open->second.version);
-    }
-    const LineIndex file_lines(file_text);
-    auto list = Json::Array();
-    for (auto& [span, replacement] : edits) {
-      list.Push(Json::Object()
-                    .Set("range", file_lines.Range(span, utf8_))
-                    .Set("newText", Json::String(std::move(replacement))));
-    }
-    // A client without workspaceEdit.documentChanges gets the unversioned
-    // `changes` map (uri -> edits), as rename answers (D346, D355).
-    Json edit;
-    if (document_changes_) {
-      auto change =
-          Json::Object()
-              .Set("textDocument", Json::Object()
-                                       .Set("uri", Json::String(std::move(uri)))
-                                       .Set("version", std::move(version)))
-              .Set("edits", std::move(list));
-      edit = Json::Object().Set("documentChanges",
-                                Json::Array().Push(std::move(change)));
-    } else {
-      edit = Json::Object().Set(
-          "changes", Json::Object().Set(std::move(uri), std::move(list)));
-    }
-    auto item = Json::Object()
-                    .Set("title", Json::String(std::move(title)))
-                    .Set("kind", Json::String("quickfix"))
-                    .Set("edit", std::move(edit));
-    if (preferred) {
-      item.Set("isPreferred", Json::Boolean(true));
-    }
-    actions.Push(std::move(item));
-  };
-  // A quick fix that is a client command (no edit).
-  const auto action_command = [&](std::string title, std::string command) {
-    actions.Push(
-        Json::Object()
-            .Set("title", Json::String(title))
-            .Set("kind", Json::String("quickfix"))
-            .Set("command",
-                 Json::Object()
-                     .Set("title", Json::String(std::move(title)))
-                     .Set("command", Json::String(std::move(command)))));
-  };
-  const ActionSink sink{
-      action,
-      action_command,
-      [&] { return CurrentWorkspace(); },
-      [&](const std::string& key, const std::string& unit_text) {
-        if (!Editable(key)) {
-          return false;
-        }
-        if (const auto open = documents_.find(key);
-            open != documents_.end() &&
-            (open->second.text != unit_text || !open->second.refused.empty())) {
-          return false;
-        }
-        return true;
-      },
-      [&](size_t offset) { return ResolveAt(*analysis, offset); },
-  };
-  ReviewedEdits reviewed(source.m_Path, document.text);
-  for (const auto& diagnostic : source.m_Diagnostics) {
-    if (diagnostic.m_Location &&
-        PathKey(diagnostic.m_Location->m_File) != PathKey(source.m_Path)) {
-      continue;  // another module's error: its own document offers the fix
-    }
-    const auto span = diagnostic.m_Span;
-    if (span.m_End < *from || span.m_Start > *to || span.m_End > text.size()) {
-      continue;
-    }
-    const ReviewedFix* facade = nullptr;
-    if (diagnostic.m_Facts && !diagnostic.m_Facts->m_Reviews.empty()) {
-      for (const auto& fix : diagnostic.m_Facts->m_Reviews) {
-        if (reviewed.Matches(fix)) {
-          action(fix.m_Title, fix.m_File, text, fix.m_Edits, false);
-          if (diagnostic.m_Code == "E0100") {
-            facade = &fix;
-          }
-        }
-      }
-      if (!facade) {
-        continue;
-      }
-    }
-    EmitDiagnosticQuickFix(sink, *analysis, document, root, diagnostic, facade,
-                           scan);
-    if (interrupted_) {
-      return {};
-    }
-  }
-  EmitWarningActions(sink, *analysis, *from, *to);
-  if (interrupted_) {
-    return {};
-  }
-  if (root) {
-    EmitReceiverViewActions(sink, *analysis, *root, *from, *to);
-  }
-  return actions;
 }
 
-}  // namespace Agni::lsp
+} // namespace Agni::Lsp

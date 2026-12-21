@@ -1,5 +1,6 @@
 #pragma once
 
-namespace Agni::cli {
-int RunSymbolizeCommand(int argc, const char* const* argv);
-}  // namespace Agni::cli
+namespace Agni::Cli
+{
+auto RunSymbolizeCommand(int argc, const char* const* argv) -> int;
+} // namespace Agni::Cli

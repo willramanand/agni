@@ -3,6 +3,7 @@
 #include <iosfwd>
 #include <string>
 
-namespace Agni::cli {
+namespace Agni::Cli
+{
 void Relay(std::ostream& stream, const std::string& text);
-}  // namespace Agni::cli
+} // namespace Agni::Cli

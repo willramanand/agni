@@ -41,221 +41,225 @@
 #include "source/SourceFile.hpp"
 #include "target.hpp"
 
-namespace Agni {
-namespace fs = std::filesystem;
+namespace Agni
+{
+namespace Fs = std::filesystem;
 
-std::expected<int, SummaryStale> EmitObjects(FileSession& session,
-                                              const FilePlan& file_plan,
-                                              Program& program,
-                                              const BodySummaries* summaries) {
-  const auto& file_request = session.file_request;
-  auto& source = session.source;
-  auto& timings = session.timings;
-  // H7.0b (D919): `build --emit-obj` lowers and emits every CGU for the
-  // selected profile into the `output` directory as `cgu-<i>.o` (COFF / ELF /
-  // Mach-O per the triple) and stops: no store, no runtime object, no link, no
-  // no-op manifest. The objects reference the runtime (`crux_panic` ..)
-  // undefined; linking them is the caller's (H8 owns cross links). Sequential,
-  // one LLVM context per CGU.
-  const auto fail = [&](std::string code, std::string message) -> int {
-    RecordFailure(source, Diagnostic{std::move(code), std::move(message),
-                                     {0, 0}, source.Locate({0, 0})});
-    return 1;
-  };
-  session.active = "code_generation";
-  const Lowering::ErrorTraceScope error_trace_scope(file_request.error_traces);
-  auto planned_cgus =
-      TryPlanPartition(program, file_request.opt_level, ReachabilityOptions{});
-  if (!planned_cgus) {
-    if (planned_cgus.error().m_Kind == ReachabilityError::Kind::SummaryStale) {
-      return std::unexpected(SummaryStale{});
-    }
-    return fail("E9000", planned_cgus.error().m_Message);
-  }
-  if (!source.m_Diagnostics.empty()) {
-    return 1;
-  }
-  const auto cgus = std::move(*planned_cgus);
-  const LoweringOptions lowering_options{file_request.trace_resources,
-                                         false,
-                                         false,
-                                         false,
-                                         false,
-                                         file_request.debug_level,
-                                         file_request.remap,
-                                         false,
-                                         false,
-                                         std::string(),
-                                         file_plan.unsafe_checks,
-                                         false,
-                                         false,
-                                         false,
-                                         {}};
-  std::error_code dir_ec;
-  fs::create_directories(file_request.output, dir_ec);
-  if (dir_ec) {
-    return fail("E9000", "cannot create output directory " +
-                             file_request.output.string() + ": " +
-                             dir_ec.message());
-  }
-  SettleLoweringMemos(program);
-  const bool allow_fast_obj = file_plan.backend_key == "fast";
-  // Same backend choice as the linking build, which sends every CGU through
-  // LLVM under the sink check: the emitted objects stay byte-identical to the
-  // stored ones.
-  const auto sink_check_env = TryEnvironmentValue("AGNI_INTERNAL_SINK_CHECK");
-  const bool check_sinks_obj =
-      sink_check_env && *sink_check_env == std::optional<std::string>("1");
-  std::optional<LlvmFatalScope> emit_obj_fatal;
-  bool llvm_ready = false;
-  auto ensure_llvm_ready = [&]() -> bool {
-    if (llvm_ready) {
-      return true;
-    }
-    const auto api_res = TryGetLlvmApi();
-    if (!api_res) {
-      RecordFailure(source, Diagnostic{"E9000", api_res.error(), {0, 0},
-                                       source.Locate({0, 0})});
-      return false;
-    }
-    emit_obj_fatal.emplace(**api_res);
-    if (!InitializeLlvmTarget(file_plan.triple)) {
-      RecordFailure(source,
-                    Diagnostic{"E9001",
-                               "LLVM object generation failed: no LLVM target "
-                               "for " +
-                                   std::string(file_plan.triple),
-                               {0, 0}, source.Locate({0, 0})});
-      return false;
-    }
-    llvm_ready = true;
-    return true;
-  };
-  const progress::Scope codegen_stage(progress::Stage::codegen,
-                                      cgus.m_Cgus.size());
-  for (std::size_t cgu = 0; cgu < cgus.m_Cgus.size(); ++cgu) {
-    const progress::Step step(nullptr);
-    if (allow_fast_obj &&
-        FastX64Eligible(*file_plan.selected, file_request.opt_level,
-                        lowering_options, cgus.m_Cgus[cgu], false,
-                        file_plan.thin_lto, check_sinks_obj)) {
-      auto fast = EmitCguFastX64(program, cgus, cgu, lowering_options);
-      if (!fast.m_Supported &&
-          fast.m_Failure != Lowering::LowerFailureKind::None) {
-        if (fast.m_Failure == Lowering::LowerFailureKind::SummaryStale) {
-          return std::unexpected(SummaryStale{});
-        }
-        if (fast.m_Failure == Lowering::LowerFailureKind::Diagnostic &&
-            fast.m_Diagnostic) {
-          const auto& d = *fast.m_Diagnostic;
-          const Source& loc_src = d.m_Source ? *d.m_Source : source;
-          RecordFailure(source, Diagnostic{d.m_Code, d.m_Message, d.m_Span,
-                                           loc_src.Locate(d.m_Span)});
-          return 1;
-        }
-        return fail("E9000", fast.m_FallbackReason);
-      }
-      if (fast.m_Supported) {
-        if (auto wr = TryWriteWholeFile(
-                file_request.output / ("cgu-" + std::to_string(cgu) + ".o"),
-                fast.m_Object);
-            !wr) {
-          return fail("E9000", wr.error());
-        }
-        timings.counters.functions_lowered += fast.m_Counts.m_Functions;
-        timings.counters.ir_instructions += fast.m_Counts.m_Instructions;
-        ++timings.counters.cgus_built;
-        ++timings.counters.fast_cgus;
-        continue;
-      }
-    }
-    if (!ensure_llvm_ready()) {
-      return 1;
-    }
-    const auto api_res = TryGetLlvmApi();
-    if (!api_res) {
-      return fail("E9000", api_res.error());
-    }
-    LlvmModule built(**api_res);
-    Lowering::LowerFailureKind failure = Lowering::LowerFailureKind::None;
-    Lowering::LowerDiagnostic diag;
-    auto lowered = LowerToLlvm(program, cgus, cgu, lowering_options,
-                               built.m_Context, false, nullptr, &failure, &diag);
-    if (!lowered) {
-      if (failure == Lowering::LowerFailureKind::SummaryStale) {
-        return std::unexpected(SummaryStale{});
-      }
-      if (failure == Lowering::LowerFailureKind::Diagnostic) {
-        const Source& loc_src = diag.m_Source ? *diag.m_Source : source;
-        RecordFailure(source, Diagnostic{diag.m_Code, diag.m_Message, diag.m_Span,
-                                         loc_src.Locate(diag.m_Span)});
+auto EmitObjects(FileSession& session, const FilePlan& filePlan, Program& program, const BodySummaries* summaries)
+    -> std::expected<int, SummaryStale>
+{
+    const auto& fileRequest = session.m_FileRequest;
+    auto& source = session.m_Source;
+    auto& timings = session.m_Timings;
+    // H7.0b (D919): `build --emit-obj` lowers and emits every CGU for the
+    // selected profile into the `output` directory as `cgu-<i>.o` (COFF / ELF /
+    // Mach-O per the triple) and stops: no store, no runtime object, no link, no
+    // no-op manifest. The objects reference the runtime (`crux_panic` ..)
+    // undefined; linking them is the caller's (H8 owns cross links). Sequential,
+    // one LLVM context per CGU.
+    const auto k_Fail = [&](std::string code, std::string message) -> int
+    {
+        RecordFailure(source, Diagnostic{std::move(code), std::move(message), {0, 0}, source.Locate({0, 0})});
         return 1;
-      }
-      return fail("E9000", lowered.error());
+    };
+    session.m_Active = "code_generation";
+    const Lowering::ErrorTraceScope k_ErrorTraceScope(fileRequest.m_ErrorTraces);
+    auto plannedCgus = TryPlanPartition(program, fileRequest.m_OptLevel, ReachabilityOptions{});
+    if (!plannedCgus)
+    {
+        if (plannedCgus.error().m_Kind == ReachabilityError::Kind::SummaryStale)
+        {
+            return std::unexpected(SummaryStale{});
+        }
+        return k_Fail("E9000", plannedCgus.error().m_Message);
     }
-    built.m_Module = *lowered;
-    char* message = nullptr;
-    if (built.m_Api.m_LlvmVerifyModule(built.m_Module, LLVMReturnStatusAction,
-                                   &message)) {
-      return fail("E9000",
-                  "internal compiler error: LLVM rejected the generated IR: " +
-                      TakeLlvmMessage(built.m_Api, message, "no diagnostic") +
-                      "; please report");
-    } else if (message) {
-      built.m_Api.m_LlvmDisposeMessage(message);
+    if (!source.m_Diagnostics.empty())
+    {
+        return 1;
     }
-    const auto emitted =
-        EmitObject(built.m_Module,
-                   {file_plan.triple, file_plan.optimize, true, check_sinks_obj,
-                    false, false, false, llvm_target_cpu(file_plan.build),
-                    llvm_target_features(file_plan.build),
-                    file_request.opt_level, file_plan.thin_lto},
-                   DriverLlvmPool());
-    if (!emitted.m_Error.empty()) {
-      return fail("E9001", "LLVM object generation failed: " + emitted.m_Error);
+    const auto k_Cgus = std::move(*plannedCgus);
+    const LoweringOptions k_LoweringOptions{fileRequest.m_TraceResources,
+                                            false,
+                                            false,
+                                            false,
+                                            false,
+                                            fileRequest.m_DebugLevel,
+                                            fileRequest.m_Remap,
+                                            false,
+                                            false,
+                                            std::string(),
+                                            filePlan.m_UnsafeChecks,
+                                            false,
+                                            false,
+                                            false,
+                                            {}};
+    std::error_code dirEc;
+    Fs::create_directories(fileRequest.m_Output, dirEc);
+    if (dirEc)
+    {
+        return k_Fail("E9000",
+                      "cannot create output directory " + fileRequest.m_Output.string() + ": " + dirEc.message());
     }
-    if (auto wr = TryWriteWholeFile(
-            file_request.output / ("cgu-" + std::to_string(cgu) + ".o"),
-            emitted.m_Object);
-        !wr) {
-      return fail("E9000", wr.error());
+    SettleLoweringMemos(program);
+    const bool k_AllowFastObj = filePlan.m_BackendKey == "fast";
+    // Same backend choice as the linking build, which sends every CGU through
+    // LLVM under the sink check: the emitted objects stay byte-identical to the
+    // stored ones.
+    const auto k_SinkCheckEnv = TryEnvironmentValue("AGNI_INTERNAL_SINK_CHECK");
+    const bool k_CheckSinksObj = k_SinkCheckEnv && *k_SinkCheckEnv == std::optional<std::string>("1");
+    std::optional<LlvmFatalScope> emitObjFatal;
+    bool llvmReady = false;
+    const auto k_EnsureLlvmReady = [&]() -> bool
+    {
+        if (llvmReady)
+        {
+            return true;
+        }
+        const auto k_ApiRes = TryGetLlvmApi();
+        if (!k_ApiRes)
+        {
+            RecordFailure(source, Diagnostic{"E9000", k_ApiRes.error(), {0, 0}, source.Locate({0, 0})});
+            return false;
+        }
+        emitObjFatal.emplace(**k_ApiRes);
+        if (!InitializeLlvmTarget(filePlan.m_Triple))
+        {
+            RecordFailure(source, Diagnostic{"E9001",
+                                             "LLVM object generation failed: no LLVM target "
+                                             "for " +
+                                                 std::string(filePlan.m_Triple),
+                                             {0, 0},
+                                             source.Locate({0, 0})});
+            return false;
+        }
+        llvmReady = true;
+        return true;
+    };
+    const progress::Scope k_CodegenStage(progress::Stage::codegen, k_Cgus.m_Cgus.size());
+    for (std::size_t cgu = 0; cgu < k_Cgus.m_Cgus.size(); ++cgu)
+    {
+        const progress::Step k_Step(nullptr);
+        if (k_AllowFastObj && FastX64Eligible(*filePlan.m_Selected, fileRequest.m_OptLevel, k_LoweringOptions,
+                                              k_Cgus.m_Cgus[cgu], false, filePlan.m_ThinLto, k_CheckSinksObj))
+        {
+            auto fast = EmitCguFastX64(program, k_Cgus, cgu, k_LoweringOptions);
+            if (!fast.m_Supported && fast.m_Failure != Lowering::LowerFailureKind::None)
+            {
+                if (fast.m_Failure == Lowering::LowerFailureKind::SummaryStale)
+                {
+                    return std::unexpected(SummaryStale{});
+                }
+                if (fast.m_Failure == Lowering::LowerFailureKind::Diagnostic && fast.m_Diagnostic)
+                {
+                    const auto& d = *fast.m_Diagnostic;
+                    const Source& locSrc = d.m_Source ? *d.m_Source : source;
+                    RecordFailure(source, Diagnostic{d.m_Code, d.m_Message, d.m_Span, locSrc.Locate(d.m_Span)});
+                    return 1;
+                }
+                return k_Fail("E9000", fast.m_FallbackReason);
+            }
+            if (fast.m_Supported)
+            {
+                if (auto wr =
+                        TryWriteWholeFile(fileRequest.m_Output / ("cgu-" + std::to_string(cgu) + ".o"), fast.m_Object);
+                    !wr)
+                {
+                    return k_Fail("E9000", wr.error());
+                }
+                timings.counters.functions_lowered += fast.m_Counts.m_Functions;
+                timings.counters.ir_instructions += fast.m_Counts.m_Instructions;
+                ++timings.counters.cgus_built;
+                ++timings.counters.fast_cgus;
+                continue;
+            }
+        }
+        if (!k_EnsureLlvmReady())
+        {
+            return 1;
+        }
+        const auto k_ApiRes = TryGetLlvmApi();
+        if (!k_ApiRes)
+        {
+            return k_Fail("E9000", k_ApiRes.error());
+        }
+        LlvmModule built(**k_ApiRes);
+        Lowering::LowerFailureKind failure = Lowering::LowerFailureKind::None;
+        Lowering::LowerDiagnostic diag;
+        auto lowered =
+            LowerToLlvm(program, k_Cgus, cgu, k_LoweringOptions, built.m_Context, false, nullptr, &failure, &diag);
+        if (!lowered)
+        {
+            if (failure == Lowering::LowerFailureKind::SummaryStale)
+            {
+                return std::unexpected(SummaryStale{});
+            }
+            if (failure == Lowering::LowerFailureKind::Diagnostic)
+            {
+                const Source& locSrc = diag.m_Source ? *diag.m_Source : source;
+                RecordFailure(source, Diagnostic{diag.m_Code, diag.m_Message, diag.m_Span, locSrc.Locate(diag.m_Span)});
+                return 1;
+            }
+            return k_Fail("E9000", lowered.error());
+        }
+        built.m_Module = *lowered;
+        char* message = nullptr;
+        if (built.m_Api.m_LlvmVerifyModule(built.m_Module, LLVMReturnStatusAction, &message))
+        {
+            return k_Fail("E9000", "internal compiler error: LLVM rejected the generated IR: " +
+                                       TakeLlvmMessage(built.m_Api, message, "no diagnostic") + "; please report");
+        }
+        if (message)
+        {
+            built.m_Api.m_LlvmDisposeMessage(message);
+        }
+        const auto k_Emitted =
+            EmitObject(built.m_Module,
+                       {filePlan.m_Triple, filePlan.m_Optimize, true, k_CheckSinksObj, false, false, false,
+                        llvm_target_cpu(filePlan.m_Build), llvm_target_features(filePlan.m_Build),
+                        fileRequest.m_OptLevel, filePlan.m_ThinLto},
+                       DriverLlvmPool());
+        if (!k_Emitted.m_Error.empty())
+        {
+            return k_Fail("E9001", "LLVM object generation failed: " + k_Emitted.m_Error);
+        }
+        if (auto wr =
+                TryWriteWholeFile(fileRequest.m_Output / ("cgu-" + std::to_string(cgu) + ".o"), k_Emitted.m_Object);
+            !wr)
+        {
+            return k_Fail("E9000", wr.error());
+        }
+        ++timings.counters.cgus_built;
+        ++timings.counters.llvm_cgus;
     }
-    ++timings.counters.cgus_built;
-    ++timings.counters.llvm_cgus;
-  }
-  session.checks["code_generation"] = "passed";
-  if (!file_request.timings_path.empty()) {
-    timings.counters.instance_verdict_hits =
-        program.m_InstanceVerdictCheckerHits;
-    timings.counters.instance_verdict_misses =
-        program.m_InstanceVerdictCheckerMisses;
-    timings.counters.split_surface_cutoffs =
-        summaries ? summaries->m_SplitSurfaceCutoffs : 0;
-    timings.counters.split_surface_invalidations =
-        summaries ? summaries->m_SplitSurfaceInvalidations : 0;
-    timings.counters.summary_view_edges = program.m_SummaryViewEdges;
-    if (auto wr = TryWriteWholeFile(file_request.timings_path,
-                                    timings.json(native_tools::IsLlvmMapped()));
-        !wr) {
-      return fail("E9000", wr.error());
+    session.m_Checks["code_generation"] = "passed";
+    if (!fileRequest.m_TimingsPath.empty())
+    {
+        timings.counters.instance_verdict_hits = program.m_InstanceVerdictCheckerHits;
+        timings.counters.instance_verdict_misses = program.m_InstanceVerdictCheckerMisses;
+        timings.counters.split_surface_cutoffs = summaries ? summaries->m_SplitSurfaceCutoffs : 0;
+        timings.counters.split_surface_invalidations = summaries ? summaries->m_SplitSurfaceInvalidations : 0;
+        timings.counters.summary_view_edges = program.m_SummaryViewEdges;
+        if (auto wr = TryWriteWholeFile(fileRequest.m_TimingsPath, timings.json(native_tools::IsLlvmMapped())); !wr)
+        {
+            return k_Fail("E9000", wr.error());
+        }
     }
-  }
-  if (!file_request.emit_deps_path.empty()) {
-    if (auto dep = WriteDepfile(
-            file_request, file_request.output.string(),
-            CollectDependencies(file_request, program,
-                                session.models != nullptr, {}));
-        !dep) {
-      return fail("E9000", dep.error());
+    if (!fileRequest.m_EmitDepsPath.empty())
+    {
+        if (auto dep = WriteDepfile(fileRequest, fileRequest.m_Output.string(),
+                                    CollectDependencies(fileRequest, program, session.m_Models != nullptr, {}));
+            !dep)
+        {
+            return k_Fail("E9000", dep.error());
+        }
     }
-  }
-  progress::stop();
-  source.Report(file_request.json, session.checks, "build", file_request.target,
-                std::cout, std::cerr, false, file_request.version);
-  if (!file_request.json) {
-    std::cout << "Emitted " << cgus.m_Cgus.size() << " object(s) to "
-              << file_request.output.string() << '\n';
-  }
-  return 0;
+    progress::stop();
+    source.Report(fileRequest.m_Json, session.m_Checks, "build", fileRequest.m_Target, std::cout, std::cerr, false,
+                  fileRequest.m_Version);
+    if (!fileRequest.m_Json)
+    {
+        std::cout << "Emitted " << k_Cgus.m_Cgus.size() << " object(s) to " << fileRequest.m_Output.string() << '\n';
+    }
+    return 0;
 }
-}  // namespace Agni
+} // namespace Agni

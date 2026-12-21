@@ -11,95 +11,101 @@
 
 #include "lsp/Documents.hpp"
 
-namespace Agni::lsp {
+namespace Agni::Lsp
+{
 // The synthetic entry's file name under each indexed root. It is never read
 // from disk; a real file of that name is not indexed (and
 // AGNI_INTERNAL_ANALYSIS_STALL may name it to hold a build in tests).
-inline constexpr std::string_view kWorkspaceEntryName =
-    "__agni_workspace__.agni";
+inline constexpr std::string_view k_WorkspaceEntryName = "__agni_workspace__.agni";
 // Everything one build reads, copied at submission.
-struct WorkspaceJob {
-  std::vector<fs::path> folders;
-  std::shared_ptr<Overlays> overlays = std::make_shared<Overlays>();
-  const TargetDescription* target = nullptr;
-  bool test_build = true;
-  uint64_t generation = 0;
-  // Open documents (path key -> version) whose overlay texts the build reads
-  // (D246).
-  std::map<std::string, int64_t> versions;
+struct WorkspaceJob
+{
+    std::vector<Fs::path> m_Folders;
+    std::shared_ptr<Overlays> m_Overlays = std::make_shared<Overlays>();
+    const TargetDescription* m_Target = nullptr;
+    bool m_TestBuild = true;
+    uint64_t m_Generation = 0;
+    // Open documents (path key -> version) whose overlay texts the build reads
+    // (D246).
+    std::map<std::string, int64_t> m_Versions;
 };
-struct WorkspaceIndex {
-  uint64_t generation = 0;
-  std::map<std::string, int64_t>
-      versions;  // as in the job: requests check both (D246)
-  struct File {
-    std::string path, key;
-    std::shared_ptr<const std::string> text;  // as the build read it
-  };
-  std::vector<File> files;
-  // Files whose load failed (syntax error, misplaced import): no uses of theirs
-  // are indexed (D-C111). `text` is null when unreadable.
-  struct Degraded {
-    std::string path, key;
-    std::shared_ptr<const std::string> text;
-  };
-  std::vector<Degraded> degraded;
-  // A use or declaration site of one declaration identity (D247).
-  struct Site {
-    uint32_t file = 0;
-    Span span;
-    bool declaration = false;  // the declaration's own name
-    bool operator<(const Site& other) const {
-      return std::tie(file, span.m_Start, span.m_End) <
-             std::tie(other.file, other.span.m_Start, other.span.m_End);
+struct WorkspaceIndex
+{
+    uint64_t m_Generation = 0;
+    std::map<std::string, int64_t> m_Versions; // as in the job: requests check both (D246)
+    struct File
+    {
+        std::string m_Path, m_Key;
+        std::shared_ptr<const std::string> m_Text; // as the build read it
+    };
+    std::vector<File> m_Files;
+    // Files whose load failed (syntax error, misplaced import): no uses of theirs
+    // are indexed (D-C111). `text` is null when unreadable.
+    struct Degraded
+    {
+        std::string m_Path, m_Key;
+        std::shared_ptr<const std::string> m_Text;
+    };
+    std::vector<Degraded> m_Degraded;
+    // A use or declaration site of one declaration identity (D247).
+    struct Site
+    {
+        uint32_t m_File = 0;
+        Span m_Span;
+        bool m_Declaration = false; // the declaration's own name
+        auto operator<(const Site& other) const -> bool
+        {
+            return std::tie(m_File, m_Span.m_Start, m_Span.m_End) <
+                   std::tie(other.m_File, other.m_Span.m_Start, other.m_Span.m_End);
+        }
+        auto operator==(const Site& other) const -> bool
+        {
+            return m_File == other.m_File && m_Span.m_Start == other.m_Span.m_Start &&
+                   m_Span.m_End == other.m_Span.m_End;
+        }
+    };
+    // declaration_identity -> sites, sorted by (file, span), no duplicates.
+    std::unordered_map<std::string, std::vector<Site>> m_References;
+    struct Symbol
+    {
+        std::string m_Name, m_Container;
+        int m_Kind = 0; // LSP SymbolKind
+        uint32_t m_File = 0;
+        Span m_Span;
+        // Top-level declarations: the declaring module's internal name and `pub`
+        // (code action imports, D215 / D253); empty / false for members.
+        std::string m_Module;
+        bool m_PublicSymbol = false;
+        bool m_PackageEntry = false; // the module is its package's entry: imported by package name
+        Span m_Extent;               // functions and methods: the whole declaration (call
+                                     // hierarchy, D254)
+    };
+    std::vector<Symbol> m_Symbols; // declarations in files under the folders (D248)
+    size_t m_Programs = 0;
+    std::vector<std::string> m_Notes; // roots or files that could not be indexed, why
+    [[nodiscard]]
+    auto Sites(const std::string& identity) const -> const std::vector<Site>*
+    {
+        const auto k_Found = m_References.find(identity);
+        return k_Found == m_References.end() ? nullptr : &k_Found->second;
     }
-    bool operator==(const Site& other) const {
-      return file == other.file && span.m_Start == other.span.m_Start &&
-             span.m_End == other.span.m_End;
-    }
-  };
-  // declaration_identity -> sites, sorted by (file, span), no duplicates.
-  std::unordered_map<std::string, std::vector<Site>> references;
-  struct Symbol {
-    std::string name, container;
-    int kind = 0;  // LSP SymbolKind
-    uint32_t file = 0;
-    Span span;
-    // Top-level declarations: the declaring module's internal name and `pub`
-    // (code action imports, D215 / D253); empty / false for members.
-    std::string module;
-    bool public_symbol = false;
-    bool package_entry =
-        false;    // the module is its package's entry: imported by package name
-    Span extent;  // functions and methods: the whole declaration (call
-                  // hierarchy, D254)
-  };
-  std::vector<Symbol>
-      symbols;  // declarations in files under the folders (D248)
-  size_t programs = 0;
-  std::vector<std::string>
-      notes;  // roots or files that could not be indexed, why
-  const std::vector<Site>* Sites(const std::string& identity) const {
-    auto found = references.find(identity);
-    return found == references.end() ? nullptr : &found->second;
-  }
 };
 // What every reference to one declaration shares (D247): the defining file's
 // path key and the declaration name's bytes.
-std::string DeclarationIdentity(const std::string& target_key,
-                                Span declaration);
+auto DeclarationIdentity(const std::string& targetKey, Span declaration) -> std::string;
 // A standalone file's `module a::b` against its path (<root>/a/b.agni): the
 // name parts, the module root they imply, and the first part that disagrees
 // with the path (the index skips that file; D361 publishes it as a warning).
-struct ModulePath {
-  std::vector<Span> names;  // empty: no module declaration
-  fs::path root;
-  std::optional<Span> mismatch;
+struct ModulePath
+{
+    std::vector<Span> m_Names; // empty: no module declaration
+    Fs::path m_Root;
+    std::optional<Span> m_Mismatch;
 };
-ModulePath ResolveModulePath(const std::string& text, const fs::path& file);
+auto ResolveModulePath(const std::string& text, const Fs::path& file) -> ModulePath;
 // True when `file` lies under one of `folders` (all normalized).
-bool UnderFolders(const fs::path& file, const std::vector<fs::path>& folders);
+auto UnderFolders(const Fs::path& file, const std::vector<Fs::path>& folders) -> bool;
 // Runs on the analysis worker: stops via ThreadBailKind::kCancelled when the
 // thread's flag is set.
-std::shared_ptr<WorkspaceIndex> BuildWorkspace(const WorkspaceJob& job);
-}  // namespace Agni::lsp
+auto BuildWorkspace(const WorkspaceJob& job) -> std::shared_ptr<WorkspaceIndex>;
+} // namespace Agni::Lsp

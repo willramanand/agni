@@ -13,38 +13,41 @@
 #include "model/Declarations.hpp"
 #include "source/Span.hpp"
 
-namespace Agni::lsp {
+namespace Agni::Lsp
+{
 
-struct InstanceHover {
-  std::string text, facts;
+struct InstanceHover
+{
+    std::string m_Text, m_Facts;
 };
 
-struct GenericHit {
-  GenericSite site;
-  const Unit* unit;  // declares site.param
-  Span at;
-  std::optional<Span> projection;
+struct GenericHit
+{
+    GenericSite m_Site;
+    const Unit* m_Unit; // declares site.param
+    Span m_At;
+    std::optional<Span> m_Projection;
 };
 
-struct BoundHit {
-  const Interface* interface = nullptr;
-  const AssociatedType* type = nullptr;
-  std::string file;
+struct BoundHit
+{
+    const Interface* m_Interface = nullptr;
+    const AssociatedType* m_Type = nullptr;
+    std::string m_File;
 };
 
-std::optional<InstanceHover> DescribeInstance(const Analysis& analysis,
-                                              size_t offset,
-                                              const SymbolReference& found);
+auto DescribeInstance(const Analysis& analysis, size_t offset, const SymbolReference& found)
+    -> std::optional<InstanceHover>;
 
-std::optional<GenericHit> GenericAt(const Analysis& analysis, size_t offset);
+auto GenericAt(const Analysis& analysis, size_t offset) -> std::optional<GenericHit>;
 
-BoundHit BoundDeclaring(const Program& program, const Unit& declaring,
-                        const GenericParam& param, std::string_view name);
+auto BoundDeclaring(const Program& program, const Unit& declaring, const GenericParam& param, std::string_view name)
+    -> BoundHit;
 
-std::optional<std::string> MethodInstanceNote(
-    const Analysis& analysis, const SymbolReference& found,
-    const std::function<std::optional<SymbolReference>(size_t)>& resolve);
+auto MethodInstanceNote(const Analysis& analysis, const SymbolReference& found,
+                        const std::function<std::optional<SymbolReference>(size_t)>& resolve)
+    -> std::optional<std::string>;
 
-}  // namespace Agni::lsp
+} // namespace Agni::Lsp
 
-#endif  // AGNI_SRC_LSP_NAVIGATION_GENERICS_H_
+#endif // AGNI_SRC_LSP_NAVIGATION_GENERICS_H_

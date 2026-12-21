@@ -5,7 +5,8 @@
 #include <string>
 #include <vector>
 
-namespace Agni {
+namespace Agni
+{
 struct CacheState;
 struct CguArtifacts;
 struct FilePlan;
@@ -18,22 +19,22 @@ struct WarmRecheck;
 
 // Serialize in module and partition order regardless of worker count.
 // Return source fingerprints for the daemon's next warm recheck.
-struct BuildMetadata {
-  const FileRequest& file_request;
-  const Program& program;
-  const Partition& cgus;
-  const CacheState& cache_state;
-  const CguArtifacts& artifacts;
-  Timings& timings;
-  [[nodiscard]] std::expected<std::vector<std::string>, std::string> Write(
-      const Source& source, const FilePlan& file_plan, const WarmRecheck& warm,
-      const std::filesystem::path& cache) const;
+struct BuildMetadata
+{
+    const FileRequest& m_FileRequest;
+    const Program& m_Program;
+    const Partition& m_Cgus;
+    const CacheState& m_CacheState;
+    const CguArtifacts& m_Artifacts;
+    Timings& m_Timings;
+    [[nodiscard]]
+    auto Write(const Source& source, const FilePlan& filePlan, const WarmRecheck& warm,
+               const std::filesystem::path& cache) const -> std::expected<std::vector<std::string>, std::string>;
 
- private:
-  std::vector<std::string> FingerprintSources(const WarmRecheck& warm) const;
-  void AppendUnits(std::string& metadata,
-                   const std::vector<std::string>& source_fingerprints) const;
-  void AppendObjects(std::string& metadata,
-                     std::optional<std::string>& build_record) const;
+private:
+    [[nodiscard]]
+    auto FingerprintSources(const WarmRecheck& warm) const -> std::vector<std::string>;
+    void AppendUnits(std::string& metadata, const std::vector<std::string>& sourceFingerprints) const;
+    void AppendObjects(std::string& metadata, std::optional<std::string>& buildRecord) const;
 };
-}  // namespace Agni
+} // namespace Agni

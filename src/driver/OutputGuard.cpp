@@ -17,128 +17,162 @@
 #include "source/SourceFile.hpp"
 #include "stage_timer.hpp"
 
-namespace Agni {
-namespace fs = std::filesystem;
+namespace Agni
+{
+namespace Fs = std::filesystem;
 
-void OutputGuard::IndexRequiredInputs() {
-  ready_ = true;
-  std::unordered_set<std::string> seen;
-  auto add_always = [&](const fs::path& path) {
-    if (!path.empty() && seen.insert(path.string()).second) {
-      always_.push_back(
-          GuardEntry{path, false, false, std::nullopt, std::nullopt});
+void OutputGuard::IndexRequiredInputs()
+{
+    m_Ready = true;
+    std::unordered_set<std::string> seen;
+    const auto k_AddAlways = [&](const Fs::path& path)
+    {
+        if (!path.empty() && seen.insert(path.string()).second)
+        {
+            m_Always.push_back(GuardEntry{path, false, false, std::nullopt, std::nullopt});
+        }
+    };
+    k_AddAlways(m_Request.m_SourcePlanPath);
+    k_AddAlways(m_Request.m_FileExport.m_Selector);
+    if (m_Plan)
+    {
+        for (const auto& [k_Id, k_Package] : m_Plan->m_Packages)
+        {
+            (void)k_Id;
+            k_AddAlways(k_Package.m_Entry);
+        }
     }
-  };
-  add_always(request_.source_plan_path);
-  add_always(request_.file_export.selector);
-  if (plan_) {
-    for (const auto& [id, package] : plan_->m_Packages) {
-      (void)id;
-      add_always(package.m_Entry);
-    }
-  }
-  add_always(program_.m_Units.front()->m_Source->m_Path);
+    k_AddAlways(m_Program.m_Units.front()->m_Source->m_Path);
 }
-void OutputGuard::Probe(GuardEntry& entry) {
-  if (!entry.probed) {
-    entry.probed = true;
-    std::error_code entry_ec;
-    entry.exists = fs::exists(entry.path, entry_ec) && !entry_ec;
-    if (entry.exists) {
-      entry.id = GetFileIdentity(entry.path);
+void OutputGuard::Probe(GuardEntry& entry)
+{
+    if (!entry.m_Probed)
+    {
+        entry.m_Probed = true;
+        std::error_code entryEc;
+        entry.m_Exists = Fs::exists(entry.m_Path, entryEc) && !entryEc;
+        if (entry.m_Exists)
+        {
+            entry.m_Id = GetFileIdentity(entry.m_Path);
+        }
     }
-  }
 }
-bool OutputGuard::Protects(const fs::path& destination) {
-  StageScope guard("output_guard");
-  if (!ready_) IndexRequiredInputs();
-  std::error_code dest_ec;
-  const auto dest_status = fs::status(destination, dest_ec);
-  const bool dest_exists = !dest_ec && fs::exists(dest_status);
-  if (!dest_exists) {
-    std::optional<fs::path> dest_weak;
-    for (auto& entry : always_) {
-      Probe(entry);
-      if (entry.exists) {
-        continue;
-      }
-      if (!dest_weak) {
-        std::error_code ec;
-        const auto weak = fs::weakly_canonical(destination, ec);
-        dest_weak = ec ? destination.lexically_normal() : weak;
-      }
-      if (!entry.weak) {
-        std::error_code ec;
-        const auto weak = fs::weakly_canonical(entry.path, ec);
-        entry.weak = ec ? entry.path.lexically_normal() : weak;
-      }
-      if (*dest_weak == *entry.weak) {
-        return true;
-      }
+auto OutputGuard::Protects(const Fs::path& destination) -> bool
+{
+    const StageScope k_Guard("output_guard");
+    if (!m_Ready)
+    {
+        IndexRequiredInputs();
+    }
+    std::error_code destEc;
+    const auto k_DestStatus = Fs::status(destination, destEc);
+    const bool k_DestExists = !destEc && Fs::exists(k_DestStatus);
+    if (!k_DestExists)
+    {
+        std::optional<Fs::path> destWeak;
+        for (auto& entry : m_Always)
+        {
+            Probe(entry);
+            if (entry.m_Exists)
+            {
+                continue;
+            }
+            if (!destWeak)
+            {
+                std::error_code ec;
+                const auto k_Weak = Fs::weakly_canonical(destination, ec);
+                destWeak = ec ? destination.lexically_normal() : k_Weak;
+            }
+            if (!entry.m_Weak)
+            {
+                std::error_code ec;
+                const auto k_Weak = Fs::weakly_canonical(entry.m_Path, ec);
+                entry.m_Weak = ec ? entry.m_Path.lexically_normal() : k_Weak;
+            }
+            if (*destWeak == *entry.m_Weak)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+    const auto k_DestId = GetFileIdentity(destination);
+    for (auto& entry : m_Always)
+    {
+        Probe(entry);
+        if (!entry.m_Exists)
+        {
+            continue;
+        }
+        if (k_DestId && entry.m_Id)
+        {
+            if (*k_DestId == *entry.m_Id)
+            {
+                return true;
+            }
+        }
+        else if (SamePath(destination, entry.m_Path))
+        {
+            return true;
+        }
+    }
+    std::error_code sizeEc;
+    const auto k_Size = Fs::is_regular_file(k_DestStatus)
+                            ? std::optional<std::uintmax_t>{Fs::file_size(destination, sizeEc)}
+                            : std::nullopt;
+    if (!k_Size || sizeEc)
+    {
+        return false;
+    }
+
+    return MatchesLoadedInput(destination, k_DestId, *k_Size);
+}
+
+auto OutputGuard::MatchesLoadedInput(const Fs::path& destination, const std::optional<FileIdentity>& destId,
+                                     std::uintmax_t size) -> bool
+{
+    if (!m_SizesReady)
+    {
+        m_SizesReady = true;
+        for (std::size_t i = 0; i < m_Program.m_Units.size(); ++i)
+        {
+            const auto& unit = *m_Program.m_Units[i];
+            if (i != 0)
+            {
+                m_InputsBySize[unit.m_Source->m_Text.size()].push_back({i, std::nullopt});
+            }
+            for (std::size_t j = 0; j < unit.m_Embedded.size(); ++j)
+            {
+                m_InputsBySize[unit.m_Embedded[j].m_Bytes.size()].push_back({i, j});
+            }
+        }
+    }
+    const auto k_Bucket = m_InputsBySize.find(size);
+    if (k_Bucket == m_InputsBySize.end())
+    {
+        return false;
+    }
+    for (auto& input : k_Bucket->second)
+    {
+        const auto& unit = *m_Program.m_Units[input.m_Unit];
+        const auto& path = input.m_Embedded ? unit.m_Embedded[*input.m_Embedded].m_Path : unit.m_Source->m_Path;
+        if (!input.m_Probed)
+        {
+            input.m_Probed = true;
+            input.m_Id = GetFileIdentity(path);
+        }
+        if (destId && input.m_Id)
+        {
+            if (*destId == *input.m_Id)
+            {
+                return true;
+            }
+        }
+        else if (SamePath(destination, path))
+        {
+            return true;
+        }
     }
     return false;
-  }
-  const auto dest_id = GetFileIdentity(destination);
-  for (auto& entry : always_) {
-    Probe(entry);
-    if (!entry.exists) {
-      continue;
-    }
-    if (dest_id && entry.id) {
-      if (*dest_id == *entry.id) {
-        return true;
-      }
-    } else if (SamePath(destination, entry.path)) {
-      return true;
-    }
-  }
-  std::error_code size_ec;
-  const auto size =
-      fs::is_regular_file(dest_status)
-          ? std::optional<std::uintmax_t>{fs::file_size(destination, size_ec)}
-          : std::nullopt;
-  if (!size || size_ec) {
-    return false;
-  }
-
-  return MatchesLoadedInput(destination, dest_id, *size);
 }
-
-bool OutputGuard::MatchesLoadedInput(const fs::path& destination,
-                                     const std::optional<FileIdentity>& dest_id,
-                                     std::uintmax_t size) {
-  if (!sizes_ready_) {
-    sizes_ready_ = true;
-    for (std::size_t i = 0; i < program_.m_Units.size(); ++i) {
-      const auto& unit = *program_.m_Units[i];
-      if (i != 0) {
-        inputs_by_size_[unit.m_Source->m_Text.size()].push_back({i, std::nullopt});
-      }
-      for (std::size_t j = 0; j < unit.m_Embedded.size(); ++j) {
-        inputs_by_size_[unit.m_Embedded[j].m_Bytes.size()].push_back({i, j});
-      }
-    }
-  }
-  const auto bucket = inputs_by_size_.find(size);
-  if (bucket == inputs_by_size_.end()) {
-    return false;
-  }
-  for (auto& input : bucket->second) {
-    const auto& unit = *program_.m_Units[input.unit];
-    const auto& path = input.embedded ? unit.m_Embedded[*input.embedded].m_Path
-                                      : unit.m_Source->m_Path;
-    if (!input.probed) {
-      input.probed = true;
-      input.id = GetFileIdentity(path);
-    }
-    if (dest_id && input.id) {
-      if (*dest_id == *input.id) {
-        return true;
-      }
-    } else if (SamePath(destination, path)) {
-      return true;
-    }
-  }
-  return false;
-}
-}  // namespace Agni
+} // namespace Agni

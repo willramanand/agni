@@ -12,32 +12,30 @@
 #include "model/Declarations.hpp"
 #include "source/Span.hpp"
 
-namespace Agni::lsp {
+namespace Agni::Lsp
+{
 
-struct ConformanceSite {
-  Span at;
-  std::string note;
-  std::vector<Location> targets;
-  bool requirement =
-      false;  // targets = the requirement, then every method meeting it
+struct ConformanceSite
+{
+    Span m_At;
+    std::string m_Note;
+    std::vector<Location> m_Targets;
+    bool m_Requirement = false; // targets = the requirement, then every method meeting it
 };
 
-std::pair<const Interface*, const Unit*> InterfaceNamed(
-    const Program& program, const Unit& unit, const std::string& path);
+auto InterfaceNamed(const Program& program, const Unit& unit, const std::string& path)
+    -> std::pair<const Interface*, const Unit*>;
 
-const Interface* AssociatedInterface(const Program& program, const Unit& unit,
-                                     const AssociatedDefinition& definition);
+auto AssociatedInterface(const Program& program, const Unit& unit, const AssociatedDefinition& definition)
+    -> const Interface*;
 
-std::vector<std::string> SatisfiedRequirements(const Program& program,
-                                               const Unit& unit,
-                                               const Function& function);
+auto SatisfiedRequirements(const Program& program, const Unit& unit, const Function& function)
+    -> std::vector<std::string>;
 
-std::optional<ConformanceSite> FindConformanceSite(const Analysis& analysis,
-                                                   size_t offset);
+auto FindConformanceSite(const Analysis& analysis, size_t offset) -> std::optional<ConformanceSite>;
 
-std::vector<Location> InterfaceImplMethods(
-    const std::optional<Program>& program, const SymbolReference& found);
+auto InterfaceImplMethods(const std::optional<Program>& program, const SymbolReference& found) -> std::vector<Location>;
 
-}  // namespace Agni::lsp
+} // namespace Agni::Lsp
 
-#endif  // AGNI_SRC_LSP_NAVIGATION_CONFORMANCE_H_
+#endif // AGNI_SRC_LSP_NAVIGATION_CONFORMANCE_H_

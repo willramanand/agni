@@ -9,7 +9,8 @@
 #include "model/Program.hpp"
 #include "target.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Source;
 struct SourcePlan;
@@ -18,29 +19,20 @@ struct PackageSnapshot;
 struct BodySkips;
 
 // Session overloads accept precomputed units and body selections.
-Program LoadProgram(Source& entry, Module module,
-                    const std::filesystem::path& root,
-                    const SourcePlan* source_plan, const BuildConfig& build,
-                    const BodySkips* skips,
-                    const StdSnapshot* std_snapshot = nullptr,
-                    bool decl_only_std = false);
+auto LoadProgram(Source& entry, Module module, const std::filesystem::path& root, const SourcePlan* sourcePlan,
+                 const BuildConfig& build, const BodySkips* skips, const StdSnapshot* stdSnapshot = nullptr,
+                 bool declOnlyStd = false) -> Program;
 
-Program LoadProgramWithPkgSnapshots(
-    Source& entry, Module module, const std::filesystem::path& root,
-    const SourcePlan* source_plan, const BuildConfig& build,
-    const BodySkips* skips = nullptr, const StdSnapshot* std_snapshot = nullptr,
-    const std::unordered_map<std::string, const PackageSnapshot*>*
-        pkg_snapshots = nullptr,
-    const std::unordered_map<std::string, std::filesystem::path>* pkg_roots =
-        nullptr,
-    bool decl_only_std = false, std::string_view root_pkg_label_override = {});
+auto LoadProgramWithPkgSnapshots(Source& entry, Module module, const std::filesystem::path& root,
+                                 const SourcePlan* sourcePlan, const BuildConfig& build,
+                                 const BodySkips* skips = nullptr, const StdSnapshot* stdSnapshot = nullptr,
+                                 const std::unordered_map<std::string, const PackageSnapshot*>* pkgSnapshots = nullptr,
+                                 const std::unordered_map<std::string, std::filesystem::path>* pkgRoots = nullptr,
+                                 bool declOnlyStd = false, std::string_view rootPkgLabelOverride = {}) -> Program;
 
 // Internal frontend hooks for declaration-only loading.
-Program LoadProgramDeclOnlyStd(Source& entry, Module module,
-                               const std::filesystem::path& root,
-                               const SourcePlan* source_plan,
-                               const BuildConfig& build,
-                               const BodySkips* skips = nullptr,
-                               const StdSnapshot* std_snapshot = nullptr);
+auto LoadProgramDeclOnlyStd(Source& entry, Module module, const std::filesystem::path& root,
+                            const SourcePlan* sourcePlan, const BuildConfig& build, const BodySkips* skips = nullptr,
+                            const StdSnapshot* stdSnapshot = nullptr) -> Program;
 
-}  // namespace Agni
+} // namespace Agni

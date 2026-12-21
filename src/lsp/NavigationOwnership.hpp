@@ -6,12 +6,12 @@
 #include "analysis/ResolutionIndex.hpp"
 #include "lsp/Documents.hpp"
 
-namespace Agni::lsp {
+namespace Agni::Lsp
+{
 
-std::string OwnershipHoverNotes(const Analysis& analysis,
-                                const SymbolReference& found,
-                                const std::string& systems);
+auto OwnershipHoverNotes(const Analysis& analysis, const SymbolReference& found, const std::string& systems)
+    -> std::string;
 
-}  // namespace Agni::lsp
+} // namespace Agni::Lsp
 
-#endif  // AGNI_SRC_LSP_NAVIGATION_OWNERSHIP_H_
+#endif // AGNI_SRC_LSP_NAVIGATION_OWNERSHIP_H_

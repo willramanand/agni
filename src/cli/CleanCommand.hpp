@@ -6,9 +6,10 @@
 
 #include "package/Error.hpp"
 
-namespace Agni::cli {
+namespace Agni::Cli
+{
 struct ProjectReport;
-[[nodiscard]] std::expected<int, Project::Error> RunCleanCommand(
-    const std::filesystem::path& manifest, const std::string& cli_build_dir,
-    const ProjectReport& report);
-}  // namespace Agni::cli
+[[nodiscard]]
+auto RunCleanCommand(const std::filesystem::path& manifest, const std::string& cliBuildDir, const ProjectReport& report)
+    -> std::expected<int, Project::Error>;
+} // namespace Agni::Cli

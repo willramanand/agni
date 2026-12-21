@@ -1,18 +1,20 @@
 #pragma once
 
-namespace Agni::cli {
-enum class CommandRoute {
-  kFile,
-  kProject,
-  kFormatter,
-  kExplain,
-  kLanguageServer,
-  kBindC,
-  kSymbolize,
-  kDaemon,
+namespace Agni::Cli
+{
+enum class CommandRoute
+{
+    File,
+    Project,
+    Formatter,
+    Explain,
+    LanguageServer,
+    BindC,
+    Symbolize,
+    Daemon,
 };
 
 // Classify without opening files or validating options. argc includes argv[0].
-CommandRoute RouteCommand(int argc, const char* const* argv);
+auto RouteCommand(int argc, const char* const* argv) -> CommandRoute;
 
-}  // namespace Agni::cli
+} // namespace Agni::Cli

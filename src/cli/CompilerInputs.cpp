@@ -22,157 +22,177 @@
 #include "platform/Files.hpp"
 #include "support/ToolName.hpp"
 
-namespace Agni::cli {
-namespace fs = std::filesystem;
+namespace Agni::Cli
+{
+namespace Fs = std::filesystem;
 
-PlanFile::PlanFile(fs::path directory, fs::path path)
-    : directory_(std::move(directory)), path_(std::move(path)) {}
+PlanFile::PlanFile(Fs::path directory, Fs::path path) : m_Directory(std::move(directory)), m_Path(std::move(path))
+{
+}
 
 PlanFile::PlanFile(PlanFile&& other) noexcept
-    : directory_(std::exchange(other.directory_, {})),
-      path_(std::exchange(other.path_, {})) {}
+    : m_Directory(std::exchange(other.m_Directory, {})), m_Path(std::exchange(other.m_Path, {}))
+{
+}
 
-PlanFile& PlanFile::operator=(PlanFile&& other) noexcept {
-  if (this != &other) {
+auto PlanFile::operator=(PlanFile&& other) noexcept -> PlanFile&
+{
+    if (this != &other)
+    {
+        std::error_code error;
+        if (!m_Path.empty())
+        {
+            Fs::remove(m_Path, error);
+        }
+        if (!m_Directory.empty())
+        {
+            Fs::remove(m_Directory, error);
+        }
+        m_Directory = std::exchange(other.m_Directory, {});
+        m_Path = std::exchange(other.m_Path, {});
+    }
+    return *this;
+}
+
+auto PlanFile::Create(const std::string& data) -> std::expected<PlanFile, Project::Error>
+{
+    std::error_code ec;
+    const auto k_TempRoot = Fs::temp_directory_path(ec);
+    if (ec || k_TempRoot.empty())
+    {
+        return std::unexpected(Project::Error("PKG0002", "cannot create an isolated compiler input file"));
+    }
+    std::random_device random;
+    for (std::size_t attempt = 0; attempt < 16; ++attempt)
+    {
+        const auto k_Directory = k_TempRoot / (std::string(Agni::k_ToolName) + "-inputs-" + std::to_string(random()) +
+                                               '-' + std::to_string(random()));
+        if (Fs::create_directory(k_Directory, ec) && !ec)
+        {
+            const auto k_Path = k_Directory / "inputs.toml";
+            if (const auto k_Written = Agni::TryWriteWholeFile(k_Path, data); !k_Written)
+            {
+                std::error_code rmEc;
+                Fs::remove(k_Path, rmEc);
+                Fs::remove(k_Directory, rmEc);
+                return std::unexpected(Project::Error("PKG0002", k_Written.error()));
+            }
+            return PlanFile(k_Directory, k_Path);
+        }
+        ec.clear();
+    }
+    return std::unexpected(Project::Error("PKG0002", "cannot create an isolated compiler input file"));
+}
+PlanFile::~PlanFile()
+{
     std::error_code error;
-    if (!path_.empty()) {
-      fs::remove(path_, error);
+    if (!m_Path.empty())
+    {
+        Fs::remove(m_Path, error);
     }
-    if (!directory_.empty()) {
-      fs::remove(directory_, error);
+    if (!m_Directory.empty())
+    {
+        Fs::remove(m_Directory, error);
     }
-    directory_ = std::exchange(other.directory_, {});
-    path_ = std::exchange(other.path_, {});
-  }
-  return *this;
-}
-
-std::expected<PlanFile, Project::Error> PlanFile::Create(
-    const std::string& data) {
-  std::error_code ec;
-  const auto temp_root = fs::temp_directory_path(ec);
-  if (ec || temp_root.empty()) {
-    return std::unexpected(
-        Project::Error("PKG0002",
-                       "cannot create an isolated compiler input file"));
-  }
-  std::random_device random;
-  for (std::size_t attempt = 0; attempt < 16; ++attempt) {
-    const auto directory =
-        temp_root /
-        (std::string(Agni::k_ToolName) + "-inputs-" +
-         std::to_string(random()) + '-' + std::to_string(random()));
-    if (fs::create_directory(directory, ec) && !ec) {
-      const auto path = directory / "inputs.toml";
-      if (const auto written = Agni::TryWriteWholeFile(path, data); !written) {
-        std::error_code rm_ec;
-        fs::remove(path, rm_ec);
-        fs::remove(directory, rm_ec);
-        return std::unexpected(Project::Error("PKG0002", written.error()));
-      }
-      return PlanFile(directory, path);
-    }
-    ec.clear();
-  }
-  return std::unexpected(Project::Error(
-      "PKG0002", "cannot create an isolated compiler input file"));
-}
-PlanFile::~PlanFile() {
-  std::error_code error;
-  if (!path_.empty()) {
-    fs::remove(path_, error);
-  }
-  if (!directory_.empty()) {
-    fs::remove(directory_, error);
-  }
 }
 
 // L3: every module of the package's source root but the entry, as the logical
 // names the entry can import (`dir.file`), sorted. A file whose path is no
 // identifier chain is no module.
-std::expected<bool, Project::Error> WriteGeneratedFileIfChanged(
-    const fs::path& dst, std::string_view content) {
-  std::error_code ec;
-  if (fs::is_regular_file(dst, ec)) {
-    const auto existing = Agni::ReadBounded(dst, size_t{64} * 1024 * 1024);
-    if (existing.m_Status == Agni::BoundedRead::Status::Ok && existing.m_Text == content) {
-      return false;
+auto WriteGeneratedFileIfChanged(const Fs::path& dst, std::string_view content) -> std::expected<bool, Project::Error>
+{
+    std::error_code ec;
+    if (Fs::is_regular_file(dst, ec))
+    {
+        const auto k_Existing = Agni::ReadBounded(dst, size_t{64} * 1024 * 1024);
+        if (k_Existing.m_Status == Agni::BoundedRead::Status::Ok && k_Existing.m_Text == content)
+        {
+            return false;
+        }
     }
-  }
-  if (!dst.parent_path().empty()) {
-    fs::create_directories(dst.parent_path(), ec);
-    if (ec) {
-      return std::unexpected(
-          Project::Error("PKG0002", "cannot write " + dst.string()));
+    if (!dst.parent_path().empty())
+    {
+        Fs::create_directories(dst.parent_path(), ec);
+        if (ec)
+        {
+            return std::unexpected(Project::Error("PKG0002", "cannot write " + dst.string()));
+        }
     }
-  }
-  std::ofstream out(dst, std::ios::binary | std::ios::trunc);
-  if (!out) {
-    return std::unexpected(
-        Project::Error("PKG0003", "cannot write " + dst.string()));
-  }
-  out.write(content.data(), static_cast<std::streamsize>(content.size()));
-  out.close();
-  if (!out) {
-    return std::unexpected(
-        Project::Error("PKG0003", "failed writing " + dst.string()));
-  }
-  return true;
+    std::ofstream out(dst, std::ios::binary | std::ios::trunc);
+    if (!out)
+    {
+        return std::unexpected(Project::Error("PKG0003", "cannot write " + dst.string()));
+    }
+    out.write(content.data(), static_cast<std::streamsize>(content.size()));
+    out.close();
+    if (!out)
+    {
+        return std::unexpected(Project::Error("PKG0003", "failed writing " + dst.string()));
+    }
+    return true;
 }
 
-std::expected<std::vector<std::string>, Project::Error> TestModuleNames(
-    const Project::Package& package) {
-  const auto identifier = [](const std::string& part) {
-    return !part.empty() &&
-           !std::isdigit(static_cast<unsigned char>(part[0])) &&
-           std::all_of(part.begin(), part.end(), [](char c) {
-             return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
-           });
-  };
-  const auto sources = Project::TryModuleSources(package);
-  if (!sources) {
-    return std::unexpected(sources.error());
-  }
-  std::vector<std::string> names;
-  const auto entry = package.m_Entry.lexically_normal();
-  for (const auto& file : *sources) {
-    if (file == entry) {
-      continue;
+auto TestModuleNames(const Project::Package& package) -> std::expected<std::vector<std::string>, Project::Error>
+{
+    const auto k_Identifier = [](const std::string& part)
+    {
+        return !part.empty() && !std::isdigit(static_cast<unsigned char>(part[0])) &&
+               std::all_of(part.begin(), part.end(),
+                           [](char c)
+                           {
+                               return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+                           });
+    };
+    const auto k_Sources = Project::TryModuleSources(package);
+    if (!k_Sources)
+    {
+        return std::unexpected(k_Sources.error());
     }
-    auto relative =
-        file.lexically_relative(package.m_SourceRoot.lexically_normal());
-    relative.replace_extension();
-    std::string name;
-    bool valid = !relative.empty();
-    for (const auto& part : relative) {
-      valid = valid && identifier(part.string());
-      name += (name.empty() ? "" : ".") + part.string();
+    std::vector<std::string> names;
+    const auto k_Entry = package.m_Entry.lexically_normal();
+    for (const auto& file : *k_Sources)
+    {
+        if (file == k_Entry)
+        {
+            continue;
+        }
+        auto relative = file.lexically_relative(package.m_SourceRoot.lexically_normal());
+        relative.replace_extension();
+        std::string name;
+        bool valid = !relative.empty();
+        for (const auto& part : relative)
+        {
+            valid = valid && k_Identifier(part.string());
+            name += (name.empty() ? "" : ".") + part.string();
+        }
+        if (valid)
+        {
+            names.push_back(name);
+        }
     }
-    if (valid) {
-      names.push_back(name);
-    }
-  }
-  std::sort(names.begin(), names.end());
-  return names;
+    std::sort(names.begin(), names.end());
+    return names;
 }
 
-fs::path ResolveBuildRoot(const fs::path& root,
-                          const std::string& cli_build_dir,
-                          const std::optional<fs::path>& manifest_build_dir) {
-  std::error_code ec;
-  if (!cli_build_dir.empty()) {
-    const auto abs = fs::absolute(cli_build_dir, ec);
-    return (ec ? fs::path(cli_build_dir) : abs).lexically_normal();
-  }
-  if (const auto env_build = Agni::TryAgniEnv("BUILD_DIR");
-      env_build && *env_build && !(*env_build)->empty()) {
-    const auto abs = fs::absolute(**env_build, ec);
-    return (ec ? fs::path(**env_build) : abs).lexically_normal();
-  }
-  if (manifest_build_dir && !manifest_build_dir->empty()) {
-    return *manifest_build_dir;
-  }
-  return root / std::string(".agni") / "build";
+auto ResolveBuildRoot(const Fs::path& root, const std::string& cliBuildDir,
+                      const std::optional<Fs::path>& manifestBuildDir) -> Fs::path
+{
+    std::error_code ec;
+    if (!cliBuildDir.empty())
+    {
+        const auto k_Abs = Fs::absolute(cliBuildDir, ec);
+        return (ec ? Fs::path(cliBuildDir) : k_Abs).lexically_normal();
+    }
+    if (const auto k_EnvBuild = Agni::TryAgniEnv("BUILD_DIR"); k_EnvBuild && *k_EnvBuild && !(*k_EnvBuild)->empty())
+    {
+        const auto k_Abs = Fs::absolute(**k_EnvBuild, ec);
+        return (ec ? Fs::path(**k_EnvBuild) : k_Abs).lexically_normal();
+    }
+    if (manifestBuildDir && !manifestBuildDir->empty())
+    {
+        return *manifestBuildDir;
+    }
+    return root / std::string(".agni") / "build";
 }
 
-}  // namespace Agni::cli
+} // namespace Agni::Cli

@@ -42,340 +42,382 @@
 #include "support/ToolName.hpp"
 #include "target.hpp"
 
-namespace Agni {
-namespace fs = std::filesystem;
+namespace Agni
+{
+namespace Fs = std::filesystem;
 
-std::expected<void, std::string> NativeCommandPlan::AddCommonOptions(
-    std::vector<std::string>& link_extra) const {
-  if (file_request.debug_level != LoweringOptions::Debug::None &&
-      std::string_view(file_plan.selected->os) == "windows") {
-    // The executable records the published PDB name, not the staged one.
-    auto pdb_name = file_request.output.filename();
-    if (is_reloadable) {
-      pdb_name = fs::path(file_request.output.stem().string() + "-" +
-                          reload_nonce + ".pdb");
-    } else {
-      pdb_name.replace_extension(".pdb");
+auto NativeCommandPlan::AddCommonOptions(std::vector<std::string>& linkExtra) const -> std::expected<void, std::string>
+{
+    if (m_FileRequest.m_DebugLevel != LoweringOptions::Debug::None &&
+        std::string_view(m_FilePlan.m_Selected->os) == "windows")
+    {
+        // The executable records the published PDB name, not the staged one.
+        auto pdbName = m_FileRequest.m_Output.filename();
+        if (m_IsReloadable)
+        {
+            pdbName = Fs::path(m_FileRequest.m_Output.stem().string() + "-" + m_ReloadNonce + ".pdb");
+        }
+        else
+        {
+            pdbName.replace_extension(".pdb");
+        }
+        // H1.3b (D500): the Agni natvis views (fixed + this program's payload
+        // enums) go into the PDB; they change the PDB only, never the objects or
+        // the exe code.
+        const auto k_Natvis = m_Staging.m_Path / "crux.natvis";
+        if (auto wr = TryWriteWholeFile(k_Natvis, natvis_for(m_Program, embedded_natvis())); !wr)
+        {
+            return std::unexpected(wr.error());
+        }
+        linkExtra = {"/DEBUG:GHASH", "/PDB:" + m_StagedPdb.m_Path.string(), "/PDBALTPATH:" + pdbName.string(),
+                     "/NATVIS:" + k_Natvis.string(),
+                     // H1.6b (D523): keep the remapped relative source paths (as
+                     // the panic line prints them); lld would make them absolute
+                     // against the link's cwd, naming a file that does not exist.
+                     "/PDBSOURCEPATH:."};
     }
-    // H1.3b (D500): the Agni natvis views (fixed + this program's payload
-    // enums) go into the PDB; they change the PDB only, never the objects or
-    // the exe code.
-    const auto natvis = staging.path / "crux.natvis";
-    if (auto wr = TryWriteWholeFile(natvis, natvis_for(program, embedded_natvis()));
-        !wr) {
-      return std::unexpected(wr.error());
+    // Test-only (link-size ctest, D-C39): AGNI_INTERNAL_LINK_MAP=<file> asks the
+    // linker for its map (which input sections survived GC); the output bytes do
+    // not change.
+    if (const auto k_MapEnv = TryEnvironmentValue("AGNI_INTERNAL_LINK_MAP");
+        k_MapEnv && *k_MapEnv && !(*k_MapEnv)->empty())
+    {
+        const auto& mapFile = *k_MapEnv;
+        linkExtra.push_back(std::string_view(m_FilePlan.m_Selected->os) == "windows" ? "/MAP:" + *mapFile
+                                                                                     : "-Map=" + *mapFile);
     }
-    link_extra = {"/DEBUG:GHASH", "/PDB:" + staged_pdb.path.string(),
-                  "/PDBALTPATH:" + pdb_name.string(),
-                  "/NATVIS:" + natvis.string(),
-                  // H1.6b (D523): keep the remapped relative source paths (as
-                  // the panic line prints them); lld would make them absolute
-                  // against the link's cwd, naming a file that does not exist.
-                  "/PDBSOURCEPATH:."};
-  }
-  // Test-only (link-size ctest, D-C39): AGNI_INTERNAL_LINK_MAP=<file> asks the
-  // linker for its map (which input sections survived GC); the output bytes do
-  // not change.
-  if (const auto map_env = TryEnvironmentValue("AGNI_INTERNAL_LINK_MAP");
-      map_env && *map_env && !(*map_env)->empty()) {
-    const auto& map_file = *map_env;
-    link_extra.push_back(std::string_view(file_plan.selected->os) == "windows"
-                             ? "/MAP:" + *map_file
-                             : "-Map=" + *map_file);
-  }
-  if (!file_request.sanitize.empty()) {
-    // H1.5 (D82): the runtime libs the driver's -fsanitize=<set> line would
-    // add.
-    const auto extra = SanitizerLinkArguments(file_request.sanitize);
-    if (!extra) {
-      return std::unexpected(extra.error());
+    if (!m_FileRequest.m_Sanitize.empty())
+    {
+        // H1.5 (D82): the runtime libs the driver's -fsanitize=<set> line would
+        // add.
+        const auto k_Extra = SanitizerLinkArguments(m_FileRequest.m_Sanitize);
+        if (!k_Extra)
+        {
+            return std::unexpected(k_Extra.error());
+        }
+        linkExtra.insert(linkExtra.end(), k_Extra->begin(), k_Extra->end());
     }
-    link_extra.insert(link_extra.end(), extra->begin(), extra->end());
-  }
-  // R6a.8 (D988): validated bare names -> `name.lib` / `-lname`, resolved by
-  // the linker's own SDK / toolchain search paths only.
-  for (const auto& named : file_request.link_libraries) {
-    link_extra.push_back(link_library_argument(*file_plan.selected, named));
-  }
-  if (file_request.link_cpp) {
-    if (std::string_view(file_plan.selected->os) == "windows") {
-      link_extra.emplace_back("libcpmt.lib");
-    } else if (std::string_view(file_plan.selected->os) == "macos") {
-      link_extra.emplace_back("-lc++");
-    } else {
-      link_extra.emplace_back("-lstdc++");
+    // R6a.8 (D988): validated bare names -> `name.lib` / `-lname`, resolved by
+    // the linker's own SDK / toolchain search paths only.
+    for (const auto& named : m_FileRequest.m_LinkLibraries)
+    {
+        linkExtra.push_back(link_library_argument(*m_FilePlan.m_Selected, named));
     }
-  }
-  link_extra.insert(link_extra.end(), runtime.system_link_args.begin(),
-                    runtime.system_link_args.end());
-  return {};
+    if (m_FileRequest.m_LinkCpp)
+    {
+        if (std::string_view(m_FilePlan.m_Selected->os) == "windows")
+        {
+            linkExtra.emplace_back("libcpmt.lib");
+        }
+        else if (std::string_view(m_FilePlan.m_Selected->os) == "macos")
+        {
+            linkExtra.emplace_back("-lc++");
+        }
+        else
+        {
+            linkExtra.emplace_back("-lstdc++");
+        }
+    }
+    linkExtra.insert(linkExtra.end(), m_Runtime.m_SystemLinkArgs.begin(), m_Runtime.m_SystemLinkArgs.end());
+    return {};
 }
-void NativeCommandPlan::AddSharedDependencies(
-    const SharedDependencies& shared,
-    std::vector<std::string>& link_extra) const {
-  if (shared.result) {
-    if (windows_os) {
-      const auto crt_args = WindowsDevDepsDynamicCrtArgs();
-      link_extra.insert(link_extra.end(), crt_args.begin(), crt_args.end());
-      if (shared.result->m_IncludesRuntime) {
-        // Moving runtime objects into dev-deps-*.dll removes their embedded
-        // `#pragma comment(lib, ...)` directives
-        // (`runtime/{panic,crash,os_random}.c`) from the EXE link; kicked-out
-        // stdlib CGUs (e.g. `std.sys.windows`) still rely on these SDK import
-        // libs (zero overhead when unreferenced).
-        auto ascii_lower = [](std::string_view s) {
-          std::string out(s);
-          for (char& ch : out) {
-            if (ch >= 'A' && ch <= 'Z') {
-              ch = static_cast<char>(ch - 'A' + 'a');
+void NativeCommandPlan::AddSharedDependencies(const SharedDependencies& shared,
+                                              std::vector<std::string>& linkExtra) const
+{
+    if (shared.m_Result)
+    {
+        if (m_WindowsOs)
+        {
+            const auto k_CrtArgs = WindowsDevDepsDynamicCrtArgs();
+            linkExtra.insert(linkExtra.end(), k_CrtArgs.begin(), k_CrtArgs.end());
+            if (shared.m_Result->m_IncludesRuntime)
+            {
+                // Moving runtime objects into dev-deps-*.dll removes their embedded
+                // `#pragma comment(lib, ...)` directives
+                // (`runtime/{panic,crash,os_random}.c`) from the EXE link; kicked-out
+                // stdlib CGUs (e.g. `std.sys.windows`) still rely on these SDK import
+                // libs (zero overhead when unreferenced).
+                auto asciiLower = [](std::string_view s)
+                {
+                    std::string out(s);
+                    for (char& ch : out)
+                    {
+                        if (ch >= 'A' && ch <= 'Z')
+                        {
+                            ch = static_cast<char>(ch - 'A' + 'a');
+                        }
+                    }
+                    return out;
+                };
+                for (const char* rtSdkLib : {"synchronization.lib", "advapi32.lib", "bcrypt.lib"})
+                {
+                    if (std::none_of(linkExtra.begin(), linkExtra.end(),
+                                     [&](const std::string& a)
+                                     {
+                                         return asciiLower(a).find(rtSdkLib) != std::string::npos;
+                                     }))
+                    {
+                        linkExtra.emplace_back(rtSdkLib);
+                    }
+                }
             }
-          }
-          return out;
-        };
-        for (const char* rt_sdk_lib :
-             {"synchronization.lib", "advapi32.lib", "bcrypt.lib"}) {
-          if (std::none_of(link_extra.begin(), link_extra.end(),
-                           [&](const std::string& a) {
-                             return ascii_lower(a).find(rt_sdk_lib) !=
-                                    std::string::npos;
-                           })) {
-            link_extra.emplace_back(rt_sdk_lib);
-          }
         }
-      }
-    } else {
-      link_extra.emplace_back("-rpath=$ORIGIN");
-    }
-  }
-}
-bool NativeCommandPlan::AddExports(Source& source,
-                                   std::vector<std::string>& link_extra) const {
-  const auto fail = [&](std::string code, std::string message) -> bool {
-    RecordFailure(source, Diagnostic{std::move(code), std::move(message),
-                                     {0, 0}, source.Locate({0, 0})});
-    return false;
-  };
-  // RF2.a1 (history.md#library-output): a shared library links the captured
-  // -shared line
-  // (+ a Windows import library, a Linux soname and an export list of exactly
-  // the `export C fn`s); a static one archives the same inputs (objects,
-  // runtime, helpers).
-  if (file_request.library_kind == "shared" && !SharedLinkAvailable()) {
-    return fail("E9002",
-                "shared libraries are unavailable: the compiler captured "
-                "no -shared link line; reconfigure the compiler");
-  }
-  if (file_request.library_kind == "static" && !ArchiveAvailable()) {
-    return fail("E9002",
-                "static libraries are unavailable: no archiver (llvm-ar) "
-                "was found when the compiler was configured");
-  }
-  if (file_request.library_kind == "shared" ||
-      file_request.library_kind == "reloadable") {
-    if (windows_os) {
-      // The DLL links under its staged name; a name-only module definition
-      // makes the export table and import library name the published file
-      // (exports still come from dllexport, D-C380).
-      const auto definition = staging.path / "library.def";
-      std::string def_text =
-          "LIBRARY \"" + file_request.output.filename().string() + "\"\n";
-      if (is_reloadable) {
-        def_text += "EXPORTS\n  crux_rt_bind_host\n";
-      }
-      if (auto wr = TryWriteWholeFile(definition, def_text); !wr) {
-        return fail("E9000", wr.error());
-      }
-      link_extra.push_back("/DEF:" + definition.string());
-      link_extra.push_back("/IMPLIB:" + staged_implib.path.string());
-    } else {
-      std::string script = "{\n  global:\n";
-      for (const auto& unit : program.m_Units) {
-        for (const auto& f : unit->m_Module.m_Functions) {
-          if (LibraryExport(program, *unit, f)) {
-            script += "    " + f.m_LinkName + ";\n";
-          }
+        else
+        {
+            linkExtra.emplace_back("-rpath=$ORIGIN");
         }
-      }
-      if (!library_header.m_AbiSymbol.empty()) {
-        script += "    " + library_header.m_AbiSymbol + ";\n";
-      }
-      if (is_reloadable) {
-        script += "    crux_rt_bind_host;\n";
-        link_extra.push_back("--undefined=crux_rt_bind_host");
-      }
-      script += "  local: *;\n};\n";
-      const auto exports = staging.path / "exports.map";
-      if (auto wr = TryWriteWholeFile(exports, script); !wr) {
-        return fail("E9000", wr.error());
-      }
-      link_extra.push_back("-soname=" +
-                           file_request.output.filename().string());
-      link_extra.push_back("--version-script=" + exports.string());
     }
-  }
-  return true;
 }
-std::expected<size_t, std::string> NativeCommandPlan::AddTuning(
-    size_t link_threads, std::vector<std::string>& link_extra) const {
-  size_t linker_cpu_budget = 0;
-  if (file_request.library_kind != "static") {
-    auto final_link_threads = link_threads;
+auto NativeCommandPlan::AddExports(Source& source, std::vector<std::string>& linkExtra) const -> bool
+{
+    const auto k_Fail = [&](std::string code, std::string message) -> bool
+    {
+        RecordFailure(source, Diagnostic{std::move(code), std::move(message), {0, 0}, source.Locate({0, 0})});
+        return false;
+    };
+    // RF2.a1 (history.md#library-output): a shared library links the captured
+    // -shared line
+    // (+ a Windows import library, a Linux soname and an export list of exactly
+    // the `export C fn`s); a static one archives the same inputs (objects,
+    // runtime, helpers).
+    if (m_FileRequest.m_LibraryKind == "shared" && !SharedLinkAvailable())
+    {
+        return k_Fail("E9002", "shared libraries are unavailable: the compiler captured "
+                               "no -shared link line; reconfigure the compiler");
+    }
+    if (m_FileRequest.m_LibraryKind == "static" && !ArchiveAvailable())
+    {
+        return k_Fail("E9002", "static libraries are unavailable: no archiver (llvm-ar) "
+                               "was found when the compiler was configured");
+    }
+    if (m_FileRequest.m_LibraryKind == "shared" || m_FileRequest.m_LibraryKind == "reloadable")
+    {
+        if (m_WindowsOs)
+        {
+            // The DLL links under its staged name; a name-only module definition
+            // makes the export table and import library name the published file
+            // (exports still come from dllexport, D-C380).
+            const auto k_Definition = m_Staging.m_Path / "library.def";
+            std::string defText = "LIBRARY \"" + m_FileRequest.m_Output.filename().string() + "\"\n";
+            if (m_IsReloadable)
+            {
+                defText += "EXPORTS\n  crux_rt_bind_host\n";
+            }
+            if (auto wr = TryWriteWholeFile(k_Definition, defText); !wr)
+            {
+                return k_Fail("E9000", wr.error());
+            }
+            linkExtra.push_back("/DEF:" + k_Definition.string());
+            linkExtra.push_back("/IMPLIB:" + m_StagedImplib.m_Path.string());
+        }
+        else
+        {
+            std::string script = "{\n  global:\n";
+            for (const auto& unit : m_Program.m_Units)
+            {
+                for (const auto& f : unit->m_Module.m_Functions)
+                {
+                    if (LibraryExport(m_Program, *unit, f))
+                    {
+                        script += "    " + f.m_LinkName + ";\n";
+                    }
+                }
+            }
+            if (!m_LibraryHeader.m_AbiSymbol.empty())
+            {
+                script += "    " + m_LibraryHeader.m_AbiSymbol + ";\n";
+            }
+            if (m_IsReloadable)
+            {
+                script += "    crux_rt_bind_host;\n";
+                linkExtra.emplace_back("--undefined=crux_rt_bind_host");
+            }
+            script += "  local: *;\n};\n";
+            const auto k_Exports = m_Staging.m_Path / "exports.map";
+            if (auto wr = TryWriteWholeFile(k_Exports, script); !wr)
+            {
+                return k_Fail("E9000", wr.error());
+            }
+            linkExtra.push_back("-soname=" + m_FileRequest.m_Output.filename().string());
+            linkExtra.push_back("--version-script=" + k_Exports.string());
+        }
+    }
+    return true;
+}
+auto NativeCommandPlan::AddTuning(size_t linkThreads, std::vector<std::string>& linkExtra) const
+    -> std::expected<size_t, std::string>
+{
+    size_t linkerCpuBudget = 0;
+    if (m_FileRequest.m_LibraryKind != "static")
+    {
+        auto finalLinkThreads = linkThreads;
 #ifdef _WIN32
-    // lld-link records all expanded options in the PDB. A variable /threads or
-    // /opt:lldltojobs changes its GUID and the executable even with /Brepro.
-    // LLVM honors the linker's affinity on single-group hosts. Otherwise only
-    // a constant 1 fits every -j budget, including -j 1.
-    if (windows_os &&
-        file_request.debug_level != LoweringOptions::Debug::None) {
-      if (SingleProcessorGroup()) {
-        linker_cpu_budget = link_threads;
-        final_link_threads = 0;
-      } else {
-        final_link_threads = 1;
-      }
-    }
+        // lld-link records all expanded options in the PDB. A variable /threads or
+        // /opt:lldltojobs changes its GUID and the executable even with /Brepro.
+        // LLVM honors the linker's affinity on single-group hosts. Otherwise only
+        // a constant 1 fits every -j budget, including -j 1.
+        if (m_WindowsOs && m_FileRequest.m_DebugLevel != LoweringOptions::Debug::None)
+        {
+            if (SingleProcessorGroup())
+            {
+                linkerCpuBudget = linkThreads;
+                finalLinkThreads = 0;
+            }
+            else
+            {
+                finalLinkThreads = 1;
+            }
+        }
 #endif
-    const auto tuned = ReleaseLinkArguments(file_request.opt_level);
-    link_extra.insert(link_extra.end(), tuned.begin(), tuned.end());
-    const auto gc_args = DeadStripLinkArguments(
-        file_plan.selected->os,
-        file_request.debug_level != LoweringOptions::Debug::None);
-    link_extra.insert(link_extra.end(), gc_args.begin(), gc_args.end());
-    const auto thread_args =
-        LinkerThreadArguments(file_plan.selected->os, final_link_threads);
-    link_extra.insert(link_extra.end(), thread_args.begin(), thread_args.end());
-    if (file_plan.thin_lto) {
-      const auto thinlto_cache = cache / "thinlto-cache";
-      std::error_code dir_ec;
-      fs::create_directories(thinlto_cache, dir_ec);
-      if (dir_ec) {
-        return std::unexpected("cannot create ThinLTO cache directory " +
-                               thinlto_cache.string() + ": " +
-                               dir_ec.message());
-      }
-      const auto lto_args =
-          ThinLtoLinkArguments(file_plan.selected->os, thinlto_cache,
-                               file_request.opt_level, final_link_threads);
-      link_extra.insert(link_extra.end(), lto_args.begin(), lto_args.end());
+        const auto k_Tuned = ReleaseLinkArguments(m_FileRequest.m_OptLevel);
+        linkExtra.insert(linkExtra.end(), k_Tuned.begin(), k_Tuned.end());
+        const auto k_GcArgs = DeadStripLinkArguments(m_FilePlan.m_Selected->os,
+                                                     m_FileRequest.m_DebugLevel != LoweringOptions::Debug::None);
+        linkExtra.insert(linkExtra.end(), k_GcArgs.begin(), k_GcArgs.end());
+        const auto k_ThreadArgs = LinkerThreadArguments(m_FilePlan.m_Selected->os, finalLinkThreads);
+        linkExtra.insert(linkExtra.end(), k_ThreadArgs.begin(), k_ThreadArgs.end());
+        if (m_FilePlan.m_ThinLto)
+        {
+            const auto k_ThinltoCache = m_Cache / "thinlto-cache";
+            std::error_code dirEc;
+            Fs::create_directories(k_ThinltoCache, dirEc);
+            if (dirEc)
+            {
+                return std::unexpected("cannot create ThinLTO cache directory " + k_ThinltoCache.string() + ": " +
+                                       dirEc.message());
+            }
+            const auto k_LtoArgs = ThinLtoLinkArguments(m_FilePlan.m_Selected->os, k_ThinltoCache,
+                                                        m_FileRequest.m_OptLevel, finalLinkThreads);
+            linkExtra.insert(linkExtra.end(), k_LtoArgs.begin(), k_LtoArgs.end());
+        }
     }
-  }
 
-  return linker_cpu_budget;
+    return linkerCpuBudget;
 }
-std::expected<NativeCommand, std::string> NativeCommandPlan::Prepare(
-    Source& source, const SharedDependencies& shared,
-    const std::vector<std::string>& link_inputs, size_t link_threads) const {
-  std::vector<std::string> link_extra;
-  if (auto common = AddCommonOptions(link_extra); !common) {
-    return std::unexpected(common.error());
-  }
-  AddSharedDependencies(shared, link_extra);
-  if (!AddExports(source, link_extra)) {
-    return std::unexpected(std::string{});
-  }
-  auto linker_cpu_budget = AddTuning(link_threads, link_extra);
-  if (!linker_cpu_budget) {
-    return std::unexpected(linker_cpu_budget.error());
-  }
-  // Over ~300 objects the line can pass Windows' 32767-character limit:
-  // LinkCommand
-  // then moves it to a response file in staging (link-checked, under the output
-  // lock). H1.1: a debug build on Windows links its CodeView into
-  // `<output>.pdb` (ELF keeps DWARF in the executable). H1.3 makes the PDB a
-  // recorded product (D76).
-  auto link_cmd =
-      file_request.library_kind == "static"
-          ? ArchiveCommand(link_inputs, staged_output.path,
-                           staging.path / "link.rsp")
-      : (file_request.library_kind == "shared" ||
-         file_request.library_kind == "reloadable")
-          ? SharedLinkCommand(link_inputs, staged_output.path,
-                              staging.path / "link.rsp", link_extra)
-          : LinkCommand(link_inputs, staged_output.path,
-                        staging.path / "link.rsp", link_extra);
-  if (!link_cmd) {
-    return std::unexpected(link_cmd.error());
-  }
-  auto link_args = std::move(*link_cmd);
-  // Test-only (vendor-cruxc-link ctest): AGNI_INTERNAL_LINK_LINE=<file> records
-  // the link arguments, one per line.
-  if (const auto line_env = TryEnvironmentValue("AGNI_INTERNAL_LINK_LINE");
-      line_env && *line_env) {
-    const auto& line_file = *line_env;
-    std::string line;
-    for (const auto& argument : link_args) {
-      line += argument + "\n";
+auto NativeCommandPlan::Prepare(Source& source, const SharedDependencies& shared,
+                                const std::vector<std::string>& linkInputs, size_t linkThreads) const
+    -> std::expected<NativeCommand, std::string>
+{
+    std::vector<std::string> linkExtra;
+    if (auto common = AddCommonOptions(linkExtra); !common)
+    {
+        return std::unexpected(common.error());
     }
-    if (auto wr = TryWriteWholeFile(*line_file, line); !wr) {
-      return std::unexpected(wr.error());
+    AddSharedDependencies(shared, linkExtra);
+    if (!AddExports(source, linkExtra))
+    {
+        return std::unexpected(std::string{});
     }
-  }
-  if (file_request.verbose && !file_request.json) {
-    const progress::Hold quiet;
-    std::cerr << '[' << k_ToolName << "] link:";
-    for (const auto& argument : link_args) {
-      std::cerr << ' ' << argument;
+    auto linkerCpuBudget = AddTuning(linkThreads, linkExtra);
+    if (!linkerCpuBudget)
+    {
+        return std::unexpected(linkerCpuBudget.error());
     }
-    std::cerr << '\n';
-  }
+    // Over ~300 objects the line can pass Windows' 32767-character limit:
+    // LinkCommand
+    // then moves it to a response file in staging (link-checked, under the output
+    // lock). H1.1: a debug build on Windows links its CodeView into
+    // `<output>.pdb` (ELF keeps DWARF in the executable). H1.3 makes the PDB a
+    // recorded product (D76).
+    auto linkCmd = m_FileRequest.m_LibraryKind == "static"
+                       ? ArchiveCommand(linkInputs, m_StagedOutput.m_Path, m_Staging.m_Path / "link.rsp")
+                   : (m_FileRequest.m_LibraryKind == "shared" || m_FileRequest.m_LibraryKind == "reloadable")
+                       ? SharedLinkCommand(linkInputs, m_StagedOutput.m_Path, m_Staging.m_Path / "link.rsp", linkExtra)
+                       : LinkCommand(linkInputs, m_StagedOutput.m_Path, m_Staging.m_Path / "link.rsp", linkExtra);
+    if (!linkCmd)
+    {
+        return std::unexpected(linkCmd.error());
+    }
+    auto linkArgs = std::move(*linkCmd);
+    // Test-only (vendor-cruxc-link ctest): AGNI_INTERNAL_LINK_LINE=<file> records
+    // the link arguments, one per line.
+    if (const auto k_LineEnv = TryEnvironmentValue("AGNI_INTERNAL_LINK_LINE"); k_LineEnv && *k_LineEnv)
+    {
+        const auto& lineFile = *k_LineEnv;
+        std::string line;
+        for (const auto& argument : linkArgs)
+        {
+            line += argument + "\n";
+        }
+        if (auto wr = TryWriteWholeFile(*lineFile, line); !wr)
+        {
+            return std::unexpected(wr.error());
+        }
+    }
+    if (m_FileRequest.m_Verbose && !m_FileRequest.m_Json)
+    {
+        const progress::Hold k_Quiet;
+        std::cerr << '[' << k_ToolName << "] link:";
+        for (const auto& argument : linkArgs)
+        {
+            std::cerr << ' ' << argument;
+        }
+        std::cerr << '\n';
+    }
 
-  return NativeCommand{std::move(link_args), *linker_cpu_budget};
+    return NativeCommand{std::move(linkArgs), *linkerCpuBudget};
 }
-bool NativeCommand::Execute(Source& source, Timings& timings) const {
-  int status = 0;
-  bool launch_failed = false;
-  {
-    // The linker writes to this stderr: no progress line over its messages.
-    std::optional<progress::Hold> quiet;
-    if (progress::draws_on_stderr()) {
-      quiet.emplace();
+auto NativeCommand::Execute(Source& source, Timings& timings) const -> bool
+{
+    int status = 0;
+    bool launchFailed = false;
+    {
+        // The linker writes to this stderr: no progress line over its messages.
+        std::optional<progress::Hold> quiet;
+        if (progress::draws_on_stderr())
+        {
+            quiet.emplace();
+        }
+        status = timings.measure(
+            "link",
+            [&]
+            {
+                if (daemon_is_server_process() || m_CpuBudget != 0)
+                {
+                    auto cap = TryCaptureLinker(m_Arguments, m_CpuBudget);
+                    if (!cap)
+                    {
+                        RecordFailure(source, Diagnostic{"E9000", cap.error(), {0, 0}, source.Locate({0, 0})});
+                        launchFailed = true;
+                        return 1;
+                    }
+                    const auto& res = *cap;
+                    if (!res.m_Out.empty())
+                    {
+                        std::cout << res.m_Out;
+                    }
+                    if (!res.m_Err.empty())
+                    {
+                        std::cerr << res.m_Err;
+                    }
+                    return res.m_ExitCode;
+                }
+                const auto k_RunRes = TryRunProcess(m_Arguments, 0, true);
+                if (!k_RunRes)
+                {
+                    RecordFailure(source, Diagnostic{"E9000", k_RunRes.error(), {0, 0}, source.Locate({0, 0})});
+                    launchFailed = true;
+                    return 1;
+                }
+                return *k_RunRes;
+            });
     }
-    status = timings.measure("link", [&] {
-      if (daemon_is_server_process() || cpu_budget != 0) {
-        auto cap = TryCaptureLinker(arguments, cpu_budget);
-        if (!cap) {
-          RecordFailure(source,
-                        Diagnostic{"E9000", cap.error(), {0, 0},
-                                   source.Locate({0, 0})});
-          launch_failed = true;
-          return 1;
-        }
-        auto& res = *cap;
-        if (!res.m_Out.empty()) {
-          std::cout << res.m_Out;
-        }
-        if (!res.m_Err.empty()) {
-          std::cerr << res.m_Err;
-        }
-        return res.m_ExitCode;
-      }
-      const auto run_res = TryRunProcess(arguments, 0, true);
-      if (!run_res) {
-        RecordFailure(source,
-                      Diagnostic{"E9000", run_res.error(), {0, 0},
-                                 source.Locate({0, 0})});
-        launch_failed = true;
-        return 1;
-      }
-      return *run_res;
-    });
-  }
-  if (launch_failed) {
-    return false;
-  }
-  progress::advance();
-  if (status) {
-    RecordFailure(
-        source,
-        Diagnostic{
-            "E9002",
-            "native link failed; the link line (linker, libraries, C runtime "
-            "and SDK paths) was captured when the compiler was configured: "
-            "after a C SDK or toolchain update, reconfigure and rebuild the "
-            "compiler",
-            {0, 0}, source.Locate({0, 0})});
-    return false;
-  }
-  return true;
+    if (launchFailed)
+    {
+        return false;
+    }
+    progress::advance();
+    if (status)
+    {
+        RecordFailure(source, Diagnostic{"E9002",
+                                         "native link failed; the link line (linker, libraries, C runtime "
+                                         "and SDK paths) was captured when the compiler was configured: "
+                                         "after a C SDK or toolchain update, reconfigure and rebuild the "
+                                         "compiler",
+                                         {0, 0},
+                                         source.Locate({0, 0})});
+        return false;
+    }
+    return true;
 }
-}  // namespace Agni
+} // namespace Agni

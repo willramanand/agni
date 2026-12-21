@@ -8,99 +8,101 @@
 #include <utility>
 #include <vector>
 
-namespace Agni {
+namespace Agni
+{
 struct CompletionProbe;
 struct Program;
 struct Unit;
-}  // namespace Agni
+} // namespace Agni
 
-namespace Agni::lsp {
+namespace Agni::Lsp
+{
 
 struct Analysis;
 
 // LSP CompletionItemKind values used here.
-enum ItemKind : int {
-  kMethodItem = 2,
-  kFunctionItem = 3,
-  kFieldItem = 5,
-  kVariableItem = 6,
-  kInterfaceItem = 8,
-  kModuleItem = 9,
-  kEnumItem = 13,
-  kKeywordItem = 14,
-  kSnippetItem = 15,
-  kEnumMemberItem = 20,
-  kConstantItem = 21,
-  kStructItem = 22,
-  kTypeItem = 25,
+enum ItemKind : int
+{
+    MethodItem = 2,
+    FunctionItem = 3,
+    FieldItem = 5,
+    VariableItem = 6,
+    InterfaceItem = 8,
+    ModuleItem = 9,
+    EnumItem = 13,
+    KeywordItem = 14,
+    SnippetItem = 15,
+    EnumMemberItem = 20,
+    ConstantItem = 21,
+    StructItem = 22,
+    TypeItem = 25,
 };
 
 // Sort groups: locals, then items, then modules, then keywords and builtin
 // types. Auto-import items sort last.
-enum Group : char {
-  kLocals = '0',
-  kItems = '1',
-  kModules = '2',
-  kKeywords = '3',
-  kAutoImports = '4'
+enum class Group : char
+{
+    Locals = '0',
+    Items = '1',
+    Modules = '2',
+    Keywords = '3',
+    AutoImports = '4'
 };
 
-struct Candidate {
-  std::string label;
-  int kind = 0;
-  Group group = kItems;
-  std::string detail;
-  std::string documentation;
-  std::string snippet;  // non-empty: a call snippet (insertTextFormat 2)
-  std::string
-      import_line{};  // non-empty: auto-import, inserted at import_at (D254)
-  size_t import_at = 0;
-  std::string insert{};  // non-empty: plain insertText (module already
-                         // imported: `m::x`)
+struct Candidate
+{
+    std::string m_Label;
+    int m_Kind = 0;
+    Group m_Group = Group::Items;
+    std::string m_Detail;
+    std::string m_Documentation;
+    std::string m_Snippet;    // non-empty: a call snippet (insertTextFormat 2)
+    std::string m_ImportLine; // non-empty: auto-import, inserted at import_at (D254)
+    size_t m_ImportAt = 0;
+    std::string m_Insert; // non-empty: plain insertText (module already
+                          // imported: `m::x`)
 };
 
 // What the lexer sees at `end`: inside a comment / text literal, and the
 // brackets still open (comments and literals hide brackets).
-struct Lexical {
-  bool hidden = false;
-  std::vector<char> open;
+struct Lexical
+{
+    bool m_Hidden = false;
+    std::vector<char> m_Open;
 };
 
-constexpr std::string_view kSlotAlias = "__crux_probe_slot";
+constexpr std::string_view k_SlotAlias = "__crux_probe_slot";
 
-bool IdentifierChar(char c);
-size_t SkipBlankBack(const std::string& text, size_t at);
-size_t WordBack(const std::string& text, size_t at);
-std::pair<std::string_view, size_t> WordBefore(const std::string& text,
-                                               size_t end);
-std::string ShortDetail(std::string detail);
-bool StartsWithFolded(const std::string& label, const std::string& prefix);
+auto IdentifierChar(char c) -> bool;
+auto SkipBlankBack(const std::string& text, size_t at) -> size_t;
+auto WordBack(const std::string& text, size_t at) -> size_t;
+auto WordBefore(const std::string& text, size_t end) -> std::pair<std::string_view, size_t>;
+auto ShortDetail(std::string detail) -> std::string;
+auto StartsWithFolded(const std::string& label, const std::string& prefix) -> bool;
 
-Lexical Scan(const std::string& text, size_t end);
-bool ModuleNameSlot(const std::string& text, size_t start);
-std::vector<std::string> ProbeTexts(const std::string& text, size_t start,
-                                    size_t end, const Lexical& lexical);
-std::optional<std::string> TypeSlot(const std::string& text, size_t start);
-std::optional<std::pair<std::string, size_t>> SlotProbeText(
-    const std::string& text, size_t start, const std::string& qualifier);
+auto Scan(const std::string& text, size_t end) -> Lexical;
+auto ModuleNameSlot(const std::string& text, size_t start) -> bool;
+auto ProbeTexts(const std::string& text, size_t start, size_t end, const Lexical& lexical) -> std::vector<std::string>;
+auto TypeSlot(const std::string& text, size_t start) -> std::optional<std::string>;
+auto SlotProbeText(const std::string& text, size_t start, const std::string& qualifier)
+    -> std::optional<std::pair<std::string, size_t>>;
 
-enum class ConformanceSlot { kNone, kInterface, kMethod };
-ConformanceSlot FindConformanceSlot(const std::string& text, size_t start,
-                                    std::string* owner);
-std::vector<Candidate> ConformanceCandidates(const Analysis& analysis,
-                                             ConformanceSlot slot,
-                                             const std::string& owner);
+enum class ConformanceSlot
+{
+    None,
+    Interface,
+    Method
+};
+auto FindConformanceSlot(const std::string& text, size_t start, std::string* owner) -> ConformanceSlot;
+auto ConformanceCandidates(const Analysis& analysis, ConformanceSlot slot, const std::string& owner)
+    -> std::vector<Candidate>;
 
-std::optional<std::pair<std::string, uint8_t>> AnnotationSlot(
-    const std::string& text, size_t start, size_t end, const Lexical& lexical);
-std::vector<Candidate> AnnotationCandidates(const Program& program,
-                                            const Unit& root,
-                                            const std::string& qualifier,
-                                            uint8_t mask);
+auto AnnotationSlot(const std::string& text, size_t start, size_t end, const Lexical& lexical)
+    -> std::optional<std::pair<std::string, uint8_t>>;
+auto AnnotationCandidates(const Program& program, const Unit& root, const std::string& qualifier, uint8_t mask)
+    -> std::vector<Candidate>;
 
-std::vector<Candidate> CollectCandidates(const Program& program,
-                                         const CompletionProbe& probe,
-                                         bool snippet_support,
-                                         bool call_snippets, bool top_level);
+auto CollectCandidates(const Program& program, const CompletionProbe& probe, bool snippetSupport, bool callSnippets,
+                       bool topLevel) -> std::vector<Candidate>;
 
-}  // namespace Agni::lsp
+} // namespace Agni::Lsp

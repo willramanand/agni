@@ -5,30 +5,33 @@
 #include "partition/CodegenUnits.hpp"
 #include "platform/Environment.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-O2Cgus GetO2Cgus() {
-  // D-P2.30: per-module CGUs by default; read once (a build partitions twice:
-  // emit + build).
-  static const O2Cgus kValue = [] {
-    const auto raw_env = TryEnvironmentValue("AGNI_INTERNAL_O2_CGUS");
-    return raw_env && *raw_env && **raw_env == "whole" ? O2Cgus::kWhole
-                                                       : O2Cgus::kModule;
-  }();
-  return kValue;
+auto GetO2Cgus() -> O2Cgus
+{
+    // D-P2.30: per-module CGUs by default; read once (a build partitions twice:
+    // emit + build).
+    static const O2Cgus k_Value = []
+    {
+        const auto k_RawEnv = TryEnvironmentValue("AGNI_INTERNAL_O2_CGUS");
+        return k_RawEnv && *k_RawEnv && **k_RawEnv == "whole" ? O2Cgus::Whole : O2Cgus::Module;
+    }();
+    return k_Value;
 }
-const char* O2CgusName(O2Cgus strategy) {
-  return strategy == O2Cgus::kWhole ? "whole" : "module";
+auto O2CgusName(O2Cgus strategy) -> const char*
+{
+    return strategy == O2Cgus::Whole ? "whole" : "module";
 }
-InstancePlacement GetInstancePlacement() {
-  // Read once (a build partitions more than once: emit + build).
-  static const InstancePlacement kValue = [] {
-    const auto raw_env = TryEnvironmentValue("AGNI_INTERNAL_INSTANCES");
-    return raw_env && *raw_env && **raw_env == "copies"
-               ? InstancePlacement::Copies
-               : InstancePlacement::Owned;
-  }();
-  return kValue;
+auto GetInstancePlacement() -> InstancePlacement
+{
+    // Read once (a build partitions more than once: emit + build).
+    static const InstancePlacement k_Value = []
+    {
+        const auto k_RawEnv = TryEnvironmentValue("AGNI_INTERNAL_INSTANCES");
+        return k_RawEnv && *k_RawEnv && **k_RawEnv == "copies" ? InstancePlacement::Copies : InstancePlacement::Owned;
+    }();
+    return k_Value;
 }
 
-}  // namespace Agni
+} // namespace Agni

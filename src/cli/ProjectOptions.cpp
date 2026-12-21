@@ -24,764 +24,1041 @@
 #include "support/count/ParseCount.hpp"
 #include "target.hpp"
 
-namespace Agni::cli {
-namespace {
-bool ValidTestTag(std::string_view tag) {
-  if (tag.empty() || tag.size() > 64) {
-    return false;
-  }
-  return std::all_of(tag.begin(), tag.end(), [](unsigned char ch) {
-    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
-           (ch >= '0' && ch <= '9') || ch == '_' || ch == '.' || ch == '-';
-  });
-}
-}  // namespace
-
-std::expected<ProjectOptions, Project::Error> ProjectOptions::Parse(
-    const ProjectRequest& invocation, ProjectReportOptions& report) {
-  ProjectOptions opts;
-  std::error_code ec;
-  const auto cwd = std::filesystem::current_path(ec);
-  if (ec) {
-    return std::unexpected(
-        Project::Error("PKG0002", "cannot determine current directory: " +
-                                      ec.message()));
-  }
-  opts.manifest = cwd;
-  const auto argc = static_cast<int>(invocation.arguments.size());
-  const auto* argv = invocation.arguments.data();
-  const bool is_lint_command = report.command == "lint";
-  const bool check_or_lint = report.command == "check" || is_lint_command;
-  opts.check.lint_check = is_lint_command;
-  opts.build.target = host_target().name;
-  // Verification must also bypass the in-process no-op to detect stale hits.
-  const auto verify_environment =
-      TryAgniEnv("VERIFY_INCREMENTAL").value_or(std::nullopt).value_or("");
-  opts.build.verify_incremental =
-      !verify_environment.empty() && verify_environment != "0";
-  const auto fail = [](const std::string& msg)
-      -> std::unexpected<Project::Error> {
-    return std::unexpected(Project::Error("PKG0001", msg));
-  };
-  for (int i = 2; i < argc; ++i) {
-    const std::string arg = argv[i];
-    if (arg == "--") {
-      // Preserve each remaining argument verbatim for the program or libFuzzer.
-      opts.passthrough = true;
-      opts.program_arguments.assign(argv + i + 1, argv + argc);
-      break;
+namespace Agni::Cli
+{
+namespace
+{
+auto ValidTestTag(std::string_view tag) -> bool
+{
+    if (tag.empty() || tag.size() > 64)
+    {
+        return false;
     }
-    auto value = [&]() -> std::expected<std::string, Project::Error> {
-      if (i + 1 == argc) {
-        report.suggest_usage = true;
-        return fail("missing value after " + arg);
-      }
-      return std::string(argv[++i]);
+    return std::all_of(tag.begin(), tag.end(),
+                       [](unsigned char ch)
+                       {
+                           return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
+                                  ch == '_' || ch == '.' || ch == '-';
+                       });
+}
+} // namespace
+
+auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOptions& report)
+    -> std::expected<ProjectOptions, Project::Error>
+{
+    ProjectOptions opts;
+    std::error_code ec;
+    const auto k_Cwd = std::filesystem::current_path(ec);
+    if (ec)
+    {
+        return std::unexpected(Project::Error("PKG0002", "cannot determine current directory: " + ec.message()));
+    }
+    opts.m_Manifest = k_Cwd;
+    const auto k_Argc = static_cast<int>(invocation.m_Arguments.size());
+    const auto* argv = invocation.m_Arguments.data();
+    const bool k_IsLintCommand = report.m_Command == "lint";
+    const bool k_CheckOrLint = report.m_Command == "check" || k_IsLintCommand;
+    opts.m_Check.m_LintCheck = k_IsLintCommand;
+    opts.m_Build.m_Target = host_target().name;
+    // Verification must also bypass the in-process no-op to detect stale hits.
+    const auto k_VerifyEnvironment = TryAgniEnv("VERIFY_INCREMENTAL").value_or(std::nullopt).value_or("");
+    opts.m_Build.m_VerifyIncremental = !k_VerifyEnvironment.empty() && k_VerifyEnvironment != "0";
+    const auto k_Fail = [](const std::string& msg) -> std::unexpected<Project::Error>
+    {
+        return std::unexpected(Project::Error("PKG0001", msg));
     };
-    if (arg == "--format") {
-      const auto format = value();
-      if (!format) {
-        return std::unexpected(format.error());
-      }
-      if (*format != "json" && *format != "human") {
-        return fail("supported formats are human and json");
-      }
-      report.json = *format == "json";
-    } else if (arg == "--diagnostics-version") {
-      const auto raw = value();
-      if (!raw) {
-        return std::unexpected(raw.error());
-      }
-      const auto requested = Agni::ParseDiagnosticVersion(*raw);
-      if (!requested || opts.diagnostics) {
-        return fail("specify --diagnostics-version once with 1.1 or 1.2");
-      }
-      opts.diagnostics = requested;
-    } else if (arg == "--json") {
-      report.json = true;
-    } else if (arg == "--dev") {
-      opts.bench.dev = true;
-    } else if (arg == "--save") {
-      const auto val = value();
-      if (!val) {
-        return std::unexpected(val.error());
-      }
-      opts.bench.save = *val;
-    } else if (arg == "--ab") {
-      const auto val = value();
-      if (!val) {
-        return std::unexpected(val.error());
-      }
-      opts.bench.ab = *val;
-    } else if (arg == "--max-ratio") {
-      const auto s_val = value();
-      if (!s_val) {
-        return std::unexpected(s_val.error());
-      }
-      errno = 0;
-      char* end = nullptr;
-      const double r = std::strtod(s_val->c_str(), &end);
-      if (s_val->empty() || errno == ERANGE ||
-          end != s_val->c_str() + s_val->size() || !(r > 0.0)) {
-        return fail("--max-ratio takes a positive number");
-      }
-      opts.bench.max_ratio = r;
-    } else if (arg == "--manifest-path") {
-      const auto val = value();
-      if (!val) {
-        return std::unexpected(val.error());
-      }
-      opts.manifest = *val;
-    } else if (arg == "--locked") {
-      report.locked = true;
-    } else if (arg == "--offline") {
-      report.offline = true;
-    } else if (arg == "--release") {
-      opts.build.release = true;
-    } else if (arg == "--profile") {
-      // H5.3a: dev, release or a root [profile.<name>] (resolved once the graph
-      // loads).
-      const auto val = value();
-      if (!val) {
-        return std::unexpected(val.error());
-      }
-      opts.build.profile = *val;
-      if (!Agni::valid_build_name(opts.build.profile)) {
-        return fail("--profile takes a profile name");
-      }
-      if (opts.build.profile == "release") {
-        opts.build.release = true;
-      }
-    } else if (arg == "--features") {
-      // H5.3a: comma-separated root package features (validated against
-      // [features]).
-      const auto list = value();
-      if (!list) {
-        return std::unexpected(list.error());
-      }
-      for (std::size_t at = 0; at <= list->size();) {
-        const auto comma = std::min(list->find(',', at), list->size());
-        opts.build.requested_features.push_back(list->substr(at, comma - at));
-        if (!Agni::valid_build_name(opts.build.requested_features.back()) ||
-            opts.build.requested_features.size() > Agni::max_build_features) {
-          return fail("--features takes comma-separated feature names");
+    for (int i = 2; i < k_Argc; ++i)
+    {
+        const std::string k_Arg = argv[i];
+        if (k_Arg == "--")
+        {
+            // Preserve each remaining argument verbatim for the program or libFuzzer.
+            opts.m_Passthrough = true;
+            opts.m_ProgramArguments.assign(argv + i + 1, argv + k_Argc);
+            break;
         }
-        at = comma + 1;
-      }
-    } else if (arg == "--no-default-features") {
-      opts.build.no_default_features = true;
-    } else if (arg == "--all-features") {
-      opts.build.all_features = true;
-    } else if (arg == "--debug" || arg.starts_with("--debug=")) {
-      // H1.3a: `--debug` = full; the flag wins over the manifest profile.
-      opts.build.debug = arg == "--debug" ? "full" : arg.substr(8);
-      if (opts.build.debug != "none" && opts.build.debug != "lines" &&
-          opts.build.debug != "full") {
-        return fail("--debug takes none, lines or full");
-      }
-    } else if (arg.starts_with("--opt-level=")) {
-      opts.build.opt_level = arg.substr(12);
-      if (opts.build.opt_level != "0" && opts.build.opt_level != "1" &&
-          opts.build.opt_level != "2" && opts.build.opt_level != "3") {
-        return fail("--opt-level takes 0, 1, 2 or 3");
-      }
-    } else if (arg.starts_with("--lto=")) {
-      opts.build.lto = arg.substr(6);
-      if (opts.build.lto != "off" && opts.build.lto != "full" &&
-          opts.build.lto != "thin") {
-        return fail("--lto takes off, full or thin");
-      }
-    } else if (arg.starts_with("--backend=")) {
-      opts.build.backend = arg.substr(10);
-      if (opts.build.backend != "auto" && opts.build.backend != "fast" &&
-          opts.build.backend != "llvm") {
-        return fail("--backend takes auto, fast or llvm");
-      }
-    } else if (arg.starts_with("--sanitize=")) {
-      // H1.5 slice 5c (D515): a compiler sanitizer set name or `none` (off);
-      // wins over the manifest profile. The compiler validates the selected
-      // sets (E0816); value never echoed.
-      const auto set = Agni::sanitizer_set(std::string_view(arg).substr(11));
-      if (!set && arg.substr(11) != "none") {
-        return fail("--sanitize takes " + Agni::sanitizer_choices(true, false));
-      }
-      opts.build.sanitize = set ? *set : std::string("none");
-    } else if (arg == "--vendor" && report.command == "bind-c" && i == 2) {
-      opts.vendor = true;
-    } else if (arg.starts_with("--deny-panic-from=")) {
-      for (std::size_t at = 18; at <= arg.size();) {
-        const auto comma = std::min(arg.find(',', at), arg.size());
-        auto symbol = arg.substr(at, comma - at);
-        at = comma + 1;
-        if (!Project::ValidCSymbol(symbol) ||
-            opts.build.deny_panic_from.size() >= Project::k_MaxPanicEntries) {
-          return fail("--deny-panic-from takes at most " +
-                      std::to_string(Project::k_MaxPanicEntries) +
-                      " comma-separated `export C fn` symbols");
+        const auto k_Value = [&]() -> std::expected<std::string, Project::Error>
+        {
+            if (i + 1 == k_Argc)
+            {
+                report.m_SuggestUsage = true;
+                return k_Fail("missing value after " + k_Arg);
+            }
+            return std::string(argv[++i]);
+        };
+        if (k_Arg == "--format")
+        {
+            const auto k_Format = k_Value();
+            if (!k_Format)
+            {
+                return std::unexpected(k_Format.error());
+            }
+            if (*k_Format != "json" && *k_Format != "human")
+            {
+                return k_Fail("supported formats are human and json");
+            }
+            report.m_Json = *k_Format == "json";
         }
-        if (std::find(opts.build.deny_panic_from.begin(),
-                      opts.build.deny_panic_from.end(),
-                      symbol) == opts.build.deny_panic_from.end()) {
-          opts.build.deny_panic_from.push_back(std::move(symbol));
+        else if (k_Arg == "--diagnostics-version")
+        {
+            const auto k_Raw = k_Value();
+            if (!k_Raw)
+            {
+                return std::unexpected(k_Raw.error());
+            }
+            const auto k_Requested = Agni::ParseDiagnosticVersion(*k_Raw);
+            if (!k_Requested || opts.m_Diagnostics)
+            {
+                return k_Fail("specify --diagnostics-version once with 1.1 or 1.2");
+            }
+            opts.m_Diagnostics = k_Requested;
         }
-      }
-    } else if (arg.starts_with("--panic-allowlist=")) {
-      if (arg.size() == 18) {
-        return fail("--panic-allowlist takes a file");
-      }
-      const auto abs = std::filesystem::absolute(arg.substr(18), ec);
-      if (ec) {
-        return std::unexpected(
-            Project::Error("PKG0002", "cannot resolve --panic-allowlist path"));
-      }
-      opts.build.panic_allowlist = abs;
-    } else if (arg == "--lib") {
-      opts.library = true;
-    } else if (arg == "--target") {
-      const auto val = value();
-      if (!val) {
-        return std::unexpected(val.error());
-      }
-      opts.build.target = *val;
-    } else if (arg == "--error-limit") {
-      const auto val = value();
-      if (!val) {
-        return std::unexpected(val.error());
-      }
-      opts.build.error_limit = *val;
-      if (!Agni::ParseCount(opts.build.error_limit)) {
-        return fail("--error-limit takes a decimal count (0 = unlimited)");
-      }
-    } else if (arg == "--no-incremental") {
-      opts.build.no_incremental = true;
-    } else if (arg == "--explain-cache") {
-      opts.build.explain_cache = true;
-    } else if (arg == "--fail-fast") {
-      opts.test.fail_fast = true;
-    } else if (arg == "--separate-test-bins") {
-      opts.test.separate_bins = true;
-    } else if (arg == "--daemon") {
-      opts.build.daemon_flag = true;
-    } else if (arg == "--no-daemon") {
-      opts.build.daemon_flag = false;
-    } else if (arg == "--dev-shared-deps") {
-      opts.build.dev_shared_deps_flag = true;
-    } else if (arg == "--no-dev-shared-deps") {
-      opts.build.dev_shared_deps_flag = false;
-    } else if (arg == "--verify-incremental") {
-      opts.build.verify_incremental = true;
-    } else if (arg == "--borrow-work-scale") {
-      const auto val = value();
-      if (!val) {
-        return std::unexpected(val.error());
-      }
-      opts.build.borrow_scale = *val;
-      if (!Agni::ParseCount(opts.build.borrow_scale)) {
-        return fail(
-            "--borrow-work-scale takes a decimal multiplier (0 = unlimited)");
-      }
-    } else if (arg == "-j") {
-      const auto val = value();
-      if (!val) {
-        return std::unexpected(val.error());
-      }
-      opts.build.jobs = *val;
-      const auto count = Agni::ParseCount(opts.build.jobs);
-      if (!count || *count == 0) {
-        return fail("-j takes a positive decimal thread count");
-      }
-    } else if (arg == "--test-jobs" || arg.starts_with("--test-jobs=")) {
-      if (arg == "--test-jobs") {
-        const auto val = value();
-        if (!val) {
-          return std::unexpected(val.error());
+        else if (k_Arg == "--json")
+        {
+            report.m_Json = true;
         }
-        opts.test.jobs = *val;
-      } else {
-        opts.test.jobs = arg.substr(12);
-      }
-      const auto count = Agni::ParseCount(opts.test.jobs);
-      if (!count || *count == 0) {
-        return fail("--test-jobs takes a positive decimal thread count");
-      }
-    } else if (arg == "--exclude" || arg.starts_with("--exclude=")) {
-      std::string excluded;
-      if (arg == "--exclude") {
-        const auto val = value();
-        if (!val) {
-          return std::unexpected(val.error());
+        else if (k_Arg == "--dev")
+        {
+            opts.m_Bench.m_Dev = true;
         }
-        excluded = *val;
-      } else {
-        excluded = arg.substr(10);
-      }
-      if (excluded.empty()) {
-        return fail("--exclude takes a non-empty filter");
-      }
-      opts.test.excludes.push_back(excluded);
-    } else if (arg == "--tag" || arg.starts_with("--tag=") ||
-               arg == "--exclude-tag" || arg.starts_with("--exclude-tag=")) {
-      const bool excluding =
-          arg == "--exclude-tag" || arg.starts_with("--exclude-tag=");
-      const auto eq = arg.find('=');
-      std::string raw;
-      if (eq == std::string::npos) {
-        const auto val = value();
-        if (!val) {
-          return std::unexpected(val.error());
+        else if (k_Arg == "--save")
+        {
+            const auto k_Val = k_Value();
+            if (!k_Val)
+            {
+                return std::unexpected(k_Val.error());
+            }
+            opts.m_Bench.m_Save = *k_Val;
         }
-        raw = *val;
-      } else {
-        raw = arg.substr(eq + 1);
-      }
-      if (!excluding && report.command == "add") {
-        opts.git.tag = raw;
-        opts.git.has_tag = true;
-        continue;
-      }
-      if (raw.empty()) {
-        return fail(std::string(excluding ? "--exclude-tag" : "--tag") +
-                    " takes comma-separated tag names");
-      }
-      auto& dest = excluding ? opts.test.exclude_tags : opts.test.include_tags;
-      for (std::size_t at = 0; at <= raw.size();) {
-        const auto comma = std::min(raw.find(',', at), raw.size());
-        const auto tag = raw.substr(at, comma - at);
-        if (!ValidTestTag(tag)) {
-          return fail(std::string(excluding ? "--exclude-tag" : "--tag") +
-                      " takes comma-separated tags (1-64 ASCII a-z, "
-                      "A-Z, 0-9, _, ., -)");
+        else if (k_Arg == "--ab")
+        {
+            const auto k_Val = k_Value();
+            if (!k_Val)
+            {
+                return std::unexpected(k_Val.error());
+            }
+            opts.m_Bench.m_Ab = *k_Val;
         }
-        dest.push_back(tag);
-        at = comma + 1;
-      }
-    } else if (arg == "-o") {
-      const auto val = value();
-      if (!val) {
-        return std::unexpected(val.error());
-      }
-      opts.build.output = *val;
-    } else if (arg == "--cache-dir") {
-      const auto val = value();
-      if (!val) {
-        return std::unexpected(val.error());
-      }
-      opts.build.cache_dir = *val;
-      if (opts.build.cache_dir.empty()) {
-        return fail("--cache-dir takes a directory");
-      }
-    } else if (arg == "--build-dir" || arg.starts_with("--build-dir=")) {
-      if (arg == "--build-dir") {
-        const auto val = value();
-        if (!val) {
-          return std::unexpected(val.error());
+        else if (k_Arg == "--max-ratio")
+        {
+            const auto k_SVal = k_Value();
+            if (!k_SVal)
+            {
+                return std::unexpected(k_SVal.error());
+            }
+            errno = 0;
+            char* end = nullptr;
+            const double k_R = std::strtod(k_SVal->c_str(), &end);
+            if (k_SVal->empty() || errno == ERANGE || end != k_SVal->c_str() + k_SVal->size() || !(k_R > 0.0))
+            {
+                return k_Fail("--max-ratio takes a positive number");
+            }
+            opts.m_Bench.m_MaxRatio = k_R;
         }
-        opts.build.build_dir = *val;
-      } else {
-        opts.build.build_dir = arg.substr(12);
-      }
-      if (opts.build.build_dir.empty()) {
-        return fail("--build-dir takes a directory");
-      }
-    } else if (arg == "--copy-to" || arg.starts_with("--copy-to=")) {
-      if (arg == "--copy-to") {
-        const auto val = value();
-        if (!val) {
-          return std::unexpected(val.error());
+        else if (k_Arg == "--manifest-path")
+        {
+            const auto k_Val = k_Value();
+            if (!k_Val)
+            {
+                return std::unexpected(k_Val.error());
+            }
+            opts.m_Manifest = *k_Val;
         }
-        opts.build.copy_to = *val;
-      } else {
-        opts.build.copy_to = arg.substr(10);
-      }
-      if (opts.build.copy_to.empty()) {
-        return fail("--copy-to takes a directory");
-      }
-    } else if (arg == "--timings") {
-      const auto val = value();
-      if (!val) {
-        return std::unexpected(val.error());
-      }
-      opts.build.timings = *val;
-    } else if (arg == "--path") {
-      const auto val = value();
-      if (!val) {
-        return std::unexpected(val.error());
-      }
-      opts.path = *val;
-    } else if (arg == "--git" || arg.starts_with("--git=")) {
-      if (arg == "--git") {
-        const auto val = value();
-        if (!val) {
-          return std::unexpected(val.error());
+        else if (k_Arg == "--locked")
+        {
+            report.m_Locked = true;
         }
-        opts.git.url = *val;
-      } else {
-        opts.git.url = arg.substr(6);
-      }
-      opts.git.has_url = true;
-    } else if (arg == "--rev" || arg.starts_with("--rev=")) {
-      if (arg == "--rev") {
-        const auto val = value();
-        if (!val) {
-          return std::unexpected(val.error());
+        else if (k_Arg == "--offline")
+        {
+            report.m_Offline = true;
         }
-        opts.git.rev = *val;
-      } else {
-        opts.git.rev = arg.substr(6);
-      }
-      opts.git.has_rev = true;
-    } else if (arg == "--branch" || arg.starts_with("--branch=")) {
-      if (arg == "--branch") {
-        const auto val = value();
-        if (!val) {
-          return std::unexpected(val.error());
+        else if (k_Arg == "--release")
+        {
+            opts.m_Build.m_Release = true;
         }
-        opts.git.branch = *val;
-      } else {
-        opts.git.branch = arg.substr(9);
-      }
-      opts.git.has_branch = true;
-    } else if (arg == "--version" || arg.starts_with("--version=")) {
-      if (arg == "--version") {
-        const auto val = value();
-        if (!val) {
-          return std::unexpected(val.error());
+        else if (k_Arg == "--profile")
+        {
+            // H5.3a: dev, release or a root [profile.<name>] (resolved once the graph
+            // loads).
+            const auto k_Val = k_Value();
+            if (!k_Val)
+            {
+                return std::unexpected(k_Val.error());
+            }
+            opts.m_Build.m_Profile = *k_Val;
+            if (!Agni::valid_build_name(opts.m_Build.m_Profile))
+            {
+                return k_Fail("--profile takes a profile name");
+            }
+            if (opts.m_Build.m_Profile == "release")
+            {
+                opts.m_Build.m_Release = true;
+            }
         }
-        opts.git.version = *val;
-      } else {
-        opts.git.version = arg.substr(10);
-      }
-      opts.git.has_version = true;
-    } else if (arg == "--subdir" || arg.starts_with("--subdir=")) {
-      if (arg == "--subdir") {
-        const auto val = value();
-        if (!val) {
-          return std::unexpected(val.error());
+        else if (k_Arg == "--features")
+        {
+            // H5.3a: comma-separated root package features (validated against
+            // [features]).
+            const auto k_List = k_Value();
+            if (!k_List)
+            {
+                return std::unexpected(k_List.error());
+            }
+            for (std::size_t at = 0; at <= k_List->size();)
+            {
+                const auto k_Comma = std::min(k_List->find(',', at), k_List->size());
+                opts.m_Build.m_RequestedFeatures.push_back(k_List->substr(at, k_Comma - at));
+                if (!Agni::valid_build_name(opts.m_Build.m_RequestedFeatures.back()) ||
+                    opts.m_Build.m_RequestedFeatures.size() > Agni::max_build_features)
+                {
+                    return k_Fail("--features takes comma-separated feature names");
+                }
+                at = k_Comma + 1;
+            }
         }
-        opts.git.subdir = *val;
-      } else {
-        opts.git.subdir = arg.substr(9);
-      }
-      opts.git.has_subdir = true;
-    } else if (arg == "--package" || arg.starts_with("--package=")) {
-      if (arg == "--package") {
-        const auto val = value();
-        if (!val) {
-          return std::unexpected(val.error());
+        else if (k_Arg == "--no-default-features")
+        {
+            opts.m_Build.m_NoDefaultFeatures = true;
         }
-        opts.git.package = *val;
-      } else {
-        opts.git.package = arg.substr(10);
-      }
-      opts.git.has_package = true;
-    } else if (arg == "--out") {
-      const auto val = value();
-      if (!val) {
-        return std::unexpected(val.error());
-      }
-      opts.doc_out = *val;
-    } else if (arg == "--open") {
-      opts.open_site = true;
-    } else if (arg == "--policy" && is_lint_command) {
-      opts.check.inspect_policy = true;
-    } else if (arg == "--lint") {
-      opts.check.lint_check = true;
-    } else if (arg == "--deny-warnings") {
-      opts.check.deny_warnings = true;
-    } else if (arg == "--doc-check") {
-      opts.check.doc_check = true;
-    } else if (arg == "--check-conventions") {
-      opts.check.check_conventions = true;
-    } else if (arg == "--test") {
-      opts.check.check_tests = true;
-    } else if (arg == "--dry-run") {
-      opts.dry_run = true;
-    } else if (arg == "--allow-dirty") {
-      opts.registry.allow_dirty = true;
-    } else if (arg == "--registry" || arg.starts_with("--registry=")) {
-      if (arg == "--registry") {
-        const auto val = value();
-        if (!val) {
-          return std::unexpected(val.error());
+        else if (k_Arg == "--all-features")
+        {
+            opts.m_Build.m_AllFeatures = true;
         }
-        opts.registry.selector = *val;
-      } else {
-        opts.registry.selector = arg.substr(11);
-      }
-      if (opts.registry.selector.empty()) {
-        return fail("--registry takes a registry URL or name");
-      }
-    } else if (arg == "--device") {
-      opts.registry.has_login_device = true;
-    } else if (arg == "--token" || arg.starts_with("--token=")) {
-      opts.registry.has_login_token = true;
-      if (arg.starts_with("--token=")) {
-        opts.registry.login_token = arg.substr(8);
-      } else if (i + 1 < argc &&
-                 !std::string_view(argv[i + 1]).starts_with('-')) {
-        opts.registry.login_token = argv[++i];
-      }
-    } else if (arg == "--undo") {
-      opts.registry.yank_undo = true;
-    } else if (arg == "--reason" || arg.starts_with("--reason=")) {
-      if (arg == "--reason") {
-        const auto val = value();
-        if (!val) {
-          return std::unexpected(val.error());
+        else if (k_Arg == "--debug" || k_Arg.starts_with("--debug="))
+        {
+            // H1.3a: `--debug` = full; the flag wins over the manifest profile.
+            opts.m_Build.m_Debug = k_Arg == "--debug" ? "full" : k_Arg.substr(8);
+            if (opts.m_Build.m_Debug != "none" && opts.m_Build.m_Debug != "lines" && opts.m_Build.m_Debug != "full")
+            {
+                return k_Fail("--debug takes none, lines or full");
+            }
         }
-        opts.registry.yank_reason = *val;
-      } else {
-        opts.registry.yank_reason = arg.substr(9);
-      }
-    } else if (arg == "--add" || arg.starts_with("--add=")) {
-      if (arg == "--add") {
-        const auto val = value();
-        if (!val) {
-          return std::unexpected(val.error());
+        else if (k_Arg.starts_with("--opt-level="))
+        {
+            opts.m_Build.m_OptLevel = k_Arg.substr(12);
+            if (opts.m_Build.m_OptLevel != "0" && opts.m_Build.m_OptLevel != "1" && opts.m_Build.m_OptLevel != "2" &&
+                opts.m_Build.m_OptLevel != "3")
+            {
+                return k_Fail("--opt-level takes 0, 1, 2 or 3");
+            }
         }
-        opts.registry.owner_add_login = *val;
-      } else {
-        opts.registry.owner_add_login = arg.substr(6);
-      }
-    } else if (arg == "--remove" || arg.starts_with("--remove=")) {
-      if (arg == "--remove") {
-        const auto val = value();
-        if (!val) {
-          return std::unexpected(val.error());
+        else if (k_Arg.starts_with("--lto="))
+        {
+            opts.m_Build.m_Lto = k_Arg.substr(6);
+            if (opts.m_Build.m_Lto != "off" && opts.m_Build.m_Lto != "full" && opts.m_Build.m_Lto != "thin")
+            {
+                return k_Fail("--lto takes off, full or thin");
+            }
         }
-        opts.registry.owner_remove_login = *val;
-      } else {
-        opts.registry.owner_remove_login = arg.substr(9);
-      }
-    } else if (arg == "--list") {
-      opts.registry.owner_list = true;
-    } else if (arg == "--check") {
-      opts.upgrade.check = true;
-    } else if (arg == "--force") {
-      opts.upgrade.force = true;
-    } else if (arg == "--repo" || arg.starts_with("--repo=")) {
-      if (arg == "--repo") {
-        const auto val = value();
-        if (!val) {
-          return std::unexpected(val.error());
+        else if (k_Arg.starts_with("--backend="))
+        {
+            opts.m_Build.m_Backend = k_Arg.substr(10);
+            if (opts.m_Build.m_Backend != "auto" && opts.m_Build.m_Backend != "fast" &&
+                opts.m_Build.m_Backend != "llvm")
+            {
+                return k_Fail("--backend takes auto, fast or llvm");
+            }
         }
-        opts.upgrade.repo = *val;
-      } else {
-        opts.upgrade.repo = arg.substr(7);
-      }
-      opts.upgrade.has_repo = true;
-    } else if (arg == "--api-url" || arg.starts_with("--api-url=")) {
-      if (arg == "--api-url") {
-        const auto val = value();
-        if (!val) {
-          return std::unexpected(val.error());
+        else if (k_Arg.starts_with("--sanitize="))
+        {
+            // H1.5 slice 5c (D515): a compiler sanitizer set name or `none` (off);
+            // wins over the manifest profile. The compiler validates the selected
+            // sets (E0816); value never echoed.
+            const auto k_Set = Agni::sanitizer_set(std::string_view(k_Arg).substr(11));
+            if (!k_Set && k_Arg.substr(11) != "none")
+            {
+                return k_Fail("--sanitize takes " + Agni::sanitizer_choices(true, false));
+            }
+            opts.m_Build.m_Sanitize = k_Set ? *k_Set : std::string("none");
         }
-        opts.upgrade.api_url = *val;
-      } else {
-        opts.upgrade.api_url = arg.substr(10);
-      }
-      opts.upgrade.has_api_url = true;
-    } else if (arg == "--apply" || arg == "--no-dry-run") {
-      opts.fix.apply_flag = true;
-    } else if (arg == "--migrate" || arg.starts_with("--migrate=")) {
-      opts.fix.has_migrate = true;
-      if (arg == "--migrate") {
-        const auto val = value();
-        if (!val) {
-          return std::unexpected(val.error());
+        else if (k_Arg == "--vendor" && report.m_Command == "bind-c" && i == 2)
+        {
+            opts.m_Vendor = true;
         }
-        opts.fix.migrate_target = *val;
-      } else {
-        opts.fix.migrate_target = arg.substr(10);
-      }
-    } else if (arg == "--code" || arg.starts_with("--code=")) {
-      std::string raw;
-      if (arg == "--code") {
-        const auto val = value();
-        if (!val) {
-          return std::unexpected(val.error());
+        else if (k_Arg.starts_with("--deny-panic-from="))
+        {
+            for (std::size_t at = 18; at <= k_Arg.size();)
+            {
+                const auto k_Comma = std::min(k_Arg.find(',', at), k_Arg.size());
+                auto symbol = k_Arg.substr(at, k_Comma - at);
+                at = k_Comma + 1;
+                if (!Project::ValidCSymbol(symbol) || opts.m_Build.m_DenyPanicFrom.size() >= Project::k_MaxPanicEntries)
+                {
+                    return k_Fail("--deny-panic-from takes at most " + std::to_string(Project::k_MaxPanicEntries) +
+                                  " comma-separated `export C fn` symbols");
+                }
+                if (std::find(opts.m_Build.m_DenyPanicFrom.begin(), opts.m_Build.m_DenyPanicFrom.end(), symbol) ==
+                    opts.m_Build.m_DenyPanicFrom.end())
+                {
+                    opts.m_Build.m_DenyPanicFrom.push_back(std::move(symbol));
+                }
+            }
         }
-        raw = *val;
-      } else {
-        raw = arg.substr(7);
-      }
-      if (raw.empty()) {
-        return fail("--code takes one or more diagnostic codes");
-      }
-      std::size_t pos = 0;
-      while (true) {
-        const std::size_t comma = raw.find(',', pos);
-        const std::string_view part =
-            comma == std::string::npos
-                ? std::string_view(raw).substr(pos)
-                : std::string_view(raw).substr(pos, comma - pos);
-        if (part.empty()) {
-          return fail("empty diagnostic code in --code");
+        else if (k_Arg.starts_with("--panic-allowlist="))
+        {
+            if (k_Arg.size() == 18)
+            {
+                return k_Fail("--panic-allowlist takes a file");
+            }
+            const auto k_Abs = std::filesystem::absolute(k_Arg.substr(18), ec);
+            if (ec)
+            {
+                return std::unexpected(Project::Error("PKG0002", "cannot resolve --panic-allowlist path"));
+            }
+            opts.m_Build.m_PanicAllowlist = k_Abs;
         }
-        const auto explained = Agni::explain_diagnostic(part);
-        if (!explained) {
-          return fail("unknown diagnostic code '" + std::string(part) +
-                      "' in --code");
+        else if (k_Arg == "--lib")
+        {
+            opts.m_Library = true;
         }
-        opts.fix.codes.insert(std::string(explained->code));
-        if (comma == std::string::npos) {
-          break;
+        else if (k_Arg == "--target")
+        {
+            const auto k_Val = k_Value();
+            if (!k_Val)
+            {
+                return std::unexpected(k_Val.error());
+            }
+            opts.m_Build.m_Target = *k_Val;
         }
-        pos = comma + 1;
-      }
-    } else if (arg == "--diagnostics-json" ||
-               arg.starts_with("--diagnostics-json=")) {
-      if (arg == "--diagnostics-json") {
-        const auto val = value();
-        if (!val) {
-          return std::unexpected(val.error());
+        else if (k_Arg == "--error-limit")
+        {
+            const auto k_Val = k_Value();
+            if (!k_Val)
+            {
+                return std::unexpected(k_Val.error());
+            }
+            opts.m_Build.m_ErrorLimit = *k_Val;
+            if (!Agni::ParseCount(opts.m_Build.m_ErrorLimit))
+            {
+                return k_Fail("--error-limit takes a decimal count (0 = unlimited)");
+            }
         }
-        opts.fix.diagnostics_json_path = *val;
-      } else {
-        opts.fix.diagnostics_json_path = arg.substr(19);
-      }
-    } else if (arg == "-q" || arg == "--quiet") {
-      opts.quiet = true;
-    } else if (arg == "-v" || arg == "--verbose") {
-      opts.verbose = true;
-    } else if (arg.starts_with("--color=")) {
-      opts.color_flag = arg.substr(8);
-      if (!Agni::valid_color_value(opts.color_flag)) {
-        return fail("--color takes auto, always or never");
-      }
-    } else if (arg.starts_with("--diagnostic-style=")) {
-      opts.diagnostic_style_flag = arg.substr(19);
-      if (!Agni::valid_diagnostic_style(opts.diagnostic_style_flag)) {
-        return fail("--diagnostic-style takes auto, short, plain or rich");
-      }
-    } else if (arg.starts_with("--progress=")) {
-      opts.progress_flag = arg.substr(11);
-      if (!Agni::progress::valid_value(opts.progress_flag)) {
-        return fail("--progress takes auto, always or never");
-      }
-    } else if (arg.starts_with("--priority=")) {
-      opts.priority_flag = arg.substr(11);
-      if (!Agni::ValidProcessPriority(opts.priority_flag)) {
-        return fail("--priority takes below-normal, normal or high");
-      }
-    } else if (arg.starts_with('-')) {
-      report.suggest_usage = true;
-      return fail("unknown option: " + arg);
-    } else {
-      opts.positional.push_back(arg);
+        else if (k_Arg == "--no-incremental")
+        {
+            opts.m_Build.m_NoIncremental = true;
+        }
+        else if (k_Arg == "--explain-cache")
+        {
+            opts.m_Build.m_ExplainCache = true;
+        }
+        else if (k_Arg == "--fail-fast")
+        {
+            opts.m_Test.m_FailFast = true;
+        }
+        else if (k_Arg == "--separate-test-bins")
+        {
+            opts.m_Test.m_SeparateBins = true;
+        }
+        else if (k_Arg == "--daemon")
+        {
+            opts.m_Build.m_DaemonFlag = true;
+        }
+        else if (k_Arg == "--no-daemon")
+        {
+            opts.m_Build.m_DaemonFlag = false;
+        }
+        else if (k_Arg == "--dev-shared-deps")
+        {
+            opts.m_Build.m_DevSharedDepsFlag = true;
+        }
+        else if (k_Arg == "--no-dev-shared-deps")
+        {
+            opts.m_Build.m_DevSharedDepsFlag = false;
+        }
+        else if (k_Arg == "--verify-incremental")
+        {
+            opts.m_Build.m_VerifyIncremental = true;
+        }
+        else if (k_Arg == "--borrow-work-scale")
+        {
+            const auto k_Val = k_Value();
+            if (!k_Val)
+            {
+                return std::unexpected(k_Val.error());
+            }
+            opts.m_Build.m_BorrowScale = *k_Val;
+            if (!Agni::ParseCount(opts.m_Build.m_BorrowScale))
+            {
+                return k_Fail("--borrow-work-scale takes a decimal multiplier (0 = unlimited)");
+            }
+        }
+        else if (k_Arg == "-j")
+        {
+            const auto k_Val = k_Value();
+            if (!k_Val)
+            {
+                return std::unexpected(k_Val.error());
+            }
+            opts.m_Build.m_Jobs = *k_Val;
+            const auto k_Count = Agni::ParseCount(opts.m_Build.m_Jobs);
+            if (!k_Count || *k_Count == 0)
+            {
+                return k_Fail("-j takes a positive decimal thread count");
+            }
+        }
+        else if (k_Arg == "--test-jobs" || k_Arg.starts_with("--test-jobs="))
+        {
+            if (k_Arg == "--test-jobs")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Test.m_Jobs = *k_Val;
+            }
+            else
+            {
+                opts.m_Test.m_Jobs = k_Arg.substr(12);
+            }
+            const auto k_Count = Agni::ParseCount(opts.m_Test.m_Jobs);
+            if (!k_Count || *k_Count == 0)
+            {
+                return k_Fail("--test-jobs takes a positive decimal thread count");
+            }
+        }
+        else if (k_Arg == "--exclude" || k_Arg.starts_with("--exclude="))
+        {
+            std::string excluded;
+            if (k_Arg == "--exclude")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                excluded = *k_Val;
+            }
+            else
+            {
+                excluded = k_Arg.substr(10);
+            }
+            if (excluded.empty())
+            {
+                return k_Fail("--exclude takes a non-empty filter");
+            }
+            opts.m_Test.m_Excludes.push_back(excluded);
+        }
+        else if (k_Arg == "--tag" || k_Arg.starts_with("--tag=") || k_Arg == "--exclude-tag" ||
+                 k_Arg.starts_with("--exclude-tag="))
+        {
+            const bool k_Excluding = k_Arg == "--exclude-tag" || k_Arg.starts_with("--exclude-tag=");
+            const auto k_Eq = k_Arg.find('=');
+            std::string raw;
+            if (k_Eq == std::string::npos)
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                raw = *k_Val;
+            }
+            else
+            {
+                raw = k_Arg.substr(k_Eq + 1);
+            }
+            if (!k_Excluding && report.m_Command == "add")
+            {
+                opts.m_Git.m_Tag = raw;
+                opts.m_Git.m_HasTag = true;
+                continue;
+            }
+            if (raw.empty())
+            {
+                return k_Fail(std::string(k_Excluding ? "--exclude-tag" : "--tag") +
+                              " takes comma-separated tag names");
+            }
+            auto& dest = k_Excluding ? opts.m_Test.m_ExcludeTags : opts.m_Test.m_IncludeTags;
+            for (std::size_t at = 0; at <= raw.size();)
+            {
+                const auto k_Comma = std::min(raw.find(',', at), raw.size());
+                const auto k_Tag = raw.substr(at, k_Comma - at);
+                if (!ValidTestTag(k_Tag))
+                {
+                    return k_Fail(std::string(k_Excluding ? "--exclude-tag" : "--tag") +
+                                  " takes comma-separated tags (1-64 ASCII a-z, "
+                                  "A-Z, 0-9, _, ., -)");
+                }
+                dest.push_back(k_Tag);
+                at = k_Comma + 1;
+            }
+        }
+        else if (k_Arg == "-o")
+        {
+            const auto k_Val = k_Value();
+            if (!k_Val)
+            {
+                return std::unexpected(k_Val.error());
+            }
+            opts.m_Build.m_Output = *k_Val;
+        }
+        else if (k_Arg == "--cache-dir")
+        {
+            const auto k_Val = k_Value();
+            if (!k_Val)
+            {
+                return std::unexpected(k_Val.error());
+            }
+            opts.m_Build.m_CacheDir = *k_Val;
+            if (opts.m_Build.m_CacheDir.empty())
+            {
+                return k_Fail("--cache-dir takes a directory");
+            }
+        }
+        else if (k_Arg == "--build-dir" || k_Arg.starts_with("--build-dir="))
+        {
+            if (k_Arg == "--build-dir")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Build.m_BuildDir = *k_Val;
+            }
+            else
+            {
+                opts.m_Build.m_BuildDir = k_Arg.substr(12);
+            }
+            if (opts.m_Build.m_BuildDir.empty())
+            {
+                return k_Fail("--build-dir takes a directory");
+            }
+        }
+        else if (k_Arg == "--copy-to" || k_Arg.starts_with("--copy-to="))
+        {
+            if (k_Arg == "--copy-to")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Build.m_CopyTo = *k_Val;
+            }
+            else
+            {
+                opts.m_Build.m_CopyTo = k_Arg.substr(10);
+            }
+            if (opts.m_Build.m_CopyTo.empty())
+            {
+                return k_Fail("--copy-to takes a directory");
+            }
+        }
+        else if (k_Arg == "--timings")
+        {
+            const auto k_Val = k_Value();
+            if (!k_Val)
+            {
+                return std::unexpected(k_Val.error());
+            }
+            opts.m_Build.m_Timings = *k_Val;
+        }
+        else if (k_Arg == "--path")
+        {
+            const auto k_Val = k_Value();
+            if (!k_Val)
+            {
+                return std::unexpected(k_Val.error());
+            }
+            opts.m_Path = *k_Val;
+        }
+        else if (k_Arg == "--git" || k_Arg.starts_with("--git="))
+        {
+            if (k_Arg == "--git")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Git.m_Url = *k_Val;
+            }
+            else
+            {
+                opts.m_Git.m_Url = k_Arg.substr(6);
+            }
+            opts.m_Git.m_HasUrl = true;
+        }
+        else if (k_Arg == "--rev" || k_Arg.starts_with("--rev="))
+        {
+            if (k_Arg == "--rev")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Git.m_Rev = *k_Val;
+            }
+            else
+            {
+                opts.m_Git.m_Rev = k_Arg.substr(6);
+            }
+            opts.m_Git.m_HasRev = true;
+        }
+        else if (k_Arg == "--branch" || k_Arg.starts_with("--branch="))
+        {
+            if (k_Arg == "--branch")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Git.m_Branch = *k_Val;
+            }
+            else
+            {
+                opts.m_Git.m_Branch = k_Arg.substr(9);
+            }
+            opts.m_Git.m_HasBranch = true;
+        }
+        else if (k_Arg == "--version" || k_Arg.starts_with("--version="))
+        {
+            if (k_Arg == "--version")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Git.m_Version = *k_Val;
+            }
+            else
+            {
+                opts.m_Git.m_Version = k_Arg.substr(10);
+            }
+            opts.m_Git.m_HasVersion = true;
+        }
+        else if (k_Arg == "--subdir" || k_Arg.starts_with("--subdir="))
+        {
+            if (k_Arg == "--subdir")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Git.m_Subdir = *k_Val;
+            }
+            else
+            {
+                opts.m_Git.m_Subdir = k_Arg.substr(9);
+            }
+            opts.m_Git.m_HasSubdir = true;
+        }
+        else if (k_Arg == "--package" || k_Arg.starts_with("--package="))
+        {
+            if (k_Arg == "--package")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Git.m_Package = *k_Val;
+            }
+            else
+            {
+                opts.m_Git.m_Package = k_Arg.substr(10);
+            }
+            opts.m_Git.m_HasPackage = true;
+        }
+        else if (k_Arg == "--out")
+        {
+            const auto k_Val = k_Value();
+            if (!k_Val)
+            {
+                return std::unexpected(k_Val.error());
+            }
+            opts.m_DocOut = *k_Val;
+        }
+        else if (k_Arg == "--open")
+        {
+            opts.m_OpenSite = true;
+        }
+        else if (k_Arg == "--policy" && k_IsLintCommand)
+        {
+            opts.m_Check.m_InspectPolicy = true;
+        }
+        else if (k_Arg == "--lint")
+        {
+            opts.m_Check.m_LintCheck = true;
+        }
+        else if (k_Arg == "--deny-warnings")
+        {
+            opts.m_Check.m_DenyWarnings = true;
+        }
+        else if (k_Arg == "--doc-check")
+        {
+            opts.m_Check.m_DocCheck = true;
+        }
+        else if (k_Arg == "--check-conventions")
+        {
+            opts.m_Check.m_CheckConventions = true;
+        }
+        else if (k_Arg == "--test")
+        {
+            opts.m_Check.m_CheckTests = true;
+        }
+        else if (k_Arg == "--dry-run")
+        {
+            opts.m_DryRun = true;
+        }
+        else if (k_Arg == "--allow-dirty")
+        {
+            opts.m_Registry.m_AllowDirty = true;
+        }
+        else if (k_Arg == "--registry" || k_Arg.starts_with("--registry="))
+        {
+            if (k_Arg == "--registry")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Registry.m_Selector = *k_Val;
+            }
+            else
+            {
+                opts.m_Registry.m_Selector = k_Arg.substr(11);
+            }
+            if (opts.m_Registry.m_Selector.empty())
+            {
+                return k_Fail("--registry takes a registry URL or name");
+            }
+        }
+        else if (k_Arg == "--device")
+        {
+            opts.m_Registry.m_HasLoginDevice = true;
+        }
+        else if (k_Arg == "--token" || k_Arg.starts_with("--token="))
+        {
+            opts.m_Registry.m_HasLoginToken = true;
+            if (k_Arg.starts_with("--token="))
+            {
+                opts.m_Registry.m_LoginToken = k_Arg.substr(8);
+            }
+            else if (i + 1 < k_Argc && !std::string_view(argv[i + 1]).starts_with('-'))
+            {
+                opts.m_Registry.m_LoginToken = argv[++i];
+            }
+        }
+        else if (k_Arg == "--undo")
+        {
+            opts.m_Registry.m_YankUndo = true;
+        }
+        else if (k_Arg == "--reason" || k_Arg.starts_with("--reason="))
+        {
+            if (k_Arg == "--reason")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Registry.m_YankReason = *k_Val;
+            }
+            else
+            {
+                opts.m_Registry.m_YankReason = k_Arg.substr(9);
+            }
+        }
+        else if (k_Arg == "--add" || k_Arg.starts_with("--add="))
+        {
+            if (k_Arg == "--add")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Registry.m_OwnerAddLogin = *k_Val;
+            }
+            else
+            {
+                opts.m_Registry.m_OwnerAddLogin = k_Arg.substr(6);
+            }
+        }
+        else if (k_Arg == "--remove" || k_Arg.starts_with("--remove="))
+        {
+            if (k_Arg == "--remove")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Registry.m_OwnerRemoveLogin = *k_Val;
+            }
+            else
+            {
+                opts.m_Registry.m_OwnerRemoveLogin = k_Arg.substr(9);
+            }
+        }
+        else if (k_Arg == "--list")
+        {
+            opts.m_Registry.m_OwnerList = true;
+        }
+        else if (k_Arg == "--check")
+        {
+            opts.m_Upgrade.m_Check = true;
+        }
+        else if (k_Arg == "--force")
+        {
+            opts.m_Upgrade.m_Force = true;
+        }
+        else if (k_Arg == "--repo" || k_Arg.starts_with("--repo="))
+        {
+            if (k_Arg == "--repo")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Upgrade.m_Repo = *k_Val;
+            }
+            else
+            {
+                opts.m_Upgrade.m_Repo = k_Arg.substr(7);
+            }
+            opts.m_Upgrade.m_HasRepo = true;
+        }
+        else if (k_Arg == "--api-url" || k_Arg.starts_with("--api-url="))
+        {
+            if (k_Arg == "--api-url")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Upgrade.m_ApiUrl = *k_Val;
+            }
+            else
+            {
+                opts.m_Upgrade.m_ApiUrl = k_Arg.substr(10);
+            }
+            opts.m_Upgrade.m_HasApiUrl = true;
+        }
+        else if (k_Arg == "--apply" || k_Arg == "--no-dry-run")
+        {
+            opts.m_Fix.m_ApplyFlag = true;
+        }
+        else if (k_Arg == "--migrate" || k_Arg.starts_with("--migrate="))
+        {
+            opts.m_Fix.m_HasMigrate = true;
+            if (k_Arg == "--migrate")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Fix.m_MigrateTarget = *k_Val;
+            }
+            else
+            {
+                opts.m_Fix.m_MigrateTarget = k_Arg.substr(10);
+            }
+        }
+        else if (k_Arg == "--code" || k_Arg.starts_with("--code="))
+        {
+            std::string raw;
+            if (k_Arg == "--code")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                raw = *k_Val;
+            }
+            else
+            {
+                raw = k_Arg.substr(7);
+            }
+            if (raw.empty())
+            {
+                return k_Fail("--code takes one or more diagnostic codes");
+            }
+            std::size_t pos = 0;
+            while (true)
+            {
+                const std::size_t k_Comma = raw.find(',', pos);
+                const std::string_view k_Part = k_Comma == std::string::npos
+                                                    ? std::string_view(raw).substr(pos)
+                                                    : std::string_view(raw).substr(pos, k_Comma - pos);
+                if (k_Part.empty())
+                {
+                    return k_Fail("empty diagnostic code in --code");
+                }
+                const auto k_Explained = Agni::explain_diagnostic(k_Part);
+                if (!k_Explained)
+                {
+                    return k_Fail("unknown diagnostic code '" + std::string(k_Part) + "' in --code");
+                }
+                opts.m_Fix.m_Codes.insert(std::string(k_Explained->code));
+                if (k_Comma == std::string::npos)
+                {
+                    break;
+                }
+                pos = k_Comma + 1;
+            }
+        }
+        else if (k_Arg == "--diagnostics-json" || k_Arg.starts_with("--diagnostics-json="))
+        {
+            if (k_Arg == "--diagnostics-json")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Fix.m_DiagnosticsJsonPath = *k_Val;
+            }
+            else
+            {
+                opts.m_Fix.m_DiagnosticsJsonPath = k_Arg.substr(19);
+            }
+        }
+        else if (k_Arg == "-q" || k_Arg == "--quiet")
+        {
+            opts.m_Quiet = true;
+        }
+        else if (k_Arg == "-v" || k_Arg == "--verbose")
+        {
+            opts.m_Verbose = true;
+        }
+        else if (k_Arg.starts_with("--color="))
+        {
+            opts.m_ColorFlag = k_Arg.substr(8);
+            if (!Agni::valid_color_value(opts.m_ColorFlag))
+            {
+                return k_Fail("--color takes auto, always or never");
+            }
+        }
+        else if (k_Arg.starts_with("--diagnostic-style="))
+        {
+            opts.m_DiagnosticStyleFlag = k_Arg.substr(19);
+            if (!Agni::valid_diagnostic_style(opts.m_DiagnosticStyleFlag))
+            {
+                return k_Fail("--diagnostic-style takes auto, short, plain or rich");
+            }
+        }
+        else if (k_Arg.starts_with("--progress="))
+        {
+            opts.m_ProgressFlag = k_Arg.substr(11);
+            if (!Agni::progress::valid_value(opts.m_ProgressFlag))
+            {
+                return k_Fail("--progress takes auto, always or never");
+            }
+        }
+        else if (k_Arg.starts_with("--priority="))
+        {
+            opts.m_PriorityFlag = k_Arg.substr(11);
+            if (!Agni::ValidProcessPriority(opts.m_PriorityFlag))
+            {
+                return k_Fail("--priority takes below-normal, normal or high");
+            }
+        }
+        else if (k_Arg.starts_with('-'))
+        {
+            report.m_SuggestUsage = true;
+            return k_Fail("unknown option: " + k_Arg);
+        }
+        else
+        {
+            opts.m_Positional.push_back(k_Arg);
+        }
     }
-  }
-  if (opts.diagnostics &&
-      (!report.json || (!check_or_lint && report.command != "build"))) {
-    return fail(
-        "--diagnostics-version needs check or build with --format json");
-  }
-  return opts;
+    if (opts.m_Diagnostics && (!report.m_Json || (!k_CheckOrLint && report.m_Command != "build")))
+    {
+        return k_Fail("--diagnostics-version needs check or build with --format json");
+    }
+    return opts;
 }
 
-std::expected<void, Project::Error> ProjectOptions::ValidateForCommand(
-    const ProjectReportOptions& report) const {
-  const bool check_or_lint =
-      report.command == "check" || report.command == "lint";
-  const bool is_upgrade_command = report.command == "upgrade";
-  const bool bench_cmd = report.command == "bench";
-  const bool fuzz = report.command == "fuzz";
-  const bool executable_command =
-      report.command == "build" || report.command == "run";
-  const bool build_dir_command = executable_command ||
-                                 report.command == "test" || bench_cmd ||
-                                 fuzz || report.command == "clean";
-  if ((library && report.command != "new") ||
-      ((!path.empty() || git.has_url || git.has_rev || git.has_tag ||
-        git.has_branch || git.has_subdir || git.has_package) &&
-       report.command != "add") ||
-      (git.has_version && report.command != "add" && !is_upgrade_command) ||
-      ((upgrade.check || upgrade.force || upgrade.has_repo ||
-        upgrade.has_api_url) &&
-       !is_upgrade_command) ||
-      (!build.output.empty() && !executable_command) ||
-      (!build.timings.empty() && !executable_command &&
-       report.command != "check") ||
-      (!build.build_dir.empty() && !build_dir_command) ||
-      (!build.copy_to.empty() && !executable_command) ||
-      ((!build.deny_panic_from.empty() || !build.panic_allowlist.empty()) &&
-       !executable_command && !check_or_lint) ||
-      (!build.panic_allowlist.empty() && build.deny_panic_from.empty()) ||
-      ((check.lint_check || check.doc_check || check.deny_warnings) &&
-       !check_or_lint) ||
-      (check.check_tests && !check_or_lint && report.command != "fix") ||
-      (check.check_tests && fix.has_migrate) ||
-      (!fix.codes.empty() && (report.command != "fix" || fix.has_migrate)) ||
-      (check.check_conventions && report.command != "doc" && !check_or_lint) ||
-      (dry_run && report.command != "fix" && report.command != "publish") ||
-      (dry_run && fix.apply_flag) ||
-      (!registry.selector.empty() && report.command != "login" &&
-       report.command != "logout" && report.command != "publish" &&
-       report.command != "yank" && report.command != "owner" &&
-       report.command != "add") ||
-      ((registry.has_login_device || registry.has_login_token) &&
-       report.command != "login") ||
-      (registry.allow_dirty && report.command != "publish") ||
-      ((registry.yank_undo || !registry.yank_reason.empty()) &&
-       report.command != "yank") ||
-      ((!registry.owner_add_login.empty() ||
-        !registry.owner_remove_login.empty() || registry.owner_list) &&
-       report.command != "owner") ||
-      ((fix.has_migrate || fix.apply_flag ||
-        !fix.diagnostics_json_path.empty()) &&
-       report.command != "fix") ||
-      (!fix.diagnostics_json_path.empty() && !fix.has_migrate) ||
-      (report.command == "clean" &&
-       (report.locked || report.offline ||
-        (!build.target.empty() && build.target != host_target().name) ||
-        !build.error_limit.empty() || !build.borrow_scale.empty() ||
-        !build.jobs.empty() || build.no_incremental ||
-        build.verify_incremental || !build.cache_dir.empty())) ||
-      (report.command == "fix" &&
-       (build.no_incremental || build.verify_incremental ||
-        !build.jobs.empty())) ||
-      // RF2.d.6 (F-043): `agni check --release` / `--profile release` checks as
-      // the release build does (agni check --release; the panic gate sees
-      // release lowering).
-      ((build.release && !check_or_lint && report.command != "fix" &&
-        !executable_command && report.command != "test" && !bench_cmd &&
-        !fuzz) ||
-       ((!build.profile.empty() || !build.requested_features.empty() ||
-         build.no_default_features || build.all_features) &&
-        report.command == "clean") ||
-       ((!build.debug.empty() || !build.sanitize.empty() ||
-         !build.opt_level.empty() || !build.lto.empty() ||
-         !build.backend.empty() || build.dev_shared_deps_flag.has_value()) &&
-        !executable_command && report.command != "test" && !bench_cmd &&
-        !fuzz)) ||
-      ((bench.dev || !bench.save.empty() || !bench.ab.empty() ||
-        bench.max_ratio) &&
-       !bench_cmd) ||
-      (bench.max_ratio && bench.ab.empty()) ||
-      (passthrough && !fuzz && report.command != "run") ||
-      ((!doc_out.empty() || open_site) && report.command != "doc") ||
-      (!build.cache_dir.empty() && !executable_command && !check_or_lint &&
-       report.command != "fix" && report.command != "test" && !bench_cmd &&
-       !fuzz && report.command != "doc") ||
-      ((!test.jobs.empty() || !test.excludes.empty() ||
-        !test.include_tags.empty() || !test.exclude_tags.empty() ||
-        test.fail_fast || test.separate_bins) &&
-       report.command != "test") ||
-      (build.explain_cache && !executable_command && report.command != "test" &&
-       !bench_cmd && !fuzz)) {
-    return std::unexpected(
-        Project::Error("PKG0001",
-                       "option does not apply to the requested command"));
-  }
-  if (report.offline &&
-      (report.command == "login" || report.command == "yank" ||
-       report.command == "owner" || is_upgrade_command ||
-       (report.command == "publish" && !dry_run))) {
-    return std::unexpected(Project::Error(
-        "PKG0001",
-        "--offline cannot be used with `" + report.command + "`" +
-            (report.command == "publish" ? " (without --dry-run)" : "")));
-  }
-  return {};
+auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) const -> std::expected<void, Project::Error>
+{
+    const bool k_CheckOrLint = report.m_Command == "check" || report.m_Command == "lint";
+    const bool k_IsUpgradeCommand = report.m_Command == "upgrade";
+    const bool k_BenchCmd = report.m_Command == "bench";
+    const bool k_Fuzz = report.m_Command == "fuzz";
+    const bool k_ExecutableCommand = report.m_Command == "build" || report.m_Command == "run";
+    const bool k_BuildDirCommand =
+        k_ExecutableCommand || report.m_Command == "test" || k_BenchCmd || k_Fuzz || report.m_Command == "clean";
+    if ((m_Library && report.m_Command != "new") ||
+        ((!m_Path.empty() || m_Git.m_HasUrl || m_Git.m_HasRev || m_Git.m_HasTag || m_Git.m_HasBranch ||
+          m_Git.m_HasSubdir || m_Git.m_HasPackage) &&
+         report.m_Command != "add") ||
+        (m_Git.m_HasVersion && report.m_Command != "add" && !k_IsUpgradeCommand) ||
+        ((m_Upgrade.m_Check || m_Upgrade.m_Force || m_Upgrade.m_HasRepo || m_Upgrade.m_HasApiUrl) &&
+         !k_IsUpgradeCommand) ||
+        (!m_Build.m_Output.empty() && !k_ExecutableCommand) ||
+        (!m_Build.m_Timings.empty() && !k_ExecutableCommand && report.m_Command != "check") ||
+        (!m_Build.m_BuildDir.empty() && !k_BuildDirCommand) || (!m_Build.m_CopyTo.empty() && !k_ExecutableCommand) ||
+        ((!m_Build.m_DenyPanicFrom.empty() || !m_Build.m_PanicAllowlist.empty()) && !k_ExecutableCommand &&
+         !k_CheckOrLint) ||
+        (!m_Build.m_PanicAllowlist.empty() && m_Build.m_DenyPanicFrom.empty()) ||
+        ((m_Check.m_LintCheck || m_Check.m_DocCheck || m_Check.m_DenyWarnings) && !k_CheckOrLint) ||
+        (m_Check.m_CheckTests && !k_CheckOrLint && report.m_Command != "fix") ||
+        (m_Check.m_CheckTests && m_Fix.m_HasMigrate) ||
+        (!m_Fix.m_Codes.empty() && (report.m_Command != "fix" || m_Fix.m_HasMigrate)) ||
+        (m_Check.m_CheckConventions && report.m_Command != "doc" && !k_CheckOrLint) ||
+        (m_DryRun && report.m_Command != "fix" && report.m_Command != "publish") || (m_DryRun && m_Fix.m_ApplyFlag) ||
+        (!m_Registry.m_Selector.empty() && report.m_Command != "login" && report.m_Command != "logout" &&
+         report.m_Command != "publish" && report.m_Command != "yank" && report.m_Command != "owner" &&
+         report.m_Command != "add") ||
+        ((m_Registry.m_HasLoginDevice || m_Registry.m_HasLoginToken) && report.m_Command != "login") ||
+        (m_Registry.m_AllowDirty && report.m_Command != "publish") ||
+        ((m_Registry.m_YankUndo || !m_Registry.m_YankReason.empty()) && report.m_Command != "yank") ||
+        ((!m_Registry.m_OwnerAddLogin.empty() || !m_Registry.m_OwnerRemoveLogin.empty() || m_Registry.m_OwnerList) &&
+         report.m_Command != "owner") ||
+        ((m_Fix.m_HasMigrate || m_Fix.m_ApplyFlag || !m_Fix.m_DiagnosticsJsonPath.empty()) &&
+         report.m_Command != "fix") ||
+        (!m_Fix.m_DiagnosticsJsonPath.empty() && !m_Fix.m_HasMigrate) ||
+        (report.m_Command == "clean" &&
+         (report.m_Locked || report.m_Offline ||
+          (!m_Build.m_Target.empty() && m_Build.m_Target != host_target().name) || !m_Build.m_ErrorLimit.empty() ||
+          !m_Build.m_BorrowScale.empty() || !m_Build.m_Jobs.empty() || m_Build.m_NoIncremental ||
+          m_Build.m_VerifyIncremental || !m_Build.m_CacheDir.empty())) ||
+        (report.m_Command == "fix" &&
+         (m_Build.m_NoIncremental || m_Build.m_VerifyIncremental || !m_Build.m_Jobs.empty())) ||
+        // RF2.d.6 (F-043): `agni check --release` / `--profile release` checks as
+        // the release build does (agni check --release; the panic gate sees
+        // release lowering).
+        ((m_Build.m_Release && !k_CheckOrLint && report.m_Command != "fix" && !k_ExecutableCommand &&
+          report.m_Command != "test" && !k_BenchCmd && !k_Fuzz) ||
+         ((!m_Build.m_Profile.empty() || !m_Build.m_RequestedFeatures.empty() || m_Build.m_NoDefaultFeatures ||
+           m_Build.m_AllFeatures) &&
+          report.m_Command == "clean") ||
+         ((!m_Build.m_Debug.empty() || !m_Build.m_Sanitize.empty() || !m_Build.m_OptLevel.empty() ||
+           !m_Build.m_Lto.empty() || !m_Build.m_Backend.empty() || m_Build.m_DevSharedDepsFlag.has_value()) &&
+          !k_ExecutableCommand && report.m_Command != "test" && !k_BenchCmd && !k_Fuzz)) ||
+        ((m_Bench.m_Dev || !m_Bench.m_Save.empty() || !m_Bench.m_Ab.empty() || m_Bench.m_MaxRatio) && !k_BenchCmd) ||
+        (m_Bench.m_MaxRatio && m_Bench.m_Ab.empty()) || (m_Passthrough && !k_Fuzz && report.m_Command != "run") ||
+        ((!m_DocOut.empty() || m_OpenSite) && report.m_Command != "doc") ||
+        (!m_Build.m_CacheDir.empty() && !k_ExecutableCommand && !k_CheckOrLint && report.m_Command != "fix" &&
+         report.m_Command != "test" && !k_BenchCmd && !k_Fuzz && report.m_Command != "doc") ||
+        ((!m_Test.m_Jobs.empty() || !m_Test.m_Excludes.empty() || !m_Test.m_IncludeTags.empty() ||
+          !m_Test.m_ExcludeTags.empty() || m_Test.m_FailFast || m_Test.m_SeparateBins) &&
+         report.m_Command != "test") ||
+        (m_Build.m_ExplainCache && !k_ExecutableCommand && report.m_Command != "test" && !k_BenchCmd && !k_Fuzz))
+    {
+        return std::unexpected(Project::Error("PKG0001", "option does not apply to the requested command"));
+    }
+    if (report.m_Offline && (report.m_Command == "login" || report.m_Command == "yank" || report.m_Command == "owner" ||
+                             k_IsUpgradeCommand || (report.m_Command == "publish" && !m_DryRun)))
+    {
+        return std::unexpected(
+            Project::Error("PKG0001", "--offline cannot be used with `" + report.m_Command + "`" +
+                                          (report.m_Command == "publish" ? " (without --dry-run)" : "")));
+    }
+    return {};
 }
-}  // namespace Agni::cli
+} // namespace Agni::Cli

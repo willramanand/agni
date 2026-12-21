@@ -21,507 +21,607 @@
 #include <utility>
 #include <vector>
 
-namespace Agni::lsp {
-namespace {
+namespace Agni::Lsp
+{
+namespace
+{
 
 // The interface `path` names from `unit` (bare = this module's; `a.b.I` through
 // exact_unit).
-const Interface* InterfaceFrom(const Program& program, const Unit& unit,
-                               const std::string& path) {
-  const Unit* home = &unit;
-  auto name = path;
-  if (const auto dot = path.rfind('.'); dot != std::string::npos) {
-    name = path.substr(dot + 1);
-    home = ExactUnit(program, unit, path.substr(0, dot));
-  }
-  if (!home) {
-    return nullptr;
-  }
-  for (const auto& interface : home->m_Module.m_Interfaces) {
-    if (interface.m_Name == name) {
-      return &interface;
+auto InterfaceFrom(const Program& program, const Unit& unit, const std::string& path) -> const Interface*
+{
+    const Unit* home = &unit;
+    auto name = path;
+    if (const auto k_Dot = path.rfind('.'); k_Dot != std::string::npos)
+    {
+        name = path.substr(k_Dot + 1);
+        home = ExactUnit(program, unit, path.substr(0, k_Dot));
     }
-  }
-  return nullptr;
+    if (!home)
+    {
+        return nullptr;
+    }
+    for (const auto& interface : home->m_Module.m_Interfaces)
+    {
+        if (interface.m_Name == name)
+        {
+            return &interface;
+        }
+    }
+    return nullptr;
 }
 
 // UA.7: annotation completion after `@m::` / `@m::Prefix` filtered by site
 // target.
-enum AnnTarget : uint8_t {
-  kAnnStruct = 1U << 0,
-  kAnnEnum = 1U << 1,
-  kAnnField = 1U << 2,
-  kAnnVariant = 1U << 3,
-  kAnnFn = 1U << 4,
-  kAnnAsync = 1U << 5,
+enum AnnTarget : uint8_t
+{
+    AnnStruct = 1U << 0,
+    AnnEnum = 1U << 1,
+    AnnField = 1U << 2,
+    AnnVariant = 1U << 3,
+    AnnFn = 1U << 4,
+    AnnAsync = 1U << 5,
 };
 
-char EnclosingDeclKeyword(const std::string& text, const TextScan& scan,
-                          int32_t frame) {
-  if (frame < 0) {
+auto EnclosingDeclKeyword(const std::string& text, const TextScan& scan, int32_t frame) -> char
+{
+    if (frame < 0)
+    {
+        return '\0';
+    }
+    const auto& cur = scan.m_Frames[static_cast<size_t>(frame)];
+    const size_t k_Limit = cur.m_Parent >= 0 ? scan.m_Frames[static_cast<size_t>(cur.m_Parent)].m_Start + 1 : 0;
+    size_t p = cur.m_Start;
+    size_t parens = 0, brackets = 0, angles = 0;
+    while (p > k_Limit)
+    {
+        const char k_C = text[p - 1];
+        if (k_C == ')')
+        {
+            ++parens;
+            --p;
+        }
+        else if (k_C == '(')
+        {
+            if (parens == 0)
+            {
+                break;
+            }
+            --parens;
+            --p;
+        }
+        else if (k_C == ']')
+        {
+            ++brackets;
+            --p;
+        }
+        else if (k_C == '[')
+        {
+            if (brackets == 0)
+            {
+                break;
+            }
+            --brackets;
+            --p;
+        }
+        else if (k_C == '>')
+        {
+            ++angles;
+            --p;
+        }
+        else if (k_C == '<')
+        {
+            if (angles == 0)
+            {
+                break;
+            }
+            --angles;
+            --p;
+        }
+        else if (parens == 0 && brackets == 0 && angles == 0)
+        {
+            if (k_C == ';' || k_C == '{' || k_C == '}' || k_C == '@')
+            {
+                break;
+            }
+            if (IdentifierChar(k_C))
+            {
+                const size_t k_Wstart = WordBack(text, p);
+                const std::string_view k_W(text.data() + k_Wstart, p - k_Wstart);
+                if (k_W == "struct" || k_W == "union")
+                {
+                    return 's';
+                }
+                if (k_W == "enum")
+                {
+                    return 'e';
+                }
+                if (k_W == "fn")
+                {
+                    return 'f';
+                }
+                p = k_Wstart;
+                continue;
+            }
+            --p;
+        }
+        else
+        {
+            --p;
+        }
+    }
     return '\0';
-  }
-  const auto& cur = scan.frames[static_cast<size_t>(frame)];
-  const size_t limit =
-      cur.parent >= 0 ? scan.frames[static_cast<size_t>(cur.parent)].start + 1
-                      : 0;
-  size_t p = cur.start;
-  size_t parens = 0, brackets = 0, angles = 0;
-  while (p > limit) {
-    const char c = text[p - 1];
-    if (c == ')') {
-      ++parens;
-      --p;
-    } else if (c == '(') {
-      if (parens == 0) {
-        break;
-      }
-      --parens;
-      --p;
-    } else if (c == ']') {
-      ++brackets;
-      --p;
-    } else if (c == '[') {
-      if (brackets == 0) {
-        break;
-      }
-      --brackets;
-      --p;
-    } else if (c == '>') {
-      ++angles;
-      --p;
-    } else if (c == '<') {
-      if (angles == 0) {
-        break;
-      }
-      --angles;
-      --p;
-    } else if (parens == 0 && brackets == 0 && angles == 0) {
-      if (c == ';' || c == '{' || c == '}' || c == '@') {
-        break;
-      }
-      if (IdentifierChar(c)) {
-        const size_t wstart = WordBack(text, p);
-        const std::string_view w(text.data() + wstart, p - wstart);
-        if (w == "struct" || w == "union") {
-          return 's';
-        }
-        if (w == "enum") {
-          return 'e';
-        }
-        if (w == "fn") {
-          return 'f';
-        }
-        p = wstart;
-        continue;
-      }
-      --p;
-    } else {
-      --p;
-    }
-  }
-  return '\0';
 }
 
-uint8_t AnnotationTargetMask(const std::string& text, size_t start, size_t end,
-                             const Lexical& lexical) {
-  if (!lexical.open.empty()) {
-    const auto ts = ScanText(text, {start});
-    int32_t frame = ts.innermost[0];
-    while (frame >= 0 && ts.frames[static_cast<size_t>(frame)].open != '{') {
-      frame = ts.frames[static_cast<size_t>(frame)].parent;
+auto AnnotationTargetMask(const std::string& text, size_t start, size_t end, const Lexical& lexical) -> uint8_t
+{
+    if (!lexical.m_Open.empty())
+    {
+        const auto k_Ts = ScanText(text, {start});
+        int32_t frame = k_Ts.m_Innermost[0];
+        while (frame >= 0 && k_Ts.m_Frames[static_cast<size_t>(frame)].m_Open != '{')
+        {
+            frame = k_Ts.m_Frames[static_cast<size_t>(frame)].m_Parent;
+        }
+        if (frame < 0)
+        {
+            return 0x1FU;
+        }
+        const char k_Kind = EnclosingDeclKeyword(text, k_Ts, frame);
+        if (k_Kind == 's')
+        {
+            return AnnField;
+        }
+        if (k_Kind == 'e')
+        {
+            return AnnVariant;
+        }
+        int32_t parent = k_Ts.m_Frames[static_cast<size_t>(frame)].m_Parent;
+        while (parent >= 0 && k_Ts.m_Frames[static_cast<size_t>(parent)].m_Open != '{')
+        {
+            parent = k_Ts.m_Frames[static_cast<size_t>(parent)].m_Parent;
+        }
+        if (parent >= 0 && EnclosingDeclKeyword(text, k_Ts, parent) == 'e')
+        {
+            return AnnField;
+        }
+        return 0x1FU;
     }
-    if (frame < 0) {
-      return 0x1FU;
-    }
-    const char kind = EnclosingDeclKeyword(text, ts, frame);
-    if (kind == 's') {
-      return kAnnField;
-    }
-    if (kind == 'e') {
-      return kAnnVariant;
-    }
-    int32_t parent = ts.frames[static_cast<size_t>(frame)].parent;
-    while (parent >= 0 && ts.frames[static_cast<size_t>(parent)].open != '{') {
-      parent = ts.frames[static_cast<size_t>(parent)].parent;
-    }
-    if (parent >= 0 && EnclosingDeclKeyword(text, ts, parent) == 'e') {
-      return kAnnField;
-    }
-    return 0x1FU;
-  }
-  const auto skip_ws_comments = [&](size_t& p) {
-    while (p < text.size()) {
-      if (text[p] == ' ' || text[p] == '\t' || text[p] == '\r' ||
-          text[p] == '\n') {
+    const auto k_SkipWsComments = [&](size_t& p)
+    {
+        while (p < text.size())
+        {
+            if (text[p] == ' ' || text[p] == '\t' || text[p] == '\r' || text[p] == '\n')
+            {
+                ++p;
+            }
+            else if (text.compare(p, 2, "//") == 0)
+            {
+                const auto k_Nl = text.find('\n', p);
+                p = k_Nl == std::string::npos ? text.size() : k_Nl + 1;
+            }
+            else if (text.compare(p, 2, "/*") == 0)
+            {
+                const auto k_Close = text.find("*/", p + 2);
+                p = k_Close == std::string::npos ? text.size() : k_Close + 2;
+            }
+            else
+            {
+                break;
+            }
+        }
+    };
+    const auto k_SkipBalanced = [&](size_t& p, char open, char close)
+    {
+        if (p >= text.size() || text[p] != open)
+        {
+            return;
+        }
+        int depth = 1;
         ++p;
-      } else if (text.compare(p, 2, "//") == 0) {
-        const auto nl = text.find('\n', p);
-        p = nl == std::string::npos ? text.size() : nl + 1;
-      } else if (text.compare(p, 2, "/*") == 0) {
-        const auto close = text.find("*/", p + 2);
-        p = close == std::string::npos ? text.size() : close + 2;
-      } else {
+        while (p < text.size() && depth > 0)
+        {
+            if (text.compare(p, 2, "//") == 0)
+            {
+                const auto k_Nl = text.find('\n', p);
+                p = k_Nl == std::string::npos ? text.size() : k_Nl + 1;
+            }
+            else if (text.compare(p, 2, "/*") == 0)
+            {
+                const auto k_C = text.find("*/", p + 2);
+                p = k_C == std::string::npos ? text.size() : k_C + 2;
+            }
+            else if (text[p] == '"')
+            {
+                ++p;
+                while (p < text.size() && text[p] != '"' && text[p] != '\n')
+                {
+                    p += text[p] == '\\' ? 2 : 1;
+                }
+                if (p < text.size())
+                {
+                    ++p;
+                }
+            }
+            else
+            {
+                if (text[p] == open)
+                {
+                    ++depth;
+                }
+                else if (text[p] == close)
+                {
+                    --depth;
+                }
+                ++p;
+            }
+        }
+    };
+    size_t p = end;
+    bool async = false;
+    while (p < text.size())
+    {
+        k_SkipWsComments(p);
+        if (p >= text.size())
+        {
+            break;
+        }
+        if (text[p] == '@')
+        {
+            ++p;
+            k_SkipWsComments(p);
+            while (p < text.size())
+            {
+                if (IdentifierChar(text[p]))
+                {
+                    ++p;
+                }
+                else if (text.compare(p, 2, "::") == 0)
+                {
+                    p += 2;
+                }
+                else
+                {
+                    break;
+                }
+            }
+            k_SkipWsComments(p);
+            if (p < text.size() && text[p] == '(')
+            {
+                k_SkipBalanced(p, '(', ')');
+            }
+            else if (p < text.size() && text[p] == '{')
+            {
+                k_SkipBalanced(p, '{', '}');
+            }
+            continue;
+        }
+        if (IdentifierChar(text[p]))
+        {
+            const size_t k_Wstart = p;
+            while (p < text.size() && IdentifierChar(text[p]))
+            {
+                ++p;
+            }
+            const std::string_view k_Word(text.data() + k_Wstart, p - k_Wstart);
+            if (k_Word == "struct" || k_Word == "union")
+            {
+                return AnnStruct;
+            }
+            if (k_Word == "enum")
+            {
+                return AnnEnum;
+            }
+            if (k_Word == "fn")
+            {
+                return async ? AnnFn | AnnAsync : AnnFn;
+            }
+            async = async || k_Word == "async";
+            if (k_Word == "pub" || k_Word == "c" || k_Word == "ref" || k_Word == "reflect" || k_Word == "linear" ||
+                k_Word == "unsafe" || k_Word == "const" || k_Word == "async" || k_Word == "inline" ||
+                k_Word == "noinline" || k_Word == "extern" || k_Word == "export" || k_Word == "C")
+            {
+                continue;
+            }
+            break;
+        }
         break;
-      }
     }
-  };
-  const auto skip_balanced = [&](size_t& p, char open, char close) {
-    if (p >= text.size() || text[p] != open) {
-      return;
-    }
-    int depth = 1;
-    ++p;
-    while (p < text.size() && depth > 0) {
-      if (text.compare(p, 2, "//") == 0) {
-        const auto nl = text.find('\n', p);
-        p = nl == std::string::npos ? text.size() : nl + 1;
-      } else if (text.compare(p, 2, "/*") == 0) {
-        const auto c = text.find("*/", p + 2);
-        p = c == std::string::npos ? text.size() : c + 2;
-      } else if (text[p] == '"') {
-        ++p;
-        while (p < text.size() && text[p] != '"' && text[p] != '\n') {
-          p += text[p] == '\\' ? 2 : 1;
-        }
-        if (p < text.size()) {
-          ++p;
-        }
-      } else {
-        if (text[p] == open) {
-          ++depth;
-        } else if (text[p] == close) {
-          --depth;
-        }
-        ++p;
-      }
-    }
-  };
-  size_t p = end;
-  bool async = false;
-  while (p < text.size()) {
-    skip_ws_comments(p);
-    if (p >= text.size()) {
-      break;
-    }
-    if (text[p] == '@') {
-      ++p;
-      skip_ws_comments(p);
-      while (p < text.size()) {
-        if (IdentifierChar(text[p])) {
-          ++p;
-        } else if (text.compare(p, 2, "::") == 0) {
-          p += 2;
-        } else {
-          break;
-        }
-      }
-      skip_ws_comments(p);
-      if (p < text.size() && text[p] == '(') {
-        skip_balanced(p, '(', ')');
-      } else if (p < text.size() && text[p] == '{') {
-        skip_balanced(p, '{', '}');
-      }
-      continue;
-    }
-    if (IdentifierChar(text[p])) {
-      const size_t wstart = p;
-      while (p < text.size() && IdentifierChar(text[p])) {
-        ++p;
-      }
-      const std::string_view word(text.data() + wstart, p - wstart);
-      if (word == "struct" || word == "union") {
-        return kAnnStruct;
-      }
-      if (word == "enum") {
-        return kAnnEnum;
-      }
-      if (word == "fn") {
-        return async ? kAnnFn | kAnnAsync : kAnnFn;
-      }
-      async = async || word == "async";
-      if (word == "pub" || word == "c" || word == "ref" || word == "reflect" ||
-          word == "linear" || word == "unsafe" || word == "const" ||
-          word == "async" || word == "inline" || word == "noinline" ||
-          word == "extern" || word == "export" || word == "C") {
-        continue;
-      }
-      break;
-    }
-    break;
-  }
-  return kAnnStruct | kAnnEnum | kAnnFn | kAnnAsync;
+    return AnnStruct | AnnEnum | AnnFn | AnnAsync;
 }
 
-}  // namespace
+} // namespace
 
 // IS1 C3: item-level slots the probe analysis does not model. `struct S impl
 // |`, `u32 impl |`, `.. impl A, |` (an interface of a conformance list /
 // statement) and `fn S.|` (a method of a local type: its unmet requirements
 // first, then its methods).
-ConformanceSlot FindConformanceSlot(const std::string& text, size_t start,
-                                    std::string* owner) {
-  const auto [word, at] = WordBefore(text, start);
-  if (word == "impl") {
-    return ConformanceSlot::kInterface;
-  }
-  if (word == "unsafe" && WordBefore(text, at).first == "impl") {
-    return ConformanceSlot::kInterface;
-  }
-  auto before = SkipBlankBack(text, start);
-  if (word.empty() && before > 0 && text[before - 1] == ',') {
-    // `.. impl A, B<u8>, |`: back over the list on its line to its `impl`.
-    const auto line = text.rfind('\n', before - 1);
-    const auto from = line == std::string::npos ? 0 : line + 1;
-    const auto head = std::string_view(text).substr(from, before - from);
-    const auto impl = head.rfind(" impl ");
-    // A `<` still open (`impl Into<u8, |`) = a type argument, not a list item
-    // (is1-c3 review).
-    int angles = 0;
-    if (impl != std::string_view::npos) {
-      for (const char c : head.substr(impl)) {
-        angles += c == '<' ? 1 : c == '>' && angles > 0 ? -1 : 0;
-      }
+auto FindConformanceSlot(const std::string& text, size_t start, std::string* owner) -> ConformanceSlot
+{
+    const auto [k_Word, k_At] = WordBefore(text, start);
+    if (k_Word == "impl")
+    {
+        return ConformanceSlot::Interface;
     }
-    if (impl != std::string_view::npos && angles == 0 &&
-        head.find_first_of("{}();=", impl) == std::string_view::npos) {
-      return ConformanceSlot::kInterface;
+    if (k_Word == "unsafe" && WordBefore(text, k_At).first == "impl")
+    {
+        return ConformanceSlot::Interface;
     }
-    return ConformanceSlot::kNone;
-  }
-  if (word.empty() && before == start && before > 0 &&
-      text[before - 1] == '.') {
-    const auto end = before - 1;
-    const auto receiver_start = WordBack(text, end);
-    if (receiver_start < end &&
-        WordBefore(text, receiver_start).first == "fn") {
-      *owner = text.substr(receiver_start, end - receiver_start);
-      return ConformanceSlot::kMethod;
+    const auto k_Before = SkipBlankBack(text, start);
+    if (k_Word.empty() && k_Before > 0 && text[k_Before - 1] == ',')
+    {
+        // `.. impl A, B<u8>, |`: back over the list on its line to its `impl`.
+        const auto k_Line = text.rfind('\n', k_Before - 1);
+        const auto k_From = k_Line == std::string::npos ? 0 : k_Line + 1;
+        const auto k_Head = std::string_view(text).substr(k_From, k_Before - k_From);
+        const auto k_Impl = k_Head.rfind(" impl ");
+        // A `<` still open (`impl Into<u8, |`) = a type argument, not a list item
+        // (is1-c3 review).
+        int angles = 0;
+        if (k_Impl != std::string_view::npos)
+        {
+            for (const char k_C : k_Head.substr(k_Impl))
+            {
+                angles += k_C == '<' ? 1 : k_C == '>' && angles > 0 ? -1 : 0;
+            }
+        }
+        if (k_Impl != std::string_view::npos && angles == 0 &&
+            k_Head.find_first_of("{}();=", k_Impl) == std::string_view::npos)
+        {
+            return ConformanceSlot::Interface;
+        }
+        return ConformanceSlot::None;
     }
-  }
-  return ConformanceSlot::kNone;
+    if (k_Word.empty() && k_Before == start && k_Before > 0 && text[k_Before - 1] == '.')
+    {
+        const auto end = k_Before - 1;
+        const auto k_ReceiverStart = WordBack(text, end);
+        if (k_ReceiverStart < end && WordBefore(text, k_ReceiverStart).first == "fn")
+        {
+            *owner = text.substr(k_ReceiverStart, end - k_ReceiverStart);
+            return ConformanceSlot::Method;
+        }
+    }
+    return ConformanceSlot::None;
 }
 
-std::vector<Candidate> ConformanceCandidates(const Analysis& analysis,
-                                             ConformanceSlot slot,
-                                             const std::string& owner) {
-  std::vector<Candidate> out;
-  const auto& program = *analysis.program;
-  const auto& root = *program.m_Units.front();
-  if (slot == ConformanceSlot::kInterface) {
-    for (const auto& interface : root.m_Module.m_Interfaces) {
-      out.push_back({interface.m_Name,
-                     kInterfaceItem,
-                     kItems,
-                     "interface " + interface.m_Name,
-                     {},
-                     {}});
-    }
-    // Whole-module imports: `alias::I` for each pub interface (spelled like a
-    // bound).
-    for (const auto& [path, where] : analysis.imports) {
-      auto binding = path.substr(
-          path.rfind("::") == std::string::npos ? 0 : path.rfind("::") + 2);
-      if (where.m_End <= analysis.source->m_Text.size()) {
-        const auto line =
-            analysis.source->m_Text.substr(where.m_Start, where.m_End - where.m_Start);
-        if (const auto as = line.rfind(" as "); as != std::string::npos) {
-          auto alias = line.substr(as + 4);
-          while (!alias.empty() && !IdentifierChar(alias.back())) {
-            alias.pop_back();
-          }
-          binding = alias;
+auto ConformanceCandidates(const Analysis& analysis, ConformanceSlot slot, const std::string& owner)
+    -> std::vector<Candidate>
+{
+    std::vector<Candidate> out;
+    const auto& program = *analysis.m_Program;
+    const auto& root = *program.m_Units.front();
+    if (slot == ConformanceSlot::Interface)
+    {
+        for (const auto& interface : root.m_Module.m_Interfaces)
+        {
+            out.push_back({interface.m_Name, InterfaceItem, Group::Items, "interface " + interface.m_Name, {}, {}});
         }
-      }
-      const auto* home = ExactUnit(program, root, binding);
-      if (!home || home == &root) {
-        continue;
-      }
-      for (const auto& interface : home->m_Module.m_Interfaces) {
-        if (interface.m_PublicSymbol) {
-          out.push_back({binding + "::" + interface.m_Name,
-                         kInterfaceItem,
-                         kItems,
-                         "interface " + interface.m_Name,
-                         {},
-                         {}});
+        // Whole-module imports: `alias::I` for each pub interface (spelled like a
+        // bound).
+        for (const auto& [k_Path, k_Where] : analysis.m_Imports)
+        {
+            auto binding = k_Path.substr(k_Path.rfind("::") == std::string::npos ? 0 : k_Path.rfind("::") + 2);
+            if (k_Where.m_End <= analysis.m_Source->m_Text.size())
+            {
+                const auto k_Line = analysis.m_Source->m_Text.substr(k_Where.m_Start, k_Where.m_End - k_Where.m_Start);
+                if (const auto k_As = k_Line.rfind(" as "); k_As != std::string::npos)
+                {
+                    auto alias = k_Line.substr(k_As + 4);
+                    while (!alias.empty() && !IdentifierChar(alias.back()))
+                    {
+                        alias.pop_back();
+                    }
+                    binding = alias;
+                }
+            }
+            const auto* home = ExactUnit(program, root, binding);
+            if (!home || home == &root)
+            {
+                continue;
+            }
+            for (const auto& interface : home->m_Module.m_Interfaces)
+            {
+                if (interface.m_PublicSymbol)
+                {
+                    out.push_back({binding + "::" + interface.m_Name,
+                                   InterfaceItem,
+                                   Group::Items,
+                                   "interface " + interface.m_Name,
+                                   {},
+                                   {}});
+                }
+            }
         }
-      }
+        out.push_back({"unsafe", KeywordItem, Group::Keywords, "unsafe conformance marker (Share / Transfer)", {}, {}});
+        return out;
     }
-    out.push_back({"unsafe",
-                   kKeywordItem,
-                   kKeywords,
-                   "unsafe conformance marker (Share / Transfer)",
-                   {},
-                   {}});
+    // Method slot: requirements of the owner's conformances with no `fn owner.m`
+    // yet (group Group::Locals sorts them first), then the owner's existing methods.
+    std::set<std::string> have;
+    for (const auto& function : root.m_Module.m_Functions)
+    {
+        if (function.m_Name.size() > owner.size() + 1 && function.m_Name.starts_with(owner) &&
+            function.m_Name[owner.size()] == '.')
+        {
+            have.insert(function.m_Name.substr(owner.size() + 1));
+        }
+    }
+    std::set<std::string> offered;
+    for (const auto& c : root.m_Module.m_Conformances)
+    {
+        if (std::string(c.m_Target.m_Name) != owner)
+        {
+            continue;
+        }
+        const auto* interface = InterfaceFrom(program, root, c.m_InterfaceType.m_Name);
+        if (!interface)
+        {
+            continue;
+        }
+        for (const auto& requirement : interface->m_Requirements)
+        {
+            if (!have.contains(requirement.m_Name) && offered.insert(requirement.m_Name).second)
+            {
+                out.push_back({requirement.m_Name,
+                               MethodItem,
+                               Group::Locals,
+                               "unmet requirement of " + interface->m_Name,
+                               {},
+                               {}});
+            }
+        }
+    }
+    for (const auto& name : have)
+    {
+        auto detail = "fn " + owner;
+        detail += '.';
+        detail += name;
+        out.push_back({name, MethodItem, Group::Items, std::move(detail), {}, {}});
+    }
     return out;
-  }
-  // Method slot: requirements of the owner's conformances with no `fn owner.m`
-  // yet (group Locals sorts them first), then the owner's existing methods.
-  std::set<std::string> have;
-  for (const auto& function : root.m_Module.m_Functions) {
-    if (function.m_Name.size() > owner.size() + 1 &&
-        function.m_Name.starts_with(owner) &&
-        function.m_Name[owner.size()] == '.') {
-      have.insert(function.m_Name.substr(owner.size() + 1));
-    }
-  }
-  std::set<std::string> offered;
-  for (const auto& c : root.m_Module.m_Conformances) {
-    if (std::string(c.m_Target.m_Name) != owner) {
-      continue;
-    }
-    const auto* interface = InterfaceFrom(program, root, c.m_InterfaceType.m_Name);
-    if (!interface) {
-      continue;
-    }
-    for (const auto& requirement : interface->m_Requirements) {
-      if (!have.contains(requirement.m_Name) &&
-          offered.insert(requirement.m_Name).second) {
-        out.push_back({requirement.m_Name,
-                       kMethodItem,
-                       kLocals,
-                       "unmet requirement of " + interface->m_Name,
-                       {},
-                       {}});
-      }
-    }
-  }
-  for (const auto& name : have) {
-    auto detail = "fn " + owner;
-    detail += '.';
-    detail += name;
-    out.push_back({name, kMethodItem, kItems, std::move(detail), {}, {}});
-  }
-  return out;
 }
 
-std::optional<std::pair<std::string, uint8_t>> AnnotationSlot(
-    const std::string& text, size_t start, size_t end, const Lexical& lexical) {
-  std::vector<std::string> segments;
-  size_t at = start;
-  for (;;) {
-    const auto colons = SkipBlankBack(text, at);
-    if (colons < 2 || text[colons - 1] != ':' || text[colons - 2] != ':') {
-      break;
+auto AnnotationSlot(const std::string& text, size_t start, size_t end, const Lexical& lexical)
+    -> std::optional<std::pair<std::string, uint8_t>>
+{
+    std::vector<std::string> segments;
+    size_t at = start;
+    for (;;)
+    {
+        const auto k_Colons = SkipBlankBack(text, at);
+        if (k_Colons < 2 || text[k_Colons - 1] != ':' || text[k_Colons - 2] != ':')
+        {
+            break;
+        }
+        const auto [k_Seg, k_SegStart] = WordBefore(text, k_Colons - 2);
+        if (k_Seg.empty())
+        {
+            return std::nullopt;
+        }
+        segments.emplace_back(k_Seg);
+        at = k_SegStart;
     }
-    const auto [seg, seg_start] = WordBefore(text, colons - 2);
-    if (seg.empty()) {
-      return std::nullopt;
+    if (segments.empty())
+    {
+        return std::nullopt;
     }
-    segments.emplace_back(seg);
-    at = seg_start;
-  }
-  if (segments.empty()) {
-    return std::nullopt;
-  }
-  const auto at_sign = SkipBlankBack(text, at);
-  if (at_sign == 0 || text[at_sign - 1] != '@') {
-    return std::nullopt;
-  }
-  std::reverse(segments.begin(), segments.end());
-  std::string qualifier;
-  for (size_t i = 0; i < segments.size(); ++i) {
-    if (i > 0) {
-      qualifier += '.';
+    const auto k_AtSign = SkipBlankBack(text, at);
+    if (k_AtSign == 0 || text[k_AtSign - 1] != '@')
+    {
+        return std::nullopt;
     }
-    qualifier += segments[i];
-  }
-  return std::pair{std::move(qualifier),
-                   AnnotationTargetMask(text, start, end, lexical)};
+    std::reverse(segments.begin(), segments.end());
+    std::string qualifier;
+    for (size_t i = 0; i < segments.size(); ++i)
+    {
+        if (i > 0)
+        {
+            qualifier += '.';
+        }
+        qualifier += segments[i];
+    }
+    return std::pair{std::move(qualifier), AnnotationTargetMask(text, start, end, lexical)};
 }
 
-std::vector<Candidate> AnnotationCandidates(const Program& program,
-                                            const Unit& root,
-                                            const std::string& qualifier,
-                                            uint8_t mask) {
-  std::vector<Candidate> out;
-  std::set<std::string> seen;
-  Docs docs;
-  const bool reserved = Annotations::ReservedNamespace(qualifier);
-  if (reserved || (qualifier == "task" && (mask & kAnnAsync))) {
-    unsigned builtin_mask = 0;
-    if (mask & kAnnStruct) {
-      builtin_mask |= Annotations::Target::k_Struct | Annotations::Target::k_CStruct |
-                      Annotations::Target::k_CUnion | Annotations::Target::k_Declaration;
+auto AnnotationCandidates(const Program& program, const Unit& root, const std::string& qualifier, uint8_t mask)
+    -> std::vector<Candidate>
+{
+    std::vector<Candidate> out;
+    std::set<std::string> seen;
+    Docs docs;
+    const bool k_Reserved = Annotations::ReservedNamespace(qualifier);
+    if (k_Reserved || (qualifier == "task" && (mask & AnnAsync)))
+    {
+        unsigned builtinMask = 0;
+        if (mask & AnnStruct)
+        {
+            builtinMask |= Annotations::Target::k_Struct | Annotations::Target::k_CStruct |
+                           Annotations::Target::k_CUnion | Annotations::Target::k_Declaration;
+        }
+        if (mask & AnnEnum)
+        {
+            builtinMask |= Annotations::Target::k_Enum | Annotations::Target::k_Declaration;
+        }
+        if (mask & AnnField)
+        {
+            builtinMask |=
+                Annotations::Target::k_Field | Annotations::Target::k_GpuField | Annotations::Target::k_CField;
+        }
+        if (mask & AnnVariant)
+        {
+            builtinMask |= Annotations::Target::k_Variant;
+        }
+        if (mask & AnnFn)
+        {
+            builtinMask |=
+                Annotations::Target::k_Function | Annotations::Target::k_CFunction | Annotations::Target::k_Declaration;
+        }
+        for (const auto& entry : Annotations::Entries())
+        {
+            if (entry.m_Space == qualifier && (entry.m_Targets & builtinMask) != 0 &&
+                seen.insert(std::string(entry.m_Name)).second)
+            {
+                out.push_back({std::string(entry.m_Name),
+                               StructItem,
+                               Group::Items,
+                               "@" + std::string(entry.m_Space) + "::" + std::string(entry.m_Name),
+                               std::string(entry.m_Attaches),
+                               {}});
+            }
+        }
+        if (k_Reserved)
+        {
+            return out;
+        }
     }
-    if (mask & kAnnEnum) {
-      builtin_mask |= Annotations::Target::k_Enum | Annotations::Target::k_Declaration;
+    const Unit* targetUnit = ExactUnit(program, root, qualifier);
+    if (!targetUnit)
+    {
+        return out;
     }
-    if (mask & kAnnField) {
-      builtin_mask |=
-          Annotations::Target::k_Field | Annotations::Target::k_GpuField | Annotations::Target::k_CField;
-    }
-    if (mask & kAnnVariant) {
-      builtin_mask |= Annotations::Target::k_Variant;
-    }
-    if (mask & kAnnFn) {
-      builtin_mask |= Annotations::Target::k_Function | Annotations::Target::k_CFunction |
-                      Annotations::Target::k_Declaration;
-    }
-    for (const auto& entry : Annotations::Entries()) {
-      if (entry.m_Space == qualifier && (entry.m_Targets & builtin_mask) != 0 &&
-          seen.insert(std::string(entry.m_Name)).second) {
+    const auto k_ConsiderStruct = [&](const std::string& label, const Unit& owner, const Structure& st, bool isPublic)
+    {
+        // The parser reserves these exact paths even on non-async declarations.
+        if (qualifier == "task" && Annotations::Find(qualifier, label))
+        {
+            return;
+        }
+        const bool k_IsVisible = isPublic || owner.m_Module.m_Name == root.m_Module.m_Name;
+        if (!k_IsVisible || st.m_MetaAnnotationTargets == 0 || (st.m_MetaAnnotationTargets & mask) == 0 ||
+            !seen.insert(label).second)
+        {
+            return;
+        }
+        auto described = Describe(owner, st);
+        std::string doc = described.m_Declaration.m_End > described.m_Declaration.m_Start && owner.m_Source
+                              ? docs(owner.m_Source->m_Text, described.m_Declaration)
+                              : std::string{};
         out.push_back(
-            {std::string(entry.m_Name),
-             kStructItem,
-             kItems,
-             "@" + std::string(entry.m_Space) + "::" + std::string(entry.m_Name),
-             std::string(entry.m_Attaches),
-             {}});
-      }
+            {label, StructItem, Group::Items, ShortDetail(std::move(described.m_Detail)), std::move(doc), {}});
+    };
+    for (const auto& st : targetUnit->m_Module.m_Structures)
+    {
+        k_ConsiderStruct(st.m_Name, *targetUnit, st, st.m_PublicSymbol);
     }
-    if (reserved) {
-      return out;
+    if (targetUnit != &root && program.m_Structures)
+    {
+        for (const auto& [k_Name, k_Imported] : targetUnit->m_ImportedSymbols)
+        {
+            if (!k_Imported.m_Reexported || k_Imported.m_Kind != Unit::ImportedSymbol::Kind::Structure ||
+                k_Imported.m_Unit >= program.m_Units.size())
+            {
+                continue;
+            }
+            const auto& owner = *program.m_Units[k_Imported.m_Unit];
+            const auto k_Key = owner.m_Module.m_Name + '.' + k_Imported.m_Name;
+            if (const auto k_Found = program.m_Structures->find(k_Key); k_Found != program.m_Structures->end())
+            {
+                k_ConsiderStruct(k_Name, owner, *k_Found->second, true);
+            }
+        }
     }
-  }
-  const Unit* target_unit = ExactUnit(program, root, qualifier);
-  if (!target_unit) {
     return out;
-  }
-  const auto consider_struct = [&](const std::string& label, const Unit& owner,
-                                   const Structure& st, bool is_public) {
-    // The parser reserves these exact paths even on non-async declarations.
-    if (qualifier == "task" && Annotations::Find(qualifier, label)) {
-      return;
-    }
-    const bool is_visible = is_public || owner.m_Module.m_Name == root.m_Module.m_Name;
-    if (!is_visible || st.m_MetaAnnotationTargets == 0 ||
-        (st.m_MetaAnnotationTargets & mask) == 0 ||
-        !seen.insert(label).second) {
-      return;
-    }
-    auto described = Describe(owner, st);
-    std::string doc =
-        described.m_Declaration.m_End > described.m_Declaration.m_Start && owner.m_Source
-            ? docs(owner.m_Source->m_Text, described.m_Declaration)
-            : std::string{};
-    out.push_back({label,
-                   kStructItem,
-                   kItems,
-                   ShortDetail(std::move(described.m_Detail)),
-                   std::move(doc),
-                   {}});
-  };
-  for (const auto& st : target_unit->m_Module.m_Structures) {
-    consider_struct(st.m_Name, *target_unit, st, st.m_PublicSymbol);
-  }
-  if (target_unit != &root && program.m_Structures) {
-    for (const auto& [name, imported] : target_unit->m_ImportedSymbols) {
-      if (!imported.m_Reexported ||
-          imported.m_Kind != Unit::ImportedSymbol::Kind::Structure ||
-          imported.m_Unit >= program.m_Units.size()) {
-        continue;
-      }
-      const auto& owner = *program.m_Units[imported.m_Unit];
-      const auto key = owner.m_Module.m_Name + '.' + imported.m_Name;
-      if (const auto found = program.m_Structures->find(key);
-          found != program.m_Structures->end()) {
-        consider_struct(name, owner, *found->second, true);
-      }
-    }
-  }
-  return out;
 }
 
-}  // namespace Agni::lsp
+} // namespace Agni::Lsp

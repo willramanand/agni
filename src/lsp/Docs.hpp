@@ -13,28 +13,33 @@
 #include "lsp/Bounds.hpp"
 #include "source/Span.hpp"
 
-namespace Agni::lsp {
+namespace Agni::Lsp
+{
 // Results are cut at max_completion_doc_bytes. Line starts and results are
 // cached per request, so untrusted text costs O(size) however many items share
 // a line.
-class Docs {
-  struct Entry {
-    Doc::DocComment comment;
-    std::string markdown;
-  };
-  std::map<const std::string*, std::vector<size_t>> starts_;
-  std::map<std::pair<const std::string*, size_t>, Entry> found_;
-  const Entry& LookupEntry(const std::string& text, Span declaration);
+class Docs
+{
+    struct Entry
+    {
+        Doc::DocComment m_Comment;
+        std::string m_Markdown;
+    };
+    std::map<const std::string*, std::vector<size_t>> m_Starts;
+    std::map<std::pair<const std::string*, size_t>, Entry> m_Found;
+    auto LookupEntry(const std::string& text, Span declaration) -> const Entry&;
 
- public:
-  // Editor Markdown (doc::editor_markdown) of the block directly above
-  // `declaration`'s line.
-  const std::string& operator()(const std::string& text, Span declaration) {
-    return LookupEntry(text, declaration).markdown;
-  }
-  // The parsed block (body + tags), e.g. for a parameter's `@param` text.
-  const Doc::DocComment& Comment(const std::string& text, Span declaration) {
-    return LookupEntry(text, declaration).comment;
-  }
+public:
+    // Editor Markdown (doc::editor_markdown) of the block directly above
+    // `declaration`'s line.
+    auto operator()(const std::string& text, Span declaration) -> const std::string&
+    {
+        return LookupEntry(text, declaration).m_Markdown;
+    }
+    // The parsed block (body + tags), e.g. for a parameter's `@param` text.
+    auto Comment(const std::string& text, Span declaration) -> const Doc::DocComment&
+    {
+        return LookupEntry(text, declaration).m_Comment;
+    }
 };
-}  // namespace Agni::lsp
+} // namespace Agni::Lsp

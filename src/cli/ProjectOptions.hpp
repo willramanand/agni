@@ -10,124 +10,135 @@
 #include "diagnostics/Diagnostic.hpp"
 #include "package/Error.hpp"
 
-namespace Agni::cli {
+namespace Agni::Cli
+{
 struct ProjectRequest;
 
 // Retained if an invalid flag interrupts parsing. Diagnostics must reflect the
 // last format selected by the caller, even if no usable options were produced.
-struct ProjectReportOptions {
-  std::string command;
-  bool json = false;
-  bool locked = false;
-  bool offline = false;
-  bool suggest_usage = false;
+struct ProjectReportOptions
+{
+    std::string m_Command;
+    bool m_Json = false;
+    bool m_Locked = false;
+    bool m_Offline = false;
+    bool m_SuggestUsage = false;
 };
 
-struct ProjectBuildOptions {
-  std::filesystem::path output, timings, panic_allowlist;
-  std::vector<std::string> requested_features, deny_panic_from;
-  std::string target, profile, opt_level, debug, lto, backend, sanitize;
-  std::string error_limit, jobs, borrow_scale, cache_dir, build_dir, copy_to;
-  bool release = false;
-  bool no_default_features = false;
-  bool all_features = false;
-  // Disable the driver's own input-manifest no-op and forward to the compiler.
-  bool no_incremental = false;
-  bool verify_incremental = false;
-  bool explain_cache = false;
-  std::optional<bool> daemon_flag, dev_shared_deps_flag;
+struct ProjectBuildOptions
+{
+    std::filesystem::path m_Output, m_Timings, m_PanicAllowlist;
+    std::vector<std::string> m_RequestedFeatures, m_DenyPanicFrom;
+    std::string m_Target, m_Profile, m_OptLevel, m_Debug, m_Lto, m_Backend, m_Sanitize;
+    std::string m_ErrorLimit, m_Jobs, m_BorrowScale, m_CacheDir, m_BuildDir, m_CopyTo;
+    bool m_Release = false;
+    bool m_NoDefaultFeatures = false;
+    bool m_AllFeatures = false;
+    // Disable the driver's own input-manifest no-op and forward to the compiler.
+    bool m_NoIncremental = false;
+    bool m_VerifyIncremental = false;
+    bool m_ExplainCache = false;
+    std::optional<bool> m_DaemonFlag, m_DevSharedDepsFlag;
 };
 
-struct ProjectTestOptions {
-  std::string jobs;
-  std::vector<std::string> excludes, include_tags, exclude_tags;
-  // Stop at the first failing unit test or tests/*.agni program.
-  bool fail_fast = false;
-  // Opt out of bundling compatible test programs in a single executable.
-  bool separate_bins = false;
+struct ProjectTestOptions
+{
+    std::string m_Jobs;
+    std::vector<std::string> m_Excludes, m_IncludeTags, m_ExcludeTags;
+    // Stop at the first failing unit test or tests/*.agni program.
+    bool m_FailFast = false;
+    // Opt out of bundling compatible test programs in a single executable.
+    bool m_SeparateBins = false;
 };
 
-struct ProjectBenchOptions {
-  std::filesystem::path save, ab;
-  std::optional<double> max_ratio;
-  bool dev = false;
+struct ProjectBenchOptions
+{
+    std::filesystem::path m_Save, m_Ab;
+    std::optional<double> m_MaxRatio;
+    bool m_Dev = false;
 };
 
-struct ProjectCheckOptions {
-  bool inspect_policy = false;
-  bool lint_check = false;
-  bool doc_check = false;
-  bool check_conventions = false;
-  bool check_tests = false;
-  bool deny_warnings = false;
+struct ProjectCheckOptions
+{
+    bool m_InspectPolicy = false;
+    bool m_LintCheck = false;
+    bool m_DocCheck = false;
+    bool m_CheckConventions = false;
+    bool m_CheckTests = false;
+    bool m_DenyWarnings = false;
 };
 
-struct ProjectFixOptions {
-  bool apply_flag = false;
-  bool has_migrate = false;
-  std::string migrate_target;
-  std::set<std::string> codes;
-  std::filesystem::path diagnostics_json_path;
+struct ProjectFixOptions
+{
+    bool m_ApplyFlag = false;
+    bool m_HasMigrate = false;
+    std::string m_MigrateTarget;
+    std::set<std::string> m_Codes;
+    std::filesystem::path m_DiagnosticsJsonPath;
 };
 
-struct ProjectGitOptions {
-  std::string url, rev, tag, branch, version, subdir, package;
-  bool has_url = false;
-  bool has_rev = false;
-  bool has_tag = false;
-  bool has_branch = false;
-  bool has_version = false;
-  bool has_subdir = false;
-  bool has_package = false;
+struct ProjectGitOptions
+{
+    std::string m_Url, m_Rev, m_Tag, m_Branch, m_Version, m_Subdir, m_Package;
+    bool m_HasUrl = false;
+    bool m_HasRev = false;
+    bool m_HasTag = false;
+    bool m_HasBranch = false;
+    bool m_HasVersion = false;
+    bool m_HasSubdir = false;
+    bool m_HasPackage = false;
 };
 
-struct ProjectRegistryOptions {
-  std::string selector, login_token, yank_reason, owner_add_login,
-      owner_remove_login;
-  bool has_login_device = false;
-  bool has_login_token = false;
-  bool allow_dirty = false;
-  bool yank_undo = false;
-  bool owner_list = false;
+struct ProjectRegistryOptions
+{
+    std::string m_Selector, m_LoginToken, m_YankReason, m_OwnerAddLogin, m_OwnerRemoveLogin;
+    bool m_HasLoginDevice = false;
+    bool m_HasLoginToken = false;
+    bool m_AllowDirty = false;
+    bool m_YankUndo = false;
+    bool m_OwnerList = false;
 };
 
-struct ProjectUpgradeOptions {
-  std::string repo, api_url;
-  bool check = false;
-  bool force = false;
-  bool has_repo = false;
-  bool has_api_url = false;
+struct ProjectUpgradeOptions
+{
+    std::string m_Repo, m_ApiUrl;
+    bool m_Check = false;
+    bool m_Force = false;
+    bool m_HasRepo = false;
+    bool m_HasApiUrl = false;
 };
 
-struct ProjectOptions {
-  ProjectOptions() = default;
-  [[nodiscard]] static std::expected<ProjectOptions, Project::Error> Parse(
-      const ProjectRequest& invocation, ProjectReportOptions& report);
+struct ProjectOptions
+{
+    ProjectOptions() = default;
+    [[nodiscard]]
+    static auto Parse(const ProjectRequest& invocation, ProjectReportOptions& report)
+        -> std::expected<ProjectOptions, Project::Error>;
 
-  // Command-specific checks follow help, version and target resolution.
-  [[nodiscard]] std::expected<void, Project::Error> ValidateForCommand(
-      const ProjectReportOptions& report) const;
+    // Command-specific checks follow help, version and target resolution.
+    [[nodiscard]]
+    auto ValidateForCommand(const ProjectReportOptions& report) const -> std::expected<void, Project::Error>;
 
-  std::filesystem::path manifest, path, doc_out;
-  std::vector<std::string> positional, program_arguments;
-  std::string color_flag, diagnostic_style_flag, progress_flag, priority_flag;
-  std::optional<DiagnosticVersion> diagnostics;
-  bool library = false;
-  bool open_site = false;
-  bool passthrough = false;
-  bool dry_run = false;
-  bool quiet = false;
-  bool verbose = false;
-  // bind-c --vendor commits generated outputs under vendor/c-import.
-  bool vendor = false;
-  ProjectBuildOptions build;
-  ProjectTestOptions test;
-  ProjectBenchOptions bench;
-  ProjectCheckOptions check;
-  ProjectFixOptions fix;
-  ProjectGitOptions git;
-  ProjectRegistryOptions registry;
-  ProjectUpgradeOptions upgrade;
+    std::filesystem::path m_Manifest, m_Path, m_DocOut;
+    std::vector<std::string> m_Positional, m_ProgramArguments;
+    std::string m_ColorFlag, m_DiagnosticStyleFlag, m_ProgressFlag, m_PriorityFlag;
+    std::optional<DiagnosticVersion> m_Diagnostics;
+    bool m_Library = false;
+    bool m_OpenSite = false;
+    bool m_Passthrough = false;
+    bool m_DryRun = false;
+    bool m_Quiet = false;
+    bool m_Verbose = false;
+    // bind-c --vendor commits generated outputs under vendor/c-import.
+    bool m_Vendor = false;
+    ProjectBuildOptions m_Build;
+    ProjectTestOptions m_Test;
+    ProjectBenchOptions m_Bench;
+    ProjectCheckOptions m_Check;
+    ProjectFixOptions m_Fix;
+    ProjectGitOptions m_Git;
+    ProjectRegistryOptions m_Registry;
+    ProjectUpgradeOptions m_Upgrade;
 };
 
-}  // namespace Agni::cli
+} // namespace Agni::Cli

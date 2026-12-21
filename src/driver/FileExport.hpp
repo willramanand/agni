@@ -7,7 +7,8 @@
 #include <string>
 #include <string_view>
 
-namespace Agni {
+namespace Agni
+{
 struct Source;
 struct BuildConfig;
 struct Module;
@@ -17,42 +18,46 @@ struct Program;
 // dependency tracking and protection of inputs and other requested outputs.
 // Load and Render are non-throwing: on failure they record a diagnostic on the
 // entry Source and return a partial Program or empty map.
-struct ModelSelection {
-  virtual ~ModelSelection() = default;
-  virtual Program Load(Source& entry, Module module,
-                       const std::filesystem::path& root,
-                       const BuildConfig& build) const = 0;
-  virtual std::map<std::string, std::string> Render(
-      const Program& program) const = 0;
+struct ModelSelection
+{
+    virtual ~ModelSelection() = default;
+    virtual auto Load(Source& entry, Module module, const std::filesystem::path& root, const BuildConfig& build) const
+        -> Program = 0;
+    [[nodiscard]]
+    virtual auto Render(const Program& program) const -> std::map<std::string, std::string> = 0;
 };
 
 // Bound once by the executable. Strings have static storage. Opening a
 // selection runs only for explicit export requests after reading the entry.
 // `open` is non-throwing: on failure it records a diagnostic on Source and
 // returns nullptr.
-struct FileExporter {
-  // Slash-delimited relative tree, including the trailing slash.
-  std::string_view generated_tree;
-  std::string_view selector_flag;
-  std::string_view output_flag;
-  const char* usage;
-  const char* conflict;
-  std::unique_ptr<ModelSelection> (*open)(Source&,
-                                          const std::filesystem::path&);
+struct FileExporter
+{
+    // Slash-delimited relative tree, including the trailing slash.
+    std::string_view m_GeneratedTree;
+    std::string_view m_SelectorFlag;
+    std::string_view m_OutputFlag;
+    const char* m_Usage;
+    const char* m_Conflict;
+    std::unique_ptr<ModelSelection> (*m_Open)(Source&, const std::filesystem::path&);
 };
 
-struct FileExport {
-  const FileExporter& exporter;
-  std::filesystem::path selector, output;
-  std::filesystem::path* Destination(std::string_view option) {
-    if (option == exporter.selector_flag) {
-      return &selector;
+struct FileExport
+{
+    const FileExporter& m_Exporter;
+    std::filesystem::path m_Selector, m_Output;
+    auto Destination(std::string_view option) -> std::filesystem::path*
+    {
+        if (option == m_Exporter.m_SelectorFlag)
+        {
+            return &m_Selector;
+        }
+        if (option == m_Exporter.m_OutputFlag)
+        {
+            return &m_Output;
+        }
+        return nullptr;
     }
-    if (option == exporter.output_flag) {
-      return &output;
-    }
-    return nullptr;
-  }
-  std::expected<bool, const char*> Validate(bool standalone_check) const;
+    auto Validate(bool standaloneCheck) const -> std::expected<bool, const char*>;
 };
-}  // namespace Agni
+} // namespace Agni

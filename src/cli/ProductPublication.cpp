@@ -19,281 +19,301 @@
 #include "progress.hpp"
 #include "support/ToolName.hpp"
 
-namespace Agni::cli {
-namespace fs = std::filesystem;
+namespace Agni::Cli
+{
+namespace Fs = std::filesystem;
 
-std::expected<void, Project::Error> ProductPublication::GuardMetadata(
-    const fs::path& written, const char* what) const {
-  for (const auto& [id, package] : graph.m_Packages) {
-    (void)id;
-    if (Agni::SamePath(written, package.m_Root / "agni.toml") ||
-        Agni::SamePath(written, package.m_Root / "agni.lock") ||
-        Agni::SamePath(written, package.m_Root / "crux.toml") ||
-        Agni::SamePath(written, package.m_Root / "crux.lock")) {
-      return std::unexpected(Project::Error(
-          "PKG0003", std::string(what) +
-                         " must not overwrite package metadata or a linked "
-                         "alias of it"));
-    }
-  }
-  return {};
-}
-
-std::expected<void, Project::Error> ProductPublication::Preflight(
-    const fs::path& destination) const {
-  if (integration) {
-    if (!copy_to.empty()) {
-      const auto inside_copy = copy_to.lexically_relative(root);
-      if (!inside_copy.empty() && (*inside_copy.begin() == ".agni" ||
-                                   *inside_copy.begin() == ".crux")) {
-        if (const auto ok =
-                Agni::TryRequireNoLinks(root, inside_copy, "copy_to directory");
-            !ok) {
-          return std::unexpected(Project::Error("PKG0002", ok.error()));
+auto ProductPublication::GuardMetadata(const Fs::path& written, const char* what) const
+    -> std::expected<void, Project::Error>
+{
+    for (const auto& [k_Id, k_Package] : m_Graph.m_Packages)
+    {
+        (void)k_Id;
+        if (Agni::SamePath(written, k_Package.m_Root / "agni.toml") ||
+            Agni::SamePath(written, k_Package.m_Root / "agni.lock") ||
+            Agni::SamePath(written, k_Package.m_Root / "crux.toml") ||
+            Agni::SamePath(written, k_Package.m_Root / "crux.lock"))
+        {
+            return std::unexpected(Project::Error("PKG0003", std::string(what) +
+                                                                 " must not overwrite package metadata or a linked "
+                                                                 "alias of it"));
         }
-      }
-      if (const auto ok =
-              GuardMetadata(copy_to / destination.filename(), "copy output");
-          !ok) {
-        return ok;
-      }
-      std::error_code ec;
-      if (fs::exists(copy_to, ec) && !fs::is_directory(copy_to, ec)) {
-        return std::unexpected(Project::Error(
-            "PKG0002", "cannot create copy_to directory: " + copy_to.string()));
-      }
-    }
-    if (const auto ok = integration->TryPreflight(destination, copy_to); !ok) {
-      return ok;
-    }
-  }
-  return {};
-}
-
-std::expected<void, Project::Error> ProductPublication::Publish(
-    const fs::path& destination, const std::string& header,
-    const RuntimeSidecar& runtime, std::vector<std::string>& copied) const {
-  if (copy_to.empty()) {
-    if (integration) {
-      if (const auto ok = integration->TryDeploy(destination, copy_to, copied);
-          !ok) {
-        return ok;
-      }
     }
     return {};
-  }
-  const auto inside_copy = copy_to.lexically_relative(root);
-  if (!inside_copy.empty() &&
-      (*inside_copy.begin() == ".agni" || *inside_copy.begin() == ".crux")) {
-    if (const auto ok =
-            Agni::TryRequireNoLinks(root, inside_copy, "copy_to directory");
-        !ok) {
-      return std::unexpected(Project::Error("PKG0002", ok.error()));
-    }
-  }
-  std::error_code dir_ec;
-  fs::create_directories(copy_to, dir_ec);
-  if (dir_ec || !fs::is_directory(copy_to, dir_ec)) {
-    return std::unexpected(Project::Error(
-        "PKG0002", "cannot create copy_to directory: " + copy_to.string()));
-  }
-  const auto copy_artifact =
-      [&](const fs::path& src,
-          const char* what) -> std::expected<void, Project::Error> {
-    std::error_code src_ec;
-    if (src.empty() || !fs::is_regular_file(src, src_ec) || src_ec) {
-      return {};
-    }
-    const fs::path dst_file = (copy_to / src.filename()).lexically_normal();
-    if (Agni::SamePath(src, dst_file)) {
-      return {};
-    }
-    if (const auto ok = GuardMetadata(dst_file, what); !ok) {
-      return ok;
-    }
-    const fs::path staged =
-        copy_to / ("." + dst_file.filename().string() + (".agni-copy.tmp"));
-    std::error_code copy_ec;
-    fs::copy_file(src, staged, fs::copy_options::overwrite_existing, copy_ec);
-    if (copy_ec) {
-      std::error_code ignored;
-      fs::remove(staged, ignored);
-      return std::unexpected(Project::Error(
-          "PKG0002", "cannot copy " + src.string() + " to " +
-                         dst_file.string() + ": " + copy_ec.message()));
-    }
-    if (const auto pub = Agni::TryPublishFile(staged, dst_file); !pub) {
-      std::error_code ignored;
-      fs::remove(staged, ignored);
-      return std::unexpected(Project::Error("PKG0002", pub.error()));
-    }
-    copied.push_back(dst_file.string());
-    if (verbose) {
-      const std::lock_guard<std::mutex> lock(verbose_mu);
-      const Agni::progress::Hold quiet_progress;
-      std::cerr << '[' << Agni::k_ToolName << "] copied " << dst_file.string()
-                << '\n';
+}
+
+auto ProductPublication::Preflight(const Fs::path& destination) const -> std::expected<void, Project::Error>
+{
+    if (m_Integration)
+    {
+        if (!m_CopyTo.empty())
+        {
+            const auto k_InsideCopy = m_CopyTo.lexically_relative(m_Root);
+            if (!k_InsideCopy.empty() && (*k_InsideCopy.begin() == ".agni" || *k_InsideCopy.begin() == ".crux"))
+            {
+                if (const auto k_Ok = Agni::TryRequireNoLinks(m_Root, k_InsideCopy, "copy_to directory"); !k_Ok)
+                {
+                    return std::unexpected(Project::Error("PKG0002", k_Ok.error()));
+                }
+            }
+            if (const auto k_Ok = GuardMetadata(m_CopyTo / destination.filename(), "copy output"); !k_Ok)
+            {
+                return k_Ok;
+            }
+            std::error_code ec;
+            if (Fs::exists(m_CopyTo, ec) && !Fs::is_directory(m_CopyTo, ec))
+            {
+                return std::unexpected(
+                    Project::Error("PKG0002", "cannot create copy_to directory: " + m_CopyTo.string()));
+            }
+        }
+        if (const auto k_Ok = m_Integration->TryPreflight(destination, m_CopyTo); !k_Ok)
+        {
+            return k_Ok;
+        }
     }
     return {};
-  };
-  copied.clear();
-  // Validate and stage any dev-shared-deps runtime BEFORE publishing
-  // `destination` so a failed check never leaves an orphan EXE without its DLL,
-  // and verify the digest on the staged temp file to close any check-then-use
-  // TOCTOU window.
-  struct StagedDevDepsCopy {
-    fs::path staged;
-    fs::path dst_file;
-    bool published = false;
-    ~StagedDevDepsCopy() {
-      if (!published && !staged.empty()) {
-        std::error_code ignored;
-        fs::remove(staged, ignored);
-      }
-    }
-  };
-  std::optional<StagedDevDepsCopy> staged_dev_deps;
-  if (runtime.effective_dev_shared_deps) {
-    std::error_code abs_ec;
-    const auto abs_src = fs::absolute(runtime.source, abs_ec);
-    if (abs_ec) {
-      return std::unexpected(
-          Project::Error("PKG0002", "cannot resolve dev-shared-deps paths"));
-    }
-    const auto abs_dst = fs::absolute(destination, abs_ec);
-    if (abs_ec) {
-      return std::unexpected(
-          Project::Error("PKG0002", "cannot resolve dev-shared-deps paths"));
-    }
-    const fs::path slot = Agni::cache_slot(
-        abs_src.lexically_normal().string(), abs_dst.lexically_normal(),
-        Agni::opt_option(runtime.opt), false, runtime.sanitize_key,
-        runtime.effective_lto);
-    const fs::path slot_dir = runtime.cache_root / slot;
-    if (const auto ok = Agni::TryRequireNoLinks(
-            slot_dir, fs::path("dev-deps-sidecar"), "dev-deps sidecar");
-        !ok) {
-      return std::unexpected(Project::Error("PKG0002", ok.error()));
-    }
-    const auto sc = Agni::ReadBounded(slot_dir / "dev-deps-sidecar", 512);
-    if (sc.m_Status != Agni::BoundedRead::Status::Ok) {
-      return std::unexpected(Project::Error(
-          "PKG0002",
-          "cannot copy dev-shared-deps runtime: missing or unreadable "
-          "dev-deps-sidecar"));
-    }
-    const auto secret_res = Agni::LoadOrCreateCacheSecret();
-    if (!secret_res) {
-      return std::unexpected(Project::Error("PKG0002", secret_res.error()));
-    }
-    const auto secret = *secret_res;
-    const auto parsed = Agni::parse_dev_deps_sidecar(secret, sc.m_Text);
-    if (!parsed) {
-      return std::unexpected(Project::Error(
-          "PKG0002",
-          "cannot copy dev-shared-deps runtime: invalid or tampered "
-          "dev-deps-sidecar"));
-    }
-    if (parsed->has_runtime) {
-      const fs::path rt_src = destination.parent_path() / parsed->filename;
-      if (const auto ok = Agni::TryRequireNoLinks(destination.parent_path(),
-                                                  fs::path(parsed->filename),
-                                                  "dev-shared-deps runtime");
-          !ok) {
-        return std::unexpected(Project::Error("PKG0002", ok.error()));
-      }
-      std::error_code src_ec;
-      if (!fs::is_regular_file(rt_src, src_ec) || src_ec) {
-        return std::unexpected(Project::Error(
-            "PKG0002",
-            "cannot copy dev-shared-deps runtime: missing adjacent runtime "
-            "library '" +
-                parsed->filename + "'"));
-      }
-      const fs::path rt_dst = (copy_to / rt_src.filename()).lexically_normal();
-      if (!Agni::SamePath(rt_src, rt_dst)) {
-        if (const auto ok =
-                GuardMetadata(rt_dst, "copy dev-shared-deps runtime");
-            !ok) {
-          return ok;
-        }
-        const fs::path rt_staged =
-            copy_to / ("." + rt_dst.filename().string() + (".agni-copy.tmp"));
-        std::error_code copy_ec;
-        fs::copy_file(rt_src, rt_staged, fs::copy_options::overwrite_existing,
-                      copy_ec);
-        if (copy_ec) {
-          std::error_code ignored;
-          fs::remove(rt_staged, ignored);
-          return std::unexpected(Project::Error(
-              "PKG0002", "cannot copy " + rt_src.string() + " to " +
-                             rt_dst.string() + ": " + copy_ec.message()));
-        }
-        if (!Agni::MatchesDevRuntime(secret, rt_staged, parsed->digest)) {
-          std::error_code ignored;
-          fs::remove(rt_staged, ignored);
-          return std::unexpected(Project::Error(
-              "PKG0002",
-              "cannot copy dev-shared-deps runtime: adjacent runtime "
-              "library '" +
-                  parsed->filename + "' failed integrity verification"));
-        }
-        staged_dev_deps.emplace(rt_staged, rt_dst, false);
-      } else {
-        if (!Agni::MatchesDevRuntime(secret, rt_src, parsed->digest)) {
-          return std::unexpected(Project::Error(
-              "PKG0002",
-              "cannot copy dev-shared-deps runtime: adjacent runtime "
-              "library '" +
-                  parsed->filename + "' failed integrity verification"));
-        }
-      }
-    }
-  }
-  if (integration) {
-    if (const auto ok = integration->TryDeploy(destination, copy_to, copied);
-        !ok) {
-      return ok;
-    }
-  }
-  if (const auto ok = copy_artifact(destination, "copy output"); !ok) {
-    return ok;
-  }
-  if (!header.empty()) {
-    if (const auto ok = copy_artifact(fs::path(header), "copy C header"); !ok) {
-      return ok;
-    }
-  }
-  const auto ext = destination.extension();
-  if (ext == ".dll") {
-    auto implib = destination;
-    implib.replace_extension(".lib");
-    if (const auto ok = copy_artifact(implib, "copy import library"); !ok) {
-      return ok;
-    }
-  }
-  if (ext == ".exe" || ext == ".dll") {
-    auto pdb = destination;
-    pdb.replace_extension(".pdb");
-    if (const auto ok = copy_artifact(pdb, "copy PDB"); !ok) {
-      return ok;
-    }
-  }
-  if (staged_dev_deps) {
-    if (const auto pub = Agni::TryPublishFile(staged_dev_deps->staged,
-                                              staged_dev_deps->dst_file);
-        !pub) {
-      return std::unexpected(Project::Error("PKG0002", pub.error()));
-    }
-    staged_dev_deps->published = true;
-    copied.push_back(staged_dev_deps->dst_file.string());
-    if (verbose) {
-      const std::lock_guard<std::mutex> lock(verbose_mu);
-      const Agni::progress::Hold quiet_progress;
-      std::cerr << '[' << Agni::k_ToolName << "] copied "
-                << staged_dev_deps->dst_file.string() << '\n';
-    }
-  }
-  return {};
 }
-}  // namespace Agni::cli
+
+auto ProductPublication::Publish(const Fs::path& destination, const std::string& header, const RuntimeSidecar& runtime,
+                                 std::vector<std::string>& copied) const -> std::expected<void, Project::Error>
+{
+    if (m_CopyTo.empty())
+    {
+        if (m_Integration)
+        {
+            if (const auto k_Ok = m_Integration->TryDeploy(destination, m_CopyTo, copied); !k_Ok)
+            {
+                return k_Ok;
+            }
+        }
+        return {};
+    }
+    const auto k_InsideCopy = m_CopyTo.lexically_relative(m_Root);
+    if (!k_InsideCopy.empty() && (*k_InsideCopy.begin() == ".agni" || *k_InsideCopy.begin() == ".crux"))
+    {
+        if (const auto k_Ok = Agni::TryRequireNoLinks(m_Root, k_InsideCopy, "copy_to directory"); !k_Ok)
+        {
+            return std::unexpected(Project::Error("PKG0002", k_Ok.error()));
+        }
+    }
+    std::error_code dirEc;
+    Fs::create_directories(m_CopyTo, dirEc);
+    if (dirEc || !Fs::is_directory(m_CopyTo, dirEc))
+    {
+        return std::unexpected(Project::Error("PKG0002", "cannot create copy_to directory: " + m_CopyTo.string()));
+    }
+    const auto k_CopyArtifact = [&](const Fs::path& src, const char* what) -> std::expected<void, Project::Error>
+    {
+        std::error_code srcEc;
+        if (src.empty() || !Fs::is_regular_file(src, srcEc) || srcEc)
+        {
+            return {};
+        }
+        const Fs::path k_DstFile = (m_CopyTo / src.filename()).lexically_normal();
+        if (Agni::SamePath(src, k_DstFile))
+        {
+            return {};
+        }
+        if (const auto k_Ok = GuardMetadata(k_DstFile, what); !k_Ok)
+        {
+            return k_Ok;
+        }
+        const Fs::path k_Staged = m_CopyTo / ("." + k_DstFile.filename().string() + (".agni-copy.tmp"));
+        std::error_code copyEc;
+        Fs::copy_file(src, k_Staged, Fs::copy_options::overwrite_existing, copyEc);
+        if (copyEc)
+        {
+            std::error_code ignored;
+            Fs::remove(k_Staged, ignored);
+            return std::unexpected(Project::Error("PKG0002", "cannot copy " + src.string() + " to " +
+                                                                 k_DstFile.string() + ": " + copyEc.message()));
+        }
+        if (const auto k_Pub = Agni::TryPublishFile(k_Staged, k_DstFile); !k_Pub)
+        {
+            std::error_code ignored;
+            Fs::remove(k_Staged, ignored);
+            return std::unexpected(Project::Error("PKG0002", k_Pub.error()));
+        }
+        copied.push_back(k_DstFile.string());
+        if (m_Verbose)
+        {
+            const std::lock_guard<std::mutex> k_Lock(m_VerboseMu);
+            const Agni::progress::Hold k_QuietProgress;
+            std::cerr << '[' << Agni::k_ToolName << "] copied " << k_DstFile.string() << '\n';
+        }
+        return {};
+    };
+    copied.clear();
+    // Validate and stage any dev-shared-deps runtime BEFORE publishing
+    // `destination` so a failed check never leaves an orphan EXE without its DLL,
+    // and verify the digest on the staged temp file to close any check-then-use
+    // TOCTOU window.
+    struct StagedDevDepsCopy
+    {
+        Fs::path m_Staged;
+        Fs::path m_DstFile;
+        bool m_Published = false;
+        ~StagedDevDepsCopy()
+        {
+            if (!m_Published && !m_Staged.empty())
+            {
+                std::error_code ignored;
+                Fs::remove(m_Staged, ignored);
+            }
+        }
+    };
+    std::optional<StagedDevDepsCopy> stagedDevDeps;
+    if (runtime.m_EffectiveDevSharedDeps)
+    {
+        std::error_code absEc;
+        const auto k_AbsSrc = Fs::absolute(runtime.m_Source, absEc);
+        if (absEc)
+        {
+            return std::unexpected(Project::Error("PKG0002", "cannot resolve dev-shared-deps paths"));
+        }
+        const auto k_AbsDst = Fs::absolute(destination, absEc);
+        if (absEc)
+        {
+            return std::unexpected(Project::Error("PKG0002", "cannot resolve dev-shared-deps paths"));
+        }
+        const Fs::path k_Slot =
+            Agni::cache_slot(k_AbsSrc.lexically_normal().string(), k_AbsDst.lexically_normal(),
+                             Agni::opt_option(runtime.m_Opt), false, runtime.m_SanitizeKey, runtime.m_EffectiveLto);
+        const Fs::path k_SlotDir = runtime.m_CacheRoot / k_Slot;
+        if (const auto k_Ok = Agni::TryRequireNoLinks(k_SlotDir, Fs::path("dev-deps-sidecar"), "dev-deps sidecar");
+            !k_Ok)
+        {
+            return std::unexpected(Project::Error("PKG0002", k_Ok.error()));
+        }
+        const auto k_Sc = Agni::ReadBounded(k_SlotDir / "dev-deps-sidecar", 512);
+        if (k_Sc.m_Status != Agni::BoundedRead::Status::Ok)
+        {
+            return std::unexpected(Project::Error("PKG0002",
+                                                  "cannot copy dev-shared-deps runtime: missing or unreadable "
+                                                  "dev-deps-sidecar"));
+        }
+        const auto k_SecretRes = Agni::LoadOrCreateCacheSecret();
+        if (!k_SecretRes)
+        {
+            return std::unexpected(Project::Error("PKG0002", k_SecretRes.error()));
+        }
+        const auto k_Secret = *k_SecretRes;
+        const auto k_Parsed = Agni::parse_dev_deps_sidecar(k_Secret, k_Sc.m_Text);
+        if (!k_Parsed)
+        {
+            return std::unexpected(Project::Error("PKG0002", "cannot copy dev-shared-deps runtime: invalid or tampered "
+                                                             "dev-deps-sidecar"));
+        }
+        if (k_Parsed->has_runtime)
+        {
+            const Fs::path k_RtSrc = destination.parent_path() / k_Parsed->filename;
+            if (const auto k_Ok = Agni::TryRequireNoLinks(destination.parent_path(), Fs::path(k_Parsed->filename),
+                                                          "dev-shared-deps runtime");
+                !k_Ok)
+            {
+                return std::unexpected(Project::Error("PKG0002", k_Ok.error()));
+            }
+            std::error_code srcEc;
+            if (!Fs::is_regular_file(k_RtSrc, srcEc) || srcEc)
+            {
+                return std::unexpected(
+                    Project::Error("PKG0002", "cannot copy dev-shared-deps runtime: missing adjacent runtime "
+                                              "library '" +
+                                                  k_Parsed->filename + "'"));
+            }
+            const Fs::path k_RtDst = (m_CopyTo / k_RtSrc.filename()).lexically_normal();
+            if (!Agni::SamePath(k_RtSrc, k_RtDst))
+            {
+                if (const auto k_Ok = GuardMetadata(k_RtDst, "copy dev-shared-deps runtime"); !k_Ok)
+                {
+                    return k_Ok;
+                }
+                const Fs::path k_RtStaged = m_CopyTo / ("." + k_RtDst.filename().string() + (".agni-copy.tmp"));
+                std::error_code copyEc;
+                Fs::copy_file(k_RtSrc, k_RtStaged, Fs::copy_options::overwrite_existing, copyEc);
+                if (copyEc)
+                {
+                    std::error_code ignored;
+                    Fs::remove(k_RtStaged, ignored);
+                    return std::unexpected(Project::Error("PKG0002", "cannot copy " + k_RtSrc.string() + " to " +
+                                                                         k_RtDst.string() + ": " + copyEc.message()));
+                }
+                if (!Agni::MatchesDevRuntime(k_Secret, k_RtStaged, k_Parsed->digest))
+                {
+                    std::error_code ignored;
+                    Fs::remove(k_RtStaged, ignored);
+                    return std::unexpected(
+                        Project::Error("PKG0002", "cannot copy dev-shared-deps runtime: adjacent runtime "
+                                                  "library '" +
+                                                      k_Parsed->filename + "' failed integrity verification"));
+                }
+                stagedDevDeps.emplace(k_RtStaged, k_RtDst, false);
+            }
+            else
+            {
+                if (!Agni::MatchesDevRuntime(k_Secret, k_RtSrc, k_Parsed->digest))
+                {
+                    return std::unexpected(
+                        Project::Error("PKG0002", "cannot copy dev-shared-deps runtime: adjacent runtime "
+                                                  "library '" +
+                                                      k_Parsed->filename + "' failed integrity verification"));
+                }
+            }
+        }
+    }
+    if (m_Integration)
+    {
+        if (const auto k_Ok = m_Integration->TryDeploy(destination, m_CopyTo, copied); !k_Ok)
+        {
+            return k_Ok;
+        }
+    }
+    if (const auto k_Ok = k_CopyArtifact(destination, "copy output"); !k_Ok)
+    {
+        return k_Ok;
+    }
+    if (!header.empty())
+    {
+        if (const auto k_Ok = k_CopyArtifact(Fs::path(header), "copy C header"); !k_Ok)
+        {
+            return k_Ok;
+        }
+    }
+    const auto k_Ext = destination.extension();
+    if (k_Ext == ".dll")
+    {
+        auto implib = destination;
+        implib.replace_extension(".lib");
+        if (const auto k_Ok = k_CopyArtifact(implib, "copy import library"); !k_Ok)
+        {
+            return k_Ok;
+        }
+    }
+    if (k_Ext == ".exe" || k_Ext == ".dll")
+    {
+        auto pdb = destination;
+        pdb.replace_extension(".pdb");
+        if (const auto k_Ok = k_CopyArtifact(pdb, "copy PDB"); !k_Ok)
+        {
+            return k_Ok;
+        }
+    }
+    if (stagedDevDeps)
+    {
+        if (const auto k_Pub = Agni::TryPublishFile(stagedDevDeps->m_Staged, stagedDevDeps->m_DstFile); !k_Pub)
+        {
+            return std::unexpected(Project::Error("PKG0002", k_Pub.error()));
+        }
+        stagedDevDeps->m_Published = true;
+        copied.push_back(stagedDevDeps->m_DstFile.string());
+        if (m_Verbose)
+        {
+            const std::lock_guard<std::mutex> k_Lock(m_VerboseMu);
+            const Agni::progress::Hold k_QuietProgress;
+            std::cerr << '[' << Agni::k_ToolName << "] copied " << stagedDevDeps->m_DstFile.string() << '\n';
+        }
+    }
+    return {};
+}
+} // namespace Agni::Cli

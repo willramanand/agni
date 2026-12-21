@@ -7,26 +7,32 @@
 
 #include "package/Error.hpp"
 
-namespace Agni {
+namespace Agni
+{
 struct TargetDescription;
-namespace Project {
+namespace Project
+{
 struct CImport;
 struct Package;
-}  // namespace Project
-}  // namespace Agni
+} // namespace Project
+} // namespace Agni
 
-namespace Agni::cli {
+namespace Agni::Cli
+{
 // Project bindings report progress on stderr so stdout remains available
 // for the requested project report.
-int RunProjectBinding(std::span<std::string> arguments);
+auto RunProjectBinding(std::span<std::string> arguments) -> int;
 
-struct ManifestBindings {
-  const Project::Package& package;
-  const TargetDescription& target;
-  const std::set<std::string>& extra_known_names;
+struct ManifestBindings
+{
+    const Project::Package& m_Package;
+    const TargetDescription& m_Target;
+    const std::set<std::string>& m_ExtraKnownNames;
 
-  [[nodiscard]] std::expected<void, Project::Error> Generate(
-      bool locked, bool vendor, std::span<const Project::CImport> extra) const;
-  [[nodiscard]] std::expected<void, Project::Error> CheckLock() const;
+    [[nodiscard]]
+    auto Generate(bool locked, bool vendor, std::span<const Project::CImport> extra) const
+        -> std::expected<void, Project::Error>;
+    [[nodiscard]]
+    auto CheckLock() const -> std::expected<void, Project::Error>;
 };
-}  // namespace Agni::cli
+} // namespace Agni::Cli

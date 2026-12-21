@@ -21,94 +21,109 @@
 #include "stage_timer.hpp"
 #include "target.hpp"
 
-namespace Agni {
-namespace fs = std::filesystem;
-std::vector<std::string> OrderLinkInputs(const SharedDependencyPlan& plan,
-                                         const SharedDependencies& shared,
-                                         bool coff_indexed_bundle,
-                                         bool use_persistent_link_cache) {
-  const size_t cgu_count = plan.cgus.m_Cgus.size();
-  std::vector<std::string> link_inputs;
-  link_inputs.reserve(cgu_count + 4);
-  // Phase 4B: at O0 executable links with >= 4 `shipped_std` CGUs (not already
-  // in `dev-deps`), collapse those stdlib objects into a single verified
-  // deterministic static archive (cached under `<cache_root>/bundles/` in
-  // incremental mode, staged under `--no-incremental` so `--verify-incremental`
-  // stays byte-identical).
-  std::optional<fs::path> std_bundle_path;
-  std::vector<bool> bundled_cgu(cgu_count, false);
-  if (!plan.file_plan.optimize && plan.file_request.library_kind.empty() &&
-      plan.file_request.sanitize.empty()) {
-    std::vector<StdBundleMember> std_members;
-    for (size_t i = 0; i < cgu_count; ++i) {
-      if (IsStdCacheEligible(plan.program, plan.cgus, i) && !shared.units[i]) {
-        std_members.push_back(StdBundleMember{plan.artifacts.keys[i],
-                                              plan.artifacts.digests[i],
-                                              plan.artifacts.objects[i]});
-      }
-    }
-    if (std_members.size() >= k_StdBundleMinObjects) {
-      StageScope bundle_stage("std_bundle");
-      std_bundle_path = PrepareStdBundle(
-          plan.cache_state.secret, plan.file_plan.triple,
-          plan.file_plan.selected->arch, std::move(std_members),
-          use_persistent_link_cache ? plan.file_request.cache_root : fs::path{},
-          plan.staging.path /
-              (coff_indexed_bundle ? "std-bundle.lib" : "std-bundle.a"),
-          use_persistent_link_cache ? &plan.cache_state.stat_index : nullptr,
-          coff_indexed_bundle);
-      if (std_bundle_path) {
-        for (size_t i = 0; i < cgu_count; ++i) {
-          if (IsStdCacheEligible(plan.program, plan.cgus, i) &&
-              !shared.units[i]) {
-            bundled_cgu[i] = true;
-          }
+namespace Agni
+{
+namespace Fs = std::filesystem;
+auto OrderLinkInputs(const SharedDependencyPlan& plan, const SharedDependencies& shared, bool coffIndexedBundle,
+                     bool usePersistentLinkCache) -> std::vector<std::string>
+{
+    const size_t k_CguCount = plan.m_Cgus.m_Cgus.size();
+    std::vector<std::string> linkInputs;
+    linkInputs.reserve(k_CguCount + 4);
+    // Phase 4B: at O0 executable links with >= 4 `shipped_std` CGUs (not already
+    // in `dev-deps`), collapse those stdlib objects into a single verified
+    // deterministic static archive (cached under `<cache_root>/bundles/` in
+    // incremental mode, staged under `--no-incremental` so `--verify-incremental`
+    // stays byte-identical).
+    std::optional<Fs::path> stdBundlePath;
+    std::vector<bool> bundledCgu(k_CguCount, false);
+    if (!plan.m_FilePlan.m_Optimize && plan.m_FileRequest.m_LibraryKind.empty() &&
+        plan.m_FileRequest.m_Sanitize.empty())
+    {
+        std::vector<StdBundleMember> stdMembers;
+        for (size_t i = 0; i < k_CguCount; ++i)
+        {
+            if (IsStdCacheEligible(plan.m_Program, plan.m_Cgus, i) && !shared.m_Units[i])
+            {
+                stdMembers.push_back(StdBundleMember{plan.m_Artifacts.m_Keys[i], plan.m_Artifacts.m_Digests[i],
+                                                     plan.m_Artifacts.m_Objects[i]});
+            }
         }
-      }
-    }
-  }
-  bool bundle_inserted = false;
-  for (size_t i = 0; i < cgu_count; ++i) {
-    if (shared.units[i]) {
-      continue;
-    }
-    if (bundled_cgu[i]) {
-      if (!bundle_inserted) {
-        if (coff_indexed_bundle) {
-          link_inputs.push_back(std_bundle_path->string());
-        } else {
-          link_inputs.emplace_back("--whole-archive");
-          link_inputs.push_back(std_bundle_path->string());
-          link_inputs.emplace_back("--no-whole-archive");
+        if (stdMembers.size() >= k_StdBundleMinObjects)
+        {
+            const StageScope k_BundleStage("std_bundle");
+            stdBundlePath = PrepareStdBundle(
+                plan.m_CacheState.k_Secret, plan.m_FilePlan.m_Triple, plan.m_FilePlan.m_Selected->arch,
+                std::move(stdMembers), usePersistentLinkCache ? plan.m_FileRequest.m_CacheRoot : Fs::path{},
+                plan.m_Staging.m_Path / (coffIndexedBundle ? "std-bundle.lib" : "std-bundle.a"),
+                usePersistentLinkCache ? &plan.m_CacheState.m_StatIndex : nullptr, coffIndexedBundle);
+            if (stdBundlePath)
+            {
+                for (size_t i = 0; i < k_CguCount; ++i)
+                {
+                    if (IsStdCacheEligible(plan.m_Program, plan.m_Cgus, i) && !shared.m_Units[i])
+                    {
+                        bundledCgu[i] = true;
+                    }
+                }
+            }
         }
-        bundle_inserted = true;
-      }
-      continue;
     }
-    link_inputs.push_back(plan.artifacts.objects[i].string());
-  }
-  if (!shared.result || !shared.result->m_IncludesRuntime) {
-    link_inputs.push_back(plan.runtime.linked_runtime.string());
-  }
-  for (size_t v = 0; v < plan.runtime.vendored.m_Archives.size(); ++v) {
-    if (!shared.archives[v]) {
-      link_inputs.push_back(plan.runtime.vendored.m_Archives[v].string());
+    bool bundleInserted = false;
+    for (size_t i = 0; i < k_CguCount; ++i)
+    {
+        if (shared.m_Units[i])
+        {
+            continue;
+        }
+        if (bundledCgu[i])
+        {
+            if (!bundleInserted)
+            {
+                if (coffIndexedBundle)
+                {
+                    linkInputs.push_back(stdBundlePath->string());
+                }
+                else
+                {
+                    linkInputs.emplace_back("--whole-archive");
+                    linkInputs.push_back(stdBundlePath->string());
+                    linkInputs.emplace_back("--no-whole-archive");
+                }
+                bundleInserted = true;
+            }
+            continue;
+        }
+        linkInputs.push_back(plan.m_Artifacts.m_Objects[i].string());
     }
-  }
-  // VG G3a (PK.2): compiled host C / C++ archives from [c-source.*].
-  for (const auto& archive : plan.file_request.link_archives) {
-    link_inputs.push_back(archive);
-  }
-  if (shared.result) {
-    link_inputs.push_back(shared.result->m_LinkInput.string());
-  }
-  link_inputs.push_back(plan.runtime.linked_int128.string());
-  for (const size_t size : plan.artifacts.sizes) {
-    plan.timings.counters.link_input_bytes += size;
-  }
-  plan.timings.counters.link_input_bytes +=
-      plan.file_plan.runtime_bytes.size() + plan.file_plan.int128_bytes.size();
+    if (!shared.m_Result || !shared.m_Result->m_IncludesRuntime)
+    {
+        linkInputs.push_back(plan.m_Runtime.m_LinkedRuntime.string());
+    }
+    for (size_t v = 0; v < plan.m_Runtime.m_Vendored.m_Archives.size(); ++v)
+    {
+        if (!shared.m_Archives[v])
+        {
+            linkInputs.push_back(plan.m_Runtime.m_Vendored.m_Archives[v].string());
+        }
+    }
+    // VG G3a (PK.2): compiled host C / C++ archives from [c-source.*].
+    for (const auto& archive : plan.m_FileRequest.m_LinkArchives)
+    {
+        linkInputs.push_back(archive);
+    }
+    if (shared.m_Result)
+    {
+        linkInputs.push_back(shared.m_Result->m_LinkInput.string());
+    }
+    linkInputs.push_back(plan.m_Runtime.m_LinkedInt128.string());
+    for (const size_t k_Size : plan.m_Artifacts.m_Sizes)
+    {
+        plan.m_Timings.counters.link_input_bytes += k_Size;
+    }
+    plan.m_Timings.counters.link_input_bytes +=
+        plan.m_FilePlan.m_RuntimeBytes.size() + plan.m_FilePlan.m_Int128Bytes.size();
 
-  return link_inputs;
+    return linkInputs;
 }
-}  // namespace Agni
+} // namespace Agni

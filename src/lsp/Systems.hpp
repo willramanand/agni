@@ -7,17 +7,16 @@
 #include "analysis/ResolutionIndex.hpp"
 #include "lsp/Documents.hpp"
 
-namespace Agni::lsp {
+namespace Agni::Lsp
+{
 // The markdown block under the declaration `found` names: size / align / field
 // offsets / padding for a structure, size / align for an enumeration, the
 // folded value of a constant, the
 // `@target` conditions an active item carries. Empty when there is nothing to
 // add.
-std::string SystemsBlock(const Analysis& analysis,
-                         const SymbolReference& found);
+auto SystemsBlock(const Analysis& analysis, const SymbolReference& found) -> std::string;
 // `new T`: the heap bytes the allocation owns, for the structure / enumeration
 // `type` names, shown as `spelled` (the path as written, `mod::T`; empty -> the
 // declared name).
-std::string NewAllocation(const Analysis& analysis, const SymbolReference& type,
-                          std::string_view spelled = {});
-}  // namespace Agni::lsp
+auto NewAllocation(const Analysis& analysis, const SymbolReference& type, std::string_view spelled = {}) -> std::string;
+} // namespace Agni::Lsp

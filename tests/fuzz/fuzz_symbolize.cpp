@@ -33,26 +33,26 @@ void require(bool condition, const char* what) {
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
-    namespace cli = Agni::cli;
+    namespace Cli = Agni::Cli;
     const std::string_view input(reinterpret_cast<const char*>(data), size);
     constexpr std::string_view separator = "\n--crux-symbolizer--\n";
     const auto split = input.find(separator);
     const auto log = input.substr(0, split);
     const auto output = split == std::string_view::npos ? std::string_view()
                                                         : input.substr(split + separator.size());
-    const auto scan = cli::ScanTrace(log);
-    require(scan.frames.size() <= cli::SymbolizeLimits::kFrames, "frame bound");
+    const auto scan = Cli::ScanTrace(log);
+    require(scan.m_Frames.size() <= Cli::SymbolizeLimits::k_Frames, "frame bound");
     size_t previous = 0;
-    for (const auto& frame : scan.frames) {
-        require(frame.begin >= previous && frame.begin < frame.end && frame.end <= log.size(),
+    for (const auto& frame : scan.m_Frames) {
+        require(frame.m_Begin >= previous && frame.m_Begin < frame.m_End && frame.m_End <= log.size(),
                 "frame span");
-        previous = frame.end;
+        previous = frame.m_End;
     }
     bool resolved = true;
-    const auto rewritten = cli::RewriteTrace(log, scan, output, resolved);
+    const auto rewritten = Cli::RewriteTrace(log, scan, output, resolved);
     require(resolved || rewritten == log, "unresolved rewrite changed the log");
-    require(!scan.frames.empty() || rewritten == log, "frameless rewrite changed the log");
-    const auto id = cli::ExecutableBuildId(input);
+    require(!scan.m_Frames.empty() || rewritten == log, "frameless rewrite changed the log");
+    const auto id = Cli::ExecutableBuildId(input);
     require(id.size() % 2 == 0, "build id hex");
     return 0;
 }

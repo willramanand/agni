@@ -2,7 +2,8 @@
 
 #include <string>
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 
@@ -10,6 +11,6 @@ struct Program;
 // engine's result for every laid-out non-generic struct / c struct / c union of
 // the non-std modules, sorted by name: {"records":[{name, kind, size, align,
 // fields:[{name, offset, size, align}]}]}.
-std::string LayoutReport(const Program& program);
+auto LayoutReport(const Program& program) -> std::string;
 
-}  // namespace Agni
+} // namespace Agni

@@ -20,76 +20,87 @@
 #include "source/InputProbe.hpp"
 #include "source/SourceFile.hpp"
 
-namespace Agni {
-std::vector<InputProbe> UniqueInputProbes(const Program& program) {
-  std::vector<InputProbe> probes;
-  std::set<
-      std::tuple<char, std::string_view, std::string_view, std::string_view>>
-      seen;
-  for (const auto& probe : program.m_InputsLog) {
-    if (seen.emplace(static_cast<char>(probe.m_Kind), probe.m_Path, probe.m_Other,
-                     probe.m_Result)
-            .second) {
-      probes.push_back(probe);
+namespace Agni
+{
+auto UniqueInputProbes(const Program& program) -> std::vector<InputProbe>
+{
+    std::vector<InputProbe> probes;
+    std::set<std::tuple<char, std::string_view, std::string_view, std::string_view>> seen;
+    for (const auto& probe : program.m_InputsLog)
+    {
+        if (seen.emplace(static_cast<char>(probe.m_Kind), probe.m_Path, probe.m_Other, probe.m_Result).second)
+        {
+            probes.push_back(probe);
+        }
     }
-  }
-  return probes;
+    return probes;
 }
 
-namespace fs = std::filesystem;
+namespace Fs = std::filesystem;
 
-std::vector<std::string> CollectDependencies(
-    const FileRequest& file_request, const Program& program, bool exporting,
-    const std::vector<InputFile>& extra_files, const fs::path& extra_runtime) {
-  std::vector<std::string> deps;
-  deps.reserve(program.m_Units.size() + extra_files.size() +
-               file_request.link_archives.size() + 3);
-  for (const auto& unit : program.m_Units) {
-    deps.push_back(unit->m_Source->m_Path);
-    for (const auto& file : unit->m_Embedded) {
-      deps.push_back(file.m_Path);
+auto CollectDependencies(const FileRequest& fileRequest, const Program& program, bool exporting,
+                         const std::vector<InputFile>& extraFiles, const Fs::path& extraRuntime)
+    -> std::vector<std::string>
+{
+    std::vector<std::string> deps;
+    deps.reserve(program.m_Units.size() + extraFiles.size() + fileRequest.m_LinkArchives.size() + 3);
+    for (const auto& unit : program.m_Units)
+    {
+        deps.push_back(unit->m_Source->m_Path);
+        for (const auto& file : unit->m_Embedded)
+        {
+            deps.push_back(file.m_Path);
+        }
     }
-  }
-  const auto notices_path = ThirdPartyNoticesPath(file_request.output);
-  for (const auto& file : extra_files) {
-    if (file.m_Path != notices_path) {
-      deps.push_back(file.m_Path);
+    const auto k_NoticesPath = ThirdPartyNoticesPath(fileRequest.m_Output);
+    for (const auto& file : extraFiles)
+    {
+        if (file.m_Path != k_NoticesPath)
+        {
+            deps.push_back(file.m_Path);
+        }
     }
-  }
-  if (!extra_runtime.empty()) {
-    deps.push_back(extra_runtime.string());
-  }
-  auto abs_norm = [](const fs::path& p) {
-    std::error_code ec;
-    const auto abs = fs::absolute(p, ec);
-    return (ec ? p : abs).lexically_normal().string();
-  };
-  if (!file_request.source_plan_path.empty()) {
-    deps.push_back(abs_norm(file_request.source_plan_path));
-  }
-  if (!file_request.test_modules_path.empty()) {
-    deps.push_back(abs_norm(file_request.test_modules_path));
-  }
-  if (exporting) {
-    deps.push_back(abs_norm(file_request.file_export.selector));
-  }
-  for (const auto& archive : file_request.link_archives) {
-    deps.push_back(archive);
-  }
-  return deps;
+    if (!extraRuntime.empty())
+    {
+        deps.push_back(extraRuntime.string());
+    }
+    const auto k_AbsNorm = [](const Fs::path& p)
+    {
+        std::error_code ec;
+        const auto k_Abs = Fs::absolute(p, ec);
+        return (ec ? p : k_Abs).lexically_normal().string();
+    };
+    if (!fileRequest.m_SourcePlanPath.empty())
+    {
+        deps.push_back(k_AbsNorm(fileRequest.m_SourcePlanPath));
+    }
+    if (!fileRequest.m_TestModulesPath.empty())
+    {
+        deps.push_back(k_AbsNorm(fileRequest.m_TestModulesPath));
+    }
+    if (exporting)
+    {
+        deps.push_back(k_AbsNorm(fileRequest.m_FileExport.m_Selector));
+    }
+    for (const auto& archive : fileRequest.m_LinkArchives)
+    {
+        deps.push_back(archive);
+    }
+    return deps;
 }
 
-std::expected<void, std::string> WriteDepfile(
-    const FileRequest& file_request, std::string_view dep_target,
-    const std::vector<std::string>& deps) {
-  if (file_request.emit_deps_path.empty()) {
-    return {};
-  }
-  if (!file_request.emit_deps_path.parent_path().empty()) {
-    std::error_code ec;
-    fs::create_directories(file_request.emit_deps_path.parent_path(), ec);
-  }
-  return TryWriteWholeFile(file_request.emit_deps_path,
-                           format_depfile(dep_target, deps));
+auto WriteDepfile(const FileRequest& fileRequest, std::string_view depTarget, const std::vector<std::string>& deps)
+    -> std::expected<void, std::string>
+{
+    if (fileRequest.m_EmitDepsPath.empty())
+    {
+        return {};
+    }
+    if (!fileRequest.m_EmitDepsPath.parent_path().empty())
+    {
+        std::error_code ec;
+        Fs::create_directories(fileRequest.m_EmitDepsPath.parent_path(), ec);
+    }
+    return TryWriteWholeFile(fileRequest.m_EmitDepsPath, format_depfile(depTarget, deps));
 }
-}  // namespace Agni
+} // namespace Agni

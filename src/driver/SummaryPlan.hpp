@@ -7,7 +7,8 @@
 
 #include "model/BodySummaries.hpp"
 
-namespace Agni {
+namespace Agni
+{
 struct FileRequest;
 struct FilePlan;
 struct BuildIdentity;
@@ -19,42 +20,44 @@ struct Program;
 struct Partition;
 enum class IrFault;
 
-struct SummaryOptions {
-  bool warm;
-  bool retry;
-  IrFault fault;
+struct SummaryOptions
+{
+    bool m_Warm;
+    bool m_Retry;
+    IrFault m_Fault;
 };
 
 // All inputs are borrowed through publication. Each absent map represents
 // a build that has no reachability predictions for that domain.
-struct SummaryProducts {
-  const Program& program;
-  const Partition& cgus;
-  const std::vector<std::optional<std::vector<std::string>>>& callees;
-  const std::vector<std::string>& unit_inputs;
-  const std::filesystem::path& summary_reach_file;
-  const SummaryReachMap* summary_reach;
-  const SummaryReachMap* std_reach;
-  bool use_store;
+struct SummaryProducts
+{
+    const Program& m_Program;
+    const Partition& m_Cgus;
+    const std::vector<std::optional<std::vector<std::string>>>& m_Callees;
+    const std::vector<std::string>& m_UnitInputs;
+    const std::filesystem::path& m_SummaryReachFile;
+    const SummaryReachMap* m_SummaryReach;
+    const SummaryReachMap* m_StdReach;
+    bool m_UseStore;
 };
 
 // Read predictions before loading modules and publish completed facts only
 // after code generation. The program borrows bodies during checking.
-struct SummaryPlan {
-  explicit SummaryPlan(const std::filesystem::path& cache_root,
-                       std::filesystem::path slot);
-  SummaryPlan(const SummaryPlan&) = delete;
-  SummaryPlan& operator=(const SummaryPlan&) = delete;
-  [[nodiscard]] std::expected<void, std::string> Read(
-      const FileRequest& file_request, const FilePlan& file_plan,
-      const BuildIdentity& build_identity, const NoopProbe& input_probe,
-      SnapshotPlan& snapshots, Timings& timings, SummaryOptions options);
-  [[nodiscard]] std::expected<void, std::string> Publish(
-      const FileRequest& file_request, SnapshotPlan& snapshots,
-      Timings& timings, const SummaryProducts& products);
-  const std::filesystem::path request_slot;
-  const std::filesystem::path summary_file;
-  const std::filesystem::path summary_size_file;
-  std::optional<BodySummaries> bodies;
+struct SummaryPlan
+{
+    explicit SummaryPlan(const std::filesystem::path& cacheRoot, std::filesystem::path slot);
+    SummaryPlan(const SummaryPlan&) = delete;
+    auto operator=(const SummaryPlan&) -> SummaryPlan& = delete;
+    [[nodiscard]]
+    auto Read(const FileRequest& fileRequest, const FilePlan& filePlan, const BuildIdentity& buildIdentity,
+              const NoopProbe& inputProbe, SnapshotPlan& snapshots, Timings& timings, SummaryOptions options)
+        -> std::expected<void, std::string>;
+    [[nodiscard]]
+    auto Publish(const FileRequest& fileRequest, SnapshotPlan& snapshots, Timings& timings,
+                 const SummaryProducts& products) -> std::expected<void, std::string>;
+    const std::filesystem::path k_RequestSlot;
+    const std::filesystem::path k_SummaryFile;
+    const std::filesystem::path k_SummarySizeFile;
+    std::optional<BodySummaries> m_Bodies;
 };
-}  // namespace Agni
+} // namespace Agni

@@ -29,200 +29,229 @@
 #include "syntax/Lexer.hpp"
 #include "syntax/Parser.hpp"
 
-namespace Agni {
-void AppendTestImports(const FilePlan& file_plan, Module& module) {
-  // L3: a root-package module nothing imports still has its tests run; the
-  // entry gets a synthetic import of each (the editor workspace entry does the
-  // same).
-  for (std::size_t i = 0; i < file_plan.test_modules.size(); ++i) {
-    Import import;
-    import.m_Path = file_plan.test_modules[i];
-    import.m_Alias = "__crux_t" + std::to_string(i);
-    module.m_Imports.push_back(std::move(import));
-  }
+namespace Agni
+{
+void AppendTestImports(const FilePlan& filePlan, Module& module)
+{
+    // L3: a root-package module nothing imports still has its tests run; the
+    // entry gets a synthetic import of each (the editor workspace entry does the
+    // same).
+    for (std::size_t i = 0; i < filePlan.m_TestModules.size(); ++i)
+    {
+        Import import;
+        import.m_Path = filePlan.m_TestModules[i];
+        import.m_Alias = "__crux_t" + std::to_string(i);
+        module.m_Imports.push_back(std::move(import));
+    }
 }
-void ModuleLoad::Load(FileSession& session, const FilePlan& file_plan,
-                      Module& module, WarmRecheck& warm,
-                      SnapshotPlan& snapshots, BodySummaries* summaries,
-                      Program& program, bool syntax_failed) {
-  const auto& file_request = session.file_request;
-  auto& source = session.source;
-  auto& timings = session.timings;
-  auto& models = session.models;
-  decl_only_std = file_request.command == "check" && !file_request.doc_check &&
-                  !file_request.doc_command &&
-                  !file_request.check_conventions && !file_request.lint_check &&
-                  file_request.std_root.empty() &&
-                  file_request.layout_path.empty() &&
-                  file_request.panic_gate.entries.empty() &&
-                  file_request.panic_gate.allowlist_path.empty();
-  if (warm.reused) {
-    timings.counters.daemon_program_hit = 1;
-    program = std::move(*warm.cached->m_Program);
-  } else {
-    program = timings.measure("load_modules", [&] {
-      if (models) {
-        return models->Load(source, std::move(module), file_request.module_root,
-                            file_plan.build);
-      }
-      Program loaded = LoadProgramWithPkgSnapshots(
-          source, std::move(module), file_request.module_root,
-          file_plan.source_plan ? &*file_plan.source_plan : nullptr,
-          file_plan.build, summaries,
-          snapshots.std_snapshot ? &*snapshots.std_snapshot : nullptr,
-          snapshots.active_pkg_snapshots.empty()
-              ? nullptr
-              : &snapshots.active_pkg_snapshots,
-          snapshots.pkg_roots.empty() ? nullptr : &snapshots.pkg_roots,
-          decl_only_std);
-      if (HasThreadBail()) {
-        return loaded;
-      }
-      bool std_hydrate_failed = false;
-      if (snapshots.std_snapshot) {
-        const bool any_attempted =
-            std::ranges::any_of(loaded.m_Units, [](const auto& u) {
-              return u && u->m_ShippedStd && u->m_SnapshotHydrated;
+void ModuleLoad::Load(FileSession& session, const FilePlan& filePlan, Module& module, WarmRecheck& warm,
+                      SnapshotPlan& snapshots, BodySummaries* summaries, Program& program, bool syntaxFailed)
+{
+    const auto& fileRequest = session.m_FileRequest;
+    auto& source = session.m_Source;
+    auto& timings = session.m_Timings;
+    auto& models = session.m_Models;
+    m_DeclOnlyStd = fileRequest.m_Command == "check" && !fileRequest.m_DocCheck && !fileRequest.m_DocCommand &&
+                    !fileRequest.m_CheckConventions && !fileRequest.m_LintCheck && fileRequest.m_StdRoot.empty() &&
+                    fileRequest.m_LayoutPath.empty() && fileRequest.m_PanicGate.m_Entries.empty() &&
+                    fileRequest.m_PanicGate.m_AllowlistPath.empty();
+    if (warm.m_Reused)
+    {
+        timings.counters.daemon_program_hit = 1;
+        program = std::move(*warm.m_Cached->m_Program);
+    }
+    else
+    {
+        program = timings.measure(
+            "load_modules",
+            [&]
+            {
+                if (models)
+                {
+                    return models->Load(source, std::move(module), fileRequest.m_ModuleRoot, filePlan.m_Build);
+                }
+                Program loaded = LoadProgramWithPkgSnapshots(
+                    source, std::move(module), fileRequest.m_ModuleRoot,
+                    filePlan.m_SourcePlan ? &*filePlan.m_SourcePlan : nullptr, filePlan.m_Build, summaries,
+                    snapshots.m_StdSnapshot ? &*snapshots.m_StdSnapshot : nullptr,
+                    snapshots.m_ActivePkgSnapshots.empty() ? nullptr : &snapshots.m_ActivePkgSnapshots,
+                    snapshots.m_PkgRoots.empty() ? nullptr : &snapshots.m_PkgRoots, m_DeclOnlyStd);
+                if (HasThreadBail())
+                {
+                    return loaded;
+                }
+                bool stdHydrateFailed = false;
+                if (snapshots.m_StdSnapshot)
+                {
+                    const bool k_AnyAttempted =
+                        std::ranges::any_of(loaded.m_Units,
+                                            [](const auto& u)
+                                            {
+                                                return u && u->m_ShippedStd && u->m_SnapshotHydrated;
+                                            });
+                    {
+                        const StageScope k_HydrateScope("load_modules.std_hydrate");
+                        m_StdHydratedUnits = HydrateStdSnapshotProgram(loaded, *snapshots.m_StdSnapshot);
+                    }
+                    if (k_AnyAttempted && m_StdHydratedUnits == 0)
+                    {
+                        stdHydrateFailed = true;
+                    }
+                    else if (m_StdHydratedUnits > 0)
+                    {
+                        timings.counters.std_snapshot_hit = 1;
+                    }
+                }
+                bool pkgHydrateFailed = false;
+                if (!stdHydrateFailed && !snapshots.m_ActivePkgSnapshots.empty())
+                {
+                    const StageScope k_HydrateScope("load_modules.pkg_hydrate");
+                    for (const auto& depId : snapshots.m_PkgTopoOrder)
+                    {
+                        const auto k_Sit = snapshots.m_ActivePkgSnapshots.find(depId);
+                        if (k_Sit == snapshots.m_ActivePkgSnapshots.end())
+                        {
+                            continue;
+                        }
+                        const bool k_AnyPkg = std::ranges::any_of(loaded.m_Units,
+                                                                  [&](const auto& u)
+                                                                  {
+                                                                      return u && !u->m_ShippedStd &&
+                                                                             u->m_PackageId == depId &&
+                                                                             u->m_SnapshotHydrated;
+                                                                  });
+                        if (!k_AnyPkg)
+                        {
+                            continue;
+                        }
+                        const std::size_t k_HydratedN =
+                            HydratePackageSnapshotProgram(loaded, *k_Sit->second, snapshots.m_PkgUpstreamStates, true);
+                        if (k_HydratedN == 0)
+                        {
+                            pkgHydrateFailed = true;
+                            break;
+                        }
+                        m_PkgHydratedUnits += k_HydratedN;
+                    }
+                }
+                if (stdHydrateFailed || pkgHydrateFailed)
+                {
+                    if (summaries)
+                    {
+                        summaries->ClearSourceKeys();
+                    }
+                    if (stdHydrateFailed)
+                    {
+                        snapshots.m_StdSnapshot.reset();
+                        m_StdHydratedUnits = 0;
+                        timings.counters.std_snapshot_hit = 0;
+                    }
+                    // Reset package hydration on fallback too so no unit retains unapplied
+                    // fixups.
+                    snapshots.m_ActivePkgSnapshots.clear();
+                    m_PkgHydratedUnits = 0;
+                    const auto k_FreshTokens = Lex(source);
+                    if (HasThreadBail())
+                    {
+                        return loaded;
+                    }
+                    auto freshRoot = Parse(source, k_FreshTokens);
+                    if (HasThreadBail())
+                    {
+                        return loaded;
+                    }
+                    AppendTestImports(filePlan, freshRoot);
+                    loaded = LoadProgramWithPkgSnapshots(
+                        source, std::move(freshRoot), fileRequest.m_ModuleRoot,
+                        filePlan.m_SourcePlan ? &*filePlan.m_SourcePlan : nullptr, filePlan.m_Build, summaries,
+                        snapshots.m_StdSnapshot ? &*snapshots.m_StdSnapshot : nullptr, nullptr, nullptr, m_DeclOnlyStd);
+                    if (HasThreadBail())
+                    {
+                        return loaded;
+                    }
+                    if (snapshots.m_StdSnapshot && !stdHydrateFailed)
+                    {
+                        m_StdHydratedUnits = HydrateStdSnapshotProgram(loaded, *snapshots.m_StdSnapshot);
+                        if (m_StdHydratedUnits > 0)
+                        {
+                            timings.counters.std_snapshot_hit = 1;
+                        }
+                    }
+                }
+                timings.counters.pkg_snapshot_hydrated_modules = m_PkgHydratedUnits;
+                return loaded;
             });
+        if (HasThreadBail() || (models && !source.m_Diagnostics.empty()))
         {
-          StageScope hydrate_scope("load_modules.std_hydrate");
-          std_hydrated_units =
-              HydrateStdSnapshotProgram(loaded, *snapshots.std_snapshot);
+            return;
         }
-        if (any_attempted && std_hydrated_units == 0) {
-          std_hydrate_failed = true;
-        } else if (std_hydrated_units > 0) {
-          timings.counters.std_snapshot_hit = 1;
+        if (fileRequest.m_ExplainCache && snapshots.m_StdSnapshotWant && snapshots.m_StdCache &&
+            snapshots.m_StdCache->Enabled())
+        {
+            const progress::Hold k_Quiet;
+            if (m_StdHydratedUnits > 0)
+            {
+                std::cerr << "[cache] std snapshot hit: " << m_StdHydratedUnits << " stdlib units hydrated\n";
+            }
+            else
+            {
+                std::cerr << "[cache] std snapshot miss\n";
+            }
         }
-      }
-      bool pkg_hydrate_failed = false;
-      if (!std_hydrate_failed && !snapshots.active_pkg_snapshots.empty()) {
-        StageScope hydrate_scope("load_modules.pkg_hydrate");
-        for (const auto& dep_id : snapshots.pkg_topo_order) {
-          const auto sit = snapshots.active_pkg_snapshots.find(dep_id);
-          if (sit == snapshots.active_pkg_snapshots.end()) {
-            continue;
-          }
-          const bool any_pkg =
-              std::ranges::any_of(loaded.m_Units, [&](const auto& u) {
-                return u && !u->m_ShippedStd && u->m_PackageId == dep_id &&
-                       u->m_SnapshotHydrated;
-              });
-          if (!any_pkg) {
-            continue;
-          }
-          const std::size_t hydrated_n = HydratePackageSnapshotProgram(
-              loaded, *sit->second, snapshots.pkg_upstream_states, true);
-          if (hydrated_n == 0) {
-            pkg_hydrate_failed = true;
-            break;
-          }
-          pkg_hydrated_units += hydrated_n;
+        if (summaries)
+        {
+            summaries->Begin(program);
+            program.m_BodySummaries = summaries;
         }
-      }
-      if (std_hydrate_failed || pkg_hydrate_failed) {
-        if (summaries) {
-          summaries->ClearSourceKeys();
-        }
-        if (std_hydrate_failed) {
-          snapshots.std_snapshot.reset();
-          std_hydrated_units = 0;
-          timings.counters.std_snapshot_hit = 0;
-        }
-        // Reset package hydration on fallback too so no unit retains unapplied
-        // fixups.
-        snapshots.active_pkg_snapshots.clear();
-        pkg_hydrated_units = 0;
-        auto fresh_tokens = Lex(source);
-        if (HasThreadBail()) {
-          return loaded;
-        }
-        auto fresh_root = Parse(source, fresh_tokens);
-        if (HasThreadBail()) {
-          return loaded;
-        }
-        AppendTestImports(file_plan, fresh_root);
-        loaded = LoadProgramWithPkgSnapshots(
-            source, std::move(fresh_root), file_request.module_root,
-            file_plan.source_plan ? &*file_plan.source_plan : nullptr,
-            file_plan.build, summaries,
-            snapshots.std_snapshot ? &*snapshots.std_snapshot : nullptr,
-            nullptr, nullptr, decl_only_std);
-        if (HasThreadBail()) {
-          return loaded;
-        }
-        if (snapshots.std_snapshot && !std_hydrate_failed) {
-          std_hydrated_units =
-              HydrateStdSnapshotProgram(loaded, *snapshots.std_snapshot);
-          if (std_hydrated_units > 0) {
-            timings.counters.std_snapshot_hit = 1;
-          }
-        }
-      }
-      timings.counters.pkg_snapshot_hydrated_modules = pkg_hydrated_units;
-      return loaded;
-    });
-    if (HasThreadBail() || (models && !source.m_Diagnostics.empty())) {
-      return;
+        session.m_Checks[session.m_Active] = syntaxFailed ? "failed" : "passed";
     }
-    if (file_request.explain_cache && snapshots.std_snapshot_want &&
-        snapshots.std_cache && snapshots.std_cache->Enabled()) {
-      const progress::Hold quiet;
-      if (std_hydrated_units > 0) {
-        std::cerr << "[cache] std snapshot hit: " << std_hydrated_units
-                  << " stdlib units hydrated\n";
-      } else {
-        std::cerr << "[cache] std snapshot miss\n";
-      }
-    }
-    if (summaries) {
-      summaries->Begin(program);
-      program.m_BodySummaries = summaries;
-    }
-    session.checks[session.active] = syntax_failed ? "failed" : "passed";
-  }
 }
-void ModuleLoad::ReloadFromSource(FileSession& session,
-                                  const FilePlan& file_plan,
-                                  SnapshotPlan& snapshots,
-                                  BodySummaries* summaries, Program& program) {
-  const auto& file_request = session.file_request;
-  auto& source = session.source;
-  auto& timings = session.timings;
-  source.m_Diagnostics.clear();
-  source.m_Warnings.clear();
-  std_hydrated_units = 0;
-  pkg_hydrated_units = 0;
-  timings.counters.pkg_snapshot_hydrated_modules = 0;
-  timings.counters.std_snapshot_hit = 0;
-  snapshots.std_snapshot.reset();
-  snapshots.active_pkg_snapshots.clear();
-  if (summaries) {
-    summaries->ClearSourceKeys();
-  }
-  ClearThreadBail();
-  auto fresh_tokens = Lex(source);
-  if (HasThreadBail()) {
-    return;
-  }
-  auto fresh_root = Parse(source, fresh_tokens);
-  if (HasThreadBail()) {
-    return;
-  }
-  AppendTestImports(file_plan, fresh_root);
-  program = timings.measure("load_modules", [&] {
-    return LoadProgram(
-        source, std::move(fresh_root), file_request.module_root,
-        file_plan.source_plan ? &*file_plan.source_plan : nullptr,
-        file_plan.build, summaries, nullptr, decl_only_std);
-  });
-  if (HasThreadBail()) {
-    return;
-  }
-  if (summaries) {
-    summaries->Begin(program);
-    program.m_BodySummaries = summaries;
-  }
-  program.m_LibraryBuild = file_plan.library;
+void ModuleLoad::ReloadFromSource(FileSession& session, const FilePlan& filePlan, SnapshotPlan& snapshots,
+                                  BodySummaries* summaries, Program& program)
+{
+    const auto& fileRequest = session.m_FileRequest;
+    auto& source = session.m_Source;
+    auto& timings = session.m_Timings;
+    source.m_Diagnostics.clear();
+    source.m_Warnings.clear();
+    m_StdHydratedUnits = 0;
+    m_PkgHydratedUnits = 0;
+    timings.counters.pkg_snapshot_hydrated_modules = 0;
+    timings.counters.std_snapshot_hit = 0;
+    snapshots.m_StdSnapshot.reset();
+    snapshots.m_ActivePkgSnapshots.clear();
+    if (summaries)
+    {
+        summaries->ClearSourceKeys();
+    }
+    ClearThreadBail();
+    const auto k_FreshTokens = Lex(source);
+    if (HasThreadBail())
+    {
+        return;
+    }
+    auto freshRoot = Parse(source, k_FreshTokens);
+    if (HasThreadBail())
+    {
+        return;
+    }
+    AppendTestImports(filePlan, freshRoot);
+    program = timings.measure("load_modules",
+                              [&]
+                              {
+                                  return LoadProgram(source, std::move(freshRoot), fileRequest.m_ModuleRoot,
+                                                     filePlan.m_SourcePlan ? &*filePlan.m_SourcePlan : nullptr,
+                                                     filePlan.m_Build, summaries, nullptr, m_DeclOnlyStd);
+                              });
+    if (HasThreadBail())
+    {
+        return;
+    }
+    if (summaries)
+    {
+        summaries->Begin(program);
+        program.m_BodySummaries = summaries;
+    }
+    program.m_LibraryBuild = filePlan.m_Library;
 }
-}  // namespace Agni
+} // namespace Agni

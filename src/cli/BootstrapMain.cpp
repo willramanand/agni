@@ -2,6 +2,7 @@
 #include "driver/FileInvocation.hpp"
 #include "integrations/veyl/ModelExport.hpp"
 
-int main(int argc, char** argv) {
-  return Agni::RunCompilerCli(argc, argv, Agni::Veyl::k_ModelExporter);
+auto main(int argc, char** argv) -> int
+{
+    return Agni::RunCompilerCli(argc, argv, Agni::Veyl::k_ModelExporter);
 }

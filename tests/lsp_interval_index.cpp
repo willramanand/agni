@@ -8,7 +8,7 @@
 #include <vector>
 
 namespace {
-using Agni::lsp::IntervalIndex;
+using Agni::Lsp::IntervalIndex;
 void require(bool value, const char* message) {
     if (!value) {
         throw std::runtime_error(message);
@@ -17,8 +17,8 @@ void require(bool value, const char* message) {
 std::vector<size_t> brute(const std::vector<IntervalIndex::Entry>& entries, size_t offset) {
     std::vector<size_t> out;
     for (const auto& entry : entries) {
-        if (entry.start <= offset && offset <= entry.end) {
-            out.push_back(entry.id);
+        if (entry.m_Start <= offset && offset <= entry.m_End) {
+            out.push_back(entry.m_Id);
         }
     }
     return out;
@@ -42,7 +42,7 @@ void run() {
             entries.push_back({start, start + length, id});
         }
         const IntervalIndex index(entries);
-        require(index.size() == count, "size");
+        require(index.Size() == count, "size");
         for (size_t offset = 0; offset <= text + 10; ++offset) {
             require(index.Containing(offset) == brute(entries, offset), "differs from brute force");
             ++checked;
@@ -55,9 +55,9 @@ void run() {
     const IntervalIndex overlap({{0, 10, 0}, {4, 6, 1}, {5, 5, 2}});
     const auto hits = overlap.Containing(5);
     require(hits.size() == 3 && hits.front() == 0, "overlap hits");
-    require(Agni::lsp::LowestRank(hits, [](size_t id) { return id == 0 ? 2 : 1; }) == 1,
+    require(Agni::Lsp::LowestRank(hits, [](size_t id) { return id == 0 ? 2 : 1; }) == 1,
             "error over warning");
-    require(Agni::lsp::LowestRank(hits, [](size_t id) { return id == 2 ? 1 : 2; }) == 2,
+    require(Agni::Lsp::LowestRank(hits, [](size_t id) { return id == 2 ? 1 : 2; }) == 2,
             "rank beats id");
 }
 } // namespace

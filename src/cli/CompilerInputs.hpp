@@ -9,39 +9,46 @@
 
 #include "package/Error.hpp"
 
-namespace Agni::Project {
+namespace Agni::Project
+{
 struct Package;
-}
+} // namespace Agni::Project
 
-namespace Agni::cli {
+namespace Agni::Cli
+{
 // Own one isolated command input until the compiler has consumed it.
-class PlanFile {
- public:
-  [[nodiscard]] static std::expected<PlanFile, Project::Error> Create(
-      const std::string& data);
-  PlanFile(const PlanFile&) = delete;
-  PlanFile& operator=(const PlanFile&) = delete;
-  PlanFile(PlanFile&& other) noexcept;
-  PlanFile& operator=(PlanFile&& other) noexcept;
-  ~PlanFile();
+class PlanFile
+{
+public:
+    [[nodiscard]]
+    static auto Create(const std::string& data) -> std::expected<PlanFile, Project::Error>;
+    PlanFile(const PlanFile&) = delete;
+    auto operator=(const PlanFile&) -> PlanFile& = delete;
+    PlanFile(PlanFile&& other) noexcept;
+    auto operator=(PlanFile&& other) noexcept -> PlanFile&;
+    ~PlanFile();
 
-  const std::filesystem::path& Path() const { return path_; }
+    [[nodiscard]]
+    auto Path() const -> const std::filesystem::path&
+    {
+        return m_Path;
+    }
 
- private:
-  PlanFile(std::filesystem::path directory, std::filesystem::path path);
+private:
+    PlanFile(std::filesystem::path directory, std::filesystem::path path);
 
-  std::filesystem::path directory_;
-  std::filesystem::path path_;
+    std::filesystem::path m_Directory;
+    std::filesystem::path m_Path;
 };
 
 // Preserve mtimes of unchanged generated C bindings and test bundles.
-[[nodiscard]] std::expected<bool, Project::Error> WriteGeneratedFileIfChanged(
-    const std::filesystem::path& destination, std::string_view content);
+[[nodiscard]]
+auto WriteGeneratedFileIfChanged(const std::filesystem::path& destination, std::string_view content)
+    -> std::expected<bool, Project::Error>;
 
-[[nodiscard]] std::expected<std::vector<std::string>, Project::Error>
-TestModuleNames(const Project::Package& package);
+[[nodiscard]]
+auto TestModuleNames(const Project::Package& package) -> std::expected<std::vector<std::string>, Project::Error>;
 
-std::filesystem::path ResolveBuildRoot(
-    const std::filesystem::path& root, const std::string& cli_build_dir,
-    const std::optional<std::filesystem::path>& manifest_build_dir);
-}  // namespace Agni::cli
+auto ResolveBuildRoot(const std::filesystem::path& root, const std::string& cliBuildDir,
+                      const std::optional<std::filesystem::path>& manifestBuildDir) -> std::filesystem::path;
+} // namespace Agni::Cli

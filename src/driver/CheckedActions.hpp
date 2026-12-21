@@ -4,7 +4,8 @@
 
 #include "model/SummaryStale.hpp"
 
-namespace Agni {
+namespace Agni
+{
 struct FileSession;
 struct FilePlan;
 struct BuildIdentity;
@@ -16,9 +17,9 @@ class OutputGuard;
 
 // A result completes the command. Only the empty case proceeds to code
 // generation. Strict policy checks precede any return of a cached build.
-[[nodiscard]] std::expected<std::optional<int>, SummaryStale> RunCheckedActions(
-    FileSession& session, const FilePlan& file_plan, Program& program,
-    const BuildIdentity& build_identity, const NoopProbe& input_probe,
-    OutputGuard& output_guard, WarmRecheck& warm,
-    const BodySummaries* summaries);
-}  // namespace Agni
+[[nodiscard]]
+auto RunCheckedActions(FileSession& session, const FilePlan& filePlan, Program& program,
+                       const BuildIdentity& buildIdentity, const NoopProbe& inputProbe, OutputGuard& outputGuard,
+                       WarmRecheck& warm, const BodySummaries* summaries)
+    -> std::expected<std::optional<int>, SummaryStale>;
+} // namespace Agni

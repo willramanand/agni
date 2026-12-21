@@ -7,7 +7,8 @@
 
 #include "daemon/WarmProgram.hpp"
 
-namespace Agni {
+namespace Agni
+{
 struct BuildIdentity;
 struct FileSession;
 struct FilePlan;
@@ -15,28 +16,29 @@ struct Module;
 struct Unit;
 enum class IrFault;
 
-struct RecheckOptions {
-  bool executable;
-  bool retry;
-  bool syntax_failed;
-  IrFault fault;
+struct RecheckOptions
+{
+    bool m_Executable;
+    bool m_Retry;
+    bool m_SyntaxFailed;
+    IrFault m_Fault;
 };
 
 // A hit temporarily transfers ownership of the cached program to the driver.
 // A refused attempt either restores the checked baseline or discards it.
 // The dirty set is retained for code generation and cache publication.
-struct WarmRecheck {
-  bool eligible = false;
-  std::string key;
-  std::unique_ptr<WarmProgramEntry> cached;
-  bool reused = false;
-  bool root_dirty = false;
-  std::vector<std::size_t> dirty_units;
+struct WarmRecheck
+{
+    bool m_Eligible = false;
+    std::string m_Key;
+    std::unique_ptr<WarmProgramEntry> m_Cached;
+    bool m_Reused = false;
+    bool m_RootDirty = false;
+    std::vector<std::size_t> m_DirtyUnits;
 };
 
-WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
-                           const BuildIdentity& build_identity, Module& module,
-                           RecheckOptions options);
+auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildIdentity& buildIdentity, Module& module,
+                    RecheckOptions options) -> WarmRecheck;
 
-bool UnitHasSkippedBody(const Unit& unit);
-}  // namespace Agni
+auto UnitHasSkippedBody(const Unit& unit) -> bool;
+} // namespace Agni

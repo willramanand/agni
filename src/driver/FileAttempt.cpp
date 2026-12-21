@@ -18,127 +18,139 @@
 #include "stage_timer.hpp"
 #include "support/StageTimer.hpp"
 
-namespace Agni {
-namespace fs = std::filesystem;
-namespace {
+namespace Agni
+{
+namespace Fs = std::filesystem;
+namespace
+{
 // Only the current attempt contributes to its stage map, including any
 // nested loader/checker scopes. Restore the previous binding on every exit.
-class ActiveStages {
- public:
-  explicit ActiveStages(StageMap& stages) : previous_(active_stages) {
-    active_stages = &stages;
-  }
-  ActiveStages(const ActiveStages&) = delete;
-  ActiveStages& operator=(const ActiveStages&) = delete;
-  ~ActiveStages() { active_stages = previous_; }
+class ActiveStages
+{
+public:
+    explicit ActiveStages(StageMap& stages) : k_Previous(active_stages)
+    {
+        active_stages = &stages;
+    }
+    ActiveStages(const ActiveStages&) = delete;
+    auto operator=(const ActiveStages&) -> ActiveStages& = delete;
+    ~ActiveStages()
+    {
+        active_stages = k_Previous;
+    }
 
- private:
-  StageMap* const previous_;
+private:
+    StageMap* const k_Previous;
 };
-}  // namespace
+} // namespace
 
-FileSession::FileSession(int argc, char** argv, const FileExporter& exporter)
-    : file_request(argc, argv, exporter) {
-  timings.adopt_driver_origin();
+FileSession::FileSession(int argc, char** argv, const FileExporter& exporter) : m_FileRequest(argc, argv, exporter)
+{
+    m_Timings.adopt_driver_origin();
 }
 
-bool FileSession::Prepare(int argc, char** argv) {
-  if (!file_request.ParseOptions(argc, argv, source)) {
-    return false;
-  }
-  if (HandleInformationRequest(file_request, source)) {
-    return false;
-  }
-  SetProcessPriority(ResolveProcessPriority(file_request.priority_flag));
-  if (!file_request.ValidateCompilation(source)) {
-    return false;
-  }
-  // Under the project driver (stderr captured) the driver decides:
-  // AGNI_PROGRESS=always plus AGNI_INTERNAL_PROGRESS_CONSOLE=1 = draw on the
-  // terminal itself. Test-only: =stderr = draw the terminal line on stderr
-  // anyway, at every stage start.
-  if (const auto mode =
-          progress::resolve(file_request.progress_flag, file_request.json)) {
-    const auto console_env =
-        TryEnvironmentValue("AGNI_INTERNAL_PROGRESS_CONSOLE");
-    const auto console_value =
-        console_env ? *console_env : std::optional<std::string>{};
-    const bool plain = *mode == progress::Mode::plain;
-    const bool console = plain && console_value.value_or("") == "1";
-    const bool on_stderr = plain && console_value.value_or("") == "stderr";
-    progress::draw_at_begin(on_stderr);
-    progress::start(console || on_stderr ? progress::Mode::tty : *mode,
-                    console);
-  }
-  set_diagnostic_color(
-      resolve_color(file_request.color_flag, file_request.json));
-  set_diagnostic_style(
-      resolve_diagnostic_style(file_request.diagnostic_style_flag,
-                               file_request.color_flag, file_request.json));
-  std::error_code input_ec;
-  const auto abs_input = fs::absolute(file_request.input, input_ec);
-  source.m_Path =
-      (input_ec ? file_request.input : abs_input).lexically_normal().string();
+auto FileSession::Prepare(int argc, char** argv) -> bool
+{
+    if (!m_FileRequest.ParseOptions(argc, argv, m_Source))
+    {
+        return false;
+    }
+    if (HandleInformationRequest(m_FileRequest, m_Source))
+    {
+        return false;
+    }
+    SetProcessPriority(ResolveProcessPriority(m_FileRequest.m_PriorityFlag));
+    if (!m_FileRequest.ValidateCompilation(m_Source))
+    {
+        return false;
+    }
+    // Under the project driver (stderr captured) the driver decides:
+    // AGNI_PROGRESS=always plus AGNI_INTERNAL_PROGRESS_CONSOLE=1 = draw on the
+    // terminal itself. Test-only: =stderr = draw the terminal line on stderr
+    // anyway, at every stage start.
+    if (const auto k_Mode = progress::resolve(m_FileRequest.m_ProgressFlag, m_FileRequest.m_Json))
+    {
+        const auto k_ConsoleEnv = TryEnvironmentValue("AGNI_INTERNAL_PROGRESS_CONSOLE");
+        const auto k_ConsoleValue = k_ConsoleEnv ? *k_ConsoleEnv : std::optional<std::string>{};
+        const bool k_Plain = *k_Mode == progress::Mode::plain;
+        const bool k_Console = k_Plain && k_ConsoleValue.value_or("") == "1";
+        const bool k_OnStderr = k_Plain && k_ConsoleValue.value_or("") == "stderr";
+        progress::draw_at_begin(k_OnStderr);
+        progress::start(k_Console || k_OnStderr ? progress::Mode::tty : *k_Mode, k_Console);
+    }
+    set_diagnostic_color(resolve_color(m_FileRequest.m_ColorFlag, m_FileRequest.m_Json));
+    set_diagnostic_style(
+        resolve_diagnostic_style(m_FileRequest.m_DiagnosticStyleFlag, m_FileRequest.m_ColorFlag, m_FileRequest.m_Json));
+    std::error_code inputEc;
+    const auto k_AbsInput = Fs::absolute(m_FileRequest.m_Input, inputEc);
+    m_Source.m_Path = (inputEc ? m_FileRequest.m_Input : k_AbsInput).lexically_normal().string();
 
-  return true;
+    return true;
 }
 
-void FileSession::RecordFailure() {
-  if (!active.empty()) {
-    checks[active] = !source.m_Diagnostics.empty() &&
-                             (source.m_Diagnostics.back().m_Code == "E0901" ||
-                              source.m_Diagnostics.back().m_Code == "E0902")
-                         ? "unsupported"
-                         : "failed";
-  }
+void FileSession::RecordFailure()
+{
+    if (!m_Active.empty())
+    {
+        m_Checks[m_Active] = !m_Source.m_Diagnostics.empty() && (m_Source.m_Diagnostics.back().m_Code == "E0901" ||
+                                                                 m_Source.m_Diagnostics.back().m_Code == "E0902")
+                                 ? "unsupported"
+                                 : "failed";
+    }
 }
-int FileSession::ReportFailure() const {
-  progress::stop();
-  source.Report(
-      file_request.json, checks,
-      file_request.command == "check" || file_request.command == "capabilities"
-          ? file_request.command
-          : "build",
-      file_request.target, std::cout, std::cerr, false, file_request.version);
-  return 1;
+auto FileSession::ReportFailure() const -> int
+{
+    progress::stop();
+    m_Source.Report(m_FileRequest.m_Json, m_Checks,
+                    m_FileRequest.m_Command == "check" || m_FileRequest.m_Command == "capabilities"
+                        ? m_FileRequest.m_Command
+                        : "build",
+                    m_FileRequest.m_Target, std::cout, std::cerr, false, m_FileRequest.m_Version);
+    return 1;
 }
 
-int RunFileAttempt(int argc, char** argv, const FileExporter& exporter,
-                   FileAttempt attempt, bool* summary_stale) {
-  if (summary_stale) {
-    *summary_stale = false;
-  }
-  FileSession session(argc, argv, exporter);
-  const ActiveStages stages(session.timings.stages);
-  const progress::Session progress_session;
-  ClearThreadBail();
-    if (!session.Prepare(argc, argv)) {
-      if (HasThreadBail() || !session.source.m_Diagnostics.empty()) {
+auto RunFileAttempt(int argc, char** argv, const FileExporter& exporter, FileAttempt attempt, bool* summaryStale) -> int
+{
+    if (summaryStale)
+    {
+        *summaryStale = false;
+    }
+    FileSession session(argc, argv, exporter);
+    const ActiveStages k_Stages(session.m_Timings.stages);
+    const progress::Session k_ProgressSession;
+    ClearThreadBail();
+    if (!session.Prepare(argc, argv))
+    {
+        if (HasThreadBail() || !session.m_Source.m_Diagnostics.empty())
+        {
+            ClearThreadBail();
+            session.RecordFailure();
+            return session.ReportFailure();
+        }
+        return 0;
+    }
+    auto result = session.Execute(attempt);
+    if (!result)
+    {
+        ClearThreadBail();
+        if (summaryStale)
+        {
+            *summaryStale = true;
+            return 0;
+        }
+        session.m_Source.m_Diagnostics.push_back({"E9000", "stale module summary", {0, 0}, std::nullopt});
+        if (!session.m_Active.empty())
+        {
+            session.m_Checks[session.m_Active] = "failed";
+        }
+        return session.ReportFailure();
+    }
+    if (HasThreadBail() || !session.m_Source.m_Diagnostics.empty())
+    {
         ClearThreadBail();
         session.RecordFailure();
         return session.ReportFailure();
-      }
-      return 0;
-    }
-    auto result = session.Execute(attempt);
-    if (!result) {
-      ClearThreadBail();
-      if (summary_stale) {
-        *summary_stale = true;
-        return 0;
-      }
-      session.source.m_Diagnostics.push_back(
-          {"E9000", "stale module summary", {0, 0}, std::nullopt});
-      if (!session.active.empty()) {
-        session.checks[session.active] = "failed";
-      }
-      return session.ReportFailure();
-    }
-    if (HasThreadBail() || !session.source.m_Diagnostics.empty()) {
-      ClearThreadBail();
-      session.RecordFailure();
-      return session.ReportFailure();
     }
     return *result;
 }
-}  // namespace Agni
+} // namespace Agni

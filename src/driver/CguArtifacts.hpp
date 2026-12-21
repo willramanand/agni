@@ -8,30 +8,30 @@
 
 #include "base/Digest.hpp"
 
-namespace Agni {
+namespace Agni
+{
 // All columns use partition indices. Reuse validation fills hits. The joined
 // workers supply the remaining digests, sizes and paths in scheduled order.
 // Paths start in the shared store or staging and can change on publication.
-struct CguArtifacts {
-  CguArtifacts(std::size_t count, bool cross_unit_inline)
-      : digests(count),
-        sizes(count),
-        objects(count),
-        reused(count),
-        std_reused(count),
-        callees(cross_unit_inline ? count : 0) {}
+struct CguArtifacts
+{
+    CguArtifacts(std::size_t count, bool crossUnitInline)
+        : m_Digests(count), m_Sizes(count), m_Objects(count), m_Reused(count), m_StdReused(count),
+          m_Callees(crossUnitInline ? count : 0)
+    {
+    }
 
-  std::vector<Digest> keys;
-  std::vector<Digest> digests;
-  std::vector<std::uint64_t> sizes;
-  std::vector<std::filesystem::path> objects;
-  std::vector<bool> reused;
-  std::vector<bool> std_reused;
-  std::vector<std::size_t> misses;
+    std::vector<Digest> m_Keys;
+    std::vector<Digest> m_Digests;
+    std::vector<std::uint64_t> m_Sizes;
+    std::vector<std::filesystem::path> m_Objects;
+    std::vector<bool> m_Reused;
+    std::vector<bool> m_StdReused;
+    std::vector<std::size_t> m_Misses;
 
-  // Copy tracking exists only for per-module cross-unit inlining. An empty
-  // callee list is distinct from an absent prediction.
-  std::vector<Digest> base_keys;
-  std::vector<std::optional<std::vector<std::string>>> callees;
+    // Copy tracking exists only for per-module cross-unit inlining. An empty
+    // callee list is distinct from an absent prediction.
+    std::vector<Digest> m_BaseKeys;
+    std::vector<std::optional<std::vector<std::string>>> m_Callees;
 };
-}  // namespace Agni
+} // namespace Agni

@@ -16,86 +16,93 @@
 #include "target.hpp"
 #include "upgrade.hpp"
 
-namespace Agni::cli {
-struct ProjectPhase {
-  std::string name;
-  double milliseconds;
-  std::optional<bool> cache_hit;
+namespace Agni::Cli
+{
+struct ProjectPhase
+{
+    std::string m_Name;
+    double m_Milliseconds;
+    std::optional<bool> m_CacheHit;
 };
 // Each compilation owns its result. Parallel test workers merge these on
 // the driver thread in input order.
-struct CompileResult {
-  std::optional<Agni::ProcessOutput> compiler;
-  std::optional<Agni::ProcessOutput> program;
-  std::vector<ProjectPhase> phases;
-  std::vector<std::string> copied_artifacts;
-  int exit_code = 0;
+struct CompileResult
+{
+    std::optional<Agni::ProcessOutput> m_Compiler;
+    std::optional<Agni::ProcessOutput> m_Program;
+    std::vector<ProjectPhase> m_Phases;
+    std::vector<std::string> m_CopiedArtifacts;
+    int m_ExitCode = 0;
 };
 
-double ElapsedMilliseconds(std::chrono::steady_clock::time_point start);
+auto ElapsedMilliseconds(std::chrono::steady_clock::time_point start) -> double;
 
-struct TestResult {
-  std::string path;
-  int exit_code;
-  std::string compiler_json, out, err;
-  bool output_truncated = false;
+struct TestResult
+{
+    std::string m_Path;
+    int m_ExitCode;
+    std::string m_CompilerJson, m_Out, m_Err;
+    bool m_OutputTruncated = false;
 };
 // L3 (D639): one `test "name" { }` declaration's outcome.
-struct UnitTestResult {
-  std::string module, name, expected_panic, status, out, err, message;
-  bool serial = false;
-  std::vector<std::string> tags;
+struct UnitTestResult
+{
+    std::string m_Module, m_Name, m_ExpectedPanic, m_Status, m_Out, m_Err, m_Message;
+    bool m_Serial = false;
+    std::vector<std::string> m_Tags;
 };
 // VG (G1b): one `bench "name" (b: &mut test::Bencher) { }` measurement.
-struct BenchCaseResult {
-  std::string module, name;
-  std::size_t samples = 0;
-  std::uint64_t iters_per_sample = 0;
-  double median_ns = 0, p95_ns = 0, min_ns = 0, mad_ns = 0,
-         cpu_wall_ratio = 1.0;
-  std::optional<double> mb_per_sec, ratio_median{}, ratio_min{}, ratio_max{};
+struct BenchCaseResult
+{
+    std::string m_Module, m_Name;
+    std::size_t m_Samples = 0;
+    std::uint64_t m_ItersPerSample = 0;
+    double m_MedianNs = 0, m_P95Ns = 0, m_MinNs = 0, m_MadNs = 0, m_CpuWallRatio = 1.0;
+    std::optional<double> m_MbPerSec, m_RatioMedian, m_RatioMin, m_RatioMax;
 };
-struct DeferredMigrationItem {
-  std::string file;
-  std::size_t line = 0;
-  std::size_t column = 0;
-  std::string code;
-  std::string rule;
-  std::string migration_id;
-  std::string guide;
-  std::string message;
+struct DeferredMigrationItem
+{
+    std::string m_File;
+    std::size_t m_Line = 0;
+    std::size_t m_Column = 0;
+    std::string m_Code;
+    std::string m_Rule;
+    std::string m_MigrationId;
+    std::string m_Guide;
+    std::string m_Message;
 };
-struct MigrationSummary {
-  bool active = false;
-  std::string migrate_target;
-  bool dry_run = true;
-  bool verified_empty_second_diff = false;
-  std::size_t files_changed = 0;
-  std::size_t edits_applied = 0;
-  std::string unified_diff;
-  std::vector<DeferredMigrationItem> deferred;
+struct MigrationSummary
+{
+    bool m_Active = false;
+    std::string m_MigrateTarget;
+    bool m_DryRun = true;
+    bool m_VerifiedEmptySecondDiff = false;
+    std::size_t m_FilesChanged = 0;
+    std::size_t m_EditsApplied = 0;
+    std::string m_UnifiedDiff;
+    std::vector<DeferredMigrationItem> m_Deferred;
 };
-struct ProjectReport : ProjectReportOptions {
-  bool color = false, quiet = false;
-  std::optional<Agni::DiagnosticStyle> style;
-  const Agni::TargetDescription* target = &Agni::host_target();
-  std::vector<ProjectPhase> phases;
-  std::optional<Project::Graph> graph;
-  std::optional<Agni::ProcessOutput> compiler, program;
-  std::vector<TestResult> tests;
-  std::vector<UnitTestResult> unit_tests;
-  std::size_t unit_filtered = 0;
-  bool unit_ran = false;
-  std::vector<BenchCaseResult> bench_cases;
-  bool bench_ran = false;
-  std::vector<std::string> copied_artifacts;
-  MigrationSummary migration;
-  std::optional<Project::PublishSummary> publish_summary;
-  std::optional<Project::UpgradeResult> upgrade_result;
-  std::vector<std::pair<std::string, std::string>> owners_list;
-  bool owners_listed = false;
+struct ProjectReport : ProjectReportOptions
+{
+    bool m_Color = false, m_Quiet = false;
+    std::optional<Agni::DiagnosticStyle> m_Style;
+    const Agni::TargetDescription* m_Target = &Agni::host_target();
+    std::vector<ProjectPhase> m_Phases;
+    std::optional<Project::Graph> m_Graph;
+    std::optional<Agni::ProcessOutput> m_Compiler, m_Program;
+    std::vector<TestResult> m_Tests;
+    std::vector<UnitTestResult> m_UnitTests;
+    std::size_t m_UnitFiltered = 0;
+    bool m_UnitRan = false;
+    std::vector<BenchCaseResult> m_BenchCases;
+    bool m_BenchRan = false;
+    std::vector<std::string> m_CopiedArtifacts;
+    MigrationSummary m_Migration;
+    std::optional<Project::PublishSummary> m_PublishSummary;
+    std::optional<Project::UpgradeResult> m_UpgradeResult;
+    std::vector<std::pair<std::string, std::string>> m_OwnersList;
+    bool m_OwnersListed = false;
 
-  void Emit(int code, const std::string& diagnostic = {},
-            const std::string& message = {}) const;
+    void Emit(int code, const std::string& diagnostic = {}, const std::string& message = {}) const;
 };
-}  // namespace Agni::cli
+} // namespace Agni::Cli

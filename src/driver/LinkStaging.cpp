@@ -12,42 +12,48 @@
 #include "platform/ProcessTuning.hpp"
 #include "support/ToolName.hpp"
 
-namespace Agni {
-namespace fs = std::filesystem;
+namespace Agni
+{
+namespace Fs = std::filesystem;
 
-ScratchDirectory::ScratchDirectory(fs::path directory)
-    : path(std::move(directory)) {
-  std::error_code ec;
-  const auto status = fs::symlink_status(path, ec);
-  if (!ec && status.type() != fs::file_type::not_found) {
-    (void)RemoveTreeOrWarn(path);
-  }
-  ec.clear();
-  fs::create_directories(path, ec);
-  if (ec) {
-    error = "cannot create staging directory " + path.string() + ": " +
-            ec.message();
-  }
+ScratchDirectory::ScratchDirectory(Fs::path directory) : m_Path(std::move(directory))
+{
+    std::error_code ec;
+    const auto k_Status = Fs::symlink_status(m_Path, ec);
+    if (!ec && k_Status.type() != Fs::file_type::not_found)
+    {
+        (void)RemoveTreeOrWarn(m_Path);
+    }
+    ec.clear();
+    Fs::create_directories(m_Path, ec);
+    if (ec)
+    {
+        m_Error = "cannot create staging directory " + m_Path.string() + ": " + ec.message();
+    }
 }
 
-ScratchDirectory::~ScratchDirectory() {
-  // RemoveTreeOrWarn uses error_code and never throws.
-  (void)RemoveTreeOrWarn(path);
+ScratchDirectory::~ScratchDirectory()
+{
+    // RemoveTreeOrWarn uses error_code and never throws.
+    (void)RemoveTreeOrWarn(m_Path);
 }
 
-RemoveOnExit::RemoveOnExit(fs::path file) : path(std::move(file)) {
-  std::error_code ignored;
-  fs::remove(path, ignored);
+RemoveOnExit::RemoveOnExit(Fs::path file) : m_Path(std::move(file))
+{
+    std::error_code ignored;
+    Fs::remove(m_Path, ignored);
 }
-RemoveOnExit::~RemoveOnExit() {
-  std::error_code ignored;
-  fs::remove(path, ignored);
+RemoveOnExit::~RemoveOnExit()
+{
+    std::error_code ignored;
+    Fs::remove(m_Path, ignored);
 }
 
-std::string UniqueStagingSuffix() {
-  static std::atomic<unsigned long long> counter{0};
-  const auto next = counter.fetch_add(1, std::memory_order_relaxed) + 1;
-  return std::to_string(NativeProcessId()) + "-" + std::to_string(next);
+auto UniqueStagingSuffix() -> std::string
+{
+    static std::atomic<unsigned long long> counter{0};
+    const auto k_Next = counter.fetch_add(1, std::memory_order_relaxed) + 1;
+    return std::to_string(NativeProcessId()) + "-" + std::to_string(k_Next);
 }
 
 // D507: where `output` is linked before publication. The PDB of a Windows debug
@@ -60,32 +66,33 @@ std::string UniqueStagingSuffix() {
 // a name unique to this process. The PDB name is appended to the staged prefix,
 // never derived with replace_extension: for an output without an extension that
 // would name `.<stem>.pdb`, a file this build does not own.
-StagedLink StageLinkOutput(const fs::path& output) {
-  const auto parent = output.parent_path();
-  const auto ext = output.extension().string();
-  const auto stem = "." + output.filename().string() + (".agni-staged-");
-  StagedLink fixed{parent / (stem + "link" + ext),
-                   parent / (stem + "link.pdb")};
-  const auto clear = [](const fs::path& path) {
-    std::error_code error;
-    const auto status = fs::symlink_status(path, error);
-    if (status.type() == fs::file_type::not_found) {
-      return true;
+auto StageLinkOutput(const Fs::path& output) -> StagedLink
+{
+    const auto k_Parent = output.parent_path();
+    const auto k_Ext = output.extension().string();
+    const auto k_Stem = "." + output.filename().string() + (".agni-staged-");
+    StagedLink fixed{k_Parent / (k_Stem + "link" + k_Ext), k_Parent / (k_Stem + "link.pdb")};
+    const auto k_Clear = [](const Fs::path& path)
+    {
+        std::error_code error;
+        const auto k_Status = Fs::symlink_status(path, error);
+        if (k_Status.type() == Fs::file_type::not_found)
+        {
+            return true;
+        }
+        return !error && k_Status.type() == Fs::file_type::regular && Fs::remove(path, error) && !error;
+    };
+    if (k_Clear(fixed.m_Executable) && k_Clear(fixed.m_Pdb))
+    {
+        return fixed;
     }
-    return !error && status.type() == fs::file_type::regular &&
-           fs::remove(path, error) && !error;
-  };
-  if (clear(fixed.executable) && clear(fixed.pdb)) {
-    return fixed;
-  }
-  std::fprintf(stderr,
-               "%s: note: %s is occupied; linking under a per-process name, so "
-               "this build "
-               "is not reproducible\n",
-               std::string(k_ToolName).c_str(),
-               fixed.executable.filename().string().c_str());
-  const auto unique = stem + UniqueStagingSuffix();
-  return {parent / (unique + ext), parent / (unique + ".pdb")};
+    std::fprintf(stderr,
+                 "%s: note: %s is occupied; linking under a per-process name, so "
+                 "this build "
+                 "is not reproducible\n",
+                 std::string(k_ToolName).c_str(), fixed.m_Executable.filename().string().c_str());
+    const auto k_Unique = k_Stem + UniqueStagingSuffix();
+    return {k_Parent / (k_Unique + k_Ext), k_Parent / (k_Unique + ".pdb")};
 }
 
-}  // namespace Agni
+} // namespace Agni

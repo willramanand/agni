@@ -3,13 +3,12 @@
 #include <filesystem>
 #include <string>
 
-namespace Agni {
+namespace Agni
+{
 struct CoffSymbolSummary;
 
 // Reuse successful symbol summaries across daemon requests. Empty keys
 // force a bounded read without publishing a cache entry.
-bool InspectCachedCoff(const std::string& cache_key,
-                       const std::filesystem::path& path,
-                       std::uint64_t max_bytes, bool is_archive,
-                       CoffSymbolSummary& out);
-}  // namespace Agni
+auto InspectCachedCoff(const std::string& cacheKey, const std::filesystem::path& path, std::uint64_t maxBytes,
+                       bool isArchive, CoffSymbolSummary& out) -> bool;
+} // namespace Agni

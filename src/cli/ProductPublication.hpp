@@ -8,35 +8,40 @@
 
 #include "package/Error.hpp"
 
-namespace Agni::Project {
+namespace Agni::Project
+{
 struct Graph;
 struct ProjectArtifacts;
-}  // namespace Agni::Project
+} // namespace Agni::Project
 
-namespace Agni::cli {
-struct RuntimeSidecar {
-  const std::filesystem::path& source;
-  const std::filesystem::path& cache_root;
-  int opt;
-  const std::string& sanitize_key;
-  const std::string& effective_lto;
-  bool effective_dev_shared_deps;
+namespace Agni::Cli
+{
+struct RuntimeSidecar
+{
+    const std::filesystem::path& m_Source;
+    const std::filesystem::path& m_CacheRoot;
+    int m_Opt;
+    const std::string& m_SanitizeKey;
+    const std::string& m_EffectiveLto;
+    bool m_EffectiveDevSharedDeps;
 };
 
-struct ProductPublication {
-  const Project::Graph& graph;
-  const std::filesystem::path& root;
-  std::filesystem::path copy_to;
-  const Project::ProjectArtifacts* integration;
-  bool verbose;
-  std::mutex& verbose_mu;
+struct ProductPublication
+{
+    const Project::Graph& m_Graph;
+    const std::filesystem::path& m_Root;
+    std::filesystem::path m_CopyTo;
+    const Project::ProjectArtifacts* m_Integration;
+    bool m_Verbose;
+    std::mutex& m_VerboseMu;
 
-  [[nodiscard]] std::expected<void, Project::Error> GuardMetadata(
-      const std::filesystem::path& written, const char* what) const;
-  [[nodiscard]] std::expected<void, Project::Error> Preflight(
-      const std::filesystem::path& destination) const;
-  [[nodiscard]] std::expected<void, Project::Error> Publish(
-      const std::filesystem::path& destination, const std::string& header,
-      const RuntimeSidecar& runtime, std::vector<std::string>& copied) const;
+    [[nodiscard]]
+    auto GuardMetadata(const std::filesystem::path& written, const char* what) const
+        -> std::expected<void, Project::Error>;
+    [[nodiscard]]
+    auto Preflight(const std::filesystem::path& destination) const -> std::expected<void, Project::Error>;
+    [[nodiscard]]
+    auto Publish(const std::filesystem::path& destination, const std::string& header, const RuntimeSidecar& runtime,
+                 std::vector<std::string>& copied) const -> std::expected<void, Project::Error>;
 };
-}  // namespace Agni::cli
+} // namespace Agni::Cli

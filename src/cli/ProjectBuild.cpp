@@ -42,773 +42,837 @@
 #include "support/ToolName.hpp"
 #include "target.hpp"
 
-namespace Agni::cli {
-namespace fs = std::filesystem;
-namespace {
+namespace Agni::Cli
+{
+namespace Fs = std::filesystem;
+namespace
+{
 // D70: run the compiler cache check in the project driver (src/noop.hpp).
 // A hit returns the same report without starting a compiler request.
 // The compiler handles misses and undecided cases. Test-only:
 // AGNI_INTERNAL_NOOP=spawn always spawns (the parity tests compare both
 // decisions).
-struct InProcessHit {
-  Agni::ProcessOutput output;
-  fs::path executable;
+struct InProcessHit
+{
+    Agni::ProcessOutput m_Output;
+    Fs::path m_Executable;
 };
 
 // Local to one compilation. Cache probes and generated compiler arguments
 // consume the same resolved options, paths and link inputs.
-struct BuildPlan {
-  const ProjectBuild& build;
-  CompileTask task;
-  const ProjectOptions& options = build.options;
-  const Project::Package& entry = task.graph.m_Packages.at(task.graph.m_Entry);
-  bool fuzz = build.command == "fuzz";
-  ProductPublication publication;
+struct BuildPlan
+{
+    const ProjectBuild& m_Build;
+    CompileTask m_Task;
+    const ProjectOptions& m_Options = m_Build.m_Options;
+    const Project::Package& m_Entry = m_Task.m_Graph.m_Packages.at(m_Task.m_Graph.m_Entry);
+    bool m_Fuzz = m_Build.m_Command == "fuzz";
+    ProductPublication m_Publication;
 
-  std::string plan_text;
-  fs::path cache_root, report_path;
-  std::string library_kind, header;
-  std::string debug_level, lto_mode, effective_lto, sanitize_set, sanitize_key;
-  int opt = 0;
-  int default_opt = 0;
-  std::vector<std::string> test_modules;
-  std::vector<std::string> link_libraries, link_archives;
-  std::string cpu;
-  std::vector<std::string> target_features;
-  bool effective_dev_shared_deps = false;
-  bool noop_missed = false;
-  std::string noop_explain;
+    std::string m_PlanText;
+    Fs::path m_CacheRoot, m_ReportPath;
+    std::string m_LibraryKind, m_Header;
+    std::string m_DebugLevel, m_LtoMode, m_EffectiveLto, m_SanitizeSet, m_SanitizeKey;
+    int m_Opt = 0;
+    int m_DefaultOpt = 0;
+    std::vector<std::string> m_TestModules;
+    std::vector<std::string> m_LinkLibraries, m_LinkArchives;
+    std::string m_Cpu;
+    std::vector<std::string> m_TargetFeatures;
+    bool m_EffectiveDevSharedDeps = false;
+    bool m_NoopMissed = false;
+    std::string m_NoopExplain;
 
-  BuildPlan(const ProjectBuild& session, CompileTask job)
-      : build(session),
-        task(std::move(job)),
-        publication{.graph = task.graph,
-                    .root = build.root,
-                    .copy_to = {},
-                    .integration = build.checking ? nullptr : build.integration,
-                    .verbose = build.transport.verbose,
-                    .verbose_mu = build.transport.verbose_mu} {}
-  [[nodiscard]] std::expected<void, Project::Error> Prepare();
-  [[nodiscard]] std::expected<void, Project::Error> PrepareOutputs();
-  [[nodiscard]] std::expected<void, Project::Error> ResolveProfile();
-  [[nodiscard]] std::expected<void, Project::Error> ResolveLinks();
-  std::optional<InProcessHit> CheckCachedBuild(const std::string& option,
-                                               const std::string& backend_key);
-  [[nodiscard]] std::expected<void, Project::Error> ProbeCache(
-      CompileResult& out);
-  [[nodiscard]] std::expected<void, Project::Error> InvokeCompiler(
-      CompileResult& out);
-  [[nodiscard]] std::expected<void, Project::Error> PublishAndRun(
-      CompileResult& out) const;
+    BuildPlan(const ProjectBuild& session, CompileTask job)
+        : m_Build(session), m_Task(std::move(job)),
+          m_Publication{.m_Graph = m_Task.m_Graph,
+                        .m_Root = m_Build.m_Root,
+                        .m_CopyTo = {},
+                        .m_Integration = m_Build.m_Checking ? nullptr : m_Build.m_Integration,
+                        .m_Verbose = m_Build.m_Transport.m_Verbose,
+                        .m_VerboseMu = m_Build.m_Transport.m_VerboseMu}
+    {
+    }
+    [[nodiscard]]
+    auto Prepare() -> std::expected<void, Project::Error>;
+    [[nodiscard]]
+    auto PrepareOutputs() -> std::expected<void, Project::Error>;
+    [[nodiscard]]
+    auto ResolveProfile() -> std::expected<void, Project::Error>;
+    [[nodiscard]]
+    auto ResolveLinks() -> std::expected<void, Project::Error>;
+    auto CheckCachedBuild(const std::string& option, const std::string& backendKey) -> std::optional<InProcessHit>;
+    [[nodiscard]]
+    auto ProbeCache(CompileResult& out) -> std::expected<void, Project::Error>;
+    [[nodiscard]]
+    auto InvokeCompiler(CompileResult& out) -> std::expected<void, Project::Error>;
+    [[nodiscard]]
+    auto PublishAndRun(CompileResult& out) const -> std::expected<void, Project::Error>;
 };
 
-std::expected<void, Project::Error> BuildPlan::Prepare() {
-  if (build.custom_cache_root.empty()) {
-    if (const auto ok = Agni::TryRequireNoLinks(
-            build.root, fs::path(".agni") / "compiler", "cache directory");
-        !ok) {
-      return std::unexpected(Project::Error("PKG0002", ok.error()));
+auto BuildPlan::Prepare() -> std::expected<void, Project::Error>
+{
+    if (m_Build.m_CustomCacheRoot.empty())
+    {
+        if (const auto k_Ok =
+                Agni::TryRequireNoLinks(m_Build.m_Root, Fs::path(".agni") / "compiler", "cache directory");
+            !k_Ok)
+        {
+            return std::unexpected(Project::Error("PKG0002", k_Ok.error()));
+        }
     }
-  }
-  auto plan_text_res = Project::TryRenderSourcePlan(
-      task.graph, task.active_features, build.profile_chain);
-  if (!plan_text_res) {
-    return std::unexpected(plan_text_res.error());
-  }
-  plan_text = std::move(*plan_text_res);
-  cache_root = !build.custom_cache_root.empty()
-                   ? build.custom_cache_root
-                   : (build.root / ".agni" / "compiler");
+    auto planTextRes = Project::TryRenderSourcePlan(m_Task.m_Graph, m_Task.m_ActiveFeatures, m_Build.m_ProfileChain);
+    if (!planTextRes)
+    {
+        return std::unexpected(planTextRes.error());
+    }
+    m_PlanText = std::move(*planTextRes);
+    m_CacheRoot =
+        !m_Build.m_CustomCacheRoot.empty() ? m_Build.m_CustomCacheRoot : (m_Build.m_Root / ".agni" / "compiler");
 
-  if ((build.command == "build" || build.command == "run") && !build.checking &&
-      !fuzz && task.kind == CompileKind::kProgram && !task.skip_run) {
-    publication.copy_to = build.effective_copy_to;
-  }
-  if (const auto ok = PrepareOutputs(); !ok) {
-    return ok;
-  }
-  if (const auto ok = ResolveProfile(); !ok) {
-    return ok;
-  }
-  return ResolveLinks();
+    if ((m_Build.m_Command == "build" || m_Build.m_Command == "run") && !m_Build.m_Checking && !m_Fuzz &&
+        m_Task.m_Kind == CompileKind::Program && !m_Task.m_SkipRun)
+    {
+        m_Publication.m_CopyTo = m_Build.m_EffectiveCopyTo;
+    }
+    if (const auto k_Ok = PrepareOutputs(); !k_Ok)
+    {
+        return k_Ok;
+    }
+    if (const auto k_Ok = ResolveProfile(); !k_Ok)
+    {
+        return k_Ok;
+    }
+    return ResolveLinks();
 }
 
-std::expected<void, Project::Error> BuildPlan::PrepareOutputs() {
-  // Parallel `tests/*.agni` runs share project settings; never pass a shared
-  // timings path across `agni test` workers.
-  std::error_code ec;
-  if (!options.build.timings.empty() && build.command != "test") {
-    const auto abs_timings = fs::absolute(options.build.timings, ec);
-    if (ec) {
-      return std::unexpected(
-          Project::Error("PKG0002", "cannot resolve --timings path"));
+auto BuildPlan::PrepareOutputs() -> std::expected<void, Project::Error>
+{
+    // Parallel `tests/*.agni` runs share project settings; never pass a shared
+    // timings path across `agni test` workers.
+    std::error_code ec;
+    if (!m_Options.m_Build.m_Timings.empty() && m_Build.m_Command != "test")
+    {
+        const auto k_AbsTimings = Fs::absolute(m_Options.m_Build.m_Timings, ec);
+        if (ec)
+        {
+            return std::unexpected(Project::Error("PKG0002", "cannot resolve --timings path"));
+        }
+        m_ReportPath = k_AbsTimings;
+        if (const auto k_Ok = m_Publication.GuardMetadata(m_ReportPath, "timings report"); !k_Ok)
+        {
+            return k_Ok;
+        }
     }
-    report_path = abs_timings;
-    if (const auto ok =
-            publication.GuardMetadata(report_path, "timings report");
-        !ok) {
-      return ok;
+    // RF2.a2: the root's `[lib]` kind on `agni build` (never the test/bench
+    // runners).
+    m_LibraryKind =
+        m_Build.m_Command == "build" && m_Task.m_Kind == CompileKind::Program ? m_Entry.m_LibKind : std::string();
+    if (m_LibraryKind == "reloadable" && m_Options.m_Build.m_Release)
+    {
+        return std::unexpected(Project::Error("PKG0001", "[lib] kind = \"reloadable\" is dev-only and cannot be built "
+                                                         "with --release"));
     }
-  }
-  // RF2.a2: the root's `[lib]` kind on `agni build` (never the test/bench
-  // runners).
-  library_kind = build.command == "build" && task.kind == CompileKind::kProgram
-                     ? entry.m_LibKind
-                     : std::string();
-  if (library_kind == "reloadable" && options.build.release) {
-    return std::unexpected(Project::Error(
-        "PKG0001",
-        "[lib] kind = \"reloadable\" is dev-only and cannot be built "
-        "with --release"));
-  }
-  const bool windows_target = std::string_view(build.selected.os) == "windows";
-  // RF2.b1: `[lib] header` (inside the package, project.cpp) ->
-  // `--emit-header`.
-  if (!library_kind.empty() && !entry.m_LibHeader.empty()) {
-    const auto abs_hdr = fs::absolute(entry.m_LibHeader, ec);
-    if (ec) {
-      return std::unexpected(
-          Project::Error("PKG0002", "cannot resolve [lib] header path"));
+    const bool k_WindowsTarget = std::string_view(m_Build.m_Selected.os) == "windows";
+    // RF2.b1: `[lib] header` (inside the package, project.cpp) ->
+    // `--emit-header`.
+    if (!m_LibraryKind.empty() && !m_Entry.m_LibHeader.empty())
+    {
+        const auto k_AbsHdr = Fs::absolute(m_Entry.m_LibHeader, ec);
+        if (ec)
+        {
+            return std::unexpected(Project::Error("PKG0002", "cannot resolve [lib] header path"));
+        }
+        m_Header = k_AbsHdr.lexically_normal().string();
+        if (const auto k_Ok = m_Publication.GuardMetadata(m_Header, "C header"); !k_Ok)
+        {
+            return k_Ok;
+        }
     }
-    header = abs_hdr.lexically_normal().string();
-    if (const auto ok = publication.GuardMetadata(header, "C header"); !ok) {
-      return ok;
+    if (!m_Build.m_Checking)
+    {
+        if (m_Task.m_Destination.empty() && !m_LibraryKind.empty())
+        {
+            const auto& stem = m_Entry.m_LibName.empty() ? m_Entry.m_Name : m_Entry.m_LibName;
+            const bool k_Shared = m_LibraryKind == "shared" || m_LibraryKind == "reloadable";
+            m_Task.m_Destination = m_Build.m_EffectiveBuildRoot /
+                                   (m_Build.m_ProfileChain.empty() ? (m_Options.m_Build.m_Release ? "release" : "dev")
+                                                                   : m_Build.m_ProfileChain.front()) /
+                                   ((k_WindowsTarget ? "" : "lib") + stem +
+                                    (k_WindowsTarget ? (k_Shared ? ".dll" : ".lib") : (k_Shared ? ".so" : ".a")));
+        }
+        else if (m_Task.m_Destination.empty() && m_Fuzz)
+        {
+            m_Task.m_Destination = m_Build.m_EffectiveBuildRoot /
+                                   (m_Options.m_Build.m_Release ? "fuzz-release" : "fuzz-dev") /
+                                   (m_Build.m_FuzzDirectory + k_ExecutableSuffix);
+        }
+        else if (m_Task.m_Destination.empty())
+        {
+            // H5.3a slice 2: a custom profile builds into its own directory.
+            m_Task.m_Destination = m_Build.m_EffectiveBuildRoot /
+                                   (m_Build.m_ProfileChain.empty() ? (m_Options.m_Build.m_Release ? "release" : "dev")
+                                                                   : m_Build.m_ProfileChain.front()) /
+                                   (m_Entry.m_Name + k_ExecutableSuffix);
+        }
+        const auto k_AbsDest = Fs::absolute(m_Task.m_Destination, ec);
+        if (ec)
+        {
+            return std::unexpected(Project::Error("PKG0002", "cannot resolve output path"));
+        }
+        m_Task.m_Destination = k_AbsDest.lexically_normal();
+        // Default (and test) products under state dir: refuse a planted link there
+        // before compiler creates, locks or replaces anything through it.
+        const auto k_Inside = m_Task.m_Destination.lexically_relative(m_Build.m_Root);
+        if (!k_Inside.empty() && (*k_Inside.begin() == ".agni" || *k_Inside.begin() == ".crux"))
+        {
+            if (const auto k_Ok =
+                    Agni::TryRequireNoLinks(m_Build.m_Root, k_Inside.parent_path(), "build output directory");
+                !k_Ok)
+            {
+                return std::unexpected(Project::Error("PKG0002", k_Ok.error()));
+            }
+        }
+        if (const auto k_Ok = m_Publication.GuardMetadata(m_Task.m_Destination, "output"); !k_Ok)
+        {
+            return k_Ok;
+        }
+        if (!m_Task.m_Destination.parent_path().empty())
+        {
+            Fs::create_directories(m_Task.m_Destination.parent_path(), ec);
+            if (ec)
+            {
+                return std::unexpected(Project::Error("PKG0002", "cannot create output directory: " + ec.message()));
+            }
+        }
     }
-  }
-  if (!build.checking) {
-    if (task.destination.empty() && !library_kind.empty()) {
-      const auto& stem = entry.m_LibName.empty() ? entry.m_Name : entry.m_LibName;
-      const bool shared =
-          library_kind == "shared" || library_kind == "reloadable";
-      task.destination = build.effective_build_root /
-                         (build.profile_chain.empty()
-                              ? (options.build.release ? "release" : "dev")
-                              : build.profile_chain.front()) /
-                         ((windows_target ? "" : "lib") + stem +
-                          (windows_target ? (shared ? ".dll" : ".lib")
-                                          : (shared ? ".so" : ".a")));
-    } else if (task.destination.empty() && fuzz) {
-      task.destination = build.effective_build_root /
-                         (options.build.release ? "fuzz-release" : "fuzz-dev") /
-                         (build.fuzz_directory + kExecutableSuffix);
-    } else if (task.destination.empty()) {
-      // H5.3a slice 2: a custom profile builds into its own directory.
-      task.destination = build.effective_build_root /
-                         (build.profile_chain.empty()
-                              ? (options.build.release ? "release" : "dev")
-                              : build.profile_chain.front()) /
-                         (entry.m_Name + kExecutableSuffix);
-    }
-    const auto abs_dest = fs::absolute(task.destination, ec);
-    if (ec) {
-      return std::unexpected(
-          Project::Error("PKG0002", "cannot resolve output path"));
-    }
-    task.destination = abs_dest.lexically_normal();
-    // Default (and test) products under state dir: refuse a planted link there
-    // before compiler creates, locks or replaces anything through it.
-    const auto inside = task.destination.lexically_relative(build.root);
-    if (!inside.empty() &&
-        (*inside.begin() == ".agni" || *inside.begin() == ".crux")) {
-      if (const auto ok = Agni::TryRequireNoLinks(
-              build.root, inside.parent_path(), "build output directory");
-          !ok) {
-        return std::unexpected(Project::Error("PKG0002", ok.error()));
-      }
-    }
-    if (const auto ok = publication.GuardMetadata(task.destination, "output");
-        !ok) {
-      return ok;
-    }
-    if (!task.destination.parent_path().empty()) {
-      fs::create_directories(task.destination.parent_path(), ec);
-      if (ec) {
-        return std::unexpected(
-            Project::Error("PKG0002", "cannot create output directory: " +
-                                          ec.message()));
-      }
-    }
-  }
-  return publication.Preflight(task.destination);
+    return m_Publication.Preflight(m_Task.m_Destination);
 }
 
-std::expected<void, Project::Error> BuildPlan::ResolveProfile() {
-  // H1.3a: the flag wins, else the root package's profile, else the profile
-  // default: dev = full, release = none (D79, flipped at H1.4 once the budgets
-  // held: D298).
-  const auto& profiles =
-      build.package_graph.m_Packages.at(build.package_graph.m_Entry);
-  const auto& manifest_debug =
-      options.build.release ? profiles.m_DebugRelease : profiles.m_DebugDev;
-  debug_level = !options.build.debug.empty() ? options.build.debug
-                : !manifest_debug.empty()    ? manifest_debug
-                : options.build.release      ? "none"
-                : build.command == "test"    ? "lines"
-                                             : "full";
-  // P2 a6 (D-P2.35): the same order for the optimization level: flag, else the
-  // profile's opt-level, else dev 0 / release 2. The default forwards nothing
-  // (the compiler command line stays as before a6); `check` never forwards it.
-  const int manifest_opt = options.build.release ? profiles.m_OptLevelRelease
-                                                 : profiles.m_OptLevelDev;
-  default_opt = options.build.release ? 2 : 0;
-  opt = !options.build.opt_level.empty() ? options.build.opt_level[0] - '0'
-        : manifest_opt >= 0              ? manifest_opt
-                                         : default_opt;
-  const auto& manifest_lto =
-      options.build.release ? profiles.m_LtoRelease : profiles.m_LtoDev;
-  lto_mode = !options.build.lto.empty() ? options.build.lto
-             : !manifest_lto.empty()    ? manifest_lto
-                                        : "off";
-  if (!build.checking && lto_mode == "thin" && !build.json && !options.quiet) {
-    const std::lock_guard<std::mutex> lock(build.transport.verbose_mu);
-    const Agni::progress::Hold quiet_progress;
-    std::cerr
-        << "warning: lto \"thin\" runs full LTO (alias for \"full\" until true "
-           "ThinLTO ships)\n";
-  }
-  effective_lto = ((lto_mode == "full" || lto_mode == "thin") && opt >= 1)
-                      ? "full"
-                      : std::string();
-  // H1.5 slice 5c: the same order for the sanitizer set; default off. `check`
-  // never forwards it (agni check: E0005), like a manifest debug level (D505).
-  const auto& manifest_sanitize =
-      options.build.release ? profiles.m_SanitizeRelease : profiles.m_SanitizeDev;
-  sanitize_set = !options.build.sanitize.empty() ? options.build.sanitize
-                                                 : manifest_sanitize;
-  if (sanitize_set == "none" || build.checking) {
-    sanitize_set.clear();
-  }
-  // Slice 5e (D518): `agni fuzz` = flag, else a fuzzer profile set, else
-  // address,fuzzer; a profile fuzzer set never reaches build / run / test.
-  const bool fuzzer_set = sanitize_set.find("fuzzer") != std::string::npos;
-  if (fuzz && !fuzzer_set) {
-    sanitize_set = "address,fuzzer";
-  } else if (!fuzz && fuzzer_set) {
-    return std::unexpected(Project::Error(
-        "PKG0001", "fuzzer sanitizer sets build only through `" +
-                       std::string(Agni::k_ToolName) + " fuzz MODULE::FN`"));
-  }
-  // The key the compiler derives for a fuzzer build (D516), for the in-process
-  // no-op check.
-  sanitize_key =
-      fuzz ? sanitize_set + " target=" + build.fuzz_target : sanitize_set;
-  if (task.kind != CompileKind::kProgram) {
-    const std::string tag =
-        task.kind == CompileKind::kBenchmarks ? "bench" : "test";
-    sanitize_key += sanitize_key.empty() ? tag : " " + tag;
-    // Modules nothing imports still run their tests/benches: the compiler loads
-    // each as well.
-    auto names = TestModuleNames(entry);
-    if (!names) {
-      return std::unexpected(names.error());
+auto BuildPlan::ResolveProfile() -> std::expected<void, Project::Error>
+{
+    // H1.3a: the flag wins, else the root package's profile, else the profile
+    // default: dev = full, release = none (D79, flipped at H1.4 once the budgets
+    // held: D298).
+    const auto& profiles = m_Build.m_PackageGraph.m_Packages.at(m_Build.m_PackageGraph.m_Entry);
+    const auto& manifestDebug = m_Options.m_Build.m_Release ? profiles.m_DebugRelease : profiles.m_DebugDev;
+    m_DebugLevel = !m_Options.m_Build.m_Debug.empty() ? m_Options.m_Build.m_Debug
+                   : !manifestDebug.empty()           ? manifestDebug
+                   : m_Options.m_Build.m_Release      ? "none"
+                   : m_Build.m_Command == "test"      ? "lines"
+                                                      : "full";
+    // P2 a6 (D-P2.35): the same order for the optimization level: flag, else the
+    // profile's opt-level, else dev 0 / release 2. The default forwards nothing
+    // (the compiler command line stays as before a6); `check` never forwards it.
+    const int k_ManifestOpt = m_Options.m_Build.m_Release ? profiles.m_OptLevelRelease : profiles.m_OptLevelDev;
+    m_DefaultOpt = m_Options.m_Build.m_Release ? 2 : 0;
+    m_Opt = !m_Options.m_Build.m_OptLevel.empty() ? m_Options.m_Build.m_OptLevel[0] - '0'
+            : k_ManifestOpt >= 0                  ? k_ManifestOpt
+                                                  : m_DefaultOpt;
+    const auto& manifestLto = m_Options.m_Build.m_Release ? profiles.m_LtoRelease : profiles.m_LtoDev;
+    m_LtoMode = !m_Options.m_Build.m_Lto.empty() ? m_Options.m_Build.m_Lto : !manifestLto.empty() ? manifestLto : "off";
+    if (!m_Build.m_Checking && m_LtoMode == "thin" && !m_Build.m_Json && !m_Options.m_Quiet)
+    {
+        const std::lock_guard<std::mutex> k_Lock(m_Build.m_Transport.m_VerboseMu);
+        const Agni::progress::Hold k_QuietProgress;
+        std::cerr << "warning: lto \"thin\" runs full LTO (alias for \"full\" until true "
+                     "ThinLTO ships)\n";
     }
-    test_modules = std::move(*names);
-    if (!test_modules.empty()) {
-      std::string joined;
-      for (const auto& name : test_modules) {
-        joined += name + '\n';
-      }
-      sanitize_key += ":" + Agni::Fingerprint(joined).substr(0, 16);
+    m_EffectiveLto = ((m_LtoMode == "full" || m_LtoMode == "thin") && m_Opt >= 1) ? "full" : std::string();
+    // H1.5 slice 5c: the same order for the sanitizer set; default off. `check`
+    // never forwards it (agni check: E0005), like a manifest debug level (D505).
+    const auto& manifestSanitize = m_Options.m_Build.m_Release ? profiles.m_SanitizeRelease : profiles.m_SanitizeDev;
+    m_SanitizeSet = !m_Options.m_Build.m_Sanitize.empty() ? m_Options.m_Build.m_Sanitize : manifestSanitize;
+    if (m_SanitizeSet == "none" || m_Build.m_Checking)
+    {
+        m_SanitizeSet.clear();
     }
-  }
-  return {};
-}
-
-std::expected<void, Project::Error> BuildPlan::ResolveLinks() {
-  // R6a.8 (D988): every package's `[target.<selected>] libraries`, each name
-  // once, go to the compiler as `--link-lib=`; the list keys objects, no-op
-  // manifest and link (as the compiler keys it), so editing it rebuilds.
-  // `check` links nothing. CI.2: project_links (resolved once below the graph,
-  // before any compiler process) splits them into system names and confined
-  // project library files.
-  if (!build.checking) {
-    link_libraries = build.project_links.m_System;
-    for (const auto& library : build.cs_build.link_libraries) {
-      if (std::find(link_libraries.begin(), link_libraries.end(), library) ==
-          link_libraries.end()) {
-        link_libraries.push_back(library);
-      }
+    // Slice 5e (D518): `agni fuzz` = flag, else a fuzzer profile set, else
+    // address,fuzzer; a profile fuzzer set never reaches build / run / test.
+    const bool k_FuzzerSet = m_SanitizeSet.find("fuzzer") != std::string::npos;
+    if (m_Fuzz && !k_FuzzerSet)
+    {
+        m_SanitizeSet = "address,fuzzer";
     }
-    for (const auto& library : build.interop_libraries) {
-      if (std::find(link_libraries.begin(), link_libraries.end(), library) ==
-          link_libraries.end()) {
-        link_libraries.push_back(library);
-      }
+    else if (!m_Fuzz && k_FuzzerSet)
+    {
+        return std::unexpected(Project::Error("PKG0001", "fuzzer sanitizer sets build only through `" +
+                                                             std::string(Agni::k_ToolName) + " fuzz MODULE::FN`"));
     }
-    if (link_libraries.size() > Agni::max_link_libraries) {
-      return std::unexpected(Project::Error(
-          "PKG0001", "the package graph names more than " +
-                         std::to_string(Agni::max_link_libraries) +
-                         " libraries for target " + build.selected.name));
+    // The key the compiler derives for a fuzzer build (D516), for the in-process
+    // no-op check.
+    m_SanitizeKey = m_Fuzz ? m_SanitizeSet + " target=" + m_Build.m_FuzzTarget : m_SanitizeSet;
+    if (m_Task.m_Kind != CompileKind::Program)
+    {
+        const std::string k_Tag = m_Task.m_Kind == CompileKind::Benchmarks ? "bench" : "test";
+        m_SanitizeKey += m_SanitizeKey.empty() ? k_Tag : " " + k_Tag;
+        // Modules nothing imports still run their tests/benches: the compiler loads
+        // each as well.
+        auto names = TestModuleNames(m_Entry);
+        if (!names)
+        {
+            return std::unexpected(names.error());
+        }
+        m_TestModules = std::move(*names);
+        if (!m_TestModules.empty())
+        {
+            std::string joined;
+            for (const auto& name : m_TestModules)
+            {
+                joined += name + '\n';
+            }
+            m_SanitizeKey += ":" + Agni::Fingerprint(joined).substr(0, 16);
+        }
     }
-    if (const auto key = Agni::link_libraries_key(link_libraries);
-        !key.empty()) {
-      sanitize_key += (sanitize_key.empty() ? "" : " ") + key;
-    }
-  }
-  if (!build.checking) {
-    for (const auto& archive : build.cs_build.archives) {
-      link_archives.push_back(archive.string());
-    }
-    // CI.2 (D-CI2-1): a project library goes on the link line as its canonical
-    // path, the file resolve_link_inputs confined and digested; the compiler
-    // keys its bytes (link identity + no-op manifest), so a rebuilt library
-    // relinks.
-    for (const auto& library : build.project_links.m_Files) {
-      link_archives.push_back(library.m_File.string());
-    }
-    for (const auto& archive : build.interop_archives) {
-      const std::string s = archive.string();
-      if (std::find(link_archives.begin(), link_archives.end(), s) ==
-          link_archives.end()) {
-        link_archives.push_back(s);
-      }
-    }
-    if (link_archives.size() > Agni::max_link_archives) {
-      return std::unexpected(Project::Error(
-          "PKG0001", "more than " + std::to_string(Agni::max_link_archives) +
-                         " [c-source] archives and project libraries to link"));
-    }
-  }
-  // H5.2 (D-H5.3): the root package's `[target.<selected>] cpu` / `features`
-  // only.
-  for (const auto& [id, package] : build.package_graph.m_Packages) {
-    const bool root_pkg = id == build.package_graph.m_Entry;
-    if (!root_pkg &&
-        (!package.m_Cpus.empty() || !package.m_TargetFeatures.empty())) {
-      return std::unexpected(Project::Error(
-          "PKG0001", "[target.*] cpu / features are root package only; "
-                         "dependency " +
-                         package.m_Name + " sets them"));
-    }
-    if (const auto found = package.m_Cpus.find(build.selected.name);
-        root_pkg && found != package.m_Cpus.end()) {
-      cpu = found->second;
-    }
-    if (const auto found = package.m_TargetFeatures.find(build.selected.name);
-        root_pkg && found != package.m_TargetFeatures.end()) {
-      target_features = found->second;
-    }
-  }
-  // H5.2: the driver and compiler share CPU and feature keys (H5.3a slice 2:
-  // profiles + features travel in the plan, keyed per unit by
-  // condition_inputs).
-  if (const auto key = Agni::target_config_key(
-          Agni::build_config(build.selected, {}, options.build.release, {}, {},
-                             false, cpu, target_features));
-      !key.empty()) {
-    sanitize_key += (sanitize_key.empty() ? "" : " ") + key;
-  }
-  // RF2.a2: use the standalone `--lib` cache key (its side products:
-  // library_products_missing).
-  if (!library_kind.empty()) {
-    sanitize_key += (sanitize_key.empty() ? "" : " ") +
-                    Agni::library_key(library_kind, header);
-  }
-  return {};
-}
-std::optional<InProcessHit> BuildPlan::CheckCachedBuild(
-    const std::string& option, const std::string& backend_key) {
-  noop_missed = false;
-  noop_explain.clear();
-  if (Agni::TryEnvironmentValue("AGNI_INTERNAL_NOOP")
-          .value_or(std::nullopt) == std::optional<std::string>("spawn")) {
-    return std::nullopt;
-  }
-  Agni::NoopRequest request;
-  request.toolchain =
-      Agni::noop_toolchain(build.transport.compiler, Agni::kCompilerBuildId);
-  // As the compiler derives them from `build <entry> --source-plan P
-  // --cache-root C -o D`.
-  std::error_code ec;
-  const auto abs_entry = fs::absolute(entry.m_Entry, ec);
-  if (ec) {
-    return std::nullopt;
-  }
-  request.source_path = abs_entry.lexically_normal().string();
-  request.module_root = fs::path(request.source_path).parent_path();
-  const auto abs_output = fs::absolute(task.destination, ec);
-  if (ec) {
-    return std::nullopt;
-  }
-  request.requested_output = abs_output.lexically_normal();
-  request.cache_root = cache_root;
-  request.timings_path = report_path;
-  Agni::Source diagnostics{"<source plan>", "", {}};
-  std::unique_ptr<Agni::SourcePlan> plan =
-      Agni::TryReadSourcePlan(diagnostics, "inputs.toml", &plan_text);
-  if (!plan) {
-    return std::nullopt;
-  }
-  request.source_plan = plan.get();
-  request.target = &build.selected;
-  request.option = option;
-  request.debug = debug_level;
-  request.sanitize = sanitize_key;
-  request.library = library_kind;
-  request.header = header;
-  request.link_archives = link_archives;
-  // C++ linkage has its own manifest field. The compiler omits it from
-  // the sanitizer key used to locate the manifest and runtime sidecar.
-  request.link_cpp = build.cs_build.used_cpp;
-  request.lto = effective_lto;
-  request.backend = backend_key;
-  request.dev_shared_deps = effective_dev_shared_deps;
-  const auto& jobs = options.build.jobs;
-  const auto& borrow_scale = options.build.borrow_scale;
-  request.jobs = jobs.empty() ? 0 : Agni::ParseCount(jobs).value_or(0);
-  if (!borrow_scale.empty()) {
-    const auto scale = Agni::ParseCount(borrow_scale);
-    if (!scale) {
-      return std::nullopt;
-    }
-    request.borrow_work_scale = *scale;
-  }
-  if (!Agni::noop_allowed(request)) {
-    return std::nullopt;
-  }
-  Agni::Timings timings;
-  timings.origin =
-      build.transport
-          .started;  // P2 a0: a hit's total_ms covers the driver too
-  std::optional<Agni::Digest> secret;
-  std::optional<Agni::BoundedRead> entry_read;
-  const auto hit =
-      Agni::check_noop(request, timings, secret, entry_read,
-                       options.build.explain_cache ? &noop_explain : nullptr);
-  if (!hit) {
-    noop_missed = true;
-    return std::nullopt;
-  }
-  if (!report_path.empty()) {
-    if (const auto written = Agni::TryWriteWholeFile(
-            report_path, timings.json(Agni::native_tools::IsLlvmMapped()));
-        !written) {
-      return std::nullopt;
-    }
-  }
-  auto [out, err] = Agni::noop_hit_report(
-      request, build.json, build.selected.name, hit->output,
-      options.diagnostics.value_or(Agni::DiagnosticVersion::V11));
-  if (options.build.explain_cache && !noop_explain.empty()) {
-    err += noop_explain;
-  }
-#ifdef _WIN32
-  // The compiler writes its report through text-mode stdout / stderr:
-  // captured, lines end CRLF.
-  for (auto* text : {&out, &err}) {
-    std::string translated;
-    for (char c : *text) {
-      if (c == '\n') {
-        translated += '\r';
-      }
-      translated += c;
-    }
-    *text = std::move(translated);
-  }
-#endif
-  return InProcessHit{{0, std::move(out), std::move(err)}, hit->output};
-}
-
-std::expected<void, Project::Error> BuildPlan::ProbeCache(CompileResult& out) {
-  // D70: the no-op check the compiler would run first, run here: a hit spawns
-  // no compiler. RF2.d.5: a gated build never takes the fast path (the compiler
-  // refuses it too): the previous, ungated build never ran the gate.
-  const bool panic_gated =
-      task.kind == CompileKind::kProgram && !fuzz &&
-      !(options.build.deny_panic_from.empty() ? entry.m_LibDenyPanicFrom
-                                              : options.build.deny_panic_from)
-           .empty();
-  if (options.verbose && !build.json) {
-    const std::lock_guard<std::mutex> lock(build.transport.verbose_mu);
-    const Agni::progress::Hold quiet_progress;
-    const auto& effective_profile =
-        build.profile_chain.empty()
-            ? std::string(options.build.release ? "release" : "dev")
-            : build.profile_chain.front();
-    std::cerr << '[' << Agni::k_ToolName << "] target=" << build.selected.name
-              << " profile=" << effective_profile << " opt=" << opt
-              << " debug=" << debug_level << " lto=" << lto_mode << '\n';
-  }
-  auto phase_start = std::chrono::steady_clock::now();
-  const std::string effective_backend_arg =
-      !options.build.backend.empty() ? options.build.backend
-                                     : Agni::backend_from_environment();
-  if (effective_backend_arg != "auto" && effective_backend_arg != "fast" &&
-      effective_backend_arg != "llvm") {
-    return std::unexpected(
-        Project::Error("PKG0001", "--backend takes auto, fast or llvm"));
-  }
-  const std::string effective_backend_key = Agni::resolve_backend_key(
-      effective_backend_arg, Agni::opt_option(opt), debug_level,
-      !sanitize_set.empty(), library_kind, build.selected, false);
-  effective_dev_shared_deps = Agni::resolve_dev_shared_deps(
-      options.build.dev_shared_deps_flag, opt, library_kind, sanitize_set,
-      options.build.no_incremental, options.build.verify_incremental,
-      build.selected);
-  if (!build.checking && !build.strict_build && !panic_gated &&
-      !options.build.no_incremental && !options.build.verify_incremental &&
-      Agni::compiler_has_identity(build.transport.compiler,
-                                  Agni::kCompilerBuildId)) {
-    if (auto hit =
-            CheckCachedBuild(Agni::opt_option(opt), effective_backend_key);
-        hit && Agni::compiler_has_identity(build.transport.compiler,
-                                           Agni::kCompilerBuildId)) {
-      out.compiler = std::move(hit->output);
-      out.phases.push_back(
-          {"input_manifest", ElapsedMilliseconds(phase_start), true});
-      task.destination = hit->executable;
-      if (options.verbose && !build.json) {
-        const std::lock_guard<std::mutex> lock(build.transport.verbose_mu);
-        const Agni::progress::Hold quiet_progress;
-        std::cerr << '[' << Agni::k_ToolName
-                  << "] cache hit (no-op): " << task.destination.string()
-                  << '\n';
-      }
-    }
-  } else if (options.build.explain_cache && !build.checking) {
-    noop_explain =
-        options.build.no_incremental
-            ? "[cache] noop skipped: --no-incremental\n"
-            : "[cache] noop skipped: fast path disabled by build options\n";
-  }
-  return {};
-}
-
-std::expected<void, Project::Error> BuildPlan::InvokeCompiler(
-    CompileResult& out) {
-  auto plan = PlanFile::Create(plan_text);
-  if (!plan) {
-    return std::unexpected(plan.error());
-  }
-  std::optional<PlanFile> module_list;
-  std::vector<std::string> command{build.transport.compiler.string(),
-                                   build.checking ? "check" : "build",
-                                   entry.m_Entry.string(),
-                                   "--source-plan",
-                                   plan->Path().string(),
-                                   "--cache-root",
-                                   cache_root.string(),
-                                   "--target",
-                                   build.selected.name};
-  if (build.json) {
-    command.insert(command.end(), {"--format", "json"});
-    if (options.diagnostics) {
-      command.insert(
-          command.end(),
-          {"--diagnostics-version",
-           *options.diagnostics == Agni::DiagnosticVersion::V12 ? "1.2"
-                                                                : "1.1"});
-    }
-  }
-  if (build.strict_build) {
-    command.push_back("--strict-build");
-  }
-  if (build.checking && options.check.lint_check) {
-    command.push_back("--lint");
-  }
-  if (build.checking && options.check.deny_warnings) {
-    command.push_back("--deny-warnings");
-  }
-  if (build.checking && options.check.doc_check) {
-    command.push_back("--doc-check");
-  }
-  if (options.verbose && !build.json) {
-    command.push_back("--verbose");
-  }
-  if (options.build.release) {
-    command.push_back("--release");
-  }
-  if (opt != default_opt && !build.checking) {
-    command.push_back("--opt-level=" + std::to_string(opt));
-  }
-  if (!effective_lto.empty() && !build.checking) {
-    command.push_back("--lto=" + effective_lto);
-  }
-  if (!options.build.backend.empty() && !build.checking) {
-    command.push_back("--backend=" + options.build.backend);
-  }
-  if (options.build.dev_shared_deps_flag.has_value() && !build.checking) {
-    command.push_back(*options.build.dev_shared_deps_flag
-                          ? "--dev-shared-deps"
-                          : "--no-dev-shared-deps");
-  }
-  if (!cpu.empty()) {
-    command.push_back("--cpu=" + cpu);  // H5.2
-  }
-  for (const auto& change : target_features) {
-    command.push_back("--target-feature=" + change);
-  }
-  // Debug off forwards nothing: the compiler command line stays as before H1.3.
-  // The option gate rejects `check --debug`, but a manifest `[profile.dev]
-  // debug` still reaches this branch on `agni check`, which rejects --debug
-  // (E0005).
-  if (debug_level != "none" && !build.checking) {
-    command.push_back("--debug=" + debug_level);
-  }
-  // Sanitize off forwards nothing (the compiler command line stays as before
-  // 5c).
-  if (!sanitize_set.empty()) {
-    command.push_back("--sanitize=" + sanitize_set);
-  }
-  for (const auto& library : link_libraries) {
-    command.push_back("--link-lib=" + library);  // R6a.8
-  }
-  for (const auto& archive : link_archives) {
-    command.push_back("--link-archive=" + archive);  // VG G3a
-  }
-  if (!build.checking && build.cs_build.used_cpp) {
-    command.push_back("--link-cpp");  // VG G3b
-  }
-  if (fuzz) {
-    command.push_back("--fuzz-target=" + build.fuzz_target);
-  }
-  // RF2.d.5 (F-040): the panic gate, flags first, else the root's [lib] fields.
-  if (task.kind == CompileKind::kProgram && !fuzz) {
-    const bool flags = !options.build.deny_panic_from.empty();
-    const auto& entries =
-        flags ? options.build.deny_panic_from : entry.m_LibDenyPanicFrom;
-    if (!entries.empty()) {
-      std::string listed;
-      for (const auto& symbol : entries) {
-        listed += (listed.empty() ? "" : ",") + symbol;
-      }
-      command.push_back("--deny-panic-from=" + listed);
-      const auto& allowlist =
-          flags ? options.build.panic_allowlist : entry.m_LibPanicAllowlist;
-      if (!allowlist.empty()) {
-        command.push_back("--panic-allowlist=" + allowlist.string());
-      }
-    }
-  }
-  if (!library_kind.empty()) {
-    command.insert(command.end(), {"--lib", library_kind});  // RF2.a2
-    if (!header.empty()) {
-      command.insert(command.end(), {"--emit-header", header});  // RF2.b1
-    }
-  }
-  if (task.kind != CompileKind::kProgram) {
-    command.push_back(task.kind == CompileKind::kBenchmarks ? "--bench"
-                                                            : "--test");
-    if (!test_modules.empty()) {
-      std::string listed;
-      for (const auto& name : test_modules) {
-        listed += name + '\n';
-      }
-      auto list_file = PlanFile::Create(listed);
-      if (!list_file) {
-        return std::unexpected(list_file.error());
-      }
-      module_list.emplace(std::move(*list_file));
-      command.insert(command.end(),
-                     {"--test-modules", module_list->Path().string()});
-    }
-  }
-  if (!report_path.empty()) {
-    command.insert(command.end(), {"--timings", report_path.string()});
-  }
-  if (!options.build.error_limit.empty()) {
-    command.insert(command.end(), {"--error-limit", options.build.error_limit});
-  }
-  if (!options.build.borrow_scale.empty()) {
-    command.insert(command.end(),
-                   {"--borrow-work-scale", options.build.borrow_scale});
-  }
-  if (options.build.no_incremental && !build.checking) {
-    command.push_back("--no-incremental");
-  }
-  if (options.build.explain_cache && !build.checking) {
-    command.push_back("--explain-cache");
-  }
-  if (options.build.verify_incremental && !build.checking) {
-    command.push_back("--verify-incremental");
-  }
-  if (!options.build.jobs.empty() && !build.checking) {
-    command.insert(command.end(), {"-j", options.build.jobs});
-  }
-  if (!options.priority_flag.empty()) {
-    command.push_back("--priority=" + options.priority_flag);
-  }
-  return build.transport.Execute(
-      {.arguments = std::move(command),
-       .destination = task.destination,
-       .checking = build.checking,
-       .timings = !report_path.empty(),
-       .noop_missed = noop_missed,
-       .noop_explain = std::move(noop_explain),
-       .suppress_tty_progress = task.suppress_tty_progress,
-       .daemon_pool_slot = task.daemon_pool_slot},
-      out);
-}
-
-std::expected<void, Project::Error> BuildPlan::PublishAndRun(
-    CompileResult& out) const {
-  if (out.compiler->m_ExitCode) {
-    out.exit_code = out.compiler->m_ExitCode;
     return {};
-  }
-  if (const auto ok = publication.Publish(
-          task.destination, header,
-          {entry.m_Entry, cache_root, opt, sanitize_key, effective_lto,
-           effective_dev_shared_deps},
-          out.copied_artifacts);
-      !ok) {
-    return ok;
-  }
-  if (task.kind != CompileKind::kProgram || task.skip_run) {
-    out.exit_code = 0;
-    return {};  // L3 / G1b / test-bundle: caller drives the binary
-  }
-  const ProgramRun run{build.command,    build.json,
-                       task.destination, options.program_arguments,
-                       build.root,       build.fuzz_directory};
-  const auto code = run.Execute(out);
-  if (!code) {
-    return std::unexpected(code.error());
-  }
-  return {};
 }
-}  // namespace
 
-std::expected<CompileResult, Project::Error> ProjectBuild::Compile(
-    CompileTask task) const {
-  BuildPlan plan(*this, std::move(task));
-  if (const auto ok = plan.Prepare(); !ok) {
-    return std::unexpected(ok.error());
-  }
-  CompileResult out;
-  if (const auto ok = plan.ProbeCache(out); !ok) {
-    return std::unexpected(ok.error());
-  }
-  if (!out.compiler) {
-    if (const auto ok = plan.InvokeCompiler(out); !ok) {
-      return std::unexpected(ok.error());
+auto BuildPlan::ResolveLinks() -> std::expected<void, Project::Error>
+{
+    // R6a.8 (D988): every package's `[target.<selected>] libraries`, each name
+    // once, go to the compiler as `--link-lib=`; the list keys objects, no-op
+    // manifest and link (as the compiler keys it), so editing it rebuilds.
+    // `check` links nothing. CI.2: project_links (resolved once below the graph,
+    // before any compiler process) splits them into system names and confined
+    // project library files.
+    if (!m_Build.m_Checking)
+    {
+        m_LinkLibraries = m_Build.m_ProjectLinks.m_System;
+        for (const auto& library : m_Build.m_CsBuild.link_libraries)
+        {
+            if (std::find(m_LinkLibraries.begin(), m_LinkLibraries.end(), library) == m_LinkLibraries.end())
+            {
+                m_LinkLibraries.push_back(library);
+            }
+        }
+        for (const auto& library : m_Build.m_InteropLibraries)
+        {
+            if (std::find(m_LinkLibraries.begin(), m_LinkLibraries.end(), library) == m_LinkLibraries.end())
+            {
+                m_LinkLibraries.push_back(library);
+            }
+        }
+        if (m_LinkLibraries.size() > Agni::max_link_libraries)
+        {
+            return std::unexpected(Project::Error("PKG0001", "the package graph names more than " +
+                                                                 std::to_string(Agni::max_link_libraries) +
+                                                                 " libraries for target " + m_Build.m_Selected.name));
+        }
+        if (const auto k_Key = Agni::link_libraries_key(m_LinkLibraries); !k_Key.empty())
+        {
+            m_SanitizeKey += (m_SanitizeKey.empty() ? "" : " ") + k_Key;
+        }
     }
-  }
-  if (const auto ok = plan.PublishAndRun(out); !ok) {
-    return std::unexpected(ok.error());
-  }
-  return out;
+    if (!m_Build.m_Checking)
+    {
+        for (const auto& archive : m_Build.m_CsBuild.archives)
+        {
+            m_LinkArchives.push_back(archive.string());
+        }
+        // CI.2 (D-CI2-1): a project library goes on the link line as its canonical
+        // path, the file resolve_link_inputs confined and digested; the compiler
+        // keys its bytes (link identity + no-op manifest), so a rebuilt library
+        // relinks.
+        for (const auto& library : m_Build.m_ProjectLinks.m_Files)
+        {
+            m_LinkArchives.push_back(library.m_File.string());
+        }
+        for (const auto& archive : m_Build.m_InteropArchives)
+        {
+            const std::string k_S = archive.string();
+            if (std::find(m_LinkArchives.begin(), m_LinkArchives.end(), k_S) == m_LinkArchives.end())
+            {
+                m_LinkArchives.push_back(k_S);
+            }
+        }
+        if (m_LinkArchives.size() > Agni::max_link_archives)
+        {
+            return std::unexpected(Project::Error("PKG0001", "more than " + std::to_string(Agni::max_link_archives) +
+                                                                 " [c-source] archives and project libraries to link"));
+        }
+    }
+    // H5.2 (D-H5.3): the root package's `[target.<selected>] cpu` / `features`
+    // only.
+    for (const auto& [k_Id, k_Package] : m_Build.m_PackageGraph.m_Packages)
+    {
+        const bool k_RootPkg = k_Id == m_Build.m_PackageGraph.m_Entry;
+        if (!k_RootPkg && (!k_Package.m_Cpus.empty() || !k_Package.m_TargetFeatures.empty()))
+        {
+            return std::unexpected(Project::Error("PKG0001", "[target.*] cpu / features are root package only; "
+                                                             "dependency " +
+                                                                 k_Package.m_Name + " sets them"));
+        }
+        if (const auto k_Found = k_Package.m_Cpus.find(m_Build.m_Selected.name);
+            k_RootPkg && k_Found != k_Package.m_Cpus.end())
+        {
+            m_Cpu = k_Found->second;
+        }
+        if (const auto k_Found = k_Package.m_TargetFeatures.find(m_Build.m_Selected.name);
+            k_RootPkg && k_Found != k_Package.m_TargetFeatures.end())
+        {
+            m_TargetFeatures = k_Found->second;
+        }
+    }
+    // H5.2: the driver and compiler share CPU and feature keys (H5.3a slice 2:
+    // profiles + features travel in the plan, keyed per unit by
+    // condition_inputs).
+    if (const auto k_Key = Agni::target_config_key(Agni::build_config(
+            m_Build.m_Selected, {}, m_Options.m_Build.m_Release, {}, {}, false, m_Cpu, m_TargetFeatures));
+        !k_Key.empty())
+    {
+        m_SanitizeKey += (m_SanitizeKey.empty() ? "" : " ") + k_Key;
+    }
+    // RF2.a2: use the standalone `--lib` cache key (its side products:
+    // library_products_missing).
+    if (!m_LibraryKind.empty())
+    {
+        m_SanitizeKey += (m_SanitizeKey.empty() ? "" : " ") + Agni::library_key(m_LibraryKind, m_Header);
+    }
+    return {};
+}
+auto BuildPlan::CheckCachedBuild(const std::string& option, const std::string& backendKey)
+    -> std::optional<InProcessHit>
+{
+    m_NoopMissed = false;
+    m_NoopExplain.clear();
+    if (Agni::TryEnvironmentValue("AGNI_INTERNAL_NOOP").value_or(std::nullopt) == std::optional<std::string>("spawn"))
+    {
+        return std::nullopt;
+    }
+    Agni::NoopRequest request;
+    request.toolchain = Agni::noop_toolchain(m_Build.m_Transport.m_Compiler, Agni::k_CompilerBuildId);
+    // As the compiler derives them from `build <entry> --source-plan P
+    // --cache-root C -o D`.
+    std::error_code ec;
+    const auto k_AbsEntry = Fs::absolute(m_Entry.m_Entry, ec);
+    if (ec)
+    {
+        return std::nullopt;
+    }
+    request.source_path = k_AbsEntry.lexically_normal().string();
+    request.module_root = Fs::path(request.source_path).parent_path();
+    const auto k_AbsOutput = Fs::absolute(m_Task.m_Destination, ec);
+    if (ec)
+    {
+        return std::nullopt;
+    }
+    request.requested_output = k_AbsOutput.lexically_normal();
+    request.cache_root = m_CacheRoot;
+    request.timings_path = m_ReportPath;
+    Agni::Source diagnostics{"<source plan>", "", {}};
+    const std::unique_ptr<Agni::SourcePlan> k_Plan = Agni::TryReadSourcePlan(diagnostics, "inputs.toml", &m_PlanText);
+    if (!k_Plan)
+    {
+        return std::nullopt;
+    }
+    request.source_plan = k_Plan.get();
+    request.target = &m_Build.m_Selected;
+    request.option = option;
+    request.debug = m_DebugLevel;
+    request.sanitize = m_SanitizeKey;
+    request.library = m_LibraryKind;
+    request.header = m_Header;
+    request.link_archives = m_LinkArchives;
+    // C++ linkage has its own manifest field. The compiler omits it from
+    // the sanitizer key used to locate the manifest and runtime sidecar.
+    request.link_cpp = m_Build.m_CsBuild.used_cpp;
+    request.lto = m_EffectiveLto;
+    request.backend = backendKey;
+    request.dev_shared_deps = m_EffectiveDevSharedDeps;
+    const auto& jobs = m_Options.m_Build.m_Jobs;
+    const auto& borrowScale = m_Options.m_Build.m_BorrowScale;
+    request.jobs = jobs.empty() ? 0 : Agni::ParseCount(jobs).value_or(0);
+    if (!borrowScale.empty())
+    {
+        const auto k_Scale = Agni::ParseCount(borrowScale);
+        if (!k_Scale)
+        {
+            return std::nullopt;
+        }
+        request.borrow_work_scale = *k_Scale;
+    }
+    if (!Agni::noop_allowed(request))
+    {
+        return std::nullopt;
+    }
+    Agni::Timings timings;
+    timings.origin = m_Build.m_Transport.m_Started; // P2 a0: a hit's total_ms covers the driver too
+    std::optional<Agni::Digest> secret;
+    std::optional<Agni::BoundedRead> entryRead;
+    const auto k_Hit = Agni::check_noop(request, timings, secret, entryRead,
+                                        m_Options.m_Build.m_ExplainCache ? &m_NoopExplain : nullptr);
+    if (!k_Hit)
+    {
+        m_NoopMissed = true;
+        return std::nullopt;
+    }
+    if (!m_ReportPath.empty())
+    {
+        if (const auto k_Written =
+                Agni::TryWriteWholeFile(m_ReportPath, timings.json(Agni::native_tools::IsLlvmMapped()));
+            !k_Written)
+        {
+            return std::nullopt;
+        }
+    }
+    auto [out, err] = Agni::noop_hit_report(request, m_Build.m_Json, m_Build.m_Selected.name, k_Hit->output,
+                                            m_Options.m_Diagnostics.value_or(Agni::DiagnosticVersion::V11));
+    if (m_Options.m_Build.m_ExplainCache && !m_NoopExplain.empty())
+    {
+        err += m_NoopExplain;
+    }
+#ifdef _WIN32
+    // The compiler writes its report through text-mode stdout / stderr:
+    // captured, lines end CRLF.
+    for (auto* text : {&out, &err})
+    {
+        std::string translated;
+        for (const char k_C : *text)
+        {
+            if (k_C == '\n')
+            {
+                translated += '\r';
+            }
+            translated += k_C;
+        }
+        *text = std::move(translated);
+    }
+#endif
+    return InProcessHit{{0, std::move(out), std::move(err)}, k_Hit->output};
 }
 
-std::expected<int, Project::Error> ProjectBuild::CompilePrimary(
-    ProjectReport& report, const Project::FeatureSets& features,
-    fs::path destination, CompileKind kind) const {
-  auto local = Compile({.graph = package_graph,
-                        .active_features = features,
-                        .destination = std::move(destination),
-                        .kind = kind});
-  if (!local) {
-    return std::unexpected(local.error());
-  }
-  report.compiler = std::move(local->compiler);
-  report.program = std::move(local->program);
-  report.phases.insert(report.phases.end(),
-                       std::make_move_iterator(local->phases.begin()),
-                       std::make_move_iterator(local->phases.end()));
-  if (command == "build" || command == "run") {
-    report.copied_artifacts = std::move(local->copied_artifacts);
-  }
-  return local->exit_code;
+auto BuildPlan::ProbeCache(CompileResult& out) -> std::expected<void, Project::Error>
+{
+    // D70: the no-op check the compiler would run first, run here: a hit spawns
+    // no compiler. RF2.d.5: a gated build never takes the fast path (the compiler
+    // refuses it too): the previous, ungated build never ran the gate.
+    const bool k_PanicGated =
+        m_Task.m_Kind == CompileKind::Program && !m_Fuzz &&
+        !(m_Options.m_Build.m_DenyPanicFrom.empty() ? m_Entry.m_LibDenyPanicFrom : m_Options.m_Build.m_DenyPanicFrom)
+             .empty();
+    if (m_Options.m_Verbose && !m_Build.m_Json)
+    {
+        const std::lock_guard<std::mutex> k_Lock(m_Build.m_Transport.m_VerboseMu);
+        const Agni::progress::Hold k_QuietProgress;
+        const auto& effectiveProfile = m_Build.m_ProfileChain.empty()
+                                           ? std::string(m_Options.m_Build.m_Release ? "release" : "dev")
+                                           : m_Build.m_ProfileChain.front();
+        std::cerr << '[' << Agni::k_ToolName << "] target=" << m_Build.m_Selected.name
+                  << " profile=" << effectiveProfile << " opt=" << m_Opt << " debug=" << m_DebugLevel
+                  << " lto=" << m_LtoMode << '\n';
+    }
+    const auto k_PhaseStart = std::chrono::steady_clock::now();
+    const std::string k_EffectiveBackendArg =
+        !m_Options.m_Build.m_Backend.empty() ? m_Options.m_Build.m_Backend : Agni::backend_from_environment();
+    if (k_EffectiveBackendArg != "auto" && k_EffectiveBackendArg != "fast" && k_EffectiveBackendArg != "llvm")
+    {
+        return std::unexpected(Project::Error("PKG0001", "--backend takes auto, fast or llvm"));
+    }
+    const std::string k_EffectiveBackendKey =
+        Agni::resolve_backend_key(k_EffectiveBackendArg, Agni::opt_option(m_Opt), m_DebugLevel, !m_SanitizeSet.empty(),
+                                  m_LibraryKind, m_Build.m_Selected, false);
+    m_EffectiveDevSharedDeps = Agni::resolve_dev_shared_deps(
+        m_Options.m_Build.m_DevSharedDepsFlag, m_Opt, m_LibraryKind, m_SanitizeSet, m_Options.m_Build.m_NoIncremental,
+        m_Options.m_Build.m_VerifyIncremental, m_Build.m_Selected);
+    if (!m_Build.m_Checking && !m_Build.m_StrictBuild && !k_PanicGated && !m_Options.m_Build.m_NoIncremental &&
+        !m_Options.m_Build.m_VerifyIncremental &&
+        Agni::compiler_has_identity(m_Build.m_Transport.m_Compiler, Agni::k_CompilerBuildId))
+    {
+        if (auto hit = CheckCachedBuild(Agni::opt_option(m_Opt), k_EffectiveBackendKey);
+            hit && Agni::compiler_has_identity(m_Build.m_Transport.m_Compiler, Agni::k_CompilerBuildId))
+        {
+            out.m_Compiler = std::move(hit->m_Output);
+            out.m_Phases.push_back({"input_manifest", ElapsedMilliseconds(k_PhaseStart), true});
+            m_Task.m_Destination = hit->m_Executable;
+            if (m_Options.m_Verbose && !m_Build.m_Json)
+            {
+                const std::lock_guard<std::mutex> k_Lock(m_Build.m_Transport.m_VerboseMu);
+                const Agni::progress::Hold k_QuietProgress;
+                std::cerr << '[' << Agni::k_ToolName << "] cache hit (no-op): " << m_Task.m_Destination.string()
+                          << '\n';
+            }
+        }
+    }
+    else if (m_Options.m_Build.m_ExplainCache && !m_Build.m_Checking)
+    {
+        m_NoopExplain = m_Options.m_Build.m_NoIncremental
+                            ? "[cache] noop skipped: --no-incremental\n"
+                            : "[cache] noop skipped: fast path disabled by build options\n";
+    }
+    return {};
 }
-}  // namespace Agni::cli
+
+auto BuildPlan::InvokeCompiler(CompileResult& out) -> std::expected<void, Project::Error>
+{
+    auto plan = PlanFile::Create(m_PlanText);
+    if (!plan)
+    {
+        return std::unexpected(plan.error());
+    }
+    std::optional<PlanFile> moduleList;
+    std::vector<std::string> command{m_Build.m_Transport.m_Compiler.string(),
+                                     m_Build.m_Checking ? "check" : "build",
+                                     m_Entry.m_Entry.string(),
+                                     "--source-plan",
+                                     plan->Path().string(),
+                                     "--cache-root",
+                                     m_CacheRoot.string(),
+                                     "--target",
+                                     m_Build.m_Selected.name};
+    if (m_Build.m_Json)
+    {
+        command.insert(command.end(), {"--format", "json"});
+        if (m_Options.m_Diagnostics)
+        {
+            command.insert(command.end(), {"--diagnostics-version",
+                                           *m_Options.m_Diagnostics == Agni::DiagnosticVersion::V12 ? "1.2" : "1.1"});
+        }
+    }
+    if (m_Build.m_StrictBuild)
+    {
+        command.emplace_back("--strict-build");
+    }
+    if (m_Build.m_Checking && m_Options.m_Check.m_LintCheck)
+    {
+        command.emplace_back("--lint");
+    }
+    if (m_Build.m_Checking && m_Options.m_Check.m_DenyWarnings)
+    {
+        command.emplace_back("--deny-warnings");
+    }
+    if (m_Build.m_Checking && m_Options.m_Check.m_DocCheck)
+    {
+        command.emplace_back("--doc-check");
+    }
+    if (m_Options.m_Verbose && !m_Build.m_Json)
+    {
+        command.emplace_back("--verbose");
+    }
+    if (m_Options.m_Build.m_Release)
+    {
+        command.emplace_back("--release");
+    }
+    if (m_Opt != m_DefaultOpt && !m_Build.m_Checking)
+    {
+        command.push_back("--opt-level=" + std::to_string(m_Opt));
+    }
+    if (!m_EffectiveLto.empty() && !m_Build.m_Checking)
+    {
+        command.push_back("--lto=" + m_EffectiveLto);
+    }
+    if (!m_Options.m_Build.m_Backend.empty() && !m_Build.m_Checking)
+    {
+        command.push_back("--backend=" + m_Options.m_Build.m_Backend);
+    }
+    if (m_Options.m_Build.m_DevSharedDepsFlag.has_value() && !m_Build.m_Checking)
+    {
+        command.emplace_back(*m_Options.m_Build.m_DevSharedDepsFlag ? "--dev-shared-deps" : "--no-dev-shared-deps");
+    }
+    if (!m_Cpu.empty())
+    {
+        command.push_back("--cpu=" + m_Cpu); // H5.2
+    }
+    for (const auto& change : m_TargetFeatures)
+    {
+        command.push_back("--target-feature=" + change);
+    }
+    // Debug off forwards nothing: the compiler command line stays as before H1.3.
+    // The option gate rejects `check --debug`, but a manifest `[profile.dev]
+    // debug` still reaches this branch on `agni check`, which rejects --debug
+    // (E0005).
+    if (m_DebugLevel != "none" && !m_Build.m_Checking)
+    {
+        command.push_back("--debug=" + m_DebugLevel);
+    }
+    // Sanitize off forwards nothing (the compiler command line stays as before
+    // 5c).
+    if (!m_SanitizeSet.empty())
+    {
+        command.push_back("--sanitize=" + m_SanitizeSet);
+    }
+    for (const auto& library : m_LinkLibraries)
+    {
+        command.push_back("--link-lib=" + library); // R6a.8
+    }
+    for (const auto& archive : m_LinkArchives)
+    {
+        command.push_back("--link-archive=" + archive); // VG G3a
+    }
+    if (!m_Build.m_Checking && m_Build.m_CsBuild.used_cpp)
+    {
+        command.emplace_back("--link-cpp"); // VG G3b
+    }
+    if (m_Fuzz)
+    {
+        command.push_back("--fuzz-target=" + m_Build.m_FuzzTarget);
+    }
+    // RF2.d.5 (F-040): the panic gate, flags first, else the root's [lib] fields.
+    if (m_Task.m_Kind == CompileKind::Program && !m_Fuzz)
+    {
+        const bool k_Flags = !m_Options.m_Build.m_DenyPanicFrom.empty();
+        const auto& entries = k_Flags ? m_Options.m_Build.m_DenyPanicFrom : m_Entry.m_LibDenyPanicFrom;
+        if (!entries.empty())
+        {
+            std::string listed;
+            for (const auto& symbol : entries)
+            {
+                listed += (listed.empty() ? "" : ",") + symbol;
+            }
+            command.push_back("--deny-panic-from=" + listed);
+            const auto& allowlist = k_Flags ? m_Options.m_Build.m_PanicAllowlist : m_Entry.m_LibPanicAllowlist;
+            if (!allowlist.empty())
+            {
+                command.push_back("--panic-allowlist=" + allowlist.string());
+            }
+        }
+    }
+    if (!m_LibraryKind.empty())
+    {
+        command.insert(command.end(), {"--lib", m_LibraryKind}); // RF2.a2
+        if (!m_Header.empty())
+        {
+            command.insert(command.end(), {"--emit-header", m_Header}); // RF2.b1
+        }
+    }
+    if (m_Task.m_Kind != CompileKind::Program)
+    {
+        command.emplace_back(m_Task.m_Kind == CompileKind::Benchmarks ? "--bench" : "--test");
+        if (!m_TestModules.empty())
+        {
+            std::string listed;
+            for (const auto& name : m_TestModules)
+            {
+                listed += name + '\n';
+            }
+            auto listFile = PlanFile::Create(listed);
+            if (!listFile)
+            {
+                return std::unexpected(listFile.error());
+            }
+            moduleList.emplace(std::move(*listFile));
+            command.insert(command.end(), {"--test-modules", moduleList->Path().string()});
+        }
+    }
+    if (!m_ReportPath.empty())
+    {
+        command.insert(command.end(), {"--timings", m_ReportPath.string()});
+    }
+    if (!m_Options.m_Build.m_ErrorLimit.empty())
+    {
+        command.insert(command.end(), {"--error-limit", m_Options.m_Build.m_ErrorLimit});
+    }
+    if (!m_Options.m_Build.m_BorrowScale.empty())
+    {
+        command.insert(command.end(), {"--borrow-work-scale", m_Options.m_Build.m_BorrowScale});
+    }
+    if (m_Options.m_Build.m_NoIncremental && !m_Build.m_Checking)
+    {
+        command.emplace_back("--no-incremental");
+    }
+    if (m_Options.m_Build.m_ExplainCache && !m_Build.m_Checking)
+    {
+        command.emplace_back("--explain-cache");
+    }
+    if (m_Options.m_Build.m_VerifyIncremental && !m_Build.m_Checking)
+    {
+        command.emplace_back("--verify-incremental");
+    }
+    if (!m_Options.m_Build.m_Jobs.empty() && !m_Build.m_Checking)
+    {
+        command.insert(command.end(), {"-j", m_Options.m_Build.m_Jobs});
+    }
+    if (!m_Options.m_PriorityFlag.empty())
+    {
+        command.push_back("--priority=" + m_Options.m_PriorityFlag);
+    }
+    return m_Build.m_Transport.Execute({.m_Arguments = std::move(command),
+                                        .m_Destination = m_Task.m_Destination,
+                                        .m_Checking = m_Build.m_Checking,
+                                        .m_Timings = !m_ReportPath.empty(),
+                                        .m_NoopMissed = m_NoopMissed,
+                                        .m_NoopExplain = std::move(m_NoopExplain),
+                                        .m_SuppressTtyProgress = m_Task.m_SuppressTtyProgress,
+                                        .m_DaemonPoolSlot = m_Task.m_DaemonPoolSlot},
+                                       out);
+}
+
+auto BuildPlan::PublishAndRun(CompileResult& out) const -> std::expected<void, Project::Error>
+{
+    if (out.m_Compiler->m_ExitCode)
+    {
+        out.m_ExitCode = out.m_Compiler->m_ExitCode;
+        return {};
+    }
+    if (const auto k_Ok = m_Publication.Publish(
+            m_Task.m_Destination, m_Header,
+            {m_Entry.m_Entry, m_CacheRoot, m_Opt, m_SanitizeKey, m_EffectiveLto, m_EffectiveDevSharedDeps},
+            out.m_CopiedArtifacts);
+        !k_Ok)
+    {
+        return k_Ok;
+    }
+    if (m_Task.m_Kind != CompileKind::Program || m_Task.m_SkipRun)
+    {
+        out.m_ExitCode = 0;
+        return {}; // L3 / G1b / test-bundle: caller drives the binary
+    }
+    const ProgramRun k_Run{m_Build.m_Command,    m_Build.m_Json,
+                           m_Task.m_Destination, m_Options.m_ProgramArguments,
+                           m_Build.m_Root,       m_Build.m_FuzzDirectory};
+    const auto k_Code = k_Run.Execute(out);
+    if (!k_Code)
+    {
+        return std::unexpected(k_Code.error());
+    }
+    return {};
+}
+} // namespace
+
+auto ProjectBuild::Compile(CompileTask task) const -> std::expected<CompileResult, Project::Error>
+{
+    BuildPlan plan(*this, std::move(task));
+    if (const auto k_Ok = plan.Prepare(); !k_Ok)
+    {
+        return std::unexpected(k_Ok.error());
+    }
+    CompileResult out;
+    if (const auto k_Ok = plan.ProbeCache(out); !k_Ok)
+    {
+        return std::unexpected(k_Ok.error());
+    }
+    if (!out.m_Compiler)
+    {
+        if (const auto k_Ok = plan.InvokeCompiler(out); !k_Ok)
+        {
+            return std::unexpected(k_Ok.error());
+        }
+    }
+    if (const auto k_Ok = plan.PublishAndRun(out); !k_Ok)
+    {
+        return std::unexpected(k_Ok.error());
+    }
+    return out;
+}
+
+auto ProjectBuild::CompilePrimary(ProjectReport& report, const Project::FeatureSets& features, Fs::path destination,
+                                  CompileKind kind) const -> std::expected<int, Project::Error>
+{
+    auto local = Compile({.m_Graph = m_PackageGraph,
+                          .m_ActiveFeatures = features,
+                          .m_Destination = std::move(destination),
+                          .m_Kind = kind});
+    if (!local)
+    {
+        return std::unexpected(local.error());
+    }
+    report.m_Compiler = std::move(local->m_Compiler);
+    report.m_Program = std::move(local->m_Program);
+    report.m_Phases.insert(report.m_Phases.end(), std::make_move_iterator(local->m_Phases.begin()),
+                           std::make_move_iterator(local->m_Phases.end()));
+    if (m_Command == "build" || m_Command == "run")
+    {
+        report.m_CopiedArtifacts = std::move(local->m_CopiedArtifacts);
+    }
+    return local->m_ExitCode;
+}
+} // namespace Agni::Cli

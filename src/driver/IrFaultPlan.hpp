@@ -6,30 +6,36 @@
 
 #include "backend/IrFailure.hpp"
 
-namespace Agni {
+namespace Agni
+{
 struct Program;
 struct Partition;
 struct LoweringOptions;
 struct LlvmModule;
 
-struct IrFaultError {
-  bool summary_stale = false;
-  std::string message;
+struct IrFaultError
+{
+    bool m_SummaryStale = false;
+    std::string m_Message;
 };
 
 // Read the internal setting once per request. Workers share the same value
 // used to bypass cache hits before parsing and checking.
-class IrFaultPlan final {
- public:
-  IrFaultPlan();
-  IrFault Mode() const { return fault_; }
-  [[nodiscard]] std::expected<void, IrFaultError> ParseText(
-      std::size_t cgu, const Program& program, const Partition& cgus,
-      const LoweringOptions& options, const std::filesystem::path& staged_ir,
-      LlvmModule& built, std::string& faulted_text,
-      std::string& parse_error) const;
+class IrFaultPlan final
+{
+public:
+    IrFaultPlan();
+    [[nodiscard]]
+    auto Mode() const -> IrFault
+    {
+        return k_Fault;
+    }
+    [[nodiscard]]
+    auto ParseText(std::size_t cgu, const Program& program, const Partition& cgus, const LoweringOptions& options,
+                   const std::filesystem::path& stagedIr, LlvmModule& built, std::string& faultedText,
+                   std::string& parseError) const -> std::expected<void, IrFaultError>;
 
- private:
-  const IrFault fault_;
+private:
+    const IrFault k_Fault;
 };
-}  // namespace Agni
+} // namespace Agni

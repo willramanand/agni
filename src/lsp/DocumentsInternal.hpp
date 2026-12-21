@@ -5,14 +5,14 @@
 #include <string>
 #include <vector>
 
-namespace Agni::lsp {
+namespace Agni::Lsp
+{
 
 class Overlays;
 struct ProjectContext;
 
-std::vector<std::string> OverlayKeys(const Overlays& overlays);
-std::string ProjectIdentity(const ProjectContext& context);
-std::function<void()> RecheckHold(const std::filesystem::path& path,
-                                  bool probing);
+auto OverlayKeys(const Overlays& overlays) -> std::vector<std::string>;
+auto ProjectIdentity(const ProjectContext& context) -> std::string;
+auto RecheckHold(const std::filesystem::path& path, bool probing) -> std::function<void()>;
 
-}  // namespace Agni::lsp
+} // namespace Agni::Lsp

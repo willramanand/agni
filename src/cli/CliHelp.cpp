@@ -8,22 +8,24 @@
 #include "config.hpp"
 #include "diagnostic_render.hpp"
 
-namespace Agni {
-namespace {
+namespace Agni
+{
+namespace
+{
 
-struct Topic {
-  std::string_view name;
-  std::string_view summary;
-  std::string_view usage;
-  std::string_view details;
-  std::string_view example;
+struct Topic
+{
+    std::string_view m_Name;
+    std::string_view m_Summary;
+    std::string_view m_Usage;
+    std::string_view m_Details;
+    std::string_view m_Example;
 };
 
 // Keep presentation independent of command recognition. A help request never
 // opens the current project, starts a worker or runs an example.
-constexpr Topic kTopics[] = {
-    {"check", "Check code without producing a program.",
-     "check [FILE.agni] [options]",
+constexpr Topic k_Topics[] = {
+    {"check", "Check code without producing a program.", "check [FILE.agni] [options]",
      "A file checks its imports. Without a file, check the current package.\n"
      "  --lint             Include code quality warnings.\n"
      "  --deny-warnings    Fail the check if it emits warnings.\n"
@@ -32,8 +34,7 @@ constexpr Topic kTopics[] = {
      "  --release          Check the release configuration.\n"
      "See agni help files, agni help projects and agni help output.",
      "agni check hello.agni --lint\nagni check --offline --locked"},
-    {"build", "Compile a standalone file or the current package.",
-     "build [FILE.agni] [--release] [-o PATH] [-j N]",
+    {"build", "Compile a standalone file or the current package.", "build [FILE.agni] [--release] [-o PATH] [-j N]",
      "  -o PATH            Set the output location.\n"
      "  -j N               Set the number of code generation workers.\n"
      "  --release          Build with optimizations.\n"
@@ -42,8 +43,7 @@ constexpr Topic kTopics[] = {
      "See agni help files for library and object output, agni help projects\n"
      "for package settings, and agni help codegen for optimization options.",
      "agni build hello.agni --release -o hello\nagni build --locked --offline"},
-    {"run", "Build and launch a program using the current terminal.",
-     "run [FILE.agni] [--release] [-o PATH] [-j N]",
+    {"run", "Build and launch a program using the current terminal.", "run [FILE.agni] [--release] [-o PATH] [-j N]",
      "Give a source file to run it directly. Omit it to run the package "
      "entry.\n"
      "For a project, use agni run [options] [-- ARGS...] to pass program "
@@ -70,8 +70,7 @@ constexpr Topic kTopics[] = {
      "Strict builds check lint and formatting without editing source.\n"
      "For a standalone file, use agni check FILE.agni --lint.",
      "agni lint --test"},
-    {"fix", "Review or apply compiler fixes in a package.",
-     "fix [--dry-run] [--code CODE[,...]] [--test]",
+    {"fix", "Review or apply compiler fixes in a package.", "fix [--dry-run] [--code CODE[,...]] [--test]",
      "Use --dry-run to inspect proposed edits. Omit it to apply normal fixes.\n"
      "For language migrations use --migrate ID or --migrate all. Add --apply\n"
      "only after reviewing the proposed changes.\n"
@@ -91,8 +90,7 @@ constexpr Topic kTopics[] = {
      "For a standalone file, choose JSON or HTML and a destination.",
      "agni doc hello.agni --format html --out site"},
     {"new", "Start a project in a new directory.", "new DIRECTORY [--lib]",
-     "Use --lib for a library. Run project commands inside the new directory.",
-     "agni new hello"},
+     "Use --lib for a library. Run project commands inside the new directory.", "agni new hello"},
     {"add", "Add a dependency to a package.",
      "add PKG[@VER] [VER] [--registry R]\n"
      "add ALIAS --path DIR\n"
@@ -101,13 +99,11 @@ constexpr Topic kTopics[] = {
      "Adding a dependency updates the package manifest and dependency "
      "selection.",
      "agni add math_lib --path ../math_lib"},
-    {"fetch", "Prepare a project's dependencies.",
-     "fetch [--manifest-path PATH] [--locked] [--offline]",
+    {"fetch", "Prepare a project's dependencies.", "fetch [--manifest-path PATH] [--locked] [--offline]",
      "Use --locked to require the existing selection. Use --offline to work\n"
      "from local packages and previously downloaded dependencies.",
      "agni fetch --locked"},
-    {"update", "Update dependency selections for a project.",
-     "update [ALIAS] [--manifest-path PATH] [--offline]",
+    {"update", "Update dependency selections for a project.", "update [ALIAS] [--manifest-path PATH] [--offline]",
      "Specify an alias to update a single dependency. Review the lockfile\n"
      "after updating.",
      "agni update math_lib --offline"},
@@ -115,8 +111,7 @@ constexpr Topic kTopics[] = {
      "plan [--manifest-path PATH] [--locked] [--offline] --format json",
      "Use the packages field to inspect dependency selection without building.",
      "agni plan --locked --offline --format json"},
-    {"clean", "Remove generated project build outputs.",
-     "clean [--manifest-path PATH] [--build-dir PATH]",
+    {"clean", "Remove generated project build outputs.", "clean [--manifest-path PATH] [--build-dir PATH]",
      "Check the build directory before cleaning. See agni help projects for\n"
      "the project's build settings.",
      "agni clean"},
@@ -125,8 +120,7 @@ constexpr Topic kTopics[] = {
      "Benchmarks use release settings by default. Use --dev for development\n"
      "settings or --json for machine-readable results.",
      "agni bench --json"},
-    {"fuzz", "Run a package fuzz target.",
-     "fuzz MODULE::FN [--sanitize=fuzzer|address,fuzzer] [-- LIBFUZZER-ARGS]",
+    {"fuzz", "Run a package fuzz target.", "fuzz MODULE::FN [--sanitize=fuzzer|address,fuzzer] [-- LIBFUZZER-ARGS]",
      "The default sanitizer set is address,fuzzer. Arguments after -- go to\n"
      "libFuzzer. The corpus lives in target/fuzz/MODULE.FN/corpus.",
      "agni fuzz parser::input -- -runs=10"},
@@ -136,15 +130,12 @@ constexpr Topic kTopics[] = {
      "Use --vendor to generate the project's [c-import.*] outputs under\n"
      "vendor/c-import. See agni bind-c --help for overlays and native options.",
      "agni bind-c --help"},
-    {"explain", "Look up a diagnostic code and its manual references.",
-     "explain CODE [--color=auto|always|never]",
+    {"explain", "Look up a diagnostic code and its manual references.", "explain CODE [--color=auto|always|never]",
      "Copy the code next to an error or warning. Use agni help output to\n"
      "choose how diagnostics are shown.",
      "agni explain E0202\nagni explain W0925"},
-    {"symbolize", "Map panic frames to function names and file locations.",
-     "symbolize EXE [LOG]",
-     "Use the executable that produced the trace. Omit LOG to read stdin.",
-     "agni symbolize hello panic.log"},
+    {"symbolize", "Map panic frames to function names and file locations.", "symbolize EXE [LOG]",
+     "Use the executable that produced the trace. Omit LOG to read stdin.", "agni symbolize hello panic.log"},
     {"lsp", "Start the Agni language server for an editor.", "lsp [--stdio]",
      "The editor communicates over standard input and output. Use this\n"
      "command in the editor's language server configuration.",
@@ -156,8 +147,7 @@ constexpr Topic kTopics[] = {
      "Inspect the current worker state before starting or stopping a worker.\n"
      "Use --daemon or --no-daemon on a build to control reuse.",
      "agni daemon status"},
-    {"capabilities", "Inspect compiler, package and target support.",
-     "capabilities [--target PROFILE] [--format json]",
+    {"capabilities", "Inspect compiler, package and target support.", "capabilities [--target PROFILE] [--format json]",
      "Without a target, report the host profile. The command returns JSON.\n"
      "Use the commands list to discover public verbs.",
      "agni capabilities --format json"},
@@ -167,41 +157,32 @@ constexpr Topic kTopics[] = {
      "Enter or Launch runs the selected command after restoring the terminal.\n"
      "Running agni alone opens this menu in an interactive terminal.",
      "agni ui"},
-    {"help", "Find a command or a group of options.",
-     "help [TOPIC] [--color=auto|always|never]",
+    {"help", "Find a command or a group of options.", "help [TOPIC] [--color=auto|always|never]",
      "Topics include every command and the files, projects, codegen, cache\n"
      "and output guides. Detailed tool help is available with\n"
      "agni fmt --help and agni bind-c --help.",
      "agni help build\nagni help output"},
-    {"login", "Sign in to a package registry.",
-     "login [--registry R] [--device | --token [TOK]]",
+    {"login", "Sign in to a package registry.", "login [--registry R] [--device | --token [TOK]]",
      "Prefer device sign-in where supported. Keep tokens out of command "
      "history.",
      "agni login --device"},
-    {"logout", "Remove the saved login for a registry.",
-     "logout [--registry R]",
+    {"logout", "Remove the saved login for a registry.", "logout [--registry R]",
      "Choose a registry with --registry R or use the default.", "agni logout"},
-    {"publish", "Package a release for a registry.",
-     "publish [--dry-run] [--allow-dirty] [--registry R]",
+    {"publish", "Package a release for a registry.", "publish [--dry-run] [--allow-dirty] [--registry R]",
      "Use --dry-run to inspect the package before uploading. Review included\n"
      "files and the package version.",
      "agni publish --dry-run --offline"},
-    {"yank", "Withdraw a registry release or undo a withdrawal.",
-     "yank [--undo] PKG@VER [--reason R] [--registry R]",
+    {"yank", "Withdraw a registry release or undo a withdrawal.", "yank [--undo] PKG@VER [--reason R] [--registry R]",
      "Confirm the exact package, version and registry before changing a "
      "release.",
      "agni yank --help"},
-    {"owner", "List or change a registry package's owners.",
-     "owner (add|remove|list) PKG [LOGIN] [--registry R]",
-     "List the current owners before changing their access.",
-     "agni owner list PKG"},
-    {"upgrade", "Check for or install an Agni update.",
-     "upgrade [--check] [--version VER] [--force]",
+    {"owner", "List or change a registry package's owners.", "owner (add|remove|list) PKG [LOGIN] [--registry R]",
+     "List the current owners before changing their access.", "agni owner list PKG"},
+    {"upgrade", "Check for or install an Agni update.", "upgrade [--check] [--version VER] [--force]",
      "Use --check to see available updates. Use --repo OWNER/REPO or\n"
      "--api-url URL to select an alternate release source.",
      "agni upgrade --check"},
-    {"files", "Work with a standalone source file.",
-     "check|build|run|doc FILE.agni [options]",
+    {"files", "Work with a standalone source file.", "check|build|run|doc FILE.agni [options]",
      "Import and target settings\n"
      "  --module-root DIR | --source-plan INPUTS.toml\n"
      "  --std-root DIR   --target PROFILE   --cache-root DIR\n"
@@ -231,8 +212,7 @@ constexpr Topic kTopics[] = {
      "  --copy-to PATH          Copy the build or run artifact and sidecars.\n"
      "Set dir and copy_to under [build] for project defaults.",
      "agni check --manifest-path app/agni.toml --locked --offline"},
-    {"codegen", "Configure optimization, debug information and runtime checks.",
-     "build|run [FILE.agni] [options]",
+    {"codegen", "Configure optimization, debug information and runtime checks.", "build|run [FILE.agni] [options]",
      "  --opt-level=0|1|2|3           Default 0 in dev and 2 in release.\n"
      "  --debug=none|lines|full       Select debug information.\n"
      "  --lto=off|full                Enable full LLVM link-time "
@@ -249,8 +229,7 @@ constexpr Topic kTopics[] = {
      "  --sanitize=fuzzer|address,fuzzer|thread   --fuzz-target=FN\n"
      "Use agni capabilities for the target's supported sanitizer sets.",
      "agni build hello.agni --release --debug=lines"},
-    {"cache", "Control build reuse and investigate cache decisions.",
-     "build|run [FILE.agni] [options]",
+    {"cache", "Control build reuse and investigate cache decisions.", "build|run [FILE.agni] [options]",
      "  --no-incremental       Build without reading cached outputs.\n"
      "  --verify-incremental   Compare with a clean shadow build.\n"
      "  --explain-cache        Show cache decisions on standard error.\n"
@@ -263,8 +242,7 @@ constexpr Topic kTopics[] = {
      "  AGNI_CACHE_DIR   AGNI_NO_INCREMENTAL   AGNI_VERIFY_INCREMENTAL\n"
      "  AGNI_DEV_SHARED_DEPS   AGNI_DAEMON",
      "agni build --explain-cache"},
-    {"output", "Choose human diagnostics or structured results.",
-     "check|build [FILE.agni] [--format json] [options]",
+    {"output", "Choose human diagnostics or structured results.", "check|build [FILE.agni] [--format json] [options]",
      "  --diagnostic-style=auto|short|plain|rich\n"
      "    Short prints locations. Plain adds notes. Rich shows source spans.\n"
      "  --color=auto|always|never     Control ANSI styling.\n"
@@ -281,148 +259,172 @@ constexpr Topic kTopics[] = {
      "agni check hello.agni --diagnostic-style=rich --color=never"},
 };
 
-const Topic* Lookup(std::string_view name) {
-  for (const auto& topic : kTopics) {
-    if (topic.name == name) {
-      return &topic;
+auto Lookup(std::string_view name) -> const Topic*
+{
+    for (const auto& topic : k_Topics)
+    {
+        if (topic.m_Name == name)
+        {
+            return &topic;
+        }
     }
-  }
-  return nullptr;
+    return nullptr;
 }
 
-void Examples(std::string_view lines, const AnsiPalette& p, bool usage) {
-  while (!lines.empty()) {
-    const auto n = lines.find('\n');
-    std::cout << "  " << p.green_bold << (usage ? "agni " : "")
-              << lines.substr(0, n) << p.reset << '\n';
-    if (n == std::string_view::npos) {
-      return;
+void Examples(std::string_view lines, const AnsiPalette& p, bool usage)
+{
+    while (!lines.empty())
+    {
+        const auto k_N = lines.find('\n');
+        std::cout << "  " << p.green_bold << (usage ? "agni " : "") << lines.substr(0, k_N) << p.reset << '\n';
+        if (k_N == std::string_view::npos)
+        {
+            return;
+        }
+        lines.remove_prefix(k_N + 1);
     }
-    lines.remove_prefix(n + 1);
-  }
 }
 
-void ShowTopic(const Topic& topic, std::string_view color) {
-  const auto p = ansi_palette(resolve_color(color, false, true));
-  std::cout << p.cyan_bold << "agni help " << topic.name << p.reset << "  "
-            << topic.summary << "\n\n"
-            << p.bold << "Usage" << p.reset << '\n';
-  Examples(topic.usage, p, true);
-  std::cout << '\n'
-            << topic.details << "\n\n"
-            << p.bold << "Examples" << p.reset << '\n';
-  Examples(topic.example, p, false);
-  std::cout << "\n"
-            << p.cyan_bold << "agni help" << p.reset
-            << "  All commands and guides\n";
+void ShowTopic(const Topic& topic, std::string_view color)
+{
+    const auto k_P = ansi_palette(resolve_color(color, false, true));
+    std::cout << k_P.cyan_bold << "agni help " << topic.m_Name << k_P.reset << "  " << topic.m_Summary << "\n\n"
+              << k_P.bold << "Usage" << k_P.reset << '\n';
+    Examples(topic.m_Usage, k_P, true);
+    std::cout << '\n' << topic.m_Details << "\n\n" << k_P.bold << "Examples" << k_P.reset << '\n';
+    Examples(topic.m_Example, k_P, false);
+    std::cout << "\n" << k_P.cyan_bold << "agni help" << k_P.reset << "  All commands and guides\n";
 }
 
-int UsageError(std::string_view message, std::string_view color) {
-  const auto p = ansi_palette(resolve_color(color, false));
-  std::cerr << p.red_bold << "error:" << p.reset << ' ' << message << '\n'
-            << p.cyan_bold << "usage:" << p.reset
-            << " agni help [TOPIC] [--color=auto|always|never]\n"
-            << "Run agni help for the list of commands and guides.\n";
-  return 2;
+auto UsageError(std::string_view message, std::string_view color) -> int
+{
+    const auto k_P = ansi_palette(resolve_color(color, false));
+    std::cerr << k_P.red_bold << "error:" << k_P.reset << ' ' << message << '\n'
+              << k_P.cyan_bold << "usage:" << k_P.reset << " agni help [TOPIC] [--color=auto|always|never]\n"
+              << "Run agni help for the list of commands and guides.\n";
+    return 2;
 }
-}  // namespace
+} // namespace
 
-void PrintCliHelp(std::string_view color_flag) {
-  const auto p = ansi_palette(resolve_color(color_flag, false, true));
-  auto heading = [&](std::string_view title) {
-    std::cout << '\n' << p.cyan_bold << title << p.reset << '\n';
-  };
-  auto item = [&](std::string_view command, std::string_view description) {
-    std::cout << "  " << p.green_bold << command << p.reset;
-    for (size_t i = command.size(); i < 30; ++i) {
-      std::cout << ' ';
-    }
-    std::cout << "  " << description << '\n';
-  };
-  std::cout << p.yellow_bold << "Agni " CRUX_COMPILER_VERSION << p.reset
-            << "  LLVM " CRUX_LLVM_VERSION
-               "\n"
-               "Usage  agni COMMAND [options]\n";
-  heading("Get started");
-  item("agni ui", "Choose an action with keyboard or mouse");
-  item("agni check hello.agni", "Check a standalone file");
-  item("agni run hello.agni", "Build and run that file");
-  item("agni new hello", "Create a package");
-  item("agni run", "Run the current package");
-  item("agni help build", "See examples and options for a command");
-  heading("Commands");
-  item("Project", "new  add  fetch  update  plan  clean");
-  item("Development", "check  lint  fix  build  run  test  fmt  doc");
-  item("Analysis", "explain  symbolize  bench  fuzz");
-  item("Tools", "ui  help  daemon  bind-c  lsp  capabilities");
-  item("Registry", "login  logout  publish  yank  owner");
-  item("Installation", "upgrade  --version");
-  heading("Quick reference");
-  item("agni fmt [FILE|DIR|@LIST]...", "Format code, or add --check");
-  item("agni explain CODE", "Read about an error or warning");
-  item("agni help files", "Standalone inputs, libraries and objects");
-  item("agni help projects", "Package paths, features and profiles");
-  item("agni help codegen", "Optimization, debugging and sanitizers");
-  item("agni help cache", "Incremental builds and daemon settings");
-  item("agni help output", "Colors, diagnostics and JSON");
-  heading("Common options");
-  std::cout << "  -q, --quiet   -v, --verbose   --color=auto|always|never\n"
-               "  --diagnostic-style=auto|short|plain|rich   --format json\n"
-               "  --build-dir PATH   --copy-to PATH   [build] defaults and "
-               "AGNI_BUILD_DIR\n";
+void PrintCliHelp(std::string_view colorFlag)
+{
+    const auto k_P = ansi_palette(resolve_color(colorFlag, false, true));
+    const auto k_Heading = [&](std::string_view title)
+    {
+        std::cout << '\n' << k_P.cyan_bold << title << k_P.reset << '\n';
+    };
+    const auto k_Item = [&](std::string_view command, std::string_view description)
+    {
+        std::cout << "  " << k_P.green_bold << command << k_P.reset;
+        for (size_t i = command.size(); i < 30; ++i)
+        {
+            std::cout << ' ';
+        }
+        std::cout << "  " << description << '\n';
+    };
+    std::cout << k_P.yellow_bold << "Agni " CRUX_COMPILER_VERSION << k_P.reset
+              << "  LLVM " CRUX_LLVM_VERSION "\n"
+                 "Usage  agni COMMAND [options]\n";
+    k_Heading("Get started");
+    k_Item("agni ui", "Choose an action with keyboard or mouse");
+    k_Item("agni check hello.agni", "Check a standalone file");
+    k_Item("agni run hello.agni", "Build and run that file");
+    k_Item("agni new hello", "Create a package");
+    k_Item("agni run", "Run the current package");
+    k_Item("agni help build", "See examples and options for a command");
+    k_Heading("Commands");
+    k_Item("Project", "new  add  fetch  update  plan  clean");
+    k_Item("Development", "check  lint  fix  build  run  test  fmt  doc");
+    k_Item("Analysis", "explain  symbolize  bench  fuzz");
+    k_Item("Tools", "ui  help  daemon  bind-c  lsp  capabilities");
+    k_Item("Registry", "login  logout  publish  yank  owner");
+    k_Item("Installation", "upgrade  --version");
+    k_Heading("Quick reference");
+    k_Item("agni fmt [FILE|DIR|@LIST]...", "Format code, or add --check");
+    k_Item("agni explain CODE", "Read about an error or warning");
+    k_Item("agni help files", "Standalone inputs, libraries and objects");
+    k_Item("agni help projects", "Package paths, features and profiles");
+    k_Item("agni help codegen", "Optimization, debugging and sanitizers");
+    k_Item("agni help cache", "Incremental builds and daemon settings");
+    k_Item("agni help output", "Colors, diagnostics and JSON");
+    k_Heading("Common options");
+    std::cout << "  -q, --quiet   -v, --verbose   --color=auto|always|never\n"
+                 "  --diagnostic-style=auto|short|plain|rich   --format json\n"
+                 "  --build-dir PATH   --copy-to PATH   [build] defaults and "
+                 "AGNI_BUILD_DIR\n";
 }
 
-std::optional<int> TryCliHelp(int argc, char** argv) {
-  if (argc < 2) {
-    return std::nullopt;
-  }
-  const auto is_help = [](std::string_view arg) {
-    return arg == "-h" || arg == "--help";
-  };
-  const std::string_view first = argv[1];
-  const bool dedicated = first == "help" || is_help(first);
-  if (!dedicated && (argc < 3 || !is_help(argv[2]) || !Lookup(first))) {
-    return std::nullopt;
-  }
-  // These commands have richer domain-specific help. Preserve their own writer.
-  if (!dedicated && (first == "fmt" || first == "bind-c") &&
-      std::string_view(argv[2]) == "--help") {
-    return std::nullopt;
-  }
-  std::string_view name = dedicated ? std::string_view{} : first;
-  std::string_view color;
-  std::string_view problem;
-  for (int i = dedicated ? 2 : 3; i < argc; ++i) {
-    const std::string_view arg = argv[i];
-    if (arg == "--format" || arg == "--json" || arg == "--stdio" ||
-        arg == "--") {
-      return std::nullopt;
+auto TryCliHelp(int argc, char** argv) -> std::optional<int>
+{
+    if (argc < 2)
+    {
+        return std::nullopt;
     }
-    if (arg.starts_with("--color=")) {
-      if (valid_color_value(arg.substr(8))) {
-        color = arg.substr(8);
-      } else {
-        problem = "Choose auto, always or never for --color.";
-      }
-    } else if (is_help(arg) && dedicated && name.empty()) {
-      continue;
-    } else if (dedicated && name.empty() && !arg.empty() &&
-               !arg.starts_with('-')) {
-      name = arg;
-    } else {
-      problem = "Help accepts one topic and an optional color setting.";
+    const auto k_IsHelp = [](std::string_view arg)
+    {
+        return arg == "-h" || arg == "--help";
+    };
+    const std::string_view k_First = argv[1];
+    const bool k_Dedicated = k_First == "help" || k_IsHelp(k_First);
+    if (!k_Dedicated && (argc < 3 || !k_IsHelp(argv[2]) || !Lookup(k_First)))
+    {
+        return std::nullopt;
     }
-  }
-  if (!problem.empty()) {
-    return UsageError(problem, color);
-  }
-  if (name.empty()) {
-    PrintCliHelp(color);
-  } else if (const auto* topic = Lookup(name)) {
-    ShowTopic(*topic, color);
-  } else {
-    return UsageError("Unknown help topic.", color);
-  }
-  return 0;
+    // These commands have richer domain-specific help. Preserve their own writer.
+    if (!k_Dedicated && (k_First == "fmt" || k_First == "bind-c") && std::string_view(argv[2]) == "--help")
+    {
+        return std::nullopt;
+    }
+    std::string_view name = k_Dedicated ? std::string_view{} : k_First;
+    std::string_view color;
+    std::string_view problem;
+    for (int i = k_Dedicated ? 2 : 3; i < argc; ++i)
+    {
+        const std::string_view k_Arg = argv[i];
+        if (k_Arg == "--format" || k_Arg == "--json" || k_Arg == "--stdio" || k_Arg == "--")
+        {
+            return std::nullopt;
+        }
+        if (k_Arg.starts_with("--color="))
+        {
+            if (valid_color_value(k_Arg.substr(8)))
+            {
+                color = k_Arg.substr(8);
+            }
+            else
+            {
+                problem = "Choose auto, always or never for --color.";
+            }
+        }
+        else if (k_IsHelp(k_Arg) && k_Dedicated && name.empty())
+        {
+            continue;
+        }
+        else if (k_Dedicated && name.empty() && !k_Arg.empty() && !k_Arg.starts_with('-'))
+        {
+            name = k_Arg;
+        }
+        else
+        {
+            problem = "Help accepts one topic and an optional color setting.";
+        }
+    }
+    if (!problem.empty())
+    {
+        return UsageError(problem, color);
+    }
+    if (name.empty())
+    {
+        PrintCliHelp(color);
+    }
+    else if (const auto* topic = Lookup(name))
+    {
+        ShowTopic(*topic, color);
+    }
+    else
+    {
+        return UsageError("Unknown help topic.", color);
+    }
+    return 0;
 }
-}  // namespace Agni
+} // namespace Agni

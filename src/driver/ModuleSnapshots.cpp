@@ -23,172 +23,212 @@
 #include "source/ShippedStd.hpp"
 #include "source/SourceFile.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-namespace fs = std::filesystem;
+namespace Fs = std::filesystem;
 
-struct DeferredModuleLinks {
-  StdSnapshotUnitFixups fixups;
+struct DeferredModuleLinks
+{
+    StdSnapshotUnitFixups m_Fixups;
 };
 
-SessionSnapshots::SessionSnapshots(
-    const StdSnapshot* standard,
-    const std::unordered_map<std::string, const PackageSnapshot*>* packages,
-    const std::unordered_map<std::string, fs::path>* roots)
-    : SnapshotProvider(standard != nullptr, packages && !packages->empty()),
-      standard_(standard),
-      packages_(packages),
-      roots_(roots) {}
-
-void SessionSnapshots::Start() {
-  if (k_Enabled) {
-    read_time_ns_ = StdSnapshotNowNs();
-    hydration_ = std::make_shared<StdSnapshotHydration>();
-  }
+SessionSnapshots::SessionSnapshots(const StdSnapshot* standard,
+                                   const std::unordered_map<std::string, const PackageSnapshot*>* packages,
+                                   const std::unordered_map<std::string, Fs::path>* roots)
+    : SnapshotProvider(standard != nullptr, packages && !packages->empty()), m_Standard(standard), m_Packages(packages),
+      m_Roots(roots)
+{
 }
-bool SessionSnapshots::Resolve(bool is_std, const std::string& package_id,
-                               const StdSnapshot*& out_bundle,
-                               fs::path& out_root) const {
-  if (is_std) {
-    if (!standard_ || ShippedStdRoot().empty()) {
-      return false;
+
+void SessionSnapshots::Start()
+{
+    if (k_Enabled)
+    {
+        m_ReadTimeNs = StdSnapshotNowNs();
+        m_Hydration = std::make_shared<StdSnapshotHydration>();
     }
-    out_bundle = standard_;
-    out_root = ShippedStdRoot();
+}
+auto SessionSnapshots::Resolve(bool isStd, const std::string& packageId, const StdSnapshot*& outBundle,
+                               Fs::path& outRoot) const -> bool
+{
+    if (isStd)
+    {
+        if (!m_Standard || ShippedStdRoot().empty())
+        {
+            return false;
+        }
+        outBundle = m_Standard;
+        outRoot = ShippedStdRoot();
+        return true;
+    }
+    if (!m_Packages || !m_Roots || packageId.empty())
+    {
+        return false;
+    }
+    const auto k_Sit = m_Packages->find(packageId);
+    const auto k_Rit = m_Roots->find(packageId);
+    if (k_Sit == m_Packages->end() || !k_Sit->second || k_Rit == m_Roots->end() || k_Rit->second.empty())
+    {
+        return false;
+    }
+    outBundle = &k_Sit->second->m_Bundle;
+    outRoot = k_Rit->second;
     return true;
-  }
-  if (!packages_ || !roots_ || package_id.empty()) {
-    return false;
-  }
-  const auto sit = packages_->find(package_id);
-  const auto rit = roots_->find(package_id);
-  if (sit == packages_->end() || !sit->second || rit == roots_->end() ||
-      rit->second.empty()) {
-    return false;
-  }
-  out_bundle = &sit->second->m_Bundle;
-  out_root = rit->second;
-  return true;
 }
 
-bool SessionSnapshots::CanRead(bool is_std, const std::string& package) const {
-  const StdSnapshot* bundle = nullptr;
-  fs::path root;
-  return Resolve(is_std, package, bundle, root);
+auto SessionSnapshots::CanRead(bool isStd, const std::string& package) const -> bool
+{
+    const StdSnapshot* bundle = nullptr;
+    Fs::path root;
+    return Resolve(isStd, package, bundle, root);
 }
-bool SessionSnapshots::NamesPackage(const std::string& package) const {
-  return packages_ && packages_->contains(package);
+auto SessionSnapshots::NamesPackage(const std::string& package) const -> bool
+{
+    return m_Packages && m_Packages->contains(package);
 }
-bool SessionSnapshots::Read(bool is_std, const std::string& package,
-                            const fs::path& path,
-                            SnapshotDestination destination,
-                            fs::path* direct_path) const {
-  const StdSnapshot* bundle = nullptr;
-  fs::path root;
-  if (!Resolve(is_std, package, bundle, root) || !WithinRoot(path, root))
-    return false;
-  const auto rel = path.lexically_relative(root);
-  if (rel.empty() || *rel.begin() == "..") return false;
-  const auto index = bundle->FindRelPath(rel.generic_string());
-  if (!index) return false;
-  const auto& unit = bundle->m_Units[*index];
-  if (direct_path)
-    *direct_path = (root / fs::path(unit.m_RelPath)).make_preferred();
-  const auto& canonical = direct_path ? *direct_path : path;
-  if (!VerifyStdSnapshotUnitFresh(unit, canonical, read_time_ns_,
-                                  destination.m_Stat)) {
-    destination.m_Stale = true;
-    return false;
-  }
-  auto source = std::make_unique<Source>();
-  ModuleLinks links(
-      new DeferredModuleLinks{},
-      DeleteModuleLinks{
-          [](DeferredModuleLinks* payload) noexcept { delete payload; }});
-  if (!bundle->DecodeUnit(*index, canonical, *source, destination.m_Module,
-                          destination.m_Inactive, links->fixups)) {
-    destination.m_Stale = true;
-    return false;
-  }
-  destination.m_Source = std::move(source);
-  destination.m_Links = std::move(links);
-  return true;
-}
-
-void SessionSnapshots::EnqueueDependencies(
-    const fs::path& seed_path, const std::string& package, bool is_std_seed,
-    std::set<fs::path>& seen, std::vector<ModuleCandidate>& wave) const {
-  const StdSnapshot* bundle = nullptr;
-  fs::path snap_root;
-  if (!Resolve(is_std_seed, package, bundle, snap_root) ||
-      !WithinRoot(seed_path, snap_root)) {
-    return;
-  }
-  const fs::path rel = seed_path.lexically_relative(snap_root);
-  if (rel.empty() || *rel.begin() == "..") {
-    return;
-  }
-  const auto seed_idx = bundle->FindRelPath(rel.generic_string());
-  if (!seed_idx) {
-    return;
-  }
-  std::vector<size_t> stack{*seed_idx};
-  while (!stack.empty()) {
-    const size_t cur = stack.back();
-    stack.pop_back();
-    for (const auto& dep_mod : bundle->m_Units[cur].m_DepModules) {
-      const auto dep_idx = bundle->FindModule(dep_mod);
-      if (!dep_idx) {
-        continue;
-      }
-      const fs::path dep_path = snap_root / bundle->m_Units[*dep_idx].m_RelPath;
-      if (seen.insert(dep_path).second) {
-        wave.push_back({dep_path, package, is_std_seed});
-        stack.push_back(*dep_idx);
-      }
+auto SessionSnapshots::Read(bool isStd, const std::string& package, const Fs::path& path,
+                            SnapshotDestination destination, Fs::path* directPath) const -> bool
+{
+    const StdSnapshot* bundle = nullptr;
+    Fs::path root;
+    if (!Resolve(isStd, package, bundle, root) || !WithinRoot(path, root))
+    {
+        return false;
     }
-  }
-}
-
-const ModuleExportRoute* SessionSnapshots::FindRoute(
-    std::string_view module, std::string_view symbol) const {
-  return standard_ ? standard_->FindExportRoute(module, symbol) : nullptr;
-}
-int64_t SessionSnapshots::NowNs() const { return StdSnapshotNowNs(); }
-bool SessionSnapshots::HopFresh(const ModuleExportHop& hop,
-                                const fs::path& path, int64_t now_ns) const {
-  FileStatMeta out_stat{};
-  return VerifyStdSnapshotFileFresh(hop.m_SourceBlake3, hop.m_Stat,
-                                    hop.m_SourceSize, hop.m_StoredAtNs, path,
-                                    now_ns, out_stat);
-}
-
-void SessionSnapshots::MarkStale() {
-  if (hydration_) hydration_->m_AnyStaleOnDisk = true;
-}
-void SessionSnapshots::Attach(size_t index, ModuleLinks links) {
-  if (hydration_->m_UnitFixups.size() <= index)
-    hydration_->m_UnitFixups.resize(index + 1);
-  hydration_->m_UnitFixups[index] = std::move(links->fixups);
-}
-void SessionSnapshots::Trim(size_t size) {
-  if (hydration_ && hydration_->m_UnitFixups.size() > size)
-    hydration_->m_UnitFixups.resize(size);
-}
-void SessionSnapshots::Finish(Program& program,
-                              DiscoveredRoutes& discovered_export_routes) {
-  if (!discovered_export_routes.empty()) {
-    if (!hydration_) {
-      hydration_ = std::make_shared<StdSnapshotHydration>();
+    const auto k_Rel = path.lexically_relative(root);
+    if (k_Rel.empty() || *k_Rel.begin() == "..")
+    {
+        return false;
     }
-    for (auto& [_, route] : discovered_export_routes) {
-      hydration_->m_ExportRoutes.push_back(std::move(route));
+    const auto k_Index = bundle->FindRelPath(k_Rel.generic_string());
+    if (!k_Index)
+    {
+        return false;
     }
-  }
-  if (hydration_) {
-    hydration_->m_UnitFixups.resize(program.m_Units.size());
-    program.m_SnapshotHydration = std::move(hydration_);
-  }
+    const auto& unit = bundle->m_Units[*k_Index];
+    if (directPath)
+    {
+        *directPath = (root / Fs::path(unit.m_RelPath)).make_preferred();
+    }
+    const auto& canonical = directPath ? *directPath : path;
+    if (!VerifyStdSnapshotUnitFresh(unit, canonical, m_ReadTimeNs, destination.m_Stat))
+    {
+        destination.m_Stale = true;
+        return false;
+    }
+    auto source = std::make_unique<Source>();
+    ModuleLinks links(new DeferredModuleLinks{}, DeleteModuleLinks{[](DeferredModuleLinks* payload) noexcept
+                                                                   {
+                                                                       delete payload;
+                                                                   }});
+    if (!bundle->DecodeUnit(*k_Index, canonical, *source, destination.m_Module, destination.m_Inactive,
+                            links->m_Fixups))
+    {
+        destination.m_Stale = true;
+        return false;
+    }
+    destination.m_Source = std::move(source);
+    destination.m_Links = std::move(links);
+    return true;
 }
 
-}  // namespace Agni
+void SessionSnapshots::EnqueueDependencies(const Fs::path& seedPath, const std::string& package, bool isStdSeed,
+                                           std::set<Fs::path>& seen, std::vector<ModuleCandidate>& wave) const
+{
+    const StdSnapshot* bundle = nullptr;
+    Fs::path snapRoot;
+    if (!Resolve(isStdSeed, package, bundle, snapRoot) || !WithinRoot(seedPath, snapRoot))
+    {
+        return;
+    }
+    const Fs::path k_Rel = seedPath.lexically_relative(snapRoot);
+    if (k_Rel.empty() || *k_Rel.begin() == "..")
+    {
+        return;
+    }
+    const auto k_SeedIdx = bundle->FindRelPath(k_Rel.generic_string());
+    if (!k_SeedIdx)
+    {
+        return;
+    }
+    std::vector<size_t> stack{*k_SeedIdx};
+    while (!stack.empty())
+    {
+        const size_t k_Cur = stack.back();
+        stack.pop_back();
+        for (const auto& depMod : bundle->m_Units[k_Cur].m_DepModules)
+        {
+            const auto k_DepIdx = bundle->FindModule(depMod);
+            if (!k_DepIdx)
+            {
+                continue;
+            }
+            const Fs::path k_DepPath = snapRoot / bundle->m_Units[*k_DepIdx].m_RelPath;
+            if (seen.insert(k_DepPath).second)
+            {
+                wave.push_back({k_DepPath, package, isStdSeed});
+                stack.push_back(*k_DepIdx);
+            }
+        }
+    }
+}
+
+auto SessionSnapshots::FindRoute(std::string_view module, std::string_view symbol) const -> const ModuleExportRoute*
+{
+    return m_Standard ? m_Standard->FindExportRoute(module, symbol) : nullptr;
+}
+auto SessionSnapshots::NowNs() const -> int64_t
+{
+    return StdSnapshotNowNs();
+}
+auto SessionSnapshots::HopFresh(const ModuleExportHop& hop, const Fs::path& path, int64_t nowNs) const -> bool
+{
+    FileStatMeta outStat{};
+    return VerifyStdSnapshotFileFresh(hop.m_SourceBlake3, hop.m_Stat, hop.m_SourceSize, hop.m_StoredAtNs, path, nowNs,
+                                      outStat);
+}
+
+void SessionSnapshots::MarkStale()
+{
+    if (m_Hydration)
+    {
+        m_Hydration->m_AnyStaleOnDisk = true;
+    }
+}
+void SessionSnapshots::Attach(size_t index, ModuleLinks links)
+{
+    if (m_Hydration->m_UnitFixups.size() <= index)
+    {
+        m_Hydration->m_UnitFixups.resize(index + 1);
+    }
+    m_Hydration->m_UnitFixups[index] = std::move(links->m_Fixups);
+}
+void SessionSnapshots::Trim(size_t size)
+{
+    if (m_Hydration && m_Hydration->m_UnitFixups.size() > size)
+    {
+        m_Hydration->m_UnitFixups.resize(size);
+    }
+}
+void SessionSnapshots::Finish(Program& program, DiscoveredRoutes& discoveredExportRoutes)
+{
+    if (!discoveredExportRoutes.empty())
+    {
+        if (!m_Hydration)
+        {
+            m_Hydration = std::make_shared<StdSnapshotHydration>();
+        }
+        for (auto& [k__, route] : discoveredExportRoutes)
+        {
+            m_Hydration->m_ExportRoutes.push_back(std::move(route));
+        }
+    }
+    if (m_Hydration)
+    {
+        m_Hydration->m_UnitFixups.resize(program.m_Units.size());
+        program.m_SnapshotHydration = std::move(m_Hydration);
+    }
+}
+
+} // namespace Agni

@@ -57,525 +57,553 @@
 #include "target.hpp"
 #include "transform/AsyncTransform.hpp"
 
-namespace Agni {
-namespace fs = std::filesystem;
-namespace {
-bool PackageSnapshotEnabled() {
-  if (const auto val_env = TryAgniEnv("PKG_SNAPSHOT"); val_env && *val_env) {
-    std::string low = **val_env;
-    for (char& c : low) {
-      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    if (low == "off" || low == "0" || low == "false") {
-      return false;
-    }
-  }
-  return true;
-}
-
-std::vector<std::string> PackageOrder(const SourcePlan& plan) {
-  std::vector<std::string> order;
-  std::unordered_map<std::string, std::uint8_t> state;
-  auto dfs = [&](auto& self, const std::string& pkg_id) -> void {
-    if (pkg_id == plan.m_EntryPackage || state[pkg_id] != 0) {
-      return;
-    }
-    const auto pit = plan.m_Packages.find(pkg_id);
-    if (pit == plan.m_Packages.end()) {
-      return;
-    }
-    state[pkg_id] = 1;
-    std::vector<std::string> dep_ids;
-    dep_ids.reserve(pit->second.m_Dependencies.size());
-    for (const auto& [_, target_id] : pit->second.m_Dependencies) {
-      dep_ids.push_back(target_id);
-    }
-    std::sort(dep_ids.begin(), dep_ids.end());
-    dep_ids.erase(std::unique(dep_ids.begin(), dep_ids.end()), dep_ids.end());
-    for (const auto& dep_id : dep_ids) {
-      self(self, dep_id);
-    }
-    state[pkg_id] = 2;
-    order.push_back(pkg_id);
-  };
-  for (const auto& [pkg_id, _] : plan.m_Packages) {
-    if (pkg_id != plan.m_EntryPackage) {
-      dfs(dfs, pkg_id);
-    }
-  }
-  return order;
-}
-
-bool BundleHasReplaceBit(const PackageSnapshot& snap,
-                         const fs::path& canon_root) {
-  for (std::size_t i = 0; i < snap.m_Bundle.m_Units.size(); ++i) {
-    Source tmp_src;
-    Module tmp_mod;
-    std::vector<Span> tmp_inactive;
-    StdSnapshotUnitFixups tmp_fixups;
-    const fs::path full_path =
-        canon_root / fs::path(snap.m_Bundle.m_Units[i].m_RelPath);
-    if (!snap.m_Bundle.DecodeUnit(i, full_path, tmp_src, tmp_mod, tmp_inactive,
-                                tmp_fixups)) {
-      continue;
-    }
-    for (const auto& f : tmp_mod.m_Functions) {
-      if (((f.m_PublicSymbol && !tmp_mod.IsPkgOnly(f.m_Name)) ||
-           f.m_ConformanceStatement.has_value()) &&
-          std::ranges::any_of(f.m_ReplacesParameters,
-                              [](bool b) { return b; })) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-std::string CommonPackageContext(const FilePlan& file_plan,
-                                 const BuildIdentity& build_identity,
-                                 const fs::path& std_root_canon) {
-  const std::string std_root_str = std_root_canon.string();
-
-  std::string common_pkg_ctx =
-      "crux-pkg-snapshot-2\n" + build_identity.compiler_identity + "\n" +
-      target_description_json(*file_plan.selected) +
-      "\ncpu=" + file_plan.build.resolved_cpu +
-      "\nfeatures=" + file_plan.build.resolved_features +
-      "\ntarget-config=" + target_config_key(file_plan.build) +
-      "\nconditions=" + build_conditions_key(file_plan.build) +
-      "\nerror-limit=" + std::to_string(ErrorLimit()) + "\nprofiles=";
-  for (const auto& p : file_plan.build.profiles) {
-    common_pkg_ctx += p;
-    common_pkg_ctx += ',';
-  }
-  common_pkg_ctx += "\nunsafe=" + file_plan.unsafe_checks_key +
-                    "\nrelease=" + (file_plan.optimize ? "1" : "0") +
-                    "\nopt=" + file_plan.option +
-                    "\nremap=" + std::to_string(file_plan.remap_text.size()) +
-                    ':' + file_plan.remap_text + "\nborrow-work-scale=" +
-                    std::to_string(build_identity.request.borrow_work_scale) +
-                    "\nstd_root=" + std::to_string(std_root_str.size()) + ':' +
-                    std_root_str;
-  for (const auto* name :
-       {"AGNI_INTERNAL_SOURCE_LIMIT", "AGNI_INTERNAL_METADATA_LIMIT",
-        "AGNI_INTERNAL_EMBED_LIMIT", "AGNI_INTERNAL_LINK_RSP_THRESHOLD",
-        "AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT", "AGNI_INTERNAL_STACK_SIZE",
-        "AGNI_INTERNAL_STACK_THREAD", "AGNI_INTERNAL_VENDOR_LINKS",
-        "AGNI_INTERNAL_VENDOR_ROOT", "AGNI_INTERNAL_BORROW_SMALL"}) {
-    const auto val_env = TryEnvironmentValue(name);
-    const std::string val =
-        (val_env && *val_env) ? **val_env : std::string("\x01unset");
-    common_pkg_ctx += '\n' + std::to_string(val.size()) + ':' + val;
-  }
-
-  return common_pkg_ctx;
-}
-std::string PackageContext(const std::string& common_pkg_ctx,
-                           std::string_view pkg_id,
-                           const CompilerPackage& pkg) {
-  std::string ctx = common_pkg_ctx;
-  ctx += "\npkg_id=";
-  ctx += pkg_id;
-  ctx += "\npkg_features=";
-  for (const auto& f : pkg.m_Features) {
-    ctx += f;
-    ctx += ',';
-  }
-  ctx += "\npkg_declared=";
-  for (const auto& f : pkg.m_DeclaredFeatures) {
-    ctx += f;
-    ctx += ',';
-  }
-  ctx += "\npkg_deps=";
-  for (const auto& [alias, target_id] : pkg.m_Dependencies) {
-    ctx += alias;
-    ctx += '=';
-    ctx += target_id;
-    ctx += ',';
-  }
-  return ctx;
-}
-}  // namespace
-
-std::string StdSummaryContext(const FileRequest& file_request,
-                              const FilePlan& file_plan,
-                              const BuildIdentity& build_identity) {
-  std::string ctx =
-      "crux-std-summary-ctx-6\n" + build_identity.compiler_identity +
-      "\nbackend=" + file_plan.backend_key +
-      "\nllvm=" + std::to_string(build_identity.llvm_identity.size()) + ':' +
-      build_identity.llvm_identity + "\n" +
-      target_description_json(*file_plan.selected) +
-      "\ncpu=" + file_plan.build.resolved_cpu +
-      "\nfeatures=" + file_plan.build.resolved_features +
-      "\ntarget-config=" + target_config_key(file_plan.build) +
-      "\nconditions=" + build_conditions_key(file_plan.build) +
-      "\nerror-limit=" + std::to_string(ErrorLimit()) +
-      "\ncommand=" + file_request.command +
-      (file_request.test_build ? " test" : "") +
-      (file_request.bench_build ? " bench" : "") + "\nprofiles=";
-  for (const auto& p : file_plan.build.profiles) {
-    ctx += p;
-    ctx += ',';
-  }
-  ctx += "\nsanitize=" + file_plan.sanitize_key +
-         "\nunsafe=" + file_plan.unsafe_checks_key +
-         "\nrelease=" + (file_plan.optimize ? O2CgusName(GetO2Cgus()) : "0") +
-         "\nopt=" + file_plan.option +
-         (file_plan.lto_key.empty() ? std::string()
-                                    : "\nlto=" + file_plan.lto_key) +
-         "\ndebug=" + file_plan.debug_name +
-         "\nremap=" + std::to_string(file_plan.remap_text.size()) + ':' +
-         file_plan.remap_text +
-         "\ntrace=" + (file_request.trace_resources ? "1" : "0") +
-         "\ninstances=" +
-         (GetInstancePlacement() == InstancePlacement::Owned ? "owned"
-                                                              : "copies") +
-         "\nborrow-work-scale=" +
-         std::to_string(build_identity.request.borrow_work_scale);
-  for (const auto* name :
-       {"AGNI_INTERNAL_SOURCE_LIMIT", "AGNI_INTERNAL_METADATA_LIMIT",
-        "AGNI_INTERNAL_EMBED_LIMIT", "AGNI_INTERNAL_LINK_RSP_THRESHOLD",
-        "AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT", "AGNI_INTERNAL_STACK_SIZE",
-        "AGNI_INTERNAL_STACK_THREAD", "AGNI_INTERNAL_VENDOR_LINKS",
-        "AGNI_INTERNAL_VENDOR_ROOT", "AGNI_INTERNAL_BORROW_SMALL"}) {
-    const auto val_env = TryEnvironmentValue(name);
-    const std::string val =
-        (val_env && *val_env) ? **val_env : std::string("\x01unset");
-    ctx += '\n' + std::to_string(val.size()) + ':' + val;
-  }
-  return ctx;
-}
-void SnapshotPlan::EnsureStdCache(const FileRequest& file_request,
-                                  const Digest& sec) {
-  if (!std_cache) {
-    std_cache.emplace(ResolveStdlibCacheDir(file_request.no_incremental, false),
-                      sec);
-  }
-}
-SnapshotPlan::SnapshotPlan() : std_root_canon(ShippedStdRoot()) {}
-
-std::expected<void, std::string> SnapshotPlan::Load(
-    const FileRequest& file_request, const FilePlan& file_plan,
-    const BuildIdentity& build_identity, NoopProbe& input_probe,
-    Timings& timings, SnapshotOptions options) {
-  // Phase 8A: binary precompiled checked-stdlib snapshot (`std.cxmod`) inside
-  // `AGNI_STD_CACHE` (eliminates redundant stdlib parse, check, and
-  // borrow-check on cold and direct non-daemon builds).
-  std_snapshot_want =
-      !options.warm && StdSnapshotEnabled() && !file_request.no_incremental &&
-      !options.retry && !options.syntax_failed &&
-      options.fault == IrFault::None && file_request.layout_path.empty() &&
-      !file_request.lint_check && !file_request.doc_check &&
-      !file_request.check_conventions && !file_request.doc_command &&
-      [&] {
-        const auto env = TryEnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
-        return !env || !*env;
-      }();
-  if (std_snapshot_want && !std_root_canon.empty()) {
-    Digest sec;
-    if (input_probe.secret_value) {
-      sec = *input_probe.secret_value;
-    } else {
-      auto loaded = LoadOrCreateCacheSecret();
-      if (!loaded) {
-        return std::unexpected(loaded.error());
-      }
-      sec = *loaded;
-    }
-    input_probe.secret_value = sec;
-    EnsureStdCache(file_request, sec);
-    const std::string std_ctx_str =
-        StdSummaryContext(file_request, file_plan, build_identity);
-    std_ctx_key = StdlibCache::SummaryContextKey(sec, std_ctx_str);
-    std_snap_ctx_digest = StdSnapshotContextDigest(std_ctx_str, std_root_canon);
-    // Key `.cxmod` filename by `std_snap_ctx_digest` (which binds
-    // `std_root_canon`) so distinct worktrees sharing `AGNI_STD_CACHE` never
-    // overwrite each other's snapshot.
-    std_snap_key = StdlibCache::SummaryContextKey(
-        sec, std::string_view(
-                 reinterpret_cast<const char*>(std_snap_ctx_digest.data()),
-                 k_HashSize));
-    if (std_cache && std_cache->Enabled()) {
-      // The main loader starts later. Include this lookup in its total too.
-      StageScope load_scope("load_modules");
-      timings.measure("load_modules.std_snapshot", [&] {
-        std_snapshot =
-            std_cache->LoadSnapshot(std_snap_key, std_snap_ctx_digest);
-      });
-    }
-  }
-  // L4.9 Part 2: Per-package `.cxpkgmod` snapshot loading & pre-checking in
-  // topological dependency DAG order under `<cache_root>/packages/`.
-  std::unordered_map<std::string, Digest> pkg_surface_keys;
-  const bool pkg_snapshot_want =
-      file_plan.source_plan && file_plan.source_plan->m_Packages.size() > 1 &&
-      PackageSnapshotEnabled() && file_request.std_root.empty() &&
-      !std_root_canon.empty() && !options.warm &&
-      !file_request.no_incremental && !options.retry &&
-      !options.syntax_failed && options.fault == IrFault::None &&
-      file_request.layout_path.empty() && !file_request.lint_check &&
-      !file_request.doc_check && !file_request.check_conventions &&
-      !file_request.doc_command && file_request.panic_gate.entries.empty() &&
-      file_request.panic_gate.allowlist_path.empty() &&
-      file_request.test_modules_path.empty() &&
-      [&] {
-        const auto env = TryEnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
-        return !env || !*env;
-      }();
-  if (pkg_snapshot_want) {
-    StageScope load_scope("load_modules");
-    std::optional<std::string> secret_error;
-    timings.measure("load_modules.pkg_snapshot", [&] {
-      Digest sec;
-      if (input_probe.secret_value) {
-        sec = *input_probe.secret_value;
-      } else {
-        auto loaded = LoadOrCreateCacheSecret();
-        if (!loaded) {
-          secret_error = loaded.error();
-          return;
+namespace Agni
+{
+namespace Fs = std::filesystem;
+namespace
+{
+auto PackageSnapshotEnabled() -> bool
+{
+    if (const auto k_ValEnv = TryAgniEnv("PKG_SNAPSHOT"); k_ValEnv && *k_ValEnv)
+    {
+        std::string low = **k_ValEnv;
+        for (char& c : low)
+        {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         }
-        sec = *loaded;
-      }
-      input_probe.secret_value = sec;
-      std::error_code pkg_dir_ec;
-      const fs::path pkg_cache_dir =
-          fs::absolute(file_request.cache_root / "packages", pkg_dir_ec);
-      if (pkg_dir_ec) {
-        return;
-      }
-      pkg_topo_order = PackageOrder(*file_plan.source_plan);
-      const std::int64_t now_ns = StdSnapshotNowNs();
-      std::unordered_map<std::string, Digest> verified_package_std;
-      const auto common_pkg_ctx =
-          CommonPackageContext(file_plan, build_identity, std_root_canon);
-      for (const auto& dep_id : pkg_topo_order) {
-        const auto pit = file_plan.source_plan->m_Packages.find(dep_id);
-        if (pit == file_plan.source_plan->m_Packages.end() ||
-            pit->second.m_Entry.empty()) {
-          continue;
+        if (low == "off" || low == "0" || low == "false")
+        {
+            return false;
         }
-        const CompilerPackage& dep_pkg = pit->second;
-        std::error_code rec;
-        const fs::path dep_canon_root = fs::weakly_canonical(dep_pkg.m_Root, rec);
-        if (rec || dep_canon_root.empty() ||
-            !fs::is_directory(dep_canon_root, rec)) {
-          continue;
+    }
+    return true;
+}
+
+auto PackageOrder(const SourcePlan& plan) -> std::vector<std::string>
+{
+    std::vector<std::string> order;
+    std::unordered_map<std::string, std::uint8_t> state;
+    auto dfs = [&](auto& self, const std::string& pkgId) -> void
+    {
+        if (pkgId == plan.m_EntryPackage || state[pkgId] != 0)
+        {
+            return;
         }
-        pkg_roots[dep_id] = dep_canon_root;
+        const auto k_Pit = plan.m_Packages.find(pkgId);
+        if (k_Pit == plan.m_Packages.end())
+        {
+            return;
+        }
+        state[pkgId] = 1;
+        std::vector<std::string> depIds;
+        depIds.reserve(k_Pit->second.m_Dependencies.size());
+        for (const auto& [k__, k_TargetId] : k_Pit->second.m_Dependencies)
+        {
+            depIds.push_back(k_TargetId);
+        }
+        std::sort(depIds.begin(), depIds.end());
+        depIds.erase(std::unique(depIds.begin(), depIds.end()), depIds.end());
+        for (const auto& depId : depIds)
+        {
+            self(self, depId);
+        }
+        state[pkgId] = 2;
+        order.push_back(pkgId);
+    };
+    for (const auto& [k_PkgId, k__] : plan.m_Packages)
+    {
+        if (k_PkgId != plan.m_EntryPackage)
+        {
+            dfs(dfs, k_PkgId);
+        }
+    }
+    return order;
+}
 
-        const std::string pkg_ctx =
-            PackageContext(common_pkg_ctx, dep_id, dep_pkg);
-        const Digest base_ctx_digest =
-            PackageSnapshotContextDigest(pkg_ctx, dep_id, dep_canon_root, {});
-        pkg_surface_keys[dep_id] = base_ctx_digest;
-        const Digest slot_key = StdlibCache::SummaryContextKey(
-            sec, std::string_view(
-                     reinterpret_cast<const char*>(base_ctx_digest.data()),
-                     k_HashSize));
-        const std::string slot_filename = ToHex(slot_key) + ".cxpkgmod";
-        const fs::path slot_path = pkg_cache_dir / slot_filename;
-
-        bool hit_ok = false;
-        if (auto snap =
-                ReadPackageSnapshot(sec, dep_id, base_ctx_digest, slot_path);
-            snap && !snap->m_Bundle.m_Units.empty() &&
-            PackageSnapshotDepsMatch(snap->m_UpstreamDeps,
-                                     pkg_upstream_states) &&
-            PackageInputsFresh(*snap, std_root_canon, dep_canon_root, now_ns,
-                               verified_package_std)) {
-          bool files_fresh = true;
-          for (const auto& u_idx : snap->m_Bundle.m_Units) {
-            const fs::path u_path = dep_canon_root / fs::path(u_idx.m_RelPath);
-            FileStatMeta dummy{};
-            if (!VerifyStdSnapshotUnitFresh(u_idx, u_path, now_ns, dummy)) {
-              files_fresh = false;
-              break;
+auto BundleHasReplaceBit(const PackageSnapshot& snap, const Fs::path& canonRoot) -> bool
+{
+    for (std::size_t i = 0; i < snap.m_Bundle.m_Units.size(); ++i)
+    {
+        Source tmpSrc;
+        Module tmpMod;
+        std::vector<Span> tmpInactive;
+        StdSnapshotUnitFixups tmpFixups;
+        const Fs::path k_FullPath = canonRoot / Fs::path(snap.m_Bundle.m_Units[i].m_RelPath);
+        if (!snap.m_Bundle.DecodeUnit(i, k_FullPath, tmpSrc, tmpMod, tmpInactive, tmpFixups))
+        {
+            continue;
+        }
+        for (const auto& f : tmpMod.m_Functions)
+        {
+            if (((f.m_PublicSymbol && !tmpMod.IsPkgOnly(f.m_Name)) || f.m_ConformanceStatement.has_value()) &&
+                std::ranges::any_of(f.m_ReplacesParameters,
+                                    [](bool b)
+                                    {
+                                        return b;
+                                    }))
+            {
+                return true;
             }
-          }
-          if (files_fresh) {
-            const bool rep_bit = BundleHasReplaceBit(*snap, dep_canon_root);
-            pkg_upstream_states[dep_id] = {snap->m_PackageSurface, rep_bit};
-            auto [it, _] =
-                loaded_pkg_snapshots.insert_or_assign(dep_id, std::move(*snap));
-            active_pkg_snapshots[dep_id] = &it->second;
-            ++timings.counters.pkg_snapshot_hits;
-            hit_ok = true;
-          }
         }
-        if (hit_ok) {
-          continue;
-        }
+    }
+    return false;
+}
 
-        ++timings.counters.pkg_snapshot_misses;
-        const fs::path dep_entry_canon =
-            fs::weakly_canonical(dep_pkg.m_Entry, rec);
-        if (rec || dep_entry_canon.empty()) {
-          continue;
-        }
-        const auto dep_read = ReadBounded(dep_entry_canon, SourceSizeLimit());
-        if (dep_read.m_Status != BoundedRead::Status::Ok) {
-          continue;
-        }
+auto CommonPackageContext(const FilePlan& filePlan, const BuildIdentity& buildIdentity, const Fs::path& stdRootCanon)
+    -> std::string
+{
+    const std::string k_StdRootStr = stdRootCanon.string();
 
-        SourcePlan dep_plan;
-        dep_plan.m_EntryPackage = dep_id;
-        dep_plan.m_Profiles = file_plan.source_plan->m_Profiles;
-        dep_plan.m_Packages = file_plan.source_plan->m_Packages;
+    std::string commonPkgCtx =
+        "crux-pkg-snapshot-2\n" + buildIdentity.m_CompilerIdentity + "\n" +
+        target_description_json(*filePlan.m_Selected) + "\ncpu=" + filePlan.m_Build.resolved_cpu +
+        "\nfeatures=" + filePlan.m_Build.resolved_features + "\ntarget-config=" + target_config_key(filePlan.m_Build) +
+        "\nconditions=" + build_conditions_key(filePlan.m_Build) + "\nerror-limit=" + std::to_string(ErrorLimit()) +
+        "\nprofiles=";
+    for (const auto& p : filePlan.m_Build.profiles)
+    {
+        commonPkgCtx += p;
+        commonPkgCtx += ',';
+    }
+    commonPkgCtx += "\nunsafe=" + filePlan.m_UnsafeChecksKey + "\nrelease=" + (filePlan.m_Optimize ? "1" : "0") +
+                    "\nopt=" + filePlan.m_Option + "\nremap=" + std::to_string(filePlan.m_RemapText.size()) + ':' +
+                    filePlan.m_RemapText +
+                    "\nborrow-work-scale=" + std::to_string(buildIdentity.m_Request.borrow_work_scale) +
+                    "\nstd_root=" + std::to_string(k_StdRootStr.size()) + ':' + k_StdRootStr;
+    for (const auto* name : {"AGNI_INTERNAL_SOURCE_LIMIT", "AGNI_INTERNAL_METADATA_LIMIT", "AGNI_INTERNAL_EMBED_LIMIT",
+                             "AGNI_INTERNAL_LINK_RSP_THRESHOLD", "AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT",
+                             "AGNI_INTERNAL_STACK_SIZE", "AGNI_INTERNAL_STACK_THREAD", "AGNI_INTERNAL_VENDOR_LINKS",
+                             "AGNI_INTERNAL_VENDOR_ROOT", "AGNI_INTERNAL_BORROW_SMALL"})
+    {
+        const auto k_ValEnv = TryEnvironmentValue(name);
+        const std::string k_Val = (k_ValEnv && *k_ValEnv) ? **k_ValEnv : std::string("\x01unset");
+        commonPkgCtx += '\n' + std::to_string(k_Val.size()) + ':' + k_Val;
+    }
 
-        Source dep_source{dep_entry_canon.string(), dep_read.m_Text, {}};
-        ClearThreadBail();
-          if (!dep_source.TryValidate()) {
-            continue;
-          }
-          auto dep_tokens = Lex(dep_source);
-          if (HasThreadBail() || !dep_source.m_Diagnostics.empty()) {
-            ClearThreadBail();
-            continue;
-          }
-          auto dep_mod = Parse(dep_source, dep_tokens);
-          if (HasThreadBail() || !dep_source.m_Diagnostics.empty()) {
-            ClearThreadBail();
-            continue;
-          }
-          Program dep_program = LoadProgramWithPkgSnapshots(
-              dep_source, std::move(dep_mod), dep_pkg.m_SourceRoot, &dep_plan,
-              file_plan.build, nullptr, std_snapshot ? &*std_snapshot : nullptr,
-              &active_pkg_snapshots, &pkg_roots, false, dep_pkg.m_Label);
-          if (HasThreadBail() || !dep_source.m_Diagnostics.empty()) {
-            ClearThreadBail();
-            continue;
-          }
-          bool dep_hydrate_ok = true;
-          if (std_snapshot) {
-            const bool any_std =
-                std::ranges::any_of(dep_program.m_Units, [](const auto& u) {
-                  return u && u->m_ShippedStd && u->m_SnapshotHydrated;
-                });
-            const std::size_t std_h =
-                HydrateStdSnapshotProgram(dep_program, *std_snapshot);
-            if (any_std && std_h == 0) {
-              dep_hydrate_ok = false;
+    return commonPkgCtx;
+}
+auto PackageContext(const std::string& commonPkgCtx, std::string_view pkgId, const CompilerPackage& pkg) -> std::string
+{
+    std::string ctx = commonPkgCtx;
+    ctx += "\npkg_id=";
+    ctx += pkgId;
+    ctx += "\npkg_features=";
+    for (const auto& f : pkg.m_Features)
+    {
+        ctx += f;
+        ctx += ',';
+    }
+    ctx += "\npkg_declared=";
+    for (const auto& f : pkg.m_DeclaredFeatures)
+    {
+        ctx += f;
+        ctx += ',';
+    }
+    ctx += "\npkg_deps=";
+    for (const auto& [k_Alias, k_TargetId] : pkg.m_Dependencies)
+    {
+        ctx += k_Alias;
+        ctx += '=';
+        ctx += k_TargetId;
+        ctx += ',';
+    }
+    return ctx;
+}
+} // namespace
+
+auto StdSummaryContext(const FileRequest& fileRequest, const FilePlan& filePlan, const BuildIdentity& buildIdentity)
+    -> std::string
+{
+    std::string ctx =
+        "crux-std-summary-ctx-6\n" + buildIdentity.m_CompilerIdentity + "\nbackend=" + filePlan.m_BackendKey +
+        "\nllvm=" + std::to_string(buildIdentity.m_LlvmIdentity.size()) + ':' + buildIdentity.m_LlvmIdentity + "\n" +
+        target_description_json(*filePlan.m_Selected) + "\ncpu=" + filePlan.m_Build.resolved_cpu +
+        "\nfeatures=" + filePlan.m_Build.resolved_features + "\ntarget-config=" + target_config_key(filePlan.m_Build) +
+        "\nconditions=" + build_conditions_key(filePlan.m_Build) + "\nerror-limit=" + std::to_string(ErrorLimit()) +
+        "\ncommand=" + fileRequest.m_Command + (fileRequest.m_TestBuild ? " test" : "") +
+        (fileRequest.m_BenchBuild ? " bench" : "") + "\nprofiles=";
+    for (const auto& p : filePlan.m_Build.profiles)
+    {
+        ctx += p;
+        ctx += ',';
+    }
+    ctx += "\nsanitize=" + filePlan.m_SanitizeKey + "\nunsafe=" + filePlan.m_UnsafeChecksKey +
+           "\nrelease=" + (filePlan.m_Optimize ? O2CgusName(GetO2Cgus()) : "0") + "\nopt=" + filePlan.m_Option +
+           (filePlan.m_LtoKey.empty() ? std::string() : "\nlto=" + filePlan.m_LtoKey) +
+           "\ndebug=" + filePlan.m_DebugName + "\nremap=" + std::to_string(filePlan.m_RemapText.size()) + ':' +
+           filePlan.m_RemapText + "\ntrace=" + (fileRequest.m_TraceResources ? "1" : "0") +
+           "\ninstances=" + (GetInstancePlacement() == InstancePlacement::Owned ? "owned" : "copies") +
+           "\nborrow-work-scale=" + std::to_string(buildIdentity.m_Request.borrow_work_scale);
+    for (const auto* name : {"AGNI_INTERNAL_SOURCE_LIMIT", "AGNI_INTERNAL_METADATA_LIMIT", "AGNI_INTERNAL_EMBED_LIMIT",
+                             "AGNI_INTERNAL_LINK_RSP_THRESHOLD", "AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT",
+                             "AGNI_INTERNAL_STACK_SIZE", "AGNI_INTERNAL_STACK_THREAD", "AGNI_INTERNAL_VENDOR_LINKS",
+                             "AGNI_INTERNAL_VENDOR_ROOT", "AGNI_INTERNAL_BORROW_SMALL"})
+    {
+        const auto k_ValEnv = TryEnvironmentValue(name);
+        const std::string k_Val = (k_ValEnv && *k_ValEnv) ? **k_ValEnv : std::string("\x01unset");
+        ctx += '\n' + std::to_string(k_Val.size()) + ':' + k_Val;
+    }
+    return ctx;
+}
+void SnapshotPlan::EnsureStdCache(const FileRequest& fileRequest, const Digest& sec)
+{
+    if (!m_StdCache)
+    {
+        m_StdCache.emplace(ResolveStdlibCacheDir(fileRequest.m_NoIncremental, false), sec);
+    }
+}
+SnapshotPlan::SnapshotPlan() : m_StdRootCanon(ShippedStdRoot())
+{
+}
+
+auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan, const BuildIdentity& buildIdentity,
+                        NoopProbe& inputProbe, Timings& timings, SnapshotOptions options)
+    -> std::expected<void, std::string>
+{
+    // Phase 8A: binary precompiled checked-stdlib snapshot (`std.cxmod`) inside
+    // `AGNI_STD_CACHE` (eliminates redundant stdlib parse, check, and
+    // borrow-check on cold and direct non-daemon builds).
+    m_StdSnapshotWant = !options.m_Warm && StdSnapshotEnabled() && !fileRequest.m_NoIncremental && !options.m_Retry &&
+                        !options.m_SyntaxFailed && options.m_Fault == IrFault::None &&
+                        fileRequest.m_LayoutPath.empty() && !fileRequest.m_LintCheck && !fileRequest.m_DocCheck &&
+                        !fileRequest.m_CheckConventions && !fileRequest.m_DocCommand && [&]
+    {
+        const auto k_Env = TryEnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
+        return !k_Env || !*k_Env;
+    }();
+    if (m_StdSnapshotWant && !m_StdRootCanon.empty())
+    {
+        Digest sec;
+        if (inputProbe.m_SecretValue)
+        {
+            sec = *inputProbe.m_SecretValue;
+        }
+        else
+        {
+            auto loaded = LoadOrCreateCacheSecret();
+            if (!loaded)
+            {
+                return std::unexpected(loaded.error());
             }
-          }
-          if (dep_hydrate_ok) {
-            for (const auto& up_id : pkg_topo_order) {
-              if (up_id == dep_id) {
-                break;
-              }
-              const auto snap_it = active_pkg_snapshots.find(up_id);
-              if (snap_it == active_pkg_snapshots.end()) {
-                continue;
-              }
-              const bool any_up =
-                  std::ranges::any_of(dep_program.m_Units, [&](const auto& u) {
-                    return u && !u->m_ShippedStd && u->m_PackageId == up_id &&
-                           u->m_SnapshotHydrated;
-                  });
-              if (any_up) {
-                const std::size_t up_h = HydratePackageSnapshotProgram(
-                    dep_program, *snap_it->second, pkg_upstream_states, true);
-                if (up_h == 0) {
-                  dep_hydrate_ok = false;
-                  break;
+            sec = *loaded;
+        }
+        inputProbe.m_SecretValue = sec;
+        EnsureStdCache(fileRequest, sec);
+        const std::string k_StdCtxStr = StdSummaryContext(fileRequest, filePlan, buildIdentity);
+        m_StdCtxKey = StdlibCache::SummaryContextKey(sec, k_StdCtxStr);
+        m_StdSnapCtxDigest = StdSnapshotContextDigest(k_StdCtxStr, m_StdRootCanon);
+        // Key `.cxmod` filename by `std_snap_ctx_digest` (which binds
+        // `std_root_canon`) so distinct worktrees sharing `AGNI_STD_CACHE` never
+        // overwrite each other's snapshot.
+        m_StdSnapKey = StdlibCache::SummaryContextKey(
+            sec, std::string_view(reinterpret_cast<const char*>(m_StdSnapCtxDigest.data()), k_HashSize));
+        if (m_StdCache && m_StdCache->Enabled())
+        {
+            // The main loader starts later. Include this lookup in its total too.
+            const StageScope k_LoadScope("load_modules");
+            timings.measure("load_modules.std_snapshot",
+                            [&]
+                            {
+                                m_StdSnapshot = m_StdCache->LoadSnapshot(m_StdSnapKey, m_StdSnapCtxDigest);
+                            });
+        }
+    }
+    // L4.9 Part 2: Per-package `.cxpkgmod` snapshot loading & pre-checking in
+    // topological dependency DAG order under `<cache_root>/packages/`.
+    std::unordered_map<std::string, Digest> pkgSurfaceKeys;
+    const bool k_PkgSnapshotWant =
+        filePlan.m_SourcePlan && filePlan.m_SourcePlan->m_Packages.size() > 1 && PackageSnapshotEnabled() &&
+        fileRequest.m_StdRoot.empty() && !m_StdRootCanon.empty() && !options.m_Warm && !fileRequest.m_NoIncremental &&
+        !options.m_Retry && !options.m_SyntaxFailed && options.m_Fault == IrFault::None &&
+        fileRequest.m_LayoutPath.empty() && !fileRequest.m_LintCheck && !fileRequest.m_DocCheck &&
+        !fileRequest.m_CheckConventions && !fileRequest.m_DocCommand && fileRequest.m_PanicGate.m_Entries.empty() &&
+        fileRequest.m_PanicGate.m_AllowlistPath.empty() && fileRequest.m_TestModulesPath.empty() && [&]
+    {
+        const auto k_Env = TryEnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
+        return !k_Env || !*k_Env;
+    }();
+    if (k_PkgSnapshotWant)
+    {
+        const StageScope k_LoadScope("load_modules");
+        std::optional<std::string> secretError;
+        timings.measure(
+            "load_modules.pkg_snapshot",
+            [&]
+            {
+                Digest sec;
+                if (inputProbe.m_SecretValue)
+                {
+                    sec = *inputProbe.m_SecretValue;
                 }
-              }
-            }
-          }
-          if (!dep_hydrate_ok) {
-            dep_source.m_Diagnostics.clear();
-            dep_source.m_Warnings.clear();
-            auto fresh_tokens = Lex(dep_source);
-            if (HasThreadBail() || !dep_source.m_Diagnostics.empty()) {
-              ClearThreadBail();
-              continue;
-            }
-            auto fresh_mod = Parse(dep_source, fresh_tokens);
-            if (HasThreadBail() || !dep_source.m_Diagnostics.empty()) {
-              ClearThreadBail();
-              continue;
-            }
-            dep_program = LoadProgramWithPkgSnapshots(
-                dep_source, std::move(fresh_mod), dep_pkg.m_SourceRoot,
-                &dep_plan, file_plan.build, nullptr, nullptr, nullptr, nullptr,
-                false, dep_pkg.m_Label);
-            if (HasThreadBail() || !dep_source.m_Diagnostics.empty()) {
-              ClearThreadBail();
-              continue;
-            }
-          }
-          dep_program.m_LibraryBuild = true;
-          const auto report = progress::CurrentPassReport();
-          CheckPackageForSnapshot(dep_program, &report);
-          if (HasThreadBail()) {
-            ClearThreadBail();
-            continue;
-          }
-          CheckBorrows(dep_program, timings.counters.borrow_work, false,
-                        nullptr, &report);
-          if (HasThreadBail()) {
-            ClearThreadBail();
-            continue;
-          }
-          ReportPinning(dep_program, dep_source, PinningFailure::kCollect);
-          AsyncTransform(dep_program, false, report.m_Work);
-          if (HasThreadBail()) {
-            ClearThreadBail();
-            continue;
-          }
-          bool dep_units_clean =
-              dep_program.m_PhasesComplete && dep_program.m_BorrowsChecked &&
-              dep_source.m_Diagnostics.empty() && dep_source.m_Warnings.empty();
-          for (const auto& u : dep_program.m_Units) {
-            if (!u || !u->m_Source || !u->m_Source->m_Diagnostics.empty() ||
-                !u->m_Source->m_Warnings.empty()) {
-              dep_units_clean = false;
-              break;
-            }
-          }
-          if (!dep_units_clean) {
-            continue;
-          }
-          // Opportunistically publish std.cxmod after checking the first leaf
-          // package so subsequent packages in the same build reuse stdlib
-          // instantly.
-          if (!std_snapshot && std_snapshot_want && !std_root_canon.empty() &&
-              std_cache && std_cache->Enabled()) {
-            std_cache->PublishSnapshot(std_snap_key, std_snap_ctx_digest,
-                                       dep_program, std_root_canon);
-            std_snapshot =
-                std_cache->LoadSnapshot(std_snap_key, std_snap_ctx_digest);
-          }
-          const SplitSurfaceHash surf =
-              ComputePackageSplitSurface(dep_program, dep_id);
-          const bool rep_bit = PackageHasReplaceBit(dep_program, dep_id);
-          const auto deps = ComputePackageSnapshotDeps(
-              dep_program, dep_id, pkg_upstream_states, pkg_surface_keys);
-          if (!deps) {
-            continue;
-          }
-          if (auto bytes = SerializePackageSnapshot(sec, base_ctx_digest,
-                                                    dep_id, dep_canon_root,
-                                                    surf, *deps, dep_program)) {
-            timings.measure("pkg_snapshot_write", [&] {
-              return WritePackageSnapshot(pkg_cache_dir, slot_filename, *bytes);
+                else
+                {
+                    auto loaded = LoadOrCreateCacheSecret();
+                    if (!loaded)
+                    {
+                        secretError = loaded.error();
+                        return;
+                    }
+                    sec = *loaded;
+                }
+                inputProbe.m_SecretValue = sec;
+                std::error_code pkgDirEc;
+                const Fs::path k_PkgCacheDir = Fs::absolute(fileRequest.m_CacheRoot / "packages", pkgDirEc);
+                if (pkgDirEc)
+                {
+                    return;
+                }
+                m_PkgTopoOrder = PackageOrder(*filePlan.m_SourcePlan);
+                const std::int64_t k_NowNs = StdSnapshotNowNs();
+                std::unordered_map<std::string, Digest> verifiedPackageStd;
+                const auto k_CommonPkgCtx = CommonPackageContext(filePlan, buildIdentity, m_StdRootCanon);
+                for (const auto& depId : m_PkgTopoOrder)
+                {
+                    const auto k_Pit = filePlan.m_SourcePlan->m_Packages.find(depId);
+                    if (k_Pit == filePlan.m_SourcePlan->m_Packages.end() || k_Pit->second.m_Entry.empty())
+                    {
+                        continue;
+                    }
+                    const CompilerPackage& depPkg = k_Pit->second;
+                    std::error_code rec;
+                    const Fs::path k_DepCanonRoot = Fs::weakly_canonical(depPkg.m_Root, rec);
+                    if (rec || k_DepCanonRoot.empty() || !Fs::is_directory(k_DepCanonRoot, rec))
+                    {
+                        continue;
+                    }
+                    m_PkgRoots[depId] = k_DepCanonRoot;
+
+                    const std::string k_PkgCtx = PackageContext(k_CommonPkgCtx, depId, depPkg);
+                    const Digest k_BaseCtxDigest = PackageSnapshotContextDigest(k_PkgCtx, depId, k_DepCanonRoot, {});
+                    pkgSurfaceKeys[depId] = k_BaseCtxDigest;
+                    const Digest k_SlotKey = StdlibCache::SummaryContextKey(
+                        sec, std::string_view(reinterpret_cast<const char*>(k_BaseCtxDigest.data()), k_HashSize));
+                    const std::string k_SlotFilename = ToHex(k_SlotKey) + ".cxpkgmod";
+                    const Fs::path k_SlotPath = k_PkgCacheDir / k_SlotFilename;
+
+                    bool hitOk = false;
+                    if (auto snap = ReadPackageSnapshot(sec, depId, k_BaseCtxDigest, k_SlotPath);
+                        snap && !snap->m_Bundle.m_Units.empty() &&
+                        PackageSnapshotDepsMatch(snap->m_UpstreamDeps, m_PkgUpstreamStates) &&
+                        PackageInputsFresh(*snap, m_StdRootCanon, k_DepCanonRoot, k_NowNs, verifiedPackageStd))
+                    {
+                        bool filesFresh = true;
+                        for (const auto& uIdx : snap->m_Bundle.m_Units)
+                        {
+                            const Fs::path k_UPath = k_DepCanonRoot / Fs::path(uIdx.m_RelPath);
+                            FileStatMeta dummy{};
+                            if (!VerifyStdSnapshotUnitFresh(uIdx, k_UPath, k_NowNs, dummy))
+                            {
+                                filesFresh = false;
+                                break;
+                            }
+                        }
+                        if (filesFresh)
+                        {
+                            const bool k_RepBit = BundleHasReplaceBit(*snap, k_DepCanonRoot);
+                            m_PkgUpstreamStates[depId] = {snap->m_PackageSurface, k_RepBit};
+                            auto [it, _] = m_LoadedPkgSnapshots.insert_or_assign(depId, std::move(*snap));
+                            m_ActivePkgSnapshots[depId] = &it->second;
+                            ++timings.counters.pkg_snapshot_hits;
+                            hitOk = true;
+                        }
+                    }
+                    if (hitOk)
+                    {
+                        continue;
+                    }
+
+                    ++timings.counters.pkg_snapshot_misses;
+                    const Fs::path k_DepEntryCanon = Fs::weakly_canonical(depPkg.m_Entry, rec);
+                    if (rec || k_DepEntryCanon.empty())
+                    {
+                        continue;
+                    }
+                    const auto k_DepRead = ReadBounded(k_DepEntryCanon, SourceSizeLimit());
+                    if (k_DepRead.m_Status != BoundedRead::Status::Ok)
+                    {
+                        continue;
+                    }
+
+                    SourcePlan depPlan;
+                    depPlan.m_EntryPackage = depId;
+                    depPlan.m_Profiles = filePlan.m_SourcePlan->m_Profiles;
+                    depPlan.m_Packages = filePlan.m_SourcePlan->m_Packages;
+
+                    Source depSource{k_DepEntryCanon.string(), k_DepRead.m_Text, {}};
+                    ClearThreadBail();
+                    if (!depSource.TryValidate())
+                    {
+                        continue;
+                    }
+                    const auto k_DepTokens = Lex(depSource);
+                    if (HasThreadBail() || !depSource.m_Diagnostics.empty())
+                    {
+                        ClearThreadBail();
+                        continue;
+                    }
+                    auto depMod = Parse(depSource, k_DepTokens);
+                    if (HasThreadBail() || !depSource.m_Diagnostics.empty())
+                    {
+                        ClearThreadBail();
+                        continue;
+                    }
+                    Program depProgram = LoadProgramWithPkgSnapshots(
+                        depSource, std::move(depMod), depPkg.m_SourceRoot, &depPlan, filePlan.m_Build, nullptr,
+                        m_StdSnapshot ? &*m_StdSnapshot : nullptr, &m_ActivePkgSnapshots, &m_PkgRoots, false,
+                        depPkg.m_Label);
+                    if (HasThreadBail() || !depSource.m_Diagnostics.empty())
+                    {
+                        ClearThreadBail();
+                        continue;
+                    }
+                    bool depHydrateOk = true;
+                    if (m_StdSnapshot)
+                    {
+                        const bool k_AnyStd =
+                            std::ranges::any_of(depProgram.m_Units,
+                                                [](const auto& u)
+                                                {
+                                                    return u && u->m_ShippedStd && u->m_SnapshotHydrated;
+                                                });
+                        const std::size_t k_StdH = HydrateStdSnapshotProgram(depProgram, *m_StdSnapshot);
+                        if (k_AnyStd && k_StdH == 0)
+                        {
+                            depHydrateOk = false;
+                        }
+                    }
+                    if (depHydrateOk)
+                    {
+                        for (const auto& upId : m_PkgTopoOrder)
+                        {
+                            if (upId == depId)
+                            {
+                                break;
+                            }
+                            const auto k_SnapIt = m_ActivePkgSnapshots.find(upId);
+                            if (k_SnapIt == m_ActivePkgSnapshots.end())
+                            {
+                                continue;
+                            }
+                            const bool k_AnyUp = std::ranges::any_of(depProgram.m_Units,
+                                                                     [&](const auto& u)
+                                                                     {
+                                                                         return u && !u->m_ShippedStd &&
+                                                                                u->m_PackageId == upId &&
+                                                                                u->m_SnapshotHydrated;
+                                                                     });
+                            if (k_AnyUp)
+                            {
+                                const std::size_t k_UpH = HydratePackageSnapshotProgram(depProgram, *k_SnapIt->second,
+                                                                                        m_PkgUpstreamStates, true);
+                                if (k_UpH == 0)
+                                {
+                                    depHydrateOk = false;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if (!depHydrateOk)
+                    {
+                        depSource.m_Diagnostics.clear();
+                        depSource.m_Warnings.clear();
+                        const auto k_FreshTokens = Lex(depSource);
+                        if (HasThreadBail() || !depSource.m_Diagnostics.empty())
+                        {
+                            ClearThreadBail();
+                            continue;
+                        }
+                        auto freshMod = Parse(depSource, k_FreshTokens);
+                        if (HasThreadBail() || !depSource.m_Diagnostics.empty())
+                        {
+                            ClearThreadBail();
+                            continue;
+                        }
+                        depProgram = LoadProgramWithPkgSnapshots(depSource, std::move(freshMod), depPkg.m_SourceRoot,
+                                                                 &depPlan, filePlan.m_Build, nullptr, nullptr, nullptr,
+                                                                 nullptr, false, depPkg.m_Label);
+                        if (HasThreadBail() || !depSource.m_Diagnostics.empty())
+                        {
+                            ClearThreadBail();
+                            continue;
+                        }
+                    }
+                    depProgram.m_LibraryBuild = true;
+                    const auto k_Report = progress::CurrentPassReport();
+                    CheckPackageForSnapshot(depProgram, &k_Report);
+                    if (HasThreadBail())
+                    {
+                        ClearThreadBail();
+                        continue;
+                    }
+                    CheckBorrows(depProgram, timings.counters.borrow_work, false, nullptr, &k_Report);
+                    if (HasThreadBail())
+                    {
+                        ClearThreadBail();
+                        continue;
+                    }
+                    ReportPinning(depProgram, depSource, PinningFailure::Collect);
+                    AsyncTransform(depProgram, false, k_Report.m_Work);
+                    if (HasThreadBail())
+                    {
+                        ClearThreadBail();
+                        continue;
+                    }
+                    bool depUnitsClean = depProgram.m_PhasesComplete && depProgram.m_BorrowsChecked &&
+                                         depSource.m_Diagnostics.empty() && depSource.m_Warnings.empty();
+                    for (const auto& u : depProgram.m_Units)
+                    {
+                        if (!u || !u->m_Source || !u->m_Source->m_Diagnostics.empty() ||
+                            !u->m_Source->m_Warnings.empty())
+                        {
+                            depUnitsClean = false;
+                            break;
+                        }
+                    }
+                    if (!depUnitsClean)
+                    {
+                        continue;
+                    }
+                    // Opportunistically publish std.cxmod after checking the first leaf
+                    // package so subsequent packages in the same build reuse stdlib
+                    // instantly.
+                    if (!m_StdSnapshot && m_StdSnapshotWant && !m_StdRootCanon.empty() && m_StdCache &&
+                        m_StdCache->Enabled())
+                    {
+                        m_StdCache->PublishSnapshot(m_StdSnapKey, m_StdSnapCtxDigest, depProgram, m_StdRootCanon);
+                        m_StdSnapshot = m_StdCache->LoadSnapshot(m_StdSnapKey, m_StdSnapCtxDigest);
+                    }
+                    const SplitSurfaceHash k_Surf = ComputePackageSplitSurface(depProgram, depId);
+                    const bool k_RepBit = PackageHasReplaceBit(depProgram, depId);
+                    const auto k_Deps =
+                        ComputePackageSnapshotDeps(depProgram, depId, m_PkgUpstreamStates, pkgSurfaceKeys);
+                    if (!k_Deps)
+                    {
+                        continue;
+                    }
+                    if (auto bytes = SerializePackageSnapshot(sec, k_BaseCtxDigest, depId, k_DepCanonRoot, k_Surf,
+                                                              *k_Deps, depProgram))
+                    {
+                        timings.measure("pkg_snapshot_write",
+                                        [&]
+                                        {
+                                            return WritePackageSnapshot(k_PkgCacheDir, k_SlotFilename, *bytes);
+                                        });
+                        if (auto parsed = ParsePackageSnapshot(sec, depId, k_BaseCtxDigest, std::move(*bytes)))
+                        {
+                            m_PkgUpstreamStates[depId] = {k_Surf, k_RepBit};
+                            auto [it, _] = m_LoadedPkgSnapshots.insert_or_assign(depId, std::move(*parsed));
+                            m_ActivePkgSnapshots[depId] = &it->second;
+                        }
+                    }
+                }
             });
-            if (auto parsed = ParsePackageSnapshot(sec, dep_id, base_ctx_digest,
-                                                   std::move(*bytes))) {
-              pkg_upstream_states[dep_id] = {surf, rep_bit};
-              auto [it, _] = loaded_pkg_snapshots.insert_or_assign(
-                  dep_id, std::move(*parsed));
-              active_pkg_snapshots[dep_id] = &it->second;
-            }
-          }
-      }
-    });
-    ClearThreadBail();
-    if (secret_error) {
-      return std::unexpected(*secret_error);
+        ClearThreadBail();
+        if (secretError)
+        {
+            return std::unexpected(*secretError);
+        }
     }
-  }
-  return {};
+    return {};
 }
-}  // namespace Agni
+} // namespace Agni

@@ -17,169 +17,180 @@
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 
-namespace Agni::cli {
-namespace fs = std::filesystem;
-namespace {
-std::string FormatBytes(std::uintmax_t bytes) {
-  if (bytes < 1024) {
-    return std::to_string(bytes) + " B";
-  }
-  if (bytes < std::uintmax_t{1024} * 1024) {
-    const auto tenths = (bytes * 10) / 1024;
-    return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) +
-           " KiB";
-  }
-  const auto tenths = (bytes * 10) / (std::uintmax_t{1024} * 1024);
-  return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) +
-         " MiB";
+namespace Agni::Cli
+{
+namespace Fs = std::filesystem;
+namespace
+{
+auto FormatBytes(std::uintmax_t bytes) -> std::string
+{
+    if (bytes < 1024)
+    {
+        return std::to_string(bytes) + " B";
+    }
+    if (bytes < std::uintmax_t{1024} * 1024)
+    {
+        const auto k_Tenths = (bytes * 10) / 1024;
+        return std::to_string(k_Tenths / 10) + "." + std::to_string(k_Tenths % 10) + " KiB";
+    }
+    const auto k_Tenths = (bytes * 10) / (std::uintmax_t{1024} * 1024);
+    return std::to_string(k_Tenths / 10) + "." + std::to_string(k_Tenths % 10) + " MiB";
 }
-}  // namespace
+} // namespace
 
-std::expected<int, Project::Error> RunCleanCommand(
-    const fs::path& manifest, const std::string& cli_build_dir,
-    const ProjectReport& report) {
-  const auto root_res = Project::TryDiscover(manifest);
-  if (!root_res) {
-    return std::unexpected(root_res.error());
-  }
-  const fs::path& root = *root_res;
-  std::size_t removed_files = 0;
-  std::size_t removed_dirs = 0;
-  std::uintmax_t removed_bytes = 0;
-  const auto remove_dir_tree =
-      [&](const fs::path& full) -> std::expected<void, Project::Error> {
-    std::error_code ec;
-    for (fs::recursive_directory_iterator
-             it(full, fs::directory_options::skip_permission_denied, ec),
-         end;
-         !ec && it != end; it.increment(ec)) {
-      std::error_code f_ec;
-      if (it->is_regular_file(f_ec) && !f_ec) {
-        ++removed_files;
-        const auto sz = fs::file_size(it->path(), f_ec);
-        if (!f_ec) {
-          removed_bytes += sz;
+auto RunCleanCommand(const Fs::path& manifest, const std::string& cliBuildDir, const ProjectReport& report)
+    -> std::expected<int, Project::Error>
+{
+    const auto k_RootRes = Project::TryDiscover(manifest);
+    if (!k_RootRes)
+    {
+        return std::unexpected(k_RootRes.error());
+    }
+    const Fs::path& root = *k_RootRes;
+    std::size_t removedFiles = 0;
+    std::size_t removedDirs = 0;
+    std::uintmax_t removedBytes = 0;
+    const auto k_RemoveDirTree = [&](const Fs::path& full) -> std::expected<void, Project::Error>
+    {
+        std::error_code ec;
+        for (Fs::recursive_directory_iterator it(full, Fs::directory_options::skip_permission_denied, ec), end;
+             !ec && it != end; it.increment(ec))
+        {
+            std::error_code fEc;
+            if (it->is_regular_file(fEc) && !fEc)
+            {
+                ++removedFiles;
+                const auto k_Sz = Fs::file_size(it->path(), fEc);
+                if (!fEc)
+                {
+                    removedBytes += k_Sz;
+                }
+            }
         }
-      }
-    }
-    std::error_code rm_ec;
-    fs::remove_all(full, rm_ec);
-    if (rm_ec) {
-      return std::unexpected(Project::Error(
-          "PKG0002", "cannot remove " + full.string() + ": " + rm_ec.message()));
-    }
-    ++removed_dirs;
-    return {};
-  };
-  const auto clean_dir =
-      [&](const fs::path& rel) -> std::expected<void, Project::Error> {
-    std::error_code ec;
-    const auto full = root / rel;
-    const auto status = fs::symlink_status(full, ec);
-    if (ec || status.type() == fs::file_type::not_found) {
-      return {};
-    }
-    if (rel.has_parent_path()) {
-      if (const auto ok = Agni::TryRequireNoLinks(root, rel.parent_path(),
-                                                  "clean artifact parent");
-          !ok) {
-        return std::unexpected(Project::Error("PKG0002", ok.error()));
-      }
-    }
-    if (status.type() != fs::file_type::directory) {
-      return {};
-    }
-    return remove_dir_tree(full);
-  };
-  const auto env_build = Agni::TryAgniEnv("BUILD_DIR");
-  const bool cli_or_env_build =
-      !cli_build_dir.empty() ||
-      (env_build && *env_build && !(*env_build)->empty());
-  const auto state_dir = std::string(".agni");
-  std::optional<fs::path> configured_build_dir;
-  if (!cli_or_env_build) {
-    auto cfg_res = Project::TryConfiguredBuildDir(root);
-    if (!cfg_res) {
-      return std::unexpected(cfg_res.error());
-    }
-    configured_build_dir = std::move(*cfg_res);
-  }
-  const auto effective_build_root =
-      ResolveBuildRoot(root, cli_build_dir, configured_build_dir);
-  if (const auto ok = clean_dir(".agni"); !ok) {
-    return std::unexpected(ok.error());
-  }
-  if (const auto ok = clean_dir(fs::path("target") / "fuzz"); !ok) {
-    return std::unexpected(ok.error());
-  }
-  if (const auto ok = clean_dir(fs::path("build") / "doc"); !ok) {
-    return std::unexpected(ok.error());
-  }
-  if (!Agni::SamePath(effective_build_root, root / state_dir / "build") &&
-      !Agni::SamePath(effective_build_root, root / state_dir) &&
-      !Agni::SamePath(effective_build_root, root / ".agni/build") &&
-      !Agni::SamePath(effective_build_root, root / ".crux/build")) {
-    std::error_code ec;
-    const auto status = fs::symlink_status(effective_build_root, ec);
-    if (!ec && status.type() != fs::file_type::not_found) {
-      if (status.type() == fs::file_type::symlink) {
-        return std::unexpected(
-            Project::Error("PKG0003",
-                           "refusing to clean symlink build directory: " +
-                               effective_build_root.string()));
-      }
-      if (status.type() == fs::file_type::directory) {
-        std::error_code canon_ec;
-        const auto canon_target =
-            fs::weakly_canonical(effective_build_root, canon_ec);
-        const auto rel_to_target = root.lexically_relative(canon_target);
-        const bool is_ancestor_of_root = !rel_to_target.empty() &&
-                                         !rel_to_target.is_absolute() &&
-                                         *rel_to_target.begin() != "..";
-        if (canon_ec || canon_target.empty() ||
-            Agni::SamePath(canon_target, root) ||
-            Agni::SamePath(canon_target, canon_target.root_path()) ||
-            Agni::SamePath(canon_target, root.root_path()) ||
-            is_ancestor_of_root) {
-          return std::unexpected(
-              Project::Error("PKG0003",
-                             "refusing to clean unsafe build directory: " +
-                                 effective_build_root.string()));
+        std::error_code rmEc;
+        Fs::remove_all(full, rmEc);
+        if (rmEc)
+        {
+            return std::unexpected(Project::Error("PKG0002", "cannot remove " + full.string() + ": " + rmEc.message()));
         }
-        const auto inside = effective_build_root.lexically_relative(root);
-        if (!inside.empty() && !inside.is_absolute() &&
-            *inside.begin() != "..") {
-          if (const auto ok = Agni::TryRequireNoLinks(
-                  root, inside, "clean build directory");
-              !ok) {
-            return std::unexpected(Project::Error("PKG0002", ok.error()));
-          }
+        ++removedDirs;
+        return {};
+    };
+    const auto k_CleanDir = [&](const Fs::path& rel) -> std::expected<void, Project::Error>
+    {
+        std::error_code ec;
+        const auto k_Full = root / rel;
+        const auto k_Status = Fs::symlink_status(k_Full, ec);
+        if (ec || k_Status.type() == Fs::file_type::not_found)
+        {
+            return {};
         }
-        if (const auto ok = remove_dir_tree(effective_build_root); !ok) {
-          return std::unexpected(ok.error());
+        if (rel.has_parent_path())
+        {
+            if (const auto k_Ok = Agni::TryRequireNoLinks(root, rel.parent_path(), "clean artifact parent"); !k_Ok)
+            {
+                return std::unexpected(Project::Error("PKG0002", k_Ok.error()));
+            }
         }
-      }
+        if (k_Status.type() != Fs::file_type::directory)
+        {
+            return {};
+        }
+        return k_RemoveDirTree(k_Full);
+    };
+    const auto k_EnvBuild = Agni::TryAgniEnv("BUILD_DIR");
+    const bool k_CliOrEnvBuild = !cliBuildDir.empty() || (k_EnvBuild && *k_EnvBuild && !(*k_EnvBuild)->empty());
+    const auto k_StateDir = std::string(".agni");
+    std::optional<Fs::path> configuredBuildDir;
+    if (!k_CliOrEnvBuild)
+    {
+        auto cfgRes = Project::TryConfiguredBuildDir(root);
+        if (!cfgRes)
+        {
+            return std::unexpected(cfgRes.error());
+        }
+        configuredBuildDir = std::move(*cfgRes);
     }
-  }
-  for (const auto* parent : {"target", "build"}) {
-    std::error_code ec;
-    const auto p = root / parent;
-    if (fs::symlink_status(p, ec).type() == fs::file_type::directory &&
-        fs::is_empty(p, ec) && !ec) {
-      fs::remove(p, ec);
+    const auto k_EffectiveBuildRoot = ResolveBuildRoot(root, cliBuildDir, configuredBuildDir);
+    if (const auto k_Ok = k_CleanDir(".agni"); !k_Ok)
+    {
+        return std::unexpected(k_Ok.error());
     }
-  }
-  if (!report.json && !report.quiet) {
-    const auto p = Agni::ansi_palette(report.color);
-    if (removed_files > 0 || removed_dirs > 0) {
-      std::cerr << p.green_bold << "Cleaned" << p.reset << ' ' << removed_files
-                << " file(s) (" << FormatBytes(removed_bytes) << ")\n";
-    } else {
-      std::cerr << "Nothing to clean\n";
+    if (const auto k_Ok = k_CleanDir(Fs::path("target") / "fuzz"); !k_Ok)
+    {
+        return std::unexpected(k_Ok.error());
     }
-  }
-  report.Emit(0);
-  return 0;
+    if (const auto k_Ok = k_CleanDir(Fs::path("build") / "doc"); !k_Ok)
+    {
+        return std::unexpected(k_Ok.error());
+    }
+    if (!Agni::SamePath(k_EffectiveBuildRoot, root / k_StateDir / "build") &&
+        !Agni::SamePath(k_EffectiveBuildRoot, root / k_StateDir) &&
+        !Agni::SamePath(k_EffectiveBuildRoot, root / ".agni/build") &&
+        !Agni::SamePath(k_EffectiveBuildRoot, root / ".crux/build"))
+    {
+        std::error_code ec;
+        const auto k_Status = Fs::symlink_status(k_EffectiveBuildRoot, ec);
+        if (!ec && k_Status.type() != Fs::file_type::not_found)
+        {
+            if (k_Status.type() == Fs::file_type::symlink)
+            {
+                return std::unexpected(Project::Error("PKG0003", "refusing to clean symlink build directory: " +
+                                                                     k_EffectiveBuildRoot.string()));
+            }
+            if (k_Status.type() == Fs::file_type::directory)
+            {
+                std::error_code canonEc;
+                const auto k_CanonTarget = Fs::weakly_canonical(k_EffectiveBuildRoot, canonEc);
+                const auto k_RelToTarget = root.lexically_relative(k_CanonTarget);
+                const bool k_IsAncestorOfRoot =
+                    !k_RelToTarget.empty() && !k_RelToTarget.is_absolute() && *k_RelToTarget.begin() != "..";
+                if (canonEc || k_CanonTarget.empty() || Agni::SamePath(k_CanonTarget, root) ||
+                    Agni::SamePath(k_CanonTarget, k_CanonTarget.root_path()) ||
+                    Agni::SamePath(k_CanonTarget, root.root_path()) || k_IsAncestorOfRoot)
+                {
+                    return std::unexpected(Project::Error("PKG0003", "refusing to clean unsafe build directory: " +
+                                                                         k_EffectiveBuildRoot.string()));
+                }
+                const auto k_Inside = k_EffectiveBuildRoot.lexically_relative(root);
+                if (!k_Inside.empty() && !k_Inside.is_absolute() && *k_Inside.begin() != "..")
+                {
+                    if (const auto k_Ok = Agni::TryRequireNoLinks(root, k_Inside, "clean build directory"); !k_Ok)
+                    {
+                        return std::unexpected(Project::Error("PKG0002", k_Ok.error()));
+                    }
+                }
+                if (const auto k_Ok = k_RemoveDirTree(k_EffectiveBuildRoot); !k_Ok)
+                {
+                    return std::unexpected(k_Ok.error());
+                }
+            }
+        }
+    }
+    for (const auto* parent : {"target", "build"})
+    {
+        std::error_code ec;
+        const auto k_P = root / parent;
+        if (Fs::symlink_status(k_P, ec).type() == Fs::file_type::directory && Fs::is_empty(k_P, ec) && !ec)
+        {
+            Fs::remove(k_P, ec);
+        }
+    }
+    if (!report.m_Json && !report.m_Quiet)
+    {
+        const auto k_P = Agni::ansi_palette(report.m_Color);
+        if (removedFiles > 0 || removedDirs > 0)
+        {
+            std::cerr << k_P.green_bold << "Cleaned" << k_P.reset << ' ' << removedFiles << " file(s) ("
+                      << FormatBytes(removedBytes) << ")\n";
+        }
+        else
+        {
+            std::cerr << "Nothing to clean\n";
+        }
+    }
+    report.Emit(0);
+    return 0;
 }
 
-}  // namespace Agni::cli
+} // namespace Agni::Cli

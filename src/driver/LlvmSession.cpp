@@ -6,13 +6,18 @@
 #include "daemon.hpp"
 #include "daemon/DaemonCache.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-LlvmPoolPolicy DriverLlvmPool() {
-  static std::once_flag once;
-  std::call_once(once,
-                 [] { DaemonRegisterExtraEvictHook(&EvictTargetMachinePool); });
-  return {daemon_is_server_process(), &DaemonNoteCacheHit};
+auto DriverLlvmPool() -> LlvmPoolPolicy
+{
+    static std::once_flag once;
+    std::call_once(once,
+                   []
+                   {
+                       DaemonRegisterExtraEvictHook(&EvictTargetMachinePool);
+                   });
+    return {daemon_is_server_process(), &DaemonNoteCacheHit};
 }
 
-}  // namespace Agni
+} // namespace Agni

@@ -7,7 +7,8 @@
 
 #include "partition/Reachability.hpp"
 
-namespace Agni {
+namespace Agni
+{
 struct FileRequest;
 struct FilePlan;
 struct NoopProbe;
@@ -20,14 +21,15 @@ struct Timings;
 
 // Keep reachability and input digests alive through publication. Validate
 // skipped units before allowing the backend to use their stored summaries.
-struct PartitionInputs {
-  [[nodiscard]] std::expected<Partition, ReachabilityError> Prepare(
-      const FileRequest& file_request, const FilePlan& file_plan,
-      Program& program, const NoopProbe& input_probe, const WarmRecheck& warm,
-      SnapshotPlan& snapshots, SummaryPlan& summary_plan, Timings& timings);
-  std::vector<std::string> unit_inputs;
-  std::filesystem::path summary_reach_file;
-  std::optional<SummaryReachMap> summary_reach;
-  std::optional<SummaryReachMap> std_reach;
+struct PartitionInputs
+{
+    [[nodiscard]]
+    auto Prepare(const FileRequest& fileRequest, const FilePlan& filePlan, Program& program,
+                 const NoopProbe& inputProbe, const WarmRecheck& warm, SnapshotPlan& snapshots,
+                 SummaryPlan& summaryPlan, Timings& timings) -> std::expected<Partition, ReachabilityError>;
+    std::vector<std::string> m_UnitInputs;
+    std::filesystem::path m_SummaryReachFile;
+    std::optional<SummaryReachMap> m_SummaryReach;
+    std::optional<SummaryReachMap> m_StdReach;
 };
-}  // namespace Agni
+} // namespace Agni

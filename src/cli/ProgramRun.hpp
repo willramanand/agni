@@ -9,22 +9,24 @@
 
 #include "package/Error.hpp"
 
-namespace Agni::cli {
+namespace Agni::Cli
+{
 struct CompileResult;
 
 // Cap buffered user output even for a program that prints continuously.
 // Compiler output is captured in full.
-inline constexpr std::size_t kProgramOutputLimit = std::size_t{4} * 1024 * 1024;
+inline constexpr std::size_t k_ProgramOutputLimit = std::size_t{4} * 1024 * 1024;
 
-struct ProgramRun {
-  std::string_view command;
-  bool json;
-  const std::filesystem::path& destination;
-  const std::vector<std::string>& arguments;
-  const std::filesystem::path& root;
-  const std::string& fuzz_directory;
+struct ProgramRun
+{
+    std::string_view m_Command;
+    bool m_Json;
+    const std::filesystem::path& m_Destination;
+    const std::vector<std::string>& m_Arguments;
+    const std::filesystem::path& m_Root;
+    const std::string& m_FuzzDirectory;
 
-  [[nodiscard]] std::expected<int, Project::Error> Execute(
-      CompileResult& out) const;
+    [[nodiscard]]
+    auto Execute(CompileResult& out) const -> std::expected<int, Project::Error>;
 };
-}  // namespace Agni::cli
+} // namespace Agni::Cli

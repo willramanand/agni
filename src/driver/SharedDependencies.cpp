@@ -27,215 +27,255 @@
 #include "stage_timer.hpp"
 #include "target.hpp"
 
-namespace Agni {
-DevDepsKeyInput SharedDependencyPlan::Key(bool include_runtime) const {
-  DevDepsKeyInput key;
-  key.m_Triple = file_plan.triple;
-  key.m_Arch = file_plan.selected->arch;
-  key.m_DebugName = file_plan.debug_name;
-  key.m_LinkerIdentity = build_identity.request.toolchain.linker + "\n" +
-                        build_identity.request.toolchain.environment;
-  key.m_RuntimeFp = build_identity.runtime_fp;
-  key.m_Int128Fp = build_identity.int128_fp;
-  key.m_SystemLinks = runtime.system_links;
+namespace Agni
+{
+auto SharedDependencyPlan::Key(bool includeRuntime) const -> DevDepsKeyInput
+{
+    DevDepsKeyInput key;
+    key.m_Triple = m_FilePlan.m_Triple;
+    key.m_Arch = m_FilePlan.m_Selected->arch;
+    key.m_DebugName = m_FilePlan.m_DebugName;
+    key.m_LinkerIdentity =
+        m_BuildIdentity.m_Request.toolchain.linker + "\n" + m_BuildIdentity.m_Request.toolchain.environment;
+    key.m_RuntimeFp = m_BuildIdentity.m_RuntimeFp;
+    key.m_Int128Fp = m_BuildIdentity.m_Int128Fp;
+    key.m_SystemLinks = m_Runtime.m_SystemLinks;
 
-  key.m_IncludeRuntime = include_runtime;
-  return key;
+    key.m_IncludeRuntime = includeRuntime;
+    return key;
 }
 
-void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const {
-  const size_t cgu_count = cgus.m_Cgus.size();
-  std::vector<CoffSymbolSummary> exe_summaries;
-  bool exe_ok = true;
-  for (size_t i = 0; i < cgu_count && exe_ok; ++i) {
-    if (IsStdCacheEligible(program, cgus, i)) {
-      continue;
-    }
-    CoffSymbolSummary sum;
-    const std::string key_str = "o:" + ToHex(artifacts.digests[i]);
-    if (!InspectCachedCoff(key_str, artifacts.objects[i], k_ObjectSizeLimit,
-                           false, sum)) {
-      exe_ok = false;
-    } else {
-      exe_summaries.push_back(std::move(sum));
-    }
-  }
-  for (const auto& archive : file_request.link_archives) {
-    if (!exe_ok) {
-      break;
-    }
-    CoffSymbolSummary sum;
-    const auto raw_dig =
-        cache_state.stat_index.RawFingerprintOf(archive, k_ObjectSizeLimit);
-    const std::string key_str = raw_dig ? ("a:" + *raw_dig) : std::string();
-    if (!InspectCachedCoff(key_str, archive, k_ObjectSizeLimit, true, sum)) {
-      exe_ok = false;
-    } else {
-      exe_summaries.push_back(std::move(sum));
-    }
-  }
-  if (exe_ok) {
-    std::vector<size_t> cand_cgu_idx;
-    std::vector<size_t> cand_vendor_idx;
-    std::vector<std::string> vendor_digests(runtime.vendored.m_Archives.size());
-    auto all_cand_key = Key(true);
-    for (size_t i = 0; i < cgu_count; ++i) {
-      if (!IsStdCacheEligible(program, cgus, i)) {
-        continue;
-      }
-      cand_cgu_idx.push_back(i);
-      all_cand_key.m_StdMembers.push_back(StdBundleMember{
-          artifacts.keys[i], artifacts.digests[i], artifacts.objects[i]});
-    }
-    bool all_vendor_digests_ok = true;
-    for (size_t v = 0; v < runtime.vendored.m_Archives.size(); ++v) {
-      cand_vendor_idx.push_back(v);
-      const auto raw_dig = cache_state.stat_index.RawFingerprintOf(
-          runtime.vendored.m_Archives[v], k_ObjectSizeLimit);
-      if (raw_dig) {
-        vendor_digests[v] = *raw_dig;
-        all_cand_key.m_VendorMembers.push_back(DevDepsVendorMember{
-            runtime.vendored.m_Archives[v].filename().string(), *raw_dig,
-            runtime.vendored.m_Archives[v]});
-      } else {
-        all_vendor_digests_ok = false;
-      }
-    }
-    if (all_vendor_digests_ok) {
-      shared.result = TryDevDepsFastHitWindows(
-          cache_state.secret, all_cand_key, exe_summaries,
-          file_request.cache_root, &cache_state.stat_index);
-    }
-    if (shared.result) {
-      for (const size_t cgu_i : cand_cgu_idx) {
-        shared.units[cgu_i] = true;
-      }
-      for (const size_t v : cand_vendor_idx) {
-        shared.archives[v] = true;
-      }
-    } else {
-      std::vector<DevDepsCandidate> candidates;
-      candidates.reserve(cand_cgu_idx.size() + cand_vendor_idx.size() + 1);
-      for (const size_t i : cand_cgu_idx) {
-        DevDepsCandidate cand;
-        cand.m_Kind = DevDepsCandidate::Kind::StdCgu;
-        const std::string key_str = "o:" + ToHex(artifacts.digests[i]);
-        cand.m_Eligible =
-            InspectCachedCoff(key_str, artifacts.objects[i], k_ObjectSizeLimit,
-                              false, cand.m_Symbols);
-        candidates.push_back(std::move(cand));
-      }
-      const size_t vendor_start = candidates.size();
-      for (const size_t v : cand_vendor_idx) {
-        DevDepsCandidate cand;
-        cand.m_Kind = DevDepsCandidate::Kind::VendorArchive;
-        if (!vendor_digests[v].empty()) {
-          cand.m_Eligible = InspectCachedCoff(
-              "a:" + vendor_digests[v], runtime.vendored.m_Archives[v],
-              k_ObjectSizeLimit, true, cand.m_Symbols);
-        } else {
-          cand.m_Eligible = false;
-        }
-        candidates.push_back(std::move(cand));
-      }
-      {
-        DevDepsCandidate rt_cand;
-        rt_cand.m_Kind = DevDepsCandidate::Kind::Runtime;
-        rt_cand.m_Eligible = InspectCachedCoff(
-            "rt:" + build_identity.runtime_fp, runtime.linked_runtime,
-            k_ObjectSizeLimit, false, rt_cand.m_Symbols);
-        candidates.push_back(std::move(rt_cand));
-      }
-      const auto mask = PartitionDevDepsWindows(exe_summaries, candidates);
-      if (mask.size() == candidates.size()) {
-        auto key_in = Key(true);
-        std::vector<std::string> export_syms;
-        bool all_in_dll = all_vendor_digests_ok;
-        for (size_t k = 0; k < candidates.size(); ++k) {
-          if (!mask[k]) {
-            all_in_dll = false;
+void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const
+{
+    const size_t k_CguCount = m_Cgus.m_Cgus.size();
+    std::vector<CoffSymbolSummary> exeSummaries;
+    bool exeOk = true;
+    for (size_t i = 0; i < k_CguCount && exeOk; ++i)
+    {
+        if (IsStdCacheEligible(m_Program, m_Cgus, i))
+        {
             continue;
-          }
-          if (k < vendor_start) {
-            const size_t cgu_i = cand_cgu_idx[k];
-            key_in.m_StdMembers.push_back(
-                StdBundleMember{artifacts.keys[cgu_i], artifacts.digests[cgu_i],
-                                artifacts.objects[cgu_i]});
-          } else if (k < vendor_start + cand_vendor_idx.size()) {
-            const size_t v = cand_vendor_idx[k - vendor_start];
-            key_in.m_VendorMembers.push_back(DevDepsVendorMember{
-                runtime.vendored.m_Archives[v].filename().string(),
-                vendor_digests[v], runtime.vendored.m_Archives[v]});
-          }
-          for (const auto& sym : candidates[k].m_Symbols.m_DefinedCode) {
-            if (IsExportableDevDepsSymbol(sym)) {
-              export_syms.push_back(sym);
-            }
-          }
         }
-        std::sort(export_syms.begin(), export_syms.end());
-        export_syms.erase(std::unique(export_syms.begin(), export_syms.end()),
-                          export_syms.end());
-        bool spawned_dll_linker = false;
-        shared.result = PrepareDevDeps(
-            cache_state.secret, key_in, export_syms, runtime.linked_runtime,
-            runtime.linked_int128, runtime.system_link_args,
-            file_request.cache_root, staging.path, &cache_state.stat_index,
-            /*windows_os=*/true, link_threads, &spawned_dll_linker);
-        if (spawned_dll_linker) {
-          ++timings.counters.processes_spawned;
+        CoffSymbolSummary sum;
+        const std::string k_KeyStr = "o:" + ToHex(m_Artifacts.m_Digests[i]);
+        if (!InspectCachedCoff(k_KeyStr, m_Artifacts.m_Objects[i], k_ObjectSizeLimit, false, sum))
+        {
+            exeOk = false;
         }
-        if (shared.result) {
-          for (size_t k = 0; k < vendor_start; ++k) {
-            if (mask[k]) {
-              shared.units[cand_cgu_idx[k]] = true;
-            }
-          }
-          for (size_t j = 0; j < cand_vendor_idx.size(); ++j) {
-            if (mask[vendor_start + j]) {
-              shared.archives[cand_vendor_idx[j]] = true;
-            }
-          }
-          if (all_in_dll) {
-            WriteDevDepsFastIndexWindows(cache_state.secret, all_cand_key,
-                                         candidates, file_request.cache_root);
-          }
+        else
+        {
+            exeSummaries.push_back(std::move(sum));
         }
-      }
     }
-  }
+    for (const auto& archive : m_FileRequest.m_LinkArchives)
+    {
+        if (!exeOk)
+        {
+            break;
+        }
+        CoffSymbolSummary sum;
+        const auto k_RawDig = m_CacheState.m_StatIndex.RawFingerprintOf(archive, k_ObjectSizeLimit);
+        const std::string k_KeyStr = k_RawDig ? ("a:" + *k_RawDig) : std::string();
+        if (!InspectCachedCoff(k_KeyStr, archive, k_ObjectSizeLimit, true, sum))
+        {
+            exeOk = false;
+        }
+        else
+        {
+            exeSummaries.push_back(std::move(sum));
+        }
+    }
+    if (exeOk)
+    {
+        std::vector<size_t> candCguIdx;
+        std::vector<size_t> candVendorIdx;
+        std::vector<std::string> vendorDigests(m_Runtime.m_Vendored.m_Archives.size());
+        auto allCandKey = Key(true);
+        for (size_t i = 0; i < k_CguCount; ++i)
+        {
+            if (!IsStdCacheEligible(m_Program, m_Cgus, i))
+            {
+                continue;
+            }
+            candCguIdx.push_back(i);
+            allCandKey.m_StdMembers.push_back(
+                StdBundleMember{m_Artifacts.m_Keys[i], m_Artifacts.m_Digests[i], m_Artifacts.m_Objects[i]});
+        }
+        bool allVendorDigestsOk = true;
+        for (size_t v = 0; v < m_Runtime.m_Vendored.m_Archives.size(); ++v)
+        {
+            candVendorIdx.push_back(v);
+            const auto k_RawDig =
+                m_CacheState.m_StatIndex.RawFingerprintOf(m_Runtime.m_Vendored.m_Archives[v], k_ObjectSizeLimit);
+            if (k_RawDig)
+            {
+                vendorDigests[v] = *k_RawDig;
+                allCandKey.m_VendorMembers.push_back(
+                    DevDepsVendorMember{m_Runtime.m_Vendored.m_Archives[v].filename().string(), *k_RawDig,
+                                        m_Runtime.m_Vendored.m_Archives[v]});
+            }
+            else
+            {
+                allVendorDigestsOk = false;
+            }
+        }
+        if (allVendorDigestsOk)
+        {
+            shared.m_Result = TryDevDepsFastHitWindows(m_CacheState.k_Secret, allCandKey, exeSummaries,
+                                                       m_FileRequest.m_CacheRoot, &m_CacheState.m_StatIndex);
+        }
+        if (shared.m_Result)
+        {
+            for (const size_t k_CguI : candCguIdx)
+            {
+                shared.m_Units[k_CguI] = true;
+            }
+            for (const size_t k_V : candVendorIdx)
+            {
+                shared.m_Archives[k_V] = true;
+            }
+        }
+        else
+        {
+            std::vector<DevDepsCandidate> candidates;
+            candidates.reserve(candCguIdx.size() + candVendorIdx.size() + 1);
+            for (const size_t k_I : candCguIdx)
+            {
+                DevDepsCandidate cand;
+                cand.m_Kind = DevDepsCandidate::Kind::StdCgu;
+                const std::string k_KeyStr = "o:" + ToHex(m_Artifacts.m_Digests[k_I]);
+                cand.m_Eligible =
+                    InspectCachedCoff(k_KeyStr, m_Artifacts.m_Objects[k_I], k_ObjectSizeLimit, false, cand.m_Symbols);
+                candidates.push_back(std::move(cand));
+            }
+            const size_t k_VendorStart = candidates.size();
+            for (const size_t k_V : candVendorIdx)
+            {
+                DevDepsCandidate cand;
+                cand.m_Kind = DevDepsCandidate::Kind::VendorArchive;
+                if (!vendorDigests[k_V].empty())
+                {
+                    cand.m_Eligible = InspectCachedCoff("a:" + vendorDigests[k_V], m_Runtime.m_Vendored.m_Archives[k_V],
+                                                        k_ObjectSizeLimit, true, cand.m_Symbols);
+                }
+                else
+                {
+                    cand.m_Eligible = false;
+                }
+                candidates.push_back(std::move(cand));
+            }
+            {
+                DevDepsCandidate rtCand;
+                rtCand.m_Kind = DevDepsCandidate::Kind::Runtime;
+                rtCand.m_Eligible = InspectCachedCoff("rt:" + m_BuildIdentity.m_RuntimeFp, m_Runtime.m_LinkedRuntime,
+                                                      k_ObjectSizeLimit, false, rtCand.m_Symbols);
+                candidates.push_back(std::move(rtCand));
+            }
+            const auto k_Mask = PartitionDevDepsWindows(exeSummaries, candidates);
+            if (k_Mask.size() == candidates.size())
+            {
+                auto keyIn = Key(true);
+                std::vector<std::string> exportSyms;
+                bool allInDll = allVendorDigestsOk;
+                for (size_t k = 0; k < candidates.size(); ++k)
+                {
+                    if (!k_Mask[k])
+                    {
+                        allInDll = false;
+                        continue;
+                    }
+                    if (k < k_VendorStart)
+                    {
+                        const size_t k_CguI = candCguIdx[k];
+                        keyIn.m_StdMembers.push_back(StdBundleMember{
+                            m_Artifacts.m_Keys[k_CguI], m_Artifacts.m_Digests[k_CguI], m_Artifacts.m_Objects[k_CguI]});
+                    }
+                    else if (k < k_VendorStart + candVendorIdx.size())
+                    {
+                        const size_t k_V = candVendorIdx[k - k_VendorStart];
+                        keyIn.m_VendorMembers.push_back(
+                            DevDepsVendorMember{m_Runtime.m_Vendored.m_Archives[k_V].filename().string(),
+                                                vendorDigests[k_V], m_Runtime.m_Vendored.m_Archives[k_V]});
+                    }
+                    for (const auto& sym : candidates[k].m_Symbols.m_DefinedCode)
+                    {
+                        if (IsExportableDevDepsSymbol(sym))
+                        {
+                            exportSyms.push_back(sym);
+                        }
+                    }
+                }
+                std::sort(exportSyms.begin(), exportSyms.end());
+                exportSyms.erase(std::unique(exportSyms.begin(), exportSyms.end()), exportSyms.end());
+                bool spawnedDllLinker = false;
+                shared.m_Result = PrepareDevDeps(m_CacheState.k_Secret, keyIn, exportSyms, m_Runtime.m_LinkedRuntime,
+                                                 m_Runtime.m_LinkedInt128, m_Runtime.m_SystemLinkArgs,
+                                                 m_FileRequest.m_CacheRoot, m_Staging.m_Path, &m_CacheState.m_StatIndex,
+                                                 /*windows_os=*/true, m_LinkThreads, &spawnedDllLinker);
+                if (spawnedDllLinker)
+                {
+                    ++m_Timings.counters.processes_spawned;
+                }
+                if (shared.m_Result)
+                {
+                    for (size_t k = 0; k < k_VendorStart; ++k)
+                    {
+                        if (k_Mask[k])
+                        {
+                            shared.m_Units[candCguIdx[k]] = true;
+                        }
+                    }
+                    for (size_t j = 0; j < candVendorIdx.size(); ++j)
+                    {
+                        if (k_Mask[k_VendorStart + j])
+                        {
+                            shared.m_Archives[candVendorIdx[j]] = true;
+                        }
+                    }
+                    if (allInDll)
+                    {
+                        WriteDevDepsFastIndexWindows(m_CacheState.k_Secret, allCandKey, candidates,
+                                                     m_FileRequest.m_CacheRoot);
+                    }
+                }
+            }
+        }
+    }
 }
-void SharedDependencyPlan::PrepareElf(SharedDependencies& shared) const {
-  // Linux ELF64: vendored C archives use STV_DEFAULT visibility and link
-  // cleanly
-  // into `libdevdeps-<key32>.so` with `-rpath=$ORIGIN` (both code and data via
-  // PIC/GOT/copy-relocs).
-  auto key_in = Key(false);
-  bool all_digests_ok = true;
-  for (const auto& archive : runtime.vendored.m_Archives) {
-    const auto raw_dig =
-        cache_state.stat_index.RawFingerprintOf(archive, k_ObjectSizeLimit);
-    if (!raw_dig) {
-      all_digests_ok = false;
-      break;
+void SharedDependencyPlan::PrepareElf(SharedDependencies& shared) const
+{
+    // Linux ELF64: vendored C archives use STV_DEFAULT visibility and link
+    // cleanly
+    // into `libdevdeps-<key32>.so` with `-rpath=$ORIGIN` (both code and data via
+    // PIC/GOT/copy-relocs).
+    auto keyIn = Key(false);
+    bool allDigestsOk = true;
+    for (const auto& archive : m_Runtime.m_Vendored.m_Archives)
+    {
+        const auto k_RawDig = m_CacheState.m_StatIndex.RawFingerprintOf(archive, k_ObjectSizeLimit);
+        if (!k_RawDig)
+        {
+            allDigestsOk = false;
+            break;
+        }
+        keyIn.m_VendorMembers.push_back(DevDepsVendorMember{archive.filename().string(), *k_RawDig, archive});
     }
-    key_in.m_VendorMembers.push_back(
-        DevDepsVendorMember{archive.filename().string(), *raw_dig, archive});
-  }
-  if (all_digests_ok) {
-    bool spawned_so_linker = false;
-    shared.result = PrepareDevDeps(
-        cache_state.secret, key_in, {}, {}, runtime.linked_int128,
-        runtime.system_link_args, file_request.cache_root, staging.path,
-        &cache_state.stat_index, /*windows_os=*/false, link_threads,
-        &spawned_so_linker);
-    if (spawned_so_linker) {
-      ++timings.counters.processes_spawned;
+    if (allDigestsOk)
+    {
+        bool spawnedSoLinker = false;
+        shared.m_Result =
+            PrepareDevDeps(m_CacheState.k_Secret, keyIn, {}, {}, m_Runtime.m_LinkedInt128, m_Runtime.m_SystemLinkArgs,
+                           m_FileRequest.m_CacheRoot, m_Staging.m_Path, &m_CacheState.m_StatIndex, /*windows_os=*/false,
+                           m_LinkThreads, &spawnedSoLinker);
+        if (spawnedSoLinker)
+        {
+            ++m_Timings.counters.processes_spawned;
+        }
+        if (shared.m_Result)
+        {
+            std::fill(shared.m_Archives.begin(), shared.m_Archives.end(), true);
+        }
     }
-    if (shared.result) {
-      std::fill(shared.archives.begin(), shared.archives.end(), true);
-    }
-  }
 }
 // Phase 8B: `--dev-shared-deps` (`AGNI_DEV_SHARED_DEPS=1`) pre-linked dynamic
 // dev dependencies. On Windows, runs a sound COFF code-vs-data partitioning
@@ -245,20 +285,23 @@ void SharedDependencyPlan::PrepareElf(SharedDependencies& shared) const {
 // On Linux, caches vendored C archives into `libdevdeps-<key32>.so` with
 // `-rpath=$ORIGIN`.
 
-SharedDependencies SharedDependencyPlan::Prepare(
-    bool windows_os, bool use_persistent_link_cache) const {
-  SharedDependencies shared;
-  shared.units.resize(cgus.m_Cgus.size(), false);
-  shared.archives.resize(runtime.vendored.m_Archives.size(), false);
-  if (file_plan.dev_shared_deps_active && use_persistent_link_cache &&
-      !(windows_os && file_request.link_cpp)) {
-    StageScope dev_deps_stage("dev_deps");
-    if (windows_os) {
-      PrepareWindows(shared);
-    } else if (!runtime.vendored.m_Archives.empty()) {
-      PrepareElf(shared);
+auto SharedDependencyPlan::Prepare(bool windowsOs, bool usePersistentLinkCache) const -> SharedDependencies
+{
+    SharedDependencies shared;
+    shared.m_Units.resize(m_Cgus.m_Cgus.size(), false);
+    shared.m_Archives.resize(m_Runtime.m_Vendored.m_Archives.size(), false);
+    if (m_FilePlan.m_DevSharedDepsActive && usePersistentLinkCache && !(windowsOs && m_FileRequest.m_LinkCpp))
+    {
+        const StageScope k_DevDepsStage("dev_deps");
+        if (windowsOs)
+        {
+            PrepareWindows(shared);
+        }
+        else if (!m_Runtime.m_Vendored.m_Archives.empty())
+        {
+            PrepareElf(shared);
+        }
     }
-  }
-  return shared;
+    return shared;
 }
-}  // namespace Agni
+} // namespace Agni

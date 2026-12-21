@@ -269,7 +269,7 @@ struct LinksCorpus {
 // parse_doc_comment still copied a huge `///` line whole (old: body ~1 MB). Now at most twice
 // the editor budget is parsed, cut on a UTF-8 boundary, and the Markdown ends in "...".
 void huge_doc_line_is_bounded() {
-    const size_t budget = Agni::lsp::kMaxCompletionDocBytes;
+    const size_t budget = Agni::Lsp::k_MaxCompletionDocBytes;
     for (const std::string& unit : {std::string("x"), std::string("\xc3\xa9")}) {
         std::string text = "module m;\n/// x";
         for (size_t i = 0; i < 500000; ++i) {
@@ -277,7 +277,7 @@ void huge_doc_line_is_bounded() {
         }
         text += "\nfn f(): i32 { return 0; }\n";
         const auto at = text.find("fn f");
-        Agni::lsp::Docs docs;
+        Agni::Lsp::Docs docs;
         const auto& markdown = docs(text, {at, at + 4});
         require(markdown.size() <= budget + 3 && markdown.ends_with("..."),
                 "huge doc line markdown size " + std::to_string(markdown.size()));
@@ -292,7 +292,7 @@ void huge_doc_line_is_bounded() {
         std::string tagged = "/// " + std::string(500000, 'y') +
                              "\n/// @param x the value\nfn f(x: i32): i32 { return x; }\n";
         const auto at = tagged.find("fn f");
-        Agni::lsp::Docs docs;
+        Agni::Lsp::Docs docs;
         const auto& comment = docs.Comment(tagged, {at, at + 4});
         require(comment.m_Body.size() <= budget + 1, "huge first line body size");
         require(comment.m_Tags.size() == 1 && comment.m_Tags[0].m_Name == "param" &&
@@ -302,7 +302,7 @@ void huge_doc_line_is_bounded() {
     // A small block is untouched.
     const std::string text = "/// Short.\nfn f(): i32 { return 0; }\n";
     const auto at = text.find("fn f");
-    Agni::lsp::Docs docs;
+    Agni::Lsp::Docs docs;
     require(docs(text, {at, at + 4}) == "Short.", "small doc block: " + docs(text, {at, at + 4}));
 }
 

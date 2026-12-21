@@ -4,7 +4,8 @@
 
 #include "noop.hpp"
 
-namespace Agni {
+namespace Agni
+{
 struct FileRequest;
 struct FilePlan;
 struct Source;
@@ -12,23 +13,22 @@ struct Source;
 // Build inputs known before source loading. The request borrows its graph
 // from the enclosing FilePlan. Discovered native dependencies extend the
 // link identity only after the frontend has resolved the program.
-struct BuildIdentity {
-  BuildIdentity(const FileRequest& options, const FilePlan& plan,
-                Source& source, std::string build_id);
+struct BuildIdentity
+{
+    BuildIdentity(const FileRequest& options, const FilePlan& plan, Source& source, std::string buildId);
 
-  NoopRequest request;
-  std::string compiler_identity;
-  std::string llvm_identity;
-  std::string runtime_fp;
-  std::string int128_fp;
-  std::string link_identity;
-  bool llvm_missing = false;
-  bool linker_missing = false;
-  bool ok = true;
+    NoopRequest m_Request;
+    std::string m_CompilerIdentity;
+    std::string m_LlvmIdentity;
+    std::string m_RuntimeFp;
+    std::string m_Int128Fp;
+    std::string m_LinkIdentity;
+    bool m_LlvmMissing = false;
+    bool m_LinkerMissing = false;
+    bool m_Ok = true;
 
- private:
-  bool ResolveLinkInputs(const FileRequest& options, const FilePlan& plan,
-                         Source& source);
+private:
+    auto ResolveLinkInputs(const FileRequest& options, const FilePlan& plan, Source& source) -> bool;
 };
 
-}  // namespace Agni
+} // namespace Agni

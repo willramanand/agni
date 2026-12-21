@@ -5,7 +5,8 @@
 
 #include "model/SummaryStale.hpp"
 
-namespace Agni {
+namespace Agni
+{
 struct BodySummaries;
 struct BuildIdentity;
 struct CacheState;
@@ -23,21 +24,21 @@ struct WarmRecheck;
 // Borrowed for a single build. Validation fills the ordered artifact slots,
 // records missing objects and checks all required link products. A stale
 // summary must restart the attempt before any emission or publication.
-struct ArtifactValidation {
-  const FileRequest& file_request;
-  const FilePlan& file_plan;
-  const BuildIdentity& build_identity;
-  const Program& program;
-  const Partition& cgus;
-  const std::filesystem::path& cache;
-  SnapshotPlan& snapshots;
-  CacheState& cache_state;
-  CguArtifacts& artifacts;
-  Timings& timings;
+struct ArtifactValidation
+{
+    const FileRequest& m_FileRequest;
+    const FilePlan& m_FilePlan;
+    const BuildIdentity& m_BuildIdentity;
+    const Program& m_Program;
+    const Partition& m_Cgus;
+    const std::filesystem::path& m_Cache;
+    SnapshotPlan& m_Snapshots;
+    CacheState& m_CacheState;
+    CguArtifacts& m_Artifacts;
+    Timings& m_Timings;
 
-  [[nodiscard]] std::expected<bool, SummaryStale> Run(
-      const CHeader& library_header, UnitInputs& unit_input,
-      bool require_notices, const BodySummaries* summaries,
-      const WarmRecheck& warm) const;
+    [[nodiscard]]
+    auto Run(const CHeader& libraryHeader, UnitInputs& unitInput, bool requireNotices, const BodySummaries* summaries,
+             const WarmRecheck& warm) const -> std::expected<bool, SummaryStale>;
 };
-}  // namespace Agni
+} // namespace Agni

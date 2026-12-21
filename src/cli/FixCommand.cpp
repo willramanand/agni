@@ -33,1033 +33,1152 @@
 #include "source/SourceLimits.hpp"
 #include "target.hpp"
 
-namespace Agni::cli {
-namespace fs = std::filesystem;
+namespace Agni::Cli
+{
+namespace Fs = std::filesystem;
 
-namespace {
-struct FixEdit {
-  std::size_t start = 0;
-  std::size_t end = 0;
-  std::size_t line = 0;
-  std::size_t column = 0;
-  std::string replacement;
-  std::string original_sha256;
-  std::string code;
-  std::string message;
-  std::string rule;
-  std::string migration_id;
-  std::size_t fix_id = 0;
-  std::size_t edit_index = 0;
+namespace
+{
+struct FixEdit
+{
+    std::size_t m_Start = 0;
+    std::size_t m_End = 0;
+    std::size_t m_Line = 0;
+    std::size_t m_Column = 0;
+    std::string m_Replacement;
+    std::string m_OriginalSha256;
+    std::string m_Code;
+    std::string m_Message;
+    std::string m_Rule;
+    std::string m_MigrationId;
+    std::size_t m_FixId = 0;
+    std::size_t m_EditIndex = 0;
 };
-std::vector<fs::path> DependencyRoots(const Project::Graph& graph,
-                                      const fs::path& norm_root) {
-  std::vector<fs::path> roots;
-  for (const auto& [id, pkg] : graph.m_Packages) {
-    if (id == graph.m_Entry || pkg.m_Root.empty()) {
-      continue;
+auto DependencyRoots(const Project::Graph& graph, const Fs::path& normRoot) -> std::vector<Fs::path>
+{
+    std::vector<Fs::path> roots;
+    for (const auto& [k_Id, k_Pkg] : graph.m_Packages)
+    {
+        if (k_Id == graph.m_Entry || k_Pkg.m_Root.empty())
+        {
+            continue;
+        }
+        std::error_code ec;
+        const auto k_Canon = Fs::weakly_canonical(k_Pkg.m_Root, ec);
+        if (ec || k_Canon == normRoot)
+        {
+            continue;
+        }
+        const auto k_Rel = k_Canon.lexically_relative(normRoot);
+        if (!k_Rel.empty() && *k_Rel.begin() != "..")
+        {
+            roots.push_back(k_Canon);
+        }
     }
+    return roots;
+}
+auto ResolveFixTargetPath(const Fs::path& root, const Fs::path& normRootRaw, const Fs::path& normRoot,
+                          const std::vector<Fs::path>& excludedRoots, const std::string& rawFile)
+    -> std::expected<std::optional<std::pair<Fs::path, std::string>>, Project::Error>
+{
+    const Fs::path k_InputPath(rawFile);
     std::error_code ec;
-    const auto canon = fs::weakly_canonical(pkg.m_Root, ec);
-    if (ec || canon == norm_root) {
-      continue;
+    const auto k_AbsInput = Fs::absolute(k_InputPath, ec);
+    if (ec)
+    {
+        return std::unexpected(Project::Error("PKG0002", "cannot resolve fix target path"));
     }
-    const auto rel = canon.lexically_relative(norm_root);
-    if (!rel.empty() && *rel.begin() != "..") {
-      roots.push_back(canon);
+    const Fs::path k_RawAbs = k_AbsInput.lexically_normal();
+    const Fs::path k_RawRelRaw = k_RawAbs.lexically_relative(normRootRaw);
+    const Fs::path k_RawRelCanon = k_RawAbs.lexically_relative(normRoot);
+    if (!k_RawRelRaw.empty() && *k_RawRelRaw.begin() != "..")
+    {
+        if (const auto k_Ok = Agni::TryRequireNoLinks(root, k_RawRelRaw, "fix target source"); !k_Ok)
+        {
+            return std::unexpected(Project::Error("PKG0002", k_Ok.error()));
+        }
     }
-  }
-  return roots;
+    else if (!k_RawRelCanon.empty() && *k_RawRelCanon.begin() != "..")
+    {
+        if (const auto k_Ok = Agni::TryRequireNoLinks(root, k_RawRelCanon, "fix target source"); !k_Ok)
+        {
+            return std::unexpected(Project::Error("PKG0002", k_Ok.error()));
+        }
+    }
+    const auto k_AbsFile = Fs::weakly_canonical(k_InputPath, ec);
+    if (ec)
+    {
+        return std::optional<std::pair<Fs::path, std::string>>(std::nullopt);
+    }
+    const auto k_Rel = k_AbsFile.lexically_relative(normRoot);
+    if (k_Rel.empty() || *k_Rel.begin() == "..")
+    {
+        return std::optional<std::pair<Fs::path, std::string>>(std::nullopt);
+    }
+    for (const auto& depRoot : excludedRoots)
+    {
+        const auto k_DepRel = k_AbsFile.lexically_relative(depRoot);
+        if (!k_DepRel.empty() && *k_DepRel.begin() != "..")
+        {
+            return std::optional<std::pair<Fs::path, std::string>>(std::nullopt);
+        }
+    }
+    if (const auto k_Ok = Agni::TryRequireNoLinks(root, k_Rel, "fix target source"); !k_Ok)
+    {
+        return std::unexpected(Project::Error("PKG0002", k_Ok.error()));
+    }
+    return std::optional<std::pair<Fs::path, std::string>>(
+        std::pair<Fs::path, std::string>{k_AbsFile, k_Rel.generic_string()});
 }
-std::expected<std::optional<std::pair<fs::path, std::string>>, Project::Error>
-ResolveFixTargetPath(const fs::path& root, const fs::path& norm_root_raw,
-                     const fs::path& norm_root,
-                     const std::vector<fs::path>& excluded_roots,
-                     const std::string& raw_file) {
-  const fs::path input_path(raw_file);
-  std::error_code ec;
-  const auto abs_input = fs::absolute(input_path, ec);
-  if (ec) {
-    return std::unexpected(
-        Project::Error("PKG0002", "cannot resolve fix target path"));
-  }
-  const fs::path raw_abs = abs_input.lexically_normal();
-  const fs::path raw_rel_raw = raw_abs.lexically_relative(norm_root_raw);
-  const fs::path raw_rel_canon = raw_abs.lexically_relative(norm_root);
-  if (!raw_rel_raw.empty() && *raw_rel_raw.begin() != "..") {
-    if (const auto ok =
-            Agni::TryRequireNoLinks(root, raw_rel_raw, "fix target source");
-        !ok) {
-      return std::unexpected(Project::Error("PKG0002", ok.error()));
+void ApplyEmptyLineExpansion(const std::string& text, std::vector<FixEdit>& kept)
+{
+    for (std::size_t i = 0; i < kept.size(); ++i)
+    {
+        if (!kept[i].m_Replacement.empty())
+        {
+            continue;
+        }
+        std::size_t lineStart = kept[i].m_Start;
+        while (lineStart > 0 && text[lineStart - 1] != '\n')
+        {
+            --lineStart;
+        }
+        bool blankBefore = true;
+        for (std::size_t k = lineStart; k < kept[i].m_Start; ++k)
+        {
+            if (text[k] != ' ' && text[k] != '\t')
+            {
+                blankBefore = false;
+                break;
+            }
+        }
+        std::size_t lineEndPos = kept[i].m_End;
+        while (lineEndPos < text.size() &&
+               (text[lineEndPos] == ' ' || text[lineEndPos] == '\t' || text[lineEndPos] == '\r'))
+        {
+            ++lineEndPos;
+        }
+        const bool k_OwnLineAfter = lineEndPos == text.size() || text[lineEndPos] == '\n';
+        if (blankBefore && k_OwnLineAfter)
+        {
+            const std::size_t k_NewEnd = lineEndPos == text.size() ? lineEndPos : lineEndPos + 1;
+            const bool k_OkPrev = i == 0 || lineStart >= kept[i - 1].m_End;
+            const bool k_OkNext = i + 1 == kept.size() || k_NewEnd <= kept[i + 1].m_Start;
+            if (k_OkPrev && k_OkNext)
+            {
+                kept[i].m_Start = lineStart;
+                kept[i].m_End = k_NewEnd;
+            }
+        }
     }
-  } else if (!raw_rel_canon.empty() && *raw_rel_canon.begin() != "..") {
-    if (const auto ok =
-            Agni::TryRequireNoLinks(root, raw_rel_canon, "fix target source");
-        !ok) {
-      return std::unexpected(Project::Error("PKG0002", ok.error()));
-    }
-  }
-  const auto abs_file = fs::weakly_canonical(input_path, ec);
-  if (ec) {
-    return std::optional<std::pair<fs::path, std::string>>(std::nullopt);
-  }
-  const auto rel = abs_file.lexically_relative(norm_root);
-  if (rel.empty() || *rel.begin() == "..") {
-    return std::optional<std::pair<fs::path, std::string>>(std::nullopt);
-  }
-  for (const auto& dep_root : excluded_roots) {
-    const auto dep_rel = abs_file.lexically_relative(dep_root);
-    if (!dep_rel.empty() && *dep_rel.begin() != "..") {
-      return std::optional<std::pair<fs::path, std::string>>(std::nullopt);
-    }
-  }
-  if (const auto ok = Agni::TryRequireNoLinks(root, rel, "fix target source");
-      !ok) {
-    return std::unexpected(Project::Error("PKG0002", ok.error()));
-  }
-  return std::optional<std::pair<fs::path, std::string>>(
-      std::pair<fs::path, std::string>{abs_file, rel.generic_string()});
 }
-void ApplyEmptyLineExpansion(const std::string& text,
-                             std::vector<FixEdit>& kept) {
-  for (std::size_t i = 0; i < kept.size(); ++i) {
-    if (!kept[i].replacement.empty()) {
-      continue;
+auto ApplyEditsInMemory(std::string updated, const std::vector<FixEdit>& kept) -> std::string
+{
+    for (std::size_t i = kept.size(); i > 0; --i)
+    {
+        const auto& e = kept[i - 1];
+        updated.replace(e.m_Start, e.m_End - e.m_Start, e.m_Replacement);
     }
-    std::size_t line_start = kept[i].start;
-    while (line_start > 0 && text[line_start - 1] != '\n') {
-      --line_start;
-    }
-    bool blank_before = true;
-    for (std::size_t k = line_start; k < kept[i].start; ++k) {
-      if (text[k] != ' ' && text[k] != '\t') {
-        blank_before = false;
-        break;
-      }
-    }
-    std::size_t line_end_pos = kept[i].end;
-    while (line_end_pos < text.size() &&
-           (text[line_end_pos] == ' ' || text[line_end_pos] == '\t' ||
-            text[line_end_pos] == '\r')) {
-      ++line_end_pos;
-    }
-    const bool own_line_after =
-        line_end_pos == text.size() || text[line_end_pos] == '\n';
-    if (blank_before && own_line_after) {
-      const std::size_t new_end =
-          line_end_pos == text.size() ? line_end_pos : line_end_pos + 1;
-      const bool ok_prev = i == 0 || line_start >= kept[i - 1].end;
-      const bool ok_next = i + 1 == kept.size() || new_end <= kept[i + 1].start;
-      if (ok_prev && ok_next) {
-        kept[i].start = line_start;
-        kept[i].end = new_end;
-      }
-    }
-  }
+    return updated;
 }
-std::string ApplyEditsInMemory(std::string updated,
-                               const std::vector<FixEdit>& kept) {
-  for (std::size_t i = kept.size(); i > 0; --i) {
-    const auto& e = kept[i - 1];
-    updated.replace(e.start, e.end - e.start, e.replacement);
-  }
-  return updated;
-}
-std::vector<std::pair<std::string_view, bool>> SplitDiffLines(
-    std::string_view text) {
-  std::vector<std::pair<std::string_view, bool>> lines;
-  std::size_t pos = 0;
-  while (pos < text.size()) {
-    const std::size_t nl = text.find('\n', pos);
-    if (nl == std::string_view::npos) {
-      lines.emplace_back(text.substr(pos), false);
-      break;
+auto SplitDiffLines(std::string_view text) -> std::vector<std::pair<std::string_view, bool>>
+{
+    std::vector<std::pair<std::string_view, bool>> lines;
+    std::size_t pos = 0;
+    while (pos < text.size())
+    {
+        const std::size_t k_Nl = text.find('\n', pos);
+        if (k_Nl == std::string_view::npos)
+        {
+            lines.emplace_back(text.substr(pos), false);
+            break;
+        }
+        std::string_view line = text.substr(pos, k_Nl - pos);
+        if (!line.empty() && line.back() == '\r')
+        {
+            line.remove_suffix(1);
+        }
+        lines.emplace_back(line, true);
+        pos = k_Nl + 1;
     }
-    std::string_view line = text.substr(pos, nl - pos);
-    if (!line.empty() && line.back() == '\r') {
-      line.remove_suffix(1);
-    }
-    lines.emplace_back(line, true);
-    pos = nl + 1;
-  }
-  return lines;
+    return lines;
 }
-std::string BuildUnifiedDiff(std::string_view rel_path, std::string_view before,
-                             std::string_view after) {
-  if (before == after) {
+auto BuildUnifiedDiff(std::string_view relPath, std::string_view before, std::string_view after) -> std::string
+{
+    if (before == after)
+    {
+        return {};
+    }
+    const auto k_OldLines = SplitDiffLines(before);
+    const auto k_NewLines = SplitDiffLines(after);
+    const std::size_t k_OldN = k_OldLines.size();
+    const std::size_t k_NewN = k_NewLines.size();
+    std::size_t prefix = 0;
+    while (prefix < k_OldN && prefix < k_NewN && k_OldLines[prefix] == k_NewLines[prefix])
+    {
+        ++prefix;
+    }
+    std::size_t suffix = 0;
+    while (prefix + suffix < k_OldN && prefix + suffix < k_NewN &&
+           k_OldLines[k_OldN - 1 - suffix] == k_NewLines[k_NewN - 1 - suffix])
+    {
+        ++suffix;
+    }
+    struct DiffOp
+    {
+        char m_Kind; // ' ', '-', '+'
+        std::size_t m_OldIdx;
+        std::size_t m_NewIdx;
+    };
+    std::vector<DiffOp> ops;
+    ops.reserve(k_OldN + k_NewN);
+    for (std::size_t i = 0; i < prefix; ++i)
+    {
+        ops.push_back({' ', i, i});
+    }
+    const std::size_t k_M = k_OldN - prefix - suffix;
+    const std::size_t k_N = k_NewN - prefix - suffix;
+    if (k_M > 0 || k_N > 0)
+    {
+        if ((k_M + 1) * (k_N + 1) <= 250000)
+        {
+            const std::size_t k_Stride = k_N + 1;
+            std::vector<std::uint32_t> dp((k_M + 1) * k_Stride, 0);
+            for (std::size_t i = k_M; i > 0; --i)
+            {
+                for (std::size_t j = k_N; j > 0; --j)
+                {
+                    if (k_OldLines[prefix + i - 1] == k_NewLines[prefix + j - 1])
+                    {
+                        dp[(i - 1) * k_Stride + (j - 1)] = dp[i * k_Stride + j] + 1;
+                    }
+                    else
+                    {
+                        dp[(i - 1) * k_Stride + (j - 1)] =
+                            std::max(dp[i * k_Stride + (j - 1)], dp[(i - 1) * k_Stride + j]);
+                    }
+                }
+            }
+            std::size_t i = 0, j = 0;
+            while (i < k_M && j < k_N)
+            {
+                if (k_OldLines[prefix + i] == k_NewLines[prefix + j])
+                {
+                    ops.push_back({' ', prefix + i, prefix + j});
+                    ++i;
+                    ++j;
+                }
+                else if (dp[(i + 1) * k_Stride + j] >= dp[i * k_Stride + (j + 1)])
+                {
+                    ops.push_back({'-', prefix + i, prefix + j});
+                    ++i;
+                }
+                else
+                {
+                    ops.push_back({'+', prefix + i, prefix + j});
+                    ++j;
+                }
+            }
+            while (i < k_M)
+            {
+                ops.push_back({'-', prefix + i, prefix + j});
+                ++i;
+            }
+            while (j < k_N)
+            {
+                ops.push_back({'+', prefix + i, prefix + j});
+                ++j;
+            }
+        }
+        else
+        {
+            for (std::size_t i = 0; i < k_M; ++i)
+            {
+                ops.push_back({'-', prefix + i, prefix});
+            }
+            for (std::size_t j = 0; j < k_N; ++j)
+            {
+                ops.push_back({'+', prefix + k_M, prefix + j});
+            }
+        }
+    }
+    for (std::size_t k = 0; k < suffix; ++k)
+    {
+        ops.push_back({' ', k_OldN - suffix + k, k_NewN - suffix + k});
+    }
+    std::ostringstream out;
+    out << "--- a/" << relPath << "\n+++ b/" << relPath << '\n';
+    constexpr std::size_t k_Context = 3;
+    std::size_t idx = 0;
+    while (idx < ops.size())
+    {
+        while (idx < ops.size() && ops[idx].m_Kind == ' ')
+        {
+            ++idx;
+        }
+        if (idx == ops.size())
+        {
+            break;
+        }
+        const std::size_t k_HunkStart = idx > k_Context ? idx - k_Context : 0;
+        std::size_t hunkEnd = idx;
+        std::size_t tailCtx = 0;
+        while (idx < ops.size())
+        {
+            if (ops[idx].m_Kind != ' ')
+            {
+                hunkEnd = idx + 1;
+                tailCtx = 0;
+            }
+            else
+            {
+                ++tailCtx;
+                if (tailCtx > k_Context * 2)
+                {
+                    break;
+                }
+                if (tailCtx <= k_Context)
+                {
+                    hunkEnd = idx + 1;
+                }
+            }
+            ++idx;
+        }
+        std::size_t oldCount = 0, newCount = 0;
+        for (std::size_t k = k_HunkStart; k < hunkEnd; ++k)
+        {
+            if (ops[k].m_Kind != '+')
+            {
+                ++oldCount;
+            }
+            if (ops[k].m_Kind != '-')
+            {
+                ++newCount;
+            }
+        }
+        const std::size_t k_OldStart = oldCount == 0 ? ops[k_HunkStart].m_OldIdx : ops[k_HunkStart].m_OldIdx + 1;
+        const std::size_t k_NewStart = newCount == 0 ? ops[k_HunkStart].m_NewIdx : ops[k_HunkStart].m_NewIdx + 1;
+        out << "@@ -" << k_OldStart << ',' << oldCount << " +" << k_NewStart << ',' << newCount << " @@\n";
+        for (std::size_t k = k_HunkStart; k < hunkEnd; ++k)
+        {
+            const auto& op = ops[k];
+            const auto k_Line = op.m_Kind == '+' ? k_NewLines[op.m_NewIdx] : k_OldLines[op.m_OldIdx];
+            out << op.m_Kind << k_Line.first << '\n';
+            if (!k_Line.second)
+            {
+                out << "\\ No newline at end of file\n";
+            }
+        }
+    }
+    return out.str();
+}
+auto EditLabel(const FixEdit& e) -> std::string
+{
+    std::string tag = !e.m_Rule.empty() ? e.m_Rule : e.m_Code;
+    if (tag.empty())
+    {
+        tag = "fix";
+    }
+    return tag + "@" + std::to_string(e.m_Start) + ".." + std::to_string(e.m_End);
+}
+auto RejectOverlappingFixes(const std::vector<FixEdit>& edits, const std::string& relStr)
+    -> std::expected<void, Project::Error>
+{
+    for (std::size_t i = 1; i < edits.size(); ++i)
+    {
+        const auto& prev = edits[i - 1];
+        const auto& curr = edits[i];
+        const bool k_Overlaps = curr.m_Start < prev.m_End;
+        const bool k_SameInsert =
+            prev.m_Start == prev.m_End && curr.m_Start == curr.m_End && prev.m_Start == curr.m_Start;
+        if (k_Overlaps || k_SameInsert)
+        {
+            return std::unexpected(Project::Error("PKG0011", "overlapping edits in " + relStr + ": " + EditLabel(prev) +
+                                                                 " conflicts with " + EditLabel(curr)));
+        }
+    }
     return {};
-  }
-  const auto old_lines = SplitDiffLines(before);
-  const auto new_lines = SplitDiffLines(after);
-  const std::size_t old_n = old_lines.size();
-  const std::size_t new_n = new_lines.size();
-  std::size_t prefix = 0;
-  while (prefix < old_n && prefix < new_n &&
-         old_lines[prefix] == new_lines[prefix]) {
-    ++prefix;
-  }
-  std::size_t suffix = 0;
-  while (prefix + suffix < old_n && prefix + suffix < new_n &&
-         old_lines[old_n - 1 - suffix] == new_lines[new_n - 1 - suffix]) {
-    ++suffix;
-  }
-  struct DiffOp {
-    char kind;  // ' ', '-', '+'
-    std::size_t old_idx;
-    std::size_t new_idx;
-  };
-  std::vector<DiffOp> ops;
-  ops.reserve(old_n + new_n);
-  for (std::size_t i = 0; i < prefix; ++i) {
-    ops.push_back({' ', i, i});
-  }
-  const std::size_t m = old_n - prefix - suffix;
-  const std::size_t n = new_n - prefix - suffix;
-  if (m > 0 || n > 0) {
-    if ((m + 1) * (n + 1) <= 250000) {
-      const std::size_t stride = n + 1;
-      std::vector<std::uint32_t> dp((m + 1) * stride, 0);
-      for (std::size_t i = m; i > 0; --i) {
-        for (std::size_t j = n; j > 0; --j) {
-          if (old_lines[prefix + i - 1] == new_lines[prefix + j - 1]) {
-            dp[(i - 1) * stride + (j - 1)] = dp[i * stride + j] + 1;
-          } else {
-            dp[(i - 1) * stride + (j - 1)] =
-                std::max(dp[i * stride + (j - 1)], dp[(i - 1) * stride + j]);
-          }
-        }
-      }
-      std::size_t i = 0, j = 0;
-      while (i < m && j < n) {
-        if (old_lines[prefix + i] == new_lines[prefix + j]) {
-          ops.push_back({' ', prefix + i, prefix + j});
-          ++i;
-          ++j;
-        } else if (dp[(i + 1) * stride + j] >= dp[i * stride + (j + 1)]) {
-          ops.push_back({'-', prefix + i, prefix + j});
-          ++i;
-        } else {
-          ops.push_back({'+', prefix + i, prefix + j});
-          ++j;
-        }
-      }
-      while (i < m) {
-        ops.push_back({'-', prefix + i, prefix + j});
-        ++i;
-      }
-      while (j < n) {
-        ops.push_back({'+', prefix + i, prefix + j});
-        ++j;
-      }
-    } else {
-      for (std::size_t i = 0; i < m; ++i) {
-        ops.push_back({'-', prefix + i, prefix});
-      }
-      for (std::size_t j = 0; j < n; ++j) {
-        ops.push_back({'+', prefix + m, prefix + j});
-      }
-    }
-  }
-  for (std::size_t k = 0; k < suffix; ++k) {
-    ops.push_back({' ', old_n - suffix + k, new_n - suffix + k});
-  }
-  std::ostringstream out;
-  out << "--- a/" << rel_path << "\n+++ b/" << rel_path << '\n';
-  constexpr std::size_t kContext = 3;
-  std::size_t idx = 0;
-  while (idx < ops.size()) {
-    while (idx < ops.size() && ops[idx].kind == ' ') {
-      ++idx;
-    }
-    if (idx == ops.size()) {
-      break;
-    }
-    const std::size_t hunk_start = idx > kContext ? idx - kContext : 0;
-    std::size_t hunk_end = idx;
-    std::size_t tail_ctx = 0;
-    while (idx < ops.size()) {
-      if (ops[idx].kind != ' ') {
-        hunk_end = idx + 1;
-        tail_ctx = 0;
-      } else {
-        ++tail_ctx;
-        if (tail_ctx > kContext * 2) {
-          break;
-        }
-        if (tail_ctx <= kContext) {
-          hunk_end = idx + 1;
-        }
-      }
-      ++idx;
-    }
-    std::size_t old_count = 0, new_count = 0;
-    for (std::size_t k = hunk_start; k < hunk_end; ++k) {
-      if (ops[k].kind != '+') {
-        ++old_count;
-      }
-      if (ops[k].kind != '-') {
-        ++new_count;
-      }
-    }
-    const std::size_t old_start =
-        old_count == 0 ? ops[hunk_start].old_idx : ops[hunk_start].old_idx + 1;
-    const std::size_t new_start =
-        new_count == 0 ? ops[hunk_start].new_idx : ops[hunk_start].new_idx + 1;
-    out << "@@ -" << old_start << ',' << old_count << " +" << new_start << ','
-        << new_count << " @@\n";
-    for (std::size_t k = hunk_start; k < hunk_end; ++k) {
-      const auto& op = ops[k];
-      const auto line =
-          op.kind == '+' ? new_lines[op.new_idx] : old_lines[op.old_idx];
-      out << op.kind << line.first << '\n';
-      if (!line.second) {
-        out << "\\ No newline at end of file\n";
-      }
-    }
-  }
-  return out.str();
-}
-std::string EditLabel(const FixEdit& e) {
-  std::string tag = !e.rule.empty() ? e.rule : e.code;
-  if (tag.empty()) {
-    tag = "fix";
-  }
-  return tag + "@" + std::to_string(e.start) + ".." + std::to_string(e.end);
-}
-std::expected<void, Project::Error> RejectOverlappingFixes(
-    const std::vector<FixEdit>& edits, const std::string& rel_str) {
-  for (std::size_t i = 1; i < edits.size(); ++i) {
-    const auto& prev = edits[i - 1];
-    const auto& curr = edits[i];
-    const bool overlaps = curr.start < prev.end;
-    const bool same_insert = prev.start == prev.end && curr.start == curr.end &&
-                             prev.start == curr.start;
-    if (overlaps || same_insert) {
-      return std::unexpected(
-          Project::Error("PKG0011", "overlapping edits in " + rel_str + ": " +
-                                        EditLabel(prev) + " conflicts with " +
-                                        EditLabel(curr)));
-    }
-  }
-  return {};
 }
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map move allocates on MSVC
-struct ParsedMigrationDiagnostics {
-  std::map<fs::path, std::vector<FixEdit>> by_file;
-  std::map<fs::path, std::string> rel_names;
-  std::vector<DeferredMigrationItem> deferred;
-  std::size_t machine_fix_groups = 0;
+struct ParsedMigrationDiagnostics
+{
+    std::map<Fs::path, std::vector<FixEdit>> m_ByFile;
+    std::map<Fs::path, std::string> m_RelNames;
+    std::vector<DeferredMigrationItem> m_Deferred;
+    std::size_t m_MachineFixGroups = 0;
 };
-std::expected<ParsedMigrationDiagnostics, Project::Error>
-CollectMigrationDiagnostics(const Agni::Protocol::Json& diagnostics,
-                            const fs::path& root, const fs::path& norm_root,
-                            const fs::path& norm_root_raw,
-                            const std::vector<fs::path>& excluded_roots,
-                            std::string_view migrate_target) {
-  ParsedMigrationDiagnostics out;
-  std::size_t next_fix_id = 1;
-  std::set<std::tuple<std::string, std::size_t, std::size_t, std::string,
-                      std::string>>
-      seen_deferred;
-  for (const auto& diag : diagnostics.Items()) {
-    const auto code =
-        diag.StringAt("code") ? *diag.StringAt("code") : std::string();
-    const auto severity =
-        diag.StringAt("severity") ? *diag.StringAt("severity") : std::string();
-    const auto msg =
-        diag.StringAt("message") ? *diag.StringAt("message") : std::string();
-    const auto rule =
-        diag.StringAt("rule") ? *diag.StringAt("rule") : std::string();
-    const auto* explicit_mig = diag.StringAt("migration_id");
-    const auto* guide =
-        (explicit_mig && !explicit_mig->empty())
-            ? Agni::DiagnosticRules::find_migration_guide(*explicit_mig)
-            : Agni::DiagnosticRules::migration_guide_for(rule, code);
-    const std::string diag_mig_id = (explicit_mig && !explicit_mig->empty())
-                                        ? *explicit_mig
-                                        : (guide ? guide->id() : std::string());
-    if (migrate_target != "all" && diag_mig_id != migrate_target) {
-      continue;
-    }
-    const auto* primary_span = diag.Get("primary_span");
-    const auto primary_file_raw =
-        (primary_span && primary_span->StringAt("file"))
-            ? *primary_span->StringAt("file")
-            : std::string();
-    const std::size_t primary_line = static_cast<std::size_t>(
-        primary_span ? primary_span->IntegerAt("start_line").value_or(0) : 0);
-    const std::size_t primary_col = static_cast<std::size_t>(
-        primary_span ? primary_span->IntegerAt("start_column").value_or(0) : 0);
-
-    const auto* fixes = diag.Get("fixes");
-    bool has_any_fix = false;
-    bool has_review = false;
-    if (fixes && fixes->IsArray()) {
-      for (const auto& fix : fixes->Items()) {
-        has_any_fix = true;
-        const auto* applicability = fix.StringAt("applicability");
-        if (applicability && *applicability == "requires_review") {
-          has_review = true;
-          continue;
-        }
-        if (!applicability || *applicability != "machine_applicable") {
-          return std::unexpected(
-              Project::Error("PKG0011",
-                             "malformed diagnostic fix missing or "
-                             "unsupported applicability for " +
-                                 code));
-        }
-        const auto* edit_list = fix.Get("edits");
-        if (!edit_list || !edit_list->IsArray() || edit_list->Items().empty()) {
-          return std::unexpected(Project::Error(
-              "PKG0011",
-              "malformed machine_applicable fix without edits for " + code));
-        }
-        const std::size_t fix_id = next_fix_id++;
-        std::size_t edit_idx = 0;
-        struct PendingResolvedEdit {
-          fs::path path;
-          std::string rel;
-          FixEdit edit;
-        };
-        std::vector<PendingResolvedEdit> pending_group;
-        bool touched_workspace = false;
-        bool skipped_external = false;
-        for (const auto& edit : edit_list->Items()) {
-          const auto* file = edit.StringAt("file");
-          const auto* repl = edit.StringAt("replacement");
-          const auto* orig_sha = edit.StringAt("original_sha256");
-          const auto start = edit.IntegerAt("start_byte");
-          const auto end = edit.IntegerAt("end_byte");
-          if (!file || !repl || !start || !end || *start < 0 || *end < *start) {
-            return std::unexpected(Project::Error(
-                "PKG0011", "malformed diagnostic edit payload for " + code));
-          }
-          const auto resolved = ResolveFixTargetPath(
-              root, norm_root_raw, norm_root, excluded_roots, *file);
-          if (!resolved) {
-            return std::unexpected(resolved.error());
-          }
-          if (!*resolved) {
-            skipped_external = true;
+auto CollectMigrationDiagnostics(const Agni::Protocol::Json& diagnostics, const Fs::path& root,
+                                 const Fs::path& normRoot, const Fs::path& normRootRaw,
+                                 const std::vector<Fs::path>& excludedRoots, std::string_view migrateTarget)
+    -> std::expected<ParsedMigrationDiagnostics, Project::Error>
+{
+    ParsedMigrationDiagnostics out;
+    std::size_t nextFixId = 1;
+    std::set<std::tuple<std::string, std::size_t, std::size_t, std::string, std::string>> seenDeferred;
+    for (const auto& diag : diagnostics.Items())
+    {
+        const auto k_Code = diag.StringAt("code") ? *diag.StringAt("code") : std::string();
+        const auto k_Severity = diag.StringAt("severity") ? *diag.StringAt("severity") : std::string();
+        const auto k_Msg = diag.StringAt("message") ? *diag.StringAt("message") : std::string();
+        const auto k_Rule = diag.StringAt("rule") ? *diag.StringAt("rule") : std::string();
+        const auto* explicitMig = diag.StringAt("migration_id");
+        const auto* guide = (explicitMig && !explicitMig->empty())
+                                ? Agni::DiagnosticRules::find_migration_guide(*explicitMig)
+                                : Agni::DiagnosticRules::migration_guide_for(k_Rule, k_Code);
+        const std::string k_DiagMigId =
+            (explicitMig && !explicitMig->empty()) ? *explicitMig : (guide ? guide->id() : std::string());
+        if (migrateTarget != "all" && k_DiagMigId != migrateTarget)
+        {
             continue;
-          }
-          touched_workspace = true;
-          pending_group.push_back(
-              {(*resolved)->first,
-               (*resolved)->second,
-               {static_cast<std::size_t>(*start),
-                static_cast<std::size_t>(*end), primary_line, primary_col,
-                *repl, orig_sha ? *orig_sha : std::string(), code, msg, rule,
-                diag_mig_id, fix_id, edit_idx++}});
         }
-        if (touched_workspace && skipped_external) {
-          return std::unexpected(
-              Project::Error("PKG0011",
-                             "multi-edit fix for " + code +
-                                 " spans outside workspace boundary; "
-                                 "refusing partial application"));
+        const auto* primarySpan = diag.Get("primary_span");
+        const auto k_PrimaryFileRaw =
+            (primarySpan && primarySpan->StringAt("file")) ? *primarySpan->StringAt("file") : std::string();
+        const std::size_t k_PrimaryLine =
+            static_cast<std::size_t>(primarySpan ? primarySpan->IntegerAt("start_line").value_or(0) : 0);
+        const std::size_t k_PrimaryCol =
+            static_cast<std::size_t>(primarySpan ? primarySpan->IntegerAt("start_column").value_or(0) : 0);
+
+        const auto* fixes = diag.Get("fixes");
+        bool hasAnyFix = false;
+        bool hasReview = false;
+        if (fixes && fixes->IsArray())
+        {
+            for (const auto& fix : fixes->Items())
+            {
+                hasAnyFix = true;
+                const auto* applicability = fix.StringAt("applicability");
+                if (applicability && *applicability == "requires_review")
+                {
+                    hasReview = true;
+                    continue;
+                }
+                if (!applicability || *applicability != "machine_applicable")
+                {
+                    return std::unexpected(Project::Error("PKG0011", "malformed diagnostic fix missing or "
+                                                                     "unsupported applicability for " +
+                                                                         k_Code));
+                }
+                const auto* editList = fix.Get("edits");
+                if (!editList || !editList->IsArray() || editList->Items().empty())
+                {
+                    return std::unexpected(
+                        Project::Error("PKG0011", "malformed machine_applicable fix without edits for " + k_Code));
+                }
+                const std::size_t k_FixId = nextFixId++;
+                std::size_t editIdx = 0;
+                struct PendingResolvedEdit
+                {
+                    Fs::path m_Path;
+                    std::string m_Rel;
+                    FixEdit m_Edit;
+                };
+                std::vector<PendingResolvedEdit> pendingGroup;
+                bool touchedWorkspace = false;
+                bool skippedExternal = false;
+                for (const auto& edit : editList->Items())
+                {
+                    const auto* file = edit.StringAt("file");
+                    const auto* repl = edit.StringAt("replacement");
+                    const auto* origSha = edit.StringAt("original_sha256");
+                    const auto k_Start = edit.IntegerAt("start_byte");
+                    const auto end = edit.IntegerAt("end_byte");
+                    if (!file || !repl || !k_Start || !end || *k_Start < 0 || *end < *k_Start)
+                    {
+                        return std::unexpected(
+                            Project::Error("PKG0011", "malformed diagnostic edit payload for " + k_Code));
+                    }
+                    const auto k_Resolved = ResolveFixTargetPath(root, normRootRaw, normRoot, excludedRoots, *file);
+                    if (!k_Resolved)
+                    {
+                        return std::unexpected(k_Resolved.error());
+                    }
+                    if (!*k_Resolved)
+                    {
+                        skippedExternal = true;
+                        continue;
+                    }
+                    touchedWorkspace = true;
+                    pendingGroup.push_back({(*k_Resolved)->first,
+                                            (*k_Resolved)->second,
+                                            {static_cast<std::size_t>(*k_Start), static_cast<std::size_t>(*end),
+                                             k_PrimaryLine, k_PrimaryCol, *repl, origSha ? *origSha : std::string(),
+                                             k_Code, k_Msg, k_Rule, k_DiagMigId, k_FixId, editIdx++}});
+                }
+                if (touchedWorkspace && skippedExternal)
+                {
+                    return std::unexpected(Project::Error("PKG0011", "multi-edit fix for " + k_Code +
+                                                                         " spans outside workspace boundary; "
+                                                                         "refusing partial application"));
+                }
+                if (touchedWorkspace)
+                {
+                    for (auto& item : pendingGroup)
+                    {
+                        out.m_RelNames[item.m_Path] = std::move(item.m_Rel);
+                        out.m_ByFile[item.m_Path].push_back(std::move(item.m_Edit));
+                    }
+                    ++out.m_MachineFixGroups;
+                }
+            }
         }
-        if (touched_workspace) {
-          for (auto& item : pending_group) {
-            out.rel_names[item.path] = std::move(item.rel);
-            out.by_file[item.path].push_back(std::move(item.edit));
-          }
-          ++out.machine_fix_groups;
+        const bool k_ShouldDefer = hasReview || (!hasAnyFix && (!k_DiagMigId.empty() || k_Severity == "error"));
+        if (k_ShouldDefer)
+        {
+            std::string displayFile = k_PrimaryFileRaw;
+            if (!k_PrimaryFileRaw.empty())
+            {
+                std::error_code ec;
+                const auto k_AbsPrimary = Fs::weakly_canonical(Fs::path(k_PrimaryFileRaw), ec);
+                if (!ec)
+                {
+                    const auto k_RelPrimary = k_AbsPrimary.lexically_relative(normRoot);
+                    if (!k_RelPrimary.empty() && *k_RelPrimary.begin() != "..")
+                    {
+                        displayFile = k_RelPrimary.generic_string();
+                    }
+                }
+            }
+            const auto k_Key = std::make_tuple(displayFile, k_PrimaryLine, k_PrimaryCol, k_Code, k_Rule);
+            if (seenDeferred.insert(k_Key).second)
+            {
+                std::string guideUrl = "docs/migration/language.md";
+                if (guide && guide->anchor && *guide->anchor)
+                {
+                    guideUrl += std::string("#") + guide->anchor;
+                }
+                out.m_Deferred.push_back({std::move(displayFile), k_PrimaryLine, k_PrimaryCol, k_Code, k_Rule,
+                                          k_DiagMigId, std::move(guideUrl), k_Msg});
+            }
         }
-      }
     }
-    const bool should_defer =
-        has_review ||
-        (!has_any_fix && (!diag_mig_id.empty() || severity == "error"));
-    if (should_defer) {
-      std::string display_file = primary_file_raw;
-      if (!primary_file_raw.empty()) {
-        std::error_code ec;
-        const auto abs_primary =
-            fs::weakly_canonical(fs::path(primary_file_raw), ec);
-        if (!ec) {
-          const auto rel_primary = abs_primary.lexically_relative(norm_root);
-          if (!rel_primary.empty() && *rel_primary.begin() != "..") {
-            display_file = rel_primary.generic_string();
-          }
-        }
-      }
-      const auto key =
-          std::make_tuple(display_file, primary_line, primary_col, code, rule);
-      if (seen_deferred.insert(key).second) {
-        std::string guide_url = "docs/migration/language.md";
-        if (guide && guide->anchor && *guide->anchor) {
-          guide_url += std::string("#") + guide->anchor;
-        }
-        out.deferred.push_back({std::move(display_file), primary_line,
-                                primary_col, code, rule, diag_mig_id,
-                                std::move(guide_url), msg});
-      }
-    }
-  }
-  return out;
+    return out;
 }
-}  // namespace
+} // namespace
 
-std::expected<ProcessOutput, Project::Error> FixRequest::Check(
-    const Project::Graph& inputs, const Project::FeatureSets& features,
-    const char* diagnostics_version, bool unit_tests) const {
-  const auto compiler_res = Agni::TryExecutablePath();
-  if (!compiler_res) {
-    return std::unexpected(Project::Error("PKG0002", compiler_res.error()));
-  }
-  const fs::path& compiler = *compiler_res;
-  const auto& entry = inputs.m_Packages.at(inputs.m_Entry);
-  const auto state_dir = std::string(".agni");
-  if (!custom_cache) {
-    if (const auto ok = Agni::TryRequireNoLinks(
-            root, fs::path(state_dir) / "compiler", "cache directory");
-        !ok) {
-      return std::unexpected(Project::Error("PKG0002", ok.error()));
+auto FixRequest::Check(const Project::Graph& inputs, const Project::FeatureSets& features,
+                       const char* diagnosticsVersion, bool unitTests) const
+    -> std::expected<ProcessOutput, Project::Error>
+{
+    const auto k_CompilerRes = Agni::TryExecutablePath();
+    if (!k_CompilerRes)
+    {
+        return std::unexpected(Project::Error("PKG0002", k_CompilerRes.error()));
     }
-  }
-  const auto cache_root =
-      custom_cache ? custom_cache_root : (root / state_dir / "compiler");
-  const auto plan_text =
-      Project::TryRenderSourcePlan(inputs, features, profile_chain);
-  if (!plan_text) {
-    return std::unexpected(plan_text.error());
-  }
-  auto plan = PlanFile::Create(*plan_text);
-  if (!plan) {
-    return std::unexpected(plan.error());
-  }
-  std::optional<PlanFile> module_list;
-  std::vector<std::string> cmd{compiler.string(),
-                               "check",
-                               entry.m_Entry.string(),
-                               "--source-plan",
-                               plan->Path().string(),
-                               "--cache-root",
-                               cache_root.string(),
-                               "--target",
-                               selected.name,
-                               "--lint",
-                               "--format",
-                               "json",
-                               "--diagnostics-version",
-                               diagnostics_version};
-  if (unit_tests) {
-    cmd.push_back("--test");
-    const auto test_modules = TestModuleNames(entry);
-    if (!test_modules) {
-      return std::unexpected(test_modules.error());
+    const Fs::path& compiler = *k_CompilerRes;
+    const auto& entry = inputs.m_Packages.at(inputs.m_Entry);
+    const auto k_StateDir = std::string(".agni");
+    if (!m_CustomCache)
+    {
+        if (const auto k_Ok = Agni::TryRequireNoLinks(m_Root, Fs::path(k_StateDir) / "compiler", "cache directory");
+            !k_Ok)
+        {
+            return std::unexpected(Project::Error("PKG0002", k_Ok.error()));
+        }
     }
-    if (!test_modules->empty()) {
-      std::string listed;
-      for (const auto& name : *test_modules) {
-        listed += name + '\n';
-      }
-      auto list_file = PlanFile::Create(listed);
-      if (!list_file) {
-        return std::unexpected(list_file.error());
-      }
-      module_list.emplace(std::move(*list_file));
-      cmd.insert(cmd.end(), {"--test-modules", module_list->Path().string()});
+    const auto k_CacheRoot = m_CustomCache ? m_CustomCacheRoot : (m_Root / k_StateDir / "compiler");
+    const auto k_PlanText = Project::TryRenderSourcePlan(inputs, features, m_ProfileChain);
+    if (!k_PlanText)
+    {
+        return std::unexpected(k_PlanText.error());
     }
-  }
-  if (build.release) {
-    cmd.push_back("--release");
-  }
-  if (!cpu.empty()) {
-    cmd.push_back("--cpu=" + cpu);
-  }
-  for (const auto& change : target_features) {
-    cmd.push_back("--target-feature=" + change);
-  }
-  if (!build.error_limit.empty()) {
-    cmd.insert(cmd.end(), {"--error-limit", build.error_limit});
-  }
-  if (!build.borrow_scale.empty()) {
-    cmd.insert(cmd.end(), {"--borrow-work-scale", build.borrow_scale});
-  }
-  if (!priority_flag.empty()) {
-    cmd.push_back("--priority=" + priority_flag);
-  }
-  auto res = Agni::TryCaptureProcess(cmd, SIZE_MAX, false, 0, nullptr, nullptr,
-                                     &diag_environment);
-  if (!res) {
-    return std::unexpected(Project::Error("PKG0002", res.error()));
-  }
-  return std::move(*res);
+    auto plan = PlanFile::Create(*k_PlanText);
+    if (!plan)
+    {
+        return std::unexpected(plan.error());
+    }
+    std::optional<PlanFile> moduleList;
+    std::vector<std::string> cmd{compiler.string(),
+                                 "check",
+                                 entry.m_Entry.string(),
+                                 "--source-plan",
+                                 plan->Path().string(),
+                                 "--cache-root",
+                                 k_CacheRoot.string(),
+                                 "--target",
+                                 m_Selected.name,
+                                 "--lint",
+                                 "--format",
+                                 "json",
+                                 "--diagnostics-version",
+                                 diagnosticsVersion};
+    if (unitTests)
+    {
+        cmd.emplace_back("--test");
+        const auto k_TestModules = TestModuleNames(entry);
+        if (!k_TestModules)
+        {
+            return std::unexpected(k_TestModules.error());
+        }
+        if (!k_TestModules->empty())
+        {
+            std::string listed;
+            for (const auto& name : *k_TestModules)
+            {
+                listed += name + '\n';
+            }
+            auto listFile = PlanFile::Create(listed);
+            if (!listFile)
+            {
+                return std::unexpected(listFile.error());
+            }
+            moduleList.emplace(std::move(*listFile));
+            cmd.insert(cmd.end(), {"--test-modules", moduleList->Path().string()});
+        }
+    }
+    if (m_Build.m_Release)
+    {
+        cmd.emplace_back("--release");
+    }
+    if (!m_Cpu.empty())
+    {
+        cmd.push_back("--cpu=" + m_Cpu);
+    }
+    for (const auto& change : m_TargetFeatures)
+    {
+        cmd.push_back("--target-feature=" + change);
+    }
+    if (!m_Build.m_ErrorLimit.empty())
+    {
+        cmd.insert(cmd.end(), {"--error-limit", m_Build.m_ErrorLimit});
+    }
+    if (!m_Build.m_BorrowScale.empty())
+    {
+        cmd.insert(cmd.end(), {"--borrow-work-scale", m_Build.m_BorrowScale});
+    }
+    if (!m_PriorityFlag.empty())
+    {
+        cmd.push_back("--priority=" + m_PriorityFlag);
+    }
+    auto res = Agni::TryCaptureProcess(cmd, SIZE_MAX, false, 0, nullptr, nullptr, &m_DiagEnvironment);
+    if (!res)
+    {
+        return std::unexpected(Project::Error("PKG0002", res.error()));
+    }
+    return std::move(*res);
 }
 
-std::expected<int, Project::Error> FixRequest::RunMigration(
-    const ProjectFixOptions& options, ProjectReport& report) const {
-  const auto& migrate_target = options.migrate_target;
-  const bool dry_run = !options.apply_flag;
-  const auto& diagnostics_json_path = options.diagnostics_json_path;
-  if (migrate_target.empty() ||
-      !Agni::DiagnosticRules::is_valid_migration_target(migrate_target)) {
-    return std::unexpected(Project::Error(
-        "PKG0001", "unknown migration id '" + migrate_target +
-                       "'; valid ids: " +
-                       Agni::DiagnosticRules::valid_migration_targets_list()));
-  }
-  Agni::Protocol::Json parsed;
-  std::error_code ec;
-  if (!diagnostics_json_path.empty()) {
-    const auto abs_diag_res = fs::absolute(diagnostics_json_path, ec);
-    if (ec) {
-      return std::unexpected(
-          Project::Error("PKG0002", "cannot resolve diagnostics json path"));
+auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& report) const
+    -> std::expected<int, Project::Error>
+{
+    const auto& migrateTarget = options.m_MigrateTarget;
+    const bool k_DryRun = !options.m_ApplyFlag;
+    const auto& diagnosticsJsonPath = options.m_DiagnosticsJsonPath;
+    if (migrateTarget.empty() || !Agni::DiagnosticRules::is_valid_migration_target(migrateTarget))
+    {
+        return std::unexpected(Project::Error("PKG0001", "unknown migration id '" + migrateTarget + "'; valid ids: " +
+                                                             Agni::DiagnosticRules::valid_migration_targets_list()));
     }
-    const auto abs_diag = abs_diag_res.lexically_normal();
-    const auto read = Agni::ReadBounded(abs_diag, Agni::SourceSizeLimit());
-    if (read.m_Status != Agni::BoundedRead::Status::Ok) {
-      return std::unexpected(Project::Error(
-          "PKG0002", "cannot read diagnostics json: " + abs_diag.string()));
-    }
-    auto outcome = Agni::Protocol::TryParseJson(read.m_Text);
-    if (!outcome.m_Value) {
-      return std::unexpected(Project::Error("PKG0002", outcome.m_Error));
-    }
-    parsed = std::move(*outcome.m_Value);
-  } else {
-    auto checked = Check(graph, feature_sets, "1.2");
-    if (!checked) {
-      return std::unexpected(checked.error());
-    }
-    report.compiler = std::move(*checked);
-    auto outcome = Agni::Protocol::TryParseJson(report.compiler->m_Out);
-    if (!outcome.m_Value) {
-      return std::unexpected(Project::Error("PKG0002", outcome.m_Error));
-    }
-    parsed = std::move(*outcome.m_Value);
-  }
-  const auto* diagnostics = parsed.Get("diagnostics");
-  if (!diagnostics || !diagnostics->IsArray()) {
-    if (!report.json) {
-      report.compiler.reset();
-    }
-    report.Emit(1, "PKG0002", "invalid compiler diagnostics JSON output");
-    return 1;
-  }
-
-  const auto norm_root = fs::weakly_canonical(root, ec);
-  if (ec) {
-    return std::unexpected(
-        Project::Error("PKG0002", "cannot resolve project root"));
-  }
-  const auto norm_root_raw_res = fs::absolute(root, ec);
-  if (ec) {
-    return std::unexpected(
-        Project::Error("PKG0002", "cannot resolve project root"));
-  }
-  const auto norm_root_raw = norm_root_raw_res.lexically_normal();
-  const auto excluded_roots = DependencyRoots(graph, norm_root);
-  auto plan_res =
-      CollectMigrationDiagnostics(*diagnostics, root, norm_root, norm_root_raw,
-                                  excluded_roots, migrate_target);
-  if (!plan_res) {
-    return std::unexpected(plan_res.error());
-  }
-  auto plan = std::move(*plan_res);
-
-  struct PlannedFile {
-    fs::path file_path;
-    std::string rel_path;
-    std::string updated;
-    std::string diff;
-    std::size_t edit_count = 0;
-  };
-  std::vector<PlannedFile> planned_files;
-  std::size_t total_edits = 0;
-  std::string combined_diff;
-
-  for (auto& [file_path, edits] : plan.by_file) {
-    const auto& rel_str = plan.rel_names[file_path];
-    const auto read = Agni::ReadBounded(file_path, Agni::SourceSizeLimit());
-    if (read.m_Status != Agni::BoundedRead::Status::Ok) {
-      return std::unexpected(Project::Error(
-          "PKG0002", "cannot read fix target source: " + rel_str));
-    }
-    const std::string& text = read.m_Text;
-    const std::string file_sha = Agni::sha256_hex(text);
-
-    for (const auto& e : edits) {
-      if (e.original_sha256.empty() || e.original_sha256 != file_sha) {
-        std::string msg = "stale diagnostic edit for ";
-        msg += rel_str;
-        msg += ':';
-        msg += std::to_string(e.line);
-        msg += ':';
-        msg += std::to_string(e.column);
-        msg += " [";
-        msg += EditLabel(e);
-        msg += "]: expected sha256 ";
-        msg += e.original_sha256.empty() ? std::string_view("<missing>")
-                                         : std::string_view(e.original_sha256);
-        msg += ", found ";
-        msg += file_sha;
-        return std::unexpected(Project::Error("PKG0011", msg));
-      }
-      if (e.end > text.size() || e.start > e.end) {
-        return std::unexpected(
-            Project::Error("PKG0011", "out-of-range diagnostic edit in " +
-                                          rel_str + " [" + EditLabel(e) + "]"));
-      }
-    }
-
-    std::sort(edits.begin(), edits.end(),
-              [](const FixEdit& a, const FixEdit& b) {
-                return std::tie(a.start, a.end, a.fix_id, a.edit_index) <
-                       std::tie(b.start, b.end, b.fix_id, b.edit_index);
-              });
-    if (const auto ok = RejectOverlappingFixes(edits, rel_str); !ok) {
-      return std::unexpected(ok.error());
-    }
-    auto expanded = edits;
-    ApplyEmptyLineExpansion(text, expanded);
-    if (const auto ok = RejectOverlappingFixes(expanded, rel_str); !ok) {
-      return std::unexpected(ok.error());
-    }
-    std::string updated = ApplyEditsInMemory(text, expanded);
-    if (updated != text) {
-      std::string diff = BuildUnifiedDiff(rel_str, text, updated);
-      total_edits += expanded.size();
-      combined_diff += diff;
-      planned_files.push_back({file_path, rel_str, std::move(updated),
-                               std::move(diff), expanded.size()});
-    }
-  }
-
-  if (!dry_run) {
-    for (const auto& pf : planned_files) {
-      if (const auto ok =
-              Agni::TryReplaceFileContents(pf.file_path, pf.updated);
-          !ok) {
-        return std::unexpected(Project::Error("PKG0002", ok.error()));
-      }
-    }
-    if (diagnostics_json_path.empty()) {
-      if (!planned_files.empty()) {
-        auto recheck = Check(graph, feature_sets, "1.2");
-        if (!recheck) {
-          return std::unexpected(recheck.error());
+    Agni::Protocol::Json parsed;
+    std::error_code ec;
+    if (!diagnosticsJsonPath.empty())
+    {
+        const auto k_AbsDiagRes = Fs::absolute(diagnosticsJsonPath, ec);
+        if (ec)
+        {
+            return std::unexpected(Project::Error("PKG0002", "cannot resolve diagnostics json path"));
         }
-        const auto recheck_outcome = Agni::Protocol::TryParseJson(recheck->m_Out);
-        if (!recheck_outcome.m_Value) {
-          return std::unexpected(
-              Project::Error("PKG0002", recheck_outcome.m_Error));
+        const auto k_AbsDiag = k_AbsDiagRes.lexically_normal();
+        const auto k_Read = Agni::ReadBounded(k_AbsDiag, Agni::SourceSizeLimit());
+        if (k_Read.m_Status != Agni::BoundedRead::Status::Ok)
+        {
+            return std::unexpected(Project::Error("PKG0002", "cannot read diagnostics json: " + k_AbsDiag.string()));
         }
-        const auto& recheck_parsed = *recheck_outcome.m_Value;
-        const auto* recheck_diags = recheck_parsed.Get("diagnostics");
-        if (!recheck_diags || !recheck_diags->IsArray()) {
-          return std::unexpected(Project::Error(
-              "PKG0011",
-              "post-apply verification failed: invalid compiler report"));
+        auto outcome = Agni::Protocol::TryParseJson(k_Read.m_Text);
+        if (!outcome.m_Value)
+        {
+            return std::unexpected(Project::Error("PKG0002", outcome.m_Error));
         }
-        const auto second_plan = CollectMigrationDiagnostics(
-            *recheck_diags, root, norm_root, norm_root_raw, excluded_roots,
-            migrate_target);
-        if (!second_plan) {
-          return std::unexpected(second_plan.error());
-        }
-        if (!second_plan->by_file.empty()) {
-          return std::unexpected(Project::Error(
-              "PKG0011", "post-apply verification failed: " +
-                             std::to_string(second_plan->machine_fix_groups) +
-                             " mechanical fix(es) remain after apply"));
-        }
-        plan.deferred = second_plan->deferred;
-      }
-      report.migration.verified_empty_second_diff = true;
+        parsed = std::move(*outcome.m_Value);
     }
-  }
-
-  report.migration.active = true;
-  report.migration.migrate_target = migrate_target;
-  report.migration.dry_run = dry_run;
-  report.migration.files_changed = planned_files.size();
-  report.migration.edits_applied = total_edits;
-  report.migration.unified_diff = std::move(combined_diff);
-  report.migration.deferred = std::move(plan.deferred);
-
-  if (!report.json) {
-    report.compiler.reset();
-    if (!report.quiet) {
-      const auto p = Agni::ansi_palette(report.color);
-      if (dry_run) {
-        std::cerr << p.cyan_bold << "Dry run (--migrate " << migrate_target
-                  << "):" << p.reset << " would apply " << total_edits
-                  << " edit(s) in " << planned_files.size() << " file(s)\n";
-      } else if (total_edits > 0) {
-        std::cerr << p.green_bold << "Migrated (--migrate " << migrate_target
-                  << "):" << p.reset << " applied " << total_edits
-                  << " edit(s) in " << planned_files.size() << " file(s)\n";
-      } else {
-        std::cerr << "No mechanical migration fixes needed for "
-                  << migrate_target << '\n';
-      }
-      if (!report.migration.deferred.empty()) {
-        std::cerr << p.yellow_bold << "Deferred manual review items ("
-                  << report.migration.deferred.size() << "):" << p.reset
-                  << '\n';
-        for (const auto& item : report.migration.deferred) {
-          const std::string tag =
-              item.rule.empty() ? item.code : (item.code + "/" + item.rule);
-          std::cerr << "  " << item.file << ':' << item.line << ':'
-                    << item.column << " [" << tag << "] -> see " << item.guide
-                    << '\n';
+    else
+    {
+        auto checked = Check(m_Graph, m_FeatureSets, "1.2");
+        if (!checked)
+        {
+            return std::unexpected(checked.error());
         }
-      }
+        report.m_Compiler = std::move(*checked);
+        auto outcome = Agni::Protocol::TryParseJson(report.m_Compiler->m_Out);
+        if (!outcome.m_Value)
+        {
+            return std::unexpected(Project::Error("PKG0002", outcome.m_Error));
+        }
+        parsed = std::move(*outcome.m_Value);
     }
-  }
-  report.Emit(0);
-  return 0;
-}
-std::expected<int, Project::Error> FixRequest::RunFix(
-    bool dry_run, const std::set<std::string>& code_filters, bool include_tests,
-    const std::vector<Project::Graph>& test_graphs,
-    const Project::FeatureSets& test_feature_sets,
-    ProjectReport& report) const {
-  std::error_code ec;
-  const auto norm_root = fs::weakly_canonical(root, ec);
-  if (ec) {
-    return std::unexpected(
-        Project::Error("PKG0002", "cannot resolve project root"));
-  }
-  const auto norm_root_raw_res = fs::absolute(root, ec);
-  if (ec) {
-    return std::unexpected(
-        Project::Error("PKG0002", "cannot resolve project root"));
-  }
-  const auto norm_root_raw = norm_root_raw_res.lexically_normal();
-  const auto excluded_roots = DependencyRoots(graph, norm_root);
-  std::map<fs::path, std::vector<FixEdit>> by_file;
-  auto collect_from_check =
-      [&](const Agni::ProcessOutput& checked) -> std::expected<bool, Project::Error> {
-    report.compiler = checked;
-    const auto parsed_outcome = Agni::Protocol::TryParseJson(checked.m_Out);
-    if (!parsed_outcome.m_Value) {
-      return std::unexpected(
-          Project::Error("PKG0002", parsed_outcome.m_Error));
-    }
-    const auto& parsed = *parsed_outcome.m_Value;
-    const auto* status = parsed.StringAt("status");
     const auto* diagnostics = parsed.Get("diagnostics");
-    // Strict findings still carry the same machine-applicable edits. Never
-    // continue after a compiler, configuration or exception error.
-    const bool only_lints =
-        status && *status == "error" && diagnostics && diagnostics->IsArray() &&
-        !diagnostics->Items().empty() &&
-        std::all_of(diagnostics->Items().begin(), diagnostics->Items().end(),
-                    [](const auto& d) {
-                      const auto* severity = d.StringAt("severity");
-                      const auto* code = d.StringAt("code");
-                      return severity && code &&
-                             (*severity != "error" ||
-                              !Agni::lint_rule_name(*code).empty());
-                    });
-    if (!status || (*status != "success" && !only_lints) || !diagnostics ||
-        !diagnostics->IsArray()) {
-      if (!report.json && diagnostics && diagnostics->IsArray()) {
-        const auto p = Agni::ansi_palette(report.color);
-        for (const auto& diag : diagnostics->Items()) {
-          const auto* sev = diag.StringAt("severity");
-          if (!sev || *sev != "error") {
-            continue;
-          }
-          const auto* code = diag.StringAt("code");
-          const auto* msg = diag.StringAt("message");
-          const auto* span = diag.Get("primary_span");
-          const auto* file = span ? span->StringAt("file") : nullptr;
-          const auto line =
-              span ? span->IntegerAt("start_line").value_or(0) : 0;
-          const auto col =
-              span ? span->IntegerAt("start_column").value_or(0) : 0;
-          std::cerr << (file ? *file : std::string()) << ':' << line << ':'
-                    << col << ": " << p.red_bold << "error "
-                    << (code ? *code : std::string()) << p.reset << ": "
-                    << (msg ? *msg : std::string()) << '\n';
+    if (!diagnostics || !diagnostics->IsArray())
+    {
+        if (!report.m_Json)
+        {
+            report.m_Compiler.reset();
         }
-      }
-      if (!report.json) {
-        report.compiler.reset();
-      }
-      report.Emit(1, "PKG0010",
-                  "cannot apply fixes while compilation errors exist");
-      return false;
-    }
-    for (const auto& diag : diagnostics->Items()) {
-      const auto code =
-          diag.StringAt("code") ? *diag.StringAt("code") : std::string();
-      if (!code_filters.empty() && !code_filters.contains(code)) {
-        continue;
-      }
-      const auto* fixes = diag.Get("fixes");
-      if (!fixes || !fixes->IsArray()) {
-        continue;
-      }
-      const auto msg =
-          diag.StringAt("message") ? *diag.StringAt("message") : std::string();
-      const auto* primary_span = diag.Get("primary_span");
-      const std::size_t primary_line = static_cast<std::size_t>(
-          primary_span ? primary_span->IntegerAt("start_line").value_or(0) : 0);
-      const std::size_t primary_col = static_cast<std::size_t>(
-          primary_span ? primary_span->IntegerAt("start_column").value_or(0)
-                       : 0);
-      for (const auto& fix : fixes->Items()) {
-        const auto* applicability = fix.StringAt("applicability");
-        if (!applicability || *applicability != "machine_applicable") {
-          continue;
-        }
-        const auto* edit_list = fix.Get("edits");
-        if (!edit_list || !edit_list->IsArray()) {
-          continue;
-        }
-        for (const auto& edit : edit_list->Items()) {
-          const auto* file = edit.StringAt("file");
-          const auto* repl = edit.StringAt("replacement");
-          const auto* orig_sha = edit.StringAt("original_sha256");
-          const auto start = edit.IntegerAt("start_byte");
-          const auto end = edit.IntegerAt("end_byte");
-          if (!file || !repl || !start || !end || *start < 0 || *end < *start) {
-            continue;
-          }
-          const auto resolved = ResolveFixTargetPath(
-              root, norm_root_raw, norm_root, excluded_roots, *file);
-          if (!resolved) {
-            return std::unexpected(resolved.error());
-          }
-          if (!*resolved) {
-            continue;
-          }
-          by_file[(*resolved)->first].push_back(
-              {static_cast<std::size_t>(*start),
-               static_cast<std::size_t>(*end),
-               primary_line,
-               primary_col,
-               *repl,
-               orig_sha ? *orig_sha : std::string(),
-               code,
-               msg,
-               {},
-               {},
-               0,
-               0});
-        }
-      }
-    }
-    return true;
-  };
-
-  const auto checked = Check(graph, feature_sets, "1.1", include_tests);
-  if (!checked) {
-    return std::unexpected(checked.error());
-  }
-  const auto collected = collect_from_check(*checked);
-  if (!collected) {
-    return std::unexpected(collected.error());
-  }
-  if (!*collected) {
-    return 1;
-  }
-  if (include_tests) {
-    for (const auto& test_graph : test_graphs) {
-      const auto test_checked = Check(test_graph, test_feature_sets, "1.1");
-      if (!test_checked) {
-        return std::unexpected(test_checked.error());
-      }
-      const auto test_collected = collect_from_check(*test_checked);
-      if (!test_collected) {
-        return std::unexpected(test_collected.error());
-      }
-      if (!*test_collected) {
+        report.Emit(1, "PKG0002", "invalid compiler diagnostics JSON output");
         return 1;
-      }
     }
-  }
 
-  // Validate the complete edit set before replacing even the first source.
-  std::map<fs::path, std::string> replacements;
-  std::size_t total_fixes = 0;
-  std::size_t modified_files = 0;
-  const auto p = Agni::ansi_palette(report.color);
-  for (auto& [file_path, edits] : by_file) {
-    const auto rel_str =
-        file_path.lexically_relative(norm_root).generic_string();
-    const auto read = Agni::ReadBounded(file_path, Agni::SourceSizeLimit());
-    if (read.m_Status != Agni::BoundedRead::Status::Ok) {
-      return std::unexpected(Project::Error(
-          "PKG0002", "cannot read fix target source: " + rel_str));
+    const auto k_NormRoot = Fs::weakly_canonical(m_Root, ec);
+    if (ec)
+    {
+        return std::unexpected(Project::Error("PKG0002", "cannot resolve project root"));
     }
-    const std::string& text = read.m_Text;
-    const std::string file_sha = Agni::sha256_hex(text);
-    std::sort(edits.begin(), edits.end(),
-              [](const FixEdit& a, const FixEdit& b) {
-                return std::tie(a.start, a.end, a.replacement, a.code) <
-                       std::tie(b.start, b.end, b.replacement, b.code);
-              });
-    edits.erase(std::unique(edits.begin(), edits.end(),
-                            [](const FixEdit& a, const FixEdit& b) {
-                              return a.start == b.start && a.end == b.end &&
-                                     a.replacement == b.replacement &&
-                                     a.code == b.code &&
-                                     a.original_sha256 == b.original_sha256;
-                            }),
-                edits.end());
-    for (const auto& edit : edits) {
-      if ((!edit.original_sha256.empty() && edit.original_sha256 != file_sha) ||
-          edit.end > text.size() || edit.start > edit.end) {
-        return std::unexpected(Project::Error(
-            "PKG0011", "stale or out-of-bounds edit in " + rel_str + ": " +
-                           EditLabel(edit)));
-      }
+    const auto k_NormRootRawRes = Fs::absolute(m_Root, ec);
+    if (ec)
+    {
+        return std::unexpected(Project::Error("PKG0002", "cannot resolve project root"));
     }
-    if (const auto ok = RejectOverlappingFixes(edits, rel_str); !ok) {
-      return std::unexpected(ok.error());
+    const auto k_NormRootRaw = k_NormRootRawRes.lexically_normal();
+    const auto k_ExcludedRoots = DependencyRoots(m_Graph, k_NormRoot);
+    auto planRes =
+        CollectMigrationDiagnostics(*diagnostics, m_Root, k_NormRoot, k_NormRootRaw, k_ExcludedRoots, migrateTarget);
+    if (!planRes)
+    {
+        return std::unexpected(planRes.error());
     }
-    ApplyEmptyLineExpansion(text, edits);
-    if (const auto ok = RejectOverlappingFixes(edits, rel_str); !ok) {
-      return std::unexpected(ok.error());
-    }
-    std::string updated = ApplyEditsInMemory(text, edits);
-    if (updated != text) {
-      total_fixes += edits.size();
-      ++modified_files;
-      if (dry_run) {
-        if (!report.json && !report.quiet) {
-          for (const auto& e : edits) {
-            std::cerr << p.cyan_bold << "would fix" << p.reset << ' ' << rel_str
-                      << ':' << e.line << ':' << e.column << ": [" << e.code
-                      << "] " << e.message << '\n';
-          }
+    auto plan = std::move(*planRes);
+
+    struct PlannedFile
+    {
+        Fs::path m_FilePath;
+        std::string m_RelPath;
+        std::string m_Updated;
+        std::string m_Diff;
+        std::size_t m_EditCount = 0;
+    };
+    std::vector<PlannedFile> plannedFiles;
+    std::size_t totalEdits = 0;
+    std::string combinedDiff;
+
+    for (auto& [k_FilePath, edits] : plan.m_ByFile)
+    {
+        const auto& relStr = plan.m_RelNames[k_FilePath];
+        const auto k_Read = Agni::ReadBounded(k_FilePath, Agni::SourceSizeLimit());
+        if (k_Read.m_Status != Agni::BoundedRead::Status::Ok)
+        {
+            return std::unexpected(Project::Error("PKG0002", "cannot read fix target source: " + relStr));
         }
-      } else {
-        replacements.emplace(file_path, std::move(updated));
-      }
-    }
-  }
+        const std::string& text = k_Read.m_Text;
+        const std::string k_FileSha = Agni::sha256_hex(text);
 
-  for (const auto& [file_path, updated] : replacements) {
-    if (const auto ok = Agni::TryReplaceFileContents(file_path, updated); !ok) {
-      return std::unexpected(Project::Error("PKG0002", ok.error()));
+        for (const auto& e : edits)
+        {
+            if (e.m_OriginalSha256.empty() || e.m_OriginalSha256 != k_FileSha)
+            {
+                std::string msg = "stale diagnostic edit for ";
+                msg += relStr;
+                msg += ':';
+                msg += std::to_string(e.m_Line);
+                msg += ':';
+                msg += std::to_string(e.m_Column);
+                msg += " [";
+                msg += EditLabel(e);
+                msg += "]: expected sha256 ";
+                msg +=
+                    e.m_OriginalSha256.empty() ? std::string_view("<missing>") : std::string_view(e.m_OriginalSha256);
+                msg += ", found ";
+                msg += k_FileSha;
+                return std::unexpected(Project::Error("PKG0011", msg));
+            }
+            if (e.m_End > text.size() || e.m_Start > e.m_End)
+            {
+                return std::unexpected(
+                    Project::Error("PKG0011", "out-of-range diagnostic edit in " + relStr + " [" + EditLabel(e) + "]"));
+            }
+        }
+
+        std::sort(edits.begin(), edits.end(),
+                  [](const FixEdit& a, const FixEdit& b)
+                  {
+                      return std::tie(a.m_Start, a.m_End, a.m_FixId, a.m_EditIndex) <
+                             std::tie(b.m_Start, b.m_End, b.m_FixId, b.m_EditIndex);
+                  });
+        if (const auto k_Ok = RejectOverlappingFixes(edits, relStr); !k_Ok)
+        {
+            return std::unexpected(k_Ok.error());
+        }
+        auto expanded = edits;
+        ApplyEmptyLineExpansion(text, expanded);
+        if (const auto k_Ok = RejectOverlappingFixes(expanded, relStr); !k_Ok)
+        {
+            return std::unexpected(k_Ok.error());
+        }
+        std::string updated = ApplyEditsInMemory(text, expanded);
+        if (updated != text)
+        {
+            std::string diff = BuildUnifiedDiff(relStr, text, updated);
+            totalEdits += expanded.size();
+            combinedDiff += diff;
+            plannedFiles.push_back({k_FilePath, relStr, std::move(updated), std::move(diff), expanded.size()});
+        }
     }
-  }
-  if (!report.json) {
-    report.compiler.reset();
-    if (!report.quiet) {
-      if (dry_run) {
-        std::cerr << p.cyan_bold << "Dry run:" << p.reset << " would apply "
-                  << total_fixes << " fix(es) in " << modified_files
-                  << " file(s)\n";
-      } else if (total_fixes > 0) {
-        std::cerr << p.green_bold << "Fixed" << p.reset << ' ' << total_fixes
-                  << " issue(s) in " << modified_files << " file(s)\n";
-      } else {
-        std::cerr << "No fixable issues found\n";
-      }
+
+    if (!k_DryRun)
+    {
+        for (const auto& pf : plannedFiles)
+        {
+            if (const auto k_Ok = Agni::TryReplaceFileContents(pf.m_FilePath, pf.m_Updated); !k_Ok)
+            {
+                return std::unexpected(Project::Error("PKG0002", k_Ok.error()));
+            }
+        }
+        if (diagnosticsJsonPath.empty())
+        {
+            if (!plannedFiles.empty())
+            {
+                auto recheck = Check(m_Graph, m_FeatureSets, "1.2");
+                if (!recheck)
+                {
+                    return std::unexpected(recheck.error());
+                }
+                const auto k_RecheckOutcome = Agni::Protocol::TryParseJson(recheck->m_Out);
+                if (!k_RecheckOutcome.m_Value)
+                {
+                    return std::unexpected(Project::Error("PKG0002", k_RecheckOutcome.m_Error));
+                }
+                const auto& recheckParsed = *k_RecheckOutcome.m_Value;
+                const auto* recheckDiags = recheckParsed.Get("diagnostics");
+                if (!recheckDiags || !recheckDiags->IsArray())
+                {
+                    return std::unexpected(
+                        Project::Error("PKG0011", "post-apply verification failed: invalid compiler report"));
+                }
+                const auto k_SecondPlan = CollectMigrationDiagnostics(*recheckDiags, m_Root, k_NormRoot, k_NormRootRaw,
+                                                                      k_ExcludedRoots, migrateTarget);
+                if (!k_SecondPlan)
+                {
+                    return std::unexpected(k_SecondPlan.error());
+                }
+                if (!k_SecondPlan->m_ByFile.empty())
+                {
+                    return std::unexpected(Project::Error(
+                        "PKG0011",
+                        "post-apply verification failed: " + std::to_string(k_SecondPlan->m_MachineFixGroups) +
+                            " mechanical fix(es) remain after apply"));
+                }
+                plan.m_Deferred = k_SecondPlan->m_Deferred;
+            }
+            report.m_Migration.m_VerifiedEmptySecondDiff = true;
+        }
     }
-  }
-  report.Emit(0);
-  return 0;
+
+    report.m_Migration.m_Active = true;
+    report.m_Migration.m_MigrateTarget = migrateTarget;
+    report.m_Migration.m_DryRun = k_DryRun;
+    report.m_Migration.m_FilesChanged = plannedFiles.size();
+    report.m_Migration.m_EditsApplied = totalEdits;
+    report.m_Migration.m_UnifiedDiff = std::move(combinedDiff);
+    report.m_Migration.m_Deferred = std::move(plan.m_Deferred);
+
+    if (!report.m_Json)
+    {
+        report.m_Compiler.reset();
+        if (!report.m_Quiet)
+        {
+            const auto k_P = Agni::ansi_palette(report.m_Color);
+            if (k_DryRun)
+            {
+                std::cerr << k_P.cyan_bold << "Dry run (--migrate " << migrateTarget << "):" << k_P.reset
+                          << " would apply " << totalEdits << " edit(s) in " << plannedFiles.size() << " file(s)\n";
+            }
+            else if (totalEdits > 0)
+            {
+                std::cerr << k_P.green_bold << "Migrated (--migrate " << migrateTarget << "):" << k_P.reset
+                          << " applied " << totalEdits << " edit(s) in " << plannedFiles.size() << " file(s)\n";
+            }
+            else
+            {
+                std::cerr << "No mechanical migration fixes needed for " << migrateTarget << '\n';
+            }
+            if (!report.m_Migration.m_Deferred.empty())
+            {
+                std::cerr << k_P.yellow_bold << "Deferred manual review items (" << report.m_Migration.m_Deferred.size()
+                          << "):" << k_P.reset << '\n';
+                for (const auto& item : report.m_Migration.m_Deferred)
+                {
+                    const std::string k_Tag = item.m_Rule.empty() ? item.m_Code : (item.m_Code + "/" + item.m_Rule);
+                    std::cerr << "  " << item.m_File << ':' << item.m_Line << ':' << item.m_Column << " [" << k_Tag
+                              << "] -> see " << item.m_Guide << '\n';
+                }
+            }
+        }
+    }
+    report.Emit(0);
+    return 0;
+}
+auto FixRequest::RunFix(bool dryRun, const std::set<std::string>& codeFilters, bool includeTests,
+                        const std::vector<Project::Graph>& testGraphs, const Project::FeatureSets& testFeatureSets,
+                        ProjectReport& report) const -> std::expected<int, Project::Error>
+{
+    std::error_code ec;
+    const auto k_NormRoot = Fs::weakly_canonical(m_Root, ec);
+    if (ec)
+    {
+        return std::unexpected(Project::Error("PKG0002", "cannot resolve project root"));
+    }
+    const auto k_NormRootRawRes = Fs::absolute(m_Root, ec);
+    if (ec)
+    {
+        return std::unexpected(Project::Error("PKG0002", "cannot resolve project root"));
+    }
+    const auto k_NormRootRaw = k_NormRootRawRes.lexically_normal();
+    const auto k_ExcludedRoots = DependencyRoots(m_Graph, k_NormRoot);
+    std::map<Fs::path, std::vector<FixEdit>> byFile;
+    const auto k_CollectFromCheck = [&](const Agni::ProcessOutput& checked) -> std::expected<bool, Project::Error>
+    {
+        report.m_Compiler = checked;
+        const auto k_ParsedOutcome = Agni::Protocol::TryParseJson(checked.m_Out);
+        if (!k_ParsedOutcome.m_Value)
+        {
+            return std::unexpected(Project::Error("PKG0002", k_ParsedOutcome.m_Error));
+        }
+        const auto& parsed = *k_ParsedOutcome.m_Value;
+        const auto* status = parsed.StringAt("status");
+        const auto* diagnostics = parsed.Get("diagnostics");
+        // Strict findings still carry the same machine-applicable edits. Never
+        // continue after a compiler, configuration or exception error.
+        const bool k_OnlyLints =
+            status && *status == "error" && diagnostics && diagnostics->IsArray() && !diagnostics->Items().empty() &&
+            std::all_of(diagnostics->Items().begin(), diagnostics->Items().end(),
+                        [](const auto& d)
+                        {
+                            const auto* severity = d.StringAt("severity");
+                            const auto* code = d.StringAt("code");
+                            return severity && code && (*severity != "error" || !Agni::lint_rule_name(*code).empty());
+                        });
+        if (!status || (*status != "success" && !k_OnlyLints) || !diagnostics || !diagnostics->IsArray())
+        {
+            if (!report.m_Json && diagnostics && diagnostics->IsArray())
+            {
+                const auto k_P = Agni::ansi_palette(report.m_Color);
+                for (const auto& diag : diagnostics->Items())
+                {
+                    const auto* sev = diag.StringAt("severity");
+                    if (!sev || *sev != "error")
+                    {
+                        continue;
+                    }
+                    const auto* code = diag.StringAt("code");
+                    const auto* msg = diag.StringAt("message");
+                    const auto* span = diag.Get("primary_span");
+                    const auto* file = span ? span->StringAt("file") : nullptr;
+                    const auto k_Line = span ? span->IntegerAt("start_line").value_or(0) : 0;
+                    const auto k_Col = span ? span->IntegerAt("start_column").value_or(0) : 0;
+                    std::cerr << (file ? *file : std::string()) << ':' << k_Line << ':' << k_Col << ": " << k_P.red_bold
+                              << "error " << (code ? *code : std::string()) << k_P.reset << ": "
+                              << (msg ? *msg : std::string()) << '\n';
+                }
+            }
+            if (!report.m_Json)
+            {
+                report.m_Compiler.reset();
+            }
+            report.Emit(1, "PKG0010", "cannot apply fixes while compilation errors exist");
+            return false;
+        }
+        for (const auto& diag : diagnostics->Items())
+        {
+            const auto k_Code = diag.StringAt("code") ? *diag.StringAt("code") : std::string();
+            if (!codeFilters.empty() && !codeFilters.contains(k_Code))
+            {
+                continue;
+            }
+            const auto* fixes = diag.Get("fixes");
+            if (!fixes || !fixes->IsArray())
+            {
+                continue;
+            }
+            const auto k_Msg = diag.StringAt("message") ? *diag.StringAt("message") : std::string();
+            const auto* primarySpan = diag.Get("primary_span");
+            const std::size_t k_PrimaryLine =
+                static_cast<std::size_t>(primarySpan ? primarySpan->IntegerAt("start_line").value_or(0) : 0);
+            const std::size_t k_PrimaryCol =
+                static_cast<std::size_t>(primarySpan ? primarySpan->IntegerAt("start_column").value_or(0) : 0);
+            for (const auto& fix : fixes->Items())
+            {
+                const auto* applicability = fix.StringAt("applicability");
+                if (!applicability || *applicability != "machine_applicable")
+                {
+                    continue;
+                }
+                const auto* editList = fix.Get("edits");
+                if (!editList || !editList->IsArray())
+                {
+                    continue;
+                }
+                for (const auto& edit : editList->Items())
+                {
+                    const auto* file = edit.StringAt("file");
+                    const auto* repl = edit.StringAt("replacement");
+                    const auto* origSha = edit.StringAt("original_sha256");
+                    const auto k_Start = edit.IntegerAt("start_byte");
+                    const auto end = edit.IntegerAt("end_byte");
+                    if (!file || !repl || !k_Start || !end || *k_Start < 0 || *end < *k_Start)
+                    {
+                        continue;
+                    }
+                    const auto k_Resolved =
+                        ResolveFixTargetPath(m_Root, k_NormRootRaw, k_NormRoot, k_ExcludedRoots, *file);
+                    if (!k_Resolved)
+                    {
+                        return std::unexpected(k_Resolved.error());
+                    }
+                    if (!*k_Resolved)
+                    {
+                        continue;
+                    }
+                    byFile[(*k_Resolved)->first].push_back({static_cast<std::size_t>(*k_Start),
+                                                            static_cast<std::size_t>(*end),
+                                                            k_PrimaryLine,
+                                                            k_PrimaryCol,
+                                                            *repl,
+                                                            origSha ? *origSha : std::string(),
+                                                            k_Code,
+                                                            k_Msg,
+                                                            {},
+                                                            {},
+                                                            0,
+                                                            0});
+                }
+            }
+        }
+        return true;
+    };
+
+    const auto k_Checked = Check(m_Graph, m_FeatureSets, "1.1", includeTests);
+    if (!k_Checked)
+    {
+        return std::unexpected(k_Checked.error());
+    }
+    const auto k_Collected = k_CollectFromCheck(*k_Checked);
+    if (!k_Collected)
+    {
+        return std::unexpected(k_Collected.error());
+    }
+    if (!*k_Collected)
+    {
+        return 1;
+    }
+    if (includeTests)
+    {
+        for (const auto& testGraph : testGraphs)
+        {
+            const auto k_TestChecked = Check(testGraph, testFeatureSets, "1.1");
+            if (!k_TestChecked)
+            {
+                return std::unexpected(k_TestChecked.error());
+            }
+            const auto k_TestCollected = k_CollectFromCheck(*k_TestChecked);
+            if (!k_TestCollected)
+            {
+                return std::unexpected(k_TestCollected.error());
+            }
+            if (!*k_TestCollected)
+            {
+                return 1;
+            }
+        }
+    }
+
+    // Validate the complete edit set before replacing even the first source.
+    std::map<Fs::path, std::string> replacements;
+    std::size_t totalFixes = 0;
+    std::size_t modifiedFiles = 0;
+    const auto k_P = Agni::ansi_palette(report.m_Color);
+    for (auto& [k_FilePath, edits] : byFile)
+    {
+        const auto k_RelStr = k_FilePath.lexically_relative(k_NormRoot).generic_string();
+        const auto k_Read = Agni::ReadBounded(k_FilePath, Agni::SourceSizeLimit());
+        if (k_Read.m_Status != Agni::BoundedRead::Status::Ok)
+        {
+            return std::unexpected(Project::Error("PKG0002", "cannot read fix target source: " + k_RelStr));
+        }
+        const std::string& text = k_Read.m_Text;
+        const std::string k_FileSha = Agni::sha256_hex(text);
+        std::sort(edits.begin(), edits.end(),
+                  [](const FixEdit& a, const FixEdit& b)
+                  {
+                      return std::tie(a.m_Start, a.m_End, a.m_Replacement, a.m_Code) <
+                             std::tie(b.m_Start, b.m_End, b.m_Replacement, b.m_Code);
+                  });
+        edits.erase(std::unique(edits.begin(), edits.end(),
+                                [](const FixEdit& a, const FixEdit& b)
+                                {
+                                    return a.m_Start == b.m_Start && a.m_End == b.m_End &&
+                                           a.m_Replacement == b.m_Replacement && a.m_Code == b.m_Code &&
+                                           a.m_OriginalSha256 == b.m_OriginalSha256;
+                                }),
+                    edits.end());
+        for (const auto& edit : edits)
+        {
+            if ((!edit.m_OriginalSha256.empty() && edit.m_OriginalSha256 != k_FileSha) || edit.m_End > text.size() ||
+                edit.m_Start > edit.m_End)
+            {
+                return std::unexpected(
+                    Project::Error("PKG0011", "stale or out-of-bounds edit in " + k_RelStr + ": " + EditLabel(edit)));
+            }
+        }
+        if (const auto k_Ok = RejectOverlappingFixes(edits, k_RelStr); !k_Ok)
+        {
+            return std::unexpected(k_Ok.error());
+        }
+        ApplyEmptyLineExpansion(text, edits);
+        if (const auto k_Ok = RejectOverlappingFixes(edits, k_RelStr); !k_Ok)
+        {
+            return std::unexpected(k_Ok.error());
+        }
+        std::string updated = ApplyEditsInMemory(text, edits);
+        if (updated != text)
+        {
+            totalFixes += edits.size();
+            ++modifiedFiles;
+            if (dryRun)
+            {
+                if (!report.m_Json && !report.m_Quiet)
+                {
+                    for (const auto& e : edits)
+                    {
+                        std::cerr << k_P.cyan_bold << "would fix" << k_P.reset << ' ' << k_RelStr << ':' << e.m_Line
+                                  << ':' << e.m_Column << ": [" << e.m_Code << "] " << e.m_Message << '\n';
+                    }
+                }
+            }
+            else
+            {
+                replacements.emplace(k_FilePath, std::move(updated));
+            }
+        }
+    }
+
+    for (const auto& [k_FilePath, k_Updated] : replacements)
+    {
+        if (const auto k_Ok = Agni::TryReplaceFileContents(k_FilePath, k_Updated); !k_Ok)
+        {
+            return std::unexpected(Project::Error("PKG0002", k_Ok.error()));
+        }
+    }
+    if (!report.m_Json)
+    {
+        report.m_Compiler.reset();
+        if (!report.m_Quiet)
+        {
+            if (dryRun)
+            {
+                std::cerr << k_P.cyan_bold << "Dry run:" << k_P.reset << " would apply " << totalFixes << " fix(es) in "
+                          << modifiedFiles << " file(s)\n";
+            }
+            else if (totalFixes > 0)
+            {
+                std::cerr << k_P.green_bold << "Fixed" << k_P.reset << ' ' << totalFixes << " issue(s) in "
+                          << modifiedFiles << " file(s)\n";
+            }
+            else
+            {
+                std::cerr << "No fixable issues found\n";
+            }
+        }
+    }
+    report.Emit(0);
+    return 0;
 }
 
-}  // namespace Agni::cli
+} // namespace Agni::Cli

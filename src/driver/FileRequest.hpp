@@ -12,111 +12,110 @@
 #include "driver/PanicGate.hpp"
 #include "lowering/api/Options.hpp"
 
-namespace Agni {
+namespace Agni
+{
 struct Source;
 
 // Options for one file-driver attempt. The exporter outlives this request.
 // Keep partial settings available to report malformed invocations. No parsed
 // program, cache state, or generated artifact belongs to this record.
-struct FileRequest {
-  FileRequest(int argc, char* const* argv, const FileExporter& exporter);
-  bool ParseOptions(int argc, char* const* argv, Source& source);
+struct FileRequest
+{
+    FileRequest(int argc, char* const* argv, const FileExporter& exporter);
+    auto ParseOptions(int argc, char* const* argv, Source& source) -> bool;
 
-  // Resolve doc as a check with separate publication. Call only for commands
-  // that consume a source file, after handling help, version and capabilities.
-  bool ValidateCompilation(Source& source);
+    // Resolve doc as a check with separate publication. Call only for commands
+    // that consume a source file, after handling help, version and capabilities.
+    auto ValidateCompilation(Source& source) -> bool;
 
-  bool json = false, release = false, trace_resources = false,
-       error_traces = false, emit_llvm = false, emit_obj = false,
-       doc_check = false, check_conventions = false, lint_check = false,
-       strict_build = false, deny_warnings = false;
-  bool human_format = false, html_format = false, doc_command = false;
-  bool link_cpp = false;
-  // L3 (D639): `--test` builds the test runner executable
-  // (LoweringOptions::test).
-  bool test_build = false;
-  // VG (G1b): `--bench` builds the bench runner executable
-  // (LoweringOptions::bench).
-  bool bench_build = false;
-  bool backend_flag_set = false;
-  std::optional<bool> dev_shared_deps_flag;
-  std::optional<bool> unsafe_checks_flag;
-  bool verbose = false;
-  bool explain_cache = false;
-  std::string command, target;
-  std::filesystem::path input, output, timings_path, emit_deps_path,
-      module_root, source_plan_path, doc_out, std_root, layout_path;
-  FileExport file_export;
-  std::filesystem::path cache_root =
-      std::filesystem::path(".agni") / "compiler";
-  // -j: codegen worker threads (D37); 0 = default_workers (one per hardware
-  // thread).
-  std::size_t jobs = 0;
-  DiagnosticVersion version = DiagnosticVersion::V11;
-  LoweringOptions::Debug debug_level = LoweringOptions::Debug::None;
-  // H1.5: `--sanitize=` set (empty = off); slice 5d: `--fuzz-target=` (fuzzer
-  // sets only).
-  std::string sanitize, fuzz_target;
-  // RF2.a1 (history.md#library-output): `--lib shared|static`; empty =
-  // executable.
-  std::string library_kind;
-  // RF2.b1: `--emit-header PATH` (with --lib): the C header of the exports.
-  std::filesystem::path header_path;
-  // R6a.8: `--link-lib=NAME` system libraries, in first-use order.
-  std::vector<std::string> link_libraries;
-  // VG G3a/G3b: `--link-archive=PATH` static archives and `--link-cpp`.
-  std::vector<std::string> link_archives;
-  // P2 b8 kill switch: `--no-incremental` / AGNI_NO_INCREMENTAL=1 reads no
-  // cache (input-manifest no-op, module summaries, CGU manifest), so every CGU
-  // is built and linked as a clean build would; the records are still written.
-  bool no_incremental;
-  // H2.4a (D581): `--unsafe-checks=on|off`; unset = on at O0, off at O2
-  // (--release). P2 a6 (D-P2.35): `--opt-level=0|1|2|3`; unset = 2 with
-  // --release, else 0. The level picks the code generator's recipe; --release
-  // keeps picking the profile (unsafe-checks default, source-plan chain,
-  // @build::profile).
-  int opt_level = -1;
-  // `--test-modules FILE`: root-package modules (one logical name per line) the
-  // entry may never import, loaded anyway so their tests run.
-  std::string test_modules_path;
-  std::string lto;
-  std::string backend;
-  // R6a-5: `--deny-panic-from=SYM,..` / `--panic-allowlist=FILE`
-  // (driver/panic_gate.h).
-  PanicGateOptions panic_gate;
-  // H5.3b: `--profile=NAME` (custom names inherit release with --release, else
-  // dev) and
-  // `--feature=NAME` (single-file builds: declares + enables, D-H5.12).
-  std::string profile;
-  std::vector<std::string> features;
-  // `--declare-feature=NAME`: declared, off; any one makes undeclared names
-  // E0804 (D-C303).
-  std::vector<std::string> declared_features;
-  // H5.2: `--cpu=NAME` and `--target-feature=+a,-b` (repeatable, in order).
-  std::string cpu;
-  std::vector<std::string> target_feature_changes;
-  std::vector<std::pair<std::string, std::string>> remap;
-  // `--progress=auto|always|never` (progress.hpp); empty = AGNI_PROGRESS, else
-  // auto.
-  std::string progress_flag;
-  std::string color_flag;
-  std::string diagnostic_style_flag;
-  std::string priority_flag;
+    bool m_Json = false, m_Release = false, m_TraceResources = false, m_ErrorTraces = false, m_EmitLlvm = false,
+         m_EmitObj = false, m_DocCheck = false, m_CheckConventions = false, m_LintCheck = false, m_StrictBuild = false,
+         m_DenyWarnings = false;
+    bool m_HumanFormat = false, m_HtmlFormat = false, m_DocCommand = false;
+    bool m_LinkCpp = false;
+    // L3 (D639): `--test` builds the test runner executable
+    // (LoweringOptions::test).
+    bool m_TestBuild = false;
+    // VG (G1b): `--bench` builds the bench runner executable
+    // (LoweringOptions::bench).
+    bool m_BenchBuild = false;
+    bool m_BackendFlagSet = false;
+    std::optional<bool> m_DevSharedDepsFlag;
+    std::optional<bool> m_UnsafeChecksFlag;
+    bool m_Verbose = false;
+    bool m_ExplainCache = false;
+    std::string m_Command, m_Target;
+    std::filesystem::path m_Input, m_Output, m_TimingsPath, m_EmitDepsPath, m_ModuleRoot, m_SourcePlanPath, m_DocOut,
+        m_StdRoot, m_LayoutPath;
+    FileExport m_FileExport;
+    std::filesystem::path m_CacheRoot = std::filesystem::path(".agni") / "compiler";
+    // -j: codegen worker threads (D37); 0 = default_workers (one per hardware
+    // thread).
+    std::size_t m_Jobs = 0;
+    DiagnosticVersion m_Version = DiagnosticVersion::V11;
+    LoweringOptions::Debug m_DebugLevel = LoweringOptions::Debug::None;
+    // H1.5: `--sanitize=` set (empty = off); slice 5d: `--fuzz-target=` (fuzzer
+    // sets only).
+    std::string m_Sanitize, m_FuzzTarget;
+    // RF2.a1 (history.md#library-output): `--lib shared|static`; empty =
+    // executable.
+    std::string m_LibraryKind;
+    // RF2.b1: `--emit-header PATH` (with --lib): the C header of the exports.
+    std::filesystem::path m_HeaderPath;
+    // R6a.8: `--link-lib=NAME` system libraries, in first-use order.
+    std::vector<std::string> m_LinkLibraries;
+    // VG G3a/G3b: `--link-archive=PATH` static archives and `--link-cpp`.
+    std::vector<std::string> m_LinkArchives;
+    // P2 b8 kill switch: `--no-incremental` / AGNI_NO_INCREMENTAL=1 reads no
+    // cache (input-manifest no-op, module summaries, CGU manifest), so every CGU
+    // is built and linked as a clean build would; the records are still written.
+    bool m_NoIncremental;
+    // H2.4a (D581): `--unsafe-checks=on|off`; unset = on at O0, off at O2
+    // (--release). P2 a6 (D-P2.35): `--opt-level=0|1|2|3`; unset = 2 with
+    // --release, else 0. The level picks the code generator's recipe; --release
+    // keeps picking the profile (unsafe-checks default, source-plan chain,
+    // @build::profile).
+    int m_OptLevel = -1;
+    // `--test-modules FILE`: root-package modules (one logical name per line) the
+    // entry may never import, loaded anyway so their tests run.
+    std::string m_TestModulesPath;
+    std::string m_Lto;
+    std::string m_Backend;
+    // R6a-5: `--deny-panic-from=SYM,..` / `--panic-allowlist=FILE`
+    // (driver/panic_gate.h).
+    PanicGateOptions m_PanicGate;
+    // H5.3b: `--profile=NAME` (custom names inherit release with --release, else
+    // dev) and
+    // `--feature=NAME` (single-file builds: declares + enables, D-H5.12).
+    std::string m_Profile;
+    std::vector<std::string> m_Features;
+    // `--declare-feature=NAME`: declared, off; any one makes undeclared names
+    // E0804 (D-C303).
+    std::vector<std::string> m_DeclaredFeatures;
+    // H5.2: `--cpu=NAME` and `--target-feature=+a,-b` (repeatable, in order).
+    std::string m_Cpu;
+    std::vector<std::string> m_TargetFeatureChanges;
+    std::vector<std::pair<std::string, std::string>> m_Remap;
+    // `--progress=auto|always|never` (progress.hpp); empty = AGNI_PROGRESS, else
+    // auto.
+    std::string m_ProgressFlag;
+    std::string m_ColorFlag;
+    std::string m_DiagnosticStyleFlag;
+    std::string m_PriorityFlag;
 
- private:
-  struct Argument;
-  bool ValidateBuildOptions(Source& source) const;
-  bool ValidateOutputs(Source& source) const;
-  bool ParseReportOption(const Argument& option, Source& source,
-                         bool& version_seen);
-  bool ParseInstrumentationOption(const std::string& arg, Source& source);
-  bool ParseLinkOption(const std::string& arg, Source& source);
-  bool ParseTargetOption(const std::string& arg, Source& source);
-  bool ParseBackendOption(const std::string& arg, Source& source);
-  bool ParseOutputOption(const Argument& option, Source& source);
-  bool ParsePathOption(const Argument& option, Source& source);
-  bool ParseLimitOption(const Argument& option, Source& source);
-  bool ParseConsoleOption(const std::string& arg, Source& source);
-  void ReadDiagnosticPreferences(int argc, char* const* argv);
+private:
+    struct Argument;
+    auto ValidateBuildOptions(Source& source) const -> bool;
+    auto ValidateOutputs(Source& source) const -> bool;
+    auto ParseReportOption(const Argument& option, Source& source, bool& versionSeen) -> bool;
+    auto ParseInstrumentationOption(const std::string& arg, Source& source) -> bool;
+    auto ParseLinkOption(const std::string& arg, Source& source) -> bool;
+    auto ParseTargetOption(const std::string& arg, Source& source) -> bool;
+    auto ParseBackendOption(const std::string& arg, Source& source) -> bool;
+    auto ParseOutputOption(const Argument& option, Source& source) -> bool;
+    auto ParsePathOption(const Argument& option, Source& source) -> bool;
+    auto ParseLimitOption(const Argument& option, Source& source) -> bool;
+    auto ParseConsoleOption(const std::string& arg, Source& source) -> bool;
+    void ReadDiagnosticPreferences(int argc, char* const* argv);
 };
-}  // namespace Agni
+} // namespace Agni

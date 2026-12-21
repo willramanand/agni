@@ -44,316 +44,353 @@
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 #include "transform/AsyncTransform.hpp"
-namespace Agni {
-namespace {
-namespace fs = std::filesystem;
+namespace Agni
+{
+namespace
+{
+namespace Fs = std::filesystem;
 // Test-only (R3d.5): one JSON line per borrow fact, `{"kind":"move"|"loan",
 // ...}`, byte spans.
-void WriteBorrowFacts(const std::string& path, const BorrowFacts& facts,
-                      Source& source) {
-  const auto span = [](Span s) {
-    return "[" + std::to_string(s.m_Start) + "," + std::to_string(s.m_End) + "]";
-  };
-  std::string text;
-  for (const auto& move : facts.m_Moves) {
-    text += "{\"kind\":\"move\",\"file\":" + Agni::Support::JsonString(move.m_Source->m_Path) +
-            ",\"site\":" + span(move.m_Site) + ",\"value\":" + span(move.m_Value) +
-            ",\"certain\":" + (move.m_Certain ? "true" : "false") + "}\n";
-  }
-  for (const auto& loan : facts.m_Loans) {
-    text += "{\"kind\":\"loan\",\"file\":" + Agni::Support::JsonString(loan.m_Source->m_Path) +
-            ",\"taken\":" + span(loan.m_Taken) +
-            ",\"mut\":" + (loan.m_Mut ? "true" : "false") +
-            ",\"live\":" + std::to_string(loan.m_Live.size()) + "}\n";
-  }
-  if (auto wr = TryWriteWholeFile(path, text); !wr) {
-    RecordFailure(source, Diagnostic{"E9000", wr.error(), {0, 0},
-                                     source.Locate({0, 0})});
-  }
+void WriteBorrowFacts(const std::string& path, const BorrowFacts& facts, Source& source)
+{
+    const auto k_Span = [](Span s)
+    {
+        return "[" + std::to_string(s.m_Start) + "," + std::to_string(s.m_End) + "]";
+    };
+    std::string text;
+    for (const auto& move : facts.m_Moves)
+    {
+        text += "{\"kind\":\"move\",\"file\":" + Agni::Support::JsonString(move.m_Source->m_Path) +
+                ",\"site\":" + k_Span(move.m_Site) + ",\"value\":" + k_Span(move.m_Value) +
+                ",\"certain\":" + (move.m_Certain ? "true" : "false") + "}\n";
+    }
+    for (const auto& loan : facts.m_Loans)
+    {
+        text += "{\"kind\":\"loan\",\"file\":" + Agni::Support::JsonString(loan.m_Source->m_Path) +
+                ",\"taken\":" + k_Span(loan.m_Taken) + ",\"mut\":" + (loan.m_Mut ? "true" : "false") +
+                ",\"live\":" + std::to_string(loan.m_Live.size()) + "}\n";
+    }
+    if (auto wr = TryWriteWholeFile(path, text); !wr)
+    {
+        RecordFailure(source, Diagnostic{"E9000", wr.error(), {0, 0}, source.Locate({0, 0})});
+    }
 }
 
-void RestoreInstanceVerdicts(const FileRequest& file_request,
-                             const FilePlan& file_plan, Program& program,
-                             const BodySummaries* summaries) {
-  const auto recheck_env =
-      TryEnvironmentValue("AGNI_INTERNAL_RECHECK_INSTANCES");
-  const auto recheck_val =
-      (recheck_env && *recheck_env) ? **recheck_env : std::string{};
-  if (summaries && summaries->m_Read && InstanceVerdictCacheEnabled() &&
-      recheck_val != "fault" && !program.m_Units.empty()) {
-    if (const auto dir = InstanceVerdictCacheDirectory()) {
-      const bool wp = file_plan.optimize && GetO2Cgus() == O2Cgus::kWhole;
-      const bool cui =
-          file_request.opt_level >= 2 && GetO2Cgus() == O2Cgus::kModule;
-      const bool recheck = !recheck_val.empty();
-      const Digest slot_key = ComputeInstanceVerdictSlotKey(
-          summaries->m_Secret, program, wp, cui, recheck);
-      const fs::path iver_file = *dir / (ToHex(slot_key) + ".iver");
-      if (auto prev = ReadInstanceVerdictCache(summaries->m_Secret, iver_file,
-                                               k_InstanceVerdictMaxBytes);
-          prev && DigestEqual(prev->m_SlotKey, slot_key)) {
-        std::unordered_set<std::string> passed_verdict_keys;
-        passed_verdict_keys.reserve(prev->m_Entries.size());
-        for (const auto& ve : prev->m_Entries) {
-          if (ve.m_Passed && ve.m_VerdictKey != Digest{} &&
-              ve.m_TemplateDigest != Digest{} && ve.m_LayoutDigest != Digest{} &&
-              ve.m_ImplDigest != Digest{} && ve.m_ConstDigest != Digest{}) {
-            passed_verdict_keys.emplace(
-                reinterpret_cast<const char*>(ve.m_VerdictKey.data()),
-                ve.m_VerdictKey.size());
-          }
+void RestoreInstanceVerdicts(const FileRequest& fileRequest, const FilePlan& filePlan, Program& program,
+                             const BodySummaries* summaries)
+{
+    const auto k_RecheckEnv = TryEnvironmentValue("AGNI_INTERNAL_RECHECK_INSTANCES");
+    const auto k_RecheckVal = (k_RecheckEnv && *k_RecheckEnv) ? **k_RecheckEnv : std::string{};
+    if (summaries && summaries->m_Read && InstanceVerdictCacheEnabled() && k_RecheckVal != "fault" &&
+        !program.m_Units.empty())
+    {
+        if (const auto k_Dir = InstanceVerdictCacheDirectory())
+        {
+            const bool k_Wp = filePlan.m_Optimize && GetO2Cgus() == O2Cgus::Whole;
+            const bool k_Cui = fileRequest.m_OptLevel >= 2 && GetO2Cgus() == O2Cgus::Module;
+            const bool k_Recheck = !k_RecheckVal.empty();
+            const Digest k_SlotKey =
+                ComputeInstanceVerdictSlotKey(summaries->m_Secret, program, k_Wp, k_Cui, k_Recheck);
+            const Fs::path k_IverFile = *k_Dir / (ToHex(k_SlotKey) + ".iver");
+            if (auto prev = ReadInstanceVerdictCache(summaries->m_Secret, k_IverFile, k_InstanceVerdictMaxBytes);
+                prev && DigestEqual(prev->m_SlotKey, k_SlotKey))
+            {
+                std::unordered_set<std::string> passedVerdictKeys;
+                passedVerdictKeys.reserve(prev->m_Entries.size());
+                for (const auto& ve : prev->m_Entries)
+                {
+                    if (ve.m_Passed && ve.m_VerdictKey != Digest{} && ve.m_TemplateDigest != Digest{} &&
+                        ve.m_LayoutDigest != Digest{} && ve.m_ImplDigest != Digest{} && ve.m_ConstDigest != Digest{})
+                    {
+                        passedVerdictKeys.emplace(reinterpret_cast<const char*>(ve.m_VerdictKey.data()),
+                                                  ve.m_VerdictKey.size());
+                    }
+                }
+                program.m_VerifiedInstanceVerdicts.reserve(prev->m_Entries.size());
+                for (const auto& verdictEntry : prev->m_Entries)
+                {
+                    if (!verdictEntry.m_Passed || verdictEntry.m_VerdictKey == Digest{} ||
+                        verdictEntry.m_TemplateDigest == Digest{} || verdictEntry.m_LayoutDigest == Digest{} ||
+                        verdictEntry.m_ImplDigest == Digest{} || verdictEntry.m_ConstDigest == Digest{})
+                    {
+                        continue;
+                    }
+                    const bool k_DepsOk =
+                        std::ranges::all_of(verdictEntry.m_DepKeys,
+                                            [&](const Digest& dk)
+                                            {
+                                                return passedVerdictKeys.contains(
+                                                    std::string(reinterpret_cast<const char*>(dk.data()), dk.size()));
+                                            });
+                    if (!k_DepsOk)
+                    {
+                        continue;
+                    }
+                    program.m_VerifiedInstanceVerdicts.emplace(verdictEntry.m_InstanceId,
+                                                               Program::VerifiedInstanceVerdict{
+                                                                   verdictEntry.m_VerdictKey,
+                                                                   verdictEntry.m_TemplateDigest,
+                                                                   verdictEntry.m_LayoutDigest,
+                                                                   verdictEntry.m_ImplDigest,
+                                                                   verdictEntry.m_ConstDigest,
+                                                                   true,
+                                                                   verdictEntry.m_IsAsync,
+                                                               });
+                }
+            }
         }
-        program.m_VerifiedInstanceVerdicts.reserve(prev->m_Entries.size());
-        for (const auto& verdict_entry : prev->m_Entries) {
-          if (!verdict_entry.m_Passed || verdict_entry.m_VerdictKey == Digest{} ||
-              verdict_entry.m_TemplateDigest == Digest{} ||
-              verdict_entry.m_LayoutDigest == Digest{} ||
-              verdict_entry.m_ImplDigest == Digest{} ||
-              verdict_entry.m_ConstDigest == Digest{}) {
-            continue;
-          }
-          const bool deps_ok = std::ranges::all_of(
-              verdict_entry.m_DepKeys, [&](const Digest& dk) {
-                return passed_verdict_keys.contains(std::string(
-                    reinterpret_cast<const char*>(dk.data()), dk.size()));
-              });
-          if (!deps_ok) {
-            continue;
-          }
-          program.m_VerifiedInstanceVerdicts.emplace(
-              verdict_entry.m_InstanceId, Program::VerifiedInstanceVerdict{
-                                             verdict_entry.m_VerdictKey,
-                                             verdict_entry.m_TemplateDigest,
-                                             verdict_entry.m_LayoutDigest,
-                                             verdict_entry.m_ImplDigest,
-                                             verdict_entry.m_ConstDigest,
-                                             true,
-                                             verdict_entry.m_IsAsync,
-                                         });
-        }
-      }
     }
-  }
 }
-void RecordBodyWork(Timings& timings, const BodyCheckRunStats& bstats) {
-  timings.counters.parallel_body_tasks = bstats.m_Tasks;
-  timings.counters.parallel_body_workers = bstats.m_Workers;
-  timings.counters.parallel_body_fallbacks = bstats.m_Fallbacks;
+void RecordBodyWork(Timings& timings, const BodyCheckRunStats& bstats)
+{
+    timings.counters.parallel_body_tasks = bstats.m_Tasks;
+    timings.counters.parallel_body_workers = bstats.m_Workers;
+    timings.counters.parallel_body_fallbacks = bstats.m_Fallbacks;
 }
 
-[[nodiscard]] std::expected<void, SummaryStale> CheckTypes(
-    FileSession& session, const FilePlan& file_plan, ModuleLoad& modules,
-    SnapshotPlan& snapshots, Program& program, BodySummaries* summaries,
-    bool is_exec) {
-  auto& timings = session.timings;
-  BodyCheckRunStats body_stats;
-  const auto report = progress::CurrentPassReport();
-  bool stopped = false;
-  ClearThreadBail();
-  timings.measure("resolve_and_typecheck",
-                  [&] { Check(program, is_exec, &body_stats, &report); });
-  if (HasThreadBail()) {
-    stopped = true;
-    ClearThreadBail();
-  }
-  if (stopped) {
-    RecordBodyWork(timings, body_stats);
-    if (!((modules.std_hydrated_units > 0 || modules.pkg_hydrated_units > 0) &&
-          program.m_SnapshotReclaimFailed)) {
-      if (summaries && summaries->m_Stale) {
-        return std::unexpected(SummaryStale{});
-      }
-      SetThreadBail(ThreadBailKind::Stop);
-      return {};
-    }
-  }
-  if (summaries && summaries->m_Stale) {
-    return std::unexpected(SummaryStale{});
-  }
-  if ((modules.std_hydrated_units > 0 || modules.pkg_hydrated_units > 0) &&
-      program.m_SnapshotReclaimFailed) {
-    modules.ReloadFromSource(session, file_plan, snapshots, summaries, program);
-    if (HasThreadBail() || program.m_Units.empty()) {
-      RecordBodyWork(timings, body_stats);
-      return {};
-    }
+[[nodiscard]]
+auto CheckTypes(FileSession& session, const FilePlan& filePlan, ModuleLoad& modules, SnapshotPlan& snapshots,
+                Program& program, BodySummaries* summaries, bool isExec) -> std::expected<void, SummaryStale>
+{
+    auto& timings = session.m_Timings;
+    BodyCheckRunStats bodyStats;
+    const auto k_Report = progress::CurrentPassReport();
+    bool stopped = false;
     ClearThreadBail();
     timings.measure("resolve_and_typecheck",
-                    [&] { Check(program, is_exec, &body_stats, &report); });
-    if (summaries && summaries->m_Stale) {
-      ClearThreadBail();
-      return std::unexpected(SummaryStale{});
+                    [&]
+                    {
+                        Check(program, isExec, &bodyStats, &k_Report);
+                    });
+    if (HasThreadBail())
+    {
+        stopped = true;
+        ClearThreadBail();
     }
-    if (HasThreadBail()) {
-      RecordBodyWork(timings, body_stats);
-      return {};
+    if (stopped)
+    {
+        RecordBodyWork(timings, bodyStats);
+        if ((modules.m_StdHydratedUnits <= 0 && modules.m_PkgHydratedUnits <= 0) || !program.m_SnapshotReclaimFailed)
+        {
+            if (summaries && summaries->m_Stale)
+            {
+                return std::unexpected(SummaryStale{});
+            }
+            SetThreadBail(ThreadBailKind::Stop);
+            return {};
+        }
     }
-  }
-  RecordBodyWork(timings, body_stats);
-  const std::size_t total_hydrated =
-      modules.std_hydrated_units + modules.pkg_hydrated_units;
-  timings.counters.modules_checked =
-      program.m_Units.size() > total_hydrated
-          ? (program.m_Units.size() - total_hydrated)
-          : 0;
-  return {};
+    if (summaries && summaries->m_Stale)
+    {
+        return std::unexpected(SummaryStale{});
+    }
+    if ((modules.m_StdHydratedUnits > 0 || modules.m_PkgHydratedUnits > 0) && program.m_SnapshotReclaimFailed)
+    {
+        modules.ReloadFromSource(session, filePlan, snapshots, summaries, program);
+        if (HasThreadBail() || program.m_Units.empty())
+        {
+            RecordBodyWork(timings, bodyStats);
+            return {};
+        }
+        ClearThreadBail();
+        timings.measure("resolve_and_typecheck",
+                        [&]
+                        {
+                            Check(program, isExec, &bodyStats, &k_Report);
+                        });
+        if (summaries && summaries->m_Stale)
+        {
+            ClearThreadBail();
+            return std::unexpected(SummaryStale{});
+        }
+        if (HasThreadBail())
+        {
+            RecordBodyWork(timings, bodyStats);
+            return {};
+        }
+    }
+    RecordBodyWork(timings, bodyStats);
+    const std::size_t k_TotalHydrated = modules.m_StdHydratedUnits + modules.m_PkgHydratedUnits;
+    timings.counters.modules_checked =
+        program.m_Units.size() > k_TotalHydrated ? (program.m_Units.size() - k_TotalHydrated) : 0;
+    return {};
 }
 
-CHeader LibraryHeader(const FileRequest& file_request,
-                      const FilePlan& file_plan, Source& source,
-                      const Program& program, bool syntax_failed) {
-  if (!file_plan.library || syntax_failed) return {};
-  // RF2.a1 (D-C379): one root, one artifact kind; a library has no entry shim.
-  for (const auto& f : program.m_Units[0]->m_Module.m_Functions) {
-    if (f.m_Name == "main") {
-      RecordFailure(
-          source,
-          Diagnostic{"E0005",
-                     "a --lib root must not define fn main (one root builds "
-                     "one artifact: drop main or build an executable)",
-                     f.m_Span, source.Locate(f.m_Span)});
-      return {};
+auto LibraryHeader(const FileRequest& fileRequest, const FilePlan& filePlan, Source& source, const Program& program,
+                   bool syntaxFailed) -> CHeader
+{
+    if (!filePlan.m_Library || syntaxFailed)
+    {
+        return {};
     }
-  }
-  // RF2.b1 (D-C382): generated from the checked program; written after the
-  // link.
-  if (!file_request.header_path.empty()) {
-    return GenerateCHeader(program,
-                           {file_request.header_path.filename().string(),
-                            file_request.library_kind == "shared"});
-  }
+    // RF2.a1 (D-C379): one root, one artifact kind; a library has no entry shim.
+    for (const auto& f : program.m_Units[0]->m_Module.m_Functions)
+    {
+        if (f.m_Name == "main")
+        {
+            RecordFailure(source, Diagnostic{"E0005",
+                                             "a --lib root must not define fn main (one root builds "
+                                             "one artifact: drop main or build an executable)",
+                                             f.m_Span, source.Locate(f.m_Span)});
+            return {};
+        }
+    }
+    // RF2.b1 (D-C382): generated from the checked program; written after the
+    // link.
+    if (!fileRequest.m_HeaderPath.empty())
+    {
+        return GenerateCHeader(program,
+                               {fileRequest.m_HeaderPath.filename().string(), fileRequest.m_LibraryKind == "shared"});
+    }
 
-  return {};
+    return {};
 }
 
-[[nodiscard]] std::expected<void, SummaryStale> CheckOwnership(
-    Program& program, Source& source, Timings& timings) {
-  const auto report = progress::CurrentPassReport();
-  timings.measure("reference_loans", [&] {
-    // Test-only (R3d.5 contract test): AGNI_INTERNAL_BORROW_FACTS=<file> writes
-    // the borrow facts (borrow/facts.h) as JSON lines, also when the check
-    // fails.
-    const auto facts_env = TryEnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
-    const auto facts_file =
-        facts_env ? *facts_env : std::optional<std::string>{};
-    ClearThreadBail();
-    if (!facts_file) {
-      CheckBorrows(program, timings.counters.borrow_work, false, nullptr,
-                    &report);
-      return;
+[[nodiscard]]
+auto CheckOwnership(Program& program, Source& source, Timings& timings) -> std::expected<void, SummaryStale>
+{
+    const auto k_Report = progress::CurrentPassReport();
+    timings.measure("reference_loans",
+                    [&]
+                    {
+                        // Test-only (R3d.5 contract test): AGNI_INTERNAL_BORROW_FACTS=<file> writes
+                        // the borrow facts (borrow/facts.h) as JSON lines, also when the check
+                        // fails.
+                        const auto k_FactsEnv = TryEnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
+                        const auto k_FactsFile = k_FactsEnv ? *k_FactsEnv : std::optional<std::string>{};
+                        ClearThreadBail();
+                        if (!k_FactsFile)
+                        {
+                            CheckBorrows(program, timings.counters.borrow_work, false, nullptr, &k_Report);
+                            return;
+                        }
+                        BorrowFacts facts;
+                        CheckBorrows(program, timings.counters.borrow_work, false, &facts, &k_Report);
+                        WriteBorrowFacts(*k_FactsFile, facts, source);
+                    });
+    if (HasThreadBail() || !source.m_Diagnostics.empty())
+    {
+        return {};
     }
-    BorrowFacts facts;
-    CheckBorrows(program, timings.counters.borrow_work, false, &facts,
-                  &report);
-    WriteBorrowFacts(*facts_file, facts, source);
-  });
-  if (HasThreadBail() || !source.m_Diagnostics.empty()) {
+    if (const auto k_Collected = CollectConsumedSurfaces(program); !k_Collected)
+    {
+        std::fprintf(stderr, "internal error: %s\n", k_Collected.error().c_str());
+        std::fflush(stderr);
+        std::abort();
+    }
+    if (const auto k_Verified = VerifyPostBorrowSurfaces(program); !k_Verified)
+    {
+        return std::unexpected(SummaryStale{});
+    }
+    // R9 step 4: the async state-machine layout needs the checked, borrow-checked
+    // bodies.
+    if (!ReportPinning(program, source))
+    {
+        return {};
+    }
+    AsyncTransform(program, false, k_Report.m_Work);
+    if (HasThreadBail() || !source.m_Diagnostics.empty())
+    {
+        return {};
+    }
+    if (!ValidateDeclaredLinkLibraries(program))
+    {
+        return {};
+    }
     return {};
-  }
-  if (const auto collected = CollectConsumedSurfaces(program); !collected) {
-    std::fprintf(stderr, "internal error: %s\n", collected.error().c_str());
-    std::fflush(stderr);
-    std::abort();
-  }
-  if (const auto verified = VerifyPostBorrowSurfaces(program); !verified) {
-    return std::unexpected(SummaryStale{});
-  }
-  // R9 step 4: the async state-machine layout needs the checked, borrow-checked
-  // bodies.
-  if (!ReportPinning(program, source)) {
-    return {};
-  }
-  AsyncTransform(program, false, report.m_Work);
-  if (HasThreadBail() || !source.m_Diagnostics.empty()) {
-    return {};
-  }
-  if (!ValidateDeclaredLinkLibraries(program)) {
-    return {};
-  }
-  return {};
 }
 
-void PublishCheckedStd(const ModuleLoad& modules, SnapshotPlan& snapshots,
-                       Program& program, Timings& timings) {
-  // Phase 8A: best-effort atomic publish/merge of checked `shipped_std` units
-  // into
-  // `<std_cache>/snapshot/<ctx_key>.cxmod` whenever any `shipped_std` unit was
-  // checked fresh (zero write cost when all imported stdlib units hit the
-  // snapshot!).
-  if (snapshots.std_snapshot_want && !modules.decl_only_std &&
-      !snapshots.std_root_canon.empty() && snapshots.std_cache &&
-      snapshots.std_cache->Enabled() && program.m_PhasesComplete &&
-      program.m_BorrowsChecked && !program.m_Units.empty() &&
-      !program.m_Units[0]->m_ShippedStd) {
-    std::size_t total_std = 0;
-    for (std::size_t i = 1; i < program.m_Units.size(); ++i) {
-      if (program.m_Units[i]->m_ShippedStd) {
-        ++total_std;
-      }
+void PublishCheckedStd(const ModuleLoad& modules, SnapshotPlan& snapshots, Program& program, Timings& timings)
+{
+    // Phase 8A: best-effort atomic publish/merge of checked `shipped_std` units
+    // into
+    // `<std_cache>/snapshot/<ctx_key>.cxmod` whenever any `shipped_std` unit was
+    // checked fresh (zero write cost when all imported stdlib units hit the
+    // snapshot!).
+    if (snapshots.m_StdSnapshotWant && !modules.m_DeclOnlyStd && !snapshots.m_StdRootCanon.empty() &&
+        snapshots.m_StdCache && snapshots.m_StdCache->Enabled() && program.m_PhasesComplete &&
+        program.m_BorrowsChecked && !program.m_Units.empty() && !program.m_Units[0]->m_ShippedStd)
+    {
+        std::size_t totalStd = 0;
+        for (std::size_t i = 1; i < program.m_Units.size(); ++i)
+        {
+            if (program.m_Units[i]->m_ShippedStd)
+            {
+                ++totalStd;
+            }
+        }
+        if (totalStd > modules.m_StdHydratedUnits)
+        {
+            timings.measure("std_snapshot_write",
+                            [&]
+                            {
+                                snapshots.m_StdCache->PublishSnapshot(snapshots.m_StdSnapKey,
+                                                                      snapshots.m_StdSnapCtxDigest, program,
+                                                                      snapshots.m_StdRootCanon);
+                            });
+        }
     }
-    if (total_std > modules.std_hydrated_units) {
-      timings.measure("std_snapshot_write", [&] {
-        snapshots.std_cache->PublishSnapshot(snapshots.std_snap_key,
-                                             snapshots.std_snap_ctx_digest,
-                                             program, snapshots.std_root_canon);
-      });
-    }
-  }
 }
-}  // namespace
+} // namespace
 
-std::expected<CHeader, SummaryStale> CheckFileProgram(
-    FileSession& session, const FilePlan& file_plan, ModuleLoad& modules,
-    SnapshotPlan& snapshots, Program& program, BodySummaries* summaries,
-    FileCheckOptions options) {
-  if (HasThreadBail() || program.m_Units.empty()) {
-    return {};
-  }
-  auto& active = session.active;
-  auto& checks = session.checks;
-  active = "types";
-  program.m_LibraryBuild = file_plan.library;
-  program.m_ExecutableBuild = options.executable;
-  RestoreInstanceVerdicts(session.file_request, file_plan, program, summaries);
-  if (const auto types_ok = CheckTypes(session, file_plan, modules, snapshots,
-                                       program, summaries, options.executable);
-      !types_ok) {
-    return std::unexpected(types_ok.error());
-  }
-  if (HasThreadBail()) {
-    return {};
-  }
-  CHeader header;
-  WithMergedDiagnostics(session.source, program.m_Units, [&] {
-    header = LibraryHeader(session.file_request, file_plan, session.source,
-                           program, options.syntax_failed);
-  });
-  if (HasThreadBail() ||
-      (!session.source.m_Diagnostics.empty() && !options.syntax_failed)) {
-    return {};
-  }
-  if (options.syntax_failed) {
-    // Types covered only what parsed: `partial` (a type error there makes it
-    // `failed`, above); an incomplete file is never borrow-checked or lowered
-    // (D227, D267).
-    checks[active] = "partial";
+auto CheckFileProgram(FileSession& session, const FilePlan& filePlan, ModuleLoad& modules, SnapshotPlan& snapshots,
+                      Program& program, BodySummaries* summaries, FileCheckOptions options)
+    -> std::expected<CHeader, SummaryStale>
+{
+    if (HasThreadBail() || program.m_Units.empty())
+    {
+        return {};
+    }
+    auto& active = session.m_Active;
+    auto& checks = session.m_Checks;
+    active = "types";
+    program.m_LibraryBuild = filePlan.m_Library;
+    program.m_ExecutableBuild = options.m_Executable;
+    RestoreInstanceVerdicts(session.m_FileRequest, filePlan, program, summaries);
+    if (const auto k_TypesOk =
+            CheckTypes(session, filePlan, modules, snapshots, program, summaries, options.m_Executable);
+        !k_TypesOk)
+    {
+        return std::unexpected(k_TypesOk.error());
+    }
+    if (HasThreadBail())
+    {
+        return {};
+    }
+    CHeader header;
+    WithMergedDiagnostics(session.m_Source, program.m_Units,
+                          [&]
+                          {
+                              header = LibraryHeader(session.m_FileRequest, filePlan, session.m_Source, program,
+                                                     options.m_SyntaxFailed);
+                          });
+    if (HasThreadBail() || (!session.m_Source.m_Diagnostics.empty() && !options.m_SyntaxFailed))
+    {
+        return {};
+    }
+    if (options.m_SyntaxFailed)
+    {
+        // Types covered only what parsed: `partial` (a type error there makes it
+        // `failed`, above); an incomplete file is never borrow-checked or lowered
+        // (D227, D267).
+        checks[active] = "partial";
+        active.clear();
+        return {};
+    }
+    checks[active] = "passed";
+    active = "ownership";
+
+    if (const auto k_OwnershipOk = CheckOwnership(program, session.m_Source, session.m_Timings); !k_OwnershipOk)
+    {
+        return std::unexpected(k_OwnershipOk.error());
+    }
+    if (HasThreadBail() || !session.m_Source.m_Diagnostics.empty())
+    {
+        return {};
+    }
+    PublishCheckedStd(modules, snapshots, program, session.m_Timings);
+    checks[active] = "passed";
     active.clear();
-    return {};
-  }
-  checks[active] = "passed";
-  active = "ownership";
-
-  if (const auto ownership_ok =
-          CheckOwnership(program, session.source, session.timings);
-      !ownership_ok) {
-    return std::unexpected(ownership_ok.error());
-  }
-  if (HasThreadBail() || !session.source.m_Diagnostics.empty()) {
-    return {};
-  }
-  PublishCheckedStd(modules, snapshots, program, session.timings);
-  checks[active] = "passed";
-  active.clear();
-  return header;
+    return header;
 }
-}  // namespace Agni
+} // namespace Agni

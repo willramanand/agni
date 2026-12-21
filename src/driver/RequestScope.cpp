@@ -10,94 +10,115 @@
 
 #include "platform/Environment.hpp"
 
-namespace Agni {
-namespace {
-void RestoreStream(std::ostream& stream, std::streambuf* original) noexcept {
-  // Clear stream exception flags so flushing or detaching a disconnected
-  // stream never throws during rollback.
-  stream.exceptions(std::ios_base::goodbit);
-  stream.flush();
-  stream.rdbuf(original);
+namespace Agni
+{
+namespace
+{
+void RestoreStream(std::ostream& stream, std::streambuf* original) noexcept
+{
+    // Clear stream exception flags so flushing or detaching a disconnected
+    // stream never throws during rollback.
+    stream.exceptions(std::ios_base::goodbit);
+    stream.flush();
+    stream.rdbuf(original);
 }
-}  // namespace
+} // namespace
 
-void RequestScope::Capture(std::ostringstream& output,
-                           std::ostringstream& errors) {
-  output_ = &output;
-  errors_ = &errors;
-  saved_output_ = std::cout.rdbuf(output.rdbuf());
-  saved_errors_ = std::cerr.rdbuf(errors.rdbuf());
-}
-
-std::error_code RequestScope::EnterDirectory(
-    const std::filesystem::path& directory) {
-  std::error_code error;
-  if (directory.empty()) {
-    return error;
-  }
-  directory_ = std::filesystem::current_path(error);
-  if (!error) {
-    std::filesystem::current_path(directory, error);
-  }
-  return error;
+void RequestScope::Capture(std::ostringstream& output, std::ostringstream& errors)
+{
+    m_Output = &output;
+    m_Errors = &errors;
+    m_SavedOutput = std::cout.rdbuf(output.rdbuf());
+    m_SavedErrors = std::cerr.rdbuf(errors.rdbuf());
 }
 
-std::expected<void, std::string> RequestScope::ApplyEnvironment(
-    const ForwardedEnvironment& baseline, const ForwardedEnvironment& request) {
-  // Complete every allocation for the undo log before mutating the process.
-  // Windows conversion is done here too, never during stack unwinding.
-  restore_.reserve(baseline.size() + request.size());
-  for (const auto& [key, variable] : baseline) {
-    restore_.emplace_back(variable.first, variable.second);
-  }
-  for (const auto& [key, variable] : request) {
-    if (!baseline.contains(key)) {
-      restore_.emplace_back(variable.first);
-    }
-  }
-  for (const auto& [key, variable] : baseline) {
-    if (!request.contains(key) && !ProcessVariable(variable.first).Apply()) {
-      return std::unexpected("cannot clear forwarded process variable");
-    }
-  }
-  for (const auto& [key, variable] : request) {
-    if (!ProcessVariable(variable.first, variable.second).Apply()) {
-      return std::unexpected("cannot set forwarded process variable");
-    }
-  }
-  return {};
-}
-
-void RequestScope::DiscardOutput() {
-  std::cout.clear();
-  std::cerr.clear();
-  std::cout.flush();
-  std::cerr.flush();
-  output_->str("");
-  output_->clear();
-  errors_->str("");
-  errors_->clear();
-}
-
-RequestScope::~RequestScope() {
-  if (errors_) {
-    RestoreStream(std::cerr, saved_errors_);
-  }
-  if (output_) {
-    RestoreStream(std::cout, saved_output_);
-  }
-  for (const auto& variable : restore_) {
-    if (!variable.Apply()) {
-      reusable_ = false;
-    }
-  }
-  if (!directory_.empty()) {
+auto RequestScope::EnterDirectory(const std::filesystem::path& directory) -> std::error_code
+{
     std::error_code error;
-    std::filesystem::current_path(directory_, error);
-    if (error) {
-      reusable_ = false;
+    if (directory.empty())
+    {
+        return error;
     }
-  }
+    m_Directory = std::filesystem::current_path(error);
+    if (!error)
+    {
+        std::filesystem::current_path(directory, error);
+    }
+    return error;
 }
 
-}  // namespace Agni
+auto RequestScope::ApplyEnvironment(const ForwardedEnvironment& baseline, const ForwardedEnvironment& request)
+    -> std::expected<void, std::string>
+{
+    // Complete every allocation for the undo log before mutating the process.
+    // Windows conversion is done here too, never during stack unwinding.
+    m_Restore.reserve(baseline.size() + request.size());
+    for (const auto& [k_Key, k_Variable] : baseline)
+    {
+        m_Restore.emplace_back(k_Variable.first, k_Variable.second);
+    }
+    for (const auto& [k_Key, k_Variable] : request)
+    {
+        if (!baseline.contains(k_Key))
+        {
+            m_Restore.emplace_back(k_Variable.first);
+        }
+    }
+    for (const auto& [k_Key, k_Variable] : baseline)
+    {
+        if (!request.contains(k_Key) && !ProcessVariable(k_Variable.first).Apply())
+        {
+            return std::unexpected("cannot clear forwarded process variable");
+        }
+    }
+    for (const auto& [k_Key, k_Variable] : request)
+    {
+        if (!ProcessVariable(k_Variable.first, k_Variable.second).Apply())
+        {
+            return std::unexpected("cannot set forwarded process variable");
+        }
+    }
+    return {};
+}
+
+void RequestScope::DiscardOutput()
+{
+    std::cout.clear();
+    std::cerr.clear();
+    std::cout.flush();
+    std::cerr.flush();
+    m_Output->str("");
+    m_Output->clear();
+    m_Errors->str("");
+    m_Errors->clear();
+}
+
+RequestScope::~RequestScope()
+{
+    if (m_Errors)
+    {
+        RestoreStream(std::cerr, m_SavedErrors);
+    }
+    if (m_Output)
+    {
+        RestoreStream(std::cout, m_SavedOutput);
+    }
+    for (const auto& variable : m_Restore)
+    {
+        if (!variable.Apply())
+        {
+            m_Reusable = false;
+        }
+    }
+    if (!m_Directory.empty())
+    {
+        std::error_code error;
+        std::filesystem::current_path(m_Directory, error);
+        if (error)
+        {
+            m_Reusable = false;
+        }
+    }
+}
+
+} // namespace Agni
