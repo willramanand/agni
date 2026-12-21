@@ -5,6 +5,7 @@ Usage: test_check_cpp.py WORK [unittest args]"""
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -217,6 +218,7 @@ class ChangedScope(unittest.TestCase):
     any *.cmake) widens the scope to every source; a plain source change keeps it to that source."""
 
     def setUp(self):
+        self._saved_git_env = {k: os.environ.pop(k) for k in list(os.environ) if k.startswith("GIT_")}
         shutil.rmtree(WORK, ignore_errors=True)
         for name in ("src/a.cpp", "src/b.cpp", "scripts/flags.cmake", "tools/x/CMakeLists.txt", "docs/x.md"):
             (WORK / name).parent.mkdir(parents=True, exist_ok=True)
@@ -229,6 +231,7 @@ class ChangedScope(unittest.TestCase):
 
     def tearDown(self):
         shutil.rmtree(WORK, ignore_errors=True)
+        os.environ.update(self._saved_git_env)
 
     def git(self, *args):
         return check_cpp.subprocess.check_output(["git", *args], cwd=WORK, text=True)
