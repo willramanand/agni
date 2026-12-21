@@ -203,7 +203,7 @@ def affected_inputs(changed, root, build):
         inputs.update(root / output for output in TABLE_INPUTS.get(name, ()))
         if name.startswith("docs/manual/"):
             inputs.add(root / "src/diagnostic_chapters.inc")
-        if name.startswith(("tools/fmt-cx/", "stdlib/")):
+        if name.startswith(("tools/fmt/", "stdlib/")):
             inputs.add(generated / "agni_fmt.h")
         if name.startswith("runtime/"):
             inputs.add(generated / ("natvis.inc" if name.endswith(".natvis") else "runtime_objects.inc"))

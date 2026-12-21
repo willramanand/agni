@@ -1,6 +1,6 @@
 module directives;
 
-// Fuzz seed (S1 slice 9): built-in directive stacks for the fmt-cx differential mutants.
+// Fuzz seed (S1 slice 9): built-in directive stacks for the tools/fmt differential mutants.
 @link::name("type")
 pub extern C fn type_(x: c_int): c_int;
 @link::name("g") extern C let g: c_int;

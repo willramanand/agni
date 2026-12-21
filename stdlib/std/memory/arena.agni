@@ -21,7 +21,7 @@ import std::memory::core::StableList;
 import std::cell::Cell;
 
 type SlotPtr<ref T> = T*;
-// `block.cast<ChunkHeader>()` trips tools/fmt-cx (debt row), so headers go through transmute.
+// `block.cast<ChunkHeader>()` trips tools/fmt (debt row), so headers go through transmute.
 type HeaderPtr = ChunkHeader*;
 
 /// Bytes in the first chunk; each later bump chunk doubles.

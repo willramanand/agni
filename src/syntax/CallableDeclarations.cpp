@@ -770,7 +770,7 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f, bool writtenUnsafe
         {
             // R5c.1 slice 3: the formatter keeps a plain `fn Owner<T>.m` (E0419 in
             // the checker) as written, so its tokens go through the layout as type
-            // args (fmt-cx `type_arguments`).
+            // args (tools/fmt `type_arguments`).
             m_Position = k_OwnerStart;
             ParseTypeArguments();
             if (m_Stopped)

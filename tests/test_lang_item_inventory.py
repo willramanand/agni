@@ -52,7 +52,7 @@ def sources():
 
 class LangItemInventory(unittest.TestCase):
     def test_formatter_choices_match_registry(self):
-        layout = (ROOT / 'tools' / 'fmt-cx' / 'layout.agni').read_text(encoding='utf-8')
+        layout = (ROOT / 'tools' / 'fmt' / 'layout.agni').read_text(encoding='utf-8')
         choices = re.search(r'fn lang_item\([^{]*\{\s*let names = "([^"]+)"\.bytes\(\)', layout)
         self.assertIsNotNone(choices)
         normalized = ['Cx' if name == 'Context' else name for name in choices[1].split()]

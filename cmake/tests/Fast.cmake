@@ -51,11 +51,11 @@ set(agni_test_costs
   ir-sink-equivalence-0 600 ir-sink-equivalence-1 600 ir-sink-equivalence-2 600 ir-sink-equivalence-3 600
   ir-sink-equivalence-4 600 ir-sink-equivalence-5 600 ir-sink-equivalence-6 600 ir-sink-equivalence-7 600
   borrow-diff-slow 870 gen-project 535 lsp-incremental-full 500 vendor-repro-net 430
-  vendor-aws-lc-upstream 370 bench-builds 350 borrow-harness 270 fmt-cx-layout 270 vendor-curl 265
+  vendor-aws-lc-upstream 370 bench-builds 350 borrow-harness 270 fmt-layout 270 vendor-curl 265
   project-tool-2 230 borrow-model-slow 200 bind-c-sdk 185
   # G2 (fast) poles: the smoke shards finished last in a -j 8 G2 without hints.
   borrow-harness 150 c-struct-twins 120 conformance-smoke-0 120 conformance-smoke-1 120 conformance-smoke-2 120
-  manual-doctest-0 100 manual-doctest-1 100 manual-doctest-2 100 manual-doctest-3 100 fmt-cx-render 100)
+  manual-doctest-0 100 manual-doctest-1 100 manual-doctest-2 100 manual-doctest-3 100 fmt-render 100)
 while(agni_test_costs)
   list(POP_FRONT agni_test_costs agni_cost_name agni_cost_seconds)
   if(TEST ${agni_cost_name})

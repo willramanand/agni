@@ -225,25 +225,25 @@ add_executable(agni-utf8-probe tests/Utf8ProbeTests.cpp)
 target_include_directories(agni-utf8-probe PRIVATE src)
 agni_host_core(agni-utf8-probe)
 add_test(NAME utf8-oracle COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_utf8.py" "$<TARGET_FILE:agni-utf8-probe>" "${CMAKE_CURRENT_BINARY_DIR}/test-utf8-work")
-# S1 slice 1 (history.md#crux-fmt-s1): Agni formatter lexer (tools/fmt-cx) vs the C++ token stream.
+# S1 slice 1 (history.md#crux-fmt-s1): Agni formatter lexer (tools/fmt) vs the C++ token stream.
 add_executable(agni-lex-probe tests/syntax/LexProbeTests.cpp)
 target_link_libraries(agni-lex-probe PRIVATE agni_frontend)
 agni_host_core(agni-lex-probe)
-add_test(NAME fmt-cx-lexer COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fmt_cx.py" "$<TARGET_FILE:agni>" "$<TARGET_FILE:agni-lex-probe>" "${CMAKE_CURRENT_BINARY_DIR}/test-fmt-cx-work")
+add_test(NAME fmt-lexer COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fmt.py" "$<TARGET_FILE:agni>" "$<TARGET_FILE:agni-lex-probe>" "${CMAKE_CURRENT_BINARY_DIR}/test-fmt-work")
 # T2 (D-T2.2): PROCESSORS 4 = ctest -j weight for a test with its own pool; the pools keep their own sizes
-# (fmt-cx: all CPUs, borrow-model / borrow-diff: 8 / 4): capping fmt-cx at 4 workers made G2 slower.
-set_tests_properties(fmt-cx-lexer PROPERTIES LABELS fast PROCESSORS 4)
+# (fmt: all CPUs, borrow-model / borrow-diff: 8 / 4): capping fmt at 4 workers made G2 slower.
+set_tests_properties(fmt-lexer PROPERTIES LABELS fast PROCESSORS 4)
 # S1 slice 3: Agni formatter layout parser (declarations) vs the C++ SyntaxLayout roles.
-add_test(NAME fmt-cx-layout COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fmt_cx.py" --layout "$<TARGET_FILE:agni>" "$<TARGET_FILE:agni-lex-probe>" "${CMAKE_CURRENT_BINARY_DIR}/test-fmt-cx-layout-work")
-set_tests_properties(fmt-cx-layout PROPERTIES LABELS fast PROCESSORS 4)
-# S1 slices 5-8: `fmt-cx` output bytes vs `agni fmt` (corpus x option sets), CLI behavior, and the
+add_test(NAME fmt-layout COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fmt.py" --layout "$<TARGET_FILE:agni>" "$<TARGET_FILE:agni-lex-probe>" "${CMAKE_CURRENT_BINARY_DIR}/test-fmt-layout-work")
+set_tests_properties(fmt-layout PROPERTIES LABELS fast PROCESSORS 4)
+# S1 slices 5-8: `tools/fmt` output bytes vs `agni fmt` (corpus x option sets), CLI behavior, and the
 # seeded fuzz differential over the agni-fuzz-formatter seeds.
-add_test(NAME fmt-cx-render COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fmt_cx.py" --render "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-fmt-cx-render-work")
-set_tests_properties(fmt-cx-render PROPERTIES LABELS fast PROCESSORS 4)
-add_test(NAME fmt-cx-cli COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fmt_cx.py" --cli "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-fmt-cx-cli-work")
-set_tests_properties(fmt-cx-cli PROPERTIES LABELS fast)
-add_test(NAME fmt-cx-fuzz COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fmt_cx.py" --fuzz "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-fmt-cx-fuzz-work")
-set_tests_properties(fmt-cx-fuzz PROPERTIES LABELS fast PROCESSORS 4)
+add_test(NAME fmt-render COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fmt.py" --render "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-fmt-render-work")
+set_tests_properties(fmt-render PROPERTIES LABELS fast PROCESSORS 4)
+add_test(NAME fmt-cli COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fmt.py" --cli "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-fmt-cli-work")
+set_tests_properties(fmt-cli PROPERTIES LABELS fast)
+add_test(NAME fmt-fuzz COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fmt.py" --fuzz "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-fmt-fuzz-work")
+set_tests_properties(fmt-fuzz PROPERTIES LABELS fast PROCESSORS 4)
 # D-C263: run the integrated formatter from the staged single-tool installation.
 set(agni_stage_args)
 if(AGNI_LLVM_LIBRARY AND AGNI_LIBCLANG_LIBRARY AND (WIN32 OR AGNI_SELECTED_LLD))

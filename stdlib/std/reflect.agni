@@ -395,7 +395,7 @@ pub fn FieldInfo.link_name_c(): Slice<u8> {
 
 // True when `V` is exactly this field's scalar kind (v1 access covers bool, integers and
 // floats; D1066).
-// (A free fn: tools/fmt-cx refuses a generic method call, debt row R5.6b.)
+// (A free fn: tools/fmt refuses a generic method call, debt row R5.6b.)
 fn accepts<V>(code: u32, size: usize): bool {
     let want = reflect_kind<V>();
     return want <= 10 && want == code && memory_core::size_of<V>() == size;

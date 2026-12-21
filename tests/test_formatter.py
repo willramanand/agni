@@ -64,7 +64,7 @@ class FormatterTests(unittest.TestCase):
         self.assertIn(b'\nthread_local static COUNT: Cell<u32> = Cell.new(0);\nstatic N: u32 = 3;\n',formatted)
 
     def test_written_owner_args_are_kept(self):
-        # fmt-cx-fuzz find: `type H<T>.I.Name = X;` (E0419 program) lost its `<T>` (the parser
+        # fmt-fuzz find: `type H<T>.I.Name = X;` (E0419 program) lost its `<T>` (the parser
         # skipped the owner args without recording layout tokens); `fn H<T>.m` already kept them.
         source=('module m;\ninterface G<A> { type Out; }\nstruct H<T>: G<i32> { v: T; }\n'
                 'type  H<T>::G<i32>::Out = T;\ntype H<H<u8>>::G<i32>::Out = u8;\nfn H<T>.m() {}\n')

@@ -1,4 +1,4 @@
-/// Syntax-shape parser for the Crux formatter, part 1 (S1 slice 3, docs/history.md#crux-fmt-s1,
+/// Syntax-shape parser for the Agni formatter, part 1 (S1 slice 3, docs/history.md#crux-fmt-s1,
 /// D-C44): the declaration grammar of `src/parser.cpp` (`Parser::module` / `signature` / `type` /
 /// `generic_params` / `type_arguments` / `target_annotations`) without semantics or AST. It records
 /// what the C++ parser feeds `SyntaxLayout`: a role per token start byte (sorted, a later mark on

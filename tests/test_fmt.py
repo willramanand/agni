@@ -1,14 +1,14 @@
 """S1 slices 1-2 (docs/history.md#crux-fmt-s1): the Agni formatter lexer
-(tools/fmt-cx/lex.agni) must produce the C++ lexer's piece stream (tokens + trivia, kind + byte
+(tools/fmt/lex.agni) must produce the C++ lexer's piece stream (tokens + trivia, kind + byte
 span each, End included) on every .agni file in the repo, and fail where the C++ lexer fails with
 the same code + span (corpus files C++ rejects + the SNIPPETS below).
 
-Usage: test_fmt_cx.py [--layout] <agni> <lex-probe> <workdir> [file.agni ...]
+Usage: test_fmt.py [--layout] <agni> <lex-probe> <workdir> [file.agni ...]
 (`--layout`: slice 3 layout parser roles vs `lex-probe --roles`, see LAYOUT_PROGRAM.)
-       test_fmt_cx.py --render <agni> <workdir> [file.agni ...]
+       test_fmt.py --render <agni> <workdir> [file.agni ...]
 (`--render`: Agni vs C++ formatter bytes for the default options and OPTION_SETS,
 generated programs for the safety-net trips NET_TRIPS and BAD_OPTIONS.)
-       test_fmt_cx.py --cli|--fuzz <agni> <workdir>
+       test_fmt.py --cli|--fuzz <agni> <workdir>
 (`--cli`: exit codes, stdin, directory walk, config lookup, untouched files, engine selection.
 `--fuzz`: seeded differential over the formatter seed set.)
 
@@ -34,9 +34,9 @@ import job_guard
 from git_files import tracked_names  # tests/ is sys.path[0] when run as a script
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-LEXER = ROOT / "tools" / "fmt-cx" / "lex.agni"
-LAYOUT = ROOT / "tools" / "fmt-cx" / "layout.agni"
-WRITER = ROOT / "tools" / "fmt-cx" / "writer.agni"
+LEXER = ROOT / "tools" / "fmt" / "lex.agni"
+LAYOUT = ROOT / "tools" / "fmt" / "layout.agni"
+WRITER = ROOT / "tools" / "fmt" / "writer.agni"
 SKIP_DIRS = {".git", ".claude", "third_party"}
 # Worker pool size: AGNI_TEST_JOBS (ctest sets it to match the test's PROCESSORS, T2 D-T2.2), else every CPU.
 JOBS = int(os.environ.get("AGNI_TEST_JOBS") or os.cpu_count() or 4)
@@ -150,7 +150,7 @@ def nested(levels):
 
 CAP_CASES = {"cap-32": (nested(32), 0), "cap-33": (nested(33), 2)}
 
-CAP_PROGRAM = """module fmt_cx_check;
+CAP_PROGRAM = """module fmt_check;
 import lex;
 import std::string::StringView;
 // SAFETY: every harness source is well-formed UTF-8 where it reaches `view`.
@@ -187,7 +187,7 @@ def check_cap(agni, work, name, data, want):
         return f"FAIL {name}: exit {status} want {want} {detail}", False, 0
     return f"ok {name}: error {want}", True, 0
 
-PROGRAM = """module fmt_cx_check;
+PROGRAM = """module fmt_check;
 import lex;
 import std::string::StringView;
 // SAFETY: every harness source is well-formed UTF-8 where it reaches `view`.
@@ -235,7 +235,7 @@ fn main(): i32 {{
 }}
 """
 
-ERROR_PROGRAM = """module fmt_cx_check;
+ERROR_PROGRAM = """module fmt_check;
 import lex;
 import std::string::StringView;
 // SAFETY: every harness source is well-formed UTF-8 where it reaches `view`.
@@ -267,7 +267,7 @@ fn main(): i32 {{
 # `lex-probe --roles`) on the whole file (slice 4 dropped the D-C49 skips).
 # Exit: 6 Agni parse error, 7 table overflow, 8 depth cap, 20 + index (capped 210) first role
 # mismatch, 4 Agni has extra roles, 9 split mismatch, 11 statement-end mismatch (slice 5).
-LAYOUT_PROGRAM = """module fmt_cx_check;
+LAYOUT_PROGRAM = """module fmt_check;
 import lex;
 import layout;
 import std::string::StringView;
@@ -602,7 +602,7 @@ LAYOUT_SNIPPETS = {
     "plain-owner-args": (b"module m;\nstruct Box<T> { v: T; }\nfn Box<T>.m(self: &Self): i32 { return 1; }\n"
                          b"fn Box<u8, Box<T>>.n(self: &Self) {}\n"),
     # Fuzz find (is1-owner-args cut): `type Owner<T>.I.Name` keeps its owner args too; `agni fmt`
-    # dropped `<T>` (unrecorded layout tokens) and fmt-cx refused.
+    # dropped `<T>` (unrecorded layout tokens) and tools/fmt refused.
     "plain-owner-args-type": (b"module m;\ninterface G<A> { type Out; }\nstruct H<T> impl G<i32> { v: T; }\n"
                               b"type H<T>.G<i32>.Out = T;\ntype H<H<u8>>.G<i32>.Out = u8;\n"),
     "assoc-owner-param-proj": (b"module m;\ninterface It { ref type Item; fn next(self: &mut Self): Self.Item?; }\n"
@@ -702,7 +702,7 @@ RENDER_SNIPPETS = {
                                  b"    let b = size_of<u8*>() + size_of<const u8*>() + size_of<u8**>();\n"
                                  b"    let c = g<i32*?, u8*[2]>(1); let d = h<(u8*)>(2);\n"
                                  b"    let e = (a < b * c) == (d > 1); let k = a < b * c;\n}\n"),
-    # L8.3: pointer & associated-type pointer type arguments round-trip identically in fmt-cx/C++
+    # L8.3: pointer & associated-type pointer type arguments round-trip identically in tools/fmt/C++
     # and reformat cleanly under all wrapping / trailing_commas modes.
     "render-pointer-type-args-assoc": (b"module m;\ninterface Io { type Out; }\n"
                                        b"fn f<T: Io>() {\n"
@@ -787,7 +787,7 @@ RENDER_SNIPPETS = {
     ),
 }
 
-DEEP_PROGRAM = """module fmt_cx_check;
+DEEP_PROGRAM = """module fmt_check;
 import lex;
 import layout;
 import std::string::StringView;
@@ -881,7 +881,7 @@ OPTION_SETS = [
 ]
 
 
-RENDER_REFUSE_PROGRAM = """module fmt_cx_check;
+RENDER_REFUSE_PROGRAM = """module fmt_check;
 import lex;
 import layout;
 import writer;
@@ -900,7 +900,7 @@ fn main(): i32 {{
 
 # Forced safety-net trips (slice 6): format, corrupt one output byte, then `safety_net` must
 # refuse with `failed` 6 (F0001). Name -> (source, output byte index, replacement byte).
-NET_PROGRAM = """module fmt_cx_check;
+NET_PROGRAM = """module fmt_check;
 import lex;
 import layout;
 import writer;
@@ -1454,7 +1454,7 @@ def cli_or_fuzz(mode, agni, work):
         failures = check_cli(agni, work)
         for line in failures:
             print(line)
-        print(f"fmt-cx cli: {len(failures)} failed")
+        print(f"fmt cli: {len(failures)} failed")
     else:
         seeds, inputs = fuzz_inputs()
         with concurrent.futures.ThreadPoolExecutor(max_workers=JOBS) as pool:
@@ -1464,7 +1464,7 @@ def cli_or_fuzz(mode, agni, work):
         skipped = sum(1 for line, _ in results if line.startswith("skip"))
         for line in failures:
             print(line)
-        print(f"fmt-cx fuzz: {len(seeds)} seeds, {len(inputs)} inputs, {skipped} cap skips, "
+        print(f"fmt fuzz: {len(seeds)} seeds, {len(inputs)} inputs, {skipped} cap skips, "
               f"{len(failures)} mismatches")
     if not failures:
         shutil.rmtree(work, ignore_errors=True)
@@ -1514,7 +1514,7 @@ def main():
         checked = sum(1 for line, _, _ in results if line.startswith("ok"))
         refused = sum(1 for line, _, _ in results if line.endswith(": refused"))
         size = sum(count for _, _, count in results)
-        print(f"fmt-cx render: {checked} files match ({size} output bytes, {refused} refused), "
+        print(f"fmt render: {checked} files match ({size} output bytes, {refused} refused), "
               f"{failed} failed")
         if failed == 0:
             shutil.rmtree(work, ignore_errors=True)
@@ -1536,7 +1536,7 @@ def main():
             print(line)
         checked = sum(1 for line, _, _ in results if line.startswith("ok"))
         roles = sum(count for _, _, count in results)
-        print(f"fmt-cx layout: {checked} files match ({roles} C++ roles), {failed} failed")
+        print(f"fmt layout: {checked} files match ({roles} C++ roles), {failed} failed")
         if failed == 0:
             shutil.rmtree(work, ignore_errors=True)
         return 1 if failed or checked == 0 else 0
@@ -1559,7 +1559,7 @@ def main():
         failed += not passed
     checked = sum(1 for line, _, _ in results if line.startswith("ok"))
     pieces = sum(count for _, _, count in results)
-    print(f"fmt-cx lexer: {checked} files match ({pieces} pieces), {failed} failed")
+    print(f"fmt lexer: {checked} files match ({pieces} pieces), {failed} failed")
     if failed == 0:
         shutil.rmtree(work, ignore_errors=True)
     return 1 if failed or checked == 0 else 0

@@ -8,7 +8,7 @@
 #
 #   C++ gate  the range touches anything that feeds the compiler build, the smoke set or the gate
 #             itself (cpp_gate_path below): src/, include/, cmake/, any CMakeLists.txt or *.cmake,
-#             runtime/, third_party/, tools/ (fmt-cx), stdlib/ (tools/fmt-cx imports std and the
+#             runtime/, third_party/, tools/ (fmt), stdlib/ (tools/fmt imports std and the
 #             perf gate builds against it, so every stdlib/*.agni reaches the gate), C/C++ files under
 #             tests/, smoke inputs (per test in cpp_gate_path), .clang-format / .clang-tidy, this
 #             hook, the build / check / perf-gate scripts and benchmarks/perf-gate/.
@@ -26,7 +26,7 @@
 #   cheap     everything else (other docs/, editors/, tests/*.agni, other test drivers, other scripts):
 #             scripts/gen_std_index.py --check when docs/std-index.md or the generator changed
 #             (< 1 s), nothing otherwise. A stdlib/ push runs the C++ gate plus the std index check
-#             (the incremental build reruns fmt-cx, so tidy checks its generated header's consumers).
+#             (the incremental build reruns tools/fmt, so tidy checks its generated header's consumers).
 #             std semantics beyond that: full suite (scripts/gates.ps1).
 #
 # Every check runs against the pushed commit, never uncommitted edits: in place only when HEAD is the
@@ -41,7 +41,7 @@ set -eu
 remote_name=${1:-origin}
 root=$(git rev-parse --show-toplevel)
 start=$(date +%s)
-PRE_PUSH_TESTS='^(type-parser|doc-comment|resolution-spans|doc-markdown|utf8-core|borrow-regions|lsp-interval-index|target-model|analysis-cancel|arch-table|hash|ir-builder|llvm-smoke|diagnostic-index|formatter|fmt-cx-cli|fuzz-replay-lexer|fuzz-replay-parser|fuzz-replay-checker|fuzz-replay-borrow|fuzz-replay-formatter|borrow-model|check-cpp-tests|lowering-escapes|lowering-escapes-selftest|cpp-source-tests|compiler-graph-tests|compiler-layers|compiler-layer-tests|interner)$'
+PRE_PUSH_TESTS='^(type-parser|doc-comment|resolution-spans|doc-markdown|utf8-core|borrow-regions|lsp-interval-index|target-model|analysis-cancel|arch-table|hash|ir-builder|llvm-smoke|diagnostic-index|formatter|fmt-cli|fuzz-replay-lexer|fuzz-replay-parser|fuzz-replay-checker|fuzz-replay-borrow|fuzz-replay-formatter|borrow-model|check-cpp-tests|lowering-escapes|lowering-escapes-selftest|cpp-source-tests|compiler-graph-tests|compiler-layers|compiler-layer-tests|interner)$'
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) windows=1 ;;
   *) windows=0 ;;
@@ -54,7 +54,7 @@ progress() {
 # Paths whose change runs the C++ gate (see the header).
 cpp_gate_path() {
   case "$1" in
-    # Build inputs (stdlib/: CRUX_CXFRONT_STD + CRUX_FMT_CX_STD in CMakeLists.txt).
+    # Build inputs (stdlib/: AGNI_FMT_ROOT imports stdlib in FormatterBootstrap.cmake).
     src/*|include/*|cmake/*|runtime/*|third_party/*|tools/*|stdlib/*) return 0 ;;
     CMakeLists.txt|*/CMakeLists.txt|*.cmake) return 0 ;;
     .clang-format|*/.clang-format|.clang-tidy|*/.clang-tidy|.githooks/pre-push) return 0 ;;
@@ -77,8 +77,8 @@ cpp_gate_path() {
     tests/test_explain.py|docs/manual/*|scripts/gen_diagnostic_index.py) return 0 ;;
     # formatter: test_formatter.py + work_dir.py, tests/formatter/*.input.agni.
     tests/test_formatter.py|tests/work_dir.py|tests/formatter/*) return 0 ;;
-    # fmt-cx-cli: test_fmt_cx.py + job_guard.py + git_files.py (fmt-cx itself: tools/ + stdlib/).
-    tests/test_fmt_cx.py|tests/job_guard.py|tests/git_files.py) return 0 ;;
+    # fmt-cli: test_fmt.py + job_guard.py + git_files.py (tools/fmt itself: tools/ + stdlib/).
+    tests/test_fmt.py|tests/job_guard.py|tests/git_files.py) return 0 ;;
     # borrow-model: test_borrow_model.py + tests/borrow_model/ (gen, model, seeds).
     tests/test_borrow_model.py|tests/borrow_model/*) return 0 ;;
     # perf-gate: scripts/perf_gate.py and its imports (benchmark_builds -> bench_baselines,

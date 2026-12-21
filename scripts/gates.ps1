@@ -39,7 +39,7 @@ ir-sink-equivalence-* shards: their ctest ENVIRONMENT pins it to 2 (AGNI_SUITE_S
 -Serial runs all three one after another, as before.
 -Jobs (T2, history.md#gate-speed-t1 `### T2`): ctest -j for G2 and G3; default $env:AGNI_GATE_JOBS, else a quarter of the
 logical CPUs (min 1). Tests that run their own workers carry a CTest PROCESSORS weight (conformance-* and
-ir-sink-equivalence-* shards 2 = their worker count, borrow-diff / borrow-model / fmt-cx 4), so -j packs by CPU need,
+ir-sink-equivalence-* shards 2 = their worker count, borrow-diff / borrow-model / fmt 4), so -j packs by CPU need,
 not process count; ctest starts the longest tests first (CTestCostData.txt history, else the CMake COST hints, D-T2.7).
 -Jobs 1 = the old serial G3.
 Heavy-gate slots (D-T2.5, scripts/heavy_gate_lock.ps1): G3 and full G8 (no -TidySince) each hold one machine-wide

@@ -97,8 +97,8 @@ def main(ninja, build, legacy):
             raise SystemExit(f"Expected one generated {stem} header in depfiles: {headers}")
         generated.update(headers)
     generated.update((build / "generated/formatter").glob("*/agni_fmt.h"))
-    formatter = set((source / "tools/fmt-cx").glob("*.agni"))
-    if source / "tools/fmt-cx/lib.agni" not in formatter or not formatter.issubset(graph):
+    formatter = set((source / "tools/fmt").glob("*.agni"))
+    if source / "tools/fmt/lib.agni" not in formatter or not formatter.issubset(graph):
         raise SystemExit("Ninja did not include the embedded formatter sources")
     # Ninja can hide configure inputs behind CMake's phony regeneration edges.
     # Check producers of the generated controls and headers independently.
@@ -145,7 +145,7 @@ def main(ninja, build, legacy):
     if errors:
         raise SystemExit("\n".join(errors))
     # A broken scan that misses any class must not produce a green audit.
-    for item, observed in ((controls["driver"], graph), (source / "tools/fmt-cx/lib.agni", graph),
+    for item, observed in ((controls["driver"], graph), (source / "tools/fmt/lib.agni", graph),
                            (controls["diagnostics"], deps), (controls["LLVM API"], deps),
                            (controls["config"], required)):
         if item not in observed or missing(inputs - {item}) != {item}:

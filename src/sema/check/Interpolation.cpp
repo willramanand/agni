@@ -523,7 +523,7 @@ auto Checker::InterpolationHandler(E& e) -> bool
         return false;
     }
     // The steps travel as one `Slice<bool>` view of a caller temp array (the R5.8a pack
-    // form; std spells no `params`, which tools/fmt-cx does not parse yet).
+    // form; std spells no `params`, which tools/fmt does not parse yet).
     auto literal = MakeExpr();
     literal->m_Kind = Expr::Kind::ArrayLiteral;
     literal->m_Span = k_Span;

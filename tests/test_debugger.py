@@ -208,7 +208,7 @@ def check_names(cruxc: str, llvm_bin: Path, work: Path) -> int:
         failures += fail("names: mixed Optional<i32?> name")
     # H3.3a: bitfield members are bitfields in the debug info (bit size + bit offset), not
     # whole u32 members at a bit offset. The source is written here, not committed: the Crux
-    # formatter's layout twin (tests/test_fmt_cx.py walks every .agni) has no `@` attributes yet.
+    # formatter's layout twin (tests/test_fmt.py walks every .agni) has no `@` attributes yet.
     bits_source = root / "bitfields.agni"
     bits_source.write_text(BITFIELDS_SOURCE)
     bits_exe = root / f"bitfields{EXE}"

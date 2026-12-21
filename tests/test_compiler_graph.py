@@ -33,7 +33,7 @@ class GraphTest(unittest.TestCase):
         # The bootstrap archive imports this symbol by name. Diagnose an
         # accidental rename before a full compiler link on either platform.
         root = Path(__file__).resolve().parents[1]
-        library = (root / "tools/fmt-cx/lib.agni").read_text(encoding="utf-8")
+        library = (root / "tools/fmt/lib.agni").read_text(encoding="utf-8")
         self.assertRegex(library, r"\bextern\s+C\s+fn\s+fmt_bridge_refused\s*\(")
         definitions = []
         for path in source_paths(root / "src", {".cc", ".cpp"}):

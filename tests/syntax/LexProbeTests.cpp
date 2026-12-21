@@ -1,8 +1,8 @@
 // S1 slices 1-2 (history.md#crux-fmt-s1): dumps the C++ lexer's piece stream
 // for one file as
 // `<kind> <start> <end>` lines (tokens in Token::Kind numbering, End included;
-// trivia as 8 + Trivia::Kind, merged in source order) so tests/test_fmt_cx.py
-// can compare it with the Crux formatter lexer in tools/fmt-cx/. On a lex
+// trivia as 8 + Trivia::Kind, merged in source order) so tests/test_fmt.py
+// can compare it with the Agni formatter lexer in tools/fmt/. On a lex
 // error: `error <code> <start> <end>`, exit 1.
 #include <algorithm>
 #include <cstdio>

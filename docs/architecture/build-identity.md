@@ -14,7 +14,7 @@ See [the L roadmap](language-simplification-roadmap.md) for dependencies.
 Build the `agni` target. The install rule places one executable in `bin` (`agni.exe` on Windows).
 The executable runs both standalone and package commands. The `agni_compiler` object
 library also feeds `agni_bootstrap`, a build-only target that compiles the formatter in
-`tools/fmt-cx`. The final executable links that formatter as a static archive.
+`tools/fmt`. The final executable links that formatter as a static archive.
 The bootstrap stays in the build tree.
 
 The SHA-256 build ID covers the repository inputs and effective build configuration.

@@ -12932,7 +12932,7 @@ fn Ticket.finish(self: Ticket) {}
     def test_two_phase_reborrow_argument(self):
         # D1123: a `&mut` local / field reborrow argument is reserved while the later arguments
         # run (reads of its place pass) and activated at the call: `next(f, f.items.closing)`
-        # (fmt-cx writer.agni if_chain). Writes / `&mut` borrows of the place in a later argument
+        # (tools/fmt writer.agni if_chain). Writes / `&mut` borrows of the place in a later argument
         # and a shared loan passed on across the call stay E0202 (Rust's two-phase rule).
         # Old code: E0202 on every read of the place after the reborrow (D129).
         head = ("module main;\nstruct Item { closing: u32; }\n"
