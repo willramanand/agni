@@ -45,7 +45,7 @@ struct T {
     first: i32;
 }
 
-fn T.ok(self: &mut Self, good: bool, what: StringView) {
+mut fn T.ok(good: bool, what: StringView) {
     self.n += 1;
     if (!good) {
         discard stdio::eprintln($"FAIL #{self.n}: {what}");
@@ -55,7 +55,7 @@ fn T.ok(self: &mut Self, good: bool, what: StringView) {
     }
 }
 
-fn wait_op<ref O: task::Operation>(rx: &mut OsReactor, op: O): O.Output {
+fn wait_op<ref O: task::Operation>(rx: &mut OsReactor, op: O): O::Output {
     match rx.block_on(move op) {
         ok(v) => {
             return move v;
@@ -102,7 +102,7 @@ fn env_or(name: StringView, fallback: StringView): String {
         },
         err(_) => {},
     }
-    return String.from(fallback);
+    return String::from(fallback);
 }
 
 fn extract_sha256_64hex(detail: StringView): String? {
@@ -129,7 +129,7 @@ fn extract_sha256_64hex(detail: StringView): String? {
             if (before_ok && after_ok) {
                 match utf8::view(b[i..i + 64]) {
                     ok(sv) => {
-                        return String.from(sv);
+                        return String::from(sv);
                     },
                     err(_) => {},
                 }
@@ -146,7 +146,7 @@ struct QueryChecksumOut {
 }
 
 /// SAFETY: owns `Pool` (`Share + Transfer`) and erased async op / lease handles (`Transfer`).
-struct PoolQueryTaskOp impl task::Operation, unsafe Transfer {
+struct PoolQueryTaskOp : task::Operation, unsafe Transfer {
     pool: sql::Pool;
     idx: i64;
     phase: u8; // 0=acquire, 1=query, 2=release
@@ -157,9 +157,9 @@ struct PoolQueryTaskOp impl task::Operation, unsafe Transfer {
     out: QueryChecksumOut;
 }
 
-type PoolQueryTaskOp.Output = QueryChecksumOut;
+type PoolQueryTaskOp::Output = QueryChecksumOut;
 
-fn PoolQueryTaskOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<QueryChecksumOut> {
+mut fn PoolQueryTaskOp.poll(cx: &mut task::Cx): task::Poll<QueryChecksumOut> {
     while (true) {
         if (self.phase == 0) {
             if (self.acq_op == null) {
@@ -170,7 +170,7 @@ fn PoolQueryTaskOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<QueryChe
             if let op = &mut self.acq_op {
                 match op.poll(cx) {
                     .pending => {
-                        return task::Poll<QueryChecksumOut>.pending;
+                        return task::Poll<QueryChecksumOut>::pending;
                     },
                     .ready { value } => {
                         match move value {
@@ -186,7 +186,7 @@ fn PoolQueryTaskOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<QueryChe
             }
             self.acq_op = null;
             if (failed) {
-                return task::Poll<QueryChecksumOut>.ready {
+                return task::Poll<QueryChecksumOut>::ready {
                     value: QueryChecksumOut { ok: false, value: 0 },
                 };
             }
@@ -196,10 +196,10 @@ fn PoolQueryTaskOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<QueryChe
         } else if (self.phase == 1) {
             if (self.query_op == null) {
                 if let l = &mut self.lease {
-                    let params: SqlParam[1] = [SqlParam.i64_val { v: self.idx }];
+                    let params: SqlParam[1] = [SqlParam::i64_val { v: self.idx }];
                     self.query_op = l.scalar<i64>("SELECT CAST(? AS BIGINT) * 3 + 7", &params);
                 } else {
-                    return task::Poll<QueryChecksumOut>.ready {
+                    return task::Poll<QueryChecksumOut>::ready {
                         value: QueryChecksumOut { ok: false, value: 0 },
                     };
                 }
@@ -207,7 +207,7 @@ fn PoolQueryTaskOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<QueryChe
             if let op = &mut self.query_op {
                 match op.poll(cx) {
                     .pending => {
-                        return task::Poll<QueryChecksumOut>.pending;
+                        return task::Poll<QueryChecksumOut>::pending;
                     },
                     .ready { value } => {
                         match move value {
@@ -227,19 +227,19 @@ fn PoolQueryTaskOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<QueryChe
                 self.phase = 2;
                 continue;
             }
-            return task::Poll<QueryChecksumOut>.ready { value: self.out };
+            return task::Poll<QueryChecksumOut>::ready { value: self.out };
         } else {
             if let op = &mut self.rel_op {
                 match op.poll(cx) {
                     .pending => {
-                        return task::Poll<QueryChecksumOut>.pending;
+                        return task::Poll<QueryChecksumOut>::pending;
                     },
                     .ready { value: _ } => {},
                 }
             }
             self.rel_op = null;
             self.lease = null;
-            return task::Poll<QueryChecksumOut>.ready { value: self.out };
+            return task::Poll<QueryChecksumOut>::ready { value: self.out };
         }
     }
 }
@@ -267,11 +267,11 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
     // 1. AsyncConnection.connect wrong SHA-256 pin reports peer SHA-256 -> pin match -> TLS TRUE
     let wrong_pin = "0000000000000000000000000000000000000000000000000000000000000000";
     var bad_buf: u8[256] = [0; 256];
-    var bad_fb = fmt::Buffer.over(&mut bad_buf);
+    var bad_fb = fmt::Buffer::over(&mut bad_buf);
     discard bad_fb.try_write(
         $"sqlserver://{user}:{pw}@{host}:{port_s}/tempdb?encrypt=mandatory&trust-cert-sha256={wrong_pin}"
     );
-    let bad_url = String.from_utf8_lossy(bad_fb.as_bytes());
+    let bad_url = String::from_utf8_lossy(bad_fb.as_bytes());
     var discovered_pin: String? = null;
     match wait_op(rx, async_url::connect(bad_url.view())) {
         ok(_) => t.ok(false, "expected async SHA-256 pin mismatch"),
@@ -281,14 +281,14 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
         },
     }
 
-    var pin_url_saved = String.new();
+    var pin_url_saved = String::new();
     if let pin_hex = move discovered_pin {
         var pin_buf: u8[256] = [0; 256];
-        var pin_fb = fmt::Buffer.over(&mut pin_buf);
+        var pin_fb = fmt::Buffer::over(&mut pin_buf);
         discard pin_fb.try_write(
             $"sqlserver://{user}:{pw}@{host}:{port_s}/tempdb?encrypt=mandatory&trust-cert-sha256={pin_hex}"
         );
-        pin_url_saved = String.from_utf8_lossy(pin_fb.as_bytes());
+        pin_url_saved = String::from_utf8_lossy(pin_fb.as_bytes());
         match wait_op(rx, async_url::connect(pin_url_saved.view())) {
             ok(c_val) => {
                 var c_pin = move c_val;
@@ -311,17 +311,17 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
     }
 
     // 2. async_tds::connect(&cfg) + CA PEM + transactions (READ COMMITTED + savepoint + SNAPSHOT)
-    var cfg = TdsConfig.default();
-    cfg.host = String.from(host);
+    var cfg = TdsConfig::default();
+    cfg.host = String::from(host);
     cfg.port = parse_port_u16(port_s.view(), 51433);
-    cfg.user = String.from(user);
-    cfg.password = Secret.from_text(pw);
-    cfg.database = String.from("tempdb");
-    cfg.encrypt = TdsEncrypt.mandatory;
+    cfg.user = String::from(user);
+    cfg.password = Secret::from_text(pw);
+    cfg.database = String::from("tempdb");
+    cfg.encrypt = TdsEncrypt::mandatory;
     if (!ca_path.is_empty()) {
         match fs::read_file(ca_path.view()) {
             ok(pem_bytes) => {
-                cfg.ssl_ca_pem = String.from_utf8_lossy(pem_bytes.as_slice());
+                cfg.ssl_ca_pem = String::from_utf8_lossy(pem_bytes.as_slice());
             },
             err(_) => {},
         }
@@ -342,8 +342,8 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
         conn.exec_args("CREATE TABLE dbo.crux_async_tds_tx (id INT PRIMARY KEY, v INT NOT NULL)")
     );
     {
-        var opts_rc = TxOptions.default();
-        opts_rc.isolation = IsolationLevel.read_committed;
+        var opts_rc = TxOptions::default();
+        opts_rc.isolation = IsolationLevel::read_committed;
         var tx = match wait_op(rx, conn.begin_with(&opts_rc)) {
             ok(v) => move v,
             err(e) => {
@@ -404,8 +404,8 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
     );
     discard wait_op(rx, conn.exec_args("INSERT INTO dbo.crux_snap_t VALUES (1, 321)"));
     {
-        var opts_sn = TxOptions.default();
-        opts_sn.isolation = IsolationLevel.snapshot;
+        var opts_sn = TxOptions::default();
+        opts_sn.isolation = IsolationLevel::snapshot;
         var tx_sn = match wait_op(rx, conn.begin_with(&opts_sn)) {
             ok(v) => move v,
             err(e) => {
@@ -442,12 +442,12 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
     discard wait_op(rx, conn.exec_args("DROP DATABASE IF EXISTS crux_async_tds_snap_db"));
 
     // Timeout recovery check
-    discard conn.set_query_timeout(Duration.from_millis(80));
+    discard conn.set_query_timeout(Duration::from_millis(80));
     var timed_out = false;
     match wait_op(rx, conn.exec_args("WAITFOR DELAY '00:00:05'")) {
         ok(_) => {},
         err(e) => {
-            timed_out = e.cause == SqlCause.timeout && !conn.is_broken();
+            timed_out = e.cause == SqlCause::timeout && !conn.is_broken();
         },
     }
     t.ok(timed_out, "live async query timeout");
@@ -463,7 +463,7 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
     // Wave 5 regression: live SQL Server mid-fetch cursor timeout after row 1 delivered.
     // Row 1 exceeds the 4 KiB default TDS packet size and RAISERROR ... WITH NOWAIT flushes
     // SQL Server's TDS buffer deterministically before WAITFOR DELAY stalls row 2.
-    discard conn.set_query_timeout(Duration.from_millis(400));
+    discard conn.set_query_timeout(Duration::from_millis(400));
     var live_mf_row1 = false;
     var live_mf_to = false;
     match wait_op(
@@ -487,11 +487,11 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
                 },
                 err(e) => t.ok(false, e.detail.view()),
             }
-            let mf_t0 = Instant.now();
+            let mf_t0 = Instant::now();
             match wait_op(rx, cur.next()) {
                 ok(_) => {},
                 err(e) => {
-                    live_mf_to = e.cause == SqlCause.timeout && !conn.is_broken() && mf_t0.elapsed() < Duration.from_secs(
+                    live_mf_to = e.cause == SqlCause::timeout && !conn.is_broken() && mf_t0.elapsed() < Duration::from_secs(
                         3
                     );
                 },
@@ -513,7 +513,7 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
 
     // 3. URL Pool.connect_async("sqlserver://...") + acquire_async check
     if (!pin_url_saved.is_empty()) {
-        var ucfg = sql::PoolConfig.default();
+        var ucfg = sql::PoolConfig::default();
         ucfg.max_size = 2;
         match wait_op(rx, async_url::open_pool(pin_url_saved.view(), ucfg)) {
             ok(p_val) => {
@@ -541,7 +541,7 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
     // 3b. Async pool reuse resets the server session (RESETCONNECTION on the next request):
     //     borrower B on the same session sees none of borrower A's SET options / #temp tables.
     {
-        var rcfg = sql::PoolConfig.default();
+        var rcfg = sql::PoolConfig::default();
         rcfg.max_size = 1;
         match wait_op(rx, async_tds::open_pool(&cfg, rcfg)) {
             ok(p_val) => {
@@ -599,10 +599,10 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
     }
 
     // 4. 1,000 concurrent async queries running on 1 OS thread via LocalExecutor + OsReactor + Pool.acquire_async
-    var pcfg = sql::PoolConfig.default();
+    var pcfg = sql::PoolConfig::default();
     pcfg.max_size = 24;
     pcfg.min_idle = 4;
-    pcfg.acquire_timeout = Duration.from_secs(30);
+    pcfg.acquire_timeout = Duration::from_secs(30);
     var pool = match wait_op(rx, async_tds::open_pool(&cfg, pcfg)) {
         ok(p) => move p,
         err(e) => {
@@ -612,14 +612,14 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
     };
 
     let n_tasks: usize = 1000;
-    var qtasks = ArrayList<Task<PoolQueryTaskOp>>.with_capacity(n_tasks);
+    var qtasks = ArrayList<Task<PoolQueryTaskOp>>::with_capacity(n_tasks);
     var i: usize = 0;
     while (i < n_tasks) {
-        qtasks.push(Task.new(new_pool_query_task(pool.clone(), i as i64)));
+        qtasks.push(Task::new(new_pool_query_task(pool.clone(), i as i64)));
         i += 1;
     }
 
-    var ex = LocalExecutor.new(1024);
+    var ex = LocalExecutor::new(1024);
     i = 0;
     while (i < n_tasks) {
         unsafe {
@@ -666,7 +666,7 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
 
 fn main(): i32 {
     var t = T { n: 0, first: 0 };
-    var rx = match OsReactor.new() {
+    var rx = match OsReactor::new() {
         ok(r) => move r,
         err(_) => {
             return 1;

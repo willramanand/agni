@@ -8,6 +8,8 @@
 // - Mid-batch error recovery and connection reuse
 module t::sql_batch_live;
 
+import sql_sqlite;
+import sql_wire;
 import std::env;
 import std::io::stdio;
 import std::sql;
@@ -27,10 +29,10 @@ fn env_text(name: StringView): String {
             if let s = &v {
                 return s.to_string_lossy();
             }
-            return String.new();
+            return String::new();
         },
         err(_) => {
-            return String.new();
+            return String::new();
         },
     }
 }
@@ -131,8 +133,8 @@ fn exercise_backend(conn: &mut sql::Connection, is_pg: bool): i32 fails sql::Sql
 
     // 2. Heterogeneous batch: 2 parameterized inserts, 1 update, 4 query variants
     var b = conn.batch();
-    let p1 = sql::SqlParam.of_i64(1);
-    let s1 = String.from("alpha");
+    let p1 = sql::SqlParam::of_i64(1);
+    let s1 = String::from("alpha");
     let a1 = true;
     try b.push_exec_args(
         "INSERT INTO batch_items (id, label, active) VALUES (?, ?, ?)",
@@ -141,27 +143,27 @@ fn exercise_backend(conn: &mut sql::Connection, is_pg: bool): i32 fails sql::Sql
         &a1
     );
     let ins2: sql::SqlParam[3] = [
-        sql::SqlParam.of_i64(2),
-        sql::SqlParam.of_text("beta"),
-        sql::SqlParam.of_bool(false)
+        sql::SqlParam::of_i64(2),
+        sql::SqlParam::of_text("beta"),
+        sql::SqlParam::of_bool(false)
     ];
     b.push_exec("INSERT INTO batch_items (id, label, active) VALUES (?, ?, ?)", &ins2);
     let ins3: sql::SqlParam[3] = [
-        sql::SqlParam.of_i64(3),
-        sql::SqlParam.of_text("gamma"),
-        sql::SqlParam.of_bool(true)
+        sql::SqlParam::of_i64(3),
+        sql::SqlParam::of_text("gamma"),
+        sql::SqlParam::of_bool(true)
     ];
     b.push_exec("INSERT INTO batch_items (id, label, active) VALUES (?, ?, ?)", &ins3);
     let upd2: sql::SqlParam[2] = [
-        sql::SqlParam.of_text("beta_updated"),
-        sql::SqlParam.of_i64(2)
+        sql::SqlParam::of_text("beta_updated"),
+        sql::SqlParam::of_i64(2)
     ];
     b.push_exec("UPDATE batch_items SET label = ? WHERE id = ?", &upd2);
     b.push_query("SELECT id, label, active FROM batch_items ORDER BY id", &empty);
     let qid: i64 = 2;
     try b.push_query_args("SELECT id, label, active FROM batch_items WHERE id = ?", &qid);
     b.push_query("SELECT COUNT(*) FROM batch_items", &empty);
-    let q999: sql::SqlParam[1] = [sql::SqlParam.of_i64(999)];
+    let q999: sql::SqlParam[1] = [sql::SqlParam::of_i64(999)];
     b.push_query("SELECT label FROM batch_items WHERE id = ?", &q999);
     b.push_query("SELECT id, label, active FROM batch_items WHERE id = 1", &empty);
 
@@ -208,16 +210,16 @@ fn exercise_backend(conn: &mut sql::Connection, is_pg: bool): i32 fails sql::Sql
     }
 
     // 3. Warm statement cache pass (especially exercises PG cached binary + uncached text mix)
-    let p0: sql::SqlParam[1] = [sql::SqlParam.of_i64(0)];
+    let p0: sql::SqlParam[1] = [sql::SqlParam::of_i64(0)];
     discard try conn.scalar<i64>("SELECT COUNT(*) FROM batch_items WHERE id > ?", &p0);
     var wb = conn.batch();
-    let wp1: sql::SqlParam[1] = [sql::SqlParam.of_i64(1)];
+    let wp1: sql::SqlParam[1] = [sql::SqlParam::of_i64(1)];
     wb.push_query("SELECT COUNT(*) FROM batch_items WHERE id > ?", &wp1);
     wb.push_query("SELECT id, label, active FROM batch_items ORDER BY id", &empty);
     let ins4: sql::SqlParam[3] = [
-        sql::SqlParam.of_i64(4),
-        sql::SqlParam.of_text("delta"),
-        sql::SqlParam.of_bool(false)
+        sql::SqlParam::of_i64(4),
+        sql::SqlParam::of_text("delta"),
+        sql::SqlParam::of_bool(false)
     ];
     wb.push_exec("INSERT INTO batch_items (id, label, active) VALUES (?, ?, ?)", &ins4);
     var wres = try wb.send();
@@ -237,9 +239,9 @@ fn exercise_backend(conn: &mut sql::Connection, is_pg: bool): i32 fails sql::Sql
         var tx = try conn.begin();
         var tb = try tx.batch();
         let ins5: sql::SqlParam[3] = [
-            sql::SqlParam.of_i64(5),
-            sql::SqlParam.of_text("temp"),
-            sql::SqlParam.of_bool(true)
+            sql::SqlParam::of_i64(5),
+            sql::SqlParam::of_text("temp"),
+            sql::SqlParam::of_bool(true)
         ];
         tb.push_exec("INSERT INTO batch_items (id, label, active) VALUES (?, ?, ?)", &ins5);
         tb.push_query("SELECT COUNT(*) FROM batch_items", &empty);
@@ -260,21 +262,21 @@ fn exercise_backend(conn: &mut sql::Connection, is_pg: bool): i32 fails sql::Sql
     {
         var eb2 = conn.batch();
         let ins6: sql::SqlParam[3] = [
-            sql::SqlParam.of_i64(6),
-            sql::SqlParam.of_text("ok6"),
-            sql::SqlParam.of_bool(true)
+            sql::SqlParam::of_i64(6),
+            sql::SqlParam::of_text("ok6"),
+            sql::SqlParam::of_bool(true)
         ];
         eb2.push_exec("INSERT INTO batch_items (id, label, active) VALUES (?, ?, ?)", &ins6);
         let ins_dup: sql::SqlParam[3] = [
-            sql::SqlParam.of_i64(1),
-            sql::SqlParam.of_text("dup1"),
-            sql::SqlParam.of_bool(true)
+            sql::SqlParam::of_i64(1),
+            sql::SqlParam::of_text("dup1"),
+            sql::SqlParam::of_bool(true)
         ];
         eb2.push_exec("INSERT INTO batch_items (id, label, active) VALUES (?, ?, ?)", &ins_dup);
         let ins7: sql::SqlParam[3] = [
-            sql::SqlParam.of_i64(7),
-            sql::SqlParam.of_text("never7"),
-            sql::SqlParam.of_bool(true)
+            sql::SqlParam::of_i64(7),
+            sql::SqlParam::of_text("never7"),
+            sql::SqlParam::of_bool(true)
         ];
         eb2.push_exec("INSERT INTO batch_items (id, label, active) VALUES (?, ?, ?)", &ins7);
         var er2 = try eb2.execute();
@@ -319,9 +321,9 @@ fn exercise_backend(conn: &mut sql::Connection, is_pg: bool): i32 fails sql::Sql
     {
         var tx = try conn.begin();
         let pre101: sql::SqlParam[3] = [
-            sql::SqlParam.of_i64(101),
-            sql::SqlParam.of_text("keep101"),
-            sql::SqlParam.of_bool(true)
+            sql::SqlParam::of_i64(101),
+            sql::SqlParam::of_text("keep101"),
+            sql::SqlParam::of_bool(true)
         ];
         discard try tx.exec(
             "INSERT INTO batch_items (id, label, active) VALUES (?, ?, ?)",
@@ -330,15 +332,15 @@ fn exercise_backend(conn: &mut sql::Connection, is_pg: bool): i32 fails sql::Sql
         {
             var tb2 = try tx.batch();
             let in102: sql::SqlParam[3] = [
-                sql::SqlParam.of_i64(102),
-                sql::SqlParam.of_text("roll102"),
-                sql::SqlParam.of_bool(true)
+                sql::SqlParam::of_i64(102),
+                sql::SqlParam::of_text("roll102"),
+                sql::SqlParam::of_bool(true)
             ];
             tb2.push_exec("INSERT INTO batch_items (id, label, active) VALUES (?, ?, ?)", &in102);
             let dup1: sql::SqlParam[3] = [
-                sql::SqlParam.of_i64(1),
-                sql::SqlParam.of_text("dup1_in_tx"),
-                sql::SqlParam.of_bool(true)
+                sql::SqlParam::of_i64(1),
+                sql::SqlParam::of_text("dup1_in_tx"),
+                sql::SqlParam::of_bool(true)
             ];
             tb2.push_exec("INSERT INTO batch_items (id, label, active) VALUES (?, ?, ?)", &dup1);
             var tr2 = try tb2.execute();
@@ -379,7 +381,7 @@ fn exercise_backend(conn: &mut sql::Connection, is_pg: bool): i32 fails sql::Sql
         var lb = conn.batch();
         var li: usize = 0;
         while (li < 400) {
-            let p_id: sql::SqlParam[1] = [sql::SqlParam.of_i64(((li % 4) + 1) as i64)];
+            let p_id: sql::SqlParam[1] = [sql::SqlParam::of_i64(((li % 4) + 1) as i64)];
             let q = if (is_pg) {
                 "SELECT id, repeat(label, 20) AS label, active FROM batch_items WHERE id = ?"
             } else {
@@ -403,7 +405,7 @@ fn exercise_backend(conn: &mut sql::Connection, is_pg: bool): i32 fails sql::Sql
         if (is_pg) {
             // Live >4 MiB response pipeline (80 ops * ~60 KiB each = ~4.8 MiB)
             var hb = conn.batch();
-            let p1: sql::SqlParam[1] = [sql::SqlParam.of_i64(1)];
+            let p1: sql::SqlParam[1] = [sql::SqlParam::of_i64(1)];
             var hi: usize = 0;
             while (hi < 80) {
                 hb.push_query(
@@ -436,7 +438,7 @@ fn exercise_backend(conn: &mut sql::Connection, is_pg: bool): i32 fails sql::Sql
             &empty
         );
         let q_par = "SELECT id, d, ts, tstz, dec FROM batch_types_parity WHERE id = ?";
-        let p_one: sql::SqlParam[1] = [sql::SqlParam.of_i64(1)];
+        let p_one: sql::SqlParam[1] = [sql::SqlParam::of_i64(1)];
 
         var cold = conn.batch();
         cold.push_query(q_par, &p_one);
@@ -452,7 +454,7 @@ fn exercise_backend(conn: &mut sql::Connection, is_pg: bool): i32 fails sql::Sql
         let rows_direct = try conn.query_rows(q_ref, &p_one);
         var mix_b = conn.batch();
         mix_b.push_query(q_ref, &p_one);
-        let p_two: sql::SqlParam[1] = [sql::SqlParam.of_i64(2)];
+        let p_two: sql::SqlParam[1] = [sql::SqlParam::of_i64(2)];
         mix_b.push_exec(
             "INSERT INTO batch_types_parity VALUES (?, '2025-05-02', '2025-05-02 01:02:03.400000', '2025-05-02 01:02:03.4+00', -99.500000)",
             &p_two
@@ -520,7 +522,7 @@ fn exercise_backend(conn: &mut sql::Connection, is_pg: bool): i32 fails sql::Sql
 fn main(): i32 {
     // 1. SQLite
     {
-        var sq = match sql::Connection.open_sqlite_memory() {
+        var sq = match sql_sqlite::open_memory() {
             ok(c) => move c,
             err(_) => {
                 return 1;
@@ -546,7 +548,7 @@ fn main(): i32 {
     // 2. PostgreSQL (native)
     let pg_url = env_text("CRUX_PG_CONN");
     if (!pg_url.is_empty()) {
-        var pg = match sql::Connection.connect(pg_url.view()) {
+        var pg = match sql_wire::connect(pg_url.view()) {
             ok(c) => move c,
             err(_) => {
                 return 3;
@@ -572,7 +574,7 @@ fn main(): i32 {
     // 3. MySQL (native)
     let my_url = env_text("CRUX_MYSQL_CONN");
     if (!my_url.is_empty()) {
-        var my = match sql::Connection.connect(my_url.view()) {
+        var my = match sql_wire::connect(my_url.view()) {
             ok(c) => move c,
             err(_) => {
                 return 5;

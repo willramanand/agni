@@ -65,15 +65,15 @@ struct Data {
 }
 
 fn make_data(): Data {
-    var texts = ArrayList<String>.new();
-    var blobs = ArrayList<sql::SqlBytes>.new();
+    var texts = ArrayList<String>::new();
+    var blobs = ArrayList<sql::SqlBytes>::new();
     var k: usize = 0;
     while (k < TEXT_COUNT) {
-        var s = String.from("sqlbench-text-payload-");
-        s.push(char.from_u32((48 + k / 10) as u32) ?? '0');
-        s.push(char.from_u32((48 + k % 10) as u32) ?? '0');
+        var s = String::from("sqlbench-text-payload-");
+        s.push(char::from_u32((48 + k / 10) as u32) ?? '0');
+        s.push(char::from_u32((48 + k % 10) as u32) ?? '0');
         texts.push(move s);
-        var b = ArrayList<u8>.new();
+        var b = ArrayList<u8>::new();
         var j: usize = 0;
         while (j < 32) {
             b.push(((k * 16 + j) & 255) as u8);
@@ -111,10 +111,10 @@ fn u64_text(v: u64): String {
             break;
         }
     }
-    var out = String.new();
+    var out = String::new();
     while (n > 0) {
         n -= 1;
-        out.push(char.from_u32(digits[n] as u32) ?? '0');
+        out.push(char::from_u32(digits[n] as u32) ?? '0');
     }
     return move out;
 }
@@ -125,7 +125,7 @@ fn now_ns(t0: &Instant): u64 {
 
 fn report(workload: StringView, ops: u64, ns: u64, check: u64) {
     var line: u8[256] = [0; 256];
-    var buf = Buffer.over(&mut line);
+    var buf = Buffer::over(&mut line);
     discard buf.try_write($"ok workload={workload} ops={ops} ns={ns} check={check}\n");
     var out = io::stdout();
     discard io::write_all(&mut out, buf.as_bytes());
@@ -133,7 +133,7 @@ fn report(workload: StringView, ops: u64, ns: u64, check: u64) {
 }
 
 fn dialect(): sql::Dialect {
-    var d = sql::Dialect.postgres;
+    var d = sql::Dialect::postgres;
     match env::var_os("SQL_BENCH_DIALECT") {
         ok(v) => {
             if let s = &v {
@@ -154,10 +154,10 @@ fn pk_of(op: u64, rows: u64): i64 {
     return ((op *% 2654435761) % rows + 1) as i64;
 }
 
-fn block_io<ref O: task::Operation>(rx: &mut OsReactor, op: O): O.Output fails sql::SqlError {
+fn block_io<ref O: task::Operation>(rx: &mut OsReactor, op: O): O::Output fails sql::SqlError {
     return match rx.block_on(move op) {
         ok(v) => ok(move v),
-        err(_) => err(sql::SqlError.with_detail(.io_error, 0, "reactor block_on failed")),
+        err(_) => err(sql::SqlError::with_detail(.io_error, 0, "reactor block_on failed")),
     };
 }
 
@@ -174,7 +174,7 @@ fn reset_table_async(rx: &mut OsReactor, db: &mut AsyncConnection, rows: u64) fa
         if (d == .mysql) {
             discard try (try block_io(rx, db.exec_args(MYSQL_SETUP_PRE)));
         }
-        var sql = String.from(head);
+        var sql = String::from(head);
         sql.push_str(u64_text(rows).view());
         sql.push_str(tail);
         discard try (try block_io(rx, db.exec_args(sql.view())));
@@ -186,7 +186,7 @@ fn w_insert_bulk(rx: &mut OsReactor, url: StringView, n: u64) fails sql::SqlErro
     let data = make_data();
     var db = try (try block_io(rx, async_url::connect(url)));
     try reset_table_async(rx, &mut db, 0);
-    let t0 = Instant.now();
+    let t0 = Instant::now();
     {
         var tx = try (try block_io(rx, db.begin()));
         {
@@ -223,7 +223,7 @@ fn w_select_pk(rx: &mut OsReactor, url: StringView, n: u64, rows: u64) fails sql
     var db = try (try block_io(rx, async_url::connect(url)));
     try reset_table_async(rx, &mut db, rows);
     var check: u64 = 0;
-    let t0 = Instant.now();
+    let t0 = Instant::now();
     {
         var st = try (try block_io(
             rx,
@@ -246,8 +246,8 @@ fn w_select_pk(rx: &mut OsReactor, url: StringView, n: u64, rows: u64) fails sql
 fn w_scan(rx: &mut OsReactor, url: StringView, rows: u64) fails sql::SqlError {
     var db = try (try block_io(rx, async_url::connect(url)));
     try reset_table_async(rx, &mut db, rows);
-    var out = ArrayList<Rec>.with_capacity(rows as usize);
-    let t0 = Instant.now();
+    var out = ArrayList<Rec>::with_capacity(rows as usize);
+    let t0 = Instant::now();
     {
         var st = try (try block_io(
             rx,
@@ -287,7 +287,7 @@ fn w_scan(rx: &mut OsReactor, url: StringView, rows: u64) fails sql::SqlError {
 
 /// Async task state machine: runs `ops` pooled PK lookups sequentially within one spawned task.
 /// `stride`: step multiplier for `pk_of` (`31` for `pool_read`, `31` for `concurrent`).
-struct AsyncPoolWorkerOp impl task::Operation, unsafe Transfer {
+struct AsyncPoolWorkerOp: task::Operation, unsafe Transfer {
     pool: sql::Pool;
     tid: u64;
     ops: u64;
@@ -302,15 +302,15 @@ struct AsyncPoolWorkerOp impl task::Operation, unsafe Transfer {
     failed: bool;
 }
 
-type AsyncPoolWorkerOp.Output = u64?;
+type AsyncPoolWorkerOp::Output = u64?;
 
-fn AsyncPoolWorkerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u64?> {
+mut fn AsyncPoolWorkerOp.poll(cx: &mut task::Cx): task::Poll<u64?> {
     while (true) {
         if (self.op_idx >= self.ops) {
             if (self.failed) {
-                return task::Poll<u64?>.ready { value: null };
+                return task::Poll<u64?>::ready { value: null };
             }
-            return task::Poll<u64?>.ready { value: self.check };
+            return task::Poll<u64?>::ready { value: self.check };
         }
         if (self.phase == 0) {
             if (self.acq_op == null) {
@@ -321,7 +321,7 @@ fn AsyncPoolWorkerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u64?> 
             if let op = &mut self.acq_op {
                 match op.poll(cx) {
                     .pending => {
-                        return task::Poll<u64?>.pending;
+                        return task::Poll<u64?>::pending;
                     },
                     .ready { value } => {
                         match move value {
@@ -338,7 +338,7 @@ fn AsyncPoolWorkerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u64?> 
             self.acq_op = null;
             if (err_flag) {
                 self.failed = true;
-                return task::Poll<u64?>.ready { value: null };
+                return task::Poll<u64?>::ready { value: null };
             }
             self.lease = move got;
             self.phase = 1;
@@ -353,7 +353,7 @@ fn AsyncPoolWorkerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u64?> 
                     );
                 } else {
                     self.failed = true;
-                    return task::Poll<u64?>.ready { value: null };
+                    return task::Poll<u64?>::ready { value: null };
                 }
             }
             var row_sum: u64 = 0;
@@ -361,7 +361,7 @@ fn AsyncPoolWorkerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u64?> 
             if let op = &mut self.query_op {
                 match op.poll(cx) {
                     .pending => {
-                        return task::Poll<u64?>.pending;
+                        return task::Poll<u64?>::pending;
                     },
                     .ready { value } => {
                         match move value {
@@ -393,7 +393,7 @@ fn AsyncPoolWorkerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u64?> 
             if let op = &mut self.rel_op {
                 match op.poll(cx) {
                     .pending => {
-                        return task::Poll<u64?>.pending;
+                        return task::Poll<u64?>::pending;
                     },
                     .ready { value: _ } => {},
                 }
@@ -401,7 +401,7 @@ fn AsyncPoolWorkerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u64?> 
             self.rel_op = null;
             self.lease = null;
             if (self.failed) {
-                return task::Poll<u64?>.ready { value: null };
+                return task::Poll<u64?>::ready { value: null };
             }
             self.op_idx += 1;
             self.phase = 0;
@@ -428,7 +428,7 @@ fn new_worker_op(pool: sql::Pool, tid: u64, ops: u64, rows: u64): AsyncPoolWorke
 }
 
 fn warm_async_pool(rx: &mut OsReactor, pool: &sql::Pool, count: usize) fails sql::SqlError {
-    var held = ArrayList<AsyncPooledConn>.with_capacity(count);
+    var held = ArrayList<AsyncPooledConn>::with_capacity(count);
     var i: usize = 0;
     while (i < count) {
         let lease = try (try block_io(rx, pool.acquire_async()));
@@ -449,21 +449,21 @@ fn w_pool_read(rx: &mut OsReactor, url: StringView, n: u64, rows: u64, threads: 
         var db = try (try block_io(rx, async_url::connect(url)));
         try reset_table_async(rx, &mut db, rows);
     }
-    var cfg = sql::PoolConfig.default();
+    var cfg = sql::PoolConfig::default();
     cfg.max_size = threads as usize;
-    cfg.acquire_timeout = Duration.from_secs(60);
+    cfg.acquire_timeout = Duration::from_secs(60);
     var pool = try (try block_io(rx, async_url::open_pool(url, cfg)));
     try warm_async_pool(rx, &pool, threads as usize);
 
     let per = n / threads;
-    let t0 = Instant.now();
-    var handles: ArrayList<thread::JoinHandle<u64?>> = ArrayList.new();
+    let t0 = Instant::now();
+    var handles: ArrayList<thread::JoinHandle<u64?>> = ArrayList::new();
     var t: u64 = 0;
     while (t < threads) {
         let p = pool.clone();
         let h = thread::start(
             fn [move p, move t, move per, move rows](): u64? {
-                var tr = match OsReactor.new() {
+                var tr = match OsReactor::new() {
                     ok(r) => move r,
                     err(_) => {
                         return null;
@@ -492,7 +492,7 @@ fn w_pool_read(rx: &mut OsReactor, url: StringView, n: u64, rows: u64, threads: 
     let ns = now_ns(&t0);
     pool.close();
     if (failed) {
-        return err(sql::SqlError.of(.not_found));
+        return err(sql::SqlError::of(.not_found));
     }
     report("pool_read", per * threads, ns, check);
     return ok();
@@ -510,9 +510,9 @@ fn w_concurrent(rx: &mut OsReactor, url: StringView, n: u64, rows: u64, concurre
     if (pool_size == 0) {
         pool_size = 1;
     }
-    var cfg = sql::PoolConfig.default();
+    var cfg = sql::PoolConfig::default();
     cfg.max_size = pool_size;
-    cfg.acquire_timeout = Duration.from_secs(60);
+    cfg.acquire_timeout = Duration::from_secs(60);
     var pool = try (try block_io(rx, async_url::open_pool(url, cfg)));
     try warm_async_pool(rx, &pool, pool_size);
 
@@ -521,21 +521,21 @@ fn w_concurrent(rx: &mut OsReactor, url: StringView, n: u64, rows: u64, concurre
         per = 1;
     }
     let n_tasks = concurrency as usize;
-    var qtasks = ArrayList<Task<AsyncPoolWorkerOp>>.with_capacity(n_tasks);
+    var qtasks = ArrayList<Task<AsyncPoolWorkerOp>>::with_capacity(n_tasks);
     var i: usize = 0;
     while (i < n_tasks) {
-        qtasks.push(Task.new(new_worker_op(pool.clone(), i as u64, per, rows)));
+        qtasks.push(Task::new(new_worker_op(pool.clone(), i as u64, per, rows)));
         i += 1;
     }
-    var ex = LocalExecutor.new(n_tasks + 16);
-    let t0 = Instant.now();
+    var ex = LocalExecutor::new(n_tasks + 16);
+    let t0 = Instant::now();
     i = 0;
     while (i < n_tasks) {
         unsafe {
             if (!ex.spawn_slot(&mut qtasks[i])) {
                 pool.close();
                 return err(
-                    sql::SqlError.with_detail(.io_error, 0, "LocalExecutor.spawn_slot failed")
+                    sql::SqlError::with_detail(.io_error, 0, "LocalExecutor.spawn_slot failed")
                 );
             }
         }
@@ -547,7 +547,7 @@ fn w_concurrent(rx: &mut OsReactor, url: StringView, n: u64, rows: u64, concurre
         err(_) => {
             pool.close();
             return err(
-                sql::SqlError.with_detail(.io_error, 0, "OsReactor.run_local failed")
+                sql::SqlError::with_detail(.io_error, 0, "OsReactor.run_local failed")
             );
         },
     }
@@ -573,7 +573,7 @@ fn w_concurrent(rx: &mut OsReactor, url: StringView, n: u64, rows: u64, concurre
     }
     pool.close();
     if (failed) {
-        return err(sql::SqlError.with_detail(.io_error, 0, "async worker task failed"));
+        return err(sql::SqlError::with_detail(.io_error, 0, "async worker task failed"));
     }
     report("concurrent", per * concurrency, ns, check);
     return ok();
@@ -611,7 +611,7 @@ fn run(rx: &mut OsReactor, args: &ArrayList<OsString>, url: StringView): i32 fai
 
 fn main(): i32 {
     let args = env::args();
-    var url = String.new();
+    var url = String::new();
     match env::var_os("SQL_BENCH_URL") {
         ok(v) => {
             if let s = &v {
@@ -623,7 +623,7 @@ fn main(): i32 {
     if (args.len() < 2 || url.is_empty()) {
         return 2;
     }
-    var rx = match OsReactor.new() {
+    var rx = match OsReactor::new() {
         ok(r) => move r,
         err(_) => {
             return 1;
@@ -635,7 +635,7 @@ fn main(): i32 {
         },
         err(e) => {
             var line: u8[1024] = [0; 1024];
-            var buf = Buffer.over(&mut line);
+            var buf = Buffer::over(&mut line);
             discard buf.try_write($"sql error: {e}\n");
             var errout = io::stderr();
             discard io::write_all(&mut errout, buf.as_bytes());

@@ -30,44 +30,44 @@ fn invalid<T: Transfer>(e: SqlError): AsyncResultOp<T> {
 
 pub fn connect(url: StringView): AsyncResultOp<AsyncConnection> {
     if (url.starts_with_ignore_ascii_case("postgres://") || url.starts_with_ignore_ascii_case("postgresql://")) {
-        return match PgConfig.from_url(url) {
+        return match PgConfig::from_url(url) {
             ok(c) => pg::connect(&c),
             err(e) => invalid<AsyncConnection>(move e),
         };
     }
     if (url.starts_with_ignore_ascii_case("mysql://")) {
-        return match MySqlConfig.from_url(url) {
+        return match MySqlConfig::from_url(url) {
             ok(c) => mysql::connect(&c),
             err(e) => invalid<AsyncConnection>(move e),
         };
     }
     if (url.starts_with_ignore_ascii_case("sqlserver://")) {
-        return match TdsConfig.from_url(url) {
+        return match TdsConfig::from_url(url) {
             ok(c) => tds::connect(&c),
             err(e) => invalid<AsyncConnection>(move e),
         };
     }
-    return invalid<AsyncConnection>(SqlError.of(.invalid_argument));
+    return invalid<AsyncConnection>(SqlError::of(.invalid_argument));
 }
 
 pub fn open_pool(url: StringView, cfg: PoolConfig): AsyncResultOp<Pool> {
     if (url.starts_with_ignore_ascii_case("postgres://") || url.starts_with_ignore_ascii_case("postgresql://")) {
-        return match PgConfig.from_url(url) {
-            ok(c) => Pool.from_async_connector(pg::connector(&c), c.into_wire_connector(), cfg),
+        return match PgConfig::from_url(url) {
+            ok(c) => Pool::from_async_connector(pg::connector(&c), c.into_wire_connector(), cfg),
             err(e) => invalid<Pool>(move e),
         };
     }
     if (url.starts_with_ignore_ascii_case("mysql://")) {
-        return match MySqlConfig.from_url(url) {
-            ok(c) => Pool.from_async_connector(mysql::connector(&c), c.into_wire_connector(), cfg),
+        return match MySqlConfig::from_url(url) {
+            ok(c) => Pool::from_async_connector(mysql::connector(&c), c.into_wire_connector(), cfg),
             err(e) => invalid<Pool>(move e),
         };
     }
     if (url.starts_with_ignore_ascii_case("sqlserver://")) {
-        return match TdsConfig.from_url(url) {
-            ok(c) => Pool.from_async_connector(tds::connector(&c), sync_tds::connector(&c), cfg),
+        return match TdsConfig::from_url(url) {
+            ok(c) => Pool::from_async_connector(tds::connector(&c), sync_tds::connector(&c), cfg),
             err(e) => invalid<Pool>(move e),
         };
     }
-    return invalid<Pool>(SqlError.of(.invalid_argument));
+    return invalid<Pool>(SqlError::of(.invalid_argument));
 }

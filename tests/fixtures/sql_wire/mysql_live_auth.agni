@@ -15,7 +15,7 @@ struct T {
     first: i32;
 }
 
-fn T.ok(self: &mut Self, good: bool, what: StringView) {
+mut fn T.ok(good: bool, what: StringView) {
     self.n += 1;
     if (!good) {
         discard stdio::println($"FAIL #{self.n}: {what}");
@@ -37,12 +37,12 @@ fn env_or(name: StringView, fallback: StringView): String {
         },
         err(_) => {},
     }
-    return String.from(fallback);
+    return String::from(fallback);
 }
 
 fn can_select_one(url: StringView): bool {
     let empty: sql::SqlParam[0] = [];
-    match sql::Connection.connect(url) {
+    match sql::Connection::connect(url) {
         ok(conn) => {
             var c = move conn;
             match c.scalar<i64>("SELECT 1", &empty) {
@@ -63,7 +63,7 @@ fn can_select_one(url: StringView): bool {
 }
 
 fn build_url(user: StringView, port: StringView, query: StringView): String {
-    var u = String.from("mysql://");
+    var u = String::from("mysql://");
     u.push_str(user);
     u.push_str(":crux_test_pw_1@127.0.0.1:");
     u.push_str(port);
@@ -102,38 +102,38 @@ fn main(): i32 {
         can_select_one(u_sha2_plain_pub.view()),
         "crux_sha2 DISABLED + allowPublicKeyRetrieval=true"
     );
-    var q_sha2_vi = String.from("ssl-mode=VERIFY_IDENTITY&ssl-ca=");
+    var q_sha2_vi = String::from("ssl-mode=VERIFY_IDENTITY&ssl-ca=");
     q_sha2_vi.push_str(ca.view());
     let u_sha2_vi = build_url("crux_sha2", port.view(), q_sha2_vi.view());
     t.ok(can_select_one(u_sha2_vi.view()), "crux_sha2 VERIFY_IDENTITY");
 
     // 4. crux_tls (caching_sha2_password REQUIRE SSL)
     let u_tls_dis = build_url("crux_tls", port.view(), "ssl-mode=DISABLED");
-    match sql::Connection.connect(u_tls_dis.view()) {
+    match sql::Connection::connect(u_tls_dis.view()) {
         ok(_) => {
             t.ok(false, "crux_tls with ssl-mode=DISABLED must fail");
         },
         err(e) => {
-            t.ok(e.kind == SqlErrorKind.server_error, "crux_tls DISABLED rejected by server");
+            t.ok(e.kind == SqlErrorKind::server_error, "crux_tls DISABLED rejected by server");
         },
     }
-    var q_tls_ca = String.from("ssl-mode=VERIFY_CA&ssl-ca=");
+    var q_tls_ca = String::from("ssl-mode=VERIFY_CA&ssl-ca=");
     q_tls_ca.push_str(ca.view());
     let u_tls_ca = build_url("crux_tls", port.view(), q_tls_ca.view());
     t.ok(can_select_one(u_tls_ca.view()), "crux_tls VERIFY_CA");
 
-    var q_tls_vi = String.from("ssl-mode=VERIFY_IDENTITY&ssl-ca=");
+    var q_tls_vi = String::from("ssl-mode=VERIFY_IDENTITY&ssl-ca=");
     q_tls_vi.push_str(ca.view());
     let u_tls_vi = build_url("crux_tls", port.view(), q_tls_vi.view());
     t.ok(can_select_one(u_tls_vi.view()), "crux_tls VERIFY_IDENTITY");
 
     let u_tls_untrusted = build_url("crux_tls", port.view(), "ssl-mode=VERIFY_IDENTITY");
-    match sql::Connection.connect(u_tls_untrusted.view()) {
+    match sql::Connection::connect(u_tls_untrusted.view()) {
         ok(_) => {
             t.ok(false, "crux_tls VERIFY_IDENTITY without test CA must fail");
         },
         err(e) => {
-            t.ok(e.kind == SqlErrorKind.io_error, "untrusted CA rejected as io_error");
+            t.ok(e.kind == SqlErrorKind::io_error, "untrusted CA rejected as io_error");
         },
     }
 

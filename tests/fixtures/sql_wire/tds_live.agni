@@ -12,17 +12,19 @@ import std::fmt;
 import std::fs;
 import std::io::stdio;
 import std::memory::AllocRef;
+import sql_wire;
+import sql_wire::tds::conn as tds_conn;
 import sql_wire::tds::conn::as_tds;
 import std::sql;
 import std::sql::error::SqlCause;
 import std::sql::error::SqlError;
-import std::sql::tds::login::TdsConfig;
-import std::sql::tds::login::TdsEncrypt;
+import sql_wire::tds::login::TdsConfig;
+import sql_wire::tds::login::TdsEncrypt;
 import std::sql::types::Timestamp;
 import std::sql::value::IsolationLevel;
 import std::sql::value::SqlParam;
 import std::sql::value::TxOptions;
-import std::sql::wire::secret::Secret;
+import sql_wire::wire::secret::Secret;
 import std::string::String;
 import std::string::StringView;
 import std::string::utf8;
@@ -68,7 +70,7 @@ struct T {
     first: i32;
 }
 
-fn T.ok(self: &mut Self, good: bool, what: StringView) {
+mut fn T.ok(good: bool, what: StringView) {
     self.n += 1;
     if (!good) {
         discard stdio::println($"FAIL #{self.n}: {what}");
@@ -90,7 +92,7 @@ fn env_or(name: StringView, fallback: StringView): String {
         },
         err(_) => {},
     }
-    return String.from(fallback);
+    return String::from(fallback);
 }
 
 fn extract_sha256_64hex(detail: StringView): String? {
@@ -118,7 +120,7 @@ fn extract_sha256_64hex(detail: StringView): String? {
             if (before_ok && after_ok) {
                 match utf8::view(b[i..i + 64]) {
                     ok(sv) => {
-                        return String.from(sv);
+                        return String::from(sv);
                     },
                     err(_) => {},
                 }
@@ -145,13 +147,13 @@ fn run_checks(t: &mut T) fails SqlError {
     // 1. Wrong pin fails AND reports peer cert SHA-256 hex -> use that SHA-256 to pin!
     let wrong_pin = "0000000000000000000000000000000000000000000000000000000000000000";
     var bad_buf: u8[256] = [0; 256];
-    var bad_fb = fmt::Buffer.over(&mut bad_buf);
+    var bad_fb = fmt::Buffer::over(&mut bad_buf);
     discard bad_fb.try_write(
         $"sqlserver://{user}:{pw}@{host}:{port_s}/tempdb?encrypt=mandatory&trust-cert-sha256={wrong_pin}"
     );
-    let bad_url = String.from_utf8_lossy(bad_fb.as_bytes());
+    let bad_url = String::from_utf8_lossy(bad_fb.as_bytes());
     var discovered_pin: String? = null;
-    match sql::Connection.connect(bad_url.view()) {
+    match sql_wire::connect(bad_url.view()) {
         ok(_) => {
             t.ok(false, "expected SHA-256 pin mismatch");
         },
@@ -161,16 +163,16 @@ fn run_checks(t: &mut T) fails SqlError {
         },
     }
 
-    var pool_url = String.new();
+    var pool_url = String::new();
     if let pin_hex = move discovered_pin {
         var pin_buf: u8[256] = [0; 256];
-        var pin_fb = fmt::Buffer.over(&mut pin_buf);
+        var pin_fb = fmt::Buffer::over(&mut pin_buf);
         discard pin_fb.try_write(
             $"sqlserver://{user}:{pw}@{host}:{port_s}/tempdb?encrypt=mandatory&trust-cert-sha256={pin_hex}"
         );
-        let pin_url = String.from_utf8_lossy(pin_fb.as_bytes());
-        pool_url = String.from(pin_url.view());
-        var c_pin = try sql::Connection.connect(pin_url.view());
+        let pin_url = String::from_utf8_lossy(pin_fb.as_bytes());
+        pool_url = String::from(pin_url.view());
+        var c_pin = try sql_wire::connect(pin_url.view());
         let enc_opt = try c_pin.scalar<String>(
             "SELECT CAST(encrypt_option AS NVARCHAR(16)) FROM sys.dm_exec_connections WHERE session_id = @@SPID",
             &empty
@@ -179,25 +181,25 @@ fn run_checks(t: &mut T) fails SqlError {
     }
 
     // 2. Connection.connect_tds(&TdsConfig) + as_tds() + ping()
-    var cfg = TdsConfig.default();
-    cfg.host = String.from(host);
+    var cfg = TdsConfig::default();
+    cfg.host = String::from(host);
     cfg.port = parse_port_u16(port_s.view(), 51433);
-    cfg.user = String.from(user);
-    cfg.password = Secret.from_text(pw);
-    cfg.database = String.from("tempdb");
-    cfg.encrypt = TdsEncrypt.mandatory;
+    cfg.user = String::from(user);
+    cfg.password = Secret::from_text(pw);
+    cfg.database = String::from("tempdb");
+    cfg.encrypt = TdsEncrypt::mandatory;
     cfg.stmt_cache_capacity = 2;
     if (!ca_path.is_empty()) {
         match fs::read_file(ca_path.view()) {
             ok(pem_bytes) => {
-                cfg.ssl_ca_pem = String.from_utf8_lossy(pem_bytes.as_slice());
+                cfg.ssl_ca_pem = String::from_utf8_lossy(pem_bytes.as_slice());
             },
             err(_) => {},
         }
     }
-    var conn = try sql::Connection.connect_tds(&cfg);
-    t.ok(conn.as_tds() != null, "as_tds() non-null");
-    if let tc = conn.as_tds() {
+    var conn = try tds_conn::connect_conn(&cfg);
+    t.ok(as_tds(&mut conn) != null, "as_tds() non-null");
+    if let tc = as_tds(&mut conn) {
         try tc.ping();
         t.ok(!tc.is_broken(), "ping healthy");
     }
@@ -219,8 +221,8 @@ fn run_checks(t: &mut T) fails SqlError {
     );
     discard try conn.exec("INSERT INTO dbo.crux_tds_snap_t VALUES (1, 10)", &empty);
     {
-        var opts = TxOptions.default();
-        opts.isolation = IsolationLevel.snapshot;
+        var opts = TxOptions::default();
+        opts.isolation = IsolationLevel::snapshot;
         var tx = try conn.begin_with(&opts);
         let v1 = try tx.scalar<i64>("SELECT v FROM dbo.crux_tds_snap_t WHERE id = 1", &empty);
         t.ok(v1 == 10, "snapshot read");
@@ -230,7 +232,7 @@ fn run_checks(t: &mut T) fails SqlError {
     match conn.transaction_typed(
         fn(tx: &mut sql::Tx): Result<i64, EditError> {
             try tx.exec_args("UPDATE dbo.crux_tds_snap_t SET v = 20 WHERE id = 1");
-            return err(EditError.stale { version: 10 });
+            return err(EditError::stale { version: 10 });
         }
     ) {
         ok(_) => {
@@ -290,16 +292,16 @@ fn run_checks(t: &mut T) fails SqlError {
         &empty
     );
     let total_rows: usize = 100000;
-    var batch = ArrayList<BulkItem>.with_capacity(total_rows);
+    var batch = ArrayList<BulkItem>::with_capacity(total_rows);
     var i: usize = 0;
     while (i < total_rows) {
         var lbuf: u8[32] = [0; 32];
-        var lfb = fmt::Buffer.over(&mut lbuf);
+        var lfb = fmt::Buffer::over(&mut lbuf);
         discard lfb.try_write($"row_{i % 97}");
         batch.push(
             BulkItem {
                 id: i as i64,
-                label: String.from_utf8_lossy(lfb.as_bytes()),
+                label: String::from_utf8_lossy(lfb.as_bytes()),
                 val: (i as f64) * 0.5
             }
         );
@@ -338,7 +340,7 @@ fn run_checks(t: &mut T) fails SqlError {
     discard try conn.exec("DROP TABLE IF EXISTS dbo.crux_tds_null_t", &empty);
 
     // 6. Live parameterized SELECT sp_prepexec cache hit + LRU(2) eviction + live 8179 stale handle auto re-prepare
-    var c_prep = try sql::Connection.connect_tds(&cfg);
+    var c_prep = try tds_conn::connect_conn(&cfg);
     let sp_a: SqlParam[1] = [.i64_val { v: 5 }];
     t.ok(
         (try c_prep.scalar<i64>("SELECT ? + 10", &sp_a)) == 15,
@@ -378,12 +380,12 @@ fn run_checks(t: &mut T) fails SqlError {
         "conn healthy after early cursor close"
     );
 
-    let cancel_src = CancelSource.new();
+    let cancel_src = CancelSource::new();
     conn.set_context(&cancel_src.context());
     let ch = cancel_src.canceller();
     let cancel_th = thread::start(
         fn [move ch](): i32 {
-            thread::sleep(Duration.from_millis(120));
+            thread::sleep(Duration::from_millis(120));
             ch.cancel();
             return 0;
         }
@@ -393,16 +395,16 @@ fn run_checks(t: &mut T) fails SqlError {
         ok(_) => {},
         err(e) => {
             var brk = true;
-            if let tc = conn.as_tds() {
+            if let tc = as_tds(&mut conn) {
                 brk = tc.is_broken();
             }
-            live_cancelled = (e.cause == SqlCause.cancelled && !brk);
+            live_cancelled = (e.cause == SqlCause::cancelled && !brk);
         },
     }
     discard (move cancel_th).join();
     conn.clear_context();
-    t.ok(live_cancelled, "live CancelHandle ATTENTION -> SqlCause.cancelled & healthy");
-    if let tc = conn.as_tds() {
+    t.ok(live_cancelled, "live CancelHandle ATTENTION -> SqlCause::cancelled & healthy");
+    if let tc = as_tds(&mut conn) {
         try tc.ping();
         t.ok(!tc.is_broken(), "ping healthy after live ATTENTION");
     }
@@ -415,8 +417,8 @@ fn run_checks(t: &mut T) fails SqlError {
     );
     let sdt_rows: BulkSmallDtItem[1] = [
         BulkSmallDtItem {
-            d: try Timestamp.parse("1970-01-02 01:00:00"),
-            s: String.from("café"),
+            d: try Timestamp::parse("1970-01-02 01:00:00"),
+            s: String::from("café"),
         },
     ];
     let ext_ins = try conn.bulk_insert<BulkSmallDtItem>("dbo.crux_tds_bcp_ext", &sdt_rows);
@@ -433,16 +435,16 @@ fn run_checks(t: &mut T) fails SqlError {
     t.ok(vc_str.view() == "café", "CP1252 VARCHAR cafe roundtrip");
 
     // Live bulk_copy_abort mid-stream (>4 KiB flushed on wire, then CP1252 failure aborts cleanly via STATUS_IGNORE|STATUS_EOM)
-    var ab_rows = ArrayList<BulkSmallDtItem>.with_capacity(201);
+    var ab_rows = ArrayList<BulkSmallDtItem>::with_capacity(201);
     var ai: usize = 0;
-    let ab_ts = try Timestamp.parse("1970-01-02 00:00:00");
+    let ab_ts = try Timestamp::parse("1970-01-02 00:00:00");
     while (ai < 200) {
         ab_rows.push(
-            BulkSmallDtItem { d: ab_ts, s: String.from("bulk_abort_pad_1234567890"), }
+            BulkSmallDtItem { d: ab_ts, s: String::from("bulk_abort_pad_1234567890"), }
         );
         ai += 1;
     }
-    ab_rows.push(BulkSmallDtItem { d: ab_ts, s: String.from("🔥"), });
+    ab_rows.push(BulkSmallDtItem { d: ab_ts, s: String::from("🔥"), });
     var ab_failed_ok = false;
     match conn.bulk_insert<BulkSmallDtItem>("dbo.crux_tds_bcp_ext", ab_rows.as_slice()) {
         ok(_) => {},
@@ -451,7 +453,7 @@ fn run_checks(t: &mut T) fails SqlError {
         },
     }
     t.ok(ab_failed_ok, "live bulk_insert row failure triggers abort");
-    if let tc = conn.as_tds() {
+    if let tc = as_tds(&mut conn) {
         try tc.ping();
         t.ok(!tc.is_broken(), "live bulk_copy_abort keeps conn healthy");
     }
@@ -464,9 +466,9 @@ fn run_checks(t: &mut T) fails SqlError {
     //    CONTEXT_INFO, SESSION_CONTEXT or USE; the isolation level is still restored after a
     //    SNAPSHOT transaction (the reset does not touch it).
     if (!pool_url.is_empty()) {
-        var pcfg = sql::PoolConfig.default();
+        var pcfg = sql::PoolConfig::default();
         pcfg.max_size = 1;
-        var pool = try sql::Pool.connect(pool_url.view(), pcfg);
+        var pool = try sql_wire::open_pool(pool_url.view(), pcfg);
         var spid_a: i64 = 0;
         {
             var a = try pool.acquire();
@@ -510,9 +512,9 @@ fn run_checks(t: &mut T) fails SqlError {
             );
             t.ok(b_sess == 0, "reset: SESSION_CONTEXT cleared");
             let b_db = try bc.scalar<String>("SELECT DB_NAME()", &empty);
-            var b_mirror = String.new();
+            var b_mirror = String::new();
             if let tc = as_tds(bc) {
-                b_mirror = String.from(tc.current_database());
+                b_mirror = String::from(tc.current_database());
             }
             t.ok(b_db.view() == "tempdb" && b_mirror.view() == "tempdb", "reset: database back to login db (server + client)");
             discard try bc.exec(
@@ -521,8 +523,8 @@ fn run_checks(t: &mut T) fails SqlError {
             );
             discard try bc.exec("ALTER DATABASE crux_tds_reset_db SET ALLOW_SNAPSHOT_ISOLATION ON", &empty);
             discard try bc.exec("USE crux_tds_reset_db", &empty);
-            var opts = TxOptions.default();
-            opts.isolation = IsolationLevel.snapshot;
+            var opts = TxOptions::default();
+            opts.isolation = IsolationLevel::snapshot;
             var tx = try bc.begin_with(&opts);
             discard try tx.scalar<i64>("SELECT CAST(1 AS BIGINT)", &empty);
             try tx.commit();

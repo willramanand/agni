@@ -17,16 +17,16 @@ fn env_text(name: StringView): String {
             if let s = &v {
                 return s.to_string_lossy();
             }
-            return String.new();
+            return String::new();
         },
         err(_) => {
-            return String.new();
+            return String::new();
         },
     }
 }
 
 fn check_select_one(url: StringView, expect_tls: bool): bool {
-    match sql::Connection.connect(url) {
+    match sql::Connection::connect(url) {
         ok(c_val) => {
             var c = move c_val;
             if let pg = c.as_pg() {
@@ -54,7 +54,7 @@ fn check_select_one(url: StringView, expect_tls: bool): bool {
 }
 
 fn must_fail_connect(url: StringView): bool {
-    match sql::Connection.connect(url) {
+    match sql::Connection::connect(url) {
         ok(_) => {
             discard stdio::eprintln($"  expected failure but succeeded: {url}");
             return false;
@@ -65,37 +65,37 @@ fn must_fail_connect(url: StringView): bool {
 
 fn run_tests(): i32 {
     // 1. Default sslmode policy: loopback -> prefer, remote -> verify_full
-    match sql::PgConfig.from_url("postgres://u:p@db.example.com:5432/d") {
+    match sql::PgConfig::from_url("postgres://u:p@db.example.com:5432/d") {
         ok(cfg) => {
             if (cfg.effective_sslmode() != .verify_full) { return 1; }
         },
         err(_) => { return 2; },
     }
-    match sql::PgConfig.from_url("postgres://u:p@127.0.0.1:55432/d") {
+    match sql::PgConfig::from_url("postgres://u:p@127.0.0.1:55432/d") {
         ok(cfg) => {
             if (cfg.effective_sslmode() != .prefer) { return 3; }
         },
         err(_) => { return 4; },
     }
-    match sql::PgConfig.from_url("postgres://u:p@localhost:55432/d") {
+    match sql::PgConfig::from_url("postgres://u:p@localhost:55432/d") {
         ok(cfg) => {
             if (cfg.effective_sslmode() != .prefer) { return 5; }
         },
         err(_) => { return 6; },
     }
-    match sql::PgConfig.from_url("postgres://u:p@127.0.1.1:55432/d") {
+    match sql::PgConfig::from_url("postgres://u:p@127.0.1.1:55432/d") {
         ok(cfg) => {
             if (cfg.effective_sslmode() != .prefer) { return 6; }
         },
         err(_) => { return 6; },
     }
-    match sql::PgConfig.from_url("postgres://u:p@127.evil.example:5432/d") {
+    match sql::PgConfig::from_url("postgres://u:p@127.evil.example:5432/d") {
         ok(cfg) => {
             if (cfg.effective_sslmode() != .verify_full) { return 6; }
         },
         err(_) => { return 6; },
     }
-    match sql::PgConfig.from_url("postgres://u:p@127.0.0.1.evil.com:5432/d") {
+    match sql::PgConfig::from_url("postgres://u:p@127.0.0.1.evil.com:5432/d") {
         ok(cfg) => {
             if (cfg.effective_sslmode() != .verify_full) { return 6; }
         },
@@ -104,12 +104,12 @@ fn run_tests(): i32 {
 
     var ca = env_text("CRUX_PG_CA_CERT");
     if (ca.is_empty()) {
-        ca = String.from("tests/sql_servers/certs/ca.crt");
+        ca = String::from("tests/sql_servers/certs/ca.crt");
     }
     let ca_v = ca.view();
 
     // 2. Trust auth (plaintext and require_auth=trust)
-    match sql::Connection.connect("postgres://crux_trust@127.0.0.1:55432/crux?sslmode=disable&require_auth=trust") {
+    match sql::Connection::connect("postgres://crux_trust@127.0.0.1:55432/crux?sslmode=disable&require_auth=trust") {
         ok(_) => {},
         err(e) => {
             if (e.sqlstate_is("28000") || e.sqlstate_is("28P01")) {
@@ -168,17 +168,17 @@ fn run_tests(): i32 {
     }
 
     // 6. TLS verification modes: verify-ca, verify-full, wrong CA, wrong password
-    var verify_ca_url = String.from("postgres://crux_scram:crux_test_pw_1@127.0.0.1:55432/crux?sslmode=verify-ca&sslrootcert=");
+    var verify_ca_url = String::from("postgres://crux_scram:crux_test_pw_1@127.0.0.1:55432/crux?sslmode=verify-ca&sslrootcert=");
     verify_ca_url.push_str(ca_v);
     if (!check_select_one(verify_ca_url.view(), true)) {
         return 18;
     }
-    var verify_full_localhost = String.from("postgres://crux_scram:crux_test_pw_1@localhost:55432/crux?sslmode=verify-full&sslrootcert=");
+    var verify_full_localhost = String::from("postgres://crux_scram:crux_test_pw_1@localhost:55432/crux?sslmode=verify-full&sslrootcert=");
     verify_full_localhost.push_str(ca_v);
     if (!check_select_one(verify_full_localhost.view(), true)) {
         return 19;
     }
-    var verify_full_ip = String.from("postgres://crux_scram:crux_test_pw_1@127.0.0.1:55432/crux?sslmode=verify-full&sslrootcert=");
+    var verify_full_ip = String::from("postgres://crux_scram:crux_test_pw_1@127.0.0.1:55432/crux?sslmode=verify-full&sslrootcert=");
     verify_full_ip.push_str(ca_v);
     if (!check_select_one(verify_full_ip.view(), true)) {
         return 20;

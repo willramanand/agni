@@ -21,7 +21,7 @@ struct T {
     first: i32;
 }
 
-fn T.ok(self: &mut Self, good: bool, what: StringView) {
+mut fn T.ok(good: bool, what: StringView) {
     self.n += 1;
     if (!good) {
         discard stdio::println($"FAIL #{self.n}: {what}");
@@ -43,7 +43,7 @@ fn env_or(name: StringView, fallback: StringView): String {
         },
         err(_) => {},
     }
-    return String.from(fallback);
+    return String::from(fallback);
 }
 
 fn verify_mode(
@@ -54,13 +54,13 @@ fn verify_mode(
     zstd_lvl: i32,
     label: StringView
 ) {
-    var url = String.from("mysql://crux:crux_test_pw_1@127.0.0.1:");
+    var url = String::from("mysql://crux:crux_test_pw_1@127.0.0.1:");
     url.push_str(port);
     url.push_str("/crux?");
     url.push_str(query);
 
-    var cfg = MySqlConfig.default();
-    match MySqlConfig.from_url(url.view()) {
+    var cfg = MySqlConfig::default();
+    match MySqlConfig::from_url(url.view()) {
         ok(c) => {
             cfg = move c;
         },
@@ -70,13 +70,13 @@ fn verify_mode(
             return;
         },
     }
-    if (want_mode == MySqlCompressMode.zlib) {
+    if (want_mode == MySqlCompressMode::zlib) {
         compress::enable_zlib(&mut cfg);
-    } else if (want_mode == MySqlCompressMode.zstd) {
+    } else if (want_mode == MySqlCompressMode::zstd) {
         compress::enable_zstd(&mut cfg, zstd_lvl);
     }
 
-    match sql::Connection.connect_mysql(&cfg) {
+    match sql::Connection::connect_mysql(&cfg) {
         ok(c) => {
             var conn = move c;
             verify_conn(t, &mut conn, want_mode, label);
@@ -113,8 +113,8 @@ fn verify_conn(
         },
     }
     let add_params: sql::SqlParam[2] = [
-        sql::SqlParam.of_i64(19),
-        sql::SqlParam.of_i64(23)
+        sql::SqlParam::of_i64(19),
+        sql::SqlParam::of_i64(23)
     ];
     match conn.scalar<i64>("SELECT CAST(? + ? AS SIGNED)", &add_params) {
         ok(v) => {
@@ -127,14 +127,14 @@ fn verify_conn(
     }
 
     // 2. Large (> 100 KiB) compressible payload round-trip via prepared statement & text query
-    var big = ArrayList<u8>.with_capacity(131072);
+    var big = ArrayList<u8>::with_capacity(131072);
     var i: usize = 0;
     while (i < 131072) {
         big.push(b'A' + ((i % 8) as u8));
         i += 1;
     }
-    let big_str = String.from_utf8_lossy(big.as_slice());
-    let big_param: sql::SqlParam[1] = [sql::SqlParam.of_text(big_str.view())];
+    let big_str = String::from_utf8_lossy(big.as_slice());
+    let big_param: sql::SqlParam[1] = [sql::SqlParam::of_text(big_str.view())];
     match conn.scalar<i64>("SELECT LENGTH(?)", &big_param) {
         ok(len_val) => {
             t.ok(len_val == 131072, label);
@@ -168,7 +168,7 @@ fn verify_conn(
     }
 
     // 3. Compressed KILL QUERY timeout + recovery on same connection
-    discard conn.set_query_timeout(Duration.from_millis(200));
+    discard conn.set_query_timeout(Duration::from_millis(200));
     match conn.scalar<i64>("SELECT SLEEP(3)", &empty) {
         ok(_) => {
             t.ok(false, label);
@@ -193,15 +193,15 @@ fn main(): i32 {
     var t = T { n: 0, first: 0 };
     let port = env_or("CRUX_MYSQL_PORT", "53306");
     // URL ?compress=... without opt-in compress::enable_zlib/enable_zstd fails closed cleanly (A6 guard).
-    var bad_url = String.from("mysql://crux:crux_test_pw_1@127.0.0.1:");
+    var bad_url = String::from("mysql://crux:crux_test_pw_1@127.0.0.1:");
     bad_url.push_str(port.view());
     bad_url.push_str("/crux?compress=zlib");
-    match sql::Connection.connect(bad_url.view()) {
+    match sql::Connection::connect(bad_url.view()) {
         ok(_) => {
             t.ok(false, "url compress without codec must fail");
         },
         err(e) => {
-            t.ok(e.kind == SqlErrorKind.invalid_argument, "url compress without codec error");
+            t.ok(e.kind == SqlErrorKind::invalid_argument, "url compress without codec error");
         },
     }
 
@@ -209,7 +209,7 @@ fn main(): i32 {
         &mut t,
         port.view(),
         "ssl-mode=DISABLED",
-        MySqlCompressMode.zlib,
+        MySqlCompressMode::zlib,
         0,
         "zlib plain"
     );
@@ -217,7 +217,7 @@ fn main(): i32 {
         &mut t,
         port.view(),
         "",
-        MySqlCompressMode.zlib,
+        MySqlCompressMode::zlib,
         0,
         "zlib preferred tls"
     );
@@ -225,7 +225,7 @@ fn main(): i32 {
         &mut t,
         port.view(),
         "ssl-mode=DISABLED",
-        MySqlCompressMode.zstd,
+        MySqlCompressMode::zstd,
         3,
         "zstd plain"
     );
@@ -233,7 +233,7 @@ fn main(): i32 {
         &mut t,
         port.view(),
         "",
-        MySqlCompressMode.zstd,
+        MySqlCompressMode::zstd,
         5,
         "zstd preferred tls"
     );

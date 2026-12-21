@@ -27,7 +27,7 @@ struct T {
     first: i32;
 }
 
-fn T.ok(self: &mut Self, good: bool, what: StringView) {
+mut fn T.ok(good: bool, what: StringView) {
     self.n += 1;
     if (!good) {
         discard stdio::println($"FAIL #{self.n}: {what}");
@@ -43,10 +43,10 @@ fn env_text(name: StringView): String {
             if let s = &v {
                 return s.to_string_lossy();
             }
-            return String.new();
+            return String::new();
         },
         err(_) => {
-            return String.new();
+            return String::new();
         },
     }
 }
@@ -58,7 +58,7 @@ fn check_roundtrip_arr_bin(
     expect_text: StringView,
     label: StringView
 ) {
-    var wb = WriteBuf.new(4096);
+    var wb = WriteBuf::new(4096);
     match codec::encode_array_text_as_bin(&mut wb, arr_oid, pg_text) {
         ok() => {},
         err(e) => {
@@ -85,7 +85,7 @@ fn check_roundtrip_range_bin(
     expect_text: StringView,
     label: StringView
 ) {
-    var wb = WriteBuf.new(1024);
+    var wb = WriteBuf::new(1024);
     match codec::encode_range_text_as_bin(&mut wb, range_oid, pg_text) {
         ok() => {},
         err(e) => {
@@ -320,7 +320,7 @@ fn check_unit_arrays_and_ranges(t: &mut T) {
     );
 
     // 4. Typed PgArray<T> & PgRange<T> API
-    match PgArray<i64>.parse("{10,NULL,-20}") {
+    match PgArray<i64>::parse("{10,NULL,-20}") {
         ok(pa) => {
             t.ok(pa.len() == 3, "PgArray<i64>.len");
             if let v0 = pa.get(0) {
@@ -339,7 +339,7 @@ fn check_unit_arrays_and_ranges(t: &mut T) {
             t.ok(false, "PgArray<i64>.parse");
         },
     }
-    match PgRange<i64>.parse("(1,10]") {
+    match PgRange<i64>::parse("(1,10]") {
         ok(pr) => {
             let lo_exc = match &pr.lower {
                 .exclusive { val: _ } => true,
@@ -355,7 +355,7 @@ fn check_unit_arrays_and_ranges(t: &mut T) {
             t.ok(false, "PgRange<i64>.parse");
         },
     }
-    let emp = PgRange<i64>.empty();
+    let emp = PgRange<i64>::empty();
     match emp.to_pg_text() {
         ok(s) => t.ok(s.view() == "empty", "PgRange.empty text"),
         err(_) => t.ok(false, "PgRange.empty to_pg_text"),
@@ -384,7 +384,7 @@ fn is_unb<T>(b: &RangeBound<T>): bool {
 }
 
 fn check_live_pg17(t: &mut T, url: StringView) fails sql::SqlError {
-    var conn = try sql::Connection.connect(url);
+    var conn = try sql::Connection::connect(url);
 
     // 1. int4[] with NULLs, empty array, and bound parameter round-trip
     let i4_in: (i64?)[4] = [10, null, -5, 42];
@@ -453,13 +453,13 @@ fn check_live_pg17(t: &mut T, url: StringView) fails sql::SqlError {
     let got_u = try conn.scalar<PgArray<Uuid>>("SELECT ?::uuid[]", &p_u);
     t.ok(got_u.len() == 2 && got_u.get(1) == null, "live uuid[]");
 
-    let d1 = try Date.new(2026, 12, 8);
+    let d1 = try Date::new(2026, 12, 8);
     let d_in: (Date?)[2] = [d1, null];
     let p_d: sql::SqlParam[1] = [codec::pg_array_date(&d_in)];
     let got_d = try conn.scalar<PgArray<Date>>("SELECT ?::date[]", &p_d);
     t.ok(got_d.len() == 2 && got_d.get(1) == null, "live date[]");
 
-    let ts1 = Timestamp { date: d1, time: try Time.parse("01:02:03.456"), };
+    let ts1 = Timestamp { date: d1, time: try Time::parse("01:02:03.456"), };
     let ts_in: (Timestamp?)[2] = [ts1, null];
     let p_ts: sql::SqlParam[1] = [codec::pg_array_timestamp(&ts_in)];
     let got_ts = try conn.scalar<PgArray<Timestamp>>("SELECT ?::timestamp[]", &p_ts);
@@ -520,7 +520,7 @@ fn check_live_pg17(t: &mut T, url: StringView) fails sql::SqlError {
         "live (,) unbounded int4range"
     );
 
-    let r_num_in = PgRange<Decimal>.open_closed(
+    let r_num_in = PgRange<Decimal>::open_closed(
         try sql::parse_decimal("1.25"),
         try sql::parse_decimal("9.75")
     );

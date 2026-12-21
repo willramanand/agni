@@ -63,9 +63,9 @@ fn print_ready(port: u16, pin: u8[32]) {
     var hex_buf: u8[64] = [0; 64];
     format_hex32(pin, &mut hex_buf);
     var hex_view = "";
-    unsafe { hex_view = StringView.from_utf8_unchecked(&hex_buf[..]); }
+    unsafe { hex_view = StringView::from_utf8_unchecked(&hex_buf[..]); }
     var line: u8[256] = [0; 256];
-    var fbuf = Buffer.over(&mut line);
+    var fbuf = Buffer::over(&mut line);
     discard fbuf.try_write($"READY {port} {hex_view}\n");
     var stdout = io::stdout();
     discard io::write_all(&mut stdout, fbuf.as_bytes());
@@ -74,7 +74,7 @@ fn print_ready(port: u16, pin: u8[32]) {
 
 fn print_srv_result(bytes: u64, wall_ns: u64, cpu_ns: u64) {
     var line: u8[256] = [0; 256];
-    var fbuf = Buffer.over(&mut line);
+    var fbuf = Buffer::over(&mut line);
     discard fbuf.try_write($"RESULT bytes={bytes} wall_ns={wall_ns} cpu_ns={cpu_ns}\n");
     var stdout = io::stdout();
     discard io::write_all(&mut stdout, fbuf.as_bytes());
@@ -83,7 +83,7 @@ fn print_srv_result(bytes: u64, wall_ns: u64, cpu_ns: u64) {
 
 fn print_cli_result(bytes: u64, wall_ns: u64, p99_us: u64, dgrams: u64) {
     var line: u8[256] = [0; 256];
-    var fbuf = Buffer.over(&mut line);
+    var fbuf = Buffer::over(&mut line);
     discard fbuf.try_write($"CLIENT bytes={bytes} wall_ns={wall_ns} p99_us={p99_us} dgrams={dgrams}\n");
     var stdout = io::stdout();
     discard io::write_all(&mut stdout, fbuf.as_bytes());
@@ -106,28 +106,28 @@ fn sort_u64(arr: &mut ArrayList<u64>) {
 
 fn run_bulk_server(expected_mib: u64): i32 fails quic::QuicError {
     let names: StringView[2] = ["127.0.0.1", "localhost"];
-    let id = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
+    let id = try quic::Identity::self_signed(&names[..], Duration::from_secs(3600));
     let pin = id.cert_hash();
     let alpns: StringView[1] = ["qbench-bulk"];
-    var scfg = try quic::ServerConfig.new(move id, &alpns[..]);
-    scfg.limits.max_idle_timeout = Duration.from_secs(30);
+    var scfg = try quic::ServerConfig::new(move id, &alpns[..]);
+    scfg.limits.max_idle_timeout = Duration::from_secs(30);
     scfg.limits.initial_max_data = 16777216;
     scfg.limits.initial_max_stream_data_bidi = 4194304;
     scfg.limits.max_recv_buf_per_stream = 4194304;
-    var srv = try quic::Endpoint.server(net::SocketAddr.v4(127, 0, 0, 1, 0), move scfg);
+    var srv = try quic::Endpoint::server(net::SocketAddr::v4(127, 0, 0, 1, 0), move scfg);
     let addr = try srv.local_addr();
     print_ready(addr.port, pin);
 
-    var rx = match OsReactor.new() {
+    var rx = match OsReactor::new() {
         ok(r) => move r,
-        err(e) => { return err(quic::QuicError.from_io(e)); },
+        err(e) => { return err(quic::QuicError::from_io(e)); },
     };
-    var rbuf = ArrayList<u8>.new();
+    var rbuf = ArrayList<u8>::new();
     rbuf.resize_zeroed(65536);
 
     var started = false;
-    var t_wall = Instant.now();
-    var t_cpu = Duration.from_secs(0);
+    var t_wall = Instant::now();
+    var t_cpu = Duration::from_secs(0);
     var total_bytes: u64 = 0;
     let ack_interval: u64 = 8388608; // 8 MiB pipeline ACK
     var next_ack_at: u64 = ack_interval;
@@ -139,7 +139,7 @@ fn run_bulk_server(expected_mib: u64): i32 fails quic::QuicError {
     while (!done) {
         let out = match rx.block_on(srv.next()) {
             ok(v) => move v,
-            err(e) => { return err(quic::QuicError.from_io(e)); },
+            err(e) => { return err(quic::QuicError::from_io(e)); },
         };
         let ev = match out {
             .event { event } => move event,
@@ -149,7 +149,7 @@ fn run_bulk_server(expected_mib: u64): i32 fails quic::QuicError {
             .incoming { conn: _, remote: _ } => {
                 if (!started) {
                     started = true;
-                    t_wall = Instant.now();
+                    t_wall = Instant::now();
                     t_cpu = process::cpu_time();
                 }
             },
@@ -190,23 +190,23 @@ fn run_bulk_server(expected_mib: u64): i32 fails quic::QuicError {
 
 fn run_bulk_client(port: u16, pin: u8[32], total_mib: u64): i32 fails quic::QuicError {
     let alpns: StringView[1] = ["qbench-bulk"];
-    var ccfg = try quic::ClientConfig.new(quic::Trust.pinned_one(pin), &alpns[..]);
-    ccfg.limits.max_idle_timeout = Duration.from_secs(30);
+    var ccfg = try quic::ClientConfig::new(quic::Trust::pinned_one(pin), &alpns[..]);
+    ccfg.limits.max_idle_timeout = Duration::from_secs(30);
     ccfg.limits.initial_max_data = 16777216;
     ccfg.limits.initial_max_stream_data_bidi = 4194304;
-    var cli = try quic::Endpoint.client(net::SocketAddr.v4(127, 0, 0, 1, 0), move ccfg);
-    let srv_addr = net::SocketAddr.v4(127, 0, 0, 1, port);
+    var cli = try quic::Endpoint::client(net::SocketAddr::v4(127, 0, 0, 1, 0), move ccfg);
+    let srv_addr = net::SocketAddr::v4(127, 0, 0, 1, port);
 
-    var rx = match OsReactor.new() {
+    var rx = match OsReactor::new() {
         ok(r) => move r,
-        err(e) => { return err(quic::QuicError.from_io(e)); },
+        err(e) => { return err(quic::QuicError::from_io(e)); },
     };
-    let cid = try cli.engine().connect(Instant.now(), srv_addr, "127.0.0.1");
+    let cid = try cli.engine().connect(Instant::now(), srv_addr, "127.0.0.1");
     var connected = false;
     while (!connected) {
         let out = match rx.block_on(cli.next()) {
             ok(v) => move v,
-            err(e) => { return err(quic::QuicError.from_io(e)); },
+            err(e) => { return err(quic::QuicError::from_io(e)); },
         };
         let ev = match out {
             .event { event } => move event,
@@ -219,10 +219,10 @@ fn run_bulk_client(port: u16, pin: u8[32], total_mib: u64): i32 fails quic::Quic
         }
     }
 
-    let t_start = Instant.now();
+    let t_start = Instant::now();
     let sid = try cli.engine().open_bidi_stream(cid);
     let chunk_size: usize = 8388608; // 8 MiB
-    var payload = ArrayList<u8>.new();
+    var payload = ArrayList<u8>::new();
     payload.resize_zeroed(chunk_size);
     var p_i: usize = 0;
     while (p_i < chunk_size) {
@@ -252,7 +252,7 @@ fn run_bulk_client(port: u16, pin: u8[32], total_mib: u64): i32 fails quic::Quic
         }
         let out = match rx.block_on(cli.next()) {
             ok(v) => move v,
-            err(e) => { return err(quic::QuicError.from_io(e)); },
+            err(e) => { return err(quic::QuicError::from_io(e)); },
         };
         let ev = match out {
             .event { event } => move event,
@@ -283,51 +283,51 @@ fn run_bulk_client(port: u16, pin: u8[32], total_mib: u64): i32 fails quic::Quic
     }
     if (!fin_sent) { return ok(22); }
     let wall_ns = t_start.elapsed().as_nanos() ?? 0;
-    try cli.engine().close(Instant.now(), cid, 0);
-    try cli.pump(Duration.from_millis(10));
+    try cli.engine().close(Instant::now(), cid, 0);
+    try cli.pump(Duration::from_millis(10));
     print_cli_result(total_mib * 1048576, wall_ns, 0, 0);
     return ok(0);
 }
 
 fn run_mixed_server(clients: usize, chunk_mib: u64): i32 fails quic::QuicError {
     let names: StringView[2] = ["127.0.0.1", "localhost"];
-    let id = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
+    let id = try quic::Identity::self_signed(&names[..], Duration::from_secs(3600));
     let pin = id.cert_hash();
     let alpns: StringView[1] = ["qbench-mix"];
-    var scfg = try quic::ServerConfig.new(move id, &alpns[..]);
+    var scfg = try quic::ServerConfig::new(move id, &alpns[..]);
     scfg.limits.max_connections = 256;
-    scfg.limits.max_idle_timeout = Duration.from_secs(30);
+    scfg.limits.max_idle_timeout = Duration::from_secs(30);
     scfg.limits.initial_max_data = 8388608;
     scfg.limits.initial_max_stream_data_bidi = 2097152;
     scfg.limits.max_recv_buf_per_stream = 2097152;
     scfg.limits.max_datagram_frame_size = 512;
-    var srv = try quic::Endpoint.server(net::SocketAddr.v4(127, 0, 0, 1, 0), move scfg);
+    var srv = try quic::Endpoint::server(net::SocketAddr::v4(127, 0, 0, 1, 0), move scfg);
     let addr = try srv.local_addr();
     print_ready(addr.port, pin);
 
-    var rx = match OsReactor.new() {
+    var rx = match OsReactor::new() {
         ok(r) => move r,
-        err(e) => { return err(quic::QuicError.from_io(e)); },
+        err(e) => { return err(quic::QuicError::from_io(e)); },
     };
-    var rbuf = ArrayList<u8>.new();
+    var rbuf = ArrayList<u8>::new();
     rbuf.resize_zeroed(65536);
     var dbuf: u8[512] = [0; 512];
     var ack_b: u8[1] = [1];
 
     var started = false;
-    var t_wall = Instant.now();
-    var t_cpu = Duration.from_secs(0);
+    var t_wall = Instant::now();
+    var t_cpu = Duration::from_secs(0);
     var total_bytes: u64 = 0;
     var closed_count: usize = 0;
-    var per_conn_bytes: Map<quic::ConnId, u64> = Map<quic::ConnId, u64>.new();
-    var per_conn_next_ack: Map<quic::ConnId, u64> = Map<quic::ConnId, u64>.new();
-    var per_conn_done: Map<quic::ConnId, bool> = Map<quic::ConnId, bool>.new();
+    var per_conn_bytes: Map<quic::ConnId, u64> = Map<quic::ConnId, u64>::new();
+    var per_conn_next_ack: Map<quic::ConnId, u64> = Map<quic::ConnId, u64>::new();
+    var per_conn_done: Map<quic::ConnId, bool> = Map<quic::ConnId, bool>::new();
     let ack_step: u64 = 1048576;
 
     while (closed_count < clients) {
         let out = match rx.block_on(srv.next()) {
             ok(v) => move v,
-            err(e) => { return err(quic::QuicError.from_io(e)); },
+            err(e) => { return err(quic::QuicError::from_io(e)); },
         };
         let ev = match out {
             .event { event } => move event,
@@ -337,7 +337,7 @@ fn run_mixed_server(clients: usize, chunk_mib: u64): i32 fails quic::QuicError {
             .incoming { conn, remote: _ } => {
                 if (!started) {
                     started = true;
-                    t_wall = Instant.now();
+                    t_wall = Instant::now();
                     t_cpu = process::cpu_time();
                 }
                 discard per_conn_bytes.insert(conn, 0);
@@ -400,28 +400,28 @@ fn run_mixed_server(clients: usize, chunk_mib: u64): i32 fails quic::QuicError {
 }
 
 fn mixed_client_worker(port: u16, pin: u8[32], chunk_mib: u64, with_dgrams: bool): (u64, ArrayList<u64>) {
-    var lats = ArrayList<u64>.new();
+    var lats = ArrayList<u64>::new();
     let alpns: StringView[1] = ["qbench-mix"];
-    var ccfg = match quic::ClientConfig.new(quic::Trust.pinned_one(pin), &alpns[..]) {
+    var ccfg = match quic::ClientConfig::new(quic::Trust::pinned_one(pin), &alpns[..]) {
         ok(c) => move c,
         err(_) => { return (0, move lats); },
     };
-    ccfg.limits.max_idle_timeout = Duration.from_secs(30);
+    ccfg.limits.max_idle_timeout = Duration::from_secs(30);
     ccfg.limits.initial_max_data = 8388608;
     ccfg.limits.initial_max_stream_data_bidi = 2097152;
     if (with_dgrams) {
         ccfg.limits.max_datagram_frame_size = 512;
     }
-    var cli = match quic::Endpoint.client(net::SocketAddr.v4(127, 0, 0, 1, 0), move ccfg) {
+    var cli = match quic::Endpoint::client(net::SocketAddr::v4(127, 0, 0, 1, 0), move ccfg) {
         ok(c) => move c,
         err(_) => { return (0, move lats); },
     };
-    let srv_addr = net::SocketAddr.v4(127, 0, 0, 1, port);
-    let cid = match cli.engine().connect(Instant.now(), srv_addr, "127.0.0.1") {
+    let srv_addr = net::SocketAddr::v4(127, 0, 0, 1, port);
+    let cid = match cli.engine().connect(Instant::now(), srv_addr, "127.0.0.1") {
         ok(c) => c,
         err(_) => { return (0, move lats); },
     };
-    var rx = match OsReactor.new() {
+    var rx = match OsReactor::new() {
         ok(r) => move r,
         err(_) => { return (0, move lats); },
     };
@@ -444,7 +444,7 @@ fn mixed_client_worker(port: u16, pin: u8[32], chunk_mib: u64, with_dgrams: bool
         err(_) => { return (0, move lats); },
     };
     let csize: usize = 1048576;
-    var payload = ArrayList<u8>.new();
+    var payload = ArrayList<u8>::new();
     payload.resize_zeroed(csize);
     var total_chunks = chunk_mib;
     var sent_chunks: u64 = 0;
@@ -453,7 +453,7 @@ fn mixed_client_worker(port: u16, pin: u8[32], chunk_mib: u64, with_dgrams: bool
     var ack_buf: u8[64] = [0; 64];
     var dbuf: u8[512] = [0; 512];
     var dmsg: u8[256] = [0x2A; 256];
-    let epoch = Instant.now();
+    let epoch = Instant::now();
     var last_dg = epoch;
     var dg_sent: u64 = 0;
 
@@ -465,7 +465,7 @@ fn mixed_client_worker(port: u16, pin: u8[32], chunk_mib: u64, with_dgrams: bool
             inflight += 1;
         }
         if (with_dgrams) {
-            let now = Instant.now();
+            let now = Instant::now();
             let dt = now.duration_since(last_dg).as_nanos() ?? 0;
             if (dg_sent == 0 || dt >= 50000000) {
                 let ts_ns = now.duration_since(epoch).as_nanos() ?? 0;
@@ -522,7 +522,7 @@ fn mixed_client_worker(port: u16, pin: u8[32], chunk_mib: u64, with_dgrams: bool
                                             sent_ns = sent_ns | ((dbuf[bi] as u64) << (bi * 8));
                                             bi += 1;
                                         }
-                                        let now_ns = Instant.now().duration_since(epoch).as_nanos() ?? sent_ns;
+                                        let now_ns = Instant::now().duration_since(epoch).as_nanos() ?? sent_ns;
                                         if (now_ns >= sent_ns) {
                                             lats.push((now_ns - sent_ns) / 1000);
                                         }
@@ -539,14 +539,14 @@ fn mixed_client_worker(port: u16, pin: u8[32], chunk_mib: u64, with_dgrams: bool
             if (stop) { break; }
         }
     }
-    discard cli.engine().close(Instant.now(), cid, 0);
-    discard cli.pump(Duration.from_millis(10));
+    discard cli.engine().close(Instant::now(), cid, 0);
+    discard cli.pump(Duration::from_millis(10));
     return (dg_sent, move lats);
 }
 
 fn run_mixed_client(port: u16, pin: u8[32], clients: usize, chunk_mib: u64, with_dgrams: bool): i32 {
-    let t_start = Instant.now();
-    var handles: ArrayList<thread::JoinHandle<(u64, ArrayList<u64>)>> = ArrayList.new();
+    let t_start = Instant::now();
+    var handles: ArrayList<thread::JoinHandle<(u64, ArrayList<u64>)>> = ArrayList::new();
     var i: usize = 0;
     while (i < clients) {
         let p_copy = pin;
@@ -556,7 +556,7 @@ fn run_mixed_client(port: u16, pin: u8[32], clients: usize, chunk_mib: u64, with
         handles.push(move h);
         i += 1;
     }
-    var all_lats = ArrayList<u64>.new();
+    var all_lats = ArrayList<u64>::new();
     var total_dgrams: u64 = 0;
     while (handles.len() > 0) {
         if let h = handles.pop() {

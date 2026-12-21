@@ -369,35 +369,35 @@ def _adapt_l57_source(text):
     extra_imports = []
     call_rules = [
         (r"\bsql::sqlite_version\(", "sql_sqlite::sqlite_version(", "sql_sqlite"),
-        (r"\bsql::Connection\.open_sqlite_memory\(", "sql_sqlite::open_memory(", "sql_sqlite"),
-        (r"\bsql::Connection\.open_sqlite_memory_with\(", "sql_sqlite::open_memory_with(", "sql_sqlite"),
-        (r"\bsql::Connection\.open_sqlite\(", "sql_sqlite::open(", "sql_sqlite"),
-        (r"\bsql::Connection\.open_sqlite_with\(", "sql_sqlite::open_with(", "sql_sqlite"),
-        (r"\bsql::Connection\.open_sqlite_readonly\(", "sql_sqlite::open_readonly(", "sql_sqlite"),
-        (r"\bsql::Pool\.(?:open_sqlite|sqlite)\(", "sql_sqlite::open_pool(", "sql_sqlite"),
-        (r"\bsql::Pool\.(?:open_sqlite_memory|sqlite_memory)\(", "sql_sqlite::open_memory_pool(", "sql_sqlite"),
+        (r"\bsql::Connection(?:\.|::)open_sqlite_memory\(", "sql_sqlite::open_memory(", "sql_sqlite"),
+        (r"\bsql::Connection(?:\.|::)open_sqlite_memory_with\(", "sql_sqlite::open_memory_with(", "sql_sqlite"),
+        (r"\bsql::Connection(?:\.|::)open_sqlite\(", "sql_sqlite::open(", "sql_sqlite"),
+        (r"\bsql::Connection(?:\.|::)open_sqlite_with\(", "sql_sqlite::open_with(", "sql_sqlite"),
+        (r"\bsql::Connection(?:\.|::)open_sqlite_readonly\(", "sql_sqlite::open_readonly(", "sql_sqlite"),
+        (r"\bsql::Pool(?:\.|::)(?:open_sqlite|sqlite)\(", "sql_sqlite::open_pool(", "sql_sqlite"),
+        (r"\bsql::Pool(?:\.|::)(?:open_sqlite_memory|sqlite_memory)\(", "sql_sqlite::open_memory_pool(", "sql_sqlite"),
         (r"\bsql::SqliteOptions\b", "sql_sqlite::SqliteOptions", "sql_sqlite"),
         (r"\bsql::SqliteConn\b", "sql_sqlite::SqliteConn", "sql_sqlite"),
-        (r"\bsql::Connection\.connect_odbc\(", "sql_odbc::connect(", "sql_odbc"),
-        (r"\bsql::Connection\.connect_odbc_auto\(", "sql_odbc::connect_auto(", "sql_odbc"),
-        (r"\bsql::Pool\.(?:connect_odbc|odbc)\(", "sql_odbc::open_pool(", "sql_odbc"),
-        (r"\bsql::Pool\.(?:connect_odbc_auto|odbc_auto)\(", "sql_odbc::open_pool_auto(", "sql_odbc"),
+        (r"\bsql::Connection(?:\.|::)connect_odbc\(", "sql_odbc::connect(", "sql_odbc"),
+        (r"\bsql::Connection(?:\.|::)connect_odbc_auto\(", "sql_odbc::connect_auto(", "sql_odbc"),
+        (r"\bsql::Pool(?:\.|::)(?:connect_odbc|odbc)\(", "sql_odbc::open_pool(", "sql_odbc"),
+        (r"\bsql::Pool(?:\.|::)(?:connect_odbc_auto|odbc_auto)\(", "sql_odbc::open_pool_auto(", "sql_odbc"),
         (r"\bsql::OdbcConn\b", "sql_odbc::OdbcConn", "sql_odbc"),
         (r"\bsql::dialect_from_dbms_name\(", "sql_odbc::dialect_from_dbms_name(", "sql_odbc"),
-        (r"\bsql::Connection\.connect\(", "sql_wire::connect(", "sql_wire"),
-        (r"\bsql::Pool\.connect\(", "sql_wire::open_pool(", "sql_wire"),
-        (r"\bsql::Connection\.connect_pg\(", "_l57_pg_conn::connect_conn(", "sql_wire", "import sql_wire::pg::conn as _l57_pg_conn;"),
-        (r"\bsql::Connection\.connect_mysql\(", "_l57_mysql_conn::connect_conn(", "sql_wire", "import sql_wire::mysql::conn as _l57_mysql_conn;"),
-        (r"\bsql::Connection\.connect_tds\(", "_l57_tds_conn::connect_conn(", "sql_wire", "import sql_wire::tds::conn as _l57_tds_conn;"),
-        (r"\bsql::Pool\.connect_pg\(", "_l57_pg_conn::open_pool(", "sql_wire", "import sql_wire::pg::conn as _l57_pg_conn;"),
-        (r"\bsql::Pool\.connect_mysql\(", "_l57_mysql_conn::open_pool(", "sql_wire", "import sql_wire::mysql::conn as _l57_mysql_conn;"),
-        (r"\bsql::Pool\.connect_tds\(", "_l57_tds_conn::open_pool(", "sql_wire", "import sql_wire::tds::conn as _l57_tds_conn;"),
-        (r"\b(?:sql::async_sql::)?AsyncConnection\.connect_pg\(", "_l57_async_pg::connect(", "sql_wire", "import sql_wire::async_sql::pg as _l57_async_pg;"),
-        (r"\b(?:sql::async_sql::)?AsyncConnection\.connect_mysql\(", "_l57_async_mysql::connect(", "sql_wire", "import sql_wire::async_sql::mysql as _l57_async_mysql;"),
-        (r"\b(?:sql::async_sql::)?AsyncConnection\.connect_tds\(", "_l57_async_tds::connect(", "sql_wire", "import sql_wire::async_sql::tds as _l57_async_tds;"),
-        (r"\b(?:sql::)?Pool\.connect_pg_async\(", "_l57_async_pg::open_pool(", "sql_wire", "import sql_wire::async_sql::pg as _l57_async_pg;"),
-        (r"\b(?:sql::)?Pool\.connect_mysql_async\(", "_l57_async_mysql::open_pool(", "sql_wire", "import sql_wire::async_sql::mysql as _l57_async_mysql;"),
-        (r"\b(?:sql::)?Pool\.connect_tds_async\(", "_l57_async_tds::open_pool(", "sql_wire", "import sql_wire::async_sql::tds as _l57_async_tds;"),
+        (r"\bsql::Connection(?:\.|::)connect\(", "sql_wire::connect(", "sql_wire"),
+        (r"\bsql::Pool(?:\.|::)connect\(", "sql_wire::open_pool(", "sql_wire"),
+        (r"\bsql::Connection(?:\.|::)connect_pg\(", "_l57_pg_conn::connect_conn(", "sql_wire", "import sql_wire::pg::conn as _l57_pg_conn;"),
+        (r"\bsql::Connection(?:\.|::)connect_mysql\(", "_l57_mysql_conn::connect_conn(", "sql_wire", "import sql_wire::mysql::conn as _l57_mysql_conn;"),
+        (r"\bsql::Connection(?:\.|::)connect_tds\(", "_l57_tds_conn::connect_conn(", "sql_wire", "import sql_wire::tds::conn as _l57_tds_conn;"),
+        (r"\bsql::Pool(?:\.|::)connect_pg\(", "_l57_pg_conn::open_pool(", "sql_wire", "import sql_wire::pg::conn as _l57_pg_conn;"),
+        (r"\bsql::Pool(?:\.|::)connect_mysql\(", "_l57_mysql_conn::open_pool(", "sql_wire", "import sql_wire::mysql::conn as _l57_mysql_conn;"),
+        (r"\bsql::Pool(?:\.|::)connect_tds\(", "_l57_tds_conn::open_pool(", "sql_wire", "import sql_wire::tds::conn as _l57_tds_conn;"),
+        (r"\b(?:sql::async_sql::)?AsyncConnection(?:\.|::)connect_pg\(", "_l57_async_pg::connect(", "sql_wire", "import sql_wire::async_sql::pg as _l57_async_pg;"),
+        (r"\b(?:sql::async_sql::)?AsyncConnection(?:\.|::)connect_mysql\(", "_l57_async_mysql::connect(", "sql_wire", "import sql_wire::async_sql::mysql as _l57_async_mysql;"),
+        (r"\b(?:sql::async_sql::)?AsyncConnection(?:\.|::)connect_tds\(", "_l57_async_tds::connect(", "sql_wire", "import sql_wire::async_sql::tds as _l57_async_tds;"),
+        (r"\b(?:sql::)?Pool(?:\.|::)connect_pg_async\(", "_l57_async_pg::open_pool(", "sql_wire", "import sql_wire::async_sql::pg as _l57_async_pg;"),
+        (r"\b(?:sql::)?Pool(?:\.|::)connect_mysql_async\(", "_l57_async_mysql::open_pool(", "sql_wire", "import sql_wire::async_sql::mysql as _l57_async_mysql;"),
+        (r"\b(?:sql::)?Pool(?:\.|::)connect_tds_async\(", "_l57_async_tds::open_pool(", "sql_wire", "import sql_wire::async_sql::tds as _l57_async_tds;"),
         (r"\bsql::PgConfig\b", "sql_wire::PgConfig", "sql_wire", None),
         (r"\bsql::MySqlConfig\b", "sql_wire::MySqlConfig", "sql_wire", None),
         (r"\bsql::TdsConfig\b", "sql_wire::TdsConfig", "sql_wire", None),
@@ -38156,7 +38156,7 @@ fn main(): i32 {
             " err(e) => { if (e.code != 0) { return 4; } match (e.kind) { .write_zero => {}, _ => { return 9; }, } }, }\n"
             "    match io::write_all(&mut z, \"\".bytes()) { ok() => {}, err(e) => { return 5; }, }\n"
             "    var d = Drip { left: 20000 };\n"
-            "    var out = ArrayList<u8>.new(); out.push(7);\n"
+            "    var out = ArrayList<u8>::new(); out.push(7);\n"
             "    match io::read_to_end(&mut d, &mut out) {"
             " ok(n) => { if (n != 20000) { return 6; } }, err(e) => { return 7; }, }\n"
             "    if (out.len() != 20001 || out[0] != 7 || out[1] != b'g') {"
@@ -38983,7 +38983,7 @@ fn main(): i32 {
             var input = io::stdin();
             var data = ArrayList<u8>.new();
             match io::read_to_end(&mut input, &mut data) { ok(n) => {}, err(e) => { return 1; }, }
-            var out = ArrayList<u8>.new();
+            var out = ArrayList<u8>::new();
             let bytes = data.as_slice();
             var i: usize = 0;
             while (i < bytes.len()) {
@@ -40000,7 +40000,7 @@ fn main(): i32 {
                     break;
                 }
             }
-            var out = ArrayList<u8>.new();
+            var out = ArrayList<u8>::new();
             while (true) {
                 if let d = tmp.pop() {
                     out.push(d);
@@ -42855,7 +42855,7 @@ fn main(): i32 {
             "            if (r % 3 == 0) { buffer[i] = ((r >> 8) % 0x80) as u8; }\n"
             "            else { buffer[i] = (0x80 + (r >> 8) % 0x80) as u8; }\n"
             "            i = i + 1; }\n"
-            "        let s = String.from_utf8_lossy((&buffer)[0..n]);\n"
+            "        let s = String::from_utf8_lossy((&buffer)[0..n]);\n"
             "        h = fold(h, s.view());\n"
             "        q = q + 1; }\n"
             "    if (h != @HASH@) { return 1; }\n"
@@ -43600,7 +43600,7 @@ fn main(): i32 {
             "    var s: u64 = 88172645463325252; var h: u64 = 1469598103934665603;\n"
             "    var q: u64 = 0;\n"
             "    while (q < @SEQ@) {\n"
-            "        var xs = ArrayList<i64>.new();\n"
+            "        var xs = ArrayList<i64>::new();\n"
             "        let steps = 1 + next(&mut s) % 32; var t: u64 = 0;\n"
             "        while (t < steps) {\n"
             "            let r = next(&mut s); let op = r % 9; let a = r >> 8;\n"
@@ -46353,19 +46353,19 @@ enum Fault { bad { code: i32 }, }
 fn make(x: i32): S { return S { x: x, d: [1, 2, 3] }; }
 fn pick(on: bool): S? { if (on) { return make(7); } return null; }
 fn bump(s: &mut S): i32 { s.x = s.x + 1; return s.x; }
-fn check(x: i32): Result<S, Fault> { if (x < 0) { return err(Fault.bad { code: x }); } return ok(make(x)); }
+fn check(x: i32): Result<S, Fault> { if (x < 0) { return err(Fault::bad { code: x }); } return ok(make(x)); }
 fn sum(a: S, b: S): i32 { return a.x + b.x; }
 fn chain(x: i32): Result<i32, Fault> { let v = sum(make(1), try check(x)); return ok(v); }
 fn width(s: Shape): i32 {
     return match s { .dot { pos } => pos.x, .line { from, to } => to.x - from.x, .none => 0, };
 }
 fn main(): i32 {
-    var shape = Shape.line { from: make(2), to: make(9) };
+    var shape = Shape::line { from: make(2), to: make(9) };
     let chosen = match shape { .dot { pos } => pos, .line { from, to } => to, .none => make(0), };
-    shape = Shape.dot { pos: chosen };
+    shape = Shape::dot { pos: chosen };
     if (width(shape) != 9 || chosen.d[2] != 3) { return 1; }
     var s = make(3);
-    let seen = match (Shape.dot { pos: s }) { .dot { pos } => bump(&mut s) + pos.x, .line { from, to } => 0, .none => 0, };
+    let seen = match (Shape::dot { pos: s }) { .dot { pos } => bump(&mut s) + pos.x, .line { from, to } => 0, .none => 0, };
     if (seen != 7 || s.x != 4) { return 2; }
     let a = pick(true) ?? make(1);
     let b = pick(false) ?? make(5);
@@ -46397,7 +46397,7 @@ struct Holder { item: own Item; tag: i32; }
 enum Slot { full { item: own Item }, empty, }
 fn get(on: bool, n: i32): (own Item)? { if (on) { return new Item { n: n }; } return null; }
 fn boxed(n: i32): Holder { return Holder { item: new Item { n: n }, tag: n }; }
-fn fill(n: i32): Slot { if (n > 0) { return Slot.full { item: new Item { n: n } }; } return Slot.empty; }
+fn fill(n: i32): Slot { if (n > 0) { return Slot::full { item: new Item { n: n } }; } return Slot::empty; }
 fn main(): i32 {
     let a = get(false, 1) ?? new Item { n: 2 };
     let b = get(true, 3) ?? new Item { n: 4 };
@@ -46430,7 +46430,7 @@ fn fib(n: i64): Big {
     return Big { x: a.x + b.x, y: a.y + 1, z: 1, w: 0, v: 0 };
 }
 fn check(n: i64): Result<Big, Fault> {
-    if (n < 0) { return err(Fault.bad { code: n as i32 }); }
+    if (n < 0) { return err(Fault::bad { code: n as i32 }); }
     return ok(Big { x: n, y: n, z: n, w: 0, v: 0 });
 }
 fn twice(n: i64): Result<Big, Fault> {
@@ -47038,7 +47038,7 @@ fn main(): i32 {
             " ".join(f"if (x == {i}) {{ return {i}; }}" for i in sites) + " return 14; }",
             # Match scrutinees and arm / `if let` bindings live only within their statement.
             "enum Holder { empty, full { v: Big }, }",
-            "@codegen::noinline fn boxed(t: u64): Holder { return Holder.full { v: make(t) }; }",
+            "@codegen::noinline fn boxed(t: u64): Holder { return Holder::full { v: make(t) }; }",
             "@codegen::noinline fn maybe(t: u64): Big? { return make(t); }",
             "@codegen::noinline fn matched(): u64 { var s: u64 = 0; " +
             "s += match boxed(1) { .empty => 0, .full { v } => v.tag, }; " * len(sites) +
@@ -47047,7 +47047,7 @@ fn main(): i32 {
             "if let v = maybe(1) { s += v.tag; } " * len(sites) + "return s; }",
             # Checker temporaries (rvalue receivers, array bases) die with their statement too;
             # an owner dereference's temporary holds only the pointer.
-            "fn Big.tag_of(self: &Big): u64 { return self.tag; }",
+            "fn Big.tag_of(): u64 { return self.tag; }",
             "@codegen::noinline fn received(): u64 { var s: u64 = 0; " + "s += make(1).tag_of(); " * len(sites) +
             "return s; }",
             "@codegen::noinline fn table(t: u64): u64[37500][2] { var a: u64[37500][2] = [" + zeros(37500) +
@@ -52789,7 +52789,7 @@ fn main(): i32 {
             "    return ok(avail);\n"
             "}\n"
             "fn make_pattern(n: usize): ArrayList<u8> {\n"
-            "    var out = ArrayList<u8>.new();\n"
+            "    var out = ArrayList<u8>::new();\n"
             "    var x: u32 = 0x12345678;\n"
             "    var i: usize = 0;\n"
             "    while (i < n) {\n"
@@ -52846,7 +52846,7 @@ fn main(): i32 {
             "    }\n"
             "}\n"
             "fn test_frame_err(data: Slice<u8>, lim: Limits): i32 {\n"
-            "    var out = ArrayList<u8>.new();\n"
+            "    var out = ArrayList<u8>::new();\n"
             "    match lz4::decompress_frame_to(data, &mut out, lim) {\n"
             "        ok() => { return 0; },\n"
             "        err(e) => { return err_code(e); },\n"
@@ -53102,7 +53102,7 @@ fn main(): i32 {
             "    return ok(avail);\n"
             "}\n"
             "fn make_pattern(n: usize): ArrayList<u8> {\n"
-            "    var out = ArrayList<u8>.new();\n"
+            "    var out = ArrayList<u8>::new();\n"
             "    var x: u32 = 0x2468ACE1;\n"
             "    var i: usize = 0;\n"
             "    while (i < n) {\n"
@@ -53135,7 +53135,7 @@ fn main(): i32 {
             "    }\n"
             "}\n"
             "fn test_dec_err(data: Slice<u8>, lim: Limits): i32 {\n"
-            "    var out = ArrayList<u8>.new();\n"
+            "    var out = ArrayList<u8>::new();\n"
             "    match zstd::decompress_to(data, &mut out, lim) {\n"
             "        ok() => { return 0; },\n"
             "        err(e) => { return err_code(e); },\n"
@@ -53560,7 +53560,7 @@ fn main(): i32 {
             "}\n"
             "fn eq_view(a: Slice<u8>, s: StringView): bool { return eq_arr(a, s.bytes()); }\n"
             "fn make_b3_input(n: usize): ArrayList<u8> {\n"
-            "    var out = ArrayList<u8>.new(); out.reserve(n);\n"
+            "    var out = ArrayList<u8>::new(); out.reserve(n);\n"
             "    var i: usize = 0;\n"
             "    while (i < n) { out.push((i % 251) as u8); i += 1; }\n"
             "    return move out;\n"
@@ -60792,7 +60792,7 @@ fn main(): i32 {
             '    lenient.duplicates = .keep_last;\n'
             '    let count = read_u32(bytes, 0) as usize;\n'
             '    var at: usize = 4;\n'
-            '    var out = ArrayList<u8>.new();\n'
+            '    var out = ArrayList<u8>::new();\n'
             '    for (var i: usize = 0; i < count; i += 1) {\n'
             '        let len = read_u32(bytes, at) as usize;\n'
             '        at += 4;\n'
@@ -65456,7 +65456,7 @@ fn main(): i32 {
             "        ok() => {},\n"
             "        err(_) => { return String.new(); },\n"
             "    }\n"
-            "    var out = ArrayList<u8>.new();\n"
+            "    var out = ArrayList<u8>::new();\n"
             "    var buf: u8[2048] = [0; 2048];\n"
             "    while (true) {\n"
             "        match s.read(&mut buf[..]) {\n"
@@ -70521,7 +70521,7 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
                 source = ROOT / "benchmarks" / name
                 exe = RUN / (source.stem + (".exe" if os.name == "nt" else ""))
                 plan = package_plan.benchmark_plan(source, exe)
-                r = self.invoke("build", source, "--language=legacy", "--source-plan", plan, "-o", exe, "--format", "json", timeout=180)
+                r = self.invoke("build", source, "--source-plan", plan, "-o", exe, "--format", "json", timeout=180)
                 self.assertEqual(r.returncode, 0, self.envelope(r))
 
     def test_std_sql_async_cursor_cleanup(self):
@@ -72484,7 +72484,7 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
             "}\n"
             "\n"
             "unsafe fn cli_str_from_raw(p: (const u8*)?, n: usize): String {\n"
-            "    var out = ArrayList<u8>.new();\n"
+            "    var out = ArrayList<u8>::new();\n"
             "    if (n > 0) {\n"
             "        if let ptr = p {\n"
             "            unsafe {\n"
@@ -73911,7 +73911,7 @@ fn main(): i32 {
             "import std::compress::CompressError;\n"
             "import std::compress::gzip;\n"
             "fn make_pattern(n: usize): ArrayList<u8> {\n"
-            "    var out = ArrayList<u8>.new();\n"
+            "    var out = ArrayList<u8>::new();\n"
             "    var x: u32 = 0x13572468;\n"
             "    var i: usize = 0;\n"
             "    while (i < n) {\n"
@@ -75939,7 +75939,7 @@ import mask::FieldMask;
 import std::string::StringView;
 
 fn check_mask(n: usize): bool {
-    var seen = match FieldMask.new(n) {
+    var seen = match FieldMask::new(n) {
         ok(m) => move m,
         err(_) => { return false; },
     };
@@ -75961,7 +75961,7 @@ fn main(): i32 {
         !check_mask(255) || !check_mask(256) || !check_mask(257) || !check_mask(513)) {
         return 1;
     }
-    var out = ArrayList<u8>.new();
+    var out = ArrayList<u8>::new();
     push_padded_u64(&mut out, 0, 0);
     push_padded_u64(&mut out, 7, 3);
     push_padded_u64(&mut out, 1234, 2);
@@ -78708,7 +78708,7 @@ fn main(): i32 {{
             "\n"
             "fn read_all_str(s: &mut tcp::TcpStream): String {\n"
             "    discard s.set_read_timeout(Duration.from_millis(1500));\n"
-            "    var out = ArrayList<u8>.new();\n"
+            "    var out = ArrayList<u8>::new();\n"
             "    var buf: u8[1024] = [0; 1024];\n"
             "    while (true) {\n"
             "        match s.read(&mut buf[..]) {\n"

@@ -23,16 +23,16 @@ fn env_text(name: StringView): String {
             if let s = &v {
                 return s.to_string_lossy();
             }
-            return String.new();
+            return String::new();
         },
         err(_) => {
-            return String.new();
+            return String::new();
         },
     }
 }
 
 fn with_url_param(base: StringView, param: StringView): String {
-    var out = String.from(base);
+    var out = String::from(base);
     if (base.contains("?")) {
         out.push_str("&");
     } else {
@@ -56,8 +56,8 @@ fn run_bidir_4mib_batch(conn: &mut sql::Connection, big_str: StringView, code_ba
     var k: i64 = 1;
     while (k <= 64) {
         let p: sql::SqlParam[2] = [
-            sql::SqlParam.of_i64(k),
-            sql::SqlParam.of_text(big_str)
+            sql::SqlParam::of_i64(k),
+            sql::SqlParam::of_text(big_str)
         ];
         batch.push_exec("INSERT INTO t3_mysql_batch_big (id, payload) VALUES (?, ?)", &p);
         k += 1;
@@ -65,8 +65,8 @@ fn run_bidir_4mib_batch(conn: &mut sql::Connection, big_str: StringView, code_ba
     var g: i64 = 1;
     while (g <= 64) {
         let q: sql::SqlParam[2] = [
-            sql::SqlParam.of_i64(g),
-            sql::SqlParam.of_i64(g + 3)
+            sql::SqlParam::of_i64(g),
+            sql::SqlParam::of_i64(g + 3)
         ];
         batch.push_query(
             "SELECT id, payload FROM t3_mysql_batch_big WHERE id BETWEEN ? AND ? ORDER BY id",
@@ -129,18 +129,18 @@ fn run_bidir_4mib_batch(conn: &mut sql::Connection, big_str: StringView, code_ba
 
 fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
     // Build a 72 KiB payload string (64 rows = 4.61 MiB outbound + 4.61 MiB inbound > 4 MiB).
-    var chunk_bytes = ArrayList<u8>.with_capacity(73728);
+    var chunk_bytes = ArrayList<u8>::with_capacity(73728);
     var ci: usize = 0;
     while (ci < 73728) {
         chunk_bytes.push(b'A' + ((ci % 26) as u8));
         ci += 1;
     }
-    let big_str = String.from_utf8_lossy(chunk_bytes.as_slice());
+    let big_str = String::from_utf8_lossy(chunk_bytes.as_slice());
 
     // 1. Bidirectional >4 MiB over TLS (ssl-mode=required)
     {
         let tls_url = with_url_param(my_url, "ssl-mode=required");
-        var tls_conn = try sql::Connection.connect(tls_url.view());
+        var tls_conn = try sql::Connection::connect(tls_url.view());
         let rc = try run_bidir_4mib_batch(&mut tls_conn, big_str.view(), 100);
         if (rc != 0) {
             return ok(rc);
@@ -150,11 +150,11 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
     // 2. Bidirectional >4 MiB over zstd wire compression (level 3)
     {
         let plain_url = with_url_param(my_url, "ssl-mode=disabled");
-        var cfg_zstd = try MySqlConfig.from_url(plain_url.view());
+        var cfg_zstd = try MySqlConfig::from_url(plain_url.view());
         compress::enable_zstd(&mut cfg_zstd, 3);
-        var zconn = try sql::Connection.connect_mysql(&cfg_zstd);
+        var zconn = try sql::Connection::connect_mysql(&cfg_zstd);
         if let my = zconn.as_mysql() {
-            if (my.compression_mode() != MySqlCompressMode.zstd) {
+            if (my.compression_mode() != MySqlCompressMode::zstd) {
                 return ok(120);
             }
         } else {
@@ -169,11 +169,11 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
     // 3. Bidirectional >4 MiB over zlib wire compression
     {
         let plain_url = with_url_param(my_url, "ssl-mode=disabled");
-        var cfg_zlib = try MySqlConfig.from_url(plain_url.view());
+        var cfg_zlib = try MySqlConfig::from_url(plain_url.view());
         compress::enable_zlib(&mut cfg_zlib);
-        var lconn = try sql::Connection.connect_mysql(&cfg_zlib);
+        var lconn = try sql::Connection::connect_mysql(&cfg_zlib);
         if let my = lconn.as_mysql() {
-            if (my.compression_mode() != MySqlCompressMode.zlib) {
+            if (my.compression_mode() != MySqlCompressMode::zlib) {
                 return ok(150);
             }
         } else {
@@ -187,7 +187,7 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
 
     // 4. Plaintext TCP bidirectional >4 MiB + >64 distinct prepared statements + DDL barrier + error sync
     let plain_url = with_url_param(my_url, "ssl-mode=disabled");
-    var conn = try sql::Connection.connect(plain_url.view());
+    var conn = try sql::Connection::connect(plain_url.view());
     let empty: sql::SqlParam[0] = [];
     let rc_plain = try run_bidir_4mib_batch(&mut conn, big_str.view(), 0);
     if (rc_plain != 0) {
@@ -197,24 +197,24 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
     // Pipeline >64 distinct parameterized prepared queries inside ONE batch (exceeds LRU cap 64),
     // including a pre-cached hit at slot 0 that gets evicted mid-segment and reused at the tail.
     {
-        let p_prime: sql::SqlParam[1] = [sql::SqlParam.of_i64(500)];
+        let p_prime: sql::SqlParam[1] = [sql::SqlParam::of_i64(500)];
         if ((try conn.scalar<i64>("SELECT ? + 999 AS val", &p_prime)) != 1499) {
             return ok(179);
         }
         var ps_batch = conn.batch();
-        let p0: sql::SqlParam[1] = [sql::SqlParam.of_i64(500)];
+        let p0: sql::SqlParam[1] = [sql::SqlParam::of_i64(500)];
         ps_batch.push_query("SELECT ? + 999 AS val", &p0);
         var qi: i64 = 0;
         while (qi < 80) {
             var qbuf: u8[64] = [0; 64];
-            var qfb = fmt::Buffer.over(&mut qbuf);
+            var qfb = fmt::Buffer::over(&mut qbuf);
             discard qfb.try_write($"SELECT ? + {qi} AS val");
-            let qsql = String.from_utf8_lossy(qfb.as_bytes());
-            let qp: sql::SqlParam[1] = [sql::SqlParam.of_i64(1000)];
+            let qsql = String::from_utf8_lossy(qfb.as_bytes());
+            let qp: sql::SqlParam[1] = [sql::SqlParam::of_i64(1000)];
             ps_batch.push_query(qsql.view(), &qp);
             qi += 1;
         }
-        let p_tail: sql::SqlParam[1] = [sql::SqlParam.of_i64(501)];
+        let p_tail: sql::SqlParam[1] = [sql::SqlParam::of_i64(501)];
         ps_batch.push_query("SELECT ? + 999 AS val", &p_tail);
         var pres = try ps_batch.execute();
         if (pres.len() != 82) {
@@ -242,9 +242,9 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
     var mi: i64 = 1;
     while (mi <= 1200) {
         var sbuf: u8[128] = [0; 128];
-        var fb = fmt::Buffer.over(&mut sbuf);
+        var fb = fmt::Buffer::over(&mut sbuf);
         discard fb.try_write($"INSERT INTO t3_mysql_many (id) VALUES ({mi})");
-        let sql_ins = String.from_utf8_lossy(fb.as_bytes());
+        let sql_ins = String::from_utf8_lossy(fb.as_bytes());
         many_batch.push_exec(sql_ins.view(), &empty);
         mi += 1;
     }
@@ -268,8 +268,8 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
         var ei: i64 = 1001;
         while (ei <= 1005) {
             let ok_p: sql::SqlParam[2] = [
-                sql::SqlParam.of_i64(ei),
-                sql::SqlParam.of_text("ok")
+                sql::SqlParam::of_i64(ei),
+                sql::SqlParam::of_text("ok")
             ];
             err_batch.push_exec(
                 "INSERT INTO t3_mysql_batch_big (id, payload) VALUES (?, ?)",
@@ -278,14 +278,14 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
             ei += 1;
         }
         let dup_p: sql::SqlParam[2] = [
-            sql::SqlParam.of_i64(1),
-            sql::SqlParam.of_text("dup")
+            sql::SqlParam::of_i64(1),
+            sql::SqlParam::of_text("dup")
         ];
         err_batch.push_exec("INSERT INTO t3_mysql_batch_big (id, payload) VALUES (?, ?)", &dup_p);
         while (ei <= 1010) {
             let after_p: sql::SqlParam[2] = [
-                sql::SqlParam.of_i64(ei),
-                sql::SqlParam.of_text("after")
+                sql::SqlParam::of_i64(ei),
+                sql::SqlParam::of_text("after")
             ];
             err_batch.push_exec(
                 "INSERT INTO t3_mysql_batch_big (id, payload) VALUES (?, ?)",
@@ -309,7 +309,7 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
                     return ok(19);
                 },
                 err(e) => {
-                    if (e.kind != SqlErrorKind.batch_aborted || e.detail.view() != "rolled back with batch") {
+                    if (e.kind != SqlErrorKind::batch_aborted || e.detail.view() != "rolled back with batch") {
                         return ok(20);
                     }
                 },
@@ -321,7 +321,7 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
                 return ok(21);
             },
             err(e) => {
-                if (e.cause != SqlCause.unique_violation) {
+                if (e.cause != SqlCause::unique_violation) {
                     return ok(22);
                 }
             },
@@ -332,7 +332,7 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
                     return ok(23);
                 },
                 err(e) => {
-                    if (e.kind != SqlErrorKind.batch_aborted) {
+                    if (e.kind != SqlErrorKind::batch_aborted) {
                         return ok(24);
                     }
                 },
@@ -344,7 +344,7 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
                 return ok(25);
             },
             err(e) => {
-                if (e.kind != SqlErrorKind.batch_aborted) {
+                if (e.kind != SqlErrorKind::batch_aborted) {
                     return ok(26);
                 }
             },
@@ -369,20 +369,20 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
     {
         var nb_batch = conn.batch();
         let p8001: sql::SqlParam[2] = [
-            sql::SqlParam.of_i64(8001),
-            sql::SqlParam.of_text("set-sp")
+            sql::SqlParam::of_i64(8001),
+            sql::SqlParam::of_text("set-sp")
         ];
         nb_batch.push_exec("INSERT INTO t3_mysql_batch_big (id, payload) VALUES (?, ?)", &p8001);
         nb_batch.push_exec("SET @t3_sp_var = 42", &empty);
         nb_batch.push_exec("SAVEPOINT t3_inner_sp", &empty);
         let p_dup: sql::SqlParam[2] = [
-            sql::SqlParam.of_i64(1),
-            sql::SqlParam.of_text("dup")
+            sql::SqlParam::of_i64(1),
+            sql::SqlParam::of_text("dup")
         ];
         nb_batch.push_exec("INSERT INTO t3_mysql_batch_big (id, payload) VALUES (?, ?)", &p_dup);
         let p8002: sql::SqlParam[2] = [
-            sql::SqlParam.of_i64(8002),
-            sql::SqlParam.of_text("after")
+            sql::SqlParam::of_i64(8002),
+            sql::SqlParam::of_text("after")
         ];
         nb_batch.push_exec("INSERT INTO t3_mysql_batch_big (id, payload) VALUES (?, ?)", &p8002);
 
@@ -397,7 +397,7 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
                     return ok(31);
                 },
                 err(e) => {
-                    if (e.kind != SqlErrorKind.batch_aborted || e.detail.view() != "rolled back with batch") {
+                    if (e.kind != SqlErrorKind::batch_aborted || e.detail.view() != "rolled back with batch") {
                         return ok(32);
                     }
                 },
@@ -409,7 +409,7 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
                 return ok(33);
             },
             err(e) => {
-                if (e.cause != SqlCause.unique_violation) {
+                if (e.cause != SqlCause::unique_violation) {
                     return ok(34);
                 }
             },
@@ -419,7 +419,7 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
                 return ok(35);
             },
             err(e) => {
-                if (e.kind != SqlErrorKind.batch_aborted) {
+                if (e.kind != SqlErrorKind::batch_aborted) {
                     return ok(36);
                 }
             },
@@ -438,27 +438,27 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
     {
         var bar_batch = conn.batch();
         let p8101: sql::SqlParam[2] = [
-            sql::SqlParam.of_i64(8101),
-            sql::SqlParam.of_text("before-ddl")
+            sql::SqlParam::of_i64(8101),
+            sql::SqlParam::of_text("before-ddl")
         ];
         bar_batch.push_exec("INSERT INTO t3_mysql_batch_big (id, payload) VALUES (?, ?)", &p8101);
         bar_batch.push_exec("CREATE TABLE t3_mysql_barrier_ok (id INT PRIMARY KEY)", &empty);
         let p8102: sql::SqlParam[2] = [
-            sql::SqlParam.of_i64(8102),
-            sql::SqlParam.of_text("after-ddl")
+            sql::SqlParam::of_i64(8102),
+            sql::SqlParam::of_text("after-ddl")
         ];
         bar_batch.push_exec("INSERT INTO t3_mysql_batch_big (id, payload) VALUES (?, ?)", &p8102);
         let p_dup2: sql::SqlParam[2] = [
-            sql::SqlParam.of_i64(1),
-            sql::SqlParam.of_text("dup")
+            sql::SqlParam::of_i64(1),
+            sql::SqlParam::of_text("dup")
         ];
         bar_batch.push_exec(
             "INSERT INTO t3_mysql_batch_big (id, payload) VALUES (?, ?)",
             &p_dup2
         );
         let p8103: sql::SqlParam[2] = [
-            sql::SqlParam.of_i64(8103),
-            sql::SqlParam.of_text("aborted")
+            sql::SqlParam::of_i64(8103),
+            sql::SqlParam::of_text("aborted")
         ];
         bar_batch.push_exec("INSERT INTO t3_mysql_batch_big (id, payload) VALUES (?, ?)", &p8103);
 
@@ -477,7 +477,7 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
                 return ok(43);
             },
             err(e) => {
-                if (e.kind != SqlErrorKind.batch_aborted || e.detail.view() != "rolled back with batch") {
+                if (e.kind != SqlErrorKind::batch_aborted || e.detail.view() != "rolled back with batch") {
                     return ok(44);
                 }
             },
@@ -487,7 +487,7 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
                 return ok(45);
             },
             err(e) => {
-                if (e.cause != SqlCause.unique_violation) {
+                if (e.cause != SqlCause::unique_violation) {
                     return ok(46);
                 }
             },
@@ -497,7 +497,7 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
                 return ok(47);
             },
             err(e) => {
-                if (e.kind != SqlErrorKind.batch_aborted) {
+                if (e.kind != SqlErrorKind::batch_aborted) {
                     return ok(48);
                 }
             },
@@ -525,20 +525,20 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
 
     // Verify `read_row` decode error (invalid UTF-8 text column) marks `is_broken() == true` and fails closed.
     {
-        var bad_conn = try sql::Connection.connect(plain_url.view());
+        var bad_conn = try sql::Connection::connect(plain_url.view());
         discard try bad_conn.exec("SET character_set_results = NULL", &empty);
         var bad_batch = bad_conn.batch();
         bad_batch.push_query("SELECT CAST(0xFF AS CHAR CHARACTER SET latin1)", &empty);
         bad_batch.push_query("SELECT 1", &empty);
         let got_err = match bad_batch.execute() {
             ok(_) => false,
-            err(e) => e.kind == SqlErrorKind.protocol_error,
+            err(e) => e.kind == SqlErrorKind::protocol_error,
         };
         if (!got_err) {
             return ok(60);
         }
         if let my = bad_conn.as_mysql() {
-            if (!MySqlConn.WireDriver.is_broken(&*my)) {
+            if (!MySqlConn::WireDriver::is_broken(&*my)) {
                 return ok(61);
             }
         } else {
@@ -558,14 +558,14 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
     {
         var tx = try conn.begin();
         let p8201: sql::SqlParam[2] = [
-            sql::SqlParam.of_i64(8201),
-            sql::SqlParam.of_text("outer-tx")
+            sql::SqlParam::of_i64(8201),
+            sql::SqlParam::of_text("outer-tx")
         ];
         discard try tx.exec("INSERT INTO t3_mysql_batch_big (id, payload) VALUES (?, ?)", &p8201);
         var cond_batch = try tx.batch();
         let p8202: sql::SqlParam[2] = [
-            sql::SqlParam.of_i64(8202),
-            sql::SqlParam.of_text("inner-sp")
+            sql::SqlParam::of_i64(8202),
+            sql::SqlParam::of_text("inner-sp")
         ];
         cond_batch.push_exec(
             "INSERT INTO t3_mysql_batch_big (id, payload) VALUES (?, ?)",
@@ -574,8 +574,8 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
         cond_batch.push_query("SELECT /*!40001 SQL_NO_CACHE */ 7", &empty);
         cond_batch.push_exec("/*!40101 SET @t3_cond_v = 9 */", &empty);
         let p_dup3: sql::SqlParam[2] = [
-            sql::SqlParam.of_i64(1),
-            sql::SqlParam.of_text("dup")
+            sql::SqlParam::of_i64(1),
+            sql::SqlParam::of_text("dup")
         ];
         cond_batch.push_exec(
             "INSERT INTO t3_mysql_batch_big (id, payload) VALUES (?, ?)",
@@ -592,7 +592,7 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
                     return ok(71);
                 },
                 err(e) => {
-                    if (e.kind != SqlErrorKind.batch_aborted || e.detail.view() != "rolled back with batch") {
+                    if (e.kind != SqlErrorKind::batch_aborted || e.detail.view() != "rolled back with batch") {
                         return ok(72);
                     }
                 },
@@ -604,7 +604,7 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
                 return ok(73);
             },
             err(e) => {
-                if (e.cause != SqlCause.unique_violation) {
+                if (e.cause != SqlCause::unique_violation) {
                     return ok(74);
                 }
             },
@@ -632,25 +632,25 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
     {
         var bg_batch = conn.batch();
         let p8301: sql::SqlParam[2] = [
-            sql::SqlParam.of_i64(8301),
-            sql::SqlParam.of_text("pre-begin")
+            sql::SqlParam::of_i64(8301),
+            sql::SqlParam::of_text("pre-begin")
         ];
         bg_batch.push_exec("INSERT INTO t3_mysql_batch_big (id, payload) VALUES (?, ?)", &p8301);
         bg_batch.push_exec("BEGIN", &empty);
         let p8302: sql::SqlParam[2] = [
-            sql::SqlParam.of_i64(8302),
-            sql::SqlParam.of_text("post-begin")
+            sql::SqlParam::of_i64(8302),
+            sql::SqlParam::of_text("post-begin")
         ];
         bg_batch.push_exec("INSERT INTO t3_mysql_batch_big (id, payload) VALUES (?, ?)", &p8302);
         bg_batch.push_exec("COMMIT AND CHAIN", &empty);
         let p8303: sql::SqlParam[2] = [
-            sql::SqlParam.of_i64(8303),
-            sql::SqlParam.of_text("post-chain")
+            sql::SqlParam::of_i64(8303),
+            sql::SqlParam::of_text("post-chain")
         ];
         bg_batch.push_exec("INSERT INTO t3_mysql_batch_big (id, payload) VALUES (?, ?)", &p8303);
         let p_dup4: sql::SqlParam[2] = [
-            sql::SqlParam.of_i64(1),
-            sql::SqlParam.of_text("dup")
+            sql::SqlParam::of_i64(1),
+            sql::SqlParam::of_text("dup")
         ];
         bg_batch.push_exec("INSERT INTO t3_mysql_batch_big (id, payload) VALUES (?, ?)", &p_dup4);
         var bgr = try bg_batch.execute();
@@ -674,7 +674,7 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
                 return ok(85);
             },
             err(e) => {
-                if (e.kind != SqlErrorKind.batch_aborted || e.detail.view() != "rolled back with batch") {
+                if (e.kind != SqlErrorKind::batch_aborted || e.detail.view() != "rolled back with batch") {
                     return ok(86);
                 }
             },
@@ -684,7 +684,7 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
                 return ok(87);
             },
             err(e) => {
-                if (e.cause != SqlCause.unique_violation) {
+                if (e.cause != SqlCause::unique_violation) {
                     return ok(88);
                 }
             },
@@ -708,27 +708,27 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
     {
         var tx = try conn.begin();
         let p8401: sql::SqlParam[2] = [
-            sql::SqlParam.of_i64(8401),
-            sql::SqlParam.of_text("keep")
+            sql::SqlParam::of_i64(8401),
+            sql::SqlParam::of_text("keep")
         ];
         discard try tx.exec("INSERT INTO t3_mysql_batch_big (id, payload) VALUES (?, ?)", &p8401);
         var rb_batch = try tx.batch();
         rb_batch.push_exec("SAVEPOINT t3_sp_w", &empty);
         let p8402: sql::SqlParam[2] = [
-            sql::SqlParam.of_i64(8402),
-            sql::SqlParam.of_text("sp1")
+            sql::SqlParam::of_i64(8402),
+            sql::SqlParam::of_text("sp1")
         ];
         rb_batch.push_exec("INSERT INTO t3_mysql_batch_big (id, payload) VALUES (?, ?)", &p8402);
         rb_batch.push_exec("ROLLBACK WORK TO SAVEPOINT t3_sp_w", &empty);
         let p8403: sql::SqlParam[2] = [
-            sql::SqlParam.of_i64(8403),
-            sql::SqlParam.of_text("sp2")
+            sql::SqlParam::of_i64(8403),
+            sql::SqlParam::of_text("sp2")
         ];
         rb_batch.push_exec("INSERT INTO t3_mysql_batch_big (id, payload) VALUES (?, ?)", &p8403);
         rb_batch.push_exec("ROLLBACK /*c*/ TO SAVEPOINT t3_sp_w", &empty);
         let p_dup5: sql::SqlParam[2] = [
-            sql::SqlParam.of_i64(1),
-            sql::SqlParam.of_text("dup")
+            sql::SqlParam::of_i64(1),
+            sql::SqlParam::of_text("dup")
         ];
         rb_batch.push_exec("INSERT INTO t3_mysql_batch_big (id, payload) VALUES (?, ?)", &p_dup5);
         var rbr = try rb_batch.execute();
@@ -742,7 +742,7 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
                     return ok(92);
                 },
                 err(e) => {
-                    if (e.kind != SqlErrorKind.batch_aborted || e.detail.view() != "rolled back with batch") {
+                    if (e.kind != SqlErrorKind::batch_aborted || e.detail.view() != "rolled back with batch") {
                         return ok(93);
                     }
                 },
@@ -763,14 +763,14 @@ fn run_t3_mysql(my_url: StringView): i32 fails sql::SqlError {
     {
         var full_rb = conn.batch();
         let p8501: sql::SqlParam[2] = [
-            sql::SqlParam.of_i64(8501),
-            sql::SqlParam.of_text("rolled")
+            sql::SqlParam::of_i64(8501),
+            sql::SqlParam::of_text("rolled")
         ];
         full_rb.push_exec("INSERT INTO t3_mysql_batch_big (id, payload) VALUES (?, ?)", &p8501);
         full_rb.push_exec("ROLLBACK", &empty);
         let p8502: sql::SqlParam[2] = [
-            sql::SqlParam.of_i64(8502),
-            sql::SqlParam.of_text("kept")
+            sql::SqlParam::of_i64(8502),
+            sql::SqlParam::of_text("kept")
         ];
         full_rb.push_exec("INSERT INTO t3_mysql_batch_big (id, payload) VALUES (?, ?)", &p8502);
         var fr = try full_rb.execute();

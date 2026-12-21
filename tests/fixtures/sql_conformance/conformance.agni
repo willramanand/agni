@@ -5,6 +5,9 @@
 // exit code = number of failed cases. Driven by tests/test_compiler.py test_std_sql_conformance_*.
 module t::sql_conformance;
 
+import sql_odbc;
+import sql_sqlite;
+import sql_wire;
 import std::atomic::Atomic;
 import std::collection::ArrayList;
 import std::context::CancelSource;
@@ -54,33 +57,33 @@ fn is_native_url(conn_str: StringView): bool {
     ) || starts_with_ci(conn_str, "sqlserver://");
 }
 
-fn Ctx.is_sqlite(self: &Self): bool {
+fn Ctx.is_sqlite(): bool {
     return self.dialect == .sqlite;
 }
 
 fn connect(ctx: &Ctx): sql::Connection fails sql::SqlError {
     if (ctx.is_sqlite()) {
-        var c = try sql::Connection.open_sqlite(ctx.conn_str.view());
+        var c = try sql_sqlite::open(ctx.conn_str.view());
         try c.set_busy_timeout_ms(5000);
         return ok(move c);
     }
     if (ctx.native) {
-        return sql::Connection.connect(ctx.conn_str.view());
+        return sql_wire::connect(ctx.conn_str.view());
     }
-    return sql::Connection.connect_odbc(ctx.conn_str.view(), ctx.dialect);
+    return sql_odbc::connect(ctx.conn_str.view(), ctx.dialect);
 }
 
 fn pool_of(ctx: &Ctx, max_size: usize): sql::Pool fails sql::SqlError {
-    var cfg = sql::PoolConfig.default();
+    var cfg = sql::PoolConfig::default();
     cfg.max_size = max_size;
-    cfg.acquire_timeout = time::Duration.from_secs(30);
+    cfg.acquire_timeout = time::Duration::from_secs(30);
     if (ctx.is_sqlite()) {
-        return sql::Pool.sqlite(ctx.conn_str.view(), cfg);
+        return sql_sqlite::open_pool(ctx.conn_str.view(), cfg);
     }
     if (ctx.native) {
-        return sql::Pool.connect(ctx.conn_str.view(), cfg);
+        return sql_wire::open_pool(ctx.conn_str.view(), cfg);
     }
-    return sql::Pool.odbc(ctx.conn_str.view(), ctx.dialect, cfg);
+    return sql_odbc::open_pool(ctx.conn_str.view(), ctx.dialect, cfg);
 }
 
 // ---- dialect helpers ----
@@ -146,9 +149,9 @@ fn session_id_sql(ctx: &Ctx): StringView {
 
 fn with_i64(prefix: StringView, n: i64, suffix: StringView): String {
     var storage: u8[256] = [0; 256];
-    var buf = fmt::Buffer.over(&mut storage);
+    var buf = fmt::Buffer::over(&mut storage);
     discard buf.try_write($"{prefix}{n}{suffix}");
-    return String.from_utf8_lossy(buf.as_bytes());
+    return String::from_utf8_lossy(buf.as_bytes());
 }
 
 fn kill_session(ctx: &Ctx, admin: &mut sql::Connection, id: i64) fails sql::SqlError {
@@ -165,7 +168,7 @@ fn kill_session(ctx: &Ctx, admin: &mut sql::Connection, id: i64) fails sql::SqlE
 
 fn drop_table(c: &mut sql::Connection, name: StringView) fails sql::SqlError {
     let empty: sql::SqlParam[0] = [];
-    var q = String.from("DROP TABLE IF EXISTS ");
+    var q = String::from("DROP TABLE IF EXISTS ");
     q.push_str(name);
     discard try c.exec(q.view(), &empty);
     return ok();
@@ -174,7 +177,7 @@ fn drop_table(c: &mut sql::Connection, name: StringView) fails sql::SqlError {
 fn create(c: &mut sql::Connection, name: StringView, cols: StringView) fails sql::SqlError {
     let empty: sql::SqlParam[0] = [];
     try drop_table(c, name);
-    var q = String.from("CREATE TABLE ");
+    var q = String::from("CREATE TABLE ");
     q.push_str(name);
     q.push_str(" (");
     q.push_str(cols);
@@ -184,23 +187,23 @@ fn create(c: &mut sql::Connection, name: StringView, cols: StringView) fails sql
 }
 
 fn p1(a: i64): sql::SqlParam[1] {
-    return [sql::SqlParam.of_i64(a)];
+    return [sql::SqlParam::of_i64(a)];
 }
 
 fn p2(a: i64, b: i64): sql::SqlParam[2] {
-    return [sql::SqlParam.of_i64(a), sql::SqlParam.of_i64(b)];
+    return [sql::SqlParam::of_i64(a), sql::SqlParam::of_i64(b)];
 }
 
 fn p3(a: i64, b: i64, c: i64): sql::SqlParam[3] {
     return [
-        sql::SqlParam.of_i64(a),
-        sql::SqlParam.of_i64(b),
-        sql::SqlParam.of_i64(c)
+        sql::SqlParam::of_i64(a),
+        sql::SqlParam::of_i64(b),
+        sql::SqlParam::of_i64(c)
     ];
 }
 
 fn pt(s: StringView): sql::SqlParam[1] {
-    return [sql::SqlParam.of_text(s)];
+    return [sql::SqlParam::of_text(s)];
 }
 
 fn err_of<T>(r: Result<T, sql::SqlError>): sql::SqlError? {
@@ -274,7 +277,7 @@ fn case_connect(ctx: &Ctx): i32 fails sql::SqlError {
         return ok(2);
     }
     if (!ctx.is_sqlite() && !ctx.native) {
-        let auto_c = try sql::Connection.connect_odbc_auto(ctx.conn_str.view());
+        let auto_c = try sql_odbc::connect_auto(ctx.conn_str.view());
         if (auto_c.dialect() != ctx.dialect) {
             return ok(3);
         }
@@ -319,7 +322,7 @@ fn unicode_sample(): StringView {
 fn case_types(ctx: &Ctx): i32 fails sql::SqlError {
     let empty: sql::SqlParam[0] = [];
     var c = try connect(ctx);
-    var cols = String.from("id ");
+    var cols = String::from("id ");
     cols.push_str(ty_i64(ctx));
     cols.push_str(" PRIMARY KEY, i ");
     cols.push_str(ty_i64(ctx));
@@ -336,33 +339,33 @@ fn case_types(ctx: &Ctx): i32 fails sql::SqlError {
     let ins = "INSERT INTO crux_conf_types (id, i, f, s, b, flag) VALUES (?, ?, ?, ?, ?, ?)";
     let max_i: i64 = 9223372036854775807;
     let min_i: i64 = -9223372036854775807 - 1;
-    var blob = ArrayList<u8>.new();
+    var blob = ArrayList<u8>::new();
     for (var k: usize = 0; k < 256; k += 1) {
         blob.push(k as u8);
     }
     let row1: sql::SqlParam[6] = [
-        sql::SqlParam.of_i64(1),
-        sql::SqlParam.of_i64(max_i),
-        sql::SqlParam.of_f64(0.1),
-        sql::SqlParam.of_text(unicode_sample()),
-        sql::SqlParam.of_bytes(blob.as_slice()),
-        sql::SqlParam.of_bool(true),
+        sql::SqlParam::of_i64(1),
+        sql::SqlParam::of_i64(max_i),
+        sql::SqlParam::of_f64(0.1),
+        sql::SqlParam::of_text(unicode_sample()),
+        sql::SqlParam::of_bytes(blob.as_slice()),
+        sql::SqlParam::of_bool(true),
     ];
     if ((try c.exec(ins, &row1)) != 1) {
         return ok(1);
     }
     let row2: sql::SqlParam[6] = [
-        sql::SqlParam.of_i64(2),
-        sql::SqlParam.of_i64(min_i),
-        sql::SqlParam.of_f64(-1.0e300),
-        sql::SqlParam.of_text(""),
-        sql::SqlParam.of_bytes(blob.as_slice()[0..0]),
-        sql::SqlParam.of_bool(false),
+        sql::SqlParam::of_i64(2),
+        sql::SqlParam::of_i64(min_i),
+        sql::SqlParam::of_f64(-1.0e300),
+        sql::SqlParam::of_text(""),
+        sql::SqlParam::of_bytes(blob.as_slice()[0..0]),
+        sql::SqlParam::of_bool(false),
     ];
     discard try c.exec(ins, &row2);
     // typed nulls through exec_args
     let id3: i64 = 3;
-    let nul = sql::SqlParam.null_val;
+    let nul = sql::SqlParam::null_val;
     discard try c.exec_args(ins, &id3, &nul, &nul, &nul, &nul, &nul);
 
     let rows = try c.query<TypesRow>(
@@ -421,7 +424,7 @@ fn case_types(ctx: &Ctx): i32 fails sql::SqlError {
         return ok(12);
     }
     // Parameters round-trip through comparisons too (typed binds match the column).
-    let probe = String.from(unicode_sample());
+    let probe = String::from(unicode_sample());
     if ((try c.scalar<i64>(
         "SELECT COUNT(*) FROM crux_conf_types WHERE s = ?",
         &pt(probe.view())
@@ -474,7 +477,7 @@ struct RichRow {
 fn case_rich_types(ctx: &Ctx): i32 fails sql::SqlError {
     let empty: sql::SqlParam[0] = [];
     var c = try connect(ctx);
-    var cols = String.from("id ");
+    var cols = String::from("id ");
     cols.push_str(ty_i64(ctx));
     cols.push_str(" PRIMARY KEY, d ");
     cols.push_str(ty_named(ctx, "DATE", "DATE", "DATE"));
@@ -490,11 +493,11 @@ fn case_rich_types(ctx: &Ctx): i32 fails sql::SqlError {
     try create(&mut c, "crux_conf_rich", cols.view());
     let ins = "INSERT INTO crux_conf_rich (id, d, t, ts, amt, u) VALUES (?, ?, ?, ?, ?, ?)";
     // Microseconds only: the common precision of DATETIME2(7), TIMESTAMP(6) and DATETIME(6).
-    let d = try sql::Date.new(2024, 2, 29);
-    let t = try sql::Time.new(23, 59, 58, 123456000);
+    let d = try sql::Date::new(2024, 2, 29);
+    let t = try sql::Time::new(23, 59, 58, 123456000);
     let ts = sql::Timestamp {
-        date: try sql::Date.new(1999, 12, 31),
-        time: try sql::Time.new(1, 2, 3, 4000)
+        date: try sql::Date::new(1999, 12, 31),
+        time: try sql::Time::new(1, 2, 3, 4000)
     };
     let dec = try sql::parse_decimal("12345678901234567890.1234567890");
     let u = try sql::parse_uuid("6F9619FF-8B86-D011-B42D-00C04FC964FF");
@@ -503,18 +506,18 @@ fn case_rich_types(ctx: &Ctx): i32 fails sql::SqlError {
         return ok(1);
     }
     // Year 1 / 9999 edges, midnight, a negative decimal below one unit of scale.
-    let d2 = try sql::Date.new(1, 1, 1);
-    let t2 = try sql::Time.new(0, 0, 0, 0);
+    let d2 = try sql::Date::new(1, 1, 1);
+    let t2 = try sql::Time::new(0, 0, 0, 0);
     let ts2 = sql::Timestamp {
-        date: try sql::Date.new(9999, 12, 31),
-        time: try sql::Time.new(23, 59, 59, 999999000)
+        date: try sql::Date::new(9999, 12, 31),
+        time: try sql::Time::new(23, 59, 59, 999999000)
     };
     let dec2 = try sql::parse_decimal("-0.0000000001");
     let u2 = try sql::parse_uuid("00000000-0000-0000-0000-000000000000");
     let id2: i64 = 2;
     discard try c.exec_args(ins, &id2, &d2, &t2, &ts2, &dec2, &u2);
     let id3: i64 = 3;
-    let nul = sql::SqlParam.null_val;
+    let nul = sql::SqlParam::null_val;
     discard try c.exec_args(ins, &id3, &nul, &nul, &nul, &nul, &nul);
 
     let rows = try c.query<RichRow>(
@@ -643,7 +646,7 @@ fn case_rich_types(ctx: &Ctx): i32 fails sql::SqlError {
 fn case_insert_ids(ctx: &Ctx): i32 fails sql::SqlError {
     let empty: sql::SqlParam[0] = [];
     var c = try connect(ctx);
-    var cols = String.from(
+    var cols = String::from(
         match ctx.dialect {
             .sqlite => "id INTEGER PRIMARY KEY",
             .mssql => "id BIGINT IDENTITY(1,1) PRIMARY KEY",
@@ -720,7 +723,7 @@ struct ManyRow {
 }
 
 fn many_rows(first: i64, n: i64): ArrayList<ManyRow> {
-    var rows = ArrayList<ManyRow>.new();
+    var rows = ArrayList<ManyRow>::new();
     var k = first;
     while (k < first + n) {
         rows.push(ManyRow { id: k, name: with_i64("n", k, ""), score: k * 3 });
@@ -732,7 +735,7 @@ fn many_rows(first: i64, n: i64): ArrayList<ManyRow> {
 fn case_batch_insert(ctx: &Ctx): i32 fails sql::SqlError {
     let empty: sql::SqlParam[0] = [];
     var c = try connect(ctx);
-    var cols = String.from(
+    var cols = String::from(
         match ctx.dialect {
             .sqlite => "id INTEGER PRIMARY KEY",
             .mssql => "id BIGINT IDENTITY(1,1) PRIMARY KEY",
@@ -746,7 +749,7 @@ fn case_batch_insert(ctx: &Ctx): i32 fails sql::SqlError {
     cols.push_str(ty_i64(ctx));
     cols.push_str(" NOT NULL");
     try create(&mut c, "crux_conf_many", cols.view());
-    let none = ArrayList<ManyRow>.new();
+    let none = ArrayList<ManyRow>::new();
     if ((try c.insert_many_auto(none.as_slice())) != 0) {
         return ok(1);
     }
@@ -771,7 +774,7 @@ fn case_batch_insert(ctx: &Ctx): i32 fails sql::SqlError {
     }
     // Explicit keys (all fields) on a plain-key table.
     try drop_table(&mut c, "crux_conf_many");
-    var plain = String.from("id ");
+    var plain = String::from("id ");
     plain.push_str(ty_i64(ctx));
     plain.push_str(" PRIMARY KEY, name ");
     plain.push_str(ty_short_text(ctx));
@@ -808,7 +811,7 @@ fn case_batch_insert(ctx: &Ctx): i32 fails sql::SqlError {
 
 fn big_text(units_target: usize): String {
     // "a" + CJK + emoji (surrogate pair) = 4 UTF-16 units per round: 4095-unit chunks end inside a pair.
-    var s = String.new();
+    var s = String::new();
     while (s.len() < units_target) {
         s.push_str("a\u{65e5}\u{1f600}");
     }
@@ -818,7 +821,7 @@ fn big_text(units_target: usize): String {
 fn case_large_values(ctx: &Ctx): i32 fails sql::SqlError {
     let empty: sql::SqlParam[0] = [];
     var c = try connect(ctx);
-    var cols = String.from("id ");
+    var cols = String::from("id ");
     cols.push_str(ty_i64(ctx));
     cols.push_str(" PRIMARY KEY, s ");
     cols.push_str(ty_text(ctx));
@@ -827,7 +830,7 @@ fn case_large_values(ctx: &Ctx): i32 fails sql::SqlError {
     cols.push_str(" NULL");
     try create(&mut c, "crux_conf_large", cols.view());
     let text = big_text(40000);
-    var bytes = ArrayList<u8>.new();
+    var bytes = ArrayList<u8>::new();
     for (var k: usize = 0; k < 300000; k += 1) {
         bytes.push(((k * 7 + k / 251) % 256) as u8);
     }
@@ -914,7 +917,7 @@ fn count_rows(c: &mut sql::Connection, table_sql: StringView): i64 fails sql::Sq
 fn case_transactions(ctx: &Ctx): i32 fails sql::SqlError {
     let empty: sql::SqlParam[0] = [];
     var c = try connect(ctx);
-    var cols = String.from("v ");
+    var cols = String::from("v ");
     cols.push_str(ty_i64(ctx));
     cols.push_str(" NOT NULL PRIMARY KEY");
     try create(&mut c, "crux_conf_tx", cols.view());
@@ -1022,13 +1025,13 @@ fn case_constraint_errors(ctx: &Ctx): i32 fails sql::SqlError {
     let empty: sql::SqlParam[0] = [];
     var c = try connect(ctx);
     try drop_table(&mut c, "crux_conf_child");
-    var pcols = String.from("id ");
+    var pcols = String::from("id ");
     pcols.push_str(ty_i64(ctx));
     pcols.push_str(" PRIMARY KEY, k ");
     pcols.push_str(ty_short_text(ctx));
     pcols.push_str(" NOT NULL UNIQUE");
     try create(&mut c, "crux_conf_parent", pcols.view());
-    var ccols = String.from("id ");
+    var ccols = String::from("id ");
     ccols.push_str(ty_i64(ctx));
     ccols.push_str(" PRIMARY KEY, parent_id ");
     ccols.push_str(ty_i64(ctx));
@@ -1114,7 +1117,7 @@ fn case_bad_sql_and_params(ctx: &Ctx): i32 fails sql::SqlError {
     if ((try c.scalar<i64>("SELECT 2", &empty)) != 2) {
         return ok(5);
     }
-    var cols = String.from("a ");
+    var cols = String::from("a ");
     cols.push_str(ty_i64(ctx));
     cols.push_str(" NULL, b ");
     cols.push_str(ty_i64(ctx));
@@ -1194,7 +1197,7 @@ fn case_lock_timeout(ctx: &Ctx): i32 fails sql::SqlError {
     let empty: sql::SqlParam[0] = [];
     var a = try connect(ctx);
     var b = try connect(ctx);
-    var cols = String.from("id ");
+    var cols = String::from("id ");
     cols.push_str(ty_i64(ctx));
     cols.push_str(" PRIMARY KEY, v ");
     cols.push_str(ty_i64(ctx));
@@ -1245,7 +1248,7 @@ fn slow_sql(ctx: &Ctx): StringView {
 fn cancel_until(h: Canceller, done: AtomicShared<Atomic<u32>>): i32 {
     var n: i32 = 0;
     while (done.get().load() == 0 && n < 300) {
-        thread::sleep(time::Duration.from_millis(100));
+        thread::sleep(time::Duration::from_millis(100));
         h.cancel();
         n += 1;
     }
@@ -1256,7 +1259,7 @@ fn case_timeout_cancel(ctx: &Ctx): i32 fails sql::SqlError {
     let empty: sql::SqlParam[0] = [];
     var c = try connect(ctx);
     // A cancel while nothing runs does nothing once cleared.
-    let idle_src = CancelSource.new();
+    let idle_src = CancelSource::new();
     c.set_context(&idle_src.context());
     idle_src.cancel();
     c.clear_context();
@@ -1264,8 +1267,8 @@ fn case_timeout_cancel(ctx: &Ctx): i32 fails sql::SqlError {
         return ok(1);
     }
 
-    try c.set_query_timeout(time::Duration.from_millis(1000));
-    let t0 = time::Instant.now();
+    try c.set_query_timeout(time::Duration::from_millis(1000));
+    let t0 = time::Instant::now();
     if let e = err_of(c.query_rows(slow_sql(ctx), &empty)) {
         if (e.cause != .timeout) {
             return ok(fail_with(2, &e));
@@ -1284,8 +1287,8 @@ fn case_timeout_cancel(ctx: &Ctx): i32 fails sql::SqlError {
     }
     try c.set_query_timeout(null);
 
-    let done = AtomicShared<Atomic<u32>>.new(Atomic<u32>.new(0));
-    let cancel_src = CancelSource.new();
+    let done = AtomicShared<Atomic<u32>>::new(Atomic<u32>::new(0));
+    let cancel_src = CancelSource::new();
     c.set_context(&cancel_src.context());
     let h = cancel_src.canceller();
     let d2 = done.clone();
@@ -1294,7 +1297,7 @@ fn case_timeout_cancel(ctx: &Ctx): i32 fails sql::SqlError {
             return cancel_until(move h, move d2);
         }
     );
-    let t1 = time::Instant.now();
+    let t1 = time::Instant::now();
     let r = c.query_rows(slow_sql(ctx), &empty);
     c.clear_context();
     done.get().store(1);
@@ -1317,8 +1320,8 @@ fn case_timeout_cancel(ctx: &Ctx): i32 fails sql::SqlError {
     if (ctx.dialect == .mssql) {
         // A cancel reaches a later statement of a batch (run by SQLMoreResults). RAISERROR ...
         // WITH NOWAIT flushes the server's output, so SQLExecDirect returns before the WAITFOR.
-        let done2 = AtomicShared<Atomic<u32>>.new(Atomic<u32>.new(0));
-        let cancel_src2 = CancelSource.new();
+        let done2 = AtomicShared<Atomic<u32>>::new(Atomic<u32>::new(0));
+        let cancel_src2 = CancelSource::new();
         c.set_context(&cancel_src2.context());
         let h2 = cancel_src2.canceller();
         let d3 = done2.clone();
@@ -1327,7 +1330,7 @@ fn case_timeout_cancel(ctx: &Ctx): i32 fails sql::SqlError {
                 return cancel_until(move h2, move d3);
             }
         );
-        let t2 = time::Instant.now();
+        let t2 = time::Instant::now();
         let r2 = c.query_rows(
             "SELECT 1 AS a INTO #crux_conf_mr; RAISERROR('crux', 0, 1) WITH NOWAIT; WAITFOR DELAY '00:00:20'; SELECT 2 AS b",
             &empty
@@ -1362,7 +1365,7 @@ fn case_timeout_cancel(ctx: &Ctx): i32 fails sql::SqlError {
 /// statement whose triggers run long still does (trigger starts must not re-arm it).
 fn sqlite_deadline_checks(c: &mut sql::Connection): i32 fails sql::SqlError {
     let empty: sql::SqlParam[0] = [];
-    try c.set_query_timeout(time::Duration.from_millis(300));
+    try c.set_query_timeout(time::Duration::from_millis(300));
     {
         // Each row runs a correlated subquery (thousands of VM steps), so the progress handler
         // checks the deadline inside every step.
@@ -1375,7 +1378,7 @@ fn sqlite_deadline_checks(c: &mut sql::Connection): i32 fails sql::SqlError {
             if let r = try rows.next() {
                 discard move r;
                 n += 1;
-                thread::sleep(time::Duration.from_millis(150));
+                thread::sleep(time::Duration::from_millis(150));
             } else {
                 break;
             }
@@ -1395,8 +1398,8 @@ fn sqlite_deadline_checks(c: &mut sql::Connection): i32 fails sql::SqlError {
         "CREATE TEMP TRIGGER crux_conf_trg_ai AFTER INSERT ON crux_conf_trg BEGIN INSERT INTO crux_conf_sink SELECT COUNT(*) FROM crux_conf_nums a, crux_conf_nums b; END",
         &empty
     );
-    try c.set_query_timeout(time::Duration.from_millis(1000));
-    let t0 = time::Instant.now();
+    try c.set_query_timeout(time::Duration::from_millis(1000));
+    let t0 = time::Instant::now();
     if let e = err_of(
         c.exec("INSERT INTO crux_conf_trg SELECT n FROM crux_conf_nums", &empty)
     ) {
@@ -1433,7 +1436,7 @@ fn level_now(ctx: &Ctx, tx: &mut sql::Tx): i64 fails sql::SqlError {
     if (ctx.dialect == .mysql) {
         discard try tx.scalar<i64>("SELECT COUNT(*) FROM crux_conf_txo", &empty);
         // INFORMATION_SCHEMA.INNODB_TRX is a cache refreshed at most every 100 ms.
-        thread::sleep(time::Duration.from_millis(200));
+        thread::sleep(time::Duration::from_millis(200));
     }
     let q = if (ctx.dialect == .postgres) {
         "SHOW transaction_isolation"
@@ -1461,7 +1464,7 @@ fn level_now(ctx: &Ctx, tx: &mut sql::Tx): i64 fails sql::SqlError {
 fn case_tx_options(ctx: &Ctx): i32 fails sql::SqlError {
     let empty: sql::SqlParam[0] = [];
     var c = try connect(ctx);
-    var cols = String.from("id ");
+    var cols = String::from("id ");
     cols.push_str(ty_i64(ctx));
     cols.push_str(" PRIMARY KEY");
     try create(&mut c, "crux_conf_txo", cols.view());
@@ -1552,7 +1555,7 @@ fn case_tx_options(ctx: &Ctx): i32 fails sql::SqlError {
         return ok(9);
     }
     {
-        var tx = try c.begin_with(&sql::TxOptions.default());
+        var tx = try c.begin_with(&sql::TxOptions::default());
         discard try tx.exec("INSERT INTO crux_conf_txo (id) VALUES (102)", &empty);
         try tx.commit();
     }
@@ -1583,7 +1586,7 @@ fn deadlock_side(c: &mut sql::Connection, first: i64, second: i64, pause_ms: u64
             return 2;
         },
     }
-    thread::sleep(time::Duration.from_millis(pause_ms));
+    thread::sleep(time::Duration::from_millis(pause_ms));
     match tx.exec("UPDATE crux_conf_dead SET v = v + 1 WHERE id = ?", &p1(second)) {
         ok(_) => {},
         err(e) => {
@@ -1613,7 +1616,7 @@ fn case_deadlock(ctx: &Ctx): i32 fails sql::SqlError {
     }
     let empty: sql::SqlParam[0] = [];
     var a = try connect(ctx);
-    var cols = String.from("id ");
+    var cols = String::from("id ");
     cols.push_str(ty_i64(ctx));
     cols.push_str(" PRIMARY KEY, v ");
     cols.push_str(ty_i64(ctx));
@@ -1687,7 +1690,7 @@ fn soak_step(pc: &mut sql::PooledConn, w: i64, i: i64): i32 {
 fn case_pool_soak(ctx: &Ctx): i32 fails sql::SqlError {
     let empty: sql::SqlParam[0] = [];
     var c = try connect(ctx);
-    var cols = String.from("w ");
+    var cols = String::from("w ");
     cols.push_str(ty_i64(ctx));
     cols.push_str(" NOT NULL, n ");
     cols.push_str(ty_i64(ctx));
@@ -1696,7 +1699,7 @@ fn case_pool_soak(ctx: &Ctx): i32 fails sql::SqlError {
     let pool = try pool_of(ctx, 4);
     let threads: i64 = 8;
     let iters: i64 = 40;
-    var handles: ArrayList<thread::JoinHandle<i32>> = ArrayList.new();
+    var handles: ArrayList<thread::JoinHandle<i32>> = ArrayList::new();
     var t: i64 = 0;
     while (t < threads) {
         let p = pool.clone();
@@ -1757,13 +1760,13 @@ fn case_pool_reset(ctx: &Ctx): i32 fails sql::SqlError {
     var old: Canceller? = null;
     {
         var pc = try pool.acquire();
-        try pc.conn().set_query_timeout(time::Duration.from_millis(300));
-        let old_src = CancelSource.new();
+        try pc.conn().set_query_timeout(time::Duration::from_millis(300));
+        let old_src = CancelSource::new();
         pc.conn().set_context(&old_src.context());
         old = old_src.canceller();
     }
     var pc = try pool.acquire();
-    let t0 = time::Instant.now();
+    let t0 = time::Instant::now();
     if let e = err_of(pc.conn().query_rows(medium_sql(ctx), &empty)) {
         return ok(fail_with(1, &e));
     }
@@ -1774,7 +1777,7 @@ fn case_pool_reset(ctx: &Ctx): i32 fails sql::SqlError {
         return ok(2);
     }
     if let h = &old {
-        let done = AtomicShared<Atomic<u32>>.new(Atomic<u32>.new(0));
+        let done = AtomicShared<Atomic<u32>>::new(Atomic<u32>::new(0));
         let d2 = done.clone();
         let h2 = h.clone();
         let th = thread::start(
@@ -1810,7 +1813,7 @@ fn case_connection_killed(ctx: &Ctx): i32 fails sql::SqlError {
         for (var i: usize = 0; i < 100 && !lost; i += 1) {
             match pc.conn().scalar<i64>("SELECT 1", &empty) {
                 ok(_) => {
-                    thread::sleep(time::Duration.from_millis(50));
+                    thread::sleep(time::Duration::from_millis(50));
                 },
                 err(e) => {
                     if (!e.is_connection_lost()) {
@@ -1855,7 +1858,7 @@ fn case_connection_killed(ctx: &Ctx): i32 fails sql::SqlError {
             var tx = try pc.conn().begin();
             discard try tx.scalar<i64>("SELECT 1", &empty);
             try kill_session(ctx, &mut admin, sid);
-            thread::sleep(time::Duration.from_millis(300));
+            thread::sleep(time::Duration::from_millis(300));
             discard tx.exec("SELECT 1", &empty);
         }
         if (pc.conn().in_transaction() && !pc.conn().is_broken()) {
@@ -1880,7 +1883,7 @@ struct Pair {
 fn case_cursor_and_typed(ctx: &Ctx): i32 fails sql::SqlError {
     let empty: sql::SqlParam[0] = [];
     var c = try connect(ctx);
-    var cols = String.from("id ");
+    var cols = String::from("id ");
     cols.push_str(ty_i64(ctx));
     cols.push_str(" PRIMARY KEY, name ");
     cols.push_str(ty_short_text(ctx));
@@ -1950,10 +1953,10 @@ fn env_text(name: StringView): String {
             if let s = &v {
                 return s.to_string_lossy();
             }
-            return String.new();
+            return String::new();
         },
         err(_) => {
-            return String.new();
+            return String::new();
         },
     }
 }

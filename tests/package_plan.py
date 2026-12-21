@@ -68,11 +68,14 @@ def write_plan(pkgs_root, app_root, entry_rel, needed, plan):
     for pid in ordered:
         dir_name, deps = _L57_PACKAGES[pid]
         pkg_dir = (pkgs_root / dir_name).resolve()
-        lib_file = pkg_dir / "src" / "lib.agni"
+        src_dir = pkg_dir / "src"
         legacy_pkg = False
-        if lib_file.is_file():
-            head = lib_file.read_text(encoding="utf-8", errors="ignore")
-            legacy_pkg = "self: &" in head or "self: &mut" in head or "struct " in head and " impl " in head
+        if src_dir.is_dir():
+            for agni_file in sorted(src_dir.rglob("*.agni")):
+                head = agni_file.read_text(encoding="utf-8", errors="ignore")
+                if "self: &" in head or "self: &mut" in head or ("struct " in head and " impl " in head):
+                    legacy_pkg = True
+                    break
         lines.extend([
             "",
             "[[packages]]",

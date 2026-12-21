@@ -17,7 +17,7 @@ import std::string::StringView;
 import std::thread;
 import std::time::Duration;
 
-static NOTICE_SEEN: Atomic<i32> = Atomic<i32>.new(0);
+static NOTICE_SEEN: Atomic<i32> = Atomic<i32>::new(0);
 
 struct MultiPair {
     pub a: i64;
@@ -36,10 +36,10 @@ fn env_text(name: StringView): String {
             if let s = &v {
                 return s.to_string_lossy();
             }
-            return String.new();
+            return String::new();
         },
         err(_) => {
-            return String.new();
+            return String::new();
         },
     }
 }
@@ -47,22 +47,22 @@ fn env_text(name: StringView): String {
 fn run_live(): i32 fails sql::SqlError {
     var url = env_text("CRUX_SQL_CONN");
     if (url.is_empty()) {
-        url = String.from("postgres://crux:crux_test_pw_1@127.0.0.1:55432/crux");
+        url = String::from("postgres://crux:crux_test_pw_1@127.0.0.1:55432/crux");
     }
     let empty: sql::SqlParam[0] = [];
 
     // 1. SQLite as_pg() must return null.
     {
-        var sq = try sql::Connection.open_sqlite_memory();
+        var sq = try sql::Connection::open_sqlite_memory();
         if (sq.as_pg() != null) {
             return ok(1);
         }
     }
 
     // 2. Connection.connect_pg(&PgConfig) + Connection.as_pg() + NoticeResponse
-    var cfg = try sql::PgConfig.from_url(url.view());
+    var cfg = try sql::PgConfig::from_url(url.view());
     cfg.stmt_cache_capacity = 3;
-    var c = try sql::Connection.connect_pg(&cfg);
+    var c = try sql::Connection::connect_pg(&cfg);
     if let pg = c.as_pg() {
         if (pg.backend_pid() <= 0) {
             return ok(2);
@@ -93,7 +93,7 @@ fn run_live(): i32 fails sql::SqlError {
     }
 
     // 3. LRU statement cache bounded at capacity=3
-    let one_i64: sql::SqlParam[1] = [sql::SqlParam.of_i64(1)];
+    let one_i64: sql::SqlParam[1] = [sql::SqlParam::of_i64(1)];
     if ((try c.scalar<i64>("SELECT $1::int8 + 10", &one_i64)) != 11) {
         return ok(9);
     }
@@ -139,9 +139,9 @@ fn run_live(): i32 fails sql::SqlError {
     }
 
     // 5. stmt_cache_capacity=0 uses unnamed statements only
-    var cfg0 = try sql::PgConfig.from_url(url.view());
+    var cfg0 = try sql::PgConfig::from_url(url.view());
     cfg0.stmt_cache_capacity = 0;
-    var c0 = try sql::Connection.connect_pg(&cfg0);
+    var c0 = try sql::Connection::connect_pg(&cfg0);
     if ((try c0.scalar<i64>("SELECT $1::int8 + 7", &one_i64)) != 8) {
         return ok(18);
     }
@@ -212,7 +212,7 @@ fn run_live(): i32 fails sql::SqlError {
             }
         }
         // int2 range check on bind
-        let too_big: sql::SqlParam[1] = [sql::SqlParam.of_i64(40000)];
+        let too_big: sql::SqlParam[1] = [sql::SqlParam::of_i64(40000)];
         match c.scalar<i64>("SELECT $1::smallint", &too_big) {
             ok(_) => {
                 return ok(26);
@@ -227,9 +227,9 @@ fn run_live(): i32 fails sql::SqlError {
 
     // 7. Pool.connect(url) + tx rollback on return
     {
-        var pcfg = sql::PoolConfig.default();
+        var pcfg = sql::PoolConfig::default();
         pcfg.max_size = 2;
-        var pool = try sql::Pool.connect(url.view(), pcfg);
+        var pool = try sql::Pool::connect(url.view(), pcfg);
         {
             var g = try pool.acquire();
             discard try g.conn().exec("CREATE TEMP TABLE pool_t (v int)", &empty);
@@ -266,7 +266,7 @@ fn run_live(): i32 fails sql::SqlError {
 
     // 9. Multi-result simple query ("SELECT 1 AS a; SELECT 2 AS b")
     {
-        var c2 = try sql::Connection.connect_pg(&cfg);
+        var c2 = try sql::Connection::connect_pg(&cfg);
         {
             var st_multi = try c2.prepare("SELECT 1 AS a; SELECT 2 AS b");
             var cur_multi = try st_multi.cursor(&empty);
@@ -354,13 +354,13 @@ fn run_live(): i32 fails sql::SqlError {
 
     // 11. Scripted FATAL ErrorResponse (57P01) + immediate EOF preserves SQLSTATE & marks broken
     {
-        let addr = match SocketAddr.parse("127.0.0.1:0") {
+        let addr = match SocketAddr::parse("127.0.0.1:0") {
             ok(a) => a,
             err(_) => {
                 return ok(41);
             }
         };
-        let listener = match TcpListener.bind(addr) {
+        let listener = match TcpListener::bind(addr) {
             ok(l) => move l,
             err(_) => {
                 return ok(42);
@@ -383,7 +383,7 @@ fn run_live(): i32 fails sql::SqlError {
                 };
                 var rbuf: u8[512] = [0; 512];
                 discard sock.read(&mut rbuf[..]);
-                var wb = WriteBuf.new(512);
+                var wb = WriteBuf::new(512);
                 // AuthOk ('R', 0)
                 discard wb.put_u8(b'R');
                 discard wb.put_i32_be(8);
@@ -423,10 +423,10 @@ fn run_live(): i32 fails sql::SqlError {
                 return 0;
             }
         );
-        var scfg = sql::PgConfig.new("127.0.0.1", "crux");
+        var scfg = sql::PgConfig::new("127.0.0.1", "crux");
         scfg.port = port;
         scfg.sslmode = .disable;
-        var sc = try sql::Connection.connect_pg(&scfg);
+        var sc = try sql::Connection::connect_pg(&scfg);
         match sc.exec("SELECT 1; SELECT 1", &empty) {
             ok(_) => {
                 discard (move th).join();
@@ -448,13 +448,13 @@ fn run_live(): i32 fails sql::SqlError {
 
     // 12. Scripted malformed DataRow marks connection broken immediately
     {
-        let addr = match SocketAddr.parse("127.0.0.1:0") {
+        let addr = match SocketAddr::parse("127.0.0.1:0") {
             ok(a) => a,
             err(_) => {
                 return ok(47);
             }
         };
-        let listener = match TcpListener.bind(addr) {
+        let listener = match TcpListener::bind(addr) {
             ok(l) => move l,
             err(_) => {
                 return ok(48);
@@ -477,7 +477,7 @@ fn run_live(): i32 fails sql::SqlError {
                 };
                 var rbuf: u8[512] = [0; 512];
                 discard sock.read(&mut rbuf[..]);
-                var wb = WriteBuf.new(512);
+                var wb = WriteBuf::new(512);
                 discard wb.put_u8(b'R');
                 discard wb.put_i32_be(8);
                 discard wb.put_i32_be(0);
@@ -530,10 +530,10 @@ fn run_live(): i32 fails sql::SqlError {
                 return 0;
             }
         );
-        var scfg = sql::PgConfig.new("127.0.0.1", "crux");
+        var scfg = sql::PgConfig::new("127.0.0.1", "crux");
         scfg.port = port;
         scfg.sslmode = .disable;
-        var sc = try sql::Connection.connect_pg(&scfg);
+        var sc = try sql::Connection::connect_pg(&scfg);
         match sc.query_rows("SELECT 1; SELECT 1", &empty) {
             ok(_) => {
                 discard (move th).join();

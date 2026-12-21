@@ -37,15 +37,15 @@ struct Data {
 }
 
 fn make_data(): Data {
-    var texts = ArrayList<String>.new();
-    var blobs = ArrayList<sql::SqlBytes>.new();
+    var texts = ArrayList<String>::new();
+    var blobs = ArrayList<sql::SqlBytes>::new();
     var k: usize = 0;
     while (k < TEXT_COUNT) {
-        var s = String.from("sqlbench-text-payload-");
-        s.push(char.from_u32((48 + k / 10) as u32) ?? '0');
-        s.push(char.from_u32((48 + k % 10) as u32) ?? '0');
+        var s = String::from("sqlbench-text-payload-");
+        s.push(char::from_u32((48 + k / 10) as u32) ?? '0');
+        s.push(char::from_u32((48 + k % 10) as u32) ?? '0');
         texts.push(move s);
-        var b = ArrayList<u8>.new();
+        var b = ArrayList<u8>::new();
         var j: usize = 0;
         while (j < 32) {
             b.push(((k * 16 + j) & 255) as u8);
@@ -83,14 +83,14 @@ fn emit(buf: &Buffer) {
 
 fn report(workload: StringView, ops: u64, ns: u64, check: u64) {
     var line: u8[256] = [0; 256];
-    var buf = Buffer.over(&mut line);
+    var buf = Buffer::over(&mut line);
     discard buf.try_write($"ok workload={workload} ops={ops} ns={ns} check={check}\n");
     emit(&buf);
 }
 
 /// Typed column getter: `SqlDecode` of one cell (`i64`, `f64`, `String`, `SqlBytes`).
 fn col<T: sql::SqlDecode>(row: &sql::Row, idx: usize): T fails sql::SqlError {
-    return T.from_sql(row.get_at(idx));
+    return T::from_sql(row.get_at(idx));
 }
 
 fn open_db(path: StringView): sql::Connection fails sql::SqlError {
@@ -131,7 +131,7 @@ fn insert_rows(db: &mut sql::Connection, data: &Data, n: u64) fails sql::SqlErro
 fn w_insert_bulk(name: StringView, path: StringView, n: u64) fails sql::SqlError {
     let data = make_data();
     var db = try open_db(path);
-    let t0 = Instant.now();
+    let t0 = Instant::now();
     try insert_rows(&mut db, &data, n);
     let ns = now_ns(&t0);
     let empty: sql::SqlParam[0] = [];
@@ -143,7 +143,7 @@ fn w_insert_bulk(name: StringView, path: StringView, n: u64) fails sql::SqlError
 fn w_insert_autocommit(path: StringView, n: u64) fails sql::SqlError {
     let data = make_data();
     var db = try open_db(path);
-    let t0 = Instant.now();
+    let t0 = Instant::now();
     {
         var st = try db.prepare("INSERT INTO t (id, i, s, r, b) VALUES (?, ?, ?, ?, ?)");
         var k: u64 = 1;
@@ -174,12 +174,12 @@ fn w_select_pk(name: StringView, path: StringView, n: u64, rows: u64, owned_row:
     var db = try open_db(path);
     try insert_rows(&mut db, &data, rows);
     var check: u64 = 0;
-    let t0 = Instant.now();
+    let t0 = Instant::now();
     {
         var st = try db.prepare("SELECT i, s, r, b FROM t WHERE id = ?");
         var op: u64 = 0;
         while (op < n) {
-            let p: sql::SqlParam[1] = [sql::SqlParam.of_i64(pk_of(op, rows))];
+            let p: sql::SqlParam[1] = [sql::SqlParam::of_i64(pk_of(op, rows))];
             var cur = try st.cursor(&p);
             if (owned_row) {
                 if let row = try cur.next() {
@@ -214,8 +214,8 @@ fn w_scan(name: StringView, path: StringView, rows: u64, mode: u32) fails sql::S
     let data = make_data();
     var db = try open_db(path);
     try insert_rows(&mut db, &data, rows);
-    var out = ArrayList<Rec>.new();
-    let t0 = Instant.now();
+    var out = ArrayList<Rec>::new();
+    let t0 = Instant::now();
     {
         var st = try db.prepare("SELECT id, i, s, r, b FROM t");
         let empty: sql::SqlParam[0] = [];
@@ -278,7 +278,7 @@ fn w_aggregate(path: StringView, n: u64, rows: u64) fails sql::SqlError {
     var db = try open_db(path);
     try insert_rows(&mut db, &data, rows);
     var check: u64 = 0;
-    let t0 = Instant.now();
+    let t0 = Instant::now();
     {
         var st = try db.prepare(
             "SELECT i % 100 AS g, COUNT(*) AS c, SUM(i) AS si, AVG(r) AS ar, MAX(length(s)) AS ml FROM t GROUP BY g ORDER BY g"
@@ -313,7 +313,7 @@ fn pool_worker_run(pool: &sql::Pool, tid: u64, ops: u64, rows: u64): u64 fails s
     var op: u64 = 0;
     while (op < ops) {
         let id = pk_of(op *% 31 +% tid *% 1000003, rows);
-        let p: sql::SqlParam[1] = [sql::SqlParam.of_i64(id)];
+        let p: sql::SqlParam[1] = [sql::SqlParam::of_i64(id)];
         var pc = try pool.acquire();
         var st = try pc.conn().prepare("SELECT i, s, r, b FROM t WHERE id = ?");
         var cur = try st.cursor(&p);
@@ -343,12 +343,12 @@ fn w_pool_read(path: StringView, n: u64, rows: u64, threads: u64) fails sql::Sql
         var db = try open_db(path);
         try insert_rows(&mut db, &data, rows);
     }
-    var cfg = sql::PoolConfig.default();
+    var cfg = sql::PoolConfig::default();
     cfg.max_size = threads as usize;
     let pool = try sql_sqlite::open_pool(path, cfg);
     let per = n / threads;
-    let t0 = Instant.now();
-    var handles: ArrayList<thread::JoinHandle<u64>> = ArrayList.new();
+    let t0 = Instant::now();
+    var handles: ArrayList<thread::JoinHandle<u64>> = ArrayList::new();
     var t: u64 = 0;
     while (t < threads) {
         let p = pool.clone();
@@ -373,7 +373,7 @@ fn w_pool_read(path: StringView, n: u64, rows: u64, threads: u64) fails sql::Sql
     }
     let ns = now_ns(&t0);
     if (failed) {
-        return err(sql::SqlError.of(.not_found));
+        return err(sql::SqlError::of(.not_found));
     }
     report("pool_read", per * threads, ns, check);
     return ok();
@@ -383,7 +383,7 @@ fn w_version() fails sql::SqlError {
     var db = try sql_sqlite::open_memory();
     let empty: sql::SqlParam[0] = [];
     let rows = try db.query_rows("PRAGMA compile_options", &empty);
-    var opts = String.new();
+    var opts = String::new();
     var k: usize = 0;
     while (k < rows.len()) {
         let o = try col<String>(&rows[k], 0);
@@ -395,7 +395,7 @@ fn w_version() fails sql::SqlError {
     }
     let v = sql_sqlite::sqlite_version();
     var line: u8[8192] = [0; 8192];
-    var buf = Buffer.over(&mut line);
+    var buf = Buffer::over(&mut line);
     discard buf.try_write(
         $"ok sqlite_version={v.view()} driver=std::sql compile_options={opts.view()}\n"
     );
@@ -411,7 +411,7 @@ fn w_scan_ref(path: StringView, rows: u64) fails sql::SqlError {
     try insert_rows(&mut db, &data, rows);
     var check: u64 = 0;
     var n: u64 = 0;
-    let t0 = Instant.now();
+    let t0 = Instant::now();
     {
         var st = try db.prepare("SELECT id, i, s, r, b FROM t");
         let empty: sql::SqlParam[0] = [];
@@ -497,7 +497,7 @@ fn main(): i32 {
         },
         err(e) => {
             var line: u8[512] = [0; 512];
-            var buf = Buffer.over(&mut line);
+            var buf = Buffer::over(&mut line);
             discard buf.try_write($"sql error: code={e.code} detail={e.detail.view()}\n");
             var errout = io::stderr();
             discard io::write_all(&mut errout, buf.as_bytes());

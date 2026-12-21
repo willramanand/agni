@@ -6,6 +6,8 @@
 // Exit code 0 = zero row differences and error-parity checks pass.
 module t::sql_diff;
 
+import sql_odbc;
+import sql_wire;
 import std::collection::ArrayList;
 import std::env;
 import std::fmt;
@@ -35,10 +37,10 @@ fn env_text(name: StringView): String {
             if let s = &v {
                 return s.to_string_lossy();
             }
-            return String.new();
+            return String::new();
         },
         err(_) => {
-            return String.new();
+            return String::new();
         },
     }
 }
@@ -71,9 +73,9 @@ fn cell_tag(v: &SqlValue): StringView {
 }
 
 fn time_text_eq(a: StringView, b: StringView): bool {
-    match Time.parse(a) {
+    match Time::parse(a) {
         ok(ta) => {
-            match Time.parse(b) {
+            match Time::parse(b) {
                 ok(tb) => {
                     return ta.eq(&tb);
                 },
@@ -89,9 +91,9 @@ fn time_text_eq(a: StringView, b: StringView): bool {
 }
 
 fn ts_text_eq(a: StringView, b: StringView): bool {
-    match Timestamp.parse(a) {
+    match Timestamp::parse(a) {
         ok(ta) => {
-            match Timestamp.parse(b) {
+            match Timestamp::parse(b) {
                 ok(tb) => {
                     return ta.eq(&tb);
                 },
@@ -149,7 +151,7 @@ fn parse_zoned_utc(s: StringView): (i64, u32)? {
             return null;
         },
     };
-    let ts = match Timestamp.parse(prefix) {
+    let ts = match Timestamp::parse(prefix) {
         ok(t) => t,
         err(_) => {
             return null;
@@ -170,9 +172,9 @@ fn tstz_text_eq(a: StringView, b: StringView): bool {
 }
 
 fn dec_text_eq(a: StringView, b: StringView): bool {
-    match Decimal.parse(a) {
+    match Decimal::parse(a) {
         ok(da) => {
-            match Decimal.parse(b) {
+            match Decimal::parse(b) {
                 ok(db) => {
                     return da.eq(&db);
                 },
@@ -207,7 +209,7 @@ fn values_match(
                     return true;
                 },
                 _ => {
-                    *why = String.from("ODBC is NULL, native is non-NULL");
+                    *why = String::from("ODBC is NULL, native is non-NULL");
                     return false;
                 },
             }
@@ -218,7 +220,7 @@ fn values_match(
                     if (*ob == *nb) {
                         return true;
                     }
-                    *why = String.from("bool mismatch");
+                    *why = String::from("bool mismatch");
                     return false;
                 },
                 .i64_val { v: ni } => {
@@ -229,11 +231,11 @@ fn values_match(
                             return true;
                         }
                     }
-                    *why = String.from("bool vs i64 mismatch");
+                    *why = String::from("bool vs i64 mismatch");
                     return false;
                 },
                 _ => {
-                    *why = String.from("ODBC bool vs non-bool native");
+                    *why = String::from("ODBC bool vs non-bool native");
                     return false;
                 },
             }
@@ -244,7 +246,7 @@ fn values_match(
                     if (*oi == *ni) {
                         return true;
                     }
-                    *why = String.from("i64 value mismatch");
+                    *why = String::from("i64 value mismatch");
                     return false;
                 },
                 .bool_val { v: nb } => {
@@ -254,7 +256,7 @@ fn values_match(
                             return true;
                         }
                     }
-                    *why = String.from("ODBC i64 vs native bool mismatch");
+                    *why = String::from("ODBC i64 vs native bool mismatch");
                     return false;
                 },
                 .text_val { v: nt } => {
@@ -264,18 +266,18 @@ fn values_match(
                     if (dialect == .mysql && col_name == "c_u64") {
                         let o_u64 = (*oi).cast_unsigned();
                         var buf: u8[32] = [0; 32];
-                        var fb = fmt::Buffer.over(&mut buf);
+                        var fb = fmt::Buffer::over(&mut buf);
                         discard fb.try_write($"{o_u64}");
-                        let o_str = String.from_utf8_lossy(fb.as_bytes());
+                        let o_str = String::from_utf8_lossy(fb.as_bytes());
                         if (o_str.view() == nt.view()) {
                             return true;
                         }
                     }
-                    *why = String.from("ODBC i64 vs native text mismatch");
+                    *why = String::from("ODBC i64 vs native text mismatch");
                     return false;
                 },
                 _ => {
-                    *why = String.from("ODBC i64 vs non-i64 native");
+                    *why = String::from("ODBC i64 vs non-i64 native");
                     return false;
                 },
             }
@@ -290,7 +292,7 @@ fn values_match(
                         if (!is_finite_f64(*ofv) && !is_finite_f64(*nfv) && *ofv == *nfv) {
                             return true;
                         }
-                        *why = String.from("non-finite f64 mismatch");
+                        *why = String::from("non-finite f64 mismatch");
                         return false;
                     }
                     if (*ofv == *nfv) {
@@ -302,11 +304,11 @@ fn values_match(
                     if (diff <= scale) {
                         return true;
                     }
-                    *why = String.from("f64 value mismatch");
+                    *why = String::from("f64 value mismatch");
                     return false;
                 },
                 _ => {
-                    *why = String.from("ODBC f64 vs non-f64 native");
+                    *why = String::from("ODBC f64 vs non-f64 native");
                     return false;
                 },
             }
@@ -342,7 +344,7 @@ fn values_match(
                     )) {
                         return true;
                     }
-                    var msg = String.from("text mismatch: odbc='");
+                    var msg = String::from("text mismatch: odbc='");
                     msg.push_str(ot.view());
                     msg.push_str("' native='");
                     msg.push_str(nt.view());
@@ -351,7 +353,7 @@ fn values_match(
                     return false;
                 },
                 _ => {
-                    *why = String.from("ODBC text vs non-text native");
+                    *why = String::from("ODBC text vs non-text native");
                     return false;
                 },
             }
@@ -362,11 +364,11 @@ fn values_match(
                     if (ob.as_slice().eq(nb.as_slice())) {
                         return true;
                     }
-                    *why = String.from("bytes payload mismatch");
+                    *why = String::from("bytes payload mismatch");
                     return false;
                 },
                 _ => {
-                    *why = String.from("ODBC bytes vs non-bytes native");
+                    *why = String::from("ODBC bytes vs non-bytes native");
                     return false;
                 },
             }
@@ -406,7 +408,7 @@ fn compare_rows(
                 );
                 return 3;
             }
-            var why = String.new();
+            var why = String::new();
             if (!values_match(
                 dialect,
                 cname,
@@ -430,11 +432,11 @@ fn compare_rows(
 
 fn sqlstate_str(e: &SqlError): String {
     if let st = e.sqlstate {
-        var b = ArrayList<u8>.with_capacity(5);
+        var b = ArrayList<u8>::with_capacity(5);
         b.extend_from_slice(&st[..]);
-        return String.from_utf8_lossy(b.as_slice());
+        return String::from_utf8_lossy(b.as_slice());
     }
-    return String.from("<none>");
+    return String::from("<none>");
 }
 
 fn check_error_parity(
@@ -537,20 +539,20 @@ fn run_diff_inner(
     }
     discard try native.exec(ddl, &empty);
 
-    let d1 = try Date.new(2024, 2, 29);
-    let t1 = try Time.new(23, 59, 58, 123456000);
+    let d1 = try Date::new(2024, 2, 29);
+    let t1 = try Time::new(23, 59, 58, 123456000);
     let ts1 = Timestamp {
-        date: try Date.new(1999, 12, 31),
-        time: try Time.new(1, 2, 3, 4000)
+        date: try Date::new(1999, 12, 31),
+        time: try Time::new(1, 2, 3, 4000)
     };
     let tstz1 = Timestamp {
-        date: try Date.new(2024, 6, 15),
-        time: try Time.new(10, 20, 30, 500000000)
+        date: try Date::new(2024, 6, 15),
+        time: try Time::new(10, 20, 30, 500000000)
     };
     let dec1 = try sql::parse_decimal("12345678901234567890.1234567890");
     let u1 = try sql::parse_uuid("6f9619ff-8b86-d011-b42d-00c04fc964ff");
     let utf8_rich = "ASCII + caf\u{e9} + \u{65e5}\u{672c}\u{8a9e} + \u{1f389} + quote's + back\\slash";
-    var blob1 = ArrayList<u8>.new();
+    var blob1 = ArrayList<u8>::new();
     blob1.push(0);
     blob1.push(1);
     blob1.push(0);
@@ -559,20 +561,20 @@ fn run_diff_inner(
     blob1.push(255);
     let bytes1 = SqlBytes { data: move blob1 };
 
-    let d2 = try Date.new(1, 1, 1);
-    let t2 = try Time.new(0, 0, 0, 0);
+    let d2 = try Date::new(1, 1, 1);
+    let t2 = try Time::new(0, 0, 0, 0);
     let ts2 = Timestamp {
-        date: try Date.new(9999, 12, 31),
-        time: try Time.new(23, 59, 59, 999999000)
+        date: try Date::new(9999, 12, 31),
+        time: try Time::new(23, 59, 59, 999999000)
     };
     let tstz2 = Timestamp {
-        date: try Date.new(2025, 1, 2),
-        time: try Time.new(3, 4, 5, 0)
+        date: try Date::new(2025, 1, 2),
+        time: try Time::new(3, 4, 5, 0)
     };
     let dec2 = try sql::parse_decimal("-9876543210.0000000001");
     let dec_zero = try sql::parse_decimal("0.0000000000");
     let u2 = try sql::parse_uuid("00000000-0000-0000-0000-000000000000");
-    let empty_bytes = SqlBytes { data: ArrayList<u8>.new() };
+    let empty_bytes = SqlBytes { data: ArrayList<u8>::new() };
     let neg_zero: f64 = -0.0;
 
     if (dialect == .postgres) {
@@ -646,7 +648,7 @@ fn run_diff_inner(
 
         // Row 3: decimal zero + scientific float + all other nullable columns NULL
         let id3: i64 = 3;
-        let nul = SqlParam.null_val;
+        let nul = SqlParam::null_val;
         let f64_3: f64 = -1.0e300;
         discard try native.exec_args(
             ins_pg,
@@ -857,7 +859,7 @@ fn run_diff_inner(
     }
 
     // Also test parameterized SELECT (forces PG extended / MySQL binary protocol on native!)
-    let p_zero: SqlParam[1] = [SqlParam.of_i64(0)];
+    let p_zero: SqlParam[1] = [SqlParam::of_i64(0)];
     let q_param = "SELECT * FROM crux_diff_matrix WHERE id > ? ORDER BY id ASC";
     let odbc_p = try odbc.query_rows(q_param, &p_zero);
     let nat_p = try native.query_rows(q_param, &p_zero);
@@ -892,22 +894,22 @@ fn run_diff_inner(
         native,
         "unique_violation",
         "INSERT INTO crux_diff_matrix (id) VALUES (1)",
-        SqlCause.unique_violation
+        SqlCause::unique_violation
     ) != 0) {
         return ok(41);
     }
-    // 2. Syntax error (verify non-constraint SqlCause.other parity)
+    // 2. Syntax error (verify non-constraint SqlCause::other parity)
     if (check_error_parity(
         dialect,
         odbc,
         native,
         "syntax_error",
         "SELEC * FROM crux_diff_matrix",
-        SqlCause.other
+        SqlCause::other
     ) != 0) {
         return ok(42);
     }
-    // 3. Division by zero (SqlCause.other parity + SQLSTATE 22012 / MySQL 1365)
+    // 3. Division by zero (SqlCause::other parity + SQLSTATE 22012 / MySQL 1365)
     if (dialect == .postgres) {
         if (check_error_parity(
             dialect,
@@ -915,7 +917,7 @@ fn run_diff_inner(
             native,
             "div_by_zero",
             "SELECT 1 / 0",
-            SqlCause.other
+            SqlCause::other
         ) != 0) {
             return ok(43);
         }
@@ -926,7 +928,7 @@ fn run_diff_inner(
             native,
             "div_by_zero",
             "INSERT INTO crux_diff_matrix (id) VALUES (1 / 0)",
-            SqlCause.other
+            SqlCause::other
         ) != 0) {
             return ok(43);
         }
@@ -936,8 +938,8 @@ fn run_diff_inner(
 
 fn run_diff(dialect: sql::Dialect, odbc_str: StringView, native_url: StringView): i32 fails SqlError {
     let empty: SqlParam[0] = [];
-    var odbc = try sql::Connection.connect_odbc(odbc_str, dialect);
-    var native = try sql::Connection.connect(native_url);
+    var odbc = try sql_odbc::connect(odbc_str, dialect);
+    var native = try sql_wire::connect(native_url);
     let res = run_diff_inner(dialect, &mut odbc, &mut native);
     discard native.exec("DROP TABLE IF EXISTS crux_diff_matrix", &empty);
     let rc = try (move res);
