@@ -10,30 +10,30 @@ import unittest
 
 AGNI = Path(sys.argv.pop(1)).resolve()
 PROFILE = 'profile = "first-party"\n'
-LIST = "import std::collection::ArrayList;\npub fn f(n: usize): usize { "
-STRING = "import std::string::String;\npub fn f(s: &String): usize { "
+LIST = "import std::collection::ArrayList;\n/// Sample.\npub fn f(n: usize): usize { "
+STRING = "import std::string::String;\n/// Sample.\npub fn f(s: &String): usize { "
 CASES = [
     ("W0960", "unnecessary_mutability",
-     "pub fn f(x: i32): i32 { var y = x; return y + 1; }",
-     "pub fn f(x: i32): i32 { var y = x; y += 1; return y; }"),
+     "/// Sample.\npub fn f(x: i32): i32 { var y = x; return y + 1; }",
+     "/// Sample.\npub fn f(x: i32): i32 { var y = x; y += 1; return y; }"),
     ("W0961", "redundant_binding",
-     "pub fn f(x: i32): i32 { let answer = x; return answer; }",
-     "pub fn f(x: i32): i32 { let answer = x; return answer + 1; }"),
+     "/// Sample.\npub fn f(x: i32): i32 { let answer = x; return answer; }",
+     "/// Sample.\npub fn f(x: i32): i32 { let answer = x; return answer + 1; }"),
     ("W0962", "constant_boolean_condition",
-     "pub fn f(): i32 { if (false) { return 1; } return 0; }",
-     "pub fn f(x: bool): i32 { if (x) { return 1; } return 0; }"),
+     "/// Sample.\npub fn f(): i32 { if (false) { return 1; } return 0; }",
+     "/// Sample.\npub fn f(x: bool): i32 { if (x) { return 1; } return 0; }"),
     ("W0963", "identical_branch_bodies",
-     "pub fn f(x: bool): i32 { if (x) { return 3; } else { return 3; } }",
-     "pub fn f(x: bool): i32 { if (x) { return 3; } else { return 4; } }"),
+     "/// Sample.\npub fn f(x: bool): i32 { if (x) { return 3; } else { return 3; } }",
+     "/// Sample.\npub fn f(x: bool): i32 { if (x) { return 3; } else { return 4; } }"),
     ("W0964", "shadowed_local",
-     "pub fn f(x: i32): i32 { if (x > 0) { let x = 4; return x + 1; } return x; }",
-     "pub fn f(x: i32): i32 { if (x > 0) { let y = 4; return y + 1; } return x; }"),
+     "/// Sample.\npub fn f(x: i32): i32 { if (x > 0) { let x = 4; return x + 1; } return x; }",
+     "/// Sample.\npub fn f(x: i32): i32 { if (x > 0) { let y = 4; return y + 1; } return x; }"),
     ("W0965", "redundant_borrow",
-     "pub fn f(x: i32): i32 { return *&x; }",
-     "pub fn f(x: &i32): i32 { return *x; }"),
+     "/// Sample.\npub fn f(x: i32): i32 { return *&x; }",
+     "/// Sample.\npub fn f(x: &i32): i32 { return *x; }"),
     ("W0966", "ambiguous_boolean_parameters",
-     "pub fn f(log: bool, save: bool): bool { return log || save; }",
-     "pub fn f(log: bool, id: i32, save: bool): bool { return log && id > 0 && save; }"),
+     "/// Sample.\npub fn f(log: bool, save: bool): bool { return log || save; }",
+     "/// Sample.\npub fn f(log: bool, id: i32, save: bool): bool { return log && id > 0 && save; }"),
     ("W0967", "allocation_in_loop",
      LIST + "while (n > 0) { var a = ArrayList<u8>::with_capacity(n); return a.len(); } return 0; }",
      LIST + "var a = ArrayList<u8>::with_capacity(n); return a.len(); }"),
@@ -102,22 +102,22 @@ class FirstParty(unittest.TestCase):
         for typ, body, count in cases:
             with self.subTest(body=body):
                 code = ("fn bump(x: &mut u32) { *x = 300; }\n"
-                        f"pub fn sample(initial: {typ}, y: u32): u8 {{ var x = initial; {body} }}")
+                        f"/// Sample.\npub fn sample(initial: {typ}, y: u32): u8 {{ var x = initial; {body} }}")
                 self.assertEqual(len(self.check("W0925", code, PROFILE)), count)
 
     def test_named_guard_limits(self):
         for limit, count in [(255, 0), (256, 1)]:
-            body = (f"const LIMIT: usize = {limit}; "
-                    "pub fn sample(x: usize): u8 { if (x > LIMIT) { return 0; } "
+            body = (f"const LIMIT: usize = {limit};\n"
+                    "/// Sample.\npub fn sample(x: usize): u8 { if (x > LIMIT) { return 0; } "
                     "return x as u8; }")
             with self.subTest(limit=limit):
                 self.assertEqual(len(self.check("W0925", body, PROFILE)), count)
 
     def test_dispatch_chain_preserves_inner_guard(self):
         constants = "".join(f"const K{i}: u32 = {i}; " for i in range(12))
-        branches = "".join(f"if (kind == K{i}) {{ return 0; }} else " for i in range(12))
+        branches = "".join(f"if (tag == K{i}) {{ return 0; }} else " for i in range(12))
         for limit, count in [(3, 0), (256, 1)]:
-            body = (constants + "pub fn sample(kind: u32, n: u32): u8 { " + branches +
+            body = (constants + "\n/// Sample.\npub fn sample(tag: u32, n: u32): u8 { " + branches +
                     f"{{ if (n == 0 || n > {limit}) {{ return 0; }} return n as u8; }} }}")
             with self.subTest(limit=limit):
                 self.assertEqual(len(self.check("W0925", body, PROFILE)), count)
@@ -126,7 +126,7 @@ class FirstParty(unittest.TestCase):
         for bounds, count in [("0..256", 0), ("0..=255", 0), ("0..=256", 1),
                               ("0..257", 1), ("0..n", 1)]:
             with self.subTest(bounds=bounds):
-                body = ("pub fn sample(n: usize): u8 { var result: u8 = 0; "
+                body = ("/// Sample.\npub fn sample(n: usize): u8 { var result: u8 = 0; "
                         f"for (i in {bounds}) {{ result = i as u8; }} return result; }}")
                 self.assertEqual(len(self.check("W0925", body, PROFILE)), count)
 
@@ -140,8 +140,8 @@ class FirstParty(unittest.TestCase):
         for expr, count in cases:
             with self.subTest(expr=expr):
                 code = ("enum Closed: u32 { low = 1, high = 256, }\n"
-                        "pub c enum Flag: u32 { low = 1, high = 256, }\n"
-                        f"pub fn sample(x: u32, v: Flag): u8 {{ return ({expr}) as u8; }}")
+                        "/// Sample flag.\npub c enum Flag: u32 { low = 1, high = 256, }\n"
+                        f"/// Sample.\npub fn sample(x: u32, v: Flag): u8 {{ return ({expr}) as u8; }}")
                 self.assertEqual(len(self.check("W0925", code, PROFILE)), count)
 
     def test_failure_helpers(self):
@@ -152,7 +152,7 @@ class FirstParty(unittest.TestCase):
             with self.subTest(body=body):
                 code = ("enum E { absent, }\n"
                         f"fn report(flag: bool) {{ {body} }}\n"
-                        "pub fn value(r: Result<i32, E>) { "
+                        "/// Sample.\npub fn value(r: Result<i32, E>) { "
                         "match r { ok(_) => {}, err(_) => { report(true); }, } }")
                 self.assertEqual(len(self.check("W0928", code, PROFILE)), count)
 
@@ -172,10 +172,10 @@ class FirstParty(unittest.TestCase):
         for typ, arms, count in cases:
             with self.subTest(arms=arms):
                 code = ("enum E { absent, }\n"
-                        f"pub fn value(r: Result<i32, E>): {typ} {{ return match r {{ {arms} }}; }}")
+                        f"/// Sample.\npub fn value(r: Result<i32, E>): {typ} {{ return match r {{ {arms} }}; }}")
                 self.assertEqual(len(self.check("W0928", code, PROFILE)), count)
         for condition, count in (("false", 0), ("true", 1), ("flag", 1)):
-            code = ("enum E { absent, }\npub fn value(r: Result<i32, E>, flag: bool) { "
+            code = ("enum E { absent, }\n/// Sample.\npub fn value(r: Result<i32, E>, flag: bool) { "
                     "match r { ok(_) => {}, err(_) => { assert(" + condition + "); }, } }")
             self.assertEqual(len(self.check("W0928", code, PROFILE)), count)
 
@@ -199,6 +199,7 @@ class FirstParty(unittest.TestCase):
         body = """import std::io;
 fn twice(n: i32): i32 { return n * 2; }
 fn literal_only(): i32 { return 1; }
+/// Sample.
 pub fn display() { discard io::println($"literal_only() {twice(2)}"); }"""
         for profile in (PROFILE, 'profile = "strict"'):
             rows = self.check("W0927", body, profile)
@@ -207,15 +208,16 @@ pub fn display() { discard io::println($"literal_only() {twice(2)}"); }"""
 
     def test_existing_findings_have_policy_controls(self):
         cases = [
-            ("unused_private_declaration", "W0927", "fn never_called() {}"),
-            ("redundant_conversion", "W0921", "pub fn id(x: i32): i32 { return x as i32; }"),
+            ("unused_private_declaration", "W0927", "fn never_called() {}", PROFILE),
+            ("redundant_conversion", "W0921", "/// Sample.\npub fn id(x: i32): i32 { return x as i32; }", PROFILE),
             ("unexplained_error_discard", "W0928",
-             "enum E { gone, }\npub fn read(v: Result<i32, E>): i32 { match v { ok(x) => { return x; }, err(_) => {}, } return 0; }"),
+             "enum E { gone, }\n/// Sample.\npub fn read(v: Result<i32, E>): i32 { match v { ok(x) => { return x; }, err(_) => {}, } return 0; }",
+             PROFILE + '[rules]\nunexplained_empty_error_arm = "off"\n'),
         ]
-        for name, code, body in cases:
+        for name, code, body, base in cases:
             with self.subTest(rule=name):
-                self.assertEqual(len(self.check(code, body, PROFILE)), 1)
-                config = PROFILE + f'[rules]\n{name} = '
+                self.assertEqual(len(self.check(code, body, base)), 1)
+                config = base + ("" if "[rules]" in base else "[rules]\n") + f"{name} = "
                 self.assertFalse(self.check(code, body, config + '"off"'))
                 rows = self.check(code, body, config + '"forbid"', 1)
                 self.assertEqual([d["severity"] for d in rows], ["error"])
@@ -242,13 +244,13 @@ pub fn display() { discard io::println($"literal_only() {twice(2)}"); }"""
 
     def test_scope_and_exceptions(self):
         code = "W0962"
-        text = "pub fn f(): i32 {\n    // agni:allow(constant_boolean_condition) - test fixture\n    if (false) { return 1; }\n    return 0;\n}"
+        text = "/// Sample.\npub fn f(): i32 {\n    // agni:allow(constant_boolean_condition) - test fixture\n    if (false) { return 1; }\n    return 0;\n}"
         self.assertFalse(self.check(code, text, PROFILE))
         locked = PROFILE + '[rules]\nconstant_boolean_condition = "forbid"'
         self.assertTrue(self.check(code, text, locked, 1))
         self.assertTrue(self.check("W0942", text, locked, 1))
         self.assertFalse(self.check(code, CASES[2][2], PROFILE + 'generated = ["src/main.agni"]'))
-        self.assertFalse(self.check("W0960", "fn set(x: &mut i32) { *x = 1; }\npub fn f(): i32 { var x = 0; set(&mut x); return x; }", PROFILE))
+        self.assertFalse(self.check("W0960", "fn set(x: &mut i32) { *x = 1; }\n/// Sample.\npub fn f(): i32 { var x = 0; set(&mut x); return x; }", PROFILE))
 
     def test_style_examples(self):
         guide = Path(__file__).resolve().parents[1] / "docs/first-party-style.md"

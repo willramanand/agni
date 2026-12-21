@@ -1603,7 +1603,10 @@ class LspTests(unittest.TestCase):
         diagnostics = errors(client.diagnostics(caller))
         self.assertTrue(any(d['code'] == 'E0801' and 'M128' in d['message'] for d in diagnostics),
                         diagnostics)
-        self.change(client, path, 3, 'module std::arch::x86_64; pub fn _mm_set1_ps(x: f32): f32 { return x; }')
+        self.change(client, path, 3,
+                    'module std::arch::x86_64;\n/// Sample intrinsic.\n'
+                    '// agni:allow(public_internal_symbol) - intrinsic name matches vendor ABI\n'
+                    'pub fn _mm_set1_ps(x: f32): f32 { return x; }\n')
         self.assertEqual(errors(client.diagnostics(path, 3)), [])
         self.assertEqual(errors(client.diagnostics(caller)), [])
         self.change(client, path, 4, source)
@@ -1625,7 +1628,7 @@ class LspTests(unittest.TestCase):
         self.assertIn('E0102', [d['code'] for d in errors(client.diagnostics(caller, 1))])
         # A real function with a different result takes priority for both the
         # result hint and call checking. Removing it restores the tuple operation.
-        self.change(client, path, 2, source + '\npub fn sin_cos(x: i32): i32 { return x; }\n')
+        self.change(client, path, 2, source + '\n/// Sample.\npub fn sin_cos(x: i32): i32 { return x; }\n')
         self.assertEqual(errors(client.diagnostics(path, 2)), [])
         self.assertEqual(errors(client.diagnostics(caller)), [])
         self.change(client, path, 3, source)
@@ -1653,7 +1656,7 @@ class LspTests(unittest.TestCase):
         stdlib = Path(__file__).resolve().parents[1] / 'stdlib'
         client = self.client(folders=[stdlib])
         cell = stdlib / 'std' / 'cell.agni'
-        client.open(cell, 'module std::cell; pub struct Cell<T: Copy> { pub start: T; pub end: T; }')
+        client.open(cell, 'module std::cell;\n/// Sample cell.\npub struct Cell<T: Copy> { pub start: T; pub end: T; }\n')
         self.assertEqual(errors(client.diagnostics(cell, 1)), [])
         ops = stdlib / 'std' / 'ops.agni'
         client.open(ops, 'module std::ops; pub import std::cell::Cell as Range; '
@@ -1820,7 +1823,7 @@ class LspTests(unittest.TestCase):
               'fn zap_find(want: bool): ZapNode? {\n    if (want) {\n'
               '        return ZapNode { items: ArrayList<u8>::new(), flag: false };\n    }\n'
               '    return null;\n}\n'
-              '@meta::annotation("field", "variant")\npub ref struct ZapAnn: Copy {\n'
+              '/// Sample annotation.\n@meta::annotation("field", "variant")\npub ref struct ZapAnn: Copy {\n'
               '    pub name: StringView;\n}\n'
               'reflect struct ZapRec {\n    @std::reflect::ZapAnn { name: "x" }\n    pub x: i32;\n}\n'
               'enum ZapEnum {\n    @std::reflect::ZapAnn { name: "r" } red,\n    green,\n}\n'
