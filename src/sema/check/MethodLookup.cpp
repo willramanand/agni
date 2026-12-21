@@ -20,6 +20,239 @@
 namespace Agni
 {
 
+namespace
+{
+constexpr size_t k_MaxParentExpansionDepth = 32;
+
+struct ExpandedAssocBound
+{
+    Unit* m_Owner = nullptr;
+    const Interface* m_Interface = nullptr;
+    std::vector<Type> m_Args;
+    std::string m_Key;
+    size_t m_Depth = 0;
+};
+
+auto FindInterfaceUnitForLookup(Program& program, const Interface* interface) -> Unit*
+{
+    if (!interface)
+    {
+        return nullptr;
+    }
+    for (const auto& u : program.m_Units)
+    {
+        if (u->m_Module.m_Name == interface->m_ModuleName)
+        {
+            return u.get();
+        }
+    }
+    return nullptr;
+}
+
+auto TypeMentionsSelf(const Program& program, const Type& t) -> bool
+{
+    if ((t.m_Form == Type::Form::Named || t.m_Form == Type::Form::Parameter) && t.m_Name == "Self" && !t.m_Args)
+    {
+        return true;
+    }
+    if (t.m_Form == Type::Form::Named)
+    {
+        if (t.m_Args)
+        {
+            return std::ranges::any_of(*t.m_Args,
+                                       [&](const TypeArgument& a)
+                                       {
+                                           return TypeMentionsSelf(program, a.m_Type);
+                                       });
+        }
+        if (const auto k_S = program.m_Structures->find(t.m_Name);
+            k_S != program.m_Structures->end() && k_S->second->m_InstanceOf)
+        {
+            return std::ranges::any_of(k_S->second->m_InstanceArgs,
+                                       [&](const Type& a)
+                                       {
+                                           return TypeMentionsSelf(program, a);
+                                       });
+        }
+        if (const auto k_E = program.m_Enumerations->find(t.m_Name);
+            k_E != program.m_Enumerations->end() && k_E->second->m_InstanceOf)
+        {
+            return std::ranges::any_of(k_E->second->m_InstanceArgs,
+                                       [&](const Type& a)
+                                       {
+                                           return TypeMentionsSelf(program, a);
+                                       });
+        }
+        return false;
+    }
+    return (t.m_Element && TypeMentionsSelf(program, *t.m_Element)) ||
+           (t.m_Error && TypeMentionsSelf(program, *t.m_Error)) ||
+           (t.m_Params && std::ranges::any_of(*t.m_Params,
+                                              [&](const Type& tp)
+                                              {
+                                                  return TypeMentionsSelf(program, tp);
+                                              }));
+}
+
+auto SubstituteSelfInType(Program& program, const Type& t, const Type& selfType) -> Type
+{
+    if (!TypeMentionsSelf(program, t))
+    {
+        return t;
+    }
+    if ((t.m_Form == Type::Form::Named || t.m_Form == Type::Form::Parameter) && t.m_Name == "Self" && !t.m_Args)
+    {
+        return selfType;
+    }
+    if (t.m_Form == Type::Form::Named)
+    {
+        if (t.m_Args && !t.m_Args->empty())
+        {
+            std::vector<TypeArgument> newArgs;
+            newArgs.reserve(t.m_Args->size());
+            for (const auto& a : *t.m_Args)
+            {
+                newArgs.push_back(
+                    TypeArgument{SubstituteSelfInType(program, a.m_Type, selfType), a.m_Value, a.m_Span, a.m_Resolved});
+            }
+            Type copy = t;
+            copy.m_Args = std::make_shared<TypeArguments>(std::move(newArgs));
+            return copy;
+        }
+        return SubstituteInstanceType(program, t,
+                                      [&](const Type& arg)
+                                      {
+                                          return SubstituteSelfInType(program, arg, selfType);
+                                      });
+    }
+    if (t.m_Form == Type::Form::Tuple && t.m_Params)
+    {
+        std::vector<Type> elems;
+        elems.reserve(t.m_Params->size());
+        bool changed = false;
+        for (const auto& elem : *t.m_Params)
+        {
+            Type mapped = SubstituteSelfInType(program, elem, selfType);
+            if (mapped != elem)
+            {
+                changed = true;
+            }
+            elems.push_back(std::move(mapped));
+        }
+        return changed ? Type::Tuple(std::move(elems)) : t;
+    }
+    if (t.SignatureLeaf())
+    {
+        return t.MapSignature(
+            [&](const Type& tp)
+            {
+                return SubstituteSelfInType(program, tp, selfType);
+            });
+    }
+    if (!t.m_Element)
+    {
+        return t;
+    }
+    Type element = SubstituteSelfInType(program, *t.m_Element, selfType);
+    if (t.m_Form == Type::Form::Result && t.m_Error)
+    {
+        return Type::Result(std::move(element), SubstituteSelfInType(program, *t.m_Error, selfType));
+    }
+    if (t.m_Form == Type::Form::Array)
+    {
+        return RebuildArrayType(std::move(element), t);
+    }
+    return Type::Compose(t.m_Form, std::move(element));
+}
+
+auto SubstituteAssocArg(Program& program, const Interface& child, const std::vector<Type>& childArgs, const Type& t,
+                        const Type& selfType) -> Type
+{
+    Type withSelf = SubstituteSelfInType(program, t, selfType);
+    if (child.m_Generics.empty())
+    {
+        return withSelf;
+    }
+    std::vector<Type> fullArgs = childArgs;
+    for (size_t i = fullArgs.size(); i < child.m_Generics.size(); ++i)
+    {
+        const auto& def = child.m_Generics[i].m_DefaultType;
+        if (!def)
+        {
+            break;
+        }
+        fullArgs.push_back(SubstituteSelfInType(program, *def, selfType));
+    }
+    if (fullArgs.empty())
+    {
+        return withSelf;
+    }
+    return SubstituteTypeParams(program, child.m_Generics, fullArgs, withSelf);
+}
+
+auto ExpandParamBounds(Program& program, const GenericParam& param) -> std::vector<ExpandedAssocBound>
+{
+    std::vector<ExpandedAssocBound> expanded;
+    static const std::vector<Type> k_EmptyArgs;
+    for (size_t j = 0; j < param.m_Interfaces.size(); ++j)
+    {
+        const auto& [k_UnitOf, k_Interface] = param.m_Interfaces[j];
+        if (!k_Interface || k_Interface->m_Poisoned)
+        {
+            continue;
+        }
+        const auto& k_Args = j < param.m_InterfaceArgs.size() ? param.m_InterfaceArgs[j] : k_EmptyArgs;
+        const std::string k_Key = BoundArgumentsText(*k_Interface, k_Args, param.m_Type);
+        const bool k_Seen = std::ranges::any_of(expanded,
+                                                [&](const ExpandedAssocBound& e)
+                                                {
+                                                    return e.m_Interface == k_Interface && e.m_Key == k_Key;
+                                                });
+        if (!k_Seen)
+        {
+            expanded.push_back({k_UnitOf ? k_UnitOf : FindInterfaceUnitForLookup(program, k_Interface), k_Interface,
+                                k_Args, k_Key, 0});
+        }
+    }
+    for (size_t cursor = 0; cursor < expanded.size(); ++cursor)
+    {
+        const Interface* current = expanded[cursor].m_Interface;
+        const size_t k_Depth = expanded[cursor].m_Depth;
+        if (!current || current->m_Poisoned || k_Depth >= k_MaxParentExpansionDepth)
+        {
+            continue;
+        }
+        const std::vector<Type> currentArgs = expanded[cursor].m_Args;
+        for (const auto& parent : current->m_Parents)
+        {
+            if (!parent.m_Resolved || parent.m_Resolved->m_Poisoned)
+            {
+                continue;
+            }
+            std::vector<Type> parentArgs;
+            parentArgs.reserve(parent.m_Args.size());
+            for (const auto& arg : parent.m_Args)
+            {
+                parentArgs.push_back(SubstituteAssocArg(program, *current, currentArgs, arg, param.m_Type));
+            }
+            const std::string k_ParentKey = BoundArgumentsText(*parent.m_Resolved, parentArgs, param.m_Type);
+            const bool k_Seen = std::ranges::any_of(expanded,
+                                                    [&](const ExpandedAssocBound& e)
+                                                    {
+                                                        return e.m_Interface == parent.m_Resolved &&
+                                                               e.m_Key == k_ParentKey;
+                                                    });
+            if (!k_Seen)
+            {
+                expanded.push_back({FindInterfaceUnitForLookup(program, parent.m_Resolved), parent.m_Resolved,
+                                    std::move(parentArgs), k_ParentKey, k_Depth + 1});
+            }
+        }
+    }
+    return expanded;
+}
+} // namespace
+
 // These shortcuts take one unqualified type and a member. The parser keeps
 // both separators as dots in text, but `::` always requires module lookup.
 auto Checker::SimpleTypeMemberCall(const Expr& e) -> bool
@@ -1388,19 +1621,31 @@ auto Checker::StaticBoundParam(const std::string& name) const -> const GenericPa
 auto Checker::AssociatedConstant(Expr& e, bool index) -> bool
 {
     const auto k_Dot = e.m_Text.find('.');
-    if (k_Dot == std::string::npos || e.m_Text.find('.', k_Dot + 1) != std::string::npos ||
-        e.m_Text.find("::") != std::string::npos || m_Scopes.HasLocalRoot(e.m_Text))
+    if (k_Dot == std::string::npos || e.m_Text.find("::") != std::string::npos || m_Scopes.HasLocalRoot(e.m_Text))
     {
         return false;
     }
-    const auto k_Name = e.m_Text.substr(k_Dot + 1);
     if (const auto* param = StaticBoundParam(e.m_Text))
     {
+        const auto k_Rest = e.m_Text.substr(param->m_Name.size() + 1);
+        const auto k_QualDot = k_Rest.find('.');
+        if (k_QualDot != std::string::npos && k_Rest.find('.', k_QualDot + 1) != std::string::npos)
+        {
+            return false;
+        }
+        const std::string k_Qualifier = k_QualDot == std::string::npos ? std::string() : k_Rest.substr(0, k_QualDot);
+        const std::string k_Name = k_QualDot == std::string::npos ? k_Rest : k_Rest.substr(k_QualDot + 1);
         const Interface* owner = nullptr;
         const AssociatedConst* declared = nullptr;
         Unit* declaredUnit = nullptr;
-        for (const auto& [k_UnitOf, k_Interface] : param->m_Interfaces)
+        const auto k_Expanded = ExpandParamBounds(m_Program, *param);
+        for (const auto& entry : k_Expanded)
         {
+            const Interface* k_Interface = entry.m_Interface;
+            if (!k_Qualifier.empty() && k_Interface->m_Name != k_Qualifier)
+            {
+                continue;
+            }
             for (const auto& c : k_Interface->m_Constants)
             {
                 if (c.m_Name != k_Name)
@@ -1409,20 +1654,26 @@ auto Checker::AssociatedConstant(Expr& e, bool index) -> bool
                 }
                 if (declared)
                 {
-                    FailNonthrowing(
-                        m_S, "E0416",
-                        "bounds of '" + param->m_Name + "' declare constant '" + k_Name + "' more than once", e.m_Span);
+                    FailNonthrowing(m_S, "E0416",
+                                    "bounds of '" + param->m_Name + "' declare constant '" + k_Name +
+                                        "' more than once (in '" + owner->m_Name + "' and '" + k_Interface->m_Name +
+                                        "')",
+                                    e.m_Span);
                     return true;
                 }
                 declared = &c;
                 owner = k_Interface;
-                declaredUnit = k_UnitOf;
+                declaredUnit = entry.m_Owner;
             }
         }
-        if (!declared && std::ranges::any_of(param->m_Interfaces,
-                                             [&](const auto& bound)
+        if (!declared && std::ranges::any_of(k_Expanded,
+                                             [&](const ExpandedAssocBound& entry)
                                              {
-                                                 return std::ranges::any_of(bound.second->m_Requirements,
+                                                 if (!k_Qualifier.empty() && entry.m_Interface->m_Name != k_Qualifier)
+                                                 {
+                                                     return false;
+                                                 }
+                                                 return std::ranges::any_of(entry.m_Interface->m_Requirements,
                                                                             [&](const Function& r)
                                                                             {
                                                                                 return r.m_Name == k_Name;
@@ -1438,6 +1689,10 @@ auto Checker::AssociatedConstant(Expr& e, bool index) -> bool
                                 "': no interface in its bounds declares `const " + k_Name + ": ..;`",
                             e.m_Span);
             return true;
+        }
+        if (!declaredUnit)
+        {
+            declaredUnit = &InterfaceUnit(*owner);
         }
         Type resolvedType;
         if (!declared->m_Resolved)
@@ -1488,6 +1743,10 @@ auto Checker::AssociatedConstant(Expr& e, bool index) -> bool
         {
             m_Links.IndexName(e);
         }
+        if (index && !k_Qualifier.empty())
+        {
+            e.m_Text = param->m_Name + '.' + k_Name;
+        }
         e.m_Type = resolvedType;
         e.m_BoundInterface = owner;
         e.m_Symbol = -1;
@@ -1495,6 +1754,10 @@ auto Checker::AssociatedConstant(Expr& e, bool index) -> bool
         e.m_IsPlace = true;
         e.m_MutablePlace = false;
         return true;
+    }
+    if (e.m_Text.find('.', k_Dot + 1) != std::string::npos)
+    {
+        return false;
     }
     const Constant* found = LookupConstantOrAbort(m_Module, e.m_Text);
     if (Aborted() || !found)

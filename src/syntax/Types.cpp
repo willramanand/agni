@@ -341,6 +341,11 @@ auto Parser::ParseGenericParams() -> std::vector<GenericParam>
                 {
                     return {};
                 }
+                if (m_LanguageMode == LanguageMode::Beta2026 && At("("))
+                {
+                    Fail("E0003", "field delegation is not permitted in a generic parameter bound", Peek().m_Span);
+                    return {};
+                }
             } while (Eat("+"));
         }
         // R4c c7: `Rhs = Self` default (spec grammar generic_param); interfaces
@@ -1437,7 +1442,7 @@ auto Parser::ParseAssociatedType(bool defined) -> AssociatedType
 
 void Parser::ParseConformanceList(Module& m, const Type& target, Span targetSpan, bool statement,
                                   const std::vector<TargetPredicate>& conditions, std::optional<size_t> owner,
-                                  bool ownerEnumeration)
+                                  bool ownerEnumeration, bool allowDelegation)
 {
     do
     {
@@ -1475,6 +1480,70 @@ void Parser::ParseConformanceList(Module& m, const Type& target, Span targetSpan
         }
         c.m_InterfaceSpan.m_End = m_Tokens[m_Position - 1].m_Span.m_End;
         c.m_Span.m_End = c.m_InterfaceSpan.m_End;
+        if (m_LanguageMode == LanguageMode::Beta2026)
+        {
+            if (At("("))
+            {
+                if (!allowDelegation)
+                {
+                    Fail("E0003", "field delegation is only permitted in a struct direct conformance list",
+                         Peek().m_Span);
+                    return;
+                }
+                if (c.m_Negated)
+                {
+                    Fail("E0003", "cannot delegate a negated contract", Peek().m_Span);
+                    return;
+                }
+                const auto k_OpenParen = Take();
+                if (At(")"))
+                {
+                    Fail("E0003", "expected a field name inside delegation parentheses",
+                         {k_OpenParen.m_Span.m_Start, Peek().m_Span.m_End});
+                    return;
+                }
+                const auto& tok = Peek();
+                if (tok.m_Text == "self")
+                {
+                    Fail("E0003", "delegation target must be a direct field name, not 'self'", tok.m_Span);
+                    return;
+                }
+                if (tok.m_Kind != Token::Kind::Word || ReservedWord(tok.m_Text))
+                {
+                    Fail("E0003", "expected a direct field name inside delegation parentheses", tok.m_Span);
+                    return;
+                }
+                const auto k_Field = Take();
+                c.m_DelegateField = k_Field.m_Text;
+                c.m_DelegateSpan = k_Field.m_Span;
+                if (At(","))
+                {
+                    Fail("E0003", "delegation accepts exactly one direct field name", Peek().m_Span);
+                    return;
+                }
+                if (At(".") || At("::"))
+                {
+                    Fail("E0003", "delegation target must be a direct field name, not a path", Peek().m_Span);
+                    return;
+                }
+                if (At("(") || At("["))
+                {
+                    Fail("E0003", "delegation target must be a direct field name, not an expression", Peek().m_Span);
+                    return;
+                }
+                const auto k_CloseParen = Need(")");
+                if (m_Stopped)
+                {
+                    return;
+                }
+                c.m_Span.m_End = k_CloseParen.m_Span.m_End;
+            }
+            else if (allowDelegation && At("via"))
+            {
+                Fail("E0003", "'via' delegation is not supported; write 'Interface(field)'", Peek().m_Span);
+                return;
+            }
+        }
         m.m_Conformances.push_back(std::move(c));
     } while (Eat(","));
 }

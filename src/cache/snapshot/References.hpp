@@ -84,6 +84,18 @@ struct StdSnapshotUnitFixups
         size_t m_EnumIdx = 0;
         SnapUnitRef m_Unit;
     };
+    struct IfaceParentFixup
+    {
+        size_t m_IfaceIdx = 0;
+        size_t m_ParentIdx = 0;
+        SnapIfaceRef m_Resolved;
+    };
+    struct IfaceSlotFixup
+    {
+        size_t m_IfaceIdx = 0;
+        size_t m_SlotIdx = 0;
+        SnapIfaceRef m_Interface;
+    };
     struct GenericParamIfaceFixup
     {
         GenericParam* m_Param = nullptr;
@@ -121,6 +133,8 @@ struct StdSnapshotUnitFixups
     std::vector<StructClosureFixup> m_StructClosures;
     std::vector<EnumDestructorFixup> m_EnumDestructors;
     std::vector<EnumGenericUnitFixup> m_EnumGenericUnits;
+    std::vector<IfaceParentFixup> m_IfaceParentFixups;
+    std::vector<IfaceSlotFixup> m_IfaceSlotFixups;
     std::vector<std::string> m_ImplicitImportModules;
     // Per-AST-node pointer fixups recorded during parallel decode. Moving
     // `Module` into `Unit` transfers heap-allocated

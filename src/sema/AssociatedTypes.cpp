@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -19,6 +20,7 @@
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
 #include "sema/body/WorkerContext.hpp"
+#include "sema/conformance/InterfaceGraph.hpp"
 #include "sema/generics/BoundDiagnostics.hpp"
 #include "sema/generics/InterfaceBounds.hpp"
 #include "sema/generics/MarkerBounds.hpp"
@@ -104,81 +106,99 @@ auto ProjectAssociated(Program& program, const GenericParam& parameter, const Ty
                             const auto& [k_Owner, k_Interface] = base.m_Interfaces[j];
                             const std::vector<Type>* written =
                                 j < base.m_InterfaceArgs.size() ? &base.m_InterfaceArgs[j] : nullptr;
-                            for (const auto& r : k_Interface->m_Requirements)
+                            std::vector<ReachableInterface> candidates;
+                            candidates.push_back(
+                                {k_Interface, written ? *written : std::vector<Type>{}, {}, false});
+                            auto parents = CollectTransitiveParents(
+                                *k_Interface, written ? *written : std::vector<Type>{}, program, &base.m_Type);
+                            candidates.insert(candidates.end(), parents.begin(), parents.end());
+                            for (const auto& cand : candidates)
                             {
-                                if (r.m_Name != k_Method || !r.m_AsyncFunction)
+                                const Interface* candIface = cand.m_Interface;
+                                if (!candIface || foundOp)
                                 {
                                     continue;
                                 }
-                                const auto k_MapAssoc = [&](const auto& self, const Type& t) -> Type
+                                Unit* candOwner = candIface == k_Interface ? k_Owner : FindInterfaceUnit(program, *candIface);
+                                const std::vector<Type>& candArgs = cand.m_Args;
+                                for (const auto& r : candIface->m_Requirements)
                                 {
-                                    if (t.m_Form == Type::Form::Named)
+                                    if (r.m_Name != k_Method || !r.m_AsyncFunction)
                                     {
-                                        if (t.m_Name == "Self")
+                                        continue;
+                                    }
+                                    const auto k_MapAssoc = [&](const auto& self, const Type& t) -> Type
+                                    {
+                                        if (t.m_Form == Type::Form::Named)
                                         {
-                                            return base.m_Type;
-                                        }
-                                        if (t.m_Name.StartsWith("Self."))
-                                        {
-                                            const auto k_Sub = t.m_Name.Str().substr(5);
-                                            const auto k_Q =
-                                                std::ranges::find_if(base.m_Projections,
-                                                                     [&](const GenericParam& qp)
-                                                                     {
-                                                                         return qp.m_Name == base.m_Name + "." + k_Sub;
-                                                                     });
-                                            if (k_Q != base.m_Projections.end())
+                                            if (t.m_Name == "Self")
                                             {
-                                                return k_Q->m_Type;
+                                                return base.m_Type;
                                             }
-                                            const bool k_IsRef =
-                                                std::ranges::any_of(k_Interface->m_Types,
-                                                                    [&](const auto& a)
-                                                                    {
-                                                                        return a.m_Name == k_Sub && a.m_Ref;
-                                                                    });
-                                            const bool k_IsCp =
-                                                std::ranges::any_of(k_Interface->m_Types,
-                                                                    [&](const auto& a)
-                                                                    {
-                                                                        return a.m_Name == k_Sub && AssociatedCopies(a);
-                                                                    });
-                                            return ProjectionType(base.m_Type, k_Sub, k_IsRef, k_IsCp);
-                                        }
-                                        for (size_t gi = 0; gi < k_Interface->m_Generics.size(); ++gi)
-                                        {
-                                            if (t.m_Name == k_Interface->m_Generics[gi].m_Name)
+                                            if (t.m_Name.StartsWith("Self."))
                                             {
-                                                if (written && gi < written->size())
+                                                const auto k_Sub = t.m_Name.Str().substr(5);
+                                                const auto k_Q =
+                                                    std::ranges::find_if(base.m_Projections,
+                                                                         [&](const GenericParam& qp)
+                                                                         {
+                                                                             return qp.m_Name ==
+                                                                                    base.m_Name + "." + k_Sub;
+                                                                         });
+                                                if (k_Q != base.m_Projections.end())
                                                 {
-                                                    return (*written)[gi];
+                                                    return k_Q->m_Type;
                                                 }
-                                                if (k_Interface->m_Generics[gi].m_DefaultType)
+                                                const bool k_IsRef =
+                                                    std::ranges::any_of(candIface->m_Types,
+                                                                        [&](const auto& a)
+                                                                        {
+                                                                            return a.m_Name == k_Sub && a.m_Ref;
+                                                                        });
+                                                const bool k_IsCp =
+                                                    std::ranges::any_of(candIface->m_Types,
+                                                                        [&](const auto& a)
+                                                                        {
+                                                                            return a.m_Name == k_Sub &&
+                                                                                   AssociatedCopies(a);
+                                                                        });
+                                                return ProjectionType(base.m_Type, k_Sub, k_IsRef, k_IsCp);
+                                            }
+                                            for (size_t gi = 0; gi < candIface->m_Generics.size(); ++gi)
+                                            {
+                                                if (t.m_Name == candIface->m_Generics[gi].m_Name)
                                                 {
-                                                    return self(self, *k_Interface->m_Generics[gi].m_DefaultType);
+                                                    if (gi < candArgs.size())
+                                                    {
+                                                        return candArgs[gi];
+                                                    }
+                                                    if (candIface->m_Generics[gi].m_DefaultType)
+                                                    {
+                                                        return self(self, *candIface->m_Generics[gi].m_DefaultType);
+                                                    }
                                                 }
                                             }
+                                            return candOwner ? ResolveType(program, *candOwner, t, base.m_Span) : t;
                                         }
-                                        return k_Owner ? ResolveType(program, *k_Owner, t, base.m_Span) : t;
-                                    }
-                                    if (!t.m_Element || t.SignatureLeaf())
-                                    {
-                                        return t;
-                                    }
-                                    auto elem = self(self, *t.m_Element);
-                                    if (t.m_Form == Type::Form::Result)
-                                    {
-                                        return Type::Result(std::move(elem), self(self, *t.m_Error));
-                                    }
-                                    if (t.m_Form == Type::Form::Array)
-                                    {
-                                        return Type::Array(std::move(elem), t.m_Length, t.m_LengthText);
-                                    }
-                                    return Type::Compose(t.m_Form, std::move(elem));
-                                };
-                                resolved = k_MapAssoc(k_MapAssoc, r.m_Result);
-                                foundOp = true;
-                                break;
+                                        if (!t.m_Element || t.SignatureLeaf())
+                                        {
+                                            return t;
+                                        }
+                                        auto elem = self(self, *t.m_Element);
+                                        if (t.m_Form == Type::Form::Result)
+                                        {
+                                            return Type::Result(std::move(elem), self(self, *t.m_Error));
+                                        }
+                                        if (t.m_Form == Type::Form::Array)
+                                        {
+                                            return Type::Array(std::move(elem), t.m_Length, t.m_LengthText);
+                                        }
+                                        return Type::Compose(t.m_Form, std::move(elem));
+                                    };
+                                    resolved = k_MapAssoc(k_MapAssoc, r.m_Result);
+                                    foundOp = true;
+                                    break;
+                                }
                             }
                         }
                     });
@@ -231,17 +251,14 @@ auto ProjectAssociated(Program& program, const GenericParam& parameter, const Ty
         instanceArgs = &k_E->second->m_InstanceArgs;
         templateKey = k_E->second->m_InstanceOf->m_Type.m_Name.Str();
     }
-    for (size_t j = 0; j < parameter.m_Interfaces.size(); ++j)
+    const auto k_ResolveFrom = [&](const Interface* interface, const std::vector<Type>& written) -> std::optional<Type>
     {
-        const auto* interface = parameter.m_Interfaces[j].second;
         auto found = program.m_AssociatedTypes.end();
         // c7 slice 5 (D737): the conformance with the bound's args first (`T:
         // ops::Mul<f32>` with V's `Mul<f32>` and `Mul<V>` projects
         // `Mul<f32>.Output`).
         if (!interface->m_Generics.empty() && templateKey.empty())
         {
-            static const std::vector<Type> k_None;
-            const auto& written = j < parameter.m_InterfaceArgs.size() ? parameter.m_InterfaceArgs[j] : k_None;
             found = program.m_AssociatedTypes.find(
                 {interface, argument.m_Name.Str() + '|' + BoundArgumentsText(*interface, written, argument)});
         }
@@ -255,67 +272,108 @@ auto ProjectAssociated(Program& program, const GenericParam& parameter, const Ty
         }
         if (found == program.m_AssociatedTypes.end())
         {
-            continue;
+            return std::nullopt;
         }
-        if (const auto k_Type = found->second.find(k_Parts->second); k_Type != found->second.end())
+        const auto k_Type = found->second.find(k_Parts->second);
+        if (k_Type == found->second.end())
         {
-            if (!templateParams || !TypeMentionsParameter(k_Type->second))
-            {
-                return k_Type->second;
-            }
-            // is1-a7: a template parameter anywhere in the definition (`T`,
-            // `Pair<T>`, `T*`, `Pair<T>[2]`) maps to the instance's argument. A
-            // projection on a template parameter (`type Holder.Item = T.Item`) cannot
-            // be written (parser: E0003 "module-qualified types use '::'"), so none
-            // reaches here (is1-a7 review).
-            std::function<Type(const Type&)> map = [&](const Type& t) -> Type
-            {
-                if (t.m_Form == Type::Form::Parameter)
-                {
-                    // RF2.d.6 (F-045): `type W.T = B.T;` projects the instance's
-                    // argument.
-                    const auto k_Inner = ProjectionParts(t);
-                    for (size_t i = 0; i < templateParams->size() && i < instanceArgs->size(); ++i)
-                    {
-                        if (k_Inner && (*templateParams)[i].m_Name == k_Inner->first)
-                        {
-                            return ProjectAssociated(program, (*templateParams)[i], (*instanceArgs)[i], t);
-                        }
-                        if ((*templateParams)[i].m_Name == t.m_Name.Str())
-                        {
-                            return (*instanceArgs)[i];
-                        }
-                    }
-                    return t;
-                }
-                if (!TypeMentionsParameter(t))
-                {
-                    return t;
-                }
-                if (t.m_Form == Type::Form::Named)
-                {
-                    // Instances are made on one thread (checker / partition), as in
-                    // instances.cpp substitute.
-                    return SubstituteInstanceType(program, t, map);
-                }
-                if (t.SignatureLeaf())
-                { // H9.3d: a fn-type alias target keeps its
-                  // params
-                    return t.MapSignature(map);
-                }
-                auto element = map(*t.m_Element);
-                if (t.m_Form == Type::Form::Result)
-                {
-                    return Type::Result(std::move(element), map(*t.m_Error));
-                }
-                if (t.m_Form == Type::Form::Array)
-                {
-                    return RebuildArrayType(std::move(element), t);
-                }
-                return Type::Compose(t.m_Form, std::move(element));
-            };
-            return map(k_Type->second);
+            return std::nullopt;
         }
+        if (!templateParams || !TypeMentionsParameter(k_Type->second))
+        {
+            return k_Type->second;
+        }
+        // is1-a7: a template parameter anywhere in the definition (`T`,
+        // `Pair<T>`, `T*`, `Pair<T>[2]`) maps to the instance's argument.
+        std::function<Type(const Type&)> map = [&](const Type& t) -> Type
+        {
+            if (t.m_Form == Type::Form::Parameter)
+            {
+                // RF2.d.6 (F-045): `type W.T = B.T;` projects the instance's
+                // argument.
+                const auto k_Inner = ProjectionParts(t);
+                for (size_t i = 0; i < templateParams->size() && i < instanceArgs->size(); ++i)
+                {
+                    if (k_Inner && (*templateParams)[i].m_Name == k_Inner->first)
+                    {
+                        return ProjectAssociated(program, (*templateParams)[i], (*instanceArgs)[i], t);
+                    }
+                    if ((*templateParams)[i].m_Name == t.m_Name.Str())
+                    {
+                        return (*instanceArgs)[i];
+                    }
+                }
+                return t;
+            }
+            if (!TypeMentionsParameter(t))
+            {
+                return t;
+            }
+            if (t.m_Form == Type::Form::Named)
+            {
+                // Instances are made on one thread (checker / partition), as in
+                // instances.cpp substitute.
+                return SubstituteInstanceType(program, t, map);
+            }
+            if (t.SignatureLeaf())
+            { // H9.3d: a fn-type alias target keeps its
+              // params
+                return t.MapSignature(map);
+            }
+            auto element = map(*t.m_Element);
+            if (t.m_Form == Type::Form::Result)
+            {
+                return Type::Result(std::move(element), map(*t.m_Error));
+            }
+            if (t.m_Form == Type::Form::Array)
+            {
+                return RebuildArrayType(std::move(element), t);
+            }
+            return Type::Compose(t.m_Form, std::move(element));
+        };
+        return map(k_Type->second);
+    };
+    static const std::vector<Type> k_None;
+    // Direct bounds first.
+    for (size_t j = 0; j < parameter.m_Interfaces.size(); ++j)
+    {
+        const auto* interface = parameter.m_Interfaces[j].second;
+        const auto& written = j < parameter.m_InterfaceArgs.size() ? parameter.m_InterfaceArgs[j] : k_None;
+        if (auto direct = k_ResolveFrom(interface, written))
+        {
+            return *direct;
+        }
+    }
+    // Transitive parent bounds (deduplicated by declaring interface + canonical args; refuse ambiguity).
+    std::vector<std::tuple<const Interface*, std::string, Type>> parentMatches;
+    for (size_t j = 0; j < parameter.m_Interfaces.size(); ++j)
+    {
+        const auto* interface = parameter.m_Interfaces[j].second;
+        const auto& written = j < parameter.m_InterfaceArgs.size() ? parameter.m_InterfaceArgs[j] : k_None;
+        for (const auto& reach : CollectTransitiveParents(*interface, written, program, &argument))
+        {
+            if (!reach.m_Interface)
+            {
+                continue;
+            }
+            if (auto resolved = k_ResolveFrom(reach.m_Interface, reach.m_Args))
+            {
+                const std::string k_ArgsText = CanonicalInterfaceArgs(reach.m_Args);
+                if (std::ranges::none_of(parentMatches,
+                                         [&](const auto& m)
+                                         {
+                                             return std::get<0>(m) == reach.m_Interface &&
+                                                    std::get<1>(m) == k_ArgsText;
+                                         }))
+                {
+                    parentMatches.emplace_back(reach.m_Interface, k_ArgsText, std::move(*resolved));
+                }
+            }
+        }
+    }
+    if (parentMatches.size() == 1)
+    {
+        return std::get<2>(parentMatches[0]);
     }
     return projection;
 }
@@ -450,12 +508,8 @@ auto AssociatedBoundMiss(Program& program, const GenericParam& parameter, const 
     {
         return {};
     }
-    for (const auto& [k_Unused, k_Owner] : parameter.m_Interfaces)
+    const auto k_CheckOwner = [&](const Interface* k_Owner) -> std::string
     {
-        if (!k_Owner)
-        {
-            continue;
-        }
         for (const auto& a : k_Owner->m_Types)
         {
             if (a.m_Name != name || !a.m_BoundResolved || a.m_Bound.empty())
@@ -481,6 +535,31 @@ auto AssociatedBoundMiss(Program& program, const GenericParam& parameter, const 
                            DisplayDiagnosticType(program, argument) + " is `" +
                            DisplayDiagnosticType(program, projected) + "`, which does not implement " +
                            BoundDisplay(program, interface, written) + " (its bound in the interface)";
+                }
+            }
+        }
+        return {};
+    };
+    static const std::vector<Type> k_None;
+    for (size_t idx = 0; idx < parameter.m_Interfaces.size(); ++idx)
+    {
+        const auto* k_Owner = parameter.m_Interfaces[idx].second;
+        if (!k_Owner)
+        {
+            continue;
+        }
+        if (auto miss = k_CheckOwner(k_Owner); !miss.empty())
+        {
+            return miss;
+        }
+        const auto& written = idx < parameter.m_InterfaceArgs.size() ? parameter.m_InterfaceArgs[idx] : k_None;
+        for (const auto& reach : CollectTransitiveParents(*k_Owner, written, program, &argument))
+        {
+            if (reach.m_Interface)
+            {
+                if (auto miss = k_CheckOwner(reach.m_Interface); !miss.empty())
+                {
+                    return miss;
                 }
             }
         }

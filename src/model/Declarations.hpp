@@ -403,6 +403,23 @@ struct Interface
     std::string m_Name, m_ModuleName;
     Span m_Span;
     bool m_PublicSymbol = false;
+    // Edition 3 (§3.2): explicit parent interfaces (`interface Living: Damageable, Healable`).
+    struct ParentInterface
+    {
+        Type m_Type;
+        Span m_Span;
+        const Interface* m_Resolved = nullptr;
+        std::vector<Type> m_Args;
+    };
+    struct EffectiveSlot
+    {
+        const Interface* m_Interface = nullptr;
+        size_t m_RequirementIndex = 0;
+    };
+    std::vector<ParentInterface> m_Parents = {};
+    // Deterministic flattened vtable slot order (own + transitive deduplicated parents).
+    // Empty when the interface has no parents (slots map 1:1 to m_Requirements).
+    std::vector<EffectiveSlot> m_EffectiveSlots = {};
     std::vector<GenericParam> m_Generics; // E0901 until c3
     std::vector<Function> m_Requirements;
     std::vector<AssociatedType> m_Types;
@@ -486,6 +503,9 @@ struct ConformanceDecl
     std::optional<size_t> m_Owner = {};
     bool m_OwnerEnumeration = false;
     bool m_Poisoned = false;
+    // Edition 3 (§4.1): explicit field delegation (`struct Player: Living(health)`).
+    std::string m_DelegateField;
+    Span m_DelegateSpan = {};
 };
 // IS1 A1 (spec 20 `assoc_def`): `type T.Name = X;` / `type T.I<A>.Name = X;` at
 // module scope. owner = the receiver path (`q.Sq` for `q::Sq`); interface = the

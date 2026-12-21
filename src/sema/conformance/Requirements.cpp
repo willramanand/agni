@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -20,7 +21,9 @@
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
 #include "sema/AssociatedTypes.hpp"
+#include "sema/conformance/InterfaceGraph.hpp"
 #include "sema/generics/Bindings.hpp"
+#include "sema/generics/InterfaceBounds.hpp"
 #include "sema/generics/Parameters.hpp"
 #include "sema/generics/SelfTypes.hpp"
 #include "sema/InstanceTypes.hpp"
@@ -136,6 +139,58 @@ auto RequirementMatcher::ResolveNonThrowing(Unit& unit, const Interface& interfa
                     return SemaBailKind::None;
                 }
             }
+        }
+        std::vector<Type> selfIargs;
+        selfIargs.reserve(interface.m_Generics.size());
+        for (const auto& g : interface.m_Generics)
+        {
+            selfIargs.push_back(ScopedParameter(unit, interface.m_Span, g.m_Name));
+        }
+        const auto k_Parents = CollectTransitiveParents(interface, selfIargs, m_Program);
+        std::vector<std::pair<const Interface*, std::string>> assocOrigins;
+        for (const auto& reach : k_Parents)
+        {
+            if (!reach.m_Interface || reach.m_Interface->m_Poisoned)
+            {
+                continue;
+            }
+            if (k_Name.ends_with(".Op"))
+            {
+                const auto k_Method = std::string_view(k_Name).substr(0, k_Name.size() - 3);
+                for (const auto& req : reach.m_Interface->m_Requirements)
+                {
+                    if (req.m_Name == k_Method && req.m_AsyncFunction)
+                    {
+                        return SemaBailKind::None;
+                    }
+                }
+            }
+            const std::string k_ArgsText = CanonicalInterfaceArgs(reach.m_Args);
+            for (const auto& a : reach.m_Interface->m_Types)
+            {
+                if (a.m_Name == k_Name &&
+                    std::ranges::none_of(assocOrigins,
+                                         [&](const auto& o)
+                                         {
+                                             return o.first == reach.m_Interface && o.second == k_ArgsText;
+                                         }))
+                {
+                    assocOrigins.emplace_back(reach.m_Interface, k_ArgsText);
+                    break;
+                }
+            }
+        }
+        if (assocOrigins.size() == 1)
+        {
+            return SemaBailKind::None;
+        }
+        if (assocOrigins.size() > 1)
+        {
+            return FailNonThrowing(*unit.m_Source, "E0416",
+                                   "associated type '" + k_Name + "' is ambiguous for " + interface.m_Name +
+                                       ": inherited from both " + assocOrigins[0].first->m_Name + " and " +
+                                       assocOrigins[1].first->m_Name,
+                                   span);
         }
         return FailNonThrowing(*unit.m_Source, "E0102", "interface has no associated type '" + k_Name + "'", span);
     }
@@ -275,15 +330,74 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
         {
             return got == k_Argument->second;
         }
-        const auto k_Found = c.m_Types.find(std::string(want.m_Name).substr(5));
-        if (k_Found == c.m_Types.end())
+        const auto k_AssocName = std::string(want.m_Name).substr(5);
+        const auto k_Found = c.m_Types.find(k_AssocName);
+        if (k_Found != c.m_Types.end())
         {
-            bail =
-                FailNonThrowing(*c.m_Owner->m_Source, "E0102",
-                                "interface has no associated type '" + std::string(want.m_Name).substr(5) + "'", span);
-            return false;
+            return got == k_Found->second;
         }
-        return got == k_Found->second;
+        if (c.m_Interface && c.m_Self)
+        {
+            std::vector<Type> selfIargs;
+            selfIargs.reserve(c.m_Interface->m_Generics.size());
+            for (const auto& g : c.m_Interface->m_Generics)
+            {
+                if (const auto k_A = c.m_Arguments.find(g.m_Name); k_A != c.m_Arguments.end())
+                {
+                    selfIargs.push_back(k_A->second);
+                }
+            }
+            const auto k_Parents = CollectTransitiveParents(*c.m_Interface, selfIargs, m_Program, c.m_Self);
+            std::vector<std::tuple<const Interface*, std::string, Type>> matches;
+            for (const auto& reach : k_Parents)
+            {
+                if (!reach.m_Interface)
+                {
+                    continue;
+                }
+                const auto k_ParentKey = ConformanceKey(m_Program, *c.m_Self);
+                const std::string k_ArgsText = CanonicalInterfaceArgs(reach.m_Args);
+                const auto k_WithArgs = k_ParentKey + '|' + k_ArgsText;
+                auto table = m_Program.m_AssociatedTypes.find({reach.m_Interface, k_WithArgs});
+                if (table == m_Program.m_AssociatedTypes.end())
+                {
+                    table = m_Program.m_AssociatedTypes.find({reach.m_Interface, k_ParentKey});
+                }
+                if (table == m_Program.m_AssociatedTypes.end())
+                {
+                    continue;
+                }
+                if (const auto k_T = table->second.find(k_AssocName); k_T != table->second.end())
+                {
+                    if (std::ranges::none_of(matches,
+                                             [&](const auto& m)
+                                             {
+                                                 return std::get<0>(m) == reach.m_Interface &&
+                                                        std::get<1>(m) == k_ArgsText;
+                                             }))
+                    {
+                        matches.emplace_back(reach.m_Interface, k_ArgsText, k_T->second);
+                    }
+                }
+            }
+            if (matches.size() == 1)
+            {
+                return got == std::get<2>(matches[0]);
+            }
+            if (matches.size() > 1)
+            {
+                bail = FailNonThrowing(*c.m_Owner->m_Source, "E0416",
+                                       "associated type '" + k_AssocName + "' is ambiguous for " +
+                                           c.m_Interface->m_Name + ": inherited from both " +
+                                           std::get<0>(matches[0])->m_Name + " and " +
+                                           std::get<0>(matches[1])->m_Name,
+                                       span);
+                return false;
+            }
+        }
+        bail = FailNonThrowing(*c.m_Owner->m_Source, "E0102",
+                               "interface has no associated type '" + k_AssocName + "'", span);
+        return false;
     }
     if (want.m_Form == Type::Form::Tuple && want.m_Params)
     {

@@ -18,6 +18,7 @@
 #include "model/Unit.hpp"
 #include "sema/AssociatedTypes.hpp"
 #include "sema/ReceiverKind.hpp"
+#include "sema/conformance/InterfaceGraph.hpp"
 #include "sema/conformance/Requirements.hpp"
 #include "sema/generics/Bounds.hpp"
 #include "sema/generics/Parameters.hpp"
@@ -35,6 +36,10 @@ namespace Agni
 void ResolveInterfaceSignatures(Program& program, const PhaseUnits& units, DeclarationRecovery& recovery,
                                 RequirementMatcher& requirements)
 {
+    // Edition 3 (§3.2, C04-C07): resolve parent edges, enforce visibility/privacy,
+    // detect cycles, and flatten vtable slots before resolving requirements and defaults.
+    ResolveInterfaceParents(program, units, recovery);
+
     // Requirement types and default body templates resolve across every unit
     // BEFORE any unit's functions, statements, or conformances run
     // (units_in_index_order starts at unit 0).
@@ -149,29 +154,85 @@ void ResolveInterfaceSignatures(Program& program, const PhaseUnits& units, Decla
                     selfIargs.push_back(ScopedParameter(*unit, r.m_Span, g.m_Name));
                 }
                 selfP.m_InterfaceArgs.push_back(std::move(selfIargs));
-                for (const auto& a : interface.m_Types)
+                const auto k_TransitiveParents =
+                    CollectTransitiveParents(interface, selfP.m_InterfaceArgs.front(), program, &selfP.m_Type);
+                for (const auto& reach : k_TransitiveParents)
                 {
-                    const auto* bound = AssociatedTypeBound(program, *unit, a);
-                    if (!bound)
+                    if (!reach.m_Interface || reach.m_Interface->m_Poisoned)
                     {
                         continue;
                     }
-                    GenericParam q;
-                    q.m_Name = "Self." + a.m_Name;
-                    q.m_Span = interface.m_Span;
-                    q.m_Type = ProjectionType(selfP.m_Type, a.m_Name, a.m_Ref, AssociatedCopies(a), bound->m_PlainBound,
-                                              bound->m_ShareBound, bound->m_TransferBound, bound->m_ReloadSafeBound);
-                    q.m_Interfaces = bound->m_Interfaces;
-                    q.m_InterfaceArgs = bound->m_InterfaceArgs;
-                    q.m_CopyBound = bound->m_CopyBound;
-                    q.m_PlainBound = bound->m_PlainBound;
-                    q.m_ShareBound = bound->m_ShareBound;
-                    q.m_TransferBound = bound->m_TransferBound;
-                    q.m_ReloadSafeBound = bound->m_ReloadSafeBound;
-                    selfP.m_Projections.push_back(std::move(q));
+                    if (!selfP.m_Ref &&
+                        (std::ranges::any_of(reach.m_Interface->m_Types,
+                                             [](const AssociatedType& a)
+                                             {
+                                                 return a.m_Ref;
+                                             }) ||
+                         program.IsLangItem(LangItem::Iterator, reach.m_Interface)))
+                    {
+                        selfP.m_Ref = true;
+                    }
+                    Unit* parentUnit = FindInterfaceUnit(program, *reach.m_Interface);
+                    selfP.m_Interfaces.emplace_back(parentUnit, reach.m_Interface);
+                    selfP.m_InterfaceArgs.push_back(reach.m_Args);
+                }
+                const auto k_AppendAssocProjections = [&](Unit* ownerUnit, const Interface& iface)
+                {
+                    if (!ownerUnit)
+                    {
+                        return;
+                    }
+                    for (const auto& a : iface.m_Types)
+                    {
+                        const std::string k_ProjName = "Self." + a.m_Name;
+                        if (std::ranges::any_of(selfP.m_Projections,
+                                                [&](const GenericParam& existing)
+                                                {
+                                                    return existing.m_Name == k_ProjName;
+                                                }))
+                        {
+                            continue;
+                        }
+                        const auto* bound = AssociatedTypeBound(program, *ownerUnit, a);
+                        if (!bound)
+                        {
+                            continue;
+                        }
+                        GenericParam q;
+                        q.m_Name = k_ProjName;
+                        q.m_Span = interface.m_Span;
+                        q.m_Type =
+                            ProjectionType(selfP.m_Type, a.m_Name, a.m_Ref, AssociatedCopies(a), bound->m_PlainBound,
+                                           bound->m_ShareBound, bound->m_TransferBound, bound->m_ReloadSafeBound);
+                        q.m_Interfaces = bound->m_Interfaces;
+                        q.m_InterfaceArgs = bound->m_InterfaceArgs;
+                        q.m_CopyBound = bound->m_CopyBound;
+                        q.m_PlainBound = bound->m_PlainBound;
+                        q.m_ShareBound = bound->m_ShareBound;
+                        q.m_TransferBound = bound->m_TransferBound;
+                        q.m_ReloadSafeBound = bound->m_ReloadSafeBound;
+                        selfP.m_Projections.push_back(std::move(q));
+                    }
+                };
+                k_AppendAssocProjections(unit.get(), interface);
+                for (const auto& reach : k_TransitiveParents)
+                {
+                    if (reach.m_Interface && !reach.m_Interface->m_Poisoned)
+                    {
+                        k_AppendAssocProjections(FindInterfaceUnit(program, *reach.m_Interface), *reach.m_Interface);
+                    }
                 }
                 AppendAsyncOpProjections(program, selfP, selfP.m_Type, unit.get(), interface, interface.m_Span,
                                          "Self.");
+                for (const auto& reach : k_TransitiveParents)
+                {
+                    if (reach.m_Interface && !reach.m_Interface->m_Poisoned)
+                    {
+                        AppendAsyncOpProjections(program, selfP, selfP.m_Type,
+                                                 FindInterfaceUnit(program, *reach.m_Interface), *reach.m_Interface,
+                                                 interface.m_Span, "Self.");
+                    }
+                }
                 tmpl->m_Generics.push_back(std::move(selfP));
                 for (const auto& g : interface.m_Generics)
                 {

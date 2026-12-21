@@ -264,6 +264,7 @@ void Instantiator::DynVtable(Expr& c)
         const Type k_Type = *c.m_Args[0]->m_Type.m_Element;
         auto calls = std::make_shared<std::vector<std::shared_ptr<const InstanceCall>>>();
         bool any = false;
+        const bool k_Flattened = !interface.m_EffectiveSlots.empty();
         for (size_t i = 0; i < c.m_FieldNames.size(); ++i)
         {
             calls->emplace_back();
@@ -273,8 +274,17 @@ void Instantiator::DynVtable(Expr& c)
             }
             Expr probe;
             probe.m_Span = c.m_Span;
-            probe.m_Text = interface.m_Requirements[i].m_Name;
-            probe.m_BoundInterface = &interface;
+            if (k_Flattened && i < interface.m_EffectiveSlots.size() && interface.m_EffectiveSlots[i].m_Interface)
+            {
+                const auto& slot = interface.m_EffectiveSlots[i];
+                probe.m_Text = slot.m_Interface->m_Requirements[slot.m_RequirementIndex].m_Name;
+                probe.m_BoundInterface = slot.m_Interface;
+            }
+            else
+            {
+                probe.m_Text = interface.m_Requirements[i].m_Name;
+                probe.m_BoundInterface = &interface;
+            }
             if (auto call = TemplateMethod(probe, k_Type))
             {
                 c.m_FieldNames[i] = InstanceLinkName(call->m_Generic->m_LinkName, call->m_Args);

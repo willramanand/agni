@@ -386,6 +386,24 @@ auto ComputePackageSplitSurface(const Program& program, std::string_view package
                 dw.WriteString(ac.m_Name);
                 daw.WriteType(ac.m_Type);
             }
+            dw.WriteVarUint(iface.m_Parents.size());
+            for (const auto& parent : iface.m_Parents)
+            {
+                reach.MarkType(parent.m_Type);
+                daw.WriteType(parent.m_Type);
+                dw.WriteBool(parent.m_Resolved != nullptr);
+                if (parent.m_Resolved)
+                {
+                    dw.WriteString(parent.m_Resolved->m_ModuleName);
+                    dw.WriteString(parent.m_Resolved->m_Name);
+                }
+                dw.WriteVarUint(parent.m_Args.size());
+                for (const auto& arg : parent.m_Args)
+                {
+                    reach.MarkType(arg);
+                    daw.WriteType(arg);
+                }
+            }
         }
 
         // 4. Functions (exported signatures vs borrow contract vs
@@ -574,6 +592,33 @@ auto ComputePackageSplitSurface(const Program& program, std::string_view package
     for (const auto& k : confKeys)
     {
         dw.WriteString(k);
+    }
+
+    std::vector<std::string> delegatedKeys;
+    for (const size_t k_Idx : ownedIndices)
+    {
+        const auto& m = program.m_Units[k_Idx]->m_Module;
+        for (const auto& cd : m.m_Conformances)
+        {
+            if (cd.m_DelegateField.empty())
+            {
+                continue;
+            }
+            BinWriter cw;
+            cw.m_SkipSpans = true;
+            AstWriter caw{cw, k_Ptrs, true};
+            cw.WriteString(m.m_Name);
+            caw.WriteType(cd.m_Target);
+            caw.WriteType(cd.m_InterfaceType);
+            cw.WriteString(cd.m_DelegateField);
+            delegatedKeys.push_back(cw.FinishWithStrings());
+        }
+    }
+    std::sort(delegatedKeys.begin(), delegatedKeys.end());
+    dw.WriteVarUint(delegatedKeys.size());
+    for (const auto& k : delegatedKeys)
+    {
+        dw.WriteRawString(k);
     }
 
     const std::string k_DeclBytes = dw.FinishWithStrings();

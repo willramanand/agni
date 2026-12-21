@@ -257,9 +257,33 @@ void AstWriter::WriteUnitBlob(const Unit& u, bool allowBypassedHops)
         WriteTargetPreds(iface.m_TargetConditions);
         m_W.WriteBool(iface.m_Poisoned);
         m_W.WriteBool(iface.m_Placeholder);
-        m_W.WriteBool(iface.m_UnsafeInterface);
+        const bool k_HasComposition = !iface.m_Parents.empty() || !iface.m_EffectiveSlots.empty();
+        const uint8_t k_IfaceFlags =
+            static_cast<uint8_t>((iface.m_UnsafeInterface ? 1u : 0u) | (k_HasComposition ? 2u : 0u));
+        m_W.WriteU8(k_IfaceFlags);
         m_W.WriteSpan(iface.m_Doc);
         WriteBuiltinAnns(iface.m_Annotations);
+        if (k_HasComposition)
+        {
+            m_W.WriteVarUint(iface.m_Parents.size());
+            for (const auto& parent : iface.m_Parents)
+            {
+                WriteType(parent.m_Type);
+                m_W.WriteSpan(parent.m_Span);
+                WriteIfaceRef(parent.m_Resolved);
+                m_W.WriteVarUint(parent.m_Args.size());
+                for (const auto& arg : parent.m_Args)
+                {
+                    WriteType(arg);
+                }
+            }
+            m_W.WriteVarUint(iface.m_EffectiveSlots.size());
+            for (const auto& slot : iface.m_EffectiveSlots)
+            {
+                WriteIfaceRef(slot.m_Interface);
+                m_W.WriteVarUint(slot.m_RequirementIndex);
+            }
+        }
     }
 
     m_W.WriteVarUint(m.m_Functions.size());
@@ -419,7 +443,14 @@ void AstWriter::WriteUnitBlob(const Unit& u, bool allowBypassedHops)
             m_W.WriteVarUint(*cd.m_Owner);
         }
         m_W.WriteBool(cd.m_OwnerEnumeration);
-        m_W.WriteBool(cd.m_Poisoned);
+        const uint8_t k_CdFlags =
+            static_cast<uint8_t>((cd.m_Poisoned ? 1u : 0u) | (!cd.m_DelegateField.empty() ? 2u : 0u));
+        m_W.WriteU8(k_CdFlags);
+        if (!cd.m_DelegateField.empty())
+        {
+            m_W.WriteString(cd.m_DelegateField);
+            m_W.WriteSpan(cd.m_DelegateSpan);
+        }
     }
 
     // Associated definitions

@@ -389,6 +389,32 @@ auto DescribeInterface(const Program& program, size_t unitIdx) -> std::expected<
         parts.m_Decl += k_Name;
         parts.m_Decl.push_back('\n');
     }
+    const auto k_Spell = [](const auto& self, std::string& to, const Type& t) -> void
+    {
+        to += t.m_Name.Str();
+        to.push_back('/');
+        AppendSurfaceInt(to, static_cast<int>(t.m_Form));
+        if (t.m_Element)
+        {
+            to.push_back('[');
+            self(self, to, *t.m_Element);
+            to.push_back(']');
+        }
+        if (t.m_Args)
+        {
+            to.push_back('<');
+            for (const auto& a : *t.m_Args)
+            {
+                self(self, to, a.m_Type);
+                to.push_back(',');
+            }
+            to.push_back('>');
+        }
+    };
+    const auto k_Written = [&](std::string& to, const Type& t)
+    {
+        k_Spell(k_Spell, to, t);
+    };
     for (const auto& interface : module.m_Interfaces)
     {
         if (!interface.m_PublicSymbol)
@@ -402,6 +428,36 @@ auto DescribeInterface(const Program& program, size_t unitIdx) -> std::expected<
         parts.m_Decl += "interface ";
         parts.m_Decl += interface.m_Name;
         AppendGenericNames(parts.m_Decl, interface.m_Generics);
+        if (!interface.m_Parents.empty())
+        {
+            parts.m_Decl += ": ";
+            for (size_t i = 0; i < interface.m_Parents.size(); ++i)
+            {
+                if (i != 0)
+                {
+                    parts.m_Decl += ", ";
+                }
+                const auto& parent = interface.m_Parents[i];
+                k_Written(parts.m_Decl, parent.m_Type);
+                if (parent.m_Resolved)
+                {
+                    parts.m_Decl.push_back('=');
+                    parts.m_Decl += parent.m_Resolved->m_ModuleName;
+                    parts.m_Decl += "::";
+                    parts.m_Decl += parent.m_Resolved->m_Name;
+                }
+                if (!parent.m_Args.empty())
+                {
+                    parts.m_Decl.push_back('<');
+                    for (const auto& arg : parent.m_Args)
+                    {
+                        k_Written(parts.m_Decl, arg);
+                        parts.m_Decl.push_back(',');
+                    }
+                    parts.m_Decl.push_back('>');
+                }
+            }
+        }
         k_AppendDirectives(parts.m_Decl, interface.m_Annotations, false, false);
         parts.m_Decl += " {";
         for (const auto& a : interface.m_Types)
@@ -458,32 +514,6 @@ auto DescribeInterface(const Program& program, size_t unitIdx) -> std::expected<
         }
         parts.m_Decl += "}\n";
     }
-    const auto k_Spell = [](const auto& self, std::string& to, const Type& t) -> void
-    {
-        to += t.m_Name.Str();
-        to.push_back('/');
-        AppendSurfaceInt(to, static_cast<int>(t.m_Form));
-        if (t.m_Element)
-        {
-            to.push_back('[');
-            self(self, to, *t.m_Element);
-            to.push_back(']');
-        }
-        if (t.m_Args)
-        {
-            to.push_back('<');
-            for (const auto& a : *t.m_Args)
-            {
-                self(self, to, a.m_Type);
-                to.push_back(',');
-            }
-            to.push_back('>');
-        }
-    };
-    const auto k_Written = [&](std::string& to, const Type& t)
-    {
-        k_Spell(k_Spell, to, t);
-    };
     for (const auto& c : module.m_Conformances)
     {
         parts.m_Decl += "conform ";
@@ -494,6 +524,11 @@ auto DescribeInterface(const Program& program, size_t unitIdx) -> std::expected<
         k_Written(parts.m_Decl, c.m_InterfaceType);
         parts.m_Decl += " for ";
         k_Written(parts.m_Decl, c.m_Target);
+        if (!c.m_DelegateField.empty())
+        {
+            parts.m_Decl += " delegate=";
+            parts.m_Decl += c.m_DelegateField;
+        }
         const auto& head = c.m_StatementRecord && *c.m_StatementRecord < module.m_StatementRecords.size()
                                ? module.m_StatementRecords[*c.m_StatementRecord].m_StatementGenerics
                                : c.m_StatementGenerics;

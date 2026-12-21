@@ -37,6 +37,16 @@ struct Module
     // interface default bodies (heap-allocated so Function* never invalidates
     // after creation).
     std::vector<std::unique_ptr<Function>> m_SynthesizedMethods;
+    // Edition 3 (§4.2, §8.2): provenance for synthesized field-delegated forwarders.
+    struct DelegatedForwarder
+    {
+        const Function* m_Method = nullptr;
+        std::string m_OwnerType;
+        std::string m_FieldName;
+        const Interface* m_Interface = nullptr;
+        Span m_ConformanceSpan = {};
+    };
+    std::vector<DelegatedForwarder> m_DelegatedForwarders;
     std::vector<Constant> m_Constants;
     std::vector<TypeAlias> m_Aliases;
     std::vector<Import> m_Imports;

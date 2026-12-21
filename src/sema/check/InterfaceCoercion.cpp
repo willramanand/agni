@@ -15,6 +15,329 @@
 namespace Agni
 {
 
+namespace
+{
+constexpr size_t k_MaxParentExpansionDepth = 32;
+
+struct ExpandedInterfaceBound
+{
+    Unit* m_Owner = nullptr;
+    const Interface* m_Interface = nullptr;
+    std::vector<Type> m_Args;
+    std::string m_Key;
+    size_t m_Depth = 0;
+};
+
+auto FindInterfaceUnitPtr(Program& program, const Interface* interface) -> Unit*
+{
+    if (!interface)
+    {
+        return nullptr;
+    }
+    for (const auto& u : program.m_Units)
+    {
+        if (u->m_Module.m_Name == interface->m_ModuleName)
+        {
+            return u.get();
+        }
+    }
+    return nullptr;
+}
+
+auto TypeMentionsSelf(const Program& program, const Type& t) -> bool
+{
+    if ((t.m_Form == Type::Form::Named || t.m_Form == Type::Form::Parameter) && t.m_Name == "Self" && !t.m_Args)
+    {
+        return true;
+    }
+    if (t.m_Form == Type::Form::Named)
+    {
+        if (t.m_Args)
+        {
+            return std::ranges::any_of(*t.m_Args,
+                                       [&](const TypeArgument& a)
+                                       {
+                                           return TypeMentionsSelf(program, a.m_Type);
+                                       });
+        }
+        if (const auto k_S = program.m_Structures->find(t.m_Name);
+            k_S != program.m_Structures->end() && k_S->second->m_InstanceOf)
+        {
+            return std::ranges::any_of(k_S->second->m_InstanceArgs,
+                                       [&](const Type& a)
+                                       {
+                                           return TypeMentionsSelf(program, a);
+                                       });
+        }
+        if (const auto k_E = program.m_Enumerations->find(t.m_Name);
+            k_E != program.m_Enumerations->end() && k_E->second->m_InstanceOf)
+        {
+            return std::ranges::any_of(k_E->second->m_InstanceArgs,
+                                       [&](const Type& a)
+                                       {
+                                           return TypeMentionsSelf(program, a);
+                                       });
+        }
+        return false;
+    }
+    return (t.m_Element && TypeMentionsSelf(program, *t.m_Element)) ||
+           (t.m_Error && TypeMentionsSelf(program, *t.m_Error)) ||
+           (t.m_Params && std::ranges::any_of(*t.m_Params,
+                                              [&](const Type& tp)
+                                              {
+                                                  return TypeMentionsSelf(program, tp);
+                                              }));
+}
+
+auto SubstituteSelfInType(Program& program, const Type& t, const Type& selfType) -> Type
+{
+    if (!TypeMentionsSelf(program, t))
+    {
+        return t;
+    }
+    if ((t.m_Form == Type::Form::Named || t.m_Form == Type::Form::Parameter) && t.m_Name == "Self" && !t.m_Args)
+    {
+        return selfType;
+    }
+    if (t.m_Form == Type::Form::Named)
+    {
+        if (t.m_Args && !t.m_Args->empty())
+        {
+            std::vector<TypeArgument> newArgs;
+            newArgs.reserve(t.m_Args->size());
+            for (const auto& a : *t.m_Args)
+            {
+                newArgs.push_back(
+                    TypeArgument{SubstituteSelfInType(program, a.m_Type, selfType), a.m_Value, a.m_Span, a.m_Resolved});
+            }
+            Type copy = t;
+            copy.m_Args = std::make_shared<TypeArguments>(std::move(newArgs));
+            return copy;
+        }
+        return SubstituteInstanceType(program, t,
+                                      [&](const Type& arg)
+                                      {
+                                          return SubstituteSelfInType(program, arg, selfType);
+                                      });
+    }
+    if (t.m_Form == Type::Form::Tuple && t.m_Params)
+    {
+        std::vector<Type> elems;
+        elems.reserve(t.m_Params->size());
+        bool changed = false;
+        for (const auto& elem : *t.m_Params)
+        {
+            Type mapped = SubstituteSelfInType(program, elem, selfType);
+            if (mapped != elem)
+            {
+                changed = true;
+            }
+            elems.push_back(std::move(mapped));
+        }
+        return changed ? Type::Tuple(std::move(elems)) : t;
+    }
+    if (t.SignatureLeaf())
+    {
+        return t.MapSignature(
+            [&](const Type& tp)
+            {
+                return SubstituteSelfInType(program, tp, selfType);
+            });
+    }
+    if (!t.m_Element)
+    {
+        return t;
+    }
+    Type element = SubstituteSelfInType(program, *t.m_Element, selfType);
+    if (t.m_Form == Type::Form::Result && t.m_Error)
+    {
+        return Type::Result(std::move(element), SubstituteSelfInType(program, *t.m_Error, selfType));
+    }
+    if (t.m_Form == Type::Form::Array)
+    {
+        return RebuildArrayType(std::move(element), t);
+    }
+    return Type::Compose(t.m_Form, std::move(element));
+}
+
+auto SubstituteInterfaceBoundArg(Program& program, const Interface& child, const std::vector<Type>& childArgs,
+                                 const Type& t, const Type& selfType) -> Type
+{
+    Type withSelf = SubstituteSelfInType(program, t, selfType);
+    if (child.m_Generics.empty())
+    {
+        return withSelf;
+    }
+    std::vector<Type> fullArgs = childArgs;
+    for (size_t i = fullArgs.size(); i < child.m_Generics.size(); ++i)
+    {
+        const auto& def = child.m_Generics[i].m_DefaultType;
+        if (!def)
+        {
+            break;
+        }
+        fullArgs.push_back(SubstituteSelfInType(program, *def, selfType));
+    }
+    if (fullArgs.empty())
+    {
+        return withSelf;
+    }
+    return SubstituteTypeParams(program, child.m_Generics, fullArgs, withSelf);
+}
+
+auto ExpandBoundList(Program& program, const GenericParam& param) -> std::vector<ExpandedInterfaceBound>
+{
+    std::vector<ExpandedInterfaceBound> expanded;
+    static const std::vector<Type> k_EmptyArgs;
+    for (size_t j = 0; j < param.m_Interfaces.size(); ++j)
+    {
+        const auto& [k_UnitOf, k_Interface] = param.m_Interfaces[j];
+        if (!k_Interface || k_Interface->m_Poisoned)
+        {
+            continue;
+        }
+        const auto& k_Args = j < param.m_InterfaceArgs.size() ? param.m_InterfaceArgs[j] : k_EmptyArgs;
+        const std::string k_Key = BoundArgumentsText(*k_Interface, k_Args, param.m_Type);
+        const bool k_Seen = std::ranges::any_of(expanded,
+                                                [&](const ExpandedInterfaceBound& e)
+                                                {
+                                                    return e.m_Interface == k_Interface && e.m_Key == k_Key;
+                                                });
+        if (!k_Seen)
+        {
+            expanded.push_back(
+                {k_UnitOf ? k_UnitOf : FindInterfaceUnitPtr(program, k_Interface), k_Interface, k_Args, k_Key, 0});
+        }
+    }
+    for (size_t cursor = 0; cursor < expanded.size(); ++cursor)
+    {
+        const Interface* current = expanded[cursor].m_Interface;
+        const size_t k_Depth = expanded[cursor].m_Depth;
+        if (!current || current->m_Poisoned || k_Depth >= k_MaxParentExpansionDepth)
+        {
+            continue;
+        }
+        const std::vector<Type> currentArgs = expanded[cursor].m_Args;
+        for (const auto& parent : current->m_Parents)
+        {
+            if (!parent.m_Resolved || parent.m_Resolved->m_Poisoned)
+            {
+                continue;
+            }
+            std::vector<Type> parentArgs;
+            parentArgs.reserve(parent.m_Args.size());
+            for (const auto& arg : parent.m_Args)
+            {
+                parentArgs.push_back(SubstituteInterfaceBoundArg(program, *current, currentArgs, arg, param.m_Type));
+            }
+            const std::string k_ParentKey = BoundArgumentsText(*parent.m_Resolved, parentArgs, param.m_Type);
+            const bool k_Seen = std::ranges::any_of(expanded,
+                                                    [&](const ExpandedInterfaceBound& e)
+                                                    {
+                                                        return e.m_Interface == parent.m_Resolved &&
+                                                               e.m_Key == k_ParentKey;
+                                                    });
+            if (!k_Seen)
+            {
+                expanded.push_back({FindInterfaceUnitPtr(program, parent.m_Resolved), parent.m_Resolved,
+                                    std::move(parentArgs), k_ParentKey, k_Depth + 1});
+            }
+        }
+    }
+    return expanded;
+}
+
+auto FindParentArgsFor(Program& program, const Interface* root, const std::vector<Type>& rootArgs,
+                       const Interface* target, const Type& selfType) -> std::vector<Type>
+{
+    if (!root || root->m_Poisoned || !target || target->m_Poisoned)
+    {
+        return {};
+    }
+    if (root == target)
+    {
+        return rootArgs;
+    }
+    struct Item
+    {
+        const Interface* m_Interface = nullptr;
+        std::vector<Type> m_Args;
+        std::string m_Key;
+        size_t m_Depth = 0;
+    };
+    std::vector<Item> worklist;
+    worklist.push_back({root, rootArgs, BoundArgumentsText(*root, rootArgs, selfType), 0});
+    for (size_t cursor = 0; cursor < worklist.size(); ++cursor)
+    {
+        const Interface* current = worklist[cursor].m_Interface;
+        const size_t k_Depth = worklist[cursor].m_Depth;
+        if (!current || current->m_Poisoned || k_Depth >= k_MaxParentExpansionDepth)
+        {
+            continue;
+        }
+        const std::vector<Type> currentArgs = worklist[cursor].m_Args;
+        for (const auto& parent : current->m_Parents)
+        {
+            if (!parent.m_Resolved || parent.m_Resolved->m_Poisoned)
+            {
+                continue;
+            }
+            std::vector<Type> parentArgs;
+            parentArgs.reserve(parent.m_Args.size());
+            for (const auto& arg : parent.m_Args)
+            {
+                parentArgs.push_back(SubstituteInterfaceBoundArg(program, *current, currentArgs, arg, selfType));
+            }
+            if (parent.m_Resolved == target)
+            {
+                return parentArgs;
+            }
+            const std::string k_ParentKey = BoundArgumentsText(*parent.m_Resolved, parentArgs, selfType);
+            const bool k_Seen = std::ranges::any_of(worklist,
+                                                    [&](const Item& seen)
+                                                    {
+                                                        return seen.m_Interface == parent.m_Resolved &&
+                                                               seen.m_Key == k_ParentKey;
+                                                    });
+            if (!k_Seen)
+            {
+                worklist.push_back({parent.m_Resolved, std::move(parentArgs), k_ParentKey, k_Depth + 1});
+            }
+        }
+    }
+    return {};
+}
+
+auto CollectInterfaceHierarchy(const Interface* root) -> std::vector<const Interface*>
+{
+    std::vector<const Interface*> visited;
+    std::vector<size_t> depths;
+    if (!root || root->m_Poisoned)
+    {
+        return visited;
+    }
+    visited.push_back(root);
+    depths.push_back(0);
+    for (size_t cursor = 0; cursor < visited.size(); ++cursor)
+    {
+        if (depths[cursor] >= k_MaxParentExpansionDepth)
+        {
+            continue;
+        }
+        for (const auto& parent : visited[cursor]->m_Parents)
+        {
+            if (parent.m_Resolved && !parent.m_Resolved->m_Poisoned &&
+                std::ranges::find(visited, parent.m_Resolved) == visited.end())
+            {
+                visited.push_back(parent.m_Resolved);
+                depths.push_back(depths[cursor] + 1);
+            }
+        }
+    }
+    return visited;
+}
+} // namespace
+
 auto Checker::BoundSignatureType(const Type& want, const Type& self, Unit& owner, Span span, const Interface* bound)
     -> Type
 {
@@ -31,53 +354,60 @@ auto Checker::BoundSignatureType(const Type& want, const Type& self, Unit& owner
         {
             return self; // D740: an operator bound's Output is T
         }
+        const auto k_Hierarchy = CollectInterfaceHierarchy(bound);
         if (k_Name.ends_with(".Op") && bound)
         {
             const auto k_Method = std::string_view(k_Name).substr(0, k_Name.size() - 3);
-            for (const auto& r : bound->m_Requirements)
+            for (const Interface* iface : k_Hierarchy)
             {
-                if (r.m_Name == k_Method && r.m_AsyncFunction)
+                Unit* ifaceOwner = iface == bound ? &owner : FindInterfaceUnitPtr(m_Program, iface);
+                if (ifaceOwner)
                 {
-                    return ProjectionType(self, k_Name, AsyncRequirementBorrows(m_Program, &owner, *bound, r));
+                    for (const auto& r : iface->m_Requirements)
+                    {
+                        if (r.m_Name == k_Method && r.m_AsyncFunction)
+                        {
+                            return ProjectionType(self, k_Name,
+                                                  AsyncRequirementBorrows(m_Program, ifaceOwner, *iface, r));
+                        }
+                    }
                 }
             }
         }
-        const bool k_Borrows = bound && std::ranges::any_of(bound->m_Types,
-                                                            [&](const auto& a)
-                                                            {
-                                                                return a.m_Name == k_Name && a.m_Ref;
-                                                            });
-        const bool k_Copies = bound && std::ranges::any_of(bound->m_Types,
-                                                           [&](const auto& a)
-                                                           {
-                                                               return a.m_Name == k_Name && AssociatedCopies(a);
-                                                           });
+        bool borrows = false;
+        bool copies = false;
         bool plainProj = false;
         bool shareProj = false;
         bool transferProj = false;
         bool reloadSafeProj = false;
-        if (bound)
+        for (const Interface* iface : k_Hierarchy)
         {
-            for (const auto& a : bound->m_Types)
+            Unit* ifaceOwner = iface == bound ? &owner : FindInterfaceUnitPtr(m_Program, iface);
+            for (const auto& a : iface->m_Types)
             {
                 if (a.m_Name != k_Name)
                 {
                     continue;
                 }
-                if (const auto* b = AssociatedTypeBound(m_Program, owner, a))
+                borrows = borrows || a.m_Ref;
+                copies = copies || AssociatedCopies(a);
+                if (ifaceOwner)
                 {
-                    plainProj = plainProj || b->m_PlainBound;
-                    shareProj = shareProj || b->m_ShareBound;
-                    transferProj = transferProj || b->m_TransferBound;
-                    reloadSafeProj = reloadSafeProj || b->m_ReloadSafeBound;
-                }
-                if (Aborted())
-                {
-                    return Type{};
+                    if (const auto* b = AssociatedTypeBound(m_Program, *ifaceOwner, a))
+                    {
+                        plainProj = plainProj || b->m_PlainBound;
+                        shareProj = shareProj || b->m_ShareBound;
+                        transferProj = transferProj || b->m_TransferBound;
+                        reloadSafeProj = reloadSafeProj || b->m_ReloadSafeBound;
+                    }
+                    if (Aborted())
+                    {
+                        return Type{};
+                    }
                 }
             }
         }
-        return ProjectionType(self, k_Name, k_Borrows, k_Copies, plainProj, shareProj, transferProj, reloadSafeProj);
+        return ProjectionType(self, k_Name, borrows, copies, plainProj, shareProj, transferProj, reloadSafeProj);
     }
     if (want.m_Form == Type::Form::Named && want.m_Args && MentionsRequirementSelf(want))
     {
@@ -241,13 +571,14 @@ auto Checker::BoundMethod(const Type& type, const std::string& name, Span span, 
     const Function* requirement = nullptr;
     const Interface* bound = nullptr;
     Unit* owner = nullptr;
-    const std::vector<Type>* written = nullptr; // D737: the bound's interface args
+    std::vector<Type> chosenArgs; // D737: the bound's interface args
     const std::string k_InterfaceName =
         qualified ? qualified->substr(0, qualified->size() - name.size() - 1) : std::string();
     bool named = false;
-    for (size_t j = 0; j < param->m_Interfaces.size(); ++j)
+    const auto k_Expanded = ExpandBoundList(m_Program, *param);
+    for (const auto& entry : k_Expanded)
     {
-        const auto& [k_UnitOf, k_Interface] = param->m_Interfaces[j];
+        const Interface* k_Interface = entry.m_Interface;
         if (qualified && k_Interface->m_Name != k_InterfaceName)
         {
             continue;
@@ -263,19 +594,23 @@ auto Checker::BoundMethod(const Type& type, const std::string& name, Span span, 
             {
                 // R4-1 slice 2: one rule for `T.name(..)` and `x.name(..)` (old value form:
                 // E0101 "rename one"); the qualified calls take the receiver as an argument.
+                const std::string k_First =
+                    bound == k_Interface ? BoundDisplay(m_Program, bound, chosenArgs) : bound->m_Name;
+                const std::string k_Second =
+                    bound == k_Interface ? BoundDisplay(m_Program, k_Interface, entry.m_Args) : k_Interface->m_Name;
                 std::string message = "bounds of '";
                 message.append(param->m_Name).append("' declare '").append(name);
                 message.append("' more than once; call '").append(param->m_Name).append(".");
-                message.append(bound->m_Name).append(".").append(name).append("(..)' or '");
-                message.append(param->m_Name).append(".").append(k_Interface->m_Name);
+                message.append(k_First).append(".").append(name).append("(..)' or '");
+                message.append(param->m_Name).append(".").append(k_Second);
                 message.append(".").append(name).append("(..)'");
                 FailNonthrowing(m_S, "E0416", message, span);
                 return nullptr;
             }
             requirement = &r;
             bound = k_Interface;
-            owner = k_UnitOf;
-            written = j < param->m_InterfaceArgs.size() ? &param->m_InterfaceArgs[j] : nullptr;
+            owner = entry.m_Owner;
+            chosenArgs = entry.m_Args;
         }
     }
     if (qualified && !named)
@@ -300,13 +635,17 @@ auto Checker::BoundMethod(const Type& type, const std::string& name, Span span, 
                         span);
         return nullptr;
     }
+    if (!owner)
+    {
+        owner = &InterfaceUnit(*bound);
+    }
     auto f = std::make_unique<Function>();
     f->m_Name = param->m_Name + '.' + (qualified ? *qualified : name);
     f->m_LinkName = "agni_bound$" + m_Module.m_Name + '$' + param->m_Name + '$' + name;
     f->m_BoundInterface = bound;
-    if (written && !written->empty())
+    if (!chosenArgs.empty())
     {
-        f->m_BoundArguments = std::make_shared<const std::vector<Type>>(*written);
+        f->m_BoundArguments = std::make_shared<const std::vector<Type>>(chosenArgs);
     }
     f->m_Span = requirement->m_Span;
     f->m_Receiver = !requirement->m_AssociatedSyntax && !requirement->m_Parameters.empty() &&
@@ -360,9 +699,9 @@ auto Checker::BoundMethod(const Type& type, const std::string& name, Span span, 
                     {
                         continue;
                     }
-                    if (written && i < written->size())
+                    if (i < chosenArgs.size())
                     {
-                        return (*written)[i];
+                        return chosenArgs[i];
                     }
                     if (g.m_DefaultType)
                     {
@@ -416,7 +755,7 @@ auto Checker::BoundMethod(const Type& type, const std::string& name, Span span, 
         }
         else
         {
-            f->m_Result = BoundSignatureType(requirement->m_Result, param->m_Type, *owner, span, bound);
+            f->m_Result = defaults(requirement->m_Result);
             if (Aborted())
             {
                 return nullptr;
@@ -508,16 +847,48 @@ auto Checker::DynMethod(const Type& receiver, const std::string& name, Span span
         std::abort();
     }
     const Function* requirement = nullptr;
+    const Interface* reqInterface = interface;
     int slot = -1;
-    for (size_t i = 0; i < interface->m_Requirements.size(); ++i)
+    const std::string k_Shown = Display(*receiver.m_Element);
+    if (!interface->m_EffectiveSlots.empty())
     {
-        if (interface->m_Requirements[i].m_Name == name)
+        for (size_t i = 0; i < interface->m_EffectiveSlots.size(); ++i)
         {
-            requirement = &interface->m_Requirements[i];
+            const auto& entry = interface->m_EffectiveSlots[i];
+            if (!entry.m_Interface || entry.m_RequirementIndex >= entry.m_Interface->m_Requirements.size())
+            {
+                continue;
+            }
+            const auto& candidate = entry.m_Interface->m_Requirements[entry.m_RequirementIndex];
+            if (candidate.m_Name != name)
+            {
+                continue;
+            }
+            if (requirement && requirement != &candidate)
+            {
+                FailNonthrowing(m_S, "E0416",
+                                "method '" + name + "' of interface '" + k_Shown +
+                                    "' is ambiguous between parent interfaces '" + reqInterface->m_Name + "' and '" +
+                                    entry.m_Interface->m_Name + "'",
+                                span);
+                return nullptr;
+            }
+            requirement = &candidate;
+            reqInterface = entry.m_Interface;
             slot = static_cast<int>(i);
         }
     }
-    const std::string k_Shown = Display(*receiver.m_Element);
+    else
+    {
+        for (size_t i = 0; i < interface->m_Requirements.size(); ++i)
+        {
+            if (interface->m_Requirements[i].m_Name == name)
+            {
+                requirement = &interface->m_Requirements[i];
+                slot = static_cast<int>(i);
+            }
+        }
+    }
     if (!requirement)
     {
         FailNonthrowing(m_S, "E0102", "interface '" + k_Shown + "' has no method '" + name + "'", span);
@@ -565,18 +936,111 @@ auto Checker::DynMethod(const Type& receiver, const std::string& name, Span span
                 SetActiveTypeParameters(m_Program, m_Scope);
             }
         } k_Restore{m_Program, scope};
-        Unit& owner = InterfaceUnit(*interface);
+        Unit& owner = InterfaceUnit(*reqInterface);
+        const std::vector<Type> k_ParentArgs =
+            reqInterface == interface || reqInterface->m_Generics.empty()
+                ? std::vector<Type>{}
+                : FindParentArgsFor(m_Program, interface, {}, reqInterface, *receiver.m_Element);
+        std::function<Type(const Type&)> resolveDynType = [&](const Type& t) -> Type
+        {
+            if (!reqInterface->m_Generics.empty() && !k_ParentArgs.empty())
+            {
+                if ((t.m_Form == Type::Form::Named || t.m_Form == Type::Form::Parameter) && !t.m_Args)
+                {
+                    for (size_t gi = 0; gi < reqInterface->m_Generics.size(); ++gi)
+                    {
+                        if (t.m_Name != reqInterface->m_Generics[gi].m_Name)
+                        {
+                            continue;
+                        }
+                        if (gi < k_ParentArgs.size())
+                        {
+                            return k_ParentArgs[gi];
+                        }
+                        if (const auto& def = reqInterface->m_Generics[gi].m_DefaultType)
+                        {
+                            return ResolveType(m_Program, owner, *def, span);
+                        }
+                    }
+                    return ResolveType(m_Program, owner, t, span);
+                }
+                if (t.m_Form == Type::Form::Named && t.m_Args && !t.m_Args->empty())
+                {
+                    Type copy = t;
+                    auto mappedArgs = std::make_shared<TypeArguments>();
+                    mappedArgs->reserve(t.m_Args->size());
+                    for (const auto& a : *t.m_Args)
+                    {
+                        if (a.m_Value)
+                        {
+                            mappedArgs->push_back(a);
+                            continue;
+                        }
+                        Type mapped = resolveDynType(a.m_Type);
+                        if (Aborted())
+                        {
+                            return Type{};
+                        }
+                        mappedArgs->push_back(TypeArgument{std::move(mapped), a.m_Value, a.m_Span, true});
+                    }
+                    copy.m_Args = std::move(mappedArgs);
+                    return ResolveType(m_Program, owner, copy, span);
+                }
+                if (t.m_Form == Type::Form::Tuple && t.m_Params)
+                {
+                    std::vector<Type> elems;
+                    elems.reserve(t.m_Params->size());
+                    for (const auto& te : *t.m_Params)
+                    {
+                        Type mapped = resolveDynType(te);
+                        if (Aborted())
+                        {
+                            return Type{};
+                        }
+                        elems.push_back(std::move(mapped));
+                    }
+                    return Type::Tuple(std::move(elems));
+                }
+                if (t.SignatureLeaf())
+                {
+                    return t.MapSignature(resolveDynType);
+                }
+                if (t.m_Element)
+                {
+                    Type elem = resolveDynType(*t.m_Element);
+                    if (Aborted())
+                    {
+                        return Type{};
+                    }
+                    if (t.m_Form == Type::Form::Result && t.m_Error)
+                    {
+                        Type err = resolveDynType(*t.m_Error);
+                        if (Aborted())
+                        {
+                            return Type{};
+                        }
+                        return Type::Result(std::move(elem), std::move(err));
+                    }
+                    if (t.m_Form == Type::Form::Array)
+                    {
+                        return RebuildArrayType(std::move(elem), t);
+                    }
+                    return Type::Compose(t.m_Form, std::move(elem));
+                }
+            }
+            return ResolveType(m_Program, owner, t, span);
+        };
         for (size_t i = 0; i < requirement->m_Parameters.size(); ++i)
         {
             auto copy = requirement->m_Parameters[i];
-            copy.m_Type = i == 0 ? receiver : ResolveType(m_Program, owner, copy.m_Type, span);
+            copy.m_Type = i == 0 ? receiver : resolveDynType(copy.m_Type);
             if (Aborted())
             {
                 return nullptr;
             }
             f->m_Parameters.push_back(std::move(copy));
         }
-        f->m_Result = ResolveType(m_Program, owner, requirement->m_Result, span);
+        f->m_Result = resolveDynType(requirement->m_Result);
         if (Aborted())
         {
             return nullptr;
@@ -585,7 +1049,7 @@ auto Checker::DynMethod(const Type& receiver, const std::string& name, Span span
     RequirementBorrowSources(*f, *requirement);
     f->m_ReplacesParameters.assign(f->m_Parameters.size(), false);
     // Hover / go-to-definition link the dynamic call to the requirement, like a bound call.
-    m_Links.RecordRequirement(f.get(), &InterfaceUnit(*interface), requirement);
+    m_Links.RecordRequirement(f.get(), &InterfaceUnit(*reqInterface), requirement);
     m_DynMethods.push_back(std::move(f));
     return m_DynMethods.back().get();
 }
@@ -1103,9 +1567,25 @@ void Checker::InterfaceCoercion(E& e, const Type& target)
     // field_names marks each slot: "" = not callable through `&I`, "?" = to resolve.
     if (NeedsSubstitution(k_Concrete))
     {
-        for (const auto& r : interface->m_Requirements)
+        if (!interface->m_EffectiveSlots.empty())
         {
-            cast->m_FieldNames.emplace_back(DynRefusal(r).empty() ? "?" : "");
+            for (const auto& entry : interface->m_EffectiveSlots)
+            {
+                if (!entry.m_Interface || entry.m_RequirementIndex >= entry.m_Interface->m_Requirements.size())
+                {
+                    cast->m_FieldNames.emplace_back();
+                    continue;
+                }
+                const auto& r = entry.m_Interface->m_Requirements[entry.m_RequirementIndex];
+                cast->m_FieldNames.emplace_back(DynRefusal(r).empty() ? "?" : "");
+            }
+        }
+        else
+        {
+            for (const auto& r : interface->m_Requirements)
+            {
+                cast->m_FieldNames.emplace_back(DynRefusal(r).empty() ? "?" : "");
+            }
         }
         cast->m_Args.push_back(std::move(e));
         e = std::move(cast);
@@ -1127,8 +1607,24 @@ void Checker::InterfaceCoercion(E& e, const Type& target)
     std::vector<std::shared_ptr<const InstanceCall>> slotCalls;
     const std::string k_Key = ConformanceKey(m_Program, k_Concrete);
     std::vector<std::string> slots;
-    for (const auto& r : interface->m_Requirements)
+    const bool k_HasEffective = !interface->m_EffectiveSlots.empty();
+    const size_t k_SlotCount = k_HasEffective ? interface->m_EffectiveSlots.size() : interface->m_Requirements.size();
+    for (size_t i = 0; i < k_SlotCount; ++i)
     {
+        const Interface* slotInterface = interface;
+        size_t reqIndex = i;
+        if (k_HasEffective)
+        {
+            slotInterface = interface->m_EffectiveSlots[i].m_Interface;
+            reqIndex = interface->m_EffectiveSlots[i].m_RequirementIndex;
+        }
+        if (!slotInterface || reqIndex >= slotInterface->m_Requirements.size())
+        {
+            slots.emplace_back();
+            slotCalls.emplace_back();
+            continue;
+        }
+        const auto& r = slotInterface->m_Requirements[reqIndex];
         if (!DynRefusal(r).empty())
         {
             slots.emplace_back();
@@ -1136,10 +1632,28 @@ void Checker::InterfaceCoercion(E& e, const Type& target)
             continue;
         }
         const Function* method = nullptr;
-        if (const auto k_Met = m_Program.m_ConformanceMethods.find({interface, k_Key, "", r.m_Name});
+        const std::string k_SlotSpec =
+            slotInterface->m_Generics.empty()
+                ? std::string{}
+                : BoundArgumentsText(*slotInterface,
+                                     slotInterface == interface
+                                         ? std::vector<Type>{}
+                                         : FindParentArgsFor(m_Program, interface, {}, slotInterface, k_Concrete),
+                                     k_Concrete);
+        if (const auto k_Met = m_Program.m_ConformanceMethods.find({slotInterface, k_Key, k_SlotSpec, r.m_Name});
             k_Met != m_Program.m_ConformanceMethods.end())
         {
             method = k_Met->second.first;
+        }
+        if (!method && slotInterface != interface)
+        {
+            const std::string k_ChildSpec =
+                interface->m_Generics.empty() ? std::string{} : BoundArgumentsText(*interface, {}, k_Concrete);
+            if (const auto k_Met = m_Program.m_ConformanceMethods.find({interface, k_Key, k_ChildSpec, r.m_Name});
+                k_Met != m_Program.m_ConformanceMethods.end())
+            {
+                method = k_Met->second.first;
+            }
         }
         if (!method)
         {

@@ -384,6 +384,32 @@ auto InterfaceText(const Module& module) -> std::string
     // R4c c2: an impl elsewhere checks against these (unresolved spellings, Self
     // kept); a module without interfaces / impls keeps its text byte for byte
     // (D567).
+    const auto k_Spell = [](const auto& self, std::string& to, const Type& t) -> void
+    {
+        to += t.m_Name.Str();
+        to.push_back('/');
+        AppendSurfaceInt(to, static_cast<int>(t.m_Form));
+        if (t.m_Element)
+        {
+            to.push_back('[');
+            self(self, to, *t.m_Element);
+            to.push_back(']');
+        }
+        if (t.m_Args)
+        {
+            to.push_back('<');
+            for (const auto& a : *t.m_Args)
+            {
+                self(self, to, a.m_Type);
+                to.push_back(',');
+            }
+            to.push_back('>');
+        }
+    };
+    const auto k_Written = [&](std::string& to, const Type& t)
+    {
+        k_Spell(k_Spell, to, t);
+    };
     for (const auto& interface : module.m_Interfaces)
     {
         if (!interface.m_PublicSymbol)
@@ -400,6 +426,36 @@ auto InterfaceText(const Module& module) -> std::string
         out += "interface ";
         out += interface.m_Name;
         AppendGenericNames(out, interface.m_Generics);
+        if (!interface.m_Parents.empty())
+        {
+            out += ": ";
+            for (size_t i = 0; i < interface.m_Parents.size(); ++i)
+            {
+                if (i != 0)
+                {
+                    out += ", ";
+                }
+                const auto& parent = interface.m_Parents[i];
+                k_Written(out, parent.m_Type);
+                if (parent.m_Resolved)
+                {
+                    out.push_back('=');
+                    out += parent.m_Resolved->m_ModuleName;
+                    out += "::";
+                    out += parent.m_Resolved->m_Name;
+                }
+                if (!parent.m_Args.empty())
+                {
+                    out.push_back('<');
+                    for (const auto& arg : parent.m_Args)
+                    {
+                        k_Written(out, arg);
+                        out.push_back(',');
+                    }
+                    out.push_back('>');
+                }
+            }
+        }
         k_Directives(interface.m_Annotations);
         out += " {";
         for (const auto& a : interface.m_Types)
@@ -467,32 +523,6 @@ auto InterfaceText(const Module& module) -> std::string
     }
     // IS1 A2: list conformances WITH interface args (`Into<A>` vs `Into<B>`
     // differ) and the module-scope associated types they map through (D475).
-    const auto k_Spell = [](const auto& self, std::string& to, const Type& t) -> void
-    {
-        to += t.m_Name.Str();
-        to.push_back('/');
-        AppendSurfaceInt(to, static_cast<int>(t.m_Form));
-        if (t.m_Element)
-        {
-            to.push_back('[');
-            self(self, to, *t.m_Element);
-            to.push_back(']');
-        }
-        if (t.m_Args)
-        {
-            to.push_back('<');
-            for (const auto& a : *t.m_Args)
-            {
-                self(self, to, a.m_Type);
-                to.push_back(',');
-            }
-            to.push_back('>');
-        }
-    };
-    const auto k_Written = [&](std::string& to, const Type& t)
-    {
-        k_Spell(k_Spell, to, t);
-    };
     for (const auto& c : module.m_Conformances)
     {
         out += "conform ";
@@ -503,6 +533,11 @@ auto InterfaceText(const Module& module) -> std::string
         k_Written(out, c.m_InterfaceType);
         out += " for ";
         k_Written(out, c.m_Target);
+        if (!c.m_DelegateField.empty())
+        {
+            out += " delegate=";
+            out += c.m_DelegateField;
+        }
         // H4.1b: a conditional head decides which instances opt in. Foreign
         // statements resolve a copy of their parameters on the statement record.
         const auto& head = c.m_StatementRecord && *c.m_StatementRecord < module.m_StatementRecords.size()

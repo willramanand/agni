@@ -506,6 +506,12 @@ void Parser::ParseEnumDeclaration(Module& m, Function& f, bool linearEnum, bool 
                     return;
                 }
                 const Span k_FirstSpan{k_FirstStart.m_Start, m_Tokens[m_Position - 1].m_Span.m_End};
+                if (At("("))
+                {
+                    Fail("E0003", "field delegation is only permitted in a struct direct conformance list",
+                         Peek().m_Span);
+                    return;
+                }
                 if (Eat("impl"))
                 {
                     enumeration.m_ReprType = std::move(firstType);
@@ -871,7 +877,7 @@ void Parser::ParseStructDeclaration(Module& m, Function& f, bool reflectStruct, 
         if (Eat(":"))
         {
             ParseConformanceList(m, Type{structure.m_Name}, k_StructureName.m_Span, false, structure.m_TargetConditions,
-                                 m.m_Structures.size());
+                                 m.m_Structures.size(), false, !cUnion);
             if (m_Stopped)
             {
                 return;
@@ -1293,6 +1299,37 @@ void Parser::ParseInterfaceDeclaration(Module& m, Function& f, bool unsafeInterf
     if (m_Stopped)
     {
         return;
+    }
+    if (m_LanguageMode == LanguageMode::Beta2026 && Eat(":"))
+    {
+        if (At("{"))
+        {
+            Fail("E0003", "expected at least one parent interface after ':'", Peek().m_Span);
+            return;
+        }
+        do
+        {
+            Interface::ParentInterface parent;
+            parent.m_Span.m_Start = Peek().m_Span.m_Start;
+            parent.m_Type = ParseType();
+            if (m_Stopped)
+            {
+                return;
+            }
+            parent.m_Span.m_End = m_Tokens[m_Position - 1].m_Span.m_End;
+            if (At("("))
+            {
+                Fail("E0003", "field delegation is only valid in a struct conformance list, not on an interface parent",
+                     Peek().m_Span);
+                return;
+            }
+            if (At("+"))
+            {
+                Fail("E0003", "separate interface parents with ',', not '+'", Peek().m_Span);
+                return;
+            }
+            interface.m_Parents.push_back(std::move(parent));
+        } while (Eat(","));
     }
     const size_t k_Open = m_Position;
     const auto k_Lbrace = Need("{");

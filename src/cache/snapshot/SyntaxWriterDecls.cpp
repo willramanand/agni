@@ -361,9 +361,20 @@ void AstEncoder::WriteModule(const Module& m)
         WriteTargetPreds(iface.m_TargetConditions);
         m_W.WriteBool(iface.m_Poisoned);
         m_W.WriteBool(iface.m_Placeholder);
-        m_W.WriteBool(iface.m_UnsafeInterface);
+        const uint8_t k_IfaceFlags =
+            static_cast<uint8_t>((iface.m_UnsafeInterface ? 1u : 0u) | (!iface.m_Parents.empty() ? 2u : 0u));
+        m_W.WriteU8(k_IfaceFlags);
         m_W.WriteSpan(iface.m_Doc);
         WriteBuiltinAnns(iface.m_Annotations);
+        if (!iface.m_Parents.empty())
+        {
+            m_W.VecSize(iface.m_Parents.size());
+            for (const auto& parent : iface.m_Parents)
+            {
+                WriteType(parent.m_Type);
+                m_W.WriteSpan(parent.m_Span);
+            }
+        }
     }
     m_W.VecSize(m.m_StdOnly.size());
     for (const auto& pr : m.m_StdOnly)
@@ -404,7 +415,14 @@ void AstEncoder::WriteModule(const Module& m)
             m_W.WriteVarUint(*cd.m_Owner);
         }
         m_W.WriteBool(cd.m_OwnerEnumeration);
-        m_W.WriteBool(cd.m_Poisoned);
+        const uint8_t k_CdFlags =
+            static_cast<uint8_t>((cd.m_Poisoned ? 1u : 0u) | (!cd.m_DelegateField.empty() ? 2u : 0u));
+        m_W.WriteU8(k_CdFlags);
+        if (!cd.m_DelegateField.empty())
+        {
+            m_W.WriteString(cd.m_DelegateField);
+            m_W.WriteSpan(cd.m_DelegateSpan);
+        }
     }
     m_W.VecSize(m.m_AssociatedDefinitions.size());
     for (const auto& ad : m.m_AssociatedDefinitions)

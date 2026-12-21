@@ -521,12 +521,37 @@ void AstDecoder::ReadModule(Module& m)
         ReadTargetPreds(iface.m_TargetConditions);
         iface.m_Poisoned = m_R.ReadBool();
         iface.m_Placeholder = m_R.ReadBool();
-        iface.m_UnsafeInterface = m_R.ReadBool();
+        const uint8_t k_IfaceFlags = m_R.ReadU8();
+        if (m_R.m_Failed || (k_IfaceFlags & ~uint8_t{3u}) != 0)
+        {
+            m_R.Fail();
+            return;
+        }
+        iface.m_UnsafeInterface = (k_IfaceFlags & 1u) != 0;
+        const bool k_HasParents = (k_IfaceFlags & 2u) != 0;
         iface.m_Doc = m_R.ReadSpan();
         ReadBuiltinAnns(iface.m_Annotations);
         if (m_R.m_Failed)
         {
             return;
+        }
+        if (k_HasParents)
+        {
+            const size_t k_Pn = m_R.Count(k_AstCodecMaxVecItems, 4);
+            if (m_R.m_Failed)
+            {
+                return;
+            }
+            iface.m_Parents.resize(k_Pn);
+            for (size_t j = 0; j < k_Pn; ++j)
+            {
+                ReadType(iface.m_Parents[j].m_Type);
+                iface.m_Parents[j].m_Span = m_R.ReadSpan();
+                if (m_R.m_Failed)
+                {
+                    return;
+                }
+            }
         }
     }
     const size_t k_Son = m_R.Count(k_AstCodecMaxVecItems, 3);
@@ -582,7 +607,18 @@ void AstDecoder::ReadModule(Module& m)
             cd.m_Owner = static_cast<size_t>(m_R.ReadVarUint());
         }
         cd.m_OwnerEnumeration = m_R.ReadBool();
-        cd.m_Poisoned = m_R.ReadBool();
+        const uint8_t k_CdFlags = m_R.ReadU8();
+        if (m_R.m_Failed || (k_CdFlags & ~uint8_t{3u}) != 0)
+        {
+            m_R.Fail();
+            return;
+        }
+        cd.m_Poisoned = (k_CdFlags & 1u) != 0;
+        if ((k_CdFlags & 2u) != 0)
+        {
+            cd.m_DelegateField = m_R.ReadString();
+            cd.m_DelegateSpan = m_R.ReadSpan();
+        }
         if (m_R.m_Failed)
         {
             return;

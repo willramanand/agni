@@ -609,9 +609,92 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactiveSpans)
             ReadTargetPreds(iface.m_TargetConditions);
             iface.m_Poisoned = m_R.ReadBool();
             iface.m_Placeholder = m_R.ReadBool();
-            iface.m_UnsafeInterface = m_R.ReadBool();
+            const uint8_t k_IfaceFlags = m_R.ReadU8();
+            if (m_R.m_Failed || (k_IfaceFlags & ~uint8_t{3u}) != 0)
+            {
+                m_R.Fail();
+                return;
+            }
+            iface.m_UnsafeInterface = (k_IfaceFlags & 1u) != 0;
+            const bool k_HasParents = (k_IfaceFlags & 2u) != 0;
             iface.m_Doc = m_R.ReadSpan();
             ReadBuiltinAnns(iface.m_Annotations);
+            if (k_HasParents)
+            {
+                const size_t k_Pn = m_R.Count(k_MaxVecItems, 4);
+                if (m_R.m_Failed)
+                {
+                    return;
+                }
+                iface.m_Parents.resize(k_Pn);
+                for (size_t j = 0; j < k_Pn; ++j)
+                {
+                    ReadType(iface.m_Parents[j].m_Type, false);
+                    iface.m_Parents[j].m_Span = m_R.ReadSpan();
+                    auto resolved = ReadIfaceRef();
+                    if (!resolved.m_ModuleName.empty())
+                    {
+                        if (m_Fixups)
+                        {
+                            m_Fixups->m_IfaceParentFixups.push_back({i, j, std::move(resolved)});
+                        }
+                        else
+                        {
+                            iface.m_Parents[j].m_Resolved = ResolveIface(resolved).second;
+                            if (!iface.m_Parents[j].m_Resolved)
+                            {
+                                m_R.Fail();
+                                return;
+                            }
+                        }
+                    }
+                    const size_t k_An = m_R.Count(k_MaxVecItems, 3);
+                    if (m_R.m_Failed)
+                    {
+                        return;
+                    }
+                    iface.m_Parents[j].m_Args.resize(k_An);
+                    for (size_t k = 0; k < k_An; ++k)
+                    {
+                        ReadType(iface.m_Parents[j].m_Args[k], false);
+                    }
+                    if (m_R.m_Failed)
+                    {
+                        return;
+                    }
+                }
+                const size_t k_Sn = m_R.Count(k_MaxVecItems, 2);
+                if (m_R.m_Failed)
+                {
+                    return;
+                }
+                iface.m_EffectiveSlots.resize(k_Sn);
+                for (size_t j = 0; j < k_Sn; ++j)
+                {
+                    auto slotIface = ReadIfaceRef();
+                    const uint64_t k_ReqIdx = m_R.ReadVarUint();
+                    if (m_R.m_Failed || slotIface.m_ModuleName.empty() || k_ReqIdx > k_MaxVecItems)
+                    {
+                        m_R.Fail();
+                        return;
+                    }
+                    iface.m_EffectiveSlots[j].m_RequirementIndex = static_cast<size_t>(k_ReqIdx);
+                    if (m_Fixups)
+                    {
+                        m_Fixups->m_IfaceSlotFixups.push_back({i, j, std::move(slotIface)});
+                    }
+                    else
+                    {
+                        const Interface* resolved = ResolveIface(slotIface).second;
+                        if (!resolved || iface.m_EffectiveSlots[j].m_RequirementIndex >= resolved->m_Requirements.size())
+                        {
+                            m_R.Fail();
+                            return;
+                        }
+                        iface.m_EffectiveSlots[j].m_Interface = resolved;
+                    }
+                }
+            }
         }
     }
     {
@@ -799,7 +882,18 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactiveSpans)
                 cd.m_Owner = static_cast<size_t>(m_R.ReadVarUint());
             }
             cd.m_OwnerEnumeration = m_R.ReadBool();
-            cd.m_Poisoned = m_R.ReadBool();
+            const uint8_t k_CdFlags = m_R.ReadU8();
+            if (m_R.m_Failed || (k_CdFlags & ~uint8_t{3u}) != 0)
+            {
+                m_R.Fail();
+                return;
+            }
+            cd.m_Poisoned = (k_CdFlags & 1u) != 0;
+            if ((k_CdFlags & 2u) != 0)
+            {
+                cd.m_DelegateField = m_R.ReadString();
+                cd.m_DelegateSpan = m_R.ReadSpan();
+            }
         }
     }
     {

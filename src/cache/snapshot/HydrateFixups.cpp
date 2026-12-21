@@ -161,6 +161,31 @@ auto ApplyUnitFixups(HydrateContext& ctx, StdSnapshotHydration& hydration) -> bo
             }
             u.m_Module.m_Enumerations[f.m_EnumIdx].m_GenericUnit = gu;
         }
+        for (const auto& f : fx.m_IfaceParentFixups)
+        {
+            const auto k_Resolved = k_ResolveIface(f.m_Resolved);
+            if (!k_Resolved.second || f.m_IfaceIdx >= u.m_Module.m_Interfaces.size() ||
+                f.m_ParentIdx >= u.m_Module.m_Interfaces[f.m_IfaceIdx].m_Parents.size())
+            {
+                return false;
+            }
+            u.m_Module.m_Interfaces[f.m_IfaceIdx].m_Parents[f.m_ParentIdx].m_Resolved = k_Resolved.second;
+        }
+        for (const auto& f : fx.m_IfaceSlotFixups)
+        {
+            const auto k_Resolved = k_ResolveIface(f.m_Interface);
+            if (!k_Resolved.second || f.m_IfaceIdx >= u.m_Module.m_Interfaces.size() ||
+                f.m_SlotIdx >= u.m_Module.m_Interfaces[f.m_IfaceIdx].m_EffectiveSlots.size())
+            {
+                return false;
+            }
+            auto& slot = u.m_Module.m_Interfaces[f.m_IfaceIdx].m_EffectiveSlots[f.m_SlotIdx];
+            if (slot.m_RequirementIndex >= k_Resolved.second->m_Requirements.size())
+            {
+                return false;
+            }
+            slot.m_Interface = k_Resolved.second;
+        }
         for (const auto& f : fx.m_GenericParamIfaces)
         {
             f.m_Param->m_Interfaces.clear();

@@ -11,6 +11,7 @@
 #include "diagnostics/Recovery.hpp"
 #include "language/LangItems.hpp"
 #include "model/Declarations.hpp"
+#include "model/Display.hpp"
 #include "model/GenericParam.hpp"
 #include "model/Module.hpp"
 #include "model/Program.hpp"
@@ -23,9 +24,11 @@
 #include "sema/generics/SelfTypes.hpp"
 #include "sema/generics/StructuralBounds.hpp"
 #include "sema/ImportedSymbols.hpp"
+#include "sema/InstanceTypes.hpp"
 #include "sema/MemberLookup.hpp"
 #include "sema/passes/Deprecation.hpp"
 #include "sema/passes/Signatures.hpp"
+#include "sema/Substitution.hpp"
 #include "sema/types/Resolve.hpp"
 #include "source/PackageSpelling.hpp"
 #include "source/SourceFile.hpp"
@@ -135,6 +138,237 @@ void ImplyOrderEquality(const Program& program, Source& source, GenericParam& p)
     // bounded_requirement_fails reads the member's added bounds from the end.
     p.m_Interfaces.emplace(p.m_Interfaces.begin(), owner, eq);
     p.m_InterfaceArgs.emplace(p.m_InterfaceArgs.begin());
+}
+
+auto FindInterfaceUnit(Program& program, const Interface* interface) -> Unit*
+{
+    if (!interface)
+    {
+        return nullptr;
+    }
+    for (const auto& u : program.m_Units)
+    {
+        if (u->m_Module.m_Name == interface->m_ModuleName)
+        {
+            return u.get();
+        }
+    }
+    return nullptr;
+}
+
+constexpr size_t k_MaxParentExpansionDepth = 32;
+
+auto TypeMentionsSelf(const Program& program, const Type& t) -> bool
+{
+    if ((t.m_Form == Type::Form::Named || t.m_Form == Type::Form::Parameter) && t.m_Name == "Self" && !t.m_Args)
+    {
+        return true;
+    }
+    if (t.m_Form == Type::Form::Named)
+    {
+        if (t.m_Args)
+        {
+            return std::ranges::any_of(*t.m_Args,
+                                       [&](const TypeArgument& a)
+                                       {
+                                           return TypeMentionsSelf(program, a.m_Type);
+                                       });
+        }
+        if (const auto k_S = program.m_Structures->find(t.m_Name);
+            k_S != program.m_Structures->end() && k_S->second->m_InstanceOf)
+        {
+            return std::ranges::any_of(k_S->second->m_InstanceArgs,
+                                       [&](const Type& a)
+                                       {
+                                           return TypeMentionsSelf(program, a);
+                                       });
+        }
+        if (const auto k_E = program.m_Enumerations->find(t.m_Name);
+            k_E != program.m_Enumerations->end() && k_E->second->m_InstanceOf)
+        {
+            return std::ranges::any_of(k_E->second->m_InstanceArgs,
+                                       [&](const Type& a)
+                                       {
+                                           return TypeMentionsSelf(program, a);
+                                       });
+        }
+        return false;
+    }
+    return (t.m_Element && TypeMentionsSelf(program, *t.m_Element)) ||
+           (t.m_Error && TypeMentionsSelf(program, *t.m_Error)) ||
+           (t.m_Params && std::ranges::any_of(*t.m_Params,
+                                              [&](const Type& tp)
+                                              {
+                                                  return TypeMentionsSelf(program, tp);
+                                              }));
+}
+
+auto SubstituteSelfInType(Program& program, const Type& t, const Type& selfType) -> Type
+{
+    if (!TypeMentionsSelf(program, t))
+    {
+        return t;
+    }
+    if ((t.m_Form == Type::Form::Named || t.m_Form == Type::Form::Parameter) && t.m_Name == "Self" && !t.m_Args)
+    {
+        return selfType;
+    }
+    if (t.m_Form == Type::Form::Named)
+    {
+        if (t.m_Args && !t.m_Args->empty())
+        {
+            std::vector<TypeArgument> newArgs;
+            newArgs.reserve(t.m_Args->size());
+            for (const auto& a : *t.m_Args)
+            {
+                newArgs.push_back(
+                    TypeArgument{SubstituteSelfInType(program, a.m_Type, selfType), a.m_Value, a.m_Span, a.m_Resolved});
+            }
+            Type copy = t;
+            copy.m_Args = std::make_shared<TypeArguments>(std::move(newArgs));
+            return copy;
+        }
+        return SubstituteInstanceType(program, t,
+                                      [&](const Type& arg)
+                                      {
+                                          return SubstituteSelfInType(program, arg, selfType);
+                                      });
+    }
+    if (t.m_Form == Type::Form::Tuple && t.m_Params)
+    {
+        std::vector<Type> elems;
+        elems.reserve(t.m_Params->size());
+        bool changed = false;
+        for (const auto& elem : *t.m_Params)
+        {
+            Type mapped = SubstituteSelfInType(program, elem, selfType);
+            if (mapped != elem)
+            {
+                changed = true;
+            }
+            elems.push_back(std::move(mapped));
+        }
+        return changed ? Type::Tuple(std::move(elems)) : t;
+    }
+    if (t.SignatureLeaf())
+    {
+        return t.MapSignature(
+            [&](const Type& tp)
+            {
+                return SubstituteSelfInType(program, tp, selfType);
+            });
+    }
+    if (!t.m_Element)
+    {
+        return t;
+    }
+    Type element = SubstituteSelfInType(program, *t.m_Element, selfType);
+    if (t.m_Form == Type::Form::Result && t.m_Error)
+    {
+        return Type::Result(std::move(element), SubstituteSelfInType(program, *t.m_Error, selfType));
+    }
+    if (t.m_Form == Type::Form::Array)
+    {
+        return RebuildArrayType(std::move(element), t);
+    }
+    return Type::Compose(t.m_Form, std::move(element));
+}
+
+auto SubstituteInterfaceArg(Program& program, const Interface& child, const std::vector<Type>& childArgs,
+                            const Type& t, const Type& selfType) -> Type
+{
+    Type withSelf = SubstituteSelfInType(program, t, selfType);
+    if (child.m_Generics.empty())
+    {
+        return withSelf;
+    }
+    std::vector<Type> fullArgs = childArgs;
+    for (size_t i = fullArgs.size(); i < child.m_Generics.size(); ++i)
+    {
+        const auto& def = child.m_Generics[i].m_DefaultType;
+        if (!def)
+        {
+            break;
+        }
+        fullArgs.push_back(SubstituteSelfInType(program, *def, selfType));
+    }
+    if (fullArgs.empty())
+    {
+        return withSelf;
+    }
+    return SubstituteTypeParams(program, child.m_Generics, fullArgs, withSelf);
+}
+
+void ExpandParentInterfaces(Program& program, GenericParam& p)
+{
+    if (p.m_Interfaces.empty())
+    {
+        return;
+    }
+    p.m_InterfaceArgs.resize(p.m_Interfaces.size());
+    struct Entry
+    {
+        Unit* m_Owner = nullptr;
+        const Interface* m_Interface = nullptr;
+        std::vector<Type> m_Args;
+        std::string m_Key;
+        size_t m_Depth = 0;
+    };
+    std::vector<Entry> expanded;
+    std::vector<Entry> worklist;
+    const size_t k_Initial = p.m_Interfaces.size();
+    for (size_t i = 0; i < k_Initial; ++i)
+    {
+        const Interface* iface = p.m_Interfaces[i].second;
+        if (!iface)
+        {
+            continue;
+        }
+        Entry e{p.m_Interfaces[i].first, iface, p.m_InterfaceArgs[i],
+                BoundArgumentsText(*iface, p.m_InterfaceArgs[i], p.m_Type), 0};
+        expanded.push_back(e);
+        worklist.push_back(std::move(e));
+    }
+    for (size_t cursor = 0; cursor < worklist.size(); ++cursor)
+    {
+        const Interface* current = worklist[cursor].m_Interface;
+        const size_t k_Depth = worklist[cursor].m_Depth;
+        if (!current || current->m_Poisoned || k_Depth >= k_MaxParentExpansionDepth)
+        {
+            continue;
+        }
+        const std::vector<Type> currentArgs = worklist[cursor].m_Args;
+        for (const auto& parent : current->m_Parents)
+        {
+            if (!parent.m_Resolved || parent.m_Resolved->m_Poisoned)
+            {
+                continue;
+            }
+            std::vector<Type> parentArgs;
+            parentArgs.reserve(parent.m_Args.size());
+            for (const auto& arg : parent.m_Args)
+            {
+                parentArgs.push_back(SubstituteInterfaceArg(program, *current, currentArgs, arg, p.m_Type));
+            }
+            const std::string k_ParentKey = BoundArgumentsText(*parent.m_Resolved, parentArgs, p.m_Type);
+            const bool k_Already = std::ranges::any_of(expanded,
+                                                       [&](const Entry& seen)
+                                                       {
+                                                           return seen.m_Interface == parent.m_Resolved &&
+                                                                  seen.m_Key == k_ParentKey;
+                                                       });
+            if (k_Already)
+            {
+                continue;
+            }
+            Entry next{FindInterfaceUnit(program, parent.m_Resolved), parent.m_Resolved, std::move(parentArgs),
+                       k_ParentKey, k_Depth + 1};
+            p.m_Interfaces.emplace_back(next.m_Owner, next.m_Interface);
+            p.m_InterfaceArgs.push_back(next.m_Args);
+            expanded.push_back(next);
+            worklist.push_back(std::move(next));
+        }
+    }
 }
 
 } // namespace
@@ -521,6 +755,7 @@ void ResolveBounds(Program& program, Unit& unit, std::vector<GenericParam>& gene
             p.m_Interfaces.emplace_back(owner, interface);
             p.m_InterfaceArgs.push_back(std::move(arguments));
         }
+        ExpandParentInterfaces(program, p);
         ImplyOrderEquality(program, source, p);
         if (HasThreadBail())
         {

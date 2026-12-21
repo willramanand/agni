@@ -896,7 +896,7 @@ public:
     // hostile input; no count cap (D-none).
     void ParseConformanceList(Module& m, const Type& target, Span targetSpan, bool statement,
                               const std::vector<TargetPredicate>& conditions, std::optional<size_t> owner = {},
-                              bool ownerEnumeration = false);
+                              bool ownerEnumeration = false, bool allowDelegation = false);
     // IS1 A1: at a `<` after a receiver segment, true when its matching `>` is
     // followed by `.`
     // (`fn Vec3.Mul<f32>.mul`), false for a method's own generics (`fn
