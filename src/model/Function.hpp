@@ -357,6 +357,22 @@ struct Function
     bool m_TestSerial = false;
     bool m_Bench = false;
     bool m_PanicHook = false;
+    // Edition 3 (§2.1, §2.5): source-written receiver mode and associated `::` head flag.
+    // Stored in the 4-byte padding before m_TestName so sizeof(Function) remains unchanged.
+    enum class WrittenReceiverMode : uint8_t
+    {
+        None = 0,
+        Shared = 1,
+        Mutable = 2,
+        ByValue = 3,
+        FieldView = 4,
+    };
+    WrittenReceiverMode m_WrittenReceiverMode = WrittenReceiverMode::None;
+    bool m_AssociatedSyntax = false;
+    // Edition 3 (§2.3, §2.4): true when a Beta2026 `::` prefix before `.member` or `::member`
+    // has >=2 segments without explicit `<Args>` (`fn A::B.m` / `fn A::B::m`), so sema resolves
+    // whether `A::B` is `module::Type` or `Type::Interface` without parser symbol lookup.
+    bool m_AmbiguousColonQualifier = false;
     std::string m_TestName, m_TestPanics;
     std::vector<std::string> m_TestTags;
 };

@@ -155,10 +155,13 @@ struct Expr
     bool m_ParamsPack = false;
     size_t m_TreeDepth = 1;
     size_t m_ModuleSegments = 0;
-    // `size_of<T>()`, `ArrayList<u8>.create()`: explicit type arguments on a Name
+    // `size_of<T>()`, `ArrayList<u8>::create()`: explicit type arguments on a Name
     // (spec section 11 expression rule, D560); refused by the checker (E0901)
     // until generics are checked.
     std::shared_ptr<const TypeArguments> m_TypeArgs;
+    // Edition 3 (§2.4, §5.5, P02): when both owner and member type arguments are written
+    // (`Store<User>::map<Key>(...)`), owner arguments live here and member arguments in m_TypeArgs.
+    std::shared_ptr<const TypeArguments> m_OwnerTypeArgs;
     std::shared_ptr<const InstanceCall> m_InstanceCall; // R4c c4: set on a generic fn's call
     // IS1 A6 slice 2: a bound call's interface (Function::bound_interface), else
     // nullptr.
@@ -213,6 +216,9 @@ struct Expr
     // T where x already is T or widens to it (D935); `agni check --lint` reports
     // it (W0921).
     bool m_RedundantCast = false;
+    // Edition 3 (§2.4): set when `::` was written for a type-level member path
+    // (`Player::spawn`, `Direction::north`, `T::Item`, `u32::from_le_bytes`, `T::get(&t)`).
+    bool m_TypeLevelPath = false;
     bool m_UnionMember = false; // H3.1b3: Member of a `c union` (a borrow takes the whole union)
     bool m_Terminates = false;
     bool m_StatementMatch = false;

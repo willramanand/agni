@@ -381,6 +381,10 @@ void AstWriter::WriteEnumeration(const Enumeration& e, bool isProgramOwned, cons
     {
         flags |= (1u << 12u);
     }
+    if (e.m_ColonSingleTarget.HasValue())
+    {
+        flags |= (1u << 13u);
+    }
     m_W.WriteU16(flags);
     m_W.WriteVarInt(e.m_ImportPhase);
     m_W.WriteSpan(e.m_Doc);
@@ -434,6 +438,11 @@ void AstWriter::WriteEnumeration(const Enumeration& e, bool isProgramOwned, cons
         }
     }
     WriteCapFormulas(e.m_CapFormulas);
+    if (e.m_ColonSingleTarget.HasValue())
+    {
+        WriteType(*e.m_ColonSingleTarget);
+        m_W.WriteSpan(e.m_ColonSingleSpan);
+    }
 }
 
 void AstWriter::WriteAssocType(const AssociatedType& a)

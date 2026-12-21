@@ -108,6 +108,7 @@ void ResolveInterfaceSignatures(Program& program, const PhaseUnits& units, Decla
             for (size_t reqIdx = 0; reqIdx < interface.m_Requirements.size(); ++reqIdx)
             {
                 auto& r = interface.m_Requirements[reqIdx];
+                r.m_Receiver = !r.m_AssociatedSyntax && HasSelfParameter(r.m_Parameters);
                 if (!r.m_Body)
                 {
                     continue;
@@ -120,7 +121,10 @@ void ResolveInterfaceSignatures(Program& program, const PhaseUnits& units, Decla
                 tmpl->m_PublicSymbol = interface.m_PublicSymbol;
                 tmpl->m_UnsafeFunction = r.m_UnsafeFunction;
                 tmpl->m_AsyncFunction = r.m_AsyncFunction;
-                tmpl->m_Receiver = HasSelfParameter(r.m_Parameters);
+                tmpl->m_Receiver = !r.m_AssociatedSyntax && HasSelfParameter(r.m_Parameters);
+                tmpl->m_WrittenReceiverMode = r.m_WrittenReceiverMode;
+                tmpl->m_AssociatedSyntax = r.m_AssociatedSyntax;
+                tmpl->m_ExpressionBody = r.m_ExpressionBody;
                 tmpl->m_DefaultBodyTemplate = true;
                 tmpl->m_TargetConditions = interface.m_TargetConditions;
                 tmpl->m_BorrowFrom = r.m_BorrowFrom;

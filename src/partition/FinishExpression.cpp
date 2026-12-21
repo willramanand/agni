@@ -146,7 +146,9 @@ auto Instantiator::FinishClone(const Expr& e, E c) -> E
     c->m_TreeDepth = e.m_TreeDepth;
     c->m_ModuleSegments = e.m_ModuleSegments;
     c->m_TypeArgs = e.m_TypeArgs;
+    c->m_OwnerTypeArgs = e.m_OwnerTypeArgs;
     c->m_TypeArgsOnType = e.m_TypeArgsOnType;
+    c->m_TypeLevelPath = e.m_TypeLevelPath;
     c->m_LinkName = e.m_LinkName;
     c->m_BoundInterface = e.m_BoundInterface;
     c->m_DynInterface = e.m_DynInterface;

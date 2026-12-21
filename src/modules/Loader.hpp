@@ -19,6 +19,7 @@
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "model/Declarations.hpp"
+#include "model/LanguageMode.hpp"
 #include "model/Module.hpp"
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
@@ -72,13 +73,14 @@ class ModuleLoader final
     SnapshotProvider& m_Snapshots;
     std::string m_RootPkgLabelOverride;
     const bool k_DeclOnlyStd;
+    const LanguageMode k_LanguageMode;
     // Lexes + parses an imported file, its summarized bodies left lazy when it
     // can; any surprise there (a diagnostic, an unconsumed skip) falls back to
     // the full parse. Touches only `source` and `module` (and body_skips' locked
     // key cache): the prefetch workers run it in parallel.
     [[nodiscard]]
     auto LexAndParse(Source& source, Module& module, std::vector<Span>* usedSkips = nullptr,
-                     bool declOnly = false) const -> bool;
+                     bool declOnly = false, bool shippedStd = false) const -> bool;
     // LoadProgramPartial (D245): an import that stops in the module it loads (a
     // syntax error there, an error reported in that unit) is dropped like any
     // failed import, not fatal.

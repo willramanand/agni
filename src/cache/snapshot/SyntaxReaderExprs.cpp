@@ -294,6 +294,7 @@ void AstDecoder::ReadExpr(Expr& e)
     e.m_LayoutQuery = k_GetBit(24);
     e.m_EmbedPending = k_GetBit(25);
     e.m_Autoref = k_GetBit(26);
+    e.m_TypeLevelPath = k_GetBit(27);
 
     const uint16_t k_Ext = m_R.ReadU16();
     ReadType(e.m_Type);
@@ -451,6 +452,10 @@ void AstDecoder::ReadExpr(Expr& e)
         {
             e.m_FieldIndices[i] = static_cast<size_t>(m_R.ReadVarUint());
         }
+    }
+    if (k_Ext & (1u << 13u))
+    {
+        e.m_OwnerTypeArgs = ReadTypeArgs();
     }
 }
 

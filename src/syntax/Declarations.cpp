@@ -529,6 +529,21 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
     }
     f.m_PackageOnly = stdOnly.m_Package;
     m_Pending.m_Visible = f.m_PublicSymbol;
+    const auto k_IsReceiverMod = [](const std::string& w)
+    {
+        return w == "mut" || w == "move";
+    };
+    const auto k_ModThenFn = [&](size_t idx) -> bool
+    {
+        if (m_LanguageMode == LanguageMode::Beta2026)
+        {
+            while (idx < m_Tokens.size() && k_IsReceiverMod(m_Tokens[idx].m_Text))
+            {
+                ++idx;
+            }
+        }
+        return idx < m_Tokens.size() && m_Tokens[idx].m_Text == "fn";
+    };
     const auto k_InlineFnFollows = [&]()
     {
         size_t t = m_Position + 1;
@@ -551,6 +566,13 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
         if (t < m_Tokens.size() && m_Tokens[t].m_Text == "unsafe")
         {
             ++t;
+        }
+        if (m_LanguageMode == LanguageMode::Beta2026)
+        {
+            while (t < m_Tokens.size() && k_IsReceiverMod(m_Tokens[t].m_Text))
+            {
+                ++t;
+            }
         }
         return t < m_Tokens.size() && m_Tokens[t].m_Text == "fn";
     };
@@ -576,7 +598,11 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
     }
     // L-7 slice 3: `[pub] const fn f(..)` is a function evaluable at compile
     // time.
-    if (At("const") && m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Text == "fn")
+    const bool k_ConstFn = At("const") &&
+                           (m_LanguageMode == LanguageMode::Beta2026
+                                ? k_ModThenFn(m_Position + 1)
+                                : (m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Text == "fn"));
+    if (k_ConstFn)
     {
         Take();
         f.m_ConstFn = true;
@@ -711,16 +737,18 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
         return;
     }
     bool writtenUnsafe = false;
-    if (At("unsafe") && m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Text == "fn")
+    if (At("unsafe") && k_ModThenFn(m_Position + 1))
     {
         Take();
         f.m_UnsafeFunction = true;
         writtenUnsafe = true;
     }
-    if (At("async") && m_Position + 1 < m_Tokens.size() &&
-        (m_Tokens[m_Position + 1].m_Text == "fn" ||
-         (m_Tokens[m_Position + 1].m_Text == "gen" && m_Position + 2 < m_Tokens.size() &&
-          m_Tokens[m_Position + 2].m_Text == "fn")))
+    if (At("async") &&
+        (k_ModThenFn(m_Position + 1) ||
+         (m_LanguageMode == LanguageMode::Beta2026 && m_Position + 1 < m_Tokens.size() &&
+          m_Tokens[m_Position + 1].m_Text == "unsafe" && k_ModThenFn(m_Position + 2)) ||
+         (m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Text == "gen" &&
+          m_Position + 2 < m_Tokens.size() && m_Tokens[m_Position + 2].m_Text == "fn")))
     {
         Span asyncGenSpan = Take().m_Span;
         if (Eat("gen"))
@@ -737,6 +765,27 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
         FailNote("E0901", "`gen fn` has been removed", k_GenSpan,
                  "implement `std::iter::Iterator` with `type Item = ...;` instead");
         return;
+    }
+    if (!writtenUnsafe && m_LanguageMode == LanguageMode::Beta2026 && At("unsafe") && k_ModThenFn(m_Position + 1))
+    {
+        Take();
+        f.m_UnsafeFunction = true;
+        writtenUnsafe = true;
+    }
+    if (m_LanguageMode == LanguageMode::Beta2026 && (At("mut") || At("move")) && k_ModThenFn(m_Position))
+    {
+        const auto k_FirstMod = Take();
+        if (At("mut") || At("move"))
+        {
+            const auto k_SecondMod = Take();
+            Fail("E0003",
+                 "duplicate or conflicting receiver modifier '" + k_FirstMod.m_Text + " " + k_SecondMod.m_Text +
+                     "' before 'fn'",
+                 {k_FirstMod.m_Span.m_Start, k_SecondMod.m_Span.m_End});
+            return;
+        }
+        f.m_WrittenReceiverMode = k_FirstMod.m_Text == "mut" ? Function::WrittenReceiverMode::Mutable
+                                                             : Function::WrittenReceiverMode::ByValue;
     }
     if (!At("fn"))
     {

@@ -196,23 +196,25 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
 {
     const bool k_Operands = std::exchange(m_GenericOperator, false); // nested calls: plain
     Bindings bound(f.m_Generics.size());
-    if (e->m_TypeArgs)
+    const auto k_BindList = [&](const TypeArguments& written, bool onType) -> bool
     {
-        const auto& written = *e->m_TypeArgs;
         // D476: args written on the type (`Pair<u8>.make()`) bind the template's params;
         // args on the method (`p.m<T>()`) bind the method's own.
         // L7.3: synthetic `$Fn*` bounds from bare `f: FnMut(..)` params are always inferred.
-        const GenericSlotPlan k_Plan = BuildGenericSlotPlan(f, e->m_TypeArgsOnType);
+        const GenericSlotPlan k_Plan = BuildGenericSlotPlan(f, onType);
         const auto k_Slots = MapWrittenTypeArgs(k_Plan, written.size(), false);
         if (!k_Slots)
         {
+            const Span k_ErrSpan = onType && !written.empty()
+                                       ? Span{written.front().m_Span.m_Start, written.back().m_Span.m_End}
+                                       : GenericNameSpan(m_S, *e);
             // D459: D115 names an E04xx code, not indexed yet; E0102 until it lands.
             FailNonthrowing(m_S, "E0102",
                             "'" + e->m_Text + "' takes " + std::to_string(k_Plan.m_VisibleCount) + " type argument" +
-                                (k_Plan.m_VisibleCount == 1 ? "" : "s") + (e->m_TypeArgsOnType ? " on its type" : "") +
-                                ", got " + std::to_string(written.size()),
-                            GenericNameSpan(m_S, *e));
-            return {};
+                                (k_Plan.m_VisibleCount == 1 ? "" : "s") + (onType ? " on its type" : "") + ", got " +
+                                std::to_string(written.size()),
+                            k_ErrSpan);
+            return false;
         }
         for (size_t wi = 0; wi < written.size(); ++wi)
         {
@@ -230,7 +232,7 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
                     bound[slot] = ConstTypeArgument(m_Program, m_Unit, param, e->m_Text, written[wi], &k_Locals);
                     if (Aborted())
                     {
-                        return {};
+                        return false;
                     }
                 }
                 continue;
@@ -241,10 +243,10 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
                                 "type parameter '" + param.m_Name + "' of '" + e->m_Text +
                                     "' takes a type, not a constant",
                                 written[wi].m_Span);
-                return {};
+                return false;
             }
             const bool k_UninitArg =
-                e->m_TypeArgsOnType &&
+                onType &&
                 ((f.m_MethodType && f.m_MethodType->m_Traits && f.m_MethodType->m_Traits->m_NeverDrops) ||
                  (f.m_Result.m_Traits && f.m_Result.m_Traits->m_NeverDrops));
             const UninitLinearArrayScope k_UninitScope(k_UninitArg);
@@ -253,9 +255,18 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
                               : ResolveLocalType(m_Program, m_Unit, m_Scopes, written[wi].m_Type, written[wi].m_Span);
             if (Aborted())
             {
-                return {};
+                return false;
             }
         }
+        return true;
+    };
+    if (e->m_OwnerTypeArgs && !k_BindList(*e->m_OwnerTypeArgs, true))
+    {
+        return {};
+    }
+    if (e->m_TypeArgs && !k_BindList(*e->m_TypeArgs, e->m_OwnerTypeArgs ? false : e->m_TypeArgsOnType))
+    {
+        return {};
     }
     if (instance && f.m_OwnerGenerics && !e->m_Args.empty())
     {
@@ -310,7 +321,8 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
     // for the other arguments, then takes the substituted parameter type as its expected one.
     const auto k_BareGenericCall = [&](const E& arg)
     {
-        if (arg->m_Kind != Expr::Kind::Call || arg->m_TypeArgs || arg->m_Text.find_last_of('.') != std::string::npos)
+        if (arg->m_Kind != Expr::Kind::Call || arg->m_TypeArgs || arg->m_OwnerTypeArgs ||
+            arg->m_Text.find_last_of('.') != std::string::npos)
         {
             return false;
         }

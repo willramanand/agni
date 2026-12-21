@@ -162,6 +162,9 @@ auto Instantiator::CreateMemoShell(const Function& g, const std::vector<Type>& a
     f->m_InferredReceiverView = g.m_InferredReceiverView;
     f->m_Span = g.m_Span;
     f->m_Receiver = g.m_Receiver;
+    f->m_WrittenReceiverMode = g.m_WrittenReceiverMode;
+    f->m_AssociatedSyntax = g.m_AssociatedSyntax;
+    f->m_AmbiguousColonQualifier = g.m_AmbiguousColonQualifier;
     f->m_UnsafeFunction = g.m_UnsafeFunction;
     f->m_UserAnnotations = g.m_UserAnnotations;
     f->m_TargetFeatures = g.m_TargetFeatures;

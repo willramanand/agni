@@ -1,11 +1,14 @@
 #include "sema/passes/Declare.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "base/StringHash.hpp"
@@ -22,6 +25,7 @@
 #include "model/Unit.hpp"
 #include "sema/generics/Owner.hpp"
 #include "sema/generics/Parameters.hpp"
+#include "sema/ImportedSymbols.hpp"
 #include "sema/MemberLookup.hpp"
 #include "sema/passes/CSymbols.hpp"
 #include "sema/passes/ConformanceDeclarations.hpp"
@@ -29,6 +33,8 @@
 #include "sema/passes/LanguageItems.hpp"
 #include "sema/passes/MarkerDeclarations.hpp"
 #include "sema/passes/Units.hpp"
+#include "sema/types/Aliases.hpp"
+#include "sema/types/EnumBacking.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 #include "TypedWalk.hpp"
@@ -573,6 +579,308 @@ void UnitDeclarations::DeclareFunctions(LexicalBinders& lexicalBinders, CSymbolT
     }
 }
 
+auto FindVisibleAliasSafe(Program& program, Unit& unit, const std::string& name) -> std::optional<VisibleAlias>
+{
+    const auto k_Selected = FindModuleMember(program, unit, name);
+    if (!k_Selected && name.find('.') != std::string::npos)
+    {
+        return std::nullopt;
+    }
+    Module* target = k_Selected ? k_Selected->first : &unit.m_Module;
+    const std::string& member = k_Selected ? k_Selected->second : name;
+    if (target->m_AliasIndex)
+    {
+        return FindVisibleAlias(program, unit, name);
+    }
+    // An imported unit may not have run DeclareItems yet while units[0] declares.
+    for (const auto& alias : target->m_Aliases)
+    {
+        if (alias.m_Name == member)
+        {
+            if (target != &unit.m_Module && !alias.m_PublicSymbol)
+            {
+                return std::nullopt;
+            }
+            return VisibleAlias{OwnerUnit(program, *target), alias};
+        }
+    }
+    return std::nullopt;
+}
+auto IsBackingTypeTarget(Program& program, Unit& unit, const Type& written) -> bool
+{
+    const Type* cur = &written;
+    Unit* curUnit = &unit;
+    for (int depth = 0; depth < 64; ++depth)
+    {
+        if (cur->m_Form != Type::Form::Named || cur->m_Args)
+        {
+            return false;
+        }
+        if (IsBackingInteger(*cur))
+        {
+            return true;
+        }
+        const auto k_Alias = FindVisibleAliasSafe(program, *curUnit, cur->m_Name.Str());
+        if (!k_Alias || !k_Alias->m_Alias.m_Generics.empty())
+        {
+            return false;
+        }
+        cur = &k_Alias->m_Alias.m_Target;
+        curUnit = &k_Alias->m_Owner;
+    }
+    return false;
+}
+auto IsBuiltinMarkerTarget(Program& program, Unit& unit, const Type& written) -> bool
+{
+    if (written.m_Form != Type::Form::Named || written.m_Args)
+    {
+        return false;
+    }
+    const std::string k_Path = written.m_Name.Str();
+    if (k_Path != "Share" && k_Path != "Transfer" && k_Path != "ReloadSafe" && k_Path != "Copy" &&
+        k_Path != "Plain" && k_Path != "NoDrop" && k_Path != "Owned")
+    {
+        return false;
+    }
+    return !HasScopeItem(unit, k_Path) && !FindVisibleAliasSafe(program, unit, k_Path);
+}
+void ResolveEnumColonTargets(Program& program, Unit& unit, DeclarationRecovery& recovery)
+{
+    auto& source = *unit.m_Source;
+    for (size_t ei = 0; ei < unit.m_Module.m_Enumerations.size(); ++ei)
+    {
+        auto& e = unit.m_Module.m_Enumerations[ei];
+        if (!e.m_ColonSingleTarget.HasValue())
+        {
+            continue;
+        }
+        const Type k_Target = *e.m_ColonSingleTarget;
+        const Span k_Span = e.m_ColonSingleSpan;
+        e.m_ColonSingleTarget = std::nullopt;
+        e.m_ColonSingleSpan = {};
+        recovery.Check(
+            source, e,
+            [&]() -> SemaBailKind
+            {
+                const bool k_IsBacking = IsBackingTypeTarget(program, unit, k_Target);
+                const bool k_IsInterface = k_Target.m_Form == Type::Form::Named &&
+                                           (FindWrittenInterface(program, unit, k_Target) != nullptr ||
+                                            IsBuiltinMarkerTarget(program, unit, k_Target));
+                const std::string k_TargetText =
+                    k_Target.m_Form == Type::Form::Named ? k_Target.m_Name.Str() : DisplayType(k_Target);
+                if (k_IsBacking && k_IsInterface)
+                {
+                    return FailNonThrowing(
+                        source, "E0102",
+                        "ambiguous enum header target '" + k_TargetText +
+                            "' matches both an integer backing type and an interface; qualify the name or write `enum " +
+                            e.m_Name + ": <int> impl <Interface>`",
+                        k_Span);
+                }
+                if (k_IsBacking)
+                {
+                    e.m_ReprType = k_Target;
+                    e.m_ReprSpan = k_Span;
+                    return SemaBailKind::None;
+                }
+                if (k_IsInterface)
+                {
+                    ConformanceDecl c;
+                    c.m_Owner = ei;
+                    c.m_OwnerEnumeration = true;
+                    c.m_Target = Type{e.m_Name};
+                    c.m_TargetSpan = e.m_Span;
+                    c.m_Statement = false;
+                    c.m_TargetConditions = e.m_TargetConditions;
+                    c.m_InterfaceType = k_Target;
+                    c.m_InterfaceSpan = k_Span;
+                    c.m_Span = k_Span;
+                    unit.m_Module.m_Conformances.push_back(std::move(c));
+                    return SemaBailKind::None;
+                }
+                return FailNonThrowing(source, "E0102",
+                                       "expected integer backing type or interface in enum header, found '" +
+                                           k_TargetText + "'",
+                                       k_Span);
+            });
+    }
+}
+auto HasTypeDeclInModule(const Module& mod, const std::string& name) -> bool
+{
+    const auto k_Named = [&](const auto& item)
+    {
+        return item.m_Name == name;
+    };
+    return std::ranges::any_of(mod.m_Structures, k_Named) || std::ranges::any_of(mod.m_Enumerations, k_Named) ||
+           std::ranges::any_of(mod.m_Aliases, k_Named);
+}
+auto IsVisibleOwnerType(Program& program, const Unit& unit, const std::string& owner) -> bool
+{
+    if (const auto k_Dot = owner.rfind('.'); k_Dot != std::string::npos)
+    {
+        auto [home, typeName] = ExactMember(program, unit, owner.substr(0, k_Dot), owner.substr(k_Dot + 1));
+        return home != nullptr && HasTypeDeclInModule(*home, typeName);
+    }
+    if (HasTypeDeclInModule(unit.m_Module, owner) || IsImportedType(unit, owner) || unit.m_BuiltinTypes.contains(owner))
+    {
+        return true;
+    }
+    const Type k_T{owner};
+    return k_T.Numeric() || k_T.Character() || owner == "bool" || owner == "StringView" || owner == "str" ||
+           owner == "Option" || owner == "Result" || owner == "Slice" || owner == "SliceMut";
+}
+struct ColonPathSplit
+{
+    bool m_Ambiguous = false;
+    bool m_Cand1 = false;
+    std::vector<std::pair<std::string, std::string>> m_Cand2Matches;
+    std::optional<std::string> m_Owner;
+    std::optional<std::string> m_Interface;
+};
+auto SplitColonPath(Program& program, Unit& unit, const std::string& path) -> ColonPathSplit
+{
+    ColonPathSplit result;
+    std::vector<std::string> segs;
+    size_t pos = 0;
+    while (pos <= path.size())
+    {
+        const auto k_Next = path.find('.', pos);
+        if (k_Next == std::string::npos)
+        {
+            segs.push_back(path.substr(pos));
+            break;
+        }
+        segs.push_back(path.substr(pos, k_Next - pos));
+        pos = k_Next + 1;
+    }
+    if (segs.size() < 2)
+    {
+        return result;
+    }
+    // Candidate 1: foreign/module-qualified owner (`mod::Type.member` / `mod::Type::member`).
+    const auto k_ModSplit = path.rfind('.');
+    auto [cand1Home, cand1Type] = ExactMember(program, unit, path.substr(0, k_ModSplit), segs.back());
+    result.m_Cand1 = cand1Home != nullptr && HasTypeDeclInModule(*cand1Home, cand1Type);
+    // Candidate 2: owner type + interface qualifier (`Type::Iface.member`, `Type::mod::Iface.member`, ...).
+    for (size_t split = 1; split < segs.size(); ++split)
+    {
+        std::string owner;
+        for (size_t i = 0; i < split; ++i)
+        {
+            owner += (i ? "." : "") + segs[i];
+        }
+        std::string iface;
+        for (size_t i = split; i < segs.size(); ++i)
+        {
+            iface += (i > split ? "." : "") + segs[i];
+        }
+        if (IsVisibleOwnerType(program, unit, owner) && FindWrittenInterface(program, unit, Type{iface}) != nullptr)
+        {
+            result.m_Cand2Matches.emplace_back(std::move(owner), std::move(iface));
+        }
+    }
+    if ((result.m_Cand1 && !result.m_Cand2Matches.empty()) || result.m_Cand2Matches.size() > 1)
+    {
+        result.m_Ambiguous = true;
+    }
+    else if (!result.m_Cand2Matches.empty())
+    {
+        result.m_Owner = result.m_Cand2Matches.front().first;
+        result.m_Interface = result.m_Cand2Matches.front().second;
+    }
+    return result;
+}
+auto FormatAmbiguousColonError(const std::string& path, const std::string& memberName, const ColonPathSplit& split)
+    -> std::string
+{
+    if (split.m_Cand1 && !split.m_Cand2Matches.empty())
+    {
+        return "ambiguous qualified member '" + path + "." + memberName + "': matches both module-qualified type '" +
+               path + "' and type '" + split.m_Cand2Matches.front().first + "' with interface '" +
+               split.m_Cand2Matches.front().second + "'; add an alias or write explicit qualification";
+    }
+    return "ambiguous qualified member '" + path + "." + memberName + "': matches both '" +
+           split.m_Cand2Matches[0].first + "::" + split.m_Cand2Matches[0].second + "' and '" +
+           split.m_Cand2Matches[1].first + "::" + split.m_Cand2Matches[1].second +
+           "'; add an alias or write explicit qualification";
+}
+void ResolveAmbiguousColonQualifiers(Program& program, Unit& unit, DeclarationRecovery& recovery)
+{
+    auto& source = *unit.m_Source;
+    for (auto& f : unit.m_Module.m_Functions)
+    {
+        if (!f.m_AmbiguousColonQualifier)
+        {
+            continue;
+        }
+        f.m_AmbiguousColonQualifier = false;
+        if (f.m_ConformanceQualifier || !f.m_ReceiverPath)
+        {
+            continue;
+        }
+        const std::string k_Path = f.m_ReceiverPath->m_Name.Str();
+        const auto k_LastDot = f.m_Name.rfind('.');
+        if (k_LastDot == std::string::npos)
+        {
+            continue;
+        }
+        const std::string k_MemberName = f.m_Name.substr(k_LastDot + 1);
+        const ColonPathSplit k_Split = SplitColonPath(program, unit, k_Path);
+        if (k_Split.m_Ambiguous)
+        {
+            recovery.Check(source, f,
+                           [&]() -> SemaBailKind
+                           {
+                               return FailNonThrowing(source, "E0102",
+                                                      FormatAmbiguousColonError(k_Path, k_MemberName, k_Split),
+                                                      f.m_Span);
+                           });
+            continue;
+        }
+        if (k_Split.m_Owner)
+        {
+            f.m_ConformanceQualifier = Type{*k_Split.m_Interface};
+            f.m_ReceiverPath = Type{*k_Split.m_Owner};
+            f.m_Name = *k_Split.m_Owner + '.' + k_MemberName;
+        }
+    }
+    if (unit.m_Module.m_LanguageMode == LanguageMode::Beta2026)
+    {
+        for (auto& d : unit.m_Module.m_AssociatedDefinitions)
+        {
+            if (d.m_Poisoned || d.m_Statement || d.m_Interface || d.m_Owner.m_Form != Type::Form::Named ||
+                d.m_Owner.m_Name.Find('.') == std::string::npos)
+            {
+                continue;
+            }
+            const std::string k_Path = d.m_Owner.m_Name.Str();
+            const ColonPathSplit k_Split = SplitColonPath(program, unit, k_Path);
+            if (k_Split.m_Ambiguous)
+            {
+                recovery.Check(source, d,
+                               [&]() -> SemaBailKind
+                               {
+                                   return FailNonThrowing(source, "E0102",
+                                                          FormatAmbiguousColonError(k_Path, d.m_Name, k_Split),
+                                                          d.m_Span);
+                               });
+                continue;
+            }
+            if (k_Split.m_Owner)
+            {
+                Type iface{*k_Split.m_Interface};
+                if (d.m_Owner.m_Args)
+                {
+                    iface.m_Args = std::move(d.m_Owner.m_Args);
+                    d.m_Owner.m_Args.reset();
+                }
+                d.m_Owner = Type{*k_Split.m_Owner};
+                d.m_Interface = std::move(iface);
+            }
+        }
+    }
+}
+
 } // namespace
 void DeclareProgram(Program& program, const PhaseUnits& phaseUnits, DeclarationRecovery& recovery,
                     LexicalBinders& lexicalBinders, CSymbolTable& cSymbols)
@@ -608,6 +916,11 @@ void DeclareProgram(Program& program, const PhaseUnits& phaseUnits, DeclarationR
         {
             return;
         }
+        ResolveEnumColonTargets(program, *unit, recovery);
+        if (recovery.Stopped())
+        {
+            return;
+        }
         // IS1 A8 (D727): written owner args (`fn Holder<T>.m`) -> E0419 before
         // members bind.
         if (const auto k_Bail = RejectExplicitOwnerArgs(program, *unit); k_Bail != SemaBailKind::None)
@@ -619,6 +932,11 @@ void DeclareProgram(Program& program, const PhaseUnits& phaseUnits, DeclarationR
         // the impl machinery before the methods declare; lists and other `type
         // T.Name` are check_conformances' (A2).
         RegisterMarkerOverrides(*unit, recovery);
+        if (recovery.Stopped())
+        {
+            return;
+        }
+        ResolveAmbiguousColonQualifiers(program, *unit, recovery);
         if (recovery.Stopped())
         {
             return;

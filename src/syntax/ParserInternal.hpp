@@ -721,11 +721,18 @@ class Parser
     {
         return (At("ok") || At("err")) && m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Text == "(";
     }
+    auto QualifiedVariantPatternFollows() const -> bool
+    {
+        return m_LanguageMode == LanguageMode::Beta2026 && Peek().m_Kind == Token::Kind::Word &&
+               !ReservedWord(Peek().m_Text) && m_Position + 1 < m_Tokens.size() &&
+               m_Tokens[m_Position + 1].m_Text == "::";
+    }
+    auto QualifiedStructPatternFollows() const -> bool;
     auto SubPatternFollows() const -> bool
     {
         return At("(") || At("{") || TypedStructPatternFollows() || At("true") || At("false") || At("-") ||
                Peek().m_Kind == Token::Kind::Number || Peek().m_Kind == Token::Kind::Char || At(".") ||
-               ResultPatternFollows();
+               ResultPatternFollows() || QualifiedVariantPatternFollows();
     }
     auto ParseValuePatterns() -> std::vector<MatchValuePattern>;
     auto ParseMatchPattern(std::vector<std::string>& outBindings) -> std::shared_ptr<MatchPattern>;

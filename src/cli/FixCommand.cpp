@@ -22,7 +22,14 @@
 #include "cli/ProjectReport.hpp"
 #include "DiagnosticRender.hpp"
 #include "DiagnosticRules.hpp"
+#include "diagnostics/Recovery.hpp"
+#include "lint/OoSyntaxMigration.hpp"
 #include "LintPolicy.hpp"
+#include "model/LanguageMode.hpp"
+#include "model/Module.hpp"
+#include "model/Program.hpp"
+#include "modules/Load.hpp"
+#include "modules/SourcePlan.hpp"
 #include "package/Error.hpp"
 #include "package/Features.hpp"
 #include "package/PackageGraph.hpp"
@@ -30,7 +37,12 @@
 #include "platform/Files.hpp"
 #include "platform/Subprocess.hpp"
 #include "protocol/Json.hpp"
+#include "sema/CheckProgram.hpp"
+#include "source/SourceFile.hpp"
 #include "source/SourceLimits.hpp"
+#include "syntax/Lexer.hpp"
+#include "syntax/Parser.hpp"
+#include "syntax/Token.hpp"
 #include "Target.hpp"
 
 namespace Agni::Cli
@@ -670,6 +682,276 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
     {
         return std::unexpected(Project::Error("PKG0001", "unknown migration id '" + migrateTarget + "'; valid ids: " +
                                                              Agni::DiagnosticRules::ValidMigrationTargetsList()));
+    }
+    if (migrateTarget == "oo-syntax")
+    {
+        const Agni::LanguageMode k_Mode = m_Build.m_LanguageMode.value_or(Agni::k_DefaultLanguageMode);
+        if (k_Mode == Agni::LanguageMode::Beta2026)
+        {
+            report.m_Migration.m_Active = true;
+            report.m_Migration.m_MigrateTarget = migrateTarget;
+            report.m_Migration.m_DryRun = k_DryRun;
+            report.m_Migration.m_VerifiedEmptySecondDiff = true;
+            if (!report.m_Json && !report.m_Quiet)
+            {
+                std::cerr << "No mechanical migration fixes needed for oo-syntax (already in language mode 2026)\n";
+            }
+            report.Emit(0);
+            return 0;
+        }
+        std::error_code ooEc;
+        const auto k_NormRoot = Fs::weakly_canonical(m_Root, ooEc);
+        if (ooEc)
+        {
+            return std::unexpected(Project::Error("PKG0002", "cannot resolve project root"));
+        }
+        const auto k_NormRootRawRes = Fs::absolute(m_Root, ooEc);
+        if (ooEc)
+        {
+            return std::unexpected(Project::Error("PKG0002", "cannot resolve project root"));
+        }
+        const auto k_NormRootRaw = k_NormRootRawRes.lexically_normal();
+        const auto k_ExcludedRoots = DependencyRoots(m_Graph, k_NormRoot);
+
+        const auto& entryPkg = m_Graph.m_Packages.at(m_Graph.m_Entry);
+        const auto k_EntryRead = Agni::ReadBounded(entryPkg.m_Entry, Agni::SourceSizeLimit());
+        if (k_EntryRead.m_Status != Agni::BoundedRead::Status::Ok)
+        {
+            return std::unexpected(
+                Project::Error("PKG0002", "cannot read entry source: " + entryPkg.m_Entry.string()));
+        }
+        const auto k_PlanTextRes = Project::TryRenderSourcePlan(m_Graph, m_FeatureSets, m_ProfileChain);
+        if (!k_PlanTextRes)
+        {
+            return std::unexpected(k_PlanTextRes.error());
+        }
+        Agni::ClearThreadBail();
+        Agni::Source entrySrc{entryPkg.m_Entry.string(), k_EntryRead.m_Text, {}};
+        if (!entrySrc.TryValidate())
+        {
+            return std::unexpected(Project::Error("PKG0002", "invalid UTF-8 in entry source"));
+        }
+        const auto k_Sp = Agni::TryReadSourcePlan(entrySrc, Fs::path(), &*k_PlanTextRes);
+        if (!k_Sp)
+        {
+            return std::unexpected(Project::Error("PKG0002", "failed to read source plan for oo-syntax migration"));
+        }
+        std::vector<Agni::Token> entryTokens;
+        Agni::Module entryMod;
+        Agni::ParseOptions parseOpts;
+        parseOpts.m_LanguageMode = k_Mode;
+        if (!Agni::TryLex(entrySrc, entryTokens) || !Agni::TryParse(entrySrc, entryTokens, entryMod, parseOpts))
+        {
+            return std::unexpected(Project::Error("PKG0010", "failed to parse entry source for oo-syntax migration"));
+        }
+        auto prog =
+            Agni::LoadProgram(entrySrc, std::move(entryMod), entryPkg.m_Entry.parent_path(), k_Sp.get(), m_Selected);
+        if (Agni::HasThreadBail())
+        {
+            Agni::ClearThreadBail();
+            return std::unexpected(Project::Error("PKG0002", "compilation stopped during oo-syntax load"));
+        }
+        Agni::Check(prog, false);
+        if (Agni::HasThreadBail())
+        {
+            Agni::ClearThreadBail();
+            return std::unexpected(Project::Error("PKG0002", "compilation stopped during oo-syntax check"));
+        }
+
+        struct PlannedOoFile
+        {
+            Fs::path m_FilePath;
+            std::string m_RelPath;
+            std::string m_Updated;
+            std::string m_Diff;
+            std::size_t m_EditCount = 0;
+        };
+        std::vector<PlannedOoFile> plannedOoFiles;
+        std::vector<DeferredMigrationItem> preservedExceptions;
+        std::size_t totalOoEdits = 0;
+        std::string combinedOoDiff;
+
+        for (const auto& unitPtr : prog.m_Units)
+        {
+            if (!unitPtr || !unitPtr->m_Source || unitPtr->m_ShippedStd || unitPtr->m_Module.m_Inactive)
+            {
+                continue;
+            }
+            const auto k_Resolved =
+                ResolveFixTargetPath(m_Root, k_NormRootRaw, k_NormRoot, k_ExcludedRoots, unitPtr->m_Source->m_Path);
+            if (!k_Resolved)
+            {
+                return std::unexpected(k_Resolved.error());
+            }
+            if (!*k_Resolved)
+            {
+                continue;
+            }
+            const Fs::path& filePath = (*k_Resolved)->first;
+            const std::string& relStr = (*k_Resolved)->second;
+            auto migRes = Agni::CollectOoSyntaxMigrationResult(prog, *unitPtr);
+            if (!migRes.m_Error.empty())
+            {
+                return std::unexpected(Project::Error("PKG0011", migRes.m_Error));
+            }
+            for (const auto& ex : migRes.m_Exceptions)
+            {
+                const auto k_Loc = unitPtr->m_Source->Locate(ex.m_Span);
+                preservedExceptions.push_back({relStr, k_Loc.m_Start.first, k_Loc.m_Start.second, "OO-MIG", ex.m_Rule,
+                                               "oo-syntax", "docs/migration/oo-syntax.md", ex.m_Reason});
+            }
+            if (migRes.m_Edits.empty())
+            {
+                continue;
+            }
+            const auto k_Read = Agni::ReadBounded(filePath, Agni::SourceSizeLimit());
+            if (k_Read.m_Status != Agni::BoundedRead::Status::Ok)
+            {
+                return std::unexpected(Project::Error("PKG0002", "cannot read fix target source: " + relStr));
+            }
+            const std::string& text = k_Read.m_Text;
+            const std::string k_FileSha = Agni::Sha256Hex(text);
+            std::vector<FixEdit> fileEdits;
+            fileEdits.reserve(migRes.m_Edits.size());
+            std::size_t editIdx = 0;
+            for (const auto& me : migRes.m_Edits)
+            {
+                if (me.m_OriginalSha256 != k_FileSha)
+                {
+                    return std::unexpected(
+                        Project::Error("PKG0011", "stale oo-syntax migration edit for " + relStr + ": expected sha256 " +
+                                                      me.m_OriginalSha256 + ", found " + k_FileSha));
+                }
+                if (me.m_Span.m_End > text.size() || me.m_Span.m_Start > me.m_Span.m_End)
+                {
+                    return std::unexpected(
+                        Project::Error("PKG0011", "out-of-range oo-syntax migration edit in " + relStr));
+                }
+                const auto k_Loc = unitPtr->m_Source->Locate(me.m_Span);
+                fileEdits.push_back({me.m_Span.m_Start, me.m_Span.m_End, k_Loc.m_Start.first, k_Loc.m_Start.second,
+                                     me.m_Replacement, me.m_OriginalSha256, "OO-MIG", me.m_Rule, me.m_Rule, "oo-syntax",
+                                     0, editIdx++});
+            }
+            std::sort(fileEdits.begin(), fileEdits.end(),
+                      [](const FixEdit& a, const FixEdit& b)
+                      {
+                          return std::tie(a.m_Start, a.m_End, a.m_EditIndex) <
+                                 std::tie(b.m_Start, b.m_End, b.m_EditIndex);
+                      });
+            if (const auto k_Ok = RejectOverlappingFixes(fileEdits, relStr); !k_Ok)
+            {
+                return std::unexpected(k_Ok.error());
+            }
+            std::string updated = ApplyEditsInMemory(text, fileEdits);
+            if (updated != text)
+            {
+                std::string diff = BuildUnifiedDiff(relStr, text, updated);
+                totalOoEdits += fileEdits.size();
+                combinedOoDiff += diff;
+                plannedOoFiles.push_back({filePath, relStr, std::move(updated), std::move(diff), fileEdits.size()});
+            }
+        }
+
+        if (!k_DryRun)
+        {
+            for (const auto& pf : plannedOoFiles)
+            {
+                if (const auto k_Ok = Agni::TryReplaceFileContents(pf.m_FilePath, pf.m_Updated); !k_Ok)
+                {
+                    return std::unexpected(Project::Error("PKG0002", k_Ok.error()));
+                }
+            }
+            // Verify migrated sources check cleanly under language mode 2026.
+            if (!plannedOoFiles.empty())
+            {
+                const auto k_CompilerRes = Agni::TryExecutablePath();
+                if (!k_CompilerRes)
+                {
+                    return std::unexpected(Project::Error("PKG0002", k_CompilerRes.error()));
+                }
+                const auto k_VerifyPlan = PlanFile::Create(*k_PlanTextRes);
+                if (!k_VerifyPlan)
+                {
+                    return std::unexpected(k_VerifyPlan.error());
+                }
+                const auto k_CacheRoot = m_CustomCache ? m_CustomCacheRoot : (m_Root / ".agni" / "compiler");
+                const std::vector<std::string> k_VerifyCmd{k_CompilerRes->string(),
+                                                           "check",
+                                                           entryPkg.m_Entry.string(),
+                                                           "--source-plan",
+                                                           k_VerifyPlan->Path().string(),
+                                                           "--cache-root",
+                                                           k_CacheRoot.string(),
+                                                           "--target",
+                                                           m_Selected.m_Name,
+                                                           "--language=2026",
+                                                           "--format",
+                                                           "json",
+                                                           "--diagnostics-version",
+                                                           "1.2"};
+                auto verifyRes =
+                    Agni::TryCaptureProcess(k_VerifyCmd, SIZE_MAX, false, 0, nullptr, nullptr, &m_DiagEnvironment);
+                if (!verifyRes)
+                {
+                    return std::unexpected(Project::Error("PKG0002", verifyRes.error()));
+                }
+                const auto k_VerifyOutcome = Agni::Protocol::TryParseJson(verifyRes->m_Out);
+                if (!k_VerifyOutcome.m_Value)
+                {
+                    return std::unexpected(Project::Error("PKG0011", "post-apply 2026 check failed: invalid report"));
+                }
+                const auto* status = k_VerifyOutcome.m_Value->StringAt("status");
+                if (!status || *status != "success")
+                {
+                    return std::unexpected(
+                        Project::Error("PKG0011", "post-apply verification under --language=2026 failed"));
+                }
+            }
+            report.m_Migration.m_VerifiedEmptySecondDiff = true;
+        }
+
+        report.m_Migration.m_Active = true;
+        report.m_Migration.m_MigrateTarget = migrateTarget;
+        report.m_Migration.m_DryRun = k_DryRun;
+        report.m_Migration.m_FilesChanged = plannedOoFiles.size();
+        report.m_Migration.m_EditsApplied = totalOoEdits;
+        report.m_Migration.m_UnifiedDiff = std::move(combinedOoDiff);
+        report.m_Migration.m_Deferred = std::move(preservedExceptions);
+
+        if (!report.m_Json)
+        {
+            report.m_Compiler.reset();
+            if (!report.m_Quiet)
+            {
+                const auto k_P = Agni::MakeAnsiPalette(report.m_Color);
+                if (k_DryRun)
+                {
+                    std::cerr << k_P.m_CyanBold << "Dry run (--migrate oo-syntax):" << k_P.m_Reset << " would apply "
+                              << totalOoEdits << " edit(s) in " << plannedOoFiles.size() << " file(s)\n";
+                }
+                else if (totalOoEdits > 0)
+                {
+                    std::cerr << k_P.m_GreenBold << "Migrated (--migrate oo-syntax):" << k_P.m_Reset << " applied "
+                              << totalOoEdits << " edit(s) in " << plannedOoFiles.size() << " file(s)\n";
+                }
+                else
+                {
+                    std::cerr << "No mechanical migration fixes needed for oo-syntax\n";
+                }
+                if (!report.m_Migration.m_Deferred.empty())
+                {
+                    std::cerr << k_P.m_YellowBold << "Preserved exceptions (" << report.m_Migration.m_Deferred.size()
+                              << "):" << k_P.m_Reset << '\n';
+                    for (const auto& item : report.m_Migration.m_Deferred)
+                    {
+                        std::cerr << "  " << item.m_File << ':' << item.m_Line << ':' << item.m_Column << " ["
+                                  << item.m_Rule << "] " << item.m_Message << '\n';
+                    }
+                }
+            }
+        }
+        report.Emit(0);
+        return 0;
     }
     Agni::Protocol::Json parsed;
     std::error_code ec;

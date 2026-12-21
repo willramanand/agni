@@ -167,11 +167,17 @@ auto ModuleLoader::Fetch(Fetched& fetched) const -> bool
     bool astReused = false;
     const bool k_DeclOnly = k_DeclOnlyStd && fetched.m_Candidate.m_IsStd;
     std::vector<Span> usedSkips;
+    const LanguageMode k_ExpectedMode = fetched.m_Candidate.m_IsStd ? LanguageMode::Legacy : k_LanguageMode;
     astReused = m_Reuse.m_Decode(k_BodySkips, fetched.m_Canonical, cached, *fetched.m_Source, fetched.m_Module);
+    if (astReused && fetched.m_Module.m_LanguageMode != k_ExpectedMode)
+    {
+        fetched.m_Module = Module{};
+        astReused = false;
+    }
     if (!astReused)
     {
         if ((!k_SourceCached && !TryValidateSource(*fetched.m_Source)) ||
-            !LexAndParse(*fetched.m_Source, fetched.m_Module, &usedSkips, k_DeclOnly))
+            !LexAndParse(*fetched.m_Source, fetched.m_Module, &usedSkips, k_DeclOnly, fetched.m_Candidate.m_IsStd))
         {
             fetched.m_Stopped = true;
         }

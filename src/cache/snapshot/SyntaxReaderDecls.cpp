@@ -3,10 +3,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
 
 #include "cache/snapshot/SyntaxCodec.hpp"
 #include "model/Declarations.hpp"
 #include "model/Module.hpp"
+#include "model/Type.hpp"
 
 namespace Agni::SyntaxCodecInternal
 {
@@ -367,6 +369,7 @@ void AstDecoder::ReadModule(Module& m)
         en.m_UnsafeShare = (k_Eflags & (1u << 4u)) != 0;
         en.m_UnsafeTransfer = (k_Eflags & (1u << 5u)) != 0;
         en.m_UnsafeReloadSafe = (k_Eflags & (1u << 6u)) != 0;
+        const bool k_HasColonSingle = (k_Eflags & (1u << 13u)) != 0;
         en.m_Doc = m_R.ReadSpan();
         const size_t k_Shn = m_R.Count(k_AstCodecMaxVecItems, 1);
         if (m_R.m_Failed)
@@ -397,6 +400,13 @@ void AstDecoder::ReadModule(Module& m)
         for (size_t j = 0; j < k_Rsn; ++j)
         {
             en.m_ReloadSafeNeeds[j] = m_R.ReadU8();
+        }
+        if (k_HasColonSingle)
+        {
+            Type colonSingle;
+            ReadType(colonSingle);
+            en.m_ColonSingleTarget = std::move(colonSingle);
+            en.m_ColonSingleSpan = m_R.ReadSpan();
         }
         if (m_R.m_Failed)
         {

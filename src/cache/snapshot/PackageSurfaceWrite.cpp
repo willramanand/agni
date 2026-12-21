@@ -43,6 +43,8 @@ void WriteFnDeclSignature(BinWriter& w, AstWriter& aw, const Function& f)
     k_SetBit(7, f.m_AsyncFunction);
     k_SetBit(9, f.m_DefaultBodyTemplate);
     k_SetBit(10, f.m_HasDefaultBody);
+    k_SetBit(11, f.m_AssociatedSyntax);
+    flags |= (static_cast<uint64_t>(f.m_WrittenReceiverMode) & 0x7u) << 12u;
     w.WriteU8(static_cast<uint8_t>(f.m_CAbi));
     w.WriteVarUint(flags);
     aw.WriteGenericParams(f.m_Generics);

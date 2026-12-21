@@ -18,7 +18,7 @@ static_assert(alignof(Expr) >= 8, "Expr alignment must leave AstPtr tag bit 0 cl
 static_assert(alignof(Stmt) >= 8, "Stmt alignment must leave AstPtr tag bit 0 clear");
 static_assert(alignof(MatchArm) >= 8, "MatchArm alignment must leave AstPtr tag bit 0 clear");
 #if defined(_MSVC_STL_VERSION) && defined(_WIN64) && _ITERATOR_DEBUG_LEVEL == 2
-static_assert(sizeof(Expr) == 624, "Expr changed: copy new fields in clone_expr_heap and update sizeof pins");
+static_assert(sizeof(Expr) == 640, "Expr changed: copy new fields in clone_expr_heap and update sizeof pins");
 static_assert(sizeof(Stmt) == 312, "Stmt changed: copy new fields in clone_stmt_heap and update sizeof pins");
 static_assert(sizeof(MatchArm) == 496, "MatchArm changed: copy new fields in clone_arm_heap and update "
                                        "sizeof pins");
@@ -308,6 +308,7 @@ auto CloneExprHeap(const Expr& src, size_t depth, size_t maxDepth) -> E
     out->m_TreeDepth = src.m_TreeDepth;
     out->m_ModuleSegments = src.m_ModuleSegments;
     out->m_TypeArgs = src.m_TypeArgs;
+    out->m_OwnerTypeArgs = src.m_OwnerTypeArgs;
     out->m_InstanceCall = src.m_InstanceCall;
     out->m_LinkName = src.m_LinkName;
     out->m_BoundInterface = src.m_BoundInterface;
@@ -325,6 +326,7 @@ auto CloneExprHeap(const Expr& src, size_t depth, size_t maxDepth) -> E
     out->m_IsPlace = src.m_IsPlace;
     out->m_MutablePlace = src.m_MutablePlace;
     out->m_RedundantCast = src.m_RedundantCast;
+    out->m_TypeLevelPath = src.m_TypeLevelPath;
     out->m_UnionMember = src.m_UnionMember;
     out->m_Terminates = src.m_Terminates;
     out->m_StatementMatch = src.m_StatementMatch;

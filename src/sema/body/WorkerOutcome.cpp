@@ -240,6 +240,9 @@ auto CloneFunctionForBody(const Function& f) -> std::unique_ptr<Function>
     out->m_TestSerial = f.m_TestSerial;
     out->m_Bench = f.m_Bench;
     out->m_PanicHook = f.m_PanicHook;
+    out->m_WrittenReceiverMode = f.m_WrittenReceiverMode;
+    out->m_AssociatedSyntax = f.m_AssociatedSyntax;
+    out->m_AmbiguousColonQualifier = f.m_AmbiguousColonQualifier;
     out->m_TestName = f.m_TestName;
     out->m_TestPanics = f.m_TestPanics;
     out->m_TestTags = f.m_TestTags;

@@ -155,7 +155,8 @@ auto Checker::PrintStatement(Stmt& st) -> bool
     auto init = MakeExpr();
     init->m_Kind = Expr::Kind::Call;
     init->m_Text = home + '.' + k_Handler + ".to";
-    init->m_ModuleSegments = 1;
+    init->m_ModuleSegments = m_Module.m_LanguageMode == LanguageMode::Beta2026 ? 2 : 1;
+    init->m_TypeLevelPath = m_Module.m_LanguageMode == LanguageMode::Beta2026;
     init->m_Span = k_Span;
     init->m_Args.push_back(HandlerNumber(k_Kind, k_Span));
     auto binding = MakeStmt();
@@ -1329,7 +1330,29 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
                                     st.m_Place->m_Span);
                     return false;
                 }
-                FailNonthrowing(m_S, "E0104", "cannot assign through an immutable place", st.m_Place->m_Span);
+                const bool k_SharedSelf = [&]()
+                {
+                    if (m_Module.m_LanguageMode != LanguageMode::Beta2026 || !m_CurrentFunction ||
+                        m_CurrentFunction->m_WrittenReceiverMode != Function::WrittenReceiverMode::Shared)
+                    {
+                        return false;
+                    }
+                    const Expr* cur = st.m_Place.Get();
+                    while (cur && (cur->m_Kind == Expr::Kind::Member || cur->m_Kind == Expr::Kind::Index ||
+                                   cur->m_Kind == Expr::Kind::Dereference) &&
+                           !cur->m_Args.empty())
+                    {
+                        cur = cur->m_Args[0].Get();
+                    }
+                    return cur && cur->m_Kind == Expr::Kind::Name &&
+                           (cur->m_Text == "self" || cur->m_Text.starts_with("self."));
+                }();
+                FailNonthrowing(m_S, "E0104",
+                                k_SharedSelf
+                                    ? "cannot assign through an immutable place; declare this method 'mut fn' to "
+                                      "mutate 'self'"
+                                    : "cannot assign through an immutable place",
+                                st.m_Place->m_Span);
                 return false;
             }
         }

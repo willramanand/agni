@@ -16,6 +16,62 @@
 namespace Agni::SyntaxInternal
 {
 
+auto Parser::QualifiedStructPatternFollows() const -> bool
+{
+    if (m_LanguageMode != LanguageMode::Beta2026)
+    {
+        return true;
+    }
+    size_t i = m_Position;
+    if (i >= m_Tokens.size() || m_Tokens[i].m_Kind != Token::Kind::Word || ReservedWord(m_Tokens[i].m_Text))
+    {
+        return false;
+    }
+    ++i;
+    bool hasQualifier = false;
+    while (i + 1 < m_Tokens.size() && m_Tokens[i].m_Text == "::" && m_Tokens[i + 1].m_Kind == Token::Kind::Word)
+    {
+        hasQualifier = true;
+        i += 2;
+    }
+    if (!hasQualifier || i >= m_Tokens.size())
+    {
+        return false;
+    }
+    if (m_Tokens[i].m_Text == "<")
+    {
+        return true;
+    }
+    if (m_Tokens[i].m_Text != "{")
+    {
+        return false;
+    }
+    size_t depth = 1;
+    std::string prev = "{";
+    for (size_t j = i + 1; j < m_Tokens.size() && m_Tokens[j].m_Kind != Token::Kind::End; ++j)
+    {
+        const auto& t = m_Tokens[j].m_Text;
+        if (depth == 1 && t == ".." && (prev == "{" || prev == ","))
+        {
+            return true;
+        }
+        if (t == "{" || t == "(" || t == "[")
+        {
+            ++depth;
+        }
+        else if (t == "}" || t == ")" || t == "]")
+        {
+            --depth;
+            if (depth == 0)
+            {
+                break;
+            }
+        }
+        prev = t;
+    }
+    return false;
+}
+
 auto Parser::ParseValuePatterns() -> std::vector<MatchValuePattern>
 {
     std::vector<MatchValuePattern> list;
@@ -141,6 +197,58 @@ auto Parser::ParseMatchPattern(std::vector<std::string>& outBindings) -> std::sh
                  "2 elements)",
                  p->m_Span);
             return nullptr;
+        }
+        return p;
+    }
+    if (QualifiedVariantPatternFollows() && !QualifiedStructPatternFollows())
+    {
+        p->m_Kind = MatchPattern::Kind::Variant;
+        p->m_Span.m_Start = Peek().m_Span.m_Start;
+        p->m_Name = ParsePath();
+        if (m_Stopped)
+        {
+            return nullptr;
+        }
+        p->m_Span.m_End = m_Tokens[m_Position - 1].m_Span.m_End;
+        if (Eat("{"))
+        {
+            MarkPrevious(SyntaxLayout::Role::List);
+            while (!At("}"))
+            {
+                const auto k_Field = ParseIdentifier();
+                if (m_Stopped)
+                {
+                    return nullptr;
+                }
+                if (Eat(":"))
+                {
+                    const auto k_Sub = ParseMatchPattern(outBindings);
+                    if (m_Stopped)
+                    {
+                        return nullptr;
+                    }
+                    p->m_Entries.push_back(MatchPattern::Entry{k_Field.m_Text, k_Field.m_Span, k_Sub});
+                }
+                else
+                {
+                    const auto k_Leaf = std::make_shared<MatchPattern>();
+                    k_Leaf->m_Kind = MatchPattern::Kind::Binding;
+                    k_Leaf->m_Span = k_Field.m_Span;
+                    k_Leaf->m_Name = k_Field.m_Text;
+                    outBindings.push_back(k_Field.m_Text);
+                    p->m_Entries.push_back(MatchPattern::Entry{k_Field.m_Text, k_Field.m_Span, k_Leaf});
+                }
+                if (!Eat(","))
+                {
+                    break;
+                }
+            }
+            const auto k_Rbrace = Need("}");
+            if (m_Stopped)
+            {
+                return nullptr;
+            }
+            p->m_Span.m_End = k_Rbrace.m_Span.m_End;
         }
         return p;
     }
@@ -368,20 +476,31 @@ void Parser::ParseVariantArmPattern(Target& out)
         }
         Need(")");
     }
-    else
+    else if (At(".") || QualifiedVariantPatternFollows())
     {
-        const auto k_Dot = Need(".");
-        if (m_Stopped)
+        if (At("."))
         {
-            return;
+            const auto k_Dot = Need(".");
+            if (m_Stopped)
+            {
+                return;
+            }
+            Mark(k_Dot, SyntaxLayout::Role::Prefix);
+            const auto k_Vname = ParseIdentifier();
+            if (m_Stopped)
+            {
+                return;
+            }
+            out.m_Variant = '.' + k_Vname.m_Text;
         }
-        Mark(k_Dot, SyntaxLayout::Role::Prefix);
-        const auto k_Vname = ParseIdentifier();
-        if (m_Stopped)
+        else
         {
-            return;
+            out.m_Variant = ParsePath();
+            if (m_Stopped)
+            {
+                return;
+            }
         }
-        out.m_Variant = '.' + k_Vname.m_Text;
         if (Eat("{"))
         {
             MarkPrevious(SyntaxLayout::Role::List);
@@ -453,6 +572,11 @@ void Parser::ParseVariantArmPattern(Target& out)
             }
         }
     }
+    else
+    {
+        Need(".");
+        return;
+    }
     if (m_Stopped)
     {
         return;
@@ -497,7 +621,7 @@ void Parser::ParseMatchPattern(MatchArm& arm)
             return;
         }
     }
-    else if (At("ok") || At("err") || At("."))
+    else if (At("ok") || At("err") || At(".") || (QualifiedVariantPatternFollows() && !QualifiedStructPatternFollows()))
     {
         ParseVariantArmPattern(arm);
         if (m_Stopped)
@@ -515,11 +639,15 @@ void Parser::ParseMatchPattern(MatchArm& arm)
             }
             while (Eat("|"))
             {
-                if (!At("ok") && !At("err") && !At("."))
+                if (!At("ok") && !At("err") && !At(".") &&
+                    !(QualifiedVariantPatternFollows() && !QualifiedStructPatternFollows()))
                 {
                     Fail("E0003",
-                         "alternative `|` patterns after a variant must name `.variant`, "
-                         "`ok(...)`, or `err(...)`",
+                         m_LanguageMode == LanguageMode::Beta2026
+                             ? "alternative `|` patterns after a variant must name `Type::variant`, `.variant`, "
+                               "`ok(...)`, or `err(...)`"
+                             : "alternative `|` patterns after a variant must name `.variant`, "
+                               "`ok(...)`, or `err(...)`",
                          Peek().m_Span);
                     return;
                 }

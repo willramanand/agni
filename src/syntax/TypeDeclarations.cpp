@@ -29,7 +29,29 @@ void Parser::ParseConstDeclaration(Module& m, Function& f)
     {
         return;
     }
-    if (At("."))
+    if (m_LanguageMode == LanguageMode::Beta2026)
+    {
+        if (At("."))
+        {
+            Fail("E0003", "associated constants use '::'; write `const Type::NAME: T = value;`", Peek().m_Span);
+            return;
+        }
+        while (Eat("::"))
+        {
+            name.m_Text += '.' + ParseIdentifier().m_Text;
+            if (m_Stopped)
+            {
+                return;
+            }
+            assocConst = true;
+        }
+        if (At("."))
+        {
+            Fail("E0003", "associated constants use '::'; write `const Type::NAME: T = value;`", Peek().m_Span);
+            return;
+        }
+    }
+    else if (At("."))
     {
         // R4-11 (D1011): `const T.NAME: X = v;` = a conformance's associated
         // constant, an ordinary constant named `T.NAME`.
@@ -89,7 +111,260 @@ void Parser::ParseTypeOrAssocDeclaration(Module& m, Function& f)
     {
         return;
     }
-    if (At(".") || At("::"))
+    if (m_LanguageMode == LanguageMode::Beta2026)
+    {
+        if (At("."))
+        {
+            Fail("E0003", "associated type definitions use '::'; write `type Type::Name = T;`", Peek().m_Span);
+            return;
+        }
+        if (At("::") || ownerArgs)
+        {
+            RefuseUnattached();
+            if (m_Stopped)
+            {
+                return;
+            }
+            if (f.m_PublicSymbol)
+            {
+                Fail("E0003",
+                     "an associated type definition has no 'pub'; exposure follows the "
+                     "conformance",
+                     f.m_Span);
+                return;
+            }
+            AssociatedDefinition definition;
+            std::string owner = k_Name.m_Text;
+            std::string written = k_Name.m_Text;
+            const auto k_ParseAssocTailAfterOwnerArgs = [&]() -> bool
+            {
+                if (At("."))
+                {
+                    Fail("E0003", "associated type definitions use '::'; write `type Type::Name = T;`", Peek().m_Span);
+                    return false;
+                }
+                const size_t k_TailStart = m_Position;
+                Need("::");
+                const auto k_FirstAfter = ParseIdentifier();
+                if (m_Stopped)
+                {
+                    return false;
+                }
+                if (At("<") && QualifierFollows())
+                {
+                    Type qualifier{k_FirstAfter.m_Text};
+                    qualifier.m_Args = ParseTypeArguments();
+                    if (m_Stopped)
+                    {
+                        return false;
+                    }
+                    if (At("."))
+                    {
+                        Fail("E0003", "associated type definitions use '::'; write `type Type::I<A>::Name = T;`",
+                             Peek().m_Span);
+                        return false;
+                    }
+                    Need("::");
+                    const auto k_AssocName = ParseIdentifier();
+                    if (m_Stopped)
+                    {
+                        return false;
+                    }
+                    RecordOwnerArgs(m, ownerArgs, "type", written, k_TailStart);
+                    definition.m_Owner = Type{owner};
+                    definition.m_Interface = std::move(qualifier);
+                    definition.m_Name = k_AssocName.m_Text;
+                    return true;
+                }
+                if (At("."))
+                {
+                    Fail("E0003", "associated type definitions use '::'; write `type Type::Name = T;`", Peek().m_Span);
+                    return false;
+                }
+                std::vector<std::string> rest;
+                rest.push_back(k_FirstAfter.m_Text);
+                while (Eat("::"))
+                {
+                    rest.push_back(ParseIdentifier().m_Text);
+                    if (m_Stopped)
+                    {
+                        return false;
+                    }
+                    if (At("<") && QualifierFollows())
+                    {
+                        break;
+                    }
+                }
+                if (At("<") && QualifierFollows())
+                {
+                    std::string qualPath = rest[0];
+                    for (size_t i = 1; i < rest.size(); ++i)
+                    {
+                        qualPath += '.' + rest[i];
+                    }
+                    Type qualifier{qualPath};
+                    qualifier.m_Args = ParseTypeArguments();
+                    if (m_Stopped)
+                    {
+                        return false;
+                    }
+                    if (At("."))
+                    {
+                        Fail("E0003", "associated type definitions use '::'; write `type Type::I<A>::Name = T;`",
+                             Peek().m_Span);
+                        return false;
+                    }
+                    Need("::");
+                    const auto k_AssocName = ParseIdentifier();
+                    if (m_Stopped)
+                    {
+                        return false;
+                    }
+                    RecordOwnerArgs(m, ownerArgs, "type", written, k_TailStart);
+                    definition.m_Owner = Type{owner};
+                    definition.m_Interface = std::move(qualifier);
+                    definition.m_Name = k_AssocName.m_Text;
+                    return true;
+                }
+                if (At("."))
+                {
+                    Fail("E0003", "associated type definitions use '::'; write `type Type::Name = T;`", Peek().m_Span);
+                    return false;
+                }
+                if (rest.size() > 1)
+                {
+                    std::string qualPath = rest[0];
+                    for (size_t i = 1; i + 1 < rest.size(); ++i)
+                    {
+                        qualPath += '.' + rest[i];
+                    }
+                    definition.m_Interface = Type{std::move(qualPath)};
+                }
+                RecordOwnerArgs(m, ownerArgs, "type", written, k_TailStart);
+                definition.m_Owner = Type{owner};
+                definition.m_Name = rest.back();
+                return true;
+            };
+            if (ownerArgs)
+            {
+                if (!k_ParseAssocTailAfterOwnerArgs())
+                {
+                    return;
+                }
+            }
+            else
+            {
+                std::vector<std::string> segs;
+                segs.push_back(k_Name.m_Text);
+                while (Eat("::"))
+                {
+                    const auto k_Part = ParseIdentifier().m_Text;
+                    if (m_Stopped)
+                    {
+                        return;
+                    }
+                    segs.push_back(k_Part);
+                    if (At("<") && QualifierFollows())
+                    {
+                        break;
+                    }
+                }
+                if (At("<") && QualifierFollows())
+                {
+                    const size_t k_ArgsStart = m_Position;
+                    auto maybeOwnerArgs = SkipOwnerArgs();
+                    const bool k_IsBounded = maybeOwnerArgs && BoundedOwnerArgs(k_ArgsStart);
+                    m_Position = k_ArgsStart;
+                    if (k_IsBounded)
+                    {
+                        ownerArgs = k_OwnerArgsAt();
+                        if (m_Stopped)
+                        {
+                            return;
+                        }
+                        owner = segs[0];
+                        written = segs[0];
+                        for (size_t i = 1; i < segs.size(); ++i)
+                        {
+                            owner += '.' + segs[i];
+                            written += "::" + segs[i];
+                        }
+                        if (!k_ParseAssocTailAfterOwnerArgs())
+                        {
+                            return;
+                        }
+                    }
+                    else
+                    {
+                        owner = segs[0];
+                        for (size_t i = 1; i + 1 < segs.size(); ++i)
+                        {
+                            owner += '.' + segs[i];
+                        }
+                        Type qualifier{segs.back()};
+                        qualifier.m_Args = ParseTypeArguments();
+                        if (m_Stopped)
+                        {
+                            return;
+                        }
+                        if (At("."))
+                        {
+                            Fail("E0003", "associated type definitions use '::'; write `type Type::I<A>::Name = T;`",
+                                 Peek().m_Span);
+                            return;
+                        }
+                        Need("::");
+                        const auto k_AssocName = ParseIdentifier();
+                        if (m_Stopped)
+                        {
+                            return;
+                        }
+                        definition.m_Owner = Type{owner};
+                        definition.m_Interface = std::move(qualifier);
+                        definition.m_Name = k_AssocName.m_Text;
+                    }
+                }
+                else
+                {
+                    if (At("."))
+                    {
+                        Fail("E0003", "associated type definitions use '::'; write `type Type::Name = T;`",
+                             Peek().m_Span);
+                        return;
+                    }
+                    owner = segs[0];
+                    for (size_t i = 1; i + 1 < segs.size(); ++i)
+                    {
+                        owner += '.' + segs[i];
+                    }
+                    definition.m_Owner = Type{owner};
+                    definition.m_Name = segs.back();
+                }
+            }
+            Need("=");
+            if (m_Stopped)
+            {
+                return;
+            }
+            m_TypeParameterNames.clear();
+            if (const auto* names = owner.find('.') == std::string::npos ? OwnerParams(owner) : nullptr)
+            {
+                m_TypeParameterNames = *names;
+            }
+            definition.m_Type = ParseType();
+            m_TypeParameterNames.clear();
+            const auto k_Semi = Need(";");
+            if (m_Stopped)
+            {
+                return;
+            }
+            definition.m_Span = {f.m_Span.m_Start, k_Semi.m_Span.m_End};
+            definition.m_TargetConditions = std::move(f.m_TargetConditions);
+            m.m_AssociatedDefinitions.push_back(std::move(definition));
+            return;
+        }
+    }
+    else if (At(".") || At("::"))
     {
         RefuseUnattached();
         if (m_Stopped)
@@ -209,23 +484,108 @@ void Parser::ParseEnumDeclaration(Module& m, Function& f, bool linearEnum, bool 
     {
         return;
     }
-    if (Eat(":"))
+    if (m_LanguageMode == LanguageMode::Beta2026)
     {
-        const size_t k_ReprStart = Peek().m_Span.m_Start;
-        enumeration.m_ReprType = ParseType();
-        if (m_Stopped)
+        if (Eat(":"))
         {
+            if (At("unsafe") || At("not"))
+            {
+                ParseConformanceList(m, Type{enumeration.m_Name}, k_EnumerationName.m_Span, false,
+                                     enumeration.m_TargetConditions, m.m_Enumerations.size(), true);
+                if (m_Stopped)
+                {
+                    return;
+                }
+            }
+            else
+            {
+                const Span k_FirstStart = Peek().m_Span;
+                Type firstType = ParseType();
+                if (m_Stopped)
+                {
+                    return;
+                }
+                const Span k_FirstSpan{k_FirstStart.m_Start, m_Tokens[m_Position - 1].m_Span.m_End};
+                if (Eat("impl"))
+                {
+                    enumeration.m_ReprType = std::move(firstType);
+                    enumeration.m_ReprSpan = k_FirstSpan;
+                    ParseConformanceList(m, Type{enumeration.m_Name}, k_EnumerationName.m_Span, false,
+                                         enumeration.m_TargetConditions, m.m_Enumerations.size(), true);
+                    if (m_Stopped)
+                    {
+                        return;
+                    }
+                }
+                else if (Eat(","))
+                {
+                    ConformanceDecl first;
+                    first.m_Owner = m.m_Enumerations.size();
+                    first.m_OwnerEnumeration = true;
+                    first.m_Target = Type{enumeration.m_Name};
+                    first.m_TargetSpan = k_EnumerationName.m_Span;
+                    first.m_Statement = false;
+                    first.m_TargetConditions = enumeration.m_TargetConditions;
+                    first.m_Span = k_FirstSpan;
+                    first.m_InterfaceSpan = k_FirstSpan;
+                    first.m_InterfaceType = std::move(firstType);
+                    m.m_Conformances.push_back(std::move(first));
+                    ParseConformanceList(m, Type{enumeration.m_Name}, k_EnumerationName.m_Span, false,
+                                         enumeration.m_TargetConditions, m.m_Enumerations.size(), true);
+                    if (m_Stopped)
+                    {
+                        return;
+                    }
+                }
+                else if (firstType.m_Args)
+                {
+                    ConformanceDecl first;
+                    first.m_Owner = m.m_Enumerations.size();
+                    first.m_OwnerEnumeration = true;
+                    first.m_Target = Type{enumeration.m_Name};
+                    first.m_TargetSpan = k_EnumerationName.m_Span;
+                    first.m_Statement = false;
+                    first.m_TargetConditions = enumeration.m_TargetConditions;
+                    first.m_Span = k_FirstSpan;
+                    first.m_InterfaceSpan = k_FirstSpan;
+                    first.m_InterfaceType = std::move(firstType);
+                    m.m_Conformances.push_back(std::move(first));
+                }
+                else
+                {
+                    enumeration.m_ColonSingleTarget = std::move(firstType);
+                    enumeration.m_ColonSingleSpan = k_FirstSpan;
+                }
+            }
+        }
+        else if (At("impl"))
+        {
+            Fail("E0003",
+                 "native enum conformances without a backing type use ':', not 'impl'; write 'enum Name: Interface'",
+                 Peek().m_Span);
             return;
         }
-        enumeration.m_ReprSpan = {k_ReprStart, m_Tokens[m_Position - 1].m_Span.m_End};
     }
-    if (Eat("impl"))
+    else
     {
-        ParseConformanceList(m, Type{enumeration.m_Name}, k_EnumerationName.m_Span, false,
-                             enumeration.m_TargetConditions, m.m_Enumerations.size(), true);
-        if (m_Stopped)
+        if (Eat(":"))
         {
-            return;
+            const size_t k_ReprStart = Peek().m_Span.m_Start;
+            enumeration.m_ReprType = ParseType();
+            if (m_Stopped)
+            {
+                return;
+            }
+            enumeration.m_ReprSpan = {k_ReprStart, m_Tokens[m_Position - 1].m_Span.m_End};
+        }
+        if (Eat("impl"))
+        {
+            ParseConformanceList(m, Type{enumeration.m_Name}, k_EnumerationName.m_Span, false,
+                                 enumeration.m_TargetConditions, m.m_Enumerations.size(), true);
+            if (m_Stopped)
+            {
+                return;
+            }
         }
     }
     const auto k_Open = Need("{");
@@ -506,20 +866,41 @@ void Parser::ParseStructDeclaration(Module& m, Function& f, bool reflectStruct, 
         Fail("E0901", "reflect of a generic struct is not implemented", k_StructureName.m_Span);
         return;
     }
-    if (At(":"))
+    if (m_LanguageMode == LanguageMode::Beta2026)
     {
-        // IS1 A2 (D706, D712): the legacy-list code is retired; `:` after a
-        // type name is only a c enum representation.
-        Fail("E0003", "legacy conformance list (`struct T: I`); write `struct T impl I`", Peek().m_Span);
-        return;
-    }
-    if (Eat("impl"))
-    {
-        ParseConformanceList(m, Type{structure.m_Name}, k_StructureName.m_Span, false, structure.m_TargetConditions,
-                             m.m_Structures.size());
-        if (m_Stopped)
+        if (Eat(":"))
         {
+            ParseConformanceList(m, Type{structure.m_Name}, k_StructureName.m_Span, false, structure.m_TargetConditions,
+                                 m.m_Structures.size());
+            if (m_Stopped)
+            {
+                return;
+            }
+        }
+        if (At("impl"))
+        {
+            Fail("E0003", "direct struct conformances use ':', not 'impl'; write 'struct Name: Interface'",
+                 Peek().m_Span);
             return;
+        }
+    }
+    else
+    {
+        if (At(":"))
+        {
+            // IS1 A2 (D706, D712): the legacy-list code is retired; `:` after a
+            // type name is only a c enum representation.
+            Fail("E0003", "legacy conformance list (`struct T: I`); write `struct T impl I`", Peek().m_Span);
+            return;
+        }
+        if (Eat("impl"))
+        {
+            ParseConformanceList(m, Type{structure.m_Name}, k_StructureName.m_Span, false, structure.m_TargetConditions,
+                                 m.m_Structures.size());
+            if (m_Stopped)
+            {
+                return;
+            }
         }
     }
     const auto k_Open = Need("{");
@@ -666,9 +1047,44 @@ void Parser::ParseInterfaceMember(Interface& interface)
     }
     Function requirement;
     requirement.m_Span = Peek().m_Span;
+    const auto k_IsReceiverMod = [](const std::string& w)
+    {
+        return w == "mut" || w == "move";
+    };
+    const auto k_ModThenFn = [&](size_t idx) -> bool
+    {
+        if (m_LanguageMode == LanguageMode::Beta2026)
+        {
+            while (idx < m_Tokens.size() && k_IsReceiverMod(m_Tokens[idx].m_Text))
+            {
+                ++idx;
+            }
+        }
+        return idx < m_Tokens.size() && m_Tokens[idx].m_Text == "fn";
+    };
+    if (m_LanguageMode == LanguageMode::Beta2026 && At("static"))
+    {
+        size_t t = m_Position + 1;
+        if (t < m_Tokens.size() && m_Tokens[t].m_Text == "async")
+        {
+            ++t;
+        }
+        if (t < m_Tokens.size() && m_Tokens[t].m_Text == "unsafe")
+        {
+            ++t;
+        }
+        if (k_ModThenFn(t))
+        {
+            Fail("E0003", "`static fn` is not supported; declare associated functions as `fn Self::name(...)`",
+                 Peek().m_Span);
+            return;
+        }
+    }
     bool reqAsync = false;
     if (At("async") && m_Position + 1 < m_Tokens.size() &&
-        (m_Tokens[m_Position + 1].m_Text == "fn" || m_Tokens[m_Position + 1].m_Text == "unsafe" ||
+        (k_ModThenFn(m_Position + 1) ||
+         (m_Tokens[m_Position + 1].m_Text == "unsafe" &&
+          (m_LanguageMode != LanguageMode::Beta2026 || k_ModThenFn(m_Position + 2))) ||
          (m_Tokens[m_Position + 1].m_Text == "gen" && m_Position + 2 < m_Tokens.size() &&
           m_Tokens[m_Position + 2].m_Text == "fn")))
     {
@@ -684,7 +1100,7 @@ void Parser::ParseInterfaceMember(Interface& interface)
     }
     requirement.m_UnsafeFunction = Eat("unsafe");
     if (!reqAsync && At("async") && m_Position + 1 < m_Tokens.size() &&
-        (m_Tokens[m_Position + 1].m_Text == "fn" ||
+        (k_ModThenFn(m_Position + 1) ||
          (m_Tokens[m_Position + 1].m_Text == "gen" && m_Position + 2 < m_Tokens.size() &&
           m_Tokens[m_Position + 2].m_Text == "fn")))
     {
@@ -705,13 +1121,55 @@ void Parser::ParseInterfaceMember(Interface& interface)
                  "implement `std::iter::Iterator` with `type Item = ...;` instead");
         return;
     }
+    bool reqHasModifier = false;
+    if (m_LanguageMode == LanguageMode::Beta2026 && (At("mut") || At("move")) && k_ModThenFn(m_Position))
+    {
+        const auto k_FirstMod = Take();
+        if (At("mut") || At("move"))
+        {
+            const auto k_SecondMod = Take();
+            Fail("E0003",
+                 "duplicate or conflicting receiver modifier '" + k_FirstMod.m_Text + " " + k_SecondMod.m_Text +
+                     "' before 'fn'",
+                 {k_FirstMod.m_Span.m_Start, k_SecondMod.m_Span.m_End});
+            return;
+        }
+        requirement.m_WrittenReceiverMode = k_FirstMod.m_Text == "mut" ? Function::WrittenReceiverMode::Mutable
+                                                                       : Function::WrittenReceiverMode::ByValue;
+        reqHasModifier = true;
+    }
     Need("fn");
     const auto k_Name = ParseIdentifier();
     if (m_Stopped)
     {
         return;
     }
-    requirement.m_Name = k_Name.m_Text;
+    if (m_LanguageMode == LanguageMode::Beta2026 && Eat("::"))
+    {
+        if (k_Name.m_Text != "Self")
+        {
+            Fail("E0003", "associated interface functions use `fn Self::name(...)`", k_Name.m_Span);
+            return;
+        }
+        const auto k_Member = MemberName();
+        if (m_Stopped)
+        {
+            return;
+        }
+        if (reqHasModifier)
+        {
+            Fail("E0003", "receiver modifier is not allowed on associated interface function `fn Self::" +
+                              k_Member.m_Text + "`",
+                 requirement.m_Span);
+            return;
+        }
+        requirement.m_AssociatedSyntax = true;
+        requirement.m_Name = k_Member.m_Text;
+    }
+    else
+    {
+        requirement.m_Name = k_Name.m_Text;
+    }
     ParseSignature(requirement);
     if (m_Stopped)
     {
@@ -727,9 +1185,70 @@ void Parser::ParseInterfaceMember(Interface& interface)
         Fail("E0901", "interface requirements cannot declare a receiver view", requirement.m_ReceiverViewSpan);
         return;
     }
+    if (m_LanguageMode == LanguageMode::Beta2026 && !requirement.m_AssociatedSyntax)
+    {
+        const bool k_HasPinSelf = !requirement.m_Parameters.empty() && requirement.m_Parameters[0].m_Name == "self" &&
+                                  requirement.m_Parameters[0].m_Pinning;
+        if (k_HasPinSelf)
+        {
+            if (reqHasModifier)
+            {
+                Fail("E0003", "cannot combine receiver modifier with explicit pinned receiver", requirement.m_Span);
+                return;
+            }
+            requirement.m_WrittenReceiverMode = Function::WrittenReceiverMode::Mutable;
+        }
+        else
+        {
+            for (const auto& p : requirement.m_Parameters)
+            {
+                if (p.m_Name == "self")
+                {
+                    Fail("E0003",
+                         "implicit receiver already provides `self`; omit explicit `self` parameter and use `fn`, "
+                         "`mut fn`, or `move fn`",
+                         p.m_Span);
+                    return;
+                }
+            }
+            if (requirement.m_WrittenReceiverMode == Function::WrittenReceiverMode::None)
+            {
+                requirement.m_WrittenReceiverMode = Function::WrittenReceiverMode::Shared;
+            }
+            Parameter selfParam;
+            selfParam.m_Name = "self";
+            selfParam.m_Span = requirement.m_Span;
+            switch (requirement.m_WrittenReceiverMode)
+            {
+            case Function::WrittenReceiverMode::Shared:
+                selfParam.m_Type = Type::Compose(Type::Form::SharedReference, Type{"Self"});
+                break;
+            case Function::WrittenReceiverMode::Mutable:
+                selfParam.m_Type = Type::Compose(Type::Form::MutableReference, Type{"Self"});
+                break;
+            case Function::WrittenReceiverMode::ByValue:
+                selfParam.m_Type = Type{"Self"};
+                break;
+            case Function::WrittenReceiverMode::None:
+            case Function::WrittenReceiverMode::FieldView:
+                break;
+            }
+            requirement.m_Parameters.insert(requirement.m_Parameters.begin(), std::move(selfParam));
+        }
+    }
     if (At("{"))
     {
         requirement.m_Body = ParseBlock();
+        if (m_Stopped)
+        {
+            return;
+        }
+        requirement.m_HasDefaultBody = true;
+        requirement.m_Span.m_End = requirement.m_Body->m_Span.m_End;
+    }
+    else if (At("=>"))
+    {
+        requirement.m_Body = ParseExpressionBody(requirement);
         if (m_Stopped)
         {
             return;

@@ -75,7 +75,8 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& filePlan, Module& mo
                     filePlan.m_SourcePlan ? &*filePlan.m_SourcePlan : nullptr, filePlan.m_Build, summaries,
                     snapshots.m_StdSnapshot ? &*snapshots.m_StdSnapshot : nullptr,
                     snapshots.m_ActivePkgSnapshots.empty() ? nullptr : &snapshots.m_ActivePkgSnapshots,
-                    snapshots.m_PkgRoots.empty() ? nullptr : &snapshots.m_PkgRoots, m_DeclOnlyStd);
+                    snapshots.m_PkgRoots.empty() ? nullptr : &snapshots.m_PkgRoots, m_DeclOnlyStd, {},
+                    fileRequest.m_LanguageMode);
                 if (HasThreadBail())
                 {
                     return loaded;
@@ -166,7 +167,8 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& filePlan, Module& mo
                     loaded = LoadProgramWithPkgSnapshots(
                         source, std::move(freshRoot), fileRequest.m_ModuleRoot,
                         filePlan.m_SourcePlan ? &*filePlan.m_SourcePlan : nullptr, filePlan.m_Build, summaries,
-                        snapshots.m_StdSnapshot ? &*snapshots.m_StdSnapshot : nullptr, nullptr, nullptr, m_DeclOnlyStd);
+                        snapshots.m_StdSnapshot ? &*snapshots.m_StdSnapshot : nullptr, nullptr, nullptr, m_DeclOnlyStd,
+                        {}, fileRequest.m_LanguageMode);
                     if (HasThreadBail())
                     {
                         return loaded;
@@ -245,7 +247,8 @@ void ModuleLoad::ReloadFromSource(FileSession& session, const FilePlan& filePlan
                               {
                                   return LoadProgram(source, std::move(freshRoot), fileRequest.m_ModuleRoot,
                                                      filePlan.m_SourcePlan ? &*filePlan.m_SourcePlan : nullptr,
-                                                     filePlan.m_Build, summaries, nullptr, m_DeclOnlyStd);
+                                                     filePlan.m_Build, summaries, nullptr, m_DeclOnlyStd,
+                                                     fileRequest.m_LanguageMode);
                               });
     if (HasThreadBail())
     {

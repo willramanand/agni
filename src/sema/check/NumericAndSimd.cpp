@@ -41,7 +41,11 @@ void RecordRuleFailure(Checker& checker, Source& source, DiagnosticRules::Rule r
 // name: {T, the member}, else nothing.
 auto Checker::IntStatic(const Expr& e) const -> std::optional<std::pair<Type, std::string>>
 {
-    if (!SimpleTypeMemberCall(e) || e.m_TypeArgs || m_Scopes.HasLocalRoot(e.m_Text))
+    const bool k_Beta = m_Module.m_LanguageMode == LanguageMode::Beta2026;
+    const bool k_Call = e.m_Kind == Expr::Kind::Call &&
+                        (k_Beta ? (e.m_TypeLevelPath ? e.m_ModuleSegments == 1 : e.m_ModuleSegments == 0)
+                                : e.m_ModuleSegments == 0);
+    if (!k_Call || e.m_TypeArgs || e.m_OwnerTypeArgs || m_Scopes.HasLocalRoot(e.m_Text))
     {
         return std::nullopt;
     }
@@ -65,7 +69,7 @@ auto Checker::IntConstantCall(E& e) -> bool
 {
     const auto k_Dot = e->m_Text.find_last_of('.');
     const IntegerMethod* info = nullptr;
-    if (e->m_Kind == Expr::Kind::Call && k_Dot != std::string::npos && !e->m_TypeArgs)
+    if (e->m_Kind == Expr::Kind::Call && k_Dot != std::string::npos && !e->m_TypeArgs && !e->m_OwnerTypeArgs)
     {
         info = FindIntegerMethod(std::string_view(e->m_Text).substr(k_Dot + 1));
         if (!info)
@@ -76,6 +80,7 @@ auto Checker::IntConstantCall(E& e) -> bool
         object->m_Kind = Expr::Kind::Name;
         object->m_Text = e->m_Text.substr(0, k_Dot);
         object->m_ModuleSegments = e->m_ModuleSegments;
+        object->m_TypeLevelPath = e->m_TypeLevelPath;
         object->m_Span = e->m_Span;
         const auto k_SelfHint = HintUncached(object);
         if (Aborted())
@@ -88,6 +93,8 @@ auto Checker::IntConstantCall(E& e) -> bool
         }
         info->RegisterHint(*k_SelfHint);
         InvalidateHint(e.Get());
+        e->m_ModuleSegments = 0;
+        e->m_TypeLevelPath = false;
         e->m_Text = e->m_Text.substr(k_Dot + 1);
         e->m_Kind = Expr::Kind::MethodCall;
         e->m_Args.insert(e->m_Args.begin(), std::move(object));
@@ -437,7 +444,11 @@ auto Checker::SimdReceiver(Type receiver) -> Type
 // member}, else nothing.
 auto Checker::SimdStatic(const Expr& e) const -> std::optional<std::pair<Type, std::string>>
 {
-    if (!SimpleTypeMemberCall(e) || e.m_TypeArgs || m_Scopes.HasLocalRoot(e.m_Text))
+    const bool k_Beta = m_Module.m_LanguageMode == LanguageMode::Beta2026;
+    const bool k_Call = e.m_Kind == Expr::Kind::Call &&
+                        (k_Beta ? (e.m_TypeLevelPath ? e.m_ModuleSegments == 1 : e.m_ModuleSegments == 0)
+                                : e.m_ModuleSegments == 0);
+    if (!k_Call || e.m_TypeArgs || e.m_OwnerTypeArgs || m_Scopes.HasLocalRoot(e.m_Text))
     {
         return std::nullopt;
     }

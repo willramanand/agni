@@ -452,6 +452,15 @@ auto InterfaceText(const Module& module) -> std::string
             AppendSurfaceBool(out, r.m_NeverResult);
             out += " async=";
             AppendSurfaceBool(out, r.m_AsyncFunction);
+            if (r.m_AssociatedSyntax)
+            {
+                out += " assoc";
+            }
+            if (r.m_WrittenReceiverMode != Function::WrittenReceiverMode::None)
+            {
+                out += " rmode=";
+                AppendSurfaceInt(out, static_cast<int>(r.m_WrittenReceiverMode));
+            }
             out += r.m_HasDefaultBody ? "=default;" : ";";
         }
         out += "}\n";
@@ -634,6 +643,15 @@ auto InterfaceText(const Module& module) -> std::string
             out += f.m_Result.m_Name.Str();
             out += " receiver=";
             AppendSurfaceBool(out, f.m_Receiver);
+            if (f.m_AssociatedSyntax)
+            {
+                out += " assoc";
+            }
+            if (f.m_WrittenReceiverMode != Function::WrittenReceiverMode::None)
+            {
+                out += " rmode=";
+                AppendSurfaceInt(out, static_cast<int>(f.m_WrittenReceiverMode));
+            }
             out += " abi=";
             AppendSurfaceInt(out, static_cast<int>(f.m_CAbi));
             out += Agni::AbiName(f.m_Abi);

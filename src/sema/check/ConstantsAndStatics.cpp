@@ -487,8 +487,10 @@ auto Checker::CloneParsedExpr(const Expr& src) -> E
     copy->m_Literal = src.m_Literal;
     copy->m_CastType = src.m_CastType;
     copy->m_TypeArgs = src.m_TypeArgs;
+    copy->m_OwnerTypeArgs = src.m_OwnerTypeArgs;
     copy->m_TypeArgsOnType = src.m_TypeArgsOnType;
     copy->m_ModuleSegments = src.m_ModuleSegments;
+    copy->m_TypeLevelPath = src.m_TypeLevelPath;
     copy->m_Args.reserve(src.m_Args.size());
     for (const auto& arg : src.m_Args)
     {

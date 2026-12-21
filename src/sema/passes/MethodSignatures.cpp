@@ -158,7 +158,7 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
             // The receiver is `self`'s type (references stripped): `T[]` for a
             // view owner, the scalar itself otherwise.
             Type receiver{k_Owner};
-            if (HasSelfParameter(f.m_Parameters))
+            if (!f.m_AssociatedSyntax && HasSelfParameter(f.m_Parameters))
             {
                 receiver = f.m_Parameters[0].m_Type;
             }
@@ -260,7 +260,7 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
                 }
             }
         }
-        f.m_Receiver = HasSelfParameter(f.m_Parameters);
+        f.m_Receiver = !f.m_AssociatedSyntax && HasSelfParameter(f.m_Parameters);
         if (f.m_Receiver)
         {
             auto type = StripReceiverIndirection(f.m_Parameters[0].m_Type);

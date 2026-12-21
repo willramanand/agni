@@ -531,6 +531,18 @@ void BorrowChecker::Conflict(const State& state, int id, bool certain, bool writ
             }
         }
     }
+    if (write && !loan.m_Mut &&
+        m_Function.m_WrittenReceiverMode == Function::WrittenReceiverMode::Shared &&
+        m_Function.m_Receiver && !m_Function.m_Parameters.empty() && !m_Function.m_DefaultBodyTemplate)
+    {
+        if (const auto k_Self = m_ParameterRoots.find(loan.m_Path.m_Root);
+            k_Self != m_ParameterRoots.end() && k_Self->second == 0)
+        {
+            facts.m_Notes.push_back(
+                "This method borrows `self` as a shared reference (`&Self`); declare it with `mut fn` "
+                "if exclusive access is compatible with its contract.");
+        }
+    }
     FailBorrow(m_Source, std::move(diagnostic));
 }
 
@@ -587,6 +599,24 @@ auto BorrowChecker::Borrow(const Expr& point, const Access& place, bool mut, Sta
     }
     if (mut && !place.m_Mut)
     {
+        if (m_Function.m_WrittenReceiverMode == Function::WrittenReceiverMode::Shared &&
+            m_Function.m_Receiver && !m_Function.m_Parameters.empty() && !m_Function.m_DefaultBodyTemplate)
+        {
+            if (const auto k_Self = m_ParameterRoots.find(place.m_Path.m_Root);
+                k_Self != m_ParameterRoots.end() && k_Self->second == 0)
+            {
+                FailBorrowRule(m_Source, DiagnosticRules::k_SharedSource, point.m_Span,
+                               "exclusive access cannot be obtained from a shared `self` receiver",
+                               "exclusive-access",
+                               "Declare this method with `mut fn` if exclusive access to `self` is compatible "
+                               "with its contract, or take a shared reference for a read-only access.",
+                               DiagnosticPlace(&point, point.m_Span),
+                               {{"expression", point.m_Span, "this access needs an exclusive loan on `self`"},
+                                {"contract", m_Function.m_Span,
+                                 "`fn` borrows `self` as a shared reference (`&Self`) here"}});
+                return {0, {}};
+            }
+        }
         FailBorrowRule(m_Source, DiagnosticRules::k_SharedSource, point.m_Span,
                        "exclusive access cannot be obtained from a shared loan", "exclusive-access",
                        "Take a shared reference for a read-only access.", DiagnosticPlace(&point, point.m_Span),

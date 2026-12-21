@@ -109,7 +109,10 @@ auto SynthesizeDefaultMethod(Program& program, std::vector<DefaultConformanceUse
     made->m_PublicSymbol = exposed;
     made->m_UnsafeFunction = r.m_UnsafeFunction;
     made->m_AsyncFunction = r.m_AsyncFunction;
-    made->m_Receiver = HasSelfParameter(r.m_Parameters);
+    made->m_Receiver = !r.m_AssociatedSyntax && HasSelfParameter(r.m_Parameters);
+    made->m_WrittenReceiverMode = r.m_WrittenReceiverMode;
+    made->m_AssociatedSyntax = r.m_AssociatedSyntax;
+    made->m_ExpressionBody = r.m_ExpressionBody;
     made->m_MethodType = target;
     made->m_ConformanceStatement = conformanceStatement;
     made->m_InlineHint = "inline";

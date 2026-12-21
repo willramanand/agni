@@ -735,7 +735,9 @@ auto Checker::PayloadlessVariantReceiver(const Expr& e) -> bool
     {
         boundary = e.m_Text.find('.', boundary + (i == 0 ? 0 : 1));
     }
-    if (e.m_ModuleSegments && k_TagDot <= boundary)
+    if (e.m_ModuleSegments &&
+        (m_Module.m_LanguageMode == LanguageMode::Beta2026 && e.m_TypeLevelPath ? k_TagDot < boundary || k_Last <= boundary
+                                                                                : k_TagDot <= boundary))
     {
         return false; // `q::v.m`: the variant needs its enum
     }
@@ -760,7 +762,8 @@ auto Checker::PayloadlessVariantReceiver(const Expr& e) -> bool
 auto Checker::ImportedConstantReceiver(const Expr& e) -> bool
 {
     const auto k_Last = e.m_Text.find_last_of('.');
-    if (k_Last == std::string::npos || k_Last == 0 || e.m_TypeArgsOnType || m_Functions.contains(e.m_Text))
+    if (k_Last == std::string::npos || k_Last == 0 || e.m_TypeArgsOnType || e.m_OwnerTypeArgs ||
+        m_Functions.contains(e.m_Text))
     {
         return false;
     }
@@ -793,9 +796,9 @@ auto Checker::ConstantReceiver(const std::string& text) -> bool
 auto Checker::DistinctConversionType(const Expr& e) -> std::optional<Type>
 {
     bool raw = false;
-    if (const auto k_From = FromSuffix(e.m_Text, raw); e.m_Kind == Expr::Kind::Call && !e.m_TypeArgs && k_From &&
-                                                       !m_Scopes.HasLocalRoot(e.m_Text) &&
-                                                       !m_Functions.contains(e.m_Text))
+    if (const auto k_From = FromSuffix(e.m_Text, raw);
+        e.m_Kind == Expr::Kind::Call && !e.m_TypeArgs && !e.m_OwnerTypeArgs && k_From &&
+        !m_Scopes.HasLocalRoot(e.m_Text) && !m_Functions.contains(e.m_Text))
     {
         Type d = ResolveType(m_Program, m_Unit, Type{e.m_Text.substr(0, e.m_Text.size() - k_From)}, e.m_Span);
         if (Aborted())
@@ -825,6 +828,7 @@ auto Checker::DistinctConversionType(const Expr& e) -> std::optional<Type>
         object->m_Kind = Expr::Kind::Name;
         object->m_Text = e.m_Text.substr(0, e.m_Text.size() - k_Repr);
         object->m_ModuleSegments = e.m_ModuleSegments; // RF1.j `vk::E.V.raw()`
+        object->m_TypeLevelPath = e.m_TypeLevelPath;
         object->m_Span = e.m_Span;
         receiver = HintUncached(object);
     }
@@ -854,9 +858,9 @@ auto Checker::DistinctConversionType(const Expr& e) -> std::optional<Type>
 auto Checker::DistinctConversion(E& e) -> bool
 {
     bool raw = false;
-    if (const auto k_From = FromSuffix(e->m_Text, raw); e->m_Kind == Expr::Kind::Call && !e->m_TypeArgs && k_From &&
-                                                        !m_Scopes.HasLocalRoot(e->m_Text) &&
-                                                        !m_Functions.contains(e->m_Text))
+    if (const auto k_From = FromSuffix(e->m_Text, raw);
+        e->m_Kind == Expr::Kind::Call && !e->m_TypeArgs && !e->m_OwnerTypeArgs && k_From &&
+        !m_Scopes.HasLocalRoot(e->m_Text) && !m_Functions.contains(e->m_Text))
     {
         const Type k_D =
             ResolveType(m_Program, m_Unit, Type{e->m_Text.substr(0, e->m_Text.size() - k_From)}, e->m_Span);
@@ -982,8 +986,8 @@ auto Checker::DistinctConversion(E& e) -> bool
 // module alias as a type would fail E0100.
 auto Checker::StaticEqCandidate(const E& e) -> bool
 {
-    if (!e->m_Text.ends_with(".eq") || e->m_Text.size() <= 3 || e->m_TypeArgs || m_Scopes.HasLocalRoot(e->m_Text) ||
-        m_Functions.contains(e->m_Text))
+    if (!e->m_Text.ends_with(".eq") || e->m_Text.size() <= 3 || e->m_TypeArgs || e->m_OwnerTypeArgs ||
+        m_Scopes.HasLocalRoot(e->m_Text) || m_Functions.contains(e->m_Text))
     {
         return false;
     }

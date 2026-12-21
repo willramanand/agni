@@ -818,7 +818,7 @@ auto Parser::ParseTypeAtom(FailsOwner owner) -> Type
     // the receiver-view parser. L10.10 (D1138): `<H: Handler>` async method
     // operation associated type `H.m.Op` / `Self.m.Op`.
     const bool k_RvBrace = At(".") && m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Text == "{";
-    if (!k_RvBrace && At(".") && qualifiers == 0 &&
+    if (m_LanguageMode != LanguageMode::Beta2026 && !k_RvBrace && At(".") && qualifiers == 0 &&
         (name == "Self" || std::ranges::find(m_TypeParameterNames, name) != m_TypeParameterNames.end()))
     {
         Take();
@@ -837,9 +837,12 @@ auto Parser::ParseTypeAtom(FailsOwner owner) -> Type
             }
         }
     }
-    if (At(".") && !(At(".") && m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Text == "{"))
+    if (At(".") && !k_RvBrace)
     {
-        Fail("E0003", "module-qualified types use '::', not '.'", Peek().m_Span);
+        Fail("E0003",
+             m_LanguageMode == LanguageMode::Beta2026 ? "associated and module-qualified types use '::', not '.'"
+                                                      : "module-qualified types use '::', not '.'",
+             Peek().m_Span);
         return Type{""};
     }
     if (name == "Result")
@@ -1504,7 +1507,9 @@ auto Parser::QualifierFollows() const -> bool
             }
             if (angleDepth == 0)
             {
-                return i + 1 < m_Tokens.size() && m_Tokens[i + 1].m_Text == ".";
+                return i + 1 < m_Tokens.size() &&
+                       (m_Tokens[i + 1].m_Text == "." ||
+                        (m_LanguageMode == LanguageMode::Beta2026 && m_Tokens[i + 1].m_Text == "::"));
             }
         }
     }
@@ -1587,7 +1592,9 @@ auto Parser::SkipOwnerArgs() -> std::optional<Span>
         }
         if (nesting == 0)
         {
-            if (i + 1 >= m_Tokens.size() || m_Tokens[i + 1].m_Text != ".")
+            if (i + 1 >= m_Tokens.size() ||
+                (m_Tokens[i + 1].m_Text != "." &&
+                 !(m_LanguageMode == LanguageMode::Beta2026 && m_Tokens[i + 1].m_Text == "::")))
             {
                 return std::nullopt;
             }
@@ -1630,7 +1637,7 @@ void Parser::RecordOwnerArgs(Module& m, std::optional<Span> args, const std::str
 auto Parser::ParseReceiverTail() -> Parser::ReceiverTail
 {
     ReceiverTail tail;
-    Need(".");
+    const auto k_Dot = Need(".");
     if (m_Stopped)
     {
         return tail;
@@ -1654,6 +1661,11 @@ auto Parser::ParseReceiverTail() -> Parser::ReceiverTail
     if (!moduleQualified && !At(".") && !(At("<") && QualifierFollows()))
     {
         tail.m_Name = std::move(first);
+        return tail;
+    }
+    if (m_LanguageMode == LanguageMode::Beta2026)
+    {
+        Fail("E0003", "interface qualifiers use '::'; write `Type::Interface<A>.member`", k_Dot.m_Span);
         return tail;
     }
     Type qualifier{path};

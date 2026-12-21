@@ -22,6 +22,73 @@
 namespace Agni
 {
 
+namespace
+{
+auto AssociatedFnForSelf(const Module& module, const Function* current) -> const Function*
+{
+    if (module.m_LanguageMode != LanguageMode::Beta2026 || !current)
+    {
+        return nullptr;
+    }
+    if (current->m_AssociatedSyntax)
+    {
+        return current;
+    }
+    if (!current->m_Closure || current->m_Span.m_End <= current->m_Span.m_Start)
+    {
+        return nullptr;
+    }
+    const Function* best = nullptr;
+    size_t bestLen = std::numeric_limits<size_t>::max();
+    for (const auto& candidate : module.m_Functions)
+    {
+        if (candidate.m_Closure || !candidate.m_AssociatedSyntax)
+        {
+            continue;
+        }
+        if (candidate.m_Span.m_Start <= current->m_Span.m_Start && current->m_Span.m_End <= candidate.m_Span.m_End)
+        {
+            const size_t k_Len = candidate.m_Span.m_End - candidate.m_Span.m_Start;
+            if (k_Len < bestLen)
+            {
+                best = &candidate;
+                bestLen = k_Len;
+            }
+        }
+    }
+    return best;
+}
+
+auto FormatAssociatedName(const std::string& name) -> std::string
+{
+    std::string out = name;
+    for (size_t pos = out.find('.'); pos != std::string::npos; pos = out.find('.', pos + 2))
+    {
+        out.replace(pos, 1, "::");
+    }
+    return out;
+}
+
+auto FormatBetaTypeName(const Type& type) -> std::string
+{
+    if (type.m_Form == Type::Form::Parameter && !type.m_Name.Empty())
+    {
+        const std::string k_Name = type.m_Name.Str();
+        return k_Name.find('$') == std::string::npos ? k_Name : std::string{};
+    }
+    if (type.m_Form != Type::Form::Named || type.m_Name.Empty())
+    {
+        return {};
+    }
+    const std::string k_Shown = DisplayType(type);
+    if (k_Shown.empty() || k_Shown.find('$') != std::string::npos)
+    {
+        return {};
+    }
+    return k_Shown;
+}
+} // namespace
+
 // Every value borrow analysis and lowering track spends its result positions here.
 void Checker::Expression(E& e, ExpectedType expected, ExpectedType callbackResult)
 {
@@ -689,7 +756,29 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         }
         if (e->m_Text == "&mut" && !e->m_Args[0]->m_MutablePlace && !MutableIndex(*e->m_Args[0]))
         {
-            FailNonthrowing(m_S, "E0104", "an exclusive borrow requires a mutable place", e->m_Span);
+            const bool k_SharedSelf = [&]()
+            {
+                if (m_Module.m_LanguageMode != LanguageMode::Beta2026 || !m_CurrentFunction ||
+                    m_CurrentFunction->m_WrittenReceiverMode != Function::WrittenReceiverMode::Shared)
+                {
+                    return false;
+                }
+                const Expr* cur = e->m_Args[0].Get();
+                while (cur && (cur->m_Kind == Expr::Kind::Member || cur->m_Kind == Expr::Kind::Index ||
+                               cur->m_Kind == Expr::Kind::Dereference) &&
+                       !cur->m_Args.empty())
+                {
+                    cur = cur->m_Args[0].Get();
+                }
+                return cur && cur->m_Kind == Expr::Kind::Name &&
+                       (cur->m_Text == "self" || cur->m_Text.starts_with("self."));
+            }();
+            FailNonthrowing(m_S, "E0104",
+                            k_SharedSelf
+                                ? "an exclusive borrow requires a mutable place; declare this method 'mut fn' to "
+                                  "mutate 'self'"
+                                : "an exclusive borrow requires a mutable place",
+                            e->m_Span);
             return;
         }
         RefusePackedBorrow(*e->m_Args[0], "`" + e->m_Text + "`");
@@ -949,6 +1038,22 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         break;
     case Expr::Kind::Name:
     {
+        if ((e->m_Text == "self" || e->m_Text.starts_with("self.")) && !m_Scopes.HasLocalRoot("self"))
+        {
+            if (const Function* assoc = AssociatedFnForSelf(m_Module, m_CurrentFunction))
+            {
+                const std::string k_AssocName = FormatAssociatedName(assoc->m_Name);
+                FailNonthrowing(m_S, "E0100",
+                                assoc == m_CurrentFunction
+                                    ? "associated function '" + k_AssocName +
+                                          "' has no 'self' receiver; add a receiver parameter or pass an instance "
+                                          "explicitly"
+                                    : "closure inside associated function '" + k_AssocName +
+                                          "' cannot use 'self' because '" + k_AssocName + "' has no 'self' receiver",
+                                e->m_Span);
+                return;
+            }
+        }
         RefuseCapture(e->m_Text, e->m_Span);
         if (Aborted())
         {
@@ -1051,7 +1156,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 }
             }
             // R4d d2: a named function as a value is its `fn(..)` pointer.
-            if (e->m_TypeArgs && !e->m_TypeArgsOnType && named->m_Generics.empty())
+            if (e->m_TypeArgs && !e->m_TypeArgsOnType && !e->m_OwnerTypeArgs && named->m_Generics.empty())
             {
                 FailNonthrowing(m_S, "E0102", "'" + e->m_Text + "' is not generic; drop the type arguments",
                                 GenericNameSpan(m_S, *e));
@@ -1060,7 +1165,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             // RF2.d.7 (Veyl): a non-capturing literal naming the enclosing fn's type params
             // (`fn(p: &mut Pass<B>) {..}`) is that fn's own instance, `$closure<N><B..>`,
             // as a capturing one is (D755); each instance of the fn substitutes it.
-            if (!e->m_TypeArgs && ParametricClosure(*named))
+            if (!e->m_TypeArgs && !e->m_OwnerTypeArgs && ParametricClosure(*named))
             {
                 TypeArguments args;
                 for (const auto& g : named->m_Generics)
@@ -1069,8 +1174,8 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 }
                 e->m_TypeArgs = std::make_shared<const TypeArguments>(std::move(args));
             }
-            if (!e->m_TypeArgs && !e->m_TypeArgsOnType && !named->m_Generics.empty() && !named->m_Closure &&
-                !ParametricClosure(*named) && expected)
+            if (!e->m_TypeArgs && !e->m_OwnerTypeArgs && !e->m_TypeArgsOnType && !named->m_Generics.empty() &&
+                !named->m_Closure && !ParametricClosure(*named) && expected)
             {
                 const Type* sig = nullptr;
                 if (expected->FnPointer())
@@ -1122,7 +1227,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                     }
                 }
             }
-            const bool k_Instance = e->m_TypeArgs && !named->m_Generics.empty();
+            const bool k_Instance = (e->m_TypeArgs || e->m_OwnerTypeArgs) && !named->m_Generics.empty();
             e->m_Type = k_Instance ? GenericFunctionValue(e, *named) : FunctionPointerOf(*named, e->m_Span);
             if (Aborted())
             {
@@ -1666,6 +1771,23 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 return;
             }
         }
+        if (e->m_Kind == Expr::Kind::Call && (e->m_Text == "self" || e->m_Text.starts_with("self.")) &&
+            !m_Scopes.HasLocalRoot("self"))
+        {
+            if (const Function* assoc = AssociatedFnForSelf(m_Module, m_CurrentFunction))
+            {
+                const std::string k_AssocName = FormatAssociatedName(assoc->m_Name);
+                FailNonthrowing(m_S, "E0100",
+                                assoc == m_CurrentFunction
+                                    ? "associated function '" + k_AssocName +
+                                          "' has no 'self' receiver; add a receiver parameter or pass an instance "
+                                          "explicitly"
+                                    : "closure inside associated function '" + k_AssocName +
+                                          "' cannot use 'self' because '" + k_AssocName + "' has no 'self' receiver",
+                                e->m_Span);
+                return;
+            }
+        }
         if (e->m_Kind == Expr::Kind::Call && e->m_Args.empty() && ConstantReceiver(e->m_Text))
         {
             const auto k_Dot = e->m_Text.find_last_of('.');
@@ -1673,7 +1795,9 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             object->m_Kind = Expr::Kind::Name;
             object->m_Text = e->m_Text.substr(0, k_Dot);
             object->m_ModuleSegments = e->m_ModuleSegments; // RF1.j `vk::E.V.raw()`
+            object->m_TypeLevelPath = e->m_TypeLevelPath;
             e->m_ModuleSegments = 0;
+            e->m_TypeLevelPath = false;
             object->m_Span = e->m_Span;
             e->m_Text = e->m_Text.substr(k_Dot + 1);
             e->m_Kind = Expr::Kind::MethodCall;
@@ -2065,7 +2189,35 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             }
             if (function && !function->m_Receiver)
             {
-                FailNonthrowing(m_S, "E0102", "a factory/static method requires a type-qualified call", e->m_Span);
+                if (m_Module.m_LanguageMode == LanguageMode::Beta2026)
+                {
+                    Type base = e->m_Args.empty() ? Type{} : e->m_Args[0]->m_Type;
+                    while ((base.Reference() || base.m_Form == Type::Form::Owner) && base.m_Element)
+                    {
+                        base = *base.m_Element;
+                    }
+                    const std::string k_TypeName = FormatBetaTypeName(base);
+                    if (!k_TypeName.empty())
+                    {
+                        FailNonthrowing(m_S, "E0102",
+                                        "associated function '" + k_TypeName + "::" + e->m_Text +
+                                            "' cannot be called on a value; call '" + k_TypeName + "::" + e->m_Text +
+                                            "(...)'",
+                                        e->m_Span);
+                    }
+                    else
+                    {
+                        FailNonthrowing(m_S, "E0102",
+                                        "associated function '" + e->m_Text +
+                                            "' cannot be called on a value; call it with 'Type::" + e->m_Text +
+                                            "(...)'",
+                                        e->m_Span);
+                    }
+                }
+                else
+                {
+                    FailNonthrowing(m_S, "E0102", "a factory/static method requires a type-qualified call", e->m_Span);
+                }
                 return;
             }
         }
@@ -2240,7 +2392,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                     useSpan = k_M;
                 }
             }
-            else if (!k_Instance && f.m_MethodType && e->m_TypeArgs && e->m_TypeArgsOnType)
+            else if (!k_Instance && f.m_MethodType && (e->m_OwnerTypeArgs || (e->m_TypeArgs && e->m_TypeArgsOnType)))
             {
                 const Span k_M = m_Links.OnTypeMember(e->m_Span, f.m_Name.substr(f.m_Name.rfind('.') + 1));
                 if (k_M.m_End > k_M.m_Start)
@@ -2332,10 +2484,13 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             return;
         }
         Type resultType = f.m_Result;
-        if (e->m_TypeArgs && f.m_Generics.empty())
+        if ((e->m_TypeArgs || e->m_OwnerTypeArgs) && f.m_Generics.empty())
         {
-            FailNonthrowing(m_S, "E0102", "'" + e->m_Text + "' is not generic; drop the type arguments",
-                            GenericNameSpan(m_S, *e));
+            const Span k_ErrSpan = e->m_TypeArgs
+                                       ? GenericNameSpan(m_S, *e)
+                                       : Span{e->m_OwnerTypeArgs->front().m_Span.m_Start,
+                                              e->m_OwnerTypeArgs->back().m_Span.m_End};
+            FailNonthrowing(m_S, "E0102", "'" + e->m_Text + "' is not generic; drop the type arguments", k_ErrSpan);
             return;
         }
         if (!f.m_Generics.empty())

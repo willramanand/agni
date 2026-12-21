@@ -105,6 +105,8 @@ auto Checker::ReceiverPath(const Expr& e) const -> E
     copy->m_Span = e.m_Span;
     copy->m_Parenthesized = e.m_Parenthesized;
     copy->m_ModuleSegments = e.m_ModuleSegments;
+    copy->m_TypeLevelPath = e.m_TypeLevelPath;
+    copy->m_OwnerTypeArgs = e.m_OwnerTypeArgs;
     for (const auto& arg : e.m_Args)
     {
         auto part = ReceiverPath(*arg);
@@ -593,6 +595,7 @@ auto Checker::InterpolationHandler(E& e) -> bool
     init->m_Kind = Expr::Kind::Call;
     init->m_Text = formatTypePrefix + ".new";
     init->m_ModuleSegments = e->m_ModuleSegments;
+    init->m_TypeLevelPath = e->m_TypeLevelPath;
     init->m_Span = k_Span;
     auto binding = MakeStmt();
     binding->m_Kind = Stmt::Kind::Binding;

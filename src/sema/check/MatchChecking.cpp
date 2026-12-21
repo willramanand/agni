@@ -16,6 +16,31 @@
 namespace Agni
 {
 
+namespace
+{
+auto NormalizeQualifiedPattern(const std::string& raw, bool& outQualified) -> std::string
+{
+    outQualified = false;
+    if (raw.empty() || raw.front() == '.')
+    {
+        return raw;
+    }
+    std::string out = raw;
+    size_t pos = 0;
+    while ((pos = out.find("::", pos)) != std::string::npos)
+    {
+        out.replace(pos, 2, ".");
+        pos += 1;
+        outQualified = true;
+    }
+    if (!outQualified && out.find('.') != std::string::npos)
+    {
+        outQualified = true;
+    }
+    return out;
+}
+} // namespace
+
 void Checker::CheckMatchSubpattern(MatchArm& arm, MatchPattern& pat, const Type& expectedType, bool borrowed,
                                    Type::Form refForm, const std::vector<size_t>& path, bool& refutable,
                                    std::vector<std::string>& outBindings)
@@ -290,17 +315,36 @@ void Checker::CheckVariantSubpattern(MatchArm& arm, MatchPattern& pat, const Typ
                                      Type::Form refForm, const std::vector<size_t>& path, bool& refutable,
                                      std::vector<std::string>& outBindings)
 {
-    const bool k_Positional = pat.m_Name.front() != '.';
-    const std::string k_Written = k_Positional ? '.' + pat.m_Name : pat.m_Name;
+    bool qualified = false;
+    const std::string k_Norm = NormalizeQualifiedPattern(pat.m_Name, qualified);
+    if (qualified && m_Module.m_LanguageMode != LanguageMode::Beta2026)
+    {
+        FailNonthrowing(m_S, "E0102", "result patterns use ok(...) / err(...); enum patterns use .variant", pat.m_Span);
+        return;
+    }
+    const bool k_Positional = !qualified && pat.m_Name.front() != '.';
+    const std::string k_Written = k_Positional ? '.' + pat.m_Name : k_Norm;
+    const auto k_Tail = [&]() -> std::string
+    {
+        const auto k_Dot = k_Written.find_last_of('.');
+        return k_Dot == std::string::npos ? k_Written : k_Written.substr(k_Dot + 1);
+    };
     refutable = true;
     if (const auto* d = DistinctStructure(m_Program, expectedType); d && d->m_CEnum)
     {
         // An open c enum element matches its raw value (a `_` arm stays required: E0310).
         const auto [k_Owner, k_Member] = CEnumMember(k_Written, expectedType);
+        if (qualified && k_Owner && k_Owner != d)
+        {
+            FailNonthrowing(m_S, "E0102",
+                            "this pattern matches c enum '" + k_Owner->m_Name + "', but the value is " +
+                                DisplayType(expectedType),
+                            pat.m_Span);
+            return;
+        }
         if (!k_Member || k_Positional || !pat.m_Entries.empty())
         {
-            FailNonthrowing(m_S, "E0100", "c enum '" + d->m_Name + "' has no constant '" + k_Written.substr(1) + "'",
-                            pat.m_Span);
+            FailNonthrowing(m_S, "E0100", "c enum '" + d->m_Name + "' has no constant '" + k_Tail() + "'", pat.m_Span);
             return;
         }
         pat.m_Values.clear();
@@ -319,25 +363,45 @@ void Checker::CheckVariantSubpattern(MatchArm& arm, MatchPattern& pat, const Typ
     if (!expectedType.m_Traits || !expectedType.m_Traits->m_Enumeration || expectedType.m_Form == Type::Form::Optional)
     {
         FailNonthrowing(m_S, "E0102",
-                        "variant pattern '" + k_Written.substr(1) + "' requires an enum value, found " +
-                            DisplayType(expectedType),
+                        "variant pattern '" + k_Tail() + "' requires an enum value, found " + DisplayType(expectedType),
                         pat.m_Span);
         return;
     }
     if ((expectedType.m_Form == Type::Form::Result) != k_Positional)
     {
-        FailNonthrowing(m_S, "E0102", "result patterns use ok(...) / err(...); enum patterns use .variant", pat.m_Span);
+        FailNonthrowing(m_S, "E0102",
+                        m_Module.m_LanguageMode == LanguageMode::Beta2026
+                            ? "result patterns use ok(...) / err(...); enum patterns use Enum::variant or .variant"
+                            : "result patterns use ok(...) / err(...); enum patterns use .variant",
+                        pat.m_Span);
         return;
     }
     const auto k_Variant = VariantNamed(k_Written, pat.m_Span, expectedType);
-    if (Aborted() || !k_Variant)
+    if (Aborted())
     {
         return;
     }
+    if (!k_Variant)
+    {
+        FailNonthrowing(m_S, "E0100", "unknown enum variant '" + k_Tail() + "'", pat.m_Span);
+        return;
+    }
     const Enumeration& enumeration = *k_Variant->first;
+    if (qualified && m_Program.m_Enumerations->at(expectedType.m_Name) != &enumeration)
+    {
+        FailNonthrowing(m_S, "E0102",
+                        "this pattern matches '" + enumeration.m_Name + "', but the value is " +
+                            DisplayType(expectedType),
+                        pat.m_Span);
+        return;
+    }
     const size_t k_Index = k_Variant->second;
     WarnVariantDeprecated(m_Program, m_Unit, m_S, enumeration, k_Index, pat.m_Span);
     m_Links.IndexVariant(k_Written, pat.m_Span, enumeration, k_Index);
+    if (qualified)
+    {
+        pat.m_Name = '.' + k_Tail();
+    }
     if (!borrowed && enumeration.HasDestructor())
     {
         FailNonthrowing(m_S, "E0206",
@@ -1016,11 +1080,27 @@ void Checker::CheckMatch(Expr& e, const std::optional<Type>& expected, bool stat
             {
                 continue;
             }
-            const auto [k_Owner, k_Member] = CEnumMember(arm->m_Variant, k_EnumType);
+            bool qualified = false;
+            const std::string k_Written = NormalizeQualifiedPattern(arm->m_Variant, qualified);
+            if (qualified && m_Module.m_LanguageMode != LanguageMode::Beta2026)
+            {
+                FailNonthrowing(m_S, "E0102", "c enum patterns use .constant", arm->m_Span);
+                return;
+            }
+            const auto [k_Owner, k_Member] = CEnumMember(k_Written, k_EnumType);
+            if (qualified && k_Owner && k_Owner != d)
+            {
+                FailNonthrowing(m_S, "E0102",
+                                "this pattern matches c enum '" + k_Owner->m_Name + "', but the value is " +
+                                    DisplayType(k_EnumType),
+                                arm->m_Span);
+                return;
+            }
             if (!k_Member || !arm->m_Fields.empty())
             {
-                FailNonthrowing(m_S, "E0100",
-                                "c enum '" + d->m_Name + "' has no constant '" + arm->m_Variant.substr(1) + "'",
+                const auto k_Dot = k_Written.find_last_of('.');
+                const auto k_Tail = k_Dot == std::string::npos ? k_Written : k_Written.substr(k_Dot + 1);
+                FailNonthrowing(m_S, "E0100", "c enum '" + d->m_Name + "' has no constant '" + k_Tail + "'",
                                 arm->m_Span);
                 return;
             }
@@ -1134,15 +1214,42 @@ void Checker::CheckMatch(Expr& e, const std::optional<Type>& expected, bool stat
                                 arm->m_Span);
                 return;
             }
-            if ((type.m_Form == Type::Form::Result) != arm->m_Positional)
+            bool qualified = false;
+            const std::string k_Written = NormalizeQualifiedPattern(arm->m_Variant, qualified);
+            if (qualified && m_Module.m_LanguageMode != LanguageMode::Beta2026)
             {
                 FailNonthrowing(m_S, "E0102", "result patterns use ok(...) / err(...); enum patterns use .variant",
                                 arm->m_Span);
                 return;
             }
-            auto variant = VariantNamed(arm->m_Variant, arm->m_Span, type);
-            if (Aborted() || !variant)
+            if ((type.m_Form == Type::Form::Result) != arm->m_Positional)
             {
+                FailNonthrowing(m_S, "E0102",
+                                m_Module.m_LanguageMode == LanguageMode::Beta2026
+                                    ? "result patterns use ok(...) / err(...); enum patterns use Enum::variant or "
+                                      ".variant"
+                                    : "result patterns use ok(...) / err(...); enum patterns use .variant",
+                                arm->m_Span);
+                return;
+            }
+            auto variant = VariantNamed(k_Written, arm->m_Span, type);
+            if (Aborted())
+            {
+                return;
+            }
+            if (!variant)
+            {
+                const auto k_Dot = k_Written.find_last_of('.');
+                const auto k_Tail = k_Dot == std::string::npos ? k_Written : k_Written.substr(k_Dot + 1);
+                FailNonthrowing(m_S, "E0100", "unknown enum variant '" + k_Tail + "'", arm->m_Span);
+                return;
+            }
+            if (qualified && variant->first != &enumeration)
+            {
+                FailNonthrowing(m_S, "E0102",
+                                "this pattern matches '" + variant->first->m_Name + "', but the value is " +
+                                    DisplayType(type),
+                                arm->m_Span);
                 return;
             }
             arm->m_VariantIndex = variant->second;
@@ -1152,7 +1259,7 @@ void Checker::CheckMatch(Expr& e, const std::optional<Type>& expected, bool stat
             {
                 return;
             }
-            m_Links.IndexVariant(arm->m_Variant, arm->m_Span, enumeration, arm->m_VariantIndex);
+            m_Links.IndexVariant(k_Written, arm->m_Span, enumeration, arm->m_VariantIndex);
             if (type.m_Form == Type::Form::Result &&
                 arm->m_Fields.size() != enumeration.m_Variants[arm->m_VariantIndex].m_Fields.size())
             {

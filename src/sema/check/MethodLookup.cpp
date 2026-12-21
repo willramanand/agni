@@ -28,7 +28,11 @@ auto Checker::SimpleTypeMemberCall(const Expr& e) -> bool
 }
 auto Checker::CharFromU32(const Expr& e) const -> bool
 {
-    return SimpleTypeMemberCall(e) && e.m_Text == "char.from_u32" && !m_Scopes.HasLocalRoot(e.m_Text);
+    const bool k_Beta = m_Module.m_LanguageMode == LanguageMode::Beta2026;
+    const bool k_Call = e.m_Kind == Expr::Kind::Call &&
+                        (k_Beta ? (e.m_TypeLevelPath ? e.m_ModuleSegments == 1 : e.m_ModuleSegments == 0)
+                                : e.m_ModuleSegments == 0);
+    return k_Call && e.m_Text == "char.from_u32" && !m_Scopes.HasLocalRoot(e.m_Text);
 }
 // D687 (H2.5, was D556 std-only): `StringView.from_utf8_unchecked(bytes)` is an ordinary
 // unsafe operation (history.md#raw-memory list item 9) wherever `StringView` names the std
@@ -36,7 +40,12 @@ auto Checker::CharFromU32(const Expr& e) const -> bool
 auto Checker::RetypePrimitive(const Expr& e) const -> bool
 {
     constexpr std::string_view k_Member = ".from_utf8_unchecked";
-    if (!SimpleTypeMemberCall(e) || e.m_TypeArgs || !e.m_Text.ends_with(k_Member) || m_Scopes.HasLocalRoot(e.m_Text))
+    const bool k_Beta = m_Module.m_LanguageMode == LanguageMode::Beta2026;
+    const bool k_Call = e.m_Kind == Expr::Kind::Call &&
+                        (k_Beta ? (e.m_TypeLevelPath ? e.m_ModuleSegments == 1 : e.m_ModuleSegments == 0)
+                                : e.m_ModuleSegments == 0);
+    if (!k_Call || e.m_TypeArgs || e.m_OwnerTypeArgs || !e.m_Text.ends_with(k_Member) ||
+        m_Scopes.HasLocalRoot(e.m_Text))
     {
         return false;
     }
@@ -53,7 +62,13 @@ auto Checker::RetypePrimitive(const Expr& e) const -> bool
 // RF1.j (F-016): `Slice<u8>.from_raw_parts(..)` writes the element type on the type.
 auto Checker::RawViewCall(const Expr& e) const -> bool
 {
-    return SimpleTypeMemberCall(e) && (!e.m_TypeArgs || e.m_TypeArgsOnType) &&
+    const bool k_Beta = m_Module.m_LanguageMode == LanguageMode::Beta2026;
+    const bool k_Call = e.m_Kind == Expr::Kind::Call &&
+                        (k_Beta ? (e.m_TypeLevelPath
+                                       ? (e.m_ModuleSegments == 1 || (e.m_TypeArgsOnType && e.m_ModuleSegments == 0))
+                                       : e.m_ModuleSegments == 0)
+                                : e.m_ModuleSegments == 0);
+    return k_Call && (!e.m_TypeArgs || e.m_TypeArgsOnType) && !e.m_OwnerTypeArgs &&
            (e.m_Text == "Slice.from_raw_parts" || e.m_Text == "SliceMut.from_raw_parts_mut" ||
             e.m_Text == "SliceMut.from_raw_parts_split") &&
            !m_Scopes.HasLocalRoot(e.m_Text);
@@ -370,7 +385,10 @@ auto Checker::SpellingFromUnit(const std::string& moduleName, const std::string&
 // move onto the type, as if written `Flags<Feature>.empty()`.
 void Checker::AliasOwnerCall(const E& e)
 {
-    if (e->m_Kind != Expr::Kind::Call || (e->m_TypeArgs && !e->m_TypeArgsOnType))
+    const bool k_HasOwnerArgs = e->m_OwnerTypeArgs != nullptr;
+    const bool k_Beta = m_Module.m_LanguageMode == LanguageMode::Beta2026;
+    const bool k_HasMemberArgsOnly = !k_HasOwnerArgs && e->m_TypeArgs && !e->m_TypeArgsOnType;
+    if (e->m_Kind != Expr::Kind::Call || (k_HasMemberArgsOnly && !k_Beta))
     {
         return;
     }
@@ -387,20 +405,21 @@ void Checker::AliasOwnerCall(const E& e)
             return; // a local value, not a type
         }
     }
+    const auto k_AliasArgs = k_HasOwnerArgs ? e->m_OwnerTypeArgs : (k_HasMemberArgsOnly ? nullptr : e->m_TypeArgs);
     Module* owner = nullptr;
-    const TypeAlias* alias = FindGenericAlias(m_Program, m_Unit, e->m_Text.substr(0, k_Dot), &owner, !e->m_TypeArgs);
-    if (!alias || !owner || (alias->m_Generics.empty() != !e->m_TypeArgs))
+    const TypeAlias* alias = FindGenericAlias(m_Program, m_Unit, e->m_Text.substr(0, k_Dot), &owner, !k_AliasArgs);
+    if (!alias || !owner || (alias->m_Generics.empty() != !k_AliasArgs))
     {
         return;
     }
     Type written{e->m_Text.substr(0, k_Dot)};
-    written.m_Args = e->m_TypeArgs;
+    written.m_Args = k_AliasArgs;
     const Type k_Instance = ResolveLocalType(m_Program, m_Unit, m_Scopes, written, e->m_Span);
     if (Aborted())
     {
         return;
     }
-    if (!e->m_TypeArgs)
+    if (!k_AliasArgs)
     {
         const std::string* name = nullptr;
         const std::string* moduleName = nullptr;
@@ -430,7 +449,11 @@ void Checker::AliasOwnerCall(const E& e)
             return;
         }
         e->m_Text = k_Spelled + e->m_Text.substr(k_Dot);
-        if (HiddenUnitIndex(k_Spelled.substr(0, k_Spelled.find('.'))))
+        if (k_Beta && e->m_TypeLevelPath)
+        {
+            e->m_ModuleSegments = static_cast<size_t>(std::ranges::count(e->m_Text, '.'));
+        }
+        else if (HiddenUnitIndex(k_Spelled.substr(0, k_Spelled.find('.'))))
         {
             e->m_ModuleSegments = 1; // the hidden prefix is the module path
         }
@@ -441,8 +464,15 @@ void Checker::AliasOwnerCall(const E& e)
             {
                 rewritten->push_back(TypeArgument{a, nullptr, e->m_Span, true});
             }
-            e->m_TypeArgs = std::move(rewritten);
-            e->m_TypeArgsOnType = true;
+            if (k_HasMemberArgsOnly)
+            {
+                e->m_OwnerTypeArgs = std::move(rewritten);
+            }
+            else
+            {
+                e->m_TypeArgs = std::move(rewritten);
+                e->m_TypeArgsOnType = true;
+            }
         }
         return;
     }
@@ -475,7 +505,14 @@ void Checker::AliasOwnerCall(const E& e)
     {
         rewritten->push_back(TypeArgument{a, nullptr, e->m_Span, true});
     }
-    e->m_TypeArgs = std::move(rewritten);
+    if (k_HasOwnerArgs)
+    {
+        e->m_OwnerTypeArgs = std::move(rewritten);
+    }
+    else
+    {
+        e->m_TypeArgs = std::move(rewritten);
+    }
 }
 // IS1 A6 slice 2 (D720): `Vec3.Mul<f32>.mul(v, x)` calls the qualified member declared as
 // `Vec3.Mul<f32>.mul` (the parser leaves `Vec3.Mul.mul` with the args on the type; a
@@ -586,7 +623,8 @@ auto Checker::ResolvedQualifiedCall(const std::string& ownerText, const Type& qu
 }
 void Checker::QualifiedMemberCall(const E& e)
 {
-    if (e->m_Kind != Expr::Kind::Call || !e->m_TypeArgs || !e->m_TypeArgsOnType)
+    const bool k_HasOwnerArgs = e->m_OwnerTypeArgs != nullptr;
+    if (e->m_Kind != Expr::Kind::Call || (!k_HasOwnerArgs && (!e->m_TypeArgs || !e->m_TypeArgsOnType)))
     {
         return;
     }
@@ -601,7 +639,7 @@ void Checker::QualifiedMemberCall(const E& e)
         return;
     }
     Type qualifier{e->m_Text.substr(k_Mid + 1, k_Last - k_Mid - 1)};
-    qualifier.m_Args = e->m_TypeArgs;
+    qualifier.m_Args = k_HasOwnerArgs ? e->m_OwnerTypeArgs : e->m_TypeArgs;
     auto key = e->m_Text.substr(0, k_Mid + 1) + QualifierText(qualifier) + e->m_Text.substr(k_Last);
     if (!m_Functions.contains(key))
     {
@@ -612,8 +650,15 @@ void Checker::QualifiedMemberCall(const E& e)
         }
     }
     e->m_Text = std::move(key);
-    e->m_TypeArgs = nullptr;
-    e->m_TypeArgsOnType = false;
+    if (k_HasOwnerArgs)
+    {
+        e->m_OwnerTypeArgs = nullptr;
+    }
+    else
+    {
+        e->m_TypeArgs = nullptr;
+        e->m_TypeArgsOnType = false;
+    }
 }
 // H4.3: `m::S.rest` / `m::S.rest(..)` with `S` another module's static -> a member /
 // method chain on the place `m::S` (a qualified constant's members stay a value path).
@@ -653,6 +698,7 @@ void Checker::StaticPath(Expr& e)
     chain->m_Kind = Expr::Kind::Name;
     chain->m_Text = k_Path;
     chain->m_ModuleSegments = e.m_ModuleSegments;
+    chain->m_TypeLevelPath = e.m_TypeLevelPath;
     chain->m_Span = e.m_Span;
     std::string rest = e.m_Text.substr(k_MemberEnd + 1);
     std::string method;
@@ -680,6 +726,7 @@ void Checker::StaticPath(Expr& e)
         e.m_Kind = Expr::Kind::MethodCall;
         e.m_Text = method;
         e.m_ModuleSegments = 0;
+        e.m_TypeLevelPath = false;
     }
     else
     {
@@ -688,6 +735,68 @@ void Checker::StaticPath(Expr& e)
 }
 void Checker::ValidateQualification(const E& e)
 {
+    const bool k_Beta = m_Module.m_LanguageMode == LanguageMode::Beta2026;
+    const auto k_IsKnownType = [&](const std::string& p) -> bool
+    {
+        if (p.empty())
+        {
+            return false;
+        }
+        if (m_Program.m_Structures->contains(m_Module.m_Name + '.' + p) ||
+            m_Program.m_Enumerations->contains(m_Module.m_Name + '.' + p) || IsImportedType(m_Unit, p) ||
+            m_Unit.m_BuiltinTypes.contains(p) || FindVisibleAlias(m_Program, m_Unit, p).has_value())
+        {
+            return true;
+        }
+        Module* aliasOwner = nullptr;
+        if (FindGenericAlias(m_Program, m_Unit, p, &aliasOwner, true) != nullptr)
+        {
+            return true;
+        }
+        if (p.find('.') == std::string::npos)
+        {
+            const Type k_T{p};
+            if (k_T.Integer() || k_T.Floating() || k_T.Character() || p == "bool" || SimdAlias(p).has_value() ||
+                p == "Atomic" || p == "Slice" || p == "SliceMut" || p == "Option" || p == "Result" ||
+                p == "StringView")
+            {
+                return true;
+            }
+            if (p == "Self" && m_CurrentFunction && m_CurrentFunction->m_MethodType)
+            {
+                return true;
+            }
+        }
+        if (const auto k_Member = FindModuleMember(m_Program, m_Unit, p))
+        {
+            const auto& [k_Mod, k_Name] = *k_Member;
+            const std::string k_Full = k_Mod->m_Name + '.' + k_Name;
+            if (m_Program.m_Structures->contains(k_Full) || m_Program.m_Enumerations->contains(k_Full) ||
+                FindAlias(*k_Mod, k_Name) != nullptr)
+            {
+                return true;
+            }
+            if (std::ranges::any_of(k_Mod->m_Aliases,
+                                    [&](const auto& a)
+                                    {
+                                        return a.m_Name == k_Name;
+                                    }))
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto k_SuggestTypePath = [](std::string text, size_t maxDots = std::string::npos)
+    {
+        size_t replaced = 0;
+        for (size_t pos = text.find('.'); pos != std::string::npos && replaced < maxDots;
+             pos = text.find('.', pos + 2), ++replaced)
+        {
+            text.replace(pos, 1, "::");
+        }
+        return text;
+    };
     StaticPath(*e);
     if (e->m_Kind == Expr::Kind::Call && (PayloadlessVariantReceiver(*e) || ImportedConstantReceiver(*e)))
     {
@@ -697,11 +806,61 @@ void Checker::ValidateQualification(const E& e)
         object->m_Kind = Expr::Kind::Name;
         object->m_Text = e->m_Text.substr(0, k_Dot);
         object->m_ModuleSegments = e->m_ModuleSegments;
+        object->m_TypeLevelPath = e->m_TypeLevelPath;
         object->m_Span = e->m_Span;
         e->m_ModuleSegments = 0;
+        e->m_TypeLevelPath = false;
         e->m_Text = e->m_Text.substr(k_Dot + 1);
         e->m_Kind = Expr::Kind::MethodCall;
         e->m_Args.insert(e->m_Args.begin(), std::move(object));
+    }
+    if (k_Beta &&
+        (e->m_Kind == Expr::Kind::Name || e->m_Kind == Expr::Kind::Call || e->m_Kind == Expr::Kind::Initializer) &&
+        !m_Scopes.HasLocalRoot(e->m_Text))
+    {
+        const auto k_FirstDot = e->m_Text.find('.');
+        if (k_FirstDot != std::string::npos && k_FirstDot > 0)
+        {
+            const auto k_FirstRoot = e->m_Text.substr(0, k_FirstDot);
+            if (!e->m_TypeLevelPath && e->m_ModuleSegments == 0)
+            {
+                if (k_FirstRoot != "self" &&
+                    (CharFromU32(*e) || IntStatic(*e) || SimdStatic(*e) || RetypePrimitive(*e) || RawViewCall(*e) ||
+                     k_IsKnownType(k_FirstRoot) || StaticBoundParam(e->m_Text) != nullptr))
+                {
+                    FailNonthrowing(m_S, "E0003",
+                                    "use '::' for type-level access '" + k_SuggestTypePath(e->m_Text) + "', not '.'",
+                                    e->m_Span);
+                    return;
+                }
+            }
+            else if (e->m_ModuleSegments > 0)
+            {
+                size_t boundary = k_FirstDot;
+                for (size_t i = 1; i < e->m_ModuleSegments && boundary != std::string::npos; ++i)
+                {
+                    boundary = e->m_Text.find('.', boundary + 1);
+                }
+                const auto k_MemberEnd = boundary == std::string::npos ? boundary : e->m_Text.find('.', boundary + 1);
+                if (k_MemberEnd != std::string::npos &&
+                    !(e->m_TypeLevelPath && (e->m_TypeArgsOnType || e->m_OwnerTypeArgs)) &&
+                    QualifiedValueEnd(e->m_Text) == std::string::npos)
+                {
+                    const auto k_Prefix = e->m_Text.substr(0, boundary);
+                    const bool k_MixedTypeMember = StaticBoundParam(e->m_Text) != nullptr ||
+                                                   k_IsKnownType(e->m_Text.substr(0, k_MemberEnd)) ||
+                                                   (k_IsKnownType(k_Prefix) && m_Functions.contains(e->m_Text));
+                    if (k_MixedTypeMember)
+                    {
+                        FailNonthrowing(m_S, "E0003",
+                                        "use '::' for type-level access '" + k_SuggestTypePath(e->m_Text) +
+                                            "', not '.'",
+                                        e->m_Span);
+                        return;
+                    }
+                }
+            }
+        }
     }
     QualifiedMemberCall(e);
     if (Aborted())
@@ -764,7 +923,8 @@ void Checker::ValidateQualification(const E& e)
             return false;
         }
         return e->m_Kind == Expr::Kind::Name && !m_Scopes.HasLocalRoot(e->m_Text) &&
-               (e->m_TypeArgsOnType ? k_OwnerArgs() : FindFunction(e->m_Text, e->m_Span) != nullptr);
+               ((e->m_TypeArgsOnType || e->m_OwnerTypeArgs) ? k_OwnerArgs()
+                                                            : FindFunction(e->m_Text, e->m_Span) != nullptr);
     };
     const auto k_Call = [&]
     {
@@ -772,7 +932,7 @@ void Checker::ValidateQualification(const E& e)
         {
             return false;
         }
-        if (e->m_TypeArgsOnType && !k_OwnerArgs())
+        if ((e->m_TypeArgsOnType || e->m_OwnerTypeArgs) && !k_OwnerArgs())
         {
             return false;
         }
@@ -784,38 +944,42 @@ void Checker::ValidateQualification(const E& e)
         }
         return MemoryIntrinsicName(e->m_Text) || FindFunction(e->m_Text, e->m_Span);
     };
-    if (e->m_TypeArgs && !TemplatePath(*e) && e->m_Kind != Expr::Kind::MethodCall && !k_FnValue() && !RawViewCall(*e) &&
-        !k_Call())
+    if ((e->m_TypeArgs || e->m_OwnerTypeArgs) && !TemplatePath(*e) && e->m_Kind != Expr::Kind::MethodCall &&
+        !k_FnValue() && !RawViewCall(*e) && !k_Call())
     {
         if (Aborted())
         {
             return;
         }
-        const auto k_Path = GenericPath(*e);
-        const auto k_At = GenericNameSpan(m_S, k_Path, *e->m_TypeArgs, e->m_Span);
+        const auto& shownArgs = e->m_OwnerTypeArgs ? e->m_OwnerTypeArgs : e->m_TypeArgs;
+        const auto k_Path = e->m_OwnerTypeArgs && e->m_Text.find_last_of('.') != std::string::npos
+                                ? e->m_Text.substr(0, e->m_Text.find_last_of('.'))
+                                : GenericPath(*e);
+        const auto k_At = GenericNameSpan(m_S, k_Path, *shownArgs, e->m_Span);
         if (m_Scopes.HasLocalRoot(k_Path))
         {
             FailNonthrowing(m_S, "E0102", "binding '" + k_Path + "' is not generic; drop the type arguments", k_At);
             return;
         }
-        if (e->m_Kind == Expr::Kind::Initializer || e->m_TypeArgsOnType)
+        if (e->m_Kind == Expr::Kind::Initializer || e->m_TypeArgsOnType || e->m_OwnerTypeArgs)
         {
             // A qualifier like Vec.Mul<u8>.mul names a member, not a module
             // or a type called Vec.Mul. A failed qualifier lookup stays here.
-            if (static_cast<size_t>(std::ranges::count(k_Path, '.')) == e->m_ModuleSegments)
+            if (static_cast<size_t>(std::ranges::count(k_Path, '.')) == e->m_ModuleSegments ||
+                (k_Beta && e->m_TypeLevelPath && k_Path.size() < e->m_Text.size()))
             {
                 Type owner{k_Path};
-                owner.m_Args = e->m_TypeArgs;
+                owner.m_Args = e->m_OwnerTypeArgs ? e->m_OwnerTypeArgs : e->m_TypeArgs;
                 ResolveType(m_Program, m_Unit, owner, k_At);
                 if (Aborted())
                 {
                     return;
                 }
-                if (k_Path.size() < e->m_Text.size() && !e->m_TypeArgs->empty())
+                if (k_Path.size() < e->m_Text.size() && !shownArgs->empty())
                 {
                     const auto k_Member = e->m_Text.substr(k_Path.size() + 1);
                     const auto k_Where =
-                        IdentifierSpan(m_S.m_Text, {e->m_TypeArgs->back().m_Span.m_End, e->m_Span.m_End}, k_Member);
+                        IdentifierSpan(m_S.m_Text, {shownArgs->back().m_Span.m_End, e->m_Span.m_End}, k_Member);
                     FailNonthrowing(m_S, "E0100", "unknown member '" + k_Member + "' on type '" + k_Path + "'",
                                     k_Where.m_End ? k_Where : k_At);
                     return;
@@ -824,7 +988,7 @@ void Checker::ValidateQualification(const E& e)
             FailNonthrowing(m_S, "E0100", "unknown member '" + e->m_Text + "' for these type arguments", k_At);
             return;
         }
-        const bool k_Nullary = e->m_Kind == Expr::Kind::Call && e->m_Args.empty() && e->m_TypeArgs->size() == 1;
+        const bool k_Nullary = e->m_Kind == Expr::Kind::Call && e->m_Args.empty() && shownArgs->size() == 1;
         FailLookup(m_Program, m_Unit, k_Path, k_At,
                    k_Nullary ? MissingLookup::NullaryGenericCall : MissingLookup::Function);
         return;
@@ -838,9 +1002,20 @@ void Checker::ValidateQualification(const E& e)
         return;
     }
     const auto k_Dot = e->m_Text.find('.');
-    if (k_Dot == std::string::npos || CharFromU32(*e) || IntStatic(*e) || SimdStatic(*e) || RetypePrimitive(*e) ||
-        RawViewCall(*e))
+    if (k_Dot == std::string::npos || k_Dot == 0)
     {
+        return;
+    }
+    const bool k_BuiltinStatic = CharFromU32(*e) || IntStatic(*e) || SimdStatic(*e) || RetypePrimitive(*e) ||
+                                 RawViewCall(*e);
+    if (k_BuiltinStatic)
+    {
+        if (k_Beta && !e->m_TypeLevelPath)
+        {
+            FailNonthrowing(m_S, "E0003",
+                            "use '::' for type-level access '" + k_SuggestTypePath(e->m_Text) + "', not '.'",
+                            e->m_Span);
+        }
         return;
     }
     const auto k_Root = e->m_Text.substr(0, k_Dot);
@@ -854,14 +1029,45 @@ void Checker::ValidateQualification(const E& e)
         }
         if (k_Local)
         {
-            FailNonthrowing(m_S, "E0003", "use '.' for value members; '::' qualifies modules", e->m_Span);
+            FailNonthrowing(m_S, "E0003",
+                            k_Beta ? "use '.' for value members; '::' qualifies modules and types"
+                                   : "use '.' for value members; '::' qualifies modules",
+                            e->m_Span);
             return;
         }
         const auto k_Prefix = e->m_Text.substr(0, boundary);
         const auto k_MemberEnd = e->m_Text.find('.', boundary + 1);
         const bool k_ExplicitSymbol = m_Unit.m_SymbolPaths.contains(e->m_Text.substr(0, k_MemberEnd));
+        if (k_Beta && e->m_TypeLevelPath)
+        {
+            const bool k_ValidPrefix = ExactModule(m_Program, m_Unit, k_Prefix) || k_ExplicitSymbol ||
+                                       HiddenUnitIndex(k_Root).has_value() || StaticBoundParam(e->m_Text) != nullptr ||
+                                       k_IsKnownType(k_Prefix);
+            if (!k_ValidPrefix)
+            {
+                const auto k_PrevDot = k_Prefix.rfind('.');
+                const bool k_QualifiedTypeMember =
+                    k_PrevDot != std::string::npos && k_IsKnownType(k_Prefix.substr(0, k_PrevDot));
+                if (!k_QualifiedTypeMember)
+                {
+                    RecordStop(
+                        m_S, DiagnosticRules::WithSubject(m_S, "E0110",
+                                                          "unknown or unimported module or type path '" + k_Prefix + "'",
+                                                          e->m_Span, MissingModule{k_Prefix}));
+                    return;
+                }
+            }
+            return;
+        }
         if (!ExactModule(m_Program, m_Unit, k_Prefix) && !k_ExplicitSymbol)
         {
+            if (k_Beta)
+            {
+                RecordStop(m_S, DiagnosticRules::WithSubject(
+                                    m_S, "E0110", "unknown or unimported module or type path '" + k_Prefix + "'",
+                                    e->m_Span, MissingModule{k_Prefix}));
+                return;
+            }
             if (ExactModule(m_Program, m_Unit, k_Root) || IsImportedType(m_Unit, k_Prefix) ||
                 IsImportedType(m_Unit, k_Root) || m_Program.m_Structures->contains(m_Module.m_Name + '.' + k_Root) ||
                 m_Program.m_Enumerations->contains(m_Module.m_Name + '.' + k_Root))
@@ -874,6 +1080,13 @@ void Checker::ValidateQualification(const E& e)
                                                          e->m_Span, MissingModule{k_Prefix}));
             return;
         }
+    }
+    else if (!k_Local && !e->m_TypeLevelPath && k_Root != "self" &&
+             (k_Beta && (k_IsKnownType(k_Root) || StaticBoundParam(e->m_Text) != nullptr)))
+    {
+        FailNonthrowing(m_S, "E0003",
+                        "use '::' for type-level access '" + k_SuggestTypePath(e->m_Text) + "', not '.'", e->m_Span);
+        return;
     }
     else if (!k_Local && !m_Program.m_Structures->contains(m_Module.m_Name + '.' + k_Root) &&
              !m_Program.m_Enumerations->contains(m_Module.m_Name + '.' + k_Root) && !IsImportedType(m_Unit, k_Root) &&

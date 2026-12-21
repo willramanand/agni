@@ -620,6 +620,7 @@ void AstReader::ReadEnumeration(Enumeration& e, bool isProgramOwned, size_t enum
     e.m_NotCopy = (k_Flags & (1u << 10u)) != 0;
     e.m_PromisedCopy = (k_Flags & (1u << 11u)) != 0;
     e.m_PromisedPlain = (k_Flags & (1u << 12u)) != 0;
+    const bool k_HasColonSingle = (k_Flags & (1u << 13u)) != 0;
     e.m_RootMade = false;
     e.m_NonRootUsed = true;
     e.m_ImportPhase = static_cast<int>(m_R.ReadVarInt());
@@ -680,6 +681,13 @@ void AstReader::ReadEnumeration(Enumeration& e, bool isProgramOwned, size_t enum
         }
     }
     ReadCapFormulas(e.m_CapFormulas, e.m_Generics.size());
+    if (k_HasColonSingle)
+    {
+        Type colonSingle;
+        ReadType(colonSingle, false);
+        e.m_ColonSingleTarget = std::move(colonSingle);
+        e.m_ColonSingleSpan = m_R.ReadSpan();
+    }
     e.m_SnapshotHydrated = true;
 }
 

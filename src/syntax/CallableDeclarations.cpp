@@ -44,6 +44,29 @@ void Parser::ParseCAbiPrefix(Function& f, bool& cStorage)
     if (!cStorage && !At("fn") &&
         !(At("unsafe") && m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Text == "fn"))
     {
+        if (m_LanguageMode == LanguageMode::Beta2026)
+        {
+            size_t t = m_Position;
+            if (t < m_Tokens.size() && m_Tokens[t].m_Text == "unsafe")
+            {
+                ++t;
+            }
+            if (t < m_Tokens.size() && (m_Tokens[t].m_Text == "mut" || m_Tokens[t].m_Text == "move"))
+            {
+                size_t u = t + 1;
+                while (u < m_Tokens.size() && (m_Tokens[u].m_Text == "mut" || m_Tokens[u].m_Text == "move"))
+                {
+                    ++u;
+                }
+                if (u < m_Tokens.size() && m_Tokens[u].m_Text == "fn")
+                {
+                    Fail("E0003",
+                         "receiver modifier '" + m_Tokens[t].m_Text + "' is not allowed on extern/export functions",
+                         m_Tokens[t].m_Span);
+                    return;
+                }
+            }
+        }
         Fail("E0610",
              "`" + k_Keyword.m_Text + ' ' + k_AbiToken.m_Text + ' ' + Peek().m_Text +
                  "` is not implemented; only C functions and `extern C let / var` "
@@ -75,6 +98,32 @@ auto Parser::ParseGlobalDeclaration(Module& m, Function& f, size_t declarationSt
     {
         Take();
         perThread = true;
+    }
+    if (m_LanguageMode == LanguageMode::Beta2026 && At("static") && !cStorage)
+    {
+        size_t t = m_Position + 1;
+        if (t < m_Tokens.size() && m_Tokens[t].m_Text == "const")
+        {
+            ++t;
+        }
+        if (t < m_Tokens.size() && m_Tokens[t].m_Text == "async")
+        {
+            ++t;
+        }
+        if (t < m_Tokens.size() && m_Tokens[t].m_Text == "unsafe")
+        {
+            ++t;
+        }
+        while (t < m_Tokens.size() && (m_Tokens[t].m_Text == "mut" || m_Tokens[t].m_Text == "move"))
+        {
+            ++t;
+        }
+        if (t < m_Tokens.size() && m_Tokens[t].m_Text == "fn")
+        {
+            Fail("E0003", "`static fn` is not supported; declare associated functions as `fn Type::name(...)`",
+                 Peek().m_Span);
+            return true;
+        }
     }
     if (At("static") && !cStorage)
     {
@@ -308,102 +357,543 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f, bool writtenUnsafe
         }
     }
     Need("fn");
-    size_t definitionQualifiers = 0;
-    f.m_Name = ParsePath(&definitionQualifiers);
-    if (m_Stopped)
+    const bool k_HasModifier = f.m_WrittenReceiverMode == Function::WrittenReceiverMode::Mutable ||
+                               f.m_WrittenReceiverMode == Function::WrittenReceiverMode::ByValue;
+    bool isInstanceMethod = false;
+    if (m_LanguageMode == LanguageMode::Beta2026)
     {
-        return;
-    }
-    const size_t k_OwnerStart = m_Position;
-    auto ownerArgs = SkipOwnerArgs();
-    std::vector<std::string> respell;
-    if (ownerArgs && !m_Layout && ParseBareOwnerParams(k_OwnerStart, respell))
-    {
-        // RF2.d.3 (D1071): `fn List<T>.clear` on `struct List<linear T>`
-        // narrows the member to non-linear T; the checker keeps E0419 for any
-        // other owner.
-        const size_t k_After = m_Position;
-        m_Position = k_OwnerStart;
-        f.m_OwnerBoundsSpan = Peek().m_Span;
-        f.m_OwnerBounds = ParseGenericParams();
+        const auto k_ParseOwnerArgsHere = [&](std::optional<Span>& ownerArgsOut, std::vector<std::string>& respellOut)
+        {
+            const size_t k_OwnerStart = m_Position;
+            ownerArgsOut = SkipOwnerArgs();
+            if (ownerArgsOut && !m_Layout && ParseBareOwnerParams(k_OwnerStart, respellOut))
+            {
+                const size_t k_After = m_Position;
+                m_Position = k_OwnerStart;
+                f.m_OwnerBoundsSpan = Peek().m_Span;
+                f.m_OwnerBounds = ParseGenericParams();
+                if (m_Stopped)
+                {
+                    return;
+                }
+                m_Position = k_After;
+            }
+            else if (ownerArgsOut && BoundedOwnerArgs(k_OwnerStart))
+            {
+                m_Position = k_OwnerStart;
+                f.m_OwnerBoundsSpan = Peek().m_Span;
+                f.m_OwnerBounds = ParseGenericParams();
+                if (m_Stopped)
+                {
+                    return;
+                }
+                ownerArgsOut.reset();
+            }
+            else if (ownerArgsOut && m_Layout)
+            {
+                m_Position = k_OwnerStart;
+                ParseTypeArguments();
+            }
+        };
+        std::vector<Token> segs;
+        segs.push_back(ParseIdentifier());
         if (m_Stopped)
         {
             return;
         }
-        m_Position = k_After;
+        std::optional<Span> ownerArgs;
+        std::vector<std::string> respell;
+        bool stoppedAtArgs = false;
+        while (Eat("::"))
+        {
+            const bool k_AllowNew =
+                Peek().m_Text == "new" &&
+                (m_Position + 1 >= m_Tokens.size() ||
+                 (m_Tokens[m_Position + 1].m_Text != "::" && m_Tokens[m_Position + 1].m_Text != "."));
+            segs.push_back(k_AllowNew ? MemberName() : ParseIdentifier());
+            if (m_Stopped)
+            {
+                return;
+            }
+            if (k_AllowNew)
+            {
+                break;
+            }
+            if (At("<") && QualifierFollows())
+            {
+                stoppedAtArgs = true;
+                break;
+            }
+        }
+        const auto k_JoinRange = [&](size_t count)
+        {
+            std::string joined = segs[0].m_Text;
+            for (size_t i = 1; i < count; ++i)
+            {
+                joined += '.' + segs[i].m_Text;
+            }
+            return joined;
+        };
+        if (At("<") && (stoppedAtArgs || segs.size() == 1))
+        {
+            const size_t k_ArgsStart = m_Position;
+            auto maybeOwnerArgs = SkipOwnerArgs();
+            if (maybeOwnerArgs)
+            {
+                const bool k_IsBounded = BoundedOwnerArgs(k_ArgsStart);
+                m_Position = k_ArgsStart;
+                if (segs.size() == 1 || k_IsBounded)
+                {
+                    // Owner type arguments: `fn Pair<T>.m`, `fn Pair<T: Eq>::make`, `fn q::Pair<T: Eq>::make`
+                    k_ParseOwnerArgsHere(ownerArgs, respell);
+                    if (m_Stopped)
+                    {
+                        return;
+                    }
+                    f.m_Name = k_JoinRange(segs.size());
+                    const size_t k_TailStart = m_Position;
+                    if (At("."))
+                    {
+                        auto tail = ParseReceiverTail();
+                        if (m_Stopped)
+                        {
+                            return;
+                        }
+                        RecordOwnerArgs(m, ownerArgs, "fn", f.m_Name, k_TailStart);
+                        if (ownerArgs && !respell.empty())
+                        {
+                            m.m_ExplicitOwnerArgs.back().m_Respell = std::move(respell);
+                        }
+                        if (segs.size() > 1 || tail.m_Qualifier)
+                        {
+                            f.m_ReceiverPath = Type{f.m_Name};
+                            f.m_ConformanceQualifier = std::move(tail.m_Qualifier);
+                        }
+                        f.m_Name += '.' + tail.m_Name.m_Text;
+                        isInstanceMethod = true;
+                    }
+                    else if (Eat("::"))
+                    {
+                        const auto k_FirstAfter = MemberName();
+                        if (m_Stopped)
+                        {
+                            return;
+                        }
+                        if (At("<") && QualifierFollows())
+                        {
+                            Type qualifier{k_FirstAfter.m_Text};
+                            qualifier.m_Args = ParseTypeArguments();
+                            if (m_Stopped)
+                            {
+                                return;
+                            }
+                            const bool k_Assoc = Eat("::");
+                            if (!k_Assoc)
+                            {
+                                Need(".");
+                            }
+                            const auto k_Member = MemberName();
+                            if (m_Stopped)
+                            {
+                                return;
+                            }
+                            RecordOwnerArgs(m, ownerArgs, "fn", f.m_Name, k_TailStart);
+                            if (ownerArgs && !respell.empty())
+                            {
+                                m.m_ExplicitOwnerArgs.back().m_Respell = std::move(respell);
+                            }
+                            f.m_ReceiverPath = Type{f.m_Name};
+                            f.m_ConformanceQualifier = std::move(qualifier);
+                            f.m_Name += '.' + k_Member.m_Text;
+                            f.m_AssociatedSyntax = k_Assoc;
+                            isInstanceMethod = !k_Assoc;
+                        }
+                        else if (Eat("."))
+                        {
+                            const auto k_Member = MemberName();
+                            if (m_Stopped)
+                            {
+                                return;
+                            }
+                            RecordOwnerArgs(m, ownerArgs, "fn", f.m_Name, k_TailStart);
+                            if (ownerArgs && !respell.empty())
+                            {
+                                m.m_ExplicitOwnerArgs.back().m_Respell = std::move(respell);
+                            }
+                            f.m_ReceiverPath = Type{f.m_Name};
+                            f.m_ConformanceQualifier = Type{k_FirstAfter.m_Text};
+                            f.m_Name += '.' + k_Member.m_Text;
+                            isInstanceMethod = true;
+                        }
+                        else if (At("::"))
+                        {
+                            std::string qualPath = k_FirstAfter.m_Text;
+                            std::vector<Token> qSegs;
+                            qSegs.push_back(k_FirstAfter);
+                            while (Eat("::"))
+                            {
+                                qSegs.push_back(MemberName());
+                                if (m_Stopped)
+                                {
+                                    return;
+                                }
+                                if (At("<") && QualifierFollows())
+                                {
+                                    break;
+                                }
+                            }
+                            if (At("<") && QualifierFollows())
+                            {
+                                qualPath = qSegs[0].m_Text;
+                                for (size_t i = 1; i < qSegs.size(); ++i)
+                                {
+                                    qualPath += '.' + qSegs[i].m_Text;
+                                }
+                                Type qualifier{qualPath};
+                                qualifier.m_Args = ParseTypeArguments();
+                                if (m_Stopped)
+                                {
+                                    return;
+                                }
+                                const bool k_Assoc = Eat("::");
+                                if (!k_Assoc)
+                                {
+                                    Need(".");
+                                }
+                                const auto k_Member = MemberName();
+                                if (m_Stopped)
+                                {
+                                    return;
+                                }
+                                RecordOwnerArgs(m, ownerArgs, "fn", f.m_Name, k_TailStart);
+                                if (ownerArgs && !respell.empty())
+                                {
+                                    m.m_ExplicitOwnerArgs.back().m_Respell = std::move(respell);
+                                }
+                                f.m_ReceiverPath = Type{f.m_Name};
+                                f.m_ConformanceQualifier = std::move(qualifier);
+                                f.m_Name += '.' + k_Member.m_Text;
+                                f.m_AssociatedSyntax = k_Assoc;
+                                isInstanceMethod = !k_Assoc;
+                            }
+                            else if (Eat("."))
+                            {
+                                const auto k_Member = MemberName();
+                                if (m_Stopped)
+                                {
+                                    return;
+                                }
+                                RecordOwnerArgs(m, ownerArgs, "fn", f.m_Name, k_TailStart);
+                                if (ownerArgs && !respell.empty())
+                                {
+                                    m.m_ExplicitOwnerArgs.back().m_Respell = std::move(respell);
+                                }
+                                qualPath = qSegs[0].m_Text;
+                                for (size_t i = 1; i < qSegs.size(); ++i)
+                                {
+                                    qualPath += '.' + qSegs[i].m_Text;
+                                }
+                                f.m_ReceiverPath = Type{f.m_Name};
+                                f.m_ConformanceQualifier = Type{std::move(qualPath)};
+                                f.m_Name += '.' + k_Member.m_Text;
+                                f.m_AssociatedSyntax = false;
+                                isInstanceMethod = true;
+                            }
+                            else
+                            {
+                                RecordOwnerArgs(m, ownerArgs, "fn", f.m_Name, k_TailStart);
+                                if (ownerArgs && !respell.empty())
+                                {
+                                    m.m_ExplicitOwnerArgs.back().m_Respell = std::move(respell);
+                                }
+                                const auto& memberTok = qSegs.back();
+                                qualPath = qSegs[0].m_Text;
+                                for (size_t i = 1; i + 1 < qSegs.size(); ++i)
+                                {
+                                    qualPath += '.' + qSegs[i].m_Text;
+                                }
+                                f.m_ReceiverPath = Type{f.m_Name};
+                                f.m_ConformanceQualifier = Type{std::move(qualPath)};
+                                f.m_Name += '.' + memberTok.m_Text;
+                                f.m_AssociatedSyntax = true;
+                                isInstanceMethod = false;
+                            }
+                        }
+                        else
+                        {
+                            RecordOwnerArgs(m, ownerArgs, "fn", f.m_Name, k_TailStart);
+                            if (ownerArgs && !respell.empty())
+                            {
+                                m.m_ExplicitOwnerArgs.back().m_Respell = std::move(respell);
+                            }
+                            if (segs.size() > 1)
+                            {
+                                f.m_ReceiverPath = Type{f.m_Name};
+                            }
+                            f.m_Name += '.' + k_FirstAfter.m_Text;
+                            f.m_AssociatedSyntax = true;
+                            isInstanceMethod = false;
+                        }
+                    }
+                    else
+                    {
+                        Fail("E0003", "define a member with 'fn Type.member' or 'fn Type::member'", Peek().m_Span);
+                        return;
+                    }
+                }
+                else
+                {
+                    // Conformance qualifier args: `fn Vec3::Mul<f32>.mul`, `fn Vec3::Mul<f32>::make`
+                    const std::string k_Owner = k_JoinRange(segs.size() - 1);
+                    Type qualifier{segs.back().m_Text};
+                    qualifier.m_Args = ParseTypeArguments();
+                    if (m_Stopped)
+                    {
+                        return;
+                    }
+                    const bool k_Assoc = Eat("::");
+                    if (!k_Assoc)
+                    {
+                        Need(".");
+                    }
+                    const auto k_Member = MemberName();
+                    if (m_Stopped)
+                    {
+                        return;
+                    }
+                    f.m_ReceiverPath = Type{k_Owner};
+                    f.m_ConformanceQualifier = std::move(qualifier);
+                    f.m_Name = k_Owner + '.' + k_Member.m_Text;
+                    f.m_AssociatedSyntax = k_Assoc;
+                    // Edition 3 (§2.3, §2.4): >2 segments before `<Args>` may be either
+                    // `mod::Owner::I<A>` or `Owner::mod::I<A>`; preserve both parts losslessly
+                    // and flag ambiguity for sema instead of guessing in the parser.
+                    f.m_AmbiguousColonQualifier = segs.size() > 2;
+                    isInstanceMethod = !k_Assoc;
+                }
+            }
+            else
+            {
+                // Free function or associated function with method generic params (`fn f<T>()`, `fn T::make<U>()`)
+                if (segs.size() == 1)
+                {
+                    f.m_Name = segs[0].m_Text;
+                }
+                else
+                {
+                    const std::string k_Owner = k_JoinRange(segs.size() - 1);
+                    if (segs.size() > 2)
+                    {
+                        f.m_ReceiverPath = Type{k_Owner};
+                        f.m_AmbiguousColonQualifier = true;
+                    }
+                    f.m_Name = k_Owner + '.' + segs.back().m_Text;
+                    f.m_AssociatedSyntax = true;
+                }
+            }
+        }
+        else if (At("."))
+        {
+            f.m_Name = k_JoinRange(segs.size());
+            auto tail = ParseReceiverTail();
+            if (m_Stopped)
+            {
+                return;
+            }
+            if (segs.size() > 1 || tail.m_Qualifier)
+            {
+                f.m_ReceiverPath = Type{f.m_Name};
+                f.m_ConformanceQualifier = std::move(tail.m_Qualifier);
+                f.m_AmbiguousColonQualifier = segs.size() > 1 && !f.m_ConformanceQualifier;
+            }
+            f.m_Name += '.' + tail.m_Name.m_Text;
+            f.m_AssociatedSyntax = false;
+            isInstanceMethod = true;
+        }
+        else if (segs.size() == 1)
+        {
+            f.m_Name = segs[0].m_Text;
+        }
+        else
+        {
+            const std::string k_Owner = k_JoinRange(segs.size() - 1);
+            if (segs.size() > 2)
+            {
+                f.m_ReceiverPath = Type{k_Owner};
+                f.m_AmbiguousColonQualifier = true;
+            }
+            f.m_Name = k_Owner + '.' + segs.back().m_Text;
+            f.m_AssociatedSyntax = true;
+        }
     }
-    else if (ownerArgs && BoundedOwnerArgs(k_OwnerStart))
+    else
     {
-        // R5c.1 (D-R5c.11): `fn Slice<T: ops::Eq>.contains` re-spells the
-        // owner's params to add bounds; the checker matches them against the
-        // owner.
-        m_Position = k_OwnerStart;
-        f.m_OwnerBoundsSpan = Peek().m_Span;
-        f.m_OwnerBounds = ParseGenericParams();
+        size_t definitionQualifiers = 0;
+        f.m_Name = ParsePath(&definitionQualifiers);
         if (m_Stopped)
         {
             return;
         }
-        ownerArgs.reset();
-    }
-    else if (ownerArgs && m_Layout)
-    {
-        // R5c.1 slice 3: the formatter keeps a plain `fn Owner<T>.m` (E0419 in
-        // the checker) as written, so its tokens go through the layout as type
-        // args (fmt-cx `type_arguments`).
-        m_Position = k_OwnerStart;
-        ParseTypeArguments();
-        if (m_Stopped)
+        const size_t k_OwnerStart = m_Position;
+        auto ownerArgs = SkipOwnerArgs();
+        std::vector<std::string> respell;
+        if (ownerArgs && !m_Layout && ParseBareOwnerParams(k_OwnerStart, respell))
         {
+            // RF2.d.3 (D1071): `fn List<T>.clear` on `struct List<linear T>`
+            // narrows the member to non-linear T; the checker keeps E0419 for any
+            // other owner.
+            const size_t k_After = m_Position;
+            m_Position = k_OwnerStart;
+            f.m_OwnerBoundsSpan = Peek().m_Span;
+            f.m_OwnerBounds = ParseGenericParams();
+            if (m_Stopped)
+            {
+                return;
+            }
+            m_Position = k_After;
+        }
+        else if (ownerArgs && BoundedOwnerArgs(k_OwnerStart))
+        {
+            // R5c.1 (D-R5c.11): `fn Slice<T: ops::Eq>.contains` re-spells the
+            // owner's params to add bounds; the checker matches them against the
+            // owner.
+            m_Position = k_OwnerStart;
+            f.m_OwnerBoundsSpan = Peek().m_Span;
+            f.m_OwnerBounds = ParseGenericParams();
+            if (m_Stopped)
+            {
+                return;
+            }
+            ownerArgs.reset();
+        }
+        else if (ownerArgs && m_Layout)
+        {
+            // R5c.1 slice 3: the formatter keeps a plain `fn Owner<T>.m` (E0419 in
+            // the checker) as written, so its tokens go through the layout as type
+            // args (fmt-cx `type_arguments`).
+            m_Position = k_OwnerStart;
+            ParseTypeArguments();
+            if (m_Stopped)
+            {
+                return;
+            }
+        }
+        if (At("."))
+        {
+            // IS1 A1: `fn q::Sq.m` (module-qualified receiver) and
+            // `fn Vec3.Mul<f32>.mul` (interface qualifier) keep their paths.
+            const size_t k_TailStart = m_Position;
+            auto tail = ParseReceiverTail();
+            if (m_Stopped)
+            {
+                return;
+            }
+            RecordOwnerArgs(m, ownerArgs, "fn", f.m_Name, k_TailStart);
+            if (ownerArgs && !respell.empty())
+            {
+                m.m_ExplicitOwnerArgs.back().m_Respell = std::move(respell);
+            }
+            if (definitionQualifiers || tail.m_Qualifier)
+            {
+                f.m_ReceiverPath = Type{f.m_Name};
+                f.m_ConformanceQualifier = std::move(tail.m_Qualifier);
+            }
+            f.m_Name += '.' + tail.m_Name.m_Text;
+        }
+        else if (definitionQualifiers)
+        {
+            Fail("E0003", "define functions inside their module; members use 'Type.member'",
+                 {f.m_Span.m_Start, m_Tokens[m_Position - 1].m_Span.m_End});
             return;
         }
-    }
-    if (At("."))
-    {
-        // IS1 A1: `fn q::Sq.m` (module-qualified receiver) and
-        // `fn Vec3.Mul<f32>.mul` (interface qualifier) keep their paths.
-        const size_t k_TailStart = m_Position;
-        auto tail = ParseReceiverTail();
-        if (m_Stopped)
-        {
-            return;
-        }
-        RecordOwnerArgs(m, ownerArgs, "fn", f.m_Name, k_TailStart);
-        if (ownerArgs && !respell.empty())
-        {
-            m.m_ExplicitOwnerArgs.back().m_Respell = std::move(respell);
-        }
-        if (definitionQualifiers || tail.m_Qualifier)
-        {
-            f.m_ReceiverPath = Type{f.m_Name};
-            f.m_ConformanceQualifier = std::move(tail.m_Qualifier);
-        }
-        f.m_Name += '.' + tail.m_Name.m_Text;
-    }
-    else if (definitionQualifiers)
-    {
-        Fail("E0003", "define functions inside their module; members use 'Type.member'",
-             {f.m_Span.m_Start, m_Tokens[m_Position - 1].m_Span.m_End});
-        return;
     }
     if (At(".") || At("::"))
     {
-        Fail("E0003", "define a member with 'fn Type.member', inside its module", Peek().m_Span);
+        Fail("E0003",
+             m_LanguageMode == LanguageMode::Beta2026
+                 ? "define a member with 'fn Type.member' or 'fn Type::member', inside its module"
+                 : "define a member with 'fn Type.member', inside its module",
+             Peek().m_Span);
         return;
     }
     if (!f.m_DestructorTarget.empty())
     {
+        if (m_LanguageMode == LanguageMode::Beta2026 && k_HasModifier)
+        {
+            Fail("E0003", "receiver modifier is not allowed on a destructor", f.m_Span);
+            return;
+        }
         f.m_DestructorTarget = f.m_Name;
         f.m_Name = "$drop." + f.m_Name;
     }
     else
     {
+        if (m_LanguageMode == LanguageMode::Beta2026 && k_HasModifier &&
+            (!isInstanceMethod || f.m_CAbi != Function::CAbi::None))
+        {
+            Fail("E0003", "receiver modifier is only allowed on instance methods (`fn Type.member`)", f.m_Span);
+            return;
+        }
         Expect(Pending::Kind::Function, f.m_Name); // destructors are never named
     }
     ParseSignature(f);
     if (m_Stopped)
     {
         return;
+    }
+    if (m_LanguageMode == LanguageMode::Beta2026 && isInstanceMethod && f.m_DestructorTarget.empty() &&
+        f.m_CAbi == Function::CAbi::None && !f.m_AssociatedSyntax)
+    {
+        const bool k_HasPinSelf =
+            !f.m_Parameters.empty() && f.m_Parameters[0].m_Name == "self" && f.m_Parameters[0].m_Pinning;
+        if (f.m_ReceiverViewWritten || k_HasPinSelf)
+        {
+            if (k_HasModifier)
+            {
+                Fail("E0003", "cannot combine receiver modifier with explicit field-scoped or pinned receiver",
+                     f.m_Span);
+                return;
+            }
+            f.m_WrittenReceiverMode = f.m_ReceiverViewWritten ? Function::WrittenReceiverMode::FieldView
+                                                              : Function::WrittenReceiverMode::Mutable;
+        }
+        else
+        {
+            for (const auto& p : f.m_Parameters)
+            {
+                if (p.m_Name == "self")
+                {
+                    Fail("E0003",
+                         "implicit receiver already provides `self`; omit explicit `self` parameter and use `fn`, "
+                         "`mut fn`, or `move fn`",
+                         p.m_Span);
+                    return;
+                }
+            }
+            if (f.m_WrittenReceiverMode == Function::WrittenReceiverMode::None)
+            {
+                f.m_WrittenReceiverMode = Function::WrittenReceiverMode::Shared;
+            }
+            Parameter selfParam;
+            selfParam.m_Name = "self";
+            selfParam.m_Span = f.m_Span;
+            switch (f.m_WrittenReceiverMode)
+            {
+            case Function::WrittenReceiverMode::Shared:
+                selfParam.m_Type = Type::Compose(Type::Form::SharedReference, Type{"Self"});
+                break;
+            case Function::WrittenReceiverMode::Mutable:
+                selfParam.m_Type = Type::Compose(Type::Form::MutableReference, Type{"Self"});
+                break;
+            case Function::WrittenReceiverMode::ByValue:
+                selfParam.m_Type = Type{"Self"};
+                break;
+            case Function::WrittenReceiverMode::None:
+            case Function::WrittenReceiverMode::FieldView:
+                break;
+            }
+            f.m_Parameters.insert(f.m_Parameters.begin(), std::move(selfParam));
+        }
     }
     for (const auto& p : f.m_Parameters)
     {

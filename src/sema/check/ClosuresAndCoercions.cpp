@@ -98,7 +98,29 @@ void Checker::Receiver(E& e, const Type& expected)
             {
                 return;
             }
-            FailNonthrowing(m_S, "E0104", "exclusive receiver borrow requires a mutable place", e->m_Span);
+            const bool k_SharedSelf = [&]()
+            {
+                if (m_Module.m_LanguageMode != LanguageMode::Beta2026 || !m_CurrentFunction ||
+                    m_CurrentFunction->m_WrittenReceiverMode != Function::WrittenReceiverMode::Shared)
+                {
+                    return false;
+                }
+                const Expr* cur = e.Get();
+                while (cur && (cur->m_Kind == Expr::Kind::Member || cur->m_Kind == Expr::Kind::Index ||
+                               cur->m_Kind == Expr::Kind::Dereference) &&
+                       !cur->m_Args.empty())
+                {
+                    cur = cur->m_Args[0].Get();
+                }
+                return cur && cur->m_Kind == Expr::Kind::Name &&
+                       (cur->m_Text == "self" || cur->m_Text.starts_with("self."));
+            }();
+            FailNonthrowing(m_S, "E0104",
+                            k_SharedSelf
+                                ? "exclusive receiver borrow requires a mutable place; declare this method 'mut fn' "
+                                  "to mutate 'self'"
+                                : "exclusive receiver borrow requires a mutable place",
+                            e->m_Span);
             return;
         }
         if (Aborted())
@@ -203,7 +225,28 @@ void Checker::Receiver(E& e, const Type& expected)
         {
             return;
         }
-        FailNonthrowing(m_S, "E0104", "exclusive receiver borrow requires a mutable place", e->m_Span);
+        const bool k_SharedSelf = [&]()
+        {
+            if (m_Module.m_LanguageMode != LanguageMode::Beta2026 || !m_CurrentFunction ||
+                m_CurrentFunction->m_WrittenReceiverMode != Function::WrittenReceiverMode::Shared)
+            {
+                return false;
+            }
+            const Expr* cur = e.Get();
+            while (cur && (cur->m_Kind == Expr::Kind::Member || cur->m_Kind == Expr::Kind::Index ||
+                           cur->m_Kind == Expr::Kind::Dereference) &&
+                   !cur->m_Args.empty())
+            {
+                cur = cur->m_Args[0].Get();
+            }
+            return cur && cur->m_Kind == Expr::Kind::Name && (cur->m_Text == "self" || cur->m_Text.starts_with("self."));
+        }();
+        FailNonthrowing(m_S, "E0104",
+                        k_SharedSelf
+                            ? "exclusive receiver borrow requires a mutable place; declare this method 'mut fn' to "
+                              "mutate 'self'"
+                            : "exclusive receiver borrow requires a mutable place",
+                        e->m_Span);
         return;
     }
     if (Aborted())

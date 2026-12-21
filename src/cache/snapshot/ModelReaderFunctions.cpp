@@ -194,6 +194,15 @@ void AstReader::ReadFunction(Function& f, bool asPoll)
     f.m_PanicHook = k_GetBit(39);
     f.m_AsyncFunction = k_GetBit(40);
     f.m_InferClosureResult = k_GetBit(42);
+    f.m_AssociatedSyntax = k_GetBit(43);
+    const uint64_t k_RawReceiverMode = (k_Flags >> 44u) & 0x7u;
+    if (k_RawReceiverMode > static_cast<uint64_t>(Function::WrittenReceiverMode::FieldView))
+    {
+        m_R.Fail();
+        return;
+    }
+    f.m_WrittenReceiverMode = static_cast<Function::WrittenReceiverMode>(k_RawReceiverMode);
+    f.m_AmbiguousColonQualifier = k_GetBit(47);
     if ((asPoll && f.m_AsyncFunction) || k_GetBit(41))
     {
         m_R.Fail(); // a poll is not an async fn; bit 41 (retired generator flag) is

@@ -216,6 +216,7 @@ void AstEncoder::WriteExpr(const Expr& e)
     k_SetBit(24, e.m_LayoutQuery);
     k_SetBit(25, e.m_EmbedPending);
     k_SetBit(26, e.m_Autoref);
+    k_SetBit(27, e.m_TypeLevelPath);
     m_W.WriteU32(flags);
 
     uint16_t ext = 0;
@@ -270,6 +271,10 @@ void AstEncoder::WriteExpr(const Expr& e)
     if (!e.m_FieldNames.empty() || !e.m_FieldIndices.empty())
     {
         ext |= (1u << 12u);
+    }
+    if (e.m_OwnerTypeArgs)
+    {
+        ext |= (1u << 13u);
     }
     m_W.WriteU16(ext);
     WriteType(e.m_Type);
@@ -373,6 +378,10 @@ void AstEncoder::WriteExpr(const Expr& e)
         {
             m_W.WriteVarUint(k_Fi);
         }
+    }
+    if (ext & (1u << 13u))
+    {
+        WriteTypeArgs(*e.m_OwnerTypeArgs);
     }
 }
 

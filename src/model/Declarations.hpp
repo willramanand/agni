@@ -255,6 +255,11 @@ struct Enumeration
     Span m_Span;
     OptionalType m_ReprType = std::nullopt;
     Span m_ReprSpan = {};
+    // Edition 3 (§3.1): single unqualified/qualified `enum E: Name { ... }` without `impl`
+    // in Beta2026; sema distinguishes a valid integer backing type from a direct interface
+    // conformance without guessing from capitalization in the parser.
+    OptionalType m_ColonSingleTarget = std::nullopt;
+    Span m_ColonSingleSpan = {};
     [[nodiscard]]
     auto HasBackingInt() const -> bool
     {

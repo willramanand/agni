@@ -128,6 +128,9 @@ void AstEncoder::WriteFunction(const Function& f)
     k_SetBit(39, f.m_PanicHook);
     k_SetBit(40, f.m_AsyncFunction);
     k_SetBit(42, f.m_InferClosureResult);
+    k_SetBit(43, f.m_AssociatedSyntax);
+    flags |= (static_cast<uint64_t>(f.m_WrittenReceiverMode) & 0x7u) << 44u;
+    k_SetBit(47, f.m_AmbiguousColonQualifier);
     m_W.WriteVarUint(flags);
     m_W.WriteU8(static_cast<uint8_t>(f.m_CAbi));
     m_W.WriteU8(f.m_ReflectSlot);

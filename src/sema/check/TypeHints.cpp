@@ -329,7 +329,7 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
         const auto k_Dot = e->m_Text.find_last_of('.');
         Module* owner = nullptr;
         const bool k_BareGeneric = k_Dot != std::string::npos && k_Dot != 0 &&
-                                   !(e->m_TypeArgs && e->m_TypeArgsOnType) &&
+                                   !(e->m_TypeArgs && e->m_TypeArgsOnType) && !e->m_OwnerTypeArgs &&
                                    FindTemplate(m_Program, m_Unit, e->m_Text.substr(0, k_Dot), &owner).second;
         if (k_BareGeneric)
         {
@@ -657,9 +657,55 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
         // callee takes explicit `f<..>` arguments we substitute them here.
         if (f && !f->m_Generics.empty() && NeedsSubstitution(f->m_Result))
         {
+            if (e->m_OwnerTypeArgs)
+            {
+                const GenericSlotPlan k_OwnerPlan = BuildGenericSlotPlan(*f, true);
+                const GenericSlotPlan k_MemberPlan = BuildGenericSlotPlan(*f, false);
+                const auto k_OwnerSlots = MapWrittenTypeArgs(k_OwnerPlan, e->m_OwnerTypeArgs->size(), false);
+                const auto k_MemberSlots =
+                    e->m_TypeArgs ? MapWrittenTypeArgs(k_MemberPlan, e->m_TypeArgs->size(), false) : std::nullopt;
+                if (k_OwnerSlots && (!e->m_TypeArgs || k_MemberSlots))
+                {
+                    Bindings explicitBound(f->m_Generics.size());
+                    bool all = true;
+                    const auto k_Fill = [&](const TypeArguments& written, const std::vector<size_t>& slots)
+                    {
+                        for (size_t argI = 0; argI < slots.size(); ++argI)
+                        {
+                            const auto& w = written[argI];
+                            if (w.m_Value || f->m_Generics[slots[argI]].m_ConstType)
+                            {
+                                all = false;
+                                return false;
+                            }
+                            explicitBound[slots[argI]] =
+                                w.m_Resolved ? w.m_Type
+                                             : ResolveLocalType(m_Program, m_Unit, m_Scopes, w.m_Type, w.m_Span);
+                            if (Aborted())
+                            {
+                                return false;
+                            }
+                        }
+                        return true;
+                    };
+                    if (!k_Fill(*e->m_OwnerTypeArgs, *k_OwnerSlots) && Aborted())
+                    {
+                        return {};
+                    }
+                    if (all && k_MemberSlots && !k_Fill(*e->m_TypeArgs, *k_MemberSlots) && Aborted())
+                    {
+                        return {};
+                    }
+                    if (all && !MentionsUnbound(*f, f->m_Result, explicitBound))
+                    {
+                        auto out = Substitute(*f, f->m_Result, explicitBound);
+                        return Aborted() ? std::nullopt : std::optional<Type>{std::move(out)};
+                    }
+                }
+            }
             const GenericSlotPlan k_Plan = BuildGenericSlotPlan(*f, false);
             const auto k_ExplicitSlots =
-                e->m_TypeArgs && !e->m_TypeArgsOnType && f->m_OwnerGenerics == 0
+                !e->m_OwnerTypeArgs && e->m_TypeArgs && !e->m_TypeArgsOnType && f->m_OwnerGenerics == 0
                     ? MapWrittenTypeArgs(k_Plan, e->m_TypeArgs->size(), false)
                     : std::nullopt;
             if (k_ExplicitSlots)
@@ -697,7 +743,7 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
                 // (`transmute<const u16*>(x)`) is that type, so a pointer / builtin method
                 // on the call result dispatches like one on a local.
                 const auto k_Index = ParameterIndex(*f, f->m_Result);
-                if (k_Index && e->m_TypeArgs && !e->m_TypeArgsOnType && f->m_OwnerGenerics == 0 &&
+                if (k_Index && !e->m_OwnerTypeArgs && e->m_TypeArgs && !e->m_TypeArgsOnType && f->m_OwnerGenerics == 0 &&
                     *k_Index < e->m_TypeArgs->size() && !ProjectionParts(f->m_Result))
                 {
                     const auto& w = (*e->m_TypeArgs)[*k_Index];

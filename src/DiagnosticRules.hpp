@@ -427,7 +427,7 @@ inline auto FindMigrationGuide(std::string_view id) -> const MigrationGuide*
 
 inline auto IsValidMigrationTarget(std::string_view target) -> bool
 {
-    return target == "all" || FindMigrationGuide(target) != nullptr;
+    return target == "all" || target == "oo-syntax" || FindMigrationGuide(target) != nullptr;
 }
 
 inline auto ValidMigrationTargetsList() -> std::string
@@ -441,7 +441,7 @@ inline auto ValidMigrationTargetsList() -> std::string
         }
         out += k_MigrationCatalog[i].Id();
     }
-    out += ", all";
+    out += ", oo-syntax, all";
     return out;
 }
 

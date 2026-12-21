@@ -110,7 +110,10 @@ auto Agni::CloneConstantExpr(const Expr& e, Span span) -> Agni::E
     c->m_TreeDepth = e.m_TreeDepth;
     c->m_RestDefaults = e.m_RestDefaults;
     c->m_ModuleSegments = e.m_ModuleSegments;
+    c->m_TypeLevelPath = e.m_TypeLevelPath;
     c->m_TypeArgs = e.m_TypeArgs;
+    c->m_OwnerTypeArgs = e.m_OwnerTypeArgs;
+    c->m_TypeArgsOnType = e.m_TypeArgsOnType;
     c->m_LinkName = e.m_LinkName;
     c->m_FieldNames = e.m_FieldNames;
     c->m_FieldIndices = e.m_FieldIndices;

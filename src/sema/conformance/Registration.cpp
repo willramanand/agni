@@ -8,6 +8,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -48,6 +49,54 @@
 
 namespace Agni
 {
+
+namespace
+{
+auto ReceiverModeLabel(ReceiverMode mode) noexcept -> std::string_view
+{
+    switch (mode)
+    {
+    case ReceiverMode::None:
+        return "an associated function (no `self` receiver)";
+    case ReceiverMode::Shared:
+        return "a shared receiver (`fn` / `self: &Self`)";
+    case ReceiverMode::Mutable:
+        return "a mutable receiver (`mut fn` / `self: &mut Self`)";
+    case ReceiverMode::ByValue:
+        return "a by-value receiver (`move fn` / `self: Self`)";
+    case ReceiverMode::Owner:
+        return "an owning receiver (`self: own Self`)";
+    case ReceiverMode::FieldView:
+        return "a field-view receiver";
+    }
+    return "a receiver";
+}
+auto NormalizeReceiverForMismatch(const Function& f) noexcept -> ReceiverMode
+{
+    return f.m_AssociatedSyntax ? ReceiverMode::None : ClassifyReceiverMode(f.m_Parameters, false);
+}
+auto ReceiverMismatchDetail(const Function& req, const Function& impl) -> std::string
+{
+    const ReceiverMode k_Req = NormalizeReceiverForMismatch(req);
+    const ReceiverMode k_Impl = NormalizeReceiverForMismatch(impl);
+    if (k_Req == k_Impl)
+    {
+        return {};
+    }
+    if (k_Req == ReceiverMode::None)
+    {
+        return ": requirement is " + std::string(ReceiverModeLabel(k_Req)) +
+               ", but implementation is an instance method taking " + std::string(ReceiverModeLabel(k_Impl));
+    }
+    if (k_Impl == ReceiverMode::None)
+    {
+        return ": requirement is an instance method taking " + std::string(ReceiverModeLabel(k_Req)) +
+               ", but implementation is " + std::string(ReceiverModeLabel(k_Impl));
+    }
+    return ": requirement expects " + std::string(ReceiverModeLabel(k_Req)) + ", but implementation has " +
+           std::string(ReceiverModeLabel(k_Impl));
+}
+} // namespace
 
 void ConformanceRegistration::Register(Unit& unit, Source* operationSource)
 {
@@ -340,6 +389,7 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                         message += " requires (after Self = ";
                         message += DisplayType(target);
                         message += ')';
+                        message += ReceiverMismatchDetail(*r, f);
                         return FailNonThrowing(source, "E0413", std::move(message), f.m_Span);
                     }
                     if (k_Exposed && !f.m_PublicSymbol)
@@ -885,7 +935,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                             }
                             (*k_StIt->second->m_InterfaceMethods)[r.m_Name] = {f, &module};
                             if (!TypeMentionsParameter(target) && k_StIt->second->m_Linear &&
-                                IsByValueSelfParameter(f->m_Parameters))
+                                !f->m_AssociatedSyntax && IsByValueSelfParameter(f->m_Parameters))
                             {
                                 f->m_LinearConsumer = true;
                                 auto& consumers = k_StIt->second->m_LinearConsumers;
@@ -971,7 +1021,8 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                         }
                         return k_RequirementSite({"E0413",
                                                   "'" + r.m_Name + "' does not match the signature " + k_Path +
-                                                      " requires (after Self = " + DisplayType(target) + ')',
+                                                      " requires (after Self = " + DisplayType(target) + ')' +
+                                                      ReceiverMismatchDetail(r, *f),
                                                   f->m_Span, source.Locate(f->m_Span)},
                                                  r.m_Span, "requirement declared here");
                     }

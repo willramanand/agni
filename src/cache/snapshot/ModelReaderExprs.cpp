@@ -385,6 +385,7 @@ void AstReader::ReadExpr(Expr& e)
     e.m_EmbedPending = (k_Flags & (1u << 24u)) != 0;
     e.m_MovesOpaqueInputs = (k_Flags & (1u << 25u)) != 0;
     e.m_Autoref = (k_Flags & (1u << 26u)) != 0;
+    e.m_TypeLevelPath = (k_Flags & (1u << 27u)) != 0;
 
     ReadType(e.m_Type, false);
     if (k_Ext & (1u << 0u))
@@ -648,6 +649,10 @@ void AstReader::ReadExpr(Expr& e)
         {
             e.m_FieldIndices[i] = static_cast<size_t>(m_R.ReadVarUint());
         }
+    }
+    if (k_Ext & (1u << 14u))
+    {
+        e.m_OwnerTypeArgs = ReadTypeArgs();
     }
 }
 

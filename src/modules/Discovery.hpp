@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "base/FileMetadata.hpp"
+#include "model/LanguageMode.hpp"
 #include "model/Module.hpp"
 #include "model/Program.hpp"
 #include "source/ModuleLookup.hpp"
@@ -40,6 +41,7 @@ struct DiscoveryInputs
     const BodySkips* m_Skips = nullptr;
     bool m_KeepPartial = false;
     bool m_DeclOnlyStd = false;
+    LanguageMode m_LanguageMode = k_DefaultLanguageMode;
     std::string_view m_LabelOverride = {};
 };
 

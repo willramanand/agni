@@ -368,6 +368,12 @@ auto RequirementMatcher::MatchesInScope(const Function& r, const Function& f, co
     // A method's own type parameters (past the owner's, D476) must match the
     // requirement's: a generic `fn S.get<T>` cannot meet a non-generic
     // requirement (is1-a4 review; a bound call would have no instance to link).
+    const bool k_ReqReceiver = !r.m_AssociatedSyntax && HasSelfParameter(r.m_Parameters);
+    const bool k_ImplReceiver = !f.m_AssociatedSyntax && HasSelfParameter(f.m_Parameters);
+    if (k_ReqReceiver != k_ImplReceiver)
+    {
+        return false;
+    }
     bool same = r.m_Parameters.size() == f.m_Parameters.size() &&
                 f.m_Generics.size() - std::min(f.m_OwnerGenerics, f.m_Generics.size()) == r.m_Generics.size() &&
                 r.m_UnsafeFunction == f.m_UnsafeFunction && r.m_AsyncFunction == f.m_AsyncFunction &&
@@ -401,7 +407,7 @@ auto RequirementMatcher::MatchesInScope(const Function& r, const Function& f, co
     };
     const auto k_From = [&](const Function& g) -> std::optional<size_t>
     {
-        const bool k_HasSelf = HasSelfParameter(g.m_Parameters);
+        const bool k_HasSelf = !g.m_AssociatedSyntax && HasSelfParameter(g.m_Parameters);
         std::optional<size_t> found;
         for (size_t i = 0; i < g.m_Parameters.size(); ++i)
         {

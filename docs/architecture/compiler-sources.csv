@@ -1339,3 +1339,5 @@ src/sema/inference/Obligations.hpp,src/sema/inference/Obligations.hpp,sema,src/s
 src/sema/inference/Obligations.cpp,src/sema/inference/Obligations.cpp,sema,src/sema/inference/Obligations.cpp,7,all,crux_frontend,dependency-keyed deferred inference obligations with probe rollback
 src/sema/inference/Explain.hpp,src/sema/inference/Explain.hpp,sema,src/sema/inference/Explain.hpp,7,all,,lazy inference diagnostics and internal name sanitization
 src/sema/inference/Explain.cpp,src/sema/inference/Explain.cpp,sema,src/sema/inference/Explain.cpp,7,all,crux_frontend,lazy inference diagnostics and internal name sanitization
+src/lint/OoSyntaxMigration.hpp,src/lint/OoSyntaxMigration.hpp,lint,src/lint/OoSyntaxMigration.hpp,7,all,,semantic symbol-resolved Edition 3 OO syntax migrator
+src/lint/OoSyntaxMigration.cpp,src/lint/OoSyntaxMigration.cpp,lint,src/lint/OoSyntaxMigration.cpp,7,all,crux_frontend,semantic symbol-resolved Edition 3 OO syntax migrator

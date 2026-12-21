@@ -272,8 +272,8 @@ auto CheckLendingImplementation(Source& source, const Interface& interface, cons
     {
         return SemaBailKind::None;
     }
-    if (!HasSelfParameter(f.m_Parameters) || f.m_BorrowFrom != "self" || f.m_BorrowFromFields.empty() ||
-        !f.m_BorrowFromMore.empty())
+    if (f.m_AssociatedSyntax || !HasSelfParameter(f.m_Parameters) || f.m_BorrowFrom != "self" ||
+        f.m_BorrowFromFields.empty() || !f.m_BorrowFromMore.empty())
     {
         return RecordRuleStop(source, DiagnosticRules::k_BorrowLendingImplementation, f.m_Span,
                               "a `ref type` result borrows only the loans `self` holds, not `self` "
@@ -293,7 +293,7 @@ auto CheckLendingRequirement(Source& source, const Interface& interface, const F
     {
         return SemaBailKind::None;
     }
-    const bool k_Receiver = HasSelfParameter(r.m_Parameters);
+    const bool k_Receiver = !r.m_AssociatedSyntax && HasSelfParameter(r.m_Parameters);
     if (!k_Receiver || (!r.m_BorrowFrom.empty() && r.m_BorrowFrom != "self") || !r.m_BorrowFromMore.empty())
     {
         return RecordRuleStop(source, DiagnosticRules::k_BorrowLendingRequirement, r.m_Span,

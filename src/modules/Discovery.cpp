@@ -51,7 +51,7 @@ ModuleLoader::ModuleLoader(Source& entry, const Fs::path& root, const SourcePlan
                            const DiscoveryInputs& inputs)
     : m_Entry(entry), m_RootRaw(root), m_SourcePlan(plan), m_Reuse(callbacks), m_Observer(reports),
       k_Sources(inputs.m_Sources), k_BodySkips(inputs.m_Skips), m_Snapshots(session),
-      k_DeclOnlyStd(inputs.m_DeclOnlyStd), k_Partial(inputs.m_KeepPartial)
+      k_DeclOnlyStd(inputs.m_DeclOnlyStd), k_LanguageMode(inputs.m_LanguageMode), k_Partial(inputs.m_KeepPartial)
 {
     m_Program.m_Build = build;
     m_Program.m_Target = build.m_Target;

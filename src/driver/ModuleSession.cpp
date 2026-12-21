@@ -114,24 +114,27 @@ auto LoadProgram(Source& entry, Module module, const Fs::path& root, const Sourc
     return DiscoverModules(entry, std::move(module), root, sourcePlan, build, k_Reuse, observer, snapshots, {});
 }
 auto LoadProgram(Source& entry, Module module, const Fs::path& root, const SourcePlan* sourcePlan,
-                 const BuildConfig& build, const BodySkips* skips, const StdSnapshot* stdSnapshot, bool declOnlyStd)
-    -> Program
+                 const BuildConfig& build, const BodySkips* skips, const StdSnapshot* stdSnapshot, bool declOnlyStd,
+                 LanguageMode languageMode) -> Program
 {
     SessionObserver observer;
     SessionSnapshots snapshots(stdSnapshot, nullptr, nullptr);
     return DiscoverModules(entry, std::move(module), root, sourcePlan, build, k_Reuse, observer, snapshots,
-                           {.m_Skips = skips, .m_DeclOnlyStd = declOnlyStd});
+                           {.m_Skips = skips, .m_DeclOnlyStd = declOnlyStd, .m_LanguageMode = languageMode});
 }
 auto LoadProgramWithPkgSnapshots(Source& entry, Module module, const Fs::path& root, const SourcePlan* sourcePlan,
                                  const BuildConfig& build, const BodySkips* skips, const StdSnapshot* stdSnapshot,
                                  const std::unordered_map<std::string, const PackageSnapshot*>* pkgSnapshots,
                                  const std::unordered_map<std::string, Fs::path>* pkgRoots, bool declOnlyStd,
-                                 std::string_view rootPkgLabelOverride) -> Program
+                                 std::string_view rootPkgLabelOverride, LanguageMode languageMode) -> Program
 {
     SessionObserver observer;
     SessionSnapshots snapshots(stdSnapshot, pkgSnapshots, pkgRoots);
     return DiscoverModules(entry, std::move(module), root, sourcePlan, build, k_Reuse, observer, snapshots,
-                           {.m_Skips = skips, .m_DeclOnlyStd = declOnlyStd, .m_LabelOverride = rootPkgLabelOverride});
+                           {.m_Skips = skips,
+                            .m_DeclOnlyStd = declOnlyStd,
+                            .m_LanguageMode = languageMode,
+                            .m_LabelOverride = rootPkgLabelOverride});
 }
 auto LoadProgramDeclOnlyStd(Source& entry, Module module, const Fs::path& root, const SourcePlan* sourcePlan,
                             const BuildConfig& build, const BodySkips* skips, const StdSnapshot* stdSnapshot) -> Program

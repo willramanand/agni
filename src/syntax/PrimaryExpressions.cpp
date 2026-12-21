@@ -470,12 +470,20 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
             left->m_Kind = Expr::Kind::Name;
             while (Eat("::"))
             {
-                left->m_Text += '.' + ParseIdentifier().m_Text;
+                const bool k_AllowNew =
+                    m_LanguageMode == LanguageMode::Beta2026 &&
+                    !(Peek().m_Text == "new" && m_Position + 1 < m_Tokens.size() &&
+                      m_Tokens[m_Position + 1].m_Text == "::");
+                left->m_Text += '.' + (k_AllowNew ? MemberName() : ParseIdentifier()).m_Text;
                 if (m_Stopped)
                 {
                     return {};
                 }
                 ++left->m_ModuleSegments;
+                if (m_LanguageMode == LanguageMode::Beta2026)
+                {
+                    left->m_TypeLevelPath = true;
+                }
             }
             if (TypeArgumentsFollow())
             {
@@ -513,10 +521,66 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
     {
         return left;
     }
+    bool sawDot = false;
     while (true)
     {
         if (At("::"))
         {
+            if (m_LanguageMode == LanguageMode::Beta2026 && left->m_Kind == Expr::Kind::Name && !sawDot &&
+                !left->m_Parenthesized)
+            {
+                Take();
+                left->m_TypeLevelPath = true;
+                ++left->m_ModuleSegments;
+                const bool k_AllowNew = !(Peek().m_Text == "new" && m_Position + 1 < m_Tokens.size() &&
+                                          m_Tokens[m_Position + 1].m_Text == "::");
+                const auto k_Mname = k_AllowNew ? MemberName() : ParseIdentifier();
+                if (m_Stopped)
+                {
+                    return {};
+                }
+                left->m_Text += '.' + k_Mname.m_Text;
+                left->m_Span.m_End = m_Tokens[m_Position - 1].m_Span.m_End;
+                ++left->m_TreeDepth;
+                if (left->m_TreeDepth > k_Limits.m_Expression)
+                {
+                    Fail("E0002",
+                         "expression tree depth exceeds the compiler's stack-derived limit "
+                         "of " +
+                             std::to_string(k_Limits.m_Expression),
+                         left->m_Span);
+                    return {};
+                }
+                if (TypeArgumentsFollow())
+                {
+                    auto nextArgs = ParseTypeArguments();
+                    if (m_Stopped)
+                    {
+                        return {};
+                    }
+                    if (left->m_TypeArgs)
+                    {
+                        if (!left->m_OwnerTypeArgs)
+                        {
+                            left->m_OwnerTypeArgs = std::move(left->m_TypeArgs);
+                        }
+                        else
+                        {
+                            Fail("E0003", "unexpected extra type argument list in path",
+                                 m_Tokens[m_Position - 1].m_Span);
+                            return {};
+                        }
+                    }
+                    left->m_TypeArgs = std::move(nextArgs);
+                    left->m_TypeArgsOnType = false;
+                    left->m_Span.m_End = m_Tokens[m_Position - 1].m_Span.m_End;
+                }
+                else if (left->m_TypeArgs)
+                {
+                    left->m_TypeArgsOnType = true;
+                }
+                continue;
+            }
             Fail("E0003", "'::' qualifies modules; use '.' for type/value members", Peek().m_Span);
             return {};
         }
@@ -702,6 +766,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
         if (At(".") && left->m_Kind == Expr::Kind::Name)
         {
             Take();
+            sawDot = true;
             left->m_TypeArgsOnType = left->m_TypeArgsOnType || left->m_TypeArgs != nullptr;
             const auto k_Mname = MemberName();
             if (m_Stopped)

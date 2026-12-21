@@ -309,7 +309,8 @@ auto Checker::BoundMethod(const Type& type, const std::string& name, Span span, 
         f->m_BoundArguments = std::make_shared<const std::vector<Type>>(*written);
     }
     f->m_Span = requirement->m_Span;
-    f->m_Receiver = !requirement->m_Parameters.empty() && requirement->m_Parameters[0].m_Name == "self";
+    f->m_Receiver = !requirement->m_AssociatedSyntax && !requirement->m_Parameters.empty() &&
+                    requirement->m_Parameters[0].m_Name == "self";
     f->m_UnsafeFunction = requirement->m_UnsafeFunction;
     f->m_PublicSymbol = true;
     {
@@ -449,7 +450,7 @@ auto Checker::DynRefusal(const Function& r) -> std::string
         return "is `async fn` (returns an unboxed operation type per implementor; "
                "use a generic bound or `std::task::erased::ErasedOp`)";
     }
-    if (r.m_Parameters.empty() || r.m_Parameters[0].m_Name != "self")
+    if (r.m_AssociatedSyntax || r.m_Parameters.empty() || r.m_Parameters[0].m_Name != "self")
     {
         return "has no `self` receiver (call it on a type: `T.Iface." + r.m_Name + "(..)`)";
     }

@@ -178,6 +178,15 @@ void AstDecoder::ReadFunction(Function& f)
     f.m_PanicHook = k_GetBit(39);
     f.m_AsyncFunction = k_GetBit(40);
     f.m_InferClosureResult = k_GetBit(42);
+    f.m_AssociatedSyntax = k_GetBit(43);
+    const uint64_t k_RawReceiverMode = (k_Flags >> 44u) & 0x7u;
+    if (k_RawReceiverMode > static_cast<uint64_t>(Function::WrittenReceiverMode::FieldView))
+    {
+        m_R.Fail();
+        return;
+    }
+    f.m_WrittenReceiverMode = static_cast<Function::WrittenReceiverMode>(k_RawReceiverMode);
+    f.m_AmbiguousColonQualifier = k_GetBit(47);
 
     const uint8_t k_CabiRaw = m_R.ReadU8();
     if (m_R.m_Failed || k_CabiRaw > static_cast<uint8_t>(Function::CAbi::Local))

@@ -353,6 +353,8 @@ void SpecializeDualKindDefaults(const Program& program,
         out->m_TreeDepth = src.m_TreeDepth;
         out->m_ModuleSegments = src.m_ModuleSegments;
         out->m_TypeArgs = src.m_TypeArgs;
+        out->m_OwnerTypeArgs = src.m_OwnerTypeArgs;
+        out->m_TypeLevelPath = src.m_TypeLevelPath;
         out->m_InstanceCall = src.m_InstanceCall;
         out->m_LinkName = src.m_LinkName;
         out->m_BoundInterface = src.m_BoundInterface;
@@ -579,6 +581,9 @@ void SpecializeDualKindDefaults(const Program& program,
                     spec->m_PublicSymbol = true;
                     spec->m_UnsafeFunction = tmpl->m_UnsafeFunction;
                     spec->m_Receiver = tmpl->m_Receiver;
+                    spec->m_WrittenReceiverMode = tmpl->m_WrittenReceiverMode;
+                    spec->m_AssociatedSyntax = tmpl->m_AssociatedSyntax;
+                    spec->m_ExpressionBody = tmpl->m_ExpressionBody;
                     spec->m_DefaultNeedsRecord = k_KeepRecord;
                     spec->m_DefaultNeedsEnum = !k_KeepRecord;
                     spec->m_Generics = tmpl->m_Generics;

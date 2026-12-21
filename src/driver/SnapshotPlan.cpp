@@ -452,7 +452,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                     Program depProgram = LoadProgramWithPkgSnapshots(
                         depSource, std::move(depMod), depPkg.m_SourceRoot, &depPlan, filePlan.m_Build, nullptr,
                         m_StdSnapshot ? &*m_StdSnapshot : nullptr, &m_ActivePkgSnapshots, &m_PkgRoots, false,
-                        depPkg.m_Label);
+                        depPkg.m_Label, fileRequest.m_LanguageMode);
                     if (HasThreadBail() || !depSource.m_Diagnostics.empty())
                     {
                         ClearThreadBail();
@@ -523,7 +523,8 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                         }
                         depProgram = LoadProgramWithPkgSnapshots(depSource, std::move(freshMod), depPkg.m_SourceRoot,
                                                                  &depPlan, filePlan.m_Build, nullptr, nullptr, nullptr,
-                                                                 nullptr, false, depPkg.m_Label);
+                                                                 nullptr, false, depPkg.m_Label,
+                                                                 fileRequest.m_LanguageMode);
                         if (HasThreadBail() || !depSource.m_Diagnostics.empty())
                         {
                             ClearThreadBail();

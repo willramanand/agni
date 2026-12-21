@@ -33,6 +33,7 @@
 #include "sema/generics/InterfaceBounds.hpp"
 #include "sema/generics/SelfTypes.hpp"
 #include "sema/LookupDiagnostics.hpp"
+#include "sema/ImportedSymbols.hpp"
 #include "sema/MemberLookup.hpp"
 #include "sema/passes/CSignatures.hpp"
 #include "sema/passes/Deprecation.hpp"
@@ -68,6 +69,264 @@ auto DisplayWithAlias(const Program& program, const Type& type) -> std::string
 }
 namespace
 {
+auto LookupConcreteOwnerKey(Program& program, Unit& unit, Module& home, const std::string& owner,
+                            Module*& outHome, std::string& outLeaf) -> std::optional<std::string>
+{
+    const auto k_Dot = owner.rfind('.');
+    if (k_Dot != std::string::npos)
+    {
+        auto [m, name] = ExactMember(program, unit, owner.substr(0, k_Dot), owner.substr(k_Dot + 1));
+        if (!m)
+        {
+            return std::nullopt;
+        }
+        outHome = m;
+        outLeaf = std::move(name);
+    }
+    else if (const auto k_Sym = FindImportedSymbol(unit, owner); k_Sym &&
+             (k_Sym->m_Kind == Unit::ImportedSymbol::Kind::Structure ||
+              k_Sym->m_Kind == Unit::ImportedSymbol::Kind::Enumeration ||
+              k_Sym->m_Kind == Unit::ImportedSymbol::Kind::Alias))
+    {
+        outHome = &program.m_Units[k_Sym->m_Unit]->m_Module;
+        outLeaf = k_Sym->m_Name;
+    }
+    else
+    {
+        outHome = &home;
+        outLeaf = owner;
+    }
+    for (const auto& s : outHome->m_Structures)
+    {
+        if (s.m_Name == outLeaf)
+        {
+            return outHome->m_Name + '.' + outLeaf;
+        }
+    }
+    for (const auto& e : outHome->m_Enumerations)
+    {
+        if (e.m_Name == outLeaf)
+        {
+            return outHome->m_Name + '.' + outLeaf;
+        }
+    }
+    if (outHome->m_AliasIndex)
+    {
+        if (const TypeAlias* al = FindAlias(*outHome, outLeaf); al && al->m_Generics.empty() && al->m_Resolved)
+        {
+            if (al->m_Resolved->m_Form == Type::Form::Named)
+            {
+                return al->m_Resolved->m_Name.Str();
+            }
+        }
+    }
+    if (k_Dot == std::string::npos)
+    {
+        const Type k_T{owner};
+        if (k_T.Numeric() || k_T.Character() || owner == "bool" || owner == "StringView" || owner == "str")
+        {
+            outHome = nullptr;
+            return owner;
+        }
+    }
+    return std::nullopt;
+}
+auto TryResolveConcreteAssociatedType(Program& program, Unit& unit, Module& home, const std::string& member,
+                                      const std::string& fullName, Source& src, Span span) -> std::optional<Type>
+{
+    const auto k_LastDot = member.rfind('.');
+    if (k_LastDot == std::string::npos)
+    {
+        return std::nullopt;
+    }
+    const std::string k_Prefix = member.substr(0, k_LastDot);
+    const std::string k_AssocName = member.substr(k_LastDot + 1);
+    struct Candidate
+    {
+        std::string m_OwnerText;
+        std::string m_OwnerKey;
+        std::string m_OwnerLeaf;
+        Module* m_OwnerHome = nullptr;
+        const Interface* m_Iface = nullptr;
+    };
+    std::vector<Candidate> candidates;
+    // Unqualified concrete owner: `Host::Op` / `mod::Host::Op`.
+    {
+        Module* ownerHome = nullptr;
+        std::string ownerLeaf;
+        if (const auto k_Key = LookupConcreteOwnerKey(program, unit, home, k_Prefix, ownerHome, ownerLeaf))
+        {
+            candidates.push_back({k_Prefix, *k_Key, std::move(ownerLeaf), ownerHome, nullptr});
+        }
+    }
+    // Interface-qualified concrete owner: `Host::Iface::Op` / `Host::mod::Iface::Op`.
+    for (size_t pos = k_Prefix.find('.'); pos != std::string::npos; pos = k_Prefix.find('.', pos + 1))
+    {
+        const std::string k_Owner = k_Prefix.substr(0, pos);
+        const std::string k_IfaceText = k_Prefix.substr(pos + 1);
+        Module* ownerHome = nullptr;
+        std::string ownerLeaf;
+        const auto k_Key = LookupConcreteOwnerKey(program, unit, home, k_Owner, ownerHome, ownerLeaf);
+        const Interface* iface = k_Key ? FindWrittenInterface(program, unit, Type{k_IfaceText}) : nullptr;
+        if (k_Key && iface)
+        {
+            candidates.push_back({k_Owner, *k_Key, std::move(ownerLeaf), ownerHome, iface});
+        }
+    }
+    if (candidates.empty())
+    {
+        return std::nullopt;
+    }
+    std::vector<std::pair<std::string, Type>> matches;
+    const auto k_AddMatch = [&](const std::string& ifaceLabel, const Type& resolved)
+    {
+        matches.emplace_back(ifaceLabel, resolved);
+    };
+    for (const auto& cand : candidates)
+    {
+        for (const auto& [k_MapKey, k_AssocMap] : program.m_AssociatedTypes)
+        {
+            if (cand.m_Iface && k_MapKey.first != cand.m_Iface)
+            {
+                continue;
+            }
+            if (k_MapKey.second != cand.m_OwnerKey)
+            {
+                continue;
+            }
+            if (const auto k_Found = k_AssocMap.find(k_AssocName); k_Found != k_AssocMap.end())
+            {
+                k_AddMatch(k_MapKey.first ? k_MapKey.first->m_Name : "", k_Found->second);
+            }
+        }
+        if (!matches.empty())
+        {
+            continue;
+        }
+        // Fallback before Registration finishes populating m_AssociatedTypes.
+        const auto k_ScanModule = [&](Module* mod)
+        {
+            if (!mod)
+            {
+                return;
+            }
+            for (const auto& def : mod->m_AssociatedDefinitions)
+            {
+                if (def.m_Poisoned || def.m_Name != k_AssocName)
+                {
+                    continue;
+                }
+                const bool k_OwnerMatches =
+                    def.m_Owner.m_Name == cand.m_OwnerLeaf || def.m_Owner.m_Name == cand.m_OwnerText ||
+                    def.m_Owner.m_Name == cand.m_OwnerKey;
+                if (!k_OwnerMatches)
+                {
+                    continue;
+                }
+                if (cand.m_Iface)
+                {
+                    if (!def.m_Interface)
+                    {
+                        continue;
+                    }
+                    Unit* defUnit = FindDeclaringUnit(program, *mod);
+                    if (!defUnit || FindWrittenInterface(program, *defUnit, *def.m_Interface) != cand.m_Iface)
+                    {
+                        continue;
+                    }
+                }
+                if (def.m_Resolved)
+                {
+                    k_AddMatch(def.m_Interface ? def.m_Interface->m_Name.Str() : "", *def.m_Resolved);
+                }
+                else if (def.m_Type.m_Form != Type::Form::Named || def.m_Type.m_Name != fullName)
+                {
+                    if (Unit* defUnit = FindDeclaringUnit(program, *mod))
+                    {
+                        const Type k_Res = ResolveType(program, *defUnit, def.m_Type, def.m_Span);
+                        if (!HasThreadBail())
+                        {
+                            k_AddMatch(def.m_Interface ? def.m_Interface->m_Name.Str() : "", k_Res);
+                        }
+                    }
+                }
+            }
+            for (const auto& rec : mod->m_StatementRecords)
+            {
+                if (rec.m_Poisoned)
+                {
+                    continue;
+                }
+                const bool k_TargetMatches =
+                    rec.m_Target.m_Name == cand.m_OwnerLeaf || rec.m_Target.m_Name == cand.m_OwnerText ||
+                    rec.m_Target.m_Name == cand.m_OwnerKey ||
+                    (rec.m_ResolvedTarget && rec.m_ResolvedTarget->m_Name == cand.m_OwnerKey);
+                if (!k_TargetMatches)
+                {
+                    continue;
+                }
+                if (cand.m_Iface)
+                {
+                    Unit* recUnit = FindDeclaringUnit(program, *mod);
+                    if (!recUnit || FindWrittenInterface(program, *recUnit, rec.m_InterfaceType) != cand.m_Iface)
+                    {
+                        continue;
+                    }
+                }
+                for (const auto& at : rec.m_Types)
+                {
+                    if (at.m_Name != k_AssocName)
+                    {
+                        continue;
+                    }
+                    if (at.m_Resolved)
+                    {
+                        k_AddMatch(rec.m_InterfaceType.m_Name.Str(), *at.m_Resolved);
+                    }
+                    else if (at.m_Type && (at.m_Type->m_Form != Type::Form::Named || at.m_Type->m_Name != fullName))
+                    {
+                        if (Unit* recUnit = FindDeclaringUnit(program, *mod))
+                        {
+                            const Type k_Res = ResolveType(program, *recUnit, *at.m_Type, at.m_Span);
+                            if (!HasThreadBail())
+                            {
+                                k_AddMatch(rec.m_InterfaceType.m_Name.Str(), k_Res);
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        k_ScanModule(cand.m_OwnerHome);
+        if (cand.m_OwnerHome != &unit.m_Module)
+        {
+            k_ScanModule(&unit.m_Module);
+        }
+    }
+    if (matches.empty())
+    {
+        return std::nullopt;
+    }
+    std::ranges::sort(matches,
+                      [](const auto& a, const auto& b)
+                      {
+                          return a.first < b.first;
+                      });
+    const Type k_First = matches.front().second;
+    for (size_t i = 1; i < matches.size(); ++i)
+    {
+        if (matches[i].second != k_First)
+        {
+            RecordThreadStop(src, "E0416",
+                             "associated type '" + k_AssocName + "' on '" + k_Prefix +
+                                 "' is ambiguous across multiple conformances; qualify as '" +
+                                 candidates.front().m_OwnerText + "::Interface::" + k_AssocName + "'",
+                             span);
+            return std::nullopt;
+        }
+    }
+    return k_First;
+}
 auto ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span, const LocalNames* locals) -> Type
 {
     Source* srcPtr = ActiveUnitSource(unit);
@@ -605,9 +864,33 @@ auto ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
     {
         target = selected->first;
         member = selected->second;
+        if (unit.m_Module.m_LanguageMode == LanguageMode::Beta2026 && member.find('.') != std::string::npos)
+        {
+            if (auto resolvedAssoc = TryResolveConcreteAssociatedType(program, unit, *target, member,
+                                                                       type.m_Name.Str(), src, span))
+            {
+                return *resolvedAssoc;
+            }
+            if (HasThreadBail())
+            {
+                return Type{};
+            }
+        }
     }
     else if (member.find('.') != std::string::npos)
     {
+        if (unit.m_Module.m_LanguageMode == LanguageMode::Beta2026)
+        {
+            if (auto resolvedAssoc = TryResolveConcreteAssociatedType(program, unit, *target, member,
+                                                                       type.m_Name.Str(), src, span))
+            {
+                return *resolvedAssoc;
+            }
+            if (HasThreadBail())
+            {
+                return Type{};
+            }
+        }
         RecordThreadStop(
             src, "E0110",
             "unknown module qualification '" + member + "'; '::' selects modules and '.' selects type members", span);

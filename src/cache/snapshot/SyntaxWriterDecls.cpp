@@ -250,6 +250,10 @@ void AstEncoder::WriteModule(const Module& m)
         {
             eflags |= (1u << 6u);
         }
+        if (en.m_ColonSingleTarget.HasValue())
+        {
+            eflags |= (1u << 13u);
+        }
         m_W.WriteU16(eflags);
         m_W.WriteSpan(en.m_Doc);
         m_W.VecSize(en.m_ShareNeeds.size());
@@ -266,6 +270,11 @@ void AstEncoder::WriteModule(const Module& m)
         for (const uint8_t k_X : en.m_ReloadSafeNeeds)
         {
             m_W.WriteU8(k_X);
+        }
+        if (en.m_ColonSingleTarget.HasValue())
+        {
+            WriteType(*en.m_ColonSingleTarget);
+            m_W.WriteSpan(en.m_ColonSingleSpan);
         }
     }
     m_W.VecSize(m.m_Globals.size());
