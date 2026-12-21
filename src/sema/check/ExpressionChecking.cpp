@@ -537,7 +537,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                                        "a ref struct cannot be placed in owned storage (`new`)" +
                                            BorrowedInstanceNote(m_Program, e->m_Args[0]->m_Type),
                                        "allocate", "Store an owned value and borrow it locally when needed.");
-            if (e->m_Args[0]->m_Span.m_Start < e->m_Args[0]->m_Span.m_End &&
+            if (diagnostic.m_Facts && e->m_Args[0]->m_Span.m_Start < e->m_Args[0]->m_Span.m_End &&
                 e->m_Args[0]->m_Span.m_End <= m_S.m_Text.size())
             {
                 diagnostic.m_Facts->m_Origin.push_back(
@@ -554,7 +554,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             auto diagnostic =
                 DiagnosticRules::Error(m_S, DiagnosticRules::k_LinearStorage, e->m_Span, std::move(message), "allocate",
                                        "Keep this value outside owned storage and consume it explicitly.");
-            if (e->m_Args[0]->m_Span.m_Start < e->m_Args[0]->m_Span.m_End &&
+            if (diagnostic.m_Facts && e->m_Args[0]->m_Span.m_Start < e->m_Args[0]->m_Span.m_End &&
                 e->m_Args[0]->m_Span.m_End <= m_S.m_Text.size())
             {
                 diagnostic.m_Facts->m_Origin.push_back(
@@ -1112,8 +1112,11 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                         args.reserve(bound.size());
                         for (const auto& b : bound)
                         {
-                            Type arg = *b;
-                            args.push_back({std::move(arg), nullptr, e->m_Span, true});
+                            if (b)
+                            {
+                                Type arg = *b;
+                                args.push_back({std::move(arg), nullptr, e->m_Span, true});
+                            }
                         }
                         e->m_TypeArgs = std::make_shared<const TypeArguments>(std::move(args));
                     }
@@ -1208,14 +1211,20 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 auto diagnostic = DiagnosticRules::Error(
                     m_S, DiagnosticRules::k_ForeignBorrow, e->m_Span, k_Message, "borrow-c-storage",
                     "Even in an unsafe block, C storage cannot supply a safe reference or view.");
-                diagnostic.m_Facts->m_Place = e->m_Text;
+                if (diagnostic.m_Facts)
+                {
+                    diagnostic.m_Facts->m_Place = e->m_Text;
+                }
                 RecordStop(m_S, std::move(diagnostic));
                 return;
             }
             auto diagnostic = DiagnosticRules::Error(
                 m_S, DiagnosticRules::k_MissingStorageUnsafe, e->m_Span, k_Message, "access-c-storage",
                 "Verify the lifetime, aliasing and synchronization requirements of the C storage.");
-            diagnostic.m_Facts->m_Place = e->m_Text;
+            if (diagnostic.m_Facts)
+            {
+                diagnostic.m_Facts->m_Place = e->m_Text;
+            }
             RecordStop(m_S, std::move(diagnostic));
             return;
         }
@@ -2687,9 +2696,9 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 e->m_Constant = k_Value;
             }
         }
-        else if (e->m_Args[0]->m_FloatingConstant)
+        else if (const auto k_FloatVal = e->m_Args[0]->m_FloatingConstant)
         {
-            const double k_Value = *e->m_Args[0]->m_FloatingConstant;
+            const double k_Value = *k_FloatVal;
             if (e->m_Type.Integer())
             {
                 if (!FloatingInIntegerRange(k_Value, e->m_Type))
@@ -2794,10 +2803,9 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             FailNonthrowing(m_S, "E0102", "wrapping operator requires integers", e->m_Span);
             return;
         }
-        if (e->m_Args[0]->m_FloatingConstant)
+        if (const auto k_FloatVal = e->m_Args[0]->m_FloatingConstant)
         {
-            e->m_FloatingConstant =
-                e->m_Text == "-" ? -*e->m_Args[0]->m_FloatingConstant : *e->m_Args[0]->m_FloatingConstant;
+            e->m_FloatingConstant = e->m_Text == "-" ? -*k_FloatVal : *k_FloatVal;
         }
         if (e->m_Args[0]->m_Constant)
         {
@@ -2931,17 +2939,20 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             {
                 pointee = *pointee->m_Element;
             }
-            if (const auto* d = DistinctStructure(m_Program, pointee.value_or(Type{})))
+            if (pointee)
             {
-                DistinctCompare(e, *d, *pointee);
-                break;
-            }
-            if (compare && (op == "==" || op == "!="))
-            {
-                if (const auto* backed = BackedEnumeration(m_Program, pointee.value_or(Type{})))
+                if (const auto* d = DistinctStructure(m_Program, *pointee))
                 {
-                    BackedEnumCompare(e, *backed, *pointee);
+                    DistinctCompare(e, *d, *pointee);
                     break;
+                }
+                if (compare && (op == "==" || op == "!="))
+                {
+                    if (const auto* backed = BackedEnumeration(m_Program, *pointee))
+                    {
+                        BackedEnumCompare(e, *backed, *pointee);
+                        break;
+                    }
                 }
             }
         }
@@ -3128,10 +3139,11 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 return;
             }
         }
-        if (e->m_Args[0]->m_FloatingConstant && e->m_Args[1]->m_FloatingConstant)
+        if (const auto k_LeftVal = e->m_Args[0]->m_FloatingConstant, k_RightVal = e->m_Args[1]->m_FloatingConstant;
+            k_LeftVal && k_RightVal)
         {
-            const double k_Left = *e->m_Args[0]->m_FloatingConstant;
-            const double k_Right = *e->m_Args[1]->m_FloatingConstant;
+            const double k_Left = *k_LeftVal;
+            const double k_Right = *k_RightVal;
             if (compare)
             {
                 if (op == "==")
