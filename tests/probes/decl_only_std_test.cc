@@ -8,7 +8,7 @@
 
 #include "base/Digest.hpp"
 #include "cache/snapshot/SnapshotStore.hpp"
-#include "driver/module_session.h"
+#include "driver/ModuleSession.hpp"
 #include "model/Arena.hpp"
 #include "model/Function.hpp"
 #include "model/Module.hpp"

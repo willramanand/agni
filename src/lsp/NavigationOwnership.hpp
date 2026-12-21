@@ -4,7 +4,7 @@
 #include <string>
 
 #include "analysis/ResolutionIndex.hpp"
-#include "lsp/documents.h"
+#include "lsp/Documents.hpp"
 
 namespace Agni::lsp {
 

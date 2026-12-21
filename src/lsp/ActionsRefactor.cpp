@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-#include "lsp/documents.h"
+#include "lsp/Documents.hpp"
 #include "model/Ast.hpp"
 #include "model/Function.hpp"
 #include "model/Unit.hpp"

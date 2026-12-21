@@ -5,7 +5,7 @@
 // compares them with `clang --target=<triple> -S -emit-llvm` of the same C prototypes.
 #include "borrow/Check.hpp"
 #include "partition/Partition.hpp"
-#include "driver/partition_plan.h"
+#include "driver/PartitionPlan.hpp"
 #include "lowering/api/Emit.hpp"
 #include "model/Program.hpp"
 #include "modules/Load.hpp"

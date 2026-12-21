@@ -1,7 +1,7 @@
 #include "lsp/CompletionInternal.hpp"
 
 #include "analysis/ResolutionIndex.hpp"
-#include "lsp/text_scan.h"
+#include "lsp/TextScan.hpp"
 #include "sema/NameLookup.hpp"
 
 #include <algorithm>

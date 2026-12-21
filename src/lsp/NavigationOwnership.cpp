@@ -13,7 +13,7 @@
 #include "analysis/Resolution.hpp"
 #include "analysis/ResolutionIndex.hpp"
 #include "doc/Model.hpp"
-#include "lsp/documents.h"
+#include "lsp/Documents.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"
 #include "model/Display.hpp"

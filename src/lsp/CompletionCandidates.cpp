@@ -3,7 +3,7 @@
 #include "analysis/Resolution.hpp"
 #include "analysis/ResolutionIndex.hpp"
 #include "language/LangItems.hpp"
-#include "lsp/docs.h"
+#include "lsp/Docs.hpp"
 #include "memory_ops.hpp"
 #include "model/Declarations.hpp"
 #include "model/Display.hpp"

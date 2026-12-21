@@ -49,15 +49,15 @@ parser = "src/syntax/Parser.cpp"
 checker = "src/checker.cpp"
 borrow = "src/analysis/BorrowPass.cpp"
 snapshot = "src/cache/snapshot/SnapshotStore.cpp"
-lsp = "src/lsp/diagnostics.cc"
+lsp = "src/lsp/Diagnostics.cpp"
 lowering = "src/lowering/Expressions.cpp"
 formatter = "src/format/Formatter.cpp"
 
 [stages.driver]
-driver = "src/cli/main.cc"
+driver = "src/cli/Main.cpp"
 
 [stages.project]
-driver = "src/cli/project_command.cc"
+driver = "src/cli/ProjectCommand.cpp"
 
 [feature.json_diagnostics]
 title = "Compiler diagnostics and source recovery"
@@ -98,7 +98,7 @@ milestone = "M0"
 status = "stable"
 targets = ["*"]
 stages = "project"
-owner = "src/lsp/server.cc"
+owner = "src/lsp/Server.cpp"
 diagnostics = ["E0202"]
 evidence = ["@lsp"]
 negative = [
@@ -112,7 +112,7 @@ milestone = "M0"
 status = "stable"
 targets = ["*"]
 stages = "driver"
-owner = "src/cli/doc_command.cc"
+owner = "src/cli/DocCommand.cpp"
 diagnostics = ["E0700", "E0702", "E0704", "E0705", "E0707"]
 evidence = ["@doc"]
 negative = [
@@ -228,7 +228,7 @@ milestone = "M1"
 status = "limited"
 targets = ["*"]
 stages = "driver"
-owner = "src/driver/object_build.cc"
+owner = "src/driver/ObjectBuild.cpp"
 diagnostics = ["E0901"]
 evidence = ["@cross_object"]
 negative = [
@@ -706,7 +706,7 @@ milestone = "M4"
 status = "stable"
 targets = ["*"]
 stages = "project"
-owner = "src/cli/project_build.cc"
+owner = "src/cli/ProjectBuild.cpp"
 diagnostics = ["E0880", "PKG0002"]
 evidence = ["@project"]
 negative = [

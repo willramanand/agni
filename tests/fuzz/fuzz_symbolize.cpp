@@ -12,7 +12,7 @@
 // With CRUX_LIBFUZZER this is a libFuzzer target (Linux, CRUX_FUZZ=ON). Without it a replay main
 // runs every file of the given directories (ctest fuzz-replay-symbolize over tests/fuzz/h1/).
 
-#include "cli/symbolize_support.h"
+#include "cli/SymbolizeSupport.hpp"
 
 #include <cstdint>
 #include <cstdio>

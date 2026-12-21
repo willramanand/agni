@@ -158,7 +158,7 @@ agni_host_core(agni_protocol)
 
 add_library(crux_frontend STATIC src/source/SourceFile.cpp src/syntax/Literals.cpp src/support/Fingerprint.cpp src/source/ShippedStd.cpp src/diagnostics/Report.cpp src/diagnostics/Recovery.cpp src/modules/PackageSpelling.cpp src/source/PackageSpelling.cpp src/model/Type.cpp src/model/WideConstant.cpp src/diagnostic_render.cpp src/progress.cpp src/cache/Summary.cpp src/cache/SummaryReport.cpp src/daemon.cpp src/daemon/ClientSession.cpp src/daemon/CompileWorker.cpp src/daemon/ServerLoop.cpp src/daemon/ServerSpawn.cpp src/daemon/Transport.cpp src/daemon/WireProtocol.cpp src/daemon/DaemonCache.cpp src/daemon/WarmProgram.cpp src/modules/SourcePlan.cpp src/ir_failure.cpp src/syntax/Parser.cpp src/syntax/ParserCursor.cpp src/syntax/AnnotationParser.cpp src/syntax/Declarations.cpp src/syntax/TypeDeclarations.cpp src/syntax/CallableDeclarations.cpp src/syntax/Types.cpp src/syntax/Expressions.cpp src/syntax/MatchPatterns.cpp src/syntax/PrimaryExpressions.cpp src/syntax/Statements.cpp src/syntax/Lexer.cpp src/syntax/Entry.cpp src/syntax/Annotations.cpp src/ir/TypeShape.cpp src/sema/GpuLayout.cpp src/ffi/CHeader.cpp src/checker.cpp src/const_eval.cpp src/sema/const_eval/Machine.cpp src/sema/const_eval/MetaEval.cpp src/sema/const_eval/SubsetCheck.cpp src/lint.cpp src/lint_policy.cpp src/borrow/Run.cpp src/analysis/BorrowPass.cpp src/borrow/Pinning.cpp src/borrow/PinningContracts.cpp src/borrow/PinningFlow.cpp src/async_transform.cpp src/sema/async/AsyncQueries.cpp src/sema/async/AsyncLifting.cpp src/sema/async/AsyncFrame.cpp src/natvis.cpp src/format/Formatter.cpp src/format/FormatterConfig.cpp src/target.cpp src/syntax/Selection.cpp src/arch_intrinsics.cpp src/resolution.cpp src/borrow/Cfg.cpp src/borrow/CfgBackward.cpp src/borrow/CfgForward.cpp src/borrow/PlaceIndex.cpp src/borrow/Ssa.cpp src/analysis_session.cpp src/diagnostic_index.cpp)
 target_sources(crux_frontend PRIVATE src/syntax/PathSpans.cpp)
-target_sources(crux_frontend PRIVATE src/driver/module_snapshots.cc)
+target_sources(crux_frontend PRIVATE src/driver/ModuleSnapshots.cpp)
 target_sources(crux_frontend PRIVATE
   src/modules/Discovery.cpp
   src/modules/Prefetch.cpp
@@ -168,7 +168,7 @@ target_sources(crux_frontend PRIVATE
   src/modules/OpenUnit.cpp
   src/modules/Exports.cpp
   src/modules/ImportWalk.cpp)
-target_sources(crux_frontend PRIVATE src/driver/module_session.cc)
+target_sources(crux_frontend PRIVATE src/driver/ModuleSession.cpp)
 target_sources(crux_frontend PRIVATE src/analysis/ModuleAdmission.cpp)
 target_sources(crux_frontend PRIVATE src/analysis/BodyRecheck.cpp)
 target_sources(crux_frontend PRIVATE src/capability_graph.cpp src/sema/capability/FormulaGraph.cpp src/sema/capability/InstanceTraits.cpp src/sema/capability/TemplateFormulas.cpp src/source/FilesystemProbe.cpp)
@@ -611,9 +611,9 @@ add_library(crux_codegen STATIC
   src/cache/StdlibObjects.cpp
   src/cache/StdlibSummaries.cpp
   src/cache/SummaryReach.cpp
-  src/driver/instance_verdict.cc
-  src/driver/partition_plan.cc
-  src/driver/partition_strategy.cc)
+  src/driver/InstanceVerdict.cpp
+  src/driver/PartitionPlan.cpp
+  src/driver/PartitionStrategy.cpp)
 target_include_directories(crux_codegen PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(crux_codegen PUBLIC agni_partition crux_frontend crux_noop ${CMAKE_DL_LIBS} PRIVATE agni_cache_key)
 target_compile_features(crux_codegen PRIVATE cxx_std_23)
@@ -644,8 +644,8 @@ agni_host_core(agni_doc)
 
 # Compile the compiler once. A private, build-only entry point compiles the
 # formatter before it can be linked into the installed project and file tool.
-add_library(agni_compiler OBJECT src/driver/file_session.cc src/driver/file_invocation.cc src/driver/daemon_request.cc src/driver/request_scope.cc src/driver/file_export.cc src/driver/file_request.cc src/driver/file_plan.cc src/driver/build_identity.cc src/driver/information.cc src/driver/link_demands.cc src/driver/link_staging.cc src/driver/output_guard.cc src/driver/identity_record.cc src/driver/link_publication.cc src/driver/native_command.cc src/driver/link_inputs.cc src/driver/shared_dependencies.cc src/driver/link_runtime.cc src/driver/input_publication.cc src/driver/build_metadata.cc src/driver/artifact_publication.cc src/driver/artifact_validation.cc src/driver/cache_state.cc src/driver/emit_batch.cc src/driver/emit_unit.cc src/driver/ir_fault_plan.cc src/driver/partition_inputs.cc src/driver/checked_actions.cc src/driver/file_check.cc src/driver/module_load.cc src/driver/summary_plan.cc src/driver/coff_cache.cc src/driver/snapshot_plan.cc src/driver/warm_store.cc src/driver/warm_recheck.cc src/driver/pinning_report.cc src/driver/llvm_session.cc src/driver/object_build.cc src/driver/output_plan.cc src/driver/dependencies.cc src/driver/noop_probe.cc src/driver/file_attempt.cc src/cli/cli_help.cc src/verify_incremental.cpp)
-target_sources(agni_compiler PRIVATE src/driver/panic_gate.cc src/driver/layout_report.cc)
+add_library(agni_compiler OBJECT src/driver/FileSession.cpp src/driver/FileInvocation.cpp src/driver/DaemonRequest.cpp src/driver/RequestScope.cpp src/driver/FileExport.cpp src/driver/FileRequest.cpp src/driver/FilePlan.cpp src/driver/BuildIdentity.cpp src/driver/Information.cpp src/driver/LinkDemands.cpp src/driver/LinkStaging.cpp src/driver/OutputGuard.cpp src/driver/IdentityRecord.cpp src/driver/LinkPublication.cpp src/driver/NativeCommand.cpp src/driver/LinkInputs.cpp src/driver/SharedDependencies.cpp src/driver/LinkRuntime.cpp src/driver/InputPublication.cpp src/driver/BuildMetadata.cpp src/driver/ArtifactPublication.cpp src/driver/ArtifactValidation.cpp src/driver/CacheState.cpp src/driver/EmitBatch.cpp src/driver/EmitUnit.cpp src/driver/IrFaultPlan.cpp src/driver/PartitionInputs.cpp src/driver/CheckedActions.cpp src/driver/FileCheck.cpp src/driver/ModuleLoad.cpp src/driver/SummaryPlan.cpp src/driver/CoffCache.cpp src/driver/SnapshotPlan.cpp src/driver/WarmStore.cpp src/driver/WarmRecheck.cpp src/driver/PinningReport.cpp src/driver/LlvmSession.cpp src/driver/ObjectBuild.cpp src/driver/OutputPlan.cpp src/driver/Dependencies.cpp src/driver/NoopProbe.cpp src/driver/FileAttempt.cpp src/cli/CliHelp.cpp src/verify_incremental.cpp)
+target_sources(agni_compiler PRIVATE src/driver/PanicGate.cpp src/driver/LayoutReport.cpp)
 target_include_directories(agni_compiler SYSTEM PRIVATE third_party/llvm/include)
 target_link_libraries(agni_compiler PUBLIC agni_count agni_doc crux_frontend crux_codegen agni_lowering agni_llvm agni_fast_x64 agni_link crux_runtime PRIVATE agni_cache_key)
 target_compile_features(agni_compiler PRIVATE cxx_std_23)
@@ -657,7 +657,7 @@ add_library(agni_veyl_export STATIC src/integrations/veyl/ModelExport.cpp)
 target_link_libraries(agni_veyl_export PUBLIC crux_frontend)
 target_include_directories(agni_veyl_export SYSTEM PRIVATE third_party/tomlplusplus)
 agni_host_core(agni_veyl_export)
-add_executable(agni_bootstrap src/cli/bootstrap_main.cc)
+add_executable(agni_bootstrap src/cli/BootstrapMain.cpp)
 target_link_libraries(agni_bootstrap PRIVATE agni_compiler agni_veyl_export)
 target_compile_features(agni_bootstrap PRIVATE cxx_std_23)
 set_target_properties(agni_bootstrap PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)

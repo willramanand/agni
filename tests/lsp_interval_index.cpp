@@ -1,6 +1,6 @@
 // IntervalIndex (src/lsp/interval_index.*) against a brute-force scan: random nested, overlapping,
 // duplicate and empty intervals, every offset in range plus the edges.
-#include "lsp/interval_index.h"
+#include "lsp/IntervalIndex.hpp"
 
 #include <cstdio>
 #include <random>

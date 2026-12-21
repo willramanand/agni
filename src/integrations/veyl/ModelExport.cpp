@@ -16,7 +16,7 @@
 
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
-#include "driver/file_export.h"
+#include "driver/FileExport.hpp"
 #include "integrations/veyl/Manifest.hpp"
 #include "model/Declarations.hpp"
 #include "model/Module.hpp"

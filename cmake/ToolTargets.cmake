@@ -59,45 +59,45 @@ endif()
 # The editor uses the checked program, package resolver and published Veyl
 # navigation records. No code generation, deployment or SDK is needed.
 add_library(agni_lsp STATIC
-  src/lsp/diagnostics.cc
-  src/lsp/docs.cc
-  src/lsp/documents.cc
+  src/lsp/Diagnostics.cpp
+  src/lsp/Docs.cpp
+  src/lsp/Documents.cpp
   src/lsp/DocumentAnalysis.cpp
   src/lsp/DocumentCache.cpp
-  src/lsp/features_actions.cc
+  src/lsp/FeaturesActions.cpp
   src/lsp/ActionsAnalysis.cpp
   src/lsp/ActionsQuickFix.cpp
   src/lsp/ActionsRefactor.cpp
-  src/lsp/features_builtins.cc
-  src/lsp/features_completion.cc
+  src/lsp/FeaturesBuiltins.cpp
+  src/lsp/FeaturesCompletion.cpp
   src/lsp/CompletionProbes.cpp
   src/lsp/CompletionSlots.cpp
   src/lsp/CompletionCandidates.cpp
-  src/lsp/features_format.cc
-  src/lsp/features_hierarchy.cc
-  src/lsp/features_hints.cc
-  src/lsp/features_navigation.cc
+  src/lsp/FeaturesFormat.cpp
+  src/lsp/FeaturesHierarchy.cpp
+  src/lsp/FeaturesHints.cpp
+  src/lsp/FeaturesNavigation.cpp
   src/lsp/NavigationConformance.cpp
   src/lsp/NavigationGenerics.cpp
   src/lsp/NavigationOwnership.cpp
   src/lsp/NavigationSites.cpp
-  src/lsp/features_rename.cc
-  src/lsp/features_signature.cc
-  src/lsp/features_structure.cc
-  src/lsp/features_symbols.cc
-  src/lsp/features_systems.cc
-  src/lsp/features_tokens.cc
-  src/lsp/features_workspace.cc
-  src/lsp/internal/formatter.cc
-  src/lsp/internal/project_context.cc
-  src/lsp/interval_index.cc
-  src/lsp/positions.cc
-  src/lsp/protocol.cc
-  src/lsp/server.cc
-  src/lsp/text_scan.cc
-  src/lsp/transport.cc
-  src/lsp/worker.cc
-  src/lsp/workspace.cc
+  src/lsp/FeaturesRename.cpp
+  src/lsp/FeaturesSignature.cpp
+  src/lsp/FeaturesStructure.cpp
+  src/lsp/FeaturesSymbols.cpp
+  src/lsp/FeaturesSystems.cpp
+  src/lsp/FeaturesTokens.cpp
+  src/lsp/FeaturesWorkspace.cpp
+  src/lsp/internal/Formatter.cpp
+  src/lsp/internal/ProjectContext.cpp
+  src/lsp/IntervalIndex.cpp
+  src/lsp/Positions.cpp
+  src/lsp/Protocol.cpp
+  src/lsp/Server.cpp
+  src/lsp/TextScan.cpp
+  src/lsp/Transport.cpp
+  src/lsp/Worker.cpp
+  src/lsp/Workspace.cpp
 )
 target_link_libraries(agni_lsp PUBLIC agni_doc agni_package PRIVATE agni_veyl_navigation)
 target_compile_features(agni_lsp PRIVATE cxx_std_23)
@@ -138,30 +138,30 @@ target_link_libraries(agni_veyl_project PUBLIC agni_veyl_symbols agni_veyl_cache
 target_include_directories(agni_veyl_project SYSTEM PRIVATE third_party/tomlplusplus)
 agni_host_core(agni_veyl_project)
 # Route and request parsing stay independent of compiler and integration libraries.
-add_library(agni_cli_route STATIC src/cli/command_route.cc src/cli/project_request.cc)
+add_library(agni_cli_route STATIC src/cli/CommandRoute.cpp src/cli/ProjectRequest.cpp)
 target_include_directories(agni_cli_route PUBLIC src)
 target_compile_features(agni_cli_route PRIVATE cxx_std_23)
 set_target_properties(agni_cli_route PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_cli_route PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
-add_executable(agni src/cli/main.cc src/cli/daemon_command.cc src/cli/symbolize_command.cc
-  src/cli/relay.cc src/cli/project_options.cc src/cli/project_report.cc
-  src/cli/compiler_inputs.cc src/cli/clean_command.cc src/cli/fix_command.cc
-  src/cli/program_run.cc
-  src/cli/product_publication.cc
-  src/cli/compiler_transport.cc
-  src/cli/project_build.cc
-  src/cli/package_command.cc
-  src/cli/unit_test_runner.cc
-  src/cli/bench_runner.cc
-  src/cli/test_inputs.cc
-  src/cli/test_bundle.cc
-  src/cli/test_command.cc
-  src/cli/manifest_bindings.cc
-  src/cli/c_interop.cc
-  src/cli/doc_command.cc
-  src/cli/project_plan.cc
-  src/cli/project_command.cc
-  src/cli/terminal_menu.cc src/cli/symbolize_support.cc src/ffi/bind_c/BindC.cpp src/ffi/bind_c/Libclang.cpp src/ffi/bind_c/Manifest.cpp src/ffi/bind_c/Overlay.cpp src/ffi/bind_c/Options.cpp src/ffi/bind_c/Watchdog.cpp src/ffi/bind_c/Cache.cpp src/ffi/bind_c/Generator.cpp src/ffi/bind_c/GeneratorMacros.cpp src/ffi/bind_c/GeneratorTypes.cpp src/ffi/bind_c/GeneratorDecls.cpp src/ffi/bind_c/GeneratorCom.cpp)
+add_executable(agni src/cli/Main.cpp src/cli/DaemonCommand.cpp src/cli/SymbolizeCommand.cpp
+  src/cli/Relay.cpp src/cli/ProjectOptions.cpp src/cli/ProjectReport.cpp
+  src/cli/CompilerInputs.cpp src/cli/CleanCommand.cpp src/cli/FixCommand.cpp
+  src/cli/ProgramRun.cpp
+  src/cli/ProductPublication.cpp
+  src/cli/CompilerTransport.cpp
+  src/cli/ProjectBuild.cpp
+  src/cli/PackageCommand.cpp
+  src/cli/UnitTestRunner.cpp
+  src/cli/BenchRunner.cpp
+  src/cli/TestInputs.cpp
+  src/cli/TestBundle.cpp
+  src/cli/TestCommand.cpp
+  src/cli/ManifestBindings.cpp
+  src/cli/CInterop.cpp
+  src/cli/DocCommand.cpp
+  src/cli/ProjectPlan.cpp
+  src/cli/ProjectCommand.cpp
+  src/cli/TerminalMenu.cpp src/cli/SymbolizeSupport.cpp src/ffi/bind_c/BindC.cpp src/ffi/bind_c/Libclang.cpp src/ffi/bind_c/Manifest.cpp src/ffi/bind_c/Overlay.cpp src/ffi/bind_c/Options.cpp src/ffi/bind_c/Watchdog.cpp src/ffi/bind_c/Cache.cpp src/ffi/bind_c/Generator.cpp src/ffi/bind_c/GeneratorMacros.cpp src/ffi/bind_c/GeneratorTypes.cpp src/ffi/bind_c/GeneratorDecls.cpp src/ffi/bind_c/GeneratorCom.cpp)
 target_link_libraries(agni PRIVATE agni_count agni_cache_key crux_tool agni_compiler agni_veyl_export agni_veyl_project agni_cli_route)
 target_include_directories(agni SYSTEM PRIVATE third_party/tomlplusplus)
 target_compile_features(agni PRIVATE cxx_std_23)

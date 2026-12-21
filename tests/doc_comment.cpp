@@ -5,7 +5,7 @@
 #include "diagnostics/Diagnostic.hpp"
 #include "doc/Editor.hpp"
 #include "doc/Model.hpp"
-#include "lsp/docs.h"
+#include "lsp/Docs.hpp"
 #include "model/Module.hpp"
 #include "platform/Environment.hpp"
 #include "source/SourceFile.hpp"

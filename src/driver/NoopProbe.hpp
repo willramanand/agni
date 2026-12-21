@@ -1,0 +1,28 @@
+#pragma once
+
+#include <optional>
+
+#include "base/Digest.hpp"
+#include "noop.hpp"
+#include "platform/Files.hpp"
+
+namespace Agni {
+struct FileRequest;
+struct FileSession;
+enum class IrFault;
+
+// Consume a forwarded project miss exactly once. A local miss can still
+// supply the entry bytes and cache material needed by subsequent stages.
+struct NoopProbe {
+  NoopProbe(const FileRequest& options, const NoopRequest& request,
+            Timings& timings, IrFault fault);
+  std::optional<Digest> secret_value;
+  std::optional<BoundedRead> entry_read;
+  std::optional<NoopHit> hit;
+};
+
+// A strict build must complete policy checks before it can reuse products.
+int ReuseOutput(FileSession& session, const NoopRequest& request,
+                const NoopHit& hit);
+
+}  // namespace Agni

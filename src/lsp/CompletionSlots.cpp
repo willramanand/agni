@@ -1,9 +1,9 @@
 #include "lsp/CompletionInternal.hpp"
 
 #include "analysis/Resolution.hpp"
-#include "lsp/docs.h"
-#include "lsp/documents.h"
-#include "lsp/text_scan.h"
+#include "lsp/Docs.hpp"
+#include "lsp/Documents.hpp"
+#include "lsp/TextScan.hpp"
 #include "model/Declarations.hpp"
 #include "model/Program.hpp"
 #include "model/Unit.hpp"

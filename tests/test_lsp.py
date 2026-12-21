@@ -25,7 +25,7 @@ TOOL=WORK=None
 TIMEOUT=30*SCALE # hang guard; shared-host load scales it (host_timing.py)
 
 def bound(name):
-    """A `constexpr size_t name = N;` from src/lsp/bounds.h, so tests track the real cap."""
+    """A `constexpr size_t name = N;` from src/lsp/Bounds.hpp, so tests track the real cap."""
     text=(Path(__file__).resolve().parent.parent/'src'/'lsp'/'bounds.h').read_text(encoding='utf-8')
     found=re.search(r'constexpr\s+size_t\s+'+name+r"\s*=\s*([0-9']+)\s*;",text)
     assert found,f'{name} not in bounds.h'
@@ -2997,7 +2997,7 @@ class LspTests(unittest.TestCase):
         self.assertEqual(client.stop(),0)
 
     def test_hover_skips_four_slash_comments(self):
-        # c-debt-batch7 (crux-doc 4 row): `////` is a plain comment, never docs (src/lsp/docs.cc);
+        # c-debt-batch7 (crux-doc 4 row): `////` is a plain comment, never docs (src/lsp/Docs.cpp);
         # a `///` block above still shows.
         text=('module main;\n\n'
               '//// Plain note, not docs.\n'
@@ -6196,7 +6196,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                     self.assertEqual(client.stop(),0)
 
     def test_code_action_no_message_predicates(self):
-        code=(Path(__file__).resolve().parents[1]/'src/lsp/features_actions.cc').read_text(encoding='utf-8')
+        code=(Path(__file__).resolve().parents[1]/'src/lsp/FeaturesActions.cpp').read_text(encoding='utf-8')
         self.assertNotRegex(code,r'(?:\.|->)\s*message\b|parse_expected_found|split_result_type')
 
     def test_reviewed_mismatch_actions_use_current_snapshot(self):

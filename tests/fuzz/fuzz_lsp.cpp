@@ -12,9 +12,9 @@
 // A crash, an abort or an exception the dispatch loop / worker turns into an internal error fails
 // the input. With CRUX_LIBFUZZER the libFuzzer runtime supplies main(); otherwise a replay main
 // runs the harness over corpus files (ctest fuzz-replay-lsp).
-#include "lsp/positions.h"
-#include "lsp/server.h"
-#include "lsp/transport.h"
+#include "lsp/Positions.hpp"
+#include "lsp/Server.hpp"
+#include "lsp/Transport.hpp"
 #include "platform/Files.hpp"
 #include "source/SourceLimits.hpp"
 

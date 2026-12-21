@@ -13,8 +13,8 @@
 
 #include "analysis/Resolution.hpp"
 #include "analysis/ResolutionIndex.hpp"
-#include "lsp/documents.h"
-#include "lsp/server.h"
+#include "lsp/Documents.hpp"
+#include "lsp/Server.hpp"
 #include "model/Declarations.hpp"
 #include "model/Display.hpp"
 #include "sema/NameLookup.hpp"

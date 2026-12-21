@@ -9,12 +9,12 @@
 #include <string>
 #include <utility>
 
-#include "lsp/bounds.h"
-#include "lsp/documents.h"
-#include "lsp/positions.h"
-#include "lsp/project_navigation.h"
-#include "lsp/server.h"
-#include "lsp/worker.h"
+#include "lsp/Bounds.hpp"
+#include "lsp/Documents.hpp"
+#include "lsp/Positions.hpp"
+#include "lsp/ProjectNavigation.hpp"
+#include "lsp/Server.hpp"
+#include "lsp/Worker.hpp"
 #include "protocol/Json.hpp"
 #include "source/PackageSpelling.hpp"
 

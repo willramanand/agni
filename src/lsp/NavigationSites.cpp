@@ -9,9 +9,9 @@
 #include <vector>
 
 #include "analysis/Resolution.hpp"
-#include "lsp/documents.h"
-#include "lsp/server.h"
-#include "lsp/systems.h"
+#include "lsp/Documents.hpp"
+#include "lsp/Server.hpp"
+#include "lsp/Systems.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"
 #include "source/Span.hpp"

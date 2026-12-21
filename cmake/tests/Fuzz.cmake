@@ -64,7 +64,7 @@ elseif(BUILD_TESTING)
   set_tests_properties(fuzz-replay-utf8 PROPERTIES LABELS fast)
 endif()
 # Panic-trace log parser (H1.6b): logs, images and symbolizer output fed to `agni symbolize`.
-add_executable(crux-fuzz-symbolize tests/fuzz/fuzz_symbolize.cpp src/cli/symbolize_support.cc)
+add_executable(crux-fuzz-symbolize tests/fuzz/fuzz_symbolize.cpp src/cli/SymbolizeSupport.cpp)
 target_link_libraries(crux-fuzz-symbolize PRIVATE crux_tool)
 target_compile_options(crux-fuzz-symbolize PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 if(AGNI_FUZZ)

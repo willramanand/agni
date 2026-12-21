@@ -593,7 +593,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         gate.check_partition_policy(fixture(), owners)
         for target, field, value in (
             (archive, "dependencies", "crux_frontend"),
-            (archive, "sources", "src/driver/partition_plan.cc"),
+            (archive, "sources", "src/driver/PartitionPlan.cpp"),
             (probe, "dependencies", "crux_frontend"),
             (probe, "sources", "src/cache/Summary.cpp"),
             (probe, "libraries", "-l:libcrux_frontend.a"),
@@ -640,7 +640,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             (archive, "dependencies", "agni_link"),
             (archive, "sources", policy),
             (probe, "dependencies", "crux_codegen"),
-            (probe, "sources", "src/driver/instance_verdict.cc"),
+            (probe, "sources", "src/driver/InstanceVerdict.cpp"),
             (probe, "libraries", "-l:libcrux_codegen.a"),
             ("agni-panic-graph-tests", "libraries", "LLVM-23.so"),
         ):

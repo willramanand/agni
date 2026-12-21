@@ -82,7 +82,7 @@
 #include "model/BodySummaries.hpp"
 #include "platform/CacheLocation.hpp"
 #include "cache/KeyFile.hpp"
-#include "driver/module_session.h"
+#include "driver/ModuleSession.hpp"
 
 #include <algorithm>
 #include <atomic>
