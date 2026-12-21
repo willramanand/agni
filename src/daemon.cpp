@@ -281,7 +281,7 @@ bool daemon_should_bypass(int argc, const char* const* argv) {
                 continue;
             }
             const std::string_view key = entry.substr(0, eq);
-            if (ascii_istarts_with(key, "AGNI_INTERNAL_") && !is_safe_internal_var(key)) {
+            if (AsciiIstartsWith(key, "AGNI_INTERNAL_") && !is_safe_internal_var(key)) {
                 if (eq + 1 < entry.size()) {
                     has_unsafe_internal = true;
                     break;
