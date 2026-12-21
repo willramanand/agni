@@ -17,7 +17,7 @@
    "counter_schema": "0.2",
    "project": {
     "format_version": 4,
-    "crux_digest": "baef5f2ebcd38ef40a7d526228e8e14013a6a7c7b172bbe0f6d7c2b2f4d5b6dc"
+    "agni_digest": "baef5f2ebcd38ef40a7d526228e8e14013a6a7c7b172bbe0f6d7c2b2f4d5b6dc"
    },
    "counters": {
     "cold": {
@@ -33,7 +33,7 @@
      "object_bytes_reused": 0,
      "object_digest_hits": 0,
      "object_bytes_streamed": 0,
-     "link_input_bytes": 3462812,
+     "link_input_bytes": 3461708,
      "units_summarized": 0,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -133,7 +133,7 @@
      "object_bytes_reused": 2537528,
      "object_digest_hits": 0,
      "object_bytes_streamed": 2537528,
-     "link_input_bytes": 3462980,
+     "link_input_bytes": 3461876,
      "units_summarized": 20,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -183,7 +183,7 @@
      "object_bytes_reused": 2404712,
      "object_digest_hits": 0,
      "object_bytes_streamed": 2404712,
-     "link_input_bytes": 3463404,
+     "link_input_bytes": 3462300,
      "units_summarized": 18,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -221,15 +221,15 @@
      "std_partition_keys_recomputed": 0
     }
    },
-   "recorded_utc": "2026-12-16T22:01:31+00:00",
-   "reason": "Unmodified 47315adec4a7ac30334e1bf42b2418cfd21212d7 with upstream LLVM 23.1.6 Linux x64, as pinned in scripts/ci-linux.sh. Distribution builds may have different runtime archive sizes.",
-   "crux_version": "agni 0.5.0-prototype"
+   "recorded_utc": "2026-12-21T05:16:44+00:00",
+   "reason": "Phase 4B Agni runtime symbol rename shifts embedded runtime link_input_bytes by -1104 bytes on Linux x86_64; all other counters unchanged",
+   "agni_version": "agni 0.9.0"
   },
   "windows-amd64": {
    "counter_schema": "0.2",
    "project": {
     "format_version": 4,
-    "crux_digest": "baef5f2ebcd38ef40a7d526228e8e14013a6a7c7b172bbe0f6d7c2b2f4d5b6dc"
+    "agni_digest": "baef5f2ebcd38ef40a7d526228e8e14013a6a7c7b172bbe0f6d7c2b2f4d5b6dc"
    },
    "counters": {
     "cold": {
@@ -245,7 +245,7 @@
      "object_bytes_reused": 0,
      "object_digest_hits": 0,
      "object_bytes_streamed": 0,
-     "link_input_bytes": 3046960,
+     "link_input_bytes": 3046957,
      "units_summarized": 0,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -345,7 +345,7 @@
      "object_bytes_reused": 2117127,
      "object_digest_hits": 0,
      "object_bytes_streamed": 2117127,
-     "link_input_bytes": 3047096,
+     "link_input_bytes": 3047093,
      "units_summarized": 20,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -395,7 +395,7 @@
      "object_bytes_reused": 2006749,
      "object_digest_hits": 0,
      "object_bytes_streamed": 2006749,
-     "link_input_bytes": 3047456,
+     "link_input_bytes": 3047453,
      "units_summarized": 18,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -433,9 +433,9 @@
      "std_partition_keys_recomputed": 0
     }
    },
-   "recorded_utc": "2026-12-18T17:59:46+00:00",
-   "reason": "Generated 10k fixture now uses .agni instead of .cx. COFF read-only source names grow by two bytes each. Alignment adds 44 bytes across linked objects and 44 or 36 across reused objects. All other counters are unchanged.",
-   "crux_version": "agni 0.5.0-prototype"
+   "recorded_utc": "2026-12-21T05:16:16+00:00",
+   "reason": "Phase 4B Agni runtime symbol rename shifts embedded runtime link_input_bytes by -3 bytes; all other counters unchanged",
+   "agni_version": "agni 0.9.0"
   }
  },
  "history": [
@@ -833,6 +833,16 @@
    "platform": "windows-amd64",
    "recorded_utc": "2026-12-18T17:59:46+00:00",
    "reason": "Generated 10k fixture now uses .agni instead of .cx. COFF read-only source names grow by two bytes each. Alignment adds 44 bytes across linked objects and 44 or 36 across reused objects. All other counters are unchanged."
+  },
+  {
+   "platform": "windows-amd64",
+   "recorded_utc": "2026-12-21T05:16:16+00:00",
+   "reason": "Phase 4B Agni runtime symbol rename shifts embedded runtime link_input_bytes by -3 bytes; all other counters unchanged"
+  },
+  {
+   "platform": "linux-x86_64",
+   "recorded_utc": "2026-12-21T05:16:44+00:00",
+   "reason": "Phase 4B Agni runtime symbol rename shifts embedded runtime link_input_bytes by -1104 bytes on Linux x86_64; all other counters unchanged"
   }
  ]
 }

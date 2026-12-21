@@ -74,8 +74,8 @@ auto CheckSnapshotKeys() -> bool
 {
     const auto k_Standard = Agni::StdSnapshotContextDigest("fixture", "stdlib");
     const auto k_Package = Agni::PackageSnapshotContextDigest("fixture", "pkg", "root");
-    if (Agni::ToHex(k_Standard) != "596ba4c2bfe3ffee81472c3007e5b580d034823117f106baf47934786e9cfcd6" ||
-        Agni::ToHex(k_Package) != "e193a01b712b7fa35718504e70ced5daca087fe367b87969375ef289ae6ea3a2")
+    if (Agni::ToHex(k_Standard) != "5db69b4b960ed6b04124df0feea2d8ef8a83e5fefdf0368d04b4e408c00c006b" ||
+        Agni::ToHex(k_Package) != "7ba5bc398d91cf8a4064edd6155e45373c6cd16b7db259b853215841be6e02eb")
     {
         std::fprintf(stderr, "snapshot context bytes\n");
         return false;
@@ -102,7 +102,7 @@ auto CheckFormats() -> bool
     const auto k_Executable = Agni::HashBytes("output");
     const Agni::Manifest k_Manifest{{{k_Input, k_Executable, 19}}, k_Executable};
     if (!CheckOptionalRecord("manifest", Agni::FormatManifest(k_Key, k_Manifest),
-                             "ae836584443ea071e3aa2f53e8890a7404ce21f08445b25b95f059a3df84ddf5",
+                             "6f705e5dfb1d2ac5b7405665f8cc32d9e72b2b37fa40b1ace15f525186904e53",
                              [&](std::string_view data)
                              {
                                  return Agni::ParseManifest(k_Key, data);
@@ -111,7 +111,7 @@ auto CheckFormats() -> bool
         return false;
     }
     if (!CheckRecord("copies", Agni::FormatCopies(k_Key, {{k_Input, {"a", "z"}}}),
-                     "4be51185e7313b20fca01ce960d9d05c428544c9400c3b728257e94acd98369d",
+                     "572fec271e4463b58079a54315387c6220b136d7552f9fabd0a7aeadf9332213",
                      [&](std::string_view data)
                      {
                          return Agni::ParseCopies(k_Key, data, data.size());
@@ -127,7 +127,7 @@ auto CheckFormats() -> bool
     inputs.m_Executable = k_Executable;
     inputs.m_Files.push_back({"src/main.agni", 19, k_Input});
     if (!CheckOptionalRecord("inputs", Agni::FormatInputManifest(k_Key, inputs, 4096),
-                             "02e60d61afe5e7fe4dbbed48979425aa7c1375bd7e1112a0467038a4c6c2f1bf",
+                             "a6d84eb5437983edbd5acc42a74295a5917d7cb541ff6bb5717996a28f276fb9",
                              [&](std::string_view data)
                              {
                                  return Agni::ParseInputManifest(k_Key, data, data.size());
@@ -137,7 +137,7 @@ auto CheckFormats() -> bool
     }
     const Agni::StatIndexEntry k_Entry{"app", {}, k_Input, k_Executable};
     if (!CheckOptionalRecord("stats", Agni::FormatStatIndex(k_Key, {k_Entry}),
-                             "7db1a240781e02f5575c47c811f495e147a1266d2bc88dba23c00bf93cd6f644",
+                             "0e631ddb019e93d8189fa27470f3a6c4a9f650a9cc64f2d5d676007b04605bfa",
                              [&](std::string_view data)
                              {
                                  return Agni::ParseStatIndex(k_Key, data);
@@ -151,7 +151,7 @@ auto CheckFormats() -> bool
     memo.m_UnitInputs.push_back(k_Input);
     memo.m_UnitPlacements.push_back(k_Executable);
     if (!CheckOptionalRecord("partition", Agni::FormatPartitionMemo(k_Key, memo),
-                             "1a2321d330c170b4ebea9b69a5299e2f32efc682508e07f6378d5e494c958fe1",
+                             "d8f1728d06f9c7e6e46c7f96be0f9de079e3b3072fa0bddb4d28c91c0dc62e3a",
                              [&](std::string_view data)
                              {
                                  return Agni::ParsePartitionMemo(k_Key, data);
@@ -162,7 +162,7 @@ auto CheckFormats() -> bool
     Agni::InstanceVerdictCache verdict;
     verdict.m_SlotKey = k_Input;
     if (!CheckOptionalRecord("verdict", Agni::FormatInstanceVerdictCache(k_Key, verdict),
-                             "e0aa311983723d3ae73c1b7ee93f0f9f13e2aab52149092e1174ec62474c5c12",
+                             "0d0c24561e675936fde7922be654b8c4de2abfd63b68907812a5dc397a8fff74",
                              [&](std::string_view data)
                              {
                                  return Agni::ParseInstanceVerdictCache(k_Key, data);
@@ -173,7 +173,7 @@ auto CheckFormats() -> bool
     Agni::SurfaceDepManifest surfaces;
     surfaces.m_SlotKey = k_Input;
     if (!CheckOptionalRecord("surface", Agni::FormatSurfaceDeps(k_Key, surfaces),
-                             "92aeb2e40e4dd92ecd7b7091b63293f38b64fda14f01c57622100485c8a5366b",
+                             "9469f123f783a64051f42cc114406ba657bb082a92701eae8b542a6362a7e63c",
                              [&](std::string_view data)
                              {
                                  return Agni::ParseSurfaceDeps(k_Key, data, data.size());
@@ -184,7 +184,7 @@ auto CheckFormats() -> bool
     Agni::SummaryFile summaries;
     summaries.m_Units.emplace_back();
     if (!CheckRecord("summaries", Agni::FormatSummaries(k_Key, summaries),
-                     "65cb970c6d07c6a956ce6c82767a51402019408be30dbb6e53387372fa3995da",
+                     "6e61fd5291038416ed931a37790b5320a0dcca59225dd5c00b8dd18f7d2cb2f8",
                      [&](std::string_view data)
                      {
                          return Agni::ParseSummaries(k_Key, data, data.size());
@@ -193,9 +193,9 @@ auto CheckFormats() -> bool
         return false;
     }
 
-    // Captured before moving the shared stdlib cache at 8a0f610d1.
+    // Captured after the Phase 4B Agni cache-domain rename.
     if (!CheckRecord("stdlib object metadata", Agni::FormatStdObjectMeta(k_Key, {19, k_Executable}),
-                     "643c917a15330d3710adc7fb85cca69e52cfac906013cebb284b993db983d25c",
+                     "a8c767591d9b823b7aae90cce7aaa2b308f7edb32f60e55ca7b1a2cb929822bf",
                      [&](std::string_view data)
                      {
                          return Agni::ParseStdObjectMeta(k_Key, data);
@@ -204,7 +204,7 @@ auto CheckFormats() -> bool
         return false;
     }
     return CheckRecord("stdlib callees", Agni::FormatStdCallees(k_Key, {"a", "z"}),
-                       "00f0e673f2529560dfc3666fc6dae2fe3a84c901b1918ed62c4e314b1b182820",
+                       "9910ac10936b8b562bc0e114146e1f0a0b518685540488d2f105aaed4fe491ca",
                        [&](std::string_view data)
                        {
                            return Agni::ParseStdCallees(k_Key, data, data.size());
