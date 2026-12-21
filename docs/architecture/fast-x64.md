@@ -5,7 +5,7 @@
 The `agni_fast_x64` library emits COFF for Windows x64 and ELF64 for Linux x64.
 Its [driver API](../../src/backend/x64/EmitX64.hpp) accepts one code generation
 unit (CGU) at a time. The driver chooses the backend, manages cache entries
-and invokes LLVM when required. The fast emitter links to `crux_frontend`
+and invokes LLVM when required. The fast emitter links to `agni_frontend`
 for typed lowering. It has no LLVM or linker dependency.
 
 ## Driver contract

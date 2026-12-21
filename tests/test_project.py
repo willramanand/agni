@@ -13,7 +13,7 @@ import tomllib
 import unittest
 
 import compiler_pair
-from ctest_shard import load_tests  # noqa: F401  (CRUX_TEST_SHARD=i/n, history.md#gate-speed-t1 ### 8)
+from ctest_shard import load_tests  # noqa: F401  (AGNI_TEST_SHARD=i/n, history.md#gate-speed-t1 ### 8)
 from host_timing import SCALE
 from work_dir import work_dir
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'scripts')) # vendor_c (llvm-nm, dumpbin)
@@ -26,10 +26,10 @@ os.environ['AGNI_HOME'] = str(WORK / 'project-home')
 os.environ.setdefault('AGNI_STD_CACHE', 'off')
 os.environ.setdefault('AGNI_DAEMON', 'off')
 # D152: the TSan build runs every compile several times slower; wall-clock timeouts scale with it.
-SLOW=float(os.environ.get('CRUX_SANITIZER_CPU_FACTOR','1'))
+SLOW=float(os.environ.get('AGNI_SANITIZER_CPU_FACTOR','1'))
 if SLOW<1:
-    raise SystemExit(f'CRUX_SANITIZER_CPU_FACTOR={SLOW}: must be >= 1')
-SLOW*=SCALE # shared-host load (host_timing.py; gates.ps1 sets CRUX_TEST_TIMEOUT_SCALE)
+    raise SystemExit(f'AGNI_SANITIZER_CPU_FACTOR={SLOW}: must be >= 1')
+SLOW*=SCALE # shared-host load (host_timing.py; gates.ps1 sets AGNI_TEST_TIMEOUT_SCALE)
 
 class ProjectTests(unittest.TestCase):
     def setUp(self):
@@ -4840,9 +4840,9 @@ fn main(): i32 {
         compiler (flag wins, `none` = off); each set is its own no-op record; a project run reports
         the D84 heap-overflow naming the Agni file:line; capabilities list the sets; bad values
         are PKG0001 (value never echoed)."""
-        # The sets this build configured (CMake: CRUX_TEST_SANITIZERS, space-separated; empty =
+        # The sets this build configured (CMake: AGNI_TEST_SANITIZERS, space-separated; empty =
         # no runtime captured): capabilities must list exactly those, and [] for a non-native target.
-        configured=os.environ.get('CRUX_TEST_SANITIZERS','').split()
+        configured=os.environ.get('AGNI_TEST_SANITIZERS','').split()
         caps=self.invoke('capabilities')
         self.assertEqual(caps['sanitizers'],configured,caps.get('sanitizers'))
         self.assertEqual(caps['debug_info'],['none','lines','full']) # H1.7
@@ -4897,7 +4897,7 @@ fn main(): i32 {
         self.assertIn('alloc.agni:8',json.loads(run.stdout)['tests'][0]['stderr'])
         # Unbuilt sets reach compiler (E0816); bad values stop in agni (PKG0001, value not echoed).
         # (`thread` builds on Linux hosts with the TSan runtime, R8.2.)
-        if 'thread' not in os.environ.get('CRUX_TEST_SANITIZERS','').split():
+        if 'thread' not in os.environ.get('AGNI_TEST_SANITIZERS','').split():
             failed=build('--sanitize=thread',expected=1)
             self.assertIn('E0816',failed['compiler_report_json'])
         for flag in ('--sanitize=memory','--sanitize=','--sanitize=Address'):
@@ -4924,7 +4924,7 @@ fn main(): i32 {
         test refuse a flag or profile fuzzer set, PKG0001); `agni fuzz` takes only fuzzer sets and
         one well-formed target; with a fuzzer set configured it builds, keeps the corpus in
         target/fuzz/main.parse/corpus and finds the planted P0001 within 60 s."""
-        configured=os.environ.get('CRUX_TEST_SANITIZERS','').split()
+        configured=os.environ.get('AGNI_TEST_SANITIZERS','').split()
         self.assertIn('fuzz',self.invoke('capabilities')['commands'])
         app=self.new('fuzz-app')
         (app/'src/main.agni').write_text('module main;\n\nfn parse(data: Slice<u8>) {\n'
@@ -5015,7 +5015,7 @@ fn main(): i32 {
         # Relative names keep the Windows command line short; a panic exits non-zero.
         replay=subprocess.run([str(exe),*cases],cwd=suite,capture_output=True,text=True,timeout=60*SLOW)
         self.assertEqual(replay.returncode,0,replay.stderr[-2000:])
-        configured=os.environ.get('CRUX_TEST_SANITIZERS','').split()
+        configured=os.environ.get('AGNI_TEST_SANITIZERS','').split()
         if not any('fuzzer' in s for s in configured):
             return
         corpus=app/'corpus'
@@ -5046,7 +5046,7 @@ fn main(): i32 {
         self.assertGreaterEqual(len(cases),6)
         replay=subprocess.run([str(exe),*cases],cwd=seeds,capture_output=True,text=True,timeout=60*SLOW)
         self.assertEqual(replay.returncode,0,replay.stderr[-2000:])
-        configured=os.environ.get('CRUX_TEST_SANITIZERS','').split()
+        configured=os.environ.get('AGNI_TEST_SANITIZERS','').split()
         if not any('fuzzer' in s for s in configured):
             return
         corpus=app/'corpus'

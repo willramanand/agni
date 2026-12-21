@@ -84,7 +84,7 @@ void ProjectReport::Emit(int code, const std::string& diagnostic, const std::str
     }
     std::cout << "{\"schema_version\":\"1.0\",\"component\":" << Agni::Support::JsonString(Agni::k_ToolName)
               << ",\"tool_version\":"
-                 "\"" CRUX_COMPILER_VERSION "\",\"command\":"
+                 "\"" AGNI_COMPILER_VERSION "\",\"command\":"
               << Agni::Support::JsonString(m_Command)
               << ",\"status\":" << Agni::Support::JsonString(code == 0 ? "success" : "error")
               << ",\"exit_code\":" << code << ",\"offline\":" << (m_Offline ? "true" : "false")

@@ -35,8 +35,8 @@ Timed gate (`--timed`; phase ends and by hand, not pre-push):
 
 expected.json (schema "agni-perf-gate/2", counter_schema "0.2"):
   {schema, counter_schema, project: {generator, size, seed}, scenarios: [...],
-   platforms: {<os>-<machine>: {counter_schema, project: {format_version, crux_digest}, counters: {<scenario>:
-     {<counter>: int}}, recorded_utc, reason, crux_version}},
+   platforms: {<os>-<machine>: {counter_schema, project: {format_version, agni_digest}, counters: {<scenario>:
+     {<counter>: int}}, recorded_utc, reason, agni_version}},
    history: [{platform, recorded_utc, reason}]}
 
 Exit: 0 pass, 1 gate failure, 2 usage / setup error.
@@ -101,7 +101,7 @@ def agni_digest(files):
 
 
 def project_identity(files):
-    return {"format_version": gen_project.FORMAT_VERSION, "crux_digest": agni_digest(files)}
+    return {"format_version": gen_project.FORMAT_VERSION, "agni_digest": agni_digest(files)}
 
 
 def _is_int(value):
@@ -220,7 +220,7 @@ def validate_expected(data, path):
                             f"expected {COUNTER_SCHEMA_VERSION}")
         ident = entry.get("project")
         if (not isinstance(ident, dict) or not _is_int(ident.get("format_version"))
-                or not isinstance(ident.get("crux_digest"), str) or not ident["crux_digest"]):
+                or not isinstance(ident.get("agni_digest"), str) or not ident["agni_digest"]):
             raise GateError(f"{path}: malformed project identity for {plat}")
         counters = entry.get("counters")
         if not isinstance(counters, dict) or sorted(counters) != sorted(SCENARIOS):
@@ -230,8 +230,8 @@ def validate_expected(data, path):
         for field in ("recorded_utc", "reason"):
             if not isinstance(entry.get(field), str) or not entry[field].strip():
                 raise GateError(f"{path}: platform {plat} missing {field}")
-        if not isinstance(entry.get("crux_version"), str):
-            raise GateError(f"{path}: platform {plat} missing crux_version")
+        if not isinstance(entry.get("agni_version"), str):
+            raise GateError(f"{path}: platform {plat} missing agni_version")
     for idx, item in enumerate(history):
         if not isinstance(item, dict) or any(
                 not isinstance(item.get(f), str) or not item[f].strip()
@@ -284,7 +284,7 @@ def record(args, expected, key, actual, identity):
                         "project": dict(EXPECTED_PROJECT), "scenarios": list(SCENARIOS),
                         "platforms": {}, "history": []}
     data["platforms"][key] = {"counter_schema": COUNTER_SCHEMA_VERSION, "project": identity, "counters": actual,
-                              "recorded_utc": stamp, "reason": args.reason, "crux_version": version}
+                              "recorded_utc": stamp, "reason": args.reason, "agni_version": version}
     data["platforms"] = dict(sorted(data["platforms"].items()))
     data["history"].append({"platform": key, "recorded_utc": stamp, "reason": args.reason})
     path = Path(args.expected)

@@ -239,7 +239,7 @@ auto TryDecodeText(Source& source, const Token& token, std::string& out) -> bool
                 ++i;
             }
             std::array<unsigned char, 4> encoded{};
-            const auto k_Width = crux_utf8_encode(point, encoded.data());
+            const auto k_Width = agni_utf8_encode(point, encoded.data());
             if (!digits || i + 1 >= token.m_Text.size() || k_Width == 0)
             {
                 FailLiteral(source, "E0007", "Unicode escape must contain a valid scalar", k_Where(i));
@@ -494,7 +494,7 @@ auto TryScanCharLiteral(Source& source, size_t& at, uint32_t& out) -> bool
         {
             chunk[k] = static_cast<unsigned char>(text[at + k]);
         }
-        const auto k_Decoded = crux_utf8_decode(chunk.data(), k_Count);
+        const auto k_Decoded = agni_utf8_decode(chunk.data(), k_Count);
         if (k_Decoded.width == 0)
         {
             k_Fail(std::string(what) + " is not valid UTF-8");

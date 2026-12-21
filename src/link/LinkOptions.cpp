@@ -81,10 +81,10 @@ auto LinkIncrementalDisabledByEnv() -> bool
 } // namespace LinkInternal
 auto SanitizerLinkArguments(std::string_view set) -> std::expected<std::vector<std::string>, std::string>
 {
-    static const char* const k_Address[] = {CRUX_LINK_ASAN_ARGUMENTS nullptr};
-    static const char* const k_Fuzzer[] = {CRUX_LINK_FUZZER_ARGUMENTS nullptr};
-    static const char* const k_Both[] = {CRUX_LINK_ASAN_FUZZER_ARGUMENTS nullptr};
-    static const char* const k_Thread[] = {CRUX_LINK_TSAN_ARGUMENTS nullptr};
+    static const char* const k_Address[] = {AGNI_LINK_ASAN_ARGUMENTS nullptr};
+    static const char* const k_Fuzzer[] = {AGNI_LINK_FUZZER_ARGUMENTS nullptr};
+    static const char* const k_Both[] = {AGNI_LINK_ASAN_FUZZER_ARGUMENTS nullptr};
+    static const char* const k_Thread[] = {AGNI_LINK_TSAN_ARGUMENTS nullptr};
     const char* const* captured = set == "address"          ? k_Address
                                   : set == "fuzzer"         ? k_Fuzzer
                                   : set == "address,fuzzer" ? k_Both
@@ -104,7 +104,7 @@ auto SanitizerLinkArguments(std::string_view set) -> std::expected<std::vector<s
     // sections lld cannot use (sh_link 0), and `--icf=safe` warns once per such
     // section (~126 lines per link). Folding buys nothing in a sanitized build:
     // the later `--icf=none` wins.
-    static const char* const k_Base[] = {CRUX_LINK_ARGUMENTS nullptr};
+    static const char* const k_Base[] = {AGNI_LINK_ARGUMENTS nullptr};
     const bool k_SafeIcf = std::any_of(std::begin(k_Base), std::end(k_Base) - 1,
                                        [](const char* a)
                                        {
@@ -125,7 +125,7 @@ auto ReleaseLinkArguments(int optLevel) -> std::vector<std::string>
     {
         return {};
     }
-    static const char* const k_Base[] = {CRUX_LINK_ARGUMENTS nullptr};
+    static const char* const k_Base[] = {AGNI_LINK_ARGUMENTS nullptr};
 #ifdef _WIN32
     auto asciiIequals = [](std::string_view a, std::string_view b)
     {
@@ -173,7 +173,7 @@ auto ReleaseLinkArguments(int optLevel) -> std::vector<std::string>
 
 auto DeadStripLinkArguments(std::string_view os, bool debugEnabled) -> std::vector<std::string>
 {
-    static const char* const k_Base[] = {CRUX_LINK_ARGUMENTS nullptr};
+    static const char* const k_Base[] = {AGNI_LINK_ARGUMENTS nullptr};
     if (os == "windows")
     {
         auto asciiIequals = [](std::string_view a, std::string_view b)
@@ -268,7 +268,7 @@ auto ThinLtoCacheArguments(std::string_view os, const Fs::path& cacheDir, bool i
 
 auto AsanRuntimeDll() -> Fs::path
 {
-    return NativeTools::RuntimeFile(CRUX_ASAN_DLL);
+    return NativeTools::RuntimeFile(AGNI_ASAN_DLL);
 }
 
 } // namespace Agni

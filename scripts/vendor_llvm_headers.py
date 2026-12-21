@@ -149,7 +149,7 @@ def copy_builtins(src: Path, dest: Path) -> int:
 
 
 # H7.7 (D-H7.10, D920): the LLVM libc correctly-rounded math functions behind the
-# compiler-known float methods. Same list as CMakeLists.txt CRUX_MATH_FUNCTIONS (name:kind).
+# compiler-known float methods. Same list as CMakeLists.txt AGNI_MATH_FUNCTIONS (name:kind).
 LIBC_MATH_FUNCTIONS = [
     "cbrtf", "hypotf", "expf", "exp2f", "expm1f", "logf", "log2f", "log10f", "log1pf", "powf",
     "sinf", "cosf", "tanf", "sincosf", "asinf", "acosf", "atanf", "atan2f",

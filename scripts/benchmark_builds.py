@@ -1417,15 +1417,15 @@ def cpu_verdict(document, max_ratio, floor_ms=CPU_FLOOR_MS, a="agni", b="agni-ba
 
 
 def sanitizer_cpu_factor(environ=None):
-    """CRUX_SANITIZER_CPU_FACTOR (D152: the TSan build's ctest environment sets 3; unset = 1). Absolute CPU /
+    """AGNI_SANITIZER_CPU_FACTOR (D152: the TSan build's ctest environment sets 3; unset = 1). Absolute CPU /
     wall bounds in tests multiply by it; ratios do not (both sides run under the same sanitizer)."""
-    raw = (os.environ if environ is None else environ).get("CRUX_SANITIZER_CPU_FACTOR", "1")
+    raw = (os.environ if environ is None else environ).get("AGNI_SANITIZER_CPU_FACTOR", "1")
     try:
         factor = float(raw)
     except ValueError:
-        raise ValueError(f"CRUX_SANITIZER_CPU_FACTOR={raw!r}: not a number") from None
+        raise ValueError(f"AGNI_SANITIZER_CPU_FACTOR={raw!r}: not a number") from None
     if not factor >= 1:
-        raise ValueError(f"CRUX_SANITIZER_CPU_FACTOR={raw!r}: must be >= 1")
+        raise ValueError(f"AGNI_SANITIZER_CPU_FACTOR={raw!r}: must be >= 1")
     return factor
 
 

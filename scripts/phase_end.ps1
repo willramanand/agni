@@ -145,8 +145,8 @@ $stages = @(
         (New-Part 'b2-libfuzzer' 'wsl' @('-e', 'bash', '{MIRROR}/scripts/run-libfuzzer.sh', "$FuzzRuns")))
     },
     @{ Name = 'T1 perf-gate-timed (CPU, Linux leased)'; Mode = 'serial'; Kind = 'timed'; Parts = @(
-        (New-Part 't1-perf-timed-win' 'ctest' @('--test-dir', $buildRelease, '-R', '^perf-gate-timed$', '--no-tests=error', '--output-on-failure') @{ CRUX_TIMED_TESTS = '1' }),
-        (New-Part 't1-perf-timed-linux' 'wsl' @('-e', 'env', 'CRUX_TIMED_TESTS=1', "CRUX_HOST_LEASE=$WslLease", 'ctest', '--test-dir', '{MIRROR}/build-linux-release', '-R', '^perf-gate-timed$', '--no-tests=error', '--output-on-failure')))
+        (New-Part 't1-perf-timed-win' 'ctest' @('--test-dir', $buildRelease, '-R', '^perf-gate-timed$', '--no-tests=error', '--output-on-failure') @{ AGNI_TIMED_TESTS = '1' }),
+        (New-Part 't1-perf-timed-linux' 'wsl' @('-e', 'env', 'AGNI_TIMED_TESTS=1', "AGNI_HOST_LEASE=$WslLease", 'ctest', '--test-dir', '{MIRROR}/build-linux-release', '-R', '^perf-gate-timed$', '--no-tests=error', '--output-on-failure')))
     },
     @{ Name = 'T2 G9 build benchmark (CPU, Linux leased)'; Mode = 'serial'; Kind = 'timed'; Parts = @(
         (New-Part 't2-g9-win-cpu' 'python' (@('-I', (Join-Path $scripts 'benchmark_builds.py'), '--agni', (Join-Path $buildRelease 'agni.exe')) +

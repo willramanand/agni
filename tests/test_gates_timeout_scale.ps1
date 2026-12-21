@@ -39,27 +39,27 @@ $tests = $PSScriptRoot
 $probe = "import sys; sys.path.insert(0, sys.argv[1]); import host_timing as h; print(' '.join(str(h.scale_for_busy(b)) for b in (0, 25, 57.5, 77, 90, 100)), h.SCALE >= 3.5, h.SCALE <= max(3.5, h.MAX_SCALE))"
 # Probe both build configurations explicitly. CTest supplies a factor of 3 in
 # TSan builds, so the uninstrumented upper bound only applies to factor 1.
-$savedScale = $env:CRUX_TEST_TIMEOUT_SCALE
-$savedFactor = $env:CRUX_SANITIZER_CPU_FACTOR
+$savedScale = $env:AGNI_TEST_TIMEOUT_SCALE
+$savedFactor = $env:AGNI_SANITIZER_CPU_FACTOR
 try {
-    $env:CRUX_TEST_TIMEOUT_SCALE = '3.5'
-    $env:CRUX_SANITIZER_CPU_FACTOR = '1'
+    $env:AGNI_TEST_TIMEOUT_SCALE = '3.5'
+    $env:AGNI_SANITIZER_CPU_FACTOR = '1'
     $out = & $Python -I -c $probe $tests
     Assert-Equal $out '1.0 1.0 2.5 3.4 4.0 4.0 True True' 'host_timing scale_for_busy + SCALE vs env'
-    $env:CRUX_TEST_TIMEOUT_SCALE = '0.5'
+    $env:AGNI_TEST_TIMEOUT_SCALE = '0.5'
     & $Python -I -c $probe $tests 2>$null | Out-Null
     Assert-Equal ($LASTEXITCODE -ne 0) 'True' 'host_timing refuses scale < 1'
 
-    $env:CRUX_TEST_TIMEOUT_SCALE = '3.5'
-    $env:CRUX_SANITIZER_CPU_FACTOR = '3'
+    $env:AGNI_TEST_TIMEOUT_SCALE = '3.5'
+    $env:AGNI_SANITIZER_CPU_FACTOR = '3'
     $out = & $Python -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import host_timing as h; print(h.SCALE)' $tests
     Assert-Equal $out '10.5' 'host_timing applies the sanitizer factor before the host maximum'
-    $env:CRUX_SANITIZER_CPU_FACTOR = '0.5'
+    $env:AGNI_SANITIZER_CPU_FACTOR = '0.5'
     & $Python -I -c $probe $tests 2>$null | Out-Null
     Assert-Equal ($LASTEXITCODE -ne 0) 'True' 'host_timing refuses sanitizer factor < 1'
 } finally {
-    $env:CRUX_TEST_TIMEOUT_SCALE = $savedScale
-    $env:CRUX_SANITIZER_CPU_FACTOR = $savedFactor
+    $env:AGNI_TEST_TIMEOUT_SCALE = $savedScale
+    $env:AGNI_SANITIZER_CPU_FACTOR = $savedFactor
 }
 
 if ($failures) { Write-Host "$failures failure(s)"; exit 1 }

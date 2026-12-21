@@ -196,20 +196,20 @@ class TidyFiles(unittest.TestCase):
             self.assertFalse(json.loads(output.read_text(encoding="utf-8"))["passed"])
 
     def test_default_jobs_env(self):
-        old = check_cpp.os.environ.get("CRUX_TIDY_JOBS")
+        old = check_cpp.os.environ.get("AGNI_TIDY_JOBS")
         try:
-            check_cpp.os.environ["CRUX_TIDY_JOBS"] = "3"
+            check_cpp.os.environ["AGNI_TIDY_JOBS"] = "3"
             self.assertEqual(check_cpp.default_tidy_jobs(), 3)
-            check_cpp.os.environ["CRUX_TIDY_JOBS"] = "0"
+            check_cpp.os.environ["AGNI_TIDY_JOBS"] = "0"
             with self.assertRaises(RuntimeError):
                 check_cpp.default_tidy_jobs()
-            del check_cpp.os.environ["CRUX_TIDY_JOBS"]
+            del check_cpp.os.environ["AGNI_TIDY_JOBS"]
             self.assertGreaterEqual(check_cpp.default_tidy_jobs(), 1)
         finally:
             if old is None:
-                check_cpp.os.environ.pop("CRUX_TIDY_JOBS", None)
+                check_cpp.os.environ.pop("AGNI_TIDY_JOBS", None)
             else:
-                check_cpp.os.environ["CRUX_TIDY_JOBS"] = old
+                check_cpp.os.environ["AGNI_TIDY_JOBS"] = old
 
 
 class ChangedScope(unittest.TestCase):

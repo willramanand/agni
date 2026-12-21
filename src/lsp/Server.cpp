@@ -266,7 +266,7 @@ auto Server::Initialize(const Json& params) -> Json
     return Json::Object()
         .Set("capabilities", std::move(capabilities))
         .Set("serverInfo",
-             Json::Object().Set("name", Json::String("agni-lsp")).Set("version", Json::String(CRUX_COMPILER_VERSION)));
+             Json::Object().Set("name", Json::String("agni-lsp")).Set("version", Json::String(AGNI_COMPILER_VERSION)));
 }
 namespace
 {

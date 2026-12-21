@@ -6,7 +6,7 @@ set_tests_properties(compiler-layers compiler-layer-tests PROPERTIES LABELS fast
 
 add_custom_target(format-check COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_cpp.py" --build-dir "${CMAKE_CURRENT_BINARY_DIR}" --format-only VERBATIM)
 # Resolve generated includes through the build graph before launching Clang.
-add_custom_target(quality-inputs DEPENDS ${CRUX_BUILD_ID_HEADERS} "${CRUX_RUNTIME_INC}" "${CRUX_NATVIS_INC}")
+add_custom_target(quality-inputs DEPENDS ${AGNI_BUILD_ID_HEADERS} "${AGNI_RUNTIME_INC}" "${AGNI_NATVIS_INC}")
 add_dependencies(quality-inputs agni_formatter_objects)
 foreach(gate IN ITEMS tidy quality)
   set(gate_args)

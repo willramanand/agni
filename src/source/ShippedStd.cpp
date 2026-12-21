@@ -74,7 +74,7 @@ auto ShippedStdRoot() -> const std::filesystem::path&
         const bool k_Development = NativeTools::Development();
         std::error_code ec;
         const Fs::path k_Candidate =
-            k_Development ? Fs::path(CRUX_STDLIB_DIR) : k_Dir.parent_path() / "share" / "agni" / "stdlib";
+            k_Development ? Fs::path(AGNI_STDLIB_DIR) : k_Dir.parent_path() / "share" / "agni" / "stdlib";
         if (!k_Candidate.is_absolute())
         {
             return {};

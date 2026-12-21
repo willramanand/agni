@@ -345,7 +345,7 @@ def cli_probe(name, want, cwd, tool, programs):
 def evidence(inventory, root, tool):
     programs = manual_programs()
     cases = {}
-    if os.environ.get("CRUX_TEST_NO_LIBCLANG") == "1":
+    if os.environ.get("AGNI_TEST_NO_LIBCLANG") == "1":
         # Keep unavailable probes out of the pass count. The tool can still consume existing bindings.
         invoke(root, tool, "bind-c", "--help")
         src = root / "shapes.agni"
@@ -353,7 +353,7 @@ def evidence(inventory, root, tool):
         report(root, tool, "check", src)
         print("No libclang. Verified pre-generated bindings only. Skipping @bind and @binding_collision.")
     for key, feature in inventory["feature"].items():
-        if key == "binding_generation" and os.environ.get("CRUX_TEST_NO_LIBCLANG") == "1":
+        if key == "binding_generation" and os.environ.get("AGNI_TEST_NO_LIBCLANG") == "1":
             continue
         for name in feature["evidence"]:
             cases.setdefault((name, None), []).append(key)

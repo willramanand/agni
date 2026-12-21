@@ -230,10 +230,10 @@ class CpuClockTests(unittest.TestCase):
 
     def test_sanitizer_cpu_factor(self):
         self.assertEqual(bench.sanitizer_cpu_factor({}), 1.0)
-        self.assertEqual(bench.sanitizer_cpu_factor({"CRUX_SANITIZER_CPU_FACTOR": "3"}), 3.0)
+        self.assertEqual(bench.sanitizer_cpu_factor({"AGNI_SANITIZER_CPU_FACTOR": "3"}), 3.0)
         for bad in ("0.5", "0", "x", "nan"):
             with self.assertRaises(ValueError, msg=bad):
-                bench.sanitizer_cpu_factor({"CRUX_SANITIZER_CPU_FACTOR": bad})
+                bench.sanitizer_cpu_factor({"AGNI_SANITIZER_CPU_FACTOR": bad})
 
     def test_clock_cpu_arguments_validated(self):
         base = ["--agni", "x", "--work", tempfile.gettempdir()]

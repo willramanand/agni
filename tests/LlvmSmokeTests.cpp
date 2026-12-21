@@ -205,7 +205,7 @@ auto main(int argc, char** argv) -> int
     {
         return EmitTool(argv[2], argv[3], argv[4]);
     }
-    Require(argc == 1, "usage: crux-llvm-smoke [--emit IN.ll OUT.o O0|O2]");
+    Require(argc == 1, "usage: agni-llvm-smoke [--emit IN.ll OUT.o O0|O2]");
     Require(!Agni::NativeTools::IsLlvmMapped(), "LLVM mapped before the first use");
     const Agni::LlvmApi& api = Agni::GetLlvmApi();
     Require(Agni::NativeTools::IsLlvmMapped(), "LLVM not mapped after llvm_api()");
@@ -232,7 +232,7 @@ auto main(int argc, char** argv) -> int
             "empty path must report cannot load");
     // Never a loader search or a working-directory lookup: a bare name and a relative path
     // are refused before any load, even when the bare name would resolve.
-    const std::filesystem::path k_Configured = CRUX_LLVM_LIBRARY;
+    const std::filesystem::path k_Configured = AGNI_LLVM_LIBRARY;
     for (const auto& relative : {k_Configured.filename(), std::filesystem::path("lib") / k_Configured.filename()})
     {
         const std::string k_Refused = Agni::LoadLlvmApi(relative, other);
@@ -270,7 +270,7 @@ auto main(int argc, char** argv) -> int
     // H4.6 (h4-4 review): `--icf=none` follows linked sanitizer runtimes only; a set with no
     // captured runtime adds nothing (the base `--icf=safe` stays). Present exactly when a
     // runtime is linked and the base links with `--icf=safe`.
-    static const char* const k_Base[] = {CRUX_LINK_ARGUMENTS nullptr};
+    static const char* const k_Base[] = {AGNI_LINK_ARGUMENTS nullptr};
     const bool k_SafeIcf = std::any_of(std::begin(k_Base), std::end(k_Base) - 1,
                                        [](const char* a)
                                        {

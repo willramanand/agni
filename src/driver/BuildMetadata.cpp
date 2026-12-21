@@ -232,7 +232,7 @@ auto BuildMetadata::Write(const Source& source, const FilePlan& filePlan, const 
     metadata += TargetDescriptionJson(*filePlan.m_Selected);
     metadata += ",\"optimization\":";
     metadata += Agni::Support::JsonString(filePlan.m_Option);
-    metadata += ",\"llvm_version\":\"" CRUX_LLVM_VERSION "\",\"output\":";
+    metadata += ",\"llvm_version\":\"" AGNI_LLVM_VERSION "\",\"output\":";
     metadata += Agni::Support::JsonString(m_FileRequest.m_Output.string());
     metadata += ",\"modules\":[";
     auto sourceFingerprints = FingerprintSources(warm);

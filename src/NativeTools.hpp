@@ -74,23 +74,23 @@ inline auto SelectTool(const char* key, const char* configured, const char* wind
 
 inline auto Clang() -> Fs::path
 {
-    return SelectTool("AGNI_CLANG", CRUX_CLANG_PATH, "clang.exe", "clang");
+    return SelectTool("AGNI_CLANG", AGNI_CLANG_PATH, "clang.exe", "clang");
 }
 inline auto Linker() -> Fs::path
 {
-    return SelectTool("AGNI_LLD", CRUX_LINKER_PATH, "lld-link.exe", "ld.lld");
+    return SelectTool("AGNI_LLD", AGNI_LINKER_PATH, "lld-link.exe", "ld.lld");
 }
 inline auto Archiver() -> Fs::path
 {
 #ifdef _WIN32
     return Linker(); // lld-link /lib
 #else
-    return SelectTool("AGNI_LLVM_AR", CRUX_ARCHIVER_PATH, "", "llvm-ar");
+    return SelectTool("AGNI_LLVM_AR", AGNI_ARCHIVER_PATH, "", "llvm-ar");
 #endif
 }
 inline auto Symbolizer() -> Fs::path
 {
-    return SelectTool("AGNI_LLVM_SYMBOLIZER", CRUX_LLVM_SYMBOLIZER_PATH, "llvm-symbolizer.exe", "llvm-symbolizer");
+    return SelectTool("AGNI_LLVM_SYMBOLIZER", AGNI_LLVM_SYMBOLIZER_PATH, "llvm-symbolizer.exe", "llvm-symbolizer");
 }
 
 inline auto Library(bool frontend, bool preserveLeaf = false) -> Fs::path
@@ -106,7 +106,7 @@ inline auto Library(bool frontend, bool preserveLeaf = false) -> Fs::path
     }
     if (Development())
     {
-        return k_SelectFile(frontend ? CRUX_LIBCLANG_LIBRARY : CRUX_LLVM_LIBRARY);
+        return k_SelectFile(frontend ? AGNI_LIBCLANG_LIBRARY : AGNI_LLVM_LIBRARY);
     }
 #ifdef _WIN32
     const auto k_RootEnv = TryEnvironmentValue("ProgramFiles");
@@ -150,7 +150,7 @@ inline auto UseCapturedSdk() -> bool
         const auto k_Value = TryEnvironmentValue(key);
         return !k_Value || !*k_Value || (!(*k_Value)->empty() && Fs::path(**k_Value) == Fs::path(configured));
     };
-    return k_SameDriver("AGNI_CLANG", CRUX_CLANG_PATH) && k_SameDriver("AGNI_LLD", CRUX_LINKER_PATH);
+    return k_SameDriver("AGNI_CLANG", AGNI_CLANG_PATH) && k_SameDriver("AGNI_LLD", AGNI_LINKER_PATH);
 }
 
 inline auto Identity(const Fs::path& file) -> std::string

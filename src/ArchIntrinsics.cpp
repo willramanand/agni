@@ -19,29 +19,29 @@ consteval auto Lit(const char (&text)[N]) -> std::string_view
     return {text, N - 1};
 }
 
-#define CRUX_ARCH_ROW_OF(arch, name, features, result, params, ir_result, ir_params, body, imm, lo, values)            \
+#define AGNI_ARCH_ROW_OF(arch, name, features, result, params, ir_result, ir_params, body, imm, lo, values)            \
     {Lit(arch),      Lit(name), Lit(features), Lit(result), Lit(params), Lit(ir_result),                               \
      Lit(ir_params), Lit(body), imm,           lo,          Lit(values)},
-#define CRUX_ARCH_ROW(name, features, result, params, ir_result, ir_params, body)                                      \
-    CRUX_ARCH_ROW_OF("x86_64", name, features, result, params, ir_result, ir_params, body, -1, 0, "")
-#define CRUX_ARCH_IMM_ROW(name, features, result, params, ir_result, ir_params, body, imm, lo, values)                 \
-    CRUX_ARCH_ROW_OF("x86_64", name, features, result, params, ir_result, ir_params, body, imm, lo, values)
+#define AGNI_ARCH_ROW(name, features, result, params, ir_result, ir_params, body)                                      \
+    AGNI_ARCH_ROW_OF("x86_64", name, features, result, params, ir_result, ir_params, body, -1, 0, "")
+#define AGNI_ARCH_IMM_ROW(name, features, result, params, ir_result, ir_params, body, imm, lo, values)                 \
+    AGNI_ARCH_ROW_OF("x86_64", name, features, result, params, ir_result, ir_params, body, imm, lo, values)
 constexpr ArchIntrinsic k_X8664Rows[] = {
 #include "target/arch_intrinsics.inc"
 };
-#undef CRUX_ARCH_ROW
-#undef CRUX_ARCH_IMM_ROW
+#undef AGNI_ARCH_ROW
+#undef AGNI_ARCH_IMM_ROW
 // H7.5 slice 3 (D-C394): `std::arch::aarch64` NEON rows, vectors as plain Simd spellings.
-#define CRUX_ARCH_ROW(name, features, result, params, ir_result, ir_params, body)                                      \
-    CRUX_ARCH_ROW_OF("aarch64", name, features, result, params, ir_result, ir_params, body, -1, 0, "")
-#define CRUX_ARCH_IMM_ROW(name, features, result, params, ir_result, ir_params, body, imm, lo, values)                 \
-    CRUX_ARCH_ROW_OF("aarch64", name, features, result, params, ir_result, ir_params, body, imm, lo, values)
+#define AGNI_ARCH_ROW(name, features, result, params, ir_result, ir_params, body)                                      \
+    AGNI_ARCH_ROW_OF("aarch64", name, features, result, params, ir_result, ir_params, body, -1, 0, "")
+#define AGNI_ARCH_IMM_ROW(name, features, result, params, ir_result, ir_params, body, imm, lo, values)                 \
+    AGNI_ARCH_ROW_OF("aarch64", name, features, result, params, ir_result, ir_params, body, imm, lo, values)
 constexpr ArchIntrinsic k_Aarch64Rows[] = {
 #include "target/arch_intrinsics_aarch64.inc"
 };
-#undef CRUX_ARCH_ROW
-#undef CRUX_ARCH_IMM_ROW
-#undef CRUX_ARCH_ROW_OF
+#undef AGNI_ARCH_ROW
+#undef AGNI_ARCH_IMM_ROW
+#undef AGNI_ARCH_ROW_OF
 
 struct Table
 {

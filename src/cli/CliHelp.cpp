@@ -322,8 +322,8 @@ void PrintCliHelp(std::string_view colorFlag)
         }
         std::cout << "  " << description << '\n';
     };
-    std::cout << k_P.m_YellowBold << "Agni " CRUX_COMPILER_VERSION << k_P.m_Reset
-              << "  LLVM " CRUX_LLVM_VERSION "\n"
+    std::cout << k_P.m_YellowBold << "Agni " AGNI_COMPILER_VERSION << k_P.m_Reset
+              << "  LLVM " AGNI_LLVM_VERSION "\n"
                  "Usage  agni COMMAND [options]\n";
     k_Heading("Get started");
     k_Item("agni ui", "Choose an action with keyboard or mouse");

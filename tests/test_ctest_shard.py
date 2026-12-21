@@ -14,19 +14,19 @@ import test_manual  # noqa: E402
 
 class Shards(unittest.TestCase):
     def setUp(self):
-        self.old = os.environ.pop("CRUX_TEST_SHARD", None)
+        self.old = os.environ.pop("AGNI_TEST_SHARD", None)
 
     def tearDown(self):
-        os.environ.pop("CRUX_TEST_SHARD", None)
+        os.environ.pop("AGNI_TEST_SHARD", None)
         if self.old is not None:
-            os.environ["CRUX_TEST_SHARD"] = self.old
+            os.environ["AGNI_TEST_SHARD"] = self.old
 
     def each(self, count, function, items):
         parts = []
         for index in range(count):
-            os.environ["CRUX_TEST_SHARD"] = f"{index}/{count}"
+            os.environ["AGNI_TEST_SHARD"] = f"{index}/{count}"
             parts.append(function(items))
-        os.environ.pop("CRUX_TEST_SHARD")
+        os.environ.pop("AGNI_TEST_SHARD")
         return parts
 
     def assert_partition(self, parts, items):
@@ -42,7 +42,7 @@ class Shards(unittest.TestCase):
 
     def test_bad_spec_refused(self):
         for spec in ("3/3", "x", "1/0", "-1/2"):
-            os.environ["CRUX_TEST_SHARD"] = spec
+            os.environ["AGNI_TEST_SHARD"] = spec
             with self.assertRaises(SystemExit):
                 ctest_shard.pick(["a"])
 

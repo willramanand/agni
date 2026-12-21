@@ -119,7 +119,7 @@ auto SdkFor(const std::string& target) -> std::expected<Sdk, Error>
     std::erase(info, '\r');
     const auto k_End = info.find('\n');
     if (!info.starts_with("Veyl ") || k_End == std::string::npos ||
-        info.substr(k_End) != std::string("\nUIX SDK 2\n") + k_System + "\nagni " CRUX_COMPILER_VERSION "\n" ||
+        info.substr(k_End) != std::string("\nUIX SDK 2\n") + k_System + "\nagni " AGNI_COMPILER_VERSION "\n" ||
         !VeylCache::CompatibleVersion(info.substr(5, k_End - 5)))
     {
         return Internal::PackageError("PKG0002", "incompatible Veyl SDK platform or version in " + k_Version.string());

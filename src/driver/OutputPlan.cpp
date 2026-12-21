@@ -161,7 +161,7 @@ auto PrepareBuildOutput(FileSession& session, const FilePlan& filePlan, const Bu
     if (buildIdentity.m_LlvmMissing)
     {
         return k_Fail("E9000", "configured LLVM library is missing; reconfigure Agni with "
-                               "LLVM " CRUX_LLVM_VERSION " or set AGNI_LLVM_LIBRARY to an absolute path");
+                               "LLVM " AGNI_LLVM_VERSION " or set AGNI_LLVM_LIBRARY to an absolute path");
     }
     if (buildIdentity.m_LinkerMissing && !fileRequest.m_EmitObj)
     {

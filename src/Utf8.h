@@ -6,16 +6,16 @@
 
 /* Strict UTF-8 scalar operations (RFC 3629). No allocation or locale state.
    A nonempty input must point to at least length readable bytes. */
-typedef struct CruxUtf8Scalar
+typedef struct AgniUtf8Scalar
 {
     uint32_t value; /* NOLINT(readability-identifier-naming) -- C ABI field name. */
     size_t width;   /* NOLINT(readability-identifier-naming) -- C ABI field name. */
-} CruxUtf8Scalar;
+} AgniUtf8Scalar;
 
 // NOLINTNEXTLINE(modernize-use-trailing-return-type,readability-identifier-naming) -- C ABI requires C syntax.
-static inline CruxUtf8Scalar crux_utf8_decode(const unsigned char* bytes, size_t length)
+static inline AgniUtf8Scalar agni_utf8_decode(const unsigned char* bytes, size_t length)
 {
-    CruxUtf8Scalar result = {0, 0};
+    AgniUtf8Scalar result = {0, 0};
     if (length == 0)
     {
         return result;
@@ -60,9 +60,9 @@ static inline CruxUtf8Scalar crux_utf8_decode(const unsigned char* bytes, size_t
    it, or 1 when bytes[0] starts none. 0 when length is 0 or a well-formed sequence starts there.
    A lossy decoder emits one U+FFFD per subpart (reference for std String.from_utf8_lossy). */
 // NOLINTNEXTLINE(modernize-use-trailing-return-type,readability-identifier-naming) -- C ABI requires C syntax.
-static inline size_t crux_utf8_maximal_subpart(const unsigned char* bytes, size_t length)
+static inline size_t agni_utf8_maximal_subpart(const unsigned char* bytes, size_t length)
 {
-    if (length == 0 || crux_utf8_decode(bytes, length).width != 0)
+    if (length == 0 || agni_utf8_decode(bytes, length).width != 0)
     {
         return 0;
     }
@@ -105,19 +105,19 @@ static inline size_t crux_utf8_maximal_subpart(const unsigned char* bytes, size_
     return taken;
 }
 
-typedef struct CruxUtf8Validation
+typedef struct AgniUtf8Validation
 {
     int valid;           /* NOLINT(readability-identifier-naming) -- C ABI field name. */
     size_t error_offset; /* NOLINT(readability-identifier-naming) -- C ABI field name. */
     size_t scalar_count; /* NOLINT(readability-identifier-naming) -- C ABI field name. */
-} CruxUtf8Validation;
+} AgniUtf8Validation;
 
 /* On error, error_offset starts the first invalid sequence. scalar_count is
    the count in the valid prefix. On success, error_offset equals length. */
 // NOLINTNEXTLINE(modernize-use-trailing-return-type,readability-identifier-naming) -- C ABI requires C syntax.
-static inline CruxUtf8Validation crux_utf8_validate(const unsigned char* bytes, size_t length)
+static inline AgniUtf8Validation agni_utf8_validate(const unsigned char* bytes, size_t length)
 {
-    CruxUtf8Validation result = {1, 0, 0};
+    AgniUtf8Validation result = {1, 0, 0};
     while (result.error_offset < length)
     {
         if (bytes[result.error_offset] < 0x80)
@@ -126,7 +126,7 @@ static inline CruxUtf8Validation crux_utf8_validate(const unsigned char* bytes, 
             ++result.scalar_count;
             continue;
         }
-        const CruxUtf8Scalar k_Scalar = crux_utf8_decode(bytes + result.error_offset, length - result.error_offset);
+        const AgniUtf8Scalar k_Scalar = agni_utf8_decode(bytes + result.error_offset, length - result.error_offset);
         if (k_Scalar.width == 0)
         {
             result.valid = 0;
@@ -140,7 +140,7 @@ static inline CruxUtf8Validation crux_utf8_validate(const unsigned char* bytes, 
 
 /* bytes must point to four writable bytes. Invalid scalar values write nothing. */
 // NOLINTNEXTLINE(modernize-use-trailing-return-type,readability-identifier-naming) -- C ABI requires C syntax.
-static inline size_t crux_utf8_encode(uint32_t value, unsigned char* bytes)
+static inline size_t agni_utf8_encode(uint32_t value, unsigned char* bytes)
 {
     if (value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff))
     {
@@ -183,7 +183,7 @@ static inline size_t crux_utf8_encode(uint32_t value, unsigned char* bytes)
 
 /* Requires already-valid UTF-8. Offsets are bytes, never character indices. */
 // NOLINTNEXTLINE(modernize-use-trailing-return-type,readability-identifier-naming) -- C ABI requires C syntax.
-static inline int crux_utf8_boundary(const unsigned char* bytes, size_t length, size_t offset)
+static inline int agni_utf8_boundary(const unsigned char* bytes, size_t length, size_t offset)
 {
     return offset == length || (offset < length && (bytes[offset] & 0xc0u) != 0x80u);
 }

@@ -107,7 +107,7 @@ void Source::Report(bool json, const std::map<std::string, std::string>& checks,
                                                               });
     const bool k_Structured = version == DiagnosticVersion::V12;
     out << "{\"schema_version\":\"" << (k_Structured ? "1.2" : "1.1")
-        << "\",\"language_version\":\"" CRUX_LANGUAGE_VERSION "\",\"compiler_version\":\"" CRUX_COMPILER_VERSION
+        << "\",\"language_version\":\"" AGNI_LANGUAGE_VERSION "\",\"compiler_version\":\"" AGNI_COMPILER_VERSION
            "\",\"command\":"
         << Agni::Support::JsonString(command) << ",\"status\":"
         << Agni::Support::JsonString(m_Diagnostics.empty() && !k_DeniedWarnings ? "success"

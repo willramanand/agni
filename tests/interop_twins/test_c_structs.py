@@ -1,7 +1,7 @@
 """ctest c-struct-twins (R6a.6, history.md#r6a-os-interop Steps 6, spec 14): `c struct` / `c union` by value
 and `i128` / `u128` across the C boundary, both directions, against clang-compiled C at O0 and O2.
 
-Usage: python -I tests/interop_twins/test_c_structs.py <agni> <work_dir> [<crux-c-abi-probe>]
+Usage: python -I tests/interop_twins/test_c_structs.py <agni> <work_dir> [<agni-c-abi-probe>]
 
 The shape matrix is generated (SHAPES below): byte arrays of every size 1-40, int / float mixes,
 nested records and arrays of records, unions, packed, bitfield and aligned records. Per shape the
@@ -18,7 +18,7 @@ SysV registers: the record moves to the stack whole (byval, or `iN` once no INTE
 left) and a scalar after it still takes the register left over. A failing check calls `c_fail`,
 which prints its index (Linux exit status keeps 8 bits).
 The run leg is the host's convention (Win64 on Windows, SysV on Linux under G4). With the probe
-(crux-c-abi-probe) every target's signatures (3 x86_64 + 3 arm64) are also compared with
+(agni-c-abi-probe) every target's signatures (3 x86_64 + 3 arm64) are also compared with
 `clang --target=<triple> -S -emit-llvm`, so the SysV and AAPCS64 IR is checked on any host;
 ARM_SHAPES adds AArch64-only records (f16 / bf16 / Simd HFA / HVA and near misses) to that
 IR leg. No AArch64 run leg yet (no runner on the hosts; hardening-debt R6a.6 slice 3).
@@ -224,9 +224,9 @@ def has_union(ty):
     return kind == "union" or any(has_union(t) for _, t, _ in fields)
 
 
-def crux_type(ty):
+def agni_type(ty):
     if isinstance(ty, tuple):
-        return f"{crux_type(ty[1])}[{ty[2]}]"  # u16[3][2] = 2 rows of u16[3]
+        return f"{agni_type(ty[1])}[{ty[2]}]"  # u16[3][2] = 2 rows of u16[3]
     return "u8*" if ty == "ptr" else ty
 
 
@@ -261,7 +261,7 @@ def crux_records():
         for fname, ty, fo in fields:
             a = (f"@layout::bits({fo['bits']}) " if "bits" in fo else "") + \
                 (f"@layout::align({fo['align']}) " if "align" in fo else "")
-            body.append(f"{a}{fname}: {crux_type(ty)};")
+            body.append(f"{a}{fname}: {agni_type(ty)};")
         out.append(f"{attrs}c {kind} {name} {{ " + " ".join(body) + " }")
     return out
 
@@ -788,7 +788,7 @@ def backend_accepts(probe, clang, work, source, target):
 
 
 def probe_ir(probe, clang, work):
-    """Every target's signatures (crux-c-abi-probe, no linking) vs clang --target."""
+    """Every target's signatures (agni-c-abi-probe, no linking) vs clang --target."""
     groups = probe_groups(probe, work / "main.agni", X86_TARGETS + ARM_TARGETS)
     for name in X86_TARGETS + ARM_TARGETS:
         if not expect(f"probe printed {name}", name in groups):

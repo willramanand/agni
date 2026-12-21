@@ -88,7 +88,7 @@ auto Source::TryValidate() -> bool
         {
             bytes[i] = static_cast<unsigned char>(m_Text[offset + i]);
         }
-        const CruxUtf8Scalar k_Scalar = crux_utf8_decode(bytes.data(), k_Remaining);
+        const AgniUtf8Scalar k_Scalar = agni_utf8_decode(bytes.data(), k_Remaining);
         if (k_Scalar.width == 0)
         {
             const Span k_Span{offset, offset + 1};

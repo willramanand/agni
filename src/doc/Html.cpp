@@ -69,18 +69,18 @@ pre.source span { display:block; }
 pre.source a.n { display:inline-block; width:3.5em; color:var(--muted); text-decoration:none; }
 pre.source span:target { background:var(--badge-bg); }
 header .all { margin-left:1rem; }
-#crux-search { margin-left:1rem; padding:.15rem .4rem; font:inherit; background:var(--bg); color:var(--fg);
+#agni-search { margin-left:1rem; padding:.15rem .4rem; font:inherit; background:var(--bg); color:var(--fg);
   border:1px solid var(--line); border-radius:3px; }
-#crux-results { list-style:none; margin:.3rem 0 0; padding:0; max-width:60rem; }
-#crux-results li { padding:.1rem 0; }
+#agni-results { list-style:none; margin:.3rem 0 0; padding:0; max-width:60rem; }
+#agni-results li { padding:.1rem 0; }
 )css";
 
 // Vanilla search over search-index.js (no deps): prefix matches first, then
 // substring.
 constexpr std::string_view k_SearchScript = R"js((function () {
   var me = document.currentScript, root = (me && me.getAttribute("data-root")) || "";
-  var box = document.getElementById("crux-search"), list = document.getElementById("crux-results");
-  var rows = window.CRUX_SEARCH;
+  var box = document.getElementById("agni-search"), list = document.getElementById("agni-results");
+  var rows = window.AGNI_SEARCH;
   if (!box || !list || !rows) { return; }
   box.hidden = false;
   function show(query) {
@@ -503,9 +503,9 @@ private:
         // Search box stays hidden unless search.js runs (the site works with JS
         // off).
         nav += " <a class=\"all\" href=\"" + k_Root +
-               "all.html\">All items</a><input id=\"crux-search\" type=\"search\" "
+               "all.html\">All items</a><input id=\"agni-search\" type=\"search\" "
                "placeholder=\"Search\" aria-label=\"Search\" hidden><ul "
-               "id=\"crux-results\"></ul>";
+               "id=\"agni-results\"></ul>";
         return "<!doctype html>\n<html lang=\"en\"><head><meta "
                "charset=\"utf-8\"><meta "
                "name=\"viewport\" content=\"width=device-width, "
@@ -527,7 +527,7 @@ private:
         std::vector<std::string> urls;
         // A marker the body cannot already contain, so literal text never turns
         // into a link.
-        std::string marker = "CRUXDOCLINK";
+        std::string marker = "AGNIDOCLINK";
         while (text.find(marker) != std::string_view::npos)
         {
             marker += 'X';
@@ -904,7 +904,7 @@ private:
     // link to the site root).
     auto SearchIndex() const -> std::string
     {
-        std::string out = "window.CRUX_SEARCH = [\n";
+        std::string out = "window.AGNI_SEARCH = [\n";
         for (const auto& entry : Entries())
         {
             const auto k_Url = m_Urls.find(entry.m_Path);

@@ -1026,7 +1026,7 @@ class G51HttpCoreTests(unittest.TestCase):
             src.write_text(SRC, encoding="utf-8")
 
             env = os.environ.copy()
-            env["CRUX_STDLIB_DIR"] = str(REPO / "stdlib")
+            env["AGNI_STDLIB_DIR"] = str(REPO / "stdlib")
             env["AGNI_STD_CACHE"] = str(root / "std-cache")
             env["AGNI_DAEMON"] = "off"
             env["AGNI_COLOR"] = "never"

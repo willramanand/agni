@@ -4,7 +4,7 @@
 namespace Agni
 {
 // The panic runtime (runtime/panic.c) precompiled at compiler build time for the host target,
-// one object per optimization level x resource tracing x ASan (CMakeLists.txt, crux_runtime);
+// one object per optimization level x resource tracing x ASan (CMakeLists.txt, agni_runtime);
 // Linux hosts also embed TSan objects (D883; elsewhere `thread_sanitizer` gets the plain one).
 // Returns the object's bytes, or an empty view when this compiler embeds no runtime for
 // `llvm_triple` (cross targets, or a host without a native backend).

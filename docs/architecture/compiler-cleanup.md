@@ -76,17 +76,17 @@ native stage check and eight Veyl SDK tests passed against package revision
 ```text
 agni
   agni_cli_route
-  agni_compiler -> crux_codegen, crux_frontend, crux_runtime
-  agni_veyl_export -> crux_frontend
+  agni_compiler -> agni_codegen, agni_frontend, agni_runtime
+  agni_veyl_export -> agni_frontend
   agni_veyl_project -> agni_veyl_symbols, agni_veyl_cache
-  crux_tool -> agni_lsp -> agni_veyl_navigation -> agni_veyl_cache
+  agni_tool -> agni_lsp -> agni_veyl_navigation -> agni_veyl_cache
   agni_lsp -> agni_doc, agni_package
-  agni_doc -> crux_frontend, agni_protocol
-  crux_tool -> agni_formatter_objects -> agni_bootstrap -> agni_compiler
+  agni_doc -> agni_frontend, agni_protocol
+  agni_tool -> agni_formatter_objects -> agni_bootstrap -> agni_compiler
   agni_bootstrap -> agni_veyl_export
   generated formatter archive
-agni_llvm -> agni_lowering -> crux_frontend
-crux_frontend -> agni_abi, agni_ir, agni_base, agni_platform, crux_blake3
+agni_llvm -> agni_lowering -> agni_frontend
+agni_frontend -> agni_abi, agni_ir, agni_base, agni_platform, agni_blake3
 agni-interner-tests -> agni_base
 ```
 

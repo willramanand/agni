@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # libFuzzer run of one harness to a RUN COUNT, not a time (D96): load on the shared host cannot cut
-# the coverage. Builds build-linux-fuzz (scripts/build-linux.sh --fuzz), then runs crux-fuzz-HARNESS over a scratch
+# the coverage. Builds build-linux-fuzz (scripts/build-linux.sh --fuzz), then runs agni-fuzz-HARNESS over a scratch
 # seed corpus (the seeds in the tree stay untouched).
 # Usage: run-libfuzzer.sh RUNS [HARNESS [SEED_DIR...]]
 #   HARNESS manifest (default; P1c: 28200000 runs) seeds tests/fuzz/manifest.
 #   HARNESS lexer | parser | checker | borrow | formatter | borrowdiff (frontend stages, tests/fuzz/fuzz_frontend.cpp; R4a.8: borrow,
 #   D151) seeds every *.agni under examples/, tests/fuzz/regressions and tests/fuzz/r4 (R4d d6: generics +
 #   closures), plus every *.agni under each SEED_DIR.
-# D196: RUNS is the total, split over CRUX_FUZZ_WORKERS libFuzzer jobs (default: one per core, `nproc`); each job runs
+# D196: RUNS is the total, split over AGNI_FUZZ_WORKERS libFuzzer jobs (default: one per core, `nproc`); each job runs
 # ceil(RUNS / WORKERS) inputs (-jobs=W -workers=W, all on the one shared corpus dir), so the total is >= RUNS.
 # Exit 0 = every job ran its count, no finding; else libFuzzer's rc and the crash artifacts + per-job logs stay in the
 # printed directory.
@@ -15,13 +15,13 @@ set -euo pipefail
 repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 usage='Usage: run-libfuzzer.sh RUNS (a positive integer) [manifest|lexer|parser|checker|borrow|formatter|borrowdiff [SEED_DIR...]]'
 runs="${1:-}"
-workers="${CRUX_FUZZ_WORKERS:-$(nproc)}"
+workers="${AGNI_FUZZ_WORKERS:-$(nproc)}"
 for value in "$runs" "$workers"; do
   case "$value" in
-    ''|*[!0-9]*) printf '%s\n' "$usage (CRUX_FUZZ_WORKERS: a positive integer)" >&2; exit 2 ;;
+    ''|*[!0-9]*) printf '%s\n' "$usage (AGNI_FUZZ_WORKERS: a positive integer)" >&2; exit 2 ;;
   esac
   if [[ "$value" -lt 1 ]]; then
-    printf '%s\n' "$usage (CRUX_FUZZ_WORKERS: a positive integer)" >&2
+    printf '%s\n' "$usage (AGNI_FUZZ_WORKERS: a positive integer)" >&2
     exit 2
   fi
 done
@@ -44,9 +44,9 @@ done
 per_job=$(( (runs + workers - 1) / workers ))
 bash "$repo_dir/scripts/build-linux.sh" --fuzz
 build_dir="$repo_dir/build-linux-fuzz"
-harness="$(find "$build_dir" -maxdepth 2 -name "crux-fuzz-$target" -type f | head -n 1)"
+harness="$(find "$build_dir" -maxdepth 2 -name "agni-fuzz-$target" -type f | head -n 1)"
 if [[ -z "$harness" ]]; then
-  printf '%s\n' "run-libfuzzer: crux-fuzz-$target not found under $build_dir" >&2
+  printf '%s\n' "run-libfuzzer: agni-fuzz-$target not found under $build_dir" >&2
   exit 1
 fi
 # Frontend stages: inputs up to 16 KiB (D151). Bigger seeds are the suite's scaling probes, which run at

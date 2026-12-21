@@ -125,7 +125,7 @@ auto Backend::WideTextView(const std::string& bytes) -> Value
         }
         for (size_t at = 0; at < raw.size();)
         {
-            const auto k_Scalar = crux_utf8_decode(raw.data() + at, raw.size() - at);
+            const auto k_Scalar = agni_utf8_decode(raw.data() + at, raw.size() - at);
             if (k_Scalar.width == 0)
             {
                 FailInternal("internal error: w\"\" literal is not valid UTF-8");

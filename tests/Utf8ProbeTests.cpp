@@ -33,7 +33,7 @@ auto main(int argc, char** argv) -> int
         {
             bytes[i] = static_cast<unsigned char>(raw[i]);
         }
-        const auto k_Validation = crux_utf8_validate(bytes.data(), k_Amount);
+        const auto k_Validation = agni_utf8_validate(bytes.data(), k_Amount);
         const std::array<char, 3> k_Result{static_cast<char>(k_Validation.valid),
                                            static_cast<char>(k_Validation.scalar_count),
                                            static_cast<char>(k_Validation.error_offset)};

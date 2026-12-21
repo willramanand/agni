@@ -488,7 +488,7 @@ auto TypeSlot(const std::string& text, size_t start) -> std::optional<std::strin
     }
 }
 
-// `text` with `type __crux_probe_slot = <qualifier>__crux_probe;` after the
+// `text` with `type __agni_probe_slot = <qualifier>__agni_probe;` after the
 // imports (or the module declaration) and the probe identifier's offset in it,
 // or nullopt when the cursor is not past that point.
 auto SlotProbeText(const std::string& text, size_t start, const std::string& qualifier)

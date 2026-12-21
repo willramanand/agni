@@ -84,7 +84,7 @@ void Run()
     std::error_code tempError;
     const auto k_TempDir = std::filesystem::temp_directory_path(tempError);
     Require(!tempError, "temp directory lookup failed");
-    const auto k_Output = k_TempDir / "crux-target-tests-none" / "a.exe";
+    const auto k_Output = k_TempDir / "agni-target-tests-none" / "a.exe";
     for (const char* key : {"libs=address", "libs=x,address", "test libs=address", "fuzzer target=m::address",
                             "thread libs=myaddress", ""})
     {

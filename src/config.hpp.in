@@ -1,40 +1,40 @@
 #pragma once
-#define CRUX_COMPILER_VERSION "@PROJECT_VERSION@"
-#define CRUX_LANGUAGE_VERSION "0.2-draft"
-#define CRUX_SYNTAX_ADDENDUM_VERSION "0.3-draft"
-#define CRUX_CLANG_PATH R"(@AGNI_CLANG@)"
-#define CRUX_HOST_INCLUDE R"(@AGNI_HOST_INCLUDE@)"
-#define CRUX_LLVM_VERSION "@AGNI_LLVM_VERSION@"
+#define AGNI_COMPILER_VERSION "@PROJECT_VERSION@"
+#define AGNI_LANGUAGE_VERSION "0.2-draft"
+#define AGNI_SYNTAX_ADDENDUM_VERSION "0.3-draft"
+#define AGNI_CLANG_PATH R"(@AGNI_CLANG@)"
+#define AGNI_HOST_INCLUDE R"(@AGNI_HOST_INCLUDE@)"
+#define AGNI_LLVM_VERSION "@AGNI_LLVM_VERSION@"
 // In-process LLVM (P1b D19): absolute path of the library Agni loads at run time; "" if none.
-#define CRUX_LLVM_LIBRARY R"(@AGNI_LLVM_LIBRARY@)"
+#define AGNI_LLVM_LIBRARY R"(@AGNI_LLVM_LIBRARY@)"
 // R6a.9 (D984): absolute path of the libclang `agni bind-c` loads at run time; "" if none.
-#define CRUX_LIBCLANG_LIBRARY R"(@AGNI_LIBCLANG_LIBRARY@)"
+#define AGNI_LIBCLANG_LIBRARY R"(@AGNI_LIBCLANG_LIBRARY@)"
 // Native link (scripts/link_command.cmake): the linker the clang driver would run and its
 // arguments, captured at configure time with placeholder input and output names.
-#define CRUX_LINKER_PATH R"(@CRUX_LINKER@)"
+#define AGNI_LINKER_PATH R"(@AGNI_LINKER@)"
 // clang-format off: CMake substitutes @...@ at configure time; the formatter splits it.
-// Phase 4B: 1 when configure captured explicit Windows MSVC/SDK CRUX_HOST_LIB search paths.
-#define CRUX_HAS_HOST_LIB @CRUX_HAS_HOST_LIB@
-#define CRUX_LINK_ARGUMENTS @CRUX_LINK_ARGUMENTS_CXX@
+// Phase 4B: 1 when configure captured explicit Windows MSVC/SDK AGNI_HOST_LIB search paths.
+#define AGNI_HAS_HOST_LIB @AGNI_HAS_HOST_LIB@
+#define AGNI_LINK_ARGUMENTS @AGNI_LINK_ARGUMENTS_CXX@
 // H1.5 (D82): what the driver's -fsanitize=address line adds (empty: no ASan on this host).
-#define CRUX_LINK_ASAN_ARGUMENTS @CRUX_LINK_ASAN_ARGUMENTS_CXX@
+#define AGNI_LINK_ASAN_ARGUMENTS @AGNI_LINK_ASAN_ARGUMENTS_CXX@
 // H1.5 slice 5d (D82, D516): the -fsanitize=fuzzer / -fsanitize=address,fuzzer lines' additions.
-#define CRUX_LINK_FUZZER_ARGUMENTS @CRUX_LINK_FUZZER_ARGUMENTS_CXX@
-#define CRUX_LINK_ASAN_FUZZER_ARGUMENTS @CRUX_LINK_ASAN_FUZZER_ARGUMENTS_CXX@
+#define AGNI_LINK_FUZZER_ARGUMENTS @AGNI_LINK_FUZZER_ARGUMENTS_CXX@
+#define AGNI_LINK_ASAN_FUZZER_ARGUMENTS @AGNI_LINK_ASAN_FUZZER_ARGUMENTS_CXX@
 // R8.2 (D-R8.11): the -fsanitize=thread line's additions (Linux hosts only; empty elsewhere).
-#define CRUX_LINK_TSAN_ARGUMENTS @CRUX_LINK_TSAN_ARGUMENTS_CXX@
+#define AGNI_LINK_TSAN_ARGUMENTS @AGNI_LINK_TSAN_ARGUMENTS_CXX@
 // RF2.a1: the driver's -shared line, whole (empty: no shared libraries on this host).
-#define CRUX_LINK_SHARED_ARGUMENTS @CRUX_LINK_SHARED_ARGUMENTS_CXX@
+#define AGNI_LINK_SHARED_ARGUMENTS @AGNI_LINK_SHARED_ARGUMENTS_CXX@
 // clang-format on
 // RF2.a1: the static-library archiver (lld-link /lib on Windows, llvm-ar on Linux); "" if none.
-#define CRUX_ARCHIVER_PATH R"(@CRUX_ARCHIVER@)"
+#define AGNI_ARCHIVER_PATH R"(@AGNI_ARCHIVER@)"
 // H1.5 (D510): absolute path of the ASan runtime DLL copied beside a sanitized exe; "" if none.
-#define CRUX_ASAN_DLL R"(@CRUX_ASAN_DLL@)"
+#define AGNI_ASAN_DLL R"(@AGNI_ASAN_DLL@)"
 // H1.6 (D85): absolute llvm-symbolizer for `agni symbolize`; "" or *-NOTFOUND if none.
-#define CRUX_LLVM_SYMBOLIZER_PATH R"(@AGNI_LLVM_SYMBOLIZER@)"
+#define AGNI_LLVM_SYMBOLIZER_PATH R"(@AGNI_LLVM_SYMBOLIZER@)"
 // Only executable directories produced by this build may use the checkout's stdlib.
 #define AGNI_DEVELOPMENT_BINARY_DIR R"(@CMAKE_CURRENT_BINARY_DIR@)"
 #define AGNI_DEVELOPMENT_CONFIGS R"(@CMAKE_CONFIGURATION_TYPES@)"
-#define CRUX_STDLIB_DIR R"(@CRUX_STDLIB_DIR@)"
-#define CRUX_LINK_INPUT_PLACEHOLDER "crux-link-input.o"
-#define CRUX_LINK_OUTPUT_PLACEHOLDER "@crux_link_output@"
+#define AGNI_STDLIB_DIR R"(@AGNI_STDLIB_DIR@)"
+#define AGNI_LINK_INPUT_PLACEHOLDER "agni-link-input.o"
+#define AGNI_LINK_OUTPUT_PLACEHOLDER "@agni_link_output@"

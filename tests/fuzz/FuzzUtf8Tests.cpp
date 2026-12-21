@@ -1,10 +1,10 @@
 // UTF-8 fuzz harness (R2 phase end, docs/history.md#2026-11-21-r2-security): src/utf8.h, which
 // validates every source file, decodes char literals and backs the std::string::utf8 oracle
 // vectors, against an independent table check (Unicode Table 3-7, RFC 3629). Any input:
-//   - crux_utf8_validate agrees with the table walk (valid, error_offset, scalar_count);
+//   - agni_utf8_validate agrees with the table walk (valid, error_offset, scalar_count);
 //   - every decoded scalar re-encodes to exactly its source bytes;
-//   - crux_utf8_encode of any u32 either refuses it (surrogate / > 0x10FFFF) or decodes back.
-// With CRUX_LIBFUZZER libFuzzer supplies main(); otherwise a replay main runs the corpus files
+//   - agni_utf8_encode of any u32 either refuses it (surrogate / > 0x10FFFF) or decodes back.
+// With AGNI_LIBFUZZER libFuzzer supplies main(); otherwise a replay main runs the corpus files
 // given as arguments (ctest fuzz-replay-utf8).
 #include "Utf8.h"
 
@@ -25,7 +25,7 @@ namespace
 void Crash(const char* what)
 {
     std::fprintf(stderr, "fuzz_utf8: %s\n", what);
-#ifdef CRUX_LIBFUZZER
+#ifdef AGNI_LIBFUZZER
     std::abort();
 #else
     std::fflush(stderr);
@@ -81,28 +81,28 @@ void Check(const unsigned char* data, size_t size)
     while (at < size)
     {
         const size_t k_Width = TableWidth(data + at, size - at);
-        const CruxUtf8Scalar k_Scalar = crux_utf8_decode(data + at, size - at);
+        const AgniUtf8Scalar k_Scalar = agni_utf8_decode(data + at, size - at);
         if (k_Scalar.width != k_Width)
         {
-            Crash("crux_utf8_decode width disagrees with Table 3-7");
+            Crash("agni_utf8_decode width disagrees with Table 3-7");
         }
         if (k_Width == 0)
         {
             break;
         }
         unsigned char encoded[4] = {};
-        if (crux_utf8_encode(k_Scalar.value, encoded) != k_Width || std::memcmp(encoded, data + at, k_Width) != 0)
+        if (agni_utf8_encode(k_Scalar.value, encoded) != k_Width || std::memcmp(encoded, data + at, k_Width) != 0)
         {
             Crash("decoded scalar does not re-encode to its source bytes");
         }
         at += k_Width;
         ++count;
     }
-    const CruxUtf8Validation k_Validation = crux_utf8_validate(data, size);
+    const AgniUtf8Validation k_Validation = agni_utf8_validate(data, size);
     if ((k_Validation.valid != 0) != (at == size) || k_Validation.error_offset != at ||
         k_Validation.scalar_count != count)
     {
-        Crash("crux_utf8_validate disagrees with the table walk");
+        Crash("agni_utf8_validate disagrees with the table walk");
     }
     if (size >= 4)
     {
@@ -110,15 +110,15 @@ void Check(const unsigned char* data, size_t size)
         std::memcpy(&value, data, 4);
         value &= 0x1fffffU; // reach the whole scalar range and just past it
         unsigned char encoded[4] = {};
-        const size_t k_Width = crux_utf8_encode(value, encoded);
+        const size_t k_Width = agni_utf8_encode(value, encoded);
         const bool k_Scalar = value <= 0x10ffff && (value < 0xd800 || value > 0xdfff);
         if ((k_Width != 0) != k_Scalar)
         {
-            Crash("crux_utf8_encode accepts a non-scalar or refuses a scalar");
+            Crash("agni_utf8_encode accepts a non-scalar or refuses a scalar");
         }
         if (k_Width != 0)
         {
-            const CruxUtf8Scalar k_Back = crux_utf8_decode(encoded, k_Width);
+            const AgniUtf8Scalar k_Back = agni_utf8_decode(encoded, k_Width);
             if (k_Back.width != k_Width || k_Back.value != value)
             {
                 Crash("encoded scalar does not decode back");
@@ -134,7 +134,7 @@ extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
     return 0;
 }
 
-#ifndef CRUX_LIBFUZZER
+#ifndef AGNI_LIBFUZZER
 // NOLINTNEXTLINE(misc-const-correctness) -- Standard C++ main signature requires char**.
 auto main(int argc, char** argv) -> int
 {

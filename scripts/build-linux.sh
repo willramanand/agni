@@ -26,7 +26,7 @@ case "$variant" in
   # ThreadSanitizer (P1c 13, G10): the whole suite, races in the parallel codegen pool fail it
   # (a report makes the process exit 66).
   tsan) build_dir="$repo_dir/build-linux-tsan"; options+=(-DAGNI_SANITIZE_THREAD=ON) ;;
-  # libFuzzer harnesses (bin: crux-fuzz-<stage>); no tests, fuzz runs are started by hand.
+  # libFuzzer harnesses (bin: agni-fuzz-<stage>); no tests, fuzz runs are started by hand.
   fuzz) build_dir="$repo_dir/build-linux-fuzz"; options+=(-DAGNI_FUZZ=ON -DBUILD_TESTING=OFF) ;;
 esac
 if [[ -n "$variant" && "$configuration" == "Release" ]]; then

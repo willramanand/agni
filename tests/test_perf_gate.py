@@ -1,8 +1,8 @@
 """scripts/perf_gate.py (fast-builds P1 step 3): verdict units, then end to end on the 10k project:
 counter gate passes clean and fails on a counter-drift fixture; timed gate fails on a deliberately
 slowed candidate (AGNI_INTERNAL_SLOW_LLVM_IR_MS busy-wait in llvm_ir) and passes on equal binaries
-while a seeded 10% slowdown fails (opt-in: CRUX_TIMED_TESTS=1, ~5 min, no host lease since D194 unless
-CRUX_HOST_LEASE names one, as the phase-end Linux part does (D198); ctest -L perf-timed).
+while a seeded 10% slowdown fails (opt-in: AGNI_TIMED_TESTS=1, ~5 min, no host lease since D194 unless
+AGNI_HOST_LEASE names one, as the phase-end Linux part does (D198); ctest -L perf-timed).
 Usage: test_perf_gate.py AGNI WORK [unittest args]"""
 import copy
 import json
@@ -226,7 +226,7 @@ class EndToEnd(unittest.TestCase):
             "counter": lambda e: e["counters"]["one-body"].__setitem__(
                 "ir_instructions", e["counters"]["one-body"]["ir_instructions"] + 1),
             "spawn": lambda e: e["counters"]["cold"].__setitem__("processes_spawned", 3),
-            "project": lambda e: e["project"].__setitem__("crux_digest", "0" * 64),
+            "project": lambda e: e["project"].__setitem__("agni_digest", "0" * 64),
         }
         for name, drift in drifts.items():
             fixture = copy.deepcopy(data)
@@ -316,9 +316,9 @@ class EndToEnd(unittest.TestCase):
         return tool
 
     def timed(self, *extra, samples=1, scenarios="one-body"):
-        # No host lease by default (D194: exact CPU time, paired + interleaved). CRUX_HOST_LEASE opts in: the
+        # No host lease by default (D194: exact CPU time, paired + interleaved). AGNI_HOST_LEASE opts in: the
         # phase-end Linux part sets it (D198: the Linux CPU verdict is not stable under load, `### 6`).
-        lease = os.environ.get("CRUX_HOST_LEASE")
+        lease = os.environ.get("AGNI_HOST_LEASE")
         if lease:
             extra = ("--lease", lease, "--lease-owner", "ctest", *extra)
         return gate("--agni", AGNI, "--timed", "--baseline-agni", self.baseline(), "--work", self.work / "timed",
@@ -335,8 +335,8 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(tools["agni"].get("extra_args"), ["-j", "1"])
         self.assertEqual(tools["agni-baseline"].get("extra_args"), ["-j", "1"])
 
-    @unittest.skipUnless(os.environ.get("CRUX_TIMED_TESTS") == "1",
-                         "CRUX_TIMED_TESTS=1 not set (host-load sensitive; phase ends, ctest -L perf-timed)")
+    @unittest.skipUnless(os.environ.get("AGNI_TIMED_TESTS") == "1",
+                         "AGNI_TIMED_TESTS=1 not set (host-load sensitive; phase ends, ctest -L perf-timed)")
     def test_timed_gate_passes_clean(self):
         # D194, both directions on whatever load the host has (no lease): identical binaries pass at the default
         # limit (1.05, 15 pairs, every default scenario), and a seeded 10% slowdown of one-body fails. The spin is

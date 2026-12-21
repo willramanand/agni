@@ -38,7 +38,7 @@ struct SymbolReference
 // `probe_identifier` at the cursor; the first lookup of that name that fails in
 // the root unit records what the checker knew there. Recording never changes
 // checking.
-inline constexpr std::string_view k_ProbeIdentifier = "__crux_probe";
+inline constexpr std::string_view k_ProbeIdentifier = "__agni_probe";
 struct CompletionProbe
 {
     enum class Kind

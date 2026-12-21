@@ -273,7 +273,7 @@ auto CacheKey(const Options& options, const std::vector<Fs::path>& roots, const 
         hasher.Update(":");
         hasher.Update(value);
     };
-    k_Field("crux-bind-c");
+    k_Field("agni-bind-c");
     k_Field(std::to_string(k_GeneratorVersion));
     k_Field(options.m_Target);
     k_Field(options.m_Module);
@@ -357,7 +357,7 @@ auto OptionsDigest(const Options& options) -> std::string
         }
         return header ? "outside/" + path.filename().generic_string() : std::string("outside");
     };
-    k_Field("crux-bind-c-options");
+    k_Field("agni-bind-c-options");
     k_Field(options.m_Target);
     k_Field(options.m_Module);
     k_Field(k_Spell(options.m_Header, true));

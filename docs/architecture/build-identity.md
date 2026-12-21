@@ -20,7 +20,7 @@ The bootstrap stays in the build tree.
 The SHA-256 build ID covers the repository inputs and effective build configuration.
 Repeating an unchanged build must leave the generated header untouched. Only `src/driver/identity_record.cc` consumes the generated header. It defines
 `kCompilerBuildId` and the retained executable record from the same
-`CRUX_BUILD_ID` value. Standard library summaries, code generation, link identity
+`AGNI_BUILD_ID` value. Standard library summaries, code generation, link identity
 and resident worker checks use the shared constant. A worker with a different ID must refuse a compile request
 even if the client specifies the same socket.
 
@@ -88,10 +88,10 @@ ninja -C <build> -t deps
 1. `CMakeLists.txt` includes `scripts/compiler_identity.cmake` after the platform link options
    and before the tests. It attaches the generated header to `agni_compiler` and `agni`.
    Start at `agni_bootstrap` and `agni`, walk local linked targets once and collect `SOURCES`
-   relative to each target's source directory. Today this includes `crux_frontend`, `crux_codegen`,
-   `crux_tool`, `crux_noop`, `crux_runtime` and `crux_blake3`. Include the formatter’s `.agni`
+   relative to each target's source directory. Today this includes `agni_frontend`, `agni_codegen`,
+   `agni_tool`, `agni_noop`, `agni_runtime` and `agni_blake3`. Include the formatter’s `.agni`
    sources and file-valued `LINK_DEPENDS`
-   such as `src/cruxc.manifest`. Resolve conditional entries for the active configuration or fail
+   such as `src/agni.manifest`. Resolve conditional entries for the active configuration or fail
    configuration on unsupported expressions. Never silently discard one.
 2. Cover includes on the first build using recursive `CONFIGURE_DEPENDS` globs for headers, templates,
    `.inc` and `.def` under `src`, `runtime` and the compiler's vendor roots. Match `*.h`, `*.hpp`, `*.in`,

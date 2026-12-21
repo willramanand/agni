@@ -21,9 +21,9 @@ namespace
 {
 
 [[nodiscard]]
-auto ValidateUtf8(std::string_view input) noexcept -> CruxUtf8Validation
+auto ValidateUtf8(std::string_view input) noexcept -> AgniUtf8Validation
 {
-    CruxUtf8Validation result{1, 0, 0};
+    AgniUtf8Validation result{1, 0, 0};
     while (result.error_offset < input.size())
     {
         const auto k_First = static_cast<unsigned char>(input[result.error_offset]);
@@ -40,7 +40,7 @@ auto ValidateUtf8(std::string_view input) noexcept -> CruxUtf8Validation
         {
             chunk[i] = static_cast<unsigned char>(input[result.error_offset + i]);
         }
-        const CruxUtf8Scalar k_Scalar = crux_utf8_decode(chunk.data(), k_Count);
+        const AgniUtf8Scalar k_Scalar = agni_utf8_decode(chunk.data(), k_Count);
         if (k_Scalar.width == 0)
         {
             result.valid = 0;
@@ -363,7 +363,7 @@ class JsonParser
                         return Fail("unpaired surrogate escape");
                     }
                     std::array<unsigned char, 4> encoded{};
-                    const auto k_Width = crux_utf8_encode(point, encoded.data());
+                    const auto k_Width = agni_utf8_encode(point, encoded.data());
                     for (size_t i = 0; i < k_Width; ++i)
                     {
                         result.push_back(static_cast<char>(encoded[i]));

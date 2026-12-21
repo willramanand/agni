@@ -17,7 +17,7 @@ import time
 import unittest
 from urllib.parse import quote, unquote, urlparse
 
-from ctest_shard import load_tests  # noqa: F401  (CRUX_TEST_SHARD=i/n, history.md#gate-speed-t1 ### 8)
+from ctest_shard import load_tests  # noqa: F401  (AGNI_TEST_SHARD=i/n, history.md#gate-speed-t1 ### 8)
 from host_timing import SCALE, Stopwatch
 from work_dir import work_dir
 
@@ -4598,7 +4598,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(self.rename(client,lib,files[lib],'answer','answer')['result'],{'changes':{}})
         self.assertEqual(client.stop(),0)
 
-    @unittest.skipUnless(os.environ.get("CRUX_SLOW_TESTS"),"slow: its own ctest (lsp-rename-cap)")
+    @unittest.skipUnless(os.environ.get("AGNI_SLOW_TESTS"),"slow: its own ctest (lsp-rename-cap)")
     def test_rename_over_the_edit_cap_is_refused_whole(self):
         # bounds.h kMaxRenameEdits (100000): the declaration + cap uses = cap + 1 sites
         # (~8 s Debug, ~1.1 MiB doc -> full tier).
@@ -4873,7 +4873,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # test_semantic_tokens_cut_at_the_real_cap (full tier).
         self.semantic_cap_case(14,2000)
 
-    @unittest.skipUnless(os.environ.get("CRUX_SLOW_TESTS"),"slow: its own ctest (lsp-semantic-cap)")
+    @unittest.skipUnless(os.environ.get("AGNI_SLOW_TESTS"),"slow: its own ctest (lsp-semantic-cap)")
     def test_semantic_tokens_cut_at_the_real_cap(self):
         # C bench 7 review carry: the unlowered 200000 path once (~1 MiB doc, ~215000 references).
         self.semantic_cap_case(700,None)

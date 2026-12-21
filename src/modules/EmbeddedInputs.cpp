@@ -153,9 +153,9 @@ auto Utf8Path(std::string_view written) -> Fs::path
 }
 
 [[nodiscard]]
-auto ValidateUtf8(std::string_view text) -> CruxUtf8Validation
+auto ValidateUtf8(std::string_view text) -> AgniUtf8Validation
 {
-    CruxUtf8Validation result{1, 0, 0};
+    AgniUtf8Validation result{1, 0, 0};
     while (result.error_offset < text.size())
     {
         if (static_cast<unsigned char>(text[result.error_offset]) < 0x80U)
@@ -170,7 +170,7 @@ auto ValidateUtf8(std::string_view text) -> CruxUtf8Validation
         {
             bytes[i] = static_cast<unsigned char>(text[result.error_offset + i]);
         }
-        const CruxUtf8Scalar k_Scalar = crux_utf8_decode(bytes.data(), k_Remaining);
+        const AgniUtf8Scalar k_Scalar = agni_utf8_decode(bytes.data(), k_Remaining);
         if (k_Scalar.width == 0)
         {
             result.valid = 0;

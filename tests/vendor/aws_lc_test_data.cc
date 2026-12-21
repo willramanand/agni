@@ -7,15 +7,15 @@
 #ifndef _CRT_SECURE_NO_WARNINGS
 #define _CRT_SECURE_NO_WARNINGS 1 // NOLINT(bugprone-reserved-identifier): MSVC CRT switch
 #endif
-#ifndef CRUX_AWS_LC_TEST_DATA_ROOT
-#define CRUX_AWS_LC_TEST_DATA_ROOT "<CRUX_AWS_LC_TEST_DATA_ROOT unset>"
+#ifndef AGNI_AWS_LC_TEST_DATA_ROOT
+#define AGNI_AWS_LC_TEST_DATA_ROOT "<AGNI_AWS_LC_TEST_DATA_ROOT unset>"
 #endif
 #include <cstdio>
 #include <cstdlib>
 #include <string>
 
 std::string GetTestData(const char* path) {
-    std::string full = std::string(CRUX_AWS_LC_TEST_DATA_ROOT) + "/" + path;
+    std::string full = std::string(AGNI_AWS_LC_TEST_DATA_ROOT) + "/" + path;
     std::FILE* file = std::fopen(full.c_str(), "rb");
     if (file == nullptr) {
         std::fprintf(stderr, "GetTestData: cannot open %s\n", full.c_str());

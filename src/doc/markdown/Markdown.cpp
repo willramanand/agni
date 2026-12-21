@@ -170,7 +170,7 @@ auto Repr(std::string_view text) noexcept -> std::string
             {
                 utf8Bytes[offset] = static_cast<unsigned char>(text[index + offset]);
             }
-            const auto k_Scalar = crux_utf8_decode(utf8Bytes.data(), k_Available);
+            const auto k_Scalar = agni_utf8_decode(utf8Bytes.data(), k_Available);
             if (k_Scalar.width == 0)
             {
                 out += k_Char;

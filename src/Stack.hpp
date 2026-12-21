@@ -13,7 +13,7 @@ namespace Agni
 // touched, Linux maps it lazily, so ordinary programs use what they always used.
 constexpr size_t k_FrontendStackSize = size_t{256} * 1024 * 1024;
 // Stack the main thread of every executable linking the frontend reserves (/STACK through
-// crux_frontend's link interface on Windows, checked by the stack-reserve test; the Linux/macOS
+// agni_frontend's link interface on Windows, checked by the stack-reserve test; the Linux/macOS
 // default): the budget of a thread not started by run_on_frontend_stack, such as test drivers
 // and the fuzz harnesses.
 constexpr size_t k_MainThreadStackSize = size_t{8} * 1024 * 1024;

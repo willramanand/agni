@@ -2,14 +2,14 @@
 
 Seeded generator over the supported Markdown subset plus nasty inputs (nested / unclosed emphasis,
 bracket and backtick runs, fences, tables, lists, non-ASCII letters). Each case's expected result is
-the Python Converter's (html, or `<line>: <message>` error); the cases go to crux-doc-markdown-tests
+the Python Converter's (html, or `<line>: <message>` error); the cases go to agni-doc-markdown-tests
 in batches as a vectors file, so the C++ side runs exactly like the shared vectors (D307).
 
 Intended differences are not generated (D322: non-ASCII is a word char / never space in
 C++, Unicode classes in Python): the alphabet has non-ASCII
 letters only, no Unicode spaces / punctuation / control characters.
 
-Usage: doc_markdown_diff.py <crux-doc-markdown-tests> [--seconds S] [--cases N] [--seed K]
+Usage: doc_markdown_diff.py <agni-doc-markdown-tests> [--seconds S] [--cases N] [--seed K]
 Stops at whichever of --seconds / --cases comes first; deterministic for a seed + case count.
 """
 from pathlib import Path

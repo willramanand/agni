@@ -94,11 +94,11 @@ def run(command, env=None):
 
 
 def default_tidy_jobs():
-    """CRUX_TIDY_JOBS, else half the logical CPUs (clang-tidy is one thread per file; the host is shared)."""
-    configured=os.environ.get("CRUX_TIDY_JOBS")
+    """AGNI_TIDY_JOBS, else half the logical CPUs (clang-tidy is one thread per file; the host is shared)."""
+    configured=os.environ.get("AGNI_TIDY_JOBS")
     if configured:
         jobs=int(configured)
-        if jobs<1: raise RuntimeError(f"CRUX_TIDY_JOBS={configured}: must be >= 1")
+        if jobs<1: raise RuntimeError(f"AGNI_TIDY_JOBS={configured}: must be >= 1")
         return jobs
     return max(1,(os.cpu_count() or 2)//2)
 
@@ -379,7 +379,7 @@ def main():
                         "with REF, plus sources that include a changed header (format still checks every file; .githooks/pre-push passes the pushed range's base)")
     parser.add_argument("--clang-format")
     parser.add_argument("--clang-tidy")
-    parser.add_argument("--jobs",type=int,help="clang-tidy processes at once (default $CRUX_TIDY_JOBS, else half the CPUs)")
+    parser.add_argument("--jobs",type=int,help="clang-tidy processes at once (default $AGNI_TIDY_JOBS, else half the CPUs)")
     args=parser.parse_args()
     if args.jobs is not None and args.jobs<1: parser.error("--jobs must be >= 1")
     if args.require_committed and args.fix_format:

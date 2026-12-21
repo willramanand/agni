@@ -245,14 +245,14 @@ pub fn Own.Eq.eq(self: &Self, other: &Self): bool {
         everything = pages["all.html"][1]
         self.assertLess(everything.index("<code>app</code>"), everything.index("<code>geo::Point</code>"))
         self.assertIn('<a href="t/geo.Point.html#x"><code>geo::Point.x</code></a>', everything)
-        self.assertIn('<input id="crux-search" type="search" placeholder="Search" '
+        self.assertIn('<input id="agni-search" type="search" placeholder="Search" '
                       'aria-label="Search" hidden>', index)
         self.assertIn('<script src="../search.js" data-root="../"></script>', geo)
         for _, text in pages.values():
             for src in re.findall(r'<script src="([^"]*)"', text):
                 self.assertFalse(src.startswith(("http:", "https:", "//")), src)
         rows = json.loads(re.sub(r",\n\];\n$", "]", (WORK / "links/search-index.js").read_text(
-            encoding="utf-8").removeprefix("window.CRUX_SEARCH = ")))
+            encoding="utf-8").removeprefix("window.AGNI_SEARCH = ")))
         self.assertIn(["geo::shift", "fn", "Moves a point; see Point.x and the left side.",
                        "m/geo.html#shift"], rows)
         self.assertFalse([r for r in rows if "{@link" in r[2] or "`" in r[2]], rows)

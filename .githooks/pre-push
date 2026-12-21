@@ -65,7 +65,7 @@ cpp_gate_path() {
     features.toml|scripts/gen_features.py|scripts/gen_arch_intrinsics.py|scripts/gen_nonprintable.py) return 0 ;;
     tests/test_check_cpp.py|scripts/check_lowering_escapes.py|tests/test_lowering_escapes.py) return 0 ;;
     tests/cpp_source.py|tests/test_cpp_source.py|tests/test_build_identity.py|tests/test_lang_item_inventory.py) return 0 ;;
-    # C++ test executables (type-parser .. llvm-smoke, crux-hash-tests, fuzz harnesses).
+    # C++ test executables (type-parser .. llvm-smoke, agni-hash-tests, fuzz harnesses).
     tests/*.c|tests/*.cc|tests/*.cpp|tests/*.cxx|tests/*.h|tests/*.hh|tests/*.hpp|tests/*.hxx|tests/*.in|tests/*.def|tests/*.inc) return 0 ;;
     # Non-C++ inputs of the smoke set, per test (audit when PRE_PUSH_TESTS or a driver changes):
     # fuzz-replay-*: examples/ + tests/fuzz/ corpora; doc-comment, doc-markdown: tests/doc/.

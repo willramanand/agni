@@ -77,7 +77,7 @@ ARCHES = {
 }
 
 
-def crux_type(c, position, vectors=VECTORS, scalars=SCALARS):
+def agni_type(c, position, vectors=VECTORS, scalars=SCALARS):
     """The Agni spelling of C type `c` (None = not in this slice)."""
     c = re.sub(r"\s+", " ", c.strip())
     if c == "void":
@@ -511,7 +511,7 @@ def value_name(v):
 
 
 def note(text):
-    if os.environ.get("CRUX_GEN_VERBOSE"):
+    if os.environ.get("AGNI_GEN_VERBOSE"):
         import time
         print("%.1f %s" % (time.perf_counter(), text), file=sys.stderr, flush=True)
 
@@ -622,10 +622,10 @@ def macro_rows(clang, work, arch, functions, skipped, union):
             skipped["macro: result type unknown"] += 1
             note("skip result type: %s %s" % (name, info["body"][:90]))
             continue
-        ret = crux_type(c_ret, "ret", vectors, scalars)
+        ret = agni_type(c_ret, "ret", vectors, scalars)
         unknown = [t is None for t in c_params]
         c_params = ["int" if t is None else t for t in c_params]
-        params = [crux_type(t, "param", vectors, scalars) for t in c_params]
+        params = [agni_type(t, "param", vectors, scalars) for t in c_params]
         if ret is None or None in params:
             skipped["macro: C type outside slice"] += 1
             continue
@@ -981,8 +981,8 @@ def generate(clang, arch):
             if not sig or info["features"] is None:
                 skipped["no signature / target attr"] += 1
                 continue
-            ret = crux_type(sig[0], "ret", arch["vectors"], arch["scalars"])
-            params = [crux_type(p, "param", arch["vectors"], arch["scalars"]) for p in sig[1]]
+            ret = agni_type(sig[0], "ret", arch["vectors"], arch["scalars"])
+            params = [agni_type(p, "param", arch["vectors"], arch["scalars"]) for p in sig[1]]
             if ret is None or None in params:
                 skipped["C type outside slice"] += 1
                 continue
@@ -1022,20 +1022,20 @@ def generate(clang, arch):
            "// macro rows: %d (immediate: %d)" % (len(macros), immediates)]
     for reason, count in sorted(skipped.items()):
         out.append("//   skipped %-36s %d" % (reason + ":", count))
-    out.append("// CRUX_ARCH_ROW(name, features, Agni result, Agni params, IR result, IR params,")
+    out.append("// AGNI_ARCH_ROW(name, features, Agni result, Agni params, IR result, IR params,")
     out.append("//               body: clang -O1 IR lines, `%0..` = parameters)")
-    out.append("// CRUX_ARCH_IMM_ROW(.., IR params without the immediate, templates (blank-line")
+    out.append("// AGNI_ARCH_IMM_ROW(.., IR params without the immediate, templates (blank-line")
     out.append("//               separated; `$v` = the value, `$k` = hole k), immediate index,")
     out.append("//               lowest value, values: per value from it `;`-joined, \"\" refused,")
     out.append("//               \"t\" or \"t:h0,h1\" = template t with its holes)")
     for row in rows:
-        out.append("CRUX_ARCH_ROW(" + ", ".join(c_string(x) for x in row) + ")")
+        out.append("AGNI_ARCH_ROW(" + ", ".join(c_string(x) for x in row) + ")")
     for (name, feats, ret, params, imm, lo, ir_ret, ir_params, body, values) in macros:
         fields = [c_string(x) for x in (name, feats, ret, params, ir_ret, ir_params, body)]
         if imm is None:
-            out.append("CRUX_ARCH_ROW(" + ", ".join(fields) + ")")
+            out.append("AGNI_ARCH_ROW(" + ", ".join(fields) + ")")
         else:
-            out.append("CRUX_ARCH_IMM_ROW(" + ", ".join(fields + [str(imm), str(lo),
+            out.append("AGNI_ARCH_IMM_ROW(" + ", ".join(fields + [str(imm), str(lo),
                                                                 c_string(values)]) + ")")
     return "\n".join(out) + "\n"
 

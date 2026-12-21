@@ -128,7 +128,7 @@ inline auto FbAsciiCId(std::string_view name) -> bool
     return true;
 }
 
-inline auto FbCruxName(const std::string& name) -> std::string
+inline auto FbAgniName(const std::string& name) -> std::string
 {
     const bool k_ReservedTy =
         Type{name}.Bits() || name == "void" || name == "Result" || name == "Slice" || name == "SliceMut";
@@ -1057,7 +1057,7 @@ public:
         {
             if (!m_CompleteRecords.contains(tag))
             {
-                const std::string k_Cname = FbCruxName(tag);
+                const std::string k_Cname = FbAgniName(tag);
                 if (Claim(k_Cname, "opaque", tag))
                 {
                     m_Items.push_back("pub c opaque " + k_Cname + ";\n");
@@ -1228,13 +1228,13 @@ private:
         m_SkippedLines.push_back(std::string(kind) + " " + std::string(name) + ": " + std::string(reason));
     }
 
-    auto Claim(const std::string& cruxId, std::string_view kind, std::string_view cName) -> bool
+    auto Claim(const std::string& agniId, std::string_view kind, std::string_view cName) -> bool
     {
         const std::string k_Label = std::string(kind) + " `" + std::string(cName) + "`";
-        const auto [k_It, k_Inserted] = m_Names.emplace(cruxId, k_Label);
+        const auto [k_It, k_Inserted] = m_Names.emplace(agniId, k_Label);
         if (!k_Inserted)
         {
-            m_Collisions.push_back("E0611: " + k_Label + " collides with " + k_It->second + " as Agni name `" + cruxId +
+            m_Collisions.push_back("E0611: " + k_Label + " collides with " + k_It->second + " as Agni name `" + agniId +
                                    "`");
             return false;
         }
@@ -1456,7 +1456,7 @@ private:
         }
         if (FbAsciiCId(qt))
         {
-            std::string cname = FbCruxName(qt);
+            std::string cname = FbAgniName(qt);
             if (isSig && m_Typedefs.contains(cname))
             {
                 return m_Typedefs.at(cname);
@@ -1586,7 +1586,7 @@ private:
             }
             return;
         }
-        const std::string k_Cname = FbCruxName(k_Name);
+        const std::string k_Cname = FbAgniName(k_Name);
         if (!m_CompleteRecords.insert(k_Name).second)
         {
             return;
@@ -1636,7 +1636,7 @@ private:
                     AddSkip(k_TagKw, k_Name, reason);
                     return;
                 }
-                os << "    pub " << FbCruxName(*fname) << ": " << k_Mapped << ";\n";
+                os << "    pub " << FbAgniName(*fname) << ": " << k_Mapped << ";\n";
             }
         }
         os << "}\n";
@@ -1710,7 +1710,7 @@ private:
         {
             for (const auto& [k_Ename, k_Val] : entries)
             {
-                const std::string k_Cname = FbCruxName(k_Ename);
+                const std::string k_Cname = FbAgniName(k_Ename);
                 if (Claim(k_Cname, "constant", k_Ename))
                 {
                     m_EnumConstValues[k_Cname] = k_Val;
@@ -1726,7 +1726,7 @@ private:
             }
             return;
         }
-        const std::string k_Cname = FbCruxName(k_RawName);
+        const std::string k_Cname = FbAgniName(k_RawName);
         if (!Claim(k_Cname, "enum", k_RawName))
         {
             return;
@@ -1735,7 +1735,7 @@ private:
         os << "pub c enum " << k_Cname << ": " << underlying << " {\n";
         for (const auto& [k_Ename, k_Val] : entries)
         {
-            os << "    " << FbCruxName(k_Ename) << " = " << k_Val << ",\n";
+            os << "    " << FbAgniName(k_Ename) << " = " << k_Val << ",\n";
         }
         os << "}\n";
         m_Items.push_back(os.str());
@@ -1751,7 +1751,7 @@ private:
             return;
         }
         const std::string k_RawName = *namePtr;
-        const std::string k_Cname = FbCruxName(k_RawName);
+        const std::string k_Cname = FbAgniName(k_RawName);
         // Check PointerType -> ParenType -> FunctionProtoType inside `inner` for fn
         // pointers.
         if (const Agni::Protocol::Json* inner = node.Get("inner"); inner && inner->IsArray() && !inner->Items().empty())
@@ -1925,7 +1925,7 @@ private:
                     return;
                 }
                 const std::string k_ArgName =
-                    (pname && !pname->empty()) ? FbCruxName(*pname) : ("arg" + std::to_string(argIdx));
+                    (pname && !pname->empty()) ? FbAgniName(*pname) : ("arg" + std::to_string(argIdx));
                 params.emplace_back(k_ArgName, k_Pm);
                 ++argIdx;
             }
@@ -1936,7 +1936,7 @@ private:
         {
             cruxFn = cruxFn.substr(m_Opts.m_StripPrefix.size());
         }
-        cruxFn = FbCruxName(cruxFn);
+        cruxFn = FbAgniName(cruxFn);
         if (!Claim(cruxFn, "function", k_RawName))
         {
             return;
@@ -2065,7 +2065,7 @@ private:
                 {
                     if (const auto k_Encoded = EncodeCLiteralBody(*k_Decoded))
                     {
-                        const std::string k_Cname = FbCruxName(k_Name);
+                        const std::string k_Cname = FbAgniName(k_Name);
                         if (Claim(k_Cname, "macro", k_Name))
                         {
                             m_UsesCstr = true;
@@ -2077,7 +2077,7 @@ private:
             }
             if (const auto k_Val = MacroConstEval::Evaluate(k_Body))
             {
-                const std::string k_Cname = FbCruxName(k_Name);
+                const std::string k_Cname = FbAgniName(k_Name);
                 if (k_Val->m_IsFloat)
                 {
                     if (!std::isfinite(k_Val->m_F))

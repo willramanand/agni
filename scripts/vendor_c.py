@@ -748,17 +748,17 @@ NASM_FALLBACK = Path.home() / "AppData" / "Local" / "bin" / "NASM" / "nasm.exe" 
 
 
 def find_nasm():
-    found = os.environ.get("CRUX_NASM") or shutil.which("nasm")
+    found = os.environ.get("AGNI_NASM") or shutil.which("nasm")
     if found:
         return found
     if NASM_FALLBACK.is_file():
         return str(NASM_FALLBACK)
-    raise Refused("nasm not found (PATH, CRUX_NASM or ~/AppData/Local/bin/NASM); build with --no-asm")
+    raise Refused("nasm not found (PATH, AGNI_NASM or ~/AppData/Local/bin/NASM); build with --no-asm")
 
 
 def asm_wanted(asm):
-    """D-C25: asm on by default; `--no-asm` / CRUX_VENDOR_ASM=0 keeps the OPENSSL_NO_ASM build."""
-    return os.environ.get("CRUX_VENDOR_ASM", "1") != "0" if asm is None else asm
+    """D-C25: asm on by default; `--no-asm` / AGNI_VENDOR_ASM=0 keeps the OPENSSL_NO_ASM build."""
+    return os.environ.get("AGNI_VENDOR_ASM", "1") != "0" if asm is None else asm
 
 
 def asm_sources(recipe, src, target, asm):

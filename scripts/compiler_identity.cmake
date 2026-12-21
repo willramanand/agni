@@ -1,6 +1,6 @@
 # Finalize the public tool and its build-only bootstrap, before adding any test executables. Collect
 # the repository inputs of generated files, never a dependency on a consuming target.
-function(crux_identity_field key value)
+function(agni_identity_field key value)
   string(LENGTH "${key}" key_size)
   string(LENGTH "${value}" value_size)
   set(context "${context}${key_size}:${key}${value_size}:${value}\n" PARENT_SCOPE)
@@ -23,22 +23,22 @@ function(agni_identity_input owner property entry output)
   set("${output}" "${entry}" PARENT_SCOPE)
 endfunction()
 
-function(crux_identity_inputs)
+function(agni_identity_inputs)
   set(context "crux-build-id-2\n")
   foreach(setting IN ITEMS CMAKE_SYSTEM_NAME CMAKE_SYSTEM_PROCESSOR CMAKE_VERSION CMAKE_GENERATOR
           CMAKE_SYSROOT CMAKE_SYSROOT_COMPILE CMAKE_SYSROOT_LINK CMAKE_LINKER CMAKE_LINKER_TYPE
           CMAKE_AR CMAKE_RANLIB CMAKE_MSVC_RUNTIME_LIBRARY
-          AGNI_CLANG AGNI_LLVM_VERSION CRUX_LINKER CRUX_SELECTED_LLD CRUX_ARCHIVER AGNI_LLVM_AR
-          CRUX_RUNTIME_TRIPLE CRUX_RUNTIME_VARIANTS CRUX_RUNTIME_INCLUDES AGNI_HOST_INCLUDE
+          AGNI_CLANG AGNI_LLVM_VERSION AGNI_LINKER AGNI_SELECTED_LLD AGNI_ARCHIVER AGNI_LLVM_AR
+          AGNI_RUNTIME_TRIPLE AGNI_RUNTIME_VARIANTS AGNI_RUNTIME_INCLUDES AGNI_HOST_INCLUDE
           AGNI_HOST_LIB AGNI_SANITIZE AGNI_SANITIZE_THREAD AGNI_FUZZ)
-    crux_identity_field("${setting}" "${${setting}}")
+    agni_identity_field("${setting}" "${${setting}}")
   endforeach()
   foreach(lang IN ITEMS C CXX)
     foreach(prop IN ITEMS COMPILER COMPILER_ARG1 COMPILER_ID COMPILER_VERSION COMPILER_TARGET
             COMPILER_EXTERNAL_TOOLCHAIN COMPILER_FRONTEND_VARIANT STANDARD_INCLUDE_DIRECTORIES
             COMPILER_LINKER COMPILER_LINKER_ID COMPILER_LINKER_VERSION IMPLICIT_INCLUDE_DIRECTORIES
             IMPLICIT_LINK_DIRECTORIES IMPLICIT_LINK_LIBRARIES STANDARD_LIBRARIES)
-      crux_identity_field("${lang}_${prop}" "${CMAKE_${lang}_${prop}}")
+      agni_identity_field("${lang}_${prop}" "${CMAKE_${lang}_${prop}}")
     endforeach()
   endforeach()
 
@@ -47,7 +47,7 @@ function(crux_identity_inputs)
       cmake/CompilerTargets.cmake cmake/FormatterBootstrap.cmake cmake/ToolTargets.cmake
       scripts/build_id.cmake scripts/compiler_identity.cmake
       scripts/find_libclang.cmake scripts/link_command.cmake scripts/embed_runtime.cmake
-      scripts/embed_text.cmake ${CRUX_RUNTIME_INPUTS} ${AGNI_FORMATTER_SOURCES})
+      scripts/embed_text.cmake ${AGNI_RUNTIME_INPUTS} ${AGNI_FORMATTER_SOURCES})
   set(pending agni_bootstrap agni)
   set(visited "")
   while(pending)
@@ -65,7 +65,7 @@ function(crux_identity_inputs)
             INTERPROCEDURAL_OPTIMIZATION MSVC_RUNTIME_LIBRARY)
       get_property(value TARGET "${target}" PROPERTY "${prop}")
       if(NOT "${value}" STREQUAL "")
-        crux_identity_field("${target}.${prop}" "${value}")
+        agni_identity_field("${target}.${prop}" "${value}")
       endif()
     endforeach()
     # CMake 3.29+ can select a linker separately from CMAKE_LINKER. Custom
@@ -77,17 +77,17 @@ function(crux_identity_inputs)
     if(NOT linker)
       set(linker SYSTEM)
     endif()
-    crux_identity_field("${target}.LINKER_TYPE" "${linker}")
+    agni_identity_field("${target}.LINKER_TYPE" "${linker}")
     foreach(lang IN ITEMS C CXX)
       set(mapping "CMAKE_${lang}_USING_LINKER_${linker}")
-      crux_identity_field("${target}.${mapping}" "${${mapping}}")
+      agni_identity_field("${target}.${mapping}" "${${mapping}}")
     endforeach()
     foreach(prop IN ITEMS SOURCES LINK_DEPENDS LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)
       get_property(entries TARGET "${target}" PROPERTY "${prop}")
       foreach(raw IN LISTS entries)
         agni_identity_input("${target}" "${prop}" "${raw}" entry)
         if(NOT raw STREQUAL entry)
-          crux_identity_field("${target}.${prop}" "${raw}")
+          agni_identity_field("${target}.${prop}" "${raw}")
         endif()
         if(prop MATCHES "LINK_LIBRARIES$")
           if(TARGET "${entry}")
@@ -99,7 +99,7 @@ function(crux_identity_inputs)
           continue()
         endif()
         cmake_path(ABSOLUTE_PATH entry BASE_DIRECTORY "${dir}" NORMALIZE OUTPUT_VARIABLE input)
-        if(input STREQUAL CRUX_RUNTIME_INC OR input STREQUAL CRUX_NATVIS_INC)
+        if(input STREQUAL AGNI_RUNTIME_INC OR input STREQUAL AGNI_NATVIS_INC)
           continue()
         endif()
         list(APPEND inputs "${input}")
@@ -108,7 +108,7 @@ function(crux_identity_inputs)
           foreach(option IN ITEMS COMPILE_FLAGS COMPILE_OPTIONS COMPILE_DEFINITIONS INCLUDE_DIRECTORIES)
             get_property(value SOURCE "${input}" TARGET_DIRECTORY "${target}" PROPERTY "${option}")
             if(NOT "${value}" STREQUAL "")
-              crux_identity_field("${relative}.${option}" "${value}")
+              agni_identity_field("${relative}.${option}" "${value}")
             endif()
           endforeach()
         endif()
@@ -155,12 +155,12 @@ function(crux_identity_inputs)
   set(headers "")
   if(CMAKE_CONFIGURATION_TYPES)
     foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
-      crux_identity_rule("${config}" "${generated}/${config}")
+      agni_identity_rule("${config}" "${generated}/${config}")
       list(APPEND headers "${generated}/${config}/build_id.hpp")
     endforeach()
     string(APPEND generated "/$<CONFIG>")
   else()
-    crux_identity_rule("${CMAKE_BUILD_TYPE}" "${generated}")
+    agni_identity_rule("${CMAKE_BUILD_TYPE}" "${generated}")
     list(APPEND headers "${generated}/build_id.hpp")
   endif()
   foreach(target IN ITEMS agni_compiler agni)
@@ -169,21 +169,21 @@ function(crux_identity_inputs)
       target_include_directories(${target} BEFORE PRIVATE "${generated}")
     endif()
   endforeach()
-  set(CRUX_BUILD_ID_HEADERS "${headers}" PARENT_SCOPE)
+  set(AGNI_BUILD_ID_HEADERS "${headers}" PARENT_SCOPE)
 endfunction()
 
-function(crux_identity_rule config directory)
+function(agni_identity_rule config directory)
   string(TOUPPER "${config}" upper)
-  crux_identity_field(config "${config}")
+  agni_identity_field(config "${config}")
   foreach(flag IN ITEMS C_FLAGS CXX_FLAGS EXE_LINKER_FLAGS STATIC_LINKER_FLAGS)
-    crux_identity_field("${flag}" "${CMAKE_${flag}}")
-    crux_identity_field("${flag}_${upper}" "${CMAKE_${flag}_${upper}}")
+    agni_identity_field("${flag}" "${CMAKE_${flag}}")
+    agni_identity_field("${flag}_${upper}" "${CMAKE_${flag}_${upper}}")
   endforeach()
   foreach(target IN LISTS visited)
     foreach(prop IN ITEMS LINK_FLAGS STATIC_LIBRARY_FLAGS INTERPROCEDURAL_OPTIMIZATION)
       get_property(value TARGET "${target}" PROPERTY "${prop}_${upper}")
       if(NOT "${value}" STREQUAL "")
-        crux_identity_field("${target}.${prop}_${upper}" "${value}")
+        agni_identity_field("${target}.${prop}_${upper}" "${value}")
       endif()
     endforeach()
   endforeach()
@@ -194,10 +194,10 @@ function(crux_identity_rule config directory)
     OUTPUT "${header}"
     COMMAND "${CMAKE_COMMAND}" "-DSOURCE_ROOT=${CMAKE_CURRENT_SOURCE_DIR}"
             "-DINPUT_LIST=${controls}/identity-inputs.txt" "-DCONTEXT_FILE=${directory}/identity-context.txt"
-            "-DCONFIG_HEADER=${controls}/config.hpp" "-DASAN_HEADER=${CRUX_ASAN_OPTIONS_H}"
+            "-DCONFIG_HEADER=${controls}/config.hpp" "-DASAN_HEADER=${AGNI_ASAN_OPTIONS_H}"
             "-DOUTPUT=${header}" -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/build_id.cmake"
     DEPENDS ${paths} "${controls}/identity-inputs.txt" "${directory}/identity-context.txt"
-            "${controls}/config.hpp" ${CRUX_ASAN_OPTIONS_H}
+            "${controls}/config.hpp" ${AGNI_ASAN_OPTIONS_H}
     COMMENT "Computing compiler build identity (${config})"
     VERBATIM)
 endfunction()

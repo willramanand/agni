@@ -27,7 +27,7 @@ AGNI = unittest_agni()
 
 def base_env() -> dict[str, str]:
     env = os.environ.copy()
-    env.setdefault("CRUX_STDLIB_DIR", str(REPO / "stdlib"))
+    env.setdefault("AGNI_STDLIB_DIR", str(REPO / "stdlib"))
     if "AGNI_INTERNAL_VENDOR_ROOT" not in env:
         for cand in (
             REPO / "build-release" / "vendor-stage",

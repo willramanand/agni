@@ -9,7 +9,7 @@
 // - nothing resolved -> the rewritten log equals the log, byte for byte;
 // - no frames -> the rewritten log equals the log.
 //
-// With CRUX_LIBFUZZER this is a libFuzzer target (Linux, CRUX_FUZZ=ON). Without it a replay main
+// With AGNI_LIBFUZZER this is a libFuzzer target (Linux, AGNI_FUZZ=ON). Without it a replay main
 // runs every file of the given directories (ctest fuzz-replay-symbolize over tests/fuzz/h1/).
 
 #include "cli/SymbolizeSupport.hpp"
@@ -69,7 +69,7 @@ extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
     return 0;
 }
 
-#ifndef CRUX_LIBFUZZER
+#ifndef AGNI_LIBFUZZER
 // NOLINTNEXTLINE(misc-const-correctness) -- Standard C++ main signature requires char**.
 auto main(int argc, char** argv) -> int
 {

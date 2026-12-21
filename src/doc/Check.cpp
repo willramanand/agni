@@ -53,7 +53,7 @@ auto IsVersion(const std::string& text) -> bool
 // An `@example` runs only through its first ```agni fence (doc_examples): a
 // line starting with three backticks whose info string is `agni` or `agni
 // attrs`.
-auto HasCruxFence(std::string_view text) -> bool
+auto HasAgniFence(std::string_view text) -> bool
 {
     for (size_t pos = 0; pos <= text.size();)
     {
@@ -106,7 +106,7 @@ struct Checker
             }
             return true;
         }
-        if (tag.m_Name == "example" && !HasCruxFence(tag.m_Text))
+        if (tag.m_Name == "example" && !HasAgniFence(tag.m_Text))
         {
             Report("W0711", "@example has no ```agni fence (it is not run)", tag.m_Span);
         }

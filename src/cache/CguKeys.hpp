@@ -17,7 +17,7 @@ struct Partition;
 // Everything outside the program that shapes a CGU's object (D41).
 struct CguKeyContext
 {
-    std::string m_BuildId;      // compiler sources + build settings (CRUX_BUILD_ID)
+    std::string m_BuildId;      // compiler sources + build settings (AGNI_BUILD_ID)
     std::string m_LlvmIdentity; // configured LLVM library: version, path, size, mtime
     std::string m_TargetJson;   // target_description_json of the selected target
     std::string m_Triple;

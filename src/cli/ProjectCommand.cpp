@@ -525,7 +525,7 @@ auto RunProject(const ProjectRequest& invocation) -> int
     const ProjectEnvironment k_Environment = std::move(*envRes);
     if (report.m_Command == "--version")
     {
-        std::cout << "agni " CRUX_COMPILER_VERSION "\n";
+        std::cout << "agni " AGNI_COMPILER_VERSION "\n";
         return 0;
     }
     if (const auto k_Ok = SelectTarget(options, report); !k_Ok)

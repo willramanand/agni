@@ -236,12 +236,12 @@ def validate(args):
     print("Package manifests and locks", record["manifests"], record["locks"], flush=True)
     run(configure(agni, build, llvm, env))
     cache_text = (build / "CMakeCache.txt").read_text(encoding="utf-8")
-    require(f"CRUX_SELECTED_LLD:INTERNAL={llvm}/bin/ld.lld" in cache_text.splitlines(),
+    require(f"AGNI_SELECTED_LLD:INTERNAL={llvm}/bin/ld.lld" in cache_text.splitlines(),
             "configured linker differs from the selected LLVM release")
     config = (build / "generated/config.hpp").read_text(encoding="utf-8")
     for macro, path in (("STDLIB_DIR", agni / "stdlib"), ("CLANG_PATH", env["AGNI_CLANG"]),
                         ("LLVM_LIBRARY", llvm / "lib/libLLVM-23.so")):
-        require(f'#define CRUX_{macro} R"({path})"' in config, f"unexpected {macro} in generated config")
+        require(f'#define AGNI_{macro} R"({path})"' in config, f"unexpected {macro} in generated config")
     run(["cmake", "--build", build, "--parallel", args.jobs, "--target", "agni"])
     record["executables"] = files_identity(build, ["agni"])
     cache = ["--cache", args.vendor_cache.resolve()] if args.vendor_cache else ["--fetch"]

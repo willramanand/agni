@@ -34,17 +34,17 @@ here); no prompts. Exit code 0 only if every requested gate passed.
 G12, G3 and G4 (heavy suites) start together once the gates before them are done, each with its own timeout and kill;
 G10 runs alone after both finished (D132: TSan wall-time-bound tests). Lines still print in the fixed order with
 each gate's own seconds (D89). A failure under concurrency is a FAIL (no retry); for a load flake lower that gate's
-CRUX_TEST_JOBS (-GateEnv G4:CRUX_TEST_JOBS=4) or -Jobs. -GateEnv CRUX_TEST_JOBS does not reach the conformance-* /
-ir-sink-equivalence-* shards: their ctest ENVIRONMENT pins it to 2 (CRUX_SUITE_SHARD_JOBS); lower -Jobs for those.
+AGNI_TEST_JOBS (-GateEnv G4:AGNI_TEST_JOBS=4) or -Jobs. -GateEnv AGNI_TEST_JOBS does not reach the conformance-* /
+ir-sink-equivalence-* shards: their ctest ENVIRONMENT pins it to 2 (AGNI_SUITE_SHARD_JOBS); lower -Jobs for those.
 -Serial runs all three one after another, as before.
--Jobs (T2, history.md#gate-speed-t1 `### T2`): ctest -j for G2 and G3; default $env:CRUX_GATE_JOBS, else a quarter of the
+-Jobs (T2, history.md#gate-speed-t1 `### T2`): ctest -j for G2 and G3; default $env:AGNI_GATE_JOBS, else a quarter of the
 logical CPUs (min 1). Tests that run their own workers carry a CTest PROCESSORS weight (conformance-* and
 ir-sink-equivalence-* shards 2 = their worker count, borrow-diff / borrow-model / fmt-cx 4), so -j packs by CPU need,
 not process count; ctest starts the longest tests first (CTestCostData.txt history, else the CMake COST hints, D-T2.7).
 -Jobs 1 = the old serial G3.
 Heavy-gate slots (D-T2.5, scripts/heavy_gate_lock.ps1): G3 and full G8 (no -TidySince) each hold one machine-wide
-slot while they run (default 1 slot: lanes take turns; -HeavySlots / CRUX_HEAVY_GATE_SLOTS = 2 lets two overlap).
-A gate that waits prints one "heavy-gate: ... waiting" line; after -HeavyWaitMin (CRUX_HEAVY_GATE_WAIT_MIN, default
+slot while they run (default 1 slot: lanes take turns; -HeavySlots / AGNI_HEAVY_GATE_SLOTS = 2 lets two overlap).
+A gate that waits prints one "heavy-gate: ... waiting" line; after -HeavyWaitMin (AGNI_HEAVY_GATE_WAIT_MIN, default
 90) it runs anyway and its line says CONTENDED. A killed holder frees its slot (the lock is an open file handle).
 <mirror> (G4, G10): before the first Linux gate the worktree is copied to WSL ext4 by scripts/wsl_mirror.py,
 ~/tmp/crux-gates/<worktree leaf>-<path hash>/src, kept between runs (incremental Linux builds; D90, D130). The file
@@ -115,9 +115,9 @@ if (!$LogDir) {
 $LogDir = [IO.Path]::GetFullPath($LogDir)
 [void](New-Item -ItemType Directory -Force -Path $LogDir)
 $scripts = Join-Path $Worktree 'scripts'
-# ctest -j for G2 / G3 (T2): -Jobs, else CRUX_GATE_JOBS, else a quarter of the logical CPUs.
-if ($Jobs -lt 1) { $Jobs = if ($env:CRUX_GATE_JOBS) { [int]$env:CRUX_GATE_JOBS } else { [Math]::Max(1, [int][Math]::Floor([Environment]::ProcessorCount / 4)) } }
-if ($Jobs -lt 1) { [Console]::Error.WriteLine("gates: CRUX_GATE_JOBS=$($env:CRUX_GATE_JOBS): want >= 1"); exit 2 }
+# ctest -j for G2 / G3 (T2): -Jobs, else AGNI_GATE_JOBS, else a quarter of the logical CPUs.
+if ($Jobs -lt 1) { $Jobs = if ($env:AGNI_GATE_JOBS) { [int]$env:AGNI_GATE_JOBS } else { [Math]::Max(1, [int][Math]::Floor([Environment]::ProcessorCount / 4)) } }
+if ($Jobs -lt 1) { [Console]::Error.WriteLine("gates: AGNI_GATE_JOBS=$($env:AGNI_GATE_JOBS): want >= 1"); exit 2 }
 $ctestJobs = "$Jobs"
 # This script's own copy (not the worktree's): the lock must match across lanes on older branches too.
 . (Join-Path $PSScriptRoot 'heavy_gate_lock.ps1')
@@ -464,12 +464,12 @@ function Initialize-GateLog([string]$Gate) {
     }
     # ctest gates on a shared host: hang guards in the test harnesses scale with the CPU load sampled
     # now (tests/host_timing.py); -GateEnv or the caller's environment wins (history.md#gate-speed-t1 ### G2 load flake).
-    if ($Gate -in @('G2', 'G3') -and !$script:stepEnvironment.Contains('CRUX_TEST_TIMEOUT_SCALE') -and !$env:CRUX_TEST_TIMEOUT_SCALE) {
+    if ($Gate -in @('G2', 'G3') -and !$script:stepEnvironment.Contains('AGNI_TEST_TIMEOUT_SCALE') -and !$env:AGNI_TEST_TIMEOUT_SCALE) {
         $scale = Get-TimeoutScale
         # G3 lasts ~1 h and the load sampled at its start says little about the rest (2026-11-25: three
         # ir-sink-equivalence compile-time-limit kills while lanes built, each passing alone): floor 2, cap stays 4.
         if ($Gate -eq 'G3' -and [double]::Parse($scale, [Globalization.CultureInfo]::InvariantCulture) -lt 2) { $scale = '2' }
-        $script:stepEnvironment['CRUX_TEST_TIMEOUT_SCALE'] = $scale
+        $script:stepEnvironment['AGNI_TEST_TIMEOUT_SCALE'] = $scale
     }
     if ($script:stepEnvironment.Count) {
         $shown = ($script:stepEnvironment.Keys | ForEach-Object { "$_=$($script:stepEnvironment[$_])" }) -join ' '

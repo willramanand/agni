@@ -68,11 +68,11 @@ def main():
         "ssl": [os.path.normpath(f"ssl/{s}").replace("\\", "/")
                 for s in cmake_sources(src / "ssl" / "CMakeLists.txt", "${SSL_TEST_EXEC}", ")")],
     }
-    # Same OPENSSL_NO_ASM choice as the library build (D-C25: asm unless CRUX_VENDOR_ASM=0).
+    # Same OPENSSL_NO_ASM choice as the library build (D-C25: asm unless AGNI_VENDOR_ASM=0).
     defines = vendor_c.build_defines(recipe, windows, bool(vendor_c.asm_sources(recipe, src, target, None)))
     defines = [d for d in defines if d != "BORINGSSL_IMPLEMENTATION"]
     defines += [f"BORINGSSL_PREFIX={prefix.rstrip('_')}", "AWS_LC_TEST_ENV",
-                f'CRUX_AWS_LC_TEST_DATA_ROOT="{src.as_posix()}"']
+                f'AGNI_AWS_LC_TEST_DATA_ROOT="{src.as_posix()}"']
     includes = ["-I", str(out / "native-prefix"), "-I", str(src / "include"), "-I", str(src),
                 "-I", str(gtest / "include"), "-I", str(gtest),
                 *[arg for rel in recipe.get("include_dirs", []) for arg in ("-I", str(src / rel))]]

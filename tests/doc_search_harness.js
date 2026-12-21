@@ -52,15 +52,15 @@ const site = args.shift();
 const dataRoot = args.shift();
 const noIndex = args[0] === "--no-index" ? args.shift() !== undefined : false;
 
-const box = new Element("input", "crux-search");
+const box = new Element("input", "agni-search");
 box.hidden = true; // as html.cpp emits it: hidden until search.js runs
-const list = new Element("ul", "crux-results");
+const list = new Element("ul", "agni-results");
 const script = new Element("script");
 script.attributes["data-root"] = dataRoot;
 const location = { href: "" };
 const document = {
   currentScript: null,
-  getElementById: (id) => ({ "crux-search": box, "crux-results": list })[id] || null,
+  getElementById: (id) => ({ "agni-search": box, "agni-results": list })[id] || null,
   createElement: (tag) => new Element(tag),
 };
 const window = { location };

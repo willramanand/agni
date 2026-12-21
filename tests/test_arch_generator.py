@@ -12,7 +12,7 @@ import gen_arch_intrinsics as generator
 
 def schema(text):
     lines = text.splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith("// CRUX_ARCH_ROW("))
+    start = next(i for i, line in enumerate(lines) if line.startswith("// AGNI_ARCH_ROW("))
     return lines[start:start + 6]
 
 
@@ -24,7 +24,7 @@ class ArchGeneratorTest(unittest.TestCase):
               patch.object(generator, "macro_rows", return_value=[])):
             for arch in generator.ARCHES.values():
                 with self.subTest(target=arch["triple"]):
-                    expected = (ROOT / "src" / "codegen" / arch["out"]).read_text(encoding="utf-8")
+                    expected = (ROOT / "src" / "target" / arch["out"]).read_text(encoding="utf-8")
                     actual = schema(generator.generate("clang", arch))
                     self.assertIn("Agni result, Agni params", actual[0])
                     self.assertEqual(schema(expected), actual)

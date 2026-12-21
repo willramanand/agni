@@ -1,5 +1,5 @@
 install(TARGETS agni RUNTIME DESTINATION bin)
-install(DIRECTORY "${CRUX_STDLIB_DIR}/" DESTINATION share/agni/stdlib FILES_MATCHING PATTERN "*.agni")
+install(DIRECTORY "${AGNI_STDLIB_DIR}/" DESTINATION share/agni/stdlib FILES_MATCHING PATTERN "*.agni")
 # H1.3b debugger formatters (docs/history.md#toolchain "Debugger formatters").
 install(FILES runtime/debug/crux.natvis runtime/debug/crux_lldb.py runtime/debug/crux_gdb.py
   DESTINATION share/agni/debug)

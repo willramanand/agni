@@ -29,7 +29,7 @@ import borrow_shapes as shapes
 import compiler_pair
 from cpp_source import check_ir_parser
 import ctest_shard
-from ctest_shard import load_tests  # noqa: F401  (CRUX_TEST_SHARD=i/n: ctest shards, T2 D-T2.2)
+from ctest_shard import load_tests  # noqa: F401  (AGNI_TEST_SHARD=i/n: ctest shards, T2 D-T2.2)
 from host_timing import SCALE  # hang guards x shared-host load (D337)
 from schema_check import validate
 import sql_backends
@@ -50,9 +50,9 @@ C_INTEROP = json.loads((ROOT / "docs/c_interop_cases.json").read_text())
 SYNTAX = json.loads((ROOT / "docs/syntax_adjustment_cases.json").read_text())
 # D152: the TSan build (CMake AGNI_SANITIZE_THREAD) sets 3; every other build leaves it unset = 1, so no
 # bound moves outside the sanitizer build. Absolute CPU bounds scale by it; CPU ratios give way to units.
-CPU_FACTOR = float(os.environ.get("CRUX_SANITIZER_CPU_FACTOR", "1"))
+CPU_FACTOR = float(os.environ.get("AGNI_SANITIZER_CPU_FACTOR", "1"))
 if CPU_FACTOR < 1:
-    raise SystemExit(f"CRUX_SANITIZER_CPU_FACTOR={CPU_FACTOR}: must be >= 1")
+    raise SystemExit(f"AGNI_SANITIZER_CPU_FACTOR={CPU_FACTOR}: must be >= 1")
 
 
 INVOKE_LOCK = threading.Lock()
@@ -74,11 +74,11 @@ os.environ.setdefault("AGNI_DAEMON", "off")
 
 def arch_rows(table):
     """(name, tags, result, params) per generated std::arch row (H7.5). An immediate row
-    (CRUX_ARCH_IMM_ROW, D-C395) appears twice, its immediate param spelled `#<value>` for the
+    (AGNI_ARCH_IMM_ROW, D-C395) appears twice, its immediate param spelled `#<value>` for the
     lowest and the highest accepted value."""
     text = table.read_text()
-    rows = re.findall(r'^CRUX_ARCH_ROW\("(\w+)", "([^"]*)", "([^"]*)", "([^"]*)"', text, re.M)
-    for m in re.finditer(r'^CRUX_ARCH_IMM_ROW\("(\w+)", "([^"]*)", "([^"]*)", "([^"]*)", .*, '
+    rows = re.findall(r'^AGNI_ARCH_ROW\("(\w+)", "([^"]*)", "([^"]*)", "([^"]*)"', text, re.M)
+    for m in re.finditer(r'^AGNI_ARCH_IMM_ROW\("(\w+)", "([^"]*)", "([^"]*)", "([^"]*)", .*, '
                          r'(\d+), (-?\d+), ((?:"[^"]*" ?)+)\)$', text, re.M):
         name, tags, result, params, imm, lo = m.groups()[:6]
         values = ''.join(re.findall(r'"([^"]*)"', m.group(7))).split(';')
@@ -497,7 +497,7 @@ class CompilerTests(unittest.TestCase):
         CPU, not wall: CPU stays put when ctest -j and other builds share the host, wall does
         not. The 20 s timeout is only the hang guard.
 
-        CRUX_TEST_EXPECT_STD_SNAPSHOT=1 (ctest std-snapshot-threads): every successful `build`
+        AGNI_TEST_EXPECT_STD_SNAPSHOT=1 (ctest std-snapshot-threads): every successful `build`
         must hydrate std from `std.cxmod`. A cold miss (no snapshot yet for this context)
         reruns the build into a fresh project cache, which must hit; its result is returned."""
         if isinstance(args, tuple):
@@ -513,7 +513,7 @@ class CompilerTests(unittest.TestCase):
             vs = _find_vendor_stage()
             if vs is not None:
                 env = dict(env or {}, AGNI_INTERNAL_VENDOR_ROOT=str(vs))
-        if (os.environ.get("CRUX_TEST_EXPECT_STD_SNAPSHOT") != "1" or not args or
+        if (os.environ.get("AGNI_TEST_EXPECT_STD_SNAPSHOT") != "1" or not args or
                 args[0] != "build" or {"--timings", "--no-incremental"} & set(map(str, args)) or
                 {"AGNI_STD_CACHE", "AGNI_STD_SNAPSHOT"} & set(env or ())):
             return self.invoke_once(*args, env=env, timeout=timeout)
@@ -4528,7 +4528,7 @@ fn main(): i32 {
         nested="var x: i32 = 0; var y: i32 = 0; var r: &i32 = &x;"+"while (x > 1) { discard r; r = &y;"*64+"discard r;"+"}"*64
         self.accept("module nested_loops; fn main(): i32 {"+nested+"return 0; }",env=SHIPPED_ENGINE)
 
-    @unittest.skipUnless(os.environ.get("CRUX_SLOW_TESTS"),"slow: its own ctest (loop-rounds)")
+    @unittest.skipUnless(os.environ.get("AGNI_SLOW_TESTS"),"slow: its own ctest (loop-rounds)")
     def test_loop_rounds_above_old_cap(self):
         # Review finding: the loop-round cap (256) had no test. 260 links take 261+ rounds (the
         # old binary stopped with "did not converge within 256 iterations"). Cubic in N (N rounds
@@ -4894,7 +4894,7 @@ fn main(): i32 {
                     seen.add(data["status"])
             self.assertEqual(seen,{"success","error"},name)
 
-    @unittest.skipUnless(os.environ.get("CRUX_SLOW_TESTS"),"slow: its own ctest (borrow-scaling)")
+    @unittest.skipUnless(os.environ.get("AGNI_SLOW_TESTS"),"slow: its own ctest (borrow-scaling)")
     def test_borrow_scaling_slow(self):
         # S1 sizes (history.md#borrow-stopgap Notes S1), Release CPU ratio <= 6 (D106).
         self.borrow_scaling({"whiles":40,"seqloops":1000,"discards":15},cpu_ratio=6)
@@ -5023,7 +5023,7 @@ fn main(): i32 {
         # refusal spends the whole ceiling at any size; the 1 MB case is test_borrow_work_ceiling_slow.
         self.check_borrow_work_ceiling(5600,260_000)
 
-    @unittest.skipUnless(os.environ.get("CRUX_SLOW_TESTS"),"slow: its own ctest (borrow-scaling)")
+    @unittest.skipUnless(os.environ.get("AGNI_SLOW_TESTS"),"slow: its own ctest (borrow-scaling)")
     def test_borrow_work_ceiling_slow(self):
         # D449: a 1 MB superlinear body (n = 21000) is refused at the 8M ceiling, not k x bytes
         # (32 x 1.03 MB = 33M, ~12 s Debug before the cap), within D87's 10 s Debug CPU.
@@ -22531,8 +22531,8 @@ fn main(): i32 {
         clang = benchmark_compile.cache_values(COMPILER.parent).get("AGNI_CLANG")
         if not clang:
             self.skipTest("compiler build has no CMakeCache.txt naming AGNI_CLANG")
-        probe = COMPILER.parent / ("crux-layout-probe.exe" if os.name == "nt"
-                                   else "crux-layout-probe")
+        probe = COMPILER.parent / ("agni-layout-probe.exe" if os.name == "nt"
+                                   else "agni-layout-probe")
         targets = re.findall(r"^target (\S+) ", subprocess.run(
             [str(probe)], capture_output=True, text=True, check=True).stdout, re.M)
         self.assertEqual(len(targets), 6, targets)
@@ -42828,13 +42828,13 @@ fn main(): i32 {
 
     def test_std_string_lossy_differential(self):
         # R5.5b: seeded random differential of String.from_utf8_lossy vs the C++ reference
-        # (src/Utf8.h crux_utf8_decode + crux_utf8_maximal_subpart, run by `crux-utf8-tests
+        # (src/Utf8.h agni_utf8_decode + agni_utf8_maximal_subpart, run by `agni-utf8-tests
         # --lossy-hash N`). Both sides share one xorshift64 input stream and fold every output
         # byte + length into one hash; the program returns 42 when its hash matches.
-        # CRUX_LOSSY_INPUTS sets N (10^6 in the full tier; the fast smoke tier runs fewer).
-        inputs = int(os.environ.get("CRUX_LOSSY_INPUTS", "1000000"))
-        reference = COMPILER.parent / ("crux-utf8-tests.exe" if os.name == "nt"
-                                       else "crux-utf8-tests")
+        # AGNI_LOSSY_INPUTS sets N (10^6 in the full tier; the fast smoke tier runs fewer).
+        inputs = int(os.environ.get("AGNI_LOSSY_INPUTS", "1000000"))
+        reference = COMPILER.parent / ("agni-utf8-tests.exe" if os.name == "nt"
+                                       else "agni-utf8-tests")
         self.assertTrue(reference.exists(), reference)
         run = subprocess.run([str(reference), "--lossy-hash", str(inputs)], capture_output=True,
                              text=True, timeout=120 * SCALE)
@@ -43587,9 +43587,9 @@ fn main(): i32 {
         # R5.4b: seeded random op sequences on ArrayList<i64> vs a Python list model. The Crux
         # program and the model share one xorshift64 stream and fold every result (popped /
         # removed values, lengths, capacities after shrink, final contents) into one hash; the
-        # program returns 42 when its hash matches the model's. CRUX_ARRAYLIST_SEQUENCES sets
+        # program returns 42 when its hash matches the model's. AGNI_ARRAYLIST_SEQUENCES sets
         # the count (10^5 in the full tier; the fast smoke tier runs fewer). O0 + O2.
-        sequences = int(os.environ.get("CRUX_ARRAYLIST_SEQUENCES", "100000"))
+        sequences = int(os.environ.get("AGNI_ARRAYLIST_SEQUENCES", "100000"))
         expected = arraylist_model_hash(sequences)
         program = self.ARRAYLIST_PRELUDE + (
             "fn next(s: &mut u64): u64 { var x = *s; x = x ^ (x << 13); x = x ^ (x >> 7);"
@@ -45012,7 +45012,7 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
         table = ROOT / 'src' / 'target' / 'arch_intrinsics.inc'
         rows = []
         for name, tags, result, params in re.findall(
-                r'^CRUX_ARCH_ROW\("(\w+)", "([^"]*)", "([^"]*)", "([^"]*)"', table.read_text(),
+                r'^AGNI_ARCH_ROW\("(\w+)", "([^"]*)", "([^"]*)", "([^"]*)"', table.read_text(),
                 re.M):
             ps = [p for p in params.split(',') if p]
             if (set(tags.split(',')) <= host_tags and (result in vectors or result in ints)
@@ -91275,14 +91275,14 @@ def run_parallel(jobs):
     import concurrent.futures
     import re
     import threading
-    # CRUX_TEST_SHARD=i/n (ctest shards conformance-*, ir-sink-equivalence-*): this shard's names only.
+    # AGNI_TEST_SHARD=i/n (ctest shards conformance-*, ir-sink-equivalence-*): this shard's names only.
     names = ctest_shard.pick(f"CompilerTests.{name}" for name in unittest.TestLoader().getTestCaseNames(CompilerTests))
     # Single tests vary from milliseconds to tens of seconds; small chunks keep workers balanced.
     chunk = max(1, int(os.environ.get("CRUX_TEST_CHUNK", "1")))
     chunks = [names[i:i + chunk] for i in range(0, len(names), chunk)]
-    # The first failing worker stops the run (fast feedback) unless CRUX_TEST_NO_FAILFAST=1: the full
+    # The first failing worker stops the run (fast feedback) unless AGNI_TEST_NO_FAILFAST=1: the full
     # ctest gates (conformance, ir-sink-equivalence) set it so one failure cannot hide later ones.
-    no_failfast = os.environ.get("CRUX_TEST_NO_FAILFAST") == "1"
+    no_failfast = os.environ.get("AGNI_TEST_NO_FAILFAST") == "1"
     stop = threading.Event()
     lock = threading.Lock()
     totals = {"ran": 0, "skipped": 0, "failed": 0}
@@ -91291,8 +91291,8 @@ def run_parallel(jobs):
     def work(batch):
         if stop.is_set():
             return
-        env = dict(os.environ, CRUX_TEST_JOBS="1")
-        env.pop("CRUX_TEST_SHARD", None)  # the batch is already this shard's
+        env = dict(os.environ, AGNI_TEST_JOBS="1")
+        env.pop("AGNI_TEST_SHARD", None)  # the batch is already this shard's
         batch_started = time.monotonic()
         result = subprocess.run([sys.executable, str(Path(__file__).resolve()), str(COMPILER), str(REPORT_WORK), *batch],
                                 capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
@@ -91330,21 +91330,21 @@ def run_parallel(jobs):
 
 if __name__ == "__main__":
     # Explicit test names or unittest options run serially in-process (unittest-compatible).
-    # CRUX_TEST_JOBS=1 forces the serial runner; the default uses up to 8 workers, capped so
+    # AGNI_TEST_JOBS=1 forces the serial runner; the default uses up to 8 workers, capped so
     # per-test subprocess timeouts keep their margin under load.
-    jobs = int(os.environ.get("CRUX_TEST_JOBS") or min(8, os.cpu_count() or 1))
+    jobs = int(os.environ.get("AGNI_TEST_JOBS") or min(8, os.cpu_count() or 1))
     if jobs > 1 and len(sys.argv) == 1:
         try:
             RUN.rmdir()
         except OSError:
             pass
         sys.exit(run_parallel(jobs))
-    # Explicit names under CRUX_TEST_SHARD (conformance-smoke-*): keep this shard's names; an empty
+    # Explicit names under AGNI_TEST_SHARD (conformance-smoke-*): keep this shard's names; an empty
     # shard would make unittest run every test, so refuse it.
     listed = [arg for arg in sys.argv[1:] if arg.startswith("CompilerTests.")]
     if listed and ctest_shard.shard_spec():
         kept = set(ctest_shard.pick(listed))
         if not kept:
-            raise SystemExit(f"CRUX_TEST_SHARD={os.environ['CRUX_TEST_SHARD']}: no test names left of {len(listed)}")
+            raise SystemExit(f"AGNI_TEST_SHARD={os.environ['AGNI_TEST_SHARD']}: no test names left of {len(listed)}")
         sys.argv[1:] = [arg for arg in sys.argv[1:] if not arg.startswith("CompilerTests.") or arg in kept]
-    unittest.main(verbosity=2, failfast=os.environ.get("CRUX_TEST_NO_FAILFAST") != "1")
+    unittest.main(verbosity=2, failfast=os.environ.get("AGNI_TEST_NO_FAILFAST") != "1")

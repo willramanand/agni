@@ -1,6 +1,6 @@
 // crux doc step 5 (docs/history.md#crux-doc "Steps", D307): src/doc/markdown.cc renders every
 // shared vector exactly like scripts/build_manual.py (tests/test_manual_site.py runs the same
-// file). Usage: crux-doc-markdown-tests <tests/doc/markdown_cases.json>
+// file). Usage: agni-doc-markdown-tests <tests/doc/markdown_cases.json>
 #include "doc/Html.hpp"
 #include "doc/markdown/Markdown.hpp"
 #include "protocol/Json.hpp"
@@ -22,7 +22,7 @@ auto Run(int argc, char** argv) -> int
 {
     if (argc != 2)
     {
-        std::fprintf(stderr, "usage: crux-doc-markdown-tests <markdown_cases.json>\n");
+        std::fprintf(stderr, "usage: agni-doc-markdown-tests <markdown_cases.json>\n");
         return 2;
     }
     const std::ifstream k_In(argv[1], std::ios::binary);
@@ -36,7 +36,7 @@ auto Run(int argc, char** argv) -> int
     auto dataOutcome = Agni::Protocol::TryParseJson(text.str());
     if (!dataOutcome.m_Value)
     {
-        std::fprintf(stderr, "crux-doc-markdown-tests: %s\n", dataOutcome.m_Error.c_str());
+        std::fprintf(stderr, "agni-doc-markdown-tests: %s\n", dataOutcome.m_Error.c_str());
         return 2;
     }
     const auto& data = *dataOutcome.m_Value;

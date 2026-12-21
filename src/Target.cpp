@@ -79,7 +79,7 @@ auto CScalarType(const TargetDescription& target, std::string_view name) -> cons
     struct Row
     {
         std::string_view m_C;
-        const char* m_Crux;
+        const char* m_Agni;
     };
     static constexpr Row k_Fixed[] = {{"c_schar", "i8"},      {"c_uchar", "u8"},      {"c_short", "i16"},
                                       {"c_ushort", "u16"},    {"c_int", "i32"},       {"c_uint", "u32"},
@@ -101,7 +101,7 @@ auto CScalarType(const TargetDescription& target, std::string_view name) -> cons
     {
         if (row.m_C == name)
         {
-            return row.m_Crux;
+            return row.m_Agni;
         }
     }
     return nullptr;

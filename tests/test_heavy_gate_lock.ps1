@@ -28,7 +28,7 @@ $holderFile = Join-Path $Work 'holder.ps1'
 Set-Content -LiteralPath $holderFile $holder
 
 function Start-Holder([string]$Name, [string]$Dir, [int]$HoldMs, [int]$Slots, [double]$WaitMin) {
-    $env:CRUX_GATE_LOCK_DIR = $Dir
+    $env:AGNI_GATE_LOCK_DIR = $Dir
     $log = Join-Path $Work "$Name.log"
     $arguments = @('-NoProfile', '-File', $holderFile, $lockScript, $log, "$HoldMs", "$Slots", ([string]$WaitMin))
     $options = @{}

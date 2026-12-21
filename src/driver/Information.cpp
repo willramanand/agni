@@ -56,10 +56,10 @@ void PrintCapabilities(const TargetDescription& selected)
     std::cout << '{';
     Inventory::Write(std::cout);
     std::cout << ",\"component\":\"agni\",\"compiler\":\"agni\""
-                 ",\"tool_version\":\"" CRUX_COMPILER_VERSION "\",\"compiler_version\":\"" CRUX_COMPILER_VERSION
-                 "\",\"language_version\":\"" CRUX_LANGUAGE_VERSION
-                 "\",\"syntax_addendum_version\":\"" CRUX_SYNTAX_ADDENDUM_VERSION
-                 "\",\"llvm_version\":\"" CRUX_LLVM_VERSION "\",\"host\":"
+                 ",\"tool_version\":\"" AGNI_COMPILER_VERSION "\",\"compiler_version\":\"" AGNI_COMPILER_VERSION
+                 "\",\"language_version\":\"" AGNI_LANGUAGE_VERSION
+                 "\",\"syntax_addendum_version\":\"" AGNI_SYNTAX_ADDENDUM_VERSION
+                 "\",\"llvm_version\":\"" AGNI_LLVM_VERSION "\",\"host\":"
               << Agni::Support::JsonString(HostTarget().m_Name)
               << ",\"formatter\":{\"command\":\"agni "
                  "fmt\",\"engine\":\"shared_frontend\","
@@ -105,7 +105,7 @@ auto HandleInformationRequest(const FileRequest& request, Source& source) -> boo
     }
     if (request.m_Command == "--version")
     {
-        std::cout << "agni " CRUX_COMPILER_VERSION "\n";
+        std::cout << "agni " AGNI_COMPILER_VERSION "\n";
         return true;
     }
     if (request.m_Command == "capabilities")

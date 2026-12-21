@@ -338,18 +338,18 @@ class Bounds:
 
 
 def shard_chapters(chapters: list[Path]) -> list[Path]:
-    """CRUX_TEST_SHARD=i/n (ctest manual-doctest-<i>, T2 D-T2.3): this shard's chapters. Chapters are dealt
+    """AGNI_TEST_SHARD=i/n (ctest manual-doctest-<i>, T2 D-T2.3): this shard's chapters. Chapters are dealt
     largest first (```agni fence count) round robin, so the n shards together check each chapter once and
     split the blocks about evenly; unset = every chapter."""
-    spec = os.environ.get("CRUX_TEST_SHARD")
+    spec = os.environ.get("AGNI_TEST_SHARD")
     if not spec:
         return chapters
     try:
         index, count = (int(part) for part in spec.split("/"))
     except ValueError:
-        raise SystemExit(f"CRUX_TEST_SHARD={spec!r}: want i/n")
+        raise SystemExit(f"AGNI_TEST_SHARD={spec!r}: want i/n")
     if count < 1 or not 0 <= index < count:
-        raise SystemExit(f"CRUX_TEST_SHARD={spec!r}: want 0 <= i < n")
+        raise SystemExit(f"AGNI_TEST_SHARD={spec!r}: want 0 <= i < n")
     weight = {path: path.read_text(encoding="utf-8").count("```agni") for path in chapters}
     dealt = sorted(chapters, key=lambda path: (-weight[path], path.name))
     return sorted(dealt[index::count])

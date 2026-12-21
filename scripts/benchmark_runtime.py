@@ -632,7 +632,7 @@ def main():
     capabilities = json.loads(execute([compiler, "capabilities", "--format", "json"], work, env))
     tools = {"clang": execute([clang, "--version"], work, env),
              "rust": execute([rust, "--version", "--verbose"], work, env) if rust else None}
-    selected_lld=cache.get("CRUX_SELECTED_LLD")
+    selected_lld=cache.get("AGNI_SELECTED_LLD")
     tools["linker"]=execute([selected_lld or clang.with_name("lld-link.exe"),"--version"],work,env) if selected_lld or os.name=="nt" else "system default"
     result = {"schema_version": "0.1", "compiler": capabilities,
               "started_utc": datetime.now(timezone.utc).isoformat(),

@@ -71,7 +71,7 @@ struct Lexical
     std::vector<char> m_Open;
 };
 
-constexpr std::string_view k_SlotAlias = "__crux_probe_slot";
+constexpr std::string_view k_SlotAlias = "__agni_probe_slot";
 
 auto IdentifierChar(char c) -> bool;
 auto SkipBlankBack(const std::string& text, size_t at) -> size_t;

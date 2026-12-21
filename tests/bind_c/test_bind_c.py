@@ -311,7 +311,7 @@ def cache_cases(agni, work):
     expect("cache: other libclang (toolchain change) -> miss (tries to load it)",
            other.returncode == 1 and "cannot load libclang" in other.stderr, other.stderr)
     # rf1-c nit: a same-size libclang with other bytes (upgrade) is a miss too (content digest).
-    chosen = os.environ.get("CRUX_TEST_LIBCLANG")
+    chosen = os.environ.get("AGNI_TEST_LIBCLANG")
     real = Path(chosen) if chosen else None
     if real is not None and real.is_file():
         fake = cache / "same-size" / real.name

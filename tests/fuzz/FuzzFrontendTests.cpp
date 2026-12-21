@@ -1,6 +1,6 @@
-// Frontend fuzz harness. CRUX_FUZZ_STAGE selects how far one input travels:
+// Frontend fuzz harness. AGNI_FUZZ_STAGE selects how far one input travels:
 // 0 lexer, 1 parser, 2 checker, 3 borrow checker, 4 formatter.
-// With CRUX_LIBFUZZER the libFuzzer runtime supplies main(); otherwise a replay main runs the
+// With AGNI_LIBFUZZER the libFuzzer runtime supplies main(); otherwise a replay main runs the
 // harness over files and directories so the corpus doubles as a portable regression test.
 #include "borrow/Check.hpp"
 #include "diagnostics/Recovery.hpp"
@@ -26,8 +26,8 @@
 #include <utility>
 #include <vector>
 
-#ifndef CRUX_FUZZ_STAGE
-#error "define CRUX_FUZZ_STAGE"
+#ifndef AGNI_FUZZ_STAGE
+#error "define AGNI_FUZZ_STAGE"
 #endif
 
 namespace
@@ -37,7 +37,7 @@ namespace
 [[noreturn, maybe_unused]]
 void Crash()
 {
-#ifdef CRUX_LIBFUZZER
+#ifdef AGNI_LIBFUZZER
     std::abort();
 #else
     std::fflush(stderr);
@@ -56,7 +56,7 @@ auto EmptyModuleRoot() -> const std::filesystem::path&
             std::fprintf(stderr, "fuzz_frontend: %s\n", ec.message().c_str());
             Crash();
         }
-        auto path = k_Temp / "crux-fuzz-empty-root";
+        auto path = k_Temp / "agni-fuzz-empty-root";
         std::filesystem::create_directories(path, ec);
         if (ec)
         {
@@ -136,7 +136,7 @@ auto RunStage(Agni::Source& source) -> bool
 {
     using namespace Agni;
     ClearThreadBail();
-    if constexpr (CRUX_FUZZ_STAGE == 5)
+    if constexpr (AGNI_FUZZ_STAGE == 5)
     {
         // The default (sparse) engine against the dense oracle (D176): same diagnostics, except
         // a budget refusal (E0002) on either side (D169: units differ by design). E9000 on
@@ -184,9 +184,9 @@ auto RunStage(Agni::Source& source) -> bool
     {
         return false;
     }
-    if constexpr (CRUX_FUZZ_STAGE == 4)
+    if constexpr (AGNI_FUZZ_STAGE == 4)
     {
-#ifdef CRUX_FUZZ_INJECT_F0001
+#ifdef AGNI_FUZZ_INJECT_F0001
         // Self-test build: proves a self-check failure fails the harness.
         RecordFailure(source, {"F0001", "injected formatter self-check failure", {0, 0}, std::nullopt});
         std::fprintf(stderr, "formatter self-check failed: %s\n", source.m_Diagnostics.back().m_Message.c_str());
@@ -218,7 +218,7 @@ auto RunStage(Agni::Source& source) -> bool
     {
         return false;
     }
-    if constexpr (CRUX_FUZZ_STAGE == 0)
+    if constexpr (AGNI_FUZZ_STAGE == 0)
     {
         return true;
     }
@@ -227,7 +227,7 @@ auto RunStage(Agni::Source& source) -> bool
     {
         return false;
     }
-    if (CRUX_FUZZ_STAGE == 1)
+    if (AGNI_FUZZ_STAGE == 1)
     {
         return true;
     }
@@ -249,7 +249,7 @@ auto RunStage(Agni::Source& source) -> bool
     {
         return false; // a diagnosed input; never borrow-checked
     }
-    if constexpr (CRUX_FUZZ_STAGE == 3)
+    if constexpr (AGNI_FUZZ_STAGE == 3)
     {
         uint64_t work = 0;
         if (!TryCheckBorrows(program, work))
@@ -294,7 +294,7 @@ extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
     return 0;
 }
 
-#ifndef CRUX_LIBFUZZER
+#ifndef AGNI_LIBFUZZER
 // NOLINTNEXTLINE(misc-const-correctness) -- Standard C++ main signature requires char**.
 auto main(int argc, char** argv) -> int
 {

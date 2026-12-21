@@ -15,10 +15,10 @@ def captured_link(config, objects, output):
     """The direct linker argv agni runs (src/main.cpp link_command), from the generated config."""
     text = config.read_text()
     define = lambda name: re.search(r"#define " + name + r" (.*)", text).group(1)
-    linker = re.fullmatch(r'R"\((.*)\)"', define("CRUX_LINKER_PATH")).group(1)
-    captured = re.findall(r'R"crux\((.*?)\)crux"', define("CRUX_LINK_ARGUMENTS"))
-    placeholder_in = re.fullmatch(r'"(.*)"', define("CRUX_LINK_INPUT_PLACEHOLDER")).group(1)
-    placeholder_out = re.fullmatch(r'"(.*)"', define("CRUX_LINK_OUTPUT_PLACEHOLDER")).group(1)
+    linker = re.fullmatch(r'R"\((.*)\)"', define("AGNI_LINKER_PATH")).group(1)
+    captured = re.findall(r'R"crux\((.*?)\)crux"', define("AGNI_LINK_ARGUMENTS"))
+    placeholder_in = re.fullmatch(r'"(.*)"', define("AGNI_LINK_INPUT_PLACEHOLDER")).group(1)
+    placeholder_out = re.fullmatch(r'"(.*)"', define("AGNI_LINK_OUTPUT_PLACEHOLDER")).group(1)
     if not captured: raise RuntimeError(f"{config}: no captured link command (check-only compiler?)")
     arguments = [linker]
     for argument in captured:
@@ -86,7 +86,7 @@ def main():
         cache = metadata_path.parent
         # Use the configured pinned backend, without assuming clang is on PATH.
         config_text = (compiler.parent/"generated"/"config.hpp").read_text()
-        clang = re.search(r'#define CRUX_CLANG_PATH R"\((.*)\)"', config_text).group(1)
+        clang = re.search(r'#define AGNI_CLANG_PATH R"\((.*)\)"', config_text).group(1)
         # One object per CGU (P1c D33), in CGU order, from the shared store (P1c 14b, D40).
         store = cache.parent.parent/"objects"
         cgu_objects = [store/(cgu["key"]+".o") for cgu in json.loads(metadata_path.read_text())["cgus"]]
@@ -111,7 +111,7 @@ def main():
     result = {"schema_version": "0.1", "host": platform.platform(), "processor": platform.processor(), "logical_cpus": os.cpu_count(), "compiler": str(compiler), "compiler_build": args.compiler_build, "language_optimization": "-O2" if args.release else "-O0", "llvm_version": capabilities["llvm_version"], "target":target, "workload": "3 local modules: main, public API and 32 chained integer helpers; edits change an imported private body or public return type", "measurements": summary, "stage_samples": stages, "unsupported": {"generic_addition": "generics unsupported", "selective_dependency_rebuild": "all loaded modules currently share one object"}, "notes": "Cold means compiler artifact cache miss, not cold OS filesystem cache. Small sample count; p95 is a rough observed tail. No C/Rust comparison."}
     result["compiler_version"]=capabilities["compiler_version"]
     result["harness_sha256"]=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
-    result["selected_lld"]=cache_values.get("CRUX_SELECTED_LLD") or ("bundled lld-link" if os.name=="nt" else "system default")
+    result["selected_lld"]=cache_values.get("AGNI_SELECTED_LLD") or ("bundled lld-link" if os.name=="nt" else "system default")
     result["compiler_sha256"]=hashlib.sha256(compiler.read_bytes()).hexdigest()
     result["toolchain_environment"]={key:environment.get(key) for key in ("INCLUDE","LIB")}
     result["output_validation"]="every timed build executed and checked after the timing interval"

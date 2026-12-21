@@ -170,7 +170,7 @@ auto main(int argc, char** argv) -> int
 {
     if (argc != 2)
     {
-        std::fprintf(stderr, "ir-failure: usage: crux-ir-failure-tests WORK\n");
+        std::fprintf(stderr, "ir-failure: usage: agni-ir-failure-tests WORK\n");
         return 1;
     }
     Excerpt();

@@ -155,11 +155,11 @@ def discover_projects(root):
                 self.assertIn(f"-DCMAKE_CXX_COMPILER={self.llvm / 'bin/clang++'}", argv)
                 self.assertIn("-DAGNI_LLVM_VERSION=23.1.6", argv)
                 stdlib = self.root / "other" if mutation == "stdlib" else self.src / "stdlib"
-                write(build / "CMakeCache.txt", f"CRUX_SELECTED_LLD:INTERNAL={self.llvm}/bin/ld.lld\n")
+                write(build / "CMakeCache.txt", f"AGNI_SELECTED_LLD:INTERNAL={self.llvm}/bin/ld.lld\n")
                 write(build / "generated/config.hpp",
-                      f'#define CRUX_STDLIB_DIR R"({stdlib})"\n'
-                      f'#define CRUX_CLANG_PATH R"({self.llvm / "bin/clang"})"\n'
-                      f'#define CRUX_LLVM_LIBRARY R"({self.llvm / "lib/libLLVM-23.so"})"\n')
+                      f'#define AGNI_STDLIB_DIR R"({stdlib})"\n'
+                      f'#define AGNI_CLANG_PATH R"({self.llvm / "bin/clang"})"\n'
+                      f'#define AGNI_LLVM_LIBRARY R"({self.llvm / "lib/libLLVM-23.so"})"\n')
             if argv[:2] == ["cmake", "--build"]:
                 self.assertEqual(argv[argv.index("--target") + 1:], ["agni"])
                 if mutation != "missing":

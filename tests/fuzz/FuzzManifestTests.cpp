@@ -9,10 +9,10 @@
 // spelling of the same entries can be smuggled past the parser), and a foreign secret never
 // accepts it.
 //
-// With CRUX_LIBFUZZER this is a libFuzzer target (Linux, scripts/build-linux.sh --fuzz). Without
+// With AGNI_LIBFUZZER this is a libFuzzer target (Linux, scripts/build-linux.sh --fuzz). Without
 // it a replay main runs every file of the given directories (ctest fuzz-replay-manifest over
 // tests/fuzz/manifest/): files named accept-* must parse as raw bytes, refuse-* must not.
-// `crux-fuzz-manifest --write-seeds <dir>` regenerates the seed corpus.
+// `agni-fuzz-manifest --write-seeds <dir>` regenerates the seed corpus.
 //
 // P1c 15: every input also goes through parse_input_manifest (the no-op input manifest, same
 // directory, same trust) with the same contract: raw and MAC'd under the harness secret, under a
@@ -151,7 +151,7 @@ extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
     return 0;
 }
 
-#ifndef CRUX_LIBFUZZER
+#ifndef AGNI_LIBFUZZER
 namespace
 {
 auto Line(const Digest& key, const Digest& digest, std::string_view size) -> std::string

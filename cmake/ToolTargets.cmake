@@ -1,5 +1,5 @@
 # Project commands and the generated formatter are installed-tool concerns.
-add_library(crux_tool STATIC src/CSource.cpp src/Upgrade.cpp src/format/FormatCommand.cpp)
+add_library(agni_tool STATIC src/CSource.cpp src/Upgrade.cpp src/format/FormatCommand.cpp)
 
 # Package resolution needs manifest adapters, with no formatter generation,
 # editor navigation or code generation in its build closure.
@@ -44,14 +44,14 @@ add_library(agni_package STATIC
 # Keep process execution, generation and deployment in the installed tool.
 add_library(agni_veyl_cache OBJECT src/integrations/veyl/Manifest.cpp src/integrations/veyl/Cache.cpp)
 target_include_directories(agni_veyl_cache SYSTEM PRIVATE third_party/tomlplusplus)
-target_link_libraries(agni_veyl_cache PUBLIC crux_frontend)
+target_link_libraries(agni_veyl_cache PUBLIC agni_frontend)
 agni_host_core(agni_veyl_cache)
 add_library(agni_veyl_navigation OBJECT src/integrations/veyl/Navigation.cpp)
-target_link_libraries(agni_veyl_navigation PUBLIC agni_veyl_cache crux_frontend)
+target_link_libraries(agni_veyl_navigation PUBLIC agni_veyl_cache agni_frontend)
 agni_host_core(agni_veyl_navigation)
 target_include_directories(agni_package SYSTEM PRIVATE third_party/tomlplusplus)
 agni_host_core(agni_package)
-target_link_libraries(agni_package PUBLIC crux_frontend PRIVATE crux_noop agni_veyl_cache agni_cache_key)
+target_link_libraries(agni_package PUBLIC agni_frontend PRIVATE agni_noop agni_veyl_cache agni_cache_key)
 if(WIN32)
   target_link_libraries(agni_package PUBLIC ws2_32 shell32 bcrypt advapi32)
 endif()
@@ -102,20 +102,20 @@ add_library(agni_lsp STATIC
 target_link_libraries(agni_lsp PUBLIC agni_doc agni_package PRIVATE agni_veyl_navigation)
 agni_host_core(agni_lsp)
 
-target_link_libraries(crux_tool PUBLIC agni_lsp agni_package)
-add_dependencies(crux_tool agni_formatter_objects)
-target_include_directories(crux_tool PRIVATE "${AGNI_FMT_DIR}")
-target_link_libraries(crux_tool PUBLIC crux_frontend crux_noop crux_codegen agni_formatter)
+target_link_libraries(agni_tool PUBLIC agni_lsp agni_package)
+add_dependencies(agni_tool agni_formatter_objects)
+target_include_directories(agni_tool PRIVATE "${AGNI_FMT_DIR}")
+target_link_libraries(agni_tool PUBLIC agni_frontend agni_noop agni_codegen agni_formatter)
 if(WIN32)
-  target_link_libraries(crux_tool PUBLIC ws2_32 shell32)
+  target_link_libraries(agni_tool PUBLIC ws2_32 shell32)
 endif()
-target_include_directories(crux_tool SYSTEM PRIVATE third_party/tomlplusplus)
-agni_host_core(crux_tool)
+target_include_directories(agni_tool SYSTEM PRIVATE third_party/tomlplusplus)
+agni_host_core(agni_tool)
 add_library(agni_veyl_symbols STATIC src/integrations/veyl/SymbolIndex.cpp)
-target_link_libraries(agni_veyl_symbols PUBLIC crux_frontend)
+target_link_libraries(agni_veyl_symbols PUBLIC agni_frontend)
 agni_host_core(agni_veyl_symbols)
 add_library(agni_veyl_project OBJECT src/integrations/veyl/ProjectBuild.cpp src/integrations/veyl/Deployment.cpp)
-target_link_libraries(agni_veyl_project PUBLIC agni_veyl_symbols agni_veyl_cache crux_frontend)
+target_link_libraries(agni_veyl_project PUBLIC agni_veyl_symbols agni_veyl_cache agni_frontend)
 target_include_directories(agni_veyl_project SYSTEM PRIVATE third_party/tomlplusplus)
 agni_host_core(agni_veyl_project)
 # Route and request parsing stay independent of compiler and integration libraries.
@@ -141,7 +141,7 @@ add_executable(agni src/cli/Main.cpp src/cli/DaemonCommand.cpp src/cli/Symbolize
   src/cli/ProjectPlan.cpp
   src/cli/ProjectCommand.cpp
   src/cli/TerminalMenu.cpp src/cli/SymbolizeSupport.cpp src/ffi/bind_c/BindC.cpp src/ffi/bind_c/Libclang.cpp src/ffi/bind_c/Manifest.cpp src/ffi/bind_c/Overlay.cpp src/ffi/bind_c/Options.cpp src/ffi/bind_c/Watchdog.cpp src/ffi/bind_c/Cache.cpp src/ffi/bind_c/Generator.cpp src/ffi/bind_c/GeneratorMacros.cpp src/ffi/bind_c/GeneratorTypes.cpp src/ffi/bind_c/GeneratorDecls.cpp src/ffi/bind_c/GeneratorCom.cpp)
-target_link_libraries(agni PRIVATE agni_count agni_cache_key crux_tool agni_compiler agni_veyl_export agni_veyl_project agni_cli_route)
+target_link_libraries(agni PRIVATE agni_count agni_cache_key agni_tool agni_compiler agni_veyl_export agni_veyl_project agni_cli_route)
 target_include_directories(agni SYSTEM PRIVATE third_party/tomlplusplus)
 agni_host_core(agni)
 
@@ -149,14 +149,14 @@ if(WIN32)
   # Every executable that runs frontend code reserves main_thread_stack_size (src/Stack.hpp,
   # 8 MiB; the Windows default is 1 MiB): the depth guards of a thread not started by
   # run_on_frontend_stack (test drivers, fuzz harnesses, the thread-start fallback) assume it.
-  target_link_options(crux_frontend INTERFACE "LINKER:/STACK:8388608")
+  target_link_options(agni_frontend INTERFACE "LINKER:/STACK:8388608")
   foreach(tool IN ITEMS agni agni_bootstrap)
     target_link_options(${tool} PRIVATE "LINKER:/MANIFEST:EMBED"
       "LINKER:/INCLUDE:crux_compiler_identity"
-      "LINKER:/MANIFESTINPUT:${CMAKE_CURRENT_SOURCE_DIR}/src/cruxc.manifest")
-    set_property(TARGET ${tool} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/cruxc.manifest")
+      "LINKER:/MANIFESTINPUT:${CMAKE_CURRENT_SOURCE_DIR}/src/agni.manifest")
+    set_property(TARGET ${tool} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/agni.manifest")
   endforeach()
   execute_process(COMMAND "${AGNI_CLANG}" --print-runtime-dir OUTPUT_VARIABLE CLANG_RUNTIME_DIR OUTPUT_STRIP_TRAILING_WHITESPACE)
-  find_library(CRUX_BUILTINS NAMES clang_rt.builtins-x86_64 HINTS "${CLANG_RUNTIME_DIR}" "${CLANG_RUNTIME_DIR}/../windows" REQUIRED NO_DEFAULT_PATH)
-  target_link_libraries(crux_frontend PUBLIC "${CRUX_BUILTINS}")
+  find_library(AGNI_BUILTINS NAMES clang_rt.builtins-x86_64 HINTS "${CLANG_RUNTIME_DIR}" "${CLANG_RUNTIME_DIR}/../windows" REQUIRED NO_DEFAULT_PATH)
+  target_link_libraries(agni_frontend PUBLIC "${AGNI_BUILTINS}")
 endif()

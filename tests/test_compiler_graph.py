@@ -19,12 +19,12 @@ def graph_fixture():
 
     header = ["/build/generated/build_id.hpp"]
     return {
-        "agni": target(["agni_compiler", "crux_tool"], ["generated/formatter/Release/libagni_fmt.a"], header),
-        "crux_tool": target(["agni_formatter_objects"]),
+        "agni": target(["agni_compiler", "agni_tool"], ["generated/formatter/Release/libagni_fmt.a"], header),
+        "agni_tool": target(["agni_formatter_objects"]),
         "agni_formatter_objects": target(["agni_bootstrap"]),
         "agni_bootstrap": target(["agni_compiler"]),
-        "agni_compiler": target(["crux_runtime"], generated=header),
-        "crux_runtime": target(generated=["/build/generated/runtime_objects.inc", "/build/generated/natvis.inc"]),
+        "agni_compiler": target(["agni_runtime"], generated=header),
+        "agni_runtime": target(generated=["/build/generated/runtime_objects.inc", "/build/generated/natvis.inc"]),
     }
 
 
@@ -58,8 +58,8 @@ class GraphTest(unittest.TestCase):
                     dependencies=[]),
                 "agni_protocol": dict(type="STATIC_LIBRARY", sources=[protocol], dependencies=["agni_json_escape"]),
                 "agni_markdown": dict(type="STATIC_LIBRARY", sources=[rendering], dependencies=[]),
-                "agni_doc": dict(type="STATIC_LIBRARY", sources=[html], dependencies=["crux_frontend", "agni_markdown"]),
-                "crux_frontend": dict(dependencies=["agni_protocol"]),
+                "agni_doc": dict(type="STATIC_LIBRARY", sources=[html], dependencies=["agni_frontend", "agni_markdown"]),
+                "agni_frontend": dict(dependencies=["agni_protocol"]),
                 "agni-json-tests": dict(
                     sources=["tests/host/JsonProtocolTests.cpp"],
                     dependencies=["agni_protocol"],
@@ -68,16 +68,16 @@ class GraphTest(unittest.TestCase):
                     sources=["tests/host/MarkdownRecoveryTests.cpp"],
                     dependencies=["agni_markdown"],
                     libraries=[r"Release\agni_markdown.lib"]),
-                "crux_tool": dict(dependencies=[]),
+                "agni_tool": dict(dependencies=[]),
             }
-            for name in ("crux-doc-tests", "crux-doc-markdown-tests"):
+            for name in ("agni-doc-tests", "agni-doc-markdown-tests"):
                 graph[name] = dict(dependencies=["agni_doc"], libraries=['"path with spaces/libagni_doc.a"', "-lagni_markdown"])
             return graph
 
         gate.check_documentation(fixture(), owners)
-        for target, dependency in (("agni_doc", "crux_tool"), ("agni_protocol", "crux_frontend"),
-                                   ("crux_frontend", "agni_doc"), ("agni-json-tests", "agni_doc"),
-                                   ("crux_frontend", "agni_markdown"), ("agni_markdown", "agni_protocol"),
+        for target, dependency in (("agni_doc", "agni_tool"), ("agni_protocol", "agni_frontend"),
+                                   ("agni_frontend", "agni_doc"), ("agni-json-tests", "agni_doc"),
+                                   ("agni_frontend", "agni_markdown"), ("agni_markdown", "agni_protocol"),
                                    ("agni-markdown-recovery-tests", "agni_doc")):
             graph = fixture()
             graph[target]["dependencies"].append(dependency)
@@ -95,13 +95,13 @@ class GraphTest(unittest.TestCase):
         graph["agni_doc"]["dependencies"].remove("agni_markdown")
         with self.assertRaisesRegex(ValueError, "missing agni_markdown"):
             gate.check_documentation(graph, owners)
-        for target in ("agni-json-tests", "agni-markdown-recovery-tests", "crux-doc-tests", "crux-doc-markdown-tests"):
+        for target in ("agni-json-tests", "agni-markdown-recovery-tests", "agni-doc-tests", "agni-doc-markdown-tests"):
             graph = fixture()
-            graph[target]["libraries"].append("-lcrux_tool")
+            graph[target]["libraries"].append("-lagni_tool")
             with self.subTest(target=target), self.assertRaisesRegex(ValueError, "linked libraries"):
                 gate.check_documentation(graph, owners)
         with self.assertRaisesRegex(ValueError, "must belong only"):
-            gate.check_documentation(fixture(), {**owners, protocol: ["agni_protocol", "crux_frontend"]})
+            gate.check_documentation(fixture(), {**owners, protocol: ["agni_protocol", "agni_frontend"]})
         with self.assertRaisesRegex(ValueError, "must belong only"):
             gate.check_documentation(fixture(), {**owners, rendering: ["agni_markdown", "agni_doc"]})
 
@@ -147,9 +147,9 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
                 "agni_veyl_export": ["ModelExport.cpp"], "agni_veyl_cache": ["Cache.cpp", "Manifest.cpp"],
                 "agni_veyl_navigation": ["Navigation.cpp"], "agni_veyl_symbols": ["SymbolIndex.cpp"],
                 "agni_veyl_project": ["Deployment.cpp", "ProjectBuild.cpp"],
-                "crux_frontend": [], "crux-cancel-tests": [], "crux_codegen": [], "veyl-symbol-tests": [],
+                "agni_frontend": [], "agni-cancel-tests": [], "agni_codegen": [], "veyl-symbol-tests": [],
                 "agni_package": [], "agni-package-resolution-tests": [],
-                "agni_lsp": [], "crux-fuzz-lsp": [], "agni_doc": [],
+                "agni_lsp": [], "agni-fuzz-lsp": [], "agni_doc": [],
             }.items():
                 sources = ["src/integrations/veyl/" + f for f in files]
                 graph[name] = dict(sources=sources, dependencies=[], libraries=[])
@@ -159,14 +159,14 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             for node in graph.values():
                 node.setdefault("sources", [])
             graph["agni_veyl_navigation"]["dependencies"].append("agni_veyl_cache")
-            graph["agni_compiler"]["dependencies"].append("crux_frontend")
-            graph["crux-cancel-tests"]["dependencies"].append("crux_frontend")
+            graph["agni_compiler"]["dependencies"].append("agni_frontend")
+            graph["agni-cancel-tests"]["dependencies"].append("agni_frontend")
             graph["veyl-symbol-tests"]["dependencies"].append("agni_veyl_symbols")
             graph["agni_package"]["dependencies"].append("agni_veyl_cache")
             graph["agni-package-resolution-tests"]["dependencies"].append("agni_package")
             graph["agni_lsp"]["dependencies"].extend(["agni_veyl_navigation", "agni_package", "agni_doc"])
-            graph["crux-fuzz-lsp"]["dependencies"].append("agni_lsp")
-            graph["crux_tool"]["dependencies"].extend(["agni_lsp", "agni_package"])
+            graph["agni-fuzz-lsp"]["dependencies"].append("agni_lsp")
+            graph["agni_tool"]["dependencies"].extend(["agni_lsp", "agni_package"])
             graph["agni"]["dependencies"].extend(["agni_veyl_project", "agni_veyl_symbols"])
             for driver in ("agni", "agni_bootstrap"):
                 graph[driver]["dependencies"].append("agni_veyl_export")
@@ -175,26 +175,26 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
 
         gate.check_veyl(*fixture())
         for target, field, value in (
-                ("crux_frontend", "dependencies", "agni_veyl_export"),
-                ("crux-cancel-tests", "dependencies", "crux_codegen"),
-                ("crux_frontend", "sources", "src/backend/llvm/Optimization.cpp"),
-                ("crux-cancel-tests", "libraries", "-l:libagni_veyl_export.a"),
-                ("crux-cancel-tests", "libraries", "C:/build/LLVM.lib"),
+                ("agni_frontend", "dependencies", "agni_veyl_export"),
+                ("agni-cancel-tests", "dependencies", "agni_codegen"),
+                ("agni_frontend", "sources", "src/backend/llvm/Optimization.cpp"),
+                ("agni-cancel-tests", "libraries", "-l:libagni_veyl_export.a"),
+                ("agni-cancel-tests", "libraries", "C:/build/LLVM.lib"),
                 ("agni_veyl_navigation", "dependencies", "agni_veyl_project"),
-                ("crux_tool", "dependencies", "agni_veyl_project"),
+                ("agni_tool", "dependencies", "agni_veyl_project"),
                 ("agni_package", "dependencies", "agni_veyl_navigation"),
                 ("agni_package", "dependencies", "agni_formatter_objects"),
-                ("agni_package", "dependencies", "crux_codegen"),
-                ("agni-package-resolution-tests", "dependencies", "crux_tool"),
+                ("agni_package", "dependencies", "agni_codegen"),
+                ("agni-package-resolution-tests", "dependencies", "agni_tool"),
                 ("agni-package-resolution-tests", "libraries", "C:/build/LLVM.lib"),
                 ("agni_lsp", "dependencies", "agni_compiler"),
-                ("crux-fuzz-lsp", "libraries", "-l:libagni_lowering.a"),
+                ("agni-fuzz-lsp", "libraries", "-l:libagni_lowering.a"),
                 ("agni-package-resolution-tests", "libraries", "agni_partition.lib"),
                 ("agni_lsp", "dependencies", "agni_veyl_project"),
-                ("crux-fuzz-lsp", "dependencies", "crux_tool"),
-                ("crux-fuzz-lsp", "libraries", "-l:libagni_fmt.a"),
+                ("agni-fuzz-lsp", "dependencies", "agni_tool"),
+                ("agni-fuzz-lsp", "libraries", "-l:libagni_fmt.a"),
                 ("agni_package", "libraries", "-l:libagni_fmt.a"),
-                ("agni-package-resolution-tests", "libraries", "C:/build/crux_tool.lib"),
+                ("agni-package-resolution-tests", "libraries", "C:/build/agni_tool.lib"),
                 ("agni_veyl_cache", "sources", "src/integrations/veyl/Deployment.cpp")):
             graph, owners, rows = fixture()
             graph[target][field].append(value)
@@ -205,7 +205,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         with self.assertRaisesRegex(ValueError, "missing exporter archive"):
             gate.check_veyl(graph, owners, rows)
         graph, owners, rows = fixture()
-        owners["src/integrations/veyl/Navigation.cpp"].append("crux_frontend")
+        owners["src/integrations/veyl/Navigation.cpp"].append("agni_frontend")
         with self.assertRaisesRegex(ValueError, "must belong only"):
             gate.check_veyl(graph, owners, rows)
 
@@ -221,26 +221,26 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
                 node["sources"] = []
             graph[archive] = dict(type="STATIC_LIBRARY", sources=[unit],
                                   dependencies=["agni_lowering"], libraries=[])
-            graph["agni_lowering"] = dict(dependencies=["crux_frontend"], sources=[], libraries=[])
-            graph["crux_frontend"] = dict(dependencies=[], sources=[], libraries=[])
-            graph["crux_codegen"] = dict(dependencies=[], sources=[], libraries=[])
+            graph["agni_lowering"] = dict(dependencies=["agni_frontend"], sources=[], libraries=[])
+            graph["agni_frontend"] = dict(dependencies=[], sources=[], libraries=[])
+            graph["agni_codegen"] = dict(dependencies=[], sources=[], libraries=[])
             graph["agni_compiler"]["dependencies"].append(archive)
             graph[fixtures] = dict(dependencies=[archive], sources=[], libraries=[])
-            for name in (probe, "crux-hash-tests"):
+            for name in (probe, "agni-hash-tests"):
                 graph[name] = dict(dependencies=[fixtures, archive], sources=[], libraries=[])
-            for name in ("agni", "agni_bootstrap", probe, "crux-hash-tests"):
+            for name in ("agni", "agni_bootstrap", probe, "agni-hash-tests"):
                 graph[name]["libraries"].append("Release/agni_fast_x64.lib")
             graph["agni"]["libraries"][-1] = '"path with spaces/libagni_fast_x64.a"'
             return graph, {unit: [archive]}, [dict(owner="backend/llvm", current="src/lto.cc")]
 
         gate.check_fast_x64(*fixture())
         for name, field, addition in (
-                (archive, "dependencies", "crux_codegen"),
-                (fixtures, "dependencies", "crux_codegen"),
-                ("crux_frontend", "dependencies", archive),
+                (archive, "dependencies", "agni_codegen"),
+                (fixtures, "dependencies", "agni_codegen"),
+                ("agni_frontend", "dependencies", archive),
                 (archive, "sources", "tests/extra.cc"),
-                ("crux_frontend", "sources", "src/lto.cc"),
-                (probe, "libraries", "-l:libcrux_codegen.a"),
+                ("agni_frontend", "sources", "src/lto.cc"),
+                (probe, "libraries", "-l:libagni_codegen.a"),
                 (probe, "libraries", "/lib/libLLVM-23.so.1"),
                 (probe, "libraries", r"C:\bin\LLVM-C.lib"),
                 (probe, "libraries", "-lagni_link"),
@@ -249,13 +249,13 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             graph[name][field].append(addition)
             with self.subTest(name=name, addition=addition), self.assertRaises(ValueError):
                 gate.check_fast_x64(graph, owners, rows)
-        for name in ("agni", "agni_bootstrap", probe, "crux-hash-tests"):
+        for name in ("agni", "agni_bootstrap", probe, "agni-hash-tests"):
             graph, owners, rows = fixture()
             graph[name]["libraries"].clear()
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "missing fast x64 archive"):
                 gate.check_fast_x64(graph, owners, rows)
         graph, owners, rows = fixture()
-        owners[unit].append("crux_codegen")
+        owners[unit].append("agni_codegen")
         with self.assertRaisesRegex(ValueError, "must belong only"):
             gate.check_fast_x64(graph, owners, rows)
         graph, owners, rows = fixture()
@@ -266,23 +266,23 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
     def test_cache_owners(self):
         graph = {
             "agni_cache_hash": dict(type="STATIC_LIBRARY", sources=["src/base/Hash.cpp"],
-                                    dependencies=["crux_blake3"]),
+                                    dependencies=["agni_blake3"]),
             "agni_cache_key": dict(type="STATIC_LIBRARY", sources=["src/cache/KeyFile.cpp"],
                                    dependencies=["agni_platform"]),
-            "crux_blake3": dict(dependencies=[]),
+            "agni_blake3": dict(dependencies=[]),
             "agni_platform": dict(dependencies=["agni_base"]),
             "agni_base": dict(dependencies=[]),
         }
         owners = {"src/base/Hash.cpp": ["agni_cache_hash"], "src/cache/KeyFile.cpp": ["agni_cache_key"]}
         gate.check_cache_owners(graph, owners)
-        for owner, extra in (("agni_cache_hash", "agni_platform"), ("crux_blake3", "agni_cache_key"),
+        for owner, extra in (("agni_cache_hash", "agni_platform"), ("agni_blake3", "agni_cache_key"),
                              ("agni_cache_key", "agni_cache_hash")):
             graph[owner]["dependencies"].append(extra)
             with self.subTest(owner=owner), self.assertRaisesRegex(ValueError, "dependencies"):
                 gate.check_cache_owners(graph, owners)
             graph[owner]["dependencies"].pop()
         for path, targets in owners.items():
-            targets.append("crux_frontend")
+            targets.append("agni_frontend")
             with self.subTest(path=path), self.assertRaisesRegex(ValueError, "belong only"):
                 gate.check_cache_owners(graph, owners)
             targets.pop()
@@ -310,23 +310,23 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         owners = {path: [name] for name, units in sources.items() for path in units}
         graph[codec]["dependencies"] = ["agni_ast_arena", "agni_cache_hash"]
         graph["agni_ast_arena"] = dict(dependencies=["agni_base", "agni_stack"])
-        graph["agni_cache_hash"] = dict(dependencies=["crux_blake3"])
+        graph["agni_cache_hash"] = dict(dependencies=["agni_blake3"])
         graph["agni_stack"] = dict(dependencies=["agni_platform"])
-        for name in ("crux_blake3", "agni_platform", "agni_base"):
+        for name in ("agni_blake3", "agni_platform", "agni_base"):
             graph[name] = dict(dependencies=[])
-        graph["crux_frontend"] = dict(dependencies=[codec, tables])
+        graph["agni_frontend"] = dict(dependencies=[codec, tables])
         for test, library in ((table_test, tables), (wire_test, codec)):
             fixture = "ProgramTablesTests" if library == tables else "SyntaxCodecWireTests"
             graph[test] = dict(dependencies=[library], sources=[f"tests/cache/{fixture}.cpp"], libraries=[])
         gate.check_snapshot_libraries(graph, owners)
         for name in (tables, codec, wire_test, table_test):
-            graph[name]["dependencies"].append("crux_frontend")
+            graph[name]["dependencies"].append("agni_frontend")
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "dependencies"):
                 gate.check_snapshot_libraries(graph, owners)
             graph[name]["dependencies"].pop()
         for name in (tables, codec):
             path = sources[name][0]
-            owners[path].append("crux_frontend")
+            owners[path].append("agni_frontend")
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "must belong only"):
                 gate.check_snapshot_libraries(graph, owners)
             owners[path].pop()
@@ -335,18 +335,18 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
                 gate.check_snapshot_libraries(graph, owners)
             graph[name]["sources"].pop()
         for name in (wire_test, table_test):
-            for key, value in (("libraries", "-lcrux_frontend"), ("sources", "src/Checker.cpp")):
+            for key, value in (("libraries", "-lagni_frontend"), ("sources", "src/Checker.cpp")):
                 graph[name][key].append(value)
                 with self.subTest(name=name, key=key), self.assertRaises(ValueError):
                     gate.check_snapshot_libraries(graph, owners)
                 graph[name][key].pop()
-        graph["crux_frontend"]["dependencies"].remove(codec)
+        graph["agni_frontend"]["dependencies"].remove(codec)
         with self.assertRaisesRegex(ValueError, "frontend missing"):
             gate.check_snapshot_libraries(graph, owners)
 
     def test_ir_builder_boundary(self):
         archive = "agni_ir"
-        probe = "crux-ir-builder-tests"
+        probe = "agni-ir-builder-tests"
         units = ["src/ir/Builder.cpp", "src/ir/BuilderTypes.cpp",
                  "src/ir/BuilderModule.cpp", "src/ir/BuilderMemory.cpp",
                  "src/ir/TextSink.cpp", "src/ir/OperandText.cpp",
@@ -440,7 +440,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         def fixture():
             graph = {
                 archive: dict(type="STATIC_LIBRARY", sources=[unit], dependencies=[]),
-                "crux_frontend": dict(dependencies=[]),
+                "agni_frontend": dict(dependencies=[]),
                 "agni_base": dict(dependencies=[]),
                 probe: dict(sources=[test_source], dependencies=[archive],
                             libraries=[f'"path with spaces/lib{archive}.a"']),
@@ -456,12 +456,12 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
                 graph[consumer]["dependencies"].clear()
                 gate.check_count(graph, owners)
         for target, field, value, pattern in (
-            (archive, "dependencies", "crux_frontend", f"{archive} dependencies"),
+            (archive, "dependencies", "agni_frontend", f"{archive} dependencies"),
             (archive, "dependencies", "agni_base", f"{archive} dependencies"),
             (archive, "sources", "src/lowering/module.cpp", f"{archive} sources"),
-            (probe, "dependencies", "crux_frontend", f"{archive} test dependencies"),
+            (probe, "dependencies", "agni_frontend", f"{archive} test dependencies"),
             (probe, "sources", "src/ir/TextSink.cpp", f"{archive} test sources"),
-            (probe, "libraries", "crux_frontend.lib", f"{archive} linked libraries"),
+            (probe, "libraries", "agni_frontend.lib", f"{archive} linked libraries"),
             (probe, "libraries", "/usr/lib/libLLVMCore.a", f"{archive} linked libraries"),
         ):
             with self.subTest(target=target, field=field, value=value), self.assertRaisesRegex(ValueError, pattern):
@@ -498,8 +498,8 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         def fixture():
             return {
                 archive: dict(type="STATIC_LIBRARY", sources=list(units), dependencies=[]),
-                "crux_frontend": dict(dependencies=[archive]),
-                "crux-type-tests": dict(dependencies=[archive]),
+                "agni_frontend": dict(dependencies=[archive]),
+                "agni-type-tests": dict(dependencies=[archive]),
                 probe: dict(sources=[test_source], dependencies=[archive],
                             libraries=[f'"path with spaces/lib{archive}.a"']),
             }
@@ -507,52 +507,52 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         check(fixture(), owners)
         if archive == "agni_abi":
             graph = fixture()
-            graph["crux-type-tests"]["dependencies"].clear()
+            graph["agni-type-tests"]["dependencies"].clear()
             with self.assertRaisesRegex(ValueError, "type parser missing"):
                 check(graph, owners)
         for target, field, value in (
-            (archive, "dependencies", "crux_frontend"),
+            (archive, "dependencies", "agni_frontend"),
             (archive, "sources", "src/lowering/CallThunks.cpp"),
-            (probe, "dependencies", "crux_frontend"),
+            (probe, "dependencies", "agni_frontend"),
             (probe, "sources", "src/ir/TextSink.cpp"),
-            (probe, "libraries", "crux_frontend.lib"),
+            (probe, "libraries", "agni_frontend.lib"),
             (probe, "libraries", "/usr/lib/libLLVMCore.a"),
         ):
             with self.subTest(target=target, field=field, value=value), self.assertRaises(ValueError):
                 graph = fixture()
                 graph[target][field].append(value)
                 check(graph, owners)
-        for target, field in (("crux_frontend", "dependencies"), (probe, "libraries")):
+        for target, field in (("agni_frontend", "dependencies"), (probe, "libraries")):
             with self.subTest(missing=target), self.assertRaises(ValueError):
                 graph = fixture()
                 graph[target][field].clear()
                 check(graph, owners)
         with self.assertRaisesRegex(ValueError, "must belong only"):
-            check(fixture(), {**owners, units[0]: [archive, "crux_frontend"]})
+            check(fixture(), {**owners, units[0]: [archive, "agni_frontend"]})
 
     def test_lowering_boundary(self):
         unit = "src/lowering/CallThunks.cpp"
         archive = "agni_lowering"
         probe = "agni-lowering-tests"
         consumers = ("agni_compiler", "agni_fast_x64", "agni_llvm")
-        executables = (probe, "agni", "agni_bootstrap", "crux-c-abi-probe", "crux-debug-unit-tests",
+        executables = (probe, "agni", "agni_bootstrap", "agni-c-abi-probe", "agni-debug-unit-tests",
                        "agni-fast-x64-tests", "agni-llvm-emission-tests")
 
         def fixture():
-            graph = {"crux_frontend": dict(sources=[], dependencies=[], libraries=[]),
-                     archive: dict(type="STATIC_LIBRARY", sources=[unit], dependencies=["crux_frontend"], libraries=[])}
+            graph = {"agni_frontend": dict(sources=[], dependencies=[], libraries=[]),
+                     archive: dict(type="STATIC_LIBRARY", sources=[unit], dependencies=["agni_frontend"], libraries=[])}
             for name in consumers + executables:
                 graph[name] = dict(sources=[], dependencies=[archive], libraries=[])
             for name in executables:
                 graph[name]["libraries"].append(r"C:\build\agni_lowering.lib")
             graph[probe].update(sources=["tests/lowering/LoweringTests.cpp"],
-                                libraries=['"path with spaces/libagni_lowering.a"', "-lcrux_frontend"])
+                                libraries=['"path with spaces/libagni_lowering.a"', "-lagni_frontend"])
             return graph, {unit: [archive]}, [dict(owner="backend/x64", current="src/backend/x64/Elf.cpp")]
 
         gate.check_lowering(*fixture())
         for name, field, value in (
-                ("crux_frontend", "dependencies", archive),
-                ("crux_frontend", "sources", "src/backend/x64/Elf.cpp"),
+                ("agni_frontend", "dependencies", archive),
+                ("agni_frontend", "sources", "src/backend/x64/Elf.cpp"),
                 (archive, "sources", "tests/extra.cc"),
                 (archive, "dependencies", "agni_llvm"),
                 (probe, "dependencies", "agni_fast_x64"),
@@ -571,7 +571,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "missing lowering"):
                 gate.check_lowering(graph, owners, rows)
         graph, owners, rows = fixture()
-        owners[unit].append("crux_frontend")
+        owners[unit].append("agni_frontend")
         with self.assertRaisesRegex(ValueError, "must belong only"):
             gate.check_lowering(graph, owners, rows)
 
@@ -585,31 +585,31 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             return {
                 archive: dict(type="STATIC_LIBRARY", sources=[unit], dependencies=["agni_base"]),
                 "agni_base": dict(dependencies=[]),
-                "crux_frontend": dict(dependencies=[archive]),
+                "agni_frontend": dict(dependencies=[archive]),
                 probe: dict(sources=["tests/partition/CrossUnitTests.cpp"], dependencies=[archive],
                             libraries=['"path with spaces/libagni_partition_policy.a"', "agni_base.lib"]),
             }
 
         gate.check_partition_policy(fixture(), owners)
         for target, field, value in (
-            (archive, "dependencies", "crux_frontend"),
+            (archive, "dependencies", "agni_frontend"),
             (archive, "sources", "src/driver/PartitionPlan.cpp"),
-            (probe, "dependencies", "crux_frontend"),
+            (probe, "dependencies", "agni_frontend"),
             (probe, "sources", "src/cache/Summary.cpp"),
-            (probe, "libraries", "-l:libcrux_frontend.a"),
+            (probe, "libraries", "-l:libagni_frontend.a"),
             (probe, "libraries", r"C:\build\Release\LLVMCore.lib"),
         ):
             with self.subTest(target=target, field=field, value=value), self.assertRaises(ValueError):
                 graph = fixture()
                 graph[target][field].append(value)
                 gate.check_partition_policy(graph, owners)
-        for target, field in (("crux_frontend", "dependencies"), (probe, "libraries")):
+        for target, field in (("agni_frontend", "dependencies"), (probe, "libraries")):
             with self.subTest(missing=target), self.assertRaises(ValueError):
                 graph = fixture()
                 graph[target][field].clear()
                 gate.check_partition_policy(graph, owners)
         with self.assertRaisesRegex(ValueError, "must belong only"):
-            gate.check_partition_policy(fixture(), {unit: [archive, "crux_frontend"]})
+            gate.check_partition_policy(fixture(), {unit: [archive, "agni_frontend"]})
 
     def test_partition_boundary(self):
         archive = "agni_partition"
@@ -620,10 +620,10 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
 
         def fixture():
             graph = {
-                archive: dict(type="STATIC_LIBRARY", sources=[unit], dependencies=["crux_frontend"]),
-                "crux_frontend": dict(dependencies=["agni_partition_policy"]),
+                archive: dict(type="STATIC_LIBRARY", sources=[unit], dependencies=["agni_frontend"]),
+                "agni_frontend": dict(dependencies=["agni_partition_policy"]),
                 "agni_partition_policy": dict(dependencies=[]),
-                "crux_codegen": dict(dependencies=[archive]),
+                "agni_codegen": dict(dependencies=[archive]),
                 "agni_link": dict(dependencies=[]),
             }
             for name, stem in (("memo-template", "MemoTemplate"), ("instance-origin", "InstanceOrigins"),
@@ -636,25 +636,25 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
 
         gate.check_partition(fixture(), owners)
         for target, field, value in (
-            ("crux_frontend", "dependencies", archive),
+            ("agni_frontend", "dependencies", archive),
             (archive, "dependencies", "agni_link"),
             (archive, "sources", policy),
-            (probe, "dependencies", "crux_codegen"),
+            (probe, "dependencies", "agni_codegen"),
             (probe, "sources", "src/driver/InstanceVerdict.cpp"),
-            (probe, "libraries", "-l:libcrux_codegen.a"),
+            (probe, "libraries", "-l:libagni_codegen.a"),
             ("agni-panic-graph-tests", "libraries", "LLVM-23.so"),
         ):
             with self.subTest(target=target, field=field, value=value), self.assertRaises(ValueError):
                 graph = fixture()
                 graph[target][field].append(value)
                 gate.check_partition(graph, owners)
-        for target, field in (("crux_codegen", "dependencies"), (probe, "libraries")):
+        for target, field in (("agni_codegen", "dependencies"), (probe, "libraries")):
             with self.subTest(missing=target), self.assertRaises(ValueError):
                 graph = fixture()
                 graph[target][field].clear()
                 gate.check_partition(graph, owners)
         with self.assertRaisesRegex(ValueError, "must belong only"):
-            gate.check_partition(fixture(), {unit: [archive, "crux_frontend"]})
+            gate.check_partition(fixture(), {unit: [archive, "agni_frontend"]})
         with self.assertRaisesRegex(ValueError, "empty partition"):
             gate.check_partition(fixture(), {policy: ["agni_partition_policy"]})
 
@@ -662,17 +662,17 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         unit = "src/link/Archive.cpp"
         archive = "agni_link"
         probe = "agni-link-tests"
-        vendor = "crux-vendor-link-tests"
-        consumers = ("agni", "agni_bootstrap", probe, vendor, "crux-hash-tests", "crux-llvm-smoke")
+        vendor = "agni-vendor-link-tests"
+        consumers = ("agni", "agni_bootstrap", probe, vendor, "agni-hash-tests", "agni-llvm-smoke")
 
         def fixture():
             graph = graph_fixture()
             for node in graph.values():
                 node["sources"] = []
             graph[archive] = dict(type="STATIC_LIBRARY", sources=[unit],
-                                  dependencies=["crux_frontend"], libraries=[])
-            graph["crux_frontend"] = dict(dependencies=[], sources=[], libraries=[])
-            graph["crux_codegen"] = dict(dependencies=[], sources=[], libraries=[])
+                                  dependencies=["agni_frontend"], libraries=[])
+            graph["agni_frontend"] = dict(dependencies=[], sources=[], libraries=[])
+            graph["agni_codegen"] = dict(dependencies=[], sources=[], libraries=[])
             graph["agni_compiler"]["dependencies"].append(archive)
             for name in consumers[2:]:
                 graph[name] = dict(dependencies=[archive], sources=[], libraries=[])
@@ -683,12 +683,12 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
 
         gate.check_native_link(*fixture())
         for name, field, addition in (
-                (archive, "dependencies", "crux_codegen"),
-                (vendor, "dependencies", "crux_codegen"),
-                ("crux_frontend", "dependencies", archive),
+                (archive, "dependencies", "agni_codegen"),
+                (vendor, "dependencies", "agni_codegen"),
+                ("agni_frontend", "dependencies", archive),
                 (archive, "sources", "tests/extra.cc"),
-                ("crux_frontend", "sources", "src/elf.cc"),
-                (probe, "libraries", "-l:libcrux_codegen.a"),
+                ("agni_frontend", "sources", "src/elf.cc"),
+                (probe, "libraries", "-l:libagni_codegen.a"),
                 (probe, "libraries", "/lib/libLLVM-23.so.1"),
                 (vendor, "libraries", r"C:\bin\LLVM-C.lib"),
                 (vendor, "libraries", "-lagni_fast_x64"),
@@ -703,7 +703,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "missing native link archive"):
                 gate.check_native_link(graph, owners, rows)
         graph, owners, rows = fixture()
-        owners[unit].append("crux_codegen")
+        owners[unit].append("agni_codegen")
         with self.assertRaisesRegex(ValueError, "must belong only"):
             gate.check_native_link(graph, owners, rows)
 
@@ -717,18 +717,18 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             graph = graph_fixture()
             for node in graph.values():
                 node.update(sources=[], include_dirs=[])
-            graph["agni_lowering"] = dict(dependencies=["crux_frontend"], sources=[], libraries=[], include_dirs=[])
+            graph["agni_lowering"] = dict(dependencies=["agni_frontend"], sources=[], libraries=[], include_dirs=[])
             graph[target] = dict(type="STATIC_LIBRARY", sources=[unit], dependencies=["agni_lowering"],
                                  libraries=[], include_dirs=[include])
             graph["agni_compiler"]["dependencies"].append(target)
             graph["agni_compiler"]["include_dirs"].append(include)
-            for name in ("crux_frontend", "agni_link", "agni-llvm-ownership-tests"):
+            for name in ("agni_frontend", "agni_link", "agni-llvm-ownership-tests"):
                 graph[name] = dict(sources=[], dependencies=[], libraries=[], include_dirs=[])
             graph["agni-llvm-ownership-tests"]["include_dirs"].append(include)
-            for name in (probe, "agni-llvm-sink-resources-tests", "crux-llvm-sink-tests", "crux-llvm-smoke"):
+            for name in (probe, "agni-llvm-sink-resources-tests", "agni-llvm-sink-tests", "agni-llvm-smoke"):
                 graph[name] = dict(sources=[], dependencies=[target], libraries=["Release/agni_llvm.lib"],
                                    include_dirs=[include])
-            graph["crux-llvm-smoke"]["dependencies"].append("agni_link")
+            graph["agni-llvm-smoke"]["dependencies"].append("agni_link")
             for name in ("agni", "agni_bootstrap"):
                 graph[name]["libraries"].append('"path with spaces/libagni_llvm.a"')
             return graph, {unit: [target]}, [dict(owner="backend/x64", current="src/elf.cc")]
@@ -736,12 +736,12 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         gate.check_llvm(*fixture())
         for name, field, addition in (
                 (target, "dependencies", "agni_link"),
-                ("crux_frontend", "dependencies", target),
-                (probe, "dependencies", "crux_tool"),
-                ("crux_frontend", "include_dirs", include),
+                ("agni_frontend", "dependencies", target),
+                (probe, "dependencies", "agni_tool"),
+                ("agni_frontend", "include_dirs", include),
                 ("agni", "include_dirs", "/tmp/root/third_party/llvm/include/"),
                 (target, "sources", "tests/extra.cc"),
-                ("crux_frontend", "sources", "src/elf.cc"),
+                ("agni_frontend", "sources", "src/elf.cc"),
                 (probe, "libraries", "-lLLVM"),
                 ("agni", "libraries", "/lib/libLLVM-23.so.1"),
                 ("agni_bootstrap", "libraries", r"C:\bin\LLVM-C.lib")):
@@ -754,7 +754,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         with self.assertRaisesRegex(ValueError, "missing LLVM backend archive"):
             gate.check_llvm(graph, owners, rows)
         graph, owners, rows = fixture()
-        owners[unit].append("crux_frontend")
+        owners[unit].append("agni_frontend")
         with self.assertRaisesRegex(ValueError, "must belong only"):
             gate.check_llvm(graph, owners, rows)
 
@@ -768,7 +768,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             support = ["agni_stack", "agni_base", "agni_count", "agni_platform"]
             graph = {name: dict(dependencies=[]) for name in support}
             graph[target] = dict(type="STATIC_LIBRARY", sources=units.copy(), dependencies=support)
-            graph["crux_frontend"] = dict(dependencies=[target])
+            graph["agni_frontend"] = dict(dependencies=[target])
             graph[probe] = dict(dependencies=[target],
                                 sources=["tests/base/concurrency/WorkerContractTests.cpp"],
                                 libraries=[f"lib{lib}.a" for lib in [target, *support]])
@@ -776,12 +776,12 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
 
         gate.check_concurrency(fixture(), owners)
         for name in (target, probe):
-            for field, item in (("dependencies", "crux_frontend"), ("sources", "src/main.cpp")):
+            for field, item in (("dependencies", "agni_frontend"), ("sources", "src/main.cpp")):
                 graph = fixture()
                 graph[name][field].append(item)
                 with self.subTest(name=name, field=field), self.assertRaises(ValueError):
                     gate.check_concurrency(graph, owners)
-        for item in ("-lcrux_frontend", "libagni_llvm.a", r"C:\tools\LLVM-C.lib"):
+        for item in ("-lagni_frontend", "libagni_llvm.a", r"C:\tools\LLVM-C.lib"):
             graph = fixture()
             graph[probe]["libraries"].append(item)
             with self.subTest(item=item), self.assertRaisesRegex(ValueError, "linked libraries"):
@@ -791,26 +791,26 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         with self.assertRaisesRegex(ValueError, "linked libraries"):
             gate.check_concurrency(graph, owners)
         with self.assertRaisesRegex(ValueError, "Jobserver.cpp"):
-            gate.check_concurrency(fixture(), owners | {units[0]: [target, "crux_frontend"]})
+            gate.check_concurrency(fixture(), owners | {units[0]: [target, "agni_frontend"]})
 
     def test_platform_boundary(self):
         def fixture():
             graph = graph_fixture()
             graph["agni_platform"] = dict(type="STATIC_LIBRARY", dependencies=[])
-            for target in ("agni_compiler", "crux-type-tests", "agni-platform-tests", "crux-capture-tests"):
+            for target in ("agni_compiler", "agni-type-tests", "agni-platform-tests", "agni-capture-tests"):
                 graph[target] = dict(dependencies=["agni_platform"])
             return graph
 
         owners = {"src/platform/Files.cpp": ["agni_platform"], "src/platform/ProcessTuning.cpp": ["agni_platform"]}
         gate.check_platform(fixture(), owners)
-        for target in ("agni_compiler", "crux-type-tests", "agni-platform-tests", "crux-capture-tests"):
+        for target in ("agni_compiler", "agni-type-tests", "agni-platform-tests", "agni-capture-tests"):
             graph = fixture()
             graph[target]["dependencies"].clear()
             with self.subTest(target=target), self.assertRaisesRegex(ValueError, target):
                 gate.check_platform(graph, owners)
-        for target in ("agni_platform", "agni-platform-tests", "crux-capture-tests"):
+        for target in ("agni_platform", "agni-platform-tests", "agni-capture-tests"):
             graph = fixture()
-            graph[target]["dependencies"].append("crux_runtime")
+            graph[target]["dependencies"].append("agni_runtime")
             with self.subTest(target=target), self.assertRaisesRegex(ValueError, target):
                 gate.check_platform(graph, owners)
         graph = fixture()
@@ -823,7 +823,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             gate.check_platform(graph, owners)
         for path in owners:
             duplicate = dict(owners)
-            duplicate[path] = ["agni_platform", "crux_frontend"]
+            duplicate[path] = ["agni_platform", "agni_frontend"]
             with self.subTest(path=path), self.assertRaisesRegex(ValueError, path):
                 gate.check_platform(fixture(), duplicate)
         with self.assertRaisesRegex(ValueError, "empty"):
@@ -832,16 +832,16 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
     def test_bootstrap_closure(self):
         graph = graph_fixture()
         gate.check_boundaries(graph, "/build", "Release", False)
-        graph["crux_runtime"]["dependencies"].append("agni")
+        graph["agni_runtime"]["dependencies"].append("agni")
         with self.assertRaisesRegex(ValueError, "bootstrap cycle"):
             gate.check_boundaries(graph, "/build", "Release", False)
         graph = graph_fixture()
         for fmt in ['"generated/formatter/Debug/agni_fmt.lib"', "nested/libagni_fmt.a",
                     "-lagni_fmt", "-l:libagni_fmt.a", "agni_fmt.LIB"]:
-            graph["crux_runtime"]["libraries"] = [fmt]
+            graph["agni_runtime"]["libraries"] = [fmt]
             with self.subTest(fmt=fmt), self.assertRaisesRegex(ValueError, "links the bootstrapped formatter"):
                 gate.check_boundaries(graph, "/build", "Release", False)
-        del graph["crux_runtime"]
+        del graph["agni_runtime"]
         with self.assertRaisesRegex(ValueError, "missing target"):
             gate.check_boundaries(graph, "/build", "Release", False)
 
@@ -853,7 +853,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             graph["agni"]["libraries"] = libraries
             with self.subTest(libraries=libraries), self.assertRaisesRegex(ValueError, "CLI missing formatter"):
                 gate.check_boundaries(graph, "/build", "Release", False)
-        for name in ("agni", "crux_tool", "agni_formatter_objects", "agni_bootstrap"):
+        for name in ("agni", "agni_tool", "agni_formatter_objects", "agni_bootstrap"):
             graph = graph_fixture()
             graph[name]["dependencies"].clear()
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "missing dependency"):
@@ -866,7 +866,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             gate.check_boundaries(graph, "/build", "Release", False)
         graph["agni_compiler"]["dependencies"].append("agni_base")
         gate.check_boundaries(graph, "/build", "Release", False)
-        graph["agni_base"]["dependencies"].append("crux_runtime")
+        graph["agni_base"]["dependencies"].append("agni_runtime")
         with self.assertRaisesRegex(ValueError, "independent"):
             gate.check_boundaries(graph, "/build", "Release", False)
 
@@ -874,7 +874,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         paths = dict(source="/checkout", build="/build")
         graph = graph_fixture()
         gate.check_generated(graph, paths, "Release", False, False)
-        for target in ("agni", "agni_compiler", "crux_runtime"):
+        for target in ("agni", "agni_compiler", "agni_runtime"):
             graph = graph_fixture()
             graph[target]["generated"][0] = graph[target]["generated"][0].replace("generated", "other")
             with self.subTest(target=target), self.assertRaisesRegex(ValueError, target + " missing generated"):
@@ -883,7 +883,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         graph = graph_fixture()
         for target in ("agni", "agni_compiler"):
             graph[target]["generated"] = ["build/generated/Debug/build_id.hpp"]
-        graph["crux_runtime"]["generated"] = ["build/generated/natvis.inc", "build/generated/runtime_objects.inc"]
+        graph["agni_runtime"]["generated"] = ["build/generated/natvis.inc", "build/generated/runtime_objects.inc"]
         gate.check_generated(graph, paths, "Debug", True, True)
         with self.assertRaisesRegex(ValueError, "missing generated"):
             gate.check_generated(graph, paths, "Release", True, True)

@@ -7,7 +7,7 @@ namespace
 #include "natvis.inc"
 #include "runtime_objects.inc"
 
-#ifdef CRUX_RUNTIME_TRIPLE
+#ifdef AGNI_RUNTIME_TRIPLE
 template <size_t N>
 auto Bytes(const unsigned char (&object)[N]) -> std::string_view
 {
@@ -25,8 +25,8 @@ auto EmbeddedNatvis() -> std::string_view
 
 auto EmbeddedRuntimeTriple() -> std::string_view
 {
-#ifdef CRUX_RUNTIME_TRIPLE
-    return CRUX_RUNTIME_TRIPLE;
+#ifdef AGNI_RUNTIME_TRIPLE
+    return AGNI_RUNTIME_TRIPLE;
 #else
     return {};
 #endif
@@ -34,7 +34,7 @@ auto EmbeddedRuntimeTriple() -> std::string_view
 
 auto EmbeddedRuntimeHasTsan() -> bool
 {
-#ifdef CRUX_RUNTIME_HAS_TSAN
+#ifdef AGNI_RUNTIME_HAS_TSAN
     return true;
 #else
     return false;
@@ -43,8 +43,8 @@ auto EmbeddedRuntimeHasTsan() -> bool
 
 auto EmbeddedInt128(std::string_view llvmTriple) -> std::string_view
 {
-#ifdef CRUX_RUNTIME_TRIPLE
-    if (llvmTriple != CRUX_RUNTIME_TRIPLE)
+#ifdef AGNI_RUNTIME_TRIPLE
+    if (llvmTriple != AGNI_RUNTIME_TRIPLE)
     {
         return {};
     }
@@ -58,12 +58,12 @@ auto EmbeddedInt128(std::string_view llvmTriple) -> std::string_view
 auto EmbeddedRuntime(std::string_view llvmTriple, bool optimized, bool traceResources, bool addressSanitizer,
                      bool threadSanitizer) -> std::string_view
 {
-#ifdef CRUX_RUNTIME_TRIPLE
-    if (llvmTriple != CRUX_RUNTIME_TRIPLE)
+#ifdef AGNI_RUNTIME_TRIPLE
+    if (llvmTriple != AGNI_RUNTIME_TRIPLE)
     {
         return {};
     }
-#ifdef CRUX_RUNTIME_HAS_TSAN
+#ifdef AGNI_RUNTIME_HAS_TSAN
     if (threadSanitizer)
     {
         if (optimized)

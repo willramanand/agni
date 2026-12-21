@@ -122,7 +122,7 @@ def check_generated(graph, paths, config, multi, windows):
     expected = {
         "agni": {build_id},
         "agni_compiler": {build_id},
-        "crux_runtime": {generated / "runtime_objects.inc", generated / "natvis.inc"},
+        "agni_runtime": {generated / "runtime_objects.inc", generated / "natvis.inc"},
     }
     for name, required in expected.items():
         actual = {source / path for path in graph[name]["generated"]}
@@ -145,9 +145,9 @@ def check_boundaries(graph, build, config, windows):
     # The host-built formatter requires bootstrap. A reverse edge from
     # bootstrap to the formatted CLI or its objects introduces a cycle.
     bootstrap = closure(graph, "agni_bootstrap")
-    forbidden = {"agni", "agni_formatter_objects", "crux_tool"}
+    forbidden = {"agni", "agni_formatter_objects", "agni_tool"}
     require(not bootstrap & forbidden, f"bootstrap cycle via {bootstrap & forbidden}")
-    for consumer, producer in (("agni", "crux_tool"), ("crux_tool", "agni_formatter_objects"),
+    for consumer, producer in (("agni", "agni_tool"), ("agni_tool", "agni_formatter_objects"),
                                ("agni_formatter_objects", "agni_bootstrap"),
                                ("agni_bootstrap", "agni_compiler"), ("agni", "agni_compiler")):
         require(producer in graph[consumer]["dependencies"], f"{consumer} missing dependency {producer}")
@@ -178,7 +178,7 @@ def check_cache_owners(graph, owners):
                 f"missing static library {target}")
         compare(set(graph[target]["sources"]), {path}, f"{target} sources")
         require(owners.get(path) == [target], f"{path} must belong only to {target}")
-    compare(closure(graph, hashing), {hashing, "crux_blake3"}, f"{hashing} dependencies")
+    compare(closure(graph, hashing), {hashing, "agni_blake3"}, f"{hashing} dependencies")
     compare(set(graph[storage]["dependencies"]), {"agni_platform"}, f"{storage} dependencies")
 
 
@@ -188,7 +188,7 @@ def check_snapshot_libraries(graph, owners):
     tables = "agni_snapshot_format"
     codec = "agni_syntax_codec"
     syntax_support = {"agni_ast_arena", "agni_stack", "agni_cache_hash",
-                      "agni_platform", "agni_base", "crux_blake3"}
+                      "agni_platform", "agni_base", "agni_blake3"}
     cases = (
         (tables, "agni-program-tables-tests", {"ProgramTables.cpp"}, set()),
         (codec, "agni-syntax-codec-wire-tests",
@@ -198,7 +198,7 @@ def check_snapshot_libraries(graph, owners):
           "SyntaxWriterTypes.cpp", "SyntaxWriterExprs.cpp",
           "SyntaxWriterFunctions.cpp", "SyntaxWriterDecls.cpp"}, syntax_support),
     )
-    frontend = closure(graph, "crux_frontend")
+    frontend = closure(graph, "agni_frontend")
     for name, test, files, support in cases:
         target = graph.get(name)
         require(target and target["type"] == "STATIC_LIBRARY", f"missing static library {name}")
@@ -212,7 +212,7 @@ def check_snapshot_libraries(graph, owners):
         compare(set(graph[test]["sources"]), {f"tests/cache/{fixture}.cpp"}, f"{test} sources")
         for item in graph[test]["libraries"]:
             lib = item.replace("\\", "/").strip('"').split("/")[-1]
-            require(not re.fullmatch(r"(?:-l:?)?(?:lib)?(?:crux_frontend|crux_codegen|agni_compiler|llvm[\w.-]*)"
+            require(not re.fullmatch(r"(?:-l:?)?(?:lib)?(?:agni_frontend|agni_codegen|agni_compiler|llvm[\w.-]*)"
                                      r"(?:\.(?:lib|a|so))?", lib, re.I),
                     f"{test} links {lib}")
         require(name in frontend, f"frontend missing {name}")
@@ -229,14 +229,14 @@ def check_concurrency(graph, owners):
     for path in sorted(units):
         require(owners.get(path) == [target], f"{path} must belong only to {target}")
     compare(closure(graph, target), support | {target}, "agni_concurrency dependencies")
-    require(target in closure(graph, "crux_frontend"), "frontend missing agni_concurrency")
+    require(target in closure(graph, "agni_frontend"), "frontend missing agni_concurrency")
     compare(closure(graph, probe), support | {target, probe}, "worker probe dependencies")
     compare(set(graph[probe]["sources"]), {"tests/base/concurrency/WorkerContractTests.cpp"},
             "worker probe sources")
     archives = set()
     for item in graph[probe]["libraries"]:
         lib = item.replace("\\", "/").strip('"').split("/")[-1].lower()
-        match = re.fullmatch(r"(?:-l:?)?(?:lib)?((?:agni_|crux_|llvm)[\w.-]*?)(?:\.(?:lib|a|so))?", lib)
+        match = re.fullmatch(r"(?:-l:?)?(?:lib)?((?:agni_|llvm)[\w.-]*?)(?:\.(?:lib|a|so))?", lib)
         if match:
             archives.add(match.group(1))
     compare(archives, support | {target}, "worker probe linked libraries")
@@ -246,9 +246,9 @@ def check_platform(graph, owners):
     platform = graph.get("agni_platform")
     require(platform and platform["type"] == "STATIC_LIBRARY" and not platform["dependencies"],
             "agni_platform must be an independent static library")
-    for consumer in ("agni_compiler", "crux-type-tests"):
+    for consumer in ("agni_compiler", "agni-type-tests"):
         require("agni_platform" in closure(graph, consumer), f"{consumer} missing agni_platform")
-    for test in ("agni-platform-tests", "crux-capture-tests"):
+    for test in ("agni-platform-tests", "agni-capture-tests"):
         compare(closure(graph, test), {test, "agni_platform"}, f"{test} dependencies")
     units = {p for p in owners if p.startswith("src/platform/")}
     require(units, "empty platform implementation inventory")
@@ -268,7 +268,7 @@ def check_fast_x64(graph, owners, rows):
     for path in units:
         require(owners[path] == [target], f"{path} must belong only to {target}")
     require(target in graph["agni_compiler"]["dependencies"], "compiler missing fast x64 backend")
-    for name in ("agni", "agni_bootstrap", probe, "crux-hash-tests"):
+    for name in ("agni", "agni_bootstrap", probe, "agni-hash-tests"):
         libraries = {lib.replace("\\", "/").strip('"').split("/")[-1].lower()
                      for lib in graph[name]["libraries"]}
         require(target in closure(graph, name) and
@@ -277,7 +277,7 @@ def check_fast_x64(graph, owners, rows):
 
     # The isolated object oracle exercises the entire encoder without the
     # LLVM implementation, linker, project tool or Veyl adapters.
-    frontend = closure(graph, "crux_frontend")
+    frontend = closure(graph, "agni_frontend")
     require(not frontend.intersection({target, fixtures, probe}), "frontend reaches fast x64")
     compare(closure(graph, target), frontend | {"agni_lowering", target}, "fast x64 dependencies")
     compare(closure(graph, probe), frontend | {"agni_lowering", target, fixtures, probe}, "fast x64 test dependencies")
@@ -287,7 +287,7 @@ def check_fast_x64(graph, owners, rows):
         require(not blocked.intersection(graph[node]["sources"]), f"{node} mixes backend sources")
         for lib in graph[node]["libraries"]:
             name = lib.replace("\\", "/").strip('"').split("/")[-1]
-            require(not re.fullmatch(r"(?:-l:?)?(?:lib)?(?:llvm[\w.-]*|crux_codegen|agni_link|agni_llvm|agni_veyl_\w+)"
+            require(not re.fullmatch(r"(?:-l:?)?(?:lib)?(?:llvm[\w.-]*|agni_codegen|agni_link|agni_llvm|agni_veyl_\w+)"
                                      r"(?:\.(?:lib|a|so))?", name, re.I),
                     f"{node} links {name} in fast x64 oracle")
 
@@ -296,7 +296,7 @@ def compiler_archives(graph, probe):
     archives = set()
     for item in graph[probe]["libraries"]:
         lib = item.replace("\\", "/").strip('"').split("/")[-1].lower()
-        match = re.fullmatch(r"(?:-l:?)?(?:lib)?((?:agni_|crux_|llvm)[\w.-]*?)(?:\.(?:lib|a|so))?", lib)
+        match = re.fullmatch(r"(?:-l:?)?(?:lib)?((?:agni_|llvm)[\w.-]*?)(?:\.(?:lib|a|so))?", lib)
         if match:
             archives.add(match.group(1))
     return archives
@@ -320,19 +320,19 @@ def check_documentation(graph, owners):
     compare(closure(graph, probe), {probe, protocol, "agni_json_escape"}, "JSON test dependencies")
     compare(compiler_archives(graph, probe), {protocol, "agni_json_escape"}, "JSON test linked libraries")
 
-    frontend = closure(graph, "crux_frontend")
+    frontend = closure(graph, "agni_frontend")
     require(protocol in frontend and not {doc, markdown} & frontend, "invalid frontend documentation boundary")
     check_leaf_archive(graph, owners, markdown, renderer, "agni-markdown-recovery-tests",
                        "tests/host/MarkdownRecoveryTests.cpp", doc)
     expected = frontend | {doc, markdown}
     compare(closure(graph, doc), expected, "documentation dependencies")
-    for name in ("crux-doc-tests", "crux-doc-markdown-tests"):
+    for name in ("agni-doc-tests", "agni-doc-markdown-tests"):
         compare(closure(graph, name), expected | {name}, f"{name} dependencies")
         libraries = compiler_archives(graph, name)
         require({doc, markdown} <= libraries <= expected, f"unexpected {name} linked libraries")
 
 
-def check_leaf_archive(graph, owners, target, units, probe, test_source, consumer="crux_frontend"):
+def check_leaf_archive(graph, owners, target, units, probe, test_source, consumer="agni_frontend"):
     """Keep independent value and IR targets usable without the compiler."""
     archive = graph.get(target)
     require(archive and archive["type"] == "STATIC_LIBRARY", f"missing independent {target} archive")
@@ -352,13 +352,13 @@ def check_ir_builder(graph, owners):
                        {"src/ir/Builder.cpp", "src/ir/BuilderTypes.cpp",
                         "src/ir/BuilderModule.cpp", "src/ir/BuilderMemory.cpp",
                         "src/ir/TextSink.cpp", "src/ir/OperandText.cpp",
-                        "src/ir/RecordLayout.cpp"}, "crux-ir-builder-tests", "tests/ir/BuilderTests.cpp")
+                        "src/ir/RecordLayout.cpp"}, "agni-ir-builder-tests", "tests/ir/BuilderTests.cpp")
 
 
 def check_abi(graph, owners):
     check_leaf_archive(graph, owners, "agni_abi", {"src/abi/CallingConvention.cpp"},
                        "agni-calling-convention-tests", "tests/host/CallingConventionTests.cpp")
-    require("agni_abi" in graph["crux-type-tests"]["dependencies"], "type parser missing ABI spellings")
+    require("agni_abi" in graph["agni-type-tests"]["dependencies"], "type parser missing ABI spellings")
 
 
 def check_count(graph, owners):
@@ -394,7 +394,7 @@ def check_lowering(graph, owners, rows):
     for path in sorted(units):
         require(owners[path] == [target], f"{path} must belong only to {target}")
 
-    frontend = closure(graph, "crux_frontend")
+    frontend = closure(graph, "agni_frontend")
     require(target not in frontend, "frontend reaches lowering")
     expected = frontend | {target}
     compare(closure(graph, target), expected, "lowering dependencies")
@@ -407,7 +407,7 @@ def check_lowering(graph, owners, rows):
         require(not compiler_archives(graph, name) - expected, f"{name} links outside lowering dependencies")
     for name in ("agni_compiler", "agni_fast_x64", "agni_llvm"):
         require(target in graph[name]["dependencies"], f"{name} missing lowering dependency")
-    for name in (probe, "agni", "agni_bootstrap", "crux-c-abi-probe", "crux-debug-unit-tests",
+    for name in (probe, "agni", "agni_bootstrap", "agni-c-abi-probe", "agni-debug-unit-tests",
                  "agni-fast-x64-tests", "agni-llvm-emission-tests"):
         require(target in closure(graph, name) and target in compiler_archives(graph, name),
                 f"{name} missing lowering archive")
@@ -422,7 +422,7 @@ def check_partition_policy(graph, owners):
     compare(set(archive["sources"]), {unit}, "partition policy sources")
     require(owners.get(unit) == [target], f"{unit} must belong only to {target}")
     compare(closure(graph, target), {target, "agni_base"}, "partition policy dependencies")
-    require(target in graph["crux_frontend"]["dependencies"], "frontend missing partition policy")
+    require(target in graph["agni_frontend"]["dependencies"], "frontend missing partition policy")
     compare(closure(graph, probe), {probe, target, "agni_base"}, "partition policy test dependencies")
     compare(set(graph[probe]["sources"]), {"tests/partition/CrossUnitTests.cpp"},
             "partition policy test sources")
@@ -440,9 +440,9 @@ def check_partition(graph, owners):
     compare(set(archive["sources"]), units, "partition sources")
     for path in sorted(units):
         require(owners[path] == [target], f"{path} must belong only to {target}")
-    require(target in graph["crux_codegen"]["dependencies"], "driver missing partition library")
-    frontend = closure(graph, "crux_frontend")
-    require(not frontend.intersection({target, "crux_codegen", "agni_link", "agni_fast_x64", "agni_llvm"}),
+    require(target in graph["agni_codegen"]["dependencies"], "driver missing partition library")
+    frontend = closure(graph, "agni_frontend")
+    require(not frontend.intersection({target, "agni_codegen", "agni_link", "agni_fast_x64", "agni_llvm"}),
             "frontend reaches partition, driver or backend")
     compare(closure(graph, target), frontend | {target}, "partition dependencies")
     probes = {
@@ -459,7 +459,7 @@ def check_partition(graph, owners):
         require(libraries.intersection({"agni_partition.lib", "libagni_partition.a"}),
                 f"{probe} missing partition archive")
         for name in libraries:
-            require(not re.fullmatch(r"(?:-l:?)?(?:lib)?(?:llvm[\w.-]*|crux_codegen|agni_link|agni_fast_x64|"
+            require(not re.fullmatch(r"(?:-l:?)?(?:lib)?(?:llvm[\w.-]*|agni_codegen|agni_link|agni_fast_x64|"
                                      r"agni_llvm|agni_veyl_\w+|agni_package)(?:\.(?:lib|a|so))?", name, re.I),
                     f"{probe} links {name}")
 
@@ -474,8 +474,8 @@ def check_native_link(graph, owners, rows):
     for path in units:
         require(owners[path] == [target], f"{path} must belong only to {target}")
     require(target in graph["agni_compiler"]["dependencies"], "compiler missing native link")
-    probes = {"agni-link-tests", "crux-vendor-link-tests"}
-    for name in ("agni", "agni_bootstrap", "crux-hash-tests", "crux-llvm-smoke", *sorted(probes)):
+    probes = {"agni-link-tests", "agni-vendor-link-tests"}
+    for name in ("agni", "agni_bootstrap", "agni-hash-tests", "agni-llvm-smoke", *sorted(probes)):
         libraries = {lib.replace("\\", "/").strip('"').split("/")[-1].lower()
                      for lib in graph[name]["libraries"]}
         require(target in closure(graph, name) and libraries.intersection({"agni_link.lib", "libagni_link.a"}),
@@ -483,7 +483,7 @@ def check_native_link(graph, owners, rows):
 
     # Verify the probes can link independently of LLVM, the encoder, the
     # driver and the editor. Inspect actual libraries as well as CMake edges.
-    frontend = closure(graph, "crux_frontend")
+    frontend = closure(graph, "agni_frontend")
     require(target not in frontend, "frontend reaches native linker")
     compare(closure(graph, target), frontend | {target}, "native link dependencies")
     blocked = {r["current"] for r in rows if r["owner"] in
@@ -495,8 +495,8 @@ def check_native_link(graph, owners, rows):
             require(not blocked.intersection(graph[node]["sources"]), f"{node} mixes native link sources")
             for lib in graph[node]["libraries"]:
                 name = lib.replace("\\", "/").strip('"').split("/")[-1]
-                require(not re.fullmatch(r"(?:-l:?)?(?:lib)?(?:llvm[\w.-]*|crux_codegen|agni_llvm|agni_fast_x64|"
-                                         r"agni_veyl_\w+|crux_tool)(?:\.(?:lib|a|so))?", name, re.I),
+                require(not re.fullmatch(r"(?:-l:?)?(?:lib)?(?:llvm[\w.-]*|agni_codegen|agni_llvm|agni_fast_x64|"
+                                         r"agni_veyl_\w+|agni_tool)(?:\.(?:lib|a|so))?", name, re.I),
                         f"{node} links {name} in native link oracle")
 
 
@@ -510,15 +510,15 @@ def check_llvm(graph, owners, rows):
     for path in units:
         require(owners[path] == [target], f"{path} must belong only to {target}")
     require(target in graph["agni_compiler"]["dependencies"], "compiler missing LLVM backend")
-    frontend = closure(graph, "crux_frontend")
+    frontend = closure(graph, "agni_frontend")
     require(target not in frontend, "frontend reaches LLVM backend")
     compare(closure(graph, target), frontend | {"agni_lowering", target}, "LLVM backend dependencies")
-    probes = {"agni-llvm-emission-tests", "agni-llvm-sink-resources-tests", "crux-llvm-sink-tests"}
+    probes = {"agni-llvm-emission-tests", "agni-llvm-sink-resources-tests", "agni-llvm-sink-tests"}
     for probe in sorted(probes):
         compare(closure(graph, probe), frontend | {"agni_lowering", target, probe}, f"{probe} dependencies")
-    compare(closure(graph, "crux-llvm-smoke"),
-            frontend | {"agni_lowering", target, "crux-llvm-smoke", "agni_link"}, "LLVM smoke dependencies")
-    consumers = probes | {"crux-llvm-smoke", "agni", "agni_bootstrap"}
+    compare(closure(graph, "agni-llvm-smoke"),
+            frontend | {"agni_lowering", target, "agni-llvm-smoke", "agni_link"}, "LLVM smoke dependencies")
+    consumers = probes | {"agni-llvm-smoke", "agni", "agni_bootstrap"}
     for name in sorted(consumers):
         libraries = {lib.replace("\\", "/").strip('"').split("/")[-1].lower()
                      for lib in graph[name]["libraries"]}
@@ -527,7 +527,7 @@ def check_llvm(graph, owners, rows):
 
     # CMake expands PUBLIC includes into consuming targets' compile groups.
     # Disallow the vendored C API outside this small set of private consumers.
-    allowed = probes | {"crux-llvm-smoke", "agni-llvm-ownership-tests", target, "agni_compiler"}
+    allowed = probes | {"agni-llvm-smoke", "agni-llvm-ownership-tests", target, "agni_compiler"}
     exposed = {name for name, node in graph.items() if any(
         path.replace("\\", "/").rstrip("/").lower().endswith("/third_party/llvm/include")
         for path in node["include_dirs"])}
@@ -574,12 +574,12 @@ def check_veyl(graph, owners, rows):
         "agni": set(groups),
         "agni_bootstrap": {"agni_veyl_export"},
         "agni_compiler": set(),
-        "crux_codegen": set(),
-        "crux_frontend": set(),
-        "crux-cancel-tests": set(),
-        "crux_tool": {"agni_veyl_cache", "agni_veyl_navigation"},
+        "agni_codegen": set(),
+        "agni_frontend": set(),
+        "agni-cancel-tests": set(),
+        "agni_tool": {"agni_veyl_cache", "agni_veyl_navigation"},
         "agni_lsp": {"agni_veyl_cache", "agni_veyl_navigation"},
-        "crux-fuzz-lsp": {"agni_veyl_cache", "agni_veyl_navigation"},
+        "agni-fuzz-lsp": {"agni_veyl_cache", "agni_veyl_navigation"},
         "agni_package": {"agni_veyl_cache"},
         "agni-package-resolution-tests": {"agni_veyl_cache"},
         "agni_veyl_navigation": {"agni_veyl_cache", "agni_veyl_navigation"},
@@ -588,7 +588,7 @@ def check_veyl(graph, owners, rows):
         reachable = closure(linked, consumer)
         compare(reachable.intersection(groups), permitted, f"{consumer} Veyl dependencies")
         package_only = consumer in {"agni_package", "agni-package-resolution-tests"}
-        editor = consumer in {"agni_lsp", "crux-fuzz-lsp"}
+        editor = consumer in {"agni_lsp", "agni-fuzz-lsp"}
         if editor:
             require("agni_lsp" in reachable and "agni_doc" in reachable, f"{consumer} bypasses the editor")
         if package_only or editor:
@@ -596,11 +596,11 @@ def check_veyl(graph, owners, rows):
             require(not reachable.intersection({"agni_formatter_objects", "agni_formatter", "agni_bootstrap"}),
                     f"{consumer} requires the formatter or bootstrap compiler")
         frontend_only = package_only or editor or consumer in {
-            "crux_frontend", "crux-cancel-tests", "agni_veyl_navigation", "veyl-symbol-tests"}
+            "agni_frontend", "agni-cancel-tests", "agni_veyl_navigation", "veyl-symbol-tests"}
         if frontend_only:
-            require(not reachable.intersection({"crux_codegen", "agni_fast_x64", "agni_link", "agni_llvm",
+            require(not reachable.intersection({"agni_codegen", "agni_fast_x64", "agni_link", "agni_llvm",
                                                 "agni_lowering", "agni_partition",
-                                                "agni_compiler", "crux_tool"}),
+                                                "agni_compiler", "agni_tool"}),
                     f"{consumer} reaches a backend or driver")
         for target in reachable:
             if frontend_only:
@@ -609,9 +609,9 @@ def check_veyl(graph, owners, rows):
             for library in graph[target]["libraries"]:
                 name = library.replace("\\", "/").strip('"').split("/")[-1]
                 if package_only or editor:
-                    require(not re.fullmatch(r"(?:-l:?)?(?:lib)?(?:agni_fmt|crux_tool)(?:\.(?:lib|a|so))?",
+                    require(not re.fullmatch(r"(?:-l:?)?(?:lib)?(?:agni_fmt|agni_tool)(?:\.(?:lib|a|so))?",
                                              name, re.I), f"{consumer} links {name}")
-                match = re.fullmatch(r"(?:-l:?)?(?:lib)?(agni_veyl_\w+|crux_codegen|agni_fast_x64|agni_link|"
+                match = re.fullmatch(r"(?:-l:?)?(?:lib)?(agni_veyl_\w+|agni_codegen|agni_fast_x64|agni_link|"
                                      r"agni_llvm|agni_lowering|agni_partition|llvm\w*)"
                                      r"(?:\.(?:lib|a|so))?", name, re.I)
                 if match:

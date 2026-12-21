@@ -235,7 +235,7 @@ auto main(int argc, char** argv) -> int
     const bool k_Roles = argc == 3 && std::string_view(argv[1]) == "--roles";
     if (argc != 2 && !k_Roles)
     {
-        std::fprintf(stderr, "usage: crux-lex-probe [--roles] <file.agni>\n");
+        std::fprintf(stderr, "usage: agni-lex-probe [--roles] <file.agni>\n");
         return 2;
     }
     const char* file = argv[argc - 1];

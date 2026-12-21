@@ -5,7 +5,7 @@ add_test(NAME borrow-options COMMAND agni-borrow-options-tests)
 set_tests_properties(borrow-options PROPERTIES LABELS fast)
 
 add_executable(agni-borrow-tests tests/borrow/CheckBorrowsTests.cpp)
-target_link_libraries(agni-borrow-tests PRIVATE crux_frontend)
+target_link_libraries(agni-borrow-tests PRIVATE agni_frontend)
 agni_host_core(agni-borrow-tests)
 add_test(NAME borrow-contracts COMMAND agni-borrow-tests)
 set_tests_properties(borrow-contracts PROPERTIES LABELS fast)

@@ -155,7 +155,7 @@ src/checker.cpp,src/sema/passes/TraitValidation.cpp,sema,src/sema/passes/TraitVa
 src/checker.cpp,src/sema/passes/DeferredAssertions.hpp,sema,src/sema/passes/DeferredAssertions.hpp,6,all,,specialize dual-kind default bodies validate default conformances evaluate deferred static_assert and const for obligations and check generic export C functions
 src/checker.cpp,src/sema/passes/DeferredAssertions.cpp,sema,src/sema/passes/DeferredAssertions.cpp,6,all,crux_frontend,specialize dual-kind default bodies validate default conformances evaluate deferred static_assert and const for obligations and check generic export C functions
 src/crash.hpp,src/platform/Crash.hpp,platform,src/platform/Crash.hpp,3,all,,worker crash handlers
-src/cruxc.manifest,src/cruxc.manifest,driver,src/driver/agni.manifest,5,windows,,Windows linker input
+src/cruxc.manifest,src/agni.manifest,driver,src/driver/agni.manifest,5,windows,,Windows linker input
 src/daemon.cpp,src/Daemon.cpp,daemon,src/daemon/daemon.cc,5,all,crux_frontend,split by responsibility
 src/daemon.cpp,src/daemon/WireProtocol.hpp,daemon,src/daemon/WireProtocol.hpp,5,all,,daemon wire protocol binary helpers and ASCII helpers
 src/daemon.cpp,src/daemon/WireProtocol.cpp,daemon,src/daemon/WireProtocol.cpp,5,all,crux_frontend,daemon wire protocol binary helpers and frame codecs

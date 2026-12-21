@@ -28,11 +28,11 @@ class BuildError(Exception):
 def versions() -> tuple[str, str]:
     """Language version + compiler version, read from the files that define them (no hand-typed numbers)."""
     config = (ROOT / "src" / "config.hpp.in").read_text(encoding="utf-8")
-    lang = re.search(r'#define\s+CRUX_LANGUAGE_VERSION\s+"([^"]+)"', config)
+    lang = re.search(r'#define\s+AGNI_LANGUAGE_VERSION\s+"([^"]+)"', config)
     cmake = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
     comp = re.search(r"project\(\s*Agni\s+VERSION\s+([0-9.]+)", cmake)
     if not lang or not comp:
-        raise BuildError("cannot read CRUX_LANGUAGE_VERSION / project VERSION")
+        raise BuildError("cannot read AGNI_LANGUAGE_VERSION / project VERSION")
     return lang.group(1), comp.group(1)
 
 

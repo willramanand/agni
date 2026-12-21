@@ -15,9 +15,9 @@ add_test(NAME core-math-vendor-check COMMAND "${Python3_EXECUTABLE}" -I
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_vendor_core_math.py")
 set_tests_properties(core-math-vendor-check PROPERTIES LABELS fast)
 # H7.7 stop rule: every crux_math_* archive member links without libc (errno / TLS / libm).
-if(CRUX_INT128_ARCHIVE AND AGNI_LLVM_NM)
+if(AGNI_INT128_ARCHIVE AND AGNI_LLVM_NM)
   add_test(NAME math-archive COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_math_archive.py"
-    "${AGNI_LLVM_NM}" "${CRUX_INT128_ARCHIVE}")
+    "${AGNI_LLVM_NM}" "${AGNI_INT128_ARCHIVE}")
   set_tests_properties(math-archive PROPERTIES LABELS fast)
 endif()
 # Vendored C pipeline (history.md#vendored-c step 1): fast = MANIFEST + license check; vendor-zlib-ng =
@@ -44,17 +44,17 @@ set_tests_properties(vendor-repro PROPERTIES LABELS "vendor;network" TIMEOUT 900
   ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
 # Same, archives only, for aws-lc (NASM asm path) + the net libs: ~2 min of cold builds -> slow.
 # The curl recipe still depends on the Windows configuration.
-set(crux_vendor_net_libs nghttp2)
+set(agni_vendor_net_libs nghttp2)
 if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  list(APPEND crux_vendor_net_libs c-ares)
+  list(APPEND agni_vendor_net_libs c-ares)
 endif()
 if(WIN32)
-  list(APPEND crux_vendor_net_libs curl)
+  list(APPEND agni_vendor_net_libs curl)
 endif()
-set(CRUX_VENDOR_REPRO_NET aws-lc ${crux_vendor_net_libs})
+set(AGNI_VENDOR_REPRO_NET aws-lc ${agni_vendor_net_libs})
 add_test(NAME vendor-repro-net COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_vendor_repro.py"
   "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-repro-net" "${CMAKE_CURRENT_BINARY_DIR}/vendor-cache"
-  ${CRUX_VENDOR_REPRO_NET})
+  ${AGNI_VENDOR_REPRO_NET})
 set_tests_properties(vendor-repro-net PROPERTIES LABELS "vendor;network;slow" TIMEOUT 1200
   ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
 # AWS-LC (history.md#vendored-c step 4): libcrypto build + symbol check + C smoke + OpenSSL-named host stub clash.
@@ -114,7 +114,7 @@ add_test(NAME vendor-bindings COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURREN
   "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-bindings" "${CMAKE_CURRENT_BINARY_DIR}/vendor-cache")
 set_tests_properties(vendor-bindings PROPERTIES LABELS "vendor;network" TIMEOUT 900
   ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
-foreach(lib IN LISTS crux_vendor_net_libs)
+foreach(lib IN LISTS agni_vendor_net_libs)
   add_test(NAME vendor-${lib} COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_vendor_net.py"
     ${lib} "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-${lib}" "${CMAKE_CURRENT_BINARY_DIR}/vendor-cache")
   set_tests_properties(vendor-${lib} PROPERTIES LABELS "vendor;network" TIMEOUT 600
@@ -122,15 +122,15 @@ foreach(lib IN LISTS crux_vendor_net_libs)
 endforeach()
 # Vendored C step 6 slice 1 (D-C32): link inputs (closure, order, each once) + notices.
 add_executable(agni-link-demand-tests tests/probes/LinkDemandsTests.cpp src/driver/LinkDemands.cpp)
-target_link_libraries(agni-link-demand-tests PRIVATE crux_frontend)
+target_link_libraries(agni-link-demand-tests PRIVATE agni_frontend)
 agni_host_core(agni-link-demand-tests)
 add_test(NAME link-demands COMMAND agni-link-demand-tests)
 set_tests_properties(link-demands PROPERTIES LABELS "fast;vendor" ENVIRONMENT "AGNI_INTERNAL_VENDOR_LINKS=")
 
-add_executable(crux-vendor-link-tests tests/VendorLinkTests.cpp)
-target_link_libraries(crux-vendor-link-tests PRIVATE agni_link)
-agni_host_core(crux-vendor-link-tests)
-add_test(NAME vendor-link COMMAND crux-vendor-link-tests "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-link")
+add_executable(agni-vendor-link-tests tests/VendorLinkTests.cpp)
+target_link_libraries(agni-vendor-link-tests PRIVATE agni_link)
+agni_host_core(agni-vendor-link-tests)
+add_test(NAME vendor-link COMMAND agni-vendor-link-tests "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-link")
 set_tests_properties(vendor-link PROPERTIES LABELS "fast;vendor")
 # Step 6 slice 2 (D-C35): agni link wiring end to end (fixture module + fake vendor root).
 add_test(NAME vendor-cruxc-link COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_vendor_cruxc_link.py"
@@ -145,7 +145,7 @@ set_tests_properties(c-scalar-twins PROPERTIES LABELS "fast;interop" TIMEOUT 300
 # R6a.6: c struct / c union / i128 by value, generated shape matrix both directions vs clang C,
 # O0 + O2, signature shapes vs clang IR (the probe: every x86_64 target); AArch64 E0609 refusals.
 add_test(NAME c-struct-twins COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_twins/test_c_structs.py"
-  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-c-struct-twins" "$<TARGET_FILE:crux-c-abi-probe>")
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-c-struct-twins" "$<TARGET_FILE:agni-c-abi-probe>")
 set_tests_properties(c-struct-twins PROPERTIES LABELS "fast;interop" TIMEOUT 600
   ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
 # R6a.7: `extern C fn(T): R` pointers both ways vs clang C (C calls Crux exports with a void*
@@ -220,7 +220,7 @@ if(AGNI_LIBCLANG_LIBRARY)
   add_test(NAME bind-c COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/bind_c/test_bind_c.py"
     "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-bind-c")
   set_tests_properties(bind-c PROPERTIES LABELS "fast;interop" TIMEOUT 300
-    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR};CRUX_TEST_LIBCLANG=${AGNI_LIBCLANG_LIBRARY}")
+    ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR};AGNI_TEST_LIBCLANG=${AGNI_LIBCLANG_LIBRARY}")
   # RF2.b2: the `--emit-header` header read back by bind-c = the source declarations + layouts;
   # `_Static_assert` guard on a drifted header / `-fpack-struct` host.
   add_test(NAME c-header-roundtrip COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_twins/test_c_header_roundtrip.py"
@@ -259,16 +259,16 @@ if(AGNI_LIBCLANG_LIBRARY)
 endif()
 # R6a.1 fix: the C ABI extension attributes of all six targets vs clang's IR (no linking, so
 # the targets this host cannot build are covered too).
-add_executable(crux-c-abi-probe tests/CAbiProbeTests.cpp)
-target_link_libraries(crux-c-abi-probe PRIVATE crux_frontend crux_codegen agni_lowering)
-agni_host_core(crux-c-abi-probe)
+add_executable(agni-c-abi-probe tests/CAbiProbeTests.cpp)
+target_link_libraries(agni-c-abi-probe PRIVATE agni_frontend agni_codegen agni_lowering)
+agni_host_core(agni-c-abi-probe)
 add_test(NAME c-abi-ir COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_twins/test_c_scalars.py"
-  --ir-only "$<TARGET_FILE:crux-c-abi-probe>" "${CMAKE_CURRENT_BINARY_DIR}/test-c-abi-ir")
+  --ir-only "$<TARGET_FILE:agni-c-abi-probe>" "${CMAKE_CURRENT_BINARY_DIR}/test-c-abi-ir")
 set_tests_properties(c-abi-ir PROPERTIES LABELS "fast;interop" TIMEOUT 300
   ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
 # H9.1b (D-C67): variadic call shapes of all six targets vs clang IR (N9).
 add_test(NAME c-variadic-ir COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_twins/test_c_variadics.py"
-  --ir-only "$<TARGET_FILE:crux-c-abi-probe>" "${CMAKE_CURRENT_BINARY_DIR}/test-c-variadic-ir")
+  --ir-only "$<TARGET_FILE:agni-c-abi-probe>" "${CMAKE_CURRENT_BINARY_DIR}/test-c-variadic-ir")
 set_tests_properties(c-variadic-ir PROPERTIES LABELS "fast;interop" TIMEOUT 300
   ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
 # Step 6c slice 1 (D-C39): hello world links only `main` from Crux, size <= its C twin on the

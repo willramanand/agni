@@ -4642,7 +4642,7 @@ auto StdSnapshotAsyncTests(const Fs::path& scratch) -> int
     Fs::create_directories(scratch);
     const Digest k_Secret = HashBytes("std-snapshot-async-unit-test-secret");
     std::error_code ec;
-    const Fs::path k_StdRoot = Fs::weakly_canonical(Fs::path(CRUX_STDLIB_DIR), ec);
+    const Fs::path k_StdRoot = Fs::weakly_canonical(Fs::path(AGNI_STDLIB_DIR), ec);
     Require(!ec && Fs::is_directory(k_StdRoot), "std-snapshot-async: no stdlib directory");
     const Fs::path k_MainFile = scratch / "main.agni";
     const std::string k_MainText = "module main;\nimport std::task;\nimport std::net::async_tcp;\n"
@@ -5158,7 +5158,7 @@ auto StdSnapshotAsyncTests(const Fs::path& scratch) -> int
 // NOLINTNEXTLINE(misc-const-correctness) -- standard main signature
 auto main(int argc, char** argv) -> int
 {
-    Require(argc == 3, "usage: crux-hash-tests "
+    Require(argc == 3, "usage: agni-hash-tests "
                        "vectors|stream|secret|refused|deep|manifest|workers|pool|jobserver|jobserver-leak|"
                        "jobserver-hold|jobserver-dynamic|stat-index|stdlib-cache|std-snapshot|"
                        "std-snapshot-async|daemon <path>");

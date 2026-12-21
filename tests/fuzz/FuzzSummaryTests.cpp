@@ -11,10 +11,10 @@
 // against the input itself as source text: LexSkipping either refuses or yields tokens whose
 // placeholders sit exactly on the spans, in order.
 //
-// With CRUX_LIBFUZZER this is a libFuzzer target (Linux, scripts/build-linux.sh --fuzz). Without
+// With AGNI_LIBFUZZER this is a libFuzzer target (Linux, scripts/build-linux.sh --fuzz). Without
 // it a replay main runs every file of the given directories (ctest fuzz-replay-summary over
 // tests/fuzz/summary/): files named accept-* must parse as raw bytes, refuse-* must not.
-// `crux-fuzz-summary --write-seeds <dir>` regenerates the seed corpus.
+// `agni-fuzz-summary --write-seeds <dir>` regenerates the seed corpus.
 
 #include "base/Digest.hpp"
 #include "base/Hash.hpp"
@@ -170,7 +170,7 @@ extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
     return 0;
 }
 
-#ifndef CRUX_LIBFUZZER
+#ifndef AGNI_LIBFUZZER
 namespace
 {
 auto WriteSeeds(const std::filesystem::path& directory) -> int

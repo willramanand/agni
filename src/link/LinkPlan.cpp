@@ -85,20 +85,20 @@ auto ExpandLinkLine(const char* const* captured, bool shared, const std::vector<
 auto LinkCommand(const std::vector<std::string>& objects, const Fs::path& output, const Fs::path& responseFile,
                  const std::vector<std::string>& extra) -> std::expected<std::vector<std::string>, std::string>
 {
-    static const char* const k_Captured[] = {CRUX_LINK_ARGUMENTS nullptr};
+    static const char* const k_Captured[] = {AGNI_LINK_ARGUMENTS nullptr};
     return ExpandLinkLine(k_Captured, false, objects, output, responseFile, extra);
 }
 
 auto SharedLinkAvailable() -> bool
 {
-    static const char* const k_Captured[] = {CRUX_LINK_SHARED_ARGUMENTS nullptr};
+    static const char* const k_Captured[] = {AGNI_LINK_SHARED_ARGUMENTS nullptr};
     return k_Captured[0] != nullptr;
 }
 
 auto SharedLinkCommand(const std::vector<std::string>& objects, const Fs::path& output, const Fs::path& responseFile,
                        const std::vector<std::string>& extra) -> std::expected<std::vector<std::string>, std::string>
 {
-    static const char* const k_Captured[] = {CRUX_LINK_SHARED_ARGUMENTS nullptr};
+    static const char* const k_Captured[] = {AGNI_LINK_SHARED_ARGUMENTS nullptr};
     return ExpandLinkLine(k_Captured, true, objects, output, responseFile, extra);
 }
 
@@ -135,8 +135,8 @@ auto ExpandLinkLine(const char* const* captured, bool shared, const std::vector<
                     const Fs::path& output, const Fs::path& responseFile, const std::vector<std::string>& extra)
     -> std::expected<std::vector<std::string>, std::string>
 {
-    const std::string_view k_Input = CRUX_LINK_INPUT_PLACEHOLDER;
-    const std::string_view k_Placeholder = CRUX_LINK_OUTPUT_PLACEHOLDER;
+    const std::string_view k_Input = AGNI_LINK_INPUT_PLACEHOLDER;
+    const std::string_view k_Placeholder = AGNI_LINK_OUTPUT_PLACEHOLDER;
     const auto k_Linker = NativeTools::Linker();
     if (k_Linker.empty())
     {
@@ -257,12 +257,12 @@ auto ExpandLinkLine(const char* const* captured, bool shared, const std::vector<
     // Phase 4B: lld-link's `addLibSearchPaths()` probes Visual Studio via
     // COM/Registry (~10-15 ms per link) whenever `/winsysroot:` is absent, even
     // though link_command.cmake already captured every explicit MSVC/SDK
-    // `-libpath:` from CRUX_HOST_LIB. Pass `/lldignoreenv` and
+    // `-libpath:` from AGNI_HOST_LIB. Pass `/lldignoreenv` and
     // `/winsysroot:NUL` (the reserved Windows device name, never a directory)
     // ONLY when configure captured non-empty host MSVC/SDK libpaths
-    // (CRUX_HAS_HOST_LIB) and the captured line carries a `-libpath:` outside
+    // (AGNI_HAS_HOST_LIB) and the captured line carries a `-libpath:` outside
     // Clang's own resource dir.
-#if CRUX_HAS_HOST_LIB
+#if AGNI_HAS_HOST_LIB
     const std::string k_LinkerName = NativeTools::Linker().filename().string();
     if (!k_Portable && LinkInternal::AsciiIContains(k_LinkerName, "lld"))
     {

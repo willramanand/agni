@@ -1,5 +1,5 @@
 // crux doc step 1 (docs/history.md#crux-doc "Steps"): `///` blocks attach to items and split
-// into body + tags. Usage: crux-doc-tests <tests/doc/basic.agni>
+// into body + tags. Usage: agni-doc-tests <tests/doc/basic.agni>
 #include "doc/DocComment.hpp"
 
 #include "diagnostics/Diagnostic.hpp"
@@ -252,7 +252,7 @@ void PlainText()
 // the time). Ratio of the best of several interleaved runs, 4x blocks: linear ~4, bound 9.
 // Shared-host load (tests/host_timing.py): small / large runs alternate so a load burst hits
 // both minimums alike, and a failing ratio is re-measured (more attempts when the gate's
-// CRUX_TEST_TIMEOUT_SCALE says the host is busy); a quadratic search fails every attempt.
+// AGNI_TEST_TIMEOUT_SCALE says the host is busy); a quadratic search fails every attempt.
 struct LinksCorpus
 {
     std::string m_Text;
@@ -330,7 +330,7 @@ void LinksScaleLinearly()
     const LinksCorpus k_SmallCorpus(6000);
     const LinksCorpus k_LargeCorpus(24000);
     double scale = 1;
-    if (const auto k_EnvRes = Agni::TryEnvironmentValue("CRUX_TEST_TIMEOUT_SCALE"); k_EnvRes && *k_EnvRes)
+    if (const auto k_EnvRes = Agni::TryEnvironmentValue("AGNI_TEST_TIMEOUT_SCALE"); k_EnvRes && *k_EnvRes)
     {
         const auto& env = **k_EnvRes;
         char* end = nullptr;
@@ -366,7 +366,7 @@ void LinksScaleLinearly()
 // NOLINTNEXTLINE(misc-const-correctness) -- standard main signature
 auto main(int argc, char** argv) -> int
 {
-    Require(argc == 2, "usage: crux-doc-tests <basic.agni>");
+    Require(argc == 2, "usage: agni-doc-tests <basic.agni>");
     Fixture(argv[1]);
     EdgeCases();
     TrailingAndImport();

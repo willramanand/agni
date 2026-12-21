@@ -200,7 +200,7 @@ auto HostSystemIncludeRoots() -> std::vector<Fs::path>
     std::string configured;
     if (NativeTools::UseCapturedSdk())
     {
-        configured = CRUX_HOST_INCLUDE;
+        configured = AGNI_HOST_INCLUDE;
     }
     if (!configured.empty())
     {
@@ -963,7 +963,7 @@ auto PrepareCSources(const Graph& graph, const FeatureSets& featureSets, const T
                     std::string hostInc;
                     if (NativeTools::UseCapturedSdk())
                     {
-                        hostInc = CRUX_HOST_INCLUDE;
+                        hostInc = AGNI_HOST_INCLUDE;
                     }
                     for (const auto& sysInc : SplitIncludeEnv(hostInc))
                     {

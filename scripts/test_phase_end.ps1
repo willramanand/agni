@@ -66,15 +66,15 @@ $lastCorrectness = (@($stages | Where-Object { $_.Kind -in 'build', 'correctness
 Assert-That ($timed.Count -eq 3 -and ($timed | Where-Object { $_.N -le $lastCorrectness }).Count -eq 0) 'plan: the timed stages come after every build / correctness stage'
 Assert-That (@($timed | Where-Object { $_.Mode -ne 'serial' }).Count -eq 0) 'plan: timed parts never run concurrently'
 Assert-That ((@($timed | ForEach-Object { $_.Parts | ForEach-Object { $_.Name } }) -join ',') -eq 't1-perf-timed-win,t1-perf-timed-linux,t2-g9-win-cpu,t2-g9-linux-cpu,t3-g9-win-wall,t3-g9-linux-wall') 'plan: perf-gate-timed Win, Linux, then G9 CPU Win, Linux, then G9 wall Win, Linux'
-Assert-That ((Get-PartText 't1-perf-timed-win') -match 'CRUX_TIMED_TESTS=1' -and (Get-PartText 't1-perf-timed-linux') -match 'CRUX_TIMED_TESTS=1 (CRUX_HOST_LEASE=\S+ )?ctest') 'plan: perf-gate-timed opts in (CRUX_TIMED_TESTS=1)'
+Assert-That ((Get-PartText 't1-perf-timed-win') -match 'AGNI_TIMED_TESTS=1' -and (Get-PartText 't1-perf-timed-linux') -match 'AGNI_TIMED_TESTS=1 (AGNI_HOST_LEASE=\S+ )?ctest') 'plan: perf-gate-timed opts in (AGNI_TIMED_TESTS=1)'
 
 # D194: the Windows perf-gate-timed and G9 CPU parts never take the host lease or wait for idle.
 foreach ($name in 't1-perf-timed-win', 't2-g9-win-cpu') {
-    Assert-That ((Get-PartText $name) -notmatch '--lease|--wait-idle|host-lease|CRUX_HOST_LEASE') "plan: $name runs without the host lease"
+    Assert-That ((Get-PartText $name) -notmatch '--lease|--wait-idle|host-lease|AGNI_HOST_LEASE') "plan: $name runs without the host lease"
 }
 # D198: the Linux CPU verdict is not stable under load (T1.6 `### 6`), so its T1 / T2 parts keep the lease: perf-gate-timed
-# through CRUX_HOST_LEASE (test_perf_gate.py -> perf_gate --lease), the G9 CPU rows with --lease + --wait-idle 25.
-Assert-That ((Get-PartText 't1-perf-timed-linux') -match 'CRUX_TIMED_TESTS=1 CRUX_HOST_LEASE=/mnt/c/repos/tmp/host-lease\.json ctest') 'plan: t1-perf-timed-linux holds the host lease (CRUX_HOST_LEASE)'
+# through AGNI_HOST_LEASE (test_perf_gate.py -> perf_gate --lease), the G9 CPU rows with --lease + --wait-idle 25.
+Assert-That ((Get-PartText 't1-perf-timed-linux') -match 'AGNI_TIMED_TESTS=1 AGNI_HOST_LEASE=/mnt/c/repos/tmp/host-lease\.json ctest') 'plan: t1-perf-timed-linux holds the host lease (AGNI_HOST_LEASE)'
 Assert-That ((Get-PartText 't2-g9-linux-cpu').Contains('--lease /mnt/c/repos/tmp/host-lease.json') -and (Get-PartText 't2-g9-linux-cpu') -match '--wait-idle 25\b') 'plan: t2-g9-linux-cpu holds the host lease and waits for idle'
 # G9 CPU rows (D195): the incremental scenarios, agni vs the live baseline binary, ratio verdict, no cache / budgets.
 foreach ($name in 't2-g9-win-cpu', 't2-g9-linux-cpu') {
@@ -107,7 +107,7 @@ foreach ($name in 't2-g9-linux-cpu', 't3-g9-linux-wall') {
 $fuzzScript = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'run-libfuzzer.sh')
 Assert-That ((Get-PartText 'b2-libfuzzer') -match 'run-libfuzzer\.sh 28200000$') 'plan: libFuzzer gets the P1c run count 28200000'
 Assert-That ($fuzzScript.Contains('"-runs=$per_job"') -and $fuzzScript.Contains('per_job=$(( (runs + workers - 1) / workers ))') -and $fuzzScript -notmatch 'max_total_time') 'plan: run-libfuzzer.sh passes -runs=ceil(N / workers) per job and no time cap'
-Assert-That ($fuzzScript.Contains('workers="${CRUX_FUZZ_WORKERS:-$(nproc)}"') -and $fuzzScript.Contains('"-jobs=$workers" "-workers=$workers"') -and $fuzzScript.Contains('"$done_jobs" -ne "$workers"')) 'plan: one job per core by default, every job must reach its count'
+Assert-That ($fuzzScript.Contains('workers="${AGNI_FUZZ_WORKERS:-$(nproc)}"') -and $fuzzScript.Contains('"-jobs=$workers" "-workers=$workers"') -and $fuzzScript.Contains('"$done_jobs" -ne "$workers"')) 'plan: one job per core by default, every job must reach its count'
 
 # -Only: a stage subset (the timed stages alone), unknown ids refused.
 $r = Invoke-Runner @('-Baseline', '0.3.13', '-Plan', '-Only', 'B0,t1,T2,T3', '-Label', 'selftest', '-LogDir', $planLogs)

@@ -10,7 +10,7 @@
 // Raw-mode inputs whose messages name a file URI or absolute path outside the scratch package
 // are skipped before the session runs, so raw mode only ever reads inside its temp root.
 // A crash, an abort or an exception the dispatch loop / worker turns into an internal error fails
-// the input. With CRUX_LIBFUZZER the libFuzzer runtime supplies main(); otherwise a replay main
+// the input. With AGNI_LIBFUZZER the libFuzzer runtime supplies main(); otherwise a replay main
 // runs the harness over corpus files (ctest fuzz-replay-lsp).
 #include "lsp/Positions.hpp"
 #include "lsp/Server.hpp"
@@ -84,7 +84,7 @@ void Crash(const char* what, const std::string& detail)
 {
     std::fprintf(stderr, "fuzz_lsp: %s: %s\n", what, detail.c_str());
     std::fflush(stderr);
-#ifdef CRUX_LIBFUZZER
+#ifdef AGNI_LIBFUZZER
     std::abort();
 #else
     std::_Exit(3); // no Windows abort dialog under ctest
@@ -678,7 +678,7 @@ extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
     return 0;
 }
 
-#ifndef CRUX_LIBFUZZER
+#ifndef AGNI_LIBFUZZER
 // NOLINTNEXTLINE(misc-const-correctness) -- Standard C++ main signature requires char**.
 auto main(int argc, char** argv) -> int
 {

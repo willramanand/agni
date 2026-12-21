@@ -9,9 +9,9 @@
 // diagnostic); anything else escaping (filesystem_error, bad_alloc, toml++ asserts) is a crash.
 // An accepted formatter configuration stays inside its documented bounds.
 //
-// With CRUX_LIBFUZZER this is a libFuzzer target (Linux, scripts/build-linux.sh --fuzz). Without
+// With AGNI_LIBFUZZER this is a libFuzzer target (Linux, scripts/build-linux.sh --fuzz). Without
 // it a replay main runs every file of the given directories (ctest fuzz-replay-config over
-// tests/fuzz/toml/ and tests/fuzz/config/). `crux-fuzz-config --write-seeds <dir>` writes the
+// tests/fuzz/toml/ and tests/fuzz/config/). `agni-fuzz-config --write-seeds <dir>` writes the
 // valid manifest / lock / plan / formatter seeds the scratch package produces.
 
 #include "format/Formatter.hpp"
@@ -52,7 +52,7 @@ namespace Cp = Agni::Project;
 void Fail(const char* stage, const char* what)
 {
     std::fprintf(stderr, "fuzz_config: %s: %s\n", stage, what);
-#ifdef CRUX_LIBFUZZER
+#ifdef AGNI_LIBFUZZER
     std::abort(); // libFuzzer writes the crash-* reproducer
 #else
     std::fflush(stderr);
@@ -79,7 +79,7 @@ auto Scratch() -> const Scratch&
         {
             Fail("scratch", ec.message().c_str());
         }
-        result.m_Base = k_Temp / ("crux-fuzz-config-" + std::to_string(CRUX_FUZZ_PID()));
+        result.m_Base = k_Temp / ("agni-fuzz-config-" + std::to_string(CRUX_FUZZ_PID()));
         Fs::remove_all(result.m_Base, ec);
         if (ec)
         {
@@ -240,7 +240,7 @@ extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
     return 0;
 }
 
-#ifndef CRUX_LIBFUZZER
+#ifndef AGNI_LIBFUZZER
 namespace
 {
 auto WriteSeeds(const Fs::path& directory) -> int

@@ -1352,7 +1352,7 @@ auto RunUpgrade(const UpgradeOptions& options) -> std::expected<UpgradeResult, E
         return MakeError("PKG0001", "invalid or insecure --api-url: " + Shown(k_ApiUrl));
     }
 
-    const std::string k_CurrentVersion = NormalizeCurrentVersion(CRUX_COMPILER_VERSION);
+    const std::string k_CurrentVersion = NormalizeCurrentVersion(AGNI_COMPILER_VERSION);
     const auto k_CurrentSv = ParseSemver(k_CurrentVersion);
     if (!k_CurrentSv)
     {

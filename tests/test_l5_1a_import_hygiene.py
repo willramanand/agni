@@ -270,7 +270,7 @@ class StdImportHygieneTests(unittest.TestCase):
             ]
             self.assertEqual(facade_hits, [], (rel, facade_hits))
 
-        # Synthetic std probe inside STD_DIR (unavoidable: E0116 & lint.cpp:1739 check CRUX_STDLIB_DIR).
+        # Synthetic std probe inside STD_DIR (unavoidable: E0116 & lint.cpp:1739 check AGNI_STDLIB_DIR).
         probe_name = f"__l5_1a_lint_probe_{os.getpid()}__"
         probe_path = STD_DIR / f"{probe_name}.agni"
         try:

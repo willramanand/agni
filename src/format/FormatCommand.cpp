@@ -339,7 +339,7 @@ auto ResponseFile(const std::string& name) -> std::expected<std::vector<Fs::path
         }
         lineBytes.resize(line.size());
         std::memcpy(lineBytes.data(), line.data(), line.size());
-        if (!crux_utf8_validate(lineBytes.data(), lineBytes.size()).valid)
+        if (!agni_utf8_validate(lineBytes.data(), lineBytes.size()).valid)
         {
             return std::unexpected(FormatError("FMT0001", k_Where + "path is not valid UTF-8"));
         }
@@ -353,7 +353,7 @@ void Report(int code, bool check, const std::vector<FileEdit>& files, const std:
 {
     std::cout << "{\"schema_version\":\"1.0\",\"component\":" << Agni::Support::JsonString(k_ToolName)
               << ",\"tool_version\":"
-                 "\"" CRUX_COMPILER_VERSION "\",\"command\":\"fmt\",\"status\":"
+                 "\"" AGNI_COMPILER_VERSION "\",\"command\":\"fmt\",\"status\":"
               << Agni::Support::JsonString(code == 0   ? "success"
                                            : code == 1 ? "needs_formatting"
                                                        : "error")

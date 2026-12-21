@@ -88,7 +88,7 @@ def main(ninja, build, legacy):
     controls = source_controls(source / "src")
     generated = {build / "generated" / name for name in (
         "identity-context.txt", "identity-inputs.txt",
-        "runtime/crux_asan_options.h", "natvis.inc", "runtime_objects.inc",
+        "runtime/agni_asan_options.h", "natvis.inc", "runtime_objects.inc",
     )}
     for stem in ("build_id", "config"):
         headers = [f for f in deps if f.is_relative_to(build / "generated")

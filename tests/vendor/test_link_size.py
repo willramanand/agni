@@ -93,7 +93,7 @@ def build(cruxc, work, label, *extra, source="hello.agni"):
     return run, exe, line, text
 
 
-def crux_inputs(line, work):
+def agni_inputs(line, work):
     """The link inputs cruxc supplied (objects in the cache, the staged runtime / helpers)."""
     root = str(work / "cache-")
     return [arg for arg in line if arg.startswith(root)]
@@ -139,7 +139,7 @@ def surviving_symbols(map_text, inputs):
 
 def relink(line, work, inputs_now, output, extra=()):
     """The captured cruxc link line with its Crux inputs replaced by `inputs_now`."""
-    ours = set(crux_inputs(line, work))
+    ours = set(agni_inputs(line, work))
     staged = re.compile(r"[^\s\"]*\.agni-staged-[^\s\"]*")
     command, placed = [], False
     for arg in line:
@@ -185,7 +185,7 @@ def main():
                                   "crux_rt_thread_label", "crux_rt_thread_current",
                                   "crux_rt_thread_start") if name in release_map]
     expect("hello: no thread runtime linked", not threads, f"{threads}")
-    inputs = crux_inputs(line, work)
+    inputs = agni_inputs(line, work)
     expect("link line has Crux object + runtime inputs", len(inputs) >= 3, f"{line}")
 
     # 2. Size gate vs the C twin on the same link line (its map = what the CRT itself needs).
@@ -218,7 +218,7 @@ def main():
     run, debug_exe, debug_line, debug_map = build(cruxc, work, "debug", "--debug=full")
     if expect("debug hello builds", run.returncode == 0, run.stdout + run.stderr):
         check_symbols("debug (GC stays on with debug info)",
-                      surviving_symbols(debug_map, crux_inputs(debug_line, work)),
+                      surviving_symbols(debug_map, agni_inputs(debug_line, work)),
                       HELLO_DEBUG - twin_symbols)
 
     # 4. Slice 2 (D-C40): a program calling one std function (utf8::validate) and one of two own
@@ -238,7 +238,7 @@ def main():
             expect(f"{label}: runs", subprocess.run([str(multi_exe)]).returncode == 0)
             # Crux functions pinned exactly; the O0 bounds checks reach the panic runtime, whose
             # symbols (crux_panic, its printf / literals) are not Crux functions.
-            symbols = surviving_symbols(text, crux_inputs(multi_line, work))
+            symbols = surviving_symbols(text, agni_inputs(multi_line, work))
             print(f"     {label} symbols from Crux inputs: {sorted(symbols)}")
             own = {s for s in symbols if s.startswith("crux_fn_") or s == "main"}
             expect(f"{label}: Crux functions == reachable set", own == pinned, f"{sorted(own)}")
@@ -256,7 +256,7 @@ def main():
         if expect(f"{label}: builds", built.returncode == 0 and io_exe.is_file(), built.stdout + built.stderr):
             ran = subprocess.run([str(io_exe)], capture_output=True)
             expect(f"{label}: runs", ran.returncode == 0 and ran.stdout == b"io-ok", f"{ran}")
-            symbols = surviving_symbols(text, crux_inputs(io_line, work))
+            symbols = surviving_symbols(text, agni_inputs(io_line, work))
             own = {s for s in symbols if s.startswith("crux_fn_") or s == "main"}
             print(f"     {label} Crux functions: {sorted(own)}")
             banned = [s for s in own if any(p in s for p in (
@@ -278,7 +278,7 @@ def main():
         "fn main(): i32 {\n    let x: f32 = 0.5;\n    return (x.sin() * 2.0) as i32;\n}\n", encoding="utf-8")
     built, math_exe, math_line, text = build(cruxc, work, "math", "--release", source="math.agni")
     if expect("math: builds", built.returncode == 0 and math_exe.is_file(), built.stdout + built.stderr):
-        math = sorted(s for s in surviving_symbols(text, crux_inputs(math_line, work)) if s.startswith("crux_math_"))
+        math = sorted(s for s in surviving_symbols(text, agni_inputs(math_line, work)) if s.startswith("crux_math_"))
         expect("math: a `.sin()` program links a CR math member", bool(math), f"{math}")
 
     # 6. R6a.3 args-only: a program counting env::args keeps the args path (Windows: own
@@ -291,7 +291,7 @@ def main():
         if expect(f"{label}: builds", built.returncode == 0 and args_exe.is_file(), built.stdout + built.stderr):
             ran = subprocess.run([str(args_exe), "one", "two words", ""])
             expect(f"{label}: runs", ran.returncode == 4, f"{ran}")
-            symbols = surviving_symbols(text, crux_inputs(args_line, work))
+            symbols = surviving_symbols(text, agni_inputs(args_line, work))
             own = {s for s in symbols if s.startswith("crux_fn_") or s == "main"}
             print(f"     {label} Crux functions: {sorted(own)}")
             banned = [s for s in own if any(p in s for p in (
@@ -314,7 +314,7 @@ def main():
         if expect(f"{label}: builds", built.returncode == 0 and fs_exe.is_file(), built.stdout + built.stderr):
             ran = subprocess.run([str(fs_exe)], cwd=work)
             expect(f"{label}: runs", ran.returncode == 0, f"{ran}")
-            symbols = surviving_symbols(text, crux_inputs(fs_line, work))
+            symbols = surviving_symbols(text, agni_inputs(fs_line, work))
             own = {s for s in symbols if s.startswith("crux_fn_") or s == "main"}
             print(f"     {label} Crux functions: {sorted(own)}")
             banned = [s for s in own if any(p in s for p in (

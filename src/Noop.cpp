@@ -277,7 +277,7 @@ auto MakeNoopToolchain(const Fs::path& compiler, std::string_view buildId) -> No
     const auto k_LlvmSize = Fs::file_size(k_LlvmLibrary, unreadable);
     const auto k_LlvmTime = unreadable ? Fs::file_time_type{} : Fs::last_write_time(k_LlvmLibrary, unreadable);
     result.m_LlvmMissing = static_cast<bool>(unreadable) || k_Missing == "llvm";
-    result.m_Llvm = std::string(CRUX_LLVM_VERSION) + "\n" + k_LlvmLibrary.string() + "\n" + std::to_string(k_LlvmSize) +
+    result.m_Llvm = std::string(AGNI_LLVM_VERSION) + "\n" + k_LlvmLibrary.string() + "\n" + std::to_string(k_LlvmSize) +
                     "\n" + std::to_string(k_LlvmTime.time_since_epoch().count());
     std::string environment;
     for (const auto* name : {"CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "OBJC_INCLUDE_PATH", "COMPILER_PATH",
@@ -645,7 +645,7 @@ auto SanitizerRuntimeMissing(const TargetDescription& target, const std::string&
     {
         return false;
     }
-    const auto k_Configured = NativeTools::RuntimeFile(CRUX_ASAN_DLL);
+    const auto k_Configured = NativeTools::RuntimeFile(AGNI_ASAN_DLL);
     std::error_code error;
     const auto k_Copy = output.parent_path() / k_Configured.filename();
     const auto k_Size = Fs::file_size(k_Copy, error);
@@ -698,10 +698,10 @@ auto SanitizerSet(std::string_view spelling) -> std::optional<std::string>
 
 auto BuildableSanitizers(const TargetDescription& target) -> std::vector<std::string>
 {
-    static const char* const k_Address[] = {CRUX_LINK_ASAN_ARGUMENTS nullptr};
-    static const char* const k_Fuzzer[] = {CRUX_LINK_FUZZER_ARGUMENTS nullptr};
-    static const char* const k_Both[] = {CRUX_LINK_ASAN_FUZZER_ARGUMENTS nullptr};
-    static const char* const k_Thread[] = {CRUX_LINK_TSAN_ARGUMENTS nullptr};
+    static const char* const k_Address[] = {AGNI_LINK_ASAN_ARGUMENTS nullptr};
+    static const char* const k_Fuzzer[] = {AGNI_LINK_FUZZER_ARGUMENTS nullptr};
+    static const char* const k_Both[] = {AGNI_LINK_ASAN_FUZZER_ARGUMENTS nullptr};
+    static const char* const k_Thread[] = {AGNI_LINK_TSAN_ARGUMENTS nullptr};
     const std::string_view k_Os = target.m_Os;
     // The link lines are the host's: a target this host cannot build natively has none.
     // Windows ASan sets also need the runtime DLL (D510); Linux links static runtimes (D512).
@@ -710,7 +710,7 @@ auto BuildableSanitizers(const TargetDescription& target) -> std::vector<std::st
     {
         return sets;
     }
-    const bool k_Dll = k_Os != "windows" || !NativeTools::RuntimeFile(CRUX_ASAN_DLL).empty();
+    const bool k_Dll = k_Os != "windows" || !NativeTools::RuntimeFile(AGNI_ASAN_DLL).empty();
     if (NativeTools::SanitizerAvailable(k_Address) && k_Dll)
     {
         sets.emplace_back("address");
@@ -766,7 +766,7 @@ auto DevSharedDepsFromEnvironment() -> bool
 
 auto SharedLinkConfigured() -> bool
 {
-    static const char* const k_Captured[] = {CRUX_LINK_SHARED_ARGUMENTS nullptr};
+    static const char* const k_Captured[] = {AGNI_LINK_SHARED_ARGUMENTS nullptr};
     return k_Captured[0] != nullptr;
 }
 
