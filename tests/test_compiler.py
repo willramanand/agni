@@ -65778,8 +65778,8 @@ fn main(): i32 {
             "fn run_main(): i32 fails sql::SqlError {\n"
             f"    let path = \"{db_str}\";\n"
             "    let empty: sql::SqlParam[0] = [];\n"
-            "    var a = try sql::Connection.open_sqlite(path);\n"
-            "    var b = try sql::Connection.open_sqlite(path);\n"
+            "    var a = try sql::Connection::open_sqlite(path);\n"
+            "    var b = try sql::Connection::open_sqlite(path);\n"
             "    try a.set_busy_timeout_ms(0);\n"
             "    try b.set_busy_timeout_ms(0);\n"
             "    discard try a.exec(\"CREATE TABLE t (v INTEGER NOT NULL)\", &empty);\n"
@@ -65820,10 +65820,10 @@ fn main(): i32 {
             "    if ((try a.scalar<i64>(\"SELECT COUNT(*) FROM t\", &empty)) != 1) { return ok(9); }\n"
             "\n"
             "    // 3. Pool return: a raw BEGIN left open is rolled back before the next borrower.\n"
-            "    var cfg = sql::PoolConfig.default();\n"
+            "    var cfg = sql::PoolConfig::default();\n"
             "    cfg.max_size = 1;\n"
             "    cfg.sqlite_wal = false;\n"
-            "    let pool = try sql::Pool.sqlite(path, cfg);\n"
+            "    let pool = try sql::Pool::sqlite(path, cfg);\n"
             "    {\n"
             "        var pc = try pool.acquire();\n"
             "        discard try pc.exec(\"BEGIN\", &empty);\n"
@@ -65887,9 +65887,9 @@ fn main(): i32 {
             "fn kill_session(admin: &mut sql::Connection, spid: i64): i32 fails sql::SqlError {\n"
             "    let empty: sql::SqlParam[0] = [];\n"
             "    var storage: u8[64] = [0; 64];\n"
-            "    var buf = fmt::Buffer.over(&mut storage);\n"
+            "    var buf = fmt::Buffer::over(&mut storage);\n"
             "    discard buf.try_write($\"KILL {spid}\");\n"
-            "    let kill_sql = String.from_utf8_lossy(buf.as_bytes());\n"
+            "    let kill_sql = String::from_utf8_lossy(buf.as_bytes());\n"
             "    discard try admin.exec(kill_sql.view(), &empty);\n"
             "    return ok(0);\n"
             "}\n"
@@ -65897,13 +65897,13 @@ fn main(): i32 {
             "fn run_main(): i32 fails sql::SqlError {\n"
             f"    let cs = \"{cs}\";\n"
             "    let empty: sql::SqlParam[0] = [];\n"
-            "    var admin = try sql::Connection.connect_odbc(cs, .mssql);\n"
-            "    var a = try sql::Connection.connect_odbc(cs, .mssql);\n"
+            "    var admin = try sql::Connection::connect_odbc(cs, .mssql);\n"
+            "    var a = try sql::Connection::connect_odbc(cs, .mssql);\n"
             "    // Dialect auto-detect (SQL_DBMS_NAME) for single connections and pools.\n"
             "    {\n"
-            "        var auto_c = try sql::Connection.connect_odbc_auto(cs);\n"
+            "        var auto_c = try sql::Connection::connect_odbc_auto(cs);\n"
             "        if (auto_c.dialect() != .mssql) { return ok(20); }\n"
-            "        let auto_pool = try sql::Pool.odbc_auto(cs, sql::PoolConfig.default());\n"
+            "        let auto_pool = try sql::Pool::odbc_auto(cs, sql::PoolConfig::default());\n"
             "        var apc = try auto_pool.acquire();\n"
             "        if (apc.dialect() != .mssql) { return ok(21); }\n"
             "    }\n"
@@ -65943,9 +65943,9 @@ fn main(): i32 {
             "    }\n"
             "\n"
             "    // 3. Pool discards a connection broken by a failed rollback.\n"
-            "    var cfg = sql::PoolConfig.default();\n"
+            "    var cfg = sql::PoolConfig::default();\n"
             "    cfg.max_size = 1;\n"
-            "    let pool = try sql::Pool.odbc(cs, .mssql, cfg);\n"
+            "    let pool = try sql::Pool::odbc(cs, .mssql, cfg);\n"
             "    {\n"
             "        var pc = try pool.acquire();\n"
             "        let spid_p = try spid_of(pc.conn());\n"
@@ -66916,21 +66916,21 @@ fn main(): i32 {
             "\n"
             "fn text_at(rows: &ArrayList<sql::Row>, r: usize, c: usize): String {\n"
             "    match rows[r].get_at(c) {\n"
-            "        .text_val { v } => { return String.from(v.view()); },\n"
-            "        _ => { return String.from(\"<not text>\"); },\n"
+            "        .text_val { v } => { return String::from(v.view()); },\n"
+            "        _ => { return String::from(\"<not text>\"); },\n"
             "    }\n"
             "}\n"
             "\n"
             "fn run_main(): i32 fails sql::SqlError {\n"
             f"    let cs = \"{cs}\";\n"
             "    let empty: sql::SqlParam[0] = [];\n"
-            "    var c = try sql::OdbcConn.connect(cs, .mssql);\n"
+            "    var c = try sql::OdbcConn::connect(cs, .mssql);\n"
             "    discard try c.exec(\"IF OBJECT_ID('tempdb..##crux_r6_u') IS NOT NULL DROP TABLE ##crux_r6_u\", &empty);\n"
             "    discard try c.exec(\"CREATE TABLE ##crux_r6_u (id INT NOT NULL, k NVARCHAR(50) NOT NULL, s NVARCHAR(MAX) NULL)\", &empty);\n"
             "\n"
             "    // 1. Parameter round trip (BMP, CJK, astral).\n"
             "    let word = \"h\\u{e9}llo \\u{65e5}\\u{672c} \\u{1f600}\";\n"
-            "    let p1: sql::SqlParam[3] = [sql::SqlParam.of_i64(1), sql::SqlParam.of_text(word), sql::SqlParam.of_text(word)];\n"
+            "    let p1: sql::SqlParam[3] = [sql::SqlParam::of_i64(1), sql::SqlParam::of_text(word), sql::SqlParam::of_text(word)];\n"
             "    discard try c.exec(\"INSERT INTO ##crux_r6_u (id, k, s) VALUES (?, ?, ?)\", &p1);\n"
             "    let got = try c.query_rows(\"SELECT k, s FROM ##crux_r6_u WHERE id = 1\", &empty);\n"
             "    if (got.len() != 1) { return ok(1); }\n"
@@ -66945,7 +66945,7 @@ fn main(): i32 {
             "    }\n"
             "\n"
             "    // 2. Equality on an NVARCHAR column with a text param.\n"
-            "    let pk: sql::SqlParam[1] = [sql::SqlParam.of_text(word)];\n"
+            "    let pk: sql::SqlParam[1] = [sql::SqlParam::of_text(word)];\n"
             "    let hit = try c.query_rows(\"SELECT id FROM ##crux_r6_u WHERE k = ?\", &pk);\n"
             "    if (hit.len() != 1) { return ok(4); }\n"
             "\n"
@@ -66956,19 +66956,19 @@ fn main(): i32 {
             "    if (lit[0].col_name(0) != \"Gr\\u{f6}\\u{df}e\") { return ok(6); }\n"
             "\n"
             "    // 4. Long text across read chunks; the emoji's surrogate pair straddles unit 4095.\n"
-            "    var long_s = String.new();\n"
+            "    var long_s = String::new();\n"
             "    for (var i: usize = 0; i < 4094; i += 1) { long_s.push_str(\"a\"); }\n"
             "    long_s.push_str(\"\\u{1f600}\");\n"
             "    for (var i: usize = 0; i < 6000; i += 1) { long_s.push_str(\"\\u{e9}\"); }\n"
-            "    let p2: sql::SqlParam[3] = [sql::SqlParam.of_i64(2), sql::SqlParam.of_text(\"long\"), sql::SqlParam.of_text(long_s.view())];\n"
+            "    let p2: sql::SqlParam[3] = [sql::SqlParam::of_i64(2), sql::SqlParam::of_text(\"long\"), sql::SqlParam::of_text(long_s.view())];\n"
             "    discard try c.exec(\"INSERT INTO ##crux_r6_u (id, k, s) VALUES (?, ?, ?)\", &p2);\n"
             "    let lr = try c.query_rows(\"SELECT s FROM ##crux_r6_u WHERE id = 2\", &empty);\n"
             "    let lr_v = text_at(&lr, 0, 0);\n"
             "    if (lr_v.view() != long_s.view()) { return ok(7); }\n"
             "    // Binary params past VARBINARY(8000) bind as LONGVARBINARY (else HY104).\n"
-            "    var blob = ArrayList<u8>.new();\n"
+            "    var blob = ArrayList<u8>::new();\n"
             "    for (var i: usize = 0; i < 9000; i += 1) { blob.push(7); }\n"
-            "    let pb: sql::SqlParam[1] = [sql::SqlParam.of_bytes(blob.as_slice())];\n"
+            "    let pb: sql::SqlParam[1] = [sql::SqlParam::of_bytes(blob.as_slice())];\n"
             "    let dl = try c.query_rows(\"SELECT CAST(DATALENGTH(?) AS BIGINT)\", &pb);\n"
             "    match dl[0].get_at(0) {\n"
             "        .i64_val { v } => { if (*v != 9000) { return ok(14); } },\n"
@@ -66978,14 +66978,14 @@ fn main(): i32 {
             "    // 5. Statement cache: one handle per SQL text, reused with new params, bounded, cleared by DDL.\n"
             "    let base = c.cached_stmt_count();\n"
             "    for (var i: i64 = 0; i < 3; i += 1) {\n"
-            "        let pid: sql::SqlParam[1] = [sql::SqlParam.of_i64(i + 1)];\n"
+            "        let pid: sql::SqlParam[1] = [sql::SqlParam::of_i64(i + 1)];\n"
             "        let r = try c.query_rows(\"SELECT id FROM ##crux_r6_u WHERE id = ?\", &pid);\n"
             "        let want: usize = if (i < 2) { 1 } else { 0 };\n"
             "        if (r.len() != want) { return ok(8); }\n"
             "    }\n"
             "    if (c.cached_stmt_count() != base + 1) { return ok(9); }\n"
             "    for (var i: usize = 0; i < 40; i += 1) {\n"
-            "        var q = String.from(\"SELECT id FROM ##crux_r6_u WHERE id > \");\n"
+            "        var q = String::from(\"SELECT id FROM ##crux_r6_u WHERE id > \");\n"
             "        q.push_str(if (i % 2 == 0) { \"0\" } else { \"1\" });\n"
             "        for (var j: usize = 0; j < i; j += 1) { q.push_str(\" \"); }\n"
             "        discard try c.query_rows(q.view(), &empty);\n"
@@ -66996,27 +66996,27 @@ fn main(): i32 {
             "    discard try c.exec(\"DROP TABLE ##crux_r6_v\", &empty);\n"
             "\n"
             "    // 6. A failing cached statement is not kept; the next run re-prepares and works.\n"
-            "    let dup: sql::SqlParam[3] = [sql::SqlParam.of_i64(3), sql::SqlParam.of_text(\"x\"), sql::SqlParam.null_param()];\n"
+            "    let dup: sql::SqlParam[3] = [sql::SqlParam::of_i64(3), sql::SqlParam::of_text(\"x\"), sql::SqlParam::null_param()];\n"
             "    discard try c.exec(\"INSERT INTO ##crux_r6_u (id, k, s) VALUES (?, ?, ?)\", &dup);\n"
-            "    let bad: sql::SqlParam[3] = [sql::SqlParam.of_i64(4), sql::SqlParam.null_param(), sql::SqlParam.null_param()];\n"
+            "    let bad: sql::SqlParam[3] = [sql::SqlParam::of_i64(4), sql::SqlParam::null_param(), sql::SqlParam::null_param()];\n"
             "    match c.exec(\"INSERT INTO ##crux_r6_u (id, k, s) VALUES (?, ?, ?)\", &bad) {\n"
             "        ok(_) => { return ok(12); },\n"
             "        err(_) => {},\n"
             "    }\n"
-            "    let good: sql::SqlParam[3] = [sql::SqlParam.of_i64(5), sql::SqlParam.of_text(\"y\"), sql::SqlParam.null_param()];\n"
+            "    let good: sql::SqlParam[3] = [sql::SqlParam::of_i64(5), sql::SqlParam::of_text(\"y\"), sql::SqlParam::null_param()];\n"
             "    if ((try c.exec(\"INSERT INTO ##crux_r6_u (id, k, s) VALUES (?, ?, ?)\", &good)) != 1) { return ok(13); }\n"
             "\n"
             "    // 7. Explicit prepare shares the cache: a dropped DML statement is kept and reused, a failed one is not.\n"
             "    discard try c.exec(\"CREATE TABLE ##crux_r6_w (x INT NOT NULL)\", &empty);\n"
             "    if (c.cached_stmt_count() != 0) { return ok(16); }\n"
             "    for (var i: i64 = 0; i < 3; i += 1) {\n"
-            "        let px: sql::SqlParam[1] = [sql::SqlParam.of_i64(i)];\n"
+            "        let px: sql::SqlParam[1] = [sql::SqlParam::of_i64(i)];\n"
             "        var st = try c.prepare(\"INSERT INTO ##crux_r6_w (x) VALUES (?)\");\n"
             "        if ((try st.exec(&px)) != 1) { return ok(17); }\n"
             "    }\n"
             "    if (c.cached_stmt_count() != 1) { return ok(18); }\n"
             "    {\n"
-            "        let pn: sql::SqlParam[1] = [sql::SqlParam.null_param()];\n"
+            "        let pn: sql::SqlParam[1] = [sql::SqlParam::null_param()];\n"
             "        var st = try c.prepare(\"INSERT INTO ##crux_r6_w (x) VALUES (?)\");\n"
             "        match st.exec(&pn) {\n"
             "            ok(_) => { return ok(19); },\n"
@@ -67053,7 +67053,7 @@ fn main(): i32 {
             "        _ => { return ok(28); },\n"
             "    }\n"
             "    //    A timeout beyond u32 seconds clamps instead of wrapping; statements still run.\n"
-            "    try c.set_query_timeout(time::Duration.from_secs(10000000000));\n"
+            "    try c.set_query_timeout(time::Duration::from_secs(10000000000));\n"
             "    if ((try c.query_rows(\"SELECT 1\", &empty)).len() != 1) { return ok(29); }\n"
             "    try c.set_query_timeout(null);\n"
             "    return ok(0);\n"
@@ -67272,8 +67272,8 @@ fn main(): i32 {
             "fn run_main(): i32 fails sql::SqlError {\n"
             f"    let cs = \"{cs}\";\n"
             "    let empty: sql::SqlParam[0] = [];\n"
-            "    var admin = try sql::Connection.connect_odbc(cs, .mssql);\n"
-            "    var a = try sql::Connection.connect_odbc(cs, .mssql);\n"
+            "    var admin = try sql::Connection::connect_odbc(cs, .mssql);\n"
+            "    var a = try sql::Connection::connect_odbc(cs, .mssql);\n"
             "    discard try a.exec(\"IF OBJECT_ID('tempdb..##crux_r4_e') IS NOT NULL DROP TABLE ##crux_r4_e\", &empty);\n"
             "    discard try a.exec(\"CREATE TABLE ##crux_r4_e (id INT PRIMARY KEY, k NVARCHAR(10) NOT NULL UNIQUE, n INT CHECK (n >= 0))\", &empty);\n"
             "    discard try a.exec(\"INSERT INTO ##crux_r4_e (id, k, n) VALUES (1, N'a', 1)\", &empty);\n"
@@ -67290,7 +67290,7 @@ fn main(): i32 {
             "    discard try admin.exec(\"IF OBJECT_ID('tempdb..##crux_r4_d') IS NOT NULL DROP TABLE ##crux_r4_d\", &empty);\n"
             "    discard try admin.exec(\"CREATE TABLE ##crux_r4_d (v INT)\", &empty);\n"
             "    {\n"
-            "        var raw = try sql::OdbcConn.connect(cs, .mssql);\n"
+            "        var raw = try sql::OdbcConn::connect(cs, .mssql);\n"
             "        try raw.begin_tx();\n"
             "        discard try raw.exec(\"INSERT INTO ##crux_r4_d (v) VALUES (1)\", &empty);\n"
             "    }\n"
@@ -67304,9 +67304,9 @@ fn main(): i32 {
             "    // Killed session -> SQLSTATE class 08 -> connection_lost.\n"
             "    let spid = try a.scalar<i64>(\"SELECT CAST(@@SPID AS BIGINT)\", &empty);\n"
             "    var storage: u8[64] = [0; 64];\n"
-            "    var buf = fmt::Buffer.over(&mut storage);\n"
+            "    var buf = fmt::Buffer::over(&mut storage);\n"
             "    discard buf.try_write($\"KILL {spid}\");\n"
-            "    let kill_sql = String.from_utf8_lossy(buf.as_bytes());\n"
+            "    let kill_sql = String::from_utf8_lossy(buf.as_bytes());\n"
             "    discard try admin.exec(kill_sql.view(), &empty);\n"
             "    // KILL may return before the session is torn down: poll (bounded, ~10 s) until it is gone.\n"
             "    var lost = false;\n"
@@ -67315,7 +67315,7 @@ fn main(): i32 {
             "            lost = e.is_connection_lost();\n"
             "            if (!lost) { if let s = e.sqlstate { if (s[0] == 0x30 && s[1] == 0x38) { return ok(6); } } }\n"
             "        } else {\n"
-            "            thread::sleep(time::Duration.from_millis(50));\n"
+            "            thread::sleep(time::Duration::from_millis(50));\n"
             "        }\n"
             "    }\n"
             "    if (!lost) { return ok(7); }\n"
@@ -68162,12 +68162,12 @@ fn main(): i32 {
             'import std::string::String;\n'
             'import std::string::StringView;\n'
             '\n'
-            'struct Cents impl sql::SqlEncode {\n'
+            'struct Cents: sql::SqlEncode {\n'
             '    pub v: i64;\n'
             '}\n'
             '\n'
-            'fn Cents.to_sql_param(self: &Self): sql::SqlParam fails sql::SqlError {\n'
-            '    return ok(sql::SqlParam.i64_val { v: self.v * 100 });\n'
+            'fn Cents.to_sql_param(): sql::SqlParam fails sql::SqlError {\n'
+            '    return ok(sql::SqlParam::i64_val { v: self.v * 100 });\n'
             '}\n'
             '\n'
             'struct Item {\n'
@@ -68187,28 +68187,28 @@ fn main(): i32 {
             '\n'
             'fn run_main(): i32 fails sql::SqlError {\n'
             '    let empty: sql::SqlParam[0] = [];\n'
-            '    var db = try sql::Connection.open_sqlite_memory();\n'
+            '    var db = try sql::Connection::open_sqlite_memory();\n'
             '    discard try db.exec("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, data BLOB, r REAL, note TEXT)", &empty);\n'
             '\n'
             '    // 1. Mixed std types bind in place.\n'
             '    let id: i64 = 1;\n'
-            '    let name = String.from("alpha");\n'
-            '    var bytes = sql::SqlBytes { data: ArrayList<u8>.new() };\n'
+            '    let name = String::from("alpha");\n'
+            '    var bytes = sql::SqlBytes { data: ArrayList<u8>::new() };\n'
             '    bytes.data.push(1);\n'
             '    bytes.data.push(2);\n'
             '    let r: f64 = 1.5;\n'
-            '    let note = sql::SqlParam.null_val;\n'
+            '    let note = sql::SqlParam::null_val;\n'
             '    if (try db.exec_args("INSERT INTO t VALUES (?, ?, ?, ?, ?)", &id, &name, &bytes, &r, &note) != 1) { return ok(1); }\n'
             '\n'
             '    // 2. StringView, Option some, SqlParam, empty text / bytes, user type via default bind.\n'
             '    let id2: i64 = 2;\n'
             '    let view: StringView = "beta";\n'
-            '    let empty_bytes = sql::SqlBytes { data: ArrayList<u8>.new() };\n'
-            '    let p = sql::SqlParam.f64_val { v: 2.5 };\n'
-            '    let note2 = String.from("");\n'
+            '    let empty_bytes = sql::SqlBytes { data: ArrayList<u8>::new() };\n'
+            '    let p = sql::SqlParam::f64_val { v: 2.5 };\n'
+            '    let note2 = String::from("");\n'
             '    discard try db.exec_args("INSERT INTO t VALUES (?, ?, ?, ?, ?)", &id2, &view, &empty_bytes, &p, &note2);\n'
             '    let cents = Cents { v: 3 };\n'
-            '    let tp = sql::SqlParam.text_val { v: String.from("gamma") };\n'
+            '    let tp = sql::SqlParam::text_val { v: String::from("gamma") };\n'
             '    let i32v: i32 = 7;\n'
             '    discard try db.exec_args("INSERT INTO t VALUES (?, ?, x\'\', ?, NULL)", &cents, &tp, &i32v);\n'
             '\n'
@@ -68245,7 +68245,7 @@ fn main(): i32 {
             '        var st = try db.prepare("INSERT INTO t (id, name) VALUES (?, ?)");\n'
             '        var i: i64 = 10;\n'
             '        while (i < 15) {\n'
-            '            let s = String.from("row");\n'
+            '            let s = String::from("row");\n'
             '            discard try st.exec_args(&i, &s);\n'
             '            i += 1;\n'
             '        }\n'
@@ -68264,7 +68264,7 @@ fn main(): i32 {
             '    if (txn.view() != "tx") { return ok(14); }\n'
             '\n'
             '    // 7. Pool.\n'
-            '    var pool = try sql::Pool.sqlite_memory(sql::PoolConfig.default());\n'
+            '    var pool = try sql::Pool::sqlite_memory(sql::PoolConfig::default());\n'
             '    {\n'
             '        var pc = try pool.acquire();\n'
             '        discard try pc.exec("CREATE TABLE q (a INTEGER)", &empty);\n'
@@ -68790,7 +68790,7 @@ fn main(): i32 {
             "import std::thread;\n"
             "\n"
             "fn main() {\n"
-            "    match sql::Connection.open_sqlite_memory() {\n"
+            "    match sql::Connection::open_sqlite_memory() {\n"
             "        ok(db) => {\n"
             "            let r = &db;\n"
             "            thread::scope(fn(s: &thread::Scope) {\n"
@@ -68820,7 +68820,7 @@ fn main(): i32 {
             "        // Each acquire may hand this thread a connection another thread used last.\n"
             "        var pc = try pool.acquire();\n"
             '        discard try pc.conn().exec("CREATE TABLE IF NOT EXISTS t (id INTEGER PRIMARY KEY AUTOINCREMENT, v INTEGER)", &empty);\n'
-            "        let p: sql::SqlParam[1] = [sql::SqlParam.of_i64(tid * 1000 + op)];\n"
+            "        let p: sql::SqlParam[1] = [sql::SqlParam::of_i64(tid * 1000 + op)];\n"
             '        discard try pc.conn().exec("INSERT INTO t (v) VALUES (?)", &p);\n'
             '        let rows = try pc.query_rows("SELECT count(*) FROM t WHERE v = ?", &p);\n'
             "        match rows[0].get_at(0) {\n"
@@ -68840,13 +68840,13 @@ fn main(): i32 {
             "}\n"
             "\n"
             "fn main(): i32 {\n"
-            "    var cfg = sql::PoolConfig.default();\n"
+            "    var cfg = sql::PoolConfig::default();\n"
             "    cfg.max_size = 3;\n"
-            "    let pool = match sql::Pool.sqlite_memory(move cfg) {\n"
+            "    let pool = match sql::Pool::sqlite_memory(move cfg) {\n"
             "        ok(p) => move p,\n"
             "        err(_) => { return 98; },\n"
             "    };\n"
-            "    var handles: ArrayList<thread::JoinHandle<i64>> = ArrayList.new();\n"
+            "    var handles: ArrayList<thread::JoinHandle<i64>> = ArrayList::new();\n"
             "    var t: i64 = 0;\n"
             "    while (t < 8) {\n"
             "        let p = pool.clone();\n"
@@ -68860,7 +68860,7 @@ fn main(): i32 {
             "        }\n"
             "    }\n"
             "    // A whole Connection may move to another thread (Transfer); only one thread holds it.\n"
-            "    let db = match sql::Connection.open_sqlite_memory() {\n"
+            "    let db = match sql::Connection::open_sqlite_memory() {\n"
             "        ok(c) => move c,\n"
             "        err(_) => { return 97; },\n"
             "    };\n"
@@ -68960,10 +68960,10 @@ fn main(): i32 {
             '    let bad_path = "__BAD__";\n'
             "    // 1. min_idle pre-warming + clamping + clean error on open failure.\n"
             "    {\n"
-            "        var cfg = sql::PoolConfig.default();\n"
+            "        var cfg = sql::PoolConfig::default();\n"
             "        cfg.max_size = 5;\n"
             "        cfg.min_idle = 3;\n"
-            "        let p = try sql::Pool.sqlite(db_path, move cfg);\n"
+            "        let p = try sql::Pool::sqlite(db_path, move cfg);\n"
             "        let m = p.metrics();\n"
             "        if (m.idle != 3 || m.active != 0 || m.waiters != 0 || m.total_timeouts != 0 || m.total_evicted != 0) {\n"
             "            return ok(1);\n"
@@ -68971,29 +68971,29 @@ fn main(): i32 {
             "        p.close();\n"
             "    }\n"
             "    {\n"
-            "        var cfg = sql::PoolConfig.default();\n"
+            "        var cfg = sql::PoolConfig::default();\n"
             "        cfg.max_size = 2;\n"
             "        cfg.min_idle = 10;\n"
-            "        let p = try sql::Pool.sqlite(db_path, move cfg);\n"
+            "        let p = try sql::Pool::sqlite(db_path, move cfg);\n"
             "        if (p.idle_count() != 2) { return ok(2); }\n"
             "        p.close();\n"
             "    }\n"
             "    {\n"
-            "        var cfg = sql::PoolConfig.default();\n"
+            "        var cfg = sql::PoolConfig::default();\n"
             "        cfg.max_size = 4;\n"
             "        cfg.min_idle = 3;\n"
-            "        match sql::Pool.sqlite(bad_path, move cfg) {\n"
+            "        match sql::Pool::sqlite(bad_path, move cfg) {\n"
             "            ok(_) => { return ok(3); },\n"
             "            err(_) => {},\n"
             "        }\n"
             "    }\n"
             "    // 2. max_lifetime eviction on acquire.\n"
             "    {\n"
-            "        var cfg = sql::PoolConfig.default();\n"
+            "        var cfg = sql::PoolConfig::default();\n"
             "        cfg.max_size = 2;\n"
-            "        cfg.max_lifetime = Duration.from_millis(35);\n"
-            "        let p = try sql::Pool.sqlite(db_path, move cfg);\n"
-            "        thread::sleep(Duration.from_millis(60));\n"
+            "        cfg.max_lifetime = Duration::from_millis(35);\n"
+            "        let p = try sql::Pool::sqlite(db_path, move cfg);\n"
+            "        thread::sleep(Duration::from_millis(60));\n"
             "        {\n"
             "            var lease = try p.acquire();\n"
             "            if ((try lease.scalar_args<i64>(" + '"SELECT 1"' + ")) != 1) { return ok(4); }\n"
@@ -69003,15 +69003,15 @@ fn main(): i32 {
             "    }\n"
             "    // 3. idle_timeout eviction on acquire.\n"
             "    {\n"
-            "        var cfg = sql::PoolConfig.default();\n"
+            "        var cfg = sql::PoolConfig::default();\n"
             "        cfg.max_size = 2;\n"
-            "        cfg.idle_timeout = Duration.from_millis(35);\n"
-            "        let p = try sql::Pool.sqlite(db_path, move cfg);\n"
+            "        cfg.idle_timeout = Duration::from_millis(35);\n"
+            "        let p = try sql::Pool::sqlite(db_path, move cfg);\n"
             "        {\n"
             "            var l = try p.acquire();\n"
             "            if ((try l.scalar_args<i64>(" + '"SELECT 2"' + ")) != 2) { return ok(6); }\n"
             "        }\n"
-            "        thread::sleep(Duration.from_millis(60));\n"
+            "        thread::sleep(Duration::from_millis(60));\n"
             "        {\n"
             "            var l2 = try p.acquire();\n"
             "            if ((try l2.scalar_args<i64>(" + '"SELECT 3"' + ")) != 3) { return ok(7); }\n"
@@ -69021,10 +69021,10 @@ fn main(): i32 {
             "    }\n"
             "    // 4. total_timeouts metric on acquire timeout.\n"
             "    {\n"
-            "        var cfg = sql::PoolConfig.default();\n"
+            "        var cfg = sql::PoolConfig::default();\n"
             "        cfg.max_size = 1;\n"
-            "        cfg.acquire_timeout = Duration.from_millis(20);\n"
-            "        let p = try sql::Pool.sqlite_memory(move cfg);\n"
+            "        cfg.acquire_timeout = Duration::from_millis(20);\n"
+            "        let p = try sql::Pool::sqlite_memory(move cfg);\n"
             "        var held = try p.acquire();\n"
             "        if (held.dialect() != .sqlite) { return ok(9); }\n"
             "        match p.acquire() {\n"
@@ -69038,9 +69038,9 @@ fn main(): i32 {
             "    }\n"
             "    // 5. mark_broken() discards pooled connection instead of returning it to idle.\n"
             "    {\n"
-            "        var cfg = sql::PoolConfig.default();\n"
+            "        var cfg = sql::PoolConfig::default();\n"
             "        cfg.max_size = 2;\n"
-            "        let p = try sql::Pool.sqlite(db_path, move cfg);\n"
+            "        let p = try sql::Pool::sqlite(db_path, move cfg);\n"
             "        {\n"
             "            var l = try p.acquire();\n"
             "            if (l.conn().is_broken()) { return ok(13); }\n"
@@ -69052,10 +69052,10 @@ fn main(): i32 {
             "    }\n"
             "    // 6. FakeServer simulated connection_lost (08006) + test_on_acquire eviction.\n"
             "    {\n"
-            "        let srv = FakeServer.new(.postgres);\n"
+            "        let srv = FakeServer::new(.postgres);\n"
             '        srv.on_error("SELECT dead", "08006", 0, "communication link failure");\n'
             '        srv.on_error("SELECT 1", "08006", 0, "ping failed");\n'
-            "        var cfg = sql::PoolConfig.default();\n"
+            "        var cfg = sql::PoolConfig::default();\n"
             "        cfg.max_size = 2;\n"
             "        cfg.test_on_acquire = true;\n"
             "        let p = try srv.pool(move cfg);\n"
@@ -69078,19 +69078,19 @@ fn main(): i32 {
             "    }\n"
             "    // 7. sqlite_memory with min_idle > 1 stays clamped to 1.\n"
             "    {\n"
-            "        var cfg = sql::PoolConfig.default();\n"
+            "        var cfg = sql::PoolConfig::default();\n"
             "        cfg.max_size = 4;\n"
             "        cfg.min_idle = 4;\n"
-            "        let p = try sql::Pool.sqlite_memory(move cfg);\n"
+            "        let p = try sql::Pool::sqlite_memory(move cfg);\n"
             "        if (p.idle_count() != 1) { return ok(21); }\n"
             "        p.close();\n"
             "    }\n"
             "    // 8. test_on_acquire = true succeeding on a healthy connection.\n"
             "    {\n"
-            "        var cfg = sql::PoolConfig.default();\n"
+            "        var cfg = sql::PoolConfig::default();\n"
             "        cfg.max_size = 2;\n"
             "        cfg.test_on_acquire = true;\n"
-            "        let p = try sql::Pool.sqlite(db_path, move cfg);\n"
+            "        let p = try sql::Pool::sqlite(db_path, move cfg);\n"
             "        {\n"
             "            var l = try p.acquire();\n"
             '            if ((try l.scalar_args<i64>("SELECT 42")) != 42) { return ok(22); }\n'
@@ -69104,8 +69104,8 @@ fn main(): i32 {
             "    }\n"
             "    // 9. Pool.acquire failing in open_pool_conn does not leak active_count(), and acquire after close() fails.\n"
             "    {\n"
-            "        let srv = FakeServer.new(.postgres);\n"
-            "        var cfg = sql::PoolConfig.default();\n"
+            "        let srv = FakeServer::new(.postgres);\n"
+            "        var cfg = sql::PoolConfig::default();\n"
             "        cfg.max_size = 2;\n"
             "        let p = try srv.pool(move cfg);\n"
             "        {\n"
@@ -69160,7 +69160,7 @@ fn main(): i32 {
             "\n"
             "fn run_main(): i32 fails sql::SqlError {\n"
             "    let empty: sql::SqlParam[0] = [];\n"
-            "    var db = try sql::Connection.open_sqlite_memory();\n"
+            "    var db = try sql::Connection::open_sqlite_memory();\n"
             '    discard try db.exec("CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, score REAL NOT NULL)", &empty);\n'
             "\n"
             "    // 1. Connection *_args helpers\n"
@@ -69198,17 +69198,17 @@ fn main(): i32 {
             "    }\n"
             "\n"
             "    // 2. Connection.transaction with capturing FnOnce closure (commit + rollback) & transaction_with\n"
-            '    let tag = String.from("gamma");\n'
+            '    let tag = String::from("gamma");\n'
             "    let id3 = try db.transaction(fn [move tag](tx: &mut sql::Tx): Result<i64, sql::SqlError> {\n"
             "        let sc3 = 30.0;\n"
             '        let new_id = try tx.insert_returning_id_args("INSERT INTO items (name, score) VALUES (?, ?)", &tag, &sc3);\n'
             '        let list = try tx.query_args<Item>("SELECT id, name, score FROM items WHERE id = ?", &new_id);\n'
-            "        if (list.len() != 1) { return err(sql::SqlError.of(.not_found)); }\n"
+            "        if (list.len() != 1) { return err(sql::SqlError::of(.not_found)); }\n"
             '        if let one = try tx.query_opt_args<Item>("SELECT id, name, score FROM items WHERE id = ?", &new_id) {\n'
-            "            if (one.id != new_id) { return err(sql::SqlError.of(.not_found)); }\n"
+            "            if (one.id != new_id) { return err(sql::SqlError::of(.not_found)); }\n"
             "        }\n"
             '        let sc = try tx.scalar_args<i64>("SELECT count(*) FROM items WHERE id <= ?", &new_id);\n'
-            "        if (sc != 3) { return err(sql::SqlError.of(.not_found)); }\n"
+            "        if (sc != 3) { return err(sql::SqlError::of(.not_found)); }\n"
             '        discard try tx.scalar_opt_args<String>("SELECT name FROM items WHERE id = ?", &new_id);\n'
             "        return ok(new_id);\n"
             "    });\n"
@@ -69218,7 +69218,7 @@ fn main(): i32 {
             '        let rb = "rolled_back";\n'
             "        let rb_sc = 99.0;\n"
             '        discard try tx.exec_args("INSERT INTO items (name, score) VALUES (?, ?)", &rb, &rb_sc);\n'
-            "        return err(sql::SqlError.of(.invalid_argument));\n"
+            "        return err(sql::SqlError::of(.invalid_argument));\n"
             "    }) {\n"
             "        ok(_) => { return ok(11); },\n"
             "        err(e) => { if (e.kind != .invalid_argument) { return ok(12); } },\n"
@@ -69258,7 +69258,7 @@ fn main(): i32 {
             "\n"
             "    // 4. PooledConn *_args + transaction\n"
             "    {\n"
-            "        let pool = try sql::Pool.sqlite_memory(sql::PoolConfig.default());\n"
+            "        let pool = try sql::Pool::sqlite_memory(sql::PoolConfig::default());\n"
             "        var lease = try pool.acquire();\n"
             '        discard try lease.exec("CREATE TABLE p (id INTEGER PRIMARY KEY AUTOINCREMENT, v TEXT)", &empty);\n'
             '        let p1 = "p1";\n'
@@ -69287,7 +69287,7 @@ fn main(): i32 {
             "\n"
             "    // 5. Connection.transaction rolls back when tx.commit() fails.\n"
             "    {\n"
-            "        let srv = FakeServer.new(.postgres);\n"
+            "        let srv = FakeServer::new(.postgres);\n"
             '        srv.on_exec("INSERT INTO x VALUES (?)", 1);\n'
             '        srv.on_error("COMMIT", "40001", 0, "serialization failure");\n'
             "        var fconn = srv.connect();\n"
@@ -69343,7 +69343,7 @@ fn main(): i32 {
             "fn run_main(): i32 fails sql::SqlError {\n"
             '    let cs = "__CS__";\n'
             "    let empty: sql::SqlParam[0] = [];\n"
-            "    var db = try sql::Connection.connect_odbc(cs, .mssql);\n"
+            "    var db = try sql::Connection::connect_odbc(cs, .mssql);\n"
             '    discard try db.exec("IF OBJECT_ID(\'tempdb..##crux_s10_rr\') IS NOT NULL DROP TABLE ##crux_s10_rr", &empty);\n'
             '    discard try db.exec("CREATE TABLE ##crux_s10_rr (id BIGINT, name NVARCHAR(50), data VARBINARY(10), r FLOAT, note NVARCHAR(10))", &empty);\n'
             '    discard try db.exec("INSERT INTO ##crux_s10_rr VALUES (1, N\'alpha\', 0x0102, 1.5, NULL), (2, N\'beta\', 0x, 2.5, N\'n\'), (3, N\'gamma\', 0xff, 3.5, NULL)", &empty);\n'
