@@ -143,16 +143,21 @@ D_BUCKET = re.compile(
     r'memory\.arena|dylib|cell|sync\.mutex|sync\.once)"')
 
 
-def sets_hooks(body, prefix):
-    for name in ("args", "ignore_sigpipe", "main_thread", "executable"):
-        destination = prefix + name
-        value = destination + "||posix" if name in ("args", "ignore_sigpipe") else "true"
-        if f'if(*a.text=="{name}"){{{destination}={value};' not in body:
+def sets_hooks(body, fields):
+    for name, dest in fields:
+        value = dest + "||k_Posix" if name in ("args", "ignore_sigpipe") else "true"
+        if f'if(*a.m_Text=="{name}"){{{dest}={value};' not in body:
             return False
     return True
 
 
 def check_runtime_hooks(root):
+    hook_specs = {
+        "hooks.": (("args", "hooks.m_Args"), ("ignore_sigpipe", "hooks.m_IgnoreSigpipe"),
+                   ("main_thread", "hooks.m_MainThread"), ("executable", "hooks.m_Executable")),
+        "": (("args", "args"), ("ignore_sigpipe", "ignoreSigpipe"),
+             ("main_thread", "mainThread"), ("executable", "executable")),
+    }
     owners = {"hooks.": [], "": []}
     vendor = []
     for path in source_paths(root):
@@ -162,19 +167,19 @@ def check_runtime_hooks(root):
         code = compact(source)
         # The parser's implicit import and the sealed contract registry
         # contain names as data, independently of hook dispatch.
-        dispatch = code.replace('m.imports.push_back({"std.io","$io",span,{},false});', "")
+        dispatch = code.replace('m.m_Imports.push_back({"std.io","$io",k_Span,{},false});', "")
         dispatch = re.sub(r'\{"\w+","std\.[\w.]+","[\w.]+",\d+,\d+,ContractRole::\w+\}', "", dispatch)
         match = D_BUCKET.search(dispatch)
         if match:
             raise AssertionError(f"{path}: unexpected D-bucket name {match[0]}")
-        if 'if(a.space=="link"&&a.name=="vendor"){marked_vendor=true;' in code:
+        if 'if(a.m_Space=="link"&&a.m_Name=="vendor"){markedVendor=true;' in code:
             vendor.append(path)
-        for begin, end in blocks(code, "for(const auto&a:f.annotations)"):
+        for begin, end in blocks(code, "for(const auto&a:f.m_Annotations)"):
             body = code[begin:end]
-            if not body.startswith('if(a.space!="runtime"||a.name!="hook"||!a.text){continue;}'):
+            if not body.startswith('if(a.m_Space!="runtime"||a.m_Name!="hook"||!a.m_Text){continue;}'):
                 continue
             for prefix, paths in owners.items():
-                if sets_hooks(body, prefix):
+                if sets_hooks(body, hook_specs[prefix]):
                     paths.append(path)
     if any(len(paths) != 1 for paths in owners.values()) or len(vendor) != 1:
         raise AssertionError(f"Expected lowering and cache hook dispatch and vendor demand: {owners}, {vendor}")

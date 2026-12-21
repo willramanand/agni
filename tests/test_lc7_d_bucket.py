@@ -118,7 +118,7 @@ class Lc7DBucketTests(unittest.TestCase):
                 ("agni_panic", "myvendor"),
                 ("agni_allocate", "myvendor"),
                 ("agni_rt_args", "rt"),
-                ("crux_other_fn", "myvendor"),
+                ("agni_other_fn", "myvendor"),
             ):
                 bad_vendor = tmp / f"bad_{bad_sym}.agni"
                 bad_vendor.write_text(

@@ -107,19 +107,19 @@ void TestSurface()
     Program program = Checked(k_Source);
     const auto k_Baseline = ReadSurface(program);
     Require(k_Baseline.m_Text == k_Interface, "interface spelling changed");
-    Require(ToHex(k_Baseline.m_Split.m_Decl) == "8ff5daf6074bd935fa32b25f9c760ef70b0db51cecb6705fe249191edc9be394",
+    Require(ToHex(k_Baseline.m_Split.m_Decl) == "968ef4f897a79056acd5077322adceaf6fcb586210f7a5ed72c0c9f647b1c34a",
             "decl hash changed");
-    Require(ToHex(k_Baseline.m_Split.m_Layout) == "7d682543b9b456a6f54e04bb5777ec10f6251d5f7bef1dbfa236f267c5de61a7",
+    Require(ToHex(k_Baseline.m_Split.m_Layout) == "385783b26610f326107a47890a8ac68311d24392335726887c1cf4a5922de6a6",
             "layout hash changed");
     Require(ToHex(k_Baseline.m_Split.m_BorrowExport) ==
-                "231284ea1ee40999439e4f46dd216ce0bd651e5a6d238f923a0ab97a98c5d27f",
+                "6cece39b9eccd7224017d8a3fd2a53271c06599daa123208e000c0b4487c2aa5",
             "borrow_export hash changed");
     Require(ToHex(k_Baseline.m_Split.m_InlineBody) ==
-                "57f5067d0e0d312cadbb2adcf5c3c3ec23143a3a20888b1de3c562258a7e0a5f",
+                "25a8fcaeda1507a212ea652d52b661d98ac9145ed2df2c796763d53598352013",
             "inline_body hash changed");
-    Require(k_Baseline.m_Deep == "7ff0deefb02213a0f80f02613c5492c455216bd767d33c3c6fe23359cf57fe68",
+    Require(k_Baseline.m_Deep == "0c02aa318f157b9a2557d8c8908aa918731f14f88448ed043ac8845e85a24d96",
             "deep hash changed");
-    Require(k_Baseline.m_Visible == "549adcfb12cb1434e159406f3168d1a4a7e2e4f289c12863125e9403a21149eb",
+    Require(k_Baseline.m_Visible == "7fa2b833e9b03e2a3745d81c95647e08e61d81d3dcdc3394211164b8b4f4d21f",
             "visible hash changed");
     Require(k_Baseline == ReadSurface(program), "memoized surface differs");
 

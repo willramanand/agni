@@ -63,14 +63,14 @@ void CheckMetadata(const Fs::path& root)
     const auto k_Sidecar = Agni::FormatDevDepsMeta(k_Secret, k_Pair);
     // Captured before extracting the native linker. The data is synthetic,
     // path-independent and identical on both supported hosts.
-    Require(Agni::ToHex(k_BundleKey) == "f912bfc76d64c5f22e7ebb957b21e85f521aadb628eb306e8f271958185ca2d8",
+    Require(Agni::ToHex(k_BundleKey) == "f508a1bbe75a2054aa29e69c9a84abc2720c243f56cf3b0be036e0ca2d4673ac",
             "bundle key");
-    Require(Agni::ToHex(bundleRef.m_Digest) == "c01b2659f21dfe7e141257c74c72e98bb9518bd5fb82f55bbabac0314f4f822b",
+    Require(Agni::ToHex(bundleRef.m_Digest) == "6493d76c384b28a737fe9e4cf62b1e1f48c90240c889f7ba9954511e42448e0c",
             "archive bytes");
-    Require(Agni::HashHex(k_Meta) == "72fcafc52660f1eab6bcf95279b2dfc8fc7388e3f2d939a84589c5a796c69a06",
+    Require(Agni::HashHex(k_Meta) == "8abaa1db18f21ec7fb956eea96246d45e080d63d1fb62ccd2951f7f692f30d95",
             "bundle metadata");
-    Require(Agni::ToHex(k_Key) == "16b25218b4cec31807233cbd4f6451d1b95d066b748a30151c52a4715ab59aeb", "dev deps key");
-    Require(Agni::HashHex(k_Sidecar) == "0af08702d281acb21076d51c3dff334354a58d228984388bbaebd7153deaf2ad",
+    Require(Agni::ToHex(k_Key) == "46ebad7a5efe1bba31ea498691ad75dc30dd196f5a2d4f8882c78ab6fd4b2768", "dev deps key");
+    Require(Agni::HashHex(k_Sidecar) == "29c8e7eb3c2c42ebfb9299632ffa8b5ab7802fb937599fc0a04c78815432aeee",
             "dev deps metadata");
     Require(Agni::MatchesCachedProduct(k_Secret, nullptr, root / "bundle.a", bundleRef.m_Size, bundleRef),
             "verified archive");

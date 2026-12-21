@@ -492,9 +492,9 @@ def main():
         "E0611",
     )
     expect_fail(
-        "vendor_crux_global_mismatch",
+        "vendor_agni_global_mismatch",
         'module main;\n@link::library("myvendor")\n@link::vendor\n'
-        'extern C let crux_other_flag: c_int;\n'
+        'extern C let agni_other_flag: c_int;\n'
         "fn main() {}\n",
         "E0611",
     )

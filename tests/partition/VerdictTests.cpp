@@ -42,11 +42,11 @@ auto CheckDependencies() -> bool
     // covers a duplicate edge, mutual recursion, a self-call and a disconnected
     // node. Each input field has a distinct value to catch encoding changes.
     constexpr std::array<std::string_view, 5> k_Expected{
-        "85e40cb30d78c016677699b6b7bfe6ef5af2a047f11554d8d479a65395cbead5",
-        "33e4331a0b8578824d7c997d7069ccdb36aacc46366dee0086e95dfdd30911a2",
-        "349f4f16a76749470317be32261ff2c1ec4a7991317d31ed69222754aa25e824",
-        "ec19c9ef9e8a9a08ef38e0566bf98c222e98426b5b68130a9d5b9bfc6eef17a3",
-        "d4eceb83ffbbbe597b82b91a89ddcabb4f6f33da8965d9bee6baa4c07f6e0648",
+        "7f7b15ec566ba7fcb7f4e99078140bb7c2c289b88464e5f713a61118bd0731fd",
+        "e173f587ca1b9ce3eb2335b7d2306989b07c4600076bce6dc2f4f3ef43799956",
+        "b63611874ee81a653272a104c4b1cc596dcaa4fccab80f25d131d165faf3f7c3",
+        "c0d84905cbe4f3727ece752a58c558221a8d576a1f6d88ce1e6eaf2be4d3e4ab",
+        "b77ad8f706541edd87d6551cef9d1c86e35541ac07259d0be4d56c505659af71",
     };
     const auto k_Secret = Agni::HashBytes("fixture");
     auto inputs = Fixture();

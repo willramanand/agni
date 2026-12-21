@@ -152,7 +152,7 @@ void TestCSymbols()
            53, 94, "duplicate C symbol 'same' (also declared in module one)");
     Reject("module one; extern C fn agni_rt_secret();", "E0611", 12, 41,
            "C symbol 'agni_rt_secret' conflicts with the Agni runtime "
-           "(`main`, `crux_*` reserved)");
+           "(`main`, `agni_*` reserved)");
 }
 
 void TestBinders()

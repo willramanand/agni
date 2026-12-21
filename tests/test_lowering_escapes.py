@@ -50,30 +50,30 @@ class LoweringEscapesTests(unittest.TestCase):
 
     def test_shared_ir_never_inherits_lowering_budgets_or_exemptions(self):
         self.root /= "src/lowering"
-        self.write("abi.cc", "Addr::assume(ptr);")
+        self.write("Abi.cpp", "Addr::assume(ptr);")
         self.write("nested/probe.cpp", "Addr::assume(ptr);")
         self.write("../ir/foo.cc", "Addr::assume(ptr);")
-        self.write("../ir/abi.cpp", "Addr::assume(ptr);")
-        self.write("../ir/nested/builder.cc", "fn.line(text);")
-        self.write("../ir/text_sink.cpp", "code << text;")
-        self.write("../ir/builder.cc", "fn.line(text);")
+        self.write("../ir/Abi.cpp", "Addr::assume(ptr);")
+        self.write("../ir/nested/Builder.cpp", "fn.line(text);")
+        self.write("../ir/TextSink.cpp", "code << text;")
+        self.write("../ir/Builder.cpp", "fn.line(text);")
         self.write("ir/Builder.cpp", "fn.line(text);")
         self.write("ir/TextSink.cpp", "code << text;")
-        self.check("nested/probe.cpp: escapes", "ir/foo.cc: escapes", "ir/abi.cpp: escapes",
-                   "ir/nested/builder.cc: escapes", "ir/builder.cc: escapes", "ir/text_sink.cc: escapes")
+        self.check("nested/probe.cpp: escapes", "ir/foo.cc: escapes", "ir/Abi.cpp: escapes",
+                   "ir/nested/Builder.cpp: escapes", "ir/Builder.cpp: escapes", "ir/TextSink.cpp: escapes")
         self.assertIn("ir/foo.cc: assume 1", self.check(report=True))
 
     def test_each_compiler_directory_requires_implementations(self):
         self.root /= "src/lowering"
-        path = self.write("types.cpp", "int i;")
+        path = self.write("Types.cpp", "int i;")
         self.check("no shared IR implementations")
-        self.write("../ir/type_shape.cc", "int j;")
+        self.write("../ir/TypeShape.cpp", "int j;")
         self.check()
         path.unlink()
         self.check("no lowering implementations")
 
     def test_exact_budgets_across_renames(self):
-        for name, limit in (("abi", 1), ("async", 2), ("expressions", 2), ("References", 1), ("DropHelpers", 1)):
+        for name, limit in (("Abi", 1), ("Async", 2), ("Expressions", 2), ("References", 1), ("DropHelpers", 1)):
             for suffix in (".cpp", ".cc"):
                 with self.subTest(name=name, suffix=suffix):
                     path = self.write(name + suffix, "Addr::assume(ptr);\n" * limit)
@@ -89,47 +89,47 @@ class LoweringEscapesTests(unittest.TestCase):
         self.check("module.cc: escapes", "nested/DropHelpers.cc: escapes")
 
     def test_other_escape_kinds_stay_at_zero(self):
-        self.write("abi.cc", "fn.constant\n(x); fn.line (text); Value{t, v};")
-        self.check(*(f"abi.cc: {kind} 1 exceeds the maximum 0" for kind in ("constant", "raw", "value")))
+        self.write("Abi.cpp", "fn.constant\n(x); fn.line (text); Value{t, v};")
+        self.check(*(f"Abi.cpp: {kind} 1 exceeds the maximum 0" for kind in ("constant", "raw", "value")))
         self.write("nested/extra.cc", "Addr::\n  assume (ptr);")
         self.check("nested/extra.cc: escapes")
 
     def test_old_and_new_spellings_share_one_allowance(self):
-        self.write("abi.cc", "Addr::assume(p); Addr::Assume(q);")
-        self.write("types.cc", "fn.Constant(v); sink->constant(v); other.Line(t); "
+        self.write("Abi.cpp", "Addr::assume(p); Addr::Assume(q);")
+        self.write("Types.cpp", "fn.Constant(v); sink->constant(v); other.Line(t); "
                    "fn.FrameFlag(r); sink->instruction(t);")
-        self.check("abi.cc: assume 2 exceeds the maximum 1", "types.cc: constant 2 exceeds",
-                   "types.cc: raw 3 exceeds")
+        self.check("Abi.cpp: assume 2 exceeds the maximum 1", "Types.cpp: constant 2 exceeds",
+                   "Types.cpp: raw 3 exceeds")
 
     def test_raw_stream_member_renames_do_not_bypass_the_budget(self):
         for stream in ("code", "globals", "declarations"):
             with self.subTest(stream=stream):
-                self.write("types.cc", f"{stream} << text; sink.{stream}_ << text;")
-                self.check("types.cc: raw 2 exceeds the maximum 0")
+                self.write("Types.cpp", f"{stream} << text; sink.{stream}_ << text;")
+                self.check("Types.cpp: raw 2 exceeds the maximum 0")
 
     def test_comments_and_literals_do_not_hide_or_invent_escapes(self):
-        self.write("function_state.cc", 'auto url = "https://example"; Addr::assume(ptr);\n'
+        self.write("FunctionState.cpp", 'auto url = "https://example"; Addr::assume(ptr);\n'
                    'return/* comment */Addr::assume(ptr);\n'
                    'auto marker = R"(Addr::assume(ptr);)"; // fn.line(x);\n'
                    'emit({type, "%name"});\n')
-        self.check("function_state.cc: assume 2 exceeds", "function_state.cc: value 1 exceeds")
+        self.check("FunctionState.cpp: assume 2 exceeds", "FunctionState.cpp: value 1 exceeds")
         self.assertIn("constant 0, raw 0", self.check(report=True))
 
     def test_budgets_and_exemptions_do_not_follow_basenames(self):
-        self.write("builder.cc", "fn.line(text);")
-        self.write("text_sink.cpp", "code << text;")
-        self.write("nested/abi.cc", "Addr::assume(ptr);")
-        self.write("other/abi.cpp", "Addr::assume(ptr);")
-        self.write("nested/builder.cpp", "fn.line(text);")
-        self.write("nested/text_sink.cc", "code << text;")
-        self.write("abi.cpp.cc", "Addr::assume(ptr);")
-        self.check("builder.cc: escapes", "text_sink.cpp: escapes",
-                   "nested/abi.cc: escapes", "other/abi.cpp: escapes", "nested/builder.cpp: escapes",
-                   "nested/text_sink.cc: escapes", "abi.cpp.cc: escapes")
+        self.write("Builder.cpp", "fn.line(text);")
+        self.write("TextSink.cpp", "code << text;")
+        self.write("nested/Abi.cpp", "Addr::assume(ptr);")
+        self.write("other/Abi.cpp", "Addr::assume(ptr);")
+        self.write("nested/Builder.cpp", "fn.line(text);")
+        self.write("nested/TextSink.cpp", "code << text;")
+        self.write("Abi.cpp.cc", "Addr::assume(ptr);")
+        self.check("Builder.cpp: escapes", "TextSink.cpp: escapes",
+                   "nested/Abi.cpp: escapes", "other/Abi.cpp: escapes", "nested/Builder.cpp: escapes",
+                   "nested/TextSink.cpp: escapes", "Abi.cpp.cc: escapes")
         self.assertEqual(len(self.check(report=True).splitlines()), 8)
 
     def test_suffix_aliases_cannot_duplicate_an_allowance(self):
-        for stem in ("abi", "DropHelpers", "builder", "text_sink"):
+        for stem in ("Abi", "DropHelpers", "Builder", "TextSink"):
             with self.subTest(stem=stem):
                 paths = [self.write(stem + suffix, "Addr::assume(ptr);") for suffix in (".cc", ".cpp")]
                 self.check(f"{stem}.cc", f"{stem}.cpp", "duplicate")
@@ -138,14 +138,14 @@ class LoweringEscapesTests(unittest.TestCase):
 
     def test_exemptions_require_exact_ir_paths_and_cannot_duplicate(self):
         self.root /= "src/lowering"
-        self.write("types.cc", "int i;")
-        self.write("../ir/builder.cc", "fn.Line(t);")
-        self.write("../ir/text_sink.cc", "code << text;")
+        self.write("Types.cpp", "int i;")
+        self.write("../ir/Builder.cc", "fn.Line(t);")
+        self.write("../ir/TextSink.cc", "code << text;")
         self.check("no shared IR implementations")
-        self.write("../ir/checked_shape.cc", "int i;")
+        self.write("../ir/CheckedShape.cpp", "int i;")
         self.check()
-        self.write("../ir/builder.cpp", "fn.Line(t);")
-        self.check("duplicate lowering implementation: ir/builder.cc and ir/builder.cpp")
+        self.write("../ir/Builder.cpp", "fn.Line(t);")
+        self.check("duplicate lowering implementation: ir/Builder.cc and ir/Builder.cpp")
 
     def test_no_checked_implementations(self):
         self.check("no lowering implementations")

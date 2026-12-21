@@ -867,7 +867,7 @@ class MigrateFixitTests(unittest.TestCase):
     def test_migration_catalog_anchors_match_docs(self):
         rules_text = (ROOT / "src/DiagnosticRules.hpp").read_text(encoding="utf-8")
         cat_match = re.search(
-            r"migration_catalog\{\{(.*?)\}\};", rules_text, re.DOTALL
+            r"k_MigrationCatalog\{\{(.*?)\}\};", rules_text, re.DOTALL
         )
         self.assertIsNotNone(cat_match)
         entries = re.findall(

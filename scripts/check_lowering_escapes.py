@@ -26,28 +26,28 @@ PATTERNS = {
                       r"\b(?:code|globals|declarations)_?\s*<<"),
     # Value{} (no value) has no comma and is not counted. A braced argument counts when its
     # second element is an SSA name literal and its first is not a string (a parameter pair).
-    "value": re.compile(r"\bValue\s*(?:\w+\s*)?\{[^{}]*,|\(\s*\{\s*[^\"{}\s][^{}]*,\s*\"%"),
+    "value": re.compile(r"(?<!->\s)(?<!->)\bValue\s*(?:\w+\s*)?\{[^{};]*,|\(\s*\{\s*[^\"{}\s][^{};]*,\s*\"%"),
 }
 
 # Count both naming conventions together throughout the API migration.
 # Per file: the most escapes of each kind allowed (`value` is 0 everywhere since fast-builds 9a).
 MAXIMUM = {
     # Assume: an `&I` vtable pointer (R4d d1), the [N x ptr] table its {data, vtable} pair erases.
-    "abi.cpp": {"assume": 1},
+    "Abi.cpp": {"assume": 1},
     # Assume: an async poll's `self` pointer (R9 step 4) and its `Cx` pointer (L10.6b/L10.8).
-    "async.cpp": {"assume": 2},
+    "Async.cpp": {"assume": 2},
     # Assume: referent() (dereference, borrowed match / if-let scrutinee) and agni_allocate result.
-    "expressions.cpp": {"assume": 2},
+    "Expressions.cpp": {"assume": 2},
     # Assume: slice data in array_storage().
     "References.cpp": {"assume": 1},
-    "function_state.cpp": {},
+    "FunctionState.cpp": {},
     # Assume: an Owner's payload in its drop helper.
     "DropHelpers.cpp": {"assume": 1},
-    "statements.cpp": {},
-    "types.cpp": {},
+    "Statements.cpp": {},
+    "Types.cpp": {},
 }
 # The builder and the TextSink (which prints the IR) are the only places raw text is allowed.
-IR_EXEMPT = {"ir/builder.cpp", "ir/text_sink.cpp"}
+IR_EXEMPT = {"ir/Builder.cpp", "ir/BuilderMemory.cpp", "ir/TextSink.cpp"}
 
 
 LEXEME = re.compile(

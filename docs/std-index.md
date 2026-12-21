@@ -473,7 +473,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `Cell` | struct | `pub struct Cell<T>` | A mutable slot usable through a shared `&`. |
 | `fn` | const | `pub const fn Cell.new(value: T): Self` | A cell holding `value`. |
-| `Cell.get` | fn | `pub fn Cell<T: Copy>.get(self: &Self): T` | A copy of the contents. |
+| `Cell.get` | fn | `pub fn Cell<T: Copy>.get(self: &Self): T` | Returns a copy of the contents. |
 | `Cell.set` | fn | `pub fn Cell.set(self: &Self, value: T)` | Stores `value`; the old contents are dropped (any `T`). |
 | `Cell.replace` | fn | `pub fn Cell.replace(self: &Self, value: T): T` | Stores `value` and returns the old contents. |
 | `Cell.swap` | fn | `pub fn Cell.swap(self: &Self, other: &Cell<T>)` | Exchanges the contents of two cells (the same cell twice is a no-op). |
@@ -2209,7 +2209,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `DylibError` | struct | `pub struct DylibError impl fmt::Describe` | A failed `Library.open` / `open_beside_exe` / `symbol` / `require_abi`: the kind, the name asked for, the OS text (`dlerror` / `FormatMessageW`, at most 1 KiB) for `missing` and the two versions fo... |
 | `DylibError.description` | fn | `pub fn DylibError.description(self: &Self): StringView` | Human-readable description of a dynamic-library error (`fmt::Describe`). |
 | `Library` | struct | `pub struct Library` | A loaded shared library; unloaded when dropped. |
-| `Library.bind_host_runtime` | fn | `pub unsafe fn Library.bind_host_runtime(self: &Self)` | Binds this process's runtime allocator, stdout, and panic hooks into a reloadable library built with `--lib reloadable` (`crux_rt_bind_host`). |
+| `Library.bind_host_runtime` | fn | `pub unsafe fn Library.bind_host_runtime(self: &Self)` | Binds this process's runtime allocator, stdout, and panic hooks into a reloadable library built with `--lib reloadable` (`agni_rt_bind_host`). |
 | `Symbol` | ref struct | `pub ref struct Symbol<F> impl Copy` | A symbol of a `Library`, typed `F` (an `extern C fn` pointer type or a raw pointer, E0872). |
 | `Library.open` | fn | `pub unsafe fn Library.open<ref P: PathLike>(path: P): Library fails DylibError` | Loads the shared library at `path`: an absolute path, or a bare name searched in the system directories only (module doc). |
 | `Library.open_beside_exe` | fn | `pub unsafe fn Library.open_beside_exe<ref T: Text>(name: T): Library fails DylibError` | Loads `name` (a file name, not a path) from the directory of the running executable: for libraries shipped with the program and plugins. |
@@ -5262,7 +5262,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Layout.size` | fn | `pub fn Layout.size(self: &Self): usize` | The size in bytes. |
 | `Layout.align` | fn | `pub fn Layout.align(self: &Self): usize` | The alignment in bytes (a power of two). |
 | `Allocator` | interface | `pub unsafe interface Allocator` | A source of memory blocks (spec section 6). |
-| `Heap` | struct | `pub struct Heap impl unsafe Allocator, Copy` | The global system heap (the runtime `crux_rt_*` trio; zero-sized, default). |
+| `Heap` | struct | `pub struct Heap impl unsafe Allocator, Copy` | The global system heap (the runtime `agni_rt_*` trio; zero-sized, default). |
 | `Heap.alloc` | fn | `pub fn Heap.alloc(self: &Self, layout: Layout): u8* fails AllocError` | `memory::alloc` on the system heap; null -> `AllocError.out_of_memory`. |
 | `Heap.free` | fn | `pub unsafe fn Heap.free(self: &Self, block: u8*, layout: Layout)` | `memory::free` on the system heap. |
 | `Heap.realloc` | fn | `pub unsafe fn Heap.realloc(self: &Self, block: u8*, old: Layout, new_size: usize): u8* fails AllocError` | `memory::realloc` on the system heap; `new_size` is checked as a `Layout` first. |

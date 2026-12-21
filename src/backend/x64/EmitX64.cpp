@@ -58,6 +58,13 @@ auto EmitCguFastX64(const Program& program, const Partition& partition, size_t c
     const auto k_T0 = std::chrono::steady_clock::now();
     auto lowered = Lowering::Lower(program, partition, cgu, options, types, sink);
     const auto k_T1 = std::chrono::steady_clock::now();
+    if (sink.HasError() && lowered.m_Failure != Lowering::LowerFailureKind::Diagnostic &&
+        lowered.m_Failure != Lowering::LowerFailureKind::SummaryStale)
+    {
+        out.m_Supported = false;
+        out.m_FallbackReason = sink.UnsupportedReason();
+        return out;
+    }
     if (!lowered.Ok())
     {
         out.m_Supported = false;
@@ -67,12 +74,6 @@ auto EmitCguFastX64(const Program& program, const Partition& partition, size_t c
         return out;
     }
     out.m_Counts = std::move(lowered.m_Counts);
-    if (sink.HasError())
-    {
-        out.m_Supported = false;
-        out.m_FallbackReason = sink.UnsupportedReason();
-        return out;
-    }
     out.m_Object = sink.EmitObjectBytes();
     const auto k_T2 = std::chrono::steady_clock::now();
     if (sink.HasError())

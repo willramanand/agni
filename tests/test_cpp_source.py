@@ -15,15 +15,22 @@ import test_lang_item_inventory as inventory  # noqa: E402
 FAULT = 'const auto fault = ir_fault(EnvironmentValue("AGNI_INTERNAL_IR_FAULT"));'
 CALL = 'api.LLVMParseIRInContext2\n(context);'
 GUARD = 'if (fault == IrFault::Text &&\n    cgu == 0) {'
-VENDOR = 'if (a.space == "link" && a.name == "vendor") { marked_vendor = true; }'
+VENDOR = 'if (a.m_Space == "link" && a.m_Name == "vendor") { markedVendor = true; }'
 
 
 def hooks(prefix):
-    body = ['for (const auto& a : f.annotations) {',
-            '  if (a.space != "runtime" ||\n a.name != "hook" || !a.text) { continue; }']
-    for name in ("args", "ignore_sigpipe", "main_thread", "executable"):
-        value = f"{prefix}{name} || posix" if name in ("args", "ignore_sigpipe") else "true"
-        body.append(f'  if (*a.text == "{name}") {{ {prefix}{name} = {value}; }}')
+    fields = (
+        (("args", "hooks.m_Args"), ("ignore_sigpipe", "hooks.m_IgnoreSigpipe"),
+         ("main_thread", "hooks.m_MainThread"), ("executable", "hooks.m_Executable"))
+        if prefix else
+        (("args", "args"), ("ignore_sigpipe", "ignoreSigpipe"),
+         ("main_thread", "mainThread"), ("executable", "executable"))
+    )
+    body = ['for (const auto& a : f.m_Annotations) {',
+            '  if (a.m_Space != "runtime" ||\n a.m_Name != "hook" || !a.m_Text) { continue; }']
+    for name, dest in fields:
+        value = f"{dest} || k_Posix" if name in ("args", "ignore_sigpipe") else "true"
+        body.append(f'  if (*a.m_Text == "{name}") {{ {dest} = {value}; }}')
     return "\n".join([*body, "}"])
 
 

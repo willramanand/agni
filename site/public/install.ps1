@@ -82,7 +82,7 @@
             throw 'Expected a single Agni executable and no legacy stdlib directory.'
         }
         foreach ($name in @('share\agni\stdlib\std\math.agni', 'share\licenses\agni\LICENSE-LLVM.txt',
-                            'share\agni\debug\crux.natvis', 'lib\agni\vendor\zlib-ng\ARCHIVES')) {
+                            'share\agni\debug\agni.natvis', 'lib\agni\vendor\zlib-ng\ARCHIVES')) {
             $file = Join-Path $Payload $name
             if (![IO.File]::Exists($file) -or !(Get-Item -LiteralPath $file).Length) {
                 throw "Missing $name in Agni release."

@@ -162,7 +162,7 @@ place_payload() {
       lib/agni/vendor/zlib-ng/ARCHIVES; do
     [ -s "$payload/$required" ] || err "Missing $required."
   done
-  [ -s "$payload/share/agni/debug/crux.natvis" ] || err "Missing debugger assets."
+  [ -s "$payload/share/agni/debug/agni.natvis" ] || err "Missing debugger assets."
 
   case "$INSTALL_DIR" in /*) ;; *) INSTALL_DIR="$PWD/$INSTALL_DIR" ;; esac
   while [ "$INSTALL_DIR" != "/" ] && [ "$INSTALL_DIR" != "${INSTALL_DIR%/}" ]; do
