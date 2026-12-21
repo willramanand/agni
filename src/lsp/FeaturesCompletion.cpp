@@ -19,6 +19,9 @@
 #include "lsp/Documents.hpp"
 #include "lsp/Positions.hpp"
 #include "lsp/Server.hpp"
+#include "model/Module.hpp"
+#include "model/Type.hpp"
+#include "model/Unit.hpp"
 #include "protocol/Json.hpp"
 #include "sema/NameLookup.hpp"
 #include "source/PackageSpelling.hpp"
@@ -354,7 +357,179 @@ auto Server::Completion(Document& document, const Json& params) -> Json
     };
     if (analyzed && analyzed->m_Program && !analyzed->m_Program->m_Units.empty() && analyzed->m_Program->m_Structures)
     {
-        const auto& probe = analyzed->m_Index.m_Probe;
+        CompletionProbe effectiveProbe = analyzed->m_Index.m_Probe;
+        // Edition 3 (§5.3, §8.2): leading `.` contextual factory fallback when the
+        // checker did not emit a Variant probe (e.g., expected type is a struct).
+        if (analyzed->m_LanguageMode == LanguageMode::Beta2026 &&
+            effectiveProbe.m_Kind != CompletionProbe::Kind::Variant &&
+            effectiveProbe.m_Kind != CompletionProbe::Kind::Member &&
+            effectiveProbe.m_Kind != CompletionProbe::Kind::TypeMember)
+        {
+            const size_t k_Before = SkipBlankBack(text, start);
+            const bool k_LeadingDot =
+                k_Before > 0 && text[k_Before - 1] == '.' &&
+                (k_Before == 1 || (!IdentifierChar(text[k_Before - 2]) && text[k_Before - 2] != ')' &&
+                                   text[k_Before - 2] != ']' && text[k_Before - 2] != '}' &&
+                                   text[k_Before - 2] != '.'));
+            if (k_LeadingDot)
+            {
+                const auto& program = *analyzed->m_Program;
+                const auto& root = *program.m_Units.front();
+                const auto k_ResolveKey = [&](const std::string& raw) -> std::string
+                {
+                    if (raw.empty())
+                    {
+                        return {};
+                    }
+                    const auto k_Dot = raw.rfind('.');
+                    const std::string k_LocalKey =
+                        k_Dot == std::string::npos ? root.m_Module.m_Name + '.' + raw : raw;
+                    if (program.m_Structures->contains(k_LocalKey) ||
+                        (program.m_Enumerations && program.m_Enumerations->contains(k_LocalKey)))
+                    {
+                        return k_LocalKey;
+                    }
+                    if (k_Dot == std::string::npos)
+                    {
+                        if (const auto k_Sym = root.m_ImportedSymbols.find(raw);
+                            k_Sym != root.m_ImportedSymbols.end())
+                        {
+                            const auto& target = *program.m_Units.at(k_Sym->second.m_Unit);
+                            const std::string k_SymKey = target.m_Module.m_Name + '.' + k_Sym->second.m_Name;
+                            if (program.m_Structures->contains(k_SymKey) ||
+                                (program.m_Enumerations && program.m_Enumerations->contains(k_SymKey)))
+                            {
+                                return k_SymKey;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        const std::string k_Mod = raw.substr(0, k_Dot);
+                        const std::string k_Name = raw.substr(k_Dot + 1);
+                        if (const auto k_Imp = root.m_Imports.find(k_Mod); k_Imp != root.m_Imports.end())
+                        {
+                            const auto& target = *program.m_Units.at(k_Imp->second);
+                            const std::string k_ModKey = target.m_Module.m_Name + '.' + k_Name;
+                            if (program.m_Structures->contains(k_ModKey) ||
+                                (program.m_Enumerations && program.m_Enumerations->contains(k_ModKey)))
+                            {
+                                return k_ModKey;
+                            }
+                        }
+                    }
+                    return {};
+                };
+                std::string expectedKey;
+                // Case 1: `let/var/const x: Type = .|`
+                const size_t k_Eq = SkipBlankBack(text, k_Before - 1);
+                if (k_Eq > 0 && text[k_Eq - 1] == '=' && (k_Eq == 1 || text[k_Eq - 2] != '='))
+                {
+                    const size_t k_Stmt = text.find_last_of(";{}", k_Eq - 1);
+                    const size_t k_LineStart = k_Stmt == std::string::npos ? 0 : k_Stmt + 1;
+                    size_t colon = std::string::npos;
+                    for (size_t pos = k_Eq; pos > k_LineStart; --pos)
+                    {
+                        const size_t k_Idx = pos - 1;
+                        if (text[k_Idx] != ':')
+                        {
+                            continue;
+                        }
+                        if (k_Idx > k_LineStart && text[k_Idx - 1] == ':')
+                        {
+                            --pos; // skip `::` pair
+                            continue;
+                        }
+                        colon = k_Idx;
+                        break;
+                    }
+                    if (colon != std::string::npos)
+                    {
+                        std::string typeText = text.substr(colon + 1, k_Eq - 1 - (colon + 1));
+                        const auto k_First = typeText.find_first_not_of(" \t\r\n");
+                        const auto k_Last = typeText.find_last_not_of(" \t\r\n");
+                        if (k_First != std::string::npos && k_Last != std::string::npos)
+                        {
+                            typeText = typeText.substr(k_First, k_Last - k_First + 1);
+                            while (!typeText.empty() && typeText.back() == '?')
+                            {
+                                typeText.pop_back();
+                            }
+                            if ((typeText.starts_with("Result<") || typeText.starts_with("Future<") ||
+                                 typeText.starts_with("Optional<")) &&
+                                typeText.back() == '>')
+                            {
+                                const auto k_Open = typeText.find('<');
+                                const auto k_Comma = typeText.find(',', k_Open + 1);
+                                const auto k_End = k_Comma == std::string::npos ? typeText.size() - 1 : k_Comma;
+                                typeText = typeText.substr(k_Open + 1, k_End - k_Open - 1);
+                                const auto k_Tf = typeText.find_first_not_of(" \t\r\n");
+                                const auto k_Tl = typeText.find_last_not_of(" \t\r\n");
+                                typeText = k_Tf == std::string::npos ? std::string()
+                                                                     : typeText.substr(k_Tf, k_Tl - k_Tf + 1);
+                            }
+                            std::string normalized;
+                            for (size_t idx = 0; idx < typeText.size(); ++idx)
+                            {
+                                if (typeText.compare(idx, 2, "::") == 0)
+                                {
+                                    normalized += '.';
+                                    ++idx;
+                                }
+                                else if (typeText[idx] == '<')
+                                {
+                                    break;
+                                }
+                                else if (IdentifierChar(typeText[idx]) || typeText[idx] == '.')
+                                {
+                                    normalized += typeText[idx];
+                                }
+                            }
+                            expectedKey = k_ResolveKey(normalized);
+                        }
+                    }
+                }
+                // Case 2: `return .|` inside enclosing function.
+                if (expectedKey.empty() && WordBefore(text, k_Before - 1).first == "return")
+                {
+                    for (const auto& fn : root.m_Module.m_Functions)
+                    {
+                        if (fn.m_Span.m_Start <= start && start <= fn.m_Span.m_End)
+                        {
+                            const Type* ret = &fn.m_Result;
+                            for (int d = 0; d < 8 && ret; ++d)
+                            {
+                                if ((ret->m_Form == Type::Form::Result || ret->m_Form == Type::Form::Optional) &&
+                                    ret->m_Element)
+                                {
+                                    ret = ret->m_Element.get();
+                                }
+                                else if (ret->m_Element && (ret->m_Name.Str() == "Future" ||
+                                                            ret->m_Name.Str().ends_with(".Future")))
+                                {
+                                    ret = ret->m_Element.get();
+                                }
+                                else
+                                {
+                                    break;
+                                }
+                            }
+                            if (ret && !ret->m_Name.Empty())
+                            {
+                                expectedKey = k_ResolveKey(ret->m_Name.Str());
+                            }
+                            break;
+                        }
+                    }
+                }
+                if (!expectedKey.empty())
+                {
+                    effectiveProbe.m_Kind = CompletionProbe::Kind::Variant;
+                    effectiveProbe.m_Type = std::move(expectedKey);
+                }
+            }
+        }
+        const auto& probe = effectiveProbe;
         candidates = CollectCandidates(*analyzed->m_Program, probe, m_Snippets,
                                        after >= text.size() || text[after] != '(', k_Lexical.m_Open.empty());
         // Auto-import (R3c.6, D254): pub top-level workspace symbols of other

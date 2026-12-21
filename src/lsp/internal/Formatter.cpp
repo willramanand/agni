@@ -4,6 +4,7 @@
 #include <string>
 
 #include "lsp/Documents.hpp"
+#include "lsp/internal/ProjectContext.hpp"
 #include "lsp/Positions.hpp"
 #include "lsp/Protocol.hpp"
 #include "lsp/Server.hpp"
@@ -21,6 +22,8 @@ auto Server::Formatted(const Document& document) -> std::optional<std::string>
                            "): " + configuration.error().m_Message);
         return {};
     }
+    const auto k_Context = ResolveProjectContext(document.m_Path);
+    configuration->m_Options.m_LanguageMode = m_LanguageModeOverride.value_or(k_Context.m_LanguageMode);
     Source source{DisplayPath(document.m_Path), document.m_Text, {}};
     auto formatted = FormatSource(source, configuration->m_Options);
     if (!formatted)

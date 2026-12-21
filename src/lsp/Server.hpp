@@ -47,6 +47,7 @@ class Server
     mutable int64_t m_ManualLookups = 0; // manual_directory_uri walks (agni/stats; manual_lock)
     const TargetDescription* m_Target = &HostTarget();
     bool m_TestBuild = true;
+    std::optional<LanguageMode> m_LanguageModeOverride;
     bool m_Utf8 = false, m_Initialized = false, m_ShuttingDown = false;
     std::optional<int> m_ExitCode;
     // `agni/stats` (D216): deterministic work counters, answered only when the
@@ -327,7 +328,8 @@ class Server
                             }};
 
 public:
-    explicit Server(Inbox& source) : m_Inbox(source)
+    explicit Server(Inbox& source, std::optional<LanguageMode> languageModeOverride = std::nullopt)
+        : m_Inbox(source), m_LanguageModeOverride(languageModeOverride)
     {
     }
     auto Run() -> int;

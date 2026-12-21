@@ -128,10 +128,21 @@ auto RejectInterfaceImplDefaults(Source& source, const Function& f, const std::s
     return SemaBailKind::None;
 }
 void CheckConformanceSafetyWithParents(Source& source, bool unsafeMarker, const Interface& interface,
-                                       const std::vector<ReachableInterface>& parents, Span span)
+                                       const std::vector<ReachableInterface>& parents, Span span,
+                                       bool beta2026 = false)
 {
     if (interface.m_UnsafeInterface)
     {
+        if (beta2026 && !unsafeMarker)
+        {
+            std::string message = "interface ";
+            message += interface.m_Name;
+            message += " is an unsafe interface; write `: unsafe ";
+            message += interface.m_Name;
+            message += "` and keep its documented contract";
+            RecordFailure(source, Diagnostic{"E0422", std::move(message), span, source.Locate(span)});
+            return;
+        }
         CheckConformanceSafety(source, unsafeMarker, interface, span);
         return;
     }
@@ -145,7 +156,7 @@ void CheckConformanceSafetyWithParents(Source& source, bool unsafeMarker, const 
                 message += interface.m_Name;
                 message += " inherits from unsafe interface ";
                 message += reach.m_Interface->m_Name;
-                message += "; write `impl unsafe ";
+                message += beta2026 ? "; write `: unsafe " : "; write `impl unsafe ";
                 message += interface.m_Name;
                 message += "` and keep its documented contract";
                 RecordFailure(source, Diagnostic{"E0422", std::move(message), span, source.Locate(span)});
@@ -984,7 +995,8 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                 const auto k_TransitiveParents =
                     CollectTransitiveParents(*resolved.m_Interface, resolved.m_InstanceArguments, program, &target);
                 CheckConformanceSafetyWithParents(source, decl.m_UnsafeMarker, *resolved.m_Interface,
-                                                  k_TransitiveParents, decl.m_Span);
+                                                  k_TransitiveParents, decl.m_Span,
+                                                  module.m_LanguageMode == LanguageMode::Beta2026);
                 auto& lists = m_Declared[{resolved.m_Instance, target.m_Name.Str()}];
                 if (std::ranges::find(lists, resolved.m_InstanceArguments) != lists.end())
                 {
@@ -1426,6 +1438,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                         qualifiedUsed.insert(k_Q->second);
                     }
                 }
+                const char* const k_ConfSep = module.m_LanguageMode == LanguageMode::Beta2026 ? ": " : " impl ";
                 for (const auto& r : interface.m_Types)
                 {
                     if (!entry.m_Bindings.m_Types.contains(r.m_Name) &&
@@ -1456,7 +1469,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                         return k_RequirementSite(MissingRequirementDiagnostic(
                                                      source, interface, decl.m_Target.m_Name.Str(),
                                                      MissingRequirement::Kind::AssocType, r.m_Name,
-                                                     DisplayType(target) + " impl " + k_Path +
+                                                     DisplayType(target) + k_ConfSep + k_Path +
                                                          " is missing associated type '" + r.m_Name + "'; add `type " +
                                                          decl.m_Target.m_Name.Str() + '.' + r.m_Name + " = ..;`",
                                                      decl.m_Span),
@@ -1465,7 +1478,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                 }
                 if (const auto k_Bail = m_Constants.CheckNonThrowing(
                         program, unit, entry.m_Interface.m_Owner, interface, decl.m_Target.m_Name.Str(), entry.m_Key,
-                        DisplayType(target) + " impl " + k_Path, decl.m_Span);
+                        DisplayType(target) + k_ConfSep + k_Path, decl.m_Span);
                     k_Bail != SemaBailKind::None)
                 {
                     return k_Bail;
@@ -1758,12 +1771,14 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                     // Level 4 (§4.3): missing requirement.
                     if (!f)
                     {
+                        const char* const k_ReqSep =
+                            (r.m_AssociatedSyntax && module.m_LanguageMode == LanguageMode::Beta2026) ? "::" : ".";
                         return k_RequirementSite(
                             MissingRequirementDiagnostic(source, interface, decl.m_Target.m_Name.Str(),
                                                          MissingRequirement::Kind::Method, r.m_Name,
-                                                         DisplayType(target) + " impl " + k_Path +
+                                                         DisplayType(target) + k_ConfSep + k_Path +
                                                              " is missing method '" + r.m_Name + "'; define `fn " +
-                                                             decl.m_Target.m_Name.Str() + '.' + r.m_Name + "`",
+                                                             decl.m_Target.m_Name.Str() + k_ReqSep + r.m_Name + "`",
                                                          decl.m_Span),
                             r.m_Span, "requirement declared here");
                     }
@@ -1772,7 +1787,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                         return SemaBailKind::Poisoned; // its own error is reported
                     }
                     if (const auto k_Bail = RejectInterfaceImplDefaults(source, *f, k_Path, r.m_Name,
-                                                                        DisplayType(target) + " impl " + k_Path);
+                                                                        DisplayType(target) + k_ConfSep + k_Path);
                         k_Bail != SemaBailKind::None)
                     {
                         return k_Bail;

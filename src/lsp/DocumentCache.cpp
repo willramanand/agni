@@ -276,6 +276,7 @@ auto Server::JobFor(const Document& document, std::shared_ptr<const std::string>
     CollectOverlays(*job.m_Overlays);
     job.m_Target = m_Target;
     job.m_TestBuild = m_TestBuild;
+    job.m_LanguageModeOverride = m_LanguageModeOverride;
     job.m_Probing = probing;
     // D241: only an older version's analysis, which no request reads again.
     if (!probing && document.m_Base && document.m_Base->m_Version < document.m_Version)

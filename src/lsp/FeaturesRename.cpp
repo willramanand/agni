@@ -8,14 +8,17 @@
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
+#include "analysis/Resolution.hpp"
 #include "analysis/ResolutionIndex.hpp"
 #include "lsp/Bounds.hpp"
 #include "lsp/Documents.hpp"
@@ -25,9 +28,12 @@
 #include "lsp/Server.hpp"
 #include "lsp/TextScan.hpp"
 #include "lsp/Workspace.hpp"
+#include "model/Ast.hpp"
+#include "model/Function.hpp"
 #include "model/Module.hpp"
 #include "model/Unit.hpp"
 #include "protocol/Json.hpp"
+#include "sema/NameLookup.hpp"
 #include "source/Span.hpp"
 #include "syntax/Identifier.hpp"
 
@@ -311,8 +317,37 @@ auto Server::Rename(Document& document, const Json& params) -> Json
     if (k_Index)
     {
         const bool k_Everywhere = found.m_Kind != SymbolReference::Kind::Local && !k_Renamed->m_Alias;
+        const auto k_LiveClean = [&](const std::string& key) -> bool
+        {
+            if (key == document.m_Key)
+            {
+                return analysis.m_Program && !analysis.m_SyntaxFailed && analysis.m_Complete;
+            }
+            if (analysis.m_Program)
+            {
+                for (const auto& unit : analysis.m_Program->m_Units)
+                {
+                    if (unit->m_Source && PathKey(Fs::path(unit->m_Source->m_Path)) == key)
+                    {
+                        const auto k_Open = m_Documents.find(key);
+                        if (k_Open != m_Documents.end() && k_Open->second.m_Analysis &&
+                            k_Open->second.m_Analysis->m_Version == k_Open->second.m_Version)
+                        {
+                            const auto& openAnalysis = *k_Open->second.m_Analysis;
+                            return openAnalysis.m_Program && !openAnalysis.m_SyntaxFailed && openAnalysis.m_Complete;
+                        }
+                        return !analysis.m_SyntaxFailed && analysis.m_Complete;
+                    }
+                }
+            }
+            return false;
+        };
         for (const auto& file : k_Index->m_Degraded)
         {
+            if (k_LiveClean(file.m_Key))
+            {
+                continue;
+            }
             const bool k_Mentions = !file.m_Text || file.m_Text->find(k_Renamed->m_Name) != std::string::npos;
             if (file.m_Key == document.m_Key || (k_Everywhere && k_Mentions))
             {
@@ -320,16 +355,839 @@ auto Server::Rename(Document& document, const Json& params) -> Json
             }
         }
     }
+    std::unordered_map<std::string, std::string> keys;
+    const auto k_KeyOf = [&](const std::string& path) -> const std::string&
+    {
+        auto known = keys.find(path);
+        if (known == keys.end())
+        {
+            known = keys.emplace(path, PathKey(Fs::path(path))).first;
+        }
+        return known->second;
+    };
+    const auto k_TargetKey = PathKey(Fs::path(found.m_Target));
+    // Collect Edition 3 shorthand field sites (`{ x }`), synthesized default
+    // call-site argument spans, and constant references inside parameter defaults.
+    struct SpanKey
+    {
+        std::string m_Key;
+        size_t m_Start = 0;
+        size_t m_End = 0;
+        auto operator==(const SpanKey& other) const -> bool = default;
+    };
+    struct SpanKeyHash
+    {
+        auto operator()(const SpanKey& k) const noexcept -> size_t
+        {
+            size_t h = std::hash<std::string>{}(k.m_Key);
+            h ^= std::hash<size_t>{}(k.m_Start) + 0x9e3779b9u + (h << 6u) + (h >> 2u);
+            h ^= std::hash<size_t>{}(k.m_End) + 0x9e3779b9u + (h << 6u) + (h >> 2u);
+            return h;
+        }
+    };
+    struct ShorthandFieldRef
+    {
+        std::string m_Key;
+        std::string m_Path;
+        Span m_Span;
+        const std::string* m_Text = nullptr;
+        std::string m_TypeName;
+        std::string m_FieldName;
+    };
+    std::unordered_set<SpanKey, SpanKeyHash> shorthandSpans;
+    std::vector<ShorthandFieldRef> shorthandFieldRefs;
+    std::unordered_set<SpanKey, SpanKeyHash> synthesizedDefaultSpans;
+    std::unordered_set<std::string> programUnitKeys;
+    if (analysis.m_Program)
+    {
+        const auto k_WalkExprSubtree = [&](const std::string& fileKey, const Expr* root, auto&& onExpr)
+        {
+            if (!root)
+            {
+                return;
+            }
+            std::vector<const Expr*> exprs{root};
+            std::vector<const Stmt*> stmts;
+            while (!exprs.empty() || !stmts.empty())
+            {
+                if (!stmts.empty())
+                {
+                    const auto* s = stmts.back();
+                    stmts.pop_back();
+                    for (const auto* e : {&s->m_Expr, &s->m_Condition, &s->m_Place})
+                    {
+                        if (*e)
+                        {
+                            exprs.push_back(e->Get());
+                        }
+                    }
+                    for (const auto& child : s->m_Statements)
+                    {
+                        if (child)
+                        {
+                            stmts.push_back(child.Get());
+                        }
+                    }
+                    for (const auto* child : {&s->m_Body, &s->m_Otherwise, &s->m_Init, &s->m_Increment})
+                    {
+                        if (*child)
+                        {
+                            stmts.push_back(child->Get());
+                        }
+                    }
+                    continue;
+                }
+                const auto* e = exprs.back();
+                exprs.pop_back();
+                onExpr(fileKey, *e);
+                if (e->m_Count)
+                {
+                    exprs.push_back(e->m_Count.get());
+                }
+                for (const auto& arg : e->m_Args)
+                {
+                    if (arg)
+                    {
+                        exprs.push_back(arg.Get());
+                    }
+                }
+                for (const auto& arm : e->m_Arms)
+                {
+                    if (arm && arm->m_Guard)
+                    {
+                        exprs.push_back(arm->m_Guard.Get());
+                    }
+                    if (arm && arm->m_Expr)
+                    {
+                        exprs.push_back(arm->m_Expr.Get());
+                    }
+                    if (arm && arm->m_Body)
+                    {
+                        stmts.push_back(arm->m_Body.Get());
+                    }
+                }
+            }
+        };
+        const std::string* currentPath = nullptr;
+        const std::string* currentText = nullptr;
+        const auto k_RecordExpr = [&](const std::string& fileKey, const Expr& e)
+        {
+            if (e.m_FieldShorthand && e.m_Span.m_End > e.m_Span.m_Start)
+            {
+                shorthandSpans.insert({fileKey, e.m_Span.m_Start, e.m_Span.m_End});
+            }
+            if (e.m_Kind == Expr::Kind::Initializer && currentPath && currentText)
+            {
+                for (size_t idx = 0; idx < e.m_Args.size() && idx < e.m_FieldNames.size(); ++idx)
+                {
+                    const auto& arg = e.m_Args[idx];
+                    if (arg && arg->m_FieldShorthand && arg->m_Span.m_End > arg->m_Span.m_Start)
+                    {
+                        shorthandFieldRefs.push_back({fileKey, *currentPath, arg->m_Span, currentText,
+                                                      std::string(e.m_Type.m_Name), e.m_FieldNames[idx]});
+                    }
+                }
+            }
+            if (e.m_SynthesizedDefaults > 0 && !e.m_Args.empty())
+            {
+                const size_t k_Count = std::min<size_t>(e.m_SynthesizedDefaults, e.m_Args.size());
+                const size_t k_First = e.m_Args.size() - k_Count;
+                for (size_t i = k_First; i < e.m_Args.size(); ++i)
+                {
+                    k_WalkExprSubtree(fileKey, e.m_Args[i].Get(),
+                                      [&](const std::string& fk, const Expr& sub)
+                                      {
+                                          if (sub.m_Span.m_End > sub.m_Span.m_Start)
+                                          {
+                                              synthesizedDefaultSpans.insert({fk, sub.m_Span.m_Start, sub.m_Span.m_End});
+                                          }
+                                      });
+                }
+            }
+        };
+        const auto k_WalkStmt = [&](const std::string& fileKey, const Stmt* root)
+        {
+            if (!root)
+            {
+                return;
+            }
+            std::vector<const Stmt*> stmts{root};
+            while (!stmts.empty())
+            {
+                const auto* s = stmts.back();
+                stmts.pop_back();
+                for (const auto* e : {&s->m_Expr, &s->m_Condition, &s->m_Place})
+                {
+                    if (*e)
+                    {
+                        k_WalkExprSubtree(fileKey, e->Get(), k_RecordExpr);
+                    }
+                }
+                for (const auto& child : s->m_Statements)
+                {
+                    if (child)
+                    {
+                        stmts.push_back(child.Get());
+                    }
+                }
+                for (const auto* child : {&s->m_Body, &s->m_Otherwise, &s->m_Init, &s->m_Increment})
+                {
+                    if (*child)
+                    {
+                        stmts.push_back(child->Get());
+                    }
+                }
+            }
+        };
+        for (const auto& unit : analysis.m_Program->m_Units)
+        {
+            if (!unit->m_Source)
+            {
+                continue;
+            }
+            const auto& fileKey = k_KeyOf(unit->m_Source->m_Path);
+            currentPath = &unit->m_Source->m_Path;
+            currentText = &unit->m_Source->m_Text;
+            programUnitKeys.insert(fileKey);
+            for (const auto& fn : unit->m_Module.m_Functions)
+            {
+                k_WalkStmt(fileKey, fn.m_Body.Get());
+                for (const auto& param : fn.m_Parameters)
+                {
+                    k_WalkExprSubtree(fileKey, param.m_DefaultExpr.get(), k_RecordExpr);
+                }
+            }
+            for (const auto& synth : unit->m_Module.m_SynthesizedMethods)
+            {
+                if (synth)
+                {
+                    k_WalkStmt(fileKey, synth->m_Body.Get());
+                }
+            }
+            for (const auto& iface : unit->m_Module.m_Interfaces)
+            {
+                for (const auto& req : iface.m_Requirements)
+                {
+                    for (const auto& param : req.m_Parameters)
+                    {
+                        k_WalkExprSubtree(fileKey, param.m_DefaultExpr.get(), k_RecordExpr);
+                    }
+                }
+            }
+            for (const auto& c : unit->m_Module.m_Constants)
+            {
+                k_WalkExprSubtree(fileKey, c.m_Expr.Get(), k_RecordExpr);
+            }
+            for (const auto& g : unit->m_Module.m_Globals)
+            {
+                k_WalkExprSubtree(fileKey, g.m_Initializer.Get(), k_RecordExpr);
+            }
+            for (const auto& sa : unit->m_Module.m_StaticAsserts)
+            {
+                k_WalkExprSubtree(fileKey, sa.m_Expr.Get(), k_RecordExpr);
+            }
+        }
+    }
     auto sites = DeclarationSites(analysis, found, true, k_Index.get());
+    // Edition 3 (§8.2): renaming a struct field also updates `Interface(field)`
+    // delegation clauses on conformances of that struct.
+    if (found.m_Kind == SymbolReference::Kind::Field && !k_Renamed->m_Alias && analysis.m_Program)
+    {
+        const Unit* ownerUnit = nullptr;
+        size_t ownerStructIdx = 0;
+        std::string ownerStructName;
+        std::string ownerStructKey;
+        for (const auto& unit : analysis.m_Program->m_Units)
+        {
+            if (!unit->m_Source || k_KeyOf(unit->m_Source->m_Path) != k_TargetKey)
+            {
+                continue;
+            }
+            for (size_t s = 0; s < unit->m_Module.m_Structures.size(); ++s)
+            {
+                const auto& st = unit->m_Module.m_Structures[s];
+                for (const auto& field : st.m_Fields)
+                {
+                    const auto k_Decl = Describe(*unit, st, field).m_Declaration;
+                    if (k_Decl.m_Start == found.m_Declaration.m_Start && k_Decl.m_End == found.m_Declaration.m_End)
+                    {
+                        ownerUnit = unit.get();
+                        ownerStructIdx = s;
+                        ownerStructName = st.m_Name;
+                        ownerStructKey = unit->m_Module.m_Name + '.' + st.m_Name;
+                        break;
+                    }
+                }
+                if (ownerUnit)
+                {
+                    break;
+                }
+            }
+            if (ownerUnit)
+            {
+                break;
+            }
+        }
+        if (ownerUnit)
+        {
+            const auto* ownerStruct = &ownerUnit->m_Module.m_Structures[ownerStructIdx];
+            for (const auto& sf : shorthandFieldRefs)
+            {
+                if (sf.m_FieldName != k_Renamed->m_Name)
+                {
+                    continue;
+                }
+                bool sameOwner = sf.m_TypeName == ownerStructKey;
+                if (!sameOwner && analysis.m_Program->m_Structures)
+                {
+                    if (const auto k_It = analysis.m_Program->m_Structures->find(sf.m_TypeName);
+                        k_It != analysis.m_Program->m_Structures->end() && k_It->second)
+                    {
+                        sameOwner = k_It->second == ownerStruct || k_It->second->m_InstanceOf == ownerStruct;
+                    }
+                }
+                if (sameOwner && Spelled(*sf.m_Text, sf.m_Span) == k_Renamed->m_Name)
+                {
+                    sites.push_back({sf.m_Key, sf.m_Path, sf.m_Span, sf.m_Text});
+                }
+            }
+            // Cross-file shorthand struct initializers in workspace files outside analysis.m_Program.
+            if (k_Index)
+            {
+                const auto k_StructDecl = Describe(*ownerUnit, *ownerStruct).m_Declaration;
+                if (k_StructDecl.m_End > k_StructDecl.m_Start)
+                {
+                    if (const auto* structSites = k_Index->Sites(DeclarationIdentity(k_TargetKey, k_StructDecl)))
+                    {
+                        for (const auto& stSite : *structSites)
+                        {
+                            const auto& file = k_Index->m_Files[stSite.m_File];
+                            if (programUnitKeys.contains(file.m_Key) || !file.m_Text)
+                            {
+                                continue;
+                            }
+                            const auto& text = *file.m_Text;
+                            size_t pos = stSite.m_Span.m_End;
+                            while (pos < text.size() && Blank(text[pos]))
+                            {
+                                ++pos;
+                            }
+                            if (pos < text.size() && text[pos] == '<')
+                            {
+                                int angle = 0;
+                                while (pos < text.size())
+                                {
+                                    if (text[pos] == '<')
+                                    {
+                                        ++angle;
+                                    }
+                                    else if (text[pos] == '>')
+                                    {
+                                        if (--angle == 0)
+                                        {
+                                            ++pos;
+                                            break;
+                                        }
+                                    }
+                                    ++pos;
+                                }
+                                while (pos < text.size() && Blank(text[pos]))
+                                {
+                                    ++pos;
+                                }
+                            }
+                            if (pos >= text.size() || text[pos] != '{')
+                            {
+                                continue;
+                            }
+                            int brace = 1;
+                            int paren = 0;
+                            int bracket = 0;
+                            size_t itemStart = pos + 1;
+                            for (size_t cur = pos + 1; cur < text.size() && brace > 0; ++cur)
+                            {
+                                const char k_Ch = text[cur];
+                                if (k_Ch == '/' && cur + 1 < text.size() && text[cur + 1] == '/')
+                                {
+                                    cur += 2;
+                                    while (cur < text.size() && text[cur] != '\n')
+                                    {
+                                        ++cur;
+                                    }
+                                    continue;
+                                }
+                                if (k_Ch == '/' && cur + 1 < text.size() && text[cur + 1] == '*')
+                                {
+                                    cur += 2;
+                                    while (cur + 1 < text.size() && !(text[cur] == '*' && text[cur + 1] == '/'))
+                                    {
+                                        ++cur;
+                                    }
+                                    if (cur + 1 < text.size())
+                                    {
+                                        ++cur;
+                                    }
+                                    continue;
+                                }
+                                if (k_Ch == '"' || k_Ch == '\'')
+                                {
+                                    const char k_Quote = k_Ch;
+                                    ++cur;
+                                    while (cur < text.size() && text[cur] != k_Quote)
+                                    {
+                                        if (text[cur] == '\\' && cur + 1 < text.size())
+                                        {
+                                            ++cur;
+                                        }
+                                        ++cur;
+                                    }
+                                    continue;
+                                }
+                                if (k_Ch == '{')
+                                {
+                                    ++brace;
+                                }
+                                else if (k_Ch == '}')
+                                {
+                                    --brace;
+                                }
+                                else if (brace == 1 && k_Ch == '(')
+                                {
+                                    ++paren;
+                                }
+                                else if (brace == 1 && k_Ch == ')' && paren > 0)
+                                {
+                                    --paren;
+                                }
+                                else if (brace == 1 && k_Ch == '[')
+                                {
+                                    ++bracket;
+                                }
+                                else if (brace == 1 && k_Ch == ']' && bracket > 0)
+                                {
+                                    --bracket;
+                                }
+                                if (brace == 0 || (brace == 1 && paren == 0 && bracket == 0 && k_Ch == ','))
+                                {
+                                    size_t trimStart = itemStart;
+                                    size_t trimEnd = cur;
+                                    while (trimStart < trimEnd && Blank(text[trimStart]))
+                                    {
+                                        ++trimStart;
+                                    }
+                                    while (trimEnd > trimStart && Blank(text[trimEnd - 1]))
+                                    {
+                                        --trimEnd;
+                                    }
+                                    if (trimEnd - trimStart == k_Renamed->m_Name.size() &&
+                                        text.compare(trimStart, trimEnd - trimStart, k_Renamed->m_Name) == 0)
+                                    {
+                                        sites.push_back(
+                                            {file.m_Key, file.m_Path, {trimStart, trimEnd}, file.m_Text.get()});
+                                        shorthandSpans.insert({file.m_Key, trimStart, trimEnd});
+                                    }
+                                    itemStart = cur + 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            for (const auto& unit : analysis.m_Program->m_Units)
+            {
+                if (!unit->m_Source)
+                {
+                    continue;
+                }
+                const auto& unitText = unit->m_Source->m_Text;
+                const auto& unitKey = k_KeyOf(unit->m_Source->m_Path);
+                for (const auto& conf : unit->m_Module.m_Conformances)
+                {
+                    if (conf.m_DelegateField.empty() || conf.m_DelegateField != k_Renamed->m_Name ||
+                        conf.m_DelegateSpan.m_End <= conf.m_DelegateSpan.m_Start)
+                    {
+                        continue;
+                    }
+                    const bool k_SameOwner =
+                        (!conf.m_OwnerEnumeration && conf.m_Owner && unit.get() == ownerUnit &&
+                         *conf.m_Owner == ownerStructIdx) ||
+                        conf.m_Target.m_Name == ownerStructKey ||
+                        (unit.get() == ownerUnit && conf.m_Target.m_Name == ownerStructName);
+                    if (k_SameOwner && Spelled(unitText, conf.m_DelegateSpan) == k_Renamed->m_Name)
+                    {
+                        sites.push_back({unitKey, unit->m_Source->m_Path, conf.m_DelegateSpan, &unitText});
+                    }
+                }
+            }
+        }
+    }
+    // Edition 3 (V12): renaming a constant includes references in
+    // `Parameter::m_DefaultExpr` across functions and interface requirements.
+    if (found.m_Kind == SymbolReference::Kind::Constant && !k_Renamed->m_Alias && analysis.m_Program)
+    {
+        const auto k_MatchesTargetConst = [&](const Unit& unit, const std::string& exprText, Span idSpan,
+                                              const std::string& selfOwner) -> bool
+        {
+            const auto& unitKey = k_KeyOf(unit.m_Source->m_Path);
+            bool sawRef = false;
+            for (const auto& ref : analysis.m_Index.m_References)
+            {
+                if (k_KeyOf(ref.m_File) == unitKey && ref.m_Span.m_Start == idSpan.m_Start &&
+                    ref.m_Span.m_End == idSpan.m_End)
+                {
+                    sawRef = true;
+                    if (k_KeyOf(ref.m_Target) == k_TargetKey &&
+                        ref.m_Declaration.m_Start == found.m_Declaration.m_Start &&
+                        ref.m_Declaration.m_End == found.m_Declaration.m_End)
+                    {
+                        return true;
+                    }
+                }
+            }
+            if (sawRef)
+            {
+                return false;
+            }
+            auto k_CheckUnit = [&](const Unit& u, const std::string& nm) -> std::optional<bool>
+            {
+                if (!u.m_Source)
+                {
+                    return std::nullopt;
+                }
+                for (const auto& c : u.m_Module.m_Constants)
+                {
+                    if (c.m_Name == nm)
+                    {
+                        const auto k_Decl = Describe(u, c).m_Declaration;
+                        return k_KeyOf(u.m_Source->m_Path) == k_TargetKey &&
+                               k_Decl.m_Start == found.m_Declaration.m_Start &&
+                               k_Decl.m_End == found.m_Declaration.m_End;
+                    }
+                }
+                return std::nullopt;
+            };
+            const Unit* targetUnit = &unit;
+            std::string constName = exprText;
+            std::string qualPath;
+            const auto k_SepDot = constName.rfind('.');
+            const auto k_SepCol = constName.rfind("::");
+            if (k_SepCol != std::string::npos)
+            {
+                qualPath = constName.substr(0, k_SepCol);
+                for (size_t pos = 0; (pos = qualPath.find("::", pos)) != std::string::npos; ++pos)
+                {
+                    qualPath.replace(pos, 2, ".");
+                }
+                constName = constName.substr(k_SepCol + 2);
+                targetUnit = ExactUnit(*analysis.m_Program, unit, qualPath);
+            }
+            else if (k_SepDot != std::string::npos)
+            {
+                qualPath = constName.substr(0, k_SepDot);
+                constName = constName.substr(k_SepDot + 1);
+                targetUnit = ExactUnit(*analysis.m_Program, unit, qualPath);
+            }
+            if (!targetUnit || !targetUnit->m_Source)
+            {
+                if (!qualPath.empty())
+                {
+                    if (const auto k_Assoc = k_CheckUnit(unit, qualPath + "." + constName))
+                    {
+                        return *k_Assoc;
+                    }
+                    if (qualPath == "Self" && !selfOwner.empty())
+                    {
+                        if (const auto k_Self = k_CheckUnit(unit, selfOwner + "." + constName))
+                        {
+                            return *k_Self;
+                        }
+                    }
+                    if (const auto k_OwnerDot = qualPath.rfind('.'); k_OwnerDot != std::string::npos)
+                    {
+                        const std::string k_ModPrefix = qualPath.substr(0, k_OwnerDot);
+                        const std::string k_Owner = qualPath.substr(k_OwnerDot + 1);
+                        if (const Unit* modUnit = ExactUnit(*analysis.m_Program, unit, k_ModPrefix))
+                        {
+                            if (const auto k_Res = k_CheckUnit(*modUnit, k_Owner + "." + constName))
+                            {
+                                return *k_Res;
+                            }
+                        }
+                    }
+                    else if (const auto k_Sym = unit.m_ImportedSymbols.find(qualPath);
+                             k_Sym != unit.m_ImportedSymbols.end())
+                    {
+                        const auto& impUnit = *analysis.m_Program->m_Units.at(k_Sym->second.m_Unit);
+                        if (const auto k_Res = k_CheckUnit(impUnit, k_Sym->second.m_Name + "." + constName))
+                        {
+                            return *k_Res;
+                        }
+                    }
+                }
+                return false;
+            }
+            if (const auto k_Local = k_CheckUnit(*targetUnit, constName))
+            {
+                return *k_Local;
+            }
+            if (targetUnit == &unit)
+            {
+                if (const auto k_Sym = unit.m_ImportedSymbols.find(constName);
+                    k_Sym != unit.m_ImportedSymbols.end() &&
+                    k_Sym->second.m_Kind == Unit::ImportedSymbol::Kind::Constant)
+                {
+                    const auto& impUnit = *analysis.m_Program->m_Units.at(k_Sym->second.m_Unit);
+                    if (const auto k_Res = k_CheckUnit(impUnit, k_Sym->second.m_Name))
+                    {
+                        return *k_Res;
+                    }
+                }
+            }
+            return false;
+        };
+        const auto k_CollectDefaultConstRefs = [&](const Unit& unit, const Function& fn)
+        {
+            const auto& unitText = unit.m_Source->m_Text;
+            const auto& unitKey = k_KeyOf(unit.m_Source->m_Path);
+            const auto k_FnDot = fn.m_Name.rfind('.');
+            const std::string k_SelfOwner =
+                k_FnDot != std::string::npos ? fn.m_Name.substr(0, k_FnDot) : std::string();
+            for (size_t p = 0; p < fn.m_Parameters.size(); ++p)
+            {
+                const auto& param = fn.m_Parameters[p];
+                if (!param.m_HasDefault)
+                {
+                    continue;
+                }
+                bool shadowed = false;
+                for (size_t prev = 0; prev < p; ++prev)
+                {
+                    if (fn.m_Parameters[prev].m_Name == k_Renamed->m_Name)
+                    {
+                        shadowed = true;
+                        break;
+                    }
+                }
+                if (param.m_DefaultExpr)
+                {
+                    std::vector<const Expr*> stack{param.m_DefaultExpr.get()};
+                    while (!stack.empty())
+                    {
+                        const auto* e = stack.back();
+                        stack.pop_back();
+                        if (!e)
+                        {
+                            continue;
+                        }
+                        const bool k_Bare = e->m_Text == k_Renamed->m_Name;
+                        const bool k_Qual = e->m_Text.ends_with("." + k_Renamed->m_Name) ||
+                                            e->m_Text.ends_with("::" + k_Renamed->m_Name);
+                        if (e->m_Kind == Expr::Kind::Name && (k_Qual || (k_Bare && !shadowed)) &&
+                            e->m_Span.m_End > e->m_Span.m_Start &&
+                            (param.m_DefaultSpan.m_End <= param.m_DefaultSpan.m_Start ||
+                             (param.m_DefaultSpan.m_Start <= e->m_Span.m_Start &&
+                              e->m_Span.m_End <= param.m_DefaultSpan.m_End)))
+                        {
+                            Span idSpan = e->m_Span;
+                            if (k_Qual && idSpan.m_End - idSpan.m_Start >= k_Renamed->m_Name.size())
+                            {
+                                idSpan.m_Start = idSpan.m_End - k_Renamed->m_Name.size();
+                            }
+                            if (Spelled(unitText, idSpan) == k_Renamed->m_Name &&
+                                k_MatchesTargetConst(unit, e->m_Text, idSpan, k_SelfOwner))
+                            {
+                                sites.push_back({unitKey, unit.m_Source->m_Path, idSpan, &unitText});
+                            }
+                        }
+                        if (e->m_Count)
+                        {
+                            stack.push_back(e->m_Count.get());
+                        }
+                        for (const auto& arg : e->m_Args)
+                        {
+                            if (arg)
+                            {
+                                stack.push_back(arg.Get());
+                            }
+                        }
+                    }
+                }
+                // `FunctionSignatures` constant-folds `param.m_DefaultExpr` in place
+                // (e.g. `MAX_SCORE` -> `Literal(100)`), so also scan the raw
+                // `param.m_DefaultSpan` source text for constant references.
+                if (param.m_DefaultSpan.m_Start < param.m_DefaultSpan.m_End &&
+                    param.m_DefaultSpan.m_End <= unitText.size())
+                {
+                    const size_t k_SpanEnd = param.m_DefaultSpan.m_End;
+                    size_t scanPos = param.m_DefaultSpan.m_Start;
+                    while (scanPos < k_SpanEnd)
+                    {
+                        const char k_Ch = unitText[scanPos];
+                        if (k_Ch == '/' && scanPos + 1 < k_SpanEnd && unitText[scanPos + 1] == '/')
+                        {
+                            scanPos += 2;
+                            while (scanPos < k_SpanEnd && unitText[scanPos] != '\n')
+                            {
+                                ++scanPos;
+                            }
+                            continue;
+                        }
+                        if (k_Ch == '/' && scanPos + 1 < k_SpanEnd && unitText[scanPos + 1] == '*')
+                        {
+                            scanPos += 2;
+                            while (scanPos + 1 < k_SpanEnd &&
+                                   !(unitText[scanPos] == '*' && unitText[scanPos + 1] == '/'))
+                            {
+                                ++scanPos;
+                            }
+                            scanPos = scanPos + 1 < k_SpanEnd ? scanPos + 2 : k_SpanEnd;
+                            continue;
+                        }
+                        if (k_Ch == '"' || k_Ch == '\'')
+                        {
+                            const char k_Quote = k_Ch;
+                            ++scanPos;
+                            while (scanPos < k_SpanEnd && unitText[scanPos] != k_Quote)
+                            {
+                                if (unitText[scanPos] == '\\' && scanPos + 1 < k_SpanEnd)
+                                {
+                                    ++scanPos;
+                                }
+                                ++scanPos;
+                            }
+                            if (scanPos < k_SpanEnd)
+                            {
+                                ++scanPos;
+                            }
+                            continue;
+                        }
+                        if (k_Ch >= '0' && k_Ch <= '9')
+                        {
+                            while (scanPos < k_SpanEnd && Word(unitText[scanPos]))
+                            {
+                                ++scanPos;
+                            }
+                            continue;
+                        }
+                        if (!Word(k_Ch))
+                        {
+                            ++scanPos;
+                            continue;
+                        }
+                        const size_t k_PathStart = scanPos;
+                        size_t lastStart = scanPos;
+                        size_t lastEnd = scanPos;
+                        std::string fullPath;
+                        while (scanPos < k_SpanEnd && Word(unitText[scanPos]))
+                        {
+                            ++scanPos;
+                        }
+                        lastEnd = scanPos;
+                        fullPath.assign(unitText, lastStart, lastEnd - lastStart);
+                        while (true)
+                        {
+                            size_t sepPos = scanPos;
+                            while (sepPos < k_SpanEnd && Blank(unitText[sepPos]))
+                            {
+                                ++sepPos;
+                            }
+                            size_t sepLen = 0;
+                            if (sepPos + 1 < k_SpanEnd && unitText[sepPos] == ':' && unitText[sepPos + 1] == ':')
+                            {
+                                sepLen = 2;
+                            }
+                            else if (sepPos < k_SpanEnd && unitText[sepPos] == '.' &&
+                                     !(sepPos + 1 < k_SpanEnd && unitText[sepPos + 1] == '.'))
+                            {
+                                sepLen = 1;
+                            }
+                            else
+                            {
+                                break;
+                            }
+                            size_t nextWord = sepPos + sepLen;
+                            while (nextWord < k_SpanEnd && Blank(unitText[nextWord]))
+                            {
+                                ++nextWord;
+                            }
+                            if (nextWord >= k_SpanEnd || !Word(unitText[nextWord]) ||
+                                (unitText[nextWord] >= '0' && unitText[nextWord] <= '9'))
+                            {
+                                break;
+                            }
+                            const size_t k_SegStart = nextWord;
+                            while (nextWord < k_SpanEnd && Word(unitText[nextWord]))
+                            {
+                                ++nextWord;
+                            }
+                            fullPath.append(sepLen == 2 ? "::" : ".");
+                            fullPath.append(unitText, k_SegStart, nextWord - k_SegStart);
+                            lastStart = k_SegStart;
+                            lastEnd = nextWord;
+                            scanPos = nextWord;
+                        }
+                        size_t afterPath = lastEnd;
+                        while (afterPath < k_SpanEnd && Blank(unitText[afterPath]))
+                        {
+                            ++afterPath;
+                        }
+                        const bool k_IsFieldLabel = afterPath < k_SpanEnd && unitText[afterPath] == ':' &&
+                                                    !(afterPath + 1 < k_SpanEnd && unitText[afterPath + 1] == ':');
+                        const bool k_IsBare = lastStart == k_PathStart;
+                        const Span k_IdSpan{lastStart, lastEnd};
+                        if (!k_IsFieldLabel && (!k_IsBare || !shadowed) &&
+                            Spelled(unitText, k_IdSpan) == k_Renamed->m_Name &&
+                            k_MatchesTargetConst(unit, fullPath, k_IdSpan, k_SelfOwner))
+                        {
+                            sites.push_back({unitKey, unit.m_Source->m_Path, k_IdSpan, &unitText});
+                        }
+                    }
+                }
+            }
+        };
+        for (const auto& unit : analysis.m_Program->m_Units)
+        {
+            if (!unit->m_Source)
+            {
+                continue;
+            }
+            for (const auto& fn : unit->m_Module.m_Functions)
+            {
+                k_CollectDefaultConstRefs(*unit, fn);
+            }
+            for (const auto& iface : unit->m_Module.m_Interfaces)
+            {
+                for (const auto& req : iface.m_Requirements)
+                {
+                    k_CollectDefaultConstRefs(*unit, req);
+                }
+            }
+        }
+    }
     const auto k_OwnKey = document.m_Key;
     std::erase_if(sites,
                   [&](const Site& site)
                   {
                       // Alias: its binding + uses in this file. Declaration: every site spelled
-                      // like it (alias spellings keep their alias).
+                      // like it (alias spellings keep their alias). Exclude synthesized
+                      // call-site default argument expansions (V12).
                       return (k_Renamed->m_Alias && site.m_Key != k_OwnKey) ||
-                             Spelled(*site.m_Text, site.m_Span) != k_Renamed->m_Name;
+                             Spelled(*site.m_Text, site.m_Span) != k_Renamed->m_Name ||
+                             synthesizedDefaultSpans.contains({site.m_Key, site.m_Span.m_Start, site.m_Span.m_End});
                   });
+    std::sort(sites.begin(), sites.end(),
+              [](const Site& a, const Site& b)
+              {
+                  return std::tie(a.m_Key, a.m_Span.m_Start, a.m_Span.m_End) <
+                         std::tie(b.m_Key, b.m_Span.m_Start, b.m_Span.m_End);
+              });
+    sites.erase(std::unique(sites.begin(), sites.end(),
+                            [](const Site& a, const Site& b)
+                            {
+                                return a.m_Key == b.m_Key && a.m_Span.m_Start == b.m_Span.m_Start &&
+                                       a.m_Span.m_End == b.m_Span.m_End;
+                            }),
+                sites.end());
     if (sites.empty())
     {
         return k_Refuse("no site of '" + k_Renamed->m_Name + "' found");
@@ -421,18 +1279,7 @@ auto Server::Rename(Document& document, const Json& params) -> Json
         scope = item;
         affected = {k_OwnKey};
     }
-    const auto k_TargetKey = PathKey(Fs::path(found.m_Target));
     const auto k_Identity = DeclarationIdentity(k_TargetKey, found.m_Declaration);
-    std::unordered_map<std::string, std::string> keys;
-    const auto k_KeyOf = [&](const std::string& path) -> const std::string&
-    {
-        auto known = keys.find(path);
-        if (known == keys.end())
-        {
-            known = keys.emplace(path, PathKey(Fs::path(path))).first;
-        }
-        return known->second;
-    };
     const auto k_InScope = [&](const std::string& key, Span span)
     {
         return affected.contains(key) && (!scope || (span.m_Start >= scope->m_Start && span.m_End <= scope->m_End));
@@ -541,7 +1388,188 @@ auto Server::Rename(Document& document, const Json& params) -> Json
             lines = owned.get();
             edits = Json::Array();
         }
-        edits.Push(Json::Object().Set("range", lines->Range(site.m_Span, m_Utf8)).Set("newText", Json::String(name)));
+        std::string newText = name;
+        const auto k_IsShorthand = [&]() -> bool
+        {
+            if (shorthandSpans.contains({site.m_Key, site.m_Span.m_Start, site.m_Span.m_End}))
+            {
+                return true;
+            }
+            if (programUnitKeys.contains(site.m_Key) || !site.m_Text)
+            {
+                return false;
+            }
+            const auto& text = *site.m_Text;
+            size_t before = site.m_Span.m_Start;
+            while (before > 0 && Blank(text[before - 1]))
+            {
+                --before;
+            }
+            size_t after = site.m_Span.m_End;
+            while (after < text.size() && Blank(text[after]))
+            {
+                ++after;
+            }
+            if (before == 0 || after >= text.size() || (text[before - 1] != '{' && text[before - 1] != ',') ||
+                (text[after] != ',' && text[after] != '}'))
+            {
+                return false;
+            }
+            // Locate the enclosing `{` and check it opens a struct/value initializer.
+            int depth = 0;
+            size_t open = std::string::npos;
+            for (size_t pos = before; pos > 0; --pos)
+            {
+                const char k_Ch = text[pos - 1];
+                if (k_Ch == '}')
+                {
+                    ++depth;
+                }
+                else if (k_Ch == '{')
+                {
+                    if (depth == 0)
+                    {
+                        open = pos - 1;
+                        break;
+                    }
+                    --depth;
+                }
+            }
+            if (open == std::string::npos)
+            {
+                return false;
+            }
+            size_t prev = open;
+            while (prev > 0 && Blank(text[prev - 1]))
+            {
+                --prev;
+            }
+            if (prev == 0)
+            {
+                return false;
+            }
+            const char k_Prev = text[prev - 1];
+            if (k_Prev == '>' && prev >= 2 && text[prev - 2] == '=')
+            {
+                return false;
+            }
+            if (k_Prev == ')')
+            {
+                return false;
+            }
+            if (k_Prev == '=' || k_Prev == '(' || k_Prev == ',' || k_Prev == '[')
+            {
+                return true;
+            }
+            const auto k_IsHeaderKeyword = [](std::string_view kw)
+            {
+                return kw == "fn" || kw == "if" || kw == "else" || kw == "while" || kw == "for" || kw == "match" ||
+                       kw == "struct" || kw == "enum" || kw == "interface" || kw == "unsafe" || kw == "loop" ||
+                       kw == "defer";
+            };
+            // Reject control/declaration headers such as `fn f(): Ret { K }` or `if cond { K }`.
+            size_t hdrStart = prev;
+            int parenDepth = 0;
+            while (hdrStart > 0)
+            {
+                const char k_H = text[hdrStart - 1];
+                if (k_H == ')')
+                {
+                    ++parenDepth;
+                }
+                else if (k_H == '(')
+                {
+                    if (parenDepth == 0)
+                    {
+                        break;
+                    }
+                    --parenDepth;
+                }
+                else if (parenDepth == 0)
+                {
+                    if (k_H == ';' || k_H == '{' || k_H == '}' || k_H == ',' || k_H == '[')
+                    {
+                        break;
+                    }
+                    if (k_H == '>')
+                    {
+                        if (hdrStart >= 2 && text[hdrStart - 2] == '=')
+                        {
+                            break;
+                        }
+                    }
+                    else if (k_H == '=')
+                    {
+                        const bool k_CompoundBefore =
+                            hdrStart >= 2 && (text[hdrStart - 2] == '=' || text[hdrStart - 2] == '!' ||
+                                              text[hdrStart - 2] == '<' || text[hdrStart - 2] == '>');
+                        const bool k_CompoundAfter =
+                            hdrStart < prev && (text[hdrStart] == '=' || text[hdrStart] == '>');
+                        if (!k_CompoundBefore && !k_CompoundAfter)
+                        {
+                            break;
+                        }
+                    }
+                }
+                --hdrStart;
+            }
+            size_t scanWord = hdrStart;
+            for (int skip = 0; skip < 4; ++skip)
+            {
+                while (scanWord < prev && Blank(text[scanWord]))
+                {
+                    ++scanWord;
+                }
+                size_t scanEnd = scanWord;
+                while (scanEnd < prev && Word(text[scanEnd]))
+                {
+                    ++scanEnd;
+                }
+                if (scanEnd == scanWord)
+                {
+                    break;
+                }
+                const std::string_view k_First(text.data() + scanWord, scanEnd - scanWord);
+                if (k_IsHeaderKeyword(k_First))
+                {
+                    return false;
+                }
+                if (k_First == "pub" || k_First == "async" || k_First == "mut" || k_First == "move")
+                {
+                    scanWord = scanEnd;
+                    continue;
+                }
+                break;
+            }
+            if (k_Prev == '>')
+            {
+                return true;
+            }
+            size_t wStart = prev;
+            while (wStart > 0 && Word(text[wStart - 1]))
+            {
+                --wStart;
+            }
+            if (wStart == prev)
+            {
+                return false;
+            }
+            const std::string_view k_Kw(text.data() + wStart, prev - wStart);
+            return !k_IsHeaderKeyword(k_Kw);
+        };
+        if (k_IsShorthand())
+        {
+            if (found.m_Kind == SymbolReference::Kind::Local || found.m_Kind == SymbolReference::Kind::Constant)
+            {
+                newText = k_Renamed->m_Name + ": " + name;
+            }
+            else if (found.m_Kind == SymbolReference::Kind::Field)
+            {
+                newText = name + ": " + k_Renamed->m_Name;
+            }
+        }
+        edits.Push(
+            Json::Object().Set("range", lines->Range(site.m_Span, m_Utf8)).Set("newText", Json::String(newText)));
     }
     k_Flush(sites.back());
     if (m_DocumentChanges)

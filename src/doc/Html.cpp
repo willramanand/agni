@@ -270,6 +270,19 @@ auto IsType(std::string_view kind) -> bool
     return kind == "struct" || kind == "enum" || kind == "interface";
 }
 
+auto MemberSeparator(std::string_view name) -> std::pair<size_t, size_t>
+{
+    if (const auto k_Dot = name.find('.'); k_Dot != std::string_view::npos)
+    {
+        return {k_Dot, 1};
+    }
+    if (const auto k_Colon = name.find("::"); k_Colon != std::string_view::npos)
+    {
+        return {k_Colon, 2};
+    }
+    return {std::string_view::npos, 0};
+}
+
 class Renderer
 {
 public:
@@ -285,7 +298,7 @@ public:
             m_Urls[module.m_Path] = Claim("m/", ModuleStem(module.m_Path));
             for (const auto& item : module.m_Items)
             {
-                if (IsType(item.m_Kind) && item.m_Name.find('.') == std::string::npos)
+                if (IsType(item.m_Kind) && MemberSeparator(item.m_Name).first == std::string_view::npos)
                 {
                     m_Urls[item.m_Id] = Claim("t/", ModuleStem(module.m_Path) + "." + item.m_Name);
                 }
@@ -305,7 +318,7 @@ public:
             const std::string k_ModuleUrl = m_Urls[module.m_Path];
             for (const auto& item : module.m_Items)
             {
-                if (item.m_Name.find('.') != std::string::npos)
+                if (MemberSeparator(item.m_Name).first != std::string_view::npos)
                 {
                     continue;
                 }
@@ -322,16 +335,16 @@ public:
             }
             for (const auto& item : module.m_Items)
             {
-                const auto k_Dot = item.m_Name.find('.');
-                if (k_Dot == std::string::npos)
+                const auto k_Sep = MemberSeparator(item.m_Name);
+                if (k_Sep.first == std::string_view::npos)
                 {
                     continue;
                 }
-                const std::string k_Owner = item.m_Name.substr(0, k_Dot);
+                const std::string k_Owner = item.m_Name.substr(0, k_Sep.first);
                 const Item* type = Find(module, k_Owner);
                 const std::string k_PageUrl = type && IsType(type->m_Kind) ? TypePage(module, k_Owner) : k_ModuleUrl;
                 auto& taken = m_Anchors[k_PageUrl];
-                std::string anchor = item.m_Name.substr(k_Dot + 1);
+                std::string anchor = item.m_Name.substr(k_Sep.first + k_Sep.second);
                 if (!taken.insert(anchor).second)
                 {
                     anchor = item.m_Name;
@@ -451,7 +464,8 @@ private:
     }
     static auto OwnedByType(const ModuleDoc& module, const Item& member) -> bool
     {
-        const Item* owner = Find(module, member.m_Name.substr(0, member.m_Name.find('.')));
+        const auto k_Sep = MemberSeparator(member.m_Name);
+        const Item* owner = Find(module, member.m_Name.substr(0, k_Sep.first));
         return owner && IsType(owner->m_Kind);
     }
     auto TypePage(const ModuleDoc& module, std::string_view name) const -> std::string
@@ -852,7 +866,9 @@ private:
         std::string out = "<h2>" + std::string(title) + "</h2><table>";
         for (const auto* item : items)
         {
-            const auto k_Name = item->m_Name.substr(item->m_Name.find('.') + 1);
+            const auto k_Sep = MemberSeparator(item->m_Name);
+            const auto k_Name =
+                k_Sep.first == std::string_view::npos ? item->m_Name : item->m_Name.substr(k_Sep.first + k_Sep.second);
             out += "<tr><td><a href=\"" + Escape(Href(item->m_Id, pagePath)) + "\"><code>" + Escape(k_Name) +
                    "</code></a>" + Badges(*item) + "</td><td>" +
                    InlineText(item->m_Block.m_Summary, item->m_Block, pagePath) + "</td></tr>";
@@ -962,8 +978,8 @@ private:
         }
         for (const auto& item : module.m_Items)
         {
-            const auto k_Dot = item.m_Name.find('.');
-            if (k_Dot == std::string::npos ? !IsType(item.m_Kind) : !OwnedByType(module, item))
+            const auto k_Sep = MemberSeparator(item.m_Name);
+            if (k_Sep.first == std::string_view::npos ? !IsType(item.m_Kind) : !OwnedByType(module, item))
             { // e.g. alias methods
                 out += Detail(item, AnchorOf(item.m_Id), module.m_Path, path);
             }
@@ -982,9 +998,10 @@ private:
         std::vector<const Item*> variants;
         std::vector<const Item*> methods;
         const std::string k_Prefix = type.m_Name + ".";
+        const std::string k_ColonPrefix = type.m_Name + "::";
         for (const auto& item : module.m_Items)
         {
-            if (item.m_Name.starts_with(k_Prefix))
+            if (item.m_Name.starts_with(k_Prefix) || item.m_Name.starts_with(k_ColonPrefix))
             {
                 (item.m_Kind == "field" ? fields : item.m_Kind == "variant" ? variants : methods).push_back(&item);
             }
@@ -1154,16 +1171,18 @@ auto RenderSite(std::string_view docJson, const SourceTexts& sources) -> Site
                     // Type pages are keyed `module::Type`: any other id would leave the
                     // page unnamed, so the JSON is refused, never rendered half-way.
                     if (IsType(item.m_Kind) &&
-                        (item.m_Name.find('.') != std::string::npos || item.m_Id != module.m_Path + "::" + item.m_Name))
+                        (MemberSeparator(item.m_Name).first != std::string_view::npos ||
+                         item.m_Id != module.m_Path + "::" + item.m_Name))
                     {
                         site.m_Error = "malformed doc JSON: type id `" + item.m_Id + "` is not `" + module.m_Path +
                                        "::" + item.m_Name + "`";
                         return site;
                     }
-                    // Members are `module::Type.member`; ids are unique (a link target
+                    // Members are `module::Type.member` (or `module::Type::assoc`); ids are unique (a link target
                     // and a page url per id: the last of a duplicate would silently
                     // win).
-                    if (item.m_Name.find('.') != std::string::npos && item.m_Id != module.m_Path + "::" + item.m_Name)
+                    if (MemberSeparator(item.m_Name).first != std::string_view::npos &&
+                        item.m_Id != module.m_Path + "::" + item.m_Name)
                     {
                         site.m_Error = "malformed doc JSON: member id `" + item.m_Id + "` is not `" + module.m_Path +
                                        "::" + item.m_Name + "`";

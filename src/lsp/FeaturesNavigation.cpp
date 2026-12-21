@@ -25,7 +25,10 @@
 #include "lsp/Systems.hpp"
 #include "model/Annotation.hpp"
 #include "model/Declarations.hpp"
+#include "model/Display.hpp"
+#include "model/Function.hpp"
 #include "protocol/Json.hpp"
+#include "sema/NameLookup.hpp"
 #include "source/Span.hpp"
 #include "support/ToolName.hpp"
 #include "syntax/PathSpans.hpp"
@@ -198,17 +201,195 @@ auto Server::ResolveAt(Analysis& analysis, size_t offset) -> std::optional<Symbo
             {
                 found->m_File = analysis.m_Source->m_Path;
                 found->m_Span = k_Segments[i];
+                return found;
             }
-            else if (name == "Self")
-            {
-                break; // the method's owner, below
-            }
-            return found;
+            break; // fall through to OwnerWord and Beta2026 `::` fallback
         }
     }
     const auto k_Word = FindOwnerWord(analysis, offset);
     if (!k_Word)
     {
+        // Edition 3 (§2.3, §8.2): fallback lookup for `Type::member`,
+        // `Type<T>::member`, `mod::Type::member`, `Self::member`,
+        // `Enum::variant`, and `Type::ASSOC` paths when no direct
+        // SymbolReference was recorded.
+        if (analysis.m_LanguageMode == LanguageMode::Beta2026 && analysis.m_Program &&
+            !analysis.m_Program->m_Units.empty())
+        {
+            const auto& tokens = analysis.m_Layout.m_Tokens;
+            const auto k_Tok = std::partition_point(tokens.begin(), tokens.end(),
+                                                    [&](const Token& token)
+                                                    {
+                                                        return token.m_Span.m_End < offset;
+                                                    });
+            if (k_Tok != tokens.end() && k_Tok->m_Span.m_Start <= offset && k_Tok->m_Kind == Token::Kind::Word &&
+                k_Tok - tokens.begin() >= 2 && k_Tok[-1].m_Text == "::")
+            {
+                auto ownerTok = k_Tok - 2;
+                // Skip `<...>` generic arguments before `::` (e.g. `Type<T>::m`).
+                if (ownerTok->m_Kind == Token::Kind::Symbol &&
+                    ownerTok->m_Text.find_first_not_of('>') == std::string::npos)
+                {
+                    int depth = 0;
+                    bool matched = false;
+                    for (auto t = ownerTok;; --t)
+                    {
+                        if (t->m_Kind == Token::Kind::Symbol)
+                        {
+                            if (t->m_Text == "<")
+                            {
+                                if (--depth == 0)
+                                {
+                                    if (t != tokens.begin())
+                                    {
+                                        ownerTok = t - 1;
+                                        matched = true;
+                                    }
+                                    break;
+                                }
+                            }
+                            else if (t->m_Text.find_first_not_of('>') == std::string::npos)
+                            {
+                                depth += static_cast<int>(t->m_Text.size());
+                            }
+                        }
+                        if (t == tokens.begin() || t->m_Text == ";" || t->m_Text == "{")
+                        {
+                            break;
+                        }
+                    }
+                    if (!matched)
+                    {
+                        ownerTok = tokens.end();
+                    }
+                }
+                if (ownerTok != tokens.end() && ownerTok->m_Kind == Token::Kind::Word)
+                {
+                    const auto& rootUnit = *analysis.m_Program->m_Units[0];
+                    const Unit* targetUnit = &rootUnit;
+                    std::string ownerName = ownerTok->m_Text;
+                    // Collect any leading module qualifier (`mod::Type::m`).
+                    std::vector<std::string> quals;
+                    auto q = ownerTok;
+                    while (q - tokens.begin() >= 2 && q[-1].m_Text == "::" && q[-2].m_Kind == Token::Kind::Word)
+                    {
+                        quals.push_back(q[-2].m_Text);
+                        q -= 2;
+                    }
+                    if (!quals.empty())
+                    {
+                        std::string modPath;
+                        for (auto it = quals.rbegin(); it != quals.rend(); ++it)
+                        {
+                            if (!modPath.empty())
+                            {
+                                modPath += '.';
+                            }
+                            modPath += *it;
+                        }
+                        if (const auto* modUnit = ExactUnit(*analysis.m_Program, rootUnit, modPath))
+                        {
+                            targetUnit = modUnit;
+                        }
+                        else if (const auto k_Imp = rootUnit.m_Imports.find(modPath);
+                                 k_Imp != rootUnit.m_Imports.end())
+                        {
+                            targetUnit = analysis.m_Program->m_Units.at(k_Imp->second).get();
+                        }
+                    }
+                    else if (ownerName == "Self")
+                    {
+                        for (const auto& fn : rootUnit.m_Module.m_Functions)
+                        {
+                            if (fn.m_Span.m_Start <= offset && offset < fn.m_Span.m_End)
+                            {
+                                const auto k_Dot = fn.m_Name.rfind('.');
+                                ownerName = !fn.m_DestructorTarget.empty() ? fn.m_DestructorTarget
+                                            : k_Dot != std::string::npos   ? fn.m_Name.substr(0, k_Dot)
+                                                                           : std::string();
+                                break;
+                            }
+                        }
+                    }
+                    else if (const auto k_Sym = rootUnit.m_ImportedSymbols.find(ownerName);
+                             k_Sym != rootUnit.m_ImportedSymbols.end())
+                    {
+                        targetUnit = analysis.m_Program->m_Units.at(k_Sym->second.m_Unit).get();
+                        ownerName = k_Sym->second.m_Name;
+                    }
+                    const auto& member = k_Tok->m_Text;
+                    const auto& unit = *targetUnit;
+                    const auto k_Target = [&]() -> std::optional<SymbolReference>
+                    {
+                        if (!ownerName.empty() && unit.m_Source)
+                        {
+                            const std::string k_Prefix = ownerName + '.';
+                            for (const auto& fn : unit.m_Module.m_Functions)
+                            {
+                                if (fn.m_Name == k_Prefix + member)
+                                {
+                                    auto ref = Describe(unit, fn);
+                                    ref.m_File = analysis.m_Source->m_Path;
+                                    ref.m_Span = k_Tok->m_Span;
+                                    return ref;
+                                }
+                            }
+                            if (analysis.m_Program->m_Enumerations)
+                            {
+                                const std::string k_Key = unit.m_Module.m_Name + '.' + ownerName;
+                                if (const auto k_Ef = analysis.m_Program->m_Enumerations->find(k_Key);
+                                    k_Ef != analysis.m_Program->m_Enumerations->end())
+                                {
+                                    const auto& en = *k_Ef->second;
+                                    for (size_t i = 0; i < en.m_Variants.size(); ++i)
+                                    {
+                                        if (en.m_Variants[i].m_Name == member)
+                                        {
+                                            auto ref = Describe(unit, en, i);
+                                            ref.m_File = analysis.m_Source->m_Path;
+                                            ref.m_Span = k_Tok->m_Span;
+                                            return ref;
+                                        }
+                                    }
+                                }
+                            }
+                            for (const auto& c : unit.m_Module.m_Constants)
+                            {
+                                if (c.m_Name == k_Prefix + member)
+                                {
+                                    auto ref = Describe(unit, c);
+                                    ref.m_File = analysis.m_Source->m_Path;
+                                    ref.m_Span = k_Tok->m_Span;
+                                    return ref;
+                                }
+                            }
+                            for (const auto& def : unit.m_Module.m_AssociatedDefinitions)
+                            {
+                                const auto& defOwner = def.m_Owner.m_Name.Str();
+                                if ((defOwner == ownerName || defOwner.ends_with("." + ownerName)) &&
+                                    def.m_Name == member)
+                                {
+                                    SymbolReference ref;
+                                    ref.m_Kind = SymbolReference::Kind::Alias;
+                                    ref.m_File = analysis.m_Source->m_Path;
+                                    ref.m_Span = k_Tok->m_Span;
+                                    ref.m_Target = unit.m_Source->m_Path;
+                                    ref.m_Declaration = def.m_Span;
+                                    const auto k_Res = def.m_Resolved ? def.m_Resolved : def.m_Type;
+                                    ref.m_Detail = "type " + ownerName + "::" + member + " = " + DisplayType(*k_Res);
+                                    return ref;
+                                }
+                            }
+                        }
+                        return std::nullopt;
+                    }();
+                    if (k_Target)
+                    {
+                        return k_Target;
+                    }
+                }
+            }
+        }
         return {};
     }
     auto found = ResolveTypeReference(*analysis.m_Program, 0, k_Word->m_Owner);
@@ -494,7 +675,34 @@ auto Server::Hover(Document& document, const Json& params) -> Json
     if (analysis->m_Program &&
         (found->m_Kind == SymbolReference::Kind::Method || found->m_Kind == SymbolReference::Kind::Function))
     {
+        const auto k_ReplaceSignature = [&](const std::string& sig)
+        {
+            if (detail.starts_with("module "))
+            {
+                const auto k_Nl = detail.find('\n');
+                if (k_Nl != std::string::npos)
+                {
+                    detail = detail.substr(0, k_Nl + 1) + sig;
+                    return;
+                }
+            }
+            detail = sig;
+        };
+        if (const auto k_Delegated = FindDelegatedForwarder(*analysis->m_Program, *found))
+        {
+            const std::string_view k_DelText = k_Delegated->m_Unit && k_Delegated->m_Unit->m_Source
+                                                   ? std::string_view(k_Delegated->m_Unit->m_Source->m_Text)
+                                                   : std::string_view{};
+            k_ReplaceSignature(DisplayFunction(*k_Delegated->m_Method, k_DelText));
+            std::string prov = "delegated via field '" + k_Delegated->m_FieldName + "'";
+            if (!k_Delegated->m_InterfaceName.empty())
+            {
+                prov += " (" + k_Delegated->m_InterfaceName + ")";
+            }
+            documentation = prov + (documentation.empty() ? "" : "\n\n" + documentation);
+        }
         std::string met;
+        std::string viewNote;
         std::optional<Doc::ContractCard> hoveredContract;
         for (const auto& unit : analysis->m_Program->m_Units)
         {
@@ -509,6 +717,18 @@ auto Server::Hover(Document& document, const Json& params) -> Json
                 {
                     continue;
                 }
+                if (unit->m_Module.m_LanguageMode == LanguageMode::Beta2026 ||
+                    function.m_WrittenReceiverMode != Function::WrittenReceiverMode::None ||
+                    function.m_AssociatedSyntax || HasParameterDefaults(function))
+                {
+                    const std::string_view k_UnitText =
+                        unit->m_Source ? std::string_view(unit->m_Source->m_Text) : std::string_view{};
+                    k_ReplaceSignature(DisplayFunction(function, k_UnitText));
+                }
+                if (viewNote.empty())
+                {
+                    viewNote = FormatReceiverViewNote(function);
+                }
                 if (!hoveredContract && function.m_PublicSymbol)
                 {
                     hoveredContract = Doc::DeriveContract(*analysis->m_Program, *unit, function);
@@ -522,15 +742,27 @@ auto Server::Hover(Document& document, const Json& params) -> Json
             {
                 for (const auto& iface : unit->m_Module.m_Interfaces)
                 {
-                    if (!iface.m_PublicSymbol)
-                    {
-                        continue;
-                    }
                     for (const auto& req : iface.m_Requirements)
                     {
                         const auto k_At = Describe(*unit, req).m_Declaration;
                         if (k_At.m_Start == found->m_Declaration.m_Start && k_At.m_End == found->m_Declaration.m_End)
                         {
+                            if (unit->m_Module.m_LanguageMode == LanguageMode::Beta2026 ||
+                                req.m_WrittenReceiverMode != Function::WrittenReceiverMode::None ||
+                                req.m_AssociatedSyntax || HasParameterDefaults(req))
+                            {
+                                const std::string_view k_UnitText =
+                                    unit->m_Source ? std::string_view(unit->m_Source->m_Text) : std::string_view{};
+                                k_ReplaceSignature(FormatRequirementSignature(req, k_UnitText));
+                            }
+                            if (viewNote.empty())
+                            {
+                                viewNote = FormatReceiverViewNote(req);
+                            }
+                            if (!iface.m_PublicSymbol)
+                            {
+                                break;
+                            }
                             auto card = Doc::DeriveSignatureContract(*analysis->m_Program, req);
                             if (iface.m_Name == "Allocator")
                             {
@@ -558,6 +790,10 @@ auto Server::Hover(Document& document, const Json& params) -> Json
                     }
                 }
             }
+        }
+        if (!viewNote.empty())
+        {
+            documentation = viewNote + (documentation.empty() ? "" : "\n\n" + documentation);
         }
         if (hoveredContract)
         {
@@ -707,6 +943,37 @@ auto Server::Definition(Document& document, const Json& params) -> Json
             return LocationJson(*analysis, where);
         }
         return {};
+    }
+    if (analysis->m_Program)
+    {
+        if (const auto k_Delegated = FindDelegatedForwarder(*analysis->m_Program, *found))
+        {
+            std::vector<Location> targets;
+            if (k_Delegated->m_TargetImpl)
+            {
+                targets.push_back(*k_Delegated->m_TargetImpl);
+            }
+            if (k_Delegated->m_ConformanceSpan.m_End > k_Delegated->m_ConformanceSpan.m_Start && k_Delegated->m_Unit)
+            {
+                Location conf;
+                conf.m_File = k_Delegated->m_Unit->m_Source->m_Path;
+                conf.m_Bytes = k_Delegated->m_ConformanceSpan;
+                targets.push_back(std::move(conf));
+            }
+            if (targets.size() == 1)
+            {
+                return LocationJson(*analysis, targets.front());
+            }
+            if (!targets.empty())
+            {
+                auto all = Json::Array();
+                for (const auto& t : targets)
+                {
+                    all.Push(LocationJson(*analysis, t));
+                }
+                return all;
+            }
+        }
     }
     if (found->m_Target.empty())
     {

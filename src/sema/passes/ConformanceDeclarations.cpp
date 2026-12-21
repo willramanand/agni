@@ -209,7 +209,7 @@ void BindConformanceStatements(Program& program, Unit& unit, DeclarationRecovery
                         }
                         text += '>';
                     }
-                    text += " impl ";
+                    text += module.m_LanguageMode == LanguageMode::Beta2026 ? ": " : " impl ";
                     text += k_Written;
                     text += " { .. }";
                     return text;

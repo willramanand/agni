@@ -299,6 +299,7 @@ auto ResolveProjectContext(const Fs::path& file) -> ProjectContext
     context.m_Navigation = (*cached)->m_Navigation;
     context.m_Plan = std::move(*plan);
     context.m_Root = NormalizeProjectPath(owner->m_SourceRoot);
+    context.m_LanguageMode = owner->m_LanguageMode;
     return context;
 }
 auto WorkspacePackages(const Fs::path& manifestRoot, const std::string& entryName, std::string& note)
@@ -339,6 +340,7 @@ auto WorkspacePackages(const Fs::path& manifestRoot, const std::string& entryNam
         }
         found.m_Plan = std::move(*plan);
         found.m_Entry = k_Package.m_Entry.empty() ? Fs::path{} : NormalizeProjectPath(k_Package.m_Entry);
+        found.m_LanguageMode = k_Package.m_LanguageMode;
         result.push_back(std::move(found));
     }
     return result;

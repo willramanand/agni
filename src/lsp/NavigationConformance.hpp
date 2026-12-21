@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -21,6 +22,28 @@ struct ConformanceSite
     std::vector<Location> m_Targets;
     bool m_Requirement = false; // targets = the requirement, then every method meeting it
 };
+
+struct DelegatedForwarderHit
+{
+    const Unit* m_Unit = nullptr;
+    const Function* m_Method = nullptr;
+    std::string m_OwnerType;
+    std::string m_FieldName;
+    std::string m_InterfaceName;
+    Span m_ConformanceSpan = {};
+    std::optional<Location> m_TargetImpl;
+};
+
+auto HasSynthesizedSelfParam(const Function& function) -> bool;
+
+auto FormatReceiverViewNote(const Function& function) -> std::string;
+
+auto FormatRequirementSignature(const Function& requirement, std::string_view sourceText = {}) -> std::string;
+
+auto IsInterfaceRequirement(const Program& program, const Unit& unit, const Function& function) -> bool;
+
+auto FindDelegatedForwarder(const Program& program, const SymbolReference& found)
+    -> std::optional<DelegatedForwarderHit>;
 
 auto InterfaceNamed(const Program& program, const Unit& unit, const std::string& path)
     -> std::pair<const Interface*, const Unit*>;

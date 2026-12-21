@@ -24,6 +24,7 @@ struct WorkspaceJob
     std::shared_ptr<Overlays> m_Overlays = std::make_shared<Overlays>();
     const TargetDescription* m_Target = nullptr;
     bool m_TestBuild = true;
+    std::optional<LanguageMode> m_LanguageModeOverride;
     uint64_t m_Generation = 0;
     // Open documents (path key -> version) whose overlay texts the build reads
     // (D246).

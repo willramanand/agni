@@ -23,6 +23,8 @@
 #include "diagnostics/Diagnostic.hpp"
 #include "format/Formatter.hpp"
 #include "LintPolicy.hpp"
+#include "model/LanguageMode.hpp"
+#include "package/Discovery.hpp"
 #include "package/SourceWalk.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
@@ -32,6 +34,7 @@
 #include "support/GeneratedSourceTree.hpp"
 #include "support/ToolName.hpp"
 #include "syntax/Parser.hpp"
+#include "TomlInclude.hpp"
 #include "Utf8.h"
 #ifdef _WIN32
 #include <fcntl.h>
@@ -347,6 +350,75 @@ auto ResponseFile(const std::string& name) -> std::expected<std::vector<Fs::path
     }
     return paths;
 }
+auto DetectPackageLanguageMode(const Fs::path& path, std::map<Fs::path, LanguageMode>& cache)
+    -> std::expected<LanguageMode, FormatError>
+{
+    std::error_code ec;
+    const auto k_Abs = Fs::absolute(path, ec);
+    if (ec)
+    {
+        return std::unexpected(FormatError("FMT0002", ec.message()));
+    }
+    auto directory = k_Abs.lexically_normal();
+    const bool k_IsDir = Fs::is_directory(directory, ec);
+    if (ec && ec != std::errc::no_such_file_or_directory && ec != std::errc::not_a_directory)
+    {
+        return std::unexpected(FormatError("FMT0002", ec.message()));
+    }
+    if (!k_IsDir)
+    {
+        directory = directory.parent_path();
+    }
+    for (;;)
+    {
+        const auto k_Cached = cache.find(directory);
+        if (k_Cached != cache.end())
+        {
+            return k_Cached->second;
+        }
+        if (const auto k_Manifest = Project::FindManifestFile(directory))
+        {
+            const auto k_PathText = DisplayFormatPath(*k_Manifest);
+            if (!k_PathText)
+            {
+                return std::unexpected(k_PathText.error());
+            }
+            const auto k_Input = ReadBounded(*k_Manifest, MetadataSizeLimit());
+            if (k_Input.m_Status != BoundedRead::Status::Ok)
+            {
+                cache.emplace(directory, k_DefaultLanguageMode);
+                return k_DefaultLanguageMode;
+            }
+            auto parsed = TryParseToml(k_Input.m_Text, *k_PathText);
+            if (!parsed)
+            {
+                cache.emplace(directory, k_DefaultLanguageMode);
+                return k_DefaultLanguageMode;
+            }
+            LanguageMode mode = k_DefaultLanguageMode;
+            if (const auto* pkg = (*parsed)["package"].as_table(); pkg && pkg->contains("language"))
+            {
+                const auto* lang = (*pkg)["language"].as_string();
+                const auto k_Mode = lang ? ParseLanguageMode(lang->get()) : std::nullopt;
+                if (!k_Mode)
+                {
+                    return std::unexpected(
+                        FormatError("FMT0001", "[package] language must be \"legacy\" or \"2026\" in " + *k_PathText));
+                }
+                mode = *k_Mode;
+            }
+            cache.emplace(directory, mode);
+            return mode;
+        }
+        const auto k_Parent = directory.parent_path();
+        if (k_Parent == directory)
+        {
+            break;
+        }
+        directory = k_Parent;
+    }
+    return k_DefaultLanguageMode;
+}
 void Report(int code, bool check, const std::vector<FileEdit>& files, const std::string& diagnostic = {},
             const std::string& message = {}, const std::vector<Diagnostic>& syntaxDiagnostics = {},
             bool stdinMode = false)
@@ -460,6 +532,8 @@ auto RunFormatter(int argc, char** argv) -> int
     bool stdinMode = false;
     Fs::path stdinPath;
     Fs::path config;
+    std::optional<LanguageMode> explicitLanguage;
+    std::map<Fs::path, LanguageMode> languageCache;
     // Explicit lists remain operands even when they contain no paths.
     // Only an omitted operand selects the current package.
     bool hasOperand = false;
@@ -550,14 +624,38 @@ auto RunFormatter(int argc, char** argv) -> int
             }
             json = *k_Format == "json";
         }
+        else if (k_Argument == "--language" || k_Argument.starts_with("--language="))
+        {
+            std::string raw;
+            if (k_Argument == "--language")
+            {
+                const auto k_Next = k_Value();
+                if (!k_Next)
+                {
+                    return k_Fail(k_Next.error());
+                }
+                raw = *k_Next;
+            }
+            else
+            {
+                raw = k_Argument.substr(std::string_view("--language=").size());
+            }
+            const auto k_Parsed = ParseLanguageMode(raw);
+            if (!k_Parsed)
+            {
+                return k_Fail(FormatError("FMT0001", "language must be legacy or 2026: " + raw));
+            }
+            explicitLanguage = *k_Parsed;
+        }
         else if (k_Argument == "--help" || k_Argument == "-h")
         {
             constexpr std::string_view k_Cli = "agni";
             std::cout << k_Cli
                       << " fmt [FILE|DIR|@LIST]... [--check] [--config PATH] "
-                         "[--format human|json]\n"
+                         "[--format human|json] [--language legacy|2026]\n"
                       << k_Cli
-                      << " fmt --stdin --stdin-filepath PATH [--check] [--config PATH]\n"
+                      << " fmt --stdin --stdin-filepath PATH [--check] [--config PATH] "
+                         "[--language legacy|2026]\n"
                          "No operand: every .agni source of the package around the "
                          "current directory.\n"
                          "DIR: every .agni file below it (links skipped). @LIST: one "
@@ -621,7 +719,66 @@ auto RunFormatter(int argc, char** argv) -> int
     {
         return k_Fail(FormatError("FMT0001", "AGNI_FMT_ENGINE must be agni or cxx"));
     }
-    if (!json && (stdinMode || hasOperand) && k_Engine != "cxx")
+    bool useCxxForLanguage = explicitLanguage.has_value();
+    if (!useCxxForLanguage && !json && (stdinMode || hasOperand) && k_Engine != "cxx")
+    {
+        if (stdinMode)
+        {
+            auto detected = DetectPackageLanguageMode(stdinPath, languageCache);
+            if (!detected)
+            {
+                return k_Fail(detected.error());
+            }
+            useCxxForLanguage = *detected == LanguageMode::Beta2026;
+        }
+        else
+        {
+            for (const auto& operand : operands)
+            {
+                auto detected = DetectPackageLanguageMode(operand, languageCache);
+                if (!detected)
+                {
+                    return k_Fail(detected.error());
+                }
+                if (*detected == LanguageMode::Beta2026)
+                {
+                    useCxxForLanguage = true;
+                    break;
+                }
+                std::error_code dirEc;
+                if (Fs::is_directory(operand, dirEc) && !dirEc)
+                {
+                    auto sources = Project::TryDirectorySources(operand);
+                    if (!sources)
+                    {
+                        return k_Fail(FormatError("FMT0002", sources.error()));
+                    }
+                    for (const auto& sourcePath : *sources)
+                    {
+                        auto sourceMode = DetectPackageLanguageMode(sourcePath, languageCache);
+                        if (!sourceMode)
+                        {
+                            return k_Fail(sourceMode.error());
+                        }
+                        if (*sourceMode == LanguageMode::Beta2026)
+                        {
+                            useCxxForLanguage = true;
+                            break;
+                        }
+                    }
+                    if (useCxxForLanguage)
+                    {
+                        break;
+                    }
+                }
+                else if (dirEc && dirEc != std::errc::no_such_file_or_directory && dirEc != std::errc::not_a_directory)
+                {
+                    return k_Fail(FormatError("FMT0002", dirEc.message()));
+                }
+            }
+        }
+    }
+    if (!json && (stdinMode || hasOperand) && k_Engine != "cxx" && !useCxxForLanguage)
     {
         const auto k_Result = RunAgniFormatter(argc, argv, standardInput ? &*standardInput : nullptr);
         if (!k_Result)
@@ -746,6 +903,19 @@ auto RunFormatter(int argc, char** argv) -> int
         if (!configuration)
         {
             return k_Fail(configuration.error());
+        }
+        if (explicitLanguage)
+        {
+            configuration->m_Options.m_LanguageMode = *explicitLanguage;
+        }
+        else
+        {
+            auto detected = DetectPackageLanguageMode(edit.m_Logical, languageCache);
+            if (!detected)
+            {
+                return k_Fail(detected.error());
+            }
+            configuration->m_Options.m_LanguageMode = *detected;
         }
         edit.m_Config = configuration->m_Path;
         if (const auto k_ConfigText = DisplayFormatPath(edit.m_Config); !k_ConfigText)

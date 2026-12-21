@@ -129,7 +129,7 @@ auto Server::DocumentSymbols(Document& document) const -> Json
         }
         const auto k_Dot = function.m_Name.find('.');
         // A placeholder's signature did not parse (D227): no detail to show.
-        const auto k_Detail = function.m_Placeholder ? std::string() : DisplayFunction(function);
+        const auto k_Detail = function.m_Placeholder ? std::string() : DisplayFunction(function, document.m_Text);
         if (k_Dot != std::string::npos)
         {
             const auto k_Owner = structures.find(function.m_Name.substr(0, k_Dot));

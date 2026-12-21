@@ -20,6 +20,7 @@
 #include "base/Cancellation.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "lsp/Documents.hpp"
+#include "lsp/DocumentsInternal.hpp"
 #include "lsp/internal/ProjectContext.hpp"
 #include "lsp/Positions.hpp"
 #include "model/Declarations.hpp"
@@ -161,6 +162,7 @@ struct Root
     std::vector<std::string> m_Modules; // '.'-joined, as Import::path holds them
     Fs::path m_Entry{};                 // the package's own entry file (empty: standalone)
     std::vector<Fs::path> m_Files{};    // the file of each `modules` entry
+    LanguageMode m_LanguageMode = k_DefaultLanguageMode;
 };
 // `file`'s logical name under `root` (`a/b.agni` -> `a.b`); empty when a part
 // is no identifier.
@@ -232,8 +234,12 @@ public:
                                                 });
                 if (k_Inside && !k_Seen)
                 {
-                    roots.push_back(
-                        Root{package.m_SourceRoot, std::move(package.m_Plan), {}, std::move(package.m_Entry)});
+                    roots.push_back(Root{package.m_SourceRoot,
+                                         std::move(package.m_Plan),
+                                         {},
+                                         std::move(package.m_Entry),
+                                         {},
+                                         m_Job.m_LanguageModeOverride.value_or(package.m_LanguageMode)});
                 }
             }
             if (!note.empty())
@@ -414,8 +420,10 @@ private:
         // a text whose lines the import spans point into.
         const auto k_EntryPath = root.m_Path / std::string(k_WorkspaceEntryName);
         std::string text = "module __agni_workspace__;\n";
+        const LanguageMode k_Mode = m_Job.m_LanguageModeOverride.value_or(root.m_LanguageMode);
         Module module;
         module.m_Name = "__agni_workspace__";
+        module.m_LanguageMode = k_Mode;
         for (size_t i = 0; i < root.m_Modules.size(); ++i)
         {
             Import import;
@@ -452,7 +460,9 @@ private:
         std::optional<Program> program;
         BuildConfig build{m_Job.m_Target};
         build.m_TestBuild = m_Job.m_TestBuild;
-        program.emplace(LoadProgramPartial(entry, std::move(module), root.m_Path, root.m_Plan.get(), build, k_Sources));
+        program.emplace(LoadProgramWithMode(entry, std::move(module), root.m_Path, root.m_Plan.get(), build,
+                                              k_Sources, m_Job.m_LanguageModeOverride.value_or(root.m_LanguageMode),
+                                              true));
         if (CurrentThreadBail() == ThreadBailKind::Cancelled)
         {
             return;

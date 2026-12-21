@@ -141,6 +141,7 @@ void Server::SubmitWorkspace(bool background)
     CollectOverlays(*job->m_Overlays);
     job->m_Target = m_Target;
     job->m_TestBuild = m_TestBuild;
+    job->m_LanguageModeOverride = m_LanguageModeOverride;
     job->m_Generation = m_WorkspaceGeneration;
     for (const auto& [k_Key, k_Document] : m_Documents)
     {

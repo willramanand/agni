@@ -795,9 +795,13 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
             (At("unsafe") && m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Text == "impl"))
         {
             FailNote("E0003", "expected function or constant declaration", Peek().m_Span,
-                     "a conformance is declared on the type: `struct T impl I { .. }` "
-                     "(or the statement `T impl I;`, `impl unsafe I` for an unsafe "
-                     "interface) with each method at module scope as `fn T.m`");
+                     m_LanguageMode == LanguageMode::Beta2026
+                         ? "a conformance is declared on the type: `struct T: I { .. }` "
+                           "(or the statement `T impl I;`, `impl unsafe I` for an unsafe "
+                           "interface) with each method at module scope as `fn T.m` / `fn T::m`"
+                         : "a conformance is declared on the type: `struct T impl I { .. }` "
+                           "(or the statement `T impl I;`, `impl unsafe I` for an unsafe "
+                           "interface) with each method at module scope as `fn T.m`");
             return;
         }
         static const std::set<std::string> k_Later = {"enum",   "drop",    "c",   "extern", "export",

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "lsp/ProjectNavigation.hpp"
+#include "model/LanguageMode.hpp"
 #include "source/PackagePlan.hpp"
 
 namespace Agni::Lsp
@@ -18,6 +19,7 @@ struct ProjectContext
     std::unique_ptr<SourcePlan> m_Plan;
     std::filesystem::path m_Root;
     std::string m_Note;
+    LanguageMode m_LanguageMode = k_DefaultLanguageMode;
     // A manifest above the file, but no package source root of it holds the file
     // (or the graph failed to resolve): the workspace index leaves such a file
     // out (D365).
@@ -44,6 +46,7 @@ struct WorkspacePackage
     std::unique_ptr<SourcePlan> m_Plan;
     std::filesystem::path m_Entry; // the package's own entry file (the plan enters
                                    // at the synthetic one)
+    LanguageMode m_LanguageMode = k_DefaultLanguageMode;
 };
 auto WorkspacePackages(const std::filesystem::path& manifestRoot, const std::string& entryName, std::string& note)
     -> std::vector<WorkspacePackage>;

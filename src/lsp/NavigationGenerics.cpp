@@ -72,7 +72,8 @@ auto DeclarationEnd(const std::vector<Token>& tokens, size_t from, bool braced) 
 auto ProjectionHover(const Program& program, const Unit& declaring, const GenericParam& param, std::string_view owner,
                      const std::string& name) -> std::string
 {
-    const std::string k_Code = "```agni\n" + param.m_Name + "." + name + "\n```\n\n";
+    const std::string_view k_Sep = declaring.m_Module.m_LanguageMode == LanguageMode::Beta2026 ? "::" : ".";
+    const std::string k_Code = "```agni\n" + param.m_Name + std::string(k_Sep) + name + "\n```\n\n";
     const auto k_Bound = BoundDeclaring(program, declaring, param, name).m_Interface;
     if (!k_Bound)
     {
@@ -221,7 +222,7 @@ auto GenericUses(const std::vector<Token>& tokens, const GenericSite& site) -> s
     for (; at != tokens.end() && at->m_Span.m_End <= site.m_ScopeEnd; ++at)
     {
         if (at->m_Kind == Token::Kind::Word && at->m_Text == param.m_Name &&
-            (at == tokens.begin() || std::prev(at)->m_Text != "."))
+            (at == tokens.begin() || (std::prev(at)->m_Text != "." && std::prev(at)->m_Text != "::")))
         {
             uses.push_back(at->m_Span);
         }
@@ -445,7 +446,7 @@ auto GenericAt(const Analysis& analysis, size_t offset) -> std::optional<Generic
                                                      {
                                                          return t.m_Span.m_Start < use.m_End;
                                                      });
-            if (k_Next != tokens.end() && k_Next->m_Text == "." && k_Next + 1 != tokens.end() &&
+            if (k_Next != tokens.end() && (k_Next->m_Text == "." || k_Next->m_Text == "::") && k_Next + 1 != tokens.end() &&
                 k_Next[1].m_Kind == Token::Kind::Word && k_Inside(k_Next[1].m_Span))
             {
                 return GenericHit{site, &unit, use, k_Next[1].m_Span};
@@ -574,7 +575,7 @@ auto MethodInstanceNote(const Analysis& analysis, const SymbolReference& found,
                                            {
                                                return t.m_Span.m_End <= found.m_Span.m_Start;
                                            });
-    if (k_At == tokens.end() || k_At - tokens.begin() < 2 || k_At[-1].m_Text != ".")
+    if (k_At == tokens.end() || k_At - tokens.begin() < 2 || (k_At[-1].m_Text != "." && k_At[-1].m_Text != "::"))
     {
         return std::nullopt;
     }

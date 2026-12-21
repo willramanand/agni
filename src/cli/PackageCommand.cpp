@@ -9,10 +9,12 @@
 
 #include "cli/ProjectOptions.hpp"
 #include "cli/ProjectReport.hpp"
+#include "model/LanguageMode.hpp"
 #include "package/Add.hpp"
 #include "package/Discovery.hpp"
 #include "package/Error.hpp"
 #include "package/Resolve.hpp"
+#include "platform/Files.hpp"
 #include "RegistrySource.hpp"
 #include "support/ToolName.hpp"
 #include "Upgrade.hpp"
@@ -41,7 +43,69 @@ auto RunNew(const ProjectOptions& options, const ProjectReport& report) -> std::
     {
         return std::unexpected(Cp::Error("PKG0002", "cannot resolve destination path"));
     }
-    return Cp::TryCreateProject(k_Abs.lexically_normal(), options.m_Library);
+    const auto k_Dest = k_Abs.lexically_normal();
+    if (auto created = Cp::TryCreateProject(k_Dest, options.m_Library); !created)
+    {
+        return created;
+    }
+    if (options.m_Build.m_LanguageMode)
+    {
+        const Agni::LanguageMode k_Mode = *options.m_Build.m_LanguageMode;
+        const auto k_ManifestPath = k_Dest / "agni.toml";
+        auto read = Agni::TryReadWholeFile(k_ManifestPath, size_t{1024} * 1024);
+        if (!read)
+        {
+            return std::unexpected(Cp::Error("PKG0002", read.error()));
+        }
+        std::string manifest = std::move(*read);
+        const std::string k_Line = "language = \"" + std::string(Agni::LanguageModeName(k_Mode)) + "\"\n";
+        const auto k_Header = manifest.find("[package]");
+        if (k_Header != std::string::npos)
+        {
+            const auto k_LineEnd = manifest.find('\n', k_Header);
+            const size_t k_InsertAt = k_LineEnd == std::string::npos ? manifest.size() : k_LineEnd + 1;
+            if (k_LineEnd == std::string::npos)
+            {
+                manifest += '\n';
+                manifest += k_Line;
+            }
+            else
+            {
+                manifest.insert(k_InsertAt, k_Line);
+            }
+        }
+        else
+        {
+            manifest += '\n';
+            manifest += k_Line;
+        }
+        if (auto ok = Agni::TryReplaceFileContents(k_ManifestPath, manifest); !ok)
+        {
+            return std::unexpected(Cp::Error("", ok.error()));
+        }
+        if (k_Mode == Agni::LanguageMode::Beta2026)
+        {
+            const auto k_Entry = options.m_Library ? (k_Dest / "src" / "lib.agni") : (k_Dest / "src" / "main.agni");
+            const std::string k_Source = options.m_Library
+                                             ? "module lib;\n\npub fn value(): i32 { return 42; }\n"
+                                             : "module main;\n\nfn main(): i32 { return 0; }\n";
+            if (auto ok = Agni::TryReplaceFileContents(k_Entry, k_Source); !ok)
+            {
+                return std::unexpected(Cp::Error("", ok.error()));
+            }
+        }
+        const auto k_Canonical = Fs::canonical(k_Dest, ec);
+        if (ec)
+        {
+            return std::unexpected(Cp::Error("PKG0003", "cannot resolve directory: " + k_Dest.string()));
+        }
+        auto resolved = Cp::TryResolve(k_Canonical, false, true);
+        if (!resolved)
+        {
+            return std::unexpected(resolved.error());
+        }
+    }
+    return {};
 }
 
 auto RunLogin(const ProjectOptions& options, const ProjectReport& report) -> std::expected<void, Cp::Error>

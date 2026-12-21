@@ -12,11 +12,13 @@
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 #include "syntax/Lexer.hpp"
+#include "syntax/Parser.hpp"
 #include "syntax/Token.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -236,12 +238,48 @@ auto IsQualifiedModuleTypePath(const Program& program, const Unit& unit, const s
     return false;
 }
 
+auto NormalizeModuleKey(std::string_view path) -> std::string
+{
+    std::string out;
+    out.reserve(path.size());
+    for (size_t i = 0; i < path.size(); ++i)
+    {
+        if (path[i] == ':' && i + 1 < path.size() && path[i + 1] == ':')
+        {
+            out.push_back('.');
+            ++i;
+        }
+        else
+        {
+            out.push_back(path[i]);
+        }
+    }
+    return out;
+}
+
+struct SpanKey
+{
+    size_t m_Start = 0;
+    size_t m_End = 0;
+
+    auto operator<(const SpanKey& other) const -> bool
+    {
+        return std::tie(m_Start, m_End) < std::tie(other.m_Start, other.m_End);
+    }
+};
+
+auto MakeSpanKey(Span span) -> SpanKey
+{
+    return {span.m_Start, span.m_End};
+}
+
 class OoSyntaxMigrator
 {
 public:
-    OoSyntaxMigrator(const Program& program, const Unit& unit, std::vector<Token> tokens, std::string fileSha)
-        : m_Program(program), m_Unit(unit), m_Text(unit.m_Source->m_Text), m_Tokens(std::move(tokens)),
-          m_FileSha(std::move(fileSha))
+    OoSyntaxMigrator(const Program& program, const Unit& unit, const Module* rawModule, std::vector<Token> tokens,
+                     std::string fileSha)
+        : m_Program(program), m_Unit(unit), m_RawModule(rawModule), m_Text(unit.m_Source->m_Text),
+          m_Tokens(std::move(tokens)), m_FileSha(std::move(fileSha))
     {
         for (const auto& g : unit.m_Module.m_Globals)
         {
@@ -257,34 +295,306 @@ public:
                 m_GlobalValues.insert(c.m_Name);
             }
         }
+        if (m_RawModule)
+        {
+            for (const auto& s : m_RawModule->m_Structures)
+            {
+                if (!s.m_Poisoned && !s.m_Closure && !s.m_Tuple && !s.m_Name.empty())
+                {
+                    m_RawTypeDecls.insert(s.m_Name);
+                }
+            }
+            for (const auto& e : m_RawModule->m_Enumerations)
+            {
+                if (!e.m_Poisoned && !e.m_Name.empty())
+                {
+                    m_RawTypeDecls.insert(e.m_Name);
+                }
+            }
+            for (const auto& a : m_RawModule->m_Aliases)
+            {
+                if (!a.m_Poisoned && !a.m_Name.empty())
+                {
+                    m_RawTypeDecls.insert(a.m_Name);
+                }
+            }
+            for (const auto& iface : m_RawModule->m_Interfaces)
+            {
+                if (!iface.m_Poisoned && !iface.m_Name.empty())
+                {
+                    m_RawTypeDecls.insert(iface.m_Name);
+                    m_RawInterfaceDecls.insert(iface.m_Name);
+                }
+            }
+            for (const auto& g : m_RawModule->m_Globals)
+            {
+                if (!g.m_Name.empty())
+                {
+                    m_RawGlobalValues.insert(g.m_Name);
+                }
+            }
+            for (const auto& c : m_RawModule->m_Constants)
+            {
+                if (!c.m_Name.empty() && c.m_Name.find('.') == std::string::npos && !c.m_Name.starts_with('$'))
+                {
+                    m_RawGlobalValues.insert(c.m_Name);
+                }
+            }
+            // Resolve `m_RawModule->m_Imports` against `m_Program.m_Units` so types
+            // imported for inactive `@target`/`@build::feature` branches resolve.
+            std::map<std::string, size_t> unitsByNormName;
+            for (size_t i = 0; i < m_Program.m_Units.size(); ++i)
+            {
+                const auto& uPtr = m_Program.m_Units[i];
+                if (!uPtr || uPtr->m_Module.m_Name.empty())
+                {
+                    continue;
+                }
+                unitsByNormName.emplace(NormalizeModuleKey(uPtr->m_Module.m_Name), i);
+            }
+            const std::string k_SelfNorm = NormalizeModuleKey(m_Unit.m_Module.m_Name);
+            const size_t k_SelfFirstDot = k_SelfNorm.find('.');
+            const std::string_view k_SelfPrefix =
+                k_SelfFirstDot == std::string::npos ? std::string_view{}
+                                                    : std::string_view(k_SelfNorm).substr(0, k_SelfFirstDot);
+            for (size_t i = 0; i < m_Program.m_Units.size(); ++i)
+            {
+                const auto& uPtr = m_Program.m_Units[i];
+                if (!uPtr || uPtr->m_Module.m_Name.empty() || uPtr->m_PackageId != m_Unit.m_PackageId)
+                {
+                    continue;
+                }
+                const std::string k_NormName = NormalizeModuleKey(uPtr->m_Module.m_Name);
+                const size_t k_FirstDot = k_NormName.find('.');
+                if (k_FirstDot == std::string::npos)
+                {
+                    continue;
+                }
+                const std::string_view k_Prefix(k_NormName.data(), k_FirstDot);
+                const bool k_IsPackagePrefix = (!m_Unit.m_PackageId.empty() && k_Prefix == m_Unit.m_PackageId) ||
+                                               (!k_SelfPrefix.empty() && k_Prefix == k_SelfPrefix);
+                if (k_IsPackagePrefix)
+                {
+                    const std::string k_Stripped = k_NormName.substr(k_FirstDot + 1);
+                    if (!k_Stripped.empty())
+                    {
+                        unitsByNormName.emplace(k_Stripped, i);
+                    }
+                }
+            }
+            for (const auto& imp : m_RawModule->m_Imports)
+            {
+                if (imp.m_Path.empty())
+                {
+                    continue;
+                }
+                const std::string k_NormPath = NormalizeModuleKey(imp.m_Path);
+                const size_t k_LastDot = k_NormPath.rfind('.');
+                const std::string k_Tail =
+                    k_LastDot == std::string::npos ? k_NormPath : k_NormPath.substr(k_LastDot + 1);
+                const std::string k_BindName = imp.m_Alias.empty() ? k_Tail : imp.m_Alias;
+
+                auto bindUnit = [&](size_t unitIdx)
+                {
+                    m_RawImportedModules.emplace(k_NormPath, unitIdx);
+                    if (!k_BindName.empty())
+                    {
+                        m_RawImportedModules.emplace(k_BindName, unitIdx);
+                    }
+                };
+                if (const auto k_It = unitsByNormName.find(k_NormPath); k_It != unitsByNormName.end())
+                {
+                    bindUnit(k_It->second);
+                    continue;
+                }
+                if (k_LastDot != std::string::npos)
+                {
+                    const std::string k_ModKey = k_NormPath.substr(0, k_LastDot);
+                    if (const auto k_ModIt = unitsByNormName.find(k_ModKey); k_ModIt != unitsByNormName.end())
+                    {
+                        const Unit& targetUnit = *m_Program.m_Units[k_ModIt->second];
+                        if (IsTopLevelTypeDecl(targetUnit, k_Tail) && !k_BindName.empty())
+                        {
+                            m_RawTypeDecls.insert(k_BindName);
+                            for (const auto& iface : targetUnit.m_Module.m_Interfaces)
+                            {
+                                if (!iface.m_Poisoned && iface.m_Name == k_Tail)
+                                {
+                                    m_RawInterfaceDecls.insert(k_BindName);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     auto Run() -> OoSyntaxMigrationResult
     {
-        MigrateConformances();
-        MigrateAssociatedDefs();
-        MigrateAssociatedConsts();
-        MigrateInterfaces();
-        MigrateStructAndEnumTypes();
-        MigrateAliases();
-        MigrateGlobals();
-        MigrateConstants();
-        MigrateFunctions();
-        MigrateStaticAsserts();
+        std::set<SpanKey> activeConformances;
+        std::set<SpanKey> activeAssociatedDefs;
+        std::set<SpanKey> activeConstants;
+        std::set<SpanKey> activeInterfaces;
+        std::set<SpanKey> activeStructures;
+        std::set<SpanKey> activeEnumerations;
+        std::set<SpanKey> activeAliases;
+        std::set<SpanKey> activeGlobals;
+        std::set<SpanKey> activeFunctions;
+        std::set<SpanKey> activeStaticAsserts;
+
+        auto collectActive = [](const auto& items, std::set<SpanKey>& out)
+        {
+            for (const auto& item : items)
+            {
+                if (item.m_Span.m_End > item.m_Span.m_Start)
+                {
+                    out.insert(MakeSpanKey(item.m_Span));
+                }
+            }
+        };
+        collectActive(m_Unit.m_Module.m_Conformances, activeConformances);
+        collectActive(m_Unit.m_Module.m_AssociatedDefinitions, activeAssociatedDefs);
+        collectActive(m_Unit.m_Module.m_Constants, activeConstants);
+        collectActive(m_Unit.m_Module.m_Interfaces, activeInterfaces);
+        collectActive(m_Unit.m_Module.m_Structures, activeStructures);
+        collectActive(m_Unit.m_Module.m_Enumerations, activeEnumerations);
+        collectActive(m_Unit.m_Module.m_Aliases, activeAliases);
+        collectActive(m_Unit.m_Module.m_Globals, activeGlobals);
+        collectActive(m_Unit.m_Module.m_Functions, activeFunctions);
+        collectActive(m_Unit.m_Module.m_StaticAsserts, activeStaticAsserts);
+
+        m_RawMode = false;
+        MigrateConformances(m_Unit.m_Module, nullptr);
+        MigrateAssociatedDefs(m_Unit.m_Module, nullptr);
+        MigrateAssociatedConsts(m_Unit.m_Module, nullptr);
+        MigrateInterfaces(m_Unit.m_Module, nullptr);
+        MigrateStructAndEnumTypes(m_Unit.m_Module, nullptr, nullptr);
+        MigrateAliases(m_Unit.m_Module, nullptr);
+        MigrateGlobals(m_Unit.m_Module, nullptr);
+        MigrateConstants(m_Unit.m_Module, nullptr);
+        MigrateFunctions(m_Unit.m_Module, nullptr);
+        MigrateStaticAsserts(m_Unit.m_Module, nullptr);
+
+        if (m_RawModule)
+        {
+            m_RawMode = true;
+            MigrateConformances(*m_RawModule, &activeConformances);
+            MigrateAssociatedDefs(*m_RawModule, &activeAssociatedDefs);
+            MigrateAssociatedConsts(*m_RawModule, &activeConstants);
+            MigrateInterfaces(*m_RawModule, &activeInterfaces);
+            MigrateStructAndEnumTypes(*m_RawModule, &activeStructures, &activeEnumerations);
+            MigrateAliases(*m_RawModule, &activeAliases);
+            MigrateGlobals(*m_RawModule, &activeGlobals);
+            MigrateConstants(*m_RawModule, &activeConstants);
+            MigrateFunctions(*m_RawModule, &activeFunctions);
+            MigrateStaticAsserts(*m_RawModule, &activeStaticAsserts);
+            m_RawMode = false;
+        }
         return Finalize();
     }
 
 private:
     const Program& m_Program;
     const Unit& m_Unit;
+    const Module* m_RawModule = nullptr;
     const std::string& m_Text;
     std::vector<Token> m_Tokens;
     std::string m_FileSha;
     std::set<std::string> m_GlobalValues;
+    std::set<std::string> m_RawTypeDecls;
+    std::set<std::string> m_RawInterfaceDecls;
+    std::set<std::string> m_RawGlobalValues;
+    std::map<std::string, size_t> m_RawImportedModules;
+    bool m_RawMode = false;
+    bool m_EmitOnlyInInactive = false;
     std::vector<MigrationEdit> m_Edits;
     std::vector<MigrationException> m_Exceptions;
     std::set<std::string> m_ActiveTypeParams;
     std::vector<std::set<std::string>> m_ValueScopes;
+
+    auto IsInInactiveSpan(Span span) const -> bool
+    {
+        for (const auto& inactive : m_Unit.m_InactiveSpans)
+        {
+            if (inactive.m_End > inactive.m_Start && inactive.m_Start <= span.m_Start && span.m_End <= inactive.m_End)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    auto HasInactiveSubspan(Span span) const -> bool
+    {
+        for (const auto& inactive : m_Unit.m_InactiveSpans)
+        {
+            if (inactive.m_End > inactive.m_Start && inactive.m_Start >= span.m_Start && inactive.m_End <= span.m_End)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    auto IsKnownInterfaceSegment(std::string_view name) const -> bool
+    {
+        if (name.empty())
+        {
+            return false;
+        }
+        for (const auto& iface : m_Unit.m_Module.m_Interfaces)
+        {
+            if (!iface.m_Poisoned && iface.m_Name == name)
+            {
+                return true;
+            }
+        }
+        if (const auto k_It = m_Unit.m_ImportedSymbols.find(std::string(name)); k_It != m_Unit.m_ImportedSymbols.end())
+        {
+            if (k_It->second.m_Kind == Unit::ImportedSymbol::Kind::Interface)
+            {
+                return true;
+            }
+        }
+        return m_RawMode && m_RawInterfaceDecls.contains(std::string(name));
+    }
+
+    auto IsRawQualifiedModuleType(const std::vector<std::string>& modSegments, std::string_view typeName) const -> bool
+    {
+        if (!m_RawMode || modSegments.empty() || typeName.empty())
+        {
+            return false;
+        }
+        std::string dotted;
+        for (size_t i = 0; i < modSegments.size(); ++i)
+        {
+            if (i > 0)
+            {
+                dotted += '.';
+            }
+            dotted += modSegments[i];
+        }
+        if (const auto k_It = m_RawImportedModules.find(dotted); k_It != m_RawImportedModules.end())
+        {
+            if (k_It->second < m_Program.m_Units.size() && m_Program.m_Units[k_It->second])
+            {
+                return IsTopLevelTypeDecl(*m_Program.m_Units[k_It->second], typeName);
+            }
+        }
+        if (modSegments.size() == 1)
+        {
+            if (const auto k_It = m_RawImportedModules.find(modSegments[0]); k_It != m_RawImportedModules.end())
+            {
+                if (k_It->second < m_Program.m_Units.size() && m_Program.m_Units[k_It->second])
+                {
+                    return IsTopLevelTypeDecl(*m_Program.m_Units[k_It->second], typeName);
+                }
+            }
+        }
+        return false;
+    }
 
     auto HasValueBinding(std::string_view name) const -> bool
     {
@@ -299,7 +609,11 @@ private:
                 return true;
             }
         }
-        return m_GlobalValues.contains(std::string(name));
+        if (m_GlobalValues.contains(std::string(name)))
+        {
+            return true;
+        }
+        return m_RawMode && m_RawGlobalValues.contains(std::string(name));
     }
 
     auto PushScope() -> void
@@ -337,11 +651,19 @@ private:
         {
             return true;
         }
-        return IsTopLevelTypeDecl(m_Unit, name);
+        if (IsTopLevelTypeDecl(m_Unit, name))
+        {
+            return true;
+        }
+        return m_RawMode && m_RawTypeDecls.contains(std::string(name));
     }
 
     auto AddEdit(Span span, std::string replacement, std::string rule) -> void
     {
+        if (m_EmitOnlyInInactive && !IsInInactiveSpan(span))
+        {
+            return;
+        }
         if (span.m_Start > span.m_End || span.m_End > m_Text.size())
         {
             return;
@@ -355,6 +677,10 @@ private:
 
     auto AddException(Span span, std::string rule, std::string reason) -> void
     {
+        if (m_EmitOnlyInInactive && !IsInInactiveSpan(span))
+        {
+            return;
+        }
         m_Exceptions.push_back({span, std::move(rule), std::move(reason)});
     }
 
@@ -736,12 +1062,17 @@ private:
 
     auto MigrateReceiverAndHeader(const Function& f, size_t fnIdx, size_t openParenIdx, size_t closeParenIdx) -> bool
     {
-        if (!f.m_MethodType.HasValue())
+        const bool k_IsMember =
+            f.m_MethodType.HasValue() ||
+            (m_RawMode && (f.m_ReceiverPath.HasValue() ||
+                           (f.m_Name.find('.') != std::string::npos && !f.m_Name.starts_with("$drop."))));
+        if (!k_IsMember)
         {
             return false;
         }
+        const bool k_HasSelf = f.m_Receiver || (m_RawMode && HasSelfParameter(f.m_Parameters));
         const bool k_IsException =
-            f.m_Receiver && (f.m_ReceiverViewWritten || (!f.m_Parameters.empty() && f.m_Parameters[0].m_Pinning));
+            k_HasSelf && (f.m_ReceiverViewWritten || (!f.m_Parameters.empty() && f.m_Parameters[0].m_Pinning));
         if (k_IsException)
         {
             const std::string k_Rule =
@@ -790,17 +1121,17 @@ private:
             {
                 AddEdit(m_Tokens[headerDots[0]].m_Span, "::", "oo-syntax.conformance-qualifier");
             }
-            if (!f.m_Receiver && headerDots.size() >= 2)
+            if (!k_HasSelf && headerDots.size() >= 2)
             {
                 AddEdit(m_Tokens[headerDots[1]].m_Span, "::", "oo-syntax.associated-fn-decl");
             }
         }
-        else if (!f.m_Receiver && !headerDots.empty())
+        else if (!k_HasSelf && !headerDots.empty())
         {
             AddEdit(m_Tokens[headerDots.back()].m_Span, "::", "oo-syntax.associated-fn-decl");
         }
 
-        if (k_IsException || !f.m_Receiver || f.m_Parameters.empty() || f.m_Parameters[0].m_Name != "self")
+        if (k_IsException || !k_HasSelf || f.m_Parameters.empty() || f.m_Parameters[0].m_Name != "self")
         {
             return false;
         }
@@ -826,11 +1157,11 @@ private:
         return true;
     }
 
-    auto MigrateConformances() -> void
+    auto MigrateConformances(const Module& mod, const std::set<SpanKey>* skipSpans) -> void
     {
-        for (const auto& decl : m_Unit.m_Module.m_Conformances)
+        for (const auto& decl : mod.m_Conformances)
         {
-            if (decl.m_Poisoned)
+            if (decl.m_Poisoned || (skipSpans && skipSpans->contains(MakeSpanKey(decl.m_Span))))
             {
                 continue;
             }
@@ -838,12 +1169,12 @@ private:
                 !decl.m_Statement &&
                 (decl.m_StatementSpan.m_End > decl.m_StatementSpan.m_Start || !decl.m_StatementGenerics.empty() ||
                  (decl.m_Owner &&
-                  ((decl.m_OwnerEnumeration && *decl.m_Owner < m_Unit.m_Module.m_Enumerations.size() &&
-                    (decl.m_Span.m_Start < m_Unit.m_Module.m_Enumerations[*decl.m_Owner].m_Span.m_Start ||
-                     decl.m_Span.m_End > m_Unit.m_Module.m_Enumerations[*decl.m_Owner].m_Span.m_End)) ||
-                   (!decl.m_OwnerEnumeration && *decl.m_Owner < m_Unit.m_Module.m_Structures.size() &&
-                    (decl.m_Span.m_Start < m_Unit.m_Module.m_Structures[*decl.m_Owner].m_Span.m_Start ||
-                     decl.m_Span.m_End > m_Unit.m_Module.m_Structures[*decl.m_Owner].m_Span.m_End)))));
+                  ((decl.m_OwnerEnumeration && *decl.m_Owner < mod.m_Enumerations.size() &&
+                    (decl.m_Span.m_Start < mod.m_Enumerations[*decl.m_Owner].m_Span.m_Start ||
+                     decl.m_Span.m_End > mod.m_Enumerations[*decl.m_Owner].m_Span.m_End)) ||
+                   (!decl.m_OwnerEnumeration && *decl.m_Owner < mod.m_Structures.size() &&
+                    (decl.m_Span.m_Start < mod.m_Structures[*decl.m_Owner].m_Span.m_Start ||
+                     decl.m_Span.m_End > mod.m_Structures[*decl.m_Owner].m_Span.m_End)))));
             if (decl.m_Statement || k_AttachedStatement)
             {
                 // Standalone/conditional `T impl I;` stays untouched (including after
@@ -861,8 +1192,7 @@ private:
             bool skipImplKeyword = false;
             if (decl.m_OwnerEnumeration)
             {
-                if (*decl.m_Owner < m_Unit.m_Module.m_Enumerations.size() &&
-                    m_Unit.m_Module.m_Enumerations[*decl.m_Owner].HasBackingInt())
+                if (*decl.m_Owner < mod.m_Enumerations.size() && mod.m_Enumerations[*decl.m_Owner].HasBackingInt())
                 {
                     skipImplKeyword = true;
                     AddException(decl.m_Span, "oo-syntax.exception.backed-enum-impl",
@@ -871,8 +1201,7 @@ private:
             }
             else
             {
-                if (*decl.m_Owner < m_Unit.m_Module.m_Structures.size() &&
-                    m_Unit.m_Module.m_Structures[*decl.m_Owner].m_CEnum)
+                if (*decl.m_Owner < mod.m_Structures.size() && mod.m_Structures[*decl.m_Owner].m_CEnum)
                 {
                     skipImplKeyword = true;
                     AddException(decl.m_Span, "oo-syntax.exception.c-enum-impl", "preserved `impl` on `c enum`");
@@ -920,11 +1249,11 @@ private:
         }
     }
 
-    auto MigrateAssociatedDefs() -> void
+    auto MigrateAssociatedDefs(const Module& mod, const std::set<SpanKey>* skipSpans) -> void
     {
-        for (const auto& def : m_Unit.m_Module.m_AssociatedDefinitions)
+        for (const auto& def : mod.m_AssociatedDefinitions)
         {
-            if (def.m_Poisoned)
+            if (def.m_Poisoned || (skipSpans && skipSpans->contains(MakeSpanKey(def.m_Span))))
             {
                 continue;
             }
@@ -959,11 +1288,12 @@ private:
         }
     }
 
-    auto MigrateAssociatedConsts() -> void
+    auto MigrateAssociatedConsts(const Module& mod, const std::set<SpanKey>* skipSpans) -> void
     {
-        for (const auto& c : m_Unit.m_Module.m_Constants)
+        for (const auto& c : mod.m_Constants)
         {
-            if (c.m_Poisoned || c.m_Placeholder || c.m_Name.starts_with('$'))
+            if (c.m_Poisoned || c.m_Placeholder || c.m_Name.starts_with('$') ||
+                (skipSpans && skipSpans->contains(MakeSpanKey(c.m_Span))))
             {
                 continue;
             }
@@ -996,11 +1326,16 @@ private:
         }
     }
 
-    auto MigrateInterfaces() -> void
+    auto MigrateInterfaces(const Module& mod, const std::set<SpanKey>* skipSpans) -> void
     {
-        for (const auto& iface : m_Unit.m_Module.m_Interfaces)
+        for (const auto& iface : mod.m_Interfaces)
         {
             if (iface.m_Poisoned || iface.m_Placeholder)
+            {
+                continue;
+            }
+            const bool k_SkipHeader = skipSpans && skipSpans->contains(MakeSpanKey(iface.m_Span));
+            if (k_SkipHeader && !(m_RawMode && HasInactiveSubspan(iface.m_Span)))
             {
                 continue;
             }
@@ -1013,6 +1348,10 @@ private:
             for (const auto& req : iface.m_Requirements)
             {
                 if (req.m_Poisoned || req.m_Placeholder)
+                {
+                    continue;
+                }
+                if (k_SkipHeader && !IsInInactiveSpan(req.m_Span))
                 {
                     continue;
                 }
@@ -1100,11 +1439,19 @@ private:
             // Rewrite type projections in interface associated type bounds & const types.
             for (const auto& assoc : iface.m_Types)
             {
+                if (k_SkipHeader && !IsInInactiveSpan(assoc.m_Span))
+                {
+                    continue;
+                }
                 const auto [k_Start, k_End] = TokenRangeForSpan(assoc.m_Span);
                 RewriteDotsInTypeRange(k_Start, k_End, "oo-syntax.type-projection");
             }
             for (const auto& assocConst : iface.m_Constants)
             {
+                if (k_SkipHeader && !IsInInactiveSpan(assocConst.m_Span))
+                {
+                    continue;
+                }
                 const auto [k_Start, k_End] = TokenRangeForSpan(assocConst.m_Span);
                 RewriteDotsInTypeRange(k_Start, k_End, "oo-syntax.type-projection");
             }
@@ -1112,16 +1459,26 @@ private:
         }
     }
 
-    auto MigrateStructAndEnumTypes() -> void
+    auto MigrateStructAndEnumTypes(const Module& mod, const std::set<SpanKey>* skipStructSpans,
+                                   const std::set<SpanKey>* skipEnumSpans) -> void
     {
-        for (const auto& st : m_Unit.m_Module.m_Structures)
+        for (const auto& st : mod.m_Structures)
         {
             if (st.m_Poisoned || st.m_Placeholder || st.m_Closure || st.m_Tuple)
             {
                 continue;
             }
+            const bool k_SkipStruct = skipStructSpans && skipStructSpans->contains(MakeSpanKey(st.m_Span));
+            if (k_SkipStruct && !(m_RawMode && HasInactiveSubspan(st.m_Span)))
+            {
+                continue;
+            }
             for (const auto& f : st.m_Fields)
             {
+                if (k_SkipStruct && !IsInInactiveSpan(f.m_Span))
+                {
+                    continue;
+                }
                 const auto [k_Start, k_End] = TokenRangeForSpan(f.m_Span);
                 for (size_t i = k_Start; i < k_End; ++i)
                 {
@@ -1147,14 +1504,23 @@ private:
                 }
             }
         }
-        for (const auto& en : m_Unit.m_Module.m_Enumerations)
+        for (const auto& en : mod.m_Enumerations)
         {
             if (en.m_Poisoned || en.m_Placeholder)
             {
                 continue;
             }
+            const bool k_SkipEnum = skipEnumSpans && skipEnumSpans->contains(MakeSpanKey(en.m_Span));
+            if (k_SkipEnum && !(m_RawMode && HasInactiveSubspan(en.m_Span)))
+            {
+                continue;
+            }
             for (const auto& v : en.m_Variants)
             {
+                if (k_SkipEnum && !IsInInactiveSpan(v.m_Span))
+                {
+                    continue;
+                }
                 for (const auto& f : v.m_Fields)
                 {
                     const auto [k_Start, k_End] = TokenRangeForSpan(f.m_Span);
@@ -1188,11 +1554,11 @@ private:
         }
     }
 
-    auto MigrateAliases() -> void
+    auto MigrateAliases(const Module& mod, const std::set<SpanKey>* skipSpans) -> void
     {
-        for (const auto& a : m_Unit.m_Module.m_Aliases)
+        for (const auto& a : mod.m_Aliases)
         {
-            if (a.m_Poisoned || a.m_Placeholder)
+            if (a.m_Poisoned || a.m_Placeholder || (skipSpans && skipSpans->contains(MakeSpanKey(a.m_Span))))
             {
                 continue;
             }
@@ -1208,12 +1574,26 @@ private:
         }
     }
 
-    auto MigrateGlobals() -> void
+    auto MigrateGlobals(const Module& mod, const std::set<SpanKey>* skipSpans) -> void
     {
-        for (const auto& g : m_Unit.m_Module.m_Globals)
+        for (const auto& g : mod.m_Globals)
         {
             if (g.m_Poisoned)
             {
+                continue;
+            }
+            const bool k_SkipGlobal = skipSpans && skipSpans->contains(MakeSpanKey(g.m_Span));
+            if (k_SkipGlobal)
+            {
+                if (m_RawMode && g.m_Initializer && HasInactiveSubspan(g.m_Span))
+                {
+                    const bool k_SavedEmit = m_EmitOnlyInInactive;
+                    m_EmitOnlyInInactive = true;
+                    PushScope();
+                    VisitExpr(g.m_Initializer.Get());
+                    PopScope();
+                    m_EmitOnlyInInactive = k_SavedEmit;
+                }
                 continue;
             }
             const auto [k_Start, k_End] = TokenRangeForSpan(g.m_Span);
@@ -1264,12 +1644,26 @@ private:
         }
     }
 
-    auto MigrateConstants() -> void
+    auto MigrateConstants(const Module& mod, const std::set<SpanKey>* skipSpans) -> void
     {
-        for (const auto& c : m_Unit.m_Module.m_Constants)
+        for (const auto& c : mod.m_Constants)
         {
             if (c.m_Poisoned || c.m_Placeholder || c.m_Name.starts_with('$'))
             {
+                continue;
+            }
+            const bool k_SkipConst = skipSpans && skipSpans->contains(MakeSpanKey(c.m_Span));
+            if (k_SkipConst)
+            {
+                if (m_RawMode && c.m_Expr && HasInactiveSubspan(c.m_Span))
+                {
+                    const bool k_SavedEmit = m_EmitOnlyInInactive;
+                    m_EmitOnlyInInactive = true;
+                    PushScope();
+                    VisitExpr(c.m_Expr.Get());
+                    PopScope();
+                    m_EmitOnlyInInactive = k_SavedEmit;
+                }
                 continue;
             }
             const auto [k_Start, k_End] = TokenRangeForSpan(c.m_Span);
@@ -1320,10 +1714,14 @@ private:
         }
     }
 
-    auto MigrateStaticAsserts() -> void
+    auto MigrateStaticAsserts(const Module& mod, const std::set<SpanKey>* skipSpans) -> void
     {
-        for (const auto& sa : m_Unit.m_Module.m_StaticAsserts)
+        for (const auto& sa : mod.m_StaticAsserts)
         {
+            if (skipSpans && skipSpans->contains(MakeSpanKey(sa.m_Span)))
+            {
+                continue;
+            }
             if (sa.m_Expr)
             {
                 PushScope();
@@ -1333,12 +1731,17 @@ private:
         }
     }
 
-    auto MigrateFunctions() -> void
+    auto MigrateFunctions(const Module& mod, const std::set<SpanKey>* skipSpans) -> void
     {
-        for (const auto& f : m_Unit.m_Module.m_Functions)
+        for (const auto& f : mod.m_Functions)
         {
             if (f.m_Poisoned || f.m_Placeholder || f.m_Instance || f.m_DefaultBodyTemplate ||
                 f.m_AsyncBody != nullptr || f.m_DynInterface != nullptr)
+            {
+                continue;
+            }
+            const bool k_SkipFn = skipSpans && skipSpans->contains(MakeSpanKey(f.m_Span));
+            if (k_SkipFn && !(m_RawMode && f.m_Body && HasInactiveSubspan(f.m_Span)))
             {
                 continue;
             }
@@ -1356,12 +1759,16 @@ private:
             {
                 m_ActiveTypeParams.insert(gp.m_Name);
             }
-            if (f.m_MethodType.HasValue())
+            const bool k_IsMember =
+                f.m_MethodType.HasValue() ||
+                (m_RawMode && (f.m_ReceiverPath.HasValue() ||
+                               (f.m_Name.find('.') != std::string::npos && !f.m_Name.starts_with("$drop."))));
+            if (k_IsMember)
             {
                 m_ActiveTypeParams.insert("Self");
             }
 
-            if (!k_IsExcludedDecl)
+            if (!k_SkipFn && !k_IsExcludedDecl)
             {
                 const size_t k_SigLimitByte =
                     (f.m_Body && f.m_Body->m_Span.m_Start > f.m_Span.m_Start &&
@@ -1408,6 +1815,11 @@ private:
 
             if (f.m_Body && !f.m_PartialBody && !f.m_SummarySkipped)
             {
+                const bool k_SavedEmit = m_EmitOnlyInInactive;
+                if (k_SkipFn)
+                {
+                    m_EmitOnlyInInactive = true;
+                }
                 PushScope();
                 for (const auto& p : f.m_Parameters)
                 {
@@ -1423,6 +1835,7 @@ private:
                 }
                 VisitStmt(f.m_Body.Get());
                 PopScope();
+                m_EmitOnlyInInactive = k_SavedEmit;
             }
             m_ActiveTypeParams = k_SavedTypeParams;
         }
@@ -1458,8 +1871,10 @@ private:
 
         const std::string_view k_HeadName = m_Tokens[pos].m_Text;
         const bool k_HeadIsType =
-            modSegments.empty() ? IsResolvedTypeHead(k_HeadName)
-                                : IsQualifiedModuleTypePath(m_Program, m_Unit, modSegments, k_HeadName);
+            modSegments.empty()
+                ? IsResolvedTypeHead(k_HeadName)
+                : (IsQualifiedModuleTypePath(m_Program, m_Unit, modSegments, k_HeadName) ||
+                   IsRawQualifiedModuleType(modSegments, k_HeadName));
         if (!k_HeadIsType)
         {
             return dots;
@@ -1480,26 +1895,44 @@ private:
             }
         }
 
-        // Require at least one `.member` segment.
+        // Collect `.member` segments, stopping `::` rewriting once we cross from
+        // a type/interface qualifier into a value member (e.g. `Color.Red.f()` ->
+        // `Color::Red.f()`, never `Color::Red::f()`).
+        bool stillTypeLevel = true;
         while (pos < endIdx && m_Tokens[pos].m_Text == ".")
         {
             if (pos + 1 >= endIdx || m_Tokens[pos + 1].m_Kind != Token::Kind::Word)
             {
                 break;
             }
-            dots.push_back(pos);
+            const size_t k_DotIdx = pos;
+            const std::string_view k_MemberName = m_Tokens[pos + 1].m_Text;
             pos += 2;
+            bool hadAngleArgs = false;
             // Optional member/qualifier generic args `<...>`.
             if (pos < endIdx && m_Tokens[pos].m_Text == "<")
             {
                 if (const auto k_After = AdvanceAngleGroup(pos, endIdx))
                 {
-                    RewriteDotsInTypeRange(pos + 1, *k_After - 1, "oo-syntax.type-projection");
+                    if (stillTypeLevel)
+                    {
+                        RewriteDotsInTypeRange(pos + 1, *k_After - 1, "oo-syntax.type-projection");
+                    }
                     pos = *k_After;
+                    hadAngleArgs = true;
                 }
                 else
                 {
                     break;
+                }
+            }
+            if (stillTypeLevel)
+            {
+                dots.push_back(k_DotIdx);
+                const bool k_MoreDots = pos < endIdx && m_Tokens[pos].m_Text == ".";
+                if (k_MoreDots && !(IsKnownInterfaceSegment(k_MemberName) || hadAngleArgs))
+                {
+                    stillTypeLevel = false;
                 }
             }
         }
@@ -2085,7 +2518,7 @@ private:
 
 auto CollectOoSyntaxMigrationResult(const Program& program, const Unit& unit) -> OoSyntaxMigrationResult
 {
-    if (!unit.m_Source || unit.m_Module.m_Inactive || unit.m_Module.m_LanguageMode == LanguageMode::Beta2026)
+    if (!unit.m_Source || unit.m_Module.m_LanguageMode == LanguageMode::Beta2026)
     {
         return {};
     }
@@ -2097,8 +2530,14 @@ auto CollectOoSyntaxMigrationResult(const Program& program, const Unit& unit) ->
         failed.m_Error = "failed to lex source for oo-syntax migration: " + unit.m_Source->m_Path;
         return failed;
     }
+    Source rawSrc{unit.m_Source->m_Path, unit.m_Source->m_Text, {}};
+    Module rawMod;
+    const bool k_HasRaw = TryParse(rawSrc, tokens, rawMod,
+                                   ParseOptions{.m_Layout = nullptr,
+                                                .m_ScanReport = nullptr,
+                                                .m_LanguageMode = LanguageMode::Legacy});
     std::string sha = Sha256Hex(unit.m_Source->m_Text);
-    OoSyntaxMigrator migrator(program, unit, std::move(tokens), std::move(sha));
+    OoSyntaxMigrator migrator(program, unit, k_HasRaw ? &rawMod : nullptr, std::move(tokens), std::move(sha));
     return migrator.Run();
 }
 

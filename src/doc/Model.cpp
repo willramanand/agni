@@ -15,6 +15,7 @@
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"
 #include "model/Function.hpp"
+#include "model/LanguageMode.hpp"
 #include "model/Module.hpp"
 #include "model/Program.hpp"
 #include "model/QualifiedMember.hpp"
@@ -67,7 +68,8 @@ auto HasItem(const Module& module, std::string_view name) -> bool
                            });
     };
     return k_Named(module.m_Functions) || k_Named(module.m_Structures) || k_Named(module.m_Enumerations) ||
-           k_Named(module.m_Constants) || k_Named(module.m_Aliases) || k_Named(module.m_Globals);
+           k_Named(module.m_Constants) || k_Named(module.m_Aliases) || k_Named(module.m_Globals) ||
+           (module.m_LanguageMode == LanguageMode::Beta2026 && k_Named(module.m_Interfaces));
 }
 
 auto HasDataMember(const Module& module, const std::string& owner, std::string_view member) -> bool
@@ -97,23 +99,27 @@ auto HasDataMember(const Module& module, const std::string& owner, std::string_v
     return false;
 }
 
-auto MemberName(const Module& module, const std::string& owner, std::string_view member) -> std::optional<std::string>
+// Returns {anchor/display member name, true when Beta2026 `::` associated function}.
+auto ResolveMember(const Module& module, const std::string& owner, std::string_view member, bool colonSyntax)
+    -> std::optional<std::pair<std::string, bool>>
 {
+    const bool k_Beta2026 = module.m_LanguageMode == LanguageMode::Beta2026;
     const bool k_Call = member.ends_with("()");
     if (k_Call)
     {
         member.remove_suffix(2);
     }
     const auto k_Dot = member.rfind('.');
-    const std::string k_Method =
-        owner + "." + std::string(member.substr(k_Dot == std::string_view::npos ? 0 : k_Dot + 1));
+    const std::string_view k_Short = member.substr(k_Dot == std::string_view::npos ? 0 : k_Dot + 1);
+    const std::string k_Method = owner + "." + std::string(k_Short);
     const bool k_Qualified = k_Dot != std::string_view::npos;
-    const bool k_Data = HasDataMember(module, owner, k_Method.substr(owner.size() + 1));
+    const bool k_Data = !colonSyntax && HasDataMember(module, owner, k_Short);
     if (k_Data && !k_Call && !k_Qualified)
     {
-        return std::string(member);
+        return std::pair<std::string, bool>{std::string(member), false};
     }
     const Function* selected = nullptr;
+    const Function* onlyMatch = nullptr;
     size_t matches = 0;
     for (const auto& f : module.m_Functions)
     {
@@ -121,7 +127,12 @@ auto MemberName(const Module& module, const std::string& owner, std::string_view
         {
             continue;
         }
+        if (colonSyntax && !f.m_AssociatedSyntax)
+        {
+            continue;
+        }
         ++matches;
+        onlyMatch = &f;
         if (k_Qualified)
         {
             if (f.m_ConformanceQualifier && QualifiedMemberName(f) == owner + "." + std::string(member))
@@ -131,18 +142,40 @@ auto MemberName(const Module& module, const std::string& owner, std::string_view
         }
         else if (!f.m_ConformanceQualifier)
         {
-            return k_Method.substr(owner.size() + 1) + (k_Data ? "()" : "");
+            const bool k_Assoc = k_Beta2026 && f.m_AssociatedSyntax;
+            return std::pair<std::string, bool>{
+                std::string(k_Short) + (k_Data && !k_Assoc ? "()" : ""), k_Assoc};
         }
     }
     // An unqualified link to multiple interface implementations is ambiguous.
     // A qualified link to the sole implementation still uses its short anchor.
     if (matches == 1 && (!k_Qualified || selected))
     {
-        return k_Method.substr(owner.size() + 1) + (k_Data ? "()" : "");
+        const Function* target = selected ? selected : onlyMatch;
+        const bool k_Assoc = k_Beta2026 && target && target->m_AssociatedSyntax;
+        return std::pair<std::string, bool>{
+            std::string(k_Short) + (k_Data && !k_Assoc ? "()" : ""), k_Assoc};
     }
     if (selected)
     {
-        return std::string(member);
+        return std::pair<std::string, bool>{std::string(member), false};
+    }
+    if (k_Beta2026 && !k_Qualified)
+    {
+        for (const auto& iface : module.m_Interfaces)
+        {
+            if (iface.m_Name != owner)
+            {
+                continue;
+            }
+            for (const auto& req : iface.m_Requirements)
+            {
+                if (req.m_Name == k_Short && (!colonSyntax || req.m_AssociatedSyntax))
+                {
+                    return std::pair<std::string, bool>{req.m_Name, req.m_AssociatedSyntax};
+                }
+            }
+        }
     }
     return std::nullopt;
 }
@@ -288,6 +321,7 @@ auto ResolveLink(const Program& program, size_t from, std::string_view path) -> 
     };
     std::optional<size_t> found;
     std::string name; // empty = the module itself
+    bool colonSyntax = false;
     if (segments.size() == 1)
     {
         const auto& only = segments[0];
@@ -326,6 +360,39 @@ auto ResolveLink(const Program& program, size_t from, std::string_view path) -> 
             {
                 found = owner, name = full.substr(k_Dot + 1);
             }
+            else if (member.empty() && segments.size() == 2 && unit.m_Module.m_LanguageMode == LanguageMode::Beta2026)
+            {
+                if (HasItem(unit.m_Module, segments[0]))
+                {
+                    found = from, name = segments[0], member = segments[1], colonSyntax = true;
+                }
+                else if (const auto k_Symbol = unit.m_ImportedSymbols.find(segments[0]);
+                         k_Symbol != unit.m_ImportedSymbols.end())
+                {
+                    found = k_Symbol->second.m_Unit, name = k_Symbol->second.m_Name, member = segments[1],
+                    colonSyntax = true;
+                }
+            }
+            else if (member.empty() && segments.size() >= 3)
+            {
+                const auto k_LastDot = full.find_last_of('.');
+                if (k_LastDot != std::string::npos && k_LastDot > 0)
+                {
+                    const auto k_Prefix = std::string_view(full).substr(0, k_LastDot);
+                    const auto k_TypeDot = k_Prefix.find_last_of('.');
+                    if (k_TypeDot != std::string_view::npos)
+                    {
+                        auto ownerMod = k_ModuleUnit(k_Prefix.substr(0, k_TypeDot));
+                        const std::string k_TypeName(k_Prefix.substr(k_TypeDot + 1));
+                        if (ownerMod &&
+                            program.m_Units[*ownerMod]->m_Module.m_LanguageMode == LanguageMode::Beta2026 &&
+                            HasItem(program.m_Units[*ownerMod]->m_Module, k_TypeName))
+                        {
+                            found = ownerMod, name = k_TypeName, member = segments.back(), colonSyntax = true;
+                        }
+                    }
+                }
+            }
         }
     }
     if (!found)
@@ -340,12 +407,13 @@ auto ResolveLink(const Program& program, size_t from, std::string_view path) -> 
     }
     if (!member.empty())
     {
-        auto target = MemberName(module, name, member);
+        auto target = ResolveMember(module, name, member, colonSyntax);
         if (name.empty() || !target)
         {
             return std::nullopt;
         }
-        id += "." + *target;
+        id += target->second ? "::" : ".";
+        id += target->first;
     }
     return id;
 }

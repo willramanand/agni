@@ -5,6 +5,7 @@
 #include <string>
 #include <utility>
 
+#include "model/LanguageMode.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni
@@ -42,6 +43,7 @@ struct FormatOptions
     Wrapping m_Wrapping = Wrapping::Width;
     Commas m_Commas = Commas::Keep;
     Newline m_Newline = Newline::Auto;
+    LanguageMode m_LanguageMode = k_DefaultLanguageMode;
 };
 struct FormatConfiguration
 {

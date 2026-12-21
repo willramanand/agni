@@ -35,7 +35,10 @@
 #include "lsp/Positions.hpp"
 #include "model/Module.hpp"
 #include "model/Type.hpp"
+#include "modules/Discovery.hpp"
 #include "modules/Load.hpp"
+#include "modules/LoadObserver.hpp"
+#include "modules/SnapshotProvider.hpp"
 #include "platform/Environment.hpp"
 #include "sema/CheckProgram.hpp"
 #include "source/PackageSpelling.hpp"
@@ -148,6 +151,10 @@ auto Recheck(Analysis& result, Analysis& base, Module& module, const ProjectCont
         program.m_Build.m_TestBuild != build.m_TestBuild)
     {
         return k_Refuse("target");
+    }
+    if (base.m_LanguageMode != result.m_LanguageMode)
+    {
+        return k_Refuse("language mode");
     }
     // L4: only the loader reads `@build::embed` files (package-root check, input
     // record).
@@ -362,7 +369,8 @@ auto Recheck(Analysis& result, Analysis& base, Module& module, const ProjectCont
 
 auto AnalyzeOnce(const Fs::path& path, const std::string& text, int64_t version, const SourceProvider& overlays,
                  const TargetDescription& target, bool probing, Analysis* base, std::optional<size_t> focus,
-                 bool trustDisk, bool testBuild, std::string& rerun) -> std::shared_ptr<Analysis>
+                 bool trustDisk, bool testBuild, std::optional<LanguageMode> languageModeOverride, std::string& rerun)
+    -> std::shared_ptr<Analysis>
 {
     BuildConfig build{&target};
     build.m_TestBuild = testBuild;
@@ -389,9 +397,22 @@ auto AnalyzeOnce(const Fs::path& path, const std::string& text, int64_t version,
         result->m_Complete = false;
         return result;
     }
+    auto context = ResolveProjectContext(path);
+    const LanguageMode k_LanguageMode = languageModeOverride.value_or(context.m_LanguageMode);
+    result->m_LanguageMode = k_LanguageMode;
+    result->m_ContextNote = std::move(context.m_Note);
+    result->m_OutsideRoots = context.m_OutsideRoots;
+    result->m_Project = ProjectIdentity(context);
+    result->m_Navigation = std::move(context.m_Navigation);
+    if (context.m_Plan)
+    {
+        result->m_Spellings = BuildPackageSpellings(*context.m_Plan);
+    }
+    spelling.emplace(result->m_Spellings);
     std::vector<Token> tokens;
     Module module;
-    if (!TryLex(source, tokens) || !TryParse(source, tokens, module, {.m_Layout = &result->m_Layout}))
+    if (!TryLex(source, tokens) ||
+        !TryParse(source, tokens, module, {.m_Layout = &result->m_Layout, .m_LanguageMode = k_LanguageMode}))
     {
         result->m_Complete = false;
         return result;
@@ -405,16 +426,6 @@ auto AnalyzeOnce(const Fs::path& path, const std::string& text, int64_t version,
     // hover and definition keep working while one function is mid-edit (D227).
     const bool k_SyntaxFailed = !source.m_Diagnostics.empty();
     result->m_SyntaxFailed = k_SyntaxFailed;
-    auto context = ResolveProjectContext(path);
-    result->m_ContextNote = std::move(context.m_Note);
-    result->m_OutsideRoots = context.m_OutsideRoots;
-    result->m_Project = ProjectIdentity(context);
-    result->m_Navigation = std::move(context.m_Navigation);
-    if (context.m_Plan)
-    {
-        result->m_Spellings = BuildPackageSpellings(*context.m_Plan);
-    }
-    spelling.emplace(result->m_Spellings);
     // Selecting here keeps inactive ranges even when loading later stops.
     if (!TrySelectTarget(source, module, build, result->m_Inactive))
     {
@@ -450,8 +461,8 @@ auto AnalyzeOnce(const Fs::path& path, const std::string& text, int64_t version,
     {
         result->m_Index.m_ProbeFocus.reset();
         result->m_Index.m_ProbeBodiesSkipped = 0;
-        result->m_Program.emplace(
-            LoadProgram(source, std::move(module), context.m_Root, context.m_Plan.get(), build, overlays));
+        result->m_Program.emplace(LoadProgramWithMode(source, std::move(module), context.m_Root, context.m_Plan.get(),
+                                                      build, overlays, k_LanguageMode, false));
         if (CurrentThreadBail() == ThreadBailKind::Cancelled)
         {
             return nullptr;
@@ -629,6 +640,7 @@ auto ProjectIdentity(const ProjectContext& context) -> std::string
         out += field;
     };
     k_Add(PathBytes(context.m_Root));
+    k_Add(std::string(LanguageModeName(context.m_LanguageMode)));
     if (const auto* plan = context.m_Plan.get())
     {
         k_Add(plan->m_EntryPackage);
@@ -653,9 +665,115 @@ auto ProjectIdentity(const ProjectContext& context) -> std::string
     return out;
 }
 
+namespace
+{
+struct NoObserver final : LoadObserver
+{
+    void Begin(size_t) override
+    {
+    }
+    void Advance(const std::string&) override
+    {
+    }
+    void End() noexcept override
+    {
+    }
+    [[nodiscard]]
+    auto Timings() const noexcept -> StageMap* override
+    {
+        return nullptr;
+    }
+};
+
+struct NoSnapshots final : SnapshotProvider
+{
+    NoSnapshots() : SnapshotProvider(false, false)
+    {
+    }
+    void Start() override
+    {
+    }
+    [[nodiscard]]
+    auto CanRead(bool, const std::string&) const -> bool override
+    {
+        return false;
+    }
+    [[nodiscard]]
+    auto NamesPackage(const std::string&) const -> bool override
+    {
+        return false;
+    }
+    auto Read(bool, const std::string&, const std::filesystem::path&, SnapshotDestination,
+              std::filesystem::path*) const -> bool override
+    {
+        return false;
+    }
+    void EnqueueDependencies(const std::filesystem::path&, const std::string&, bool,
+                             std::set<std::filesystem::path>&, std::vector<ModuleCandidate>&) const override
+    {
+    }
+    [[nodiscard]]
+    auto FindRoute(std::string_view, std::string_view) const -> const ModuleExportRoute* override
+    {
+        return nullptr;
+    }
+    [[nodiscard]]
+    auto NowNs() const -> int64_t override
+    {
+        return 0;
+    }
+    [[nodiscard]]
+    auto HopFresh(const ModuleExportHop&, const std::filesystem::path&, int64_t) const -> bool override
+    {
+        return false;
+    }
+    void MarkStale() override
+    {
+    }
+    void Attach(size_t, ModuleLinks) override
+    {
+    }
+    void Trim(size_t) override
+    {
+    }
+    void Finish(Program&, DiscoveredRoutes&) override
+    {
+    }
+};
+
+auto NoLookup(const std::filesystem::path&, size_t, ModuleAstLookup&) -> bool
+{
+    return false;
+}
+auto NoDecode(const BodySkips*, const std::filesystem::path&, const ModuleAstLookup&, const Source&, Module&) -> bool
+{
+    return false;
+}
+void NoStore(const std::filesystem::path&, const FileStatMeta&, const Source&, const std::vector<Span>&, const Module&)
+{
+}
+constexpr ModuleReuse k_NoReuse{NoLookup, NoDecode, NoStore};
+} // namespace
+
+auto LoadProgramWithMode(Source& entry, Module module, const std::filesystem::path& root,
+                         const SourcePlan* sourcePlan, const BuildConfig& build, const SourceProvider& sources,
+                         LanguageMode languageMode, bool keepPartial) -> Program
+{
+    if (languageMode == LanguageMode::Legacy)
+    {
+        return keepPartial ? LoadProgramPartial(entry, std::move(module), root, sourcePlan, build, sources)
+                           : LoadProgram(entry, std::move(module), root, sourcePlan, build, sources);
+    }
+    NoObserver observer;
+    NoSnapshots snapshots;
+    return DiscoverModules(entry, std::move(module), root, sourcePlan, build, k_NoReuse, observer, snapshots,
+                           {.m_Sources = &sources, .m_KeepPartial = keepPartial, .m_LanguageMode = languageMode});
+}
+
 auto Analyze(const Fs::path& path, const std::string& text, int64_t version, const SourceProvider& overlays,
              const TargetDescription& target, bool probing, const std::shared_ptr<Analysis>& base,
-             std::optional<size_t> focus, bool trustDisk, bool testBuild) -> std::shared_ptr<Analysis>
+             std::optional<size_t> focus, bool trustDisk, bool testBuild,
+             std::optional<LanguageMode> languageModeOverride) -> std::shared_ptr<Analysis>
 {
     ClearThreadBail();
     if (PollCancellationNonThrowing())
@@ -669,15 +787,16 @@ auto Analyze(const Fs::path& path, const std::string& text, int64_t version, con
         return nullptr;
     }
     std::string rerun;
-    auto result =
-        AnalyzeOnce(path, text, version, overlays, target, probing, base.get(), focus, trustDisk, testBuild, rerun);
+    auto result = AnalyzeOnce(path, text, version, overlays, target, probing, base.get(), focus, trustDisk, testBuild,
+                              languageModeOverride, rerun);
     if (CurrentThreadBail() == ThreadBailKind::Cancelled)
     {
         return nullptr;
     }
     if (!result)
     {
-        result = AnalyzeOnce(path, text, version, overlays, target, probing, nullptr, focus, false, testBuild, rerun);
+        result = AnalyzeOnce(path, text, version, overlays, target, probing, nullptr, focus, false, testBuild,
+                             languageModeOverride, rerun);
         if (CurrentThreadBail() == ThreadBailKind::Cancelled)
         {
             return nullptr;

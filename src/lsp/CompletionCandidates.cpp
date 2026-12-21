@@ -4,6 +4,7 @@
 #include "analysis/ResolutionIndex.hpp"
 #include "language/LangItems.hpp"
 #include "lsp/Docs.hpp"
+#include "lsp/NavigationConformance.hpp"
 #include "MemoryOps.hpp"
 #include "model/Declarations.hpp"
 #include "model/Display.hpp"
@@ -55,13 +56,51 @@ auto GlobalDetail(const GlobalDeclaration& item) -> std::string
 auto CallSnippet(const Function& function, const std::string& label, bool receiver) -> std::string
 {
     std::string snippet = label + "(";
+    const size_t k_Start = receiver || HasSynthesizedSelfParam(function) ? 1 : 0;
+    const size_t k_End =
+        HasParameterDefaults(function) ? RequiredParameterCount(function) : function.m_Parameters.size();
     size_t number = 0;
-    for (size_t i = receiver ? 1 : 0; i < function.m_Parameters.size(); ++i)
+    for (size_t i = k_Start; i < k_End; ++i)
     {
         snippet += number ? ", " : "";
         snippet += "${" + std::to_string(++number) + ":" + function.m_Parameters[i].m_Name + "}";
     }
     return snippet + ")$0";
+}
+
+auto UnwrapFactoryType(const Type* type) -> const Type*
+{
+    for (int depth = 0; depth < 8 && type; ++depth)
+    {
+        if ((type->m_Form == Type::Form::Result || type->m_Form == Type::Form::Optional) && type->m_Element)
+        {
+            type = type->m_Element.get();
+            continue;
+        }
+        if (type->m_Element && (type->m_Name.Str() == "Future" || type->m_Name.Str().ends_with(".Future")))
+        {
+            type = type->m_Element.get();
+            continue;
+        }
+        break;
+    }
+    return type;
+}
+
+auto ReturnsExpectedType(const Function& fn, const std::string& key, const std::string& shortName,
+                         const Type& expected) -> bool
+{
+    const Type* unwrapped = UnwrapFactoryType(&fn.m_Result);
+    if (!unwrapped || unwrapped->m_Name == "void")
+    {
+        return false;
+    }
+    if (unwrapped->m_Name == key || unwrapped->m_Name == shortName || unwrapped->m_Name == "Self")
+    {
+        return true;
+    }
+    const Type* expectedUnwrapped = UnwrapFactoryType(&expected);
+    return expectedUnwrapped && DisplayType(*unwrapped) == DisplayType(*expectedUnwrapped);
 }
 
 class Collector
@@ -192,10 +231,88 @@ public:
     void AddFunction(const Unit& owner, const Function& function, const std::string& label, bool receiver)
     {
         const bool k_Method = function.m_Name.find('.') != std::string::npos;
-        AddDescribed(label,
-                     k_Method ? static_cast<int>(ItemKind::MethodItem) : static_cast<int>(ItemKind::FunctionItem),
-                     Group::Items, owner, Describe(owner, function),
-                     m_Snippets && m_CallSnippets ? CallSnippet(function, label, receiver) : std::string{});
+        auto described = Describe(owner, function);
+        if (owner.m_Module.m_LanguageMode == LanguageMode::Beta2026 ||
+            function.m_WrittenReceiverMode != Function::WrittenReceiverMode::None || function.m_AssociatedSyntax ||
+            HasParameterDefaults(function))
+        {
+            const std::string_view k_OwnerText =
+                owner.m_Source ? std::string_view(owner.m_Source->m_Text) : std::string_view{};
+            described.m_Detail = DisplayFunction(function, k_OwnerText);
+        }
+        Add({label,
+             k_Method ? static_cast<int>(ItemKind::MethodItem) : static_cast<int>(ItemKind::FunctionItem),
+             Group::Items,
+             ShortDetail(std::move(described.m_Detail)),
+             {},
+             m_Snippets && m_CallSnippets ? CallSnippet(function, label, receiver) : std::string{},
+             {},
+             0,
+             {}},
+            &owner, described.m_Declaration);
+    }
+    void AddDelegatedMembers(const Unit& owner, const std::string& ownerName)
+    {
+        for (const auto& df : owner.m_Module.m_DelegatedForwarders)
+        {
+            if (!df.m_Method || df.m_OwnerType != ownerName || !df.m_Method->m_Receiver ||
+                !Visible(owner, df.m_Method->m_PublicSymbol))
+            {
+                continue;
+            }
+            const auto k_Dot = df.m_Method->m_Name.rfind('.');
+            const std::string k_Label =
+                k_Dot == std::string::npos ? df.m_Method->m_Name : df.m_Method->m_Name.substr(k_Dot + 1);
+            std::string doc = "delegated via field '" + df.m_FieldName + "'";
+            if (df.m_Interface)
+            {
+                doc += " (" + df.m_Interface->m_Name + ")";
+            }
+            Add({k_Label,
+                 static_cast<int>(ItemKind::MethodItem),
+                 Group::Items,
+                 ShortDetail(DisplayFunction(
+                     *df.m_Method, owner.m_Source ? std::string_view(owner.m_Source->m_Text) : std::string_view{})),
+                 std::move(doc),
+                 m_Snippets && m_CallSnippets ? CallSnippet(*df.m_Method, k_Label, df.m_Method->m_Receiver)
+                                              : std::string{},
+                 {},
+                 0,
+                 {}});
+        }
+    }
+    void AddSynthesizedMembers(const Unit& owner, const std::string& prefix, bool staticOnly)
+    {
+        for (const auto& item : owner.m_Module.m_SynthesizedMethods)
+        {
+            if (item && item->m_Name.starts_with(prefix) &&
+                (staticOnly ? (!item->m_Receiver || item->m_AssociatedSyntax) : item->m_Receiver) &&
+                Visible(owner, item->m_PublicSymbol))
+            {
+                AddFunction(owner, *item, item->m_Name.substr(prefix.size()), item->m_Receiver);
+            }
+        }
+    }
+    void AddTypeAssociatedItems(const Unit& owner, const std::string& ownerName, const std::string& prefix)
+    {
+        for (const auto& def : owner.m_Module.m_AssociatedDefinitions)
+        {
+            const auto& defOwner = def.m_Owner.m_Name.Str();
+            if (defOwner == ownerName || defOwner.ends_with("." + ownerName))
+            {
+                const auto k_Resolved = def.m_Resolved ? def.m_Resolved : def.m_Type;
+                Add(Entry(def.m_Name, static_cast<int>(ItemKind::TypeItem), Group::Items,
+                          "type " + ownerName + "::" + def.m_Name + " = " + DisplayType(*k_Resolved)));
+            }
+        }
+        for (const auto& c : owner.m_Module.m_Constants)
+        {
+            if (c.m_Name.starts_with(prefix) && Visible(owner, c.m_PublicSymbol))
+            {
+                AddDescribed(c.m_Name.substr(prefix.size()), static_cast<int>(ItemKind::ConstantItem), Group::Items,
+                             owner, Describe(owner, c));
+            }
+        }
     }
     // Group::Items of a module: everything when it is the root's own, else pub ones.
     void ModuleItems(const Unit& owner, bool values, bool types)
@@ -451,14 +568,28 @@ public:
                                  {}});
                         }
                     }
+                    if (staticOnly && m_Root.m_Module.m_LanguageMode == LanguageMode::Beta2026)
+                    {
+                        Variants(key);
+                    }
                     const auto k_Prefix = enumeration.m_Name + '.';
                     for (const auto& item : owner->m_Module.m_Functions)
                     {
-                        if (item.m_Name.starts_with(k_Prefix) && item.m_Receiver != staticOnly &&
+                        if (item.m_Name.starts_with(k_Prefix) &&
+                            (staticOnly ? (!item.m_Receiver || item.m_AssociatedSyntax) : item.m_Receiver) &&
                             Visible(*owner, item.m_PublicSymbol))
                         {
                             AddFunction(*owner, item, item.m_Name.substr(k_Prefix.size()), item.m_Receiver);
                         }
+                    }
+                    if (!staticOnly)
+                    {
+                        AddDelegatedMembers(*owner, enumeration.m_Name);
+                    }
+                    AddSynthesizedMembers(*owner, k_Prefix, staticOnly);
+                    if (staticOnly && m_Root.m_Module.m_LanguageMode == LanguageMode::Beta2026)
+                    {
+                        AddTypeAssociatedItems(*owner, enumeration.m_Name, k_Prefix);
                     }
                 }
             }
@@ -509,11 +640,21 @@ public:
         const auto k_Prefix = structure.m_Name + '.';
         for (const auto& item : owner->m_Module.m_Functions)
         {
-            if (item.m_Name.starts_with(k_Prefix) && item.m_Receiver != staticOnly &&
+            if (item.m_Name.starts_with(k_Prefix) &&
+                (staticOnly ? (!item.m_Receiver || item.m_AssociatedSyntax) : item.m_Receiver) &&
                 Visible(*owner, item.m_PublicSymbol))
             {
                 AddFunction(*owner, item, item.m_Name.substr(k_Prefix.size()), item.m_Receiver);
             }
+        }
+        if (!staticOnly)
+        {
+            AddDelegatedMembers(*owner, structure.m_Name);
+        }
+        AddSynthesizedMembers(*owner, k_Prefix, staticOnly);
+        if (staticOnly && m_Root.m_Module.m_LanguageMode == LanguageMode::Beta2026)
+        {
+            AddTypeAssociatedItems(*owner, structure.m_Name, k_Prefix);
         }
         if (!staticOnly && m_Program.IsLangItem(Agni::LangItem::Atomic, &structure))
         {
@@ -618,21 +759,73 @@ public:
     }
     void Variants(const std::string& key)
     {
-        const auto k_Found = m_Program.m_Enumerations->find(key);
-        if (k_Found == m_Program.m_Enumerations->end())
+        if (m_Program.m_Enumerations)
         {
-            return;
+            if (const auto k_Found = m_Program.m_Enumerations->find(key); k_Found != m_Program.m_Enumerations->end())
+            {
+                const auto& enumeration = *k_Found->second;
+                const auto* owner = UnitOf(enumeration.m_ModuleName);
+                if (!owner)
+                {
+                    return;
+                }
+                for (size_t i = 0; i < enumeration.m_Variants.size(); ++i)
+                {
+                    AddDescribed(enumeration.m_Variants[i].m_Name, static_cast<int>(ItemKind::EnumMemberItem),
+                                 Group::Items, *owner, Describe(*owner, enumeration, i));
+                }
+                if (m_Root.m_Module.m_LanguageMode == LanguageMode::Beta2026)
+                {
+                    const auto k_Prefix = enumeration.m_Name + '.';
+                    if (enumeration.HasBackingInt())
+                    {
+                        const auto k_Repr = DisplayType(*enumeration.m_ReprType);
+                        const auto k_Ename = DisplayType(enumeration.m_Type);
+                        Add({"from_raw",
+                             static_cast<int>(ItemKind::MethodItem),
+                             Group::Items,
+                             "fn from_raw(raw: " + k_Repr + "): " + k_Ename + '?',
+                             {},
+                             m_Snippets && m_CallSnippets ? "from_raw($1)$0" : "",
+                             {},
+                             0,
+                             {}});
+                    }
+                    for (const auto& item : owner->m_Module.m_Functions)
+                    {
+                        if (item.m_Name.starts_with(k_Prefix) && (!item.m_Receiver || item.m_AssociatedSyntax) &&
+                            Visible(*owner, item.m_PublicSymbol))
+                        {
+                            AddFunction(*owner, item, item.m_Name.substr(k_Prefix.size()), false);
+                        }
+                    }
+                    AddSynthesizedMembers(*owner, k_Prefix, true);
+                    AddTypeAssociatedItems(*owner, enumeration.m_Name, k_Prefix);
+                }
+                return;
+            }
         }
-        const auto& enumeration = *k_Found->second;
-        const auto* owner = UnitOf(enumeration.m_ModuleName);
-        if (!owner)
+        if (m_Root.m_Module.m_LanguageMode == LanguageMode::Beta2026 && m_Program.m_Structures)
         {
-            return;
-        }
-        for (size_t i = 0; i < enumeration.m_Variants.size(); ++i)
-        {
-            AddDescribed(enumeration.m_Variants[i].m_Name, static_cast<int>(ItemKind::EnumMemberItem), Group::Items,
-                         *owner, Describe(*owner, enumeration, i));
+            if (const auto k_Found = m_Program.m_Structures->find(key); k_Found != m_Program.m_Structures->end())
+            {
+                const auto& structure = *k_Found->second;
+                const auto* owner = UnitOf(structure.m_ModuleName);
+                if (!owner || !Visible(*owner, structure.m_PublicSymbol))
+                {
+                    return;
+                }
+                const auto k_Prefix = structure.m_Name + '.';
+                for (const auto& item : owner->m_Module.m_Functions)
+                {
+                    if (item.m_Name.starts_with(k_Prefix) && (!item.m_Receiver || item.m_AssociatedSyntax) &&
+                        Visible(*owner, item.m_PublicSymbol) &&
+                        ReturnsExpectedType(item, key, structure.m_Name, structure.m_Type))
+                    {
+                        AddFunction(*owner, item, item.m_Name.substr(k_Prefix.size()), false);
+                    }
+                }
+            }
         }
     }
     void InitializerFields(const std::string& key, const std::vector<std::string>& given)

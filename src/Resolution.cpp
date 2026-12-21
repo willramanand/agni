@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -78,20 +79,481 @@ auto ModuleLine(const Module& module) -> std::string
 {
     return "module " + DisplayName(module.m_Name) + '\n';
 }
-} // namespace
-auto DisplayFunction(const Function& function) -> std::string
+auto EscapeDisplayText(std::string_view text) -> std::string
 {
+    std::string out;
+    out.reserve(text.size());
+    for (const char k_Ch : text)
+    {
+        switch (k_Ch)
+        {
+        case '\\':
+            out += "\\\\";
+            break;
+        case '"':
+            out += "\\\"";
+            break;
+        case '\n':
+            out += "\\n";
+            break;
+        case '\r':
+            out += "\\r";
+            break;
+        case '\t':
+            out += "\\t";
+            break;
+        case '\0':
+            out += "\\0";
+            break;
+        default:
+            out += k_Ch;
+            break;
+        }
+    }
+    return out;
+}
+auto FormatDisplayChar(std::string_view scalarDecimal, bool byteLiteral) -> std::string
+{
+    unsigned long code = 0;
+    bool valid = !scalarDecimal.empty();
+    for (const char k_Ch : scalarDecimal)
+    {
+        if (k_Ch < '0' || k_Ch > '9' || code > 0x10fffful)
+        {
+            valid = false;
+            break;
+        }
+        code = code * 10ul + static_cast<unsigned long>(k_Ch - '0');
+    }
+    std::string out = byteLiteral ? "b'" : "'";
+    if (valid && code == '\'')
+    {
+        out += "\\'";
+    }
+    else if (valid && code == '\\')
+    {
+        out += "\\\\";
+    }
+    else if (valid && code == '\n')
+    {
+        out += "\\n";
+    }
+    else if (valid && code == '\r')
+    {
+        out += "\\r";
+    }
+    else if (valid && code == '\t')
+    {
+        out += "\\t";
+    }
+    else if (valid && code == 0)
+    {
+        out += "\\0";
+    }
+    else if (valid && code >= 0x20ul && code <= 0x7eul)
+    {
+        out += static_cast<char>(code);
+    }
+    else
+    {
+        return std::string(scalarDecimal);
+    }
+    out += '\'';
+    return out;
+}
+auto ReplaceDotsWithColons(const std::string& text) -> std::string
+{
+    std::string out;
+    out.reserve(text.size() + 2);
+    for (const char k_Ch : text)
+    {
+        if (k_Ch == '.')
+        {
+            out += "::";
+        }
+        else
+        {
+            out += k_Ch;
+        }
+    }
+    return out;
+}
+auto RenderDefaultExpr(const Expr& expr) -> std::string
+{
+    std::string body;
+    switch (expr.m_Kind)
+    {
+    case Expr::Kind::Integer:
+        switch (expr.m_Literal)
+        {
+        case Expr::Literal::Number:
+            body = !expr.m_Text.empty() ? expr.m_Text : (expr.m_Constant ? FormatWide(*expr.m_Constant) : std::string{});
+            break;
+        case Expr::Literal::Char:
+            body = FormatDisplayChar(expr.m_Text, false);
+            break;
+        case Expr::Literal::Byte:
+            body = FormatDisplayChar(expr.m_Text, true);
+            break;
+        case Expr::Literal::Text:
+            body = '"' + EscapeDisplayText(expr.m_Text) + '"';
+            break;
+        case Expr::Literal::CText:
+            body = "c\"" + EscapeDisplayText(expr.m_Text) + '"';
+            break;
+        case Expr::Literal::WText:
+            body = "w\"" + EscapeDisplayText(expr.m_Text) + '"';
+            break;
+        case Expr::Literal::Bytes:
+        case Expr::Literal::DirEntries:
+            body = expr.m_Text;
+            break;
+        }
+        break;
+    case Expr::Kind::Float:
+    case Expr::Kind::Boolean:
+        body = expr.m_Text;
+        break;
+    case Expr::Kind::Null:
+        body = "null";
+        break;
+    case Expr::Kind::Name:
+        body = expr.m_TypeLevelPath ? ReplaceDotsWithColons(expr.m_Text) : expr.m_Text;
+        break;
+    case Expr::Kind::Variant:
+        body = '.' + expr.m_Text;
+        if (!expr.m_Args.empty())
+        {
+            body += '(';
+            for (size_t i = 0; i < expr.m_Args.size(); ++i)
+            {
+                if (i > 0)
+                {
+                    body += ", ";
+                }
+                if (expr.m_Args[i])
+                {
+                    body += RenderDefaultExpr(*expr.m_Args[i]);
+                }
+            }
+            body += ')';
+        }
+        break;
+    case Expr::Kind::Unary:
+        body = expr.m_Text + (expr.m_Args.empty() || !expr.m_Args[0] ? std::string{} : RenderDefaultExpr(*expr.m_Args[0]));
+        break;
+    case Expr::Kind::Binary:
+        if (expr.m_Args.size() >= 2 && expr.m_Args[0] && expr.m_Args[1])
+        {
+            body = RenderDefaultExpr(*expr.m_Args[0]) + ' ' + expr.m_Text + ' ' + RenderDefaultExpr(*expr.m_Args[1]);
+        }
+        else
+        {
+            body = expr.m_Text;
+        }
+        break;
+    case Expr::Kind::Cast:
+        if (!expr.m_Args.empty() && expr.m_Args[0])
+        {
+            body = RenderDefaultExpr(*expr.m_Args[0]) + " as " + DisplayType(expr.m_CastType.Get());
+        }
+        break;
+    case Expr::Kind::Initializer:
+        if (!expr.m_Text.empty())
+        {
+            body = expr.m_Text + " { ";
+            for (size_t i = 0; i < expr.m_Args.size(); ++i)
+            {
+                if (i > 0)
+                {
+                    body += ", ";
+                }
+                if (i < expr.m_FieldNames.size() && !expr.m_FieldNames[i].empty())
+                {
+                    body += expr.m_FieldNames[i] + ": ";
+                }
+                if (expr.m_Args[i])
+                {
+                    body += RenderDefaultExpr(*expr.m_Args[i]);
+                }
+            }
+            body += expr.m_Args.empty() ? "}" : " }";
+        }
+        else if (!expr.m_FieldNames.empty() && expr.m_FieldNames[0] == "0")
+        {
+            body = '(';
+            for (size_t i = 0; i < expr.m_Args.size(); ++i)
+            {
+                if (i > 0)
+                {
+                    body += ", ";
+                }
+                if (expr.m_Args[i])
+                {
+                    body += RenderDefaultExpr(*expr.m_Args[i]);
+                }
+            }
+            body += ')';
+        }
+        else
+        {
+            body = expr.m_Args.empty() ? "{}" : "{ ";
+            for (size_t i = 0; i < expr.m_Args.size(); ++i)
+            {
+                if (i > 0)
+                {
+                    body += ", ";
+                }
+                if (i < expr.m_FieldNames.size() && !expr.m_FieldNames[i].empty())
+                {
+                    body += expr.m_FieldNames[i] + ": ";
+                }
+                if (expr.m_Args[i])
+                {
+                    body += RenderDefaultExpr(*expr.m_Args[i]);
+                }
+            }
+            if (!expr.m_Args.empty())
+            {
+                body += " }";
+            }
+        }
+        break;
+    case Expr::Kind::Member:
+        if (!expr.m_Args.empty() && expr.m_Args[0])
+        {
+            body = RenderDefaultExpr(*expr.m_Args[0]) + '.' + expr.m_Text;
+        }
+        break;
+    case Expr::Kind::ArrayLiteral:
+        body = '[';
+        for (size_t i = 0; i < expr.m_Args.size(); ++i)
+        {
+            if (i > 0)
+            {
+                body += ", ";
+            }
+            if (expr.m_Args[i])
+            {
+                body += RenderDefaultExpr(*expr.m_Args[i]);
+            }
+        }
+        body += ']';
+        break;
+    case Expr::Kind::ArrayRepeat:
+        body = '[';
+        if (!expr.m_Args.empty() && expr.m_Args[0])
+        {
+            body += RenderDefaultExpr(*expr.m_Args[0]);
+        }
+        body += "; ";
+        if (expr.m_Count)
+        {
+            body += RenderDefaultExpr(*expr.m_Count);
+        }
+        body += ']';
+        break;
+    case Expr::Kind::Call:
+        if (!expr.m_Args.empty() && expr.m_Args[0])
+        {
+            body = RenderDefaultExpr(*expr.m_Args[0]) + '(';
+            for (size_t i = 1; i < expr.m_Args.size(); ++i)
+            {
+                if (i > 1)
+                {
+                    body += ", ";
+                }
+                if (expr.m_Args[i])
+                {
+                    body += RenderDefaultExpr(*expr.m_Args[i]);
+                }
+            }
+            body += ')';
+        }
+        break;
+    case Expr::Kind::Present:
+        if (!expr.m_Args.empty() && expr.m_Args[0])
+        {
+            body = RenderDefaultExpr(*expr.m_Args[0]);
+        }
+        break;
+    case Expr::Kind::OptionalTest:
+    case Expr::Kind::Borrow:
+    case Expr::Kind::Dereference:
+    case Expr::Kind::Move:
+    case Expr::Kind::MethodCall:
+    case Expr::Kind::Temporary:
+    case Expr::Kind::PlaceValue:
+    case Expr::Kind::New:
+    case Expr::Kind::Match:
+    case Expr::Kind::Try:
+    case Expr::Kind::Await:
+    case Expr::Kind::Index:
+    case Expr::Kind::Length:
+    case Expr::Kind::Subslice:
+    case Expr::Kind::RawAddress:
+    case Expr::Kind::PointerMethod:
+        body = expr.m_Text;
+        break;
+    }
+    return expr.m_Parenthesized ? '(' + body + ')' : body;
+}
+} // namespace
+auto DisplayFunction(const Function& function, std::string_view sourceText) -> std::string
+{
+    const bool k_Beta2026 = function.m_WrittenReceiverMode != Function::WrittenReceiverMode::None ||
+                            function.m_AssociatedSyntax || HasParameterDefaults(function);
     std::string result = function.m_PublicSymbol ? "pub " : "";
-    result += function.m_UnsafeFunction ? "unsafe fn " : "fn ";
-    result += function.m_DestructorTarget.empty() ? function.m_Name : "drop " + function.m_DestructorTarget;
+    if (function.m_UnsafeFunction)
+    {
+        result += "unsafe ";
+    }
+    if (k_Beta2026)
+    {
+        switch (function.m_WrittenReceiverMode)
+        {
+        case Function::WrittenReceiverMode::Mutable:
+            result += "mut fn ";
+            break;
+        case Function::WrittenReceiverMode::ByValue:
+            result += "move fn ";
+            break;
+        case Function::WrittenReceiverMode::None:
+        case Function::WrittenReceiverMode::Shared:
+        case Function::WrittenReceiverMode::FieldView:
+            result += "fn ";
+            break;
+        }
+    }
+    else
+    {
+        result += "fn ";
+    }
+    if (!function.m_DestructorTarget.empty())
+    {
+        result += "drop " + function.m_DestructorTarget;
+    }
+    else if (function.m_AssociatedSyntax)
+    {
+        result += ReplaceDotsWithColons(function.m_Name);
+    }
+    else
+    {
+        result += function.m_Name;
+    }
     result += '(';
+    const bool k_OmitImplicitSelf = function.m_WrittenReceiverMode == Function::WrittenReceiverMode::Shared ||
+                                    function.m_WrittenReceiverMode == Function::WrittenReceiverMode::Mutable ||
+                                    function.m_WrittenReceiverMode == Function::WrittenReceiverMode::ByValue;
+    bool firstParam = true;
     for (size_t i = 0; i < function.m_Parameters.size(); ++i)
     {
         const auto& parameter = function.m_Parameters[i];
-        result += (i ? ", " : "") + std::string(parameter.m_Params ? "params " : "") +
+        if (k_OmitImplicitSelf && i == 0 && parameter.m_Name == "self")
+        {
+            continue;
+        }
+        result += (firstParam ? "" : ", ") + std::string(parameter.m_Params ? "params " : "") +
                   std::string(parameter.m_Pinning ? "pin " : "") +
                   std::string(parameter.m_MutableBinding ? "var " : "") + parameter.m_Name + ": " +
                   DisplayType(parameter.m_Type);
+        firstParam = false;
+        if (k_Beta2026 && function.m_WrittenReceiverMode == Function::WrittenReceiverMode::FieldView && i == 0 &&
+            parameter.m_Name == "self" && !function.m_ReceiverViewEntries.empty())
+        {
+            result += ".{";
+            for (size_t e = 0; e < function.m_ReceiverViewEntries.size(); ++e)
+            {
+                const auto& entry = function.m_ReceiverViewEntries[e];
+                if (e > 0)
+                {
+                    result += ", ";
+                }
+                if (entry.starts_with("mut:"))
+                {
+                    result += entry.substr(4);
+                }
+                else if (entry.starts_with("&:"))
+                {
+                    result += '&' + entry.substr(2);
+                }
+                else
+                {
+                    result += entry;
+                }
+            }
+            result += '}';
+        }
+        if (parameter.m_HasDefault)
+        {
+            std::string written;
+            if (!sourceText.empty() && parameter.m_DefaultSpan.m_Start < parameter.m_DefaultSpan.m_End &&
+                parameter.m_DefaultSpan.m_End <= sourceText.size())
+            {
+                auto isWs = [](char c) -> bool { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+                size_t at = parameter.m_DefaultSpan.m_Start;
+                while (at < parameter.m_DefaultSpan.m_End && isWs(sourceText[at]))
+                {
+                    ++at;
+                }
+                if (at < parameter.m_DefaultSpan.m_End && sourceText[at] == '=')
+                {
+                    ++at;
+                    while (at < parameter.m_DefaultSpan.m_End && isWs(sourceText[at]))
+                    {
+                        ++at;
+                    }
+                }
+                bool space = false;
+                char quote = '\0';
+                bool escaped = false;
+                for (; at < parameter.m_DefaultSpan.m_End; ++at)
+                {
+                    const char k_C = sourceText[at];
+                    if (quote != '\0')
+                    {
+                        written += k_C;
+                        if (escaped)
+                        {
+                            escaped = false;
+                        }
+                        else if (k_C == '\\')
+                        {
+                            escaped = true;
+                        }
+                        else if (k_C == quote)
+                        {
+                            quote = '\0';
+                        }
+                        continue;
+                    }
+                    if (isWs(k_C))
+                    {
+                        space = !written.empty();
+                        continue;
+                    }
+                    if (space)
+                    {
+                        written += ' ';
+                        space = false;
+                    }
+                    written += k_C;
+                    if (k_C == '"' || k_C == '\'')
+                    {
+                        quote = k_C;
+                        escaped = false;
+                    }
+                }
+            }
+            if (!written.empty())
+            {
+                result += " = " + written;
+            }
+            else if (parameter.m_DefaultExpr)
+            {
+                result += " = " + RenderDefaultExpr(*parameter.m_DefaultExpr);
+            }
+        }
     }
     result += ')';
     if (function.m_NeverResult)
@@ -210,7 +672,10 @@ auto Describe(const Unit& owner, const Function& function) -> SymbolReference
     const auto k_Names = KeywordPath(owner.m_Source->m_Text, function.m_Span, "fn");
     const bool k_Method = function.m_Name.find('.') != std::string::npos;
     return Described(owner, k_Method ? SymbolReference::Kind::Method : SymbolReference::Kind::Function,
-                     FirstOr(k_Names, function.m_Span, true), ModuleLine(owner.m_Module) + DisplayFunction(function),
+                     FirstOr(k_Names, function.m_Span, true),
+                     ModuleLine(owner.m_Module) +
+                         DisplayFunction(function, owner.m_Source ? std::string_view(owner.m_Source->m_Text)
+                                                                  : std::string_view{}),
                      function.m_PublicSymbol);
 }
 auto Describe(const Unit& owner, const Structure& structure) -> SymbolReference

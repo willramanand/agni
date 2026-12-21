@@ -15,13 +15,309 @@
 #include "analysis/ResolutionIndex.hpp"
 #include "lsp/Documents.hpp"
 #include "lsp/Server.hpp"
+#include "model/Ast.hpp"
 #include "model/Declarations.hpp"
 #include "model/Display.hpp"
+#include "model/Function.hpp"
 #include "sema/NameLookup.hpp"
 #include "source/Span.hpp"
 
 namespace Agni::Lsp
 {
+
+namespace
+{
+auto CallExprInBody(const Stmt* stmt) -> const Expr*
+{
+    if (!stmt)
+    {
+        return nullptr;
+    }
+    std::vector<const Stmt*> stmts{stmt};
+    std::vector<const Expr*> exprs;
+    while (!stmts.empty() || !exprs.empty())
+    {
+        if (!stmts.empty())
+        {
+            const auto* s = stmts.back();
+            stmts.pop_back();
+            if (s->m_Expr)
+            {
+                exprs.push_back(s->m_Expr.Get());
+            }
+            for (const auto& child : s->m_Statements)
+            {
+                if (child)
+                {
+                    stmts.push_back(child.Get());
+                }
+            }
+            continue;
+        }
+        const auto* e = exprs.back();
+        exprs.pop_back();
+        if (e->m_Kind == Expr::Kind::Call && (!e->m_LinkName.Empty() || e->m_InstanceCall))
+        {
+            return e;
+        }
+        for (const auto& arg : e->m_Args)
+        {
+            if (arg)
+            {
+                exprs.push_back(arg.Get());
+            }
+        }
+    }
+    return nullptr;
+}
+
+auto UnitOwningFunction(const Program& program, const Function* target) -> const Unit*
+{
+    if (!target)
+    {
+        return nullptr;
+    }
+    for (const auto& unit : program.m_Units)
+    {
+        for (const auto& fn : unit->m_Module.m_Functions)
+        {
+            if (&fn == target)
+            {
+                return unit.get();
+            }
+        }
+        for (const auto& synth : unit->m_Module.m_SynthesizedMethods)
+        {
+            if (synth.get() == target)
+            {
+                return unit.get();
+            }
+        }
+    }
+    return nullptr;
+}
+
+auto FindFunctionByLinkName(const Program& program, const std::string& linkName)
+    -> std::pair<const Unit*, const Function*>
+{
+    if (linkName.empty())
+    {
+        return {nullptr, nullptr};
+    }
+    for (const auto& unit : program.m_Units)
+    {
+        for (const auto& fn : unit->m_Module.m_Functions)
+        {
+            if (fn.m_LinkName == linkName)
+            {
+                return {unit.get(), &fn};
+            }
+        }
+        for (const auto& synth : unit->m_Module.m_SynthesizedMethods)
+        {
+            if (synth && synth->m_LinkName == linkName)
+            {
+                return {unit.get(), synth.get()};
+            }
+        }
+    }
+    return {nullptr, nullptr};
+}
+} // namespace
+
+auto HasSynthesizedSelfParam(const Function& function) -> bool
+{
+    if (function.m_Parameters.empty())
+    {
+        return false;
+    }
+    const auto k_Mode = function.m_WrittenReceiverMode;
+    return (k_Mode == Function::WrittenReceiverMode::Shared || k_Mode == Function::WrittenReceiverMode::Mutable ||
+            k_Mode == Function::WrittenReceiverMode::ByValue) &&
+           function.m_Parameters.front().m_Name == "self";
+}
+
+auto FormatReceiverViewNote(const Function& function) -> std::string
+{
+    if (function.m_WrittenReceiverMode != Function::WrittenReceiverMode::FieldView ||
+        function.m_ReceiverViewEntries.empty())
+    {
+        return {};
+    }
+    std::string out = "Receiver view: `";
+    for (size_t i = 0; i < function.m_ReceiverViewEntries.size(); ++i)
+    {
+        const auto& entry = function.m_ReceiverViewEntries[i];
+        if (i > 0)
+        {
+            out += ", ";
+        }
+        if (entry.starts_with("mut:"))
+        {
+            out += entry.substr(4);
+        }
+        else if (entry.starts_with("&:"))
+        {
+            out += '&' + entry.substr(2);
+        }
+        else
+        {
+            out += entry;
+        }
+    }
+    out += "`.";
+    return out;
+}
+
+auto FormatRequirementSignature(const Function& requirement, std::string_view sourceText) -> std::string
+{
+    auto sig = DisplayFunction(requirement, sourceText);
+    if (requirement.m_AssociatedSyntax && requirement.m_Name.find('.') == std::string::npos)
+    {
+        const std::string k_Needle = "fn " + requirement.m_Name;
+        if (const auto k_Pos = sig.find(k_Needle); k_Pos != std::string::npos)
+        {
+            const auto k_After = k_Pos + k_Needle.size();
+            if (k_After == sig.size() || sig[k_After] == '(' || sig[k_After] == '<')
+            {
+                sig.insert(k_Pos + 3, "Self::");
+            }
+        }
+    }
+    return sig;
+}
+
+auto IsInterfaceRequirement(const Program&, const Unit& unit, const Function& function) -> bool
+{
+    for (const auto& interface : unit.m_Module.m_Interfaces)
+    {
+        for (const auto& req : interface.m_Requirements)
+        {
+            if (&req == &function)
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+auto FindDelegatedForwarder(const Program& program, const SymbolReference& found)
+    -> std::optional<DelegatedForwarderHit>
+{
+    if (found.m_Target.empty() ||
+        (found.m_Kind != SymbolReference::Kind::Method && found.m_Kind != SymbolReference::Kind::Function))
+    {
+        return std::nullopt;
+    }
+    std::string spelled;
+    for (const auto& unit : program.m_Units)
+    {
+        if (unit->m_Source && unit->m_Source->m_Path == found.m_File &&
+            found.m_Span.m_Start < found.m_Span.m_End && found.m_Span.m_End <= unit->m_Source->m_Text.size())
+        {
+            spelled = unit->m_Source->m_Text.substr(found.m_Span.m_Start, found.m_Span.m_End - found.m_Span.m_Start);
+            break;
+        }
+    }
+    for (const auto& unit : program.m_Units)
+    {
+        if (!unit->m_Source || unit->m_Source->m_Path != found.m_Target)
+        {
+            continue;
+        }
+        for (const auto& df : unit->m_Module.m_DelegatedForwarders)
+        {
+            if (!df.m_Method)
+            {
+                continue;
+            }
+            const auto k_Dot = df.m_Method->m_Name.rfind('.');
+            const std::string k_Short =
+                k_Dot == std::string::npos ? df.m_Method->m_Name : df.m_Method->m_Name.substr(k_Dot + 1);
+            if (!spelled.empty() && spelled != k_Short)
+            {
+                continue;
+            }
+            const auto k_Desc = Describe(*unit, *df.m_Method).m_Declaration;
+            const bool k_Match =
+                (k_Desc.m_Start == found.m_Declaration.m_Start && k_Desc.m_End == found.m_Declaration.m_End) ||
+                (df.m_ConformanceSpan.m_End > df.m_ConformanceSpan.m_Start &&
+                 df.m_ConformanceSpan.m_Start <= found.m_Declaration.m_Start &&
+                 found.m_Declaration.m_End <= df.m_ConformanceSpan.m_End);
+            if (!k_Match)
+            {
+                continue;
+            }
+            DelegatedForwarderHit hit;
+            hit.m_Unit = unit.get();
+            hit.m_Method = df.m_Method;
+            hit.m_OwnerType = df.m_OwnerType;
+            hit.m_FieldName = df.m_FieldName;
+            hit.m_InterfaceName = df.m_Interface ? df.m_Interface->m_Name : std::string();
+            hit.m_ConformanceSpan = df.m_ConformanceSpan;
+            if (const auto* call = CallExprInBody(df.m_Method->m_Body.Get()))
+            {
+                const Unit* implUnit = nullptr;
+                const Function* implFn = nullptr;
+                if (call->m_InstanceCall && call->m_InstanceCall->m_Generic)
+                {
+                    implFn = call->m_InstanceCall->m_Generic;
+                    implUnit = UnitOwningFunction(program, implFn);
+                }
+                else
+                {
+                    std::tie(implUnit, implFn) = FindFunctionByLinkName(program, call->m_LinkName.Str());
+                }
+                // Follow chained delegated forwarders to the underlying concrete method.
+                for (int hop = 0; hop < 16 && implUnit && implFn; ++hop)
+                {
+                    const auto* nextCall = [&]() -> const Expr*
+                    {
+                        for (const auto& inner : implUnit->m_Module.m_DelegatedForwarders)
+                        {
+                            if (inner.m_Method == implFn)
+                            {
+                                return CallExprInBody(implFn->m_Body.Get());
+                            }
+                        }
+                        return nullptr;
+                    }();
+                    if (!nextCall)
+                    {
+                        break;
+                    }
+                    const Unit* nextUnit = nullptr;
+                    const Function* nextFn = nullptr;
+                    if (nextCall->m_InstanceCall && nextCall->m_InstanceCall->m_Generic)
+                    {
+                        nextFn = nextCall->m_InstanceCall->m_Generic;
+                        nextUnit = UnitOwningFunction(program, nextFn);
+                    }
+                    else
+                    {
+                        std::tie(nextUnit, nextFn) = FindFunctionByLinkName(program, nextCall->m_LinkName.Str());
+                    }
+                    if (!nextUnit || !nextFn || nextFn == implFn)
+                    {
+                        break;
+                    }
+                    implUnit = nextUnit;
+                    implFn = nextFn;
+                }
+                if (implUnit && implUnit->m_Source && implFn)
+                {
+                    Location loc;
+                    loc.m_File = implUnit->m_Source->m_Path;
+                    loc.m_Bytes = Describe(*implUnit, *implFn).m_Declaration;
+                    hit.m_TargetImpl = std::move(loc);
+                }
+            }
+            return hit;
+        }
+    }
+    return std::nullopt;
+}
 
 // The interface a bound / impl path names from `unit`, as the checker resolves
 // it (shared exact_unit, c-static-assert-ed3: was a copy): the parser stores
@@ -235,14 +531,17 @@ auto SatisfiedRequirements(const Program& program, const Unit& unit, const Funct
         const auto& record = unit.m_Module.m_StatementRecords[*function.m_ConformanceStatement];
         if (const auto* interface = InterfaceNamed(program, unit, record.m_InterfaceType.m_Name).first)
         {
-            out.push_back(interface->m_Name + "." + function.m_Name.substr(function.m_Name.rfind('.') + 1));
+            const std::string_view k_Sep = unit.m_Module.m_LanguageMode == LanguageMode::Beta2026 ? "::" : ".";
+            out.push_back(interface->m_Name + std::string(k_Sep) +
+                          function.m_Name.substr(function.m_Name.rfind('.') + 1));
         }
     }
     for (const auto& [k_Key, k_Value] : program.m_ConformanceMethods)
     {
         if (k_Value.first == &function && std::get<0>(k_Key))
         {
-            auto text = std::get<0>(k_Key)->m_Name + "." + std::get<3>(k_Key);
+            const std::string_view k_Sep = unit.m_Module.m_LanguageMode == LanguageMode::Beta2026 ? "::" : ".";
+            auto text = std::get<0>(k_Key)->m_Name + std::string(k_Sep) + std::get<3>(k_Key);
             if (std::find(out.begin(), out.end(), text) == out.end())
             {
                 out.push_back(std::move(text));
@@ -360,9 +659,17 @@ auto FindConformanceSite(const Analysis& analysis, size_t offset) -> std::option
                 continue;
             }
             const auto k_Methods = RequirementMethods(program, interface, requirement);
+            const bool k_Beta = unit.m_Module.m_LanguageMode == LanguageMode::Beta2026 ||
+                                requirement.m_WrittenReceiverMode != Function::WrittenReceiverMode::None ||
+                                requirement.m_AssociatedSyntax || HasParameterDefaults(requirement);
+            const std::string_view k_Sep = unit.m_Module.m_LanguageMode == LanguageMode::Beta2026 ? "::" : ".";
+            const std::string_view k_UnitText =
+                unit.m_Source ? std::string_view(unit.m_Source->m_Text) : std::string_view{};
+            const std::string k_Header = k_Beta ? FormatRequirementSignature(requirement, k_UnitText)
+                                                : (interface.m_Name + std::string(k_Sep) + requirement.m_Name);
             ConformanceSite site{k_At,
-                                 "```agni\n" + interface.m_Name + "." + requirement.m_Name + "\n```\n\nRequirement `" +
-                                     requirement.m_Name + "` of interface `" + interface.m_Name + "`, met by " +
+                                 "```agni\n" + k_Header + "\n```\n\nRequirement `" + requirement.m_Name +
+                                     "` of interface `" + interface.m_Name + "`, met by " +
                                      std::to_string(k_Methods.size()) +
                                      (k_Methods.size() == 1 ? " method." : " methods."),
                                  {}};

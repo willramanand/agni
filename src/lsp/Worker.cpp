@@ -96,7 +96,7 @@ void AnalysisWorker::Loop()
             {
                 result.m_Analysis =
                     Analyze(job->m_Path, *job->m_Text, job->m_Version, *job->m_Overlays, *job->m_Target, job->m_Probing,
-                            job->m_Base, job->m_Focus, job->m_TrustDisk, job->m_TestBuild);
+                            job->m_Base, job->m_Focus, job->m_TrustDisk, job->m_TestBuild, job->m_LanguageModeOverride);
             }
             if (CurrentThreadBail() == ThreadBailKind::Cancelled)
             {

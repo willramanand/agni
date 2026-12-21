@@ -125,9 +125,12 @@ auto EmitConventionViolations(const ProjectBuild& build, const Project::FeatureS
     {
         return std::unexpected(Project::Error("PKG0002", "compilation stopped"));
     }
+    const Agni::LanguageMode k_EffectiveLanguage = options.m_Build.m_LanguageMode.value_or(entryPkg.m_LanguageMode);
+    Agni::ParseOptions parseOpts;
+    parseOpts.m_LanguageMode = k_EffectiveLanguage;
     std::vector<Agni::Token> tokens;
     Agni::Module mod;
-    if (!Agni::TryLex(src, tokens) || !Agni::TryParse(src, tokens, mod))
+    if (!Agni::TryLex(src, tokens) || !Agni::TryParse(src, tokens, mod, parseOpts))
     {
         return std::unexpected(Project::Error("PKG0002", "compilation stopped"));
     }
@@ -235,6 +238,12 @@ auto RunDocCommand(const ProjectBuild& build, const Project::FeatureSets& featur
                                      "html",
                                      "--out",
                                      site.string()};
+    const Agni::LanguageMode k_EffectiveLanguage = options.m_Build.m_LanguageMode.value_or(entry.m_LanguageMode);
+    if (k_EffectiveLanguage != Agni::LanguageMode::Legacy || options.m_Build.m_LanguageMode.has_value() ||
+        entry.m_LanguageModeExplicit)
+    {
+        command.push_back("--language=" + std::string(Agni::LanguageModeName(k_EffectiveLanguage)));
+    }
     if (!options.m_Build.m_ErrorLimit.empty())
     {
         command.insert(command.end(), {"--error-limit", options.m_Build.m_ErrorLimit});

@@ -31,6 +31,7 @@
 #include "lsp/LanguageServer.hpp"
 #include "lsp/Protocol.hpp"
 #include "lsp/Transport.hpp"
+#include "model/LanguageMode.hpp"
 #include "protocol/Json.hpp"
 #include "source/PackageSpelling.hpp"
 #include "source/SourceLimits.hpp"
@@ -977,17 +978,47 @@ auto Server::Run() -> int
 }
 auto RunLanguageServer(int argc, const char* const* argv) -> int
 {
+    std::optional<LanguageMode> languageModeOverride;
     for (int i = 1; i < argc; ++i)
     {
         const std::string_view k_Argument = argv[i];
-        if (k_Argument != "--stdio")
+        if (k_Argument == "--stdio")
         {
-            const auto k_Cli = k_ToolName;
-            std::fprintf(stderr, "%.*s lsp: unsupported option '%s'; usage: %.*s lsp [--stdio]\n",
-                         static_cast<int>(k_Cli.size()), k_Cli.data(), argv[i], static_cast<int>(k_Cli.size()),
-                         k_Cli.data());
-            return 1;
+            continue;
         }
+        if (k_Argument.starts_with("--language="))
+        {
+            const auto k_Mode = ParseLanguageMode(k_Argument.substr(11));
+            if (!k_Mode)
+            {
+                const auto k_Cli = k_ToolName;
+                std::fprintf(stderr,
+                             "%.*s lsp: invalid language mode '%s'; expected 'legacy' or '2026'\n",
+                             static_cast<int>(k_Cli.size()), k_Cli.data(), argv[i] + 11);
+                return 1;
+            }
+            languageModeOverride = *k_Mode;
+            continue;
+        }
+        if (k_Argument == "--language" && i + 1 < argc)
+        {
+            const auto k_Mode = ParseLanguageMode(argv[++i]);
+            if (!k_Mode)
+            {
+                const auto k_Cli = k_ToolName;
+                std::fprintf(stderr,
+                             "%.*s lsp: invalid language mode '%s'; expected 'legacy' or '2026'\n",
+                             static_cast<int>(k_Cli.size()), k_Cli.data(), argv[i]);
+                return 1;
+            }
+            languageModeOverride = *k_Mode;
+            continue;
+        }
+        const auto k_Cli = k_ToolName;
+        std::fprintf(stderr, "%.*s lsp: unsupported option '%s'; usage: %.*s lsp [--stdio] [--language=<legacy|2026>]\n",
+                     static_cast<int>(k_Cli.size()), k_Cli.data(), argv[i], static_cast<int>(k_Cli.size()),
+                     k_Cli.data());
+        return 1;
     }
 #ifdef _WIN32
     _setmode(_fileno(stdin), _O_BINARY);
@@ -997,7 +1028,7 @@ auto RunLanguageServer(int argc, const char* const* argv) -> int
     Inbox inbox;
     std::thread reader(ReadMessages, std::ref(inbox));
     reader.detach();
-    const int k_Code = Server(inbox).Run();
+    const int k_Code = Server(inbox, languageModeOverride).Run();
     std::fflush(stdout);
     std::fflush(stderr);
     // The reader may still block on stdin; leave without joining or running

@@ -19,11 +19,15 @@
 #include "lsp/Bounds.hpp"
 #include "lsp/Docs.hpp"
 #include "lsp/Documents.hpp"
+#include "lsp/NavigationConformance.hpp"
 #include "lsp/Positions.hpp"
 #include "lsp/Server.hpp"
 #include "lsp/TextScan.hpp"
+#include "model/Ast.hpp"
 #include "model/Display.hpp"
+#include "model/Function.hpp"
 #include "model/Program.hpp"
+#include "model/Type.hpp"
 #include "protocol/Json.hpp"
 #include "source/Span.hpp"
 
@@ -140,6 +144,253 @@ struct Utf16Cursor
         return m_Units;
     }
 };
+// Find the resolved FnPointer type of an indirect call target covering `offset`.
+auto FindFnPointerAt(const Analysis& analysis, size_t offset) -> std::optional<Type>
+{
+    if (!analysis.m_Program || analysis.m_Program->m_Units.empty())
+    {
+        return std::nullopt;
+    }
+    std::optional<Type> best;
+    size_t bestLen = 0;
+    const auto k_Consider = [&](const Expr& e)
+    {
+        if (e.m_Span.m_Start <= offset && offset < e.m_Span.m_End && e.m_Type.m_Form == Type::Form::FnPointer &&
+            e.m_Type.m_Params && e.m_Type.m_Element)
+        {
+            const size_t k_Len = e.m_Span.m_End - e.m_Span.m_Start;
+            if (!best || k_Len < bestLen)
+            {
+                best = e.m_Type;
+                bestLen = k_Len;
+            }
+        }
+    };
+    const auto k_WalkExpr = [&](const Expr* root)
+    {
+        if (!root)
+        {
+            return;
+        }
+        std::vector<const Expr*> exprs{root};
+        std::vector<const Stmt*> stmts;
+        while (!exprs.empty() || !stmts.empty())
+        {
+            if (!stmts.empty())
+            {
+                const auto* s = stmts.back();
+                stmts.pop_back();
+                for (const auto* childExpr : {&s->m_Expr, &s->m_Condition, &s->m_Place})
+                {
+                    if (*childExpr)
+                    {
+                        exprs.push_back(childExpr->Get());
+                    }
+                }
+                for (const auto& child : s->m_Statements)
+                {
+                    if (child)
+                    {
+                        stmts.push_back(child.Get());
+                    }
+                }
+                for (const auto* child : {&s->m_Body, &s->m_Otherwise, &s->m_Init, &s->m_Increment})
+                {
+                    if (*child)
+                    {
+                        stmts.push_back(child->Get());
+                    }
+                }
+                continue;
+            }
+            const auto* e = exprs.back();
+            exprs.pop_back();
+            k_Consider(*e);
+            if (e->m_Count)
+            {
+                exprs.push_back(e->m_Count.get());
+            }
+            for (const auto& arg : e->m_Args)
+            {
+                if (arg)
+                {
+                    exprs.push_back(arg.Get());
+                }
+            }
+            for (const auto& arm : e->m_Arms)
+            {
+                if (arm && arm->m_Guard)
+                {
+                    exprs.push_back(arm->m_Guard.Get());
+                }
+                if (arm && arm->m_Expr)
+                {
+                    exprs.push_back(arm->m_Expr.Get());
+                }
+                if (arm && arm->m_Body)
+                {
+                    stmts.push_back(arm->m_Body.Get());
+                }
+            }
+        }
+    };
+    const auto k_WalkStmt = [&](const Stmt* root)
+    {
+        if (!root)
+        {
+            return;
+        }
+        std::vector<const Stmt*> stmts{root};
+        while (!stmts.empty())
+        {
+            const auto* s = stmts.back();
+            stmts.pop_back();
+            for (const auto* childExpr : {&s->m_Expr, &s->m_Condition, &s->m_Place})
+            {
+                if (*childExpr)
+                {
+                    k_WalkExpr(childExpr->Get());
+                }
+            }
+            for (const auto& child : s->m_Statements)
+            {
+                if (child)
+                {
+                    stmts.push_back(child.Get());
+                }
+            }
+            for (const auto* child : {&s->m_Body, &s->m_Otherwise, &s->m_Init, &s->m_Increment})
+            {
+                if (*child)
+                {
+                    stmts.push_back(child->Get());
+                }
+            }
+        }
+    };
+    const auto& mod = analysis.m_Program->m_Units.front()->m_Module;
+    for (const auto& fn : mod.m_Functions)
+    {
+        k_WalkStmt(fn.m_Body.Get());
+    }
+    for (const auto& synth : mod.m_SynthesizedMethods)
+    {
+        if (synth)
+        {
+            k_WalkStmt(synth->m_Body.Get());
+        }
+    }
+    for (const auto& c : mod.m_Constants)
+    {
+        k_WalkExpr(c.m_Expr.Get());
+    }
+    for (const auto& g : mod.m_Globals)
+    {
+        k_WalkExpr(g.m_Initializer.Get());
+    }
+    return best;
+}
+auto BuildFnPointerSignature(const Type& fnType, size_t active) -> Json
+{
+    auto sigLabel = DisplayType(fnType);
+    std::vector<std::pair<size_t, size_t>> paramRanges;
+    if (const auto k_Open = sigLabel.find('('); k_Open != std::string::npos)
+    {
+        int parenDepth = 0;
+        int angleDepth = 0;
+        int bracketDepth = 0;
+        size_t itemStart = k_Open + 1;
+        const auto k_PushTrimmed = [&](size_t from, size_t to)
+        {
+            while (from < to && Space(sigLabel[from]))
+            {
+                ++from;
+            }
+            while (to > from && Space(sigLabel[to - 1]))
+            {
+                --to;
+            }
+            if (from < to)
+            {
+                paramRanges.emplace_back(from, to);
+            }
+        };
+        for (size_t idx = k_Open + 1; idx < sigLabel.size(); ++idx)
+        {
+            const char k_Ch = sigLabel[idx];
+            if (k_Ch == '(')
+            {
+                ++parenDepth;
+            }
+            else if (k_Ch == ')')
+            {
+                if (parenDepth == 0 && angleDepth == 0 && bracketDepth == 0)
+                {
+                    k_PushTrimmed(itemStart, idx);
+                    break;
+                }
+                if (parenDepth > 0)
+                {
+                    --parenDepth;
+                }
+            }
+            else if (k_Ch == '<')
+            {
+                ++angleDepth;
+            }
+            else if (k_Ch == '>' && angleDepth > 0)
+            {
+                --angleDepth;
+            }
+            else if (k_Ch == '[' || k_Ch == '{')
+            {
+                ++bracketDepth;
+            }
+            else if ((k_Ch == ']' || k_Ch == '}') && bracketDepth > 0)
+            {
+                --bracketDepth;
+            }
+            else if (k_Ch == ',' && parenDepth == 0 && angleDepth == 0 && bracketDepth == 0)
+            {
+                k_PushTrimmed(itemStart, idx);
+                itemStart = idx + 1;
+            }
+        }
+    }
+    if (sigLabel.size() > k_MaxSignatureLabelBytes)
+    {
+        size_t cut = k_MaxSignatureLabelBytes;
+        while (cut > 0 && (static_cast<unsigned char>(sigLabel[cut]) & 0xc0u) == 0x80u)
+        {
+            --cut;
+        }
+        sigLabel.resize(cut);
+        sigLabel += "...";
+        std::erase_if(paramRanges,
+                      [&](const auto& range)
+                      {
+                          return range.second > cut;
+                      });
+    }
+    if (fnType.CVariadic() && !paramRanges.empty())
+    {
+        active = std::min(active, paramRanges.size() - 1);
+    }
+    auto paramsJson = Json::Array();
+    Utf16Cursor cursorUtf16{sigLabel};
+    for (const auto [k_From, k_To] : paramRanges)
+    {
+        const auto k_Start = cursorUtf16.Advance(k_From);
+        const auto k_End = cursorUtf16.Advance(k_To);
+        paramsJson.Push(Json::Object().Set(
+            "label", Json::Array().Push(Json::Number(static_cast<int64_t>(k_Start))).Push(Json::Number(static_cast<int64_t>(k_End)))));
+    }
+    auto sigObj = Json::Object().Set("label", Json::String(sigLabel)).Set("parameters", std::move(paramsJson));
+    return Json::Object()
+        .Set("signatures", Json::Array().Push(std::move(sigObj)))
+        .Set("activeSignature", Json::Number(0))
+        .Set("activeParameter", Json::Number(static_cast<int64_t>(active)));
+}
 } // namespace
 
 auto FunctionAt(const Program& program, const SymbolReference& reference) -> std::optional<CalleeTarget>
@@ -161,6 +412,33 @@ auto FunctionAt(const Program& program, const SymbolReference& reference) -> std
                 !item.m_Placeholder)
             {
                 return CalleeTarget{unit.get(), &item, reference.m_Declaration};
+            }
+        }
+        for (const auto& iface : unit->m_Module.m_Interfaces)
+        {
+            for (const auto& req : iface.m_Requirements)
+            {
+                if (req.m_Span.m_Start <= reference.m_Declaration.m_Start &&
+                    reference.m_Declaration.m_End <= req.m_Span.m_End && req.m_DestructorTarget.empty() &&
+                    !req.m_Placeholder)
+                {
+                    return CalleeTarget{unit.get(), &req, reference.m_Declaration};
+                }
+            }
+        }
+        if (const auto k_Delegated = FindDelegatedForwarder(program, reference);
+            k_Delegated && k_Delegated->m_Unit == unit.get() && k_Delegated->m_Method &&
+            k_Delegated->m_Method->m_DestructorTarget.empty() && !k_Delegated->m_Method->m_Placeholder)
+        {
+            return CalleeTarget{unit.get(), k_Delegated->m_Method, reference.m_Declaration};
+        }
+        for (const auto& synth : unit->m_Module.m_SynthesizedMethods)
+        {
+            if (synth && synth->m_Span.m_Start <= reference.m_Declaration.m_Start &&
+                reference.m_Declaration.m_End <= synth->m_Span.m_End && synth->m_DestructorTarget.empty() &&
+                !synth->m_Placeholder)
+            {
+                return CalleeTarget{unit.get(), synth.get(), reference.m_Declaration};
             }
         }
     }
@@ -221,15 +499,25 @@ auto Server::SignatureHelp(Document& document, const Json& params) -> Json
     };
     std::shared_ptr<Analysis> probed; // keeps `resolved` alive
     std::optional<CalleeTarget> resolved;
+    std::optional<Type> fnPointer;
+    const Analysis* resolvedAnalysis = nullptr;
     if (auto* analysis = Current(document))
     {
         resolved = k_Locate(*analysis);
+        if (resolved)
+        {
+            resolvedAnalysis = analysis;
+        }
+        else
+        {
+            fnPointer = FindFnPointerAt(*analysis, callee.m_Start);
+        }
     }
     if (m_Interrupted)
     {
         return {};
     }
-    if (!resolved)
+    if (!resolved && !fnPointer)
     {
         auto closed = ClosedCall(text, k_Scan, call, k_Offset);
         if (!closed.empty())
@@ -239,37 +527,111 @@ auto Server::SignatureHelp(Document& document, const Json& params) -> Json
             if (probed)
             {
                 resolved = k_Locate(*probed);
+                if (resolved)
+                {
+                    resolvedAnalysis = probed.get();
+                }
+                else
+                {
+                    fnPointer = FindFnPointerAt(*probed, callee.m_Start);
+                }
             }
-            m_Stats.m_ProbeHits += resolved ? 1 : 0;
+            m_Stats.m_ProbeHits += (resolved || fnPointer) ? 1 : 0;
         }
     }
     if (!resolved)
     {
-        return {};
+        return fnPointer ? BuildFnPointerSignature(*fnPointer, active) : Json{};
     }
     const auto& function = *resolved->m_Function;
-    // Label and the byte range of each parameter in it (display_function's
-    // layout).
-    auto label = DisplayFunction(function);
+    const auto& textOfOwner = resolved->m_Owner->m_Source->m_Text;
+    const bool k_OmittedSelf = HasSynthesizedSelfParam(function);
+    const size_t k_FirstParam = k_OmittedSelf ? 1 : 0;
+    // Label and the byte range of each parameter in it (DisplayFunction's layout).
+    auto label = DisplayFunction(function, textOfOwner);
     std::vector<std::pair<size_t, size_t>> ranges;
     size_t cursor = label.find('(');
     if (cursor != std::string::npos)
     {
         ++cursor;
-        for (size_t i = 0; i < function.m_Parameters.size(); ++i)
+        const auto k_ScanDefaultEnd = [&](size_t from) -> size_t
+        {
+            int depth = 0;
+            char quote = '\0';
+            for (size_t pos = from; pos < label.size(); ++pos)
+            {
+                const char k_Ch = label[pos];
+                if (quote != '\0')
+                {
+                    if (k_Ch == '\\' && pos + 1 < label.size())
+                    {
+                        ++pos;
+                    }
+                    else if (k_Ch == quote)
+                    {
+                        quote = '\0';
+                    }
+                    continue;
+                }
+                if (k_Ch == '"' || k_Ch == '\'')
+                {
+                    quote = k_Ch;
+                }
+                else if (k_Ch == '(' || k_Ch == '[' || k_Ch == '{')
+                {
+                    ++depth;
+                }
+                else if (k_Ch == ')' || k_Ch == ']' || k_Ch == '}')
+                {
+                    if (depth == 0)
+                    {
+                        return pos;
+                    }
+                    --depth;
+                }
+                else if (k_Ch == ',' && depth == 0)
+                {
+                    return pos;
+                }
+            }
+            return label.size();
+        };
+        for (size_t i = k_FirstParam; i < function.m_Parameters.size(); ++i)
         {
             const auto& parameter = function.m_Parameters[i];
             const auto k_Shown = std::string(parameter.m_Params ? "params " : "") +
+                                 std::string(parameter.m_Pinning ? "pin " : "") +
                                  std::string(parameter.m_MutableBinding ? "var " : "") + parameter.m_Name + ": " +
                                  DisplayType(parameter.m_Type);
-            cursor += i ? 2 : 0;
+            cursor += i > k_FirstParam ? 2 : 0;
             if (label.compare(cursor, k_Shown.size(), k_Shown) != 0)
             {
                 ranges.clear(); // the layout drifted; no parameter highlighting
                 break;
             }
-            ranges.emplace_back(cursor, cursor + k_Shown.size());
-            cursor += k_Shown.size();
+            size_t end = cursor + k_Shown.size();
+            if (function.m_WrittenReceiverMode == Function::WrittenReceiverMode::FieldView && i == 0 &&
+                parameter.m_Name == "self" && label.compare(end, 2, ".{") == 0)
+            {
+                const auto k_Close = label.find('}', end + 2);
+                if (k_Close == std::string::npos)
+                {
+                    ranges.clear();
+                    break;
+                }
+                end = k_Close + 1;
+            }
+            if (parameter.m_HasDefault)
+            {
+                if (label.compare(end, 3, " = ") != 0)
+                {
+                    ranges.clear();
+                    break;
+                }
+                end = k_ScanDefaultEnd(end + 3);
+            }
+            ranges.emplace_back(cursor, end);
+            cursor = end;
         }
     }
     if (label.size() > k_MaxSignatureLabelBytes)
@@ -287,12 +649,12 @@ auto Server::SignatureHelp(Document& document, const Json& params) -> Json
                           return range.second > cut;
                       });
     }
-    // A method's receiver is not an argument of the call.
-    size_t firstArgument = 0;
-    if (function.m_Receiver && !ranges.empty())
+    // A method's receiver is not an argument of the call. For Beta2026 implicit
+    // receivers, DisplayFunction already excluded synthesized `self`.
+    size_t firstArgument = (k_OmittedSelf || function.m_Receiver) ? 1 : 0;
+    if (!k_OmittedSelf && function.m_Receiver && !ranges.empty())
     {
         ranges.erase(ranges.begin());
-        firstArgument = 1;
     }
     // R5.8b (D615): a `params` parameter takes every argument from its position
     // on.
@@ -302,7 +664,6 @@ auto Server::SignatureHelp(Document& document, const Json& params) -> Json
         active = std::min(active, ranges.size() - 1);
     }
     Docs docs;
-    const auto& textOfOwner = resolved->m_Owner->m_Source->m_Text;
     const auto& comment = docs.Comment(textOfOwner, resolved->m_Declaration);
     auto parameters = Json::Array();
     Utf16Cursor units{label};
@@ -346,7 +707,24 @@ auto Server::SignatureHelp(Document& document, const Json& params) -> Json
         parameters.Push(std::move(parameter));
     }
     auto signature = Json::Object().Set("label", Json::String(label)).Set("parameters", std::move(parameters));
-    const auto& documentation = docs(textOfOwner, resolved->m_Declaration);
+    std::string documentation = docs(textOfOwner, resolved->m_Declaration);
+    if (HasParameterDefaults(function))
+    {
+        const size_t k_ReqTotal = RequiredParameterCount(function);
+        const size_t k_ReqArgs = k_ReqTotal > firstArgument ? k_ReqTotal - firstArgument : 0;
+        const size_t k_AllArgs =
+            function.m_Parameters.size() > firstArgument ? function.m_Parameters.size() - firstArgument : 0;
+        if (k_ReqArgs < k_AllArgs)
+        {
+            const bool k_IsReq = resolvedAnalysis && resolvedAnalysis->m_Program &&
+                                 IsInterfaceRequirement(*resolvedAnalysis->m_Program, *resolved->m_Owner, function);
+            const std::string k_ArityNote =
+                k_IsReq ? "Interface requirement: full arity (" + std::to_string(k_AllArgs) + " parameters)."
+                        : "Required arguments: " + std::to_string(k_ReqArgs) + " of " + std::to_string(k_AllArgs) +
+                              " (trailing parameters have defaults).";
+            documentation = k_ArityNote + (documentation.empty() ? "" : "\n\n" + documentation);
+        }
+    }
     if (!documentation.empty())
     {
         signature.Set("documentation",

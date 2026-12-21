@@ -7,6 +7,7 @@
 #include "lsp/IntervalIndex.hpp"
 #include "lsp/Positions.hpp"
 #include "lsp/ProjectNavigation.hpp"
+#include "model/LanguageMode.hpp"
 #include "model/Program.hpp"
 #include "modules/SourceProvider.hpp"
 #include "protocol/Json.hpp"
@@ -81,6 +82,7 @@ struct Analysis
     // document never respells this one.
     std::shared_ptr<const PackageSpellings> m_Spellings;
     std::string m_Target;
+    LanguageMode m_LanguageMode = k_DefaultLanguageMode;
     bool m_Complete = false;     // every stage ran; otherwise checking stopped at the first error
     bool m_SyntaxFailed = false; // the own text had parse errors: never borrow-checked (D227)
     // Position lookups (resolve_at): built on first use, then reused for this
@@ -200,6 +202,6 @@ inline auto IsBuiltinTypeName(const std::string& name) -> bool
 // base_blocker).
 auto Analyze(const Fs::path& path, const std::string& text, int64_t version, const SourceProvider& overlays,
              const TargetDescription& target, bool probing = false, const std::shared_ptr<Analysis>& base = nullptr,
-             std::optional<size_t> focus = std::nullopt, bool trustDisk = false, bool testBuild = true)
-    -> std::shared_ptr<Analysis>;
+             std::optional<size_t> focus = std::nullopt, bool trustDisk = false, bool testBuild = true,
+             std::optional<LanguageMode> languageModeOverride = std::nullopt) -> std::shared_ptr<Analysis>;
 } // namespace Agni::Lsp

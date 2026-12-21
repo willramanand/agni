@@ -89,11 +89,12 @@ void StatementEnds(const Stmt& statement, std::vector<size_t>& ends)
         }
     }
 }
-auto ParseSyntax(Source& source) -> std::optional<Syntax>
+auto ParseSyntax(Source& source, LanguageMode languageMode) -> std::optional<Syntax>
 {
     Syntax result;
     Module module;
-    if (!TryValidateLexParse(source, &result.m_Trivia, {.m_Layout = &result.m_Layout}, module) ||
+    if (!TryValidateLexParse(source, &result.m_Trivia,
+                             {.m_Layout = &result.m_Layout, .m_LanguageMode = languageMode}, module) ||
         !source.m_Diagnostics.empty())
     {
         return std::nullopt;
@@ -841,12 +842,108 @@ class Formatter
         return std::find(k_NotBefore.begin(), k_NotBefore.end(), previous->m_Text) == k_NotBefore.end() &&
                std::find(k_NotAfter.begin(), k_NotAfter.end(), m_Items[i + 1].m_Text) == k_NotAfter.end();
     }
+    // A Beta2026 conformance head (`struct T: A, B {`, `enum E: u8, Eq {`,
+    // `interface I: A, B {`): measure from immediately after `:` to `{` or `;`.
+    // Returns std::nullopt when a line comment, embedded newline, or hard block
+    // forces wrapping.
+    [[nodiscard]]
+    auto ConformanceListWidth(size_t afterColon, size_t limitEnd, bool& hasComma) const -> std::optional<size_t>
+    {
+        hasComma = false;
+        size_t len = 0;
+        const Item* prev = nullptr;
+        for (size_t k = afterColon + 1; k < limitEnd; ++k)
+        {
+            const auto& item = m_Items[k];
+            if (item.m_LineComment || item.m_StatementEnd || item.m_Text.find('\n') != std::string::npos)
+            {
+                return std::nullopt;
+            }
+            if (item.m_Comment)
+            {
+                if (NewlineBetween(m_Items[k - 1].m_Span.m_End, item.m_Span.m_Start) ||
+                    (k + 1 < m_Items.size() && NewlineBetween(item.m_Span.m_End, m_Items[k + 1].m_Span.m_Start)))
+                {
+                    return std::nullopt;
+                }
+                len += Columns(item.m_Text) + 1;
+                prev = &item;
+                continue;
+            }
+            if (item.m_Text == ";")
+            {
+                len += 1;
+                break;
+            }
+            if (item.m_Text == "{")
+            {
+                if (m_Options.m_Braces == FormatOptions::Braces::Attached)
+                {
+                    len += (prev && SpaceBetween(prev, item) ? 1 : 0) + 1;
+                }
+                break;
+            }
+            if (item.m_Text == ",")
+            {
+                hasComma = true;
+            }
+            if (prev && SpaceBetween(prev, item))
+            {
+                ++len;
+            }
+            else if (!prev)
+            {
+                ++len; // leading space after `:`
+            }
+            len += Columns(item.m_Text);
+            prev = &item;
+            if (Opening(item))
+            {
+                const size_t k_NestedEnd = m_Closing[k];
+                if (k_NestedEnd <= k || k_NestedEnd >= limitEnd)
+                {
+                    return std::nullopt;
+                }
+                if (Hard(item.m_Role) && k_NestedEnd > k + 1)
+                {
+                    return std::nullopt;
+                }
+                for (size_t m = k + 1; m <= k_NestedEnd; ++m)
+                {
+                    const auto& nested = m_Items[m];
+                    if (nested.m_LineComment || nested.m_StatementEnd || nested.m_Text.find('\n') != std::string::npos ||
+                        (nested.m_Comment &&
+                         (NewlineBetween(m_Items[m - 1].m_Span.m_End, nested.m_Span.m_Start) ||
+                          (m + 1 < m_Items.size() &&
+                           NewlineBetween(nested.m_Span.m_End, m_Items[m + 1].m_Span.m_Start)))) ||
+                        (Opening(nested) && Hard(nested.m_Role) && m_Closing[m] > m + 1))
+                    {
+                        return std::nullopt;
+                    }
+                    if (!nested.m_Comment && SpaceBetween(prev, nested))
+                    {
+                        ++len;
+                    }
+                    else if (nested.m_Comment)
+                    {
+                        ++len;
+                    }
+                    len += Columns(nested.m_Text);
+                    prev = &nested;
+                }
+                k = k_NestedEnd;
+            }
+        }
+        return len;
+    }
     void Render(size_t begin, size_t end, Role context, bool multi)
     {
         const Item* previous = nullptr;
         // IS1 C2: `struct S impl A, B {` / `u32 impl A, B;`: the conformance list's
         // commas stay on the head line (a top-level `,` otherwise breaks).
         bool conformanceHead = false;
+        bool conformanceWrapped = false;
+        bool typeDeclHead = false;
         bool exprCont = false;
         for (size_t i = begin; i < end; ++i)
         {
@@ -855,15 +952,32 @@ class Formatter
                 return;
             }
             const auto& item = m_Items[i];
+            const bool k_IsBetaTypeKw = m_Options.m_LanguageMode == LanguageMode::Beta2026 &&
+                                        context == SyntaxLayout::Role::None && !item.m_Comment &&
+                                        (item.m_Text == "struct" || item.m_Text == "enum" || item.m_Text == "interface");
             // R4-14 (D949): `fn f(..): &T from a, b {` keeps its source list on the
             // head line too.
             if (!item.m_Comment && (item.m_Text == "impl" || BorrowSources(i, end, previous)))
             {
                 conformanceHead = true;
             }
+            else if (k_IsBetaTypeKw)
+            {
+                typeDeclHead = true;
+            }
             else if (!item.m_Comment && (item.m_Text == ";" || item.m_Text == "{"))
             {
+                if (conformanceWrapped)
+                {
+                    m_Out.Unindent();
+                    conformanceWrapped = false;
+                    if (item.m_Text == "{")
+                    {
+                        m_Out.Line();
+                    }
+                }
                 conformanceHead = false;
+                typeDeclHead = false;
             }
             if (multi && i > 0 && m_Out.StartsLine() &&
                 NewlineBetween(m_Items[i - 1].m_Span.m_End, item.m_Span.m_Start, 2))
@@ -968,8 +1082,24 @@ class Formatter
             }
             m_Out.Write(item.m_Text);
             Suffix(i, multi);
-            if (m_Options.m_Wrapping == FormatOptions::Wrapping::Width && LogicalContext(context) &&
-                (item.m_Text == "&&" || item.m_Text == "||") && !m_Out.Fits(1 + LogicalClauseWidth(i, end, multi)))
+            if (typeDeclHead && item.m_Text == ":")
+            {
+                typeDeclHead = false;
+                conformanceHead = true;
+                if (m_Options.m_Wrapping == FormatOptions::Wrapping::Width)
+                {
+                    bool hasComma = false;
+                    const auto k_ListWidth = ConformanceListWidth(i, end, hasComma);
+                    if (!k_ListWidth || (!m_Out.Fits(*k_ListWidth) && hasComma))
+                    {
+                        conformanceWrapped = true;
+                        m_Out.Indent();
+                        m_Out.Line();
+                    }
+                }
+            }
+            else if (m_Options.m_Wrapping == FormatOptions::Wrapping::Width && LogicalContext(context) &&
+                     (item.m_Text == "&&" || item.m_Text == "||") && !m_Out.Fits(1 + LogicalClauseWidth(i, end, multi)))
             {
                 if (!exprCont)
                 {
@@ -998,7 +1128,11 @@ class Formatter
             }
             else if (item.m_Text == ",")
             {
-                if (multi && context != SyntaxLayout::Role::Control && !conformanceHead)
+                if (conformanceWrapped)
+                {
+                    m_Out.Line();
+                }
+                else if (multi && context != SyntaxLayout::Role::Control && !conformanceHead)
                 {
                     m_Out.Line();
                 }
@@ -1025,6 +1159,83 @@ class Formatter
         if (exprCont)
         {
             m_Out.Unindent();
+        }
+        if (conformanceWrapped)
+        {
+            m_Out.Unindent();
+        }
+    }
+
+    // Beta2026 field delegation parens in `struct Player: Living(health), Spawnable {`
+    // carry Role::None from the parser; mark them Tight so SpaceBetween emits
+    // `Living(health)` rather than `Living (health)`.
+    void MarkBeta2026DelegationParens()
+    {
+        if (m_Options.m_LanguageMode != LanguageMode::Beta2026)
+        {
+            return;
+        }
+        size_t braceDepth = 0;
+        size_t angleDepth = 0;
+        bool typeDeclHead = false;
+        bool afterColon = false;
+        for (auto& item : m_Items)
+        {
+            if (item.m_Comment)
+            {
+                continue;
+            }
+            if (item.m_Text == "{")
+            {
+                ++braceDepth;
+                typeDeclHead = false;
+                afterColon = false;
+                angleDepth = 0;
+                continue;
+            }
+            if (item.m_Text == "}")
+            {
+                if (braceDepth > 0)
+                {
+                    --braceDepth;
+                }
+                continue;
+            }
+            if (braceDepth > 0)
+            {
+                continue;
+            }
+            if (item.m_Text == "struct" || item.m_Text == "enum" || item.m_Text == "interface")
+            {
+                typeDeclHead = true;
+                afterColon = false;
+                angleDepth = 0;
+            }
+            else if (typeDeclHead)
+            {
+                if (item.m_Role == SyntaxLayout::Role::AngleOpen)
+                {
+                    ++angleDepth;
+                }
+                else if (item.m_Role == SyntaxLayout::Role::AngleClose && angleDepth > 0)
+                {
+                    --angleDepth;
+                }
+                else if (angleDepth == 0 && item.m_Text == ":")
+                {
+                    afterColon = true;
+                }
+                else if (item.m_Text == ";")
+                {
+                    typeDeclHead = false;
+                    afterColon = false;
+                    angleDepth = 0;
+                }
+                else if (afterColon && angleDepth == 0 && item.m_Text == "(")
+                {
+                    item.m_Role = SyntaxLayout::Role::Tight;
+                }
+            }
         }
     }
 
@@ -1077,6 +1288,7 @@ public:
                       return left.m_Span.m_Start < right.m_Span.m_Start;
                   });
         MarkPatternSigns();
+        MarkBeta2026DelegationParens();
         m_Closing.resize(m_Items.size());
         std::vector<size_t> stack;
         for (size_t i = 0; i < m_Items.size(); ++i)
@@ -1165,11 +1377,12 @@ auto FormatSource(Source& source, const FormatOptions& options) -> std::expected
          options.m_Wrapping != FormatOptions::Wrapping::Always) ||
         (options.m_Commas != FormatOptions::Commas::Keep && options.m_Commas != FormatOptions::Commas::Multiline) ||
         (options.m_Newline != FormatOptions::Newline::Auto && options.m_Newline != FormatOptions::Newline::Lf &&
-         options.m_Newline != FormatOptions::Newline::Crlf))
+         options.m_Newline != FormatOptions::Newline::Crlf) ||
+        (options.m_LanguageMode != LanguageMode::Legacy && options.m_LanguageMode != LanguageMode::Beta2026))
     {
         return std::unexpected(RecordStop(source, "E0005", "invalid formatter configuration", {0, 0}));
     }
-    auto original = ParseSyntax(source);
+    auto original = ParseSyntax(source, options.m_LanguageMode);
     if (!original)
     {
         return std::unexpected(FormatError("FMT0003", "source cannot be formatted safely; no edits applied"));
@@ -1197,7 +1410,7 @@ auto FormatSource(Source& source, const FormatOptions& options) -> std::expected
             RecordStop(source, "E0002", "formatted source exceeds " + SourceSizeLimitText(), {0, 0}));
     }
     Source formatted{source.m_Path, *result, {}};
-    auto checked = ParseSyntax(formatted);
+    auto checked = ParseSyntax(formatted, options.m_LanguageMode);
     if (!checked)
     {
         return std::unexpected(

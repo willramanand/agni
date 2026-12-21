@@ -16,6 +16,7 @@
 #include "doc/DocComment.hpp"
 #include "doc/Model.hpp"
 #include "doc/SourceTexts.hpp"
+#include "model/LanguageMode.hpp"
 #include "model/Program.hpp"
 #include "model/QualifiedMember.hpp"
 #include "model/Unit.hpp"
@@ -156,9 +157,155 @@ struct Writer
                ",\"thread\":" + Agni::Support::JsonString(ThreadContractName(card.m_Thread)) + '}';
     }
 
+    static auto ReceiverModeText(const Function& f, bool isRequirement) -> std::string_view
+    {
+        if (f.m_AssociatedSyntax || (!isRequirement && f.m_Name.find('.') == std::string::npos))
+        {
+            return "none";
+        }
+        switch (f.m_WrittenReceiverMode)
+        {
+        case Function::WrittenReceiverMode::Shared:
+            return "shared";
+        case Function::WrittenReceiverMode::Mutable:
+            return "mutable";
+        case Function::WrittenReceiverMode::ByValue:
+            return "move";
+        case Function::WrittenReceiverMode::FieldView:
+            return "field_view";
+        case Function::WrittenReceiverMode::None:
+            break;
+        }
+        if (!f.m_Parameters.empty() && f.m_Parameters[0].m_Name == "self")
+        {
+            const auto k_Form = f.m_Parameters[0].m_Type.m_Form;
+            if (k_Form == Type::Form::SharedReference)
+            {
+                return "shared";
+            }
+            if (k_Form == Type::Form::MutableReference)
+            {
+                return "mutable";
+            }
+            return "move";
+        }
+        return "none";
+    }
+
+    static auto ParamDefaultText(std::string_view text, const Parameter& p) -> std::string
+    {
+        if (p.m_DefaultSpan.m_End > p.m_DefaultSpan.m_Start && p.m_DefaultSpan.m_End <= text.size())
+        {
+            auto isWs = [](char c) -> bool { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+            size_t at = p.m_DefaultSpan.m_Start;
+            while (at < p.m_DefaultSpan.m_End && isWs(text[at]))
+            {
+                ++at;
+            }
+            if (at < p.m_DefaultSpan.m_End && text[at] == '=')
+            {
+                ++at;
+                while (at < p.m_DefaultSpan.m_End && isWs(text[at]))
+                {
+                    ++at;
+                }
+            }
+            std::string out;
+            bool space = false;
+            char quote = '\0';
+            bool escaped = false;
+            for (; at < p.m_DefaultSpan.m_End; ++at)
+            {
+                const char k_C = text[at];
+                if (quote != '\0')
+                {
+                    out += k_C;
+                    if (escaped)
+                    {
+                        escaped = false;
+                    }
+                    else if (k_C == '\\')
+                    {
+                        escaped = true;
+                    }
+                    else if (k_C == quote)
+                    {
+                        quote = '\0';
+                    }
+                    continue;
+                }
+                if (isWs(k_C))
+                {
+                    space = !out.empty();
+                    continue;
+                }
+                if (space)
+                {
+                    out += ' ';
+                    space = false;
+                }
+                out += k_C;
+                if (k_C == '"' || k_C == '\'')
+                {
+                    quote = k_C;
+                    escaped = false;
+                }
+            }
+            if (!out.empty())
+            {
+                return out;
+            }
+        }
+        if (p.m_DefaultExpr)
+        {
+            return p.m_DefaultExpr->m_Text;
+        }
+        return {};
+    }
+
+    static auto BetaFunctionExtraJson(std::string_view sourceText, const Function& f, bool isRequirement) -> std::string
+    {
+        const bool k_HasSelf = !f.m_AssociatedSyntax && !f.m_Parameters.empty() && f.m_Parameters[0].m_Name == "self" &&
+                               (isRequirement || f.m_Name.find('.') != std::string::npos);
+        const size_t k_Offset = k_HasSelf ? 1 : 0;
+        const size_t k_RawRequired = isRequirement ? f.m_Parameters.size() : RequiredParameterCount(f);
+        const size_t k_Required = k_RawRequired > k_Offset ? k_RawRequired - k_Offset : 0;
+        std::ostringstream out;
+        out << ",\"receiver_mode\":" << Agni::Support::JsonString(ReceiverModeText(f, isRequirement));
+        if (f.m_AssociatedSyntax)
+        {
+            out << ",\"associated\":true";
+        }
+        out << ",\"required_parameters\":" << k_Required << ",\"parameters\":[";
+        bool first = true;
+        for (size_t pi = k_Offset; pi < f.m_Parameters.size(); ++pi)
+        {
+            const auto& param = f.m_Parameters[pi];
+            if (!first)
+            {
+                out << ',';
+            }
+            first = false;
+            const bool k_HasDefault = !isRequirement && param.m_HasDefault;
+            out << "{\"name\":" << Agni::Support::JsonString(param.m_Name)
+                << ",\"required\":" << (k_HasDefault ? "false" : "true") << ",\"default\":";
+            if (k_HasDefault)
+            {
+                out << Agni::Support::JsonString(ParamDefaultText(sourceText, param));
+            }
+            else
+            {
+                out << "null";
+            }
+            out << '}';
+        }
+        out << ']';
+        return out.str();
+    }
+
     void Item(const std::string& kind, const std::string& name, bool isPublic, Span span, Span doc,
               std::string_view stops, const std::string& targetJson = "[]",
-              std::optional<ContractCard> contract = std::nullopt)
+              std::optional<ContractCard> contract = std::nullopt, std::string_view extraJson = {})
     {
         Entry entry{span.m_Start, m_ModuleId + "::" + name, kind, "", ""};
         const auto k_Location = m_Unit.m_Source->Locate(span);
@@ -173,7 +320,7 @@ struct Writer
         {
             out << ",\"contract\":" << ContractJson(*contract);
         }
-        out << ',' << Block(doc, entry.m_Summary) << '}';
+        out << extraJson << ',' << Block(doc, entry.m_Summary) << '}';
         entry.m_Json = out.str();
         m_Entries.push_back(std::move(entry));
     }
@@ -181,6 +328,7 @@ struct Writer
     void Run()
     {
         const Module& module = m_Unit.m_Module;
+        const bool k_Beta2026 = module.m_LanguageMode == LanguageMode::Beta2026;
         // Keep established links when a method has only one spelling. In a
         // collision the inherent method owns the short name regardless of order.
         std::unordered_set<std::string> values;
@@ -213,12 +361,21 @@ struct Writer
                 const auto k_Card = DeriveContract(m_Program, m_Unit, f, &m_Contracts);
                 const bool k_Qualify = f.m_ConformanceQualifier && methods[f.m_Name] > 1;
                 auto name = k_Qualify ? QualifiedMemberName(f) : f.m_Name;
+                if (k_Beta2026 && f.m_AssociatedSyntax && !k_Qualify)
+                {
+                    if (const auto k_Dot = name.find('.'); k_Dot != std::string::npos)
+                    {
+                        name.replace(k_Dot, 1, "::");
+                    }
+                }
                 if (values.contains(name))
                 {
                     name += "()";
                 }
+                const std::string k_Extra =
+                    k_Beta2026 ? BetaFunctionExtraJson(m_Unit.m_Source->m_Text, f, false) : std::string{};
                 Item(f.m_Name.find('.') == std::string::npos ? "fn" : "method", name, f.m_PublicSymbol, f.m_Span,
-                     f.m_Doc, "{;", Targets(f.m_TargetConditions), k_Card);
+                     f.m_Doc, "{;", Targets(f.m_TargetConditions), k_Card, k_Extra);
             }
         }
         for (const auto& c : module.m_Constants)
@@ -233,9 +390,30 @@ struct Writer
         {
             Item("global", g.m_Name, g.m_PublicSymbol, g.m_Span, g.m_Doc, "=;", Targets(g.m_TargetConditions));
         }
-        for (const auto& s : module.m_Structures)
+        for (size_t si = 0; si < module.m_Structures.size(); ++si)
         {
-            Item("struct", s.m_Name, s.m_PublicSymbol, s.m_Span, s.m_Doc, "{;", Targets(s.m_TargetConditions));
+            const auto& s = module.m_Structures[si];
+            std::string extra;
+            if (k_Beta2026)
+            {
+                bool firstDel = true;
+                for (const auto& conf : module.m_Conformances)
+                {
+                    if (conf.m_Owner == si && !conf.m_OwnerEnumeration && !conf.m_DelegateField.empty())
+                    {
+                        extra += firstDel ? ",\"delegations\":[" : ",";
+                        firstDel = false;
+                        extra += "{\"interface\":" + Agni::Support::JsonString(QualifierText(conf.m_InterfaceType)) +
+                                 ",\"field\":" + Agni::Support::JsonString(conf.m_DelegateField) + '}';
+                    }
+                }
+                if (!firstDel)
+                {
+                    extra += ']';
+                }
+            }
+            Item("struct", s.m_Name, s.m_PublicSymbol, s.m_Span, s.m_Doc, "{;", Targets(s.m_TargetConditions),
+                 std::nullopt, extra);
             for (const auto& field : s.m_Fields)
             {
                 Item("field", s.m_Name + "." + field.m_Name, s.m_PublicSymbol && field.m_PublicSymbol, field.m_Span,
@@ -253,7 +431,18 @@ struct Writer
         }
         for (const auto& i : module.m_Interfaces)
         {
-            Item("interface", i.m_Name, i.m_PublicSymbol, i.m_Span, i.m_Doc, "{;", Targets(i.m_TargetConditions));
+            std::string ifaceExtra;
+            if (k_Beta2026 && !i.m_Parents.empty())
+            {
+                ifaceExtra = ",\"parents\":[";
+                for (size_t pi = 0; pi < i.m_Parents.size(); ++pi)
+                {
+                    ifaceExtra += (pi ? "," : "") + Agni::Support::JsonString(QualifierText(i.m_Parents[pi].m_Type));
+                }
+                ifaceExtra += ']';
+            }
+            Item("interface", i.m_Name, i.m_PublicSymbol, i.m_Span, i.m_Doc, "{;", Targets(i.m_TargetConditions),
+                 std::nullopt, ifaceExtra);
             for (const auto& requirement : i.m_Requirements)
             {
                 auto card = DeriveSignatureContract(m_Program, requirement);
@@ -271,8 +460,13 @@ struct Writer
                 {
                     card.m_Panics = ContractLevel::May;
                 }
-                Item("method", i.m_Name + "." + requirement.m_Name, i.m_PublicSymbol, requirement.m_Span,
-                     requirement.m_Doc, "{;", "[]", card);
+                const std::string k_ReqName =
+                    (k_Beta2026 && requirement.m_AssociatedSyntax) ? (i.m_Name + "::" + requirement.m_Name)
+                                                                   : (i.m_Name + "." + requirement.m_Name);
+                const std::string k_ReqExtra =
+                    k_Beta2026 ? BetaFunctionExtraJson(m_Unit.m_Source->m_Text, requirement, true) : std::string{};
+                Item("method", k_ReqName, i.m_PublicSymbol, requirement.m_Span, requirement.m_Doc, "{;", "[]", card,
+                     k_ReqExtra);
             }
             for (const auto& type : i.m_Types)
             {

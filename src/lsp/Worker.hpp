@@ -29,6 +29,7 @@ struct AnalysisJob
     std::shared_ptr<Overlays> m_Overlays = std::make_shared<Overlays>(); // not copyable itself
     const TargetDescription* m_Target = nullptr;
     bool m_TestBuild = true;
+    std::optional<LanguageMode> m_LanguageModeOverride;
     bool m_Probing = false;
     std::optional<size_t> m_Focus; // a probe's cursor byte offset (D270)
     bool m_TrustDisk = false;      // the base's disk view is current (D272)

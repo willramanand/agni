@@ -1,6 +1,7 @@
 #include "cli/FixCommand.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -20,6 +21,7 @@
 #include "cli/CompilerInputs.hpp"
 #include "cli/ProjectOptions.hpp"
 #include "cli/ProjectReport.hpp"
+#include "cli/TestInputs.hpp"
 #include "DiagnosticRender.hpp"
 #include "DiagnosticRules.hpp"
 #include "diagnostics/Recovery.hpp"
@@ -770,39 +772,68 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
         std::vector<DeferredMigrationItem> preservedExceptions;
         std::size_t totalOoEdits = 0;
         std::string combinedOoDiff;
-
-        for (const auto& unitPtr : prog.m_Units)
+        std::set<std::string> visitedOoFiles;
+        struct ExtraVerifyTarget
         {
-            if (!unitPtr || !unitPtr->m_Source || unitPtr->m_ShippedStd || unitPtr->m_Module.m_Inactive)
+            Fs::path m_Entry;
+            Fs::path m_LoadRoot;
+            bool m_UseTestPackage = false;
+        };
+        std::vector<ExtraVerifyTarget> extraEntriesToVerify;
+        const TestPackage k_TestPackage(m_Graph);
+        Project::FeatureSets testFeatureSets = m_FeatureSets;
+        k_TestPackage.AddFeatures(testFeatureSets);
+
+        auto makeVisitedKey = [](const Fs::path& p) -> std::string
+        {
+            std::string key = p.generic_string();
+#ifdef _WIN32
+            for (char& ch : key)
             {
-                continue;
+                ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            }
+#endif
+            return key;
+        };
+
+        auto migrateUnit = [&](const Agni::Program& targetProg,
+                               const Agni::Unit& unit) -> std::expected<bool, Project::Error>
+        {
+            if (!unit.m_Source || unit.m_ShippedStd)
+            {
+                return false;
             }
             const auto k_Resolved =
-                ResolveFixTargetPath(m_Root, k_NormRootRaw, k_NormRoot, k_ExcludedRoots, unitPtr->m_Source->m_Path);
+                ResolveFixTargetPath(m_Root, k_NormRootRaw, k_NormRoot, k_ExcludedRoots, unit.m_Source->m_Path);
             if (!k_Resolved)
             {
                 return std::unexpected(k_Resolved.error());
             }
             if (!*k_Resolved)
             {
-                continue;
+                return false;
             }
             const Fs::path& filePath = (*k_Resolved)->first;
             const std::string& relStr = (*k_Resolved)->second;
-            auto migRes = Agni::CollectOoSyntaxMigrationResult(prog, *unitPtr);
+            const std::string k_Key = makeVisitedKey(filePath);
+            if (!visitedOoFiles.insert(k_Key).second)
+            {
+                return false;
+            }
+            auto migRes = Agni::CollectOoSyntaxMigrationResult(targetProg, unit);
             if (!migRes.m_Error.empty())
             {
                 return std::unexpected(Project::Error("PKG0011", migRes.m_Error));
             }
             for (const auto& ex : migRes.m_Exceptions)
             {
-                const auto k_Loc = unitPtr->m_Source->Locate(ex.m_Span);
+                const auto k_Loc = unit.m_Source->Locate(ex.m_Span);
                 preservedExceptions.push_back({relStr, k_Loc.m_Start.first, k_Loc.m_Start.second, "OO-MIG", ex.m_Rule,
                                                "oo-syntax", "docs/migration/oo-syntax.md", ex.m_Reason});
             }
             if (migRes.m_Edits.empty())
             {
-                continue;
+                return false;
             }
             const auto k_Read = Agni::ReadBounded(filePath, Agni::SourceSizeLimit());
             if (k_Read.m_Status != Agni::BoundedRead::Status::Ok)
@@ -827,7 +858,7 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
                     return std::unexpected(
                         Project::Error("PKG0011", "out-of-range oo-syntax migration edit in " + relStr));
                 }
-                const auto k_Loc = unitPtr->m_Source->Locate(me.m_Span);
+                const auto k_Loc = unit.m_Source->Locate(me.m_Span);
                 fileEdits.push_back({me.m_Span.m_Start, me.m_Span.m_End, k_Loc.m_Start.first, k_Loc.m_Start.second,
                                      me.m_Replacement, me.m_OriginalSha256, "OO-MIG", me.m_Rule, me.m_Rule, "oo-syntax",
                                      0, editIdx++});
@@ -849,6 +880,265 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
                 totalOoEdits += fileEdits.size();
                 combinedOoDiff += diff;
                 plannedOoFiles.push_back({filePath, relStr, std::move(updated), std::move(diff), fileEdits.size()});
+                return true;
+            }
+            return false;
+        };
+
+        for (const auto& unitPtr : prog.m_Units)
+        {
+            if (!unitPtr)
+            {
+                continue;
+            }
+            if (const auto k_Ok = migrateUnit(prog, *unitPtr); !k_Ok)
+            {
+                return std::unexpected(k_Ok.error());
+            }
+        }
+
+        // Discover remaining `.agni` files under the package source root(s) that were
+        // not reached via `entryPkg.m_Entry` (e.g. unimported sibling modules or
+        // alternate target/test files).
+        auto shouldSkipDir = [&](const Fs::path& dirPath) -> bool
+        {
+            const std::string k_Name = dirPath.filename().string();
+            if (k_Name.empty())
+            {
+                return false;
+            }
+            if (k_Name.starts_with('.'))
+            {
+                return true;
+            }
+            std::error_code dirEc;
+            const auto k_Canon = Fs::weakly_canonical(dirPath, dirEc);
+            if (dirEc)
+            {
+                return true;
+            }
+            // Skip build/output/vendor dirs only at the project root so nested
+            // source modules such as `src/build` or `src/target` are still migrated.
+            if (k_Canon.parent_path() == k_NormRoot &&
+                (k_Name == "build" || k_Name == "target" || k_Name == "vendor" || k_Name == "third_party" ||
+                 k_Name == "node_modules"))
+            {
+                return true;
+            }
+            for (const auto& depRoot : k_ExcludedRoots)
+            {
+                const auto k_DepRel = k_Canon.lexically_relative(depRoot);
+                if (!k_DepRel.empty() && *k_DepRel.begin() != "..")
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        std::error_code canonEc;
+        const Fs::path k_CanonSourceRoot =
+            entryPkg.m_SourceRoot.empty() ? Fs::path{} : Fs::weakly_canonical(entryPkg.m_SourceRoot, canonEc);
+        const bool k_HasSourceRoot = !canonEc && !k_CanonSourceRoot.empty();
+        canonEc.clear();
+        const auto k_EntryParentRaw = entryPkg.m_Entry.parent_path();
+        const Fs::path k_CanonEntryParent =
+            k_EntryParentRaw.empty() ? Fs::path{} : Fs::weakly_canonical(k_EntryParentRaw, canonEc);
+        const bool k_HasEntryParent = !canonEc && !k_CanonEntryParent.empty();
+
+        std::vector<Fs::path> scanRoots;
+        std::set<std::string> seenScanRoots;
+        auto addScanRoot = [&](const Fs::path& candidate)
+        {
+            if (candidate.empty())
+            {
+                return;
+            }
+            std::error_code rootEc;
+            if (!Fs::is_directory(candidate, rootEc) || rootEc)
+            {
+                return;
+            }
+            const auto k_Canon = Fs::weakly_canonical(candidate, rootEc);
+            if (rootEc)
+            {
+                return;
+            }
+            if (seenScanRoots.insert(makeVisitedKey(k_Canon)).second)
+            {
+                scanRoots.push_back(k_Canon);
+            }
+        };
+        if (k_HasSourceRoot)
+        {
+            addScanRoot(k_CanonSourceRoot);
+        }
+        if (k_HasEntryParent)
+        {
+            addScanRoot(k_CanonEntryParent);
+        }
+        addScanRoot(k_NormRoot / "tests");
+        addScanRoot(k_NormRoot / "examples");
+
+        std::vector<Fs::path> extraCandidates;
+        std::set<std::string> seenCandidateKeys;
+        for (const auto& scanRoot : scanRoots)
+        {
+            std::error_code walkEc;
+            Fs::recursive_directory_iterator it(scanRoot, Fs::directory_options::skip_permission_denied, walkEc);
+            Fs::recursive_directory_iterator end;
+            for (; !walkEc && it != end; it.increment(walkEc))
+            {
+                std::error_code entryEc;
+                if (it->is_symlink(entryEc) || entryEc)
+                {
+                    if (it->is_directory(entryEc))
+                    {
+                        it.disable_recursion_pending();
+                    }
+                    continue;
+                }
+                if (it->is_directory(entryEc) && !entryEc)
+                {
+                    if (shouldSkipDir(it->path()))
+                    {
+                        it.disable_recursion_pending();
+                    }
+                    continue;
+                }
+                if (!it->is_regular_file(entryEc) || entryEc || it->path().extension() != ".agni")
+                {
+                    continue;
+                }
+                const auto k_Resolved =
+                    ResolveFixTargetPath(m_Root, k_NormRootRaw, k_NormRoot, k_ExcludedRoots, it->path().string());
+                if (!k_Resolved)
+                {
+                    return std::unexpected(k_Resolved.error());
+                }
+                if (!*k_Resolved)
+                {
+                    continue;
+                }
+                const std::string k_Key = makeVisitedKey((*k_Resolved)->first);
+                if (!visitedOoFiles.contains(k_Key) && seenCandidateKeys.insert(k_Key).second)
+                {
+                    extraCandidates.push_back((*k_Resolved)->first);
+                }
+            }
+        }
+        std::sort(extraCandidates.begin(), extraCandidates.end(),
+                  [](const Fs::path& a, const Fs::path& b)
+                  {
+                      return a.generic_string() < b.generic_string();
+                  });
+
+        for (const auto& extraPath : extraCandidates)
+        {
+            if (visitedOoFiles.contains(makeVisitedKey(extraPath)))
+            {
+                continue;
+            }
+            const auto k_ExtraRead = Agni::ReadBounded(extraPath, Agni::SourceSizeLimit());
+            if (k_ExtraRead.m_Status != Agni::BoundedRead::Status::Ok)
+            {
+                return std::unexpected(
+                    Project::Error("PKG0002", "cannot read source for oo-syntax migration: " + extraPath.string()));
+            }
+            Agni::ClearThreadBail();
+            Agni::Source extraSrc{extraPath.string(), k_ExtraRead.m_Text, {}};
+            if (!extraSrc.TryValidate())
+            {
+                return std::unexpected(
+                    Project::Error("PKG0002", "invalid UTF-8 in source: " + extraPath.string()));
+            }
+            std::vector<Agni::Token> extraTokens;
+            Agni::Module extraMod;
+            if (!Agni::TryLex(extraSrc, extraTokens) || !Agni::TryParse(extraSrc, extraTokens, extraMod, parseOpts))
+            {
+                return std::unexpected(
+                    Project::Error("PKG0010", "failed to parse source for oo-syntax migration: " + extraPath.string()));
+            }
+            auto isUnderRoot = [](const Fs::path& child, const Fs::path& root) -> bool
+            {
+                if (root.empty())
+                {
+                    return false;
+                }
+                const auto k_Rel = child.lexically_relative(root);
+                return !k_Rel.empty() && *k_Rel.begin() != "..";
+            };
+            const bool k_InSourceRoot = k_HasSourceRoot && isUnderRoot(extraPath, k_CanonSourceRoot);
+            const bool k_InEntryParent = !k_InSourceRoot && k_HasEntryParent && isUnderRoot(extraPath, k_CanonEntryParent);
+            const bool k_UseTestPackage = !k_InSourceRoot && !k_InEntryParent;
+            Fs::path loadRoot = extraPath.parent_path();
+            if (k_InSourceRoot)
+            {
+                loadRoot = k_CanonSourceRoot;
+            }
+            else if (k_InEntryParent)
+            {
+                loadRoot = k_CanonEntryParent;
+            }
+            Project::Graph extraGraph;
+            if (k_UseTestPackage)
+            {
+                extraGraph = k_TestPackage.GraphFor(extraPath);
+            }
+            else
+            {
+                extraGraph = m_Graph;
+                auto& extraPkg = extraGraph.m_Packages.at(extraGraph.m_Entry);
+                extraPkg.m_Root = k_NormRoot;
+                extraPkg.m_Entry = extraPath;
+                extraPkg.m_SourceRoot = loadRoot;
+            }
+            const auto& extraFeatures = k_UseTestPackage ? testFeatureSets : m_FeatureSets;
+            const auto k_ExtraPlanTextRes = Project::TryRenderSourcePlan(extraGraph, extraFeatures, m_ProfileChain);
+            if (!k_ExtraPlanTextRes)
+            {
+                return std::unexpected(k_ExtraPlanTextRes.error());
+            }
+            const auto k_ExtraSp = Agni::TryReadSourcePlan(extraSrc, Fs::path(), &*k_ExtraPlanTextRes);
+            if (!k_ExtraSp)
+            {
+                return std::unexpected(Project::Error(
+                    "PKG0002", "failed to read source plan for oo-syntax migration: " + extraPath.string()));
+            }
+            const Fs::path k_ExtraLoadRoot =
+                k_UseTestPackage ? extraGraph.m_Packages.at(extraGraph.m_Entry).m_SourceRoot : loadRoot;
+            auto extraProg =
+                Agni::LoadProgram(extraSrc, std::move(extraMod), k_ExtraLoadRoot, k_ExtraSp.get(), m_Selected);
+            if (Agni::HasThreadBail())
+            {
+                Agni::ClearThreadBail();
+                return std::unexpected(
+                    Project::Error("PKG0002", "compilation stopped during oo-syntax load: " + extraPath.string()));
+            }
+            Agni::Check(extraProg, false);
+            if (Agni::HasThreadBail())
+            {
+                Agni::ClearThreadBail();
+                return std::unexpected(
+                    Project::Error("PKG0002", "compilation stopped during oo-syntax check: " + extraPath.string()));
+            }
+            bool extraChanged = false;
+            for (const auto& extraUnitPtr : extraProg.m_Units)
+            {
+                if (!extraUnitPtr)
+                {
+                    continue;
+                }
+                const auto k_Changed = migrateUnit(extraProg, *extraUnitPtr);
+                if (!k_Changed)
+                {
+                    return std::unexpected(k_Changed.error());
+                }
+                extraChanged = extraChanged || *k_Changed;
+            }
+            if (extraChanged)
+            {
+                extraEntriesToVerify.push_back({extraPath, loadRoot, k_UseTestPackage});
             }
         }
 
@@ -875,36 +1165,78 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
                     return std::unexpected(k_VerifyPlan.error());
                 }
                 const auto k_CacheRoot = m_CustomCache ? m_CustomCacheRoot : (m_Root / ".agni" / "compiler");
-                const std::vector<std::string> k_VerifyCmd{k_CompilerRes->string(),
-                                                           "check",
-                                                           entryPkg.m_Entry.string(),
-                                                           "--source-plan",
-                                                           k_VerifyPlan->Path().string(),
-                                                           "--cache-root",
-                                                           k_CacheRoot.string(),
-                                                           "--target",
-                                                           m_Selected.m_Name,
-                                                           "--language=2026",
-                                                           "--format",
-                                                           "json",
-                                                           "--diagnostics-version",
-                                                           "1.2"};
-                auto verifyRes =
-                    Agni::TryCaptureProcess(k_VerifyCmd, SIZE_MAX, false, 0, nullptr, nullptr, &m_DiagEnvironment);
-                if (!verifyRes)
+                auto verifyEntry2026 = [&](const Fs::path& verifyPath,
+                                           const PlanFile& verifyPlan) -> std::expected<void, Project::Error>
                 {
-                    return std::unexpected(Project::Error("PKG0002", verifyRes.error()));
+                    const std::vector<std::string> k_VerifyCmd{k_CompilerRes->string(),
+                                                               "check",
+                                                               verifyPath.string(),
+                                                               "--source-plan",
+                                                               verifyPlan.Path().string(),
+                                                               "--cache-root",
+                                                               k_CacheRoot.string(),
+                                                               "--target",
+                                                               m_Selected.m_Name,
+                                                               "--language=2026",
+                                                               "--format",
+                                                               "json",
+                                                               "--diagnostics-version",
+                                                               "1.2"};
+                    auto verifyRes =
+                        Agni::TryCaptureProcess(k_VerifyCmd, SIZE_MAX, false, 0, nullptr, nullptr, &m_DiagEnvironment);
+                    if (!verifyRes)
+                    {
+                        return std::unexpected(Project::Error("PKG0002", verifyRes.error()));
+                    }
+                    const auto k_VerifyOutcome = Agni::Protocol::TryParseJson(verifyRes->m_Out);
+                    if (!k_VerifyOutcome.m_Value)
+                    {
+                        return std::unexpected(
+                            Project::Error("PKG0011", "post-apply 2026 check failed: invalid report"));
+                    }
+                    const auto* status = k_VerifyOutcome.m_Value->StringAt("status");
+                    if (!status || *status != "success")
+                    {
+                        return std::unexpected(
+                            Project::Error("PKG0011", "post-apply verification under --language=2026 failed"));
+                    }
+                    return {};
+                };
+                if (const auto k_Ok = verifyEntry2026(entryPkg.m_Entry, *k_VerifyPlan); !k_Ok)
+                {
+                    return std::unexpected(k_Ok.error());
                 }
-                const auto k_VerifyOutcome = Agni::Protocol::TryParseJson(verifyRes->m_Out);
-                if (!k_VerifyOutcome.m_Value)
+                for (const auto& target : extraEntriesToVerify)
                 {
-                    return std::unexpected(Project::Error("PKG0011", "post-apply 2026 check failed: invalid report"));
-                }
-                const auto* status = k_VerifyOutcome.m_Value->StringAt("status");
-                if (!status || *status != "success")
-                {
-                    return std::unexpected(
-                        Project::Error("PKG0011", "post-apply verification under --language=2026 failed"));
+                    Project::Graph extraVerifyGraph;
+                    if (target.m_UseTestPackage)
+                    {
+                        extraVerifyGraph = k_TestPackage.GraphFor(target.m_Entry);
+                    }
+                    else
+                    {
+                        extraVerifyGraph = m_Graph;
+                        auto& extraVerifyPkg = extraVerifyGraph.m_Packages.at(extraVerifyGraph.m_Entry);
+                        extraVerifyPkg.m_Root = k_NormRoot;
+                        extraVerifyPkg.m_Entry = target.m_Entry;
+                        extraVerifyPkg.m_SourceRoot = target.m_LoadRoot;
+                    }
+                    const auto& extraVerifyFeatures = target.m_UseTestPackage ? testFeatureSets : m_FeatureSets;
+                    const auto k_ExtraVerifyPlanText =
+                        Project::TryRenderSourcePlan(extraVerifyGraph, extraVerifyFeatures, m_ProfileChain);
+                    if (!k_ExtraVerifyPlanText)
+                    {
+                        return std::unexpected(k_ExtraVerifyPlanText.error());
+                    }
+                    const auto k_ExtraVerifyPlan = PlanFile::Create(*k_ExtraVerifyPlanText);
+                    if (!k_ExtraVerifyPlan)
+                    {
+                        return std::unexpected(k_ExtraVerifyPlan.error());
+                    }
+                    if (const auto k_Ok = verifyEntry2026(target.m_Entry, *k_ExtraVerifyPlan); !k_Ok)
+                    {
+                        return std::unexpected(k_Ok.error());
+                    }
                 }
             }
             report.m_Migration.m_VerifiedEmptySecondDiff = true;
