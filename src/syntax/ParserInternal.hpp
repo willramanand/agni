@@ -103,6 +103,9 @@ class Parser
     // Parsing the type after `as`: a `*` there is multiplication, not a pointer
     // suffix (D591).
     bool m_InCastType = false;
+    // True at top level of a match guard (`if ready => ...`) so the arm's `=>`
+    // is never consumed as a shorthand closure arrow; cleared inside delimiters.
+    bool m_DisallowShorthandClosure = false;
     // L4: the `@build::embed` literals made so far, in source order
     // (Module::embeds).
     std::vector<Module::EmbedSite> m_Embeds;
@@ -131,6 +134,21 @@ class Parser
         }
         CastTypeScope(const CastTypeScope&) = delete;
         auto operator=(const CastTypeScope&) -> CastTypeScope& = delete;
+    };
+    struct ShorthandClosureScope
+    {
+        Parser& m_P;
+        bool m_Outer;
+        ShorthandClosureScope(Parser& p, bool disallow) : m_P(p), m_Outer(p.m_DisallowShorthandClosure)
+        {
+            p.m_DisallowShorthandClosure = disallow;
+        }
+        ~ShorthandClosureScope()
+        {
+            m_P.m_DisallowShorthandClosure = m_Outer;
+        }
+        ShorthandClosureScope(const ShorthandClosureScope&) = delete;
+        auto operator=(const ShorthandClosureScope&) -> ShorthandClosureScope& = delete;
     };
     // The last ParseTypeHead ended in its own spelled `const T*` (not a
     // parenthesized one): `?` right after it is ambiguous, spec grammar notes ask
@@ -885,6 +903,15 @@ public:
     auto AsyncClosureFollows() const -> bool;
     void FailAsyncGenerator(Span span, const char* message);
     auto ParseAsyncClosure(const Token& asyncTok) -> E;
+    enum class ShorthandClosureForm
+    {
+        None,
+        SingleParam,
+        Parenthesized,
+        InvalidHeader
+    };
+    auto ShorthandClosureKind(const Token& first) const -> ShorthandClosureForm;
+    auto ParseShorthandClosure(const Token& first, bool parenthesized) -> E;
     auto ParseClosureLiteral(const Token& t, bool asyncClosure = false, size_t spanStart = SIZE_MAX) -> E;
     auto ParseExpressionBody(Function& f, bool closure = false) -> S;
     void ParseSignature(Function& f);

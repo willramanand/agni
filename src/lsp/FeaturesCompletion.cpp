@@ -161,6 +161,62 @@ auto Server::Completion(Document& document, const Json& params) -> Json
         {
             texts.emplace_back(std::move(candidate), start);
         }
+        // Close an unclosed block body (and any inner calls/indexes inside it)
+        // nested inside an enclosing call/index argument (e.g.
+        // `apply(item, x => { x.` or `apply(item, x => { helper(x.`).
+        if (const auto& open = k_Lexical.m_Open; open.size() >= 3)
+        {
+            const auto k_Outermost = std::find(open.begin(), open.end(), '{');
+            if (k_Outermost != open.end())
+            {
+                const auto k_OutermostIdx = static_cast<size_t>(k_Outermost - open.begin());
+                size_t innerBrace = open.size();
+                for (size_t i = open.size(); i > k_OutermostIdx + 1; --i)
+                {
+                    if (open[i - 1] == '{')
+                    {
+                        innerBrace = i - 1;
+                        break;
+                    }
+                }
+                if (innerBrace < open.size())
+                {
+                    size_t closeFrom = open.size();
+                    for (size_t i = innerBrace; i > k_OutermostIdx + 1; --i)
+                    {
+                        if (open[i - 1] == '(' || open[i - 1] == '[')
+                        {
+                            closeFrom = i - 1;
+                        }
+                    }
+                    if (closeFrom < open.size())
+                    {
+                        std::string closers;
+                        for (size_t i = open.size(); i > innerBrace + 1; --i)
+                        {
+                            closers += open[i - 1] == '(' ? ')' : ']';
+                        }
+                        closers += ';';
+                        for (size_t i = innerBrace + 1; i > closeFrom; --i)
+                        {
+                            closers += open[i - 1] == '{' ? '}' : open[i - 1] == '(' ? ')' : ']';
+                        }
+                        closers += ';';
+                        auto candidate =
+                            text.substr(0, start) + std::string(k_ProbeIdentifier) + closers + text.substr(end);
+                        const bool k_Dup = std::any_of(texts.begin(), texts.end(),
+                                                       [&](const auto& entry)
+                                                       {
+                                                           return entry.first == candidate;
+                                                       });
+                        if (!k_Dup)
+                        {
+                            texts.emplace_back(std::move(candidate), start);
+                        }
+                    }
+                }
+            }
+        }
         for (auto& [candidate, focus] : texts)
         {
             // D256: an earlier miss is let go so this probe may recheck its program;

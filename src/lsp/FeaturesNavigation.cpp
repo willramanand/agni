@@ -301,7 +301,7 @@ auto Server::ResolveAt(Analysis& analysis, size_t offset) -> std::optional<Symbo
                     {
                         for (const auto& fn : rootUnit.m_Module.m_Functions)
                         {
-                            if (fn.m_Span.m_Start <= offset && offset < fn.m_Span.m_End)
+                            if (!fn.m_Closure && fn.m_Span.m_Start <= offset && offset < fn.m_Span.m_End)
                             {
                                 const auto k_Dot = fn.m_Name.rfind('.');
                                 ownerName = !fn.m_DestructorTarget.empty() ? fn.m_DestructorTarget
@@ -426,7 +426,7 @@ auto FindOwnerWord(const Analysis& analysis, size_t offset) -> std::optional<Own
     {
         for (const auto& function : analysis.m_Program->m_Units[0]->m_Module.m_Functions)
         {
-            if (function.m_Span.m_Start <= offset && offset < function.m_Span.m_End)
+            if (!function.m_Closure && function.m_Span.m_Start <= offset && offset < function.m_Span.m_End)
             {
                 const auto k_Dot = function.m_Name.find('.');
                 word.m_Owner = !function.m_DestructorTarget.empty() ? function.m_DestructorTarget

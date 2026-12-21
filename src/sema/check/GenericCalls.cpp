@@ -556,12 +556,18 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
             else if (parameter.FnPointer() || parameter.FnInterface())
             {
                 boundSig = &parameter;
+                if (parameter.FnInterface())
+                {
+                    const std::string k_Spelled = parameter.m_Name.Str();
+                    ifaceKind = k_Spelled.substr(0, k_Spelled.find('('));
+                }
             }
             else if ((parameter.Reference() || parameter.m_Form == Type::Form::Owner) && parameter.m_Element &&
                      parameter.m_Element->FnInterface())
             {
                 boundSig = parameter.m_Element.get();
-                ifaceKind = parameter.m_Element->m_Name.Str();
+                const std::string k_Spelled = parameter.m_Element->m_Name.Str();
+                ifaceKind = k_Spelled.substr(0, k_Spelled.find('('));
             }
             if (boundSig && boundSig->m_Params)
             {

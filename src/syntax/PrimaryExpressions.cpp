@@ -51,6 +51,29 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
         }
         return left;
     }
+    if (m_LanguageMode == LanguageMode::Beta2026 && !m_DisallowShorthandClosure)
+    {
+        const auto k_Shorthand = ShorthandClosureKind(t);
+        if (k_Shorthand == ShorthandClosureForm::InvalidHeader)
+        {
+            Fail("E0003", "shorthand closures do not accept parameter types or modifiers; use 'fn(...)'", t.m_Span);
+            return {};
+        }
+        if (k_Shorthand != ShorthandClosureForm::None)
+        {
+            left = ParseShorthandClosure(t, k_Shorthand == ShorthandClosureForm::Parenthesized);
+            if (m_Stopped)
+            {
+                return {};
+            }
+            if (lowest <= 13 && At("("))
+            {
+                Fail("E0003", "parenthesize a closure literal before calling it", Peek().m_Span);
+                return {};
+            }
+            return left;
+        }
+    }
     if (t.m_Text == "async" && (At("|") || At("||")))
     {
         FailNote("E0003", "expected expression", Peek().m_Span,
@@ -120,6 +143,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
             m_LocalNames.insert(m_LocalNames.end(), arm->m_Bindings.begin(), arm->m_Bindings.end());
             if (Eat("if"))
             { // L8 (D649) guard
+                const ShorthandClosureScope k_GuardScope(*this, true);
                 arm->m_Guard = ParseExpression(1, false);
                 if (m_Stopped)
                 {
@@ -133,15 +157,18 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
                 m_LocalNames.resize(k_OuterLocals);
                 return {};
             }
-            if (At("{"))
             {
-                arm->m_Body = ParseBlock();
-                Eat(",");
-            }
-            else
-            {
-                arm->m_Expr = ParseExpression();
-                Need(",");
+                const ShorthandClosureScope k_BodyScope(*this, false);
+                if (At("{"))
+                {
+                    arm->m_Body = ParseBlock();
+                    Eat(",");
+                }
+                else
+                {
+                    arm->m_Expr = ParseExpression();
+                    Need(",");
+                }
             }
             m_LocalNames.resize(k_OuterLocals);
             if (m_Stopped)
@@ -205,6 +232,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
                 left->m_Kind = Expr::Kind::Call;
                 left->m_ContextualCall = true;
                 Mark(Take(), SyntaxLayout::Role::List);
+                const ShorthandClosureScope k_ArgsScope(*this, false);
                 if (!At(")"))
                 {
                     do
@@ -334,6 +362,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
     }
     else if (t.m_Text == "(")
     {
+        const ShorthandClosureScope k_ParenScope(*this, false);
         if (At(")"))
         {
             Fail("E0003", "empty tuple literal '()' does not exist", Peek().m_Span);
@@ -411,6 +440,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
     }
     else if (t.m_Text == "[")
     {
+        const ShorthandClosureScope k_BracketScope(*this, false);
         Mark(t, SyntaxLayout::Role::List);
         left = MakeExpr();
         left->m_Kind = Expr::Kind::ArrayLiteral;
@@ -678,6 +708,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
                 left->m_Span = callee->m_Span;
                 left->m_Args.push_back(std::move(callee));
                 Mark(Take(), SyntaxLayout::Role::List);
+                const ShorthandClosureScope k_ArgsScope(*this, false);
                 if (!At(")"))
                 {
                     do
@@ -714,6 +745,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
             {
                 m_LayoutQueryUsed = true;
             }
+            const ShorthandClosureScope k_ArgsScope(*this, false);
             if (!At(")"))
             {
                 do
@@ -911,6 +943,7 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
         }
         if (At("[") && lowest <= 13)
         {
+            const ShorthandClosureScope k_IndexScope(*this, false);
             Mark(Take(), SyntaxLayout::Role::Tight);
             auto index = MakeExpr();
             index->m_Kind = Expr::Kind::Index;

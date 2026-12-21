@@ -999,6 +999,100 @@ fn main(): i32 {
         self.assertEqual(client.stop(), 0)
 
     # ------------------------------------------------------------------
+    # B04: Formatter idempotence + LSP hover, completion, and rename
+    # ------------------------------------------------------------------
+    def test_b04_shorthand_closure_formatter_and_lsp(self):
+        fmt_src = (
+            "module b04_fmt;\n\n"
+            "fn demo() {\n"
+            "    let a = filter(items, x => x.active);\n"
+            "    let b = sort_by(items, (a, b) => a.key < b.key);\n"
+            "    let c = run(() => refresh());\n"
+            "    each(items, x => { process(x); });\n"
+            "    let d = curry(x => y => x + y);\n"
+            "}\n"
+        )
+        formatted = self.fmt_stable(fmt_src, self.tmp / "b04_fmt.agni", language="2026")
+        self.assertIn("x => x.active", formatted)
+        self.assertIn("(a, b) => a.key < b.key", formatted)
+        self.assertIn("() => refresh()", formatted)
+        self.assertIn("x => {", formatted)
+        self.assertIn("process(x);", formatted)
+        self.assertIn("x => y => x + y", formatted)
+
+        lsp_src = """module main;
+
+struct Item {
+    x: i32;
+    active: bool;
+}
+fn Item.score(): i32 => self.x;
+
+fn check_item<F: Fn(Item): bool>(it: Item, cb: F): bool => cb(it);
+
+fn main(): i32 {
+    let x = 99;
+    let it = Item { x: 1, active: true };
+    let ok = check_item(it, x => x.active && x.x == 1);
+    return if (ok) { x - 99 } else { 1 };
+}
+"""
+        proj, files = self.write_project("b04_lsp", {"src/main.agni": lsp_src}, language="2026")
+        main_path = files["src/main.agni"]
+        client = self.start_lsp(proj)
+        client.open(main_path, lsp_src, version=1)
+        self.assertEqual(errors(client.diagnostics(main_path, version=1)), [])
+
+        # Hover on shorthand closure parameter `x` shows inferred type `Item`
+        hover_res = client.result(
+            "textDocument/hover",
+            {
+                "textDocument": {"uri": uri(main_path)},
+                "position": pos_at(lsp_src, "x => x.active"),
+            },
+        )
+        txt = hover_text(hover_res)
+        self.assertIn("Item", txt, f"expected inferred type Item in hover for shorthand param x:\n{txt}")
+
+        # Rename shorthand param `x` -> `item` (updates decl & body uses only, preserving `.x` and outer local `x`)
+        rename_edit = client.result(
+            "textDocument/rename",
+            {
+                "textDocument": {"uri": uri(main_path)},
+                "position": pos_at(lsp_src, "x => x.active"),
+                "newName": "item",
+            },
+        )
+        after_rename = apply_workspace_edit(rename_edit, {main_path: lsp_src})[main_path]
+        self.assertIn("item => item.active && item.x == 1", after_rename)
+        self.assertIn("let x = 99;", after_rename)
+        self.assertIn("return if (ok) { x - 99 } else { 1 };", after_rename)
+        self.assertIn("x: i32;", after_rename)
+        self.assertIn("fn Item.score(): i32 => self.x;", after_rename)
+        self.assertIn("Item { x: 1, active: true }", after_rename)
+
+        # Member completion on `x.` inside `x => x.`
+        comp_src = lsp_src.replace(
+            "check_item(it, x => x.active && x.x == 1);",
+            "check_item(it, x => x.);",
+            1,
+        )
+        client.change(main_path, comp_src, version=2)
+        client.diagnostics(main_path, version=2)
+        comp_res = client.result(
+            "textDocument/completion",
+            {
+                "textDocument": {"uri": uri(main_path)},
+                "position": pos_at(comp_src, "x => x.", delta=len("x => x.")),
+            },
+        )
+        labels = completion_labels(comp_res)
+        for member in ("active", "x", "score"):
+            self.assertIn(member, labels, f"x. completion inside shorthand closure missing {member}: {labels}")
+        client.alive()
+        self.assertEqual(client.stop(), 0)
+
+    # ------------------------------------------------------------------
     # M03: Incremental invalidation across producer changes
     # ------------------------------------------------------------------
     def test_m03_incremental_invalidation_parent_delegation_default_receiver(self):

@@ -45,9 +45,41 @@ auto Space(char c) -> bool
     return c == ' ' || c == '\t' || c == '\r' || c == '\n';
 }
 // Words that precede a parenthesis without calling anything.
-constexpr std::array<std::string_view, 18> k_NotCallees = {"if",      "while", "match", "return",   "else", "let",
-                                                           "var",     "as",    "try",   "move",     "new",  "defer",
-                                                           "discard", "drop",  "break", "continue", "true", "false"};
+constexpr std::array<std::string_view, 21> k_NotCallees = {
+    "if",     "while", "match", "return",   "else", "let",   "var",   "as",    "try",  "move", "fn",
+    "new",    "defer", "discard", "drop",   "break", "continue", "true", "false", "async", "await"};
+// True when a closed `(...)` frame is immediately followed by `=>` (shorthand
+// closure parameter list or match pattern arm, not a call).
+auto IsFollowedByArrow(const std::string& text, const ScanFrame& frame) -> bool
+{
+    if (frame.m_End == TextScan::k_Unclosed)
+    {
+        return false;
+    }
+    size_t pos = static_cast<size_t>(frame.m_End) + 1;
+    while (pos < text.size())
+    {
+        if (Space(text[pos]))
+        {
+            ++pos;
+            continue;
+        }
+        if (text.compare(pos, 2, "//") == 0)
+        {
+            const auto k_Nl = text.find('\n', pos + 2);
+            pos = k_Nl == std::string::npos ? text.size() : k_Nl + 1;
+            continue;
+        }
+        if (text.compare(pos, 2, "/*") == 0)
+        {
+            const auto k_End = text.find("*/", pos + 2);
+            pos = k_End == std::string::npos ? text.size() : k_End + 2;
+            continue;
+        }
+        break;
+    }
+    return pos + 1 < text.size() && text[pos] == '=' && text[pos + 1] == '>';
+}
 // The identifier a `(` at `open` applies to, unless it is a keyword's or a
 // declaration's parameter list (`fn name(`).
 auto CalleeBefore(const std::string& text, size_t open) -> std::optional<Span>
@@ -95,35 +127,105 @@ auto ClosedCall(const std::string& text, const TextScan& scan, int32_t frame, si
         return k_Head + text.substr(call.m_End);
     }
     std::string closers;
-    bool inBody = false;
+    int32_t bodyFrame = -1;
     for (auto at = frame; at >= 0; at = scan.m_Frames[static_cast<size_t>(at)].m_Parent)
     {
         const auto k_Open = scan.m_Frames[static_cast<size_t>(at)].m_Open;
         if (k_Open == '{')
         {
-            inBody = true;
+            bodyFrame = at;
             break;
         }
         closers += k_Open == '(' ? ')' : ']';
     }
-    if (!inBody)
+    if (bodyFrame < 0)
     {
         return {};
     }
     // An open block above the call (`unsafe { poke(p, |` mid-edit: the file's
     // last `}` closes the block, so the fn body stays open) gets its `}` at the
-    // text end (c-debt-batch2).
-    std::string tail;
-    for (auto at = frame; at >= 0; at = scan.m_Frames[static_cast<size_t>(at)].m_Parent)
+    // text end (c-debt-batch2). When an unclosed call/index encloses that block
+    // (e.g. `apply(v, x => { helper(x, |`), close the block and wrapper before
+    // the rest of the file so the outer call still parses.
+    int32_t outermost = bodyFrame;
+    for (auto at = bodyFrame; at >= 0; at = scan.m_Frames[static_cast<size_t>(at)].m_Parent)
+    {
+        if (scan.m_Frames[static_cast<size_t>(at)].m_Open == '{')
+        {
+            outermost = at;
+        }
+    }
+    int32_t stopAt = -1;
+    for (auto at = scan.m_Frames[static_cast<size_t>(bodyFrame)].m_Parent; at >= 0 && at != outermost;
+         at = scan.m_Frames[static_cast<size_t>(at)].m_Parent)
     {
         const auto& above = scan.m_Frames[static_cast<size_t>(at)];
-        if (above.m_Open == '{' && above.m_End == TextScan::k_Unclosed)
+        if (above.m_End == TextScan::k_Unclosed && (above.m_Open == '(' || above.m_Open == '['))
+        {
+            stopAt = at;
+        }
+    }
+    const auto k_Line = text.find('\n', offset);
+    std::string wrapTail;
+    std::string tail;
+    if (stopAt >= 0)
+    {
+        size_t wrapCloses = 0;
+        for (auto at = bodyFrame; at >= 0; at = scan.m_Frames[static_cast<size_t>(at)].m_Parent)
+        {
+            const auto& above = scan.m_Frames[static_cast<size_t>(at)];
+            if (above.m_Open == '{')
+            {
+                wrapTail += "\n}";
+                ++wrapCloses;
+            }
+            else
+            {
+                wrapTail += above.m_Open == '(' ? ')' : ']';
+            }
+            if (at == stopAt)
+            {
+                break;
+            }
+        }
+        wrapTail += ';';
+        size_t totalOpens = 0;
+        size_t matchedCloses = 0;
+        for (auto at = bodyFrame; at >= 0; at = scan.m_Frames[static_cast<size_t>(at)].m_Parent)
+        {
+            const auto& above = scan.m_Frames[static_cast<size_t>(at)];
+            if (above.m_Open == '{')
+            {
+                ++totalOpens;
+                if (above.m_End != TextScan::k_Unclosed && k_Line != std::string::npos &&
+                    static_cast<size_t>(above.m_End) > k_Line)
+                {
+                    ++matchedCloses;
+                }
+            }
+            if (at == outermost)
+            {
+                break;
+            }
+        }
+        for (size_t i = matchedCloses + wrapCloses; i < totalOpens; ++i)
         {
             tail += "\n}";
         }
     }
-    const auto k_Line = text.find('\n', offset);
-    return k_Head + closers + ";" + (k_Line == std::string::npos ? std::string{} : text.substr(k_Line)) + tail;
+    else
+    {
+        for (auto at = frame; at >= 0; at = scan.m_Frames[static_cast<size_t>(at)].m_Parent)
+        {
+            const auto& above = scan.m_Frames[static_cast<size_t>(at)];
+            if (above.m_Open == '{' && above.m_End == TextScan::k_Unclosed)
+            {
+                tail += "\n}";
+            }
+        }
+    }
+    return k_Head + closers + ";" + wrapTail + (k_Line == std::string::npos ? std::string{} : text.substr(k_Line)) +
+           tail;
 }
 // UTF-16 code units of the UTF-8 text between two byte offsets, advanced
 // incrementally (label ranges come in order).
@@ -466,7 +568,7 @@ auto Server::SignatureHelp(Document& document, const Json& params) -> Json
     for (auto frame = k_Scan.m_Innermost[0]; frame >= 0; frame = k_Scan.m_Frames[static_cast<size_t>(frame)].m_Parent)
     {
         const auto& candidate = k_Scan.m_Frames[static_cast<size_t>(frame)];
-        if (candidate.m_Open != '(')
+        if (candidate.m_Open != '(' || IsFollowedByArrow(text, candidate))
         {
             continue;
         }

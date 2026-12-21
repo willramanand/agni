@@ -77,6 +77,7 @@ auto Parser::Precedence(const std::string& op) -> int
 
 void Parser::ParseInitializer(Expr& e)
 {
+    const ShorthandClosureScope k_InitScope(*this, false);
     MarkPrevious(SyntaxLayout::Role::List);
     e.m_Kind = Expr::Kind::Initializer;
     if (!At("}"))
@@ -446,6 +447,350 @@ auto Parser::ParseAsyncClosure(const Token& asyncTok) -> E
     const auto k_FnKw = Take();
     return ParseClosureLiteral(k_FnKw, /*asyncClosure=*/true,
                                /*spanStart=*/asyncTok.m_Span.m_Start);
+}
+
+auto Parser::ShorthandClosureKind(const Token& first) const -> ShorthandClosureForm
+{
+    if (m_LanguageMode != LanguageMode::Beta2026 || m_DisallowShorthandClosure)
+    {
+        return ShorthandClosureForm::None;
+    }
+    if (first.m_Kind == Token::Kind::Word)
+    {
+        if (!ReservedWord(first.m_Text) && ValidIdentifier(first.m_Text) && At("=>"))
+        {
+            return ShorthandClosureForm::SingleParam;
+        }
+        return ShorthandClosureForm::None;
+    }
+    if (first.m_Text != "(" || m_TypeRemainder.has_value())
+    {
+        return ShorthandClosureForm::None;
+    }
+    static constexpr size_t k_MaxParams = 64;
+    static constexpr size_t k_MaxScanTokens = 256;
+    const auto k_ReturnTypeArrowFollows = [&](size_t colonIdx) -> bool
+    {
+        size_t paren = 0;
+        size_t bracket = 0;
+        size_t angle = 0;
+        const size_t k_End = std::min(m_Tokens.size(), colonIdx + 1 + k_MaxParams);
+        for (size_t k = colonIdx + 1; k < k_End; ++k)
+        {
+            const auto& tok = m_Tokens[k];
+            if (tok.m_Kind == Token::Kind::End || tok.m_Text == "{" || tok.m_Text == "}" ||
+                (tok.m_Text == ";" && bracket == 0))
+            {
+                return false;
+            }
+            if (tok.m_Text == "(")
+            {
+                ++paren;
+            }
+            else if (tok.m_Text == ")")
+            {
+                if (paren == 0)
+                {
+                    return false;
+                }
+                --paren;
+            }
+            else if (tok.m_Text == "[")
+            {
+                ++bracket;
+            }
+            else if (tok.m_Text == "]")
+            {
+                if (bracket == 0)
+                {
+                    return false;
+                }
+                --bracket;
+            }
+            else if (tok.m_Text == "<")
+            {
+                ++angle;
+            }
+            else if (angle > 0 && !tok.m_Text.empty() && tok.m_Text.front() == '>')
+            {
+                size_t closes = 0;
+                while (closes < tok.m_Text.size() && tok.m_Text[closes] == '>')
+                {
+                    ++closes;
+                }
+                angle -= std::min(angle, closes);
+            }
+            else if (paren == 0 && bracket == 0 && angle == 0)
+            {
+                if (tok.m_Text == ",")
+                {
+                    return false;
+                }
+                if (tok.m_Text == "=>")
+                {
+                    return k > colonIdx + 1;
+                }
+            }
+        }
+        return false;
+    };
+    if (m_Position < m_Tokens.size() && m_Tokens[m_Position].m_Text == ")")
+    {
+        if (m_Position + 1 < m_Tokens.size())
+        {
+            if (m_Tokens[m_Position + 1].m_Text == "=>")
+            {
+                return ShorthandClosureForm::Parenthesized;
+            }
+            if (m_Tokens[m_Position + 1].m_Text == ":" && k_ReturnTypeArrowFollows(m_Position + 1))
+            {
+                return ShorthandClosureForm::InvalidHeader;
+            }
+        }
+        return ShorthandClosureForm::None;
+    }
+    size_t i = m_Position;
+    size_t params = 0;
+    bool valid = true;
+    while (i < m_Tokens.size())
+    {
+        const auto& tok = m_Tokens[i];
+        if (tok.m_Kind != Token::Kind::Word || ReservedWord(tok.m_Text) || !ValidIdentifier(tok.m_Text))
+        {
+            valid = false;
+            break;
+        }
+        ++params;
+        if (params > k_MaxParams)
+        {
+            valid = false;
+            break;
+        }
+        ++i;
+        if (i < m_Tokens.size() && m_Tokens[i].m_Text == ",")
+        {
+            ++i;
+            if (i < m_Tokens.size() && m_Tokens[i].m_Text == ")")
+            {
+                break;
+            }
+            continue;
+        }
+        if (i < m_Tokens.size() && m_Tokens[i].m_Text == ")")
+        {
+            break;
+        }
+        valid = false;
+        break;
+    }
+    if (valid && i < m_Tokens.size() && m_Tokens[i].m_Text == ")")
+    {
+        if (i + 1 < m_Tokens.size())
+        {
+            if (m_Tokens[i + 1].m_Text == "=>")
+            {
+                return ShorthandClosureForm::Parenthesized;
+            }
+            if (m_Tokens[i + 1].m_Text == ":" && k_ReturnTypeArrowFollows(i + 1))
+            {
+                return ShorthandClosureForm::InvalidHeader;
+            }
+        }
+        return ShorthandClosureForm::None;
+    }
+    // Near-miss check: typed or modified parameter header `(...) =>` or
+    // return-typed header `(...): R =>`.
+    size_t parenDepth = 1;
+    size_t bracketDepth = 0;
+    size_t topCommas = 0;
+    bool sawTypeOrMod = false;
+    const size_t k_Limit = std::min(m_Tokens.size(), m_Position + k_MaxScanTokens);
+    for (size_t j = m_Position; j < k_Limit; ++j)
+    {
+        const auto& tok = m_Tokens[j];
+        if (tok.m_Kind == Token::Kind::End || tok.m_Text == "{" || tok.m_Text == "}" ||
+            (tok.m_Text == ";" && bracketDepth == 0))
+        {
+            return ShorthandClosureForm::None;
+        }
+        if (tok.m_Text == "(")
+        {
+            ++parenDepth;
+        }
+        else if (tok.m_Text == ")")
+        {
+            --parenDepth;
+            if (parenDepth == 0)
+            {
+                if (bracketDepth == 0 && j + 1 < m_Tokens.size())
+                {
+                    if (sawTypeOrMod && m_Tokens[j + 1].m_Text == "=>")
+                    {
+                        return ShorthandClosureForm::InvalidHeader;
+                    }
+                    if (m_Tokens[j + 1].m_Text == ":" && k_ReturnTypeArrowFollows(j + 1))
+                    {
+                        return ShorthandClosureForm::InvalidHeader;
+                    }
+                }
+                return ShorthandClosureForm::None;
+            }
+        }
+        else if (tok.m_Text == "[")
+        {
+            ++bracketDepth;
+        }
+        else if (tok.m_Text == "]")
+        {
+            if (bracketDepth == 0)
+            {
+                return ShorthandClosureForm::None;
+            }
+            --bracketDepth;
+        }
+        else if (parenDepth == 1 && bracketDepth == 0)
+        {
+            if (tok.m_Text == ",")
+            {
+                if (++topCommas > k_MaxParams)
+                {
+                    return ShorthandClosureForm::None;
+                }
+            }
+            else if (tok.m_Text == ":" && j > m_Position && m_Tokens[j - 1].m_Kind == Token::Kind::Word)
+            {
+                sawTypeOrMod = true;
+            }
+            else if (tok.m_Kind == Token::Kind::Word &&
+                     (tok.m_Text == "var" || tok.m_Text == "pin" || tok.m_Text == "params" || tok.m_Text == "move"))
+            {
+                sawTypeOrMod = true;
+            }
+        }
+    }
+    return ShorthandClosureForm::None;
+}
+
+auto Parser::ParseShorthandClosure(const Token& first, bool parenthesized) -> E
+{
+    Function f;
+    f.m_Name = "$closure" + std::to_string(m_ClosureCount++);
+    f.m_Span = first.m_Span;
+    f.m_Closure = true;
+    f.m_ClosureOuter = m_LocalNames;
+    auto savedTypes = m_TypeParameterNames;
+    const auto k_SavedLocals = m_LocalNames;
+    auto outerGenerics = m_EnclosingGenerics;
+    for (const auto& name : savedTypes)
+    {
+        if (std::ranges::none_of(outerGenerics,
+                                 [&](const GenericParam& g)
+                                 {
+                                     return g.m_Name == name;
+                                 }))
+        {
+            GenericParam owner;
+            owner.m_Name = name;
+            owner.m_Span = first.m_Span;
+            outerGenerics.push_back(std::move(owner));
+        }
+    }
+    const auto k_Restore = [&]
+    {
+        m_TypeParameterNames = std::move(savedTypes);
+        m_LocalNames = k_SavedLocals;
+        m_EnclosingGenerics = std::move(outerGenerics);
+    };
+    const auto k_AddParam = [&](const Token& paramTok) -> bool
+    {
+        if (std::ranges::any_of(f.m_Parameters,
+                                [&](const Parameter& existing)
+                                {
+                                    return existing.m_Name == paramTok.m_Text;
+                                }))
+        {
+            Fail("E0101", "duplicate parameter '" + paramTok.m_Text + "'", paramTok.m_Span);
+            return false;
+        }
+        Parameter param;
+        param.m_Name = paramTok.m_Text;
+        param.m_Type = Type{""};
+        param.m_Span = paramTok.m_Span;
+        f.m_Parameters.push_back(std::move(param));
+        return true;
+    };
+    if (parenthesized)
+    {
+        Mark(first, SyntaxLayout::Role::List);
+        if (!At(")"))
+        {
+            do
+            {
+                const auto k_Param = ParseIdentifier();
+                if (m_Stopped || !k_AddParam(k_Param))
+                {
+                    k_Restore();
+                    return {};
+                }
+            } while (Eat(",") && !At(")"));
+        }
+        Need(")");
+        if (m_Stopped)
+        {
+            k_Restore();
+            return {};
+        }
+    }
+    else if (!k_AddParam(first))
+    {
+        k_Restore();
+        return {};
+    }
+    const size_t k_FirstToken = m_Position;
+    m_TypeParameterNames = std::move(savedTypes);
+    m_EnclosingGenerics = outerGenerics;
+    for (const auto& p : f.m_Parameters)
+    {
+        m_LocalNames.push_back(p.m_Name);
+    }
+    const bool k_BlockBody =
+        At("=>") && !m_TypeRemainder && m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Text == "{";
+    if (k_BlockBody)
+    {
+        Take();
+        f.m_InferClosureResult = false;
+        f.m_ExpressionBody = false;
+        f.m_Result = Type{""};
+        f.m_Body = ParseBlock();
+    }
+    else
+    {
+        f.m_InferClosureResult = true;
+        f.m_Body = ParseExpressionBody(f, true);
+    }
+    m_LocalNames = k_SavedLocals;
+    if (m_Stopped)
+    {
+        return {};
+    }
+    for (size_t i = k_FirstToken; i < m_Position && f.m_Generics.empty(); ++i)
+    {
+        if (m_Tokens[i].m_Kind == Token::Kind::Word && std::ranges::any_of(outerGenerics,
+                                                                           [&](const GenericParam& g)
+                                                                           {
+                                                                               return g.m_Name == m_Tokens[i].m_Text;
+                                                                           }))
+        {
+            f.m_Generics = outerGenerics;
+        }
+    }
+    f.m_Span.m_End = f.m_Body->m_Span.m_End;
+    auto name = MakeExpr();
+    name->m_Kind = Expr::Kind::Name;
+    name->m_Text = f.m_Name;
+    name->m_Span = f.m_Span;
+    m_Closures.push_back(std::move(f));
+    return name;
 }
 
 auto Parser::ParseClosureLiteral(const Token& t, bool asyncClosure, size_t spanStart) -> E

@@ -1239,8 +1239,11 @@ auto Server::Rename(Document& document, const Json& params) -> Json
         std::vector<size_t> starts;
         starts.reserve(module.m_Functions.size());
         for (const auto& function : module.m_Functions)
-        { // methods `fn T.m` included
-            starts.push_back(function.m_Span.m_Start);
+        { // methods `fn T.m` included; closures share their enclosing item's scope
+            if (!function.m_Closure)
+            {
+                starts.push_back(function.m_Span.m_Start);
+            }
         }
         for (const auto& structure : module.m_Structures)
         {

@@ -1334,30 +1334,251 @@ fn main(): i32 {
         self.check_fail(linear_fail, code="E0208", contains="linear field 't'")
 
     # ------------------------------------------------------------------
-    # B04: Production rejects shorthand closure; `fn(x) => x + 1` works
+    # B04: §11.1 Shorthand closures (production Beta2026)
     # ------------------------------------------------------------------
-    def test_b04_shorthand_closure_rejected_in_production(self):
+    def test_b04_shorthand_closures_production_and_rejects(self):
         ok_src = self.write_file(
             "b04_ok.agni",
             """module b04_ok;
+struct Item {
+    active: bool;
+    key: i32;
+}
+struct Cell {
+    v: i32;
+}
+struct NonCopy {
+    p: own Cell;
+}
+struct Holder {
+    v: i32;
+}
+fn Holder.m(): i32 => self.v;
+fn refresh(): i32 => 14;
+fn consume_nc(r: NonCopy): i32 => r.p.v;
+
 fn apply<T, F: Fn(T): T>(x: T, cb: F): T => cb(move x);
+fn apply_cb<T, F: Fn(T): T>(cb: F, x: T): T => cb(move x);
+fn apply_pair<F: Fn(i32, i32): i32>(a: i32, b: i32, cb: F): i32 => cb(a, b);
+fn apply_item<F: Fn(Item): bool>(item: Item, cb: F): bool => cb(item);
+fn apply_cmp<F: Fn(Item, Item): bool>(a: Item, b: Item, cb: F): bool => cb(a, b);
+fn apply_zero<F: Fn(): i32>(cb: F): i32 => cb();
+fn apply_mut_zero<F: FnMut()>(var cb: F) { cb(); }
+fn apply_mut_arg<F: FnMut(i32)>(x: i32, var cb: F) { cb(x); }
+fn apply_once<T, F: FnOnce(T): T>(x: T, cb: F): T => cb(move x);
+fn apply_once_zero<F: FnOnce(): i32>(cb: F): i32 => cb();
+fn apply_nested(cb: fn(i32): fn(i32): i32, a: i32, b: i32): i32 => cb(a)(b);
+fn apply_pred<F: Fn(i32): bool>(cb: F, x: i32): bool => cb(x);
+fn bump_counter(c: &mut i32) { *c += 1; }
+fn add_to(c: &mut i32, delta: i32) { *c += delta; }
+
 fn main(): i32 {
-    return apply(41, fn(x) => x + 1) - 42;
+    let it_a = Item { active: true, key: 3 };
+    let it_b = Item { active: false, key: 8 };
+
+    // Single param expression & parenthesized single param
+    if (!apply_item(it_a, x => x.active)) { return 1; }
+    if (apply_item(it_b, x => x.active)) { return 2; }
+    if (apply(10, x => x + 1) != 11) { return 3; }
+    if (apply(6, (x) => x * 2) != 12) { return 4; }
+
+    // Multi-param expressions
+    if (!apply_cmp(it_a, it_b, (a, b) => a.key < b.key)) { return 5; }
+    if (apply_cmp(it_b, it_a, (a, b) => a.key < b.key)) { return 6; }
+    if (apply_pair(7, 8, (a, b) => a + b) != 15) { return 7; }
+
+    // Zero-param expression & block
+    if (apply_zero(() => refresh()) != 14) { return 8; }
+    if (apply_zero(() => { return 7; }) != 7) { return 9; }
+
+    // Block body with void side effect & explicit return
+    var total = 0;
+    apply_mut_arg(6, x => { total += x; });
+    apply_mut_arg(4, x => { total += x; });
+    if (total != 10) { return 10; }
+    if (apply(5, x => { let d = x * 2; return d + 1; }) != 11) { return 11; }
+
+    // Nested right-associative arrow (non-capturing inner fits fn(i32): fn(i32): i32)
+    let nested: fn(i32): fn(i32): i32 = x => y => y * 2 + 1;
+    if (apply_nested(nested, 9, 4) != 9) { return 12; }
+
+    // Generic callback inference: forward & reversed argument order
+    if (apply(10, x => x + 5) != 15) { return 13; }
+    if (apply_cb(x => x + 5, 10) != 15) { return 14; }
+
+    // Capture inference: immutable `&`, mutable `&mut` (FnMut), noncopyable move-out (FnOnce), Copy
+    let shared_nc = NonCopy { p: new Cell { v: 13 } };
+    if (apply_zero(() => shared_nc.p.v) != 13) { return 15; }
+    var mut_acc = 1;
+    apply_mut_zero(() => { mut_acc += 9; });
+    if (mut_acc != 10) { return 16; }
+    let move_nc = NonCopy { p: new Cell { v: 17 } };
+    if (apply_once_zero(() => consume_nc(move move_nc)) != 17) { return 17; }
+    let copy_bias: i32 = 5;
+    if (apply(10, x => x + copy_bias) != 15) { return 18; }
+
+    // Retained explicit forms side-by-side
+    let r = NonCopy { p: new Cell { v: 20 } };
+    if (apply(41, fn(x) => x + 1) != 42) { return 19; }
+    if (apply(40, fn(x: i32): i32 => x + 1) != 41) { return 20; }
+    if (apply_once(2, fn [move r](x: i32): i32 => r.p.v + x) != 22) { return 21; }
+
+    // Parenthesized shorthand closure with typed callable context, then called
+    let five: i32 = 5;
+    let inc_p: fn(i32): i32 = (x => x + 1);
+    let imm: i32 = inc_p(five);
+    if (imm != 6) { return 22; }
+
+    // Disambiguation: match arm, match guards (bare/paren/nested shorthand),
+    // match returning shorthand closure, void expr-bodied shorthand,
+    // expr-bodied method, parenthesized expr, tuple, bitwise OR
+    let v = 9;
+    let mv = match v {
+        0 => 1,
+        _ => 2,
+    };
+    if (mv != 2) { return 23; }
+    let ready = true;
+    let g1 = match 0 {
+        0 if ready => 11,
+        _ => 22,
+    };
+    let g2 = match 1 {
+        1 if (ready) => 33,
+        _ => 44,
+    };
+    let g3 = match 2 {
+        _ if apply_pred(x => x > 0, 5) => 55,
+        _ => 66,
+    };
+    if (g1 != 11 || g2 != 33 || g3 != 55) { return 27; }
+    var void_cnt = 0;
+    apply_mut_zero(() => bump_counter(&mut void_cnt));
+    if (void_cnt != 1) { return 28; }
+    apply_mut_arg(4, x => add_to(&mut void_cnt, x));
+    if (void_cnt != 5) { return 29; }
+    let k = 0;
+    let picked0: fn(i32): i32 = match k {
+        0 => x => x + 1,
+        _ => x => x + 2,
+    };
+    let k2 = 1;
+    let picked1: fn(i32): i32 = match k2 {
+        0 => x => x + 1,
+        _ => x => x + 2,
+    };
+    if (picked0(10) != 11 || picked1(10) != 12) { return 24; }
+    let holder = Holder { v: 25 };
+    if (holder.m() != 25) { return 25; }
+    let a = 5;
+    let b = 2;
+    let paren = (a + b);
+    let pair: (i32, i32) = (a, b);
+    let (pa, pb) = pair;
+    let bits = a | b;
+    if (paren != 7 || pa != 5 || pb != 2 || bits != 7) { return 26; }
+
+    return 0;
 }
 """,
         )
         self.build_and_run(ok_src, expected_rc=0)
 
-        bad_src = self.write_file(
-            "b04_bad.agni",
-            """module b04_bad;
-fn apply<T, F: Fn(T): T>(x: T, cb: F): T => cb(move x);
+        # a) Legacy mode rejects shorthand closure
+        legacy_src = self.write_file(
+            "b04_legacy.agni",
+            """module b04_legacy;
+fn apply<T, F: Fn(T): T>(x: T, cb: F): T {
+    return cb(move x);
+}
 fn main(): i32 {
     return apply(41, x => x + 1) - 42;
 }
 """,
         )
-        self.check_fail(bad_src, code="E0003", contains="=>")
+        legacy_proc = run_cmd(
+            AGNI_EXE,
+            "check",
+            legacy_src,
+            "--language=legacy",
+            "--cache-root",
+            self.cache,
+            expected=1,
+        )
+        self.assertRegex(legacy_proc.stderr, r"error E\d+:")
+
+        # b) Typed shorthand `(x: i32) => x + 1` rejected with guidance to use `fn(...)`
+        typed_src = self.write_file(
+            "b04_typed.agni",
+            """module b04_typed;
+fn apply<T, F: Fn(T): T>(x: T, cb: F): T => cb(move x);
+fn main(): i32 {
+    return apply(41, (x: i32) => x + 1) - 42;
+}
+""",
+        )
+        self.check_fail(typed_src, code="E0003", contains="fn(")
+
+        # c) Duplicate params `(a, a) => a` rejected
+        dup_src = self.write_file(
+            "b04_dup.agni",
+            """module b04_dup;
+fn apply_pair<F: Fn(i32, i32): i32>(a: i32, b: i32, cb: F): i32 => cb(a, b);
+fn main(): i32 {
+    return apply_pair(1, 2, (a, a) => a);
+}
+""",
+        )
+        self.check_fail(dup_src, regex=r"(?i)error E\d+:.*duplicate")
+
+        # d) Unparenthesized immediate call `x => x + 1(5)` rejected
+        unparen_src = self.write_file(
+            "b04_unparen_call.agni",
+            """module b04_unparen_call;
+fn main(): i32 {
+    let f: fn(i32): i32 = x => x + 1(5);
+    return f(1);
+}
+""",
+        )
+        self.check_fail(unparen_src, regex=r"error E\d+:")
+
+        # e) Missing expected type `let f = x => x + 1;` rejected cleanly (no `$closure` leak)
+        missing_ctx_src = self.write_file(
+            "b04_missing_ctx.agni",
+            """module b04_missing_ctx;
+fn main(): i32 {
+    let f = x => x + 1;
+    return 0;
+}
+""",
+        )
+        miss_proc = self.check_fail(missing_ctx_src, regex=r"error E\d+:")
+        self.assertNotIn("$closure", miss_proc.stderr)
+
+        # f) Pipe closure `|x|` still rejected
+        pipe_src = self.write_file(
+            "b04_pipe.agni",
+            """module b04_pipe;
+fn main(): i32 {
+    let f = |x| x + 1;
+    return 0;
+}
+""",
+        )
+        self.check_fail(pipe_src, code="E0003", contains="fn(")
+
+        # g) Return-typed shorthand `(x): i32 => x + 1` rejected with E0003 suggesting `fn(...)`
+        ret_typed_src = self.write_file(
+            "b04_ret_typed.agni",
+            """module b04_ret_typed;
+fn apply<T, F: Fn(T): T>(x: T, cb: F): T => cb(move x);
+fn main(): i32 {
+    return apply(41, (x): i32 => x + 1) - 42;
+}
+""",
+        )
+        self.check_fail(ret_typed_src, code="E0003", contains="fn(")
 
     # ------------------------------------------------------------------
     # B05: Field-scoped receiver view across modules + unauthorized + mut fn
