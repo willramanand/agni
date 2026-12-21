@@ -32,7 +32,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: willramanand/agni-packages
-          ref: af4a37087dd4d86b38247b02e4a0fb641c8bc5ee
+          ref: 6efb39c36f6975dda99faf6c1c43991e3a816e04
           path: agni-packages
           persist-credentials: false
       - name: Isolate package sources from repository scans
@@ -51,5 +51,32 @@ jobs:
           name: quality-stdlib
           path: ${{ runner.temp }}/quality-stdlib.json
           if-no-files-found: error
+      - name: Install ccache
+        run: |
+          if ! command -v ccache >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends ccache
+          fi
+      - name: Cache LLVM and Python toolchain
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/toolchain-cache
+          key: llvm-23-fast-${{ matrix.shard }}-${{ hashFiles('cmake/HostToolchains.json', 'scripts/host_toolchain.py', 'scripts/ci-linux.sh') }}
+      - name: Cache vendor-stage
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vendor-stage-cache
+          key: vendor-stage-linux-${{ hashFiles('cmake/HostToolchains.json', 'scripts/vendor_c.py', 'scripts/stage_vendors.py', 'third_party/vendor/**') }}
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-linux-${{ matrix.shard }}-${{ github.sha }}
+          restore-keys: |
+            ccache-linux-${{ matrix.shard }}-
+            ccache-linux-
       - name: Build, stage and run Fast shard
-        run: bash scripts/ci-linux.sh "${{ matrix.shard }}"
+        env:
+          AGNI_CI_TOOLCHAIN_CACHE: ${{ runner.temp }}/toolchain-cache
+          AGNI_VENDOR_STAGE_CACHE: ${{ runner.temp }}/vendor-stage-cache
+          CCACHE_MAXSIZE: 1G
+        run: CCACHE_DIR="$HOME/.cache/ccache" bash scripts/ci-linux.sh "${{ matrix.shard }}"

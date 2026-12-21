@@ -3,7 +3,36 @@ name: Compiler quality
 on:
   push:
     branches: ['**']
+    paths:
+      - 'src/**'
+      - 'include/**'
+      - 'tests/**'
+      - 'tools/fmt/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'scripts/check_*.py'
+      - 'scripts/ci-linux.sh'
+      - 'scripts/host_toolchain.py'
+      - 'docs/architecture/**'
+      - '.clang-format'
+      - '.clang-tidy'
+      - '.github/workflows/cpp-quality.yml'
   pull_request:
+    paths:
+      - 'src/**'
+      - 'include/**'
+      - 'tests/**'
+      - 'tools/fmt/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'scripts/check_*.py'
+      - 'scripts/ci-linux.sh'
+      - 'scripts/host_toolchain.py'
+      - 'docs/architecture/**'
+      - '.clang-format'
+      - '.clang-tidy'
+      - '.github/workflows/cpp-quality.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,23 +42,66 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  quality:
-    if: github.event_name == 'pull_request' || github.event.deleted == false
+  quality-branch:
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main' && github.event.deleted == false)
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - name: Verify compiler graph, style and complete host C++ checks
+      - name: Cache LLVM and Python toolchain
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/toolchain-cache
+          key: llvm-23-quality-${{ hashFiles('cmake/HostToolchains.json', 'scripts/host_toolchain.py', 'scripts/ci-linux.sh') }}
+      - name: Verify compiler graph, style and diff-scoped C++ checks
+        env:
+          AGNI_CI_TOOLCHAIN_CACHE: ${{ runner.temp }}/toolchain-cache
+          AGNI_TIDY_CHANGED_SINCE: origin/main
         run: bash scripts/ci-linux.sh release --quality
       - name: Save compiler graph and coverage
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: compiler-quality
+          name: compiler-quality-branch
           path: |
             ${{ runner.temp }}/agni-ci.*/build/compiler-graph.json
             ${{ runner.temp }}/agni-ci.*/build/compiler-layers.json
             ${{ runner.temp }}/agni-ci.*/build/*coverage*.json
           if-no-files-found: error
+
+  quality-full:
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.deleted == false) || github.event_name == 'workflow_dispatch'
+    name: Full quality / ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['0/4', '1/4', '2/4', '3/4']
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Cache LLVM and Python toolchain
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/toolchain-cache
+          key: llvm-23-quality-${{ hashFiles('cmake/HostToolchains.json', 'scripts/host_toolchain.py', 'scripts/ci-linux.sh') }}
+      - name: Verify compiler graph, style and sharded C++ checks
+        env:
+          AGNI_CI_TOOLCHAIN_CACHE: ${{ runner.temp }}/toolchain-cache
+          AGNI_QUALITY_SHARD: ${{ matrix.shard }}
+        run: bash scripts/ci-linux.sh release --quality
+      - name: Save compiler graph and coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compiler-quality-shard-${{ strategy.job-index }}
+          path: |
+            ${{ runner.temp }}/agni-ci.*/build/compiler-graph.json
+            ${{ runner.temp }}/agni-ci.*/build/compiler-layers.json
+            ${{ runner.temp }}/agni-ci.*/build/*coverage*.json
+          if-no-files-found: ignore

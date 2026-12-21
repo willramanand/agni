@@ -379,5 +379,112 @@ class ChangedScope(unittest.TestCase):
         self.assertEqual(self.scope_after("docs/x.md"), [])
 
 
+class Sharding(unittest.TestCase):
+    """parse_shard, shard_sources, and --shard CLI/report integration."""
+
+    def setUp(self):
+        shutil.rmtree(WORK, ignore_errors=True)
+        (WORK / "src").mkdir(parents=True)
+
+    def tearDown(self):
+        shutil.rmtree(WORK, ignore_errors=True)
+
+    def make_sources(self, specs):
+        paths = []
+        for name, size in specs:
+            path = WORK / "src" / name
+            path.write_bytes(b"a" * size)
+            paths.append(path)
+        return paths
+
+    def test_parse_shard_valid_and_invalid(self):
+        for spec, expected in (("0/4", (0, 4)), ("3/4", (3, 4)), ("0/1", (0, 1)), ("10/12", (10, 12))):
+            with self.subTest(spec=spec):
+                self.assertEqual(check_cpp.parse_shard(spec), expected)
+        for spec in ("bad", "-1/4", "4/4", "0/0", "0/-1", "1/2/3", "0/ 4", "+0/4", ""):
+            with self.subTest(spec=spec), self.assertRaises(ValueError):
+                check_cpp.parse_shard(spec)
+
+    def test_shard_sources_lpt_balance_and_disjoint_union(self):
+        specs = [
+            ("s100.cpp", 100), ("s90.cpp", 90), ("s80.cpp", 80), ("s70.cpp", 70),
+            ("t1.cpp", 10), ("t2.cpp", 10), ("t3.cpp", 10), ("t4.cpp", 10),
+        ]
+        sources = self.make_sources(specs)
+        shards = [check_cpp.shard_sources(sources, idx, 4) for idx in range(4)]
+        # Disjoint exact union across all shards.
+        flattened = [path for shard in shards for path in shard]
+        self.assertEqual(len(flattened), len(sources))
+        self.assertEqual(set(flattened), set(sources))
+        # Exact deterministic LPT assignment (tie-break by smallest shard index).
+        names_per_shard = [[path.name for path in shard] for shard in shards]
+        self.assertEqual(names_per_shard, [
+            ["s100.cpp"],
+            ["s90.cpp", "t4.cpp"],
+            ["s80.cpp", "t2.cpp"],
+            ["s70.cpp", "t1.cpp", "t3.cpp"],
+        ])
+        loads = [sum(path.stat().st_size for path in shard) for shard in shards]
+        self.assertEqual(loads, [100, 100, 90, 90])
+        # Input order independence.
+        reversed_shards = [check_cpp.shard_sources(list(reversed(sources)), idx, 4) for idx in range(4)]
+        self.assertEqual(reversed_shards, shards)
+
+    def test_shard_sources_fewer_sources_than_shards_and_empty(self):
+        sources = self.make_sources([("small.cpp", 10), ("large.cpp", 50)])
+        shards = [check_cpp.shard_sources(sources, idx, 4) for idx in range(4)]
+        self.assertEqual([[path.name for path in shard] for shard in shards],
+                         [["large.cpp"], ["small.cpp"], [], []])
+        self.assertEqual([check_cpp.shard_sources([], idx, 3) for idx in range(3)], [[], [], []])
+        with self.assertRaises(ValueError):
+            check_cpp.shard_sources(sources, 0, 0)
+        with self.assertRaises(ValueError):
+            check_cpp.shard_sources(sources, 4, 4)
+
+    def test_cli_shard_report_and_invalid_flag(self):
+        build = WORK / "build"
+        build.mkdir()
+        (build / "CMakeCache.txt").write_text("CMAKE_BUILD_TYPE:STRING=Release\n", encoding="utf-8")
+        for name in ("config.hpp", "natvis.inc", "runtime_objects.inc", "build_id.hpp", "formatter/Release/agni_fmt.h"):
+            path = build / "generated" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        sources = self.make_sources([("a.cpp", 10), ("b.cpp", 50), ("c.cpp", 40)])
+        commands = [{"directory": str(build), "file": str(path), "command": f"clang++ -c {path}"}
+                    for path in sources]
+        (build / "compile_commands.json").write_text(json.dumps(commands), encoding="utf-8")
+        output = WORK / "coverage.json"
+        argv = ["check_cpp.py", "--build-dir", str(build), "--coverage-report", str(output),
+                "--tidy-only", "--shard", "0/2"]
+        out = io.StringIO()
+        with mock.patch.object(check_cpp, "ROOT", WORK), mock.patch.object(sys, "argv", argv), \
+                mock.patch.object(check_cpp, "find_tool", return_value="clang-tidy"), \
+                mock.patch.object(check_cpp, "run"), mock.patch.object(check_cpp, "tidy_files") as tidy, \
+                contextlib.redirect_stdout(out):
+            check_cpp.main()
+        report = json.loads(output.read_text(encoding="utf-8"))
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["shard"], {"index": 0, "total": 2})
+        self.assertEqual(report["tidy_selected"], ["src/b.cpp"])
+        self.assertEqual(tidy.call_args.args[1], [WORK / "src/b.cpp"])
+        self.assertIn("clang-tidy shard 0/2: 1 of 3 sources", out.getvalue())
+
+        # Omitting --shard preserves report schema without a "shard" key.
+        argv_no_shard = ["check_cpp.py", "--build-dir", str(build), "--coverage-report", str(output),
+                         "--tidy-only"]
+        with mock.patch.object(check_cpp, "ROOT", WORK), mock.patch.object(sys, "argv", argv_no_shard), \
+                mock.patch.object(check_cpp, "find_tool", return_value="clang-tidy"), \
+                mock.patch.object(check_cpp, "run"), mock.patch.object(check_cpp, "tidy_files"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            check_cpp.main()
+        self.assertNotIn("shard", json.loads(output.read_text(encoding="utf-8")))
+
+        # Invalid --shard exits via parser.error (exit code 2).
+        with mock.patch.object(sys, "argv", ["check_cpp.py", "--shard", "bad"]), \
+                contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exited:
+            check_cpp.main()
+        self.assertEqual(exited.exception.code, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
