@@ -154,14 +154,14 @@ fn main(): i32 {
         # (old code: 0xC0000374 heap corruption). A body-only edit still rebuilds one CGU.
         app=self.new('layout-app')
         (app/'src/main.agni').write_text('module main;\nimport engine;\nimport std::collection::ArrayList;\n'
-            'fn main(): i32 {\n    var xs = ArrayList<i32>.new();\n    xs.push(1);\n'
+            'fn main(): i32 {\n    var xs = ArrayList<i32>::new();\n    xs.push(1);\n'
             '    if (engine::run() != 64) {\n        return 1;\n    }\n    return 0;\n}\n')
         engine=app/'src/engine.agni'
         def write(extra_fields,extra_init,a=7):
             engine.write_text('module engine;\nimport std::collection::ArrayList;\n'
                 'struct NodeCache {\n    items: ArrayList<i32>;\n    a: u64;\n'+extra_fields+'}\n'
-                'pub fn run(): i32 {\n    var caches = ArrayList<NodeCache>.new();\n    var i: i32 = 0;\n'
-                '    while (i < 64) {\n        var items = ArrayList<i32>.new();\n        items.push(i);\n'
+                'pub fn run(): i32 {\n    var caches = ArrayList<NodeCache>::new();\n    var i: i32 = 0;\n'
+                '    while (i < 64) {\n        var items = ArrayList<i32>::new();\n        items.push(i);\n'
                 f'        caches.push(NodeCache {{ items: move items, a: {a}{extra_init} }});\n'
                 '        i += 1;\n    }\n    return caches.len() as i32;\n}\n')
         timings=self.root/'layout-timings.json'
@@ -170,10 +170,10 @@ fn main(): i32 {
             return json.loads(timings.read_text())['counters']
         write('','')
         run()
-        write('    b: u64;\n    d: ArrayList<i32>;\n',', b: 1, d: ArrayList<i32>.new()')
+        write('    b: u64;\n    d: ArrayList<i32>;\n',', b: 1, d: ArrayList<i32>::new()')
         counters=run()
         self.assertGreater(counters['cgus_built'],2,counters) # the std CGUs holding the glue too
-        write('    b: u64;\n    d: ArrayList<i32>;\n',', b: 1, d: ArrayList<i32>.new()',a=8)
+        write('    b: u64;\n    d: ArrayList<i32>;\n',', b: 1, d: ArrayList<i32>::new()',a=8)
         counters=run()
         self.assertEqual(counters['cgus_built'],1,counters)
 
@@ -344,7 +344,7 @@ fn main(): i32 {
         (app/'src/main.agni').write_text('module main;\nimport pa;\nimport std::hash::SipHash13;\n'
             'import std::collection::ArrayList;\nimport std::hint;\n'+
             f'@codegen::noinline fn probe({probe_params}): u64 {{\n{probe_body}}}\n'
-            'fn main(): i32 {\n    var buf = ArrayList<u8>.new();\n    var k: u8 = 0;\n'
+            'fn main(): i32 {\n    var buf = ArrayList<u8>::new();\n    var k: u8 = 0;\n'
             '    while (k < 64) {\n        buf.push(k);\n        k += 1;\n    }\n'
             f'    if (probe(hint::black_box({probe_args})) == 0) {{\n        return 1;\n    }}\n    return 0;\n}}\n')
         self.invoke('build','--manifest-path',app/'agni.toml','--offline','--release')
@@ -407,7 +407,7 @@ fn main(): i32 {
             '    return h;\n}\n' for k in range(6))
         undefined=self.xpkg_inline_undefined(heavy,
             '    var h: u64 = '+' ^ '.join(f'pa::heavy_{k}(7)' for k in range(6))+';\n'
-            '    var s = SipHash13.new();\n    s.write(buf);\n    return h ^ s.finish();\n',
+            '    var s = SipHash13::new();\n    s.write(buf);\n    return h ^ s.finish();\n',
             'buf: Slice<u8>','buf.as_slice()')
         self.assertEqual([s for s in undefined if '$heavy_' in s],[],undefined)
         self.assertEqual([s for s in undefined if 'std.hash$' in s],[],undefined)
@@ -483,7 +483,7 @@ fn main(): i32 {
             '    let h = (a ^ (b >> 7)) *% 0x100000001b3;\n    return h ^ (h >> 33);\n}\n')
         self.assertTrue(96<len(mid)<=192,len(mid))
         (pa/'src/lib.agni').write_text('module lib;\nimport std::memory;\nimport std::atomic::Atomic;\n'
-            'static HITS: Atomic<u64> = Atomic.new(0);\n'
+            'static HITS: Atomic<u64> = Atomic::new(0);\n'
             'pub fn small(a: u64): u64 {\n    return a + 1;\n}\n'+mid+
             'pub fn hits(): u64 {\n    return HITS.load();\n}\n'
             '@codegen::noinline pub fn addr_small(): usize {\n'+address('small','u64')+'}\n'
@@ -536,9 +536,9 @@ fn main(): i32 {
         # sinks disagree".
         app=self.new('xvt')
         (app/'src/shapes.agni').write_text('module shapes;\n'
-            'pub interface Area {\n    fn area(self: &Self): i32;\n}\n'
-            'pub struct Sq impl Area {\n    pub side: i32;\n}\n'
-            'pub fn Sq.area(self: &Sq): i32 {\n    return self.side * self.side;\n}\n')
+            'pub interface Area {\n    fn area(): i32;\n}\n'
+            'pub struct Sq: Area {\n    pub side: i32;\n}\n'
+            'pub fn Sq.area(): i32 {\n    return self.side * self.side;\n}\n')
         (app/'src/main.agni').write_text('module main;\nimport shapes::{Sq, Area};\n'
             '@codegen::noinline fn total(a: &Area): i32 {\n    return a.area();\n}\n'
             'fn main(): i32 {\n    let s = Sq { side: 3 };\n'
@@ -2452,7 +2452,7 @@ fn main(): i32 {
         def write(default):
             engine.write_text('module engine;\nimport std::collection::ArrayList;\n'
                 f'struct Node {{\n    a: i32;\n    b: i32 = {default};\n}}\n'
-                'pub fn run(): i32 {\n    var nodes = ArrayList<Node>.new();\n'
+                'pub fn run(): i32 {\n    var nodes = ArrayList<Node>::new();\n'
                 '    nodes.push(Node { a: 1 });\n    var total: i32 = 0;\n    var i: usize = 0;\n'
                 '    while (i < nodes.len()) {\n        total += nodes[i].b;\n        i += 1;\n    }\n'
                 '    if (total == 7) {\n        return 0;\n    }\n    return total;\n}\n')
@@ -2878,7 +2878,7 @@ fn main(): i32 {
             'fn serial_step(p: StringView) {\n'
             '    match fs::exists(p) { ok(e) => { assert(!e); }, err(_) => { assert(false); } }\n'
             '    match fs::write_file(p, "1".bytes()) { ok() => {}, err(_) => { assert(false); } }\n'
-            '    thread::sleep(Duration.from_millis(35));\n'
+            '    thread::sleep(Duration::from_millis(35));\n'
             '    match fs::exists(p) { ok(e) => { assert(e); }, err(_) => { assert(false); } }\n'
             '    match fs::remove_file(p) { ok() => {}, err(_) => { assert(false); } }\n'
             '}\n'
@@ -3290,7 +3290,7 @@ fn main(): i32 {
         library=self.new('import-library',True)
         self.invoke('add','first','--path',library,'--manifest-path',app/'agni.toml')
         self.invoke('add','second','--path',library,'--manifest-path',app/'agni.toml')
-        (library/'src/lib.agni').write_text('module lib; pub struct Value impl Copy{pub n:i32;} pub fn take(v:Value):i32{return v.n;} pub const count:i32=42;')
+        (library/'src/lib.agni').write_text('module lib; pub struct Value: Copy{pub n:i32;} pub fn take(v:Value):i32{return v.n;} pub const count:i32=42;')
         (library/'src/other.agni').write_text('module other; pub fn extra():i32{return 0;}')
         (app/'src/main.agni').write_text('module main; import first::Value; import second::lib::take; import first::count as answer; import first::other::extra; fn main():i32{let v:Value={n:answer};if(take(v)==42){return extra();}return 1;}')
         locked=(app/'agni.lock').read_bytes()
@@ -3803,7 +3803,7 @@ fn main(): i32 {
         app=self.new('std-names')
         (app/'src/main.agni').write_text(
             'module main;\nimport std::string::String;\n\n'
-            'fn main(): i32 {\n    var s = String.from("ab");\n    s.push_str("cde");\n'
+            'fn main(): i32 {\n    var s = String::from("ab");\n    s.push_str("cde");\n'
             '    return s.view().byte_len() as i32;\n}\n')
         self.invoke('build','--manifest-path',app/'agni.toml','--offline')
         exe=app/'.agni/build/dev'/('std-names'+('.exe' if os.name=='nt' else ''))
@@ -6286,7 +6286,7 @@ fn main(): i32 {
             'fn exclusive_step(p: StringView) {\n'
             '    match fs::exists(p) { ok(e) => { assert(!e); }, err(_) => { assert(false); } }\n'
             '    match fs::write_file(p, "1".bytes()) { ok() => {}, err(_) => { assert(false); } }\n'
-            '    thread::sleep(Duration.from_millis(20));\n'
+            '    thread::sleep(Duration::from_millis(20));\n'
             '    match fs::exists(p) { ok(e) => { assert(e); }, err(_) => { assert(false); } }\n'
             '    match fs::remove_file(p) { ok() => {}, err(_) => { assert(false); } }\n'
             '}\n'
@@ -6361,7 +6361,7 @@ fn main(): i32 {
                 'import std::thread;\n'
                 'import std::time::Duration;\n'
                 'fn main(): i32 {\n'
-                f'    thread::sleep(Duration.from_millis({delay}));\n'
+                f'    thread::sleep(Duration::from_millis({delay}));\n'
                 f'    if (par_integ::scale({i}) != {i * 10 + 1}) {{ return 1; }}\n'
                 f'    discard io::println("ok-t0{i}");\n'
                 '    return 0;\n'
@@ -6533,9 +6533,9 @@ fn main(): i32 {
                 '}\n'
                 'fn main(): i32 {\n'
                 f'    match fs::write_file("{marker}", "1".bytes()) {{ ok() => {{}}, err(_) => {{ return 2; }} }}\n'
-                '    thread::sleep(Duration.from_millis(60));\n'
+                '    thread::sleep(Duration::from_millis(60));\n'
                 '    let c1 = count_active();\n'
-                '    thread::sleep(Duration.from_millis(40));\n'
+                '    thread::sleep(Duration::from_millis(40));\n'
                 '    let c2 = count_active();\n'
                 f'    match fs::remove_file("{marker}") {{ ok() => {{}}, err(_) => {{ return 3; }} }}\n'
                 '    var peak: i32 = c1;\n'
@@ -6917,7 +6917,7 @@ fn main(): i32 {
             'import std::json;\n'
             'import std::io;\n'
             'import std::string::String;\n'
-            'fn main(): i32 { let s = String.from("nb"); discard io::println("nb"); return s.len() as i32 - 2; }\n',
+            'fn main(): i32 { let s = String::from("nb"); discard io::println("nb"); return s.len() as i32 - 2; }\n',
             encoding='utf-8',
         )
         daemon_id = f'proj-nonblock-{os.getpid()}-{time.monotonic_ns()}'
