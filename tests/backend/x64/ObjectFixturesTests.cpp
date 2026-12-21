@@ -51,18 +51,18 @@ auto FastX64SelftestObjects() -> FastObjTestResult
         // Minimal function referencing local `.rdata`, foreign data via GOT
         // (ELF64), calling `ext_helper`, and returning 42.
         X64Asm a;
-        a.Push(Rbp);
-        a.MovR64R64(Rbp, Rsp);
-        a.SubR64Imm32(Rsp, 32);
-        a.LeaRipSym(Rax, "msg_ro");
+        a.Push(Reg::Rbp);
+        a.MovR64R64(Reg::Rbp, Reg::Rsp);
+        a.SubR64Imm32(Reg::Rsp, 32);
+        a.LeaRipSym(Reg::Rax, "msg_ro");
         if (!isWindows)
         {
-            a.MovGotSym(Rcx, "ext_global");
+            a.MovGotSym(Reg::Rcx, "ext_global");
         }
         a.CallSym("ext_helper");
-        a.MovImm64(Rax, 42);
-        a.MovR64R64(Rsp, Rbp);
-        a.Pop(Rbp);
+        a.MovImm64(Reg::Rax, 42);
+        a.MovR64R64(Reg::Rsp, Reg::Rbp);
+        a.Pop(Reg::Rbp);
         a.Ret();
 
         obj.m_Sections[k_Text].m_Data = a.Code();
@@ -101,12 +101,12 @@ auto FastX64SelftestObjects() -> FastObjTestResult
         // `SHT_GROUP` with SHF_GROUP)
         const uint32_t k_ComdatSec = obj.AddSection(".text$comdat_fn", ObjSectionKind::Text, 16, true, "comdat_fn");
         X64Asm ca;
-        ca.Push(Rbp);
-        ca.MovR64R64(Rbp, Rsp);
-        ca.SubR64Imm32(Rsp, 32);
+        ca.Push(Reg::Rbp);
+        ca.MovR64R64(Reg::Rbp, Reg::Rsp);
+        ca.SubR64Imm32(Reg::Rsp, 32);
         ca.CallSym("ext_helper");
-        ca.MovR64R64(Rsp, Rbp);
-        ca.Pop(Rbp);
+        ca.MovR64R64(Reg::Rsp, Reg::Rbp);
+        ca.Pop(Reg::Rbp);
         ca.Ret();
         obj.m_Sections[k_ComdatSec].m_Data = ca.Code();
         obj.m_Sections[k_ComdatSec].m_Relocs = ca.Relocs();
@@ -246,13 +246,13 @@ auto FastX64SelftestObjects() -> FastObjTestResult
         return std::move(*emitted);
     };
 
-    const bool k_StagedWin = false;
-    const bool k_StagedElf = false;
-    std::string phiCoff = k_BuildPhiSwap(true, k_StagedWin);
-    std::string phiElf = k_BuildPhiSwap(false, k_StagedElf);
+    bool stagedWin = false;
+    bool stagedElf = false;
+    std::string phiCoff = k_BuildPhiSwap(true, stagedWin);
+    std::string phiElf = k_BuildPhiSwap(false, stagedElf);
     return FastObjTestResult{k_Build(true),
                              k_Build(false),
-                             k_StagedWin && k_StagedElf,
+                             stagedWin && stagedElf,
                              std::move(phiCoff),
                              std::move(phiElf),
                              k_BuildPicVisElf(),

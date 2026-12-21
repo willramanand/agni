@@ -173,7 +173,7 @@ struct IrTypeNode
     struct PackedMember
     {
         IrType m_Shape;
-        uint64_t m_Align;
+        uint64_t m_Align = 0;
     };
     std::vector<PackedMember> m_PackedMembers = {};
     // Named struct of a bitfield `c struct` (H3.3a; body = engine bytes): source
@@ -289,7 +289,7 @@ public:
     {
         if (m_InternalError.empty())
         {
-            m_InternalError = std::move(message);
+            m_InternalError = message;
         }
     }
     void FailNullType() const
@@ -298,7 +298,7 @@ public:
     }
     // Registers the fields of a named struct; registering a different body again
     // records an internal error.
-    void SetBody(IrType named, const std::vector<IrType>& fields);
+    void SetBody(IrType namedType, const std::vector<IrType>& fields);
     // The fields of a literal struct or of a named struct with a body; nullptr
     // otherwise.
     auto Fields(IrType type) const -> const std::vector<IrType>*;
@@ -309,9 +309,9 @@ public:
     auto Physical(IrType type, size_t logical) const -> size_t;
     // H3.1b3: registers the member shapes of named `c union` struct `named`
     // (after set_body).
-    void SetUnion(IrType named, std::vector<IrType> members);
-    void SetPacked(IrType named, std::vector<IrTypeNode::PackedMember> members);
-    void SetBits(IrType named, std::vector<IrTypeNode::BitMember> members);
+    void SetUnion(IrType namedType, std::vector<IrType> members);
+    void SetPacked(IrType namedType, std::vector<IrTypeNode::PackedMember> members);
+    void SetBits(IrType namedType, std::vector<IrTypeNode::BitMember> members);
     // The member shapes of a `c union` named struct; nullptr for every other
     // type.
     static auto UnionMembers(IrType type) -> const std::vector<IrType>*;
@@ -404,6 +404,7 @@ struct Addr
 // A call argument: a value, or a pointer to a caller copy (Indirect passing).
 struct Arg
 {
+    // NOLINTNEXTLINE(google-explicit-constructor) -- implicit Value->Arg conversion for Call({v, ...})
     Arg(Value value) : m_Value(value)
     {
     }
@@ -568,11 +569,11 @@ struct Init
     std::vector<Init> m_Elements;
     static auto Integer(const std::string& digits) -> Init
     {
-        return {Kind::Integer, std::move(digits), {}, {}};
+        return {Kind::Integer, digits, {}, {}};
     }
     static auto Floating(const std::string& bits) -> Init
     {
-        return {Kind::Floating, std::move(bits), {}, {}};
+        return {Kind::Floating, bits, {}, {}};
     }
     static auto Zero() -> Init
     {
@@ -580,7 +581,7 @@ struct Init
     }
     static auto Bytes(const std::string& raw) -> Init
     {
-        return {Kind::Bytes, std::move(raw), {}, {}};
+        return {Kind::Bytes, raw, {}, {}};
     }
     static auto Array(IrType element, std::vector<Init> elements) -> Init
     {
@@ -588,7 +589,7 @@ struct Init
     }
     static auto Address(const std::string& globalName) -> Init
     {
-        return {Kind::Address, std::move(globalName), {}, {}};
+        return {Kind::Address, globalName, {}, {}};
     }
     static auto Record(IrType structType, std::vector<Init> fields) -> Init
     {
@@ -659,7 +660,7 @@ public:
     }
     void Fail(const std::string& message) const
     {
-        m_Types.Fail(std::move(message));
+        m_Types.Fail(message);
     }
     // `define i32 @main()` calling `main`, which takes nothing and returns void
     // or i32 (a void main exits with status 0).
@@ -874,7 +875,7 @@ public:
     }
     void Fail(const std::string& message) const
     {
-        m_Types.Fail(std::move(message));
+        m_Types.Fail(message);
     }
 
     // Writes `define <linkage> R @name(<params>) <attributes> {` for the
@@ -886,7 +887,7 @@ public:
     // Starts the body (`entry:`) of `name`, whose header define() already wrote
     // (unit tests open a bare body); `result` is what `ret` must return. close()
     // writes the entry-block slots, the body and `}`.
-    void Open(const std::string& name, IrType result);
+    void Open(const std::string& functionName, IrType resultType);
     void Close();
     [[nodiscard]]
     auto Function() const -> const std::string&
@@ -895,7 +896,8 @@ public:
     }
 
     auto Label() -> std::string;
-    void begin(const std::string& block);
+    // NOLINTNEXTLINE(readability-identifier-naming) -- public API used by tests/backend and tests/llvm_sink
+    void begin(const std::string& target);
     // `br label %target`, unless the block already ended.
     void Jump(const std::string& target);
     [[nodiscard]]
@@ -921,10 +923,10 @@ public:
     // A store placed with the entry-block slots (parameter spills, live flags).
     void FrameStore(const Value& value, const Addr& dest);
     // A pointer parameter the signature types (an Indirect parameter or `%ret`).
-    auto ParamAddr(const std::string& name, IrType pointee) -> Addr;
+    auto ParamAddr(const std::string& parameterName, IrType pointee) -> Addr;
     // The incoming value of a parameter define() named, typed by the signature (a
     // bool is `i8`).
-    auto Argument(const std::string& name) -> Value;
+    auto Argument(const std::string& argumentName) -> Value;
 
     // Memory.
     auto Load(const Addr& from) -> Value;
@@ -935,7 +937,7 @@ public:
     void Memcpy(const Addr& dest, const Addr& from);
     void Memset0(const Addr& dest);
     // `getelementptr inbounds T, ptr base, i32 0, i32 index[, i32 inner]`.
-    auto Field(const Addr& base, size_t index, std::optional<size_t> inner = std::nullopt) -> Addr;
+    auto Field(const Addr& base, size_t logical, std::optional<size_t> inner = std::nullopt) -> Addr;
     // `getelementptr inbounds T, ptr base, i32 0, i32 path...`.
     auto At(const Addr& base, const std::vector<size_t>& path) -> Addr;
     // A struct value moved leaf by leaf (IrTypes::leaves), never as one
@@ -1034,10 +1036,10 @@ public:
     void Unreachable();
     // Branches on `failure` to a block that calls crux_panic(message, source,
     // line, column).
-    void Guard(const Value& failure, const Addr& message, const Addr& source, size_t line, size_t column);
+    void Guard(const Value& failure, const Addr& message, const Addr& source, size_t lineNumber, size_t column);
     // for (i = 0; i < count; ++i) body(i), with an i64 counter in an entry-block
     // slot.
-    void CounterLoop(const Value& count, const std::function<void(const Value&)>& body);
+    void CounterLoop(const Value& count, const std::function<void(const Value&)>& loopBody);
 
     // Checks arity, every argument and the sret pointee against the signature.
     // Returns the result, or nothing for a void or sret call.

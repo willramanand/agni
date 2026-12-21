@@ -73,7 +73,7 @@ struct LlvmApi;
 class LlvmFatalScope
 {
 public:
-    explicit LlvmFatalScope(const LlvmApi& api);
+    explicit LlvmFatalScope(const LlvmApi& llvm);
     ~LlvmFatalScope();
     LlvmFatalScope(const LlvmFatalScope&) = delete;
     auto operator=(const LlvmFatalScope&) -> LlvmFatalScope& = delete;

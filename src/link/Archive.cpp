@@ -63,7 +63,7 @@ auto ExtractCoffDefinedExternals(std::string_view bytes, std::vector<std::string
     {
         return false;
     }
-    const auto* raw = reinterpret_cast<const unsigned char*>(bytes.data());
+    const char* raw = bytes.data();
     const std::uint16_t k_Machine = LinkInternal::ReadLe16(raw + 0);
     const std::uint16_t k_NumSections = LinkInternal::ReadLe16(raw + 2);
     const std::uint32_t k_SymOffset = LinkInternal::ReadLe32(raw + 8);
@@ -153,8 +153,8 @@ auto ExtractCoffDefinedExternals(std::string_view bytes, std::vector<std::string
         const std::uint32_t k_NStrOff = LinkInternal::ReadLe32(raw + k_Off + 4);
         const std::uint32_t k_Value = LinkInternal::ReadLe32(raw + k_Off + 8);
         const auto k_SecNum = static_cast<std::int16_t>(LinkInternal::ReadLe16(raw + k_Off + 12));
-        const std::uint8_t k_Sclass = raw[k_Off + 16];
-        const std::uint8_t k_Naux = raw[k_Off + 17];
+        const auto k_Sclass = static_cast<std::uint8_t>(raw[k_Off + 16]);
+        const auto k_Naux = static_cast<std::uint8_t>(raw[k_Off + 17]);
         if (k_Sclass == 105U)
         {
             return false; // IMAGE_SYM_CLASS_WEAK_EXTERNAL: fall back cleanly to
@@ -274,12 +274,14 @@ auto WriteStdBundleArchive(const Digest& secret, const std::vector<StdBundleMemb
     {
         AppendArHeader(archive, "/", static_cast<std::size_t>(symBodyLen));
         AppendBe32(archive, static_cast<std::uint32_t>(symEntries.size()));
-        for (const auto& [k_MIdx, k__] : symEntries)
+        for (const auto& [k_MIdx, k_Sym] : symEntries)
         {
+            (void)k_Sym;
             AppendBe32(archive, memberOffsets[k_MIdx]);
         }
-        for (const auto& [k__, k_Sym] : symEntries)
+        for (const auto& [k_MIdx, k_Sym] : symEntries)
         {
+            (void)k_MIdx;
             archive.append(k_Sym.data(), k_Sym.size());
             archive.push_back('\0');
         }
@@ -300,7 +302,7 @@ auto WriteStdBundleArchive(const Digest& secret, const std::vector<StdBundleMemb
     }
 
     const Digest k_Prod = ProductDigest(secret, archive);
-    std::ofstream out(output, std::ios::binary | std::ios::trunc);
+    std::ofstream out(output, std::ios::binary);
     if (!out)
     {
         return std::nullopt;

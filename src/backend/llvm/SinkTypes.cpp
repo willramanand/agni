@@ -27,10 +27,10 @@ using Lowering::Ref;
 auto LlvmSink::LlvmType(IrType ir) -> LLVMTypeRef
 {
     const IrTypeNode* node = ir.operator->();
-    auto found = m_Types.find(node);
-    if (found != m_Types.end())
+    const auto k_Found = m_Types.find(node);
+    if (k_Found != m_Types.end())
     {
-        return found->second;
+        return k_Found->second;
     }
     LLVMTypeRef built = nullptr;
     switch (node->m_Kind)
@@ -73,9 +73,9 @@ auto LlvmSink::LlvmType(IrType ir) -> LLVMTypeRef
         {
             std::vector<LLVMTypeRef> fields;
             fields.reserve(node->m_Fields.size());
-            for (auto field : node->m_Fields)
+            for (const auto k_Field : node->m_Fields)
             {
-                fields.push_back(LlvmType(field));
+                fields.push_back(LlvmType(k_Field));
             }
             built = m_Api.m_LlvmStructTypeInContext(m_Context, fields.data(), static_cast<unsigned>(fields.size()), 0);
         }
@@ -88,9 +88,9 @@ void LlvmSink::NamedType(IrType namedStruct, IrType structBody)
 {
     std::vector<LLVMTypeRef> fields;
     fields.reserve(structBody->m_Fields.size());
-    for (auto field : structBody->m_Fields)
+    for (const auto k_Field : structBody->m_Fields)
     {
-        fields.push_back(LlvmType(field));
+        fields.push_back(LlvmType(k_Field));
     }
     m_Api.m_LlvmStructSetBody(LlvmType(namedStruct), fields.data(), static_cast<unsigned>(fields.size()), 0);
 }

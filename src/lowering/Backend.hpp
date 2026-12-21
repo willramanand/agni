@@ -60,6 +60,7 @@ class Backend
     std::unordered_map<std::string, bool, StringHash, std::equal_to<>> m_NativeFeatures;
     // L3 (D638): `@.assert.<n>` message globals, one per assert site in the CGU.
     size_t m_AssertMessages = 0;
+    size_t m_RefOnceCounter = 0;
     struct LoopTarget
     {
         std::string m_Exit, m_Next;
@@ -67,9 +68,6 @@ class Backend
         bool* m_NextUsed = nullptr;
     };
     std::vector<LoopTarget> m_Loops;
-    // Addr is trivially copyable now, so the implicit copy assignment is noexcept, while
-    // Type's by-value `operator=` copies (and may throw bad_alloc) at the call.
-    // NOLINTNEXTLINE(bugprone-exception-escape)
     // D110: drop flags of the fields move local.f.. can take out of a local, by field path;
     // a set flag means moved out (they start clear, as fn.flag() slots do).
     using MovedFlags = std::vector<std::pair<std::vector<size_t>, Addr>>;
@@ -84,7 +82,7 @@ class Backend
         ResourceSlot m_Resource;
         const Stmt* m_Deferred = nullptr;
         int m_AsyncLetSymbol = -1;
-        CleanupAction(ResourceSlot resource) : m_Resource(std::move(resource))
+        explicit CleanupAction(ResourceSlot resource) : m_Resource(std::move(resource))
         {
         }
         explicit CleanupAction(const Stmt* deferred) : m_Deferred(deferred)
@@ -217,7 +215,7 @@ class Backend
     // and `module`, which check every operand's type.
     void CloseFunction();
     auto Label() -> std::string;
-    void begin(const std::string& name);
+    void Begin(const std::string& name);
     void Jump(const std::string& target);
     void Guard(const Value& failure, const std::string& category, Span span);
     // H3.3a: P0004 when `value` does not fit the bitfield place `dest` (no-op elsewhere).
@@ -338,7 +336,7 @@ class Backend
             return;
         }
         m_FailureKind = LowerFailureKind::InternalError;
-        m_FailureMessage = std::move(message);
+        m_FailureMessage = message;
         m_Types.Fail(m_FailureMessage);
     }
     void FailDiagnostic(const std::string& code, const std::string& message, Span span) const
@@ -349,7 +347,7 @@ class Backend
         }
         m_FailureKind = LowerFailureKind::Diagnostic;
         m_FailureMessage = message;
-        m_FailureDiagnostic = LowerDiagnostic{m_Source, std::move(code), std::move(message), span};
+        m_FailureDiagnostic = LowerDiagnostic{m_Source, code, message, span};
         m_Types.Fail(m_FailureMessage);
     }
     void FailSummaryStale() const
@@ -416,7 +414,7 @@ class Backend
     // case only: AArch64 returns up to 8 leaves in x0-x7 and float leaves in XMM / v registers,
     // so the limit should become per target (fast-builds step 6 follow-ups).
     static constexpr size_t k_DirectResultLeaves = 3;
-    auto Returning(const Type& type) -> enum Passing;
+    auto Returning(const Type& type) -> Passing;
     // Where the current function builds its result: `%ret` (sret) or `%retslot` (Direct).
     Addr m_ResultSlot;
     // The result goes through the sret pointer `%ret` (result_slot) rather than `%retslot`.
@@ -539,7 +537,7 @@ class Backend
         const Function* m_Body = nullptr;
         Addr m_State, m_PollSlot;
         Value m_Cx;
-        enum Passing m_Passing = Passing::Scalar;
+        Passing m_Passing = Passing::Scalar;
         std::map<int, Local> m_Slots;
         std::vector<std::string> m_Resumes;
         std::vector<bool> m_Begun;
@@ -712,7 +710,7 @@ class Backend
     // checks it against the Agni type (void: no value).
     // `bound`: the operand is known to lie in [0, bound] (known_bound); a target holding
     // that range needs no P0004 check.
-    auto Cast(const Value& value, const Type& from, const Type& to, Span span, std::optional<Wide> bound = std::nullopt)
+    auto Cast(const Value& v, const Type& from, const Type& to, Span span, std::optional<Wide> bound = std::nullopt)
         -> Value;
     // R4d d1: `&T` -> `&I` (a Cast with dyn_interface): {data pointer, this module's vtable}.
     auto InterfaceReference(const Expr& coercion) -> Value;
@@ -747,7 +745,7 @@ class Backend
     auto DynamicCall(const Expr& call, const std::vector<Arg>& operands, const Addr& dest) -> Value;
     // R4d d2: a call through the `fn(..)` pointer args[0].
     auto PointerCall(const Expr& call, const std::vector<Arg>& operands, const Addr& dest) -> Value;
-    auto Arithmetic(const Expr& e, const Value& a, const Value& b) -> Value;
+    auto Arithmetic(const Expr& e, const Value& x, const Value& y) -> Value;
     auto Expression(const Expr& e) -> Value;
     auto ExpressionValue(const Expr& e) -> Value;
     // A string literal as a StringView {ptr, len} over a private constant (R2 step 3),

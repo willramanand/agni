@@ -49,9 +49,9 @@ void CollectNamedTypes(const Type& t, std::set<std::string>& out)
 }
 // Phase 3A: deterministic ordering & deduplication for per-function generic
 // providers.
-void SortUniqueGenericProviders(std::vector<std::pair<size_t, const Function*>>& list)
+void SortUniqueGenericProviders(std::vector<std::pair<size_t, const Function*>>& providers)
 {
-    std::sort(list.begin(), list.end(),
+    std::sort(providers.begin(), providers.end(),
               [](const auto& a, const auto& b)
               {
                   if (a.first != b.first)
@@ -60,12 +60,12 @@ void SortUniqueGenericProviders(std::vector<std::pair<size_t, const Function*>>&
                   }
                   return a.second->m_LinkName < b.second->m_LinkName;
               });
-    list.erase(std::unique(list.begin(), list.end(),
-                           [](const auto& a, const auto& b)
-                           {
-                               return a.first == b.first && a.second->m_LinkName == b.second->m_LinkName;
-                           }),
-               list.end());
+    providers.erase(std::unique(providers.begin(), providers.end(),
+                                [](const auto& a, const auto& b)
+                                {
+                                    return a.first == b.first && a.second->m_LinkName == b.second->m_LinkName;
+                                }),
+                    providers.end());
 }
 
 namespace
@@ -215,7 +215,7 @@ void AssignInstanceShards(const Program& program, const Instantiator& instantiat
     }
     const size_t k_StdBuckets = stdGroups.size();
     size_t stdOrdinal = 0;
-    for (auto& [k__, members] : stdGroups)
+    for (auto& [k_GroupKey, members] : stdGroups)
     {
         EmitInstanceShard(instantiator, result, members, stdOrdinal++, k_StdBuckets, true);
     }

@@ -300,7 +300,7 @@ auto KeepMask(unsigned span, unsigned offset, unsigned width) -> std::string
     const Bits k_Ones = ((Bits{1} << width) - 1) << offset;
     const Bits k_Full = (Bits{1} << span) - 1;
     Bits keep = k_Full & ~k_Ones;
-    const bool k_Negative = ((keep >> (span - 1)) & 1) != 0;
+    const bool k_Negative = ((keep >> (span - 1)) & Bits{1}) != 0;
     if (k_Negative)
     {
         keep = (k_Full - keep) + 1; // two's complement magnitude
@@ -1044,18 +1044,18 @@ void FunctionBuilder::CounterLoop(const Value& count, const std::function<void(c
     Store(Integer(m_Types.I64(), "0"), k_Counter);
     const auto k_Head = Label();
     const auto k_Step = Label();
-    const auto end = Label();
+    const auto k_End = Label();
     Jump(k_Head);
     begin(k_Head);
     const auto k_Index = Load(k_Counter);
     const auto k_More = Icmp(Pred::Ult, k_Index, count);
-    Br(k_More, k_Step, end);
+    Br(k_More, k_Step, k_End);
     begin(k_Step);
     loopBody(k_Index);
     const auto k_Next = Binary(BinOp::Add, k_Index, Integer(m_Types.I64(), "1"));
     Store(k_Next, k_Counter);
     Jump(k_Head);
-    begin(end);
+    begin(k_End);
 }
 
 auto FunctionBuilder::Call(const Callee& callee, const std::vector<Arg>& arguments, const Addr* sret)

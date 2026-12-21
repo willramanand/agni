@@ -35,8 +35,8 @@ struct Fixture
     {
         const auto k_Ptr = m_Types.Ptr();
         const auto k_I32 = m_Types.I32();
-        m_Module.Declare({"crux_panic", m_Types.VoidType(), {ptr, ptr, i32, i32}, {{}, {}, {}, {}}, {}});
-        m_Fn.Open("f", voidResult ? m_Types.VoidType() : i32);
+        m_Module.Declare({"crux_panic", m_Types.VoidType(), {k_Ptr, k_Ptr, k_I32, k_I32}, {{}, {}, {}, {}}, {}});
+        m_Fn.Open("f", voidResult ? m_Types.VoidType() : k_I32);
     }
     // The body text emitted so far (the function is closed).
     auto Body() -> std::string
@@ -105,10 +105,10 @@ void Goldens()
     ExpectText(
         [](Fixture& f)
         {
-            auto slot = f.m_Fn.StackSlot("%s0", f.m_Types.I32());
-            f.m_Fn.Store(f.m_Fn.Integer(f.m_Types.I32(), "42"), slot);
-            auto v = f.m_Fn.Load(slot);
-            f.m_Fn.Ret(v);
+            const auto k_Slot = f.m_Fn.StackSlot("%s0", f.m_Types.I32());
+            f.m_Fn.Store(f.m_Fn.Integer(f.m_Types.I32(), "42"), k_Slot);
+            const auto k_V = f.m_Fn.Load(k_Slot);
+            f.m_Fn.Ret(k_V);
         },
         k_Head + "  %s0 = alloca i32\n  store i32 42, ptr %s0\n  %v0 = load i32, ptr "
                  "%s0\n  ret i32 "
@@ -118,14 +118,14 @@ void Goldens()
         [](Fixture& f)
         {
             auto& t = f.m_Types;
-            auto p = t.Named("crux_user_P");
-            t.SetBody(p, {t.I32(), t.Literal({t.I64(), t.I1()}, false)});
-            auto a = f.m_Fn.StackSlot("%agg0", p);
-            auto b = f.m_Fn.StackSlot("%agg1", p);
-            f.m_Fn.Memcpy(a, b);
-            f.m_Fn.Memset0(b);
-            auto inner = f.m_Fn.Field(a, 1, 0);
-            Require(inner.m_Pointee == t.I64() && f.m_Sink.Text(inner.m_Root) == "%agg0", "field type and root");
+            const auto k_P = t.Named("crux_user_P");
+            t.SetBody(k_P, {t.I32(), t.Literal({t.I64(), t.I1()}, false)});
+            const auto k_A = f.m_Fn.StackSlot("%agg0", k_P);
+            const auto k_B = f.m_Fn.StackSlot("%agg1", k_P);
+            f.m_Fn.Memcpy(k_A, k_B);
+            f.m_Fn.Memset0(k_B);
+            const auto k_Inner = f.m_Fn.Field(k_A, 1, 0);
+            Require(k_Inner.m_Pointee == t.I64() && f.m_Sink.Text(k_Inner.m_Root) == "%agg0", "field type and root");
             f.m_Fn.Unreachable();
         },
         k_Head + "  %agg0 = alloca %crux_user_P\n  %agg1 = alloca %crux_user_P\n"
@@ -140,10 +140,10 @@ void Goldens()
         [](Fixture& f)
         {
             auto& t = f.m_Types;
-            auto arr = f.m_Fn.StackSlot("%s1", t.Array(3, t.I8()));
-            auto e = f.m_Fn.Element(arr, f.m_Fn.Integer(t.I64(), "2"), true);
-            auto o = f.m_Fn.Offset(e, f.m_Fn.Integer(t.I64(), "1"));
-            Require(o.m_Pointee == t.I8(), "offset keeps the element type");
+            const auto k_Arr = f.m_Fn.StackSlot("%s1", t.Array(3, t.I8()));
+            const auto k_E = f.m_Fn.Element(k_Arr, f.m_Fn.Integer(t.I64(), "2"), true);
+            const auto k_O = f.m_Fn.Offset(k_E, f.m_Fn.Integer(t.I64(), "1"));
+            Require(k_O.m_Pointee == t.I8(), "offset keeps the element type");
             f.m_Fn.Unreachable();
         },
         k_Head + "  %s1 = alloca [3 x i8]\n  %v0 = getelementptr inbounds [3 x i8], "
@@ -156,19 +156,19 @@ void Goldens()
         [](Fixture& f)
         {
             auto& t = f.m_Types;
-            auto a = f.m_Fn.Integer(t.I32(), "1");
-            auto b = f.m_Fn.Integer(t.I32(), "2");
-            auto pair = f.m_Fn.Overflow(Overflow::SAdd, a, b);
-            auto value = f.m_Fn.Extract(pair, 0);
-            auto flag = f.m_Fn.Extract(pair, 1);
+            const auto k_A = f.m_Fn.Integer(t.I32(), "1");
+            const auto k_B = f.m_Fn.Integer(t.I32(), "2");
+            const auto k_Pair = f.m_Fn.Overflow(Overflow::SAdd, k_A, k_B);
+            const auto k_Value = f.m_Fn.Extract(k_Pair, 0);
+            const auto k_Flag = f.m_Fn.Extract(k_Pair, 1);
             const auto k_Msg = f.m_Sink.Named("@.msg0");
             const auto k_Source = f.m_Sink.Named("@.source.0");
-            f.m_Fn.Guard(flag, Addr{k_Msg, t.Array(1, t.I8()), k_Msg}, Addr{k_Source, t.Array(1, t.I8()), k_Source}, 3,
-                         7);
-            auto lt = f.m_Fn.Icmp(Pred::Slt, value, b);
-            auto x = f.m_Fn.Binary(BinOp::Xor, lt, f.m_Fn.Boolean(true));
-            auto w = f.m_Fn.Cast(CastOp::Zext, x, t.I32());
-            f.m_Fn.Ret(w);
+            f.m_Fn.Guard(k_Flag, Addr{k_Msg, t.Array(1, t.I8()), k_Msg}, Addr{k_Source, t.Array(1, t.I8()), k_Source},
+                         3, 7);
+            const auto k_Lt = f.m_Fn.Icmp(Pred::Slt, k_Value, k_B);
+            const auto k_X = f.m_Fn.Binary(BinOp::Xor, k_Lt, f.m_Fn.Boolean(true));
+            const auto k_W = f.m_Fn.Cast(CastOp::Zext, k_X, t.I32());
+            f.m_Fn.Ret(k_W);
         },
         k_Head + "  %v0 = call { i32, i1 } @llvm.sadd.with.overflow.i32(i32 1, i32 "
                  "2)\n"
@@ -186,18 +186,18 @@ void Goldens()
         [](Fixture& f)
         {
             const auto& t = f.m_Types;
-            auto d = f.m_Fn.FloatingConstant(t.F64(), "0x4045000000000000");
-            auto n = f.m_Fn.Fneg(d);
-            auto c = f.m_Fn.Fcmp(FPred::Uno, n, n);
-            auto s = f.m_Fn.Cast(CastOp::FPToSI, n, t.I32());
+            const auto k_D = f.m_Fn.FloatingConstant(t.F64(), "0x4045000000000000");
+            const auto k_N = f.m_Fn.Fneg(k_D);
+            const auto k_C = f.m_Fn.Fcmp(FPred::Uno, k_N, k_N);
+            auto s = f.m_Fn.Cast(CastOp::FPToSI, k_N, t.I32());
             auto end = f.m_Fn.Label();
             auto other = f.m_Fn.Label();
-            f.m_Fn.Br(c, end, other);
+            f.m_Fn.Br(k_C, end, other);
             f.m_Fn.begin(other);
             f.m_Fn.Jump(end);
             f.m_Fn.begin(end);
-            auto p = f.m_Fn.Phi(t.I32(), {{s, "entry"}, {f.m_Fn.Integer(t.I32(), "0"), other}});
-            f.m_Fn.Switch(p, end, {{f.m_Fn.Integer(t.I32(), "0"), other}, {f.m_Fn.Integer(t.I32(), "1"), end}});
+            const auto k_P = f.m_Fn.Phi(t.I32(), {{s, "entry"}, {f.m_Fn.Integer(t.I32(), "0"), other}});
+            f.m_Fn.Switch(k_P, end, {{f.m_Fn.Integer(t.I32(), "0"), other}, {f.m_Fn.Integer(t.I32(), "1"), end}});
         },
         k_Head + "  %v0 = fneg double 0x4045000000000000\n  %v1 = fcmp uno double "
                  "%v0, %v0\n"
@@ -213,14 +213,14 @@ void Goldens()
         [](Fixture& f)
         {
             const auto& t = f.m_Types;
-            auto v = f.m_Fn.Integer(t.I32(), "7");
+            const auto k_V = f.m_Fn.Integer(t.I32(), "7");
             std::vector<std::pair<Value, std::string>> cases;
             cases.reserve(5);
             for (int i = 0; i < 5; ++i)
             {
                 cases.emplace_back(f.m_Fn.Integer(t.I32(), std::to_string(i)), "entry");
             }
-            f.m_Fn.Switch(v, "entry", cases);
+            f.m_Fn.Switch(k_V, "entry", cases);
         },
         k_Head + "  switch i32 7, label %entry [ i32 0, label %entry i32 1, label "
                  "%entry i32 2, "
@@ -231,14 +231,14 @@ void Goldens()
         {
             auto& t = f.m_Types;
             auto slice = t.Literal({t.Ptr(), t.I64()}, true);
-            auto v = f.m_Fn.Insert(f.m_Fn.Poison(slice), Value{t.Ptr(), f.m_Sink.Named("%p")}, 0);
-            auto w = f.m_Fn.Insert(v, f.m_Fn.Integer(t.I64(), "3"), 1);
+            const auto k_V = f.m_Fn.Insert(f.m_Fn.Poison(slice), Value{t.Ptr(), f.m_Sink.Named("%p")}, 0);
+            const auto k_W = f.m_Fn.Insert(k_V, f.m_Fn.Integer(t.I64(), "3"), 1);
             auto big = t.Named("crux_user_Big");
             t.SetBody(big, {t.Array(4096, t.I8())});
             f.m_Module.Declare({"g", t.VoidType(), {slice, t.Ptr()}, {{}, big}, big});
-            auto ret = f.m_Fn.StackSlot("%agg0", big);
-            auto copy = f.m_Fn.StackSlot("%agg1", big);
-            f.m_Fn.Call(f.m_Module.LookupCallee("g"), {w, Arg(copy, t)}, &ret);
+            const auto k_Ret = f.m_Fn.StackSlot("%agg0", big);
+            const auto k_Copy = f.m_Fn.StackSlot("%agg1", big);
+            f.m_Fn.Call(f.m_Module.LookupCallee("g"), {k_W, Arg(k_Copy, t)}, &k_Ret);
             f.m_Fn.Unreachable();
         },
         k_Head + "  %agg0 = alloca %crux_user_Big\n  %agg1 = alloca %crux_user_Big\n"
@@ -272,16 +272,17 @@ void Goldens()
         "counter_loop");
     // Declarations: an intrinsic is declared once, at first use.
     Fixture f;
-    auto a = f.m_Fn.Integer(f.m_Types.I64(), "1");
-    f.m_Fn.Overflow(Overflow::UAdd, a, a);
-    f.m_Fn.Overflow(Overflow::UAdd, a, a);
+    const auto k_A = f.m_Fn.Integer(f.m_Types.I64(), "1");
+    f.m_Fn.Overflow(Overflow::UAdd, k_A, k_A);
+    f.m_Fn.Overflow(Overflow::UAdd, k_A, k_A);
     Require(f.m_Sink.DeclarationsText() == "declare { i64, i1 } @llvm.uadd.with.overflow.i64(i64, i64)\n",
             "intrinsic declared once: " + f.m_Sink.DeclarationsText());
-    auto g = f.m_Module.Global("@.msg0", "private unnamed_addr constant", f.m_Types.Array(2, f.m_Types.I8()),
-                               Init::Bytes("a"));
+    const auto k_G = f.m_Module.Global("@.msg0", "private unnamed_addr constant", f.m_Types.Array(2, f.m_Types.I8()),
+                                       Init::Bytes("a"));
     Require(f.m_Sink.GlobalsText() == "@.msg0 = private unnamed_addr constant [2 x i8] c\"\\61\\00\"\n",
             "global text " + f.m_Sink.GlobalsText());
-    Require(g.m_Pointee == f.m_Types.Array(2, f.m_Types.I8()) && f.m_Sink.Text(g.m_Root) == "@.msg0", "global address");
+    Require(k_G.m_Pointee == f.m_Types.Array(2, f.m_Types.I8()) && f.m_Sink.Text(k_G.m_Root) == "@.msg0",
+            "global address");
     // One global per initializer kind: the exact text, bytes escaped with the NUL
     // appended.
     Fixture k;
@@ -352,53 +353,53 @@ void Goldens()
     // Type definitions: an enum body is spaced, a struct body tight.
     Fixture d;
     auto& t = d.m_Types;
-    auto e = t.Named("crux_user_E");
+    const auto k_E = t.Named("crux_user_E");
     auto s = t.Named("crux_user_S");
-    d.m_Module.DefineType(e, t.Literal({t.I32(), t.Literal({t.I64(), t.I1()}, false), t.Literal({}, false)}, true));
+    d.m_Module.DefineType(k_E, t.Literal({t.I32(), t.Literal({t.I64(), t.I1()}, false), t.Literal({}, false)}, true));
     d.m_Module.DefineType(s, t.Literal({}, false));
     Require(d.m_Sink.DeclarationsText() == "%crux_user_E = type { i32, {i64, i1}, {} }\n%crux_user_S = type "
                                            "{}\n",
             "type definitions: " + d.m_Sink.DeclarationsText());
-    Require(t.Fields(e) && t.Fields(e)->size() == 3 && t.Fields(s) && t.Fields(s)->empty(),
+    Require(t.Fields(k_E) && t.Fields(k_E)->size() == 3 && t.Fields(s) && t.Fields(s)->empty(),
             "definitions register the bodies");
     // Definitions: the header comes from the registered signature; sret first.
-    const Fixture k_H;
-    const auto& ht = k_H.m_Types;
-    k_H.m_Sink.TakeCode();
+    Fixture h;
+    const auto& ht = h.m_Types;
+    h.m_Sink.TakeCode();
     const Callee k_Big{"big", ht.VoidType(), {ht.Ptr(), ht.I64()}, {s, {}}, s};
-    k_H.m_Module.Declare(k_Big);
-    k_H.m_Fn.Define("internal", k_H.m_Module.LookupCallee("big"),
-                    {{{{Attribute::NoAlias, Attribute::ReadOnly, Attribute::CapturesNone}}, "%s0"}, {{}, "%arg1"}},
-                    {{Attribute::InlineHint}, {{"probe-stack", "inline-asm"}}});
-    k_H.m_Fn.Ret();
-    k_H.m_Fn.Close();
+    h.m_Module.Declare(k_Big);
+    h.m_Fn.Define("internal", h.m_Module.LookupCallee("big"),
+                  {{{{Attribute::NoAlias, Attribute::ReadOnly, Attribute::CapturesNone}}, "%s0"}, {{}, "%arg1"}},
+                  {{Attribute::InlineHint}, {{"probe-stack", "inline-asm"}}});
+    h.m_Fn.Ret();
+    h.m_Fn.Close();
     const Callee k_Entry{"user_main", ht.I32(), {}, {}, {}};
-    k_H.m_Module.Declare(k_Entry);
-    k_H.m_Module.EntryPoint(k_H.m_Module.LookupCallee("user_main"));
-    auto code = k_H.m_Sink.TakeCode();
-    Require(code == "define internal void @big(ptr noalias sret(%crux_user_S) %ret, ptr "
-                    "noalias "
-                    "readonly captures(none) %s0, i64 %arg1) inlinehint "
-                    "\"probe-stack\"=\"inline-asm\" {\nentry:\n  ret void\n}\n\n"
-                    "define i32 @main() {\nentry:\n  %status = call i32 @user_main()\n"
-                    "  ret i32 %status\n}\n",
-            "definition header + entry point: " + code);
+    h.m_Module.Declare(k_Entry);
+    h.m_Module.EntryPoint(h.m_Module.LookupCallee("user_main"));
+    const auto k_Code = h.m_Sink.TakeCode();
+    Require(k_Code == "define internal void @big(ptr noalias sret(%crux_user_S) %ret, ptr "
+                      "noalias "
+                      "readonly captures(none) %s0, i64 %arg1) inlinehint "
+                      "\"probe-stack\"=\"inline-asm\" {\nentry:\n  ret void\n}\n\n"
+                      "define i32 @main() {\nentry:\n  %status = call i32 @user_main()\n"
+                      "  ret i32 %status\n}\n",
+            "definition header + entry point: " + k_Code);
     // R6a.3 (D982 / D844): startup hooks make the shim take (argc, argv) and call
     // the runtime first; none keeps `main()` (above).
     for (const bool k_Args : {true, false})
     {
-        const Fixture k_Hooked;
-        const Callee k_User{"user_main", k_Hooked.m_Types.VoidType(), {}, {}, {}};
-        k_Hooked.m_Module.Declare(k_User);
-        k_Hooked.m_Sink.TakeCode();
-        k_Hooked.m_Module.EntryPoint(k_Hooked.m_Module.LookupCallee("user_main"), {k_Args, true});
-        const auto k_Shim = k_Hooked.m_Sink.TakeCode();
+        Fixture hooked;
+        const Callee k_User{"user_main", hooked.m_Types.VoidType(), {}, {}, {}};
+        hooked.m_Module.Declare(k_User);
+        hooked.m_Sink.TakeCode();
+        hooked.m_Module.EntryPoint(hooked.m_Module.LookupCallee("user_main"), {k_Args, true});
+        const auto k_Shim = hooked.m_Sink.TakeCode();
         const std::string k_SetArgs = k_Args ? "  call void @crux_rt_set_args(i32 %argc, ptr %argv)\n" : "";
         Require(k_Shim == "define i32 @main(i32 %argc, ptr %argv) {\nentry:\n" + k_SetArgs +
                               "  call void @crux_rt_ignore_sigpipe()\n"
                               "  call void @user_main()\n  ret i32 0\n}\n",
                 "entry point with hooks: " + k_Shim);
-        const auto k_Declared = k_Hooked.m_Sink.DeclarationsText();
+        const auto k_Declared = hooked.m_Sink.DeclarationsText();
         Require((k_Declared.find("declare void @crux_rt_set_args(i32, ptr)") != std::string::npos) == k_Args &&
                     k_Declared.find("declare void @crux_rt_ignore_sigpipe()") != std::string::npos,
                 "hook declarations: " + k_Declared);
@@ -416,8 +417,8 @@ void Mismatches()
     ExpectMismatch(
         [](Fixture& f)
         {
-            auto slot = f.m_Fn.StackSlot("%s0", f.m_Types.I64());
-            f.m_Fn.Store(f.m_Fn.Integer(f.m_Types.I32(), "1"), slot);
+            const auto k_Slot = f.m_Fn.StackSlot("%s0", f.m_Types.I64());
+            f.m_Fn.Store(f.m_Fn.Integer(f.m_Types.I32(), "1"), k_Slot);
         },
         "store: expected i64, got i32 in @f", "store width");
     ExpectMismatch(
@@ -458,11 +459,11 @@ void Mismatches()
         [](Fixture& f)
         {
             auto& t = f.m_Types;
-            auto big = t.Named("crux_user_Big");
-            t.SetBody(big, {t.Array(4096, t.I8())});
-            f.m_Module.Declare({"g", t.VoidType(), {}, {}, big});
-            auto wrong = f.m_Fn.StackSlot("%agg0", t.Array(4096, t.I8()));
-            f.m_Fn.Call(f.m_Module.LookupCallee("g"), {}, &wrong);
+            const auto k_Big = t.Named("crux_user_Big");
+            t.SetBody(k_Big, {t.Array(4096, t.I8())});
+            f.m_Module.Declare({"g", t.VoidType(), {}, {}, k_Big});
+            const auto k_Wrong = f.m_Fn.StackSlot("%agg0", t.Array(4096, t.I8()));
+            f.m_Fn.Call(f.m_Module.LookupCallee("g"), {}, &k_Wrong);
         },
         "call @g sret: expected %crux_user_Big, got [4096 x i8]", "call sret");
     ExpectMismatch(
@@ -472,17 +473,17 @@ void Mismatches()
             auto big = t.Named("crux_user_Big");
             t.SetBody(big, {t.I64()});
             f.m_Module.Declare({"h", t.VoidType(), {t.Ptr()}, {big}, {}});
-            auto wrong = f.m_Fn.StackSlot("%agg0", t.I64());
-            f.m_Fn.Call(f.m_Module.LookupCallee("h"), {Arg(wrong, t)});
+            const auto k_Wrong = f.m_Fn.StackSlot("%agg0", t.I64());
+            f.m_Fn.Call(f.m_Module.LookupCallee("h"), {Arg(k_Wrong, t)});
         },
         "call @h argument 0: expected %crux_user_Big, got i64", "call argument pointee");
     ExpectMismatch(
         [](Fixture& f)
         {
             auto& t = f.m_Types;
-            auto p = t.Named("crux_user_P");
-            t.SetBody(p, {t.I32()});
-            f.m_Fn.Field(f.m_Fn.StackSlot("%s0", p), 1);
+            const auto k_P = t.Named("crux_user_P");
+            t.SetBody(k_P, {t.I32()});
+            f.m_Fn.Field(f.m_Fn.StackSlot("%s0", k_P), 1);
         },
         "field 1: expected a struct with at least 2 fields, got %crux_user_P", "gep range");
     ExpectMismatch(
@@ -502,8 +503,8 @@ void Mismatches()
         [](Fixture& f)
         {
             auto& t = f.m_Types;
-            auto slice = t.Literal({t.Ptr(), t.I64()}, true);
-            f.m_Fn.Insert(f.m_Fn.Poison(slice), f.m_Fn.Integer(t.I32(), "4"), 1);
+            const auto k_Slice = t.Literal({t.Ptr(), t.I64()}, true);
+            f.m_Fn.Insert(f.m_Fn.Poison(k_Slice), f.m_Fn.Integer(t.I32(), "4"), 1);
         },
         "insertvalue: expected i64, got i32", "insert value type");
     ExpectMismatch(
@@ -542,9 +543,9 @@ void Mismatches()
         [](Fixture& f)
         {
             auto& t = f.m_Types;
-            auto big = t.Named("crux_user_Big");
-            t.SetBody(big, {t.I64()});
-            f.m_Module.Declare({"k", t.VoidType(), {}, {}, big});
+            const auto k_Big = t.Named("crux_user_Big");
+            t.SetBody(k_Big, {t.I64()});
+            f.m_Module.Declare({"k", t.VoidType(), {}, {}, k_Big});
             f.m_Fn.Call(f.m_Module.LookupCallee("k"), {});
         },
         "call @k sret: expected %crux_user_Big, got nothing", "missing sret");
@@ -657,24 +658,23 @@ void Mismatches()
 // only; a default Addr / Value is false.
 void Arguments()
 {
-    const Fixture k_F;
-    const auto& t = k_F.m_Types;
-    k_F.m_Module.Declare({"two", t.VoidType(), {t.I8(), t.I64()}, {}, {}});
-    k_F.m_Fn.Define("internal", k_F.m_Module.LookupCallee("two"), {{{{Attribute::ZeroExt}}, "%arg0"}, {{}, "%arg1"}},
-                    {});
-    const auto k_Narrow = k_F.m_Fn.Argument("%arg0");
-    const auto k_Wide = k_F.m_Fn.Argument("%arg1");
-    Require(k_Narrow.m_Type == t.I8() && k_F.m_Sink.Text(k_Narrow.m_Ref) == "%arg0", "argument i8");
-    Require(k_Wide.m_Type == t.I64() && k_F.m_Sink.Text(k_Wide.m_Ref) == "%arg1", "argument i64");
-    Require(k_F.m_Fn.KnownBool(k_F.m_Fn.Boolean(true)) == std::optional<bool>(true), "known true");
-    Require(k_F.m_Fn.KnownBool(k_F.m_Fn.Boolean(false)) == std::optional<bool>(false), "known false");
-    Require(k_F.m_Fn.KnownBool(k_F.m_Fn.Integer(t.I1(), "1")) == std::optional<bool>(true), "known 1");
-    Require(k_F.m_Fn.KnownBool(k_F.m_Fn.Integer(t.I1(), "0")) == std::optional<bool>(false), "known 0");
-    Require(!k_F.m_Fn.KnownBool(k_F.m_Fn.Integer(t.I8(), "1")), "an i8 constant is not a bool");
-    Require(!k_F.m_Fn.KnownBool(k_F.m_Fn.Poison(t.I1())), "poison is not known");
-    Require(!k_F.m_Fn.KnownBool(Value{}), "no value is not known");
+    Fixture f;
+    const auto& t = f.m_Types;
+    f.m_Module.Declare({"two", t.VoidType(), {t.I8(), t.I64()}, {}, {}});
+    f.m_Fn.Define("internal", f.m_Module.LookupCallee("two"), {{{{Attribute::ZeroExt}}, "%arg0"}, {{}, "%arg1"}}, {});
+    const auto k_Narrow = f.m_Fn.Argument("%arg0");
+    const auto k_Wide = f.m_Fn.Argument("%arg1");
+    Require(k_Narrow.m_Type == t.I8() && f.m_Sink.Text(k_Narrow.m_Ref) == "%arg0", "argument i8");
+    Require(k_Wide.m_Type == t.I64() && f.m_Sink.Text(k_Wide.m_Ref) == "%arg1", "argument i64");
+    Require(f.m_Fn.KnownBool(f.m_Fn.Boolean(true)) == std::optional<bool>(true), "known true");
+    Require(f.m_Fn.KnownBool(f.m_Fn.Boolean(false)) == std::optional<bool>(false), "known false");
+    Require(f.m_Fn.KnownBool(f.m_Fn.Integer(t.I1(), "1")) == std::optional<bool>(true), "known 1");
+    Require(f.m_Fn.KnownBool(f.m_Fn.Integer(t.I1(), "0")) == std::optional<bool>(false), "known 0");
+    Require(!f.m_Fn.KnownBool(f.m_Fn.Integer(t.I8(), "1")), "an i8 constant is not a bool");
+    Require(!f.m_Fn.KnownBool(f.m_Fn.Poison(t.I1())), "poison is not known");
+    Require(!f.m_Fn.KnownBool(Value{}), "no value is not known");
     Require(!Addr{} && !Value{}, "default Addr / Value are false");
-    Require(static_cast<bool>(k_F.m_Fn.StackSlot("%s0", t.I32())) && static_cast<bool>(k_Wide),
+    Require(static_cast<bool>(f.m_Fn.StackSlot("%s0", t.I32())) && static_cast<bool>(k_Wide),
             "a slot and a typed value are true");
 }
 // P1c 12a (D34): linkage spellings, comdat for linkonce_odr, cross-CGU `declare
@@ -683,7 +683,7 @@ void Arguments()
 void CguLinkage()
 {
     IrTypes t;
-    const TextSink k_Sink{t};
+    TextSink sink{t};
     ModuleBuilder module{t, sink};
     FunctionBuilder fn{t, module};
     const Callee k_Other{"crux_fn_a$b", t.I32(), {t.I8()}, {{}}, {}, {{{Attribute::ZeroExt}}}};
@@ -697,9 +697,9 @@ void CguLinkage()
                 resolved == 1,
             "a miss resolves once");
     IrTypes missingTypes;
-    const TextSink k_MissingSink{missingTypes};
+    TextSink missingSink{missingTypes};
     ModuleBuilder missingModule{missingTypes, missingSink};
-    missingModule.Callee("missing");
+    (void)missingModule.LookupCallee("missing");
     Require(missingModule.HasError(), "an unresolved callee is an internal error");
     const Callee k_Helper{"crux_drop$a.T", t.VoidType(), {t.Ptr()}, {IrType{}}, {}};
     const Callee k_Spaced{"odd \"name\"", t.VoidType(), {}, {}, {}};
@@ -729,7 +729,7 @@ void CguLinkage()
     // HX1.5 nit (5d14cea9): Mach-O has no COMDATs, so the same linkonce_odr
     // definition carries none there and no `$name = comdat any` line is declared.
     IrTypes machTypes;
-    const TextSink k_Mach{machTypes, {}, "arm64-apple-darwin"};
+    TextSink mach{machTypes, {}, "arm64-apple-darwin"};
     ModuleBuilder machModule{machTypes, mach};
     FunctionBuilder machFn{machTypes, machModule};
     const Callee k_MachHelper{"crux_drop$a.T", machTypes.VoidType(), {machTypes.Ptr()}, {IrType{}}, {}};
@@ -750,7 +750,7 @@ void CguLinkage()
 void AttributesAndBranchWeights()
 {
     IrTypes t;
-    const TextSink k_Sink{t};
+    TextSink sink{t};
     ModuleBuilder module{t, sink};
     FunctionBuilder fn{t, module};
     auto ptr = t.Ptr();
@@ -781,13 +781,13 @@ void AttributesAndBranchWeights()
     const auto k_Msg = sink.Named("@.msg0");
     const auto k_Source = sink.Named("@.source.0");
     const auto k_Cond = fn.Icmp(Pred::Eq, fn.Load(fn.ParamAddr("%arg1", i32)), fn.Integer(i32, "0"));
-    fn.Guard(cond, Addr{k_Msg, t.Array(1, t.I8()), k_Msg}, Addr{k_Source, t.Array(1, t.I8()), k_Source}, 1, 2);
+    fn.Guard(k_Cond, Addr{k_Msg, t.Array(1, t.I8()), k_Msg}, Addr{k_Source, t.Array(1, t.I8()), k_Source}, 1, 2);
     const auto k_Alt = fn.Label();
     const auto k_Done = fn.Label();
-    fn.BrWeighted(cond, alt, done, 7, 13);
-    fn.begin(alt);
+    fn.BrWeighted(k_Cond, k_Alt, k_Done, 7, 13);
+    fn.begin(k_Alt);
     fn.Ret();
-    fn.begin(done);
+    fn.begin(k_Done);
     fn.Ret();
     fn.Close();
 

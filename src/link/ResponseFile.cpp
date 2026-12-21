@@ -120,13 +120,13 @@ auto ResponseFileArgument(std::string_view argument) -> std::string
 #else
     // GNU rules (ld.lld's default on a non-Windows host): inside double quotes a
     // backslash escapes the next character, whatever it is (a newline included).
-    for (const char c : argument)
+    for (const char k_C : argument)
     {
-        if (c == '\\' || c == '"')
+        if (k_C == '\\' || k_C == '"')
         {
             quoted += '\\';
         }
-        quoted += c;
+        quoted += k_C;
     }
 #endif
     quoted += '"';

@@ -58,7 +58,7 @@ void Backend::CheckLinearFields(const Structure& structure, const Addr& object)
             continue; // no unit to name (never for a checked program)
         }
         const auto& unit = *m_Program.m_Units[index];
-        const auto& file = m_DropSources[index];
+        auto& file = m_DropSources[index];
         if (!file)
         {
             const auto k_Path = RemapSourcePath(unit.m_RuntimePath.empty() ? unit.m_Source->m_Path : unit.m_RuntimePath,
@@ -94,7 +94,7 @@ void Backend::EmitDrop(const Type& type)
     const auto k_Note = [&]
     {
         const auto k_LabelText = TypeLabel(type).Value(m_Types);
-        m_Fn.Call(m_Module.LookupCallee("crux_note_drop"), {labelText});
+        m_Fn.Call(m_Module.LookupCallee("crux_note_drop"), {k_LabelText});
     };
     if (type.OwnedClosure())
     {
@@ -135,27 +135,27 @@ void Backend::EmitDrop(const Type& type)
     }
     else if (type.m_Form == Type::Form::Owner)
     {
-        auto payload = m_Fn.Load(k_Object);
-        DropAt(*type.m_Element, Addr::Assume(m_Types, payload, Ir(*type.m_Element)));
-        auto labelText = BoxLabel(*type.m_Element).Value(m_Types);
+        const auto k_Payload = m_Fn.Load(k_Object);
+        DropAt(*type.m_Element, Addr::Assume(m_Types, k_Payload, Ir(*type.m_Element)));
+        const auto k_LabelText = BoxLabel(*type.m_Element).Value(m_Types);
         // R5.1a: the block's size + align pick the matching free (_aligned_free above 16).
         const auto k_Held = Ir(*type.m_Element);
         m_Fn.Call(m_Module.LookupCallee("crux_deallocate"),
-                  {payload, m_Fn.SizeOf(k_Held), m_Fn.Integer(m_Types.I64(), std::to_string(m_Types.Alignment(k_Held))),
-                   labelText});
+                  {k_Payload, m_Fn.SizeOf(k_Held),
+                   m_Fn.Integer(m_Types.I64(), std::to_string(m_Types.Alignment(k_Held))), k_LabelText});
     }
     else if (type.m_Form == Type::Form::Optional)
     {
-        auto tag = m_Fn.Field(k_Object, 0);
-        auto active = m_Fn.Load(tag);
+        const auto k_Tag = m_Fn.Field(k_Object, 0);
+        const auto k_Active = m_Fn.Load(k_Tag);
         const auto k_Yes = Label();
-        const auto end = Label();
-        m_Fn.Br(active, yes, end);
-        begin(k_Yes);
-        auto payload = m_Fn.Field(k_Object, 1);
-        DropAt(*type.m_Element, payload);
-        Jump(end);
-        begin(end);
+        const auto k_End = Label();
+        m_Fn.Br(k_Active, k_Yes, k_End);
+        Begin(k_Yes);
+        const auto k_Payload = m_Fn.Field(k_Object, 1);
+        DropAt(*type.m_Element, k_Payload);
+        Jump(k_End);
+        Begin(k_End);
     }
     else if (type.m_Traits && type.m_Traits->m_Enumeration)
     {
@@ -175,9 +175,9 @@ void Backend::EmitDrop(const Type& type)
                 InstanceLinkName(enumeration.m_InstanceOf->m_Destructor->m_LinkName, enumeration.m_InstanceArgs);
             m_Fn.Call(m_Module.LookupCallee(k_Link), {Arg(k_Object, m_Types)});
         }
-        auto tagPointer = m_Fn.Field(k_Object, 0);
-        auto tag = m_Fn.Load(tagPointer);
-        const auto end = Label();
+        const auto k_TagPointer = m_Fn.Field(k_Object, 0);
+        const auto k_Tag = m_Fn.Load(k_TagPointer);
+        const auto k_End = Label();
         const auto k_Invalid = Label();
         std::vector<std::pair<Value, std::string>> variants;
         variants.reserve(enumeration.m_Variants.size());
@@ -185,24 +185,24 @@ void Backend::EmitDrop(const Type& type)
         {
             variants.emplace_back(m_Fn.Integer(m_Types.I32(), std::to_string(v)), Label());
         }
-        m_Fn.Switch(tag, invalid, variants);
-        begin(k_Invalid);
+        m_Fn.Switch(k_Tag, k_Invalid, variants);
+        Begin(k_Invalid);
         m_Fn.Unreachable();
         for (size_t v = 0; v < enumeration.m_Variants.size(); ++v)
         {
-            begin(variants[v].second);
+            Begin(variants[v].second);
             const auto& fields = enumeration.m_Variants[v].m_Fields;
             for (size_t f = fields.size(); f > 0; --f)
             {
                 if (fields[f - 1].m_Type.NeedsCleanup())
                 {
-                    auto pointer = m_Fn.Field(k_Object, v + 1, f - 1);
-                    DropAt(fields[f - 1].m_Type, pointer);
+                    const auto k_Pointer = m_Fn.Field(k_Object, v + 1, f - 1);
+                    DropAt(fields[f - 1].m_Type, k_Pointer);
                 }
             }
-            Jump(end);
+            Jump(k_End);
         }
-        begin(end);
+        Begin(k_End);
     }
     else
     {
@@ -236,8 +236,8 @@ void Backend::EmitDrop(const Type& type)
             const auto& member = structure.m_Fields[field - 1];
             if (member.m_Type.NeedsCleanup())
             {
-                auto pointer = m_Fn.Field(k_Object, field - 1);
-                DropAt(member.m_Type, pointer);
+                const auto k_Pointer = m_Fn.Field(k_Object, field - 1);
+                DropAt(member.m_Type, k_Pointer);
             }
         }
     }

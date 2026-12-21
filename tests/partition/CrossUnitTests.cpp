@@ -1,8 +1,6 @@
 #include "partition/CrossUnit.hpp"
 
 #include <cstdio>
-#include <exception>
-#include <stdexcept>
 #include <string>
 #include <unordered_set>
 
@@ -13,7 +11,13 @@
 
 namespace
 {
-void CheckCopies()
+auto Fail(const char* message) -> bool
+{
+    std::fprintf(stderr, "%s\n", message);
+    return false;
+}
+
+auto CheckCopies() -> bool
 {
     Agni::Function f{};
     f.m_Body = Agni::MakeStmt();
@@ -25,51 +29,52 @@ void CheckCopies()
     units.m_UnitOrigins = {Agni::CopyOrigin::Root, Agni::CopyOrigin::Dependency};
     if (Agni::CopiedFrom(units, f))
     {
-        throw std::runtime_error("cross-unit disabled");
+        return Fail("cross-unit disabled");
     }
     units.m_CrossUnitInline = true;
     if (Agni::CopiedFrom(units, f) != 1)
     {
-        throw std::runtime_error("dependency at threshold");
+        return Fail("dependency at threshold");
     }
     ++f.m_Span.m_End;
     if (Agni::CopiedFrom(units, f) || Agni::CopiedFrom(units, f, true, 0) != 1 || Agni::CopiedFrom(units, f, true, 1))
     {
-        throw std::runtime_error("loop bonus outside direct call");
+        return Fail("loop bonus outside direct call");
     }
     units.m_UnitOrigins[1] = Agni::CopyOrigin::Standard;
     if (Agni::CopiedFrom(units, f) != 1)
     {
-        throw std::runtime_error("standard library threshold");
+        return Fail("standard library threshold");
     }
     f.m_InlineHint = "noinline";
     if (Agni::CopiedFrom(units, f, true, 0))
     {
-        throw std::runtime_error("noinline ignored");
+        return Fail("noinline ignored");
     }
     f.m_PublicSymbol = false;
     if (Agni::CopiedFrom(units, f) != 1)
     {
-        throw std::runtime_error("must copy private callee for linkage");
+        return Fail("must copy private callee for linkage");
     }
     units.m_UnitBuckets[1] = 2;
     if (Agni::CopiedFrom(units, f))
     {
-        throw std::runtime_error("bucketed unit exposes its functions");
+        return Fail("bucketed unit exposes its functions");
     }
     f.m_Instance = true;
     if (Agni::CopiedFrom(units, f) != 1)
     {
-        throw std::runtime_error("unowned instance needs a copy");
+        return Fail("unowned instance needs a copy");
     }
     units.m_InstancesOwned = true;
     if (Agni::CopiedFrom(units, f))
     {
-        throw std::runtime_error("owned noinline instance has its own shard");
+        return Fail("owned noinline instance has its own shard");
     }
+    return true;
 }
 
-void CheckLoopCalls()
+auto CheckLoopCalls() -> bool
 {
     Agni::Function f{};
     f.m_Body = Agni::MakeStmt();
@@ -86,26 +91,23 @@ void CheckLoopCalls()
     cgu.m_Fns.push_back({0, &f});
     if (Agni::CollectLoopCalled(cgu) != std::unordered_set<std::string>{"repeat"})
     {
-        throw std::runtime_error("for-loop initialization executes once");
+        return Fail("for-loop initialization executes once");
     }
     const auto k_Hot = Agni::DecodeCrossUnitCallee("*repeat");
     const auto k_Cold = Agni::DecodeCrossUnitCallee("once");
     if (k_Hot.m_Name != "repeat" || !k_Hot.m_LoopHot || k_Cold.m_Name != "once" || k_Cold.m_LoopHot)
     {
-        throw std::runtime_error("cache callee marker");
+        return Fail("cache callee marker");
     }
+    return true;
 }
 } // namespace
 
 auto main() -> int
-try
 {
-    CheckCopies();
-    CheckLoopCalls();
+    if (!CheckCopies() || !CheckLoopCalls())
+    {
+        return 1;
+    }
     return 0;
-}
-catch (const std::exception& e)
-{
-    std::fprintf(stderr, "%s\n", e.what());
-    return 1;
 }

@@ -21,10 +21,10 @@ inline auto AppendField(StorageLayout& record, StorageLayout field) -> uint64_t
     // Alignment is at least 1 for every layout; the floor keeps the division
     // total.
     const auto k_Align = std::max<uint64_t>(field.m_Align, 1);
-    auto offset = (record.m_Size + k_Align - 1) / k_Align * k_Align;
-    record.m_Size = std::min(k_SaturatedSize, offset + field.m_Size);
+    const auto k_Offset = (record.m_Size + k_Align - 1) / k_Align * k_Align;
+    record.m_Size = std::min(k_SaturatedSize, k_Offset + field.m_Size);
     record.m_Align = std::max(record.m_Align, k_Align);
-    return offset;
+    return k_Offset;
 }
 inline auto FinishRecord(StorageLayout record) -> StorageLayout
 {
@@ -58,11 +58,11 @@ auto LayoutStep(const Type& type, const Part& part, const Nominal& nominal) -> S
         {
             return {};
         }
-        auto element = part(*type.m_Element);
-        auto size = element.m_Size != 0 && type.m_Length > k_SaturatedSize / element.m_Size
-                        ? k_SaturatedSize
-                        : element.m_Size * type.m_Length;
-        return {size, element.m_Align};
+        const auto k_Element = part(*type.m_Element);
+        const auto k_Size = k_Element.m_Size != 0 && type.m_Length > k_SaturatedSize / k_Element.m_Size
+                                ? k_SaturatedSize
+                                : k_Element.m_Size * type.m_Length;
+        return {k_Size, k_Element.m_Align};
     }
     if (type.m_Form == Type::Form::Optional)
     {
@@ -79,8 +79,8 @@ auto LayoutStep(const Type& type, const Part& part, const Nominal& nominal) -> S
     }
     if (const auto k_Bits = static_cast<uint64_t>(type.Bits()))
     {
-        auto bytes = (k_Bits + 7) / 8;
-        return {bytes, bytes};
+        const auto k_Bytes = (k_Bits + 7) / 8;
+        return {k_Bytes, k_Bytes};
     }
     if (type.Simd())
     {

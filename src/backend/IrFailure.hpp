@@ -33,9 +33,9 @@ enum class IrFault
     LlvmCrash,
     LlvmAbort
 };
-IrFault ParseIrFault(const std::optional<std::string>& value);
+auto ParseIrFault(const std::optional<std::string>& value) -> IrFault;
 // llvm-fatal or llvm-fatal-refault: LLVM reports a fatal error.
-inline bool LlvmFatalFault(IrFault fault)
+inline auto LlvmFatalFault(IrFault fault) -> bool
 {
     return fault == IrFault::LlvmFatal || fault == IrFault::LlvmFatalRefault;
 }
@@ -47,14 +47,14 @@ void InjectSinkFault(std::string& checkedText, IrFault fault);
 // Rejected-IR report (src/ir_failure.cpp). The first error line of
 // `diagnostics`, the staged module path replaced by `dump_name`, bytes outside
 // printable ASCII replaced by '?', capped at `limit` bytes.
-std::string IrErrorExcerpt(const std::string& diagnostics, const std::string& staged, const std::string& dumpName,
-                           size_t limit = 512);
+auto IrErrorExcerpt(const std::string& diagnostics, const std::string& staged, const std::string& dumpName,
+                    size_t limit = 512) -> std::string;
 // The rejected module is kept whole as one fixed file per cache slot: a rename
 // of the staged module (no copy, so its size costs nothing), replacing the
 // slot's previous dump.
-std::filesystem::path FailedIrPath(const std::filesystem::path& slot);
+auto FailedIrPath(const std::filesystem::path& slot) -> std::filesystem::path;
 [[nodiscard]]
-std::expected<void, std::string> TrySaveFailedIr(const std::filesystem::path& staged,
-                                                 const std::filesystem::path& dump);
+auto TrySaveFailedIr(const std::filesystem::path& staged, const std::filesystem::path& dump)
+    -> std::expected<void, std::string>;
 
 } // namespace Agni

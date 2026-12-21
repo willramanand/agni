@@ -51,7 +51,8 @@ auto CheckDependentFrames() -> bool
     const auto k_Final = Agni::RecordLayout(program, parent);
     return k_Final.m_Whole.m_Size == 40 && k_Final.m_Whole.m_Align == 8 && k_Final.m_Fields.size() == 2 &&
            k_Final.m_Fields[1].m_Offset == 8 && k_Final.m_Fields[1].m_Storage.m_Size == 32 &&
-           program.m_NominalDepths->at("AParent") == 3 && Agni::ComputeStorageLayout(program, frame.m_Type).m_Size == 16;
+           program.m_NominalDepths->at("AParent") == 3 &&
+           Agni::ComputeStorageLayout(program, frame.m_Type).m_Size == 16;
 }
 } // namespace
 

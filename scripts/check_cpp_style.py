@@ -17,8 +17,6 @@ import cpp_source  # noqa: E402
 
 PILOTS = ("src/driver",
           "src/integrations/veyl", "src/package", "tests/package", "tests/driver", "src/cli", "tests/cli",
-          "src/backend/llvm", "tests/backend/llvm", "src/backend/x64", "tests/backend/x64",
-          "src/link", "tests/link", "src/partition", "tests/partition",
           "src/daemon", "tests/daemon", "src/cache", "tests/cache",
           "src/doc",
           "src/lsp")

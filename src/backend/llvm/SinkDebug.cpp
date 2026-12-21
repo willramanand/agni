@@ -111,9 +111,12 @@ void LlvmSink::ArtificialSubprogram(LLVMValueRef function, const std::string& li
     {
         return;
     }
-    auto* subprogram = m_Api.m_LlvmdiBuilderCreateFunction(
-        m_Resources.m_Di, m_DiFile, linkName.data(), linkName.size(), linkName.data(), linkName.size(), m_DiFile, 0,
-        m_DiSubroutine, 0, 1, 0, static_cast<LLVMDIFlags>(LLVMDIFlagArtificial | LLVMDIFlagPrototyped), 0);
+    auto* subprogram =
+        m_Api.m_LlvmdiBuilderCreateFunction(m_Resources.m_Di, m_DiFile, linkName.data(), linkName.size(),
+                                            linkName.data(), linkName.size(), m_DiFile, 0, m_DiSubroutine, 0, 1, 0,
+                                            static_cast<LLVMDIFlags>(static_cast<unsigned>(LLVMDIFlagArtificial) |
+                                                                     static_cast<unsigned>(LLVMDIFlagPrototyped)),
+                                            0);
     m_Api.m_LlvmSetSubprogram(function, subprogram);
     m_DiScopes.assign(1, subprogram);
     m_DiLine = m_DiColumn = 0;
@@ -131,9 +134,9 @@ void LlvmSink::DebugArtificial(const std::string& linkName)
 auto LlvmSink::BuildDebugType(const Lowering::DebugType& type) -> LLVMMetadataRef
 {
     using Lowering::DebugType;
-    if (auto found = m_DiTypes.find(type.m_Key); found != m_DiTypes.end())
+    if (const auto k_Found = m_DiTypes.find(type.m_Key); k_Found != m_DiTypes.end())
     {
-        return found->second;
+        return k_Found->second;
     }
     LLVMMetadataRef made = nullptr;
     // DWARF base type encodings (DW_ATE_*); u8 stays unsigned so it prints as a
@@ -220,9 +223,9 @@ auto LlvmSink::BuildDebugType(const Lowering::DebugType& type) -> LLVMMetadataRe
             // it in full.
             return BuildDebugType(*type.m_Definition);
         }
-        if (auto found = m_DiForwards.find(type.m_Key); found != m_DiForwards.end())
+        if (const auto k_Found = m_DiForwards.find(type.m_Key); k_Found != m_DiForwards.end())
         {
-            return found->second;
+            return k_Found->second;
         }
         // DW_TAG_structure_type forward declaration, replaced once the composite
         // is built.
@@ -259,10 +262,10 @@ auto LlvmSink::BuildDebugType(const Lowering::DebugType& type) -> LLVMMetadataRe
                                                      nullptr, members.data(), static_cast<unsigned>(members.size()), 0,
                                                      nullptr, type.m_Key.data(), type.m_Key.size());
         m_DiOpen.erase(type.m_Key);
-        if (auto forward = m_DiForwards.find(type.m_Key); forward != m_DiForwards.end())
+        if (const auto k_Forward = m_DiForwards.find(type.m_Key); k_Forward != m_DiForwards.end())
         {
-            m_Api.m_LlvmMetadataReplaceAllUsesWith(forward->second, made);
-            m_DiForwards.erase(forward);
+            m_Api.m_LlvmMetadataReplaceAllUsesWith(k_Forward->second, made);
+            m_DiForwards.erase(k_Forward);
         }
         break;
     }

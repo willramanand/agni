@@ -14,12 +14,14 @@ namespace
 template <class Function>
 void Bind(Function& slot, void* address)
 {
+    // OS dynamic loader returns untyped symbol address (GetProcAddress / dlsym).
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
     slot = reinterpret_cast<Function>(address);
 }
 struct Loaded
 {
-    LibClang api;
-    std::string error;
+    LibClang m_Api;
+    std::string m_Error;
 };
 auto State() -> Loaded&
 {
@@ -37,53 +39,54 @@ auto Libclang(std::string& error) -> const LibClang*
     static const bool k_Attempted = []
     {
         Loaded& s = State();
-        const std::filesystem::path library = ConfiguredPath();
-        if (library.empty())
+        const std::filesystem::path k_Library = ConfiguredPath();
+        if (k_Library.empty())
         {
             if (const auto k_Chosen = TryEnvironmentValue("AGNI_LIBCLANG"); k_Chosen && *k_Chosen)
             {
-                s.error = std::filesystem::path(**k_Chosen).is_absolute()
-                              ? "cannot load libclang " + **k_Chosen + ": file not found"
-                              : "AGNI_LIBCLANG must be an absolute path";
+                s.m_Error = std::filesystem::path(**k_Chosen).is_absolute()
+                                ? "cannot load libclang " + **k_Chosen + ": file not found"
+                                : "AGNI_LIBCLANG must be an absolute path";
                 return true;
             }
-            s.error = "libclang is not configured (no libclang found at build time; set "
-                      "AGNI_LIBCLANG to its absolute path)";
+            s.m_Error = "libclang is not configured (no libclang found at build time; set "
+                        "AGNI_LIBCLANG to its absolute path)";
             return true;
         }
         std::string osError;
-        ToolLibrary handle(library, ToolLibrary::DialogMode::Suppress, osError);
+        ToolLibrary handle(k_Library, ToolLibrary::DialogMode::Suppress, osError);
         if (!handle)
         {
-            s.error = "cannot load libclang " + library.string() + ": " + osError;
+            s.m_Error = "cannot load libclang " + k_Library.string() + ": " + osError;
             return true;
         }
-        // NOLINTBEGIN(bugprone-macro-parentheses)
+        // X-macro arguments are member and C symbol names, not parenthesizable expressions.
+        // NOLINTNEXTLINE(bugprone-macro-parentheses)
 #define AGNI_CLANG_FN(result, member, symbol, params)                                                                  \
     if (void* sym = handle.Find(#symbol))                                                                              \
     {                                                                                                                  \
-        Bind(loaded.member, sym);                                                                                      \
+        Bind(s.m_Api.member, sym);                                                                                     \
     }                                                                                                                  \
     else                                                                                                               \
     {                                                                                                                  \
-        api = LibclangApi{};                                                                                           \
-        return "libclang library " + shown + " lacks " #symbol;                                                        \
+        s.m_Api = LibClang{};                                                                                          \
+        s.m_Error = "libclang " + k_Library.string() + " lacks " #symbol;                                              \
+        return true;                                                                                                   \
     }
 #include "ffi/bind_c/libclang.inc"
 #undef AGNI_CLANG_FN
-        // NOLINTEND(bugprone-macro-parentheses)
         // libclang has always retained a successful OS load for process life.
         handle.KeepLoaded();
         return true;
     }();
     (void)k_Attempted;
     const Loaded& s = State();
-    if (!s.error.empty())
+    if (!s.m_Error.empty())
     {
-        error = s.error;
+        error = s.m_Error;
         return nullptr;
     }
-    return &s.api;
+    return &s.m_Api;
 }
 
 auto LibclangPath() -> std::filesystem::path

@@ -117,7 +117,10 @@ auto IntrinsicSuffix(IrType type) -> std::string
         return "bf16";
     case IrTypeNode::Kind::Vector:
         return "v" + std::to_string(type->m_Length) + IntrinsicSuffix(type->m_Element);
-    default:
+    case IrTypeNode::Kind::Void:
+    case IrTypeNode::Kind::Ptr:
+    case IrTypeNode::Kind::Struct:
+    case IrTypeNode::Kind::Array:
         return type.Text();
     }
 }
@@ -418,7 +421,8 @@ auto IrTypes::AlignMarker(uint64_t alignment) -> IrType
     // `<N x i8>` up to 2^31 lanes; 2^32 (the cap) takes i16 lanes, as a lane
     // count is 32-bit.
     const IrType k_Lane = alignment > (uint64_t{1} << 31U) ? Integer(16) : I8();
-    const uint64_t k_Lanes = alignment / AllocSize(k_Lane);
+    const uint64_t k_LaneSize = AllocSize(k_Lane);
+    const uint64_t k_Lanes = k_LaneSize != 0 ? alignment / k_LaneSize : 0;
     auto spelling = "<" + std::to_string(k_Lanes) + " x " + k_Lane.Text() + ">";
     const auto k_Found = m_Nodes.find(spelling);
     const IrType k_Vector =
@@ -450,8 +454,8 @@ auto LlvmName(char sigil, const std::string& name) -> std::string
         if (k_Byte < 0x20 || k_Byte >= 0x7F || k_C == '"' || k_C == '\\')
         {
             out += '\\';
-            out += k_Digits[k_Byte >> 4];
-            out += k_Digits[k_Byte & 15];
+            out += k_Digits[static_cast<unsigned>(k_Byte) >> 4U];
+            out += k_Digits[static_cast<unsigned>(k_Byte) & 15U];
         }
         else
         {
@@ -852,7 +856,14 @@ auto IrTypes::AllocSize(IrType type) const -> uint64_t
         result = k_RoundUp(size, k_SelfAlign);
         break;
     }
-    default:
+    case IrTypeNode::Kind::Void:
+    case IrTypeNode::Kind::Int:
+    case IrTypeNode::Kind::Float:
+    case IrTypeNode::Kind::Double:
+    case IrTypeNode::Kind::Ptr:
+    case IrTypeNode::Kind::Vector:
+    case IrTypeNode::Kind::Half:
+    case IrTypeNode::Kind::BFloat:
         result = Alignment(type);
         if (HasError())
         {

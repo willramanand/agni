@@ -185,7 +185,7 @@ auto Backend::PointerMethod(const Expr& e, Value* present) -> Value
             return m_Fn.Boolean(false);
         }
         const auto k_I64 = m_Types.I64();
-        const auto& wordPlace = m_Constants["crux_cpu_features"]; // declared once per CGU
+        auto& wordPlace = m_Constants["crux_cpu_features"]; // declared once per CGU
         if (!wordPlace)
         {
             wordPlace = m_Module.ExternalGlobal("@crux_cpu_features", k_I64, false);
@@ -196,13 +196,13 @@ auto Backend::PointerMethod(const Expr& e, Value* present) -> Value
         const auto k_Done = Label();
         const auto k_Zero = m_Fn.Integer(k_I64, "0");
         m_Fn.Br(m_Fn.Icmp(Pred::Eq, k_Loaded, k_Zero), k_Detect, k_Done);
-        begin(k_Detect);
+        Begin(k_Detect);
         const auto k_Filled = m_Fn.Call(m_Module.LookupCallee("crux_cpu_detect"), {}).value_or(Value{});
         const auto k_Detected = m_Fn.Current();
         Jump(k_Done);
-        begin(k_Done);
+        Begin(k_Done);
         const auto k_Word = m_Fn.Phi(k_I64, {{k_Loaded, k_From}, {k_Filled, k_Detected}});
-        const auto k_Mask = m_Fn.Integer(k_I64, std::to_string(std::uint64_t{1} << k_Bit));
+        const auto k_Mask = m_Fn.Integer(k_I64, std::to_string(std::uint64_t{1} << static_cast<unsigned>(k_Bit)));
         return m_Fn.Icmp(Pred::Ne, m_Fn.Binary(BinOp::And, k_Word, k_Mask), k_Zero);
     }
     if (op == "assert")
@@ -248,7 +248,7 @@ auto Backend::PointerMethod(const Expr& e, Value* present) -> Value
         }
         else
         {
-            m_Fn.RawStore(m_Fn.Load(staged), k_Target.Value(m_Types), op == "write_unaligned" ? 1 : 0,
+            m_Fn.RawStore(m_Fn.Load(k_Staged), k_Target.Value(m_Types), op == "write_unaligned" ? 1 : 0,
                           op == "write_volatile");
         }
         Consume(value);
@@ -261,7 +261,7 @@ auto Backend::PointerMethod(const Expr& e, Value* present) -> Value
         const auto k_Text = ReflectDescriptor(m_Program, e.m_CastType, why);
         if (!k_Text)
         {
-            FailDiagnostic("E0102", std::move(why), e.m_Span);
+            FailDiagnostic("E0102", why, e.m_Span);
             return {};
         }
         return TextView(*k_Text);
@@ -276,7 +276,7 @@ auto Backend::PointerMethod(const Expr& e, Value* present) -> Value
     }
     if (op == "meta_fn_has_annotation")
     {
-        const bool k_FoundAnn = false;
+        bool foundAnn = false;
         for (const auto& u : m_Program.m_Units)
         {
             for (const auto& fnItem : u->m_Module.m_Functions)
@@ -287,14 +287,14 @@ auto Backend::PointerMethod(const Expr& e, Value* present) -> Value
                     {
                         if (ua.m_ResolvedStruct == e.m_CastType->m_Name.Str())
                         {
-                            k_FoundAnn = true;
+                            foundAnn = true;
                             break;
                         }
                     }
                     break;
                 }
             }
-            if (k_FoundAnn)
+            if (foundAnn)
             {
                 break;
             }
@@ -336,16 +336,16 @@ auto Backend::PointerMethod(const Expr& e, Value* present) -> Value
         {
             Expression(*e.m_Args[0]);
         }
-        auto data = Expression(*e.m_Args[k_First]);
-        auto length = Expression(*e.m_Args[k_First + 1]);
+        const auto k_Data = Expression(*e.m_Args[k_First]);
+        const auto k_Length = Expression(*e.m_Args[k_First + 1]);
         // H2.4a alignment; H2.4b (A24, D685): a null data pointer and a length past isize::MAX
         // bytes are UB too.
         const auto& element = *e.m_Args[k_First]->m_Type.m_Element;
-        Nonzero(data, e.m_Span);
-        Aligned(data, element, e.m_Span);
-        ByteSpanChecked(length, Ir(element), "P0008.slice", e.m_Span);
-        auto view = m_Fn.Insert(m_Fn.Poison(Ir(e.m_Type)), data, 0);
-        return m_Fn.Insert(view, length, 1);
+        Nonzero(k_Data, e.m_Span);
+        Aligned(k_Data, element, e.m_Span);
+        ByteSpanChecked(k_Length, Ir(element), "P0008.slice", e.m_Span);
+        const auto k_View = m_Fn.Insert(m_Fn.Poison(Ir(e.m_Type)), k_Data, 0);
+        return m_Fn.Insert(k_View, k_Length, 1);
     }
     if (op == "alloc" || op == "free" || op == "realloc")
     {
@@ -378,6 +378,10 @@ auto Backend::PointerMethod(const Expr& e, Value* present) -> Value
         {
             return {};
         }
+        if (!result)
+        {
+            return {};
+        }
         if (present)
         {
             *present = m_Fn.Icmp(Pred::Ne, m_Fn.Cast(CastOp::PtrToAddr, *result, m_Types.I64()),
@@ -407,9 +411,9 @@ auto Backend::PointerMethod(const Expr& e, Value* present) -> Value
         const auto k_Slot = StatementSlot(e.m_Type);
         const auto k_Value = Expression(arg);
         Consume(arg);
-        m_Fn.Store(value, slot);
-        m_Fn.BlackBoxBarrier(slot.Value(m_Types));
-        return m_Fn.Load(slot);
+        m_Fn.Store(k_Value, k_Slot);
+        m_Fn.BlackBoxBarrier(k_Slot.Value(m_Types));
+        return m_Fn.Load(k_Slot);
     }
     if (op == "meta_variant_is")
     {
@@ -453,30 +457,30 @@ auto Backend::PointerMethod(const Expr& e, Value* present) -> Value
     if (op == "copy" || op == "copy_nonoverlapping" || op == "set_bytes")
     {
         const bool k_Fill = op == "set_bytes";
-        auto second = Expression(*e.m_Args[1]);
-        auto count = Expression(*e.m_Args[2]);
+        const auto k_Second = Expression(*e.m_Args[1]);
+        const auto k_Count = Expression(*e.m_Args[2]);
         const auto k_Element = Ir(k_Fill ? *e.m_Args[0]->m_Type.m_Element : *e.m_Args[1]->m_Type.m_Element);
-        auto bytes = m_Fn.Binary(BinOp::Mul, count, m_Fn.SizeOf(k_Element));
+        const auto k_Bytes = m_Fn.Binary(BinOp::Mul, k_Count, m_Fn.SizeOf(k_Element));
         const auto& pointee = k_Fill ? *e.m_Args[0]->m_Type.m_Element : *e.m_Args[1]->m_Type.m_Element;
         Aligned(base, pointee, e.m_Span);
         if (!k_Fill)
         {
-            Aligned(second, pointee, e.m_Span);
+            Aligned(k_Second, pointee, e.m_Span);
         }
         // H2.6 (D688): before the overlap test
-        ByteSpanChecked(count, k_Element, "P0008.overflow", e.m_Span);
+        ByteSpanChecked(k_Count, k_Element, "P0008.overflow", e.m_Span);
         if (op == "copy_nonoverlapping")
         {
-            Disjoint(base, second, bytes, e.m_Span); // H2.4b (A13)
+            Disjoint(base, k_Second, k_Bytes, e.m_Span); // H2.4b (A13)
         }
         if (k_Fill)
         {
-            m_Fn.RawMemory("llvm.memset.p0.i64", base, second, bytes);
+            m_Fn.RawMemory("llvm.memset.p0.i64", base, k_Second, k_Bytes);
         }
         else
         {
             // memory::copy(src, dst, count): the intrinsic takes (dest, source).
-            m_Fn.RawMemory(op == "copy" ? "llvm.memmove.p0.p0.i64" : "llvm.memcpy.p0.p0.i64", second, base, bytes);
+            m_Fn.RawMemory(op == "copy" ? "llvm.memmove.p0.p0.i64" : "llvm.memcpy.p0.p0.i64", k_Second, base, k_Bytes);
         }
         return {};
     }
@@ -520,11 +524,11 @@ auto Backend::PointerMethod(const Expr& e, Value* present) -> Value
     {
         // A byte GEP from p (keeps p's provenance), never inbounds: the target may lie outside.
         const auto k_Target = Expression(*e.m_Args[1]);
-        auto delta = m_Fn.Binary(BinOp::Sub, target, k_AddressOf(base));
-        auto result = m_Fn.PointerOffset(base, m_Types.I8(), delta, false);
+        const auto k_Delta = m_Fn.Binary(BinOp::Sub, k_Target, k_AddressOf(base));
+        auto result = m_Fn.PointerOffset(base, m_Types.I8(), k_Delta, false);
         if (present)
         {
-            *present = m_Fn.Icmp(Pred::Ne, target, m_Fn.Integer(k_I64, "0"));
+            *present = m_Fn.Icmp(Pred::Ne, k_Target, m_Fn.Integer(k_I64, "0"));
         }
         return result;
     }
@@ -536,8 +540,8 @@ auto Backend::PointerMethod(const Expr& e, Value* present) -> Value
         {
             return m_Fn.Integer(k_I64, "0"); // D590: ZST pointee, no division by 0
         }
-        auto bytes = m_Fn.Binary(BinOp::Sub, k_AddressOf(base), k_AddressOf(origin));
-        return m_Fn.Binary(BinOp::ExactSDiv, bytes, m_Fn.SizeOf(k_Element));
+        const auto k_Bytes = m_Fn.Binary(BinOp::Sub, k_AddressOf(base), k_AddressOf(k_Origin));
+        return m_Fn.Binary(BinOp::ExactSDiv, k_Bytes, m_Fn.SizeOf(k_Element));
     }
     auto count = Expression(*e.m_Args[1]);
     if (op == "add" || op == "sub" || op == "offset")

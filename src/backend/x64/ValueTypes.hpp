@@ -34,7 +34,7 @@ inline auto IsFpType(IrType t) -> bool
 }
 
 [[nodiscard]]
-auto CheckSupportedType(const IrTypes& types, IrType type, int depth = 0) -> std::expected<void, std::string>;
+auto CheckSupportedType(const IrTypes& types, IrType t, int depth = 0) -> std::expected<void, std::string>;
 // Compute byte offset of physical member `member_index` in struct `struct_ty`.
 [[nodiscard]]
 auto PhysicalFieldOffset(const IrTypes& types, IrType structTy, size_t memberIndex)

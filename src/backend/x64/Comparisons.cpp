@@ -20,163 +20,164 @@ void FunctionEncoder::EmitICmp(const FastInst& inst)
     const auto k_Pred = static_cast<Pred>(inst.m_Op);
     if (IsI128(inst.m_Type))
     {
-        LoadI128(inst.m_A, Rax, Rdx);
-        LoadI128(inst.m_B, Rcx, R8);
+        LoadI128(inst.m_A, Reg::Rax, Reg::Rdx);
+        LoadI128(inst.m_B, Reg::Rcx, Reg::R8);
         if (k_Pred == Pred::Eq || k_Pred == Pred::Ne)
         {
-            m_Assembler.XorRr(8, Rax, Rcx);
-            m_Assembler.XorRr(8, Rdx, R8);
-            m_Assembler.OrRr(8, Rax, Rdx);
-            m_Assembler.Setcc(k_Pred == Pred::Eq ? CcE : CcNe, Rax);
+            m_Assembler.XorRr(8, Reg::Rax, Reg::Rcx);
+            m_Assembler.XorRr(8, Reg::Rdx, Reg::R8);
+            m_Assembler.OrRr(8, Reg::Rax, Reg::Rdx);
+            m_Assembler.Setcc(k_Pred == Pred::Eq ? Cc::CcE : Cc::CcNe, Reg::Rax);
         }
         else
         {
-            Cc hiCc = CcL;
-            Cc loCc = CcB;
+            Cc hiCc = Cc::CcL;
+            Cc loCc = Cc::CcB;
             switch (k_Pred)
             {
             case Pred::Slt:
-                hiCc = CcL;
-                loCc = CcB;
+                hiCc = Cc::CcL;
+                loCc = Cc::CcB;
                 break;
             case Pred::Sle:
-                hiCc = CcL;
-                loCc = CcBe;
+                hiCc = Cc::CcL;
+                loCc = Cc::CcBe;
                 break;
             case Pred::Sgt:
-                hiCc = CcG;
-                loCc = CcA;
+                hiCc = Cc::CcG;
+                loCc = Cc::CcA;
                 break;
             case Pred::Sge:
-                hiCc = CcG;
-                loCc = CcAe;
+                hiCc = Cc::CcG;
+                loCc = Cc::CcAe;
                 break;
             case Pred::Ult:
-                hiCc = CcB;
-                loCc = CcB;
+                hiCc = Cc::CcB;
+                loCc = Cc::CcB;
                 break;
             case Pred::Ule:
-                hiCc = CcB;
-                loCc = CcBe;
+                hiCc = Cc::CcB;
+                loCc = Cc::CcBe;
                 break;
             case Pred::Ugt:
-                hiCc = CcA;
-                loCc = CcA;
+                hiCc = Cc::CcA;
+                loCc = Cc::CcA;
                 break;
             case Pred::Uge:
-                hiCc = CcA;
-                loCc = CcAe;
+                hiCc = Cc::CcA;
+                loCc = Cc::CcAe;
                 break;
-            default:
+            case Pred::Eq:
+            case Pred::Ne:
                 break;
             }
             const uint32_t k_HiEq = m_Assembler.NewLabel();
             const uint32_t k_Done = m_Assembler.NewLabel();
-            m_Assembler.CmpRr(8, Rdx, R8);
-            m_Assembler.Jcc(CcE, k_HiEq);
-            m_Assembler.Setcc(hiCc, Rax);
+            m_Assembler.CmpRr(8, Reg::Rdx, Reg::R8);
+            m_Assembler.Jcc(Cc::CcE, k_HiEq);
+            m_Assembler.Setcc(hiCc, Reg::Rax);
             m_Assembler.Jmp(k_Done);
             m_Assembler.Bind(k_HiEq);
-            m_Assembler.CmpRr(8, Rax, Rcx);
-            m_Assembler.Setcc(loCc, Rax);
+            m_Assembler.CmpRr(8, Reg::Rax, Reg::Rcx);
+            m_Assembler.Setcc(loCc, Reg::Rax);
             m_Assembler.Bind(k_Done);
         }
-        StoreSlotGpr(inst.m_Result, m_Environment.m_Types.I1(), Rax);
+        StoreSlotGpr(inst.m_Result, m_Environment.m_Types.I1(), Reg::Rax);
         return;
     }
     const unsigned k_B = ValBytes(inst.m_Type);
-    LoadScalarGpr(inst.m_A, inst.m_Type, Rax);
-    LoadScalarGpr(inst.m_B, inst.m_Type, Rcx);
+    LoadScalarGpr(inst.m_A, inst.m_Type, Reg::Rax);
+    LoadScalarGpr(inst.m_B, inst.m_Type, Reg::Rcx);
     if (inst.m_Type->m_Kind == IrTypeNode::Kind::Int && inst.m_Type->m_Bits == 1)
     {
-        m_Assembler.AndR64Imm32(Rax, 1);
-        m_Assembler.AndR64Imm32(Rcx, 1);
+        m_Assembler.AndR64Imm32(Reg::Rax, 1);
+        m_Assembler.AndR64Imm32(Reg::Rcx, 1);
         if (k_Pred == Pred::Slt || k_Pred == Pred::Sle || k_Pred == Pred::Sgt || k_Pred == Pred::Sge)
         {
-            m_Assembler.NegR64(Rax);
-            m_Assembler.NegR64(Rcx);
+            m_Assembler.NegR64(Reg::Rax);
+            m_Assembler.NegR64(Reg::Rcx);
         }
     }
-    m_Assembler.CmpRr(k_B, Rax, Rcx);
-    Cc cc = CcE;
+    m_Assembler.CmpRr(k_B, Reg::Rax, Reg::Rcx);
+    Cc cc = Cc::CcE;
     switch (k_Pred)
     {
     case Pred::Eq:
-        cc = CcE;
+        cc = Cc::CcE;
         break;
     case Pred::Ne:
-        cc = CcNe;
+        cc = Cc::CcNe;
         break;
     case Pred::Slt:
-        cc = CcL;
+        cc = Cc::CcL;
         break;
     case Pred::Sle:
-        cc = CcLe;
+        cc = Cc::CcLe;
         break;
     case Pred::Sgt:
-        cc = CcG;
+        cc = Cc::CcG;
         break;
     case Pred::Sge:
-        cc = CcGe;
+        cc = Cc::CcGe;
         break;
     case Pred::Ult:
-        cc = CcB;
+        cc = Cc::CcB;
         break;
     case Pred::Ule:
-        cc = CcBe;
+        cc = Cc::CcBe;
         break;
     case Pred::Ugt:
-        cc = CcA;
+        cc = Cc::CcA;
         break;
     case Pred::Uge:
-        cc = CcAe;
+        cc = Cc::CcAe;
         break;
     }
-    m_Assembler.Setcc(cc, Rax);
-    StoreSlotGpr(inst.m_Result, m_Environment.m_Types.I1(), Rax);
+    m_Assembler.Setcc(cc, Reg::Rax);
+    StoreSlotGpr(inst.m_Result, m_Environment.m_Types.I1(), Reg::Rax);
 }
 
 void FunctionEncoder::EmitFCmp(const FastInst& inst)
 {
     const bool k_IsF64 = inst.m_Type->m_Kind == IrTypeNode::Kind::Double;
-    LoadFpXmm(inst.m_A, k_IsF64, Xmm0, Rax);
-    LoadFpXmm(inst.m_B, k_IsF64, Xmm1, Rax);
+    LoadFpXmm(inst.m_A, k_IsF64, Xmm::Xmm0, Reg::Rax);
+    LoadFpXmm(inst.m_B, k_IsF64, Xmm::Xmm1, Reg::Rax);
     switch (static_cast<FPred>(inst.m_Op))
     {
     case FPred::Oeq:
-        m_Assembler.Ucomi(k_IsF64, Xmm0, Xmm1);
-        m_Assembler.Setcc(CcNp, Rax);
-        m_Assembler.Setcc(CcE, Rcx);
-        m_Assembler.AndRr(1, Rax, Rcx);
+        m_Assembler.Ucomi(k_IsF64, Xmm::Xmm0, Xmm::Xmm1);
+        m_Assembler.Setcc(Cc::CcNp, Reg::Rax);
+        m_Assembler.Setcc(Cc::CcE, Reg::Rcx);
+        m_Assembler.AndRr(1, Reg::Rax, Reg::Rcx);
         break;
     case FPred::Une:
-        m_Assembler.Ucomi(k_IsF64, Xmm0, Xmm1);
-        m_Assembler.Setcc(CcP, Rax);
-        m_Assembler.Setcc(CcNe, Rcx);
-        m_Assembler.OrRr(1, Rax, Rcx);
+        m_Assembler.Ucomi(k_IsF64, Xmm::Xmm0, Xmm::Xmm1);
+        m_Assembler.Setcc(Cc::CcP, Reg::Rax);
+        m_Assembler.Setcc(Cc::CcNe, Reg::Rcx);
+        m_Assembler.OrRr(1, Reg::Rax, Reg::Rcx);
         break;
     case FPred::Ogt:
-        m_Assembler.Ucomi(k_IsF64, Xmm0, Xmm1);
-        m_Assembler.Setcc(CcA, Rax);
+        m_Assembler.Ucomi(k_IsF64, Xmm::Xmm0, Xmm::Xmm1);
+        m_Assembler.Setcc(Cc::CcA, Reg::Rax);
         break;
     case FPred::Oge:
-        m_Assembler.Ucomi(k_IsF64, Xmm0, Xmm1);
-        m_Assembler.Setcc(CcAe, Rax);
+        m_Assembler.Ucomi(k_IsF64, Xmm::Xmm0, Xmm::Xmm1);
+        m_Assembler.Setcc(Cc::CcAe, Reg::Rax);
         break;
     case FPred::Olt:
-        m_Assembler.Ucomi(k_IsF64, Xmm1, Xmm0);
-        m_Assembler.Setcc(CcA, Rax);
+        m_Assembler.Ucomi(k_IsF64, Xmm::Xmm1, Xmm::Xmm0);
+        m_Assembler.Setcc(Cc::CcA, Reg::Rax);
         break;
     case FPred::Ole:
-        m_Assembler.Ucomi(k_IsF64, Xmm1, Xmm0);
-        m_Assembler.Setcc(CcAe, Rax);
+        m_Assembler.Ucomi(k_IsF64, Xmm::Xmm1, Xmm::Xmm0);
+        m_Assembler.Setcc(Cc::CcAe, Reg::Rax);
         break;
     case FPred::Uno:
-        m_Assembler.Ucomi(k_IsF64, Xmm0, Xmm1);
-        m_Assembler.Setcc(CcP, Rax);
+        m_Assembler.Ucomi(k_IsF64, Xmm::Xmm0, Xmm::Xmm1);
+        m_Assembler.Setcc(Cc::CcP, Reg::Rax);
         break;
     }
-    StoreSlotGpr(inst.m_Result, m_Environment.m_Types.I1(), Rax);
+    StoreSlotGpr(inst.m_Result, m_Environment.m_Types.I1(), Reg::Rax);
 }
 
 } // namespace Agni::X64

@@ -295,15 +295,15 @@ private:
 
     auto Claim(const std::string& internal) -> std::string
     {
-        const auto k_Name = CTypeName(internal);
-        const auto [k_It, k_Inserted] = m_Owners.emplace(k_Name, internal);
+        std::string name = CTypeName(internal);
+        const auto [k_It, k_Inserted] = m_Owners.emplace(name, internal);
         if (!k_Inserted && k_It->second != internal)
         {
             Refuse("types `" + DisplayName(k_It->second) + "` and `" + DisplayName(internal) + "` would both be `" +
-                   k_Name + "` in C; rename one");
+                   name + "` in C; rename one");
             return {};
         }
-        return k_Name;
+        return name;
     }
 
     static auto Scalar(const Type& t) -> std::string
@@ -402,20 +402,20 @@ private:
             Refuse("type `" + DisplayName(t.m_Name.Str()) + "` has no C spelling");
             return {};
         }
-        const auto k_Name = Claim(t.m_Name.Str());
+        auto name = Claim(t.m_Name.Str());
         if (m_Failed)
         {
             return {};
         }
         if (record->m_COpaque)
         {
-            Forward("struct", k_Name);
-            return k_Name;
+            Forward("struct", name);
+            return name;
         }
         if (record->m_Distinct)
         {
-            DefineDistinct(*record, k_Name);
-            return k_Name;
+            DefineDistinct(*record, name);
+            return name;
         }
         if (record->m_CLayout)
         {
@@ -423,17 +423,17 @@ private:
             if (k_Laid == m_Program.m_NominalLayouts->end() || k_Laid->second.m_Size == 0)
             {
                 // C has no empty struct: an empty or unsized record is a handle.
-                Forward(record->m_CUnion ? "union" : "struct", k_Name);
-                return k_Name;
+                Forward(record->m_CUnion ? "union" : "struct", name);
+                return name;
             }
-            Forward(record->m_CUnion ? "union" : "struct", k_Name);
-            DefineRecord(*record, k_Name);
-            return k_Name;
+            Forward(record->m_CUnion ? "union" : "struct", name);
+            DefineRecord(*record, name);
+            return name;
         }
         if (pointee)
         {
-            Forward("struct", k_Name); // a native record: opaque to C
-            return k_Name;
+            Forward("struct", name); // a native record: opaque to C
+            return name;
         }
         Refuse("native type `" + DisplayName(t.m_Name.Str()) + "` crosses by value");
         return {};
@@ -510,7 +510,13 @@ private:
             }
             return k_Qualifier + k_B + (inner.empty() ? "" : " " + inner);
         }
-        default:
+        case Type::Form::SharedReference:
+        case Type::Form::MutableReference:
+        case Type::Form::Owner:
+        case Type::Form::Result:
+        case Type::Form::Parameter:
+        case Type::Form::Interface:
+        case Type::Form::Tuple:
             Refuse("type `" + DisplayName(t.m_Name.Str()) + "` has no C form");
             return {};
         }
@@ -615,10 +621,10 @@ private:
         lineStart = lineStart == std::string_view::npos || start == 0 ? 0 : lineStart + 1;
         while (lineStart > 0)
         {
-            const size_t end = lineStart - 1; // the '\n' ending the previous line
-            const auto k_Before = end == 0 ? std::string_view::npos : k_Text.rfind('\n', end - 1);
-            const size_t begin = k_Before == std::string_view::npos ? 0 : k_Before + 1;
-            auto line = k_Text.substr(begin, end - begin);
+            const size_t k_End = lineStart - 1; // the '\n' ending the previous line
+            const auto k_Before = k_End == 0 ? std::string_view::npos : k_Text.rfind('\n', k_End - 1);
+            const size_t k_Begin = k_Before == std::string_view::npos ? 0 : k_Before + 1;
+            auto line = k_Text.substr(k_Begin, k_End - k_Begin);
             while (!line.empty() && (line.front() == ' ' || line.front() == '\t'))
             {
                 line.remove_prefix(1);
@@ -633,7 +639,7 @@ private:
             }
             line.remove_prefix(3);
             lines.push_back(line);
-            lineStart = begin;
+            lineStart = k_Begin;
         }
         std::string out;
         for (auto it = lines.rbegin(); it != lines.rend(); ++it)

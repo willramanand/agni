@@ -1,5 +1,4 @@
-#ifndef AGNI_SRC_FFI_BIND_C_GENERATOR_HPP_
-#define AGNI_SRC_FFI_BIND_C_GENERATOR_HPP_
+#pragma once
 
 #include <array>
 #include <map>
@@ -27,7 +26,7 @@ auto EvaluatedLiteral(const LibClang& clang, CXEvalResult result) -> std::string
 class Generator
 {
 public:
-    Generator(const LibClang& clang, const TargetDescription& target, std::vector<fs::path> bound,
+    Generator(const LibClang& clang, const TargetDescription& target, std::vector<Fs::path> bound,
               const Overlay* overlay, bool com, std::map<std::string, std::vector<std::string>> implement = {},
               std::string stripPrefix = {}, std::string dylibTable = {});
 
@@ -495,7 +494,7 @@ private:
     std::map<std::string, std::string> m_TypedefTexts; // Agni typedef name -> its mapped type
     std::map<std::string, std::string> m_TypedefCanonical; // -> its canonical C type spelling
     CXTranslationUnit m_Unit = nullptr;
-    std::vector<fs::path> m_Bound;
+    std::vector<Fs::path> m_Bound;
     std::vector<std::string> m_Items;
     std::vector<std::string> m_Constants;
     std::vector<std::string> m_Macros;
@@ -574,9 +573,7 @@ private:
     std::string m_Error;
 };
 
-void EvaluateMacros(const LibClang& clang, CXIndex index, const fs::path& header,
+void EvaluateMacros(const LibClang& clang, CXIndex index, const Fs::path& header,
                     const std::vector<std::string>& arguments, Generator& generator, bool stringMacros);
 
 } // namespace Agni::BindC
-
-#endif // AGNI_SRC_FFI_BIND_C_GENERATOR_HPP_

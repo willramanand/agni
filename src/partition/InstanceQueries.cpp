@@ -115,52 +115,54 @@ auto MaxSymbolInStmt(const Stmt& s) -> int
     return m;
 }
 } // namespace
-auto MaxSymbolInFn(const Function& f) -> int
+auto MaxSymbolInFn(const Function& fn) -> int
 {
     int m = -1;
-    for (const auto& p : f.m_Parameters)
+    for (const auto& p : fn.m_Parameters)
     {
         m = std::max(m, p.m_Symbol);
     }
-    if (f.m_Body)
+    if (fn.m_Body)
     {
-        m = std::max(m, MaxSymbolInStmt(*f.m_Body));
+        m = std::max(m, MaxSymbolInStmt(*fn.m_Body));
     }
     return m;
 }
-auto CanQueryStorageLayout(const Program& program, const Type& t, int depth) -> bool
+auto CanQueryStorageLayout(const Program& program, const Type& type, int depth) -> bool
 {
-    if (depth > 32 || IsConstArgument(t) || TypeMentionsAnyParameter(t))
+    if (depth > 32 || IsConstArgument(type) || TypeMentionsAnyParameter(type))
     {
         return false;
     }
-    if (t.Slice() || t.InterfaceReference() || t.OwnedClosure() || t.Reference() || t.m_Form == Type::Form::Owner ||
-        t.Pointer() || t.FnPointer() || t.NullNiche() || t.m_Form == Type::Form::Interface)
+    if (type.Slice() || type.InterfaceReference() || type.OwnedClosure() || type.Reference() ||
+        type.m_Form == Type::Form::Owner || type.Pointer() || type.FnPointer() || type.NullNiche() ||
+        type.m_Form == Type::Form::Interface)
     {
         return true;
     }
-    if (t.m_Form == Type::Form::Array)
+    if (type.m_Form == Type::Form::Array)
     {
-        return t.m_Length == Type::k_Unsized || !t.m_Element || CanQueryStorageLayout(program, *t.m_Element, depth + 1);
+        return type.m_Length == Type::k_Unsized || !type.m_Element ||
+               CanQueryStorageLayout(program, *type.m_Element, depth + 1);
     }
-    if (t.m_Form == Type::Form::Optional)
+    if (type.m_Form == Type::Form::Optional)
     {
-        return t.m_Element && CanQueryStorageLayout(program, *t.m_Element, depth + 1);
+        return type.m_Element && CanQueryStorageLayout(program, *type.m_Element, depth + 1);
     }
-    if (t.m_Form == Type::Form::Result)
+    if (type.m_Form == Type::Form::Result)
     {
-        return t.m_Element && t.m_Error && CanQueryStorageLayout(program, *t.m_Element, depth + 1) &&
-               CanQueryStorageLayout(program, *t.m_Error, depth + 1);
+        return type.m_Element && type.m_Error && CanQueryStorageLayout(program, *type.m_Element, depth + 1) &&
+               CanQueryStorageLayout(program, *type.m_Error, depth + 1);
     }
-    if (t.m_Form == Type::Form::Parameter)
+    if (type.m_Form == Type::Form::Parameter)
     {
         return false;
     }
-    if (t.m_Name == "void" || t.Bits() > 0 || t.Simd())
+    if (type.m_Name == "void" || type.Bits() > 0 || type.Simd())
     {
         return true;
     }
-    return program.m_NominalLayouts && program.m_NominalLayouts->contains(t.m_Name);
+    return program.m_NominalLayouts && program.m_NominalLayouts->contains(type.m_Name);
 }
 
 } // namespace Agni

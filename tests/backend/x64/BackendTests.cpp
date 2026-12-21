@@ -102,17 +102,22 @@ void CheckCallingConventions()
     const auto k_WinRes = X64::PlanCallAbi(types, call, true);
     Require(k_WinRes.has_value(), k_WinRes ? "" : k_WinRes.error());
     const auto& win = *k_WinRes;
-    Require(win.m_OutgoingBytes == 40 && win.m_Leaves.size() == 5 && win.m_Leaves[0].m_Reg == X64::Rcx &&
-                win.m_Leaves[1].m_Reg == X64::Xmm1 && win.m_Leaves[2].m_Reg == X64::R8 &&
-                win.m_Leaves[3].m_Reg == X64::Xmm3 && !win.m_Leaves[4].m_InReg && win.m_Leaves[4].m_StackSlot == 0,
+    Require(win.m_OutgoingBytes == 40 && win.m_Leaves.size() == 5 &&
+                win.m_Leaves[0].m_Reg == X64::RegNum(X64::Reg::Rcx) &&
+                win.m_Leaves[1].m_Reg == X64::XmmNum(X64::Xmm::Xmm1) &&
+                win.m_Leaves[2].m_Reg == X64::RegNum(X64::Reg::R8) &&
+                win.m_Leaves[3].m_Reg == X64::XmmNum(X64::Xmm::Xmm3) && !win.m_Leaves[4].m_InReg &&
+                win.m_Leaves[4].m_StackSlot == 0,
             "Win64 positional registers and shadow space");
     const auto k_SysvRes = X64::PlanCallAbi(types, call, false);
     Require(k_SysvRes.has_value(), k_SysvRes ? "" : k_SysvRes.error());
     const auto& sysv = *k_SysvRes;
     Require(sysv.m_OutgoingBytes == 0 && sysv.m_XmmArgs == 2 && sysv.m_Leaves.size() == 5 &&
-                sysv.m_Leaves[0].m_Reg == X64::Rdi && sysv.m_Leaves[1].m_Reg == X64::Xmm0 &&
-                sysv.m_Leaves[2].m_Reg == X64::Rsi && sysv.m_Leaves[3].m_Reg == X64::Xmm1 &&
-                sysv.m_Leaves[4].m_Reg == X64::Rdx,
+                sysv.m_Leaves[0].m_Reg == X64::RegNum(X64::Reg::Rdi) &&
+                sysv.m_Leaves[1].m_Reg == X64::XmmNum(X64::Xmm::Xmm0) &&
+                sysv.m_Leaves[2].m_Reg == X64::RegNum(X64::Reg::Rsi) &&
+                sysv.m_Leaves[3].m_Reg == X64::XmmNum(X64::Xmm::Xmm1) &&
+                sysv.m_Leaves[4].m_Reg == X64::RegNum(X64::Reg::Rdx),
             "System V independent register banks");
 
     // The seventh integer already occupies stack slot zero. A spilled
@@ -218,24 +223,11 @@ void CheckObjects()
 
 auto main() -> int
 {
-    try
-    {
-        CheckEligibility();
-        CheckCallingConventions();
-        CheckUnsupportedSignatures();
-        CheckAssembler();
-        CheckDuplicateSymbol();
-        CheckObjects();
-        return 0;
-    }
-    catch (const std::exception& error)
-    {
-        std::fprintf(stderr, "%s\n", error.what());
-        return 1;
-    }
-    catch (...)
-    {
-        std::fputs("unexpected x64 test failure\n", stderr);
-        return 1;
-    }
+    CheckEligibility();
+    CheckCallingConventions();
+    CheckUnsupportedSignatures();
+    CheckAssembler();
+    CheckDuplicateSymbol();
+    CheckObjects();
+    return 0;
 }

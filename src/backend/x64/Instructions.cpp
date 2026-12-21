@@ -415,7 +415,7 @@ auto FastX64Sink::Gep(IrType source, Ref base, const std::vector<std::pair<IrTyp
         if (IsModRef(base))
         {
             const auto& mv = m_ModVals[DecodeIdx(base)];
-            if (mv.m_Kind == ModVal::NullPtr)
+            if (mv.m_Kind == ModVal::Kind::NullPtr)
             {
                 const uint32_t k_V = AddFnVal(ValKind::ImmInt, m_Types.Ptr());
                 m_Cur.m_Vals[k_V].m_Imm = constOff;

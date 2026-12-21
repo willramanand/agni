@@ -43,25 +43,26 @@ auto DevDepsIdxMac(const Digest& secret, std::string_view payload) -> Digest
     return h.GetDigest();
 }
 
-void BloomAdd(std::uint8_t* bits, std::size_t numBytes, std::string_view sym)
+void BloomAdd(char* bits, std::size_t numBytes, std::string_view sym)
 {
     const Digest k_D = HashBytes(sym);
     const std::uint32_t k_Mask = static_cast<std::uint32_t>(numBytes * 8U - 1U);
     for (std::size_t k = 0; k < 5U; ++k)
     {
         const std::uint32_t k_W = LinkInternal::ReadLe32(k_D.data() + k * 4U) & k_Mask;
-        bits[k_W >> 3U] |= static_cast<std::uint8_t>(1U << (k_W & 7U));
+        const auto k_Byte = static_cast<unsigned int>(static_cast<std::uint8_t>(bits[k_W >> 3U])) | (1U << (k_W & 7U));
+        bits[k_W >> 3U] = static_cast<char>(static_cast<std::uint8_t>(k_Byte));
     }
 }
 
-auto BloomMightContain(const std::uint8_t* bits, std::size_t numBytes, std::string_view sym) -> bool
+auto BloomMightContain(const char* bits, std::size_t numBytes, std::string_view sym) -> bool
 {
     const Digest k_D = HashBytes(sym);
     const std::uint32_t k_Mask = static_cast<std::uint32_t>(numBytes * 8U - 1U);
     for (std::size_t k = 0; k < 5U; ++k)
     {
         const std::uint32_t k_W = LinkInternal::ReadLe32(k_D.data() + k * 4U) & k_Mask;
-        if ((bits[k_W >> 3U] & static_cast<std::uint8_t>(1U << (k_W & 7U))) == 0U)
+        if ((static_cast<unsigned int>(static_cast<std::uint8_t>(bits[k_W >> 3U])) & (1U << (k_W & 7U))) == 0U)
         {
             return false;
         }
@@ -119,8 +120,8 @@ auto TryDevDepsFastHitWindows(const Digest& secret, const DevDepsKeyInput& allCa
     {
         return std::nullopt;
     }
-    const auto* dataBloom = reinterpret_cast<const std::uint8_t*>(k_Payload.data() + 32U);
-    const auto* undefBloom = reinterpret_cast<const std::uint8_t*>(k_Payload.data() + 32U + k_DevDepsDataBloomBytes);
+    const char* dataBloom = k_Payload.data() + 32U;
+    const char* undefBloom = k_Payload.data() + 32U + k_DevDepsDataBloomBytes;
     // Zero-false-negative soundness check: if ANY EXE undef might collide with
     // DLL data or non-exportable code, or ANY EXE def might collide with DLL
     // undef, fall back to full scan.
@@ -211,8 +212,8 @@ void WriteDevDepsFastIndexWindows(const Digest& secret, const DevDepsKeyInput& a
 
     std::string payload(k_DevDepsIdxPayloadBytes, '\0');
     std::memcpy(payload.data(), k_Key32.data(), 32U);
-    auto* dataBloom = reinterpret_cast<std::uint8_t*>(payload.data() + 32U);
-    auto* undefBloom = reinterpret_cast<std::uint8_t*>(payload.data() + 32U + k_DevDepsDataBloomBytes);
+    char* dataBloom = payload.data() + 32U;
+    char* undefBloom = payload.data() + 32U + k_DevDepsDataBloomBytes;
     for (const auto& c : candidates)
     {
         for (const auto& sym : c.m_Symbols.m_DefinedData)
@@ -250,7 +251,10 @@ void WriteDevDepsFastIndexWindows(const Digest& secret, const DevDepsKeyInput& a
     std::string bytes;
     bytes.reserve(k_DevDepsIdxTotalBytes);
     bytes.append(k_DevDepsIdxHeader);
-    bytes.append(reinterpret_cast<const char*>(k_Mac.data()), k_HashSize);
+    for (const std::uint8_t k_Byte : k_Mac)
+    {
+        bytes.push_back(static_cast<char>(k_Byte));
+    }
     bytes.append(payload);
 
     const Fs::path k_Staged = k_DepsDir / ("." + k_IdxName + ".tmp-" + LinkInternal::BundleUniqueSuffix());

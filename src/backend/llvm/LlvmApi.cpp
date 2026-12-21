@@ -17,6 +17,7 @@ namespace
 template <class Function>
 void Bind(Function& slot, void* address)
 {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): dynamic loader returns void* for C function ptr
     slot = reinterpret_cast<Function>(address);
 }
 struct Loaded

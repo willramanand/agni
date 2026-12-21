@@ -26,30 +26,30 @@ void FunctionEncoder::CopyRbpSlot(int32_t dstOff, int32_t srcOff, IrType t)
     if (IsFpType(t))
     {
         const bool k_IsF64 = t->m_Kind == IrTypeNode::Kind::Double;
-        m_Assembler.MovfpLoad(k_IsF64, Xmm0, Rbp, -srcOff);
-        m_Assembler.MovfpStore(k_IsF64, Rbp, -dstOff, Xmm0);
+        m_Assembler.MovfpLoad(k_IsF64, Xmm::Xmm0, Reg::Rbp, -srcOff);
+        m_Assembler.MovfpStore(k_IsF64, Reg::Rbp, -dstOff, Xmm::Xmm0);
     }
     else if (IsI128(t))
     {
-        m_Assembler.LoadMem(8, Rax, Rbp, -srcOff);
-        m_Assembler.LoadMem(8, Rdx, Rbp, -srcOff + 8);
-        m_Assembler.StoreMem(8, Rbp, -dstOff, Rax);
-        m_Assembler.StoreMem(8, Rbp, -dstOff + 8, Rdx);
+        m_Assembler.LoadMem(8, Reg::Rax, Reg::Rbp, -srcOff);
+        m_Assembler.LoadMem(8, Reg::Rdx, Reg::Rbp, -srcOff + 8);
+        m_Assembler.StoreMem(8, Reg::Rbp, -dstOff, Reg::Rax);
+        m_Assembler.StoreMem(8, Reg::Rbp, -dstOff + 8, Reg::Rdx);
     }
     else if (IsScalarType(t))
     {
         const unsigned k_B = ValBytes(t);
-        m_Assembler.LoadMem(k_B, Rax, Rbp, -srcOff);
-        m_Assembler.StoreMem(k_B, Rbp, -dstOff, Rax);
+        m_Assembler.LoadMem(k_B, Reg::Rax, Reg::Rbp, -srcOff);
+        m_Assembler.StoreMem(k_B, Reg::Rbp, -dstOff, Reg::Rax);
     }
     else
     {
         const uint64_t k_Sz = m_Environment.m_Types.AllocSize(t);
         if (k_Sz > 0)
         {
-            m_Assembler.LeaMem(R10, Rbp, -dstOff);
-            m_Assembler.LeaMem(R11, Rbp, -srcOff);
-            EmitCopyBytes(R10, R11, k_Sz);
+            m_Assembler.LeaMem(Reg::R10, Reg::Rbp, -dstOff);
+            m_Assembler.LeaMem(Reg::R11, Reg::Rbp, -srcOff);
+            EmitCopyBytes(Reg::R10, Reg::R11, k_Sz);
         }
     }
 }
@@ -101,7 +101,7 @@ void FunctionEncoder::EmitPhiCopies(uint32_t pred, uint32_t succ)
                 }
             }
         }
-        StoreValToMem(cp.m_Src, cp.m_Type, Rbp, -m_Function.m_Vals[cp.m_DestVal].m_RbpOff);
+        StoreValToMem(cp.m_Src, cp.m_Type, Reg::Rbp, -m_Function.m_Vals[cp.m_DestVal].m_RbpOff);
     }
 }
 
@@ -115,21 +115,21 @@ void FunctionEncoder::EmitSwitch(const FastInst& inst, uint32_t bi)
 {
     if (IsI128(inst.m_Type))
     {
-        LoadI128(inst.m_A, R8, R9);
+        LoadI128(inst.m_A, Reg::R8, Reg::R9);
         for (const auto& [k_CaseRef, k_TargetBlk] : inst.m_SwitchCases)
         {
-            LoadI128(k_CaseRef, Rax, Rdx);
-            m_Assembler.XorRr(8, Rax, R8);
-            m_Assembler.XorRr(8, Rdx, R9);
-            m_Assembler.OrRr(8, Rax, Rdx);
+            LoadI128(k_CaseRef, Reg::Rax, Reg::Rdx);
+            m_Assembler.XorRr(8, Reg::Rax, Reg::R8);
+            m_Assembler.XorRr(8, Reg::Rdx, Reg::R9);
+            m_Assembler.OrRr(8, Reg::Rax, Reg::Rdx);
             if (!HasPhiCopies(bi, k_TargetBlk))
             {
-                m_Assembler.Jcc(CcE, m_BlockLabels[k_TargetBlk]);
+                m_Assembler.Jcc(Cc::CcE, m_BlockLabels[k_TargetBlk]);
             }
             else
             {
                 const uint32_t k_NextCmp = m_Assembler.NewLabel();
-                m_Assembler.Jcc(CcNe, k_NextCmp);
+                m_Assembler.Jcc(Cc::CcNe, k_NextCmp);
                 EmitPhiCopies(bi, k_TargetBlk);
                 m_Assembler.Jmp(m_BlockLabels[k_TargetBlk]);
                 m_Assembler.Bind(k_NextCmp);
@@ -141,27 +141,27 @@ void FunctionEncoder::EmitSwitch(const FastInst& inst, uint32_t bi)
     }
     const unsigned k_B = ValBytes(inst.m_Type);
     const bool k_IsI1 = inst.m_Type->m_Kind == IrTypeNode::Kind::Int && inst.m_Type->m_Bits == 1;
-    LoadScalarGpr(inst.m_A, inst.m_Type, Rax);
+    LoadScalarGpr(inst.m_A, inst.m_Type, Reg::Rax);
     if (k_IsI1)
     {
-        m_Assembler.AndR64Imm32(Rax, 1);
+        m_Assembler.AndR64Imm32(Reg::Rax, 1);
     }
     for (const auto& [k_CaseRef, k_TargetBlk] : inst.m_SwitchCases)
     {
-        LoadScalarGpr(k_CaseRef, inst.m_Type, Rcx);
+        LoadScalarGpr(k_CaseRef, inst.m_Type, Reg::Rcx);
         if (k_IsI1)
         {
-            m_Assembler.AndR64Imm32(Rcx, 1);
+            m_Assembler.AndR64Imm32(Reg::Rcx, 1);
         }
-        m_Assembler.CmpRr(k_B, Rax, Rcx);
+        m_Assembler.CmpRr(k_B, Reg::Rax, Reg::Rcx);
         if (!HasPhiCopies(bi, k_TargetBlk))
         {
-            m_Assembler.Jcc(CcE, m_BlockLabels[k_TargetBlk]);
+            m_Assembler.Jcc(Cc::CcE, m_BlockLabels[k_TargetBlk]);
         }
         else
         {
             const uint32_t k_NextCmp = m_Assembler.NewLabel();
-            m_Assembler.Jcc(CcNe, k_NextCmp);
+            m_Assembler.Jcc(Cc::CcNe, k_NextCmp);
             EmitPhiCopies(bi, k_TargetBlk);
             m_Assembler.Jmp(m_BlockLabels[k_TargetBlk]);
             m_Assembler.Bind(k_NextCmp);
@@ -175,22 +175,22 @@ void FunctionEncoder::EmitRet(const FastInst& inst)
 {
     if (!m_ReturnPlan.m_IsVoid)
     {
-        static constexpr Reg k_RetInt[3] = {Rax, Rdx, Rcx};
-        static constexpr Xmm k_RetFp[2] = {Xmm0, Xmm1};
+        static constexpr Reg k_RetInt[3] = {Reg::Rax, Reg::Rdx, Reg::Rcx};
+        static constexpr Xmm k_RetFp[2] = {Xmm::Xmm0, Xmm::Xmm1};
         if (!m_ReturnPlan.m_IsStruct && IsI128(m_Function.m_Callee.m_Result))
         {
-            LoadI128(inst.m_A, Rax, Rdx);
+            LoadI128(inst.m_A, Reg::Rax, Reg::Rdx);
         }
         else if (!m_ReturnPlan.m_IsStruct)
         {
             const auto& leaf = m_ReturnPlan.m_Leaves[0];
             if (leaf.m_IsFp)
             {
-                LoadFpXmm(inst.m_A, leaf.m_Type->m_Kind == IrTypeNode::Kind::Double, Xmm0, Rax);
+                LoadFpXmm(inst.m_A, leaf.m_Type->m_Kind == IrTypeNode::Kind::Double, Xmm::Xmm0, Reg::Rax);
             }
             else
             {
-                LoadScalarGpr(inst.m_A, leaf.m_Type, Rax);
+                LoadScalarGpr(inst.m_A, leaf.m_Type, Reg::Rax);
                 bool zext = (leaf.m_Type->m_Kind == IrTypeNode::Kind::Int && leaf.m_Type->m_Bits == 1);
                 bool sext = false;
                 for (const auto k_K : m_Function.m_Callee.m_ResultAttributes.m_Kinds)
@@ -208,26 +208,26 @@ void FunctionEncoder::EmitRet(const FastInst& inst)
                 {
                     if (leaf.m_Type->m_Bits == 1)
                     {
-                        m_Assembler.AndR64Imm32(Rax, 1);
+                        m_Assembler.AndR64Imm32(Reg::Rax, 1);
                     }
                     else if (leaf.m_Type->m_Bits == 8)
                     {
-                        m_Assembler.MovzxR64R8(Rax, Rax);
+                        m_Assembler.MovzxR64R8(Reg::Rax, Reg::Rax);
                     }
                     else if (leaf.m_Type->m_Bits == 16)
                     {
-                        m_Assembler.MovzxR64R16(Rax, Rax);
+                        m_Assembler.MovzxR64R16(Reg::Rax, Reg::Rax);
                     }
                 }
                 else if (sext)
                 {
                     if (leaf.m_Type->m_Bits == 8)
                     {
-                        m_Assembler.MovsxR64R8(Rax, Rax);
+                        m_Assembler.MovsxR64R8(Reg::Rax, Reg::Rax);
                     }
                     else if (leaf.m_Type->m_Bits == 16)
                     {
-                        m_Assembler.MovsxR64R16(Rax, Rax);
+                        m_Assembler.MovsxR64R16(Reg::Rax, Reg::Rax);
                     }
                 }
             }
@@ -244,14 +244,14 @@ void FunctionEncoder::EmitRet(const FastInst& inst)
                     {
                         if (fv.m_Kind == ValKind::Poison)
                         {
-                            m_Assembler.XorR32R32(R10, R10);
+                            m_Assembler.XorR32R32(Reg::R10, Reg::R10);
                             m_Assembler.MovXmmGpr(leaf.m_Type->m_Kind == IrTypeNode::Kind::Double,
-                                                  k_RetFp[leaf.m_RegIdx], R10);
+                                                  k_RetFp[leaf.m_RegIdx], Reg::R10);
                         }
                         else
                         {
                             m_Assembler.MovfpLoad(leaf.m_Type->m_Kind == IrTypeNode::Kind::Double,
-                                                  k_RetFp[leaf.m_RegIdx], Rbp, k_D);
+                                                  k_RetFp[leaf.m_RegIdx], Reg::Rbp, k_D);
                         }
                     }
                 }
@@ -264,7 +264,7 @@ void FunctionEncoder::EmitRet(const FastInst& inst)
                     }
                     else
                     {
-                        m_Assembler.LoadMem(ValBytes(leaf.m_Type), k_Dst, Rbp, k_D);
+                        m_Assembler.LoadMem(ValBytes(leaf.m_Type), k_Dst, Reg::Rbp, k_D);
                         if (leaf.m_Type->m_Kind == IrTypeNode::Kind::Int && leaf.m_Type->m_Bits == 1)
                         {
                             m_Assembler.AndR64Imm32(k_Dst, 1);
@@ -285,7 +285,7 @@ void FunctionEncoder::EmitRet(const FastInst& inst)
                     else
                     {
                         const int32_t k_D = -fv.m_RbpOff + static_cast<int32_t>(it->m_Offset);
-                        m_Assembler.X87Fld(it->m_Type->m_Kind == IrTypeNode::Kind::Double, Rbp, k_D);
+                        m_Assembler.X87Fld(it->m_Type->m_Kind == IrTypeNode::Kind::Double, Reg::Rbp, k_D);
                     }
                 }
             }

@@ -29,38 +29,38 @@ auto Generator::Scalar(int kind) -> const char*
 {
     switch (kind)
     {
-    case CxTypeBool:
+    case k_CxTypeBool:
         return "c_bool";
-    case CxTypeCharS:
-    case CxTypeCharU:
+    case k_CxTypeCharS:
+    case k_CxTypeCharU:
         return "c_char";
-    case CxTypeSChar:
+    case k_CxTypeSChar:
         return "c_schar";
-    case CxTypeUChar:
+    case k_CxTypeUChar:
         return "c_uchar";
-    case CxTypeShort:
+    case k_CxTypeShort:
         return "c_short";
-    case CxTypeUShort:
+    case k_CxTypeUShort:
         return "c_ushort";
-    case CxTypeInt:
+    case k_CxTypeInt:
         return "c_int";
-    case CxTypeUInt:
+    case k_CxTypeUInt:
         return "c_uint";
-    case CxTypeLong:
+    case k_CxTypeLong:
         return "c_long";
-    case CxTypeULong:
+    case k_CxTypeULong:
         return "c_ulong";
-    case CxTypeLongLong:
+    case k_CxTypeLongLong:
         return "c_longlong";
-    case CxTypeULongLong:
+    case k_CxTypeULongLong:
         return "c_ulonglong";
-    case CxTypeInt128:
+    case k_CxTypeInt128:
         return "i128";
-    case CxTypeUInt128:
+    case k_CxTypeUInt128:
         return "u128";
-    case CxTypeFloat:
+    case k_CxTypeFloat:
         return "f32";
-    case CxTypeDouble:
+    case k_CxTypeDouble:
         return "f64";
     default:
         return nullptr;
@@ -78,24 +78,24 @@ auto Generator::VectorAlias(CXType type) -> std::optional<std::string>
     char kind = 0;
     switch (k_Lane.m_Kind)
     {
-    case CxTypeFloat:
-    case CxTypeDouble:
+    case k_CxTypeFloat:
+    case k_CxTypeDouble:
         kind = 'f';
         break;
-    case CxTypeCharS:
-    case CxTypeSChar:
-    case CxTypeShort:
-    case CxTypeInt:
-    case CxTypeLong:
-    case CxTypeLongLong:
+    case k_CxTypeCharS:
+    case k_CxTypeSChar:
+    case k_CxTypeShort:
+    case k_CxTypeInt:
+    case k_CxTypeLong:
+    case k_CxTypeLongLong:
         kind = 'i';
         break;
-    case CxTypeCharU:
-    case CxTypeUChar:
-    case CxTypeUShort:
-    case CxTypeUInt:
-    case CxTypeULong:
-    case CxTypeULongLong:
+    case k_CxTypeCharU:
+    case k_CxTypeUChar:
+    case k_CxTypeUShort:
+    case k_CxTypeUInt:
+    case k_CxTypeULong:
+    case k_CxTypeULongLong:
         kind = 'u';
         break;
     default:
@@ -116,7 +116,7 @@ auto Generator::VectorAlias(CXType type) -> std::optional<std::string>
 auto Generator::MapParam(CXType type, std::string& reason) -> std::optional<std::string>
 {
     const CXType k_Canonical = m_Clang.m_ClangGetCanonicalType(type);
-    if (k_Canonical.m_Kind != CxTypeConstantArray && k_Canonical.m_Kind != CxTypeIncompleteArray)
+    if (k_Canonical.m_Kind != k_CxTypeConstantArray && k_Canonical.m_Kind != k_CxTypeIncompleteArray)
     {
         return MapType(type, Use::Value, reason);
     }
@@ -149,7 +149,7 @@ auto Generator::FixedHresult(const std::string& name, CXType type) const -> bool
         return false;
     }
     const auto k_Canonical = m_Clang.m_ClangGetCanonicalType(type);
-    return (k_Canonical.m_Kind == CxTypeInt || k_Canonical.m_Kind == CxTypeLong) &&
+    return (k_Canonical.m_Kind == k_CxTypeInt || k_Canonical.m_Kind == k_CxTypeLong) &&
            m_Clang.m_ClangTypeGetSizeOf(k_Canonical) == 4;
 }
 
@@ -165,7 +165,7 @@ auto Generator::MapType(CXType type, Use use, std::string& reason) -> std::optio
     {
         return std::string(name);
     }
-    if (type.m_Kind == CxTypeWChar && m_Clang.m_ClangTypeGetSizeOf(type) == 2)
+    if (type.m_Kind == k_CxTypeWChar && m_Clang.m_ClangTypeGetSizeOf(type) == 2)
     {
         // H9.3 (Bstr): a 2-byte wchar_t (Windows: WCHAR / OLECHAR / BSTR) is a
         // UTF-16 unit. A 4-byte one (glibc) stays unbound.
@@ -173,7 +173,7 @@ auto Generator::MapType(CXType type, Use use, std::string& reason) -> std::optio
     }
     switch (type.m_Kind)
     {
-    case CxTypeTypedef:
+    case k_CxTypeTypedef:
     {
         const CXCursor k_Declaration = m_Clang.m_ClangGetTypeDeclaration(type);
         const std::string k_Name = Spelling(k_Declaration);
@@ -181,7 +181,7 @@ auto Generator::MapType(CXType type, Use use, std::string& reason) -> std::optio
         // (D-C251, D889): `HANDLE?`. C fn pointer typedefs too (`callback?`); a
         // `distinct` handle is no pointer.
         bool nullable =
-            (use == Use::Value || use == Use::Field) && m_Clang.m_ClangGetCanonicalType(type).m_Kind == CxTypePointer;
+            (use == Use::Value || use == Use::Field) && m_Clang.m_ClangGetCanonicalType(type).m_Kind == k_CxTypePointer;
         if (const char* known = WellKnown(k_Name))
         {
             return std::string(known) + (nullable ? "?" : "");
@@ -208,7 +208,7 @@ auto Generator::MapType(CXType type, Use use, std::string& reason) -> std::optio
         }
         return MapType(m_Clang.m_ClangGetCanonicalType(type), use, reason);
     }
-    case CxTypeRecord:
+    case k_CxTypeRecord:
     {
         const CXCursor k_Declaration = m_Clang.m_ClangGetTypeDeclaration(type);
         const CXCursor k_Definition = m_Clang.m_ClangGetCursorDefinition(k_Declaration);
@@ -237,7 +237,7 @@ auto Generator::MapType(CXType type, Use use, std::string& reason) -> std::optio
             Note("opaque", AgniName(k_Tag), k_Tag, Origin(k_Declaration));
             return AgniName(k_Tag);
         }
-        if ((k_Definition.m_Kind == CxCursorStructDecl || k_Definition.m_Kind == CxCursorUnionDecl) &&
+        if ((k_Definition.m_Kind == k_CxCursorStructDecl || k_Definition.m_Kind == k_CxCursorUnionDecl) &&
             !m_Clang.m_ClangCursorIsAnonymous(k_Definition))
         {
             // A record used before its own top-level visit (pointer field,
@@ -255,11 +255,11 @@ auto Generator::MapType(CXType type, Use use, std::string& reason) -> std::optio
         reason = "uses " + ClangType(type) + ", which is not bound";
         return std::nullopt;
     }
-    case CxTypePointer:
+    case k_CxTypePointer:
     {
         const CXType k_Pointee = m_Clang.m_ClangGetPointeeType(type);
         const CXType k_Canonical = m_Clang.m_ClangGetCanonicalType(k_Pointee);
-        if (k_Canonical.m_Kind == CxTypeFunctionProto || k_Canonical.m_Kind == CxTypeFunctionNoProto)
+        if (k_Canonical.m_Kind == k_CxTypeFunctionProto || k_Canonical.m_Kind == k_CxTypeFunctionNoProto)
         {
             auto signature = FnPointer(k_Pointee, reason);
             if (!signature)
@@ -273,7 +273,7 @@ auto Generator::MapType(CXType type, Use use, std::string& reason) -> std::optio
             return "(" + *signature + ")" + (use == Use::Pointee ? "" : "?");
         }
         std::string inner;
-        if (k_Canonical.m_Kind == CxTypeVoid)
+        if (k_Canonical.m_Kind == k_CxTypeVoid)
         {
             inner = "void";
         }
@@ -284,7 +284,7 @@ auto Generator::MapType(CXType type, Use use, std::string& reason) -> std::optio
             {
                 inner = *k_Mapped;
             }
-            else if (m_ComSlot && k_Canonical.m_Kind == CxTypeRecord)
+            else if (m_ComSlot && k_Canonical.m_Kind == k_CxTypeRecord)
             {
                 // H9.3b: a COM method taking a pointer to a record bind-c cannot
                 // express yet (D3D12_CLEAR_VALUE: anonymous union) keeps the method
@@ -321,7 +321,7 @@ auto Generator::MapType(CXType type, Use use, std::string& reason) -> std::optio
         }
         return pointer.starts_with("const ") ? "(" + pointer + ")?" : pointer + "?";
     }
-    case CxTypeConstantArray:
+    case k_CxTypeConstantArray:
     {
         if (use == Use::Value)
         {
@@ -339,7 +339,7 @@ auto Generator::MapType(CXType type, Use use, std::string& reason) -> std::optio
         const std::string k_Size = "[" + std::to_string(m_Clang.m_ClangGetArraySize(type)) + "]";
         return k_Element->ends_with('?') ? "(" + *k_Element + ")" + k_Size : *k_Element + k_Size;
     }
-    case CxTypeEnum:
+    case k_CxTypeEnum:
     {
         const CXCursor k_Definition = m_Clang.m_ClangGetCursorDefinition(m_Clang.m_ClangGetTypeDeclaration(type));
         if (!Invalid(k_Definition) && !m_Clang.m_ClangCursorIsAnonymous(k_Definition))
@@ -356,8 +356,8 @@ auto Generator::MapType(CXType type, Use use, std::string& reason) -> std::optio
         reason = "uses " + ClangType(type) + ", which is not bound";
         return std::nullopt;
     }
-    case CxTypeVector:
-    case CxTypeExtVector:
+    case k_CxTypeVector:
+    case k_CxTypeExtVector:
         // RF2.b2: a clang / gcc vector whose lanes fill 64-512 bits = the Agni
         // `TxN` alias with the same size and alignment (the `crux_f32x4`
         // typedef of a generated header).
@@ -391,21 +391,21 @@ auto Generator::Invalid(CXCursor cursor) -> bool
 auto Generator::CConvention(CXType function) const -> const char*
 {
     const int k_Convention = m_Clang.m_ClangGetFunctionTypeCallingConv(m_Clang.m_ClangGetCanonicalType(function));
-    if (k_Convention == CxCallingConvC || k_Convention == CxCallingConvX86StdCall ||
-        k_Convention == CxCallingConvX86FastCall ||
-        k_Convention == (m_Windows ? CxCallingConvWin64 : CxCallingConvX8664SysV))
+    if (k_Convention == k_CxCallingConvC || k_Convention == k_CxCallingConvX86StdCall ||
+        k_Convention == k_CxCallingConvX86FastCall ||
+        k_Convention == (m_Windows ? k_CxCallingConvWin64 : k_CxCallingConvX8664SysV))
     {
         return "C";
     }
-    if (k_Convention == CxCallingConvWin64)
+    if (k_Convention == k_CxCallingConvWin64)
     {
         return "win64";
     }
-    if (k_Convention == CxCallingConvX8664SysV)
+    if (k_Convention == k_CxCallingConvX8664SysV)
     {
         return "sysv64";
     }
-    if (k_Convention == CxCallingConvX86VectorCall && m_Windows)
+    if (k_Convention == k_CxCallingConvX86VectorCall && m_Windows)
     {
         return "vectorcall";
     }
@@ -422,7 +422,7 @@ auto Generator::FnPointer(CXType function, std::string& reason, std::vector<std:
 {
     const CXType k_Written = function; // keeps a `sysv_abi` / `ms_abi` attribute for c_convention
     function = Unwrap(function);
-    if (m_Clang.m_ClangGetCanonicalType(function).m_Kind != CxTypeFunctionProto)
+    if (m_Clang.m_ClangGetCanonicalType(function).m_Kind != k_CxTypeFunctionProto)
     {
         reason = "function pointer without a prototype";
         return std::nullopt;
@@ -454,10 +454,11 @@ auto Generator::FnPointer(CXType function, std::string& reason, std::vector<std:
         {
             m_Slot = std::move(m_Value);
         }
-    } restore{m_ComThis, std::exchange(m_ComThis, std::string())};
+    };
+    const Restore k_Restore{m_ComThis, std::exchange(m_ComThis, std::string())};
     const CXType k_ResultType = m_Clang.m_ClangGetResultType(function);
     std::string memberResult;
-    if (!k_ThisType.empty() && m_Clang.m_ClangGetCanonicalType(k_ResultType).m_Kind == CxTypeRecord)
+    if (!k_ThisType.empty() && m_Clang.m_ClangGetCanonicalType(k_ResultType).m_Kind == k_CxTypeRecord)
     {
         const auto k_Record = MapType(k_ResultType, Use::Pointee, reason);
         if (!k_Record)
@@ -505,7 +506,7 @@ auto Generator::FnPointer(CXType function, std::string& reason, std::vector<std:
         }
         return result + ": " + memberResult;
     }
-    if (m_Clang.m_ClangGetCanonicalType(k_ResultType).m_Kind != CxTypeVoid)
+    if (m_Clang.m_ClangGetCanonicalType(k_ResultType).m_Kind != k_CxTypeVoid)
     {
         const auto k_Mapped = MapType(k_ResultType, Use::Value, reason);
         if (!k_Mapped)

@@ -41,11 +41,11 @@ auto Trim(std::string_view s) -> std::string_view
     return s;
 }
 
-auto Number(IrTypes& types, std::string_view text, std::string_view row) -> uint64_t
+auto Number(const IrTypes& types, std::string_view text, std::string_view row) -> uint64_t
 {
     uint64_t value = 0;
-    const auto [end, k_Ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-    if (k_Ec != std::errc{} || end != text.data() + text.size())
+    const auto [k_End, k_Ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (k_Ec != std::errc{} || k_End != text.data() + text.size())
     {
         RecipeError(types, row, "number '" + std::string(text) + "'");
         return 0;
@@ -118,8 +118,7 @@ struct Replay
         return {};
     }
     // `T operand` -> its type and operand text (the type is one token or one `<..>` group).
-    auto;
-    Typed(std::string_view text)->std::pair<IrType, std::string_view>
+    auto Typed(std::string_view text) -> std::pair<IrType, std::string_view>
     {
         text = Trim(text);
         size_t end = 0;
@@ -518,9 +517,9 @@ void Backend::EmitVendorThunk(const ArchIntrinsic& row, long long immediate)
     std::string_view body = *k_TextBody;
     while (!body.empty() && !HasFailure())
     {
-        const auto end = body.find('\n');
-        const auto k_Text = body.substr(0, end);
-        body = end == std::string_view::npos ? std::string_view{} : body.substr(end + 1);
+        const auto k_End = body.find('\n');
+        const auto k_Text = body.substr(0, k_End);
+        body = k_End == std::string_view::npos ? std::string_view{} : body.substr(k_End + 1);
         if (replay.ReplayLine(k_Text, returned))
         {
             break;
@@ -577,9 +576,9 @@ auto Backend::VendorCall(const Expr& e) -> Value
         const size_t k_Param = slotIndex++;
         if (callee.m_Pointees[k_Param])
         {
-            auto slot = Scratch(e.m_Args[i]->m_Type);
-            m_Fn.Store(k_Value, slot);
-            arguments.emplace_back(slot, m_Types);
+            const auto k_Slot = Scratch(e.m_Args[i]->m_Type);
+            m_Fn.Store(k_Value, k_Slot);
+            arguments.emplace_back(k_Slot, m_Types);
         }
         else
         {
@@ -589,8 +588,8 @@ auto Backend::VendorCall(const Expr& e) -> Value
     if (callee.m_Sret)
     {
         const auto k_Dest = Scratch(e.m_Type);
-        m_Fn.Call(callee, arguments, &dest);
-        return m_Fn.Load(dest);
+        m_Fn.Call(callee, arguments, &k_Dest);
+        return m_Fn.Load(k_Dest);
     }
     if (const auto k_Result = m_Fn.Call(callee, arguments))
     {

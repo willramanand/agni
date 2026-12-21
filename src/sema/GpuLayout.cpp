@@ -314,7 +314,8 @@ struct GpuChecker
         Span sizeSpan{};
         for (const auto& field : record.m_Fields)
         {
-            const auto k_Cpu = FieldLayout(ComputeStorageLayout(m_Program, field.m_Type), record, field, *m_Program.m_Target);
+            const auto k_Cpu =
+                FieldLayout(ComputeStorageLayout(m_Program, field.m_Type), record, field, *m_Program.m_Target);
             const auto k_Offset = AlignUp(running, k_Cpu.m_Align);
             running = k_Offset + k_Cpu.m_Size;
             end = std::max(end, running);

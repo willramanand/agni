@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bit>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -24,23 +25,24 @@ using Lowering::Ref;
 // Tagged Ref encoding (non-null):
 //   tag 1: module value index (globals, null ptr, function addresses)
 //   tag 2: function value index (params, allocas, constants, SSA results)
+static_assert(sizeof(uintptr_t) == sizeof(const void*));
+
 inline auto EncodeRef(uint32_t idx, uintptr_t tag) -> Ref
 {
     const auto k_Bits = (static_cast<uintptr_t>(idx) << 2U) | tag;
-    // NOLINTNEXTLINE(performance-no-int-to-ptr): tagged Ref
-    return Ref{reinterpret_cast<const void*>(k_Bits)};
+    return Ref{std::bit_cast<const void*>(k_Bits)};
 }
 inline auto IsModRef(Ref r) -> bool
 {
-    return (reinterpret_cast<uintptr_t>(r.m_P) & 3U) == 1U;
+    return (std::bit_cast<uintptr_t>(r.m_P) & 3U) == 1U;
 }
 inline auto IsFnRef(Ref r) -> bool
 {
-    return (reinterpret_cast<uintptr_t>(r.m_P) & 3U) == 2U;
+    return (std::bit_cast<uintptr_t>(r.m_P) & 3U) == 2U;
 }
 inline auto DecodeIdx(Ref r) -> uint32_t
 {
-    return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(r.m_P) >> 2U);
+    return static_cast<uint32_t>(std::bit_cast<uintptr_t>(r.m_P) >> 2U);
 }
 
 struct DbgLineEntry
@@ -52,11 +54,11 @@ struct DbgLineEntry
 
 struct ModVal
 {
-    enum Kind : uint8_t
+    enum class Kind : uint8_t
     {
         NullPtr,
         SymbolAddr
-    } m_Kind = NullPtr;
+    } m_Kind = Kind::NullPtr;
     std::string m_Symbol;
 };
 

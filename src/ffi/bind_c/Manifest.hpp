@@ -28,7 +28,7 @@ constexpr long long k_GeneratorVersion = 10;
 constexpr size_t k_ManifestMaxBytes = size_t{16} * 1024 * 1024;
 // Per array ([[input]], [[skipped]]); far above any real SDK closure / skip
 // list.
-constexpr size_t k_ManifestMaxEntries = size_t{1} << 20;
+constexpr size_t k_ManifestMaxEntries = size_t{1} << 20U;
 constexpr size_t k_ManifestMaxString = 4096;
 constexpr long long k_ManifestMaxRoot = 65535;
 // Bound on one header read for the cache / lock digests (the parse itself is

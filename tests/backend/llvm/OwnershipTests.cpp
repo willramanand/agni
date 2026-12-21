@@ -3,10 +3,12 @@
 #include <llvm-c/Error.h>
 #include <llvm-c/Types.h>
 
+#include <array>
 #include <cstddef>
 #include <cstring>
 #include <iostream>
 #include <string>
+#include <string_view>
 #include <type_traits>
 
 #include "backend/llvm/LlvmApi.hpp"
@@ -21,53 +23,94 @@ static_assert(!std::is_copy_constructible_v<LlvmModule>);
 static_assert(!std::is_move_constructible_v<LlvmBuffer>);
 static_assert(!std::is_copy_assignable_v<Agni::OwnedLlvm<char*, void (*)(char*)>>);
 
-struct Interrupted
+struct EventLog
 {
+    std::array<char, 64> m_Data{};
+    std::size_t m_Size = 0;
+
+    void Push(char ch) noexcept
+    {
+        if (m_Size + 1 < m_Data.size())
+        {
+            m_Data[m_Size++] = ch;
+            m_Data[m_Size] = '\0';
+        }
+    }
+    [[nodiscard]]
+    auto View() const noexcept -> std::string_view
+    {
+        return {m_Data.data(), m_Size};
+    }
 };
-std::string g_Events;
-char g_Diagnostic[] = "test message";
+static_assert(std::is_trivially_destructible_v<EventLog>);
+
+auto Events() -> EventLog&
+{
+    static EventLog events;
+    return events;
+}
+auto DiagnosticBuffer() -> char*
+{
+    static char diagnostic[] = "test message";
+    return diagnostic;
+}
 
 // Never dereference these opaque handles. Only the matching callbacks see them.
-int g_Context;
-int g_Module;
-int g_Buffer;
+auto FakeContext() -> LLVMContextRef
+{
+    static int tag = 0;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): LLVM-C opaque struct pointer sentinel
+    return reinterpret_cast<LLVMContextRef>(&tag);
+}
+auto FakeModule() -> LLVMModuleRef
+{
+    static int tag = 0;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): LLVM-C opaque struct pointer sentinel
+    return reinterpret_cast<LLVMModuleRef>(&tag);
+}
+auto FakeBuffer() -> LLVMMemoryBufferRef
+{
+    static int tag = 0;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): LLVM-C opaque struct pointer sentinel
+    return reinterpret_cast<LLVMMemoryBufferRef>(&tag);
+}
 
 auto TestTable() -> LlvmApi
 {
     LlvmApi api;
     api.m_LlvmContextCreate = []
     {
-        g_Events += 'C';
-        return reinterpret_cast<LLVMContextRef>(&g_Context);
+        Events().Push('C');
+        return FakeContext();
     };
     api.m_LlvmContextDispose = [](LLVMContextRef ptr)
     {
-        g_Events += ptr == reinterpret_cast<LLVMContextRef>(&g_Context) ? 'c' : '?';
+        Events().Push(ptr == FakeContext() ? 'c' : '?');
     };
     api.m_LlvmDisposeModule = [](LLVMModuleRef ptr)
     {
-        g_Events += ptr == reinterpret_cast<LLVMModuleRef>(&g_Module) ? 'm' : '?';
+        Events().Push(ptr == FakeModule() ? 'm' : '?');
     };
     api.m_LlvmCreateMemoryBufferWithMemoryRangeCopy = [](const char* data, std::size_t count, const char* name)
     {
-        g_Events += count == 3 && std::memcmp(data, "a\0b", 3) == 0 && std::strcmp(name, "sample") == 0 ? 'B' : '?';
-        return reinterpret_cast<LLVMMemoryBufferRef>(&g_Buffer);
+        Events().Push(count == 3 && std::memcmp(data, "a\0b", 3) == 0 && std::strcmp(name, "sample") == 0 ? 'B' : '?');
+        return FakeBuffer();
     };
     api.m_LlvmDisposeMemoryBuffer = [](LLVMMemoryBufferRef ptr)
     {
-        g_Events += ptr == reinterpret_cast<LLVMMemoryBufferRef>(&g_Buffer) ? 'b' : '?';
+        Events().Push(ptr == FakeBuffer() ? 'b' : '?');
     };
     api.m_LlvmDisposeMessage = [](char* ptr)
     {
-        g_Events += ptr == g_Diagnostic ? 'd' : '?';
+        Events().Push(ptr == DiagnosticBuffer() ? 'd' : '?');
     };
     api.m_LlvmGetErrorMessage = [](LLVMErrorRef)
     {
-        return g_Diagnostic;
+        return DiagnosticBuffer();
     };
     api.m_LlvmDisposeErrorMessage = [](char* ptr)
     {
-        g_Events += ptr == g_Diagnostic ? 'e' : '?';
+        Events().Push(ptr == DiagnosticBuffer() ? 'e' : '?');
     };
     return api;
 }
@@ -79,23 +122,18 @@ auto main() -> int
     {
         const LlvmModule k_Empty(k_Api);
     }
-    try
     {
         LlvmModule built(k_Api);
-        built.m_Module = reinterpret_cast<LLVMModuleRef>(&g_Module);
+        built.m_Module = FakeModule();
         const LlvmBuffer k_Input(k_Api, std::string("a\0b", 3), "sample");
-        throw Interrupted{};
     }
-    catch (const Interrupted&)
-    {
-    }
-    if (Agni::TakeLlvmMessage(k_Api, g_Diagnostic) != g_Diagnostic ||
+    if (Agni::TakeLlvmMessage(k_Api, DiagnosticBuffer()) != DiagnosticBuffer() ||
         Agni::TakeLlvmMessage(k_Api, nullptr) != "unknown LLVM error" ||
         Agni::TakeLlvmMessage(k_Api, nullptr, "no diagnostic") != "no diagnostic" ||
         !Agni::TakeLlvmMessage(k_Api, nullptr, "").empty() ||
-        Agni::TakePassError(k_Api, nullptr, "fallback") != g_Diagnostic || g_Events != "CcCBbmcde")
+        Agni::TakePassError(k_Api, nullptr, "fallback") != DiagnosticBuffer() || Events().View() != "CcCBbmcde")
     {
-        std::cerr << "Unexpected LLVM ownership events " << g_Events << '\n';
+        std::cerr << "Unexpected LLVM ownership events " << Events().View() << '\n';
         return 1;
     }
 }

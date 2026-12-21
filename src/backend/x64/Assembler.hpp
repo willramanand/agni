@@ -146,7 +146,7 @@ public:
         }
         if (mod == 1)
         {
-            Emit8(static_cast<uint8_t>(disp & 0xFF));
+            Emit8(static_cast<uint8_t>(static_cast<uint32_t>(disp) & 0xFFU));
         }
         else if (mod == 2)
         {
@@ -156,13 +156,13 @@ public:
 
     void Push(Reg r)
     {
-        Rex(false, 0, 0, r);
-        Emit8(static_cast<uint8_t>(0x50U + (r & 7U)));
+        Rex(false, 0, 0, RegNum(r));
+        Emit8(static_cast<uint8_t>(0x50U + (RegNum(r) & 7U)));
     }
     void Pop(Reg r)
     {
-        Rex(false, 0, 0, r);
-        Emit8(static_cast<uint8_t>(0x58U + (r & 7U)));
+        Rex(false, 0, 0, RegNum(r));
+        Emit8(static_cast<uint8_t>(0x58U + (RegNum(r) & 7U)));
     }
     void Ret()
     {
@@ -218,10 +218,10 @@ public:
     }
     void Setcc(Cc cc, Reg dst)
     {
-        Rex(false, 0, 0, dst, dst >= 4);
+        Rex(false, 0, 0, RegNum(dst), RegNum(dst) >= 4);
         Emit8(0x0FU);
         Emit8(static_cast<uint8_t>(0x90U + static_cast<uint8_t>(cc)));
-        ModrmRr(0, dst);
+        ModrmRr(0, RegNum(dst));
     }
 
     void CallSym(const std::string& sym)
@@ -232,15 +232,15 @@ public:
     }
     void CallR(Reg r)
     {
-        Rex(false, 0, 0, r);
+        Rex(false, 0, 0, RegNum(r));
         Emit8(0xFFU);
-        ModrmRr(2, r);
+        ModrmRr(2, RegNum(r));
     }
     void LeaRipSym(Reg dst, const std::string& sym, int64_t addend = 0)
     {
-        Rex(true, dst, 0, 0);
+        Rex(true, RegNum(dst), 0, 0);
         Emit8(0x8DU);
-        Emit8(static_cast<uint8_t>(((dst & 7U) << 3U) | 5U));
+        Emit8(static_cast<uint8_t>(((RegNum(dst) & 7U) << 3U) | 5U));
         m_Relocs.push_back(ObjReloc{static_cast<uint32_t>(m_Code.size()), sym, addend, ObjRelocKind::Rel32Data});
         Emit32(0);
     }
@@ -248,9 +248,9 @@ public:
     // sym@GOTPCREL]`).
     void MovGotSym(Reg dst, const std::string& sym, int64_t addend = 0)
     {
-        Rex(true, dst, 0, 0);
+        Rex(true, RegNum(dst), 0, 0);
         Emit8(0x8BU);
-        Emit8(static_cast<uint8_t>(((dst & 7U) << 3U) | 5U));
+        Emit8(static_cast<uint8_t>(((RegNum(dst) & 7U) << 3U) | 5U));
         m_Relocs.push_back(ObjReloc{static_cast<uint32_t>(m_Code.size()), sym, 0, ObjRelocKind::GotPcRel});
         Emit32(0);
         if (addend != 0)
@@ -265,9 +265,9 @@ public:
     }
     void LeaMem(Reg dst, Reg base, int32_t disp)
     {
-        Rex(true, dst, 0, base);
+        Rex(true, RegNum(dst), 0, RegNum(base));
         Emit8(0x8DU);
-        ModrmMem(dst, base, disp);
+        ModrmMem(RegNum(dst), base, disp);
     }
 
     void MovR64R64(Reg dst, Reg src)
@@ -276,15 +276,15 @@ public:
         {
             return;
         }
-        Rex(true, src, 0, dst);
+        Rex(true, RegNum(src), 0, RegNum(dst));
         Emit8(0x89U);
-        ModrmRr(src, dst);
+        ModrmRr(RegNum(src), RegNum(dst));
     }
     void MovR32R32(Reg dst, Reg src)
     {
-        Rex(false, src, 0, dst);
+        Rex(false, RegNum(src), 0, RegNum(dst));
         Emit8(0x89U);
-        ModrmRr(src, dst);
+        ModrmRr(RegNum(src), RegNum(dst));
     }
     void MovImm64(Reg dst, uint64_t val)
     {
@@ -295,22 +295,22 @@ public:
         }
         if (val <= 0xFFFFFFFFULL)
         {
-            Rex(false, 0, 0, dst);
-            Emit8(static_cast<uint8_t>(0xB8U + (dst & 7U)));
+            Rex(false, 0, 0, RegNum(dst));
+            Emit8(static_cast<uint8_t>(0xB8U + (RegNum(dst) & 7U)));
             Emit32(static_cast<uint32_t>(val));
             return;
         }
         if (static_cast<int64_t>(val) >= std::numeric_limits<int32_t>::min() &&
             static_cast<int64_t>(val) <= std::numeric_limits<int32_t>::max())
         {
-            Rex(true, 0, 0, dst);
+            Rex(true, 0, 0, RegNum(dst));
             Emit8(0xC7U);
-            ModrmRr(0, dst);
+            ModrmRr(0, RegNum(dst));
             Emit32(static_cast<uint32_t>(static_cast<int32_t>(val)));
             return;
         }
-        Rex(true, 0, 0, dst);
-        Emit8(static_cast<uint8_t>(0xB8U + (dst & 7U)));
+        Rex(true, 0, 0, RegNum(dst));
+        Emit8(static_cast<uint8_t>(0xB8U + (RegNum(dst) & 7U)));
         Emit64(val);
     }
 
@@ -320,29 +320,29 @@ public:
     {
         if (bytes == 1)
         {
-            Rex(false, dst, 0, base);
+            Rex(false, RegNum(dst), 0, RegNum(base));
             Emit8(0x0FU);
             Emit8(0xB6U); // movzx r32, byte [base+disp]
-            ModrmMem(dst, base, disp);
+            ModrmMem(RegNum(dst), base, disp);
         }
         else if (bytes == 2)
         {
-            Rex(false, dst, 0, base);
+            Rex(false, RegNum(dst), 0, RegNum(base));
             Emit8(0x0FU);
             Emit8(0xB7U); // movzx r32, word [base+disp]
-            ModrmMem(dst, base, disp);
+            ModrmMem(RegNum(dst), base, disp);
         }
         else if (bytes == 4)
         {
-            Rex(false, dst, 0, base);
+            Rex(false, RegNum(dst), 0, RegNum(base));
             Emit8(0x8BU); // mov r32, dword [base+disp]
-            ModrmMem(dst, base, disp);
+            ModrmMem(RegNum(dst), base, disp);
         }
         else if (bytes == 8)
         {
-            Rex(true, dst, 0, base);
+            Rex(true, RegNum(dst), 0, RegNum(base));
             Emit8(0x8BU); // mov r64, qword [base+disp]
-            ModrmMem(dst, base, disp);
+            ModrmMem(RegNum(dst), base, disp);
         }
         else
         {
@@ -356,28 +356,28 @@ public:
     {
         if (bytes == 1)
         {
-            Rex(false, src, 0, base, src >= 4);
+            Rex(false, RegNum(src), 0, RegNum(base), RegNum(src) >= 4);
             Emit8(0x88U);
-            ModrmMem(src, base, disp);
+            ModrmMem(RegNum(src), base, disp);
         }
         else if (bytes == 2)
         {
             Emit8(0x66U);
-            Rex(false, src, 0, base);
+            Rex(false, RegNum(src), 0, RegNum(base));
             Emit8(0x89U);
-            ModrmMem(src, base, disp);
+            ModrmMem(RegNum(src), base, disp);
         }
         else if (bytes == 4)
         {
-            Rex(false, src, 0, base);
+            Rex(false, RegNum(src), 0, RegNum(base));
             Emit8(0x89U);
-            ModrmMem(src, base, disp);
+            ModrmMem(RegNum(src), base, disp);
         }
         else if (bytes == 8)
         {
-            Rex(true, src, 0, base);
+            Rex(true, RegNum(src), 0, RegNum(base));
             Emit8(0x89U);
-            ModrmMem(src, base, disp);
+            ModrmMem(RegNum(src), base, disp);
         }
         else
         {
@@ -388,37 +388,37 @@ public:
 
     void MovzxR64R8(Reg dst, Reg src)
     {
-        Rex(false, dst, 0, src, src >= 4);
+        Rex(false, RegNum(dst), 0, RegNum(src), RegNum(src) >= 4);
         Emit8(0x0FU);
         Emit8(0xB6U);
-        ModrmRr(dst, src);
+        ModrmRr(RegNum(dst), RegNum(src));
     }
     void MovzxR64R16(Reg dst, Reg src)
     {
-        Rex(false, dst, 0, src);
+        Rex(false, RegNum(dst), 0, RegNum(src));
         Emit8(0x0FU);
         Emit8(0xB7U);
-        ModrmRr(dst, src);
+        ModrmRr(RegNum(dst), RegNum(src));
     }
     void MovsxR64R8(Reg dst, Reg src)
     {
-        Rex(true, dst, 0, src, true);
+        Rex(true, RegNum(dst), 0, RegNum(src), true);
         Emit8(0x0FU);
         Emit8(0xBEU);
-        ModrmRr(dst, src);
+        ModrmRr(RegNum(dst), RegNum(src));
     }
     void MovsxR64R16(Reg dst, Reg src)
     {
-        Rex(true, dst, 0, src);
+        Rex(true, RegNum(dst), 0, RegNum(src));
         Emit8(0x0FU);
         Emit8(0xBFU);
-        ModrmRr(dst, src);
+        ModrmRr(RegNum(dst), RegNum(src));
     }
     void MovsxR64R32(Reg dst, Reg src)
     {
-        Rex(true, dst, 0, src);
+        Rex(true, RegNum(dst), 0, RegNum(src));
         Emit8(0x63U);
-        ModrmRr(dst, src);
+        ModrmRr(RegNum(dst), RegNum(src));
     }
 
     // Width-specific ALU ops (bytes in {1, 2, 4, 8}): dst op= src.
@@ -426,28 +426,28 @@ public:
     {
         if (bytes == 1)
         {
-            Rex(false, src, 0, dst, dst >= 4 || src >= 4);
+            Rex(false, RegNum(src), 0, RegNum(dst), RegNum(dst) >= 4 || RegNum(src) >= 4);
             Emit8(op8);
-            ModrmRr(src, dst);
+            ModrmRr(RegNum(src), RegNum(dst));
         }
         else if (bytes == 2)
         {
             Emit8(0x66U);
-            Rex(false, src, 0, dst);
+            Rex(false, RegNum(src), 0, RegNum(dst));
             Emit8(opWide);
-            ModrmRr(src, dst);
+            ModrmRr(RegNum(src), RegNum(dst));
         }
         else if (bytes == 4)
         {
-            Rex(false, src, 0, dst);
+            Rex(false, RegNum(src), 0, RegNum(dst));
             Emit8(opWide);
-            ModrmRr(src, dst);
+            ModrmRr(RegNum(src), RegNum(dst));
         }
         else if (bytes == 8)
         {
-            Rex(true, src, 0, dst);
+            Rex(true, RegNum(src), 0, RegNum(dst));
             Emit8(opWide);
-            ModrmRr(src, dst);
+            ModrmRr(RegNum(src), RegNum(dst));
         }
         else
         {
@@ -497,28 +497,28 @@ public:
     {
         if (bytes == 1)
         {
-            Rex(false, 0, 0, r, r >= 4);
+            Rex(false, 0, 0, RegNum(r), RegNum(r) >= 4);
             Emit8(0xF6U);
-            ModrmRr(2, r);
+            ModrmRr(2, RegNum(r));
         }
         else if (bytes == 2)
         {
             Emit8(0x66U);
-            Rex(false, 0, 0, r);
+            Rex(false, 0, 0, RegNum(r));
             Emit8(0xF7U);
-            ModrmRr(2, r);
+            ModrmRr(2, RegNum(r));
         }
         else if (bytes == 4)
         {
-            Rex(false, 0, 0, r);
+            Rex(false, 0, 0, RegNum(r));
             Emit8(0xF7U);
-            ModrmRr(2, r);
+            ModrmRr(2, RegNum(r));
         }
         else if (bytes == 8)
         {
-            Rex(true, 0, 0, r);
+            Rex(true, 0, 0, RegNum(r));
             Emit8(0xF7U);
-            ModrmRr(2, r);
+            ModrmRr(2, RegNum(r));
         }
         else
         {
@@ -530,28 +530,28 @@ public:
     {
         if (bytes == 1)
         {
-            Rex(false, 0, 0, r, r >= 4);
+            Rex(false, 0, 0, RegNum(r), RegNum(r) >= 4);
             Emit8(0xF6U);
-            ModrmRr(3, r);
+            ModrmRr(3, RegNum(r));
         }
         else if (bytes == 2)
         {
             Emit8(0x66U);
-            Rex(false, 0, 0, r);
+            Rex(false, 0, 0, RegNum(r));
             Emit8(0xF7U);
-            ModrmRr(3, r);
+            ModrmRr(3, RegNum(r));
         }
         else if (bytes == 4)
         {
-            Rex(false, 0, 0, r);
+            Rex(false, 0, 0, RegNum(r));
             Emit8(0xF7U);
-            ModrmRr(3, r);
+            ModrmRr(3, RegNum(r));
         }
         else if (bytes == 8)
         {
-            Rex(true, 0, 0, r);
+            Rex(true, 0, 0, RegNum(r));
             Emit8(0xF7U);
-            ModrmRr(3, r);
+            ModrmRr(3, RegNum(r));
         }
         else
         {
@@ -566,28 +566,28 @@ public:
     {
         if (bytes == 1)
         {
-            Rex(false, reg, 0, base, reg >= 4);
+            Rex(false, RegNum(reg), 0, RegNum(base), RegNum(reg) >= 4);
             Emit8(0x86U);
-            ModrmMem(reg, base, disp);
+            ModrmMem(RegNum(reg), base, disp);
         }
         else if (bytes == 2)
         {
             Emit8(0x66U);
-            Rex(false, reg, 0, base);
+            Rex(false, RegNum(reg), 0, RegNum(base));
             Emit8(0x87U);
-            ModrmMem(reg, base, disp);
+            ModrmMem(RegNum(reg), base, disp);
         }
         else if (bytes == 4)
         {
-            Rex(false, reg, 0, base);
+            Rex(false, RegNum(reg), 0, RegNum(base));
             Emit8(0x87U);
-            ModrmMem(reg, base, disp);
+            ModrmMem(RegNum(reg), base, disp);
         }
         else if (bytes == 8)
         {
-            Rex(true, reg, 0, base);
+            Rex(true, RegNum(reg), 0, RegNum(base));
             Emit8(0x87U);
-            ModrmMem(reg, base, disp);
+            ModrmMem(RegNum(reg), base, disp);
         }
         else
         {
@@ -600,32 +600,32 @@ public:
         Emit8(0xF0U); // LOCK
         if (bytes == 1)
         {
-            Rex(false, reg, 0, base, reg >= 4);
+            Rex(false, RegNum(reg), 0, RegNum(base), RegNum(reg) >= 4);
             Emit8(0x0FU);
             Emit8(0xC0U);
-            ModrmMem(reg, base, disp);
+            ModrmMem(RegNum(reg), base, disp);
         }
         else if (bytes == 2)
         {
             Emit8(0x66U);
-            Rex(false, reg, 0, base);
+            Rex(false, RegNum(reg), 0, RegNum(base));
             Emit8(0x0FU);
             Emit8(0xC1U);
-            ModrmMem(reg, base, disp);
+            ModrmMem(RegNum(reg), base, disp);
         }
         else if (bytes == 4)
         {
-            Rex(false, reg, 0, base);
+            Rex(false, RegNum(reg), 0, RegNum(base));
             Emit8(0x0FU);
             Emit8(0xC1U);
-            ModrmMem(reg, base, disp);
+            ModrmMem(RegNum(reg), base, disp);
         }
         else if (bytes == 8)
         {
-            Rex(true, reg, 0, base);
+            Rex(true, RegNum(reg), 0, RegNum(base));
             Emit8(0x0FU);
             Emit8(0xC1U);
-            ModrmMem(reg, base, disp);
+            ModrmMem(RegNum(reg), base, disp);
         }
         else
         {
@@ -638,32 +638,32 @@ public:
         Emit8(0xF0U); // LOCK
         if (bytes == 1)
         {
-            Rex(false, desired, 0, base, desired >= 4);
+            Rex(false, RegNum(desired), 0, RegNum(base), RegNum(desired) >= 4);
             Emit8(0x0FU);
             Emit8(0xB0U);
-            ModrmMem(desired, base, disp);
+            ModrmMem(RegNum(desired), base, disp);
         }
         else if (bytes == 2)
         {
             Emit8(0x66U);
-            Rex(false, desired, 0, base);
+            Rex(false, RegNum(desired), 0, RegNum(base));
             Emit8(0x0FU);
             Emit8(0xB1U);
-            ModrmMem(desired, base, disp);
+            ModrmMem(RegNum(desired), base, disp);
         }
         else if (bytes == 4)
         {
-            Rex(false, desired, 0, base);
+            Rex(false, RegNum(desired), 0, RegNum(base));
             Emit8(0x0FU);
             Emit8(0xB1U);
-            ModrmMem(desired, base, disp);
+            ModrmMem(RegNum(desired), base, disp);
         }
         else if (bytes == 8)
         {
-            Rex(true, desired, 0, base);
+            Rex(true, RegNum(desired), 0, RegNum(base));
             Emit8(0x0FU);
             Emit8(0xB1U);
-            ModrmMem(desired, base, disp);
+            ModrmMem(RegNum(desired), base, disp);
         }
         else
         {
@@ -674,9 +674,9 @@ public:
 
     void XorR32R32(Reg dst, Reg src)
     {
-        Rex(false, src, 0, dst);
+        Rex(false, RegNum(src), 0, RegNum(dst));
         Emit8(0x31U);
-        ModrmRr(src, dst);
+        ModrmRr(RegNum(src), RegNum(dst));
     }
 
     void AddR64Imm32(Reg dst, int32_t imm)
@@ -685,17 +685,17 @@ public:
         {
             return;
         }
-        Rex(true, 0, 0, dst);
+        Rex(true, 0, 0, RegNum(dst));
         if (imm >= -128 && imm <= 127)
         {
             Emit8(0x83U);
-            ModrmRr(0, dst);
-            Emit8(static_cast<uint8_t>(imm & 0xFF));
+            ModrmRr(0, RegNum(dst));
+            Emit8(static_cast<uint8_t>(static_cast<uint32_t>(imm) & 0xFFU));
         }
         else
         {
             Emit8(0x81U);
-            ModrmRr(0, dst);
+            ModrmRr(0, RegNum(dst));
             Emit32(static_cast<uint32_t>(imm));
         }
     }
@@ -705,68 +705,68 @@ public:
         {
             return;
         }
-        Rex(true, 0, 0, dst);
+        Rex(true, 0, 0, RegNum(dst));
         if (imm >= -128 && imm <= 127)
         {
             Emit8(0x83U);
-            ModrmRr(5, dst);
-            Emit8(static_cast<uint8_t>(imm & 0xFF));
+            ModrmRr(5, RegNum(dst));
+            Emit8(static_cast<uint8_t>(static_cast<uint32_t>(imm) & 0xFFU));
         }
         else
         {
             Emit8(0x81U);
-            ModrmRr(5, dst);
+            ModrmRr(5, RegNum(dst));
             Emit32(static_cast<uint32_t>(imm));
         }
     }
     void AndR64Imm32(Reg dst, int32_t imm)
     {
-        Rex(true, 0, 0, dst);
+        Rex(true, 0, 0, RegNum(dst));
         if (imm >= -128 && imm <= 127)
         {
             Emit8(0x83U);
-            ModrmRr(4, dst);
-            Emit8(static_cast<uint8_t>(imm & 0xFF));
+            ModrmRr(4, RegNum(dst));
+            Emit8(static_cast<uint8_t>(static_cast<uint32_t>(imm) & 0xFFU));
         }
         else
         {
             Emit8(0x81U);
-            ModrmRr(4, dst);
+            ModrmRr(4, RegNum(dst));
             Emit32(static_cast<uint32_t>(imm));
         }
     }
     void CmpR64Imm32(Reg dst, int32_t imm)
     {
-        Rex(true, 0, 0, dst);
+        Rex(true, 0, 0, RegNum(dst));
         if (imm >= -128 && imm <= 127)
         {
             Emit8(0x83U);
-            ModrmRr(7, dst);
-            Emit8(static_cast<uint8_t>(imm & 0xFF));
+            ModrmRr(7, RegNum(dst));
+            Emit8(static_cast<uint8_t>(static_cast<uint32_t>(imm) & 0xFFU));
         }
         else
         {
             Emit8(0x81U);
-            ModrmRr(7, dst);
+            ModrmRr(7, RegNum(dst));
             Emit32(static_cast<uint32_t>(imm));
         }
     }
     void NegR64(Reg dst)
     {
-        Rex(true, 0, 0, dst);
+        Rex(true, 0, 0, RegNum(dst));
         Emit8(0xF7U);
-        ModrmRr(3, dst);
+        ModrmRr(3, RegNum(dst));
     }
     void TestR8Imm8(Reg dst, uint8_t imm)
     {
-        Rex(false, 0, 0, dst, dst >= 4);
+        Rex(false, 0, 0, RegNum(dst), RegNum(dst) >= 4);
         Emit8(0xF6U);
-        ModrmRr(0, dst);
+        ModrmRr(0, RegNum(dst));
         Emit8(imm);
     }
     void OrMem64Imm8(Reg base, int32_t disp, int8_t imm)
     {
-        Rex(true, 0, 0, base);
+        Rex(true, 0, 0, RegNum(base));
         Emit8(0x83U);
         ModrmMem(1, base, disp);
         Emit8(static_cast<uint8_t>(imm));
@@ -778,32 +778,32 @@ public:
     {
         if (bytes == 1)
         {
-            assert(dst == kRax);
-            Rex(false, 0, 0, src, src >= 4);
+            assert(dst == Reg::Rax);
+            Rex(false, 0, 0, RegNum(src), RegNum(src) >= 4);
             Emit8(0xF6U);
-            ModrmRr(5, src);
+            ModrmRr(5, RegNum(src));
         }
         else if (bytes == 2)
         {
             Emit8(0x66U);
-            Rex(false, dst, 0, src);
+            Rex(false, RegNum(dst), 0, RegNum(src));
             Emit8(0x0FU);
             Emit8(0xAFU);
-            ModrmRr(dst, src);
+            ModrmRr(RegNum(dst), RegNum(src));
         }
         else if (bytes == 4)
         {
-            Rex(false, dst, 0, src);
+            Rex(false, RegNum(dst), 0, RegNum(src));
             Emit8(0x0FU);
             Emit8(0xAFU);
-            ModrmRr(dst, src);
+            ModrmRr(RegNum(dst), RegNum(src));
         }
         else if (bytes == 8)
         {
-            Rex(true, dst, 0, src);
+            Rex(true, RegNum(dst), 0, RegNum(src));
             Emit8(0x0FU);
             Emit8(0xAFU);
-            ModrmRr(dst, src);
+            ModrmRr(RegNum(dst), RegNum(src));
         }
     }
 
@@ -812,28 +812,28 @@ public:
     {
         if (bytes == 1)
         {
-            Rex(false, 0, 0, src, src >= 4);
+            Rex(false, 0, 0, RegNum(src), RegNum(src) >= 4);
             Emit8(0xF6U);
-            ModrmRr(4, src);
+            ModrmRr(4, RegNum(src));
         }
         else if (bytes == 2)
         {
             Emit8(0x66U);
-            Rex(false, 0, 0, src);
+            Rex(false, 0, 0, RegNum(src));
             Emit8(0xF7U);
-            ModrmRr(4, src);
+            ModrmRr(4, RegNum(src));
         }
         else if (bytes == 4)
         {
-            Rex(false, 0, 0, src);
+            Rex(false, 0, 0, RegNum(src));
             Emit8(0xF7U);
-            ModrmRr(4, src);
+            ModrmRr(4, RegNum(src));
         }
         else if (bytes == 8)
         {
-            Rex(true, 0, 0, src);
+            Rex(true, 0, 0, RegNum(src));
             Emit8(0xF7U);
-            ModrmRr(4, src);
+            ModrmRr(4, RegNum(src));
         }
     }
 
@@ -848,22 +848,22 @@ public:
             {
                 Emit8(0x66U);
                 Emit8(0x98U); // cbw (AL -> AX)
-                Rex(false, 0, 0, divisor, divisor >= 4);
+                Rex(false, 0, 0, RegNum(divisor), RegNum(divisor) >= 4);
                 Emit8(0xF6U);
-                ModrmRr(7, divisor); // idiv r8
+                ModrmRr(7, RegNum(divisor)); // idiv r8
             }
             else
             {
-                MovzxR64R8(Rax, Rax); // zero AH
-                Rex(false, 0, 0, divisor, divisor >= 4);
+                MovzxR64R8(Reg::Rax, Reg::Rax); // zero AH
+                Rex(false, 0, 0, RegNum(divisor), RegNum(divisor) >= 4);
                 Emit8(0xF6U);
-                ModrmRr(6, divisor); // div r8
+                ModrmRr(6, RegNum(divisor)); // div r8
             }
             if (wantRem)
             {
                 // shr eax, 8 -> AL = AH
                 Emit8(0xC1U);
-                ModrmRr(5, Rax);
+                ModrmRr(5, RegNum(Reg::Rax));
                 Emit8(8);
             }
             return;
@@ -887,18 +887,18 @@ public:
         }
         else
         {
-            XorR32R32(Rdx, Rdx);
+            XorR32R32(Reg::Rdx, Reg::Rdx);
         }
         if (bytes == 2)
         {
             Emit8(0x66U);
         }
-        Rex(bytes == 8, 0, 0, divisor);
+        Rex(bytes == 8, 0, 0, RegNum(divisor));
         Emit8(0xF7U);
-        ModrmRr(isSigned ? 7 : 6, divisor);
+        ModrmRr(isSigned ? 7 : 6, RegNum(divisor));
         if (wantRem)
         {
-            MovR64R64(Rax, Rdx);
+            MovR64R64(Reg::Rax, Reg::Rdx);
         }
     }
 
@@ -907,28 +907,28 @@ public:
     {
         if (bytes == 1)
         {
-            Rex(false, 0, 0, dst, dst >= 4);
+            Rex(false, 0, 0, RegNum(dst), RegNum(dst) >= 4);
             Emit8(0xD2U);
-            ModrmRr(ext, dst);
+            ModrmRr(ext, RegNum(dst));
         }
         else if (bytes == 2)
         {
             Emit8(0x66U);
-            Rex(false, 0, 0, dst);
+            Rex(false, 0, 0, RegNum(dst));
             Emit8(0xD3U);
-            ModrmRr(ext, dst);
+            ModrmRr(ext, RegNum(dst));
         }
         else if (bytes == 4)
         {
-            Rex(false, 0, 0, dst);
+            Rex(false, 0, 0, RegNum(dst));
             Emit8(0xD3U);
-            ModrmRr(ext, dst);
+            ModrmRr(ext, RegNum(dst));
         }
         else if (bytes == 8)
         {
-            Rex(true, 0, 0, dst);
+            Rex(true, 0, 0, RegNum(dst));
             Emit8(0xD3U);
-            ModrmRr(ext, dst);
+            ModrmRr(ext, RegNum(dst));
         }
     }
 
@@ -938,24 +938,24 @@ public:
         {
             Emit8(0x66U);
         }
-        Rex(bytes == 8, 0, 0, dst, bytes == 1 && dst >= 4);
+        Rex(bytes == 8, 0, 0, RegNum(dst), bytes == 1 && RegNum(dst) >= 4);
         Emit8(bytes == 1 ? 0xC0U : 0xC1U);
-        ModrmRr(ext, dst);
+        ModrmRr(ext, RegNum(dst));
         Emit8(count);
     }
     void ShldR64R64Cl(Reg dst, Reg src)
     {
-        Rex(true, src, 0, dst);
+        Rex(true, RegNum(src), 0, RegNum(dst));
         Emit8(0x0FU);
         Emit8(0xA5U);
-        ModrmRr(src, dst);
+        ModrmRr(RegNum(src), RegNum(dst));
     }
     void ShrdR64R64Cl(Reg dst, Reg src)
     {
-        Rex(true, src, 0, dst);
+        Rex(true, RegNum(src), 0, RegNum(dst));
         Emit8(0x0FU);
         Emit8(0xADU);
-        ModrmRr(src, dst);
+        ModrmRr(RegNum(src), RegNum(dst));
     }
 
     void BswapR(unsigned bytes, Reg r)
@@ -966,48 +966,48 @@ public:
         }
         else if (bytes == 4)
         {
-            Rex(false, 0, 0, r);
+            Rex(false, 0, 0, RegNum(r));
             Emit8(0x0FU);
-            Emit8(static_cast<uint8_t>(0xC8U + (r & 7U)));
+            Emit8(static_cast<uint8_t>(0xC8U + (RegNum(r) & 7U)));
         }
         else if (bytes == 8)
         {
-            Rex(true, 0, 0, r);
+            Rex(true, 0, 0, RegNum(r));
             Emit8(0x0FU);
-            Emit8(static_cast<uint8_t>(0xC8U + (r & 7U)));
+            Emit8(static_cast<uint8_t>(0xC8U + (RegNum(r) & 7U)));
         }
     }
     void BsfR64R64(Reg dst, Reg src)
     {
-        Rex(true, dst, 0, src);
+        Rex(true, RegNum(dst), 0, RegNum(src));
         Emit8(0x0FU);
         Emit8(0xBCU);
-        ModrmRr(dst, src);
+        ModrmRr(RegNum(dst), RegNum(src));
     }
     void BsrR64R64(Reg dst, Reg src)
     {
-        Rex(true, dst, 0, src);
+        Rex(true, RegNum(dst), 0, RegNum(src));
         Emit8(0x0FU);
         Emit8(0xBDU);
-        ModrmRr(dst, src);
+        ModrmRr(RegNum(dst), RegNum(src));
     }
 
     // SSE2 floating-point instructions
     void MovfpLoad(bool isF64, Xmm dst, Reg base, int32_t disp)
     {
         Emit8(isF64 ? 0xF2U : 0xF3U);
-        Rex(false, dst, 0, base);
+        Rex(false, XmmNum(dst), 0, RegNum(base));
         Emit8(0x0FU);
         Emit8(0x10U);
-        ModrmMem(dst, base, disp);
+        ModrmMem(XmmNum(dst), base, disp);
     }
     void MovfpStore(bool isF64, Reg base, int32_t disp, Xmm src)
     {
         Emit8(isF64 ? 0xF2U : 0xF3U);
-        Rex(false, src, 0, base);
+        Rex(false, XmmNum(src), 0, RegNum(base));
         Emit8(0x0FU);
         Emit8(0x11U);
-        ModrmMem(src, base, disp);
+        ModrmMem(XmmNum(src), base, disp);
     }
     void MovfpRr(bool isF64, Xmm dst, Xmm src)
     {
@@ -1016,43 +1016,43 @@ public:
             return;
         }
         Emit8(isF64 ? 0xF2U : 0xF3U);
-        Rex(false, dst, 0, src);
+        Rex(false, XmmNum(dst), 0, XmmNum(src));
         Emit8(0x0FU);
         Emit8(0x10U);
-        ModrmRr(dst, src);
+        ModrmRr(XmmNum(dst), XmmNum(src));
     }
     void MovXmmGpr(bool is64, Xmm dst, Reg src)
     {
         Emit8(0x66U);
-        Rex(is64, dst, 0, src);
+        Rex(is64, XmmNum(dst), 0, RegNum(src));
         Emit8(0x0FU);
         Emit8(0x6EU);
-        ModrmRr(dst, src);
+        ModrmRr(XmmNum(dst), RegNum(src));
     }
     void MovGprXmm(bool is64, Reg dst, Xmm src)
     {
         Emit8(0x66U);
-        Rex(is64, src, 0, dst);
+        Rex(is64, XmmNum(src), 0, RegNum(dst));
         Emit8(0x0FU);
         Emit8(0x7EU);
-        ModrmRr(src, dst);
+        ModrmRr(XmmNum(src), RegNum(dst));
     }
     void Pshufd(Xmm dst, Xmm src, uint8_t imm8)
     {
         Emit8(0x66U);
-        Rex(false, dst, 0, src);
+        Rex(false, XmmNum(dst), 0, XmmNum(src));
         Emit8(0x0FU);
         Emit8(0x70U);
-        ModrmRr(dst, src);
+        ModrmRr(XmmNum(dst), XmmNum(src));
         Emit8(imm8);
     }
     void FpBinop(bool isF64, uint8_t op, Xmm dst, Xmm src)
     {
         Emit8(isF64 ? 0xF2U : 0xF3U);
-        Rex(false, dst, 0, src);
+        Rex(false, XmmNum(dst), 0, XmmNum(src));
         Emit8(0x0FU);
         Emit8(op); // 0x58=add, 0x5C=sub, 0x59=mul, 0x5E=div, 0x51=sqrt
-        ModrmRr(dst, src);
+        ModrmRr(XmmNum(dst), XmmNum(src));
     }
     void Ucomi(bool isF64, Xmm a, Xmm b)
     {
@@ -1060,54 +1060,54 @@ public:
         {
             Emit8(0x66U);
         }
-        Rex(false, a, 0, b);
+        Rex(false, XmmNum(a), 0, XmmNum(b));
         Emit8(0x0FU);
         Emit8(0x2EU);
-        ModrmRr(a, b);
+        ModrmRr(XmmNum(a), XmmNum(b));
     }
     void CvtSi2fp(bool isF64, bool isI64, Xmm dst, Reg src)
     {
         Emit8(isF64 ? 0xF2U : 0xF3U);
-        Rex(isI64, dst, 0, src);
+        Rex(isI64, XmmNum(dst), 0, RegNum(src));
         Emit8(0x0FU);
         Emit8(0x2AU);
-        ModrmRr(dst, src);
+        ModrmRr(XmmNum(dst), RegNum(src));
     }
     void CvttFp2si(bool isF64, bool isI64, Reg dst, Xmm src)
     {
         Emit8(isF64 ? 0xF2U : 0xF3U);
-        Rex(isI64, dst, 0, src);
+        Rex(isI64, RegNum(dst), 0, XmmNum(src));
         Emit8(0x0FU);
         Emit8(0x2CU);
-        ModrmRr(dst, src);
+        ModrmRr(RegNum(dst), XmmNum(src));
     }
     void Cvtss2sd(Xmm dst, Xmm src)
     {
         Emit8(0xF3U);
-        Rex(false, dst, 0, src);
+        Rex(false, XmmNum(dst), 0, XmmNum(src));
         Emit8(0x0FU);
         Emit8(0x5AU);
-        ModrmRr(dst, src);
+        ModrmRr(XmmNum(dst), XmmNum(src));
     }
     void Cvtsd2ss(Xmm dst, Xmm src)
     {
         Emit8(0xF2U);
-        Rex(false, dst, 0, src);
+        Rex(false, XmmNum(dst), 0, XmmNum(src));
         Emit8(0x0FU);
         Emit8(0x5AU);
-        ModrmRr(dst, src);
+        ModrmRr(XmmNum(dst), XmmNum(src));
     }
     // x87 FPU load/store for 3- and 4-float aggregate returns (LLVM
     // RetCC_X86_64_C ST0/ST1).
     void X87Fld(bool isF64, Reg base, int32_t disp)
     {
-        Rex(false, 0, 0, base);
+        Rex(false, 0, 0, RegNum(base));
         Emit8(isF64 ? 0xDDU : 0xD9U);
         ModrmMem(0, base, disp);
     }
     void X87Fstp(bool isF64, Reg base, int32_t disp)
     {
-        Rex(false, 0, 0, base);
+        Rex(false, 0, 0, RegNum(base));
         Emit8(isF64 ? 0xDDU : 0xD9U);
         ModrmMem(3, base, disp);
     }

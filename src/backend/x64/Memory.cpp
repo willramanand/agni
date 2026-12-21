@@ -25,95 +25,97 @@ void FunctionEncoder::EmitAtomicRmw(const FastInst& inst)
 {
     const unsigned k_B = ValBytes(inst.m_Type);
     const auto k_Rmw = static_cast<AtomicRmw>(inst.m_Op);
-    LoadScalarGpr(inst.m_A, m_Environment.m_Types.Ptr(), R9);
-    LoadScalarGpr(inst.m_B, inst.m_Type, Rcx);
+    LoadScalarGpr(inst.m_A, m_Environment.m_Types.Ptr(), Reg::R9);
+    LoadScalarGpr(inst.m_B, inst.m_Type, Reg::Rcx);
     if (k_Rmw == AtomicRmw::Xchg)
     {
-        m_Assembler.XchgMemR(k_B, R9, 0, Rcx);
-        StoreSlotGpr(inst.m_Result, inst.m_Type, Rcx);
+        m_Assembler.XchgMemR(k_B, Reg::R9, 0, Reg::Rcx);
+        StoreSlotGpr(inst.m_Result, inst.m_Type, Reg::Rcx);
     }
     else if (k_Rmw == AtomicRmw::Add)
     {
-        m_Assembler.LockXaddMemR(k_B, R9, 0, Rcx);
-        StoreSlotGpr(inst.m_Result, inst.m_Type, Rcx);
+        m_Assembler.LockXaddMemR(k_B, Reg::R9, 0, Reg::Rcx);
+        StoreSlotGpr(inst.m_Result, inst.m_Type, Reg::Rcx);
     }
     else if (k_Rmw == AtomicRmw::Sub)
     {
-        m_Assembler.NegR(k_B, Rcx);
-        m_Assembler.LockXaddMemR(k_B, R9, 0, Rcx);
-        StoreSlotGpr(inst.m_Result, inst.m_Type, Rcx);
+        m_Assembler.NegR(k_B, Reg::Rcx);
+        m_Assembler.LockXaddMemR(k_B, Reg::R9, 0, Reg::Rcx);
+        StoreSlotGpr(inst.m_Result, inst.m_Type, Reg::Rcx);
     }
     else
     {
         // CAS retry loop: RAX = old, RDX = desired, RCX = rhs, R9 = ptr
-        m_Assembler.LoadMem(k_B, Rax, R9, 0);
+        m_Assembler.LoadMem(k_B, Reg::Rax, Reg::R9, 0);
         const uint32_t k_Retry = m_Assembler.NewLabel();
         m_Assembler.Bind(k_Retry);
-        m_Assembler.MovR64R64(Rdx, Rax);
+        m_Assembler.MovR64R64(Reg::Rdx, Reg::Rax);
         switch (k_Rmw)
         {
         case AtomicRmw::And:
-            m_Assembler.AndRr(k_B, Rdx, Rcx);
+            m_Assembler.AndRr(k_B, Reg::Rdx, Reg::Rcx);
             break;
         case AtomicRmw::Or:
-            m_Assembler.OrRr(k_B, Rdx, Rcx);
+            m_Assembler.OrRr(k_B, Reg::Rdx, Reg::Rcx);
             break;
         case AtomicRmw::Xor:
-            m_Assembler.XorRr(k_B, Rdx, Rcx);
+            m_Assembler.XorRr(k_B, Reg::Rdx, Reg::Rcx);
             break;
         case AtomicRmw::Nand:
-            m_Assembler.AndRr(k_B, Rdx, Rcx);
-            m_Assembler.NotR(k_B, Rdx);
+            m_Assembler.AndRr(k_B, Reg::Rdx, Reg::Rcx);
+            m_Assembler.NotR(k_B, Reg::Rdx);
             break;
         case AtomicRmw::Min:
         {
             const uint32_t k_Keep = m_Assembler.NewLabel();
-            m_Assembler.CmpRr(k_B, Rcx, Rdx);
-            m_Assembler.Jcc(CcGe, k_Keep);
-            m_Assembler.MovR64R64(Rdx, Rcx);
+            m_Assembler.CmpRr(k_B, Reg::Rcx, Reg::Rdx);
+            m_Assembler.Jcc(Cc::CcGe, k_Keep);
+            m_Assembler.MovR64R64(Reg::Rdx, Reg::Rcx);
             m_Assembler.Bind(k_Keep);
             break;
         }
         case AtomicRmw::Max:
         {
             const uint32_t k_Keep = m_Assembler.NewLabel();
-            m_Assembler.CmpRr(k_B, Rcx, Rdx);
-            m_Assembler.Jcc(CcLe, k_Keep);
-            m_Assembler.MovR64R64(Rdx, Rcx);
+            m_Assembler.CmpRr(k_B, Reg::Rcx, Reg::Rdx);
+            m_Assembler.Jcc(Cc::CcLe, k_Keep);
+            m_Assembler.MovR64R64(Reg::Rdx, Reg::Rcx);
             m_Assembler.Bind(k_Keep);
             break;
         }
         case AtomicRmw::UMin:
         {
             const uint32_t k_Keep = m_Assembler.NewLabel();
-            m_Assembler.CmpRr(k_B, Rcx, Rdx);
-            m_Assembler.Jcc(CcAe, k_Keep);
-            m_Assembler.MovR64R64(Rdx, Rcx);
+            m_Assembler.CmpRr(k_B, Reg::Rcx, Reg::Rdx);
+            m_Assembler.Jcc(Cc::CcAe, k_Keep);
+            m_Assembler.MovR64R64(Reg::Rdx, Reg::Rcx);
             m_Assembler.Bind(k_Keep);
             break;
         }
         case AtomicRmw::UMax:
         {
             const uint32_t k_Keep = m_Assembler.NewLabel();
-            m_Assembler.CmpRr(k_B, Rcx, Rdx);
-            m_Assembler.Jcc(CcBe, k_Keep);
-            m_Assembler.MovR64R64(Rdx, Rcx);
+            m_Assembler.CmpRr(k_B, Reg::Rcx, Reg::Rdx);
+            m_Assembler.Jcc(Cc::CcBe, k_Keep);
+            m_Assembler.MovR64R64(Reg::Rdx, Reg::Rcx);
             m_Assembler.Bind(k_Keep);
             break;
         }
-        default:
+        case AtomicRmw::Xchg:
+        case AtomicRmw::Add:
+        case AtomicRmw::Sub:
             FailUnsupported("unsupported atomic_rmw op");
             return;
         }
-        m_Assembler.LockCmpxchgMemR(k_B, R9, 0, Rdx);
-        m_Assembler.Jcc(CcNe, k_Retry);
-        StoreSlotGpr(inst.m_Result, inst.m_Type, Rax);
+        m_Assembler.LockCmpxchgMemR(k_B, Reg::R9, 0, Reg::Rdx);
+        m_Assembler.Jcc(Cc::CcNe, k_Retry);
+        StoreSlotGpr(inst.m_Result, inst.m_Type, Reg::Rax);
     }
 }
 
 void FunctionEncoder::EmitGep(const FastInst& inst)
 {
-    LoadScalarGpr(inst.m_A, m_Environment.m_Types.Ptr(), Rax);
+    LoadScalarGpr(inst.m_A, m_Environment.m_Types.Ptr(), Reg::Rax);
     IrType curTy = inst.m_Type2;
     for (size_t i = 0; i < inst.m_GepIndices.size(); ++i)
     {
@@ -146,7 +148,7 @@ void FunctionEncoder::EmitGep(const FastInst& inst)
                     FailUnsupported("struct field offset exceeds int32");
                     return;
                 }
-                m_Assembler.AddR64Imm32(Rax, static_cast<int32_t>(*k_Foff));
+                m_Assembler.AddR64Imm32(Reg::Rax, static_cast<int32_t>(*k_Foff));
             }
             curTy = (*m_Environment.m_Types.Fields(curTy))[k_Fi];
             continue;
@@ -191,34 +193,34 @@ void FunctionEncoder::EmitGep(const FastInst& inst)
                 if (k_ByteOff >= std::numeric_limits<int32_t>::min() &&
                     k_ByteOff <= std::numeric_limits<int32_t>::max())
                 {
-                    m_Assembler.AddR64Imm32(Rax, static_cast<int32_t>(k_ByteOff));
+                    m_Assembler.AddR64Imm32(Reg::Rax, static_cast<int32_t>(k_ByteOff));
                 }
                 else
                 {
-                    m_Assembler.MovImm64(Rcx, static_cast<uint64_t>(k_ByteOff));
-                    m_Assembler.AddRr(8, Rax, Rcx);
+                    m_Assembler.MovImm64(Reg::Rcx, static_cast<uint64_t>(k_ByteOff));
+                    m_Assembler.AddRr(8, Reg::Rax, Reg::Rcx);
                 }
             }
         }
         else
         {
-            LoadScalarGpr(k_IdxRef, k_IdxTy, Rcx);
+            LoadScalarGpr(k_IdxRef, k_IdxTy, Reg::Rcx);
             if (k_IdxTy->m_Bits == 32)
             {
-                m_Assembler.MovsxR64R32(Rcx, Rcx);
+                m_Assembler.MovsxR64R32(Reg::Rcx, Reg::Rcx);
             }
             else if (k_IdxTy->m_Bits == 16)
             {
-                m_Assembler.MovsxR64R16(Rcx, Rcx);
+                m_Assembler.MovsxR64R16(Reg::Rcx, Reg::Rcx);
             }
             else if (k_IdxTy->m_Bits == 8)
             {
-                m_Assembler.MovsxR64R8(Rcx, Rcx);
+                m_Assembler.MovsxR64R8(Reg::Rcx, Reg::Rcx);
             }
             else if (k_IdxTy->m_Bits == 1)
             {
-                m_Assembler.AndR64Imm32(Rcx, 1);
-                m_Assembler.NegR64(Rcx);
+                m_Assembler.AndR64Imm32(Reg::Rcx, 1);
+                m_Assembler.NegR64(Reg::Rcx);
             }
             else if (k_IdxTy->m_Bits != 64)
             {
@@ -227,13 +229,13 @@ void FunctionEncoder::EmitGep(const FastInst& inst)
             }
             if (stride != 1)
             {
-                m_Assembler.MovImm64(Rdx, stride);
-                m_Assembler.ImulRr(8, Rcx, Rdx);
+                m_Assembler.MovImm64(Reg::Rdx, stride);
+                m_Assembler.ImulRr(8, Reg::Rcx, Reg::Rdx);
             }
-            m_Assembler.AddRr(8, Rax, Rcx);
+            m_Assembler.AddRr(8, Reg::Rax, Reg::Rcx);
         }
     }
-    StoreSlotGpr(inst.m_Result, m_Environment.m_Types.Ptr(), Rax);
+    StoreSlotGpr(inst.m_Result, m_Environment.m_Types.Ptr(), Reg::Rax);
 }
 
 } // namespace Agni::X64

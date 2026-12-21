@@ -37,21 +37,21 @@ void Backend::MovedSlots(int symbol)
     {
         const auto& path = first->second;
         auto name = Live(symbol) + ".moved";
-        for (size_t index : path)
+        for (const size_t k_Index : path)
         {
-            name += "." + std::to_string(index);
+            name += "." + std::to_string(k_Index);
         }
         local.m_Moved.emplace_back(path, m_Fn.Flag(name));
     }
 }
 void Backend::ResetMoved(int symbol, const std::vector<size_t>& prefix)
 {
-    auto found = m_Locals.find(symbol);
-    if (found == m_Locals.end())
+    const auto k_Found = m_Locals.find(symbol);
+    if (k_Found == m_Locals.end())
     {
         return;
     }
-    for (const auto& [k_Path, k_Flag] : found->second.m_Moved)
+    for (const auto& [k_Path, k_Flag] : k_Found->second.m_Moved)
     {
         if (k_Path.size() >= prefix.size() && std::equal(prefix.begin(), prefix.end(), k_Path.begin()))
         {
@@ -107,23 +107,23 @@ void Backend::PartialDrop(const Type& type, const Addr& pointer, std::vector<siz
     {
         return;
     }
-    const std::string k_Skip;
-    const bool k_Nested = false;
+    std::string skip;
+    bool nested = false;
     for (const auto& [k_Path, k_Flag] : moved)
     {
         if (k_Path == prefix)
         {
-            auto keep = Label();
-            k_Skip = Label();
-            m_Fn.Br(m_Fn.Load(k_Flag), skip, keep);
-            begin(keep);
+            const auto k_Keep = Label();
+            skip = Label();
+            m_Fn.Br(m_Fn.Load(k_Flag), skip, k_Keep);
+            Begin(k_Keep);
         }
         else if (k_Path.size() > prefix.size() && std::equal(prefix.begin(), prefix.end(), k_Path.begin()))
         {
-            k_Nested = true;
+            nested = true;
         }
     }
-    if (!k_Nested)
+    if (!nested)
     {
         DropAt(type, pointer);
     }
@@ -141,10 +141,10 @@ void Backend::PartialDrop(const Type& type, const Addr& pointer, std::vector<siz
             }
         }
     }
-    if (!k_Skip.empty())
+    if (!skip.empty())
     {
-        Jump(k_Skip);
-        begin(k_Skip);
+        Jump(skip);
+        Begin(skip);
     }
 }
 void Backend::DropAt(const Type& type, const Addr& pointer)
@@ -156,11 +156,11 @@ void Backend::DropAt(const Type& type, const Addr& pointer)
 }
 void Backend::GuardedDrop(const ResourceSlot& resource)
 {
-    auto active = m_Fn.Load(resource.m_Flag);
+    const auto k_Active = m_Fn.Load(resource.m_Flag);
     const auto k_Yes = Label();
-    const auto end = Label();
-    m_Fn.Br(active, yes, end);
-    begin(k_Yes);
+    const auto k_End = Label();
+    m_Fn.Br(k_Active, k_Yes, k_End);
+    Begin(k_Yes);
     m_Fn.Store(m_Fn.Boolean(false), resource.m_Flag);
     if (resource.m_Moved.empty())
     {
@@ -171,8 +171,8 @@ void Backend::GuardedDrop(const ResourceSlot& resource)
         std::vector<size_t> prefix;
         PartialDrop(resource.m_Type, resource.m_Pointer, prefix, resource.m_Moved);
     }
-    Jump(end);
-    begin(end);
+    Jump(k_End);
+    Begin(k_End);
 }
 // R4-4: the end of a destructuring `let`: the fields left in the hidden binding (the `..` rest)
 // drop now, field by field; the struct destructor never runs (spec 6 destructuring).
@@ -183,11 +183,11 @@ void Backend::DestructuredDrop(int symbol, const Type& type)
         return;
     }
     const auto k_Resource = LocalResource(symbol, type);
-    auto active = m_Fn.Load(k_Resource.m_Flag);
+    const auto k_Active = m_Fn.Load(k_Resource.m_Flag);
     const auto k_Yes = Label();
-    const auto end = Label();
-    m_Fn.Br(active, yes, end);
-    begin(k_Yes);
+    const auto k_End = Label();
+    m_Fn.Br(k_Active, k_Yes, k_End);
+    Begin(k_Yes);
     m_Fn.Store(m_Fn.Boolean(false), k_Resource.m_Flag);
     const auto& structure = *m_Program.m_Structures->at(type.m_Name);
     std::vector<size_t> prefix;
@@ -201,8 +201,8 @@ void Backend::DestructuredDrop(int symbol, const Type& type)
             prefix.pop_back();
         }
     }
-    Jump(end);
-    begin(end);
+    Jump(k_End);
+    Begin(k_End);
 }
 void Backend::CleanupAsyncLet(int symbol)
 {
@@ -216,13 +216,13 @@ void Backend::CleanupAsyncLet(int symbol)
     const auto k_StVal = m_Fn.Load(al.m_StateSlot);
     const auto k_IsRunning = m_Fn.Icmp(Pred::Eq, k_StVal, m_Fn.Integer(m_Types.I8(), "1"));
     m_Fn.Br(k_IsRunning, k_RunBb, k_CheckReadyBb);
-    begin(k_CheckReadyBb);
+    Begin(k_CheckReadyBb);
     const auto k_IsReady = m_Fn.Icmp(Pred::Eq, k_StVal, m_Fn.Integer(m_Types.I8(), "2"));
     m_Fn.Br(k_IsReady, k_RunBb, k_ContBb);
-    begin(k_RunBb);
+    Begin(k_RunBb);
     m_Fn.Store(m_Fn.Integer(m_Types.I32(), std::to_string(k_ContId)), frame.m_DeferCont);
     Jump(al.m_DrainEntry);
-    begin(k_ContBb);
+    Begin(k_ContBb);
 }
 void Backend::CleanupFrom(size_t depth)
 {
@@ -264,17 +264,17 @@ void Backend::CleanupDeferred(const Stmt& st)
         const auto k_RunBb = Label();
         const auto k_Active = m_Fn.Load(deferred.m_Flag);
         m_Fn.Br(k_Active, k_RunBb, k_ContBb);
-        begin(k_RunBb);
+        Begin(k_RunBb);
         m_Fn.Store(m_Fn.Integer(m_Types.I32(), std::to_string(k_ContId)), frame.m_DeferCont);
         Jump(target.m_EntryLabel);
-        begin(k_ContBb);
+        Begin(k_ContBb);
         return;
     }
-    auto active = m_Fn.Load(deferred.m_Flag);
+    const auto k_Active = m_Fn.Load(deferred.m_Flag);
     const auto k_Yes = Label();
-    const auto end = Label();
-    m_Fn.Br(active, yes, end);
-    begin(k_Yes);
+    const auto k_End = Label();
+    m_Fn.Br(k_Active, k_Yes, k_End);
+    Begin(k_Yes);
     m_Fn.Store(m_Fn.Boolean(false), deferred.m_Flag);
     if (st.m_Body)
     {
@@ -287,7 +287,7 @@ void Backend::CleanupDeferred(const Stmt& st)
         if (!m_Fn.Ended())
         {
             CleanupFrom(m_Scopes.size() - 1);
-            Jump(end);
+            Jump(k_End);
         }
         else
         {
@@ -299,13 +299,13 @@ void Backend::CleanupDeferred(const Stmt& st)
     }
     else if (!m_Fn.Ended())
     {
-        Jump(end);
+        Jump(k_End);
     }
     else
     {
         m_Fn.SetEnded(false);
     }
-    begin(end);
+    Begin(k_End);
 }
 void Backend::FlushTemporaries()
 {
@@ -345,7 +345,7 @@ void Backend::LocalSlot(int symbol, const Type& type)
         }
         return;
     }
-    const auto& local = m_Locals[symbol];
+    auto& local = m_Locals[symbol];
     // A generic R = void local holds nothing; a byte slot keeps the alloca sized (never read).
     // R9 step 4: an empty record, the shape of a void payload field (`task::Poll<void>`).
     local.m_Slot = m_Fn.StackSlot(SlotName(symbol), type.m_Name == "void" ? m_Types.Literal({}, false) : Ir(type));
@@ -393,9 +393,9 @@ auto Backend::OwnedTemporary(const Expr& e, bool pooled) -> const Backend::Resou
         }
         else
         {
-            resource.m_Pointer = m_Fn.StackSlot("%ot" + id, Ir(e.m_Type));
+            resource.m_Pointer = m_Fn.StackSlot("%ot" + k_Id, Ir(e.m_Type));
         }
-        resource.m_Flag = m_Fn.Flag("%otlive" + id);
+        resource.m_Flag = m_Fn.Flag("%otlive" + k_Id);
         found = m_OwnedTemporaries.emplace(&e, std::move(resource)).first;
     }
     return found->second;
@@ -575,7 +575,7 @@ void Backend::LowerStatement(const Stmt& st)
         const bool k_InMemory = Memory(st.m_Type);
         // R4c c7: `a op= b` on a user type is `a = a.op(b)`; its PlaceValue reads `target`.
         const bool k_OperatorCall = st.m_Op != "=" && st.m_Expr->m_Kind != Expr::Kind::Binary;
-        std::optional<Addr> outer = std::exchange(m_CompoundPlace, std::nullopt);
+        const std::optional<Addr> k_Outer = std::exchange(m_CompoundPlace, std::nullopt);
         const Expr* outerLate = std::exchange(m_CompoundLate, nullptr);
         if (k_OperatorCall)
         {
@@ -600,24 +600,24 @@ void Backend::LowerStatement(const Stmt& st)
         }
         else if (k_Late)
         {
-            auto rhs = Expression(*st.m_Expr->m_Args[1]);
+            const auto k_Rhs = Expression(*st.m_Expr->m_Args[1]);
             target = Address(*st.m_Place);
             placed = true;
-            auto old = m_Fn.Load(target);
-            value = Arithmetic(*st.m_Expr, old, rhs);
+            const auto k_Old = m_Fn.Load(target);
+            value = Arithmetic(*st.m_Expr, k_Old, k_Rhs);
         }
         else
         {
-            auto old = m_Fn.Load(target);
-            auto rhs = Expression(*st.m_Expr->m_Args[1]);
-            value = Arithmetic(*st.m_Expr, old, rhs);
+            const auto k_Old = m_Fn.Load(target);
+            const auto k_Rhs = Expression(*st.m_Expr->m_Args[1]);
+            value = Arithmetic(*st.m_Expr, k_Old, k_Rhs);
         }
         if (!placed)
         {
             // The right side ran; the place's address is next (or the call already took it).
             target = k_Late && k_OperatorCall && m_CompoundPlace ? *m_CompoundPlace : Address(*st.m_Place);
         }
-        m_CompoundPlace = outer;
+        m_CompoundPlace = k_Outer;
         m_CompoundLate = outerLate;
         if (st.m_Type.NeedsCleanup())
         {
@@ -627,7 +627,7 @@ void Backend::LowerStatement(const Stmt& st)
             {
                 const auto k_Resource = LocalResource(st.m_Place->m_Symbol, st.m_Type);
                 GuardedDrop(k_Resource);
-                m_Fn.Store(m_Fn.Boolean(true), resource.m_Flag);
+                m_Fn.Store(m_Fn.Boolean(true), k_Resource.m_Flag);
                 ResetMoved(st.m_Place->m_Symbol);
             }
             else if (FieldChain(*st.m_Place, symbol, path) && !m_Locals.at(symbol).m_Moved.empty())
@@ -696,11 +696,11 @@ void Backend::LowerStatement(const Stmt& st)
             }
             if (!flag.m_Ptr)
             {
-                auto name = "%defer" + std::to_string(m_DeferredCalls.size());
-                flag = m_Fn.Flag(name + ".live");
+                const auto k_Name = "%defer" + std::to_string(m_DeferredCalls.size());
+                flag = m_Fn.Flag(k_Name + ".live");
             }
-            const DeferredSlot k_Slots{flag, {}, {}};
-            found = m_DeferredCalls.emplace(&st, std::move(k_Slots)).first;
+            DeferredSlot slots{flag, {}, {}};
+            found = m_DeferredCalls.emplace(&st, std::move(slots)).first;
         }
         m_Fn.Store(m_Fn.Boolean(true), found->second.m_Flag);
         m_Scopes.back().emplace_back(&st);
@@ -756,7 +756,7 @@ void Backend::LowerStatement(const Stmt& st)
             }
             else
             {
-                m_Fn.Ret(value);
+                m_Fn.Ret(k_Value);
             }
         }
         else
@@ -816,10 +816,10 @@ void Backend::LowerStatement(const Stmt& st)
             }
             if (st.m_Type.NeedsCleanup())
             {
-                const auto k_Resource = LocalResource(st.m_Symbol, st.m_Type);
+                auto resource = LocalResource(st.m_Symbol, st.m_Type);
                 m_Fn.Store(m_Fn.Boolean(true), resource.m_Flag);
                 ResetMoved(st.m_Symbol);
-                m_Scopes.back().emplace_back(std::move(k_Resource));
+                m_Scopes.back().emplace_back(std::move(resource));
             }
             Statement(*st.m_Body);
             if (!m_Fn.Ended())
@@ -838,9 +838,9 @@ void Backend::LowerStatement(const Stmt& st)
         {
             // A borrowed scrutinee (`if let v = &o`) binds a reference to the payload in place.
             const auto& optionalType = *st.m_Condition->m_Type.m_Element;
-            auto optional = Referent(*st.m_Condition, optionalType);
-            cond = OptionalPresent(optional, optionalType);
-            m_Fn.Store(OptionalPayload(optional, optionalType).Value(m_Types), Place(st.m_Symbol));
+            const auto k_Optional = Referent(*st.m_Condition, optionalType);
+            cond = OptionalPresent(k_Optional, optionalType);
+            m_Fn.Store(OptionalPayload(k_Optional, optionalType).Value(m_Types), Place(st.m_Symbol));
         }
         else if (st.m_Kind == Stmt::Kind::IfLet)
         {
@@ -858,9 +858,9 @@ void Backend::LowerStatement(const Stmt& st)
         FlushTemporaries();
         const auto k_Yes = Label();
         const auto k_No = Label();
-        const auto end = Label();
-        m_Fn.Br(cond, yes, no);
-        begin(k_Yes);
+        const auto k_End = Label();
+        m_Fn.Br(cond, k_Yes, k_No);
+        Begin(k_Yes);
         m_Scopes.emplace_back();
         if (st.m_Kind == Stmt::Kind::IfLet)
         {
@@ -870,34 +870,34 @@ void Backend::LowerStatement(const Stmt& st)
             }
             if (st.m_Type.NeedsCleanup())
             {
-                const auto k_Resource = LocalResource(st.m_Symbol, st.m_Type);
+                auto resource = LocalResource(st.m_Symbol, st.m_Type);
                 m_Fn.Store(m_Fn.Boolean(true), resource.m_Flag);
                 ResetMoved(st.m_Symbol);
-                m_Scopes.back().emplace_back(std::move(k_Resource));
+                m_Scopes.back().emplace_back(std::move(resource));
             }
         }
         Statement(*st.m_Body);
-        bool a = m_Fn.Ended() = false;
+        const bool k_A = m_Fn.Ended();
         if (!m_Fn.Ended())
         {
             CleanupFrom(m_Scopes.size() - 1);
         }
         m_Scopes.pop_back();
-        Jump(end);
-        begin(k_No);
+        Jump(k_End);
+        Begin(k_No);
         if (st.m_Otherwise)
         {
             Statement(*st.m_Otherwise);
         }
-        bool b = m_Fn.Ended() = false;
-        Jump(end);
-        if (a && b)
+        const bool k_B = m_Fn.Ended();
+        Jump(k_End);
+        if (k_A && k_B)
         {
             m_Fn.SetEnded(true);
         }
         else
         {
-            begin(end);
+            Begin(k_End);
         }
         break;
     }
@@ -914,16 +914,16 @@ void Backend::LowerStatement(const Stmt& st)
         const auto k_Step = Label();
         const auto k_Exit = Label();
         Jump(k_Head);
-        begin(k_Head);
-        auto cond = st.m_Condition ? Expression(*st.m_Condition) : m_Fn.Boolean(true);
+        Begin(k_Head);
+        const auto k_Cond = st.m_Condition ? Expression(*st.m_Condition) : m_Fn.Boolean(true);
         FlushTemporaries();
-        m_Fn.Br(cond, body, exit);
-        begin(k_Body);
+        m_Fn.Br(k_Cond, k_Body, k_Exit);
+        Begin(k_Body);
         m_Loops.push_back({k_Exit, k_Step, nullptr, nullptr});
         m_LoopScopes.push_back(m_Scopes.size());
         Statement(*st.m_Body);
         Jump(k_Step);
-        begin(k_Step);
+        Begin(k_Step);
         m_Scopes.emplace_back();
         if (st.m_Increment)
         {
@@ -934,7 +934,7 @@ void Backend::LowerStatement(const Stmt& st)
         Jump(k_Head);
         m_Loops.pop_back();
         m_LoopScopes.pop_back();
-        begin(k_Exit);
+        Begin(k_Exit);
         CleanupFrom(m_Scopes.size() - 1);
         m_Scopes.pop_back();
         break;
@@ -963,24 +963,24 @@ void Backend::LowerStatement(const Stmt& st)
                 {
                     break;
                 }
-                begin(k_Next);
+                Begin(k_Next);
             }
             else if (nextUsed)
             {
                 Jump(k_Next);
-                begin(k_Next);
+                Begin(k_Next);
             }
         }
         if (exitUsed)
         {
             if (m_Fn.Ended())
             {
-                begin(k_Exit);
+                Begin(k_Exit);
             }
             else
             {
                 Jump(k_Exit);
-                begin(k_Exit);
+                Begin(k_Exit);
             }
         }
         break;

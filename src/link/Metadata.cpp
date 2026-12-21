@@ -57,7 +57,7 @@ auto ParseBundleHex64(std::string_view text) -> std::optional<Digest>
         {
             return std::nullopt;
         }
-        out[i] = static_cast<unsigned char>((k_Hi << 4) | k_Lo);
+        out[i] = static_cast<unsigned char>((static_cast<unsigned int>(k_Hi) << 4U) | static_cast<unsigned int>(k_Lo));
     }
     return out;
 }

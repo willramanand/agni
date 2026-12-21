@@ -75,7 +75,7 @@ auto Backend::Address(const Expr& e) -> Addr
     case Expr::Kind::Member:
     {
         const auto k_Base = Address(*e.m_Args[0]);
-        return m_Fn.Field(base, e.m_FieldIndices[0]);
+        return m_Fn.Field(k_Base, e.m_FieldIndices[0]);
     }
     case Expr::Kind::Index:
     {
@@ -92,12 +92,12 @@ auto Backend::Address(const Expr& e) -> Addr
             const auto k_Index = Expression(*e.m_Args[1]);
             const auto k_Length = m_Fn.Integer(m_Types.I64(), std::to_string(base->m_Type.m_Length));
             Guard(m_Fn.Icmp(Pred::Uge, k_Index, k_Length), "P0006", e.m_Span);
-            return m_Fn.Element(*global, k_Index, true);
+            return m_Fn.Element(*k_Global, k_Index, true);
         }
         auto [pointer, length] = ArrayStorage(*e.m_Args[0]);
         const auto k_Index = Expression(*e.m_Args[1]); // a value: raw_place cleared
-        auto outside = m_Fn.Icmp(Pred::Uge, k_Index, length);
-        Guard(outside, "P0006", e.m_Span);
+        const auto k_Outside = m_Fn.Icmp(Pred::Uge, k_Index, length);
+        Guard(k_Outside, "P0006", e.m_Span);
         if (e.m_Args[0]->m_Type.m_Length == Type::k_Unsized)
         {
             return m_Fn.Offset(pointer, k_Index);
@@ -126,7 +126,31 @@ auto Backend::Address(const Expr& e) -> Addr
         }
         return local.m_Slot;
     }
-    default:
+    case Expr::Kind::Integer:
+    case Expr::Kind::Float:
+    case Expr::Kind::Boolean:
+    case Expr::Kind::Call:
+    case Expr::Kind::Unary:
+    case Expr::Kind::Binary:
+    case Expr::Kind::Cast:
+    case Expr::Kind::Initializer:
+    case Expr::Kind::Null:
+    case Expr::Kind::Present:
+    case Expr::Kind::OptionalTest:
+    case Expr::Kind::Borrow:
+    case Expr::Kind::Move:
+    case Expr::Kind::MethodCall:
+    case Expr::Kind::New:
+    case Expr::Kind::Variant:
+    case Expr::Kind::Match:
+    case Expr::Kind::Try:
+    case Expr::Kind::Await:
+    case Expr::Kind::ArrayLiteral:
+    case Expr::Kind::ArrayRepeat:
+    case Expr::Kind::Length:
+    case Expr::Kind::Subslice:
+    case Expr::Kind::RawAddress:
+    case Expr::Kind::PointerMethod:
         FailInternal("internal error: non-place address requested");
         return {};
     }
@@ -176,7 +200,8 @@ static auto KnownBound(const Expr& e) -> std::optional<Wide>
     if (e.m_Text == ">>" && !e.m_Type.SignedInt() && right.m_Constant && *right.m_Constant >= 0 &&
         *right.m_Constant < e.m_Type.Bits())
     {
-        return KnownBound(left).value_or(Maximum(left.m_Type)) >> static_cast<int>(*right.m_Constant);
+        return static_cast<Wide>(static_cast<unsigned _BitInt(256)>(KnownBound(left).value_or(Maximum(left.m_Type))) >>
+                                 static_cast<unsigned>(*right.m_Constant));
     }
     return std::nullopt;
 }
@@ -214,7 +239,7 @@ auto Backend::View(const Expr& e) -> Addr
 auto Backend::Field(const Expr& e) -> Addr
 {
     const auto k_Base = View(*e.m_Args[0]);
-    return m_Fn.Field(base, e.m_FieldIndices[0]);
+    return m_Fn.Field(k_Base, e.m_FieldIndices[0]);
 }
 auto Backend::Expression(const Expr& e) -> Value
 {
@@ -329,17 +354,21 @@ auto Backend::ExpressionValue(const Expr& e) -> Value
                       {m_Fn.SizeOf(k_Held), m_Fn.Integer(m_Types.I64(), std::to_string(m_Types.Alignment(k_Held))),
                        k_Label, m_SourceGlobal.Value(m_Types), m_Fn.Integer(m_Types.I32(), std::to_string(ln)),
                        m_Fn.Integer(m_Types.I32(), std::to_string(col))});
-        auto pointer = Allocation(m_Types, *allocated, Ir(payload));
+        if (!allocated)
+        {
+            return {};
+        }
+        const auto k_Pointer = Allocation(m_Types, *allocated, Ir(payload));
         if (k_InMemory)
         {
-            Copy(pointer, built);
+            Copy(k_Pointer, built);
         }
         else
         {
-            m_Fn.Store(value, pointer);
+            m_Fn.Store(value, k_Pointer);
         }
         Consume(*e.m_Args[0]);
-        return pointer.Value(m_Types);
+        return k_Pointer.Value(m_Types);
     }
     case Expr::Kind::Borrow:
         if (e.m_ParamsPack && e.m_Args[0]->m_Args[0]->m_Args.empty())
@@ -348,18 +377,18 @@ auto Backend::ExpressionValue(const Expr& e) -> Value
             // pointer aligned for the element (never null: `Slice<T>?` may use the niche).
             const auto k_Align = m_Types.Alignment(Ir(*e.m_Type.m_Element->m_Element));
             const auto k_I64 = m_Types.I64();
-            auto pointer =
+            const auto k_Pointer =
                 m_Fn.PointerOffset(m_Fn.NullPointer(), m_Types.I8(),
                                    m_Fn.Integer(k_I64, std::to_string(std::max<uint64_t>(k_Align, 1))), false);
-            auto view = m_Fn.Insert(m_Fn.Poison(Ir(e.m_Type)), pointer, 0);
-            return m_Fn.Insert(view, m_Fn.Integer(k_I64, "0"), 1);
+            const auto k_View = m_Fn.Insert(m_Fn.Poison(Ir(e.m_Type)), k_Pointer, 0);
+            return m_Fn.Insert(k_View, m_Fn.Integer(k_I64, "0"), 1);
         }
         if (e.m_Type.Slice())
         {
             auto [pointer, length] = ArrayStorage(*e.m_Args[0]);
-            auto empty = m_Fn.Poison(Ir(e.m_Type));
-            auto view = m_Fn.Insert(empty, pointer.Value(m_Types), 0);
-            return m_Fn.Insert(view, length, 1);
+            const auto k_Empty = m_Fn.Poison(Ir(e.m_Type));
+            const auto k_View = m_Fn.Insert(k_Empty, pointer.Value(m_Types), 0);
+            return m_Fn.Insert(k_View, length, 1);
         }
         return Address(*e.m_Args[0]).Value(m_Types);
     case Expr::Kind::RawAddress:
@@ -387,7 +416,7 @@ auto Backend::ExpressionValue(const Expr& e) -> Value
         // H4.2c: a `T*?` result (wrapping_* / with_addr, D588) is None exactly at address 0.
         Value present;
         const auto k_Pointer = PointerMethod(e, &present);
-        return present ? m_Fn.Select(present, pointer, m_Fn.NullPointer()) : pointer;
+        return present ? m_Fn.Select(present, k_Pointer, m_Fn.NullPointer()) : k_Pointer;
     }
     case Expr::Kind::Null:
         if (e.m_Type.NullNiche())
@@ -406,7 +435,7 @@ auto Backend::ExpressionValue(const Expr& e) -> Value
             {
                 Value present;
                 const auto k_Pointer = PointerMethod(inner, &present);
-                return m_Fn.Select(present, pointer, m_Fn.NullPointer());
+                return m_Fn.Select(present, k_Pointer, m_Fn.NullPointer());
             }
             auto value = Expression(*e.m_Args[0]);
             Consume(*e.m_Args[0]);
@@ -459,7 +488,7 @@ auto Backend::ExpressionValue(const Expr& e) -> Value
     {
         const auto k_Optional = View(*e.m_Args[0]);
         const auto k_Present = OptionalPresent(k_Optional, e.m_Args[0]->m_Type);
-        return e.m_Text == "!=" ? present : m_Fn.Binary(BinOp::Xor, present, m_Fn.Boolean(true));
+        return e.m_Text == "!=" ? k_Present : m_Fn.Binary(BinOp::Xor, k_Present, m_Fn.Boolean(true));
     }
     case Expr::Kind::Name:
         if (e.m_DynSlot == Expr::k_FnPointerSlot)
@@ -555,20 +584,23 @@ auto Backend::ExpressionValue(const Expr& e) -> Value
         {
             auto origin = m_Fn.Current();
             const auto k_Rhs = Label();
-            const auto end = Label();
-            bool conjunction = e.m_Text == "&&";
-            m_Fn.Br(a, conjunction ? rhs : end, conjunction ? end : rhs);
-            begin(k_Rhs);
+            const auto k_End = Label();
+            const bool k_Conjunction = e.m_Text == "&&";
+            m_Fn.Br(k_A, k_Conjunction ? k_Rhs : k_End, k_Conjunction ? k_End : k_Rhs);
+            Begin(k_Rhs);
             const auto k_B = Expression(*e.m_Args[1]);
             auto rightOrigin = m_Fn.Current();
-            Jump(end);
-            begin(end);
-            return m_Fn.Phi(m_Types.I1(), {{m_Fn.Boolean(!conjunction), origin}, {b, rightOrigin}});
+            Jump(k_End);
+            Begin(k_End);
+            return m_Fn.Phi(m_Types.I1(), {{m_Fn.Boolean(!k_Conjunction), origin}, {k_B, rightOrigin}});
         }
         const auto k_B = Expression(*e.m_Args[1]);
         return Arithmetic(e, k_A, k_B);
     }
-    default:
+    case Expr::Kind::Integer:
+    case Expr::Kind::Float:
+    case Expr::Kind::Boolean:
+    case Expr::Kind::MethodCall:
         FailInternal("internal error: unchecked literal reached LLVM lowering");
         return {};
     }
@@ -588,12 +620,12 @@ auto Backend::CallerLocation(const Expr& e) -> Addr
     const auto k_I32 = m_Types.I32();
     const auto k_I64 = m_Types.I64();
     const auto k_RecordType = m_Types.Literal({m_Types.Ptr(), k_I64, m_Types.Ptr(), k_I64, k_I32, k_I32}, true);
-    auto init =
+    const auto k_Init =
         Init::Record(k_RecordType, {Init::Address(k_FileSym), Init::Integer(std::to_string(k_Path.size())),
                                     Init::Address(k_FnSym), Init::Integer(std::to_string(fnName.Size())),
                                     Init::Integer(std::to_string(k_Line)), Init::Integer(std::to_string(k_Column))});
     // Distinct call sites must keep distinct static record addresses for Caller.id() (VG G4),
     // so emit `private constant` without `unnamed_addr`.
-    return m_Module.Global("@.caller." + std::to_string(m_CallerCounter++), "private constant", k_RecordType, init);
+    return m_Module.Global("@.caller." + std::to_string(m_CallerCounter++), "private constant", k_RecordType, k_Init);
 }
 } // namespace Agni::Lowering

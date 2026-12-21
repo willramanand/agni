@@ -31,7 +31,7 @@ FastX64Sink::FastX64Sink(IrTypes& irTypes, bool isWindows, bool debugLines)
     : m_Types(irTypes), m_IsWindows(isWindows), m_DebugLines(debugLines)
 {
     // Reserve module value zero for the null pointer.
-    m_ModVals.push_back(ModVal{ModVal::NullPtr, {}});
+    m_ModVals.push_back(ModVal{ModVal::Kind::NullPtr, {}});
     m_NullPtrRef = EncodeRef(0, 1);
 }
 
@@ -236,7 +236,7 @@ auto FastX64Sink::InternModSym(const std::string& sym) -> Ref
         return k_It->second;
     }
     const auto k_Idx = static_cast<uint32_t>(m_ModVals.size());
-    m_ModVals.push_back(ModVal{ModVal::SymbolAddr, sym});
+    m_ModVals.push_back(ModVal{ModVal::Kind::SymbolAddr, sym});
     const Ref k_R = EncodeRef(k_Idx, 1);
     m_ModSymRefs.emplace(sym, k_R);
     return k_R;

@@ -20,24 +20,24 @@ namespace Agni::BindC
 {
 namespace
 {
-auto ClangBuiltinIncludeFromBinary(const fs::path& binOrLib) -> std::optional<fs::path>
+auto ClangBuiltinIncludeFromBinary(const Fs::path& binOrLib) -> std::optional<Fs::path>
 {
     if (binOrLib.empty() || !binOrLib.is_absolute())
     {
         return std::nullopt;
     }
-    const std::error_code k_Error;
-    std::vector<fs::path> found;
-    for (const fs::path& base :
+    std::error_code error;
+    std::vector<Fs::path> found;
+    for (const Fs::path& base :
          {binOrLib.parent_path().parent_path() / "lib" / "clang", binOrLib.parent_path() / "clang"})
     {
-        if (!fs::is_directory(base, error))
+        if (!Fs::is_directory(base, error))
         {
             continue;
         }
-        for (fs::directory_iterator it(base, error), end; !error && it != end; it.increment(error))
+        for (Fs::directory_iterator it(base, error), end; !error && it != end; it.increment(error))
         {
-            if (fs::is_regular_file(it->path() / "include" / "stddef.h", error))
+            if (Fs::is_regular_file(it->path() / "include" / "stddef.h", error))
             {
                 found.push_back(it->path() / "include");
             }
@@ -48,9 +48,9 @@ auto ClangBuiltinIncludeFromBinary(const fs::path& binOrLib) -> std::optional<fs
         return std::nullopt;
     }
     return *std::max_element(found.begin(), found.end(),
-                             [](const fs::path& a, const fs::path& b)
+                             [](const Fs::path& a, const Fs::path& b)
                              {
-                                 const auto k_Version = [](const fs::path& p)
+                                 const auto k_Version = [](const Fs::path& p)
                                  {
                                      const std::string k_Name = p.parent_path().filename().string();
                                      int number = 0;
@@ -67,7 +67,7 @@ auto ClangBuiltinIncludeFromBinary(const fs::path& binOrLib) -> std::optional<fs
 // D795: `<dir>/../lib/clang/<v>/include` (Windows bin/libclang.dll) or
 // `<dir>/clang/<v>/include` (lib/libclang.so) holding stddef.h; the highest
 // version wins. Path arithmetic only.
-auto ClangBuiltinInclude(bool allowFallbackClang, std::string_view explicitClang) -> std::optional<fs::path>
+auto ClangBuiltinInclude(bool allowFallbackClang, std::string_view explicitClang) -> std::optional<Fs::path>
 {
     // Debian keeps Clang headers in the versioned LLVM prefix. Its libclang
     // symlink points outside that prefix into a multiarch library directory.
@@ -91,7 +91,7 @@ auto ClangBuiltinInclude(bool allowFallbackClang, std::string_view explicitClang
         const std::string k_ClangExe = FallbackDetail::FindClangExecutable(explicitClang);
         if (!k_ClangExe.empty())
         {
-            return ClangBuiltinIncludeFromBinary(CanonicalConfinedPath(fs::path(k_ClangExe)));
+            return ClangBuiltinIncludeFromBinary(CanonicalConfinedPath(Fs::path(k_ClangExe)));
         }
     }
     return std::nullopt;
@@ -102,7 +102,7 @@ namespace
 // rf1-c nit: the libclang identity in the cache key = BLAKE3 of its bytes
 // (streamed), so an upgrade to a same-size build is a miss; still no load.
 // Unreadable -> "?" (the load then fails).
-auto HashLibclang(const fs::path& library) -> std::string
+auto HashLibclang(const Fs::path& library) -> std::string
 {
     std::ifstream file(library, std::ios::binary);
     if (!file)
@@ -110,7 +110,7 @@ auto HashLibclang(const fs::path& library) -> std::string
         return "?";
     }
     Hasher hasher;
-    std::vector<char> chunk(size_t{1} << 20);
+    std::vector<char> chunk(size_t{1} << 20U);
     while (file)
     {
         file.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
@@ -125,46 +125,46 @@ auto HashLibclang(const fs::path& library) -> std::string
 // per-user cache secret: "<size> <mtime> <digest>". A hint only (any read
 // problem, mismatch or unwritable directory -> hash again); the stat is taken
 // before the read so a change during the hash can only cause a later miss.
-auto StatStamp(const fs::path& library) -> std::string
+auto StatStamp(const Fs::path& library) -> std::string
 {
-    const std::error_code k_Error;
-    const auto k_Size = fs::file_size(library, error);
-    if (k_Error)
+    std::error_code error;
+    const auto k_Size = Fs::file_size(library, error);
+    if (error)
     {
         return {};
     }
-    const auto k_Time = fs::last_write_time(library, error);
-    if (k_Error)
+    const auto k_Time = Fs::last_write_time(library, error);
+    if (error)
     {
         return {};
     }
     return std::to_string(k_Size) + " " + std::to_string(k_Time.time_since_epoch().count());
 }
 
-auto ReadEnvPathNoThrow(const char* name) -> std::optional<fs::path>
+auto ReadEnvPathNoThrow(const char* name) -> std::optional<Fs::path>
 {
 #ifdef _WIN32
     const std::wstring k_Wide(name, name + std::strlen(name));
     wchar_t* value = nullptr;
     size_t size = 0;
     const auto k_Status = _wdupenv_s(&value, &size, k_Wide.c_str());
-    std::unique_ptr<wchar_t, decltype(&std::free)> storage(value, &std::free);
+    const std::unique_ptr<wchar_t, decltype(&std::free)> k_Storage(value, &std::free);
     if (k_Status || !value || !*value)
     {
         return std::nullopt;
     }
-    return fs::path(value);
+    return Fs::path(value);
 #else
     const char* value = std::getenv(name);
     if (!value || !*value)
     {
         return std::nullopt;
     }
-    return fs::path(value);
+    return Fs::path(value);
 #endif
 }
 
-auto LocateCacheSecretDir() -> fs::path
+auto LocateCacheSecretDir() -> Fs::path
 {
     if (const auto k_File = ReadEnvPathNoThrow("AGNI_INTERNAL_CACHE_SECRET_FILE"))
     {
@@ -182,22 +182,22 @@ auto LocateCacheSecretDir() -> fs::path
     }
     return *k_Local / "agni";
 #else
-    if (const auto xdg = ReadEnvPathNoThrow("XDG_CACHE_HOME"); xdg && xdg->is_absolute())
+    if (const auto k_Xdg = ReadEnvPathNoThrow("XDG_CACHE_HOME"); k_Xdg && k_Xdg->is_absolute())
     {
-        return *xdg / "agni";
+        return *k_Xdg / "agni";
     }
-    const auto home = ReadEnvPathNoThrow("HOME");
-    if (!home || !home->is_absolute())
+    const auto k_Home = ReadEnvPathNoThrow("HOME");
+    if (!k_Home || !k_Home->is_absolute())
     {
         return {};
     }
-    return *home / ".cache" / "agni";
+    return *k_Home / ".cache" / "agni";
 #endif
 }
 
-auto LibclangMemoFile(const fs::path& library) -> fs::path
+auto LibclangMemoFile(const Fs::path& library) -> Fs::path
 {
-    const fs::path k_Dir = LocateCacheSecretDir();
+    const Fs::path k_Dir = LocateCacheSecretDir();
     if (k_Dir.empty())
     {
         return {}; // no locatable cache directory: no memo
@@ -211,13 +211,13 @@ auto LibclangDigest() -> std::string
 {
     static std::string memoPath; // per process: the key is computed twice on a miss
     static std::string memoDigest;
-    const fs::path k_Library = LibclangPath();
+    const Fs::path k_Library = LibclangPath();
     if (k_Library.string() == memoPath)
     {
         return memoDigest;
     }
     const std::string k_Stamp = StatStamp(k_Library);
-    const fs::path k_File = k_Stamp.empty() ? fs::path() : LibclangMemoFile(k_Library);
+    const Fs::path k_File = k_Stamp.empty() ? Fs::path() : LibclangMemoFile(k_Library);
     std::string digest;
     if (!k_File.empty())
     {
@@ -237,17 +237,17 @@ auto LibclangDigest() -> std::string
         digest = HashLibclang(k_Library);
         if (!k_File.empty() && digest.size() == 64)
         {
-            const std::error_code k_Error;
-            fs::create_directories(k_File.parent_path(), error);
-            const fs::path k_Temporary = k_File.string() + ".tmp";
+            std::error_code error;
+            Fs::create_directories(k_File.parent_path(), error);
+            const Fs::path k_Temporary = k_File.string() + ".tmp";
             {
-                std::ofstream out(k_Temporary, std::ios::binary | std::ios::trunc);
+                std::ofstream out(k_Temporary, std::ios::binary);
                 out << k_Stamp << " " << digest << "\n";
             }
-            fs::rename(k_Temporary, k_File, error);
-            if (k_Error)
+            Fs::rename(k_Temporary, k_File, error);
+            if (error)
             {
-                fs::remove(k_Temporary, error);
+                Fs::remove(k_Temporary, error);
             }
         }
     }
@@ -263,7 +263,7 @@ auto LibclangDigest() -> std::string
 // F-019, D-C372): content only, no absolute root path or libclang path / mtime
 // (libclang by content digest), so the same headers bound from another (temp)
 // directory or machine give the same key.
-auto CacheKey(const Options& options, const std::vector<fs::path>& roots, const std::vector<ManifestInput>& inputs)
+auto CacheKey(const Options& options, const std::vector<Fs::path>& roots, const std::vector<ManifestInput>& inputs)
     -> std::string
 {
     Hasher hasher;
@@ -343,12 +343,12 @@ auto OptionsDigest(const Options& options) -> std::string
     // canonical
     // ${NAME} value, D793) is spelled `confine<i>/sub`: the same on every
     // machine, and a `sub` edit in the toml changes the digest.
-    const auto k_Spell = [&](const fs::path& path, bool header)
+    const auto k_Spell = [&](const Fs::path& path, bool header)
     {
-        const fs::path k_Normal = path.lexically_normal();
+        const Fs::path k_Normal = path.lexically_normal();
         for (size_t i = 0; i < options.m_Confine.size(); ++i)
         {
-            const fs::path k_Relative = k_Normal.lexically_relative(options.m_Confine[i].lexically_normal());
+            const Fs::path k_Relative = k_Normal.lexically_relative(options.m_Confine[i].lexically_normal());
             if (!k_Relative.empty() && *k_Relative.begin() != "..")
             {
                 return i == 0 ? k_Relative.generic_string()
@@ -362,12 +362,12 @@ auto OptionsDigest(const Options& options) -> std::string
     k_Field(options.m_Module);
     k_Field(k_Spell(options.m_Header, true));
     k_Field(std::to_string(options.m_Includes.size()));
-    for (const fs::path& include : options.m_Includes)
+    for (const Fs::path& include : options.m_Includes)
     {
         k_Field(k_Spell(include, false));
     }
     k_Field(std::to_string(options.m_SystemIncludes.size()));
-    for (const fs::path& include : options.m_SystemIncludes)
+    for (const Fs::path& include : options.m_SystemIncludes)
     {
         k_Field(k_Spell(include, false));
     }
@@ -406,7 +406,7 @@ auto OptionsDigest(const Options& options) -> std::string
 // Whether `old` (an untrusted manifest) still describes `out`: every input
 // re-read from the current roots (confined to its root), the key recomputed,
 // the output bytes unchanged.
-auto UpToDate(const Manifest& old, const Options& options, const std::vector<fs::path>& roots, const fs::path& out)
+auto UpToDate(const Manifest& old, const Options& options, const std::vector<Fs::path>& roots, const Fs::path& out)
     -> bool
 {
     if (old.m_Generator != k_GeneratorVersion || old.m_Target != options.m_Target || old.m_Module != options.m_Module ||
@@ -422,7 +422,7 @@ auto UpToDate(const Manifest& old, const Options& options, const std::vector<fs:
         {
             return false;
         }
-        const fs::path k_File = roots[input.m_Root] / fs::path(input.m_Path);
+        const Fs::path k_File = roots[input.m_Root] / Fs::path(input.m_Path);
         // A link inside the root pointing out of it is not followed into the key.
         if (!Under(CanonicalOrEmpty(k_File), roots[input.m_Root]))
         {

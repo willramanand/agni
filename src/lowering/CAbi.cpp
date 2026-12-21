@@ -554,8 +554,8 @@ auto Backend::CLoadCoerced(const CPass& how, const Value& base, unsigned align) 
     }
     const auto k_Tail = [&](const Value& at, uint64_t bytes)
     {
-        auto part = m_Fn.RawLoad(m_Types.Integer(static_cast<unsigned>(bytes * 8)), at, align, false);
-        return bytes == 8 ? part : m_Fn.Cast(CastOp::Zext, part, m_Types.I64());
+        const auto k_Part = m_Fn.RawLoad(m_Types.Integer(static_cast<unsigned>(bytes * 8)), at, align, false);
+        return bytes == 8 ? k_Part : m_Fn.Cast(CastOp::Zext, k_Part, m_Types.I64());
     };
     if (how.m_Coerce->m_Kind == IrTypeNode::Kind::Int)
     {
@@ -883,8 +883,8 @@ void Backend::CArguments(const CPass& how, const Addr& copy, std::vector<Arg>& o
     case CPass::Kind::Scalar:
         break;
     }
-    auto value = m_Fn.Load(copy);
-    out.emplace_back(value.m_Type == m_Types.I1() ? WidenBool(value) : value);
+    const auto k_Value = m_Fn.Load(copy);
+    out.emplace_back(k_Value.m_Type == m_Types.I1() ? WidenBool(k_Value) : k_Value);
 }
 // Stores the Coerce part(s) `lo` (and `hi`) into `dest` (the record's bytes).
 void Backend::CStoreParts(const CPass& how, const Value& lo, const Value* hi, const Addr& dest)
@@ -928,10 +928,10 @@ auto Backend::CLoadResult(const CPass& how, const Addr& slot) -> Value
     {
         return lo;
     }
-    auto hi = m_Fn.RawLoad(how.m_CoerceHi, CHighHalf(k_Base), static_cast<unsigned>(std::min<uint64_t>(how.m_Align, 8)),
-                           false);
+    const auto k_Hi = m_Fn.RawLoad(how.m_CoerceHi, CHighHalf(k_Base),
+                                   static_cast<unsigned>(std::min<uint64_t>(how.m_Align, 8)), false);
     auto pair = m_Fn.Poison(m_Types.Literal({how.m_Coerce, how.m_CoerceHi}, true));
     pair = m_Fn.Insert(pair, lo, 0);
-    return m_Fn.Insert(pair, hi, 1);
+    return m_Fn.Insert(pair, k_Hi, 1);
 }
 } // namespace Agni::Lowering

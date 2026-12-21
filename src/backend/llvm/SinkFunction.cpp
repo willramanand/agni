@@ -160,12 +160,12 @@ void LlvmSink::begin(const std::string& label)
 }
 auto LlvmSink::ParamRef(const std::string& name) -> Ref
 {
-    auto found = m_Parameters.find(name);
-    if (found == m_Parameters.end())
+    const auto k_Found = m_Parameters.find(name);
+    if (k_Found == m_Parameters.end())
     {
         LlvmInternal::SinkError("no parameter " + name);
     }
-    return found->second;
+    return k_Found->second;
 }
 void LlvmSink::PositionFrame()
 {

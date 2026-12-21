@@ -40,7 +40,7 @@ struct ResidueCheck
     const Program& m_Program;
     Source& m_Source;
     const Function& m_Function;
-    BodyKind m_Kind;
+    BodyKind m_Kind = BodyKind::Instance;
     bool* m_Failed = nullptr;
 
     void CheckType(const Type& type, Span span) const

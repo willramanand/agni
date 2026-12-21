@@ -641,13 +641,13 @@ auto TextSink::CallText(const Callee& callee, const std::string& target, const s
         }
         shape += "...)";
     }
-    auto instructionText = "call " + ResultText(callee) + shape + ' ' + target + "(" + args + ")";
+    const auto k_InstructionText = "call " + ResultText(callee) + shape + ' ' + target + "(" + args + ")";
     if (callee.m_Result == m_Types.VoidType())
     {
-        Line(instructionText);
+        Line(k_InstructionText);
         return {};
     }
-    return Instruction(instructionText);
+    return Instruction(k_InstructionText);
 }
 
 void TextSink::Br(const std::string& target)

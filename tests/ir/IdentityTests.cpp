@@ -1,7 +1,6 @@
 #include <cstdint>
 #include <cstdio>
-#include <exception>
-#include <stdexcept>
+#include <cstdlib>
 #include <string_view>
 #include <utility>
 
@@ -20,13 +19,13 @@ void Check(const Agni::Program& program, const Agni::Type& t, Id typeId, Id layo
     if (Agni::ReflectTypeId(t) != typeId || Agni::ReflectLayoutId(program, t) != layoutId ||
         Agni::InstanceLinkName("g", {t}) != link)
     {
-        throw std::runtime_error("persisted type identity, layout identity or instance name changed");
+        std::fprintf(stderr, "persisted type identity, layout identity or instance name changed\n");
+        std::exit(1);
     }
 }
 } // namespace
 
 auto main() -> int
-try
 {
     const Agni::Program k_Program;
     const Agni::Type k_I32("i32");
@@ -42,9 +41,4 @@ try
           {6298787451436821283ULL, 10784211657386018713ULL}, {11893453867683328553ULL, 11243727141899329237ULL},
           "g$g8ccdb96986861ce6a7bc0ac629059574");
     return 0;
-}
-catch (const std::exception& e)
-{
-    std::fprintf(stderr, "%s\n", e.what());
-    return 1;
 }

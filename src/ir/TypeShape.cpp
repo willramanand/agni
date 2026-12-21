@@ -99,7 +99,11 @@ auto IrShape(IrTypes& types, const Type& t, const NamedShape& named, bool sizedO
     }
     if (t.Simd())
     {
-        return types.Vector(t.m_Length, *k_Part(*t.m_Element)); // H7.3: `<N x T>`
+        if (const auto k_Element = k_Part(*t.m_Element))
+        {
+            return types.Vector(t.m_Length, *k_Element); // H7.3: `<N x T>`
+        }
+        return std::nullopt;
     }
     return named(t);
 }

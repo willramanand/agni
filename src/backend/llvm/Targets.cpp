@@ -88,8 +88,8 @@ auto InitializeLlvmTarget(std::string_view triple) -> bool
 }
 void InitializeFuzzerCoverage()
 {
-    static std::once_flag s_Once;
-    std::call_once(s_Once,
+    static std::once_flag once;
+    std::call_once(once,
                    []
                    {
                        const auto k_ApiRes = TryGetLlvmApi();

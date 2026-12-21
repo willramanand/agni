@@ -17,7 +17,7 @@ namespace Agni
 
 // Phase 8B: `--dev-shared-deps` (`AGNI_DEV_SHARED_DEPS=1`) pre-linked dynamic
 // dev dependencies.
-constexpr std::uint64_t k_DevDepsMaxBytes = std::uint64_t{256} << 20; // 256 MiB
+constexpr std::uint64_t k_DevDepsMaxBytes = std::uint64_t{256} << 20U; // 256 MiB
 
 struct DevDepsVendorMember
 {

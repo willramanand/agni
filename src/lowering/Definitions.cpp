@@ -162,7 +162,7 @@ void Backend::EmitDefinition(DefinitionState& state, size_t i)
     const CguFunction k_Queued = i < m_Cgu.m_Fns.size() ? m_Cgu.m_Fns[i] : m_Imports[i - m_Cgu.m_Fns.size()];
     const auto& [k_Index, k_Function] = k_Queued;
     const auto& f = *k_Function;
-    struct RestoreLoweringFn
+    const struct RestoreLoweringFn
     {
         const Function*& m_Slot;
         const Function* m_Previous;
@@ -170,18 +170,18 @@ void Backend::EmitDefinition(DefinitionState& state, size_t i)
         {
             m_Slot = m_Previous;
         }
-    } restoreLoweringFunction{m_LoweringFn, std::exchange(m_LoweringFn, k_Function)};
+    } k_RestoreLoweringFunction{m_LoweringFn, std::exchange(m_LoweringFn, k_Function)};
     SelectSourceUnit(state, k_Index);
     m_CurrentResult = f.m_Result;
     m_CurrentFunctionName = f.m_Name.empty() ? f.m_LinkName : f.m_Name;
-    struct ClearFnName
+    const struct ClearFnName
     {
         std::string& m_Name;
         ~ClearFnName()
         {
             m_Name.clear();
         }
-    } clearFunctionName{m_CurrentFunctionName};
+    } k_ClearFunctionName{m_CurrentFunctionName};
     m_OwnedTemporaryId = 0;
     m_ScratchId = 0;
     m_Locals.clear();
@@ -248,9 +248,9 @@ void Backend::DrainDefinitions(DefinitionState& state)
     // still pending (RF1.i), so repeat until nothing new is queued. Every queue only grows.
     size_t lowered = 0;
     size_t drops = 0;
-    const size_t k_FunctionThunksDone = 0;
+    size_t functionThunksDone = 0;
     size_t onceThunksDone = 0;
-    const size_t k_VendorDone = 0;
+    size_t vendorDone = 0;
     bool entryDone = !k_Entry;
     while (!HasFailure())
     {
@@ -277,17 +277,17 @@ void Backend::DrainDefinitions(DefinitionState& state)
             EmitDrop(k_Type);
             continue;
         }
-        if (k_FunctionThunksDone < m_FnThunkQueue.size())
+        if (functionThunksDone < m_FnThunkQueue.size())
         {
             state.m_CurrentDepth = 0;
-            const auto k_Thunk = m_FnThunkQueue[k_FunctionThunksDone++];
+            const auto k_Thunk = m_FnThunkQueue[functionThunksDone++];
             EmitPointerThunk(k_Thunk.first, k_Thunk.second);
             continue;
         }
-        if (k_VendorDone < m_VendorQueue.size())
+        if (vendorDone < m_VendorQueue.size())
         {
             state.m_CurrentDepth = 0;
-            const auto [k_Row, k_Immediate] = m_VendorQueue[k_VendorDone++];
+            const auto [k_Row, k_Immediate] = m_VendorQueue[vendorDone++];
             EmitVendorThunk(*k_Row, k_Immediate);
             continue;
         }
@@ -340,7 +340,7 @@ void Backend::EmitDefinitions()
 
     // Only the definition queue resolves imports against its live counters.
     // Restore the original callback before the borrowed state goes away.
-    struct RestoreResolver
+    const struct RestoreResolver
     {
         ModuleBuilder& m_Builder;
         decltype(ModuleBuilder::m_Resolve) m_Previous;
@@ -348,7 +348,7 @@ void Backend::EmitDefinitions()
         {
             m_Builder.m_Resolve = std::move(m_Previous);
         }
-    } restore{m_Module, std::move(m_Module.m_Resolve)};
+    } k_Restore{m_Module, std::move(m_Module.m_Resolve)};
     m_Module.m_Resolve = [this, &state](const std::string& name)
     {
         return ResolveImport(state, name);

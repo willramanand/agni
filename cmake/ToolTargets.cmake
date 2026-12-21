@@ -121,7 +121,21 @@ target_include_directories(crux_tool SYSTEM PRIVATE third_party/tomlplusplus)
 target_compile_features(crux_tool PRIVATE cxx_std_23)
 set_target_properties(crux_tool PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(crux_tool PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
-set_source_files_properties(src/format/FormatCommand.cpp PROPERTIES COMPILE_OPTIONS "-Wswitch-enum;-Werror")
+set_source_files_properties(
+  src/format/FormatCommand.cpp
+  src/ffi/bind_c/BindC.cpp
+  src/ffi/bind_c/Cache.cpp
+  src/ffi/bind_c/Generator.cpp
+  src/ffi/bind_c/GeneratorCom.cpp
+  src/ffi/bind_c/GeneratorDecls.cpp
+  src/ffi/bind_c/GeneratorMacros.cpp
+  src/ffi/bind_c/GeneratorTypes.cpp
+  src/ffi/bind_c/Libclang.cpp
+  src/ffi/bind_c/Manifest.cpp
+  src/ffi/bind_c/Options.cpp
+  src/ffi/bind_c/Overlay.cpp
+  src/ffi/bind_c/Watchdog.cpp
+  PROPERTIES COMPILE_OPTIONS "-Wswitch-enum;-Werror")
 add_library(agni_veyl_symbols STATIC src/integrations/veyl/symbol_index.cc)
 target_link_libraries(agni_veyl_symbols PUBLIC crux_frontend)
 target_compile_features(agni_veyl_symbols PRIVATE cxx_std_23)

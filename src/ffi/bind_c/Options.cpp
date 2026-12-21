@@ -58,31 +58,31 @@ auto ModulePathOk(std::string_view path) -> bool
     size_t start = 0;
     while (true)
     {
-        const size_t end = path.find("::", start);
+        const size_t k_End = path.find("::", start);
         const std::string_view k_Part =
-            path.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start);
+            path.substr(start, k_End == std::string_view::npos ? std::string_view::npos : k_End - start);
         if (!ValidIdentifier(k_Part))
         {
             return false;
         }
-        if (end == std::string_view::npos)
+        if (k_End == std::string_view::npos)
         {
             return true;
         }
-        start = end + 2;
+        start = k_End + 2;
     }
 }
 
-auto CanonicalOrEmpty(const fs::path& path) -> fs::path
+auto CanonicalOrEmpty(const Fs::path& path) -> Fs::path
 {
-    const std::error_code k_Error;
-    fs::path result = fs::weakly_canonical(fs::absolute(path, error), error);
-    return error ? fs::path() : result;
+    std::error_code error;
+    const Fs::path k_Result = Fs::weakly_canonical(Fs::absolute(path, error), error);
+    return error ? Fs::path() : k_Result;
 }
 
-auto Under(const fs::path& file, const fs::path& root) -> bool
+auto Under(const Fs::path& file, const Fs::path& root) -> bool
 {
-    const fs::path k_Relative = file.lexically_relative(root);
+    const Fs::path k_Relative = file.lexically_relative(root);
     return !k_Relative.empty() && *k_Relative.begin() != ".." && !k_Relative.is_absolute();
 }
 
@@ -163,12 +163,12 @@ auto ParseOptions(int argc, char** argv) -> std::expected<Options, std::string>
         }
         else if (arg == "--sysroot")
         {
-            const auto k_V = k_Take();
-            if (!k_V)
+            auto v = k_Take();
+            if (!v)
             {
                 return std::unexpected(std::move(takeError));
             }
-            options.m_Sysroot = fs::path(std::move(*v));
+            options.m_Sysroot = Fs::path(*v);
         }
         else if (arg == "--system-include")
         {
@@ -198,12 +198,12 @@ auto ParseOptions(int argc, char** argv) -> std::expected<Options, std::string>
             {
                 return std::unexpected("--overlay is given at most once");
             }
-            const auto k_V = k_Take();
-            if (!k_V)
+            auto v = k_Take();
+            if (!v)
             {
                 return std::unexpected(std::move(takeError));
             }
-            options.m_Overlay = fs::path(std::move(*v));
+            options.m_Overlay = Fs::path(*v);
         }
         else if (arg == "--com" && !hasValue)
         {
@@ -300,7 +300,7 @@ auto ParseOptions(int argc, char** argv) -> std::expected<Options, std::string>
             {
                 return std::unexpected(std::move(takeError));
             }
-            options.m_Out = std::move(*v);
+            options.m_Out = *v;
         }
         else if (arg == "--timeout")
         {
@@ -311,8 +311,9 @@ auto ParseOptions(int argc, char** argv) -> std::expected<Options, std::string>
             }
             const std::string k_Seconds = std::move(*secondsOpt);
             unsigned parsed = 0;
-            const auto [end, k_Error] = std::from_chars(k_Seconds.data(), k_Seconds.data() + k_Seconds.size(), parsed);
-            if (k_Error != std::errc() || end != k_Seconds.data() + k_Seconds.size() || parsed == 0 || parsed > 86400)
+            const auto [k_End, k_Error] =
+                std::from_chars(k_Seconds.data(), k_Seconds.data() + k_Seconds.size(), parsed);
+            if (k_Error != std::errc() || k_End != k_Seconds.data() + k_Seconds.size() || parsed == 0 || parsed > 86400)
             {
                 return std::unexpected("--timeout takes whole seconds from 1 to 86400");
             }
@@ -343,21 +344,21 @@ auto ParseOptions(int argc, char** argv) -> std::expected<Options, std::string>
         }
         else if (arg == "--caller-dir")
         {
-            const auto k_V = k_Take();
-            if (!k_V)
+            auto v = k_Take();
+            if (!v)
             {
                 return std::unexpected(std::move(takeError));
             }
-            options.m_CallerDir = fs::path(std::move(*v));
+            options.m_CallerDir = Fs::path(*v);
         }
         else if (arg == "--cache-dir")
         {
-            const auto k_V = k_Take();
-            if (!k_V)
+            auto v = k_Take();
+            if (!v)
             {
                 return std::unexpected(std::move(takeError));
             }
-            options.m_CacheDir = fs::path(std::move(*v));
+            options.m_CacheDir = Fs::path(*v);
         }
         else if (arg == "--clang-bin")
         {

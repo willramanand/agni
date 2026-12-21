@@ -25,7 +25,7 @@ struct PooledMachine
 // Only a fully successful emission marks a target machine reusable.
 struct MachineLease
 {
-    MachineLease(const LlvmApi& llvm, const std::string& key, LlvmPoolPolicy policy);
+    MachineLease(const LlvmApi& llvm, const std::string& identity, LlvmPoolPolicy policy);
     ~MachineLease();
     MachineLease(const MachineLease&) = delete;
     auto operator=(const MachineLease&) -> MachineLease& = delete;
@@ -38,7 +38,7 @@ struct MachineLease
 
 struct PassOptionsLease
 {
-    PassOptionsLease(const LlvmApi& llvm, const OptRecipe& options, bool resident);
+    PassOptionsLease(const LlvmApi& llvm, const OptRecipe& options, bool isResident);
     ~PassOptionsLease();
     PassOptionsLease(const PassOptionsLease&) = delete;
     auto operator=(const PassOptionsLease&) -> PassOptionsLease& = delete;

@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cstddef>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <set>
@@ -123,8 +124,9 @@ auto ReachabilityReplay::Outgoing(size_t unit, const Function& fn) const -> cons
         return nullptr;
     }
     const auto& digest = m_Predictions[unit];
-    const std::string k_Key(reinterpret_cast<const char*>(digest.data()), digest.size());
-    const auto k_Found = m_Edges->m_Units.find(k_Key);
+    std::string key(digest.size(), '\0');
+    std::memcpy(key.data(), digest.data(), digest.size());
+    const auto k_Found = m_Edges->m_Units.find(key);
     if (k_Found == m_Edges->m_Units.end())
     {
         return nullptr;

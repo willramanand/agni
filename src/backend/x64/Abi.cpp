@@ -40,8 +40,8 @@ auto CheckParamAttrs(const Attributes& attrs) -> std::expected<void, std::string
 
 void AssignWindowsArguments(AbiCallPlan& plan)
 {
-    static constexpr Reg k_WinInt[4] = {Rcx, Rdx, R8, R9};
-    static constexpr Xmm k_WinFp[4] = {Xmm0, Xmm1, Xmm2, Xmm3};
+    static constexpr Reg k_WinInt[4] = {Reg::Rcx, Reg::Rdx, Reg::R8, Reg::R9};
+    static constexpr Xmm k_WinFp[4] = {Xmm::Xmm0, Xmm::Xmm1, Xmm::Xmm2, Xmm::Xmm3};
     uint32_t slot = 0;
     for (auto& leaf : plan.m_Leaves)
     {
@@ -63,8 +63,9 @@ void AssignWindowsArguments(AbiCallPlan& plan)
 
 void AssignSystemVArguments(AbiCallPlan& plan)
 {
-    static constexpr Reg k_SysVInt[6] = {Rdi, Rsi, Rdx, Rcx, R8, R9};
-    static constexpr Xmm k_SysVFp[8] = {Xmm0, Xmm1, Xmm2, Xmm3, Xmm4, Xmm5, Xmm6, Xmm7};
+    static constexpr Reg k_SysVInt[6] = {Reg::Rdi, Reg::Rsi, Reg::Rdx, Reg::Rcx, Reg::R8, Reg::R9};
+    static constexpr Xmm k_SysVFp[8] = {Xmm::Xmm0, Xmm::Xmm1, Xmm::Xmm2, Xmm::Xmm3,
+                                        Xmm::Xmm4, Xmm::Xmm5, Xmm::Xmm6, Xmm::Xmm7};
     uint32_t ic = 0;
     uint32_t fc = 0;
     uint32_t stackSlots = 0;

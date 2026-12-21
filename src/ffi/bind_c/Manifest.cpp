@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -109,8 +110,8 @@ auto TomlQuote(std::string_view text) -> std::string
         else if (k_Byte < 0x20 || k_Byte == 0x7f)
         {
             result += "\\u00";
-            result += k_Digits[k_Byte >> 4];
-            result += k_Digits[k_Byte & 0xf];
+            result += k_Digits[k_Byte >> 4U];
+            result += k_Digits[k_Byte & 0xfU];
         }
         else
         {
@@ -166,18 +167,18 @@ auto SafeRelativePath(std::string_view path) -> bool
     size_t start = 0;
     while (true)
     {
-        const size_t end = path.find('/', start);
+        const size_t k_End = path.find('/', start);
         const std::string_view k_Part =
-            path.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start);
+            path.substr(start, k_End == std::string_view::npos ? std::string_view::npos : k_End - start);
         if (k_Part.empty() || k_Part == "." || k_Part == "..")
         {
             return false;
         }
-        if (end == std::string_view::npos)
+        if (k_End == std::string_view::npos)
         {
             return true;
         }
-        start = end + 1;
+        start = k_End + 1;
     }
 }
 
@@ -337,13 +338,13 @@ auto LookupEnvVar(const char* name) -> std::optional<std::string>
 #ifdef _WIN32
     char* raw = nullptr;
     size_t len = 0;
-    if (_dupenv_s(&raw, &len, name) != 0 || !raw)
+    const auto k_Status = _dupenv_s(&raw, &len, name);
+    const std::unique_ptr<char, decltype(&std::free)> k_Storage(raw, &std::free);
+    if (k_Status != 0 || !raw)
     {
         return std::nullopt;
     }
-    std::string val(raw);
-    std::free(raw);
-    return val;
+    return std::string(raw);
 #else
     const char* raw = std::getenv(name);
     return raw ? std::optional<std::string>(raw) : std::nullopt;
@@ -461,7 +462,7 @@ auto TokenizeFlags(std::string_view text, std::vector<std::string>& out, std::st
             inDouble = true;
 #ifndef _WIN32
         }
-        else if (ch == '\\' && i + 1 < text.size())
+        else if (k_Ch == '\\' && i + 1 < text.size())
         {
             cur.push_back(text[++i]);
 #endif

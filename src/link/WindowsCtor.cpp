@@ -19,8 +19,9 @@ auto MakeWindowsMarkExecutableCtorObj() -> std::string
 {
     const auto k_PushLe16 = [](std::string& s, std::uint16_t v)
     {
-        s.push_back(static_cast<char>(v & 0xFFU));
-        s.push_back(static_cast<char>((v >> 8U) & 0xFFU));
+        const auto k_Uv = static_cast<std::uint32_t>(v);
+        s.push_back(static_cast<char>(k_Uv & 0xFFU));
+        s.push_back(static_cast<char>((k_Uv >> 8U) & 0xFFU));
     };
     const auto k_PushLe32 = [](std::string& s, std::uint32_t v)
     {

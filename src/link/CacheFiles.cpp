@@ -27,7 +27,7 @@ auto BundleUniqueSuffix() -> std::string
 #ifdef _WIN32
     const auto k_Pid = static_cast<unsigned long long>(_getpid());
 #else
-    const auto pid = static_cast<unsigned long long>(::getpid());
+    const auto k_Pid = static_cast<unsigned long long>(::getpid());
 #endif
     const auto k_Now = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto k_Seq = counter.fetch_add(1, std::memory_order_relaxed);

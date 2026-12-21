@@ -47,16 +47,20 @@ auto ObjectIsLlvmBitcode(const std::string& path) -> bool
     {
         return false;
     }
-    unsigned char hdr[4] = {};
-    in.read(reinterpret_cast<char*>(hdr), 4);
+    char raw[4] = {};
+    in.read(raw, 4);
     if (in.gcount() != 4)
     {
         return false;
     }
+    const auto k_B0 = static_cast<unsigned char>(raw[0]);
+    const auto k_B1 = static_cast<unsigned char>(raw[1]);
+    const auto k_B2 = static_cast<unsigned char>(raw[2]);
+    const auto k_B3 = static_cast<unsigned char>(raw[3]);
     // Raw LLVM bitcode ('B', 'C', 0xC0, 0xDE) or Darwin/wrapper bitcode (0xDE,
     // 0xC0, 0x17, 0x0B).
-    return (hdr[0] == 'B' && hdr[1] == 'C' && hdr[2] == 0xC0 && hdr[3] == 0xDE) ||
-           (hdr[0] == 0xDE && hdr[1] == 0xC0 && hdr[2] == 0x17 && hdr[3] == 0x0B);
+    return (k_B0 == 'B' && k_B1 == 'C' && k_B2 == 0xC0 && k_B3 == 0xDE) ||
+           (k_B0 == 0xDE && k_B1 == 0xC0 && k_B2 == 0x17 && k_B3 == 0x0B);
 }
 
 auto HostLinkOs() -> std::string_view
@@ -141,7 +145,7 @@ auto ExpandLinkLine(const char* const* captured, bool shared, const std::vector<
     const bool k_Portable = !native_tools::use_captured_sdk();
     std::vector<std::string> arguments{k_Linker.string()};
 #ifdef __linux__
-    if (portable)
+    if (k_Portable)
     {
         // The builder's captured ELF line contains its CRT objects, dynamic loader,
         // GCC versions and search paths. Let the host driver supply those instead.
@@ -156,11 +160,11 @@ auto ExpandLinkLine(const char* const* captured, bool shared, const std::vector<
     {
         const std::string_view k_Argument = *at;
 #ifdef __linux__
-        if (portable)
+        if (k_Portable)
         {
-            if (argument == "--icf=safe")
+            if (k_Argument == "--icf=safe")
             {
-                arguments.emplace_back(argument);
+                arguments.emplace_back(k_Argument);
             }
             continue;
         }
@@ -377,17 +381,20 @@ auto ExpandLinkLine(const char* const* captured, bool shared, const std::vector<
         }
     }
 #ifdef __linux__
-    if (portable)
+    if (k_Portable)
     {
-        const auto clang = native_tools::clang();
-        if (clang.empty())
+        const auto k_Clang = native_tools::clang();
+        if (k_Clang.empty())
         {
             return std::unexpected("missing driver (set AGNI_CLANG to an absolute path)");
         }
-        std::vector<std::string> driver{
-            clang.string(), "--no-default-config",          "--target=x86_64-unknown-linux-gnu",
-            "-fuse-ld=lld", "--ld-path=" + linker.string(), "-o",
-            output.string()};
+        std::vector<std::string> driver{k_Clang.string(),
+                                        "--no-default-config",
+                                        "--target=x86_64-unknown-linux-gnu",
+                                        "-fuse-ld=lld",
+                                        "--ld-path=" + k_Linker.string(),
+                                        "-o",
+                                        output.string()};
         if (shared)
         {
             driver.emplace_back("-shared");
@@ -404,7 +411,7 @@ auto ExpandLinkLine(const char* const* captured, bool shared, const std::vector<
             }
             driver.push_back(std::move(arg));
         }
-        return WithResponseFile(std::move(driver), response_file);
+        return WithResponseFile(std::move(driver), responseFile);
     }
 #endif
     return WithResponseFile(std::move(arguments), responseFile);

@@ -66,8 +66,8 @@ void FunctionEncoder::LoadI128(Ref r, Reg dstLo, Reg dstHi)
     }
     if (fv.m_Kind == ValKind::Slot)
     {
-        m_Assembler.LoadMem(8, dstLo, Rbp, -fv.m_RbpOff);
-        m_Assembler.LoadMem(8, dstHi, Rbp, -fv.m_RbpOff + 8);
+        m_Assembler.LoadMem(8, dstLo, Reg::Rbp, -fv.m_RbpOff);
+        m_Assembler.LoadMem(8, dstHi, Reg::Rbp, -fv.m_RbpOff + 8);
         return;
     }
     FailUnsupported("unexpected ValKind for i128");
@@ -76,8 +76,8 @@ void FunctionEncoder::LoadI128(Ref r, Reg dstLo, Reg dstHi)
 void FunctionEncoder::StoreSlotI128(uint32_t vIdx, Reg srcLo, Reg srcHi)
 {
     const auto& fv = m_Function.m_Vals[vIdx];
-    m_Assembler.StoreMem(8, Rbp, -fv.m_RbpOff, srcLo);
-    m_Assembler.StoreMem(8, Rbp, -fv.m_RbpOff + 8, srcHi);
+    m_Assembler.StoreMem(8, Reg::Rbp, -fv.m_RbpOff, srcLo);
+    m_Assembler.StoreMem(8, Reg::Rbp, -fv.m_RbpOff + 8, srcHi);
 }
 
 void FunctionEncoder::EmitSymAddr(Reg dst, const std::string& sym, int64_t addend)
@@ -102,7 +102,7 @@ void FunctionEncoder::LoadScalarGpr(Ref r, IrType t, Reg dst)
     if (IsModRef(r))
     {
         const auto& mv = m_Environment.m_ModuleValues[DecodeIdx(r)];
-        if (mv.m_Kind == ModVal::NullPtr)
+        if (mv.m_Kind == ModVal::Kind::NullPtr)
         {
             m_Assembler.XorR32R32(dst, dst);
         }
@@ -122,13 +122,13 @@ void FunctionEncoder::LoadScalarGpr(Ref r, IrType t, Reg dst)
         m_Assembler.XorR32R32(dst, dst);
         return;
     case ValKind::AllocaPtr:
-        m_Assembler.LeaMem(dst, Rbp, -fv.m_RbpOff);
+        m_Assembler.LeaMem(dst, Reg::Rbp, -fv.m_RbpOff);
         return;
     case ValKind::GlobalAddr:
         EmitSymAddr(dst, fv.m_Sym, fv.m_Addend);
         return;
     case ValKind::Slot:
-        m_Assembler.LoadMem(ValBytes(t), dst, Rbp, -fv.m_RbpOff);
+        m_Assembler.LoadMem(ValBytes(t), dst, Reg::Rbp, -fv.m_RbpOff);
         return;
     case ValKind::ImmFloat:
         m_Assembler.MovImm64(dst, fv.m_Imm);
@@ -155,7 +155,7 @@ void FunctionEncoder::LoadFpXmm(Ref r, bool isF64, Xmm dst, Reg scratchGpr)
         }
         if (fv.m_Kind == ValKind::Slot)
         {
-            m_Assembler.MovfpLoad(isF64, dst, Rbp, -fv.m_RbpOff);
+            m_Assembler.MovfpLoad(isF64, dst, Reg::Rbp, -fv.m_RbpOff);
             return;
         }
     }
@@ -165,13 +165,13 @@ void FunctionEncoder::LoadFpXmm(Ref r, bool isF64, Xmm dst, Reg scratchGpr)
 void FunctionEncoder::StoreSlotGpr(uint32_t vIdx, IrType t, Reg src)
 {
     const auto& fv = m_Function.m_Vals[vIdx];
-    m_Assembler.StoreMem(ValBytes(t), Rbp, -fv.m_RbpOff, src);
+    m_Assembler.StoreMem(ValBytes(t), Reg::Rbp, -fv.m_RbpOff, src);
 }
 
 void FunctionEncoder::StoreSlotFp(uint32_t vIdx, bool isF64, Xmm src)
 {
     const auto& fv = m_Function.m_Vals[vIdx];
-    m_Assembler.MovfpStore(isF64, Rbp, -fv.m_RbpOff, src);
+    m_Assembler.MovfpStore(isF64, Reg::Rbp, -fv.m_RbpOff, src);
 }
 
 // Copy `n` bytes from [src_ptr] to [dst_ptr] (clobbers RDI, RSI, RCX, RAX).
@@ -186,46 +186,46 @@ void FunctionEncoder::EmitCopyBytes(Reg dstPtr, Reg srcPtr, uint64_t n)
         uint64_t off = 0;
         while (off + 8 <= n)
         {
-            m_Assembler.LoadMem(8, Rax, srcPtr, static_cast<int32_t>(off));
-            m_Assembler.StoreMem(8, dstPtr, static_cast<int32_t>(off), Rax);
+            m_Assembler.LoadMem(8, Reg::Rax, srcPtr, static_cast<int32_t>(off));
+            m_Assembler.StoreMem(8, dstPtr, static_cast<int32_t>(off), Reg::Rax);
             off += 8;
         }
         if (off + 4 <= n)
         {
-            m_Assembler.LoadMem(4, Rax, srcPtr, static_cast<int32_t>(off));
-            m_Assembler.StoreMem(4, dstPtr, static_cast<int32_t>(off), Rax);
+            m_Assembler.LoadMem(4, Reg::Rax, srcPtr, static_cast<int32_t>(off));
+            m_Assembler.StoreMem(4, dstPtr, static_cast<int32_t>(off), Reg::Rax);
             off += 4;
         }
         if (off + 2 <= n)
         {
-            m_Assembler.LoadMem(2, Rax, srcPtr, static_cast<int32_t>(off));
-            m_Assembler.StoreMem(2, dstPtr, static_cast<int32_t>(off), Rax);
+            m_Assembler.LoadMem(2, Reg::Rax, srcPtr, static_cast<int32_t>(off));
+            m_Assembler.StoreMem(2, dstPtr, static_cast<int32_t>(off), Reg::Rax);
             off += 2;
         }
         if (off + 1 <= n)
         {
-            m_Assembler.LoadMem(1, Rax, srcPtr, static_cast<int32_t>(off));
-            m_Assembler.StoreMem(1, dstPtr, static_cast<int32_t>(off), Rax);
+            m_Assembler.LoadMem(1, Reg::Rax, srcPtr, static_cast<int32_t>(off));
+            m_Assembler.StoreMem(1, dstPtr, static_cast<int32_t>(off), Reg::Rax);
         }
         return;
     }
-    if (dstPtr == Rsi && srcPtr == Rdi)
+    if (dstPtr == Reg::Rsi && srcPtr == Reg::Rdi)
     {
-        m_Assembler.MovR64R64(R10, srcPtr);
-        m_Assembler.MovR64R64(Rdi, dstPtr);
-        m_Assembler.MovR64R64(Rsi, R10);
+        m_Assembler.MovR64R64(Reg::R10, srcPtr);
+        m_Assembler.MovR64R64(Reg::Rdi, dstPtr);
+        m_Assembler.MovR64R64(Reg::Rsi, Reg::R10);
     }
-    else if (dstPtr == Rsi)
+    else if (dstPtr == Reg::Rsi)
     {
-        m_Assembler.MovR64R64(Rdi, dstPtr);
-        m_Assembler.MovR64R64(Rsi, srcPtr);
+        m_Assembler.MovR64R64(Reg::Rdi, dstPtr);
+        m_Assembler.MovR64R64(Reg::Rsi, srcPtr);
     }
     else
     {
-        m_Assembler.MovR64R64(Rsi, srcPtr);
-        m_Assembler.MovR64R64(Rdi, dstPtr);
+        m_Assembler.MovR64R64(Reg::Rsi, srcPtr);
+        m_Assembler.MovR64R64(Reg::Rdi, dstPtr);
     }
-    m_Assembler.MovImm64(Rcx, n);
+    m_Assembler.MovImm64(Reg::Rcx, n);
     m_Assembler.Cld();
     m_Assembler.RepMovsb();
 }
@@ -237,33 +237,33 @@ void FunctionEncoder::EmitZeroBytes(Reg dstPtr, uint64_t n)
     {
         return;
     }
-    m_Assembler.XorR32R32(Rax, Rax);
+    m_Assembler.XorR32R32(Reg::Rax, Reg::Rax);
     if (n <= 64)
     {
         uint64_t off = 0;
         while (off + 8 <= n)
         {
-            m_Assembler.StoreMem(8, dstPtr, static_cast<int32_t>(off), Rax);
+            m_Assembler.StoreMem(8, dstPtr, static_cast<int32_t>(off), Reg::Rax);
             off += 8;
         }
         if (off + 4 <= n)
         {
-            m_Assembler.StoreMem(4, dstPtr, static_cast<int32_t>(off), Rax);
+            m_Assembler.StoreMem(4, dstPtr, static_cast<int32_t>(off), Reg::Rax);
             off += 4;
         }
         if (off + 2 <= n)
         {
-            m_Assembler.StoreMem(2, dstPtr, static_cast<int32_t>(off), Rax);
+            m_Assembler.StoreMem(2, dstPtr, static_cast<int32_t>(off), Reg::Rax);
             off += 2;
         }
         if (off + 1 <= n)
         {
-            m_Assembler.StoreMem(1, dstPtr, static_cast<int32_t>(off), Rax);
+            m_Assembler.StoreMem(1, dstPtr, static_cast<int32_t>(off), Reg::Rax);
         }
         return;
     }
-    m_Assembler.MovR64R64(Rdi, dstPtr);
-    m_Assembler.MovImm64(Rcx, n);
+    m_Assembler.MovR64R64(Reg::Rdi, dstPtr);
+    m_Assembler.MovImm64(Reg::Rcx, n);
     m_Assembler.Cld();
     m_Assembler.RepStosb();
 }
@@ -274,21 +274,21 @@ void FunctionEncoder::StoreValToMem(Ref src, IrType t, Reg dstBase, int32_t dstD
 {
     if (IsFpType(t))
     {
-        LoadFpXmm(src, t->m_Kind == IrTypeNode::Kind::Double, Xmm0, Rax);
-        m_Assembler.MovfpStore(t->m_Kind == IrTypeNode::Kind::Double, dstBase, dstDisp, Xmm0);
+        LoadFpXmm(src, t->m_Kind == IrTypeNode::Kind::Double, Xmm::Xmm0, Reg::Rax);
+        m_Assembler.MovfpStore(t->m_Kind == IrTypeNode::Kind::Double, dstBase, dstDisp, Xmm::Xmm0);
         return;
     }
     if (IsI128(t))
     {
-        LoadI128(src, Rax, Rdx);
-        m_Assembler.StoreMem(8, dstBase, dstDisp, Rax);
-        m_Assembler.StoreMem(8, dstBase, dstDisp + 8, Rdx);
+        LoadI128(src, Reg::Rax, Reg::Rdx);
+        m_Assembler.StoreMem(8, dstBase, dstDisp, Reg::Rax);
+        m_Assembler.StoreMem(8, dstBase, dstDisp + 8, Reg::Rdx);
         return;
     }
     if (IsScalarType(t))
     {
-        LoadScalarGpr(src, t, Rax);
-        m_Assembler.StoreMem(ValBytes(t), dstBase, dstDisp, Rax);
+        LoadScalarGpr(src, t, Reg::Rax);
+        m_Assembler.StoreMem(ValBytes(t), dstBase, dstDisp, Reg::Rax);
         return;
     }
     const uint64_t k_Sz = m_Environment.m_Types.AllocSize(t);
@@ -298,8 +298,8 @@ void FunctionEncoder::StoreValToMem(Ref src, IrType t, Reg dstBase, int32_t dstD
     }
     if (IsFnRef(src) && m_Function.m_Vals[DecodeIdx(src)].m_Kind == ValKind::Poison)
     {
-        m_Assembler.LeaMem(R10, dstBase, dstDisp);
-        EmitZeroBytes(R10, k_Sz);
+        m_Assembler.LeaMem(Reg::R10, dstBase, dstDisp);
+        EmitZeroBytes(Reg::R10, k_Sz);
         return;
     }
     if (!IsFnRef(src) || m_Function.m_Vals[DecodeIdx(src)].m_Kind != ValKind::Slot)
@@ -308,9 +308,9 @@ void FunctionEncoder::StoreValToMem(Ref src, IrType t, Reg dstBase, int32_t dstD
         return;
     }
     const int32_t k_SrcOff = m_Function.m_Vals[DecodeIdx(src)].m_RbpOff;
-    m_Assembler.LeaMem(R10, dstBase, dstDisp);
-    m_Assembler.LeaMem(R11, Rbp, -k_SrcOff);
-    EmitCopyBytes(R10, R11, k_Sz);
+    m_Assembler.LeaMem(Reg::R10, dstBase, dstDisp);
+    m_Assembler.LeaMem(Reg::R11, Reg::Rbp, -k_SrcOff);
+    EmitCopyBytes(Reg::R10, Reg::R11, k_Sz);
 }
 
 } // namespace Agni::X64

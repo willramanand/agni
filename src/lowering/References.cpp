@@ -25,11 +25,11 @@ auto Backend::ArrayStorage(const Expr& base) -> std::pair<Addr, Value>
         }
         const auto k_View = Expression(*base.m_Args[0]);
         // Slice data erases its element type in the IR.
-        auto data = Addr::Assume(m_Types, m_Fn.Extract(k_View, 0), Ir(*base.m_Type.m_Element));
-        return {data, m_Fn.Extract(k_View, 1)};
+        const auto k_Data = Addr::Assume(m_Types, m_Fn.Extract(k_View, 0), Ir(*base.m_Type.m_Element));
+        return {k_Data, m_Fn.Extract(k_View, 1)};
     }
     const auto k_Pointer = Address(base);
-    return {pointer, m_Fn.Integer(m_Types.I64(), std::to_string(base.m_Type.m_Length))};
+    return {k_Pointer, m_Fn.Integer(m_Types.I64(), std::to_string(base.m_Type.m_Length))};
 }
 auto Backend::InterfaceReference(const Expr& coercion) -> Value
 {
@@ -48,9 +48,8 @@ auto Backend::InterfaceReference(const Expr& coercion) -> Value
         const bool k_OwnsCleanup = k_TargetSym >= 0 && targetExpr->m_Type.NeedsCleanup();
         const Value k_FlagPtr =
             k_OwnsCleanup ? LocalResource(k_TargetSym, targetExpr->m_Type).m_Flag.Value(m_Types) : m_Fn.NullPointer();
-        const class IrType k_WrapperType = m_Types.Literal({m_Types.Ptr(), m_Types.Ptr()}, false);
-        const Addr k_Wrapper =
-            m_Fn.StackSlot("%refonce$" + std::to_string(reinterpret_cast<uintptr_t>(&coercion)), k_WrapperType);
+        const IrType k_WrapperType = m_Types.Literal({m_Types.Ptr(), m_Types.Ptr()}, false);
+        const Addr k_Wrapper = m_Fn.StackSlot("%refonce$" + std::to_string(m_RefOnceCounter++), k_WrapperType);
         m_Fn.Store(data, m_Fn.Field(k_Wrapper, 0));
         m_Fn.Store(k_FlagPtr, m_Fn.Field(k_Wrapper, 1));
         data = k_Wrapper.Value(m_Types);
@@ -123,8 +122,8 @@ auto Backend::InterfaceReference(const Expr& coercion) -> Value
     {
         Consume(*coercion.m_Args[0]); // d4 slice 3: an `own Env` moves into the `own Fn(..)`
     }
-    auto fat = m_Fn.Insert(m_Fn.Poison(Ir(coercion.m_Type)), data, 0);
-    return m_Fn.Insert(fat, k_Table, 1);
+    const auto k_Fat = m_Fn.Insert(m_Fn.Poison(Ir(coercion.m_Type)), data, 0);
+    return m_Fn.Insert(k_Fat, k_Table, 1);
 }
 void Backend::ReleaseOwnedClosure(const Value& fat, bool drop, std::size_t methodSlots, const Type* labelType)
 {
@@ -140,24 +139,24 @@ void Backend::ReleaseOwnedClosure(const Value& fat, bool drop, std::size_t metho
     {
         const auto k_GlueSlot = k_Slot(methodSlots);
         const auto k_Yes = Label();
-        const auto end = Label();
-        m_Fn.Br(m_Fn.Icmp(Pred::Ne, k_GlueSlot, m_Fn.NullPointer()), yes, end);
-        begin(k_Yes);
+        const auto k_End = Label();
+        m_Fn.Br(m_Fn.Icmp(Pred::Ne, k_GlueSlot, m_Fn.NullPointer()), k_Yes, k_End);
+        Begin(k_Yes);
         const Callee k_Glue{"crux_drop", m_Types.VoidType(), {m_Types.Ptr()}, {IrType{}}, {}};
         m_Fn.CallIndirect(k_Glue, k_GlueSlot, {Arg(k_Data)});
-        Jump(end);
-        begin(end);
+        Jump(k_End);
+        Begin(k_End);
     }
-    const auto k_Size = m_Fn.Cast(CastOp::PtrToInt, slot(methodSlots + 1), m_Types.I64());
+    const auto k_Size = m_Fn.Cast(CastOp::PtrToInt, k_Slot(methodSlots + 1), m_Types.I64());
     const auto k_Nonzero = Label();
     const auto k_Released = Label();
-    m_Fn.Br(m_Fn.Icmp(Pred::Ne, k_Size, m_Fn.Integer(m_Types.I64(), "0")), nonzero, released);
-    begin(k_Nonzero);
-    const auto k_Align = m_Fn.Cast(CastOp::PtrToInt, slot(methodSlots + 2), m_Types.I64());
+    m_Fn.Br(m_Fn.Icmp(Pred::Ne, k_Size, m_Fn.Integer(m_Types.I64(), "0")), k_Nonzero, k_Released);
+    Begin(k_Nonzero);
+    const auto k_Align = m_Fn.Cast(CastOp::PtrToInt, k_Slot(methodSlots + 2), m_Types.I64());
     m_Fn.Call(m_Module.LookupCallee("crux_deallocate"),
               {k_Data, k_Size, k_Align, TypeLabel(labelType ? *labelType : Type{"closure"}).Value(m_Types)});
     Jump(k_Released);
-    begin(k_Released);
+    Begin(k_Released);
 }
 auto Backend::OptionalPresent(const Addr& optional, const Type& type) -> Value
 {
@@ -199,12 +198,12 @@ auto Backend::Subslice(const Expr& e) -> Value
     const auto& base = *e.m_Args[0];
     auto [pointer, length] = ArrayStorage(base);
     const auto k_Start = Expression(*e.m_Args[1]);
-    const auto end = e.m_Args.size() > 2 ? Expression(*e.m_Args[2]) : length; // `xs[a..]`
+    const auto k_End = e.m_Args.size() > 2 ? Expression(*e.m_Args[2]) : length; // `xs[a..]`
     const bool k_Whole = e.m_Args.size() == 2 && e.m_Args[1]->m_Constant && *e.m_Args[1]->m_Constant == 0;
     if (!k_Whole)
     { // `xs[..]` (range `for`) is always in bounds: no guard
-        const auto k_Reversed = m_Fn.Icmp(Pred::Ugt, k_Start, end);
-        const auto k_Beyond = m_Fn.Icmp(Pred::Ugt, end, length);
+        const auto k_Reversed = m_Fn.Icmp(Pred::Ugt, k_Start, k_End);
+        const auto k_Beyond = m_Fn.Icmp(Pred::Ugt, k_End, length);
         const auto k_Outside = m_Fn.Binary(BinOp::Or, k_Reversed, k_Beyond);
         Guard(k_Outside, "P0006", e.m_Span);
     }
@@ -217,21 +216,21 @@ auto Backend::Subslice(const Expr& e) -> Value
             const auto k_Check = Label();
             const auto k_Done = Label();
             const auto k_Entry = m_Fn.Current();
-            m_Fn.Br(m_Fn.Icmp(Pred::Ult, at, length), check, done);
-            begin(k_Check);
+            m_Fn.Br(m_Fn.Icmp(Pred::Ult, at, length), k_Check, k_Done);
+            Begin(k_Check);
             const auto k_Byte = m_Fn.Load(m_Fn.Offset(pointer, at));
             const auto k_Top = m_Fn.Binary(BinOp::And, k_Byte, m_Fn.Integer(m_Types.I8(), "192"));
             const auto k_Inner = m_Fn.Icmp(Pred::Eq, k_Top, m_Fn.Integer(m_Types.I8(), "128"));
             const auto k_Checked = m_Fn.Current();
             Jump(k_Done);
-            begin(k_Done);
+            Begin(k_Done);
             return m_Fn.Phi(m_Types.I1(), {{m_Fn.Boolean(false), k_Entry}, {k_Inner, k_Checked}});
         };
         const auto k_First = k_MidScalar(k_Start);
-        const auto k_Last = k_MidScalar(end);
+        const auto k_Last = k_MidScalar(k_End);
         Guard(m_Fn.Binary(BinOp::Or, k_First, k_Last), "P0006", e.m_Span);
     }
-    const auto k_Count = m_Fn.Binary(BinOp::Sub, end, k_Start);
+    const auto k_Count = m_Fn.Binary(BinOp::Sub, k_End, k_Start);
     const auto k_Data =
         base.m_Type.m_Length == Type::k_Unsized ? m_Fn.Offset(pointer, k_Start) : m_Fn.Element(pointer, k_Start, true);
     const auto k_Empty = m_Fn.Poison(Ir(e.m_Type));
@@ -247,22 +246,22 @@ auto Backend::Coalesce(const Expr& e, const Addr& dest) -> Value
     Consume(*e.m_Args[0]);
     const auto k_Yes = Label();
     const auto k_No = Label();
-    const auto end = Label();
-    m_Fn.Br(present, yes, no);
-    begin(k_Yes);
+    const auto k_End = Label();
+    m_Fn.Br(k_Present, k_Yes, k_No);
+    Begin(k_Yes);
     const auto k_Payload = OptionalPayload(k_Optional, optionalType);
-    const Value k_Value;
+    Value value;
     if (!dest)
     {
-        k_Value = m_Fn.Load(payload);
+        value = m_Fn.Load(k_Payload);
     }
     else
     {
         Copy(dest, k_Payload);
     }
     auto yesOrigin = m_Fn.Current();
-    Jump(end);
-    begin(k_No);
+    Jump(k_End);
+    Begin(k_No);
     Value fallback;
     if (!dest)
     {
@@ -274,8 +273,8 @@ auto Backend::Coalesce(const Expr& e, const Addr& dest) -> Value
     }
     Consume(*e.m_Args[1]);
     auto noOrigin = m_Fn.Current();
-    Jump(end);
-    begin(end);
+    Jump(k_End);
+    Begin(k_End);
     if (dest)
     {
         return {};
@@ -298,7 +297,7 @@ auto Backend::AttemptNew(const Expr& e, const Addr& dest) -> Value
     {
         const auto k_Value = Expression(*made.m_Args[0]);
         built = Scratch(payload);
-        m_Fn.Store(value, built);
+        m_Fn.Store(k_Value, built);
     }
     Consume(*made.m_Args[0]);
     const auto k_Held = Ir(payload);
@@ -310,37 +309,37 @@ auto Backend::AttemptNew(const Expr& e, const Addr& dest) -> Value
     {
         return {};
     }
-    auto allocated = *k_AllocatedOpt;
-    auto failed =
-        m_Fn.Icmp(Pred::Eq, m_Fn.Cast(CastOp::PtrToAddr, allocated, m_Types.I64()), m_Fn.Integer(m_Types.I64(), "0"));
+    const auto k_Allocated = *k_AllocatedOpt;
+    const auto k_Failed =
+        m_Fn.Icmp(Pred::Eq, m_Fn.Cast(CastOp::PtrToAddr, k_Allocated, m_Types.I64()), m_Fn.Integer(m_Types.I64(), "0"));
     const auto k_Error = Label();
     const auto k_Success = Label();
-    m_Fn.Br(failed, error, success);
-    begin(k_Error);
+    m_Fn.Br(k_Failed, k_Error, k_Success);
+    Begin(k_Error);
     if (payload.NeedsCleanup())
     {
         DropAt(payload, built);
     }
     m_Fn.Store(m_Fn.Integer(m_Types.I32(), "1"), m_Fn.Field(m_ResultSlot, 0));
-    auto errorSlot = m_Fn.Field(m_ResultSlot, 2, 0);
+    const auto k_ErrorSlot = m_Fn.Field(m_ResultSlot, 2, 0);
     if (e.m_Wrap >= 0)
     {
         // The AllocError becomes `cause` of the wrapping variant (as attempt()).
-        m_Fn.Store(m_Fn.Integer(m_Types.I32(), std::to_string(e.m_Wrap)), m_Fn.Field(errorSlot, 0));
-        Into(*made.m_Args[1], m_Fn.Field(errorSlot, static_cast<size_t>(e.m_Wrap) + 1, 0));
+        m_Fn.Store(m_Fn.Integer(m_Types.I32(), std::to_string(e.m_Wrap)), m_Fn.Field(k_ErrorSlot, 0));
+        Into(*made.m_Args[1], m_Fn.Field(k_ErrorSlot, static_cast<size_t>(e.m_Wrap) + 1, 0));
     }
     else
     {
-        Into(*made.m_Args[1], errorSlot);
+        Into(*made.m_Args[1], k_ErrorSlot);
     }
     RecordErrorTrace(1, e.m_Span.m_Start);
-    const auto k_Temporaries = m_PendingTemporaries;
+    auto temporaries = m_PendingTemporaries;
     FinishReturn();
-    begin(k_Success);
-    m_PendingTemporaries = std::move(k_Temporaries);
-    auto pointer = Allocation(m_Types, allocated, k_Held);
-    Copy(pointer, built);
-    auto owner = pointer.Value(m_Types);
+    Begin(k_Success);
+    m_PendingTemporaries = std::move(temporaries);
+    const auto k_Pointer = Allocation(m_Types, k_Allocated, k_Held);
+    Copy(k_Pointer, built);
+    auto owner = k_Pointer.Value(m_Types);
     if (dest)
     {
         m_Fn.Store(owner, dest);
@@ -357,44 +356,44 @@ auto Backend::Attempt(const Expr& e, const Addr& dest) -> Value
     const auto& from = e.m_Args[0]->m_Type;
     const auto k_Result = View(*e.m_Args[0]);
     Consume(*e.m_Args[0]);
-    auto tag = m_Fn.Load(m_Fn.Field(result, 0));
-    auto failed = m_Fn.Icmp(Pred::Eq, tag, m_Fn.Integer(m_Types.I32(), "1"));
+    const auto k_Tag = m_Fn.Load(m_Fn.Field(k_Result, 0));
+    const auto k_Failed = m_Fn.Icmp(Pred::Eq, k_Tag, m_Fn.Integer(m_Types.I32(), "1"));
     const auto k_Error = Label();
     const auto k_Success = Label();
-    m_Fn.Br(failed, error, success);
-    begin(k_Error);
+    m_Fn.Br(k_Failed, k_Error, k_Success);
+    Begin(k_Error);
     m_Fn.Store(m_Fn.Integer(m_Types.I32(), "1"), m_Fn.Field(m_ResultSlot, 0));
     // One emitting call per statement: argument evaluation order differs between hosts (the
     // Microsoft C++ ABI evaluates right to left). This is the order Windows builds emitted.
-    auto errorValue = m_Fn.Field(result, 2, 0);
-    auto errorSlot = m_Fn.Field(m_ResultSlot, 2, 0);
+    const auto k_ErrorValue = m_Fn.Field(k_Result, 2, 0);
+    const auto k_ErrorSlot = m_Fn.Field(m_ResultSlot, 2, 0);
     if (e.m_Wrap >= 0)
     {
         // R4b b3: the error becomes `cause` of the wrapping variant (tag, then payload field 0).
-        m_Fn.Store(m_Fn.Integer(m_Types.I32(), std::to_string(e.m_Wrap)), m_Fn.Field(errorSlot, 0));
-        auto cause = m_Fn.Field(errorSlot, static_cast<size_t>(e.m_Wrap) + 1, 0);
-        Transfer(cause, errorValue, *from.m_Error);
+        m_Fn.Store(m_Fn.Integer(m_Types.I32(), std::to_string(e.m_Wrap)), m_Fn.Field(k_ErrorSlot, 0));
+        const auto k_Cause = m_Fn.Field(k_ErrorSlot, static_cast<size_t>(e.m_Wrap) + 1, 0);
+        Transfer(k_Cause, k_ErrorValue, *from.m_Error);
     }
     else
     {
-        Transfer(errorSlot, errorValue, *from.m_Error);
+        Transfer(k_ErrorSlot, k_ErrorValue, *from.m_Error);
     }
     RecordErrorTrace(1, e.m_Span.m_Start);
-    const auto k_Temporaries = m_PendingTemporaries;
+    auto temporaries = m_PendingTemporaries;
     FinishReturn();
-    begin(k_Success);
-    m_PendingTemporaries = std::move(k_Temporaries);
+    Begin(k_Success);
+    m_PendingTemporaries = std::move(temporaries);
     if (e.m_Type.m_Name == "void")
     {
         return {};
     }
-    auto payload = m_Fn.Field(result, 1, 0);
+    const auto k_Payload = m_Fn.Field(k_Result, 1, 0);
     if (dest)
     {
-        Copy(dest, payload);
+        Copy(dest, k_Payload);
         return {};
     }
-    return m_Fn.Load(payload);
+    return m_Fn.Load(k_Payload);
 }
 
 void Backend::RecordErrorTrace(uint32_t kind, size_t offset)

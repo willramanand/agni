@@ -80,7 +80,7 @@ inline auto DigestToolFile(const Fs::path& tool) -> std::string
         return HashHex(tool.generic_string());
     }
     Hasher hasher;
-    std::vector<char> chunk(size_t{1} << 20);
+    std::vector<char> chunk(size_t{1} << 20U);
     while (file)
     {
         file.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
@@ -307,8 +307,8 @@ inline auto EncodeCLiteralBody(std::string_view raw) -> std::optional<std::strin
             else if (k_C < 0x20 || k_C == 0x7f)
             {
                 out += "\\u{";
-                out.push_back(k_Hex[k_C >> 4]);
-                out.push_back(k_Hex[k_C & 0xf]);
+                out.push_back(k_Hex[k_C >> 4U]);
+                out.push_back(k_Hex[k_C & 0xfU]);
                 out.push_back('}');
             }
             else
@@ -355,7 +355,7 @@ inline auto EncodeCLiteralBody(std::string_view raw) -> std::optional<std::strin
             {
                 return std::nullopt;
             }
-            cp = (cp << 6) | (k_B & 0x3fU);
+            cp = (cp << 6U) | (k_B & 0x3fU);
         }
         if ((need == 3 && (cp < 0x800U || (cp >= 0xd800U && cp <= 0xdfffU))) ||
             (need == 4 && (cp < 0x10000U || cp > 0x10ffffU)))
@@ -570,8 +570,11 @@ private:
                 }
                 else
                 {
-                    lhs->m_S = lhs->m_S >> k_Sh;
-                    lhs->m_U = static_cast<uint64_t>(lhs->m_S);
+                    const uint64_t k_Raw = static_cast<uint64_t>(lhs->m_S);
+                    const uint64_t k_Sign =
+                        (k_Raw >> 63U) != 0U && k_Sh > 0U ? (~uint64_t{0} << (64U - k_Sh)) : uint64_t{0};
+                    lhs->m_U = (k_Raw >> k_Sh) | k_Sign;
+                    lhs->m_S = static_cast<int64_t>(lhs->m_U);
                 }
             }
             else
@@ -707,7 +710,8 @@ private:
             {
                 --m_D;
             }
-        } guard{m_Depth};
+        };
+        const Guard k_Guard{m_Depth};
         if (Consume('+'))
         {
             return ParseUnary();
@@ -766,7 +770,8 @@ private:
                 {
                     --m_D;
                 }
-            } guard{m_Depth};
+            };
+            const Guard k_Guard{m_Depth};
             auto inner = ParseOr();
             if (!inner || !Consume(')'))
             {
@@ -2081,8 +2086,8 @@ private:
                         continue;
                     }
                     char buf[64];
-                    const auto [end, k_Ec] = std::to_chars(buf, buf + sizeof(buf), k_Val->m_F);
-                    std::string fl(buf, k_Ec == std::errc() ? end : buf);
+                    const auto [k_End, k_Ec] = std::to_chars(buf, buf + sizeof(buf), k_Val->m_F);
+                    std::string fl(buf, k_Ec == std::errc() ? k_End : buf);
                     if (fl.find('.') == std::string::npos)
                     {
                         const size_t k_Exp = fl.find('e');

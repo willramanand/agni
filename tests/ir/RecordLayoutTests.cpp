@@ -1,10 +1,9 @@
 #include "ir/RecordLayout.hpp"
 
 #include <cstdint>
-#include <exception>
-#include <iostream>
+#include <cstdio>
+#include <cstdlib>
 #include <limits>
-#include <stdexcept>
 #include <vector>
 
 #include "model/Annotation.hpp"
@@ -19,7 +18,8 @@ void Require(bool condition, const char* reason)
 {
     if (!condition)
     {
-        throw std::runtime_error(reason);
+        std::fprintf(stderr, "%s\n", reason);
+        std::exit(1);
     }
 }
 
@@ -80,14 +80,7 @@ void CheckTargets()
 
 auto main() -> int
 {
-    try
-    {
-        CheckAlignment();
-        CheckTargets();
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+    CheckAlignment();
+    CheckTargets();
+    return 0;
 }

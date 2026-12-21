@@ -14,7 +14,7 @@ namespace Agni::Lowering
 {
 namespace
 {
-void DeclareRuntime(const ModuleBuilder& module, const IrTypes& types)
+void DeclareRuntime(ModuleBuilder& module, const IrTypes& types)
 {
     // The runtime (runtime/panic.c); emission prints these declarations.
     const auto k_Pointer = types.Ptr();
@@ -45,7 +45,7 @@ Backend::Backend(const Program& program, const Partition& partition, size_t cgu,
     }
     // H5.2: a non-default CPU / feature set marks every function (clang's shape), so the
     // per-function slot H7.4 reuses exists; the default configuration adds nothing.
-    if (const auto k_Features = llvm_target_features(program.m_Build); !k_Features.empty())
+    if (auto features = llvm_target_features(program.m_Build); !features.empty())
     {
         m_Module.m_EveryFunction.m_Strings.emplace_back("target-cpu", llvm_target_cpu(program.m_Build));
         m_Module.m_EveryFunction.m_Strings.emplace_back("target-features", std::move(features));

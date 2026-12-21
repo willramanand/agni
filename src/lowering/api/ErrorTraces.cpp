@@ -7,22 +7,26 @@ namespace Agni::Lowering
 
 namespace
 {
-std::atomic<bool> g_ErrorTracesEnabled{false};
+auto ErrorTracesFlag() -> std::atomic<bool>&
+{
+    static std::atomic<bool> enabled{false};
+    return enabled;
+}
 } // namespace
 
 auto ErrorTracesEnabled() -> bool
 {
-    return g_ErrorTracesEnabled.load(std::memory_order_relaxed);
+    return ErrorTracesFlag().load(std::memory_order_relaxed);
 }
 
 ErrorTraceScope::ErrorTraceScope(bool enabled) : m_Previous(ErrorTracesEnabled())
 {
-    g_ErrorTracesEnabled.store(enabled, std::memory_order_relaxed);
+    ErrorTracesFlag().store(enabled, std::memory_order_relaxed);
 }
 
 ErrorTraceScope::~ErrorTraceScope()
 {
-    g_ErrorTracesEnabled.store(m_Previous, std::memory_order_relaxed);
+    ErrorTracesFlag().store(m_Previous, std::memory_order_relaxed);
 }
 
 } // namespace Agni::Lowering

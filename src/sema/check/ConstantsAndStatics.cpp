@@ -22,7 +22,7 @@ namespace Agni
 
 namespace
 {
-auto RequireFieldOffset(Lowering::IrTypes& types, Lowering::IrType shape, const std::vector<size_t>& indices)
+auto RequireFieldOffset(const Lowering::IrTypes& types, Lowering::IrType shape, const std::vector<size_t>& indices)
     -> uint64_t
 {
     const auto k_Offset = Lowering::FieldOffset(types, shape, indices);

@@ -160,7 +160,7 @@ void FastX64Sink::EntryPoint(const Callee& mainCallee, const Attributes&, const 
     };
     if (hooks.m_Args)
     {
-        k_CallHook("crux_rt_set_args", {m_Types.I32(), m_Types.Ptr()}, {Parameter("%argc"), Parameter("%argv")});
+        k_CallHook("crux_rt_set_args", {m_Types.I32(), m_Types.Ptr()}, {ParamRef("%argc"), ParamRef("%argv")});
     }
     if (hooks.m_IgnoreSigpipe)
     {
@@ -614,7 +614,7 @@ void FastX64Sink::EmitRunnerEntryPoint(const char* runnerName, const char* table
     runner.m_Result = m_Types.I32();
     runner.m_Params = {m_Types.I32(), m_Types.Ptr(), m_Types.I64(), m_Types.Ptr(), m_Types.Ptr()};
     const Ref k_Status = Call(runner,
-                              {Parameter("%argc"), Parameter("%argv"),
+                              {ParamRef("%argc"), ParamRef("%argv"),
                                Integer(m_Types.I64(), std::to_string(entries.size())), k_TableRef, k_ListRef},
                               {});
     Ret(m_Types.I32(), k_Status);

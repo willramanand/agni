@@ -307,7 +307,7 @@ auto Backend::SimdMethod(const Expr& e) -> Value
     {
         const auto k_O = Expression(*e.m_Args[1]);
         const auto k_Cmp = k_Op.substr(std::string_view("lanes_").size());
-        const Value k_Truth;
+        Value truth;
         if (lane.Floating())
         {
             const auto k_Pred = k_Cmp == "eq"   ? FPred::Oeq
@@ -316,7 +316,7 @@ auto Backend::SimdMethod(const Expr& e) -> Value
                                 : k_Cmp == "le" ? FPred::Ole
                                 : k_Cmp == "gt" ? FPred::Ogt
                                                 : FPred::Oge;
-            k_Truth = m_Fn.Fcmp(k_Pred, LanesWide(k_V, t), LanesWide(k_O, t));
+            truth = m_Fn.Fcmp(k_Pred, LanesWide(k_V, t), LanesWide(k_O, t));
         }
         else
         {
@@ -326,7 +326,7 @@ auto Backend::SimdMethod(const Expr& e) -> Value
                                 : k_Cmp == "le" ? (k_IsSigned ? Pred::Sle : Pred::Ule)
                                 : k_Cmp == "gt" ? (k_IsSigned ? Pred::Sgt : Pred::Ugt)
                                                 : (k_IsSigned ? Pred::Sge : Pred::Uge);
-            k_Truth = m_Fn.Icmp(k_Pred, k_V, k_O);
+            truth = m_Fn.Icmp(k_Pred, k_V, k_O);
         }
         return m_Fn.Cast(CastOp::Sext, truth, Ir(e.m_Type)); // D898: all ones / zero
     }

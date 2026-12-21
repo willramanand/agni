@@ -117,7 +117,7 @@ public:
     auto Shuffle(IrType vector, Ref a, Ref b, IrType result, const std::vector<uint32_t>& mask) -> Ref override;
     auto Phi(IrType type, const std::vector<std::pair<Ref, std::string>>& incoming) -> Ref override;
     auto Call(const Callee& callee, const std::vector<Ref>& arguments, Ref sret) -> Ref override;
-    auto CallIndirect(const Callee& signature, Ref target, const std::vector<Ref>& arguments, Ref sret) -> Ref override;
+    auto CallIndirect(const Callee& callee, Ref target, const std::vector<Ref>& arguments, Ref sret) -> Ref override;
     auto Vtable(const std::string& name, bool comdat, const std::vector<Callee>& slots,
                 const std::vector<uint64_t>& words) -> Ref override;
     auto FunctionAddress(const Callee& callee) -> Ref override;

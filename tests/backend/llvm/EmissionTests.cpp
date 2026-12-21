@@ -2,7 +2,6 @@
 
 #include <cstdio>
 #include <cstdlib>
-#include <exception>
 #include <string>
 
 #include "backend/llvm/Emit.hpp"
@@ -122,15 +121,7 @@ void CheckRecipes()
 } // namespace
 auto main() -> int
 {
-    try
-    {
-        CheckRecipes();
-        CheckMachineReuse();
-        return 0;
-    }
-    catch (const std::exception& e)
-    {
-        std::fprintf(stderr, "%s\n", e.what());
-        return 1;
-    }
+    CheckRecipes();
+    CheckMachineReuse();
+    return 0;
 }

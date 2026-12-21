@@ -65,13 +65,13 @@ struct TargetMachinePool
     auto Acquire(const std::string& key) -> PooledMachine
     {
         const std::lock_guard<std::mutex> k_Lock(m_Mu);
-        auto it = m_Buckets.find(key);
-        if (it == m_Buckets.end() || it->second.empty())
+        const auto k_It = m_Buckets.find(key);
+        if (k_It == m_Buckets.end() || k_It->second.empty())
         {
             return {};
         }
-        PooledMachine pm = it->second.back();
-        it->second.pop_back();
+        PooledMachine pm = k_It->second.back();
+        k_It->second.pop_back();
         --m_Total;
         return pm;
     }

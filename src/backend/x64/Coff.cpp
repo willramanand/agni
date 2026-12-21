@@ -399,7 +399,12 @@ auto ObjBuilder::EmitCoff(bool forceBigobj) const -> std::expected<std::string, 
     out.resize(k_SymOffset, 0);
     out.insert(out.end(), symtab.begin(), symtab.end());
     out.insert(out.end(), strtab.begin(), strtab.end());
-    return std::string(reinterpret_cast<const char*>(out.data()), out.size());
+    std::string bytes(out.size(), '\0');
+    if (!out.empty())
+    {
+        std::memcpy(bytes.data(), out.data(), out.size());
+    }
+    return bytes;
 }
 
 } // namespace Agni::X64

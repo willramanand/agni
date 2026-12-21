@@ -1,8 +1,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdio>
-#include <exception>
-#include <stdexcept>
 #include <string_view>
 #include <vector>
 
@@ -30,7 +28,13 @@ auto Fixture() -> std::vector<Agni::InstanceVerdictKeyInputs>
     return inputs;
 }
 
-void CheckDependencies()
+auto Fail(const char* message) -> bool
+{
+    std::fprintf(stderr, "%s\n", message);
+    return false;
+}
+
+auto CheckDependencies() -> bool
 {
     const std::vector<std::vector<size_t>> k_Edges{{1, 2, 1}, {2}, {1, 3}, {3}, {}};
 
@@ -49,19 +53,19 @@ void CheckDependencies()
     const auto k_Keys = Agni::ComputeVerdictKeys(k_Secret, inputs, k_Edges);
     if (k_Keys.size() != k_Expected.size())
     {
-        throw std::runtime_error("verdict count");
+        return Fail("verdict count");
     }
     for (size_t i = 0; i < k_Keys.size(); ++i)
     {
         if (Agni::ToHex(k_Keys[i]) != k_Expected[i])
         {
-            throw std::runtime_error("pre-split key bytes");
+            return Fail("pre-split key bytes");
         }
     }
     if (inputs[0].m_DepKeys.size() != 2 || inputs[1].m_DepKeys.size() != 1 || inputs[2].m_DepKeys.size() != 2 ||
         !inputs[3].m_DepKeys.empty() || !inputs[4].m_DepKeys.empty())
     {
-        throw std::runtime_error("component dependency count");
+        return Fail("component dependency count");
     }
 
     auto reordered = k_Edges;
@@ -69,7 +73,7 @@ void CheckDependencies()
     auto same = Fixture();
     if (Agni::ComputeVerdictKeys(k_Secret, same, reordered) != k_Keys)
     {
-        throw std::runtime_error("duplicate and reordered calls");
+        return Fail("duplicate and reordered calls");
     }
 
     auto edited = Fixture();
@@ -80,25 +84,23 @@ void CheckDependencies()
     {
         if (k_Keys[i] == k_Changed[i])
         {
-            throw std::runtime_error("leaf invalidation");
+            return Fail("leaf invalidation");
         }
     }
     if (k_Keys[4] != k_Changed[4])
     {
-        throw std::runtime_error("unrelated instance invalidated");
+        return Fail("unrelated instance invalidated");
     }
+    return true;
 }
 
 } // namespace
 
 auto main() -> int
-try
 {
-    CheckDependencies();
+    if (!CheckDependencies())
+    {
+        return 1;
+    }
     return 0;
-}
-catch (const std::exception& error)
-{
-    std::fprintf(stderr, "%s\n", error.what());
-    return 1;
 }

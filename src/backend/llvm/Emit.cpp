@@ -50,8 +50,8 @@ void InitializeLlvmTimePasses(const LlvmApi& api)
     {
         return;
     }
-    static std::once_flag s_Once;
-    std::call_once(s_Once,
+    static std::once_flag once;
+    std::call_once(once,
                    [&api]
                    {
                        static const char* const k_Arguments[] = {k_ToolName.data(), "-time-passes"};
@@ -61,8 +61,8 @@ void InitializeLlvmTimePasses(const LlvmApi& api)
 }
 void InitializeCoffAsanOptions(const LlvmApi& api)
 {
-    static std::once_flag s_Once;
-    std::call_once(s_Once,
+    static std::once_flag once;
+    std::call_once(once,
                    [&api]
                    {
                        // COFF has no weak non-COMDAT symbols for ASan's `__odr_asan_gen_*`
@@ -165,7 +165,7 @@ auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy
     api.m_LlvmSetModuleDataLayout(module, machine.m_Pm.m_DataLayout);
     // PipelineTuningOptions per recipe (clang's O2: loop + SLP vectorization,
     // interleaving, unrolling), pooled per worker across CGUs.
-    LlvmInternal::PassOptionsLease passOptions(api, k_Recipe, pool.m_Resident);
+    const LlvmInternal::PassOptionsLease k_PassOptions(api, k_Recipe, pool.m_Resident);
     // H1.5 (D81): sanitizer passes after default<Ox> (clang's OptimizerLast
     // slot), sancov first.
     std::string pipeline = k_Recipe.m_Pipeline;
@@ -189,7 +189,7 @@ auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy
     }
     InitializeLlvmTimePasses(api);
     const auto k_PassesStart = std::chrono::steady_clock::now();
-    if (LLVMErrorRef error = api.m_LlvmRunPasses(module, pipeline.c_str(), machine.m_Pm.m_Tm, passOptions.m_Handle))
+    if (LLVMErrorRef error = api.m_LlvmRunPasses(module, pipeline.c_str(), machine.m_Pm.m_Tm, k_PassOptions.m_Handle))
     {
         result.m_Error = TakePassError(api, error, "LLVM pass pipeline failed");
         return result;
@@ -210,10 +210,10 @@ auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy
     {
         char* verifyMessage = nullptr;
         const bool k_Broken = api.m_LlvmVerifyModule(module, LLVMReturnStatusAction, &verifyMessage);
-        auto text = TakeLlvmMessage(api, verifyMessage);
+        const auto k_Text = TakeLlvmMessage(api, verifyMessage);
         if (k_Broken)
         {
-            result.m_Error = "LLVM verifier after passes: " + text;
+            result.m_Error = "LLVM verifier after passes: " + k_Text;
             return result;
         }
     }

@@ -1,5 +1,4 @@
-#ifndef AGNI_SRC_FFI_BIND_C_WATCHDOG_HPP_
-#define AGNI_SRC_FFI_BIND_C_WATCHDOG_HPP_
+#pragma once
 
 #include <condition_variable>
 #include <mutex>
@@ -28,5 +27,3 @@ private:
 };
 
 } // namespace Agni::BindC
-
-#endif // AGNI_SRC_FFI_BIND_C_WATCHDOG_HPP_

@@ -186,10 +186,10 @@ auto Backend::ResolveCallee(const std::string& name, bool loopHot, size_t depth)
                 FailSummaryStale();
                 return std::nullopt;
             }
-            auto copy = Signature(*k_Found->second);
+            const auto k_Copy = Signature(*k_Found->second);
             m_Copies.insert(k_Found->second);
             m_DropCopiedFns.insert(k_Found->second);
-            m_Module.Declare(copy);
+            m_Module.Declare(k_Copy);
             m_LowerQueue.push_back(m_Cgu.m_Fns.size() + m_Imports.size());
             m_Imports.push_back({*k_Owner, k_Found->second});
             return std::nullopt;

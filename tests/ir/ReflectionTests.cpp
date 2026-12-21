@@ -1,10 +1,9 @@
 #include "ir/Reflection.hpp"
 
 #include <cstdio>
-#include <exception>
+#include <cstdlib>
 #include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -26,7 +25,8 @@ void Check(bool passed, const char* description)
 {
     if (!passed)
     {
-        throw std::runtime_error(description);
+        std::fprintf(stderr, "%s\n", description);
+        std::exit(1);
     }
 }
 
@@ -97,7 +97,6 @@ void CheckKinds(Program& program)
 } // namespace
 
 auto main() -> int
-try
 {
     Structure record;
     record.m_Name = "Table";
@@ -118,9 +117,4 @@ try
     Check(program.IsConcreteEnum(k_Tag) && !program.IsConcreteEnum(parameter),
           "generic bound treated as a concrete declaration");
     return 0;
-}
-catch (const std::exception& e)
-{
-    std::fprintf(stderr, "%s\n", e.what());
-    return 1;
 }

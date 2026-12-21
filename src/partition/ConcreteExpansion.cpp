@@ -40,7 +40,7 @@ auto Instantiator::ExpandConcrete(const Function& g, size_t unit) -> const Funct
     m_CurrentUnit = unit;
     m_RequestSpan = g.m_Span;
     m_RequestUnit = unit;
-    struct ConcreteGuard
+    const struct ConcreteGuard
     {
         bool& m_Flag;
         bool m_Prev;
@@ -48,7 +48,7 @@ auto Instantiator::ExpandConcrete(const Function& g, size_t unit) -> const Funct
         {
             m_Flag = m_Prev;
         }
-    } concreteGuard{m_ExpandingConcrete, m_ExpandingConcrete};
+    } k_ConcreteGuard{m_ExpandingConcrete, m_ExpandingConcrete};
     m_ExpandingConcrete = true;
     auto f = std::make_unique<Function>();
     f->m_Name = g.m_Name;

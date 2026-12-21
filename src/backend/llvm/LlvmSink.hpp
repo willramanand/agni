@@ -36,8 +36,8 @@ public:
     // `keep_names` names every value as TextSink spells it
     // (`%v3`, slots, labels; the sink_check mode, D22); otherwise the context
     // discards local names (LLVMContextSetDiscardValueNames).
-    LlvmSink(const LlvmApi& api, LLVMContextRef context, const std::string& name, const TargetDescription& target,
-             bool keepNames);
+    LlvmSink(const LlvmApi& llvm, LLVMContextRef llvmContext, const std::string& name, const TargetDescription& target,
+             bool keepValueNames);
     ~LlvmSink() override;
     LlvmSink(const LlvmSink&) = delete;
     auto operator=(const LlvmSink&) -> LlvmSink& = delete;
@@ -50,10 +50,10 @@ public:
     }
 
     void NamedType(Lowering::IrType namedStruct, Lowering::IrType structBody) override;
-    auto Global(const std::string& name, const std::string& linkage, Lowering::IrType type, const Lowering::Init& init)
+    auto Global(const std::string& name, const std::string& linkage, Lowering::IrType ir, const Lowering::Init& init)
         -> Lowering::Ref override;
-    auto ExternalGlobal(const std::string& name, Lowering::IrType type, bool dllimport) -> Lowering::Ref override;
-    auto StaticStorage(const std::string& name, Lowering::IrType type, const Lowering::Init* init, bool writable,
+    auto ExternalGlobal(const std::string& name, Lowering::IrType ir, bool dllimport) -> Lowering::Ref override;
+    auto StaticStorage(const std::string& name, Lowering::IrType ir, const Lowering::Init* init, bool writable,
                        uint64_t align, Lowering::ThreadLocal tls) -> Lowering::Ref override;
     void Declare(const Lowering::Callee& callee) override;
     void DeclareExternal(const Lowering::Callee& callee) override;
@@ -65,31 +65,30 @@ public:
                          const Lowering::Attributes& attributes) override;
     void FuzzEntryPoint(const Lowering::Callee& target, const Lowering::Attributes& attributes) override;
     void Define(const std::string& linkage, const Lowering::Callee& callee,
-                const std::vector<Lowering::Parameter>& parameters, const Lowering::Attributes& attributes) override;
+                const std::vector<Lowering::Parameter>& parameterList, const Lowering::Attributes& attributes) override;
     void Open(const std::string& name, Lowering::IrType result) override;
     void Close() override;
     void begin(const std::string& label) override;
     auto ParamRef(const std::string& name) -> Lowering::Ref override;
-    auto FrameAlloca(const std::string& slot, Lowering::IrType type) -> Lowering::Ref override;
-    void FrameStore(Lowering::Ref value, Lowering::IrType type, Lowering::Ref dest) override;
-    auto Integer(Lowering::IrType type, const std::string& digits) -> Lowering::Ref override;
-    auto Floating(Lowering::IrType type, const std::string& bits) -> Lowering::Ref override;
-    auto Poison(Lowering::IrType type) -> Lowering::Ref override;
-    auto Boolean(bool value) -> Lowering::Ref override;
+    auto FrameAlloca(const std::string& slot, Lowering::IrType ir) -> Lowering::Ref override;
+    void FrameStore(Lowering::Ref stored, Lowering::IrType type, Lowering::Ref dest) override;
+    auto Integer(Lowering::IrType ir, const std::string& digits) -> Lowering::Ref override;
+    auto Floating(Lowering::IrType ir, const std::string& bits) -> Lowering::Ref override;
+    auto Poison(Lowering::IrType ir) -> Lowering::Ref override;
+    auto Boolean(bool truth) -> Lowering::Ref override;
     [[nodiscard]]
-    auto KnownBool(Lowering::Ref value) const -> std::optional<bool> override;
-    auto Load(Lowering::IrType type, Lowering::Ref from) -> Lowering::Ref override;
-    void Store(Lowering::IrType type, Lowering::Ref value, Lowering::Ref dest) override;
-    auto LoadAccess(Lowering::IrType type, Lowering::Ref from, unsigned align, bool isVolatile)
-        -> Lowering::Ref override;
+    auto KnownBool(Lowering::Ref operand) const -> std::optional<bool> override;
+    auto Load(Lowering::IrType ir, Lowering::Ref from) -> Lowering::Ref override;
+    void Store(Lowering::IrType type, Lowering::Ref stored, Lowering::Ref dest) override;
+    auto LoadAccess(Lowering::IrType ir, Lowering::Ref from, unsigned align, bool isVolatile) -> Lowering::Ref override;
     auto NullPointer() -> Lowering::Ref override;
-    void StoreAccess(Lowering::IrType type, Lowering::Ref value, Lowering::Ref dest, unsigned align,
+    void StoreAccess(Lowering::IrType type, Lowering::Ref stored, Lowering::Ref dest, unsigned align,
                      bool isVolatile) override;
-    auto AtomicLoad(Lowering::IrType type, Lowering::Ref from, unsigned align, Lowering::AtomicOrder order)
+    auto AtomicLoad(Lowering::IrType ir, Lowering::Ref from, unsigned align, Lowering::AtomicOrder order)
         -> Lowering::Ref override;
-    void AtomicStore(Lowering::IrType type, Lowering::Ref value, Lowering::Ref dest, unsigned align,
+    void AtomicStore(Lowering::IrType type, Lowering::Ref stored, Lowering::Ref dest, unsigned align,
                      Lowering::AtomicOrder order) override;
-    auto AtomicRmw(Lowering::AtomicRmw op, Lowering::IrType type, Lowering::Ref dest, Lowering::Ref value,
+    auto AtomicRmw(Lowering::AtomicRmw op, Lowering::IrType type, Lowering::Ref dest, Lowering::Ref operand,
                    unsigned align, Lowering::AtomicOrder order) -> Lowering::Ref override;
     auto Cmpxchg(Lowering::IrType type, Lowering::Ref dest, Lowering::Ref expected, Lowering::Ref desired,
                  unsigned align, Lowering::AtomicOrder success, Lowering::AtomicOrder failure, bool weak)
@@ -100,24 +99,24 @@ public:
              const std::vector<std::pair<Lowering::IrType, Lowering::Ref>>& indices, bool inbounds)
         -> Lowering::Ref override;
     [[nodiscard]]
-    auto Folded(Lowering::Ref value) const -> bool override;
+    auto Folded(Lowering::Ref foldedValue) const -> bool override;
     auto Icmp(Lowering::Pred pred, Lowering::IrType type, Lowering::Ref a, Lowering::Ref b) -> Lowering::Ref override;
     auto Fcmp(Lowering::FPred pred, Lowering::IrType type, Lowering::Ref a, Lowering::Ref b) -> Lowering::Ref override;
     auto Select(Lowering::IrType type, Lowering::Ref condition, Lowering::Ref a, Lowering::Ref b)
         -> Lowering::Ref override;
     auto Binary(Lowering::BinOp op, Lowering::IrType type, Lowering::Ref a, Lowering::Ref b) -> Lowering::Ref override;
     auto Fneg(Lowering::IrType type, Lowering::Ref a) -> Lowering::Ref override;
-    auto Cast(Lowering::CastOp op, Lowering::IrType from, Lowering::Ref value, Lowering::IrType to)
+    auto Cast(Lowering::CastOp op, Lowering::IrType from, Lowering::Ref operand, Lowering::IrType to)
         -> Lowering::Ref override;
-    auto Extract(Lowering::IrType aggregate, Lowering::Ref value, size_t index) -> Lowering::Ref override;
-    auto Insert(Lowering::IrType aggregate, Lowering::Ref value, Lowering::IrType elementType, Lowering::Ref element,
+    auto Extract(Lowering::IrType, Lowering::Ref aggregate, size_t index) -> Lowering::Ref override;
+    auto Insert(Lowering::IrType, Lowering::Ref aggregate, Lowering::IrType elementType, Lowering::Ref element,
                 size_t index) -> Lowering::Ref override;
-    auto ExtractElement(Lowering::IrType vector, Lowering::Ref value, Lowering::Ref index) -> Lowering::Ref override;
-    auto InsertElement(Lowering::IrType vector, Lowering::Ref value, Lowering::Ref element, Lowering::Ref index)
+    auto ExtractElement(Lowering::IrType, Lowering::Ref vector, Lowering::Ref index) -> Lowering::Ref override;
+    auto InsertElement(Lowering::IrType, Lowering::Ref vector, Lowering::Ref element, Lowering::Ref index)
         -> Lowering::Ref override;
     auto Shuffle(Lowering::IrType vector, Lowering::Ref a, Lowering::Ref b, Lowering::IrType result,
                  const std::vector<uint32_t>& mask) -> Lowering::Ref override;
-    auto Phi(Lowering::IrType type, const std::vector<std::pair<Lowering::Ref, std::string>>& incoming)
+    auto Phi(Lowering::IrType ir, const std::vector<std::pair<Lowering::Ref, std::string>>& incoming)
         -> Lowering::Ref override;
     auto Call(const Lowering::Callee& callee, const std::vector<Lowering::Ref>& arguments, Lowering::Ref sret)
         -> Lowering::Ref override;
@@ -130,9 +129,9 @@ public:
     void CondBr(Lowering::Ref condition, const std::string& yes, const std::string& no) override;
     void CondBrWeighted(Lowering::Ref condition, const std::string& yes, const std::string& no, uint32_t yesWeight,
                         uint32_t noWeight) override;
-    void Switch(Lowering::IrType type, Lowering::Ref value, const std::string& otherwise,
+    void Switch(Lowering::IrType type, Lowering::Ref operand, const std::string& otherwise,
                 const std::vector<std::pair<Lowering::Ref, std::string>>& cases) override;
-    void Ret(Lowering::IrType type, Lowering::Ref value) override;
+    void Ret(Lowering::IrType type, Lowering::Ref returned) override;
     void RetVoid() override;
     void Unreachable() override;
 
@@ -186,7 +185,7 @@ private:
     // would compare equal.
     struct Record
     {
-        LLVMValueRef m_Value;
+        LLVMValueRef m_Value = nullptr;
         std::optional<bool> m_Literal;
         // W1b, recorded at creation for the same reason: an integer() constant
         // (TextSink spells digits), a global / function / null (TextSink spells
@@ -196,8 +195,8 @@ private:
         bool m_Address = false;
         bool m_FoldedGep = false;
     };
-    auto MakeRef(LLVMValueRef value, std::optional<bool> literal = std::nullopt) -> Lowering::Ref;
-    auto MakeAddress(LLVMValueRef value) -> Lowering::Ref;
+    auto MakeRef(LLVMValueRef llvmValue, std::optional<bool> literal = std::nullopt) -> Lowering::Ref;
+    auto MakeAddress(LLVMValueRef llvmValue) -> Lowering::Ref;
     // The LLVM value of an operand this sink made.
     [[nodiscard]]
     auto ValueOf(Lowering::Ref ref) const -> LLVMValueRef;
@@ -205,11 +204,11 @@ private:
     // the module frees it (the ICE path: close() throwing, or the sink destroyed
     // mid-function).
     void AdoptUnbegun();
-    auto LlvmType(Lowering::IrType type) -> LLVMTypeRef;
+    auto LlvmType(Lowering::IrType ir) -> LLVMTypeRef;
     auto FunctionFor(const Lowering::Callee& callee) -> LLVMValueRef;
     auto BlockFor(const std::string& label) -> LLVMBasicBlockRef;
-    auto InitValue(Lowering::IrType type, const Lowering::Init& init) -> LLVMValueRef;
-    auto FloatingValue(Lowering::IrType type, const std::string& bits) -> LLVMValueRef;
+    auto InitValue(Lowering::IrType ir, const Lowering::Init& init) -> LLVMValueRef;
+    auto FloatingValue(Lowering::IrType ir, const std::string& bits) -> LLVMValueRef;
     void RecordError(const std::string& message)
     {
         if (m_Error.empty())
@@ -230,11 +229,11 @@ private:
     auto NamedAttribute(const char* name) -> LLVMAttributeRef;
     // Adds `attributes` at `index` of a function (call == nullptr) or of a call
     // site.
-    void AddAttributes(LLVMValueRef function, LLVMValueRef call, unsigned index,
+    void AddAttributes(LLVMValueRef functionValue, LLVMValueRef callValue, unsigned index,
                        const Lowering::Attributes& attributes);
     // The signature's own attributes: result, sret (`noalias sret(T)`),
     // per-parameter.
-    void AddSignatureAttributes(LLVMValueRef function, LLVMValueRef call, const Lowering::Callee& callee);
+    void AddSignatureAttributes(LLVMValueRef functionValue, LLVMValueRef callValue, const Lowering::Callee& callee);
     // Places the frame builder after the last entry-block slot instruction.
     void PositionFrame();
 

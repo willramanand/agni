@@ -5,7 +5,6 @@
 #include <expected>
 #include <filesystem>
 #include <iterator>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -159,12 +158,12 @@ auto ReleaseLinkArguments(int optLevel) -> std::vector<std::string>
         return {"/OPT:NOICF"};
     }
 #else
-    const bool has_icf = std::any_of(std::begin(kBase), std::end(kBase) - 1,
-                                     [](const char* a)
-                                     {
-                                         return std::string_view(a) == "--icf=safe";
-                                     });
-    if (has_icf)
+    const bool k_HasIcf = std::any_of(std::begin(k_Base), std::end(k_Base) - 1,
+                                      [](const char* a)
+                                      {
+                                          return std::string_view(a) == "--icf=safe";
+                                      });
+    if (k_HasIcf)
     {
         return {"--icf=none"};
     }

@@ -424,8 +424,8 @@ void BuildCodegenUnits(const Program& program, Partition& result, PartitionStrat
             const bool k_KeepEmptyZero =
                 reach ? (k_Index == 0 || k_HasStatic)
                       : ((functions.empty() && unit.m_Module.m_SynthesizedMethods.empty()) || k_HasStatic);
-            const auto begin = result.m_Cgus.begin() + static_cast<std::ptrdiff_t>(k_First);
-            const auto k_Kept = std::remove_if(begin, result.m_Cgus.end(),
+            const auto k_Begin = result.m_Cgus.begin() + static_cast<std::ptrdiff_t>(k_First);
+            const auto k_Kept = std::remove_if(k_Begin, result.m_Cgus.end(),
                                                [&](const Cgu& cgu)
                                                {
                                                    return cgu.m_Fns.empty() && (!k_KeepEmptyZero || cgu.m_Bucket != 0);

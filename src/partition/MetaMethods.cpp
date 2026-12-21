@@ -204,7 +204,7 @@ void Instantiator::CheckDeferredAssert(const Expr& e)
         RequestSerialBail();
         return;
     }
-    struct ConcreteGuard
+    const struct ConcreteGuard
     {
         bool& m_Flag;
         bool m_Saved;
@@ -212,7 +212,7 @@ void Instantiator::CheckDeferredAssert(const Expr& e)
         {
             m_Flag = m_Saved;
         }
-    } concreteGuard{m_ExpandingConcrete, m_ExpandingConcrete};
+    } k_ConcreteGuard{m_ExpandingConcrete, m_ExpandingConcrete};
     m_ExpandingConcrete = true;
     const E k_Condition = Clone(*e.m_Args[0]);
     const ConstEval::Generics k_Hooks{

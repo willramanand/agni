@@ -33,30 +33,30 @@ auto Backend::DebugType(const Type& type) -> std::shared_ptr<const struct DebugT
         // An alias: a typedef named as written, over the aliased type.
         Type target = type;
         target.m_Spelling.Clear();
-        auto key = "alias " + type.m_Spelling + " = " + DisplayType(target);
-        if (auto found = m_DebugTypes.find(key); found != m_DebugTypes.end())
+        const auto k_Key = "alias " + type.m_Spelling + " = " + DisplayType(target);
+        if (const auto k_Found = m_DebugTypes.find(k_Key); k_Found != m_DebugTypes.end())
         {
-            return found->second;
+            return k_Found->second;
         }
-        auto made = std::make_shared<DebugType>();
+        auto made = std::make_shared<Lowering::DebugType>();
         made->m_Kind = DebugType::Kind::Typedef;
-        made->m_Key = key;
+        made->m_Key = k_Key;
         made->m_Name = DisplayName(type.m_Spelling);
         made->m_Target = DebugType(target);
         made->m_SizeBits = made->m_Target->m_SizeBits;
         made->m_AlignBits = made->m_Target->m_AlignBits;
-        m_DebugTypes.emplace(key, made);
+        m_DebugTypes.emplace(k_Key, made);
         return made;
     }
-    auto key = DisplayType(type);
-    if (auto found = m_DebugTypes.find(key); found != m_DebugTypes.end())
+    const auto k_Key = DisplayType(type);
+    if (const auto k_Found = m_DebugTypes.find(k_Key); k_Found != m_DebugTypes.end())
     {
-        return found->second;
+        return k_Found->second;
     }
     const auto k_Layout = ComputeStorageLayout(m_Program, type);
-    auto made = std::make_shared<DebugType>();
-    made->m_Key = key;
-    made->m_Name = key;
+    auto made = std::make_shared<Lowering::DebugType>();
+    made->m_Key = k_Key;
+    made->m_Name = k_Key;
     made->m_SizeBits = k_Layout.m_Size * 8;
     made->m_AlignBits = static_cast<uint32_t>(k_Layout.m_Align * 8);
     // The target of `&T` / `own T`: a struct / enum still being described is a Forward to it
@@ -68,15 +68,15 @@ auto Backend::DebugType(const Type& type) -> std::shared_ptr<const struct DebugT
             // An alias of an open struct / enum is the open type too (`type Link = Node`).
             Type stripped = element;
             stripped.m_Spelling.Clear();
-            if (auto open = m_DebugTypesOpen.find(DisplayType(stripped)); open != m_DebugTypesOpen.end())
+            if (const auto k_Open = m_DebugTypesOpen.find(DisplayType(stripped)); k_Open != m_DebugTypesOpen.end())
             {
-                auto forward = std::make_shared<DebugType>();
+                auto forward = std::make_shared<Lowering::DebugType>();
                 forward->m_Kind = DebugType::Kind::Forward;
-                forward->m_Key = open->first;
-                forward->m_Name = open->second->m_Name;
-                forward->m_SizeBits = open->second->m_SizeBits;
-                forward->m_AlignBits = open->second->m_AlignBits;
-                forward->m_Definition = open->second;
+                forward->m_Key = k_Open->first;
+                forward->m_Name = k_Open->second->m_Name;
+                forward->m_SizeBits = k_Open->second->m_SizeBits;
+                forward->m_AlignBits = k_Open->second->m_AlignBits;
+                forward->m_Definition = k_Open->second;
                 return forward;
             }
         }
@@ -86,23 +86,23 @@ auto Backend::DebugType(const Type& type) -> std::shared_ptr<const struct DebugT
     const auto k_Tag = [&](const std::string& tagKey, const std::string& name, uint64_t bits,
                            std::vector<std::pair<std::string, int64_t>> enumerators)
     {
-        if (auto found = m_DebugTypes.find(tagKey); found != m_DebugTypes.end())
+        if (const auto k_Found = m_DebugTypes.find(tagKey); k_Found != m_DebugTypes.end())
         {
-            return found->second;
+            return k_Found->second;
         }
-        auto madeTag = std::make_shared<DebugType>();
-        madeTag->m_Kind = DebugType::Kind::Enumeration;
-        madeTag->m_Key = tagKey;
-        madeTag->m_Name = name;
-        madeTag->m_SizeBits = bits;
-        madeTag->m_AlignBits = static_cast<uint32_t>(bits);
-        madeTag->m_Enumerators = std::move(enumerators);
-        std::shared_ptr<const struct DebugType> shared = madeTag;
+        const auto k_MadeTag = std::make_shared<Lowering::DebugType>();
+        k_MadeTag->m_Kind = DebugType::Kind::Enumeration;
+        k_MadeTag->m_Key = tagKey;
+        k_MadeTag->m_Name = name;
+        k_MadeTag->m_SizeBits = bits;
+        k_MadeTag->m_AlignBits = static_cast<uint32_t>(bits);
+        k_MadeTag->m_Enumerators = std::move(enumerators);
+        std::shared_ptr<const struct DebugType> shared = k_MadeTag;
         m_DebugTypes.emplace(tagKey, shared);
         return shared;
     };
     // Members laid out naturally after `offset` bytes (struct fields, variant payloads).
-    const auto k_Record = [&](struct DebugType& into, const std::vector<Field>& fields, const Structure* owner)
+    const auto k_Record = [&](Lowering::DebugType& into, const std::vector<Agni::Field>& fields, const Structure* owner)
     {
         uint64_t offset = 0;
         uint64_t align = 1;
@@ -157,14 +157,14 @@ auto Backend::DebugType(const Type& type) -> std::shared_ptr<const struct DebugT
         // debugger reads the elements through `ptr` (`view.ptr[0]`).
         made->m_Kind = DebugType::Kind::Struct;
         const Type k_Element = *type.m_Element->m_Element;
-        auto pointer = std::make_shared<DebugType>();
-        pointer->m_Kind = DebugType::Kind::Pointer;
-        pointer->m_Key = "crux.view.ptr " + DisplayType(k_Element);
-        pointer->m_Name = "*" + DisplayType(k_Element);
-        pointer->m_Target = DebugType(k_Element);
-        pointer->m_SizeBits = 64;
-        pointer->m_AlignBits = 64;
-        made->m_Members.push_back({"ptr", 0, pointer});
+        const auto k_Pointer = std::make_shared<Lowering::DebugType>();
+        k_Pointer->m_Kind = DebugType::Kind::Pointer;
+        k_Pointer->m_Key = "crux.view.ptr " + DisplayType(k_Element);
+        k_Pointer->m_Name = "*" + DisplayType(k_Element);
+        k_Pointer->m_Target = DebugType(k_Element);
+        k_Pointer->m_SizeBits = 64;
+        k_Pointer->m_AlignBits = 64;
+        made->m_Members.push_back({"ptr", 0, k_Pointer});
         made->m_Members.push_back({"len", 64, DebugType(Type("usize"))});
     }
     else if (type.InterfaceReference() ||
@@ -174,14 +174,14 @@ auto Backend::DebugType(const Type& type) -> std::shared_ptr<const struct DebugT
         made->m_Kind = DebugType::Kind::Struct;
         for (const char* part : {"data", "vtable"})
         {
-            auto pointer = std::make_shared<DebugType>();
-            pointer->m_Kind = DebugType::Kind::Pointer;
-            pointer->m_Key = "crux.dyn.ptr";
-            pointer->m_Name = "*u8";
-            pointer->m_Target = DebugType(Type("u8"));
-            pointer->m_SizeBits = 64;
-            pointer->m_AlignBits = 64;
-            made->m_Members.push_back({part, made->m_Members.empty() ? 0u : 64u, pointer});
+            const auto k_Pointer = std::make_shared<Lowering::DebugType>();
+            k_Pointer->m_Kind = DebugType::Kind::Pointer;
+            k_Pointer->m_Key = "crux.dyn.ptr";
+            k_Pointer->m_Name = "*u8";
+            k_Pointer->m_Target = DebugType(Type("u8"));
+            k_Pointer->m_SizeBits = 64;
+            k_Pointer->m_AlignBits = 64;
+            made->m_Members.push_back({part, made->m_Members.empty() ? 0u : 64u, k_Pointer});
         }
     }
     else if (type.m_Form == Type::Form::Array && type.m_Length != Type::k_Unsized)
@@ -305,25 +305,25 @@ auto Backend::DebugType(const Type& type) -> std::shared_ptr<const struct DebugT
             // D296: `{tag, <Variant>: {fields}...}` with each payload at its own offset (the
             // storage does not overlap payloads, so D74's union would misplace them).
             made->m_Kind = DebugType::Kind::Struct;
-            m_DebugTypesOpen.emplace(key, made.get());
+            m_DebugTypesOpen.emplace(k_Key, made.get());
             made->m_Members.push_back(
-                {"tag", 0, k_Tag(key + "::tag", made->m_Name + "::tag", 32, std::move(enumerators))});
-            const uint64_t k_Offset = 4;
+                {"tag", 0, k_Tag(k_Key + "::tag", made->m_Name + "::tag", 32, std::move(enumerators))});
+            uint64_t offset = 4;
             for (const auto& variant : enumeration.m_Variants)
             {
-                auto body = std::make_shared<DebugType>();
-                body->m_Kind = DebugType::Kind::Struct;
-                body->m_Key = key + "::" + variant.m_Name;
-                body->m_Name = body->m_Key;
-                k_Record(*body, variant.m_Fields, nullptr);
-                offset = AlignUp(offset, body->m_AlignBits / 8);
+                const auto k_Body = std::make_shared<Lowering::DebugType>();
+                k_Body->m_Kind = DebugType::Kind::Struct;
+                k_Body->m_Key = k_Key + "::" + variant.m_Name;
+                k_Body->m_Name = k_Body->m_Key;
+                k_Record(*k_Body, variant.m_Fields, nullptr);
+                offset = AlignUp(offset, k_Body->m_AlignBits / 8);
                 if (!variant.m_Fields.empty())
                 {
-                    made->m_Members.push_back({variant.m_Name, offset * 8, body});
+                    made->m_Members.push_back({variant.m_Name, offset * 8, k_Body});
                 }
-                offset += body->m_SizeBits / 8;
+                offset += k_Body->m_SizeBits / 8;
             }
-            m_DebugTypesOpen.erase(key);
+            m_DebugTypesOpen.erase(k_Key);
         }
     }
     else if (type.m_Form == Type::Form::Named && m_Program.m_Structures &&
@@ -331,7 +331,7 @@ auto Backend::DebugType(const Type& type) -> std::shared_ptr<const struct DebugT
     {
         made->m_Kind = DebugType::Kind::Struct;
         const auto& structure = *m_Program.m_Structures->at(type.m_Name.Str());
-        m_DebugTypesOpen.emplace(key, made.get());
+        m_DebugTypesOpen.emplace(k_Key, made.get());
         k_Record(*made, structure.m_Fields, &structure);
         if (structure.m_CUnion)
         {
@@ -342,11 +342,11 @@ auto Backend::DebugType(const Type& type) -> std::shared_ptr<const struct DebugT
         }
         made->m_SizeBits = k_Layout.m_Size * 8;
         made->m_AlignBits = static_cast<uint32_t>(k_Layout.m_Align * 8);
-        m_DebugTypesOpen.erase(key);
+        m_DebugTypesOpen.erase(k_Key);
     }
     // Everything else stays Opaque (an unsized `T[]` referent only reached through a view).
     // Overwrite: a recursive use may have cached an entry first; the outer one is complete.
-    m_DebugTypes[key] = made;
+    m_DebugTypes[k_Key] = made;
     return made;
 }
 

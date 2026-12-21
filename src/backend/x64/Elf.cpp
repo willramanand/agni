@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <expected>
 #include <string>
 #include <unordered_map>
@@ -547,7 +548,12 @@ auto ObjBuilder::EmitElf64() const -> std::expected<std::string, std::string>
         AppendLe64(out, es.m_Entsize);
     }
 
-    return std::string(reinterpret_cast<const char*>(out.data()), out.size());
+    std::string bytes(out.size(), '\0');
+    if (!out.empty())
+    {
+        std::memcpy(bytes.data(), out.data(), out.size());
+    }
+    return bytes;
 }
 
 } // namespace Agni::X64

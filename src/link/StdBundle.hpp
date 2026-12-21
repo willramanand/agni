@@ -17,7 +17,7 @@ namespace Agni
 // Phase 4B: cached pre-archived unchanged `shipped_std` CGU bundle for fast O0
 // dev linking.
 constexpr std::size_t k_StdBundleMinObjects = 4;
-constexpr std::uint64_t k_StdBundleMaxBytes = std::uint64_t{128} << 20; // 128 MiB
+constexpr std::uint64_t k_StdBundleMaxBytes = std::uint64_t{128} << 20U; // 128 MiB
 
 struct StdBundleMember
 {

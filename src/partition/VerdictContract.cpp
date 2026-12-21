@@ -76,26 +76,26 @@ void HashTypeStructural(Hasher& h, const Type& t, int depth)
     if (t.m_Traits)
     {
         uint64_t bits = 0;
-        bits |= (t.m_Traits->m_Copyable ? 1ull : 0ull) << 0;
-        bits |= (t.m_Traits->m_Cleanup ? 1ull : 0ull) << 1;
-        bits |= (t.m_Traits->m_Destructor ? 1ull : 0ull) << 2;
-        bits |= (t.m_Traits->m_Enumeration ? 1ull : 0ull) << 3;
-        bits |= (t.m_Traits->m_Results ? 1ull : 0ull) << 4;
-        bits |= (t.m_Traits->m_Parametric ? 1ull : 0ull) << 5;
-        bits |= (t.m_Traits->m_NeverDrops ? 1ull : 0ull) << 6;
-        bits |= (t.m_Traits->m_InteriorRoot ? 1ull : 0ull) << 7;
-        bits |= (t.m_Traits->m_Interior ? 1ull : 0ull) << 8;
-        bits |= (t.m_Traits->m_Borrows ? 1ull : 0ull) << 9;
-        bits |= (t.m_Traits->m_MutableBorrows ? 1ull : 0ull) << 10;
-        bits |= (t.m_Traits->m_LoanDrop ? 1ull : 0ull) << 11;
-        bits |= (t.m_Traits->m_LinearRoot ? 1ull : 0ull) << 12;
-        bits |= (t.m_Traits->m_Linear ? 1ull : 0ull) << 13;
-        bits |= (t.m_Traits->m_ReleasedLinear ? 1ull : 0ull) << 14;
-        bits |= (t.m_Traits->m_Share ? 1ull : 0ull) << 15;
-        bits |= (t.m_Traits->m_Transfer ? 1ull : 0ull) << 16;
-        bits |= (t.m_Traits->m_ReloadSafe ? 1ull : 0ull) << 17;
-        bits |= (t.m_Traits->m_Plain ? 1ull : 0ull) << 18;
-        bits |= (t.m_Traits->m_ZeroValid ? 1ull : 0ull) << 19;
+        bits |= (t.m_Traits->m_Copyable ? 1ull : 0ull) << 0u;
+        bits |= (t.m_Traits->m_Cleanup ? 1ull : 0ull) << 1u;
+        bits |= (t.m_Traits->m_Destructor ? 1ull : 0ull) << 2u;
+        bits |= (t.m_Traits->m_Enumeration ? 1ull : 0ull) << 3u;
+        bits |= (t.m_Traits->m_Results ? 1ull : 0ull) << 4u;
+        bits |= (t.m_Traits->m_Parametric ? 1ull : 0ull) << 5u;
+        bits |= (t.m_Traits->m_NeverDrops ? 1ull : 0ull) << 6u;
+        bits |= (t.m_Traits->m_InteriorRoot ? 1ull : 0ull) << 7u;
+        bits |= (t.m_Traits->m_Interior ? 1ull : 0ull) << 8u;
+        bits |= (t.m_Traits->m_Borrows ? 1ull : 0ull) << 9u;
+        bits |= (t.m_Traits->m_MutableBorrows ? 1ull : 0ull) << 10u;
+        bits |= (t.m_Traits->m_LoanDrop ? 1ull : 0ull) << 11u;
+        bits |= (t.m_Traits->m_LinearRoot ? 1ull : 0ull) << 12u;
+        bits |= (t.m_Traits->m_Linear ? 1ull : 0ull) << 13u;
+        bits |= (t.m_Traits->m_ReleasedLinear ? 1ull : 0ull) << 14u;
+        bits |= (t.m_Traits->m_Share ? 1ull : 0ull) << 15u;
+        bits |= (t.m_Traits->m_Transfer ? 1ull : 0ull) << 16u;
+        bits |= (t.m_Traits->m_ReloadSafe ? 1ull : 0ull) << 17u;
+        bits |= (t.m_Traits->m_Plain ? 1ull : 0ull) << 18u;
+        bits |= (t.m_Traits->m_ZeroValid ? 1ull : 0ull) << 19u;
         VerdictU64(h, bits);
     }
     if (t.m_Element)
@@ -248,18 +248,18 @@ void HashFnContract(Hasher& h, const Function& f)
 {
     VerdictField(h, f.m_LinkName);
     uint64_t flags = 0;
-    flags |= (f.m_PublicSymbol ? 1ull : 0ull) << 0;
-    flags |= (f.m_Closure ? 1ull : 0ull) << 1;
-    flags |= (f.m_NeverResult ? 1ull : 0ull) << 2;
-    flags |= (f.m_UnsafeFunction ? 1ull : 0ull) << 3;
-    flags |= (f.m_AsyncFunction ? 1ull : 0ull) << 4;
-    flags |= (f.m_ConstFn ? 1ull : 0ull) << 5;
-    flags |= (f.m_FreshLoan ? 1ull : 0ull) << 6;
-    flags |= (f.m_CarriedView ? 1ull : 0ull) << 7;
-    flags |= (f.m_LinearConsumer ? 1ull : 0ull) << 8;
-    flags |= (f.m_ScopeBody ? 1ull : 0ull) << 9;
-    flags |= (f.m_Receiver ? 1ull : 0ull) << 10;
-    flags |= (f.m_ReceiverViewWritten ? 1ull : 0ull) << 11;
+    flags |= (f.m_PublicSymbol ? 1ull : 0ull) << 0u;
+    flags |= (f.m_Closure ? 1ull : 0ull) << 1u;
+    flags |= (f.m_NeverResult ? 1ull : 0ull) << 2u;
+    flags |= (f.m_UnsafeFunction ? 1ull : 0ull) << 3u;
+    flags |= (f.m_AsyncFunction ? 1ull : 0ull) << 4u;
+    flags |= (f.m_ConstFn ? 1ull : 0ull) << 5u;
+    flags |= (f.m_FreshLoan ? 1ull : 0ull) << 6u;
+    flags |= (f.m_CarriedView ? 1ull : 0ull) << 7u;
+    flags |= (f.m_LinearConsumer ? 1ull : 0ull) << 8u;
+    flags |= (f.m_ScopeBody ? 1ull : 0ull) << 9u;
+    flags |= (f.m_Receiver ? 1ull : 0ull) << 10u;
+    flags |= (f.m_ReceiverViewWritten ? 1ull : 0ull) << 11u;
     VerdictU64(h, flags);
     VerdictField(h, f.m_InlineHint);
     VerdictU64(h, static_cast<uint64_t>(f.m_Abi));

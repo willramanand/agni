@@ -22,13 +22,13 @@ auto EvaluatedLiteral(const LibClang& clang, CXEvalResult result) -> std::string
         return literal;
     }
     const int k_Kind = clang.m_ClangEvalResultGetKind(result);
-    if (k_Kind == CxEvalInt)
+    if (k_Kind == k_CxEvalInt)
     {
         literal = clang.m_ClangEvalResultIsUnsignedInt(result)
                       ? std::to_string(clang.m_ClangEvalResultGetAsUnsigned(result))
                       : std::to_string(clang.m_ClangEvalResultGetAsLongLong(result));
     }
-    else if (k_Kind == CxEvalFloat)
+    else if (k_Kind == k_CxEvalFloat)
     {
         const double k_Value = clang.m_ClangEvalResultGetAsDouble(result);
         if (std::isfinite(k_Value))
@@ -45,7 +45,7 @@ auto EvaluatedLiteral(const LibClang& clang, CXEvalResult result) -> std::string
 // as `distinct`).
 void Generator::Preprocessor(CXCursor cursor)
 {
-    if (cursor.m_Kind == CxCursorMacroExpansion)
+    if (cursor.m_Kind == k_CxCursorMacroExpansion)
     {
         const std::string k_Name = Spelling(cursor);
         if (m_Com && SingleOutName(k_Name) && InBoundFile(cursor))
@@ -80,7 +80,8 @@ void Generator::Preprocessor(CXCursor cursor)
         }
         return;
     }
-    if (cursor.m_Kind != CxCursorMacroDefinition || m_Clang.m_ClangCursorIsMacroBuiltin(cursor) || !InBoundFile(cursor))
+    if (cursor.m_Kind != k_CxCursorMacroDefinition || m_Clang.m_ClangCursorIsMacroBuiltin(cursor) ||
+        !InBoundFile(cursor))
     {
         return;
     }
@@ -375,8 +376,8 @@ auto Generator::Expansion(CXCursor cursor) const -> Generator::Location
 auto FloatLiteral(double value) -> std::string
 {
     char buffer[64];
-    const auto [end, k_Error] = std::to_chars(buffer, buffer + sizeof buffer, value);
-    std::string result(buffer, k_Error == std::errc() ? end : buffer);
+    const auto [k_End, k_Error] = std::to_chars(buffer, buffer + sizeof buffer, value);
+    std::string result(buffer, k_Error == std::errc() ? k_End : buffer);
     // Agni needs a `.` in a float literal: `1e+30` -> `1.0e+30`, `2` -> `2.0`.
     if (result.find('.') == std::string::npos)
     {
@@ -390,7 +391,7 @@ auto FloatLiteral(double value) -> std::string
 // includes the header and declares `static const __typeof__((M))
 // crux_bind_c_macro_N = (M);` per macro; clang evaluates each initializer. Not
 // an integer / finite floating constant -> listed (E0606).
-void EvaluateMacros(const LibClang& clang, CXIndex index, const fs::path& header,
+void EvaluateMacros(const LibClang& clang, CXIndex index, const Fs::path& header,
                     const std::vector<std::string>& arguments, Generator& generator, bool stringMacros)
 {
     const std::vector<std::string>& macros = generator.Macros();
@@ -424,13 +425,13 @@ void EvaluateMacros(const LibClang& clang, CXIndex index, const fs::path& header
     argv.push_back("-ferror-limit=0");
     CXTranslationUnit unit = nullptr;
     clang.m_ClangParseTranslationUnit2(index, k_Name.c_str(), argv.data(), static_cast<int>(argv.size()), &unsaved, 1,
-                                       CxTranslationUnitSkipFunctionBodies, &unit);
+                                       k_CxTranslationUnitSkipFunctionBodies, &unit);
     struct State
     {
         const LibClang* m_Clang;
-        fs::path m_Synthetic;
+        Fs::path m_Synthetic;
         std::map<size_t, CXCursor> m_Found;
-    } state{&clang, fs::path(k_Name).lexically_normal(), {}};
+    } state{&clang, Fs::path(k_Name).lexically_normal(), {}};
     if (unit)
     {
         clang.m_ClangVisitChildren(
@@ -438,7 +439,7 @@ void EvaluateMacros(const LibClang& clang, CXIndex index, const fs::path& header
             [](CXCursor cursor, CXCursor, CXClientData data)
             {
                 auto& s = *static_cast<State*>(data);
-                if (cursor.m_Kind != CxCursorVarDecl)
+                if (cursor.m_Kind != k_CxCursorVarDecl)
                 {
                     return CxChildVisitContinue;
                 }
@@ -452,7 +453,7 @@ void EvaluateMacros(const LibClang& clang, CXIndex index, const fs::path& header
                 s.m_Clang->m_ClangGetFileLocation(s.m_Clang->m_ClangGetCursorLocation(cursor), &file, &line, &column,
                                                   &offset);
                 if (!file ||
-                    fs::path(Text(*s.m_Clang, s.m_Clang->m_ClangGetFileName(file))).lexically_normal() != s.m_Synthetic)
+                    Fs::path(Text(*s.m_Clang, s.m_Clang->m_ClangGetFileName(file))).lexically_normal() != s.m_Synthetic)
                 {
                     return CxChildVisitContinue;
                 }

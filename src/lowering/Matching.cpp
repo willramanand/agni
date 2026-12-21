@@ -27,8 +27,8 @@ auto Backend::AllocateMatchSlot(const Expr& e, const Enumeration& enumeration) -
         static const struct MatchSlot k_Empty{};
         return k_Empty;
     }
-    auto name = "%match" + std::to_string(m_Matches.size());
-    struct MatchSlot storage{StatementSlot(enumeration.m_Type), m_Fn.Flag(name + ".live"), {}};
+    const auto k_Name = "%match" + std::to_string(m_Matches.size());
+    struct MatchSlot storage{StatementSlot(enumeration.m_Type), m_Fn.Flag(k_Name + ".live"), {}};
     for (size_t v = 0; v < enumeration.m_Variants.size(); ++v)
     {
         std::vector<Addr> flags;
@@ -37,7 +37,7 @@ auto Backend::AllocateMatchSlot(const Expr& e, const Enumeration& enumeration) -
             // Only a field that needs cleanup gets a flag; the others are never read.
             if (enumeration.m_Variants[v].m_Fields[f].m_Type.NeedsCleanup())
             {
-                flags.push_back(m_Fn.Flag(name + ".field" + std::to_string(v) + "." + std::to_string(f)));
+                flags.push_back(m_Fn.Flag(k_Name + ".field" + std::to_string(v) + "." + std::to_string(f)));
             }
             else
             {
@@ -99,7 +99,7 @@ auto Backend::MatchingValues(const Expr& e, const Addr& dest) -> Value
     auto value = Expression(*e.m_Args[0]);
     Consume(*e.m_Args[0]);
     const auto k_Width = Ir(type);
-    const auto end = Label();
+    const auto k_End = Label();
     auto invalid = Label();
     std::vector<std::string> arms;
     auto fallback = invalid;
@@ -123,8 +123,8 @@ auto Backend::MatchingValues(const Expr& e, const Addr& dest) -> Value
         {
             return m_Fn.Icmp(Pred::Eq, value, m_Fn.Integer(k_Width, WideDecimal(k_Low)));
         }
-        auto offset = m_Fn.Binary(BinOp::Sub, value, m_Fn.Integer(k_Width, WideDecimal(k_Low)));
-        return m_Fn.Icmp(Pred::Ule, offset, m_Fn.Integer(k_Width, WideDecimal(pattern.Last() - k_Low)));
+        const auto k_Offset = m_Fn.Binary(BinOp::Sub, value, m_Fn.Integer(k_Width, WideDecimal(k_Low)));
+        return m_Fn.Icmp(Pred::Ule, k_Offset, m_Fn.Integer(k_Width, WideDecimal(pattern.Last() - k_Low)));
     };
     // L8 (D649): with a guard, arms test in source order from `from` (a false guard of arm i
     // re-dispatches from i + 1); guard-free matches keep the one switch + range tests.
@@ -139,9 +139,9 @@ auto Backend::MatchingValues(const Expr& e, const Addr& dest) -> Value
             }
             for (const auto& pattern : e.m_Arms[j]->m_Values)
             {
-                auto next = Label();
-                m_Fn.Br(inside(pattern), arms[j], next);
-                begin(next);
+                const auto k_Next = Label();
+                m_Fn.Br(inside(pattern), arms[j], k_Next);
+                Begin(k_Next);
             }
         }
         Jump(invalid);
@@ -172,14 +172,14 @@ auto Backend::MatchingValues(const Expr& e, const Addr& dest) -> Value
         m_Fn.Switch(value, otherwise, cases);
         for (size_t r = 0; r < ranges.size(); ++r)
         {
-            begin(otherwise);
+            Begin(otherwise);
             const auto& [k_Pattern, k_Arm] = ranges[r];
             otherwise = r + 1 < ranges.size() ? Label() : fallback;
             m_Fn.Br(inside(*k_Pattern), arms[k_Arm], otherwise);
         }
     }
     std::map<size_t, std::string> retries;
-    begin(invalid);
+    Begin(invalid);
     m_Fn.Unreachable();
     auto outerTemporaries = m_PendingTemporaries;
     if (e.m_StatementMatch)
@@ -197,7 +197,7 @@ auto Backend::MatchingValues(const Expr& e, const Addr& dest) -> Value
     for (size_t armIndex = 0; armIndex < e.m_Arms.size(); ++armIndex)
     {
         const auto& arm = *e.m_Arms[armIndex];
-        begin(arms[armIndex]);
+        Begin(arms[armIndex]);
         m_PendingTemporaries = outerTemporaries;
         m_Scopes.emplace_back();
         if (arm.m_Guard)
@@ -236,13 +236,13 @@ auto Backend::MatchingValues(const Expr& e, const Addr& dest) -> Value
             CleanupFrom(m_Scopes.size() - 1);
             incoming.emplace_back(result, m_Fn.Current());
             normal = true;
-            Jump(end);
+            Jump(k_End);
         }
         m_Scopes.pop_back();
     }
     for (const auto& [k_From, k_At] : retries)
     {
-        begin(k_At);
+        Begin(k_At);
         k_Ordered(k_From);
     }
     m_PendingTemporaries = std::move(outerTemporaries);
@@ -255,7 +255,7 @@ auto Backend::MatchingValues(const Expr& e, const Addr& dest) -> Value
         m_Fn.SetEnded(true);
         return {};
     }
-    begin(end);
+    Begin(k_End);
     Value result;
     if (!dest && e.m_Type.m_Name != "void")
     {
@@ -329,27 +329,27 @@ void Backend::TestMatchFields(const MatchArm& arm, const Addr& base, bool varian
             for (size_t v = 0; v < ft.m_Ranges.size(); ++v)
             {
                 const auto& r = ft.m_Ranges[v];
-                const Value k_Cond;
+                Value cond;
                 if (r.m_High == r.m_Low)
                 {
-                    k_Cond = m_Fn.Icmp(Pred::Eq, k_Val, m_Fn.Integer(k_Width, WideDecimal(r.m_Low)));
+                    cond = m_Fn.Icmp(Pred::Eq, k_Val, m_Fn.Integer(k_Width, WideDecimal(r.m_Low)));
                 }
                 else
                 {
                     const Value k_Off = m_Fn.Binary(BinOp::Sub, k_Val, m_Fn.Integer(k_Width, WideDecimal(r.m_Low)));
-                    k_Cond = m_Fn.Icmp(Pred::Ule, k_Off, m_Fn.Integer(k_Width, WideDecimal(r.m_High - r.m_Low)));
+                    cond = m_Fn.Icmp(Pred::Ule, k_Off, m_Fn.Integer(k_Width, WideDecimal(r.m_High - r.m_Low)));
                 }
                 const std::string k_AltFail = v + 1 < ft.m_Ranges.size() ? Label() : failLabel;
                 m_Fn.Br(cond, k_NextTest, k_AltFail);
                 if (v + 1 < ft.m_Ranges.size())
                 {
-                    begin(k_AltFail);
+                    Begin(k_AltFail);
                 }
             }
         }
         if (t + 1 < arm.m_FieldTests.size())
         {
-            begin(k_NextTest);
+            Begin(k_NextTest);
         }
     }
 }
@@ -368,17 +368,17 @@ auto Backend::MatchingStruct(const Expr& e, const Addr& dest) -> Value
         Into(*e.m_Args[0], scrutinee);
         Consume(*e.m_Args[0]);
     }
-    const auto end = Label();
-    auto invalid = Label();
+    const auto k_End = Label();
+    const auto k_Invalid = Label();
     // Nested struct matches need distinct drop flags. Only enum matches allocate a MatchSlot.
-    const std::string k_MatchId = "%sm." + end;
+    const std::string k_MatchId = "%sm." + k_End;
     std::vector<std::string> arms(e.m_Arms.size());
     for (auto& armLabel : arms)
     {
         armLabel = Label();
     }
-    Jump(e.m_Arms.empty() ? invalid : arms[0]);
-    begin(invalid);
+    Jump(e.m_Arms.empty() ? k_Invalid : arms[0]);
+    Begin(k_Invalid);
     m_Fn.Unreachable();
     auto outerTemporaries = m_PendingTemporaries;
     if (e.m_StatementMatch)
@@ -397,7 +397,7 @@ auto Backend::MatchingStruct(const Expr& e, const Addr& dest) -> Value
     for (size_t armIndex = 0; armIndex < e.m_Arms.size(); ++armIndex)
     {
         const auto& arm = *e.m_Arms[armIndex];
-        begin(arms[armIndex]);
+        Begin(arms[armIndex]);
         if (!arm.m_FieldTests.empty())
         {
             auto [retry, fresh] = retries.try_emplace(armIndex + 1);
@@ -407,7 +407,7 @@ auto Backend::MatchingStruct(const Expr& e, const Addr& dest) -> Value
             }
             const auto k_Pass = Label();
             TestMatchFields(arm, scrutinee, false, k_Pass, retry->second);
-            begin(k_Pass);
+            Begin(k_Pass);
         }
         m_PendingTemporaries = outerTemporaries;
         m_Scopes.emplace_back();
@@ -427,9 +427,9 @@ auto Backend::MatchingStruct(const Expr& e, const Addr& dest) -> Value
         {
             if (!k_Borrowed && type.NeedsCleanup())
             {
-                auto wf = m_Fn.Flag(k_MatchId + ".w" + std::to_string(armIndex));
-                m_Fn.Store(m_Fn.Boolean(true), wf);
-                m_Scopes.back().emplace_back(ResourceSlot{scrutinee, wf, type});
+                const auto k_Wf = m_Fn.Flag(k_MatchId + ".w" + std::to_string(armIndex));
+                m_Fn.Store(m_Fn.Boolean(true), k_Wf);
+                m_Scopes.back().emplace_back(ResourceSlot{scrutinee, k_Wf, type});
             }
         }
         else
@@ -466,10 +466,10 @@ auto Backend::MatchingStruct(const Expr& e, const Addr& dest) -> Value
                     {
                         continue; // generic path; this instance's type needs no drop
                     }
-                    auto df = m_Fn.Flag(k_MatchId + ".d" + std::to_string(armIndex) + "." + std::to_string(d));
-                    m_Fn.Store(m_Fn.Boolean(true), df);
+                    const auto k_Df = m_Fn.Flag(k_MatchId + ".d" + std::to_string(armIndex) + "." + std::to_string(d));
+                    m_Fn.Store(m_Fn.Boolean(true), k_Df);
                     const Addr k_Ptr = MatchFieldPath(scrutinee, k_Dpath);
-                    m_Scopes.back().emplace_back(ResourceSlot{k_Ptr, df, k_Dty});
+                    m_Scopes.back().emplace_back(ResourceSlot{k_Ptr, k_Df, k_Dty});
                 }
             }
         }
@@ -509,14 +509,14 @@ auto Backend::MatchingStruct(const Expr& e, const Addr& dest) -> Value
             CleanupFrom(m_Scopes.size() - 1);
             incoming.emplace_back(result, m_Fn.Current());
             normal = true;
-            Jump(end);
+            Jump(k_End);
         }
         m_Scopes.pop_back();
     }
     for (const auto& [k_From, k_At] : retries)
     {
-        begin(k_At);
-        Jump(k_From < arms.size() ? arms[k_From] : invalid);
+        Begin(k_At);
+        Jump(k_From < arms.size() ? arms[k_From] : k_Invalid);
     }
     m_PendingTemporaries = std::move(outerTemporaries);
     if (!normal)
@@ -528,7 +528,7 @@ auto Backend::MatchingStruct(const Expr& e, const Addr& dest) -> Value
         m_Fn.SetEnded(true);
         return {};
     }
-    begin(end);
+    Begin(k_End);
     Value result;
     if (!dest && e.m_Type.m_Name != "void")
     {
@@ -556,7 +556,7 @@ auto Backend::MatchExpression(const Expr& e, const Addr& dest) -> Value
     // All arms left. Lower the rest of the enclosing expression in a block
     // with no incoming edges. Only this dead path sees the placeholder value.
     // Other paths (e.g. a short-circuit edge) can still reach their own join.
-    begin(Label());
+    Begin(Label());
     if (!dest && e.m_Type.m_Name != "void")
     {
         return m_Fn.Poison(Ir(e.m_Type));
@@ -594,7 +594,7 @@ auto Backend::Matching(const Expr& e, const Addr& dest) -> Value
     }
     const bool k_Backed = enumeration.HasBackingInt();
     auto tag = k_Backed ? m_Fn.Load(scrutinee) : m_Fn.Load(m_Fn.Field(scrutinee, 0));
-    const auto end = Label();
+    const auto k_End = Label();
     auto invalid = Label();
     std::vector<std::string> arms(e.m_Arms.size());
     for (auto& armLabel : arms)
@@ -623,17 +623,17 @@ auto Backend::Matching(const Expr& e, const Addr& dest) -> Value
         {
             if (seen.insert(e.m_Arms[j]->m_VariantIndex).second)
             {
-                auto variant =
+                const auto k_Variant =
                     k_Backed ? WideDecimal(enumeration.m_Variants.at(e.m_Arms[j]->m_VariantIndex).m_DiscriminantValue)
                              : std::to_string(e.m_Arms[j]->m_VariantIndex);
-                cases.emplace_back(m_Fn.Integer(k_TagIr, variant), arms[j]);
+                cases.emplace_back(m_Fn.Integer(k_TagIr, k_Variant), arms[j]);
             }
         }
         m_Fn.Switch(tag, otherwise, cases);
     };
     k_Dispatch(0);
     std::map<size_t, std::string> retries;
-    begin(invalid);
+    Begin(invalid);
     m_Fn.Unreachable();
     auto outerTemporaries = m_PendingTemporaries;
     if (e.m_StatementMatch)
@@ -651,7 +651,7 @@ auto Backend::Matching(const Expr& e, const Addr& dest) -> Value
     for (size_t armIndex = 0; armIndex < e.m_Arms.size(); ++armIndex)
     {
         const auto& arm = *e.m_Arms[armIndex];
-        begin(arms[armIndex]);
+        Begin(arms[armIndex]);
         if (!arm.m_FieldTests.empty())
         {
             auto [retry, fresh] = retries.try_emplace(armIndex + 1);
@@ -661,7 +661,7 @@ auto Backend::Matching(const Expr& e, const Addr& dest) -> Value
             }
             const auto k_Pass = Label();
             TestMatchFields(arm, scrutinee, true, k_Pass, retry->second);
-            begin(k_Pass);
+            Begin(k_Pass);
         }
         m_PendingTemporaries = outerTemporaries;
         m_Scopes.emplace_back();
@@ -720,11 +720,11 @@ auto Backend::Matching(const Expr& e, const Addr& dest) -> Value
                     {
                         continue; // generic path; this instance's type needs no drop
                     }
-                    auto df = m_Fn.Flag("%md" + std::to_string(armIndex) + "." + std::to_string(d));
-                    m_Fn.Store(m_Fn.Boolean(true), df);
+                    const auto k_Df = m_Fn.Flag("%md" + std::to_string(armIndex) + "." + std::to_string(d));
+                    m_Fn.Store(m_Fn.Boolean(true), k_Df);
                     const Addr k_Ptr =
                         MatchFieldPath(m_Fn.Field(storage->m_Pointer, arm.m_VariantIndex + 1, k_Dpath[0]), k_Dpath, 1);
-                    m_Scopes.back().emplace_back(ResourceSlot{k_Ptr, df, k_Dty});
+                    m_Scopes.back().emplace_back(ResourceSlot{k_Ptr, k_Df, k_Dty});
                 }
             }
         }
@@ -733,33 +733,33 @@ auto Backend::Matching(const Expr& e, const Addr& dest) -> Value
             const auto& fields = enumeration.m_Variants[arm.m_VariantIndex].m_Fields;
             for (size_t i = 0; i < fields.size(); ++i)
             {
-                auto found = std::find(arm.m_FieldIndices.begin(), arm.m_FieldIndices.end(), i);
-                auto binding = static_cast<size_t>(found - arm.m_FieldIndices.begin());
-                if (found != arm.m_FieldIndices.end() && arm.m_Symbols[binding] >= 0)
+                const auto k_Found = std::find(arm.m_FieldIndices.begin(), arm.m_FieldIndices.end(), i);
+                const auto k_Binding = static_cast<size_t>(k_Found - arm.m_FieldIndices.begin());
+                if (k_Found != arm.m_FieldIndices.end() && arm.m_Symbols[k_Binding] >= 0)
                 {
-                    auto pointer = m_Fn.Field(scrutinee, arm.m_VariantIndex + 1, i);
-                    auto symbol = arm.m_Symbols[binding];
+                    const auto k_Pointer = m_Fn.Field(scrutinee, arm.m_VariantIndex + 1, i);
+                    const auto k_Symbol = arm.m_Symbols[k_Binding];
                     if (k_Borrowed)
                     {
-                        m_Fn.Store(pointer.Value(m_Types), Place(symbol));
+                        m_Fn.Store(k_Pointer.Value(m_Types), Place(k_Symbol));
                     }
                     else
                     {
-                        Transfer(Place(symbol), pointer, arm.m_Types[binding]);
+                        Transfer(Place(k_Symbol), k_Pointer, arm.m_Types[k_Binding]);
                     }
                     if (!k_Borrowed && fields[i].m_Type.NeedsCleanup())
                     {
-                        m_Fn.Store(m_Fn.Boolean(true), m_Locals.at(symbol).m_Live);
-                        ResetMoved(symbol);
-                        m_Scopes.back().emplace_back(LocalResource(symbol, fields[i].m_Type));
+                        m_Fn.Store(m_Fn.Boolean(true), m_Locals.at(k_Symbol).m_Live);
+                        ResetMoved(k_Symbol);
+                        m_Scopes.back().emplace_back(LocalResource(k_Symbol, fields[i].m_Type));
                     }
                 }
                 else if (!k_Borrowed && fields[i].m_Type.NeedsCleanup())
                 {
-                    auto pointer = m_Fn.Field(storage->m_Pointer, arm.m_VariantIndex + 1, i);
+                    const auto k_Pointer = m_Fn.Field(storage->m_Pointer, arm.m_VariantIndex + 1, i);
                     const auto& flag = storage->m_Fields[arm.m_VariantIndex][i];
                     m_Fn.Store(m_Fn.Boolean(true), flag);
-                    m_Scopes.back().emplace_back(ResourceSlot{pointer, flag, fields[i].m_Type});
+                    m_Scopes.back().emplace_back(ResourceSlot{k_Pointer, flag, fields[i].m_Type});
                 }
             }
         }
@@ -799,13 +799,13 @@ auto Backend::Matching(const Expr& e, const Addr& dest) -> Value
             CleanupFrom(m_Scopes.size() - 1);
             incoming.emplace_back(result, m_Fn.Current());
             normal = true;
-            Jump(end);
+            Jump(k_End);
         }
         m_Scopes.pop_back();
     }
     for (const auto& [k_From, k_At] : retries)
     {
-        begin(k_At);
+        Begin(k_At);
         // A guard may have run code that changed the scrutinee: dispatch on the tag it holds now.
         tag = k_Backed ? m_Fn.Load(scrutinee) : m_Fn.Load(m_Fn.Field(scrutinee, 0));
         k_Dispatch(k_From);
@@ -820,7 +820,7 @@ auto Backend::Matching(const Expr& e, const Addr& dest) -> Value
         m_Fn.SetEnded(true);
         return {};
     }
-    begin(end);
+    Begin(k_End);
     Value result;
     if (!dest && e.m_Type.m_Name != "void")
     {
@@ -847,8 +847,8 @@ void Backend::MatchGuard(const MatchArm& arm, size_t armIndex, const std::vector
     }
     const auto k_Pass = Label();
     const auto k_Reject = Label();
-    m_Fn.Br(passed, pass, reject);
-    begin(k_Reject);
+    m_Fn.Br(k_Passed, k_Pass, k_Reject);
+    Begin(k_Reject);
     for (const auto& action : m_Scopes.back())
     {
         if (!action.m_Deferred)
@@ -862,6 +862,6 @@ void Backend::MatchGuard(const MatchArm& arm, size_t armIndex, const std::vector
         retry->second = Label();
     }
     Jump(retry->second);
-    begin(k_Pass);
+    Begin(k_Pass);
 }
 } // namespace Agni::Lowering

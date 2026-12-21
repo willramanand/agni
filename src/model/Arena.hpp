@@ -347,22 +347,11 @@ public:
 template <typename Holder>
 inline auto EnsureArena(Holder& holder) -> std::shared_ptr<AstArena>&
 {
-    if constexpr (requires { holder.m_Arena; })
+    if (!holder.m_Arena)
     {
-        if (!holder.m_Arena)
-        {
-            holder.m_Arena = std::make_shared<AstArena>();
-        }
-        return holder.m_Arena;
+        holder.m_Arena = std::make_shared<AstArena>();
     }
-    else
-    {
-        if (!holder.m_Arena)
-        {
-            holder.m_Arena = std::make_shared<AstArena>();
-        }
-        return holder.m_Arena;
-    }
+    return holder.m_Arena;
 }
 
 template <typename Node = Expr, typename... Args>

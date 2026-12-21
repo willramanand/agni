@@ -409,16 +409,16 @@ auto Backend::Operands(const Expr& call) -> std::vector<Arg>
         if (c && c->m_CParams[i].m_Kind != CPass::Kind::Scalar)
         {
             // R6a.6: a C record (or Win64 i128) goes through a fresh caller copy.
-            auto copy = Scratch(type);
+            const auto k_Copy = Scratch(type);
             if (Memory(type))
             {
-                Into(arg, copy);
+                Into(arg, k_Copy);
             }
             else
             {
-                m_Fn.Store(Expression(arg), copy);
+                m_Fn.Store(Expression(arg), k_Copy);
             }
-            CArguments(c->m_CParams[i], copy, intoOut);
+            CArguments(c->m_CParams[i], k_Copy, intoOut);
             return;
         }
         switch (ClassifyPassing(type))
@@ -442,8 +442,8 @@ auto Backend::Operands(const Expr& call) -> std::vector<Arg>
         case Passing::Direct:
         {
             // Read at the argument's position: later arguments may mutate the place.
-            auto place = View(arg);
-            for (auto& leaf : m_Fn.LoadLeaves(place))
+            const auto k_Place = View(arg);
+            for (const auto& leaf : m_Fn.LoadLeaves(k_Place))
             {
                 intoOut.emplace_back(leaf.m_Type == m_Types.I1() ? WidenBool(leaf) : leaf);
             }
@@ -451,9 +451,9 @@ auto Backend::Operands(const Expr& call) -> std::vector<Arg>
         }
         case Passing::Indirect:
         {
-            auto copy = Scratch(type);
-            Into(arg, copy);
-            intoOut.emplace_back(copy, m_Types);
+            const auto k_Copy = Scratch(type);
+            Into(arg, k_Copy);
+            intoOut.emplace_back(k_Copy, m_Types);
             break;
         }
         }
@@ -556,15 +556,15 @@ auto Backend::InlineCall(const Expr& call) -> std::optional<Value>
         }
         else if (Memory(arg->m_Type))
         {
-            auto slot = Scratch(arg->m_Type);
-            Into(*arg, slot);
-            slots.push_back(slot);
+            const auto k_Slot = Scratch(arg->m_Type);
+            Into(*arg, k_Slot);
+            slots.push_back(k_Slot);
         }
         else
         {
-            auto slot = Scratch(arg->m_Type);
-            m_Fn.Store(Expression(*arg), slot);
-            slots.push_back(slot);
+            const auto k_Slot = Scratch(arg->m_Type);
+            m_Fn.Store(Expression(*arg), k_Slot);
+            slots.push_back(k_Slot);
         }
     }
     for (const auto& arg : call.m_Args)
@@ -617,9 +617,9 @@ auto Backend::CallValue(const Expr& call, const Addr& dest) -> Value
         // result (Win64 `i128` as `<2 x i64>`) is reread through a scratch slot.
         if (c->m_CResult.m_Kind == CPass::Kind::Coerce && !Memory(call.m_Type))
         {
-            auto spill = Scratch(call.m_Type);
-            CStoreResult(c->m_CResult, value, spill);
-            return m_Fn.Load(spill);
+            const auto k_Spill = Scratch(call.m_Type);
+            CStoreResult(c->m_CResult, value, k_Spill);
+            return m_Fn.Load(k_Spill);
         }
         return value;
     }
@@ -642,18 +642,18 @@ auto Backend::CallValue(const Expr& call, const Addr& dest) -> Value
         if (k_How == Passing::Indirect)
         {
             const auto k_Slot = args[k_At].m_Slot;
-            auto taken = std::find_if(m_TakenScratch.rbegin(), m_TakenScratch.rend(),
-                                      [&](const Addr& entry)
-                                      {
-                                          return entry.m_Ptr == k_Slot;
-                                      });
-            if (taken == m_TakenScratch.rend())
+            const auto k_Taken = std::find_if(m_TakenScratch.rbegin(), m_TakenScratch.rend(),
+                                              [&](const Addr& entry)
+                                              {
+                                                  return entry.m_Ptr == k_Slot;
+                                              });
+            if (k_Taken == m_TakenScratch.rend())
             {
                 FailInternal("internal error: argument copy released twice");
                 return {};
             }
-            const auto k_Freed = *taken;
-            m_TakenScratch.erase(std::next(taken).base());
+            const auto k_Freed = *k_Taken;
+            m_TakenScratch.erase(std::next(k_Taken).base());
             m_SpareScratch[Ir(call.m_Args[i]->m_Type)].push_back(k_Freed);
         }
     }
@@ -749,14 +749,14 @@ auto Backend::DirectResult() -> Value
     {
         return m_Fn.Load(m_ResultSlot);
     }
-    auto packed = m_Fn.StackSlot("%retflat", k_Flat);
+    const auto k_Packed = m_Fn.StackSlot("%retflat", k_Flat);
     const auto& leaves = m_Types.Leaves(m_ResultSlot.m_Pointee);
     for (size_t i = 0; i < leaves.size(); ++i)
     {
-        auto leaf = m_Fn.Load(m_Fn.At(m_ResultSlot, leaves[i].m_Path));
-        m_Fn.Store(leaf, m_Fn.At(packed, {i}));
+        const auto k_Leaf = m_Fn.Load(m_Fn.At(m_ResultSlot, leaves[i].m_Path));
+        m_Fn.Store(k_Leaf, m_Fn.At(k_Packed, {i}));
     }
-    return m_Fn.Load(packed);
+    return m_Fn.Load(k_Packed);
 }
 void Backend::FinishReturn()
 {
@@ -809,9 +809,9 @@ void Backend::EmitEntryPoint()
                 declared.erase(0, k_Prefix.size());
             }
             std::string spelled;
-            for (char c : declared)
+            for (const char k_C : declared)
             {
-                spelled += c == '.' ? std::string("::") : std::string(1, c);
+                spelled += k_C == '.' ? std::string("::") : std::string(1, k_C);
             }
             for (const auto& f : unit->m_Module.m_Functions)
             {
@@ -842,23 +842,24 @@ void Backend::EmitEntryPoint()
                 }
                 else if (m_Options.m_Test && f.m_Bench)
                 {
-                    Callee smoke{"$bench.smoke." + std::to_string(smokeIndex++), m_Types.VoidType(), {}, {}, {}};
-                    m_Module.Declare(smoke);
-                    m_Fn.Define("internal", smoke, {}, {});
+                    const Callee k_Smoke{
+                        "$bench.smoke." + std::to_string(smokeIndex++), m_Types.VoidType(), {}, {}, {}};
+                    m_Module.Declare(k_Smoke);
+                    m_Fn.Define("internal", k_Smoke, {}, {});
                     if (Debug())
                     {
-                        m_Sink.DebugArtificial(smoke.m_Name);
+                        m_Sink.DebugArtificial(k_Smoke.m_Name);
                     }
                     const auto k_BencherIr = m_Types.Array(8, m_Types.I64());
-                    auto slot = m_Fn.StackSlot("%bencher", k_BencherIr);
-                    m_Fn.Memset0(slot);
+                    const auto k_Slot = m_Fn.StackSlot("%bencher", k_BencherIr);
+                    m_Fn.Memset0(k_Slot);
                     const auto k_One = m_Fn.Integer(m_Types.I64(), "1");
-                    m_Fn.Store(k_One, m_Fn.Element(slot, m_Fn.Integer(m_Types.I64(), "0"), true));
-                    m_Fn.Store(k_One, m_Fn.Element(slot, m_Fn.Integer(m_Types.I64(), "1"), true));
-                    m_Fn.Call(m_Module.LookupCallee(f.m_LinkName), {Arg{slot.Value(m_Types)}});
+                    m_Fn.Store(k_One, m_Fn.Element(k_Slot, m_Fn.Integer(m_Types.I64(), "0"), true));
+                    m_Fn.Store(k_One, m_Fn.Element(k_Slot, m_Fn.Integer(m_Types.I64(), "1"), true));
+                    m_Fn.Call(m_Module.LookupCallee(f.m_LinkName), {Arg{k_Slot.Value(m_Types)}});
                     m_Fn.Ret();
                     m_Fn.Close();
-                    entries.push_back(smoke);
+                    entries.push_back(k_Smoke);
                     list += spelled + "\t-\tbench " + f.m_TestName + '\n';
                 }
                 else if (m_Options.m_Bench && f.m_Bench)
@@ -968,12 +969,12 @@ void Backend::EmitEntryPoint()
                     const auto k_StatusTy = (f.m_Result.m_Form == Type::Form::Named && f.m_Result.Integer())
                                                 ? Ir(f.m_Result)
                                                 : m_Types.VoidType();
-                    Callee wrapper{"$async.main", k_StatusTy, {}, {}, {}};
-                    m_Module.Declare(wrapper);
-                    m_Fn.Define("internal", wrapper, {}, {});
+                    const Callee k_Wrapper{"$async.main", k_StatusTy, {}, {}, {}};
+                    m_Module.Declare(k_Wrapper);
+                    m_Fn.Define("internal", k_Wrapper, {}, {});
                     if (Debug())
                     {
-                        m_Sink.DebugArtificial(wrapper.m_Name);
+                        m_Sink.DebugArtificial(k_Wrapper.m_Name);
                     }
                     auto opSlot = m_Fn.StackSlot("%main.op", Ir(f.m_AsyncOp->m_Type));
                     auto ctorVal = m_Fn.Call(k_Ctor, {}, k_Ctor.m_Sret ? &opSlot : nullptr);
@@ -1009,7 +1010,7 @@ void Backend::EmitEntryPoint()
                         m_Fn.Ret(m_Fn.Integer(k_StatusTy, "0"));
                     }
                     m_Fn.Close();
-                    m_Module.EntryPoint(wrapper, hooks);
+                    m_Module.EntryPoint(k_Wrapper, hooks);
                     continue;
                 }
             }

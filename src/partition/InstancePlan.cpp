@@ -209,8 +209,7 @@ void PlaceRoots(Partition& result, Cgu& cgu, const Instantiator& instantiator, s
     cgu.m_LayoutTypes.assign(layoutTypes.begin(), layoutTypes.end());
 }
 
-void FinishPlacement(const Program& program, Instantiator& instantiator, Partition& result, InstanceCheck& check,
-                     uint64_t* borrowWork)
+void FinishPlacement(const Program& program, Instantiator& instantiator, Partition& result)
 {
     // P2 a4: each instance's own layout roots, for a CGU that imports it
     // (copy_key).
@@ -233,7 +232,6 @@ void FinishPlacement(const Program& program, Instantiator& instantiator, Partiti
     {
         result.m_Functions.emplace(f->m_LinkName, f.get());
     }
-    check(program, instantiator, result, borrowWork);
 }
 
 void PlaceInstancesIn(Program& program, Partition& result, InstanceCounters counters, InstanceCheck& check)
@@ -458,7 +456,8 @@ void PlaceInstancesIn(Program& program, Partition& result, InstanceCounters coun
                    {
                    });
     }
-    FinishPlacement(program, instantiator, result, check, nullptr);
+    FinishPlacement(program, instantiator, result);
+    check(program, instantiator, result, nullptr);
 }
 } // namespace
 
@@ -760,7 +759,8 @@ void FinalizeReachableInstances(Program& program, Partition& result, ReachablePl
                 return;
             }
         }
-        FinishPlacement(program, instantiator, result, check, borrowWork);
+        FinishPlacement(program, instantiator, result);
+        check(program, instantiator, result, borrowWork);
     };
     if (program.m_Units.empty())
     {

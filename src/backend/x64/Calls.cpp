@@ -64,7 +64,7 @@ void FunctionEncoder::EmitCall(const FastInst& inst, bool isIndirect)
             }
             else
             {
-                m_Assembler.LoadMem(ValBytes(leaf.m_Type), dst, Rbp,
+                m_Assembler.LoadMem(ValBytes(leaf.m_Type), dst, Reg::Rbp,
                                     -fv.m_RbpOff + static_cast<int32_t>(leaf.m_FieldOffset));
             }
         }
@@ -81,7 +81,7 @@ void FunctionEncoder::EmitCall(const FastInst& inst, bool isIndirect)
             }
             else if (fv.m_Kind == ValKind::Slot)
             {
-                m_Assembler.LoadMem(8, dst, Rbp, -fv.m_RbpOff + static_cast<int32_t>(leaf.m_FieldOffset));
+                m_Assembler.LoadMem(8, dst, Reg::Rbp, -fv.m_RbpOff + static_cast<int32_t>(leaf.m_FieldOffset));
             }
             else
             {
@@ -133,17 +133,17 @@ void FunctionEncoder::EmitCall(const FastInst& inst, bool isIndirect)
             const auto& fv = m_Function.m_Vals[DecodeIdx(k_Arg)];
             if (fv.m_Kind == ValKind::Poison)
             {
-                m_Assembler.XorR32R32(Rax, Rax);
-                m_Assembler.MovXmmGpr(k_IsF64, dst, Rax);
+                m_Assembler.XorR32R32(Reg::Rax, Reg::Rax);
+                m_Assembler.MovXmmGpr(k_IsF64, dst, Reg::Rax);
             }
             else
             {
-                m_Assembler.MovfpLoad(k_IsF64, dst, Rbp, -fv.m_RbpOff + static_cast<int32_t>(leaf.m_FieldOffset));
+                m_Assembler.MovfpLoad(k_IsF64, dst, Reg::Rbp, -fv.m_RbpOff + static_cast<int32_t>(leaf.m_FieldOffset));
             }
         }
         else
         {
-            LoadFpXmm(k_Arg, k_IsF64, dst, Rax);
+            LoadFpXmm(k_Arg, k_IsF64, dst, Reg::Rax);
         }
     };
 
@@ -157,13 +157,13 @@ void FunctionEncoder::EmitCall(const FastInst& inst, bool isIndirect)
         const int32_t k_OutDisp = (m_Environment.m_IsWindows ? 32 : 0) + leaf.m_StackSlot * 8;
         if (leaf.m_IsFp)
         {
-            k_LoadArgLeafFp(leaf, Xmm0);
-            m_Assembler.MovfpStore(leaf.m_Type->m_Kind == IrTypeNode::Kind::Double, Rsp, k_OutDisp, Xmm0);
+            k_LoadArgLeafFp(leaf, Xmm::Xmm0);
+            m_Assembler.MovfpStore(leaf.m_Type->m_Kind == IrTypeNode::Kind::Double, Reg::Rsp, k_OutDisp, Xmm::Xmm0);
         }
         else
         {
-            k_LoadArgLeafGpr(leaf, Rax);
-            m_Assembler.StoreMem(8, Rsp, k_OutDisp, Rax);
+            k_LoadArgLeafGpr(leaf, Reg::Rax);
+            m_Assembler.StoreMem(8, Reg::Rsp, k_OutDisp, Reg::Rax);
         }
     }
 
@@ -171,7 +171,7 @@ void FunctionEncoder::EmitCall(const FastInst& inst, bool isIndirect)
     // SysV!)
     if (isIndirect)
     {
-        LoadScalarGpr(inst.m_A, m_Environment.m_Types.Ptr(), R11);
+        LoadScalarGpr(inst.m_A, m_Environment.m_Types.Ptr(), Reg::R11);
     }
 
     // 3. Load all register arguments (note: load FP regs first since load_fp_xmm
@@ -199,7 +199,7 @@ void FunctionEncoder::EmitCall(const FastInst& inst, bool isIndirect)
         {
             // Win64 variadic calls require FP register args in slots 0..3 to also be
             // mirrored into the corresponding integer registers (RCX, RDX, R8, R9).
-            static constexpr Reg k_WinInt[4] = {Rcx, Rdx, R8, R9};
+            static constexpr Reg k_WinInt[4] = {Reg::Rcx, Reg::Rdx, Reg::R8, Reg::R9};
             for (const auto& leaf : callPlan.m_Leaves)
             {
                 if (leaf.m_InReg && leaf.m_IsFp && leaf.m_Reg < 4)
@@ -211,12 +211,12 @@ void FunctionEncoder::EmitCall(const FastInst& inst, bool isIndirect)
         else
         {
             // SysV variadic calls pass the XMM count in AL.
-            m_Assembler.MovImm64(Rax, callPlan.m_XmmArgs);
+            m_Assembler.MovImm64(Reg::Rax, callPlan.m_XmmArgs);
         }
     }
     if (isIndirect)
     {
-        m_Assembler.CallR(R11);
+        m_Assembler.CallR(Reg::R11);
     }
     else
     {
@@ -229,8 +229,8 @@ void FunctionEncoder::EmitCall(const FastInst& inst, bool isIndirect)
     {
         if (inst.m_Result != 0)
         {
-            static constexpr Reg k_RetInt[3] = {Rax, Rdx, Rcx};
-            static constexpr Xmm k_RetFp[2] = {Xmm0, Xmm1};
+            static constexpr Reg k_RetInt[3] = {Reg::Rax, Reg::Rdx, Reg::Rcx};
+            static constexpr Xmm k_RetFp[2] = {Xmm::Xmm0, Xmm::Xmm1};
             const int32_t k_BaseDisp = -m_Function.m_Vals[inst.m_Result].m_RbpOff;
             for (const auto& leaf : callRetPlan.m_Leaves)
             {
@@ -239,14 +239,14 @@ void FunctionEncoder::EmitCall(const FastInst& inst, bool isIndirect)
                 {
                     if (leaf.m_RegIdx < 2)
                     {
-                        m_Assembler.MovfpStore(leaf.m_Type->m_Kind == IrTypeNode::Kind::Double, Rbp, k_D,
+                        m_Assembler.MovfpStore(leaf.m_Type->m_Kind == IrTypeNode::Kind::Double, Reg::Rbp, k_D,
                                                k_RetFp[leaf.m_RegIdx]);
                     }
                     else
                     {
                         // reg_idx 2 = ST(0), reg_idx 3 = ST(1); forward iteration pops
                         // ST(0) first, then ST(1).
-                        m_Assembler.X87Fstp(leaf.m_Type->m_Kind == IrTypeNode::Kind::Double, Rbp, k_D);
+                        m_Assembler.X87Fstp(leaf.m_Type->m_Kind == IrTypeNode::Kind::Double, Reg::Rbp, k_D);
                     }
                 }
                 else
@@ -256,7 +256,7 @@ void FunctionEncoder::EmitCall(const FastInst& inst, bool isIndirect)
                     {
                         m_Assembler.AndR64Imm32(k_R, 1);
                     }
-                    m_Assembler.StoreMem(ValBytes(leaf.m_Type), Rbp, k_D, k_R);
+                    m_Assembler.StoreMem(ValBytes(leaf.m_Type), Reg::Rbp, k_D, k_R);
                 }
             }
         }

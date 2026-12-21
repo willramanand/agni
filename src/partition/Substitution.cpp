@@ -100,7 +100,7 @@ auto Instantiator::SubstituteProjection(const GenericParam& owner, const Type& a
     };
     if (argument.m_Form != Type::Form::Parameter)
     {
-        for (const auto& [k__, k_Interface] : owner.m_Interfaces)
+        for (const auto& [k_Name, k_Interface] : owner.m_Interfaces)
         {
             if (!k_Interface)
             {

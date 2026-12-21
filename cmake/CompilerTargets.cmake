@@ -148,17 +148,13 @@ add_library(agni_ir STATIC src/ir/OperandText.cpp src/ir/RecordLayout.cpp
   src/ir/Builder.cpp src/ir/BuilderTypes.cpp src/ir/BuilderModule.cpp
   src/ir/BuilderMemory.cpp src/ir/TextSink.cpp)
 target_include_directories(agni_ir PUBLIC src)
-target_compile_features(agni_ir PRIVATE cxx_std_23)
-set_target_properties(agni_ir PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_ir PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_ir)
 
 # Lowering and cache keys share the same visibility and copy decisions.
 add_library(agni_partition_policy STATIC src/partition/CrossUnit.cpp)
 target_include_directories(agni_partition_policy PUBLIC src)
 target_link_libraries(agni_partition_policy PUBLIC agni_base)
-target_compile_features(agni_partition_policy PRIVATE cxx_std_23)
-set_target_properties(agni_partition_policy PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_partition_policy PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_partition_policy)
 
 # Shared JSON values and escaping are independent of editor and model code.
 add_library(agni_protocol STATIC src/protocol/Json.cpp)
@@ -431,6 +427,8 @@ set_source_files_properties(
   src/sema/types/ResolveAlias.cpp src/sema/types/ResultPositions.cpp src/sema/types/ResultShape.cpp
   src/sema/types/Simd.cpp src/sema/types/TemplateResolution.cpp src/sema/types/TypeLimits.cpp
   src/sema/types/VoidResult.cpp
+  src/ir/TypeShape.cpp src/ir/DataLayout.cpp src/ir/ArrayPassing.cpp
+  src/ir/CheckedShape.cpp src/ir/Reflection.cpp src/ffi/CHeader.cpp
   PROPERTIES COMPILE_OPTIONS "-Wswitch-enum;-Werror")
 # The no-op build check (P1c 15, D70): shared by file and project builds, no LLVM (the worker pool lives in
 # crux_frontend since P2 b3: the loader prefetches on it).
@@ -468,9 +466,7 @@ add_library(agni_lowering STATIC
   src/lowering/DebugTypes.cpp
   src/lowering/api/ErrorTraces.cpp)
 target_link_libraries(agni_lowering PUBLIC crux_frontend)
-target_compile_features(agni_lowering PRIVATE cxx_std_23)
-set_target_properties(agni_lowering PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_lowering PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_lowering)
 
 # The x64 encoder consumes typed lowering directly. It does not inherit the
 # LLVM include directory, linker, or dynamically loaded backend.
@@ -496,9 +492,7 @@ add_library(agni_fast_x64 STATIC
   src/backend/x64/ValueTypes.cpp
   src/backend/x64/Values.cpp)
 target_link_libraries(agni_fast_x64 PUBLIC crux_frontend agni_lowering)
-target_compile_features(agni_fast_x64 PUBLIC cxx_std_23)
-set_target_properties(agni_fast_x64 PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_fast_x64 PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_fast_x64)
 
 # Native commands, COFF inspection and verified archive reuse. Both compiler
 # entry points and the independent native link tests consume the same archive.
@@ -519,9 +513,7 @@ add_library(agni_link STATIC
   src/link/VendorNotices.cpp
   src/link/WindowsCtor.cpp)
 target_link_libraries(agni_link PUBLIC crux_frontend)
-target_compile_features(agni_link PUBLIC cxx_std_23)
-set_target_properties(agni_link PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_link PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_link)
 
 # LLVM is loaded at run time. The C headers stay private to the backend,
 # its consumers in the compiler driver and the focused backend tests.
@@ -549,9 +541,7 @@ add_library(agni_llvm STATIC
   src/backend/llvm/Warmup.cpp)
 target_link_libraries(agni_llvm PUBLIC crux_frontend agni_lowering)
 target_include_directories(agni_llvm SYSTEM PRIVATE third_party/llvm/include)
-target_compile_features(agni_llvm PUBLIC cxx_std_23)
-set_target_properties(agni_llvm PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_llvm PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_llvm)
 
 # Specialization and placement share the checked model, without linking
 # driver orchestration, storage adapters or backend implementations.
@@ -592,9 +582,7 @@ add_library(agni_partition STATIC
   src/partition/VerdictLayout.cpp)
 target_include_directories(agni_partition PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(agni_partition PUBLIC crux_frontend)
-target_compile_features(agni_partition PRIVATE cxx_std_23)
-set_target_properties(agni_partition PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_partition PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_partition)
 
 # The driver coordinates persisted verdicts, replay and standard artifacts.
 add_library(crux_codegen STATIC

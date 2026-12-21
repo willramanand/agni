@@ -59,22 +59,22 @@ void HashLayoutAndCaps(const Program& program, Hasher& h, const Type& t, std::un
                 {
                     const Structure& st = *k_Sit->second;
                     uint64_t sflags = 0;
-                    sflags |= (st.m_CLayout ? 1ull : 0ull) << 0;
-                    sflags |= (st.m_CUnion ? 1ull : 0ull) << 1;
-                    sflags |= (st.m_RefStruct ? 1ull : 0ull) << 2;
-                    sflags |= (st.m_Linear ? 1ull : 0ull) << 3;
-                    sflags |= (st.m_Tuple ? 1ull : 0ull) << 4;
-                    sflags |= (st.m_Distinct ? 1ull : 0ull) << 5;
-                    sflags |= (st.m_CEnum ? 1ull : 0ull) << 6;
-                    sflags |= (st.m_COpaque ? 1ull : 0ull) << 7;
-                    sflags |= (st.m_ClosureMutable ? 1ull : 0ull) << 8;
-                    sflags |= (st.m_ClosureOnce ? 1ull : 0ull) << 9;
-                    sflags |= (st.m_UnsafeShare ? 1ull : 0ull) << 10;
-                    sflags |= (st.m_UnsafeTransfer ? 1ull : 0ull) << 11;
-                    sflags |= (st.m_UnsafeReloadSafe ? 1ull : 0ull) << 12;
-                    sflags |= (st.m_PromisedCopy ? 1ull : 0ull) << 13;
-                    sflags |= (st.m_PromisedPlain ? 1ull : 0ull) << 14;
-                    sflags |= (st.m_NotCopy ? 1ull : 0ull) << 15;
+                    sflags |= (st.m_CLayout ? 1ull : 0ull) << 0u;
+                    sflags |= (st.m_CUnion ? 1ull : 0ull) << 1u;
+                    sflags |= (st.m_RefStruct ? 1ull : 0ull) << 2u;
+                    sflags |= (st.m_Linear ? 1ull : 0ull) << 3u;
+                    sflags |= (st.m_Tuple ? 1ull : 0ull) << 4u;
+                    sflags |= (st.m_Distinct ? 1ull : 0ull) << 5u;
+                    sflags |= (st.m_CEnum ? 1ull : 0ull) << 6u;
+                    sflags |= (st.m_COpaque ? 1ull : 0ull) << 7u;
+                    sflags |= (st.m_ClosureMutable ? 1ull : 0ull) << 8u;
+                    sflags |= (st.m_ClosureOnce ? 1ull : 0ull) << 9u;
+                    sflags |= (st.m_UnsafeShare ? 1ull : 0ull) << 10u;
+                    sflags |= (st.m_UnsafeTransfer ? 1ull : 0ull) << 11u;
+                    sflags |= (st.m_UnsafeReloadSafe ? 1ull : 0ull) << 12u;
+                    sflags |= (st.m_PromisedCopy ? 1ull : 0ull) << 13u;
+                    sflags |= (st.m_PromisedPlain ? 1ull : 0ull) << 14u;
+                    sflags |= (st.m_NotCopy ? 1ull : 0ull) << 15u;
                     VerdictU64(h, sflags);
                     VerdictU64(h, st.m_Fields.size());
                     for (const auto& field : st.m_Fields)

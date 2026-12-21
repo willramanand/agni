@@ -250,14 +250,14 @@ auto Instantiator::Create(const InstantiationRequest& request) -> size_t
     m_NextSymbol = CachedMaxSymbol(g) + 1;
     m_ActivePartialMoves = &f->m_PartialMoves;
     m_InstantiationStack.push_back(g.m_Name);
-    struct StackPop
+    const struct StackPop
     {
         std::vector<std::string>& m_Stack;
         ~StackPop()
         {
             m_Stack.pop_back();
         }
-    } stackPop{m_InstantiationStack};
+    } k_StackPop{m_InstantiationStack};
     f->m_Body = Clone(*g.m_Body);
     m_ActivePartialMoves = nullptr;
     if (Bailed())

@@ -67,8 +67,8 @@ auto SelectOptRecipe(const EmitOptions& options) -> OptRecipe
     OptRecipe recipe{k_Text.substr(0, k_Text.find(';')), LLVMCodeGenLevelLess};
     for (size_t at = k_Text.find(';'); at != std::string::npos;)
     {
-        const size_t end = k_Text.find(';', at + 1);
-        const std::string k_Token = k_Text.substr(at + 1, end - at - 1);
+        const size_t k_End = k_Text.find(';', at + 1);
+        const std::string k_Token = k_Text.substr(at + 1, k_End - at - 1);
         if (k_Token == "cg=none")
         {
             recipe.m_Codegen = LLVMCodeGenLevelNone;
@@ -105,7 +105,7 @@ auto SelectOptRecipe(const EmitOptions& options) -> OptRecipe
         {
             return {};
         }
-        at = end;
+        at = k_End;
     }
     return recipe;
 }

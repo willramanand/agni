@@ -1,8 +1,10 @@
 #include "partition/VerdictDependencies.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <span>
 #include <string>
 #include <string_view>
@@ -132,7 +134,9 @@ auto InstanceVerdictKeyInputs::CombinedKey(const Digest& secret) const -> Digest
     hasher.UpdateField(m_InstanceId);
     const auto k_AppendDigest = [&](const Digest& digest)
     {
-        hasher.UpdateField(std::string_view(reinterpret_cast<const char*>(digest.data()), digest.size()));
+        std::array<char, std::tuple_size_v<Digest>> bytes{};
+        std::memcpy(bytes.data(), digest.data(), digest.size());
+        hasher.UpdateField(std::string_view(bytes.data(), bytes.size()));
     };
     k_AppendDigest(m_SlotDigest);
     k_AppendDigest(m_TemplateDigest);
@@ -155,10 +159,10 @@ auto InstanceVerdictKeyInputs::CombinedKey(const Digest& secret) const -> Digest
     return hasher.GetDigest();
 }
 
-auto ComputeVerdictKeys(const Digest& secret, std::span<InstanceVerdictKeyInputs> keyInputs,
+auto ComputeVerdictKeys(const Digest& secret, std::span<InstanceVerdictKeyInputs> inputs,
                         std::span<const std::vector<size_t>> callees) -> std::vector<Digest>
 {
-    const size_t k_N = keyInputs.size();
+    const size_t k_N = inputs.size();
     const auto [k_Sccs, k_SccOf] = FindComponents(k_N, callees);
     std::vector<Digest> finalKeys(k_N);
     for (size_t cid = 0; cid < k_Sccs.size(); ++cid)
@@ -172,39 +176,39 @@ auto ComputeVerdictKeys(const Digest& secret, std::span<InstanceVerdictKeyInputs
                 {
                     if (k_C < k_N && k_SccOf[k_C] != cid)
                     {
-                        keyInputs[k_U].m_DepKeys.push_back(finalKeys[k_C]);
+                        inputs[k_U].m_DepKeys.push_back(finalKeys[k_C]);
                     }
                 }
-                Canonicalize(keyInputs[k_U].m_DepKeys);
+                Canonicalize(inputs[k_U].m_DepKeys);
             }
         }
         if (comp.size() == 1)
         {
             const size_t k_U = comp[0];
-            finalKeys[k_U] = keyInputs[k_U].CombinedKey(secret);
+            finalKeys[k_U] = inputs[k_U].CombinedKey(secret);
             continue;
         }
         std::vector<size_t> ordered = comp;
         std::sort(ordered.begin(), ordered.end(),
                   [&](size_t a, size_t b)
                   {
-                      return keyInputs[a].m_InstanceId < keyInputs[b].m_InstanceId;
+                      return inputs[a].m_InstanceId < inputs[b].m_InstanceId;
                   });
         Hasher hScc(secret);
         hScc.Update("iver-scc-1\n");
         VerdictU64(hScc, ordered.size());
         for (const size_t k_U : ordered)
         {
-            const Digest k_BaseU = keyInputs[k_U].CombinedKey(secret);
-            VerdictField(hScc, keyInputs[k_U].m_InstanceId);
+            const Digest k_BaseU = inputs[k_U].CombinedKey(secret);
+            VerdictField(hScc, inputs[k_U].m_InstanceId);
             hScc.Update(k_BaseU.data(), k_BaseU.size());
         }
         const Digest k_SccDigest = hScc.GetDigest();
         for (const size_t k_U : comp)
         {
-            keyInputs[k_U].m_DepKeys.push_back(k_SccDigest);
-            Canonicalize(keyInputs[k_U].m_DepKeys);
-            finalKeys[k_U] = keyInputs[k_U].CombinedKey(secret);
+            inputs[k_U].m_DepKeys.push_back(k_SccDigest);
+            Canonicalize(inputs[k_U].m_DepKeys);
+            finalKeys[k_U] = inputs[k_U].CombinedKey(secret);
         }
     }
 

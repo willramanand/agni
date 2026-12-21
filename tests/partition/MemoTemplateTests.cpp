@@ -1,8 +1,6 @@
 #include "partition/MemoTemplate.hpp"
 
 #include <cstdio>
-#include <exception>
-#include <stdexcept>
 
 #include "model/Arena.hpp"
 #include "model/Ast.hpp"
@@ -14,8 +12,16 @@
 #include "partition/Partition.hpp"
 #include "sema/Reflection.hpp"
 
+namespace
+{
+auto Fail(const char* message) -> int
+{
+    std::fprintf(stderr, "%s\n", message);
+    return 1;
+}
+} // namespace
+
 auto main() -> int
-try
 {
     Agni::Program program;
     Agni::Partition partition;
@@ -27,7 +33,7 @@ try
     };
     if (k_Analyze().m_Parallel)
     {
-        throw std::runtime_error("declaration scheduled for parallel replay");
+        return Fail("declaration scheduled for parallel replay");
     }
     f.m_Body = Agni::MakeStmt();
     f.m_Body->m_Kind = Agni::Stmt::Kind::Expression;
@@ -40,24 +46,19 @@ try
     if (!k_Replay.m_Parallel || k_Replay.m_NextSym != 17 || k_Replay.m_ParamTypes.size() != 1 ||
         k_Replay.m_ParamTypes.front().m_Type != &f.m_Result)
     {
-        throw std::runtime_error("symbol allocation or first-use type warming");
+        return Fail("symbol allocation or first-use type warming");
     }
     f.m_Body->m_Expr->m_LinkName = Agni::k_DeferredStaticAssertMark;
     if (k_Analyze().m_Parallel)
     {
-        throw std::runtime_error("deferred assertion accepted by worker");
+        return Fail("deferred assertion accepted by worker");
     }
     f.m_Body->m_Expr->m_LinkName = "";
     f.m_Body->m_Otherwise = Agni::MakeStmt();
     f.m_Body->m_Otherwise->m_Kind = Agni::Stmt::Kind::ConstFor;
     if (k_Analyze().m_Parallel)
     {
-        throw std::runtime_error("nested constant loop accepted by worker");
+        return Fail("nested constant loop accepted by worker");
     }
     return 0;
-}
-catch (const std::exception& e)
-{
-    std::fprintf(stderr, "%s\n", e.what());
-    return 1;
 }

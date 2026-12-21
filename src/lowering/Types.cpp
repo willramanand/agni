@@ -95,10 +95,10 @@ auto Backend::TextGlobalName(const std::string& bytes) -> std::string
     auto found = m_TextConstants.find(bytes);
     if (found == m_TextConstants.end())
     {
-        auto name = "@.text." + std::to_string(m_TextConstants.size());
-        auto global = m_Module.Global(name, "private unnamed_addr constant",
-                                      m_Types.Array(bytes.size() + 1, m_Types.I8()), Init::Bytes(bytes));
-        found = m_TextConstants.emplace(bytes, std::make_pair(global, name)).first;
+        const auto k_Name = "@.text." + std::to_string(m_TextConstants.size());
+        const auto k_Global = m_Module.Global(k_Name, "private unnamed_addr constant",
+                                              m_Types.Array(bytes.size() + 1, m_Types.I8()), Init::Bytes(bytes));
+        found = m_TextConstants.emplace(bytes, std::make_pair(k_Global, k_Name)).first;
     }
     return found->second.second;
 }
@@ -106,8 +106,8 @@ auto Backend::TextView(const std::string& bytes) -> Value
 {
     (void)TextGlobalName(bytes);
     const auto& global = m_TextConstants.at(bytes).first;
-    auto view = m_Fn.Insert(m_Fn.Poison(m_Types.SliceType()), global.Value(m_Types), 0);
-    return m_Fn.Insert(view, m_Fn.Integer(m_Types.I64(), std::to_string(bytes.size())), 1);
+    const auto k_View = m_Fn.Insert(m_Fn.Poison(m_Types.SliceType()), global.Value(m_Types), 0);
+    return m_Fn.Insert(k_View, m_Fn.Integer(m_Types.I64(), std::to_string(bytes.size())), 1);
 }
 // R6a.9f: a `w"..."` literal's {ptr, len}: the UTF-8 text re-encoded as UTF-16 units in a
 // `[n + 1 x i16]` constant (naturally 2-aligned, NUL unit last); len = n units.
@@ -117,10 +117,15 @@ auto Backend::WideTextView(const std::string& bytes) -> Value
     if (found == m_WideConstants.end())
     {
         std::vector<Init> units;
-        const auto* data = reinterpret_cast<const unsigned char*>(bytes.data());
-        for (size_t at = 0; at < bytes.size();)
+        std::vector<unsigned char> raw;
+        raw.reserve(bytes.size());
+        for (const char k_Byte : bytes)
         {
-            const auto k_Scalar = crux_utf8_decode(data + at, bytes.size() - at);
+            raw.push_back(static_cast<unsigned char>(k_Byte));
+        }
+        for (size_t at = 0; at < raw.size();)
+        {
+            const auto k_Scalar = crux_utf8_decode(raw.data() + at, raw.size() - at);
             if (k_Scalar.width == 0)
             {
                 FailInternal("internal error: w\"\" literal is not valid UTF-8");
@@ -130,8 +135,8 @@ auto Backend::WideTextView(const std::string& bytes) -> Value
             if (k_Scalar.value >= 0x10000)
             {
                 const uint32_t k_V = k_Scalar.value - 0x10000;
-                units.push_back(Init::Integer(std::to_string(0xD800 + (k_V >> 10))));
-                units.push_back(Init::Integer(std::to_string(0xDC00 + (k_V & 0x3FF))));
+                units.push_back(Init::Integer(std::to_string(0xD800U + (k_V >> 10U))));
+                units.push_back(Init::Integer(std::to_string(0xDC00U + (k_V & 0x3FFU))));
             }
             else
             {
@@ -140,15 +145,15 @@ auto Backend::WideTextView(const std::string& bytes) -> Value
         }
         units.push_back(Init::Integer("0"));
         const auto k_Count = units.size() - 1;
-        auto name = "@.wtext." + std::to_string(m_WideConstants.size());
+        const auto k_Name = "@.wtext." + std::to_string(m_WideConstants.size());
         const auto k_Unit = m_Types.Integer(16);
-        auto global = m_Module.Global(name, "private unnamed_addr constant", m_Types.Array(units.size(), k_Unit),
-                                      Init::Array(k_Unit, units));
-        found = m_WideConstants.emplace(bytes, std::pair{global, k_Count}).first;
+        const auto k_Global = m_Module.Global(k_Name, "private unnamed_addr constant",
+                                              m_Types.Array(units.size(), k_Unit), Init::Array(k_Unit, units));
+        found = m_WideConstants.emplace(bytes, std::pair{k_Global, k_Count}).first;
     }
-    auto view = m_Fn.Insert(m_Fn.Poison(m_Types.Literal({m_Types.Ptr(), m_Types.I64()}, true)),
-                            found->second.first.Value(m_Types), 0);
-    return m_Fn.Insert(view, m_Fn.Integer(m_Types.I64(), std::to_string(found->second.second)), 1);
+    const auto k_View = m_Fn.Insert(m_Fn.Poison(m_Types.Literal({m_Types.Ptr(), m_Types.I64()}, true)),
+                                    found->second.first.Value(m_Types), 0);
+    return m_Fn.Insert(k_View, m_Fn.Integer(m_Types.I64(), std::to_string(found->second.second)), 1);
 }
 auto Backend::EmbedDirView(const Expr& e) -> Value
 {
@@ -160,9 +165,9 @@ auto Backend::EmbedDirView(const Expr& e) -> Value
             m_EmbedDirEmpty =
                 m_Module.Global("@.embed_dir.empty", "private unnamed_addr constant", m_Types.I8(), Init::Integer("0"));
         }
-        auto view = m_Fn.Insert(m_Fn.Poison(m_Types.Literal({m_Types.Ptr(), m_Types.I64()}, true)),
-                                m_EmbedDirEmpty->Value(m_Types), 0);
-        return m_Fn.Insert(view, m_Fn.Integer(m_Types.I64(), "0"), 1);
+        const auto k_View = m_Fn.Insert(m_Fn.Poison(m_Types.Literal({m_Types.Ptr(), m_Types.I64()}, true)),
+                                        m_EmbedDirEmpty->Value(m_Types), 0);
+        return m_Fn.Insert(k_View, m_Fn.Integer(m_Types.I64(), "0"), 1);
     }
     const Type& elemType = *e.m_Type.m_Element->m_Element;
     const auto k_ElemIr = Ir(elemType);
@@ -184,32 +189,32 @@ auto Backend::EmbedDirView(const Expr& e) -> Value
             Init::Record(k_BytesIr, {Init::Address(k_BytesSym), Init::Integer(std::to_string(bytes.size()))});
         entries.push_back(Init::Record(k_ElemIr, {std::move(svInit), std::move(bytesInit)}));
     }
-    auto name = "@.embed_dir." + std::to_string(m_EmbedDirConstants++);
-    auto global = m_Module.Global(name, "private unnamed_addr constant", m_Types.Array(k_Count, k_ElemIr),
-                                  Init::Array(k_ElemIr, std::move(entries)));
-    auto view =
-        m_Fn.Insert(m_Fn.Poison(m_Types.Literal({m_Types.Ptr(), m_Types.I64()}, true)), global.Value(m_Types), 0);
-    return m_Fn.Insert(view, m_Fn.Integer(m_Types.I64(), std::to_string(k_Count)), 1);
+    const auto k_Name = "@.embed_dir." + std::to_string(m_EmbedDirConstants++);
+    const auto k_Global = m_Module.Global(k_Name, "private unnamed_addr constant", m_Types.Array(k_Count, k_ElemIr),
+                                          Init::Array(k_ElemIr, std::move(entries)));
+    const auto k_View =
+        m_Fn.Insert(m_Fn.Poison(m_Types.Literal({m_Types.Ptr(), m_Types.I64()}, true)), k_Global.Value(m_Types), 0);
+    return m_Fn.Insert(k_View, m_Fn.Integer(m_Types.I64(), std::to_string(k_Count)), 1);
 }
 auto Backend::TypeLabel(const Type& type) -> Addr
 {
-    auto found = m_TypeLabels.find(type.m_Name);
-    if (found != m_TypeLabels.end())
+    const auto k_Found = m_TypeLabels.find(type.m_Name);
+    if (k_Found != m_TypeLabels.end())
     {
-        return found->second;
+        return k_Found->second;
     }
-    auto name = "@.resource_type." + std::to_string(m_TypeLabels.size());
-    auto label = m_Module.Global(name, "private unnamed_addr constant",
+    const auto k_Name = "@.resource_type." + std::to_string(m_TypeLabels.size());
+    auto label = m_Module.Global(k_Name, "private unnamed_addr constant",
                                  m_Types.Array(type.m_Name.Size() + 1, m_Types.I8()), Init::Bytes(type.m_Name));
     m_TypeLabels[type.m_Name] = label;
     return label;
 }
 auto Backend::DropName(const Type& type) -> std::string
 {
-    auto found = m_DropNames.find(type.m_Name);
-    if (found != m_DropNames.end())
+    const auto k_Found = m_DropNames.find(type.m_Name);
+    if (k_Found != m_DropNames.end())
     {
-        return found->second;
+        return k_Found->second;
     }
     // Named after the type, not a counter: every CGU that drops the type defines the same
     // helper, which the linker folds (D34).
@@ -386,10 +391,10 @@ void Backend::DefineStatics()
 }
 auto Backend::Constant(const std::string& linkName) -> const Addr&
 {
-    auto found = m_Constants.find(linkName);
-    if (found != m_Constants.end())
+    const auto k_Found = m_Constants.find(linkName);
+    if (k_Found != m_Constants.end())
     {
-        return found->second;
+        return k_Found->second;
     }
     const auto k_Imported = m_Partition.m_Constants.find(linkName);
     if (k_Imported == m_Partition.m_Constants.end())

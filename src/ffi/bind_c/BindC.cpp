@@ -460,14 +460,14 @@ auto Generate(Options options, const Overlay* overlay) -> std::expected<int, std
             {
                 return std::unexpected(std::move(fbRes.error()));
             }
-            std::ofstream cxOut(out, std::ios::binary | std::ios::trunc);
+            std::ofstream cxOut(out, std::ios::binary);
             cxOut << fbRes->m_CxText;
             cxOut.close();
             if (!cxOut)
             {
                 return std::unexpected("cannot write " + out.string());
             }
-            std::ofstream manOut(manifestFile, std::ios::binary | std::ios::trunc);
+            std::ofstream manOut(manifestFile, std::ios::binary);
             manOut << fbRes->m_ManifestText;
             manOut.close();
             if (!manOut)
@@ -491,8 +491,8 @@ auto Generate(Options options, const Overlay* overlay) -> std::expected<int, std
     CXTranslationUnit unit = nullptr;
     const int k_Code = clang->m_ClangParseTranslationUnit2(
         index, k_HeaderText.c_str(), argv.data(), static_cast<int>(argv.size()), nullptr, 0,
-        CxTranslationUnitSkipFunctionBodies | CxTranslationUnitDetailedPreprocessingRecord |
-            CxTranslationUnitIncludeAttributedTypes,
+        k_CxTranslationUnitSkipFunctionBodies | k_CxTranslationUnitDetailedPreprocessingRecord |
+            k_CxTranslationUnitIncludeAttributedTypes,
         &unit);
     struct Cleanup
     {
@@ -507,7 +507,8 @@ auto Generate(Options options, const Overlay* overlay) -> std::expected<int, std
             }
             m_Clang->m_ClangDisposeIndex(m_Index);
         }
-    } cleanup{clang, index, unit};
+    };
+    const Cleanup k_Cleanup{clang, index, unit};
     if (k_Code != 0 || !unit)
     {
         return std::unexpected("libclang could not parse " + k_HeaderText);
@@ -552,7 +553,7 @@ auto Generate(Options options, const Overlay* overlay) -> std::expected<int, std
     for (unsigned i = 0; i < k_Diagnostics; ++i)
     {
         CXDiagnostic diagnostic = clang->m_ClangGetDiagnostic(unit, i);
-        if (clang->m_ClangGetDiagnosticSeverity(diagnostic) >= CxDiagnosticError)
+        if (clang->m_ClangGetDiagnosticSeverity(diagnostic) >= k_CxDiagnosticError)
         {
             errors.push_back(Text(*clang, clang->m_ClangFormatDiagnostic(diagnostic, 0x3)));
         }
@@ -630,7 +631,7 @@ auto Generate(Options options, const Overlay* overlay) -> std::expected<int, std
         }
         inputs.push_back({k_Root, k_Relative, TextDigest(k_Bytes.m_Text)});
     }
-    std::ofstream file(out, std::ios::binary | std::ios::trunc);
+    std::ofstream file(out, std::ios::binary);
     file << k_Output;
     file.close();
     if (!file)
@@ -666,7 +667,7 @@ auto Generate(Options options, const Overlay* overlay) -> std::expected<int, std
         manifest << "\n[[skipped]]\nkind = " << TomlQuote(skip.m_Kind) << "\nname = " << TomlQuote(skip.m_Name)
                  << "\nreason = " << TomlQuote(skip.m_Reason) << "\n";
     }
-    std::ofstream manifestOut(manifestFile, std::ios::binary | std::ios::trunc);
+    std::ofstream manifestOut(manifestFile, std::ios::binary);
     manifestOut << manifest.str();
     manifestOut.close();
     if (!manifestOut)

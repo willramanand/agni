@@ -1,8 +1,8 @@
 #include <cstdio>
 #include <cstdlib>
-#include <exception>
 #include <filesystem>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -40,8 +40,13 @@ void CheckMetadata(const Fs::path& root)
     }
     const auto k_BundleKey = Agni::StdBundleKey(k_Secret, "x86_64-unknown-linux-gnu", "x86_64", members);
     const auto k_Bundle = Agni::WriteStdBundleArchive(k_Secret, members, root / "bundle.a", false);
-    Require(k_Bundle.has_value(), "archive emission");
-    const std::string k_Meta = Agni::FormatStdBundleMeta(k_Secret, *k_Bundle);
+    if (!k_Bundle)
+    {
+        std::fprintf(stderr, "link contract failed at archive emission\n");
+        std::exit(EXIT_FAILURE);
+    }
+    const auto& bundleRef = *k_Bundle;
+    const std::string k_Meta = Agni::FormatStdBundleMeta(k_Secret, bundleRef);
     Agni::DevDepsKeyInput deps;
     deps.m_Triple = "x86_64-pc-windows-msvc";
     deps.m_Arch = "x86_64";
@@ -54,24 +59,24 @@ void CheckMetadata(const Fs::path& root)
     deps.m_VendorMembers = {{"z.lib", "z", {}}, {"a.lib", "a", {}}};
     deps.m_IncludeRuntime = true;
     const auto k_Key = Agni::DevDepsKey(k_Secret, deps);
-    const Agni::DevDepsMeta k_Pair{*k_Bundle, {members.front().m_ProductDigest, 4}};
+    const Agni::DevDepsMeta k_Pair{bundleRef, {members.front().m_ProductDigest, 4}};
     const auto k_Sidecar = Agni::FormatDevDepsMeta(k_Secret, k_Pair);
     // Captured before extracting the native linker. The data is synthetic,
     // path-independent and identical on both supported hosts.
     Require(Agni::ToHex(k_BundleKey) == "f912bfc76d64c5f22e7ebb957b21e85f521aadb628eb306e8f271958185ca2d8",
             "bundle key");
-    Require(Agni::ToHex(k_Bundle->digest) == "c01b2659f21dfe7e141257c74c72e98bb9518bd5fb82f55bbabac0314f4f822b",
+    Require(Agni::ToHex(bundleRef.digest) == "c01b2659f21dfe7e141257c74c72e98bb9518bd5fb82f55bbabac0314f4f822b",
             "archive bytes");
     Require(Agni::HashHex(k_Meta) == "72fcafc52660f1eab6bcf95279b2dfc8fc7388e3f2d939a84589c5a796c69a06",
             "bundle metadata");
     Require(Agni::ToHex(k_Key) == "16b25218b4cec31807233cbd4f6451d1b95d066b748a30151c52a4715ab59aeb", "dev deps key");
     Require(Agni::HashHex(k_Sidecar) == "0af08702d281acb21076d51c3dff334354a58d228984388bbaebd7153deaf2ad",
             "dev deps metadata");
-    Require(Agni::MatchesCachedProduct(k_Secret, nullptr, root / "bundle.a", k_Bundle->size, *k_Bundle),
+    Require(Agni::MatchesCachedProduct(k_Secret, nullptr, root / "bundle.a", bundleRef.size, bundleRef),
             "verified archive");
-    Require(!Agni::MatchesCachedProduct(k_Secret, nullptr, root / "bundle.a", k_Bundle->size - 1, *k_Bundle),
+    Require(!Agni::MatchesCachedProduct(k_Secret, nullptr, root / "bundle.a", bundleRef.size - 1, bundleRef),
             "archive read bound");
-    auto stale = *k_Bundle;
+    auto stale = bundleRef;
     ++stale.size;
     Require(!Agni::MatchesCachedProduct(k_Secret, nullptr, root / "bundle.a", stale.size, stale),
             "recorded size mismatch");
@@ -101,23 +106,22 @@ void CheckQuoting()
 }
 } // namespace
 
+// Standard main signature requires char**. NOLINTNEXTLINE(misc-const-correctness)
 auto main(int argc, char** argv) -> int
 {
     if (argc != 2)
     {
         return 2;
     }
-    try
+    const Fs::path k_Root(argv[1]);
+    std::error_code ec;
+    Fs::create_directories(k_Root, ec);
+    if (ec)
     {
-        const Fs::path k_Root(argv[1]);
-        Fs::create_directories(k_Root);
-        CheckMetadata(k_Root);
-        CheckQuoting();
-        return 0;
-    }
-    catch (const std::exception& error)
-    {
-        std::fprintf(stderr, "%s\n", error.what());
+        std::fprintf(stderr, "%s\n", ec.message().c_str());
         return 1;
     }
+    CheckMetadata(k_Root);
+    CheckQuoting();
+    return 0;
 }

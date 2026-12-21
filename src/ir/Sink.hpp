@@ -125,6 +125,7 @@ public:
                         const Attributes& attributes) = 0;
     virtual void Open(const std::string& name, IrType result) = 0;
     virtual void Close() = 0;
+    // NOLINTNEXTLINE(readability-identifier-naming) -- virtual interface overridden in src/backend/
     virtual void begin(const std::string& label) = 0;
     // The incoming value of the parameter `define` named (`%ret` for the sret
     // one).

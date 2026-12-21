@@ -48,7 +48,7 @@ void Backend::Into(const Expr& e, const Addr& dest)
     {
         const auto k_Value = Expression(e);
         BitRange(k_Value, dest, e.m_Span);
-        m_Fn.Store(value, dest);
+        m_Fn.Store(k_Value, dest);
     }
     else if (e.m_IsPlace || e.m_Type.NeedsCleanup())
     {
@@ -111,7 +111,7 @@ auto Backend::ConstantInit(const Expr& e) -> std::optional<Init>
     }
     std::vector<Init> elements;
     elements.reserve(e.m_Args.size());
-    const bool k_AllZero = true;
+    bool allZero = true;
     for (const auto& arg : e.m_Args)
     {
         auto element = ConstantInit(*arg);
@@ -119,11 +119,11 @@ auto Backend::ConstantInit(const Expr& e) -> std::optional<Init>
         {
             return std::nullopt;
         }
-        k_AllZero = k_AllZero && ZeroBits(*element);
+        allZero = allZero && ZeroBits(*element);
         elements.push_back(std::move(*element));
     }
     // An all-zero literal is a memset, not a global as large as the value.
-    return k_AllZero ? Init::Zero() : Init::Array(Ir(*e.m_Type.m_Element), std::move(elements));
+    return allZero ? Init::Zero() : Init::Array(Ir(*e.m_Type.m_Element), std::move(elements));
 }
 // UA-11: constant initializer for evaluated annotation values placed in static .rodata tables.
 auto Backend::ConstAnnotationInit(const Expr& e) -> std::optional<Init>
@@ -226,13 +226,13 @@ auto Backend::ArrayConstant(const Expr& e) -> std::optional<Addr>
     {
         return std::nullopt;
     }
-    auto text = Ty(e.m_Type) + ' ' + InitText(m_Types, Ir(e.m_Type), *constant);
-    auto found = m_ArrayConstants.find(text);
+    const auto k_Text = Ty(e.m_Type) + ' ' + InitText(m_Types, Ir(e.m_Type), *constant);
+    auto found = m_ArrayConstants.find(k_Text);
     if (found == m_ArrayConstants.end())
     {
-        auto name = "@.array." + std::to_string(m_ArrayConstants.size());
-        auto global = m_Module.Global(name, "private unnamed_addr constant", Ir(e.m_Type), *constant);
-        found = m_ArrayConstants.emplace(text, global).first;
+        const auto k_Name = "@.array." + std::to_string(m_ArrayConstants.size());
+        const auto k_Global = m_Module.Global(k_Name, "private unnamed_addr constant", Ir(e.m_Type), *constant);
+        found = m_ArrayConstants.emplace(k_Text, k_Global).first;
     }
     return found->second;
 }
@@ -305,8 +305,8 @@ void Backend::Construct(const Expr& e, const Addr& dest)
         }
         for (size_t i = 0; i < e.m_Args.size(); ++i)
         {
-            auto index = m_Fn.Integer(m_Types.I64(), std::to_string(i));
-            Into(*e.m_Args[i], m_Fn.Element(dest, index, true));
+            const auto k_Index = m_Fn.Integer(m_Types.I64(), std::to_string(i));
+            Into(*e.m_Args[i], m_Fn.Element(dest, k_Index, true));
         }
         // DF.1a: built elements stay droppable owned temporaries until the whole literal is
         // built, so a `try` exit midway drops them in reverse (as a struct initializer does).
@@ -369,11 +369,12 @@ void Backend::Construct(const Expr& e, const Addr& dest)
     {
         // `char.from_u32(x)`: present iff x < 0xD800 or 0xE000 <= x <= 0x10FFFF (D535).
         const auto k_Value = Expression(*e.m_Args[0]);
-        auto low = m_Fn.Icmp(Pred::Ult, value, m_Fn.Integer(value.m_Type, "55296"));
-        auto high = m_Fn.Binary(BinOp::And, m_Fn.Icmp(Pred::Uge, value, m_Fn.Integer(value.m_Type, "57344")),
-                                m_Fn.Icmp(Pred::Ule, value, m_Fn.Integer(value.m_Type, "1114111")));
-        m_Fn.Store(m_Fn.Binary(BinOp::Or, low, high), m_Fn.Field(dest, 0));
-        m_Fn.Store(value, m_Fn.Field(dest, 1));
+        const auto k_Low = m_Fn.Icmp(Pred::Ult, k_Value, m_Fn.Integer(k_Value.m_Type, "55296"));
+        const auto k_High =
+            m_Fn.Binary(BinOp::And, m_Fn.Icmp(Pred::Uge, k_Value, m_Fn.Integer(k_Value.m_Type, "57344")),
+                        m_Fn.Icmp(Pred::Ule, k_Value, m_Fn.Integer(k_Value.m_Type, "1114111")));
+        m_Fn.Store(m_Fn.Binary(BinOp::Or, k_Low, k_High), m_Fn.Field(dest, 0));
+        m_Fn.Store(k_Value, m_Fn.Field(dest, 1));
         return;
     }
     case Expr::Kind::Null:
@@ -405,20 +406,23 @@ void Backend::Construct(const Expr& e, const Addr& dest)
             {
                 const Wide k_Lo = vals.front();
                 const Wide k_Span = vals.back() - k_Lo;
-                const Wide k_FullSpan = (Wide{1} << en.m_ReprType->Bits()) - Wide{1};
-                const Value k_Valid;
+                using UWide = unsigned _BitInt(256);
+                const Wide k_FullSpan =
+                    static_cast<Wide>((UWide{1} << static_cast<unsigned>(en.m_ReprType->Bits())) - 1);
+                Value valid;
                 if (k_Span == k_FullSpan)
                 {
-                    k_Valid = m_Fn.Boolean(true);
+                    valid = m_Fn.Boolean(true);
                 }
                 else
                 {
                     const Value k_Off =
-                        k_Lo == 0 ? raw : m_Fn.Binary(BinOp::Sub, raw, m_Fn.Integer(raw.m_Type, WideDecimal(k_Lo)));
-                    k_Valid = m_Fn.Icmp(Pred::Ule, k_Off, m_Fn.Integer(raw.m_Type, WideDecimal(k_Span)));
+                        k_Lo == 0 ? k_Raw
+                                  : m_Fn.Binary(BinOp::Sub, k_Raw, m_Fn.Integer(k_Raw.m_Type, WideDecimal(k_Lo)));
+                    valid = m_Fn.Icmp(Pred::Ule, k_Off, m_Fn.Integer(k_Raw.m_Type, WideDecimal(k_Span)));
                 }
                 m_Fn.Store(valid, m_Fn.Field(dest, 0));
-                m_Fn.Store(raw, m_Fn.Field(dest, 1));
+                m_Fn.Store(k_Raw, m_Fn.Field(dest, 1));
                 return;
             }
             const auto k_Hit = Label();
@@ -428,17 +432,17 @@ void Backend::Construct(const Expr& e, const Addr& dest)
             cases.reserve(vals.size());
             for (const Wide& val : vals)
             {
-                cases.emplace_back(m_Fn.Integer(raw.m_Type, WideDecimal(val)), k_Hit);
+                cases.emplace_back(m_Fn.Integer(k_Raw.m_Type, WideDecimal(val)), k_Hit);
             }
-            m_Fn.Switch(raw, miss, cases);
-            begin(k_Hit);
+            m_Fn.Switch(k_Raw, k_Miss, cases);
+            Begin(k_Hit);
             m_Fn.Store(m_Fn.Boolean(true), m_Fn.Field(dest, 0));
-            m_Fn.Store(raw, m_Fn.Field(dest, 1));
+            m_Fn.Store(k_Raw, m_Fn.Field(dest, 1));
             Jump(k_Done);
-            begin(k_Miss);
+            Begin(k_Miss);
             OptionalNone(dest, e.m_Type);
             Jump(k_Done);
-            begin(k_Done);
+            Begin(k_Done);
             return;
         }
         if (e.m_Text == "uninit_value")
@@ -608,7 +612,7 @@ void Backend::Construct(const Expr& e, const Addr& dest)
                 std::string why;
                 if (!ReflectDescriptor(m_Program, e.m_CastType, why))
                 {
-                    FailDiagnostic("E0102", std::move(why), e.m_Span);
+                    FailDiagnostic("E0102", why, e.m_Span);
                     return;
                 }
                 const auto& st = *m_Program.m_Structures->at(e.m_CastType->m_Name);
@@ -648,14 +652,14 @@ void Backend::Construct(const Expr& e, const Addr& dest)
             const auto k_Hit = Label();
             const auto k_Miss = Label();
             const auto k_Done = Label();
-            m_Fn.Br(k_InBounds, hit, miss);
-            begin(k_Hit);
+            m_Fn.Br(k_InBounds, k_Hit, k_Miss);
+            Begin(k_Hit);
             Copy(dest, m_Fn.Element(k_Table, k_Idx, true));
             Jump(k_Done);
-            begin(k_Miss);
+            Begin(k_Miss);
             OptionalNone(dest, e.m_Type);
             Jump(k_Done);
-            begin(k_Done);
+            Begin(k_Done);
             return;
         }
         if (e.m_Text == "meta_variant_field" || e.m_Text == "meta_variant_field_mut")
@@ -720,11 +724,25 @@ void Backend::Construct(const Expr& e, const Addr& dest)
         }
         else if (Returning(e.m_Type) == Passing::Direct)
         {
-            m_Fn.StoreLeaves(value, dest);
+            m_Fn.StoreLeaves(k_Value, dest);
         }
         return;
     }
-    default:
+    case Expr::Kind::Integer:
+    case Expr::Kind::Float:
+    case Expr::Kind::Boolean:
+    case Expr::Kind::Name:
+    case Expr::Kind::Unary:
+    case Expr::Kind::OptionalTest:
+    case Expr::Kind::Borrow:
+    case Expr::Kind::Dereference:
+    case Expr::Kind::MethodCall:
+    case Expr::Kind::Temporary:
+    case Expr::Kind::New:
+    case Expr::Kind::Index:
+    case Expr::Kind::Length:
+    case Expr::Kind::Subslice:
+    case Expr::Kind::RawAddress:
         FailInternal("internal error: memory value without a constructor");
         return;
     }

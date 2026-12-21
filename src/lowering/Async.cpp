@@ -25,7 +25,8 @@ namespace Agni::Lowering
 namespace
 {
 void CollectDefersExpr(const Expr& e, std::vector<const Stmt*>& out, size_t depth);
-void CollectDefersStmt(const Stmt& st, const std::vector<const Stmt*>& out, size_t depth = 0)
+void CollectDefersStmt(const Stmt& st, std::vector<const Stmt*>& out, size_t depth = 0);
+void CollectDefersStmt(const Stmt& st, std::vector<const Stmt*>& out, size_t depth)
 {
     if (st.m_Kind == Stmt::Kind::Defer)
     {
@@ -133,7 +134,7 @@ void CollectDefersStmt(const Stmt& st, const std::vector<const Stmt*>& out, size
         }
     }
 }
-void CollectDefersExpr(const Expr& e, const std::vector<const Stmt*>& out, size_t depth)
+void CollectDefersExpr(const Expr& e, std::vector<const Stmt*>& out, size_t depth)
 {
     for (const auto& a : e.m_Args)
     {
@@ -177,8 +178,8 @@ void Backend::LowerAsyncConstructor(const Function& f)
     // L10.10: `async fn main` and async closures reuse this constructor path uniformly
     // (0-param `main` produces a zeroed state-0 `main$op`; capturing closures store `$env`).
     const auto& op = *f.m_AsyncOp;
-    auto out = m_ResultSlot ? m_ResultSlot : m_Fn.StackSlot("%opslot", Ir(op.m_Type));
-    m_Fn.Memset0(out); // state 0, every drop flag clear
+    const auto k_Out = m_ResultSlot ? m_ResultSlot : m_Fn.StackSlot("%opslot", Ir(op.m_Type));
+    m_Fn.Memset0(k_Out); // state 0, every drop flag clear
     if (!f.m_Parameters.empty())
     {
         for (const auto& slot : op.m_AsyncSlots)
@@ -196,13 +197,13 @@ void Backend::LowerAsyncConstructor(const Function& f)
             {
                 continue;
             }
-            auto& local = m_Locals.at(slot.m_Symbol);
-            Copy(m_Fn.Field(out, slot.m_Value), local.m_Slot);
+            const auto& local = m_Locals.at(slot.m_Symbol);
+            Copy(m_Fn.Field(k_Out, slot.m_Value), local.m_Slot);
             if (slot.m_Flag != SIZE_MAX)
             {
                 // The frame owns the argument now: the constructor's own exit must not drop it.
                 m_Fn.Store(m_Fn.Boolean(false), local.m_Live);
-                m_Fn.Store(m_Fn.Boolean(true), m_Fn.Field(out, slot.m_Flag));
+                m_Fn.Store(m_Fn.Boolean(true), m_Fn.Field(k_Out, slot.m_Flag));
             }
         }
     }
@@ -217,7 +218,7 @@ void Backend::LowerAsyncConstructor(const Function& f)
     }
     else
     {
-        m_Fn.Ret(m_Fn.Load(out));
+        m_Fn.Ret(m_Fn.Load(k_Out));
     }
 }
 void Backend::LowerAsyncPoll(const Function& p)
@@ -319,14 +320,14 @@ void Backend::LowerAsyncPoll(const Function& p)
     frame.m_Begun.assign(op.m_AsyncStates, false);
     m_Fn.Switch(m_Fn.Load(frame.m_State), k_Invalid, cases);
     // A poll after `ready` (or of a corrupted frame) is a contract violation (D1084).
-    begin(k_Invalid);
+    Begin(k_Invalid);
     Guard(m_Fn.Boolean(true), "P0012", f.m_Span);
     m_Fn.Unreachable();
-    begin(k_Start);
+    Begin(k_Start);
     for (size_t i = 0; i < f.m_Parameters.size(); ++i)
     {
         const auto& parameter = f.m_Parameters[i];
-        auto& local = m_Locals[parameter.m_Symbol] = frame.m_Slots.at(parameter.m_Symbol);
+        const auto& local = m_Locals[parameter.m_Symbol] = frame.m_Slots.at(parameter.m_Symbol);
         if (Debug())
         {
             DebugVariable(parameter.m_Name, parameter.m_Span.m_Start, parameter.m_Type, local.m_Slot.m_Ptr, 0);
@@ -349,7 +350,7 @@ void Backend::LowerAsyncPoll(const Function& p)
     {
         if (!frame.m_Begun[k])
         {
-            begin(frame.m_Resumes[k]);
+            Begin(frame.m_Resumes[k]);
             m_Fn.Unreachable();
         }
     }
@@ -371,7 +372,7 @@ auto Backend::AsyncLocal(int symbol) -> bool
 }
 void Backend::AsyncReturn()
 {
-    auto& frame = *m_AsyncFrame;
+    const auto& frame = *m_AsyncFrame;
     if (frame.m_Passing == Passing::Indirect)
     {
         m_Fn.Ret();
@@ -391,7 +392,7 @@ void Backend::AsyncReturn()
 }
 void Backend::AsyncComplete()
 {
-    auto& frame = *m_AsyncFrame;
+    const auto& frame = *m_AsyncFrame;
     if (frame.m_ResultLive.m_Ptr)
     {
         m_Fn.Store(m_Fn.Boolean(true), frame.m_ResultLive);
@@ -443,7 +444,7 @@ void Backend::CallIntoSlot(const std::string& linkName, const std::vector<Arg>& 
     const auto& callee = m_Module.LookupCallee(linkName);
     const auto k_Value = m_Fn.Call(callee, args, callee.m_Sret ? &dest : nullptr);
     if (!callee.m_Sret && k_Value &&
-        (targetFn.m_Result.m_Form != Type::Form::Named || !targetFn.m_Result.m_Name == "void"))
+        (targetFn.m_Result.m_Form != Type::Form::Named || !(targetFn.m_Result.m_Name == "void")))
     {
         if (Returning(targetFn.m_Result) == Passing::Direct)
         {
@@ -510,15 +511,15 @@ void Backend::PollAsyncLetStep(int symbol)
     const auto k_After = Label();
     const auto k_IsRunning = m_Fn.Icmp(Pred::Eq, m_Fn.Load(al.m_StateSlot), m_Fn.Integer(m_Types.I8(), "1"));
     m_Fn.Br(k_IsRunning, k_Active, k_After);
-    begin(k_Active);
+    Begin(k_Active);
     const auto& pollFn = *m_Partition.m_Functions.at(al.m_PollLink);
     const auto k_Polled = Scratch(pollFn.m_Result);
     const auto& childLocal = m_Locals.at(symbol);
     CallIntoSlot(al.m_PollLink, {Arg(childLocal.m_Slot.Value(m_Types)), Arg(frame.m_Cx)}, k_Polled);
     const auto k_IsReady = m_Fn.Icmp(Pred::Eq, m_Fn.Load(m_Fn.Field(k_Polled, 0)), m_Fn.Integer(m_Types.I32(), "0"));
     m_Fn.Br(k_IsReady, k_Ready, k_After);
-    begin(k_Ready);
-    if (al.m_OutType.m_Form != Type::Form::Named || !al.m_OutType.m_Name == "void")
+    Begin(k_Ready);
+    if (al.m_OutType.m_Form != Type::Form::Named || !(al.m_OutType.m_Name == "void"))
     {
         const auto k_Payload = m_Fn.Field(k_Polled, 1, 0);
         if (Memory(al.m_OutType))
@@ -541,7 +542,7 @@ void Backend::PollAsyncLetStep(int symbol)
     }
     m_Fn.Store(m_Fn.Integer(m_Types.I8(), "2"), al.m_StateSlot);
     m_Fn.Jump(k_After);
-    begin(k_After);
+    Begin(k_After);
 }
 void Backend::PollActiveAsyncLets(int skipSymbol)
 {
@@ -585,9 +586,9 @@ void Backend::AwaitBinding(const Stmt& st, bool shielded)
         doneAwait = Label();
         const auto k_IsReady = m_Fn.Icmp(Pred::Eq, m_Fn.Load(al.m_StateSlot), m_Fn.Integer(m_Types.I8(), "2"));
         m_Fn.Br(k_IsReady, fastTake, needPoll);
-        begin(fastTake);
+        Begin(fastTake);
         m_Fn.Store(m_Fn.Integer(m_Types.I8(), "3"), al.m_StateSlot);
-        if (st.m_Type.m_Form != Type::Form::Named || !st.m_Type.m_Name == "void")
+        if (st.m_Type.m_Form != Type::Form::Named || !(st.m_Type.m_Name == "void"))
         {
             if (Memory(st.m_Type))
             {
@@ -603,7 +604,7 @@ void Backend::AwaitBinding(const Stmt& st, bool shielded)
             }
         }
         m_Fn.Jump(doneAwait);
-        begin(needPoll);
+        Begin(needPoll);
     }
     const size_t k_K = ++frame.m_NextState;
     if (k_K > frame.m_Resumes.size())
@@ -628,7 +629,7 @@ void Backend::AwaitBinding(const Stmt& st, bool shielded)
     const auto& resume = frame.m_Resumes[k_K - 1];
     frame.m_Begun[k_K - 1] = true;
     m_Fn.Jump(resume);
-    begin(resume);
+    Begin(resume);
     if (m_Options.m_Debug == LoweringOptions::Debug::Full)
     {
         // A resume enters here from the dispatch switch, past every earlier declaration: the
@@ -669,19 +670,19 @@ void Backend::AwaitBinding(const Stmt& st, bool shielded)
         }
     }
     const bool k_UseShield = shielded && cxStruct && scopeIdx != SIZE_MAX && shieldIdx != SIZE_MAX;
-    const Addr k_CxScope;
-    const Addr k_CxShield;
+    Addr cxScope;
+    Addr cxShield;
     Addr savedScope;
-    const Value k_PrevShield;
+    Value prevShield;
     if (k_UseShield)
     {
         const Addr k_CxAddr = FrameCxAddr(*cxStruct);
-        k_CxScope = m_Fn.Field(k_CxAddr, scopeIdx);
-        k_CxShield = m_Fn.Field(k_CxAddr, shieldIdx);
+        cxScope = m_Fn.Field(k_CxAddr, scopeIdx);
+        cxShield = m_Fn.Field(k_CxAddr, shieldIdx);
         savedScope = Scratch(scopeType);
-        Copy(savedScope, k_CxScope);
+        Copy(savedScope, cxScope);
         m_Fn.Memset0(cxScope);
-        k_PrevShield = m_Fn.Load(cxShield);
+        prevShield = m_Fn.Load(cxShield);
         m_Fn.Store(m_Fn.Boolean(true), cxShield);
     }
     CallIntoSlot(awaited.m_LinkName, {Arg(k_Child.Value(m_Types)), Arg(frame.m_Cx)}, k_Polled);
@@ -689,15 +690,15 @@ void Backend::AwaitBinding(const Stmt& st, bool shielded)
     {
         if (scopeType.NeedsCleanup())
         {
-            DropAt(scopeType, k_CxScope);
+            DropAt(scopeType, cxScope);
         }
-        Copy(k_CxScope, savedScope);
+        Copy(cxScope, savedScope);
     }
     const auto k_Pending = m_Fn.Icmp(Pred::Eq, m_Fn.Load(m_Fn.Field(k_Polled, 0)), m_Fn.Integer(m_Types.I32(), "1"));
     const auto k_Suspend = Label();
     const auto k_Ready = Label();
     m_Fn.Br(k_Pending, k_Suspend, k_Ready);
-    begin(k_Suspend);
+    Begin(k_Suspend);
     if (k_UseShield)
     {
         m_Fn.Store(m_Fn.Boolean(true), cxShield);
@@ -705,7 +706,7 @@ void Backend::AwaitBinding(const Stmt& st, bool shielded)
     m_Fn.Store(m_Fn.Integer(m_Types.I32(), std::to_string(k_K)), frame.m_State);
     m_Fn.Store(m_Fn.Integer(m_Types.I32(), "1"), m_Fn.Field(frame.m_PollSlot, 0));
     AsyncReturn();
-    begin(k_Ready);
+    Begin(k_Ready);
     if (k_UseShield)
     {
         m_Fn.Store(prevShield, cxShield);
@@ -714,7 +715,7 @@ void Backend::AwaitBinding(const Stmt& st, bool shielded)
     {
         m_Fn.Store(m_Fn.Integer(m_Types.I8(), "3"), frame.m_AsyncLets.at(asyncLetSym).m_StateSlot);
     }
-    if (st.m_Type.m_Form != Type::Form::Named || !st.m_Type.m_Name == "void")
+    if (st.m_Type.m_Form != Type::Form::Named || !(st.m_Type.m_Name == "void"))
     {
         const auto k_Payload = m_Fn.Field(k_Polled, 1, 0);
         if (Memory(st.m_Type))
@@ -739,7 +740,7 @@ void Backend::AwaitBinding(const Stmt& st, bool shielded)
             DropAt(al.m_ChildType, childLocal.m_Slot);
         }
         m_Fn.Jump(doneAwait);
-        begin(doneAwait);
+        Begin(doneAwait);
     }
     else if (k_Owned && operand.m_Type.NeedsCleanup())
     {
@@ -765,7 +766,7 @@ auto Backend::FrameCxAddr(const Structure& cxStruct) -> Addr
 }
 void Backend::EmitAsyncDefers()
 {
-    auto& frame = *m_AsyncFrame;
+    const auto& frame = *m_AsyncFrame;
     for (const auto& target : frame.m_AsyncDeferOrder)
     {
         if (!target.m_DeferStmt || target.m_Continuations.empty())
@@ -779,7 +780,7 @@ void Backend::EmitAsyncDefers()
         {
             continue;
         }
-        begin(target.m_EntryLabel);
+        Begin(target.m_EntryLabel);
         m_Fn.SetEnded(false);
         m_Fn.Store(m_Fn.Boolean(false), m_DeferredCalls.at(&st).m_Flag);
         auto savedTemps = std::move(m_OwnedTemporaries);
@@ -807,7 +808,7 @@ void Backend::EmitAsyncDefers()
         }
         const auto k_Bad = Label();
         m_Fn.Switch(m_Fn.Load(frame.m_DeferCont), k_Bad, cases);
-        begin(k_Bad);
+        Begin(k_Bad);
         m_Fn.Unreachable();
     }
     m_Fn.SetEnded(true);
@@ -822,7 +823,7 @@ void Backend::EmitAsyncLets()
         {
             continue;
         }
-        begin(al.m_DrainEntry);
+        Begin(al.m_DrainEntry);
         m_Fn.SetEnded(false);
         const auto k_DrainBb = Label();
         const auto k_DropReadyBb = Label();
@@ -830,8 +831,9 @@ void Backend::EmitAsyncLets()
         const auto k_IsReady = m_Fn.Icmp(Pred::Eq, m_Fn.Load(al.m_StateSlot), m_Fn.Integer(m_Types.I8(), "2"));
         m_Fn.Br(k_IsReady, k_DropReadyBb, k_DrainBb);
 
-        begin(k_DropReadyBb);
-        if ((al.m_OutType.m_Form != Type::Form::Named || !al.m_OutType.m_Name == "void") && al.m_OutType.NeedsCleanup())
+        Begin(k_DropReadyBb);
+        if ((al.m_OutType.m_Form != Type::Form::Named || !(al.m_OutType.m_Name == "void")) &&
+            al.m_OutType.NeedsCleanup())
         {
             if (al.m_ResLive.m_Ptr)
             {
@@ -842,7 +844,7 @@ void Backend::EmitAsyncLets()
         m_Fn.Store(m_Fn.Integer(m_Types.I8(), "3"), al.m_StateSlot);
         m_Fn.Jump(k_SwitchCont);
 
-        begin(k_DrainBb);
+        Begin(k_DrainBb);
         const size_t k_K = ++frame.m_NextState;
         if (k_K > frame.m_Resumes.size())
         {
@@ -852,7 +854,7 @@ void Backend::EmitAsyncLets()
         const auto& resume = frame.m_Resumes[k_K - 1];
         frame.m_Begun[k_K - 1] = true;
         m_Fn.Jump(resume);
-        begin(resume);
+        Begin(resume);
         if (m_Options.m_Debug == LoweringOptions::Debug::Full)
         {
             const auto k_Replay = frame.m_Declared;
@@ -918,12 +920,13 @@ void Backend::EmitAsyncLets()
         const auto k_Suspend = Label();
         const auto k_Ready = Label();
         m_Fn.Br(k_Pending, k_Suspend, k_Ready);
-        begin(k_Suspend);
+        Begin(k_Suspend);
         m_Fn.Store(m_Fn.Integer(m_Types.I32(), std::to_string(k_K)), frame.m_State);
         m_Fn.Store(m_Fn.Integer(m_Types.I32(), "1"), m_Fn.Field(frame.m_PollSlot, 0));
         AsyncReturn();
-        begin(k_Ready);
-        if ((al.m_OutType.m_Form != Type::Form::Named || !al.m_OutType.m_Name == "void") && al.m_OutType.NeedsCleanup())
+        Begin(k_Ready);
+        if ((al.m_OutType.m_Form != Type::Form::Named || !(al.m_OutType.m_Name == "void")) &&
+            al.m_OutType.NeedsCleanup())
         {
             DropAt(al.m_OutType, m_Fn.Field(k_Polled, 1, 0));
         }
@@ -935,7 +938,7 @@ void Backend::EmitAsyncLets()
         m_Fn.Store(m_Fn.Integer(m_Types.I8(), "3"), al.m_StateSlot);
         m_Fn.Jump(k_SwitchCont);
 
-        begin(k_SwitchCont);
+        Begin(k_SwitchCont);
         std::vector<std::pair<Value, std::string>> cases;
         cases.reserve(al.m_Continuations.size());
         for (const auto& cont : al.m_Continuations)
@@ -944,7 +947,7 @@ void Backend::EmitAsyncLets()
         }
         const auto k_Bad = Label();
         m_Fn.Switch(m_Fn.Load(frame.m_DeferCont), k_Bad, cases);
-        begin(k_Bad);
+        Begin(k_Bad);
         m_Fn.Unreachable();
     }
     m_Fn.SetEnded(true);
@@ -998,7 +1001,7 @@ void Backend::DropAsyncFrame(const Structure& op, const Addr& object)
             const auto& unit = *m_Program.m_Units[opUnit];
             m_CurrentUnit = opUnit;
             m_Source = unit.m_Source;
-            const auto& dropFile = m_DropSources[opUnit];
+            auto& dropFile = m_DropSources[opUnit];
             if (!dropFile)
             {
                 const auto k_Path = RemapSourcePath(
@@ -1071,9 +1074,9 @@ void Backend::DropAsyncFrame(const Structure& op, const Addr& object)
             {
                 continue;
             }
-            ResourceSlot resource{m_Fn.Field(object, slot.m_Value), m_Fn.Field(object, slot.m_Flag),
-                                  op.m_Fields[slot.m_Value].m_Type};
-            GuardedDrop(resource);
+            const ResourceSlot k_Resource{m_Fn.Field(object, slot.m_Value), m_Fn.Field(object, slot.m_Flag),
+                                          op.m_Fields[slot.m_Value].m_Type};
+            GuardedDrop(k_Resource);
         }
         m_Projections = std::move(savedProjections);
         m_SourceGlobal = k_SavedSourceGlobal;
@@ -1097,9 +1100,9 @@ void Backend::DropAsyncFrame(const Structure& op, const Addr& object)
         {
             continue;
         }
-        ResourceSlot resource{m_Fn.Field(object, slot.m_Value), m_Fn.Field(object, slot.m_Flag),
-                              op.m_Fields[slot.m_Value].m_Type};
-        GuardedDrop(resource);
+        const ResourceSlot k_Resource{m_Fn.Field(object, slot.m_Value), m_Fn.Field(object, slot.m_Flag),
+                                      op.m_Fields[slot.m_Value].m_Type};
+        GuardedDrop(k_Resource);
     }
 }
 } // namespace Agni::Lowering

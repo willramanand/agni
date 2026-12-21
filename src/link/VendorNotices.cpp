@@ -82,7 +82,7 @@ auto WriteThirdPartyNotices(const Fs::path& output, const std::vector<std::strin
             text += '\n';
         }
     }
-    std::ofstream out(k_Path, std::ios::binary | std::ios::trunc);
+    std::ofstream out(k_Path, std::ios::binary);
     out << text;
     if (!out.flush())
     {

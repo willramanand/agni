@@ -34,9 +34,9 @@ auto LlvmSink::Call(const Lowering::Callee& callee, const std::vector<Ref>& argu
     {
         opData[idx++] = ValueOf(sret);
     }
-    for (auto argument : arguments)
+    for (const auto k_Argument : arguments)
     {
-        opData[idx++] = ValueOf(argument);
+        opData[idx++] = ValueOf(k_Argument);
     }
     const bool k_None = callee.m_Result->m_Kind == IrTypeNode::Kind::Void;
     // A void call takes no name (W2) and, as in TextSink, no temporary number.
@@ -72,9 +72,9 @@ auto LlvmSink::CallIndirect(const Lowering::Callee& callee, Ref target, const st
     {
         operands.push_back(ValueOf(sret));
     }
-    for (auto argument : arguments)
+    for (const auto k_Argument : arguments)
     {
-        operands.push_back(ValueOf(argument));
+        operands.push_back(ValueOf(k_Argument));
     }
     const bool k_None = callee.m_Result->m_Kind == IrTypeNode::Kind::Void;
     auto* built = m_Api.m_LlvmBuildCall2(m_Resources.m_Builder, signature, ValueOf(target), operands.data(),

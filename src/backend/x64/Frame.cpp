@@ -178,20 +178,20 @@ void FunctionEncoder::EmitPrologue(uint64_t totalFrame)
     // matches
     //    `.xdata` UNWIND_INFO and keeps RBP 16-byte aligned; Linux: `push rbp;
     //    mov rbp, rsp`).
-    m_Assembler.Push(Rbp);
+    m_Assembler.Push(Reg::Rbp);
     if (m_Environment.m_IsWindows)
     {
-        m_Assembler.Push(Rdi);
-        m_Assembler.Push(Rsi);
+        m_Assembler.Push(Reg::Rdi);
+        m_Assembler.Push(Reg::Rsi);
     }
-    m_Assembler.MovR64R64(Rbp, Rsp);
+    m_Assembler.MovR64R64(Reg::Rbp, Reg::Rsp);
     if (totalFrame >= 4096)
     {
         if (m_Environment.m_IsWindows)
         {
-            m_Assembler.MovImm64(Rax, totalFrame);
+            m_Assembler.MovImm64(Reg::Rax, totalFrame);
             m_Assembler.CallSym("__chkstk");
-            m_Assembler.SubRr(8, Rsp, Rax);
+            m_Assembler.SubRr(8, Reg::Rsp, Reg::Rax);
         }
         else
         {
@@ -199,22 +199,22 @@ void FunctionEncoder::EmitPrologue(uint64_t totalFrame)
             // probe-stack=inline-asm).
             const uint32_t k_ProbeLoop = m_Assembler.NewLabel();
             const uint32_t k_ProbeDone = m_Assembler.NewLabel();
-            m_Assembler.MovImm64(R11, totalFrame);
+            m_Assembler.MovImm64(Reg::R11, totalFrame);
             m_Assembler.Bind(k_ProbeLoop);
-            m_Assembler.CmpR64Imm32(R11, 4096);
-            m_Assembler.Jcc(CcB, k_ProbeDone);
-            m_Assembler.SubR64Imm32(Rsp, 4096);
-            m_Assembler.OrMem64Imm8(Rsp, 0, 0);
-            m_Assembler.SubR64Imm32(R11, 4096);
+            m_Assembler.CmpR64Imm32(Reg::R11, 4096);
+            m_Assembler.Jcc(Cc::CcB, k_ProbeDone);
+            m_Assembler.SubR64Imm32(Reg::Rsp, 4096);
+            m_Assembler.OrMem64Imm8(Reg::Rsp, 0, 0);
+            m_Assembler.SubR64Imm32(Reg::R11, 4096);
             m_Assembler.Jmp(k_ProbeLoop);
             m_Assembler.Bind(k_ProbeDone);
-            m_Assembler.SubRr(8, Rsp, R11);
-            m_Assembler.OrMem64Imm8(Rsp, 0, 0);
+            m_Assembler.SubRr(8, Reg::Rsp, Reg::R11);
+            m_Assembler.OrMem64Imm8(Reg::Rsp, 0, 0);
         }
     }
     else if (totalFrame > 0)
     {
-        m_Assembler.SubR64Imm32(Rsp, static_cast<int32_t>(totalFrame));
+        m_Assembler.SubR64Imm32(Reg::Rsp, static_cast<int32_t>(totalFrame));
     }
 
     // Spill all incoming parameters into their stack slots!
@@ -233,18 +233,18 @@ void FunctionEncoder::EmitPrologue(uint64_t totalFrame)
         {
             if (leaf.m_IsFp)
             {
-                m_Assembler.MovfpStore(leaf.m_Type->m_Kind == IrTypeNode::Kind::Double, Rbp, k_DestDisp,
+                m_Assembler.MovfpStore(leaf.m_Type->m_Kind == IrTypeNode::Kind::Double, Reg::Rbp, k_DestDisp,
                                        static_cast<Xmm>(leaf.m_Reg));
             }
             else if (leaf.m_Type->m_Kind == IrTypeNode::Kind::Int && leaf.m_Type->m_Bits == 1)
             {
-                m_Assembler.MovR64R64(Rax, static_cast<Reg>(leaf.m_Reg));
-                m_Assembler.AndR64Imm32(Rax, 1);
-                m_Assembler.StoreMem(1, Rbp, k_DestDisp, Rax);
+                m_Assembler.MovR64R64(Reg::Rax, static_cast<Reg>(leaf.m_Reg));
+                m_Assembler.AndR64Imm32(Reg::Rax, 1);
+                m_Assembler.StoreMem(1, Reg::Rbp, k_DestDisp, Reg::Rax);
             }
             else
             {
-                m_Assembler.StoreMem(ValBytes(leaf.m_Type), Rbp, k_DestDisp, static_cast<Reg>(leaf.m_Reg));
+                m_Assembler.StoreMem(ValBytes(leaf.m_Type), Reg::Rbp, k_DestDisp, static_cast<Reg>(leaf.m_Reg));
             }
         }
         else
@@ -254,17 +254,19 @@ void FunctionEncoder::EmitPrologue(uint64_t totalFrame)
             const int32_t k_CallerDisp = (m_Environment.m_IsWindows ? 64 : 16) + leaf.m_StackSlot * 8;
             if (leaf.m_IsFp)
             {
-                m_Assembler.MovfpLoad(leaf.m_Type->m_Kind == IrTypeNode::Kind::Double, Xmm0, Rbp, k_CallerDisp);
-                m_Assembler.MovfpStore(leaf.m_Type->m_Kind == IrTypeNode::Kind::Double, Rbp, k_DestDisp, Xmm0);
+                m_Assembler.MovfpLoad(leaf.m_Type->m_Kind == IrTypeNode::Kind::Double, Xmm::Xmm0, Reg::Rbp,
+                                      k_CallerDisp);
+                m_Assembler.MovfpStore(leaf.m_Type->m_Kind == IrTypeNode::Kind::Double, Reg::Rbp, k_DestDisp,
+                                       Xmm::Xmm0);
             }
             else
             {
-                m_Assembler.LoadMem(ValBytes(leaf.m_Type), Rax, Rbp, k_CallerDisp);
+                m_Assembler.LoadMem(ValBytes(leaf.m_Type), Reg::Rax, Reg::Rbp, k_CallerDisp);
                 if (leaf.m_Type->m_Kind == IrTypeNode::Kind::Int && leaf.m_Type->m_Bits == 1)
                 {
-                    m_Assembler.AndR64Imm32(Rax, 1);
+                    m_Assembler.AndR64Imm32(Reg::Rax, 1);
                 }
-                m_Assembler.StoreMem(ValBytes(leaf.m_Type), Rbp, k_DestDisp, Rax);
+                m_Assembler.StoreMem(ValBytes(leaf.m_Type), Reg::Rbp, k_DestDisp, Reg::Rax);
             }
         }
     }
@@ -275,8 +277,8 @@ void FunctionEncoder::EmitPrologue(uint64_t totalFrame)
         const Ref k_Val = m_Function.m_FrameStores[i].first;
         const Ref k_Dest = m_Function.m_FrameStores[i].second;
         const IrType k_StTy = m_Function.m_FrameStoreTypes[i];
-        LoadScalarGpr(k_Dest, m_Environment.m_Types.Ptr(), R9);
-        StoreValToMem(k_Val, k_StTy, R9, 0);
+        LoadScalarGpr(k_Dest, m_Environment.m_Types.Ptr(), Reg::R9);
+        StoreValToMem(k_Val, k_StTy, Reg::R9, 0);
     }
 }
 

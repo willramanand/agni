@@ -84,9 +84,9 @@ void LlvmSink::AddAttributes(LLVMValueRef functionValue, LLVMValueRef callValue,
             m_Api.m_LlvmAddAttributeAtIndex(functionValue, index, attribute);
         }
     };
-    for (auto kind : attributes.m_Kinds)
+    for (const auto k_Kind : attributes.m_Kinds)
     {
-        k_Add(EnumAttribute(kind));
+        k_Add(EnumAttribute(k_Kind));
     }
     for (const auto& [k_Key, k_Text] : attributes.m_Strings)
     {

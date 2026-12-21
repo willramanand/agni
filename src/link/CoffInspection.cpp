@@ -26,7 +26,7 @@ auto InspectCoffObject(std::string_view bytes, CoffSymbolSummary& out) -> bool
     {
         return false;
     }
-    const auto* raw = reinterpret_cast<const unsigned char*>(bytes.data());
+    const char* raw = bytes.data();
     const std::uint16_t k_Machine = LinkInternal::ReadLe16(raw + 0);
     const std::uint16_t k_NumSections = LinkInternal::ReadLe16(raw + 2);
     const std::uint32_t k_SymOffset = LinkInternal::ReadLe32(raw + 8);
@@ -135,8 +135,8 @@ auto InspectCoffObject(std::string_view bytes, CoffSymbolSummary& out) -> bool
         const std::size_t k_Off = static_cast<std::size_t>(k_SymOffset) + static_cast<std::size_t>(i) * 18U;
         const std::uint32_t k_Value = LinkInternal::ReadLe32(raw + k_Off + 8U);
         const auto k_SecNum = static_cast<std::int16_t>(LinkInternal::ReadLe16(raw + k_Off + 12U));
-        const std::uint8_t k_Sclass = raw[k_Off + 16U];
-        const std::uint8_t k_Naux = raw[k_Off + 17U];
+        const auto k_Sclass = static_cast<std::uint8_t>(raw[k_Off + 16U]);
+        const auto k_Naux = static_cast<std::uint8_t>(raw[k_Off + 17U]);
         if (k_Sclass == 105U)
         {
             out.m_HasWeakExternal = true;

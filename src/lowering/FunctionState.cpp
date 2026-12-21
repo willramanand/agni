@@ -25,7 +25,7 @@ auto Backend::Label() -> std::string
 {
     return m_Fn.Label();
 }
-void Backend::begin(const std::string& name)
+void Backend::Begin(const std::string& name)
 {
     m_Fn.begin(name);
 }
@@ -51,12 +51,12 @@ static auto PanicText(const std::string& category) -> const char*
         {"P0011.clamp", "invalid argument: clamp needs lo <= hi, neither NaN"},
         {"P0012", "async operation polled after it completed"},
     };
-    auto found = k_Texts.find(category);
-    if (found == k_Texts.end())
+    const auto k_Found = k_Texts.find(category);
+    if (k_Found == k_Texts.end())
     {
         return nullptr;
     }
-    return found->second;
+    return k_Found->second;
 }
 auto Backend::LocateAt(size_t at) -> std::pair<size_t, size_t>
 {
@@ -92,9 +92,10 @@ void Backend::Guard(const Value& failure, const std::string& category, Span span
             return;
         }
         const std::string k_Message = category.substr(0, 5) + ": " + text;
-        auto global = m_Module.Global("@.panic." + category, "private unnamed_addr constant",
-                                      m_Types.Array(k_Message.size() + 1, m_Types.I8()), Init::Bytes(k_Message));
-        found = m_PanicMessages.emplace(category, global).first;
+        const auto k_Global =
+            m_Module.Global("@.panic." + category, "private unnamed_addr constant",
+                            m_Types.Array(k_Message.size() + 1, m_Types.I8()), Init::Bytes(k_Message));
+        found = m_PanicMessages.emplace(category, k_Global).first;
     }
     m_Fn.Guard(failure, found->second, m_SourceGlobal, ln, col);
 }
@@ -211,8 +212,8 @@ void Backend::Transfer(const Addr& dest, const Addr& from, const Type& type)
     }
     else
     {
-        auto value = m_Fn.Load(from);
-        m_Fn.Store(value, dest);
+        const auto k_Value = m_Fn.Load(from);
+        m_Fn.Store(k_Value, dest);
     }
 }
 void Backend::Zero(const Addr& dest)
@@ -282,13 +283,13 @@ void Backend::ReleaseStatementSlots(size_t mark)
 }
 auto Backend::Place(int symbol) const -> const Addr&
 {
-    auto found = m_Locals.find(symbol);
-    if (found == m_Locals.end() || !found->second.m_Slot)
+    const auto k_Found = m_Locals.find(symbol);
+    if (k_Found == m_Locals.end() || !k_Found->second.m_Slot)
     {
         FailInternal("internal error: local " + std::to_string(symbol) + " has no slot");
         static const Addr k_Empty{};
         return k_Empty;
     }
-    return found->second.m_Slot;
+    return k_Found->second.m_Slot;
 }
 } // namespace Agni::Lowering

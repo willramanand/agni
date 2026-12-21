@@ -102,8 +102,8 @@ auto ThunkParameters(const Callee& signature, size_t first) -> std::vector<Param
     return parameters;
 }
 
-void AppendArguments(FunctionBuilder& fn, IrTypes& types, const Callee& signature, size_t first,
-                     const std::vector<Arg>& arguments)
+void AppendArguments(FunctionBuilder& fn, const IrTypes& types, const Callee& signature, size_t first,
+                     std::vector<Arg>& arguments)
 {
     for (size_t i = first; i < signature.m_Params.size(); ++i)
     {
@@ -126,7 +126,7 @@ auto Backend::GetPointerThunk(const Type& pointer) -> std::string
     const std::string k_Name = MangleThunk(k_Target, "crux_fnthunk$", m_Types);
     if (m_FnThunks.insert(k_Name).second)
     {
-        m_Module.Declare(WithEnvironment(target, k_Name, m_Types));
+        m_Module.Declare(WithEnvironment(k_Target, k_Name, m_Types));
         m_FnThunkQueue.emplace_back(k_Name, k_Target);
     }
     return k_Name;
@@ -239,17 +239,17 @@ void Backend::EmitOnceThunk(const OnceThunk& thunk)
         {
             m_Sink.DebugArtificial(thunk.m_Name);
         }
-        const class IrType k_WrapperType = m_Types.Literal({m_Types.Ptr(), m_Types.Ptr()}, false);
+        const IrType k_WrapperType = m_Types.Literal({m_Types.Ptr(), m_Types.Ptr()}, false);
         const Addr k_Wrapper = m_Fn.ParamAddr("%env", k_WrapperType);
         const Value k_BoxSlot = m_Fn.Load(m_Fn.Field(k_Wrapper, 0));
         const Value k_FlagPtr = m_Fn.Load(m_Fn.Field(k_Wrapper, 1));
         const auto k_ClearFlag = Label();
         const auto k_CallBlock = Label();
-        m_Fn.Br(m_Fn.Icmp(Pred::Ne, k_FlagPtr, m_Fn.NullPointer()), clearFlag, callBlock);
-        begin(k_ClearFlag);
+        m_Fn.Br(m_Fn.Icmp(Pred::Ne, k_FlagPtr, m_Fn.NullPointer()), k_ClearFlag, k_CallBlock);
+        Begin(k_ClearFlag);
         m_Fn.Store(m_Fn.Boolean(false), Addr{k_FlagPtr.m_Ref, m_Types.I1(), k_FlagPtr.m_Ref});
         Jump(k_CallBlock);
-        begin(k_CallBlock);
+        Begin(k_CallBlock);
         const Value k_BoxFat = m_Fn.Load(Addr{k_BoxSlot.m_Ref, m_Types.FatPtrType(), k_BoxSlot.m_Ref});
         const Value k_BoxData = m_Fn.Extract(k_BoxFat, 0);
         const Value k_BoxVtable = m_Fn.Extract(k_BoxFat, 1);
@@ -342,17 +342,17 @@ void Backend::EmitOnceThunk(const OnceThunk& thunk)
     Value pointer = m_Fn.Argument("%env");
     if (k_RefOnce)
     {
-        const class IrType k_WrapperType = m_Types.Literal({m_Types.Ptr(), m_Types.Ptr()}, false);
+        const IrType k_WrapperType = m_Types.Literal({m_Types.Ptr(), m_Types.Ptr()}, false);
         const Addr k_Wrapper{pointer.m_Ref, k_WrapperType, pointer.m_Ref};
         pointer = m_Fn.Load(m_Fn.Field(k_Wrapper, 0));
         const Value k_FlagPtr = m_Fn.Load(m_Fn.Field(k_Wrapper, 1));
         const auto k_ClearFlag = Label();
         const auto k_CallBlock = Label();
-        m_Fn.Br(m_Fn.Icmp(Pred::Ne, k_FlagPtr, m_Fn.NullPointer()), clearFlag, callBlock);
-        begin(k_ClearFlag);
+        m_Fn.Br(m_Fn.Icmp(Pred::Ne, k_FlagPtr, m_Fn.NullPointer()), k_ClearFlag, k_CallBlock);
+        Begin(k_ClearFlag);
         m_Fn.Store(m_Fn.Boolean(false), Addr{k_FlagPtr.m_Ref, m_Types.I1(), k_FlagPtr.m_Ref});
         Jump(k_CallBlock);
-        begin(k_CallBlock);
+        Begin(k_CallBlock);
     }
     const Addr k_Env{pointer.m_Ref, Ir(thunk.m_Env), pointer.m_Ref}; // the box or caller slot holding the env
     const auto k_Found = m_Program.m_Structures->find(thunk.m_Env.m_Name.Str());
@@ -364,7 +364,7 @@ void Backend::EmitOnceThunk(const OnceThunk& thunk)
     }
     else if (const auto k_How = ClassifyPassing(thunk.m_Env); k_How == Passing::Direct)
     {
-        for (auto& leaf : m_Fn.LoadLeaves(k_Env))
+        for (const auto& leaf : m_Fn.LoadLeaves(k_Env))
         {
             arguments.emplace_back(leaf.m_Type == m_Types.I1() ? WidenBool(leaf) : leaf);
         }

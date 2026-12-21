@@ -18,7 +18,7 @@
 namespace Agni::BindC
 {
 constexpr size_t k_OverlayMaxBytes = size_t{8} * 1024 * 1024;
-constexpr size_t k_OverlayMaxEntries = size_t{1} << 18;
+constexpr size_t k_OverlayMaxEntries = size_t{1} << 18U;
 constexpr size_t k_OverlayMaxString = 1024;
 
 // One proved (or stated) contract. `kind`: "nonnull", "optional", "reads"

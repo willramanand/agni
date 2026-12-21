@@ -51,14 +51,14 @@ auto Backend::Cast(const Value& v, const Type& from, const Type& to, Span span, 
     // A finite value past +-max of a narrower float traps (P0004), +-inf and NaN pass.
     const auto k_GuardFiniteRange = [&](double max)
     {
-        auto lower = m_Fn.Fcmp(FPred::Olt, v, bits(v.m_Type, -max));
-        auto upper = m_Fn.Fcmp(FPred::Ogt, v, bits(v.m_Type, max));
-        auto beyond = m_Fn.Binary(BinOp::Or, lower, upper);
-        auto posInf = m_Fn.Fcmp(FPred::Oeq, v, bits(v.m_Type, std::numeric_limits<double>::infinity()));
-        auto negInf = m_Fn.Fcmp(FPred::Oeq, v, bits(v.m_Type, -std::numeric_limits<double>::infinity()));
-        auto infinite = m_Fn.Binary(BinOp::Or, posInf, negInf);
-        auto finite = m_Fn.Binary(BinOp::Xor, infinite, m_Fn.Boolean(true));
-        Guard(m_Fn.Binary(BinOp::And, beyond, finite), "P0004", span);
+        const auto k_Lower = m_Fn.Fcmp(FPred::Olt, v, bits(v.m_Type, -max));
+        const auto k_Upper = m_Fn.Fcmp(FPred::Ogt, v, bits(v.m_Type, max));
+        const auto k_Beyond = m_Fn.Binary(BinOp::Or, k_Lower, k_Upper);
+        const auto k_PosInf = m_Fn.Fcmp(FPred::Oeq, v, bits(v.m_Type, std::numeric_limits<double>::infinity()));
+        const auto k_NegInf = m_Fn.Fcmp(FPred::Oeq, v, bits(v.m_Type, -std::numeric_limits<double>::infinity()));
+        const auto k_Infinite = m_Fn.Binary(BinOp::Or, k_PosInf, k_NegInf);
+        const auto k_Finite = m_Fn.Binary(BinOp::Xor, k_Infinite, m_Fn.Boolean(true));
+        Guard(m_Fn.Binary(BinOp::And, k_Beyond, k_Finite), "P0004", span);
     };
     if (from.Half())
     {
@@ -67,8 +67,8 @@ auto Backend::Cast(const Value& v, const Type& from, const Type& to, Span span, 
         {
             return m_Fn.Cast(CastOp::FPExt, v, k_Target);
         }
-        auto wide = m_Fn.Cast(CastOp::FPExt, v, m_Types.F32());
-        return to.m_Name == "f32" ? wide : Cast(wide, Type{"f32"}, to, span);
+        const auto k_Wide = m_Fn.Cast(CastOp::FPExt, v, m_Types.F32());
+        return to.m_Name == "f32" ? k_Wide : Cast(k_Wide, Type{"f32"}, to, span);
     }
     if (to.Half())
     {
@@ -76,22 +76,27 @@ auto Backend::Cast(const Value& v, const Type& from, const Type& to, Span span, 
         // is inf anyway, bf16 may round twice: history.md#hardening-debt), floats fptrunc directly.
         if (from.Integer())
         {
-            const Wide k_Overflow = to.m_Name == "f16" ? Wide{65520} : (Wide{1} << 128) - (Wide{1} << 119);
+            using UWide = unsigned _BitInt(256);
+            const Wide k_Overflow =
+                to.m_Name == "f16" ? Wide{65520} : static_cast<Wide>((UWide{1} << 128U) - (UWide{1} << 119U));
             if (Maximum(from) >= k_Overflow)
             {
                 auto high = m_Fn.Icmp(from.SignedInt() ? Pred::Sge : Pred::Uge, v,
                                       m_Fn.Integer(v.m_Type, WideDecimal(k_Overflow)));
                 if (from.SignedInt() && Minimum(from) <= -k_Overflow)
                 {
-                    auto low = m_Fn.Icmp(Pred::Sle, v, m_Fn.Integer(v.m_Type, WideDecimal(-k_Overflow)));
-                    high = m_Fn.Binary(BinOp::Or, high, low);
+                    const auto k_Low = m_Fn.Icmp(Pred::Sle, v, m_Fn.Integer(v.m_Type, WideDecimal(-k_Overflow)));
+                    high = m_Fn.Binary(BinOp::Or, high, k_Low);
                 }
                 Guard(high, "P0004", span);
             }
-            auto wide = m_Fn.Cast(from.SignedInt() ? CastOp::SIToFP : CastOp::UIToFP, v, m_Types.F64());
-            return m_Fn.Cast(CastOp::FPTrunc, wide, k_Target);
+            const auto k_Wide = m_Fn.Cast(from.SignedInt() ? CastOp::SIToFP : CastOp::UIToFP, v, m_Types.F64());
+            return m_Fn.Cast(CastOp::FPTrunc, k_Wide, k_Target);
         }
-        k_GuardFiniteRange(*HalfMax(to));
+        if (const auto k_Max = HalfMax(to))
+        {
+            k_GuardFiniteRange(*k_Max);
+        }
         return m_Fn.Cast(CastOp::FPTrunc, v, k_Target);
     }
     if (from.Integer() && to.Floating())
@@ -99,9 +104,9 @@ auto Backend::Cast(const Value& v, const Type& from, const Type& to, Span span, 
         // D51: values that round to +inf as f32 (only u128 reaches 2^128 - 2^103) trap.
         if (to.m_Name == "f32" && Maximum(from) >= F32OverflowInteger())
         {
-            auto inf = m_Fn.Icmp(from.SignedInt() ? Pred::Sge : Pred::Uge, v,
-                                 m_Fn.Integer(v.m_Type, WideDecimal(F32OverflowInteger())));
-            Guard(inf, "P0004", span);
+            const auto k_Inf = m_Fn.Icmp(from.SignedInt() ? Pred::Sge : Pred::Uge, v,
+                                         m_Fn.Integer(v.m_Type, WideDecimal(F32OverflowInteger())));
+            Guard(k_Inf, "P0004", span);
         }
         return m_Fn.Cast(from.SignedInt() ? CastOp::SIToFP : CastOp::UIToFP, v, k_Target);
     }
@@ -114,18 +119,18 @@ auto Backend::Cast(const Value& v, const Type& from, const Type& to, Span span, 
         const double k_BelowValue =
             from.m_Name == "f32" ? static_cast<double>(static_cast<float>(k_Below)) : static_cast<double>(k_Below);
         const bool k_Exact = static_cast<Wide>(k_BelowValue) == k_Below;
-        auto low = k_Exact ? m_Fn.Fcmp(FPred::Ole, v, bits(v.m_Type, k_BelowValue))
-                           : m_Fn.Fcmp(FPred::Olt, v, bits(v.m_Type, static_cast<double>(Minimum(to))));
+        const auto k_Low = k_Exact ? m_Fn.Fcmp(FPred::Ole, v, bits(v.m_Type, k_BelowValue))
+                                   : m_Fn.Fcmp(FPred::Olt, v, bits(v.m_Type, static_cast<double>(Minimum(to))));
         const int k_ValueBits = to.Bits() - (to.SignedInt() ? 1 : 0);
         // D51: 2^128 is no f32; every finite f32 lies below it, so the bound is +inf.
         const double k_Top = std::ldexp(1.0, k_ValueBits);
         const bool k_BeyondF32 = from.m_Name == "f32" && k_Top > static_cast<double>(std::numeric_limits<float>::max());
-        auto high =
+        const auto k_High =
             m_Fn.Fcmp(FPred::Oge, v, bits(v.m_Type, k_BeyondF32 ? std::numeric_limits<double>::infinity() : k_Top));
-        auto nan = m_Fn.Fcmp(FPred::Uno, v, v);
-        auto range = m_Fn.Binary(BinOp::Or, low, high);
-        auto invalid = m_Fn.Binary(BinOp::Or, nan, range);
-        Guard(invalid, "P0004", span);
+        const auto k_Nan = m_Fn.Fcmp(FPred::Uno, v, v);
+        const auto k_Range = m_Fn.Binary(BinOp::Or, k_Low, k_High);
+        const auto k_Invalid = m_Fn.Binary(BinOp::Or, k_Nan, k_Range);
+        Guard(k_Invalid, "P0004", span);
         return m_Fn.Cast(to.SignedInt() ? CastOp::FPToSI : CastOp::FPToUI, v, k_Target);
     }
     if (from.Floating() && to.Floating())
@@ -152,9 +157,9 @@ auto Backend::Cast(const Value& v, const Type& from, const Type& to, Span span, 
         }
         if (k_CheckHigh)
         {
-            auto high =
+            const auto k_High =
                 m_Fn.Icmp(k_Sign ? Pred::Sgt : Pred::Ugt, v, m_Fn.Integer(sourceType, WideDecimal(Maximum(to))));
-            invalid = invalid ? m_Fn.Binary(BinOp::Or, *invalid, high) : high;
+            invalid = invalid ? m_Fn.Binary(BinOp::Or, *invalid, k_High) : k_High;
         }
         Guard(*invalid, "P0004", span);
     }
@@ -185,20 +190,20 @@ auto Backend::Arithmetic(const Expr& e, const Value& x, const Value& y) -> Value
         const auto k_Right = k_Half ? m_Fn.Cast(CastOp::FPExt, y, m_Types.F32()) : y;
         if (op == "+" || op == "-" || op == "*" || op == "/")
         {
-            auto out = m_Fn.Binary(op == "+"   ? BinOp::FAdd
-                                   : op == "-" ? BinOp::FSub
-                                   : op == "*" ? BinOp::FMul
-                                               : BinOp::FDiv,
-                                   k_Left, k_Right);
-            return k_Half ? m_Fn.Cast(CastOp::FPTrunc, out, x.m_Type) : out;
+            const auto k_Out = m_Fn.Binary(op == "+"   ? BinOp::FAdd
+                                           : op == "-" ? BinOp::FSub
+                                           : op == "*" ? BinOp::FMul
+                                                       : BinOp::FDiv,
+                                           k_Left, k_Right);
+            return k_Half ? m_Fn.Cast(CastOp::FPTrunc, k_Out, x.m_Type) : k_Out;
         }
-        auto predicate = op == "=="   ? FPred::Oeq
-                         : op == "!=" ? FPred::Une
-                         : op == "<"  ? FPred::Olt
-                         : op == "<=" ? FPred::Ole
-                         : op == ">"  ? FPred::Ogt
-                                      : FPred::Oge;
-        return m_Fn.Fcmp(predicate, k_Left, k_Right);
+        const auto k_Predicate = op == "=="   ? FPred::Oeq
+                                 : op == "!=" ? FPred::Une
+                                 : op == "<"  ? FPred::Olt
+                                 : op == "<=" ? FPred::Ole
+                                 : op == ">"  ? FPred::Ogt
+                                              : FPred::Oge;
+        return m_Fn.Fcmp(k_Predicate, k_Left, k_Right);
     }
     const bool k_IsSigned = t.SignedInt();
     if (op == "+%" || op == "-%" || op == "*%")
@@ -223,28 +228,29 @@ auto Backend::Arithmetic(const Expr& e, const Value& x, const Value& y) -> Value
     }
     if (op == "+" || op == "-" || op == "*")
     {
-        auto kind = op == "+"   ? (k_IsSigned ? Overflow::SAdd : Overflow::UAdd)
-                    : op == "-" ? (k_IsSigned ? Overflow::SSub : Overflow::USub)
-                                : (k_IsSigned ? Overflow::SMul : Overflow::UMul);
-        auto pair = m_Fn.Overflow(kind, x, y);
-        auto value = m_Fn.Extract(pair, 0);
-        auto overflow = m_Fn.Extract(pair, 1);
-        Guard(overflow, "P0001", e.m_Span);
+        const auto k_Kind = op == "+"   ? (k_IsSigned ? Overflow::SAdd : Overflow::UAdd)
+                            : op == "-" ? (k_IsSigned ? Overflow::SSub : Overflow::USub)
+                                        : (k_IsSigned ? Overflow::SMul : Overflow::UMul);
+        const auto k_Pair = m_Fn.Overflow(k_Kind, x, y);
+        auto value = m_Fn.Extract(k_Pair, 0);
+        const auto k_Overflow = m_Fn.Extract(k_Pair, 1);
+        Guard(k_Overflow, "P0001", e.m_Span);
         return value;
     }
     if (op == "/" || op == "%")
     {
-        auto zero = m_Fn.Icmp(Pred::Eq, y, m_Fn.Integer(x.m_Type, "0"));
-        Guard(zero, "P0002", e.m_Span);
+        const auto k_Zero = m_Fn.Icmp(Pred::Eq, y, m_Fn.Integer(x.m_Type, "0"));
+        Guard(k_Zero, "P0002", e.m_Span);
         if (k_IsSigned)
         {
-            auto low = m_Fn.Icmp(Pred::Eq, x, m_Fn.Integer(x.m_Type, WideDecimal(Minimum(t))));
-            auto neg = m_Fn.Icmp(Pred::Eq, y, m_Fn.Integer(x.m_Type, "-1"));
-            auto invalid = m_Fn.Binary(BinOp::And, low, neg);
-            Guard(invalid, "P0001", e.m_Span);
+            const auto k_Low = m_Fn.Icmp(Pred::Eq, x, m_Fn.Integer(x.m_Type, WideDecimal(Minimum(t))));
+            const auto k_Neg = m_Fn.Icmp(Pred::Eq, y, m_Fn.Integer(x.m_Type, "-1"));
+            const auto k_Invalid = m_Fn.Binary(BinOp::And, k_Low, k_Neg);
+            Guard(k_Invalid, "P0001", e.m_Span);
         }
-        auto kind = op == "/" ? (k_IsSigned ? BinOp::SDiv : BinOp::UDiv) : (k_IsSigned ? BinOp::SRem : BinOp::URem);
-        return m_Fn.Binary(kind, x, y);
+        const auto k_Kind =
+            op == "/" ? (k_IsSigned ? BinOp::SDiv : BinOp::UDiv) : (k_IsSigned ? BinOp::SRem : BinOp::URem);
+        return m_Fn.Binary(k_Kind, x, y);
     }
     if (op == "<<" || op == ">>")
     {
@@ -260,14 +266,14 @@ auto Backend::Arithmetic(const Expr& e, const Value& x, const Value& y) -> Value
         // `raw >> 60` on a u64 reaches no crux_panic (--deny-panic-from stays quiet).
         const auto& folded = e.m_Args[1]->m_Constant;
         const bool k_InRange = folded && *folded >= 0 && *folded < k_Width;
-        const Value k_Invalid;
+        Value invalid;
         if (k_InRange)
         {
             // nothing to check
         }
         else if (k_Width <= Maximum(count))
         {
-            k_Invalid = m_Fn.Icmp(Pred::Uge, y, m_Fn.Integer(y.m_Type, std::to_string(t.Bits())));
+            invalid = m_Fn.Icmp(Pred::Uge, y, m_Fn.Integer(y.m_Type, std::to_string(t.Bits())));
         }
         else
         {
@@ -276,29 +282,29 @@ auto Backend::Arithmetic(const Expr& e, const Value& x, const Value& y) -> Value
                 FailInternal("internal error: unsigned shift count narrower than operand");
                 return {};
             }
-            k_Invalid = m_Fn.Icmp(Pred::Slt, y, m_Fn.Integer(y.m_Type, "0"));
+            invalid = m_Fn.Icmp(Pred::Slt, y, m_Fn.Integer(y.m_Type, "0"));
         }
         if (!k_InRange)
         {
-            Guard(k_Invalid, "P0003", e.m_Span);
+            Guard(invalid, "P0003", e.m_Span);
         }
-        auto narrowed = count.Bits() == t.Bits()  ? y
-                        : count.Bits() > t.Bits() ? m_Fn.Cast(CastOp::Trunc, y, x.m_Type)
-                                                  : m_Fn.Cast(CastOp::Zext, y, x.m_Type);
-        auto kind = op == "<<" ? BinOp::Shl : k_IsSigned ? BinOp::AShr : BinOp::LShr;
-        return m_Fn.Binary(kind, x, narrowed);
+        const auto k_Narrowed = count.Bits() == t.Bits()  ? y
+                                : count.Bits() > t.Bits() ? m_Fn.Cast(CastOp::Trunc, y, x.m_Type)
+                                                          : m_Fn.Cast(CastOp::Zext, y, x.m_Type);
+        const auto k_Kind = op == "<<" ? BinOp::Shl : k_IsSigned ? BinOp::AShr : BinOp::LShr;
+        return m_Fn.Binary(k_Kind, x, k_Narrowed);
     }
     if (op == "&" || op == "|" || op == "^")
     {
         return m_Fn.Binary(op == "&" ? BinOp::And : op == "|" ? BinOp::Or : BinOp::Xor, x, y);
     }
-    auto pred = op == "=="   ? Pred::Eq
-                : op == "!=" ? Pred::Ne
-                : op == "<"  ? (k_IsSigned ? Pred::Slt : Pred::Ult)
-                : op == "<=" ? (k_IsSigned ? Pred::Sle : Pred::Ule)
-                : op == ">"  ? (k_IsSigned ? Pred::Sgt : Pred::Ugt)
-                             : (k_IsSigned ? Pred::Sge : Pred::Uge);
-    return m_Fn.Icmp(pred, x, y);
+    const auto k_Pred = op == "=="   ? Pred::Eq
+                        : op == "!=" ? Pred::Ne
+                        : op == "<"  ? (k_IsSigned ? Pred::Slt : Pred::Ult)
+                        : op == "<=" ? (k_IsSigned ? Pred::Sle : Pred::Ule)
+                        : op == ">"  ? (k_IsSigned ? Pred::Sgt : Pred::Ugt)
+                                     : (k_IsSigned ? Pred::Sge : Pred::Uge);
+    return m_Fn.Icmp(k_Pred, x, y);
 }
 auto Backend::ByteOperation(const Expr& e) -> std::optional<Value>
 {
@@ -307,8 +313,8 @@ auto Backend::ByteOperation(const Expr& e) -> std::optional<Value>
     {
         // The view covers the referent's bytes: {&v, size_of(T)}.
         const auto k_Data = Expression(*e.m_Args[0]);
-        auto view = m_Fn.Insert(m_Fn.Poison(Ir(e.m_Type)), data, 0);
-        return m_Fn.Insert(view, m_Fn.SizeOf(Ir(e.m_CastType)), 1);
+        const auto k_View = m_Fn.Insert(m_Fn.Poison(Ir(e.m_Type)), k_Data, 0);
+        return m_Fn.Insert(k_View, m_Fn.SizeOf(Ir(e.m_CastType)), 1);
     }
     if (op == "uninit_value")
     {
@@ -336,9 +342,9 @@ auto Backend::ByteOperation(const Expr& e) -> std::optional<Value>
     if (op == "zeroed" || op == "c_zeroed")
     {
         const auto k_Slot = Scratch(e.m_CastType);
-        m_Fn.RawMemory("llvm.memset.p0.i64", slot.Value(m_Types), m_Fn.Integer(m_Types.I8(), "0"),
+        m_Fn.RawMemory("llvm.memset.p0.i64", k_Slot.Value(m_Types), m_Fn.Integer(m_Types.I8(), "0"),
                        m_Fn.SizeOf(k_Target));
-        return m_Fn.RawLoad(k_Target, slot.Value(m_Types), 0, false);
+        return m_Fn.RawLoad(k_Target, k_Slot.Value(m_Types), 0, false);
     }
     if (op == "bitcast" || op == "transmute")
     {
@@ -352,10 +358,10 @@ auto Backend::ByteOperation(const Expr& e) -> std::optional<Value>
         }
         else
         {
-            m_Fn.Store(Expression(value), slot);
+            m_Fn.Store(Expression(value), k_Slot);
         }
         Consume(value);
-        auto result = m_Fn.RawLoad(k_Target, slot.Value(m_Types), 1, false);
+        auto result = m_Fn.RawLoad(k_Target, k_Slot.Value(m_Types), 1, false);
         if (op == "transmute" && e.m_CastType->Pointer())
         {
             Nonzero(result, e.m_Span); // H2.4a (D587): a direct `T*` target only
@@ -486,8 +492,8 @@ auto Backend::FloatMethod(const Expr& e) -> Value
     const auto k_Runtime = [&](std::string_view name, const std::vector<Value>& args)
     {
         const auto& callee = m_Module.LookupCallee("crux_math_" + std::string(name) + (k_F32 ? "f" : ""));
-        std::vector<Arg> passed(args.begin(), args.end());
-        return m_Fn.Call(callee, passed).value_or(Value{});
+        const std::vector<Arg> k_Passed(args.begin(), args.end());
+        return m_Fn.Call(callee, k_Passed).value_or(Value{});
     };
     if (k_Op == "floor" || k_Op == "ceil" || k_Op == "round" || k_Op == "trunc")
     {
@@ -616,18 +622,18 @@ auto Backend::IntMethod(const Expr& e) -> Value
         }
         else
         {
-            m_Fn.Store(Expression(bytes), slot);
+            m_Fn.Store(Expression(bytes), k_Slot);
         }
         Consume(bytes);
-        const auto k_Value = m_Fn.RawLoad(k_It, slot.Value(m_Types), 1, false);
+        const auto k_Value = m_Fn.RawLoad(k_It, k_Slot.Value(m_Types), 1, false);
         return k_Op == "from_be_bytes" ? k_Swap(k_Value) : k_Value;
     }
     const auto k_X = Expression(*e.m_Args[0]);
     if (k_Op.starts_with("to_") && k_Op.ends_with("_bytes"))
     {
         const auto k_Slot = Scratch(t);
-        m_Fn.Store(k_Op == "to_be_bytes" ? k_Swap(k_X) : k_X, slot);
-        return m_Fn.RawLoad(Ir(e.m_Type), slot.Value(m_Types), 1, false);
+        m_Fn.Store(k_Op == "to_be_bytes" ? k_Swap(k_X) : k_X, k_Slot);
+        return m_Fn.RawLoad(Ir(e.m_Type), k_Slot.Value(m_Types), 1, false);
     }
     if (k_Op == "count_ones" || k_Op == "count_zeros")
     {

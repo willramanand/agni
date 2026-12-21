@@ -2,9 +2,7 @@
 
 #include <cstddef>
 #include <cstdio>
-#include <exception>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -30,10 +28,14 @@ void AddCall(Agni::Function& f, const char* callee)
     f.m_Body->m_Expr->m_Type = Agni::Type{"void"};
     f.m_Body->m_Expr->m_LinkName = callee;
 }
+auto Fail(const char* message) -> int
+{
+    std::fprintf(stderr, "%s\n", message);
+    return 1;
+}
 } // namespace
 
 auto main() -> int
-try
 {
     Agni::Program program;
     program.m_Units.emplace_back(std::make_unique<Agni::Unit>());
@@ -69,24 +71,24 @@ try
     };
     if (k_Classify() != std::vector<bool>{true, true, true, true, false, true, false, true})
     {
-        throw std::runtime_error("cycle, root unit or unknown external");
+        return Fail("cycle, root unit or unknown external");
     }
     inst.m_CalleeUnits[2].insert(0);
     if (k_Classify() != std::vector<bool>{false, false, false, false, false, false, false, true})
     {
-        throw std::runtime_error("transitive user dependency crossed a shared shard");
+        return Fail("transitive user dependency crossed a shared shard");
     }
     inst.m_CalleeUnits[2].clear();
     inst.m_ArgsOf[2].emplace_back("unknown_user_type");
     if (k_Classify()[0])
     {
-        throw std::runtime_error("unknown nominal argument classified as standard");
+        return Fail("unknown nominal argument classified as standard");
     }
     inst.m_ArgsOf[2].clear();
     AddCall(*partition.m_Instances[6], "crux_rt_probe");
     if (!k_Classify()[6])
     {
-        throw std::runtime_error("runtime symbol rejected");
+        return Fail("runtime symbol rejected");
     }
     auto& cast = *partition.m_Instances[6]->m_Body->m_Expr;
     cast.m_Kind = Agni::Expr::Kind::Cast;
@@ -95,22 +97,17 @@ try
     cast.m_FieldNames = {"", "fn3"};
     if (!k_Classify()[6])
     {
-        throw std::runtime_error("resolved standard vtable slot rejected");
+        return Fail("resolved standard vtable slot rejected");
     }
     cast.m_FieldNames = {"fn4"};
     if (k_Classify()[6])
     {
-        throw std::runtime_error("user vtable slot classified as standard");
+        return Fail("user vtable slot classified as standard");
     }
     cast.m_FieldNames = {"crux_rt_probe"};
     if (k_Classify()[6])
     {
-        throw std::runtime_error("runtime symbol accepted as a vtable slot");
+        return Fail("runtime symbol accepted as a vtable slot");
     }
     return 0;
-}
-catch (const std::exception& e)
-{
-    std::fprintf(stderr, "%s\n", e.what());
-    return 1;
 }

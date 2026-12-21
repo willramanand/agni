@@ -22,9 +22,9 @@ void WarmLlvmParallelEmit(const EmitOptions& options, LlvmPoolPolicy pool)
     {
         return;
     }
-    static std::once_flag s_Once;
+    static std::once_flag once;
     std::call_once(
-        k_Once,
+        once,
         [&]
         {
             const auto k_ApiRes = TryGetLlvmApi();

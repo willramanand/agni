@@ -23,7 +23,7 @@ auto Text(const LibClang& clang, CXString value) -> std::string
     return result;
 }
 
-Generator::Generator(const LibClang& clang, const TargetDescription& target, std::vector<fs::path> bound,
+Generator::Generator(const LibClang& clang, const TargetDescription& target, std::vector<Fs::path> bound,
                      const Overlay* overlay, bool com, std::map<std::string, std::vector<std::string>> implement,
                      std::string stripPrefix, std::string dylibTable)
     : m_Clang(clang), m_Windows(std::string_view(target.os) == "windows"),
@@ -219,11 +219,11 @@ void Generator::Constant(const std::string& name, CXType type, const std::string
     // `u64` / `i64`, not `c_ulong` (Linux) vs `c_ulonglong` (Windows) for one
     // `uint64_t` / `0ULL`, so portable code passes `VK_WHOLE_SIZE` to a `u64`
     // field on every target.
-    if (k_Canonical == CxTypeULongLong || (m_Long64 && k_Canonical == CxTypeULong))
+    if (k_Canonical == k_CxTypeULongLong || (m_Long64 && k_Canonical == k_CxTypeULong))
     {
         mapped = "u64";
     }
-    else if (k_Canonical == CxTypeLongLong || (m_Long64 && k_Canonical == CxTypeLong))
+    else if (k_Canonical == k_CxTypeLongLong || (m_Long64 && k_Canonical == k_CxTypeLong))
     {
         mapped = "i64";
     }
@@ -378,8 +378,8 @@ auto Generator::InBoundFile(CXCursor cursor) const -> bool
     {
         return false;
     }
-    const fs::path k_Path = CanonicalOrEmpty(k_Where.m_File);
-    for (const fs::path& root : m_Bound)
+    const Fs::path k_Path = CanonicalOrEmpty(k_Where.m_File);
+    for (const Fs::path& root : m_Bound)
     {
         if (Under(k_Path, root))
         {
@@ -413,8 +413,8 @@ void Generator::Skip(std::string_view kind, const std::string& name, std::string
 // include root.
 auto Generator::Origin(CXCursor cursor) const -> std::string
 {
-    const fs::path k_Path = CanonicalOrEmpty(CursorLocation(cursor).m_File);
-    for (const fs::path& root : m_Bound)
+    const Fs::path k_Path = CanonicalOrEmpty(CursorLocation(cursor).m_File);
+    for (const Fs::path& root : m_Bound)
     {
         if (!k_Path.empty() && Under(k_Path, root))
         {
@@ -432,11 +432,11 @@ auto Generator::Unwrap(CXType type) const -> CXType
 {
     for (;;)
     {
-        if (type.m_Kind == CxTypeAttributed)
+        if (type.m_Kind == k_CxTypeAttributed)
         {
             type = m_Clang.m_ClangTypeGetModifiedType(type);
         }
-        else if (type.m_Kind == CxTypeElaborated)
+        else if (type.m_Kind == k_CxTypeElaborated)
         {
             type = m_Clang.m_ClangTypeGetNamedType(type);
         }
@@ -451,7 +451,7 @@ auto Generator::Unwrap(CXType type) const -> CXType
 // for a non-pointer. Plain C pointers are "unspecified".
 auto Generator::Nullability(CXType type) const -> std::string
 {
-    if (m_Clang.m_ClangGetCanonicalType(type).m_Kind != CxTypePointer)
+    if (m_Clang.m_ClangGetCanonicalType(type).m_Kind != k_CxTypePointer)
     {
         return "";
     }
@@ -560,25 +560,25 @@ void Generator::TopLevel(CXCursor cursor)
     const std::string k_Name = Spelling(cursor);
     switch (cursor.m_Kind)
     {
-    case CxCursorFunctionDecl:
+    case k_CxCursorFunctionDecl:
         BindFunction(cursor, k_Name);
         break;
-    case CxCursorStructDecl:
+    case k_CxCursorStructDecl:
         if (m_Clang.m_ClangIsCursorDefinition(cursor) && !m_Clang.m_ClangCursorIsAnonymous(cursor))
         {
             Record(cursor, k_Name, k_Name);
         }
         break;
-    case CxCursorTypedefDecl:
+    case k_CxCursorTypedefDecl:
         TypedefDecl(cursor, k_Name);
         break;
-    case CxCursorUnionDecl:
+    case k_CxCursorUnionDecl:
         if (m_Clang.m_ClangIsCursorDefinition(cursor) && !m_Clang.m_ClangCursorIsAnonymous(cursor))
         {
             Record(cursor, k_Name, k_Name);
         }
         break;
-    case CxCursorEnumDecl:
+    case k_CxCursorEnumDecl:
         if (!m_Clang.m_ClangIsCursorDefinition(cursor))
         {
             break;
@@ -592,7 +592,7 @@ void Generator::TopLevel(CXCursor cursor)
             EnumDecl(cursor, k_Name);
         }
         break;
-    case CxCursorVarDecl:
+    case k_CxCursorVarDecl:
     {
         // R6a.9d: a `const` variable with a constant initializer (Vulkan's
         // 64-bit flag bits, `static const VkAccessFlagBits2 VK_ACCESS_2_.. =

@@ -1,5 +1,4 @@
-#ifndef AGNI_SRC_FFI_BIND_C_OPTIONS_HPP_
-#define AGNI_SRC_FFI_BIND_C_OPTIONS_HPP_
+#pragma once
 
 #include <cstddef>
 #include <expected>
@@ -106,5 +105,3 @@ auto ParseOptions(int argc, char** argv) -> std::expected<Options, std::string>;
 void Usage(std::ostream& out);
 
 } // namespace Agni::BindC
-
-#endif // AGNI_SRC_FFI_BIND_C_OPTIONS_HPP_

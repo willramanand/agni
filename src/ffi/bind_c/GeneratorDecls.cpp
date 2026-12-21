@@ -92,15 +92,15 @@ auto Generator::EnumMembers(CXCursor cursor, std::string& reason) -> std::option
 {
     const CXType k_Integer = m_Clang.m_ClangGetCanonicalType(m_Clang.m_ClangGetEnumDeclIntegerType(cursor));
     const char* repr = Scalar(k_Integer.m_Kind);
-    if (!repr || k_Integer.m_Kind == CxTypeBool || k_Integer.m_Kind == CxTypeInt128 ||
-        k_Integer.m_Kind == CxTypeUInt128)
+    if (!repr || k_Integer.m_Kind == k_CxTypeBool || k_Integer.m_Kind == k_CxTypeInt128 ||
+        k_Integer.m_Kind == k_CxTypeUInt128)
     {
         reason = std::string("enum integer type has no ") + std::string(BrandTitle()) + " c enum form";
         return std::nullopt;
     }
-    const bool k_IsUnsigned = k_Integer.m_Kind == CxTypeUChar || k_Integer.m_Kind == CxTypeUShort ||
-                              k_Integer.m_Kind == CxTypeUInt || k_Integer.m_Kind == CxTypeULong ||
-                              k_Integer.m_Kind == CxTypeULongLong || k_Integer.m_Kind == CxTypeCharU;
+    const bool k_IsUnsigned = k_Integer.m_Kind == k_CxTypeUChar || k_Integer.m_Kind == k_CxTypeUShort ||
+                              k_Integer.m_Kind == k_CxTypeUInt || k_Integer.m_Kind == k_CxTypeULong ||
+                              k_Integer.m_Kind == k_CxTypeULongLong || k_Integer.m_Kind == k_CxTypeCharU;
     struct State
     {
         Generator* m_Self;
@@ -114,7 +114,7 @@ auto Generator::EnumMembers(CXCursor cursor, std::string& reason) -> std::option
         [](CXCursor child, CXCursor, CXClientData data)
         {
             auto& s = *static_cast<State*>(data);
-            if (child.m_Kind != CxCursorEnumConstantDecl)
+            if (child.m_Kind != k_CxCursorEnumConstantDecl)
             {
                 return CxChildVisitContinue;
             }
@@ -177,7 +177,7 @@ void Generator::BindFunction(CXCursor cursor, const std::string& name)
     // libclang report an attributed type, not the prototype, once
     // IncludeAttributedTypes is on.
     const CXType k_Type = Unwrap(m_Clang.m_ClangGetCursorType(cursor));
-    if (k_Type.m_Kind != CxTypeFunctionProto)
+    if (k_Type.m_Kind != k_CxTypeFunctionProto)
     {
         Skip("function", name, "declared without a prototype");
         return;
@@ -207,7 +207,7 @@ void Generator::BindFunction(CXCursor cursor, const std::string& name)
     std::set<std::string> cParams;
     for (int i = 0; i < k_Named; ++i)
     {
-        cParams.insert(Spelling(m_Clang.m_ClangCursorGetArgument(cursor, unsigned(i))));
+        cParams.insert(Spelling(m_Clang.m_ClangCursorGetArgument(cursor, static_cast<unsigned>(i))));
     }
     const auto* stated = m_Overlay && m_Overlay->m_Params.contains(name) ? &m_Overlay->m_Params.at(name) : nullptr;
     if (stated)
@@ -241,12 +241,13 @@ void Generator::BindFunction(CXCursor cursor, const std::string& name)
     for (int i = 0; i < k_Count; ++i)
     {
         std::optional<Contract> contract;
-        const std::string k_CParam = i < k_Named ? Spelling(m_Clang.m_ClangCursorGetArgument(cursor, unsigned(i))) : "";
+        const std::string k_CParam =
+            i < k_Named ? Spelling(m_Clang.m_ClangCursorGetArgument(cursor, static_cast<unsigned>(i))) : "";
         if (i < k_Named)
         {
-            const unsigned end = OffsetOf(m_Clang.m_ClangGetRangeEnd(
-                m_Clang.m_ClangGetCursorExtent(m_Clang.m_ClangCursorGetArgument(cursor, unsigned(i)))));
-            for (auto site = sites.upper_bound(window); site != sites.end() && site->first <= end; ++site)
+            const unsigned k_End = OffsetOf(m_Clang.m_ClangGetRangeEnd(
+                m_Clang.m_ClangGetCursorExtent(m_Clang.m_ClangCursorGetArgument(cursor, static_cast<unsigned>(i)))));
+            for (auto site = sites.upper_bound(window); site != sites.end() && site->first <= k_End; ++site)
             {
                 if (std::string_view(SalKind(site->second.m_Name)) == "nullable")
                 {
@@ -259,7 +260,7 @@ void Generator::BindFunction(CXCursor cursor, const std::string& name)
                     Skip("contract", name, Cat("parameter ", k_CParam, ": ", why, " (raw declaration only)"));
                 }
             }
-            window = std::max(window, end);
+            window = std::max(window, k_End);
         }
         if (stated && stated->contains(k_CParam))
         {
@@ -302,7 +303,7 @@ void Generator::BindFunction(CXCursor cursor, const std::string& name)
     }
     std::string result;
     const CXType k_ResultType = m_Clang.m_ClangGetResultType(k_Type);
-    if (m_Clang.m_ClangGetCanonicalType(k_ResultType).m_Kind != CxTypeVoid)
+    if (m_Clang.m_ClangGetCanonicalType(k_ResultType).m_Kind != k_CxTypeVoid)
     {
         const auto k_Mapped = MapType(k_ResultType, Use::Value, reason);
         if (!k_Mapped)
@@ -363,12 +364,12 @@ auto Generator::FirstLeafField(CXCursor recordCursor) -> std::string
         [](CXCursor child, CXCursor, CXClientData data)
         {
             auto& s = *static_cast<std::pair<Generator*, std::string>*>(data);
-            if (child.m_Kind == CxCursorFieldDecl)
+            if (child.m_Kind == k_CxCursorFieldDecl)
             {
                 s.second = s.first->Spelling(child);
                 return CxChildVisitBreak;
             }
-            if ((child.m_Kind == CxCursorStructDecl || child.m_Kind == CxCursorUnionDecl) &&
+            if ((child.m_Kind == k_CxCursorStructDecl || child.m_Kind == k_CxCursorUnionDecl) &&
                 s.first->m_Clang.m_ClangCursorIsAnonymousRecordDecl(child))
             {
                 s.second = s.first->FirstLeafField(child);
@@ -387,7 +388,7 @@ void Generator::Record(CXCursor cursor, const std::string& cName, const std::str
     {
         return;
     }
-    const std::string k_Kind = cursor.m_Kind == CxCursorUnionDecl ? "union" : "struct";
+    const std::string k_Kind = cursor.m_Kind == k_CxCursorUnionDecl ? "union" : "struct";
     if (!AsciiCIdentifier(sourceName))
     {
         m_Records[k_Where] = "";
@@ -433,14 +434,15 @@ void Generator::Record(CXCursor cursor, const std::string& cName, const std::str
         std::string m_AgniName;       // this record's Agni name (anonymous members' prefix)
         int m_Anonymous = 0;          // anonymous members so far
         bool m_Partial = false;       // H9.3d: a slot bound as untyped `void*?`
-    } fields{this, {}, {}, {}, {}, cursor.m_Kind == CxCursorUnionDecl, true, 1, {}, k_VtblOf, {}, k_AgniName, 0, false};
+    } fields{this,     {}, {},         {}, {},   cursor.m_Kind == k_CxCursorUnionDecl, true, 1, {},
+             k_VtblOf, {}, k_AgniName, 0,  false};
     m_Clang.m_ClangVisitChildren(
         cursor,
         [](CXCursor child, CXCursor parent, CXClientData data)
         {
             auto& state = *static_cast<Fields*>(data);
             Generator& g = *state.m_Self;
-            if ((child.m_Kind == CxCursorStructDecl || child.m_Kind == CxCursorUnionDecl) &&
+            if ((child.m_Kind == k_CxCursorStructDecl || child.m_Kind == k_CxCursorUnionDecl) &&
                 g.m_Clang.m_ClangCursorIsAnonymousRecordDecl(child))
             {
                 // RF1.e (D-C375): a C11 anonymous member (`union { WORD AllFlags;
@@ -479,7 +481,7 @@ void Generator::Record(CXCursor cursor, const std::string& cName, const std::str
                                   ", offset_bits = " + std::to_string(k_Offset) + " }";
                 return CxChildVisitContinue;
             }
-            if (child.m_Kind != CxCursorFieldDecl)
+            if (child.m_Kind != k_CxCursorFieldDecl)
             {
                 return CxChildVisitContinue;
             }
@@ -511,7 +513,7 @@ void Generator::Record(CXCursor cursor, const std::string& cName, const std::str
             const CXType k_FieldType = g.m_Clang.m_ClangGetCursorType(child);
             std::optional<std::string> mapped;
             const CXType k_Canonical = g.m_Clang.m_ClangGetCanonicalType(k_FieldType);
-            if (!bits.empty() && k_Canonical.m_Kind == CxTypeEnum)
+            if (!bits.empty() && k_Canonical.m_Kind == k_CxTypeEnum)
             {
                 // E0842: `bits` needs an integer field type, so a bit-field of enum
                 // type binds as the enum's integer type (same storage in C).
@@ -528,9 +530,9 @@ void Generator::Record(CXCursor cursor, const std::string& cName, const std::str
                     state.m_Reason = "an enum bit-field has no " + std::string(BrandTitle()) + " integer type";
                 }
             }
-            else if (!state.m_VtblOf.empty() && k_Canonical.m_Kind == CxTypePointer &&
+            else if (!state.m_VtblOf.empty() && k_Canonical.m_Kind == k_CxTypePointer &&
                      g.m_Clang.m_ClangGetCanonicalType(g.m_Clang.m_ClangGetPointeeType(k_Canonical)).m_Kind ==
-                         CxTypeFunctionProto)
+                         k_CxTypeFunctionProto)
             {
                 // H9.3b: a method slot: never null in a live vtable, `this`
                 // non-null.
@@ -562,7 +564,7 @@ void Generator::Record(CXCursor cursor, const std::string& cName, const std::str
                     [](CXCursor parm, CXCursor, CXClientData data)
                     {
                         const auto& s = *static_cast<std::pair<Generator*, ComSlot*>*>(data);
-                        if (parm.m_Kind == CxCursorParmDecl)
+                        if (parm.m_Kind == k_CxCursorParmDecl)
                         {
                             s.second->m_Params.push_back(s.first->Spelling(parm));
                             const unsigned k_From =
@@ -585,11 +587,11 @@ void Generator::Record(CXCursor cursor, const std::string& cName, const std::str
                 // { UINT Slot; } VertexBuffer;`, also an array of one) binds that
                 // record as `Outer_field` first, so map_type finds it.
                 CXType element = k_Canonical;
-                while (element.m_Kind == CxTypeConstantArray)
+                while (element.m_Kind == k_CxTypeConstantArray)
                 {
                     element = g.m_Clang.m_ClangGetCanonicalType(g.m_Clang.m_ClangGetArrayElementType(element));
                 }
-                if (element.m_Kind == CxTypeRecord)
+                if (element.m_Kind == k_CxTypeRecord)
                 {
                     const CXCursor k_Definition =
                         g.m_Clang.m_ClangGetCursorDefinition(g.m_Clang.m_ClangGetTypeDeclaration(element));
@@ -600,11 +602,11 @@ void Generator::Record(CXCursor cursor, const std::string& cName, const std::str
                     }
                 }
                 mapped = g.MapType(k_FieldType, Use::Field, state.m_Reason);
-                if (!mapped && k_Canonical.m_Kind == CxTypePointer)
+                if (!mapped && k_Canonical.m_Kind == k_CxTypePointer)
                 {
                     const CXType k_Pointee =
                         g.m_Clang.m_ClangGetCanonicalType(g.m_Clang.m_ClangGetPointeeType(k_Canonical));
-                    if (k_Pointee.m_Kind == CxTypeFunctionProto && g.m_Clang.m_ClangIsFunctionTypeVariadic(k_Pointee))
+                    if (k_Pointee.m_Kind == k_CxTypeFunctionProto && g.m_Clang.m_ClangIsFunctionTypeVariadic(k_Pointee))
                     {
                         state.m_Reason.clear();
                         mapped = "void*?";
@@ -786,7 +788,7 @@ void Generator::TypedefDecl(CXCursor cursor, const std::string& name)
     }
     const CXType k_Declared = m_Clang.m_ClangGetTypedefDeclUnderlyingType(cursor);
     const CXType k_Underlying = Unwrap(k_Declared);
-    if (k_Underlying.m_Kind == CxTypeRecord)
+    if (k_Underlying.m_Kind == k_CxTypeRecord)
     {
         const CXCursor k_Declaration = m_Clang.m_ClangGetTypeDeclaration(k_Underlying);
         if (m_Clang.m_ClangCursorIsAnonymous(k_Declaration))
@@ -830,7 +832,7 @@ void Generator::TypedefDecl(CXCursor cursor, const std::string& name)
             }
         }
     }
-    if (k_Underlying.m_Kind == CxTypeEnum)
+    if (k_Underlying.m_Kind == k_CxTypeEnum)
     {
         const CXCursor k_Declaration = m_Clang.m_ClangGetTypeDeclaration(k_Underlying);
         const CXCursor k_Definition = m_Clang.m_ClangGetCursorDefinition(k_Declaration);
@@ -877,7 +879,7 @@ void Generator::TypedefDecl(CXCursor cursor, const std::string& name)
     // `typedef T U;`) aliases the opaque type and stays pointer-only.
     const CXType k_CanonUnderlying = m_Clang.m_ClangGetCanonicalType(k_Underlying);
     const bool k_OpaqueAlias =
-        k_CanonUnderlying.m_Kind == CxTypeRecord &&
+        k_CanonUnderlying.m_Kind == k_CxTypeRecord &&
         Invalid(m_Clang.m_ClangGetCursorDefinition(m_Clang.m_ClangGetTypeDeclaration(k_CanonUnderlying)));
     const auto k_Mapped = FixedHresult(name, k_Underlying)
                               ? std::optional<std::string>{"i32"}

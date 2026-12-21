@@ -105,11 +105,11 @@ void SettleLoweringMemos(const Program& program)
     const ArrayPassing k_Passing(program, program.m_NominalContainsArray.get());
     for (const auto& entry : *program.m_Enumerations)
     {
-        k_Passing.Nominal(entry.first, true);
+        (void)k_Passing.Nominal(entry.first, true);
     }
     for (const auto& entry : *program.m_Structures)
     {
-        k_Passing.Nominal(entry.first, false);
+        (void)k_Passing.Nominal(entry.first, false);
     }
 }
 
