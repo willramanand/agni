@@ -438,12 +438,12 @@ auto PipeWriteExactSync(HANDLE pipe, const void* src, size_t len) -> bool
 
 auto ReadFrameFromPipeSync(HANDLE pipe, DaemonFrame& out) -> bool
 {
-    std::array<char, daemon_header_bytes> hdr{};
+    std::array<char, k_DaemonHeaderBytes> hdr{};
     if (!PipeReadExactSync(pipe, hdr.data(), hdr.size()))
     {
         return false;
     }
-    if (std::memcmp(hdr.data(), daemon_magic, sizeof(daemon_magic)) != 0)
+    if (std::memcmp(hdr.data(), k_DaemonMagic, sizeof(k_DaemonMagic)) != 0)
     {
         return false;
     }
@@ -455,16 +455,16 @@ auto ReadFrameFromPipeSync(HANDLE pipe, DaemonFrame& out) -> bool
     {
         return false;
     }
-    if (ver != daemon_protocol_version || !ValidMsgType(typeRaw) || payloadLen > daemon_max_frame_bytes)
+    if (ver != k_DaemonProtocolVersion || !ValidMsgType(typeRaw) || payloadLen > k_DaemonMaxFrameBytes)
     {
         return false;
     }
-    out.version = ver;
-    out.type = static_cast<DaemonMsgType>(typeRaw);
-    out.payload.resize(payloadLen);
-    if (payloadLen > 0 && !PipeReadExactSync(pipe, out.payload.data(), payloadLen))
+    out.m_Version = ver;
+    out.m_Type = static_cast<DaemonMsgType>(typeRaw);
+    out.m_Payload.resize(payloadLen);
+    if (payloadLen > 0 && !PipeReadExactSync(pipe, out.m_Payload.data(), payloadLen))
     {
-        out.payload.clear();
+        out.m_Payload.clear();
         return false;
     }
     return true;
@@ -472,12 +472,12 @@ auto ReadFrameFromPipeSync(HANDLE pipe, DaemonFrame& out) -> bool
 
 auto ReadFrameFromPipeOverlapped(HANDLE pipe, DaemonFrame& out, DWORD timeoutMs) -> bool
 {
-    std::array<char, daemon_header_bytes> hdr{};
+    std::array<char, k_DaemonHeaderBytes> hdr{};
     if (!PipeReadExactOverlapped(pipe, hdr.data(), hdr.size(), timeoutMs))
     {
         return false;
     }
-    if (std::memcmp(hdr.data(), daemon_magic, sizeof(daemon_magic)) != 0)
+    if (std::memcmp(hdr.data(), k_DaemonMagic, sizeof(k_DaemonMagic)) != 0)
     {
         return false;
     }
@@ -489,16 +489,16 @@ auto ReadFrameFromPipeOverlapped(HANDLE pipe, DaemonFrame& out, DWORD timeoutMs)
     {
         return false;
     }
-    if (ver != daemon_protocol_version || !ValidMsgType(typeRaw) || payloadLen > daemon_max_frame_bytes)
+    if (ver != k_DaemonProtocolVersion || !ValidMsgType(typeRaw) || payloadLen > k_DaemonMaxFrameBytes)
     {
         return false;
     }
-    out.version = ver;
-    out.type = static_cast<DaemonMsgType>(typeRaw);
-    out.payload.resize(payloadLen);
-    if (payloadLen > 0 && !PipeReadExactOverlapped(pipe, out.payload.data(), payloadLen, timeoutMs))
+    out.m_Version = ver;
+    out.m_Type = static_cast<DaemonMsgType>(typeRaw);
+    out.m_Payload.resize(payloadLen);
+    if (payloadLen > 0 && !PipeReadExactOverlapped(pipe, out.m_Payload.data(), payloadLen, timeoutMs))
     {
-        out.payload.clear();
+        out.m_Payload.clear();
         return false;
     }
     return true;

@@ -142,7 +142,7 @@ auto TryReadSourcePlan(Source& diagnostics, const Fs::path& path, const std::str
     auto parsed = TryParseToml(input.m_Text);
     if (!parsed)
     {
-        return k_Fail(parsed.error().description);
+        return k_Fail(parsed.error().m_Description);
     }
     auto& data = *parsed;
     for (const auto& [key, unused] : data)
@@ -171,7 +171,7 @@ auto TryReadSourcePlan(Source& diagnostics, const Fs::path& path, const std::str
                          [](const toml::node& name)
                          {
                              const auto* textNode = name.as_string();
-                             return textNode && valid_build_name(textNode->get());
+                             return textNode && ValidBuildName(textNode->get());
                          }))
         {
             return k_Fail("source-plan profiles must be 1 or 2 profile names");
@@ -195,15 +195,15 @@ auto TryReadSourcePlan(Source& diagnostics, const Fs::path& path, const std::str
             return list;
         }
         const auto* array = table[key].as_array();
-        if (!array || array->size() > max_build_features)
+        if (!array || array->size() > k_MaxBuildFeatures)
         {
             return std::unexpected("source-plan package " + std::string(key) + " must be an array of at most " +
-                                   std::to_string(max_build_features) + " names");
+                                   std::to_string(k_MaxBuildFeatures) + " names");
         }
         for (const auto& item : *array)
         {
             const auto* textNode = item.as_string();
-            if (!textNode || !valid_build_name(textNode->get()))
+            if (!textNode || !ValidBuildName(textNode->get()))
             {
                 return std::unexpected("source-plan package " + std::string(key) + " holds feature names");
             }

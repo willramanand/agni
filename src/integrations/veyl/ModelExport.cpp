@@ -183,7 +183,7 @@ auto TryOpen(const Source& entry, const Fs::path& file) -> std::expected<std::un
     auto tableRes = TryParseToml(k_Read.m_Text, file.string());
     if (!tableRes)
     {
-        return std::unexpected(tableRes.error().description);
+        return std::unexpected(tableRes.error().m_Description);
     }
     const auto& table = *tableRes;
     for (const auto& [key, _] : table)
@@ -451,7 +451,7 @@ struct Exporter
         const bool k_Optional = field.m_Type.m_Form == Type::Form::Optional;
         const auto& base = k_Optional ? *field.m_Type.m_Element : field.m_Type;
         const auto& key = base.m_Name.Str();
-        const bool k_Text = is_owned_string_type(base);
+        const bool k_Text = IsOwnedStringType(base);
         const auto k_Member = m_EnumTypes.find(key);
         if (base.m_Form != Type::Form::Named ||
             (!k_Text && k_Member == m_EnumTypes.end() && key != "i64" && key != "bool" && key != "f64"))

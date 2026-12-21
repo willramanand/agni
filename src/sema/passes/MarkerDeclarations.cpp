@@ -217,7 +217,7 @@ auto MarkerNeeds(const Unit& unit, const ConformanceDecl& decl, const std::vecto
                         message += ": ";
                         message += bound;
                         message += "' is not a marker condition";
-                        auto d = DiagnosticRules::error(source, DiagnosticRules::marker_condition, p.m_Span,
+                        auto d = DiagnosticRules::Error(source, DiagnosticRules::k_MarkerCondition, p.m_Span,
                                                         std::move(message), "constrain-marker",
                                                         "Review the declaration and restrict its conditions to marker "
                                                         "bounds.");
@@ -250,7 +250,7 @@ auto MarkerNeeds(const Unit& unit, const ConformanceDecl& decl, const std::vecto
             if (argument.m_Value || argument.m_Type.m_Form != Type::Form::Named || argument.m_Type.m_Args ||
                 argument.m_Type.m_Name.Str().find("::") != std::string::npos)
             {
-                auto d = DiagnosticRules::error(source, DiagnosticRules::marker_arguments, decl.m_TargetSpan,
+                auto d = DiagnosticRules::Error(source, DiagnosticRules::k_MarkerArguments, decl.m_TargetSpan,
                                                 "a capability statement names the type's parameters "
                                                 "(`Wrap<T: Copy> impl Copy;`), not type arguments",
                                                 "declare-marker",
@@ -291,7 +291,7 @@ auto MarkerNeeds(const Unit& unit, const ConformanceDecl& decl, const std::vecto
             message += "', not '";
             message += names[i].first;
             message += "' (a head is every instance, not one type argument)";
-            auto d = DiagnosticRules::error(source, DiagnosticRules::marker_parameters, names[i].second,
+            auto d = DiagnosticRules::Error(source, DiagnosticRules::k_MarkerParameters, names[i].second,
                                             std::move(message), "declare-marker",
                                             "Use the declared parameter names in order after reviewing the "
                                             "declaration.");
@@ -395,7 +395,7 @@ void RegisterMarkerOverrides(Unit& unit, DeclarationRecovery& recovery)
                     {
                         return FailNonThrowing(source, "E0864", message, decl.m_InterfaceSpan);
                     }
-                    auto d = DiagnosticRules::error(source, DiagnosticRules::marker_inferred, decl.m_InterfaceSpan,
+                    auto d = DiagnosticRules::Error(source, DiagnosticRules::k_MarkerInferred, decl.m_InterfaceSpan,
                                                     std::move(message), "declare-marker",
                                                     "Remove the explicit marker and let the "
                                                     "compiler check the type's fields.");
@@ -517,7 +517,7 @@ void RegisterMarkerOverrides(Unit& unit, DeclarationRecovery& recovery)
                     {
                         return FailNonThrowing(source, "E0864", message, decl.m_Span);
                     }
-                    auto d = DiagnosticRules::error(source, DiagnosticRules::marker_invariant, decl.m_Span,
+                    auto d = DiagnosticRules::Error(source, DiagnosticRules::k_MarkerInvariant, decl.m_Span,
                                                     std::move(message), "assert-marker",
                                                     "Remove the assertion or document the reviewed invariant directly "
                                                     "above "

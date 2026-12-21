@@ -163,7 +163,7 @@ LinkRuntime::LinkRuntime(const FileRequest& fileRequest, const FilePlan& filePla
         m_Ok = false;
         return;
     }
-    runtimeStage.stop();
+    runtimeStage.Stop();
 
     // L5.1b: OS import libraries from reached `@link::library` externs plus any
     // OS system libraries required by linked vendored C static archives, once
@@ -176,7 +176,7 @@ LinkRuntime::LinkRuntime(const FileRequest& fileRequest, const FilePlan& filePla
             std::find(m_SystemLinks.begin(), m_SystemLinks.end(), system) == m_SystemLinks.end())
         {
             m_SystemLinks.emplace_back(system);
-            m_SystemLinkArgs.push_back(link_library_argument(*filePlan.m_Selected, system));
+            m_SystemLinkArgs.push_back(LinkLibraryArgument(*filePlan.m_Selected, system));
         }
     };
     for (const auto& system : linkDemands.m_SystemLinks)
@@ -185,7 +185,7 @@ LinkRuntime::LinkRuntime(const FileRequest& fileRequest, const FilePlan& filePla
     }
     for (const auto& vlib : m_Vendored.m_Libs)
     {
-        for (const auto k_System : VendorArchiveSystemLinks(vlib, filePlan.m_Selected->os))
+        for (const auto k_System : VendorArchiveSystemLinks(vlib, filePlan.m_Selected->m_Os))
         {
             k_AddSystemLink(k_System);
         }

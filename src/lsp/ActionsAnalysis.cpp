@@ -36,19 +36,19 @@ namespace Agni::Lsp
 // A bare binding can be a function value as well as a constant.
 auto ImportCandidate(const DiagnosticFacts& facts, int kind) -> bool
 {
-    if (facts.m_Rule == DiagnosticRules::unknown_type.name)
+    if (facts.m_Rule == DiagnosticRules::k_UnknownType.m_Name)
     {
         return kind == 23 || kind == 10 || kind == 26; // struct, enum or type alias
     }
-    if (facts.m_Rule == DiagnosticRules::unknown_function.name)
+    if (facts.m_Rule == DiagnosticRules::k_UnknownFunction.m_Name)
     {
         return kind == 12;
     }
-    if (facts.m_Rule == DiagnosticRules::unknown_constant.name)
+    if (facts.m_Rule == DiagnosticRules::k_UnknownConstant.m_Name)
     {
         return kind == 14;
     }
-    return facts.m_Rule == DiagnosticRules::unknown_binding.name && (kind == 12 || kind == 14);
+    return facts.m_Rule == DiagnosticRules::k_UnknownBinding.m_Name && (kind == 12 || kind == 14);
 }
 
 auto ActionIdentifierChar(char c) -> bool

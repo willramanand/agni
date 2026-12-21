@@ -222,7 +222,7 @@ auto BorrowChecker::WholeParameter(const Path& path, const Type& type) const -> 
 void BorrowChecker::PathMove(Span span, Span moved, const std::string& message, bool field, bool overwrite) const
 {
     auto diagnostic =
-        DiagnosticRules::error(m_Source, field ? DiagnosticRules::path_field_move : DiagnosticRules::path_move, span,
+        DiagnosticRules::Error(m_Source, field ? DiagnosticRules::k_PathFieldMove : DiagnosticRules::k_PathMove, span,
                                message, overwrite ? "write-field" : "use",
                                overwrite ? "Reinitialize the whole moved field before writing one of its "
                                            "parts."
@@ -290,7 +290,7 @@ void BorrowChecker::RequireReady(const Local& local, Span span)
     }
     if (type->Reference() && local.m_Value.m_Terminal && local.m_Value.m_References.Empty())
     {
-        FailBorrowRule(m_Source, DiagnosticRules::reference_liveness, span,
+        FailBorrowRule(m_Source, DiagnosticRules::k_ReferenceLiveness, span,
                        "reference liveness could not be established", "use-reference",
                        "Borrow the source again at the point of use.", DiagnosticPlace(nullptr, span),
                        {{"expression", span, "this use has no known live loan"}});

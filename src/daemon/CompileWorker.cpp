@@ -150,12 +150,12 @@ void CompileWorker::Run()
             } const k_InflightGuard{item, *this};
             DaemonCompileResp cresp = m_Ctx.m_Handler(item.m_Req);
             const uint64_t k_Served = m_Ctx.m_RequestsServed.fetch_add(1, std::memory_order_acq_rel) + 1;
-            cresp.requests_served = k_Served;
-            cresp.rss_mib = daemon_current_rss_mib();
-            cresp.cache_entries = m_Ctx.m_CacheCount ? m_Ctx.m_CacheCount() : 0;
-            if (const auto k_Body = encode_compile_resp(cresp))
+            cresp.m_RequestsServed = k_Served;
+            cresp.m_RssMib = DaemonCurrentRssMib();
+            cresp.m_CacheEntries = m_Ctx.m_CacheCount ? m_Ctx.m_CacheCount() : 0;
+            if (const auto k_Body = EncodeCompileResp(cresp))
             {
-                if (const auto k_RespBytes = encode_daemon_frame(DaemonMsgType::CompileResp, *k_Body))
+                if (const auto k_RespBytes = EncodeDaemonFrame(DaemonMsgType::CompileResp, *k_Body))
                 {
 #ifdef _WIN32
                     if (PipeWriteExactOverlapped(item.m_Pipe, k_RespBytes->data(), k_RespBytes->size(), 30000))

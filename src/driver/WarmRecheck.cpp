@@ -69,7 +69,7 @@ auto Eligible(const FileRequest& fileRequest, const FilePlan& filePlan, const Mo
                                             {
                                                 return !imp.m_TargetConditions.empty();
                                             });
-    return daemon_is_server_process() && (fileRequest.m_Command == "build" || fileRequest.m_Command == "check") &&
+    return DaemonIsServerProcess() && (fileRequest.m_Command == "build" || fileRequest.m_Command == "check") &&
            !options.m_SyntaxFailed && !fileRequest.m_NoIncremental && !options.m_Retry &&
            options.m_Fault == IrFault::None && !filePlan.m_Library && !fileRequest.m_TestBuild &&
            !fileRequest.m_BenchBuild && !fileRequest.m_EmitLlvm && !fileRequest.m_EmitObj &&
@@ -98,21 +98,21 @@ auto BuildWarmKey(const FileRequest& fileRequest, const FilePlan& filePlan, cons
     k_AddField(source.m_Path);
     k_AddField(fileRequest.m_ModuleRoot.string());
     k_AddField(fileRequest.m_StdRoot.string());
-    k_AddField(filePlan.m_Selected->name);
-    k_AddField(target_description_json(*filePlan.m_Selected));
-    k_AddField(build_conditions_key(filePlan.m_Build));
+    k_AddField(filePlan.m_Selected->m_Name);
+    k_AddField(TargetDescriptionJson(*filePlan.m_Selected));
+    k_AddField(BuildConditionsKey(filePlan.m_Build));
     std::string profilesKey;
-    for (const auto& p : filePlan.m_Build.profiles)
+    for (const auto& p : filePlan.m_Build.m_Profiles)
     {
         profilesKey += p;
         profilesKey += ',';
     }
     k_AddField(profilesKey);
-    k_AddField(filePlan.m_Build.resolved_cpu);
-    k_AddField(filePlan.m_Build.resolved_features);
+    k_AddField(filePlan.m_Build.m_ResolvedCpu);
+    k_AddField(filePlan.m_Build.m_ResolvedFeatures);
     k_AddField(filePlan.m_SourcePlan ? filePlan.m_SourcePlan->m_Identity : std::string());
     k_AddField(fileRequest.m_Command);
-    k_AddField(std::to_string(buildIdentity.m_Request.borrow_work_scale));
+    k_AddField(std::to_string(buildIdentity.m_Request.m_BorrowWorkScale));
     k_AddField(std::to_string(ErrorLimit()));
     k_AddField(filePlan.m_Option);
     k_AddField(O2CgusName(GetO2Cgus()));
@@ -243,14 +243,14 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
     const std::size_t k_ValWorkers = fileRequest.m_Jobs ? fileRequest.m_Jobs : DefaultWorkers(64);
     WarmProgramDiff diff;
     bool blockerClear = true;
-    timings.measure(
+    timings.Measure(
         "load_modules",
         [&]
         {
             if (DaemonDiffWarmProgram(*candidate, source, SourceSizeLimit(), k_ValWorkers, diff) && diff.m_RootDirty)
             {
                 blockerClear =
-                    root_blocker(*candidate->m_Program, module, filePlan.m_SourcePlan.get(), source.m_Text.size())
+                    RootBlocker(*candidate->m_Program, module, filePlan.m_SourcePlan.get(), source.m_Text.size())
                         .empty();
             }
         });
@@ -283,7 +283,7 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
             checks["types"] = "passed";
             checks["ownership"] = "passed";
             active.clear();
-            timings.counters.modules_checked = 0;
+            timings.m_Counters.m_ModulesChecked = 0;
             source.m_Warnings = candidate->m_UnitWarnings[0];
             AppendNonRootWarnings(source, *candidate);
             warm.m_Cached = std::move(candidate);
@@ -315,10 +315,10 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
                 }
                 double nrResolveMs = 0.0;
                 double nrBorrowMs = 0.0;
-                const auto k_Report = progress::CurrentPassReport();
+                const auto k_Report = Progress::CurrentPassReport();
                 const auto k_Nr =
                     RecheckNonRootBodies(*candidate->m_Program, dirtyInputs, options.m_Executable,
-                                         timings.counters.borrow_work, &nrResolveMs, &nrBorrowMs, &k_Report);
+                                         timings.m_Counters.m_BorrowWork, &nrResolveMs, &nrBorrowMs, &k_Report);
                 if (k_Nr.m_SyntaxOrCheckError)
                 {
                     if (diff.m_RootDirty)
@@ -358,8 +358,8 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
                 }
                 else
                 {
-                    timings.stages["resolve_and_typecheck"] += nrResolveMs;
-                    timings.stages["reference_loans"] += nrBorrowMs;
+                    timings.m_Stages["resolve_and_typecheck"] += nrResolveMs;
+                    timings.m_Stages["reference_loans"] += nrBorrowMs;
                     checkedNonRoot = k_Nr.m_CheckedUnits;
                     for (const std::size_t k_U : checkedNonRoot)
                     {
@@ -380,7 +380,7 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
                 checks["types"] = "passed";
                 checks["ownership"] = "passed";
                 active.clear();
-                timings.counters.modules_checked = checkedNonRoot.size();
+                timings.m_Counters.m_ModulesChecked = checkedNonRoot.size();
                 source.m_Warnings = candidate->m_UnitWarnings[0];
                 AppendNonRootWarnings(source, *candidate);
                 warm.m_DirtyUnits = std::move(checkedNonRoot);
@@ -406,7 +406,7 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
                     if (k_U < candidate->m_UnitInputs.size())
                     {
                         candidate->m_UnitInputs[k_U] =
-                            UnitInputDigest(*candidate->m_Program, k_U, &timings.counters.bytes_hashed);
+                            UnitInputDigest(*candidate->m_Program, k_U, &timings.m_Counters.m_BytesHashed);
                     }
                     if (k_U < candidate->m_SourceFingerprints.size())
                     {
@@ -429,7 +429,7 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
                 // Run prepare_root BEFORE forget_root_checking so an invalid
                 // `@target::...` error in root leaves `candidate->program`
                 // completely untouched!
-                prepare_root(source, module, filePlan.m_SourcePlan.get(), filePlan.m_Build, inactive);
+                PrepareRoot(source, module, filePlan.m_SourcePlan.get(), filePlan.m_Build, inactive);
                 if (HasThreadBail())
                 {
                     stopped = true;
@@ -437,7 +437,7 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
                 else
                 {
                     ForgetRootChecking(*candidate->m_Program);
-                    install_root(*candidate->m_Program, source, std::move(module), std::move(inactive));
+                    InstallRoot(*candidate->m_Program, source, std::move(module), std::move(inactive));
                     rootInstalled = true;
                     if (!RefuseStdOnly(*candidate->m_Program->m_Units[0]))
                     {
@@ -445,8 +445,8 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
                     }
                     else
                     {
-                        const auto k_Report = progress::CurrentPassReport();
-                        timings.measure("resolve_and_typecheck",
+                        const auto k_Report = Progress::CurrentPassReport();
+                        timings.Measure("resolve_and_typecheck",
                                         [&]
                                         {
                                             RecheckRoot(*candidate->m_Program, options.m_Executable, needsFull,
@@ -491,12 +491,12 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
                     active = "ownership";
                     bool ownershipFailed = false;
                     ClearThreadBail();
-                    const auto k_Report = progress::CurrentPassReport();
-                    timings.measure("reference_loans",
+                    const auto k_Report = Progress::CurrentPassReport();
+                    timings.Measure("reference_loans",
                                     [&]
                                     {
-                                        CheckBorrows(*candidate->m_Program, timings.counters.borrow_work, true, nullptr,
-                                                     &k_Report);
+                                        CheckBorrows(*candidate->m_Program, timings.m_Counters.m_BorrowWork, true,
+                                                     nullptr, &k_Report);
                                     });
                     if (HasThreadBail() || !source.m_Diagnostics.empty())
                     {
@@ -535,7 +535,7 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
                     warm.m_RootDirty = true;
                     warm.m_DirtyUnits.push_back(0);
                     warm.m_DirtyUnits.insert(warm.m_DirtyUnits.end(), checkedNonRoot.begin(), checkedNonRoot.end());
-                    timings.counters.modules_checked = warm.m_DirtyUnits.size();
+                    timings.m_Counters.m_ModulesChecked = warm.m_DirtyUnits.size();
                     warm.m_Cached = std::move(candidate);
                     warm.m_Reused = true;
                     module = Module{};

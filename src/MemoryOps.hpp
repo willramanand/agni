@@ -3,27 +3,28 @@
 #include <array>
 #include <string_view>
 
-namespace Agni {
+namespace Agni
+{
 
 // H4.2 (history.md#memory-model B, D-H4.3): the compiler-provided `Atomic<T>` methods (each also as
 // `<name>_explicit` taking `orders` constant `MemoryOrder`s after the values).
 // `parameters` / `result` = the signature after the name (`(<parameters>)`
 // then `result`); `values` = value arguments after the receiver; `integer_only` = no bool /
 // pointer `T`; `bitwise` = bool allowed (and / or / xor).
-struct AtomicOperation {
-    std::string_view name;
-    std::string_view parameters, result;
-    unsigned values, orders;
-    bool integer_only, bitwise;
+struct AtomicOperation
+{
+    std::string_view m_Name;
+    std::string_view m_Parameters, m_Result;
+    unsigned m_Values, m_Orders;
+    bool m_IntegerOnly, m_Bitwise;
 };
 
-inline constexpr std::array<AtomicOperation, 13> atomic_methods = {{
+inline constexpr std::array<AtomicOperation, 13> k_AtomicMethods = {{
     {"load", "self: &Self", ": T", 0, 1, false, false},
     {"store", "self: &Self, value: T", "", 1, 1, false, false},
     {"swap", "self: &Self, value: T", ": T", 1, 1, false, false},
     {"compare_exchange", "self: &Self, expected: T, desired: T", ": T fails T", 2, 2, false, false},
-    {"compare_exchange_weak", "self: &Self, expected: T, desired: T", ": T fails T", 2, 2, false,
-     false},
+    {"compare_exchange_weak", "self: &Self, expected: T, desired: T", ": T fails T", 2, 2, false, false},
     {"fetch_add_wrapping", "self: &Self, value: T", ": T", 1, 1, true, false},
     {"fetch_sub_wrapping", "self: &Self, value: T", ": T", 1, 1, true, false},
     {"fetch_and", "self: &Self, value: T", ": T", 1, 1, true, true},
@@ -37,20 +38,24 @@ inline constexpr std::array<AtomicOperation, 13> atomic_methods = {{
 // D-H4.5: which ops an `Atomic<T>` has for its `T`: integers all; bool load / store / swap /
 // compare_exchange + and / or / xor; pointers load / store / swap / compare_exchange. One rule
 // for the checker (E0102) and the LSP member list.
-inline constexpr bool atomic_method_allowed(const AtomicOperation& op, bool pointer, bool flag) {
-    return !op.integer_only || !(pointer || flag) || (flag && op.bitwise);
+inline constexpr auto AtomicMethodAllowed(const AtomicOperation& op, bool pointer, bool flag) -> bool
+{
+    return !op.m_IntegerOnly || !(pointer || flag) || (flag && op.m_Bitwise);
 }
 
 // The table row for `name` (`load`, `load_explicit`, ..), or null; `is_explicit` tells which.
-inline constexpr const AtomicOperation* find_atomic_method(std::string_view name,
-                                                           bool& is_explicit) {
-    constexpr std::string_view suffix = "_explicit";
-    is_explicit = name.ends_with(suffix);
-    if (is_explicit) {
-        name.remove_suffix(suffix.size());
+inline constexpr auto FindAtomicMethod(std::string_view name, bool& isExplicit) -> const AtomicOperation*
+{
+    constexpr std::string_view k_Suffix = "_explicit";
+    isExplicit = name.ends_with(k_Suffix);
+    if (isExplicit)
+    {
+        name.remove_suffix(k_Suffix.size());
     }
-    for (const auto& op : atomic_methods) {
-        if (op.name == name) {
+    for (const auto& op : k_AtomicMethods)
+    {
+        if (op.m_Name == name)
+        {
             return &op;
         }
     }

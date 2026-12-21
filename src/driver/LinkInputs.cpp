@@ -53,7 +53,7 @@ auto OrderLinkInputs(const SharedDependencyPlan& plan, const SharedDependencies&
         {
             const StageScope k_BundleStage("std_bundle");
             stdBundlePath = PrepareStdBundle(
-                plan.m_CacheState.k_Secret, plan.m_FilePlan.m_Triple, plan.m_FilePlan.m_Selected->arch,
+                plan.m_CacheState.k_Secret, plan.m_FilePlan.m_Triple, plan.m_FilePlan.m_Selected->m_Arch,
                 std::move(stdMembers), usePersistentLinkCache ? plan.m_FileRequest.m_CacheRoot : Fs::path{},
                 plan.m_Staging.m_Path / (coffIndexedBundle ? "std-bundle.lib" : "std-bundle.a"),
                 usePersistentLinkCache ? &plan.m_CacheState.m_StatIndex : nullptr, coffIndexedBundle);
@@ -119,9 +119,9 @@ auto OrderLinkInputs(const SharedDependencyPlan& plan, const SharedDependencies&
     linkInputs.push_back(plan.m_Runtime.m_LinkedInt128.string());
     for (const size_t k_Size : plan.m_Artifacts.m_Sizes)
     {
-        plan.m_Timings.counters.link_input_bytes += k_Size;
+        plan.m_Timings.m_Counters.m_LinkInputBytes += k_Size;
     }
-    plan.m_Timings.counters.link_input_bytes +=
+    plan.m_Timings.m_Counters.m_LinkInputBytes +=
         plan.m_FilePlan.m_RuntimeBytes.size() + plan.m_FilePlan.m_Int128Bytes.size();
 
     return linkInputs;

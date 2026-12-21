@@ -48,7 +48,7 @@ void CheckMachineReuse()
                                           }};
     const Agni::LlvmPoolPolicy k_Cli{false, k_Resident.m_NoteReuse};
     Agni::EmitOptions options;
-    options.m_Triple = Agni::host_target().llvm_triple;
+    options.m_Triple = Agni::HostTarget().m_LlvmTriple;
     options.m_Optimize = true;
     options.m_OptLevel = 1;
     Agni::EvictTargetMachinePool();
@@ -69,7 +69,7 @@ void CheckRecipes()
 {
     Require(Agni::ProcessVariable(k_Pipeline).Apply(), "clear override");
     Agni::EmitOptions options;
-    options.m_Triple = Agni::host_target().llvm_triple;
+    options.m_Triple = Agni::HostTarget().m_LlvmTriple;
     options.m_VerifyAfterPasses = true;
     for (int level = 0; level <= 3; ++level)
     {

@@ -140,10 +140,10 @@ auto AtomicLockFree(const Program& program, const Type& value) -> std::string
     const std::string k_Name(value.m_Name.Str());
     const bool k_Flag = value.m_Form == Type::Form::Named && k_Name == "bool";
     const bool k_Wide = value.m_Form == Type::Form::Named && (k_Name == "u128" || k_Name == "i128");
-    const std::string k_Target = program.m_Target->name;
+    const std::string k_Target = program.m_Target->m_Name;
     if (k_Wide)
     {
-        if (std::string_view(program.m_Target->arch) == "x86_64")
+        if (std::string_view(program.m_Target->m_Arch) == "x86_64")
         {
             return std::string(k_Name)
                 .append(" atomics on ")
@@ -703,7 +703,7 @@ auto InstantiateType(Program& program, const Structure* structure, const Enumera
             [&]
             {
                 instance.m_Linear = structure->m_Linear;
-                settle_instance_traits(instance, false, program.m_StrictCapabilityPromises);
+                SettleInstanceTraits(instance, false, program.m_StrictCapabilityPromises);
             });
         if (HasThreadBail())
         {
@@ -763,7 +763,7 @@ auto InstantiateType(Program& program, const Structure* structure, const Enumera
         },
         [&]
         {
-            settle_instance_traits(instance, program.m_StrictCapabilityPromises);
+            SettleInstanceTraits(instance, program.m_StrictCapabilityPromises);
         });
     if (HasThreadBail())
     {
@@ -901,7 +901,7 @@ auto MakeTuple(Program& program, Unit* use, std::vector<Type> elements, Span spa
     instance.m_Type.m_Traits = std::make_shared<TypeTraits>();
     instance.m_Type.m_Traits->m_Parametric = k_Parametric;
     instance.m_Type.m_Traits->m_Borrows = k_Borrows;
-    settle_fields(instance);
+    SettleFields(instance);
     (*program.m_Structures)[name] = &instance;
     program.m_TupleStructures.push_back(std::move(made));
     if (program.m_TraitsFinal)

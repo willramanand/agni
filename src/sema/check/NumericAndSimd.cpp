@@ -20,16 +20,16 @@ void RecordRuleFailure(Checker& checker, Source& source, DiagnosticRules::Rule r
                        std::initializer_list<DiagnosticRules::LocalOrigin> origins = {})
 {
     auto diagnostic =
-        DiagnosticRules::error(source, rule, span, std::move(message), std::move(operation), std::move(note));
+        DiagnosticRules::Error(source, rule, span, std::move(message), std::move(operation), std::move(note));
     if (diagnostic.m_Facts)
     {
         auto& facts = *diagnostic.m_Facts;
         facts.m_Place = std::move(place);
         for (const auto& item : origins)
         {
-            if (item.span.m_Start < item.span.m_End && item.span.m_End <= source.m_Text.size())
+            if (item.m_Span.m_Start < item.m_Span.m_End && item.m_Span.m_End <= source.m_Text.size())
             {
-                facts.m_Origin.push_back({item.role, source.Locate(item.span), item.message});
+                facts.m_Origin.push_back({item.m_Role, source.Locate(item.m_Span), item.m_Message});
             }
         }
     }
@@ -1031,7 +1031,7 @@ void Checker::RawView(E& e)
     }
     if (m_UnsafeDepth == 0)
     {
-        RecordRuleFailure(*this, m_S, DiagnosticRules::missing_unsafe, e->m_Span,
+        RecordRuleFailure(*this, m_S, DiagnosticRules::k_MissingUnsafe, e->m_Span,
                           "'" + k_Spelled +
                               "' requires an `unsafe { }` block (p must be non-null, aligned and point "
                               "to len initialized values in one allocation" +
@@ -1114,7 +1114,7 @@ void Checker::RawView(E& e)
     // root pointer place `p`, as if the chain were bound to a local first.
     if (!k_Anchored && !pointer->m_IsPlace && !RawViewPointerRoot(*pointer))
     {
-        RecordRuleFailure(*this, m_S, DiagnosticRules::pointer_anchor, pointer->m_Span,
+        RecordRuleFailure(*this, m_S, DiagnosticRules::k_PointerAnchor, pointer->m_Span,
                           "a view without an anchor borrows its pointer; bind the pointer to a local "
                           "first or pass an anchor",
                           "borrow-pointer",

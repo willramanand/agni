@@ -11,8 +11,9 @@
 #include <string>
 #include <string_view>
 
-[[noreturn]] inline void crux_toml_assert_failed(const char* expr, const char* file,
-                                                 int line) noexcept {
+[[noreturn]]
+inline void CruxTomlAssertFailed(const char* expr, const char* file, int line) noexcept
+{
     std::fprintf(stderr, "internal error: toml++ assertion failed: %s (%s:%d)\n", expr, file, line);
     std::fflush(stderr);
 #ifdef CRUX_TOML_ASSERT_ABORT
@@ -23,19 +24,20 @@
 }
 
 #ifndef TOML_ASSERT
-#define TOML_ASSERT(expr)                                                                          \
-    ((expr) ? static_cast<void>(0) : crux_toml_assert_failed(#expr, __FILE__, __LINE__))
+#define TOML_ASSERT(expr) ((expr) ? static_cast<void>(0) : crux_toml_assert_failed(#expr, __FILE__, __LINE__))
 #endif
 
 #define TOML_EXCEPTIONS 0
 #include <toml.hpp> // IWYU pragma: export
 
-namespace Agni {
-struct TomlParseError {
-  std::string description;
-  std::size_t line = 0;
+namespace Agni
+{
+struct TomlParseError
+{
+    std::string m_Description;
+    std::size_t m_Line = 0;
 };
 // Parse TOML without propagating toml::parse_error across exception-free TUs.
-std::expected<toml::table, TomlParseError> TryParseToml(
-    std::string_view text, std::string_view sourcePath = {});
-}  // namespace Agni
+auto TryParseToml(std::string_view text, std::string_view sourcePath = {})
+    -> std::expected<toml::table, TomlParseError>;
+} // namespace Agni

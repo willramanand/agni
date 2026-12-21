@@ -186,7 +186,7 @@ auto ReadPanicAllowlist(const Program& program, Source& report, const PanicGateO
                         where += "`@target::os(..)` takes windows, linux, macos, none or uefi";
                         return k_Fail("E0005", where);
                     }
-                    matches = matches || k_Os == std::string_view(program.m_Target->os);
+                    matches = matches || k_Os == std::string_view(program.m_Target->m_Os);
                 }
                 line = Trim(std::string_view(line).substr(k_Close + 1));
                 if (!matches)

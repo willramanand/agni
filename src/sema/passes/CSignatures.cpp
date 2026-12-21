@@ -33,11 +33,11 @@ auto CheckCallingConventionNonThrowing(const Program& program, Source& source, A
     {
         return SemaBailKind::None;
     }
-    if (const char* why = abi_unsupported(*program.m_Target, abi))
+    if (const char* why = AbiUnsupported(*program.m_Target, abi))
     {
         return FailNonThrowing(source, "E0608",
                                std::string("calling convention '") + Agni::AbiName(abi) +
-                                   "' is not available on target " + program.m_Target->name + ": " + why,
+                                   "' is not available on target " + program.m_Target->m_Name + ": " + why,
                                span);
     }
     return SemaBailKind::None;
@@ -96,8 +96,8 @@ auto CheckCSignatureType(Program& program, Unit& unit, Agni::Abi abi, const Type
         return SemaBailKind::None; // R6a.7 slice 3 / R6a.9b: a c enum / distinct crosses as its
                                    // integer
     }
-    const auto k_Rule = c_aggregate_rule(*program.m_Target, abi);
-    const std::string k_TargetName = program.m_Target->name;
+    const auto k_Rule = ResolveCAggregateRule(*program.m_Target, abi);
+    const std::string k_TargetName = program.m_Target->m_Name;
     if (const auto* record = CRecord(program, resolved))
     {
         Lowering::IrTypes types;

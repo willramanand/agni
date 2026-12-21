@@ -1,22 +1,28 @@
 #include "RuntimeEmbed.hpp"
 
-namespace Agni {
-namespace {
+namespace Agni
+{
+namespace
+{
 #include "natvis.inc"
 #include "runtime_objects.inc"
 
 #ifdef CRUX_RUNTIME_TRIPLE
-template <size_t N> std::string_view bytes(const unsigned char (&object)[N]) {
+template <size_t N>
+auto Bytes(const unsigned char (&object)[N]) -> std::string_view
+{
     return {reinterpret_cast<const char*>(object), N};
 }
 #endif
 } // namespace
 
-std::string_view embedded_natvis() {
+auto EmbeddedNatvis() -> std::string_view
+{
     return {reinterpret_cast<const char*>(natvis_text), sizeof(natvis_text)};
 }
 
-std::string_view embedded_runtime_triple() {
+auto EmbeddedRuntimeTriple() -> std::string_view
+{
 #ifdef CRUX_RUNTIME_TRIPLE
     return CRUX_RUNTIME_TRIPLE;
 #else
@@ -24,7 +30,8 @@ std::string_view embedded_runtime_triple() {
 #endif
 }
 
-bool embedded_runtime_has_tsan() {
+auto EmbeddedRuntimeHasTsan() -> bool
+{
 #ifdef CRUX_RUNTIME_HAS_TSAN
     return true;
 #else
@@ -32,45 +39,53 @@ bool embedded_runtime_has_tsan() {
 #endif
 }
 
-std::string_view embedded_int128(std::string_view llvm_triple) {
+auto EmbeddedInt128(std::string_view llvmTriple) -> std::string_view
+{
 #ifdef CRUX_RUNTIME_TRIPLE
-    if (llvm_triple != CRUX_RUNTIME_TRIPLE) {
+    if (llvmTriple != CRUX_RUNTIME_TRIPLE)
+    {
         return {};
     }
-    return bytes(runtime_int128);
+    return Bytes(runtime_int128);
 #else
     (void)llvm_triple;
     return {};
 #endif
 }
 
-std::string_view embedded_runtime(std::string_view llvm_triple, bool optimized,
-                                  bool trace_resources, bool address_sanitizer,
-                                  bool thread_sanitizer) {
+auto EmbeddedRuntime(std::string_view llvmTriple, bool optimized, bool traceResources, bool addressSanitizer,
+                     bool threadSanitizer) -> std::string_view
+{
 #ifdef CRUX_RUNTIME_TRIPLE
-    if (llvm_triple != CRUX_RUNTIME_TRIPLE) {
+    if (llvmTriple != CRUX_RUNTIME_TRIPLE)
+    {
         return {};
     }
 #ifdef CRUX_RUNTIME_HAS_TSAN
-    if (thread_sanitizer) {
-        if (optimized) {
+    if (thread_sanitizer)
+    {
+        if (optimized)
+        {
             return trace_resources ? bytes(runtime_o2_trace_tsan) : bytes(runtime_o2_tsan);
         }
         return trace_resources ? bytes(runtime_o0_trace_tsan) : bytes(runtime_o0_tsan);
     }
 #else
-    (void)thread_sanitizer;
+    (void)threadSanitizer;
 #endif
-    if (address_sanitizer) {
-        if (optimized) {
-            return trace_resources ? bytes(runtime_o2_trace_asan) : bytes(runtime_o2_asan);
+    if (addressSanitizer)
+    {
+        if (optimized)
+        {
+            return traceResources ? Bytes(runtime_o2_trace_asan) : Bytes(runtime_o2_asan);
         }
-        return trace_resources ? bytes(runtime_o0_trace_asan) : bytes(runtime_o0_asan);
+        return traceResources ? Bytes(runtime_o0_trace_asan) : Bytes(runtime_o0_asan);
     }
-    if (optimized) {
-        return trace_resources ? bytes(runtime_o2_trace) : bytes(runtime_o2);
+    if (optimized)
+    {
+        return traceResources ? Bytes(runtime_o2_trace) : Bytes(runtime_o2);
     }
-    return trace_resources ? bytes(runtime_o0_trace) : bytes(runtime_o0);
+    return traceResources ? Bytes(runtime_o0_trace) : Bytes(runtime_o0);
 #else
     (void)llvm_triple;
     (void)optimized;

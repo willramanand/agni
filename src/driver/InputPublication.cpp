@@ -67,7 +67,7 @@ auto InputPublication::RecordVendorFiles(const std::vector<std::string>& vendorN
                 vendorRecorded = false;
                 break;
             }
-            m_Timings.counters.bytes_hashed += k_Digest->m_Size;
+            m_Timings.m_Counters.m_BytesHashed += k_Digest->m_Size;
             vendorFiles.push_back({file.string(), k_Digest->m_Size, k_Digest->m_Digest});
         }
     }
@@ -104,13 +104,13 @@ auto InputPublication::RecordSources(InputManifest& record, const WarmRecheck& w
     {
         const auto& unit = m_Program.m_Units[i];
         const auto& textNow = unit->m_Source->m_Text;
-        m_Timings.counters.bytes_hashed += textNow.size();
+        m_Timings.m_Counters.m_BytesHashed += textNow.size();
         record.m_Files.push_back({unit->m_Source->m_Path, textNow.size(), sourceDigests[i]});
         // L4 (D642): the bytes this build embedded (not a re-read), so an edit to
         // an embedded file is never a no-op hit.
         for (const auto& file : unit->m_Embedded)
         {
-            m_Timings.counters.bytes_hashed += file.m_Bytes.size();
+            m_Timings.m_Counters.m_BytesHashed += file.m_Bytes.size();
             record.m_Files.push_back(
                 {file.m_Path, file.m_Bytes.size(), ProductDigest(m_CacheState.k_Secret, file.m_Bytes)});
         }
@@ -126,7 +126,7 @@ auto InputPublication::Write(const Fs::path& inputManifestFile, const Fs::path& 
     RecordedInputs result;
     if (requestSlot != slot)
     {
-        if (const auto k_LinksOk = try_check_cache_links(m_FileRequest.m_CacheRoot, requestSlot); !k_LinksOk)
+        if (const auto k_LinksOk = TryCheckCacheLinks(m_FileRequest.m_CacheRoot, requestSlot); !k_LinksOk)
         {
             return std::unexpected(k_LinksOk.error());
         }
@@ -146,7 +146,7 @@ auto InputPublication::Write(const Fs::path& inputManifestFile, const Fs::path& 
         k_Executable)
     {
         InputManifest record;
-        record.m_Context = InputContext(m_CacheState.k_Secret, noop_context_fields(m_BuildIdentity.m_Request));
+        record.m_Context = InputContext(m_CacheState.k_Secret, NoopContextFields(m_BuildIdentity.m_Request));
         record.m_Output = m_FileRequest.m_Output.string();
         record.m_CguManifest = ProductDigest(m_CacheState.k_Secret, k_CguManifest.m_Text);
         record.m_CguCount = cguCount;
@@ -157,7 +157,7 @@ auto InputPublication::Write(const Fs::path& inputManifestFile, const Fs::path& 
         record.m_Files.insert(record.m_Files.end(), result.m_VendorFiles.begin(), result.m_VendorFiles.end());
         if (!m_CacheState.m_PlacedDevDepsRuntime.empty() && m_CacheState.m_PlacedDevDepsDigest)
         {
-            m_Timings.counters.bytes_hashed += m_CacheState.m_PlacedDevDepsDigest->m_Size;
+            m_Timings.m_Counters.m_BytesHashed += m_CacheState.m_PlacedDevDepsDigest->m_Size;
             record.m_Files.push_back({m_CacheState.m_PlacedDevDepsRuntime.string(),
                                       m_CacheState.m_PlacedDevDepsDigest->m_Size,
                                       m_CacheState.m_PlacedDevDepsDigest->m_Digest});

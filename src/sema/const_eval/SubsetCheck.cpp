@@ -312,7 +312,7 @@ struct Subset
 
 } // namespace
 
-auto refused_construct(const Function& f, const Resolve& resolve, const Program* program)
+auto RefusedConstruct(const Function& f, const Resolve& resolve, const Program* program)
     -> std::optional<std::pair<Span, std::string>>
 {
     const bool k_AllowOwnerParam = f.m_OwnerGenerics > 0;

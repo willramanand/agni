@@ -25,16 +25,16 @@ void RecordRuleFailure(Checker& checker, Source& source, DiagnosticRules::Rule r
                        std::initializer_list<DiagnosticRules::LocalOrigin> origins = {})
 {
     auto diagnostic =
-        DiagnosticRules::error(source, rule, span, std::move(message), std::move(operation), std::move(note));
+        DiagnosticRules::Error(source, rule, span, std::move(message), std::move(operation), std::move(note));
     if (diagnostic.m_Facts)
     {
         auto& facts = *diagnostic.m_Facts;
         facts.m_Place = std::move(place);
         for (const auto& item : origins)
         {
-            if (item.span.m_Start < item.span.m_End && item.span.m_End <= source.m_Text.size())
+            if (item.m_Span.m_Start < item.m_Span.m_End && item.m_Span.m_End <= source.m_Text.size())
             {
-                facts.m_Origin.push_back({item.role, source.Locate(item.span), item.message});
+                facts.m_Origin.push_back({item.m_Role, source.Locate(item.m_Span), item.m_Message});
             }
         }
     }
@@ -584,13 +584,13 @@ void Checker::RejectIgnoredResult(const Stmt& st, std::optional<size_t> tryGroup
 {
     const bool k_Match = st.m_Kind == Stmt::Kind::Match;
     const auto k_Span = st.m_Span;
-    auto diagnostic =
-        DiagnosticRules::error(m_S, k_Match ? DiagnosticRules::ignored_match : DiagnosticRules::ignored_result, k_Span,
-                               k_Match ? "the result of this match must be handled or explicitly discarded"
-                                       : "a result must be handled, propagated, returned, or explicitly discarded",
-                               k_Match ? "ignore-match" : "ignore",
-                               "Handle the failure locally, or review whether it should leave this function or be "
-                               "ignored.");
+    auto diagnostic = DiagnosticRules::Error(
+        m_S, k_Match ? DiagnosticRules::k_IgnoredMatch : DiagnosticRules::k_IgnoredResult, k_Span,
+        k_Match ? "the result of this match must be handled or explicitly discarded"
+                : "a result must be handled, propagated, returned, or explicitly discarded",
+        k_Match ? "ignore-match" : "ignore",
+        "Handle the failure locally, or review whether it should leave this function or be "
+        "ignored.");
     const auto& type = st.m_Expr->m_Type;
     // Only written statements accept prefixes. Do not discard a Linear payload
     // or turn a synthetic match, yield or expression body into a statement.
@@ -598,7 +598,7 @@ void Checker::RejectIgnoredResult(const Stmt& st, std::optional<size_t> tryGroup
         k_Span.m_Start < k_Span.m_End && k_Span.m_End <= m_S.m_Text.size() &&
         (k_Match || m_S.m_Text[k_Span.m_End - 1] == ';'))
     {
-        const auto k_Hash = m_Program.m_CheckIndex ? m_Program.m_CheckIndex->EditHash(m_S) : sha256_hex(m_S.m_Text);
+        const auto k_Hash = m_Program.m_CheckIndex ? m_Program.m_CheckIndex->EditHash(m_S) : Sha256Hex(m_S.m_Text);
         const auto k_Offer = [&](const std::string& title, std::string prefix, std::optional<size_t> close = {})
         {
             if (close)
@@ -1051,7 +1051,7 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
             !(st.m_Type.Reference() && st.m_Type.m_Element && !ReferencesBorrowing(*st.m_Type.m_Element)))
         {
             RecordRuleFailure(
-                *this, m_S, DiagnosticRules::nested_binding, st.m_Span,
+                *this, m_S, DiagnosticRules::k_NestedBinding, st.m_Span,
                 "a reference to a ref struct can only be held at the top level", "bind",
                 "The checker cannot track the inner loans of a nested reference. Keep "
                 "the reference in a top-level local (for example, `let r = &v;`) and "
@@ -1124,7 +1124,7 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
             }
             if (st.m_Expr->m_Type.ContainsBorrow())
             {
-                RecordRuleFailure(*this, m_S, DiagnosticRules::borrow_closure_result, st.m_Span,
+                RecordRuleFailure(*this, m_S, DiagnosticRules::k_BorrowClosureResult, st.m_Span,
                                   "a closure returning a borrow needs an explicit result type "
                                   "and a source for the returned borrow",
                                   "return",

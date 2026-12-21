@@ -103,14 +103,14 @@ auto ResolveTemplateType(Program& program, Unit& unit, const Type& type, Span sp
     {
         if (alias)
         {
-            RecordThreadStop(src, DiagnosticRules::with_subject(
+            RecordThreadStop(src, DiagnosticRules::WithSubject(
                                       src, "E0111",
                                       "type alias '" + type.m_Name + "' is private to module " + target->m_Name, span,
                                       PrivateDeclaration{target->m_Name, alias->m_Name, alias->m_Span}));
             return Type{};
         }
         RecordThreadStop(src,
-                         DiagnosticRules::with_subject(
+                         DiagnosticRules::WithSubject(
                              src, "E0111", "type '" + type.m_Name + "' is private to module " + target->m_Name, span,
                              PrivateDeclaration{target->m_Name, structure ? structure->m_Name : enumeration->m_Name,
                                                 structure ? structure->m_Span : enumeration->m_Span}));
@@ -233,15 +233,15 @@ auto ResolveTemplateType(Program& program, Unit& unit, const Type& type, Span sp
         else if (!param.m_Ref && param.m_FnSignature && param.m_TransferBound && StoresBorrow(arg))
         {
             RecordThreadStop(
-                src, DiagnosticRules::make_diagnostic(src, DiagnosticRules::borrow_transfer_capture, written[i].m_Span,
-                                                      "closure for '" + param.m_Name + "' in '" + type.m_Name.Str() +
-                                                          "' borrows its captures, but a Transfer closure may "
-                                                          "outlive this frame (move them in with `fn [move x, "
-                                                          "..]`)",
-                                                      "pass-closure",
-                                                      "Pass a closure whose captures own their data for the "
-                                                      "lifetime of the task.",
-                                                      param.m_Name));
+                src, DiagnosticRules::MakeDiagnostic(src, DiagnosticRules::k_BorrowTransferCapture, written[i].m_Span,
+                                                     "closure for '" + param.m_Name + "' in '" + type.m_Name.Str() +
+                                                         "' borrows its captures, but a Transfer closure may "
+                                                         "outlive this frame (move them in with `fn [move x, "
+                                                         "..]`)",
+                                                     "pass-closure",
+                                                     "Pass a closure whose captures own their data for the "
+                                                     "lifetime of the task.",
+                                                     param.m_Name));
             return Type{};
         }
         // HX1.4 (L1418): a `<linear U>` parameter of the enclosing body counts too

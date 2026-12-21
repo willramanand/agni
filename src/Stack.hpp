@@ -3,36 +3,37 @@
 #include <cstddef>
 #include <functional>
 
-namespace Agni {
+namespace Agni
+{
 // Stack reserved for the thread that runs a whole compiler or project-tool invocation (parse,
 // check, borrow analysis, lowering, formatting and every destructor of their trees). The frontend
 // recurses once per nesting level of source; its depth guards are derived from this reservation
 // (GetDepthLimits), so they scale with it instead of being fixed counts. 256 MiB is address space
 // only: Windows reserves it (STACK_SIZE_PARAM_IS_A_RESERVATION) and commits pages as they are
 // touched, Linux maps it lazily, so ordinary programs use what they always used.
-constexpr size_t frontend_stack_size = size_t{256} * 1024 * 1024;
+constexpr size_t k_FrontendStackSize = size_t{256} * 1024 * 1024;
 // Stack the main thread of every executable linking the frontend reserves (/STACK through
 // crux_frontend's link interface on Windows, checked by the stack-reserve test; the Linux/macOS
 // default): the budget of a thread not started by run_on_frontend_stack, such as test drivers
 // and the fuzz harnesses.
-constexpr size_t main_thread_stack_size = size_t{8} * 1024 * 1024;
+constexpr size_t k_MainThreadStackSize = size_t{8} * 1024 * 1024;
 // Runs `body` on a new thread with a frontend_stack_size stack (lowered by the test-only
 // AGNI_INTERNAL_STACK_SIZE, decimal bytes, which can never raise it) and returns its result.
 // An exception escaping `body` is rethrown on the calling thread. If the thread cannot be
 // started, `body` runs on the calling thread under its own budget (below), so the depth guards
 // shrink instead of the invocation failing.
-int run_on_frontend_stack(const std::function<int()>& body);
+auto RunOnFrontendStack(const std::function<int()>& body) -> int;
 // Starts up to `count` threads from the persistent frontend deep-stack pool (frontend_stack_size
 // reservation and budget), runs body(i) on the i-th (i = 0 .. started - 1), waits for all to
 // complete and returns how many started. Starting stops at the first thread that cannot be started
 // (0: none, the caller runs the work itself); AGNI_INTERNAL_STACK_THREAD=fail makes every start
 // fail. After completion, the lowest started index's escaped exception (if any) is rethrown on
 // the calling thread.
-size_t run_on_frontend_threads(size_t count, const std::function<void(size_t)>& body);
+auto RunOnFrontendThreads(size_t count, const std::function<void(size_t)>& body) -> size_t;
 // Same contract on the persistent standard worker pool (main_thread_stack_size = 8 MiB stack
 // reservation and calling-thread budget), for non-frontend work such as codegen and hashing.
-size_t run_on_worker_threads(size_t count, const std::function<void(size_t)>& body);
+auto RunOnWorkerThreads(size_t count, const std::function<void(size_t)>& body) -> size_t;
 // Stack budget of the calling thread: its run_on_frontend_stack reservation, else
 // main_thread_stack_size (on POSIX lowered to the RLIMIT_STACK soft limit, `ulimit -s`).
-size_t current_stack_budget();
+auto CurrentStackBudget() -> size_t;
 } // namespace Agni

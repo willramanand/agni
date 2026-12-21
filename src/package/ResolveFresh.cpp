@@ -49,7 +49,7 @@ struct GitRepoCache
         {
             return k_It->second;
         }
-        auto resolved = try_git_resolve_tag(url, tag, k_GitFetch);
+        auto resolved = TryGitResolveTag(url, tag, k_GitFetch);
         if (!resolved)
         {
             return std::unexpected(resolved.error());
@@ -63,7 +63,7 @@ struct GitRepoCache
         {
             return k_It->second;
         }
-        auto resolved = try_git_resolve_branch(url, branch, k_GitFetch);
+        auto resolved = TryGitResolveBranch(url, branch, k_GitFetch);
         if (!resolved)
         {
             return std::unexpected(resolved.error());
@@ -76,7 +76,7 @@ struct GitRepoCache
         {
             return &k_It->second;
         }
-        auto listed = try_git_list_tags(url, k_GitFetch);
+        auto listed = TryGitListTags(url, k_GitFetch);
         if (!listed)
         {
             return std::unexpected(listed.error());
@@ -90,7 +90,7 @@ struct GitRepoCache
         {
             return k_It->second;
         }
-        auto resolved = try_git_resolve_short_rev(url, revSpec, k_GitFetch);
+        auto resolved = TryGitResolveShortRev(url, revSpec, k_GitFetch);
         if (!resolved)
         {
             return std::unexpected(resolved.error());
@@ -182,12 +182,12 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
         [&](const RegistryConfig& cfg,
             const std::string& pkgName) -> std::expected<const std::vector<RegistryIndexVersion>*, Error>
     {
-        const auto k_Key = std::pair{cfg.canonical_url, pkgName};
+        const auto k_Key = std::pair{cfg.m_CanonicalUrl, pkgName};
         if (const auto k_It = regIndexCache.find(k_Key); k_It != regIndexCache.end())
         {
             return &k_It->second;
         }
-        auto fetched = try_fetch_sparse_index(cfg, pkgName, gitFetch != GitFetch::allowed);
+        auto fetched = TryFetchSparseIndex(cfg, pkgName, gitFetch != GitFetch::Allowed);
         if (!fetched)
         {
             return std::unexpected(fetched.error());
@@ -200,7 +200,7 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
         {
             return false;
         }
-        const auto k_Sv = parse_semver(rg.m_KeptPin->m_Version);
+        const auto k_Sv = ParseSemver(rg.m_KeptPin->m_Version);
         if (!k_Sv)
         {
             rg.m_KeptPin.reset();
@@ -208,7 +208,7 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
         }
         for (const auto& c : rg.m_Constraints)
         {
-            if (!semver_req_matches(*k_Sv, c.m_Spec.m_Version))
+            if (!SemverReqMatches(*k_Sv, c.m_Spec.m_Version))
             {
                 rg.m_KeptPin.reset();
                 return false;
@@ -231,11 +231,11 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
         std::optional<SemVer> bestSv;
         for (const auto& v : versions)
         {
-            if (v.yanked)
+            if (v.m_Yanked)
             {
                 continue;
             }
-            const auto k_Sv = parse_semver(v.vers);
+            const auto k_Sv = ParseSemver(v.m_Vers);
             if (!k_Sv)
             {
                 continue;
@@ -243,7 +243,7 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
             bool ok = true;
             for (const auto& c : rg.m_Constraints)
             {
-                if (!semver_req_matches(*k_Sv, c.m_Spec.m_Version))
+                if (!SemverReqMatches(*k_Sv, c.m_Spec.m_Version))
                 {
                     ok = false;
                     break;
@@ -271,14 +271,13 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
                         std::any_of(versions.begin(), versions.end(),
                                     [&](const auto& v)
                                     {
-                                        if (v.yanked)
+                                        if (v.m_Yanked)
                                         {
                                             return false;
                                         }
-                                        const auto k_Sv = parse_semver(v.vers);
-                                        return k_Sv &&
-                                               semver_req_matches(*k_Sv, rg.m_Constraints[j].m_Spec.m_Version) &&
-                                               semver_req_matches(*k_Sv, rg.m_Constraints[i].m_Spec.m_Version);
+                                        const auto k_Sv = ParseSemver(v.m_Vers);
+                                        return k_Sv && SemverReqMatches(*k_Sv, rg.m_Constraints[j].m_Spec.m_Version) &&
+                                               SemverReqMatches(*k_Sv, rg.m_Constraints[i].m_Spec.m_Version);
                                     });
                     if (!k_PairOk)
                     {
@@ -293,9 +292,9 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
             }
             return PackageError("PKG0001", "conflicting version requirements for registry package '" + pkgName + "'");
         }
-        rg.m_ChosenVersion = best->vers;
-        rg.m_ChosenArchiveSha256 = best->cksum;
-        rg.m_ChosenTreeBlake3 = best->tree_blake3;
+        rg.m_ChosenVersion = best->m_Vers;
+        rg.m_ChosenArchiveSha256 = best->m_Cksum;
+        rg.m_ChosenTreeBlake3 = best->m_TreeBlake3;
         return {};
     };
     GitRepoCache repoCache(gitFetch);
@@ -406,7 +405,7 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
                 }
                 if (subdirName.empty() && !c.m_Spec.m_Subdir.empty())
                 {
-                    subdirName = std::string(git_subdir_basename(c.m_Spec.m_Subdir));
+                    subdirName = std::string(GitSubdirBasename(c.m_Spec.m_Subdir));
                 }
                 if (!c.m_Spec.m_Version.empty())
                 {
@@ -423,15 +422,15 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
                 }
                 const auto& tags = **k_TagsRes;
                 std::string effectivePkg = pkgName;
-                bool usePkgOnly = !pkgName.empty() && has_package_semver_tags(tags, pkgName);
+                bool usePkgOnly = !pkgName.empty() && HasPackageSemverTags(tags, pkgName);
                 if (pkgName.empty() && !subdirName.empty())
                 {
                     const bool k_SubMatch =
-                        (!fixedTag.empty() && tag_matches_semver_reqs(fixedTag, versionReqs, subdirName, true)) ||
+                        (!fixedTag.empty() && TagMatchesSemverReqs(fixedTag, versionReqs, subdirName, true)) ||
                         std::any_of(tags.begin(), tags.end(),
                                     [&](const GitTagRef& item)
                                     {
-                                        return tag_matches_semver_reqs(item.tag, versionReqs, subdirName, true);
+                                        return TagMatchesSemverReqs(item.m_Tag, versionReqs, subdirName, true);
                                     });
                     if (k_SubMatch)
                     {
@@ -439,7 +438,7 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
                         usePkgOnly = true;
                     }
                 }
-                if (!fixedTag.empty() && tag_matches_semver_reqs(fixedTag, versionReqs, effectivePkg, usePkgOnly))
+                if (!fixedTag.empty() && TagMatchesSemverReqs(fixedTag, versionReqs, effectivePkg, usePkgOnly))
                 {
                     versionTag = fixedTag;
                 }
@@ -447,10 +446,10 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
                 {
                     for (const auto& item : tags)
                     {
-                        if (item.rev == fixedRev &&
-                            tag_matches_semver_reqs(item.tag, versionReqs, effectivePkg, usePkgOnly))
+                        if (item.m_Rev == fixedRev &&
+                            TagMatchesSemverReqs(item.m_Tag, versionReqs, effectivePkg, usePkgOnly))
                         {
-                            versionTag = item.tag;
+                            versionTag = item.m_Tag;
                             break;
                         }
                     }
@@ -465,13 +464,13 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
                             }
                             const bool k_Ok =
                                 (!fixedTag.empty() &&
-                                 tag_matches_semver_reqs(fixedTag, {c.m_Spec.m_Version}, effectivePkg, usePkgOnly)) ||
+                                 TagMatchesSemverReqs(fixedTag, {c.m_Spec.m_Version}, effectivePkg, usePkgOnly)) ||
                                 std::any_of(tags.begin(), tags.end(),
                                             [&](const GitTagRef& item)
                                             {
-                                                return item.rev == fixedRev &&
-                                                       tag_matches_semver_reqs(item.tag, {c.m_Spec.m_Version},
-                                                                               effectivePkg, usePkgOnly);
+                                                return item.m_Rev == fixedRev &&
+                                                       TagMatchesSemverReqs(item.m_Tag, {c.m_Spec.m_Version},
+                                                                            effectivePkg, usePkgOnly);
                                             });
                             if (!k_Ok)
                             {
@@ -524,7 +523,7 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
             return std::unexpected(k_TagsRes.error());
         }
         const auto& tags = **k_TagsRes;
-        const auto k_Picked = select_semver_tag(tags, reqs, pkgName, subdirHint);
+        const auto k_Picked = SelectSemverTag(tags, reqs, pkgName, subdirHint);
         if (!k_Picked)
         {
             if (group.m_Constraints.size() == 1)
@@ -536,8 +535,8 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
             for (size_t i = 1; i < group.m_Constraints.size(); ++i)
             {
                 const std::vector<std::string> k_Prefix(reqs.begin(), reqs.begin() + static_cast<std::ptrdiff_t>(i));
-                if (select_semver_tag(tags, k_Prefix, pkgName, subdirHint).has_value() &&
-                    !select_semver_tag(
+                if (SelectSemverTag(tags, k_Prefix, pkgName, subdirHint).has_value() &&
+                    !SelectSemverTag(
                          tags,
                          std::vector<std::string>(reqs.begin(), reqs.begin() + static_cast<std::ptrdiff_t>(i + 1)),
                          pkgName, subdirHint)
@@ -546,7 +545,7 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
                     size_t conflictIdx = 0;
                     for (size_t j = 0; j < i; ++j)
                     {
-                        if (!select_semver_tag(tags, {reqs[j], reqs[i]}, pkgName, subdirHint).has_value())
+                        if (!SelectSemverTag(tags, {reqs[j], reqs[i]}, pkgName, subdirHint).has_value())
                         {
                             conflictIdx = j;
                             break;
@@ -566,8 +565,8 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
                                                ") and package '" + group.m_Constraints.back().m_Requirer + "' (" +
                                                DescribeGitConstraint(group.m_Constraints.back().m_Spec) + ")");
         }
-        group.m_ChosenRev = k_Picked->rev;
-        group.m_ChosenTag = k_Picked->tag;
+        group.m_ChosenRev = k_Picked->m_Rev;
+        group.m_ChosenTag = k_Picked->m_Tag;
         return {};
     };
     const auto k_MatchesKeptPin = [](const GitKeepPin& pin, const GitDepSpec& spec)
@@ -586,18 +585,18 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
         }
         if (!spec.m_Package.empty())
         {
-            const bool k_PkgOnly = has_package_semver_tags(pin.m_Tags, spec.m_Package);
+            const bool k_PkgOnly = HasPackageSemverTags(pin.m_Tags, spec.m_Package);
             return std::any_of(pin.m_Tags.begin(), pin.m_Tags.end(),
                                [&](const std::string& t)
                                {
-                                   return tag_matches_semver_reqs(t, {spec.m_Version}, spec.m_Package, k_PkgOnly);
+                                   return TagMatchesSemverReqs(t, {spec.m_Version}, spec.m_Package, k_PkgOnly);
                                });
         }
-        const auto k_SubBase = git_subdir_basename(spec.m_Subdir);
+        const auto k_SubBase = GitSubdirBasename(spec.m_Subdir);
         if (!k_SubBase.empty() && std::any_of(pin.m_Tags.begin(), pin.m_Tags.end(),
                                               [&](const std::string& t)
                                               {
-                                                  return tag_matches_semver_reqs(t, {spec.m_Version}, k_SubBase, true);
+                                                  return TagMatchesSemverReqs(t, {spec.m_Version}, k_SubBase, true);
                                               }))
         {
             return true;
@@ -605,7 +604,7 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
         return std::any_of(pin.m_Tags.begin(), pin.m_Tags.end(),
                            [&](const std::string& t)
                            {
-                               return tag_matches_semver_reqs(t, {spec.m_Version}, pin.m_Name, false);
+                               return TagMatchesSemverReqs(t, {spec.m_Version}, pin.m_Name, false);
                            });
     };
     const auto k_TryKeptPin = [&](GroupState& group) -> bool
@@ -632,7 +631,7 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
             }
             if (subdirHint.empty() && !c.m_Spec.m_Subdir.empty())
             {
-                subdirHint = std::string(git_subdir_basename(c.m_Spec.m_Subdir));
+                subdirHint = std::string(GitSubdirBasename(c.m_Spec.m_Subdir));
             }
             if (!c.m_Spec.m_Version.empty())
             {
@@ -642,12 +641,12 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
         std::string versionTag;
         if (!versionReqs.empty())
         {
-            const bool k_PkgOnly = has_package_semver_tags(group.m_KeptPin->m_Tags, pkgHint);
+            const bool k_PkgOnly = HasPackageSemverTags(group.m_KeptPin->m_Tags, pkgHint);
             if (hasPkgSelector)
             {
                 for (const auto& t : group.m_KeptPin->m_Tags)
                 {
-                    if (tag_matches_semver_reqs(t, versionReqs, pkgHint, k_PkgOnly))
+                    if (TagMatchesSemverReqs(t, versionReqs, pkgHint, k_PkgOnly))
                     {
                         versionTag = t;
                         break;
@@ -660,7 +659,7 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
                 {
                     for (const auto& t : group.m_KeptPin->m_Tags)
                     {
-                        if (tag_matches_semver_reqs(t, versionReqs, subdirHint, true))
+                        if (TagMatchesSemverReqs(t, versionReqs, subdirHint, true))
                         {
                             versionTag = t;
                             break;
@@ -671,7 +670,7 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
                 {
                     for (const auto& t : group.m_KeptPin->m_Tags)
                     {
-                        if (tag_matches_semver_reqs(t, versionReqs, "", false))
+                        if (TagMatchesSemverReqs(t, versionReqs, "", false))
                         {
                             versionTag = t;
                             break;
@@ -682,7 +681,7 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
                 {
                     for (const auto& t : group.m_KeptPin->m_Tags)
                     {
-                        if (tag_matches_semver_reqs(t, versionReqs, pkgHint, k_PkgOnly))
+                        if (TagMatchesSemverReqs(t, versionReqs, pkgHint, k_PkgOnly))
                         {
                             versionTag = t;
                             break;
@@ -973,10 +972,10 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
             }
             const auto k_Key = std::pair{spec.m_Registry, spec.m_Package};
             auto& rg = regGroups[k_Key];
-            if (rg.m_Cfg.canonical_url.empty())
+            if (rg.m_Cfg.m_CanonicalUrl.empty())
             {
-                auto cfg = try_resolve_registry_config(root, spec.m_Registry, gitFetch == GitFetch::offline,
-                                                       gitFetch == GitFetch::allowed);
+                auto cfg = TryResolveRegistryConfig(root, spec.m_Registry, gitFetch == GitFetch::Offline,
+                                                    gitFetch == GitFetch::Allowed);
                 if (!cfg)
                 {
                     return std::unexpected(cfg.error());
@@ -1056,12 +1055,12 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
                 partialChildRoot = k_Canonical;
                 return std::pair{std::string{}, false};
             }
-            if (const auto* reg = registry_origin(k_Canonical))
+            if (const auto* reg = FindRegistryOrigin(k_Canonical))
             {
-                if (package->m_Name != reg->package || package->m_Version != reg->version)
+                if (package->m_Name != reg->m_Package || package->m_Version != reg->m_Version)
                 {
                     return PackageError("PKG0007", "registry archive manifest identity mismatch: expected " +
-                                                       reg->package + " " + reg->version + ", found " +
+                                                       reg->m_Package + " " + reg->m_Version + ", found " +
                                                        package->m_Name + " " + package->m_Version);
                 }
             }

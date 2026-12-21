@@ -132,7 +132,7 @@ enum class Recheck
 auto Recheck(Analysis& result, Analysis& base, Module& module, const ProjectContext& context, const BuildConfig& build,
              const SourceProvider& overlays, bool syntaxFailed, bool trustDisk, std::string& rerun) -> Recheck
 {
-    const auto& target = *build.target;
+    const auto& target = *build.m_Target;
     auto& source = *result.m_Source;
     const auto k_Refuse = [&](std::string reason)
     {
@@ -144,7 +144,8 @@ auto Recheck(Analysis& result, Analysis& base, Module& module, const ProjectCont
         return k_Refuse("not reusable");
     }
     auto& program = *base.m_Program;
-    if (base.m_Target != target.name || program.m_Target != &target || program.m_Build.test_build != build.test_build)
+    if (base.m_Target != target.m_Name || program.m_Target != &target ||
+        program.m_Build.m_TestBuild != build.m_TestBuild)
     {
         return k_Refuse("target");
     }
@@ -158,11 +159,11 @@ auto Recheck(Analysis& result, Analysis& base, Module& module, const ProjectCont
     {
         return k_Refuse("project");
     }
-    if (auto why = base_blocker(program, base.m_Origins, overlays, trustDisk); !why.empty())
+    if (auto why = BaseBlocker(program, base.m_Origins, overlays, trustDisk); !why.empty())
     {
         return k_Refuse(std::move(why));
     }
-    if (auto why = root_blocker(program, module, context.m_Plan.get(), source.m_Text.size()); !why.empty())
+    if (auto why = RootBlocker(program, module, context.m_Plan.get(), source.m_Text.size()); !why.empty())
     {
         return k_Refuse(std::move(why));
     }
@@ -242,12 +243,12 @@ auto Recheck(Analysis& result, Analysis& base, Module& module, const ProjectCont
         return *bailed;
     }
     std::vector<Span> inactive;
-    prepare_root(source, module, context.m_Plan.get(), build, inactive);
+    PrepareRoot(source, module, context.m_Plan.get(), build, inactive);
     if (auto bailed = k_BailAfterStep())
     {
         return *bailed;
     }
-    install_root(program, source, std::move(module), std::move(inactive));
+    InstallRoot(program, source, std::move(module), std::move(inactive));
     if (auto bailed = k_BailAfterStep())
     {
         return *bailed;
@@ -316,7 +317,7 @@ auto Recheck(Analysis& result, Analysis& base, Module& module, const ProjectCont
         }
         else
         {
-            check_editor_suspensions(program);
+            CheckEditorSuspensions(program);
             if (CurrentThreadBail() == ThreadBailKind::Cancelled)
             {
                 return cancelRecheck();
@@ -364,10 +365,10 @@ auto AnalyzeOnce(const Fs::path& path, const std::string& text, int64_t version,
                  bool trustDisk, bool testBuild, std::string& rerun) -> std::shared_ptr<Analysis>
 {
     BuildConfig build{&target};
-    build.test_build = testBuild;
+    build.m_TestBuild = testBuild;
     auto result = std::make_shared<Analysis>();
     result->m_Version = version;
-    result->m_Target = target.name;
+    result->m_Target = target.m_Name;
     result->m_Index.m_Probing = probing; // a probe recheck records into this index too (D256)
     auto pathText = TryPathString(path);
     if (!pathText)
@@ -471,7 +472,7 @@ auto AnalyzeOnce(const Fs::path& path, const std::string& text, int64_t version,
                 result->m_Inputs.insert(PathKey(unit->m_Source->m_Path));
             }
             result->m_UnitsChecked = program.m_Units.size();
-            result->m_Origins = unit_origins(program, overlays); // right after the reads
+            result->m_Origins = UnitOrigins(program, overlays); // right after the reads
             program.m_Resolutions = &result->m_Index;
             Check(program, false);
             if (CurrentThreadBail() == ThreadBailKind::Cancelled)
@@ -505,7 +506,7 @@ auto AnalyzeOnce(const Fs::path& path, const std::string& text, int64_t version,
                     }
                     else
                     {
-                        check_editor_suspensions(program);
+                        CheckEditorSuspensions(program);
                         if (CurrentThreadBail() == ThreadBailKind::Cancelled)
                         {
                             return nullptr;
@@ -532,8 +533,8 @@ auto AnalyzeOnce(const Fs::path& path, const std::string& text, int64_t version,
     {
         // D-C219: lints of the open file (W0920 counting `for`, with a quick
         // fix).
-        auto lints = try_lint_with_policy(*result->m_Program, &source, false, context.m_Plan.get(),
-                                          Project::k_GeneratedSourceTree);
+        auto lints =
+            TryLintWithPolicy(*result->m_Program, &source, false, context.m_Plan.get(), Project::k_GeneratedSourceTree);
         if (!lints)
         {
             result->m_Complete = false;

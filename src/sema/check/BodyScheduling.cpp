@@ -26,7 +26,7 @@ namespace Agni
 
 void Checker::CheckVoidCalls()
 {
-    m_ValueRequirements.publish();
+    m_ValueRequirements.Publish();
     for (const auto& site : m_VoidCalls)
     {
         RecoverNonthrowing(m_S,
@@ -980,7 +980,7 @@ void Checker::CommitWorkerOutcome(Function& orig, WorkerOutcome& out, BodyResult
     }
     if (!orig.m_Generics.empty() && !m_Program.m_Navigating)
     {
-        m_ValueRequirements.record(m_Program, m_Unit, orig, std::span(m_GenericCallEdges).subspan(k_FirstEdge));
+        m_ValueRequirements.Record(m_Program, m_Unit, orig, std::span(m_GenericCallEdges).subspan(k_FirstEdge));
     }
     for (auto& v : out.m_VoidCallsOut)
     {
@@ -1031,47 +1031,47 @@ void Checker::AnnotationValueText(const ConstEval::Value& v, const Type& type, c
     {
         if (type.m_Name == "bool")
         {
-            out << (v.bits != 0 ? "b1" : "b0");
+            out << (v.m_Bits != 0 ? "b1" : "b0");
             return;
         }
         if (type.Character())
         {
-            out << 'c' << static_cast<uint32_t>(v.bits);
+            out << 'c' << static_cast<uint32_t>(v.m_Bits);
             return;
         }
         if (type.Integer())
         {
-            out << 'i' << type.m_Name << ':' << WideDecimal(v.bits);
+            out << 'i' << type.m_Name << ':' << WideDecimal(v.m_Bits);
             return;
         }
         if (type.Floating())
         {
-            out << 'f' << type.m_Name << ':' << FloatingBits(ConstEval::float_value(v.bits));
+            out << 'f' << type.m_Name << ':' << FloatingBits(ConstEval::FloatValue(v.m_Bits));
             return;
         }
         if (type.StringView())
         {
-            const std::string& sv = v.text ? *v.text : std::string();
+            const std::string& sv = v.m_Text ? *v.m_Text : std::string();
             out << 't' << sv.size() << ':' << sv;
             return;
         }
         if (program.m_Enumerations->contains(type.m_Name))
         {
-            out << 'e' << type.m_Name << ':' << WideDecimal(v.bits);
+            out << 'e' << type.m_Name << ':' << WideDecimal(v.m_Bits);
             return;
         }
         if (const auto k_St = program.m_Structures->find(type.m_Name); k_St != program.m_Structures->end())
         {
             const Structure& structure = *k_St->second;
             out << 's' << type.m_Name << '{';
-            for (size_t i = 0; i < structure.m_Fields.size() && i < v.parts.size(); ++i)
+            for (size_t i = 0; i < structure.m_Fields.size() && i < v.m_Parts.size(); ++i)
             {
                 if (i > 0)
                 {
                     out << ',';
                 }
                 out << structure.m_Fields[i].m_Name << '=';
-                AnnotationValueText(v.parts[i], structure.m_Fields[i].m_Type, program, out);
+                AnnotationValueText(v.m_Parts[i], structure.m_Fields[i].m_Type, program, out);
             }
             out << '}';
             return;
@@ -1080,13 +1080,13 @@ void Checker::AnnotationValueText(const ConstEval::Value& v, const Type& type, c
     if (type.m_Form == Type::Form::Array && type.m_Element)
     {
         out << 'a' << type.m_Length << '[';
-        for (size_t i = 0; i < v.parts.size(); ++i)
+        for (size_t i = 0; i < v.m_Parts.size(); ++i)
         {
             if (i > 0)
             {
                 out << ',';
             }
-            AnnotationValueText(v.parts[i], *type.m_Element, program, out);
+            AnnotationValueText(v.m_Parts[i], *type.m_Element, program, out);
         }
         out << ']';
     }
@@ -1098,12 +1098,12 @@ void Checker::AnnotationDisplayText(const ConstEval::Value& v, const Type& type,
     {
         if (type.m_Name == "bool")
         {
-            out << (v.bits != 0 ? "true" : "false");
+            out << (v.m_Bits != 0 ? "true" : "false");
             return;
         }
         if (type.Character())
         {
-            const uint32_t k_Ch = static_cast<uint32_t>(v.bits);
+            const uint32_t k_Ch = static_cast<uint32_t>(v.m_Bits);
             if (k_Ch >= 0x20 && k_Ch < 0x7f && k_Ch != '\'' && k_Ch != '\\')
             {
                 out << '\'' << static_cast<char>(k_Ch) << '\'';
@@ -1116,20 +1116,20 @@ void Checker::AnnotationDisplayText(const ConstEval::Value& v, const Type& type,
         }
         if (type.Integer())
         {
-            out << WideDecimal(v.bits);
+            out << WideDecimal(v.m_Bits);
             return;
         }
         if (type.Floating())
         {
-            out << ConstEval::float_value(v.bits);
+            out << ConstEval::FloatValue(v.m_Bits);
             return;
         }
         if (type.StringView())
         {
             out << '"';
-            if (v.text)
+            if (v.m_Text)
             {
-                for (const char k_Ch : *v.text)
+                for (const char k_Ch : *v.m_Text)
                 {
                     const auto k_C = static_cast<unsigned char>(k_Ch);
                     if (k_C == '"')
@@ -1165,9 +1165,9 @@ void Checker::AnnotationDisplayText(const ConstEval::Value& v, const Type& type,
         {
             out << Agni::DisplayType(type);
             const auto& variants = k_En->second->m_Variants;
-            if (v.bits >= 0 && v.bits < static_cast<Wide>(variants.size()))
+            if (v.m_Bits >= 0 && v.m_Bits < static_cast<Wide>(variants.size()))
             {
-                out << '.' << variants[static_cast<size_t>(v.bits)].m_Name;
+                out << '.' << variants[static_cast<size_t>(v.m_Bits)].m_Name;
             }
             return;
         }
@@ -1175,25 +1175,25 @@ void Checker::AnnotationDisplayText(const ConstEval::Value& v, const Type& type,
         {
             const Structure& structure = *k_St->second;
             out << Agni::DisplayType(type) << " {";
-            for (size_t i = 0; i < structure.m_Fields.size() && i < v.parts.size(); ++i)
+            for (size_t i = 0; i < structure.m_Fields.size() && i < v.m_Parts.size(); ++i)
             {
                 out << (i == 0 ? " " : ", ") << structure.m_Fields[i].m_Name << ": ";
-                AnnotationDisplayText(v.parts[i], structure.m_Fields[i].m_Type, program, out);
+                AnnotationDisplayText(v.m_Parts[i], structure.m_Fields[i].m_Type, program, out);
             }
-            out << (v.parts.empty() ? "}" : " }");
+            out << (v.m_Parts.empty() ? "}" : " }");
             return;
         }
     }
     if (type.m_Form == Type::Form::Array && type.m_Element)
     {
         out << '[';
-        for (size_t i = 0; i < v.parts.size(); ++i)
+        for (size_t i = 0; i < v.m_Parts.size(); ++i)
         {
             if (i > 0)
             {
                 out << ", ";
             }
-            AnnotationDisplayText(v.parts[i], *type.m_Element, program, out);
+            AnnotationDisplayText(v.m_Parts[i], *type.m_Element, program, out);
         }
         out << ']';
     }
@@ -1301,7 +1301,7 @@ void Checker::Body(Function& f)
     m_CurrentFunction = nullptr;
     if (!f.m_Generics.empty() && !m_Program.m_Navigating && !g_ActiveBodyCtx)
     {
-        m_ValueRequirements.record(m_Program, m_Unit, f, std::span(m_GenericCallEdges).subspan(k_FirstEdge));
+        m_ValueRequirements.Record(m_Program, m_Unit, f, std::span(m_GenericCallEdges).subspan(k_FirstEdge));
     }
     if (f.m_NeverResult && !k_Returns)
     {

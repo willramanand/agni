@@ -135,10 +135,10 @@ auto EmitObjects(FileSession& session, const FilePlan& filePlan, Program& progra
         llvmReady = true;
         return true;
     };
-    const progress::Scope k_CodegenStage(progress::Stage::codegen, k_Cgus.m_Cgus.size());
+    const Progress::Scope k_CodegenStage(Progress::Stage::Codegen, k_Cgus.m_Cgus.size());
     for (std::size_t cgu = 0; cgu < k_Cgus.m_Cgus.size(); ++cgu)
     {
-        const progress::Step k_Step(nullptr);
+        const Progress::Step k_Step(nullptr);
         if (k_AllowFastObj && FastX64Eligible(*filePlan.m_Selected, fileRequest.m_OptLevel, k_LoweringOptions,
                                               k_Cgus.m_Cgus[cgu], false, filePlan.m_ThinLto, k_CheckSinksObj))
         {
@@ -166,10 +166,10 @@ auto EmitObjects(FileSession& session, const FilePlan& filePlan, Program& progra
                 {
                     return k_Fail("E9000", wr.error());
                 }
-                timings.counters.functions_lowered += fast.m_Counts.m_Functions;
-                timings.counters.ir_instructions += fast.m_Counts.m_Instructions;
-                ++timings.counters.cgus_built;
-                ++timings.counters.fast_cgus;
+                timings.m_Counters.m_FunctionsLowered += fast.m_Counts.m_Functions;
+                timings.m_Counters.m_IrInstructions += fast.m_Counts.m_Instructions;
+                ++timings.m_Counters.m_CgusBuilt;
+                ++timings.m_Counters.m_FastCgus;
                 continue;
             }
         }
@@ -212,12 +212,11 @@ auto EmitObjects(FileSession& session, const FilePlan& filePlan, Program& progra
         {
             built.m_Api.m_LlvmDisposeMessage(message);
         }
-        const auto k_Emitted =
-            EmitObject(built.m_Module,
-                       {filePlan.m_Triple, filePlan.m_Optimize, true, k_CheckSinksObj, false, false, false,
-                        llvm_target_cpu(filePlan.m_Build), llvm_target_features(filePlan.m_Build),
-                        fileRequest.m_OptLevel, filePlan.m_ThinLto},
-                       DriverLlvmPool());
+        const auto k_Emitted = EmitObject(built.m_Module,
+                                          {filePlan.m_Triple, filePlan.m_Optimize, true, k_CheckSinksObj, false, false,
+                                           false, LlvmTargetCpu(filePlan.m_Build), LlvmTargetFeatures(filePlan.m_Build),
+                                           fileRequest.m_OptLevel, filePlan.m_ThinLto},
+                                          DriverLlvmPool());
         if (!k_Emitted.m_Error.empty())
         {
             return k_Fail("E9001", "LLVM object generation failed: " + k_Emitted.m_Error);
@@ -228,18 +227,18 @@ auto EmitObjects(FileSession& session, const FilePlan& filePlan, Program& progra
         {
             return k_Fail("E9000", wr.error());
         }
-        ++timings.counters.cgus_built;
-        ++timings.counters.llvm_cgus;
+        ++timings.m_Counters.m_CgusBuilt;
+        ++timings.m_Counters.m_LlvmCgus;
     }
     session.m_Checks["code_generation"] = "passed";
     if (!fileRequest.m_TimingsPath.empty())
     {
-        timings.counters.instance_verdict_hits = program.m_InstanceVerdictCheckerHits;
-        timings.counters.instance_verdict_misses = program.m_InstanceVerdictCheckerMisses;
-        timings.counters.split_surface_cutoffs = summaries ? summaries->m_SplitSurfaceCutoffs : 0;
-        timings.counters.split_surface_invalidations = summaries ? summaries->m_SplitSurfaceInvalidations : 0;
-        timings.counters.summary_view_edges = program.m_SummaryViewEdges;
-        if (auto wr = TryWriteWholeFile(fileRequest.m_TimingsPath, timings.json(native_tools::IsLlvmMapped())); !wr)
+        timings.m_Counters.m_InstanceVerdictHits = program.m_InstanceVerdictCheckerHits;
+        timings.m_Counters.m_InstanceVerdictMisses = program.m_InstanceVerdictCheckerMisses;
+        timings.m_Counters.m_SplitSurfaceCutoffs = summaries ? summaries->m_SplitSurfaceCutoffs : 0;
+        timings.m_Counters.m_SplitSurfaceInvalidations = summaries ? summaries->m_SplitSurfaceInvalidations : 0;
+        timings.m_Counters.m_SummaryViewEdges = program.m_SummaryViewEdges;
+        if (auto wr = TryWriteWholeFile(fileRequest.m_TimingsPath, timings.Json(NativeTools::IsLlvmMapped())); !wr)
         {
             return k_Fail("E9000", wr.error());
         }
@@ -253,7 +252,7 @@ auto EmitObjects(FileSession& session, const FilePlan& filePlan, Program& progra
             return k_Fail("E9000", dep.error());
         }
     }
-    progress::stop();
+    Progress::Stop();
     source.Report(fileRequest.m_Json, session.m_Checks, "build", fileRequest.m_Target, std::cout, std::cerr, false,
                   fileRequest.m_Version);
     if (!fileRequest.m_Json)

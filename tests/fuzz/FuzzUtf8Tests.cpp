@@ -19,8 +19,11 @@
 #include <iterator>
 #include <vector>
 
-namespace {
-[[noreturn]] void crash(const char* what) {
+namespace
+{
+[[noreturn]]
+void Crash(const char* what)
+{
     std::fprintf(stderr, "fuzz_utf8: %s\n", what);
 #ifdef CRUX_LIBFUZZER
     std::abort();
@@ -30,110 +33,141 @@ namespace {
 #endif
 }
 // Width of the well-formed sequence at `bytes` per Table 3-7, or 0.
-size_t table_width(const unsigned char* bytes, size_t length) {
-    const auto in = [&](size_t i, unsigned low, unsigned high) {
+auto TableWidth(const unsigned char* bytes, size_t length) -> size_t
+{
+    const auto k_In = [&](size_t i, unsigned low, unsigned high)
+    {
         return i < length && bytes[i] >= low && bytes[i] <= high;
     };
-    const unsigned b = bytes[0];
-    if (b <= 0x7f) {
+    const unsigned k_B = bytes[0];
+    if (k_B <= 0x7f)
+    {
         return 1;
     }
-    if (b >= 0xc2 && b <= 0xdf) {
-        return in(1, 0x80, 0xbf) ? 2 : 0;
+    if (k_B >= 0xc2 && k_B <= 0xdf)
+    {
+        return k_In(1, 0x80, 0xbf) ? 2 : 0;
     }
-    if (b == 0xe0) {
-        return in(1, 0xa0, 0xbf) && in(2, 0x80, 0xbf) ? 3 : 0;
+    if (k_B == 0xe0)
+    {
+        return k_In(1, 0xa0, 0xbf) && k_In(2, 0x80, 0xbf) ? 3 : 0;
     }
-    if ((b >= 0xe1 && b <= 0xec) || b == 0xee || b == 0xef) {
-        return in(1, 0x80, 0xbf) && in(2, 0x80, 0xbf) ? 3 : 0;
+    if ((k_B >= 0xe1 && k_B <= 0xec) || k_B == 0xee || k_B == 0xef)
+    {
+        return k_In(1, 0x80, 0xbf) && k_In(2, 0x80, 0xbf) ? 3 : 0;
     }
-    if (b == 0xed) {
-        return in(1, 0x80, 0x9f) && in(2, 0x80, 0xbf) ? 3 : 0;
+    if (k_B == 0xed)
+    {
+        return k_In(1, 0x80, 0x9f) && k_In(2, 0x80, 0xbf) ? 3 : 0;
     }
-    if (b == 0xf0) {
-        return in(1, 0x90, 0xbf) && in(2, 0x80, 0xbf) && in(3, 0x80, 0xbf) ? 4 : 0;
+    if (k_B == 0xf0)
+    {
+        return k_In(1, 0x90, 0xbf) && k_In(2, 0x80, 0xbf) && k_In(3, 0x80, 0xbf) ? 4 : 0;
     }
-    if (b >= 0xf1 && b <= 0xf3) {
-        return in(1, 0x80, 0xbf) && in(2, 0x80, 0xbf) && in(3, 0x80, 0xbf) ? 4 : 0;
+    if (k_B >= 0xf1 && k_B <= 0xf3)
+    {
+        return k_In(1, 0x80, 0xbf) && k_In(2, 0x80, 0xbf) && k_In(3, 0x80, 0xbf) ? 4 : 0;
     }
-    if (b == 0xf4) {
-        return in(1, 0x80, 0x8f) && in(2, 0x80, 0xbf) && in(3, 0x80, 0xbf) ? 4 : 0;
+    if (k_B == 0xf4)
+    {
+        return k_In(1, 0x80, 0x8f) && k_In(2, 0x80, 0xbf) && k_In(3, 0x80, 0xbf) ? 4 : 0;
     }
     return 0;
 }
-void check(const unsigned char* data, size_t size) {
+void Check(const unsigned char* data, size_t size)
+{
     size_t at = 0, count = 0;
-    while (at < size) {
-        const size_t width = table_width(data + at, size - at);
-        const CruxUtf8Scalar scalar = crux_utf8_decode(data + at, size - at);
-        if (scalar.width != width) {
-            crash("crux_utf8_decode width disagrees with Table 3-7");
+    while (at < size)
+    {
+        const size_t k_Width = TableWidth(data + at, size - at);
+        const CruxUtf8Scalar k_Scalar = crux_utf8_decode(data + at, size - at);
+        if (k_Scalar.width != k_Width)
+        {
+            Crash("crux_utf8_decode width disagrees with Table 3-7");
         }
-        if (width == 0) {
+        if (k_Width == 0)
+        {
             break;
         }
         unsigned char encoded[4] = {};
-        if (crux_utf8_encode(scalar.value, encoded) != width ||
-            std::memcmp(encoded, data + at, width) != 0) {
-            crash("decoded scalar does not re-encode to its source bytes");
+        if (crux_utf8_encode(k_Scalar.value, encoded) != k_Width || std::memcmp(encoded, data + at, k_Width) != 0)
+        {
+            Crash("decoded scalar does not re-encode to its source bytes");
         }
-        at += width;
+        at += k_Width;
         ++count;
     }
-    const CruxUtf8Validation validation = crux_utf8_validate(data, size);
-    if ((validation.valid != 0) != (at == size) || validation.error_offset != at ||
-        validation.scalar_count != count) {
-        crash("crux_utf8_validate disagrees with the table walk");
+    const CruxUtf8Validation k_Validation = crux_utf8_validate(data, size);
+    if ((k_Validation.valid != 0) != (at == size) || k_Validation.error_offset != at ||
+        k_Validation.scalar_count != count)
+    {
+        Crash("crux_utf8_validate disagrees with the table walk");
     }
-    if (size >= 4) {
+    if (size >= 4)
+    {
         uint32_t value = 0;
         std::memcpy(&value, data, 4);
         value &= 0x1fffff; // reach the whole scalar range and just past it
         unsigned char encoded[4] = {};
-        const size_t width = crux_utf8_encode(value, encoded);
-        const bool scalar = value <= 0x10ffff && (value < 0xd800 || value > 0xdfff);
-        if ((width != 0) != scalar) {
-            crash("crux_utf8_encode accepts a non-scalar or refuses a scalar");
+        const size_t k_Width = crux_utf8_encode(value, encoded);
+        const bool k_Scalar = value <= 0x10ffff && (value < 0xd800 || value > 0xdfff);
+        if ((k_Width != 0) != k_Scalar)
+        {
+            Crash("crux_utf8_encode accepts a non-scalar or refuses a scalar");
         }
-        if (width != 0) {
-            const CruxUtf8Scalar back = crux_utf8_decode(encoded, width);
-            if (back.width != width || back.value != value) {
-                crash("encoded scalar does not decode back");
+        if (k_Width != 0)
+        {
+            const CruxUtf8Scalar k_Back = crux_utf8_decode(encoded, k_Width);
+            if (k_Back.width != k_Width || k_Back.value != value)
+            {
+                Crash("encoded scalar does not decode back");
             }
         }
     }
 }
 } // namespace
 
-extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
-    check(data, size);
+extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
+{
+    Check(data, size);
     return 0;
 }
 
 #ifndef CRUX_LIBFUZZER
-int main(int argc, char** argv) {
+auto main(int argc, char** argv) -> int
+{
     size_t files = 0;
     // Filesystem walks and reads throw (missing dir, bad_alloc): report and fail, never escape.
-    try {
-        for (int i = 1; i < argc; ++i) {
+    try
+    {
+        for (int i = 1; i < argc; ++i)
+        {
             std::vector<std::filesystem::path> paths;
-            if (std::filesystem::is_directory(argv[i])) {
-                for (const auto& entry : std::filesystem::recursive_directory_iterator(argv[i])) {
-                    if (entry.is_regular_file()) {
+            if (std::filesystem::is_directory(argv[i]))
+            {
+                for (const auto& entry : std::filesystem::recursive_directory_iterator(argv[i]))
+                {
+                    if (entry.is_regular_file())
+                    {
                         paths.push_back(entry.path());
                     }
                 }
-            } else {
+            }
+            else
+            {
                 paths.emplace_back(argv[i]);
             }
-            for (const auto& path : paths) {
+            for (const auto& path : paths)
+            {
                 std::ifstream in(path, std::ios::binary);
-                const std::vector<unsigned char> bytes{std::istreambuf_iterator<char>(in), {}};
-                check(bytes.data(), bytes.size());
+                const std::vector<unsigned char> k_Bytes{std::istreambuf_iterator<char>(in), {}};
+                Check(k_Bytes.data(), k_Bytes.size());
                 ++files;
             }
         }
-    } catch (const std::exception& error) {
+    }
+    catch (const std::exception& error)
+    {
         std::fprintf(stderr, "fuzz_utf8: input %zu: %s\n", files + 1, error.what());
         return 1;
     }

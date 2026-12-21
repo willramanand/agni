@@ -17,7 +17,7 @@ auto DriverLlvmPool() -> LlvmPoolPolicy
                    {
                        DaemonRegisterExtraEvictHook(&EvictTargetMachinePool);
                    });
-    return {daemon_is_server_process(), &DaemonNoteCacheHit};
+    return {DaemonIsServerProcess(), &DaemonNoteCacheHit};
 }
 
 } // namespace Agni

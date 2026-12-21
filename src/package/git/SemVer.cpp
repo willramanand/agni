@@ -325,7 +325,7 @@ auto ParseTagVersion(std::string_view tag, std::string_view package) -> std::opt
         {
             rest.remove_prefix(1);
         }
-        if (auto sv = parse_semver(rest))
+        if (auto sv = ParseSemver(rest))
         {
             return std::pair{*sv, true};
         }
@@ -335,7 +335,7 @@ auto ParseTagVersion(std::string_view tag, std::string_view package) -> std::opt
     {
         bare.remove_prefix(1);
     }
-    if (auto sv = parse_semver(bare))
+    if (auto sv = ParseSemver(bare))
     {
         return std::pair{*sv, false};
     }
@@ -346,54 +346,54 @@ auto ParseTagVersion(std::string_view tag, std::string_view package) -> std::opt
 
 auto SemVer::operator==(const SemVer& other) const -> bool
 {
-    return major == other.major && minor == other.minor && patch == other.patch && pre == other.pre;
+    return m_Major == other.m_Major && m_Minor == other.m_Minor && m_Patch == other.m_Patch && m_Pre == other.m_Pre;
 }
 
 auto SemVer::operator<(const SemVer& other) const -> bool
 {
-    if (major != other.major)
+    if (m_Major != other.m_Major)
     {
-        return major < other.major;
+        return m_Major < other.m_Major;
     }
-    if (minor != other.minor)
+    if (m_Minor != other.m_Minor)
     {
-        return minor < other.minor;
+        return m_Minor < other.m_Minor;
     }
-    if (patch != other.patch)
+    if (m_Patch != other.m_Patch)
     {
-        return patch < other.patch;
+        return m_Patch < other.m_Patch;
     }
-    if (pre.empty() != other.pre.empty())
+    if (m_Pre.empty() != other.m_Pre.empty())
     {
-        return !pre.empty(); // prerelease < release
+        return !m_Pre.empty(); // prerelease < release
     }
-    const size_t k_N = std::min(pre.size(), other.pre.size());
+    const size_t k_N = std::min(m_Pre.size(), other.m_Pre.size());
     for (size_t i = 0; i < k_N; ++i)
     {
-        if (pre[i] == other.pre[i])
+        if (m_Pre[i] == other.m_Pre[i])
         {
             continue;
         }
-        const bool k_ANum = IsDigits(pre[i]);
-        const bool k_BNum = IsDigits(other.pre[i]);
+        const bool k_ANum = IsDigits(m_Pre[i]);
+        const bool k_BNum = IsDigits(other.m_Pre[i]);
         if (k_ANum != k_BNum)
         {
             return k_ANum; // numeric identifiers always have lower precedence than non-numeric
         }
         if (k_ANum)
         {
-            if (pre[i].size() != other.pre[i].size())
+            if (m_Pre[i].size() != other.m_Pre[i].size())
             {
-                return pre[i].size() < other.pre[i].size();
+                return m_Pre[i].size() < other.m_Pre[i].size();
             }
-            return pre[i] < other.pre[i];
+            return m_Pre[i] < other.m_Pre[i];
         }
-        return pre[i] < other.pre[i];
+        return m_Pre[i] < other.m_Pre[i];
     }
-    return pre.size() < other.pre.size();
+    return m_Pre.size() < other.m_Pre.size();
 }
 
-auto parse_semver(std::string_view text) -> std::optional<SemVer>
+auto ParseSemver(std::string_view text) -> std::optional<SemVer>
 {
     if (text.empty() || text.size() > k_MaxGitSelectorBytes)
     {
@@ -412,7 +412,7 @@ auto parse_semver(std::string_view text) -> std::optional<SemVer>
     const auto k_Dash = text.find('-');
     if (k_Dash != std::string_view::npos)
     {
-        if (!ParseDotIdents(text.substr(k_Dash + 1), &out.pre, true))
+        if (!ParseDotIdents(text.substr(k_Dash + 1), &out.m_Pre, true))
         {
             return std::nullopt;
         }
@@ -432,19 +432,19 @@ auto parse_semver(std::string_view text) -> std::optional<SemVer>
     {
         return std::nullopt;
     }
-    out.major = *k_Maj;
-    out.minor = *k_Min;
-    out.patch = *k_Pat;
+    out.m_Major = *k_Maj;
+    out.m_Minor = *k_Min;
+    out.m_Patch = *k_Pat;
     return out;
 }
 
-auto valid_semver_req(std::string_view req) -> bool
+auto ValidSemverReq(std::string_view req) -> bool
 {
     bool wildcard = false;
     return ParseSemverReq(req, wildcard).has_value();
 }
 
-auto semver_req_matches(const SemVer& version, std::string_view req) -> bool
+auto SemverReqMatches(const SemVer& version, std::string_view req) -> bool
 {
     bool wildcard = false;
     const auto k_Cmps = ParseSemverReq(req, wildcard);
@@ -454,7 +454,7 @@ auto semver_req_matches(const SemVer& version, std::string_view req) -> bool
     }
     if (wildcard)
     {
-        return version.pre.empty();
+        return version.m_Pre.empty();
     }
     for (const auto& c : *k_Cmps)
     {
@@ -463,13 +463,13 @@ auto semver_req_matches(const SemVer& version, std::string_view req) -> bool
             return false;
         }
     }
-    if (!version.pre.empty())
+    if (!version.m_Pre.empty())
     {
         const bool k_SamePatchPre = std::any_of(k_Cmps->begin(), k_Cmps->end(),
                                                 [&](const auto& c)
                                                 {
-                                                    return !c.m_Pre.empty() && c.m_Major == version.major &&
-                                                           c.m_Minor == version.minor && c.m_Patch == version.patch;
+                                                    return !c.m_Pre.empty() && c.m_Major == version.m_Major &&
+                                                           c.m_Minor == version.m_Minor && c.m_Patch == version.m_Patch;
                                                 });
         if (!k_SamePatchPre)
         {
@@ -479,7 +479,7 @@ auto semver_req_matches(const SemVer& version, std::string_view req) -> bool
     return true;
 }
 
-auto has_package_semver_tags(const std::vector<GitTagRef>& tags, std::string_view package) -> bool
+auto HasPackageSemverTags(const std::vector<GitTagRef>& tags, std::string_view package) -> bool
 {
     if (package.empty())
     {
@@ -488,12 +488,12 @@ auto has_package_semver_tags(const std::vector<GitTagRef>& tags, std::string_vie
     return std::any_of(tags.begin(), tags.end(),
                        [&](const GitTagRef& item)
                        {
-                           const auto k_Parsed = ParseTagVersion(item.tag, package);
+                           const auto k_Parsed = ParseTagVersion(item.m_Tag, package);
                            return k_Parsed && k_Parsed->second;
                        });
 }
 
-auto has_package_semver_tags(const std::vector<std::string>& tags, std::string_view package) -> bool
+auto HasPackageSemverTags(const std::vector<std::string>& tags, std::string_view package) -> bool
 {
     if (package.empty())
     {
@@ -507,8 +507,8 @@ auto has_package_semver_tags(const std::vector<std::string>& tags, std::string_v
                        });
 }
 
-auto tag_matches_semver_reqs(std::string_view tag, const std::vector<std::string>& reqs, std::string_view package,
-                             bool hasPkgPrefixedTags) -> bool
+auto TagMatchesSemverReqs(std::string_view tag, const std::vector<std::string>& reqs, std::string_view package,
+                          bool hasPkgPrefixedTags) -> bool
 {
     const auto k_Parsed = ParseTagVersion(tag, package);
     if (!k_Parsed)
@@ -522,19 +522,19 @@ auto tag_matches_semver_reqs(std::string_view tag, const std::vector<std::string
     return std::all_of(reqs.begin(), reqs.end(),
                        [&](const std::string& req)
                        {
-                           return semver_req_matches(k_Parsed->first, req);
+                           return SemverReqMatches(k_Parsed->first, req);
                        });
 }
 
-auto select_semver_tag(const std::vector<GitTagRef>& tags, const std::vector<std::string>& reqs,
-                       std::string_view package, std::string_view subdir) -> std::optional<GitTagRef>
+auto SelectSemverTag(const std::vector<GitTagRef>& tags, const std::vector<std::string>& reqs, std::string_view package,
+                     std::string_view subdir) -> std::optional<GitTagRef>
 {
     const auto k_PickWith = [&](std::string_view pkgPrefix, bool onlyPrefixed)
     {
         std::optional<std::pair<SemVer, GitTagRef>> best;
         for (const auto& item : tags)
         {
-            const auto k_Parsed = ParseTagVersion(item.tag, pkgPrefix);
+            const auto k_Parsed = ParseTagVersion(item.m_Tag, pkgPrefix);
             if (!k_Parsed || (onlyPrefixed && !k_Parsed->second))
             {
                 continue;
@@ -542,14 +542,14 @@ auto select_semver_tag(const std::vector<GitTagRef>& tags, const std::vector<std
             const bool k_Ok = std::all_of(reqs.begin(), reqs.end(),
                                           [&](const std::string& req)
                                           {
-                                              return semver_req_matches(k_Parsed->first, req);
+                                              return SemverReqMatches(k_Parsed->first, req);
                                           });
             if (!k_Ok)
             {
                 continue;
             }
             if (!best || best->first < k_Parsed->first ||
-                (best->first == k_Parsed->first && best->second.tag < item.tag))
+                (best->first == k_Parsed->first && best->second.m_Tag < item.m_Tag))
             {
                 best = {k_Parsed->first, item};
             }
@@ -558,10 +558,10 @@ auto select_semver_tag(const std::vector<GitTagRef>& tags, const std::vector<std
     };
     if (!package.empty())
     {
-        const bool k_PkgOnly = has_package_semver_tags(tags, package);
+        const bool k_PkgOnly = HasPackageSemverTags(tags, package);
         return k_PickWith(package, k_PkgOnly);
     }
-    const auto k_SubBase = git_subdir_basename(subdir);
+    const auto k_SubBase = GitSubdirBasename(subdir);
     if (!k_SubBase.empty())
     {
         if (auto prefixed = k_PickWith(k_SubBase, true))

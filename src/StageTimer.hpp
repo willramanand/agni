@@ -8,20 +8,25 @@
 
 #include "support/StageTimer.hpp"
 
-namespace Agni {
+namespace Agni
+{
 // The stage map of the build running on this thread; set by Agni for the frontend only (the
 // codegen pool reports through its own outcome fields).
-inline thread_local StageMap* active_stages = nullptr;
+inline thread_local StageMap* g_ActiveStages = nullptr;
 
 // The driver binds ambient timers at scope entry on the calling thread.
-class StageScope {
-  public:
-    explicit StageScope(std::string name) : timer_(active_stages, std::move(name)) {}
-    void stop() {
-        timer_.Stop();
+class StageScope
+{
+public:
+    explicit StageScope(std::string name) : m_Timer(g_ActiveStages, std::move(name))
+    {
+    }
+    void Stop()
+    {
+        m_Timer.Stop();
     }
 
-  private:
-    StageTimer timer_;
+private:
+    StageTimer m_Timer;
 };
 } // namespace Agni

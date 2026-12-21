@@ -249,26 +249,27 @@ void Checker::RunConstCalls(E& e, const std::string& what, bool always)
         return;
     }
     const auto k_Hooks = ConstGenerics();
-    const auto k_Outcome = ConstEval::expression(
+    const auto k_Outcome = ConstEval::Expression(
         *e,
         [&](const Expr& call)
         {
             return ConstCallee(call, false);
         },
         &k_Hooks);
-    if (!k_Outcome.error.empty())
+    if (!k_Outcome.m_Error.empty())
     {
-        FailNonthrowing(m_S, "E0835", what + ": " + k_Outcome.error,
-                        k_Outcome.at.m_End > k_Outcome.at.m_Start ? k_Outcome.at : e->m_Span);
+        FailNonthrowing(m_S, "E0835", what + ": " + k_Outcome.m_Error,
+                        k_Outcome.m_At.m_End > k_Outcome.m_At.m_Start ? k_Outcome.m_At : e->m_Span);
         return;
     }
-    if (k_Outcome.value && e->m_Type.m_Form == Type::Form::Named && (e->m_Type.Integer() || e->m_Type.m_Name == "bool"))
+    if (k_Outcome.m_Value && e->m_Type.m_Form == Type::Form::Named &&
+        (e->m_Type.Integer() || e->m_Type.m_Name == "bool"))
     {
-        e->m_Constant = *k_Outcome.value;
+        e->m_Constant = *k_Outcome.m_Value;
     }
-    else if (k_Outcome.value && e->m_Type.m_Form == Type::Form::Named && e->m_Type.Floating())
+    else if (k_Outcome.m_Value && e->m_Type.m_Form == Type::Form::Named && e->m_Type.Floating())
     {
-        e->m_FloatingConstant = ConstEval::float_value(*k_Outcome.value); // L-7 slice 4
+        e->m_FloatingConstant = ConstEval::FloatValue(*k_Outcome.m_Value); // L-7 slice 4
     }
 }
 auto Checker::ConstGenerics() -> ConstEval::Generics
@@ -289,7 +290,7 @@ void Checker::ConstFnSubset(Function& f)
 {
     // L-7 slice 6: a generic const fn runs per call with its type arguments; values of a
     // type parameter are not runnable (the Subset refuses them), layout queries are.
-    if (const auto k_Refused = ConstEval::refused_construct(
+    if (const auto k_Refused = ConstEval::RefusedConstruct(
             f,
             [&](const Expr& call)
             {
@@ -1064,57 +1065,57 @@ auto Checker::ConstantTree(const ConstEval::Value& v, const Type& type, Span spa
     {
         e->m_Kind = Expr::Kind::Integer;
         e->m_Literal = Expr::Literal::Char;
-        e->m_Constant = v.bits;
-        e->m_Text = WideDecimal(v.bits);
+        e->m_Constant = v.m_Bits;
+        e->m_Text = WideDecimal(v.m_Bits);
         return e;
     }
-    if (type.m_Form == Type::Form::Named && type.StringView() && v.text)
+    if (type.m_Form == Type::Form::Named && type.StringView() && v.m_Text)
     {
         e->m_Kind = Expr::Kind::Integer;
         e->m_Literal = Expr::Literal::Text;
-        e->m_Text = *v.text;
+        e->m_Text = *v.m_Text;
         return e;
     }
     if (type.m_Form == Type::Form::Named && (type.Integer() || type.m_Name == "bool"))
     {
         e->m_Kind = type.m_Name == "bool" ? Expr::Kind::Boolean : Expr::Kind::Integer;
         e->m_Literal = Expr::Literal::Number;
-        e->m_Constant = v.bits;
+        e->m_Constant = v.m_Bits;
         e->m_Text =
-            type.m_Name == "bool" ? (v.bits != 0 ? "true" : "false") : WideDecimal(v.bits); // u64 / i128 / u128 too
+            type.m_Name == "bool" ? (v.m_Bits != 0 ? "true" : "false") : WideDecimal(v.m_Bits); // u64 / i128 / u128 too
         return e;
     }
     if (type.m_Form == Type::Form::Named && type.Floating())
     {
         e->m_Kind = Expr::Kind::Float;
         e->m_Literal = Expr::Literal::Number;
-        e->m_FloatingConstant = ConstEval::float_value(v.bits);
+        e->m_FloatingConstant = ConstEval::FloatValue(v.m_Bits);
         e->m_Text = std::to_string(*e->m_FloatingConstant);
         return e;
     }
     if (type.m_Form == Type::Form::Optional && type.m_Element)
     {
-        if (v.bits == 0)
+        if (v.m_Bits == 0)
         {
             e->m_Kind = Expr::Kind::Null;
             return e;
         }
-        if (v.parts.size() != 1)
+        if (v.m_Parts.size() != 1)
         {
             return k_LeafBad();
         }
         e->m_Kind = Expr::Kind::Present;
-        e->m_Args.push_back(ConstantTree(v.parts[0], *type.m_Element, span));
+        e->m_Args.push_back(ConstantTree(v.m_Parts[0], *type.m_Element, span));
         return e;
     }
     if (type.m_Form == Type::Form::Array && type.m_Element)
     {
-        if (v.parts.size() != type.m_Length)
+        if (v.m_Parts.size() != type.m_Length)
         {
             return k_LeafBad();
         }
         e->m_Kind = Expr::Kind::ArrayLiteral;
-        for (const auto& part : v.parts)
+        for (const auto& part : v.m_Parts)
         {
             e->m_Args.push_back(ConstantTree(part, *type.m_Element, span));
         }
@@ -1127,23 +1128,23 @@ auto Checker::ConstantTree(const ConstEval::Value& v, const Type& type, Span spa
             k_Enumeration != m_Program.m_Enumerations->end())
         {
             const auto& variants = k_Enumeration->second->m_Variants;
-            if (v.bits < 0 || v.bits >= static_cast<Wide>(variants.size()))
+            if (v.m_Bits < 0 || v.m_Bits >= static_cast<Wide>(variants.size()))
             {
                 return k_LeafBad();
             }
-            const Variant& variant = variants[static_cast<size_t>(v.bits)];
-            if (v.parts.size() != variant.m_Fields.size())
+            const Variant& variant = variants[static_cast<size_t>(v.m_Bits)];
+            if (v.m_Parts.size() != variant.m_Fields.size())
             {
                 return k_LeafBad();
             }
             e->m_Kind = Expr::Kind::Variant;
-            e->m_Symbol = static_cast<int>(v.bits);
+            e->m_Symbol = static_cast<int>(v.m_Bits);
             e->m_Text = type.m_Name.Str() + "." + variant.m_Name;
-            for (size_t i = 0; i < v.parts.size(); ++i)
+            for (size_t i = 0; i < v.m_Parts.size(); ++i)
             {
                 e->m_FieldNames.push_back(variant.m_Fields[i].m_Name);
                 e->m_FieldIndices.push_back(i);
-                e->m_Args.push_back(ConstantTree(v.parts[i], variant.m_Fields[i].m_Type, span));
+                e->m_Args.push_back(ConstantTree(v.m_Parts[i], variant.m_Fields[i].m_Type, span));
             }
             return e;
         }
@@ -1151,18 +1152,18 @@ auto Checker::ConstantTree(const ConstEval::Value& v, const Type& type, Span spa
     const auto k_Found =
         type.m_Form == Type::Form::Named ? m_Program.m_Structures->find(type.m_Name) : m_Program.m_Structures->end();
     if (k_Found == m_Program.m_Structures->end() || k_Found->second->m_CUnion ||
-        v.parts.size() != k_Found->second->m_Fields.size())
+        v.m_Parts.size() != k_Found->second->m_Fields.size())
     {
         return k_LeafBad();
     }
     e->m_Kind = Expr::Kind::Initializer;
     e->m_Text = type.m_Name.Str();
-    for (size_t i = 0; i < v.parts.size(); ++i)
+    for (size_t i = 0; i < v.m_Parts.size(); ++i)
     {
         const Field& f = k_Found->second->m_Fields[i];
         e->m_FieldNames.push_back(f.m_Name);
         e->m_FieldIndices.push_back(i);
-        e->m_Args.push_back(ConstantTree(v.parts[i], f.m_Type, span));
+        e->m_Args.push_back(ConstantTree(v.m_Parts[i], f.m_Type, span));
     }
     return e;
 }
@@ -1189,7 +1190,7 @@ void Checker::StaticConstValue(const ConstEval::Value& v, const Type& type, uint
         {
             using UWide = unsigned _BitInt(256);
             g.m_Image[offset + b] =
-                static_cast<char>(static_cast<unsigned>(static_cast<UWide>(v.bits) >> (8U * b)) & 0xFFU);
+                static_cast<char>(static_cast<unsigned>(static_cast<UWide>(v.m_Bits) >> (8U * b)) & 0xFFU);
         }
         return;
     }
@@ -1197,34 +1198,34 @@ void Checker::StaticConstValue(const ConstEval::Value& v, const Type& type, uint
     {
         if (k_Width == 4)
         {
-            const auto k_Narrow = static_cast<float>(ConstEval::float_value(v.bits));
+            const auto k_Narrow = static_cast<float>(ConstEval::FloatValue(v.m_Bits));
             std::memcpy(g.m_Image.data() + offset, &k_Narrow, sizeof k_Narrow);
         }
         else if (k_Width == 8)
         {
-            const double k_Wide = ConstEval::float_value(v.bits);
+            const double k_Wide = ConstEval::FloatValue(v.m_Bits);
             std::memcpy(g.m_Image.data() + offset, &k_Wide, sizeof k_Wide);
         }
         return;
     }
-    if ((type.Pointer() || type.FnPointer()) && v.bits == 0)
+    if ((type.Pointer() || type.FnPointer()) && v.m_Bits == 0)
     {
         return;
     }
     if (type.m_Form == Type::Form::Optional && type.m_Element)
     {
-        if (v.bits == 0)
+        if (v.m_Bits == 0)
         {
             return;
         }
-        if (v.parts.size() == 1)
+        if (v.m_Parts.size() == 1)
         {
             if (!type.NullNiche())
             {
                 g.m_Image[offset] = 1;
             }
             const uint64_t k_PayloadOff = type.NullNiche() ? 0 : RequireFieldOffset(types, *k_Laid, {1});
-            StaticConstValue(v.parts[0], *type.m_Element, offset + k_PayloadOff, g, span);
+            StaticConstValue(v.m_Parts[0], *type.m_Element, offset + k_PayloadOff, g, span);
             return;
         }
     }
@@ -1232,9 +1233,9 @@ void Checker::StaticConstValue(const ConstEval::Value& v, const Type& type, uint
     {
         const auto k_Elem = CheckedIrShape(types, m_Program, *type.m_Element, open);
         const uint64_t k_ElemWidth = k_Elem ? types.AllocSize(*k_Elem) : 0;
-        for (size_t i = 0; i < v.parts.size() && i < type.m_Length; ++i)
+        for (size_t i = 0; i < v.m_Parts.size() && i < type.m_Length; ++i)
         {
-            StaticConstValue(v.parts[i], *type.m_Element, offset + i * k_ElemWidth, g, span);
+            StaticConstValue(v.m_Parts[i], *type.m_Element, offset + i * k_ElemWidth, g, span);
             if (Aborted())
             {
                 return;
@@ -1245,11 +1246,11 @@ void Checker::StaticConstValue(const ConstEval::Value& v, const Type& type, uint
     if (type.m_Form == Type::Form::Named && m_Program.m_Enumerations)
     {
         if (const auto k_Found = m_Program.m_Enumerations->find(type.m_Name);
-            k_Found != m_Program.m_Enumerations->end() && v.bits >= 0 &&
-            static_cast<size_t>(v.bits) < k_Found->second->m_Variants.size())
+            k_Found != m_Program.m_Enumerations->end() && v.m_Bits >= 0 &&
+            static_cast<size_t>(v.m_Bits) < k_Found->second->m_Variants.size())
         {
             const auto& en = *k_Found->second;
-            const size_t k_Vi = static_cast<size_t>(v.bits);
+            const size_t k_Vi = static_cast<size_t>(v.m_Bits);
             if (en.m_ReprType)
             {
                 const Wide k_Val = en.m_Variants[k_Vi].m_HasDiscriminant ? en.m_Variants[k_Vi].m_DiscriminantValue
@@ -1267,9 +1268,9 @@ void Checker::StaticConstValue(const ConstEval::Value& v, const Type& type, uint
                 g.m_Image[offset + b] = static_cast<char>((static_cast<uint32_t>(k_Vi) >> (8 * b)) & 0xFFU);
             }
             const auto& fields = en.m_Variants[k_Vi].m_Fields;
-            for (size_t i = 0; i < v.parts.size() && i < fields.size(); ++i)
+            for (size_t i = 0; i < v.m_Parts.size() && i < fields.size(); ++i)
             {
-                StaticConstValue(v.parts[i], fields[i].m_Type,
+                StaticConstValue(v.m_Parts[i], fields[i].m_Type,
                                  offset + RequireFieldOffset(types, *k_Laid, {1 + k_Vi, i}), g, span);
                 if (Aborted())
                 {
@@ -1283,12 +1284,12 @@ void Checker::StaticConstValue(const ConstEval::Value& v, const Type& type, uint
     {
         if (const auto k_Found = m_Program.m_Structures->find(type.m_Name);
             k_Found != m_Program.m_Structures->end() && !k_Found->second->m_CUnion &&
-            v.parts.size() == k_Found->second->m_Fields.size())
+            v.m_Parts.size() == k_Found->second->m_Fields.size())
         {
             const auto& fields = k_Found->second->m_Fields;
             for (size_t i = 0; i < fields.size(); ++i)
             {
-                StaticConstValue(v.parts[i], fields[i].m_Type, offset + RequireFieldOffset(types, *k_Laid, {i}), g,
+                StaticConstValue(v.m_Parts[i], fields[i].m_Type, offset + RequireFieldOffset(types, *k_Laid, {i}), g,
                                  span);
                 if (Aborted())
                 {
@@ -1329,28 +1330,28 @@ void Checker::StaticImage(E& init, const Type& type, uint64_t offset, GlobalDecl
         if (CallsConstFn(*init))
         {
             auto hooks = ConstGenerics();
-            hooks.allow_uninit_raw = true;
-            const auto k_Outcome = ConstEval::expression(
+            hooks.m_AllowUninitRaw = true;
+            const auto k_Outcome = ConstEval::Expression(
                 *init,
                 [&](const Expr& call)
                 {
                     return ConstCallee(call, false);
                 },
                 &hooks);
-            if (!k_Outcome.error.empty())
+            if (!k_Outcome.m_Error.empty())
             {
-                FailNonthrowing(m_S, "E0835", "static initializer: " + k_Outcome.error,
-                                k_Outcome.at.m_End > k_Outcome.at.m_Start ? k_Outcome.at : init->m_Span);
+                FailNonthrowing(m_S, "E0835", "static initializer: " + k_Outcome.m_Error,
+                                k_Outcome.m_At.m_End > k_Outcome.m_At.m_Start ? k_Outcome.m_At : init->m_Span);
                 return;
             }
-            if (k_Outcome.full)
+            if (k_Outcome.m_Full)
             {
-                StaticConstValue(*k_Outcome.full, type, offset, g, init->m_Span);
+                StaticConstValue(*k_Outcome.m_Full, type, offset, g, init->m_Span);
                 return;
             }
-            if (k_Outcome.value)
+            if (k_Outcome.m_Value)
             {
-                StaticConstValue(ConstEval::Value{*k_Outcome.value}, type, offset, g, init->m_Span);
+                StaticConstValue(ConstEval::Value{*k_Outcome.m_Value}, type, offset, g, init->m_Span);
                 return;
             }
         }
@@ -1466,8 +1467,8 @@ void Checker::EvaluateConstant(Constant& c)
     }
     if (c.m_Type.ContainsRefStruct())
     {
-        auto diagnostic = DiagnosticRules::error(
-            m_S, DiagnosticRules::storage_global_ref_struct, c.m_Span,
+        auto diagnostic = DiagnosticRules::Error(
+            m_S, DiagnosticRules::k_StorageGlobalRefStruct, c.m_Span,
             "a ref struct cannot be stored in a global" + BorrowedInstanceNote(m_Program, c.m_Type), "declare-global",
             "Store an owned value and borrow it locally when needed.");
         if (diagnostic.m_Facts)
@@ -1479,7 +1480,7 @@ void Checker::EvaluateConstant(Constant& c)
     }
     else if (c.m_Type.ContainsBorrow())
     {
-        auto diagnostic = DiagnosticRules::error(m_S, DiagnosticRules::storage_global_borrow, c.m_Span,
+        auto diagnostic = DiagnosticRules::Error(m_S, DiagnosticRules::k_StorageGlobalBorrow, c.m_Span,
                                                  "borrowed references cannot be stored in globals", "declare-global",
                                                  "Store an owned value and borrow it locally when needed.");
         if (diagnostic.m_Facts)
@@ -1536,20 +1537,20 @@ void Checker::EvaluateConstant(Constant& c)
             return;
         }
         const auto k_Hooks = ConstGenerics();
-        const auto k_Outcome = ConstEval::expression(
+        const auto k_Outcome = ConstEval::Expression(
             *c.m_Expr,
             [&](const Expr& call)
             {
                 return ConstCallee(call, false);
             },
             &k_Hooks);
-        if (!k_Outcome.error.empty())
+        if (!k_Outcome.m_Error.empty())
         {
-            FailNonthrowing(m_S, "E0835", "constant '" + c.m_Name + "': " + k_Outcome.error,
-                            k_Outcome.at.m_End > k_Outcome.at.m_Start ? k_Outcome.at : c.m_Expr->m_Span);
+            FailNonthrowing(m_S, "E0835", "constant '" + c.m_Name + "': " + k_Outcome.m_Error,
+                            k_Outcome.m_At.m_End > k_Outcome.m_At.m_Start ? k_Outcome.m_At : c.m_Expr->m_Span);
             return;
         }
-        if (!k_Outcome.full)
+        if (!k_Outcome.m_Full)
         {
             FailNonthrowing(m_S, "E0901",
                             "constant '" + c.m_Name +
@@ -1558,7 +1559,7 @@ void Checker::EvaluateConstant(Constant& c)
                             c.m_Expr->m_Span);
             return;
         }
-        c.m_Expr = ConstantTree(*k_Outcome.full, c.m_Type, c.m_Expr->m_Span);
+        c.m_Expr = ConstantTree(*k_Outcome.m_Full, c.m_Type, c.m_Expr->m_Span);
         if (const Expr* bad = NonConstantElement(*c.m_Expr))
         {
             FailNonthrowing(m_S, "E0901",

@@ -216,16 +216,16 @@ class Parser
                   std::string place = {}, std::initializer_list<DiagnosticRules::LocalOrigin> origins = {})
     {
         auto diagnostic =
-            DiagnosticRules::error(m_Source, rule, span, std::move(message), std::move(operation), std::move(note));
+            DiagnosticRules::Error(m_Source, rule, span, std::move(message), std::move(operation), std::move(note));
         if (diagnostic.m_Facts)
         {
             auto& facts = *diagnostic.m_Facts;
             facts.m_Place = std::move(place);
             for (const auto& item : origins)
             {
-                if (item.span.m_Start < item.span.m_End && item.span.m_End <= m_Source.m_Text.size())
+                if (item.m_Span.m_Start < item.m_Span.m_End && item.m_Span.m_End <= m_Source.m_Text.size())
                 {
-                    facts.m_Origin.push_back({item.role, m_Source.Locate(item.span), item.message});
+                    facts.m_Origin.push_back({item.m_Role, m_Source.Locate(item.m_Span), item.m_Message});
                 }
             }
         }

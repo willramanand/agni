@@ -374,8 +374,8 @@ auto Backend::ByteOperation(const Expr& e) -> std::optional<Value>
 // them at its baseline (aarch64 has frintm / frintp / frintz / frinta and fmadd).
 auto Backend::TargetNative(std::string_view feature) -> bool
 {
-    const auto* target = m_Program.m_Build.target;
-    if (target && std::string_view(target->arch) != "x86_64")
+    const auto* target = m_Program.m_Build.m_Target;
+    if (target && std::string_view(target->m_Arch) != "x86_64")
     {
         return true;
     }
@@ -383,7 +383,7 @@ auto Backend::TargetNative(std::string_view feature) -> bool
     if (found == m_NativeFeatures.end())
     {
         found =
-            m_NativeFeatures.emplace(std::string(feature), target && m_Program.m_Build.target_feature(feature)).first;
+            m_NativeFeatures.emplace(std::string(feature), target && m_Program.m_Build.TargetFeature(feature)).first;
     }
     return found->second;
 }

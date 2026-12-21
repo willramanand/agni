@@ -29,76 +29,93 @@
 #include <system_error>
 #include <utility>
 
-namespace Agni::Project {
-namespace fs = std::filesystem;
-namespace {
+namespace Agni::Project
+{
+namespace Fs = std::filesystem;
+namespace
+{
 
-std::unexpected<Error> make_cs_error(const std::string& code, const std::string& message) {
+auto MakeCsError(const std::string& code, const std::string& message) -> std::unexpected<Error>
+{
     return std::unexpected(Error(code, message));
 }
 
-std::string sanitize_error_output(std::string_view text) {
+auto SanitizeErrorOutput(std::string_view text) -> std::string
+{
     std::string out(text.substr(0, 1024));
-    for (char& c : out) {
-        const unsigned char u = static_cast<unsigned char>(c);
-        if (c != '\n' && (u < 0x20 || u == 0x7f || u > 0x7f)) {
+    for (char& c : out)
+    {
+        const auto k_U = static_cast<unsigned char>(c);
+        if (c != '\n' && (k_U < 0x20 || k_U == 0x7f || k_U > 0x7f))
+        {
             c = '?';
         }
     }
     return out;
 }
 
-std::expected<fs::path, Error> confine_existing_path(const fs::path& base, const fs::path& rel,
-                                                     bool is_dir, const std::string& where) {
-    if (rel.empty() || rel.is_absolute() || rel.has_root_name() || rel.has_root_directory()) {
-        return make_cs_error("PKG0001", where + " path must be relative to its dependency root");
+auto ConfineExistingPath(const Fs::path& base, const Fs::path& rel, bool isDir, const std::string& where)
+    -> std::expected<Fs::path, Error>
+{
+    if (rel.empty() || rel.is_absolute() || rel.has_root_name() || rel.has_root_directory())
+    {
+        return MakeCsError("PKG0001", where + " path must be relative to its dependency root");
     }
-    for (const auto& part : rel) {
-        if (part == "..") {
-            return make_cs_error("PKG0001", where + " path cannot contain '..'");
+    for (const auto& part : rel)
+    {
+        if (part == "..")
+        {
+            return MakeCsError("PKG0001", where + " path cannot contain '..'");
         }
     }
     std::error_code ec;
-    const auto canon_base = fs::canonical(base, ec);
-    if (ec || canon_base.empty()) {
-        return make_cs_error("PKG0002", where + " base directory is unavailable");
+    const auto k_CanonBase = Fs::canonical(base, ec);
+    if (ec || k_CanonBase.empty())
+    {
+        return MakeCsError("PKG0002", where + " base directory is unavailable");
     }
     // Check no symlink along the path inside base.
-    if (const auto ok = TryRequireNoLinks(canon_base, rel, where); !ok) {
-        return make_cs_error("PKG0002", ok.error());
+    if (const auto k_Ok = TryRequireNoLinks(k_CanonBase, rel, where); !k_Ok)
+    {
+        return MakeCsError("PKG0002", k_Ok.error());
     }
-    const auto full = fs::weakly_canonical(canon_base / rel, ec);
-    const auto relative = full.lexically_relative(canon_base);
-    if (ec || full.empty() || relative.empty() || *relative.begin() == ".." ||
-        relative.is_absolute()) {
-        return make_cs_error("PKG0001", where + " path resolves outside its dependency root");
+    const auto k_Full = Fs::weakly_canonical(k_CanonBase / rel, ec);
+    const auto k_Relative = k_Full.lexically_relative(k_CanonBase);
+    if (ec || k_Full.empty() || k_Relative.empty() || *k_Relative.begin() == ".." || k_Relative.is_absolute())
+    {
+        return MakeCsError("PKG0001", where + " path resolves outside its dependency root");
     }
-    if (is_dir ? !fs::is_directory(full, ec) : !fs::is_regular_file(full, ec)) {
-        return make_cs_error("PKG0002",
-                             where + (is_dir ? " directory does not exist" : " file does not exist"));
+    if (isDir ? !Fs::is_directory(k_Full, ec) : !Fs::is_regular_file(k_Full, ec))
+    {
+        return MakeCsError("PKG0002", where + (isDir ? " directory does not exist" : " file does not exist"));
     }
-    return full;
+    return k_Full;
 }
 
-std::vector<fs::path> split_include_env(std::string_view value) {
-    std::vector<fs::path> out;
+auto SplitIncludeEnv(std::string_view value) -> std::vector<Fs::path>
+{
+    std::vector<Fs::path> out;
 #ifdef _WIN32
-    constexpr char sep = ';';
+    constexpr char k_Sep = ';';
 #else
     constexpr char sep = ':';
 #endif
     size_t start = 0;
-    while (start <= value.size()) {
-        size_t end = value.find(sep, start);
-        if (end == std::string_view::npos) {
+    while (start <= value.size())
+    {
+        size_t end = value.find(k_Sep, start);
+        if (end == std::string_view::npos)
+        {
             end = value.size();
         }
-        const auto part = value.substr(start, end - start);
+        const auto k_Part = value.substr(start, end - start);
         start = end + 1;
-        if (!part.empty() && fs::path(part).is_absolute()) {
+        if (!k_Part.empty() && Fs::path(k_Part).is_absolute())
+        {
             std::error_code ec;
-            auto canon = fs::weakly_canonical(fs::path(part), ec);
-            if (!ec && !canon.empty() && fs::is_directory(canon, ec)) {
+            auto canon = Fs::weakly_canonical(Fs::path(k_Part), ec);
+            if (!ec && !canon.empty() && Fs::is_directory(canon, ec))
+            {
                 out.push_back(std::move(canon));
             }
         }
@@ -108,102 +125,131 @@ std::vector<fs::path> split_include_env(std::string_view value) {
 
 // Clang's own builtin resource include directory (`<clang>/../lib/clang/<ver>/include` or
 // `<clang>/clang/<ver>/include`) holding `stddef.h`; the highest numeric version wins.
-std::optional<fs::path> clang_builtin_include() {
-    if (native_tools::clang().empty()) {
+auto ClangBuiltinInclude() -> std::optional<Fs::path>
+{
+    if (NativeTools::Clang().empty())
+    {
         return std::nullopt;
     }
     std::error_code ec;
-    const fs::path clang_exe = fs::weakly_canonical(native_tools::clang(), ec);
-    if (ec || clang_exe.empty() || !clang_exe.is_absolute()) {
+    const Fs::path k_ClangExe = Fs::weakly_canonical(NativeTools::Clang(), ec);
+    if (ec || k_ClangExe.empty() || !k_ClangExe.is_absolute())
+    {
         return std::nullopt;
     }
-    std::vector<fs::path> found;
-    const fs::path parent = clang_exe.parent_path();
-    for (const fs::path& base : {parent.parent_path() / "lib" / "clang", parent / "clang"}) {
-        std::error_code dir_ec;
-        if (!fs::is_directory(base, dir_ec)) {
+    std::vector<Fs::path> found;
+    const Fs::path k_Parent = k_ClangExe.parent_path();
+    for (const Fs::path& base : {k_Parent.parent_path() / "lib" / "clang", k_Parent / "clang"})
+    {
+        std::error_code dirEc;
+        if (!Fs::is_directory(base, dirEc))
+        {
             continue;
         }
-        std::error_code it_ec;
-        for (fs::directory_iterator it(base, it_ec), end; !it_ec && it != end;
-             it.increment(it_ec)) {
-            std::error_code file_ec;
-            const fs::path inc_dir = it->path() / "include";
-            if (fs::is_regular_file(inc_dir / "stddef.h", file_ec)) {
-                auto canon_inc = fs::weakly_canonical(inc_dir, file_ec);
-                if (!file_ec && !canon_inc.empty()) {
-                    found.push_back(std::move(canon_inc));
-                } else {
-                    found.push_back(inc_dir);
+        std::error_code itEc;
+        for (Fs::directory_iterator it(base, itEc), end; !itEc && it != end; it.increment(itEc))
+        {
+            std::error_code fileEc;
+            const Fs::path k_IncDir = it->path() / "include";
+            if (Fs::is_regular_file(k_IncDir / "stddef.h", fileEc))
+            {
+                auto canonInc = Fs::weakly_canonical(k_IncDir, fileEc);
+                if (!fileEc && !canonInc.empty())
+                {
+                    found.push_back(std::move(canonInc));
+                }
+                else
+                {
+                    found.push_back(k_IncDir);
                 }
             }
         }
     }
-    if (found.empty()) {
+    if (found.empty())
+    {
         return std::nullopt;
     }
-    return *std::max_element(found.begin(), found.end(), [](const fs::path& a, const fs::path& b) {
-        const auto version = [](const fs::path& p) {
-            const std::string name = p.parent_path().filename().string();
-            int number = 0;
-            const auto parsed = std::from_chars(name.data(), name.data() + name.size(), number);
-            return parsed.ec == std::errc() ? number : 0;
-        };
-        return version(a) < version(b);
-    });
+    return *std::max_element(found.begin(), found.end(),
+                             [](const Fs::path& a, const Fs::path& b)
+                             {
+                                 const auto k_Version = [](const Fs::path& p)
+                                 {
+                                     const std::string k_Name = p.parent_path().filename().string();
+                                     int number = 0;
+                                     const auto k_Parsed =
+                                         std::from_chars(k_Name.data(), k_Name.data() + k_Name.size(), number);
+                                     return k_Parsed.ec == std::errc() ? number : 0;
+                                 };
+                                 return k_Version(a) < k_Version(b);
+                             });
 }
 
-std::vector<fs::path> host_system_include_roots() {
-    std::vector<fs::path> roots;
-    const auto append_all = [&](const std::vector<fs::path>& list) {
-        for (const auto& p : list) {
-            if (std::find(roots.begin(), roots.end(), p) == roots.end()) {
+auto HostSystemIncludeRoots() -> std::vector<Fs::path>
+{
+    std::vector<Fs::path> roots;
+    const auto k_AppendAll = [&](const std::vector<Fs::path>& list)
+    {
+        for (const auto& p : list)
+        {
+            if (std::find(roots.begin(), roots.end(), p) == roots.end())
+            {
                 roots.push_back(p);
             }
         }
     };
-    const std::string configured = native_tools::use_captured_sdk() ? CRUX_HOST_INCLUDE : "";
-    if (!configured.empty()) {
-        append_all(split_include_env(configured));
+    const std::string k_Configured = NativeTools::UseCapturedSdk() ? CRUX_HOST_INCLUDE : "";
+    if (!k_Configured.empty())
+    {
+        k_AppendAll(SplitIncludeEnv(k_Configured));
     }
-    if (const auto env_inc = TryEnvironmentValue("INCLUDE");
-        env_inc && *env_inc && !(*env_inc)->empty()) {
-        append_all(split_include_env(**env_inc));
+    if (const auto k_EnvInc = TryEnvironmentValue("INCLUDE"); k_EnvInc && *k_EnvInc && !(*k_EnvInc)->empty())
+    {
+        k_AppendAll(SplitIncludeEnv(**k_EnvInc));
     }
 #ifdef _WIN32
-    if (roots.empty() && !native_tools::use_captured_sdk()) {
-        append_all(native_tools::installed_windows_sdk().includes);
+    if (roots.empty() && !NativeTools::UseCapturedSdk())
+    {
+        k_AppendAll(NativeTools::InstalledWindowsSdk().m_Includes);
     }
 #endif
     // Clang's own builtin resource include directory (`<clang>/../lib/clang/<ver>/include`).
-    if (!native_tools::clang().empty()) {
+    if (!NativeTools::Clang().empty())
+    {
         std::error_code ec;
-        const auto clang_dir = native_tools::clang().parent_path();
-        const auto clang_lib = fs::weakly_canonical(clang_dir.parent_path() / "lib" / "clang", ec);
-        if (!ec && fs::is_directory(clang_lib, ec)) {
-            roots.push_back(clang_lib);
+        const auto k_ClangDir = NativeTools::Clang().parent_path();
+        const auto k_ClangLib = Fs::weakly_canonical(k_ClangDir.parent_path() / "lib" / "clang", ec);
+        if (!ec && Fs::is_directory(k_ClangLib, ec))
+        {
+            roots.push_back(k_ClangLib);
         }
     }
-    if (const auto builtin_inc = clang_builtin_include()) {
-        if (std::find(roots.begin(), roots.end(), *builtin_inc) == roots.end()) {
-            roots.push_back(*builtin_inc);
+    if (const auto k_BuiltinInc = ClangBuiltinInclude())
+    {
+        if (std::find(roots.begin(), roots.end(), *k_BuiltinInc) == roots.end())
+        {
+            roots.push_back(*k_BuiltinInc);
         }
     }
 #ifdef _WIN32
-    for (const char* env_name : {"ProgramFiles", "ProgramFiles(x86)", "SystemRoot"}) {
-        if (const auto val = TryEnvironmentValue(env_name); val && *val && !(*val)->empty()) {
+    for (const char* envName : {"ProgramFiles", "ProgramFiles(x86)", "SystemRoot"})
+    {
+        if (const auto k_Val = TryEnvironmentValue(envName); k_Val && *k_Val && !(*k_Val)->empty())
+        {
             std::error_code ec;
-            auto canon = fs::weakly_canonical(fs::path(**val), ec);
-            if (!ec && !canon.empty()) {
+            auto canon = Fs::weakly_canonical(Fs::path(**k_Val), ec);
+            if (!ec && !canon.empty())
+            {
                 roots.push_back(std::move(canon));
             }
         }
     }
 #else
-    for (const char* sys_dir : {"/usr/include", "/usr/local/include", "/usr/lib", "/lib"}) {
+    for (const char* sys_dir : {"/usr/include", "/usr/local/include", "/usr/lib", "/lib"})
+    {
         std::error_code ec;
-        auto canon = fs::weakly_canonical(fs::path(sys_dir), ec);
-        if (!ec && fs::is_directory(canon, ec)) {
+        auto canon = Fs::weakly_canonical(Fs::path(sys_dir), ec);
+        if (!ec && Fs::is_directory(canon, ec))
+        {
             roots.push_back(std::move(canon));
         }
     }
@@ -211,130 +257,156 @@ std::vector<fs::path> host_system_include_roots() {
     return roots;
 }
 
-bool is_under_root(const fs::path& path, const fs::path& root) {
-    if (root.empty()) {
+auto IsUnderRoot(const Fs::path& path, const Fs::path& root) -> bool
+{
+    if (root.empty())
+    {
         return false;
     }
     std::error_code ec;
-    const auto c_path = fs::weakly_canonical(path, ec);
-    const auto c_root = fs::weakly_canonical(root, ec);
-    if (ec || c_path.empty() || c_root.empty()) {
+    const auto k_CPath = Fs::weakly_canonical(path, ec);
+    const auto k_CRoot = Fs::weakly_canonical(root, ec);
+    if (ec || k_CPath.empty() || k_CRoot.empty())
+    {
         return false;
     }
-    const auto rel = c_path.lexically_relative(c_root);
-    return !rel.empty() && *rel.begin() != ".." && !rel.is_absolute();
+    const auto k_Rel = k_CPath.lexically_relative(k_CRoot);
+    return !k_Rel.empty() && *k_Rel.begin() != ".." && !k_Rel.is_absolute();
 }
 
-std::string effective_std(const CSource& cs) {
-    if (!cs.m_StdVer.empty()) {
+auto EffectiveStd(const CSource& cs) -> std::string
+{
+    if (!cs.m_StdVer.empty())
+    {
         return cs.m_StdVer;
     }
     return cs.m_Lang == "c++" ? "c++17" : "c11";
 }
 
-std::string spec_identity(const CSource& cs, const fs::path& base, const std::string& git_checksum,
-                          const std::vector<std::string>& target_links) {
+auto SpecIdentity(const CSource& cs, const Fs::path& base, const std::string& gitChecksum,
+                  const std::vector<std::string>& targetLinks) -> std::string
+{
     std::ostringstream out;
-    out << "name=" << cs.m_Name << "\nlang=" << cs.m_Lang << "\nstd=" << effective_std(cs)
-        << "\ngit=" << cs.m_Git << "\nrev=" << cs.m_Rev << "\nchecksum=" << git_checksum
-        << "\nsubdir=" << cs.m_Subdir.generic_string() << "\nprefix=" << cs.m_SymbolPrefix;
-    if (cs.m_Git.empty()) {
+    out << "name=" << cs.m_Name << "\nlang=" << cs.m_Lang << "\nstd=" << EffectiveStd(cs) << "\ngit=" << cs.m_Git
+        << "\nrev=" << cs.m_Rev << "\nchecksum=" << gitChecksum << "\nsubdir=" << cs.m_Subdir.generic_string()
+        << "\nprefix=" << cs.m_SymbolPrefix;
+    if (cs.m_Git.empty())
+    {
         std::error_code ec;
-        const auto canon_base = fs::weakly_canonical(base, ec);
-        out << "\nbase=" << (ec ? base : canon_base).generic_string();
+        const auto k_CanonBase = Fs::weakly_canonical(base, ec);
+        out << "\nbase=" << (ec ? base : k_CanonBase).generic_string();
     }
-    for (const auto& f : cs.m_Files) {
+    for (const auto& f : cs.m_Files)
+    {
         out << "\nfile=" << f.generic_string();
     }
-    for (const auto& i : cs.m_Includes) {
+    for (const auto& i : cs.m_Includes)
+    {
         out << "\ninc=" << i.generic_string();
     }
-    for (const auto& [k, v] : cs.m_Defines) {
-        out << "\ndef=" << k << "=" << v;
+    for (const auto& [k_K, k_V] : cs.m_Defines)
+    {
+        out << "\ndef=" << k_K << "=" << k_V;
     }
-    for (const auto& l : target_links) {
+    for (const auto& l : targetLinks)
+    {
         out << "\nlink=" << l;
     }
     out << "\nlicense=" << cs.m_License << "\nnotice=" << cs.m_Notice.generic_string();
     return Fingerprint(out.str());
 }
 
-std::expected<void, Error> write_archive(const std::vector<fs::path>& objects,
-                                         const fs::path& archive_path, const std::string& where) {
-    if (native_tools::archiver().empty()) {
-        return make_cs_error("PKG0002", where + ": no archiver (lld-link / llvm-ar) configured");
+auto WriteArchive(const std::vector<Fs::path>& objects, const Fs::path& archivePath, const std::string& where)
+    -> std::expected<void, Error>
+{
+    if (NativeTools::Archiver().empty())
+    {
+        return MakeCsError("PKG0002", where + ": no archiver (lld-link / llvm-ar) configured");
     }
-    const auto staged = archive_path.parent_path() / (archive_path.filename().string() + ".staged");
+    const auto k_Staged = archivePath.parent_path() / (archivePath.filename().string() + ".staged");
     std::error_code ec;
-    fs::remove(staged, ec);
-    std::vector<std::string> args{native_tools::archiver().string()};
+    Fs::remove(k_Staged, ec);
+    std::vector<std::string> args{NativeTools::Archiver().string()};
 #ifdef _WIN32
-    args.push_back("/lib");
-    args.push_back("/nologo");
-    args.push_back("/out:" + staged.string());
+    args.emplace_back("/lib");
+    args.emplace_back("/nologo");
+    args.push_back("/out:" + k_Staged.string());
 #else
     args.push_back("qcsDL");
     args.push_back(staged.string());
 #endif
-    for (const auto& obj : objects) {
+    for (const auto& obj : objects)
+    {
         args.push_back(obj.string());
     }
-    const auto res = TryCaptureProcess(args, 65536, false, c_source_compile_timeout_ms);
-    if (!res) {
-        fs::remove(staged, ec);
-        return make_cs_error("PKG0001", where + " archiver failed:\n" +
-                                            sanitize_error_output(res.error()));
+    const auto k_Res = TryCaptureProcess(args, 65536, false, k_CSourceCompileTimeoutMs);
+    if (!k_Res)
+    {
+        Fs::remove(k_Staged, ec);
+        return MakeCsError("PKG0001", where + " archiver failed:\n" + SanitizeErrorOutput(k_Res.error()));
     }
-    if (res->m_ExitCode != 0) {
-        fs::remove(staged, ec);
-        return make_cs_error("PKG0001", where + " archiver failed:\n" +
-                                            sanitize_error_output(res->m_Err + res->m_Out));
+    if (k_Res->m_ExitCode != 0)
+    {
+        Fs::remove(k_Staged, ec);
+        return MakeCsError("PKG0001", where + " archiver failed:\n" + SanitizeErrorOutput(k_Res->m_Err + k_Res->m_Out));
     }
-    fs::rename(staged, archive_path, ec);
-    if (ec) {
-        fs::remove(staged, ec);
-        return make_cs_error("PKG0003", where + ": failed to publish static archive");
+    Fs::rename(k_Staged, archivePath, ec);
+    if (ec)
+    {
+        Fs::remove(k_Staged, ec);
+        return MakeCsError("PKG0003", where + ": failed to publish static archive");
     }
     return {};
 }
 
-bool depfile_meta_matches(const fs::path& meta_path, const fs::path& obj_path,
-                          const std::string& expected_key, const fs::path& source_base,
-                          const std::vector<fs::path>& sys_roots) {
+auto DepfileMetaMatches(const Fs::path& metaPath, const Fs::path& objPath, const std::string& expectedKey,
+                        const Fs::path& sourceBase, const std::vector<Fs::path>& sysRoots) -> bool
+{
     std::error_code ec;
-    if (!fs::is_regular_file(obj_path, ec) || !fs::is_regular_file(meta_path, ec)) {
+    if (!Fs::is_regular_file(objPath, ec) || !Fs::is_regular_file(metaPath, ec))
+    {
         return false;
     }
-    const auto meta = ReadBounded(meta_path, max_c_source_depfile_bytes);
-    if (meta.m_Status != BoundedRead::Status::Ok) {
+    const auto k_Meta = ReadBounded(metaPath, k_MaxCSourceDepfileBytes);
+    if (k_Meta.m_Status != BoundedRead::Status::Ok)
+    {
         return false;
     }
-    std::istringstream in(meta.m_Text);
+    std::istringstream in(k_Meta.m_Text);
     std::string line;
-    if (!std::getline(in, line) || line != "crux-cobj-2") {
+    if (!std::getline(in, line) || line != "crux-cobj-2")
+    {
         return false;
     }
-    if (!std::getline(in, line) || line != expected_key) {
+    if (!std::getline(in, line) || line != expectedKey)
+    {
         return false;
     }
-    while (std::getline(in, line)) {
-        const auto tab = line.find('\t');
-        if (tab == std::string::npos) {
+    while (std::getline(in, line))
+    {
+        const auto k_Tab = line.find('\t');
+        if (k_Tab == std::string::npos)
+        {
             return false;
         }
-        const auto digest = line.substr(0, tab);
-        const fs::path dep(line.substr(tab + 1));
-        if (!fs::is_regular_file(dep, ec)) {
+        const auto k_Digest = line.substr(0, k_Tab);
+        const Fs::path k_Dep(line.substr(k_Tab + 1));
+        if (!Fs::is_regular_file(k_Dep, ec))
+        {
             return false;
         }
         // Re-check confinement in case a symlink appeared since cache write.
-        if (!is_under_root(dep, source_base) &&
-            std::none_of(sys_roots.begin(), sys_roots.end(),
-                         [&](const fs::path& r) { return is_under_root(dep, r); })) {
+        if (!IsUnderRoot(k_Dep, sourceBase) && std::none_of(sysRoots.begin(), sysRoots.end(),
+                                                            [&](const Fs::path& r)
+                                                            {
+                                                                return IsUnderRoot(k_Dep, r);
+                                                            }))
+        {
             return false;
         }
-        const auto dep_digest = TryFileFingerprint(dep);
-        if (!dep_digest || *dep_digest != digest) {
+        const auto k_DepDigest = TryFileFingerprint(k_Dep);
+        if (!k_DepDigest || *k_DepDigest != k_Digest)
+        {
             return false;
         }
     }
@@ -343,26 +415,32 @@ bool depfile_meta_matches(const fs::path& meta_path, const fs::path& obj_path,
 
 } // namespace
 
-std::expected<std::vector<fs::path>, Error>
-parse_c_source_depfile(std::string_view content, const fs::path& source_base,
-                       const std::vector<fs::path>& system_roots) {
-    if (content.size() > max_c_source_depfile_bytes) {
-        return make_cs_error("PKG0001", "[c-source] depfile exceeds 1 MiB safety limit");
+auto ParseCSourceDepfile(std::string_view content, const Fs::path& sourceBase, const std::vector<Fs::path>& systemRoots)
+    -> std::expected<std::vector<Fs::path>, Error>
+{
+    if (content.size() > k_MaxCSourceDepfileBytes)
+    {
+        return MakeCsError("PKG0001", "[c-source] depfile exceeds 1 MiB safety limit");
     }
-    if (content.find('\0') != std::string_view::npos) {
-        return make_cs_error("PKG0001", "[c-source] depfile contains NUL byte");
+    if (content.find('\0') != std::string_view::npos)
+    {
+        return MakeCsError("PKG0001", "[c-source] depfile contains NUL byte");
     }
     // Unfold backslash line continuations (both `\\\r\n` and `\\\n`).
     std::string flat;
     flat.reserve(content.size());
-    for (size_t i = 0; i < content.size(); ++i) {
-        if (content[i] == '\\') {
-            if (i + 1 < content.size() && content[i + 1] == '\n') {
+    for (size_t i = 0; i < content.size(); ++i)
+    {
+        if (content[i] == '\\')
+        {
+            if (i + 1 < content.size() && content[i + 1] == '\n')
+            {
                 ++i;
                 flat.push_back(' ');
                 continue;
             }
-            if (i + 2 < content.size() && content[i + 1] == '\r' && content[i + 2] == '\n') {
+            if (i + 2 < content.size() && content[i + 1] == '\r' && content[i + 2] == '\n')
+            {
                 i += 2;
                 flat.push_back(' ');
                 continue;
@@ -373,595 +451,693 @@ parse_c_source_depfile(std::string_view content, const fs::path& source_base,
     // Find `<target>: <deps...>` (`:` followed by space or end-of-line; ignore Windows drive
     // `C:\`).
     size_t colon = std::string::npos;
-    for (size_t i = 0; i < flat.size(); ++i) {
+    for (size_t i = 0; i < flat.size(); ++i)
+    {
         if (flat[i] == ':' && (i + 1 == flat.size() || flat[i + 1] == ' ' || flat[i + 1] == '\t' ||
-                               flat[i + 1] == '\n' || flat[i + 1] == '\r')) {
+                               flat[i + 1] == '\n' || flat[i + 1] == '\r'))
+        {
             colon = i;
             break;
         }
     }
-    if (colon == std::string::npos) {
-        return make_cs_error("PKG0001", "[c-source] malformed depfile (missing ':' separator)");
+    if (colon == std::string::npos)
+    {
+        return MakeCsError("PKG0001", "[c-source] malformed depfile (missing ':' separator)");
     }
 
-    std::vector<fs::path> deps;
+    std::vector<Fs::path> deps;
     size_t pos = colon + 1;
-    while (pos < flat.size()) {
-        while (pos < flat.size() &&
-               (flat[pos] == ' ' || flat[pos] == '\t' || flat[pos] == '\r' || flat[pos] == '\n')) {
+    while (pos < flat.size())
+    {
+        while (pos < flat.size() && (flat[pos] == ' ' || flat[pos] == '\t' || flat[pos] == '\r' || flat[pos] == '\n'))
+        {
             ++pos;
         }
-        if (pos >= flat.size()) {
+        if (pos >= flat.size())
+        {
             break;
         }
         std::string token;
-        while (pos < flat.size() && flat[pos] != ' ' && flat[pos] != '\t' && flat[pos] != '\r' &&
-               flat[pos] != '\n') {
+        while (pos < flat.size() && flat[pos] != ' ' && flat[pos] != '\t' && flat[pos] != '\r' && flat[pos] != '\n')
+        {
             if (flat[pos] == '\\' && pos + 1 < flat.size() &&
-                (flat[pos + 1] == ' ' || flat[pos + 1] == '#' || flat[pos + 1] == '\\')) {
+                (flat[pos + 1] == ' ' || flat[pos + 1] == '#' || flat[pos + 1] == '\\'))
+            {
                 token.push_back(flat[pos + 1]);
                 pos += 2;
-            } else if (flat[pos] == '$' && pos + 1 < flat.size() && flat[pos + 1] == '$') {
+            }
+            else if (flat[pos] == '$' && pos + 1 < flat.size() && flat[pos + 1] == '$')
+            {
                 token.push_back('$');
                 pos += 2;
-            } else {
+            }
+            else
+            {
                 token.push_back(flat[pos]);
                 ++pos;
             }
         }
-        if (token.empty()) {
+        if (token.empty())
+        {
             continue;
         }
-        if (deps.size() >= max_c_source_depfile_deps) {
-            return make_cs_error("PKG0001", "[c-source] depfile exceeds max dependency limit (" +
-                                                std::to_string(max_c_source_depfile_deps) + ")");
+        if (deps.size() >= k_MaxCSourceDepfileDeps)
+        {
+            return MakeCsError("PKG0001", "[c-source] depfile exceeds max dependency limit (" +
+                                              std::to_string(k_MaxCSourceDepfileDeps) + ")");
         }
-        const fs::path raw_dep(token);
-        const fs::path candidate = raw_dep.is_absolute() ? raw_dep : (source_base / raw_dep);
+        const Fs::path k_RawDep(token);
+        const Fs::path k_Candidate = k_RawDep.is_absolute() ? k_RawDep : (sourceBase / k_RawDep);
         std::error_code ec;
-        const auto canon = fs::weakly_canonical(candidate, ec);
-        if (ec || canon.empty()) {
-            return make_cs_error("PKG0001", "[c-source] depfile references unresolvable path");
+        const auto k_Canon = Fs::weakly_canonical(k_Candidate, ec);
+        if (ec || k_Canon.empty())
+        {
+            return MakeCsError("PKG0001", "[c-source] depfile references unresolvable path");
         }
-        const bool in_source = is_under_root(canon, source_base);
-        const bool in_system =
-            std::any_of(system_roots.begin(), system_roots.end(),
-                        [&](const fs::path& r) { return is_under_root(canon, r); });
-        if (!in_source && !in_system) {
-            return make_cs_error("PKG0001", "[c-source] header escapes dependency root: " +
-                                                sanitize_error_output(token));
+        const bool k_InSource = IsUnderRoot(k_Canon, sourceBase);
+        const bool k_InSystem = std::any_of(systemRoots.begin(), systemRoots.end(),
+                                            [&](const Fs::path& r)
+                                            {
+                                                return IsUnderRoot(k_Canon, r);
+                                            });
+        if (!k_InSource && !k_InSystem)
+        {
+            return MakeCsError("PKG0001", "[c-source] header escapes dependency root: " + SanitizeErrorOutput(token));
         }
-        if (!raw_dep.is_absolute() || !in_system) {
-            for (const auto& seg : raw_dep) {
-                if (seg == "..") {
-                    return make_cs_error("PKG0001",
-                                         "[c-source] depfile contains parent traversal '..'");
+        if (!k_RawDep.is_absolute() || !k_InSystem)
+        {
+            for (const auto& seg : k_RawDep)
+            {
+                if (seg == "..")
+                {
+                    return MakeCsError("PKG0001", "[c-source] depfile contains parent traversal '..'");
                 }
             }
         }
-        if (in_source && std::find(deps.begin(), deps.end(), canon) == deps.end()) {
-            deps.push_back(canon);
+        if (k_InSource && std::find(deps.begin(), deps.end(), k_Canon) == deps.end())
+        {
+            deps.push_back(k_Canon);
         }
     }
     return deps;
 }
 
-std::expected<CSourceBuildResult, Error>
-prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
-                  const TargetDescription& target, const std::string& profile, int opt_level,
-                  const std::string& debug_level, GitFetch fetch, bool compile,
-                  const fs::path* cache_dir) {
+auto PrepareCSources(const Graph& graph, const FeatureSets& featureSets, const TargetDescription& target,
+                     const std::string& profile, int optLevel, const std::string& debugLevel, GitFetch fetch,
+                     bool compile, const Fs::path* cacheDir) -> std::expected<CSourceBuildResult, Error>
+{
     CSourceBuildResult out;
-    const auto entry_it = graph.m_Packages.find(graph.m_Entry);
-    if (entry_it == graph.m_Packages.end()) {
-        return make_cs_error("PKG0002", "[c-source] entry package missing from graph");
+    const auto k_EntryIt = graph.m_Packages.find(graph.m_Entry);
+    if (k_EntryIt == graph.m_Packages.end())
+    {
+        return MakeCsError("PKG0002", "[c-source] entry package missing from graph");
     }
-    const auto& entry = entry_it->second;
-    const auto sys_roots = host_system_include_roots();
-    const bool custom_cache = cache_dir != nullptr && !cache_dir->empty();
-    const auto state_dir = std::string(".agni");
-    const fs::path cache_root =
-        custom_cache ? (*cache_dir / "c-source") : (entry.m_Root / state_dir / "c-source");
+    const auto& entry = k_EntryIt->second;
+    const auto k_SysRoots = HostSystemIncludeRoots();
+    const bool k_CustomCache = cacheDir != nullptr && !cacheDir->empty();
+    const auto k_StateDir = std::string(".agni");
+    const Fs::path k_CacheRoot = k_CustomCache ? (*cacheDir / "c-source") : (entry.m_Root / k_StateDir / "c-source");
 
-    if (compile) {
-        std::error_code dir_ec;
-        if (custom_cache) {
-            fs::create_directories(*cache_dir, dir_ec);
-            if (dir_ec) {
-                return make_cs_error("PKG0002", "c-source cache directory unavailable: " +
-                                                    dir_ec.message());
+    if (compile)
+    {
+        std::error_code dirEc;
+        if (k_CustomCache)
+        {
+            Fs::create_directories(*cacheDir, dirEc);
+            if (dirEc)
+            {
+                return MakeCsError("PKG0002", "c-source cache directory unavailable: " + dirEc.message());
             }
-            if (const auto ok = TryRequireNoLinks(*cache_dir, fs::path("c-source"), "c-source cache");
-                !ok) {
-                return make_cs_error("PKG0002", ok.error());
-            }
-        } else {
-            if (const auto ok = TryRequireNoLinks(entry.m_Root, fs::path(state_dir) / "c-source",
-                                                  "c-source cache");
-                !ok) {
-                return make_cs_error("PKG0002", ok.error());
+            if (const auto k_Ok = TryRequireNoLinks(*cacheDir, Fs::path("c-source"), "c-source cache"); !k_Ok)
+            {
+                return MakeCsError("PKG0002", k_Ok.error());
             }
         }
-        fs::create_directories(cache_root, dir_ec);
-        if (dir_ec) {
-            return make_cs_error("PKG0002",
-                                 "c-source cache directory unavailable: " + dir_ec.message());
+        else
+        {
+            if (const auto k_Ok = TryRequireNoLinks(entry.m_Root, Fs::path(k_StateDir) / "c-source", "c-source cache");
+                !k_Ok)
+            {
+                return MakeCsError("PKG0002", k_Ok.error());
+            }
+        }
+        Fs::create_directories(k_CacheRoot, dirEc);
+        if (dirEc)
+        {
+            return MakeCsError("PKG0002", "c-source cache directory unavailable: " + dirEc.message());
         }
     }
 
-    struct Seen {
-        std::string spec_hash;
-        std::string pkg_id;
+    struct Seen
+    {
+        std::string m_SpecHash;
+        std::string m_PkgId;
     };
     std::map<std::string, Seen> seen;
-    std::set<std::string> synthetic_modules;
+    std::set<std::string> syntheticModules;
 
-    for (const auto& [pkg_id, pkg] : graph.m_Packages) {
-        const auto enabled_it = feature_sets.find(pkg_id);
-        const std::vector<std::string> no_feats;
-        const auto& enabled_feats =
-            enabled_it == feature_sets.end() ? no_feats : enabled_it->second;
+    for (const auto& [k_PkgId, k_Pkg] : graph.m_Packages)
+    {
+        const auto k_EnabledIt = featureSets.find(k_PkgId);
+        const std::vector<std::string> k_NoFeats;
+        const auto& enabledFeats = k_EnabledIt == featureSets.end() ? k_NoFeats : k_EnabledIt->second;
 
-        for (const auto& [cs_name, cs] : pkg.m_CSources) {
-            const std::string where = "[c-source." + cs_name + "]";
-            if (!cs.m_Feature.empty()) {
-                if (std::find(enabled_feats.begin(), enabled_feats.end(), cs.m_Feature) ==
-                    enabled_feats.end()) {
+        for (const auto& [k_CsName, k_Cs] : k_Pkg.m_CSources)
+        {
+            const std::string k_Where = "[c-source." + k_CsName + "]";
+            if (!k_Cs.m_Feature.empty())
+            {
+                if (std::find(enabledFeats.begin(), enabledFeats.end(), k_Cs.m_Feature) == enabledFeats.end())
+                {
                     continue; // feature gate closed
                 }
             }
 
-            if (cs.m_Lang == "c++") {
-                out.used_cpp = true;
+            if (k_Cs.m_Lang == "c++")
+            {
+                out.m_UsedCpp = true;
             }
 
             // 1. Resolve dependency root (git checkout or contained local path or pkg.root).
-            fs::path base;
-            std::string git_checksum;
-            if (!cs.m_Git.empty()) {
-                if (fetch == GitFetch::unprepared) {
+            Fs::path base;
+            std::string gitChecksum;
+            if (!k_Cs.m_Git.empty())
+            {
+                if (fetch == GitFetch::Unprepared)
+                {
                     // Check without network? Callers using check still validate checkout existence
                     // when git_checkout is invoked with offline/unprepared.
                 }
-                auto checkout_res = try_git_checkout(cs.m_Git, cs.m_Rev, fetch);
-                if (!checkout_res) {
-                    return std::unexpected(checkout_res.error());
+                auto checkoutRes = TryGitCheckout(k_Cs.m_Git, k_Cs.m_Rev, fetch);
+                if (!checkoutRes)
+                {
+                    return std::unexpected(checkoutRes.error());
                 }
-                const fs::path checkout = std::move(*checkout_res);
-                if (const auto* origin = git_origin(checkout)) {
-                    git_checksum = origin->checksum;
+                const Fs::path k_Checkout = std::move(*checkoutRes);
+                if (const auto* origin = GitOrigin(k_Checkout))
+                {
+                    gitChecksum = origin->m_Checksum;
                 }
-                if (cs.m_Subdir.empty()) {
-                    base = checkout;
-                } else {
-                    auto resolved = confine_existing_path(checkout, cs.m_Subdir, true,
-                                                          where + " subdir");
-                    if (!resolved) {
+                if (k_Cs.m_Subdir.empty())
+                {
+                    base = k_Checkout;
+                }
+                else
+                {
+                    auto resolved = ConfineExistingPath(k_Checkout, k_Cs.m_Subdir, true, k_Where + " subdir");
+                    if (!resolved)
+                    {
                         return std::unexpected(resolved.error());
                     }
                     base = std::move(*resolved);
                 }
-            } else if (!cs.m_Path.empty()) {
-                auto resolved = confine_existing_path(pkg.m_Root, cs.m_Path, true, where + " path");
-                if (!resolved) {
+            }
+            else if (!k_Cs.m_Path.empty())
+            {
+                auto resolved = ConfineExistingPath(k_Pkg.m_Root, k_Cs.m_Path, true, k_Where + " path");
+                if (!resolved)
+                {
                     return std::unexpected(resolved.error());
                 }
                 base = std::move(*resolved);
-            } else {
+            }
+            else
+            {
                 std::error_code ec;
-                base = fs::canonical(pkg.m_Root, ec);
-                if (ec || base.empty()) {
-                    return make_cs_error("PKG0002", where + ": package root unavailable");
+                base = Fs::canonical(k_Pkg.m_Root, ec);
+                if (ec || base.empty())
+                {
+                    return MakeCsError("PKG0002", k_Where + ": package root unavailable");
                 }
             }
 
             // Collect target links (`all` + OS-specific).
-            std::vector<std::string> cs_links;
-            for (const char* key : {"all", target.os}) {
-                if (auto it = cs.m_Links.find(key); it != cs.m_Links.end()) {
-                    for (const auto& lib : it->second) {
-                        if (std::find(cs_links.begin(), cs_links.end(), lib) == cs_links.end()) {
-                            cs_links.push_back(lib);
+            std::vector<std::string> csLinks;
+            for (const char* key : {"all", target.m_Os})
+            {
+                if (auto const k_It = k_Cs.m_Links.find(key); k_It != k_Cs.m_Links.end())
+                {
+                    for (const auto& lib : k_It->second)
+                    {
+                        if (std::find(csLinks.begin(), csLinks.end(), lib) == csLinks.end())
+                        {
+                            csLinks.push_back(lib);
                         }
                     }
                 }
             }
 
             // Dedup / clash check (D-GX.16).
-            const auto hash = spec_identity(cs, base, git_checksum, cs_links);
-            if (auto it = seen.find(cs_name); it != seen.end()) {
-                if (it->second.spec_hash != hash) {
-                    std::string message = where;
-                    message.append(" conflicts with another package's [c-source.").append(cs_name);
+            const auto k_Hash = SpecIdentity(k_Cs, base, gitChecksum, csLinks);
+            if (auto const k_It = seen.find(k_CsName); k_It != seen.end())
+            {
+                if (k_It->second.m_SpecHash != k_Hash)
+                {
+                    std::string message = k_Where;
+                    message.append(" conflicts with another package's [c-source.").append(k_CsName);
                     message.append("] (different source, files, or defines)");
-                    return make_cs_error("PKG0001", message);
+                    return MakeCsError("PKG0001", message);
                 }
                 continue; // identical spec deduplicates
             }
-            seen.emplace(cs_name, Seen{hash, pkg_id});
+            seen.emplace(k_CsName, Seen{k_Hash, k_PkgId});
 
             // Record lock metadata row.
-            CSourceLock lock_row;
-            lock_row.m_Name = cs_name;
-            lock_row.m_Source = cs.m_Git.empty() ? "path" : "git";
-            lock_row.m_Git = cs.m_Git;
-            lock_row.m_Rev = cs.m_Rev;
-            lock_row.m_Checksum = git_checksum;
-            lock_row.m_License = cs.m_License;
-            lock_row.m_Notice = cs.m_Notice.generic_string();
-            out.lock_rows.push_back(lock_row);
+            CSourceLock lockRow;
+            lockRow.m_Name = k_CsName;
+            lockRow.m_Source = k_Cs.m_Git.empty() ? "path" : "git";
+            lockRow.m_Git = k_Cs.m_Git;
+            lockRow.m_Rev = k_Cs.m_Rev;
+            lockRow.m_Checksum = gitChecksum;
+            lockRow.m_License = k_Cs.m_License;
+            lockRow.m_Notice = k_Cs.m_Notice.generic_string();
+            out.m_LockRows.push_back(lockRow);
 
             // Validate notice file if declared.
-            if (!cs.m_Notice.empty()) {
-                if (auto notice = confine_existing_path(base, cs.m_Notice, false, where + " notice");
-                    !notice) {
+            if (!k_Cs.m_Notice.empty())
+            {
+                if (auto notice = ConfineExistingPath(base, k_Cs.m_Notice, false, k_Where + " notice"); !notice)
+                {
                     return std::unexpected(notice.error());
                 }
             }
 
             // Confine all files, includes, and headers strictly inside `base`.
-            std::vector<fs::path> src_files;
-            src_files.reserve(cs.m_Files.size());
-            for (const auto& f : cs.m_Files) {
-                auto resolved = confine_existing_path(base, f, false, where + " files");
-                if (!resolved) {
+            std::vector<Fs::path> srcFiles;
+            srcFiles.reserve(k_Cs.m_Files.size());
+            for (const auto& f : k_Cs.m_Files)
+            {
+                auto resolved = ConfineExistingPath(base, f, false, k_Where + " files");
+                if (!resolved)
+                {
                     return std::unexpected(resolved.error());
                 }
-                src_files.push_back(std::move(*resolved));
+                srcFiles.push_back(std::move(*resolved));
             }
-            std::vector<fs::path> inc_dirs;
-            inc_dirs.reserve(cs.m_Includes.size());
-            for (const auto& inc : cs.m_Includes) {
-                auto resolved = confine_existing_path(base, inc, true, where + " includes");
-                if (!resolved) {
+            std::vector<Fs::path> incDirs;
+            incDirs.reserve(k_Cs.m_Includes.size());
+            for (const auto& inc : k_Cs.m_Includes)
+            {
+                auto resolved = ConfineExistingPath(base, inc, true, k_Where + " includes");
+                if (!resolved)
+                {
                     return std::unexpected(resolved.error());
                 }
-                inc_dirs.push_back(std::move(*resolved));
+                incDirs.push_back(std::move(*resolved));
             }
-            std::vector<fs::path> hdr_files;
-            hdr_files.reserve(cs.m_Headers.size());
-            for (const auto& h : cs.m_Headers) {
-                auto resolved = confine_existing_path(base, h, false, where + " headers");
-                if (!resolved) {
+            std::vector<Fs::path> hdrFiles;
+            hdrFiles.reserve(k_Cs.m_Headers.size());
+            for (const auto& h : k_Cs.m_Headers)
+            {
+                auto resolved = ConfineExistingPath(base, h, false, k_Where + " headers");
+                if (!resolved)
+                {
                     return std::unexpected(resolved.error());
                 }
-                hdr_files.push_back(std::move(*resolved));
+                hdrFiles.push_back(std::move(*resolved));
             }
 
             // Append target links cleanly.
-            for (const auto& lib : cs_links) {
-                if (std::find(out.link_libraries.begin(), out.link_libraries.end(), lib) ==
-                    out.link_libraries.end()) {
-                    out.link_libraries.push_back(lib);
+            for (const auto& lib : csLinks)
+            {
+                if (std::find(out.m_LinkLibraries.begin(), out.m_LinkLibraries.end(), lib) == out.m_LinkLibraries.end())
+                {
+                    out.m_LinkLibraries.push_back(lib);
                 }
             }
 
-            const fs::path cs_cache = cache_root / cs_name;
+            const Fs::path k_CsCache = k_CacheRoot / k_CsName;
             // Synthetic `[c-import]` bridge if headers are declared.
-            if (!hdr_files.empty()) {
-                const std::string mod_name = cs.m_Module.empty() ? ("c::" + cs_name) : cs.m_Module;
-                if (!synthetic_modules.insert(mod_name).second) {
-                    std::string message = where;
-                    message.append(" module '").append(mod_name);
+            if (!hdrFiles.empty())
+            {
+                const std::string k_ModName = k_Cs.m_Module.empty() ? ("c::" + k_CsName) : k_Cs.m_Module;
+                if (!syntheticModules.insert(k_ModName).second)
+                {
+                    std::string message = k_Where;
+                    message.append(" module '").append(k_ModName);
                     message.append("' duplicates another c-source module");
-                    return make_cs_error("PKG0001", message);
+                    return MakeCsError("PKG0001", message);
                 }
                 CImport synth;
-                synth.m_Name = "csource_" + cs_name;
-                synth.m_Module = mod_name;
-                synth.m_Includes = inc_dirs;
+                synth.m_Name = "csource_" + k_CsName;
+                synth.m_Module = k_ModName;
+                synth.m_Includes = incDirs;
                 synth.m_ClangBuiltins = true;
                 synth.m_EnvBases.push_back(base);
-                for (const auto& [k, v] : cs.m_Defines) {
-                    synth.m_Defines.push_back(v.empty() ? k : std::string(k).append("=").append(v));
+                for (const auto& [k_K, k_V] : k_Cs.m_Defines)
+                {
+                    synth.m_Defines.push_back(k_V.empty() ? k_K : std::string(k_K).append("=").append(k_V));
                 }
-                if (hdr_files.size() == 1) {
-                    synth.m_Header = hdr_files[0];
-                } else {
-                    if (compile) {
-                        if (const auto ok = TryRequireNoLinks(cache_root, cs_name,
-                                                              "c-source cache directory");
-                            !ok) {
-                            return make_cs_error("PKG0002", ok.error());
+                if (hdrFiles.size() == 1)
+                {
+                    synth.m_Header = hdrFiles[0];
+                }
+                else
+                {
+                    if (compile)
+                    {
+                        if (const auto k_Ok = TryRequireNoLinks(k_CacheRoot, k_CsName, "c-source cache directory");
+                            !k_Ok)
+                        {
+                            return MakeCsError("PKG0002", k_Ok.error());
                         }
-                        std::error_code dir_ec;
-                        fs::create_directories(cs_cache, dir_ec);
-                        if (dir_ec) {
-                            return make_cs_error("PKG0002", where + ": cache directory failed: " +
-                                                                dir_ec.message());
+                        std::error_code dirEc;
+                        Fs::create_directories(k_CsCache, dirEc);
+                        if (dirEc)
+                        {
+                            return MakeCsError("PKG0002", k_Where + ": cache directory failed: " + dirEc.message());
                         }
                         std::string umbrella;
-                        for (const auto& h : hdr_files) {
+                        for (const auto& h : hdrFiles)
+                        {
                             umbrella += "#include \"" + h.generic_string() + "\"\n";
                         }
-                        const auto umb_path = cs_cache / "umbrella.h";
-                        if (const auto ok = TryRequireNoLinks(cache_root,
-                                                              fs::path(cs_name) / "umbrella.h",
-                                                              "umbrella header");
-                            !ok) {
-                            return make_cs_error("PKG0002", ok.error());
+                        const auto k_UmbPath = k_CsCache / "umbrella.h";
+                        if (const auto k_Ok =
+                                TryRequireNoLinks(k_CacheRoot, Fs::path(k_CsName) / "umbrella.h", "umbrella header");
+                            !k_Ok)
+                        {
+                            return MakeCsError("PKG0002", k_Ok.error());
                         }
-                        if (const auto ok = TryWriteWholeFile(umb_path, umbrella); !ok) {
-                            return make_cs_error("PKG0002", ok.error());
+                        if (const auto k_Ok = TryWriteWholeFile(k_UmbPath, umbrella); !k_Ok)
+                        {
+                            return MakeCsError("PKG0002", k_Ok.error());
                         }
-                        synth.m_Header = umb_path;
-                        const auto canon_cache = fs::canonical(cs_cache, dir_ec);
-                        if (dir_ec || canon_cache.empty()) {
-                            return make_cs_error("PKG0002", where + ": cache directory unavailable");
+                        synth.m_Header = k_UmbPath;
+                        const auto k_CanonCache = Fs::canonical(k_CsCache, dirEc);
+                        if (dirEc || k_CanonCache.empty())
+                        {
+                            return MakeCsError("PKG0002", k_Where + ": cache directory unavailable");
                         }
-                        synth.m_EnvBases.push_back(canon_cache);
-                    } else {
-                        synth.m_Header = hdr_files[0];
+                        synth.m_EnvBases.push_back(k_CanonCache);
+                    }
+                    else
+                    {
+                        synth.m_Header = hdrFiles[0];
                     }
                 }
-                out.synthetic_c_imports.push_back(std::move(synth));
+                out.m_SyntheticCImports.push_back(std::move(synth));
             }
 
-            if (!compile) {
+            if (!compile)
+            {
                 continue; // `agni fetch` only fetched checkouts & validated paths
             }
 
-            if (native_tools::clang().empty()) {
-                return make_cs_error("PKG0002",
-                                     where + ": no clang binary configured for C compilation");
+            if (NativeTools::Clang().empty())
+            {
+                return MakeCsError("PKG0002", k_Where + ": no clang binary configured for C compilation");
             }
-            if (const auto ok = TryRequireNoLinks(cache_root, cs_name, "c-source cache directory");
-                !ok) {
-                return make_cs_error("PKG0002", ok.error());
+            if (const auto k_Ok = TryRequireNoLinks(k_CacheRoot, k_CsName, "c-source cache directory"); !k_Ok)
+            {
+                return MakeCsError("PKG0002", k_Ok.error());
             }
-            std::error_code dir_ec;
-            fs::create_directories(cs_cache, dir_ec);
-            if (dir_ec) {
-                return make_cs_error("PKG0002",
-                                     where + ": cache directory failed: " + dir_ec.message());
+            std::error_code dirEc;
+            Fs::create_directories(k_CsCache, dirEc);
+            if (dirEc)
+            {
+                return MakeCsError("PKG0002", k_Where + ": cache directory failed: " + dirEc.message());
             }
 
             // Compile each translation unit with object cache (`crux-cobj-2`) & bounded depfile.
-            std::vector<fs::path> objects(src_files.size());
-            struct PendingTu {
-                size_t idx = 0;
-                fs::path src;
-                std::string src_digest;
-                std::string compile_key;
-                fs::path obj_path;
-                fs::path dep_path;
-                fs::path meta_path;
+            std::vector<Fs::path> objects(srcFiles.size());
+            struct PendingTu
+            {
+                size_t m_Idx = 0;
+                Fs::path m_Src;
+                std::string m_SrcDigest;
+                std::string m_CompileKey;
+                Fs::path m_ObjPath;
+                Fs::path m_DepPath;
+                Fs::path m_MetaPath;
             };
             std::vector<PendingTu> pending;
-            const std::string opt_flag = opt_level == 0 ? "-O0" : (opt_level >= 3 ? "-O3" : "-O2");
-            const std::string std_flag = "-std=" + effective_std(cs);
-            const std::string lang_flag = cs.m_Lang == "c++" ? "c++" : "c";
-            const auto builtin_inc = clang_builtin_include();
-            std::string compiler_key = native_tools::identity(native_tools::clang()) + "\n" +
-                                       native_tools::identity(native_tools::archiver());
-            for (const auto& dir : sys_roots) {
-                compiler_key += "\n" + dir.generic_string();
+            const std::string k_OptFlag = optLevel == 0 ? "-O0" : (optLevel >= 3 ? "-O3" : "-O2");
+            const std::string k_StdFlag = "-std=" + EffectiveStd(k_Cs);
+            const std::string k_LangFlag = k_Cs.m_Lang == "c++" ? "c++" : "c";
+            const auto k_BuiltinInc = ClangBuiltinInclude();
+            std::string compilerKey =
+                NativeTools::Identity(NativeTools::Clang()) + "\n" + NativeTools::Identity(NativeTools::Archiver());
+            for (const auto& dir : k_SysRoots)
+            {
+                compilerKey += "\n" + dir.generic_string();
             }
-            const auto tools = Fingerprint(compiler_key);
-            std::string archive_inputs;
+            const auto k_Tools = Fingerprint(compilerKey);
+            std::string archiveInputs;
 
-            for (size_t idx = 0; idx < src_files.size(); ++idx) {
-                const auto& src = src_files[idx];
-                const auto src_digest_res = TryFileFingerprint(src);
-                if (!src_digest_res) {
-                    return make_cs_error("PKG0002", src_digest_res.error());
+            for (size_t idx = 0; idx < srcFiles.size(); ++idx)
+            {
+                const auto& src = srcFiles[idx];
+                const auto k_SrcDigestRes = TryFileFingerprint(src);
+                if (!k_SrcDigestRes)
+                {
+                    return MakeCsError("PKG0002", k_SrcDigestRes.error());
                 }
-                const auto& src_digest = *src_digest_res;
-                std::ostringstream key_buf;
-                key_buf << "crux-cobj-2|" << tools << "|" << profile << "|" << target.llvm_triple
-                        << "|" << opt_flag << "|" << debug_level << "|" << cs.m_Lang << "|"
-                        << effective_std(cs) << "|"
-                        << (builtin_inc ? builtin_inc->generic_string() : "") << "|" << hash << "|"
-                        << idx << "|" << src_digest;
-                const auto compile_key = Fingerprint(key_buf.str());
-                archive_inputs += compile_key + "\n";
-                const auto stem = "obj_" + std::to_string(idx) + "_" + compile_key.substr(0, 12);
-                const auto obj_path = cs_cache / (stem + ".o");
-                const auto dep_path = cs_cache / (stem + ".d");
-                const auto meta_path = cs_cache / (stem + ".meta");
+                const auto& srcDigest = *k_SrcDigestRes;
+                std::ostringstream keyBuf;
+                keyBuf << "crux-cobj-2|" << k_Tools << "|" << profile << "|" << target.m_LlvmTriple << "|" << k_OptFlag
+                       << "|" << debugLevel << "|" << k_Cs.m_Lang << "|" << EffectiveStd(k_Cs) << "|"
+                       << (k_BuiltinInc ? k_BuiltinInc->generic_string() : "") << "|" << k_Hash << "|" << idx << "|"
+                       << srcDigest;
+                const auto k_CompileKey = Fingerprint(keyBuf.str());
+                archiveInputs += k_CompileKey + "\n";
+                const auto k_Stem = "obj_" + std::to_string(idx) + "_" + k_CompileKey.substr(0, 12);
+                const auto k_ObjPath = k_CsCache / (k_Stem + ".o");
+                const auto k_DepPath = k_CsCache / (k_Stem + ".d");
+                const auto k_MetaPath = k_CsCache / (k_Stem + ".meta");
 
-                objects[idx] = obj_path;
-                if (depfile_meta_matches(meta_path, obj_path, compile_key, base, sys_roots)) {
+                objects[idx] = k_ObjPath;
+                if (DepfileMetaMatches(k_MetaPath, k_ObjPath, k_CompileKey, base, k_SysRoots))
+                {
                     continue;
                 }
-                pending.push_back(
-                    PendingTu{idx, src, src_digest, compile_key, obj_path, dep_path, meta_path});
+                pending.push_back(PendingTu{idx, src, srcDigest, k_CompileKey, k_ObjPath, k_DepPath, k_MetaPath});
             }
 
-            const bool any_recompiled = !pending.empty();
-            if (any_recompiled) {
-                std::vector<std::string> base_argv{
-                    native_tools::clang().string(),
+            const bool k_AnyRecompiled = !pending.empty();
+            if (k_AnyRecompiled)
+            {
+                std::vector<std::string> baseArgv{
+                    NativeTools::Clang().string(),
                     "--no-default-config",
                     "-x",
-                    lang_flag,
+                    k_LangFlag,
                     "-c",
-                    std_flag,
+                    k_StdFlag,
                     "-target",
-                    target.llvm_triple,
-                    opt_flag,
+                    target.m_LlvmTriple,
+                    k_OptFlag,
                     "-ffunction-sections",
                     "-fdata-sections",
                     "-MD",
                 };
-                if (cs.m_Lang == "c++") {
-                    base_argv.emplace_back("-fno-exceptions");
-                    base_argv.emplace_back("-fno-rtti");
-                    if (std::string_view(target.os) == "windows") {
-                        base_argv.emplace_back("-D_HAS_EXCEPTIONS=0");
+                if (k_Cs.m_Lang == "c++")
+                {
+                    baseArgv.emplace_back("-fno-exceptions");
+                    baseArgv.emplace_back("-fno-rtti");
+                    if (std::string_view(target.m_Os) == "windows")
+                    {
+                        baseArgv.emplace_back("-D_HAS_EXCEPTIONS=0");
                     }
                 }
-                if (debug_level != "none") {
-                    base_argv.emplace_back("-g");
+                if (debugLevel != "none")
+                {
+                    baseArgv.emplace_back("-g");
                 }
-                for (const auto& inc : inc_dirs) {
-                    base_argv.emplace_back("-I");
-                    base_argv.push_back(inc.string());
+                for (const auto& inc : incDirs)
+                {
+                    baseArgv.emplace_back("-I");
+                    baseArgv.push_back(inc.string());
                 }
-                if (std::string_view(target.os) == "windows") {
-                    if (builtin_inc) {
-                        base_argv.emplace_back("-isystem");
-                        base_argv.push_back(builtin_inc->string());
+                if (std::string_view(target.m_Os) == "windows")
+                {
+                    if (k_BuiltinInc)
+                    {
+                        baseArgv.emplace_back("-isystem");
+                        baseArgv.push_back(k_BuiltinInc->string());
                     }
-                    const std::string host_inc =
-                        native_tools::use_captured_sdk() ? CRUX_HOST_INCLUDE : "";
-                    for (const auto& sys_inc : split_include_env(host_inc)) {
-                        base_argv.emplace_back("-isystem");
-                        base_argv.push_back(sys_inc.string());
+                    const std::string k_HostInc = NativeTools::UseCapturedSdk() ? CRUX_HOST_INCLUDE : "";
+                    for (const auto& sysInc : SplitIncludeEnv(k_HostInc))
+                    {
+                        baseArgv.emplace_back("-isystem");
+                        baseArgv.push_back(sysInc.string());
                     }
-                    if (host_inc.empty()) {
-                        if (const auto env_inc = TryEnvironmentValue("INCLUDE");
-                            env_inc && *env_inc && !(*env_inc)->empty()) {
-                            for (const auto& sys_inc : split_include_env(**env_inc)) {
-                                base_argv.emplace_back("-isystem");
-                                base_argv.push_back(sys_inc.string());
+                    if (k_HostInc.empty())
+                    {
+                        if (const auto k_EnvInc = TryEnvironmentValue("INCLUDE");
+                            k_EnvInc && *k_EnvInc && !(*k_EnvInc)->empty())
+                        {
+                            for (const auto& sysInc : SplitIncludeEnv(**k_EnvInc))
+                            {
+                                baseArgv.emplace_back("-isystem");
+                                baseArgv.push_back(sysInc.string());
                             }
 #ifdef _WIN32
-                        } else if (!native_tools::use_captured_sdk()) {
-                            for (const auto& dir : native_tools::installed_windows_sdk().includes) {
-                                base_argv.emplace_back("-isystem");
-                                base_argv.push_back(dir.string());
+                        }
+                        else if (!NativeTools::UseCapturedSdk())
+                        {
+                            for (const auto& dir : NativeTools::InstalledWindowsSdk().m_Includes)
+                            {
+                                baseArgv.emplace_back("-isystem");
+                                baseArgv.push_back(dir.string());
                             }
 #endif
                         }
                     }
                 }
-                for (const auto& [k, v] : cs.m_Defines) {
-                    base_argv.push_back(
-                        v.empty() ? ("-D" + k) : std::string("-D").append(k).append("=").append(v));
+                for (const auto& [k_K, k_V] : k_Cs.m_Defines)
+                {
+                    baseArgv.push_back(k_V.empty() ? ("-D" + k_K)
+                                                   : std::string("-D").append(k_K).append("=").append(k_V));
                 }
 
-                std::mutex err_mu;
-                size_t err_tu_idx = SIZE_MAX;
-                std::string err_code;
-                std::string err_msg;
-                auto record_error = [&](size_t tu_idx, std::string code, std::string msg) {
-                    const std::lock_guard<std::mutex> lock(err_mu);
-                    if (tu_idx < err_tu_idx) {
-                        err_tu_idx = tu_idx;
-                        err_code = std::move(code);
-                        err_msg = std::move(msg);
+                std::mutex errMu;
+                size_t errTuIdx = SIZE_MAX;
+                std::string errCode;
+                std::string errMsg;
+                auto recordError = [&](size_t tuIdx, std::string code, std::string msg)
+                {
+                    const std::lock_guard<std::mutex> k_Lock(errMu);
+                    if (tuIdx < errTuIdx)
+                    {
+                        errTuIdx = tuIdx;
+                        errCode = std::move(code);
+                        errMsg = std::move(msg);
                     }
                 };
 
-                auto compile_tu = [&](size_t p_idx) -> bool {
-                    const auto& item = pending[p_idx];
-                    std::vector<std::string> argv = base_argv;
+                auto const k_CompileTu = [&](size_t pIdx) -> bool
+                {
+                    const auto& item = pending[pIdx];
+                    std::vector<std::string> argv = baseArgv;
                     argv.emplace_back("-MF");
-                    argv.push_back(item.dep_path.string());
-                    argv.push_back(item.src.string());
+                    argv.push_back(item.m_DepPath.string());
+                    argv.push_back(item.m_Src.string());
                     argv.emplace_back("-o");
-                    argv.push_back(item.obj_path.string());
+                    argv.push_back(item.m_ObjPath.string());
 
-                    const auto res =
-                        TryCaptureProcess(argv, 65536, false, c_source_compile_timeout_ms);
-                    if (!res) {
-                        record_error(item.idx, "PKG0001",
-                                     where + " compilation failed for " +
-                                         item.src.filename().string() + ":\n" +
-                                         sanitize_error_output(res.error()));
+                    const auto k_Res = TryCaptureProcess(argv, 65536, false, k_CSourceCompileTimeoutMs);
+                    if (!k_Res)
+                    {
+                        recordError(item.m_Idx, "PKG0001",
+                                    k_Where + " compilation failed for " + item.m_Src.filename().string() + ":\n" +
+                                        SanitizeErrorOutput(k_Res.error()));
                         return false;
                     }
-                    if (res->m_ExitCode != 0) {
-                        record_error(item.idx, "PKG0001",
-                                     where + " compilation failed for " +
-                                         item.src.filename().string() + ":\n" +
-                                         sanitize_error_output(res->m_Err + res->m_Out));
+                    if (k_Res->m_ExitCode != 0)
+                    {
+                        recordError(item.m_Idx, "PKG0001",
+                                    k_Where + " compilation failed for " + item.m_Src.filename().string() + ":\n" +
+                                        SanitizeErrorOutput(k_Res->m_Err + k_Res->m_Out));
                         return false;
                     }
 
                     // Read & strictly confine depfile before caching metadata.
-                    const auto dep_read =
-                        ReadBounded(item.dep_path, max_c_source_depfile_bytes);
-                    if (dep_read.m_Status != BoundedRead::Status::Ok) {
-                        record_error(item.idx, "PKG0001",
-                                     where + ": missing or oversized depfile after compile");
+                    const auto k_DepRead = ReadBounded(item.m_DepPath, k_MaxCSourceDepfileBytes);
+                    if (k_DepRead.m_Status != BoundedRead::Status::Ok)
+                    {
+                        recordError(item.m_Idx, "PKG0001", k_Where + ": missing or oversized depfile after compile");
                         return false;
                     }
-                    const auto deps = parse_c_source_depfile(dep_read.m_Text, base, sys_roots);
-                    if (!deps) {
-                        record_error(item.idx, deps.error().m_Code, deps.error().what());
+                    const auto k_Deps = ParseCSourceDepfile(k_DepRead.m_Text, base, k_SysRoots);
+                    if (!k_Deps)
+                    {
+                        recordError(item.m_Idx, k_Deps.error().m_Code, k_Deps.error().what());
                         return false;
                     }
-                    std::ostringstream meta_out;
-                    meta_out << "crux-cobj-2\n" << item.compile_key << "\n";
-                    meta_out << item.src_digest << "\t" << item.src.string() << "\n";
-                    for (const auto& d : *deps) {
-                        std::error_code dep_ec;
-                        if (!fs::is_regular_file(d, dep_ec)) {
-                            record_error(item.idx, "PKG0001", where + ": depfile entry missing");
+                    std::ostringstream metaOut;
+                    metaOut << "crux-cobj-2\n" << item.m_CompileKey << "\n";
+                    metaOut << item.m_SrcDigest << "\t" << item.m_Src.string() << "\n";
+                    for (const auto& d : *k_Deps)
+                    {
+                        std::error_code depEc;
+                        if (!Fs::is_regular_file(d, depEc))
+                        {
+                            recordError(item.m_Idx, "PKG0001", k_Where + ": depfile entry missing");
                             return false;
                         }
-                        const auto dep_digest = TryFileFingerprint(d);
-                        if (!dep_digest) {
-                            record_error(item.idx, "PKG0002", dep_digest.error());
+                        const auto k_DepDigest = TryFileFingerprint(d);
+                        if (!k_DepDigest)
+                        {
+                            recordError(item.m_Idx, "PKG0002", k_DepDigest.error());
                             return false;
                         }
-                        meta_out << *dep_digest << "\t" << d.string() << "\n";
+                        metaOut << *k_DepDigest << "\t" << d.string() << "\n";
                     }
-                    if (const auto ok = TryWriteWholeFile(item.meta_path, meta_out.str()); !ok) {
-                        record_error(item.idx, "PKG0002", ok.error());
+                    if (const auto k_Ok = TryWriteWholeFile(item.m_MetaPath, metaOut.str()); !k_Ok)
+                    {
+                        recordError(item.m_Idx, "PKG0002", k_Ok.error());
                         return false;
                     }
                     return true;
                 };
 
-                if (pending.size() >= 2) {
-                    RunPool(DefaultWorkers(pending.size()), pending.size(), compile_tu);
-                } else {
-                    (void)compile_tu(0);
+                if (pending.size() >= 2)
+                {
+                    RunPool(DefaultWorkers(pending.size()), pending.size(), k_CompileTu);
+                }
+                else
+                {
+                    (void)k_CompileTu(0);
                 }
 
-                if (err_tu_idx != SIZE_MAX) {
-                    return make_cs_error(err_code, err_msg);
+                if (errTuIdx != SIZE_MAX)
+                {
+                    return MakeCsError(errCode, errMsg);
                 }
             }
 
-            const fs::path archive_path = cs_cache / ("lib" + cs_name + ".a");
+            const Fs::path k_ArchivePath = k_CsCache / ("lib" + k_CsName + ".a");
             std::error_code ec;
             // Objects are keyed by toolchain, but the public archive name is stable.
             // A -> B -> A must re-archive the original cached objects on the third build.
-            const auto inputs = cs_cache / ("lib" + cs_name + ".a.inputs");
-            if (const auto ok = TryRequireNoLinks(cache_root, fs::path(cs_name) / inputs.filename(),
-                                                  "c-source archive inputs");
-                !ok) {
-                return make_cs_error("PKG0002", ok.error());
+            const auto k_Inputs = k_CsCache / ("lib" + k_CsName + ".a.inputs");
+            if (const auto k_Ok =
+                    TryRequireNoLinks(k_CacheRoot, Fs::path(k_CsName) / k_Inputs.filename(), "c-source archive inputs");
+                !k_Ok)
+            {
+                return MakeCsError("PKG0002", k_Ok.error());
             }
-            const auto expected_inputs = Fingerprint(archive_inputs);
-            std::string previous_inputs;
-            if (fs::is_regular_file(inputs, ec) &&
-                fs::file_size(inputs, ec) == expected_inputs.size()) {
-                std::ifstream in(inputs, std::ios::binary);
-                std::getline(in, previous_inputs);
+            const auto k_ExpectedInputs = Fingerprint(archiveInputs);
+            std::string previousInputs;
+            if (Fs::is_regular_file(k_Inputs, ec) && Fs::file_size(k_Inputs, ec) == k_ExpectedInputs.size())
+            {
+                std::ifstream in(k_Inputs, std::ios::binary);
+                std::getline(in, previousInputs);
             }
-            if (any_recompiled || previous_inputs != expected_inputs ||
-                !fs::is_regular_file(archive_path, ec)) {
-                if (const auto ok = TryRequireNoLinks(
-                        cache_root, fs::path(cs_name) / ("lib" + cs_name + ".a"),
-                        "c-source archive");
-                    !ok) {
-                    return make_cs_error("PKG0002", ok.error());
+            if (k_AnyRecompiled || previousInputs != k_ExpectedInputs || !Fs::is_regular_file(k_ArchivePath, ec))
+            {
+                if (const auto k_Ok = TryRequireNoLinks(k_CacheRoot, Fs::path(k_CsName) / ("lib" + k_CsName + ".a"),
+                                                        "c-source archive");
+                    !k_Ok)
+                {
+                    return MakeCsError("PKG0002", k_Ok.error());
                 }
-                if (const auto ok = TryWriteWholeFile(inputs, ""); !ok) {
-                    return make_cs_error("PKG0002", ok.error());
+                if (const auto k_Ok = TryWriteWholeFile(k_Inputs, ""); !k_Ok)
+                {
+                    return MakeCsError("PKG0002", k_Ok.error());
                 }
-                if (const auto ok = write_archive(objects, archive_path, where); !ok) {
-                    return std::unexpected(ok.error());
+                if (const auto k_Ok = WriteArchive(objects, k_ArchivePath, k_Where); !k_Ok)
+                {
+                    return std::unexpected(k_Ok.error());
                 }
-                if (const auto ok = TryWriteWholeFile(inputs, expected_inputs); !ok) {
-                    return make_cs_error("PKG0002", ok.error());
+                if (const auto k_Ok = TryWriteWholeFile(k_Inputs, k_ExpectedInputs); !k_Ok)
+                {
+                    return MakeCsError("PKG0002", k_Ok.error());
                 }
             }
-            const auto archive_abs = fs::canonical(archive_path, ec);
-            if (ec || archive_abs.empty()) {
-                return make_cs_error("PKG0002", where + ": failed to resolve static archive");
+            const auto k_ArchiveAbs = Fs::canonical(k_ArchivePath, ec);
+            if (ec || k_ArchiveAbs.empty())
+            {
+                return MakeCsError("PKG0002", k_Where + ": failed to resolve static archive");
             }
-            const auto archive_digest = TryFileFingerprint(archive_abs);
-            if (!archive_digest) {
-                return make_cs_error("PKG0002", archive_digest.error());
+            const auto k_ArchiveDigest = TryFileFingerprint(k_ArchiveAbs);
+            if (!k_ArchiveDigest)
+            {
+                return MakeCsError("PKG0002", k_ArchiveDigest.error());
             }
-            out.input_digests.push_back(archive_abs.string() + "=" + *archive_digest);
-            out.archives.push_back(archive_abs);
+            out.m_InputDigests.push_back(k_ArchiveAbs.string() + "=" + *k_ArchiveDigest);
+            out.m_Archives.push_back(k_ArchiveAbs);
         }
     }
 

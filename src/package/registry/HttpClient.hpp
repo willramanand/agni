@@ -64,7 +64,7 @@ struct HttpResponse
 [[nodiscard]]
 auto HttpRequest(const std::string& method, const std::string& url,
                  const std::vector<std::pair<std::string, std::string>>& headers = {},
-                 const std::vector<uint8_t>* reqBody = nullptr, size_t maxDownload = max_registry_archive_bytes)
+                 const std::vector<uint8_t>* reqBody = nullptr, size_t maxDownload = k_MaxRegistryArchiveBytes)
     -> std::expected<HttpResponse, Error>;
 auto BodyErrorHint(const HttpResponse& resp) -> std::string;
 

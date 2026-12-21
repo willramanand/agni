@@ -219,12 +219,12 @@ auto UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options, boo
         }
         auto text = std::move(textOut.m_Text);
         Counters printed;
-        printed.count_ir(text);
-        if (printed.functions_lowered != outcome.m_Counts.m_Functions ||
-            printed.ir_instructions != outcome.m_Counts.m_Instructions)
+        printed.CountIr(text);
+        if (printed.m_FunctionsLowered != outcome.m_Counts.m_Functions ||
+            printed.m_IrInstructions != outcome.m_Counts.m_Instructions)
         {
-            outcome.m_SinkMismatch = "IR counts differ: text " + std::to_string(printed.functions_lowered) +
-                                     " defines, " + std::to_string(printed.ir_instructions) +
+            outcome.m_SinkMismatch = "IR counts differ: text " + std::to_string(printed.m_FunctionsLowered) +
+                                     " defines, " + std::to_string(printed.m_IrInstructions) +
                                      " instructions vs builder " + std::to_string(outcome.m_Counts.m_Functions) + ", " +
                                      std::to_string(outcome.m_Counts.m_Instructions);
         }
@@ -251,7 +251,7 @@ auto UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options, boo
     const auto k_Emitted = EmitObject(built->m_Module,
                                       {m_FilePlan.m_Triple, m_FilePlan.m_Optimize, true, m_CheckSinksEnabled,
                                        m_FilePlan.m_AddressSanitizer, m_FilePlan.m_Fuzzer, m_FilePlan.m_ThreadSanitizer,
-                                       llvm_target_cpu(m_FilePlan.m_Build), llvm_target_features(m_FilePlan.m_Build),
+                                       LlvmTargetCpu(m_FilePlan.m_Build), LlvmTargetFeatures(m_FilePlan.m_Build),
                                        m_FileRequest.m_OptLevel, m_FilePlan.m_ThinLto},
                                       DriverLlvmPool());
     outcome.m_LlvmPassesMs = k_Emitted.m_LlvmPassesMs;

@@ -97,29 +97,29 @@ using DaemonInternal::AppendU8;
 using DaemonInternal::ValidMsgType;
 using DaemonInternal::WireReader;
 
-auto encode_daemon_frame(DaemonMsgType type, std::string_view payload) -> std::optional<std::string>
+auto EncodeDaemonFrame(DaemonMsgType type, std::string_view payload) -> std::optional<std::string>
 {
-    if (payload.size() > daemon_max_frame_bytes)
+    if (payload.size() > k_DaemonMaxFrameBytes)
     {
         return std::nullopt;
     }
     std::string out;
-    out.reserve(daemon_header_bytes + payload.size());
-    out.append(daemon_magic, sizeof(daemon_magic));
-    AppendU32(out, daemon_protocol_version);
+    out.reserve(k_DaemonHeaderBytes + payload.size());
+    out.append(k_DaemonMagic, sizeof(k_DaemonMagic));
+    AppendU32(out, k_DaemonProtocolVersion);
     AppendU32(out, static_cast<uint32_t>(type));
     AppendU32(out, static_cast<uint32_t>(payload.size()));
     out.append(payload.data(), payload.size());
     return out;
 }
 
-auto decode_daemon_frame(std::string_view bytes, DaemonFrame& out) -> bool
+auto DecodeDaemonFrame(std::string_view bytes, DaemonFrame& out) -> bool
 {
-    if (bytes.size() < daemon_header_bytes)
+    if (bytes.size() < k_DaemonHeaderBytes)
     {
         return false;
     }
-    if (std::memcmp(bytes.data(), daemon_magic, sizeof(daemon_magic)) != 0)
+    if (std::memcmp(bytes.data(), k_DaemonMagic, sizeof(k_DaemonMagic)) != 0)
     {
         return false;
     }
@@ -131,57 +131,57 @@ auto decode_daemon_frame(std::string_view bytes, DaemonFrame& out) -> bool
     {
         return false;
     }
-    if (ver != daemon_protocol_version || !ValidMsgType(typeRaw) || payloadLen > daemon_max_frame_bytes ||
-        bytes.size() != daemon_header_bytes + static_cast<size_t>(payloadLen))
+    if (ver != k_DaemonProtocolVersion || !ValidMsgType(typeRaw) || payloadLen > k_DaemonMaxFrameBytes ||
+        bytes.size() != k_DaemonHeaderBytes + static_cast<size_t>(payloadLen))
     {
         return false;
     }
-    out.version = ver;
-    out.type = static_cast<DaemonMsgType>(typeRaw);
-    out.payload.assign(bytes.data() + daemon_header_bytes, payloadLen);
+    out.m_Version = ver;
+    out.m_Type = static_cast<DaemonMsgType>(typeRaw);
+    out.m_Payload.assign(bytes.data() + k_DaemonHeaderBytes, payloadLen);
     return true;
 }
 
-auto encode_status_resp(const DaemonStatus& status) -> std::optional<std::string>
+auto EncodeStatusResp(const DaemonStatus& status) -> std::optional<std::string>
 {
-    if (status.build_id.size() > daemon_max_frame_bytes || status.endpoint.size() > daemon_max_frame_bytes ||
-        56 + status.build_id.size() + status.endpoint.size() > daemon_max_frame_bytes)
+    if (status.m_BuildId.size() > k_DaemonMaxFrameBytes || status.m_Endpoint.size() > k_DaemonMaxFrameBytes ||
+        56 + status.m_BuildId.size() + status.m_Endpoint.size() > k_DaemonMaxFrameBytes)
     {
         return std::nullopt;
     }
     std::string out;
-    out.reserve(56 + status.build_id.size() + status.endpoint.size());
-    AppendU64(out, status.pid);
-    AppendU64(out, status.uptime_secs);
-    AppendU64(out, status.requests_served);
-    AppendU64(out, status.rss_mib);
-    AppendU64(out, status.cache_entries);
-    if (!AppendStr(out, status.build_id, daemon_max_frame_bytes) ||
-        !AppendStr(out, status.endpoint, daemon_max_frame_bytes))
+    out.reserve(56 + status.m_BuildId.size() + status.m_Endpoint.size());
+    AppendU64(out, status.m_Pid);
+    AppendU64(out, status.m_UptimeSecs);
+    AppendU64(out, status.m_RequestsServed);
+    AppendU64(out, status.m_RssMib);
+    AppendU64(out, status.m_CacheEntries);
+    if (!AppendStr(out, status.m_BuildId, k_DaemonMaxFrameBytes) ||
+        !AppendStr(out, status.m_Endpoint, k_DaemonMaxFrameBytes))
     {
         return std::nullopt;
     }
-    AppendU64(out, status.daemon_snapshot_mem_hit);
+    AppendU64(out, status.m_DaemonSnapshotMemHit);
     return out;
 }
 
-auto decode_status_resp(std::string_view payload, DaemonStatus& out) -> bool
+auto DecodeStatusResp(std::string_view payload, DaemonStatus& out) -> bool
 {
-    if (payload.size() > daemon_max_frame_bytes)
+    if (payload.size() > k_DaemonMaxFrameBytes)
     {
         return false;
     }
     WireReader r(payload);
     DaemonStatus parsed;
-    if (!r.ReadU64(parsed.pid) || !r.ReadU64(parsed.uptime_secs) || !r.ReadU64(parsed.requests_served) ||
-        !r.ReadU64(parsed.rss_mib) || !r.ReadU64(parsed.cache_entries) || !r.ReadStr(parsed.build_id) ||
-        !r.ReadStr(parsed.endpoint))
+    if (!r.ReadU64(parsed.m_Pid) || !r.ReadU64(parsed.m_UptimeSecs) || !r.ReadU64(parsed.m_RequestsServed) ||
+        !r.ReadU64(parsed.m_RssMib) || !r.ReadU64(parsed.m_CacheEntries) || !r.ReadStr(parsed.m_BuildId) ||
+        !r.ReadStr(parsed.m_Endpoint))
     {
         return false;
     }
     if (!r.AtEnd())
     {
-        if (!r.ReadU64(parsed.daemon_snapshot_mem_hit) || !r.AtEnd())
+        if (!r.ReadU64(parsed.m_DaemonSnapshotMemHit) || !r.AtEnd())
         {
             return false;
         }
@@ -190,14 +190,14 @@ auto decode_status_resp(std::string_view payload, DaemonStatus& out) -> bool
     return true;
 }
 
-auto encode_stop_resp(bool ok) -> std::optional<std::string>
+auto EncodeStopResp(bool ok) -> std::optional<std::string>
 {
     std::string out;
     AppendU8(out, ok ? 1 : 0);
     return out;
 }
 
-auto decode_stop_resp(std::string_view payload, bool& okOut) -> bool
+auto DecodeStopResp(std::string_view payload, bool& okOut) -> bool
 {
     WireReader r(payload);
     bool ok = false;
@@ -209,72 +209,72 @@ auto decode_stop_resp(std::string_view payload, bool& okOut) -> bool
     return true;
 }
 
-auto encode_compile_req(const DaemonCompileReq& req) -> std::optional<std::string>
+auto EncodeCompileReq(const DaemonCompileReq& req) -> std::optional<std::string>
 {
-    if (!valid_compiler_id(req.build_id) || req.argv.size() > daemon_max_argv_count ||
-        req.env.size() > daemon_max_env_count)
+    if (!ValidCompilerId(req.m_BuildId) || req.m_Argv.size() > k_DaemonMaxArgvCount ||
+        req.m_Env.size() > k_DaemonMaxEnvCount)
     {
         return std::nullopt;
     }
-    std::string out = req.build_id;
-    if (!AppendStr(out, req.cwd, daemon_max_frame_bytes))
+    std::string out = req.m_BuildId;
+    if (!AppendStr(out, req.m_Cwd, k_DaemonMaxFrameBytes))
     {
         return std::nullopt;
     }
-    if (out.size() + 4 > daemon_max_frame_bytes)
+    if (out.size() + 4 > k_DaemonMaxFrameBytes)
     {
         return std::nullopt;
     }
-    AppendU32(out, static_cast<uint32_t>(req.argv.size()));
-    for (const auto& arg : req.argv)
+    AppendU32(out, static_cast<uint32_t>(req.m_Argv.size()));
+    for (const auto& arg : req.m_Argv)
     {
-        if (!AppendStr(out, arg, daemon_max_frame_bytes))
+        if (!AppendStr(out, arg, k_DaemonMaxFrameBytes))
         {
             return std::nullopt;
         }
     }
-    if (out.size() + 4 > daemon_max_frame_bytes)
+    if (out.size() + 4 > k_DaemonMaxFrameBytes)
     {
         return std::nullopt;
     }
-    AppendU32(out, static_cast<uint32_t>(req.env.size()));
-    for (const auto& [k_K, k_V] : req.env)
+    AppendU32(out, static_cast<uint32_t>(req.m_Env.size()));
+    for (const auto& [k_K, k_V] : req.m_Env)
     {
-        if (!AppendStr(out, k_K, daemon_max_frame_bytes) || !AppendStr(out, k_V, daemon_max_frame_bytes))
+        if (!AppendStr(out, k_K, k_DaemonMaxFrameBytes) || !AppendStr(out, k_V, k_DaemonMaxFrameBytes))
         {
             return std::nullopt;
         }
     }
-    if (out.size() + 3 > daemon_max_frame_bytes)
+    if (out.size() + 3 > k_DaemonMaxFrameBytes)
     {
         return std::nullopt;
     }
-    AppendU8(out, req.stdin_tty ? 1 : 0);
-    AppendU8(out, req.stdout_tty ? 1 : 0);
-    AppendU8(out, req.stderr_tty ? 1 : 0);
+    AppendU8(out, req.m_StdinTty ? 1 : 0);
+    AppendU8(out, req.m_StdoutTty ? 1 : 0);
+    AppendU8(out, req.m_StderrTty ? 1 : 0);
     return out;
 }
 
-auto decode_compile_req(std::string_view payload, DaemonCompileReq& out) -> bool
+auto DecodeCompileReq(std::string_view payload, DaemonCompileReq& out) -> bool
 {
-    const auto k_Id = payload.substr(0, compiler_id_size);
-    if (payload.size() > daemon_max_frame_bytes || !valid_compiler_id(k_Id))
+    const auto k_Id = payload.substr(0, k_CompilerIdSize);
+    if (payload.size() > k_DaemonMaxFrameBytes || !ValidCompilerId(k_Id))
     {
         return false;
     }
-    WireReader r(payload.substr(compiler_id_size));
+    WireReader r(payload.substr(k_CompilerIdSize));
     DaemonCompileReq parsed;
-    parsed.build_id = k_Id;
-    if (!r.ReadStr(parsed.cwd))
+    parsed.m_BuildId = k_Id;
+    if (!r.ReadStr(parsed.m_Cwd))
     {
         return false;
     }
     uint32_t argc = 0;
-    if (!r.ReadU32(argc) || argc > daemon_max_argv_count || argc > r.Remaining() / 4)
+    if (!r.ReadU32(argc) || argc > k_DaemonMaxArgvCount || argc > r.Remaining() / 4)
     {
         return false;
     }
-    parsed.argv.reserve(argc);
+    parsed.m_Argv.reserve(argc);
     for (uint32_t i = 0; i < argc; ++i)
     {
         std::string arg;
@@ -282,14 +282,14 @@ auto decode_compile_req(std::string_view payload, DaemonCompileReq& out) -> bool
         {
             return false;
         }
-        parsed.argv.push_back(std::move(arg));
+        parsed.m_Argv.push_back(std::move(arg));
     }
     uint32_t envc = 0;
-    if (!r.ReadU32(envc) || envc > daemon_max_env_count || envc > r.Remaining() / 8)
+    if (!r.ReadU32(envc) || envc > k_DaemonMaxEnvCount || envc > r.Remaining() / 8)
     {
         return false;
     }
-    parsed.env.reserve(envc);
+    parsed.m_Env.reserve(envc);
     for (uint32_t i = 0; i < envc; ++i)
     {
         std::string k;
@@ -298,9 +298,10 @@ auto decode_compile_req(std::string_view payload, DaemonCompileReq& out) -> bool
         {
             return false;
         }
-        parsed.env.emplace_back(std::move(k), std::move(v));
+        parsed.m_Env.emplace_back(std::move(k), std::move(v));
     }
-    if (!r.ReadBool(parsed.stdin_tty) || !r.ReadBool(parsed.stdout_tty) || !r.ReadBool(parsed.stderr_tty) || !r.AtEnd())
+    if (!r.ReadBool(parsed.m_StdinTty) || !r.ReadBool(parsed.m_StdoutTty) || !r.ReadBool(parsed.m_StderrTty) ||
+        !r.AtEnd())
     {
         return false;
     }
@@ -308,43 +309,43 @@ auto decode_compile_req(std::string_view payload, DaemonCompileReq& out) -> bool
     return true;
 }
 
-auto encode_compile_resp(const DaemonCompileResp& resp) -> std::optional<std::string>
+auto EncodeCompileResp(const DaemonCompileResp& resp) -> std::optional<std::string>
 {
     std::string out;
-    const size_t k_Approx = 4 + 4 + resp.stdout_bytes.size() + 4 + resp.stderr_bytes.size() + 1 + 24;
-    if (k_Approx > daemon_max_frame_bytes)
+    const size_t k_Approx = 4 + 4 + resp.m_StdoutBytes.size() + 4 + resp.m_StderrBytes.size() + 1 + 24;
+    if (k_Approx > k_DaemonMaxFrameBytes)
     {
         return std::nullopt;
     }
     out.reserve(k_Approx);
-    AppendI32(out, resp.exit_code);
-    if (!AppendStr(out, resp.stdout_bytes, daemon_max_frame_bytes) ||
-        !AppendStr(out, resp.stderr_bytes, daemon_max_frame_bytes))
+    AppendI32(out, resp.m_ExitCode);
+    if (!AppendStr(out, resp.m_StdoutBytes, k_DaemonMaxFrameBytes) ||
+        !AppendStr(out, resp.m_StderrBytes, k_DaemonMaxFrameBytes))
     {
         return std::nullopt;
     }
-    if (out.size() + 25 > daemon_max_frame_bytes)
+    if (out.size() + 25 > k_DaemonMaxFrameBytes)
     {
         return std::nullopt;
     }
-    AppendU8(out, resp.daemon_hit ? 1 : 0);
-    AppendU64(out, resp.rss_mib);
-    AppendU64(out, resp.requests_served);
-    AppendU64(out, resp.cache_entries);
+    AppendU8(out, resp.m_DaemonHit ? 1 : 0);
+    AppendU64(out, resp.m_RssMib);
+    AppendU64(out, resp.m_RequestsServed);
+    AppendU64(out, resp.m_CacheEntries);
     return out;
 }
 
-auto decode_compile_resp(std::string_view payload, DaemonCompileResp& out) -> bool
+auto DecodeCompileResp(std::string_view payload, DaemonCompileResp& out) -> bool
 {
-    if (payload.size() > daemon_max_frame_bytes)
+    if (payload.size() > k_DaemonMaxFrameBytes)
     {
         return false;
     }
     WireReader r(payload);
     DaemonCompileResp parsed;
-    if (!r.ReadI32(parsed.exit_code) || !r.ReadStr(parsed.stdout_bytes) || !r.ReadStr(parsed.stderr_bytes) ||
-        !r.ReadBool(parsed.daemon_hit) || !r.ReadU64(parsed.rss_mib) || !r.ReadU64(parsed.requests_served) ||
-        !r.ReadU64(parsed.cache_entries) || !r.AtEnd())
+    if (!r.ReadI32(parsed.m_ExitCode) || !r.ReadStr(parsed.m_StdoutBytes) || !r.ReadStr(parsed.m_StderrBytes) ||
+        !r.ReadBool(parsed.m_DaemonHit) || !r.ReadU64(parsed.m_RssMib) || !r.ReadU64(parsed.m_RequestsServed) ||
+        !r.ReadU64(parsed.m_CacheEntries) || !r.AtEnd())
     {
         return false;
     }

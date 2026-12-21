@@ -1060,8 +1060,8 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
             message += e->m_Text;
             message += "' borrows its captures, but a Transfer closure may outlive this frame "
                        "(another thread runs it); move them in with `fn [move x, ..]`";
-            auto diagnostic = DiagnosticRules::error(
-                m_S, DiagnosticRules::borrow_transfer_capture, e->m_Span, std::move(message), "pass-closure",
+            auto diagnostic = DiagnosticRules::Error(
+                m_S, DiagnosticRules::k_BorrowTransferCapture, e->m_Span, std::move(message), "pass-closure",
                 "Pass a closure whose captures own their data for the lifetime of the task.");
             diagnostic.m_Facts->m_Place = p.m_Name;
             RecordStop(m_S, std::move(diagnostic));

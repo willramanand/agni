@@ -19,7 +19,7 @@ namespace
 {
 auto ThinLtoLinkerSupported() -> bool
 {
-    const std::string k_Name = native_tools::linker().filename().string();
+    const std::string k_Name = NativeTools::Linker().filename().string();
     return k_Name.find("lld") != std::string::npos;
 }
 } // namespace

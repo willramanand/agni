@@ -623,7 +623,7 @@ void CheckNeedlessDiscardStmt(const Program& program, const Source& source, cons
     d.m_Message = std::move(msg);
     d.m_Span = span;
     d.m_Fix = std::move(fix);
-    rules.Report(std::move(d), DiagnosticRules::needless_discard, rules.k_Discard, st.m_Span, currentFnSpan);
+    rules.Report(std::move(d), DiagnosticRules::k_NeedlessDiscard, rules.k_Discard, st.m_Span, currentFnSpan);
 }
 
 void CheckRedundantReturnMoveExpr(const Source& source, const SourceIndex& index, UnitRules& rules,
@@ -694,7 +694,7 @@ void CheckRedundantReturnMoveExpr(const Source& source, const SourceIndex& index
                           "automatically";
             d.m_Span = span;
             d.m_Fix = std::move(fix);
-            rules.Report(std::move(d), DiagnosticRules::redundant_return_move, rules.k_Move, statement, currentFnSpan);
+            rules.Report(std::move(d), DiagnosticRules::k_RedundantReturnMove, rules.k_Move, statement, currentFnSpan);
         });
 }
 

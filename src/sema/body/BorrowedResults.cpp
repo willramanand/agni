@@ -53,31 +53,31 @@ void ValidateInstantiatedBorrowResult(const Program& program, Source& s, Span sp
     if (ReferencesBorrowing(made) && !k_AllowedSharedCarrier)
     {
         RecordThreadStop(
-            s, DiagnosticRules::make_diagnostic(s, DiagnosticRules::nested_result, span,
-                                                "only a top-level shared reference to a ref struct or ref enum "
-                                                "can be returned",
-                                                "declare-result",
-                                                "The checker cannot track nested loans in this result. Return "
-                                                "the borrowed record by value or a direct shared reference with "
-                                                "only shared loans.",
-                                                {},
-                                                {{"contract", DiagnosticRules::signature(f),
-                                                  "this call returns a reference carrying other loans"}}));
+            s, DiagnosticRules::MakeDiagnostic(s, DiagnosticRules::k_NestedResult, span,
+                                               "only a top-level shared reference to a ref struct or ref enum "
+                                               "can be returned",
+                                               "declare-result",
+                                               "The checker cannot track nested loans in this result. Return "
+                                               "the borrowed record by value or a direct shared reference with "
+                                               "only shared loans.",
+                                               {},
+                                               {{"contract", DiagnosticRules::Signature(f),
+                                                 "this call returns a reference carrying other loans"}}));
         return;
     }
     if (k_AllowedSharedCarrier && made.m_Element->ContainsMutableBorrow())
     {
         RecordThreadStop(
-            s, DiagnosticRules::make_diagnostic(s, DiagnosticRules::mutable_carrier, span,
-                                                "a returned shared reference to a ref struct or ref enum cannot "
-                                                "carry mutable borrows yet",
-                                                "declare-result",
-                                                "The checker cannot preserve exclusive access through a shared "
-                                                "result. Return a shared view of just the data the caller "
-                                                "needs.",
-                                                {},
-                                                {{"contract", DiagnosticRules::signature(f),
-                                                  "the referenced result type contains a mutable borrow"}}));
+            s, DiagnosticRules::MakeDiagnostic(s, DiagnosticRules::k_MutableCarrier, span,
+                                               "a returned shared reference to a ref struct or ref enum cannot "
+                                               "carry mutable borrows yet",
+                                               "declare-result",
+                                               "The checker cannot preserve exclusive access through a shared "
+                                               "result. Return a shared view of just the data the caller "
+                                               "needs.",
+                                               {},
+                                               {{"contract", DiagnosticRules::Signature(f),
+                                                 "the referenced result type contains a mutable borrow"}}));
         return;
     }
 }

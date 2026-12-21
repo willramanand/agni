@@ -155,13 +155,13 @@ auto CommonPackageContext(const FilePlan& filePlan, const BuildIdentity& buildId
 {
     const std::string k_StdRootStr = stdRootCanon.string();
 
-    std::string commonPkgCtx =
-        "crux-pkg-snapshot-2\n" + buildIdentity.m_CompilerIdentity + "\n" +
-        target_description_json(*filePlan.m_Selected) + "\ncpu=" + filePlan.m_Build.resolved_cpu +
-        "\nfeatures=" + filePlan.m_Build.resolved_features + "\ntarget-config=" + target_config_key(filePlan.m_Build) +
-        "\nconditions=" + build_conditions_key(filePlan.m_Build) + "\nerror-limit=" + std::to_string(ErrorLimit()) +
-        "\nprofiles=";
-    for (const auto& p : filePlan.m_Build.profiles)
+    std::string commonPkgCtx = "crux-pkg-snapshot-2\n" + buildIdentity.m_CompilerIdentity + "\n" +
+                               TargetDescriptionJson(*filePlan.m_Selected) + "\ncpu=" + filePlan.m_Build.m_ResolvedCpu +
+                               "\nfeatures=" + filePlan.m_Build.m_ResolvedFeatures +
+                               "\ntarget-config=" + TargetConfigKey(filePlan.m_Build) +
+                               "\nconditions=" + BuildConditionsKey(filePlan.m_Build) +
+                               "\nerror-limit=" + std::to_string(ErrorLimit()) + "\nprofiles=";
+    for (const auto& p : filePlan.m_Build.m_Profiles)
     {
         commonPkgCtx += p;
         commonPkgCtx += ',';
@@ -169,7 +169,7 @@ auto CommonPackageContext(const FilePlan& filePlan, const BuildIdentity& buildId
     commonPkgCtx += "\nunsafe=" + filePlan.m_UnsafeChecksKey + "\nrelease=" + (filePlan.m_Optimize ? "1" : "0") +
                     "\nopt=" + filePlan.m_Option + "\nremap=" + std::to_string(filePlan.m_RemapText.size()) + ':' +
                     filePlan.m_RemapText +
-                    "\nborrow-work-scale=" + std::to_string(buildIdentity.m_Request.borrow_work_scale) +
+                    "\nborrow-work-scale=" + std::to_string(buildIdentity.m_Request.m_BorrowWorkScale) +
                     "\nstd_root=" + std::to_string(k_StdRootStr.size()) + ':' + k_StdRootStr;
     for (const auto* name : {"AGNI_INTERNAL_SOURCE_LIMIT", "AGNI_INTERNAL_METADATA_LIMIT", "AGNI_INTERNAL_EMBED_LIMIT",
                              "AGNI_INTERNAL_LINK_RSP_THRESHOLD", "AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT",
@@ -218,12 +218,12 @@ auto StdSummaryContext(const FileRequest& fileRequest, const FilePlan& filePlan,
     std::string ctx =
         "crux-std-summary-ctx-6\n" + buildIdentity.m_CompilerIdentity + "\nbackend=" + filePlan.m_BackendKey +
         "\nllvm=" + std::to_string(buildIdentity.m_LlvmIdentity.size()) + ':' + buildIdentity.m_LlvmIdentity + "\n" +
-        target_description_json(*filePlan.m_Selected) + "\ncpu=" + filePlan.m_Build.resolved_cpu +
-        "\nfeatures=" + filePlan.m_Build.resolved_features + "\ntarget-config=" + target_config_key(filePlan.m_Build) +
-        "\nconditions=" + build_conditions_key(filePlan.m_Build) + "\nerror-limit=" + std::to_string(ErrorLimit()) +
+        TargetDescriptionJson(*filePlan.m_Selected) + "\ncpu=" + filePlan.m_Build.m_ResolvedCpu +
+        "\nfeatures=" + filePlan.m_Build.m_ResolvedFeatures + "\ntarget-config=" + TargetConfigKey(filePlan.m_Build) +
+        "\nconditions=" + BuildConditionsKey(filePlan.m_Build) + "\nerror-limit=" + std::to_string(ErrorLimit()) +
         "\ncommand=" + fileRequest.m_Command + (fileRequest.m_TestBuild ? " test" : "") +
         (fileRequest.m_BenchBuild ? " bench" : "") + "\nprofiles=";
-    for (const auto& p : filePlan.m_Build.profiles)
+    for (const auto& p : filePlan.m_Build.m_Profiles)
     {
         ctx += p;
         ctx += ',';
@@ -234,7 +234,7 @@ auto StdSummaryContext(const FileRequest& fileRequest, const FilePlan& filePlan,
            "\ndebug=" + filePlan.m_DebugName + "\nremap=" + std::to_string(filePlan.m_RemapText.size()) + ':' +
            filePlan.m_RemapText + "\ntrace=" + (fileRequest.m_TraceResources ? "1" : "0") +
            "\ninstances=" + (GetInstancePlacement() == InstancePlacement::Owned ? "owned" : "copies") +
-           "\nborrow-work-scale=" + std::to_string(buildIdentity.m_Request.borrow_work_scale);
+           "\nborrow-work-scale=" + std::to_string(buildIdentity.m_Request.m_BorrowWorkScale);
     for (const auto* name : {"AGNI_INTERNAL_SOURCE_LIMIT", "AGNI_INTERNAL_METADATA_LIMIT", "AGNI_INTERNAL_EMBED_LIMIT",
                              "AGNI_INTERNAL_LINK_RSP_THRESHOLD", "AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT",
                              "AGNI_INTERNAL_STACK_SIZE", "AGNI_INTERNAL_STACK_THREAD", "AGNI_INTERNAL_VENDOR_LINKS",
@@ -301,7 +301,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
         {
             // The main loader starts later. Include this lookup in its total too.
             const StageScope k_LoadScope("load_modules");
-            timings.measure("load_modules.std_snapshot",
+            timings.Measure("load_modules.std_snapshot",
                             [&]
                             {
                                 m_StdSnapshot = m_StdCache->LoadSnapshot(m_StdSnapKey, m_StdSnapCtxDigest);
@@ -326,7 +326,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
     {
         const StageScope k_LoadScope("load_modules");
         std::optional<std::string> secretError;
-        timings.measure(
+        timings.Measure(
             "load_modules.pkg_snapshot",
             [&]
             {
@@ -403,7 +403,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                             m_PkgUpstreamStates[depId] = {snap->m_PackageSurface, k_RepBit};
                             auto [it, _] = m_LoadedPkgSnapshots.insert_or_assign(depId, std::move(*snap));
                             m_ActivePkgSnapshots[depId] = &it->second;
-                            ++timings.counters.pkg_snapshot_hits;
+                            ++timings.m_Counters.m_PkgSnapshotHits;
                             hitOk = true;
                         }
                     }
@@ -412,7 +412,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                         continue;
                     }
 
-                    ++timings.counters.pkg_snapshot_misses;
+                    ++timings.m_Counters.m_PkgSnapshotMisses;
                     const Fs::path k_DepEntryCanon = Fs::weakly_canonical(depPkg.m_Entry, rec);
                     if (rec || k_DepEntryCanon.empty())
                     {
@@ -529,14 +529,14 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                         }
                     }
                     depProgram.m_LibraryBuild = true;
-                    const auto k_Report = progress::CurrentPassReport();
+                    const auto k_Report = Progress::CurrentPassReport();
                     CheckPackageForSnapshot(depProgram, &k_Report);
                     if (HasThreadBail())
                     {
                         ClearThreadBail();
                         continue;
                     }
-                    CheckBorrows(depProgram, timings.counters.borrow_work, false, nullptr, &k_Report);
+                    CheckBorrows(depProgram, timings.m_Counters.m_BorrowWork, false, nullptr, &k_Report);
                     if (HasThreadBail())
                     {
                         ClearThreadBail();
@@ -584,7 +584,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                     if (auto bytes = SerializePackageSnapshot(sec, k_BaseCtxDigest, depId, k_DepCanonRoot, k_Surf,
                                                               *k_Deps, depProgram))
                     {
-                        timings.measure("pkg_snapshot_write",
+                        timings.Measure("pkg_snapshot_write",
                                         [&]
                                         {
                                             return WritePackageSnapshot(k_PkgCacheDir, k_SlotFilename, *bytes);

@@ -362,7 +362,7 @@ auto Backend::StaticStorage(const GlobalDeclaration& g, bool define) -> Addr
                                                       {
                                                           return f.m_Name == "main";
                                                       });
-        const bool k_Windows = std::string_view{m_Program.m_Target->os} == "windows";
+        const bool k_Windows = std::string_view{m_Program.m_Target->m_Os} == "windows";
         tls = k_Executable && !k_Windows ? ThreadLocal::LocalExec : ThreadLocal::GeneralDynamic;
     }
     return m_Module.StaticStorage('@' + g.m_LinkName, Ir(g.m_Type), g.m_Size, &g.m_Image, define, g.m_Writable,
@@ -405,7 +405,7 @@ auto Backend::Constant(const std::string& linkName) -> const Addr&
             k_Foreign != m_Partition.m_ForeignGlobals.end())
         {
             const auto& g = *k_Foreign->second;
-            const bool k_Dllimport = g.m_Dllimport && std::string_view{m_Program.m_Target->os} == "windows";
+            const bool k_Dllimport = g.m_Dllimport && std::string_view{m_Program.m_Target->m_Os} == "windows";
             return m_Constants[linkName] = m_Module.ExternalGlobal('@' + linkName, Ir(g.m_Type), k_Dllimport);
         }
         // H4.3: a static another CGU defines.

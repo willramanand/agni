@@ -41,9 +41,9 @@ namespace VeylCache
 {
 auto CompatibleVersion(const std::string& version) -> bool
 {
-    const auto k_Parsed = parse_semver(version);
-    return k_Parsed && k_Parsed->pre.empty() && version.find('+') == std::string::npos &&
-           (k_Parsed->major > 0 || k_Parsed->minor >= 3);
+    const auto k_Parsed = ParseSemver(version);
+    return k_Parsed && k_Parsed->m_Pre.empty() && version.find('+') == std::string::npos &&
+           (k_Parsed->m_Major > 0 || k_Parsed->m_Minor >= 3);
 }
 
 void Part(Hasher& key, std::string_view field)

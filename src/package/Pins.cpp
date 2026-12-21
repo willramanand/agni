@@ -114,8 +114,8 @@ auto ExtractLockPins(const toml::table& lockData, const Fs::path& scopeRoot, con
             const auto k_Ver = (*row)["version"].value<std::string>();
             const auto k_Sha = (*row)["archive_sha256"].value<std::string>();
             const auto k_Sum = (*row)["checksum"].value<std::string>();
-            if (k_Reg && k_Name && k_Ver && k_Sha && k_Sum && valid_registry_url(*k_Reg) &&
-                valid_registry_package_name(*k_Name) && parse_semver(*k_Ver) && ValidLockChecksum(*k_Sha) &&
+            if (k_Reg && k_Name && k_Ver && k_Sha && k_Sum && ValidRegistryUrl(*k_Reg) &&
+                ValidRegistryPackageName(*k_Name) && ParseSemver(*k_Ver) && ValidLockChecksum(*k_Sha) &&
                 ValidLockChecksum(*k_Sum))
             {
                 const auto k_Rkey = std::pair{*k_Reg, *k_Name};
@@ -134,7 +134,7 @@ auto ExtractLockPins(const toml::table& lockData, const Fs::path& scopeRoot, con
         const auto k_Rev = (*row)["rev"].value<std::string>();
         const auto k_Name = (*row)["name"].value<std::string>().value_or("");
         const auto k_Subdir = (*row)["subdir"].value<std::string>().value_or("");
-        if (!k_Git || !k_Rev || !valid_git_url(*k_Git) || !valid_git_rev(*k_Rev) ||
+        if (!k_Git || !k_Rev || !ValidGitUrl(*k_Git) || !ValidGitRev(*k_Rev) ||
             (!k_Subdir.empty() && !LockedSubdir(k_Subdir)))
         {
             continue;

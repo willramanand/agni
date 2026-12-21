@@ -17,10 +17,13 @@
 #include <utility>
 #include <vector>
 
-namespace {
+namespace
+{
 using namespace Agni;
-void require(bool condition, const char* message) {
-    if (!condition) {
+void Require(bool condition, const char* message)
+{
+    if (!condition)
+    {
         std::fprintf(stderr, "Analysis cancellation test failed: %s\n", message);
         std::fflush(stderr);
         std::exit(1);
@@ -28,61 +31,76 @@ void require(bool condition, const char* message) {
 }
 // A module without imports: the loader visits one module and calls recover() never, so only the
 // loader's own module-step poll can stop it.
-constexpr const char* entry_text = "module main;\n"
-                                   "fn helper(): i32 { return 1; }\n"
-                                   "fn main(): i32 { return helper(); }\n";
-Module parsed(Source& source) {
-    require(source.TryValidate(), "the fixture validates");
+constexpr const char* k_EntryText = "module main;\n"
+                                    "fn helper(): i32 { return 1; }\n"
+                                    "fn main(): i32 { return helper(); }\n";
+auto Parsed(Source& source) -> Module
+{
+    Require(source.TryValidate(), "the fixture validates");
     std::vector<Token> tokens;
     Module module;
-    require(TryLex(source, tokens) && TryParse(source, tokens, module), "the fixture parses");
-    require(source.m_Diagnostics.empty(), "the fixture parses");
+    Require(TryLex(source, tokens) && TryParse(source, tokens, module), "the fixture parses");
+    Require(source.m_Diagnostics.empty(), "the fixture parses");
     return module;
 }
-void non_throwing_polls() {
-    std::atomic<bool> set{true};
+void NonThrowingPolls()
+{
+    const std::atomic<bool> k_Set{true};
     {
-        const CancellationScope scope(&set);
-        require(PollCancellationNonThrowing(), "PollCancellationNonThrowing detects set flag");
+        const CancellationScope k_Scope(&k_Set);
+        Require(PollCancellationNonThrowing(), "PollCancellationNonThrowing detects set flag");
     }
-    require(!PollCancellationNonThrowing(), "unbound thread never cancels");
-    std::atomic<bool> clear{false};
-    const CancellationScope scope(&clear);
-    require(!PollCancellationNonThrowing(), "bound unset flag never cancels");
+    Require(!PollCancellationNonThrowing(), "unbound thread never cancels");
+    const std::atomic<bool> k_Clear{false};
+    const CancellationScope k_Scope(&k_Clear);
+    Require(!PollCancellationNonThrowing(), "bound unset flag never cancels");
 }
-template <typename Body> bool cancels(Body&& body) {
+template <typename Body>
+auto Cancels(Body&& body) -> bool
+{
     ClearThreadBail();
     body();
-    const bool cancelled = CurrentThreadBail() == ThreadBailKind::Cancelled;
+    const bool k_Cancelled = CurrentThreadBail() == ThreadBailKind::Cancelled;
     ClearThreadBail();
-    return cancelled;
+    return k_Cancelled;
 }
-void loader_polls() {
-    std::atomic<bool> set{true};
-    Source source{"cancel.agni", entry_text, {}};
-    auto module = parsed(source);
-    const CancellationScope scope(&set);
-    require(cancels([&] { (void)LoadProgram(source, std::move(module), "."); }),
+void LoaderPolls()
+{
+    const std::atomic<bool> k_Set{true};
+    Source source{"cancel.agni", k_EntryText, {}};
+    auto module = Parsed(source);
+    const CancellationScope k_Scope(&k_Set);
+    Require(Cancels(
+                [&]
+                {
+                    (void)LoadProgram(source, std::move(module), ".");
+                }),
             "the loader stops a cancelled analysis at its module step");
 }
-void checker_polls() {
+void CheckerPolls()
+{
     std::atomic<bool> flag{false};
-    Source source{"cancel.agni", entry_text, {}};
-    auto module = parsed(source);
-    const CancellationScope scope(&flag);
+    Source source{"cancel.agni", k_EntryText, {}};
+    auto module = Parsed(source);
+    const CancellationScope k_Scope(&flag);
     ClearThreadBail();
     auto program = LoadProgram(source, std::move(module), ".");
-    require(!HasThreadBail(), "loader must not cancel while flag is clear");
+    Require(!HasThreadBail(), "loader must not cancel while flag is clear");
     flag.store(true);
-    require(cancels([&] { Check(program, false); }),
+    Require(Cancels(
+                [&]
+                {
+                    Check(program, false);
+                }),
             "checking stops a cancelled analysis at its first declaration");
-    require(source.m_Diagnostics.empty(), "cancellation reports nothing");
+    Require(source.m_Diagnostics.empty(), "cancellation reports nothing");
 }
 } // namespace
-int main() {
-    non_throwing_polls();
-    loader_polls();
-    checker_polls();
+auto main() -> int
+{
+    NonThrowingPolls();
+    LoaderPolls();
+    CheckerPolls();
     std::puts("Analysis cancellation tests passed.");
     return 0;
 }

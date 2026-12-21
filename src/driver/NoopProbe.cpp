@@ -38,20 +38,20 @@ NoopProbe::NoopProbe(const FileRequest& fileRequest, const NoopRequest& request,
     const bool k_InputFastPath =
         !k_NoopChecked && !fileRequest.m_NoIncremental && fileRequest.m_Command != "check" && !fileRequest.m_EmitLlvm &&
         !fileRequest.m_EmitObj && fileRequest.m_LayoutPath.empty() && fileRequest.m_PanicGate.m_Entries.empty() &&
-        fileRequest.m_PanicGate.m_AllowlistPath.empty() && fault == IrFault::None && noop_allowed(request);
+        fileRequest.m_PanicGate.m_AllowlistPath.empty() && fault == IrFault::None && NoopAllowed(request);
     std::string noopExplain;
-    m_Hit = k_InputFastPath ? check_noop(request, timings, m_SecretValue, m_EntryRead,
-                                         fileRequest.m_ExplainCache ? &noopExplain : nullptr)
+    m_Hit = k_InputFastPath ? CheckNoop(request, timings, m_SecretValue, m_EntryRead,
+                                        fileRequest.m_ExplainCache ? &noopExplain : nullptr)
                             : std::nullopt;
     if (fileRequest.m_ExplainCache && !noopExplain.empty())
     {
-        const progress::Hold k_Quiet;
+        const Progress::Hold k_Quiet;
         std::cerr << noopExplain;
     }
     else if (fileRequest.m_ExplainCache && !k_InputFastPath && !k_NoopChecked &&
              (fileRequest.m_Command == "build" || fileRequest.m_Command == "run"))
     {
-        const progress::Hold k_Quiet;
+        const Progress::Hold k_Quiet;
         std::cerr << (fileRequest.m_NoIncremental ? "[cache] noop skipped: --no-incremental\n"
                                                   : "[cache] noop skipped: fast path disabled by build "
                                                     "options or "
@@ -67,15 +67,14 @@ auto ReuseOutput(FileSession& session, const NoopRequest& request, const NoopHit
     // are equal.
     if (!fileRequest.m_TimingsPath.empty())
     {
-        if (auto wr =
-                TryWriteWholeFile(fileRequest.m_TimingsPath, session.m_Timings.json(native_tools::IsLlvmMapped()));
+        if (auto wr = TryWriteWholeFile(fileRequest.m_TimingsPath, session.m_Timings.Json(NativeTools::IsLlvmMapped()));
             !wr)
         {
             RecordFailure(session.m_Source, Diagnostic{"E9000", wr.error(), {0, 0}, session.m_Source.Locate({0, 0})});
             return 1;
         }
     }
-    if (auto dep = WriteDepfile(fileRequest, hit.output.string(), hit.dep_inputs); !dep)
+    if (auto dep = WriteDepfile(fileRequest, hit.m_Output.string(), hit.m_DepInputs); !dep)
     {
         RecordFailure(session.m_Source, Diagnostic{"E9000", dep.error(), {0, 0}, session.m_Source.Locate({0, 0})});
         return 1;
@@ -85,8 +84,8 @@ auto ReuseOutput(FileSession& session, const NoopRequest& request, const NoopHit
     {
         const auto& record = *k_RecordEnv;
         std::error_code ec;
-        const auto k_Abs = Fs::absolute(hit.output, ec);
-        if (auto wr = TryWriteWholeFile(*record, build_record_header(ec ? hit.output : k_Abs, true)); !wr)
+        const auto k_Abs = Fs::absolute(hit.m_Output, ec);
+        if (auto wr = TryWriteWholeFile(*record, BuildRecordHeader(ec ? hit.m_Output : k_Abs, true)); !wr)
         {
             RecordFailure(session.m_Source, Diagnostic{"E9000", wr.error(), {0, 0}, session.m_Source.Locate({0, 0})});
             return 1;
@@ -94,18 +93,18 @@ auto ReuseOutput(FileSession& session, const NoopRequest& request, const NoopHit
     }
     if (fileRequest.m_StrictBuild)
     {
-        progress::stop();
+        Progress::Stop();
         session.m_Source.Report(fileRequest.m_Json, session.m_Checks, "build", fileRequest.m_Target, std::cout,
                                 std::cerr, false, fileRequest.m_Version);
         return 0;
     }
     const auto [k_Out, k_Err] =
-        noop_hit_report(request, fileRequest.m_Json, fileRequest.m_Target, hit.output, fileRequest.m_Version);
+        NoopHitReport(request, fileRequest.m_Json, fileRequest.m_Target, hit.m_Output, fileRequest.m_Version);
     std::cout << k_Out;
     std::cerr << k_Err;
     if (fileRequest.m_Command == "run")
     {
-        const auto k_RunRes = TryRunProcess({hit.output.string()});
+        const auto k_RunRes = TryRunProcess({hit.m_Output.string()});
         if (!k_RunRes)
         {
             RecordFailure(session.m_Source,

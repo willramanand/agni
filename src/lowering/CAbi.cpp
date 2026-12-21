@@ -521,7 +521,7 @@ auto Backend::Aapcs64Pass(const Type& type, bool result) -> CPass
             return {CPass::Kind::Coerce, m_Types.Literal(k_Found->m_Fields, true), k_Layout.m_Align};
         }
         CPass out{CPass::Kind::Coerce, m_Types.Array(k_Found->m_Members, k_Found->m_Base), k_Layout.m_Align};
-        const std::string_view k_Os = m_Program.m_Target->os;
+        const std::string_view k_Os = m_Program.m_Target->m_Os;
         if (k_Os != "macos" && k_Os != "windows")
         {
             out.m_StackAlign = k_Layout.m_Align >= 16 ? 16 : 8; // AAPCS64 C.? NSAA rounding
@@ -633,9 +633,9 @@ auto Backend::VectorcallParams(const Function& f) -> std::vector<CPass>
 }
 auto Backend::CSignature(const Function& f) -> Callee
 {
-    const bool k_Extend = c_extends_small_integers(*m_Program.m_Target, f.m_Abi);
-    const auto k_Rule = c_aggregate_rule(*m_Program.m_Target, f.m_Abi);
-    const bool k_ExtendBool = c_bool_zeroext(*m_Program.m_Target);
+    const bool k_Extend = CExtendsSmallIntegers(*m_Program.m_Target, f.m_Abi);
+    const auto k_Rule = ResolveCAggregateRule(*m_Program.m_Target, f.m_Abi);
+    const bool k_ExtendBool = CBoolZeroext(*m_Program.m_Target);
     const auto k_Extension = [&](const Type& written)
     {
         // R6a.7 slice 3: a `c enum` (a distinct) extends as its representation.
@@ -670,7 +670,7 @@ auto Backend::CSignature(const Function& f) -> Callee
     // H6.1b (clang WinX86_64ABIInfo, IsVectorCall): an HFA / HVA result comes back in XMM0-3
     // as its literal shape; parameters get theirs from vectorcall_params.
     const bool k_Vectorcall =
-        f.m_Abi == Agni::Abi::VectorCall && std::string_view(m_Program.m_Target->arch) == "x86_64";
+        f.m_Abi == Agni::Abi::VectorCall && std::string_view(m_Program.m_Target->m_Arch) == "x86_64";
     const auto k_ResultHfa = k_Vectorcall && Memory(f.m_Result) ? FindHomogeneous(f.m_Result, true) : std::nullopt;
     const auto k_Result = k_ResultHfa ? CPass{CPass::Kind::Coerce, m_Types.Literal(k_ResultHfa->m_Fields, true),
                                               ComputeStorageLayout(m_Program, f.m_Result).m_Align}
@@ -697,7 +697,7 @@ auto Backend::CSignature(const Function& f) -> Callee
     }
     callee.m_Foreign = f.m_CAbi == Function::CAbi::Extern;
     callee.m_CAbi = true;
-    callee.m_CallConv = abi_call_conv(*m_Program.m_Target, f.m_Abi);
+    callee.m_CallConv = AbiCallConv(*m_Program.m_Target, f.m_Abi);
     callee.m_CResult = k_Result;
     if (k_Vectorcall)
     {
@@ -783,7 +783,7 @@ auto Backend::CVariadicCall(const Callee& declared, const Expr& call, size_t fir
     for (size_t i = firstExtra; i < call.m_Args.size(); ++i)
     {
         const auto& type = call.m_Args[i]->m_Type;
-        const auto k_How = ClassifyCPass(type, false, nullptr, c_aggregate_rule(*m_Program.m_Target));
+        const auto k_How = ClassifyCPass(type, false, nullptr, ResolveCAggregateRule(*m_Program.m_Target));
         out.m_CParams.push_back(k_How);
         out.m_Params.push_back(k_How.m_Kind == CPass::Kind::Coerce ? k_How.m_Coerce : Ir(type));
         out.m_Pointees.emplace_back();

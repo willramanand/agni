@@ -1,11 +1,11 @@
 // Project metadata harness (HX1.7, debt L504): agni.toml, agni.lock, the formatter configuration
 // (agni-fmt.toml) and the compiler source plan are all TOML read from a checkout that may be
 // untrusted. Every input is fed to each reader in turn:
-//   - as agni.toml of a scratch package (no lock): cp::TryResolve(root, unlocked, no prepare);
-//   - as agni.lock beside a valid manifest: cp::TryResolve(root, --locked) + TryReadCImportLock;
+//   - as agni.toml of a scratch package (no lock): Cp::TryResolve(root, unlocked, no prepare);
+//   - as agni.lock beside a valid manifest: Cp::TryResolve(root, --locked) + TryReadCImportLock;
 //   - as an explicit formatter configuration: format_configuration;
 //   - as source-plan bytes: read_source_plan (in memory).
-// Contract: a refusal is the reader's own named error (cp::Error, FormatError, a source-plan
+// Contract: a refusal is the reader's own named error (Cp::Error, FormatError, a source-plan
 // diagnostic); anything else escaping (filesystem_error, bad_alloc, toml++ asserts) is a crash.
 // An accepted formatter configuration stays inside its documented bounds.
 //
@@ -42,11 +42,14 @@
 #define crux_fuzz_pid getpid
 #endif
 
-namespace {
-namespace fs = std::filesystem;
-namespace cp = Agni::Project;
+namespace
+{
+namespace Fs = std::filesystem;
+namespace Cp = Agni::Project;
 
-[[noreturn]] void fail(const char* stage, const char* what) {
+[[noreturn]]
+void Fail(const char* stage, const char* what)
+{
     std::fprintf(stderr, "fuzz_config: %s: %s\n", stage, what);
 #ifdef CRUX_LIBFUZZER
     std::abort(); // libFuzzer writes the crash-* reproducer
@@ -56,187 +59,228 @@ namespace cp = Agni::Project;
 #endif
 }
 
-struct Scratch {
-    fs::path base, root;
-    fs::path manifest_file, lock_file; // agni.toml / agni.lock (`agni new` names them)
-    std::string manifest, lock;
+struct Scratch
+{
+    Fs::path m_Base, m_Root;
+    Fs::path m_ManifestFile, m_LockFile; // agni.toml / agni.lock (`agni new` names them)
+    std::string m_Manifest, m_Lock;
 };
 
 // A per-process package (`agni new` shape) with its lock, built once.
-const Scratch& scratch() {
-    static const Scratch made = [] {
-        Scratch result;
-        result.base =
-            fs::temp_directory_path() / ("crux-fuzz-config-" + std::to_string(crux_fuzz_pid()));
-        fs::remove_all(result.base);
-        fs::create_directories(result.base);
-        result.root = result.base / "app";
-        const auto created = cp::TryCreateProject(result.root, false);
-        if (!created) {
-            fail("scratch", created.error().what());
+auto Scratch() -> const Scratch&
+{
+    static const struct Scratch k_Made = []
+    {
+        struct Scratch result;
+        result.m_Base = Fs::temp_directory_path() / ("crux-fuzz-config-" + std::to_string(crux_fuzz_pid()));
+        Fs::remove_all(result.m_Base);
+        Fs::create_directories(result.m_Base);
+        result.m_Root = result.m_Base / "app";
+        const auto k_Created = Cp::TryCreateProject(result.m_Root, false);
+        if (!k_Created)
+        {
+            Fail("scratch", k_Created.error().what());
         }
-        result.root = fs::canonical(result.root);
-        result.manifest_file = cp::FindManifestFile(result.root).value();
-        result.lock_file = cp::LockPath(result.root);
-        const auto manifest = Agni::TryReadWholeFile(result.manifest_file);
-        if (!manifest) {
-            fail("scratch", manifest.error().c_str());
+        result.m_Root = Fs::canonical(result.m_Root);
+        result.m_ManifestFile = Cp::FindManifestFile(result.m_Root).value();
+        result.m_LockFile = Cp::LockPath(result.m_Root);
+        const auto k_Manifest = Agni::TryReadWholeFile(result.m_ManifestFile);
+        if (!k_Manifest)
+        {
+            Fail("scratch", k_Manifest.error().c_str());
         }
-        const auto lock = Agni::TryReadWholeFile(result.lock_file);
-        if (!lock) {
-            fail("scratch", lock.error().c_str());
+        const auto k_Lock = Agni::TryReadWholeFile(result.m_LockFile);
+        if (!k_Lock)
+        {
+            Fail("scratch", k_Lock.error().c_str());
         }
-        result.manifest = *manifest;
-        result.lock = *lock;
+        result.m_Manifest = *k_Manifest;
+        result.m_Lock = *k_Lock;
         return result;
     }();
-    return made;
+    return k_Made;
 }
 
 // Stage refusals (a named project / formatter error): the expected outcome for most inputs.
-size_t refusals = 0;
+size_t g_Refusals = 0;
 
-template <class Body> void guarded(const char* stage, const Body& body) {
+template <class Body>
+void Guarded(const char* stage, const Body& body)
+{
     (void)stage;
     body();
 }
 
-void exercise(std::string_view bytes) {
-    const auto& s = scratch();
-    const auto& manifest = s.manifest_file;
-    const auto& lock = s.lock_file;
+void Exercise(std::string_view bytes)
+{
+    const auto& s = Scratch();
+    const auto& manifest = s.m_ManifestFile;
+    const auto& lock = s.m_LockFile;
     // crux.toml, no lock: parse + declaration checks (path dependencies are read, not prepared).
-    guarded("manifest", [&] {
-        std::error_code ignored;
-        fs::remove(lock, ignored);
-        if (const auto wrote = Agni::TryWriteWholeFile(manifest, bytes); !wrote) {
-            fail("manifest", wrote.error().c_str());
-        }
-        if (!cp::TryResolve(s.root, false, false)) {
-            ++refusals;
-        }
-    });
+    Guarded("manifest",
+            [&]
+            {
+                std::error_code ignored;
+                Fs::remove(lock, ignored);
+                if (const auto k_Wrote = Agni::TryWriteWholeFile(manifest, bytes); !k_Wrote)
+                {
+                    Fail("manifest", k_Wrote.error().c_str());
+                }
+                if (!Cp::TryResolve(s.m_Root, false, false))
+                {
+                    ++g_Refusals;
+                }
+            });
     // crux.lock beside the valid manifest: every entry validated before anything loads.
-    guarded("lock", [&] {
-        if (const auto wrote = Agni::TryWriteWholeFile(manifest, s.manifest); !wrote) {
-            fail("lock", wrote.error().c_str());
-        }
-        if (const auto wrote = Agni::TryWriteWholeFile(lock, bytes); !wrote) {
-            fail("lock", wrote.error().c_str());
-        }
-        if (!cp::TryResolve(s.root, true, false)) {
-            ++refusals;
-        }
-    });
-    guarded("c-import lock", [&] {
-        if (!cp::TryReadCImportLock(s.root)) {
-            ++refusals;
-        }
-    });
-    if (const auto wrote = Agni::TryWriteWholeFile(lock, s.lock); !wrote) {
-        fail("lock", wrote.error().c_str());
+    Guarded("lock",
+            [&]
+            {
+                if (const auto k_Wrote = Agni::TryWriteWholeFile(manifest, s.m_Manifest); !k_Wrote)
+                {
+                    Fail("lock", k_Wrote.error().c_str());
+                }
+                if (const auto k_Wrote = Agni::TryWriteWholeFile(lock, bytes); !k_Wrote)
+                {
+                    Fail("lock", k_Wrote.error().c_str());
+                }
+                if (!Cp::TryResolve(s.m_Root, true, false))
+                {
+                    ++g_Refusals;
+                }
+            });
+    Guarded("c-import lock",
+            [&]
+            {
+                if (!Cp::TryReadCImportLock(s.m_Root))
+                {
+                    ++g_Refusals;
+                }
+            });
+    if (const auto k_Wrote = Agni::TryWriteWholeFile(lock, s.m_Lock); !k_Wrote)
+    {
+        Fail("lock", k_Wrote.error().c_str());
     }
     // Formatter configuration, named explicitly.
-    guarded("formatter config", [&] {
-        const auto config = s.root / "agni-fmt.toml";
-        if (const auto wrote = Agni::TryWriteWholeFile(config, bytes); !wrote) {
-            fail("formatter config", wrote.error().c_str());
-        }
-        const auto read = Agni::ReadFormatConfiguration(s.root / "src" / "main.agni", config);
-        if (!read) {
-            ++refusals;
-            return;
-        }
-        const auto& options = read->m_Options;
-        if (options.m_IndentWidth < 1 || options.m_IndentWidth > 16 || options.m_LineWidth < 40 ||
-            options.m_LineWidth > 240) {
-            fail("formatter config", "accepted a width outside its bounds");
-        }
-    });
+    Guarded("formatter config",
+            [&]
+            {
+                const auto k_Config = s.m_Root / "agni-fmt.toml";
+                if (const auto k_Wrote = Agni::TryWriteWholeFile(k_Config, bytes); !k_Wrote)
+                {
+                    Fail("formatter config", k_Wrote.error().c_str());
+                }
+                const auto k_Read = Agni::ReadFormatConfiguration(s.m_Root / "src" / "main.agni", k_Config);
+                if (!k_Read)
+                {
+                    ++g_Refusals;
+                    return;
+                }
+                const auto& options = k_Read->m_Options;
+                if (options.m_IndentWidth < 1 || options.m_IndentWidth > 16 || options.m_LineWidth < 40 ||
+                    options.m_LineWidth > 240)
+                {
+                    Fail("formatter config", "accepted a width outside its bounds");
+                }
+            });
     // Source plan bytes (crux's in-process no-op check reads them this way, D70).
-    guarded("source plan", [&] {
-        Agni::Source diagnostics{(s.root / "plan.toml").string(), {}, {}};
-        const std::string text(bytes);
-        if (!Agni::TryReadSourcePlan(diagnostics, s.root / "plan.toml", &text)) {
-            // A refusal is one E0005 diagnostic.
-            if (diagnostics.m_Diagnostics.size() != 1 || diagnostics.m_Diagnostics[0].m_Code != "E0005") {
-                fail("source plan", "refused without its E0005 diagnostic");
-            }
-            ++refusals;
-        }
-    });
+    Guarded("source plan",
+            [&]
+            {
+                Agni::Source diagnostics{(s.m_Root / "plan.toml").string(), {}, {}};
+                const std::string k_Text(bytes);
+                if (!Agni::TryReadSourcePlan(diagnostics, s.m_Root / "plan.toml", &k_Text))
+                {
+                    // A refusal is one E0005 diagnostic.
+                    if (diagnostics.m_Diagnostics.size() != 1 || diagnostics.m_Diagnostics[0].m_Code != "E0005")
+                    {
+                        Fail("source plan", "refused without its E0005 diagnostic");
+                    }
+                    ++g_Refusals;
+                }
+            });
 }
 } // namespace
 
-extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
-    exercise(std::string_view(reinterpret_cast<const char*>(data), size));
+extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
+{
+    Exercise(std::string_view(reinterpret_cast<const char*>(data), size));
     return 0;
 }
 
 #ifndef CRUX_LIBFUZZER
-namespace {
-int write_seeds(const fs::path& directory) {
-    const auto& s = scratch();
-    fs::create_directories(directory);
-    auto write_checked = [](const fs::path& path, std::string_view text) {
-        if (const auto wrote = Agni::TryWriteWholeFile(path, text); !wrote) {
-            fail("write_seeds", wrote.error().c_str());
+namespace
+{
+auto WriteSeeds(const Fs::path& directory) -> int
+{
+    const auto& s = Scratch();
+    Fs::create_directories(directory);
+    const auto k_WriteChecked = [](const Fs::path& path, std::string_view text)
+    {
+        if (const auto k_Wrote = Agni::TryWriteWholeFile(path, text); !k_Wrote)
+        {
+            Fail("write_seeds", k_Wrote.error().c_str());
         }
     };
-    write_checked(directory / "seed-manifest", s.manifest);
-    write_checked(directory / "seed-lock", s.lock);
-    write_checked(directory / "seed-formatter",
-                  "indent_width = 4\nline_width = 100\nuse_tabs = false\n");
+    k_WriteChecked(directory / "seed-manifest", s.m_Manifest);
+    k_WriteChecked(directory / "seed-lock", s.m_Lock);
+    k_WriteChecked(directory / "seed-formatter", "indent_width = 4\nline_width = 100\nuse_tabs = false\n");
     // The plan names the scratch root; written relative so the seed holds no host path.
-    const auto resolved = cp::TryResolve(s.root, true, false);
-    if (!resolved) {
-        fail("write_seeds", resolved.error().what());
+    const auto k_Resolved = Cp::TryResolve(s.m_Root, true, false);
+    if (!k_Resolved)
+    {
+        Fail("write_seeds", k_Resolved.error().what());
     }
-    const auto rendered = cp::TryRenderSourcePlan(*resolved);
-    if (!rendered) {
-        fail("write_seeds", rendered.error().what());
+    const auto k_Rendered = Cp::TryRenderSourcePlan(*k_Resolved);
+    if (!k_Rendered)
+    {
+        Fail("write_seeds", k_Rendered.error().what());
     }
-    auto plan = *rendered;
-    for (auto at = plan.find(s.root.generic_string()); at != std::string::npos;
-         at = plan.find(s.root.generic_string())) {
-        plan.replace(at, s.root.generic_string().size(), "app");
+    auto plan = *k_Rendered;
+    for (auto at = plan.find(s.m_Root.generic_string()); at != std::string::npos;
+         at = plan.find(s.m_Root.generic_string()))
+    {
+        plan.replace(at, s.m_Root.generic_string().size(), "app");
     }
-    write_checked(directory / "seed-plan", plan);
+    k_WriteChecked(directory / "seed-plan", plan);
     return 0;
 }
 } // namespace
 
-int main(int argc, char** argv) {
+auto main(int argc, char** argv) -> int
+{
     size_t files = 0;
-        if (argc == 3 && std::string_view(argv[1]) == "--write-seeds") {
-            const int code = write_seeds(argv[2]);
-            std::error_code ignored;
-            fs::remove_all(scratch().base, ignored);
-            return code;
-        }
-        for (int i = 1; i < argc; ++i) {
-            std::error_code ec;
-            for (fs::recursive_directory_iterator it(argv[i], ec), end; !ec && it != end;
-                 it.increment(ec)) {
-                const auto& entry = *it;
-                std::error_code file_ec;
-                if (!entry.is_regular_file(file_ec)) {
-                    continue;
-                }
-                std::ifstream in(entry.path(), std::ios::binary);
-                const std::string text{std::istreambuf_iterator<char>(in), {}};
-                exercise(text);
-                ++files;
-            }
-            if (ec) {
-                std::fprintf(stderr, "fuzz_config: input %zu escaped: %s\n", files + 1,
-                             ec.message().c_str());
-                return 1;
-            }
-        }
+    if (argc == 3 && std::string_view(argv[1]) == "--write-seeds")
+    {
+        const int k_Code = WriteSeeds(argv[2]);
         std::error_code ignored;
-        fs::remove_all(scratch().base, ignored);
-    std::printf("fuzz_config: %zu inputs, %zu stage refusals\n", files, refusals);
+        Fs::remove_all(Scratch().m_Base, ignored);
+        return k_Code;
+    }
+    for (int i = 1; i < argc; ++i)
+    {
+        std::error_code ec;
+        for (Fs::recursive_directory_iterator it(argv[i], ec), end; !ec && it != end; it.increment(ec))
+        {
+            const auto& entry = *it;
+            std::error_code fileEc;
+            if (!entry.is_regular_file(fileEc))
+            {
+                continue;
+            }
+            std::ifstream in(entry.path(), std::ios::binary);
+            const std::string k_Text{std::istreambuf_iterator<char>(in), {}};
+            Exercise(k_Text);
+            ++files;
+        }
+        if (ec)
+        {
+            std::fprintf(stderr, "fuzz_config: input %zu escaped: %s\n", files + 1, ec.message().c_str());
+            return 1;
+        }
+    }
+    std::error_code ignored;
+    Fs::remove_all(Scratch().m_Base, ignored);
+    std::printf("fuzz_config: %zu inputs, %zu stage refusals\n", files, g_Refusals);
     return files ? 0 : 1;
 }
 #endif

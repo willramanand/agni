@@ -45,7 +45,7 @@ class Server
     // without watchers).
     mutable std::map<std::string, std::pair<std::string, std::chrono::steady_clock::time_point>> m_ManualUris;
     mutable int64_t m_ManualLookups = 0; // manual_directory_uri walks (agni/stats; manual_lock)
-    const TargetDescription* m_Target = &host_target();
+    const TargetDescription* m_Target = &HostTarget();
     bool m_TestBuild = true;
     bool m_Utf8 = false, m_Initialized = false, m_ShuttingDown = false;
     std::optional<int> m_ExitCode;

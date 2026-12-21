@@ -333,7 +333,7 @@ auto ParsePaxOverrides(const uint8_t* buf, size_t len, std::optional<std::string
                     return RegError("PKG0007", "invalid PAX size override");
                 }
                 const uint64_t k_Digit = static_cast<uint64_t>(k_C - '0');
-                if (parsed > (max_registry_single_file_bytes - k_Digit) / 10)
+                if (parsed > (k_MaxRegistrySingleFileBytes - k_Digit) / 10)
                 {
                     return RegError("PKG0007", "PAX size override exceeds maximum file limit");
                 }
@@ -471,11 +471,11 @@ auto BuiltinExcludedEntry(std::string_view relPath, std::string_view baseName, b
 
 auto UnpackTarGzVerified(const std::vector<uint8_t>& bytes, const Fs::path& stagingDir) -> std::expected<void, Error>
 {
-    if (bytes.size() > max_registry_archive_bytes)
+    if (bytes.size() > k_MaxRegistryArchiveBytes)
     {
         return RegError("PKG0007", "downloaded registry archive exceeds 10 MiB limit");
     }
-    const auto k_TarRes = GunzipBounded(bytes, max_registry_unpacked_bytes);
+    const auto k_TarRes = GunzipBounded(bytes, k_MaxRegistryUnpackedBytes);
     if (!k_TarRes)
     {
         return std::unexpected(k_TarRes.error());
@@ -585,15 +585,15 @@ auto UnpackTarGzVerified(const std::vector<uint8_t>& bytes, const Fs::path& stag
             paxSize.reset();
         }
 
-        if (++entries > max_registry_entries)
+        if (++entries > k_MaxRegistryEntries)
         {
             return RegError("PKG0007", "archive exceeds maximum of 4096 entries");
         }
-        if (size > max_registry_single_file_bytes || (k_IsDir && size != 0))
+        if (size > k_MaxRegistrySingleFileBytes || (k_IsDir && size != 0))
         {
             return RegError("PKG0007", "archive file exceeds 16 MiB limit or directory has non-zero size");
         }
-        if (totalFileBytes + size > max_registry_unpacked_bytes)
+        if (totalFileBytes + size > k_MaxRegistryUnpackedBytes)
         {
             return RegError("PKG0007", "archive total extracted bytes exceed 64 MiB limit");
         }
@@ -754,7 +754,7 @@ auto PackTarGzDeterministic(const Fs::path& packageRoot) -> std::expected<Packed
     {
         return RegError("PKG0002", "cannot walk package directory " + k_CanonicalRoot.string());
     }
-    if (files.size() > max_registry_entries)
+    if (files.size() > k_MaxRegistryEntries)
     {
         return RegError("PKG0001", "package exceeds maximum of 4096 packed files");
     }
@@ -772,11 +772,11 @@ auto PackTarGzDeterministic(const Fs::path& packageRoot) -> std::expected<Packed
     for (const auto& [k_Rel, k_FullPath] : files)
     {
         const auto k_Sz = Fs::file_size(k_FullPath, ec);
-        if (ec || k_Sz > max_registry_single_file_bytes)
+        if (ec || k_Sz > k_MaxRegistrySingleFileBytes)
         {
             return RegError("PKG0001", "packed file exceeds 16 MiB limit or cannot be sized: " + Shown(k_Rel));
         }
-        if (packed.uncompressed_bytes + static_cast<size_t>(k_Sz) > max_registry_unpacked_bytes)
+        if (packed.m_UncompressedBytes + static_cast<size_t>(k_Sz) > k_MaxRegistryUnpackedBytes)
         {
             return RegError("PKG0001", "packed package exceeds 64 MiB uncompressed limit");
         }
@@ -803,8 +803,8 @@ auto PackTarGzDeterministic(const Fs::path& packageRoot) -> std::expected<Packed
                 got += k_Chunk;
             }
         }
-        packed.uncompressed_bytes += data.size();
-        packed.files.push_back(k_Rel);
+        packed.m_UncompressedBytes += data.size();
+        packed.m_Files.push_back(k_Rel);
 
         treeHasher.Update(k_Rel).Update("\0", 1).Update(std::to_string(data.size())).Update("\0", 1);
         if (!data.empty())
@@ -858,14 +858,14 @@ auto PackTarGzDeterministic(const Fs::path& packageRoot) -> std::expected<Packed
     }
     tar.insert(tar.end(), 1024, 0);
 
-    packed.tree_blake3 = treeHasher.GetHexDigest();
-    packed.bytes = GzipStoredDeterministic(tar);
-    if (packed.bytes.size() > max_registry_archive_bytes)
+    packed.m_TreeBlake3 = treeHasher.GetHexDigest();
+    packed.m_Bytes = GzipStoredDeterministic(tar);
+    if (packed.m_Bytes.size() > k_MaxRegistryArchiveBytes)
     {
         return RegError("PKG0001", "compressed package archive exceeds 10 MiB limit");
     }
-    const std::string k_ArchiveText(packed.bytes.begin(), packed.bytes.end());
-    packed.archive_sha256 = Agni::sha256_hex(k_ArchiveText);
+    const std::string k_ArchiveText(packed.m_Bytes.begin(), packed.m_Bytes.end());
+    packed.m_ArchiveSha256 = Agni::Sha256Hex(k_ArchiveText);
     return packed;
 }
 

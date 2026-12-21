@@ -78,16 +78,16 @@ auto ProjectPlan::Create(ProjectOptions& options, ProjectReport& report, const F
     }
     if (report.m_Command == "fetch")
     {
-        const auto k_CsFetch = Cp::prepare_c_sources(
+        const auto k_CsFetch = Cp::PrepareCSources(
             *report.m_Graph, plan.m_FeatureSets, *report.m_Target,
             plan.m_ProfileChain.empty() ? (options.m_Build.m_Release ? "release" : "dev") : plan.m_ProfileChain.front(),
             options.m_Build.m_Release ? 2 : 0, options.m_Build.m_Release ? "none" : "full",
-            report.m_Offline ? Cp::GitFetch::offline : Cp::GitFetch::allowed, false);
+            report.m_Offline ? Cp::GitFetch::Offline : Cp::GitFetch::Allowed, false);
         if (!k_CsFetch)
         {
             return std::unexpected(k_CsFetch.error());
         }
-        if (const auto k_Ok = Cp::TryRecordCSourceLock(plan.m_Root, k_CsFetch->lock_rows, report.m_Locked); !k_Ok)
+        if (const auto k_Ok = Cp::TryRecordCSourceLock(plan.m_Root, k_CsFetch->m_LockRows, report.m_Locked); !k_Ok)
         {
             return std::unexpected(k_Ok.error());
         }
@@ -210,22 +210,22 @@ auto ProjectPlan::PrepareSources(const ProjectOptions& options, const ProjectRep
                                 : !csManifestDbg.empty()         ? csManifestDbg
                                 : options.m_Build.m_Release      ? "none"
                                                                  : "full";
-    auto csRes = Cp::prepare_c_sources(*report.m_Graph, m_FeatureSets, *report.m_Target,
-                                       m_ProfileChain.empty() ? (options.m_Build.m_Release ? "release" : "dev")
-                                                              : m_ProfileChain.front(),
-                                       k_CsOpt, k_CsDbg,
-                                       !prepare           ? Cp::GitFetch::unprepared
-                                       : report.m_Offline ? Cp::GitFetch::offline
-                                                          : Cp::GitFetch::allowed,
-                                       prepare, customCacheRoot.empty() ? nullptr : &customCacheRoot);
+    auto csRes = Cp::PrepareCSources(*report.m_Graph, m_FeatureSets, *report.m_Target,
+                                     m_ProfileChain.empty() ? (options.m_Build.m_Release ? "release" : "dev")
+                                                            : m_ProfileChain.front(),
+                                     k_CsOpt, k_CsDbg,
+                                     !prepare           ? Cp::GitFetch::Unprepared
+                                     : report.m_Offline ? Cp::GitFetch::Offline
+                                                        : Cp::GitFetch::Allowed,
+                                     prepare, customCacheRoot.empty() ? nullptr : &customCacheRoot);
     if (!csRes)
     {
         return std::unexpected(csRes.error());
     }
     m_CsBuild = std::move(*csRes);
-    if (prepare || !m_CsBuild.lock_rows.empty())
+    if (prepare || !m_CsBuild.m_LockRows.empty())
     {
-        if (const auto k_Ok = Cp::TryRecordCSourceLock(m_Root, m_CsBuild.lock_rows, report.m_Locked); !k_Ok)
+        if (const auto k_Ok = Cp::TryRecordCSourceLock(m_Root, m_CsBuild.m_LockRows, report.m_Locked); !k_Ok)
         {
             return std::unexpected(k_Ok.error());
         }
@@ -277,7 +277,7 @@ auto ProjectPlan::PrepareBindings(const ProjectOptions& options, ProjectReport& 
     {
         return std::unexpected(interopBuild.error());
     }
-    std::vector<Cp::CImport> combinedSyntheticImports = m_CsBuild.synthetic_c_imports;
+    std::vector<Cp::CImport> combinedSyntheticImports = m_CsBuild.m_SyntheticCImports;
     combinedSyntheticImports.insert(combinedSyntheticImports.end(), interopBuild->m_EntryCImports.begin(),
                                     interopBuild->m_EntryCImports.end());
     // R6a.9e: build / run / test / fuzz run bind-c for each `[c-import.*]` (its
@@ -290,7 +290,7 @@ auto ProjectPlan::PrepareBindings(const ProjectOptions& options, ProjectReport& 
     };
     if (prepare)
     {
-        if (const auto k_Ok = k_Bindings.Generate(report.m_Locked, options.m_Vendor, m_CsBuild.synthetic_c_imports);
+        if (const auto k_Ok = k_Bindings.Generate(report.m_Locked, options.m_Vendor, m_CsBuild.m_SyntheticCImports);
             !k_Ok)
         {
             return k_Ok;
@@ -314,7 +314,7 @@ auto ProjectPlan::PrepareBindings(const ProjectOptions& options, ProjectReport& 
         std::vector<Cp::CImportLock> targetRows;
         for (const auto& r : *k_AllLockRows)
         {
-            if (r.m_Target == report.m_Target->name && rootForLock.m_CImports.contains(r.m_Name))
+            if (r.m_Target == report.m_Target->m_Name && rootForLock.m_CImports.contains(r.m_Name))
             {
                 targetRows.push_back(r);
             }
@@ -323,7 +323,7 @@ auto ProjectPlan::PrepareBindings(const ProjectOptions& options, ProjectReport& 
         {
             targetRows.push_back(r);
         }
-        if (const auto k_Ok = Cp::TryRecordCImportLock(m_Root, rootForLock, report.m_Target->name, targetRows,
+        if (const auto k_Ok = Cp::TryRecordCImportLock(m_Root, rootForLock, report.m_Target->m_Name, targetRows,
                                                        report.m_Locked, interopBuild->m_LockNames);
             !k_Ok)
         {
@@ -355,7 +355,7 @@ auto ProjectPlan::PrepareCompilation(const ProjectOptions& options, ProjectRepor
     if (report.m_Graph->m_ProjectInputs.contains(report.m_Graph->m_Entry))
     {
         const auto k_Began = std::chrono::steady_clock::now();
-        auto prepRes = Cp::TryPrepareProjectInputs(*report.m_Graph, options.m_Build.m_Release, report.m_Target->name);
+        auto prepRes = Cp::TryPrepareProjectInputs(*report.m_Graph, options.m_Build.m_Release, report.m_Target->m_Name);
         if (!prepRes)
         {
             return std::unexpected(prepRes.error());
@@ -377,12 +377,12 @@ auto ProjectPlan::PrepareCompilation(const ProjectOptions& options, ProjectRepor
           Fs::exists(Fs::symlink_status(report.m_Graph->m_Root / "agni-lint.toml", ec)))))
     {
         Agni::LintResolver resolver({}, Agni::Project::k_GeneratedSourceTree);
-        const auto k_Policy = resolver.try_resolve(m_Root / "agni.toml");
+        const auto k_Policy = resolver.TryResolve(m_Root / "agni.toml");
         if (!k_Policy)
         {
             return std::unexpected(Cp::Error("PKG0001", "invalid lint policy: " + k_Policy.error()));
         }
-        m_StrictBuild = (*k_Policy)->build_checks();
+        m_StrictBuild = (*k_Policy)->BuildChecks();
     }
     // RF1.h (F-002, D-B6): a library package (entry `lib.agni`, the `agni new
     // --lib` layout) has no `main`, so `build` checks it (no executable) instead
@@ -437,7 +437,7 @@ auto ProjectPlan::ResolveLinks(const ProjectReport& report, const Fs::path& cust
         return std::unexpected(linksRes.error());
     }
     m_ProjectLinks = std::move(*linksRes);
-    if (const auto k_Ok = Cp::TryRecordLinkLibraryLock(m_Root, *report.m_Graph, report.m_Target->name,
+    if (const auto k_Ok = Cp::TryRecordLinkLibraryLock(m_Root, *report.m_Graph, report.m_Target->m_Name,
                                                        m_ProjectLinks.m_Files, report.m_Locked);
         !k_Ok)
     {
@@ -448,7 +448,7 @@ auto ProjectPlan::ResolveLinks(const ProjectReport& report, const Fs::path& cust
         if (linked.m_DynamicCrt)
         {
             // D-CI2-5: lld-link takes both CRTs without an error; say so, once.
-            std::cerr << "warning: [target." << report.m_Target->name << "] libraries " << linked.m_Name
+            std::cerr << "warning: [target." << report.m_Target->m_Name << "] libraries " << linked.m_Name
                       << " was built for the dynamic C runtime (/MD, msvcrt) but "
                          "programs link the static one (/MT, libcmt); the executable "
                          "would carry both. Rebuild it /MT (Rust: -C "

@@ -173,7 +173,7 @@ auto BuildPlan::PrepareOutputs() -> std::expected<void, Project::Error>
         return std::unexpected(Project::Error("PKG0001", "[lib] kind = \"reloadable\" is dev-only and cannot be built "
                                                          "with --release"));
     }
-    const bool k_WindowsTarget = std::string_view(m_Build.m_Selected.os) == "windows";
+    const bool k_WindowsTarget = std::string_view(m_Build.m_Selected.m_Os) == "windows";
     // RF2.b1: `[lib] header` (inside the package, project.cpp) ->
     // `--emit-header`.
     if (!m_LibraryKind.empty() && !m_Entry.m_LibHeader.empty())
@@ -274,7 +274,7 @@ auto BuildPlan::ResolveProfile() -> std::expected<void, Project::Error>
     if (!m_Build.m_Checking && m_LtoMode == "thin" && !m_Build.m_Json && !m_Options.m_Quiet)
     {
         const std::lock_guard<std::mutex> k_Lock(m_Build.m_Transport.m_VerboseMu);
-        const Agni::progress::Hold k_QuietProgress;
+        const Agni::Progress::Hold k_QuietProgress;
         std::cerr << "warning: lto \"thin\" runs full LTO (alias for \"full\" until true "
                      "ThinLTO ships)\n";
     }
@@ -338,7 +338,7 @@ auto BuildPlan::ResolveLinks() -> std::expected<void, Project::Error>
     if (!m_Build.m_Checking)
     {
         m_LinkLibraries = m_Build.m_ProjectLinks.m_System;
-        for (const auto& library : m_Build.m_CsBuild.link_libraries)
+        for (const auto& library : m_Build.m_CsBuild.m_LinkLibraries)
         {
             if (std::find(m_LinkLibraries.begin(), m_LinkLibraries.end(), library) == m_LinkLibraries.end())
             {
@@ -352,20 +352,20 @@ auto BuildPlan::ResolveLinks() -> std::expected<void, Project::Error>
                 m_LinkLibraries.push_back(library);
             }
         }
-        if (m_LinkLibraries.size() > Agni::max_link_libraries)
+        if (m_LinkLibraries.size() > Agni::k_MaxLinkLibraries)
         {
             return std::unexpected(Project::Error("PKG0001", "the package graph names more than " +
-                                                                 std::to_string(Agni::max_link_libraries) +
-                                                                 " libraries for target " + m_Build.m_Selected.name));
+                                                                 std::to_string(Agni::k_MaxLinkLibraries) +
+                                                                 " libraries for target " + m_Build.m_Selected.m_Name));
         }
-        if (const auto k_Key = Agni::link_libraries_key(m_LinkLibraries); !k_Key.empty())
+        if (const auto k_Key = Agni::LinkLibrariesKey(m_LinkLibraries); !k_Key.empty())
         {
             m_SanitizeKey += (m_SanitizeKey.empty() ? "" : " ") + k_Key;
         }
     }
     if (!m_Build.m_Checking)
     {
-        for (const auto& archive : m_Build.m_CsBuild.archives)
+        for (const auto& archive : m_Build.m_CsBuild.m_Archives)
         {
             m_LinkArchives.push_back(archive.string());
         }
@@ -385,9 +385,9 @@ auto BuildPlan::ResolveLinks() -> std::expected<void, Project::Error>
                 m_LinkArchives.push_back(k_S);
             }
         }
-        if (m_LinkArchives.size() > Agni::max_link_archives)
+        if (m_LinkArchives.size() > Agni::k_MaxLinkArchives)
         {
-            return std::unexpected(Project::Error("PKG0001", "more than " + std::to_string(Agni::max_link_archives) +
+            return std::unexpected(Project::Error("PKG0001", "more than " + std::to_string(Agni::k_MaxLinkArchives) +
                                                                  " [c-source] archives and project libraries to link"));
         }
     }
@@ -402,12 +402,12 @@ auto BuildPlan::ResolveLinks() -> std::expected<void, Project::Error>
                                                              "dependency " +
                                                                  k_Package.m_Name + " sets them"));
         }
-        if (const auto k_Found = k_Package.m_Cpus.find(m_Build.m_Selected.name);
+        if (const auto k_Found = k_Package.m_Cpus.find(m_Build.m_Selected.m_Name);
             k_RootPkg && k_Found != k_Package.m_Cpus.end())
         {
             m_Cpu = k_Found->second;
         }
-        if (const auto k_Found = k_Package.m_TargetFeatures.find(m_Build.m_Selected.name);
+        if (const auto k_Found = k_Package.m_TargetFeatures.find(m_Build.m_Selected.m_Name);
             k_RootPkg && k_Found != k_Package.m_TargetFeatures.end())
         {
             m_TargetFeatures = k_Found->second;
@@ -416,7 +416,7 @@ auto BuildPlan::ResolveLinks() -> std::expected<void, Project::Error>
     // H5.2: the driver and compiler share CPU and feature keys (H5.3a slice 2:
     // profiles + features travel in the plan, keyed per unit by
     // condition_inputs).
-    if (const auto k_Key = Agni::target_config_key(Agni::build_config(
+    if (const auto k_Key = Agni::TargetConfigKey(Agni::MakeBuildConfig(
             m_Build.m_Selected, {}, m_Options.m_Build.m_Release, {}, {}, false, m_Cpu, m_TargetFeatures));
         !k_Key.empty())
     {
@@ -426,7 +426,7 @@ auto BuildPlan::ResolveLinks() -> std::expected<void, Project::Error>
     // library_products_missing).
     if (!m_LibraryKind.empty())
     {
-        m_SanitizeKey += (m_SanitizeKey.empty() ? "" : " ") + Agni::library_key(m_LibraryKind, m_Header);
+        m_SanitizeKey += (m_SanitizeKey.empty() ? "" : " ") + Agni::LibraryKey(m_LibraryKind, m_Header);
     }
     return {};
 }
@@ -440,7 +440,7 @@ auto BuildPlan::CheckCachedBuild(const std::string& option, const std::string& b
         return std::nullopt;
     }
     Agni::NoopRequest request;
-    request.toolchain = Agni::noop_toolchain(m_Build.m_Transport.m_Compiler, Agni::k_CompilerBuildId);
+    request.m_Toolchain = Agni::MakeNoopToolchain(m_Build.m_Transport.m_Compiler, Agni::k_CompilerBuildId);
     // As the compiler derives them from `build <entry> --source-plan P
     // --cache-root C -o D`.
     std::error_code ec;
@@ -449,39 +449,39 @@ auto BuildPlan::CheckCachedBuild(const std::string& option, const std::string& b
     {
         return std::nullopt;
     }
-    request.source_path = k_AbsEntry.lexically_normal().string();
-    request.module_root = Fs::path(request.source_path).parent_path();
+    request.m_SourcePath = k_AbsEntry.lexically_normal().string();
+    request.m_ModuleRoot = Fs::path(request.m_SourcePath).parent_path();
     const auto k_AbsOutput = Fs::absolute(m_Task.m_Destination, ec);
     if (ec)
     {
         return std::nullopt;
     }
-    request.requested_output = k_AbsOutput.lexically_normal();
-    request.cache_root = m_CacheRoot;
-    request.timings_path = m_ReportPath;
+    request.m_RequestedOutput = k_AbsOutput.lexically_normal();
+    request.m_CacheRoot = m_CacheRoot;
+    request.m_TimingsPath = m_ReportPath;
     Agni::Source diagnostics{"<source plan>", "", {}};
     const std::unique_ptr<Agni::SourcePlan> k_Plan = Agni::TryReadSourcePlan(diagnostics, "inputs.toml", &m_PlanText);
     if (!k_Plan)
     {
         return std::nullopt;
     }
-    request.source_plan = k_Plan.get();
-    request.target = &m_Build.m_Selected;
-    request.option = option;
-    request.debug = m_DebugLevel;
-    request.sanitize = m_SanitizeKey;
-    request.library = m_LibraryKind;
-    request.header = m_Header;
-    request.link_archives = m_LinkArchives;
+    request.m_SourcePlan = k_Plan.get();
+    request.m_Target = &m_Build.m_Selected;
+    request.m_Option = option;
+    request.m_Debug = m_DebugLevel;
+    request.m_Sanitize = m_SanitizeKey;
+    request.m_Library = m_LibraryKind;
+    request.m_Header = m_Header;
+    request.m_LinkArchives = m_LinkArchives;
     // C++ linkage has its own manifest field. The compiler omits it from
     // the sanitizer key used to locate the manifest and runtime sidecar.
-    request.link_cpp = m_Build.m_CsBuild.used_cpp;
-    request.lto = m_EffectiveLto;
-    request.backend = backendKey;
-    request.dev_shared_deps = m_EffectiveDevSharedDeps;
+    request.m_LinkCpp = m_Build.m_CsBuild.m_UsedCpp;
+    request.m_Lto = m_EffectiveLto;
+    request.m_Backend = backendKey;
+    request.m_DevSharedDeps = m_EffectiveDevSharedDeps;
     const auto& jobs = m_Options.m_Build.m_Jobs;
     const auto& borrowScale = m_Options.m_Build.m_BorrowScale;
-    request.jobs = jobs.empty() ? 0 : Agni::ParseCount(jobs).value_or(0);
+    request.m_Jobs = jobs.empty() ? 0 : Agni::ParseCount(jobs).value_or(0);
     if (!borrowScale.empty())
     {
         const auto k_Scale = Agni::ParseCount(borrowScale);
@@ -489,18 +489,18 @@ auto BuildPlan::CheckCachedBuild(const std::string& option, const std::string& b
         {
             return std::nullopt;
         }
-        request.borrow_work_scale = *k_Scale;
+        request.m_BorrowWorkScale = *k_Scale;
     }
-    if (!Agni::noop_allowed(request))
+    if (!Agni::NoopAllowed(request))
     {
         return std::nullopt;
     }
     Agni::Timings timings;
-    timings.origin = m_Build.m_Transport.m_Started; // P2 a0: a hit's total_ms covers the driver too
+    timings.m_Origin = m_Build.m_Transport.m_Started; // P2 a0: a hit's total_ms covers the driver too
     std::optional<Agni::Digest> secret;
     std::optional<Agni::BoundedRead> entryRead;
-    const auto k_Hit = Agni::check_noop(request, timings, secret, entryRead,
-                                        m_Options.m_Build.m_ExplainCache ? &m_NoopExplain : nullptr);
+    const auto k_Hit = Agni::CheckNoop(request, timings, secret, entryRead,
+                                       m_Options.m_Build.m_ExplainCache ? &m_NoopExplain : nullptr);
     if (!k_Hit)
     {
         m_NoopMissed = true;
@@ -509,14 +509,14 @@ auto BuildPlan::CheckCachedBuild(const std::string& option, const std::string& b
     if (!m_ReportPath.empty())
     {
         if (const auto k_Written =
-                Agni::TryWriteWholeFile(m_ReportPath, timings.json(Agni::native_tools::IsLlvmMapped()));
+                Agni::TryWriteWholeFile(m_ReportPath, timings.Json(Agni::NativeTools::IsLlvmMapped()));
             !k_Written)
         {
             return std::nullopt;
         }
     }
-    auto [out, err] = Agni::noop_hit_report(request, m_Build.m_Json, m_Build.m_Selected.name, k_Hit->output,
-                                            m_Options.m_Diagnostics.value_or(Agni::DiagnosticVersion::V11));
+    auto [out, err] = Agni::NoopHitReport(request, m_Build.m_Json, m_Build.m_Selected.m_Name, k_Hit->m_Output,
+                                          m_Options.m_Diagnostics.value_or(Agni::DiagnosticVersion::V11));
     if (m_Options.m_Build.m_ExplainCache && !m_NoopExplain.empty())
     {
         err += m_NoopExplain;
@@ -538,7 +538,7 @@ auto BuildPlan::CheckCachedBuild(const std::string& option, const std::string& b
         *text = std::move(translated);
     }
 #endif
-    return InProcessHit{{0, std::move(out), std::move(err)}, k_Hit->output};
+    return InProcessHit{{0, std::move(out), std::move(err)}, k_Hit->m_Output};
 }
 
 auto BuildPlan::ProbeCache(CompileResult& out) -> std::expected<void, Project::Error>
@@ -553,33 +553,33 @@ auto BuildPlan::ProbeCache(CompileResult& out) -> std::expected<void, Project::E
     if (m_Options.m_Verbose && !m_Build.m_Json)
     {
         const std::lock_guard<std::mutex> k_Lock(m_Build.m_Transport.m_VerboseMu);
-        const Agni::progress::Hold k_QuietProgress;
+        const Agni::Progress::Hold k_QuietProgress;
         const auto& effectiveProfile = m_Build.m_ProfileChain.empty()
                                            ? std::string(m_Options.m_Build.m_Release ? "release" : "dev")
                                            : m_Build.m_ProfileChain.front();
-        std::cerr << '[' << Agni::k_ToolName << "] target=" << m_Build.m_Selected.name
+        std::cerr << '[' << Agni::k_ToolName << "] target=" << m_Build.m_Selected.m_Name
                   << " profile=" << effectiveProfile << " opt=" << m_Opt << " debug=" << m_DebugLevel
                   << " lto=" << m_LtoMode << '\n';
     }
     const auto k_PhaseStart = std::chrono::steady_clock::now();
     const std::string k_EffectiveBackendArg =
-        !m_Options.m_Build.m_Backend.empty() ? m_Options.m_Build.m_Backend : Agni::backend_from_environment();
+        !m_Options.m_Build.m_Backend.empty() ? m_Options.m_Build.m_Backend : Agni::BackendFromEnvironment();
     if (k_EffectiveBackendArg != "auto" && k_EffectiveBackendArg != "fast" && k_EffectiveBackendArg != "llvm")
     {
         return std::unexpected(Project::Error("PKG0001", "--backend takes auto, fast or llvm"));
     }
     const std::string k_EffectiveBackendKey =
-        Agni::resolve_backend_key(k_EffectiveBackendArg, Agni::opt_option(m_Opt), m_DebugLevel, !m_SanitizeSet.empty(),
-                                  m_LibraryKind, m_Build.m_Selected, false);
-    m_EffectiveDevSharedDeps = Agni::resolve_dev_shared_deps(
-        m_Options.m_Build.m_DevSharedDepsFlag, m_Opt, m_LibraryKind, m_SanitizeSet, m_Options.m_Build.m_NoIncremental,
-        m_Options.m_Build.m_VerifyIncremental, m_Build.m_Selected);
+        Agni::ResolveBackendKey(k_EffectiveBackendArg, Agni::OptOption(m_Opt), m_DebugLevel, !m_SanitizeSet.empty(),
+                                m_LibraryKind, m_Build.m_Selected, false);
+    m_EffectiveDevSharedDeps = Agni::ResolveDevSharedDeps(m_Options.m_Build.m_DevSharedDepsFlag, m_Opt, m_LibraryKind,
+                                                          m_SanitizeSet, m_Options.m_Build.m_NoIncremental,
+                                                          m_Options.m_Build.m_VerifyIncremental, m_Build.m_Selected);
     if (!m_Build.m_Checking && !m_Build.m_StrictBuild && !k_PanicGated && !m_Options.m_Build.m_NoIncremental &&
         !m_Options.m_Build.m_VerifyIncremental &&
-        Agni::compiler_has_identity(m_Build.m_Transport.m_Compiler, Agni::k_CompilerBuildId))
+        Agni::CompilerHasIdentity(m_Build.m_Transport.m_Compiler, Agni::k_CompilerBuildId))
     {
-        if (auto hit = CheckCachedBuild(Agni::opt_option(m_Opt), k_EffectiveBackendKey);
-            hit && Agni::compiler_has_identity(m_Build.m_Transport.m_Compiler, Agni::k_CompilerBuildId))
+        if (auto hit = CheckCachedBuild(Agni::OptOption(m_Opt), k_EffectiveBackendKey);
+            hit && Agni::CompilerHasIdentity(m_Build.m_Transport.m_Compiler, Agni::k_CompilerBuildId))
         {
             out.m_Compiler = std::move(hit->m_Output);
             out.m_Phases.push_back({"input_manifest", ElapsedMilliseconds(k_PhaseStart), true});
@@ -587,7 +587,7 @@ auto BuildPlan::ProbeCache(CompileResult& out) -> std::expected<void, Project::E
             if (m_Options.m_Verbose && !m_Build.m_Json)
             {
                 const std::lock_guard<std::mutex> k_Lock(m_Build.m_Transport.m_VerboseMu);
-                const Agni::progress::Hold k_QuietProgress;
+                const Agni::Progress::Hold k_QuietProgress;
                 std::cerr << '[' << Agni::k_ToolName << "] cache hit (no-op): " << m_Task.m_Destination.string()
                           << '\n';
             }
@@ -618,7 +618,7 @@ auto BuildPlan::InvokeCompiler(CompileResult& out) -> std::expected<void, Projec
                                      "--cache-root",
                                      m_CacheRoot.string(),
                                      "--target",
-                                     m_Build.m_Selected.name};
+                                     m_Build.m_Selected.m_Name};
     if (m_Build.m_Json)
     {
         command.insert(command.end(), {"--format", "json"});
@@ -698,7 +698,7 @@ auto BuildPlan::InvokeCompiler(CompileResult& out) -> std::expected<void, Projec
     {
         command.push_back("--link-archive=" + archive); // VG G3a
     }
-    if (!m_Build.m_Checking && m_Build.m_CsBuild.used_cpp)
+    if (!m_Build.m_Checking && m_Build.m_CsBuild.m_UsedCpp)
     {
         command.emplace_back("--link-cpp"); // VG G3b
     }

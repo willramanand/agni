@@ -42,7 +42,7 @@ def rule_files(root, stems, suffixes):
 
 
 def declared_rules():
-    headers = rule_files(ROOT / "src", ("diagnostic_rules",), {".hpp", ".h"})
+    headers = rule_files(ROOT / "src", ("DiagnosticRules",), {".hpp", ".h"})
     if len(headers) != 1:
         raise AssertionError(f"Ambiguous diagnostic rule declarations: {headers}")
     source = headers[0].read_text(encoding="utf-8")
@@ -58,17 +58,17 @@ def producer_references(root, symbols):
     # Rules can be passed to an emitter or assigned into a report. Readers
     # comparing a code or name (for instance, editor actions) are not emitters.
     qualified = re.compile(
-        r"(?P<assignment>(?<![!=<>])=\s*)?\bdiagnostic_rules\s*::\s*"
+        r"(?P<assignment>(?<![!=<>])=\s*)?\bDiagnosticRules\s*::\s*"
         r"(?P<symbol>\w+)\b(?P<field>\s*\.)?")
     # require_unsafe calls fail inside the rules namespace.
-    local = re.compile(r"\bfail\s*\(\s*source\s*,\s*(?P<symbol>\w+)\s*,")
+    local = re.compile(r"\b[Ff]ail\s*\(\s*source\s*,\s*(?P<symbol>\w+)\s*,")
     references = {}
     for path in source_paths(root):
         text = path.read_text(encoding="utf-8")
-        if "diagnostic_rules" not in text and path.stem != "diagnostic_rules":
+        if "DiagnosticRules" not in text and path.stem not in {"diagnostic_rules", "DiagnosticRules"}:
             continue
         code = LEXEME.sub(lambda token: " " + "\n" * token[0].count("\n"), text)
-        patterns = (qualified, local) if path.stem == "diagnostic_rules" else (qualified,)
+        patterns = (qualified, local) if path.stem in {"diagnostic_rules", "DiagnosticRules"} else (qualified,)
         name = path.relative_to(root).as_posix()
         for pattern in patterns:
             line, start = 1, 0
@@ -94,15 +94,15 @@ class Registry(unittest.TestCase):
             nested = root / "sema/passes"
             nested.mkdir(parents=True)
             (root / "Checker.cpp").write_text(
-                'if (x == diagnostic_rules::rule.code) {}\n'
-                'const char* s = "diagnostic_rules::rule";\n'
-                '/* diagnostic_rules::rule */\n', encoding="utf-8")
+                'if (x == DiagnosticRules::rule.code) {}\n'
+                'const char* s = "DiagnosticRules::rule";\n'
+                '/* DiagnosticRules::rule */\n', encoding="utf-8")
             with self.assertRaisesRegex(AssertionError, "No diagnostic producer"):
                 producer_references(root, {"rule"})
             (nested / "checker.cc").write_text(
-                '/* a\nb */\nemit(diagnostic_rules::\n  rule, span);\n', encoding="utf-8")
+                '/* a\nb */\nemit(DiagnosticRules::\n  rule, span);\n', encoding="utf-8")
             (nested / "diagnostic_rules.h").write_text(
-                'report.code = diagnostic_rules::rule.code;\n', encoding="utf-8")
+                'report.code = DiagnosticRules::rule.code;\n', encoding="utf-8")
             (root / "diagnostic_rules.h").write_text(
                 'inline constexpr Rule rule{};\nfail(source,\n  rule, span);\n', encoding="utf-8")
             self.assertEqual(producer_references(root, {"rule"}), {
@@ -200,7 +200,7 @@ class Registry(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
             for name in ("borrow/check_borrows.cc", "borrow/Results.hpp", "syntax/Parser.cpp",
-                         "Checker.cpp", "sema/check_program.cc", "other/checker.cc",
+                         "Checker.cpp", "sema/check_program.cc", "other/Checker.cpp",
                          "sema/passes/Signatures.cpp", "syntax/Declarations.cpp", "borrow/impl/loan.h"):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -210,7 +210,7 @@ class Registry(unittest.TestCase):
             coordinator.parent.mkdir()
             (root / "borrow/check_borrows.cc").rename(coordinator)
             self.check_typed_sites(root)
-            for name, code in (("other/checker.cc", 'fail("E0203");'),
+            for name, code in (("other/Checker.cpp", 'Fail("E0203");'),
                                ("analysis/BorrowPass.cpp", '"E0902"'),
                                ("borrow/Results.hpp", '"E0902"'),
                                ("sema/passes/Signatures.cpp", '"E0202"'),

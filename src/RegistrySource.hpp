@@ -13,142 +13,156 @@
 #include <utility>
 #include <vector>
 
-namespace Agni::Project {
+namespace Agni::Project
+{
 
-struct RegistryConfig {
-    std::string name;          // alias from config ("default", "corp") or empty
-    std::string canonical_url; // e.g. "https://pkg.agnilang.org" (no trailing '/')
-    std::string api_url;       // e.g. "https://pkg.agnilang.org/api/v1"
-    std::string index_url;     // e.g. "https://static.pkg.agnilang.org/index"
-    std::string dl_url;        // e.g. "https://static.pkg.agnilang.org/archives"
+struct RegistryConfig
+{
+    std::string m_Name;         // alias from config ("default", "corp") or empty
+    std::string m_CanonicalUrl; // e.g. "https://pkg.agnilang.org" (no trailing '/')
+    std::string m_ApiUrl;       // e.g. "https://pkg.agnilang.org/api/v1"
+    std::string m_IndexUrl;     // e.g. "https://static.pkg.agnilang.org/index"
+    std::string m_DlUrl;        // e.g. "https://static.pkg.agnilang.org/archives"
 };
 
-struct RegistryIndexDep {
-    std::string name;
-    std::string package;
-    std::string req;
-    std::string registry;
-    std::vector<std::string> features;
-    bool default_features = true;
+struct RegistryIndexDep
+{
+    std::string m_Name;
+    std::string m_Package;
+    std::string m_Req;
+    std::string m_Registry;
+    std::vector<std::string> m_Features;
+    bool m_DefaultFeatures = true;
 };
 
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map move allocates on MSVC
-struct RegistryIndexVersion {
-    std::string name;
-    std::string vers;
-    std::string cksum;       // 64-hex SHA-256 of .tar.gz
-    std::string tree_blake3; // 64-hex BLAKE3 tree_checksum
-    bool yanked = false;
-    std::vector<RegistryIndexDep> deps;
-    std::map<std::string, std::vector<std::string>> features;
+struct RegistryIndexVersion
+{
+    std::string m_Name;
+    std::string m_Vers;
+    std::string m_Cksum;      // 64-hex SHA-256 of .tar.gz
+    std::string m_TreeBlake3; // 64-hex BLAKE3 tree_checksum
+    bool m_Yanked = false;
+    std::vector<RegistryIndexDep> m_Deps;
+    std::map<std::string, std::vector<std::string>> m_Features;
 };
 
-struct RegistryOrigin {
-    std::string registry;
-    std::string package;
-    std::string version;
-    std::string archive_sha256;
-    std::string checksum;
+struct RegistryOrigin
+{
+    std::string m_Registry;
+    std::string m_Package;
+    std::string m_Version;
+    std::string m_ArchiveSha256;
+    std::string m_Checksum;
 };
 
-struct PackedArchive {
-    std::vector<uint8_t> bytes;
-    size_t uncompressed_bytes = 0;
-    std::string archive_sha256;
-    std::string tree_blake3;
-    std::vector<std::string> files;
+struct PackedArchive
+{
+    std::vector<uint8_t> m_Bytes;
+    size_t m_UncompressedBytes = 0;
+    std::string m_ArchiveSha256;
+    std::string m_TreeBlake3;
+    std::vector<std::string> m_Files;
 };
 
-struct PublishSummary {
-    std::string name;
-    std::string version;
-    std::string registry;
-    std::string archive_sha256;
-    std::string tree_blake3;
-    size_t uncompressed_bytes = 0;
-    size_t compressed_bytes = 0;
-    std::vector<std::string> files;
-    bool dry_run = false;
+struct PublishSummary
+{
+    std::string m_Name;
+    std::string m_Version;
+    std::string m_Registry;
+    std::string m_ArchiveSha256;
+    std::string m_TreeBlake3;
+    size_t m_UncompressedBytes = 0;
+    size_t m_CompressedBytes = 0;
+    std::vector<std::string> m_Files;
+    bool m_DryRun = false;
 };
 
-inline constexpr size_t max_registry_archive_bytes = size_t{10} * 1024 * 1024;
-inline constexpr size_t max_registry_unpacked_bytes = size_t{64} * 1024 * 1024;
-inline constexpr size_t max_registry_single_file_bytes = size_t{16} * 1024 * 1024;
-inline constexpr size_t max_registry_entries = 4096;
-inline constexpr size_t max_registry_manifest_bytes = size_t{256} * 1024;
+inline constexpr size_t k_MaxRegistryArchiveBytes = size_t{10} * 1024 * 1024;
+inline constexpr size_t k_MaxRegistryUnpackedBytes = size_t{64} * 1024 * 1024;
+inline constexpr size_t k_MaxRegistrySingleFileBytes = size_t{16} * 1024 * 1024;
+inline constexpr size_t k_MaxRegistryEntries = 4096;
+inline constexpr size_t k_MaxRegistryManifestBytes = size_t{256} * 1024;
 
 // Default public registry URL used when [registries] and AGNI_REGISTRY_URL are unset.
-std::string_view default_registry_url();
+auto DefaultRegistryUrl() -> std::string_view;
 
 // Directory holding credentials.toml and user config.toml.
-[[nodiscard]] std::expected<std::filesystem::path, Error> try_registry_config_dir();
+[[nodiscard]]
+auto TryRegistryConfigDir() -> std::expected<std::filesystem::path, Error>;
 // Directory holding cached registry indexes and extracted checkouts.
-[[nodiscard]] std::expected<std::filesystem::path, Error> try_registry_cache_root();
+[[nodiscard]]
+auto TryRegistryCacheRoot() -> std::expected<std::filesystem::path, Error>;
 
 // Strips trailing slashes and validates scheme/host safety.
 // Permits `https://...`, or `http://127.0.0.1:<port>`, `http://localhost:<port>`,
 // `http://[::1]:<port>` ONLY when AGNI_ALLOW_INSECURE_REGISTRY=1.
-bool valid_registry_url(std::string_view url);
-std::string canonical_registry_url(std::string_view url);
+auto ValidRegistryUrl(std::string_view url) -> bool;
+auto CanonicalRegistryUrl(std::string_view url) -> std::string;
 
 // Server & spec §4.2 rules: 1..=64 ASCII [a-z][a-z0-9_-]*, no trailing -/_ or --/__, not reserved.
-bool valid_registry_package_name(std::string_view name);
-std::string canonical_package_name(std::string_view name);
-[[nodiscard]] std::expected<std::string, Error> try_sparse_index_relpath(std::string_view pkg_name);
+auto ValidRegistryPackageName(std::string_view name) -> bool;
+auto CanonicalPackageName(std::string_view name) -> std::string;
+[[nodiscard]]
+auto TrySparseIndexRelpath(std::string_view pkgName) -> std::expected<std::string, Error>;
 
 // Resolves registry alias or URL using CLI/dep override -> AGNI_REGISTRY_URL ->
 // <project>/.agni/config.toml -> <config_dir>/config.toml -> default URL, then hydrates
 // config.json (online or from cache if offline) unless endpoints were explicitly specified.
-[[nodiscard]] std::expected<RegistryConfig, Error> try_resolve_registry_config(
-    const std::filesystem::path& project_root, const std::string& name_or_url = {},
-    bool offline = false, bool allow_remote_config = true);
+[[nodiscard]]
+auto TryResolveRegistryConfig(const std::filesystem::path& projectRoot, const std::string& nameOrUrl = {},
+                              bool offline = false, bool allowRemoteConfig = true)
+    -> std::expected<RegistryConfig, Error>;
 
 // Credential helpers (<config_dir>/credentials.toml, overridden on read by AGNI_REGISTRY_TOKEN).
-[[nodiscard]] std::expected<std::optional<std::string>, Error> try_load_registry_token(
-    const RegistryConfig& cfg);
-[[nodiscard]] std::expected<void, Error> try_save_registry_token(const RegistryConfig& cfg,
-                                                                 const std::string& token);
-[[nodiscard]] std::expected<bool, Error> try_remove_registry_token(const RegistryConfig& cfg);
+[[nodiscard]]
+auto TryLoadRegistryToken(const RegistryConfig& cfg) -> std::expected<std::optional<std::string>, Error>;
+[[nodiscard]]
+auto TrySaveRegistryToken(const RegistryConfig& cfg, const std::string& token) -> std::expected<void, Error>;
+[[nodiscard]]
+auto TryRemoveRegistryToken(const RegistryConfig& cfg) -> std::expected<bool, Error>;
 
 // Sparse index fetch (ETag / 304 conditional cache) and cache-only read.
-[[nodiscard]] std::expected<std::vector<RegistryIndexVersion>, Error> try_fetch_sparse_index(
-    const RegistryConfig& cfg, const std::string& pkgName, bool offline);
-[[nodiscard]] std::expected<std::vector<RegistryIndexVersion>, Error> try_read_cached_sparse_index(
-    const RegistryConfig& cfg, const std::string& pkgName);
+[[nodiscard]]
+auto TryFetchSparseIndex(const RegistryConfig& cfg, const std::string& pkgName, bool offline)
+    -> std::expected<std::vector<RegistryIndexVersion>, Error>;
+[[nodiscard]]
+auto TryReadCachedSparseIndex(const RegistryConfig& cfg, const std::string& pkgName)
+    -> std::expected<std::vector<RegistryIndexVersion>, Error>;
 
 // Zero-trust archive download + SHA-256 + strict POSIX ustar/PAX extraction + tree_checksum check.
-[[nodiscard]] std::expected<std::filesystem::path, Error> try_registry_checkout(
-    const RegistryConfig& cfg, const std::string& pkgName, const std::string& version,
-    const std::string& expectedArchiveSha256, const std::string& expectedTreeBlake3,
-    GitFetch fetch);
-const RegistryOrigin* registry_origin(const std::filesystem::path& root);
+[[nodiscard]]
+auto TryRegistryCheckout(const RegistryConfig& cfg, const std::string& pkgName, const std::string& version,
+                         const std::string& expectedArchiveSha256, const std::string& expectedTreeBlake3,
+                         GitFetch fetch) -> std::expected<std::filesystem::path, Error>;
+auto FindRegistryOrigin(const std::filesystem::path& root) -> const RegistryOrigin*;
 
 // Deterministic .tar.gz builder & strict bounded extractor.
-[[nodiscard]] std::expected<PackedArchive, Error> try_pack_package_tar_gz(
-    const std::filesystem::path& package_root);
-[[nodiscard]] std::expected<void, Error> try_unpack_verified_tar_gz(
-    const std::vector<uint8_t>& bytes, const std::filesystem::path& staging_dir);
+[[nodiscard]]
+auto TryPackPackageTarGz(const std::filesystem::path& packageRoot) -> std::expected<PackedArchive, Error>;
+[[nodiscard]]
+auto TryUnpackVerifiedTarGz(const std::vector<uint8_t>& bytes, const std::filesystem::path& stagingDir)
+    -> std::expected<void, Error>;
 
 // CLI auth / publish / yank / owner operations.
-[[nodiscard]] std::expected<std::string, Error> try_registry_whoami(const RegistryConfig& cfg,
-                                                                    const std::string& token);
-[[nodiscard]] std::expected<std::string, Error> try_registry_login_browser(
-    const RegistryConfig& cfg);
-[[nodiscard]] std::expected<std::string, Error> try_registry_login_device(
-    const RegistryConfig& cfg);
-[[nodiscard]] std::expected<PublishSummary, Error> try_registry_publish(
-    const std::filesystem::path& projectRoot, const std::string& registryOpt, bool dryRun,
-    bool allowDirty);
-[[nodiscard]] std::expected<void, Error> try_registry_yank(const RegistryConfig& cfg,
-                                                           const std::string& pkgName,
-                                                           const std::string& version, bool undo,
-                                                           const std::string& reason);
-[[nodiscard]] std::expected<std::vector<std::pair<std::string, std::string>>, Error>
-try_registry_owners(const RegistryConfig& cfg, const std::string& pkgName);
-[[nodiscard]] std::expected<void, Error> try_registry_owner_mutate(const RegistryConfig& cfg,
-                                                                   const std::string& pkgName,
-                                                                   const std::string& githubLogin,
-                                                                   bool add);
+[[nodiscard]]
+auto TryRegistryWhoami(const RegistryConfig& cfg, const std::string& token) -> std::expected<std::string, Error>;
+[[nodiscard]]
+auto TryRegistryLoginBrowser(const RegistryConfig& cfg) -> std::expected<std::string, Error>;
+[[nodiscard]]
+auto TryRegistryLoginDevice(const RegistryConfig& cfg) -> std::expected<std::string, Error>;
+[[nodiscard]]
+auto TryRegistryPublish(const std::filesystem::path& projectRoot, const std::string& registryOpt, bool dryRun,
+                        bool allowDirty) -> std::expected<PublishSummary, Error>;
+[[nodiscard]]
+auto TryRegistryYank(const RegistryConfig& cfg, const std::string& pkgName, const std::string& version, bool undo,
+                     const std::string& reason) -> std::expected<void, Error>;
+[[nodiscard]]
+auto TryRegistryOwners(const RegistryConfig& cfg, const std::string& pkgName)
+    -> std::expected<std::vector<std::pair<std::string, std::string>>, Error>;
+[[nodiscard]]
+auto TryRegistryOwnerMutate(const RegistryConfig& cfg, const std::string& pkgName, const std::string& githubLogin,
+                            bool add) -> std::expected<void, Error>;
 
 // Helpers exposed for testing or unit verification of archive/index helpers cleanly.
 } // namespace Agni::Project

@@ -76,8 +76,8 @@ void RejectBorrowedArgument(const Program& program, Source& source, Span span, c
                             const Type& argument, std::string_view name, const Unit* owner, bool call,
                             std::optional<Span> input)
 {
-    auto diagnostic = DiagnosticRules::error(
-        source, call ? DiagnosticRules::borrowed_call : DiagnosticRules::borrowed_type, span,
+    auto diagnostic = DiagnosticRules::Error(
+        source, call ? DiagnosticRules::k_BorrowedCall : DiagnosticRules::k_BorrowedType, span,
         BorrowedArgumentMessage(program, parameter, argument, name), call ? "call" : "instantiate-type",
         "Pass owned data or review the entire borrowing design. A struct that "
         "stores borrowed "

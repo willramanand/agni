@@ -178,13 +178,13 @@ auto Server::Initialize(const Json& params) -> Json
     ApplyHintSettings(params.Get("initializationOptions"));
     if (const auto* name = TargetSetting(params.Get("initializationOptions")))
     {
-        if (const auto* selected = name->empty() ? &host_target() : find_target(*name))
+        if (const auto* selected = name->empty() ? &HostTarget() : FindTarget(*name))
         {
             m_Target = selected;
         }
         else
         {
-            ShowMessage(1, "unknown Agni target profile '" + *name + "'; using '" + m_Target->name + "'");
+            ShowMessage(1, "unknown Agni target profile '" + *name + "'; using '" + m_Target->m_Name + "'");
         }
     }
     m_Testing = TestingSetting(params.Get("initializationOptions"));

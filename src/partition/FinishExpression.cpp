@@ -311,11 +311,11 @@ auto Instantiator::FinishClone(const Expr& e, E c) -> E
                     return c;
                 }
                 RecordFailure(*m_Program.m_Units[m_CurrentUnit]->m_Source,
-                              DiagnosticRules::make_unsafe_diagnostic(*m_Program.m_Units[m_CurrentUnit]->m_Source,
-                                                                      "storing a value whose cleanup may "
-                                                                      "release a Linear value in Uninit "
-                                                                      "requires an `unsafe { }` block",
-                                                                      e.m_Span));
+                              DiagnosticRules::MakeUnsafeDiagnostic(*m_Program.m_Units[m_CurrentUnit]->m_Source,
+                                                                    "storing a value whose cleanup may "
+                                                                    "release a Linear value in Uninit "
+                                                                    "requires an `unsafe { }` block",
+                                                                    e.m_Span));
                 RequestSerialBail("fail");
                 return c;
             }

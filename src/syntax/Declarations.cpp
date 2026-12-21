@@ -566,8 +566,8 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
             prefix.pop_back();
         }
         const Span k_FixSpan = prefix.empty() ? k_Kw.m_Span : Span{k_ModifiersStart, k_Kw.m_Span.m_End};
-        auto d = DiagnosticRules::error(
-            m_Source, DiagnosticRules::codegen_inline_keyword, k_FixSpan,
+        auto d = DiagnosticRules::Error(
+            m_Source, DiagnosticRules::k_CodegenInlineKeyword, k_FixSpan,
             "`" + k_Kw.m_Text + "` modifier has moved to `@codegen::" + k_Kw.m_Text + "`", "declare-inline-hint",
             "Move `" + k_Kw.m_Text + "` to `@codegen::" + k_Kw.m_Text + "` before the function declaration.");
         d.m_Fix = "@codegen::" + k_Kw.m_Text + (prefix.empty() ? "" : " " + prefix);

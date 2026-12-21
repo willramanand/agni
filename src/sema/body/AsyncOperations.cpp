@@ -130,7 +130,7 @@ auto EnsureAsyncOperation(Program& program, Unit& unit, Source& source, const Fu
             {
                 return {};
             }
-            settle_fields(*k_Found->second);
+            SettleFields(*k_Found->second);
         }
         return k_Found->second->m_Type;
     }
@@ -199,7 +199,7 @@ auto EnsureAsyncOperation(Program& program, Unit& unit, Source& source, const Fu
         {
             return op.m_Type;
         }
-        settle_fields(op);
+        SettleFields(op);
     }
     else
     {

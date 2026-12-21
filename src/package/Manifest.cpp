@@ -245,13 +245,13 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
             return PackageError("PKG0001", "[target] must be a table of [target.<name>] tables");
         }
         std::string known;
-        for (const auto& description : target_descriptions())
+        for (const auto& description : TargetDescriptions())
         {
-            known += (known.empty() ? "" : ", ") + std::string(description.name);
+            known += (known.empty() ? "" : ", ") + std::string(description.m_Name);
         }
         for (const auto& [name, node] : *targets)
         {
-            if (!find_target(name.str()))
+            if (!FindTarget(name.str()))
             {
                 return PackageError("PKG0001", "unknown target in [target.*]; targets are " + known);
             }
@@ -267,7 +267,7 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                 {
                     // H5.2: a known CPU of that target; values are never echoed.
                     const auto* cpu = value.as_string();
-                    const auto k_Error = cpu ? target_config_error(*find_target(name.str()), cpu->get(), {})
+                    const auto k_Error = cpu ? TargetConfigError(*FindTarget(name.str()), cpu->get(), {})
                                              : std::string("must be a string");
                     if (!k_Error.empty())
                     {
@@ -282,10 +282,10 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                 {
                     // H5.2: `+name` / `-name` changes of known features, bounded.
                     const auto* list = value.as_array();
-                    if (!list || list->size() > max_target_feature_changes)
+                    if (!list || list->size() > k_MaxTargetFeatureChanges)
                     {
                         return PackageError("PKG0001", k_Where + " features must be an array of at most " +
-                                                           std::to_string(max_target_feature_changes) +
+                                                           std::to_string(k_MaxTargetFeatureChanges) +
                                                            " `+name` / `-name` strings");
                     }
                     std::vector<std::string> changes;
@@ -298,8 +298,7 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                         }
                         changes.push_back(change->get());
                     }
-                    if (const auto k_Error = target_config_error(*find_target(name.str()), {}, changes);
-                        !k_Error.empty())
+                    if (const auto k_Error = TargetConfigError(*FindTarget(name.str()), {}, changes); !k_Error.empty())
                     {
                         auto message = k_Where;
                         message.append(" features: ").append(k_Error);
@@ -356,10 +355,10 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                 {
                     return PackageError("PKG0001", k_Where + " libraries must be an array of library names");
                 }
-                if (list->size() > max_link_libraries)
+                if (list->size() > k_MaxLinkLibraries)
                 {
                     return PackageError("PKG0001", k_Where + " libraries holds at most " +
-                                                       std::to_string(max_link_libraries) + " names");
+                                                       std::to_string(k_MaxLinkLibraries) + " names");
                 }
                 if (list->empty())
                 {
@@ -371,12 +370,12 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                 {
                     const auto* entry = (*list)[i].as_string();
                     const std::string k_At = k_Where + " libraries[" + std::to_string(i) + "]";
-                    if (!entry || !valid_link_library(entry->get()))
+                    if (!entry || !ValidLinkLibrary(entry->get()))
                     {
                         return PackageError("PKG0001", k_At +
                                                            " must be a bare library name: ASCII letters, "
                                                            "digits, '_', '.', '+' or '-', 1 to " +
-                                                           std::to_string(max_link_library_name) +
+                                                           std::to_string(k_MaxLinkLibraryName) +
                                                            " bytes, not starting with '-' or '.'");
                     }
                     if (std::find(names.begin(), names.end(), entry->get()) != names.end())
@@ -465,9 +464,9 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
         {
             return PackageError("PKG0001", "[profile] must be a table of [profile.dev] / [profile.release]");
         }
-        if (profiles->size() > Agni::max_build_features)
+        if (profiles->size() > Agni::k_MaxBuildFeatures)
         {
-            return PackageError("PKG0001", "[profile] declares more than " + std::to_string(Agni::max_build_features) +
+            return PackageError("PKG0001", "[profile] declares more than " + std::to_string(Agni::k_MaxBuildFeatures) +
                                                " profiles");
         }
         for (const auto& [name, node] : *profiles)
@@ -479,7 +478,7 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                 // name and value are never echoed.
                 const auto* custom = node.as_table();
                 const auto* inherits = custom && custom->size() == 1 ? (*custom)["inherits"].as_string() : nullptr;
-                if (!Agni::valid_build_name(name.str()) || !inherits ||
+                if (!Agni::ValidBuildName(name.str()) || !inherits ||
                     (inherits->get() != "dev" && inherits->get() != "release"))
                 {
                     return PackageError("PKG0001", "a custom [profile.<name>] (name: lowercase ASCII letters, "
@@ -501,11 +500,11 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                     // H1.5 slice 5c (D515): a compiler sanitizer set name or `none`;
                     // value never echoed.
                     const auto* text = value.as_string();
-                    const auto k_Set = text ? sanitizer_set(text->get()) : std::nullopt;
+                    const auto k_Set = text ? SanitizerSet(text->get()) : std::nullopt;
                     if (!text || (!k_Set && text->get() != "none"))
                     {
                         return PackageError("PKG0001", "[profile." + std::string(name.str()) + "] sanitize must be " +
-                                                           sanitizer_choices(true, true));
+                                                           SanitizerChoices(true, true));
                     }
                     (k_Dev ? package.m_SanitizeDev : package.m_SanitizeRelease) = k_Set ? *k_Set : std::string("none");
                     continue;
@@ -561,24 +560,24 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
         {
             return PackageError("PKG0001", "[features] must be a table of name = [features]");
         }
-        if (table->size() > Agni::max_build_features)
+        if (table->size() > Agni::k_MaxBuildFeatures)
         {
-            return PackageError("PKG0001", "[features] declares more than " + std::to_string(Agni::max_build_features) +
+            return PackageError("PKG0001", "[features] declares more than " + std::to_string(Agni::k_MaxBuildFeatures) +
                                                " features");
         }
         for (const auto& [name, node] : *table)
         {
             const auto* list = node.as_array();
             const bool k_IsDefault = name.str() == "default";
-            if (!list || (!k_IsDefault && !Agni::valid_build_name(name.str())))
+            if (!list || (!k_IsDefault && !Agni::ValidBuildName(name.str())))
             {
                 return PackageError("PKG0001", "a [features] entry is name = [\"feature\", ..] with a name of "
                                                "lowercase ASCII letters, digits, '_' or '-', at most 64 bytes");
             }
-            if (list->size() > Agni::max_build_features)
+            if (list->size() > Agni::k_MaxBuildFeatures)
             {
                 return PackageError("PKG0001", "a [features] entry lists more than " +
-                                                   std::to_string(Agni::max_build_features) + " features");
+                                                   std::to_string(Agni::k_MaxBuildFeatures) + " features");
             }
             std::vector<std::string> entries;
             for (const auto& item : *list)
@@ -589,9 +588,9 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                 // below / at resolution).
                 const auto k_Slash = text ? text->get().find('/') : std::string::npos;
                 if (!text ||
-                    (k_Slash == std::string::npos ? !Agni::valid_build_name(text->get())
+                    (k_Slash == std::string::npos ? !Agni::ValidBuildName(text->get())
                                                   : !ValidAlias(text->get().substr(0, k_Slash)) ||
-                                                        !Agni::valid_build_name(text->get().substr(k_Slash + 1))))
+                                                        !Agni::ValidBuildName(text->get().substr(k_Slash + 1))))
                 {
                     return PackageError("PKG0001", "[features] entries are \"feature\" or \"dependency/feature\" "
                                                    "(lowercase ASCII letters, digits, '_' or '-', at most 64 "
@@ -678,7 +677,7 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
     toml::table requirements;
     if (const auto* dependencies = data["dependencies"].as_table())
     {
-        const bool k_InRegistryPkg = registry_origin(package.m_Root) != nullptr;
+        const bool k_InRegistryPkg = FindRegistryOrigin(package.m_Root) != nullptr;
         for (const auto& [key, node] : *dependencies)
         {
             std::string alias{key.str()};
@@ -740,15 +739,15 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                     return std::unexpected(url.error());
                 }
                 spec.m_Url = std::move(*url);
-                if (!valid_git_url(spec.m_Url))
+                if (!ValidGitUrl(spec.m_Url))
                 {
                     return PackageError("PKG0001", "[dependencies] " + alias +
                                                        " git URL must use https://, ssh://, file://, or "
                                                        "user@host:path, <= 2048 bytes of safe printable ASCII "
                                                        "without spaces, '\\', brackets, or leading '-'");
                 }
-                if (const auto k_Here = git_location(root);
-                    k_Here && !k_Here->source->url.starts_with("file://") && spec.m_Url.starts_with("file://"))
+                if (const auto k_Here = FindGitLocation(root);
+                    k_Here && !k_Here->m_Source->m_Url.starts_with("file://") && spec.m_Url.starts_with("file://"))
                 {
                     return PackageError("PKG0001", "[dependencies] " + alias +
                                                        " inside a remote git package cannot depend on a file:// "
@@ -763,7 +762,7 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                         return std::unexpected(rev.error());
                     }
                     spec.m_Rev = std::move(*rev);
-                    if (!valid_git_rev_spec(spec.m_Rev))
+                    if (!ValidGitRevSpec(spec.m_Rev))
                     {
                         return PackageError("PKG0001", "[dependencies] " + alias +
                                                            " rev must be a 7- to 64-digit lower-case hex commit "
@@ -779,7 +778,7 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                         return std::unexpected(tag.error());
                     }
                     spec.m_Tag = std::move(*tag);
-                    if (!valid_git_ref(spec.m_Tag))
+                    if (!ValidGitRef(spec.m_Tag))
                     {
                         return PackageError("PKG0001", "[dependencies] " + alias +
                                                            " tag must be 1..256 bytes of safe "
@@ -796,7 +795,7 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                         return std::unexpected(br.error());
                     }
                     spec.m_Branch = std::move(*br);
-                    if (!valid_git_ref(spec.m_Branch))
+                    if (!ValidGitRef(spec.m_Branch))
                     {
                         return PackageError("PKG0001", "[dependencies] " + alias +
                                                            " branch must be 1..256 bytes of safe printable ASCII "
@@ -812,7 +811,7 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                         return std::unexpected(ver.error());
                     }
                     spec.m_Version = std::move(*ver);
-                    if (!valid_semver_req(spec.m_Version))
+                    if (!ValidSemverReq(spec.m_Version))
                     {
                         return PackageError("PKG0001", "[dependencies] " + alias +
                                                            " version must be a valid semver requirement "
@@ -840,7 +839,7 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                         return std::unexpected(sub.error());
                     }
                     spec.m_Subdir = std::move(*sub);
-                    if (!valid_git_subdir(spec.m_Subdir))
+                    if (!ValidGitSubdir(spec.m_Subdir))
                     {
                         return PackageError("PKG0001", "[dependencies] " + alias +
                                                            " subdir must be a safe package-relative path (1..256 "
@@ -856,7 +855,7 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                         return std::unexpected(pkg.error());
                     }
                     spec.m_Package = std::move(*pkg);
-                    if (!valid_git_package_name(spec.m_Package))
+                    if (!ValidGitPackageName(spec.m_Package))
                     {
                         return PackageError("PKG0001", "[dependencies] " + alias +
                                                            " package must be a valid package name (1..256 bytes "
@@ -881,7 +880,7 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                 {
                     if (!spec.m_Rev.empty())
                     {
-                        auto r = try_git_resolve_short_rev(spec.m_Url, spec.m_Rev, gitFetch);
+                        auto r = TryGitResolveShortRev(spec.m_Url, spec.m_Rev, gitFetch);
                         if (!r)
                         {
                             return std::unexpected(r.error());
@@ -890,7 +889,7 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                     }
                     else if (!spec.m_Tag.empty())
                     {
-                        auto r = try_git_resolve_tag(spec.m_Url, spec.m_Tag, gitFetch);
+                        auto r = TryGitResolveTag(spec.m_Url, spec.m_Tag, gitFetch);
                         if (!r)
                         {
                             return std::unexpected(r.error());
@@ -900,7 +899,7 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                     }
                     else if (!spec.m_Branch.empty())
                     {
-                        auto r = try_git_resolve_branch(spec.m_Url, spec.m_Branch, gitFetch);
+                        auto r = TryGitResolveBranch(spec.m_Url, spec.m_Branch, gitFetch);
                         if (!r)
                         {
                             return std::unexpected(r.error());
@@ -909,13 +908,12 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                     }
                     else
                     {
-                        const auto k_Tags = try_git_list_tags(spec.m_Url, gitFetch);
+                        const auto k_Tags = TryGitListTags(spec.m_Url, gitFetch);
                         if (!k_Tags)
                         {
                             return std::unexpected(k_Tags.error());
                         }
-                        const auto k_Picked =
-                            select_semver_tag(*k_Tags, {spec.m_Version}, spec.m_Package, spec.m_Subdir);
+                        const auto k_Picked = SelectSemverTag(*k_Tags, {spec.m_Version}, spec.m_Package, spec.m_Subdir);
                         if (!k_Picked)
                         {
                             return PackageError("PKG0002", "no tag in " + spec.m_Url +
@@ -923,11 +921,11 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                                                                "'" +
                                                                spec.m_Version + "'");
                         }
-                        chosen.m_Rev = k_Picked->rev;
-                        chosen.m_ResolvedTag = k_Picked->tag;
+                        chosen.m_Rev = k_Picked->m_Rev;
+                        chosen.m_ResolvedTag = k_Picked->m_Tag;
                     }
                 }
-                const auto k_CheckoutRes = try_git_checkout(spec.m_Url, chosen.m_Rev, gitFetch);
+                const auto k_CheckoutRes = TryGitCheckout(spec.m_Url, chosen.m_Rev, gitFetch);
                 if (!k_CheckoutRes)
                 {
                     return std::unexpected(k_CheckoutRes.error());
@@ -986,7 +984,7 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                                         chosen.m_Rev,  actualSubdir,   spec.m_Rev,          spec.m_Tag,
                                         spec.m_Branch, spec.m_Package, chosen.m_ResolvedTag};
                 dependency.m_IsGitSource = true;
-                if (!spec.m_Rev.empty() && valid_git_rev(spec.m_Rev) && spec.m_Subdir.empty() && spec.m_Package.empty())
+                if (!spec.m_Rev.empty() && ValidGitRev(spec.m_Rev) && spec.m_Subdir.empty() && spec.m_Package.empty())
                 {
                     locked = toml::table{{"git", spec.m_Url}, {"rev", spec.m_Rev}, {"version", ""}};
                 }
@@ -1065,26 +1063,26 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                         regPkgName = std::move(*pkg);
                     }
                 }
-                if (!valid_semver_req(reqVersion))
+                if (!ValidSemverReq(reqVersion))
                 {
                     return PackageError("PKG0001", "[dependencies] " + alias +
                                                        " version must be a valid semver "
                                                        "requirement");
                 }
-                if (!valid_registry_package_name(regPkgName))
+                if (!ValidRegistryPackageName(regPkgName))
                 {
                     return PackageError("PKG0001", "[dependencies] " + alias +
                                                        " package must be a valid registry package "
                                                        "name");
                 }
-                const bool k_RemoteCfg = (registryResolver == nullptr) && (gitFetch == GitFetch::allowed);
+                const bool k_RemoteCfg = (registryResolver == nullptr) && (gitFetch == GitFetch::Allowed);
                 const auto k_RegCfg =
-                    try_resolve_registry_config(workspace, rawRegistry, gitFetch == GitFetch::offline, k_RemoteCfg);
+                    TryResolveRegistryConfig(workspace, rawRegistry, gitFetch == GitFetch::Offline, k_RemoteCfg);
                 if (!k_RegCfg)
                 {
                     return std::unexpected(k_RegCfg.error());
                 }
-                const RegistryDepSpec k_Spec{k_RegCfg->canonical_url, regPkgName, reqVersion};
+                const RegistryDepSpec k_Spec{k_RegCfg->m_CanonicalUrl, regPkgName, reqVersion};
                 RegistryResolvedChoice chosen;
                 if (registryResolver)
                 {
@@ -1101,8 +1099,7 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                 }
                 else
                 {
-                    const auto k_Versions =
-                        try_fetch_sparse_index(*k_RegCfg, regPkgName, gitFetch != GitFetch::allowed);
+                    const auto k_Versions = TryFetchSparseIndex(*k_RegCfg, regPkgName, gitFetch != GitFetch::Allowed);
                     if (!k_Versions)
                     {
                         return std::unexpected(k_Versions.error());
@@ -1111,12 +1108,12 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                     std::optional<SemVer> bestSv;
                     for (const auto& v : *k_Versions)
                     {
-                        if (v.yanked)
+                        if (v.m_Yanked)
                         {
                             continue;
                         }
-                        const auto k_Sv = parse_semver(v.vers);
-                        if (k_Sv && semver_req_matches(*k_Sv, reqVersion) && (!bestSv || *k_Sv > *bestSv))
+                        const auto k_Sv = ParseSemver(v.m_Vers);
+                        if (k_Sv && SemverReqMatches(*k_Sv, reqVersion) && (!bestSv || *k_Sv > *bestSv))
                         {
                             best = &v;
                             bestSv = *k_Sv;
@@ -1131,22 +1128,22 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                         msg += '\'';
                         return PackageError("PKG0002", msg);
                     }
-                    chosen = {best->vers, best->cksum, best->tree_blake3, *k_RegCfg};
+                    chosen = {best->m_Vers, best->m_Cksum, best->m_TreeBlake3, *k_RegCfg};
                 }
-                const auto k_CheckoutRes = try_registry_checkout(chosen.m_Cfg, regPkgName, chosen.m_Version,
-                                                                 chosen.m_ArchiveSha256, chosen.m_TreeBlake3, gitFetch);
+                const auto k_CheckoutRes = TryRegistryCheckout(chosen.m_Cfg, regPkgName, chosen.m_Version,
+                                                               chosen.m_ArchiveSha256, chosen.m_TreeBlake3, gitFetch);
                 if (!k_CheckoutRes)
                 {
                     return std::unexpected(k_CheckoutRes.error());
                 }
                 const Fs::path& checkout = *k_CheckoutRes;
                 dependency = Dependency{checkout, checkout, reqVersion};
-                dependency.m_Registry = chosen.m_Cfg.canonical_url;
+                dependency.m_Registry = chosen.m_Cfg.m_CanonicalUrl;
                 dependency.m_RegistryPackage = regPkgName;
                 dependency.m_ArchiveSha256 = chosen.m_ArchiveSha256;
                 dependency.m_IsRegistrySource = true;
                 locked = toml::table{
-                    {"registry", chosen.m_Cfg.canonical_url}, {"package", regPkgName}, {"version", reqVersion}};
+                    {"registry", chosen.m_Cfg.m_CanonicalUrl}, {"package", regPkgName}, {"version", reqVersion}};
             }
             else
             {
@@ -1166,7 +1163,7 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                 }
                 Fs::path selected;
                 Fs::path logicalSelected;
-                const auto k_Here = git_location(root);
+                const auto k_Here = FindGitLocation(root);
                 if (k_Here)
                 {
                     // A fetched package's path dependencies stay inside its checkout, at
@@ -1179,7 +1176,7 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                         return PackageError("PKG0001", "package source paths must be relative: " + *path);
                     }
                     auto contained =
-                        ContainedPath(k_Here->checkout, (Fs::path(k_Here->subdir) / *path).generic_string());
+                        ContainedPath(k_Here->m_Checkout, (Fs::path(k_Here->m_Subdir) / *path).generic_string());
                     if (!contained)
                     {
                         return std::unexpected(contained.error());
@@ -1214,11 +1211,11 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                 dependency = Dependency{selected, logicalSelected, version};
                 // A target inside a fetched checkout is identified by the checkout,
                 // never by where the cache happens to sit on this machine.
-                if (const auto k_Target = git_location(selected))
+                if (const auto k_Target = FindGitLocation(selected))
                 {
-                    dependency.m_Git = k_Target->source->url;
-                    dependency.m_Rev = k_Target->source->rev;
-                    dependency.m_Subdir = k_Target->subdir;
+                    dependency.m_Git = k_Target->m_Source->m_Url;
+                    dependency.m_Rev = k_Target->m_Source->m_Rev;
+                    dependency.m_Subdir = k_Target->m_Subdir;
                 }
                 const std::string k_LockedDepPath =
                     k_Here ? PortablePath(selected, root) : PortablePath(logicalSelected, package.m_LogicalRoot);
@@ -1232,17 +1229,17 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
             if (requirement && requirement->contains("features"))
             {
                 const auto* list = (*requirement)["features"].as_array();
-                if (!list || list->size() > Agni::max_build_features)
+                if (!list || list->size() > Agni::k_MaxBuildFeatures)
                 {
                     return PackageError("PKG0001", "[dependencies] " + alias +
                                                        " features must be an array of at most " +
-                                                       std::to_string(Agni::max_build_features) + " names");
+                                                       std::to_string(Agni::k_MaxBuildFeatures) + " names");
                 }
                 toml::array names;
                 for (const auto& item : *list)
                 {
                     const auto* name = item.as_string();
-                    if (!name || !Agni::valid_build_name(name->get()))
+                    if (!name || !Agni::ValidBuildName(name->get()))
                     {
                         return PackageError("PKG0001", "[dependencies] " + alias +
                                                            " features name features of that package "
@@ -1430,22 +1427,22 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
     package.m_Declaration = LockFingerprint(FormatDocument(resolution));
     // RF2.c PK.1: a git package's identity is its (url, rev) plus, for a package
     // nested in the checkout, its path inside it; never the cache location.
-    if (const auto k_At = git_location(root))
+    if (const auto k_At = FindGitLocation(root))
     {
-        package.m_Git = k_At->source->url;
-        package.m_Rev = k_At->source->rev;
-        package.m_Checksum = k_At->source->checksum;
-        package.m_Subdir = k_At->subdir;
+        package.m_Git = k_At->m_Source->m_Url;
+        package.m_Rev = k_At->m_Source->m_Rev;
+        package.m_Checksum = k_At->m_Source->m_Checksum;
+        package.m_Subdir = k_At->m_Subdir;
         package.m_Id =
             "p_" + LockFingerprint(package.m_Name + '\n' + package.m_Version + '\n' + "git+" + package.m_Git + '#' +
                                    package.m_Rev + (package.m_Subdir.empty() ? "" : "/" + package.m_Subdir));
         return package;
     }
-    if (const auto k_Reg = registry_origin(root))
+    if (const auto k_Reg = FindRegistryOrigin(root))
     {
-        package.m_Registry = k_Reg->registry;
-        package.m_ArchiveSha256 = k_Reg->archive_sha256;
-        package.m_Checksum = k_Reg->checksum;
+        package.m_Registry = k_Reg->m_Registry;
+        package.m_ArchiveSha256 = k_Reg->m_ArchiveSha256;
+        package.m_Checksum = k_Reg->m_Checksum;
         package.m_Id = "p_" + LockFingerprint(package.m_Name + '\n' + package.m_Version + '\n' + "registry+" +
                                               package.m_Registry + '#' + package.m_ArchiveSha256);
         return package;

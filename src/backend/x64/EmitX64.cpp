@@ -25,11 +25,11 @@ auto FastX64Eligible(const TargetDescription& target, int optLevel, const Loweri
     {
         return false;
     }
-    if (std::string_view(target.arch) != "x86_64")
+    if (std::string_view(target.m_Arch) != "x86_64")
     {
         return false;
     }
-    const std::string_view k_Os(target.os);
+    const std::string_view k_Os(target.m_Os);
     if (k_Os != "windows" && k_Os != "linux")
     {
         return false;
@@ -51,7 +51,7 @@ auto EmitCguFastX64(const Program& program, const Partition& partition, size_t c
     -> FastX64Result
 {
     FastX64Result out;
-    const bool k_IsWindows = std::string_view(program.m_Target->os) == "windows";
+    const bool k_IsWindows = std::string_view(program.m_Target->m_Os) == "windows";
     const bool k_DebugLines = options.m_Debug == LoweringOptions::Debug::Lines;
     Lowering::IrTypes types;
     X64::FastX64Sink sink(types, k_IsWindows, k_DebugLines);

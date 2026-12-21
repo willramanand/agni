@@ -133,7 +133,7 @@ auto PublishObjectManifest(const Partition& cgus, const CacheState& cacheState, 
     // whose records then fail verification and only cause rebuilds. Test hook
     // (P1c 14c): die here like a killed build, no cleanup (staging stays).
     const auto k_CacheFault = TryEnvironmentValue("AGNI_INTERNAL_CACHE_FAULT");
-    if (!daemon_is_server_process() && k_CacheFault && *k_CacheFault == "before-manifest")
+    if (!DaemonIsServerProcess() && k_CacheFault && *k_CacheFault == "before-manifest")
     {
         std::fflush(nullptr);
         std::_Exit(75);

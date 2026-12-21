@@ -3,20 +3,24 @@
 #include <cstddef>
 #include <string>
 
-namespace Agni {
+namespace Agni
+{
 struct Unit;
-bool can_import_name(const Unit& unit, const std::string& name);
+auto CanImportName(const Unit& unit, const std::string& name) -> bool;
 // The parser gives flat imports a declaration span, but a grouped import
 // has a separate span for each item. Never insert inside a group.
-struct ImportInsertion {
-    size_t at = 0;
-    bool top = false;
-    bool crlf = false;
-    bool inline_code = false;
-    std::string line(const std::string& import) const {
-        const std::string newline = crlf ? "\r\n" : "\n";
-        return top ? import + newline : newline + import + (inline_code ? newline : "");
+struct ImportInsertion
+{
+    size_t m_At = 0;
+    bool m_Top = false;
+    bool m_Crlf = false;
+    bool m_InlineCode = false;
+    [[nodiscard]]
+    auto Line(const std::string& import) const -> std::string
+    {
+        const std::string k_Newline = m_Crlf ? "\r\n" : "\n";
+        return m_Top ? import + k_Newline : k_Newline + import + (m_InlineCode ? k_Newline : "");
     }
 };
-ImportInsertion import_position(const std::string& text, size_t last_import_end);
+auto ImportPosition(const std::string& text, size_t lastImportEnd) -> ImportInsertion;
 } // namespace Agni

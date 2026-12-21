@@ -33,10 +33,10 @@ auto SharedDependencyPlan::Key(bool includeRuntime) const -> DevDepsKeyInput
 {
     DevDepsKeyInput key;
     key.m_Triple = m_FilePlan.m_Triple;
-    key.m_Arch = m_FilePlan.m_Selected->arch;
+    key.m_Arch = m_FilePlan.m_Selected->m_Arch;
     key.m_DebugName = m_FilePlan.m_DebugName;
     key.m_LinkerIdentity =
-        m_BuildIdentity.m_Request.toolchain.linker + "\n" + m_BuildIdentity.m_Request.toolchain.environment;
+        m_BuildIdentity.m_Request.m_Toolchain.m_Linker + "\n" + m_BuildIdentity.m_Request.m_Toolchain.m_Environment;
     key.m_RuntimeFp = m_BuildIdentity.m_RuntimeFp;
     key.m_Int128Fp = m_BuildIdentity.m_Int128Fp;
     key.m_SystemLinks = m_Runtime.m_SystemLinks;
@@ -214,7 +214,7 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const
                                                  /*windowsOs=*/true, m_LinkThreads, &spawnedDllLinker);
                 if (spawnedDllLinker)
                 {
-                    ++m_Timings.counters.processes_spawned;
+                    ++m_Timings.m_Counters.m_ProcessesSpawned;
                 }
                 if (shared.m_Result)
                 {
@@ -269,7 +269,7 @@ void SharedDependencyPlan::PrepareElf(SharedDependencies& shared) const
                            m_LinkThreads, &spawnedSoLinker);
         if (spawnedSoLinker)
         {
-            ++m_Timings.counters.processes_spawned;
+            ++m_Timings.m_Counters.m_ProcessesSpawned;
         }
         if (shared.m_Result)
         {

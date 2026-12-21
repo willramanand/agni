@@ -84,12 +84,12 @@ void CheckTraits(Program& program, const PhaseUnits& units, DeclarationRecovery&
 {
     program.m_StrictCapabilityPromises = k_StrictCapabilityPromises;
     CapabilityGraph graph;
-    graph.set_strict_promises(program.m_StrictCapabilityPromises);
+    graph.SetStrictPromises(program.m_StrictCapabilityPromises);
     if (!program.m_CapFormulas)
     {
         program.m_CapFormulas = std::make_shared<CapFormulaGraph>();
     }
-    graph.set_formula_graph(program.m_CapFormulas);
+    graph.SetFormulaGraph(program.m_CapFormulas);
     for (const size_t k_Index : units.DeclarationOrder())
     {
         const auto& unit = program.m_Units[k_Index];
@@ -98,7 +98,7 @@ void CheckTraits(Program& program, const PhaseUnits& units, DeclarationRecovery&
         {
             if (!structure.m_Poisoned && !structure.m_SnapshotHydrated)
             {
-                graph.add(structure, program.IsLangItem(LangItem::InteriorMut, &structure),
+                graph.Add(structure, program.IsLangItem(LangItem::InteriorMut, &structure),
                           StructureHasNoPadding(program, structure));
             }
         }
@@ -106,7 +106,7 @@ void CheckTraits(Program& program, const PhaseUnits& units, DeclarationRecovery&
         {
             if (!enumeration.m_Poisoned && !enumeration.m_SnapshotHydrated)
             {
-                graph.add(enumeration);
+                graph.Add(enumeration);
             }
         }
     }
@@ -114,31 +114,31 @@ void CheckTraits(Program& program, const PhaseUnits& units, DeclarationRecovery&
     {
         if (!instance->m_Poisoned && !instance->m_SnapshotHydrated)
         {
-            graph.add(*instance, false, StructureHasNoPadding(program, *instance));
+            graph.Add(*instance, false, StructureHasNoPadding(program, *instance));
         }
     }
     for (const auto& instance : program.m_EnumerationInstances)
     {
         if (!instance->m_Poisoned && !instance->m_SnapshotHydrated)
         {
-            graph.add(*instance);
+            graph.Add(*instance);
         }
     }
     for (const auto& tuple : program.m_TupleStructures)
     {
         if (!tuple->m_Poisoned && !tuple->m_SnapshotHydrated)
         {
-            graph.add(*tuple, false, StructureHasNoPadding(program, *tuple));
+            graph.Add(*tuple, false, StructureHasNoPadding(program, *tuple));
         }
     }
     for (const auto& closure : program.m_ClosureEnvironments)
     {
         if (!closure->m_Poisoned && !closure->m_SnapshotHydrated)
         {
-            graph.add(*closure, false, StructureHasNoPadding(program, *closure));
+            graph.Add(*closure, false, StructureHasNoPadding(program, *closure));
         }
     }
-    graph.settle();
+    static_cast<void>(graph.Settle());
     program.m_TraitsFinal = true;
     for (const size_t k_Index : units.DeclarationOrder())
     {

@@ -93,7 +93,7 @@ auto SanitizerLinkArguments(std::string_view set) -> std::expected<std::vector<s
     std::vector<std::string> arguments;
     for (const auto* const* at = captured; at && *at; ++at)
     {
-        auto resolved = native_tools::sanitizer_argument(*at);
+        auto resolved = NativeTools::SanitizerArgument(*at);
         if (!resolved)
         {
             return std::unexpected("missing compiler-rt for selected AGNI_CLANG");
@@ -228,7 +228,7 @@ auto LinkerThreadArguments(std::string_view os, std::size_t threads) -> std::vec
     {
         return {};
     }
-    const std::string k_LinkerName = native_tools::linker().filename().string();
+    const std::string k_LinkerName = NativeTools::Linker().filename().string();
     if (!LinkInternal::AsciiIContains(k_LinkerName, "lld"))
     {
         return {};
@@ -250,7 +250,7 @@ auto ThinLtoCacheArguments(std::string_view os, const Fs::path& cacheDir, bool i
     {
         return {};
     }
-    const std::string k_LinkerName = native_tools::linker().filename().string();
+    const std::string k_LinkerName = NativeTools::Linker().filename().string();
     if (!LinkInternal::AsciiIContains(k_LinkerName, "lld"))
     {
         return {};
@@ -268,7 +268,7 @@ auto ThinLtoCacheArguments(std::string_view os, const Fs::path& cacheDir, bool i
 
 auto AsanRuntimeDll() -> Fs::path
 {
-    return native_tools::runtime_file(CRUX_ASAN_DLL);
+    return NativeTools::RuntimeFile(CRUX_ASAN_DLL);
 }
 
 } // namespace Agni

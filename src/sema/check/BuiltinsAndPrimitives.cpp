@@ -42,17 +42,17 @@ auto Checker::AtomicMethodType(const Type& receiver, const std::string& name, Sp
 {
     const Structure* atomic = AtomicStructure(receiver);
     bool isExplicit = false;
-    const auto* op = atomic ? find_atomic_method(name, isExplicit) : nullptr;
+    const auto* op = atomic ? FindAtomicMethod(name, isExplicit) : nullptr;
     if (!op)
     {
         return std::nullopt;
     }
     const Type& value = atomic->m_InstanceArgs[0];
-    if (op->name == "store")
+    if (op->m_Name == "store")
     {
         return Type{"void"};
     }
-    if (op->orders == 2)
+    if (op->m_Orders == 2)
     {
         auto out = ResolveLocalType(m_Program, m_Unit, m_Scopes, Type::Result(value, value), span);
         return Aborted() ? std::nullopt : std::optional<Type>{std::move(out)};
@@ -136,10 +136,10 @@ void Checker::AtomicWidth(const Type& value, const AtomicOperation& op, Span spa
     }
     const bool k_Pointer = value.Pointer() || value.NullNiche(); // H4.2c: `T*?` too
     const bool k_Flag = value.m_Form == Type::Form::Named && value.m_Name.Str() == "bool";
-    if (!atomic_method_allowed(op, k_Pointer, k_Flag))
+    if (!AtomicMethodAllowed(op, k_Pointer, k_Flag))
     {
         FailNonthrowing(m_S, "E0102",
-                        std::string(op.name)
+                        std::string(op.m_Name)
                             .append(" needs an integer Atomic<T>; `")
                             .append(DisplayType(value))
                             .append(k_Pointer ? "` atomics have load / store / swap / compare_exchange "
@@ -156,7 +156,7 @@ void Checker::AtomicWidth(const Type& value, const AtomicOperation& op, Span spa
 auto Checker::AtomicMethod(E& e) -> bool
 {
     bool isExplicit = false;
-    const AtomicOperation* op = find_atomic_method(e->m_Text, isExplicit);
+    const AtomicOperation* op = FindAtomicMethod(e->m_Text, isExplicit);
     if (!op)
     {
         return false;
@@ -172,7 +172,7 @@ auto Checker::AtomicMethod(E& e) -> bool
         return false;
     }
     const Type k_Value = atomic->m_InstanceArgs[0];
-    const size_t k_Want = 1 + op->values + (isExplicit ? op->orders : 0);
+    const size_t k_Want = 1 + op->m_Values + (isExplicit ? op->m_Orders : 0);
     if (e->m_TypeArgs)
     {
         FailNonthrowing(m_S, "E0127", std::string(e->m_Text).append(" is not generic; drop the type arguments"),
@@ -204,7 +204,7 @@ auto Checker::AtomicMethod(E& e) -> bool
     {
         return false;
     }
-    for (size_t i = 1; i <= op->values; ++i)
+    for (size_t i = 1; i <= op->m_Values; ++i)
     {
         Expression(e->m_Args[i], k_Value);
         if (Aborted())
@@ -215,23 +215,23 @@ auto Checker::AtomicMethod(E& e) -> bool
     std::string orders = "seq_cst";
     if (isExplicit)
     {
-        const std::string_view k_Role = op->name == "load" ? "load" : op->name == "store" ? "store" : "rmw";
-        orders = AtomicOrder(e->m_Args[1 + op->values], k_Role);
+        const std::string_view k_Role = op->m_Name == "load" ? "load" : op->m_Name == "store" ? "store" : "rmw";
+        orders = AtomicOrder(e->m_Args[1 + op->m_Values], k_Role);
         if (Aborted())
         {
             return false;
         }
-        if (op->orders == 2)
+        if (op->m_Orders == 2)
         {
-            orders.append(",").append(AtomicOrder(e->m_Args[2 + op->values], "failure"));
+            orders.append(",").append(AtomicOrder(e->m_Args[2 + op->m_Values], "failure"));
             if (Aborted())
             {
                 return false;
             }
         }
-        e->m_Args.resize(1 + op->values); // constant cases: nothing to evaluate
+        e->m_Args.resize(1 + op->m_Values); // constant cases: nothing to evaluate
     }
-    else if (op->orders == 2)
+    else if (op->m_Orders == 2)
     {
         orders = "seq_cst,seq_cst";
     }
@@ -239,11 +239,11 @@ auto Checker::AtomicMethod(E& e) -> bool
     e->m_LinkName = orders;
     e->m_CastType = k_Value;
     e->m_IsPlace = false;
-    if (op->name == "store")
+    if (op->m_Name == "store")
     {
         e->m_Type = Type{"void"};
     }
-    else if (op->orders == 2)
+    else if (op->m_Orders == 2)
     {
         e->m_Type = ResolveLocalType(m_Program, m_Unit, m_Scopes, Type::Result(k_Value, k_Value), e->m_Span);
         if (Aborted())
@@ -255,7 +255,7 @@ auto Checker::AtomicMethod(E& e) -> bool
     {
         e->m_Type = k_Value;
     }
-    e->m_Text = std::string("atomic.").append(op->name);
+    e->m_Text = std::string("atomic.").append(op->m_Name);
     return true;
 }
 // `atomic::fence(.acquire)` / `atomic::compiler_fence(.seq_cst)`; false for any other call.
@@ -441,8 +441,8 @@ void Checker::PointerMethod(E& e)
         e->m_Text.starts_with("read") || e->m_Text.starts_with("write") || e->m_Text == "drop_in_place";
     if (k_Info.m_Unsafe && m_UnsafeDepth == 0)
     {
-        RecordStop(m_S, DiagnosticRules::error(
-                            m_S, DiagnosticRules::missing_unsafe, e->m_Span,
+        RecordStop(m_S, DiagnosticRules::Error(
+                            m_S, DiagnosticRules::k_MissingUnsafe, e->m_Span,
                             "'p." + e->m_Text + "' requires an `unsafe { }` block (" +
                                 (k_Access              ? std::string("p must point to a live, initialized value")
                                  : e->m_Text == "diff" ? std::string("both pointers must be in one allocation")

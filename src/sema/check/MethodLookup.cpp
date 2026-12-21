@@ -269,8 +269,8 @@ auto Checker::InferLiteral(E& e, const std::optional<Type>& expected, std::vecto
         if (!shape.m_Generics[i].m_Ref && shape.m_Generics[i].m_FnSignature && shape.m_Generics[i].m_TransferBound &&
             StoresBorrow(boundType))
         {
-            auto diagnostic = DiagnosticRules::error(
-                m_S, DiagnosticRules::borrow_transfer_capture, e->m_Span,
+            auto diagnostic = DiagnosticRules::Error(
+                m_S, DiagnosticRules::k_BorrowTransferCapture, e->m_Span,
                 "closure for '" + shape.m_Generics[i].m_Name + "' in '" + templateName +
                     "' borrows its captures, but a Transfer closure may outlive this frame "
                     "(move them in with `fn [move x, ..]`)",
@@ -869,9 +869,9 @@ void Checker::ValidateQualification(const E& e)
                 FailNonthrowing(m_S, "E0003", "use '.' for type members; '::' qualifies imported modules", e->m_Span);
                 return;
             }
-            RecordStop(m_S, DiagnosticRules::with_subject(m_S, "E0110",
-                                                          "unknown or unimported module path '" + k_Prefix + "'",
-                                                          e->m_Span, MissingModule{k_Prefix}));
+            RecordStop(m_S, DiagnosticRules::WithSubject(m_S, "E0110",
+                                                         "unknown or unimported module path '" + k_Prefix + "'",
+                                                         e->m_Span, MissingModule{k_Prefix}));
             return;
         }
     }
@@ -1101,13 +1101,13 @@ auto Checker::Qualified(const std::string& name, Span span) -> std::pair<Module*
             MemoryLayoutQuery(std::string_view(name).substr(k_Dot + 1)))
         {
             const auto k_At = IdentifierSpan(m_S.m_Text, span, k_Alias);
-            RecordStop(m_S, DiagnosticRules::with_subject(m_S, "E0110",
-                                                          "unknown module alias 'memory': add `import std::memory;`",
-                                                          k_At.m_End ? k_At : span, MissingModule{k_Alias}));
+            RecordStop(m_S, DiagnosticRules::WithSubject(m_S, "E0110",
+                                                         "unknown module alias 'memory': add `import std::memory;`",
+                                                         k_At.m_End ? k_At : span, MissingModule{k_Alias}));
             return {nullptr, {}};
         }
-        RecordStop(m_S, DiagnosticRules::with_subject(m_S, "E0110", "unknown module alias '" + k_Alias + "'", span,
-                                                      MissingModule{k_Alias}));
+        RecordStop(m_S, DiagnosticRules::WithSubject(m_S, "E0110", "unknown module alias '" + k_Alias + "'", span,
+                                                     MissingModule{k_Alias}));
         return {nullptr, {}};
     }
     return *imported;
@@ -1476,7 +1476,7 @@ auto Checker::FindFunction(const std::string& name, Span span) -> Function*
             {
                 if (target != &m_Module && !fp->m_PublicSymbol)
                 {
-                    RecordStop(m_S, DiagnosticRules::with_subject(
+                    RecordStop(m_S, DiagnosticRules::WithSubject(
                                         m_S, "E0111", "function '" + name + "' is private to module " + target->m_Name,
                                         span, PrivateDeclaration{target->m_Name, fp->m_Name, fp->m_Span}));
                     return nullptr;
@@ -1497,7 +1497,7 @@ auto Checker::FindFunction(const std::string& name, Span span) -> Function*
         {
             if (target != &m_Module && !f.m_PublicSymbol)
             {
-                RecordStop(m_S, DiagnosticRules::with_subject(
+                RecordStop(m_S, DiagnosticRules::WithSubject(
                                     m_S, "E0111", "function '" + name + "' is private to module " + target->m_Name,
                                     span, PrivateDeclaration{target->m_Name, f.m_Name, f.m_Span}));
                 return nullptr;

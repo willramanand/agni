@@ -101,9 +101,9 @@ auto BodySymbols::Bind(const std::string& name, const Type& type, bool mut, Span
     }
     if (m_Scopes.Current().contains(name))
     {
-        RecordThreadStop(m_Source, DiagnosticRules::with_subject(m_Source, "E0101",
-                                                                 "duplicate name in the same block: '" + name + "'",
-                                                                 span, DuplicateBinding{name}));
+        RecordThreadStop(m_Source, DiagnosticRules::WithSubject(m_Source, "E0101",
+                                                                "duplicate name in the same block: '" + name + "'",
+                                                                span, DuplicateBinding{name}));
         return -1;
     }
     const int k_Id = FreshId(span);

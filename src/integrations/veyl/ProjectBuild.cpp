@@ -66,7 +66,7 @@ struct Sdk
 
 auto SdkFor(const std::string& target) -> std::expected<Sdk, Error>
 {
-    if (target != host_target().name)
+    if (target != HostTarget().m_Name)
     {
         return Internal::PackageError("PKG0001", "[veyl] requires a native SDK for target " + target);
     }
@@ -475,7 +475,7 @@ auto Generate(const Package& package, const ProjectInputs& options, const Sdk& s
         auto selRes = TryParseToml(*selText, options.m_Models.string());
         if (!selRes)
         {
-            return Internal::PackageError("PKG0001", selRes.error().description);
+            return Internal::PackageError("PKG0001", selRes.error().m_Description);
         }
         const auto& selection = *selRes;
         const auto k_Source =

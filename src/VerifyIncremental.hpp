@@ -17,18 +17,18 @@
 #include <string>
 #include <vector>
 
-namespace Agni {
+namespace Agni
+{
 // Record lines (tab-separated): "crux-build-record-1", "output <abs path>", "noop 0|1", then one
 // "cgu <index> <name> <key hex> <digest hex> <reused 0|1> <object path>" per CGU.
-std::string build_record_header(const std::filesystem::path& output, bool noop);
-std::string build_record_cgu(size_t index, const std::string& name, const std::string& key,
-                             const std::string& digest, bool reused,
-                             const std::filesystem::path& object);
+auto BuildRecordHeader(const std::filesystem::path& output, bool noop) -> std::string;
+auto BuildRecordCgu(size_t index, const std::string& name, const std::string& key, const std::string& digest,
+                    bool reused, const std::filesystem::path& object) -> std::string;
 // The arguments after argv[0] without `--verify-incremental` when this invocation is a build to
 // verify (the flag, or AGNI_VERIFY_INCREMENTAL set to anything but "" / "0"); nothing otherwise
 // (the flag on another command is then refused by the compiler's own option parser).
-std::optional<std::vector<std::string>> verify_incremental_arguments(int argc, char** argv);
+auto VerifyIncrementalArguments(int argc, char** argv) -> std::optional<std::vector<std::string>>;
 // Runs both builds and compares them; returns the incremental build's exit code, or 1 on a
 // difference.
-int verify_incremental(const std::vector<std::string>& arguments);
+auto VerifyIncremental(const std::vector<std::string>& arguments) -> int;
 } // namespace Agni

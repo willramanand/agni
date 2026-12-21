@@ -26,7 +26,7 @@ auto ElapsedMilliseconds(std::chrono::steady_clock::time_point start) -> double
 
 void ProjectReport::Emit(int code, const std::string& diagnostic, const std::string& message) const
 {
-    Agni::progress::stop(); // the report never lands on the progress line
+    Agni::Progress::Stop(); // the report never lands on the progress line
     if (!m_Json)
     {
         if (code == 0 && m_Migration.m_Active && !m_Migration.m_UnifiedDiff.empty())
@@ -43,14 +43,14 @@ void ProjectReport::Emit(int code, const std::string& diagnostic, const std::str
             Relay(std::cerr, m_Compiler->m_Err);
         }
         const bool k_Rich = m_Style == Agni::DiagnosticStyle::Rich;
-        const auto k_P = Agni::ansi_palette(m_Color);
+        const auto k_P = Agni::MakeAnsiPalette(m_Color);
         if (!m_Quiet && m_Graph)
         {
             for (const auto& w : m_Graph->m_Warnings)
             {
                 if (k_Rich)
                 {
-                    std::cerr << k_P.yellow_bold << "warning" << k_P.reset << " (project): " << w << '\n';
+                    std::cerr << k_P.m_YellowBold << "warning" << k_P.m_Reset << " (project): " << w << '\n';
                 }
                 else
                 {
@@ -67,8 +67,8 @@ void ProjectReport::Emit(int code, const std::string& diagnostic, const std::str
         {
             if (k_Rich || m_Color)
             {
-                std::cerr << k_P.red_bold << "error[" << diagnostic << ']' << k_P.reset << k_P.bold << ": " << message
-                          << k_P.reset << '\n';
+                std::cerr << k_P.m_RedBold << "error[" << diagnostic << ']' << k_P.m_Reset << k_P.m_Bold << ": "
+                          << message << k_P.m_Reset << '\n';
             }
             else
             {
@@ -76,7 +76,7 @@ void ProjectReport::Emit(int code, const std::string& diagnostic, const std::str
             }
             if (k_Rich && m_SuggestUsage)
             {
-                std::cerr << "  " << k_P.cyan_bold << "help:" << k_P.reset << " Run `" << Agni::k_ToolName
+                std::cerr << "  " << k_P.m_CyanBold << "help:" << k_P.m_Reset << " Run `" << Agni::k_ToolName
                           << " --help` for commands and options.\n";
             }
         }
@@ -88,7 +88,7 @@ void ProjectReport::Emit(int code, const std::string& diagnostic, const std::str
               << Agni::Support::JsonString(m_Command)
               << ",\"status\":" << Agni::Support::JsonString(code == 0 ? "success" : "error")
               << ",\"exit_code\":" << code << ",\"offline\":" << (m_Offline ? "true" : "false")
-              << ",\"target_model\":" << Agni::target_description_json(*m_Target)
+              << ",\"target_model\":" << Agni::TargetDescriptionJson(*m_Target)
               << ",\"locked\":" << (m_Locked ? "true" : "false") << ",\"phases\":[";
     bool first = true;
     for (const auto& phase : m_Phases)
@@ -208,17 +208,17 @@ void ProjectReport::Emit(int code, const std::string& diagnostic, const std::str
     }
     if (m_PublishSummary)
     {
-        std::cout << ",\"publish\":{\"name\":" << Agni::Support::JsonString(m_PublishSummary->name)
-                  << ",\"version\":" << Agni::Support::JsonString(m_PublishSummary->version)
-                  << ",\"registry\":" << Agni::Support::JsonString(m_PublishSummary->registry)
-                  << ",\"archive_sha256\":" << Agni::Support::JsonString(m_PublishSummary->archive_sha256)
-                  << ",\"tree_blake3\":" << Agni::Support::JsonString(m_PublishSummary->tree_blake3)
-                  << ",\"uncompressed_bytes\":" << m_PublishSummary->uncompressed_bytes
-                  << ",\"compressed_bytes\":" << m_PublishSummary->compressed_bytes
-                  << ",\"dry_run\":" << (m_PublishSummary->dry_run ? "true" : "false") << ",\"files\":[";
-        for (std::size_t i = 0; i < m_PublishSummary->files.size(); ++i)
+        std::cout << ",\"publish\":{\"name\":" << Agni::Support::JsonString(m_PublishSummary->m_Name)
+                  << ",\"version\":" << Agni::Support::JsonString(m_PublishSummary->m_Version)
+                  << ",\"registry\":" << Agni::Support::JsonString(m_PublishSummary->m_Registry)
+                  << ",\"archive_sha256\":" << Agni::Support::JsonString(m_PublishSummary->m_ArchiveSha256)
+                  << ",\"tree_blake3\":" << Agni::Support::JsonString(m_PublishSummary->m_TreeBlake3)
+                  << ",\"uncompressed_bytes\":" << m_PublishSummary->m_UncompressedBytes
+                  << ",\"compressed_bytes\":" << m_PublishSummary->m_CompressedBytes
+                  << ",\"dry_run\":" << (m_PublishSummary->m_DryRun ? "true" : "false") << ",\"files\":[";
+        for (std::size_t i = 0; i < m_PublishSummary->m_Files.size(); ++i)
         {
-            std::cout << (i ? "," : "") << Agni::Support::JsonString(m_PublishSummary->files[i]);
+            std::cout << (i ? "," : "") << Agni::Support::JsonString(m_PublishSummary->m_Files[i]);
         }
         std::cout << "]}";
     }
@@ -234,16 +234,17 @@ void ProjectReport::Emit(int code, const std::string& diagnostic, const std::str
     }
     if (m_UpgradeResult)
     {
-        std::cout << ",\"upgrade\":{\"current_version\":" << Agni::Support::JsonString(m_UpgradeResult->current_version)
-                  << ",\"target_version\":" << Agni::Support::JsonString(m_UpgradeResult->target_version)
-                  << ",\"tag_name\":" << Agni::Support::JsonString(m_UpgradeResult->tag_name)
-                  << ",\"repo\":" << Agni::Support::JsonString(m_UpgradeResult->repo)
-                  << ",\"asset\":" << Agni::Support::JsonString(m_UpgradeResult->asset_name)
-                  << ",\"install_root\":" << Agni::Support::JsonString(m_UpgradeResult->install_root)
-                  << ",\"check_only\":" << (m_UpgradeResult->check_only ? "true" : "false")
-                  << ",\"update_available\":" << (m_UpgradeResult->update_available ? "true" : "false")
-                  << ",\"upgraded\":" << (m_UpgradeResult->upgraded ? "true" : "false")
-                  << ",\"forced\":" << (m_UpgradeResult->forced ? "true" : "false") << '}';
+        std::cout << ",\"upgrade\":{\"current_version\":"
+                  << Agni::Support::JsonString(m_UpgradeResult->m_CurrentVersion)
+                  << ",\"target_version\":" << Agni::Support::JsonString(m_UpgradeResult->m_TargetVersion)
+                  << ",\"tag_name\":" << Agni::Support::JsonString(m_UpgradeResult->m_TagName)
+                  << ",\"repo\":" << Agni::Support::JsonString(m_UpgradeResult->m_Repo)
+                  << ",\"asset\":" << Agni::Support::JsonString(m_UpgradeResult->m_AssetName)
+                  << ",\"install_root\":" << Agni::Support::JsonString(m_UpgradeResult->m_InstallRoot)
+                  << ",\"check_only\":" << (m_UpgradeResult->m_CheckOnly ? "true" : "false")
+                  << ",\"update_available\":" << (m_UpgradeResult->m_UpdateAvailable ? "true" : "false")
+                  << ",\"upgraded\":" << (m_UpgradeResult->m_Upgraded ? "true" : "false")
+                  << ",\"forced\":" << (m_UpgradeResult->m_Forced ? "true" : "false") << '}';
     }
     if (m_Migration.m_Active)
     {

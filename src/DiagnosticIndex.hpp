@@ -6,33 +6,37 @@
 #include <string_view>
 #include <vector>
 
-namespace Agni {
-struct DiagnosticChapter {
-    const char* file;    // "06-borrowing.md"
-    const char* title;   // the chapter's `#` heading
-    const char* section; // `##` heading where the code is shown, "" when none
-    const char* anchor;  // GitHub-style anchor of the section, "" when none
+namespace Agni
+{
+struct DiagnosticChapter
+{
+    const char* m_File;    // "06-borrowing.md"
+    const char* m_Title;   // the chapter's `#` heading
+    const char* m_Section; // `##` heading where the code is shown, "" when none
+    const char* m_Anchor;  // GitHub-style anchor of the section, "" when none
 };
-struct DiagnosticCode {
-    const char* code;
-    const char* meaning;
-    const DiagnosticChapter* chapters; // terminated by a null file
+struct DiagnosticCode
+{
+    const char* m_Code;
+    const char* m_Meaning;
+    const DiagnosticChapter* m_Chapters; // terminated by a null file
 };
-struct DiagnosticExplanation {
-    std::string_view code, meaning;
-    std::vector<DiagnosticChapter> chapters;
+struct DiagnosticExplanation
+{
+    std::string_view m_Code, m_Meaning;
+    std::vector<DiagnosticChapter> m_Chapters;
 };
 // The index row for `code` (`E0202`, case-insensitive); nullopt for an unknown code.
-std::optional<DiagnosticExplanation> explain_diagnostic(std::string_view code);
+auto ExplainDiagnostic(std::string_view code) -> std::optional<DiagnosticExplanation>;
 // Plain text for `agni explain`: the row + where the manual shows the code.
-std::string explain_text(const DiagnosticExplanation& explanation);
+auto ExplainText(const DiagnosticExplanation& explanation) -> std::string;
 // Markdown for editors: bold code, meaning, chapters (linked to `manual_uri` + file when it is
 // non-empty, a directory URI ending in '/').
-std::string explain_markdown(const DiagnosticExplanation& explanation, std::string_view manual_uri);
+auto ExplainMarkdown(const DiagnosticExplanation& explanation, std::string_view manualUri) -> std::string;
 // The manual link of the code, relative to docs/manual/: the first chapter's section
 // (`06-borrowing.md#anchor`), its file when the chapter does not show the code under a section,
 // else the index row (`13-diagnostics.md#code-index`).
-std::string manual_link(const DiagnosticExplanation& explanation);
+auto ManualLink(const DiagnosticExplanation& explanation) -> std::string;
 // `agni explain CODE`: prints to stdout; 0 on success, 1 for an unknown code, 2 for bad usage.
-int run_explain(int argc, char** argv);
+auto RunExplain(int argc, char** argv) -> int;
 } // namespace Agni

@@ -27,7 +27,7 @@ auto MissingRequirementDiagnostic(const Source& source, const Interface& interfa
                                   MissingRequirement::Kind kind, const std::string& name, const std::string& message,
                                   Span span) -> Diagnostic
 {
-    return DiagnosticRules::with_subject(
+    return DiagnosticRules::WithSubject(
         source, "E0412", message, span,
         MissingRequirement{kind, interface.m_ModuleName, interface.m_Name, owner, name});
 }
@@ -48,7 +48,7 @@ auto CheckAssociatedOwnership(Source& source, const Interface& interface, const 
             message += ";`), so it cannot be borrowed; declare `ref type ";
             message += name;
             message += ";` in the interface";
-            auto d = DiagnosticRules::error(source, DiagnosticRules::borrow_associated_type, span, std::move(message),
+            auto d = DiagnosticRules::Error(source, DiagnosticRules::k_BorrowAssociatedType, span, std::move(message),
                                             "define-associated-type",
                                             "Use an owned type or declare a `ref type` in the interface.");
             if (d.m_Facts)

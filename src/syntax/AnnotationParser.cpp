@@ -1043,7 +1043,7 @@ auto Parser::ConditionTerm(const Token& start) -> TargetPredicate
 auto Parser::ConditionLeaf(const Token& start, const std::string& predicate, std::optional<Span> nameSpan)
     -> TargetPredicate
 {
-    if (!condition_predicate(predicate))
+    if (!ConditionPredicate(predicate))
     {
         Fail("E0120", "unknown built-in target predicate '" + predicate + "'", nameSpan.value_or(start.m_Span));
         return {};
@@ -1080,7 +1080,7 @@ auto Parser::ConditionLeaf(const Token& start, const std::string& predicate, std
     {
         return {};
     }
-    if (!target_predicate_value(predicate, value))
+    if (!TargetPredicateValue(predicate, value))
     {
         Fail("E0121",
              "invalid value '" + value + "' for " + (predicate.starts_with("build::") ? "@" : "@target::") + predicate,

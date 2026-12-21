@@ -44,8 +44,8 @@ void ResetCompilerGlobals()
     SetErrorLimit(k_DefaultErrorLimit);
     SetBorrowWorkScale(k_DefaultBorrowWorkScale);
     ClearPackageNames();
-    set_diagnostic_color(false);
-    set_diagnostic_style(DiagnosticStyle::Short);
+    SetDiagnosticColor(false);
+    SetDiagnosticStyle(DiagnosticStyle::Short);
 }
 
 auto CanonicalEnvKey(std::string_view key) -> std::string
@@ -78,14 +78,14 @@ public:
     {
         ResetCompilerGlobals();
         SetStderrIsTerminalOverride(terminal);
-        progress::set_capture_stderr(true);
+        Progress::SetCaptureStderr(true);
         (void)DaemonConsumeCacheHit();
     }
 
     ~DaemonRequestGuard()
     {
-        progress::stop();
-        progress::set_capture_stderr(false);
+        Progress::Stop();
+        Progress::SetCaptureStderr(false);
         SetStderrIsTerminalOverride(std::nullopt);
         SetProcessPriority(m_Priority);
         ResetCompilerGlobals();
@@ -121,7 +121,7 @@ auto RunDaemonServer(int argc, char* const* argv, const FileExporter& exporter) 
         }
         else if (k_Arg.starts_with("--pool-slot="))
         {
-            if (const auto k_V = Agni::ParseCount(k_Arg.substr(12)); k_V && *k_V < daemon_max_pool_workers)
+            if (const auto k_V = Agni::ParseCount(k_Arg.substr(12)); k_V && *k_V < k_DaemonMaxPoolWorkers)
             {
                 poolSlot = static_cast<uint32_t>(*k_V);
             }
@@ -129,31 +129,31 @@ auto RunDaemonServer(int argc, char* const* argv, const FileExporter& exporter) 
     }
 
     DaemonServeOptions opts;
-    opts.idle_timeout_secs =
-        idleOverride ? resolve_daemon_idle_secs(idleOverride)
-                     : (poolSlot > 0 ? std::min<uint64_t>(resolve_daemon_idle_secs(), daemon_pool_worker_idle_secs)
-                                     : resolve_daemon_idle_secs());
-    opts.max_rss_mib = resolve_daemon_max_rss_mib(maxRssOverride);
-    opts.pool_slot = poolSlot;
-    opts.build_id = Agni::k_CompilerBuildId;
+    opts.m_IdleTimeoutSecs =
+        idleOverride ? ResolveDaemonIdleSecs(idleOverride)
+                     : (poolSlot > 0 ? std::min<uint64_t>(ResolveDaemonIdleSecs(), k_DaemonPoolWorkerIdleSecs)
+                                     : ResolveDaemonIdleSecs());
+    opts.m_MaxRssMib = ResolveDaemonMaxRssMib(maxRssOverride);
+    opts.m_PoolSlot = poolSlot;
+    opts.m_BuildId = Agni::k_CompilerBuildId;
     const auto k_Exe = TryExecutablePath();
     if (!k_Exe)
     {
         std::cerr << k_ToolName << ": fatal error: " << k_Exe.error() << '\n';
         return 1;
     }
-    opts.compiler_exe = *k_Exe;
+    opts.m_CompilerExe = *k_Exe;
 
     // Snapshot baseline forwarded environment once before serving any requests.
     ForwardedEnvironment baselineEnv;
-    for (auto& [k, v] : collect_daemon_client_env())
+    for (auto& [k, v] : CollectDaemonClientEnv())
     {
         std::string canon = CanonicalEnvKey(k);
         baselineEnv.emplace(std::move(canon), std::make_pair(std::move(k), std::move(v)));
     }
     const std::string k_DaemonArgv0 = argc > 0 && argv[0] ? std::string(argv[0]) : std::string();
     const ProcessPriority k_DaemonPriority = ResolveProcessPriority("");
-    const auto k_NativeIdentity = native_tools::loaded_identity();
+    const auto k_NativeIdentity = NativeTools::LoadedIdentity();
     std::mutex reqMu;
     bool reusable = true;
 
@@ -165,16 +165,16 @@ auto RunDaemonServer(int argc, char* const* argv, const FileExporter& exporter) 
         DaemonCompileResp resp;
         if (!reusable)
         {
-            resp.exit_code = 1;
-            resp.stderr_bytes = "agni: error: cannot restore worker state, restart the daemon\n";
+            resp.m_ExitCode = 1;
+            resp.m_StderrBytes = "agni: error: cannot restore worker state, restart the daemon\n";
             return resp;
         }
         {
             ForwardedEnvironment forwarded;
-            forwarded.reserve(req.env.size());
-            for (const auto& [k_Key, k_Value] : req.env)
+            forwarded.reserve(req.m_Env.size());
+            for (const auto& [k_Key, k_Value] : req.m_Env)
             {
-                if (is_daemon_forwarded_env_key(k_Key))
+                if (IsDaemonForwardedEnvKey(k_Key))
                 {
                     forwarded[CanonicalEnvKey(k_Key)] = {k_Key, k_Value};
                 }
@@ -182,31 +182,31 @@ auto RunDaemonServer(int argc, char* const* argv, const FileExporter& exporter) 
 
             RequestScope scope(reusable);
             scope.Capture(outBuf, errBuf);
-            const auto k_CwdError = scope.EnterDirectory(std::filesystem::path(req.cwd));
+            const auto k_CwdError = scope.EnterDirectory(std::filesystem::path(req.m_Cwd));
             auto envResult = scope.ApplyEnvironment(baselineEnv, forwarded);
             DaemonRequestGuard guard(k_DaemonPriority);
-            guard.Begin(req.stderr_tty);
+            guard.Begin(req.m_StderrTty);
             if (k_CwdError)
             {
-                std::cerr << k_ToolName << ": error: cannot change working directory to '" << req.cwd
+                std::cerr << k_ToolName << ": error: cannot change working directory to '" << req.m_Cwd
                           << "': " << k_CwdError.message() << '\n';
-                resp.exit_code = 1;
+                resp.m_ExitCode = 1;
             }
             else if (!envResult)
             {
                 std::cerr << k_ToolName << ": error: " << envResult.error() << '\n';
-                resp.exit_code = 1;
+                resp.m_ExitCode = 1;
             }
-            else if (native_tools::loaded_identity() != k_NativeIdentity)
+            else if (NativeTools::LoadedIdentity() != k_NativeIdentity)
             {
                 // A user-provided socket bypasses the computed endpoint key.
                 std::cerr << k_ToolName << ": native libraries changed, restart the daemon "
                           << "or set AGNI_DAEMON=off\n";
-                resp.exit_code = 1;
+                resp.m_ExitCode = 1;
             }
             else
             {
-                std::vector<std::string> argsCopy = req.argv;
+                std::vector<std::string> argsCopy = req.m_Argv;
                 if (argsCopy.empty())
                 {
                     argsCopy.push_back(k_DaemonArgv0);
@@ -219,7 +219,7 @@ auto RunDaemonServer(int argc, char* const* argv, const FileExporter& exporter) 
                 }
                 cargv.push_back(nullptr);
                 ClearThreadBail();
-                resp.exit_code = Agni::run_on_frontend_stack(
+                resp.m_ExitCode = Agni::RunOnFrontendStack(
                     [&]
                     {
                         const auto k_Outcome = RunWithSummaryRetry(
@@ -235,7 +235,7 @@ auto RunDaemonServer(int argc, char* const* argv, const FileExporter& exporter) 
                                 scope.DiscardOutput();
                                 ResetCompilerGlobals();
                                 ClearThreadBail();
-                                SetStderrIsTerminalOverride(req.stderr_tty);
+                                SetStderrIsTerminalOverride(req.m_StderrTty);
                             });
                         if (k_Outcome.m_SummaryStale)
                         {
@@ -246,14 +246,14 @@ auto RunDaemonServer(int argc, char* const* argv, const FileExporter& exporter) 
                     });
                 ClearThreadBail();
             }
-            resp.daemon_hit = DaemonConsumeCacheHit();
+            resp.m_DaemonHit = DaemonConsumeCacheHit();
         }
-        resp.stdout_bytes = outBuf.str();
-        resp.stderr_bytes = errBuf.str();
+        resp.m_StdoutBytes = outBuf.str();
+        resp.m_StderrBytes = errBuf.str();
         return resp;
     };
 
-    return daemon_serve(opts, k_HandleCompile, &DaemonCacheEvictAll, &DaemonCacheTotalEntries);
+    return DaemonServe(opts, k_HandleCompile, &DaemonCacheEvictAll, &DaemonCacheTotalEntries);
 }
 
 } // namespace Agni

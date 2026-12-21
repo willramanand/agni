@@ -267,20 +267,20 @@ void EmitDeprecationWarning(const Program& program, const Unit& unit, Source& sr
     std::string msg = Annotations::FormatDeprecationMessage(itemName, info);
     for (const auto& w : src.m_Warnings)
     {
-        if (w.m_Code == DiagnosticRules::deprecated_use.code && w.m_Span.m_Start == span.m_Start &&
+        if (w.m_Code == DiagnosticRules::k_DeprecatedUse.m_Code && w.m_Span.m_Start == span.m_Start &&
             w.m_Span.m_End == span.m_End && w.m_Message == msg)
         {
             return;
         }
     }
     Diagnostic d;
-    d.m_Code = DiagnosticRules::deprecated_use.code;
+    d.m_Code = DiagnosticRules::k_DeprecatedUse.m_Code;
     d.m_Message = std::move(msg);
     d.m_Span = span;
     d.m_Location = src.Locate(span);
     auto& facts = d.m_Facts.emplace();
-    facts.m_Kind = DiagnosticRules::deprecated_use.kind;
-    facts.m_Rule = DiagnosticRules::deprecated_use.name;
+    facts.m_Kind = DiagnosticRules::k_DeprecatedUse.m_Kind;
+    facts.m_Rule = DiagnosticRules::k_DeprecatedUse.m_Name;
     facts.m_Operation = "use-deprecated";
     facts.m_Place = std::string(itemName);
     if (!info.m_Note.empty())

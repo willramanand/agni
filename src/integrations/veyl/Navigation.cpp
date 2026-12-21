@@ -231,7 +231,7 @@ auto Query(const Fs::path& index, const NavigationQuery& query) -> std::optional
                 entry.m_Uri = PathUri(k_File);
             }
             const auto* hash = hashes->StringAt(*path);
-            if (!hash || sha256_hex(entry.m_Text) != *hash)
+            if (!hash || Sha256Hex(entry.m_Text) != *hash)
             {
                 return false;
             }

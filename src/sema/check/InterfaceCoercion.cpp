@@ -975,8 +975,8 @@ void Checker::BoxedClosure(E& e, ExpectedType expected, ExpectedType callbackRes
     }
     if (!borrowed.empty())
     {
-        auto diagnostic = DiagnosticRules::error(
-            m_S, DiagnosticRules::storage_boxed_capture, e->m_Span,
+        auto diagnostic = DiagnosticRules::Error(
+            m_S, DiagnosticRules::k_StorageBoxedCapture, e->m_Span,
             "a boxed closure must own its captures (all-owned rule), but it borrows " + borrowed +
                 "; move them in with `fn [move x, ..]`",
             "box-closure", "Keep the closure local or capture owned data that can leave this scope.");
@@ -993,8 +993,8 @@ void Checker::BoxedClosure(E& e, ExpectedType expected, ExpectedType callbackRes
     // payload. Check captured fields before erasing the environment.
     if (k_Env.ContainsLinear())
     {
-        auto diagnostic = DiagnosticRules::error(
-            m_S, DiagnosticRules::linear_storage, e->m_Span, "a boxed closure cannot own a linear capture",
+        auto diagnostic = DiagnosticRules::Error(
+            m_S, DiagnosticRules::k_LinearStorage, e->m_Span, "a boxed closure cannot own a linear capture",
             "box-closure", "Consume the value outside the closure and capture only non-linear data.");
         if (diagnostic.m_Facts && e->m_Args[0]->m_Span.m_Start < e->m_Args[0]->m_Span.m_End &&
             e->m_Args[0]->m_Span.m_End <= m_S.m_Text.size())
@@ -1012,7 +1012,7 @@ void Checker::OwnedInterfaceCoercion(E& e, const Type& target)
     const Type k_Concrete = *e->m_Type.m_Element;
     if (k_Concrete.ContainsRefStruct())
     {
-        RecordStop(m_S, DiagnosticRules::error(m_S, DiagnosticRules::storage_owned_ref_struct, e->m_Span,
+        RecordStop(m_S, DiagnosticRules::Error(m_S, DiagnosticRules::k_StorageOwnedRefStruct, e->m_Span,
                                                "a ref struct cannot be placed in owned interface storage" +
                                                    BorrowedInstanceNote(m_Program, k_Concrete),
                                                "allocate", "Store an owned value and borrow it locally when needed."));
@@ -1020,7 +1020,7 @@ void Checker::OwnedInterfaceCoercion(E& e, const Type& target)
     }
     if (StoresBorrow(k_Concrete))
     {
-        RecordStop(m_S, DiagnosticRules::error(m_S, DiagnosticRules::storage_owned_borrow, e->m_Span,
+        RecordStop(m_S, DiagnosticRules::Error(m_S, DiagnosticRules::k_StorageOwnedBorrow, e->m_Span,
                                                "owned interface storage cannot contain borrowed references", "allocate",
                                                "Store an owned value and borrow it locally when needed."));
         return;
@@ -1029,9 +1029,9 @@ void Checker::OwnedInterfaceCoercion(E& e, const Type& target)
     {
         std::string message = "a linear value cannot be placed in owned interface storage";
         message += LinearConsumeHint(m_Program, k_Concrete);
-        RecordStop(
-            m_S, DiagnosticRules::error(m_S, DiagnosticRules::linear_storage, e->m_Span, std::move(message), "allocate",
-                                        "Keep this value outside owned interface storage and consume it explicitly."));
+        RecordStop(m_S, DiagnosticRules::Error(
+                            m_S, DiagnosticRules::k_LinearStorage, e->m_Span, std::move(message), "allocate",
+                            "Keep this value outside owned interface storage and consume it explicitly."));
         return;
     }
     InterfaceCoercion(e, target);

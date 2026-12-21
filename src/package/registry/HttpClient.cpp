@@ -102,7 +102,7 @@ auto TrimCopy(std::string_view sv) -> std::string
 
 auto RegistryDirId(std::string_view canonicalUrl) -> std::string
 {
-    return Agni::sha256_hex(canonicalUrl).substr(0, 24);
+    return Agni::Sha256Hex(canonicalUrl).substr(0, 24);
 }
 
 auto JsonTextView(const std::vector<uint8_t>& bytes) -> std::string
@@ -476,7 +476,7 @@ auto HttpRequest(const std::string& method, const std::string& url,
                  const std::vector<std::pair<std::string, std::string>>& headers, const std::vector<uint8_t>* reqBody,
                  size_t maxDownload) -> std::expected<HttpResponse, Error>
 {
-    if (!valid_registry_url(url))
+    if (!ValidRegistryUrl(url))
     {
         return RegError("PKG0001", "invalid registry request URL: " + Shown(url));
     }
@@ -485,7 +485,7 @@ auto HttpRequest(const std::string& method, const std::string& url,
     {
         return std::unexpected(k_CurlExe.error());
     }
-    const auto k_CacheRoot = try_registry_cache_root();
+    const auto k_CacheRoot = TryRegistryCacheRoot();
     if (!k_CacheRoot)
     {
         return std::unexpected(k_CacheRoot.error());
@@ -694,12 +694,12 @@ auto HydrateConfigJson(RegistryConfig& cfg, bool offline, bool allowRemote, bool
     {
         return {};
     }
-    const auto k_CacheRoot = try_registry_cache_root();
+    const auto k_CacheRoot = TryRegistryCacheRoot();
     if (!k_CacheRoot)
     {
         return std::unexpected(k_CacheRoot.error());
     }
-    const Fs::path k_CacheDir = *k_CacheRoot / RegistryDirId(cfg.canonical_url);
+    const Fs::path k_CacheDir = *k_CacheRoot / RegistryDirId(cfg.m_CanonicalUrl);
     const Fs::path k_CachedCfgFile = k_CacheDir / "config.json";
     std::string jsonText;
 
@@ -715,33 +715,33 @@ auto HydrateConfigJson(RegistryConfig& cfg, bool offline, bool allowRemote, bool
         {
             if (const auto* api = j.StringAt("api"); api && !api->empty())
             {
-                if (!valid_registry_url(*api))
+                if (!ValidRegistryUrl(*api))
                 {
                     return RegError("PKG0001", "registry config.json contains invalid api URL");
                 }
-                cfg.api_url = canonical_registry_url(*api);
+                cfg.m_ApiUrl = CanonicalRegistryUrl(*api);
             }
         }
         if (fillIndex)
         {
             if (const auto* idx = j.StringAt("index"); idx && !idx->empty())
             {
-                if (!valid_registry_url(*idx))
+                if (!ValidRegistryUrl(*idx))
                 {
                     return RegError("PKG0001", "registry config.json contains invalid index URL");
                 }
-                cfg.index_url = canonical_registry_url(*idx);
+                cfg.m_IndexUrl = CanonicalRegistryUrl(*idx);
             }
         }
         if (fillDl)
         {
             if (const auto* dl = j.StringAt("dl"); dl && !dl->empty())
             {
-                if (!valid_registry_url(*dl))
+                if (!ValidRegistryUrl(*dl))
                 {
                     return RegError("PKG0001", "registry config.json contains invalid dl URL");
                 }
-                cfg.dl_url = canonical_registry_url(*dl);
+                cfg.m_DlUrl = CanonicalRegistryUrl(*dl);
             }
         }
         return true;
@@ -749,7 +749,7 @@ auto HydrateConfigJson(RegistryConfig& cfg, bool offline, bool allowRemote, bool
 
     if (!offline && allowRemote)
     {
-        const auto k_Resp = HttpRequest("GET", cfg.canonical_url + "/config.json", {}, nullptr, size_t{256} * 1024);
+        const auto k_Resp = HttpRequest("GET", cfg.m_CanonicalUrl + "/config.json", {}, nullptr, size_t{256} * 1024);
         if (!k_Resp)
         {
             if (k_Resp.error().m_Code == "PKG0001")

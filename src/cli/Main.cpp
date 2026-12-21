@@ -53,7 +53,7 @@ auto main(int argc, char** argv) -> int
     Agni::TuneProcess();
     // `agni fmt` parses in process: run every command on the frontend stack
     // (stack.hpp).
-    return Agni::run_on_frontend_stack(
+    return Agni::RunOnFrontendStack(
         [&]
         {
             using Agni::Cli::CommandRoute;
@@ -62,7 +62,7 @@ auto main(int argc, char** argv) -> int
             case CommandRoute::Formatter:
                 return Agni::RunFormatter(argc - 1, argv + 1);
             case CommandRoute::Explain:
-                return Agni::run_explain(argc - 1, argv + 1);
+                return Agni::RunExplain(argc - 1, argv + 1);
             case CommandRoute::LanguageServer:
                 return Agni::Lsp::RunLanguageServer(argc - 1, argv + 1);
             case CommandRoute::BindC:

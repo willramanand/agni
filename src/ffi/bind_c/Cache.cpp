@@ -73,7 +73,7 @@ auto ClangBuiltinInclude(bool allowFallbackClang, std::string_view explicitClang
     // symlink points outside that prefix into a multiarch library directory.
     // Only resource lookup uses the link name. Loading and hashing use its
     // target.
-    const auto k_Selected = native_tools::library(true, /*preserve_leaf=*/true);
+    const auto k_Selected = NativeTools::Library(true, /*preserve_leaf=*/true);
     if (const auto k_FromPrefix = ClangBuiltinIncludeFromBinary(k_Selected))
     {
         return k_FromPrefix;

@@ -38,7 +38,7 @@ auto ResolveStatic(Program& program, Unit& unit, GlobalDeclaration& g, size_t in
     }
     if (g.m_Type.ContainsRefStruct())
     {
-        auto d = DiagnosticRules::error(*unit.m_Source, DiagnosticRules::storage_static_ref_struct, g.m_Span,
+        auto d = DiagnosticRules::Error(*unit.m_Source, DiagnosticRules::k_StorageStaticRefStruct, g.m_Span,
                                         "a ref struct cannot be stored in a static" +
                                             BorrowedInstanceNote(program, g.m_Type),
                                         "declare-static", "Store an owned value and borrow it locally when needed.");
@@ -50,7 +50,7 @@ auto ResolveStatic(Program& program, Unit& unit, GlobalDeclaration& g, size_t in
     }
     if (g.m_Type.ContainsBorrow())
     {
-        auto d = DiagnosticRules::error(*unit.m_Source, DiagnosticRules::storage_static_borrow, g.m_Span,
+        auto d = DiagnosticRules::Error(*unit.m_Source, DiagnosticRules::k_StorageStaticBorrow, g.m_Span,
                                         "borrowed references cannot be stored in a static", "declare-static",
                                         "Store an owned value and borrow it locally when needed.");
         if (d.m_Facts)

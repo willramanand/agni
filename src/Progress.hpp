@@ -11,65 +11,96 @@
 #include <string>
 #include <string_view>
 
-namespace Agni {
+namespace Agni
+{
 struct PassReport;
-}
-namespace Agni::progress {
+} // namespace Agni
+namespace Agni::Progress
+{
 // Capture the current request at a driver call site. The borrowed sinks
 // remain valid until the caller leaves its work, timing and progress scopes.
-[[nodiscard]] PassReport CurrentPassReport();
-enum class Stage : uint8_t { none, load, check, borrow, codegen, link, tests };
-enum class Mode : uint8_t { off, tty, plain };
+[[nodiscard]]
+auto CurrentPassReport() -> PassReport;
+enum class Stage : uint8_t
+{
+    None,
+    Load,
+    Check,
+    Borrow,
+    Codegen,
+    Link,
+    Tests
+};
+enum class Mode : uint8_t
+{
+    Off,
+    Tty,
+    Plain
+};
 
-struct State {
-    std::atomic<bool> on{false};
-    std::atomic<uint8_t> stage{0};
-    std::atomic<uint64_t> done{0}, total{0}, failed{0}, skipped{0}, cached{0};
+struct State
+{
+    std::atomic<bool> m_On{false};
+    std::atomic<uint8_t> m_Stage{0};
+    std::atomic<uint64_t> m_Done{0}, m_Total{0}, m_Failed{0}, m_Skipped{0}, m_Cached{0};
     // What a worker is on now: a unit's module name or source path (shown as its file stem).
     // Points into a Program that outlives the stage; a Scope nulls it under the render lock.
-    std::atomic<const std::string*> item{nullptr};
-    std::atomic<const char*> phase{nullptr}; // a checker phase name (static text)
+    std::atomic<const std::string*> m_Item{nullptr};
+    std::atomic<const char*> m_Phase{nullptr}; // a checker phase name (static text)
 };
-inline State state;
+inline State g_State;
 
-inline bool enabled() {
-    return state.on.load(std::memory_order_relaxed);
+inline auto Enabled() -> bool
+{
+    return g_State.m_On.load(std::memory_order_relaxed);
 }
 // One unit of the current stage done (`item` = what it was, when known).
-inline void advance(const std::string* item = nullptr) {
-    if (!enabled()) {
+inline void Advance(const std::string* item = nullptr)
+{
+    if (!Enabled())
+    {
         return;
     }
-    if (item) {
-        state.item.store(item, std::memory_order_relaxed);
+    if (item)
+    {
+        g_State.m_Item.store(item, std::memory_order_relaxed);
     }
-    state.done.fetch_add(1, std::memory_order_relaxed);
+    g_State.m_Done.fetch_add(1, std::memory_order_relaxed);
 }
 // The item a worker starts on (without counting it).
-inline void working_on(const std::string* item) {
-    if (enabled()) {
-        state.item.store(item, std::memory_order_relaxed);
+inline void WorkingOn(const std::string* item)
+{
+    if (Enabled())
+    {
+        g_State.m_Item.store(item, std::memory_order_relaxed);
     }
 }
 // RAII: shows `item` now and counts it done when the scope ends (any exit).
-class Step {
-  public:
-    explicit Step(const std::string* item) {
-        working_on(item);
+class Step
+{
+public:
+    explicit Step(const std::string* item)
+    {
+        WorkingOn(item);
     }
     Step(const Step&) = delete;
-    Step& operator=(const Step&) = delete;
-    ~Step() {
-        advance();
+    auto operator=(const Step&) -> Step& = delete;
+    ~Step()
+    {
+        Advance();
     }
 };
-inline void phase(const char* name) {
-    if (enabled()) {
-        state.phase.store(name, std::memory_order_relaxed);
+inline void Phase(const char* name)
+{
+    if (Enabled())
+    {
+        g_State.m_Phase.store(name, std::memory_order_relaxed);
     }
 }
-inline void add(std::atomic<uint64_t>& counter, uint64_t count = 1) {
-    if (enabled()) {
+inline void Add(std::atomic<uint64_t>& counter, uint64_t count = 1)
+{
+    if (Enabled())
+    {
         counter.fetch_add(count, std::memory_order_relaxed);
     }
 }
@@ -78,8 +109,10 @@ inline void add(std::atomic<uint64_t>& counter, uint64_t count = 1) {
 void begin(Stage stage, uint64_t total);
 // Ends `stage` when it is still the current one (plain mode prints its line); drops its item.
 void end(Stage stage) noexcept;
-inline bool begin_scope(Stage stage, uint64_t total) {
-    if (!enabled() || state.stage.load(std::memory_order_relaxed) == static_cast<uint8_t>(stage)) {
+inline auto BeginScope(Stage stage, uint64_t total) -> bool
+{
+    if (!Enabled() || g_State.m_Stage.load(std::memory_order_relaxed) == static_cast<uint8_t>(stage))
+    {
         return false;
     }
     begin(stage, total);
@@ -87,69 +120,77 @@ inline bool begin_scope(Stage stage, uint64_t total) {
 }
 // RAII stage: begin on construction, end on destruction (exceptions included), so no item
 // pointer outlives the units it points into.
-class Scope {
-  public:
-    Scope(Stage stage, uint64_t total) : stage_(stage), active_(begin_scope(stage, total)) {}
+class Scope
+{
+public:
+    Scope(Stage stage, uint64_t total) : m_Stage(stage), m_Active(BeginScope(stage, total))
+    {
+    }
     Scope(const Scope&) = delete;
-    Scope& operator=(const Scope&) = delete;
-    ~Scope() {
-        if (active_) {
-            end(stage_);
+    auto operator=(const Scope&) -> Scope& = delete;
+    ~Scope()
+    {
+        if (m_Active)
+        {
+            end(m_Stage);
         }
     }
 
-  private:
-    Stage stage_;
-    bool active_;
+private:
+    Stage m_Stage;
+    bool m_Active;
 };
 // Re-sets the current stage's total and done count (a serial rerun after a parallel attempt).
-void reset_counts(uint64_t total, uint64_t done = 0);
+void ResetCounts(uint64_t total, uint64_t done = 0);
 
 // `flag` (--progress=VALUE, empty = not given) else AGNI_PROGRESS else auto. auto = a terminal
 // stderr, no CI, TERM not dumb, not JSON output. always = a terminal line on a terminal, plain
 // lines elsewhere. nullopt = a value that is none of auto / always / never.
-std::optional<Mode> resolve(std::string_view flag, bool json);
+auto Resolve(std::string_view flag, bool json) -> std::optional<Mode>;
 // Whether VALUE is a --progress / AGNI_PROGRESS spelling.
-bool valid_value(std::string_view value);
+auto ValidValue(std::string_view value) -> bool;
 // Whether this process's stderr is an interactive terminal (a Windows console, a POSIX tty).
-bool stderr_terminal();
+auto StderrTerminal() -> bool;
 // Turns progress on. `console` (tty mode only): draw on the process's terminal device
 // (CONOUT$ / /dev/tty) instead of stderr: used when the driver captures stderr. False
 // when that device cannot be opened (progress stays off).
-bool start(Mode mode, bool console = false);
+auto Start(Mode mode, bool console = false) -> bool;
 // Clears the line, ends the stage, stops the ticker; progress is off afterwards. Idempotent.
-void stop() noexcept;
-Mode mode();
+void Stop() noexcept;
+auto CurrentMode() -> Mode;
 // Whether the terminal line is drawn on this process's stderr (children inherit it).
-bool draws_on_stderr();
+auto DrawsOnStderr() -> bool;
 // RAII: clears the terminal line and holds the renderer while the caller prints to stdout /
 // stderr (or another process owns the terminal); the line redraws after.
-class Hold {
-  public:
+class Hold
+{
+public:
     Hold();
     Hold(const Hold&) = delete;
-    Hold& operator=(const Hold&) = delete;
+    auto operator=(const Hold&) -> Hold& = delete;
     ~Hold();
 
-  private:
-    bool active_;
+private:
+    bool m_Active;
 };
 // Test-only (AGNI_INTERNAL_PROGRESS_CONSOLE=stderr): draws the line at every stage start too,
 // not only on the ticker, so a short build shows it.
-void draw_at_begin(bool on);
+void DrawAtBegin(bool on);
 // Daemon mode: route plain progress output through `std::cerr` (for capture) and suppress tty
 // ticker draws that would overwrite buffered output.
-void set_capture_stderr(bool on);
+void SetCaptureStderr(bool on);
 // Prints one whole line to stderr (cleared terminal line first): a final summary.
-void print_line(const std::string& line);
+void PrintLine(const std::string& line);
 // RAII for a compiler run: stops progress on every exit path.
-class Session {
-  public:
+class Session
+{
+public:
     Session() = default;
     Session(const Session&) = delete;
-    Session& operator=(const Session&) = delete;
-    ~Session() {
-        stop();
+    auto operator=(const Session&) -> Session& = delete;
+    ~Session()
+    {
+        Stop();
     }
 };
-} // namespace Agni::progress
+} // namespace Agni::Progress

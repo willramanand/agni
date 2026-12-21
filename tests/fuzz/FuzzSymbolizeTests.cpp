@@ -23,56 +23,67 @@
 #include <string>
 #include <string_view>
 
-namespace {
-void require(bool condition, const char* what) {
-    if (!condition) {
+namespace
+{
+void Require(bool condition, const char* what)
+{
+    if (!condition)
+    {
         std::fprintf(stderr, "fuzz_symbolize: %s\n", what);
         std::abort();
     }
 }
 } // namespace
 
-extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
+extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
+{
     namespace Cli = Agni::Cli;
-    const std::string_view input(reinterpret_cast<const char*>(data), size);
-    constexpr std::string_view separator = "\n--crux-symbolizer--\n";
-    const auto split = input.find(separator);
-    const auto log = input.substr(0, split);
-    const auto output = split == std::string_view::npos ? std::string_view()
-                                                        : input.substr(split + separator.size());
-    const auto scan = Cli::ScanTrace(log);
-    require(scan.m_Frames.size() <= Cli::SymbolizeLimits::k_Frames, "frame bound");
+    const std::string_view k_Input(reinterpret_cast<const char*>(data), size);
+    constexpr std::string_view k_Separator = "\n--crux-symbolizer--\n";
+    const auto k_Split = k_Input.find(k_Separator);
+    const auto k_Log = k_Input.substr(0, k_Split);
+    const auto k_Output =
+        k_Split == std::string_view::npos ? std::string_view() : k_Input.substr(k_Split + k_Separator.size());
+    const auto k_Scan = Cli::ScanTrace(k_Log);
+    Require(k_Scan.m_Frames.size() <= Cli::SymbolizeLimits::k_Frames, "frame bound");
     size_t previous = 0;
-    for (const auto& frame : scan.m_Frames) {
-        require(frame.m_Begin >= previous && frame.m_Begin < frame.m_End && frame.m_End <= log.size(),
-                "frame span");
+    for (const auto& frame : k_Scan.m_Frames)
+    {
+        Require(frame.m_Begin >= previous && frame.m_Begin < frame.m_End && frame.m_End <= k_Log.size(), "frame span");
         previous = frame.m_End;
     }
     bool resolved = true;
-    const auto rewritten = Cli::RewriteTrace(log, scan, output, resolved);
-    require(resolved || rewritten == log, "unresolved rewrite changed the log");
-    require(!scan.m_Frames.empty() || rewritten == log, "frameless rewrite changed the log");
-    const auto id = Cli::ExecutableBuildId(input);
-    require(id.size() % 2 == 0, "build id hex");
+    const auto k_Rewritten = Cli::RewriteTrace(k_Log, k_Scan, k_Output, resolved);
+    Require(resolved || k_Rewritten == k_Log, "unresolved rewrite changed the log");
+    Require(!k_Scan.m_Frames.empty() || k_Rewritten == k_Log, "frameless rewrite changed the log");
+    const auto k_Id = Cli::ExecutableBuildId(k_Input);
+    Require(k_Id.size() % 2 == 0, "build id hex");
     return 0;
 }
 
 #ifndef CRUX_LIBFUZZER
-int main(int argc, char** argv) {
+auto main(int argc, char** argv) -> int
+{
     size_t files = 0;
-    try {
-        for (int i = 1; i < argc; ++i) {
-            for (const auto& entry : std::filesystem::recursive_directory_iterator(argv[i])) {
-                if (!entry.is_regular_file()) {
+    try
+    {
+        for (int i = 1; i < argc; ++i)
+        {
+            for (const auto& entry : std::filesystem::recursive_directory_iterator(argv[i]))
+            {
+                if (!entry.is_regular_file())
+                {
                     continue;
                 }
                 std::ifstream in(entry.path(), std::ios::binary);
-                const std::string text{std::istreambuf_iterator<char>(in), {}};
-                LLVMFuzzerTestOneInput(reinterpret_cast<const uint8_t*>(text.data()), text.size());
+                const std::string k_Text{std::istreambuf_iterator<char>(in), {}};
+                LLVMFuzzerTestOneInput(reinterpret_cast<const uint8_t*>(k_Text.data()), k_Text.size());
                 ++files;
             }
         }
-    } catch (const std::exception& error) {
+    }
+    catch (const std::exception& error)
+    {
         // Same contract as a libFuzzer crash: an escaped exception fails the replay.
         std::fprintf(stderr, "fuzz_symbolize: input %zu escaped: %s\n", files + 1, error.what());
         return 1;

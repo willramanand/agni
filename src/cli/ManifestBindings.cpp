@@ -49,9 +49,15 @@ namespace Cp = Agni::Project;
 auto CImportArguments(const Cp::Package& package, const Cp::CImport& import, const Agni::TargetDescription& target,
                       const Fs::path& output) -> std::vector<std::string>
 {
-    std::vector<std::string> arguments{
-        "bind-c",    "--header", import.m_Header.string(), "--module", Cp::CImportModuleDeclaration(import), "--target",
-        target.name, "--out",    output.string()};
+    std::vector<std::string> arguments{"bind-c",
+                                       "--header",
+                                       import.m_Header.string(),
+                                       "--module",
+                                       Cp::CImportModuleDeclaration(import),
+                                       "--target",
+                                       target.m_Name,
+                                       "--out",
+                                       output.string()};
     for (const auto& include : import.m_Includes)
     {
         arguments.insert(arguments.end(), {"--include", include.string()});
@@ -110,12 +116,12 @@ auto CImportLockRow(const Cp::Package& package, const std::string& name, const C
     {
         return std::unexpected(Cp::Error("PKG0001", "[c-import." + name + "] bind-c manifest is unusable: " + why));
     }
-    if (k_Manifest->m_Target != target.name)
+    if (k_Manifest->m_Target != target.m_Name)
     {
         return std::unexpected(Cp::Error(
             "PKG0001",
             "[c-import." + name + "] output was generated for another target; run " + std::string(Agni::k_ToolName) +
-                (k_Vendored ? " bind-c --vendor --target " : " build --target ") + std::string(target.name)));
+                (k_Vendored ? " bind-c --vendor --target " : " build --target ") + std::string(target.m_Name)));
     }
     std::vector<Fs::path> roots{import.m_Header.parent_path()};
     roots.insert(roots.end(), import.m_Includes.begin(), import.m_Includes.end());
@@ -178,7 +184,7 @@ auto CImportLockRow(const Cp::Package& package, const std::string& name, const C
         return std::unexpected(Cp::Error("PKG0001", "[c-import." + name + "] output is unreadable or too large"));
     }
     Cp::CImportLock row{name,
-                        target.name,
+                        target.m_Name,
                         Agni::HashHex(source == LockRowSource::Cached ? live : recorded),
                         Agni::BindC::TextDigest(k_Bytes.m_Text),
                         k_Manifest->m_Generator,
@@ -365,7 +371,7 @@ auto ManifestBindings::Generate(bool locked, bool vendor, std::span<const Projec
         }
     }
     if (const auto k_Ok =
-            Cp::TryRecordCImportLock(m_Package.m_Root, m_Package, m_Target.name, rows, locked, m_ExtraKnownNames);
+            Cp::TryRecordCImportLock(m_Package.m_Root, m_Package, m_Target.m_Name, rows, locked, m_ExtraKnownNames);
         !k_Ok)
     {
         return k_Ok;
@@ -402,7 +408,7 @@ auto ManifestBindings::CheckLock() const -> std::expected<void, Cp::Error>
         }
         rows.push_back(std::move(*row));
     }
-    return Cp::TryRecordCImportLock(m_Package.m_Root, m_Package, m_Target.name, rows, true, m_ExtraKnownNames);
+    return Cp::TryRecordCImportLock(m_Package.m_Root, m_Package, m_Target.m_Name, rows, true, m_ExtraKnownNames);
 }
 
 } // namespace Agni::Cli

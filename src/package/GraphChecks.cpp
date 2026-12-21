@@ -126,7 +126,7 @@ auto ReadLockGitRefs(const toml::table& row, const char* singleKey, const char* 
     if (k_HasSingle)
     {
         const auto* text = row[singleKey].as_string();
-        if (!text || !valid_git_ref(text->get()))
+        if (!text || !ValidGitRef(text->get()))
         {
             return PackageError("PKG0007", failMessage);
         }
@@ -142,7 +142,7 @@ auto ReadLockGitRefs(const toml::table& row, const char* singleKey, const char* 
         for (const auto& item : *list)
         {
             const auto* text = item.as_string();
-            if (!text || !valid_git_ref(text->get()))
+            if (!text || !ValidGitRef(text->get()))
             {
                 return PackageError("PKG0007", failMessage);
             }

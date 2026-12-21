@@ -13,8 +13,10 @@
 #include <string_view>
 #include <vector>
 
-namespace Agni {
-enum class Idiom : size_t {
+namespace Agni
+{
+enum class Idiom : size_t
+{
     LastCoreRule = 7,
 #define AGNI_IDIOM(name, code, severity, description) name,
 #include "lint_idioms.def"
@@ -22,40 +24,49 @@ enum class Idiom : size_t {
 #undef AGNI_IDIOM
     Count
 };
-enum class LintProfile { Recommended, Strict, FirstParty };
-struct LintPolicy {
-    LintProfile profile = LintProfile::Recommended;
-    bool configured = false;
-    bool build_checks() const {
-        return profile != LintProfile::Recommended;
+enum class LintProfile
+{
+    Recommended,
+    Strict,
+    FirstParty
+};
+struct LintPolicy
+{
+    LintProfile m_Profile = LintProfile::Recommended;
+    bool m_Configured = false;
+    [[nodiscard]]
+    auto BuildChecks() const -> bool
+    {
+        return m_Profile != LintProfile::Recommended;
     }
-    std::filesystem::path root, member;
-    bool generated = false;
-    struct Setting {
-        LintLevel level = LintLevel::Warn;
-        std::string origin;
+    std::filesystem::path m_Root, m_Member;
+    bool m_Generated = false;
+    struct Setting
+    {
+        LintLevel m_Level = LintLevel::Warn;
+        std::string m_Origin;
     };
-    std::array<Setting, static_cast<size_t>(Idiom::Count)> settings;
-    LintLevel level(std::string_view rule) const;
-    std::string origin(std::string_view rule) const;
+    std::array<Setting, static_cast<size_t>(Idiom::Count)> m_Settings;
+    [[nodiscard]]
+    auto Level(std::string_view rule) const -> LintLevel;
+    [[nodiscard]]
+    auto Origin(std::string_view rule) const -> std::string;
 };
-bool is_lint_rule(std::string_view name);
-std::string_view lint_rule_name(std::string_view code);
-class LintResolver {
+auto IsLintRule(std::string_view name) -> bool;
+auto LintRuleName(std::string_view code) -> std::string_view;
+class LintResolver
+{
     struct State;
-    std::shared_ptr<State> state;
+    std::shared_ptr<State> m_State;
 
-  public:
-    explicit LintResolver(const std::filesystem::path& package_root = {},
-                          std::string_view generated_tree = {});
-    std::expected<const LintPolicy*, std::string> try_resolve(
-        const std::filesystem::path& file);
+public:
+    explicit LintResolver(const std::filesystem::path& packageRoot = {}, std::string_view generatedTree = {});
+    auto TryResolve(const std::filesystem::path& file) -> std::expected<const LintPolicy*, std::string>;
 };
-[[nodiscard]] std::expected<std::vector<Diagnostic>, std::string> try_lint_with_policy(
-    const Program& program, const Source* only, bool check_format, const SourcePlan* plan,
-    std::string_view generated_tree = {});
-void check_lint_format(const Source& source, const LintPolicy& policy,
-                       std::vector<Diagnostic>& out);
-std::expected<std::string, std::string> describe_lint_policy(
-    const LintPolicy& policy, const std::filesystem::path& file, bool json);
+[[nodiscard]]
+auto TryLintWithPolicy(const Program& program, const Source* only, bool checkFormat, const SourcePlan* plan,
+                       std::string_view generatedTree = {}) -> std::expected<std::vector<Diagnostic>, std::string>;
+void CheckLintFormat(const Source& source, const LintPolicy& policy, std::vector<Diagnostic>& out);
+auto DescribeLintPolicy(const LintPolicy& policy, const std::filesystem::path& file, bool json)
+    -> std::expected<std::string, std::string>;
 } // namespace Agni

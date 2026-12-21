@@ -38,7 +38,7 @@ auto RunDaemonCommand(int argc, const char* const* argv) -> int
         return 1;
     }
     const std::filesystem::path& compiler = *k_CompilerRes;
-    const bool k_Sibling = compiler_has_identity(compiler, Agni::k_CompilerBuildId);
+    const bool k_Sibling = CompilerHasIdentity(compiler, Agni::k_CompilerBuildId);
     if (k_Sub == "status")
     {
         bool json = false;
@@ -52,16 +52,15 @@ auto RunDaemonCommand(int argc, const char* const* argv) -> int
         }
         if (k_Sibling)
         {
-            const auto k_Workers = Agni::daemon_query_all_status(Agni::k_CompilerBuildId, compiler);
+            const auto k_Workers = Agni::DaemonQueryAllStatus(Agni::k_CompilerBuildId, compiler);
             if (json)
             {
-                std::cout << Agni::format_daemon_status_json(
-                    k_Workers, Agni::k_CompilerBuildId,
-                    Agni::daemon_endpoint_address(Agni::k_CompilerBuildId, compiler));
+                std::cout << Agni::FormatDaemonStatusJson(
+                    k_Workers, Agni::k_CompilerBuildId, Agni::DaemonEndpointAddress(Agni::k_CompilerBuildId, compiler));
             }
             else
             {
-                std::cout << Agni::format_daemon_status_human(k_Workers);
+                std::cout << Agni::FormatDaemonStatusHuman(k_Workers);
             }
             return k_Workers.empty() ? 1 : 0;
         }
@@ -84,7 +83,7 @@ auto RunDaemonCommand(int argc, const char* const* argv) -> int
     {
         if (k_Sibling)
         {
-            const std::uint32_t k_Stopped = Agni::daemon_request_stop_all(Agni::k_CompilerBuildId, compiler);
+            const std::uint32_t k_Stopped = Agni::DaemonRequestStopAll(Agni::k_CompilerBuildId, compiler);
             if (k_Stopped == 0)
             {
                 std::cout << "Daemon not running\n";
@@ -141,13 +140,13 @@ auto RunDaemonCommand(int argc, const char* const* argv) -> int
     }
     if (k_Sibling)
     {
-        if (!Agni::daemon_start_detached(compiler, Agni::k_CompilerBuildId, idleSecs, maxRssMib, 0))
+        if (!Agni::DaemonStartDetached(compiler, Agni::k_CompilerBuildId, idleSecs, maxRssMib, 0))
         {
             std::cerr << Agni::k_ToolName << ": error: compiler daemon did not become ready in time\n";
             return 1;
         }
-        const auto k_Workers = Agni::daemon_query_all_status(Agni::k_CompilerBuildId, compiler);
-        std::cout << Agni::format_daemon_status_human(k_Workers);
+        const auto k_Workers = Agni::DaemonQueryAllStatus(Agni::k_CompilerBuildId, compiler);
+        std::cout << Agni::FormatDaemonStatusHuman(k_Workers);
         return 0;
     }
     // Unverified pair: use the selected compiler's own management CLI.
@@ -160,7 +159,7 @@ auto RunDaemonCommand(int argc, const char* const* argv) -> int
         Relay(std::cout, st->m_Out);
         return 0;
     }
-    const bool k_Spawned = Agni::daemon_spawn_server_process(compiler, idleSecs, maxRssMib, 0);
+    const bool k_Spawned = Agni::DaemonSpawnServerProcess(compiler, idleSecs, maxRssMib, 0);
     if (!k_Spawned)
     {
         std::cerr << Agni::k_ToolName << ": error: failed to start compiler daemon\n";

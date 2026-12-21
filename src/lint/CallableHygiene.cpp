@@ -329,14 +329,14 @@ void CheckCallableHygieneUnit(const Program& program, const Unit& unit, std::vec
             seenRefSpans.push_back(k_Key);
 
             Diagnostic d;
-            d.m_Code = DiagnosticRules::callable_redundant_ref.code;
+            d.m_Code = DiagnosticRules::k_CallableRedundantRef.m_Code;
             d.m_Message = "redundant `ref` on `" + gp.m_Name + "`: `Fn` bounds imply `ref`";
             d.m_Span = *k_Rm;
             d.m_Location = source.Locate(d.m_Span);
             d.m_Fix = std::string{};
             auto& facts = d.m_Facts.emplace();
-            facts.m_Kind = DiagnosticRules::callable_redundant_ref.kind;
-            facts.m_Rule = DiagnosticRules::callable_redundant_ref.name;
+            facts.m_Kind = DiagnosticRules::k_CallableRedundantRef.m_Kind;
+            facts.m_Rule = DiagnosticRules::k_CallableRedundantRef.m_Name;
             facts.m_Operation = "declare-bound";
             facts.m_Place = gp.m_Name;
             facts.m_Notes.emplace_back("Remove `ref`; callable bounds without `+ Transfer` already allow borrowed "
@@ -634,7 +634,7 @@ void CheckCallableHygieneUnit(const Program& program, const Unit& unit, std::vec
             const std::string k_DisplayParam = gp.m_Name.starts_with("$Fn") ? targetParam.m_Name : gp.m_Name;
 
             Diagnostic d;
-            d.m_Code = DiagnosticRules::callable_stricter_bound.code;
+            d.m_Code = DiagnosticRules::k_CallableStricterBound.m_Code;
             d.m_Message = "callable bound `";
             d.m_Message += k_CurrentKind;
             d.m_Message += "` on `";
@@ -649,8 +649,8 @@ void CheckCallableHygieneUnit(const Program& program, const Unit& unit, std::vec
                 d.m_Fix = targetKind;
             }
             auto& facts = d.m_Facts.emplace();
-            facts.m_Kind = DiagnosticRules::callable_stricter_bound.kind;
-            facts.m_Rule = DiagnosticRules::callable_stricter_bound.name;
+            facts.m_Kind = DiagnosticRules::k_CallableStricterBound.m_Kind;
+            facts.m_Rule = DiagnosticRules::k_CallableStricterBound.m_Name;
             facts.m_Operation = "declare-bound";
             facts.m_Place = k_DisplayParam;
             std::string note = "Relax `";

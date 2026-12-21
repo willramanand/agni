@@ -948,7 +948,7 @@ struct Index
         auto hashes = Json::Object();
         for (const auto& path : indexed)
         {
-            hashes.Set(path, Json::String(sha256_hex(m_Files.at(path).m_Text)));
+            hashes.Set(path, Json::String(Sha256Hex(m_Files.at(path).m_Text)));
         }
         out.Set("sha256", std::move(hashes));
         out.Set("symbols", std::move(entries));

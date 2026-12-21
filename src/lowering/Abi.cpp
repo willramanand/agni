@@ -287,11 +287,11 @@ void Backend::BeginFunction(const Function& f)
     if (!f.m_TargetFeatures.empty())
     {
         attributes.m_Strings.emplace_back("target-features",
-                                          llvm_function_features(m_Program.m_Build, f.m_TargetFeatures));
+                                          LlvmFunctionFeatures(m_Program.m_Build, f.m_TargetFeatures));
     }
     // Large frames (arrays) must touch each guard page: Windows uses __chkstk; other
     // targets need explicit probes so a frame cannot skip past the stack guard.
-    if (std::string_view{m_Program.m_Target->os} != "windows")
+    if (std::string_view{m_Program.m_Target->m_Os} != "windows")
     {
         attributes.m_Strings.emplace_back("probe-stack", "inline-asm");
     }
@@ -882,7 +882,7 @@ void Backend::EmitEntryPoint()
     // LC7: runtime startup hooks come strictly from `@runtime::hook(...)` on shipped-std
     // declarations.
     StartupHooks hooks;
-    const bool k_Posix = std::string_view{m_Program.m_Target->os} != "windows";
+    const bool k_Posix = std::string_view{m_Program.m_Target->m_Os} != "windows";
     const Function* asyncMainRunner = nullptr;
     for (const auto& unit : m_Program.m_Units)
     {

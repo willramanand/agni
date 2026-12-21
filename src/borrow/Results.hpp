@@ -531,12 +531,12 @@ public:
                 {
                     return;
                 }
-                BorrowInternal::FailBorrowRule(source, DiagnosticRules::generic_carrier, m_Function.m_Span,
+                BorrowInternal::FailBorrowRule(source, DiagnosticRules::k_GenericCarrier, m_Function.m_Span,
                                                "cannot prove that a field carries only shared borrows in a "
                                                "returned reference",
                                                "declare-result",
                                                "Return a shared view whose field types carry only shared loans.", {},
-                                               {{"contract", DiagnosticRules::signature(m_Function),
+                                               {{"contract", DiagnosticRules::Signature(m_Function),
                                                  "this generic result needs a shared-only borrow proof"}});
                 return;
             }
@@ -563,7 +563,7 @@ inline auto ResolveMember(Program& program, const GenericParam& owner, Type actu
         }
         return ProjectAssociated(program, bound, receiver, ProjectionType(owner.m_Type, name));
     };
-    return project_members(owner, std::move(actual), path, k_Step, charge);
+    return ProjectMembers(owner, std::move(actual), path, k_Step, charge);
 }
 
 // A projection can occur anywhere inside a wrapper, even in a phantom
@@ -989,7 +989,7 @@ inline void Validate(Program& program, const std::vector<Edges>& units, void (*c
                                               [&]
                                               {
                                                   BorrowInternal::FailBorrowRule(
-                                                      source, DiagnosticRules::carrier_argument, edge.m_Call->m_Span,
+                                                      source, DiagnosticRules::k_CarrierArgument, edge.m_Call->m_Span,
                                                       "a returned shared reference to a ref struct or ref enum "
                                                       "requires only shared borrows in '" +
                                                           edge.m_Callee->m_Name + "'",

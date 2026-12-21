@@ -48,14 +48,14 @@ struct UnitRules
     const Source& m_Source;
     const SourceIndex& m_Index;
     std::vector<Diagnostic>& m_Out;
-    const LintLevel k_Recursion = m_Policy.level(DiagnosticRules::direct_recursion.name);
-    const LintLevel k_Unsafe = m_Policy.level(DiagnosticRules::explicit_unsafe_block.name);
-    const LintLevel k_Imports = m_Policy.level(DiagnosticRules::unused_import.name);
-    const LintLevel k_Discard = m_Policy.level(DiagnosticRules::needless_discard.name);
-    const LintLevel k_UnusedPrivate = m_Policy.level(DiagnosticRules::k_UnusedPrivateDeclaration.name);
-    const LintLevel k_Conversion = m_Policy.level(DiagnosticRules::k_RedundantConversion.name);
-    const LintLevel k_ErrorDiscard = m_Policy.level(DiagnosticRules::k_UnexplainedErrorDiscard.name);
-    const LintLevel k_Move = m_Policy.level(DiagnosticRules::redundant_return_move.name);
+    const LintLevel k_Recursion = m_Policy.Level(DiagnosticRules::k_DirectRecursion.m_Name);
+    const LintLevel k_Unsafe = m_Policy.Level(DiagnosticRules::k_ExplicitUnsafeBlock.m_Name);
+    const LintLevel k_Imports = m_Policy.Level(DiagnosticRules::k_UnusedImport.m_Name);
+    const LintLevel k_Discard = m_Policy.Level(DiagnosticRules::k_NeedlessDiscard.m_Name);
+    const LintLevel k_UnusedPrivate = m_Policy.Level(DiagnosticRules::k_UnusedPrivateDeclaration.m_Name);
+    const LintLevel k_Conversion = m_Policy.Level(DiagnosticRules::k_RedundantConversion.m_Name);
+    const LintLevel k_ErrorDiscard = m_Policy.Level(DiagnosticRules::k_UnexplainedErrorDiscard.m_Name);
+    const LintLevel k_Move = m_Policy.Level(DiagnosticRules::k_RedundantReturnMove.m_Name);
 
     std::vector<const Unit*> m_UnusedModules = {};
     struct Exception

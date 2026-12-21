@@ -73,7 +73,7 @@ void PrintTestSummary(size_t passed, size_t failed, size_t skips, std::chrono::s
     {
         line += (i ? ", " : "; slowest: ") + labels[times[i].second] + " " + k_Seconds(times[i].first);
     }
-    Agni::progress::print_line(line);
+    Agni::Progress::PrintLine(line);
 }
 } // namespace
 
@@ -214,7 +214,7 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
     std::vector<std::string> rendered(all.size());
     size_t nextToPrint = 0;
     using Clock = std::chrono::steady_clock;
-    const bool k_Live = Agni::progress::enabled();
+    const bool k_Live = Agni::Progress::Enabled();
     std::vector<std::string> labels;
     std::vector<std::optional<Clock::time_point>> began;
     std::vector<std::optional<Clock::time_point>> ended;
@@ -228,15 +228,15 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
         began.resize(all.size());
         ended.resize(all.size());
     }
-    std::optional<Agni::progress::Scope> stage;
+    std::optional<Agni::Progress::Scope> stage;
     if (k_Live)
     {
-        stage.emplace(Agni::progress::Stage::tests, pending.size());
+        stage.emplace(Agni::Progress::Stage::Tests, pending.size());
     }
     std::mutex ioMu;
     const auto k_PrintResult = [&](const std::string& text)
     {
-        const Agni::progress::Hold k_Hold;
+        const Agni::Progress::Hold k_Hold;
         std::cout << text;
         std::cout.flush();
     };
@@ -271,19 +271,19 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
         {
             if (!k_Expected)
             {
-                Agni::progress::add(Agni::progress::state.failed);
+                Agni::Progress::Add(Agni::Progress::g_State.m_Failed);
             }
             if (!endedInWatch)
             {
-                Agni::progress::advance();
+                Agni::Progress::Advance();
             }
         }
         if (!report.m_Json && !(report.m_Quiet && k_Expected))
         {
-            const auto k_P = Agni::ansi_palette(report.m_Color);
+            const auto k_P = Agni::MakeAnsiPalette(report.m_Color);
             const std::string k_StatusLabel = k_Expected
-                                                  ? (std::string(k_P.green_bold) + "ok" + std::string(k_P.reset))
-                                                  : (std::string(k_P.red_bold) + "FAILED" + std::string(k_P.reset));
+                                                  ? (std::string(k_P.m_GreenBold) + "ok" + std::string(k_P.m_Reset))
+                                                  : (std::string(k_P.m_RedBold) + "FAILED" + std::string(k_P.m_Reset));
             rendered[index] = "test " + test.m_Module + "::" + test.m_Name + " ... " + k_StatusLabel + '\n' +
                               (k_Expected ? std::string() : "  " + test.m_Message + '\n' + test.m_Err);
         }
@@ -300,14 +300,14 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
         done[index] = true;
         if (k_Live)
         {
-            Agni::progress::add(Agni::progress::state.skipped);
-            Agni::progress::advance();
+            Agni::Progress::Add(Agni::Progress::g_State.m_Skipped);
+            Agni::Progress::Advance();
         }
         if (!report.m_Json && !report.m_Quiet)
         {
-            const auto k_P = Agni::ansi_palette(report.m_Color);
-            rendered[index] = "test " + test.m_Module + "::" + test.m_Name + " ... " + std::string(k_P.yellow_bold) +
-                              "skipped" + std::string(k_P.reset) + (reason.empty() ? std::string() : ": " + reason) +
+            const auto k_P = Agni::MakeAnsiPalette(report.m_Color);
+            rendered[index] = "test " + test.m_Module + "::" + test.m_Name + " ... " + std::string(k_P.m_YellowBold) +
+                              "skipped" + std::string(k_P.m_Reset) + (reason.empty() ? std::string() : ": " + reason) +
                               '\n';
         }
         k_FlushOrdered();
@@ -349,11 +349,11 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
                         const std::lock_guard<std::mutex> k_Lock(ioMu);
                         if (k_Begin)
                         {
-                            Agni::progress::working_on(&labels[*k_Index]);
+                            Agni::Progress::WorkingOn(&labels[*k_Index]);
                         }
                         else
                         {
-                            Agni::progress::advance();
+                            Agni::Progress::Advance();
                         }
                     }
                 }
@@ -543,16 +543,16 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
     }
     if (k_Live)
     {
-        Agni::progress::reset_counts(pending.size(), report.m_UnitTests.size());
+        Agni::Progress::ResetCounts(pending.size(), report.m_UnitTests.size());
         stage.reset(); // the plain `progress: tests` line, before the summary
         PrintTestSummary(report.m_UnitTests.size() - failed - skips, failed, skips, Clock::now() - k_Start, pending,
                          labels, began, ended);
     }
     if (!report.m_Json)
     {
-        const auto k_P = Agni::ansi_palette(report.m_Color);
-        const std::string k_SummaryStatus = failed ? (std::string(k_P.red_bold) + "FAILED" + std::string(k_P.reset))
-                                                   : (std::string(k_P.green_bold) + "ok" + std::string(k_P.reset));
+        const auto k_P = Agni::MakeAnsiPalette(report.m_Color);
+        const std::string k_SummaryStatus = failed ? (std::string(k_P.m_RedBold) + "FAILED" + std::string(k_P.m_Reset))
+                                                   : (std::string(k_P.m_GreenBold) + "ok" + std::string(k_P.m_Reset));
         std::cout << "test result: " << k_SummaryStatus << ". " << report.m_UnitTests.size() - failed - skips
                   << " passed; " << failed << " failed; " << skips << " skipped; " << report.m_UnitFiltered
                   << " filtered out\n";

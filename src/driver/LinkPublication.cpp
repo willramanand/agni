@@ -147,7 +147,7 @@ auto LinkPublication::PublishPdb() const -> std::expected<void, std::string>
             return std::unexpected(pub.error());
         }
     }
-    else if (!m_IsReloadable && std::string_view(m_FilePlan.m_Selected->os) == "windows")
+    else if (!m_IsReloadable && std::string_view(m_FilePlan.m_Selected->m_Os) == "windows")
     {
         // A debug-off build retires the PDB an earlier debug build left.
         Fs::remove(pdb, ignored);
@@ -156,7 +156,7 @@ auto LinkPublication::PublishPdb() const -> std::expected<void, std::string>
 }
 auto LinkPublication::PublishSanitizer() const -> std::expected<void, std::string>
 {
-    if (sanitizer_runtime_missing(*m_FilePlan.m_Selected, m_FileRequest.m_Sanitize, m_FileRequest.m_Output))
+    if (SanitizerRuntimeMissing(*m_FilePlan.m_Selected, m_FileRequest.m_Sanitize, m_FileRequest.m_Output))
     {
         // H1.5 (D510): the ASan DLL beside the executable (the loader's first
         // search dir), copied from the configured absolute path, never found on
@@ -178,7 +178,7 @@ auto LinkPublication::PublishSanitizer() const -> std::expected<void, std::strin
             // already published the identical DLL and started a test process holding
             // it open. Verify exact BLAKE3 content match before accepting the
             // existing DLL.
-            if (sanitizer_runtime_missing(*m_FilePlan.m_Selected, m_FileRequest.m_Sanitize, m_FileRequest.m_Output))
+            if (SanitizerRuntimeMissing(*m_FilePlan.m_Selected, m_FileRequest.m_Sanitize, m_FileRequest.m_Output))
             {
                 return std::unexpected(pub.error());
             }
@@ -266,10 +266,10 @@ auto LinkPublication::PublishSharedDependencies(const SharedDependencies& shared
             {
                 return std::unexpected(ok.error());
             }
-            if (auto wr = TryReplaceFileContents(
-                    m_CacheState.k_DevDepsSidecarFile,
-                    format_dev_deps_sidecar(m_CacheState.k_Secret, devDepsResult->m_RuntimeLib.filename().string(),
-                                            devDepsResult->m_RuntimeDigest));
+            if (auto wr = TryReplaceFileContents(m_CacheState.k_DevDepsSidecarFile,
+                                                 FormatDevDepsSidecar(m_CacheState.k_Secret,
+                                                                      devDepsResult->m_RuntimeLib.filename().string(),
+                                                                      devDepsResult->m_RuntimeDigest));
                 !wr)
             {
                 return std::unexpected(wr.error());
@@ -285,7 +285,7 @@ auto LinkPublication::PublishSharedDependencies(const SharedDependencies& shared
                 return std::unexpected(ok.error());
             }
             if (auto wr = TryReplaceFileContents(m_CacheState.k_DevDepsSidecarFile,
-                                                 format_dev_deps_sidecar_none(m_CacheState.k_Secret));
+                                                 FormatDevDepsSidecarNone(m_CacheState.k_Secret));
                 !wr)
             {
                 return std::unexpected(wr.error());
@@ -305,7 +305,7 @@ auto LinkPublication::Publish(Source& /*source*/, Timings& timings, const Shared
     // path
     // afterwards could hash another writer's file.
     const auto k_Linked =
-        timings.measure("exe_record",
+        timings.Measure("exe_record",
                         [&]
                         {
                             FileDigest product;
@@ -374,7 +374,7 @@ auto LinkPublication::Publish(Source& /*source*/, Timings& timings, const Shared
     }
     // A good build retires the slot's earlier failed module.
     Fs::remove(FailedIrPath(m_Cache), ignored);
-    publish.stop();
+    publish.Stop();
 
     return *k_Linked;
 }

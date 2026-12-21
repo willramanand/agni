@@ -276,7 +276,7 @@ void Examples(std::string_view lines, const AnsiPalette& p, bool usage)
     while (!lines.empty())
     {
         const auto k_N = lines.find('\n');
-        std::cout << "  " << p.green_bold << (usage ? "agni " : "") << lines.substr(0, k_N) << p.reset << '\n';
+        std::cout << "  " << p.m_GreenBold << (usage ? "agni " : "") << lines.substr(0, k_N) << p.m_Reset << '\n';
         if (k_N == std::string_view::npos)
         {
             return;
@@ -287,20 +287,20 @@ void Examples(std::string_view lines, const AnsiPalette& p, bool usage)
 
 void ShowTopic(const Topic& topic, std::string_view color)
 {
-    const auto k_P = ansi_palette(resolve_color(color, false, true));
-    std::cout << k_P.cyan_bold << "agni help " << topic.m_Name << k_P.reset << "  " << topic.m_Summary << "\n\n"
-              << k_P.bold << "Usage" << k_P.reset << '\n';
+    const auto k_P = MakeAnsiPalette(ResolveColor(color, false, true));
+    std::cout << k_P.m_CyanBold << "agni help " << topic.m_Name << k_P.m_Reset << "  " << topic.m_Summary << "\n\n"
+              << k_P.m_Bold << "Usage" << k_P.m_Reset << '\n';
     Examples(topic.m_Usage, k_P, true);
-    std::cout << '\n' << topic.m_Details << "\n\n" << k_P.bold << "Examples" << k_P.reset << '\n';
+    std::cout << '\n' << topic.m_Details << "\n\n" << k_P.m_Bold << "Examples" << k_P.m_Reset << '\n';
     Examples(topic.m_Example, k_P, false);
-    std::cout << "\n" << k_P.cyan_bold << "agni help" << k_P.reset << "  All commands and guides\n";
+    std::cout << "\n" << k_P.m_CyanBold << "agni help" << k_P.m_Reset << "  All commands and guides\n";
 }
 
 auto UsageError(std::string_view message, std::string_view color) -> int
 {
-    const auto k_P = ansi_palette(resolve_color(color, false));
-    std::cerr << k_P.red_bold << "error:" << k_P.reset << ' ' << message << '\n'
-              << k_P.cyan_bold << "usage:" << k_P.reset << " agni help [TOPIC] [--color=auto|always|never]\n"
+    const auto k_P = MakeAnsiPalette(ResolveColor(color, false));
+    std::cerr << k_P.m_RedBold << "error:" << k_P.m_Reset << ' ' << message << '\n'
+              << k_P.m_CyanBold << "usage:" << k_P.m_Reset << " agni help [TOPIC] [--color=auto|always|never]\n"
               << "Run agni help for the list of commands and guides.\n";
     return 2;
 }
@@ -308,21 +308,21 @@ auto UsageError(std::string_view message, std::string_view color) -> int
 
 void PrintCliHelp(std::string_view colorFlag)
 {
-    const auto k_P = ansi_palette(resolve_color(colorFlag, false, true));
+    const auto k_P = MakeAnsiPalette(ResolveColor(colorFlag, false, true));
     const auto k_Heading = [&](std::string_view title)
     {
-        std::cout << '\n' << k_P.cyan_bold << title << k_P.reset << '\n';
+        std::cout << '\n' << k_P.m_CyanBold << title << k_P.m_Reset << '\n';
     };
     const auto k_Item = [&](std::string_view command, std::string_view description)
     {
-        std::cout << "  " << k_P.green_bold << command << k_P.reset;
+        std::cout << "  " << k_P.m_GreenBold << command << k_P.m_Reset;
         for (size_t i = command.size(); i < 30; ++i)
         {
             std::cout << ' ';
         }
         std::cout << "  " << description << '\n';
     };
-    std::cout << k_P.yellow_bold << "Agni " CRUX_COMPILER_VERSION << k_P.reset
+    std::cout << k_P.m_YellowBold << "Agni " CRUX_COMPILER_VERSION << k_P.m_Reset
               << "  LLVM " CRUX_LLVM_VERSION "\n"
                  "Usage  agni COMMAND [options]\n";
     k_Heading("Get started");
@@ -387,7 +387,7 @@ auto TryCliHelp(int argc, const char* const* argv) -> std::optional<int>
         }
         if (k_Arg.starts_with("--color="))
         {
-            if (valid_color_value(k_Arg.substr(8)))
+            if (ValidColorValue(k_Arg.substr(8)))
             {
                 color = k_Arg.substr(8);
             }

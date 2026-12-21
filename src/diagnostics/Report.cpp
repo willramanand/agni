@@ -91,8 +91,8 @@ void Source::Report(bool json, const std::map<std::string, std::string>& checks,
     if (!json)
     {
         const bool k_ToCerr = &err == &std::cerr;
-        render_diagnostics_human(*this, all, err, k_ToCerr && diagnostic_color(),
-                                 k_ToCerr ? diagnostic_style() : DiagnosticStyle::Short, denyWarnings);
+        RenderDiagnosticsHuman(*this, all, err, k_ToCerr && DiagnosticColor(),
+                               k_ToCerr ? CurrentDiagnosticStyle() : DiagnosticStyle::Short, denyWarnings);
         return;
     }
     const bool k_Unsupported = std::any_of(m_Diagnostics.begin(), m_Diagnostics.end(),
@@ -133,7 +133,7 @@ void Source::Report(bool json, const std::map<std::string, std::string>& checks,
         }
         if (file == m_Path || (!m_Path.empty() && SamePath(std::filesystem::path(file), std::filesystem::path(m_Path))))
         {
-            auto [it, ok] = fileShaCache.emplace(file, sha256_hex(m_Text));
+            auto [it, ok] = fileShaCache.emplace(file, Sha256Hex(m_Text));
             (void)ok;
             return &it->second;
         }
@@ -143,7 +143,7 @@ void Source::Report(bool json, const std::map<std::string, std::string>& checks,
             fileShaCache.emplace(file, std::string{});
             return nullptr;
         }
-        auto [it, ok] = fileShaCache.emplace(file, sha256_hex(k_Read.m_Text));
+        auto [it, ok] = fileShaCache.emplace(file, Sha256Hex(k_Read.m_Text));
         (void)ok;
         return &it->second;
     };
@@ -155,7 +155,7 @@ void Source::Report(bool json, const std::map<std::string, std::string>& checks,
         auto [endline, endcol] = location.m_End;
         out << (i ? "," : "") << "{\"code\":" << Agni::Support::JsonString(d.m_Code) << ",\"severity\":\""
             << all[i].second << "\",\"message\":"
-            << Agni::Support::JsonString(UserText(DiagnosticRules::display_message(d, k_Structured)))
+            << Agni::Support::JsonString(UserText(DiagnosticRules::DisplayMessage(d, k_Structured)))
             << ",\"primary_span\":{\"file\":" << Agni::Support::JsonString(location.m_File)
             << ",\"start_byte\":" << d.m_Span.m_Start << ",\"end_byte\":" << d.m_Span.m_End
             << ",\"start_line\":" << line << ",\"start_column\":" << col << ",\"end_line\":" << endline
@@ -168,7 +168,7 @@ void Source::Report(bool json, const std::map<std::string, std::string>& checks,
             WriteSpan(out, at);
             out << '}';
         };
-        for_each_related(d, k_Structured, k_WriteRelated);
+        ForEachRelated(d, k_Structured, k_WriteRelated);
         const auto* facts = k_Structured && d.m_Facts ? &*d.m_Facts : nullptr;
         out << "],\"notes\":[";
         if (facts)
@@ -219,9 +219,9 @@ void Source::Report(bool json, const std::map<std::string, std::string>& checks,
         if (k_Structured)
         {
             const std::string_view k_Rule = facts ? std::string_view(facts->m_Rule) : std::string_view{};
-            if (const auto* guide = DiagnosticRules::migration_guide_for(k_Rule, d.m_Code))
+            if (const auto* guide = DiagnosticRules::MigrationGuideFor(k_Rule, d.m_Code))
             {
-                out << ",\"migration_id\":" << Agni::Support::JsonString(guide->id());
+                out << ",\"migration_id\":" << Agni::Support::JsonString(guide->Id());
             }
         }
         out << '}';

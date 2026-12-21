@@ -36,7 +36,7 @@ struct EmissionBatch
     CguArtifacts& m_Artifacts;
 
     [[nodiscard]]
-    auto Run(FileSession& session, std::optional<progress::Scope>& codegenStage) const
+    auto Run(FileSession& session, std::optional<Progress::Scope>& codegenStage) const
         -> std::expected<void, SummaryStale>;
 };
 } // namespace Agni

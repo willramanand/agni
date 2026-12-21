@@ -183,7 +183,7 @@ void CheckSafetyTarget(const Source& source, const SourceIndex& index, Span targ
                                                 : "invalid SAFETY class '" + best.m_BadTag +
                                                       "' (expected owner, immutable, sync, handle, confined, "
                                                       "carried, ffi, init, pun, raw-rw, parts, alloc)";
-        auto d = DiagnosticRules::error(source, DiagnosticRules::safety_invalid_tag, best.m_Span, std::move(msg),
+        auto d = DiagnosticRules::Error(source, DiagnosticRules::k_SafetyInvalidTag, best.m_Span, std::move(msg),
                                         std::move(op), "Tag unsafe code with `/// SAFETY(<class>): <justification>`.");
         out.push_back(std::move(d));
         return;
@@ -194,7 +194,7 @@ void CheckSafetyTarget(const Source& source, const SourceIndex& index, Span targ
                              "than `//`."
                            : "Document the safety invariant above the unsafe construct using "
                              "`/// SAFETY(<class>): <justification>`.";
-    auto d = DiagnosticRules::error(source, DiagnosticRules::safety_missing_tag, target, std::move(missingMsg),
+    auto d = DiagnosticRules::Error(source, DiagnosticRules::k_SafetyMissingTag, target, std::move(missingMsg),
                                     std::move(op), std::move(note));
     out.push_back(std::move(d));
 }

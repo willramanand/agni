@@ -73,7 +73,7 @@ auto FacadeImport(const Program& program, const Unit& unit, const std::string& n
     -> std::optional<ReviewedFix>
 {
     const auto& source = *unit.m_Source;
-    if (!program.m_CheckIndex || !can_import_name(unit, name))
+    if (!program.m_CheckIndex || !CanImportName(unit, name))
     {
         return std::nullopt;
     }
@@ -88,15 +88,15 @@ auto FacadeImport(const Program& program, const Unit& unit, const std::string& n
         }
         last = std::max(last, item.m_Span.m_End);
     }
-    const auto k_Where = import_position(source.m_Text, last);
-    if (k_Where.top || k_Where.at > span.m_Start)
+    const auto k_Where = ImportPosition(source.m_Text, last);
+    if (k_Where.m_Top || k_Where.m_At > span.m_Start)
     {
         return std::nullopt;
     }
     return ReviewedFix{"Import " + path,
                        source.m_Path,
                        program.m_CheckIndex->EditHash(source),
-                       {{{k_Where.at, k_Where.at}, k_Where.line("import " + path + ';')}}};
+                       {{{k_Where.m_At, k_Where.m_At}, k_Where.Line("import " + path + ';')}}};
 }
 
 } // namespace
@@ -105,7 +105,7 @@ auto FacadeImport(const Program& program, const Unit& unit, const std::string& n
 auto MissingName(const Source& source, DiagnosticRules::Rule rule, const std::string& name, Span span,
                  std::string message, std::string operation) -> Diagnostic
 {
-    auto diagnostic = DiagnosticRules::error(source, rule, span, std::move(message), std::move(operation),
+    auto diagnostic = DiagnosticRules::Error(source, rule, span, std::move(message), std::move(operation),
                                              "Check the spelling and scope of this name. Import a public declaration "
                                              "before using it.");
     if (diagnostic.m_Facts)
@@ -174,7 +174,7 @@ void FailLookup(const Program& program, const Unit& unit, const std::string& nam
             message += " (string literals need no import)";
         }
     }
-    auto diagnostic = MissingName(source, k_Type ? DiagnosticRules::unknown_type : DiagnosticRules::unknown_function,
+    auto diagnostic = MissingName(source, k_Type ? DiagnosticRules::k_UnknownType : DiagnosticRules::k_UnknownFunction,
                                   written.empty() ? name : written, span, std::move(message),
                                   k_Type ? "resolve-type" : "resolve-function");
     if (k_Type && k_Facade.empty())

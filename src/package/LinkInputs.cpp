@@ -168,7 +168,7 @@ auto LinkLibraryRows(const toml::table& data) -> std::expected<std::vector<LinkL
             return std::unexpected(tDigest.error());
         }
         LinkLibraryLock entry{std::move(*tTarget), std::move(*tPackage), std::move(*tName), std::move(*tDigest)};
-        if (!find_target(entry.m_Target))
+        if (!FindTarget(entry.m_Target))
         {
             return k_Bad("target must be a known target name");
         }
@@ -178,7 +178,7 @@ auto LinkLibraryRows(const toml::table& data) -> std::expected<std::vector<LinkL
         {
             return k_Bad("package must be the id of a package in the lock");
         }
-        if (!valid_link_library(entry.m_Name))
+        if (!ValidLinkLibrary(entry.m_Name))
         {
             return k_Bad("name must be a bare library name");
         }
@@ -205,8 +205,8 @@ auto TryResolveLinkInputs(const Graph& graph, const TargetDescription& target, c
     -> std::expected<LinkInputs, Error>
 {
     LinkInputs out;
-    const bool k_Windows = std::string_view(target.os) == "windows";
-    const std::string k_TargetName(target.name);
+    const bool k_Windows = std::string_view(target.m_Os) == "windows";
+    const std::string k_TargetName(target.m_Name);
     // CI.2 review (no-op cost): with a cache root, an unchanged library's digest
     // comes from a MAC'd stat index (device, file id, size, mtime, ctime; 2 s
     // racily-clean guard; bypassed by --verify-incremental /
@@ -460,10 +460,10 @@ auto TryResolveLinkInputs(const Graph& graph, const TargetDescription& target, c
             }
         }
     }
-    if (out.m_System.size() + out.m_Files.size() > max_link_libraries)
+    if (out.m_System.size() + out.m_Files.size() > k_MaxLinkLibraries)
     {
         return Internal::PackageError("PKG0001", "the package graph names more than " +
-                                                     std::to_string(max_link_libraries) + " libraries for target " +
+                                                     std::to_string(k_MaxLinkLibraries) + " libraries for target " +
                                                      k_TargetName);
     }
     if (index)

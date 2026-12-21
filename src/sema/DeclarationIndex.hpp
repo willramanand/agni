@@ -88,7 +88,7 @@ private:
         const Unit* m_Unit;
     };
     StringUnorderedMap<std::vector<Unit*>> m_UnitsByName;
-    std::array<const Module*, arch_modules.size()> m_ArchOwners{};
+    std::array<const Module*, k_ArchModules.size()> m_ArchOwners{};
     const Module* m_FastMathOwner = nullptr;
     std::unordered_map<const Module*, Unit*> m_ModuleToUnit;
     std::vector<FnRange> m_FnRanges;

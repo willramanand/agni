@@ -21,7 +21,7 @@ namespace Agni
 
 using ReachInternal::CollectConcreteNominalsImpl;
 using ReachInternal::ForEachDynConformanceMethod;
-using typed_walk::walk_reach_stmt_impl;
+using TypedWalk::WalkReachStmtImpl;
 
 auto TypeMentionsAnyParameter(const Type& t) -> bool
 {
@@ -44,7 +44,7 @@ void CollectConcreteNominals(const Type& t, const std::function<void(std::string
 void WalkReachStmt(const Stmt& s, const std::function<void(const Expr&)>& onExpr,
                    const std::function<void(const Type&)>& onType)
 {
-    walk_reach_stmt_impl(s, onExpr, onType);
+    WalkReachStmtImpl(s, onExpr, onType);
 }
 
 auto ExtractFunctionReach(const Program& program, const Function& f) -> SummaryFunctionReach
@@ -110,7 +110,7 @@ auto ExtractFunctionReach(const Program& program, const Function& f) -> SummaryF
     };
     if (f.m_Body)
     {
-        walk_reach_stmt_impl(*f.m_Body, onExpr, recordType);
+        WalkReachStmtImpl(*f.m_Body, onExpr, recordType);
     }
     out.m_Callees.assign(callees.begin(), callees.end());
     out.m_NominalTypes.assign(nominals.begin(), nominals.end());

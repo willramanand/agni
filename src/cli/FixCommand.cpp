@@ -425,10 +425,10 @@ auto CollectMigrationDiagnostics(const Agni::Protocol::Json& diagnostics, const 
         const auto k_Rule = diag.StringAt("rule") ? *diag.StringAt("rule") : std::string();
         const auto* explicitMig = diag.StringAt("migration_id");
         const auto* guide = (explicitMig && !explicitMig->empty())
-                                ? Agni::DiagnosticRules::find_migration_guide(*explicitMig)
-                                : Agni::DiagnosticRules::migration_guide_for(k_Rule, k_Code);
+                                ? Agni::DiagnosticRules::FindMigrationGuide(*explicitMig)
+                                : Agni::DiagnosticRules::MigrationGuideFor(k_Rule, k_Code);
         const std::string k_DiagMigId =
-            (explicitMig && !explicitMig->empty()) ? *explicitMig : (guide ? guide->id() : std::string());
+            (explicitMig && !explicitMig->empty()) ? *explicitMig : (guide ? guide->Id() : std::string());
         if (migrateTarget != "all" && k_DiagMigId != migrateTarget)
         {
             continue;
@@ -545,9 +545,9 @@ auto CollectMigrationDiagnostics(const Agni::Protocol::Json& diagnostics, const 
             if (seenDeferred.insert(k_Key).second)
             {
                 std::string guideUrl = "docs/migration/language.md";
-                if (guide && guide->anchor && *guide->anchor)
+                if (guide && guide->m_Anchor && *guide->m_Anchor)
                 {
-                    guideUrl += std::string("#") + guide->anchor;
+                    guideUrl += std::string("#") + guide->m_Anchor;
                 }
                 out.m_Deferred.push_back({std::move(displayFile), k_PrimaryLine, k_PrimaryCol, k_Code, k_Rule,
                                           k_DiagMigId, std::move(guideUrl), k_Msg});
@@ -598,7 +598,7 @@ auto FixRequest::Check(const Project::Graph& inputs, const Project::FeatureSets&
                                  "--cache-root",
                                  k_CacheRoot.string(),
                                  "--target",
-                                 m_Selected.name,
+                                 m_Selected.m_Name,
                                  "--lint",
                                  "--format",
                                  "json",
@@ -666,10 +666,10 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
     const auto& migrateTarget = options.m_MigrateTarget;
     const bool k_DryRun = !options.m_ApplyFlag;
     const auto& diagnosticsJsonPath = options.m_DiagnosticsJsonPath;
-    if (migrateTarget.empty() || !Agni::DiagnosticRules::is_valid_migration_target(migrateTarget))
+    if (migrateTarget.empty() || !Agni::DiagnosticRules::IsValidMigrationTarget(migrateTarget))
     {
         return std::unexpected(Project::Error("PKG0001", "unknown migration id '" + migrateTarget + "'; valid ids: " +
-                                                             Agni::DiagnosticRules::valid_migration_targets_list()));
+                                                             Agni::DiagnosticRules::ValidMigrationTargetsList()));
     }
     Agni::Protocol::Json parsed;
     std::error_code ec;
@@ -760,7 +760,7 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
             return std::unexpected(Project::Error("PKG0002", "cannot read fix target source: " + relStr));
         }
         const std::string& text = k_Read.m_Text;
-        const std::string k_FileSha = Agni::sha256_hex(text);
+        const std::string k_FileSha = Agni::Sha256Hex(text);
 
         for (const auto& e : edits)
         {
@@ -876,15 +876,15 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
         report.m_Compiler.reset();
         if (!report.m_Quiet)
         {
-            const auto k_P = Agni::ansi_palette(report.m_Color);
+            const auto k_P = Agni::MakeAnsiPalette(report.m_Color);
             if (k_DryRun)
             {
-                std::cerr << k_P.cyan_bold << "Dry run (--migrate " << migrateTarget << "):" << k_P.reset
+                std::cerr << k_P.m_CyanBold << "Dry run (--migrate " << migrateTarget << "):" << k_P.m_Reset
                           << " would apply " << totalEdits << " edit(s) in " << plannedFiles.size() << " file(s)\n";
             }
             else if (totalEdits > 0)
             {
-                std::cerr << k_P.green_bold << "Migrated (--migrate " << migrateTarget << "):" << k_P.reset
+                std::cerr << k_P.m_GreenBold << "Migrated (--migrate " << migrateTarget << "):" << k_P.m_Reset
                           << " applied " << totalEdits << " edit(s) in " << plannedFiles.size() << " file(s)\n";
             }
             else
@@ -893,8 +893,8 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
             }
             if (!report.m_Migration.m_Deferred.empty())
             {
-                std::cerr << k_P.yellow_bold << "Deferred manual review items (" << report.m_Migration.m_Deferred.size()
-                          << "):" << k_P.reset << '\n';
+                std::cerr << k_P.m_YellowBold << "Deferred manual review items ("
+                          << report.m_Migration.m_Deferred.size() << "):" << k_P.m_Reset << '\n';
                 for (const auto& item : report.m_Migration.m_Deferred)
                 {
                     const std::string k_Tag = item.m_Rule.empty() ? item.m_Code : (item.m_Code + "/" + item.m_Rule);
@@ -945,13 +945,13 @@ auto FixRequest::RunFix(bool dryRun, const std::set<std::string>& codeFilters, b
                         {
                             const auto* severity = d.StringAt("severity");
                             const auto* code = d.StringAt("code");
-                            return severity && code && (*severity != "error" || !Agni::lint_rule_name(*code).empty());
+                            return severity && code && (*severity != "error" || !Agni::LintRuleName(*code).empty());
                         });
         if (!status || (*status != "success" && !k_OnlyLints) || !diagnostics || !diagnostics->IsArray())
         {
             if (!report.m_Json && diagnostics && diagnostics->IsArray())
             {
-                const auto k_P = Agni::ansi_palette(report.m_Color);
+                const auto k_P = Agni::MakeAnsiPalette(report.m_Color);
                 for (const auto& diag : diagnostics->Items())
                 {
                     const auto* sev = diag.StringAt("severity");
@@ -965,8 +965,8 @@ auto FixRequest::RunFix(bool dryRun, const std::set<std::string>& codeFilters, b
                     const auto* file = span ? span->StringAt("file") : nullptr;
                     const auto k_Line = span ? span->IntegerAt("start_line").value_or(0) : 0;
                     const auto k_Col = span ? span->IntegerAt("start_column").value_or(0) : 0;
-                    std::cerr << (file ? *file : std::string()) << ':' << k_Line << ':' << k_Col << ": " << k_P.red_bold
-                              << "error " << (code ? *code : std::string()) << k_P.reset << ": "
+                    std::cerr << (file ? *file : std::string()) << ':' << k_Line << ':' << k_Col << ": "
+                              << k_P.m_RedBold << "error " << (code ? *code : std::string()) << k_P.m_Reset << ": "
                               << (msg ? *msg : std::string()) << '\n';
                 }
             }
@@ -1085,7 +1085,7 @@ auto FixRequest::RunFix(bool dryRun, const std::set<std::string>& codeFilters, b
     std::map<Fs::path, std::string> replacements;
     std::size_t totalFixes = 0;
     std::size_t modifiedFiles = 0;
-    const auto k_P = Agni::ansi_palette(report.m_Color);
+    const auto k_P = Agni::MakeAnsiPalette(report.m_Color);
     for (auto& [k_FilePath, edits] : byFile)
     {
         const auto k_RelStr = k_FilePath.lexically_relative(k_NormRoot).generic_string();
@@ -1095,7 +1095,7 @@ auto FixRequest::RunFix(bool dryRun, const std::set<std::string>& codeFilters, b
             return std::unexpected(Project::Error("PKG0002", "cannot read fix target source: " + k_RelStr));
         }
         const std::string& text = k_Read.m_Text;
-        const std::string k_FileSha = Agni::sha256_hex(text);
+        const std::string k_FileSha = Agni::Sha256Hex(text);
         std::sort(edits.begin(), edits.end(),
                   [](const FixEdit& a, const FixEdit& b)
                   {
@@ -1139,7 +1139,7 @@ auto FixRequest::RunFix(bool dryRun, const std::set<std::string>& codeFilters, b
                 {
                     for (const auto& e : edits)
                     {
-                        std::cerr << k_P.cyan_bold << "would fix" << k_P.reset << ' ' << k_RelStr << ':' << e.m_Line
+                        std::cerr << k_P.m_CyanBold << "would fix" << k_P.m_Reset << ' ' << k_RelStr << ':' << e.m_Line
                                   << ':' << e.m_Column << ": [" << e.m_Code << "] " << e.m_Message << '\n';
                     }
                 }
@@ -1165,12 +1165,12 @@ auto FixRequest::RunFix(bool dryRun, const std::set<std::string>& codeFilters, b
         {
             if (dryRun)
             {
-                std::cerr << k_P.cyan_bold << "Dry run:" << k_P.reset << " would apply " << totalFixes << " fix(es) in "
-                          << modifiedFiles << " file(s)\n";
+                std::cerr << k_P.m_CyanBold << "Dry run:" << k_P.m_Reset << " would apply " << totalFixes
+                          << " fix(es) in " << modifiedFiles << " file(s)\n";
             }
             else if (totalFixes > 0)
             {
-                std::cerr << k_P.green_bold << "Fixed" << k_P.reset << ' ' << totalFixes << " issue(s) in "
+                std::cerr << k_P.m_GreenBold << "Fixed" << k_P.m_Reset << ' ' << totalFixes << " issue(s) in "
                           << modifiedFiles << " file(s)\n";
             }
             else

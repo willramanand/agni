@@ -9,48 +9,58 @@
 #include <set>
 #include <stdexcept>
 
-namespace {
-namespace fs = std::filesystem;
+namespace
+{
+namespace Fs = std::filesystem;
 using namespace Agni;
 using Agni::Protocol::Json;
 
-void expect(bool condition, const std::string& message) {
-    if (!condition) {
+void Expect(bool condition, const std::string& message)
+{
+    if (!condition)
+    {
         throw std::runtime_error(message);
     }
 }
 
-const Json& symbol(const Json& report, const std::string& key) {
-    for (const auto& item : report.Get("symbols")->Items()) {
-        if (item.StringAt("qualified") && *item.StringAt("qualified") == key) {
+auto Symbol(const Json& report, const std::string& key) -> const Json&
+{
+    for (const auto& item : report.Get("symbols")->Items())
+    {
+        if (item.StringAt("qualified") && *item.StringAt("qualified") == key)
+        {
             return item;
         }
     }
     throw std::runtime_error("missing symbol " + key);
 }
 
-std::set<size_t> offsets(const Json& item, const fs::path& path) {
+auto Offsets(const Json& item, const Fs::path& path) -> std::set<size_t>
+{
     std::set<size_t> result;
-    for (const auto& ref : item.Get("uses")->Items()) {
-        if (*ref.StringAt("file") == fs::canonical(path).string()) {
+    for (const auto& ref : item.Get("uses")->Items())
+    {
+        if (*ref.StringAt("file") == Fs::canonical(path).string())
+        {
             result.insert(static_cast<size_t>(ref.IntegerAt("start").value()));
         }
     }
     return result;
 }
 
-void run(const fs::path& root) {
+void Run(const Fs::path& root)
+{
     Project::Package owner;
-    owner.m_Root = fs::absolute(root);
+    owner.m_Root = Fs::absolute(root);
     owner.m_SourceRoot = owner.m_Root / "src";
     owner.m_Entry = owner.m_SourceRoot / "main.agni";
-    const auto revision = owner.m_Root / "revision";
-    const auto src = owner.m_Root / "generated";
-    const auto input = owner.m_Root / "ui/Settings.uix";
-    const auto native = owner.m_SourceRoot / "app/types.agni";
-    const auto model = revision / "models/types.uix";
-    const auto wrapper = src / "demo_settings.agni";
-    const std::string ui = R"(@ui 2
+    const auto k_Revision = owner.m_Root / "revision";
+    const auto k_Src = owner.m_Root / "generated";
+    const auto k_Input = owner.m_Root / "ui/Settings.uix";
+    const auto k_Native = owner.m_SourceRoot / "app/types.agni";
+    const auto k_Model = k_Revision / "models/types.uix";
+    const auto k_Wrapper = k_Src / "demo_settings.agni";
+    const std::string k_Ui = R"(@ui 2
 @component demo.Settings
 @import app::types::{Mode}
 @prop title: string
@@ -67,7 +77,7 @@ void run(const fs::path& root) {
     <text>Don't count selected {selected}</text>
 </column>
 )";
-    const std::string consumer = R"agni(module main;
+    const std::string k_Consumer = R"agni(module main;
 import ui::Settings;
 import app::types::Mode;
 fn change(view: &Settings) {
@@ -80,149 +90,157 @@ fn change(view: &Settings) {
     let mode = Mode.light;
 }
 )agni";
-    const std::string generated =
+    const std::string k_Generated =
         "module demo_settings;\npub fn Settings.get_selected(self: &Self): i64 { return 0; }\n";
-    const std::string native_text = "module app::types;\npub enum Mode: i32 { light = 8, }\n";
-    const std::string model_text = "@ui 2\n@module app.types\n@enum Mode { light = 8 }\n";
-    auto write = [](const fs::path& path, std::string_view text) {
-        const auto wrote = TryWriteWholeFile(path, text);
-        expect(wrote.has_value(), wrote ? "" : wrote.error());
+    const std::string k_NativeText = "module app::types;\npub enum Mode: i32 { light = 8, }\n";
+    const std::string k_ModelText = "@ui 2\n@module app.types\n@enum Mode { light = 8 }\n";
+    const auto k_Write = [](const Fs::path& path, std::string_view text)
+    {
+        const auto k_Wrote = TryWriteWholeFile(path, text);
+        Expect(k_Wrote.has_value(), k_Wrote ? "" : k_Wrote.error());
     };
-    auto read = [](const fs::path& path) {
-        const auto content = TryReadWholeFile(path);
-        expect(content.has_value(), content ? "" : content.error());
-        return *content;
+    auto read = [](const Fs::path& path)
+    {
+        const auto k_Content = TryReadWholeFile(path);
+        Expect(k_Content.has_value(), k_Content ? "" : k_Content.error());
+        return *k_Content;
     };
-    write(input, std::string("// UTF-8: \xc3\xa9\n") + ui);
-    write(owner.m_Entry, consumer);
-    write(wrapper, generated);
-    write(native, native_text);
-    write(model, model_text);
+    k_Write(k_Input, std::string("// UTF-8: \xc3\xa9\n") + k_Ui);
+    k_Write(owner.m_Entry, k_Consumer);
+    k_Write(k_Wrapper, k_Generated);
+    k_Write(k_Native, k_NativeText);
+    k_Write(k_Model, k_ModelText);
     auto deps = Json::Array();
-    for (const auto& path : {input, model}) {
+    for (const auto& path : {k_Input, k_Model})
+    {
         deps.Push(Json::String(path.string()));
     }
-    write(revision / "inputs.json", Json::Object().Set("inputs", std::move(deps)).Dump());
-    auto metadata_outcome = Agni::Protocol::TryParseJson(R"({
+    k_Write(k_Revision / "inputs.json", Json::Object().Set("inputs", std::move(deps)).Dump());
+    auto metadataOutcome = Agni::Protocol::TryParseJson(R"({
         "format":2,"component":"demo.Settings",
         "slots":[{"name":"selected","kind":"state","type":"i64"},{"name":"title","kind":"prop","type":"string"}],
         "events":[{"name":"changed","args":[{"name":"id","type":"i64"}]}],
         "types":[{"name":"app.types.Mode","kind":"enum","members":[{"name":"light","tag":8}]}]
     })");
-    if (!metadata_outcome.m_Value) {
-        throw std::runtime_error(metadata_outcome.m_Error);
+    if (!metadataOutcome.m_Value)
+    {
+        throw std::runtime_error(metadataOutcome.m_Error);
     }
-    auto& metadata = *metadata_outcome.m_Value;
-    const auto text = read(input);
+    auto& metadata = *metadataOutcome.m_Value;
+    const auto k_Text = read(k_Input);
     auto decls = Json::Array();
-    auto declare = [&](const std::string& kind, const std::string& suffix, const std::string& name,
-                       size_t pos, const std::string& unit = "demo.Settings") {
+    const auto k_Declare = [&](const std::string& kind, const std::string& suffix, const std::string& name, size_t pos,
+                               const std::string& unit = "demo.Settings")
+    {
         auto d = Json::Object();
-        d.Set("kind", Json::String(kind))
-            .Set("name", Json::String(unit + suffix))
-            .Set("unit", Json::String(unit));
+        d.Set("kind", Json::String(kind)).Set("name", Json::String(unit + suffix)).Set("unit", Json::String(unit));
         d.Set("start", Json::Number(static_cast<int64_t>(pos)));
         d.Set("end", Json::Number(static_cast<int64_t>(pos + name.size())));
         decls.Push(std::move(d));
     };
-    declare("component", "", "demo.Settings", text.find("demo.Settings"));
-    declare("slot", ".selected", "selected", text.find("selected"));
-    declare("slot", ".title", "title", text.find("title"));
-    declare("event", ".changed", "changed", text.find("changed"));
-    declare("handler", ".choose", "choose", text.find("choose"));
-    declare("parameter", ".choose.id", "id", text.find("id:", text.find("choose")));
-    declare("enum", ".Mode", "Mode", model_text.find("Mode"), "app.types");
-    declare("member", ".Mode.light", "light", model_text.find("light"), "app.types");
+    k_Declare("component", "", "demo.Settings", k_Text.find("demo.Settings"));
+    k_Declare("slot", ".selected", "selected", k_Text.find("selected"));
+    k_Declare("slot", ".title", "title", k_Text.find("title"));
+    k_Declare("event", ".changed", "changed", k_Text.find("changed"));
+    k_Declare("handler", ".choose", "choose", k_Text.find("choose"));
+    k_Declare("parameter", ".choose.id", "id", k_Text.find("id:", k_Text.find("choose")));
+    k_Declare("enum", ".Mode", "Mode", k_ModelText.find("Mode"), "app.types");
+    k_Declare("member", ".Mode.light", "light", k_ModelText.find("light"), "app.types");
     metadata.Set("source", Json::Object().Set("declarations", std::move(decls)));
-    write(revision / "meta/demo_settings.meta.json", metadata.Dump());
-    write(revision / "models/types.origin.json", R"({"schema":1,"declarations":[
+    k_Write(k_Revision / "meta/demo_settings.meta.json", metadata.Dump());
+    k_Write(k_Revision / "models/types.origin.json", R"({"schema":1,"declarations":[
         {"id":"app.types.Mode","file":"app/types.agni","native":"app::types::Mode","start":19,"end":52},
         {"id":"app.types.Mode.light","file":"app/types.agni","native":"app::types::Mode.light","start":40,"end":49}
     ]})");
-    auto refresh = [&]() {
-        const auto indexed = Project::TryIndexSymbols(owner, "ui", revision, src);
-        expect(indexed.has_value(), indexed ? "" : indexed.error());
-        return *indexed;
+    const auto k_Refresh = [&]()
+    {
+        const auto k_Indexed = Project::TryIndexSymbols(owner, "ui", k_Revision, k_Src);
+        Expect(k_Indexed.has_value(), k_Indexed ? "" : k_Indexed.error());
+        return *k_Indexed;
     };
-    refresh();
-    const auto file = revision / "symbols.json";
-    const auto notes = Project::TryBindingNotes(
-        revision, fs::canonical(src), fs::canonical(wrapper).string() + ":2:20: error E0102");
-    expect(notes.has_value(), notes ? "" : notes.error());
-    expect(notes->find("Settings.uix:6:8: note: source of demo.Settings.selected") !=
-               std::string::npos,
+    k_Refresh();
+    const auto k_File = k_Revision / "symbols.json";
+    const auto k_Notes = Project::TryBindingNotes(k_Revision, Fs::canonical(k_Src),
+                                                  Fs::canonical(k_Wrapper).string() + ":2:20: error E0102");
+    Expect(k_Notes.has_value(), k_Notes ? "" : k_Notes.error());
+    Expect(k_Notes->find("Settings.uix:6:8: note: source of demo.Settings.selected") != std::string::npos,
            "missing related UIX declaration");
-    const auto unrelated_notes = Project::TryBindingNotes(revision, src, "user.agni:2:20: error");
-    expect(unrelated_notes && unrelated_notes->empty(), "unrelated diagnostic");
-    auto stamp = fs::last_write_time(file);
-    expect(!refresh() && fs::last_write_time(file) == stamp, "no-op rewrote index");
-    const auto result_outcome = Agni::Protocol::TryParseJson(read(file));
-    if (!result_outcome.m_Value) {
-        throw std::runtime_error(result_outcome.m_Error);
+    const auto k_UnrelatedNotes = Project::TryBindingNotes(k_Revision, k_Src, "user.agni:2:20: error");
+    Expect(k_UnrelatedNotes && k_UnrelatedNotes->empty(), "unrelated diagnostic");
+    const auto k_Stamp = Fs::last_write_time(k_File);
+    Expect(!k_Refresh() && Fs::last_write_time(k_File) == k_Stamp, "no-op rewrote index");
+    const auto k_ResultOutcome = Agni::Protocol::TryParseJson(read(k_File));
+    if (!k_ResultOutcome.m_Value)
+    {
+        throw std::runtime_error(k_ResultOutcome.m_Error);
     }
-    const auto& result = *result_outcome.m_Value;
-    expect(result.IntegerAt("format") == 1, "index format");
-    for (const auto& item : result.Get("symbols")->Items()) {
-        auto check = [&](const Json& pos) {
+    const auto& result = *k_ResultOutcome.m_Value;
+    Expect(result.IntegerAt("format") == 1, "index format");
+    for (const auto& item : result.Get("symbols")->Items())
+    {
+        const auto k_Check = [&](const Json& pos)
+        {
             const auto& path = *pos.StringAt("file");
-            const auto body = read(path);
-            const auto start = static_cast<size_t>(pos.IntegerAt("start").value());
+            const auto k_Body = read(path);
+            const auto k_Start = static_cast<size_t>(pos.IntegerAt("start").value());
             const auto end = static_cast<size_t>(pos.IntegerAt("end").value());
-            expect(body.substr(start, end - start) == *item.StringAt("name"),
-                   "imprecise byte range");
-            expect(*result.Get("sha256")->StringAt(path) == sha256_hex(body), "stale digest");
+            Expect(k_Body.substr(k_Start, end - k_Start) == *item.StringAt("name"), "imprecise byte range");
+            Expect(*result.Get("sha256")->StringAt(path) == Sha256Hex(k_Body), "stale digest");
         };
-        check(item);
-        for (const auto& ref : item.Get("uses")->Items()) {
-            check(ref);
+        k_Check(item);
+        for (const auto& ref : item.Get("uses")->Items())
+        {
+            k_Check(ref);
         }
     }
-    const auto& selected = symbol(result, "demo.Settings.selected");
-    expect(*selected.StringAt("detail") == "state selected: i64", "slot signature");
-    expect(offsets(selected, input) == std::set<size_t>{text.find("selected ="),
-                                                        text.find("selected)"),
-                                                        text.rfind("selected")},
+    const auto& selected = Symbol(result, "demo.Settings.selected");
+    Expect(*selected.StringAt("detail") == "state selected: i64", "slot signature");
+    Expect(Offsets(selected, k_Input) ==
+               std::set<size_t>{k_Text.find("selected ="), k_Text.find("selected)"), k_Text.rfind("selected")},
            "markup or string indexed");
-    expect(offsets(selected, owner.m_Entry) == std::set<size_t>{consumer.find("selected(1);")},
+    Expect(Offsets(selected, owner.m_Entry) == std::set<size_t>{k_Consumer.find("selected(1);")},
            "comment, string, or unrelated receiver indexed");
-    expect(offsets(selected, wrapper) == std::set<size_t>{generated.find("selected")},
-           "missing wrapper accessor");
-    expect(offsets(symbol(result, "demo.Settings.title"), input).empty(),
-           "native attribute mistaken for prop");
-    expect(*symbol(result, "demo.Settings.changed").StringAt("detail") == "event changed(id: i64)",
-           "event signature");
-    const auto& fn = symbol(result, "demo.Settings.choose");
-    expect(*fn.StringAt("detail") == "fn choose(id: i64)" &&
-               offsets(fn, input).contains(text.rfind("choose")),
+    Expect(Offsets(selected, k_Wrapper) == std::set<size_t>{k_Generated.find("selected")}, "missing wrapper accessor");
+    Expect(Offsets(Symbol(result, "demo.Settings.title"), k_Input).empty(), "native attribute mistaken for prop");
+    Expect(*Symbol(result, "demo.Settings.changed").StringAt("detail") == "event changed(id: i64)", "event signature");
+    const auto& fn = Symbol(result, "demo.Settings.choose");
+    Expect(*fn.StringAt("detail") == "fn choose(id: i64)" && Offsets(fn, k_Input).contains(k_Text.rfind("choose")),
            "named handler");
-    expect(offsets(symbol(result, "demo.Settings.choose.id"), input).contains(text.find("id\n")),
+    Expect(Offsets(Symbol(result, "demo.Settings.choose.id"), k_Input).contains(k_Text.find("id\n")),
            "handler parameter");
-    const auto& item = symbol(result, "app.types.Mode.light");
-    expect(*item.StringAt("file") == fs::canonical(native).string(), "native declaration");
-    for (const auto& path : {model, owner.m_Entry, input}) {
-        expect(offsets(item, path).size() == 1, "enum reference");
+    const auto& item = Symbol(result, "app.types.Mode.light");
+    Expect(*item.StringAt("file") == Fs::canonical(k_Native).string(), "native declaration");
+    for (const auto& path : {k_Model, owner.m_Entry, k_Input})
+    {
+        Expect(Offsets(item, path).size() == 1, "enum reference");
     }
-    write(owner.m_Entry, "// shifted\n" + consumer);
-    expect(refresh(), "consumer-only edit ignored");
-    const auto next_outcome = Agni::Protocol::TryParseJson(read(file));
-    if (!next_outcome.m_Value) {
-        throw std::runtime_error(next_outcome.m_Error);
+    k_Write(owner.m_Entry, "// shifted\n" + k_Consumer);
+    Expect(k_Refresh(), "consumer-only edit ignored");
+    const auto k_NextOutcome = Agni::Protocol::TryParseJson(read(k_File));
+    if (!k_NextOutcome.m_Value)
+    {
+        throw std::runtime_error(k_NextOutcome.m_Error);
     }
-    const auto& next = *next_outcome.m_Value;
-    expect(offsets(symbol(next, "demo.Settings.selected"), owner.m_Entry)
-               .contains(consumer.find("selected(1);") + 11),
-           "stale location after edit");
+    const auto& next = *k_NextOutcome.m_Value;
+    Expect(
+        Offsets(Symbol(next, "demo.Settings.selected"), owner.m_Entry).contains(k_Consumer.find("selected(1);") + 11),
+        "stale location after edit");
 }
 } // namespace
 
-int main(int argc, char** argv) {
-    if (argc != 2) {
+auto main(int argc, char** argv) -> int
+{
+    if (argc != 2)
+    {
         return 2;
     }
-    try {
-        run(argv[1]);
+    try
+    {
+        Run(argv[1]);
         return 0;
-    } catch (const std::exception& e) {
+    }
+    catch (const std::exception& e)
+    {
         std::fprintf(stderr, "Veyl symbol index: %s\n", e.what());
         return 1;
     }

@@ -165,19 +165,19 @@ auto Server::Diagnostics(const Analysis& analysis) const -> Json
         // cannot display origins. Keep legacy wording on unrelated diagnostics.
         const bool k_ShowDetails =
             diagnostic.m_Facts && (m_OriginLocations || diagnostic.m_Facts->m_Kind != "proven" ||
-                                   diagnostic.m_Code == DiagnosticRules::live_shared.code ||
-                                   diagnostic.m_Facts->m_Rule == DiagnosticRules::ambiguous_closure.name);
+                                   diagnostic.m_Code == DiagnosticRules::k_LiveShared.m_Code ||
+                                   diagnostic.m_Facts->m_Rule == DiagnosticRules::k_AmbiguousClosure.m_Name);
         const auto k_Summary =
-            k_ShowDetails ? DiagnosticRules::human_summary(diagnostic) : UserText(diagnostic.m_Message);
+            k_ShowDetails ? DiagnosticRules::HumanSummary(diagnostic) : UserText(diagnostic.m_Message);
         auto message = k_Summary;
         if (k_ShowDetails)
         {
-            DiagnosticRules::for_each_help(diagnostic,
-                                           [&](const std::string& note)
-                                           {
-                                               message += '\n';
-                                               message += note;
-                                           });
+            DiagnosticRules::ForEachHelp(diagnostic,
+                                         [&](const std::string& note)
+                                         {
+                                             message += '\n';
+                                             message += note;
+                                         });
         }
         auto related = Json::Array();
         if (k_Where.m_File == source.m_Path || PathKey(k_Where.m_File) == PathKey(source.m_Path))
@@ -206,13 +206,13 @@ auto Server::Diagnostics(const Analysis& analysis) const -> Json
                              .Set("location", LocationJson(analysis, k_Where, &indices))
                              .Set("message", Json::String(k_Summary)));
         }
-        for_each_related(diagnostic, m_OriginLocations,
-                         [&](const Location& at, const std::string& note)
-                         {
-                             related.Push(Json::Object()
-                                              .Set("location", LocationJson(analysis, at, &indices))
-                                              .Set("message", Json::String(UserText(note))));
-                         });
+        ForEachRelated(diagnostic, m_OriginLocations,
+                       [&](const Location& at, const std::string& note)
+                       {
+                           related.Push(Json::Object()
+                                            .Set("location", LocationJson(analysis, at, &indices))
+                                            .Set("message", Json::String(UserText(note))));
+                       });
         item.Set("severity", Json::Number(1))
             .Set("code", Json::String(diagnostic.m_Code))
             .Set("source", Json::String(std::string(k_ToolName)))
@@ -222,7 +222,7 @@ auto Server::Diagnostics(const Analysis& analysis) const -> Json
             item.Set("relatedInformation", std::move(related));
         }
         // D344: only for a client that reads codeDescription.
-        if (const auto k_Explanation = m_CodeDescriptions ? explain_diagnostic(diagnostic.m_Code) : std::nullopt)
+        if (const auto k_Explanation = m_CodeDescriptions ? ExplainDiagnostic(diagnostic.m_Code) : std::nullopt)
         {
             if (!manual)
             {
@@ -232,7 +232,7 @@ auto Server::Diagnostics(const Analysis& analysis) const -> Json
             { // D264: the chapter section that shows the code,
               // else the index
                 item.Set("codeDescription",
-                         Json::Object().Set("href", Json::String(*manual + manual_link(*k_Explanation))));
+                         Json::Object().Set("href", Json::String(*manual + ManualLink(*k_Explanation))));
             }
         }
         diagnostics.Push(std::move(item));
@@ -247,13 +247,13 @@ auto Server::Diagnostics(const Analysis& analysis) const -> Json
                         .Set("code", Json::String(warning.m_Code))
                         .Set("source", Json::String(std::string(k_ToolName)))
                         .Set("message", Json::String(UserText(warning.m_Message)));
-        if (warning.m_Code == DiagnosticRules::deprecated_use.code)
+        if (warning.m_Code == DiagnosticRules::k_DeprecatedUse.m_Code)
         {
             item.Set("tags", Json::Array().Push(Json::Number(2)));
         }
         // D348: doc warnings link their manual section like errors do (W07xx /
         // E07xx indexed).
-        if (const auto k_Explanation = m_CodeDescriptions ? explain_diagnostic(warning.m_Code) : std::nullopt)
+        if (const auto k_Explanation = m_CodeDescriptions ? ExplainDiagnostic(warning.m_Code) : std::nullopt)
         {
             if (!manual)
             {
@@ -262,7 +262,7 @@ auto Server::Diagnostics(const Analysis& analysis) const -> Json
             if (!manual->empty())
             {
                 item.Set("codeDescription",
-                         Json::Object().Set("href", Json::String(*manual + manual_link(*k_Explanation))));
+                         Json::Object().Set("href", Json::String(*manual + ManualLink(*k_Explanation))));
             }
         }
         diagnostics.Push(std::move(item));
@@ -338,7 +338,7 @@ auto Server::DiagnosticHover(Analysis& analysis, size_t offset) const -> std::op
             const auto& diagnostic = source.m_Diagnostics[i];
             const auto& file = diagnostic.m_Location ? diagnostic.m_Location->m_File : source.m_Path;
             if ((file == source.m_Path || PathKey(file) == PathKey(source.m_Path)) &&
-                explain_diagnostic(diagnostic.m_Code))
+                ExplainDiagnostic(diagnostic.m_Code))
             {
                 entries.push_back({diagnostic.m_Span.m_Start, diagnostic.m_Span.m_End, i});
             }
@@ -347,7 +347,7 @@ auto Server::DiagnosticHover(Analysis& analysis, size_t offset) const -> std::op
         for (size_t i = 0; i < source.m_Warnings.size(); ++i)
         {
             const auto& warning = source.m_Warnings[i];
-            if (explain_diagnostic(warning.m_Code))
+            if (ExplainDiagnostic(warning.m_Code))
             {
                 entries.push_back({warning.m_Span.m_Start, warning.m_Span.m_End, source.m_Diagnostics.size() + i});
             }
@@ -367,12 +367,12 @@ auto Server::DiagnosticHover(Analysis& analysis, size_t offset) const -> std::op
                                  });
     const auto& diagnostic = k_Id < source.m_Diagnostics.size() ? source.m_Diagnostics[k_Id]
                                                                 : source.m_Warnings[k_Id - source.m_Diagnostics.size()];
-    const auto k_Explained = explain_diagnostic(diagnostic.m_Code);
+    const auto k_Explained = ExplainDiagnostic(diagnostic.m_Code);
     if (!k_Explained)
     {
         return std::nullopt;
     }
-    return std::pair{diagnostic.m_Span, explain_markdown(*k_Explained, ManualUri(source.m_Path))};
+    return std::pair{diagnostic.m_Span, ExplainMarkdown(*k_Explained, ManualUri(source.m_Path))};
 }
 void Server::Publish(Document& document)
 {

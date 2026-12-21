@@ -111,18 +111,18 @@ void BuildMetadata::AppendUnits(std::string& metadata, const std::vector<std::st
     for (size_t i = 0; i < k_UnitCount; ++i)
     {
         const auto& unit = *m_Program.m_Units[i];
-        m_Timings.counters.bytes_hashed += unit.m_Source->m_Text.size();
+        m_Timings.m_Counters.m_BytesHashed += unit.m_Source->m_Text.size();
         std::string_view surfaceFingerprint;
         if (surfaces && i < surfaces->m_InterfaceFingerprints.size() &&
             !surfaces->m_InterfaceFingerprints[i].first.empty())
         {
             surfaceFingerprint = surfaces->m_InterfaceFingerprints[i].first;
-            m_Timings.counters.bytes_hashed += surfaces->m_InterfaceFingerprints[i].second;
+            m_Timings.m_Counters.m_BytesHashed += surfaces->m_InterfaceFingerprints[i].second;
         }
         else
         {
             surfaceFingerprint = missingIfaces[i].first;
-            m_Timings.counters.bytes_hashed += missingIfaces[i].second;
+            m_Timings.m_Counters.m_BytesHashed += missingIfaces[i].second;
         }
         if (i)
         {
@@ -192,9 +192,9 @@ void BuildMetadata::AppendObjects(std::string& metadata, std::optional<std::stri
             // be stored stays in staging, removed below; the verifier then copies
             // nothing).
             *buildRecord +=
-                build_record_cgu(i, name, k_KeyHex, k_DigestHex, m_Artifacts.m_Reused[i],
-                                 m_Artifacts.m_Reused[i] ? m_Artifacts.m_Objects[i]
-                                                         : m_CacheState.k_Store.ObjectPath(m_Artifacts.m_Keys[i]));
+                BuildRecordCgu(i, name, k_KeyHex, k_DigestHex, m_Artifacts.m_Reused[i],
+                               m_Artifacts.m_Reused[i] ? m_Artifacts.m_Objects[i]
+                                                       : m_CacheState.k_Store.ObjectPath(m_Artifacts.m_Keys[i]));
         }
     }
 }
@@ -212,12 +212,12 @@ auto BuildMetadata::Write(const Source& source, const FilePlan& filePlan, const 
     {
         std::error_code recEc;
         const auto k_Abs = Fs::absolute(m_FileRequest.m_Output, recEc);
-        buildRecord = build_record_header(recEc ? m_FileRequest.m_Output : k_Abs, false);
+        buildRecord = BuildRecordHeader(recEc ? m_FileRequest.m_Output : k_Abs, false);
     }
     // Content hashes (sources, interfaces) count toward the bytes_hashed counter.
     const auto k_ContentFingerprint = [&](const std::string& text)
     {
-        m_Timings.counters.bytes_hashed += text.size();
+        m_Timings.m_Counters.m_BytesHashed += text.size();
         return Fingerprint(text);
     };
     std::string metadata;
@@ -229,7 +229,7 @@ auto BuildMetadata::Write(const Source& source, const FilePlan& filePlan, const 
     metadata += ",\"target\":";
     metadata += Agni::Support::JsonString(filePlan.m_Triple);
     metadata += ",\"target_model\":";
-    metadata += target_description_json(*filePlan.m_Selected);
+    metadata += TargetDescriptionJson(*filePlan.m_Selected);
     metadata += ",\"optimization\":";
     metadata += Agni::Support::JsonString(filePlan.m_Option);
     metadata += ",\"llvm_version\":\"" CRUX_LLVM_VERSION "\",\"output\":";

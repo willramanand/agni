@@ -324,7 +324,7 @@ auto CInteropLockRow(const std::string& lockName, const Fs::path& pkgRoot, const
             Cp::Error("PKG0001", "[c-interop] cached module unreadable or too large: " + cxPath.string()));
     }
     return Cp::CImportLock{
-        lockName, target.name, Agni::HashHex(recorded), Agni::BindC::TextDigest(k_Bytes.m_Text), manifest.m_Generator,
+        lockName, target.m_Name, Agni::HashHex(recorded), Agni::BindC::TextDigest(k_Bytes.m_Text), manifest.m_Generator,
         "",
     };
 }
@@ -399,18 +399,18 @@ auto PackageBindings::Scan() const -> std::expected<std::vector<ScannedCImportSi
     // Scan `.agni` sources of this package (plus pkg.entry if outside source_root
     // and tests/*.agni on root) using Lex, ParseDeclOnly and SelectTarget.
     Agni::BuildConfig pkgBuildCfg;
-    pkgBuildCfg.target = &target;
-    pkgBuildCfg.profiles = profileChain.empty() ? std::vector<std::string>{"dev"} : profileChain;
-    pkgBuildCfg.features_declared = true;
-    pkgBuildCfg.test_build = m_IsRoot && m_Request.m_TestCommand;
+    pkgBuildCfg.m_Target = &target;
+    pkgBuildCfg.m_Profiles = profileChain.empty() ? std::vector<std::string>{"dev"} : profileChain;
+    pkgBuildCfg.m_FeaturesDeclared = true;
+    pkgBuildCfg.m_TestBuild = m_IsRoot && m_Request.m_TestCommand;
     for (const auto& [k_Fname, k_UnusedDeps] : m_Pkg.m_Features)
     {
         (void)k_UnusedDeps;
-        pkgBuildCfg.declared_features.push_back(k_Fname);
+        pkgBuildCfg.m_DeclaredFeatures.push_back(k_Fname);
     }
     if (const auto k_Fit = featureSets.find(m_PkgId); k_Fit != featureSets.end())
     {
-        pkgBuildCfg.features.assign(k_Fit->second.begin(), k_Fit->second.end());
+        pkgBuildCfg.m_Features.assign(k_Fit->second.begin(), k_Fit->second.end());
     }
 
     std::vector<ScannedCImportSite> scannedSites;
@@ -451,7 +451,7 @@ auto PackageBindings::Scan() const -> std::expected<std::vector<ScannedCImportSi
     if (m_IsRoot)
     {
         Agni::BuildConfig testCfg = pkgBuildCfg;
-        testCfg.test_build = true;
+        testCfg.m_TestBuild = true;
         for (const auto& tf : m_Request.m_TestFiles)
         {
             k_ScanFile(tf, testCfg);
@@ -469,7 +469,7 @@ auto PackageBindings::Arguments(const BindingJob& job, const Cp::CImport& synth,
         "bind-c",       "--cimport",
         "--header",     job.m_HeaderSpec,
         "--module",     Cp::CImportModuleDeclaration(synth),
-        "--target",     m_Request.m_Target.name,
+        "--target",     m_Request.m_Target.m_Name,
         "--caller-dir", job.m_CallerDir.string(),
         "--cache-dir",  m_CacheDir.string(),
     };
@@ -811,7 +811,7 @@ auto PackageBindings::ResolveLinks(const Cp::CInteropConfig& cfg, const std::vec
         }
     };
 
-    const bool k_Windows = std::string_view(m_Request.m_Target.os) == "windows";
+    const bool k_Windows = std::string_view(m_Request.m_Target.m_Os) == "windows";
     if (!m_IsRoot && !cfg.m_PkgConfig.empty())
     {
         return std::unexpected(Cp::Error("PKG0001", "package " + m_Pkg.m_Name +
@@ -842,7 +842,7 @@ auto PackageBindings::ResolveLinks(const Cp::CInteropConfig& cfg, const std::vec
     }
     for (const auto& libName : effLibs)
     {
-        if (!Agni::valid_link_library(libName) || libName.find("..") != std::string::npos)
+        if (!Agni::ValidLinkLibrary(libName) || libName.find("..") != std::string::npos)
         {
             return std::unexpected(Cp::Error("PKG0001", "package " + m_Pkg.m_Name + " [c-interop] invalid lib"));
         }
@@ -885,7 +885,7 @@ auto PackageBindings::Prepare(const std::vector<Fs::path>& rootCsIncludeDirs) co
 {
     const auto& target = m_Request.m_Target;
     const Cp::CInteropConfig* targetOver = nullptr;
-    if (const auto k_Tit = m_Pkg.m_CInterop.m_Targets.find(target.name); k_Tit != m_Pkg.m_CInterop.m_Targets.end())
+    if (const auto k_Tit = m_Pkg.m_CInterop.m_Targets.find(target.m_Name); k_Tit != m_Pkg.m_CInterop.m_Targets.end())
     {
         targetOver = &k_Tit->second;
     }
@@ -1057,7 +1057,7 @@ auto PackageBindings::Prepare(const std::vector<Fs::path>& rootCsIncludeDirs) co
         if (const auto k_Nt = m_Pkg.m_CInterop.m_NamedTargets.find(k_Subname);
             k_Nt != m_Pkg.m_CInterop.m_NamedTargets.end())
         {
-            if (const auto k_Tit = k_Nt->second.find(target.name); k_Tit != k_Nt->second.end())
+            if (const auto k_Tit = k_Nt->second.find(target.m_Name); k_Tit != k_Nt->second.end())
             {
                 subT = &k_Tit->second;
             }

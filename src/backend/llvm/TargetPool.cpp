@@ -146,7 +146,7 @@ struct TargetMachinePool
             m_Total = 0;
             m_TotalPassOpts = 0;
         }
-        if (native_tools::IsLlvmMapped())
+        if (NativeTools::IsLlvmMapped())
         {
             if (const auto k_Llvm = TryGetLlvmApi())
             {

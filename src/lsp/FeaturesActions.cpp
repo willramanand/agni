@@ -73,7 +73,7 @@ auto FindImportInsertion(const std::string& text, const std::vector<std::pair<st
         (void)k_Path;
         last = std::max(last, k_Where.m_End);
     }
-    return import_position(text, last);
+    return ImportPosition(text, last);
 }
 
 auto Server::CodeActions(Document& document, const Json& params) -> Json

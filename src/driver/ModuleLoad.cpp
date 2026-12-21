@@ -57,12 +57,12 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& filePlan, Module& mo
                     fileRequest.m_PanicGate.m_AllowlistPath.empty();
     if (warm.m_Reused)
     {
-        timings.counters.daemon_program_hit = 1;
+        timings.m_Counters.m_DaemonProgramHit = 1;
         program = std::move(*warm.m_Cached->m_Program);
     }
     else
     {
-        program = timings.measure(
+        program = timings.Measure(
             "load_modules",
             [&]
             {
@@ -99,7 +99,7 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& filePlan, Module& mo
                     }
                     else if (m_StdHydratedUnits > 0)
                     {
-                        timings.counters.std_snapshot_hit = 1;
+                        timings.m_Counters.m_StdSnapshotHit = 1;
                     }
                 }
                 bool pkgHydrateFailed = false;
@@ -144,7 +144,7 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& filePlan, Module& mo
                     {
                         snapshots.m_StdSnapshot.reset();
                         m_StdHydratedUnits = 0;
-                        timings.counters.std_snapshot_hit = 0;
+                        timings.m_Counters.m_StdSnapshotHit = 0;
                     }
                     // Reset package hydration on fallback too so no unit retains unapplied
                     // fixups.
@@ -174,11 +174,11 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& filePlan, Module& mo
                         m_StdHydratedUnits = HydrateStdSnapshotProgram(loaded, *snapshots.m_StdSnapshot);
                         if (m_StdHydratedUnits > 0)
                         {
-                            timings.counters.std_snapshot_hit = 1;
+                            timings.m_Counters.m_StdSnapshotHit = 1;
                         }
                     }
                 }
-                timings.counters.pkg_snapshot_hydrated_modules = m_PkgHydratedUnits;
+                timings.m_Counters.m_PkgSnapshotHydratedModules = m_PkgHydratedUnits;
                 return loaded;
             });
         if (HasThreadBail() || (models && !source.m_Diagnostics.empty()))
@@ -188,7 +188,7 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& filePlan, Module& mo
         if (fileRequest.m_ExplainCache && snapshots.m_StdSnapshotWant && snapshots.m_StdCache &&
             snapshots.m_StdCache->Enabled())
         {
-            const progress::Hold k_Quiet;
+            const Progress::Hold k_Quiet;
             if (m_StdHydratedUnits > 0)
             {
                 std::cerr << "[cache] std snapshot hit: " << m_StdHydratedUnits << " stdlib units hydrated\n";
@@ -216,8 +216,8 @@ void ModuleLoad::ReloadFromSource(FileSession& session, const FilePlan& filePlan
     source.m_Warnings.clear();
     m_StdHydratedUnits = 0;
     m_PkgHydratedUnits = 0;
-    timings.counters.pkg_snapshot_hydrated_modules = 0;
-    timings.counters.std_snapshot_hit = 0;
+    timings.m_Counters.m_PkgSnapshotHydratedModules = 0;
+    timings.m_Counters.m_StdSnapshotHit = 0;
     snapshots.m_StdSnapshot.reset();
     snapshots.m_ActivePkgSnapshots.clear();
     if (summaries)
@@ -236,7 +236,7 @@ void ModuleLoad::ReloadFromSource(FileSession& session, const FilePlan& filePlan
         return;
     }
     AppendTestImports(filePlan, freshRoot);
-    program = timings.measure("load_modules",
+    program = timings.Measure("load_modules",
                               [&]
                               {
                                   return LoadProgram(source, std::move(freshRoot), fileRequest.m_ModuleRoot,

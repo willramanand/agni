@@ -143,11 +143,11 @@ void RedundantMarkerOverrides(const Unit& unit, std::vector<Diagnostic>& out)
         {
             if (decl.m_OwnerEnumeration && *decl.m_Owner < module.m_Enumerations.size())
             {
-                redundant = marker_override_is_redundant(module.m_Enumerations[*decl.m_Owner], k_Prop);
+                redundant = MarkerOverrideIsRedundant(module.m_Enumerations[*decl.m_Owner], k_Prop);
             }
             else if (!decl.m_OwnerEnumeration && *decl.m_Owner < module.m_Structures.size())
             {
-                redundant = marker_override_is_redundant(module.m_Structures[*decl.m_Owner], k_Prop);
+                redundant = MarkerOverrideIsRedundant(module.m_Structures[*decl.m_Owner], k_Prop);
             }
         }
         else
@@ -156,7 +156,7 @@ void RedundantMarkerOverrides(const Unit& unit, std::vector<Diagnostic>& out)
             {
                 if (s.m_Name == k_Target)
                 {
-                    redundant = marker_override_is_redundant(s, k_Prop);
+                    redundant = MarkerOverrideIsRedundant(s, k_Prop);
                     break;
                 }
             }
@@ -166,7 +166,7 @@ void RedundantMarkerOverrides(const Unit& unit, std::vector<Diagnostic>& out)
                 {
                     if (e.m_Name == k_Target)
                     {
-                        redundant = marker_override_is_redundant(e, k_Prop);
+                        redundant = MarkerOverrideIsRedundant(e, k_Prop);
                         break;
                     }
                 }
@@ -178,7 +178,7 @@ void RedundantMarkerOverrides(const Unit& unit, std::vector<Diagnostic>& out)
         }
         const Span k_FixSpan = MarkerRemovalSpan(text, decl);
         Diagnostic d;
-        d.m_Code = DiagnosticRules::capability_redundant_unsafe.code;
+        d.m_Code = DiagnosticRules::k_CapabilityRedundantUnsafe.m_Code;
         d.m_Message = "redundant `impl unsafe ";
         d.m_Message += path;
         d.m_Message += "` on '";
@@ -193,8 +193,8 @@ void RedundantMarkerOverrides(const Unit& unit, std::vector<Diagnostic>& out)
             d.m_Fix = std::string{};
         }
         auto& facts = d.m_Facts.emplace();
-        facts.m_Kind = DiagnosticRules::capability_redundant_unsafe.kind;
-        facts.m_Rule = DiagnosticRules::capability_redundant_unsafe.name;
+        facts.m_Kind = DiagnosticRules::k_CapabilityRedundantUnsafe.m_Kind;
+        facts.m_Rule = DiagnosticRules::k_CapabilityRedundantUnsafe.m_Name;
         facts.m_Operation = "declare-marker";
         facts.m_Place = k_Target;
         facts.m_Notes.push_back("Remove `impl unsafe " + path + "`; the marker is already satisfied structurally.");
@@ -545,14 +545,14 @@ void CheckRedundantFromUnit(const Unit& unit, std::vector<Diagnostic>& out)
         }
 
         Diagnostic d;
-        d.m_Code = DiagnosticRules::borrow_redundant_from.code;
+        d.m_Code = DiagnosticRules::k_BorrowRedundantFrom.m_Code;
         d.m_Message = "redundant `from " + clause + "` matches the default borrowed source";
         d.m_Span = *k_Rm;
         d.m_Location = source.Locate(d.m_Span);
         d.m_Fix = std::string{};
         auto& facts = d.m_Facts.emplace();
-        facts.m_Kind = DiagnosticRules::borrow_redundant_from.kind;
-        facts.m_Rule = DiagnosticRules::borrow_redundant_from.name;
+        facts.m_Kind = DiagnosticRules::k_BorrowRedundantFrom.m_Kind;
+        facts.m_Rule = DiagnosticRules::k_BorrowRedundantFrom.m_Name;
         facts.m_Operation = "declare-source";
         facts.m_Place = clause;
         facts.m_Notes.push_back(
@@ -695,14 +695,14 @@ void CheckDerefShadowUnit(const Program& program, const Unit& unit,
                                   const std::string& targetName, bool isMethod)
     {
         Diagnostic d;
-        d.m_Code = DiagnosticRules::shadow_deref_member.code;
+        d.m_Code = DiagnosticRules::k_ShadowDerefMember.m_Code;
         d.m_Message = std::string(isMethod ? "method `" : "field `") + outerName + '.' + memberName + "` shadows `" +
                       targetName + '.' + memberName + "` through deref; the outer member wins";
         d.m_Span = span;
         d.m_Location = source.Locate(span);
         auto& facts = d.m_Facts.emplace();
-        facts.m_Kind = DiagnosticRules::shadow_deref_member.kind;
-        facts.m_Rule = DiagnosticRules::shadow_deref_member.name;
+        facts.m_Kind = DiagnosticRules::k_ShadowDerefMember.m_Kind;
+        facts.m_Rule = DiagnosticRules::k_ShadowDerefMember.m_Name;
         facts.m_Operation = isMethod ? "declare-method" : "declare-field";
         facts.m_Place = outerName + '.' + memberName;
         facts.m_Notes.emplace_back("Rename the outer member if forwarding through deref was intended.");

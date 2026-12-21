@@ -2,7 +2,7 @@
 // Never infer whether a rewrite is safe from a name alone.
 void boolean_parameters(const Function& f) {
     if (!f.m_PublicSymbol || !f.m_Body || f.m_CAbi != Function::CAbi::None || f.m_Test || f.m_Bench ||
-        f.m_Builtin || f.m_Placeholder || f.m_Name.starts_with('$') || conformance_fns.contains(&f) ||
+        f.m_Builtin || f.m_Placeholder || f.m_Name.starts_with('$') || m_ConformanceFns.contains(&f) ||
         f.m_ConformanceStatement || f.m_BoundInterface || f.m_DynInterface) {
         return;
     }
@@ -25,7 +25,7 @@ void quality_statement(const Stmt& st, const Stmt* next) {
     if (st.m_Kind == Stmt::Kind::If && st.m_Condition) {
         const auto& test = *st.m_Condition;
         if (enabled(Idiom::constant_boolean_condition) && test.m_Kind == Expr::Kind::Boolean &&
-            (TextOf(source, test.m_Span) == "true" || TextOf(source, test.m_Span) == "false")) {
+            (TextOf(m_Source, test.m_Span) == "true" || TextOf(m_Source, test.m_Span) == "false")) {
             suggest(Idiom::constant_boolean_condition, test.m_Span, st.m_Span,
                     "literal condition always selects the same path");
         } else if (enabled(Idiom::identical_branch_bodies) && plain_condition(test) &&
@@ -42,21 +42,21 @@ void quality_statement(const Stmt& st, const Stmt* next) {
         return;
     }
     const Span header{st.m_Span.m_Start, st.m_Expr->m_Span.m_Start};
-    const auto binding = TextOf(source, header);
+    const auto binding = TextOf(m_Source, header);
     if (!binding.starts_with(st.m_MutableBinding ? "var " : "let ")) {
         return;
     }
     if (st.m_MutableBinding && enabled(Idiom::unnecessary_mutability)) {
-        const auto use = used_symbols.Lookup(st.m_Symbol);
-        if (use && !use->m_NeedsMutability && !used_in_inactive_block(st.m_Name.Str())) {
+        const auto use = m_UsedSymbols.Lookup(st.m_Symbol);
+        if (use && !use->m_NeedsMutability && !UsedInInactiveBlock(st.m_Name.Str())) {
             suggest(Idiom::unnecessary_mutability, {header.m_Start, header.m_Start + 3}, st.m_Span,
                     "scalar local " + st.m_Name.Str() + " is never mutated. Consider let");
         }
     }
     if (enabled(Idiom::shadowed_local)) {
-        for (const auto& p : enclosing->m_Parameters) {
+        for (const auto& p : m_Enclosing->m_Parameters) {
             if (p.m_Symbol >= 0 && p.m_Symbol != st.m_Symbol && p.m_Name == st.m_Name.Str()) {
-                suggest(Idiom::shadowed_local, FindIdentSpan(source, header, st.m_Name), st.m_Span,
+                suggest(Idiom::shadowed_local, FindIdentSpan(m_Source, header, st.m_Name), st.m_Span,
                         "local " + p.m_Name + " hides a parameter", {}, p.m_Span);
                 break;
             }
@@ -64,9 +64,9 @@ void quality_statement(const Stmt& st, const Stmt* next) {
     }
     if (enabled(Idiom::redundant_binding) && !st.m_MutableBinding &&
         bound_value(returned(next), st.m_Symbol) && simple_value(*st.m_Expr) &&
-        st.m_Type == st.m_Expr->m_Type && st.m_Type == enclosing->m_Result &&
+        st.m_Type == st.m_Expr->m_Type && st.m_Type == m_Enclosing->m_Result &&
         binding.find(':') == std::string_view::npos &&
-        !comment_in({st.m_Span.m_Start, next->m_Span.m_End}) && !used_in_inactive_block(st.m_Name.Str())) {
+        !comment_in({st.m_Span.m_Start, next->m_Span.m_End}) && !UsedInInactiveBlock(st.m_Name.Str())) {
         suggest(Idiom::redundant_binding, st.m_Span, st.m_Span,
                 "consider returning the scalar value directly", {}, next->m_Span);
     }
@@ -77,7 +77,7 @@ void quality_expression(const Expr& e, Span statement) {
         const auto& operand = *e.m_Args.front();
         if (operand.m_Kind == Expr::Kind::Borrow && operand.m_Text == "&" && operand.m_Args.size() == 1 &&
             operand.m_Args.front()->m_Kind == Expr::Kind::Name && operand.m_Args.front()->m_Symbol >= 0 &&
-            operand.m_Args.front()->m_Type == e.m_Type && TextOf(source, e.m_Span).starts_with("*&")) {
+            operand.m_Args.front()->m_Type == e.m_Type && TextOf(m_Source, e.m_Span).starts_with("*&")) {
             suggest(Idiom::redundant_borrow, e.m_Span, statement,
                     "read the local directly instead of dereferencing its shared borrow");
         }
@@ -85,7 +85,7 @@ void quality_expression(const Expr& e, Span statement) {
     if (e.m_Kind != Expr::Kind::Call || e.m_Args.empty()) {
         return;
     }
-    if (loop_depth && enabled(Idiom::allocation_in_loop) &&
+    if (m_LoopDepth && enabled(Idiom::allocation_in_loop) &&
         (standard_call(e, "ArrayList.with_capacity") ||
          standard_call(e, "ArrayList.with_capacity_in") ||
          standard_call(e, "ArrayList.try_with_capacity") ||

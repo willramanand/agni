@@ -171,7 +171,7 @@ auto IsCDistinctValue(const Program& program, const Type& t) -> bool
     // c_bool is an integer).
     if (!repr.m_Args && program.m_Target)
     {
-        if (const char* fixed = c_scalar_type(*program.m_Target, repr.m_Name.Str()))
+        if (const char* fixed = CScalarType(*program.m_Target, repr.m_Name.Str()))
         {
             return std::string_view(fixed) != "bool";
         }

@@ -35,9 +35,9 @@ BuildIdentity::BuildIdentity(const FileRequest& fileRequest, const FilePlan& fil
         m_Ok = false;
         return;
     }
-    m_Request.toolchain = noop_toolchain(*k_Exe, m_CompilerIdentity);
-    m_LlvmMissing = fileRequest.m_Command != "check" && m_Request.toolchain.llvm_missing;
-    m_LinkerMissing = fileRequest.m_Command != "check" && m_Request.toolchain.linker_missing;
+    m_Request.m_Toolchain = MakeNoopToolchain(*k_Exe, m_CompilerIdentity);
+    m_LlvmMissing = fileRequest.m_Command != "check" && m_Request.m_Toolchain.m_LlvmMissing;
+    m_LinkerMissing = fileRequest.m_Command != "check" && m_Request.m_Toolchain.m_LinkerMissing;
     if (fileRequest.m_Command != "check")
     {
         if (!ResolveLinkInputs(fileRequest, filePlan, source))
@@ -49,32 +49,32 @@ BuildIdentity::BuildIdentity(const FileRequest& fileRequest, const FilePlan& fil
     // D42 / D64: the request's input manifest: per source, explicit output (none
     // = the default output, recorded in the manifest), options. With -o it shares
     // the CGU slot.
-    m_Request.source_path = source.m_Path;
-    m_Request.module_root = fileRequest.m_ModuleRoot;
+    m_Request.m_SourcePath = source.m_Path;
+    m_Request.m_ModuleRoot = fileRequest.m_ModuleRoot;
     std::error_code outEc;
-    m_Request.requested_output = fileRequest.m_Output.empty() ? Fs::path{} : [&]
+    m_Request.m_RequestedOutput = fileRequest.m_Output.empty() ? Fs::path{} : [&]
     {
         const auto k_Abs = Fs::absolute(fileRequest.m_Output, outEc);
         return (outEc ? fileRequest.m_Output : k_Abs).lexically_normal();
     }();
-    m_Request.cache_root = fileRequest.m_CacheRoot;
-    m_Request.timings_path = fileRequest.m_TimingsPath;
-    m_Request.emit_deps_path = fileRequest.m_EmitDepsPath;
-    m_Request.source_plan_path = fileRequest.m_SourcePlanPath;
-    m_Request.source_plan = filePlan.m_SourcePlan.get();
-    m_Request.target = filePlan.m_Selected;
-    m_Request.option = filePlan.m_Option;
-    m_Request.trace = fileRequest.m_TraceResources;
-    m_Request.debug = filePlan.m_DebugName;
-    m_Request.remap = filePlan.m_RemapText;
-    m_Request.sanitize = filePlan.m_SanitizeKey;
-    m_Request.unsafe_checks = filePlan.m_UnsafeChecksKey;
+    m_Request.m_CacheRoot = fileRequest.m_CacheRoot;
+    m_Request.m_TimingsPath = fileRequest.m_TimingsPath;
+    m_Request.m_EmitDepsPath = fileRequest.m_EmitDepsPath;
+    m_Request.m_SourcePlanPath = fileRequest.m_SourcePlanPath;
+    m_Request.m_SourcePlan = filePlan.m_SourcePlan.get();
+    m_Request.m_Target = filePlan.m_Selected;
+    m_Request.m_Option = filePlan.m_Option;
+    m_Request.m_Trace = fileRequest.m_TraceResources;
+    m_Request.m_Debug = filePlan.m_DebugName;
+    m_Request.m_Remap = filePlan.m_RemapText;
+    m_Request.m_Sanitize = filePlan.m_SanitizeKey;
+    m_Request.m_UnsafeChecks = filePlan.m_UnsafeChecksKey;
     if (!filePlan.m_SourcePlan)
     {
-        m_Request.conditions = build_conditions_key(filePlan.m_Build); // with a plan: in its identity
+        m_Request.m_Conditions = BuildConditionsKey(filePlan.m_Build); // with a plan: in its identity
     }
-    m_Request.jobs = fileRequest.m_Jobs;
-    m_Request.borrow_work_scale = BorrowWorkScale();
+    m_Request.m_Jobs = fileRequest.m_Jobs;
+    m_Request.m_BorrowWorkScale = BorrowWorkScale();
     // H1.3a: debug level + remap are input-manifest context fields
     // (crux-input-3), so debug builds take the no-op too and a level change is a
     // miss.
@@ -84,25 +84,25 @@ BuildIdentity::BuildIdentity(const FileRequest& fileRequest, const FilePlan& fil
     // previous, ungated build never ran). RF2.a2: a library build keys its kind
     // (sanitize_key); its side products are checked by kind
     // (library_products_missing).
-    m_Request.library = fileRequest.m_LibraryKind;
-    m_Request.header = fileRequest.m_HeaderPath.string();
-    m_Request.link_archives = fileRequest.m_LinkArchives;
-    m_Request.link_cpp = fileRequest.m_LinkCpp;
-    m_Request.lto = filePlan.m_LtoKey;
-    m_Request.backend = filePlan.m_BackendKey;
-    m_Request.dev_shared_deps = filePlan.m_DevSharedDepsActive;
+    m_Request.m_Library = fileRequest.m_LibraryKind;
+    m_Request.m_Header = fileRequest.m_HeaderPath.string();
+    m_Request.m_LinkArchives = fileRequest.m_LinkArchives;
+    m_Request.m_LinkCpp = fileRequest.m_LinkCpp;
+    m_Request.m_Lto = filePlan.m_LtoKey;
+    m_Request.m_Backend = filePlan.m_BackendKey;
+    m_Request.m_DevSharedDeps = filePlan.m_DevSharedDepsActive;
 }
 
 auto BuildIdentity::ResolveLinkInputs(const FileRequest& fileRequest, const FilePlan& filePlan, Source& source) -> bool
 {
     // D41: the code generator's identity keys every CGU object; the link-side
     // toolchain below (environment, linker, runtime) only the executable record.
-    m_LlvmIdentity = m_Request.toolchain.llvm;
+    m_LlvmIdentity = m_Request.m_Toolchain.m_Llvm;
     std::string toolchain = m_LlvmIdentity + "\n" + m_CompilerIdentity;
-    toolchain += "\nenvironment=" + m_Request.toolchain.environment;
+    toolchain += "\nenvironment=" + m_Request.m_Toolchain.m_Environment;
     if (!m_LinkerMissing)
     {
-        toolchain += "\nlinker=" + m_Request.toolchain.linker;
+        toolchain += "\nlinker=" + m_Request.m_Toolchain.m_Linker;
     }
     // The panic runtime is precompiled into this compiler (runtime_embed.hpp);
     // its bytes are keyed by content, so no runtime cache slot exists
@@ -148,7 +148,7 @@ auto BuildIdentity::ResolveLinkInputs(const FileRequest& fileRequest, const File
     }
     if (!fileRequest.m_LinkLibraries.empty())
     {
-        m_LinkIdentity += "\n" + link_libraries_key(fileRequest.m_LinkLibraries); // R6a.8
+        m_LinkIdentity += "\n" + LinkLibrariesKey(fileRequest.m_LinkLibraries); // R6a.8
     }
     for (const auto& archive : fileRequest.m_LinkArchives)
     {

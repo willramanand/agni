@@ -15,7 +15,7 @@ namespace Agni
 
 namespace Fs = std::filesystem;
 
-auto native_tools::development() -> bool
+auto NativeTools::Development() -> bool
 {
     static const bool k_Located = []
     {
@@ -71,7 +71,7 @@ auto ShippedStdRoot() -> const std::filesystem::path&
             return {};
         }
 
-        const bool k_Development = native_tools::development();
+        const bool k_Development = NativeTools::Development();
         std::error_code ec;
         const Fs::path k_Candidate =
             k_Development ? Fs::path(CRUX_STDLIB_DIR) : k_Dir.parent_path() / "share" / "agni" / "stdlib";

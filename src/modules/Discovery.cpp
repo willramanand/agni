@@ -54,7 +54,7 @@ ModuleLoader::ModuleLoader(Source& entry, const Fs::path& root, const SourcePlan
       k_DeclOnlyStd(inputs.m_DeclOnlyStd), k_Partial(inputs.m_KeepPartial)
 {
     m_Program.m_Build = build;
-    m_Program.m_Target = build.target;
+    m_Program.m_Target = build.m_Target;
 }
 
 auto ModuleLoader::Init(Module module, std::string_view labelOverride) -> bool
@@ -73,8 +73,8 @@ auto ModuleLoader::Init(Module module, std::string_view labelOverride) -> bool
     unit->m_Module = std::move(module);
     std::optional<BuildConfig> packageBuild;
     if (!TrySelectTarget(m_Entry, unit->m_Module,
-                         m_Program.m_Build.for_package(m_SourcePlan ? m_SourcePlan->m_EntryPackage : std::string_view{},
-                                                       packageBuild),
+                         m_Program.m_Build.ForPackage(m_SourcePlan ? m_SourcePlan->m_EntryPackage : std::string_view{},
+                                                      packageBuild),
                          unit->m_InactiveSpans))
     {
         return false;

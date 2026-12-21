@@ -28,7 +28,7 @@ auto CompilerTransport::Execute(CompilerCommand request, CompileResult& out) con
     auto& command = request.m_Arguments;
     // Re-read per invocation. A project can run multiple builds, and
     // even a replacement with identical metadata invalidates both shortcuts.
-    const bool k_CompilerMatchesToolchain = Agni::compiler_has_identity(m_Compiler, Agni::k_CompilerBuildId);
+    const bool k_CompilerMatchesToolchain = Agni::CompilerHasIdentity(m_Compiler, Agni::k_CompilerBuildId);
     if (!k_CompilerMatchesToolchain)
     {
         command.emplace_back("--no-daemon");
@@ -50,7 +50,7 @@ auto CompilerTransport::Execute(CompilerCommand request, CompileResult& out) con
     std::vector<std::pair<std::string, std::string>> origin;
     if (request.m_Timings)
     {
-        origin.emplace_back("AGNI_INTERNAL_TIMINGS_ORIGIN", Agni::Timings::driver_origin(m_Started));
+        origin.emplace_back("AGNI_INTERNAL_TIMINGS_ORIGIN", Agni::Timings::DriverOrigin(m_Started));
     }
     // P2 b1: the no-op check above ran to a miss on these inputs; the compiler
     // skips its own copy of it (a wrong hint only costs a rebuild, never a stale
@@ -69,7 +69,7 @@ auto CompilerTransport::Execute(CompilerCommand request, CompileResult& out) con
         origin.insert(origin.end(), m_ProgressEnvironment.begin(), m_ProgressEnvironment.end());
     }
     origin.insert(origin.end(), m_DiagEnvironment.begin(), m_DiagEnvironment.end());
-    std::optional<Agni::progress::Hold> compilerDraws;
+    std::optional<Agni::Progress::Hold> compilerDraws;
     if (!request.m_SuppressTtyProgress)
     {
         compilerDraws.emplace(); // the compiler owns the progress line meanwhile
@@ -77,7 +77,7 @@ auto CompilerTransport::Execute(CompilerCommand request, CompileResult& out) con
     if (m_Verbose)
     {
         const std::lock_guard<std::mutex> k_Lock(m_VerboseMu);
-        const Agni::progress::Hold k_QuietProgress;
+        const Agni::Progress::Hold k_QuietProgress;
         std::cerr << '[' << Agni::k_ToolName << "] running:";
         for (const auto& part : command)
         {
@@ -86,13 +86,13 @@ auto CompilerTransport::Execute(CompilerCommand request, CompileResult& out) con
         std::cerr << '\n';
     }
     // Phase 6B: the project driver can send requests directly to the daemon.
-    const bool k_WantDaemon = m_DaemonFlag.value_or(Agni::daemon_env_enabled().value_or(false));
-    const bool k_TryDirectDaemon = k_WantDaemon && k_CompilerMatchesToolchain && !Agni::daemon_should_bypass(command);
+    const bool k_WantDaemon = m_DaemonFlag.value_or(Agni::DaemonEnvEnabled().value_or(false));
+    const bool k_TryDirectDaemon = k_WantDaemon && k_CompilerMatchesToolchain && !Agni::DaemonShouldBypass(command);
     bool usedDirectDaemon = false;
     if (k_TryDirectDaemon)
     {
         std::vector<std::pair<std::string, std::string>> daemonEnv = origin;
-        if (!request.m_SuppressTtyProgress && Agni::progress::mode() == Agni::progress::Mode::tty)
+        if (!request.m_SuppressTtyProgress && Agni::Progress::CurrentMode() == Agni::Progress::Mode::Tty)
         {
             // A detached daemon has no attached console; suppress TTY progress lines
             // rather than letting `\r` updates land in captured stderr.
@@ -108,13 +108,13 @@ auto CompilerTransport::Execute(CompilerCommand request, CompileResult& out) con
                 }
             }
         }
-        auto req = Agni::build_daemon_compile_req(command, daemonEnv, true);
+        auto req = Agni::BuildDaemonCompileReq(command, daemonEnv, true);
         Agni::DaemonCompileResp resp;
-        if (Agni::daemon_try_compile(Agni::k_CompilerBuildId, m_Compiler, std::move(req), resp, true,
-                                     request.m_DaemonPoolSlot))
+        if (Agni::DaemonTryCompile(Agni::k_CompilerBuildId, m_Compiler, std::move(req), resp, true,
+                                   request.m_DaemonPoolSlot))
         {
-            out.m_Compiler =
-                Agni::ProcessOutput{resp.exit_code, std::move(resp.stdout_bytes), std::move(resp.stderr_bytes), false};
+            out.m_Compiler = Agni::ProcessOutput{resp.m_ExitCode, std::move(resp.m_StdoutBytes),
+                                                 std::move(resp.m_StderrBytes), false};
             usedDirectDaemon = true;
         }
     }

@@ -139,9 +139,9 @@ void RestoreInstanceVerdicts(const FileRequest& fileRequest, const FilePlan& fil
 }
 void RecordBodyWork(Timings& timings, const BodyCheckRunStats& bstats)
 {
-    timings.counters.parallel_body_tasks = bstats.m_Tasks;
-    timings.counters.parallel_body_workers = bstats.m_Workers;
-    timings.counters.parallel_body_fallbacks = bstats.m_Fallbacks;
+    timings.m_Counters.m_ParallelBodyTasks = bstats.m_Tasks;
+    timings.m_Counters.m_ParallelBodyWorkers = bstats.m_Workers;
+    timings.m_Counters.m_ParallelBodyFallbacks = bstats.m_Fallbacks;
 }
 
 [[nodiscard]]
@@ -150,10 +150,10 @@ auto CheckTypes(FileSession& session, const FilePlan& filePlan, ModuleLoad& modu
 {
     auto& timings = session.m_Timings;
     BodyCheckRunStats bodyStats;
-    const auto k_Report = progress::CurrentPassReport();
+    const auto k_Report = Progress::CurrentPassReport();
     bool stopped = false;
     ClearThreadBail();
-    timings.measure("resolve_and_typecheck",
+    timings.Measure("resolve_and_typecheck",
                     [&]
                     {
                         Check(program, isExec, &bodyStats, &k_Report);
@@ -189,7 +189,7 @@ auto CheckTypes(FileSession& session, const FilePlan& filePlan, ModuleLoad& modu
             return {};
         }
         ClearThreadBail();
-        timings.measure("resolve_and_typecheck",
+        timings.Measure("resolve_and_typecheck",
                         [&]
                         {
                             Check(program, isExec, &bodyStats, &k_Report);
@@ -207,7 +207,7 @@ auto CheckTypes(FileSession& session, const FilePlan& filePlan, ModuleLoad& modu
     }
     RecordBodyWork(timings, bodyStats);
     const std::size_t k_TotalHydrated = modules.m_StdHydratedUnits + modules.m_PkgHydratedUnits;
-    timings.counters.modules_checked =
+    timings.m_Counters.m_ModulesChecked =
         program.m_Units.size() > k_TotalHydrated ? (program.m_Units.size() - k_TotalHydrated) : 0;
     return {};
 }
@@ -245,8 +245,8 @@ auto LibraryHeader(const FileRequest& fileRequest, const FilePlan& filePlan, Sou
 [[nodiscard]]
 auto CheckOwnership(Program& program, Source& source, Timings& timings) -> std::expected<void, SummaryStale>
 {
-    const auto k_Report = progress::CurrentPassReport();
-    timings.measure("reference_loans",
+    const auto k_Report = Progress::CurrentPassReport();
+    timings.Measure("reference_loans",
                     [&]
                     {
                         // Test-only (R3d.5 contract test): AGNI_INTERNAL_BORROW_FACTS=<file> writes
@@ -257,11 +257,11 @@ auto CheckOwnership(Program& program, Source& source, Timings& timings) -> std::
                         ClearThreadBail();
                         if (!k_FactsFile)
                         {
-                            CheckBorrows(program, timings.counters.borrow_work, false, nullptr, &k_Report);
+                            CheckBorrows(program, timings.m_Counters.m_BorrowWork, false, nullptr, &k_Report);
                             return;
                         }
                         BorrowFacts facts;
-                        CheckBorrows(program, timings.counters.borrow_work, false, &facts, &k_Report);
+                        CheckBorrows(program, timings.m_Counters.m_BorrowWork, false, &facts, &k_Report);
                         WriteBorrowFacts(*k_FactsFile, facts, source);
                     });
     if (HasThreadBail() || !source.m_Diagnostics.empty())
@@ -317,7 +317,7 @@ void PublishCheckedStd(const ModuleLoad& modules, SnapshotPlan& snapshots, Progr
         }
         if (totalStd > modules.m_StdHydratedUnits)
         {
-            timings.measure("std_snapshot_write",
+            timings.Measure("std_snapshot_write",
                             [&]
                             {
                                 snapshots.m_StdCache->PublishSnapshot(snapshots.m_StdSnapKey,

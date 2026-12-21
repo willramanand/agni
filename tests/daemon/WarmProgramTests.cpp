@@ -56,7 +56,7 @@ auto CheckRequests() -> bool
     {
         return false;
     }
-    Agni::daemon_set_server_process(true);
+    Agni::DaemonSetServerProcess(true);
     DaemonStoreWarmProgram(Entry("first", "a"));
     DaemonStoreWarmProgram(Entry("second", "b"));
     auto program = DaemonTakeWarmProgram("first");
@@ -97,7 +97,7 @@ auto main() -> int
 {
     const bool k_Ok = CheckRequests();
     Agni::DaemonCacheEvictAll();
-    Agni::daemon_set_server_process(false);
+    Agni::DaemonSetServerProcess(false);
     if (!k_Ok)
     {
         std::cerr << "warm program ownership, warning order or request hit "

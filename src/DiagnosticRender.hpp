@@ -11,42 +11,47 @@
 #include <utility>
 #include <vector>
 
-namespace Agni {
+namespace Agni
+{
 
-bool valid_color_value(std::string_view value);
-bool valid_diagnostic_style(std::string_view value);
+auto ValidColorValue(std::string_view value) -> bool;
+auto ValidDiagnosticStyle(std::string_view value) -> bool;
 
-bool stdout_terminal();
-bool enable_terminal_vt(bool for_stdout);
+auto StdoutTerminal() -> bool;
+auto EnableTerminalVt(bool forStdout) -> bool;
 
-bool resolve_color(std::string_view flag, bool json, bool for_stdout = false);
-enum class DiagnosticStyle { Short, Plain, Rich };
-DiagnosticStyle resolve_diagnostic_style(std::string_view style_flag, std::string_view color_flag,
-                                         bool json);
-const char* diagnostic_style_name(DiagnosticStyle style);
+auto ResolveColor(std::string_view flag, bool json, bool forStdout = false) -> bool;
+enum class DiagnosticStyle
+{
+    Short,
+    Plain,
+    Rich
+};
+auto ResolveDiagnosticStyle(std::string_view styleFlag, std::string_view colorFlag, bool json) -> DiagnosticStyle;
+auto DiagnosticStyleName(DiagnosticStyle style) -> const char*;
 
-void set_diagnostic_color(bool enabled);
-bool diagnostic_color();
-void set_diagnostic_style(DiagnosticStyle style);
-DiagnosticStyle diagnostic_style();
+void SetDiagnosticColor(bool enabled);
+auto DiagnosticColor() -> bool;
+void SetDiagnosticStyle(DiagnosticStyle style);
+auto CurrentDiagnosticStyle() -> DiagnosticStyle;
 
-struct AnsiPalette {
-    std::string_view reset;
-    std::string_view bold;
-    std::string_view red_bold;
-    std::string_view yellow_bold;
-    std::string_view blue_bold;
-    std::string_view cyan_bold;
-    std::string_view green_bold;
+struct AnsiPalette
+{
+    std::string_view m_Reset;
+    std::string_view m_Bold;
+    std::string_view m_RedBold;
+    std::string_view m_YellowBold;
+    std::string_view m_BlueBold;
+    std::string_view m_CyanBold;
+    std::string_view m_GreenBold;
 };
 
-AnsiPalette ansi_palette(bool color);
+auto MakeAnsiPalette(bool color) -> AnsiPalette;
 
-void render_diagnostics_human(const Source& primary_source,
-                              const std::vector<std::pair<const Diagnostic*, const char*>>& all,
-                              std::ostream& err, bool color, DiagnosticStyle style,
-                              bool deny_warnings);
+void RenderDiagnosticsHuman(const Source& primarySource,
+                            const std::vector<std::pair<const Diagnostic*, const char*>>& all, std::ostream& err,
+                            bool color, enum DiagnosticStyle style, bool denyWarnings);
 
-std::string sha256_hex(std::string_view data);
+auto Sha256Hex(std::string_view data) -> std::string;
 
 } // namespace Agni

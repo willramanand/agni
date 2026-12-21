@@ -841,15 +841,15 @@ void PreviewCapabilityPromises(const Program& program)
         const auto k_EmitPreview = [&](const std::string& name, Span span, std::string_view cap)
         {
             Diagnostic d;
-            d.m_Code = DiagnosticRules::capability_pub_promise.code;
+            d.m_Code = DiagnosticRules::k_CapabilityPubPromise.m_Code;
             d.m_Message = "public type '" + name + "' is structurally `" + std::string(cap) + "` but has no `impl " +
                           std::string(cap) + "` promise; external callers will lose `" + std::string(cap) +
                           "` when public promise enforcement turns on";
             d.m_Span = span;
             d.m_Location = unit->m_Source->Locate(span);
             auto& facts = d.m_Facts.emplace();
-            facts.m_Kind = DiagnosticRules::capability_pub_promise.kind;
-            facts.m_Rule = DiagnosticRules::capability_pub_promise.name;
+            facts.m_Kind = DiagnosticRules::k_CapabilityPubPromise.m_Kind;
+            facts.m_Rule = DiagnosticRules::k_CapabilityPubPromise.m_Name;
             facts.m_Operation = "promise-capability";
             facts.m_Place = name;
             facts.m_Notes.push_back("Add `impl " + std::string(cap) + "` to `" + name +

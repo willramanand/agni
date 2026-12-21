@@ -102,7 +102,7 @@ inline void FailBorrowRule(Source& source, DiagnosticRules::Rule rule, Span span
         return;
     }
     auto diagnostic =
-        DiagnosticRules::error(source, rule, span, std::move(message), std::move(operation), std::move(note));
+        DiagnosticRules::Error(source, rule, span, std::move(message), std::move(operation), std::move(note));
     if (!diagnostic.m_Facts.has_value())
     {
         FailBorrow(source, std::move(diagnostic));
@@ -112,9 +112,9 @@ inline void FailBorrowRule(Source& source, DiagnosticRules::Rule rule, Span span
     facts.m_Place = std::move(place);
     for (const auto& item : origins)
     {
-        if (item.span.m_Start < item.span.m_End && item.span.m_End <= source.m_Text.size())
+        if (item.m_Span.m_Start < item.m_Span.m_End && item.m_Span.m_End <= source.m_Text.size())
         {
-            facts.m_Origin.push_back({item.role, source.Locate(item.span), item.message});
+            facts.m_Origin.push_back({item.m_Role, source.Locate(item.m_Span), item.m_Message});
         }
     }
     FailBorrow(source, std::move(diagnostic));

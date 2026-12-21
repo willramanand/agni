@@ -86,7 +86,7 @@ struct ProjectReport : ProjectReportOptions
 {
     bool m_Color = false, m_Quiet = false;
     std::optional<Agni::DiagnosticStyle> m_Style;
-    const Agni::TargetDescription* m_Target = &Agni::host_target();
+    const Agni::TargetDescription* m_Target = &Agni::HostTarget();
     std::vector<ProjectPhase> m_Phases;
     std::optional<Project::Graph> m_Graph;
     std::optional<Agni::ProcessOutput> m_Compiler, m_Program;

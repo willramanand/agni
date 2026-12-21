@@ -241,17 +241,17 @@ auto ReadLockedGraph(GitFetch gitFetch, const Fs::path& root, const toml::table&
         if (selection->contains("features"))
         {
             const auto* names = (*selection)["features"].as_array();
-            if (!names || names->size() > Agni::max_build_features ||
+            if (!names || names->size() > Agni::k_MaxBuildFeatures ||
                 !std::all_of(names->begin(), names->end(),
                              [](const toml::node& name)
                              {
                                  const auto* text = name.as_string();
-                                 return text && Agni::valid_build_name(text->get());
+                                 return text && Agni::ValidBuildName(text->get());
                              }))
             {
                 return PackageError("PKG0007", "locked package features must be an array of at "
                                                "most " +
-                                                   std::to_string(Agni::max_build_features) + " feature names");
+                                                   std::to_string(Agni::k_MaxBuildFeatures) + " feature names");
             }
         }
         // Filled in place: a moved LockedEntry would instantiate its implicit move
@@ -311,7 +311,7 @@ auto ReadLockedGraph(GitFetch gitFetch, const Fs::path& root, const toml::table&
             row.m_Git = std::move(*fGit);
             row.m_Rev = std::move(*fRev);
             row.m_Checksum = std::move(*fSum);
-            if (!valid_git_url(row.m_Git) || !valid_git_rev(row.m_Rev) || !ValidLockChecksum(row.m_Checksum))
+            if (!ValidGitUrl(row.m_Git) || !ValidGitRev(row.m_Rev) || !ValidLockChecksum(row.m_Checksum))
             {
                 return PackageError("PKG0007", "invalid locked git source: " + ShownKey(row.m_Id));
             }
@@ -369,8 +369,8 @@ auto ReadLockedGraph(GitFetch gitFetch, const Fs::path& root, const toml::table&
             row.m_Registry = std::move(*fReg);
             row.m_ArchiveSha256 = std::move(*fSha);
             row.m_Checksum = std::move(*fSum);
-            if (!valid_registry_url(row.m_Registry) || !ValidLockChecksum(row.m_ArchiveSha256) ||
-                !ValidLockChecksum(row.m_Checksum) || !parse_semver(row.m_Version))
+            if (!ValidRegistryUrl(row.m_Registry) || !ValidLockChecksum(row.m_ArchiveSha256) ||
+                !ValidLockChecksum(row.m_Checksum) || !ParseSemver(row.m_Version))
             {
                 return PackageError("PKG0007", "invalid locked registry source: " + ShownKey(row.m_Id));
             }
@@ -499,12 +499,12 @@ auto ReadLockedGraph(GitFetch gitFetch, const Fs::path& root, const toml::table&
         {
             // RF2.c PK.1: the checkout's content must be what the lock pins, checked
             // before any file of it (its manifest included) is read.
-            const auto k_Checkout = try_git_checkout(row.m_Git, row.m_Rev, gitFetch);
+            const auto k_Checkout = TryGitCheckout(row.m_Git, row.m_Rev, gitFetch);
             if (!k_Checkout)
             {
                 return std::unexpected(k_Checkout.error());
             }
-            if (git_origin(*k_Checkout)->checksum != row.m_Checksum)
+            if (GitOrigin(*k_Checkout)->m_Checksum != row.m_Checksum)
             {
                 return PackageError("PKG0007", "git dependency content does not match its lockfile checksum: " +
                                                    row.m_Git + " " + row.m_Rev);
@@ -531,19 +531,19 @@ auto ReadLockedGraph(GitFetch gitFetch, const Fs::path& root, const toml::table&
         }
         else if (!row.m_Registry.empty())
         {
-            const auto k_Cfg = try_resolve_registry_config(root, row.m_Registry, gitFetch == GitFetch::offline,
-                                                           gitFetch == GitFetch::allowed);
+            const auto k_Cfg = TryResolveRegistryConfig(root, row.m_Registry, gitFetch == GitFetch::Offline,
+                                                        gitFetch == GitFetch::Allowed);
             if (!k_Cfg)
             {
                 return std::unexpected(k_Cfg.error());
             }
             const auto k_Checkout =
-                try_registry_checkout(*k_Cfg, row.m_Name, row.m_Version, row.m_ArchiveSha256, row.m_Checksum, gitFetch);
+                TryRegistryCheckout(*k_Cfg, row.m_Name, row.m_Version, row.m_ArchiveSha256, row.m_Checksum, gitFetch);
             if (!k_Checkout)
             {
                 return std::unexpected(k_Checkout.error());
             }
-            if (registry_origin(*k_Checkout)->checksum != row.m_Checksum)
+            if (FindRegistryOrigin(*k_Checkout)->m_Checksum != row.m_Checksum)
             {
                 return PackageError("PKG0007", "registry dependency content does not match its lockfile "
                                                "checksum: " +
@@ -551,14 +551,14 @@ auto ReadLockedGraph(GitFetch gitFetch, const Fs::path& root, const toml::table&
             }
             row.m_Selected = *k_Checkout;
             row.m_LogicalSelected = *k_Checkout;
-            const auto k_CachedIdx = try_read_cached_sparse_index(*k_Cfg, row.m_Name);
+            const auto k_CachedIdx = TryReadCachedSparseIndex(*k_Cfg, row.m_Name);
             if (!k_CachedIdx)
             {
                 return std::unexpected(k_CachedIdx.error());
             }
             for (const auto& iv : *k_CachedIdx)
             {
-                if (iv.vers == row.m_Version && iv.yanked)
+                if (iv.m_Vers == row.m_Version && iv.m_Yanked)
                 {
                     graph.m_Warnings.push_back("locked registry package '" + row.m_Name + "' " + row.m_Version +
                                                " is yanked");
@@ -591,12 +591,12 @@ auto ReadLockedGraph(GitFetch gitFetch, const Fs::path& root, const toml::table&
             if (!spec.m_Version.empty())
             {
                 const std::string& pkgHint = spec.m_Package.empty() ? target.m_Name : spec.m_Package;
-                const bool k_PkgOnly = has_package_semver_tags(target.m_GitTags, pkgHint);
+                const bool k_PkgOnly = HasPackageSemverTags(target.m_GitTags, pkgHint);
                 if (!spec.m_Package.empty())
                 {
                     for (const auto& t : target.m_GitTags)
                     {
-                        if (tag_matches_semver_reqs(t, {spec.m_Version}, pkgHint, k_PkgOnly))
+                        if (TagMatchesSemverReqs(t, {spec.m_Version}, pkgHint, k_PkgOnly))
                         {
                             matchedVersionTag = t;
                             break;
@@ -605,12 +605,12 @@ auto ReadLockedGraph(GitFetch gitFetch, const Fs::path& root, const toml::table&
                 }
                 else
                 {
-                    const auto k_SubBase = git_subdir_basename(spec.m_Subdir);
+                    const auto k_SubBase = GitSubdirBasename(spec.m_Subdir);
                     if (!k_SubBase.empty())
                     {
                         for (const auto& t : target.m_GitTags)
                         {
-                            if (tag_matches_semver_reqs(t, {spec.m_Version}, k_SubBase, true))
+                            if (TagMatchesSemverReqs(t, {spec.m_Version}, k_SubBase, true))
                             {
                                 matchedVersionTag = t;
                                 break;
@@ -621,7 +621,7 @@ auto ReadLockedGraph(GitFetch gitFetch, const Fs::path& root, const toml::table&
                     {
                         for (const auto& t : target.m_GitTags)
                         {
-                            if (tag_matches_semver_reqs(t, {spec.m_Version}, "", false))
+                            if (TagMatchesSemverReqs(t, {spec.m_Version}, "", false))
                             {
                                 matchedVersionTag = t;
                                 break;
@@ -632,7 +632,7 @@ auto ReadLockedGraph(GitFetch gitFetch, const Fs::path& root, const toml::table&
                     {
                         for (const auto& t : target.m_GitTags)
                         {
-                            if (tag_matches_semver_reqs(t, {spec.m_Version}, pkgHint, k_PkgOnly))
+                            if (TagMatchesSemverReqs(t, {spec.m_Version}, pkgHint, k_PkgOnly))
                             {
                                 matchedVersionTag = t;
                                 break;
@@ -665,15 +665,15 @@ auto ReadLockedGraph(GitFetch gitFetch, const Fs::path& root, const toml::table&
                 return std::optional<RegistryResolvedChoice>{std::nullopt};
             }
             const auto& target = entries.at(k_Edge->second);
-            const auto k_Sv = parse_semver(target.m_Version);
+            const auto k_Sv = ParseSemver(target.m_Version);
             if (target.m_Registry.empty() || target.m_Registry != spec.m_Registry || target.m_Name != spec.m_Package ||
-                !k_Sv || !semver_req_matches(*k_Sv, spec.m_Version))
+                !k_Sv || !SemverReqMatches(*k_Sv, spec.m_Version))
             {
                 stale = true;
                 return std::optional<RegistryResolvedChoice>{std::nullopt};
             }
-            const auto k_Cfg = try_resolve_registry_config(root, target.m_Registry, gitFetch == GitFetch::offline,
-                                                           gitFetch == GitFetch::allowed);
+            const auto k_Cfg = TryResolveRegistryConfig(root, target.m_Registry, gitFetch == GitFetch::Offline,
+                                                        gitFetch == GitFetch::Allowed);
             if (!k_Cfg)
             {
                 return std::unexpected(k_Cfg.error());
@@ -758,18 +758,18 @@ auto ReadLockedGraph(GitFetch gitFetch, const Fs::path& root, const toml::table&
             const auto& targetId = pkg.m_Dependencies.at(k_Alias);
             const auto& targetEntry = entries.at(targetId);
             const bool k_UsePkg = hasPackageSelector.contains(targetId);
-            if (k_UsePkg && !has_package_semver_tags(targetEntry.m_GitTags, targetEntry.m_Name))
+            if (k_UsePkg && !HasPackageSemverTags(targetEntry.m_GitTags, targetEntry.m_Name))
             {
                 continue;
             }
             const std::string_view k_PkgHint = k_UsePkg ? std::string_view(targetEntry.m_Name) : std::string_view{};
-            if (tag_matches_semver_reqs(dep.m_ResolvedTag, {dep.m_Version}, k_PkgHint, k_UsePkg))
+            if (TagMatchesSemverReqs(dep.m_ResolvedTag, {dep.m_Version}, k_PkgHint, k_UsePkg))
             {
                 continue;
             }
-            const auto k_SubBase = git_subdir_basename(dep.m_Subdir);
+            const auto k_SubBase = GitSubdirBasename(dep.m_Subdir);
             if (!k_UsePkg && !k_SubBase.empty() &&
-                tag_matches_semver_reqs(dep.m_ResolvedTag, {dep.m_Version}, k_SubBase, true))
+                TagMatchesSemverReqs(dep.m_ResolvedTag, {dep.m_Version}, k_SubBase, true))
             {
                 continue;
             }
@@ -778,7 +778,7 @@ auto ReadLockedGraph(GitFetch gitFetch, const Fs::path& root, const toml::table&
             {
                 for (const auto& t : targetEntry.m_GitTags)
                 {
-                    if (tag_matches_semver_reqs(t, {dep.m_Version}, k_SubBase, true))
+                    if (TagMatchesSemverReqs(t, {dep.m_Version}, k_SubBase, true))
                     {
                         matchedTag = t;
                         break;
@@ -789,7 +789,7 @@ auto ReadLockedGraph(GitFetch gitFetch, const Fs::path& root, const toml::table&
             {
                 for (const auto& t : targetEntry.m_GitTags)
                 {
-                    if (tag_matches_semver_reqs(t, {dep.m_Version}, k_PkgHint, k_UsePkg))
+                    if (TagMatchesSemverReqs(t, {dep.m_Version}, k_PkgHint, k_UsePkg))
                     {
                         matchedTag = t;
                         break;
@@ -847,7 +847,7 @@ auto ReadLockedGraph(GitFetch gitFetch, const Fs::path& root, const toml::table&
                 auto it = checkedTags.find(k_Key);
                 if (it == checkedTags.end())
                 {
-                    auto remoteRev = try_git_resolve_tag(k_Req.m_Git, k_TagName, GitFetch::allowed);
+                    auto remoteRev = TryGitResolveTag(k_Req.m_Git, k_TagName, GitFetch::Allowed);
                     if (!remoteRev)
                     {
                         if (remoteRev.error().m_Code == "PKG0002")

@@ -85,9 +85,9 @@ auto SummaryPlan::Read(const FileRequest& fileRequest, const FilePlan& filePlan,
             summaries->m_Miss = options.m_Retry ? "stale_retry" : "bypassed";
         }
         summaries->m_Context =
-            buildIdentity.m_CompilerIdentity + "\n" + target_description_json(*filePlan.m_Selected) +
+            buildIdentity.m_CompilerIdentity + "\n" + TargetDescriptionJson(*filePlan.m_Selected) +
             "\ncommand=" + fileRequest.m_Command + (fileRequest.m_TestBuild ? " test" : "") +
-            (fileRequest.m_BenchBuild ? " bench" : "") + "\nconditions=" + build_conditions_key(filePlan.m_Build) +
+            (fileRequest.m_BenchBuild ? " bench" : "") + "\nconditions=" + BuildConditionsKey(filePlan.m_Build) +
             "\nsanitize=" + filePlan.m_SanitizeKey + "\nunsafe=" + filePlan.m_UnsafeChecksKey +
             "\nrelease=" + (filePlan.m_Optimize ? O2CgusName(GetO2Cgus()) : "0") +
             (fileRequest.m_OptLevel == 1 || fileRequest.m_OptLevel == 3 ? "\nopt=" + filePlan.m_Option
@@ -95,7 +95,7 @@ auto SummaryPlan::Read(const FileRequest& fileRequest, const FilePlan& filePlan,
             (filePlan.m_LtoKey.empty() ? std::string() : "\nlto=" + filePlan.m_LtoKey);
         // Every input-manifest context field too (borrow-work-scale, limits, stack
         // size): what can change a check's outcome must change the prediction.
-        for (const auto& field : noop_context_fields(buildIdentity.m_Request))
+        for (const auto& field : NoopContextFields(buildIdentity.m_Request))
         {
             summaries->m_Context += '\n' + std::to_string(field.size()) + ':' + field;
         }
@@ -119,11 +119,11 @@ auto SummaryPlan::Read(const FileRequest& fileRequest, const FilePlan& filePlan,
         if (summaries->m_Read)
         {
             std::expected<void, std::string> linksResult;
-            timings.measure(
+            timings.Measure(
                 "summary_read",
                 [&]
                 {
-                    linksResult = try_check_cache_links(fileRequest.m_CacheRoot, k_RequestSlot);
+                    linksResult = TryCheckCacheLinks(fileRequest.m_CacheRoot, k_RequestSlot);
                     if (!linksResult)
                     {
                         return;
@@ -174,11 +174,11 @@ auto SummaryPlan::Publish(const FileRequest& fileRequest, SnapshotPlan& snapshot
     }
     auto& summaries = m_Bodies;
     std::expected<void, std::string> result;
-    timings.measure(
+    timings.Measure(
         "summary_write",
         [&]
         {
-            if (const auto k_LinksOk = try_check_cache_links(fileRequest.m_CacheRoot, k_RequestSlot); !k_LinksOk)
+            if (const auto k_LinksOk = TryCheckCacheLinks(fileRequest.m_CacheRoot, k_RequestSlot); !k_LinksOk)
             {
                 result = k_LinksOk;
                 return;
@@ -189,12 +189,12 @@ auto SummaryPlan::Publish(const FileRequest& fileRequest, SnapshotPlan& snapshot
             if (summaries->m_Trace)
             {
                 auto report = summaries->Report(products.m_Program, fileRequest.m_ExplainCache);
-                timings.counters.units_tainted = report.m_UnitsTainted;
-                timings.counters.fns_tainted = report.m_FnsTainted;
-                timings.summary_json = std::move(report.m_Json);
+                timings.m_Counters.m_UnitsTainted = report.m_UnitsTainted;
+                timings.m_Counters.m_FnsTainted = report.m_FnsTainted;
+                timings.m_SummaryJson = std::move(report.m_Json);
                 if (fileRequest.m_ExplainCache)
                 {
-                    const progress::Hold k_Quiet;
+                    const Progress::Hold k_Quiet;
                     std::cerr << report.m_Explanation;
                 }
             }

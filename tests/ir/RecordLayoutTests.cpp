@@ -49,9 +49,9 @@ void CheckAlignment()
 void CheckTargets()
 {
     Agni::TargetDescription itanium{};
-    itanium.abi = "itanium";
+    itanium.m_Abi = "itanium";
     Agni::TargetDescription msvc{};
-    msvc.abi = "msvc";
+    msvc.m_Abi = "msvc";
     Agni::Structure record{};
     record.m_CLayout = true;
     record.m_Fields.resize(2);

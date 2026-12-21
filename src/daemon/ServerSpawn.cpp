@@ -62,8 +62,8 @@ auto DaemonNeutralWorkingDir(const Fs::path& fallbackExe) -> Fs::path
 
 } // namespace DaemonInternal
 
-auto daemon_spawn_server_process(const Fs::path& compilerExe, std::optional<uint64_t> idleSecs,
-                                 std::optional<uint64_t> maxRssMib, uint32_t poolSlot) -> bool
+auto DaemonSpawnServerProcess(const Fs::path& compilerExe, std::optional<uint64_t> idleSecs,
+                              std::optional<uint64_t> maxRssMib, uint32_t poolSlot) -> bool
 {
 #ifdef _WIN32
     std::wstring cmdline = DaemonInternal::QuoteWinArg(compilerExe.wstring()) + L" --daemon-serve";
@@ -166,16 +166,16 @@ auto daemon_spawn_server_process(const Fs::path& compilerExe, std::optional<uint
 #endif
 }
 
-auto daemon_start_detached(const Fs::path& compilerExe, std::string_view buildId, std::optional<uint64_t> idleSecs,
-                           std::optional<uint64_t> maxRssMib, uint32_t poolSlot) -> bool
+auto DaemonStartDetached(const Fs::path& compilerExe, std::string_view buildId, std::optional<uint64_t> idleSecs,
+                         std::optional<uint64_t> maxRssMib, uint32_t poolSlot) -> bool
 {
-    const std::string k_Addr = daemon_endpoint_address(buildId, compilerExe, poolSlot);
+    const std::string k_Addr = DaemonEndpointAddress(buildId, compilerExe, poolSlot);
     if (k_Addr.empty())
     {
         return false;
     }
     // Fast check if already running.
-    if (daemon_query_status(buildId, compilerExe, poolSlot))
+    if (DaemonQueryStatus(buildId, compilerExe, poolSlot))
     {
         return true;
     }
@@ -183,18 +183,18 @@ auto daemon_start_detached(const Fs::path& compilerExe, std::string_view buildId
     std::optional<uint64_t> effectiveIdle = idleSecs;
     if (!effectiveIdle && poolSlot > 0)
     {
-        effectiveIdle = std::min<uint64_t>(resolve_daemon_idle_secs(), daemon_pool_worker_idle_secs);
+        effectiveIdle = std::min<uint64_t>(ResolveDaemonIdleSecs(), k_DaemonPoolWorkerIdleSecs);
     }
-    if (!daemon_spawn_server_process(compilerExe, effectiveIdle, maxRssMib, poolSlot))
+    if (!DaemonSpawnServerProcess(compilerExe, effectiveIdle, maxRssMib, poolSlot))
     {
         return false;
     }
 
     // Poll until the spawned daemon binds and answers STATUS (bounded wait).
-    const auto k_Deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(daemon_spawn_wait_ms);
+    const auto k_Deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(k_DaemonSpawnWaitMs);
     while (std::chrono::steady_clock::now() < k_Deadline)
     {
-        if (daemon_query_status(buildId, compilerExe, poolSlot))
+        if (DaemonQueryStatus(buildId, compilerExe, poolSlot))
         {
             return true;
         }
@@ -203,7 +203,7 @@ auto daemon_start_detached(const Fs::path& compilerExe, std::string_view buildId
     return false;
 }
 
-void daemon_close_inherited_fds() noexcept
+void DaemonCloseInheritedFds() noexcept
 {
 #ifndef _WIN32
     const long k_MaxFd = ::sysconf(_SC_OPEN_MAX);

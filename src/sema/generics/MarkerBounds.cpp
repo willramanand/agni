@@ -506,10 +506,10 @@ void RejectMarkerBound(const Program& program, Source& source, Span span, const 
     const bool k_Share = bound == "Share";
     const bool k_ReloadSafe = bound == "ReloadSafe";
     auto diagnostic =
-        DiagnosticRules::error(source,
-                               k_Share        ? DiagnosticRules::share_bound
-                               : k_ReloadSafe ? DiagnosticRules::reload_safe_bound
-                                              : DiagnosticRules::transfer_bound,
+        DiagnosticRules::Error(source,
+                               k_Share        ? DiagnosticRules::k_ShareBound
+                               : k_ReloadSafe ? DiagnosticRules::k_ReloadSafeBound
+                                              : DiagnosticRules::k_TransferBound,
                                span, message, operation,
                                k_Share        ? "Use data that can be shared or keep access local to one thread."
                                : k_ReloadSafe ? "Keep reload-unsafe state outside reload-persistent values."

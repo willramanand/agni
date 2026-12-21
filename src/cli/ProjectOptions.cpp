@@ -59,7 +59,7 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
     const bool k_IsLintCommand = report.m_Command == "lint";
     const bool k_CheckOrLint = report.m_Command == "check" || k_IsLintCommand;
     opts.m_Check.m_LintCheck = k_IsLintCommand;
-    opts.m_Build.m_Target = host_target().name;
+    opts.m_Build.m_Target = HostTarget().m_Name;
     // Verification must also bypass the in-process no-op to detect stale hits.
     const auto k_VerifyEnvironment = TryAgniEnv("VERIFY_INCREMENTAL").value_or(std::nullopt).value_or("");
     opts.m_Build.m_VerifyIncremental = !k_VerifyEnvironment.empty() && k_VerifyEnvironment != "0";
@@ -186,7 +186,7 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
                 return std::unexpected(k_Val.error());
             }
             opts.m_Build.m_Profile = *k_Val;
-            if (!Agni::valid_build_name(opts.m_Build.m_Profile))
+            if (!Agni::ValidBuildName(opts.m_Build.m_Profile))
             {
                 return k_Fail("--profile takes a profile name");
             }
@@ -208,8 +208,8 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
             {
                 const auto k_Comma = std::min(k_List->find(',', at), k_List->size());
                 opts.m_Build.m_RequestedFeatures.push_back(k_List->substr(at, k_Comma - at));
-                if (!Agni::valid_build_name(opts.m_Build.m_RequestedFeatures.back()) ||
-                    opts.m_Build.m_RequestedFeatures.size() > Agni::max_build_features)
+                if (!Agni::ValidBuildName(opts.m_Build.m_RequestedFeatures.back()) ||
+                    opts.m_Build.m_RequestedFeatures.size() > Agni::k_MaxBuildFeatures)
                 {
                     return k_Fail("--features takes comma-separated feature names");
                 }
@@ -264,10 +264,10 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
             // H1.5 slice 5c (D515): a compiler sanitizer set name or `none` (off);
             // wins over the manifest profile. The compiler validates the selected
             // sets (E0816); value never echoed.
-            const auto k_Set = Agni::sanitizer_set(std::string_view(k_Arg).substr(11));
+            const auto k_Set = Agni::SanitizerSet(std::string_view(k_Arg).substr(11));
             if (!k_Set && k_Arg.substr(11) != "none")
             {
-                return k_Fail("--sanitize takes " + Agni::sanitizer_choices(true, false));
+                return k_Fail("--sanitize takes " + Agni::SanitizerChoices(true, false));
             }
             opts.m_Build.m_Sanitize = k_Set ? *k_Set : std::string("none");
         }
@@ -897,12 +897,12 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
                 {
                     return k_Fail("empty diagnostic code in --code");
                 }
-                const auto k_Explained = Agni::explain_diagnostic(k_Part);
+                const auto k_Explained = Agni::ExplainDiagnostic(k_Part);
                 if (!k_Explained)
                 {
                     return k_Fail("unknown diagnostic code '" + std::string(k_Part) + "' in --code");
                 }
-                opts.m_Fix.m_Codes.insert(std::string(k_Explained->code));
+                opts.m_Fix.m_Codes.insert(std::string(k_Explained->m_Code));
                 if (k_Comma == std::string::npos)
                 {
                     break;
@@ -937,7 +937,7 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
         else if (k_Arg.starts_with("--color="))
         {
             opts.m_ColorFlag = k_Arg.substr(8);
-            if (!Agni::valid_color_value(opts.m_ColorFlag))
+            if (!Agni::ValidColorValue(opts.m_ColorFlag))
             {
                 return k_Fail("--color takes auto, always or never");
             }
@@ -945,7 +945,7 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
         else if (k_Arg.starts_with("--diagnostic-style="))
         {
             opts.m_DiagnosticStyleFlag = k_Arg.substr(19);
-            if (!Agni::valid_diagnostic_style(opts.m_DiagnosticStyleFlag))
+            if (!Agni::ValidDiagnosticStyle(opts.m_DiagnosticStyleFlag))
             {
                 return k_Fail("--diagnostic-style takes auto, short, plain or rich");
             }
@@ -953,7 +953,7 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
         else if (k_Arg.starts_with("--progress="))
         {
             opts.m_ProgressFlag = k_Arg.substr(11);
-            if (!Agni::progress::valid_value(opts.m_ProgressFlag))
+            if (!Agni::Progress::ValidValue(opts.m_ProgressFlag))
             {
                 return k_Fail("--progress takes auto, always or never");
             }
@@ -1024,7 +1024,7 @@ auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) cons
         (!m_Fix.m_DiagnosticsJsonPath.empty() && !m_Fix.m_HasMigrate) ||
         (report.m_Command == "clean" &&
          (report.m_Locked || report.m_Offline ||
-          (!m_Build.m_Target.empty() && m_Build.m_Target != host_target().name) || !m_Build.m_ErrorLimit.empty() ||
+          (!m_Build.m_Target.empty() && m_Build.m_Target != HostTarget().m_Name) || !m_Build.m_ErrorLimit.empty() ||
           !m_Build.m_BorrowScale.empty() || !m_Build.m_Jobs.empty() || m_Build.m_NoIncremental ||
           m_Build.m_VerifyIncremental || !m_Build.m_CacheDir.empty())) ||
         (report.m_Command == "fix" &&

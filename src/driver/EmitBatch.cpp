@@ -110,7 +110,7 @@ auto CguWeight(const FileRequest& fileRequest, const Partition& cgus, std::size_
 }
 } // namespace
 
-auto EmissionBatch::Run(FileSession& session, std::optional<progress::Scope>& codegenStage) const
+auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& codegenStage) const
     -> std::expected<void, SummaryStale>
 {
     const auto& fileRequest = session.m_FileRequest;
@@ -134,7 +134,7 @@ auto EmissionBatch::Run(FileSession& session, std::optional<progress::Scope>& co
         fileRequest.m_TestBuild,
         fileRequest.m_BenchBuild,
         (fileRequest.m_LibraryKind == "shared" || fileRequest.m_LibraryKind == "reloadable") &&
-            std::string_view(m_FilePlan.m_Selected->os) == "windows",
+            std::string_view(m_FilePlan.m_Selected->m_Os) == "windows",
         m_LibraryHeader.m_AbiSymbol};
     const auto k_SinkCheckEnv = TryEnvironmentValue("AGNI_INTERNAL_SINK_CHECK");
     const bool k_CheckSinksEnabled = k_SinkCheckEnv && *k_SinkCheckEnv == std::optional<std::string>("1");
@@ -207,8 +207,8 @@ auto EmissionBatch::Run(FileSession& session, std::optional<progress::Scope>& co
     {
         return k_Emission.EmitLlvm(cgu, k_OptionsFor(cgu), runSlowSpin, outcomes[cgu]);
     };
-    codegenStage.emplace(progress::Stage::codegen, m_Artifacts.m_Misses.size());
-    progress::add(progress::state.cached, k_CguCount - m_Artifacts.m_Misses.size());
+    codegenStage.emplace(Progress::Stage::Codegen, m_Artifacts.m_Misses.size());
+    Progress::Add(Progress::g_State.m_Cached, k_CguCount - m_Artifacts.m_Misses.size());
     if (!m_Artifacts.m_Misses.empty())
     {
         // R10.3: schedule missed CGUs in Longest Processing Time first (LPT) order
@@ -245,7 +245,7 @@ auto EmissionBatch::Run(FileSession& session, std::optional<progress::Scope>& co
             }
         }
         bool slowSpinDone = false;
-        timings.measure(
+        timings.Measure(
             "cgu_codegen",
             [&]
             {
@@ -285,7 +285,7 @@ auto EmissionBatch::Run(FileSession& session, std::optional<progress::Scope>& co
                                     RunSlowIrHook();
                                     spinMs = ElapsedMs(k_SpinStarted);
                                 }
-                                const progress::Step k_Step(nullptr);
+                                const Progress::Step k_Step(nullptr);
                                 if (auto wr = TryWriteWholeFile(m_Staging / ObjectName(k_Cgu), res.m_Object); !wr)
                                 {
                                     outcome.m_InternalError = wr.error();
@@ -360,8 +360,8 @@ auto EmissionBatch::Run(FileSession& session, std::optional<progress::Scope>& co
                     {
                         WarmLlvmParallelEmit(
                             {m_FilePlan.m_Triple, m_FilePlan.m_Optimize, true, false, m_FilePlan.m_AddressSanitizer,
-                             m_FilePlan.m_Fuzzer, m_FilePlan.m_ThreadSanitizer, llvm_target_cpu(m_FilePlan.m_Build),
-                             llvm_target_features(m_FilePlan.m_Build), fileRequest.m_OptLevel, m_FilePlan.m_ThinLto},
+                             m_FilePlan.m_Fuzzer, m_FilePlan.m_ThreadSanitizer, LlvmTargetCpu(m_FilePlan.m_Build),
+                             LlvmTargetFeatures(m_FilePlan.m_Build), fileRequest.m_OptLevel, m_FilePlan.m_ThinLto},
                             DriverLlvmPool());
                     }
                     // Codegen lowers recursive AST/ConstEval/Borrow/Type graphs sized for
@@ -371,7 +371,7 @@ auto EmissionBatch::Run(FileSession& session, std::optional<progress::Scope>& co
                                           [&](std::size_t idx)
                                           {
                                               const std::size_t k_Cgu = llvmMisses[idx];
-                                              const progress::Step k_Step(nullptr);
+                                              const Progress::Step k_Step(nullptr);
                                               return k_BuildCgu(k_Cgu, !slowSpinDone && idx == 0);
                                           });
                 }
@@ -411,20 +411,20 @@ auto EmissionBatch::Run(FileSession& session, std::optional<progress::Scope>& co
         for (const unsigned long long k_Cgu : m_Artifacts.m_Misses)
         {
             const auto& outcome = outcomes[k_Cgu];
-            timings.stages["llvm_ir"] += outcome.m_LlvmIrMs;
-            timings.stages["object_generation"] += outcome.m_ObjectGenerationMs;
-            timings.stages["llvm_passes"] += outcome.m_LlvmPassesMs;
-            timings.stages["llvm_mc_emit"] += outcome.m_LlvmMcEmitMs;
+            timings.m_Stages["llvm_ir"] += outcome.m_LlvmIrMs;
+            timings.m_Stages["object_generation"] += outcome.m_ObjectGenerationMs;
+            timings.m_Stages["llvm_passes"] += outcome.m_LlvmPassesMs;
+            timings.m_Stages["llvm_mc_emit"] += outcome.m_LlvmMcEmitMs;
             if (outcome.m_FastX64Ms > 0)
             {
-                timings.stages["fast_x64"] += outcome.m_FastX64Ms;
+                timings.m_Stages["fast_x64"] += outcome.m_FastX64Ms;
             }
             if (k_CheckSinksEnabled)
             {
-                timings.stages["sink_check"] += outcome.m_SinkCheckMs;
+                timings.m_Stages["sink_check"] += outcome.m_SinkCheckMs;
             }
-            timings.counters.functions_lowered += outcome.m_Counts.m_Functions;
-            timings.counters.ir_instructions += outcome.m_Counts.m_Instructions;
+            timings.m_Counters.m_FunctionsLowered += outcome.m_Counts.m_Functions;
+            timings.m_Counters.m_IrInstructions += outcome.m_Counts.m_Instructions;
             if (!outcome.m_ParseError.empty())
             {
                 k_Reject(outcome.m_ParseError, outcome.m_FaultedText);
@@ -491,14 +491,14 @@ auto EmissionBatch::Run(FileSession& session, std::optional<progress::Scope>& co
             m_Artifacts.m_Digests[k_Cgu] = outcome.m_Digest;
             m_Artifacts.m_Sizes[k_Cgu] = outcome.m_Size;
             m_Artifacts.m_Objects[k_Cgu] = m_Staging / ObjectName(k_Cgu);
-            ++timings.counters.cgus_built;
+            ++timings.m_Counters.m_CgusBuilt;
             if (outcome.m_FastUsed)
             {
-                ++timings.counters.fast_cgus;
+                ++timings.m_Counters.m_FastCgus;
             }
             else
             {
-                ++timings.counters.llvm_cgus;
+                ++timings.m_Counters.m_LlvmCgus;
             }
             if (k_Copying)
             {
@@ -513,10 +513,11 @@ auto EmissionBatch::Run(FileSession& session, std::optional<progress::Scope>& co
         }
         if (fileRequest.m_ExplainCache)
         {
-            const progress::Hold k_Quiet;
+            const Progress::Hold k_Quiet;
             std::cerr << "[cache] codegen backend=" << m_FilePlan.m_BackendKey
-                      << " fast_cgus=" << timings.counters.fast_cgus << " llvm_cgus=" << timings.counters.llvm_cgus
-                      << " llvm_loaded=" << (native_tools::IsLlvmMapped() ? "1" : "0") << '\n';
+                      << " fast_cgus=" << timings.m_Counters.m_FastCgus
+                      << " llvm_cgus=" << timings.m_Counters.m_LlvmCgus
+                      << " llvm_loaded=" << (NativeTools::IsLlvmMapped() ? "1" : "0") << '\n';
             for (const std::size_t k_Cgu : m_Artifacts.m_Misses)
             {
                 if (!outcomes[k_Cgu].m_FastFallbackReason.empty())

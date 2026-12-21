@@ -71,18 +71,18 @@ auto ParseSparseNdjson(std::string_view raw, std::string_view expectedPkg)
         const auto* vers = obj.StringAt("vers");
         const auto* cksum = obj.StringAt("cksum");
         const auto* tree = obj.StringAt("tree_blake3");
-        if (!name || !vers || !cksum || !tree || *name != expectedPkg || !parse_semver(*vers) ||
-            !IsLowerHex64(*cksum) || !IsLowerHex64(*tree))
+        if (!name || !vers || !cksum || !tree || *name != expectedPkg || !ParseSemver(*vers) || !IsLowerHex64(*cksum) ||
+            !IsLowerHex64(*tree))
         {
             return RegError("PKG0007", "corrupt sparse index metadata entry for " + Shown(expectedPkg));
         }
-        ver.name = *name;
-        ver.vers = *vers;
-        ver.cksum = *cksum;
-        ver.tree_blake3 = *tree;
+        ver.m_Name = *name;
+        ver.m_Vers = *vers;
+        ver.m_Cksum = *cksum;
+        ver.m_TreeBlake3 = *tree;
         if (const auto* yanked = obj.Get("yanked"); yanked && yanked->IsBoolean())
         {
-            ver.yanked = yanked->AsBoolean();
+            ver.m_Yanked = yanked->AsBoolean();
         }
         if (const auto* deps = obj.Get("deps"); deps && deps->IsArray())
         {
@@ -99,23 +99,23 @@ auto ParseSparseNdjson(std::string_view raw, std::string_view expectedPkg)
                 {
                     return RegError("PKG0007", "missing dependency name/req in sparse index");
                 }
-                dep.name = *dn;
+                dep.m_Name = *dn;
                 if (const auto* pkg = d.StringAt("package"); pkg && !pkg->empty())
                 {
-                    dep.package = *pkg;
+                    dep.m_Package = *pkg;
                 }
                 else
                 {
-                    dep.package = dep.name;
+                    dep.m_Package = dep.m_Name;
                 }
-                dep.req = *dr;
+                dep.m_Req = *dr;
                 if (const auto* reg = d.StringAt("registry"); reg && !reg->empty())
                 {
-                    dep.registry = *reg;
+                    dep.m_Registry = *reg;
                 }
                 if (const auto* df = d.Get("default_features"); df && df->IsBoolean())
                 {
-                    dep.default_features = df->AsBoolean();
+                    dep.m_DefaultFeatures = df->AsBoolean();
                 }
                 if (const auto* feats = d.Get("features"); feats && feats->IsArray())
                 {
@@ -123,11 +123,11 @@ auto ParseSparseNdjson(std::string_view raw, std::string_view expectedPkg)
                     {
                         if (f.IsString())
                         {
-                            dep.features.push_back(f.Text());
+                            dep.m_Features.push_back(f.Text());
                         }
                     }
                 }
-                ver.deps.push_back(std::move(dep));
+                ver.m_Deps.push_back(std::move(dep));
             }
         }
         if (const auto* feats = obj.Get("features"); feats && feats->IsObject())
@@ -138,7 +138,7 @@ auto ParseSparseNdjson(std::string_view raw, std::string_view expectedPkg)
                 {
                     continue;
                 }
-                auto& dst = ver.features[k_Fk];
+                auto& dst = ver.m_Features[k_Fk];
                 for (const auto& item : k_Fv.Items())
                 {
                     if (item.IsString())
@@ -161,20 +161,20 @@ auto OriginMap() -> std::map<Fs::path, RegistryOrigin>&
 
 } // namespace
 
-auto try_read_cached_sparse_index(const RegistryConfig& cfg, const std::string& pkgName)
+auto TryReadCachedSparseIndex(const RegistryConfig& cfg, const std::string& pkgName)
     -> std::expected<std::vector<RegistryIndexVersion>, Error>
 {
-    const auto k_CacheRoot = try_registry_cache_root();
+    const auto k_CacheRoot = TryRegistryCacheRoot();
     if (!k_CacheRoot)
     {
         return std::unexpected(k_CacheRoot.error());
     }
-    const auto k_Rel = try_sparse_index_relpath(pkgName);
+    const auto k_Rel = TrySparseIndexRelpath(pkgName);
     if (!k_Rel)
     {
         return std::unexpected(k_Rel.error());
     }
-    const Fs::path k_CacheFile = *k_CacheRoot / RegistryDirId(cfg.canonical_url) / *k_Rel;
+    const Fs::path k_CacheFile = *k_CacheRoot / RegistryDirId(cfg.m_CanonicalUrl) / *k_Rel;
     std::error_code ec;
     if (!Fs::is_regular_file(k_CacheFile, ec))
     {
@@ -190,21 +190,21 @@ auto try_read_cached_sparse_index(const RegistryConfig& cfg, const std::string& 
     return ParseSparseNdjson(ss.str(), pkgName);
 }
 
-auto try_fetch_sparse_index(const RegistryConfig& cfg, const std::string& pkgName, bool offline)
+auto TryFetchSparseIndex(const RegistryConfig& cfg, const std::string& pkgName, bool offline)
     -> std::expected<std::vector<RegistryIndexVersion>, Error>
 {
-    const auto k_RelRes = try_sparse_index_relpath(pkgName);
+    const auto k_RelRes = TrySparseIndexRelpath(pkgName);
     if (!k_RelRes)
     {
         return std::unexpected(k_RelRes.error());
     }
     const std::string& rel = *k_RelRes;
-    const auto k_CacheRoot = try_registry_cache_root();
+    const auto k_CacheRoot = TryRegistryCacheRoot();
     if (!k_CacheRoot)
     {
         return std::unexpected(k_CacheRoot.error());
     }
-    const Fs::path k_CacheDir = *k_CacheRoot / RegistryDirId(cfg.canonical_url);
+    const Fs::path k_CacheDir = *k_CacheRoot / RegistryDirId(cfg.m_CanonicalUrl);
     const Fs::path k_CacheFile = k_CacheDir / rel;
     Fs::path etagFile = k_CacheFile;
     etagFile += ".etag";
@@ -226,7 +226,7 @@ auto try_fetch_sparse_index(const RegistryConfig& cfg, const std::string& pkgNam
 
     // `cfg.index_url` already ends with `/index`; rel starts with `index/`.
     const std::string k_SubRel = rel.starts_with("index/") ? rel.substr(6) : rel;
-    const std::string k_Url = cfg.index_url + "/" + k_SubRel;
+    const std::string k_Url = cfg.m_IndexUrl + "/" + k_SubRel;
 
     const auto k_ValidHttpHdrVal = [](std::string_view s)
     {
@@ -269,7 +269,7 @@ auto try_fetch_sparse_index(const RegistryConfig& cfg, const std::string& pkgNam
     }
     if (k_Resp->m_Status == 404)
     {
-        return RegError("PKG0002", "package '" + pkgName + "' not found in registry " + cfg.canonical_url);
+        return RegError("PKG0002", "package '" + pkgName + "' not found in registry " + cfg.m_CanonicalUrl);
     }
     if (k_Resp->m_Status != 200)
     {
@@ -302,22 +302,22 @@ auto try_fetch_sparse_index(const RegistryConfig& cfg, const std::string& pkgNam
     return parsed;
 }
 
-auto try_registry_checkout(const RegistryConfig& cfg, const std::string& pkgName, const std::string& version,
-                           const std::string& expectedArchiveSha256, const std::string& expectedTreeBlake3,
-                           GitFetch fetch) -> std::expected<Fs::path, Error>
+auto TryRegistryCheckout(const RegistryConfig& cfg, const std::string& pkgName, const std::string& version,
+                         const std::string& expectedArchiveSha256, const std::string& expectedTreeBlake3,
+                         GitFetch fetch) -> std::expected<Fs::path, Error>
 {
-    if (!valid_registry_package_name(pkgName) || !parse_semver(version) || !IsLowerHex64(expectedArchiveSha256) ||
+    if (!ValidRegistryPackageName(pkgName) || !ParseSemver(version) || !IsLowerHex64(expectedArchiveSha256) ||
         (!expectedTreeBlake3.empty() && !IsLowerHex64(expectedTreeBlake3)))
     {
         return RegError("PKG0007", "invalid registry package selector for " + Shown(pkgName));
     }
 
-    const auto k_CacheRoot = try_registry_cache_root();
+    const auto k_CacheRoot = TryRegistryCacheRoot();
     if (!k_CacheRoot)
     {
         return std::unexpected(k_CacheRoot.error());
     }
-    const Fs::path k_RegCache = *k_CacheRoot / RegistryDirId(cfg.canonical_url) / "src";
+    const Fs::path k_RegCache = *k_CacheRoot / RegistryDirId(cfg.m_CanonicalUrl) / "src";
     const std::string k_DirName = pkgName + "-" + version + "-" + expectedArchiveSha256.substr(0, 12);
     const Fs::path k_FinalDir = k_RegCache / k_DirName;
 
@@ -336,7 +336,7 @@ auto try_registry_checkout(const RegistryConfig& cfg, const std::string& pkgName
     std::error_code ec;
     if (Fs::is_directory(k_FinalDir, ec) && !Fs::is_symlink(k_FinalDir, ec))
     {
-        const auto k_GotSum = try_tree_checksum(k_FinalDir);
+        const auto k_GotSum = TryTreeChecksum(k_FinalDir);
         if (!k_GotSum)
         {
             return std::unexpected(k_GotSum.error());
@@ -347,23 +347,23 @@ auto try_registry_checkout(const RegistryConfig& cfg, const std::string& pkgName
                                            ") content does not match expected tree_checksum");
         }
         Fs::path outDir = k_CanonDir(k_FinalDir);
-        OriginMap()[outDir] = RegistryOrigin{cfg.canonical_url, pkgName, version, expectedArchiveSha256, *k_GotSum};
+        OriginMap()[outDir] = RegistryOrigin{cfg.m_CanonicalUrl, pkgName, version, expectedArchiveSha256, *k_GotSum};
         return outDir;
     }
 
-    if (fetch == GitFetch::offline)
+    if (fetch == GitFetch::Offline)
     {
         return RegError("PKG0002",
                         "registry package '" + pkgName + "' " + version + " is not cached and --offline was requested");
     }
-    if (fetch == GitFetch::unprepared)
+    if (fetch == GitFetch::Unprepared)
     {
         return RegError("PKG0002",
                         "registry package '" + pkgName + "' " + version + " is not fetched yet; run `agni fetch`");
     }
 
-    const std::string k_Url = cfg.dl_url + "/" + pkgName + "/" + version + "/" + expectedArchiveSha256 + ".tar.gz";
-    const auto k_Resp = HttpRequest("GET", k_Url, {}, nullptr, max_registry_archive_bytes);
+    const std::string k_Url = cfg.m_DlUrl + "/" + pkgName + "/" + version + "/" + expectedArchiveSha256 + ".tar.gz";
+    const auto k_Resp = HttpRequest("GET", k_Url, {}, nullptr, k_MaxRegistryArchiveBytes);
     if (!k_Resp)
     {
         return std::unexpected(k_Resp.error());
@@ -375,7 +375,7 @@ auto try_registry_checkout(const RegistryConfig& cfg, const std::string& pkgName
     }
 
     const std::string k_BodyText(k_Resp->m_Body.begin(), k_Resp->m_Body.end());
-    const std::string k_GotSha = Agni::sha256_hex(k_BodyText);
+    const std::string k_GotSha = Agni::Sha256Hex(k_BodyText);
     if (k_GotSha != expectedArchiveSha256)
     {
         return RegError("PKG0007", "archive_sha256 mismatch for '" + pkgName + "' " + version + ": expected " +
@@ -387,11 +387,11 @@ auto try_registry_checkout(const RegistryConfig& cfg, const std::string& pkgName
     {
         return std::unexpected(staging.error());
     }
-    if (auto unpacked = try_unpack_verified_tar_gz(k_Resp->m_Body, staging->m_Dir); !unpacked)
+    if (auto unpacked = TryUnpackVerifiedTarGz(k_Resp->m_Body, staging->m_Dir); !unpacked)
     {
         return std::unexpected(unpacked.error());
     }
-    const auto k_GotTree = try_tree_checksum(staging->m_Dir);
+    const auto k_GotTree = TryTreeChecksum(staging->m_Dir);
     if (!k_GotTree)
     {
         return std::unexpected(k_GotTree.error());
@@ -409,7 +409,7 @@ auto try_registry_checkout(const RegistryConfig& cfg, const std::string& pkgName
     {
         if (Fs::is_directory(k_FinalDir, ec) && !Fs::is_symlink(k_FinalDir, ec))
         {
-            const auto k_ExistingTree = try_tree_checksum(k_FinalDir);
+            const auto k_ExistingTree = TryTreeChecksum(k_FinalDir);
             if (!k_ExistingTree)
             {
                 return std::unexpected(k_ExistingTree.error());
@@ -430,11 +430,11 @@ auto try_registry_checkout(const RegistryConfig& cfg, const std::string& pkgName
     }
 
     Fs::path outDir = k_CanonDir(k_FinalDir);
-    OriginMap()[outDir] = RegistryOrigin{cfg.canonical_url, pkgName, version, expectedArchiveSha256, *k_GotTree};
+    OriginMap()[outDir] = RegistryOrigin{cfg.m_CanonicalUrl, pkgName, version, expectedArchiveSha256, *k_GotTree};
     return outDir;
 }
 
-auto registry_origin(const Fs::path& root) -> const RegistryOrigin*
+auto FindRegistryOrigin(const Fs::path& root) -> const RegistryOrigin*
 {
     if (const auto k_It = OriginMap().find(root); k_It != OriginMap().end())
     {

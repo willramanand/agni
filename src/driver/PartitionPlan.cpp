@@ -64,7 +64,7 @@ auto TryPlanPartition(Program& program, int optLevel, const ReachabilityOptions&
 {
     namespace Fs = std::filesystem;
     const auto k_Counters =
-        active_work ? InstanceCounters{&active_work->user, &active_work->standard} : InstanceCounters{};
+        g_ActiveWork ? InstanceCounters{&g_ActiveWork->m_User, &g_ActiveWork->m_Standard} : InstanceCounters{};
     const bool k_Optimize = optLevel > 0;
     const bool k_WholeProgram = k_Optimize && GetO2Cgus() == O2Cgus::Whole;
     const bool k_CrossUnit = optLevel >= 2 && GetO2Cgus() == O2Cgus::Module;

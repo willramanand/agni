@@ -10,39 +10,48 @@
 #include <string>
 #include <vector>
 
-namespace {
-int failures = 0;
-std::string joined(const std::string& text, const std::vector<Agni::Span>& spans) {
+namespace
+{
+int g_Failures = 0;
+auto Joined(const std::string& text, const std::vector<Agni::Span>& spans) -> std::string
+{
     std::string out;
-    for (const auto& span : spans) {
+    for (const auto& span : spans)
+    {
         out += (out.empty() ? "" : "::") + text.substr(span.m_Start, span.m_End - span.m_Start);
     }
     return out;
 }
-void expect(const std::string& text, const std::string& expected) {
-    const auto got = joined(text, Agni::ModuleDeclarationPath(text));
-    if (got != expected) {
-        std::fprintf(stderr, "'%s': expected '%s', got '%s'\n", text.c_str(), expected.c_str(),
-                     got.c_str());
-        ++failures;
+void Expect(const std::string& text, const std::string& expected)
+{
+    const auto k_Got = Joined(text, Agni::ModuleDeclarationPath(text));
+    if (k_Got != expected)
+    {
+        std::fprintf(stderr, "'%s': expected '%s', got '%s'\n", text.c_str(), expected.c_str(), k_Got.c_str());
+        ++g_Failures;
     }
 }
 } // namespace
 
-int main() {
-    try {
-        expect("module main;\nfn main() {}\n", "main");
-        expect("// The module entry.\n/// doc\nmodule app::cli;\n", "app::cli");
-        expect("fn main(): i32 {\n    let v = s.module::x;\n}\n", "");
-        expect("\"module\" module x;", "");
-        expect("fn main() {}\nmodule late;\n", ""); // not first: never the declaration
-        expect("", "");
-    } catch (const std::exception& error) {
+auto main() -> int
+{
+    try
+    {
+        Expect("module main;\nfn main() {}\n", "main");
+        Expect("// The module entry.\n/// doc\nmodule app::cli;\n", "app::cli");
+        Expect("fn main(): i32 {\n    let v = s.module::x;\n}\n", "");
+        Expect("\"module\" module x;", "");
+        Expect("fn main() {}\nmodule late;\n", ""); // not first: never the declaration
+        Expect("", "");
+    }
+    catch (const std::exception& error)
+    {
         std::fprintf(stderr, "resolution-spans: %s\n", error.what());
         return 1;
     }
-    if (failures == 0) {
+    if (g_Failures == 0)
+    {
         std::puts("resolution-spans: ok");
     }
-    return failures == 0 ? 0 : 1;
+    return g_Failures == 0 ? 0 : 1;
 }

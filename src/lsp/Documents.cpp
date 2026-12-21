@@ -195,10 +195,10 @@ void Server::DidChangeConfiguration(const Json& params)
     {
         return;
     }
-    const auto* selected = name->empty() ? &host_target() : find_target(*name);
+    const auto* selected = name->empty() ? &HostTarget() : FindTarget(*name);
     if (!selected)
     {
-        ShowMessage(1, "unknown Agni target profile '" + *name + "'; keeping '" + m_Target->name + "'");
+        ShowMessage(1, "unknown Agni target profile '" + *name + "'; keeping '" + m_Target->m_Name + "'");
         return;
     }
     if (selected != m_Target)

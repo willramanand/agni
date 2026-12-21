@@ -69,12 +69,12 @@ struct PreparedRequest
 
 auto PrepareRequest(Options& options) -> std::expected<PreparedRequest, std::string>
 {
-    const TargetDescription* target = find_target(options.m_Target);
+    const TargetDescription* target = FindTarget(options.m_Target);
     if (!target)
     {
         return std::unexpected("unknown target profile (" + std::string(k_ToolName) + " capabilities lists them)");
     }
-    if (options.m_Com && std::string_view(target->os) != "windows")
+    if (options.m_Com && std::string_view(target->m_Os) != "windows")
     {
         // COM is Windows-only (H9.3b): the Linux leg binds the same headers without
         // --com.
@@ -200,7 +200,7 @@ auto PrepareRequest(Options& options) -> std::expected<PreparedRequest, std::str
     std::vector<Fs::path> roots{k_Header.parent_path()};
     std::vector<Fs::path> bound{k_Header.parent_path()};
     std::vector<Fs::path> systemRoots;
-    std::vector<std::string> arguments{"-x", "c", "-std=c11", "-target", target->llvm_triple, "-nostdinc"};
+    std::vector<std::string> arguments{"-x", "c", "-std=c11", "-target", target->m_LlvmTriple, "-nostdinc"};
     for (const Fs::path& include : options.m_Includes)
     {
         if (!Fs::is_directory(include, error))
@@ -334,7 +334,7 @@ auto PrepareRequest(Options& options) -> std::expected<PreparedRequest, std::str
             rootsHasher.Update(k_Rs);
         }
         req.m_KeyInput = CImportRequestKeyInput{
-            target->llvm_triple,
+            target->m_LlvmTriple,
             k_RawHeaderSpec,
             k_BaseCallerDir.generic_string(),
             req.m_OptDig,
@@ -643,7 +643,7 @@ auto Generate(Options options, const Overlay* overlay) -> std::expected<int, std
              << "schema_version = " << k_ManifestSchemaVersion << "\n"
              << "generator = " << k_GeneratorVersion << "\n"
              << "target = " << TomlQuote(options.m_Target) << "\n"
-             << "triple = " << TomlQuote(target->llvm_triple) << "\n"
+             << "triple = " << TomlQuote(target->m_LlvmTriple) << "\n"
              << "module = " << TomlQuote(options.m_Module) << "\n"
              << "clang = " << TomlQuote(Text(*clang, clang->m_ClangGetClangVersion())) << "\n"
              << "key = "

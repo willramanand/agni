@@ -346,14 +346,14 @@ auto Checker::FunctionPointerOf(const Function& f, Span span, const Bindings* bo
                                                  return entry.m_Whole;
                                              }))
     {
-        auto diagnostic = DiagnosticRules::error(
-            m_S, DiagnosticRules::pointer_store, span,
+        auto diagnostic = DiagnosticRules::Error(
+            m_S, DiagnosticRules::k_PointerStore, span,
             "function '" + f.m_Name +
                 "' may store a borrowed argument into a parameter, which a function "
                 "pointer cannot track yet; call it directly",
             "take-function-pointer", "Use a direct call so the checker can track where borrowed arguments are stored.");
         const auto* owner = FindDeclarationOwner(m_Program, f);
-        const auto k_At = DiagnosticRules::signature(f);
+        const auto k_At = DiagnosticRules::Signature(f);
         if (diagnostic.m_Facts && owner && owner->m_Source && k_At.m_Start < k_At.m_End &&
             k_At.m_End <= owner->m_Source->m_Text.size())
         {
@@ -467,7 +467,7 @@ void Checker::CheckClosureBoundCall(E& e, const Type& sig, bool lending)
     if (!e->m_BorrowSource && !StaticTextResult(e->m_Type))
     {
         RecordStop(m_S,
-                   DiagnosticRules::error(m_S, DiagnosticRules::borrow_missing_input, e->m_Span,
+                   DiagnosticRules::Error(m_S, DiagnosticRules::k_BorrowMissingInput, e->m_Span,
                                           "a returned borrow requires a borrowed input", "call",
                                           "Return an owned value or borrow from an input that lives long enough."));
         return;
@@ -486,7 +486,7 @@ void Checker::CheckClosureBoundCall(E& e, const Type& sig, bool lending)
             contractSpan = bsArg.m_Span;
         }
         auto diagnostic =
-            DiagnosticRules::error(m_S, DiagnosticRules::borrow_exclusive_input, e->m_Span,
+            DiagnosticRules::Error(m_S, DiagnosticRules::k_BorrowExclusiveInput, e->m_Span,
                                    "a mutable returned borrow requires an exclusive input", "call",
                                    "Return a shared view for read-only access or borrow from an exclusive input.");
         if (diagnostic.m_Facts)
@@ -931,8 +931,8 @@ auto Checker::FnPointerCall(E& e, bool calleeChecked) -> bool
     }
     if (k_Pointer.CFnPointer() && m_UnsafeDepth == 0)
     {
-        RecordStop(m_S, DiagnosticRules::error(
-                            m_S, DiagnosticRules::missing_unsafe, e->m_Span,
+        RecordStop(m_S, DiagnosticRules::Error(
+                            m_S, DiagnosticRules::k_MissingUnsafe, e->m_Span,
                             "a call through C function pointer " + Display(k_Pointer) +
                                 " requires an `unsafe { }` block (the caller upholds its contract)",
                             "unsafe-operation",
@@ -1110,7 +1110,7 @@ auto Checker::Lookup(const std::string& name, Span span) -> Binding
             const Constant& c = *found;
             if (target != &m_Module && !c.m_PublicSymbol)
             {
-                RecordStop(m_S, DiagnosticRules::with_subject(
+                RecordStop(m_S, DiagnosticRules::WithSubject(
                                     m_S, "E0111", "constant '" + name + "' is private to module " + target->m_Name,
                                     span, PrivateDeclaration{target->m_Name, c.m_Name, c.m_Span}));
                 return {};
@@ -1157,7 +1157,7 @@ auto Checker::Lookup(const std::string& name, Span span) -> Binding
             return {g.m_Type, -1, false, {}, {}, g.m_LinkName};
         }
         ProbeName(m_Program, m_Unit, m_Scopes, m_Symbols, name);
-        RecordStop(m_S, MissingName(m_S, DiagnosticRules::unknown_constant, name, span,
+        RecordStop(m_S, MissingName(m_S, DiagnosticRules::k_UnknownConstant, name, span,
                                     "unknown constant '" + name + "'", "resolve-constant"));
         return {};
     }
@@ -1209,7 +1209,7 @@ auto Checker::Lookup(const std::string& name, Span span) -> Binding
         }
     }
     ProbeName(m_Program, m_Unit, m_Scopes, m_Symbols, name);
-    RecordStop(m_S, MissingName(m_S, DiagnosticRules::unknown_binding, name, span, "unknown binding '" + name + "'",
+    RecordStop(m_S, MissingName(m_S, DiagnosticRules::k_UnknownBinding, name, span, "unknown binding '" + name + "'",
                                 "resolve-binding"));
     return {};
 }
@@ -1538,8 +1538,8 @@ void Checker::ClosureValue(E& e, Function& closure, const std::optional<Type>& e
         {
             if (mutBody)
             {
-                auto diagnostic = DiagnosticRules::error(
-                    m_S, DiagnosticRules::storage_boxed_capture, e->m_Span,
+                auto diagnostic = DiagnosticRules::Error(
+                    m_S, DiagnosticRules::k_StorageBoxedCapture, e->m_Span,
                     "closure mutates '" + c.m_Name +
                         "' in an owning closure, which would only mutate an inferred copy; "
                         "write `new fn [move " +
@@ -1707,7 +1707,7 @@ void Checker::ClosureValue(E& e, Function& closure, const std::optional<Type>& e
     // (may outlive the frame, drops its captures once).
     env.m_RefStruct = anyBorrow;
     env.m_Type.m_Traits->m_Borrows = anyBorrow;
-    settle_fields(env);
+    SettleFields(env);
     if (Aborted())
     {
         return;
@@ -2173,11 +2173,11 @@ void Checker::RejectMismatch(const E& value, const Type& target, const std::stri
     const bool k_Returning = k_Direct && !m_CastSite.m_Callee;
     const auto k_Span = e.m_Span;
     const bool k_Wrap = target.m_Form == Type::Form::Result;
-    auto diagnostic =
-        DiagnosticRules::error(m_S, constructor ? DiagnosticRules::result_constructor : DiagnosticRules::type_mismatch,
-                               k_Span, message, k_Wrap ? "construct-result" : "convert",
-                               k_Wrap ? "Choose ok for a success value or err for a failure value."
-                                      : "Check the expected type and the value supplied here.");
+    auto diagnostic = DiagnosticRules::Error(
+        m_S, constructor ? DiagnosticRules::k_ResultConstructor : DiagnosticRules::k_TypeMismatch, k_Span, message,
+        k_Wrap ? "construct-result" : "convert",
+        k_Wrap ? "Choose ok for a success value or err for a failure value."
+               : "Check the expected type and the value supplied here.");
     if (!diagnostic.m_Facts || k_Span.m_Start >= k_Span.m_End || k_Span.m_End > m_S.m_Text.size())
     {
         RecordStop(m_S, std::move(diagnostic));
@@ -2187,7 +2187,7 @@ void Checker::RejectMismatch(const E& value, const Type& target, const std::stri
     const auto k_Offer = [&](const std::string& title, const std::string& prefix, const std::string& suffix = {})
     {
         const auto k_Hash =
-            reviews.empty() ? (m_Program.m_CheckIndex ? m_Program.m_CheckIndex->EditHash(m_S) : sha256_hex(m_S.m_Text))
+            reviews.empty() ? (m_Program.m_CheckIndex ? m_Program.m_CheckIndex->EditHash(m_S) : Sha256Hex(m_S.m_Text))
                             : reviews.front().m_OriginalSha256;
         auto& fix = reviews.emplace_back(title, m_S.m_Path, k_Hash);
         if (!prefix.empty())
@@ -2405,7 +2405,7 @@ void Checker::Coerce(E& e, const Type& target)
             }
             e = std::move(call);
         };
-        if (is_owned_string_type(*e->m_Type.m_Element) && target.StringView())
+        if (IsOwnedStringType(*e->m_Type.m_Element) && target.StringView())
         {
             k_CoerceViaMethod("view");
             return;

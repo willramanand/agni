@@ -139,7 +139,7 @@ auto ProductPublication::Publish(const Fs::path& destination, const std::string&
         if (m_Verbose)
         {
             const std::lock_guard<std::mutex> k_Lock(m_VerboseMu);
-            const Agni::progress::Hold k_QuietProgress;
+            const Agni::Progress::Hold k_QuietProgress;
             std::cerr << '[' << Agni::k_ToolName << "] copied " << k_DstFile.string() << '\n';
         }
         return {};
@@ -178,8 +178,8 @@ auto ProductPublication::Publish(const Fs::path& destination, const std::string&
             return std::unexpected(Project::Error("PKG0002", "cannot resolve dev-shared-deps paths"));
         }
         const Fs::path k_Slot =
-            Agni::cache_slot(k_AbsSrc.lexically_normal().string(), k_AbsDst.lexically_normal(),
-                             Agni::opt_option(runtime.m_Opt), false, runtime.m_SanitizeKey, runtime.m_EffectiveLto);
+            Agni::CacheSlot(k_AbsSrc.lexically_normal().string(), k_AbsDst.lexically_normal(),
+                            Agni::OptOption(runtime.m_Opt), false, runtime.m_SanitizeKey, runtime.m_EffectiveLto);
         const Fs::path k_SlotDir = runtime.m_CacheRoot / k_Slot;
         if (const auto k_Ok = Agni::TryRequireNoLinks(k_SlotDir, Fs::path("dev-deps-sidecar"), "dev-deps sidecar");
             !k_Ok)
@@ -199,16 +199,16 @@ auto ProductPublication::Publish(const Fs::path& destination, const std::string&
             return std::unexpected(Project::Error("PKG0002", k_SecretRes.error()));
         }
         const auto k_Secret = *k_SecretRes;
-        const auto k_Parsed = Agni::parse_dev_deps_sidecar(k_Secret, k_Sc.m_Text);
+        const auto k_Parsed = Agni::ParseDevDepsSidecar(k_Secret, k_Sc.m_Text);
         if (!k_Parsed)
         {
             return std::unexpected(Project::Error("PKG0002", "cannot copy dev-shared-deps runtime: invalid or tampered "
                                                              "dev-deps-sidecar"));
         }
-        if (k_Parsed->has_runtime)
+        if (k_Parsed->m_HasRuntime)
         {
-            const Fs::path k_RtSrc = destination.parent_path() / k_Parsed->filename;
-            if (const auto k_Ok = Agni::TryRequireNoLinks(destination.parent_path(), Fs::path(k_Parsed->filename),
+            const Fs::path k_RtSrc = destination.parent_path() / k_Parsed->m_Filename;
+            if (const auto k_Ok = Agni::TryRequireNoLinks(destination.parent_path(), Fs::path(k_Parsed->m_Filename),
                                                           "dev-shared-deps runtime");
                 !k_Ok)
             {
@@ -220,7 +220,7 @@ auto ProductPublication::Publish(const Fs::path& destination, const std::string&
                 return std::unexpected(
                     Project::Error("PKG0002", "cannot copy dev-shared-deps runtime: missing adjacent runtime "
                                               "library '" +
-                                                  k_Parsed->filename + "'"));
+                                                  k_Parsed->m_Filename + "'"));
             }
             const Fs::path k_RtDst = (m_CopyTo / k_RtSrc.filename()).lexically_normal();
             if (!Agni::SamePath(k_RtSrc, k_RtDst))
@@ -239,25 +239,25 @@ auto ProductPublication::Publish(const Fs::path& destination, const std::string&
                     return std::unexpected(Project::Error("PKG0002", "cannot copy " + k_RtSrc.string() + " to " +
                                                                          k_RtDst.string() + ": " + copyEc.message()));
                 }
-                if (!Agni::MatchesDevRuntime(k_Secret, k_RtStaged, k_Parsed->digest))
+                if (!Agni::MatchesDevRuntime(k_Secret, k_RtStaged, k_Parsed->m_Digest))
                 {
                     std::error_code ignored;
                     Fs::remove(k_RtStaged, ignored);
                     return std::unexpected(
                         Project::Error("PKG0002", "cannot copy dev-shared-deps runtime: adjacent runtime "
                                                   "library '" +
-                                                      k_Parsed->filename + "' failed integrity verification"));
+                                                      k_Parsed->m_Filename + "' failed integrity verification"));
                 }
                 stagedDevDeps.emplace(k_RtStaged, k_RtDst, false);
             }
             else
             {
-                if (!Agni::MatchesDevRuntime(k_Secret, k_RtSrc, k_Parsed->digest))
+                if (!Agni::MatchesDevRuntime(k_Secret, k_RtSrc, k_Parsed->m_Digest))
                 {
                     return std::unexpected(
                         Project::Error("PKG0002", "cannot copy dev-shared-deps runtime: adjacent runtime "
                                                   "library '" +
-                                                      k_Parsed->filename + "' failed integrity verification"));
+                                                      k_Parsed->m_Filename + "' failed integrity verification"));
                 }
             }
         }
@@ -310,7 +310,7 @@ auto ProductPublication::Publish(const Fs::path& destination, const std::string&
         if (m_Verbose)
         {
             const std::lock_guard<std::mutex> k_Lock(m_VerboseMu);
-            const Agni::progress::Hold k_QuietProgress;
+            const Agni::Progress::Hold k_QuietProgress;
             std::cerr << '[' << Agni::k_ToolName << "] copied " << stagedDevDeps->m_DstFile.string() << '\n';
         }
     }

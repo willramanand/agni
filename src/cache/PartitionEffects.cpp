@@ -297,7 +297,7 @@ auto UnitEffectMultisetDigest(const Program& program, size_t index, const Summar
                     }
                 }
             };
-            typed_walk::walk_reach_stmt_impl(*f.m_Body, walkPlain, recordType);
+            TypedWalk::WalkReachStmtImpl(*f.m_Body, walkPlain, recordType);
             std::sort(callees.begin(), callees.end());
             callees.erase(std::unique(callees.begin(), callees.end()), callees.end());
             for (const auto& c : callees)
@@ -346,7 +346,7 @@ auto UnitEffectMultisetDigest(const Program& program, size_t index, const Summar
                 }
             }
         };
-        typed_walk::walk_reach_stmt_impl(*f.m_Body, walkExpr, onType);
+        TypedWalk::WalkReachStmtImpl(*f.m_Body, walkExpr, onType);
     };
     for (const auto& f : unit.m_Module.m_Functions)
     {

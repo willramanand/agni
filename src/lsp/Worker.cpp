@@ -24,11 +24,11 @@ AnalysisWorker::AnalysisWorker(std::function<void()> doneHook) : m_Finished(std:
     m_Thread = std::thread(
         [this]
         {
-            if (run_on_frontend_threads(1,
-                                        [this](size_t)
-                                        {
-                                            Loop();
-                                        }) == 0)
+            if (RunOnFrontendThreads(1,
+                                     [this](size_t)
+                                     {
+                                         Loop();
+                                     }) == 0)
             {
                 Loop();
             }

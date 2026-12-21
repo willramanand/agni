@@ -69,8 +69,8 @@ void CheckDestructure(Program& program, Unit& unit, Source& s, const BindingScop
             const char* how = i < pattern.m_Arity ? "`_`" : "`..`";
             if (field.m_Type.ContainsLinear())
             {
-                RecordThreadStop(s, DiagnosticRules::make_diagnostic(
-                                        s, DiagnosticRules::linear_pattern, st.m_Span,
+                RecordThreadStop(s, DiagnosticRules::MakeDiagnostic(
+                                        s, DiagnosticRules::k_LinearPattern, st.m_Span,
                                         std::string(how) + " cannot drop linear tuple element ." + std::to_string(i) +
                                             "; bind it and consume it",
                                         "destructure", "Bind and consume the linear element.", {},
@@ -184,8 +184,8 @@ void CheckDestructure(Program& program, Unit& unit, Source& s, const BindingScop
         {
             if (structure.m_Fields[k_Index].m_Type.ContainsLinear())
             {
-                RecordThreadStop(s, DiagnosticRules::make_diagnostic(
-                                        s, DiagnosticRules::linear_pattern, pattern.m_Spans[i],
+                RecordThreadStop(s, DiagnosticRules::MakeDiagnostic(
+                                        s, DiagnosticRules::k_LinearPattern, pattern.m_Spans[i],
                                         "`_` cannot drop linear field '" + structure.m_Fields[k_Index].m_Name +
                                             "'; bind it and consume it",
                                         "destructure", "Bind and consume the linear field.",
@@ -225,8 +225,8 @@ void CheckDestructure(Program& program, Unit& unit, Source& s, const BindingScop
             std::string message = "`..` cannot drop the linear field '";
             message += field.m_Name;
             message += "'; bind it and consume it";
-            RecordThreadStop(s, DiagnosticRules::make_diagnostic(
-                                    s, DiagnosticRules::linear_pattern, st.m_Span, std::move(message), "destructure",
+            RecordThreadStop(s, DiagnosticRules::MakeDiagnostic(
+                                    s, DiagnosticRules::k_LinearPattern, st.m_Span, std::move(message), "destructure",
                                     "Bind and consume the linear field.", field.m_Name,
                                     {{"expression", st.m_Expr->m_Span, "this value contains the linear field"}}));
             return;

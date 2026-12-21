@@ -481,7 +481,7 @@ auto TestDaemonAstCacheLifecycle() -> bool
         f << k_V1;
     }
 
-    Agni::daemon_set_server_process(true);
+    Agni::DaemonSetServerProcess(true);
     Agni::DaemonCacheEvictAll();
     Agni::DaemonResetAstReuseCount();
 
@@ -568,7 +568,7 @@ auto TestDaemonAstCacheLifecycle() -> bool
     }
 
     Agni::DaemonCacheEvictAll();
-    Agni::daemon_set_server_process(false);
+    Agni::DaemonSetServerProcess(false);
     Fs::remove_all(k_Work, ec);
     return true;
 }

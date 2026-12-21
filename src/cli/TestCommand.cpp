@@ -53,7 +53,7 @@ struct IntegrationOutcome
 void PrintProgramOutcome(const ProjectReport& report, const IntegrationOutcome& outcome)
 {
     const auto& res = outcome.m_Result;
-    const Agni::progress::Hold k_Hold;
+    const Agni::Progress::Hold k_Hold;
     if (res.m_Compiler)
     {
         if (!report.m_Quiet || res.m_ExitCode != 0)
@@ -70,15 +70,15 @@ void PrintProgramOutcome(const ProjectReport& report, const IntegrationOutcome& 
     // One status line per program, like `test module::name ... ok`.
     if (res.m_ExitCode != 0 || !report.m_Quiet)
     {
-        const auto k_P = Agni::ansi_palette(report.m_Color);
+        const auto k_P = Agni::MakeAnsiPalette(report.m_Color);
         std::cout << "program " << outcome.m_RelPath << " ... ";
         if (res.m_ExitCode == 0)
         {
-            std::cout << k_P.green_bold << "ok" << k_P.reset << '\n';
+            std::cout << k_P.m_GreenBold << "ok" << k_P.m_Reset << '\n';
         }
         else
         {
-            std::cout << k_P.red_bold << "FAILED" << k_P.reset
+            std::cout << k_P.m_RedBold << "FAILED" << k_P.m_Reset
                       << (res.m_Program ? " (exit " + std::to_string(res.m_ExitCode) + ")" : std::string(" (build)"))
                       << '\n';
         }
@@ -221,13 +221,13 @@ auto RunTestCommand(ProjectReport& report, const ProjectBuild& projectBuild, con
         const bool k_ParallelIntegration = files.size() > 1 && k_IntegrationWorkers > 1;
         const uint32_t k_DaemonPoolSize =
             k_ParallelIntegration
-                ? std::min<uint32_t>(Agni::resolve_daemon_max_workers(),
+                ? std::min<uint32_t>(Agni::ResolveDaemonMaxWorkers(),
                                      static_cast<uint32_t>(std::min<size_t>(k_IntegrationWorkers, files.size())))
                 : 1U;
-        const bool k_TtyProgress = k_ParallelIntegration && Agni::progress::mode() == Agni::progress::Mode::tty;
+        const bool k_TtyProgress = k_ParallelIntegration && Agni::Progress::CurrentMode() == Agni::Progress::Mode::Tty;
         std::vector<IntegrationOutcome> outcomes(files.size());
         std::vector<std::string> labels;
-        std::optional<Agni::progress::Scope> stage;
+        std::optional<Agni::Progress::Scope> stage;
         if (k_TtyProgress)
         {
             labels.reserve(files.size());
@@ -237,7 +237,7 @@ auto RunTestCommand(ProjectReport& report, const ProjectBuild& projectBuild, con
                 const auto k_Rel = Fs::relative(file, root, relEc);
                 labels.push_back((relEc || k_Rel.empty() ? file : k_Rel).generic_string());
             }
-            stage.emplace(Agni::progress::Stage::tests, files.size());
+            stage.emplace(Agni::Progress::Stage::Tests, files.size());
         }
         std::mutex flushMu;
         size_t nextToFlush = 0;
@@ -268,7 +268,7 @@ auto RunTestCommand(ProjectReport& report, const ProjectBuild& projectBuild, con
                           const auto& file = files[idx];
                           if (k_TtyProgress)
                           {
-                              Agni::progress::working_on(&labels[idx]);
+                              Agni::Progress::WorkingOn(&labels[idx]);
                           }
                           auto& outcome = outcomes[idx];
                           int code = 0;
@@ -320,9 +320,9 @@ auto RunTestCommand(ProjectReport& report, const ProjectBuild& projectBuild, con
                               {
                                   if (code != 0)
                                   {
-                                      Agni::progress::add(Agni::progress::state.failed);
+                                      Agni::Progress::Add(Agni::Progress::g_State.m_Failed);
                                   }
-                                  Agni::progress::advance();
+                                  Agni::Progress::Advance();
                               }
                               k_FlushOrdered();
                           }
@@ -366,10 +366,11 @@ auto RunTestCommand(ProjectReport& report, const ProjectBuild& projectBuild, con
         }
         if (!report.m_Json)
         {
-            const auto k_P = Agni::ansi_palette(report.m_Color);
+            const auto k_P = Agni::MakeAnsiPalette(report.m_Color);
             std::cout << "program result: "
-                      << (failures.empty() ? std::string(k_P.green_bold) + "ok" : std::string(k_P.red_bold) + "FAILED")
-                      << k_P.reset << ". " << files.size() - failures.size() << " passed; " << failures.size()
+                      << (failures.empty() ? std::string(k_P.m_GreenBold) + "ok"
+                                           : std::string(k_P.m_RedBold) + "FAILED")
+                      << k_P.m_Reset << ". " << files.size() - failures.size() << " passed; " << failures.size()
                       << " failed; " << k_ProgramsFiltered << " filtered out\n";
             for (const auto& [k_Idx, k_Code] : failures)
             {

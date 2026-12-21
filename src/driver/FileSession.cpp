@@ -129,12 +129,12 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     }
     const auto k_SlotFor = [&](const Fs::path& destination)
     {
-        return cache_slot(m_Source.m_Path, destination, filePlan.m_Option, m_FileRequest.m_TraceResources,
-                          filePlan.m_SanitizeKey, filePlan.m_LtoKey);
+        return CacheSlot(m_Source.m_Path, destination, filePlan.m_Option, m_FileRequest.m_TraceResources,
+                         filePlan.m_SanitizeKey, filePlan.m_LtoKey);
     };
     std::optional<FileLock> outputLock;
-    auto initialSlot = k_SlotFor(buildIdentity.m_Request.requested_output);
-    const auto k_InputManifestFile = noop_manifest_file(buildIdentity.m_Request);
+    auto initialSlot = k_SlotFor(buildIdentity.m_Request.m_RequestedOutput);
+    const auto k_InputManifestFile = NoopManifestFile(buildIdentity.m_Request);
     NoopProbe inputProbe(m_FileRequest, buildIdentity.m_Request, m_Timings, k_Fault);
     // Policy edits never invalidate native products. Validate before returning a
     // cached build.
@@ -142,9 +142,9 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     {
         return ReuseOutput(*this, buildIdentity.m_Request, *inputProbe.m_Hit);
     }
-    const WorkScope k_WorkScope(m_FileRequest.m_TimingsPath.empty() ? nullptr : &m_Timings.counters.work);
+    const WorkScope k_WorkScope(m_FileRequest.m_TimingsPath.empty() ? nullptr : &m_Timings.m_Counters.m_Work);
     filePlan.ResolveNativeCpu();
-    auto entry = m_Timings.measure("read",
+    auto entry = m_Timings.Measure("read",
                                    [&]
                                    {
                                        return inputProbe.m_EntryRead
@@ -166,7 +166,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     m_Source.m_Text = std::move(entry.m_Text);
     m_Active = "syntax";
     bool sourceValid = false;
-    auto tokens = m_Timings.measure("lex",
+    auto tokens = m_Timings.Measure("lex",
                                     [&]
                                     {
                                         sourceValid = m_Source.TryValidate();
@@ -176,7 +176,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     {
         return 1;
     }
-    auto module = m_Timings.measure("parse",
+    auto module = m_Timings.Measure("parse",
                                     [&]
                                     {
                                         return Parse(m_Source, tokens);
@@ -288,7 +288,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     // store `objects/`. Slots of crux-cache-4 (one whole-program key, cgu-<i>.o
     // per slot) are orphaned by the new name.
     const auto k_Slot = k_SlotFor(m_FileRequest.m_Output);
-    if (const auto k_LinksOk = try_check_cache_links(m_FileRequest.m_CacheRoot, k_Slot); !k_LinksOk)
+    if (const auto k_LinksOk = TryCheckCacheLinks(m_FileRequest.m_CacheRoot, k_Slot); !k_LinksOk)
     {
         return k_Fail("E9000", k_LinksOk.error());
     }
@@ -366,7 +366,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     const auto& vendorNeeded = linkDemands.m_VendorNeeded;
     if (!linkDemands.m_SystemLinks.empty() && !buildIdentity.m_LinkIdentity.empty())
     {
-        buildIdentity.m_LinkIdentity += "\nsys-" + link_libraries_key(linkDemands.m_SystemLinks);
+        buildIdentity.m_LinkIdentity += "\nsys-" + LinkLibrariesKey(linkDemands.m_SystemLinks);
     }
     // 6c review: the vendored install files (DEPS / ARCHIVES / NOTICE.txt, every
     // linked archive) join the link identity, so a changed archive or notice with
@@ -402,11 +402,11 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
                           : std::string("unreadable"));
             if (k_Digest)
             {
-                m_Timings.counters.bytes_hashed += k_Digest->m_Size;
+                m_Timings.m_Counters.m_BytesHashed += k_Digest->m_Size;
             }
         }
     }
-    UnitInputs unitInput(program, &m_Timings.counters.bytes_hashed,
+    UnitInputs unitInput(program, &m_Timings.m_Counters.m_BytesHashed,
                          !inputs.m_UnitInputs.empty() ? &inputs.m_UnitInputs : nullptr);
     const ArtifactValidation k_Validation{m_FileRequest, filePlan,  buildIdentity, program,   k_Cgus,
                                           k_Cache,       snapshots, cacheState,    artifacts, m_Timings};
@@ -429,7 +429,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     std::optional<FileDigest> linkedProduct;
     if (m_FileRequest.m_Verbose && !m_FileRequest.m_Json)
     {
-        const progress::Hold k_Quiet;
+        const Progress::Hold k_Quiet;
         std::cerr << '[' << k_ToolName << "] target=" << m_FileRequest.m_Target << " opt=" << m_FileRequest.m_OptLevel
                   << " debug=" << filePlan.m_DebugName
                   << " lto=" << (filePlan.m_LtoKey.empty() ? "off" : filePlan.m_LtoKey)
@@ -468,7 +468,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
         auto implibName = k_StagedLink.m_Pdb;
         implibName.replace_extension(".implib.lib");
         const RemoveOnExit k_StagedImplib(implibName);
-        std::optional<progress::Scope> codegenStage;
+        std::optional<Progress::Scope> codegenStage;
         const EmissionBatch k_Emission{filePlan,  k_FaultPlan,    program,    k_Cgus,      libraryHeader,
                                        k_Cache,   staging.m_Path, k_StagedIr, k_StagedIrs, cacheState.k_Secret,
                                        unitInput, artifacts};
@@ -481,11 +481,11 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
             return 1;
         }
         PublishBuiltObjects(program, k_Cgus, snapshots, cacheState, artifacts, m_FileRequest.m_Jobs);
-        m_Timings.counters.cgus_reused += k_CguCount - artifacts.m_Misses.size();
+        m_Timings.m_Counters.m_CgusReused += k_CguCount - artifacts.m_Misses.size();
         m_Checks[m_Active] = "passed";
         m_Active = "link";
         const bool k_UsePersistentLinkCache = cacheState.k_UseStore && !m_FileRequest.m_NoIncremental;
-        const bool k_WindowsOs = std::string_view(filePlan.m_Selected->os) == "windows";
+        const bool k_WindowsOs = std::string_view(filePlan.m_Selected->m_Os) == "windows";
         const bool k_CoffIndexedBundle = k_WindowsOs;
         const LinkRuntime k_Runtime(m_FileRequest, filePlan, buildIdentity, cacheState, linkDemands, m_Source,
                                     k_StagedRuntime, k_StagedInt128, k_UsePersistentLinkCache);
@@ -514,8 +514,8 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
             }
             return k_Fail("E9000", invocation.error());
         }
-        ++m_Timings.counters.processes_spawned;
-        const progress::Scope k_LinkStage(progress::Stage::link, 1);
+        ++m_Timings.m_Counters.m_ProcessesSpawned;
+        const Progress::Scope k_LinkStage(Progress::Stage::Link, 1);
         if (!invocation->Execute(m_Source, m_Timings))
         {
             return 1;
@@ -533,8 +533,8 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     }
     else
     {
-        m_Timings.hit = true;
-        m_Timings.counters.cgus_reused += k_CguCount;
+        m_Timings.m_Hit = true;
+        m_Timings.m_Counters.m_CgusReused += k_CguCount;
         // A hit is never an --emit-llvm build (D59): IR an earlier one left
         // describes another build.
         std::error_code staleIr;
@@ -600,14 +600,14 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     }
     auto [savedSourceDigests, vendorFiles] = std::move(*recordedInputs);
     cacheState.m_StatIndex.Save();
-    records.stop();
+    records.Stop();
     // Scratch space belongs to the lock holder: remove it before releasing the
     // lock.
     stagingScope.reset();
     outputLock.reset();
     if (!m_FileRequest.m_TimingsPath.empty())
     {
-        if (auto wr = TryWriteWholeFile(m_FileRequest.m_TimingsPath, m_Timings.json(native_tools::IsLlvmMapped())); !wr)
+        if (auto wr = TryWriteWholeFile(m_FileRequest.m_TimingsPath, m_Timings.Json(NativeTools::IsLlvmMapped())); !wr)
         {
             return k_Fail("E9000", wr.error());
         }
@@ -622,7 +622,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
             return k_Fail("E9000", dep.error());
         }
     }
-    progress::stop();
+    Progress::Stop();
     m_Source.Report(m_FileRequest.m_Json, m_Checks, "build", m_FileRequest.m_Target, std::cout, std::cerr, false,
                     m_FileRequest.m_Version);
     if (m_FileRequest.m_Command == "run")
@@ -643,7 +643,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     StoreWarmProgram(warm, m_Source, program, &warmData);
     // In daemon mode, NEVER call std::_Exit(0): return cleanly to the server
     // loop!
-    if (daemon_is_server_process())
+    if (DaemonIsServerProcess())
     {
         return 0;
     }

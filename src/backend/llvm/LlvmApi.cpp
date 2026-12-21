@@ -30,7 +30,7 @@ auto Configured() -> const Loaded&
     static const Loaded k_Loaded = []
     {
         Loaded result;
-        result.m_Error = LoadLlvmApi(native_tools::library(false), result.m_Api);
+        result.m_Error = LoadLlvmApi(NativeTools::Library(false), result.m_Api);
         if (result.m_Error.empty())
         {
             unsigned major = 0;

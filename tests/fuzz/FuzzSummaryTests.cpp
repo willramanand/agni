@@ -38,37 +38,46 @@
 #include <system_error>
 #include <vector>
 
-namespace {
+namespace
+{
 using Agni::Digest;
 
-constexpr Digest make_key(unsigned char seed) noexcept {
+constexpr auto MakeKey(unsigned char seed) noexcept -> Digest
+{
     Digest key{};
-    for (size_t i = 0; i < key.size(); ++i) {
+    for (size_t i = 0; i < key.size(); ++i)
+    {
         key[i] = static_cast<unsigned char>(size_t{seed} * 31 + i);
     }
     return key;
 }
-constexpr Digest secret = make_key(1);
-constexpr Digest foreign = make_key(2);
+constexpr Digest k_Secret = MakeKey(1);
+constexpr Digest k_Foreign = MakeKey(2);
 
-void require(bool condition, const char* what) {
-    if (!condition) {
+void Require(bool condition, const char* what)
+{
+    if (!condition)
+    {
         std::fprintf(stderr, "fuzz_summary: %s\n", what);
         std::abort();
     }
 }
 
-std::string sign(const Digest& key, std::string_view body) {
+auto Sign(const Digest& key, std::string_view body) -> std::string
+{
     Agni::Hasher mac(key);
     mac.Update("crux-summary-mac-4\n").Update(body);
     return "crux-summary-4\nmac " + mac.GetHexDigest() + '\n' + std::string(body);
 }
 
 // The spans one accepted unit records, lexed against `text`.
-void lex_spans(const Agni::UnitSummary& unit, std::string_view text) {
+void LexSpans(const Agni::UnitSummary& unit, std::string_view text)
+{
     std::vector<Agni::Span> spans;
-    for (const auto& f : unit.m_Functions) {
-        if (f.m_BodyEnd != 0) {
+    for (const auto& f : unit.m_Functions)
+    {
+        if (f.m_BodyEnd != 0)
+        {
             spans.push_back({f.m_BodyStart, f.m_BodyEnd});
         }
     }
@@ -77,77 +86,88 @@ void lex_spans(const Agni::UnitSummary& unit, std::string_view text) {
     source.m_Text = std::string(text);
     Agni::ClearThreadBail();
     auto tokens = Agni::LexSkipping(source, spans);
-    if (Agni::HasThreadBail()) {
+    if (Agni::HasThreadBail())
+    {
         Agni::ClearThreadBail();
         return; // a lex error in the text between spans: a diagnostic, not a crash
     }
-    if (!tokens) {
+    if (!tokens)
+    {
         return;
     }
     size_t at = 0;
-    for (const auto& token : *tokens) {
-        if (token.m_Text != Agni::k_LazyBodyText) {
+    for (const auto& token : *tokens)
+    {
+        if (token.m_Text != Agni::k_LazyBodyText)
+        {
             continue;
         }
-        require(at < spans.size() && token.m_Span.m_Start == spans[at].m_Start &&
-                    token.m_Span.m_End == spans[at].m_End,
+        Require(at < spans.size() && token.m_Span.m_Start == spans[at].m_Start && token.m_Span.m_End == spans[at].m_End,
                 "a placeholder off its span");
         ++at;
     }
-    require(at == spans.size(), "a span lexed without its placeholder");
+    Require(at == spans.size(), "a span lexed without its placeholder");
 }
 
-bool exercise(std::string_view bytes) {
-    const auto parsed = Agni::ParseSummaries(secret, bytes, bytes.size());
-    if (!parsed) {
+auto Exercise(std::string_view bytes) -> bool
+{
+    const auto k_Parsed = Agni::ParseSummaries(k_Secret, bytes, bytes.size());
+    if (!k_Parsed)
+    {
         return false;
     }
-    require(parsed->m_Units.size() <= Agni::k_SummaryUnitLimit, "accepted over the unit bound");
-    if (!bytes.starts_with("crux-summary-3\n")) {
-        require(Agni::FormatSummaries(secret, *parsed) == bytes,
-                "accepted bytes are not the canonical encoding");
+    Require(k_Parsed->m_Units.size() <= Agni::k_SummaryUnitLimit, "accepted over the unit bound");
+    if (!bytes.starts_with("crux-summary-3\n"))
+    {
+        Require(Agni::FormatSummaries(k_Secret, *k_Parsed) == bytes, "accepted bytes are not the canonical encoding");
     }
-    require(!Agni::ParseSummaries(foreign, bytes, bytes.size()), "a foreign secret accepted it");
-    require(!bytes.empty() && !Agni::ParseSummaries(secret, bytes, bytes.size() - 1),
-            "accepted over the byte bound");
-    for (const auto& unit : parsed->m_Units) {
-        require(unit.m_Functions.size() <= Agni::k_SummaryFunctionLimit,
-                "accepted over the function bound");
-        lex_spans(unit, bytes);
+    Require(!Agni::ParseSummaries(k_Foreign, bytes, bytes.size()), "a foreign secret accepted it");
+    Require(!bytes.empty() && !Agni::ParseSummaries(k_Secret, bytes, bytes.size() - 1), "accepted over the byte bound");
+    for (const auto& unit : k_Parsed->m_Units)
+    {
+        Require(unit.m_Functions.size() <= Agni::k_SummaryFunctionLimit, "accepted over the function bound");
+        LexSpans(unit, bytes);
     }
     return true;
 }
 
-bool exercise_size(std::string_view bytes) {
-    const auto size = Agni::ParseSummarySize(secret, bytes);
-    if (!size) {
+auto ExerciseSize(std::string_view bytes) -> bool
+{
+    const auto k_Size = Agni::ParseSummarySize(k_Secret, bytes);
+    if (!k_Size)
+    {
         return false;
     }
-    require(Agni::FormatSummarySize(secret, *size) == bytes, "size: not canonical");
-    require(!Agni::ParseSummarySize(foreign, bytes), "size: a foreign secret accepted it");
+    Require(Agni::FormatSummarySize(k_Secret, *k_Size) == bytes, "size: not canonical");
+    Require(!Agni::ParseSummarySize(k_Foreign, bytes), "size: a foreign secret accepted it");
     return true;
 }
 
-std::optional<bool> raw_outcome;      // the replay main reads the last raw result
-std::optional<bool> raw_size_outcome; // ... and the last raw size-sidecar result
+std::optional<bool> g_RawOutcome;     // the replay main reads the last raw result
+std::optional<bool> g_RawSizeOutcome; // ... and the last raw size-sidecar result
 } // namespace
 
-extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
-    const std::string_view bytes(reinterpret_cast<const char*>(data), size);
-    raw_outcome = exercise(bytes);
-    (void)exercise(sign(secret, bytes));
-    raw_size_outcome = exercise_size(bytes);
+extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
+{
+    const std::string_view k_Bytes(reinterpret_cast<const char*>(data), size);
+    g_RawOutcome = Exercise(k_Bytes);
+    (void)Exercise(Sign(k_Secret, k_Bytes));
+    g_RawSizeOutcome = ExerciseSize(k_Bytes);
     return 0;
 }
 
 #ifndef CRUX_LIBFUZZER
-namespace {
-int write_seeds(const std::filesystem::path& directory) {
-    namespace fs = std::filesystem;
-    fs::create_directories(directory);
-    const auto put = [&](const std::string& name, const std::string& bytes) {
-        if (const auto wrote = Agni::TryWriteWholeFile(directory / name, bytes); !wrote) {
-            std::fprintf(stderr, "fuzz_summary: %s\n", wrote.error().c_str());
+namespace
+{
+auto WriteSeeds(const std::filesystem::path& directory) -> int
+{
+    namespace Fs = std::filesystem;
+    Fs::create_directories(directory);
+    const auto k_Put = [&](const std::string& name, const std::string& bytes)
+    {
+        if (const auto k_Wrote = Agni::TryWriteWholeFile(directory / name, bytes); !k_Wrote)
+        {
+            std::fprintf(stderr, "fuzz_summary: %s\n", k_Wrote.error().c_str());
             std::exit(1);
         }
     };
@@ -155,104 +175,108 @@ int write_seeds(const std::filesystem::path& directory) {
     Agni::SummaryFunction lazy{2, "crux_fn_lib$f", {true, false}};
     lazy.m_BodyStart = 3;
     lazy.m_BodyEnd = 9;
-    valid.m_Units.push_back({make_key(10),
-                           make_key(11),
-                           make_key(12),
-                           {{0, "crux_fn_lib$a", {}}, lazy},
-                           {},
-                           {},
-                           {},
-                           {}});
-    valid.m_Units.push_back(
-        {make_key(13), make_key(11), make_key(14), {}, {make_key(10)}, {}, {}, {}});
-    const auto text = Agni::FormatSummaries(secret, valid);
-    const auto p = Agni::ToHex(make_key(20)), i = Agni::ToHex(make_key(21)),
-               s = Agni::ToHex(make_key(22));
-    const auto unit = "unit " + p + ' ' + i + ' ' + s + ' ';
-    put("accept-valid", text);
-    put("accept-empty-body", sign(secret, ""));
-    put("accept-span-limit", sign(secret, unit + "1\nfn 0 - 0:4294967295 1:a\n"));
+    valid.m_Units.push_back({MakeKey(10), MakeKey(11), MakeKey(12), {{0, "crux_fn_lib$a", {}}, lazy}, {}, {}, {}, {}});
+    valid.m_Units.push_back({MakeKey(13), MakeKey(11), MakeKey(14), {}, {MakeKey(10)}, {}, {}, {}});
+    const auto k_Text = Agni::FormatSummaries(k_Secret, valid);
+    const auto k_P = Agni::ToHex(MakeKey(20)), k_I = Agni::ToHex(MakeKey(21)), k_S = Agni::ToHex(MakeKey(22));
+    const auto k_Unit = "unit " + k_P + ' ' + k_I + ' ' + k_S + ' ';
+    k_Put("accept-valid", k_Text);
+    k_Put("accept-empty-body", Sign(k_Secret, ""));
+    k_Put("accept-span-limit", Sign(k_Secret, k_Unit + "1\nfn 0 - 0:4294967295 1:a\n"));
     // A span on this very file's bytes (the harness lexes accepted spans against the input).
-    put("accept-span-on-brace", sign(secret, unit + "1\nfn 0 - 0:1 1:a\n"));
-    put("refuse-empty", "");
-    put("refuse-truncated", text.substr(0, text.size() - 1));
-    put("refuse-foreign-secret", Agni::FormatSummaries(foreign, valid));
-    put("refuse-v1-header", "crux-summary-1\nmac " + std::string(64, '0') + '\n');
-    auto bad_mac = text;
-    bad_mac[20] = bad_mac[20] == '0' ? '1' : '0';
-    put("refuse-bad-mac", bad_mac);
-    put("refuse-span-empty", sign(secret, unit + "1\nfn 0 - 4:4 1:a\n"));
-    put("refuse-span-reversed", sign(secret, unit + "1\nfn 0 - 9:4 1:a\n"));
-    put("refuse-span-over-limit", sign(secret, unit + "1\nfn 0 - 0:4294967296 1:a\n"));
-    put("refuse-span-missing", sign(secret, unit + "1\nfn 0 - 1:a\n"));
-    put("refuse-duplicate-source",
-        sign(secret, unit + "0\nunit " + Agni::ToHex(make_key(23)) + ' ' + i + ' ' + s + " 0\n"));
-    put("refuse-index-order", sign(secret, unit + "2\nfn 1 - - 1:a\nfn 1 - - 1:b\n"));
-    put("refuse-crlf", sign(secret, unit + "0\r\n"));
-    put("refuse-v2-header", "crux-summary-2\nmac " + std::string(64, '0') + '\n');
-    put("refuse-dep-order", sign(secret, unit + "0\ndep " + s + "\ndep " + p + '\n'));
+    k_Put("accept-span-on-brace", Sign(k_Secret, k_Unit + "1\nfn 0 - 0:1 1:a\n"));
+    k_Put("refuse-empty", "");
+    k_Put("refuse-truncated", k_Text.substr(0, k_Text.size() - 1));
+    k_Put("refuse-foreign-secret", Agni::FormatSummaries(k_Foreign, valid));
+    k_Put("refuse-v1-header", "crux-summary-1\nmac " + std::string(64, '0') + '\n');
+    auto badMac = k_Text;
+    badMac[20] = badMac[20] == '0' ? '1' : '0';
+    k_Put("refuse-bad-mac", badMac);
+    k_Put("refuse-span-empty", Sign(k_Secret, k_Unit + "1\nfn 0 - 4:4 1:a\n"));
+    k_Put("refuse-span-reversed", Sign(k_Secret, k_Unit + "1\nfn 0 - 9:4 1:a\n"));
+    k_Put("refuse-span-over-limit", Sign(k_Secret, k_Unit + "1\nfn 0 - 0:4294967296 1:a\n"));
+    k_Put("refuse-span-missing", Sign(k_Secret, k_Unit + "1\nfn 0 - 1:a\n"));
+    k_Put("refuse-duplicate-source",
+          Sign(k_Secret, k_Unit + "0\nunit " + Agni::ToHex(MakeKey(23)) + ' ' + k_I + ' ' + k_S + " 0\n"));
+    k_Put("refuse-index-order", Sign(k_Secret, k_Unit + "2\nfn 1 - - 1:a\nfn 1 - - 1:b\n"));
+    k_Put("refuse-crlf", Sign(k_Secret, k_Unit + "0\r\n"));
+    k_Put("refuse-v2-header", "crux-summary-2\nmac " + std::string(64, '0') + '\n');
+    k_Put("refuse-dep-order", Sign(k_Secret, k_Unit + "0\ndep " + k_S + "\ndep " + k_P + '\n'));
     // P2 a7: a unit never copies from itself (summary_copies), so a self dep is forged.
-    put("refuse-dep-self", sign(secret, unit + "0\ndep " + p + '\n'));
-    put("accept-size-valid", Agni::FormatSummarySize(secret, 4096));
-    put("refuse-size-foreign", Agni::FormatSummarySize(foreign, 4096));
-    put("refuse-size-leading-zero", "crux-summary-size-1 04096 " + std::string(64, '0') + '\n');
+    k_Put("refuse-dep-self", Sign(k_Secret, k_Unit + "0\ndep " + k_P + '\n'));
+    k_Put("accept-size-valid", Agni::FormatSummarySize(k_Secret, 4096));
+    k_Put("refuse-size-foreign", Agni::FormatSummarySize(k_Foreign, 4096));
+    k_Put("refuse-size-leading-zero", "crux-summary-size-1 04096 " + std::string(64, '0') + '\n');
     std::printf("wrote seeds to %s\n", directory.string().c_str());
     return 0;
 }
 } // namespace
 
-int main(int argc, char** argv) {
-    namespace fs = std::filesystem;
+auto main(int argc, char** argv) -> int
+{
+    namespace Fs = std::filesystem;
     size_t inputs = 0, accepted = 0, refused = 0;
-    auto replay = [&](const fs::path& path) {
-        const auto text = Agni::TryReadWholeFile(path);
-        if (!text) {
-            std::fprintf(stderr, "input %zu failed to read: %s\n", inputs + 1,
-                         text.error().c_str());
+    const auto k_Replay = [&](const Fs::path& path)
+    {
+        const auto k_Text = Agni::TryReadWholeFile(path);
+        if (!k_Text)
+        {
+            std::fprintf(stderr, "input %zu failed to read: %s\n", inputs + 1, k_Text.error().c_str());
             std::exit(1);
         }
-        LLVMFuzzerTestOneInput(reinterpret_cast<const uint8_t*>(text->data()), text->size());
+        LLVMFuzzerTestOneInput(reinterpret_cast<const uint8_t*>(k_Text->data()), k_Text->size());
         ++inputs;
-        const auto name = path.filename().string();
-        const auto& outcome =
-            name.find("-size-") != std::string::npos ? raw_size_outcome : raw_outcome;
-        if (name.starts_with("accept-")) {
+        const auto k_Name = path.filename().string();
+        const auto& outcome = k_Name.find("-size-") != std::string::npos ? g_RawSizeOutcome : g_RawOutcome;
+        if (k_Name.starts_with("accept-"))
+        {
             ++accepted;
-            if (!outcome.value_or(false)) {
+            if (!outcome.value_or(false))
+            {
                 std::fprintf(stderr, "%s: must parse\n", path.string().c_str());
                 std::exit(1);
             }
-        } else if (name.starts_with("refuse-")) {
+        }
+        else if (k_Name.starts_with("refuse-"))
+        {
             ++refused;
-            if (outcome.value_or(true)) {
+            if (outcome.value_or(true))
+            {
                 std::fprintf(stderr, "%s: must be refused\n", path.string().c_str());
                 std::exit(1);
             }
         }
     };
-        if (argc == 3 && std::string_view(argv[1]) == "--write-seeds") {
-            return write_seeds(argv[2]);
-        }
-        for (int i = 1; i < argc; ++i) {
-            const fs::path path = argv[i];
-            std::error_code ec;
-            if (fs::is_directory(path, ec)) {
-                for (fs::recursive_directory_iterator it(path, ec), end; !ec && it != end;
-                     it.increment(ec)) {
-                    std::error_code file_ec;
-                    if (it->is_regular_file(file_ec)) {
-                        replay(it->path());
-                    }
+    if (argc == 3 && std::string_view(argv[1]) == "--write-seeds")
+    {
+        return WriteSeeds(argv[2]);
+    }
+    for (int i = 1; i < argc; ++i)
+    {
+        const Fs::path k_Path = argv[i];
+        std::error_code ec;
+        if (Fs::is_directory(k_Path, ec))
+        {
+            for (Fs::recursive_directory_iterator it(k_Path, ec), end; !ec && it != end; it.increment(ec))
+            {
+                std::error_code fileEc;
+                if (it->is_regular_file(fileEc))
+                {
+                    k_Replay(it->path());
                 }
-                if (ec) {
-                    std::fprintf(stderr, "input %zu failed to walk %s: %s\n", inputs + 1,
-                                 path.string().c_str(), ec.message().c_str());
-                    return 1;
-                }
-            } else {
-                replay(path);
+            }
+            if (ec)
+            {
+                std::fprintf(stderr, "input %zu failed to walk %s: %s\n", inputs + 1, k_Path.string().c_str(),
+                             ec.message().c_str());
+                return 1;
             }
         }
+        else
+        {
+            k_Replay(k_Path);
+        }
+    }
     std::printf("replayed %zu inputs (%zu accept, %zu refuse)\n", inputs, accepted, refused);
     return inputs && accepted && refused ? 0 : 1;
 }

@@ -26,101 +26,130 @@
 #include <string_view>
 #include <utility>
 
-static int probe(int argc, char** argv) {
-    const bool calls = std::strcmp(argv[1], "--calls") == 0;
-    if (calls) {
+static auto Probe(int argc, char** argv) -> int
+{
+    const bool k_Calls = std::strcmp(argv[1], "--calls") == 0;
+    if (k_Calls)
+    {
         --argc;
         ++argv;
     }
-    try {
+    try
+    {
         // R6a.6c: `--full` first prints each target's whole module (bodies too), so a test can
         // hand it to `clang --target=<triple> -c` (IR verifier + that target's backend).
-        const bool full = std::string(argv[1]) == "--full";
-        if (full) {
+        const bool k_Full = std::string(argv[1]) == "--full";
+        if (k_Full)
+        {
             ++argv;
             --argc;
         }
-        const std::filesystem::path path = std::filesystem::absolute(argv[1]);
-        for (const auto& target : Agni::target_descriptions()) {
+        const std::filesystem::path k_Path = std::filesystem::absolute(argv[1]);
+        for (const auto& target : Agni::TargetDescriptions())
+        {
             // R6a.6b: optional target names after the source keep only those targets.
             bool wanted = argc == 2;
-            for (int i = 2; i < argc; ++i) {
-                wanted = wanted || std::string(argv[i]) == target.name;
+            for (int i = 2; i < argc; ++i)
+            {
+                wanted = wanted || std::string(argv[i]) == target.m_Name;
             }
-            if (!wanted) {
+            if (!wanted)
+            {
                 continue;
             }
-            const auto contents = Agni::TryReadWholeFile(path);
-            if (!contents) {
-                std::fprintf(stderr, "probe failed: %s\n", contents.error().c_str());
+            const auto k_Contents = Agni::TryReadWholeFile(k_Path);
+            if (!k_Contents)
+            {
+                std::fprintf(stderr, "probe failed: %s\n", k_Contents.error().c_str());
                 return 1;
             }
-            Agni::Source source{path.string(), *contents, {}};
+            Agni::Source source{k_Path.string(), *k_Contents, {}};
             Agni::Program program;
-            try {
-                if (!source.TryValidate()) {
-                    source.Report(false, {}, "check", target.name);
+            try
+            {
+                if (!source.TryValidate())
+                {
+                    source.Report(false, {}, "check", target.m_Name);
                     std::fputs("probe failed: diagnostic\n", stderr);
                     return 1;
                 }
-                auto tokens = Agni::Lex(source);
-                auto module = Agni::Parse(source, tokens);
-                program = Agni::LoadProgram(source, std::move(module), path.parent_path(), nullptr,
-                                             target);
-            } catch (...) {
-                source.Report(false, {}, "check", target.name);
+                const auto k_Tokens = Agni::Lex(source);
+                auto module = Agni::Parse(source, k_Tokens);
+                program = Agni::LoadProgram(source, std::move(module), k_Path.parent_path(), nullptr, target);
+            }
+            catch (...)
+            {
+                source.Report(false, {}, "check", target.m_Name);
                 throw;
             }
-            try {
+            try
+            {
                 Agni::Check(program, true);
                 uint64_t work = 0;
                 Agni::CheckBorrows(program, work);
-                const auto cgus = Agni::PlanPartition(program, false);
-                std::printf("target %s %s\n", target.name, target.llvm_triple);
-                for (size_t i = 0; i < cgus.m_Cgus.size(); ++i) {
-                    const auto lowered = Agni::LlvmIr(program, cgus, i);
-                    if (!lowered.Ok()) {
-                        std::fprintf(stderr, "probe failed: %s\n", lowered.m_Message.c_str());
+                const auto k_Cgus = Agni::PlanPartition(program, false);
+                std::printf("target %s %s\n", target.m_Name, target.m_LlvmTriple);
+                for (size_t i = 0; i < k_Cgus.m_Cgus.size(); ++i)
+                {
+                    const auto k_Lowered = Agni::LlvmIr(program, k_Cgus, i);
+                    if (!k_Lowered.Ok())
+                    {
+                        std::fprintf(stderr, "probe failed: %s\n", k_Lowered.m_Message.c_str());
                         return 1;
                     }
-                    if (full) {
-                        std::printf("cgu %zu\n%s\n", i, lowered.m_Text.c_str());
+                    if (k_Full)
+                    {
+                        std::printf("cgu %zu\n%s\n", i, k_Lowered.m_Text.c_str());
                         continue;
                     }
-                    std::istringstream text(lowered.m_Text);
-                    for (std::string line; std::getline(text, line);) {
+                    std::istringstream text(k_Lowered.m_Text);
+                    for (std::string line; std::getline(text, line);)
+                    {
                         // H9.1b: `--calls` keeps call instructions too (variadic call shapes).
                         if (line.starts_with("define ") || line.starts_with("declare ") ||
-                            (calls && line.find(" call ") != std::string::npos)) {
+                            (k_Calls && line.find(" call ") != std::string::npos))
+                        {
                             std::printf("%s\n", line.c_str());
                         }
                     }
                 }
-            } catch (...) {
-                source.Report(false, {}, "check", target.name);
-                for (const auto& unit : program.m_Units) { // the diagnostics, then fail
-                    unit->m_Source->Report(false, {}, "check", target.name);
+            }
+            catch (...)
+            {
+                source.Report(false, {}, "check", target.m_Name);
+                for (const auto& unit : program.m_Units)
+                { // the diagnostics, then fail
+                    unit->m_Source->Report(false, {}, "check", target.m_Name);
                 }
                 throw;
             }
         }
         return 0;
-    } catch (const std::exception& error) {
+    }
+    catch (const std::exception& error)
+    {
         std::fprintf(stderr, "probe failed: %s\n", error.what());
         return 1;
-    } catch (...) {
+    }
+    catch (...)
+    {
         std::fputs("probe failed: diagnostic\n", stderr);
         return 1;
     }
 }
 
-int main(int argc, char** argv) {
-    if (argc < 2 || (argc < 3 && (std::strcmp(argv[1], "--calls") == 0 ||
-                                  std::strcmp(argv[1], "--full") == 0))) {
+auto main(int argc, char** argv) -> int
+{
+    if (argc < 2 || (argc < 3 && (std::strcmp(argv[1], "--calls") == 0 || std::strcmp(argv[1], "--full") == 0)))
+    {
         std::fputs("usage: crux-c-abi-probe [--calls | --full] <source.agni> [target..]\n", stderr);
         return 2;
     }
     // The frontend's depth guards derive from this thread's stack (src/stack.hpp): the twin
     // sources nest sums deeper than the plain main-thread budget allows.
-    return Agni::run_on_frontend_stack([&] { return probe(argc, argv); });
+    return Agni::RunOnFrontendStack(
+        [&]
+        {
+            return Probe(argc, argv);
+        });
 }

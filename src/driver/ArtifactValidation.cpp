@@ -70,7 +70,7 @@ struct ValidationPass final : ArtifactValidation
         m_Artifacts.m_Keys =
             CguKeys(m_CacheState.k_Secret,
                     {m_BuildIdentity.m_CompilerIdentity, m_BuildIdentity.m_LlvmIdentity,
-                     target_description_json(*m_FilePlan.m_Selected), m_FilePlan.m_Triple, m_FilePlan.m_Option,
+                     TargetDescriptionJson(*m_FilePlan.m_Selected), m_FilePlan.m_Triple, m_FilePlan.m_Option,
                      m_FileRequest.m_TraceResources, m_FileRequest.m_EmitLlvm, m_FilePlan.m_DebugName,
                      m_FilePlan.m_RemapText, m_FilePlan.m_SanitizeKey, m_FilePlan.m_UnsafeChecksKey,
                      libraryHeader.m_AbiSymbol.empty() ? m_FileRequest.m_LibraryKind
@@ -211,10 +211,10 @@ struct ValidationPass final : ArtifactValidation
             }
             if (m_Artifacts.m_Reused[i])
             {
-                m_Timings.counters.object_bytes_reused += m_Artifacts.m_Sizes[i];
+                m_Timings.m_Counters.m_ObjectBytesReused += m_Artifacts.m_Sizes[i];
             }
-            m_Timings.counters.object_digest_hits += reads[i].m_DigestHit ? 1 : 0;
-            m_Timings.counters.object_bytes_streamed += reads[i].m_BytesStreamed;
+            m_Timings.m_Counters.m_ObjectDigestHits += reads[i].m_DigestHit ? 1 : 0;
+            m_Timings.m_Counters.m_ObjectBytesStreamed += reads[i].m_BytesStreamed;
         }
     }
     auto CheckObjects() -> bool
@@ -333,10 +333,10 @@ struct ValidationPass final : ArtifactValidation
                                                m_Artifacts.m_Keys, m_FileRequest.m_Output);
         const bool k_ExeMatch =
             k_Record && m_CacheState.m_Manifest && DigestEqual(*k_Record, m_CacheState.m_Manifest->m_Executable);
-        const bool k_LibMissing = library_products_missing(*m_FilePlan.m_Selected, m_FileRequest.m_LibraryKind, "",
-                                                           m_FilePlan.m_DebugName, m_FileRequest.m_Output);
+        const bool k_LibMissing = LibraryProductsMissing(*m_FilePlan.m_Selected, m_FileRequest.m_LibraryKind, "",
+                                                         m_FilePlan.m_DebugName, m_FileRequest.m_Output);
         const bool k_SanMissing =
-            sanitizer_runtime_missing(*m_FilePlan.m_Selected, m_FileRequest.m_Sanitize, m_FileRequest.m_Output);
+            SanitizerRuntimeMissing(*m_FilePlan.m_Selected, m_FileRequest.m_Sanitize, m_FileRequest.m_Output);
         std::error_code noticesEc;
         const bool k_NoticesMissing =
             requireNotices && !Fs::is_regular_file(ThirdPartyNoticesPath(m_FileRequest.m_Output), noticesEc);
@@ -355,23 +355,23 @@ struct ValidationPass final : ArtifactValidation
                 const auto k_Sc = ReadBounded(m_CacheState.k_DevDepsSidecarFile, 512);
                 if (k_Sc.m_Status == BoundedRead::Status::Ok)
                 {
-                    if (const auto k_Parsed = parse_dev_deps_sidecar(m_CacheState.k_Secret, k_Sc.m_Text))
+                    if (const auto k_Parsed = ParseDevDepsSidecar(m_CacheState.k_Secret, k_Sc.m_Text))
                     {
-                        if (!k_Parsed->has_runtime)
+                        if (!k_Parsed->m_HasRuntime)
                         {
                             devDepsMissing = false;
                         }
                         else
                         {
-                            const Fs::path k_RtFile = m_FileRequest.m_Output.parent_path() / k_Parsed->filename;
+                            const Fs::path k_RtFile = m_FileRequest.m_Output.parent_path() / k_Parsed->m_Filename;
                             std::error_code rtEc;
                             const auto k_St = Fs::symlink_status(k_RtFile, rtEc);
                             if (!rtEc && Fs::is_regular_file(k_St) && !Fs::is_symlink(k_St))
                             {
                                 if (const auto k_RtDig =
                                         m_CacheState.m_StatIndex.ProductDigestOf(k_RtFile, k_DevDepsMaxBytes);
-                                    k_RtDig && k_RtDig->m_Size == k_Parsed->digest.m_Size &&
-                                    DigestEqual(k_RtDig->m_Digest, k_Parsed->digest.m_Digest))
+                                    k_RtDig && k_RtDig->m_Size == k_Parsed->m_Digest.m_Size &&
+                                    DigestEqual(k_RtDig->m_Digest, k_Parsed->m_Digest.m_Digest))
                                 {
                                     m_CacheState.m_PlacedDevDepsRuntime = k_RtFile;
                                     m_CacheState.m_PlacedDevDepsDigest = *k_RtDig;
@@ -431,12 +431,12 @@ struct ValidationPass final : ArtifactValidation
                     return std::unexpected(SummaryStale{});
                 }
             }
-            m_Timings.counters.units_summarized = summaries->m_SkippedUnits;
+            m_Timings.m_Counters.m_UnitsSummarized = summaries->m_SkippedUnits;
             for (const auto& unit : m_Program.m_Units)
             {
                 for (const auto& f : unit->m_Module.m_Functions)
                 {
-                    m_Timings.counters.bodies_unparsed += f.m_LazyBody.m_End != 0 ? 1 : 0;
+                    m_Timings.m_Counters.m_BodiesUnparsed += f.m_LazyBody.m_End != 0 ? 1 : 0;
                 }
             }
         }
@@ -455,8 +455,8 @@ struct ValidationPass final : ArtifactValidation
         }
         if (m_FileRequest.m_ExplainCache)
         {
-            const progress::Hold k_Quiet;
-            std::cerr << m_CguExplain << m_Timings.counters.explain_objects();
+            const Progress::Hold k_Quiet;
+            std::cerr << m_CguExplain << m_Timings.m_Counters.ExplainObjects();
         }
         return {};
     }
@@ -468,7 +468,7 @@ auto ArtifactValidation::Run(const CHeader& libraryHeader, UnitInputs& unitInput
     -> std::expected<bool, SummaryStale>
 {
     ValidationPass pass(*this);
-    const bool k_Hit = m_Timings.measure("artifact_validation",
+    const bool k_Hit = m_Timings.Measure("artifact_validation",
                                          [&]
                                          {
                                              pass.ReadKeys(libraryHeader, unitInput);

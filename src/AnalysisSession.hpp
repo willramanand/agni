@@ -15,18 +15,20 @@
 #include <string>
 #include <vector>
 
-namespace Agni {
+namespace Agni
+{
 // Where one loaded unit's text came from, for the next edit's reuse check: an open document
 // (compared by text then) or a disk file, stamped (size, write time) around the loader's read
 // (Unit::disk_stamp).
-struct UnitOrigin {
-    std::string path;
-    bool stamped = false;
-    uintmax_t size = 0;
-    std::filesystem::file_time_type time{};
+struct UnitOrigin
+{
+    std::string m_Path;
+    bool m_Stamped = false;
+    uintmax_t m_Size = 0;
+    std::filesystem::file_time_type m_Time;
 };
 // Origins of every unit but units[0] (index i - 1 for units[i]).
-std::vector<UnitOrigin> unit_origins(const Program& program, const SourceProvider& sources);
+auto UnitOrigins(const Program& program, const SourceProvider& sources) -> std::vector<UnitOrigin>;
 
 // Why `program` (a finished analysis) cannot serve as the base of a root recheck, independent of
 // the new root text; empty when it can. Its phases must have run to the end over every unit
@@ -38,26 +40,25 @@ std::vector<UnitOrigin> unit_origins(const Program& program, const SourceProvide
 // no file changed on disk and the set of open documents is the same since `program`'s disk view
 // was last checked; the file-system probes and disk stamps are skipped then (open documents'
 // texts are still compared).
-std::string base_blocker(const Program& program, const std::vector<UnitOrigin>& origins,
-                         const SourceProvider& sources, bool trust_disk = false);
+auto BaseBlocker(const Program& program, const std::vector<UnitOrigin>& origins, const SourceProvider& sources,
+                 bool trustDisk = false) -> std::string;
 
 // Why the new root `module` (parsed and target-selected, the loader's input) cannot replace
 // units[0] of `program`; empty when it can: the same module identity under `plan`, the same
 // imports in the same order (all the loader decides from the root text), no new declaration
 // name an import alias takes, and budgets a full check of the new program would not exceed
 // sooner. `root_bytes`: the new root text's size.
-std::string root_blocker(const Program& program, const Module& module, const SourcePlan* plan,
-                         size_t root_bytes);
+auto RootBlocker(const Program& program, const Module& module, const SourcePlan* plan, size_t rootBytes) -> std::string;
 
 // What the loader's constructor does to the entry module after analyze() selected it: the second
 // target selection (into the unit's inactive spans) and the package prefix on the module name.
-void prepare_root(Source& source, Module& module, const SourcePlan* plan,
-                  const TargetDescription& target, std::vector<Span>& inactive_spans);
-void prepare_root(Source& source, Module& module, const SourcePlan* plan, const BuildConfig& build,
-                  std::vector<Span>& inactive_spans);
+void PrepareRoot(Source& source, Module& module, const SourcePlan* plan, const TargetDescription& target,
+                 std::vector<Span>& inactiveSpans);
+void PrepareRoot(Source& source, Module& module, const SourcePlan* plan, const struct BuildConfig& build,
+                 std::vector<Span>& inactiveSpans);
 
 // Replaces units[0] by the new root (after forget_root_checking): its source, module and
 // inactive spans; the import bookkeeping the loader derived from it stays (root_blocker proved
 // it equal) with its spans moved to the new text.
-void install_root(Program& program, Source& source, Module module, std::vector<Span> inactive);
+void InstallRoot(Program& program, Source& source, Module module, std::vector<Span> inactive);
 } // namespace Agni

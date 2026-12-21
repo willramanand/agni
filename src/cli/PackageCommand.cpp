@@ -53,7 +53,7 @@ auto RunLogin(const ProjectOptions& options, const ProjectReport& report) -> std
     }
     const Fs::path k_ProjRoot = TryDiscoverProjectRoot(options.m_Manifest);
     const auto k_Cfg =
-        Cp::try_resolve_registry_config(k_ProjRoot, options.m_Registry.m_Selector, report.m_Offline, !report.m_Offline);
+        Cp::TryResolveRegistryConfig(k_ProjRoot, options.m_Registry.m_Selector, report.m_Offline, !report.m_Offline);
     if (!k_Cfg)
     {
         return std::unexpected(k_Cfg.error());
@@ -74,20 +74,20 @@ auto RunLogin(const ProjectOptions& options, const ProjectReport& report) -> std
         {
             return std::unexpected(Cp::Error("PKG0001", "no token provided on --token or stdin"));
         }
-        const auto k_WhoRes = Cp::try_registry_whoami(*k_Cfg, tok);
+        const auto k_WhoRes = Cp::TryRegistryWhoami(*k_Cfg, tok);
         if (!k_WhoRes)
         {
             return std::unexpected(k_WhoRes.error());
         }
         who = *k_WhoRes;
-        if (const auto k_Saved = Cp::try_save_registry_token(*k_Cfg, tok); !k_Saved)
+        if (const auto k_Saved = Cp::TrySaveRegistryToken(*k_Cfg, tok); !k_Saved)
         {
             return k_Saved;
         }
     }
     else if (options.m_Registry.m_HasLoginDevice)
     {
-        const auto k_WhoRes = Cp::try_registry_login_device(*k_Cfg);
+        const auto k_WhoRes = Cp::TryRegistryLoginDevice(*k_Cfg);
         if (!k_WhoRes)
         {
             return std::unexpected(k_WhoRes.error());
@@ -96,7 +96,7 @@ auto RunLogin(const ProjectOptions& options, const ProjectReport& report) -> std
     }
     else
     {
-        const auto k_WhoRes = Cp::try_registry_login_browser(*k_Cfg);
+        const auto k_WhoRes = Cp::TryRegistryLoginBrowser(*k_Cfg);
         if (!k_WhoRes)
         {
             return std::unexpected(k_WhoRes.error());
@@ -105,7 +105,7 @@ auto RunLogin(const ProjectOptions& options, const ProjectReport& report) -> std
     }
     if (!report.m_Json && !report.m_Quiet)
     {
-        std::cout << "Logged in to " << k_Cfg->canonical_url << " as " << who << "\n";
+        std::cout << "Logged in to " << k_Cfg->m_CanonicalUrl << " as " << who << "\n";
     }
     return {};
 }
@@ -117,19 +117,19 @@ auto RunLogout(const ProjectOptions& options, const ProjectReport& report) -> st
         return std::unexpected(Cp::Error("PKG0001", "logout takes [--registry R] with no positional args"));
     }
     const Fs::path k_ProjRoot = TryDiscoverProjectRoot(options.m_Manifest);
-    const auto k_Cfg = Cp::try_resolve_registry_config(k_ProjRoot, options.m_Registry.m_Selector, true, false);
+    const auto k_Cfg = Cp::TryResolveRegistryConfig(k_ProjRoot, options.m_Registry.m_Selector, true, false);
     if (!k_Cfg)
     {
         return std::unexpected(k_Cfg.error());
     }
-    const auto k_Removed = Cp::try_remove_registry_token(*k_Cfg);
+    const auto k_Removed = Cp::TryRemoveRegistryToken(*k_Cfg);
     if (!k_Removed)
     {
         return std::unexpected(k_Removed.error());
     }
     if (!report.m_Json && !report.m_Quiet)
     {
-        std::cout << (*k_Removed ? "Removed credentials for " : "Not logged in to ") << k_Cfg->canonical_url << "\n";
+        std::cout << (*k_Removed ? "Removed credentials for " : "Not logged in to ") << k_Cfg->m_CanonicalUrl << "\n";
     }
     return {};
 }
@@ -146,30 +146,30 @@ auto RunPublish(const ProjectOptions& options, ProjectReport& report) -> std::ex
     {
         return std::unexpected(k_Root.error());
     }
-    auto summary = Cp::try_registry_publish(*k_Root, options.m_Registry.m_Selector, options.m_DryRun,
-                                            options.m_Registry.m_AllowDirty);
+    auto summary = Cp::TryRegistryPublish(*k_Root, options.m_Registry.m_Selector, options.m_DryRun,
+                                          options.m_Registry.m_AllowDirty);
     if (!summary)
     {
         return std::unexpected(summary.error());
     }
     if (!report.m_Json && !report.m_Quiet)
     {
-        if (summary->dry_run)
+        if (summary->m_DryRun)
         {
-            std::cout << "Dry-run publish " << summary->name << " " << summary->version << " (" << summary->files.size()
-                      << " files, " << summary->uncompressed_bytes << " bytes raw, " << summary->compressed_bytes
-                      << " bytes .tar.gz)\n"
-                      << "archive_sha256: " << summary->archive_sha256 << "\n"
-                      << "tree_checksum:  " << summary->tree_blake3 << "\n";
-            for (const auto& f : summary->files)
+            std::cout << "Dry-run publish " << summary->m_Name << " " << summary->m_Version << " ("
+                      << summary->m_Files.size() << " files, " << summary->m_UncompressedBytes << " bytes raw, "
+                      << summary->m_CompressedBytes << " bytes .tar.gz)\n"
+                      << "archive_sha256: " << summary->m_ArchiveSha256 << "\n"
+                      << "tree_checksum:  " << summary->m_TreeBlake3 << "\n";
+            for (const auto& f : summary->m_Files)
             {
                 std::cout << "  " << f << "\n";
             }
         }
         else
         {
-            std::cout << "Published " << summary->name << " " << summary->version << " to " << summary->registry << " ("
-                      << summary->archive_sha256 << ")\n";
+            std::cout << "Published " << summary->m_Name << " " << summary->m_Version << " to " << summary->m_Registry
+                      << " (" << summary->m_ArchiveSha256 << ")\n";
         }
     }
     report.m_PublishSummary = std::move(*summary);
@@ -191,13 +191,13 @@ auto RunYank(const ProjectOptions& options, const ProjectReport& report) -> std:
     const std::string k_Ver = options.m_Positional[0].substr(k_At + 1);
     const Fs::path k_ProjRoot = TryDiscoverProjectRoot(options.m_Manifest);
     const auto k_Cfg =
-        Cp::try_resolve_registry_config(k_ProjRoot, options.m_Registry.m_Selector, report.m_Offline, !report.m_Offline);
+        Cp::TryResolveRegistryConfig(k_ProjRoot, options.m_Registry.m_Selector, report.m_Offline, !report.m_Offline);
     if (!k_Cfg)
     {
         return std::unexpected(k_Cfg.error());
     }
-    if (const auto k_Ok = Cp::try_registry_yank(*k_Cfg, k_PkgName, k_Ver, options.m_Registry.m_YankUndo,
-                                                options.m_Registry.m_YankReason);
+    if (const auto k_Ok = Cp::TryRegistryYank(*k_Cfg, k_PkgName, k_Ver, options.m_Registry.m_YankUndo,
+                                              options.m_Registry.m_YankReason);
         !k_Ok)
     {
         return k_Ok;
@@ -205,7 +205,7 @@ auto RunYank(const ProjectOptions& options, const ProjectReport& report) -> std:
     if (!report.m_Json && !report.m_Quiet)
     {
         std::cout << (options.m_Registry.m_YankUndo ? "Unyanked " : "Yanked ") << k_PkgName << "@" << k_Ver << " on "
-                  << k_Cfg->canonical_url << "\n";
+                  << k_Cfg->m_CanonicalUrl << "\n";
     }
     return {};
 }
@@ -271,14 +271,14 @@ auto RunOwner(const ProjectOptions& options, ProjectReport& report) -> std::expe
     }
     const Fs::path k_ProjRoot = TryDiscoverProjectRoot(options.m_Manifest);
     const auto k_Cfg =
-        Cp::try_resolve_registry_config(k_ProjRoot, options.m_Registry.m_Selector, report.m_Offline, !report.m_Offline);
+        Cp::TryResolveRegistryConfig(k_ProjRoot, options.m_Registry.m_Selector, report.m_Offline, !report.m_Offline);
     if (!k_Cfg)
     {
         return std::unexpected(k_Cfg.error());
     }
     if (op == "list")
     {
-        auto owners = Cp::try_registry_owners(*k_Cfg, pkgName);
+        auto owners = Cp::TryRegistryOwners(*k_Cfg, pkgName);
         if (!owners)
         {
             return std::unexpected(owners.error());
@@ -295,7 +295,7 @@ auto RunOwner(const ProjectOptions& options, ProjectReport& report) -> std::expe
     }
     else
     {
-        if (const auto k_Ok = Cp::try_registry_owner_mutate(*k_Cfg, pkgName, targetLogin, op == "add"); !k_Ok)
+        if (const auto k_Ok = Cp::TryRegistryOwnerMutate(*k_Cfg, pkgName, targetLogin, op == "add"); !k_Ok)
         {
             return k_Ok;
         }
@@ -326,48 +326,48 @@ auto RunUpgrade(const ProjectOptions& options, ProjectReport& report) -> std::ex
         return std::unexpected(Cp::Error("PKG0001", "--api-url takes a URL"));
     }
     Cp::UpgradeOptions opts;
-    opts.check_only = options.m_Upgrade.m_Check;
-    opts.force = options.m_Upgrade.m_Force;
-    opts.quiet = report.m_Quiet;
-    opts.verbose = options.m_Verbose;
-    opts.json = report.m_Json;
-    opts.version = options.m_Git.m_Version;
-    opts.repo = options.m_Upgrade.m_Repo;
-    opts.api_url = options.m_Upgrade.m_ApiUrl;
-    auto res = Cp::run_upgrade(opts);
+    opts.m_CheckOnly = options.m_Upgrade.m_Check;
+    opts.m_Force = options.m_Upgrade.m_Force;
+    opts.m_Quiet = report.m_Quiet;
+    opts.m_Verbose = options.m_Verbose;
+    opts.m_Json = report.m_Json;
+    opts.m_Version = options.m_Git.m_Version;
+    opts.m_Repo = options.m_Upgrade.m_Repo;
+    opts.m_ApiUrl = options.m_Upgrade.m_ApiUrl;
+    auto res = Cp::RunUpgrade(opts);
     if (!res)
     {
         return std::unexpected(res.error());
     }
     if (!report.m_Json && !report.m_Quiet)
     {
-        if (res->check_only)
+        if (res->m_CheckOnly)
         {
-            if (res->update_available)
+            if (res->m_UpdateAvailable)
             {
-                std::cout << "Update available: " << res->current_version << " -> " << res->target_version << " ("
-                          << res->asset_name << ")\n";
+                std::cout << "Update available: " << res->m_CurrentVersion << " -> " << res->m_TargetVersion << " ("
+                          << res->m_AssetName << ")\n";
             }
-            else if (!opts.version.empty() && res->target_version != res->current_version)
+            else if (!opts.m_Version.empty() && res->m_TargetVersion != res->m_CurrentVersion)
             {
-                std::cout << "Release " << res->target_version << " is available (current: " << res->current_version
-                          << ", asset: " << res->asset_name << ")\n";
+                std::cout << "Release " << res->m_TargetVersion << " is available (current: " << res->m_CurrentVersion
+                          << ", asset: " << res->m_AssetName << ")\n";
             }
             else
             {
-                std::cout << Agni::k_ToolName << " " << res->current_version
-                          << " is already up to date (latest: " << res->target_version << ")\n";
+                std::cout << Agni::k_ToolName << " " << res->m_CurrentVersion
+                          << " is already up to date (latest: " << res->m_TargetVersion << ")\n";
             }
         }
-        else if (!res->upgraded)
+        else if (!res->m_Upgraded)
         {
-            std::cout << Agni::k_ToolName << " " << res->current_version
+            std::cout << Agni::k_ToolName << " " << res->m_CurrentVersion
                       << " is already up to date (use --force to reinstall)\n";
         }
         else
         {
-            std::cout << "Upgraded " << Agni::k_ToolName << " from " << res->current_version << " to "
-                      << res->target_version << " in " << res->install_root << "\n";
+            std::cout << "Upgraded " << Agni::k_ToolName << " from " << res->m_CurrentVersion << " to "
+                      << res->m_TargetVersion << " in " << res->m_InstallRoot << "\n";
         }
     }
     report.m_UpgradeResult = std::move(*res);
@@ -419,7 +419,7 @@ auto RunAdd(const ProjectOptions& options, ProjectReport& report) -> std::expect
             reqVer = pkgSpec.substr(k_At + 1);
             pkgSpec = pkgSpec.substr(0, k_At);
         }
-        const std::string k_Alias = Cp::canonical_package_name(pkgSpec);
+        const std::string k_Alias = Cp::CanonicalPackageName(pkgSpec);
         if (const auto k_Ok = Cp::TryAddDependency(
                 *k_Root, k_Alias,
                 {Fs::path(), "", "", "", "", reqVer, "", pkgSpec, options.m_Registry.m_Selector, true}, report.m_Locked,

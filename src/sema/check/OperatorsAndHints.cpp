@@ -888,8 +888,8 @@ auto Checker::TryRawPointerDerefStep(E& expr, Span span, const std::string& cont
     }
     if (m_UnsafeDepth == 0)
     {
-        RecordStop(m_S, DiagnosticRules::error(
-                            m_S, DiagnosticRules::missing_unsafe, span,
+        RecordStop(m_S, DiagnosticRules::Error(
+                            m_S, DiagnosticRules::k_MissingUnsafe, span,
                             "dereferencing a raw pointer for " + context +
                                 " requires an `unsafe { }` block (the pointer must be valid, aligned and "
                                 "point to a live value)",

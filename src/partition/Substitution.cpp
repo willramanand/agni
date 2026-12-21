@@ -132,14 +132,14 @@ auto Instantiator::SubstituteProjection(const GenericParam& owner, const Type& a
                         GenericParam opBound;
                         opBound.m_Name = "O";
                         opBound.m_Interfaces.emplace_back(nullptr, operation);
-                        return project_members(opBound, k_OpType, path.substr(k_OpMember.size() + 1), k_Step)
+                        return ProjectMembers(opBound, k_OpType, path.substr(k_OpMember.size() + 1), k_Step)
                             .value_or(t);
                     }
                 }
             }
         }
     }
-    return project_members(owner, argument, path, k_Step).value_or(t);
+    return ProjectMembers(owner, argument, path, k_Step).value_or(t);
 }
 
 auto Instantiator::SubstituteIn(const Type& t, const Function* g, const std::vector<Type>* args,

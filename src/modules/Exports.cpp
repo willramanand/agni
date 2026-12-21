@@ -122,7 +122,7 @@ auto ModuleLoader::PeekExportSummary(const Request& req) -> const ModuleLoader::
         }
         std::optional<BuildConfig> packageBuild;
         std::vector<Span> inactive;
-        if (!TrySelectTarget(*overlaySrc, overlayMod, m_Program.m_Build.for_package(req.m_PackageId, packageBuild),
+        if (!TrySelectTarget(*overlaySrc, overlayMod, m_Program.m_Build.ForPackage(req.m_PackageId, packageBuild),
                              inactive))
         {
             return &m_ExportSummaryCache.emplace(k_CacheKey, std::move(summary)).first->second;
@@ -215,7 +215,7 @@ auto ModuleLoader::PeekExportSummary(const Request& req) -> const ModuleLoader::
             std::optional<BuildConfig> packageBuild;
             parsed.m_InactiveSpans.clear();
             if (!TrySelectTarget(*parsed.m_Source, parsed.m_Module,
-                                 m_Program.m_Build.for_package(req.m_PackageId, packageBuild), parsed.m_InactiveSpans))
+                                 m_Program.m_Build.ForPackage(req.m_PackageId, packageBuild), parsed.m_InactiveSpans))
             {
                 parsed.m_Stopped = true;
                 return &m_ExportSummaryCache.emplace(k_CacheKey, std::move(summary)).first->second;

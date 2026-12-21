@@ -173,7 +173,7 @@ auto ReadFormatConfiguration(const Fs::path& logicalFile, const Fs::path& explic
     auto parsed = TryParseToml(k_Input.m_Text, *k_PathText);
     if (!parsed)
     {
-        return std::unexpected(FormatError("FMT0001", "invalid formatter TOML: " + parsed.error().description));
+        return std::unexpected(FormatError("FMT0001", "invalid formatter TOML: " + parsed.error().m_Description));
     }
     const toml::table& table = *parsed;
     for (const auto& [key, value] : table)

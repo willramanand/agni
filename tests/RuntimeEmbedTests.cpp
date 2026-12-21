@@ -12,146 +12,162 @@
 #include <string_view>
 #include <vector>
 
-namespace {
-void require(bool condition, const std::string& message) {
-    if (!condition) {
+namespace
+{
+void Require(bool condition, const std::string& message)
+{
+    if (!condition)
+    {
         throw std::runtime_error(message);
     }
 }
-unsigned byte(std::string_view bytes, size_t at) {
+auto Byte(std::string_view bytes, size_t at) -> unsigned
+{
     return static_cast<unsigned char>(bytes[at]);
 }
-void require_host_object(std::string_view object, const std::string& name) {
-    const auto& host = Agni::host_target();
-    if (std::string_view(host.os) == "windows") {
+void RequireHostObject(std::string_view object, const std::string& name)
+{
+    const auto& host = Agni::HostTarget();
+    if (std::string_view(host.m_Os) == "windows")
+    {
         // COFF header: Machine = IMAGE_FILE_MACHINE_AMD64 (0x8664), little-endian.
-        require(object.size() > 20 && byte(object, 0) == 0x64 && byte(object, 1) == 0x86,
+        Require(object.size() > 20 && Byte(object, 0) == 0x64 && Byte(object, 1) == 0x86,
                 name + ": expected an x86-64 COFF object");
-    } else {
+    }
+    else
+    {
         // ELF64, little-endian, relocatable (ET_REL = 1), e_machine = EM_X86_64 (62).
-        require(object.size() > 64 &&
-                    object.substr(0, 4) == "\x7f"
-                                           "ELF" &&
-                    byte(object, 4) == 2 && byte(object, 5) == 1 && byte(object, 16) == 1 &&
-                    byte(object, 18) == 62,
+        Require(object.size() > 64 &&
+                    object.starts_with("\x7f"
+                                       "ELF") &&
+                    Byte(object, 4) == 2 && Byte(object, 5) == 1 && Byte(object, 16) == 1 && Byte(object, 18) == 62,
                 name + ": expected an x86-64 ELF relocatable object");
     }
-    for (const char* symbol :
-         {"crux_panic", "crux_allocate", "crux_deallocate", "crux_note_drop"}) {
-        require(object.find(symbol) != std::string_view::npos,
-                name + ": missing runtime symbol " + symbol);
+    for (const char* symbol : {"crux_panic", "crux_allocate", "crux_deallocate", "crux_note_drop"})
+    {
+        Require(object.find(symbol) != std::string_view::npos, name + ": missing runtime symbol " + symbol);
     }
 }
 // The names in an ar archive's first linker member ("/": big-endian count, count member
 // offsets, then NUL-terminated names). GNU and COFF archives share this layout; a symbol
 // listed there is defined by some member, so the linker resolves it from the archive.
-std::vector<std::string> archive_symbols(std::string_view archive, const std::string& name) {
-    require(archive.substr(0, 8) == "!<arch>\n", name + ": int128 helpers are no archive");
-    require(archive.size() >= 68 && archive.substr(8, 2) == "/ ",
-            name + ": int128 archive has no symbol table");
-    const size_t size = std::stoul(std::string(archive.substr(8 + 48, 10)));
-    const auto table = archive.substr(68, size);
-    require(table.size() == size && size >= 4, name + ": int128 symbol table truncated");
-    const size_t count =
-        (byte(table, 0) << 24) | (byte(table, 1) << 16) | (byte(table, 2) << 8) | byte(table, 3);
-    require(4 + count * 4 <= size, name + ": int128 symbol table count out of range");
+auto ArchiveSymbols(std::string_view archive, const std::string& name) -> std::vector<std::string>
+{
+    Require(archive.starts_with("!<arch>\n"), name + ": int128 helpers are no archive");
+    Require(archive.size() >= 68 && archive.substr(8, 2) == "/ ", name + ": int128 archive has no symbol table");
+    const size_t k_Size = std::stoul(std::string(archive.substr(8 + 48, 10)));
+    const auto k_Table = archive.substr(68, k_Size);
+    Require(k_Table.size() == k_Size && k_Size >= 4, name + ": int128 symbol table truncated");
+    const size_t k_Count =
+        (Byte(k_Table, 0) << 24) | (Byte(k_Table, 1) << 16) | (Byte(k_Table, 2) << 8) | Byte(k_Table, 3);
+    Require(4 + k_Count * 4 <= k_Size, name + ": int128 symbol table count out of range");
     std::vector<std::string> names;
-    size_t at = 4 + count * 4;
-    for (size_t i = 0; i < count; ++i) {
-        const size_t end = table.find('\0', at);
-        require(end != std::string_view::npos, name + ": int128 symbol name unterminated");
-        names.emplace_back(table.substr(at, end - at));
+    size_t at = 4 + k_Count * 4;
+    for (size_t i = 0; i < k_Count; ++i)
+    {
+        const size_t end = k_Table.find('\0', at);
+        Require(end != std::string_view::npos, name + ": int128 symbol name unterminated");
+        names.emplace_back(k_Table.substr(at, end - at));
         at = end + 1;
     }
     return names;
 }
-void run() {
+void Run()
+{
     using namespace Agni;
     size_t native = 0;
-    for (const auto& target : target_descriptions()) {
-        const std::string name = target.name;
+    for (const auto& target : TargetDescriptions())
+    {
+        const std::string k_Name = target.m_Name;
         std::vector<std::string_view> variants;
-        for (bool optimized : {false, true}) {
-            for (bool trace : {false, true}) {
-                variants.push_back(embedded_runtime(target.llvm_triple, optimized, trace));
+        for (const bool k_Optimized : {false, true})
+        {
+            for (const bool k_Trace : {false, true})
+            {
+                variants.push_back(EmbeddedRuntime(target.m_LlvmTriple, k_Optimized, k_Trace));
             }
         }
-        if (!native_target_available(target)) {
+        if (!NativeTargetAvailable(target))
+        {
             // Analysis-only profiles (check) never reach a link: nothing is embedded for them,
             // and agni refuses to build them before looking (E0901).
-            for (auto variant : variants) {
-                require(variant.empty(), name + ": analysis-only profile has an embedded runtime");
+            for (const auto k_Variant : variants)
+            {
+                Require(k_Variant.empty(), k_Name + ": analysis-only profile has an embedded runtime");
             }
             continue;
         }
         ++native;
-        require(embedded_runtime_triple() == target.llvm_triple,
-                name + ": embedded runtime built for another triple");
+        Require(EmbeddedRuntimeTriple() == target.m_LlvmTriple, k_Name + ": embedded runtime built for another triple");
         // R1d step 2 (D531): the int128 helper archive, with every measured helper symbol.
-        const auto int128 = embedded_int128(target.llvm_triple);
-        const auto defined = archive_symbols(int128, name);
+        const auto k_Int128 = EmbeddedInt128(target.m_LlvmTriple);
+        const auto k_Defined = ArchiveSymbols(k_Int128, k_Name);
         for (const char* symbol :
-             {"__divti3", "__modti3", "__udivti3", "__umodti3", "__udivmodti4", "__clzti2",
-              "__fixdfti", "__fixsfti", "__fixunsdfti", "__fixunssfti", "__floattidf",
-              "__floattisf", "__floatuntidf", "__floatuntisf"}) {
-            require(std::find(defined.begin(), defined.end(), symbol) != defined.end(),
-                    name + ": int128 archive symbol table lacks " + symbol);
+             {"__divti3", "__modti3", "__udivti3", "__umodti3", "__udivmodti4", "__clzti2", "__fixdfti", "__fixsfti",
+              "__fixunsdfti", "__fixunssfti", "__floattidf", "__floattisf", "__floatuntidf", "__floatuntisf"})
+        {
+            Require(std::find(k_Defined.begin(), k_Defined.end(), symbol) != k_Defined.end(),
+                    k_Name + ": int128 archive symbol table lacks " + symbol);
         }
         const char* labels[] = {"O0", "O0 trace", "O2", "O2 trace"};
-        for (size_t i = 0; i < variants.size(); ++i) {
-            const auto label = name + " " + labels[i];
-            require_host_object(variants[i], label);
+        for (size_t i = 0; i < variants.size(); ++i)
+        {
+            const auto k_Label = k_Name + " " + labels[i];
+            RequireHostObject(variants[i], k_Label);
             // The tracing variants print allocation events; the plain ones carry no such code.
-            const bool traced = variants[i].find("crux.alloc %llu") != std::string_view::npos;
-            require(traced == (i % 2 == 1), label + ": resource tracing variant mismatch");
+            const bool k_Traced = variants[i].find("crux.alloc %llu") != std::string_view::npos;
+            Require(k_Traced == (i % 2 == 1), k_Label + ": resource tracing variant mismatch");
             // runtime/panic.c records the optimization level clang actually used and the
             // tracing switch: catches O0/O2 (or trace) objects embedded under the wrong slot.
             std::string marker = "crux-runtime-variant opt=";
             marker += (i >= 2 ? "O2" : "O0");
             marker += " trace=";
             marker += (i % 2 ? "1" : "0");
-            std::string missing = label + ": missing variant marker '";
+            std::string missing = k_Label + ": missing variant marker '";
             missing += marker;
             missing += '\'';
-            require(variants[i].find(marker) != std::string_view::npos, missing);
-            for (size_t j = 0; j < i; ++j) {
-                require(variants[i] != variants[j],
-                        label + " and " + labels[j] + ": variants must differ");
+            Require(variants[i].find(marker) != std::string_view::npos, missing);
+            for (size_t j = 0; j < i; ++j)
+            {
+                Require(variants[i] != variants[j], k_Label + " and " + labels[j] + ": variants must differ");
             }
         }
         // D883: Linux hosts embed TSan-instrumented twins; elsewhere a TSan request gets the
         // plain object.
-        for (size_t i = 0; i < variants.size(); ++i) {
-            const auto tsan = embedded_runtime(target.llvm_triple, i >= 2, i % 2 == 1, false, true);
-            const auto label = name + " " + labels[i] + " tsan";
-            if (!embedded_runtime_has_tsan()) {
-                require(tsan == variants[i], label + ": no TSan objects, want the plain one");
+        for (size_t i = 0; i < variants.size(); ++i)
+        {
+            const auto k_Tsan = EmbeddedRuntime(target.m_LlvmTriple, i >= 2, i % 2 == 1, false, true);
+            const auto k_Label = k_Name + " " + labels[i] + " tsan";
+            if (!EmbeddedRuntimeHasTsan())
+            {
+                Require(k_Tsan == variants[i], k_Label + ": no TSan objects, want the plain one");
                 continue;
             }
-            require_host_object(tsan, label);
-            require(tsan.find("__tsan_func_entry") != std::string_view::npos,
-                    label + ": not TSan-instrumented");
-            require(variants[i].find("__tsan_func_entry") == std::string_view::npos,
-                    label + ": plain variant is TSan-instrumented");
+            RequireHostObject(k_Tsan, k_Label);
+            Require(k_Tsan.find("__tsan_func_entry") != std::string_view::npos, k_Label + ": not TSan-instrumented");
+            Require(variants[i].find("__tsan_func_entry") == std::string_view::npos,
+                    k_Label + ": plain variant is TSan-instrumented");
         }
     }
     // Exactly the host profile builds natively (target.cpp); a host without a native backend
     // embeds nothing at all.
-    require(native == (embedded_runtime_triple().empty() ? 0u : 1u),
-            "one native profile per embedded runtime");
-    require(embedded_runtime("", false, false).empty(), "empty triple has no runtime");
-    require(embedded_int128("x86_64-unknown-freebsd").empty(), "unknown triple has no helpers");
-    require(embedded_runtime("x86_64-unknown-freebsd", true, false).empty(),
-            "unknown triple has no runtime");
+    Require(native == (EmbeddedRuntimeTriple().empty() ? 0u : 1u), "one native profile per embedded runtime");
+    Require(EmbeddedRuntime("", false, false).empty(), "empty triple has no runtime");
+    Require(EmbeddedInt128("x86_64-unknown-freebsd").empty(), "unknown triple has no helpers");
+    Require(EmbeddedRuntime("x86_64-unknown-freebsd", true, false).empty(), "unknown triple has no runtime");
 }
 } // namespace
 
-int main() {
-    try {
-        run();
+auto main() -> int
+{
+    try
+    {
+        Run();
         std::puts("runtime embed tests passed");
         return 0;
-    } catch (const std::exception& error) {
+    }
+    catch (const std::exception& error)
+    {
         std::fprintf(stderr, "runtime embed test failed: %s\n", error.what());
         return 1;
     }

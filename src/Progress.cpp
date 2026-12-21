@@ -36,173 +36,209 @@
 #include <unistd.h>
 #endif
 
-namespace Agni::progress {
-namespace {
+namespace Agni::Progress
+{
+namespace
+{
 using Clock = std::chrono::steady_clock;
 // The terminal line is redrawn at most this often (and only when its text changed).
-constexpr auto tick = std::chrono::milliseconds(100);
+constexpr auto k_Tick = std::chrono::milliseconds(100);
 
-struct Renderer {
-    std::mutex mutex;
-    std::condition_variable wake;
-    std::thread ticker;
-    bool stopping = false;
-    Mode mode = Mode::off;
-    int holds = 0;
-    size_t drawn = 0;  // width of the text on the terminal line now (0 = clear)
-    std::string shown; // that text (an unchanged line is not rewritten)
-    Clock::time_point stage_start;
+struct Renderer
+{
+    std::mutex m_Mutex;
+    std::condition_variable m_Wake;
+    std::thread m_Ticker;
+    bool m_Stopping = false;
+    enum Mode m_Mode = Mode::Off;
+    int m_Holds = 0;
+    size_t m_Drawn = 0;  // width of the text on the terminal line now (0 = clear)
+    std::string m_Shown; // that text (an unchanged line is not rewritten)
+    Clock::time_point m_StageStart;
 #ifdef _WIN32
-    HANDLE console = INVALID_HANDLE_VALUE; // CONOUT$ when drawing on the process's console
+    HANDLE m_Console = INVALID_HANDLE_VALUE; // CONOUT$ when drawing on the process's console
 #else
     int console = -1; // /dev/tty
 #endif
 };
-std::atomic<bool> eager_draw{false};
-std::atomic<bool> capture_stderr_mode{false};
+std::atomic<bool> g_EagerDraw{false};
+std::atomic<bool> g_CaptureStderrMode{false};
 
-Renderer& renderer() {
-    static Renderer instance;
+auto Renderer() -> Renderer&
+{
+    static struct Renderer instance;
     return instance;
 }
 
-const char* verb(Stage stage) {
-    switch (stage) {
-    case Stage::load:
+auto Verb(Stage stage) -> const char*
+{
+    switch (stage)
+    {
+    case Stage::Load:
         return "loading";
-    case Stage::check:
+    case Stage::Check:
         return "checking";
-    case Stage::borrow:
+    case Stage::Borrow:
         return "borrow-checking";
-    case Stage::codegen:
+    case Stage::Codegen:
         return "codegen";
-    case Stage::link:
+    case Stage::Link:
         return "linking";
-    case Stage::tests:
+    case Stage::Tests:
         return "testing";
-    case Stage::none:
+    case Stage::None:
         break;
     }
     return "";
 }
-const char* key(Stage stage) {
-    switch (stage) {
-    case Stage::load:
+auto Key(Stage stage) -> const char*
+{
+    switch (stage)
+    {
+    case Stage::Load:
         return "load";
-    case Stage::check:
+    case Stage::Check:
         return "check";
-    case Stage::borrow:
+    case Stage::Borrow:
         return "borrow";
-    case Stage::codegen:
+    case Stage::Codegen:
         return "codegen";
-    case Stage::link:
+    case Stage::Link:
         return "link";
-    case Stage::tests:
+    case Stage::Tests:
         return "tests";
-    case Stage::none:
+    case Stage::None:
         break;
     }
     return "";
 }
 // A source path shows as its file stem; a module name as itself.
-std::string display_item(const std::string& item) {
-    const auto slash = item.find_last_of("/\\");
-    if (slash == std::string::npos) {
+auto DisplayItem(const std::string& item) -> std::string
+{
+    const auto k_Slash = item.find_last_of("/\\");
+    if (k_Slash == std::string::npos)
+    {
         return item;
     }
-    auto name = item.substr(slash + 1);
-    if (name.ends_with(".agni")) {
+    auto name = item.substr(k_Slash + 1);
+    if (name.ends_with(".agni"))
+    {
         name.resize(name.size() - 5);
     }
     return name;
 }
-std::string seconds_text(Clock::duration spent) {
-    const auto tenths = std::chrono::duration_cast<std::chrono::milliseconds>(spent).count() / 100;
-    return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) + "s";
+auto SecondsText(Clock::duration spent) -> std::string
+{
+    const auto k_Tenths = std::chrono::duration_cast<std::chrono::milliseconds>(spent).count() / 100;
+    return std::to_string(k_Tenths / 10) + "." + std::to_string(k_Tenths % 10) + "s";
 }
-std::string extras(Stage stage) {
+auto Extras(Stage stage) -> std::string
+{
     std::string text;
-    const auto cached = state.cached.load(std::memory_order_relaxed);
-    const auto failed = state.failed.load(std::memory_order_relaxed);
-    const auto skipped = state.skipped.load(std::memory_order_relaxed);
-    if (stage == Stage::codegen && cached) {
-        text += " (" + std::to_string(cached) + " cached)";
+    const auto k_Cached = g_State.m_Cached.load(std::memory_order_relaxed);
+    const auto k_Failed = g_State.m_Failed.load(std::memory_order_relaxed);
+    const auto k_Skipped = g_State.m_Skipped.load(std::memory_order_relaxed);
+    if (stage == Stage::Codegen && k_Cached)
+    {
+        text += " (" + std::to_string(k_Cached) + " cached)";
     }
-    if (failed) {
-        text += "  " + std::to_string(failed) + " failed";
+    if (k_Failed)
+    {
+        text += "  " + std::to_string(k_Failed) + " failed";
     }
-    if (skipped) {
-        text += "  " + std::to_string(skipped) + " skipped";
+    if (k_Skipped)
+    {
+        text += "  " + std::to_string(k_Skipped) + " skipped";
     }
     return text;
 }
 // The terminal line for the current stage (empty = nothing to show). Render lock held.
-std::string line_locked(const Renderer& r) {
-    const auto stage = static_cast<Stage>(state.stage.load(std::memory_order_relaxed));
-    if (stage == Stage::none) {
+auto LineLocked(const struct Renderer& r) -> std::string
+{
+    const auto k_Stage = static_cast<Stage>(g_State.m_Stage.load(std::memory_order_relaxed));
+    if (k_Stage == Stage::None)
+    {
         return {};
     }
-    const auto total = state.total.load(std::memory_order_relaxed);
-    auto done = state.done.load(std::memory_order_relaxed);
+    const auto k_Total = g_State.m_Total.load(std::memory_order_relaxed);
+    auto done = g_State.m_Done.load(std::memory_order_relaxed);
     std::string counter;
-    if (total) {
-        done = std::min(done, total);
-        const auto width = std::to_string(total).size();
-        auto count = std::to_string(done);
-        counter = "[" + std::string(width - std::min(width, count.size()), ' ') + count + "/" +
-                  std::to_string(total) + "] ";
-    } else {
+    if (k_Total)
+    {
+        done = std::min(done, k_Total);
+        const auto k_Width = std::to_string(k_Total).size();
+        auto const k_Count = std::to_string(done);
+        counter = "[" + std::string(k_Width - std::min(k_Width, k_Count.size()), ' ') + k_Count + "/" +
+                  std::to_string(k_Total) + "] ";
+    }
+    else
+    {
         counter = "[" + std::to_string(done) + "] ";
     }
-    std::string text = counter + verb(stage);
-    if (const auto* item = state.item.load(std::memory_order_relaxed)) {
-        text += " " + display_item(*item);
-    } else if (const auto* name = state.phase.load(std::memory_order_relaxed)) {
+    std::string text = counter + Verb(k_Stage);
+    if (const auto* item = g_State.m_Item.load(std::memory_order_relaxed))
+    {
+        text += " " + DisplayItem(*item);
+    }
+    else if (const auto* name = g_State.m_Phase.load(std::memory_order_relaxed))
+    {
         text += std::string(" (") + name + ")";
     }
-    text += extras(stage);
-    if (stage == Stage::tests) {
-        text += "  " + seconds_text(Clock::now() - r.stage_start);
+    text += Extras(k_Stage);
+    if (k_Stage == Stage::Tests)
+    {
+        text += "  " + SecondsText(Clock::now() - r.m_StageStart);
     }
     return text;
 }
 #ifdef _WIN32
-HANDLE target_handle(const Renderer& r) {
-    if (r.console != INVALID_HANDLE_VALUE) {
-        return r.console;
+auto TargetHandle(const struct Renderer& r) -> HANDLE
+{
+    if (r.m_Console != INVALID_HANDLE_VALUE)
+    {
+        return r.m_Console;
     }
     return reinterpret_cast<HANDLE>(_get_osfhandle(2)); // NOLINT(performance-no-int-to-ptr)
 }
 #endif
-size_t terminal_width(const Renderer& r) {
+auto TerminalWidth(const struct Renderer& r) -> size_t
+{
 #ifdef _WIN32
     CONSOLE_SCREEN_BUFFER_INFO info{};
-    if (GetConsoleScreenBufferInfo(target_handle(r), &info)) {
-        const int width = info.srWindow.Right - info.srWindow.Left + 1;
-        if (width > 1) {
-            return static_cast<size_t>(width);
+    if (GetConsoleScreenBufferInfo(TargetHandle(r), &info))
+    {
+        const int k_Width = info.srWindow.Right - info.srWindow.Left + 1;
+        if (k_Width > 1)
+        {
+            return static_cast<size_t>(k_Width);
         }
     }
 #else
     winsize size{};
-    if (ioctl(r.console >= 0 ? r.console : 2, TIOCGWINSZ, &size) == 0 && size.ws_col > 1) {
+    if (ioctl(r.console >= 0 ? r.console : 2, TIOCGWINSZ, &size) == 0 && size.ws_col > 1)
+    {
         return size.ws_col;
     }
 #endif
     return 80;
 }
-void write_terminal(const Renderer& r, const std::string& text) {
+void WriteTerminal(const struct Renderer& r, const std::string& text)
+{
 #ifdef _WIN32
-    if (r.console != INVALID_HANDLE_VALUE) {
+    if (r.m_Console != INVALID_HANDLE_VALUE)
+    {
         DWORD written = 0;
-        WriteFile(r.console, text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
+        WriteFile(r.m_Console, text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
         return;
     }
 #else
-    if (r.console >= 0) {
-        for (size_t at = 0; at < text.size();) {
+    if (r.console >= 0)
+    {
+        for (size_t at = 0; at < text.size();)
+        {
             const auto wrote = ::write(r.console, text.data() + at, text.size() - at);
-            if (wrote <= 0) {
+            if (wrote <= 0)
+            {
                 return;
             }
             at += static_cast<size_t>(wrote);
@@ -210,7 +246,8 @@ void write_terminal(const Renderer& r, const std::string& text) {
         return;
     }
 #endif
-    if (capture_stderr_mode.load(std::memory_order_acquire)) {
+    if (g_CaptureStderrMode.load(std::memory_order_acquire))
+    {
         std::cerr.write(text.data(), static_cast<std::streamsize>(text.size()));
         std::cerr.flush();
         return;
@@ -219,209 +256,267 @@ void write_terminal(const Renderer& r, const std::string& text) {
     std::fflush(stderr);
 }
 // No escape sequences: `\r`, the text, blanks over what was longer. Works on any console.
-void clear_locked(Renderer& r) {
-    if (r.mode != Mode::tty || r.drawn == 0) {
+void ClearLocked(struct Renderer& r)
+{
+    if (r.m_Mode != Mode::Tty || r.m_Drawn == 0)
+    {
         return;
     }
-    write_terminal(r, "\r" + std::string(r.drawn, ' ') + "\r");
-    r.drawn = 0;
+    WriteTerminal(r, "\r" + std::string(r.m_Drawn, ' ') + "\r");
+    r.m_Drawn = 0;
     SetFaultLineWidth(0);
-    r.shown.clear();
+    r.m_Shown.clear();
 }
-void draw_locked(Renderer& r) {
-    if (r.mode != Mode::tty || r.holds || FaultReported()) {
+void DrawLocked(struct Renderer& r)
+{
+    if (r.m_Mode != Mode::Tty || r.m_Holds || FaultReported())
+    {
         return;
     }
-    auto text = line_locked(r);
-    if (text.empty() || text == r.shown) {
+    auto text = LineLocked(r);
+    if (text.empty() || text == r.m_Shown)
+    {
         return;
     }
     // Never wrap: a wrapped line cannot be redrawn in place.
-    const auto width = terminal_width(r) - 1;
-    if (text.size() > width) {
-        text.resize(width);
+    const auto k_Width = TerminalWidth(r) - 1;
+    if (text.size() > k_Width)
+    {
+        text.resize(k_Width);
     }
     std::string out = "\r" + text;
-    if (r.drawn > text.size()) {
-        out += std::string(r.drawn - text.size(), ' ');
+    if (r.m_Drawn > text.size())
+    {
+        out += std::string(r.m_Drawn - text.size(), ' ');
     }
-    write_terminal(r, out);
-    r.drawn = std::max(r.drawn, text.size());
-    SetFaultLineWidth(r.drawn);
-    r.shown = std::move(text);
+    WriteTerminal(r, out);
+    r.m_Drawn = std::max(r.m_Drawn, text.size());
+    SetFaultLineWidth(r.m_Drawn);
+    r.m_Shown = std::move(text);
 }
 // The plain line for the stage that just ended. Render lock held.
-void finish_locked(Renderer& r) {
-    const auto stage = static_cast<Stage>(state.stage.load(std::memory_order_relaxed));
-    if (stage == Stage::none) {
+void FinishLocked(struct Renderer const& r)
+{
+    const auto k_Stage = static_cast<Stage>(g_State.m_Stage.load(std::memory_order_relaxed));
+    if (k_Stage == Stage::None)
+    {
         return;
     }
-    if (r.mode == Mode::plain) {
-        const auto done = state.done.load(std::memory_order_relaxed);
-        auto total = state.total.load(std::memory_order_relaxed);
-        total = total ? total : done;
-        const auto spent =
-            std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - r.stage_start);
-        const auto text = std::string("progress: ") + key(stage) + " " +
-                          std::to_string(std::min(done, total)) + "/" + std::to_string(total) +
-                          " " + std::to_string(spent.count()) + " ms" + extras(stage) + "\n";
-        if (capture_stderr_mode.load(std::memory_order_acquire)) {
-            std::cerr.write(text.data(), static_cast<std::streamsize>(text.size()));
+    if (r.m_Mode == Mode::Plain)
+    {
+        const auto k_Done = g_State.m_Done.load(std::memory_order_relaxed);
+        auto total = g_State.m_Total.load(std::memory_order_relaxed);
+        total = total ? total : k_Done;
+        const auto k_Spent = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - r.m_StageStart);
+        const auto k_Text = std::string("progress: ") + Key(k_Stage) + " " + std::to_string(std::min(k_Done, total)) +
+                            "/" + std::to_string(total) + " " + std::to_string(k_Spent.count()) + " ms" +
+                            Extras(k_Stage) + "\n";
+        if (g_CaptureStderrMode.load(std::memory_order_acquire))
+        {
+            std::cerr.write(k_Text.data(), static_cast<std::streamsize>(k_Text.size()));
             std::cerr.flush();
-        } else {
-            std::fwrite(text.data(), 1, text.size(), stderr);
+        }
+        else
+        {
+            std::fwrite(k_Text.data(), 1, k_Text.size(), stderr);
             std::fflush(stderr);
         }
     }
-    state.stage.store(static_cast<uint8_t>(Stage::none), std::memory_order_relaxed);
-    state.item.store(nullptr, std::memory_order_relaxed);
-    state.phase.store(nullptr, std::memory_order_relaxed);
+    g_State.m_Stage.store(static_cast<uint8_t>(Stage::None), std::memory_order_relaxed);
+    g_State.m_Item.store(nullptr, std::memory_order_relaxed);
+    g_State.m_Phase.store(nullptr, std::memory_order_relaxed);
 }
-void run_ticker() {
-    auto& r = renderer();
-    std::unique_lock lock(r.mutex);
-    while (!r.stopping) {
-        r.wake.wait_for(lock, tick);
-        if (!r.stopping) {
-            draw_locked(r);
+void RunTicker()
+{
+    auto& r = Renderer();
+    std::unique_lock lock(r.m_Mutex);
+    while (!r.m_Stopping)
+    {
+        r.m_Wake.wait_for(lock, k_Tick);
+        if (!r.m_Stopping)
+        {
+            DrawLocked(r);
         }
     }
 }
-bool truthy_environment(const char* name) {
-    const auto value = TryEnvironmentValue(name);
-    return value && *value && !(*value)->empty() && **value != "0" && **value != "false";
+auto TruthyEnvironment(const char* name) -> bool
+{
+    const auto k_Value = TryEnvironmentValue(name);
+    return k_Value && *k_Value && !(*k_Value)->empty() && **k_Value != "0" && **k_Value != "false";
 }
-void stop_progress();
+void StopProgress();
 } // namespace
 
-namespace {
-class PassProgress final : public IPassProgress {
-    static Stage stage_for(AnalysisPass pass) noexcept {
-        return pass == AnalysisPass::Check ? Stage::check : Stage::borrow;
+namespace
+{
+class PassProgress final : public IPassProgress
+{
+    static auto StageFor(AnalysisPass pass) noexcept -> Stage
+    {
+        return pass == AnalysisPass::Check ? Stage::Check : Stage::Borrow;
     }
 
-  public:
-    bool Begin(AnalysisPass pass, std::size_t total) const override {
-        return begin_scope(stage_for(pass), total);
+public:
+    [[nodiscard]]
+    auto Begin(AnalysisPass pass, std::size_t total) const -> bool override
+    {
+        return BeginScope(StageFor(pass), total);
     }
-    void End(AnalysisPass pass) const noexcept override { end(stage_for(pass)); }
-    void Reset(std::size_t total) const noexcept override { reset_counts(total); }
-    void Phase(const char* name) const noexcept override { phase(name); }
-    void StartUnit(const std::string& name) const noexcept override { working_on(&name); }
-    void FinishUnit() const noexcept override { advance(); }
+    void End(AnalysisPass pass) const noexcept override
+    {
+        end(StageFor(pass));
+    }
+    void Reset(std::size_t total) const noexcept override
+    {
+        ResetCounts(total);
+    }
+    void Phase(const char* name) const noexcept override
+    {
+        Phase(name);
+    }
+    void StartUnit(const std::string& name) const noexcept override
+    {
+        WorkingOn(&name);
+    }
+    void FinishUnit() const noexcept override
+    {
+        Advance();
+    }
 };
 constexpr PassProgress k_PassProgress;
 } // namespace
 
-PassReport CurrentPassReport() {
-    const auto counters = active_work ? OriginCounters{&active_work->user, &active_work->standard}
-                                      : OriginCounters{};
-    return {counters, active_stages, enabled() ? &k_PassProgress : nullptr};
+auto CurrentPassReport() -> PassReport
+{
+    const auto k_Counters =
+        g_ActiveWork ? OriginCounters{&g_ActiveWork->m_User, &g_ActiveWork->m_Standard} : OriginCounters{};
+    return {k_Counters, g_ActiveStages, Enabled() ? &k_PassProgress : nullptr};
 }
 
-bool valid_value(std::string_view value) {
+auto ValidValue(std::string_view value) -> bool
+{
     return value == "auto" || value == "always" || value == "never";
 }
-bool stderr_terminal() {
+auto StderrTerminal() -> bool
+{
     return Agni::StderrIsTerminal();
 }
-std::optional<Mode> resolve(std::string_view flag, bool json) {
+std::optional<Mode> Resolve(std::string_view flag, bool json)
+{
     std::string value(flag);
-    if (value.empty()) {
-        if (const auto env = TryAgniEnv("PROGRESS"); env && *env) {
-            value = **env;
+    if (value.empty())
+    {
+        if (const auto k_Env = TryAgniEnv("PROGRESS"); k_Env && *k_Env)
+        {
+            value = **k_Env;
         }
-        if (!valid_value(value)) {
+        if (!ValidValue(value))
+        {
             value = "auto"; // a stray environment value never fails a build
         }
     }
-    if (!valid_value(value)) {
+    if (!ValidValue(value))
+    {
         return std::nullopt;
     }
-    if (value == "never") {
-        return Mode::off;
+    if (value == "never")
+    {
+        return Mode::Off;
     }
-    const bool terminal = stderr_terminal();
-    if (value == "always") {
-        return terminal ? Mode::tty : Mode::plain;
+    const bool k_Terminal = StderrTerminal();
+    if (value == "always")
+    {
+        return k_Terminal ? Mode::Tty : Mode::Plain;
     }
-    const auto term = TryEnvironmentValue("TERM");
-    const bool dumb = term && *term == "dumb";
-    return terminal && !json && !dumb && !truthy_environment("CI") ? Mode::tty : Mode::off;
+    const auto k_Term = TryEnvironmentValue("TERM");
+    const bool k_Dumb = k_Term && *k_Term == "dumb";
+    return k_Terminal && !json && !k_Dumb && !TruthyEnvironment("CI") ? Mode::Tty : Mode::Off;
 }
-bool start(Mode mode, bool console) {
-    stop();
-    if (mode == Mode::off) {
+auto Start(Mode mode, bool console) -> bool
+{
+    Stop();
+    if (mode == Mode::Off)
+    {
         return true;
     }
-    if (capture_stderr_mode.load(std::memory_order_acquire) && mode == Mode::tty) {
+    if (g_CaptureStderrMode.load(std::memory_order_acquire) && mode == Mode::Tty)
+    {
         return true;
     }
-    auto& r = renderer();
-    if (mode == Mode::tty && console) {
+    auto& r = Renderer();
+    if (mode == Mode::Tty && console)
+    {
 #ifdef _WIN32
-        r.console =
-            CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE,
-                        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-        DWORD console_mode = 0;
-        if (r.console != INVALID_HANDLE_VALUE && !GetConsoleMode(r.console, &console_mode)) {
-            CloseHandle(r.console);
-            r.console = INVALID_HANDLE_VALUE;
+        r.m_Console = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                  OPEN_EXISTING, 0, nullptr);
+        DWORD consoleMode = 0;
+        if (r.m_Console != INVALID_HANDLE_VALUE && !GetConsoleMode(r.m_Console, &consoleMode))
+        {
+            CloseHandle(r.m_Console);
+            r.m_Console = INVALID_HANDLE_VALUE;
         }
-        if (r.console == INVALID_HANDLE_VALUE) {
+        if (r.m_Console == INVALID_HANDLE_VALUE)
+        {
             return false;
         }
 #else
         r.console = ::open("/dev/tty", O_WRONLY | O_NOCTTY | O_CLOEXEC);
-        if (r.console < 0) {
+        if (r.console < 0)
+        {
             return false;
         }
 #endif
     }
     {
-        const std::lock_guard lock(r.mutex);
-        r.mode = mode;
-        r.stopping = false;
-        r.holds = 0;
-        r.drawn = 0;
-        r.shown.clear();
+        const std::lock_guard k_Lock(r.m_Mutex);
+        r.m_Mode = mode;
+        r.m_Stopping = false;
+        r.m_Holds = 0;
+        r.m_Drawn = 0;
+        r.m_Shown.clear();
         SetFaultLineWidth(0);
 #ifdef _WIN32
-        SetFaultConsole(r.console == INVALID_HANDLE_VALUE ? nullptr : r.console);
+        SetFaultConsole(r.m_Console == INVALID_HANDLE_VALUE ? nullptr : r.m_Console);
 #else
         SetFaultConsole(r.console);
 #endif
-        state.stage.store(static_cast<uint8_t>(Stage::none), std::memory_order_relaxed);
-        state.on.store(true, std::memory_order_relaxed);
+        g_State.m_Stage.store(static_cast<uint8_t>(Stage::None), std::memory_order_relaxed);
+        g_State.m_On.store(true, std::memory_order_relaxed);
     }
-    if (mode == Mode::tty) {
-        r.ticker = std::thread(run_ticker);
+    if (mode == Mode::Tty)
+    {
+        r.m_Ticker = std::thread(RunTicker);
     }
     return true;
 }
 // Destructors call stop() / end(): a lock or join failure there only loses the last redraw.
-void stop() noexcept {
-    stop_progress();
+void Stop() noexcept
+{
+    StopProgress();
 }
-namespace {
-void stop_progress() {
-    if (!enabled()) {
+namespace
+{
+void StopProgress()
+{
+    if (!Enabled())
+    {
         return;
     }
-    auto& r = renderer();
+    auto& r = Renderer();
     {
-        const std::lock_guard lock(r.mutex);
-        finish_locked(r);
-        clear_locked(r);
-        state.on.store(false, std::memory_order_relaxed);
-        r.stopping = true;
+        const std::lock_guard k_Lock(r.m_Mutex);
+        FinishLocked(r);
+        ClearLocked(r);
+        g_State.m_On.store(false, std::memory_order_relaxed);
+        r.m_Stopping = true;
     }
-    r.wake.notify_all();
-    if (r.ticker.joinable()) {
-        r.ticker.join();
+    r.m_Wake.notify_all();
+    if (r.m_Ticker.joinable())
+    {
+        r.m_Ticker.join();
     }
-    const std::lock_guard lock(r.mutex);
-    r.mode = Mode::off;
+    const std::lock_guard k_Lock(r.m_Mutex);
+    r.m_Mode = Mode::Off;
     SetFaultLineWidth(0);
 #ifdef _WIN32
     SetFaultConsole(nullptr);
@@ -429,104 +524,125 @@ void stop_progress() {
     SetFaultConsole(-1);
 #endif
 #ifdef _WIN32
-    if (r.console != INVALID_HANDLE_VALUE) {
-        CloseHandle(r.console);
-        r.console = INVALID_HANDLE_VALUE;
+    if (r.m_Console != INVALID_HANDLE_VALUE)
+    {
+        CloseHandle(r.m_Console);
+        r.m_Console = INVALID_HANDLE_VALUE;
     }
 #else
-    if (r.console >= 0) {
+    if (r.console >= 0)
+    {
         ::close(r.console);
         r.console = -1;
     }
 #endif
 }
 } // namespace
-Mode mode() {
-    auto& r = renderer();
-    const std::lock_guard lock(r.mutex);
-    return r.mode;
+auto CurrentMode() -> Mode
+{
+    auto& r = Renderer();
+    const std::lock_guard k_Lock(r.m_Mutex);
+    return r.m_Mode;
 }
-void begin(Stage stage, uint64_t total) {
-    if (!enabled()) {
+void begin(Stage stage, uint64_t total)
+{
+    if (!Enabled())
+    {
         return;
     }
-    auto& r = renderer();
-    const std::lock_guard lock(r.mutex);
-    finish_locked(r);
-    state.done.store(0, std::memory_order_relaxed);
-    state.total.store(total, std::memory_order_relaxed);
-    state.failed.store(0, std::memory_order_relaxed);
-    state.skipped.store(0, std::memory_order_relaxed);
-    state.cached.store(0, std::memory_order_relaxed);
-    r.stage_start = Clock::now();
-    state.stage.store(static_cast<uint8_t>(stage), std::memory_order_relaxed);
-    if (eager_draw.load(std::memory_order_relaxed)) {
-        draw_locked(r);
+    auto& r = Renderer();
+    const std::lock_guard k_Lock(r.m_Mutex);
+    FinishLocked(r);
+    g_State.m_Done.store(0, std::memory_order_relaxed);
+    g_State.m_Total.store(total, std::memory_order_relaxed);
+    g_State.m_Failed.store(0, std::memory_order_relaxed);
+    g_State.m_Skipped.store(0, std::memory_order_relaxed);
+    g_State.m_Cached.store(0, std::memory_order_relaxed);
+    r.m_StageStart = Clock::now();
+    g_State.m_Stage.store(static_cast<uint8_t>(stage), std::memory_order_relaxed);
+    if (g_EagerDraw.load(std::memory_order_relaxed))
+    {
+        DrawLocked(r);
     }
 }
-void draw_at_begin(bool on) {
-    eager_draw.store(on, std::memory_order_relaxed);
+void DrawAtBegin(bool on)
+{
+    g_EagerDraw.store(on, std::memory_order_relaxed);
 }
-void set_capture_stderr(bool on) {
-    capture_stderr_mode.store(on, std::memory_order_release);
+void SetCaptureStderr(bool on)
+{
+    g_CaptureStderrMode.store(on, std::memory_order_release);
 }
-void end(Stage stage) noexcept {
-    if (!enabled()) {
+void end(Stage stage) noexcept
+{
+    if (!Enabled())
+    {
         return;
     }
-    auto& r = renderer();
-    const std::lock_guard lock(r.mutex);
-    if (state.stage.load(std::memory_order_relaxed) == static_cast<uint8_t>(stage)) {
-        finish_locked(r);
+    auto& r = Renderer();
+    const std::lock_guard k_Lock(r.m_Mutex);
+    if (g_State.m_Stage.load(std::memory_order_relaxed) == static_cast<uint8_t>(stage))
+    {
+        FinishLocked(r);
     }
 }
-bool draws_on_stderr() {
-    if (!enabled()) {
+auto DrawsOnStderr() -> bool
+{
+    if (!Enabled())
+    {
         return false;
     }
-    auto& r = renderer();
-    const std::lock_guard lock(r.mutex);
+    auto& r = Renderer();
+    const std::lock_guard k_Lock(r.m_Mutex);
 #ifdef _WIN32
-    return r.mode == Mode::tty && r.console == INVALID_HANDLE_VALUE;
+    return r.m_Mode == Mode::Tty && r.m_Console == INVALID_HANDLE_VALUE;
 #else
     return r.mode == Mode::tty && r.console < 0;
 #endif
 }
-void reset_counts(uint64_t total, uint64_t done) {
-    if (!enabled()) {
+void ResetCounts(uint64_t total, uint64_t done)
+{
+    if (!Enabled())
+    {
         return;
     }
-    state.total.store(total, std::memory_order_relaxed);
-    state.done.store(done, std::memory_order_relaxed);
+    g_State.m_Total.store(total, std::memory_order_relaxed);
+    g_State.m_Done.store(done, std::memory_order_relaxed);
 }
-Hold::Hold() : active_(enabled()) {
-    if (!active_) {
+Hold::Hold() : m_Active(Enabled())
+{
+    if (!m_Active)
+    {
         return;
     }
-    auto& r = renderer();
-    const std::lock_guard lock(r.mutex);
-    clear_locked(r);
-    ++r.holds;
+    auto& r = Renderer();
+    const std::lock_guard k_Lock(r.m_Mutex);
+    ClearLocked(r);
+    ++r.m_Holds;
 }
-Hold::~Hold() {
-    if (!active_) {
+Hold::~Hold()
+{
+    if (!m_Active)
+    {
         return;
     }
-    auto& r = renderer();
-    const std::lock_guard lock(r.mutex);
-    r.holds = std::max(0, r.holds - 1);
+    auto& r = Renderer();
+    const std::lock_guard k_Lock(r.m_Mutex);
+    r.m_Holds = std::max(0, r.m_Holds - 1);
 }
-void print_line(const std::string& line) {
-    auto& r = renderer();
-    const std::lock_guard lock(r.mutex);
-    clear_locked(r);
-    const auto text = line + "\n";
-    if (capture_stderr_mode.load(std::memory_order_acquire)) {
-        std::cerr.write(text.data(), static_cast<std::streamsize>(text.size()));
+void PrintLine(const std::string& line)
+{
+    auto& r = Renderer();
+    const std::lock_guard k_Lock(r.m_Mutex);
+    ClearLocked(r);
+    const auto k_Text = line + "\n";
+    if (g_CaptureStderrMode.load(std::memory_order_acquire))
+    {
+        std::cerr.write(k_Text.data(), static_cast<std::streamsize>(k_Text.size()));
         std::cerr.flush();
         return;
     }
-    std::fwrite(text.data(), 1, text.size(), stderr);
+    std::fwrite(k_Text.data(), 1, k_Text.size(), stderr);
     std::fflush(stderr);
 }
-} // namespace Agni::progress
+} // namespace Agni::Progress

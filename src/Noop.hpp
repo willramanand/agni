@@ -27,278 +27,282 @@
 #include <utility>
 #include <vector>
 
-namespace Agni {
+namespace Agni
+{
 // Work counters for scripts/perf_gate.py. The gate fixes the host platform and bypasses
 // the age-sensitive stat index for reproducible object read counts.
-struct Counters {
-    uint64_t functions_lowered = 0; // `define`s in the emitted module (helpers included)
-    uint64_t ir_instructions = 0;   // instruction lines inside those definitions
-    uint64_t cgus_built = 0;        // codegen units lowered + compiled this build
-    uint64_t cgus_reused = 0;       // codegen units taken from the cache
-    uint64_t processes_spawned = 0; // child processes started (not the program `run` executes)
+struct Counters
+{
+    uint64_t m_FunctionsLowered = 0; // `define`s in the emitted module (helpers included)
+    uint64_t m_IrInstructions = 0;   // instruction lines inside those definitions
+    uint64_t m_CgusBuilt = 0;        // codegen units lowered + compiled this build
+    uint64_t m_CgusReused = 0;       // codegen units taken from the cache
+    uint64_t m_ProcessesSpawned = 0; // child processes started (not the program `run` executes)
     // Bytes of compiler-determined content fingerprinted: module sources, interfaces and (under
     // --emit-llvm) IR.
     // Native artifacts (object, executable, runtime: host toolchain + SDK) and key strings
     // (paths, environment) are hashed too but vary per host / directory, so are not counted.
-    uint64_t bytes_hashed = 0;
+    uint64_t m_BytesHashed = 0;
     // Borrow-check work units (borrow/work.h `charge`), summed over all checked function bodies.
-    uint64_t borrow_work = 0;
+    uint64_t m_BorrowWork = 0;
     // R4c c4 (D117): distinct generic fn instances monomorphized (timings 0.2, additive).
-    uint64_t instances = 0;
-    uint64_t modules_checked = 0;
+    uint64_t m_Instances = 0;
+    uint64_t m_ModulesChecked = 0;
     // CGU artifact validation only. An input-manifest hit never looks up any objects.
-    uint64_t object_bytes_reused = 0;   // accepted payloads, including global std hits
-    uint64_t object_digest_hits = 0;    // lookups answered by the stat index
-    uint64_t object_bytes_streamed = 0; // payloads read for hashing, including rejected candidates
+    uint64_t m_ObjectBytesReused = 0;   // accepted payloads, including global std hits
+    uint64_t m_ObjectDigestHits = 0;    // lookups answered by the stat index
+    uint64_t m_ObjectBytesStreamed = 0; // payloads read for hashing, including rejected candidates
     // Objects, embedded runtime and helpers. Excludes host archives of vendored C.
-    uint64_t link_input_bytes = 0;
+    uint64_t m_LinkInputBytes = 0;
     // P2 b4: units whose plain bodies a module summary skipped (check + borrow check).
-    uint64_t units_summarized = 0;
+    uint64_t m_UnitsSummarized = 0;
     // Distinct units and plain functions that blocked summary collection through effects.
-    uint64_t units_tainted = 0;
-    uint64_t fns_tainted = 0;
+    uint64_t m_UnitsTainted = 0;
+    uint64_t m_FnsTainted = 0;
     // P2 b4 slice 2: plain bodies never lexed or parsed (lazy, their unit skipped).
-    uint64_t bodies_unparsed = 0;
+    uint64_t m_BodiesUnparsed = 0;
     // P2 b7: instance definitions the partition placed across all CGUs (= instances when each
     // has one owner CGU; more with AGNI_INTERNAL_INSTANCES=copies, one per using CGU).
-    uint64_t instances_placed = 0;
+    uint64_t m_InstancesPlaced = 0;
     // Phase 5A: CGUs emitted via the fast non-LLVM x86_64 backend vs LLVM this build.
-    uint64_t fast_cgus = 0;
-    uint64_t llvm_cgus = 0;
+    uint64_t m_FastCgus = 0;
+    uint64_t m_LlvmCgus = 0;
     // Phase 8A: 1 when precompiled binary `std.cxmod` hydrated `shipped_std` units this build.
-    uint64_t std_snapshot_hit = 0;
-    uint64_t daemon_program_hit = 0;
+    uint64_t m_StdSnapshotHit = 0;
+    uint64_t m_DaemonProgramHit = 0;
     // L4.3 Part 2 / L4.4 Part 2 / L-OWN.8 incremental semantic counters.
-    uint64_t instance_verdict_hits = 0;
-    uint64_t instance_verdict_misses = 0;
-    uint64_t split_surface_cutoffs = 0;
-    uint64_t split_surface_invalidations = 0;
-    uint64_t summary_view_edges = 0;
+    uint64_t m_InstanceVerdictHits = 0;
+    uint64_t m_InstanceVerdictMisses = 0;
+    uint64_t m_SplitSurfaceCutoffs = 0;
+    uint64_t m_SplitSurfaceInvalidations = 0;
+    uint64_t m_SummaryViewEdges = 0;
     // L4.10 parallel body checking counters.
-    uint64_t parallel_body_tasks = 0;
-    uint64_t parallel_body_workers = 0;
-    uint64_t parallel_body_fallbacks = 0;
+    uint64_t m_ParallelBodyTasks = 0;
+    uint64_t m_ParallelBodyWorkers = 0;
+    uint64_t m_ParallelBodyFallbacks = 0;
     // L4.9 Part 2 per-package snapshot counters.
-    uint64_t pkg_snapshot_hits = 0;
-    uint64_t pkg_snapshot_misses = 0;
-    uint64_t pkg_snapshot_hydrated_modules = 0;
-    BuildWork work;
-    void count_ir(const std::string& ir);
-    [[nodiscard]] std::string explain_objects() const;
+    uint64_t m_PkgSnapshotHits = 0;
+    uint64_t m_PkgSnapshotMisses = 0;
+    uint64_t m_PkgSnapshotHydratedModules = 0;
+    BuildWork m_Work;
+    void CountIr(const std::string& ir);
+    [[nodiscard]]
+    auto ExplainObjects() const -> std::string;
 };
 // Peak RSS and current resident working set sampled from OS process counters.
-struct ProcessMemorySample {
-    uint64_t peak_rss_bytes = 0;
-    uint64_t working_set_bytes = 0;
+struct ProcessMemorySample
+{
+    uint64_t m_PeakRssBytes = 0;
+    uint64_t m_WorkingSetBytes = 0;
 };
-ProcessMemorySample sample_process_memory();
+auto SampleProcessMemory() -> ProcessMemorySample;
 // The --timings report (schema 0.2): stages, counters, cache hit, LLVM mapped. P2 a0
 // (additive): `total_ms` = origin to report, `untimed_ms` = total minus the top-level stages.
-struct Timings {
-    StageMap stages;
-    Counters counters;
-    std::string summary_json; // per-origin histograms when the summary pass ran
-    bool hit = false;
+struct Timings
+{
+    StageMap m_Stages;
+    Counters m_Counters;
+    std::string m_SummaryJson; // per-origin histograms when the summary pass ran
+    bool m_Hit = false;
     // Where `total_ms` starts: construction, or the project driver's start (adopt_driver_origin).
-    std::chrono::steady_clock::time_point origin = std::chrono::steady_clock::now();
+    std::chrono::steady_clock::time_point m_Origin = std::chrono::steady_clock::now();
     // Project compiler request: AGNI_INTERNAL_TIMINGS_ORIGIN=<steady ns>:<driver ms> (set
     // by the driver with --timings only) moves `origin` to the driver's start and records the
     // driver's work before the spawn as stage `driver`; the spawn itself lands in untimed_ms.
-    void adopt_driver_origin();
+    void AdoptDriverOrigin();
     // The value the driver puts in AGNI_INTERNAL_TIMINGS_ORIGIN for a build started at `start`.
-    static std::string driver_origin(std::chrono::steady_clock::time_point start);
+    static auto DriverOrigin(std::chrono::steady_clock::time_point start) -> std::string;
     // Nested stages include `<parent>.<part>`, the per-CGU codegen parts and summary_write
     // inside metadata. Everything else is top-level and counts against untimed_ms.
-    static bool nested_stage(const std::string& name);
+    static auto NestedStage(const std::string& name) -> bool;
     // A stage measured more than once (llvm_ir / object_generation once per CGU) sums its runs.
-    template <class F> auto measure(const std::string& name, F action) {
-        auto before = std::chrono::steady_clock::now();
-        if constexpr (std::is_void_v<decltype(action())>) {
+    template <class F>
+    auto Measure(const std::string& name, F action)
+    {
+        auto const k_Before = std::chrono::steady_clock::now();
+        if constexpr (std::is_void_v<decltype(action())>)
+        {
             action();
-            stages[name] +=
-                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before)
-                    .count();
-        } else {
+            m_Stages[name] +=
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - k_Before).count();
+        }
+        else
+        {
             auto result = action();
-            stages[name] +=
-                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before)
-                    .count();
+            m_Stages[name] +=
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - k_Before).count();
             return result;
         }
     }
-    std::string json(bool llvm_loaded) const;
+    [[nodiscard]]
+    auto Json(bool llvmLoaded) const -> std::string;
 };
 // The build environment Agni would compile with, read without running it: the configured LLVM
 // library and linker (path, size / mtime), the toolchain environment variables, and the compiler
 // executable itself (build ID, resolved path, size and modification time).
 // AGNI_INTERNAL_MISSING_TOOL=llvm|linker (test-only) reports that tool missing.
-struct NoopToolchain {
-    std::string llvm;        // LLVM version, library path, size, mtime (D19 / D41)
-    std::string environment; // fingerprint of the toolchain environment variables
-    std::string linker;      // linker path + mtime; empty when missing
-    std::string compiler;    // Agni executable path, size, mtime; empty when unreadable
-    std::string build_id;    // compiler's own ID or the driver's verified matching ID
-    bool llvm_missing = false, linker_missing = false;
+struct NoopToolchain
+{
+    std::string m_Llvm;        // LLVM version, library path, size, mtime (D19 / D41)
+    std::string m_Environment; // fingerprint of the toolchain environment variables
+    std::string m_Linker;      // linker path + mtime; empty when missing
+    std::string m_Compiler;    // Agni executable path, size, mtime; empty when unreadable
+    std::string m_BuildId;     // compiler's own ID or the driver's verified matching ID
+    bool m_LlvmMissing = false, m_LinkerMissing = false;
     // The toolchain part of the input-manifest context (D66 / D71).
-    std::string identity() const;
+    [[nodiscard]]
+    auto Identity() const -> std::string;
 };
-NoopToolchain noop_toolchain(const std::filesystem::path& compiler, std::string_view build_id);
+auto MakeNoopToolchain(const std::filesystem::path& compiler, std::string_view buildId) -> NoopToolchain;
 
 // P2 a6 (D-P2.35): an optimization level (0 / 1 / 2 / 3) as cache slots, CGU keys, input manifests
 // and the link identity spell it: "-O0" / "-O1" / "-O2" / "-O3". At level 1 the A/B hook
 // AGNI_INTERNAL_O1_PIPELINE (backend/llvm/optimization.cc) is appended, so a measured recipe never reuses
 // another recipe's objects or executable.
-std::string opt_option(int level);
+auto OptOption(int level) -> std::string;
 
 // The per-output cache slot (crux-cache-5) under the cache root; `option` = opt_option(level).
-std::filesystem::path cache_slot(const std::string& source_path,
-                                 const std::filesystem::path& destination,
-                                 const std::string& option, bool trace,
-                                 const std::string& sanitize = {}, const std::string& lto = {});
+auto CacheSlot(const std::string& sourcePath, const std::filesystem::path& destination, const std::string& option,
+               bool trace, const std::string& sanitize = {}, const std::string& lto = {}) -> std::filesystem::path;
 // Refuses a cache root / slot reached through a link (see main.cpp history: staging is emptied
 // with remove_all and artifacts are renamed into the slot).
-std::expected<void, std::string> try_check_cache_links(const std::filesystem::path& cache_root,
-                                                       const std::filesystem::path& slot);
+auto TryCheckCacheLinks(const std::filesystem::path& cacheRoot, const std::filesystem::path& slot)
+    -> std::expected<void, std::string>;
 
 // Compiler options shared by standalone and project builds.
 // Phase 5A: codegen backend from AGNI_BACKEND, else `auto`.
-std::string backend_from_environment();
+auto BackendFromEnvironment() -> std::string;
 // Phase 8B: `--dev-shared-deps` default from AGNI_DEV_SHARED_DEPS (default
 // false / opt-in).
-bool dev_shared_deps_from_environment();
+auto DevSharedDepsFromEnvironment() -> bool;
 // Whether the toolchain captured a `-shared` link line at configure time.
-bool shared_link_configured();
+auto SharedLinkConfigured() -> bool;
 // The compiler and project driver share this eligibility check so `NoopRequest::dev_shared_deps`
 // and link execution never diverge.
-bool resolve_dev_shared_deps(std::optional<bool> cli_flag, int opt_level,
-                             std::string_view library_kind, std::string_view sanitize,
-                             bool no_incremental, bool verify_incremental,
-                             const TargetDescription& target);
+auto ResolveDevSharedDeps(std::optional<bool> cliFlag, int optLevel, std::string_view libraryKind,
+                          std::string_view sanitize, bool noIncremental, bool verifyIncremental,
+                          const TargetDescription& target) -> bool;
 
 // Authenticated `<slot>/dev-deps-sidecar` metadata (MAC-protected with `LoadOrCreateCacheSecret()`).
-struct DevDepsSidecar {
-    bool has_runtime = false;
-    std::string filename;
-    FileDigest digest{};
+struct DevDepsSidecar
+{
+    bool m_HasRuntime = false;
+    std::string m_Filename;
+    FileDigest m_Digest{};
 };
-std::string format_dev_deps_sidecar(const Digest& secret, std::string_view filename,
-                                    const FileDigest& digest);
-std::string format_dev_deps_sidecar_none(const Digest& secret);
-std::optional<DevDepsSidecar> parse_dev_deps_sidecar(const Digest& secret, std::string_view bytes);
+auto FormatDevDepsSidecar(const Digest& secret, std::string_view filename, const FileDigest& digest) -> std::string;
+auto FormatDevDepsSidecarNone(const Digest& secret) -> std::string;
+auto ParseDevDepsSidecar(const Digest& secret, std::string_view bytes) -> std::optional<DevDepsSidecar>;
 // Resolves the canonical backend cache key (`fast` vs `llvm`) for a build configuration.
-std::string resolve_backend_key(std::string_view backend, const std::string& option,
-                                std::string_view debug, bool sanitized, std::string_view library,
-                                const TargetDescription& target, bool emit_llvm = false);
-struct NoopRequest {
-    std::string source_path;                 // absolute, lexically normal
-    std::filesystem::path module_root;       // as resolved by Agni
-    std::filesystem::path requested_output;  // absolute, lexically normal; empty = default
-    std::filesystem::path cache_root;        // as passed
-    std::filesystem::path timings_path;      // empty = none
-    std::filesystem::path emit_deps_path;    // L1.4: empty = none
-    std::filesystem::path source_plan_path;  // empty = none
-    const SourcePlan* source_plan = nullptr; // the plan as Agni resolves it
-    const TargetDescription* target = nullptr;
-    NoopToolchain toolchain;
+auto ResolveBackendKey(std::string_view backend, const std::string& option, std::string_view debug, bool sanitized,
+                       std::string_view library, const TargetDescription& target, bool emitLlvm = false) -> std::string;
+struct NoopRequest
+{
+    std::string m_SourcePath;                 // absolute, lexically normal
+    std::filesystem::path m_ModuleRoot;       // as resolved by Agni
+    std::filesystem::path m_RequestedOutput;  // absolute, lexically normal; empty = default
+    std::filesystem::path m_CacheRoot;        // as passed
+    std::filesystem::path m_TimingsPath;      // empty = none
+    std::filesystem::path m_EmitDepsPath;     // L1.4: empty = none
+    std::filesystem::path m_SourcePlanPath;   // empty = none
+    const SourcePlan* m_SourcePlan = nullptr; // the plan as Agni resolves it
+    const TargetDescription* m_Target = nullptr;
+    struct NoopToolchain m_Toolchain;
     // P2 a6: opt_option() of the optimization level.
-    std::string option = "-O0";
-    bool trace = false;
+    std::string m_Option = "-O0";
+    bool m_Trace = false;
     // H1.3a (D76 rest): --debug level + --remap-path-prefix pairs (`from=to\n` each, in order).
-    std::string debug = "none", remap;
+    std::string m_Debug = "none", m_Remap;
     // H1.5 (D509): sanitizer set (`address`); empty = off (context + slot unchanged).
-    std::string sanitize;
+    std::string m_Sanitize;
     // H2.4a (D581): `on` / `off` when --unsafe-checks differs from the level's default.
-    std::string unsafe_checks;
+    std::string m_UnsafeChecks;
     // H5.3a slice 2: a plan-less build's non-default profile / feature flags
     // (build_conditions_key); empty otherwise.
-    std::string conditions;
-    size_t jobs = 0; // 0 = default_workers
+    std::string m_Conditions;
+    size_t m_Jobs = 0; // 0 = default_workers
     // --borrow-work-scale (D53): a cached build must not skip the refusal a smaller scale gives.
-    size_t borrow_work_scale = k_DefaultBorrowWorkScale;
+    size_t m_BorrowWorkScale = k_DefaultBorrowWorkScale;
     // RF2.a2: `shared` / `static` for a --lib build (keyed through `sanitize`); empty otherwise.
     // RF2.b1: its --emit-header path (absolute, lexically normal), empty = none.
-    std::string library;
-    std::string header;
+    std::string m_Library;
+    std::string m_Header;
     // VG G3a/G3b (PK.2): compiled host C/C++ archives and C++ runtime flag.
-    std::vector<std::string> link_archives = {};
-    bool link_cpp = false;
+    std::vector<std::string> m_LinkArchives;
+    bool m_LinkCpp = false;
     // R10.3: `thin` when ThinLTO is active; empty = off (existing manifests stay valid).
-    std::string lto;
+    std::string m_Lto;
     // Phase 5A: resolved backend key (`fast` vs `llvm`).
-    std::string backend;
+    std::string m_Backend;
     // Phase 8B: `--dev-shared-deps` (pre-linked cached dynamic dev dependencies).
-    bool dev_shared_deps = false;
+    bool m_DevSharedDeps = false;
 };
 // RF2.a2 / RF2.b1: the sanitize-key part of a library build, the same in the compiler and the
 // driver's in-process check: `library=<kind>`, then ` header=<path>` when a header is emitted.
-std::string library_key(const std::string& kind, const std::string& header);
+auto LibraryKey(const std::string& kind, const std::string& header) -> std::string;
 // The context fields hashed into InputManifest::context (D66).
-std::vector<std::string> noop_context_fields(const NoopRequest& request,
-                                             StatIndex* stat_index = nullptr);
+auto NoopContextFields(const NoopRequest& request, StatIndex* statIndex = nullptr) -> std::vector<std::string>;
 // The request's input manifest file (D65).
-std::filesystem::path noop_manifest_file(const NoopRequest& request);
+auto NoopManifestFile(const NoopRequest& request) -> std::filesystem::path;
 // H1.3a: a Windows debug build's executable names `<output>.pdb` beside it; with that file gone
 // the executable is not current (relink). Existence only: the PDB digest joins the executable
 // record later (debt). Off / ELF (DWARF inside the executable): never missing.
-bool debug_pdb_missing(const TargetDescription& target, const std::string& debug,
-                       const std::filesystem::path& output);
+auto DebugPdbMissing(const TargetDescription& target, const std::string& debug, const std::filesystem::path& output)
+    -> bool;
 // RF2.a2: debug_pdb_missing for an executable (`library` empty) or a DLL, which on Windows is
 // also not current without its import library `<output>.lib`; a static archive has neither
 // (its objects carry the debug info), so never misses one. A library's emitted `header` (RF2.b1)
 // must exist too (existence only: an edited header is not rewritten by a no-op, debt).
-bool library_products_missing(const TargetDescription& target, const std::string& library,
-                              const std::string& header, const std::string& debug,
-                              const std::filesystem::path& output);
+auto LibraryProductsMissing(const TargetDescription& target, const std::string& library, const std::string& header,
+                            const std::string& debug, const std::filesystem::path& output) -> bool;
 // H1.5 (D510): a Windows ASan build's executable loads the ASan DLL from its own directory; with
 // that copy gone or of another size than the configured one, the executable is not current.
-bool sanitizer_runtime_missing(const TargetDescription& target, const std::string& sanitize,
-                               const std::filesystem::path& output);
+auto SanitizerRuntimeMissing(const TargetDescription& target, const std::string& sanitize,
+                             const std::filesystem::path& output) -> bool;
 // HX1.7 (L312): whether the sanitize key's own set (its first part) holds `address`; library
 // names, fuzz targets and other key parts never count.
-bool sanitize_key_has_address(std::string_view sanitize);
+auto SanitizeKeyHasAddress(std::string_view sanitize) -> bool;
 // H1.5 (D508): a `--sanitize=` set spelling as Agni takes it, normalized (`fuzzer,address` ->
 // `address,fuzzer`); nullopt = not a set name. Which sets build is per target (below).
-std::optional<std::string> sanitizer_set(std::string_view spelling);
+auto SanitizerSet(std::string_view spelling) -> std::optional<std::string>;
 // The canonical set names sanitizer_set accepts (`fuzzer,address` is an alias of the third).
-const std::vector<std::string_view>& sanitizer_names();
+auto SanitizerNames() -> const std::vector<std::string_view>&;
 // sanitizer_names() as "a, b, c or d" (`none` first when `with_none`; `quote` wraps each in "").
 // Every bad-spelling message (E0005, PKG0001) is built from it.
-std::string sanitizer_choices(bool with_none, bool quote);
+auto SanitizerChoices(bool withNone, bool quote) -> std::string;
 // H1.5 slice 5c: the sets this compiler builds for `target` (capabilities `sanitizers`; any other
 // parsed set is E0816): `address` where the ASan link line was captured (Windows also needs the
 // DLL, D510; Linux links the static runtime, D512).
-std::vector<std::string> buildable_sanitizers(const TargetDescription& target);
+auto BuildableSanitizers(const TargetDescription& target) -> std::vector<std::string>;
 // The capabilities `sanitizers` value: a JSON array of buildable_sanitizers(target).
-std::string sanitizers_json(const TargetDescription& target);
+auto SanitizersJson(const TargetDescription& target) -> std::string;
 // P2 b8 kill switch (history.md#toolchain "Incremental builds"): AGNI_NO_INCREMENTAL set to
 // anything but
 // "" or "0" makes every build clean-equivalent, like `--no-incremental`: no input-manifest no-op,
 // no module-summary or CGU-manifest reads (records are still written, as a clean build would).
-bool incremental_disabled_by_environment();
+auto IncrementalDisabledByEnvironment() -> bool;
 // Fault-injection environments, the kill switch and a missing LLVM / linker disable the fast
 // path (D68).
-bool noop_allowed(const NoopRequest& request);
+auto NoopAllowed(const NoopRequest& request) -> bool;
 
-struct NoopHit {
-    std::filesystem::path output;
-    uint64_t cgus = 0;
-    std::vector<std::string> dep_inputs;
+struct NoopHit
+{
+    std::filesystem::path m_Output;
+    uint64_t m_Cgus = 0;
+    std::vector<std::string> m_DepInputs;
 };
 
 // L1.4: formats a Makefile / Ninja `.d` depfile (`target: \\\n  dep1 ...`) escaping spaces,
 // tabs, `#`, `$`, and non-drive `:` in the target, deduplicating `deps` in first-seen order.
-std::string format_depfile(std::string_view target, const std::vector<std::string>& deps);
+auto FormatDepfile(std::string_view target, const std::vector<std::string>& deps) -> std::string;
 // The hit check, measured as stage `input_manifest`: context, recorded sources (size + keyed
 // digest), replayed probes, then the executable and CGU manifest under the output lock. Any
 // difference or exception is a miss (nullopt). `secret` and `entry_read` keep what was read for
 // the slow path. On a hit `timings` holds the hit's counters, `hit` and stage.
-std::optional<NoopHit> check_noop(const NoopRequest& request, Timings& timings,
-                                  std::optional<Digest>& secret,
-                                  std::optional<BoundedRead>& entry_read,
-                                  std::string* explain = nullptr);
+auto CheckNoop(const NoopRequest& request, Timings& timings, std::optional<Digest>& secret,
+               std::optional<BoundedRead>& entryRead, std::string* explain = nullptr) -> std::optional<NoopHit>;
 // What Agni prints for a hit (stdout, stderr): the build report and, in human mode, "Built".
-std::pair<std::string, std::string> noop_hit_report(const NoopRequest& request, bool json,
-                                                    const std::string& target,
-                                                    const std::filesystem::path& output,
-                                                    DiagnosticVersion version);
+auto NoopHitReport(const NoopRequest& request, bool json, const std::string& target,
+                   const std::filesystem::path& output, DiagnosticVersion version)
+    -> std::pair<std::string, std::string>;
 } // namespace Agni

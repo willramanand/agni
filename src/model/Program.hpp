@@ -47,10 +47,10 @@ struct StdSnapshotHydration;
 // NOLINTNEXTLINE(bugprone-exception-escape)
 struct Program
 {
-    const TargetDescription* m_Target = &host_target();
+    const TargetDescription* m_Target = &HostTarget();
     // H5.1: what conditions selected against (`build.target` == `target` after a
     // load).
-    BuildConfig m_Build = {};
+    struct BuildConfig m_Build = {};
     std::vector<std::unique_ptr<Unit>> m_Units;
     std::vector<size_t> m_Order;
     std::unique_ptr<StringUnorderedMap<Structure*>> m_Structures;

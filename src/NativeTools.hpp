@@ -11,52 +11,60 @@
 #include <system_error>
 #include <vector>
 
-namespace Agni::native_tools {
-namespace fs = std::filesystem;
+namespace Agni::NativeTools
+{
+namespace Fs = std::filesystem;
 
 // Shared with stdlib resolution. A copied executable never uses build-machine paths.
-bool development();
+auto Development() -> bool;
 
 #ifdef _WIN32
-struct WindowsSdk {
-    std::vector<fs::path> libraries;
-    std::vector<fs::path> includes;
+struct WindowsSdk
+{
+    std::vector<Fs::path> m_Libraries;
+    std::vector<Fs::path> m_Includes;
 };
-const WindowsSdk& installed_windows_sdk();
+auto InstalledWindowsSdk() -> const WindowsSdk&;
 #endif
 
-inline fs::path regular(const fs::path& path, bool preserve_leaf = false) {
+inline auto Regular(const Fs::path& path, bool preserveLeaf = false) -> Fs::path
+{
     std::error_code ec;
-    if (!path.is_absolute() || !fs::is_regular_file(path, ec)) {
+    if (!path.is_absolute() || !Fs::is_regular_file(path, ec))
+    {
         return {};
     }
     // Multicall binaries (ld.lld -> lld, llvm-ar, llvm-symbolizer) dispatch by argv[0].
-    auto resolved = fs::canonical(preserve_leaf ? path.parent_path() : path, ec);
-    if (ec || !resolved.is_absolute()) {
+    auto const k_Resolved = Fs::canonical(preserveLeaf ? path.parent_path() : path, ec);
+    if (ec || !k_Resolved.is_absolute())
+    {
         return {};
     }
-    return preserve_leaf ? resolved / path.filename() : resolved;
+    return preserveLeaf ? k_Resolved / path.filename() : k_Resolved;
 }
 
-inline fs::path select_tool(const char* key, const char* configured, const char* windows,
-                            const char* linux_name) {
-    if (const auto requested = TryEnvironmentValue(key); requested && *requested) {
-        return regular(**requested, true);
+inline auto SelectTool(const char* key, const char* configured, const char* windows, const char* linuxName) -> Fs::path
+{
+    if (const auto k_Requested = TryEnvironmentValue(key); k_Requested && *k_Requested)
+    {
+        return Regular(**k_Requested, true);
     }
-    if (development()) {
-        return regular(configured, true);
+    if (Development())
+    {
+        return Regular(configured, true);
     }
 #ifdef _WIN32
-    (void)linux_name;
-    const auto root_env = TryEnvironmentValue("ProgramFiles");
-    const fs::path root = (root_env && *root_env) ? **root_env : std::string{};
-    return root.is_absolute() ? regular(root / "LLVM" / "bin" / windows, true) : fs::path{};
+    (void)linuxName;
+    const auto k_RootEnv = TryEnvironmentValue("ProgramFiles");
+    const Fs::path k_Root = (k_RootEnv && *k_RootEnv) ? **k_RootEnv : std::string{};
+    return k_Root.is_absolute() ? Regular(k_Root / "LLVM" / "bin" / windows, true) : Fs::path{};
 #elif defined(__linux__)
     (void)windows;
-    if (auto file = regular(fs::path("/usr/lib/llvm-23/bin") / linux_name, true); !file.empty()) {
+    if (auto file = regular(Fs::path("/usr/lib/llvm-23/bin") / linux_name, true); !file.empty())
+    {
         return file;
     }
-    return regular(fs::path("/usr/bin") / (std::string(linux_name) + "-23"), true);
+    return regular(Fs::path("/usr/bin") / (std::string(linux_name) + "-23"), true);
 #else
     (void)windows;
     (void)linux_name;
@@ -64,55 +72,65 @@ inline fs::path select_tool(const char* key, const char* configured, const char*
 #endif
 }
 
-inline fs::path clang() {
-    return select_tool("AGNI_CLANG", CRUX_CLANG_PATH, "clang.exe", "clang");
+inline auto Clang() -> Fs::path
+{
+    return SelectTool("AGNI_CLANG", CRUX_CLANG_PATH, "clang.exe", "clang");
 }
-inline fs::path linker() {
-    return select_tool("AGNI_LLD", CRUX_LINKER_PATH, "lld-link.exe", "ld.lld");
+inline auto Linker() -> Fs::path
+{
+    return SelectTool("AGNI_LLD", CRUX_LINKER_PATH, "lld-link.exe", "ld.lld");
 }
-inline fs::path archiver() {
+inline auto Archiver() -> Fs::path
+{
 #ifdef _WIN32
-    return linker(); // lld-link /lib
+    return Linker(); // lld-link /lib
 #else
     return select_tool("AGNI_LLVM_AR", CRUX_ARCHIVER_PATH, "", "llvm-ar");
 #endif
 }
-inline fs::path symbolizer() {
-    return select_tool("AGNI_LLVM_SYMBOLIZER", CRUX_LLVM_SYMBOLIZER_PATH, "llvm-symbolizer.exe",
-                       "llvm-symbolizer");
+inline auto Symbolizer() -> Fs::path
+{
+    return SelectTool("AGNI_LLVM_SYMBOLIZER", CRUX_LLVM_SYMBOLIZER_PATH, "llvm-symbolizer.exe", "llvm-symbolizer");
 }
 
-inline fs::path library(bool frontend, bool preserve_leaf = false) {
-    const auto select_file = [preserve_leaf](const fs::path& file) {
-        return regular(file, preserve_leaf);
+inline auto Library(bool frontend, bool preserveLeaf = false) -> Fs::path
+{
+    const auto k_SelectFile = [preserveLeaf](const Fs::path& file)
+    {
+        return Regular(file, preserveLeaf);
     };
     const char* key = frontend ? "AGNI_LIBCLANG" : "AGNI_LLVM_LIBRARY";
-    if (const auto requested = TryEnvironmentValue(key); requested && *requested) {
-        return select_file(**requested);
+    if (const auto k_Requested = TryEnvironmentValue(key); k_Requested && *k_Requested)
+    {
+        return k_SelectFile(**k_Requested);
     }
-    if (development()) {
-        return select_file(frontend ? CRUX_LIBCLANG_LIBRARY : CRUX_LLVM_LIBRARY);
+    if (Development())
+    {
+        return k_SelectFile(frontend ? CRUX_LIBCLANG_LIBRARY : CRUX_LLVM_LIBRARY);
     }
 #ifdef _WIN32
-    const auto root_env = TryEnvironmentValue("ProgramFiles");
-    const fs::path root = (root_env && *root_env) ? **root_env : std::string{};
-    if (root.is_absolute()) {
-        return select_file(root / "LLVM" / "bin" / (frontend ? "libclang.dll" : "LLVM-C.dll"));
+    const auto k_RootEnv = TryEnvironmentValue("ProgramFiles");
+    const Fs::path k_Root = (k_RootEnv && *k_RootEnv) ? **k_RootEnv : std::string{};
+    if (k_Root.is_absolute())
+    {
+        return k_SelectFile(k_Root / "LLVM" / "bin" / (frontend ? "libclang.dll" : "LLVM-C.dll"));
     }
 #elif defined(__linux__)
     // A versioned prefix may use an unversioned .so symlink. Generic system directories
     // require a major-versioned file. Never pass a bare name to dlopen.
-    const fs::path prefix = "/usr/lib/llvm-23/lib";
-    if (auto path = select_file(prefix / (frontend ? "libclang.so" : "libLLVM.so"));
-        !path.empty()) {
+    const Fs::path prefix = "/usr/lib/llvm-23/lib";
+    if (auto path = select_file(prefix / (frontend ? "libclang.so" : "libLLVM.so")); !path.empty())
+    {
         return path;
     }
-    for (const auto& dir : {prefix, fs::path("/usr/lib/x86_64-linux-gnu"), fs::path("/usr/lib")}) {
-        for (const auto* name : {frontend ? "libclang-23.so" : "libLLVM-23.so",
-                                 frontend ? "libclang-23.so.1" : "libLLVM-23.so.1",
-                                 frontend ? "libclang.so.23.1" : "libLLVM.so.23.1",
-                                 frontend ? "libclang.so.23" : "libLLVM.so.23"}) {
-            if (auto path = select_file(dir / name); !path.empty()) {
+    for (const auto& dir : {prefix, Fs::path("/usr/lib/x86_64-linux-gnu"), Fs::path("/usr/lib")})
+    {
+        for (const auto* name :
+             {frontend ? "libclang-23.so" : "libLLVM-23.so", frontend ? "libclang-23.so.1" : "libLLVM-23.so.1",
+              frontend ? "libclang.so.23.1" : "libLLVM.so.23.1", frontend ? "libclang.so.23" : "libLLVM.so.23"})
+        {
+            if (auto path = select_file(dir / name); !path.empty())
+            {
                 return path;
             }
         }
@@ -121,106 +139,133 @@ inline fs::path library(bool frontend, bool preserve_leaf = false) {
     return {};
 }
 
-inline bool use_captured_sdk() {
-    if (!development()) {
+inline auto UseCapturedSdk() -> bool
+{
+    if (!Development())
+    {
         return false;
     }
-    const auto same_driver = [](const char* key, const char* configured) {
-        const auto value = TryEnvironmentValue(key);
-        return !value || !*value || (!(*value)->empty() && fs::path(**value) == fs::path(configured));
+    const auto k_SameDriver = [](const char* key, const char* configured)
+    {
+        const auto k_Value = TryEnvironmentValue(key);
+        return !k_Value || !*k_Value || (!(*k_Value)->empty() && Fs::path(**k_Value) == Fs::path(configured));
     };
-    return same_driver("AGNI_CLANG", CRUX_CLANG_PATH) && same_driver("AGNI_LLD", CRUX_LINKER_PATH);
+    return k_SameDriver("AGNI_CLANG", CRUX_CLANG_PATH) && k_SameDriver("AGNI_LLD", CRUX_LINKER_PATH);
 }
 
-inline std::string identity(const fs::path& file) {
-    if (file.empty()) {
+inline auto Identity(const Fs::path& file) -> std::string
+{
+    if (file.empty())
+    {
         return "missing";
     }
     std::error_code ec;
-    const auto size = fs::file_size(file, ec);
-    if (ec) {
+    const auto k_Size = Fs::file_size(file, ec);
+    if (ec)
+    {
         return "missing";
     }
-    const auto stamp = fs::last_write_time(file, ec);
+    const auto k_Stamp = Fs::last_write_time(file, ec);
     return ec ? "missing"
-              : file.string() + "\n" + std::to_string(size) + "\n" +
-                    std::to_string(stamp.time_since_epoch().count());
+              : file.string() + "\n" + std::to_string(k_Size) + "\n" +
+                    std::to_string(k_Stamp.time_since_epoch().count());
 }
 
-inline std::string loaded_identity() {
-    return identity(library(false)) + "\n" + identity(library(true));
+inline auto LoadedIdentity() -> std::string
+{
+    return Identity(Library(false)) + "\n" + Identity(Library(true));
 }
 
 // CMake records a delta against the plain link. Reuse its flag order but locate
 // compiler-rt beside the selected host Clang. LLVM's two supported x64 layouts
 // differ in where they encode the target (directory or filename).
-inline fs::path resource_root() {
-    const auto driver = regular(clang());
-    return driver.empty() ? fs::path{} : driver.parent_path().parent_path() / "lib/clang/23/lib";
+inline auto ResourceRoot() -> Fs::path
+{
+    const auto k_Driver = Regular(Clang());
+    return k_Driver.empty() ? Fs::path{} : k_Driver.parent_path().parent_path() / "lib/clang/23/lib";
 }
 
-inline fs::path runtime_file(const fs::path& captured) {
-    if (captured.empty() || use_captured_sdk()) {
+inline auto RuntimeFile(const Fs::path& captured) -> Fs::path
+{
+    if (captured.empty() || UseCapturedSdk())
+    {
         return captured;
     }
-    const auto root = resource_root();
-    if (root.empty()) {
+    const auto k_Root = ResourceRoot();
+    if (k_Root.empty())
+    {
         return {};
     }
-    const auto name = captured.filename().string();
+    const auto k_Name = captured.filename().string();
 #ifdef _WIN32
-    for (const auto* dir : {"windows", "x86_64-pc-windows-msvc"}) {
-        if (auto file = regular(root / dir / name); !file.empty()) {
+    for (const auto* dir : {"windows", "x86_64-pc-windows-msvc"})
+    {
+        if (auto file = Regular(k_Root / dir / k_Name); !file.empty())
+        {
             return file;
         }
     }
 #else
     auto generic = name;
-    if (const auto pos = generic.find("-x86_64."); pos != std::string::npos) {
+    if (const auto pos = generic.find("-x86_64."); pos != std::string::npos)
+    {
         generic.erase(pos, 7);
     }
-    if (auto file = regular(root / "x86_64-unknown-linux-gnu" / generic); !file.empty()) {
+    if (auto file = regular(root / "x86_64-unknown-linux-gnu" / generic); !file.empty())
+    {
         return file;
     }
-    if (auto file = regular(root / "x86_64-pc-linux-gnu" / generic); !file.empty()) {
+    if (auto file = regular(root / "x86_64-pc-linux-gnu" / generic); !file.empty())
+    {
         return file;
     }
-    if (const auto pos = generic.rfind(".a"); pos != std::string::npos) {
+    if (const auto pos = generic.rfind(".a"); pos != std::string::npos)
+    {
         return regular(root / "linux" / generic.insert(pos, "-x86_64"));
     }
 #endif
     return {};
 }
 
-inline std::optional<std::string> sanitizer_argument(std::string_view captured) {
-    if (use_captured_sdk()) {
+inline auto SanitizerArgument(std::string_view captured) -> std::optional<std::string>
+{
+    if (UseCapturedSdk())
+    {
         return std::string(captured);
     }
     std::string_view prefix;
-    for (const auto marker : {"-wholearchive:", "--dynamic-list="}) {
-        if (captured.starts_with(marker)) {
-            prefix = marker;
+    for (const auto k_Marker : {"-wholearchive:", "--dynamic-list="})
+    {
+        if (captured.starts_with(k_Marker))
+        {
+            prefix = k_Marker;
             captured.remove_prefix(prefix.size());
             break;
         }
     }
-    const fs::path path(captured);
-    if (!path.is_absolute()) {
+    const Fs::path k_Path(captured);
+    if (!k_Path.is_absolute())
+    {
         return std::string(prefix) + std::string(captured);
     }
-    auto file = runtime_file(path);
-    if (file.empty()) {
+    auto const k_File = RuntimeFile(k_Path);
+    if (k_File.empty())
+    {
         return std::nullopt;
     }
-    return std::string(prefix) + file.string();
+    return std::string(prefix) + k_File.string();
 }
 
-inline bool sanitizer_available(const char* const* args) {
-    if (!*args) {
+inline auto SanitizerAvailable(const char* const* args) -> bool
+{
+    if (!*args)
+    {
         return false;
     }
-    for (; *args; ++args) {
-        if (!sanitizer_argument(*args)) {
+    for (; *args; ++args)
+    {
+        if (!SanitizerArgument(*args))
+        {
             return false;
         }
     }
@@ -228,7 +273,8 @@ inline bool sanitizer_available(const char* const* args) {
 }
 
 // A timing report must never cause the first load of LLVM.
-inline bool IsLlvmMapped() {
-    return IsLibraryMapped(library(false));
+inline auto IsLlvmMapped() -> bool
+{
+    return IsLibraryMapped(Library(false));
 }
-} // namespace Agni::native_tools
+} // namespace Agni::NativeTools

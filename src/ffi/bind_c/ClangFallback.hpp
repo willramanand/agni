@@ -69,7 +69,7 @@ struct FallbackResult
 
 inline auto FindClangExecutable(std::string_view explicitBin) -> std::string
 {
-    return (explicitBin.empty() ? native_tools::clang() : native_tools::regular(Fs::path(explicitBin), true)).string();
+    return (explicitBin.empty() ? NativeTools::Clang() : NativeTools::Regular(Fs::path(explicitBin), true)).string();
 }
 
 inline auto DigestToolFile(const Fs::path& tool) -> std::string
@@ -903,8 +903,8 @@ class FallbackTranslator
 {
 public:
     FallbackTranslator(const FallbackOptions& opts, const TargetDescription& target)
-        : m_Opts(opts), m_Windows(std::string_view(target.os) == "windows"),
-          m_Long64(!m_Windows && target.pointer_bits == 64)
+        : m_Opts(opts), m_Windows(std::string_view(target.m_Os) == "windows"),
+          m_Long64(!m_Windows && target.m_PointerBits == 64)
     {
     }
 
@@ -1135,8 +1135,8 @@ private:
     [[nodiscard]]
     auto TargetTriple() const -> std::string
     {
-        const TargetDescription* td = find_target(m_Opts.m_TargetProfile);
-        return td ? std::string(td->llvm_triple) : std::string("x86_64-unknown-linux-gnu");
+        const TargetDescription* td = FindTarget(m_Opts.m_TargetProfile);
+        return td ? std::string(td->m_LlvmTriple) : std::string("x86_64-unknown-linux-gnu");
     }
 
     [[nodiscard]]

@@ -144,7 +144,7 @@ void SettlePendingInstances(Program& program)
     } guard{program, k_Names};
     std::set<std::string> active;
     CapabilityGraph graph;
-    graph.set_strict_promises(program.m_StrictCapabilityPromises);
+    graph.SetStrictPromises(program.m_StrictCapabilityPromises);
     std::vector<Structure*> pendingStructs;
     for (const auto& name : k_Names)
     {
@@ -172,7 +172,7 @@ void SettlePendingInstances(Program& program)
             span = made.m_Span;
             if (revisit)
             {
-                graph.add(made);
+                graph.Add(made);
             }
         }
         active.clear();
@@ -186,9 +186,9 @@ void SettlePendingInstances(Program& program)
     {
         for (Structure* s : pendingStructs)
         {
-            graph.add(*s, false, StructureHasNoPadding(program, *s));
+            graph.Add(*s, false, StructureHasNoPadding(program, *s));
         }
-        graph.settle();
+        static_cast<void>(graph.Settle());
     }
     else
     {
@@ -197,11 +197,11 @@ void SettlePendingInstances(Program& program)
             const bool k_NoPad = StructureHasNoPadding(program, *s);
             if (s->m_Tuple)
             {
-                settle_fields(*s, k_NoPad, program.m_StrictCapabilityPromises);
+                SettleFields(*s, k_NoPad, program.m_StrictCapabilityPromises);
             }
             else if (s->m_InstanceOf)
             {
-                settle_instance_traits(*s, k_NoPad, program.m_StrictCapabilityPromises);
+                SettleInstanceTraits(*s, k_NoPad, program.m_StrictCapabilityPromises);
             }
         }
     }

@@ -847,16 +847,16 @@ void Checker::StaticAssertion(E& e, bool keepOperands)
             // RF2.d.6 (D1099): a field / element of a composite constant (`P.x == 1`, its use a
             // copied literal tree) folds through the interpreter; anything else stays E0835.
             const auto k_Hooks = ConstGenerics();
-            const auto k_Outcome = ConstEval::expression(
+            const auto k_Outcome = ConstEval::Expression(
                 *e->m_Args[0],
                 [&](const Expr& call)
                 {
                     return ConstCallee(call, false);
                 },
                 &k_Hooks);
-            if (k_Outcome.error.empty() && k_Outcome.value)
+            if (k_Outcome.m_Error.empty() && k_Outcome.m_Value)
             {
-                e->m_Args[0]->m_Constant = *k_Outcome.value;
+                e->m_Args[0]->m_Constant = *k_Outcome.m_Value;
             }
         }
     }
@@ -914,8 +914,8 @@ void Checker::ByteOperation(E& e, const std::string& name)
     const bool k_View = name == "bytes_of" || name == "bytes_of_mut";
     if (name == "transmute" && m_UnsafeDepth == 0)
     {
-        RecordStop(m_S, DiagnosticRules::error(
-                            m_S, DiagnosticRules::missing_unsafe, e->m_Span,
+        RecordStop(m_S, DiagnosticRules::Error(
+                            m_S, DiagnosticRules::k_MissingUnsafe, e->m_Span,
                             "'memory::transmute' requires an `unsafe { }` block (the bytes must be a "
                             "valid value of the target type); use memory::bitcast for Plain types",
                             "unsafe-operation",
@@ -1153,8 +1153,8 @@ void Checker::RawAllocation(E& e, const std::string& name)
     const std::string k_Spelled = "memory::" + name;
     if (name != "alloc" && m_UnsafeDepth == 0)
     {
-        RecordStop(m_S, DiagnosticRules::error(
-                            m_S, DiagnosticRules::missing_unsafe, e->m_Span,
+        RecordStop(m_S, DiagnosticRules::Error(
+                            m_S, DiagnosticRules::k_MissingUnsafe, e->m_Span,
                             "'" + k_Spelled +
                                 "' requires an `unsafe { }` block (the pointer must come from "
                                 "memory::alloc / realloc with the same size and align)",
@@ -1315,8 +1315,8 @@ auto Checker::MemoryIntrinsic(E& e, const std::optional<Type>& expected) -> bool
     const std::string k_Spelled = "memory::" + name;
     if (name != "forget" && m_UnsafeDepth == 0)
     {
-        RecordStop(m_S, DiagnosticRules::error(
-                            m_S, DiagnosticRules::missing_unsafe, e->m_Span,
+        RecordStop(m_S, DiagnosticRules::Error(
+                            m_S, DiagnosticRules::k_MissingUnsafe, e->m_Span,
                             "'" + k_Spelled + "' requires an `unsafe { }` block (" +
                                 (k_Maker ? "the address must belong to an exposed allocation or "
                                            "non-Agni memory"

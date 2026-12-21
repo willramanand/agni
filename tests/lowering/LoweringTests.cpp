@@ -70,7 +70,7 @@ auto CheckLowering() -> bool
     options.m_Remap.emplace_back("src", "mapped");
     const auto& target = *program.m_Target;
     Agni::Lowering::IrTypes types;
-    Agni::Lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
+    Agni::Lowering::TextSink sink(types, target.m_LlvmDatalayout, target.m_LlvmTriple);
     const auto k_Outcome = Agni::Lowering::Lower(program, partition, 0, options, types, sink);
     const auto& kCounts = k_Outcome.m_Counts;
     const auto k_Text = sink.Finish();
@@ -79,7 +79,7 @@ auto CheckLowering() -> bool
     constexpr auto k_Source = R"(\6d\61\70\70\65\64\2f\70\72\6f\62\65\2e\61\67\6e\69\00)";
     if (!k_Outcome.Ok() || !k_Ir.Ok() || types.m_OnNamed || kCounts.m_Functions != 1 || kCounts.m_Instructions != 1 ||
         !kCounts.m_CrossUnitCallees.empty() || k_Text != k_Ir.m_Text ||
-        k_Text.find(std::string("target triple = \"") + target.llvm_triple + "\"\n") == std::string::npos ||
+        k_Text.find(std::string("target triple = \"") + target.m_LlvmTriple + "\"\n") == std::string::npos ||
         k_Text.find(k_Source) == std::string::npos ||
         k_Text.find("define internal void @probe()") == std::string::npos ||
         k_Text.find("  ret void\n") == std::string::npos)
@@ -113,7 +113,7 @@ auto CheckImports() -> bool
     const auto k_Check = [&](const std::vector<std::string>& expected, const std::string& declaration)
     {
         Agni::Lowering::IrTypes types;
-        Agni::Lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
+        Agni::Lowering::TextSink sink(types, target.m_LlvmDatalayout, target.m_LlvmTriple);
         const auto k_Outcome = Agni::Lowering::Lower(program, partition, 0, {}, types, sink);
         const auto k_Text = sink.Finish();
         if (!k_Outcome.Ok() || k_Outcome.m_Counts.m_CrossUnitCallees != expected ||
@@ -210,7 +210,7 @@ auto CheckImports() -> bool
 
     inner.m_SummarySkipped = true;
     Agni::Lowering::IrTypes types;
-    Agni::Lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
+    Agni::Lowering::TextSink sink(types, target.m_LlvmDatalayout, target.m_LlvmTriple);
     const auto k_Stale = Agni::Lowering::Lower(program, partition, 0, {}, types, sink);
     return k_Stale.SummaryStale() && !types.m_OnNamed;
 }
@@ -231,7 +231,7 @@ auto CheckDropQueue() -> bool
 
     const auto& target = *program.m_Target;
     Agni::Lowering::IrTypes types;
-    Agni::Lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
+    Agni::Lowering::TextSink sink(types, target.m_LlvmDatalayout, target.m_LlvmTriple);
     const auto k_Outcome = Agni::Lowering::Lower(program, partition, 0, {}, types, sink);
     const auto k_Text = sink.Finish();
     if (!k_Outcome.Ok() || k_Outcome.m_Counts.m_Functions != 3 ||
@@ -279,7 +279,7 @@ auto CheckPointerThunk() -> bool
 
     const auto& target = *program.m_Target;
     Agni::Lowering::IrTypes types;
-    Agni::Lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
+    Agni::Lowering::TextSink sink(types, target.m_LlvmDatalayout, target.m_LlvmTriple);
     const auto k_Outcome = Agni::Lowering::Lower(program, partition, 0, {}, types, sink);
     const auto k_Text = sink.Finish();
     if (!k_Outcome.Ok() || k_Outcome.m_Counts.m_Functions != 2 || k_Text.find("crux_fnthunk$") == std::string::npos ||

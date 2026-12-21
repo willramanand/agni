@@ -25,28 +25,28 @@ namespace
 auto TargetCapabilities() -> std::string
 {
     std::string result = "[";
-    std::vector<const TargetDescription*> ordered{&host_target()};
-    for (const auto& target : target_descriptions())
+    std::vector<const TargetDescription*> ordered{&HostTarget()};
+    for (const auto& target : TargetDescriptions())
     {
-        if (std::string_view(target.name) != host_target().name)
+        if (std::string_view(target.m_Name) != HostTarget().m_Name)
         {
             ordered.push_back(&target);
         }
     }
     for (std::size_t i = 0; i < ordered.size(); ++i)
     {
-        auto description = target_description_json(*ordered[i]);
+        auto description = TargetDescriptionJson(*ordered[i]);
         description.pop_back();
         if (i)
         {
             result += ',';
         }
-        result += description + ",\"triple\":" + Agni::Support::JsonString(ordered[i]->llvm_triple) +
+        result += description + ",\"triple\":" + Agni::Support::JsonString(ordered[i]->m_LlvmTriple) +
                   ",\"code_generation\":" +
-                  Agni::Support::JsonString(native_target_available(*ordered[i]) ? "host_only" : "codegen_only") +
+                  Agni::Support::JsonString(NativeTargetAvailable(*ordered[i]) ? "host_only" : "codegen_only") +
                   ",\"native_execution\":" +
-                  Agni::Support::JsonString(native_target_available(*ordered[i]) ? "available_requires_host_C_toolchain"
-                                                                                 : "unavailable") +
+                  Agni::Support::JsonString(NativeTargetAvailable(*ordered[i]) ? "available_requires_host_C_toolchain"
+                                                                               : "unavailable") +
                   ",\"standard_library\":\"source_modules\"}";
     }
     return result + ']';
@@ -60,7 +60,7 @@ void PrintCapabilities(const TargetDescription& selected)
                  "\",\"language_version\":\"" CRUX_LANGUAGE_VERSION
                  "\",\"syntax_addendum_version\":\"" CRUX_SYNTAX_ADDENDUM_VERSION
                  "\",\"llvm_version\":\"" CRUX_LLVM_VERSION "\",\"host\":"
-              << Agni::Support::JsonString(host_target().name)
+              << Agni::Support::JsonString(HostTarget().m_Name)
               << ",\"formatter\":{\"command\":\"agni "
                  "fmt\",\"engine\":\"shared_frontend\","
                  "\"syntax\":\"implemented_parser_subset\",\"semantic_checking\":"
@@ -68,13 +68,13 @@ void PrintCapabilities(const TargetDescription& selected)
                  "\"cross_target_checking\":true,\"cross_compilation\":\"native_"
                  "builds_unsupported\","
                  "\"target_model\":"
-              << target_description_json(selected) << ",\"builtin_annotations\":" << Annotations::CapabilitiesJson()
+              << TargetDescriptionJson(selected) << ",\"builtin_annotations\":" << Annotations::CapabilitiesJson()
               << ",\"targets\":"
               << TargetCapabilities()
               // H1.5 slice 5c: the --sanitize= sets this compiler builds for the
               // selected target.
               << ",\"sanitizers\":"
-              << sanitizers_json(selected)
+              << SanitizersJson(selected)
               // H1.7: the --debug= levels (H1.1-H1.3; DWARF on ELF, CodeView +
               // PDB on Windows).
               << ",\"debug_info\":[\"none\",\"lines\",\"full\"],"
@@ -116,7 +116,7 @@ auto HandleInformationRequest(const FileRequest& request, Source& source) -> boo
                           Diagnostic{"E0005", "capabilities takes no source input", {0, 0}, source.Locate({0, 0})});
             return true;
         }
-        const auto* selected = find_target(request.m_Target);
+        const auto* selected = FindTarget(request.m_Target);
         if (!selected)
         {
             RecordFailure(source, Diagnostic{"E0901",

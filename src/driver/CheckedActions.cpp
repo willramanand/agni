@@ -59,8 +59,8 @@ auto CheckLint(FileSession& session, const FilePlan& filePlan, const Program& pr
     auto& active = session.m_Active;
     auto& checks = session.m_Checks;
     active = "lint";
-    if (auto lintDiags = try_lint_with_policy(program, nullptr, fileRequest.m_StrictBuild, filePlan.m_SourcePlan.get(),
-                                              exporter.m_GeneratedTree);
+    if (auto lintDiags = TryLintWithPolicy(program, nullptr, fileRequest.m_StrictBuild, filePlan.m_SourcePlan.get(),
+                                           exporter.m_GeneratedTree);
         !lintDiags)
     {
         return RecordError(source, "E0005", "invalid lint policy: " + lintDiags.error());
@@ -157,7 +157,7 @@ auto WriteDocumentation(FileSession& session, const FilePlan& filePlan, const Pr
     Doc::SourceTexts sources;
     const auto k_Text =
         Doc::DocJson(program, filePlan.m_SourcePlan.get(), fileRequest.m_HtmlFormat ? &sources : nullptr);
-    progress::stop();
+    Progress::Stop();
     source.Report(false, checks, "check",
                   fileRequest.m_Target); // warnings, stderr
     if (fileRequest.m_HtmlFormat)
@@ -303,24 +303,24 @@ auto FinishCheck(FileSession& session, Program& program, OutputGuard& outputGuar
             return 1;
         }
     }
-    progress::stop();
+    Progress::Stop();
     source.Report(fileRequest.m_Json, checks, "check", fileRequest.m_Target, std::cout, std::cerr,
                   fileRequest.m_DenyWarnings, fileRequest.m_Version);
     for (const auto& unit : program.m_Units)
     {
         for (const auto& f : unit->m_Module.m_Functions)
         {
-            timings.counters.bodies_unparsed += f.m_LazyBody.m_End != 0 ? 1 : 0;
+            timings.m_Counters.m_BodiesUnparsed += f.m_LazyBody.m_End != 0 ? 1 : 0;
         }
     }
     if (!fileRequest.m_TimingsPath.empty())
     {
-        timings.counters.instance_verdict_hits = program.m_InstanceVerdictCheckerHits;
-        timings.counters.instance_verdict_misses = program.m_InstanceVerdictCheckerMisses;
-        timings.counters.split_surface_cutoffs = summaries ? summaries->m_SplitSurfaceCutoffs : 0;
-        timings.counters.split_surface_invalidations = summaries ? summaries->m_SplitSurfaceInvalidations : 0;
-        timings.counters.summary_view_edges = program.m_SummaryViewEdges;
-        if (auto wr = TryWriteWholeFile(fileRequest.m_TimingsPath, timings.json(native_tools::IsLlvmMapped())); !wr)
+        timings.m_Counters.m_InstanceVerdictHits = program.m_InstanceVerdictCheckerHits;
+        timings.m_Counters.m_InstanceVerdictMisses = program.m_InstanceVerdictCheckerMisses;
+        timings.m_Counters.m_SplitSurfaceCutoffs = summaries ? summaries->m_SplitSurfaceCutoffs : 0;
+        timings.m_Counters.m_SplitSurfaceInvalidations = summaries ? summaries->m_SplitSurfaceInvalidations : 0;
+        timings.m_Counters.m_SummaryViewEdges = program.m_SummaryViewEdges;
+        if (auto wr = TryWriteWholeFile(fileRequest.m_TimingsPath, timings.Json(NativeTools::IsLlvmMapped())); !wr)
         {
             RecordError(source, "E9000", wr.error());
             return 1;

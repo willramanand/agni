@@ -291,7 +291,7 @@ auto Counters() noexcept -> CacheCounters&
 
 auto AstTraceEnabled() -> bool
 {
-    if (!daemon_is_server_process())
+    if (!DaemonIsServerProcess())
     {
         return false;
     }
@@ -301,7 +301,7 @@ auto AstTraceEnabled() -> bool
 
 auto SnapshotTraceEnabled() -> bool
 {
-    if (!daemon_is_server_process())
+    if (!DaemonIsServerProcess())
     {
         return false;
     }
@@ -325,7 +325,7 @@ void TraceSnapshotLine(std::string_view line)
 
 auto AstFaultMode() -> std::string
 {
-    if (!daemon_is_server_process())
+    if (!DaemonIsServerProcess())
     {
         return {};
     }
@@ -364,7 +364,7 @@ void StoreModuleSourceImpl(const Fs::path& canonicalPath, const FileStatMeta& st
                            std::vector<Span> skipSpans, std::shared_ptr<const std::string> encodedAst,
                            uint64_t nodeCount)
 {
-    if (!daemon_is_server_process() || !source.m_Diagnostics.empty() || !source.m_Warnings.empty())
+    if (!DaemonIsServerProcess() || !source.m_Diagnostics.empty() || !source.m_Warnings.empty())
     {
         return;
     }
@@ -403,7 +403,7 @@ void StoreModuleSourceImpl(const Fs::path& canonicalPath, const FileStatMeta& st
 auto DaemonLookupModuleAst(const Fs::path& canonicalPath, size_t sourceLimit, ModuleAstLookup& out) -> bool
 {
     out = ModuleAstLookup{};
-    if (!daemon_is_server_process())
+    if (!DaemonIsServerProcess())
     {
         return false;
     }
@@ -583,7 +583,7 @@ void DaemonStoreModuleSource(const Fs::path& canonicalPath, const FileStatMeta& 
 void DaemonStoreModuleAst(const Fs::path& canonicalPath, const FileStatMeta& stat, const Source& source,
                           const std::vector<Span>& skipSpans, const Module& module)
 {
-    if (!daemon_is_server_process() || !source.m_Diagnostics.empty() || !source.m_Warnings.empty())
+    if (!DaemonIsServerProcess() || !source.m_Diagnostics.empty() || !source.m_Warnings.empty())
     {
         return;
     }
@@ -637,7 +637,7 @@ auto DaemonAstFaultInjectionActive() noexcept -> bool
 auto DaemonLookupStatIndex(const Fs::path& file, const Digest& secret,
                            std::unordered_map<std::string, StatIndexEntry>& out) -> bool
 {
-    if (!daemon_is_server_process())
+    if (!DaemonIsServerProcess())
     {
         return false;
     }
@@ -664,7 +664,7 @@ auto DaemonLookupStatIndex(const Fs::path& file, const Digest& secret,
 void DaemonStoreStatIndex(const Fs::path& file, const Digest& secret,
                           const std::unordered_map<std::string, StatIndexEntry>& entries)
 {
-    if (!daemon_is_server_process())
+    if (!DaemonIsServerProcess())
     {
         return;
     }
@@ -684,7 +684,7 @@ void DaemonStoreStatIndex(const Fs::path& file, const Digest& secret,
 
 auto DaemonLookupSummaryFile(const Fs::path& file, const Digest& secret) -> std::optional<SummaryFile>
 {
-    if (!daemon_is_server_process())
+    if (!DaemonIsServerProcess())
     {
         return std::nullopt;
     }
@@ -709,7 +709,7 @@ auto DaemonLookupSummaryFile(const Fs::path& file, const Digest& secret) -> std:
 
 void DaemonStoreSummaryFile(const Fs::path& file, const Digest& secret, const SummaryFile& summary)
 {
-    if (!daemon_is_server_process())
+    if (!DaemonIsServerProcess())
     {
         return;
     }
@@ -727,7 +727,7 @@ void DaemonStoreSummaryFile(const Fs::path& file, const Digest& secret, const Su
 
 auto DaemonLookupSummaryReach(const Fs::path& file, const Digest& secret) -> std::optional<SummaryReachMap>
 {
-    if (!daemon_is_server_process())
+    if (!DaemonIsServerProcess())
     {
         return std::nullopt;
     }
@@ -752,7 +752,7 @@ auto DaemonLookupSummaryReach(const Fs::path& file, const Digest& secret) -> std
 
 void DaemonStoreSummaryReach(const Fs::path& file, const Digest& secret, const SummaryReachMap& reach)
 {
-    if (!daemon_is_server_process())
+    if (!DaemonIsServerProcess())
     {
         return;
     }
@@ -772,7 +772,7 @@ void DaemonStoreSummaryReach(const Fs::path& file, const Digest& secret, const S
 
 auto DaemonTakeWarmProgram(const std::string& contextKey) -> std::unique_ptr<WarmProgramEntry>
 {
-    if (!daemon_is_server_process())
+    if (!DaemonIsServerProcess())
     {
         return nullptr;
     }
@@ -786,7 +786,7 @@ auto DaemonTakeWarmProgram(const std::string& contextKey) -> std::unique_ptr<War
 
 void DaemonStoreWarmProgram(std::unique_ptr<WarmProgramEntry> entry)
 {
-    if (!daemon_is_server_process() || !entry || !entry->m_Program || entry->m_ContextKey.empty())
+    if (!DaemonIsServerProcess() || !entry || !entry->m_Program || entry->m_ContextKey.empty())
     {
         return;
     }
@@ -801,7 +801,7 @@ void DaemonStoreWarmProgram(std::unique_ptr<WarmProgramEntry> entry)
 auto DaemonLookupStdSnapshot(const Digest& secret, const Digest& expectedContextDigest, const Digest& contentMac,
                              size_t byteSize) -> std::optional<StdSnapshot>
 {
-    if (!daemon_is_server_process())
+    if (!DaemonIsServerProcess())
     {
         return std::nullopt;
     }
@@ -830,7 +830,7 @@ auto DaemonLookupStdSnapshot(const Digest& secret, const Digest& expectedContext
 void DaemonStoreStdSnapshot(const Digest& secret, const Digest& expectedContextDigest, const Digest& contentMac,
                             size_t byteSize, const StdSnapshot& snapshot)
 {
-    if (!daemon_is_server_process())
+    if (!DaemonIsServerProcess())
     {
         return;
     }
@@ -850,7 +850,7 @@ auto DaemonLookupPackageSnapshot(const Fs::path& file, const Digest& secret, std
     -> bool
 {
     out = PackageSnapshotLookup{};
-    if (!daemon_is_server_process())
+    if (!DaemonIsServerProcess())
     {
         return false;
     }
@@ -977,7 +977,7 @@ void DaemonStorePackageSnapshot(const Fs::path& file, const Digest& secret, std:
                                 const Digest& expectedContextDigest, const FileStatMeta& stat,
                                 const Digest& contentDigest, const PackageSnapshot& snapshot)
 {
-    if (!daemon_is_server_process())
+    if (!DaemonIsServerProcess())
     {
         return;
     }

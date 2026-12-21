@@ -42,9 +42,9 @@ void CheckEligibility()
     };
     const Agni::Lowering::ErrorTraceScope k_Disabled(false);
     int accepted = 0;
-    for (const auto& target : Agni::target_descriptions())
+    for (const auto& target : Agni::TargetDescriptions())
     {
-        const std::string_view k_Name(target.name);
+        const std::string_view k_Name(target.m_Name);
         const bool k_Supported = k_Name == "windows-x64" || k_Name == "linux-x64";
         Require(k_Eligible(target) == k_Supported, k_Name);
         if (!k_Supported)

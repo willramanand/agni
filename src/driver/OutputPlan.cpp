@@ -102,7 +102,7 @@ auto PrepareBuildOutput(FileSession& session, const FilePlan& filePlan, const Bu
     {
         // RF2.a1: `<name>.dll` / `<name>.lib` on Windows, `lib<name>.so` /
         // `lib<name>.a`.
-        const bool k_Windows = std::string_view(filePlan.m_Selected->os) == "windows";
+        const bool k_Windows = std::string_view(filePlan.m_Selected->m_Os) == "windows";
         const bool k_Shared = fileRequest.m_LibraryKind == "shared" || fileRequest.m_LibraryKind == "reloadable";
         fileRequest.m_Output = k_StateRoot / "build" /
                                ((k_Windows ? "" : "lib") + program.m_Units[0]->m_Module.m_Name +

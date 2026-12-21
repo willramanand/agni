@@ -31,7 +31,7 @@ namespace Fs = std::filesystem;
 auto TryResolve(const Fs::path& root, bool locked, bool prepare, bool offline, const Fs::path& logicalRoot)
     -> std::expected<Graph, Error>
 {
-    const auto k_GitFetch = !prepare ? GitFetch::unprepared : offline ? GitFetch::offline : GitFetch::allowed;
+    const auto k_GitFetch = !prepare ? GitFetch::Unprepared : offline ? GitFetch::Offline : GitFetch::Allowed;
     const auto k_Scope = Internal::FindLockScope(root, logicalRoot);
     if (!k_Scope)
     {

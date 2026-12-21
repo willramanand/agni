@@ -310,7 +310,7 @@ auto Checker::InterpolationHandler(E& e) -> bool
         {
             return false;
         }
-        if (k_IsWrite && !is_owned_string_type(*target))
+        if (k_IsWrite && !IsOwnedStringType(*target))
         {
             return false;
         }
@@ -343,7 +343,7 @@ auto Checker::InterpolationHandler(E& e) -> bool
         {
             return false;
         }
-        if (k_IsWrite && !is_owned_string_type(*target))
+        if (k_IsWrite && !IsOwnedStringType(*target))
         {
             return false;
         }
@@ -636,7 +636,7 @@ auto Checker::InterpolationHandler(E& e) -> bool
 void Checker::RejectTry(DiagnosticRules::Rule rule, const Expr& attempt, std::string message, std::string note,
                         const Expr* operand)
 {
-    auto diagnostic = DiagnosticRules::error(m_S, rule, attempt.m_Span, std::move(message),
+    auto diagnostic = DiagnosticRules::Error(m_S, rule, attempt.m_Span, std::move(message),
                                              attempt.m_Kind == Expr::Kind::New ? "try-new"
                                              : attempt.m_Text == "$return"     ? "return"
                                                                                : "try",

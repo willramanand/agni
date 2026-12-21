@@ -16,7 +16,7 @@ auto LlvmIr(const Program& program, const Partition& partition, size_t cgu, cons
 {
     const auto& target = *program.m_Target;
     Lowering::IrTypes types;
-    Lowering::TextSink sink(types, target.llvm_datalayout, target.llvm_triple);
+    Lowering::TextSink sink(types, target.m_LlvmDatalayout, target.m_LlvmTriple);
     auto outcome = Lowering::Lower(program, partition, cgu, options, types, sink);
     if (!outcome.Ok())
     {

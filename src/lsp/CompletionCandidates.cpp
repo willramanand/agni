@@ -528,28 +528,28 @@ public:
     {
         const bool k_Pointer = value && (value->Pointer() || value->NullNiche());
         const bool k_Flag = value && value->m_Form == Type::Form::Named && value->m_Name.Str() == "bool";
-        for (const auto& op : Agni::atomic_methods)
+        for (const auto& op : Agni::k_AtomicMethods)
         {
-            if (!Agni::atomic_method_allowed(op, k_Pointer, k_Flag))
+            if (!Agni::AtomicMethodAllowed(op, k_Pointer, k_Flag))
             {
                 continue;
             }
             const std::string_view k_Orders =
-                op.orders == 2 ? ", success: MemoryOrder, failure: MemoryOrder" : ", order: MemoryOrder";
+                op.m_Orders == 2 ? ", success: MemoryOrder, failure: MemoryOrder" : ", order: MemoryOrder";
             for (const bool k_IsExplicit : {false, true})
             {
-                std::string name(op.name);
+                std::string name(op.m_Name);
                 if (k_IsExplicit)
                 {
                     name += "_explicit";
                 }
                 std::string detail = "fn ";
-                detail.append(name).append("(").append(op.parameters);
+                detail.append(name).append("(").append(op.m_Parameters);
                 if (k_IsExplicit)
                 {
                     detail.append(k_Orders);
                 }
-                detail.append(")").append(op.result);
+                detail.append(")").append(op.m_Result);
                 Add({std::move(name),
                      static_cast<int>(ItemKind::MethodItem),
                      Group::Items,

@@ -76,7 +76,7 @@ auto FieldAlignment(std::uint64_t natural, const Structure& record, const Field&
                                       {
                                           return a.m_Space == "layout" && a.m_Name == "packed" && a.m_Number;
                                       });
-    if (record.m_CLayout && k_Pragma && std::string_view{target.abi} != "msvc")
+    if (record.m_CLayout && k_Pragma && std::string_view{target.m_Abi} != "msvc")
     {
         return std::min(std::max(natural, k_Raise),
                         k_Cap); // Itanium: the pack caps the raise (L13)
@@ -134,7 +134,7 @@ auto CStructPlaces(const Structure& record, const std::vector<StorageLayout>& fi
     RecordPlaces out;
     out.m_Fields.resize(fields.size());
     std::uint64_t align = 1;
-    if (std::string_view{target.abi} != "msvc")
+    if (std::string_view{target.m_Abi} != "msvc")
     {
         // clang ItaniumRecordLayoutBuilder::LayoutBitField: a bitfield that would
         // cross the aligned unit of its declared type starts at the next such unit.

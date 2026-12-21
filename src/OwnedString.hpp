@@ -2,11 +2,13 @@
 
 #include "model/Type.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 // Owned String is a nominal standard-library type. StringView has a separate
 // language role. Inspect the resolved type so source-level aliases work too.
-inline bool is_owned_string_type(const Type& type) {
+inline auto IsOwnedStringType(const Type& type) -> bool
+{
     return type.m_Form == Type::Form::Named && type.m_Name == "std.string.String";
 }
 

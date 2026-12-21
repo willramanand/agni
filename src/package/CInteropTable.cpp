@@ -182,15 +182,15 @@ auto CInteropFromToml(const toml::node& node, bool isRoot) -> std::expected<CInt
     const auto k_CanonicalTargetKey = [&](std::string_view raw,
                                           const std::string& where) -> std::expected<std::string, Error>
     {
-        if (const auto* t = find_target(raw))
+        if (const auto* t = FindTarget(raw))
         {
-            return std::string(t->name);
+            return std::string(t->m_Name);
         }
-        for (const auto& desc : target_descriptions())
+        for (const auto& desc : TargetDescriptions())
         {
-            if (desc.llvm_triple == raw)
+            if (desc.m_LlvmTriple == raw)
             {
-                return std::string(desc.name);
+                return std::string(desc.m_Name);
             }
         }
         return PackageError("PKG0001", where + " unknown target '" + ShownKey(raw) + "'");
@@ -270,7 +270,7 @@ auto CInteropFromToml(const toml::node& node, bool isRoot) -> std::expected<CInt
             }
             else if (k_K == "libs")
             {
-                const auto k_List = k_ListOf(value, where + " libs", max_link_libraries);
+                const auto k_List = k_ListOf(value, where + " libs", k_MaxLinkLibraries);
                 if (!k_List)
                 {
                     return std::unexpected(k_List.error());
@@ -282,7 +282,7 @@ auto CInteropFromToml(const toml::node& node, bool isRoot) -> std::expected<CInt
                     {
                         return std::unexpected(k_Lib.error());
                     }
-                    if (!valid_link_library(*k_Lib) || k_Lib->find("..") != std::string::npos)
+                    if (!ValidLinkLibrary(*k_Lib) || k_Lib->find("..") != std::string::npos)
                     {
                         return PackageError("PKG0001", where + " libs must be bare library names");
                     }

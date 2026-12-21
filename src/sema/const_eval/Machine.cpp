@@ -60,7 +60,7 @@ auto Machine::SubstituteMeta(const Type& t) const -> Type
 
 auto Machine::Concrete(const Type& t) const -> Type
 {
-    const Type k_Substituted = m_InstanceOf ? m_Generics->substitute(*m_InstanceOf, m_InstanceArgs, t) : t;
+    const Type k_Substituted = m_InstanceOf ? m_Generics->m_Substitute(*m_InstanceOf, m_InstanceArgs, t) : t;
     return SubstituteMeta(k_Substituted);
 }
 
@@ -80,9 +80,9 @@ auto Machine::Charge(uint64_t n, Span at) -> bool
     {
         return false;
     }
-    if (n > ConstEval::step_budget - m_Steps)
+    if (n > ConstEval::k_StepBudget - m_Steps)
     {
-        Fail("const fn evaluation ran over its budget of " + std::to_string(step_budget) + " steps (an endless loop?)",
+        Fail("const fn evaluation ran over its budget of " + std::to_string(k_StepBudget) + " steps (an endless loop?)",
              at);
         return false;
     }
@@ -97,16 +97,16 @@ auto Machine::Tick(Span at) -> bool
 
 auto Machine::Cells(const Value& v) -> uint64_t
 {
-    if (v.text)
+    if (v.m_Text)
     {
-        return std::max<uint64_t>(1, v.text->size());
+        return std::max<uint64_t>(1, v.m_Text->size());
     }
-    if (v.parts.empty())
+    if (v.m_Parts.empty())
     {
         return 1;
     }
     uint64_t n = 0;
-    for (const Value& part : v.parts)
+    for (const Value& part : v.m_Parts)
     {
         n += Cells(part);
     }
@@ -117,7 +117,7 @@ auto Machine::Cells(const Value& v) -> uint64_t
 // is in the read's own step).
 auto Machine::Copied(const Value& v, Span at) -> Value
 {
-    if (!v.parts.empty() && !Charge(Cells(v), at))
+    if (!v.m_Parts.empty() && !Charge(Cells(v), at))
     {
         return {};
     }
@@ -141,16 +141,16 @@ auto Machine::ZeroValue(const Type& t, Span at) -> Value
                 return {};
             }
             const uint64_t k_Each = Cells(k_Elem);
-            if (k_Each > step_budget / t.m_Length)
+            if (k_Each > k_StepBudget / t.m_Length)
             {
-                Charge(step_budget + 1, at);
+                Charge(k_StepBudget + 1, at);
                 return {};
             }
             if (!Charge(k_Each * t.m_Length, at))
             {
                 return {};
             }
-            out.parts.assign(static_cast<size_t>(t.m_Length), k_Elem);
+            out.m_Parts.assign(static_cast<size_t>(t.m_Length), k_Elem);
         }
         return out;
     }
@@ -158,7 +158,7 @@ auto Machine::ZeroValue(const Type& t, Span at) -> Value
     {
         return Value{0};
     }
-    if (m_Generics && m_Generics->allow_uninit_raw && (t.Pointer() || t.FnPointer()))
+    if (m_Generics && m_Generics->m_AllowUninitRaw && (t.Pointer() || t.FnPointer()))
     {
         return Value{0};
     }
@@ -171,22 +171,22 @@ auto Machine::ZeroValue(const Type& t, Span at) -> Value
         if (t.StringView())
         {
             Value out;
-            out.text = "";
+            out.m_Text = "";
             return out;
         }
-        if (m_Generics && m_Generics->program)
+        if (m_Generics && m_Generics->m_Program)
         {
-            const Program& prog = *m_Generics->program;
+            const Program& prog = *m_Generics->m_Program;
             if (prog.m_Structures)
             {
                 if (const auto k_It = prog.m_Structures->find(t.m_Name);
                     k_It != prog.m_Structures->end() && !k_It->second->m_CUnion)
                 {
                     Value out;
-                    out.parts.reserve(k_It->second->m_Fields.size());
+                    out.m_Parts.reserve(k_It->second->m_Fields.size());
                     for (const auto& fld : k_It->second->m_Fields)
                     {
-                        out.parts.push_back(ZeroValue(fld.m_Type, at));
+                        out.m_Parts.push_back(ZeroValue(fld.m_Type, at));
                         if (Failed())
                         {
                             return {};
@@ -207,10 +207,10 @@ auto Machine::ZeroValue(const Type& t, Span at) -> Value
                             continue;
                         }
                         Value out{static_cast<Wide>(vi)};
-                        out.parts.reserve(variants[vi].m_Fields.size());
+                        out.m_Parts.reserve(variants[vi].m_Fields.size());
                         for (const auto& fld : variants[vi].m_Fields)
                         {
-                            out.parts.push_back(ZeroValue(fld.m_Type, at));
+                            out.m_Parts.push_back(ZeroValue(fld.m_Type, at));
                             if (Failed())
                             {
                                 return {};
@@ -265,7 +265,7 @@ auto Machine::Binary(const Expr& e) -> Wide
     const Type& t = e.m_Args[0]->m_Type;
     if (Floating(t))
     {
-        return FloatBinary(e, float_value(k_A), float_value(k_B));
+        return FloatBinary(e, FloatValue(k_A), FloatValue(k_B));
     }
     if (op == "==")
     {
@@ -377,7 +377,7 @@ auto Machine::FloatBinary(const Expr& e, double a, double b) -> Wide
 
 auto Machine::EvalWideValue(const Expr& e) -> Wide
 {
-    return Eval(e).bits;
+    return Eval(e).m_Bits;
 }
 
 // L-7 slice 4b: the local a place chain (`x`, `x.f`, `x[i].g`) names, or nullptr when `e`
@@ -412,19 +412,19 @@ auto Machine::Part(Value& base, const Expr& e) -> Value*
     {
         return nullptr;
     }
-    if (k_At < 0 || k_At >= Wide(base.parts.size()))
+    if (k_At < 0 || k_At >= Wide(base.m_Parts.size()))
     {
         if (e.m_Kind == Expr::Kind::Index)
         {
             Fail("index " + std::to_string(static_cast<long long>(k_At)) + " out of bounds for length " +
-                     std::to_string(base.parts.size()) + " in const fn evaluation",
+                     std::to_string(base.m_Parts.size()) + " in const fn evaluation",
                  e.m_Span);
             return nullptr;
         }
         Fail("this field has no value in const fn evaluation", e.m_Span);
         return nullptr;
     }
-    return &base.parts[static_cast<size_t>(k_At)];
+    return &base.m_Parts[static_cast<size_t>(k_At)];
 }
 
 auto Machine::Aggregate(const Expr& e) -> Value
@@ -441,28 +441,28 @@ auto Machine::Aggregate(const Expr& e) -> Value
         // allocated: nested repeats multiply, so `[[[0u8; 1000]; 1000]; 1000]` fails here
         // instead of allocating 1e9 cells.
         const uint64_t k_Each = Cells(k_Element);
-        if (e.m_Type.m_Length != 0 && k_Each > step_budget / e.m_Type.m_Length)
+        if (e.m_Type.m_Length != 0 && k_Each > k_StepBudget / e.m_Type.m_Length)
         {
-            Charge(step_budget + 1, e.m_Span); // the product alone is over the budget
+            Charge(k_StepBudget + 1, e.m_Span); // the product alone is over the budget
             return {};
         }
         if (!Charge(k_Each * e.m_Type.m_Length, e.m_Span))
         {
             return {};
         }
-        out.parts.assign(static_cast<size_t>(e.m_Type.m_Length), k_Element);
+        out.m_Parts.assign(static_cast<size_t>(e.m_Type.m_Length), k_Element);
         return out;
     }
-    out.parts.resize(e.m_Args.size());
+    out.m_Parts.resize(e.m_Args.size());
     for (size_t i = 0; i < e.m_Args.size(); ++i)
     {
         const size_t k_At = e.m_Kind == Expr::Kind::Initializer ? e.m_FieldIndices[i] : i;
-        if (k_At >= out.parts.size())
+        if (k_At >= out.m_Parts.size())
         {
             Fail("a `c union` value cannot run in const fn evaluation", e.m_Span);
             return {};
         }
-        out.parts[k_At] = Eval(*e.m_Args[i]);
+        out.m_Parts[k_At] = Eval(*e.m_Args[i]);
         if (Failed())
         {
             return {};
@@ -495,7 +495,7 @@ auto Machine::Eval(const Expr& e) -> Value
                 return {};
             }
             Value v;
-            v.text = e.m_Text;
+            v.m_Text = e.m_Text;
             return v;
         }
         break;
@@ -506,7 +506,7 @@ auto Machine::Eval(const Expr& e) -> Value
     case Expr::Kind::OptionalTest:
         if (e.m_Args.size() == 1 && e.m_Args[0])
         {
-            const bool k_Present = Eval(*e.m_Args[0]).bits != 0;
+            const bool k_Present = Eval(*e.m_Args[0]).m_Bits != 0;
             if (Failed())
             {
                 return {};
@@ -518,7 +518,7 @@ auto Machine::Eval(const Expr& e) -> Value
         if (e.m_Args.size() == 1 && e.m_Args[0])
         {
             Value v(1);
-            v.parts.push_back(Eval(*e.m_Args[0]));
+            v.m_Parts.push_back(Eval(*e.m_Args[0]));
             if (Failed())
             {
                 return {};
@@ -592,7 +592,7 @@ auto Machine::Eval(const Expr& e) -> Value
         }
         if (e.m_Text == "-")
         {
-            return Floating(e.m_Type) ? Encode(-float_value(k_A), e.m_Type) : Checked(-k_A, e.m_Type, "-", e.m_Span);
+            return Floating(e.m_Type) ? Encode(-FloatValue(k_A), e.m_Type) : Checked(-k_A, e.m_Type, "-", e.m_Span);
         }
         if (e.m_Text == "~")
         {
@@ -615,7 +615,7 @@ auto Machine::Eval(const Expr& e) -> Value
             if (Floating(e.m_Type))
             {
                 // Integer operands fit 64 bits (no wider integer type).
-                const double k_AsFloat = k_FromFloat ? float_value(k_A)
+                const double k_AsFloat = k_FromFloat ? FloatValue(k_A)
                                          : k_A < 0   ? static_cast<double>(static_cast<int64_t>(k_A))
                                                      : static_cast<double>(static_cast<uint64_t>(k_A));
                 return Encode(k_AsFloat, e.m_Type);
@@ -624,10 +624,10 @@ auto Machine::Eval(const Expr& e) -> Value
             {
                 // Spec section 5: float -> integer `as` truncates toward zero, then traps
                 // on NaN, infinities and out-of-range values.
-                const double k_F = std::trunc(float_value(k_A));
+                const double k_F = std::trunc(FloatValue(k_A));
                 if (!std::isfinite(k_F) || k_F >= 0x1p64 || k_F < -0x1p63)
                 {
-                    Fail("'as' of " + std::to_string(float_value(k_A)) + " overflows " + e.m_Type.m_Name.Str() +
+                    Fail("'as' of " + std::to_string(FloatValue(k_A)) + " overflows " + e.m_Type.m_Name.Str() +
                              " in const fn evaluation",
                          e.m_Span);
                     return {};
@@ -640,7 +640,7 @@ auto Machine::Eval(const Expr& e) -> Value
         }
         break;
     case Expr::Kind::Call:
-        if (IsStdMetaBuiltin(e, m_Generics ? m_Generics->program : nullptr))
+        if (IsStdMetaBuiltin(e, m_Generics ? m_Generics->m_Program : nullptr))
         {
             return MetaCall(e);
         }
@@ -676,7 +676,7 @@ auto Machine::Eval(const Expr& e) -> Value
         // L-7 slice 6: a layout query over a type parameter, answered per instance.
         if (e.m_LayoutQuery && m_Generics && (e.m_Text == "size_of" || e.m_Text == "align_of"))
         {
-            if (const auto k_Laid = m_Generics->layout(e.m_Text, Concrete(e.m_CastType)))
+            if (const auto k_Laid = m_Generics->m_Layout(e.m_Text, Concrete(e.m_CastType)))
             {
                 return *k_Laid;
             }
@@ -696,30 +696,30 @@ auto Machine::Eval(const Expr& e) -> Value
             }
             const auto [k_Hi, k_Lo] = ReflectTypeId(k_Target);
             Value out;
-            out.parts.emplace_back(Wide(k_Hi));
-            out.parts.emplace_back(Wide(k_Lo));
+            out.m_Parts.emplace_back(Wide(k_Hi));
+            out.m_Parts.emplace_back(Wide(k_Lo));
             return out;
         }
         if (e.m_Text == "meta_has_hidden")
         {
-            if (!m_Generics || !m_Generics->program)
+            if (!m_Generics || !m_Generics->m_Program)
             {
                 Fail("meta::has_hidden cannot run here at compile time", e.m_Span);
                 return {};
             }
-            return MetaHasHidden(*m_Generics->program, Concrete(e.m_CastType), m_Generics->site_module) ? Wide{1}
-                                                                                                        : Wide{0};
+            return MetaHasHidden(*m_Generics->m_Program, Concrete(e.m_CastType), m_Generics->m_SiteModule) ? Wide{1}
+                                                                                                           : Wide{0};
         }
         if (e.m_Text == "meta_fn_annotation" || e.m_Text == "meta_fn_has_annotation")
         {
-            if (!m_Generics || !m_Generics->program)
+            if (!m_Generics || !m_Generics->m_Program)
             {
                 Fail("meta::annotation cannot run here at compile time", e.m_Span);
                 return {};
             }
             const Type k_Ann = Concrete(e.m_CastType);
             const std::vector<UserAnnotation>* list = nullptr;
-            for (const auto& unit : m_Generics->program->m_Units)
+            for (const auto& unit : m_Generics->m_Program->m_Units)
             {
                 for (const auto& fnItem : unit->m_Module.m_Functions)
                 {
@@ -744,13 +744,13 @@ auto Machine::Eval(const Expr& e) -> Value
                 return {};
             }
             const Type k_From = m_Generics ? Concrete(e.m_Args[0]->m_Type) : e.m_Args[0]->m_Type;
-            if (m_Generics && m_Generics->program && m_Generics->program->m_Enumerations &&
+            if (m_Generics && m_Generics->m_Program && m_Generics->m_Program->m_Enumerations &&
                 k_From.m_Form == Type::Form::Named)
             {
-                if (const auto k_En = m_Generics->program->m_Enumerations->find(k_From.m_Name);
-                    k_En != m_Generics->program->m_Enumerations->end() && k_En->second->HasBackingInt())
+                if (const auto k_En = m_Generics->m_Program->m_Enumerations->find(k_From.m_Name);
+                    k_En != m_Generics->m_Program->m_Enumerations->end() && k_En->second->HasBackingInt())
                 {
-                    const auto k_Idx = static_cast<size_t>(v.bits);
+                    const auto k_Idx = static_cast<size_t>(v.m_Bits);
                     if (k_Idx < k_En->second->m_Variants.size())
                     {
                         return Value{k_En->second->m_Variants[k_Idx].m_DiscriminantValue};
@@ -766,14 +766,14 @@ auto Machine::Eval(const Expr& e) -> Value
             {
                 return {};
             }
-            if (!m_Generics || !m_Generics->program || !m_Generics->program->m_Enumerations)
+            if (!m_Generics || !m_Generics->m_Program || !m_Generics->m_Program->m_Enumerations)
             {
                 Fail("enum from_raw cannot run here at compile time", e.m_Span);
                 return {};
             }
             const Type k_Target = m_Generics ? Concrete(e.m_CastType) : e.m_CastType.Get();
-            const auto k_En = m_Generics->program->m_Enumerations->find(k_Target.m_Name);
-            if (k_En == m_Generics->program->m_Enumerations->end())
+            const auto k_En = m_Generics->m_Program->m_Enumerations->find(k_Target.m_Name);
+            if (k_En == m_Generics->m_Program->m_Enumerations->end())
             {
                 Fail("enum from_raw target was not resolved at compile time", e.m_Span);
                 return {};
@@ -784,7 +784,7 @@ auto Machine::Eval(const Expr& e) -> Value
                 if (!var.m_Inactive && var.m_HasDiscriminant && var.m_DiscriminantValue == k_Raw)
                 {
                     Value out(1);
-                    out.parts.emplace_back(Wide{i});
+                    out.m_Parts.emplace_back(Wide{i});
                     return out;
                 }
             }
@@ -800,15 +800,15 @@ auto Machine::Eval(const Expr& e) -> Value
             break;
         }
         Value v(Wide{e.m_Symbol});
-        v.parts.resize(e.m_Args.size());
+        v.m_Parts.resize(e.m_Args.size());
         for (size_t i = 0; i < e.m_Args.size() && i < e.m_FieldIndices.size(); ++i)
         {
-            if (e.m_FieldIndices[i] >= v.parts.size())
+            if (e.m_FieldIndices[i] >= v.m_Parts.size())
             {
                 Fail("invalid enum variant field index in const fn evaluation", e.m_Span);
                 return {};
             }
-            v.parts[e.m_FieldIndices[i]] = Eval(*e.m_Args[i]);
+            v.m_Parts[e.m_FieldIndices[i]] = Eval(*e.m_Args[i]);
             if (Failed())
             {
                 return {};
@@ -880,22 +880,22 @@ auto Machine::Select(const Expr& e) -> const MatchArm*
         {
             for (const auto& pattern : arm.m_Values)
             {
-                hit =
-                    hit || (pattern.m_Low && pattern.m_Low->m_Constant &&
-                            k_Scrutinee.bits >= Wide(*pattern.m_Low->m_Constant) && k_Scrutinee.bits <= pattern.Last());
+                hit = hit ||
+                      (pattern.m_Low && pattern.m_Low->m_Constant &&
+                       k_Scrutinee.m_Bits >= Wide(*pattern.m_Low->m_Constant) && k_Scrutinee.m_Bits <= pattern.Last());
             }
         }
         else if (!hit)
         {
-            hit = k_Scrutinee.bits == static_cast<Wide>(arm.m_VariantIndex);
+            hit = k_Scrutinee.m_Bits == static_cast<Wide>(arm.m_VariantIndex);
             for (size_t i = 0; hit && i < arm.m_Symbols.size(); ++i)
             {
                 if (arm.m_Symbols[i] < 0 || i >= arm.m_FieldIndices.size() ||
-                    arm.m_FieldIndices[i] >= k_Scrutinee.parts.size())
+                    arm.m_FieldIndices[i] >= k_Scrutinee.m_Parts.size())
                 {
                     continue;
                 }
-                Value fieldVal = Copied(k_Scrutinee.parts[arm.m_FieldIndices[i]], arm.m_Span);
+                Value fieldVal = Copied(k_Scrutinee.m_Parts[arm.m_FieldIndices[i]], arm.m_Span);
                 if (Failed())
                 {
                     return nullptr;
@@ -922,10 +922,10 @@ auto Machine::Select(const Expr& e) -> const MatchArm*
 
 auto Machine::Invoke(const Function& f, std::vector<Value> args, Span at, std::vector<Type> typeArgs) -> Value
 {
-    if (++m_Depth > depth_budget)
+    if (++m_Depth > k_DepthBudget)
     {
         --m_Depth;
-        Fail("const fn evaluation nested deeper than " + std::to_string(depth_budget) + " calls (endless recursion?)",
+        Fail("const fn evaluation nested deeper than " + std::to_string(k_DepthBudget) + " calls (endless recursion?)",
              at);
         return {};
     }
@@ -1038,9 +1038,9 @@ auto Machine::Statement(const Stmt& st) -> Flow
         {
             return Flow::Normal;
         }
-        if (opt.bits != 0 && !opt.parts.empty())
+        if (opt.m_Bits != 0 && !opt.m_Parts.empty())
         {
-            Value inner = Copied(opt.parts[0], st.m_Span);
+            Value inner = Copied(opt.m_Parts[0], st.m_Span);
             if (Failed())
             {
                 return Flow::Normal;

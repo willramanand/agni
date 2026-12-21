@@ -30,14 +30,14 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
                                 const std::string& operation, const std::string& note, std::string place = {},
                                 std::initializer_list<DiagnosticRules::LocalOrigin> origins = {}) -> SemaBailKind
     {
-        auto d = DiagnosticRules::error(sourceFile, rule, span, message, operation, note);
+        auto d = DiagnosticRules::Error(sourceFile, rule, span, message, operation, note);
         auto& facts = *d.m_Facts;
         facts.m_Place = std::move(place);
         for (const auto& item : origins)
         {
-            if (item.span.m_Start < item.span.m_End && item.span.m_End <= sourceFile.m_Text.size())
+            if (item.m_Span.m_Start < item.m_Span.m_End && item.m_Span.m_End <= sourceFile.m_Text.size())
             {
-                facts.m_Origin.push_back({item.role, sourceFile.Locate(item.span), item.message});
+                facts.m_Origin.push_back({item.m_Role, sourceFile.Locate(item.m_Span), item.m_Message});
             }
         }
         return RecordStop(sourceFile, std::move(d));
@@ -77,7 +77,7 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
     {
         if (!f.m_BorrowFrom.empty())
         {
-            return k_FailRule(DiagnosticRules::borrow_source_without_borrow, f.m_Span,
+            return k_FailRule(DiagnosticRules::k_BorrowSourceWithoutBorrow, f.m_Span,
                               "'from' requires a borrowed result", "declare-source",
                               "Remove the `from` clause when the result owns its data.", f.m_BorrowFrom);
         }
@@ -119,7 +119,7 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
         }
         if (!f.m_BorrowSource || !f.m_Parameters[*f.m_BorrowSource].m_Type.ContainsBorrow())
         {
-            return k_FailRule(DiagnosticRules::borrow_invalid_input, f.m_Span, "'from' must name a borrowed input",
+            return k_FailRule(DiagnosticRules::k_BorrowInvalidInput, f.m_Span, "'from' must name a borrowed input",
                               "declare-source", "Name a borrowed parameter that can supply the returned reference.",
                               f.m_BorrowFrom,
                               {{"declaration", f.m_BorrowSource ? f.m_Parameters[*f.m_BorrowSource].m_Span : Span{},
@@ -142,7 +142,7 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
                 }
                 if (!index || !f.m_Parameters[*index].m_Type.ContainsBorrow())
                 {
-                    return k_FailRule(DiagnosticRules::borrow_invalid_input, f.m_Span,
+                    return k_FailRule(DiagnosticRules::k_BorrowInvalidInput, f.m_Span,
                                       "'from' must name a borrowed input", "declare-source",
                                       "Name a borrowed parameter that can supply the returned "
                                       "reference.",
@@ -153,7 +153,7 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
                 if (*index == *f.m_BorrowSource || std::find(more->begin(), more->end(), *index) != more->end())
                 {
                     return k_FailRule(
-                        DiagnosticRules::borrow_duplicate_input, f.m_Span, "'from' names an input more than once",
+                        DiagnosticRules::k_BorrowDuplicateInput, f.m_Span, "'from' names an input more than once",
                         "declare-source", "List each borrowed input only once.", name,
                         {{"declaration", f.m_Parameters[*index].m_Span, "this input was already listed"}});
                 }
@@ -189,7 +189,7 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
             }
             if (!field)
             {
-                return k_FailRule(DiagnosticRules::borrow_invalid_field, f.m_Span,
+                return k_FailRule(DiagnosticRules::k_BorrowInvalidField, f.m_Span,
                                   "'from' field '" + name + "' is not a ref struct field", "declare-source",
                                   "Name a field on the borrowed input that carries the result.", name,
                                   {{"contract", f.m_Parameters[*f.m_BorrowSource].m_Span,
@@ -201,7 +201,7 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
         {
             if (!source.ContainsBorrow())
             {
-                return k_FailRule(DiagnosticRules::borrow_unborrowed_field, f.m_Span,
+                return k_FailRule(DiagnosticRules::k_BorrowUnborrowedField, f.m_Span,
                                   "'from' must name a borrowed field", "declare-source",
                                   "Choose a field that carries a borrow.", f.m_BorrowFromFields.back(),
                                   {{"contract", f.m_Parameters[*f.m_BorrowSource].m_Span,
@@ -209,7 +209,7 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
             }
             if (f.m_Result.ContainsMutableBorrow() && (!exclusive || !source.ContainsMutableBorrow()))
             {
-                return k_FailRule(DiagnosticRules::borrow_exclusive_input, f.m_Span,
+                return k_FailRule(DiagnosticRules::k_BorrowExclusiveInput, f.m_Span,
                                   "a mutable returned borrow requires an exclusive input", "declare-result",
                                   "Return a shared view for read-only access or borrow from an "
                                   "exclusive input.",
@@ -257,7 +257,7 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
         }
         if (!f.m_BorrowSource)
         {
-            return k_FailRule(DiagnosticRules::borrow_missing_input, f.m_Span,
+            return k_FailRule(DiagnosticRules::k_BorrowMissingInput, f.m_Span,
                               "a returned borrow requires a borrowed input", "declare-result",
                               "Return an owned value or borrow from an input that lives long "
                               "enough.");
@@ -295,7 +295,7 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
         if (f.m_Result.ContainsMutableBorrow() && !f.m_FreshLoan && !f.m_CarriedView && !exclusiveSource)
         {
             return k_FailRule(
-                DiagnosticRules::borrow_exclusive_input, f.m_Span,
+                DiagnosticRules::k_BorrowExclusiveInput, f.m_Span,
                 "a mutable returned borrow requires an exclusive input", "declare-result",
                 "Return a shared view for read-only access or borrow from an "
                 "exclusive input.",

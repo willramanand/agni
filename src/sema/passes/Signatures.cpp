@@ -72,7 +72,7 @@ auto RecordRuleStop(Source& source, DiagnosticRules::Rule rule, Span span, const
                     const std::string& operation, const std::string& note, std::string place = {},
                     std::initializer_list<DiagnosticRules::LocalOrigin> origins = {}) -> SemaBailKind
 {
-    auto d = DiagnosticRules::error(source, rule, span, message, operation, note);
+    auto d = DiagnosticRules::Error(source, rule, span, message, operation, note);
     if (!d.m_Facts)
     {
         return RecordStop(source, std::move(d));
@@ -81,9 +81,9 @@ auto RecordRuleStop(Source& source, DiagnosticRules::Rule rule, Span span, const
     facts.m_Place = std::move(place);
     for (const auto& item : origins)
     {
-        if (item.span.m_Start < item.span.m_End && item.span.m_End <= source.m_Text.size())
+        if (item.m_Span.m_Start < item.m_Span.m_End && item.m_Span.m_End <= source.m_Text.size())
         {
-            facts.m_Origin.push_back({item.role, source.Locate(item.span), item.message});
+            facts.m_Origin.push_back({item.m_Role, source.Locate(item.m_Span), item.m_Message});
         }
     }
     return RecordStop(source, std::move(d));
@@ -124,7 +124,7 @@ void ValidateFnBoundLending(Source& source, const GenericParam& p, const std::st
     SemaBailKind bail = SemaBailKind::None;
     if (path == "FnOnce")
     {
-        bail = RecordRuleStop(source, DiagnosticRules::borrow_invalid_input, p.m_Span,
+        bail = RecordRuleStop(source, DiagnosticRules::k_BorrowInvalidInput, p.m_Span,
                               "'from self' is not valid on an `FnOnce` bound", "declare-source",
                               "Use `Fn` or `FnMut` when the returned borrow lives in `&self` / `&mut "
                               "self` "
@@ -133,7 +133,7 @@ void ValidateFnBoundLending(Source& source, const GenericParam& p, const std::st
     }
     else if (!fnRes.ContainsBorrow())
     {
-        bail = RecordRuleStop(source, DiagnosticRules::borrow_source_without_borrow, p.m_Span,
+        bail = RecordRuleStop(source, DiagnosticRules::k_BorrowSourceWithoutBorrow, p.m_Span,
                               "'from' requires a borrowed result", "declare-source",
                               "Remove `from self` when the callable result owns its data.", "self");
     }
@@ -156,7 +156,7 @@ auto CheckClosureParameters(const Program& program, Source& source, const Functi
         }
         if (NamesParameter(program, f.m_Result, g.m_Name))
         {
-            return RecordRuleStop(source, DiagnosticRules::borrow_escaping_closure, f.m_Span,
+            return RecordRuleStop(source, DiagnosticRules::k_BorrowEscapingClosure, f.m_Span,
                                   "closure type parameter '" + g.m_Name +
                                       "' cannot escape through the result (a closure borrows "
                                       "its captures for the call only)",
@@ -172,7 +172,7 @@ auto CheckClosureParameters(const Program& program, Source& source, const Functi
                 t.m_Form == Type::Form::Parameter || (t.Reference() && t.m_Element->m_Form == Type::Form::Parameter);
             if (!k_Whole && NamesParameter(program, t, g.m_Name))
             {
-                return RecordRuleStop(source, DiagnosticRules::borrow_nested_closure, parameter.m_Span,
+                return RecordRuleStop(source, DiagnosticRules::k_BorrowNestedClosure, parameter.m_Span,
                                       "closure type parameter '" + g.m_Name + "' may only be a whole parameter type (" +
                                           g.m_Name + ", &" + g.m_Name + " or &mut " + g.m_Name + ")",
                                       "declare-parameter", "Pass the closure directly or by reference.",
@@ -213,7 +213,7 @@ auto CheckRequirementSources(Source& source, const Interface& interface, const F
         }
         if (!index || !k_Borrowed(r.m_Parameters[*index].m_Type))
         {
-            return RecordRuleStop(source, DiagnosticRules::borrow_invalid_input, r.m_Span,
+            return RecordRuleStop(source, DiagnosticRules::k_BorrowInvalidInput, r.m_Span,
                                   "'from' must name a borrowed input", "declare-source",
                                   "Name a borrowed parameter that can supply the returned reference.", name,
                                   {{"declaration", index ? r.m_Parameters[*index].m_Span : Span{},
@@ -221,7 +221,7 @@ auto CheckRequirementSources(Source& source, const Interface& interface, const F
         }
         if (std::find(seen.begin(), seen.end(), *index) != seen.end())
         {
-            return RecordRuleStop(source, DiagnosticRules::borrow_duplicate_input, r.m_Span,
+            return RecordRuleStop(source, DiagnosticRules::k_BorrowDuplicateInput, r.m_Span,
                                   "'from' names an input more than once", "declare-source",
                                   "List each borrowed input only once.", name,
                                   {{"declaration", r.m_Parameters[*index].m_Span, "this input was already listed"}});
@@ -274,7 +274,7 @@ auto CheckLendingImplementation(Source& source, const Interface& interface, cons
     if (f.m_Parameters.empty() || f.m_Parameters[0].m_Name != "self" || f.m_BorrowFrom != "self" ||
         f.m_BorrowFromFields.empty() || !f.m_BorrowFromMore.empty())
     {
-        return RecordRuleStop(source, DiagnosticRules::borrow_lending_implementation, f.m_Span,
+        return RecordRuleStop(source, DiagnosticRules::k_BorrowLendingImplementation, f.m_Span,
                               "a `ref type` result borrows only the loans `self` holds, not `self` "
                               "itself (a lending impl); write `from self.field` naming a borrowed "
                               "field",
@@ -295,7 +295,7 @@ auto CheckLendingRequirement(Source& source, const Interface& interface, const F
     const bool k_Receiver = !r.m_Parameters.empty() && r.m_Parameters[0].m_Name == "self";
     if (!k_Receiver || (!r.m_BorrowFrom.empty() && r.m_BorrowFrom != "self") || !r.m_BorrowFromMore.empty())
     {
-        return RecordRuleStop(source, DiagnosticRules::borrow_lending_requirement, r.m_Span,
+        return RecordRuleStop(source, DiagnosticRules::k_BorrowLendingRequirement, r.m_Span,
                               "a requirement whose result names a `ref type` borrows the receiver: "
                               "take `self` and write no `from` (or `from self`)",
                               "declare-source", "Take a receiver and tie the result to it.", r.m_BorrowFrom);

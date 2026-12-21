@@ -10,7 +10,7 @@ const char k_CompilerBuildId[] = CRUX_BUILD_ID;
 
 // The installed tool and bootstrap carry this fixed read-only section.
 // Readers inspect the bytes without loading the compiler or its libraries.
-static_assert(Agni::valid_compiler_id(CRUX_BUILD_ID));
+static_assert(Agni::ValidCompilerId(CRUX_BUILD_ID));
 extern "C"
 {
 #ifdef _WIN32

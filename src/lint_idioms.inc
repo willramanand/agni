@@ -1,20 +1,20 @@
 // Methods of Linter, run as part of its checked statement/expression walk.
 // Never build a new frontend or reparse a proposed replacement here.
 bool enabled(Idiom rule) const {
-    return rules.m_Policy.settings[static_cast<size_t>(rule)].level != LintLevel::Off;
+    return m_Rules.m_Policy.m_Settings[static_cast<size_t>(rule)].m_Level != LintLevel::Off;
 }
 bool comment_in(Span span) const {
-    const auto it = std::lower_bound(index.m_Comments.begin(), index.m_Comments.end(), span.m_Start,
+    const auto it = std::lower_bound(m_Index.m_Comments.begin(), m_Index.m_Comments.end(), span.m_Start,
                                      [](Span c, size_t pos) { return c.m_End <= pos; });
-    return it != index.m_Comments.end() && it->m_Start < span.m_End;
+    return it != m_Index.m_Comments.end() && it->m_Start < span.m_End;
 }
 void suggest(Idiom id, Span span, Span site, std::string message,
              std::optional<std::string> edit = {}, Span related = {}) {
-    if (span.m_Start >= span.m_End || span.m_End > source.m_Text.size() || is_inactive(span)) {
+    if (span.m_Start >= span.m_End || span.m_End > m_Source.m_Text.size() || IsInactive(span)) {
         return;
     }
     const auto& rule = IdiomRule(id);
-    const auto level = rules.m_Policy.settings[static_cast<size_t>(id)].level;
+    const auto level = m_Rules.m_Policy.m_Settings[static_cast<size_t>(id)].m_Level;
     if (level == LintLevel::Off) {
         return;
     }
@@ -25,10 +25,10 @@ void suggest(Idiom id, Span span, Span site, std::string message,
         d.m_Fix = std::move(edit);
     }
     if (related.m_Start < related.m_End) {
-        d.m_Related.emplace_back(source.Locate(related), "related branch or operation");
+        d.m_Related.emplace_back(m_Source.Locate(related), "related branch or operation");
     }
-    d.m_Facts.emplace(rule.kind, rule.name, "lint");
-    rules.Report(std::move(d), rule, level, site, current_fn_span);
+    d.m_Facts.emplace(rule.m_Kind, rule.m_Name, "lint");
+    m_Rules.Report(std::move(d), rule, level, site, m_CurrentFnSpan);
 }
 static bool simple_value(const Expr& e) {
     if (e.m_Kind == Expr::Kind::Name) {
@@ -79,7 +79,7 @@ bool visible_method(std::string_view method, std::optional<const Function*>& cac
     if (!cached) {
         const auto lookup = [&](const Unit& owner) -> const Function* {
             if (!owner.m_ShippedStd ||
-                std::ranges::find(rules.m_UnusedModules, &owner) != rules.m_UnusedModules.end()) {
+                std::ranges::find(m_Rules.m_UnusedModules, &owner) != m_Rules.m_UnusedModules.end()) {
                 return nullptr;
             }
             for (const auto& f : owner.m_Module.m_Functions) {
@@ -90,17 +90,17 @@ bool visible_method(std::string_view method, std::optional<const Function*>& cac
             }
             return nullptr;
         };
-        cached = lookup(unit);
-        for (const auto& [alias, target] : unit.m_Imports) {
+        cached = lookup(m_Unit);
+        for (const auto& [alias, target] : m_Unit.m_Imports) {
             if (*cached) {
                 break;
             }
-            if (target < program.m_Units.size()) {
-                cached = lookup(*program.m_Units[target]);
+            if (target < m_Program.m_Units.size()) {
+                cached = lookup(*m_Program.m_Units[target]);
             }
         }
     }
-    return *cached && *cached != enclosing;
+    return *cached && *cached != m_Enclosing;
 }
 void length_test(const Expr& e, Span site) {
     if (e.m_Kind != Expr::Kind::Binary || !enabled(Idiom::len_zero) || e.m_Args.size() != 2 ||
@@ -126,20 +126,20 @@ void length_test(const Expr& e, Span site) {
     if (base->m_Kind != Expr::Kind::Name || base->m_Symbol < 0 || !base->m_Type.Slice() ||
         base->m_Type.ContainsMutableBorrow() || !base->m_Type.m_Element ||
         !base->m_Type.m_Element->m_Element || base->m_Type.m_Element->m_Element->ContainsBorrow() ||
-        !visible_method("Slice.is_empty", slice_empty)) {
+        !visible_method("Slice.is_empty", m_SliceEmpty)) {
         return;
     }
     // The normalized receiver can inherit the entire call's span. The checked name
     // identifies the local. Offer an edit only when the source mapping is exact.
     const std::string replacement = (negate ? "!" : "") + base->m_Text + ".is_empty()";
-    const bool exact = TextOf(source, len.m_Span) == base->m_Text + ".len()" && !e.m_Parenthesized &&
+    const bool exact = TextOf(m_Source, len.m_Span) == base->m_Text + ".len()" && !e.m_Parenthesized &&
                        !len.m_Parenthesized;
     suggest(Idiom::len_zero, e.m_Span, site, "test the slice directly with " + replacement,
             exact ? std::optional<std::string>(replacement) : std::nullopt);
 }
 void guards(const Stmt& st, const Stmt* next) {
-    if (!enclosing || !st.m_Condition || !st.m_Body || is_inactive(st.m_Span) ||
-        ConditionGatedBlock(source, *st.m_Body)) {
+    if (!m_Enclosing || !st.m_Condition || !st.m_Body || IsInactive(st.m_Span) ||
+        ConditionGatedBlock(m_Source, *st.m_Body)) {
         return;
     }
     const auto& cond = *st.m_Condition;
@@ -150,7 +150,7 @@ void guards(const Stmt& st, const Stmt* next) {
     if (st.m_Kind == Stmt::Kind::IfLet) {
         if (enabled(Idiom::manual_null_default) && yes && no && cond.m_Kind == Expr::Kind::Name &&
             cond.m_Symbol >= 0 && yes->m_Kind == Expr::Kind::Name && yes->m_Symbol == st.m_Symbol &&
-            st.m_Symbol >= 0 && yes->m_Type == no->m_Type && yes->m_Type == enclosing->m_Result &&
+            st.m_Symbol >= 0 && yes->m_Type == no->m_Type && yes->m_Type == m_Enclosing->m_Result &&
             (yes->m_Type.Integer() || yes->m_Type == Type{"bool"}) && !st.m_MutableBinding) {
             suggest(Idiom::manual_null_default, st.m_Span, st.m_Span,
                     "return the optional with ?? to evaluate the fallback only on absence", {},
@@ -162,11 +162,11 @@ void guards(const Stmt& st, const Stmt* next) {
         return;
     }
     if (enabled(Idiom::needless_bool_return) && yes && no && yes->m_Kind == Expr::Kind::Boolean &&
-        no->m_Kind == Expr::Kind::Boolean && yes->m_Text != no->m_Text && enclosing->m_Result == Type{"bool"} &&
-        yes->m_Type == enclosing->m_Result && no->m_Type == enclosing->m_Result) {
+        no->m_Kind == Expr::Kind::Boolean && yes->m_Text != no->m_Text && m_Enclosing->m_Result == Type{"bool"} &&
+        yes->m_Type == m_Enclosing->m_Result && no->m_Type == m_Enclosing->m_Result) {
         const Span whole{st.m_Span.m_Start, st.m_Otherwise ? st.m_Span.m_End : alternate->m_Span.m_End};
-        const auto operand = TextOf(source, cond.m_Span);
-        const auto original = TextOf(source, whole);
+        const auto operand = TextOf(m_Source, cond.m_Span);
+        const auto original = TextOf(m_Source, whole);
         std::optional<std::string> edit;
         if (!operand.empty() && original.starts_with("if") &&
             original.ends_with(st.m_Otherwise ? "}" : ";") && !comment_in(whole)) {
@@ -208,8 +208,8 @@ void guards(const Stmt& st, const Stmt* next) {
                 "assign this local once from an if expression", {}, alternate->m_Span);
     }
     if (enabled(Idiom::else_after_exit) && first && alternate &&
-        StmtTerminates(source, *st.m_Body) && first->m_Kind == Stmt::Kind::Return &&
-        alternate->m_Kind == Stmt::Kind::Return && !ConditionGatedBlock(source, *st.m_Otherwise)) {
+        StmtTerminates(m_Source, *st.m_Body) && first->m_Kind == Stmt::Kind::Return &&
+        alternate->m_Kind == Stmt::Kind::Return && !ConditionGatedBlock(m_Source, *st.m_Otherwise)) {
         suggest(Idiom::else_after_exit, st.m_Otherwise->m_Span, st.m_Span,
                 "the first branch returns. Move the final return after the if", {}, first->m_Span);
     }
@@ -233,7 +233,7 @@ static bool plain_arm(const MatchArm& arm) {
            arm.m_TargetConditions.empty() && arm.m_FieldTests.empty();
 }
 bool forwards_error(const Expr& e, const Type& inner, int symbol) const {
-    if (!enclosing->m_Result.m_Error || !(e.m_Type == *enclosing->m_Result.m_Error)) {
+    if (!m_Enclosing->m_Result.m_Error || !(e.m_Type == *m_Enclosing->m_Result.m_Error)) {
         return false;
     }
     if (inner == e.m_Type) {
@@ -243,8 +243,8 @@ bool forwards_error(const Expr& e, const Type& inner, int symbol) const {
         !bound_value(e.m_Args[0].Get(), symbol)) {
         return false;
     }
-    const auto it = program.m_Enumerations->find(e.m_Type.m_Name.Str());
-    if (it == program.m_Enumerations->end()) {
+    const auto it = m_Program.m_Enumerations->find(e.m_Type.m_Name.Str());
+    if (it == m_Program.m_Enumerations->end()) {
         return false;
     }
     const auto& variants = it->second->m_Variants;
@@ -253,7 +253,7 @@ bool forwards_error(const Expr& e, const Type& inner, int symbol) const {
            variants[v].m_Fields[0].m_Type == inner;
 }
 void result_match(const Expr& e, Span statement) {
-    if (!enclosing || e.m_Kind != Expr::Kind::Match || e.m_Args.size() != 1 || e.m_Arms.size() != 2 ||
+    if (!m_Enclosing || e.m_Kind != Expr::Kind::Match || e.m_Args.size() != 1 || e.m_Arms.size() != 2 ||
         !plain_arm(*e.m_Arms[0]) || !plain_arm(*e.m_Arms[1])) {
         return;
     }
@@ -285,7 +285,7 @@ void result_match(const Expr& e, Span statement) {
     if (enabled(Idiom::nested_success_path) && e.m_StatementMatch && ok.m_Body &&
         ok.m_Symbols.front() >= 0 && ok.m_Body->m_Kind == Stmt::Kind::Block &&
         ok.m_Body->m_Statements.size() == 2 && !ok.m_Body->m_UnsafeBlock &&
-        !ConditionGatedBlock(source, *ok.m_Body) && !ConditionGatedBlock(source, *err.m_Body)) {
+        !ConditionGatedBlock(m_Source, *ok.m_Body) && !ConditionGatedBlock(m_Source, *err.m_Body)) {
         const auto& first = *ok.m_Body->m_Statements[0];
         const auto& last = *ok.m_Body->m_Statements[1];
         if (first.m_Kind == Stmt::Kind::Binding && scalar_value(first.m_Type) && !first.m_AsyncLet &&
@@ -331,10 +331,10 @@ void nested_pattern(const Expr& e, Span statement) {
     }
 }
 void forward_result(const Stmt& st, const Stmt* next) {
-    if (!enabled(Idiom::redundant_result_rewrap) || !enclosing ||
-        enclosing->m_Result.m_Form != Type::Form::Result || !enclosing->m_Result.m_Element ||
-        !scalar_value(*enclosing->m_Result.m_Element) || enclosing->m_Result.ContainsBorrow() ||
-        enclosing->m_Result.NeedsCleanup()) {
+    if (!enabled(Idiom::redundant_result_rewrap) || !m_Enclosing ||
+        m_Enclosing->m_Result.m_Form != Type::Form::Result || !m_Enclosing->m_Result.m_Element ||
+        !scalar_value(*m_Enclosing->m_Result.m_Element) || m_Enclosing->m_Result.ContainsBorrow() ||
+        m_Enclosing->m_Result.NeedsCleanup()) {
         return;
     }
     const auto* step = result_arg(returned(&st), ".ok");
@@ -343,7 +343,7 @@ void forward_result(const Stmt& st, const Stmt* next) {
         step = st.m_Expr.Get();
     }
     if (!step || step->m_Kind != Expr::Kind::Try || step->m_Args.size() != 1 ||
-        step->m_Type != *enclosing->m_Result.m_Element || step->m_Args[0]->m_Type != enclosing->m_Result ||
+        step->m_Type != *m_Enclosing->m_Result.m_Element || step->m_Args[0]->m_Type != m_Enclosing->m_Result ||
         step->m_Args[0]->m_Kind != Expr::Kind::Call) {
         return;
     }
@@ -354,18 +354,18 @@ void forward_result(const Stmt& st, const Stmt* next) {
 void optional_result(const Stmt& st, const Stmt* next) {
     if (!enabled(Idiom::manual_ok_or) || st.m_Kind != Stmt::Kind::IfLet || !st.m_Condition ||
         st.m_Condition->m_Kind != Expr::Kind::Name || st.m_Condition->m_Symbol < 0 || st.m_MutableBinding ||
-        !enclosing || enclosing->m_Result.m_Form != Type::Form::Result ||
-        !visible_method("Option.ok_or", option_ok_or)) {
+        !m_Enclosing || m_Enclosing->m_Result.m_Form != Type::Form::Result ||
+        !visible_method("Option.ok_or", m_OptionOkOr)) {
         return;
     }
     const auto* success = result_arg(returned(sole(st.m_Body.Get())), ".ok");
     const auto* failure =
         result_arg(returned(st.m_Otherwise ? sole(st.m_Otherwise.Get()) : next), ".err");
     if (!bound_value(success, st.m_Symbol) || !scalar_value(success->m_Type) ||
-        !enclosing->m_Result.m_Element || success->m_Type != *enclosing->m_Result.m_Element || !failure ||
+        !m_Enclosing->m_Result.m_Element || success->m_Type != *m_Enclosing->m_Result.m_Element || !failure ||
         failure->m_Kind != Expr::Kind::Variant || !failure->m_Args.empty() || !failure->m_Type.Copyable() ||
-        failure->m_Type.NeedsCleanup() || !enclosing->m_Result.m_Error ||
-        failure->m_Type != *enclosing->m_Result.m_Error || ConditionGatedBlock(source, *st.m_Body)) {
+        failure->m_Type.NeedsCleanup() || !m_Enclosing->m_Result.m_Error ||
+        failure->m_Type != *m_Enclosing->m_Result.m_Error || ConditionGatedBlock(m_Source, *st.m_Body)) {
         return;
     }
     suggest(Idiom::manual_ok_or, st.m_Span, st.m_Span,
@@ -401,12 +401,12 @@ static const Expr* underlying_slice(const Expr& receiver) {
 // The range form is already lowered to two temporaries and a counting loop.
 // Accept only a single scalar accumulation. Its body cannot invalidate the loan.
 bool manual_index(const Stmt& st) {
-    if (!enabled(Idiom::manual_index_loop) || !enclosing || is_inactive(st.m_Span)) {
+    if (!enabled(Idiom::manual_index_loop) || !m_Enclosing || IsInactive(st.m_Span)) {
         return false;
     }
-    const Stmt* loop = &st;
-    const Stmt* init = st.m_Init.Get();
-    const Stmt* action = sole(st.m_Body.Get());
+    const struct Stmt* loop = &st;
+    const struct Stmt* init = st.m_Init.Get();
+    const struct Stmt* action = sole(st.m_Body.Get());
     const Expr* length = nullptr;
     int induction = -1;
     if (st.m_RangeFor && st.m_Kind == Stmt::Kind::Block && st.m_Statements.size() == 3) {
@@ -438,7 +438,7 @@ bool manual_index(const Stmt& st) {
         loop->m_Condition->m_Kind != Expr::Kind::Binary || loop->m_Condition->m_Text != "<" ||
         !bound_value(loop->m_Condition->m_Args.front().Get(), init->m_Symbol) ||
         !unit_step(loop->m_Increment.Get(), init->m_Symbol) || action->m_Place->m_Symbol == induction ||
-        !loop->m_Body || ConditionGatedBlock(source, *loop->m_Body)) {
+        !loop->m_Body || ConditionGatedBlock(m_Source, *loop->m_Body)) {
         return false;
     }
     const auto* xs = underlying_slice(*length->m_Args[0]);
@@ -458,18 +458,18 @@ void while_range(const Stmt& counter, const Stmt& loop) {
         loop.m_Condition->m_Args.size() != 2 ||
         !bound_value(loop.m_Condition->m_Args[0].Get(), counter.m_Symbol) || !loop.m_Body ||
         loop.m_Body->m_UnsafeBlock || loop.m_Body->m_Statements.size() != 2 ||
-        ConditionGatedBlock(source, *loop.m_Body)) {
+        ConditionGatedBlock(m_Source, *loop.m_Body)) {
         return;
     }
     const auto& limit = *loop.m_Condition->m_Args[1];
     const auto& first = loop.m_Body->m_Statements.front();
     const auto& last = loop.m_Body->m_Statements.back();
-    const auto use = used_symbols.Lookup(counter.m_Symbol);
+    const auto use = m_UsedSymbols.Lookup(counter.m_Symbol);
     if (limit.m_Kind != Expr::Kind::Name || limit.m_Symbol < 0 || limit.m_Type != counter.m_Type ||
         limit.m_Symbol == counter.m_Symbol || !bound_value(addend(first.Get()), counter.m_Symbol) ||
         first->m_Place->m_Symbol == limit.m_Symbol || first->m_Place->m_Symbol == counter.m_Symbol ||
         !unit_step(last.Get(), counter.m_Symbol) || !use || use->m_Last > loop.m_Span.m_End ||
-        used_in_inactive_block(counter.m_Name.Str())) {
+        UsedInInactiveBlock(counter.m_Name.Str())) {
         return;
     }
     suggest(Idiom::manual_while_range, loop.m_Span, counter.m_Span,
@@ -478,14 +478,14 @@ void while_range(const Stmt& counter, const Stmt& loop) {
             {}, counter.m_Span);
 }
 bool standard_call(const Expr& call, std::string_view name) {
-    const auto* target = targets.Find(program, call);
+    const auto* target = m_Targets.Find(m_Program, call);
     return target && target->m_Owner->m_ShippedStd && target->m_Function->m_Name == name;
 }
 void iterator_loop(const Stmt& st) {
     if (!enabled(Idiom::manual_iterator_loop) || !st.m_Condition ||
         st.m_Condition->m_Kind != Expr::Kind::Boolean || st.m_Condition->m_Text != "true" || !st.m_Body ||
         st.m_Body->m_UnsafeBlock || st.m_Body->m_Statements.size() != 3 ||
-        ConditionGatedBlock(source, *st.m_Body)) {
+        ConditionGatedBlock(m_Source, *st.m_Body)) {
         return;
     }
     const auto& step = *st.m_Body->m_Statements[0];
@@ -512,7 +512,7 @@ void iterator_loop(const Stmt& st) {
         // The guarded binding can replace both tests only if the body neither advances
         // the iterator again nor retains a separate reference to the old optional.
         const auto last_in_loop = [&](int symbol, Span at) {
-            auto it = used_symbols.Lookup(symbol);
+            auto it = m_UsedSymbols.Lookup(symbol);
             return it && it->m_Last <= at.m_End;
         };
         if (!last_in_loop(step.m_Symbol, final.m_Condition->m_Span) ||
@@ -555,8 +555,8 @@ void reserve_new(const Stmt& st, const Stmt& next) {
 // A wrapper that only fixes flags and forwards all of its own arguments
 // already gives the operation a name at the calling boundary.
 bool flag_wrapper(const Expr& call) const {
-    const auto* single = sole(enclosing->m_Body.Get());
-    if (!single || enclosing->m_Parameters.empty() ||
+    const auto* single = sole(m_Enclosing->m_Body.Get());
+    if (!single || m_Enclosing->m_Parameters.empty() ||
         (single->m_Kind != Stmt::Kind::Return && single->m_Kind != Stmt::Kind::Expression) ||
         single->m_Expr.Get() != &call) {
         return false;
@@ -566,25 +566,25 @@ bool flag_wrapper(const Expr& call) const {
         if (arg->m_Kind == Expr::Kind::Boolean) {
             continue;
         }
-        if (param == enclosing->m_Parameters.size() ||
-            !bound_value(arg.Get(), enclosing->m_Parameters[param].m_Symbol)) {
+        if (param == m_Enclosing->m_Parameters.size() ||
+            !bound_value(arg.Get(), m_Enclosing->m_Parameters[param].m_Symbol)) {
             return false;
         }
         ++param;
     }
-    return param == enclosing->m_Parameters.size();
+    return param == m_Enclosing->m_Parameters.size();
 }
 void boolean_runs(const Expr& call, Span statement) {
-    if (!enabled(Idiom::adjacent_boolean_arguments) || !enclosing || enclosing->m_Test ||
-        enclosing->m_Bench || enclosing->m_CAbi != Function::CAbi::None || call.m_Args.size() < 2 ||
-        enclosing->m_Name.starts_with('$') || call.m_InstanceCall) {
+    if (!enabled(Idiom::adjacent_boolean_arguments) || !m_Enclosing || m_Enclosing->m_Test ||
+        m_Enclosing->m_Bench || m_Enclosing->m_CAbi != Function::CAbi::None || call.m_Args.size() < 2 ||
+        m_Enclosing->m_Name.starts_with('$') || call.m_InstanceCall) {
         return;
     }
     const auto literal = [&](size_t i) {
         const auto& e = *call.m_Args[i];
         return e.m_Kind == Expr::Kind::Boolean && e.m_Type == Type{"bool"} &&
                e.m_Span.m_Start >= call.m_Span.m_Start && e.m_Span.m_End <= call.m_Span.m_End &&
-               e.m_Span.m_Start < e.m_Span.m_End && TextOf(source, e.m_Span) == e.m_Text;
+               e.m_Span.m_Start < e.m_Span.m_End && TextOf(m_Source, e.m_Span) == e.m_Text;
     };
     for (size_t i = 0; i < call.m_Args.size();) {
         const size_t first = i++;
@@ -597,7 +597,7 @@ void boolean_runs(const Expr& call, Span statement) {
         if (i - first < 2) {
             continue;
         }
-        const auto* target = targets.Find(program, call);
+        const auto* target = m_Targets.Find(m_Program, call);
         if (!target || flag_wrapper(call)) {
             return;
         }
@@ -628,7 +628,7 @@ void boolean_runs(const Expr& call, Span statement) {
                 {call.m_Args[first]->m_Span.m_Start, call.m_Args[i - 1]->m_Span.m_End}, statement,
                 "consecutive boolean literals set these flags in " + f.m_Name + ": " + flags +
                     ". Consider a named operation or an options type",
-                {}, target->m_Owner == &unit ? f.m_Parameters[first].m_Span : Span{});
+                {}, target->m_Owner == &m_Unit ? f.m_Parameters[first].m_Span : Span{});
     }
 }
 void idiom_statement(const Stmt& st, const Stmt* next) {

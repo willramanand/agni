@@ -400,7 +400,7 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
     }
     if (const auto k_Selected = FindVendorRow(*e))
     {
-        auto out = VendorType(k_Selected->m_Owner, k_Selected->m_Row.result, e->m_Span);
+        auto out = VendorType(k_Selected->m_Owner, k_Selected->m_Row.m_Result, e->m_Span);
         return Aborted() ? std::nullopt : std::optional<Type>{std::move(out)};
     }
     if (const auto* row = FindFastMathRole(*e))

@@ -510,7 +510,7 @@ auto SymbolizeLog(const Fs::path& executable, const std::string& log, std::strin
     // lower the wall-time bound, so the timeout and output bounds are testable
     // without a 30 s wait. The override is clamped to >= 1 ms: process() reads 0
     // as "no timeout", so a 0 override would remove the bound (D529).
-    std::string symbolizer = native_tools::symbolizer().string();
+    std::string symbolizer = NativeTools::Symbolizer().string();
     if (auto fake = TryEnvironmentValue("AGNI_INTERNAL_SYMBOLIZER"); fake && *fake)
     {
         symbolizer = **fake;

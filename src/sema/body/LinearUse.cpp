@@ -26,10 +26,10 @@ auto MayNeedDrop(const Type& t) -> bool
 // move.
 void FailForeignDestructure(const Program& program, Source& s, const Type& type, std::string_view what, Span span)
 {
-    RecordThreadStop(s, DiagnosticRules::make_diagnostic(s, DiagnosticRules::linear_foreign, span,
-                                                         std::string(what) + LinearConsumeHint(program, type),
-                                                         "destructure",
-                                                         "Use a consuming operation provided by the defining module."));
+    RecordThreadStop(s, DiagnosticRules::MakeDiagnostic(s, DiagnosticRules::k_LinearForeign, span,
+                                                        std::string(what) + LinearConsumeHint(program, type),
+                                                        "destructure",
+                                                        "Use a consuming operation provided by the defining module."));
 }
 void FailUnconsumed(const Program& program, Source& s, const Type& type, std::string_view what, Span span,
                     const Expr* value, const char* operation)
@@ -38,15 +38,14 @@ void FailUnconsumed(const Program& program, Source& s, const Type& type, std::st
     message += LinearConsumeHint(program, type);
     if (value)
     {
-        RecordThreadStop(s, DiagnosticRules::make_diagnostic(
-                                s, DiagnosticRules::linear_unused, span, std::move(message), operation,
+        RecordThreadStop(s, DiagnosticRules::MakeDiagnostic(
+                                s, DiagnosticRules::k_LinearUnused, span, std::move(message), operation,
                                 "Pass the value to a consumer or return it to the caller.", {},
                                 {{"expression", value->m_Span, "this expression produces a linear value"}}));
         return;
     }
-    RecordThreadStop(s,
-                     DiagnosticRules::make_diagnostic(s, DiagnosticRules::linear_pattern, span, std::move(message),
-                                                      operation, "Bind the linear value and consume it in the arm."));
+    RecordThreadStop(s, DiagnosticRules::MakeDiagnostic(s, DiagnosticRules::k_LinearPattern, span, std::move(message),
+                                                        operation, "Bind the linear value and consume it in the arm."));
 }
 
 } // namespace Agni

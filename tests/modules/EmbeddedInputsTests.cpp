@@ -129,7 +129,7 @@ auto RecoverInOrder(const Fs::path& root) -> bool
     }
     const DiskSources k_Files;
     const auto k_Program =
-        Agni::LoadProgramPartial(entry, ParseFixture(entry), root, nullptr, Agni::host_target(), k_Files);
+        Agni::LoadProgramPartial(entry, ParseFixture(entry), root, nullptr, Agni::HostTarget(), k_Files);
     if (entry.m_Diagnostics.size() != 3 || entry.m_Diagnostics[0].m_Code != "E0890" ||
         entry.m_Diagnostics[1].m_Code != "E0891" || entry.m_Diagnostics[2].m_Code != "E0894" ||
         k_Program.m_Units.size() != 1)

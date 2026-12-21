@@ -26,8 +26,8 @@ auto Text(const LibClang& clang, CXString value) -> std::string
 Generator::Generator(const LibClang& clang, const TargetDescription& target, std::vector<Fs::path> bound,
                      const Overlay* overlay, bool com, std::map<std::string, std::vector<std::string>> implement,
                      std::string stripPrefix, std::string dylibTable)
-    : m_Clang(clang), m_Windows(std::string_view(target.os) == "windows"),
-      m_Long64(!m_Windows && target.pointer_bits == 64), m_Bound(std::move(bound)), m_Overlay(overlay), m_Com(com),
+    : m_Clang(clang), m_Windows(std::string_view(target.m_Os) == "windows"),
+      m_Long64(!m_Windows && target.m_PointerBits == 64), m_Bound(std::move(bound)), m_Overlay(overlay), m_Com(com),
       m_ComImplement(std::move(implement)), m_StripPrefix(std::move(stripPrefix)), m_DylibTable(std::move(dylibTable))
 {
     if (!m_DylibTable.empty())

@@ -87,7 +87,7 @@ auto ValidSshAuthority(std::string_view authority) -> bool
 
 } // namespace
 
-auto valid_git_url(std::string_view url) -> bool
+auto ValidGitUrl(std::string_view url) -> bool
 {
     if (url.empty() || url.size() > k_MaxGitUrl || url.front() == '-')
     {
@@ -163,17 +163,17 @@ auto valid_git_url(std::string_view url) -> bool
     return !k_Path.empty() && k_Path.front() != '-' && k_Path.find("..") == std::string_view::npos;
 }
 
-auto valid_git_rev(std::string_view rev) -> bool
+auto ValidGitRev(std::string_view rev) -> bool
 {
     return (rev.size() == 40 || rev.size() == 64) && LowerHex(rev);
 }
 
-auto valid_git_rev_spec(std::string_view rev) -> bool
+auto ValidGitRevSpec(std::string_view rev) -> bool
 {
     return rev.size() >= 7 && rev.size() <= 64 && LowerHex(rev);
 }
 
-auto valid_git_ref(std::string_view ref) -> bool
+auto ValidGitRef(std::string_view ref) -> bool
 {
     if (ref.empty() || ref.size() > k_MaxGitSelectorBytes || ref.front() == '-' || ref.front() == '/' ||
         ref.back() == '/' || ref.back() == '.')
@@ -198,7 +198,7 @@ auto valid_git_ref(std::string_view ref) -> bool
                        });
 }
 
-auto valid_git_subdir(std::string_view subdir) -> bool
+auto ValidGitSubdir(std::string_view subdir) -> bool
 {
     if (subdir.empty() || subdir.size() > k_MaxGitSelectorBytes || subdir.front() == '-')
     {
@@ -231,7 +231,7 @@ auto valid_git_subdir(std::string_view subdir) -> bool
     return true;
 }
 
-auto valid_git_package_name(std::string_view package) -> bool
+auto ValidGitPackageName(std::string_view package) -> bool
 {
     if (package.empty() || package.size() > k_MaxGitSelectorBytes || package.front() == '-' ||
         package.find("..") != std::string_view::npos)
@@ -246,7 +246,7 @@ auto valid_git_package_name(std::string_view package) -> bool
                        });
 }
 
-auto git_subdir_basename(std::string_view subdir) -> std::string_view
+auto GitSubdirBasename(std::string_view subdir) -> std::string_view
 {
     while (!subdir.empty() && subdir.back() == '/')
     {

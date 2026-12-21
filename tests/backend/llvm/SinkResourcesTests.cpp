@@ -79,7 +79,7 @@ auto InterruptedConstruction() -> bool
     std::string err;
     {
         const Agni::LlvmModule k_Owner(api);
-        const Agni::LlvmSink k_Failed(api, k_Owner.m_Context, "interrupted", Agni::host_target(), true);
+        const Agni::LlvmSink k_Failed(api, k_Owner.m_Context, "interrupted", Agni::HostTarget(), true);
         err = k_Failed.Error();
     }
     return err.find("LLVM has no attribute") != std::string_view::npos && Events().View() == "bbm";
@@ -92,7 +92,7 @@ auto Transfer() -> bool
     {
         Agni::LlvmModule owner(k_Api);
         {
-            Agni::LlvmSink sink(k_Api, owner.m_Context, "transfer", Agni::host_target(), true);
+            Agni::LlvmSink sink(k_Api, owner.m_Context, "transfer", Agni::HostTarget(), true);
             owner.m_Module = sink.TakeModule();
         }
         if (!owner.m_Module || Events().View() != "bb")

@@ -44,7 +44,7 @@ public:
         }
         if (!m_Hash)
         {
-            m_Hash = sha256_hex(m_Text);
+            m_Hash = Sha256Hex(m_Text);
         }
         return *m_Hash == fix.m_OriginalSha256;
     }

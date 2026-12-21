@@ -24,7 +24,7 @@ auto NestedTasks(bool fallback) -> bool
                                     {
                                         return false;
                                     }
-                                    if (!fallback && Agni::current_stack_budget() != Agni::frontend_stack_size)
+                                    if (!fallback && Agni::CurrentStackBudget() != Agni::k_FrontendStackSize)
                                     {
                                         return false;
                                     }

@@ -132,7 +132,7 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                                                               const std::string& note) -> SemaBailKind
                         {
                             auto d =
-                                DiagnosticRules::error(*unit->m_Source, rule, field.m_Span, msg, "declare-field", note);
+                                DiagnosticRules::Error(*unit->m_Source, rule, field.m_Span, msg, "declare-field", note);
                             auto& facts = *d.m_Facts;
                             facts.m_Place = structure.m_Name + "." + field.m_Name;
                             if (structure.m_Span.m_Start < structure.m_Span.m_End &&
@@ -157,7 +157,7 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                                         {
                                             const auto k_Hash = program.m_CheckIndex
                                                                     ? program.m_CheckIndex->EditHash(*unit->m_Source)
-                                                                    : sha256_hex(text);
+                                                                    : Sha256Hex(text);
                                             auto& fix = facts.m_Reviews.emplace_back("Add 'ref' to struct declaration",
                                                                                      unit->m_Source->m_Path, k_Hash);
                                             fix.m_Edits.push_back({{pos, pos}, "ref "});
@@ -171,7 +171,7 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                         if (!structure.m_RefStruct && FieldLiterallyBorrows(program, field.m_Type) &&
                             field.m_Type.ContainsRefStruct())
                         {
-                            return k_FailRefStructField(DiagnosticRules::storage_nested_ref_struct,
+                            return k_FailRefStructField(DiagnosticRules::k_StorageNestedRefStruct,
                                                         "a ref struct can only be a field of another ref struct" +
                                                             BorrowedInstanceNote(program, field.m_Type),
                                                         "Keep the view local or declare the containing structure as a "
@@ -181,14 +181,14 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                         if (!structure.m_RefStruct && FieldLiterallyBorrows(program, field.m_Type) &&
                             StoresBorrow(field.m_Type))
                         {
-                            return k_FailRefStructField(DiagnosticRules::storage_borrowed_field,
+                            return k_FailRefStructField(DiagnosticRules::k_StorageBorrowedField,
                                                         "borrowed references can only be stored in ref struct fields",
                                                         "Declare a `ref struct` for borrowed fields or store an owned "
                                                         "value.");
                         }
                         else if (structure.m_RefStruct && structure.m_CLayout)
                         {
-                            auto d = DiagnosticRules::error(*unit->m_Source, DiagnosticRules::storage_borrowed_layout,
+                            auto d = DiagnosticRules::Error(*unit->m_Source, DiagnosticRules::k_StorageBorrowedLayout,
                                                             field.m_Span, "a ref struct cannot have C layout",
                                                             "declare-field",
                                                             "Keep the borrowed view separate from the C layout.");
@@ -209,9 +209,9 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                                 field.m_Type.Reference() &&
                                 field.m_Type.m_Element->m_Name.Str() == unit->m_Module.m_Name + '.' + structure.m_Name;
                             auto d =
-                                DiagnosticRules::error(*unit->m_Source,
-                                                       k_Self ? DiagnosticRules::storage_self_reference
-                                                              : DiagnosticRules::storage_ref_struct_reference,
+                                DiagnosticRules::Error(*unit->m_Source,
+                                                       k_Self ? DiagnosticRules::k_StorageSelfReference
+                                                              : DiagnosticRules::k_StorageRefStructReference,
                                                        field.m_Span,
                                                        k_Self ? "a ref struct cannot reference itself"
                                                               : "a ref struct field cannot reference a ref struct",
@@ -381,8 +381,8 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                                     leaf = leaf->m_Error && leaf->m_Error->ContainsRefStruct() ? leaf->m_Error.get()
                                                                                                : leaf->m_Element.get();
                                 }
-                                auto d = DiagnosticRules::error(
-                                    *unit->m_Source, DiagnosticRules::storage_ref_payload, field.m_Span,
+                                auto d = DiagnosticRules::Error(
+                                    *unit->m_Source, DiagnosticRules::k_StorageRefPayload, field.m_Span,
                                     leaf->BorrowParameter() ? "a `ref T` value cannot be stored in a plain enum "
                                                               "payload; declare `ref enum`"
                                                             : "a ref struct cannot be stored in a plain enum "
@@ -403,8 +403,8 @@ void ResolveNominalSignatures(Program& program, const PhaseUnits& units, Declara
                             }
                             else if (FieldLiterallyBorrows(program, field.m_Type) && StoresBorrow(field.m_Type))
                             {
-                                auto d = DiagnosticRules::error(
-                                    *unit->m_Source, DiagnosticRules::storage_borrowed_payload, field.m_Span,
+                                auto d = DiagnosticRules::Error(
+                                    *unit->m_Source, DiagnosticRules::k_StorageBorrowedPayload, field.m_Span,
                                     "borrowed references cannot be stored in plain enum "
                                     "payloads; declare `ref enum`",
                                     "declare-payload",

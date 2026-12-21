@@ -80,15 +80,15 @@ void CheckFields(Program& program, Structure& record, const Type& type)
 
 void CheckKinds(Program& program)
 {
-    auto target = Agni::host_target();
+    auto target = Agni::HostTarget();
     program.m_Target = &target;
-    target.pointer_bits = 32;
+    target.m_PointerBits = 32;
     Check(Agni::ReflectKind(program, Type("usize")) == 7 && Agni::ReflectKind(program, Type("isize")) == 3,
           "32-bit integer reflection");
-    target.pointer_bits = 64;
+    target.m_PointerBits = 64;
     Check(Agni::ReflectKind(program, Type("usize")) == 8 && Agni::ReflectKind(program, Type("isize")) == 4,
           "64-bit integer reflection");
-    program.m_Target = &Agni::host_target();
+    program.m_Target = &Agni::HostTarget();
     Check(Agni::ReflectKind(program, Type("Table")) == 11, "record reflection");
     Check(Agni::ReflectTypeName(Type::Array(Type("pkg.Widget"), 3)) == "pkg::Widget[3]",
           "qualified names in composed types");

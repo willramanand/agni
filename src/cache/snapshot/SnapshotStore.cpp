@@ -223,7 +223,7 @@ auto ParseStdSnapshot(const Digest& secret, const Digest& expectedContextDigest,
         return std::nullopt;
     }
 
-    if (daemon_is_server_process())
+    if (DaemonIsServerProcess())
     {
         if (auto cached = DaemonLookupStdSnapshot(secret, expectedContextDigest, k_ComputedMac, bytes.size()))
         {
@@ -351,7 +351,7 @@ auto ParseStdSnapshot(const Digest& secret, const Digest& expectedContextDigest,
     {
         return std::nullopt;
     }
-    if (daemon_is_server_process())
+    if (DaemonIsServerProcess())
     {
         auto ptBlob = std::make_shared<ProgramTablesBlob>();
         const std::string_view k_ProgBytes(bytes.data() + snap.m_ProgOffset, snap.m_ProgSize);

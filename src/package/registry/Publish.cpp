@@ -34,7 +34,7 @@ using RegistryInternal::UrlEncode;
 
 } // namespace
 
-auto try_registry_publish(const Fs::path& projectRoot, const std::string& registryOpt, bool dryRun, bool allowDirty)
+auto TryRegistryPublish(const Fs::path& projectRoot, const std::string& registryOpt, bool dryRun, bool allowDirty)
     -> std::expected<PublishSummary, Error>
 {
     std::error_code rootEc;
@@ -58,7 +58,7 @@ auto try_registry_publish(const Fs::path& projectRoot, const std::string& regist
     auto manifestRes = Agni::TryParseToml(ss.str(), k_ManifestOpt->string());
     if (!manifestRes)
     {
-        return RegError("PKG0001", "invalid TOML in manifest: " + manifestRes.error().description);
+        return RegError("PKG0001", "invalid TOML in manifest: " + manifestRes.error().m_Description);
     }
     const toml::table& manifest = *manifestRes;
 
@@ -71,12 +71,12 @@ auto try_registry_publish(const Fs::path& projectRoot, const std::string& regist
     const auto* version = (*pkg)["version"].as_string();
     const auto* desc = (*pkg)["description"].as_string();
     const auto* lic = (*pkg)["license"].as_string();
-    if (!name || !valid_registry_package_name(name->get()))
+    if (!name || !ValidRegistryPackageName(name->get()))
     {
         return RegError("PKG0001", "invalid or missing [package].name for publishing (1..64 lowercase ASCII "
                                    "[a-z][a-z0-9_-]*, no --/__ or trailing -/_)");
     }
-    if (!version || !parse_semver(version->get()) || version->get().find('+') != std::string::npos)
+    if (!version || !ParseSemver(version->get()) || version->get().find('+') != std::string::npos)
     {
         return RegError("PKG0001", "invalid or missing [package].version for publishing (SemVer X.Y.Z without +build)");
     }
@@ -138,50 +138,50 @@ auto try_registry_publish(const Fs::path& projectRoot, const std::string& regist
         }
     }
 
-    const auto k_Packed = try_pack_package_tar_gz(k_Root);
+    const auto k_Packed = TryPackPackageTarGz(k_Root);
     if (!k_Packed)
     {
         return std::unexpected(k_Packed.error());
     }
-    const auto k_Cfg = try_resolve_registry_config(k_Root, registryOpt, dryRun, !dryRun);
+    const auto k_Cfg = TryResolveRegistryConfig(k_Root, registryOpt, dryRun, !dryRun);
     if (!k_Cfg)
     {
         return std::unexpected(k_Cfg.error());
     }
 
     PublishSummary summary;
-    summary.name = name->get();
-    summary.version = version->get();
-    summary.registry = k_Cfg->canonical_url;
-    summary.archive_sha256 = k_Packed->archive_sha256;
-    summary.tree_blake3 = k_Packed->tree_blake3;
-    summary.uncompressed_bytes = k_Packed->uncompressed_bytes;
-    summary.compressed_bytes = k_Packed->bytes.size();
-    summary.files = k_Packed->files;
-    summary.dry_run = dryRun;
+    summary.m_Name = name->get();
+    summary.m_Version = version->get();
+    summary.m_Registry = k_Cfg->m_CanonicalUrl;
+    summary.m_ArchiveSha256 = k_Packed->m_ArchiveSha256;
+    summary.m_TreeBlake3 = k_Packed->m_TreeBlake3;
+    summary.m_UncompressedBytes = k_Packed->m_UncompressedBytes;
+    summary.m_CompressedBytes = k_Packed->m_Bytes.size();
+    summary.m_Files = k_Packed->m_Files;
+    summary.m_DryRun = dryRun;
 
     if (dryRun)
     {
         return summary;
     }
 
-    const auto k_Tok = try_load_registry_token(*k_Cfg);
+    const auto k_Tok = TryLoadRegistryToken(*k_Cfg);
     if (!k_Tok)
     {
         return std::unexpected(k_Tok.error());
     }
     if (!*k_Tok)
     {
-        return RegError("PKG0002", "not logged in to " + k_Cfg->canonical_url + "; run `agni login`");
+        return RegError("PKG0002", "not logged in to " + k_Cfg->m_CanonicalUrl + "; run `agni login`");
     }
 
     const std::string k_PutUrl =
-        k_Cfg->api_url + "/packages/" + UrlEncode(summary.name) + "/" + UrlEncode(summary.version);
+        k_Cfg->m_ApiUrl + "/packages/" + UrlEncode(summary.m_Name) + "/" + UrlEncode(summary.m_Version);
     const auto k_Resp = HttpRequest("PUT", k_PutUrl,
                                     {{"Authorization", "Bearer " + **k_Tok},
                                      {"Content-Type", "application/gzip"},
-                                     {"X-Archive-Sha256", k_Packed->archive_sha256}},
-                                    &k_Packed->bytes, size_t{256} * 1024);
+                                     {"X-Archive-Sha256", k_Packed->m_ArchiveSha256}},
+                                    &k_Packed->m_Bytes, size_t{256} * 1024);
     if (!k_Resp)
     {
         return std::unexpected(k_Resp.error());
@@ -205,24 +205,24 @@ auto try_registry_publish(const Fs::path& projectRoot, const std::string& regist
     return summary;
 }
 
-auto try_registry_yank(const RegistryConfig& cfg, const std::string& pkgName, const std::string& version, bool undo,
-                       const std::string& reason) -> std::expected<void, Error>
+auto TryRegistryYank(const RegistryConfig& cfg, const std::string& pkgName, const std::string& version, bool undo,
+                     const std::string& reason) -> std::expected<void, Error>
 {
-    if (!valid_registry_package_name(pkgName) || !parse_semver(version))
+    if (!ValidRegistryPackageName(pkgName) || !ParseSemver(version))
     {
         return RegError("PKG0001", "yank requires <pkg>@<version> with valid package name and SemVer");
     }
-    const auto k_Tok = try_load_registry_token(cfg);
+    const auto k_Tok = TryLoadRegistryToken(cfg);
     if (!k_Tok)
     {
         return std::unexpected(k_Tok.error());
     }
     if (!*k_Tok)
     {
-        return RegError("PKG0002", "not logged in to " + cfg.canonical_url + "; run `agni login`");
+        return RegError("PKG0002", "not logged in to " + cfg.m_CanonicalUrl + "; run `agni login`");
     }
     const std::string k_Url =
-        cfg.api_url + "/packages/" + UrlEncode(pkgName) + "/" + UrlEncode(version) + (undo ? "/unyank" : "/yank");
+        cfg.m_ApiUrl + "/packages/" + UrlEncode(pkgName) + "/" + UrlEncode(version) + (undo ? "/unyank" : "/yank");
     auto body = Agni::Protocol::Json::Object();
     if (!reason.empty() && !undo)
     {
@@ -245,15 +245,15 @@ auto try_registry_yank(const RegistryConfig& cfg, const std::string& pkgName, co
     return {};
 }
 
-auto try_registry_owners(const RegistryConfig& cfg, const std::string& pkgName)
+auto TryRegistryOwners(const RegistryConfig& cfg, const std::string& pkgName)
     -> std::expected<std::vector<std::pair<std::string, std::string>>, Error>
 {
-    if (!valid_registry_package_name(pkgName))
+    if (!ValidRegistryPackageName(pkgName))
     {
         return RegError("PKG0001", "invalid registry package name: " + Shown(pkgName));
     }
     std::vector<std::pair<std::string, std::string>> headers;
-    const auto k_Tok = try_load_registry_token(cfg);
+    const auto k_Tok = TryLoadRegistryToken(cfg);
     if (!k_Tok)
     {
         return std::unexpected(k_Tok.error());
@@ -262,7 +262,7 @@ auto try_registry_owners(const RegistryConfig& cfg, const std::string& pkgName)
     {
         headers.emplace_back("Authorization", "Bearer " + **k_Tok);
     }
-    const std::string k_Url = cfg.api_url + "/packages/" + UrlEncode(pkgName) + "/owners";
+    const std::string k_Url = cfg.m_ApiUrl + "/packages/" + UrlEncode(pkgName) + "/owners";
     const auto k_Resp = HttpRequest("GET", k_Url, headers, nullptr, size_t{64} * 1024);
     if (!k_Resp)
     {
@@ -299,21 +299,21 @@ auto try_registry_owners(const RegistryConfig& cfg, const std::string& pkgName)
     return out;
 }
 
-auto try_registry_owner_mutate(const RegistryConfig& cfg, const std::string& pkgName, const std::string& githubLogin,
-                               bool add) -> std::expected<void, Error>
+auto TryRegistryOwnerMutate(const RegistryConfig& cfg, const std::string& pkgName, const std::string& githubLogin,
+                            bool add) -> std::expected<void, Error>
 {
-    if (!valid_registry_package_name(pkgName) || githubLogin.empty() || githubLogin.size() > 64)
+    if (!ValidRegistryPackageName(pkgName) || githubLogin.empty() || githubLogin.size() > 64)
     {
         return RegError("PKG0001", "invalid package name or GitHub login for owner update");
     }
-    const auto k_Tok = try_load_registry_token(cfg);
+    const auto k_Tok = TryLoadRegistryToken(cfg);
     if (!k_Tok)
     {
         return std::unexpected(k_Tok.error());
     }
     if (!*k_Tok)
     {
-        return RegError("PKG0002", "not logged in to " + cfg.canonical_url + "; run `agni login`");
+        return RegError("PKG0002", "not logged in to " + cfg.m_CanonicalUrl + "; run `agni login`");
     }
     if (add)
     {
@@ -321,7 +321,7 @@ auto try_registry_owner_mutate(const RegistryConfig& cfg, const std::string& pkg
         body.Set("github_login", Agni::Protocol::Json::String(githubLogin));
         const std::string k_BodyS = body.Dump();
         const std::vector<uint8_t> k_BodyBytes(k_BodyS.begin(), k_BodyS.end());
-        const auto k_Resp = HttpRequest("POST", cfg.api_url + "/packages/" + UrlEncode(pkgName) + "/owners",
+        const auto k_Resp = HttpRequest("POST", cfg.m_ApiUrl + "/packages/" + UrlEncode(pkgName) + "/owners",
                                         {{"Authorization", "Bearer " + **k_Tok}, {"Content-Type", "application/json"}},
                                         &k_BodyBytes, size_t{64} * 1024);
         if (!k_Resp)
@@ -336,9 +336,9 @@ auto try_registry_owner_mutate(const RegistryConfig& cfg, const std::string& pkg
     }
     else
     {
-        const auto k_Resp =
-            HttpRequest("DELETE", cfg.api_url + "/packages/" + UrlEncode(pkgName) + "/owners/" + UrlEncode(githubLogin),
-                        {{"Authorization", "Bearer " + **k_Tok}}, nullptr, size_t{64} * 1024);
+        const auto k_Resp = HttpRequest(
+            "DELETE", cfg.m_ApiUrl + "/packages/" + UrlEncode(pkgName) + "/owners/" + UrlEncode(githubLogin),
+            {{"Authorization", "Bearer " + **k_Tok}}, nullptr, size_t{64} * 1024);
         if (!k_Resp)
         {
             return std::unexpected(k_Resp.error());

@@ -35,30 +35,36 @@
 #include <string>
 #include <string_view>
 
-namespace {
+namespace
+{
 using Agni::Digest;
 
-constexpr Digest make_key(unsigned char seed) noexcept {
+constexpr auto MakeKey(unsigned char seed) noexcept -> Digest
+{
     Digest key{};
-    for (size_t i = 0; i < key.size(); ++i) {
+    for (size_t i = 0; i < key.size(); ++i)
+    {
         key[i] = static_cast<unsigned char>(size_t{seed} * 31 + i);
     }
     return key;
 }
-constexpr Digest secret = make_key(1);
-constexpr Digest foreign = make_key(2);
+constexpr Digest k_Secret = MakeKey(1);
+constexpr Digest k_Foreign = MakeKey(2);
 // Small enough that the corpus can hold an over-bound manifest; the harness also parses with
 // the real limit.
-constexpr size_t small_bound = 3;
+constexpr size_t k_SmallBound = 3;
 
-void require(bool condition, const char* what) {
-    if (!condition) {
+void Require(bool condition, const char* what)
+{
+    if (!condition)
+    {
         std::fprintf(stderr, "fuzz_manifest: %s\n", what);
         std::abort();
     }
 }
 
-std::string sign(const Digest& key, std::string_view body) {
+auto Sign(const Digest& key, std::string_view body) -> std::string
+{
     Agni::Hasher mac(key);
     mac.Update("crux-cgu-manifest-mac-1\n").Update(body);
     return "crux-cgu-manifest 4\nmac " + mac.GetHexDigest() + '\n' + std::string(body);
@@ -66,228 +72,254 @@ std::string sign(const Digest& key, std::string_view body) {
 
 // Parses `bytes` under both bounds and checks every accepted manifest. Returns whether the
 // small-bound parse accepted it.
-bool exercise(std::string_view bytes) {
-    bool accepted_small = false;
-    for (const size_t bound : {small_bound, Agni::k_ManifestEntryLimit}) {
-        const auto parsed = Agni::ParseManifest(secret, bytes, bound);
-        if (!parsed) {
+auto Exercise(std::string_view bytes) -> bool
+{
+    bool acceptedSmall = false;
+    for (const size_t k_Bound : {k_SmallBound, Agni::k_ManifestEntryLimit})
+    {
+        const auto k_Parsed = Agni::ParseManifest(k_Secret, bytes, k_Bound);
+        if (!k_Parsed)
+        {
             continue;
         }
-        require(parsed->m_Cgus.size() <= bound, "accepted more entries than the bound");
-        const auto text = Agni::FormatManifest(secret, *parsed);
-        require(text && *text == bytes, "accepted bytes are not the canonical encoding");
-        require(!Agni::ParseManifest(foreign, bytes, bound), "a foreign secret accepted it");
-        accepted_small = accepted_small || bound == small_bound;
+        Require(k_Parsed->m_Cgus.size() <= k_Bound, "accepted more entries than the bound");
+        const auto k_Text = Agni::FormatManifest(k_Secret, *k_Parsed);
+        Require(k_Text && *k_Text == bytes, "accepted bytes are not the canonical encoding");
+        Require(!Agni::ParseManifest(k_Foreign, bytes, k_Bound), "a foreign secret accepted it");
+        acceptedSmall = acceptedSmall || k_Bound == k_SmallBound;
     }
-    return accepted_small;
+    return acceptedSmall;
 }
 
 // Input manifest (P1c 15): small enough for an over-bound corpus file.
-constexpr size_t small_input_bound = 1024;
+constexpr size_t k_SmallInputBound = 1024;
 
-std::string sign_input(const Digest& key, std::string_view body) {
+auto SignInput(const Digest& key, std::string_view body) -> std::string
+{
     Agni::Hasher mac(key);
     mac.Update("crux-input-manifest-mac-1\n").Update(body);
     return "crux-input-manifest 1\nmac " + mac.GetHexDigest() + '\n' + std::string(body);
 }
 
-bool exercise_input(std::string_view bytes) {
-    bool accepted_small = false;
-    for (const size_t bound : {small_input_bound, Agni::InputManifestSizeBound()}) {
-        const auto parsed = Agni::ParseInputManifest(secret, bytes, bound);
-        if (!parsed) {
+auto ExerciseInput(std::string_view bytes) -> bool
+{
+    bool acceptedSmall = false;
+    for (const size_t k_Bound : {k_SmallInputBound, Agni::InputManifestSizeBound()})
+    {
+        const auto k_Parsed = Agni::ParseInputManifest(k_Secret, bytes, k_Bound);
+        if (!k_Parsed)
+        {
             continue;
         }
-        require(bytes.size() <= bound, "input: accepted more bytes than the bound");
-        require(!parsed->m_Files.empty() && parsed->m_CguCount <= Agni::k_ManifestEntryLimit,
+        Require(bytes.size() <= k_Bound, "input: accepted more bytes than the bound");
+        Require(!k_Parsed->m_Files.empty() && k_Parsed->m_CguCount <= Agni::k_ManifestEntryLimit,
                 "input: accepted an unwritable manifest");
-        const auto text = Agni::FormatInputManifest(secret, *parsed, bound);
-        require(text && *text == bytes, "input: accepted bytes are not the canonical encoding");
-        require(!Agni::ParseInputManifest(foreign, bytes, bound),
-                "input: a foreign secret accepted it");
-        accepted_small = accepted_small || bound == small_input_bound;
+        const auto k_Text = Agni::FormatInputManifest(k_Secret, *k_Parsed, k_Bound);
+        Require(k_Text && *k_Text == bytes, "input: accepted bytes are not the canonical encoding");
+        Require(!Agni::ParseInputManifest(k_Foreign, bytes, k_Bound), "input: a foreign secret accepted it");
+        acceptedSmall = acceptedSmall || k_Bound == k_SmallInputBound;
     }
-    return accepted_small;
+    return acceptedSmall;
 }
 
-std::optional<bool> raw_outcome;       // the replay main reads the last raw result
-std::optional<bool> raw_input_outcome; // ... and the last raw input-manifest result
+std::optional<bool> g_RawOutcome;      // the replay main reads the last raw result
+std::optional<bool> g_RawInputOutcome; // ... and the last raw input-manifest result
 } // namespace
 
-extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
-    const std::string_view bytes(reinterpret_cast<const char*>(data), size);
-    raw_outcome = exercise(bytes);
-    (void)exercise(sign(secret, bytes));
-    raw_input_outcome = exercise_input(bytes);
-    (void)exercise_input(sign_input(secret, bytes));
+extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
+{
+    const std::string_view k_Bytes(reinterpret_cast<const char*>(data), size);
+    g_RawOutcome = Exercise(k_Bytes);
+    (void)Exercise(Sign(k_Secret, k_Bytes));
+    g_RawInputOutcome = ExerciseInput(k_Bytes);
+    (void)ExerciseInput(SignInput(k_Secret, k_Bytes));
     return 0;
 }
 
 #ifndef CRUX_LIBFUZZER
-namespace {
-std::string line(const Digest& key, const Digest& digest, std::string_view size) {
+namespace
+{
+auto Line(const Digest& key, const Digest& digest, std::string_view size) -> std::string
+{
     return "cgu " + Agni::ToHex(key) + ' ' + Agni::ToHex(digest) + ' ' + std::string(size) + '\n';
 }
-template <class Put> void write_input_seeds(const Put& put) {
+template <class Put>
+void WriteInputSeeds(const Put& put)
+{
     Agni::InputManifest valid;
-    valid.m_Context = make_key(60);
+    valid.m_Context = MakeKey(60);
     valid.m_Output = "out/app.exe";
-    valid.m_CguManifest = make_key(61);
+    valid.m_CguManifest = MakeKey(61);
     valid.m_CguCount = 3;
-    valid.m_Executable = make_key(62);
-    valid.m_Files.push_back({"main.agni", 42, make_key(63)});
-    valid.m_Files.push_back({"dep 1:\n.agni", Agni::k_ObjectSizeLimit, make_key(64)});
+    valid.m_Executable = MakeKey(62);
+    valid.m_Files.push_back({"main.agni", 42, MakeKey(63)});
+    valid.m_Files.push_back({"dep 1:\n.agni", Agni::k_ObjectSizeLimit, MakeKey(64)});
     valid.m_Probes.push_back({Agni::InputProbe::Kind::Exists, "dep.crn", "", "0"});
     valid.m_Probes.push_back({Agni::InputProbe::Kind::Equivalent, "a", "b", "1"});
-    const auto text = Agni::FormatInputManifest(secret, valid, small_input_bound).value();
-    const auto head = "context " + Agni::ToHex(make_key(60)) + "\noutput 0:\ncgus " +
-                      Agni::ToHex(make_key(61)) + " 0\nexe " + Agni::ToHex(make_key(62)) + '\n';
-    const auto file = "file " + Agni::ToHex(make_key(63)) + " 1 7:main.agni\n";
-    put("accept-input-valid", text);
-    put("accept-input-minimal", sign_input(secret, head + file + "end\n"));
-    put("refuse-input-truncated", text.substr(0, text.size() - 1));
+    const auto k_Text = Agni::FormatInputManifest(k_Secret, valid, k_SmallInputBound).value();
+    const auto k_Head = "context " + Agni::ToHex(MakeKey(60)) + "\noutput 0:\ncgus " + Agni::ToHex(MakeKey(61)) +
+                        " 0\nexe " + Agni::ToHex(MakeKey(62)) + '\n';
+    const auto k_File = "file " + Agni::ToHex(MakeKey(63)) + " 1 7:main.agni\n";
+    put("accept-input-valid", k_Text);
+    put("accept-input-minimal", SignInput(k_Secret, k_Head + k_File + "end\n"));
+    put("refuse-input-truncated", k_Text.substr(0, k_Text.size() - 1));
     put("refuse-input-empty", "");
     put("refuse-input-header-only", "crux-input-manifest 1\n");
-    auto bad_mac = text;
-    bad_mac[26] = bad_mac[26] == '0' ? '1' : '0';
-    put("refuse-input-bad-mac", bad_mac);
-    put("refuse-input-foreign-secret",
-        Agni::FormatInputManifest(foreign, valid, small_input_bound).value());
-    put("refuse-input-cgu-mac", sign(secret, head + file + "end\n"));
-    auto padded = text;
-    padded.resize(small_input_bound + 1, '\n');
+    auto badMac = k_Text;
+    badMac[26] = badMac[26] == '0' ? '1' : '0';
+    put("refuse-input-bad-mac", badMac);
+    put("refuse-input-foreign-secret", Agni::FormatInputManifest(k_Foreign, valid, k_SmallInputBound).value());
+    put("refuse-input-cgu-mac", Sign(k_Secret, k_Head + k_File + "end\n"));
+    auto padded = k_Text;
+    padded.resize(k_SmallInputBound + 1, '\n');
     put("refuse-input-oversized", padded);
-    put("refuse-input-no-files", sign_input(secret, head + "end\n"));
-    put("refuse-input-no-end", sign_input(secret, head + file));
+    put("refuse-input-no-files", SignInput(k_Secret, k_Head + "end\n"));
+    put("refuse-input-no-end", SignInput(k_Secret, k_Head + k_File));
     put("refuse-input-field-overrun",
-        sign_input(secret, head + "file " + Agni::ToHex(make_key(63)) + " 1 99:main.agni\nend\n"));
+        SignInput(k_Secret, k_Head + "file " + Agni::ToHex(MakeKey(63)) + " 1 99:main.agni\nend\n"));
     put("refuse-input-size-over-limit",
-        sign_input(secret, head + "file " + Agni::ToHex(make_key(63)) + ' ' +
-                               std::to_string(Agni::k_ObjectSizeLimit + 1) +
-                               " 7:main.agni\nend\n"));
+        SignInput(k_Secret, k_Head + "file " + Agni::ToHex(MakeKey(63)) + ' ' +
+                                std::to_string(Agni::k_ObjectSizeLimit + 1) + " 7:main.agni\nend\n"));
     put("refuse-input-leading-zero",
-        sign_input(secret, head + "file " + Agni::ToHex(make_key(63)) + " 01 7:main.agni\nend\n"));
-    put("refuse-input-probe-kind", sign_input(secret, head + file + "probe z 1:a 0: 1:0\nend\n"));
-    put("refuse-input-probe-first",
-        sign_input(secret, head + "probe e 1:a 0: 1:0\n" + file + "end\n"));
-    put("refuse-input-crlf", sign_input(secret, head + "file " + Agni::ToHex(make_key(63)) +
-                                                    " 1 7:main.agni\r\nend\n"));
-    put("refuse-input-trailing-bytes", sign_input(secret, head + file + "end\nx"));
+        SignInput(k_Secret, k_Head + "file " + Agni::ToHex(MakeKey(63)) + " 01 7:main.agni\nend\n"));
+    put("refuse-input-probe-kind", SignInput(k_Secret, k_Head + k_File + "probe z 1:a 0: 1:0\nend\n"));
+    put("refuse-input-probe-first", SignInput(k_Secret, k_Head + "probe e 1:a 0: 1:0\n" + k_File + "end\n"));
+    put("refuse-input-crlf",
+        SignInput(k_Secret, k_Head + "file " + Agni::ToHex(MakeKey(63)) + " 1 7:main.agni\r\nend\n"));
+    put("refuse-input-trailing-bytes", SignInput(k_Secret, k_Head + k_File + "end\nx"));
     put("refuse-input-cgu-count",
-        sign_input(secret, "context " + Agni::ToHex(make_key(60)) + "\noutput 0:\ncgus " +
-                               Agni::ToHex(make_key(61)) + ' ' +
-                               std::to_string(Agni::k_ManifestEntryLimit + 1) + "\nexe " +
-                               Agni::ToHex(make_key(62)) + '\n' + file + "end\n"));
+        SignInput(k_Secret, "context " + Agni::ToHex(MakeKey(60)) + "\noutput 0:\ncgus " + Agni::ToHex(MakeKey(61)) +
+                                ' ' + std::to_string(Agni::k_ManifestEntryLimit + 1) + "\nexe " +
+                                Agni::ToHex(MakeKey(62)) + '\n' + k_File + "end\n"));
 }
-int write_seeds(const std::filesystem::path& directory) {
-    namespace fs = std::filesystem;
-    fs::create_directories(directory);
-    const auto put = [&](const std::string& name, const std::string& bytes) {
-        if (const auto wrote = Agni::TryWriteWholeFile(directory / name, bytes); !wrote) {
-            throw std::runtime_error(wrote.error());
+auto WriteSeeds(const std::filesystem::path& directory) -> int
+{
+    namespace Fs = std::filesystem;
+    Fs::create_directories(directory);
+    const auto k_Put = [&](const std::string& name, const std::string& bytes)
+    {
+        if (const auto k_Wrote = Agni::TryWriteWholeFile(directory / name, bytes); !k_Wrote)
+        {
+            throw std::runtime_error(k_Wrote.error());
         }
     };
     Agni::Manifest valid;
-    for (unsigned char i = 0; i < small_bound; ++i) {
-        valid.m_Cgus.push_back({make_key(static_cast<unsigned char>(10 + i)),
-                              make_key(static_cast<unsigned char>(20 + i)), 4096u + i});
+    for (unsigned char i = 0; i < k_SmallBound; ++i)
+    {
+        valid.m_Cgus.push_back(
+            {MakeKey(static_cast<unsigned char>(10 + i)), MakeKey(static_cast<unsigned char>(20 + i)), 4096u + i});
     }
-    valid.m_Executable = make_key(30);
-    const auto text = Agni::FormatManifest(secret, valid).value();
-    const auto exe = "exe " + Agni::ToHex(make_key(30)) + '\n';
-    const auto key = make_key(40), digest = make_key(41);
-    auto hex = Agni::ToHex(key);
-    put("accept-valid", text);
-    put("accept-no-cgus", sign(secret, exe));
-    put("accept-size-limit",
-        sign(secret, line(key, digest, std::to_string(Agni::k_ObjectSizeLimit)) + exe));
-    put("refuse-truncated", text.substr(0, text.size() - 1));
-    put("refuse-empty", "");
-    put("refuse-header-only", "crux-cgu-manifest 4\n");
-    auto padded = text;
-    padded.resize(Agni::ManifestSizeBound(small_bound) + 1, '\n');
-    put("refuse-oversized", padded);
+    valid.m_Executable = MakeKey(30);
+    const auto k_Text = Agni::FormatManifest(k_Secret, valid).value();
+    const auto k_Exe = "exe " + Agni::ToHex(MakeKey(30)) + '\n';
+    const auto k_Key = MakeKey(40), k_Digest = MakeKey(41);
+    const auto k_Hex = Agni::ToHex(k_Key);
+    k_Put("accept-valid", k_Text);
+    k_Put("accept-no-cgus", Sign(k_Secret, k_Exe));
+    k_Put("accept-size-limit", Sign(k_Secret, Line(k_Key, k_Digest, std::to_string(Agni::k_ObjectSizeLimit)) + k_Exe));
+    k_Put("refuse-truncated", k_Text.substr(0, k_Text.size() - 1));
+    k_Put("refuse-empty", "");
+    k_Put("refuse-header-only", "crux-cgu-manifest 4\n");
+    auto padded = k_Text;
+    padded.resize(Agni::ManifestSizeBound(k_SmallBound) + 1, '\n');
+    k_Put("refuse-oversized", padded);
     std::string four;
-    for (unsigned char i = 0; i <= small_bound; ++i) {
-        four += line(make_key(static_cast<unsigned char>(50 + i)), digest, "1");
+    for (unsigned char i = 0; i <= k_SmallBound; ++i)
+    {
+        four += Line(MakeKey(static_cast<unsigned char>(50 + i)), k_Digest, "1");
     }
-    put("refuse-over-entry-bound", sign(secret, four + exe));
-    auto bad_mac = text;
-    bad_mac[24] = bad_mac[24] == '0' ? '1' : '0';
-    put("refuse-bad-mac", bad_mac);
-    put("refuse-foreign-secret", Agni::FormatManifest(foreign, valid).value());
-    put("refuse-duplicate-keys",
-        sign(secret, line(key, digest, "1") + line(key, make_key(42), "2") + exe));
-    auto non_hex = hex;
-    non_hex[7] = 'g';
-    put("refuse-non-hex",
-        sign(secret, "cgu " + non_hex + ' ' + Agni::ToHex(digest) + " 1\n" + exe));
-    auto upper = hex;
+    k_Put("refuse-over-entry-bound", Sign(k_Secret, four + k_Exe));
+    auto badMac = k_Text;
+    badMac[24] = badMac[24] == '0' ? '1' : '0';
+    k_Put("refuse-bad-mac", badMac);
+    k_Put("refuse-foreign-secret", Agni::FormatManifest(k_Foreign, valid).value());
+    k_Put("refuse-duplicate-keys", Sign(k_Secret, Line(k_Key, k_Digest, "1") + Line(k_Key, MakeKey(42), "2") + k_Exe));
+    auto nonHex = k_Hex;
+    nonHex[7] = 'g';
+    k_Put("refuse-non-hex", Sign(k_Secret, "cgu " + nonHex + ' ' + Agni::ToHex(k_Digest) + " 1\n" + k_Exe));
+    auto upper = k_Hex;
     upper[0] = 'A';
-    put("refuse-upper-hex",
-        sign(secret, "cgu " + upper + ' ' + Agni::ToHex(digest) + " 1\n" + exe));
-    put("refuse-size-over-limit",
-        sign(secret, line(key, digest, std::to_string(Agni::k_ObjectSizeLimit + 1)) + exe));
-    put("refuse-leading-zero", sign(secret, line(key, digest, "01") + exe));
-    put("refuse-path",
-        sign(secret, "cgu ../" + hex.substr(3) + ' ' + Agni::ToHex(digest) + " 1\n" + exe));
-    put("refuse-missing-exe", sign(secret, line(key, digest, "1")));
-    put("refuse-trailing-bytes", sign(secret, exe + "x"));
-    put("refuse-crlf", sign(secret, "cgu " + hex + ' ' + Agni::ToHex(digest) + " 1\r\n" + exe));
-    write_input_seeds(put);
+    k_Put("refuse-upper-hex", Sign(k_Secret, "cgu " + upper + ' ' + Agni::ToHex(k_Digest) + " 1\n" + k_Exe));
+    k_Put("refuse-size-over-limit",
+          Sign(k_Secret, Line(k_Key, k_Digest, std::to_string(Agni::k_ObjectSizeLimit + 1)) + k_Exe));
+    k_Put("refuse-leading-zero", Sign(k_Secret, Line(k_Key, k_Digest, "01") + k_Exe));
+    k_Put("refuse-path", Sign(k_Secret, "cgu ../" + k_Hex.substr(3) + ' ' + Agni::ToHex(k_Digest) + " 1\n" + k_Exe));
+    k_Put("refuse-missing-exe", Sign(k_Secret, Line(k_Key, k_Digest, "1")));
+    k_Put("refuse-trailing-bytes", Sign(k_Secret, k_Exe + "x"));
+    k_Put("refuse-crlf", Sign(k_Secret, "cgu " + k_Hex + ' ' + Agni::ToHex(k_Digest) + " 1\r\n" + k_Exe));
+    WriteInputSeeds(k_Put);
     std::printf("wrote seeds to %s\n", directory.string().c_str());
     return 0;
 }
 } // namespace
 
-int main(int argc, char** argv) {
-    namespace fs = std::filesystem;
+auto main(int argc, char** argv) -> int
+{
+    namespace Fs = std::filesystem;
     size_t inputs = 0, accepted = 0, refused = 0;
-    auto replay = [&](const fs::path& path) {
-        const auto text = Agni::TryReadWholeFile(path);
-        if (!text) {
-            throw std::runtime_error(text.error());
+    const auto k_Replay = [&](const Fs::path& path)
+    {
+        const auto k_Text = Agni::TryReadWholeFile(path);
+        if (!k_Text)
+        {
+            throw std::runtime_error(k_Text.error());
         }
-        LLVMFuzzerTestOneInput(reinterpret_cast<const uint8_t*>(text->data()), text->size());
+        LLVMFuzzerTestOneInput(reinterpret_cast<const uint8_t*>(k_Text->data()), k_Text->size());
         ++inputs;
-        const auto name = path.filename().string();
-        const auto& outcome =
-            name.find("-input-") != std::string::npos ? raw_input_outcome : raw_outcome;
-        if (name.starts_with("accept-")) {
+        const auto k_Name = path.filename().string();
+        const auto& outcome = k_Name.find("-input-") != std::string::npos ? g_RawInputOutcome : g_RawOutcome;
+        if (k_Name.starts_with("accept-"))
+        {
             ++accepted;
-            if (!outcome.value_or(false)) {
+            if (!outcome.value_or(false))
+            {
                 std::fprintf(stderr, "%s: must parse\n", path.string().c_str());
                 std::exit(1);
             }
-        } else if (name.starts_with("refuse-")) {
+        }
+        else if (k_Name.starts_with("refuse-"))
+        {
             ++refused;
-            if (outcome.value_or(true)) {
+            if (outcome.value_or(true))
+            {
                 std::fprintf(stderr, "%s: must be refused\n", path.string().c_str());
                 std::exit(1);
             }
         }
     };
-    try {
-        if (argc == 3 && std::string_view(argv[1]) == "--write-seeds") {
-            return write_seeds(argv[2]);
+    try
+    {
+        if (argc == 3 && std::string_view(argv[1]) == "--write-seeds")
+        {
+            return WriteSeeds(argv[2]);
         }
-        for (int i = 1; i < argc; ++i) {
-            const fs::path path = argv[i];
-            if (fs::is_directory(path)) {
-                for (const auto& entry : fs::recursive_directory_iterator(path)) {
-                    if (entry.is_regular_file()) {
-                        replay(entry.path());
+        for (int i = 1; i < argc; ++i)
+        {
+            const Fs::path k_Path = argv[i];
+            if (Fs::is_directory(k_Path))
+            {
+                for (const auto& entry : Fs::recursive_directory_iterator(k_Path))
+                {
+                    if (entry.is_regular_file())
+                    {
+                        k_Replay(entry.path());
                     }
                 }
-            } else {
-                replay(path);
+            }
+            else
+            {
+                k_Replay(k_Path);
             }
         }
-    } catch (const std::exception& error) {
+    }
+    catch (const std::exception& error)
+    {
         // Same contract as a libFuzzer crash: an escaped exception fails the replay.
         std::fprintf(stderr, "input %zu escaped with an exception: %s\n", inputs + 1, error.what());
         return 1;
-    } catch (...) {
+    }
+    catch (...)
+    {
         std::fprintf(stderr, "input %zu escaped with an unknown exception\n", inputs + 1);
         return 1;
     }

@@ -34,9 +34,9 @@ DeclarationIndex::DeclarationIndex(const Program& program)
             {
                 m_FastMathOwner = &u->m_Module;
             }
-            for (size_t i = 0; i < arch_modules.size(); ++i)
+            for (size_t i = 0; i < k_ArchModules.size(); ++i)
             {
-                if (u->m_Module.m_Name == arch_modules[i].path)
+                if (u->m_Module.m_Name == k_ArchModules[i].m_Path)
                 {
                     m_ArchOwners[i] = &u->m_Module;
                 }

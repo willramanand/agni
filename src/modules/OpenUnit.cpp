@@ -430,7 +430,7 @@ auto ModuleLoader::OpenUnit(Fs::path& path, const Fs::path& allowedRoot, bool sh
         return Opened::Stopped;
     }
     std::optional<BuildConfig> packageBuild;
-    if (!TrySelectTarget(*target.m_Source, target.m_Module, m_Program.m_Build.for_package(packageId, packageBuild),
+    if (!TrySelectTarget(*target.m_Source, target.m_Module, m_Program.m_Build.ForPackage(packageId, packageBuild),
                          target.m_InactiveSpans))
     {
         return Opened::Stopped;

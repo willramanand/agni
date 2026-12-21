@@ -230,7 +230,7 @@ auto RunDocCommand(const ProjectBuild& build, const Project::FeatureSets& featur
                                      "--cache-root",
                                      k_CacheRoot.string(),
                                      "--target",
-                                     build.m_Selected.name,
+                                     build.m_Selected.m_Name,
                                      "--format",
                                      "html",
                                      "--out",

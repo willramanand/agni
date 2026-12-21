@@ -26,48 +26,55 @@
 #include <utility>
 #include <vector>
 
-namespace Agni {
+namespace Agni
+{
 
-namespace {
-struct AsyncRecoverOutcome {
-    bool ok = false;
-    bool propagating_stop = false;
+namespace
+{
+struct AsyncRecoverOutcome
+{
+    bool m_Ok = false;
+    bool m_PropagatingStop = false;
 };
 
 template <typename Body>
-AsyncRecoverOutcome recover_async_nonthrowing(Source& source, Body&& body) {
-    if (PollCancellationNonThrowing()) {
+auto RecoverAsyncNonthrowing(Source& source, Body&& body) -> AsyncRecoverOutcome
+{
+    if (PollCancellationNonThrowing())
+    {
         RecordThreadCancelled();
         return {false, true};
     }
-    const auto before = LastFailure().m_Count;
-    const ThreadBailKind saved = CurrentThreadBail();
+    const auto k_Before = LastFailure().m_Count;
+    const ThreadBailKind k_Saved = CurrentThreadBail();
     ClearThreadBail();
-    const bool body_ok = body();
-    const ThreadBailKind bail = CurrentThreadBail();
-    if (bail == ThreadBailKind::Cancelled) {
+    const bool k_BodyOk = body();
+    const ThreadBailKind k_Bail = CurrentThreadBail();
+    if (k_Bail == ThreadBailKind::Cancelled)
+    {
         return {false, true};
     }
-    const bool poisoned = bail == ThreadBailKind::Poisoned;
-    const bool stopped = !body_ok || bail == ThreadBailKind::Stop;
-    if (!stopped && !poisoned) {
-        SetThreadBail(saved);
+    const bool k_Poisoned = k_Bail == ThreadBailKind::Poisoned;
+    const bool k_Stopped = !k_BodyOk || k_Bail == ThreadBailKind::Stop;
+    if (!k_Stopped && !k_Poisoned)
+    {
+        SetThreadBail(k_Saved);
         return {true, false};
     }
     ClearThreadBail();
-    if (poisoned) {
+    if (k_Poisoned)
+    {
         return {false, false};
     }
-    const auto mark = LastFailure();
-    if (mark.m_Count == before || mark.m_Source != &source ||
-        source.m_Diagnostics.empty() ||
-        source.m_Diagnostics.back().m_Code == "E0002") {
+    const auto k_Mark = LastFailure();
+    if (k_Mark.m_Count == k_Before || k_Mark.m_Source != &source || source.m_Diagnostics.empty() ||
+        source.m_Diagnostics.back().m_Code == "E0002")
+    {
         return {false, true};
     }
-    if (const size_t limit = ErrorLimit();
-        limit != 0 && source.m_Diagnostics.size() >= limit) {
-        RecordFailure(source, Diagnostic{"E0002", ErrorLimitNote(limit),
-                                         source.m_Diagnostics.back().m_Span,
+    if (const size_t k_Limit = ErrorLimit(); k_Limit != 0 && source.m_Diagnostics.size() >= k_Limit)
+    {
+        RecordFailure(source, Diagnostic{"E0002", ErrorLimitNote(k_Limit), source.m_Diagnostics.back().m_Span,
                                          source.Locate(source.m_Diagnostics.back().m_Span)});
         return {false, true};
     }
@@ -75,179 +82,225 @@ AsyncRecoverOutcome recover_async_nonthrowing(Source& source, Body&& body) {
 }
 } // namespace
 
-static bool concrete_body(const Function& f) {
+static auto ConcreteBody(const Function& f) -> bool
+{
     return f.m_AsyncFunction && f.m_AsyncOp && f.m_AsyncPoll && f.m_Body && f.m_Generics.empty();
 }
 
-void check_editor_suspensions(Program& program) {
+void CheckEditorSuspensions(Program& program)
+{
     ClearThreadBail();
-    if (program.m_AsyncPolls.empty() || program.m_Units.empty() ||
-        program.m_Units.front()->m_SnapshotHydrated) {
+    if (program.m_AsyncPolls.empty() || program.m_Units.empty() || program.m_Units.front()->m_SnapshotHydrated)
+    {
         return;
     }
     auto& root = *program.m_Units.front();
-    AstArenaPauseGuard pause;
+    AstArenaPauseGuard const k_Pause;
     bool failed = false;
-    for (auto& f : root.m_Module.m_Functions) {
-        if (!concrete_body(f)) {
+    for (auto& f : root.m_Module.m_Functions)
+    {
+        if (!ConcreteBody(f))
+        {
             continue;
         }
-        const auto outcome = recover_async_nonthrowing(*root.m_Source, [&] {
-            // A by-value parameter can need rollback even before the first poll.
-            if (!AsyncInternal::StatementAwaits(*f.m_Body) &&
-                !std::ranges::any_of(f.m_Parameters, [](const Parameter& p) {
-                    return p.m_Type.ContainsLinear();
-                })) {
-                return true;
-            }
-            // Cancellation replay needs the checked signature and the normalized
-            // body of this very function. Restore the original tree on every exit.
-            struct Restore {
-                Function& function;
-                S original;
-                ~Restore() {
-                    function.m_Body = std::move(original);
-                }
-            } restore{f, std::exchange(f.m_Body, CloneEditorBody(*f.m_Body))};
-            if (PollCancellationNonThrowing()) {
-                RecordThreadCancelled();
-                return false;
-            }
-            AsyncInternal::Transform transform(program, *root.m_Source, f);
-            transform.CheckSuspensions({});
-            return !transform.Aborted();
-        });
-        if (!outcome.ok) {
+        const auto k_Outcome =
+            RecoverAsyncNonthrowing(*root.m_Source,
+                                    [&]
+                                    {
+                                        // A by-value parameter can need rollback even before the first poll.
+                                        if (!AsyncInternal::StatementAwaits(*f.m_Body) &&
+                                            !std::ranges::any_of(f.m_Parameters,
+                                                                 [](const Parameter& p)
+                                                                 {
+                                                                     return p.m_Type.ContainsLinear();
+                                                                 }))
+                                        {
+                                            return true;
+                                        }
+                                        // Cancellation replay needs the checked signature and the normalized
+                                        // body of this very function. Restore the original tree on every exit.
+                                        struct Restore
+                                        {
+                                            Function& m_Function;
+                                            S m_Original;
+                                            ~Restore()
+                                            {
+                                                m_Function.m_Body = std::move(m_Original);
+                                            }
+                                        } restore{f, std::exchange(f.m_Body, CloneEditorBody(*f.m_Body))};
+                                        if (PollCancellationNonThrowing())
+                                        {
+                                            RecordThreadCancelled();
+                                            return false;
+                                        }
+                                        AsyncInternal::Transform transform(program, *root.m_Source, f);
+                                        transform.CheckSuspensions({});
+                                        return !transform.Aborted();
+                                    });
+        if (!k_Outcome.m_Ok)
+        {
             failed = true;
-            if (outcome.propagating_stop) {
+            if (k_Outcome.m_PropagatingStop)
+            {
                 break;
             }
         }
     }
-    if (CurrentThreadBail() != ThreadBailKind::Cancelled) {
+    if (CurrentThreadBail() != ThreadBailKind::Cancelled)
+    {
         ClearThreadBail();
     }
     (void)failed;
 }
 
-static void fail_recursive_async(Source& source, const Function& f) {
+static void FailRecursiveAsync(Source& source, const Function& f)
+{
     Diagnostic diagnostic{
         "E0901",
-        "a recursive `async fn` ('" + f.m_Name +
-            "' awaits itself) needs explicit boxing: its frame would hold itself",
+        "a recursive `async fn` ('" + f.m_Name + "' awaits itself) needs explicit boxing: its frame would hold itself",
         f.m_Span,
         source.Locate(f.m_Span),
     };
-    diagnostic.m_Related.push_back(
-        {source.Locate(f.m_Span),
-         "use a manual state machine (`struct` + `impl task::Operation`) with explicit "
-         "heap-allocated storage (`new`) for recursive steps"});
+    diagnostic.m_Related.emplace_back(source.Locate(f.m_Span),
+                                      "use a manual state machine (`struct` + `impl task::Operation`) with explicit "
+                                      "heap-allocated storage (`new`) for recursive steps");
     RecordFailure(source, std::move(diagnostic));
 }
 
-bool transform_bodies_nonthrowing(Program& program, bool root_only, OriginCounters counters) {
+auto TransformBodiesNonthrowing(Program& program, bool rootOnly, OriginCounters counters) -> bool
+{
     std::vector<std::pair<Unit*, Function*>> done;
-    const size_t limit =
-        root_only ? std::min<size_t>(1, program.m_Units.size()) : program.m_Units.size();
+    const size_t k_Limit = rootOnly ? std::min<size_t>(1, program.m_Units.size()) : program.m_Units.size();
     bool failed = false;
-    bool propagating_stop = false;
-    const auto transform_one = [&](Unit& unit, Function& f) {
-        if (propagating_stop || !concrete_body(f)) {
+    bool propagatingStop = false;
+    const auto k_TransformOne = [&](Unit& unit, Function& f)
+    {
+        if (propagatingStop || !ConcreteBody(f))
+        {
             return; // R9 s5: a generic body transforms per instance
                     // (async_transform_instance)
         }
-        if (unit.m_SnapshotHydrated) {
+        if (unit.m_SnapshotHydrated)
+        {
             // G5.0: std.cxmod carries the transformed body and laid-out frame (and its
             // layout); transforming again would re-lift the lifted awaits.
-            if (!program.m_NominalLayouts->contains(f.m_AsyncOp->m_Type.m_Name.Str())) {
+            if (!program.m_NominalLayouts->contains(f.m_AsyncOp->m_Type.m_Name.Str()))
+            {
                 MeasureAsyncFrame(program, *f.m_AsyncOp, *unit.m_Source);
             }
             return;
         }
-        const auto outcome = recover_async_nonthrowing(*unit.m_Source, [&] {
-            AsyncInternal::Transform transform(program, *unit.m_Source, f);
-            transform.Run(counters);
-            return !transform.Aborted();
-        });
-        if (!outcome.ok) {
+        const auto k_Outcome =
+            RecoverAsyncNonthrowing(*unit.m_Source,
+                                    [&]
+                                    {
+                                        AsyncInternal::Transform transform(program, *unit.m_Source, f);
+                                        transform.Run(counters);
+                                        return !transform.Aborted();
+                                    });
+        if (!k_Outcome.m_Ok)
+        {
             failed = true;
-            propagating_stop = outcome.propagating_stop;
+            propagatingStop = k_Outcome.m_PropagatingStop;
             return;
         }
         done.emplace_back(&unit, &f);
     };
-    for (size_t ui = 0; ui < limit && !propagating_stop; ++ui) {
-        auto& unit = program.m_Units[ui];
-        AstArenaScope arena_scope(EnsureArena(unit->m_Module).get());
-        for (auto& f : unit->m_Module.m_Functions) {
-            transform_one(*unit, f);
+    for (size_t ui = 0; ui < k_Limit && !propagatingStop; ++ui)
+    {
+        auto const& unit = program.m_Units[ui];
+        AstArenaScope const k_ArenaScope(EnsureArena(unit->m_Module).get());
+        for (auto& f : unit->m_Module.m_Functions)
+        {
+            k_TransformOne(*unit, f);
         }
-        for (auto& fp : unit->m_Module.m_SynthesizedMethods) {
-            if (fp) {
-                transform_one(*unit, *fp);
+        for (auto const& fp : unit->m_Module.m_SynthesizedMethods)
+        {
+            if (fp)
+            {
+                k_TransformOne(*unit, *fp);
             }
         }
     }
-    if (failed) {
+    if (failed)
+    {
         return false;
     }
-    for (const auto& [unit, f] : done) {
+    for (const auto& [k_Unit, k_F] : done)
+    {
         std::set<const Structure*> open;
-        open.insert(f->m_AsyncOp);
-        for (const auto& field : f->m_AsyncOp->m_Fields) {
-            if (AsyncInternal::FrameHoldsSelf(field.m_Type, *f->m_AsyncOp, open, program)) {
-                fail_recursive_async(*unit->m_Source, *f);
+        open.insert(k_F->m_AsyncOp);
+        for (const auto& field : k_F->m_AsyncOp->m_Fields)
+        {
+            if (AsyncInternal::FrameHoldsSelf(field.m_Type, *k_F->m_AsyncOp, open, program))
+            {
+                FailRecursiveAsync(*k_Unit->m_Source, *k_F);
                 return false;
             }
         }
     }
     std::vector<const Structure*> frames;
     frames.reserve(done.size());
-    for (const auto& [unit, f] : done) {
-        frames.push_back(f->m_AsyncOp);
+    for (const auto& [k_Unit, k_F] : done)
+    {
+        frames.push_back(k_F->m_AsyncOp);
     }
     RemeasureAsyncFrames(program, frames);
     return true;
 }
-void AsyncTransform(Program& program, bool root_only, OriginCounters counters) {
+void AsyncTransform(Program& program, bool rootOnly, OriginCounters counters)
+{
     ClearThreadBail();
     bool ok = true;
-    if (root_only || program.m_Units.empty()) {
-        ok = transform_bodies_nonthrowing(program, root_only, counters);
-    } else {
-        WithMergedDiagnostics(*program.m_Units.front()->m_Source, program.m_Units,
-                                [&] { ok = transform_bodies_nonthrowing(program, false, counters); });
+    if (rootOnly || program.m_Units.empty())
+    {
+        ok = TransformBodiesNonthrowing(program, rootOnly, counters);
     }
-    if (CurrentThreadBail() != ThreadBailKind::Cancelled) {
+    else
+    {
+        WithMergedDiagnostics(*program.m_Units.front()->m_Source, program.m_Units,
+                              [&]
+                              {
+                                  ok = TransformBodiesNonthrowing(program, false, counters);
+                              });
+    }
+    if (CurrentThreadBail() != ThreadBailKind::Cancelled)
+    {
         ClearThreadBail();
     }
     (void)ok;
 }
-void AsyncTransformInstance(Program& program, Source& source, Function& f,
-                              OriginCounters counters) {
+void AsyncTransformInstance(Program& program, Source& source, Function& f, OriginCounters counters)
+{
     ClearThreadBail();
     AsyncInternal::Transform transform(program, source, f);
     transform.Run(counters);
-    if (transform.Aborted()) {
-        if (CurrentThreadBail() != ThreadBailKind::Cancelled) {
+    if (transform.Aborted())
+    {
+        if (CurrentThreadBail() != ThreadBailKind::Cancelled)
+        {
             ClearThreadBail();
         }
         return;
     }
     std::set<const Structure*> open;
     open.insert(f.m_AsyncOp);
-    for (const auto& field : f.m_AsyncOp->m_Fields) {
-        if (AsyncInternal::FrameHoldsSelf(field.m_Type, *f.m_AsyncOp, open, program)) {
-            fail_recursive_async(source, f);
-            if (CurrentThreadBail() != ThreadBailKind::Cancelled) {
+    for (const auto& field : f.m_AsyncOp->m_Fields)
+    {
+        if (AsyncInternal::FrameHoldsSelf(field.m_Type, *f.m_AsyncOp, open, program))
+        {
+            FailRecursiveAsync(source, f);
+            if (CurrentThreadBail() != ThreadBailKind::Cancelled)
+            {
                 ClearThreadBail();
             }
             return;
         }
     }
-    if (CurrentThreadBail() != ThreadBailKind::Cancelled) {
+    if (CurrentThreadBail() != ThreadBailKind::Cancelled)
+    {
         ClearThreadBail();
     }
 }
 
-}  // namespace Agni
+} // namespace Agni

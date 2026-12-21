@@ -129,7 +129,7 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
                         (!parameter.m_Type.Reference() || ReferencesBorrowing(*parameter.m_Type.m_Element)))
                     {
                         auto d =
-                            DiagnosticRules::error(*unit.m_Source, DiagnosticRules::nested_parameter, parameter.m_Span,
+                            DiagnosticRules::Error(*unit.m_Source, DiagnosticRules::k_NestedParameter, parameter.m_Span,
                                                    "a reference to a ref struct is supported only as a whole "
                                                    "parameter type",
                                                    "declare-parameter",
@@ -189,7 +189,7 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
                      f.m_Result.m_Element->m_Form != Type::Form::Named || !f.m_Result.m_Element->RefStruct() ||
                      TupleStructure(program, *f.m_Result.m_Element)))
                 {
-                    auto d = DiagnosticRules::error(*unit.m_Source, DiagnosticRules::nested_result, f.m_Span,
+                    auto d = DiagnosticRules::Error(*unit.m_Source, DiagnosticRules::k_NestedResult, f.m_Span,
                                                     "only a top-level shared reference to a ref struct or ref enum can "
                                                     "be "
                                                     "returned",
@@ -197,7 +197,7 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
                                                     "The checker cannot track nested loans in this result. Return the "
                                                     "borrowed record by value or a direct shared reference with only "
                                                     "shared loans.");
-                    const Span k_Sig = DiagnosticRules::signature(f);
+                    const Span k_Sig = DiagnosticRules::Signature(f);
                     if (k_Sig.m_Start < k_Sig.m_End && k_Sig.m_End <= unit.m_Source->m_Text.size())
                     {
                         d.m_Facts->m_Origin.push_back({"contract", unit.m_Source->Locate(k_Sig),

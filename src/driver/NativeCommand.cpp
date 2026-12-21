@@ -49,7 +49,7 @@ namespace Fs = std::filesystem;
 auto NativeCommandPlan::AddCommonOptions(std::vector<std::string>& linkExtra) const -> std::expected<void, std::string>
 {
     if (m_FileRequest.m_DebugLevel != LoweringOptions::Debug::None &&
-        std::string_view(m_FilePlan.m_Selected->os) == "windows")
+        std::string_view(m_FilePlan.m_Selected->m_Os) == "windows")
     {
         // The executable records the published PDB name, not the staged one.
         auto pdbName = m_FileRequest.m_Output.filename();
@@ -65,7 +65,7 @@ auto NativeCommandPlan::AddCommonOptions(std::vector<std::string>& linkExtra) co
         // enums) go into the PDB; they change the PDB only, never the objects or
         // the exe code.
         const auto k_Natvis = m_Staging.m_Path / "crux.natvis";
-        if (auto wr = TryWriteWholeFile(k_Natvis, natvis_for(m_Program, embedded_natvis())); !wr)
+        if (auto wr = TryWriteWholeFile(k_Natvis, NatvisFor(m_Program, EmbeddedNatvis())); !wr)
         {
             return std::unexpected(wr.error());
         }
@@ -83,8 +83,8 @@ auto NativeCommandPlan::AddCommonOptions(std::vector<std::string>& linkExtra) co
         k_MapEnv && *k_MapEnv && !(*k_MapEnv)->empty())
     {
         const auto& mapFile = *k_MapEnv;
-        linkExtra.push_back(std::string_view(m_FilePlan.m_Selected->os) == "windows" ? "/MAP:" + *mapFile
-                                                                                     : "-Map=" + *mapFile);
+        linkExtra.push_back(std::string_view(m_FilePlan.m_Selected->m_Os) == "windows" ? "/MAP:" + *mapFile
+                                                                                       : "-Map=" + *mapFile);
     }
     if (!m_FileRequest.m_Sanitize.empty())
     {
@@ -101,15 +101,15 @@ auto NativeCommandPlan::AddCommonOptions(std::vector<std::string>& linkExtra) co
     // the linker's own SDK / toolchain search paths only.
     for (const auto& named : m_FileRequest.m_LinkLibraries)
     {
-        linkExtra.push_back(link_library_argument(*m_FilePlan.m_Selected, named));
+        linkExtra.push_back(LinkLibraryArgument(*m_FilePlan.m_Selected, named));
     }
     if (m_FileRequest.m_LinkCpp)
     {
-        if (std::string_view(m_FilePlan.m_Selected->os) == "windows")
+        if (std::string_view(m_FilePlan.m_Selected->m_Os) == "windows")
         {
             linkExtra.emplace_back("libcpmt.lib");
         }
-        else if (std::string_view(m_FilePlan.m_Selected->os) == "macos")
+        else if (std::string_view(m_FilePlan.m_Selected->m_Os) == "macos")
         {
             linkExtra.emplace_back("-lc++");
         }
@@ -272,9 +272,9 @@ auto NativeCommandPlan::AddTuning(size_t linkThreads, std::vector<std::string>& 
     const auto k_Tuned = ReleaseLinkArguments(m_FileRequest.m_OptLevel);
     linkExtra.insert(linkExtra.end(), k_Tuned.begin(), k_Tuned.end());
     const auto k_GcArgs =
-        DeadStripLinkArguments(m_FilePlan.m_Selected->os, m_FileRequest.m_DebugLevel != LoweringOptions::Debug::None);
+        DeadStripLinkArguments(m_FilePlan.m_Selected->m_Os, m_FileRequest.m_DebugLevel != LoweringOptions::Debug::None);
     linkExtra.insert(linkExtra.end(), k_GcArgs.begin(), k_GcArgs.end());
-    const auto k_ThreadArgs = LinkerThreadArguments(m_FilePlan.m_Selected->os, k_FinalLinkThreads);
+    const auto k_ThreadArgs = LinkerThreadArguments(m_FilePlan.m_Selected->m_Os, k_FinalLinkThreads);
     linkExtra.insert(linkExtra.end(), k_ThreadArgs.begin(), k_ThreadArgs.end());
     if (m_FilePlan.m_ThinLto)
     {
@@ -286,8 +286,8 @@ auto NativeCommandPlan::AddTuning(size_t linkThreads, std::vector<std::string>& 
             return std::unexpected("cannot create ThinLTO cache directory " + k_ThinltoCache.string() + ": " +
                                    dirEc.message());
         }
-        const auto k_LtoArgs = ThinLtoLinkArguments(m_FilePlan.m_Selected->os, k_ThinltoCache, m_FileRequest.m_OptLevel,
-                                                    k_FinalLinkThreads);
+        const auto k_LtoArgs = ThinLtoLinkArguments(m_FilePlan.m_Selected->m_Os, k_ThinltoCache,
+                                                    m_FileRequest.m_OptLevel, k_FinalLinkThreads);
         linkExtra.insert(linkExtra.end(), k_LtoArgs.begin(), k_LtoArgs.end());
     }
 
@@ -345,7 +345,7 @@ auto NativeCommandPlan::Prepare(Source& source, const SharedDependencies& shared
     }
     if (m_FileRequest.m_Verbose && !m_FileRequest.m_Json)
     {
-        const progress::Hold k_Quiet;
+        const Progress::Hold k_Quiet;
         std::cerr << '[' << k_ToolName << "] link:";
         for (const auto& argument : linkArgs)
         {
@@ -362,16 +362,16 @@ auto NativeCommand::Execute(Source& source, Timings& timings) const -> bool
     bool launchFailed = false;
     {
         // The linker writes to this stderr: no progress line over its messages.
-        std::optional<progress::Hold> quiet;
-        if (progress::draws_on_stderr())
+        std::optional<Progress::Hold> quiet;
+        if (Progress::DrawsOnStderr())
         {
             quiet.emplace();
         }
-        status = timings.measure(
+        status = timings.Measure(
             "link",
             [&]
             {
-                if (daemon_is_server_process() || m_CpuBudget != 0)
+                if (DaemonIsServerProcess() || m_CpuBudget != 0)
                 {
                     auto cap = TryCaptureLinker(m_Arguments, m_CpuBudget);
                     if (!cap)
@@ -405,7 +405,7 @@ auto NativeCommand::Execute(Source& source, Timings& timings) const -> bool
     {
         return false;
     }
-    progress::advance();
+    Progress::Advance();
     if (status)
     {
         RecordFailure(source, Diagnostic{"E9002",

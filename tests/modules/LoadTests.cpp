@@ -176,7 +176,7 @@ auto Observers() -> bool
         auto entry = files.Entry(k_Fail ? "module app; import helper; import missing;" : "module app; import helper;");
         Program program;
         const LoadOutcome k_Outcome =
-            TryDiscoverModules(entry, Read(entry), files.m_Root, nullptr, BuildConfig{&host_target()}, UnusedReuse(),
+            TryDiscoverModules(entry, Read(entry), files.m_Root, nullptr, BuildConfig{&HostTarget()}, UnusedReuse(),
                                reports, snapshots, {.m_Sources = &files}, program);
         if (!Require(k_Outcome != LoadOutcome::Cancelled, "unexpected cancellation"))
         {
@@ -205,7 +205,7 @@ auto Discovery() -> bool
     files.m_Open["left.agni"] = "module left; import leaf;";
     files.m_Open["right.agni"] = "module right; import leaf;";
     Source entry = files.Entry("module app; import left; import right;");
-    const Program k_Program = LoadProgram(entry, Read(entry), files.m_Root, nullptr, host_target(), files);
+    const Program k_Program = LoadProgram(entry, Read(entry), files.m_Root, nullptr, HostTarget(), files);
     if (!Require(entry.m_Diagnostics.empty() && k_Program.m_Units.size() == 4, "diamond import loaded once"))
     {
         return false;
@@ -227,7 +227,7 @@ auto Partial() -> bool
     k_Files.Write("bad.agni", "module other;");
     k_Files.Write("valid.agni", "module valid;");
     Source entry = k_Files.Entry("module app; import missing; import bad; import valid;");
-    const Program k_Program = LoadProgramPartial(entry, Read(entry), k_Files.m_Root, nullptr, host_target(), k_Files);
+    const Program k_Program = LoadProgramPartial(entry, Read(entry), k_Files.m_Root, nullptr, HostTarget(), k_Files);
     return Require(entry.m_Diagnostics.size() == 2 && entry.m_Diagnostics[0].m_Code == "E0110" &&
                        entry.m_Diagnostics[1].m_Code == "E0112",
                    "partial diagnostics in source order") &&
@@ -254,8 +254,8 @@ auto Reject(const std::string& declaration, std::string_view code) -> bool
     SessionSnapshots snapshots(nullptr, nullptr, nullptr);
     Program program;
     const LoadOutcome k_Outcome =
-        TryDiscoverModules(entry, std::move(parsed), k_Files.m_Root, nullptr, BuildConfig{&host_target()},
-                           UnusedReuse(), reports, snapshots, {}, program);
+        TryDiscoverModules(entry, std::move(parsed), k_Files.m_Root, nullptr, BuildConfig{&HostTarget()}, UnusedReuse(),
+                           reports, snapshots, {}, program);
     return Require(k_Outcome == LoadOutcome::Stopped, "admitted reserved declaration") &&
            Require(entry.m_Diagnostics.size() == 1 && entry.m_Diagnostics[0].m_Code == code,
                    "admission order and identity");
@@ -278,11 +278,11 @@ auto Reuse() -> bool
 {
     Files files;
     files.Write("helper.agni", "module helper; pub fn pick(): i32 { return 1; }");
-    daemon_set_server_process(true);
+    DaemonSetServerProcess(true);
     const auto k_Run = [&](const BodySkips* skips, bool overlay = false) -> std::string
     {
         Source entry = files.Entry("module app; import helper;");
-        const BuildConfig k_Build{&host_target()};
+        const BuildConfig k_Build{&HostTarget()};
         const Program k_Program = overlay ? LoadProgram(entry, Read(entry), files.m_Root, nullptr, k_Build, files)
                                           : LoadProgram(entry, Read(entry), files.m_Root, nullptr, k_Build, skips);
         if (!Require(k_Program.m_Units.size() == 2 && entry.m_Diagnostics.empty(), "successful repeated load"))
@@ -306,7 +306,7 @@ auto Reuse() -> bool
     files.Write("helper.agni", "module helper; pub fn changed() {}");
     ok = ok && Require(k_Run(nullptr) == "module helper; pub fn changed() {}" && DaemonAstReuseCount() == 0,
                        "changed source invalidates old AST");
-    daemon_set_server_process(false);
+    DaemonSetServerProcess(false);
     return ok;
 }
 
@@ -321,7 +321,7 @@ auto PackageReuse() -> bool
     auto& package = plan.m_Packages["root"];
     package.m_Root = package.m_SourceRoot = files.m_Root;
     package.m_Entry = entry.m_Path;
-    auto original = LoadProgram(entry, Read(entry), files.m_Root, &plan, host_target());
+    auto original = LoadProgram(entry, Read(entry), files.m_Root, &plan, HostTarget());
     // Empty test modules have no semantic work. Use the real writer and reader
     // so a successful load has resolved source metadata and deferred links.
     original.m_PhasesComplete = true;
@@ -344,7 +344,7 @@ auto PackageReuse() -> bool
     const std::unordered_map<std::string, Fs::path> k_Roots{{"root", files.m_Root}};
     const auto k_Load = [&](Source& source, bool withRoots = true)
     {
-        return LoadProgramWithPkgSnapshots(source, Read(source), files.m_Root, &plan, BuildConfig{&host_target()},
+        return LoadProgramWithPkgSnapshots(source, Read(source), files.m_Root, &plan, BuildConfig{&HostTarget()},
                                            nullptr, nullptr, &k_Snapshots, withRoots ? &k_Roots : nullptr);
     };
     Source live = files.Entry(entry.m_Text);

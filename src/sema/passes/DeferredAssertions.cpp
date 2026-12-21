@@ -70,23 +70,23 @@ auto CheckDeferredAssertsForFn(Program& program, Lowering::IrTypes& assertTypes,
     for (const ProgramStaticAssertReq* req : k_Found->second)
     {
         const auto k_Hooks = ConstGenericsOf(program, assertTypes, req->m_SiteModule);
-        const auto k_Outcome = ConstEval::expression_in(
+        const auto k_Outcome = ConstEval::ExpressionIn(
             *req->m_Condition,
             [&](const Expr& call)
             {
                 return ConstCalleeOf(program, call, false);
             },
             k_Hooks, fn, args);
-        if (openArgs && (!k_Outcome.error.empty() || !k_Outcome.value))
+        if (openArgs && (!k_Outcome.m_Error.empty() || !k_Outcome.m_Value))
         {
             continue;
         }
-        if (!k_Outcome.error.empty() || !k_Outcome.value)
+        if (!k_Outcome.m_Error.empty() || !k_Outcome.m_Value)
         {
             return FailNonThrowing(source, "E0835",
                                    where + ": static_assert condition is not a constant: " + req->m_Message, span);
         }
-        if (*k_Outcome.value == 0)
+        if (*k_Outcome.m_Value == 0)
         {
             return FailNonThrowing(source, "E0835", where + ": static_assert failed: " + req->m_Message, span);
         }

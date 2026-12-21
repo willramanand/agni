@@ -27,19 +27,19 @@ namespace Fs = std::filesystem;
 
 void FilePlan::ResolveNativeCpu()
 {
-    if (m_Build.cpu != "native")
+    if (m_Build.m_Cpu != "native")
     {
         return;
     }
-    ReadLlvmHostCpu(m_Build.resolved_cpu, m_Build.resolved_features);
-    if (m_Build.resolved_cpu.empty())
+    ReadLlvmHostCpu(m_Build.m_ResolvedCpu, m_Build.m_ResolvedFeatures);
+    if (m_Build.m_ResolvedCpu.empty())
     {
-        m_Build.resolved_cpu = default_target_cpu(*m_Selected);
+        m_Build.m_ResolvedCpu = DefaultTargetCpu(*m_Selected);
     }
 }
 
 FilePlan::FilePlan(FileRequest& request, Source& source)
-    : m_Library(!request.m_LibraryKind.empty()), m_Selected(find_target(request.m_Target)),
+    : m_Library(!request.m_LibraryKind.empty()), m_Selected(FindTarget(request.m_Target)),
       m_Build(ConfigureTarget(request, source))
 {
     if (!m_Ok)
@@ -51,18 +51,18 @@ FilePlan::FilePlan(FileRequest& request, Source& source)
         m_Ok = false;
         return;
     }
-    m_Triple = m_Selected->llvm_triple;
+    m_Triple = m_Selected->m_LlvmTriple;
     if (!ReadSourcePlan(request, source))
     {
         m_Ok = false;
         return;
     }
-    m_Option = opt_option(request.m_OptLevel);
+    m_Option = OptOption(request.m_OptLevel);
     m_DebugName = request.m_DebugLevel == LoweringOptions::Debug::Full    ? "full"
                   : request.m_DebugLevel == LoweringOptions::Debug::Lines ? "lines"
                                                                           : "none";
-    m_BackendKey = resolve_backend_key(request.m_Backend, m_Option, m_DebugName, !request.m_Sanitize.empty(),
-                                       request.m_LibraryKind, *m_Selected, request.m_EmitLlvm);
+    m_BackendKey = ResolveBackendKey(request.m_Backend, m_Option, m_DebugName, !request.m_Sanitize.empty(),
+                                     request.m_LibraryKind, *m_Selected, request.m_EmitLlvm);
 
     for (const auto& [k_From, k_To] : request.m_Remap)
     {
@@ -103,10 +103,9 @@ auto FilePlan::ConfigureTarget(FileRequest& request, Source& source) -> BuildCon
     }
     m_ThinLto = (request.m_Lto == "full" || request.m_Lto == "thin") && m_Optimize;
     m_LtoKey = m_ThinLto ? std::string("full") : std::string();
-    m_DevSharedDepsActive =
-        resolve_dev_shared_deps(request.m_DevSharedDepsFlag, request.m_OptLevel, request.m_LibraryKind,
-                                request.m_Sanitize, request.m_NoIncremental, false, *m_Selected);
-    if (const auto k_Error = target_config_error(*m_Selected, request.m_Cpu, request.m_TargetFeatureChanges);
+    m_DevSharedDepsActive = ResolveDevSharedDeps(request.m_DevSharedDepsFlag, request.m_OptLevel, request.m_LibraryKind,
+                                                 request.m_Sanitize, request.m_NoIncremental, false, *m_Selected);
+    if (const auto k_Error = TargetConfigError(*m_Selected, request.m_Cpu, request.m_TargetFeatureChanges);
         !k_Error.empty())
     {
         return k_Fail("E0005", "--cpu / --target-feature: " + k_Error);
@@ -119,10 +118,10 @@ auto FilePlan::ConfigureTarget(FileRequest& request, Source& source) -> BuildCon
         return k_Fail("E0005", "--profile / --feature / --declare-feature are single-file options; a "
                                "source plan carries the profile and package features");
     }
-    BuildConfig config =
-        build_config(*m_Selected, request.m_Profile, request.m_Release, request.m_Features, request.m_DeclaredFeatures,
-                     !request.m_SourcePlanPath.empty(), request.m_Cpu, request.m_TargetFeatureChanges);
-    config.test_build = request.m_TestBuild;
+    BuildConfig config = MakeBuildConfig(*m_Selected, request.m_Profile, request.m_Release, request.m_Features,
+                                         request.m_DeclaredFeatures, !request.m_SourcePlanPath.empty(), request.m_Cpu,
+                                         request.m_TargetFeatureChanges);
+    config.m_TestBuild = request.m_TestBuild;
 
     return config;
 }
@@ -136,7 +135,7 @@ auto FilePlan::CheckSanitizers(const FileRequest& request, Source& source) -> bo
     };
     // H7.0b: every profile has a code generator (`codegen_only`); only the host
     // links.
-    if (request.m_Command != "check" && !request.m_EmitObj && !native_target_available(*m_Selected))
+    if (request.m_Command != "check" && !request.m_EmitObj && !NativeTargetAvailable(*m_Selected))
     {
         return k_Fail("E0901", "native build backend for target '" + request.m_Target +
                                    "' is unavailable; use check for cross-target analysis or build "
@@ -159,7 +158,7 @@ auto FilePlan::CheckSanitizers(const FileRequest& request, Source& source) -> bo
     // 5b, D512).
     if (!request.m_Sanitize.empty())
     {
-        const auto k_Buildable = buildable_sanitizers(*m_Selected);
+        const auto k_Buildable = BuildableSanitizers(*m_Selected);
         if (std::find(k_Buildable.begin(), k_Buildable.end(), request.m_Sanitize) == k_Buildable.end())
         {
             return k_Fail("E0816", "--sanitize=" + request.m_Sanitize + " is not available for target '" +
@@ -225,7 +224,7 @@ auto FilePlan::ResolveObjectKeys(const FileRequest& request, Source& source) -> 
     // R6a.8 (D988): the libraries shape the link; keyed like the driver
     // (project_main) keys them for its in-process no-op check. None -> keys
     // unchanged.
-    if (const auto k_Key = link_libraries_key(request.m_LinkLibraries); !k_Key.empty())
+    if (const auto k_Key = LinkLibrariesKey(request.m_LinkLibraries); !k_Key.empty())
     {
         m_SanitizeKey += (m_SanitizeKey.empty() ? "" : " ") + k_Key;
     }
@@ -233,7 +232,7 @@ auto FilePlan::ResolveObjectKeys(const FileRequest& request, Source& source) -> 
     // H5.3a slice 2: profiles + package features are not keyed here: each unit's
     // CGU key hashes the evaluations its selection read (condition_inputs), the
     // no-op record the plan / the single-file flags (request.conditions).
-    if (const auto k_Key = target_config_key(m_Build); !k_Key.empty())
+    if (const auto k_Key = TargetConfigKey(m_Build); !k_Key.empty())
     {
         m_SanitizeKey += (m_SanitizeKey.empty() ? "" : " ") + k_Key;
     }
@@ -243,7 +242,7 @@ auto FilePlan::ResolveObjectKeys(const FileRequest& request, Source& source) -> 
     if (m_Library)
     {
         m_SanitizeKey +=
-            (m_SanitizeKey.empty() ? "" : " ") + library_key(request.m_LibraryKind, request.m_HeaderPath.string());
+            (m_SanitizeKey.empty() ? "" : " ") + LibraryKey(request.m_LibraryKind, request.m_HeaderPath.string());
     }
     if (request.m_ErrorTraces)
     {
@@ -263,9 +262,9 @@ auto FilePlan::SelectRuntime(const FileRequest& request, Source& source) -> bool
     // D919).
     if (request.m_Command != "check" && !request.m_EmitObj)
     {
-        m_RuntimeBytes = embedded_runtime(m_Selected->llvm_triple, m_Optimize, request.m_TraceResources,
-                                          m_AddressSanitizer, m_ThreadSanitizer);
-        m_Int128Bytes = embedded_int128(m_Selected->llvm_triple);
+        m_RuntimeBytes = EmbeddedRuntime(m_Selected->m_LlvmTriple, m_Optimize, request.m_TraceResources,
+                                         m_AddressSanitizer, m_ThreadSanitizer);
+        m_Int128Bytes = EmbeddedInt128(m_Selected->m_LlvmTriple);
         if (m_RuntimeBytes.empty() || m_Int128Bytes.empty())
         {
             const std::string k_Missing = m_RuntimeBytes.empty() && m_Int128Bytes.empty()
@@ -316,16 +315,16 @@ auto FilePlan::ReadSourcePlan(FileRequest& request, Source& source) -> bool
                 return k_Fail("E0005", request.m_Release ? "--release contradicts the source plan's dev profile chain"
                                                          : "the source plan's release profile chain needs --release");
             }
-            m_Build.profiles = m_SourcePlan->m_Profiles;
+            m_Build.m_Profiles = m_SourcePlan->m_Profiles;
         }
         for (const auto& [k_Id, k_Package] : m_SourcePlan->m_Packages)
         {
-            m_Build.packages.push_back({k_Id, k_Package.m_Features, k_Package.m_DeclaredFeatures});
+            m_Build.m_Packages.push_back({k_Id, k_Package.m_Features, k_Package.m_DeclaredFeatures});
         }
-        std::sort(m_Build.packages.begin(), m_Build.packages.end(),
+        std::sort(m_Build.m_Packages.begin(), m_Build.m_Packages.end(),
                   [](const BuildConfig::PackageFeatures& left, const BuildConfig::PackageFeatures& right)
                   {
-                      return left.id < right.id;
+                      return left.m_Id < right.m_Id;
                   });
     }
     if (request.m_ModuleRoot.empty())

@@ -286,7 +286,7 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
                 const auto k_Found = program.m_Structures->find(selfType.m_Name);
                 if (k_Found != program.m_Structures->end() && k_Found->second->m_InstanceOf == structure)
                 {
-                    linearRoot = instance_linear_root(*k_Found->second, false);
+                    linearRoot = InstanceLinearRoot(*k_Found->second, false);
                 }
             }
             f.m_LinearConsumer = !enumeration && structure && (structure->m_Linear || linearRoot) &&

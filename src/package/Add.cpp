@@ -577,12 +577,12 @@ auto TryAddDependency(const Fs::path& root, const std::string& alias, const AddS
     if (k_FromRegistry)
     {
         const std::string k_PkgName = source.m_Package.empty() ? alias : source.m_Package;
-        if (!valid_registry_package_name(k_PkgName))
+        if (!ValidRegistryPackageName(k_PkgName))
         {
             return Internal::PackageError("PKG0001",
                                           "add registry package name is invalid: " + Internal::ShownKey(k_PkgName));
         }
-        const auto k_RegCfg = try_resolve_registry_config(k_Scope->m_Root, source.m_Registry, offline, !offline);
+        const auto k_RegCfg = TryResolveRegistryConfig(k_Scope->m_Root, source.m_Registry, offline, !offline);
         if (!k_RegCfg)
         {
             return std::unexpected(k_RegCfg.error());
@@ -590,7 +590,7 @@ auto TryAddDependency(const Fs::path& root, const std::string& alias, const AddS
         std::string reqVer = source.m_Version;
         if (reqVer.empty())
         {
-            const auto k_Versions = try_fetch_sparse_index(*k_RegCfg, k_PkgName, offline);
+            const auto k_Versions = TryFetchSparseIndex(*k_RegCfg, k_PkgName, offline);
             if (!k_Versions)
             {
                 return std::unexpected(k_Versions.error());
@@ -599,25 +599,25 @@ auto TryAddDependency(const Fs::path& root, const std::string& alias, const AddS
             std::string bestStr;
             for (const auto& v : *k_Versions)
             {
-                if (v.yanked)
+                if (v.m_Yanked)
                 {
                     continue;
                 }
-                const auto k_Sv = parse_semver(v.vers);
+                const auto k_Sv = ParseSemver(v.m_Vers);
                 if (k_Sv && (!bestSv || *k_Sv > *bestSv))
                 {
                     bestSv = *k_Sv;
-                    bestStr = v.vers;
+                    bestStr = v.m_Vers;
                 }
             }
             if (!bestSv)
             {
                 return Internal::PackageError("PKG0002", "no non-yanked versions available for registry package '" +
-                                                             k_PkgName + "' in " + k_RegCfg->canonical_url);
+                                                             k_PkgName + "' in " + k_RegCfg->m_CanonicalUrl);
             }
             reqVer = "^" + bestStr;
         }
-        else if (!valid_semver_req(reqVer))
+        else if (!ValidSemverReq(reqVer))
         {
             return Internal::PackageError("PKG0001", "add registry version must be a valid semver requirement");
         }
@@ -635,7 +635,7 @@ auto TryAddDependency(const Fs::path& root, const std::string& alias, const AddS
     {
         // Untrusted URL / selectors: the same checks as a manifest row, before
         // anything is written.
-        if (!valid_git_url(source.m_Git))
+        if (!ValidGitUrl(source.m_Git))
         {
             return Internal::PackageError("PKG0001", "add --git takes an https://, ssh://, file://, or user@host:path "
                                                      "URL (<= 2048 bytes)");
@@ -643,7 +643,7 @@ auto TryAddDependency(const Fs::path& root, const std::string& alias, const AddS
         entry = toml::table{{"git", source.m_Git}};
         if (!source.m_Rev.empty())
         {
-            if (!valid_git_rev_spec(source.m_Rev))
+            if (!ValidGitRevSpec(source.m_Rev))
             {
                 return Internal::PackageError("PKG0001", "add --rev takes a 7- to 64-digit lower-case hex commit hash");
             }
@@ -651,7 +651,7 @@ auto TryAddDependency(const Fs::path& root, const std::string& alias, const AddS
         }
         else if (!source.m_Tag.empty())
         {
-            if (!valid_git_ref(source.m_Tag))
+            if (!ValidGitRef(source.m_Tag))
             {
                 return Internal::PackageError("PKG0001", "add --tag takes 1..256 bytes of safe printable ASCII without "
                                                          "whitespace, '..', or leading '-'");
@@ -660,7 +660,7 @@ auto TryAddDependency(const Fs::path& root, const std::string& alias, const AddS
         }
         else if (!source.m_Branch.empty())
         {
-            if (!valid_git_ref(source.m_Branch))
+            if (!ValidGitRef(source.m_Branch))
             {
                 return Internal::PackageError("PKG0001",
                                               "add --branch takes 1..256 bytes of safe printable ASCII without "
@@ -670,7 +670,7 @@ auto TryAddDependency(const Fs::path& root, const std::string& alias, const AddS
         }
         else
         {
-            if (!valid_semver_req(source.m_Version))
+            if (!ValidSemverReq(source.m_Version))
             {
                 return Internal::PackageError("PKG0001",
                                               "add --version takes a valid semver requirement (1..256 bytes)");
@@ -679,7 +679,7 @@ auto TryAddDependency(const Fs::path& root, const std::string& alias, const AddS
         }
         if (!source.m_Subdir.empty())
         {
-            if (!valid_git_subdir(source.m_Subdir))
+            if (!ValidGitSubdir(source.m_Subdir))
             {
                 return Internal::PackageError("PKG0001", "add --subdir takes a safe relative path (1..256 bytes)");
             }
@@ -687,7 +687,7 @@ auto TryAddDependency(const Fs::path& root, const std::string& alias, const AddS
         }
         else if (!source.m_Package.empty())
         {
-            if (!valid_git_package_name(source.m_Package))
+            if (!ValidGitPackageName(source.m_Package))
             {
                 return Internal::PackageError("PKG0001", "add --package takes a valid package name (1..256 bytes)");
             }
@@ -813,7 +813,7 @@ auto TryAddDependency(const Fs::path& root, const std::string& alias, const AddS
         return std::unexpected(k_ManifestText.error());
     }
     dependencies->insert_or_assign(alias, entry);
-    const auto k_GitFetch = offline ? GitFetch::offline : GitFetch::allowed;
+    const auto k_GitFetch = offline ? GitFetch::Offline : GitFetch::Allowed;
     auto candidate = Internal::ResolveFreshGraph(
         k_GitFetch, k_Scope->m_Root, &*manifest, k_Scope->m_Members, root, k_Scope->m_LogicalRoot,
         k_Scope->m_LogicalMembers, existingLock ? &keptPins : nullptr, existingLock ? &keptRegPins : nullptr);
@@ -858,7 +858,7 @@ auto TryAddDependency(const Fs::path& root, const std::string& alias, const AddS
 auto TryUpdate(const Fs::path& root, const std::string& alias, bool offline, const Fs::path& logicalRoot)
     -> std::expected<Graph, Error>
 {
-    const auto k_GitFetch = offline ? GitFetch::offline : GitFetch::allowed;
+    const auto k_GitFetch = offline ? GitFetch::Offline : GitFetch::Allowed;
     const auto k_Scope = Internal::FindLockScope(root, logicalRoot);
     if (!k_Scope)
     {
@@ -909,9 +909,9 @@ auto TryUpdate(const Fs::path& root, const std::string& alias, bool offline, con
                 const auto k_Ver = (*row)["version"].value<std::string>();
                 const auto k_Sha = (*row)["archive_sha256"].value<std::string>();
                 const auto k_Sum = (*row)["checksum"].value<std::string>();
-                if (!k_Reg || !k_Nm || !k_Ver || !k_Sha || !k_Sum || !valid_registry_url(*k_Reg) ||
-                    !valid_registry_package_name(*k_Nm) || !parse_semver(*k_Ver) ||
-                    !Internal::ValidLockChecksum(*k_Sha) || !Internal::ValidLockChecksum(*k_Sum))
+                if (!k_Reg || !k_Nm || !k_Ver || !k_Sha || !k_Sum || !ValidRegistryUrl(*k_Reg) ||
+                    !ValidRegistryPackageName(*k_Nm) || !ParseSemver(*k_Ver) || !Internal::ValidLockChecksum(*k_Sha) ||
+                    !Internal::ValidLockChecksum(*k_Sum))
                 {
                     return Internal::PackageError("PKG0007", "invalid locked registry source");
                 }
@@ -925,7 +925,7 @@ auto TryUpdate(const Fs::path& root, const std::string& alias, bool offline, con
             const auto k_Git = (*row)["git"].value<std::string>();
             const auto k_Rev = (*row)["rev"].value<std::string>();
             const auto k_Sum = (*row)["checksum"].value<std::string>();
-            if (!k_Git || !k_Rev || !k_Sum || !valid_git_url(*k_Git) || !valid_git_rev(*k_Rev) ||
+            if (!k_Git || !k_Rev || !k_Sum || !ValidGitUrl(*k_Git) || !ValidGitRev(*k_Rev) ||
                 !Internal::ValidLockChecksum(*k_Sum))
             {
                 return Internal::PackageError("PKG0007", "invalid locked git source");
@@ -989,10 +989,10 @@ auto TryUpdate(const Fs::path& root, const std::string& alias, bool offline, con
             if (k_Url && !offline)
             {
                 const auto k_ManifestRev = (*entry)["rev"].value<std::string>().value_or("");
-                const std::string& discardRev = valid_git_rev(k_ManifestRev) ? k_ManifestRev : lockedRev;
+                const std::string& discardRev = ValidGitRev(k_ManifestRev) ? k_ManifestRev : lockedRev;
                 if (!discardRev.empty())
                 {
-                    if (auto ok = try_discard_git_checkout(*k_Url, discardRev); !ok)
+                    if (auto ok = TryDiscardGitCheckout(*k_Url, discardRev); !ok)
                     {
                         return std::unexpected(ok.error());
                     }

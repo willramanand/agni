@@ -175,11 +175,11 @@ auto Backend::PointerMethod(const Expr& e, Value* present) -> Value
         // lazily filled word (runtime/cpu.c): one atomic load, crux_cpu_detect on first use
         // (bit 63 marks it filled, so a filled word is never 0). No constructor runs.
         const auto& name = e.m_Args[0]->m_Text;
-        if (m_Program.m_Build.target_feature(name))
+        if (m_Program.m_Build.TargetFeature(name))
         {
             return m_Fn.Boolean(true);
         }
-        const int k_Bit = m_Program.m_Target ? runtime_feature_bit(*m_Program.m_Target, name) : -1;
+        const int k_Bit = m_Program.m_Target ? RuntimeFeatureBit(*m_Program.m_Target, name) : -1;
         if (k_Bit < 0)
         {
             return m_Fn.Boolean(false);

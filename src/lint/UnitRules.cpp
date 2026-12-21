@@ -50,14 +50,14 @@ auto IdiomRule(Idiom id) -> const DiagnosticRules::Rule&
 
 void UnitRules::Invalid(Span span, std::string message)
 {
-    const auto& rule = DiagnosticRules::invalid_lint_directive;
+    const auto& rule = DiagnosticRules::k_InvalidLintDirective;
     Diagnostic d;
-    d.m_Code = rule.code;
+    d.m_Code = rule.m_Code;
     d.m_Message = std::move(message);
     d.m_Span = span;
     d.m_Location = m_Source.Locate(span);
     d.m_LintLevel = LintLevel::Error;
-    d.m_Facts.emplace(rule.kind, rule.name, "allow");
+    d.m_Facts.emplace(rule.m_Kind, rule.m_Name, "allow");
     m_Out.push_back(std::move(d));
 }
 
@@ -102,17 +102,17 @@ void UnitRules::Directives()
         // Only these historical codes identified one of the configurable checks.
         // W0922 also diagnoses std facades and W0928 once covered other findings.
         const bool k_Legacy = k_Key == "W0938" || k_Key == "W0939";
-        const auto k_Name = k_Legacy ? lint_rule_name(k_Key) : k_Key;
-        if (!is_lint_rule(k_Name))
+        const auto k_Name = k_Legacy ? LintRuleName(k_Key) : k_Key;
+        if (!IsLintRule(k_Name))
         {
             Invalid(k_Span, "unknown lint rule `" + std::string(k_Name) + "` in agni:allow");
             continue;
         }
-        const auto k_Level = m_Policy.level(k_Name);
+        const auto k_Level = m_Policy.Level(k_Name);
         const auto k_Label = "exception for `" + std::string(k_Name) + "`";
         if (k_Level == LintLevel::Forbid)
         {
-            Invalid(k_Span, k_Label + " is forbidden by " + m_Policy.origin(k_Name));
+            Invalid(k_Span, k_Label + " is forbidden by " + m_Policy.Origin(k_Name));
             continue;
         }
         if (k_Level == LintLevel::Error && k_Reason.empty())
@@ -237,30 +237,30 @@ void UnitRules::MigrationNote(Diagnostic& d, const Rule& rule, Span site) const
     }
     else if (k_Reason.empty())
     {
-        d.m_Facts->m_Notes.push_back(k_Old + " needs the rule name `" + rule.name +
+        d.m_Facts->m_Notes.push_back(k_Old + " needs the rule name `" + rule.m_Name +
                                      "` and an explicit reason to request an exception.");
     }
     else
     {
-        d.m_Facts->m_Notes.push_back("Review this replacement for " + k_Old + ": " + Preview(rule.name, k_Reason));
+        d.m_Facts->m_Notes.push_back("Review this replacement for " + k_Old + ": " + Preview(rule.m_Name, k_Reason));
     }
 }
 
 void UnitRules::Report(Diagnostic d, const Rule& rule, LintLevel level, Span site, Span owner)
 {
-    if (level == LintLevel::Off || Allow(rule.name, site) || Allow(rule.name, owner))
+    if (level == LintLevel::Off || Allow(rule.m_Name, site) || Allow(rule.m_Name, owner))
     {
         return;
     }
-    d.m_Code = rule.code;
+    d.m_Code = rule.m_Code;
     d.m_LintLevel = level;
     d.m_Location = m_Source.Locate(d.m_Span);
-    if (m_Policy.configured)
+    if (m_Policy.m_Configured)
     {
-        d.m_Facts.emplace(rule.kind, rule.name, "lint");
+        d.m_Facts.emplace(rule.m_Kind, rule.m_Name, "lint");
         if (level == LintLevel::Forbid)
         {
-            d.m_Message += " (forbidden by " + m_Policy.origin(rule.name) + ")";
+            d.m_Message += " (forbidden by " + m_Policy.Origin(rule.m_Name) + ")";
         }
         if (level >= LintLevel::Error && (d.m_Code == "W0938" || d.m_Code == "W0939"))
         {

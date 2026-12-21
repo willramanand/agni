@@ -86,7 +86,7 @@ auto ComputeInstanceVerdictSlotKey(const Digest& secret, const Program& program,
     HashField(hasher, recheckBorrows ? "1" : "0");
     HashField(hasher, program.m_ExecutableBuild ? "1" : "0");
     HashField(hasher, program.m_LibraryBuild ? "1" : "0");
-    HashField(hasher, program.m_Target ? target_description_json(*program.m_Target) : "");
+    HashField(hasher, program.m_Target ? TargetDescriptionJson(*program.m_Target) : "");
     if (!program.m_Units.empty())
     {
         HashField(hasher, program.m_Units[0]->m_Source ? program.m_Units[0]->m_Source->m_Path : "");

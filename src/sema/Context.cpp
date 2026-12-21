@@ -35,7 +35,7 @@ auto CheckIndex::EditHash(const Source& source) const -> std::string
     const auto [k_Entry, k_Inserted] = m_EditHashes.try_emplace(&source);
     if (k_Inserted)
     {
-        k_Entry->second = sha256_hex(source.m_Text);
+        k_Entry->second = Sha256Hex(source.m_Text);
     }
     return k_Entry->second;
 }

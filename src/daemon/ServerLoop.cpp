@@ -111,11 +111,11 @@ using DaemonInternal::VerifyPeerUid;
 
 // --- Server loop (`agni --daemon-serve`) ---
 
-auto daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& handler,
-                  const DaemonEvictCallback& onEvict, const DaemonCacheCountCallback& cacheCount) -> int
+auto DaemonServe(const DaemonServeOptions& options, const DaemonCompileHandler& handler,
+                 const DaemonEvictCallback& onEvict, const DaemonCacheCountCallback& cacheCount) -> int
 {
     const std::string k_EndpointAddr =
-        daemon_endpoint_address(options.build_id, options.compiler_exe, options.pool_slot);
+        DaemonEndpointAddress(options.m_BuildId, options.m_CompilerExe, options.m_PoolSlot);
     if (k_EndpointAddr.empty())
     {
         std::fprintf(stderr, "%s: daemon: cannot determine local IPC endpoint\n", std::string(k_ToolName).c_str());
@@ -124,7 +124,7 @@ auto daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler&
 
     // Move to a neutral system working directory so an idle resident daemon never locks a
     // caller's project or temp directory on Windows or POSIX.
-    if (const Fs::path k_NeutralDir = DaemonNeutralWorkingDir(options.compiler_exe); !k_NeutralDir.empty())
+    if (const Fs::path k_NeutralDir = DaemonNeutralWorkingDir(options.m_CompilerExe); !k_NeutralDir.empty())
     {
         std::error_code cwdEc;
         Fs::current_path(k_NeutralDir, cwdEc);
@@ -133,14 +133,14 @@ auto daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler&
     // Apply low background scheduling priority (BelowNormal + EcoQoS opt-out on Windows) so a
     // resident daemon never interferes with foreground interactive apps.
     SetProcessPriority(ResolveProcessPriority(""));
-    daemon_set_server_process(true);
+    DaemonSetServerProcess(true);
     StopRequestedFlag().store(false, std::memory_order_release);
 
     struct ServerReset
     {
         ~ServerReset()
         {
-            daemon_set_server_process(false);
+            DaemonSetServerProcess(false);
         }
     } const k_ServerReset;
 
@@ -158,28 +158,28 @@ auto daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler&
     {
         DaemonStatus s;
 #ifdef _WIN32
-        s.pid = static_cast<uint64_t>(_getpid());
+        s.m_Pid = static_cast<uint64_t>(_getpid());
 #else
         s.pid = static_cast<uint64_t>(::getpid());
 #endif
-        s.uptime_secs = static_cast<uint64_t>(
+        s.m_UptimeSecs = static_cast<uint64_t>(
             std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - k_Started).count());
-        s.requests_served = requestsServed.load(std::memory_order_acquire);
-        s.rss_mib = daemon_current_rss_mib();
-        s.cache_entries = cacheCount ? cacheCount() : 0;
-        s.daemon_snapshot_mem_hit = DaemonSnapshotMemHitCount();
-        s.build_id = options.build_id;
-        s.endpoint = k_EndpointAddr;
+        s.m_RequestsServed = requestsServed.load(std::memory_order_acquire);
+        s.m_RssMib = DaemonCurrentRssMib();
+        s.m_CacheEntries = cacheCount ? cacheCount() : 0;
+        s.m_DaemonSnapshotMemHit = DaemonSnapshotMemHitCount();
+        s.m_BuildId = options.m_BuildId;
+        s.m_Endpoint = k_EndpointAddr;
         return s;
     };
 
     const auto k_CheckRssGuardrail = [&]() -> bool
     {
-        if (options.max_rss_mib == 0)
+        if (options.m_MaxRssMib == 0)
         {
             return false;
         }
-        if (daemon_current_rss_mib() <= options.max_rss_mib)
+        if (DaemonCurrentRssMib() <= options.m_MaxRssMib)
         {
             return false;
         }
@@ -189,7 +189,7 @@ auto daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler&
         }
         // Re-check after evicting in-memory caches: if still over cap, exit cleanly so the next
         // request spawns a fresh daemon.
-        return daemon_current_rss_mib() > options.max_rss_mib;
+        return DaemonCurrentRssMib() > options.m_MaxRssMib;
     };
 
     CompileWorkerContext workerCtx{
@@ -342,7 +342,7 @@ auto daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler&
                             const int64_t k_NowMs = k_ElapsedSinceStartMs();
                             const int64_t k_LastMs = lastActivityMs.load(std::memory_order_acquire);
                             if (k_NowMs >= k_LastMs &&
-                                static_cast<uint64_t>((k_NowMs - k_LastMs) / 1000) >= options.idle_timeout_secs)
+                                static_cast<uint64_t>((k_NowMs - k_LastMs) / 1000) >= options.m_IdleTimeoutSecs)
                             {
                                 CancelIoEx(pipe, &ov);
                                 DWORD canceledN = 0;
@@ -381,13 +381,13 @@ auto daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler&
         DaemonFrame reqFrame;
         if (ReadFrameFromPipeOverlapped(pipe, reqFrame, 5000))
         {
-            if (reqFrame.type == DaemonMsgType::StatusReq)
+            if (reqFrame.m_Type == DaemonMsgType::StatusReq)
             {
-                if (reqFrame.payload.empty())
+                if (reqFrame.m_Payload.empty())
                 {
-                    if (const auto k_Body = encode_status_resp(k_MakeStatus()))
+                    if (const auto k_Body = EncodeStatusResp(k_MakeStatus()))
                     {
-                        if (const auto k_RespBytes = encode_daemon_frame(DaemonMsgType::StatusResp, *k_Body))
+                        if (const auto k_RespBytes = EncodeDaemonFrame(DaemonMsgType::StatusResp, *k_Body))
                         {
                             if (PipeWriteExactOverlapped(pipe, k_RespBytes->data(), k_RespBytes->size(), 5000))
                             {
@@ -400,14 +400,14 @@ auto daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler&
                 lastActivityMs.store(k_ElapsedSinceStartMs(), std::memory_order_release);
                 continue;
             }
-            if (reqFrame.type == DaemonMsgType::StopReq)
+            if (reqFrame.m_Type == DaemonMsgType::StopReq)
             {
-                if (reqFrame.payload.empty())
+                if (reqFrame.m_Payload.empty())
                 {
                     shouldExit = true;
-                    if (const auto k_Body = encode_stop_resp(true))
+                    if (const auto k_Body = EncodeStopResp(true))
                     {
-                        if (const auto k_RespBytes = encode_daemon_frame(DaemonMsgType::StopResp, *k_Body))
+                        if (const auto k_RespBytes = EncodeDaemonFrame(DaemonMsgType::StopResp, *k_Body))
                         {
                             if (PipeWriteExactOverlapped(pipe, k_RespBytes->data(), k_RespBytes->size(), 5000))
                             {
@@ -419,11 +419,11 @@ auto daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler&
                 DisconnectNamedPipe(pipe);
                 continue;
             }
-            if (reqFrame.type == DaemonMsgType::CompileReq)
+            if (reqFrame.m_Type == DaemonMsgType::CompileReq)
             {
                 DaemonCompileReq creq;
                 bool queued = false;
-                if (decode_compile_req(reqFrame.payload, creq) && creq.build_id == options.build_id)
+                if (DecodeCompileReq(reqFrame.m_Payload, creq) && creq.m_BuildId == options.m_BuildId)
                 {
                     if (compileWorker.CanEnqueue())
                     {

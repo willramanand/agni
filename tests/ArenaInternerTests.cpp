@@ -25,17 +25,21 @@
 
 using namespace Agni;
 
-#define CHECK(cond)                                                                                \
-    do {                                                                                           \
-        if (!(cond)) {                                                                             \
-            std::cerr << "FAIL at line " << __LINE__ << ": " #cond "\n";                           \
-            std::abort();                                                                          \
-        }                                                                                          \
+#define CHECK(cond)                                                                                                    \
+    do                                                                                                                 \
+    {                                                                                                                  \
+        if (!(cond))                                                                                                   \
+        {                                                                                                              \
+            std::cerr << "FAIL at line " << __LINE__ << ": " #cond "\n";                                               \
+            std::abort();                                                                                              \
+        }                                                                                                              \
     } while (false)
 
-namespace {
+namespace
+{
 
-void check_preseeded_builtins() {
+void CheckPreseededBuiltins()
+{
     static_assert(sizeof(InternedString) == 4);
     static_assert(sizeof(TypeName) == sizeof(uintptr_t));
     static_assert(sizeof(CompactString) == 4);
@@ -43,11 +47,11 @@ void check_preseeded_builtins() {
     static_assert(sizeof(AstPtr<Stmt>) == sizeof(void*));
     static_assert(sizeof(AstPtr<MatchArm>) == sizeof(void*));
 
-    const InternedString empty;
-    CHECK(empty.Empty());
-    CHECK(empty.Id() == k_EmptySymbolId);
-    CHECK(empty == "");
-    CHECK(empty.Str().empty());
+    const InternedString k_Empty;
+    CHECK(k_Empty.Empty());
+    CHECK(k_Empty.Id() == k_EmptySymbolId);
+    CHECK(k_Empty == "");
+    CHECK(k_Empty.Str().empty());
 
     const TypeName& v = TypeName::VoidName();
     CHECK(v.IsInterned());
@@ -56,121 +60,136 @@ void check_preseeded_builtins() {
     CHECK(v.Shares(TypeName("void")));
     CHECK(v == InternedString("void"));
 
-    const char* builtins[] = {"void", "bool", "i8",   "i16",   "i32",  "i64", "i128",
-                              "u8",   "u16",  "u32",  "u64",   "u128", "f16", "bf16",
-                              "f32",  "f64",  "char", "isize", "usize"};
-    for (uint32_t i = 0; i < 19; ++i) {
-        const TypeName tn(builtins[i]);
-        CHECK(tn.IsInterned());
-        CHECK(tn.SymbolId() == i + 1);
-        CHECK(tn == builtins[i]);
+    const char* builtins[] = {"void", "bool", "i8",  "i16",  "i32", "i64", "i128", "u8",    "u16",  "u32",
+                              "u64",  "u128", "f16", "bf16", "f32", "f64", "char", "isize", "usize"};
+    for (uint32_t i = 0; i < 19; ++i)
+    {
+        const TypeName k_Tn(builtins[i]);
+        CHECK(k_Tn.IsInterned());
+        CHECK(k_Tn.SymbolId() == i + 1);
+        CHECK(k_Tn == builtins[i]);
     }
     CHECK(StringInterner::Instance().Size() >= 1 + k_BuiltinSymbolCount);
 
     // StringUnorderedMap transparent lookup compatibility with InternedString & TypeName.
     StringUnorderedMap<int> map;
     map["alpha"] = 42;
-    const InternedString alpha("alpha");
-    CHECK(map.find(alpha) != map.end());
-    CHECK(map.find(alpha)->second == 42);
-    CHECK(alpha.StartsWith("al") && alpha.EndsWith("pha"));
-    CHECK(alpha.StartsWith('a') && alpha.EndsWith('a'));
-    CHECK(alpha + "_tail" == "alpha_tail");
+    const InternedString k_Alpha("alpha");
+    CHECK(map.find(k_Alpha) != map.end());
+    CHECK(map.find(k_Alpha)->second == 42);
+    CHECK(k_Alpha.StartsWith("al") && k_Alpha.EndsWith("pha"));
+    CHECK(k_Alpha.StartsWith('a') && k_Alpha.EndsWith('a'));
+    CHECK(k_Alpha + "_tail" == "alpha_tail");
 }
 
-void check_pointer_stability_and_pages() {
-    constexpr size_t count = 10000; // Spans multiple 4096-slot pages
+void CheckPointerStabilityAndPages()
+{
+    constexpr size_t k_Count = 10000; // Spans multiple 4096-slot pages
     std::vector<InternedString> handles;
     std::vector<const std::string*> addrs;
-    handles.reserve(count);
-    addrs.reserve(count);
-    for (size_t i = 0; i < count; ++i) {
-        const std::string text = "phase9_stable_sym_" + std::to_string(i);
-        const InternedString s(text);
-        handles.push_back(s);
-        addrs.push_back(&s.Str());
+    handles.reserve(k_Count);
+    addrs.reserve(k_Count);
+    for (size_t i = 0; i < k_Count; ++i)
+    {
+        const std::string k_Text = "phase9_stable_sym_" + std::to_string(i);
+        const InternedString k_S(k_Text);
+        handles.push_back(k_S);
+        addrs.push_back(&k_S.Str());
     }
-    for (size_t i = 0; i < count; ++i) {
-        const std::string text = "phase9_stable_sym_" + std::to_string(i);
-        const InternedString again(text);
-        CHECK(again.Id() == handles[i].Id());
-        CHECK(&again.Str() == addrs[i]);
-        CHECK(*addrs[i] == text);
+    for (size_t i = 0; i < k_Count; ++i)
+    {
+        const std::string k_Text = "phase9_stable_sym_" + std::to_string(i);
+        const InternedString k_Again(k_Text);
+        CHECK(k_Again.Id() == handles[i].Id());
+        CHECK(&k_Again.Str() == addrs[i]);
+        CHECK(*addrs[i] == k_Text);
     }
 }
 
-void check_multithread_interner() {
-    constexpr int kThreads = 8;
-    constexpr int kShared = 600;
-    constexpr int kPerThreadUnique =
-        4500; // > kTlsCacheSize to force TLS evictions + page expansion
+void CheckMultithreadInterner()
+{
+    constexpr int k_Threads = 8;
+    constexpr int k_Shared = 600;
+    constexpr int k_PerThreadUnique = 4500; // > kTlsCacheSize to force TLS evictions + page expansion
 
-    std::vector<std::vector<SymbolId>> shared_ids(kThreads, std::vector<SymbolId>(kShared, 0));
+    std::vector<std::vector<SymbolId>> sharedIds(k_Threads, std::vector<SymbolId>(k_Shared, 0));
     std::atomic<bool> start{false};
     std::vector<std::thread> workers;
-    workers.reserve(kThreads);
+    workers.reserve(k_Threads);
 
-    for (int t = 0; t < kThreads; ++t) {
-        workers.emplace_back([&, t]() {
-            while (!start.load(std::memory_order_acquire)) {
-                std::this_thread::yield();
-            }
-            std::vector<std::pair<SymbolId, std::string>> unique_records;
-            unique_records.reserve(kPerThreadUnique);
-            for (int i = 0; i < kPerThreadUnique; ++i) {
-                const int s_idx = (i * 7 + t) % kShared;
-                const std::string shared_str = "mt_shared_" + std::to_string(s_idx);
-                const InternedString sh(shared_str);
-                if (shared_ids[static_cast<size_t>(t)][static_cast<size_t>(s_idx)] == 0) {
-                    shared_ids[static_cast<size_t>(t)][static_cast<size_t>(s_idx)] = sh.Id();
-                } else {
-                    CHECK(shared_ids[static_cast<size_t>(t)][static_cast<size_t>(s_idx)] ==
-                          sh.Id());
+    for (int t = 0; t < k_Threads; ++t)
+    {
+        workers.emplace_back(
+            [&, t]()
+            {
+                while (!start.load(std::memory_order_acquire))
+                {
+                    std::this_thread::yield();
                 }
-                CHECK(sh.Str() == shared_str);
+                std::vector<std::pair<SymbolId, std::string>> uniqueRecords;
+                uniqueRecords.reserve(k_PerThreadUnique);
+                for (int i = 0; i < k_PerThreadUnique; ++i)
+                {
+                    const int k_SIdx = (i * 7 + t) % k_Shared;
+                    const std::string k_SharedStr = "mt_shared_" + std::to_string(k_SIdx);
+                    const InternedString k_Sh(k_SharedStr);
+                    if (sharedIds[static_cast<size_t>(t)][static_cast<size_t>(k_SIdx)] == 0)
+                    {
+                        sharedIds[static_cast<size_t>(t)][static_cast<size_t>(k_SIdx)] = k_Sh.Id();
+                    }
+                    else
+                    {
+                        CHECK(sharedIds[static_cast<size_t>(t)][static_cast<size_t>(k_SIdx)] == k_Sh.Id());
+                    }
+                    CHECK(k_Sh.Str() == k_SharedStr);
 
-                const std::string uniq_str =
-                    "mt_uniq_" + std::to_string(t) + "_" + std::to_string(i);
-                const InternedString uq(uniq_str);
-                CHECK(uq.Str() == uniq_str);
-                unique_records.emplace_back(uq.Id(), uniq_str);
-            }
-            for (const auto& [id, text] : unique_records) {
-                CHECK(StringInterner::Instance().Str(id) == text);
-                CHECK(InternedString(text).Id() == id);
-            }
-        });
+                    const std::string k_UniqStr = "mt_uniq_" + std::to_string(t) + "_" + std::to_string(i);
+                    const InternedString k_Uq(k_UniqStr);
+                    CHECK(k_Uq.Str() == k_UniqStr);
+                    uniqueRecords.emplace_back(k_Uq.Id(), k_UniqStr);
+                }
+                for (const auto& [k_Id, k_Text] : uniqueRecords)
+                {
+                    CHECK(StringInterner::Instance().Str(k_Id) == k_Text);
+                    CHECK(InternedString(k_Text).Id() == k_Id);
+                }
+            });
     }
     start.store(true, std::memory_order_release);
-    for (auto& w : workers) {
+    for (auto& w : workers)
+    {
         w.join();
     }
-    for (int i = 0; i < kShared; ++i) {
-        const SymbolId expected = shared_ids[0][static_cast<size_t>(i)];
-        CHECK(expected != 0);
-        for (int t = 1; t < kThreads; ++t) {
-            CHECK(shared_ids[static_cast<size_t>(t)][static_cast<size_t>(i)] == expected);
+    for (int i = 0; i < k_Shared; ++i)
+    {
+        const SymbolId k_Expected = sharedIds[0][static_cast<size_t>(i)];
+        CHECK(k_Expected != 0);
+        for (int t = 1; t < k_Threads; ++t)
+        {
+            CHECK(sharedIds[static_cast<size_t>(t)][static_cast<size_t>(i)] == k_Expected);
         }
     }
 }
 
-void check_arena_and_to_shared_expr() {
-    std::shared_ptr<Expr> surviving_from_arena;
-    std::shared_ptr<Expr> surviving_mixed;
-    std::shared_ptr<Expr> surviving_zero_copy;
-    const Expr* zero_copy_raw = nullptr;
+void CheckArenaAndToSharedExpr()
+{
+    std::shared_ptr<Expr> survivingFromArena;
+    std::shared_ptr<Expr> survivingMixed;
+    std::shared_ptr<Expr> survivingZeroCopy;
+    const Expr* zeroCopyRaw = nullptr;
 
     {
-        auto arena = std::make_shared<AstArena>();
+        const auto k_Arena = std::make_shared<AstArena>();
         Module m;
-        m.m_Arena = arena;
+        m.m_Arena = k_Arena;
         {
-            AstArenaScope scope(arena.get());
+            const AstArenaScope k_Scope(k_Arena.get());
             // Allocate > 300 nodes across multiple 128-entry slabs.
             auto root = MakeStmt();
             root->m_Kind = Stmt::Kind::Block;
             CHECK(root.IsArena());
-            for (int i = 0; i < 300; ++i) {
+            for (int i = 0; i < 300; ++i)
+            {
                 auto st = MakeStmt();
                 st->m_Kind = Stmt::Kind::Expression;
                 auto ex = MakeExpr();
@@ -180,63 +199,63 @@ void check_arena_and_to_shared_expr() {
                 st->m_Expr = std::move(ex);
                 root->m_Statements.push_back(std::move(st));
             }
-            const Expr* raw_before_move = root->m_Statements[0]->m_Expr.Get();
-            m.m_Embeds.push_back({const_cast<Expr*>(raw_before_move), 0});
+            const Expr* rawBeforeMove = root->m_Statements[0]->m_Expr.Get();
+            m.m_Embeds.push_back({const_cast<Expr*>(rawBeforeMove), 0});
             Module moved = std::move(m);
-            CHECK(moved.m_Embeds[0].m_Node == raw_before_move);
+            CHECK(moved.m_Embeds[0].m_Node == rawBeforeMove);
             CHECK(moved.m_Embeds[0].m_Node->m_Text == "0");
 
             // Arena Expr -> to_shared_expr must deep-clone to heap.
-            auto a_parent = MakeExpr();
-            a_parent->m_Kind = Expr::Kind::Call;
-            a_parent->m_LinkName = "callee_link";
-            auto a_child = MakeExpr();
-            a_child->m_Kind = Expr::Kind::Name;
-            a_child->m_Text = "x";
+            auto aParent = MakeExpr();
+            aParent->m_Kind = Expr::Kind::Call;
+            aParent->m_LinkName = "callee_link";
+            auto aChild = MakeExpr();
+            aChild->m_Kind = Expr::Kind::Name;
+            aChild->m_Text = "x";
             auto arm = MakeMatchArm();
             arm->m_Variant = ".ok";
             arm->m_TargetConditions = {{"os", "linux", Span{1, 5}, {}, TargetPredicate::Kind::Leaf}};
             arm->m_Expr = MakeExpr();
             arm->m_Expr->m_Kind = Expr::Kind::Boolean;
             arm->m_Expr->m_Text = "true";
-            a_parent->m_Args.push_back(std::move(a_child));
-            a_parent->m_Arms.push_back(std::move(arm));
-            CHECK(a_parent.IsArena());
-            surviving_from_arena = ToSharedExpr(std::move(a_parent));
-            CHECK(surviving_from_arena != nullptr);
-            CHECK(!surviving_from_arena->m_Args[0].IsArena());
-            CHECK(!surviving_from_arena->m_Arms[0].IsArena());
-            CHECK(!surviving_from_arena->m_Arms[0]->m_Expr.IsArena());
-            CHECK(surviving_from_arena->m_Arms[0]->m_TargetConditions.size() == 1);
-            CHECK(surviving_from_arena->m_Arms[0]->m_TargetConditions[0].m_Value == "linux");
+            aParent->m_Args.push_back(std::move(aChild));
+            aParent->m_Arms.push_back(std::move(arm));
+            CHECK(aParent.IsArena());
+            survivingFromArena = ToSharedExpr(std::move(aParent));
+            CHECK(survivingFromArena != nullptr);
+            CHECK(!survivingFromArena->m_Args[0].IsArena());
+            CHECK(!survivingFromArena->m_Arms[0].IsArena());
+            CHECK(!survivingFromArena->m_Arms[0]->m_Expr.IsArena());
+            CHECK(survivingFromArena->m_Arms[0]->m_TargetConditions.size() == 1);
+            CHECK(survivingFromArena->m_Arms[0]->m_TargetConditions[0].m_Value == "linux");
 
             // Heap root with arena child -> to_shared_expr must clone subtree cleanly.
             E mixed;
             {
-                AstArenaPauseGuard pause;
+                const AstArenaPauseGuard k_Pause;
                 mixed = MakeExpr();
                 CHECK(!mixed.IsArena());
             }
             mixed->m_Kind = Expr::Kind::Binary;
             mixed->m_Text = "+";
-            auto arena_rhs = MakeExpr();
-            arena_rhs->m_Kind = Expr::Kind::Integer;
-            arena_rhs->m_Text = "7";
-            CHECK(arena_rhs.IsArena());
-            mixed->m_Args.push_back(std::move(arena_rhs));
-            surviving_mixed = ToSharedExpr(std::move(mixed));
-            CHECK(surviving_mixed && !surviving_mixed->m_Args[0].IsArena());
-            CHECK(surviving_mixed->m_Args[0]->m_Text == "7");
+            auto arenaRhs = MakeExpr();
+            arenaRhs->m_Kind = Expr::Kind::Integer;
+            arenaRhs->m_Text = "7";
+            CHECK(arenaRhs.IsArena());
+            mixed->m_Args.push_back(std::move(arenaRhs));
+            survivingMixed = ToSharedExpr(std::move(mixed));
+            CHECK(survivingMixed && !survivingMixed->m_Args[0].IsArena());
+            CHECK(survivingMixed->m_Args[0]->m_Text == "7");
 
             // Heap root with heap child -> zero-copy transfer.
             {
-                AstArenaPauseGuard pause;
-                auto pure_heap = MakeExpr();
-                pure_heap->m_Kind = Expr::Kind::Integer;
-                pure_heap->m_Text = "99";
-                zero_copy_raw = pure_heap.Get();
-                surviving_zero_copy = ToSharedExpr(std::move(pure_heap));
-                CHECK(surviving_zero_copy.get() == zero_copy_raw);
+                const AstArenaPauseGuard k_Pause;
+                auto pureHeap = MakeExpr();
+                pureHeap->m_Kind = Expr::Kind::Integer;
+                pureHeap->m_Text = "99";
+                zeroCopyRaw = pureHeap.Get();
+                survivingZeroCopy = ToSharedExpr(std::move(pureHeap));
+                CHECK(survivingZeroCopy.get() == zeroCopyRaw);
             }
 
             moved.m_Functions.push_back(Function{});
@@ -246,14 +265,15 @@ void check_arena_and_to_shared_expr() {
     }
 
     // Surviving shared_ptr<Expr>s must remain valid after arena is destroyed.
-    CHECK(surviving_from_arena->m_LinkName == "callee_link");
-    CHECK(surviving_from_arena->m_Args[0]->m_Text == "x");
-    CHECK(surviving_from_arena->m_Arms[0]->m_Expr->m_Text == "true");
-    CHECK(surviving_mixed->m_Args[0]->m_Text == "7");
-    CHECK(surviving_zero_copy->m_Text == "99");
+    CHECK(survivingFromArena->m_LinkName == "callee_link");
+    CHECK(survivingFromArena->m_Args[0]->m_Text == "x");
+    CHECK(survivingFromArena->m_Arms[0]->m_Expr->m_Text == "true");
+    CHECK(survivingMixed->m_Args[0]->m_Text == "7");
+    CHECK(survivingZeroCopy->m_Text == "99");
 }
 
-void check_borrow_cfg_csr() {
+void CheckBorrowCfgCsr()
+{
     auto body = MakeStmt();
     body->m_Kind = Stmt::Kind::Block;
 
@@ -271,40 +291,44 @@ void check_borrow_cfg_csr() {
     cond->m_Kind = Expr::Kind::Boolean;
     cond->m_Text = "true";
 
-    auto then_blk = MakeStmt();
-    then_blk->m_Kind = Stmt::Kind::Block;
+    auto thenBlk = MakeStmt();
+    thenBlk->m_Kind = Stmt::Kind::Block;
     auto ret = MakeStmt();
     ret->m_Kind = Stmt::Kind::Return;
-    then_blk->m_Statements.push_back(std::move(ret));
+    thenBlk->m_Statements.push_back(std::move(ret));
 
-    auto else_blk = MakeStmt();
-    else_blk->m_Kind = Stmt::Kind::Block;
+    auto elseBlk = MakeStmt();
+    elseBlk->m_Kind = Stmt::Kind::Block;
 
-    auto if_st = MakeStmt();
-    if_st->m_Kind = Stmt::Kind::If;
-    if_st->m_Condition = std::move(cond);
-    if_st->m_Body = std::move(then_blk);
-    if_st->m_Otherwise = std::move(else_blk);
-    body->m_Statements.push_back(std::move(if_st));
+    auto ifSt = MakeStmt();
+    ifSt->m_Kind = Stmt::Kind::If;
+    ifSt->m_Condition = std::move(cond);
+    ifSt->m_Body = std::move(thenBlk);
+    ifSt->m_Otherwise = std::move(elseBlk);
+    body->m_Statements.push_back(std::move(ifSt));
 
     BorrowCfg::Graph g;
     BorrowCfg::BuildInto(*body, g);
     CHECK(g.m_Blocks.size() >= 4);
-    size_t instr_sum = 0;
-    for (uint32_t b = 0; b < g.m_Blocks.size(); ++b) {
-        instr_sum += g.BlockInstructions(b).size();
-        for (const uint32_t succ : g.BlockSuccessors(b)) {
-            const auto preds = g.BlockPredecessors(succ);
+    size_t instrSum = 0;
+    for (uint32_t b = 0; b < g.m_Blocks.size(); ++b)
+    {
+        instrSum += g.BlockInstructions(b).size();
+        for (const uint32_t k_Succ : g.BlockSuccessors(b))
+        {
+            const auto k_Preds = g.BlockPredecessors(k_Succ);
             bool found = false;
-            for (const uint32_t p : preds) {
-                if (p == b) {
+            for (const uint32_t k_P : k_Preds)
+            {
+                if (k_P == b)
+                {
                     found = true;
                 }
             }
             CHECK(found);
         }
     }
-    CHECK(instr_sum == g.m_Instructions.size());
+    CHECK(instrSum == g.m_Instructions.size());
 
     // Reuse the same Graph via build_into.
     BorrowCfg::BuildInto(*body, g);
@@ -313,16 +337,17 @@ void check_borrow_cfg_csr() {
     BorrowCfg::Forward f;
     BorrowCfg::BuildForwardInto(*body, f);
     CHECK(f.m_Blocks.size() >= 4);
-    CHECK(f.m_ScopeCounts.size() >= 1);
-    const auto ranks = BorrowCfg::ForwardRank(f);
-    CHECK(ranks.size() == f.m_Blocks.size());
-    CHECK(ranks[0] == 0);
+    CHECK(!f.m_ScopeCounts.empty());
+    const auto k_Ranks = BorrowCfg::ForwardRank(f);
+    CHECK(k_Ranks.size() == f.m_Blocks.size());
+    CHECK(k_Ranks[0] == 0);
     CHECK(f.ScopeSymbols(99999).empty());
 }
 
-void check_ast_ptr_self_child_move() {
+void CheckAstPtrSelfChildMove()
+{
     // Heap parent -> heap child self-reassignment: must not delete parent before moving child!
-    AstArenaPauseGuard pause;
+    const AstArenaPauseGuard k_Pause;
     E child = MakeExpr();
     child->m_Kind = Expr::Kind::Name;
     child->m_Text = "inner_expr";
@@ -333,113 +358,128 @@ void check_ast_ptr_self_child_move() {
     parent = std::move(parent->m_Args[0]);
     CHECK(parent && !parent.IsArena() && parent->m_Text == "inner_expr");
 
-    S inner_stmt = MakeStmt();
-    inner_stmt->m_Kind = Stmt::Kind::Return;
-    inner_stmt->m_Name = "ret_stmt";
-    S outer_stmt = MakeStmt();
-    outer_stmt->m_Kind = Stmt::Kind::If;
-    outer_stmt->m_Body = std::move(inner_stmt);
-    CHECK(!outer_stmt.IsArena() && !outer_stmt->m_Body.IsArena());
-    outer_stmt = std::move(outer_stmt->m_Body);
-    CHECK(outer_stmt && !outer_stmt.IsArena() && outer_stmt->m_Name == "ret_stmt");
+    S innerStmt = MakeStmt();
+    innerStmt->m_Kind = Stmt::Kind::Return;
+    innerStmt->m_Name = "ret_stmt";
+    S outerStmt = MakeStmt();
+    outerStmt->m_Kind = Stmt::Kind::If;
+    outerStmt->m_Body = std::move(innerStmt);
+    CHECK(!outerStmt.IsArena() && !outerStmt->m_Body.IsArena());
+    outerStmt = std::move(outerStmt->m_Body);
+    CHECK(outerStmt && !outerStmt.IsArena() && outerStmt->m_Name == "ret_stmt");
 }
 
-struct ThrowingNode {
-    alignas(8) int id = 0;
-    static inline int constructed = 0;
-    static inline int destroyed = 0;
+struct ThrowingNode
+{
+    alignas(8) int m_Id = 0;
+    static inline int s_Constructed = 0;
+    static inline int s_Destroyed = 0;
 
-    ThrowingNode(int v, bool should_throw) : id(v) {
-        if (should_throw) {
+    ThrowingNode(int v, bool shouldThrow) : m_Id(v)
+    {
+        if (shouldThrow)
+        {
             throw std::runtime_error("boom");
         }
-        ++constructed;
+        ++s_Constructed;
     }
-    ~ThrowingNode() {
-        ++destroyed;
+    ~ThrowingNode()
+    {
+        ++s_Destroyed;
     }
 };
 
-void check_typed_slab_pool_exception_safety() {
-    ThrowingNode::constructed = 0;
-    ThrowingNode::destroyed = 0;
+void CheckTypedSlabPoolExceptionSafety()
+{
+    ThrowingNode::s_Constructed = 0;
+    ThrowingNode::s_Destroyed = 0;
     {
         TypedSlabPool<ThrowingNode, 4> pool;
         pool.Create(1, false);
         pool.Create(2, false);
         CHECK(pool.AllocatedCount() == 2);
         bool caught = false;
-        try {
+        try
+        {
             pool.Create(3, true);
-        } catch (const std::runtime_error&) {
+        }
+        catch (const std::runtime_error&)
+        {
             caught = true;
         }
         CHECK(caught);
         CHECK(pool.AllocatedCount() == 2);
-        CHECK(ThrowingNode::constructed == 2);
-        CHECK(ThrowingNode::destroyed == 0);
+        CHECK(ThrowingNode::s_Constructed == 2);
+        CHECK(ThrowingNode::s_Destroyed == 0);
         pool.Create(4, false);
         CHECK(pool.AllocatedCount() == 3);
     }
     // ~TypedSlabPool must destroy all 3 successfully constructed nodes and zero unconstructed ones.
-    CHECK(ThrowingNode::constructed == 3);
-    CHECK(ThrowingNode::destroyed == 3);
+    CHECK(ThrowingNode::s_Constructed == 3);
+    CHECK(ThrowingNode::s_Destroyed == 3);
 }
 
-void check_hybrid_long_type_name() {
-    const uint32_t size_before = StringInterner::Instance().Size();
-    const std::string long_a(700, 'a');
-    const std::string long_b(700, 'b');
+void CheckHybridLongTypeName()
+{
+    const uint32_t k_SizeBefore = StringInterner::Instance().Size();
+    const std::string k_LongA(700, 'a');
+    const std::string k_LongB(700, 'b');
     {
-        TypeName a1(long_a);
-        TypeName a2(a1);
-        TypeName a3(long_a);
-        TypeName b1(long_b);
-        CHECK(!a1.IsInterned());
-        CHECK(!a1.SymbolId().has_value());
-        CHECK(a1.Shares(a2));
-        CHECK(!a1.Shares(a3));
-        CHECK(a1.MemoKey() == a2.MemoKey());
-        CHECK((a1.MemoKey() & 1ULL) == 0ULL);
-        CHECK(a1 == a2);
-        CHECK(a1 == a3);
-        CHECK(a1 == long_a);
-        CHECK(a1 != b1);
-        CHECK((a1 <=> b1) < 0);
-        CHECK((a1 <=> std::string_view(long_a)) == 0);
-        CHECK((a1 <=> long_b.c_str()) < 0);
+        const TypeName k_A1(k_LongA);
+        TypeName a2(k_A1);
+        TypeName a3(k_LongA);
+        const TypeName k_B1(k_LongB);
+        CHECK(!k_A1.IsInterned());
+        CHECK(!k_A1.SymbolId().has_value());
+        CHECK(k_A1.Shares(a2));
+        CHECK(!k_A1.Shares(a3));
+        CHECK(k_A1.MemoKey() == a2.MemoKey());
+        CHECK((k_A1.MemoKey() & 1ULL) == 0ULL);
+        CHECK(k_A1 == a2);
+        CHECK(k_A1 == a3);
+        CHECK(k_A1 == k_LongA);
+        CHECK(k_A1 != k_B1);
+        CHECK((k_A1 <=> k_B1) < 0);
+        CHECK((k_A1 <=> std::string_view(k_LongA)) == 0);
+        CHECK((k_A1 <=> k_LongB.c_str()) < 0);
 
         TypeName moved = std::move(a3);
         CHECK(a3.Empty()); // NOLINT(bugprone-use-after-move): intentional test of moved-from
                            // TypeName
-        CHECK(moved == long_a);
-        a2 = b1;
-        CHECK(a2 == long_b);
+        CHECK(moved == k_LongA);
+        a2 = k_B1;
+        CHECK(a2 == k_LongB);
         a2 = std::move(moved);
-        CHECK(a2 == long_a);
+        CHECK(a2 == k_LongA);
     }
     // Long (>512B) names must never leak into StringInterner.
-    CHECK(StringInterner::Instance().Size() == size_before);
+    CHECK(StringInterner::Instance().Size() == k_SizeBefore);
 }
 
 } // namespace
 
-int main() {
-    try {
-        check_preseeded_builtins();
-        check_pointer_stability_and_pages();
-        check_multithread_interner();
-        check_arena_and_to_shared_expr();
-        check_borrow_cfg_csr();
-        check_ast_ptr_self_child_move();
-        check_typed_slab_pool_exception_safety();
-        check_hybrid_long_type_name();
+auto main() -> int
+{
+    try
+    {
+        CheckPreseededBuiltins();
+        CheckPointerStabilityAndPages();
+        CheckMultithreadInterner();
+        CheckArenaAndToSharedExpr();
+        CheckBorrowCfgCsr();
+        CheckAstPtrSelfChildMove();
+        CheckTypedSlabPoolExceptionSafety();
+        CheckHybridLongTypeName();
         std::cout << "arena_interner tests passed\n";
         return 0;
-    } catch (const std::exception& error) {
+    }
+    catch (const std::exception& error)
+    {
         std::fprintf(stderr, "arena_interner failed: %s\n", error.what());
         return 1;
-    } catch (...) {
+    }
+    catch (...)
+    {
         std::fputs("arena_interner failed: unknown exception\n", stderr);
         return 1;
     }

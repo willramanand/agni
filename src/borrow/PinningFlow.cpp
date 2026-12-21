@@ -176,12 +176,12 @@ void FunctionPinChecker::Emit(const DiagnosticRules::Rule& rule, Span span, std:
                               std::string note, std::string place, Span originSpan, std::string originMsg)
 {
     const uint64_t k_Key = (static_cast<uint64_t>(span.m_Start) << 32u) ^ static_cast<uint64_t>(span.m_End) ^
-                           std::hash<std::string_view>{}(rule.name);
+                           std::hash<std::string_view>{}(rule.m_Name);
     if (!m_EmittedKeys.insert(k_Key).second)
     {
         return;
     }
-    auto d = DiagnosticRules::error(m_Source, rule, span, std::move(msg), std::move(op), std::move(note));
+    auto d = DiagnosticRules::Error(m_Source, rule, span, std::move(msg), std::move(op), std::move(note));
     if (d.m_Facts)
     {
         d.m_Facts->m_Place = std::move(place);
@@ -394,7 +394,7 @@ void FunctionPinChecker::CheckTrackedPlaceMove(const Expr& target, const Tracked
         {
             const auto k_RefIt = state.m_PinRefs.find(p.m_Symbol);
             const Span k_OrigSpan = k_RefIt != state.m_PinRefs.end() ? k_RefIt->second.m_PinnedAt : Span{};
-            Emit(DiagnosticRules::pin_move, diagSpan, "cannot move pinned value through reference", "pin.move",
+            Emit(DiagnosticRules::k_PinMove, diagSpan, "cannot move pinned value through reference", "pin.move",
                  "Values behind a pinned '&mut' cannot be moved or swapped out.", target.m_Text, k_OrigSpan,
                  k_OrigSpan.m_End > k_OrigSpan.m_Start ? "pinned here" : "");
         }
@@ -421,7 +421,7 @@ void FunctionPinChecker::CheckTrackedPlaceMove(const Expr& target, const Tracked
     {
         const auto k_NameIt = m_SymbolNames.find(p.m_Symbol);
         const std::string k_Label = k_NameIt != m_SymbolNames.end() ? k_NameIt->second : target.m_Text;
-        Emit(DiagnosticRules::pin_move, diagSpan, "cannot move '" + k_Label + "' after it has been pinned", "pin.move",
+        Emit(DiagnosticRules::k_PinMove, diagSpan, "cannot move '" + k_Label + "' after it has been pinned", "pin.move",
              "A pinned value must remain at its address until overwritten or "
              "dropped in place.",
              k_Label, pinned->m_PinnedAt, "pinned here");
@@ -592,7 +592,7 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
         {
             if (emitDiags)
             {
-                Emit(DiagnosticRules::pin_own_unbox, e.m_Span,
+                Emit(DiagnosticRules::k_PinOwnUnbox, e.m_Span,
                      "cannot move 'fixed' value out of 'own " + target.m_Type.m_Name.Str() +
                          "'; drop or overwrite in place instead",
                      "pin.move",
@@ -631,7 +631,7 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
             {
                 if (emitDiags)
                 {
-                    Emit(DiagnosticRules::pin_move, e.m_Span, "cannot move pinned value through reference", "pin.move",
+                    Emit(DiagnosticRules::k_PinMove, e.m_Span, "cannot move pinned value through reference", "pin.move",
                          "Values behind a pinned '&mut' cannot be moved or swapped "
                          "out.",
                          target.m_Text);
@@ -666,7 +666,7 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
                     }
                     else if (emitDiags)
                     {
-                        Emit(DiagnosticRules::pin_untracked, op.m_Span,
+                        Emit(DiagnosticRules::k_PinUntracked, op.m_Span,
                              "cannot pin value reached through non-tracked place "
                              "(indexing, "
                              "interior cell, or unpinned '&mut')",
@@ -755,7 +755,7 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
                     }
                     if (emitDiags)
                     {
-                        Emit(DiagnosticRules::pin_untracked, arg.m_Span,
+                        Emit(DiagnosticRules::k_PinUntracked, arg.m_Span,
                              "cannot pin value reached through non-tracked place "
                              "(indexing, "
                              "interior cell, or unpinned '&mut')",
@@ -793,7 +793,7 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
                     IsPinKindUnsafeForMove(ClassifyType(
                         m_Program, m_Fixed, arg.m_Type.m_Element ? *arg.m_Type.m_Element : arg.m_Type, &m_Fn)))
                 {
-                    Emit(DiagnosticRules::pin_untracked, arg.m_Span,
+                    Emit(DiagnosticRules::k_PinUntracked, arg.m_Span,
                          "cannot pin value reached through non-tracked place "
                          "(indexing, "
                          "interior cell, or unpinned '&mut')",
@@ -820,7 +820,7 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
                 {
                     if (emitDiags)
                     {
-                        Emit(DiagnosticRules::pin_own_unbox, arg.m_Span,
+                        Emit(DiagnosticRules::k_PinOwnUnbox, arg.m_Span,
                              "cannot move 'fixed' value out of 'own " + arg.m_Type.m_Name.Str() +
                                  "'; drop or overwrite in place instead",
                              "pin.move",
@@ -847,7 +847,7 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
             {
                 if (emitDiags)
                 {
-                    Emit(DiagnosticRules::pin_store_ref, arg.m_Span,
+                    Emit(DiagnosticRules::k_PinStoreRef, arg.m_Span,
                          "cannot store a pinned reference inside a struct, enum, "
                          "closure, or "
                          "generic value argument",
@@ -871,7 +871,7 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
                 {
                     const std::string k_ParamName =
                         callee && i < callee->m_Parameters.size() ? callee->m_Parameters[i].m_Name : std::to_string(i);
-                    Emit(DiagnosticRules::pin_non_pin_mut, arg.m_Span,
+                    Emit(DiagnosticRules::k_PinNonPinMut, arg.m_Span,
                          "cannot pass pinned '&mut " + arg.m_Type.m_Element->m_Name.Str() + "' to non-pin parameter '" +
                              k_ParamName + "'; callee could replace or swap the value",
                          "pin.non-pin-mut",
@@ -956,7 +956,7 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
                 // literal.
                 if (emitDiags)
                 {
-                    Emit(DiagnosticRules::pin_store_ref, a->m_Span,
+                    Emit(DiagnosticRules::k_PinStoreRef, a->m_Span,
                          "cannot store a pinned reference inside a struct, enum, "
                          "closure, or "
                          "generic value argument",
@@ -979,7 +979,7 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
             {
                 if (emitDiags)
                 {
-                    Emit(DiagnosticRules::pin_store_ref, a->m_Span,
+                    Emit(DiagnosticRules::k_PinStoreRef, a->m_Span,
                          "cannot store a pinned reference inside a struct, enum, "
                          "closure, or "
                          "generic value argument",
@@ -1240,7 +1240,7 @@ void FunctionPinChecker::WalkStmt(const Stmt& st, FlowState& state, bool emitDia
             }
             else if (rhsVal.m_IsPinRef && emitDiags)
             {
-                Emit(DiagnosticRules::pin_store_ref, st.m_Expr ? st.m_Expr->m_Span : st.m_Span,
+                Emit(DiagnosticRules::k_PinStoreRef, st.m_Expr ? st.m_Expr->m_Span : st.m_Span,
                      "cannot store a pinned reference inside a struct, enum, "
                      "closure, or "
                      "generic value argument",

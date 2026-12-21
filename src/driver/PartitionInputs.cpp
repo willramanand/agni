@@ -113,7 +113,7 @@ auto VerifyUnitInputs(PartitionInputs& inputs, const FileRequest& fileRequest, P
         {
             if (k_U < unitInputs.size())
             {
-                unitInputs[k_U] = UnitInputDigest(program, k_U, &timings.counters.bytes_hashed);
+                unitInputs[k_U] = UnitInputDigest(program, k_U, &timings.m_Counters.m_BytesHashed);
             }
         }
         inputs.m_SummaryReach = warm.m_Cached->m_CachedSummaryReach;
@@ -122,7 +122,7 @@ auto VerifyUnitInputs(PartitionInputs& inputs, const FileRequest& fileRequest, P
     else if (summaries)
     {
         bool stale = false;
-        timings.measure("summary_verify",
+        timings.Measure("summary_verify",
                         [&]
                         {
                             program.m_InterfaceSurfaces.reset();
@@ -132,7 +132,7 @@ auto VerifyUnitInputs(PartitionInputs& inputs, const FileRequest& fileRequest, P
                             unitInputs = UnitInputDigests(program,
                                                           fileRequest.m_Jobs ? std::min(fileRequest.m_Jobs, k_Units)
                                                                              : DefaultWorkers(k_Units),
-                                                          &timings.counters.bytes_hashed);
+                                                          &timings.m_Counters.m_BytesHashed);
                             for (std::size_t u = 0; u < k_Units; ++u)
                             {
                                 if (summaries->Skips(u) &&
@@ -160,7 +160,7 @@ auto LoadReachability(PartitionInputs& inputs, const FileRequest& fileRequest, c
     auto& stdReach = inputs.m_StdReach;
     if (summaries && summaries->m_SkippedUnits > 0)
     {
-        if (const auto k_LinksOk = try_check_cache_links(fileRequest.m_CacheRoot, requestSlot); !k_LinksOk)
+        if (const auto k_LinksOk = TryCheckCacheLinks(fileRequest.m_CacheRoot, requestSlot); !k_LinksOk)
         {
             return std::unexpected(ReachabilityError{ReachabilityError::Kind::InternalError, k_LinksOk.error()});
         }
@@ -211,7 +211,7 @@ auto LoadReachability(PartitionInputs& inputs, const FileRequest& fileRequest, c
                 }
                 if (fileRequest.m_ExplainCache && hydratedReach > 0)
                 {
-                    const progress::Hold k_Quiet;
+                    const Progress::Hold k_Quiet;
                     std::cerr << "[cache] stdlib cache hydrated " << hydratedReach << " stdlib module summaries\n";
                 }
             }
@@ -260,25 +260,25 @@ auto PartitionInputs::Prepare(const FileRequest& fileRequest, const FilePlan& fi
         return std::unexpected(loaded.error());
     }
     // D33: one object per CGU, and under --emit-llvm one `ir/<i>.ll` each (D35).
-    auto plannedCgus = timings.measure(
+    auto plannedCgus = timings.Measure(
         "partition",
         [&]
         {
             return TryPlanPartition(program, fileRequest.m_OptLevel, ReachOptions(fileRequest, filePlan, program),
-                                    m_SummaryReach ? &*m_SummaryReach : nullptr, &timings.counters.borrow_work);
+                                    m_SummaryReach ? &*m_SummaryReach : nullptr, &timings.m_Counters.m_BorrowWork);
         });
     if (!plannedCgus)
     {
         return std::unexpected(plannedCgus.error());
     }
     auto cgus = std::move(*plannedCgus);
-    timings.counters.instances = cgus.m_Instances.size();       // R4c c4 (D117)
-    timings.counters.instances_placed = cgus.m_InstancesPlaced; // P2 b7
-    timings.counters.instance_verdict_hits = cgus.m_InstanceVerdictHits;
-    timings.counters.instance_verdict_misses = cgus.m_InstanceVerdictMisses;
-    timings.counters.split_surface_cutoffs = summaries ? summaries->m_SplitSurfaceCutoffs : 0;
-    timings.counters.split_surface_invalidations = summaries ? summaries->m_SplitSurfaceInvalidations : 0;
-    timings.counters.summary_view_edges = program.m_SummaryViewEdges;
+    timings.m_Counters.m_Instances = cgus.m_Instances.size();      // R4c c4 (D117)
+    timings.m_Counters.m_InstancesPlaced = cgus.m_InstancesPlaced; // P2 b7
+    timings.m_Counters.m_InstanceVerdictHits = cgus.m_InstanceVerdictHits;
+    timings.m_Counters.m_InstanceVerdictMisses = cgus.m_InstanceVerdictMisses;
+    timings.m_Counters.m_SplitSurfaceCutoffs = summaries ? summaries->m_SplitSurfaceCutoffs : 0;
+    timings.m_Counters.m_SplitSurfaceInvalidations = summaries ? summaries->m_SplitSurfaceInvalidations : 0;
+    timings.m_Counters.m_SummaryViewEdges = program.m_SummaryViewEdges;
 
     return cgus;
 }

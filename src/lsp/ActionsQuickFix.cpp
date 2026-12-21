@@ -170,7 +170,7 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis, co
         // The standard facade is a suggestion. A workspace declaration
         // with the same name is still a valid alternative.
         if (!root || !diagnostic.m_Facts || !PlainIdentifier(diagnostic.m_Facts->m_Place) ||
-            !can_import_name(*root, diagnostic.m_Facts->m_Place) || source.m_Text != document.m_Text)
+            !CanImportName(*root, diagnostic.m_Facts->m_Place) || source.m_Text != document.m_Text)
         {
             return;
         }
@@ -182,7 +182,7 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis, co
         }
         std::set<std::string> paths;
         const auto k_Place = FindImportInsertion(text, analysis.m_Imports);
-        if (k_Place.top || k_Place.at > k_Span.m_Start)
+        if (k_Place.m_Top || k_Place.m_At > k_Span.m_Start)
         {
             return;
         }
@@ -206,7 +206,7 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis, co
                 continue;
             }
             const auto k_Item = *k_Path + "::" + name;
-            if ((facade && facade->m_Edits.front().second == k_Place.line("import " + k_Item + ';')) ||
+            if ((facade && facade->m_Edits.front().second == k_Place.Line("import " + k_Item + ';')) ||
                 imported.contains(k_Item))
             {
                 continue;
@@ -220,13 +220,13 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis, co
         for (const auto& path : paths)
         {
             sink.m_Emit("Import " + path, source.m_Path, text,
-                        {{Span{k_Place.at, k_Place.at}, k_Place.line("import " + path + ';')}},
+                        {{Span{k_Place.m_At, k_Place.m_At}, k_Place.Line("import " + path + ';')}},
                         !facade && paths.size() == 1);
         }
     }
     else if (root && diagnostic.m_Facts &&
-             (diagnostic.m_Facts->m_Rule == DiagnosticRules::missing_unsafe.name ||
-              diagnostic.m_Facts->m_Rule == DiagnosticRules::missing_storage_unsafe.name) &&
+             (diagnostic.m_Facts->m_Rule == DiagnosticRules::k_MissingUnsafe.m_Name ||
+              diagnostic.m_Facts->m_Rule == DiagnosticRules::k_MissingStorageUnsafe.m_Name) &&
              source.m_Text == document.m_Text)
     {
         const auto k_Found = FindStmtInModule(root->m_Module, k_Span, text);
@@ -257,7 +257,7 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis, co
         sink.m_Emit("Wrap statement in 'unsafe { ... }'", source.m_Path, text, UnsafeWrapEdits(text, k_StmtSpan),
                     false);
     }
-    else if (diagnostic.m_Facts && root && diagnostic.m_Facts->m_Rule == DiagnosticRules::ambiguous_function.name)
+    else if (diagnostic.m_Facts && root && diagnostic.m_Facts->m_Rule == DiagnosticRules::k_AmbiguousFunction.m_Name)
     {
         for (const auto& function : root->m_Module.m_Functions)
         {
@@ -436,7 +436,7 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis, co
         for (const auto& path : paths)
         {
             sink.m_Emit("Import " + path, source.m_Path, text,
-                        {{Span{k_Place.at, k_Place.at}, k_Place.line("import " + path + ';')}}, paths.size() == 1);
+                        {{Span{k_Place.m_At, k_Place.m_At}, k_Place.Line("import " + path + ';')}}, paths.size() == 1);
         }
     }
     else if (diagnostic.m_Code == "E0311" && k_Span.m_Start < k_Span.m_End)

@@ -26,97 +26,125 @@
 extern char** environ;
 #endif
 
-namespace fs = std::filesystem;
+namespace Fs = std::filesystem;
 
-namespace Agni {
-namespace {
-constexpr const char* record_magic = "crux-build-record-1";
+namespace Agni
+{
+namespace
+{
+constexpr const char* k_RecordMagic = "crux-build-record-1";
 
-void set_variable(const char* name, const std::string& value) {
+void SetVariable(const char* name, const std::string& value)
+{
 #ifdef _WIN32
     _putenv_s(name, value.c_str()); // an empty value removes it
 #else
-    if (value.empty()) {
+    if (value.empty())
+    {
         ::unsetenv(name);
-    } else {
+    }
+    else
+    {
         ::setenv(name, value.c_str(), 1);
     }
 #endif
 }
 
-bool switched_on(const char* suffix) {
-    const auto value = TryAgniEnv(suffix).value_or(std::nullopt).value_or("");
-    return !value.empty() && value != "0";
+auto SwitchedOn(const char* suffix) -> bool
+{
+    const auto k_Value = TryAgniEnv(suffix).value_or(std::nullopt).value_or("");
+    return !k_Value.empty() && k_Value != "0";
 }
 
-struct BuildRecord {
-    struct Cgu {
-        std::string name, key, digest;
-        bool reused = false;
-        fs::path object;
+struct BuildRecord
+{
+    struct Cgu
+    {
+        std::string m_Name, m_Key, m_Digest;
+        bool m_Reused = false;
+        Fs::path m_Object;
     };
-    fs::path output;
-    bool noop = false;
-    std::vector<Cgu> cgus;
+    Fs::path m_Output;
+    bool m_Noop = false;
+    std::vector<Cgu> m_Cgus;
 };
 
-std::vector<std::string> split_tabs(const std::string& line) {
+auto SplitTabs(const std::string& line) -> std::vector<std::string>
+{
     std::vector<std::string> fields;
     size_t at = 0;
-    for (;;) {
-        const auto tab = line.find('\t', at);
-        fields.push_back(line.substr(at, tab == std::string::npos ? std::string::npos : tab - at));
-        if (tab == std::string::npos) {
+    for (;;)
+    {
+        const auto k_Tab = line.find('\t', at);
+        fields.push_back(line.substr(at, k_Tab == std::string::npos ? std::string::npos : k_Tab - at));
+        if (k_Tab == std::string::npos)
+        {
             return fields;
         }
-        at = tab + 1;
+        at = k_Tab + 1;
     }
 }
 
 // The record a child wrote, or nothing (it failed before writing one, or the file is not one).
-std::optional<BuildRecord> read_record(const fs::path& file) {
+auto ReadRecord(const Fs::path& file) -> std::optional<BuildRecord>
+{
     std::error_code error;
-    if (!fs::is_regular_file(file, error)) {
+    if (!Fs::is_regular_file(file, error))
+    {
         return std::nullopt;
     }
-    const auto content = TryReadWholeFile(file);
-    if (!content) {
+    const auto k_Content = TryReadWholeFile(file);
+    if (!k_Content)
+    {
         return std::nullopt;
     }
-    std::istringstream lines(*content);
+    std::istringstream lines(*k_Content);
     std::string line;
-    if (!std::getline(lines, line) || line != record_magic) {
+    if (!std::getline(lines, line) || line != k_RecordMagic)
+    {
         return std::nullopt;
     }
     BuildRecord record;
-    while (std::getline(lines, line)) {
-        const auto fields = split_tabs(line);
-        if (fields[0] == "output" && fields.size() == 2) {
-            record.output = fields[1];
-        } else if (fields[0] == "noop" && fields.size() == 2) {
-            record.noop = fields[1] == "1";
-        } else if (fields[0] == "cgu" && fields.size() == 7) {
-            record.cgus.push_back({fields[2], fields[3], fields[4], fields[5] == "1", fields[6]});
-        } else {
+    while (std::getline(lines, line))
+    {
+        const auto k_Fields = SplitTabs(line);
+        if (k_Fields[0] == "output" && k_Fields.size() == 2)
+        {
+            record.m_Output = k_Fields[1];
+        }
+        else if (k_Fields[0] == "noop" && k_Fields.size() == 2)
+        {
+            record.m_Noop = k_Fields[1] == "1";
+        }
+        else if (k_Fields[0] == "cgu" && k_Fields.size() == 7)
+        {
+            record.m_Cgus.push_back({k_Fields[2], k_Fields[3], k_Fields[4], k_Fields[5] == "1", k_Fields[6]});
+        }
+        else
+        {
             return std::nullopt;
         }
     }
     return record;
 }
 
-std::string temp_name() {
+auto TempName() -> std::string
+{
 #ifdef _WIN32
-    const auto pid = static_cast<unsigned long long>(_getpid());
+    const auto k_Pid = static_cast<unsigned long long>(_getpid());
 #else
     const auto pid = static_cast<unsigned long long>(getpid());
 #endif
-    const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
-    return "crux-verify-" + std::to_string(pid) + "-" + std::to_string(now);
+    const auto k_Now = std::chrono::steady_clock::now().time_since_epoch().count();
+    return "crux-verify-" + std::to_string(k_Pid) + "-" + std::to_string(k_Now);
 }
 
-bool has_argument(const std::vector<std::string>& arguments, const std::string& name) {
-    for (const auto& argument : arguments) {
-        if (argument == name) {
+auto HasArgument(const std::vector<std::string>& arguments, const std::string& name) -> bool
+{
+    for (const auto& argument : arguments)
+    {
+        if (argument == name)
+        {
             return true;
         }
     }
@@ -124,22 +152,27 @@ bool has_argument(const std::vector<std::string>& arguments, const std::string& 
 }
 
 // The value of the last `name VALUE` pair (the compiler's parser keeps the last one).
-std::optional<std::string> last_value(const std::vector<std::string>& arguments,
-                                      const std::string& name) {
+auto LastValue(const std::vector<std::string>& arguments, const std::string& name) -> std::optional<std::string>
+{
     std::optional<std::string> found;
-    for (size_t i = 0; i + 1 < arguments.size(); ++i) {
-        if (arguments[i] == name) {
+    for (size_t i = 0; i + 1 < arguments.size(); ++i)
+    {
+        if (arguments[i] == name)
+        {
             found = arguments[i + 1];
         }
     }
     return found;
 }
 
-bool windows_debug_build(const std::vector<std::string>& arguments) {
+auto WindowsDebugBuild(const std::vector<std::string>& arguments) -> bool
+{
 #ifdef _WIN32
     bool debug = false;
-    for (const auto& argument : arguments) {
-        if (argument.starts_with("--debug=")) {
+    for (const auto& argument : arguments)
+    {
+        if (argument.starts_with("--debug="))
+        {
             debug = argument != "--debug=none"; // the last one wins, as in the parser
         }
     }
@@ -150,238 +183,270 @@ bool windows_debug_build(const std::vector<std::string>& arguments) {
 #endif
 }
 
-std::string command_text(const std::vector<std::string>& command) {
+auto CommandText(const std::vector<std::string>& command) -> std::string
+{
     std::string text;
-    for (const auto& argument : command) {
+    for (const auto& argument : command)
+    {
         text += argument;
         text += '\n';
     }
     return text;
 }
 
-void copy_if_present(const fs::path& from, const fs::path& to) {
+void CopyIfPresent(const Fs::path& from, const Fs::path& to)
+{
     std::error_code error;
-    if (!from.empty() && fs::is_regular_file(from, error)) {
-        fs::copy_file(from, to, fs::copy_options::overwrite_existing, error);
+    if (!from.empty() && Fs::is_regular_file(from, error))
+    {
+        Fs::copy_file(from, to, Fs::copy_options::overwrite_existing, error);
     }
 }
 
 // The dump a mismatch leaves for the bug report: how both builds ran, what they recorded, the
 // first differing objects (and executables).
-void write_dump(const fs::path& dir, const std::vector<std::string>& incremental,
-                const std::vector<std::string>& clean, const std::vector<std::string>& arguments,
-                const std::string& difference) {
-    std::error_code cwd_ec;
-    const auto cwd = fs::current_path(cwd_ec);
-    std::string inputs = "difference: " + difference + "\ncwd: " + (cwd_ec ? "" : cwd.string()) +
-                         "\n\n[incremental command]\n" + command_text(incremental) +
-                         "\n[clean command]\n" + command_text(clean) + "\n[environment]\n";
+void WriteDump(const Fs::path& dir, const std::vector<std::string>& incremental, const std::vector<std::string>& clean,
+               const std::vector<std::string>& arguments, const std::string& difference)
+{
+    std::error_code cwdEc;
+    const auto k_Cwd = Fs::current_path(cwdEc);
+    std::string inputs = "difference: " + difference + "\ncwd: " + (cwdEc ? "" : k_Cwd.string()) +
+                         "\n\n[incremental command]\n" + CommandText(incremental) + "\n[clean command]\n" +
+                         CommandText(clean) + "\n[environment]\n";
 #ifdef _WIN32
     char** variables = _environ;
 #else
     char** variables = environ;
 #endif
-    for (char** variable = variables; variable && *variable; ++variable) {
-        const std::string_view entry(*variable);
-        if (entry.starts_with("AGNI_") || entry.starts_with("CRUX_")) {
+    for (char** variable = variables; variable && *variable; ++variable)
+    {
+        const std::string_view k_Entry(*variable);
+        if (k_Entry.starts_with("AGNI_") || k_Entry.starts_with("CRUX_"))
+        {
             inputs += *variable;
             inputs += '\n';
         }
     }
     (void)TryWriteWholeFile(dir / "inputs.txt", inputs);
-    if (const auto plan = last_value(arguments, "--source-plan")) {
-        copy_if_present(*plan, dir / "inputs.toml"); // crux removes its plan file after the build
+    if (const auto k_Plan = LastValue(arguments, "--source-plan"))
+    {
+        CopyIfPresent(*k_Plan, dir / "inputs.toml"); // crux removes its plan file after the build
     }
 }
 } // namespace
 
-std::string build_record_header(const fs::path& output, bool noop) {
-    return std::string(record_magic) + "\noutput\t" + output.string() + "\nnoop\t" +
-           (noop ? "1" : "0") + "\n";
+auto BuildRecordHeader(const Fs::path& output, bool noop) -> std::string
+{
+    return std::string(k_RecordMagic) + "\noutput\t" + output.string() + "\nnoop\t" + (noop ? "1" : "0") + "\n";
 }
 
-std::string build_record_cgu(size_t index, const std::string& name, const std::string& key,
-                             const std::string& digest, bool reused, const fs::path& object) {
-    return "cgu\t" + std::to_string(index) + '\t' + name + '\t' + key + '\t' + digest + '\t' +
-           (reused ? "1" : "0") + '\t' + object.string() + '\n';
+auto BuildRecordCgu(size_t index, const std::string& name, const std::string& key, const std::string& digest,
+                    bool reused, const Fs::path& object) -> std::string
+{
+    return "cgu\t" + std::to_string(index) + '\t' + name + '\t' + key + '\t' + digest + '\t' + (reused ? "1" : "0") +
+           '\t' + object.string() + '\n';
 }
 
-std::optional<std::vector<std::string>> verify_incremental_arguments(int argc, char** argv) {
-    if (argc < 2 || std::string_view(argv[1]) != "build") {
+auto VerifyIncrementalArguments(int argc, char** argv) -> std::optional<std::vector<std::string>>
+{
+    if (argc < 2 || std::string_view(argv[1]) != "build")
+    {
         return std::nullopt;
     }
-    bool requested = switched_on("VERIFY_INCREMENTAL");
+    bool requested = SwitchedOn("VERIFY_INCREMENTAL");
     std::vector<std::string> arguments;
-    for (int i = 1; i < argc; ++i) {
-        if (std::string_view(argv[i]) == "--verify-incremental") {
+    for (int i = 1; i < argc; ++i)
+    {
+        if (std::string_view(argv[i]) == "--verify-incremental")
+        {
             requested = true;
-        } else {
+        }
+        else
+        {
             arguments.emplace_back(argv[i]);
         }
     }
-    if (!requested) {
+    if (!requested)
+    {
         return std::nullopt;
     }
     return arguments;
 }
 
-int verify_incremental(const std::vector<std::string>& arguments) {
+auto VerifyIncremental(const std::vector<std::string>& arguments) -> int
+{
     // The children must not verify again (nor take this process's kill switch: the first one
     // is the incremental build under test).
-    set_variable("AGNI_VERIFY_INCREMENTAL", "");
-    const std::string brand(k_ToolName);
-    for (const char* refused : {"--emit-obj", "--emit-llvm", "--no-incremental"}) {
-        if (has_argument(arguments, refused)) {
-            std::fprintf(stderr, "%s: error: --verify-incremental does not combine with %s\n",
-                         brand.c_str(), refused);
+    SetVariable("AGNI_VERIFY_INCREMENTAL", "");
+    const std::string k_Brand(k_ToolName);
+    for (const char* refused : {"--emit-obj", "--emit-llvm", "--no-incremental"})
+    {
+        if (HasArgument(arguments, refused))
+        {
+            std::fprintf(stderr, "%s: error: --verify-incremental does not combine with %s\n", k_Brand.c_str(),
+                         refused);
             return 1;
         }
     }
-    if (switched_on("NO_INCREMENTAL")) {
+    if (SwitchedOn("NO_INCREMENTAL"))
+    {
         std::fprintf(stderr,
                      "%s: error: --verify-incremental with AGNI_NO_INCREMENTAL "
                      "set compares two clean builds; unset it\n",
-                     brand.c_str());
+                     k_Brand.c_str());
         return 1;
     }
-    const auto self_res = TryExecutablePath();
-    if (!self_res) {
-        std::fprintf(stderr, "%s: error: %s\n", brand.c_str(), self_res.error().c_str());
+    const auto k_SelfRes = TryExecutablePath();
+    if (!k_SelfRes)
+    {
+        std::fprintf(stderr, "%s: error: %s\n", k_Brand.c_str(), k_SelfRes.error().c_str());
         return 1;
     }
-    const auto self = self_res->string();
-    std::error_code dir_ec;
-    const auto sys_tmp = fs::temp_directory_path(dir_ec);
-    if (dir_ec || sys_tmp.empty()) {
-        std::fprintf(stderr, "%s: error: cannot locate temporary directory: %s\n",
-                     brand.c_str(), dir_ec.message().c_str());
+    const auto k_Self = k_SelfRes->string();
+    std::error_code dirEc;
+    const auto k_SysTmp = Fs::temp_directory_path(dirEc);
+    if (dirEc || k_SysTmp.empty())
+    {
+        std::fprintf(stderr, "%s: error: cannot locate temporary directory: %s\n", k_Brand.c_str(),
+                     dirEc.message().c_str());
         return 1;
     }
-    const auto dir = sys_tmp / temp_name();
-    fs::create_directories(dir / "clean", dir_ec);
-    if (dir_ec) {
-        std::fprintf(stderr, "%s: error: cannot create temporary directory %s: %s\n",
-                     brand.c_str(), (dir / "clean").string().c_str(), dir_ec.message().c_str());
+    const auto k_Dir = k_SysTmp / TempName();
+    Fs::create_directories(k_Dir / "clean", dirEc);
+    if (dirEc)
+    {
+        std::fprintf(stderr, "%s: error: cannot create temporary directory %s: %s\n", k_Brand.c_str(),
+                     (k_Dir / "clean").string().c_str(), dirEc.message().c_str());
         return 1;
     }
-    const auto incremental_record = dir / "incremental.record", clean_record = dir / "clean.record";
+    const auto k_IncrementalRecord = k_Dir / "incremental.record", k_CleanRecord = k_Dir / "clean.record";
 
-    std::vector<std::string> incremental{self};
+    std::vector<std::string> incremental{k_Self};
     incremental.insert(incremental.end(), arguments.begin(), arguments.end());
     // Phase 3A: disable global stdlib cache and stat-index under --verify-incremental by default
     // so verification validates full fresh hashing and compilation cleanly. Setting
     // `AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES=1` keeps both fast caches enabled on the incremental
     // leg while still comparing byte-for-byte against the pure clean shadow build.
-    const bool keep_fast_caches =
-        TryEnvironmentValue("AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES").value_or(std::nullopt) ==
-        std::optional<std::string>("1");
-    set_variable("AGNI_INTERNAL_VERIFY_INCREMENTAL", keep_fast_caches ? "" : "1");
-    set_variable("AGNI_INTERNAL_DISABLE_DEV_SHARED_DEPS", "1");
-    set_variable("AGNI_INTERNAL_BUILD_RECORD", incremental_record.string());
+    const bool k_KeepFastCaches = TryEnvironmentValue("AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES").value_or(std::nullopt) ==
+                                  std::optional<std::string>("1");
+    SetVariable("AGNI_INTERNAL_VERIFY_INCREMENTAL", k_KeepFastCaches ? "" : "1");
+    SetVariable("AGNI_INTERNAL_DISABLE_DEV_SHARED_DEPS", "1");
+    SetVariable("AGNI_INTERNAL_BUILD_RECORD", k_IncrementalRecord.string());
     // A Windows debug executable cannot be compared (D-P2.57): skip the input-manifest no-op
     // (the driver's "checked to a miss" hint), so the CGU objects are compared instead.
-    if (windows_debug_build(arguments)) {
-        set_variable("AGNI_INTERNAL_NOOP_CHECKED", "miss");
+    if (WindowsDebugBuild(arguments))
+    {
+        SetVariable("AGNI_INTERNAL_NOOP_CHECKED", "miss");
     }
-    const auto incremental_run = TryRunProcess(incremental);
-    const int incremental_code = incremental_run ? *incremental_run : 1;
-    set_variable("AGNI_INTERNAL_NOOP_CHECKED", "");
-    const auto incremental_built = read_record(incremental_record);
+    const auto k_IncrementalRun = TryRunProcess(incremental);
+    const int k_IncrementalCode = k_IncrementalRun ? *k_IncrementalRun : 1;
+    SetVariable("AGNI_INTERNAL_NOOP_CHECKED", "");
+    const auto k_IncrementalBuilt = ReadRecord(k_IncrementalRecord);
 
     // The shadow: a clean-equivalent build of the same request into the temp directory, at the
     // same output file name (the executable embeds it).
-    const auto name = incremental_built ? incremental_built->output.filename() : fs::path("out");
+    const auto k_Name = k_IncrementalBuilt ? k_IncrementalBuilt->m_Output.filename() : Fs::path("out");
     std::vector<std::string> clean = incremental;
     clean.insert(clean.end(),
-                 {"--no-incremental", "--cache-root", (dir / "clean" / "cache").string(), "-o",
-                  (dir / "clean" / name).string(), "--timings",
-                  (dir / "clean" / "timings.json").string()});
-    set_variable("AGNI_INTERNAL_VERIFY_INCREMENTAL", "1");
-    set_variable("AGNI_INTERNAL_BUILD_RECORD", clean_record.string());
-    const auto shadow_res = TryCaptureProcess(clean);
-    const ProcessOutput shadow = shadow_res ? *shadow_res
-                                            : ProcessOutput{1, {}, shadow_res.error() + "\n"};
-    set_variable("AGNI_INTERNAL_BUILD_RECORD", "");
-    set_variable("AGNI_INTERNAL_VERIFY_INCREMENTAL", "");
-    (void)TryWriteWholeFile(dir / "clean" / "output.txt", shadow.m_Out + shadow.m_Err);
-    const auto clean_built = read_record(clean_record);
+                 {"--no-incremental", "--cache-root", (k_Dir / "clean" / "cache").string(), "-o",
+                  (k_Dir / "clean" / k_Name).string(), "--timings", (k_Dir / "clean" / "timings.json").string()});
+    SetVariable("AGNI_INTERNAL_VERIFY_INCREMENTAL", "1");
+    SetVariable("AGNI_INTERNAL_BUILD_RECORD", k_CleanRecord.string());
+    const auto k_ShadowRes = TryCaptureProcess(clean);
+    const ProcessOutput k_Shadow = k_ShadowRes ? *k_ShadowRes : ProcessOutput{1, {}, k_ShadowRes.error() + "\n"};
+    SetVariable("AGNI_INTERNAL_BUILD_RECORD", "");
+    SetVariable("AGNI_INTERNAL_VERIFY_INCREMENTAL", "");
+    (void)TryWriteWholeFile(k_Dir / "clean" / "output.txt", k_Shadow.m_Out + k_Shadow.m_Err);
+    const auto k_CleanBuilt = ReadRecord(k_CleanRecord);
 
     std::string difference;
-    std::vector<std::pair<fs::path, fs::path>> evidence; // (incremental, clean) files to keep
-    if (incremental_code != shadow.m_ExitCode) {
-        difference = "the incremental build exited " + std::to_string(incremental_code) +
-                     ", a clean build " + std::to_string(shadow.m_ExitCode) +
-                     " (clean output in clean/output.txt)";
-    } else if (incremental_code == 0) {
-        if (!incremental_built || !clean_built) {
+    std::vector<std::pair<Fs::path, Fs::path>> evidence; // (incremental, clean) files to keep
+    if (k_IncrementalCode != k_Shadow.m_ExitCode)
+    {
+        difference = "the incremental build exited " + std::to_string(k_IncrementalCode) + ", a clean build " +
+                     std::to_string(k_Shadow.m_ExitCode) + " (clean output in clean/output.txt)";
+    }
+    else if (k_IncrementalCode == 0)
+    {
+        if (!k_IncrementalBuilt || !k_CleanBuilt)
+        {
             difference = "a build wrote no build record (internal error)";
-        } else {
-            const auto& a = *incremental_built;
-            const auto& b = *clean_built;
-            if (!a.noop) { // a no-op hit links nothing: only its executable is compared
-                if (a.cgus.size() != b.cgus.size()) {
-                    difference = "the incremental build has " + std::to_string(a.cgus.size()) +
-                                 " CGUs, a clean build " + std::to_string(b.cgus.size());
+        }
+        else
+        {
+            const auto& a = *k_IncrementalBuilt;
+            const auto& b = *k_CleanBuilt;
+            if (!a.m_Noop)
+            { // a no-op hit links nothing: only its executable is compared
+                if (a.m_Cgus.size() != b.m_Cgus.size())
+                {
+                    difference = "the incremental build has " + std::to_string(a.m_Cgus.size()) +
+                                 " CGUs, a clean build " + std::to_string(b.m_Cgus.size());
                 }
-                for (size_t i = 0; difference.empty() && i < a.cgus.size(); ++i) {
-                    if (a.cgus[i].name != b.cgus[i].name) {
-                        difference = "CGU " + std::to_string(i) + " is `" + a.cgus[i].name +
-                                     "` incrementally, `" + b.cgus[i].name + "` clean";
-                    } else if (a.cgus[i].digest != b.cgus[i].digest) {
-                        difference =
-                            "CGU " + std::to_string(i) + " (module `" + a.cgus[i].name +
-                            "`) object differs" +
-                            (a.cgus[i].reused ? " (the incremental build reused a cached object)"
-                                              : " (both built)") +
-                            "; incremental key " + a.cgus[i].key + ", clean key " + b.cgus[i].key;
-                        evidence.emplace_back(a.cgus[i].object, b.cgus[i].object);
+                for (size_t i = 0; difference.empty() && i < a.m_Cgus.size(); ++i)
+                {
+                    if (a.m_Cgus[i].m_Name != b.m_Cgus[i].m_Name)
+                    {
+                        difference = "CGU " + std::to_string(i) + " is `" + a.m_Cgus[i].m_Name + "` incrementally, `" +
+                                     b.m_Cgus[i].m_Name + "` clean";
+                    }
+                    else if (a.m_Cgus[i].m_Digest != b.m_Cgus[i].m_Digest)
+                    {
+                        difference = "CGU " + std::to_string(i) + " (module `" + a.m_Cgus[i].m_Name +
+                                     "`) object differs" +
+                                     (a.m_Cgus[i].m_Reused ? " (the incremental build reused a cached object)"
+                                                           : " (both built)") +
+                                     "; incremental key " + a.m_Cgus[i].m_Key + ", clean key " + b.m_Cgus[i].m_Key;
+                        evidence.emplace_back(a.m_Cgus[i].m_Object, b.m_Cgus[i].m_Object);
                     }
                 }
             }
-            if (difference.empty() && !windows_debug_build(arguments)) {
+            if (difference.empty() && !WindowsDebugBuild(arguments))
+            {
                 std::error_code error;
-                const bool both =
-                    fs::is_regular_file(a.output, error) && fs::is_regular_file(b.output, error);
+                const bool k_Both = Fs::is_regular_file(a.m_Output, error) && Fs::is_regular_file(b.m_Output, error);
                 bool match = false;
-                if (both) {
-                    const auto a_fp = TryFileFingerprint(a.output);
-                    const auto b_fp = TryFileFingerprint(b.output);
-                    match = a_fp && b_fp && *a_fp == *b_fp;
+                if (k_Both)
+                {
+                    const auto k_AFp = TryFileFingerprint(a.m_Output);
+                    const auto k_BFp = TryFileFingerprint(b.m_Output);
+                    match = k_AFp && k_BFp && *k_AFp == *k_BFp;
                 }
-                if (!match) {
-                    difference = "the executable " + a.output.string() +
-                                 " differs from a clean build's" +
-                                 (a.noop ? " (incremental: a no-op hit)" : "");
-                    evidence.emplace_back(a.output, b.output);
+                if (!match)
+                {
+                    difference = "the executable " + a.m_Output.string() + " differs from a clean build's" +
+                                 (a.m_Noop ? " (incremental: a no-op hit)" : "");
+                    evidence.emplace_back(a.m_Output, b.m_Output);
                 }
             }
         }
     }
-    if (!difference.empty()) {
-        write_dump(dir, incremental, clean, arguments, difference);
-        for (size_t i = 0; i < evidence.size(); ++i) {
-            const auto ext = evidence[i].first.extension().string();
-            copy_if_present(evidence[i].first, dir / ("incremental" + ext));
-            copy_if_present(evidence[i].second, dir / ("clean" + ext));
+    if (!difference.empty())
+    {
+        WriteDump(k_Dir, incremental, clean, arguments, difference);
+        for (auto const& i : evidence)
+        {
+            const auto k_Ext = i.first.extension().string();
+            CopyIfPresent(i.first, k_Dir / ("incremental" + k_Ext));
+            CopyIfPresent(i.second, k_Dir / ("clean" + k_Ext));
         }
         std::fprintf(stderr,
                      "%s: error: --verify-incremental: the incremental build differs from a "
                      "clean build: %s\n"
                      "%s: note: repro dump kept in %s (inputs.txt, incremental.record + "
                      "clean.record with keys, both objects); please report\n",
-                     brand.c_str(), difference.c_str(), brand.c_str(), dir.string().c_str());
+                     k_Brand.c_str(), difference.c_str(), k_Brand.c_str(), k_Dir.string().c_str());
         return 1;
     }
     std::error_code ignored;
-    fs::remove_all(dir, ignored);
-    if (incremental_code == 0 && incremental_built) {
-        const auto what = incremental_built->noop
-                              ? std::string("no-op hit: executable")
-                              : std::to_string(incremental_built->cgus.size()) + " CGUs" +
-                                    (windows_debug_build(arguments) ? "" : " + executable");
-        std::fprintf(stderr, "%s: --verify-incremental: matches a clean build (%s)\n",
-                     brand.c_str(), what.c_str());
+    Fs::remove_all(k_Dir, ignored);
+    if (k_IncrementalCode == 0 && k_IncrementalBuilt)
+    {
+        const auto k_What = k_IncrementalBuilt->m_Noop ? std::string("no-op hit: executable")
+                                                       : std::to_string(k_IncrementalBuilt->m_Cgus.size()) + " CGUs" +
+                                                             (WindowsDebugBuild(arguments) ? "" : " + executable");
+        std::fprintf(stderr, "%s: --verify-incremental: matches a clean build (%s)\n", k_Brand.c_str(), k_What.c_str());
     }
-    return incremental_code;
+    return k_IncrementalCode;
 }
 } // namespace Agni

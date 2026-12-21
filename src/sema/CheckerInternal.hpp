@@ -1817,23 +1817,23 @@ public:
                             return;
                         }
                         const auto k_Hooks = ConstGenerics();
-                        const auto k_Outcome = ConstEval::expression(
+                        const auto k_Outcome = ConstEval::Expression(
                             *ua.m_Init,
                             [&](const Expr& call)
                             {
                                 return ConstCallee(call, false);
                             },
                             &k_Hooks);
-                        if (!k_Outcome.error.empty() || !k_Outcome.full)
+                        if (!k_Outcome.m_Error.empty() || !k_Outcome.m_Full)
                         {
                             FailNonthrowing(m_S, "E0802",
                                             "annotation '@" + ua.m_Path + "': " +
-                                                (k_Outcome.error.empty() ? "value is not a compile-time constant"
-                                                                         : k_Outcome.error),
-                                            k_Outcome.at.m_End > k_Outcome.at.m_Start ? k_Outcome.at : ua.m_Span);
+                                                (k_Outcome.m_Error.empty() ? "value is not a compile-time constant"
+                                                                           : k_Outcome.m_Error),
+                                            k_Outcome.m_At.m_End > k_Outcome.m_At.m_Start ? k_Outcome.m_At : ua.m_Span);
                             return;
                         }
-                        E tree = ConstantTree(*k_Outcome.full, targetStruct->m_Type, ua.m_Span);
+                        E tree = ConstantTree(*k_Outcome.m_Full, targetStruct->m_Type, ua.m_Span);
                         if (const Expr* bad = NonConstantElement(*tree))
                         {
                             FailNonthrowing(m_S, "E0802",
@@ -1844,8 +1844,8 @@ public:
                         }
                         std::ostringstream canonOut;
                         std::ostringstream dispOut;
-                        AnnotationValueText(*k_Outcome.full, targetStruct->m_Type, m_Program, canonOut);
-                        AnnotationDisplayText(*k_Outcome.full, targetStruct->m_Type, m_Program, dispOut);
+                        AnnotationValueText(*k_Outcome.m_Full, targetStruct->m_Type, m_Program, canonOut);
+                        AnnotationDisplayText(*k_Outcome.m_Full, targetStruct->m_Type, m_Program, dispOut);
                         ua.m_ResolvedStruct = k_Canonical;
                         ua.m_CanonicalValue = canonOut.str();
                         ua.m_DisplayValue = dispOut.str();

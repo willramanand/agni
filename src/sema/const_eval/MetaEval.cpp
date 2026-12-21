@@ -33,7 +33,7 @@ auto Machine::AnnotationLookup(const std::vector<UserAnnotation>* list, const Ty
     if (hit && hit->m_Evaluated)
     {
         Value out(1);
-        out.parts.push_back(Eval(*hit->m_Evaluated));
+        out.m_Parts.push_back(Eval(*hit->m_Evaluated));
         return out;
     }
     return Value{0};
@@ -41,12 +41,12 @@ auto Machine::AnnotationLookup(const std::vector<UserAnnotation>* list, const Ty
 
 auto Machine::MetaCall(const Expr& e) -> Value
 {
-    if (!m_Generics || !m_Generics->program)
+    if (!m_Generics || !m_Generics->m_Program)
     {
         Fail("std::meta queries cannot run here at compile time", e.m_Span);
         return {};
     }
-    const Program& prog = *m_Generics->program;
+    const Program& prog = *m_Generics->m_Program;
     const std::string& method = e.m_InstanceCall->m_Generic->m_Name;
     if (method.starts_with("Field."))
     {
@@ -66,7 +66,7 @@ auto Machine::MetaCall(const Expr& e) -> Value
                 return {};
             }
             Value v;
-            v.text = fld.m_Name;
+            v.m_Text = fld.m_Name;
             return v;
         }
         if (method == "Field.index")
@@ -146,7 +146,7 @@ auto Machine::MetaCall(const Expr& e) -> Value
                 return {};
             }
             Value v;
-            v.text = var.m_Name;
+            v.m_Text = var.m_Name;
             return v;
         }
         if (method == "Variant.tag")
@@ -176,7 +176,7 @@ auto Machine::MetaCall(const Expr& e) -> Value
                 return {};
             }
             Value v;
-            v.text = scope->m_MethodShortName;
+            v.m_Text = scope->m_MethodShortName;
             return v;
         }
         if (method == "Method.index")
@@ -218,7 +218,7 @@ auto Machine::MetaCall(const Expr& e) -> Value
                 return {};
             }
             Value v;
-            v.text = k_S;
+            v.m_Text = k_S;
             return v;
         }
         const Type k_Ann = Concrete(e.m_InstanceCall->m_Args[1]);
@@ -242,12 +242,12 @@ auto Machine::MetaCall(const Expr& e) -> Value
 
 auto Machine::ConstForStatement(const Stmt& st) -> Flow
 {
-    if (!st.m_ConstFor || !m_Generics || !m_Generics->program)
+    if (!st.m_ConstFor || !m_Generics || !m_Generics->m_Program)
     {
         Fail("`const for` requires a resolved compile-time program context", st.m_Span);
         return Flow::Normal;
     }
-    const Program& prog = *m_Generics->program;
+    const Program& prog = *m_Generics->m_Program;
     const auto k_RunBody = [&](Flow& outFlow) -> bool
     {
         const Flow k_F = st.m_Body ? Statement(*st.m_Body) : Flow::Normal;
@@ -376,7 +376,7 @@ auto Machine::ConstForStatement(const Stmt& st) -> Flow
     const Structure* stPtr = k_FoundSt->second;
     if (st.m_ConstFor->m_Kind == Stmt::ConstForInfo::Kind::Methods)
     {
-        const auto k_Methods = MetaCollectMethods(prog, *stPtr, m_Generics->site_module);
+        const auto k_Methods = MetaCollectMethods(prog, *stPtr, m_Generics->m_SiteModule);
         Flow exitFlow = Flow::Normal;
         for (size_t i = 0; i < k_Methods.size(); ++i)
         {
@@ -409,7 +409,7 @@ auto Machine::ConstForStatement(const Stmt& st) -> Flow
     Flow exitFlow = Flow::Normal;
     for (size_t i = 0; i < stPtr->m_Fields.size(); ++i)
     {
-        if (!MetaFieldVisible(*stPtr, stPtr->m_Fields[i], m_Generics->site_module))
+        if (!MetaFieldVisible(*stPtr, stPtr->m_Fields[i], m_Generics->m_SiteModule))
         {
             continue;
         }

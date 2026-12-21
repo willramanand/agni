@@ -324,14 +324,14 @@ auto CacheKey(const std::string& url, const std::string& rev) -> std::string
 
 auto CheckSource(const std::string& url, const std::string& rev) -> std::expected<void, Error>
 {
-    if (!valid_git_url(url))
+    if (!ValidGitUrl(url))
     {
         return GitError("PKG0001", "git dependency URLs use https://, ssh://, file://, or user@host:path, "
                                    "at most " +
                                        std::to_string(k_MaxGitUrl) +
                                        " bytes without spaces, '\\', brackets, or control characters");
     }
-    if (!valid_git_rev(rev))
+    if (!ValidGitRev(rev))
     {
         return GitError("PKG0001", "git dependency rev must be a full 40- or 64-digit lower-case commit hash "
                                    "(branches and tags are not pinned content)");
@@ -345,7 +345,7 @@ auto CheckSource(const std::string& url, const std::string& rev) -> std::expecte
 auto OpenGitCache() -> std::expected<Fs::path, Error>
 {
     static bool swept = false;
-    auto cache = try_git_cache_root();
+    auto cache = TryGitCacheRoot();
     if (!cache)
     {
         return cache;
@@ -409,18 +409,18 @@ auto CreateGitScratch(const Fs::path& cache, const std::string& prefix, bool all
 
 auto CheckFetchAllowed(const std::string& url, GitFetch fetch) -> std::expected<void, Error>
 {
-    if (!valid_git_url(url))
+    if (!ValidGitUrl(url))
     {
         return GitError("PKG0001", "git dependency URLs use https://, ssh://, file://, or user@host:path, "
                                    "at most " +
                                        std::to_string(k_MaxGitUrl) +
                                        " bytes without spaces, '\\', brackets, or control characters");
     }
-    if (fetch == GitFetch::offline)
+    if (fetch == GitFetch::Offline)
     {
         return GitError("PKG0002", "git dependency is not in the cache and --offline forbids fetching: " + url);
     }
-    if (fetch == GitFetch::unprepared)
+    if (fetch == GitFetch::Unprepared)
     {
         return GitError("PKG0007", "dependencies are not prepared; run " + std::string(k_ToolName) +
                                        " fetch explicitly before checking");
@@ -455,7 +455,7 @@ auto ParseLsRemoteLines(std::string_view out) -> std::vector<std::pair<std::stri
         }
         const auto k_Oid = line.substr(0, k_Tab);
         const auto k_Ref = line.substr(k_Tab + 1);
-        if (!valid_git_rev(k_Oid) || k_Ref.empty())
+        if (!ValidGitRev(k_Oid) || k_Ref.empty())
         {
             continue;
         }
@@ -468,7 +468,7 @@ auto ParseLsRemoteLines(std::string_view out) -> std::vector<std::pair<std::stri
 
 namespace Fs = std::filesystem;
 
-auto try_git_cache_root() -> std::expected<Fs::path, Error>
+auto TryGitCacheRoot() -> std::expected<Fs::path, Error>
 {
     if (const auto k_Home = GitInternal::AbsoluteAgniEnvPath("HOME"))
     {
@@ -493,7 +493,7 @@ auto try_git_cache_root() -> std::expected<Fs::path, Error>
                                  "cannot locate the git dependency cache; set AGNI_HOME to an absolute path");
 }
 
-auto try_tree_checksum(const Fs::path& root) -> std::expected<std::string, Error>
+auto TryTreeChecksum(const Fs::path& root) -> std::expected<std::string, Error>
 {
     std::vector<std::pair<std::string, Fs::path>> files;
     std::error_code error;

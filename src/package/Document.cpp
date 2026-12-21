@@ -79,7 +79,7 @@ auto ReadDocument(const Fs::path& path) -> std::expected<toml::table, Error>
     auto parsed = TryParseToml(k_Input.m_Text, path.string());
     if (!parsed)
     {
-        return PackageError("PKG0001", "invalid TOML in " + path.string() + ": " + parsed.error().description);
+        return PackageError("PKG0001", "invalid TOML in " + path.string() + ": " + parsed.error().m_Description);
     }
     return std::move(*parsed);
 }

@@ -79,7 +79,7 @@ void AppendFixtureVendorLinks(std::string_view fixture, std::string_view module,
 
 auto ValidDeclaredLinkLibrary(std::string_view name) -> bool
 {
-    if (name.empty() || name.size() > max_link_library_name || name.front() == '-' || name.front() == '.' ||
+    if (name.empty() || name.size() > k_MaxLinkLibraryName || name.front() == '-' || name.front() == '.' ||
         name.back() == '.' || name.find("..") != std::string_view::npos)
     {
         return false;
@@ -144,10 +144,10 @@ auto ValidateDeclaredLinkLibraries(const Program& program) -> bool
             }
             names.clear();
             CollectAnnotationLibraryNames(a, names);
-            if (names.size() > max_link_libraries)
+            if (names.size() > k_MaxLinkLibraries)
             {
                 return failAt(unit,
-                              "'@link::library' lists more than " + std::to_string(max_link_libraries) + " libraries",
+                              "'@link::library' lists more than " + std::to_string(k_MaxLinkLibraries) + " libraries",
                               a.m_Span);
             }
             for (const auto k_Name : names)
@@ -156,25 +156,25 @@ auto ValidateDeclaredLinkLibraries(const Program& program) -> bool
                 {
                     return failAt(unit,
                                   "invalid library name '" + std::string(k_Name) + "' in '@link::library': use 1.." +
-                                      std::to_string(max_link_library_name) +
+                                      std::to_string(k_MaxLinkLibraryName) +
                                       " ASCII alphanumeric, '_', '-', or '.' characters "
                                       "(no leading '-' "
                                       "or '.', no trailing '.', no '..')",
                                   a.m_Span);
                 }
                 modLibs.emplace(k_Name);
-                if (modLibs.size() > max_link_libraries)
+                if (modLibs.size() > k_MaxLinkLibraries)
                 {
                     return failAt(unit,
-                                  "module exceeds maximum of " + std::to_string(max_link_libraries) +
+                                  "module exceeds maximum of " + std::to_string(k_MaxLinkLibraries) +
                                       " distinct '@link::library' libraries",
                                   a.m_Span);
                 }
                 programLibs.emplace(k_Name);
-                if (programLibs.size() > max_link_libraries)
+                if (programLibs.size() > k_MaxLinkLibraries)
                 {
                     return failAt(unit,
-                                  "program exceeds maximum of " + std::to_string(max_link_libraries) +
+                                  "program exceeds maximum of " + std::to_string(k_MaxLinkLibraries) +
                                       " distinct '@link::library' libraries",
                                   a.m_Span);
                 }

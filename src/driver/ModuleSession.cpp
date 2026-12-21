@@ -77,12 +77,12 @@ class SessionObserver final : public LoadObserver
 public:
     void Begin(size_t loaded) override
     {
-        m_Scope.emplace(progress::Stage::load, 0);
-        progress::reset_counts(0, loaded);
+        m_Scope.emplace(Progress::Stage::Load, 0);
+        Progress::ResetCounts(0, loaded);
     }
     void Advance(const std::string& path) override
     {
-        progress::advance(&path);
+        Progress::Advance(&path);
     }
     void End() noexcept override
     {
@@ -91,11 +91,11 @@ public:
     [[nodiscard]]
     auto Timings() const noexcept -> StageMap* override
     {
-        return active_stages;
+        return g_ActiveStages;
     }
 
 private:
-    std::optional<progress::Scope> m_Scope;
+    std::optional<Progress::Scope> m_Scope;
 };
 
 constexpr ModuleReuse k_Reuse{DaemonLookupModuleAst, TryReuseModuleAst, StoreModuleAst};

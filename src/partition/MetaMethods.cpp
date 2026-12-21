@@ -232,7 +232,7 @@ void Instantiator::CheckDeferredAssert(const Expr& e)
         },
         &m_Program,
         m_CurrentUnit < m_Program.m_Units.size() ? m_Program.m_Units[m_CurrentUnit]->m_Module.m_Name : std::string{}};
-    const auto k_Outcome = ConstEval::expression(
+    const auto k_Outcome = ConstEval::Expression(
         *k_Condition,
         [this](const Expr& call)
         {
@@ -255,13 +255,13 @@ void Instantiator::CheckDeferredAssert(const Expr& e)
     }
     where += '\'';
     const std::string k_Message = e.m_Args[1] ? e.m_Args[1]->m_Text : std::string();
-    if (!k_Outcome.error.empty() || !k_Outcome.value)
+    if (!k_Outcome.m_Error.empty() || !k_Outcome.m_Value)
     {
         Fail(m_RootRequest.second, "E0835", where + ": static_assert condition is not a constant: " + k_Message,
              m_RootRequest.first);
         return;
     }
-    if (*k_Outcome.value == 0)
+    if (*k_Outcome.m_Value == 0)
     {
         Fail(m_RootRequest.second, "E0835", where + ": static_assert failed: " + k_Message, m_RootRequest.first);
         return;

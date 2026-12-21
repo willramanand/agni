@@ -58,10 +58,10 @@ struct ProjectEnvironment
             return std::unexpected(Cp::Error("PKG0001", "--quiet and --verbose cannot be combined"));
         }
         ProjectEnvironment env;
-        const bool k_UseColor = Agni::resolve_color(options.m_ColorFlag, report.m_Json);
+        const bool k_UseColor = Agni::ResolveColor(options.m_ColorFlag, report.m_Json);
         report.m_Style =
-            Agni::resolve_diagnostic_style(options.m_DiagnosticStyleFlag, options.m_ColorFlag, report.m_Json);
-        const auto* styleName = Agni::diagnostic_style_name(*report.m_Style);
+            Agni::ResolveDiagnosticStyle(options.m_DiagnosticStyleFlag, options.m_ColorFlag, report.m_Json);
+        const auto* styleName = Agni::DiagnosticStyleName(*report.m_Style);
         report.m_Color = k_UseColor;
         report.m_Quiet = options.m_Quiet;
         if (report.m_Command != "bench" || !options.m_PriorityFlag.empty())
@@ -72,17 +72,17 @@ struct ProjectEnvironment
         // this process's stderr points at the capture file (capture_process).
         const auto k_ProgressMode =
             (options.m_Quiet && options.m_ProgressFlag.empty())
-                ? Agni::progress::Mode::off
-                : Agni::progress::resolve(options.m_ProgressFlag, report.m_Json).value_or(Agni::progress::Mode::off);
-        if (!Agni::progress::start(k_ProgressMode, k_ProgressMode == Agni::progress::Mode::tty))
+                ? Agni::Progress::Mode::Off
+                : Agni::Progress::Resolve(options.m_ProgressFlag, report.m_Json).value_or(Agni::Progress::Mode::Off);
+        if (!Agni::Progress::Start(k_ProgressMode, k_ProgressMode == Agni::Progress::Mode::Tty))
         {
-            Agni::progress::start(Agni::progress::Mode::off);
+            Agni::Progress::Start(Agni::Progress::Mode::Off);
         }
         // Compiler child inherits the decision (its stderr is captured, so it
         // cannot see the terminal).
         env.m_ProgressEnvironment = {
-            {"AGNI_PROGRESS", Agni::progress::enabled() ? "always" : "never"},
-            {"AGNI_INTERNAL_PROGRESS_CONSOLE", Agni::progress::mode() == Agni::progress::Mode::tty ? "1" : ""}};
+            {"AGNI_PROGRESS", Agni::Progress::Enabled() ? "always" : "never"},
+            {"AGNI_INTERNAL_PROGRESS_CONSOLE", Agni::Progress::CurrentMode() == Agni::Progress::Mode::Tty ? "1" : ""}};
         env.m_DiagEnvironment = {{"AGNI_COLOR", k_UseColor ? "always" : "never"}, {"AGNI_DIAGNOSTIC_STYLE", styleName}};
         return env;
     }
@@ -107,23 +107,23 @@ void RecoverDiagnosticStyle(const ProjectRequest& invocation, ProjectReport& rep
             {
                 break;
             }
-            if (k_Arg.starts_with("--color=") && Agni::valid_color_value(k_Arg.substr(8)))
+            if (k_Arg.starts_with("--color=") && Agni::ValidColorValue(k_Arg.substr(8)))
             {
                 color = k_Arg.substr(8);
             }
-            else if (k_Arg.starts_with("--diagnostic-style=") && Agni::valid_diagnostic_style(k_Arg.substr(19)))
+            else if (k_Arg.starts_with("--diagnostic-style=") && Agni::ValidDiagnosticStyle(k_Arg.substr(19)))
             {
                 style = k_Arg.substr(19);
             }
         }
-        report.m_Color = Agni::resolve_color(color, false);
-        report.m_Style = Agni::resolve_diagnostic_style(style, color, false);
+        report.m_Color = Agni::ResolveColor(color, false);
+        report.m_Style = Agni::ResolveDiagnosticStyle(style, color, false);
     }
 }
 
 auto SelectTarget(ProjectOptions& options, ProjectReport& report) -> std::expected<void, Cp::Error>
 {
-    const auto* selected = Agni::find_target(options.m_Build.m_Target);
+    const auto* selected = Agni::FindTarget(options.m_Build.m_Target);
     if (!selected)
     {
         return std::unexpected(Cp::Error("PKG0901", "unknown target profile: " + options.m_Build.m_Target));
@@ -137,7 +137,7 @@ auto SelectTarget(ProjectOptions& options, ProjectReport& report) -> std::expect
     }
     if ((report.m_Command == "build" || report.m_Command == "run" || report.m_Command == "test" || k_BenchCmd ||
          k_Fuzz) &&
-        !Agni::native_target_available(*selected))
+        !Agni::NativeTargetAvailable(*selected))
     {
         return std::unexpected(
             Cp::Error("PKG0901", "target is unavailable in this native host toolchain: " + options.m_Build.m_Target));
@@ -262,12 +262,12 @@ auto InspectPolicy(const ProjectOptions& options, const ProjectReport& report) -
                                                     "project"));
     }
     Agni::LintResolver resolver(k_VirtualWs ? Fs::path{} : root, Agni::Project::k_GeneratedSourceTree);
-    const auto k_Policy = resolver.try_resolve(file);
+    const auto k_Policy = resolver.TryResolve(file);
     if (!k_Policy)
     {
         return std::unexpected(Cp::Error("PKG0001", "invalid lint policy: " + k_Policy.error()));
     }
-    const auto k_Description = Agni::describe_lint_policy(**k_Policy, file, report.m_Json);
+    const auto k_Description = Agni::DescribeLintPolicy(**k_Policy, file, report.m_Json);
     if (!k_Description)
     {
         return std::unexpected(Cp::Error("PKG0001", "invalid lint policy: " + k_Description.error()));
@@ -296,12 +296,12 @@ auto RunFix(const ProjectBuild& build, const Cp::FeatureSets& featureSets, Proje
                                                              "dependency " +
                                                                  k_Package.m_Name + " sets them"));
         }
-        if (const auto k_Found = k_Package.m_Cpus.find(build.m_Selected.name);
+        if (const auto k_Found = k_Package.m_Cpus.find(build.m_Selected.m_Name);
             k_RootPkg && k_Found != k_Package.m_Cpus.end())
         {
             fixCpu = k_Found->second;
         }
-        if (const auto k_Found = k_Package.m_TargetFeatures.find(build.m_Selected.name);
+        if (const auto k_Found = k_Package.m_TargetFeatures.find(build.m_Selected.m_Name);
             k_RootPkg && k_Found != k_Package.m_TargetFeatures.end())
         {
             fixTargetFeatures = k_Found->second;
@@ -494,7 +494,7 @@ auto Execute(const ProjectRequest& invocation, const ProjectEnvironment& environ
 
 auto RunProject(const ProjectRequest& invocation) -> int
 {
-    const Agni::progress::Session k_ProgressSession; // every exit clears the progress line
+    const Agni::Progress::Session k_ProgressSession; // every exit clears the progress line
     ProjectReport report;
     report.m_Command = invocation.Command();
     report.m_Json = invocation.WantsJson();

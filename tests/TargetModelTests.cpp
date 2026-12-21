@@ -15,54 +15,50 @@
 #include <string_view>
 #include <vector>
 
-namespace {
-void require(bool condition, const char* message) {
-    if (!condition) {
+namespace
+{
+void Require(bool condition, const char* message)
+{
+    if (!condition)
+    {
         throw std::runtime_error(message);
     }
 }
-void run() {
+void Run()
+{
     using namespace Agni;
-    const auto all = target_descriptions();
-    require(all.size() == 6, "target catalog must document every configured analysis profile");
-    for (const auto& target : all) {
-        require(find_target(target.name) == &target,
-                "target lookup must retain canonical identity");
-        require(target.pointer_bits == 64,
-                "current compiler target profiles require 64-bit pointers");
-        require(target_predicate_value("os", target.os),
-                "every target OS must be a known predicate value");
-        require(target_predicate_value("arch", target.arch),
+    const auto k_All = TargetDescriptions();
+    Require(k_All.size() == 6, "target catalog must document every configured analysis profile");
+    for (const auto& target : k_All)
+    {
+        Require(FindTarget(target.m_Name) == &target, "target lookup must retain canonical identity");
+        Require(target.m_PointerBits == 64, "current compiler target profiles require 64-bit pointers");
+        Require(TargetPredicateValue("os", target.m_Os), "every target OS must be a known predicate value");
+        Require(TargetPredicateValue("arch", target.m_Arch),
                 "every target architecture must be a known predicate value");
-        require(std::string_view(target.abi).size() > 0 &&
-                    std::string_view(target.environment).size() > 0,
+        Require(!std::string_view(target.m_Abi).empty() && !std::string_view(target.m_Environment).empty(),
                 "target profiles require explicit ABI/environment");
-        const auto json = target_description_json(target);
-        require(json.find("\"os\":") != std::string::npos &&
-                    json.find("\"families\":") != std::string::npos,
+        const auto k_Json = TargetDescriptionJson(target);
+        Require(k_Json.find("\"os\":") != std::string::npos && k_Json.find("\"families\":") != std::string::npos,
                 "shared target reporting must expose OS and families");
-        const bool windows = std::string_view(target.os) == "windows";
-        require(target.family("posix") != windows,
-                "Linux/macOS are POSIX profile members; Windows/MSVC is not");
-        require(target.family("windows") == windows,
-                "Windows family membership is independent of architecture");
-        if (std::string_view(target.name) != host_target().name) {
-            require(!native_target_available(target),
-                    "analysis profiles must not claim cross-target native support");
+        const bool k_Windows = std::string_view(target.m_Os) == "windows";
+        Require(target.Family("posix") != k_Windows, "Linux/macOS are POSIX profile members; Windows/MSVC is not");
+        Require(target.Family("windows") == k_Windows, "Windows family membership is independent of architecture");
+        if (std::string_view(target.m_Name) != HostTarget().m_Name)
+        {
+            Require(!NativeTargetAvailable(target), "analysis profiles must not claim cross-target native support");
         }
     }
-    require(find_target("macos-arm64")->family("posix"),
-            "macOS OS and POSIX family conditions overlap");
-    require(!find_target("win64") && !target_predicate_value("os", "win64"),
+    Require(FindTarget("macos-arm64")->Family("posix"), "macOS OS and POSIX family conditions overlap");
+    Require(!FindTarget("win64") && !TargetPredicateValue("os", "win64"),
             "OS identifiers must not encode pointer width");
-    require(!target_predicate_value("os", "posix"), "POSIX is a family profile, not an OS");
+    Require(!TargetPredicateValue("os", "posix"), "POSIX is a family profile, not an OS");
     // H5.2: `feature` is a predicate now (D-C308: spelling-checked names), so the unknown
     // predicate probe uses `cpu` (a flag / manifest key, never a condition).
-    require(!target_predicate_value("cpu", "posix") && !target_predicate_value("arch", "guess"),
+    Require(!TargetPredicateValue("cpu", "posix") && !TargetPredicateValue("arch", "guess"),
             "unknown predicates and values must remain distinguishable from target profiles");
-    require(target_predicate_value("feature", "sse4.2") &&
-                !target_predicate_value("feature", "AVX2") &&
-                !target_predicate_value("feature", ""),
+    Require(TargetPredicateValue("feature", "sse4.2") && !TargetPredicateValue("feature", "AVX2") &&
+                !TargetPredicateValue("feature", ""),
             "feature names are checked by spelling only");
     Source source{"target-layout.agni",
                   R"(module targets;
@@ -71,103 +67,110 @@ void run() {
         )",
                   {}};
     auto module = Parse(source, Lex(source));
-    require(source.m_Diagnostics.empty() && module.m_Functions.size() == 2,
+    Require(source.m_Diagnostics.empty() && module.m_Functions.size() == 2,
             "conditional declarations must parse before filtering");
-    require(module.m_Functions[0].m_TargetConditions[0].m_Value == "windows",
+    Require(module.m_Functions[0].m_TargetConditions[0].m_Value == "windows",
             "target strings must decode compile-time escapes");
     std::vector<Span> inactive;
-    SelectTarget(source, module, *find_target("windows-x64"), inactive);
-    require(module.m_Functions.size() == 1 && inactive.size() == 1,
+    SelectTarget(source, module, *FindTarget("windows-x64"), inactive);
+    Require(module.m_Functions.size() == 1 && inactive.size() == 1,
             "inactive declarations must leave a reusable source range");
     // HX1.7 (L312): only the key's own sanitizer set asks for the ASan DLL copy. A library or a
     // fuzz target named *address* made every Windows no-op check miss (the DLL never exists).
-    const auto& windows = *find_target("windows-x64");
-    const auto output = std::filesystem::temp_directory_path() / "crux-target-tests-none" / "a.exe";
-    for (const char* key : {"libs=address", "libs=x,address", "test libs=address",
-                            "fuzzer target=m::address", "thread libs=myaddress", ""}) {
-        require(!sanitizer_runtime_missing(windows, key, output),
+    const auto& windows = *FindTarget("windows-x64");
+    const auto k_Output = std::filesystem::temp_directory_path() / "crux-target-tests-none" / "a.exe";
+    for (const char* key : {"libs=address", "libs=x,address", "test libs=address", "fuzzer target=m::address",
+                            "thread libs=myaddress", ""})
+    {
+        Require(!SanitizerRuntimeMissing(windows, key, k_Output),
                 "a key part other than the sanitizer set must not need the ASan runtime");
     }
-    for (const char* key : {"address", "address,fuzzer", "address test", "address libs=x"}) {
-        require(sanitizer_runtime_missing(windows, key, output),
+    for (const char* key : {"address", "address,fuzzer", "address test", "address libs=x"})
+    {
+        Require(SanitizerRuntimeMissing(windows, key, k_Output),
                 "an address set without the DLL copy beside the output must relink");
     }
-    require(!sanitizer_runtime_missing(*find_target("linux-x64"), "address", output),
+    Require(!SanitizerRuntimeMissing(*FindTarget("linux-x64"), "address", k_Output),
             "only Windows copies the ASan runtime");
     // HX1.5 nit: COMDATs follow the one triple parser (object_format): COFF + ELF yes, Mach-O no.
     for (const char* triple :
-         {"x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc", "x86_64-w64-windows-gnu",
-          "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-apple-darwin-elf",
-          "x86_64-windowsx-linux-gnu"}) {
-        require(TripleHasComdats(triple), "COFF and ELF triples have COMDATs");
+         {"x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc", "x86_64-w64-windows-gnu", "x86_64-unknown-linux-gnu",
+          "aarch64-unknown-linux-gnu", "x86_64-apple-darwin-elf", "x86_64-windowsx-linux-gnu"})
+    {
+        Require(TripleHasComdats(triple), "COFF and ELF triples have COMDATs");
     }
-    for (const char* triple : {"arm64-apple-darwin", "x86_64-apple-darwin",
-                               "x86_64-apple-macosx14.0", "aarch64-unknown-ios17"}) {
-        require(!TripleHasComdats(triple), "Mach-O triples have no COMDATs");
+    for (const char* triple :
+         {"arm64-apple-darwin", "x86_64-apple-darwin", "x86_64-apple-macosx14.0", "aarch64-unknown-ios17"})
+    {
+        Require(!TripleHasComdats(triple), "Mach-O triples have no COMDATs");
     }
-    for (const auto& target : all) {
-        require(TripleHasComdats(target.llvm_triple) != (std::string_view(target.os) == "macos"),
+    for (const auto& target : k_All)
+    {
+        Require(TripleHasComdats(target.m_LlvmTriple) != (std::string_view(target.m_Os) == "macos"),
                 "every macOS profile and only those lack COMDATs");
     }
     // R10: `--cpu=native`, `-O3`, and LLVM pass/MC nested timing stages.
-    if (native_target_available(host_target())) {
-        require(target_config_error(host_target(), "native", {}).empty(),
+    if (NativeTargetAvailable(HostTarget()))
+    {
+        Require(TargetConfigError(HostTarget(), "native", {}).empty(),
                 "native CPU must be accepted on the native host target");
     }
-    for (const auto& target : all) {
-        if (!native_target_available(target)) {
-            require(!target_config_error(target, "native", {}).empty(),
+    for (const auto& target : k_All)
+    {
+        if (!NativeTargetAvailable(target))
+        {
+            Require(!TargetConfigError(target, "native", {}).empty(),
                     "native CPU must be rejected on non-native / cross targets");
         }
     }
     {
-        auto native_build = build_config(host_target(), "", false, {}, {}, false, "native", {});
-        require(target_config_key(native_build) == "build=cpu:native;target-features:",
+        auto nativeBuild = MakeBuildConfig(HostTarget(), "", false, {}, {}, false, "native", {});
+        Require(TargetConfigKey(nativeBuild) == "build=cpu:native;target-features:",
                 "target_config_key must keep cpu:native before LLVM resolution");
-        native_build.resolved_cpu = "skylake";
-        native_build.resolved_features = "+sse2,+avx,+avx2";
-        require(target_config_key(native_build) == "build=cpu:native;target-features:",
+        nativeBuild.m_ResolvedCpu = "skylake";
+        nativeBuild.m_ResolvedFeatures = "+sse2,+avx,+avx2";
+        Require(TargetConfigKey(nativeBuild) == "build=cpu:native;target-features:",
                 "target_config_key must keep cpu:native even after host resolution");
-        require(llvm_target_cpu(native_build) == "skylake",
-                "llvm_target_cpu must prefer resolved_cpu when set");
-        require(native_build.target_feature("avx2") && !native_build.target_feature("avx512f"),
+        Require(LlvmTargetCpu(nativeBuild) == "skylake", "llvm_target_cpu must prefer resolved_cpu when set");
+        Require(nativeBuild.TargetFeature("avx2") && !nativeBuild.TargetFeature("avx512f"),
                 "target_feature must evaluate against resolved host features");
-        const auto fn_feats = llvm_function_features(native_build, {"fma"});
-        require(fn_feats.find("+avx2") != std::string::npos &&
-                    fn_feats.find("+fma") != std::string::npos,
+        const auto k_FnFeats = LlvmFunctionFeatures(nativeBuild, {"fma"});
+        Require(k_FnFeats.find("+avx2") != std::string::npos && k_FnFeats.find("+fma") != std::string::npos,
                 "llvm_function_features must preserve host features and append added ones");
     }
-    require(opt_option(3) == "-O3", "opt_option(3) must spell -O3");
-    require(Timings::nested_stage("llvm_passes") && Timings::nested_stage("llvm_mc_emit"),
+    Require(OptOption(3) == "-O3", "opt_option(3) must spell -O3");
+    Require(Timings::NestedStage("llvm_passes") && Timings::NestedStage("llvm_mc_emit"),
             "llvm_passes and llvm_mc_emit must be nested timing stages");
     // V-016: `@build::test` / `build::test` zero-arg condition.
     {
-        require(condition_predicate("build::test"),
-                "condition_predicate must recognize build::test");
-        TargetPredicate test_leaf{"build::test", "", {0, 0}};
-        TargetPredicate not_test{"not", "", {0, 0}, {test_leaf}, TargetPredicate::Kind::Not};
-        require(TargetConditionText(test_leaf) == "build::test",
-                "condition_text for build::test must omit parentheses");
-        require(TargetAnnotationText(test_leaf) == "@build::test",
+        Require(ConditionPredicate("build::test"), "condition_predicate must recognize build::test");
+        TargetPredicate testLeaf{"build::test", "", {0, 0}};
+        const TargetPredicate k_NotTest{"not", "", {0, 0}, {testLeaf}, TargetPredicate::Kind::Not};
+        Require(TargetConditionText(testLeaf) == "build::test", "condition_text for build::test must omit parentheses");
+        Require(TargetAnnotationText(testLeaf) == "@build::test",
                 "annotation_text for build::test must be @build::test");
-        require(TargetConditionText(not_test) == "not(build::test)",
+        Require(TargetConditionText(k_NotTest) == "not(build::test)",
                 "condition_text for not(build::test) must format cleanly");
-        BuildConfig non_test = build_config(host_target(), "", false, {}, {});
-        BuildConfig test_cfg = build_config(host_target(), "", false, {}, {});
-        test_cfg.test_build = true;
-        require(!EvaluateTarget(test_leaf, non_test) && EvaluateTarget(not_test, non_test),
+        const BuildConfig k_NonTest = MakeBuildConfig(HostTarget(), "", false, {}, {});
+        BuildConfig testCfg = MakeBuildConfig(HostTarget(), "", false, {}, {});
+        testCfg.m_TestBuild = true;
+        Require(!EvaluateTarget(testLeaf, k_NonTest) && EvaluateTarget(k_NotTest, k_NonTest),
                 "build::test must evaluate false when test_build is false");
-        require(EvaluateTarget(test_leaf, test_cfg) && !EvaluateTarget(not_test, test_cfg),
+        Require(EvaluateTarget(testLeaf, testCfg) && !EvaluateTarget(k_NotTest, testCfg),
                 "build::test must evaluate true when test_build is true");
     }
 }
 } // namespace
-int main() {
-    try {
-        run();
+auto main() -> int
+{
+    try
+    {
+        Run();
         std::puts("Target description tests passed.");
         return 0;
-    } catch (const std::exception& error) {
+    }
+    catch (const std::exception& error)
+    {
         std::fprintf(stderr, "Target model test failed: %s\n", error.what());
         return 1;
     }

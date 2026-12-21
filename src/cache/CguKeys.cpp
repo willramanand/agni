@@ -465,7 +465,7 @@ auto CguKeys(const Digest& secret, const CguKeyContext& context, const Program& 
                 }
                 else if (context.m_Library.empty())
                 {
-                    const bool k_Posix = program.m_Target && std::string_view{program.m_Target->os} != "windows";
+                    const bool k_Posix = program.m_Target && std::string_view{program.m_Target->m_Os} != "windows";
                     bool args = false;
                     bool ignoreSigpipe = false;
                     bool mainThread = false;
@@ -546,13 +546,13 @@ auto CguKeys(const Digest& secret, const CguKeyContext& context, const Program& 
             HashField(hasher, std::to_string(cgu.m_Bucket) + '/' + std::to_string(cgu.m_Buckets));
         }
         keys.push_back(hasher.GetDigest());
-        if (active_work)
+        if (g_ActiveWork)
         {
             // A mixed instance shard belongs to the project, even if its first
             // template happens to be std. A whole-program key belongs to the entry
             // module.
             const bool k_Standard = cgu.m_Instances ? cgu.m_StdInstances : program.m_Units[cgu.m_Unit]->m_ShippedStd;
-            ++active_work->for_unit(k_Standard).m_PartitionKeysRecomputed;
+            ++g_ActiveWork->ForUnit(k_Standard).m_PartitionKeysRecomputed;
         }
     }
     return keys;

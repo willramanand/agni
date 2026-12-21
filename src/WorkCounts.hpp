@@ -6,24 +6,31 @@
 
 #include <utility>
 
-namespace Agni {
-struct BuildWork {
-    OriginWork user, standard;
-    OriginWork& for_unit(bool shipped_std) {
-        return shipped_std ? standard : user;
+namespace Agni
+{
+struct BuildWork
+{
+    OriginWork m_User, m_Standard;
+    auto ForUnit(bool shippedStd) -> OriginWork&
+    {
+        return shippedStd ? m_Standard : m_User;
     }
 };
 
-inline thread_local BuildWork* active_work = nullptr;
-class WorkScope {
-    BuildWork* previous;
+inline thread_local BuildWork* g_ActiveWork = nullptr;
+class WorkScope
+{
+    BuildWork* m_Previous;
 
-  public:
-    explicit WorkScope(BuildWork* work) : previous(std::exchange(active_work, work)) {}
+public:
+    explicit WorkScope(BuildWork* work) : m_Previous(std::exchange(g_ActiveWork, work))
+    {
+    }
     WorkScope(const WorkScope&) = delete;
-    WorkScope& operator=(const WorkScope&) = delete;
-    ~WorkScope() {
-        active_work = previous;
+    auto operator=(const WorkScope&) -> WorkScope& = delete;
+    ~WorkScope()
+    {
+        g_ActiveWork = m_Previous;
     }
 };
 } // namespace Agni

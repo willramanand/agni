@@ -195,7 +195,7 @@ struct Replay
         {
             Value built = m_Fn.Poison(t);
             uint64_t index = 0;
-            for (const auto k_Element : split_arch_list(text.substr(1, text.size() - 2)))
+            for (const auto k_Element : SplitArchList(text.substr(1, text.size() - 2)))
             {
                 const auto [k_Lane, k_Value] = Typed(k_Element);
                 built = m_Fn.InsertElement(built, Operand(k_Lane, k_Value),
@@ -227,7 +227,7 @@ struct Replay
             return std::vector<uint32_t>(k_T->m_Length, static_cast<uint32_t>(Number(m_Types, k_LaneValue, m_Row)));
         }
         std::vector<uint32_t> lanes;
-        for (const auto k_Element : split_arch_list(k_Value.substr(1, k_Value.size() - 2)))
+        for (const auto k_Element : SplitArchList(k_Value.substr(1, k_Value.size() - 2)))
         {
             const auto k_Lane = Typed(k_Element).second;
             // A poison lane picks lane 0: defined where clang's is undefined, never less correct.
@@ -245,7 +245,7 @@ struct Replay
         {
             return {{}, {}};
         }
-        const auto k_Parts = split_arch_list(k_Ops);
+        const auto k_Parts = SplitArchList(k_Ops);
         if (k_Parts.size() != 2)
         {
             RecipeError(m_Types, m_Row, "operands '" + std::string(rest) + "'");
@@ -303,7 +303,7 @@ struct Replay
     // `ptr %p, align A` -> the pointer and A.
     auto Place(std::string_view text) -> std::pair<Value, unsigned>
     {
-        const auto k_Parts = split_arch_list(text);
+        const auto k_Parts = SplitArchList(text);
         if (k_Parts.size() != 2 || !k_Parts[1].starts_with("align "))
         {
             RecipeError(m_Types, m_Row, "place '" + std::string(text) + "'");
@@ -329,7 +329,7 @@ struct Replay
         }
         if (text.starts_with("store "))
         {
-            const auto k_Comma = split_arch_list(text.substr(6));
+            const auto k_Comma = SplitArchList(text.substr(6));
             if (k_Comma.size() != 3)
             {
                 RecipeError(m_Types, m_Row, "store");
@@ -379,23 +379,23 @@ struct Replay
         }
         else if (k_Op == "select")
         {
-            const auto k_Parts = split_arch_list(rest);
+            const auto k_Parts = SplitArchList(rest);
             result = m_Fn.Select(TypedOperand(k_Parts.at(0)), TypedOperand(k_Parts.at(1)), TypedOperand(k_Parts.at(2)));
         }
         else if (k_Op == "insertelement")
         {
-            const auto k_Parts = split_arch_list(rest);
+            const auto k_Parts = SplitArchList(rest);
             result = m_Fn.InsertElement(TypedOperand(k_Parts.at(0)), TypedOperand(k_Parts.at(1)),
                                         TypedOperand(k_Parts.at(2)));
         }
         else if (k_Op == "extractelement")
         {
-            const auto k_Parts = split_arch_list(rest);
+            const auto k_Parts = SplitArchList(rest);
             result = m_Fn.ExtractElement(TypedOperand(k_Parts.at(0)), TypedOperand(k_Parts.at(1)));
         }
         else if (k_Op == "shufflevector")
         {
-            const auto k_Parts = split_arch_list(rest);
+            const auto k_Parts = SplitArchList(rest);
             result = m_Fn.Shuffle(TypedOperand(k_Parts.at(0)), TypedOperand(k_Parts.at(1)), Mask(k_Parts.at(2)));
         }
         else if (k_Op == "load")
@@ -411,7 +411,7 @@ struct Replay
             const auto k_Returns = Type(rest.substr(0, k_At));
             const std::string k_Callee(rest.substr(k_At + 2, k_Open - k_At - 2));
             std::vector<Value> arguments;
-            for (const auto k_Arg : split_arch_list(rest.substr(k_Open + 1, rest.size() - k_Open - 2)))
+            for (const auto k_Arg : SplitArchList(rest.substr(k_Open + 1, rest.size() - k_Open - 2)))
             {
                 arguments.push_back(TypedOperand(k_Arg));
             }
@@ -435,8 +435,8 @@ struct Replay
 // negative `.m3`), since the value changes the IR (D-C395).
 auto ThunkName(const ArchIntrinsic& row, long long immediate) -> std::string
 {
-    std::string name = "crux.arch." + std::string(row.name);
-    if (row.imm >= 0)
+    std::string name = "crux.arch." + std::string(row.m_Name);
+    if (row.m_Imm >= 0)
     {
         name += immediate < 0 ? ".m" + std::to_string(-immediate) : "." + std::to_string(immediate);
     }
@@ -450,8 +450,8 @@ auto Backend::VendorThunk(const ArchIntrinsic& row, long long immediate) -> cons
     const std::string k_Name = ThunkName(row, immediate);
     if (m_VendorThunks.insert(k_Name).second)
     {
-        Replay parse{m_Types, m_Fn, row.name, {}};
-        Callee thunk{k_Name, parse.Type(row.ir_result), {}, {}, {}};
+        Replay parse{m_Types, m_Fn, row.m_Name, {}};
+        Callee thunk{k_Name, parse.Type(row.m_IrResult), {}, {}, {}};
         if (HasFailure())
         {
             return m_Module.LookupCallee(k_Name);
@@ -461,7 +461,7 @@ auto Backend::VendorThunk(const ArchIntrinsic& row, long long immediate) -> cons
             thunk.m_Sret = thunk.m_Result;
             thunk.m_Result = m_Types.VoidType();
         }
-        for (const auto k_Param : split_arch_list(row.ir_params))
+        for (const auto k_Param : SplitArchList(row.m_IrParams))
         {
             const auto k_T = parse.Type(k_Param);
             if (HasFailure())
@@ -489,17 +489,17 @@ void Backend::EmitVendorThunk(const ArchIntrinsic& row, long long immediate)
     Attributes attributes;
     attributes.m_Kinds.push_back(Attribute::AlwaysInline);
     std::vector<std::string> features;
-    for (const auto k_Feature : split_arch_list(row.features))
+    for (const auto k_Feature : SplitArchList(row.m_Features))
     {
         features.emplace_back(k_Feature);
     }
-    attributes.m_Strings.emplace_back("target-features", llvm_function_features(m_Program.m_Build, features));
+    attributes.m_Strings.emplace_back("target-features", LlvmFunctionFeatures(m_Program.m_Build, features));
     m_Fn.Define("internal", callee, parameters, attributes);
     if (Debug())
     {
         m_Sink.DebugArtificial(callee.m_Name);
     }
-    Replay replay{m_Types, m_Fn, row.name, {}};
+    Replay replay{m_Types, m_Fn, row.m_Name, {}};
     for (size_t i = 0; i < callee.m_Params.size(); ++i)
     {
         const auto k_Arg = "%a" + std::to_string(i);
@@ -507,10 +507,10 @@ void Backend::EmitVendorThunk(const ArchIntrinsic& row, long long immediate)
             callee.m_Pointees[i] ? m_Fn.Load(m_Fn.ParamAddr(k_Arg, callee.m_Pointees[i])) : m_Fn.Argument(k_Arg);
     }
     std::optional<Value> returned;
-    const auto k_TextBody = arch_immediate_body(row, immediate);
+    const auto k_TextBody = ArchImmediateBody(row, immediate);
     if (!k_TextBody)
     {
-        RecipeError(m_Types, row.name, "immediate " + std::to_string(immediate) + " refused"); // E0852
+        RecipeError(m_Types, row.m_Name, "immediate " + std::to_string(immediate) + " refused"); // E0852
         CloseFunction();
         return;
     }
@@ -549,16 +549,16 @@ void Backend::EmitVendorThunk(const ArchIntrinsic& row, long long immediate)
 auto Backend::VendorCall(const Expr& e) -> Value
 {
     // The checker refused (E0802) a row of another arch's module, so the target's table has it.
-    const auto* row = find_arch_intrinsic(m_Program.m_Target->arch, std::string_view(e.m_Text).substr(12));
+    const auto* row = FindArchIntrinsic(m_Program.m_Target->m_Arch, std::string_view(e.m_Text).substr(12));
     if (!row)
     {
         RecipeError(m_Types, e.m_Text, "no table row");
         return {};
     }
     long long immediate = 0;
-    if (row->imm >= 0)
+    if (row->m_Imm >= 0)
     { // checked constant (E0852); the thunk bakes it in, no argument
-        immediate = static_cast<long long>(*e.m_Args.at(static_cast<size_t>(row->imm))->m_Constant);
+        immediate = static_cast<long long>(*e.m_Args.at(static_cast<size_t>(row->m_Imm))->m_Constant);
     }
     const auto& callee = VendorThunk(*row, immediate);
     if (HasFailure())
@@ -568,7 +568,7 @@ auto Backend::VendorCall(const Expr& e) -> Value
     std::vector<Arg> arguments;
     for (size_t i = 0, slotIndex = 0; i < e.m_Args.size(); ++i)
     {
-        if (static_cast<int>(i) == row->imm)
+        if (static_cast<int>(i) == row->m_Imm)
         {
             continue;
         }

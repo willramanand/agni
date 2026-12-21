@@ -345,8 +345,8 @@ auto Server::Completion(Document& document, const Json& params) -> Json
             }
             else
             {
-                candidate.m_ImportLine = k_Place.line("import " + k_Path + ';');
-                candidate.m_ImportAt = k_Place.at;
+                candidate.m_ImportLine = k_Place.Line("import " + k_Path + ';');
+                candidate.m_ImportAt = k_Place.m_At;
             }
             candidates.push_back(std::move(candidate));
             ++added;

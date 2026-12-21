@@ -23,8 +23,8 @@ LlvmSink::LlvmSink(const LlvmApi& llvm, LLVMContextRef llvmContext, const std::s
                    const TargetDescription& target, bool keepValueNames)
     : m_Api(llvm), m_Context(llvmContext), m_Resources(llvm), m_KeepNames(keepValueNames)
 {
-    m_Codeview = std::string_view(target.os) == "windows";
-    m_Comdats = TripleHasComdats(target.llvm_triple);
+    m_Codeview = std::string_view(target.m_Os) == "windows";
+    m_Comdats = TripleHasComdats(target.m_LlvmTriple);
     if (!m_KeepNames)
     {
         m_Api.m_LlvmContextSetDiscardValueNames(m_Context, 1);
@@ -32,8 +32,8 @@ LlvmSink::LlvmSink(const LlvmApi& llvm, LLVMContextRef llvmContext, const std::s
     m_Resources.m_Module = m_Api.m_LlvmModuleCreateWithNameInContext(name.c_str(), m_Context);
     // Before the first instruction: alloca / load / store alignments come from it
     // (W4).
-    m_Api.m_LlvmSetDataLayout(m_Resources.m_Module, target.llvm_datalayout);
-    m_Api.m_LlvmSetTarget(m_Resources.m_Module, target.llvm_triple);
+    m_Api.m_LlvmSetDataLayout(m_Resources.m_Module, target.m_LlvmDatalayout);
+    m_Api.m_LlvmSetTarget(m_Resources.m_Module, target.m_LlvmTriple);
     m_Resources.m_Builder = m_Api.m_LlvmCreateBuilderInContext(m_Context);
     m_Resources.m_FrameBuilder = m_Api.m_LlvmCreateBuilderInContext(m_Context);
     // The runtime preamble TextSink::finish prints: declared whether or not the

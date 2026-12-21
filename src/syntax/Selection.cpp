@@ -26,7 +26,7 @@ namespace Agni
 
 auto EvaluateTarget(const TargetPredicate& condition, const BuildConfig& build) -> bool
 {
-    const auto& target = *build.target;
+    const auto& target = *build.m_Target;
     switch (condition.m_Kind)
     {
     case TargetPredicate::Kind::Any:
@@ -46,23 +46,23 @@ auto EvaluateTarget(const TargetPredicate& condition, const BuildConfig& build) 
     const std::string_view k_Value = condition.m_Value;
     if (k_Predicate == "os")
     {
-        return k_Value == target.os;
+        return k_Value == target.m_Os;
     }
     if (k_Predicate == "arch")
     {
-        return k_Value == target.arch;
+        return k_Value == target.m_Arch;
     }
     if (k_Predicate == "family")
     {
-        return target.family(k_Value);
+        return target.Family(k_Value);
     }
     if (k_Predicate == "abi")
     {
-        return k_Value == target.abi;
+        return k_Value == target.m_Abi;
     }
     if (k_Predicate == "env")
     {
-        return k_Value == target.environment;
+        return k_Value == target.m_Environment;
     }
     if (k_Predicate == "endian")
     {
@@ -70,23 +70,23 @@ auto EvaluateTarget(const TargetPredicate& condition, const BuildConfig& build) 
     }
     if (k_Predicate == "pointer_width")
     {
-        return k_Value == std::to_string(target.pointer_bits);
+        return k_Value == std::to_string(target.m_PointerBits);
     }
     if (k_Predicate == "build::profile")
     {
-        return build.profile(k_Value);
+        return build.Profile(k_Value);
     }
     if (k_Predicate == "build::feature")
     {
-        return build.feature(k_Value);
+        return build.Feature(k_Value);
     }
     if (k_Predicate == "build::test")
     {
-        return build.test_build;
+        return build.m_TestBuild;
     }
     if (k_Predicate == "feature")
     {
-        return build.target_feature(k_Value);
+        return build.TargetFeature(k_Value);
     }
     return false;
 }
@@ -142,7 +142,7 @@ void SelectTarget(Source& source, Module& module, const BuildConfig& build, std:
 }
 auto TrySelectTarget(Source& source, Module& module, const BuildConfig& build, std::vector<Span>& inactiveSpans) -> bool
 {
-    const auto& target = *build.target;
+    const auto& target = *build.m_Target;
     bool failed = false;
     // H5.3b E0804 (spec 16 rule 4): an undeclared feature name; a `pub` item a
     // feature can switch off (feature under an odd number of `not`s: features are
@@ -170,21 +170,21 @@ auto TrySelectTarget(Source& source, Module& module, const BuildConfig& build, s
         }
         if (condition.m_Predicate == "build::profile")
         {
-            inputs.insert("profile:" + condition.m_Value + (build.profile(condition.m_Value) ? "=1" : "=0"));
+            inputs.insert("profile:" + condition.m_Value + (build.Profile(condition.m_Value) ? "=1" : "=0"));
             return;
         }
         if (condition.m_Predicate == "build::test")
         {
-            inputs.insert(build.test_build ? "test=1" : "test=0");
+            inputs.insert(build.m_TestBuild ? "test=1" : "test=0");
             return;
         }
         if (condition.m_Predicate != "build::feature")
         {
             return;
         }
-        inputs.insert("feature:" + condition.m_Value + (build.feature(condition.m_Value) ? "=1" : "=0"));
-        if (build.features_declared && std::find(build.declared_features.begin(), build.declared_features.end(),
-                                                 condition.m_Value) == build.declared_features.end())
+        inputs.insert("feature:" + condition.m_Value + (build.Feature(condition.m_Value) ? "=1" : "=0"));
+        if (build.m_FeaturesDeclared && std::find(build.m_DeclaredFeatures.begin(), build.m_DeclaredFeatures.end(),
+                                                  condition.m_Value) == build.m_DeclaredFeatures.end())
         {
             RecordFailure(source,
                           Diagnostic{"E0804", "feature '" + condition.m_Value + "' is not declared by this package",
@@ -465,7 +465,7 @@ auto TrySelectTarget(Source& source, Module& module, const BuildConfig& build, s
         if (!inserted && (conditional || previous->second.m_Conditional))
         {
             Diagnostic diagnostic{"E0123",
-                                  "multiple active definitions of '" + name + "' for target '" + target.name +
+                                  "multiple active definitions of '" + name + "' for target '" + target.m_Name +
                                       "'; target conditions have no precedence",
                                   span, source.Locate(span)};
             diagnostic.m_Related.push_back({source.Locate(previous->second.m_Span), "other active definition"});

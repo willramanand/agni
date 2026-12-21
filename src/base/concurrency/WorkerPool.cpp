@@ -106,8 +106,8 @@ void RunPoolImpl(bool frontendStack, bool bypassJobserver, size_t workers, size_
             const PoolTaskGuard k_TaskGuard;
             k_Drain();
         };
-        const size_t k_Started = frontendStack ? run_on_frontend_threads(k_Requested, k_Worker)
-                                               : run_on_worker_threads(k_Requested, k_Worker);
+        const size_t k_Started =
+            frontendStack ? RunOnFrontendThreads(k_Requested, k_Worker) : RunOnWorkerThreads(k_Requested, k_Worker);
         if (k_Started == 0)
         {
             k_Drain();
@@ -208,7 +208,7 @@ void RunPoolImpl(bool frontendStack, bool bypassJobserver, size_t workers, size_
         waitCv.notify_all();
     };
     const size_t k_Started =
-        frontendStack ? run_on_frontend_threads(k_Requested, k_Worker) : run_on_worker_threads(k_Requested, k_Worker);
+        frontendStack ? RunOnFrontendThreads(k_Requested, k_Worker) : RunOnWorkerThreads(k_Requested, k_Worker);
     if (k_Started == 0)
     {
         // No thread could start (constrained host, or the stack-thread fault): the

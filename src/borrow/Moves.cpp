@@ -263,7 +263,7 @@ auto BorrowChecker::PlacePaths(const Expr& e, State& state, bool overwrite) -> s
     case Expr::Kind::Subslice:
     case Expr::Kind::RawAddress:
     case Expr::Kind::PointerMethod:
-        FailBorrowRule(m_Source, DiagnosticRules::place_origin, e.m_Span, "place provenance could not be established",
+        FailBorrowRule(m_Source, DiagnosticRules::k_PlaceOrigin, e.m_Span, "place provenance could not be established",
                        "locate-place", "Bind the owner to a local before borrowing it.", {},
                        {{"expression", e.m_Span, "no tracked storage for this expression"}});
         return {};
@@ -313,7 +313,7 @@ auto BorrowChecker::DerefPlaces(const Expr& pointerExpr, const Type& referentTyp
     }
     if (result.empty())
     {
-        FailBorrowRule(m_Source, DiagnosticRules::dereference_origin, span,
+        FailBorrowRule(m_Source, DiagnosticRules::k_DereferenceOrigin, span,
                        "dereference provenance could not be established", "dereference",
                        "Dereference a reference with one known source.", {},
                        {{"expression", pointerExpr.m_Span, "no tracked referent for this reference"}});
@@ -807,7 +807,7 @@ void BorrowChecker::MoveRestore(const Expr& e, const Expr& root, const Value& mo
 {
     if (m_RestorePlace == nullptr || m_RestoreMoved || !SamePlace(*e.m_Args[0], *m_RestorePlace))
     {
-        FailBorrowRule(m_Source, DiagnosticRules::move_restore, e.m_Span,
+        FailBorrowRule(m_Source, DiagnosticRules::k_MoveRestore, e.m_Span,
                        "a field moves out through a reference only when the same statement "
                        "stores it back (`self.f = (move self.f).slice(1, n)`)",
                        "move-field",
@@ -879,7 +879,7 @@ void BorrowChecker::MoveOut(const Expr& e, const Expr& root, size_t hops, const 
                                          });
     if (!k_Parameter || hops != 1 || path.empty())
     {
-        FailBorrowRule(m_Source, DiagnosticRules::indirect_move, e.m_Span,
+        FailBorrowRule(m_Source, DiagnosticRules::k_IndirectMove, e.m_Span,
                        "a field moves out through a reference only from a `&mut` parameter's "
                        "referent (one reference deep), or when the same statement stores it "
                        "back (`self.f = (move self.f).slice(1, n)`)",

@@ -63,7 +63,7 @@ auto ReflectKind(const Program& program, const Type& t) -> uint32_t
     {
         return 15;
     }
-    const bool k_Wide = !program.m_Target || program.m_Target->pointer_bits == 64;
+    const bool k_Wide = !program.m_Target || program.m_Target->m_PointerBits == 64;
     static const std::map<std::string, uint32_t, std::less<>> k_Scalars = {
         {"bool", 0}, {"i8", 1},  {"i16", 2}, {"i32", 3}, {"i64", 4},  {"u8", 5},
         {"u16", 6},  {"u32", 7}, {"u64", 8}, {"f32", 9}, {"f64", 10}, {"c_char", 1},

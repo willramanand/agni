@@ -128,13 +128,13 @@ void CheckBodySignatures(Program& program, Unit& unit, DeclarationRecovery& reco
         if (f.m_Result.m_Form == Type::Form::SharedReference && f.m_Result.m_Element->m_Form == Type::Form::Named &&
             f.m_Result.m_Element->RefStruct() && f.m_Result.m_Element->ContainsMutableBorrow())
         {
-            auto d = DiagnosticRules::error(*unit.m_Source, DiagnosticRules::mutable_carrier, f.m_Span,
+            auto d = DiagnosticRules::Error(*unit.m_Source, DiagnosticRules::k_MutableCarrier, f.m_Span,
                                             "a returned shared reference to a ref struct or ref "
                                             "enum cannot carry mutable borrows yet",
                                             "declare-result",
                                             "The checker cannot preserve exclusive access through a shared "
                                             "result. Return a shared view of just the data the caller needs.");
-            const Span k_Sig = DiagnosticRules::signature(f);
+            const Span k_Sig = DiagnosticRules::Signature(f);
             if (k_Sig.m_Start < k_Sig.m_End && k_Sig.m_End <= unit.m_Source->m_Text.size())
             {
                 d.m_Facts->m_Origin.push_back(

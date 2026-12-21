@@ -121,7 +121,7 @@ auto CSourcesFromToml(const toml::node& node) -> std::expected<std::map<std::str
                     return std::unexpected(s.error());
                 }
                 cs.m_Git = std::move(*s);
-                if (!valid_git_url(cs.m_Git))
+                if (!ValidGitUrl(cs.m_Git))
                 {
                     return PackageError("PKG0001", k_Where + " git must be a valid https://, ssh://, or file:// URL");
                 }
@@ -134,7 +134,7 @@ auto CSourcesFromToml(const toml::node& node) -> std::expected<std::map<std::str
                     return std::unexpected(s.error());
                 }
                 cs.m_Rev = std::move(*s);
-                if (!valid_git_rev(cs.m_Rev))
+                if (!ValidGitRev(cs.m_Rev))
                 {
                     return PackageError("PKG0001", k_Where + " rev must be a full 40- or 64-digit commit hash");
                 }
@@ -326,7 +326,7 @@ auto CSourcesFromToml(const toml::node& node) -> std::expected<std::map<std::str
                         return PackageError("PKG0001", k_Where + " links keys may only be windows, linux, macos, all");
                     }
                     const auto* list = osVal.as_array();
-                    if (!list || list->size() > max_link_libraries)
+                    if (!list || list->size() > k_MaxLinkLibraries)
                     {
                         return PackageError("PKG0001", k_Where + " links." + std::string(k_Os) +
                                                            " must be an array of library names");
@@ -339,7 +339,7 @@ auto CSourcesFromToml(const toml::node& node) -> std::expected<std::map<std::str
                         {
                             return std::unexpected(k_Lib.error());
                         }
-                        if (!valid_link_library(*k_Lib))
+                        if (!ValidLinkLibrary(*k_Lib))
                         {
                             return PackageError("PKG0001", k_Where + " link library name is invalid");
                         }
@@ -355,7 +355,7 @@ auto CSourcesFromToml(const toml::node& node) -> std::expected<std::map<std::str
                     return std::unexpected(s.error());
                 }
                 cs.m_Feature = std::move(*s);
-                if (!Agni::valid_build_name(cs.m_Feature))
+                if (!Agni::ValidBuildName(cs.m_Feature))
                 {
                     return PackageError("PKG0001", k_Where + " feature must be a valid feature identifier");
                 }

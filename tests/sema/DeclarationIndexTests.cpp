@@ -49,8 +49,8 @@ void TestDeclarations()
     Program program;
     auto& first = AddUnit(program, "shared");
     auto& second = AddUnit(program, "shared");
-    const auto& arch = AddUnit(program, arch_modules.front().path, true);
-    AddUnit(program, arch_modules.front().path);
+    const auto& arch = AddUnit(program, k_ArchModules.front().m_Path, true);
+    AddUnit(program, k_ArchModules.front().m_Path);
     const auto& fast = AddUnit(program, k_FastMathModule, true);
     AddUnit(program, k_FastMathModule);
     auto& module = first.m_Module;

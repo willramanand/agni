@@ -23,23 +23,25 @@
 #include <utility>
 #include <vector>
 
-namespace Agni {
+namespace Agni
+{
 
-inline constexpr char daemon_magic[8] = {'C', 'L', 'X', 'D', '0', '1', '\0', '\0'};
-inline constexpr uint32_t daemon_protocol_version = 2;
-inline constexpr uint32_t daemon_header_bytes = 20;
-inline constexpr uint32_t daemon_max_frame_bytes = 4U * 1024U * 1024U; // 4 MiB
-inline constexpr uint32_t daemon_max_argv_count = 4096;
-inline constexpr uint32_t daemon_max_env_count = 4096;
-inline constexpr uint64_t daemon_default_idle_secs = 300;
-inline constexpr uint64_t daemon_pool_worker_idle_secs = 120;
-inline constexpr uint64_t daemon_default_max_rss_mib = 1024;
-inline constexpr uint32_t daemon_max_pool_workers = 4; // slot 0 = primary, slots 1..3 = pool-1..3
-inline constexpr uint32_t daemon_connect_timeout_ms = 150;
-inline constexpr uint32_t daemon_compile_connect_timeout_ms = 500;
-inline constexpr uint32_t daemon_spawn_wait_ms = 2000;
+inline constexpr char k_DaemonMagic[8] = {'C', 'L', 'X', 'D', '0', '1', '\0', '\0'};
+inline constexpr uint32_t k_DaemonProtocolVersion = 2;
+inline constexpr uint32_t k_DaemonHeaderBytes = 20;
+inline constexpr uint32_t k_DaemonMaxFrameBytes = 4U * 1024U * 1024U; // 4 MiB
+inline constexpr uint32_t k_DaemonMaxArgvCount = 4096;
+inline constexpr uint32_t k_DaemonMaxEnvCount = 4096;
+inline constexpr uint64_t k_DaemonDefaultIdleSecs = 300;
+inline constexpr uint64_t k_DaemonPoolWorkerIdleSecs = 120;
+inline constexpr uint64_t k_DaemonDefaultMaxRssMib = 1024;
+inline constexpr uint32_t k_DaemonMaxPoolWorkers = 4; // slot 0 = primary, slots 1..3 = pool-1..3
+inline constexpr uint32_t k_DaemonConnectTimeoutMs = 150;
+inline constexpr uint32_t k_DaemonCompileConnectTimeoutMs = 500;
+inline constexpr uint32_t k_DaemonSpawnWaitMs = 2000;
 
-enum class DaemonMsgType : uint32_t {
+enum class DaemonMsgType : uint32_t
+{
     StatusReq = 1,
     StatusResp = 2,
     StopReq = 3,
@@ -48,156 +50,153 @@ enum class DaemonMsgType : uint32_t {
     CompileResp = 6,
 };
 
-struct DaemonFrame {
-    uint32_t version = daemon_protocol_version;
-    DaemonMsgType type = DaemonMsgType::StatusReq;
-    std::string payload;
+struct DaemonFrame
+{
+    uint32_t m_Version = k_DaemonProtocolVersion;
+    DaemonMsgType m_Type = DaemonMsgType::StatusReq;
+    std::string m_Payload;
 };
 
-struct DaemonStatus {
-    uint64_t pid = 0;
-    uint64_t uptime_secs = 0;
-    uint64_t requests_served = 0;
-    uint64_t rss_mib = 0;
-    uint64_t cache_entries = 0;
-    uint64_t daemon_snapshot_mem_hit = 0;
-    std::string build_id;
-    std::string endpoint;
+struct DaemonStatus
+{
+    uint64_t m_Pid = 0;
+    uint64_t m_UptimeSecs = 0;
+    uint64_t m_RequestsServed = 0;
+    uint64_t m_RssMib = 0;
+    uint64_t m_CacheEntries = 0;
+    uint64_t m_DaemonSnapshotMemHit = 0;
+    std::string m_BuildId;
+    std::string m_Endpoint;
 };
 
-struct DaemonWorkerStatus {
-    uint32_t slot = 0;
-    DaemonStatus status;
+struct DaemonWorkerStatus
+{
+    uint32_t m_Slot = 0;
+    DaemonStatus m_Status;
 };
 
-struct DaemonCompileReq {
-    std::string build_id; // fixed-width lowercase SHA-256, set by daemon_try_compile
-    std::string cwd;
-    std::vector<std::string> argv;
-    std::vector<std::pair<std::string, std::string>> env;
-    bool stdin_tty = false;
-    bool stdout_tty = false;
-    bool stderr_tty = false;
+struct DaemonCompileReq
+{
+    std::string m_BuildId; // fixed-width lowercase SHA-256, set by daemon_try_compile
+    std::string m_Cwd;
+    std::vector<std::string> m_Argv;
+    std::vector<std::pair<std::string, std::string>> m_Env;
+    bool m_StdinTty = false;
+    bool m_StdoutTty = false;
+    bool m_StderrTty = false;
 };
 
-struct DaemonCompileResp {
-    int32_t exit_code = 1;
-    std::string stdout_bytes;
-    std::string stderr_bytes;
-    bool daemon_hit = false;
-    uint64_t rss_mib = 0;
-    uint64_t requests_served = 0;
-    uint64_t cache_entries = 0;
+struct DaemonCompileResp
+{
+    int32_t m_ExitCode = 1;
+    std::string m_StdoutBytes;
+    std::string m_StderrBytes;
+    bool m_DaemonHit = false;
+    uint64_t m_RssMib = 0;
+    uint64_t m_RequestsServed = 0;
+    uint64_t m_CacheEntries = 0;
 };
 
 // Pure wire protocol encoding/decoding (strictly bounded; every count validated against remaining
 // bytes before `.reserve(...)`).
-std::optional<std::string> encode_daemon_frame(DaemonMsgType type, std::string_view payload);
-bool decode_daemon_frame(std::string_view bytes, DaemonFrame& out);
+auto EncodeDaemonFrame(DaemonMsgType type, std::string_view payload) -> std::optional<std::string>;
+auto DecodeDaemonFrame(std::string_view bytes, DaemonFrame& out) -> bool;
 
-std::optional<std::string> encode_status_resp(const DaemonStatus& status);
-bool decode_status_resp(std::string_view payload, DaemonStatus& out);
+auto EncodeStatusResp(const DaemonStatus& status) -> std::optional<std::string>;
+auto DecodeStatusResp(std::string_view payload, DaemonStatus& out) -> bool;
 
-std::optional<std::string> encode_stop_resp(bool ok);
-bool decode_stop_resp(std::string_view payload, bool& okOut);
+auto EncodeStopResp(bool ok) -> std::optional<std::string>;
+auto DecodeStopResp(std::string_view payload, bool& okOut) -> bool;
 
-std::optional<std::string> encode_compile_req(const DaemonCompileReq& req);
-bool decode_compile_req(std::string_view payload, DaemonCompileReq& out);
+auto EncodeCompileReq(const DaemonCompileReq& req) -> std::optional<std::string>;
+auto DecodeCompileReq(std::string_view payload, DaemonCompileReq& out) -> bool;
 
-std::optional<std::string> encode_compile_resp(const DaemonCompileResp& resp);
-bool decode_compile_resp(std::string_view payload, DaemonCompileResp& out);
+auto EncodeCompileResp(const DaemonCompileResp& resp) -> std::optional<std::string>;
+auto DecodeCompileResp(std::string_view payload, DaemonCompileResp& out) -> bool;
 
 // Endpoint identity & address helpers (`pool_slot == 0` is the primary default daemon;
 // `pool_slot == 1..daemon_max_pool_workers-1` are keyed pool workers `pool-1..pool-3`).
-std::string daemon_endpoint_key_for_identity(std::string_view build_id,
-                                             const std::filesystem::path& compiler_exe,
-                                             std::string_view user_identity, uint32_t integrity_rid,
-                                             bool elevated, uint32_t pool_slot = 0);
-std::string daemon_endpoint_key(std::string_view build_id,
-                                const std::filesystem::path& compiler_exe, uint32_t pool_slot = 0);
-std::string daemon_endpoint_address(std::string_view build_id,
-                                    const std::filesystem::path& compiler_exe,
-                                    uint32_t pool_slot = 0);
+auto DaemonEndpointKeyForIdentity(std::string_view buildId, const std::filesystem::path& compilerExe,
+                                  std::string_view userIdentity, uint32_t integrityRid, bool elevated,
+                                  uint32_t poolSlot = 0) -> std::string;
+auto DaemonEndpointKey(std::string_view buildId, const std::filesystem::path& compilerExe, uint32_t poolSlot = 0)
+    -> std::string;
+auto DaemonEndpointAddress(std::string_view buildId, const std::filesystem::path& compilerExe, uint32_t poolSlot = 0)
+    -> std::string;
 
 // Policy & environment helpers.
 // Returns `true` for 1/on/auto/true, `false` for 0/off/false, `nullopt` if unset/unrecognized.
-std::optional<bool> daemon_env_enabled();
-uint64_t resolve_daemon_idle_secs(std::optional<uint64_t> flag_override = std::nullopt);
-uint64_t resolve_daemon_max_rss_mib(std::optional<uint64_t> flag_override = std::nullopt);
-uint32_t resolve_daemon_max_workers();
+auto DaemonEnvEnabled() -> std::optional<bool>;
+auto ResolveDaemonIdleSecs(std::optional<uint64_t> flagOverride = std::nullopt) -> uint64_t;
+auto ResolveDaemonMaxRssMib(std::optional<uint64_t> flagOverride = std::nullopt) -> uint64_t;
+auto ResolveDaemonMaxWorkers() -> uint32_t;
 
 // Returns true when this invocation must bypass the daemon and execute directly in-process.
-bool daemon_should_bypass(int argc, const char* const* argv);
-bool daemon_should_bypass(const std::vector<std::string>& argv);
+auto DaemonShouldBypass(int argc, const char* const* argv) -> bool;
+auto DaemonShouldBypass(const std::vector<std::string>& argv) -> bool;
 
 // Builds a `DaemonCompileReq` for the current client process, stripping `--daemon`.
-DaemonCompileReq build_daemon_compile_req(int argc, const char* const* argv);
+auto BuildDaemonCompileReq(int argc, const char* const* argv) -> DaemonCompileReq;
 // Builds a `DaemonCompileReq` from an explicit argv vector plus environment overrides (e.g. from
 // the project driver calling the daemon directly).
-DaemonCompileReq
-build_daemon_compile_req(const std::vector<std::string>& argv,
-                         const std::vector<std::pair<std::string, std::string>>& env_overrides,
-                         bool capture_stdio);
+auto BuildDaemonCompileReq(const std::vector<std::string>& argv,
+                           const std::vector<std::pair<std::string, std::string>>& envOverrides, bool captureStdio)
+    -> DaemonCompileReq;
 
 // Returns true if an environment variable name is forwarded/managed across daemon requests.
-bool is_daemon_forwarded_env_key(std::string_view key);
+auto IsDaemonForwardedEnvKey(std::string_view key) -> bool;
 
 // Closes inherited file descriptors >= 3 in a freshly forked POSIX grandchild before execv.
-void daemon_close_inherited_fds() noexcept;
+void DaemonCloseInheritedFds() noexcept;
 
 // Captures the current process's forwarded environment variables.
-std::vector<std::pair<std::string, std::string>> collect_daemon_client_env();
+auto CollectDaemonClientEnv() -> std::vector<std::pair<std::string, std::string>>;
 
 // Returns current process resident set size in MiB (best-effort, 0 if unavailable).
-uint64_t daemon_current_rss_mib();
+auto DaemonCurrentRssMib() -> uint64_t;
 
 // Global flag indicating we are inside `agni --daemon-serve` (disables `std::_Exit`, routes
 // linker output capture cleanly through `std::cerr`).
-bool daemon_is_server_process() noexcept;
-void daemon_set_server_process(bool value) noexcept;
+auto DaemonIsServerProcess() noexcept -> bool;
+void DaemonSetServerProcess(bool value) noexcept;
 
 // Client operations (timeout-bounded; return false/nullopt on connect/IPC failure so callers can
 // fall back cleanly to direct execution).
-std::optional<DaemonStatus> daemon_query_status(std::string_view buildId,
-                                                const std::filesystem::path& compilerExe,
-                                                uint32_t poolSlot = 0);
-std::vector<DaemonWorkerStatus> daemon_query_all_status(std::string_view buildId,
-                                                        const std::filesystem::path& compilerExe);
-bool daemon_request_stop(std::string_view buildId, const std::filesystem::path& compilerExe,
-                         uint32_t poolSlot = 0);
-uint32_t daemon_request_stop_all(std::string_view buildId,
-                                 const std::filesystem::path& compilerExe);
-bool daemon_spawn_server_process(const std::filesystem::path& compilerExe,
-                                 std::optional<uint64_t> idleSecs = std::nullopt,
-                                 std::optional<uint64_t> maxRssMib = std::nullopt,
-                                 uint32_t poolSlot = 0);
-bool daemon_start_detached(const std::filesystem::path& compilerExe, std::string_view buildId,
-                           std::optional<uint64_t> idleSecs = std::nullopt,
-                           std::optional<uint64_t> maxRssMib = std::nullopt,
-                           uint32_t poolSlot = 0);
-bool daemon_try_compile(std::string_view buildId, const std::filesystem::path& compilerExe,
-                        DaemonCompileReq req, DaemonCompileResp& resp, bool autoSpawn,
-                        uint32_t poolSlot = 0);
+auto DaemonQueryStatus(std::string_view buildId, const std::filesystem::path& compilerExe, uint32_t poolSlot = 0)
+    -> std::optional<DaemonStatus>;
+auto DaemonQueryAllStatus(std::string_view buildId, const std::filesystem::path& compilerExe)
+    -> std::vector<DaemonWorkerStatus>;
+auto DaemonRequestStop(std::string_view buildId, const std::filesystem::path& compilerExe, uint32_t poolSlot = 0)
+    -> bool;
+auto DaemonRequestStopAll(std::string_view buildId, const std::filesystem::path& compilerExe) -> uint32_t;
+auto DaemonSpawnServerProcess(const std::filesystem::path& compilerExe, std::optional<uint64_t> idleSecs = std::nullopt,
+                              std::optional<uint64_t> maxRssMib = std::nullopt, uint32_t poolSlot = 0) -> bool;
+auto DaemonStartDetached(const std::filesystem::path& compilerExe, std::string_view buildId,
+                         std::optional<uint64_t> idleSecs = std::nullopt,
+                         std::optional<uint64_t> maxRssMib = std::nullopt, uint32_t poolSlot = 0) -> bool;
+auto DaemonTryCompile(std::string_view buildId, const std::filesystem::path& compilerExe, DaemonCompileReq req,
+                      DaemonCompileResp& resp, bool autoSpawn, uint32_t poolSlot = 0) -> bool;
 
 // Formats status reports consistently across `agni daemon status` and `agni --daemon-status`.
-std::string format_daemon_status_json(const std::vector<DaemonWorkerStatus>& workers,
-                                      std::string_view buildId, std::string_view primaryEndpoint);
-std::string format_daemon_status_human(const std::vector<DaemonWorkerStatus>& workers);
+auto FormatDaemonStatusJson(const std::vector<DaemonWorkerStatus>& workers, std::string_view buildId,
+                            std::string_view primaryEndpoint) -> std::string;
+auto FormatDaemonStatusHuman(const std::vector<DaemonWorkerStatus>& workers) -> std::string;
 
 // Server entry point (`agni --daemon-serve`).
-struct DaemonServeOptions {
-    uint64_t idle_timeout_secs = daemon_default_idle_secs;
-    uint64_t max_rss_mib = daemon_default_max_rss_mib;
-    uint32_t pool_slot = 0;
-    std::string build_id;
-    std::filesystem::path compiler_exe;
+struct DaemonServeOptions
+{
+    uint64_t m_IdleTimeoutSecs = k_DaemonDefaultIdleSecs;
+    uint64_t m_MaxRssMib = k_DaemonDefaultMaxRssMib;
+    uint32_t m_PoolSlot = 0;
+    std::string m_BuildId;
+    std::filesystem::path m_CompilerExe;
 };
 
 using DaemonCompileHandler = std::function<DaemonCompileResp(const DaemonCompileReq&)>;
 using DaemonEvictCallback = std::function<void()>;
 using DaemonCacheCountCallback = std::function<uint64_t()>;
 
-int daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& handler,
-                 const DaemonEvictCallback& onEvict, const DaemonCacheCountCallback& cacheCount);
+auto DaemonServe(const DaemonServeOptions& options, const DaemonCompileHandler& handler,
+                 const DaemonEvictCallback& onEvict, const DaemonCacheCountCallback& cacheCount) -> int;
 
 } // namespace Agni

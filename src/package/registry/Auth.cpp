@@ -188,14 +188,14 @@ void OpenBrowserUrl(const std::string& url)
 
 } // namespace
 
-auto try_registry_whoami(const RegistryConfig& cfg, const std::string& token) -> std::expected<std::string, Error>
+auto TryRegistryWhoami(const RegistryConfig& cfg, const std::string& token) -> std::expected<std::string, Error>
 {
     if (!ValidBearerTokenSyntax(token))
     {
         return RegError("PKG0001", "registry token must be printable ASCII without whitespace");
     }
-    const auto k_Resp =
-        HttpRequest("GET", cfg.api_url + "/whoami", {{"Authorization", "Bearer " + token}}, nullptr, size_t{64} * 1024);
+    const auto k_Resp = HttpRequest("GET", cfg.m_ApiUrl + "/whoami", {{"Authorization", "Bearer " + token}}, nullptr,
+                                    size_t{64} * 1024);
     if (!k_Resp)
     {
         return std::unexpected(k_Resp.error());
@@ -207,7 +207,7 @@ auto try_registry_whoami(const RegistryConfig& cfg, const std::string& token) ->
     }
     if (k_Resp->m_Status != 200)
     {
-        return RegError("PKG0002", "failed to verify token at " + cfg.api_url + "/whoami (HTTP " +
+        return RegError("PKG0002", "failed to verify token at " + cfg.m_ApiUrl + "/whoami (HTTP " +
                                        std::to_string(k_Resp->m_Status) + "): " + BodyErrorHint(*k_Resp));
     }
     auto parsed = Agni::Protocol::TryParseJson(JsonTextView(k_Resp->m_Body));
@@ -223,10 +223,10 @@ auto try_registry_whoami(const RegistryConfig& cfg, const std::string& token) ->
     return std::string("authenticated-user");
 }
 
-auto try_registry_login_browser(const RegistryConfig& cfg) -> std::expected<std::string, Error>
+auto TryRegistryLoginBrowser(const RegistryConfig& cfg) -> std::expected<std::string, Error>
 {
     const auto k_Verifier = Base64urlNopad(RandomBytes(32));
-    const auto k_ShaHex = Agni::sha256_hex(k_Verifier);
+    const auto k_ShaHex = Agni::Sha256Hex(k_Verifier);
     const auto k_Challenge = Base64urlNopad(HexDecodeBytes(k_ShaHex));
     const auto k_State = Base64urlNopad(RandomBytes(24));
 
@@ -301,7 +301,7 @@ auto try_registry_login_browser(const RegistryConfig& cfg) -> std::expected<std:
     const uint16_t k_Port = ntohs(addr.sin_port);
 
     const std::string k_Origin =
-        cfg.api_url.ends_with("/api/v1") ? cfg.api_url.substr(0, cfg.api_url.size() - 7) : cfg.canonical_url;
+        cfg.m_ApiUrl.ends_with("/api/v1") ? cfg.m_ApiUrl.substr(0, cfg.m_ApiUrl.size() - 7) : cfg.m_CanonicalUrl;
     const std::string k_LoginUrl = k_Origin + "/auth/github/start?port=" + std::to_string(k_Port) +
                                    "&code_challenge=" + UrlEncode(k_Challenge) + "&state=" + UrlEncode(k_State);
     std::cerr << "Open this URL to log in:\n  " << Shown(k_LoginUrl) << "\n";
@@ -424,7 +424,7 @@ auto try_registry_login_browser(const RegistryConfig& cfg) -> std::expected<std:
     const std::string k_BodyS = body.Dump();
     const std::vector<uint8_t> k_BodyBytes(k_BodyS.begin(), k_BodyS.end());
 
-    const auto k_Ex = HttpRequest("POST", cfg.api_url + "/auth/exchange", {{"Content-Type", "application/json"}},
+    const auto k_Ex = HttpRequest("POST", cfg.m_ApiUrl + "/auth/exchange", {{"Content-Type", "application/json"}},
                                   &k_BodyBytes, size_t{64} * 1024);
     if (!k_Ex)
     {
@@ -446,7 +446,7 @@ auto try_registry_login_browser(const RegistryConfig& cfg) -> std::expected<std:
     {
         return RegError("PKG0002", "registry exchange response did not contain token");
     }
-    if (auto saved = try_save_registry_token(cfg, *tok); !saved)
+    if (auto saved = TrySaveRegistryToken(cfg, *tok); !saved)
     {
         return std::unexpected(saved.error());
     }
@@ -454,14 +454,14 @@ auto try_registry_login_browser(const RegistryConfig& cfg) -> std::expected<std:
     {
         return *login;
     }
-    return try_registry_whoami(cfg, *tok);
+    return TryRegistryWhoami(cfg, *tok);
 }
 
-auto try_registry_login_device(const RegistryConfig& cfg) -> std::expected<std::string, Error>
+auto TryRegistryLoginDevice(const RegistryConfig& cfg) -> std::expected<std::string, Error>
 {
     const std::vector<uint8_t> k_EmptyJson{'{', '}'};
-    const auto k_Start = HttpRequest("POST", cfg.api_url + "/auth/device/start", {{"Content-Type", "application/json"}},
-                                     &k_EmptyJson, size_t{64} * 1024);
+    const auto k_Start = HttpRequest("POST", cfg.m_ApiUrl + "/auth/device/start",
+                                     {{"Content-Type", "application/json"}}, &k_EmptyJson, size_t{64} * 1024);
     if (!k_Start)
     {
         return std::unexpected(k_Start.error());
@@ -495,7 +495,7 @@ auto try_registry_login_device(const RegistryConfig& cfg) -> std::expected<std::
         const std::string k_PStr = pj.Dump();
         const std::vector<uint8_t> k_PBytes(k_PStr.begin(), k_PStr.end());
 
-        const auto k_Poll = HttpRequest("POST", cfg.api_url + "/auth/device/poll",
+        const auto k_Poll = HttpRequest("POST", cfg.m_ApiUrl + "/auth/device/poll",
                                         {{"Content-Type", "application/json"}}, &k_PBytes, size_t{64} * 1024);
         if (!k_Poll)
         {
@@ -512,7 +512,7 @@ auto try_registry_login_device(const RegistryConfig& cfg) -> std::expected<std::
             const auto& res = *resOutcome.m_Value;
             if (const auto* tok = res.StringAt("token"); tok && !tok->empty())
             {
-                if (auto saved = try_save_registry_token(cfg, *tok); !saved)
+                if (auto saved = TrySaveRegistryToken(cfg, *tok); !saved)
                 {
                     return std::unexpected(saved.error());
                 }
@@ -520,7 +520,7 @@ auto try_registry_login_device(const RegistryConfig& cfg) -> std::expected<std::
                 {
                     return *login;
                 }
-                return try_registry_whoami(cfg, *tok);
+                return TryRegistryWhoami(cfg, *tok);
             }
             const auto* status = res.StringAt("status");
             if (!status || (*status != "pending" && *status != "authorization_pending"))

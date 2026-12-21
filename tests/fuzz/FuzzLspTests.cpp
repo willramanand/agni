@@ -30,118 +30,138 @@
 #include <unistd.h>
 #endif
 
-namespace {
+namespace
+{
 using Agni::Protocol::Json;
-namespace fs = std::filesystem;
+namespace Fs = std::filesystem;
 
-const char* const util_text = "module util;\n"
-                              "/// Doubles a value.\n"
-                              "pub fn twice(x: i32): i32 { return x + x; }\n"
-                              "pub struct Point {\n    pub x: i32;\n    pub y: i32;\n}\n"
-                              "pub enum Shape { circle, square, }\n"
-                              "fn hidden(): i32 { return 1; }\n";
-const char* const main_text = "module main;\n"
-                              "import util;\n"
-                              "fn helper(a: i32): i32 { return util::twice(a); }\n"
-                              "fn main(): i32 {\n"
-                              "    let p = util::Point { x: 1, y: 2 };\n"
-                              "    let v = helper(p.x);\n"
-                              "    return v + util::twice(p.y);\n"
-                              "}\n";
-const char* const extra_text = "module extra;\nfn lonely(): i32 { return twice(2); }\n";
-const char* const lib_text = "module lib;\npub fn three(): i32 { return 3; }\n";
-const char* const manifest_text = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n";
-const char* const lib_manifest_text = "[package]\nname = \"lib\"\nversion = \"0.1.0\"\n";
-const char* const manifest_variants[] = {
-    manifest_text,
+const char* const k_UtilText = "module util;\n"
+                               "/// Doubles a value.\n"
+                               "pub fn twice(x: i32): i32 { return x + x; }\n"
+                               "pub struct Point {\n    pub x: i32;\n    pub y: i32;\n}\n"
+                               "pub enum Shape { circle, square, }\n"
+                               "fn hidden(): i32 { return 1; }\n";
+const char* const k_MainText = "module main;\n"
+                               "import util;\n"
+                               "fn helper(a: i32): i32 { return util::twice(a); }\n"
+                               "fn main(): i32 {\n"
+                               "    let p = util::Point { x: 1, y: 2 };\n"
+                               "    let v = helper(p.x);\n"
+                               "    return v + util::twice(p.y);\n"
+                               "}\n";
+const char* const k_ExtraText = "module extra;\nfn lonely(): i32 { return twice(2); }\n";
+const char* const k_LibText = "module lib;\npub fn three(): i32 { return 3; }\n";
+const char* const k_ManifestText = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n";
+const char* const k_LibManifestText = "[package]\nname = \"lib\"\nversion = \"0.1.0\"\n";
+const char* const k_ManifestVariants[] = {
+    k_ManifestText,
     "[package\nname = \"demo\"\n", // half-typed: resolution fails
     "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[dependencies]\n"
     "lib = { path = \"lib\", version = \"0.1.0\" }\n",
     "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nentry = \"src/none.agni\"\n",
 };
 
-void put(const fs::path& file, const std::string& text) {
+void Put(const Fs::path& file, const std::string& text)
+{
     std::error_code error;
-    fs::create_directories(file.parent_path(), error);
+    Fs::create_directories(file.parent_path(), error);
     std::ofstream(file, std::ios::binary) << text;
 }
 // The scratch package every session indexes, one per process (libFuzzer -jobs share the temp
 // dir and opcode 31 writes to it). Raw-mode inputs naming other roots are skipped (outside()).
-const fs::path& workspace_root() {
-    static const fs::path root = [] {
+auto WorkspaceRoot() -> const Fs::path&
+{
+    static const Fs::path k_Root = []
+    {
 #ifdef _WIN32
-        const auto pid = _getpid();
+        const auto k_Pid = _getpid();
 #else
         const auto pid = getpid();
 #endif
-        auto path = fs::temp_directory_path() / ("agni-fuzz-lsp-" + std::to_string(pid));
-        fs::create_directories(path / "src");
-        return path.lexically_normal();
+        const auto k_Path = Fs::temp_directory_path() / ("agni-fuzz-lsp-" + std::to_string(k_Pid));
+        Fs::create_directories(k_Path / "src");
+        return k_Path.lexically_normal();
     }();
-    return root;
+    return k_Root;
 }
 // Opcode 31 dirtied the package: the next input starts from the baseline again.
-bool dirty = true;
-void reset_workspace() {
-    if (!dirty) {
+bool g_Dirty = true;
+void ResetWorkspace()
+{
+    if (!g_Dirty)
+    {
         return;
     }
-    const auto& root = workspace_root();
+    const auto& root = WorkspaceRoot();
     std::error_code error;
-    fs::remove_all(root / "lib", error);
-    fs::remove(root / "src" / "extra.agni", error);
-    put(root / "agni.toml", manifest_text);
-    put(root / "src" / "util.agni", util_text);
-    put(root / "src" / "main.agni", main_text);
-    dirty = false;
+    Fs::remove_all(root / "lib", error);
+    Fs::remove(root / "src" / "extra.agni", error);
+    Put(root / "agni.toml", k_ManifestText);
+    Put(root / "src" / "util.agni", k_UtilText);
+    Put(root / "src" / "main.agni", k_MainText);
+    g_Dirty = false;
 }
-void put_lib() {
-    put(workspace_root() / "lib" / "agni.toml", lib_manifest_text);
-    put(workspace_root() / "lib" / "src" / "lib.agni", lib_text);
+void PutLib()
+{
+    Put(WorkspaceRoot() / "lib" / "agni.toml", k_LibManifestText);
+    Put(WorkspaceRoot() / "lib" / "src" / "lib.agni", k_LibText);
 }
 // A path the server may read: inside the scratch package, or under a top-level directory that
 // does not exist (`file:///nowhere/...` seeds), so nothing on the host can be reached.
-bool readable(const fs::path& path) {
-    const auto normal = path.lexically_normal();
-    const auto relative = normal.lexically_relative(workspace_root());
-    if (!relative.empty() && *relative.begin() != "..") {
+auto Readable(const Fs::path& path) -> bool
+{
+    const auto k_Normal = path.lexically_normal();
+    const auto k_Relative = k_Normal.lexically_relative(WorkspaceRoot());
+    if (!k_Relative.empty() && *k_Relative.begin() != "..")
+    {
         return true;
     }
-    const auto rest = normal.relative_path();
+    const auto k_Rest = k_Normal.relative_path();
     std::error_code error;
-    return !rest.empty() && !fs::exists(normal.root_path() / *rest.begin(), error) && !error;
+    return !k_Rest.empty() && !Fs::exists(k_Normal.root_path() / *k_Rest.begin(), error) && !error;
 }
 // True when a message names a file URI or an absolute path the server must not read.
-bool outside(const Json& value) {
-    if (value.IsString()) {
+auto Outside(const Json& value) -> bool
+{
+    if (value.IsString())
+    {
         const auto& text = value.Text();
-        if (const auto path = Agni::Lsp::UriPath(text)) {
-            return !readable(*path);
+        if (const auto k_Path = Agni::Lsp::UriPath(text))
+        {
+            return !Readable(*k_Path);
         }
-        const fs::path path(text);
-        return path.is_absolute() && !readable(path);
+        const Fs::path k_Path(text);
+        return k_Path.is_absolute() && !Readable(k_Path);
     }
-    for (const auto& item : value.Items()) {
-        if (outside(item)) {
+    for (const auto& item : value.Items())
+    {
+        if (Outside(item))
+        {
             return true;
         }
     }
-    for (const auto& [key, member] : value.Members()) {
-        if (outside(member)) {
+    for (const auto& [k_Key, k_Member] : value.Members())
+    {
+        if (Outside(k_Member))
+        {
             return true;
         }
     }
     return false;
 }
-bool names_outside(const std::string& body) {
-    const auto parsed = Agni::Protocol::TryParseJson(body);
-    if (!parsed.m_Value) {
+auto NamesOutside(const std::string& body) -> bool
+{
+    const auto k_Parsed = Agni::Protocol::TryParseJson(body);
+    if (!k_Parsed.m_Value)
+    {
         return false; // the server rejects it unread
     }
-    return outside(*parsed.m_Value);
+    return Outside(*k_Parsed.m_Value);
 }
 
-[[noreturn]] void crash(const char* what, const std::string& detail) {
+[[noreturn]]
+void Crash(const char* what, const std::string& detail)
+{
     std::fprintf(stderr, "fuzz_lsp: %s: %s\n", what, detail.c_str());
     std::fflush(stderr);
 #ifdef CRUX_LIBFUZZER
@@ -151,406 +171,426 @@ bool names_outside(const std::string& body) {
 #endif
 }
 
-class Cursor {
-    const uint8_t* data;
-    size_t size, at = 0;
+class Cursor
+{
+    const uint8_t* m_Data;
+    size_t m_Size, m_At = 0;
 
-  public:
-    Cursor(const uint8_t* bytes, size_t count) : data(bytes), size(count) {}
-    bool done() const {
-        return at >= size;
+public:
+    Cursor(const uint8_t* bytes, size_t count) : m_Data(bytes), m_Size(count)
+    {
     }
-    uint8_t byte() {
-        return at < size ? data[at++] : 0;
+    [[nodiscard]]
+    auto Done() const -> bool
+    {
+        return m_At >= m_Size;
     }
-    int64_t small(int64_t bound) {
-        return static_cast<int64_t>(byte()) % bound;
+    auto Byte() -> uint8_t
+    {
+        return m_At < m_Size ? m_Data[m_At++] : 0;
+    }
+    auto Small(int64_t bound) -> int64_t
+    {
+        return static_cast<int64_t>(Byte()) % bound;
     }
     // Up to 31 raw input bytes (any encoding: the server must take invalid UTF-8 too).
-    std::string text() {
-        const auto length = std::min<size_t>(byte() % 32, size - std::min(at, size));
-        std::string result(reinterpret_cast<const char*>(data + at), length);
-        at += length;
+    auto Text() -> std::string
+    {
+        const auto k_Length = std::min<size_t>(Byte() % 32, m_Size - std::min(m_At, m_Size));
+        std::string result(reinterpret_cast<const char*>(m_Data + m_At), k_Length);
+        m_At += k_Length;
         return result;
     }
 };
 
-class Session {
-    std::string stream;
-    int64_t next_id = 1;
-    std::vector<int64_t> versions = std::vector<int64_t>(3, 0);
-    std::vector<std::string> uris;
+class Session
+{
+    std::string m_Stream;
+    int64_t m_NextId = 1;
+    std::vector<int64_t> m_Versions = std::vector<int64_t>(3, 0);
+    std::vector<std::string> m_Uris;
 
-    void frame(const Json& message) {
-        const auto body = message.Dump();
-        stream += "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+    void Frame(const Json& message)
+    {
+        const auto k_Body = message.Dump();
+        m_Stream += "Content-Length: " + std::to_string(k_Body.size()) + "\r\n\r\n" + k_Body;
     }
-    static Json position(Cursor& in) {
+    static auto Position(Cursor& in) -> Json
+    {
         // Mostly inside the fixture texts, sometimes far outside them.
-        const bool wild = in.small(16) == 0;
+        const bool k_Wild = in.Small(16) == 0;
         return Json::Object()
-            .Set("line", Json::Number(wild ? in.small(256) * 1000003 : in.small(9)))
-            .Set("character", Json::Number(wild ? in.small(256) * 7919 : in.small(48)));
+            .Set("line", Json::Number(k_Wild ? in.Small(256) * 1000003 : in.Small(9)))
+            .Set("character", Json::Number(k_Wild ? in.Small(256) * 7919 : in.Small(48)));
     }
-    static Json range(Cursor& in) {
-        auto start = position(in);
-        return Json::Object().Set("start", std::move(start)).Set("end", position(in));
+    static auto Range(Cursor& in) -> Json
+    {
+        auto start = Position(in);
+        return Json::Object().Set("start", std::move(start)).Set("end", Position(in));
     }
-    Json document(Cursor& in, size_t* which = nullptr) {
-        const auto index = static_cast<size_t>(in.small(3));
-        if (which) {
-            *which = index;
+    auto Document(Cursor& in, size_t* which = nullptr) -> Json
+    {
+        const auto k_Index = static_cast<size_t>(in.Small(3));
+        if (which)
+        {
+            *which = k_Index;
         }
-        return Json::Object().Set("uri", Json::String(uris[index]));
+        return Json::Object().Set("uri", Json::String(m_Uris[k_Index]));
     }
-    Json located(Cursor& in) {
-        auto document_id = document(in);
-        return Json::Object()
-            .Set("textDocument", std::move(document_id))
-            .Set("position", position(in));
+    auto Located(Cursor& in) -> Json
+    {
+        auto documentId = Document(in);
+        return Json::Object().Set("textDocument", std::move(documentId)).Set("position", Position(in));
     }
-    void request(const char* method, Json params) {
-        frame(Json::Object()
+    void Request(const char* method, Json params)
+    {
+        Frame(Json::Object()
                   .Set("jsonrpc", Json::String("2.0"))
-                  .Set("id", Json::Number(next_id++))
+                  .Set("id", Json::Number(m_NextId++))
                   .Set("method", Json::String(method))
                   .Set("params", std::move(params)));
     }
-    void notify(const char* method, Json params) {
-        frame(Json::Object()
+    void Notify(const char* method, Json params)
+    {
+        Frame(Json::Object()
                   .Set("jsonrpc", Json::String("2.0"))
                   .Set("method", Json::String(method))
                   .Set("params", std::move(params)));
     }
-    Json hierarchy_item(Cursor& in) {
-        auto document_id = document(in);
+    auto HierarchyItem(Cursor& in) -> Json
+    {
+        auto documentId = Document(in);
         auto item = Json::Object()
-                        .Set("name", Json::String(in.text()))
-                        .Set("kind", Json::Number(in.small(30)))
-                        .Set("uri", Json::String(*document_id.StringAt("uri")))
-                        .Set("range", range(in))
-                        .Set("selectionRange", range(in));
-        if (in.small(2)) {
-            item.Set("data", Json::String(in.text())); // never trusted: re-resolved
+                        .Set("name", Json::String(in.Text()))
+                        .Set("kind", Json::Number(in.Small(30)))
+                        .Set("uri", Json::String(*documentId.StringAt("uri")))
+                        .Set("range", Range(in))
+                        .Set("selectionRange", Range(in));
+        if (in.Small(2))
+        {
+            item.Set("data", Json::String(in.Text())); // never trusted: re-resolved
         }
         return item;
     }
 
-    void watched(const fs::path& path, int64_t type) {
-        notify("workspace/didChangeWatchedFiles",
-               Json::Object().Set(
-                   "changes",
-                   Json::Array().Push(Json::Object()
-                                          .Set("uri", Json::String(Agni::Lsp::PathUri(path)))
-                                          .Set("type", Json::Number(type)))));
+    void Watched(const Fs::path& path, int64_t type)
+    {
+        Notify("workspace/didChangeWatchedFiles",
+               Json::Object().Set("changes", Json::Array().Push(Json::Object()
+                                                                    .Set("uri", Json::String(Agni::Lsp::PathUri(path)))
+                                                                    .Set("type", Json::Number(type)))));
     }
     // Opcode 31: package changes on disk, applied before the session runs (decode only builds
     // the stream), then announced as watched-file events.
-    void disk(Cursor& in) {
-        const auto& root = workspace_root();
-        switch (in.small(8)) {
-        case 1: {
-            const auto which = in.small(3);
-            const char* const bases[] = {util_text, extra_text, lib_text};
-            const fs::path files[] = {root / "src" / "util.agni", root / "src" / "extra.agni",
-                                      root / "lib" / "src" / "lib.agni"};
-            if (which == 2) {
-                put_lib();
+    void Disk(Cursor& in)
+    {
+        const auto& root = WorkspaceRoot();
+        switch (in.Small(8))
+        {
+        case 1:
+        {
+            const auto k_Which = in.Small(3);
+            const char* const k_Bases[] = {k_UtilText, k_ExtraText, k_LibText};
+            const Fs::path k_Files[] = {root / "src" / "util.agni", root / "src" / "extra.agni",
+                                        root / "lib" / "src" / "lib.agni"};
+            if (k_Which == 2)
+            {
+                PutLib();
             }
-            dirty = true;
-            put(files[which], bases[which] + in.text());
-            watched(files[which], 2);
+            g_Dirty = true;
+            Put(k_Files[k_Which], k_Bases[k_Which] + in.Text());
+            Watched(k_Files[k_Which], 2);
             break;
         }
-        case 2: {
-            const auto file = root / "src" / (in.small(2) ? "util.agni" : "main.agni");
+        case 2:
+        {
+            const auto k_File = root / "src" / (in.Small(2) ? "util.agni" : "main.agni");
             std::error_code error;
-            dirty = true;
-            fs::remove(file, error);
-            watched(file, 3);
+            g_Dirty = true;
+            Fs::remove(k_File, error);
+            Watched(k_File, 3);
             break;
         }
-        case 3: {
-            const auto variant = static_cast<size_t>(in.small(4));
-            dirty = true;
-            if (variant == 2) {
-                put_lib();
+        case 3:
+        {
+            const auto k_Variant = static_cast<size_t>(in.Small(4));
+            g_Dirty = true;
+            if (k_Variant == 2)
+            {
+                PutLib();
             }
-            put(root / "agni.toml", manifest_variants[variant]);
-            watched(root / "agni.toml", 2);
+            Put(root / "agni.toml", k_ManifestVariants[k_Variant]);
+            Watched(root / "agni.toml", 2);
             break;
         }
-        case 4: {
+        case 4:
+        {
             // A second package opened as its own workspace folder.
-            dirty = true;
-            put_lib();
-            const auto folder = Json::Object()
-                                    .Set("uri", Json::String(Agni::Lsp::PathUri(root / "lib")))
-                                    .Set("name", Json::String("lib"));
-            notify("workspace/didChangeWorkspaceFolders",
-                   Json::Object().Set("event", Json::Object()
-                                                   .Set("added", Json::Array().Push(folder))
-                                                   .Set("removed", Json::Array())));
+            g_Dirty = true;
+            PutLib();
+            const auto k_Folder = Json::Object()
+                                      .Set("uri", Json::String(Agni::Lsp::PathUri(root / "lib")))
+                                      .Set("name", Json::String("lib"));
+            Notify(
+                "workspace/didChangeWorkspaceFolders",
+                Json::Object().Set(
+                    "event", Json::Object().Set("added", Json::Array().Push(k_Folder)).Set("removed", Json::Array())));
             break;
         }
         default:
-            request("agni/stats", Json::Object());
+            Request("agni/stats", Json::Object());
             break;
         }
     }
 
-  public:
-    Session() {
-        const auto& root = workspace_root();
-        uris = {Agni::Lsp::PathUri(root / "src" / "main.agni"),
-                Agni::Lsp::PathUri(root / "src" / "util.agni"),
-                Agni::Lsp::PathUri(root / "src" / "extra.agni")}; // never on disk
-        const auto capabilities =
+public:
+    Session()
+    {
+        const auto& root = WorkspaceRoot();
+        m_Uris = {Agni::Lsp::PathUri(root / "src" / "main.agni"), Agni::Lsp::PathUri(root / "src" / "util.agni"),
+                  Agni::Lsp::PathUri(root / "src" / "extra.agni")}; // never on disk
+        const auto k_Capabilities =
             Json::Object()
                 .Set("textDocument",
-                     Json::Object().Set(
-                         "completion", Json::Object().Set("completionItem",
-                                                          Json::Object().Set("snippetSupport",
-                                                                             Json::Boolean(true)))))
-                .Set(
-                    "workspace",
-                    Json::Object()
-                        .Set("inlayHint", Json::Object().Set("refreshSupport", Json::Boolean(true)))
-                        .Set("didChangeWatchedFiles",
-                             Json::Object().Set("dynamicRegistration", Json::Boolean(true))));
-        request("initialize",
-                Json::Object()
-                    .Set("processId", Json{})
-                    .Set("rootUri", Json::String(Agni::Lsp::PathUri(root)))
-                    .Set("capabilities", capabilities)
-                    .Set("initializationOptions",
-                         Json::Object().Set("agni",
-                                            Json::Object().Set("testing", Json::Boolean(true)))));
-        notify("initialized", Json::Object());
+                     Json::Object().Set("completion",
+                                        Json::Object().Set("completionItem",
+                                                           Json::Object().Set("snippetSupport", Json::Boolean(true)))))
+                .Set("workspace",
+                     Json::Object()
+                         .Set("inlayHint", Json::Object().Set("refreshSupport", Json::Boolean(true)))
+                         .Set("didChangeWatchedFiles", Json::Object().Set("dynamicRegistration", Json::Boolean(true))));
+        Request("initialize", Json::Object()
+                                  .Set("processId", Json{})
+                                  .Set("rootUri", Json::String(Agni::Lsp::PathUri(root)))
+                                  .Set("capabilities", k_Capabilities)
+                                  .Set("initializationOptions",
+                                       Json::Object().Set("agni", Json::Object().Set("testing", Json::Boolean(true)))));
+        Notify("initialized", Json::Object());
     }
     // False (input skipped) when a raw message names a path outside the scratch package.
-    bool raw(const uint8_t* data, size_t size) {
+    auto Raw(const uint8_t* data, size_t size) -> bool
+    {
         std::string rest(reinterpret_cast<const char*>(data), size);
         std::vector<Agni::Lsp::Frame> frames;
         (void)Agni::Lsp::TakeFrames(rest, frames);
-        for (const auto& frame : frames) {
-            if (names_outside(frame.m_Body)) {
+        for (const auto& frame : frames)
+        {
+            if (NamesOutside(frame.m_Body))
+            {
                 return false;
             }
         }
-        stream.append(reinterpret_cast<const char*>(data), size);
+        m_Stream.append(reinterpret_cast<const char*>(data), size);
         return true;
     }
-    void decode(Cursor& in) {
-        const char* const bases[] = {main_text, util_text, extra_text};
-        for (size_t steps = 0; !in.done() && steps < 64; ++steps) {
-            switch (in.small(32)) {
-            case 0: {
+    void Decode(Cursor& in)
+    {
+        const char* const k_Bases[] = {k_MainText, k_UtilText, k_ExtraText};
+        for (size_t steps = 0; !in.Done() && steps < 64; ++steps)
+        {
+            switch (in.Small(32))
+            {
+            case 0:
+            {
                 size_t which = 0;
-                auto document_id = document(in, &which);
-                document_id.Set("languageId", Json::String("agni"))
-                    .Set("version", Json::Number(++versions[which]))
-                    .Set("text", Json::String(bases[which] + in.text()));
-                notify("textDocument/didOpen",
-                       Json::Object().Set("textDocument", std::move(document_id)));
+                auto documentId = Document(in, &which);
+                documentId.Set("languageId", Json::String("agni"))
+                    .Set("version", Json::Number(++m_Versions[which]))
+                    .Set("text", Json::String(k_Bases[which] + in.Text()));
+                Notify("textDocument/didOpen", Json::Object().Set("textDocument", std::move(documentId)));
                 break;
             }
             case 1:
-            case 2: {
+            case 2:
+            {
                 size_t which = 0;
-                auto document_id = document(in, &which);
-                document_id.Set("version", Json::Number(++versions[which]));
-                auto change = Json::Object().Set("text", Json::String(in.text()));
-                if (in.small(4)) {
-                    change.Set("range", range(in));
+                auto documentId = Document(in, &which);
+                documentId.Set("version", Json::Number(++m_Versions[which]));
+                auto change = Json::Object().Set("text", Json::String(in.Text()));
+                if (in.Small(4))
+                {
+                    change.Set("range", Range(in));
                 }
-                notify("textDocument/didChange",
-                       Json::Object()
-                           .Set("textDocument", std::move(document_id))
-                           .Set("contentChanges", Json::Array().Push(std::move(change))));
+                Notify("textDocument/didChange", Json::Object()
+                                                     .Set("textDocument", std::move(documentId))
+                                                     .Set("contentChanges", Json::Array().Push(std::move(change))));
                 break;
             }
             case 3:
-                notify("textDocument/didClose", Json::Object().Set("textDocument", document(in)));
+                Notify("textDocument/didClose", Json::Object().Set("textDocument", Document(in)));
                 break;
             case 4:
-                notify("textDocument/didSave", Json::Object().Set("textDocument", document(in)));
+                Notify("textDocument/didSave", Json::Object().Set("textDocument", Document(in)));
                 break;
             case 5:
-                request("textDocument/hover", located(in));
+                Request("textDocument/hover", Located(in));
                 break;
             case 6:
-                request("textDocument/definition", located(in));
+                Request("textDocument/definition", Located(in));
                 break;
             case 7:
-                request("textDocument/completion", located(in));
+                Request("textDocument/completion", Located(in));
                 break;
             case 8:
-                request("textDocument/signatureHelp", located(in));
+                Request("textDocument/signatureHelp", Located(in));
                 break;
-            case 9: {
-                auto params = located(in);
-                params.Set("context", Json::Object().Set("includeDeclaration",
-                                                         Json::Boolean(in.small(2) != 0)));
-                request("textDocument/references", std::move(params));
+            case 9:
+            {
+                auto params = Located(in);
+                params.Set("context", Json::Object().Set("includeDeclaration", Json::Boolean(in.Small(2) != 0)));
+                Request("textDocument/references", std::move(params));
                 break;
             }
             case 10:
-                request("textDocument/documentHighlight", located(in));
+                Request("textDocument/documentHighlight", Located(in));
                 break;
             case 11:
-                request("textDocument/prepareRename", located(in));
+                Request("textDocument/prepareRename", Located(in));
                 break;
-            case 12: {
-                auto params = located(in);
-                params.Set("newName", Json::String(in.small(2) ? "renamed" : in.text()));
-                request("textDocument/rename", std::move(params));
+            case 12:
+            {
+                auto params = Located(in);
+                params.Set("newName", Json::String(in.Small(2) ? "renamed" : in.Text()));
+                Request("textDocument/rename", std::move(params));
                 break;
             }
             case 13:
-                request("textDocument/semanticTokens/full",
-                        Json::Object().Set("textDocument", document(in)));
+                Request("textDocument/semanticTokens/full", Json::Object().Set("textDocument", Document(in)));
                 break;
-            case 14: {
-                auto document_id = document(in);
-                request(
+            case 14:
+            {
+                auto documentId = Document(in);
+                Request(
                     "textDocument/semanticTokens/full/delta",
                     Json::Object()
-                        .Set("textDocument", std::move(document_id))
-                        .Set("previousResultId",
-                             Json::String(in.small(2) ? std::to_string(in.small(8)) : in.text())));
+                        .Set("textDocument", std::move(documentId))
+                        .Set("previousResultId", Json::String(in.Small(2) ? std::to_string(in.Small(8)) : in.Text())));
                 break;
             }
             case 15:
-            case 16: {
-                const bool hints = in.small(2) != 0;
-                auto document_id = document(in);
-                request(hints ? "textDocument/inlayHint" : "textDocument/semanticTokens/range",
-                        Json::Object()
-                            .Set("textDocument", std::move(document_id))
-                            .Set("range", range(in)));
+            case 16:
+            {
+                const bool k_Hints = in.Small(2) != 0;
+                auto documentId = Document(in);
+                Request(k_Hints ? "textDocument/inlayHint" : "textDocument/semanticTokens/range",
+                        Json::Object().Set("textDocument", std::move(documentId)).Set("range", Range(in)));
                 break;
             }
-            case 17: {
-                auto document_id = document(in);
-                auto where = range(in);
+            case 17:
+            {
+                auto documentId = Document(in);
+                auto where = Range(in);
                 // Client diagnostics are never trusted: the server re-derives its own.
                 auto diagnostic = Json::Object()
-                                      .Set("range", range(in))
-                                      .Set("message", Json::String(in.text()))
-                                      .Set("code", Json::String(in.small(2) ? "E0101" : in.text()));
-                request("textDocument/codeAction",
-                        Json::Object()
-                            .Set("textDocument", std::move(document_id))
-                            .Set("range", std::move(where))
-                            .Set("context",
-                                 Json::Object().Set("diagnostics",
-                                                    Json::Array().Push(std::move(diagnostic)))));
+                                      .Set("range", Range(in))
+                                      .Set("message", Json::String(in.Text()))
+                                      .Set("code", Json::String(in.Small(2) ? "E0101" : in.Text()));
+                Request(
+                    "textDocument/codeAction",
+                    Json::Object()
+                        .Set("textDocument", std::move(documentId))
+                        .Set("range", std::move(where))
+                        .Set("context", Json::Object().Set("diagnostics", Json::Array().Push(std::move(diagnostic)))));
                 break;
             }
             case 18:
-                request("textDocument/prepareCallHierarchy", located(in));
+                Request("textDocument/prepareCallHierarchy", Located(in));
                 break;
             case 19:
             case 20:
-                request(in.small(2) ? "callHierarchy/incomingCalls" : "callHierarchy/outgoingCalls",
-                        Json::Object().Set("item", hierarchy_item(in)));
+                Request(in.Small(2) ? "callHierarchy/incomingCalls" : "callHierarchy/outgoingCalls",
+                        Json::Object().Set("item", HierarchyItem(in)));
                 break;
             case 21:
-                request("workspace/symbol", Json::Object().Set("query", Json::String(in.text())));
+                Request("workspace/symbol", Json::Object().Set("query", Json::String(in.Text())));
                 break;
             case 22:
-                request("textDocument/documentSymbol",
-                        Json::Object().Set("textDocument", document(in)));
+                Request("textDocument/documentSymbol", Json::Object().Set("textDocument", Document(in)));
                 break;
             case 23:
-                request("textDocument/foldingRange",
-                        Json::Object().Set("textDocument", document(in)));
+                Request("textDocument/foldingRange", Json::Object().Set("textDocument", Document(in)));
                 break;
-            case 24: {
-                auto document_id = document(in);
-                request("textDocument/selectionRange",
-                        Json::Object()
-                            .Set("textDocument", std::move(document_id))
-                            .Set("positions", Json::Array().Push(position(in))));
+            case 24:
+            {
+                auto documentId = Document(in);
+                Request("textDocument/selectionRange", Json::Object()
+                                                           .Set("textDocument", std::move(documentId))
+                                                           .Set("positions", Json::Array().Push(Position(in))));
                 break;
             }
             case 25:
-                request("textDocument/formatting",
-                        Json::Object()
-                            .Set("textDocument", document(in))
-                            .Set("options", Json::Object()
-                                                .Set("tabSize", Json::Number(4))
-                                                .Set("insertSpaces", Json::Boolean(true))));
+                Request(
+                    "textDocument/formatting",
+                    Json::Object()
+                        .Set("textDocument", Document(in))
+                        .Set("options",
+                             Json::Object().Set("tabSize", Json::Number(4)).Set("insertSpaces", Json::Boolean(true))));
                 break;
-            case 26: {
-                auto document_id = document(in);
-                request("textDocument/rangeFormatting",
-                        Json::Object()
-                            .Set("textDocument", std::move(document_id))
-                            .Set("range", range(in))
-                            .Set("options", Json::Object()
-                                                .Set("tabSize", Json::Number(4))
-                                                .Set("insertSpaces", Json::Boolean(true))));
+            case 26:
+            {
+                auto documentId = Document(in);
+                Request(
+                    "textDocument/rangeFormatting",
+                    Json::Object()
+                        .Set("textDocument", std::move(documentId))
+                        .Set("range", Range(in))
+                        .Set("options",
+                             Json::Object().Set("tabSize", Json::Number(4)).Set("insertSpaces", Json::Boolean(true))));
                 break;
             }
             case 27:
-                notify("$/cancelRequest",
-                       Json::Object().Set("id", Json::Number(next_id + in.small(3) - 1)));
+                Notify("$/cancelRequest", Json::Object().Set("id", Json::Number(m_NextId + in.Small(3) - 1)));
                 break;
-            case 28: {
-                auto document_id = document(in);
-                notify(
-                    "workspace/didChangeWatchedFiles",
-                    Json::Object().Set(
-                        "changes", Json::Array().Push(
-                                       Json::Object()
-                                           .Set("uri", Json::String(*document_id.StringAt("uri")))
-                                           .Set("type", Json::Number(1 + in.small(3))))));
+            case 28:
+            {
+                auto documentId = Document(in);
+                Notify("workspace/didChangeWatchedFiles",
+                       Json::Object().Set("changes",
+                                          Json::Array().Push(Json::Object()
+                                                                 .Set("uri", Json::String(*documentId.StringAt("uri")))
+                                                                 .Set("type", Json::Number(1 + in.Small(3))))));
                 break;
             }
             case 29:
-                notify("workspace/didChangeConfiguration",
+                Notify("workspace/didChangeConfiguration",
                        Json::Object().Set(
                            "settings",
                            Json::Object().Set(
-                               "agni",
-                               Json::Object().Set(
-                                   "inlayHints",
-                                   Json::Object()
-                                       .Set("bindingTypes", Json::Boolean(in.small(2) != 0))
-                                       .Set("parameterNames", Json::Boolean(in.small(2) != 0))
-                                       .Set("borrowSources", Json::Boolean(in.small(2) != 0))))));
+                               "agni", Json::Object().Set(
+                                           "inlayHints", Json::Object()
+                                                             .Set("bindingTypes", Json::Boolean(in.Small(2) != 0))
+                                                             .Set("parameterNames", Json::Boolean(in.Small(2) != 0))
+                                                             .Set("borrowSources", Json::Boolean(in.Small(2) != 0))))));
                 break;
-            case 30: {
+            case 30:
+            {
                 // Remove or re-add the package root (an outside folder is never touched).
-                const auto folder =
-                    Json::Object()
-                        .Set("uri", Json::String(Agni::Lsp::PathUri(workspace_root())))
-                        .Set("name", Json::String("demo"));
-                const bool remove = in.small(2) != 0;
-                notify(
-                    "workspace/didChangeWorkspaceFolders",
-                    Json::Object().Set(
-                        "event",
-                        Json::Object()
-                            .Set("added", remove ? Json::Array() : Json::Array().Push(folder))
-                            .Set("removed", remove ? Json::Array().Push(folder) : Json::Array())));
+                const auto k_Folder = Json::Object()
+                                          .Set("uri", Json::String(Agni::Lsp::PathUri(WorkspaceRoot())))
+                                          .Set("name", Json::String("demo"));
+                const bool k_Remove = in.Small(2) != 0;
+                Notify("workspace/didChangeWorkspaceFolders",
+                       Json::Object().Set(
+                           "event", Json::Object()
+                                        .Set("added", k_Remove ? Json::Array() : Json::Array().Push(k_Folder))
+                                        .Set("removed", k_Remove ? Json::Array().Push(k_Folder) : Json::Array())));
                 break;
             }
             default:
-                disk(in);
+                Disk(in);
                 break;
             }
         }
     }
-    std::vector<Agni::Lsp::Frame> finish() {
-        request("shutdown", Json{});
-        notify("exit", Json::Object());
+    auto Finish() -> std::vector<Agni::Lsp::Frame>
+    {
+        Request("shutdown", Json{});
+        Notify("exit", Json::Object());
         std::vector<Agni::Lsp::Frame> frames;
-        const auto fatal = Agni::Lsp::TakeFrames(stream, frames);
-        if (!fatal.empty()) {
-            frames.push_back({{}, false, fatal});
+        const auto k_Fatal = Agni::Lsp::TakeFrames(m_Stream, frames);
+        if (!k_Fatal.empty())
+        {
+            frames.push_back({{}, false, k_Fatal});
         }
         frames.push_back({{}, true, {}});
         return frames;
@@ -558,78 +598,100 @@ class Session {
 };
 
 // Replay `--echo`: print every server message, to check what a seed reaches.
-bool echo = false;
-size_t skipped_raw = 0; // raw inputs naming paths outside the scratch package
-void ignore(const std::string& text) {
-    if (echo) {
+bool g_Echo = false;
+size_t g_SkippedRaw = 0; // raw inputs naming paths outside the scratch package
+void Ignore(const std::string& text)
+{
+    if (g_Echo)
+    {
         std::printf("%s\n", text.c_str());
     }
 }
-void internal_error(const std::string& what) {
-    crash("internal error", what);
+void InternalError(const std::string& what)
+{
+    Crash("internal error", what);
 }
 } // namespace
 
-extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
-    static const bool ready = [] {
-        Agni::Lsp::g_TransportHooks.m_Output = ignore;
-        Agni::Lsp::g_TransportHooks.m_Log = ignore;
-        Agni::Lsp::g_TransportHooks.m_InternalError = internal_error;
+extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
+{
+    static const bool k_Ready = []
+    {
+        Agni::Lsp::g_TransportHooks.m_Output = Ignore;
+        Agni::Lsp::g_TransportHooks.m_Log = Ignore;
+        Agni::Lsp::g_TransportHooks.m_InternalError = InternalError;
         Agni::SetErrorLimit(Agni::Lsp::k_MaxDocumentErrors);
         return true;
     }();
-    (void)ready;
-    reset_workspace();
+    (void)k_Ready;
+    ResetWorkspace();
     Session session;
-    if (size > 0 && data[0] % 2 == 0) {
-        if (!session.raw(data + 1, size - 1)) {
-            ++skipped_raw;
+    if (size > 0 && data[0] % 2 == 0)
+    {
+        if (!session.Raw(data + 1, size - 1))
+        {
+            ++g_SkippedRaw;
             return 0;
         }
-    } else if (size > 0) {
+    }
+    else if (size > 0)
+    {
         Cursor in(data + 1, size - 1);
-        session.decode(in);
+        session.Decode(in);
     }
     Agni::Lsp::Inbox inbox;
-    inbox.Push(session.finish());
+    inbox.Push(session.Finish());
     (void)Agni::Lsp::Server(inbox).Run();
     return 0;
 }
 
 #ifndef CRUX_LIBFUZZER
-int main(int argc, char** argv) {
+auto main(int argc, char** argv) -> int
+{
     size_t inputs = 0;
-    auto replay = [&](const fs::path& path) {
-        const auto text = Agni::TryReadWholeFile(path);
-        if (!text) {
-            throw std::runtime_error(text.error());
+    const auto k_Replay = [&](const Fs::path& path)
+    {
+        const auto k_Text = Agni::TryReadWholeFile(path);
+        if (!k_Text)
+        {
+            throw std::runtime_error(k_Text.error());
         }
-        LLVMFuzzerTestOneInput(reinterpret_cast<const uint8_t*>(text->data()), text->size());
+        LLVMFuzzerTestOneInput(reinterpret_cast<const uint8_t*>(k_Text->data()), k_Text->size());
         ++inputs;
     };
-    try {
-        for (int i = 1; i < argc; ++i) {
-            const fs::path path = argv[i];
-            if (path == "--echo") {
-                echo = true;
-            } else if (fs::is_directory(path)) {
-                for (const auto& entry : fs::recursive_directory_iterator(path)) {
-                    if (entry.is_regular_file()) {
-                        replay(entry.path());
+    try
+    {
+        for (int i = 1; i < argc; ++i)
+        {
+            const Fs::path k_Path = argv[i];
+            if (k_Path == "--echo")
+            {
+                g_Echo = true;
+            }
+            else if (Fs::is_directory(k_Path))
+            {
+                for (const auto& entry : Fs::recursive_directory_iterator(k_Path))
+                {
+                    if (entry.is_regular_file())
+                    {
+                        k_Replay(entry.path());
                     }
                 }
-            } else {
-                replay(path);
+            }
+            else
+            {
+                k_Replay(k_Path);
             }
         }
         std::error_code error;
-        fs::remove_all(workspace_root(), error);
-    } catch (const std::exception& error) {
+        Fs::remove_all(WorkspaceRoot(), error);
+    }
+    catch (const std::exception& error)
+    {
         std::fprintf(stderr, "input %zu escaped with an exception: %s\n", inputs + 1, error.what());
         return 1;
     }
-    std::printf("replayed %zu lsp sessions (%zu raw skipped: outside paths)\n", inputs,
-                skipped_raw);
+    std::printf("replayed %zu lsp sessions (%zu raw skipped: outside paths)\n", inputs, g_SkippedRaw);
     return inputs ? 0 : 1;
 }
 #endif

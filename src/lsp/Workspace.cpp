@@ -451,7 +451,7 @@ private:
         ResolutionIndex resolution;
         std::optional<Program> program;
         BuildConfig build{m_Job.m_Target};
-        build.test_build = m_Job.m_TestBuild;
+        build.m_TestBuild = m_Job.m_TestBuild;
         program.emplace(LoadProgramPartial(entry, std::move(module), root.m_Path, root.m_Plan.get(), build, k_Sources));
         if (CurrentThreadBail() == ThreadBailKind::Cancelled)
         {

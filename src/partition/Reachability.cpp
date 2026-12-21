@@ -34,8 +34,8 @@ namespace Agni
 
 using ReachInternal::CollectConcreteNominalsImpl;
 using ReachInternal::ForEachDynConformanceMethod;
-using typed_walk::walk_reach_expr_impl;
-using typed_walk::walk_reach_stmt_impl;
+using TypedWalk::WalkReachExprImpl;
+using TypedWalk::WalkReachStmtImpl;
 
 auto ReachabilityEnabled(const ReachabilityOptions& opts) -> bool
 {
@@ -227,11 +227,11 @@ auto ComputeReachability(const Program& program, Partition& partition, const Rea
         markType(c->m_Type);
         if (c->m_Expr)
         {
-            walk_reach_expr_impl(
+            WalkReachExprImpl(
                 *c->m_Expr, walkExprNode,
                 [&](const Stmt& st)
                 {
-                    walk_reach_stmt_impl(st, walkExprNode, markType);
+                    WalkReachStmtImpl(st, walkExprNode, markType);
                 },
                 markType);
         }
@@ -250,11 +250,11 @@ auto ComputeReachability(const Program& program, Partition& partition, const Rea
             {
                 const size_t k_SavedUnit = activeUnit;
                 activeUnit = g->m_Unit;
-                walk_reach_expr_impl(
+                WalkReachExprImpl(
                     *g->m_Initializer, walkExprNode,
                     [&](const Stmt& st)
                     {
-                        walk_reach_stmt_impl(st, walkExprNode, markType);
+                        WalkReachStmtImpl(st, walkExprNode, markType);
                     },
                     markType);
                 activeUnit = k_SavedUnit;
@@ -441,7 +441,7 @@ auto ComputeReachability(const Program& program, Partition& partition, const Rea
         }
         if (f.m_Body)
         {
-            walk_reach_stmt_impl(*f.m_Body, walkExprNode, markType);
+            WalkReachStmtImpl(*f.m_Body, walkExprNode, markType);
         }
     };
 

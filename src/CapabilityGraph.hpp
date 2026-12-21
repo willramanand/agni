@@ -7,54 +7,60 @@
 #include <variant>
 #include <vector>
 
-namespace Agni {
+namespace Agni
+{
 struct Structure;
 struct Enumeration;
 
 // Signatures need provisional answers. Instances made later, including
 // generated closures and tuples, use the same field rules.
-bool instance_linear_root(const Structure& instance, bool declared_linear);
-void settle_instance_traits(Structure& instance, bool no_padding = false,
-                            bool strict_promises = false);
-void settle_instance_traits(Enumeration& instance, bool strict_promises = false);
-void settle_fields(Structure& structure, bool no_padding = false, bool strict_promises = false);
-bool marker_override_is_redundant(const Structure& item, CapProp prop);
-bool marker_override_is_redundant(const Enumeration& item, CapProp prop);
+auto InstanceLinearRoot(const Structure& instance, bool declaredLinear) -> bool;
+void SettleInstanceTraits(Structure const& instance, bool noPadding = false, bool strictPromises = false);
+void SettleInstanceTraits(Enumeration const& instance, bool strictPromises = false);
+void SettleFields(Structure const& structure, bool noPadding = false, bool strictPromises = false);
+auto MarkerOverrideIsRedundant(const Structure& item, CapProp prop) -> bool;
+auto MarkerOverrideIsRedundant(const Enumeration& item, CapProp prop) -> bool;
 
 // One signature phase, after layout validation and before body workers.
 // The program owns the declaration and canonical specialization objects.
-class CapabilityGraph {
-    struct Entry {
-        std::variant<Structure*, Enumeration*> item;
-        bool interior;
-        bool no_padding;
+class CapabilityGraph
+{
+    struct Entry
+    {
+        std::variant<Structure*, Enumeration*> m_Item;
+        bool m_Interior;
+        bool m_NoPadding;
     };
-    std::vector<Entry> entries;
-    std::shared_ptr<CapFormulaGraph> formula_graph;
-    bool strict_promises = false;
+    std::vector<Entry> m_Entries;
+    std::shared_ptr<CapFormulaGraph> m_FormulaGraph;
+    bool m_StrictPromises = false;
 
-  public:
-    struct Work {
-        size_t nodes = 0;
-        size_t edges = 0;
-        size_t components = 0;
-        size_t evaluations = 0;
-        size_t prop_nodes = 0;
-        size_t prop_edges = 0;
-        size_t prop_components = 0;
-        size_t prop_evaluations = 0;
-        size_t formula_nodes = 0;
-        size_t formula_edges = 0;
+public:
+    struct Work
+    {
+        size_t m_Nodes = 0;
+        size_t m_Edges = 0;
+        size_t m_Components = 0;
+        size_t m_Evaluations = 0;
+        size_t m_PropNodes = 0;
+        size_t m_PropEdges = 0;
+        size_t m_PropComponents = 0;
+        size_t m_PropEvaluations = 0;
+        size_t m_FormulaNodes = 0;
+        size_t m_FormulaEdges = 0;
     };
 
-    void set_formula_graph(std::shared_ptr<CapFormulaGraph> graph) {
-        formula_graph = std::move(graph);
+    void SetFormulaGraph(std::shared_ptr<CapFormulaGraph> graph)
+    {
+        m_FormulaGraph = std::move(graph);
     }
-    void set_strict_promises(bool strict) noexcept {
-        strict_promises = strict;
+    void SetStrictPromises(bool strict) noexcept
+    {
+        m_StrictPromises = strict;
     }
-    void add(Structure& structure, bool interior = false, bool no_padding = false);
-    void add(Enumeration& enumeration);
-    Work settle() const;
+    void Add(Structure& structure, bool interior = false, bool noPadding = false);
+    void Add(Enumeration& enumeration);
+    [[nodiscard]]
+    auto Settle() const -> Work;
 };
 } // namespace Agni

@@ -69,7 +69,7 @@ auto StageBodyChanges(const Program& program, const std::vector<DirtyUnitInput>&
         }
         std::optional<BuildConfig> pkgBuild;
         if (!TrySelectTarget(*tmpUnit.m_Source, tmpUnit.m_Module,
-                             program.m_Build.for_package(oldUnit.m_PackageId, pkgBuild), item.m_Inactive))
+                             program.m_Build.ForPackage(oldUnit.m_PackageId, pkgBuild), item.m_Inactive))
         {
             return std::nullopt;
         }

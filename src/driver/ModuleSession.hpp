@@ -20,11 +20,11 @@ struct BodySkips;
 
 // Session overloads accept precomputed units and body selections.
 auto LoadProgram(Source& entry, Module module, const std::filesystem::path& root, const SourcePlan* sourcePlan,
-                 const BuildConfig& build, const BodySkips* skips, const StdSnapshot* stdSnapshot = nullptr,
+                 const struct BuildConfig& build, const BodySkips* skips, const StdSnapshot* stdSnapshot = nullptr,
                  bool declOnlyStd = false) -> Program;
 
 auto LoadProgramWithPkgSnapshots(Source& entry, Module module, const std::filesystem::path& root,
-                                 const SourcePlan* sourcePlan, const BuildConfig& build,
+                                 const SourcePlan* sourcePlan, const struct BuildConfig& build,
                                  const BodySkips* skips = nullptr, const StdSnapshot* stdSnapshot = nullptr,
                                  const std::unordered_map<std::string, const PackageSnapshot*>* pkgSnapshots = nullptr,
                                  const std::unordered_map<std::string, std::filesystem::path>* pkgRoots = nullptr,
@@ -32,7 +32,7 @@ auto LoadProgramWithPkgSnapshots(Source& entry, Module module, const std::filesy
 
 // Internal frontend hooks for declaration-only loading.
 auto LoadProgramDeclOnlyStd(Source& entry, Module module, const std::filesystem::path& root,
-                            const SourcePlan* sourcePlan, const BuildConfig& build, const BodySkips* skips = nullptr,
-                            const StdSnapshot* stdSnapshot = nullptr) -> Program;
+                            const SourcePlan* sourcePlan, const struct BuildConfig& build,
+                            const BodySkips* skips = nullptr, const StdSnapshot* stdSnapshot = nullptr) -> Program;
 
 } // namespace Agni

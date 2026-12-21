@@ -32,11 +32,11 @@ auto CheckDiagnosticRecords() -> bool
     const auto k_Messages = [&](bool structured)
     {
         std::vector<std::string> result;
-        Agni::for_each_related(error, structured,
-                               [&](const auto&, const auto& text)
-                               {
-                                   result.push_back(text);
-                               });
+        Agni::ForEachRelated(error, structured,
+                             [&](const auto&, const auto& text)
+                             {
+                                 result.push_back(text);
+                             });
         return result;
     };
     return k_Messages(false) == std::vector<std::string>{"here"} &&

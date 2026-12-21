@@ -49,18 +49,18 @@ struct Capture final
     std::streambuf* m_PreviousErrors;
 
     Capture(Agni::StageMap& stages, std::ostringstream& lines)
-        : m_PreviousStages(Agni::active_stages), m_PreviousErrors(std::cerr.rdbuf(lines.rdbuf()))
+        : m_PreviousStages(Agni::g_ActiveStages), m_PreviousErrors(std::cerr.rdbuf(lines.rdbuf()))
     {
-        Agni::active_stages = &stages;
-        Agni::progress::set_capture_stderr(true);
+        Agni::g_ActiveStages = &stages;
+        Agni::Progress::SetCaptureStderr(true);
     }
     Capture(const Capture&) = delete;
     auto operator=(const Capture&) -> Capture& = delete;
     ~Capture()
     {
-        Agni::progress::set_capture_stderr(false);
+        Agni::Progress::SetCaptureStderr(false);
         std::cerr.rdbuf(m_PreviousErrors);
-        Agni::active_stages = m_PreviousStages;
+        Agni::g_ActiveStages = m_PreviousStages;
     }
 };
 
@@ -84,13 +84,13 @@ auto CheckRequest(std::size_t workers, bool reject) -> bool
     bool stopped = false;
     {
         const Capture k_Capture(stages, lines);
-        const Agni::progress::Session k_Session;
-        if (!Agni::progress::start(Agni::progress::Mode::plain))
+        const Agni::Progress::Session k_Session;
+        if (!Agni::Progress::Start(Agni::Progress::Mode::Plain))
         {
             return false;
         }
         Agni::ClearThreadBail();
-        const auto k_Report = Agni::progress::CurrentPassReport();
+        const auto k_Report = Agni::Progress::CurrentPassReport();
         Agni::Check(program, false, nullptr, &k_Report);
         if (Agni::HasThreadBail())
         {
@@ -106,11 +106,11 @@ auto CheckRequest(std::size_t workers, bool reject) -> bool
     }
     const auto k_Text = lines.str();
     const auto k_Borrow = k_Text.find("\nprogress: borrow 2/2 ");
-    return stopped == reject && counters.user.m_BodiesChecked == 1 && counters.standard.m_BodiesChecked == 1 &&
-           counters.user.m_BorrowRuns == 1 && counters.standard.m_BorrowRuns == 1 && stages.size() == 10 &&
+    return stopped == reject && counters.m_User.m_BodiesChecked == 1 && counters.m_Standard.m_BodiesChecked == 1 &&
+           counters.m_User.m_BorrowRuns == 1 && counters.m_Standard.m_BorrowRuns == 1 && stages.size() == 10 &&
            stages.contains("resolve_and_typecheck.bodies") && k_Text.starts_with("progress: check 2/2 ") &&
            k_Borrow != std::string::npos && k_Text.find('\n', k_Borrow + 1) == k_Text.size() - 1 &&
-           !Agni::progress::enabled() && !Agni::progress::state.item && !Agni::progress::state.phase;
+           !Agni::Progress::Enabled() && !Agni::Progress::g_State.m_Item && !Agni::Progress::g_State.m_Phase;
 }
 
 // A failed dependency reaches the file error limit before its importer is
@@ -133,20 +133,20 @@ auto CheckRetry(std::size_t workers, std::uint64_t& work) -> bool
     bool stopped = false;
     {
         const Capture k_Capture(stages, lines);
-        const Agni::progress::Session k_Session;
-        if (!Agni::progress::start(Agni::progress::Mode::plain))
+        const Agni::Progress::Session k_Session;
+        if (!Agni::Progress::Start(Agni::Progress::Mode::Plain))
         {
             return false;
         }
-        const auto k_Report = Agni::progress::CurrentPassReport();
+        const auto k_Report = Agni::Progress::CurrentPassReport();
         const auto k_Limit = Agni::ErrorLimit();
         Agni::SetErrorLimit(1);
         stopped = !Agni::TryCheckBorrows(program, work, false, nullptr, &k_Report);
         Agni::SetErrorLimit(k_Limit);
     }
     const auto& errors = program.m_Units.front()->m_Source->m_Diagnostics;
-    return stopped && !program.m_BorrowsChecked && counters.user.m_BorrowRuns == 0 &&
-           counters.standard.m_BorrowRuns == 1 && lines.str().starts_with("progress: borrow 1/2 ") &&
+    return stopped && !program.m_BorrowsChecked && counters.m_User.m_BorrowRuns == 0 &&
+           counters.m_Standard.m_BorrowRuns == 1 && lines.str().starts_with("progress: borrow 1/2 ") &&
            errors.size() == 2 && errors[0].m_Code == "E0202" && errors[1].m_Code == "E0002" && work > 0;
 }
 
@@ -164,16 +164,16 @@ auto CheckReentry() -> bool
     std::ostringstream lines;
     {
         const Capture k_Capture(stages, lines);
-        const Agni::progress::Session k_Session;
-        if (!Agni::progress::start(Agni::progress::Mode::plain))
+        const Agni::Progress::Session k_Session;
+        if (!Agni::Progress::Start(Agni::Progress::Mode::Plain))
         {
             return false;
         }
-        const Agni::progress::Scope k_Stage(Agni::progress::Stage::check, 2);
-        const auto k_Report = Agni::progress::CurrentPassReport();
+        const Agni::Progress::Scope k_Stage(Agni::Progress::Stage::Check, 2);
+        const auto k_Report = Agni::Progress::CurrentPassReport();
         Agni::Check(program, false, nullptr, &k_Report);
         // The nested check did not close the caller's stage.
-        if (!lines.str().empty() || Agni::progress::state.done != 2)
+        if (!lines.str().empty() || Agni::Progress::g_State.m_Done != 2)
         {
             return false;
         }
@@ -196,7 +196,7 @@ auto CheckReentry() -> bool
     {
         return false;
     }
-    return inner.m_BorrowRuns == 2 && outer.user.m_BodiesChecked == 2 && outer.user.m_BorrowRuns == 0 &&
+    return inner.m_BorrowRuns == 2 && outer.m_User.m_BodiesChecked == 2 && outer.m_User.m_BorrowRuns == 0 &&
            lines.str().starts_with("progress: check 2/2 ");
 }
 } // namespace

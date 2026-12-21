@@ -661,12 +661,12 @@ auto RunFormatter(int argc, char** argv) -> int
         for (auto& source : *sources)
         {
             // An implicit package-wide write must preserve generated receipts.
-            const auto k_Policy = policies.try_resolve(source);
+            const auto k_Policy = policies.TryResolve(source);
             if (!k_Policy)
             {
                 return k_Fail(FormatError("FMT0002", k_Policy.error()));
             }
-            if (!(*k_Policy)->generated)
+            if (!(*k_Policy)->m_Generated)
             {
                 paths.emplace_back(std::move(source), false);
             }

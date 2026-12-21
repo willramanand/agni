@@ -31,6 +31,7 @@
 #include <iostream>
 #include <optional>
 #include <random>
+#include <ranges>
 #include <set>
 #include <sstream>
 #include <string>
@@ -40,200 +41,252 @@
 #include <utility>
 #include <vector>
 
-namespace Agni::Project {
-namespace fs = std::filesystem;
-namespace {
+namespace Agni::Project
+{
+namespace Fs = std::filesystem;
+namespace
+{
 
-constexpr std::string_view default_upgrade_repo = "willramanand/agni";
-constexpr std::string_view default_github_api_url = "https://api.github.com";
-constexpr size_t max_upgrade_url_bytes = 2048;
-constexpr size_t max_api_response_bytes = size_t{4} * 1024 * 1024;
-constexpr size_t max_checksum_file_bytes = size_t{1} * 1024 * 1024;
-constexpr size_t max_archive_download_bytes = size_t{512} * 1024 * 1024;
-constexpr size_t max_archive_entries = 32768;
-constexpr unsigned upgrade_http_timeout_ms = 300 * 1000;
+constexpr std::string_view k_DefaultUpgradeRepo = "willramanand/agni";
+constexpr std::string_view k_DefaultGithubApiUrl = "https://api.github.com";
+constexpr size_t k_MaxUpgradeUrlBytes = 2048;
+constexpr size_t k_MaxApiResponseBytes = size_t{4} * 1024 * 1024;
+constexpr size_t k_MaxChecksumFileBytes = size_t{1} * 1024 * 1024;
+constexpr size_t k_MaxArchiveDownloadBytes = size_t{512} * 1024 * 1024;
+constexpr size_t k_MaxArchiveEntries = 32768;
+constexpr unsigned k_UpgradeHttpTimeoutMs = 300 * 1000;
 
-std::unexpected<Error> make_error(const std::string& code, const std::string& message) {
+auto MakeError(const std::string& code, const std::string& message) -> std::unexpected<Error>
+{
     return std::unexpected(Error(code, message));
 }
 
-std::string ascii_lower(std::string_view s) {
+auto AsciiLower(std::string_view s) -> std::string
+{
     std::string out(s);
-    for (char& c : out) {
+    for (char& c : out)
+    {
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
     return out;
 }
 
-std::string trim_copy(std::string_view sv) {
+auto TrimCopy(std::string_view sv) -> std::string
+{
     size_t b = 0;
-    while (b < sv.size() && (sv[b] == ' ' || sv[b] == '\t' || sv[b] == '\r' || sv[b] == '\n')) {
+    while (b < sv.size() && (sv[b] == ' ' || sv[b] == '\t' || sv[b] == '\r' || sv[b] == '\n'))
+    {
         ++b;
     }
     size_t e = sv.size();
-    while (e > b &&
-           (sv[e - 1] == ' ' || sv[e - 1] == '\t' || sv[e - 1] == '\r' || sv[e - 1] == '\n')) {
+    while (e > b && (sv[e - 1] == ' ' || sv[e - 1] == '\t' || sv[e - 1] == '\r' || sv[e - 1] == '\n'))
+    {
         --e;
     }
     return std::string(sv.substr(b, e - b));
 }
 
-std::string shown(std::string_view text) {
+auto Shown(std::string_view text) -> std::string
+{
     std::string out(text.substr(0, 256));
     std::replace_if(
         out.begin(), out.end(),
-        [](char c) {
-            const auto b = static_cast<unsigned char>(c);
-            return c != '\n' && (b < 0x20 || b >= 0x7f);
+        [](char c)
+        {
+            const auto k_B = static_cast<unsigned char>(c);
+            return c != '\n' && (k_B < 0x20 || k_B >= 0x7f);
         },
         '?');
     return out;
 }
 
-bool is_hex64(std::string_view text) {
-    return text.size() == 64 && std::all_of(text.begin(), text.end(), [](char c) {
-               return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
-           });
+auto IsHex64(std::string_view text) -> bool
+{
+    return text.size() == 64 && std::all_of(text.begin(), text.end(),
+                                            [](char c)
+                                            {
+                                                return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
+                                                       (c >= 'A' && c <= 'F');
+                                            });
 }
 
-uint64_t next_nonce() {
+auto NextNonce() -> uint64_t
+{
     std::random_device rd;
     return (static_cast<uint64_t>(rd()) << 32U) | static_cast<uint64_t>(rd());
 }
 
 #ifdef _WIN32
-std::optional<fs::path> abs_env_path(const char* name) {
-    const auto v = TryEnvironmentValue(name);
-    if (!v || !*v || (*v)->empty()) {
+auto AbsEnvPath(const char* name) -> std::optional<Fs::path>
+{
+    const auto k_V = TryEnvironmentValue(name);
+    if (!k_V || !*k_V || (*k_V)->empty())
+    {
         return std::nullopt;
     }
-    fs::path p(**v);
-    return p.is_absolute() ? std::optional<fs::path>(p) : std::nullopt;
+    Fs::path p(**k_V);
+    return p.is_absolute() ? std::optional<Fs::path>(p) : std::nullopt;
 }
 #endif
 
-std::optional<fs::path> abs_agni_env_path(const char* suffix) {
-    const auto v = TryAgniEnv(suffix);
-    if (!v || !*v || (*v)->empty()) {
+auto AbsAgniEnvPath(const char* suffix) -> std::optional<Fs::path>
+{
+    const auto k_V = TryAgniEnv(suffix);
+    if (!k_V || !*k_V || (*k_V)->empty())
+    {
         return std::nullopt;
     }
-    fs::path p(**v);
-    return p.is_absolute() ? std::optional<fs::path>(p) : std::nullopt;
+    Fs::path p(**k_V);
+    return p.is_absolute() ? std::optional<Fs::path>(p) : std::nullopt;
 }
 
-bool is_loopback_http(std::string_view rest) {
-    const auto slash = rest.find('/');
-    const std::string_view authority =
-        slash == std::string_view::npos ? rest : rest.substr(0, slash);
-    if (authority.empty()) {
+auto IsLoopbackHttp(std::string_view rest) -> bool
+{
+    const auto k_Slash = rest.find('/');
+    const std::string_view k_Authority = k_Slash == std::string_view::npos ? rest : rest.substr(0, k_Slash);
+    if (k_Authority.empty())
+    {
         return false;
     }
-    if (authority.front() == '[') {
-        const auto close = authority.find(']');
-        if (close == std::string_view::npos) {
+    if (k_Authority.front() == '[')
+    {
+        const auto k_Close = k_Authority.find(']');
+        if (k_Close == std::string_view::npos)
+        {
             return false;
         }
-        const std::string host = ascii_lower(authority.substr(0, close + 1));
-        const std::string_view tail = authority.substr(close + 1);
-        if (host != "[::1]") {
+        const std::string k_Host = AsciiLower(k_Authority.substr(0, k_Close + 1));
+        const std::string_view k_Tail = k_Authority.substr(k_Close + 1);
+        if (k_Host != "[::1]")
+        {
             return false;
         }
-        if (tail.empty()) {
+        if (k_Tail.empty())
+        {
             return true;
         }
-        if (tail.front() != ':' || tail.size() == 1) {
+        if (k_Tail.front() != ':' || k_Tail.size() == 1)
+        {
             return false;
         }
-        return std::all_of(tail.begin() + 1, tail.end(),
-                           [](char c) { return c >= '0' && c <= '9'; });
+        return std::all_of(k_Tail.begin() + 1, k_Tail.end(),
+                           [](char c)
+                           {
+                               return c >= '0' && c <= '9';
+                           });
     }
-    const auto colon = authority.rfind(':');
-    const std::string host =
-        ascii_lower(colon == std::string_view::npos ? authority : authority.substr(0, colon));
-    if (host != "127.0.0.1" && host != "localhost") {
+    const auto k_Colon = k_Authority.rfind(':');
+    const std::string k_Host =
+        AsciiLower(k_Colon == std::string_view::npos ? k_Authority : k_Authority.substr(0, k_Colon));
+    if (k_Host != "127.0.0.1" && k_Host != "localhost")
+    {
         return false;
     }
-    if (colon == std::string_view::npos) {
+    if (k_Colon == std::string_view::npos)
+    {
         return true;
     }
-    const std::string_view port = authority.substr(colon + 1);
-    return !port.empty() &&
-           std::all_of(port.begin(), port.end(), [](char c) { return c >= '0' && c <= '9'; });
+    const std::string_view k_Port = k_Authority.substr(k_Colon + 1);
+    return !k_Port.empty() && std::all_of(k_Port.begin(), k_Port.end(),
+                                          [](char c)
+                                          {
+                                              return c >= '0' && c <= '9';
+                                          });
 }
 
-bool valid_upgrade_url(std::string_view url, bool allow_loopback_http) {
-    if (url.empty() || url.size() > max_upgrade_url_bytes) {
+auto ValidUpgradeUrl(std::string_view url, bool allowLoopbackHttp) -> bool
+{
+    if (url.empty() || url.size() > k_MaxUpgradeUrlBytes)
+    {
         return false;
     }
-    for (char c : url) {
-        const auto b = static_cast<unsigned char>(c);
-        if (b <= 0x20 || b >= 0x7f || c == '\\' || c == '@' || c == '#' ||
-            ((c == '[' || c == ']') && !url.starts_with("http://["))) {
+    for (char const k_C : url)
+    {
+        const auto k_B = static_cast<unsigned char>(k_C);
+        if (k_B <= 0x20 || k_B >= 0x7f || k_C == '\\' || k_C == '@' || k_C == '#' ||
+            ((k_C == '[' || k_C == ']') && !url.starts_with("http://[")))
+        {
             return false;
         }
     }
-    if (url.starts_with("https://")) {
-        const auto rest = url.substr(8);
-        const auto slash = rest.find('/');
-        const auto host = slash == std::string_view::npos ? rest : rest.substr(0, slash);
-        return !host.empty() && host.front() != '.' && host.front() != ':';
+    if (url.starts_with("https://"))
+    {
+        const auto k_Rest = url.substr(8);
+        const auto k_Slash = k_Rest.find('/');
+        const auto k_Host = k_Slash == std::string_view::npos ? k_Rest : k_Rest.substr(0, k_Slash);
+        return !k_Host.empty() && k_Host.front() != '.' && k_Host.front() != ':';
     }
-    if (allow_loopback_http && url.starts_with("http://")) {
-        return is_loopback_http(url.substr(7));
+    if (allowLoopbackHttp && url.starts_with("http://"))
+    {
+        return IsLoopbackHttp(url.substr(7));
     }
     return false;
 }
 
-std::string strip_trailing_slashes(std::string_view url) {
+auto StripTrailingSlashes(std::string_view url) -> std::string
+{
     std::string out(url);
-    while (out.size() > 8 && out.back() == '/') {
+    while (out.size() > 8 && out.back() == '/')
+    {
         out.pop_back();
     }
     return out;
 }
 
-bool valid_repo_slug(std::string_view repo) {
-    if (repo.empty() || repo.size() > 256) {
+auto ValidRepoSlug(std::string_view repo) -> bool
+{
+    if (repo.empty() || repo.size() > 256)
+    {
         return false;
     }
-    const auto slash = repo.find('/');
-    if (slash == std::string_view::npos || repo.find('/', slash + 1) != std::string_view::npos) {
+    const auto k_Slash = repo.find('/');
+    if (k_Slash == std::string_view::npos || repo.find('/', k_Slash + 1) != std::string_view::npos)
+    {
         return false;
     }
-    const auto owner = repo.substr(0, slash);
-    const auto name = repo.substr(slash + 1);
-    auto valid_part = [](std::string_view part) {
-        if (part.empty() || part == "." || part == "..") {
+    const auto k_Owner = repo.substr(0, k_Slash);
+    const auto k_Name = repo.substr(k_Slash + 1);
+    auto const k_ValidPart = [](std::string_view part)
+    {
+        if (part.empty() || part == "." || part == "..")
+        {
             return false;
         }
-        for (char c : part) {
-            if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-                  c == '-' || c == '_' || c == '.')) {
+        for (char const k_C : part)
+        {
+            if ((k_C < 'a' || k_C > 'z') && (k_C < 'A' || k_C > 'Z') && (k_C < '0' || k_C > '9') && k_C != '-' &&
+                k_C != '_' && k_C != '.')
+            {
                 return false;
             }
         }
         return true;
     };
-    return valid_part(owner) && valid_part(name);
+    return k_ValidPart(k_Owner) && k_ValidPart(k_Name);
 }
 
-std::string strip_leading_v(std::string_view ver) {
-    if (!ver.empty() && (ver.front() == 'v' || ver.front() == 'V')) {
+auto StripLeadingV(std::string_view ver) -> std::string
+{
+    if (!ver.empty() && (ver.front() == 'v' || ver.front() == 'V'))
+    {
         ver.remove_prefix(1);
     }
     return std::string(ver);
 }
 
-std::string normalize_current_version(std::string_view raw) {
-    std::string v = strip_leading_v(raw);
-    constexpr std::string_view suffix = "-prototype";
-    if (v.ends_with(suffix)) {
-        v.resize(v.size() - suffix.size());
+auto NormalizeCurrentVersion(std::string_view raw) -> std::string
+{
+    std::string v = StripLeadingV(raw);
+    constexpr std::string_view k_Suffix = "-prototype";
+    if (v.ends_with(k_Suffix))
+    {
+        v.resize(v.size() - k_Suffix.size());
     }
     return v;
 }
 
-std::string_view platform_slug() {
+auto PlatformSlug() -> std::string_view
+{
 #if defined(_WIN32)
 #if defined(_M_ARM64) || defined(__aarch64__)
     return "windows-arm64";
@@ -257,7 +310,8 @@ std::string_view platform_slug() {
 #endif
 }
 
-std::string_view platform_archive_ext() {
+auto PlatformArchiveExt() -> std::string_view
+{
 #ifdef _WIN32
     return ".zip";
 #else
@@ -265,365 +319,434 @@ std::string_view platform_archive_ext() {
 #endif
 }
 
-fs::path upgrade_scratch_parent() {
-    if (const auto root = try_git_cache_root()) {
-        return root->parent_path() / "upgrade-tmp";
+auto UpgradeScratchParent() -> Fs::path
+{
+    if (const auto k_Root = TryGitCacheRoot())
+    {
+        return k_Root->parent_path() / "upgrade-tmp";
     }
     std::error_code ec;
-    auto sys_tmp = fs::temp_directory_path(ec);
-    if (!ec && !sys_tmp.empty()) {
-        return sys_tmp / "agni-upgrade-tmp";
+    auto const k_SysTmp = Fs::temp_directory_path(ec);
+    if (!ec && !k_SysTmp.empty())
+    {
+        return k_SysTmp / "agni-upgrade-tmp";
     }
-    auto cwd = fs::current_path(ec);
-    return (ec ? fs::path(".") : cwd) / ".agni-upgrade-tmp";
+    auto const k_Cwd = Fs::current_path(ec);
+    return (ec ? Fs::path(".") : k_Cwd) / ".agni-upgrade-tmp";
 }
 
-struct TempDirGuard {
-    fs::path dir;
-    explicit TempDirGuard(fs::path path) : dir(std::move(path)) {}
-    static std::expected<TempDirGuard, Error> Create(const fs::path& parent,
-                                                     std::string_view tag) {
+struct TempDirGuard
+{
+    Fs::path m_Dir;
+    explicit TempDirGuard(Fs::path path) : m_Dir(std::move(path))
+    {
+    }
+    static auto Create(const Fs::path& parent, std::string_view tag) -> std::expected<TempDirGuard, Error>
+    {
         std::error_code ec;
-        fs::create_directories(parent, ec);
-        for (int attempt = 0; attempt < 32; ++attempt) {
-            fs::path cand = parent / (std::string(tag) + "-" + std::to_string(next_nonce()));
-            if (fs::create_directory(cand, ec) && !ec) {
+        Fs::create_directories(parent, ec);
+        for (int attempt = 0; attempt < 32; ++attempt)
+        {
+            Fs::path cand = parent / (std::string(tag) + "-" + std::to_string(NextNonce()));
+            if (Fs::create_directory(cand, ec) && !ec)
+            {
                 return TempDirGuard(std::move(cand));
             }
         }
-        return make_error("PKG0002", "cannot allocate temporary directory under " + parent.string());
+        return MakeError("PKG0002", "cannot allocate temporary directory under " + parent.string());
     }
-    TempDirGuard(TempDirGuard&& other) noexcept : dir(std::exchange(other.dir, {})) {}
-    TempDirGuard& operator=(TempDirGuard&& other) noexcept {
-        if (this != &other) {
-            if (!dir.empty()) {
+    TempDirGuard(TempDirGuard&& other) noexcept : m_Dir(std::exchange(other.m_Dir, {}))
+    {
+    }
+    auto operator=(TempDirGuard&& other) noexcept -> TempDirGuard&
+    {
+        if (this != &other)
+        {
+            if (!m_Dir.empty())
+            {
                 std::error_code ec;
-                fs::remove_all(dir, ec);
+                Fs::remove_all(m_Dir, ec);
             }
-            dir = std::exchange(other.dir, {});
+            m_Dir = std::exchange(other.m_Dir, {});
         }
         return *this;
     }
-    ~TempDirGuard() {
-        if (!dir.empty()) {
+    ~TempDirGuard()
+    {
+        if (!m_Dir.empty())
+        {
             std::error_code ec;
-            fs::remove_all(dir, ec);
+            Fs::remove_all(m_Dir, ec);
         }
     }
     TempDirGuard(const TempDirGuard&) = delete;
-    TempDirGuard& operator=(const TempDirGuard&) = delete;
+    auto operator=(const TempDirGuard&) -> TempDirGuard& = delete;
 };
 
-std::expected<std::string, Error> find_program(const char* agni_env_suffix, const char* exe_name,
-                                               const char* win_sys32_name,
-                                               const char* missing_msg) {
-    if (const auto chosen = abs_agni_env_path(agni_env_suffix)) {
-        return chosen->string();
+auto FindProgram(const char* agniEnvSuffix, const char* exeName, const char* winSys32Name, const char* missingMsg)
+    -> std::expected<std::string, Error>
+{
+    if (const auto k_Chosen = AbsAgniEnvPath(agniEnvSuffix))
+    {
+        return k_Chosen->string();
     }
 #ifdef _WIN32
-    constexpr char sep = ';';
+    constexpr char k_Sep = ';';
 #else
     constexpr char sep = ':';
 #endif
-    const auto path_env =
-        TryEnvironmentValue("PATH").value_or(std::nullopt).value_or(std::string{});
-    for (size_t start = 0; start <= path_env.size();) {
-        auto end = path_env.find(sep, start);
-        if (end == std::string::npos) {
-            end = path_env.size();
+    const auto k_PathEnv = TryEnvironmentValue("PATH").value_or(std::nullopt).value_or(std::string{});
+    for (size_t start = 0; start <= k_PathEnv.size();)
+    {
+        auto end = k_PathEnv.find(k_Sep, start);
+        if (end == std::string::npos)
+        {
+            end = k_PathEnv.size();
         }
-        const auto dir = path_env.substr(start, end - start);
+        const auto k_Dir = k_PathEnv.substr(start, end - start);
         start = end + 1;
-        if (dir.empty()) {
+        if (k_Dir.empty())
+        {
             continue;
         }
         std::error_code ec;
-        const auto cand = fs::path(dir) / exe_name;
-        if (cand.is_absolute() && fs::is_regular_file(cand, ec)) {
-            return cand.string();
+        const auto k_Cand = Fs::path(k_Dir) / exeName;
+        if (k_Cand.is_absolute() && Fs::is_regular_file(k_Cand, ec))
+        {
+            return k_Cand.string();
         }
     }
 #ifdef _WIN32
-    if (win_sys32_name != nullptr) {
-        if (const auto sys = abs_env_path("SystemRoot")) {
+    if (winSys32Name != nullptr)
+    {
+        if (const auto k_Sys = AbsEnvPath("SystemRoot"))
+        {
             std::error_code ec;
-            const auto sys_exe = *sys / "System32" / win_sys32_name;
-            if (fs::is_regular_file(sys_exe, ec)) {
-                return sys_exe.string();
+            const auto k_SysExe = *k_Sys / "System32" / winSys32Name;
+            if (Fs::is_regular_file(k_SysExe, ec))
+            {
+                return k_SysExe.string();
             }
         }
     }
 #else
     (void)win_sys32_name;
 #endif
-    return make_error("PKG0002", missing_msg);
+    return MakeError("PKG0002", missingMsg);
 }
 
-std::expected<std::string, Error> find_curl_program() {
+auto FindCurlProgram() -> std::expected<std::string, Error>
+{
 #ifdef _WIN32
-    return find_program("CURL", "curl.exe", "curl.exe",
-                        "upgrade requires `curl` on PATH (or an absolute AGNI_CURL)");
+    return FindProgram("CURL", "curl.exe", "curl.exe", "upgrade requires `curl` on PATH (or an absolute AGNI_CURL)");
 #else
-    return find_program("CURL", "curl", nullptr,
-                        "upgrade requires `curl` on PATH (or an absolute AGNI_CURL)");
+    return find_program("CURL", "curl", nullptr, "upgrade requires `curl` on PATH (or an absolute AGNI_CURL)");
 #endif
 }
 
-std::expected<std::string, Error> find_tar_program() {
+auto FindTarProgram() -> std::expected<std::string, Error>
+{
 #ifdef _WIN32
-    return find_program("TAR", "tar.exe", "tar.exe",
-                        "upgrade requires `tar` on PATH (or an absolute AGNI_TAR)");
+    return FindProgram("TAR", "tar.exe", "tar.exe", "upgrade requires `tar` on PATH (or an absolute AGNI_TAR)");
 #else
-    return find_program("TAR", "tar", nullptr,
-                        "upgrade requires `tar` on PATH (or an absolute AGNI_TAR)");
+    return find_program("TAR", "tar", nullptr, "upgrade requires `tar` on PATH (or an absolute AGNI_TAR)");
 #endif
 }
 
-std::expected<std::string, Error> escape_curl_cfg(std::string_view value) {
+auto EscapeCurlCfg(std::string_view value) -> std::expected<std::string, Error>
+{
     std::string out;
     out.reserve(value.size() + 4);
     out.push_back('"');
-    for (char c : value) {
-        const auto b = static_cast<unsigned char>(c);
-        if (b < 0x20 || b == 0x7f) {
-            return make_error("PKG0001", "upgrade URL/header contains illegal control characters");
+    for (char const k_C : value)
+    {
+        const auto k_B = static_cast<unsigned char>(k_C);
+        if (k_B < 0x20 || k_B == 0x7f)
+        {
+            return MakeError("PKG0001", "upgrade URL/header contains illegal control characters");
         }
-        if (c == '\\' || c == '"') {
+        if (k_C == '\\' || k_C == '"')
+        {
             out.push_back('\\');
         }
-        out.push_back(c);
+        out.push_back(k_C);
     }
     out.push_back('"');
     return out;
 }
 
-struct DownloadResponse {
-    int status = 0;
-    fs::path file_path;
+struct DownloadResponse
+{
+    int m_Status = 0;
+    Fs::path m_FilePath;
 };
 
-std::expected<DownloadResponse, Error>
-http_get_to_file(const std::string& url, const fs::path& out_path, const fs::path& hdr_path,
-                 const std::vector<std::pair<std::string, std::string>>& headers, size_t max_bytes,
-                 bool allow_loopback_http) {
-    if (!valid_upgrade_url(url, allow_loopback_http)) {
-        return make_error("PKG0001", "invalid or insecure upgrade URL: " + shown(url));
+auto HttpGetToFile(const std::string& url, const Fs::path& outPath, const Fs::path& hdrPath,
+                   const std::vector<std::pair<std::string, std::string>>& headers, size_t maxBytes,
+                   bool allowLoopbackHttp) -> std::expected<DownloadResponse, Error>
+{
+    if (!ValidUpgradeUrl(url, allowLoopbackHttp))
+    {
+        return MakeError("PKG0001", "invalid or insecure upgrade URL: " + Shown(url));
     }
-    const auto curl_exe = find_curl_program();
-    if (!curl_exe) {
-        return std::unexpected(curl_exe.error());
+    const auto k_CurlExe = FindCurlProgram();
+    if (!k_CurlExe)
+    {
+        return std::unexpected(k_CurlExe.error());
     }
 
-    const auto esc_url = escape_curl_cfg(url);
-    const auto esc_hdr = escape_curl_cfg(hdr_path.string());
-    const auto esc_out = escape_curl_cfg(out_path.string());
-    if (!esc_url) {
-        return std::unexpected(esc_url.error());
+    const auto k_EscUrl = EscapeCurlCfg(url);
+    const auto k_EscHdr = EscapeCurlCfg(hdrPath.string());
+    const auto k_EscOut = EscapeCurlCfg(outPath.string());
+    if (!k_EscUrl)
+    {
+        return std::unexpected(k_EscUrl.error());
     }
-    if (!esc_hdr) {
-        return std::unexpected(esc_hdr.error());
+    if (!k_EscHdr)
+    {
+        return std::unexpected(k_EscHdr.error());
     }
-    if (!esc_out) {
-        return std::unexpected(esc_out.error());
+    if (!k_EscOut)
+    {
+        return std::unexpected(k_EscOut.error());
     }
 
     std::string cfg;
-    cfg += "url = " + *esc_url + "\n";
+    cfg += "url = " + *k_EscUrl + "\n";
     cfg += "request = \"GET\"\n";
     cfg += "silent\nshow-error\n";
     cfg += "location\n";
     cfg += "connect-timeout = 15\n";
     cfg += "max-time = 300\n";
     cfg += "max-redirs = 10\n";
-    if (allow_loopback_http) {
+    if (allowLoopbackHttp)
+    {
         cfg += "proto = \"=http,https\"\n";
         cfg += "proto-redir = \"=http,https\"\n";
-    } else {
+    }
+    else
+    {
         cfg += "proto = \"=https\"\n";
         cfg += "proto-redir = \"=https\"\n";
     }
-    cfg += "max-filesize = " + std::to_string(max_bytes) + "\n";
-    cfg += "dump-header = " + *esc_hdr + "\n";
-    cfg += "output = " + *esc_out + "\n";
+    cfg += "max-filesize = " + std::to_string(maxBytes) + "\n";
+    cfg += "dump-header = " + *k_EscHdr + "\n";
+    cfg += "output = " + *k_EscOut + "\n";
     cfg += "write-out = \"%{http_code}\"\n";
-    for (const auto& [k, v] : headers) {
-        std::string hdr_line = k;
-        hdr_line += ": ";
-        hdr_line += v;
-        const auto esc_line = escape_curl_cfg(hdr_line);
-        if (!esc_line) {
-            return std::unexpected(esc_line.error());
+    for (const auto& [k_K, k_V] : headers)
+    {
+        std::string hdrLine = k_K;
+        hdrLine += ": ";
+        hdrLine += k_V;
+        const auto k_EscLine = EscapeCurlCfg(hdrLine);
+        if (!k_EscLine)
+        {
+            return std::unexpected(k_EscLine.error());
         }
         cfg += "header = ";
-        cfg += *esc_line;
+        cfg += *k_EscLine;
         cfg += '\n';
     }
 
-    static const std::vector<std::string> strip_env = {"AGNI_REGISTRY_TOKEN",
-                                                       "CRUX_REGISTRY_TOKEN"};
-    const auto res = TryCaptureProcess({*curl_exe, "--config", "-"}, size_t{64} * 1024, false,
-                                       upgrade_http_timeout_ms, &cfg, &strip_env);
-    if (!res) {
-        return make_error("PKG0002", "HTTP request failed for " + shown(url) + ": " +
-                                         shown(res.error()));
+    static const std::vector<std::string> k_StripEnv = {"AGNI_REGISTRY_TOKEN", "CRUX_REGISTRY_TOKEN"};
+    const auto k_Res = TryCaptureProcess({*k_CurlExe, "--config", "-"}, size_t{64} * 1024, false,
+                                         k_UpgradeHttpTimeoutMs, &cfg, &k_StripEnv);
+    if (!k_Res)
+    {
+        return MakeError("PKG0002", "HTTP request failed for " + Shown(url) + ": " + Shown(k_Res.error()));
     }
-    if (res->m_ExitCode != 0) {
-        return make_error("PKG0002",
-                          "HTTP request failed for " + shown(url) + ": " + shown(res->m_Err));
+    if (k_Res->m_ExitCode != 0)
+    {
+        return MakeError("PKG0002", "HTTP request failed for " + Shown(url) + ": " + Shown(k_Res->m_Err));
     }
 
     DownloadResponse resp;
-    resp.file_path = out_path;
-    const std::string code_str = trim_copy(res->m_Out);
-    if (!code_str.empty()) {
+    resp.m_FilePath = outPath;
+    const std::string k_CodeStr = TrimCopy(k_Res->m_Out);
+    if (!k_CodeStr.empty())
+    {
         int parsed = 0;
-        const auto fc =
-            std::from_chars(code_str.data(), code_str.data() + code_str.size(), parsed);
-        resp.status = (fc.ec == std::errc() && fc.ptr == code_str.data() + code_str.size())
-                          ? parsed
-                          : 0;
+        const auto k_Fc = std::from_chars(k_CodeStr.data(), k_CodeStr.data() + k_CodeStr.size(), parsed);
+        resp.m_Status = (k_Fc.ec == std::errc() && k_Fc.ptr == k_CodeStr.data() + k_CodeStr.size()) ? parsed : 0;
     }
     std::error_code ec;
-    if (fs::is_regular_file(out_path, ec)) {
-        const auto sz = fs::file_size(out_path, ec);
-        if (ec || sz > max_bytes) {
-            return make_error("PKG0007", "downloaded response exceeds size limit for " + shown(url));
+    if (Fs::is_regular_file(outPath, ec))
+    {
+        const auto k_Sz = Fs::file_size(outPath, ec);
+        if (ec || k_Sz > maxBytes)
+        {
+            return MakeError("PKG0007", "downloaded response exceeds size limit for " + Shown(url));
         }
     }
     return resp;
 }
 
-std::expected<std::string, Error> read_file_bounded(const fs::path& path, size_t max_bytes) {
+auto ReadFileBounded(const Fs::path& path, size_t maxBytes) -> std::expected<std::string, Error>
+{
     std::error_code ec;
-    const auto sz = fs::file_size(path, ec);
-    if (ec || sz > max_bytes) {
-        return make_error("PKG0007", "file exceeds size limit or cannot be read: " + path.string());
+    const auto k_Sz = Fs::file_size(path, ec);
+    if (ec || k_Sz > maxBytes)
+    {
+        return MakeError("PKG0007", "file exceeds size limit or cannot be read: " + path.string());
     }
-    std::string out(static_cast<size_t>(sz), '\0');
+    std::string out(static_cast<size_t>(k_Sz), '\0');
     std::ifstream in(path, std::ios::binary);
-    if (!in) {
-        return make_error("PKG0002", "cannot open file: " + path.string());
+    if (!in)
+    {
+        return MakeError("PKG0002", "cannot open file: " + path.string());
     }
-    if (sz > 0) {
-        in.read(out.data(), static_cast<std::streamsize>(sz));
-        if (!in) {
-            return make_error("PKG0002", "cannot read file: " + path.string());
+    if (k_Sz > 0)
+    {
+        in.read(out.data(), static_cast<std::streamsize>(k_Sz));
+        if (!in)
+        {
+            return MakeError("PKG0002", "cannot read file: " + path.string());
         }
     }
     return out;
 }
 
-std::string body_error_hint(const fs::path& body_path) {
+auto BodyErrorHint(const Fs::path& bodyPath) -> std::string
+{
     std::error_code ec;
-    if (!fs::is_regular_file(body_path, ec)) {
+    if (!Fs::is_regular_file(bodyPath, ec))
+    {
         return {};
     }
-    const auto sz = fs::file_size(body_path, ec);
-    if (ec || sz == 0) {
+    const auto k_Sz = Fs::file_size(bodyPath, ec);
+    if (ec || k_Sz == 0)
+    {
         return {};
     }
-    const size_t n = static_cast<size_t>(std::min<uintmax_t>(sz, 4096));
-    std::string text(n, '\0');
-    std::ifstream in(body_path, std::ios::binary);
-    if (!in) {
+    const size_t k_N = static_cast<size_t>(std::min<uintmax_t>(k_Sz, 4096));
+    std::string text(k_N, '\0');
+    std::ifstream in(bodyPath, std::ios::binary);
+    if (!in)
+    {
         return {};
     }
-    in.read(text.data(), static_cast<std::streamsize>(n));
+    in.read(text.data(), static_cast<std::streamsize>(k_N));
     text.resize(static_cast<size_t>(in.gcount()));
     auto parsed = Agni::Protocol::TryParseJson(text);
-    if (!parsed.m_Value) {
-        return shown(text);
+    if (!parsed.m_Value)
+    {
+        return Shown(text);
     }
     const auto& j = *parsed.m_Value;
-    if (j.IsObject()) {
-        if (const auto* m = j.StringAt("message"); m && !m->empty()) {
-            return shown(*m);
+    if (j.IsObject())
+    {
+        if (const auto* m = j.StringAt("message"); m && !m->empty())
+        {
+            return Shown(*m);
         }
-        if (const auto* e = j.StringAt("error"); e && !e->empty()) {
-            return shown(*e);
+        if (const auto* e = j.StringAt("error"); e && !e->empty())
+        {
+            return Shown(*e);
         }
     }
-    return shown(text);
+    return Shown(text);
 }
 
-std::optional<std::string> find_sha256_in_sums(std::string_view sums_text,
-                                               std::string_view target_filename) {
+auto FindSha256InSums(std::string_view sumsText, std::string_view targetFilename) -> std::optional<std::string>
+{
     size_t pos = 0;
-    while (pos <= sums_text.size()) {
-        size_t end = sums_text.find('\n', pos);
-        if (end == std::string_view::npos) {
-            end = sums_text.size();
+    while (pos <= sumsText.size())
+    {
+        size_t end = sumsText.find('\n', pos);
+        if (end == std::string_view::npos)
+        {
+            end = sumsText.size();
         }
-        const std::string line = trim_copy(sums_text.substr(pos, end - pos));
+        const std::string k_Line = TrimCopy(sumsText.substr(pos, end - pos));
         pos = end + 1;
-        if (line.empty() || line.front() == '#') {
+        if (k_Line.empty() || k_Line.front() == '#')
+        {
             continue;
         }
-        if (line.size() < 66) {
+        if (k_Line.size() < 66)
+        {
             continue;
         }
-        const std::string_view digest = std::string_view(line).substr(0, 64);
-        if (!is_hex64(digest)) {
+        const std::string_view k_Digest = std::string_view(k_Line).substr(0, 64);
+        if (!IsHex64(k_Digest))
+        {
             continue;
         }
         size_t p = 64;
-        if (line[p] != ' ' && line[p] != '\t') {
+        if (k_Line[p] != ' ' && k_Line[p] != '\t')
+        {
             continue;
         }
-        while (p < line.size() && (line[p] == ' ' || line[p] == '\t')) {
+        while (p < k_Line.size() && (k_Line[p] == ' ' || k_Line[p] == '\t'))
+        {
             ++p;
         }
-        if (p < line.size() && line[p] == '*') {
+        if (p < k_Line.size() && k_Line[p] == '*')
+        {
             ++p;
         }
-        std::string_view fname = std::string_view(line).substr(p);
-        if (fname.starts_with("./")) {
+        std::string_view fname = std::string_view(k_Line).substr(p);
+        if (fname.starts_with("./"))
+        {
             fname.remove_prefix(2);
         }
-        if (fname == target_filename) {
-            return ascii_lower(digest);
+        if (fname == targetFilename)
+        {
+            return AsciiLower(k_Digest);
         }
     }
     return std::nullopt;
 }
 
-std::expected<void, Error> validate_archive_entry_path(std::string_view raw) {
+auto ValidateArchiveEntryPath(std::string_view raw) -> std::expected<void, Error>
+{
     std::string_view s = raw;
-    if (!s.empty() && s.back() == '\r') {
+    if (!s.empty() && s.back() == '\r')
+    {
         s.remove_suffix(1);
     }
-    if (s.empty()) {
+    if (s.empty())
+    {
         return {};
     }
-    while (s.ends_with('/')) {
+    while (s.ends_with('/'))
+    {
         s.remove_suffix(1);
     }
-    if (s.empty() || s == ".") {
+    if (s.empty() || s == ".")
+    {
         return {};
     }
-    if (s.starts_with("./")) {
+    if (s.starts_with("./"))
+    {
         s.remove_prefix(2);
     }
-    if (s.empty()) {
+    if (s.empty())
+    {
         return {};
     }
-    if (s.front() == '/' || s.front() == '\\') {
-        return make_error("PKG0007", "archive entry path escapes root: " + shown(raw));
+    if (s.front() == '/' || s.front() == '\\')
+    {
+        return MakeError("PKG0007", "archive entry path escapes root: " + Shown(raw));
     }
-    if (s.find('\\') != std::string_view::npos || s.find(':') != std::string_view::npos) {
-        return make_error("PKG0007",
-                          "archive entry path contains forbidden characters: " + shown(raw));
+    if (s.find('\\') != std::string_view::npos || s.find(':') != std::string_view::npos)
+    {
+        return MakeError("PKG0007", "archive entry path contains forbidden characters: " + Shown(raw));
     }
-    for (size_t start = 0; start <= s.size();) {
+    for (size_t start = 0; start <= s.size();)
+    {
         size_t end = s.find('/', start);
-        if (end == std::string_view::npos) {
+        if (end == std::string_view::npos)
+        {
             end = s.size();
         }
-        const std::string_view seg = s.substr(start, end - start);
-        if (seg == "..") {
-            return make_error("PKG0007", "archive entry path contains '..': " + shown(raw));
+        const std::string_view k_Seg = s.substr(start, end - start);
+        if (k_Seg == "..")
+        {
+            return MakeError("PKG0007", "archive entry path contains '..': " + Shown(raw));
         }
-        if (end == s.size()) {
+        if (end == s.size())
+        {
             break;
         }
         start = end + 1;
@@ -631,16 +754,17 @@ std::expected<void, Error> validate_archive_entry_path(std::string_view raw) {
     return {};
 }
 
-std::expected<void, Error> extract_archive_checked(const fs::path& archive_path,
-                                                   const fs::path& extract_dir) {
-    const auto tar_exe = find_tar_program();
-    if (!tar_exe) {
-        return std::unexpected(tar_exe.error());
+auto ExtractArchiveChecked(const Fs::path& archivePath, const Fs::path& extractDir) -> std::expected<void, Error>
+{
+    const auto k_TarExe = FindTarProgram();
+    if (!k_TarExe)
+    {
+        return std::unexpected(k_TarExe.error());
     }
 #ifdef _WIN32
-    const char* list_flag = "-tf";
-    const char* verbose_flag = "-tvf";
-    const char* extract_flag = "-xf";
+    const char* listFlag = "-tf";
+    const char* verboseFlag = "-tvf";
+    const char* extractFlag = "-xf";
 #else
     const char* list_flag = "-tzf";
     const char* verbose_flag = "-tvzf";
@@ -648,221 +772,263 @@ std::expected<void, Error> extract_archive_checked(const fs::path& archive_path,
 #endif
 
     // 1. Validate all entry paths before extraction.
-    const auto list_res =
-        TryCaptureProcess({*tar_exe, list_flag, archive_path.string()}, size_t{8} * 1024 * 1024,
-                          false, upgrade_http_timeout_ms);
-    if (!list_res) {
-        return make_error("PKG0007", "cannot inspect release archive: " + shown(list_res.error()));
-    }
-    if (list_res->m_ExitCode != 0) {
-        return make_error("PKG0007", "cannot inspect release archive: " + shown(list_res->m_Err));
-    }
-    size_t entry_count = 0;
+    const auto k_ListRes = TryCaptureProcess({*k_TarExe, listFlag, archivePath.string()}, size_t{8} * 1024 * 1024,
+                                             false, k_UpgradeHttpTimeoutMs);
+    if (!k_ListRes)
     {
-        std::istringstream iss(list_res->m_Out);
+        return MakeError("PKG0007", "cannot inspect release archive: " + Shown(k_ListRes.error()));
+    }
+    if (k_ListRes->m_ExitCode != 0)
+    {
+        return MakeError("PKG0007", "cannot inspect release archive: " + Shown(k_ListRes->m_Err));
+    }
+    size_t entryCount = 0;
+    {
+        std::istringstream iss(k_ListRes->m_Out);
         std::string line;
-        while (std::getline(iss, line)) {
-            if (++entry_count > max_archive_entries) {
-                return make_error("PKG0007", "release archive exceeds maximum entry count");
+        while (std::getline(iss, line))
+        {
+            if (++entryCount > k_MaxArchiveEntries)
+            {
+                return MakeError("PKG0007", "release archive exceeds maximum entry count");
             }
-            if (const auto ok = validate_archive_entry_path(line); !ok) {
-                return ok;
+            if (const auto k_Ok = ValidateArchiveEntryPath(line); !k_Ok)
+            {
+                return k_Ok;
             }
         }
     }
 
     // 2. Reject symlinks / hardlinks / special files before extracting.
-    const auto vlist_res =
-        TryCaptureProcess({*tar_exe, verbose_flag, archive_path.string()},
-                          size_t{16} * 1024 * 1024, false, upgrade_http_timeout_ms);
-    if (!vlist_res) {
-        return make_error("PKG0007",
-                          "cannot inspect release archive metadata: " + shown(vlist_res.error()));
+    const auto k_VlistRes = TryCaptureProcess({*k_TarExe, verboseFlag, archivePath.string()}, size_t{16} * 1024 * 1024,
+                                              false, k_UpgradeHttpTimeoutMs);
+    if (!k_VlistRes)
+    {
+        return MakeError("PKG0007", "cannot inspect release archive metadata: " + Shown(k_VlistRes.error()));
     }
-    if (vlist_res->m_ExitCode != 0) {
-        return make_error("PKG0007",
-                          "cannot inspect release archive metadata: " + shown(vlist_res->m_Err));
+    if (k_VlistRes->m_ExitCode != 0)
+    {
+        return MakeError("PKG0007", "cannot inspect release archive metadata: " + Shown(k_VlistRes->m_Err));
     }
     {
-        std::istringstream iss(vlist_res->m_Out);
+        std::istringstream iss(k_VlistRes->m_Out);
         std::string line;
-        while (std::getline(iss, line)) {
-            if (line.empty() || line == "\r") {
+        while (std::getline(iss, line))
+        {
+            if (line.empty() || line == "\r")
+            {
                 continue;
             }
-            if (line.front() != '-' && line.front() != 'd') {
-                return make_error("PKG0007", "release archive contains unsupported non-file entry");
+            if (line.front() != '-' && line.front() != 'd')
+            {
+                return MakeError("PKG0007", "release archive contains unsupported non-file entry");
             }
         }
     }
 
     // 3. Extract into isolated temporary directory.
     std::error_code ec;
-    fs::create_directories(extract_dir, ec);
-    if (ec) {
-        return make_error("PKG0002", "cannot create extraction directory " + extract_dir.string());
+    Fs::create_directories(extractDir, ec);
+    if (ec)
+    {
+        return MakeError("PKG0002", "cannot create extraction directory " + extractDir.string());
     }
-    const auto ext_res = TryCaptureProcess(
-        {*tar_exe, extract_flag, archive_path.string(), "-C", extract_dir.string()},
-        size_t{1024} * 1024, false, upgrade_http_timeout_ms);
-    if (!ext_res) {
-        return make_error("PKG0007", "failed to extract release archive: " + shown(ext_res.error()));
+    const auto k_ExtRes = TryCaptureProcess({*k_TarExe, extractFlag, archivePath.string(), "-C", extractDir.string()},
+                                            size_t{1024} * 1024, false, k_UpgradeHttpTimeoutMs);
+    if (!k_ExtRes)
+    {
+        return MakeError("PKG0007", "failed to extract release archive: " + Shown(k_ExtRes.error()));
     }
-    if (ext_res->m_ExitCode != 0) {
-        return make_error("PKG0007", "failed to extract release archive: " + shown(ext_res->m_Err));
+    if (k_ExtRes->m_ExitCode != 0)
+    {
+        return MakeError("PKG0007", "failed to extract release archive: " + Shown(k_ExtRes->m_Err));
     }
 
     // 4. Verify no symlinks landed in extract_dir.
-    for (fs::recursive_directory_iterator
-             it(extract_dir, fs::directory_options::skip_permission_denied, ec),
-         end;
-         !ec && it != end; it.increment(ec)) {
-        const auto st = fs::symlink_status(it->path(), ec);
-        if (ec || st.type() == fs::file_type::symlink) {
-            return make_error("PKG0007", "extracted archive contains forbidden symbolic link");
+    for (Fs::recursive_directory_iterator it(extractDir, Fs::directory_options::skip_permission_denied, ec), end;
+         !ec && it != end; it.increment(ec))
+    {
+        const auto k_St = Fs::symlink_status(it->path(), ec);
+        if (ec || k_St.type() == Fs::file_type::symlink)
+        {
+            return MakeError("PKG0007", "extracted archive contains forbidden symbolic link");
         }
     }
-    if (ec) {
-        return make_error("PKG0007", "failed to scan extracted archive tree");
+    if (ec)
+    {
+        return MakeError("PKG0007", "failed to scan extracted archive tree");
     }
     return {};
 }
 
-std::expected<fs::path, Error> locate_payload_root(const fs::path& extract_dir) {
+auto LocatePayloadRoot(const Fs::path& extractDir) -> std::expected<Fs::path, Error>
+{
     std::error_code ec;
-    if (fs::is_directory(extract_dir / "bin", ec)) {
-        return extract_dir;
+    if (Fs::is_directory(extractDir / "bin", ec))
+    {
+        return extractDir;
     }
-    std::vector<fs::path> dirs;
+    std::vector<Fs::path> dirs;
     size_t files = 0;
-    for (fs::directory_iterator it(extract_dir, ec), end; !ec && it != end; it.increment(ec)) {
-        std::error_code entry_ec;
-        if (it->is_directory(entry_ec)) {
+    for (Fs::directory_iterator it(extractDir, ec), end; !ec && it != end; it.increment(ec))
+    {
+        std::error_code entryEc;
+        if (it->is_directory(entryEc))
+        {
             dirs.push_back(it->path());
-        } else {
+        }
+        else
+        {
             ++files;
         }
     }
-    if (files == 0 && dirs.size() == 1 && fs::is_directory(dirs[0] / "bin", ec)) {
+    if (files == 0 && dirs.size() == 1 && Fs::is_directory(dirs[0] / "bin", ec))
+    {
         return dirs[0];
     }
-    return make_error("PKG0007", "release archive does not contain expected bin/ directory");
+    return MakeError("PKG0007", "release archive does not contain expected bin/ directory");
 }
 
-std::expected<void, Error> copy_file_with_perms(const fs::path& src, const fs::path& dst) {
+auto CopyFileWithPerms(const Fs::path& src, const Fs::path& dst) -> std::expected<void, Error>
+{
     std::error_code ec;
-    fs::copy_file(src, dst, fs::copy_options::none, ec);
-    if (ec) {
-        return make_error("PKG0003", "cannot stage file " + dst.string() + ": " + ec.message());
+    Fs::copy_file(src, dst, Fs::copy_options::none, ec);
+    if (ec)
+    {
+        return MakeError("PKG0003", "cannot stage file " + dst.string() + ": " + ec.message());
     }
 #ifndef _WIN32
-    const auto st = fs::status(src, ec);
-    if (!ec) {
-        fs::permissions(dst, st.permissions(), fs::perm_options::replace, ec);
+    const auto st = Fs::status(src, ec);
+    if (!ec)
+    {
+        Fs::permissions(dst, st.permissions(), Fs::perm_options::replace, ec);
     }
 #endif
     return {};
 }
 
-std::expected<void, Error> copy_dir_recursive(const fs::path& src_dir, const fs::path& dst_dir) {
+auto CopyDirRecursive(const Fs::path& srcDir, const Fs::path& dstDir) -> std::expected<void, Error>
+{
     std::error_code ec;
-    fs::create_directories(dst_dir, ec);
-    if (ec) {
-        return make_error("PKG0003",
-                          "cannot create directory " + dst_dir.string() + ": " + ec.message());
+    Fs::create_directories(dstDir, ec);
+    if (ec)
+    {
+        return MakeError("PKG0003", "cannot create directory " + dstDir.string() + ": " + ec.message());
     }
-    for (fs::recursive_directory_iterator it(src_dir, ec), end; !ec && it != end; it.increment(ec)) {
-        const auto rel = it->path().lexically_relative(src_dir);
-        const fs::path target = dst_dir / rel;
-        const auto st = fs::symlink_status(it->path(), ec);
-        if (ec || st.type() == fs::file_type::symlink) {
-            return make_error("PKG0007",
-                              "refusing symbolic link in upgrade payload: " + rel.string());
+    for (Fs::recursive_directory_iterator it(srcDir, ec), end; !ec && it != end; it.increment(ec))
+    {
+        const auto k_Rel = it->path().lexically_relative(srcDir);
+        const Fs::path k_Target = dstDir / k_Rel;
+        const auto k_St = Fs::symlink_status(it->path(), ec);
+        if (ec || k_St.type() == Fs::file_type::symlink)
+        {
+            return MakeError("PKG0007", "refusing symbolic link in upgrade payload: " + k_Rel.string());
         }
-        if (st.type() == fs::file_type::directory) {
-            fs::create_directories(target, ec);
-            if (ec) {
-                return make_error("PKG0003", "cannot create directory " + target.string());
+        if (k_St.type() == Fs::file_type::directory)
+        {
+            Fs::create_directories(k_Target, ec);
+            if (ec)
+            {
+                return MakeError("PKG0003", "cannot create directory " + k_Target.string());
             }
-        } else if (st.type() == fs::file_type::regular) {
-            fs::create_directories(target.parent_path(), ec);
-            if (ec) {
-                return make_error("PKG0003", "cannot create parent directory for " + target.string());
+        }
+        else if (k_St.type() == Fs::file_type::regular)
+        {
+            Fs::create_directories(k_Target.parent_path(), ec);
+            if (ec)
+            {
+                return MakeError("PKG0003", "cannot create parent directory for " + k_Target.string());
             }
-            if (const auto ok = copy_file_with_perms(it->path(), target); !ok) {
-                return ok;
+            if (const auto k_Ok = CopyFileWithPerms(it->path(), k_Target); !k_Ok)
+            {
+                return k_Ok;
             }
-        } else {
-            return make_error("PKG0007", "unexpected upgrade entry: " + rel.string());
+        }
+        else
+        {
+            return MakeError("PKG0007", "unexpected upgrade entry: " + k_Rel.string());
         }
     }
-    if (ec) {
-        return make_error("PKG0003",
-                          "cannot iterate directory " + src_dir.string() + ": " + ec.message());
+    if (ec)
+    {
+        return MakeError("PKG0003", "cannot iterate directory " + srcDir.string() + ": " + ec.message());
     }
     return {};
 }
 
 // Validate the extracted package before touching the installation. The release producer
 // checks exact source and archive bytes. The updater also needs a complete runnable layout.
-std::expected<void, Error> require_asset(const fs::path& path) {
+auto RequireAsset(const Fs::path& path) -> std::expected<void, Error>
+{
     std::error_code ec;
-    if (!fs::is_regular_file(fs::symlink_status(path, ec)) || fs::file_size(path, ec) == 0 || ec) {
-        return make_error("PKG0007", "missing or empty release file: " + path.string());
+    if (!Fs::is_regular_file(Fs::symlink_status(path, ec)) || Fs::file_size(path, ec) == 0 || ec)
+    {
+        return MakeError("PKG0007", "missing or empty release file: " + path.string());
     }
     return {};
 }
 
-std::expected<void, Error> check_payload(const fs::path& payload, const fs::path& tool) {
-    const auto bin = payload / "bin";
-    if (const auto ok = require_asset(bin / tool); !ok) {
-        return ok;
+auto CheckPayload(const Fs::path& payload, const Fs::path& tool) -> std::expected<void, Error>
+{
+    const auto k_Bin = payload / "bin";
+    if (const auto k_Ok = RequireAsset(k_Bin / tool); !k_Ok)
+    {
+        return k_Ok;
     }
     std::error_code ec;
-    for (fs::directory_iterator it(bin, ec), end; it != end; it.increment(ec)) {
-        if (ec) {
-            return make_error("PKG0007", "cannot inspect release bin directory: " + ec.message());
+    for (Fs::directory_iterator it(k_Bin, ec), end; it != end; it.increment(ec))
+    {
+        if (ec)
+        {
+            return MakeError("PKG0007", "cannot inspect release bin directory: " + ec.message());
         }
-        if (it->path().filename() != tool) {
-            return make_error("PKG0007",
-                              "unexpected release bin entry: " + it->path().filename().string());
+        if (it->path().filename() != tool)
+        {
+            return MakeError("PKG0007", "unexpected release bin entry: " + it->path().filename().string());
         }
     }
-    if (ec) {
-        return make_error("PKG0007", "cannot inspect release bin directory: " + ec.message());
+    if (ec)
+    {
+        return MakeError("PKG0007", "cannot inspect release bin directory: " + ec.message());
     }
-    if (fs::exists(payload / "stdlib", ec)) {
-        return make_error("PKG0007", "expected the standard library under share/agni/stdlib");
+    if (Fs::exists(payload / "stdlib", ec))
+    {
+        return MakeError("PKG0007", "expected the standard library under share/agni/stdlib");
     }
     for (const char* name :
-         {"share/agni/stdlib/std/math.agni", "share/agni/debug/crux.natvis",
-          "share/agni/debug/crux_lldb.py", "share/agni/debug/crux_gdb.py",
-          "share/licenses/agni/tomlplusplus/LICENSE", "share/licenses/agni/tomlplusplus/NOTICE.md",
-          "share/licenses/agni/LICENSE-LLVM.txt", "share/licenses/agni/LICENSE-compiler-rt.txt",
-          "share/licenses/agni/LICENSE-llvm-libc.txt", "share/licenses/agni/LICENSE-CORE-MATH.txt",
-          "share/licenses/agni/LICENSE-BLAKE3.txt"}) {
-        if (const auto ok = require_asset(payload / name); !ok) {
-            return ok;
+         {"share/agni/stdlib/std/math.agni", "share/agni/debug/crux.natvis", "share/agni/debug/crux_lldb.py",
+          "share/agni/debug/crux_gdb.py", "share/licenses/agni/tomlplusplus/LICENSE",
+          "share/licenses/agni/tomlplusplus/NOTICE.md", "share/licenses/agni/LICENSE-LLVM.txt",
+          "share/licenses/agni/LICENSE-compiler-rt.txt", "share/licenses/agni/LICENSE-llvm-libc.txt",
+          "share/licenses/agni/LICENSE-CORE-MATH.txt", "share/licenses/agni/LICENSE-BLAKE3.txt"})
+    {
+        if (const auto k_Ok = RequireAsset(payload / name); !k_Ok)
+        {
+            return k_Ok;
         }
     }
     // Same required set as scripts/stage_vendors.py. Read DEPS and ARCHIVES with the
     // actual linker rules, always from this payload, even with a development stage set.
-    const auto vendor = payload / "lib/agni/vendor";
-    const auto inputs =
-        Agni::VendorLinkInputs({"argon2", "aws-lc", "blake3", "c-ares", "llhttp", "lz4",
-                                  "nghttp2", "ngtcp2", "sqlite", "zlib-ng", "zstd"},
-                                 vendor);
-    if (!inputs.m_Error.empty()) {
-        return make_error("PKG0007", "incomplete release vendor data: " + inputs.m_Error);
+    const auto k_Vendor = payload / "lib/agni/vendor";
+    const auto k_Inputs = Agni::VendorLinkInputs(
+        {"argon2", "aws-lc", "blake3", "c-ares", "llhttp", "lz4", "nghttp2", "ngtcp2", "sqlite", "zlib-ng", "zstd"},
+        k_Vendor);
+    if (!k_Inputs.m_Error.empty())
+    {
+        return MakeError("PKG0007", "incomplete release vendor data: " + k_Inputs.m_Error);
     }
-    for (const auto& name : inputs.m_Libs) {
-        if (const auto ok = require_asset(vendor / name / "NOTICE.txt"); !ok) {
-            return ok;
+    for (const auto& name : k_Inputs.m_Libs)
+    {
+        if (const auto k_Ok = RequireAsset(k_Vendor / name / "NOTICE.txt"); !k_Ok)
+        {
+            return k_Ok;
         }
     }
-    for (const auto& archive : inputs.m_Archives) {
-        if (const auto ok = require_asset(archive); !ok) {
-            return ok;
+    for (const auto& archive : k_Inputs.m_Archives)
+    {
+        if (const auto k_Ok = RequireAsset(archive); !k_Ok)
+        {
+            return k_Ok;
         }
     }
     return {};
@@ -870,517 +1036,604 @@ std::expected<void, Error> check_payload(const fs::path& payload, const fs::path
 
 // Check each parent before inspecting its children. The installation may share a prefix
 // with unrelated programs, including a user-owned bin directory.
-std::expected<bool, Error> installed_entry(const fs::path& prefix, const fs::path& relative,
-                                           fs::file_type expected) {
+auto InstalledEntry(const Fs::path& prefix, const Fs::path& relative, Fs::file_type expected)
+    -> std::expected<bool, Error>
+{
     auto path = prefix;
-    for (const auto& part : relative) {
+    for (const auto& part : relative)
+    {
         path /= part;
         std::error_code ec;
-        const auto type = fs::symlink_status(path, ec).type();
-        if (type == fs::file_type::not_found &&
-            (!ec || ec == std::errc::no_such_file_or_directory)) {
+        const auto k_Type = Fs::symlink_status(path, ec).type();
+        if (k_Type == Fs::file_type::not_found && (!ec || ec == std::errc::no_such_file_or_directory))
+        {
             return false;
         }
-        const auto wanted = path == prefix / relative ? expected : fs::file_type::directory;
-        if (ec || type != wanted) {
-            return make_error("PKG0003", "unexpected install path: " + path.string());
+        const auto k_Wanted = path == prefix / relative ? expected : Fs::file_type::directory;
+        if (ec || k_Type != k_Wanted)
+        {
+            return MakeError("PKG0003", "unexpected install path: " + path.string());
         }
 #ifdef _WIN32
-        const auto attributes = GetFileAttributesW(path.c_str());
-        if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
-            return make_error("PKG0003",
-                              "refusing linked or inaccessible install path: " + path.string());
+        const auto k_Attributes = GetFileAttributesW(path.c_str());
+        if (k_Attributes == INVALID_FILE_ATTRIBUTES || (k_Attributes & FILE_ATTRIBUTE_REPARSE_POINT))
+        {
+            return MakeError("PKG0003", "refusing linked or inaccessible install path: " + path.string());
         }
 #endif
     }
     return true;
 }
 
-bool matching_files(const fs::path& a, const fs::path& b) {
+auto MatchingFiles(const Fs::path& a, const Fs::path& b) -> bool
+{
     std::ifstream left(a, std::ios::binary);
     std::ifstream right(b, std::ios::binary);
     std::array<char, 32768> x{}, y{};
-    while (left && right) {
+    while (left && right)
+    {
         left.read(x.data(), static_cast<std::streamsize>(x.size()));
         right.read(y.data(), static_cast<std::streamsize>(y.size()));
-        if (left.gcount() != right.gcount() ||
-            !std::equal(x.begin(), x.begin() + left.gcount(), y.begin())) {
+        if (left.gcount() != right.gcount() || !std::equal(x.begin(), x.begin() + left.gcount(), y.begin()))
+        {
             return false;
         }
     }
     return left.eof() && right.eof() && !left.bad() && !right.bad();
 }
 
-std::error_code move_upgrade_file(const fs::path& from, const fs::path& to) {
+auto MoveUpgradeFile(const Fs::path& from, const Fs::path& to) -> std::error_code
+{
     std::error_code ec;
-    fs::rename(from, to, ec);
+    Fs::rename(from, to, ec);
 #ifdef _WIN32
-    for (int n = 0; ec == std::errc::permission_denied && n < 15; ++n) {
+    for (int n = 0; ec == std::errc::permission_denied && n < 15; ++n)
+    {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
-        fs::rename(from, to, ec);
+        Fs::rename(from, to, ec);
     }
 #endif
     return ec;
 }
 
-struct UpgradeUnit {
-    fs::path current, staged, saved;
-    bool existing;
-    bool moved = false;
-    bool placed = false;
+struct UpgradeUnit
+{
+    Fs::path m_Current, m_Staged, m_Saved;
+    bool m_Existing;
+    bool m_Moved = false;
+    bool m_Placed = false;
 };
 
-std::expected<void, Error> install_payload(const fs::path& payload, const fs::path& prefix,
-                                           const fs::path& self) {
+auto InstallPayload(const Fs::path& payload, const Fs::path& prefix, const Fs::path& self) -> std::expected<void, Error>
+{
 #ifdef _WIN32
-    constexpr auto suffix = ".exe";
+    constexpr auto k_Suffix = ".exe";
 #else
     constexpr auto suffix = "";
 #endif
-    const fs::path tool = std::string(Agni::k_ToolName) + suffix;
-    const auto executable = fs::path("bin") / tool;
-    if (const auto ok = check_payload(payload, tool); !ok) {
-        return ok;
+    const Fs::path k_Tool = std::string(Agni::k_ToolName) + k_Suffix;
+    const auto k_Executable = Fs::path("bin") / k_Tool;
+    if (const auto k_Ok = CheckPayload(payload, k_Tool); !k_Ok)
+    {
+        return k_Ok;
     }
     std::error_code ec;
-    const auto exe_installed = installed_entry(prefix, executable, fs::file_type::regular);
-    if (!exe_installed) {
-        return std::unexpected(exe_installed.error());
+    const auto k_ExeInstalled = InstalledEntry(prefix, k_Executable, Fs::file_type::regular);
+    if (!k_ExeInstalled)
+    {
+        return std::unexpected(k_ExeInstalled.error());
     }
-    const bool same_exe = fs::equivalent(self, prefix / executable, ec) && !ec;
-    if (!prefix.is_absolute() || prefix == prefix.root_path() || !*exe_installed || !same_exe) {
-        return make_error("PKG0003", "upgrade requires an installed bin/" + tool.string());
+    const bool k_SameExe = Fs::equivalent(self, prefix / k_Executable, ec) && !ec;
+    if (!prefix.is_absolute() || prefix == prefix.root_path() || !*k_ExeInstalled || !k_SameExe)
+    {
+        return MakeError("PKG0003", "upgrade requires an installed bin/" + k_Tool.string());
     }
-    const auto previous = fs::path("bin") / (std::string("agnic") + suffix);
-    const auto has_current_math =
-        installed_entry(prefix, "share/agni/stdlib/std/math.agni", fs::file_type::regular);
-    if (!has_current_math) {
-        return std::unexpected(has_current_math.error());
+    const auto k_Previous = Fs::path("bin") / (std::string("agnic") + k_Suffix);
+    const auto k_HasCurrentMath = InstalledEntry(prefix, "share/agni/stdlib/std/math.agni", Fs::file_type::regular);
+    if (!k_HasCurrentMath)
+    {
+        return std::unexpected(k_HasCurrentMath.error());
     }
-    const bool current = *has_current_math;
+    const bool k_Current = *k_HasCurrentMath;
     bool legacy = false;
-    if (!current) {
-        const auto has_prev = installed_entry(prefix, previous, fs::file_type::regular);
-        if (!has_prev) {
-            return std::unexpected(has_prev.error());
+    if (!k_Current)
+    {
+        const auto k_HasPrev = InstalledEntry(prefix, k_Previous, Fs::file_type::regular);
+        if (!k_HasPrev)
+        {
+            return std::unexpected(k_HasPrev.error());
         }
-        const auto has_legacy_math =
-            installed_entry(prefix, "stdlib/std/math.agni", fs::file_type::regular);
-        if (!has_legacy_math) {
-            return std::unexpected(has_legacy_math.error());
+        const auto k_HasLegacyMath = InstalledEntry(prefix, "stdlib/std/math.agni", Fs::file_type::regular);
+        if (!k_HasLegacyMath)
+        {
+            return std::unexpected(k_HasLegacyMath.error());
         }
-        legacy = *has_prev && *has_legacy_math;
+        legacy = *k_HasPrev && *k_HasLegacyMath;
     }
-    if (!current && !legacy) {
-        return make_error("PKG0003", "cannot identify an Agni installation under " + prefix.string());
+    if (!k_Current && !legacy)
+    {
+        return MakeError("PKG0003", "cannot identify an Agni installation under " + prefix.string());
     }
 
-    const auto recovery = prefix / (".agni-recovery." + std::to_string(next_nonce()));
+    const auto k_Recovery = prefix / (".agni-recovery." + std::to_string(NextNonce()));
     std::vector<UpgradeUnit> units;
-    if (legacy) {
+    if (legacy)
+    {
         // Move former tools outside PATH. Do not remove equivalently named user programs.
-        for (const char* name : {"agnic", "fmt-cx", "crux", "cruxc"}) {
-            const auto rel = fs::path("bin") / (std::string(name) + suffix);
-            const auto path = prefix / rel;
-            if (!fs::is_regular_file(fs::symlink_status(path, ec))) {
+        for (const char* name : {"agnic", "fmt-cx", "crux", "cruxc"})
+        {
+            const auto k_Rel = Fs::path("bin") / (std::string(name) + k_Suffix);
+            const auto k_Path = prefix / k_Rel;
+            if (!Fs::is_regular_file(Fs::symlink_status(k_Path, ec)))
+            {
                 continue;
             }
-            const auto has_rel = installed_entry(prefix, rel, fs::file_type::regular);
-            if (!has_rel) {
-                return std::unexpected(has_rel.error());
+            const auto k_HasRel = InstalledEntry(prefix, k_Rel, Fs::file_type::regular);
+            if (!k_HasRel)
+            {
+                return std::unexpected(k_HasRel.error());
             }
-            if (!*has_rel) {
+            if (!*k_HasRel)
+            {
                 continue;
             }
-            if ((std::string_view(name) == "crux" && !matching_files(path, self)) ||
-                (std::string_view(name) == "cruxc" && !matching_files(path, prefix / previous))) {
+            if ((std::string_view(name) == "crux" && !MatchingFiles(k_Path, self)) ||
+                (std::string_view(name) == "cruxc" && !MatchingFiles(k_Path, prefix / k_Previous)))
+            {
                 continue;
             }
-            units.push_back({path, {}, recovery / "old" / rel, true});
+            units.push_back({k_Path, {}, k_Recovery / "old" / k_Rel, true});
         }
     }
-    for (const char* item :
-         {"share/agni/stdlib", "share/agni/debug", "share/licenses/agni", "lib/agni/vendor"}) {
-        const auto has_item = installed_entry(prefix, item, fs::file_type::directory);
-        if (!has_item) {
-            return std::unexpected(has_item.error());
+    for (const char* item : {"share/agni/stdlib", "share/agni/debug", "share/licenses/agni", "lib/agni/vendor"})
+    {
+        const auto k_HasItem = InstalledEntry(prefix, item, Fs::file_type::directory);
+        if (!k_HasItem)
+        {
+            return std::unexpected(k_HasItem.error());
         }
-        units.push_back({prefix / item, recovery / "new" / item, recovery / "old" / item,
-                         *has_item});
+        units.push_back({prefix / item, k_Recovery / "new" / item, k_Recovery / "old" / item, *k_HasItem});
     }
     units.push_back(
-        {prefix / executable, recovery / "new" / executable, recovery / "old" / executable, true});
+        {prefix / k_Executable, k_Recovery / "new" / k_Executable, k_Recovery / "old" / k_Executable, true});
 
     // Stage on the destination volume. No old files move until all copies are complete.
-    if (!fs::create_directory(recovery, ec) || ec) {
-        return make_error("PKG0003",
-                          "cannot reserve upgrade recovery directory " + recovery.string());
+    if (!Fs::create_directory(k_Recovery, ec) || ec)
+    {
+        return MakeError("PKG0003", "cannot reserve upgrade recovery directory " + k_Recovery.string());
     }
-    auto rollback = [&](Error original) -> std::unexpected<Error> {
+    auto const k_Rollback = [&](Error original) -> std::unexpected<Error>
+    {
         bool restored = true;
-        for (auto it = units.rbegin(); it != units.rend(); ++it) {
-            if (it->placed && move_upgrade_file(it->current, it->staged)) {
+        for (auto const& unit : std::views::reverse(units))
+        {
+            if (unit.m_Placed && MoveUpgradeFile(unit.m_Current, unit.m_Staged))
+            {
                 restored = false;
                 continue;
             }
-            if (it->moved && move_upgrade_file(it->saved, it->current)) {
+            if (unit.m_Moved && MoveUpgradeFile(unit.m_Saved, unit.m_Current))
+            {
                 restored = false;
             }
         }
-        if (!restored) {
-            return make_error("PKG0003",
-                              "incomplete rollback, recover files from " + recovery.string());
+        if (!restored)
+        {
+            return MakeError("PKG0003", "incomplete rollback, recover files from " + k_Recovery.string());
         }
-        std::error_code rm_ec;
-        fs::remove_all(recovery, rm_ec);
+        std::error_code rmEc;
+        Fs::remove_all(k_Recovery, rmEc);
         return std::unexpected(std::move(original));
     };
 
-    for (auto& unit : units) {
-        if (unit.existing) {
-            fs::create_directories(unit.saved.parent_path(), ec);
-            if (ec) {
-                return rollback(Error("PKG0003", "cannot install release: " + ec.message()));
+    for (auto& unit : units)
+    {
+        if (unit.m_Existing)
+        {
+            Fs::create_directories(unit.m_Saved.parent_path(), ec);
+            if (ec)
+            {
+                return k_Rollback(Error("PKG0003", "cannot install release: " + ec.message()));
             }
         }
-        if (unit.staged.empty()) {
+        if (unit.m_Staged.empty())
+        {
             continue;
         }
-        fs::create_directories(unit.current.parent_path(), ec);
-        if (ec) {
-            return rollback(Error("PKG0003", "cannot install release: " + ec.message()));
+        Fs::create_directories(unit.m_Current.parent_path(), ec);
+        if (ec)
+        {
+            return k_Rollback(Error("PKG0003", "cannot install release: " + ec.message()));
         }
-        fs::create_directories(unit.staged.parent_path(), ec);
-        if (ec) {
-            return rollback(Error("PKG0003", "cannot install release: " + ec.message()));
+        Fs::create_directories(unit.m_Staged.parent_path(), ec);
+        if (ec)
+        {
+            return k_Rollback(Error("PKG0003", "cannot install release: " + ec.message()));
         }
-        if (&unit == &units.back()) {
-            if (const auto ok = copy_file_with_perms(payload / executable, unit.staged); !ok) {
-                return rollback(ok.error());
+        if (&unit == &units.back())
+        {
+            if (const auto k_Ok = CopyFileWithPerms(payload / k_Executable, unit.m_Staged); !k_Ok)
+            {
+                return k_Rollback(k_Ok.error());
             }
 #ifndef _WIN32
             // Preserve the existing access scope and never add special mode bits.
-            const auto st = fs::status(self, ec);
-            if (ec) {
+            const auto st = Fs::status(self, ec);
+            if (ec)
+            {
                 return rollback(Error("PKG0003", "cannot install release: " + ec.message()));
             }
-            const auto access = st.permissions() & fs::perms::all;
-            fs::permissions(unit.staged, access, fs::perm_options::replace, ec);
-            if (ec) {
+            const auto access = st.permissions() & Fs::perms::all;
+            Fs::permissions(unit.staged, access, Fs::perm_options::replace, ec);
+            if (ec)
+            {
                 return rollback(Error("PKG0003", "cannot install release: " + ec.message()));
             }
-            if (const auto ok = copy_file_with_perms(self, unit.saved); !ok) {
+            if (const auto ok = copy_file_with_perms(self, unit.saved); !ok)
+            {
                 return rollback(ok.error());
             }
-            fs::permissions(unit.saved, access, fs::perm_options::replace, ec);
-            if (ec) {
+            Fs::permissions(unit.saved, access, Fs::perm_options::replace, ec);
+            if (ec)
+            {
                 return rollback(Error("PKG0003", "cannot install release: " + ec.message()));
             }
 #endif
-        } else {
-            if (const auto ok =
-                    copy_dir_recursive(payload / unit.current.lexically_relative(prefix),
-                                       unit.staged);
-                !ok) {
-                return rollback(ok.error());
+        }
+        else
+        {
+            if (const auto k_Ok = CopyDirRecursive(payload / unit.m_Current.lexically_relative(prefix), unit.m_Staged);
+                !k_Ok)
+            {
+                return k_Rollback(k_Ok.error());
             }
         }
     }
-    for (auto& unit : units) {
-        bool save_first = unit.existing;
+    for (auto& unit : units)
+    {
+        bool const k_SaveFirst = unit.m_Existing;
 #ifndef _WIN32
         // The old image was copied above. POSIX can rename over the running file atomically.
         save_first = save_first && &unit != &units.back();
 #endif
-        if (save_first) {
-            if (auto move_ec = move_upgrade_file(unit.current, unit.saved)) {
-                return rollback(Error("PKG0003",
-                                      "cannot save " + unit.current.string() + ": " +
-                                          move_ec.message()));
+        if (k_SaveFirst)
+        {
+            if (auto const k_MoveEc = MoveUpgradeFile(unit.m_Current, unit.m_Saved))
+            {
+                return k_Rollback(
+                    Error("PKG0003", "cannot save " + unit.m_Current.string() + ": " + k_MoveEc.message()));
             }
-            unit.moved = true;
+            unit.m_Moved = true;
         }
-        if (!unit.staged.empty()) {
-            if (auto move_ec = move_upgrade_file(unit.staged, unit.current)) {
-                return rollback(Error("PKG0003",
-                                      "cannot install " + unit.current.string() + ": " +
-                                          move_ec.message()));
+        if (!unit.m_Staged.empty())
+        {
+            if (auto const k_MoveEc = MoveUpgradeFile(unit.m_Staged, unit.m_Current))
+            {
+                return k_Rollback(
+                    Error("PKG0003", "cannot install " + unit.m_Current.string() + ": " + k_MoveEc.message()));
             }
-            unit.placed = true;
+            unit.m_Placed = true;
         }
     }
     // Retain the prior release, including a running Windows executable, outside PATH.
-    fs::remove_all(recovery / "new", ec);
+    Fs::remove_all(k_Recovery / "new", ec);
     return {};
 }
 
 } // namespace
 
-std::expected<UpgradeResult, Error> run_upgrade(const UpgradeOptions& options) {
-    const std::string repo =
-        options.repo.empty() ? std::string(default_upgrade_repo) : options.repo;
-    if (!valid_repo_slug(repo)) {
-        return make_error("PKG0001", "invalid --repo value '" + shown(repo) + "' (expected owner/repo)");
+auto RunUpgrade(const UpgradeOptions& options) -> std::expected<UpgradeResult, Error>
+{
+    const std::string k_Repo = options.m_Repo.empty() ? std::string(k_DefaultUpgradeRepo) : options.m_Repo;
+    if (!ValidRepoSlug(k_Repo))
+    {
+        return MakeError("PKG0001", "invalid --repo value '" + Shown(k_Repo) + "' (expected owner/repo)");
     }
 
-    std::string raw_api_url = options.api_url;
-    if (raw_api_url.empty()) {
-        if (const auto env_api = Agni::TryAgniEnv("UPGRADE_API_URL");
-            env_api && *env_api && !(*env_api)->empty()) {
-            raw_api_url = **env_api;
-        } else {
-            raw_api_url = std::string(default_github_api_url);
+    std::string rawApiUrl = options.m_ApiUrl;
+    if (rawApiUrl.empty())
+    {
+        if (const auto k_EnvApi = Agni::TryAgniEnv("UPGRADE_API_URL"); k_EnvApi && *k_EnvApi && !(*k_EnvApi)->empty())
+        {
+            rawApiUrl = **k_EnvApi;
+        }
+        else
+        {
+            rawApiUrl = std::string(k_DefaultGithubApiUrl);
         }
     }
-    const std::string api_url = strip_trailing_slashes(raw_api_url);
-    const bool allow_loopback_http =
-        api_url.starts_with("http://") && is_loopback_http(api_url.substr(7));
-    if (!valid_upgrade_url(api_url, allow_loopback_http)) {
-        return make_error("PKG0001", "invalid or insecure --api-url: " + shown(api_url));
+    const std::string k_ApiUrl = StripTrailingSlashes(rawApiUrl);
+    const bool k_AllowLoopbackHttp = k_ApiUrl.starts_with("http://") && IsLoopbackHttp(k_ApiUrl.substr(7));
+    if (!ValidUpgradeUrl(k_ApiUrl, k_AllowLoopbackHttp))
+    {
+        return MakeError("PKG0001", "invalid or insecure --api-url: " + Shown(k_ApiUrl));
     }
 
-    const std::string current_version = normalize_current_version(CRUX_COMPILER_VERSION);
-    const auto current_sv = parse_semver(current_version);
-    if (!current_sv) {
-        return make_error("PKG0002", "cannot parse current compiler version: " + current_version);
+    const std::string k_CurrentVersion = NormalizeCurrentVersion(CRUX_COMPILER_VERSION);
+    const auto k_CurrentSv = ParseSemver(k_CurrentVersion);
+    if (!k_CurrentSv)
+    {
+        return MakeError("PKG0002", "cannot parse current compiler version: " + k_CurrentVersion);
     }
 
-    std::string requested_version;
-    if (!options.version.empty()) {
-        requested_version = strip_leading_v(options.version);
-        if (!parse_semver(requested_version)) {
-            return make_error("PKG0001", "invalid --version '" + shown(options.version) +
-                                             "' (expected e.g. 0.5.0 or v0.5.0)");
+    std::string requestedVersion;
+    if (!options.m_Version.empty())
+    {
+        requestedVersion = StripLeadingV(options.m_Version);
+        if (!ParseSemver(requestedVersion))
+        {
+            return MakeError("PKG0001",
+                             "invalid --version '" + Shown(options.m_Version) + "' (expected e.g. 0.5.0 or v0.5.0)");
         }
     }
 
-    const auto self_exe_res = Agni::TryExecutablePath();
-    if (!self_exe_res) {
-        return make_error("PKG0002", self_exe_res.error());
+    const auto k_SelfExeRes = Agni::TryExecutablePath();
+    if (!k_SelfExeRes)
+    {
+        return MakeError("PKG0002", k_SelfExeRes.error());
     }
-    const fs::path& self_exe = *self_exe_res;
-    const fs::path exe_dir = self_exe.parent_path();
-    const bool has_bin_dir = ascii_lower(exe_dir.filename().string()) == "bin";
-    const fs::path install_root = has_bin_dir ? exe_dir.parent_path() : exe_dir;
+    const Fs::path& selfExe = *k_SelfExeRes;
+    const Fs::path k_ExeDir = selfExe.parent_path();
+    const bool k_HasBinDir = AsciiLower(k_ExeDir.filename().string()) == "bin";
+    const Fs::path k_InstallRoot = k_HasBinDir ? k_ExeDir.parent_path() : k_ExeDir;
 
-    auto scratch_res = TempDirGuard::Create(upgrade_scratch_parent(), "upgrade");
-    if (!scratch_res) {
-        return std::unexpected(scratch_res.error());
+    auto scratchRes = TempDirGuard::Create(UpgradeScratchParent(), "upgrade");
+    if (!scratchRes)
+    {
+        return std::unexpected(scratchRes.error());
     }
-    TempDirGuard scratch = std::move(*scratch_res);
-    const fs::path hdr_path = scratch.dir / "headers.txt";
-    const fs::path json_path = scratch.dir / "release.json";
+    TempDirGuard const k_Scratch = std::move(*scratchRes);
+    const Fs::path k_HdrPath = k_Scratch.m_Dir / "headers.txt";
+    const Fs::path k_JsonPath = k_Scratch.m_Dir / "release.json";
 
-    const std::vector<std::pair<std::string, std::string>> api_headers = {
+    const std::vector<std::pair<std::string, std::string>> k_ApiHeaders = {
         {"Accept", "application/vnd.github+json"},
-        {"User-Agent", "agni/" + current_version},
+        {"User-Agent", "agni/" + k_CurrentVersion},
     };
 
-    DownloadResponse rel_resp;
-    if (requested_version.empty()) {
-        const std::string url = api_url + "/repos/" + repo + "/releases/latest";
-        if (options.verbose && !options.quiet && !options.json) {
-            std::cerr << "[upgrade] querying " << url << "\n";
+    DownloadResponse relResp;
+    if (requestedVersion.empty())
+    {
+        const std::string k_Url = k_ApiUrl + "/repos/" + k_Repo + "/releases/latest";
+        if (options.m_Verbose && !options.m_Quiet && !options.m_Json)
+        {
+            std::cerr << "[upgrade] querying " << k_Url << "\n";
         }
-        auto resp = http_get_to_file(url, json_path, hdr_path, api_headers, max_api_response_bytes,
-                                     allow_loopback_http);
-        if (!resp) {
+        auto resp =
+            HttpGetToFile(k_Url, k_JsonPath, k_HdrPath, k_ApiHeaders, k_MaxApiResponseBytes, k_AllowLoopbackHttp);
+        if (!resp)
+        {
             return std::unexpected(resp.error());
         }
-        rel_resp = std::move(*resp);
-        if (rel_resp.status != 200) {
-            return make_error("PKG0002", "failed to fetch latest release for " + repo + " (HTTP " +
-                                             std::to_string(rel_resp.status) +
-                                             "): " + body_error_hint(json_path));
+        relResp = std::move(*resp);
+        if (relResp.m_Status != 200)
+        {
+            return MakeError("PKG0002", "failed to fetch latest release for " + k_Repo + " (HTTP " +
+                                            std::to_string(relResp.m_Status) + "): " + BodyErrorHint(k_JsonPath));
         }
-    } else {
-        const std::string url_v =
-            api_url + "/repos/" + repo + "/releases/tags/v" + requested_version;
-        if (options.verbose && !options.quiet && !options.json) {
-            std::cerr << "[upgrade] querying " << url_v << "\n";
+    }
+    else
+    {
+        const std::string k_UrlV = k_ApiUrl + "/repos/" + k_Repo + "/releases/tags/v" + requestedVersion;
+        if (options.m_Verbose && !options.m_Quiet && !options.m_Json)
+        {
+            std::cerr << "[upgrade] querying " << k_UrlV << "\n";
         }
-        auto resp = http_get_to_file(url_v, json_path, hdr_path, api_headers,
-                                     max_api_response_bytes, allow_loopback_http);
-        if (!resp) {
+        auto resp =
+            HttpGetToFile(k_UrlV, k_JsonPath, k_HdrPath, k_ApiHeaders, k_MaxApiResponseBytes, k_AllowLoopbackHttp);
+        if (!resp)
+        {
             return std::unexpected(resp.error());
         }
-        rel_resp = std::move(*resp);
-        if (rel_resp.status == 404) {
-            const std::string url_bare =
-                api_url + "/repos/" + repo + "/releases/tags/" + requested_version;
-            if (options.verbose && !options.quiet && !options.json) {
-                std::cerr << "[upgrade] querying " << url_bare << "\n";
+        relResp = std::move(*resp);
+        if (relResp.m_Status == 404)
+        {
+            const std::string k_UrlBare = k_ApiUrl + "/repos/" + k_Repo + "/releases/tags/" + requestedVersion;
+            if (options.m_Verbose && !options.m_Quiet && !options.m_Json)
+            {
+                std::cerr << "[upgrade] querying " << k_UrlBare << "\n";
             }
-            resp = http_get_to_file(url_bare, json_path, hdr_path, api_headers,
-                                    max_api_response_bytes, allow_loopback_http);
-            if (!resp) {
+            resp = HttpGetToFile(k_UrlBare, k_JsonPath, k_HdrPath, k_ApiHeaders, k_MaxApiResponseBytes,
+                                 k_AllowLoopbackHttp);
+            if (!resp)
+            {
                 return std::unexpected(resp.error());
             }
-            rel_resp = std::move(*resp);
+            relResp = std::move(*resp);
         }
-        if (rel_resp.status != 200) {
-            return make_error("PKG0002", "release " + requested_version + " not found for " + repo +
-                                             " (HTTP " + std::to_string(rel_resp.status) +
-                                             "): " + body_error_hint(json_path));
+        if (relResp.m_Status != 200)
+        {
+            return MakeError("PKG0002", "release " + requestedVersion + " not found for " + k_Repo + " (HTTP " +
+                                            std::to_string(relResp.m_Status) + "): " + BodyErrorHint(k_JsonPath));
         }
     }
 
-    const auto release_body = read_file_bounded(json_path, max_api_response_bytes);
-    if (!release_body) {
-        return std::unexpected(release_body.error());
+    const auto k_ReleaseBody = ReadFileBounded(k_JsonPath, k_MaxApiResponseBytes);
+    if (!k_ReleaseBody)
+    {
+        return std::unexpected(k_ReleaseBody.error());
     }
-    auto rel_outcome = Agni::Protocol::TryParseJson(*release_body);
-    if (!rel_outcome.m_Value) {
-        return make_error("PKG0007", "malformed JSON in release metadata from " + shown(api_url));
+    auto relOutcome = Agni::Protocol::TryParseJson(*k_ReleaseBody);
+    if (!relOutcome.m_Value)
+    {
+        return MakeError("PKG0007", "malformed JSON in release metadata from " + Shown(k_ApiUrl));
     }
-    const auto& rel_json = *rel_outcome.m_Value;
-    if (!rel_json.IsObject()) {
-        return make_error("PKG0007", "release metadata response is not a JSON object");
-    }
-
-    const auto* tag_ptr = rel_json.StringAt("tag_name");
-    if (!tag_ptr || tag_ptr->empty()) {
-        return make_error("PKG0007", "release metadata is missing tag_name");
-    }
-    const std::string tag_name = *tag_ptr;
-    const std::string target_version = strip_leading_v(tag_name);
-    const auto target_sv = parse_semver(target_version);
-    if (!target_sv) {
-        return make_error("PKG0007", "release tag_name is not valid semver: " + shown(tag_name));
+    const auto& relJson = *relOutcome.m_Value;
+    if (!relJson.IsObject())
+    {
+        return MakeError("PKG0007", "release metadata response is not a JSON object");
     }
 
-    const std::string slug(platform_slug());
-    const std::string ext(platform_archive_ext());
-    std::string expected_asset = "agni-" + target_version + "-" + slug + ext;
-    const std::string alt_asset = "agni-v" + target_version + "-" + slug + ext;
+    const auto* tagPtr = relJson.StringAt("tag_name");
+    if (!tagPtr || tagPtr->empty())
+    {
+        return MakeError("PKG0007", "release metadata is missing tag_name");
+    }
+    const std::string k_TagName = *tagPtr;
+    const std::string k_TargetVersion = StripLeadingV(k_TagName);
+    const auto k_TargetSv = ParseSemver(k_TargetVersion);
+    if (!k_TargetSv)
+    {
+        return MakeError("PKG0007", "release tag_name is not valid semver: " + Shown(k_TagName));
+    }
+
+    const std::string k_Slug(PlatformSlug());
+    const std::string k_Ext(PlatformArchiveExt());
+    std::string expectedAsset = "agni-" + k_TargetVersion + "-" + k_Slug + k_Ext;
+    const std::string k_AltAsset = "agni-v" + k_TargetVersion + "-" + k_Slug + k_Ext;
 
     UpgradeResult result;
-    result.current_version = current_version;
-    result.target_version = target_version;
-    result.tag_name = tag_name;
-    result.repo = repo;
-    result.asset_name = expected_asset;
-    result.install_root = install_root.string();
-    result.check_only = options.check_only;
-    result.update_available = (*target_sv > *current_sv);
-    result.forced = options.force;
+    result.m_CurrentVersion = k_CurrentVersion;
+    result.m_TargetVersion = k_TargetVersion;
+    result.m_TagName = k_TagName;
+    result.m_Repo = k_Repo;
+    result.m_AssetName = expectedAsset;
+    result.m_InstallRoot = k_InstallRoot.string();
+    result.m_CheckOnly = options.m_CheckOnly;
+    result.m_UpdateAvailable = (*k_TargetSv > *k_CurrentSv);
+    result.m_Forced = options.m_Force;
 
-    if (options.check_only) {
+    if (options.m_CheckOnly)
+    {
         return result;
     }
 
-    const bool same_or_older =
-        requested_version.empty() ? (*target_sv <= *current_sv) : (*target_sv == *current_sv);
-    if (same_or_older && !options.force) {
+    const bool k_SameOrOlder = requestedVersion.empty() ? (*k_TargetSv <= *k_CurrentSv) : (*k_TargetSv == *k_CurrentSv);
+    if (k_SameOrOlder && !options.m_Force)
+    {
         return result;
     }
 
-    const auto* assets = rel_json.Get("assets");
-    if (!assets || !assets->IsArray()) {
-        return make_error("PKG0007", "release " + tag_name + " contains no assets");
+    const auto* assets = relJson.Get("assets");
+    if (!assets || !assets->IsArray())
+    {
+        return MakeError("PKG0007", "release " + k_TagName + " contains no assets");
     }
 
-    std::string asset_url;
-    std::string alt_asset_url;
-    std::string sums_url;
-    for (const auto& item : assets->Items()) {
-        if (!item.IsObject()) {
+    std::string assetUrl;
+    std::string altAssetUrl;
+    std::string sumsUrl;
+    for (const auto& item : assets->Items())
+    {
+        if (!item.IsObject())
+        {
             continue;
         }
         const auto* name = item.StringAt("name");
         const auto* dl = item.StringAt("browser_download_url");
-        if (!name || !dl) {
+        if (!name || !dl)
+        {
             continue;
         }
-        if (*name == expected_asset) {
-            asset_url = *dl;
-        } else if (*name == alt_asset) {
-            alt_asset_url = *dl;
-        } else if (*name == "SHA256SUMS.txt") {
-            sums_url = *dl;
+        if (*name == expectedAsset)
+        {
+            assetUrl = *dl;
+        }
+        else if (*name == k_AltAsset)
+        {
+            altAssetUrl = *dl;
+        }
+        else if (*name == "SHA256SUMS.txt")
+        {
+            sumsUrl = *dl;
         }
     }
-    if (asset_url.empty() && !alt_asset_url.empty()) {
-        expected_asset = alt_asset;
-        asset_url = alt_asset_url;
-        result.asset_name = expected_asset;
+    if (assetUrl.empty() && !altAssetUrl.empty())
+    {
+        expectedAsset = k_AltAsset;
+        assetUrl = altAssetUrl;
+        result.m_AssetName = expectedAsset;
     }
-    if (asset_url.empty()) {
-        return make_error("PKG0007",
-                          "release " + tag_name + " does not contain asset '" + expected_asset + "'");
+    if (assetUrl.empty())
+    {
+        return MakeError("PKG0007", "release " + k_TagName + " does not contain asset '" + expectedAsset + "'");
     }
-    if (sums_url.empty()) {
-        return make_error("PKG0007", "release " + tag_name + " does not contain SHA256SUMS.txt");
+    if (sumsUrl.empty())
+    {
+        return MakeError("PKG0007", "release " + k_TagName + " does not contain SHA256SUMS.txt");
     }
 
-    const std::vector<std::pair<std::string, std::string>> dl_headers = {
-        {"User-Agent", "agni/" + current_version},
+    const std::vector<std::pair<std::string, std::string>> k_DlHeaders = {
+        {"User-Agent", "agni/" + k_CurrentVersion},
     };
 
-    const fs::path sums_path = scratch.dir / "SHA256SUMS.txt";
-    if (options.verbose && !options.quiet && !options.json) {
-        std::cerr << "[upgrade] downloading " << sums_url << "\n";
+    const Fs::path k_SumsPath = k_Scratch.m_Dir / "SHA256SUMS.txt";
+    if (options.m_Verbose && !options.m_Quiet && !options.m_Json)
+    {
+        std::cerr << "[upgrade] downloading " << sumsUrl << "\n";
     }
-    const auto sums_resp = http_get_to_file(sums_url, sums_path, hdr_path, dl_headers,
-                                            max_checksum_file_bytes, allow_loopback_http);
-    if (!sums_resp) {
-        return std::unexpected(sums_resp.error());
+    const auto k_SumsResp =
+        HttpGetToFile(sumsUrl, k_SumsPath, k_HdrPath, k_DlHeaders, k_MaxChecksumFileBytes, k_AllowLoopbackHttp);
+    if (!k_SumsResp)
+    {
+        return std::unexpected(k_SumsResp.error());
     }
-    if (sums_resp->status != 200) {
-        return make_error("PKG0002", "failed to download SHA256SUMS.txt (HTTP " +
-                                         std::to_string(sums_resp->status) + ")");
+    if (k_SumsResp->m_Status != 200)
+    {
+        return MakeError("PKG0002",
+                         "failed to download SHA256SUMS.txt (HTTP " + std::to_string(k_SumsResp->m_Status) + ")");
     }
-    const auto sums_text = read_file_bounded(sums_path, max_checksum_file_bytes);
-    if (!sums_text) {
-        return std::unexpected(sums_text.error());
+    const auto k_SumsText = ReadFileBounded(k_SumsPath, k_MaxChecksumFileBytes);
+    if (!k_SumsText)
+    {
+        return std::unexpected(k_SumsText.error());
     }
-    const auto want_sha256 = find_sha256_in_sums(*sums_text, expected_asset);
-    if (!want_sha256) {
-        return make_error("PKG0007",
-                          "SHA256SUMS.txt does not list checksum for '" + expected_asset + "'");
-    }
-
-    const fs::path archive_path = scratch.dir / expected_asset;
-    if (options.verbose && !options.quiet && !options.json) {
-        std::cerr << "[upgrade] downloading " << asset_url << "\n";
-    }
-    const auto arc_resp = http_get_to_file(asset_url, archive_path, hdr_path, dl_headers,
-                                           max_archive_download_bytes, allow_loopback_http);
-    if (!arc_resp) {
-        return std::unexpected(arc_resp.error());
-    }
-    if (arc_resp->status != 200) {
-        return make_error("PKG0002", "failed to download " + expected_asset + " (HTTP " +
-                                         std::to_string(arc_resp->status) + ")");
+    const auto k_WantSha256 = FindSha256InSums(*k_SumsText, expectedAsset);
+    if (!k_WantSha256)
+    {
+        return MakeError("PKG0007", "SHA256SUMS.txt does not list checksum for '" + expectedAsset + "'");
     }
 
-    const auto archive_bytes = read_file_bounded(archive_path, max_archive_download_bytes);
-    if (!archive_bytes) {
-        return std::unexpected(archive_bytes.error());
+    const Fs::path k_ArchivePath = k_Scratch.m_Dir / expectedAsset;
+    if (options.m_Verbose && !options.m_Quiet && !options.m_Json)
+    {
+        std::cerr << "[upgrade] downloading " << assetUrl << "\n";
     }
-    const std::string got_sha256 = Agni::sha256_hex(*archive_bytes);
-    if (got_sha256 != *want_sha256) {
-        return make_error("PKG0007", "SHA-256 checksum mismatch for '" + expected_asset +
-                                         "': expected " + *want_sha256 + ", got " + got_sha256);
+    const auto k_ArcResp =
+        HttpGetToFile(assetUrl, k_ArchivePath, k_HdrPath, k_DlHeaders, k_MaxArchiveDownloadBytes, k_AllowLoopbackHttp);
+    if (!k_ArcResp)
+    {
+        return std::unexpected(k_ArcResp.error());
     }
-
-    const fs::path extract_dir = scratch.dir / "extracted";
-    if (const auto ok = extract_archive_checked(archive_path, extract_dir); !ok) {
-        return std::unexpected(ok.error());
-    }
-    const auto payload_root = locate_payload_root(extract_dir);
-    if (!payload_root) {
-        return std::unexpected(payload_root.error());
+    if (k_ArcResp->m_Status != 200)
+    {
+        return MakeError("PKG0002",
+                         "failed to download " + expectedAsset + " (HTTP " + std::to_string(k_ArcResp->m_Status) + ")");
     }
 
-    if (!has_bin_dir) {
-        return make_error("PKG0003", "upgrade requires the installed tool in a bin directory");
+    const auto k_ArchiveBytes = ReadFileBounded(k_ArchivePath, k_MaxArchiveDownloadBytes);
+    if (!k_ArchiveBytes)
+    {
+        return std::unexpected(k_ArchiveBytes.error());
     }
-    if (const auto ok = install_payload(*payload_root, install_root, self_exe); !ok) {
-        return std::unexpected(ok.error());
+    const std::string k_GotSha256 = Agni::Sha256Hex(*k_ArchiveBytes);
+    if (k_GotSha256 != *k_WantSha256)
+    {
+        return MakeError("PKG0007", "SHA-256 checksum mismatch for '" + expectedAsset + "': expected " + *k_WantSha256 +
+                                        ", got " + k_GotSha256);
     }
 
-    result.upgraded = true;
+    const Fs::path k_ExtractDir = k_Scratch.m_Dir / "extracted";
+    if (const auto k_Ok = ExtractArchiveChecked(k_ArchivePath, k_ExtractDir); !k_Ok)
+    {
+        return std::unexpected(k_Ok.error());
+    }
+    const auto k_PayloadRoot = LocatePayloadRoot(k_ExtractDir);
+    if (!k_PayloadRoot)
+    {
+        return std::unexpected(k_PayloadRoot.error());
+    }
+
+    if (!k_HasBinDir)
+    {
+        return MakeError("PKG0003", "upgrade requires the installed tool in a bin directory");
+    }
+    if (const auto k_Ok = InstallPayload(*k_PayloadRoot, k_InstallRoot, selfExe); !k_Ok)
+    {
+        return std::unexpected(k_Ok.error());
+    }
+
+    result.m_Upgraded = true;
     return result;
 }
 

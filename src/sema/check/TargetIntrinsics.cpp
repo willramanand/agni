@@ -41,7 +41,7 @@ auto Agni::SymbolTableShape(const Program& program, const Type& t, std::string& 
     }
     // Word i must sit at i * pointer size: a `@layout::packed` cap below one word or a field's
     // `@layout::align` / `@layout::bits` would move it.
-    const std::uint64_t k_Word = program.m_Target ? program.m_Target->pointer_bits / 8 : sizeof(void*);
+    const std::uint64_t k_Word = program.m_Target ? program.m_Target->m_PointerBits / 8 : sizeof(void*);
     if (const auto k_Cap = Layout::PackedCap(structure.m_Annotations); k_Cap != 0 && k_Cap < k_Word)
     {
         why = "symbol table " + DisplayDiagnosticType(program, t) +
@@ -130,16 +130,16 @@ void RecordRuleFailure(Checker& checker, Source& source, DiagnosticRules::Rule r
                        std::initializer_list<DiagnosticRules::LocalOrigin> origins = {})
 {
     auto diagnostic =
-        DiagnosticRules::error(source, rule, span, std::move(message), std::move(operation), std::move(note));
+        DiagnosticRules::Error(source, rule, span, std::move(message), std::move(operation), std::move(note));
     if (diagnostic.m_Facts)
     {
         auto& facts = *diagnostic.m_Facts;
         facts.m_Place = std::move(place);
         for (const auto& item : origins)
         {
-            if (item.span.m_Start < item.span.m_End && item.span.m_End <= source.m_Text.size())
+            if (item.m_Span.m_Start < item.m_Span.m_End && item.m_Span.m_End <= source.m_Text.size())
             {
-                facts.m_Origin.push_back({item.role, source.Locate(item.span), item.message});
+                facts.m_Origin.push_back({item.m_Role, source.Locate(item.m_Span), item.m_Message});
             }
         }
     }
@@ -699,11 +699,11 @@ void Checker::TargetFeatureDeclaration(const Function& f)
         names.insert(names.end(), a.m_MoreTexts.begin(), a.m_MoreTexts.end());
         for (const auto& name : names)
         {
-            if (!known_target_feature(*m_Program.m_Target, name))
+            if (!KnownTargetFeature(*m_Program.m_Target, name))
             {
                 FailNonthrowing(m_S, "E0802",
                                 "@codegen::target_feature: unknown feature '" + name + "' for target " +
-                                    std::string(m_Program.m_Target->name) +
+                                    std::string(m_Program.m_Target->m_Name) +
                                     " (names are LLVM's: `avx2`, `fma`, `neon`, ..)",
                                 a.m_Span);
                 return;
@@ -758,14 +758,14 @@ auto Checker::EnabledTargetFeatures() const -> std::vector<std::string>
     std::vector<std::string> have;
     if (m_CurrentFunction)
     {
-        have = target_feature_closure(*m_Program.m_Target, m_CurrentFunction->m_TargetFeatures);
+        have = TargetFeatureClosure(*m_Program.m_Target, m_CurrentFunction->m_TargetFeatures);
         const auto k_Inherited =
-            target_feature_closure(*m_Program.m_Target, m_CurrentFunction->m_InheritedTargetFeatures);
+            TargetFeatureClosure(*m_Program.m_Target, m_CurrentFunction->m_InheritedTargetFeatures);
         have.insert(have.end(), k_Inherited.begin(), k_Inherited.end());
     }
     for (const auto& guard : m_FeatureGuards)
     {
-        const auto k_Closure = target_feature_closure(*m_Program.m_Target, guard);
+        const auto k_Closure = TargetFeatureClosure(*m_Program.m_Target, guard);
         have.insert(have.end(), k_Closure.begin(), k_Closure.end());
     }
     return have;
@@ -796,7 +796,7 @@ void Checker::TargetFeatureNeed(const std::vector<std::string>& features, const 
     std::string missing;
     for (const auto& name : features)
     {
-        if (std::ranges::find(k_Have, name) == k_Have.end() && !m_Program.m_Build.target_feature(name))
+        if (std::ranges::find(k_Have, name) == k_Have.end() && !m_Program.m_Build.TargetFeature(name))
         {
             missing += (missing.empty() ? "" : ", ") + name;
         }
@@ -857,7 +857,7 @@ auto Checker::FindVendorRow(const Expr& e) -> std::optional<Checker::VendorRow>
     {
         return {};
     }
-    for (size_t i = 0; i < arch_modules.size(); ++i)
+    for (size_t i = 0; i < k_ArchModules.size(); ++i)
     {
         if (m_Program.m_CheckIndex->Declarations().ArchOwner(i) != k_Selected->first)
         {
@@ -871,7 +871,7 @@ auto Checker::FindVendorRow(const Expr& e) -> std::optional<Checker::VendorRow>
                 return {};
             }
         }
-        if (const auto* row = find_arch_intrinsic(arch_modules[i].arch, k_Selected->second))
+        if (const auto* row = FindArchIntrinsic(k_ArchModules[i].m_Arch, k_Selected->second))
         {
             return VendorRow{*k_Selected->first, *row};
         }
@@ -895,17 +895,17 @@ auto Checker::VendorType(const Module& owner, std::string_view spelled, Span spa
     Type t{std::string(spelled)};
     if (spelled.starts_with('M'))
     {
-        const auto k_Spec = std::find_if(arch_vectors.begin(), arch_vectors.end(),
+        const auto k_Spec = std::find_if(k_ArchVectors.begin(), k_ArchVectors.end(),
                                          [&](const auto& v)
                                          {
-                                             return v.name == spelled;
+                                             return v.m_Name == spelled;
                                          });
         const auto k_Decl = std::find_if(owner.m_Structures.begin(), owner.m_Structures.end(),
                                          [&](const auto& d)
                                          {
                                              return d.m_Name == spelled;
                                          });
-        const auto k_Repr = k_Spec == arch_vectors.end() ? std::nullopt : SimdAlias(std::string(k_Spec->repr));
+        const auto k_Repr = k_Spec == k_ArchVectors.end() ? std::nullopt : SimdAlias(std::string(k_Spec->m_Repr));
         if (!k_Repr || k_Decl == owner.m_Structures.end() || !k_Decl->m_PublicSymbol || !k_Decl->m_Distinct ||
             k_Decl->m_Poisoned || k_Decl->m_Fields.size() != 1 ||
             k_Decl->m_Fields.front().m_Type != Type::SimdOf(CanonicalType(k_Repr->first), k_Repr->second))
@@ -929,7 +929,7 @@ void Checker::VendorImmediate(const ArchIntrinsic& row, const std::string& name,
 {
     static constexpr Wide k_ImmLimit = static_cast<Wide>(1ULL << 40U);
     const bool k_Known = arg.m_Constant && *arg.m_Constant >= -k_ImmLimit && *arg.m_Constant <= k_ImmLimit;
-    if (k_Known && arch_immediate_body(row, static_cast<long long>(*arg.m_Constant)))
+    if (k_Known && ArchImmediateBody(row, static_cast<long long>(*arg.m_Constant)))
     {
         return;
     }
@@ -937,7 +937,7 @@ void Checker::VendorImmediate(const ArchIntrinsic& row, const std::string& name,
                     name + " argument " + std::to_string(index + 1) + " is an immediate: " +
                         (arg.m_Constant ? std::string("this value is not accepted")
                                         : std::string("it must be a constant expression")) +
-                        " (accepted: " + arch_immediate_values(row) + ")",
+                        " (accepted: " + ArchImmediateValues(row) + ")",
                     arg.m_Span);
 }
 auto Checker::VendorIntrinsic(E& e) -> bool
@@ -948,25 +948,25 @@ auto Checker::VendorIntrinsic(E& e) -> bool
         return false;
     }
     const auto* row = &k_Selected->m_Row;
-    const std::string k_Arch(row->arch); // the vendor module, set per table
-    const std::string k_Name = k_Arch + "::" + std::string(row->name);
-    if (std::string_view{m_Program.m_Target->arch} != k_Arch)
+    const std::string k_Arch(row->m_Arch); // the vendor module, set per table
+    const std::string k_Name = k_Arch + "::" + std::string(row->m_Name);
+    if (std::string_view{m_Program.m_Target->m_Arch} != k_Arch)
     {
         FailNonthrowing(m_S, "E0802",
                         "std::arch::" + k_Name + " needs " + (k_Arch == "x86_64" ? "an x86-64" : "an AArch64") +
-                            " target (this is " + std::string(m_Program.m_Target->name) +
+                            " target (this is " + std::string(m_Program.m_Target->m_Name) +
                             "); note: guard the module use with "
                             "a target condition",
                         e->m_Span);
         return true;
     }
 
-    const auto k_Params = split_arch_list(row->params);
+    const auto k_Params = SplitArchList(row->m_Params);
     if (e->m_Args.size() != k_Params.size())
     {
         FailNonthrowing(m_S, "E0127",
                         k_Name + " takes " + std::to_string(k_Params.size()) + " argument(s) (" +
-                            std::string(row->params) + ")",
+                            std::string(row->m_Params) + ")",
                         e->m_Span);
         return true;
     }
@@ -984,7 +984,7 @@ auto Checker::VendorIntrinsic(E& e) -> bool
         {
             return true;
         }
-        if (static_cast<int>(i) == row->imm)
+        if (static_cast<int>(i) == row->m_Imm)
         {
             VendorImmediate(*row, k_Name, i, *e->m_Args[i]);
             if (Aborted())
@@ -995,7 +995,7 @@ auto Checker::VendorIntrinsic(E& e) -> bool
     }
     if (pointerTaking && m_UnsafeDepth == 0)
     {
-        RecordRuleFailure(*this, m_S, DiagnosticRules::missing_unsafe, e->m_Span,
+        RecordRuleFailure(*this, m_S, DiagnosticRules::k_MissingUnsafe, e->m_Span,
                           "call to pointer-taking vendor intrinsic '" + k_Name +
                               "' requires an `unsafe { }` block (the pointer must cover the bytes it "
                               "reads or writes)",
@@ -1004,7 +1004,7 @@ auto Checker::VendorIntrinsic(E& e) -> bool
         return true;
     }
     std::vector<std::string> features;
-    for (const auto k_Feature : split_arch_list(row->features))
+    for (const auto k_Feature : SplitArchList(row->m_Features))
     {
         features.emplace_back(k_Feature);
     }
@@ -1013,13 +1013,13 @@ auto Checker::VendorIntrinsic(E& e) -> bool
     {
         return true;
     }
-    const Type k_ResultType = VendorType(k_Selected->m_Owner, row->result, e->m_Span);
+    const Type k_ResultType = VendorType(k_Selected->m_Owner, row->m_Result, e->m_Span);
     if (Aborted())
     {
         return true;
     }
     e->m_Kind = Expr::Kind::PointerMethod;
-    e->m_Text = "arch.vendor." + std::string(row->name);
+    e->m_Text = "arch.vendor." + std::string(row->m_Name);
     e->m_Type = k_ResultType;
     e->m_IsPlace = false;
     return true;
@@ -1142,20 +1142,20 @@ void Checker::HasFeatureCall(E& e)
         return;
     }
     const auto& name = e->m_Args[0]->m_Text;
-    if (!known_target_feature(*m_Program.m_Target, name))
+    if (!KnownTargetFeature(*m_Program.m_Target, name))
     {
         FailNonthrowing(m_S, "E0802",
                         "arch::has_feature: unknown feature '" + name + "' for target " +
-                            std::string(m_Program.m_Target->name) + " (names are LLVM's: `avx2`, `fma`, `neon`, ..)",
+                            std::string(m_Program.m_Target->m_Name) + " (names are LLVM's: `avx2`, `fma`, `neon`, ..)",
                         e->m_Args[0]->m_Span);
         return;
     }
     // A name the profile lacks and the runtime cannot detect would fold to false: refuse.
-    if (!m_Program.m_Build.target_feature(name) && runtime_feature_bit(*m_Program.m_Target, name) < 0)
+    if (!m_Program.m_Build.TargetFeature(name) && RuntimeFeatureBit(*m_Program.m_Target, name) < 0)
     {
         FailNonthrowing(m_S, "E0802",
                         "arch::has_feature: feature '" + name + "' cannot be detected at run time on " +
-                            std::string(m_Program.m_Target->name) +
+                            std::string(m_Program.m_Target->m_Name) +
                             "; note: enable it in the profile's `cpu` / `features` instead",
                         e->m_Args[0]->m_Span);
         return;
@@ -1274,7 +1274,7 @@ auto Checker::EnumNamed(const std::string& name, Span span, const std::shared_pt
     }
     if (target != &m_Module && !k_Found->second->m_PublicSymbol)
     {
-        RecordStop(m_S, DiagnosticRules::with_subject(
+        RecordStop(m_S, DiagnosticRules::WithSubject(
                             m_S, "E0111", "enum '" + name + "' is private to module " + target->m_Name, span,
                             PrivateDeclaration{target->m_Name, k_Found->second->m_Name, k_Found->second->m_Span}));
         return nullptr;

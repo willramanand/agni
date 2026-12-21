@@ -178,10 +178,10 @@ auto RunCleanCommand(const Fs::path& manifest, const std::string& cliBuildDir, c
     }
     if (!report.m_Json && !report.m_Quiet)
     {
-        const auto k_P = Agni::ansi_palette(report.m_Color);
+        const auto k_P = Agni::MakeAnsiPalette(report.m_Color);
         if (removedFiles > 0 || removedDirs > 0)
         {
-            std::cerr << k_P.green_bold << "Cleaned" << k_P.reset << ' ' << removedFiles << " file(s) ("
+            std::cerr << k_P.m_GreenBold << "Cleaned" << k_P.m_Reset << ' ' << removedFiles << " file(s) ("
                       << FormatBytes(removedBytes) << ")\n";
         }
         else

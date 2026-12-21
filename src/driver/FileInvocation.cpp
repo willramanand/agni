@@ -42,15 +42,15 @@ auto ReportDaemonStatus(int argc, char* const* argv) -> int
         std::cerr << Agni::k_ToolName << ": fatal error: " << k_Exe.error() << '\n';
         return 1;
     }
-    const auto k_Workers = daemon_query_all_status(Agni::k_CompilerBuildId, *k_Exe);
+    const auto k_Workers = DaemonQueryAllStatus(Agni::k_CompilerBuildId, *k_Exe);
     if (json)
     {
-        std::cout << format_daemon_status_json(k_Workers, Agni::k_CompilerBuildId,
-                                               daemon_endpoint_address(Agni::k_CompilerBuildId, *k_Exe));
+        std::cout << FormatDaemonStatusJson(k_Workers, Agni::k_CompilerBuildId,
+                                            DaemonEndpointAddress(Agni::k_CompilerBuildId, *k_Exe));
     }
     else
     {
-        std::cout << format_daemon_status_human(k_Workers);
+        std::cout << FormatDaemonStatusHuman(k_Workers);
     }
     return k_Workers.empty() ? 1 : 0;
 }
@@ -63,7 +63,7 @@ auto StopDaemon() -> int
         std::cerr << Agni::k_ToolName << ": fatal error: " << k_Exe.error() << '\n';
         return 1;
     }
-    const uint32_t k_Stopped = daemon_request_stop_all(Agni::k_CompilerBuildId, *k_Exe);
+    const uint32_t k_Stopped = DaemonRequestStopAll(Agni::k_CompilerBuildId, *k_Exe);
     if (k_Stopped == 0)
     {
         std::cout << "Daemon not running\n";
@@ -117,25 +117,25 @@ auto RunCompilerCli(int argc, char** argv, const FileExporter& exporter) -> int
         }
     }
     const bool k_UseDaemon =
-        cliDaemon.value_or(Agni::daemon_env_enabled().value_or(false)) && !Agni::daemon_should_bypass(argc, argv);
+        cliDaemon.value_or(Agni::DaemonEnvEnabled().value_or(false)) && !Agni::DaemonShouldBypass(argc, argv);
     if (k_UseDaemon)
     {
-        auto req = Agni::build_daemon_compile_req(argc, argv);
+        auto req = Agni::BuildDaemonCompileReq(argc, argv);
         Agni::DaemonCompileResp resp;
         const auto k_Exe = Agni::TryExecutablePath();
-        if (k_Exe && Agni::daemon_try_compile(Agni::k_CompilerBuildId, *k_Exe, std::move(req), resp, true))
+        if (k_Exe && Agni::DaemonTryCompile(Agni::k_CompilerBuildId, *k_Exe, std::move(req), resp, true))
         {
-            if (!resp.stdout_bytes.empty())
+            if (!resp.m_StdoutBytes.empty())
             {
-                std::cout.write(resp.stdout_bytes.data(), static_cast<std::streamsize>(resp.stdout_bytes.size()));
+                std::cout.write(resp.m_StdoutBytes.data(), static_cast<std::streamsize>(resp.m_StdoutBytes.size()));
                 std::cout.flush();
             }
-            if (!resp.stderr_bytes.empty())
+            if (!resp.m_StderrBytes.empty())
             {
-                std::cerr.write(resp.stderr_bytes.data(), static_cast<std::streamsize>(resp.stderr_bytes.size()));
+                std::cerr.write(resp.m_StderrBytes.data(), static_cast<std::streamsize>(resp.m_StderrBytes.size()));
                 std::cerr.flush();
             }
-            return resp.exit_code;
+            return resp.m_ExitCode;
         }
         // Seamless fallback to direct in-process execution on connect/IPC failure
         // or timeout.
@@ -144,15 +144,15 @@ auto RunCompilerCli(int argc, char** argv, const FileExporter& exporter) -> int
     // P2 b8: `build --verify-incremental` (or AGNI_VERIFY_INCREMENTAL=1) runs
     // this build and a clean shadow of it as child processes and compares them
     // (verify_incremental.hpp).
-    if (auto verified = verify_incremental_arguments(argc, argv))
+    if (auto verified = VerifyIncrementalArguments(argc, argv))
     {
-        return verify_incremental(*verified);
+        return VerifyIncremental(*verified);
     }
     // The whole invocation, destructors included, runs on the frontend stack
     // (stack.hpp). P2 b4: a stale module summary throws before anything is
     // published; the build then reruns once with summaries recorded but not
     // read.
-    return Agni::run_on_frontend_stack(
+    return Agni::RunOnFrontendStack(
         [&]
         {
             const auto k_Outcome = RunWithSummaryRetry(

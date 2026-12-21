@@ -30,7 +30,7 @@ auto State() -> Loaded&
 }
 auto ConfiguredPath() -> std::filesystem::path
 {
-    return native_tools::library(true);
+    return NativeTools::Library(true);
 }
 } // namespace
 

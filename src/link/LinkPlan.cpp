@@ -104,13 +104,13 @@ auto SharedLinkCommand(const std::vector<std::string>& objects, const Fs::path& 
 
 auto ArchiveAvailable() -> bool
 {
-    return !native_tools::archiver().empty();
+    return !NativeTools::Archiver().empty();
 }
 
 auto ArchiveCommand(const std::vector<std::string>& members, const Fs::path& output, const Fs::path& responseFile)
     -> std::expected<std::vector<std::string>, std::string>
 {
-    const auto k_Archiver = native_tools::archiver();
+    const auto k_Archiver = NativeTools::Archiver();
     if (k_Archiver.empty())
     {
         return std::unexpected("missing native archiver (lld-link / llvm-ar)");
@@ -137,12 +137,12 @@ auto ExpandLinkLine(const char* const* captured, bool shared, const std::vector<
 {
     const std::string_view k_Input = CRUX_LINK_INPUT_PLACEHOLDER;
     const std::string_view k_Placeholder = CRUX_LINK_OUTPUT_PLACEHOLDER;
-    const auto k_Linker = native_tools::linker();
+    const auto k_Linker = NativeTools::Linker();
     if (k_Linker.empty())
     {
         return std::unexpected("missing linker (set AGNI_LLD to an absolute path)");
     }
-    const bool k_Portable = !native_tools::use_captured_sdk();
+    const bool k_Portable = !NativeTools::UseCapturedSdk();
     std::vector<std::string> arguments{k_Linker.string()};
 #ifdef __linux__
     if (k_Portable)
@@ -226,7 +226,7 @@ auto ExpandLinkLine(const char* const* captured, bool shared, const std::vector<
         }
         if (!(crt && ucrt && sdk))
         {
-            for (const auto& path : native_tools::installed_windows_sdk().libraries)
+            for (const auto& path : NativeTools::InstalledWindowsSdk().m_Libraries)
             {
                 arguments.push_back("/libpath:" + path.string());
             }
@@ -241,7 +241,7 @@ auto ExpandLinkLine(const char* const* captured, bool shared, const std::vector<
         {
             arguments.emplace_back("/winsysroot:NUL");
         }
-        const auto k_Root = native_tools::resource_root();
+        const auto k_Root = NativeTools::ResourceRoot();
         if (!k_Root.empty())
         {
             for (const auto* subdir : {"x86_64-pc-windows-msvc", "windows"})
@@ -263,7 +263,7 @@ auto ExpandLinkLine(const char* const* captured, bool shared, const std::vector<
     // (CRUX_HAS_HOST_LIB) and the captured line carries a `-libpath:` outside
     // Clang's own resource dir.
 #if CRUX_HAS_HOST_LIB
-    const std::string k_LinkerName = native_tools::linker().filename().string();
+    const std::string k_LinkerName = NativeTools::Linker().filename().string();
     if (!k_Portable && LinkInternal::AsciiIContains(k_LinkerName, "lld"))
     {
         bool hasHostLibpath = false;
@@ -383,7 +383,7 @@ auto ExpandLinkLine(const char* const* captured, bool shared, const std::vector<
 #ifdef __linux__
     if (k_Portable)
     {
-        const auto k_Clang = native_tools::clang();
+        const auto k_Clang = NativeTools::clang();
         if (k_Clang.empty())
         {
             return std::unexpected("missing driver (set AGNI_CLANG to an absolute path)");

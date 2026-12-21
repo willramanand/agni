@@ -511,10 +511,10 @@ void UnitDeclarations::DeclareFunctions(LexicalBinders& lexicalBinders, CSymbolT
                     pending.push_back(&literal);
                 }
             };
-            typed_walk::walk_reach_stmt_impl(*parent.m_Body, k_Bind,
-                                             [](const Type&)
-                                             {
-                                             });
+            TypedWalk::WalkReachStmtImpl(*parent.m_Body, k_Bind,
+                                         [](const Type&)
+                                         {
+                                         });
         }
         for (const auto& [k_Name, k_Literal] : lifted)
         {

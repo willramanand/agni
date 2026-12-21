@@ -29,8 +29,8 @@ namespace Agni
 namespace Fs = std::filesystem;
 
 FileRequest::FileRequest(int argc, char* const* argv, const FileExporter& exporter)
-    : m_Command(argc > 1 ? argv[1] : "help"), m_Target(host_target().name), m_FileExport{exporter, {}, {}},
-      m_NoIncremental(incremental_disabled_by_environment()), m_Backend(backend_from_environment())
+    : m_Command(argc > 1 ? argv[1] : "help"), m_Target(HostTarget().m_Name), m_FileExport{exporter, {}, {}},
+      m_NoIncremental(IncrementalDisabledByEnvironment()), m_Backend(BackendFromEnvironment())
 {
 }
 
@@ -49,17 +49,17 @@ void FileRequest::ReadDiagnosticPreferences(int argc, char* const* argv)
         {
             m_Version = ParseDiagnosticVersion(argv[i + 1]).value_or(DiagnosticVersion::V11);
         }
-        else if (k_Opt.starts_with("--color=") && valid_color_value(k_Opt.substr(8)))
+        else if (k_Opt.starts_with("--color=") && ValidColorValue(k_Opt.substr(8)))
         {
             m_ColorFlag = std::string(k_Opt.substr(8));
         }
-        else if (k_Opt.starts_with("--diagnostic-style=") && valid_diagnostic_style(k_Opt.substr(19)))
+        else if (k_Opt.starts_with("--diagnostic-style=") && ValidDiagnosticStyle(k_Opt.substr(19)))
         {
             m_DiagnosticStyleFlag = std::string(k_Opt.substr(19));
         }
     }
-    set_diagnostic_color(resolve_color(m_ColorFlag, m_Json));
-    set_diagnostic_style(resolve_diagnostic_style(m_DiagnosticStyleFlag, m_ColorFlag, m_Json));
+    SetDiagnosticColor(ResolveColor(m_ColorFlag, m_Json));
+    SetDiagnosticStyle(ResolveDiagnosticStyle(m_DiagnosticStyleFlag, m_ColorFlag, m_Json));
 }
 
 namespace
@@ -213,10 +213,10 @@ auto FileRequest::ParseInstrumentationOption(const std::string& arg, Source& sou
     {
         // H1.5 (D508): the set names; which ones build is checked per target
         // below.
-        const auto k_Set = sanitizer_set(std::string_view(arg).substr(11));
+        const auto k_Set = SanitizerSet(std::string_view(arg).substr(11));
         if (!k_Set)
         {
-            return RecordRequestFailure(source, "E0005", "--sanitize must be " + sanitizer_choices(false, false));
+            return RecordRequestFailure(source, "E0005", "--sanitize must be " + SanitizerChoices(false, false));
         }
         m_Sanitize = *k_Set;
     }
@@ -234,7 +234,7 @@ auto FileRequest::ParseLinkOption(const std::string& arg, Source& source) -> boo
         // R6a.8 (D988): a bare system library name (never a flag or path);
         // repeats collapse, at most max_link_libraries.
         const auto k_Library = arg.substr(11);
-        if (!valid_link_library(k_Library))
+        if (!ValidLinkLibrary(k_Library))
         {
             return RecordRequestFailure(source, "E0005",
                                         "--link-lib takes a bare library name: ASCII letters, digits, '_', "
@@ -244,10 +244,10 @@ auto FileRequest::ParseLinkOption(const std::string& arg, Source& source) -> boo
         {
             m_LinkLibraries.push_back(k_Library);
         }
-        if (m_LinkLibraries.size() > max_link_libraries)
+        if (m_LinkLibraries.size() > k_MaxLinkLibraries)
         {
             return RecordRequestFailure(source, "E0005",
-                                        "at most " + std::to_string(max_link_libraries) + " --link-lib");
+                                        "at most " + std::to_string(k_MaxLinkLibraries) + " --link-lib");
         }
     }
     else if (arg.starts_with("--link-archive="))
@@ -271,10 +271,10 @@ auto FileRequest::ParseLinkOption(const std::string& arg, Source& source) -> boo
         {
             m_LinkArchives.push_back(k_Archive);
         }
-        if (m_LinkArchives.size() > max_link_archives)
+        if (m_LinkArchives.size() > k_MaxLinkArchives)
         {
             return RecordRequestFailure(source, "E0005",
-                                        "at most " + std::to_string(max_link_archives) + " --link-archive entries");
+                                        "at most " + std::to_string(k_MaxLinkArchives) + " --link-archive entries");
         }
     }
     else if (arg == "--link-cpp")
@@ -301,7 +301,7 @@ auto FileRequest::ParseTargetOption(const std::string& arg, Source& source) -> b
             const auto k_Comma = std::min(arg.find(',', at), arg.size());
             m_TargetFeatureChanges.push_back(arg.substr(at, k_Comma - at));
             at = k_Comma + 1;
-            if (m_TargetFeatureChanges.size() > max_target_feature_changes)
+            if (m_TargetFeatureChanges.size() > k_MaxTargetFeatureChanges)
             {
                 break; // reported by target_config_error
             }
@@ -310,7 +310,7 @@ auto FileRequest::ParseTargetOption(const std::string& arg, Source& source) -> b
     else if (arg.starts_with("--profile="))
     {
         m_Profile = arg.substr(10);
-        if (!valid_build_name(m_Profile))
+        if (!ValidBuildName(m_Profile))
         {
             return RecordRequestFailure(source, "E0005",
                                         "--profile takes a name of 1 to 64 lowercase ASCII letters, "
@@ -322,7 +322,7 @@ auto FileRequest::ParseTargetOption(const std::string& arg, Source& source) -> b
         const bool k_Enable = arg.starts_with("--feature=");
         auto& list = k_Enable ? m_Features : m_DeclaredFeatures;
         auto feature = arg.substr(k_Enable ? 10 : 18);
-        if (!valid_build_name(feature))
+        if (!ValidBuildName(feature))
         {
             return RecordRequestFailure(source, "E0005",
                                         "--feature takes a name of 1 to 64 lowercase ASCII letters, "
@@ -332,10 +332,10 @@ auto FileRequest::ParseTargetOption(const std::string& arg, Source& source) -> b
         {
             list.push_back(std::move(feature));
         }
-        if (list.size() > max_build_features)
+        if (list.size() > k_MaxBuildFeatures)
         {
             return RecordRequestFailure(source, "E0005",
-                                        "at most " + std::to_string(max_build_features) + " --feature");
+                                        "at most " + std::to_string(k_MaxBuildFeatures) + " --feature");
         }
     }
     else
@@ -669,7 +669,7 @@ auto FileRequest::ParseConsoleOption(const std::string& arg, Source& source) -> 
     if (arg.starts_with("--progress="))
     {
         m_ProgressFlag = arg.substr(11);
-        if (!progress::valid_value(m_ProgressFlag))
+        if (!Progress::ValidValue(m_ProgressFlag))
         {
             return RecordRequestFailure(source, "E0005", "--progress takes auto, always or never");
         }
@@ -677,7 +677,7 @@ auto FileRequest::ParseConsoleOption(const std::string& arg, Source& source) -> 
     else if (arg.starts_with("--color="))
     {
         m_ColorFlag = arg.substr(8);
-        if (!valid_color_value(m_ColorFlag))
+        if (!ValidColorValue(m_ColorFlag))
         {
             return RecordRequestFailure(source, "E0005", "--color takes auto, always or never");
         }
@@ -685,7 +685,7 @@ auto FileRequest::ParseConsoleOption(const std::string& arg, Source& source) -> 
     else if (arg.starts_with("--diagnostic-style="))
     {
         m_DiagnosticStyleFlag = arg.substr(19);
-        if (!valid_diagnostic_style(m_DiagnosticStyleFlag))
+        if (!ValidDiagnosticStyle(m_DiagnosticStyleFlag))
         {
             return RecordRequestFailure(source, "E0005", "--diagnostic-style takes auto, short, plain or rich");
         }

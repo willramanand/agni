@@ -101,6 +101,6 @@ auto WriteDepfile(const FileRequest& fileRequest, std::string_view depTarget, co
         std::error_code ec;
         Fs::create_directories(fileRequest.m_EmitDepsPath.parent_path(), ec);
     }
-    return TryWriteWholeFile(fileRequest.m_EmitDepsPath, format_depfile(depTarget, deps));
+    return TryWriteWholeFile(fileRequest.m_EmitDepsPath, FormatDepfile(depTarget, deps));
 }
 } // namespace Agni

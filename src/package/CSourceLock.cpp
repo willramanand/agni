@@ -126,7 +126,7 @@ auto TryReadCSourceLock(const Fs::path& root) -> std::expected<std::vector<CSour
             return Internal::PackageError("PKG0007", "lockfile c_source entry has invalid name or source");
         }
         if (entry.m_Source == "git" &&
-            (!Internal::LowerHex64(entry.m_Checksum) || !valid_git_url(entry.m_Git) || !valid_git_rev(entry.m_Rev)))
+            (!Internal::LowerHex64(entry.m_Checksum) || !ValidGitUrl(entry.m_Git) || !ValidGitRev(entry.m_Rev)))
         {
             return Internal::PackageError("PKG0007", "lockfile c_source git entry has invalid checksum, url, or rev");
         }

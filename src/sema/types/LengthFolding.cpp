@@ -364,7 +364,7 @@ auto FindCheckedIntConstant(Program& program, Unit& unit, const std::string& nam
         if (target != &unit.m_Module && !constant.m_PublicSymbol)
         {
             RecordThreadStop(source,
-                             DiagnosticRules::with_subject(
+                             DiagnosticRules::WithSubject(
                                  source, "E0111", "constant '" + name + "' is private to module " + target->m_Name,
                                  span, PrivateDeclaration{target->m_Name, constant.m_Name, constant.m_Span}));
             return std::nullopt;
@@ -410,7 +410,7 @@ auto FindCheckedIntConstant(Program& program, Unit& unit, const std::string& nam
     }
     if (requireFound)
     {
-        RecordThreadStop(source, MissingName(source, DiagnosticRules::unknown_constant, name, span,
+        RecordThreadStop(source, MissingName(source, DiagnosticRules::k_UnknownConstant, name, span,
                                              "unknown constant '" + name + "' in " + context, "resolve-constant"));
     }
     return std::nullopt;
@@ -704,19 +704,19 @@ auto FoldLengthNode(Program& program, Unit& unit, const Expr& e, const LocalName
             }
             Lowering::IrTypes types;
             const auto k_Hooks = ConstGenericsOf(program, types, unit.m_Module.m_Name);
-            const auto k_Outcome = ConstEval::call(
+            const auto k_Outcome = ConstEval::Call(
                 *f, values,
                 [&](const Expr& call)
                 {
                     return ConstCalleeOf(program, call, false);
                 },
                 &k_Hooks, std::move(typeArgs));
-            if (!k_Outcome.value)
+            if (!k_Outcome.m_Value)
             {
-                RecordThreadStop(source, "E0835", "array length: " + k_Outcome.error, e.m_Span);
+                RecordThreadStop(source, "E0835", "array length: " + k_Outcome.m_Error, e.m_Span);
                 return {};
             }
-            return {*k_Outcome.value, nullptr};
+            return {*k_Outcome.m_Value, nullptr};
         }
         [[fallthrough]];
     case Expr::Kind::MethodCall:

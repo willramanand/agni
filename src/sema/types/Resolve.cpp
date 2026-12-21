@@ -424,7 +424,7 @@ auto ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
         }
         if (element.ContainsRefStruct())
         {
-            RecordThreadStop(src, DiagnosticRules::error(src, DiagnosticRules::storage_owned_ref_struct, span,
+            RecordThreadStop(src, DiagnosticRules::Error(src, DiagnosticRules::k_StorageOwnedRefStruct, span,
                                                          "a ref struct cannot be placed in owned storage" +
                                                              BorrowedInstanceNote(program, element),
                                                          "declare-owner",
@@ -434,7 +434,7 @@ auto ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
         if (StoresBorrow(element))
         {
             RecordThreadStop(src,
-                             DiagnosticRules::error(src, DiagnosticRules::storage_owned_borrow, span,
+                             DiagnosticRules::Error(src, DiagnosticRules::k_StorageOwnedBorrow, span,
                                                     "owned storage cannot contain borrowed references", "declare-owner",
                                                     "Store an owned value and borrow it locally when needed."));
             return Type{};
@@ -455,7 +455,7 @@ auto ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
         // R6a.1 (spec 14): a target C scalar is its fixed-width type on this target
         // (the spelling stays for display); `c_bool` is bool inside Agni, distinct
         // only in C signatures (E0609 refuses a written native `bool` there).
-        if (const char* fixed = c_scalar_type(*program.m_Target, type.m_Name.Str()))
+        if (const char* fixed = CScalarType(*program.m_Target, type.m_Name.Str()))
         {
             auto made = CanonicalType(fixed);
             made.m_Spelling = type.m_Name.Str();
@@ -637,7 +637,7 @@ auto ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
         }
         if (target != &unit.m_Module && !alias.m_PublicSymbol)
         {
-            RecordThreadStop(src, DiagnosticRules::with_subject(
+            RecordThreadStop(src, DiagnosticRules::WithSubject(
                                       src, "E0111",
                                       "type alias '" + type.m_Name + "' is private to module " + target->m_Name, span,
                                       PrivateDeclaration{target->m_Name, alias.m_Name, alias.m_Span}));
@@ -709,7 +709,7 @@ auto ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
         {
             RecordThreadStop(
                 src,
-                DiagnosticRules::with_subject(
+                DiagnosticRules::WithSubject(
                     src, "E0111", "type '" + type.m_Name + "' is private to module " + target->m_Name, span,
                     PrivateDeclaration{target->m_Name, k_Enumeration->second->m_Name, k_Enumeration->second->m_Span}));
             return Type{};
@@ -772,7 +772,7 @@ auto ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
     if (target != &unit.m_Module && !k_Found->second->m_PublicSymbol)
     {
         RecordThreadStop(src,
-                         DiagnosticRules::with_subject(
+                         DiagnosticRules::WithSubject(
                              src, "E0111", "type '" + type.m_Name + "' is private to module " + target->m_Name, span,
                              PrivateDeclaration{target->m_Name, k_Found->second->m_Name, k_Found->second->m_Span}));
         return Type{};

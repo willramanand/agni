@@ -123,7 +123,7 @@ auto ComputePartitionSlotKey(const Digest& secret, const Program& program, int o
     HashField(hasher, reachOpts.m_BenchBuild ? "bench=1" : "bench=0");
     HashField(hasher, reachOpts.m_WholeProgram ? "whole=1" : "whole=0");
     HashField(hasher, reachOpts.m_FuzzTarget);
-    HashField(hasher, program.m_Target ? target_description_json(*program.m_Target) : "");
+    HashField(hasher, program.m_Target ? TargetDescriptionJson(*program.m_Target) : "");
     if (!program.m_Units.empty())
     {
         HashField(hasher, program.m_Units[0]->m_Source->m_Path);

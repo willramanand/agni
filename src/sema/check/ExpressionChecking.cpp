@@ -175,7 +175,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         }
         if (m_Result.m_Form != Type::Form::Result)
         {
-            RejectTry(DiagnosticRules::try_contract, *e,
+            RejectTry(DiagnosticRules::k_TryContract, *e,
                       "try requires an enclosing fallible function with the same error type",
                       "Handle the result locally or review the enclosing failure contract.");
             return;
@@ -207,7 +207,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         }
         if (e->m_Args[0]->m_Type.m_Form != Type::Form::Result)
         {
-            RejectTry(DiagnosticRules::try_operand, *e, "try requires exactly the enclosing function's error type",
+            RejectTry(DiagnosticRules::k_TryOperand, *e, "try requires exactly the enclosing function's error type",
                       "Use the value directly. Only a Result can propagate a failure.", e->m_Args[0].Get());
             return;
         }
@@ -230,7 +230,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             }
             if (e->m_Wrap < 0)
             {
-                RejectTry(DiagnosticRules::try_mismatch, *e,
+                RejectTry(DiagnosticRules::k_TryMismatch, *e,
                           "try requires the enclosing function's error type or an error enum "
                           "variant that wraps it",
                           "Handle the error locally or review whether the enclosing error "
@@ -533,7 +533,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         if (e->m_Args[0]->m_Type.ContainsRefStruct())
         {
             auto diagnostic =
-                DiagnosticRules::error(m_S, DiagnosticRules::storage_boxed_ref_struct, e->m_Span,
+                DiagnosticRules::Error(m_S, DiagnosticRules::k_StorageBoxedRefStruct, e->m_Span,
                                        "a ref struct cannot be placed in owned storage (`new`)" +
                                            BorrowedInstanceNote(m_Program, e->m_Args[0]->m_Type),
                                        "allocate", "Store an owned value and borrow it locally when needed.");
@@ -552,7 +552,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             std::string message = "a linear value cannot be placed in owned storage (`new`)";
             message += LinearConsumeHint(m_Program, e->m_Args[0]->m_Type);
             auto diagnostic =
-                DiagnosticRules::error(m_S, DiagnosticRules::linear_storage, e->m_Span, std::move(message), "allocate",
+                DiagnosticRules::Error(m_S, DiagnosticRules::k_LinearStorage, e->m_Span, std::move(message), "allocate",
                                        "Keep this value outside owned storage and consume it explicitly.");
             if (e->m_Args[0]->m_Span.m_Start < e->m_Args[0]->m_Span.m_End &&
                 e->m_Args[0]->m_Span.m_End <= m_S.m_Text.size())
@@ -571,7 +571,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             const auto* allocError = m_Program.LangEnum(LangItem::AllocError);
             if (!allocError)
             {
-                RejectTry(DiagnosticRules::try_allocation, *e,
+                RejectTry(DiagnosticRules::k_TryAllocation, *e,
                           "`try new` fails `AllocError`: `import std::memory::AllocError;`",
                           "Import std::memory::AllocError and check the enclosing failure contract.");
                 return;
@@ -798,8 +798,8 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             // address.
             if (m_UnsafeDepth == 0 && !m_RawOperands.contains(e.Get()))
             {
-                RecordStop(m_S, DiagnosticRules::error(
-                                    m_S, DiagnosticRules::missing_unsafe, e->m_Span,
+                RecordStop(m_S, DiagnosticRules::Error(
+                                    m_S, DiagnosticRules::k_MissingUnsafe, e->m_Span,
                                     "dereferencing a raw pointer requires an `unsafe { }` block (the "
                                     "pointer must be valid, aligned and point to a live value)",
                                     "unsafe-operation",
@@ -1205,15 +1205,15 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             const auto k_Message = "access to C storage '" + e->m_Text + "' requires an `unsafe { }` block";
             if (m_BorrowedRoot == e.Get())
             {
-                auto diagnostic = DiagnosticRules::error(
-                    m_S, DiagnosticRules::foreign_borrow, e->m_Span, k_Message, "borrow-c-storage",
+                auto diagnostic = DiagnosticRules::Error(
+                    m_S, DiagnosticRules::k_ForeignBorrow, e->m_Span, k_Message, "borrow-c-storage",
                     "Even in an unsafe block, C storage cannot supply a safe reference or view.");
                 diagnostic.m_Facts->m_Place = e->m_Text;
                 RecordStop(m_S, std::move(diagnostic));
                 return;
             }
-            auto diagnostic = DiagnosticRules::error(
-                m_S, DiagnosticRules::missing_storage_unsafe, e->m_Span, k_Message, "access-c-storage",
+            auto diagnostic = DiagnosticRules::Error(
+                m_S, DiagnosticRules::k_MissingStorageUnsafe, e->m_Span, k_Message, "access-c-storage",
                 "Verify the lifetime, aliasing and synchronization requirements of the C storage.");
             diagnostic.m_Facts->m_Place = e->m_Text;
             RecordStop(m_S, std::move(diagnostic));
@@ -1550,8 +1550,8 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             // shares the slice's {ptr, len}, so lowering is the identity Cast `bytes()` uses.
             if (m_UnsafeDepth == 0)
             {
-                RecordStop(m_S, DiagnosticRules::error(
-                                    m_S, DiagnosticRules::missing_unsafe, e->m_Span,
+                RecordStop(m_S, DiagnosticRules::Error(
+                                    m_S, DiagnosticRules::k_MissingUnsafe, e->m_Span,
                                     "StringView.from_utf8_unchecked requires an `unsafe { }` block", "unsafe-operation",
                                     "Verify the operation's safety requirements before introducing an unsafe "
                                     "block."));
@@ -2244,7 +2244,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         if (f.m_UnsafeFunction && m_UnsafeDepth == 0)
         {
             RecordStop(m_S,
-                       DiagnosticRules::error(m_S, DiagnosticRules::missing_unsafe, e->m_Span,
+                       DiagnosticRules::Error(m_S, DiagnosticRules::k_MissingUnsafe, e->m_Span,
                                               "call to unsafe function '" + e->m_Text +
                                                   "' requires an `unsafe { }` block (the caller upholds its contract)",
                                               "unsafe-operation",
@@ -2505,7 +2505,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 message += "' of a value that may hold a Linear value requires an "
                            "`unsafe { }` block (the ";
                 message += "Uninit never drops it; assume_init must take it out)";
-                RecordStop(m_S, DiagnosticRules::error(m_S, DiagnosticRules::missing_unsafe, e->m_Span,
+                RecordStop(m_S, DiagnosticRules::Error(m_S, DiagnosticRules::k_MissingUnsafe, e->m_Span,
                                                        std::move(message), "unsafe-operation",
                                                        "Verify the operation's safety requirements before introducing "
                                                        "an unsafe block."));

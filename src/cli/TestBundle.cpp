@@ -499,20 +499,20 @@ auto BuildTestBundle(const ProjectBuild& build, const TestPackage& tests, const 
     }
     const auto& own = build.m_PackageGraph.m_Packages.at(build.m_PackageGraph.m_Entry);
     Agni::BuildConfig testCfg;
-    testCfg.target = &build.m_Selected;
-    testCfg.profiles = build.m_ProfileChain.empty()
-                           ? std::vector<std::string>{build.m_Options.m_Build.m_Release ? "release" : "dev"}
-                           : build.m_ProfileChain;
-    testCfg.features_declared = true;
-    testCfg.test_build = true;
+    testCfg.m_Target = &build.m_Selected;
+    testCfg.m_Profiles = build.m_ProfileChain.empty()
+                             ? std::vector<std::string>{build.m_Options.m_Build.m_Release ? "release" : "dev"}
+                             : build.m_ProfileChain;
+    testCfg.m_FeaturesDeclared = true;
+    testCfg.m_TestBuild = true;
     for (const auto& [k_Fname, k_UnusedDeps] : own.m_Features)
     {
         (void)k_UnusedDeps;
-        testCfg.declared_features.push_back(k_Fname);
+        testCfg.m_DeclaredFeatures.push_back(k_Fname);
     }
     if (const auto k_Fit = features.find(own.m_Id); k_Fit != features.end())
     {
-        testCfg.features.assign(k_Fit->second.begin(), k_Fit->second.end());
+        testCfg.m_Features.assign(k_Fit->second.begin(), k_Fit->second.end());
     }
     std::vector<BundleEntry> bundleEntries;
     bundleEntries.reserve(files.size());
@@ -561,7 +561,7 @@ auto BuildTestBundle(const ProjectBuild& build, const TestPackage& tests, const 
         if (build.m_Transport.m_Verbose)
         {
             const std::lock_guard<std::mutex> k_Lock(build.m_Transport.m_VerboseMu);
-            const Agni::progress::Hold k_QuietProgress;
+            const Agni::Progress::Hold k_QuietProgress;
             std::cerr << '[' << Agni::k_ToolName << "] test bundle build failed (exit " << k_BundleCode
                       << "); falling back to separate test binaries\n";
             if (bundleRes->m_Compiler)

@@ -259,7 +259,7 @@ public:
 
     auto Open() -> bool
     {
-        if (!stdout_terminal() || TryEnvironmentValue("TERM").value_or(std::nullopt) == "dumb")
+        if (!StdoutTerminal() || TryEnvironmentValue("TERM").value_or(std::nullopt) == "dumb")
         {
             return false;
         }
@@ -269,7 +269,7 @@ public:
             return false;
         }
         m_Saved = true;
-        if (!enable_terminal_vt(true) ||
+        if (!EnableTerminalVt(true) ||
             !SetConsoleMode(m_Input, ENABLE_MOUSE_INPUT | ENABLE_WINDOW_INPUT | ENABLE_EXTENDED_FLAGS))
         {
             return false;
@@ -676,7 +676,7 @@ auto TerminalMenu(std::string_view colorFlag) -> MenuResult
     {
         return {"--help", 0};
     }
-    const bool k_Color = resolve_color(colorFlag, false, true);
+    const bool k_Color = ResolveColor(colorFlag, false, true);
     const auto k_Page = ReadMenuContext();
     Size size{};
     int selected = k_Page.m_First;

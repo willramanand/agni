@@ -41,13 +41,13 @@ void CheckRedundantMarkerOverrides(Unit& unit, DeclarationRecovery& recovery)
             {
                 const auto& e = unit.m_Module.m_Enumerations[*decl.m_Owner];
                 hydrated = e.m_SnapshotHydrated;
-                redundant = !hydrated && marker_override_is_redundant(e, k_Prop);
+                redundant = !hydrated && MarkerOverrideIsRedundant(e, k_Prop);
             }
             else if (!decl.m_OwnerEnumeration && *decl.m_Owner < unit.m_Module.m_Structures.size())
             {
                 const auto& s = unit.m_Module.m_Structures[*decl.m_Owner];
                 hydrated = s.m_SnapshotHydrated;
-                redundant = !hydrated && marker_override_is_redundant(s, k_Prop);
+                redundant = !hydrated && MarkerOverrideIsRedundant(s, k_Prop);
             }
         }
         else
@@ -57,7 +57,7 @@ void CheckRedundantMarkerOverrides(Unit& unit, DeclarationRecovery& recovery)
                 if (s.m_Name == k_Target)
                 {
                     hydrated = s.m_SnapshotHydrated;
-                    redundant = !hydrated && marker_override_is_redundant(s, k_Prop);
+                    redundant = !hydrated && MarkerOverrideIsRedundant(s, k_Prop);
                     break;
                 }
             }
@@ -68,7 +68,7 @@ void CheckRedundantMarkerOverrides(Unit& unit, DeclarationRecovery& recovery)
                     if (e.m_Name == k_Target)
                     {
                         hydrated = e.m_SnapshotHydrated;
-                        redundant = !hydrated && marker_override_is_redundant(e, k_Prop);
+                        redundant = !hydrated && MarkerOverrideIsRedundant(e, k_Prop);
                         break;
                     }
                 }

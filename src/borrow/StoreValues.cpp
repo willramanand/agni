@@ -81,7 +81,7 @@ void BorrowChecker::StoreScan(const LoanSet& checked, int level, Span span, bool
         const bool k_SameFullExprTemp = tempStore && ActiveTemporaryRoot(path.m_Root);
         if (!k_SameFullExprTemp && m_TemporaryResources.contains(path.m_Root))
         {
-            FailBorrowRule(m_Source, DiagnosticRules::temporary_loan, span,
+            FailBorrowRule(m_Source, DiagnosticRules::k_TemporaryLoan, span,
                            "bind the owning temporary before retaining a loan into it", "retain-reference",
                            "The checker cannot keep a temporary owner alive for this loan. "
                            "Name the owner first and borrow from that local.",
@@ -92,7 +92,7 @@ void BorrowChecker::StoreScan(const LoanSet& checked, int level, Span span, bool
         }
         if (!k_SameFullExprTemp && m_TemporaryRoots.contains(path.m_Root))
         {
-            FailBorrowRule(m_Source, DiagnosticRules::borrow_temporary_receiver, span,
+            FailBorrowRule(m_Source, DiagnosticRules::k_BorrowTemporaryReceiver, span,
                            "a retained reference cannot borrow a temporary receiver", "retain-reference",
                            "Bind the receiver to a local that outlives the retained reference.", {},
                            {{"loan", m_Loans.at(static_cast<size_t>(reference.m_Loan)).m_Span,
@@ -102,7 +102,7 @@ void BorrowChecker::StoreScan(const LoanSet& checked, int level, Span span, bool
         const auto k_Root = m_RootScopes.find(path.m_Root);
         if (k_Root != m_RootScopes.end() && k_Root->second > level)
         {
-            FailBorrowRule(m_Source, DiagnosticRules::borrow_storage_escape, span,
+            FailBorrowRule(m_Source, DiagnosticRules::k_BorrowStorageEscape, span,
                            "a reference cannot escape the lifetime of its source storage", "retain-reference",
                            "Keep the owner alive until the last use of this reference.", {},
                            {{"loan", m_Loans.at(static_cast<size_t>(reference.m_Loan)).m_Span,
@@ -119,7 +119,7 @@ void BorrowChecker::ScopedSpawnScan(const LoanSet& checked, Span span, bool spaw
         const auto& path = m_Loans.at(static_cast<size_t>(reference.m_Loan)).m_Path;
         if (m_TemporaryResources.contains(path.m_Root) || m_TemporaryRoots.contains(path.m_Root))
         {
-            FailBorrowRule(m_Source, DiagnosticRules::borrow_scope_escape, span,
+            FailBorrowRule(m_Source, DiagnosticRules::k_BorrowScopeEscape, span,
                            "a scoped thread cannot borrow a temporary (S1)", "start-scoped-task",
                            "Borrow from outside the scope body so the owner lives until all "
                            "tasks join.",
@@ -130,7 +130,7 @@ void BorrowChecker::ScopedSpawnScan(const LoanSet& checked, Span span, bool spaw
         }
         if (path.m_Root.IsLocal())
         {
-            FailBorrowRule(m_Source, DiagnosticRules::borrow_scope_escape, span,
+            FailBorrowRule(m_Source, DiagnosticRules::k_BorrowScopeEscape, span,
                            "a scoped thread may borrow only what lives outside the scope body "
                            "(S1): this closure borrows a local of the body, which dies before "
                            "the scope joins; move it in with `fn [move x](..)`",
@@ -144,7 +144,7 @@ void BorrowChecker::ScopedSpawnScan(const LoanSet& checked, Span span, bool spaw
         }
         if (path.m_Root.IsParameter() && !spawnOwnScope)
         {
-            FailBorrowRule(m_Source, DiagnosticRules::borrow_scoped_input, span,
+            FailBorrowRule(m_Source, DiagnosticRules::k_BorrowScopedInput, span,
                            "a scoped thread may borrow only in the closure given to "
                            "`thread::scope` (S1): here the borrowed input may end before the "
                            "scope joins; start it there or move the values in",
@@ -163,7 +163,7 @@ void BorrowChecker::DeferScan(const LoanSet& checked, Span span)
         const auto& path = m_Loans.at(static_cast<size_t>(reference.m_Loan)).m_Path;
         if (m_TemporaryResources.contains(path.m_Root))
         {
-            FailBorrowRule(m_Source, DiagnosticRules::deferred_loan, span,
+            FailBorrowRule(m_Source, DiagnosticRules::k_DeferredLoan, span,
                            "bind the owning receiver/temporary before deferring a loan into it", "defer-call",
                            "The loan must last until the deferred call. Declare the owner "
                            "before "
@@ -175,7 +175,7 @@ void BorrowChecker::DeferScan(const LoanSet& checked, Span span)
         }
         if (m_TemporaryRoots.contains(path.m_Root))
         {
-            FailBorrowRule(m_Source, DiagnosticRules::borrow_deferred_temporary, span,
+            FailBorrowRule(m_Source, DiagnosticRules::k_BorrowDeferredTemporary, span,
                            "a deferred reference cannot borrow a temporary receiver", "defer-call",
                            "Bind the receiver before deferring the call and keep it "
                            "alive until the block exits.",

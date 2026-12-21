@@ -41,16 +41,16 @@ void FailRuleAndStop(Source& source, DiagnosticRules::Rule rule, Span span, std:
                      std::initializer_list<DiagnosticRules::LocalOrigin> origins = {})
 {
     auto diagnostic =
-        DiagnosticRules::error(source, rule, span, std::move(message), std::move(operation), std::move(note));
+        DiagnosticRules::Error(source, rule, span, std::move(message), std::move(operation), std::move(note));
     if (diagnostic.m_Facts)
     {
         auto& facts = *diagnostic.m_Facts;
         facts.m_Place = std::move(place);
         for (const auto& item : origins)
         {
-            if (item.span.m_Start < item.span.m_End && item.span.m_End <= source.m_Text.size())
+            if (item.m_Span.m_Start < item.m_Span.m_End && item.m_Span.m_End <= source.m_Text.size())
             {
-                facts.m_Origin.push_back({item.role, source.Locate(item.span), item.message});
+                facts.m_Origin.push_back({item.m_Role, source.Locate(item.m_Span), item.m_Message});
             }
         }
     }
@@ -310,7 +310,7 @@ auto ModuleLoader::Follow(Unit& unit, const Import& import, Introduced& introduc
     if (member.empty() && import.m_PublicSymbol)
     {
         const auto k_Path = ImportSpelling(import.m_Path);
-        FailRuleAndStop(*unit.m_Source, DiagnosticRules::module_reexport, import.m_Span,
+        FailRuleAndStop(*unit.m_Source, DiagnosticRules::k_ModuleReexport, import.m_Span,
                         "re-exporting module '" + k_Path +
                             "' is not implemented; re-export its items with "
                             "'pub import path::Item;'",

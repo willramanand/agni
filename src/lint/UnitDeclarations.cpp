@@ -385,7 +385,7 @@ void UnusedImports(const Program& program, const Unit& unit, UnitRules& rules)
                 }
             }
         }
-        rules.Report(std::move(d), DiagnosticRules::unused_import, rules.k_Imports, import.m_Span, declaration);
+        rules.Report(std::move(d), DiagnosticRules::k_UnusedImport, rules.k_Imports, import.m_Span, declaration);
     }
 }
 

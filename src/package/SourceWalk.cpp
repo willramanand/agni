@@ -81,7 +81,7 @@ auto CollectSources(const Fs::path& directory, const Fs::path* packageRoot, std:
 
 auto TryPackageSources(const Fs::path& root) -> std::expected<std::vector<Fs::path>, Error>
 {
-    const auto k_Package = ReadPackage(GitFetch::unprepared, root, root, {}, {}, nullptr, nullptr, false);
+    const auto k_Package = ReadPackage(GitFetch::Unprepared, root, root, {}, {}, nullptr, nullptr, false);
     if (!k_Package)
     {
         return std::unexpected(k_Package.error());

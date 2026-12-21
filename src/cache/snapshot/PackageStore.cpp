@@ -402,7 +402,7 @@ auto ReadPackageSnapshot(const Digest& secret, std::string_view expectedPackageI
                          const Fs::path& file, size_t maxBytes) -> std::optional<PackageSnapshot>
 {
     maxBytes = std::min(maxBytes, k_StdSnapshotMaxBytes);
-    if (daemon_is_server_process())
+    if (DaemonIsServerProcess())
     {
         PackageSnapshotLookup lookup;
         if (DaemonLookupPackageSnapshot(file, secret, expectedPackageId, expectedContextDigest, maxBytes, lookup))

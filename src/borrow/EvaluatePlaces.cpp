@@ -71,7 +71,7 @@ void BorrowChecker::SuggestArgumentMove(const Expr& e, const State& state, const
     {
         return;
     }
-    auto diagnostic = DiagnosticRules::error(m_Source, DiagnosticRules::consume_argument, e.m_Span, message,
+    auto diagnostic = DiagnosticRules::Error(m_Source, DiagnosticRules::k_ConsumeArgument, e.m_Span, message,
                                              "pass-by-value", "Use `move` only if the caller can give up this value.");
     if (!diagnostic.m_Facts.has_value())
     {
@@ -151,7 +151,7 @@ auto BorrowChecker::IsolatedMove(const Expr& e, const Expr& root, size_t start) 
         if (st && st->m_Kind == Stmt::Kind::Defer && instruction.m_Kind == BorrowCfg::Instruction::Kind::Before)
         {
             bool deferred = false;
-            typed_walk::walk_reach_stmt_impl(
+            TypedWalk::WalkReachStmtImpl(
                 *st,
                 [&](const Expr& x)
                 {
@@ -192,9 +192,10 @@ void BorrowChecker::RejectDiscard(const Expr& e, const Local& local, const char*
         {
             continue;
         }
-        auto diagnostic = DiagnosticRules::error(m_Source, DiagnosticRules::discard_owner, e.m_Span, message, "discard",
-                                                 "Discard consumes the owner. Keep the value if it is still needed or "
-                                                 "borrowed.");
+        auto diagnostic =
+            DiagnosticRules::Error(m_Source, DiagnosticRules::k_DiscardOwner, e.m_Span, message, "discard",
+                                   "Discard consumes the owner. Keep the value if it is still needed or "
+                                   "borrowed.");
         if (!diagnostic.m_Facts.has_value())
         {
             FailBorrow(m_Source, std::move(diagnostic));
@@ -415,7 +416,7 @@ auto BorrowChecker::EvaluatePlace(const Expr& e, State& state, bool inspect) -> 
         }
         if (!e.m_IsPlace)
         {
-            FailBorrowRule(m_Source, DiagnosticRules::temporary_field, e.m_Span, k_Message, "consume-field",
+            FailBorrowRule(m_Source, DiagnosticRules::k_TemporaryField, e.m_Span, k_Message, "consume-field",
                            "The checker needs a named owner to track the move. Bind the "
                            "record first, then explicitly move the field from that binding.",
                            {}, {{"expression", e.m_Args[0]->m_Span, "this field has no stable owner"}});
@@ -522,7 +523,7 @@ auto BorrowChecker::EvaluatePlace(const Expr& e, State& state, bool inspect) -> 
                 if (e.m_Type.ContainsBorrow() && !carried &&
                     (!local || ObligationPrefix(place.m_Path.m_Fields) != place.m_Path.m_Fields))
                 {
-                    FailBorrowRule(m_Source, DiagnosticRules::indirect_field, e.m_Span,
+                    FailBorrowRule(m_Source, DiagnosticRules::k_IndirectField, e.m_Span,
                                    "a borrowed field read through a reference is not supported "
                                    "yet",
                                    "read-field",
@@ -588,7 +589,7 @@ auto BorrowChecker::EvaluatePlace(const Expr& e, State& state, bool inspect) -> 
                 std::string what = "field selection would drop a linear value in another "
                                    "field or the value itself";
                 what += LinearConsumeHint(m_Program, e.m_Args[0]->m_Type);
-                FailBorrowRule(m_Source, DiagnosticRules::linear_projection, e.m_Span, std::move(what), "select-field",
+                FailBorrowRule(m_Source, DiagnosticRules::k_LinearProjection, e.m_Span, std::move(what), "select-field",
                                "Bind the aggregate and consume all its linear values.", {},
                                {{"expression", e.m_Args[0]->m_Span, "this aggregate contains a linear value"}});
                 return Unknown(e.m_Type);

@@ -248,7 +248,7 @@ auto main(int argc, char** argv) -> int
     Agni::Source source{file, std::string(std::istreambuf_iterator<char>(in), {}), {}};
     if (k_Roles)
     {
-        return Agni::run_on_frontend_stack(
+        return Agni::RunOnFrontendStack(
             [&]
             {
                 return DumpRoles(source);
