@@ -996,7 +996,7 @@ auto RunLanguageServer(int argc, const char* const* argv) -> int
                              static_cast<int>(k_Cli.size()), k_Cli.data(), argv[i] + 11);
                 return 1;
             }
-            languageModeOverride = *k_Mode;
+            languageModeOverride = k_Mode;
             continue;
         }
         if (k_Argument == "--language" && i + 1 < argc)
@@ -1009,7 +1009,7 @@ auto RunLanguageServer(int argc, const char* const* argv) -> int
                              static_cast<int>(k_Cli.size()), k_Cli.data(), argv[i]);
                 return 1;
             }
-            languageModeOverride = *k_Mode;
+            languageModeOverride = k_Mode;
             continue;
         }
         const auto k_Cli = k_ToolName;

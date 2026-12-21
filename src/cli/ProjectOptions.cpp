@@ -134,7 +134,7 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
             {
                 return k_Fail("--language takes \"legacy\" or \"2026\"");
             }
-            opts.m_Build.m_LanguageMode = *k_Mode;
+            opts.m_Build.m_LanguageMode = k_Mode;
         }
         else if (k_Arg == "--json")
         {

@@ -652,7 +652,7 @@ auto RunFormatter(int argc, char** argv) -> int
             {
                 return k_Fail(FormatError("FMT0001", "language must be legacy or 2026: " + raw));
             }
-            explicitLanguage = *k_Parsed;
+            explicitLanguage = k_Parsed;
         }
         else if (k_Argument == "--help" || k_Argument == "-h")
         {
