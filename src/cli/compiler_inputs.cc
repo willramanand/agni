@@ -47,13 +47,13 @@ PlanFile& PlanFile::operator=(PlanFile&& other) noexcept {
   return *this;
 }
 
-std::expected<PlanFile, project::Error> PlanFile::Create(
+std::expected<PlanFile, Project::Error> PlanFile::Create(
     const std::string& data) {
   std::error_code ec;
   const auto temp_root = fs::temp_directory_path(ec);
   if (ec || temp_root.empty()) {
     return std::unexpected(
-        project::Error("PKG0002",
+        Project::Error("PKG0002",
                        "cannot create an isolated compiler input file"));
   }
   std::random_device random;
@@ -68,13 +68,13 @@ std::expected<PlanFile, project::Error> PlanFile::Create(
         std::error_code rm_ec;
         fs::remove(path, rm_ec);
         fs::remove(directory, rm_ec);
-        return std::unexpected(project::Error("PKG0002", written.error()));
+        return std::unexpected(Project::Error("PKG0002", written.error()));
       }
       return PlanFile(directory, path);
     }
     ec.clear();
   }
-  return std::unexpected(project::Error(
+  return std::unexpected(Project::Error(
       "PKG0002", "cannot create an isolated compiler input file"));
 }
 PlanFile::~PlanFile() {
@@ -90,7 +90,7 @@ PlanFile::~PlanFile() {
 // L3: every module of the package's source root but the entry, as the logical
 // names the entry can import (`dir.file`), sorted. A file whose path is no
 // identifier chain is no module.
-std::expected<bool, project::Error> WriteGeneratedFileIfChanged(
+std::expected<bool, Project::Error> WriteGeneratedFileIfChanged(
     const fs::path& dst, std::string_view content) {
   std::error_code ec;
   if (fs::is_regular_file(dst, ec)) {
@@ -103,25 +103,25 @@ std::expected<bool, project::Error> WriteGeneratedFileIfChanged(
     fs::create_directories(dst.parent_path(), ec);
     if (ec) {
       return std::unexpected(
-          project::Error("PKG0002", "cannot write " + dst.string()));
+          Project::Error("PKG0002", "cannot write " + dst.string()));
     }
   }
   std::ofstream out(dst, std::ios::binary | std::ios::trunc);
   if (!out) {
     return std::unexpected(
-        project::Error("PKG0003", "cannot write " + dst.string()));
+        Project::Error("PKG0003", "cannot write " + dst.string()));
   }
   out.write(content.data(), static_cast<std::streamsize>(content.size()));
   out.close();
   if (!out) {
     return std::unexpected(
-        project::Error("PKG0003", "failed writing " + dst.string()));
+        Project::Error("PKG0003", "failed writing " + dst.string()));
   }
   return true;
 }
 
-std::expected<std::vector<std::string>, project::Error> TestModuleNames(
-    const project::Package& package) {
+std::expected<std::vector<std::string>, Project::Error> TestModuleNames(
+    const Project::Package& package) {
   const auto identifier = [](const std::string& part) {
     return !part.empty() &&
            !std::isdigit(static_cast<unsigned char>(part[0])) &&
@@ -129,18 +129,18 @@ std::expected<std::vector<std::string>, project::Error> TestModuleNames(
              return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
            });
   };
-  const auto sources = project::TryModuleSources(package);
+  const auto sources = Project::TryModuleSources(package);
   if (!sources) {
     return std::unexpected(sources.error());
   }
   std::vector<std::string> names;
-  const auto entry = package.entry.lexically_normal();
+  const auto entry = package.m_Entry.lexically_normal();
   for (const auto& file : *sources) {
     if (file == entry) {
       continue;
     }
     auto relative =
-        file.lexically_relative(package.source_root.lexically_normal());
+        file.lexically_relative(package.m_SourceRoot.lexically_normal());
     relative.replace_extension();
     std::string name;
     bool valid = !relative.empty();

@@ -22,46 +22,41 @@
 #include "base/Digest.hpp"
 #include "model/Module.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-inline constexpr char kAstCodecMagic[8] = {'C', 'L', 'X',  'A',
-                                           '0', '1', '\0', '\0'};
-inline constexpr uint32_t kAstCodecVersion = 6;
-inline constexpr size_t kAstCodecPrefixBytes = 20;
-inline constexpr size_t kAstCodecHeaderBytes =
-    52;  // 8 magic + 4 ver + 4 flags + 4 len + 32 BLAKE3
+inline constexpr char k_AstCodecMagic[8] = {'C', 'L', 'X', 'A', '0', '1', '\0', '\0'};
+inline constexpr uint32_t k_AstCodecVersion = 6;
+inline constexpr size_t k_AstCodecPrefixBytes = 20;
+inline constexpr size_t k_AstCodecHeaderBytes = 52; // 8 magic + 4 ver + 4 flags + 4 len + 32 BLAKE3
 
-inline constexpr size_t kAstCodecMaxBytes = size_t{32}
-                                            << 20;  // 32 MiB encoded payload
-inline constexpr size_t kAstCodecMaxNodes =
-    2000000;  // Expr + Stmt + MatchArm + Type
-inline constexpr size_t kAstCodecMaxStrings = size_t{1}
-                                              << 20;  // 1M interned strings
-inline constexpr size_t kAstCodecMaxStringBytes = size_t{16}
-                                                  << 20;  // 16 MiB per string
-inline constexpr size_t kAstCodecMaxVecItems =
-    size_t{256} << 10;  // 256K elements per vector
-inline constexpr size_t kAstCodecMaxDepth = 512;
+inline constexpr size_t k_AstCodecMaxBytes = size_t{32} << 20;       // 32 MiB encoded payload
+inline constexpr size_t k_AstCodecMaxNodes = 2000000;                // Expr + Stmt + MatchArm + Type
+inline constexpr size_t k_AstCodecMaxStrings = size_t{1} << 20;      // 1M interned strings
+inline constexpr size_t k_AstCodecMaxStringBytes = size_t{16} << 20; // 16 MiB per string
+inline constexpr size_t k_AstCodecMaxVecItems = size_t{256} << 10;   // 256K elements per vector
+inline constexpr size_t k_AstCodecMaxDepth = 512;
 
-struct EncodedModuleAst {
-  std::string bytes;
-  uint64_t node_count = 0;
-  uint64_t string_count = 0;
+struct EncodedModuleAst
+{
+    std::string m_Bytes;
+    uint64_t m_NodeCount = 0;
+    uint64_t m_StringCount = 0;
 };
 
 // Computes the canonical header+payload BLAKE3 checksum for a prefix (20 bytes)
 // and payload.
-Digest AstCodecChecksum(std::string_view prefix20, std::string_view payload);
+auto AstCodecChecksum(std::string_view prefix20, std::string_view payload) -> Digest;
 
 // Encodes a parsed Module into a bounded self-contained binary record.
 // Returns std::nullopt if the module violates codec limits or has broken
 // internal node links.
-std::optional<EncodedModuleAst> EncodeModuleAst(const Module& module);
+auto EncodeModuleAst(const Module& module) -> std::optional<EncodedModuleAst>;
 
 // Validates header/checksum/bounds and decodes `bytes` into a fresh `out`
 // backed by its own AstArena. Pass `source_size` to validate source spans
 // (`span.start <= span.end <= source_size`), or `SIZE_MAX` to skip upper-bound
 // span checks.
-bool DecodeModuleAst(std::string_view bytes, size_t source_size, Module& out);
+auto DecodeModuleAst(std::string_view bytes, size_t sourceSize, Module& out) -> bool;
 
-}  // namespace Agni
+} // namespace Agni

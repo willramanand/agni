@@ -44,96 +44,104 @@
 #include "model/BodySummary.hpp"
 #include "partition/Reachability.hpp"
 
-namespace Agni {
+namespace Agni
+{
 struct Program;
-constexpr uint64_t kStdCacheDefaultMaxBytes = uint64_t{512}
-                                              << 20;  // 512 MiB total cache cap
+constexpr uint64_t k_StdCacheDefaultMaxBytes = uint64_t{512} << 20; // 512 MiB total cache cap
 
 // Resolves the global stdlib cache directory, or nullopt when disabled or
 // unavailable.
-std::optional<std::filesystem::path> ResolveStdlibCacheDir(
-    bool no_incremental, bool verify_incremental);
+auto ResolveStdlibCacheDir(bool noIncremental, bool verifyIncremental) -> std::optional<std::filesystem::path>;
 
 // Resolves the total global stdlib cache size budget in bytes
 // (`AGNI_STD_CACHE_MAX_MIB`, fallback `CRUX_STD_CACHE_MAX_MIB`; `0` =
 // unlimited, default 512 MiB).
-uint64_t ResolveStdlibCacheMaxBytes();
+auto ResolveStdlibCacheMaxBytes() -> uint64_t;
 
-class StdlibCache {
- public:
-  StdlibCache(std::optional<std::filesystem::path> root, const Digest& secret);
+class StdlibCache
+{
+public:
+    StdlibCache(std::optional<std::filesystem::path> root, const Digest& secret);
 
-  [[nodiscard]] bool Enabled() const { return enabled_; }
-  [[nodiscard]] const std::filesystem::path& Root() const { return root_; }
+    [[nodiscard]]
+    auto Enabled() const -> bool
+    {
+        return m_Enabled;
+    }
+    [[nodiscard]]
+    auto Root() const -> const std::filesystem::path&
+    {
+        return m_Root;
+    }
 
-  // Domain-separated key for storing a stdlib CGU object in the global cache.
-  [[nodiscard]] static Digest ObjectKey(const Digest& secret,
-                                        const Digest& cgu_key);
-  // Domain-separated key for a project-independent stdlib summary context.
-  [[nodiscard]] static Digest SummaryContextKey(const Digest& secret,
-                                                std::string_view std_context);
+    // Domain-separated key for storing a stdlib CGU object in the global cache.
+    [[nodiscard]]
+    static auto ObjectKey(const Digest& secret, const Digest& cguKey) -> Digest;
+    // Domain-separated key for a project-independent stdlib summary context.
+    [[nodiscard]]
+    static auto SummaryContextKey(const Digest& secret, std::string_view stdContext) -> Digest;
 
-  [[nodiscard]] std::filesystem::path ObjectPath(const Digest& cgu_key) const;
-  [[nodiscard]] std::filesystem::path ObjectMetaPath(
-      const Digest& cgu_key) const;
-  [[nodiscard]] std::filesystem::path CalleesPath(const Digest& base_key) const;
-  [[nodiscard]] std::filesystem::path SummaryPath(const Digest& ctx_key) const;
-  [[nodiscard]] std::filesystem::path ReachPath(const Digest& ctx_key) const;
-  [[nodiscard]] std::filesystem::path SnapshotPath(const Digest& ctx_key) const;
+    [[nodiscard]]
+    auto ObjectPath(const Digest& cguKey) const -> std::filesystem::path;
+    [[nodiscard]]
+    auto ObjectMetaPath(const Digest& cguKey) const -> std::filesystem::path;
+    [[nodiscard]]
+    auto CalleesPath(const Digest& baseKey) const -> std::filesystem::path;
+    [[nodiscard]]
+    auto SummaryPath(const Digest& ctxKey) const -> std::filesystem::path;
+    [[nodiscard]]
+    auto ReachPath(const Digest& ctxKey) const -> std::filesystem::path;
+    [[nodiscard]]
+    auto SnapshotPath(const Digest& ctxKey) const -> std::filesystem::path;
 
-  // Verifies integrity (MAC + size + BLAKE3) of the cached stdlib object for
-  // `cgu_key` in a single streaming pass and atomically publishes an
-  // independent local copy into `local_dest`. Returns the local
-  // `product_digest` + size on hit, nullopt on any miss/error.
-  [[nodiscard]] std::optional<FileDigest> MaterializeObject(
-      const Digest& cgu_key, const std::filesystem::path& local_dest,
-      uint64_t* bytes_streamed = nullptr) const;
+    // Verifies integrity (MAC + size + BLAKE3) of the cached stdlib object for
+    // `cgu_key` in a single streaming pass and atomically publishes an
+    // independent local copy into `local_dest`. Returns the local
+    // `product_digest` + size on hit, nullopt on any miss/error.
+    [[nodiscard]]
+    auto MaterializeObject(const Digest& cguKey, const std::filesystem::path& localDest,
+                           uint64_t* bytesStreamed = nullptr) const -> std::optional<FileDigest>;
 
-  // Best-effort atomic publication of a freshly built `shipped_std` object into
-  // the global cache.
-  void PublishObject(const Digest& cgu_key,
-                     const std::filesystem::path& local_object,
-                     uint64_t expected_size) const;
+    // Best-effort atomic publication of a freshly built `shipped_std` object into
+    // the global cache.
+    void PublishObject(const Digest& cguKey, const std::filesystem::path& localObject, uint64_t expectedSize) const;
 
-  // O2 `cross_unit_inline` callees lookup / publish for a `shipped_std` CGU's
-  // `base_key`.
-  [[nodiscard]] std::optional<std::vector<std::string>> GetCallees(
-      const Digest& base_key) const;
-  void PublishCallees(const Digest& base_key,
-                      const std::vector<std::string>& callees) const;
+    // O2 `cross_unit_inline` callees lookup / publish for a `shipped_std` CGU's
+    // `base_key`.
+    [[nodiscard]]
+    auto GetCallees(const Digest& baseKey) const -> std::optional<std::vector<std::string>>;
+    void PublishCallees(const Digest& baseKey, const std::vector<std::string>& callees) const;
 
-  // Project-independent `shipped_std` module summary & reachability bundle load
-  // / merge-publish.
-  [[nodiscard]] std::optional<SummaryFile> LoadSummaries(
-      const Digest& ctx_key) const;
-  [[nodiscard]] std::optional<SummaryReachMap> LoadReach(
-      const Digest& ctx_key) const;
-  void PublishSummaries(const Digest& ctx_key,
-                        const SummaryFile& fresh_std_units,
-                        const SummaryReachMap& fresh_std_reach) const;
+    // Project-independent `shipped_std` module summary & reachability bundle load
+    // / merge-publish.
+    [[nodiscard]]
+    auto LoadSummaries(const Digest& ctxKey) const -> std::optional<SummaryFile>;
+    [[nodiscard]]
+    auto LoadReach(const Digest& ctxKey) const -> std::optional<SummaryReachMap>;
+    void PublishSummaries(const Digest& ctxKey, const SummaryFile& freshStdUnits,
+                          const SummaryReachMap& freshStdReach) const;
 
-  // Phase 8A: MAC-verified binary checked-stdlib snapshot
-  // (`<root>/snapshot/<ctx_key>.cxmod`).
-  [[nodiscard]] std::optional<StdSnapshot> LoadSnapshot(
-      const Digest& ctx_key, const Digest& expected_context_digest) const;
-  void PublishSnapshot(const Digest& ctx_key, const Digest& context_digest,
-                       const Program& program,
-                       const std::filesystem::path& std_root) const;
+    // Phase 8A: MAC-verified binary checked-stdlib snapshot
+    // (`<root>/snapshot/<ctx_key>.cxmod`).
+    [[nodiscard]]
+    auto LoadSnapshot(const Digest& ctxKey, const Digest& expectedContextDigest) const -> std::optional<StdSnapshot>;
+    void PublishSnapshot(const Digest& ctxKey, const Digest& contextDigest, const Program& program,
+                         const std::filesystem::path& stdRoot) const;
 
-  // Evicts oldest-mtime cache entries under `<root>/gc.lock` until total size
-  // <= `max_bytes`
-  // (`0` = unlimited, no-op).
-  void TrimToBudget(uint64_t max_bytes) const;
+    // Evicts oldest-mtime cache entries under `<root>/gc.lock` until total size
+    // <= `max_bytes`
+    // (`0` = unlimited, no-op).
+    void TrimToBudget(uint64_t maxBytes) const;
 
- private:
-  bool CheckDirSafe(const std::filesystem::path& leaf) const;
-  void TrimImpl(uint64_t max_bytes, unsigned lock_wait_ms) const;
-  void MaybeTrim() const;
+private:
+    auto CheckDirSafe(const std::filesystem::path& leaf) const -> bool;
+    void TrimImpl(uint64_t maxBytes, unsigned lockWaitMs) const;
+    void MaybeTrim() const;
 
-  std::filesystem::path root_;
-  Digest secret_{};
-  bool enabled_ = false;
-  mutable std::atomic<uint64_t> written_bytes_{0};
+    std::filesystem::path m_Root;
+    Digest m_Secret{};
+    bool m_Enabled = false;
+    mutable std::atomic<uint64_t> m_WrittenBytes{0};
 };
 
-}  // namespace Agni
+} // namespace Agni

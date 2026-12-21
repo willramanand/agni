@@ -44,7 +44,7 @@
 
 namespace {
 namespace fs = std::filesystem;
-namespace cp = Agni::project;
+namespace cp = Agni::Project;
 
 [[noreturn]] void fail(const char* stage, const char* what) {
     std::fprintf(stderr, "fuzz_config: %s: %s\n", stage, what);

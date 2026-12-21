@@ -11,47 +11,48 @@
 #include "base/StringHash.hpp"
 #include "model/StorageLayout.hpp"
 
-namespace Agni::snapshot_internal {
+namespace Agni::SnapshotInternal
+{
 
 // ============================================================================
 // Program-Level Blob Format (for merge & subset-filtered hydration)
 // ============================================================================
 
-struct RawProgramEntry {
-  std::string key;
-  std::vector<std::string> req_modules;
-  std::string payload;  // opaque binary bytes (with its own string table if
-                        // needed, or raw)
+struct RawProgramEntry
+{
+    std::string m_Key;
+    std::vector<std::string> m_ReqModules;
+    std::string m_Payload; // opaque binary bytes (with its own string table if
+                           // needed, or raw)
 };
 
-struct ProgramTablesBlob {
-  bool has_const_for = false;
-  uint64_t alias_result_positions = 0;
-  uint64_t type_name_bytes_spent = 0;
-  std::vector<RawProgramEntry> struct_instances;
-  std::vector<RawProgramEntry> enum_instances;
-  std::vector<RawProgramEntry> tuple_structures;
-  std::vector<RawProgramEntry> closure_environments;
-  std::vector<RawProgramEntry> result_shapes;
-  std::map<std::string, StorageLayout> nominal_layouts;
-  std::map<std::string, uint64_t> nominal_depths;
-  std::vector<RawProgramEntry> conformances;
-  std::vector<RawProgramEntry> associated_types;
-  std::vector<RawProgramEntry> associated_consts;
-  std::vector<RawProgramEntry> conformance_methods;
-  std::vector<RawProgramEntry> conformance_homes;
-  std::vector<RawProgramEntry> struct_interface_methods;
-  std::vector<RawProgramEntry> const_for_reqs;
-  std::vector<RawProgramEntry> generic_edges;
-  std::vector<RawProgramEntry> static_assert_reqs;
+struct ProgramTablesBlob
+{
+    bool m_HasConstFor = false;
+    uint64_t m_AliasResultPositions = 0;
+    uint64_t m_TypeNameBytesSpent = 0;
+    std::vector<RawProgramEntry> m_StructInstances;
+    std::vector<RawProgramEntry> m_EnumInstances;
+    std::vector<RawProgramEntry> m_TupleStructures;
+    std::vector<RawProgramEntry> m_ClosureEnvironments;
+    std::vector<RawProgramEntry> m_ResultShapes;
+    std::map<std::string, StorageLayout> m_NominalLayouts;
+    std::map<std::string, uint64_t> m_NominalDepths;
+    std::vector<RawProgramEntry> m_Conformances;
+    std::vector<RawProgramEntry> m_AssociatedTypes;
+    std::vector<RawProgramEntry> m_AssociatedConsts;
+    std::vector<RawProgramEntry> m_ConformanceMethods;
+    std::vector<RawProgramEntry> m_ConformanceHomes;
+    std::vector<RawProgramEntry> m_StructInterfaceMethods;
+    std::vector<RawProgramEntry> m_ConstForReqs;
+    std::vector<RawProgramEntry> m_GenericEdges;
+    std::vector<RawProgramEntry> m_StaticAssertReqs;
 };
 
-std::string EncodeProgramTables(const ProgramTablesBlob& pt);
-bool DecodeProgramTables(std::string_view bytes, ProgramTablesBlob& pt);
-void MergeRawEntries(std::vector<RawProgramEntry>& dst,
-                     const std::vector<RawProgramEntry>& extra,
-                     const std::unordered_set<std::string>& valid_modules);
-bool AllReqsLive(const std::vector<std::string>& reqs,
-                 const StringUnorderedMap<size_t>& live_by_mod);
+auto EncodeProgramTables(const ProgramTablesBlob& pt) -> std::string;
+auto DecodeProgramTables(std::string_view bytes, ProgramTablesBlob& pt) -> bool;
+void MergeRawEntries(std::vector<RawProgramEntry>& dst, const std::vector<RawProgramEntry>& extra,
+                     const std::unordered_set<std::string>& validModules);
+auto AllReqsLive(const std::vector<std::string>& reqs, const StringUnorderedMap<size_t>& liveByMod) -> bool;
 
-}  // namespace Agni::snapshot_internal
+} // namespace Agni::SnapshotInternal

@@ -40,7 +40,7 @@ struct CompilerTransport {
   bool explain_cache;
   std::mutex& verbose_mu;
 
-  [[nodiscard]] std::expected<void, project::Error> Execute(
+  [[nodiscard]] std::expected<void, Project::Error> Execute(
       CompilerCommand request, CompileResult& out) const;
 };
 }  // namespace Agni::cli

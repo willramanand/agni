@@ -6,15 +6,16 @@
 #include "package/Error.hpp"
 #include "package/PackageGraph.hpp"
 
-namespace Agni::project {
+namespace Agni::Project
+{
 
 // `offline` (RF2.c PK.1): a git dependency missing from the cache is an error,
 // never fetched.
-[[nodiscard]] std::expected<Graph, Error> TryResolve(
-    const std::filesystem::path& root, bool locked, bool prepare,
-    bool offline = false, const std::filesystem::path& logical_root = {});
+[[nodiscard]]
+auto TryResolve(const std::filesystem::path& root, bool locked, bool prepare, bool offline = false,
+                const std::filesystem::path& logicalRoot = {}) -> std::expected<Graph, Error>;
 
-[[nodiscard]] std::expected<void, Error> TryCreateProject(
-    const std::filesystem::path& destination, bool library);
+[[nodiscard]]
+auto TryCreateProject(const std::filesystem::path& destination, bool library) -> std::expected<void, Error>;
 
-}  // namespace Agni::project
+} // namespace Agni::Project

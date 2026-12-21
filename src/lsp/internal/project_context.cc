@@ -26,7 +26,7 @@
 #include "support/Fingerprint.hpp"
 
 namespace Agni::lsp {
-namespace cp = Agni::project;
+namespace cp = Agni::Project;
 namespace fs = std::filesystem;
 namespace {
 bool IsInside(const fs::path& child, const fs::path& parent) {
@@ -127,19 +127,19 @@ std::expected<std::shared_ptr<const CachedGraph>, cp::Error> ResolvedGraph(
   // (PKG0002) and, without an explicit entry, which of src/main.agni and
   // src/lib.agni exists (the lock's declaration fingerprint includes the
   // entry). No watcher is needed for these.
-  for (const auto& [id, package] : entry->graph.packages) {
+  for (const auto& [id, package] : entry->graph.m_Packages) {
     (void)id;
-    entry->stamps.push_back(ReadStamp(package.root / "agni.toml"));
+    entry->stamps.push_back(ReadStamp(package.m_Root / "agni.toml"));
     for (const auto* candidate : {"src/main.agni", "src/lib.agni"}) {
-      entry->stamps.push_back(ReadStamp(package.root / candidate, true));
+      entry->stamps.push_back(ReadStamp(package.m_Root / candidate, true));
     }
-    entry->stamps.push_back(ReadStamp(package.entry, true));
+    entry->stamps.push_back(ReadStamp(package.m_Entry, true));
     // R6a.9e: a `agni build` that generates a c-import module refreshes the
     // graph.
-    for (const auto& [name, import] : package.c_imports) {
+    for (const auto& [name, import] : package.m_CImports) {
       (void)name;
       entry->stamps.push_back(
-          ReadStamp(cp::CImportOutput(package.root, import), true));
+          ReadStamp(cp::CImportOutput(package.m_Root, import), true));
     }
   }
   // R6a.9e: c-import modules come from the build cache only (never libclang); a
@@ -166,17 +166,17 @@ std::expected<std::unique_ptr<SourcePlan>, cp::Error> PlanFor(
     return std::unexpected(rendered.error());
   }
   auto plan = std::make_unique<SourcePlan>();
-  plan->m_EntryPackage = owner.id;
+  plan->m_EntryPackage = owner.m_Id;
   plan->m_Identity = Fingerprint(*rendered);
-  for (const auto& [id, package] : graph.packages) {
+  for (const auto& [id, package] : graph.m_Packages) {
     CompilerPackage compiler;
-    compiler.m_Root = NormalizeProjectPath(package.root);
-    compiler.m_SourceRoot = NormalizeProjectPath(package.source_root);
+    compiler.m_Root = NormalizeProjectPath(package.m_Root);
+    compiler.m_SourceRoot = NormalizeProjectPath(package.m_SourceRoot);
     compiler.m_Entry =
-        &package == &owner ? entry : NormalizeProjectPath(package.entry);
-    compiler.m_Dependencies = package.dependencies;
-    compiler.m_Name = package.name;
-    compiler.m_Version = package.version;
+        &package == &owner ? entry : NormalizeProjectPath(package.m_Entry);
+    compiler.m_Dependencies = package.m_Dependencies;
+    compiler.m_Name = package.m_Name;
+    compiler.m_Version = package.m_Version;
     plan->m_Packages.emplace(id, compiler);
   }
   AssignPackageLabels(
@@ -229,20 +229,20 @@ ProjectContext ResolveProjectContext(const fs::path& file) {
   if (!cached) {
     const auto& error = cached.error();
     const std::string detail =
-        error.code.empty() ? std::string(error.what())
-                           : error.code + ": " + error.what();
+        error.m_Code.empty() ? std::string(error.what())
+                           : error.m_Code + ": " + error.what();
     context.note = "project context unavailable (" + detail +
                    "); analyzing this file as a standalone file";
     return context;
   }
   const auto& graph = (*cached)->graph;
   const cp::Package* owner = nullptr;
-  for (const auto& [id, package] : graph.packages) {
+  for (const auto& [id, package] : graph.m_Packages) {
     (void)id;
-    if (IsInside(file, NormalizeProjectPath(package.source_root)) &&
+    if (IsInside(file, NormalizeProjectPath(package.m_SourceRoot)) &&
         (!owner ||
-         DisplayPath(NormalizeProjectPath(package.source_root)).size() >
-             DisplayPath(NormalizeProjectPath(owner->source_root)).size())) {
+         DisplayPath(NormalizeProjectPath(package.m_SourceRoot)).size() >
+             DisplayPath(NormalizeProjectPath(owner->m_SourceRoot)).size())) {
       owner = &package;
     }
   }
@@ -259,8 +259,8 @@ ProjectContext ResolveProjectContext(const fs::path& file) {
   if (!plan) {
     const auto& error = plan.error();
     const std::string detail =
-        error.code.empty() ? std::string(error.what())
-                           : error.code + ": " + error.what();
+        error.m_Code.empty() ? std::string(error.what())
+                           : error.m_Code + ": " + error.what();
     context.note = "project context unavailable (" + detail +
                    "); analyzing this file as a standalone file";
     return context;
@@ -268,7 +268,7 @@ ProjectContext ResolveProjectContext(const fs::path& file) {
   // The open document is analyzed as the root of its own package.
   context.navigation = (*cached)->navigation;
   context.plan = std::move(*plan);
-  context.root = NormalizeProjectPath(owner->source_root);
+  context.root = NormalizeProjectPath(owner->m_SourceRoot);
   return context;
 }
 std::vector<WorkspacePackage> WorkspacePackages(const fs::path& manifest_root,
@@ -286,31 +286,31 @@ std::vector<WorkspacePackage> WorkspacePackages(const fs::path& manifest_root,
   if (!cached) {
     const auto& error = cached.error();
     const std::string detail =
-        error.code.empty() ? std::string(error.what())
-                           : error.code + ": " + error.what();
+        error.m_Code.empty() ? std::string(error.what())
+                           : error.m_Code + ": " + error.what();
     note = DisplayPath(manifest_root) + ": project context unavailable (" +
            detail + ")";
     return result;
   }
   const auto& graph = (*cached)->graph;
-  for (const auto& [id, package] : graph.packages) {
+  for (const auto& [id, package] : graph.m_Packages) {
     WorkspacePackage found;
     found.id = id;
-    found.source_root = NormalizeProjectPath(package.source_root);
+    found.source_root = NormalizeProjectPath(package.m_SourceRoot);
     auto plan = PlanFor(graph, package, found.source_root / entry_name);
     if (!plan) {
       const auto& error = plan.error();
       const std::string detail =
-          error.code.empty() ? std::string(error.what())
-                             : error.code + ": " + error.what();
+          error.m_Code.empty() ? std::string(error.what())
+                             : error.m_Code + ": " + error.what();
       note = DisplayPath(manifest_root) + ": project context unavailable (" +
              detail + ")";
       result.clear();
       return result;
     }
     found.plan = std::move(*plan);
-    found.entry = package.entry.empty() ? fs::path{}
-                                        : NormalizeProjectPath(package.entry);
+    found.entry = package.m_Entry.empty() ? fs::path{}
+                                        : NormalizeProjectPath(package.m_Entry);
     result.push_back(std::move(found));
   }
   return result;

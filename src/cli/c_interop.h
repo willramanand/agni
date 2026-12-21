@@ -21,20 +21,20 @@ struct TargetDescription;
 namespace Agni::cli {
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map move allocates on MSVC
 struct CInteropPrepared {
-  std::vector<project::CImport> entry_c_imports;
-  std::map<std::string, std::vector<project::CImport>> per_pkg_c_imports;
+  std::vector<Project::CImport> entry_c_imports;
+  std::map<std::string, std::vector<Project::CImport>> per_pkg_c_imports;
   std::vector<std::string> link_libraries;
   std::vector<std::filesystem::path> link_archives;
-  std::vector<project::CImportLock> lock_rows;
+  std::vector<Project::CImportLock> lock_rows;
   std::set<std::string> lock_names;
 };
 
 // Binding discovery reads a resolved graph. The caller owns the graph and
 // attaches generated packages only after the lock checks succeed.
 struct CInteropRequest {
-  const project::Graph& graph;
+  const Project::Graph& graph;
   const TargetDescription& target;
-  const project::FeatureSets& feature_sets;
+  const Project::FeatureSets& feature_sets;
   const std::vector<std::string>& profile_chain;
   const std::filesystem::path& root;
   const std::filesystem::path& exe_dir;
@@ -44,7 +44,7 @@ struct CInteropRequest {
   bool vendor;
   bool test_command;
 
-  [[nodiscard]] std::expected<CInteropPrepared, project::Error> Prepare() const;
+  [[nodiscard]] std::expected<CInteropPrepared, Project::Error> Prepare() const;
 };
 }  // namespace Agni::cli
 

@@ -8,20 +8,20 @@
 #include "package/PackageGraph.hpp"
 #include "toml_include.hpp"
 
-namespace Agni::project::internal {
+namespace Agni::Project::Internal
+{
 
-[[nodiscard]] std::expected<std::filesystem::path, Error>
-ResolveRelativeManifestPath(const std::filesystem::path& root,
-                            const std::string& relative,
-                            const std::string& where, bool require_exists,
-                            bool directory, const std::string& abs_hint = {});
+[[nodiscard]]
+auto ResolveRelativeManifestPath(const std::filesystem::path& root, const std::string& relative,
+                                 const std::string& where, bool requireExists, bool directory,
+                                 const std::string& absHint = {}) -> std::expected<std::filesystem::path, Error>;
 
-[[nodiscard]] std::expected<std::filesystem::path, Error>
-ResolveEnvManifestPath(const std::string& text, const std::string& where,
-                       std::filesystem::path& base_out, bool require_exists);
+[[nodiscard]]
+auto ResolveEnvManifestPath(const std::string& text, const std::string& where, std::filesystem::path& baseOut,
+                            bool requireExists) -> std::expected<std::filesystem::path, Error>;
 
-[[nodiscard]] std::expected<void, Error> ParseBuildTable(
-    const toml::table& data, const std::filesystem::path& canonical_root,
-    Package& package);
+[[nodiscard]]
+auto ParseBuildTable(const toml::table& data, const std::filesystem::path& canonicalRoot, Package& package)
+    -> std::expected<void, Error>;
 
-}  // namespace Agni::project::internal
+} // namespace Agni::Project::Internal

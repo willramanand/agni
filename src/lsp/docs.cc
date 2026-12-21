@@ -99,8 +99,8 @@ const Docs::Entry& Docs::LookupEntry(const std::string& text,
     block += content;
     block += '\n';
   }
-  result.comment = doc::ParseDocComment(block, {0, block.size()});
-  result.markdown = doc::EditorMarkdown(result.comment);
+  result.comment = Doc::ParseDocComment(block, {0, block.size()});
+  result.markdown = Doc::EditorMarkdown(result.comment);
   if (cut_block && result.markdown.size() <= kMaxCompletionDocBytes) {
     result.markdown += "...";
   } else if (result.markdown.size() > kMaxCompletionDocBytes) {

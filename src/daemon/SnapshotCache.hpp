@@ -12,59 +12,51 @@
 #include "cache/snapshot/PackageStore.hpp"
 #include "cache/snapshot/SnapshotStore.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 // --- 5. In-memory Decoded Snapshot Cache (`std.cxmod` & `.cxpkgmod`) ---
 
-inline constexpr size_t kSnapshotMemCacheMaxEntries = 64;
-inline constexpr size_t kSnapshotMemCacheMaxBytes = size_t{128}
-                                                    << 20;  // 128 MiB
+inline constexpr size_t k_SnapshotMemCacheMaxEntries = 64;
+inline constexpr size_t k_SnapshotMemCacheMaxBytes = size_t{128} << 20; // 128 MiB
 
 // Looks up a decoded `StdSnapshot` in the resident daemon by (secret,
 // expected_context_digest, verified MAC digest, byte size). Returns nullopt
 // outside daemon mode or on miss.
-std::optional<StdSnapshot> DaemonLookupStdSnapshot(
-    const Digest& secret, const Digest& expected_context_digest,
-    const Digest& content_mac, size_t byte_size);
+auto DaemonLookupStdSnapshot(const Digest& secret, const Digest& expectedContextDigest, const Digest& contentMac,
+                             size_t byteSize) -> std::optional<StdSnapshot>;
 
 // Stores a decoded `StdSnapshot` (with shared raw bytes and pre-decoded program
 // tables) in the bounded daemon LRU cache.
-void DaemonStoreStdSnapshot(const Digest& secret,
-                            const Digest& expected_context_digest,
-                            const Digest& content_mac, size_t byte_size,
-                            const StdSnapshot& snapshot);
+void DaemonStoreStdSnapshot(const Digest& secret, const Digest& expectedContextDigest, const Digest& contentMac,
+                            size_t byteSize, const StdSnapshot& snapshot);
 
 // NOLINTNEXTLINE(bugprone-exception-escape): PackageSnapshot move allocates on
 // MSVC
-struct PackageSnapshotLookup {
-  bool hit = false;
-  std::optional<PackageSnapshot> snapshot;
-  std::optional<FileStatMeta> stat;
-  std::optional<std::string> fresh_bytes;
-  std::optional<Digest> fresh_digest;
+struct PackageSnapshotLookup
+{
+    bool m_Hit = false;
+    std::optional<PackageSnapshot> m_Snapshot;
+    std::optional<FileStatMeta> m_Stat;
+    std::optional<std::string> m_FreshBytes;
+    std::optional<Digest> m_FreshDigest;
 };
 
 // Looks up a decoded `.cxpkgmod` `PackageSnapshot` by canonical path + (secret,
 // package_id, context_digest), verified by FileStatMeta (outside 2s racy
 // window) or full BLAKE3 digest.
-bool DaemonLookupPackageSnapshot(const std::filesystem::path& file,
-                                 const Digest& secret,
-                                 std::string_view expected_package_id,
-                                 const Digest& expected_context_digest,
-                                 size_t max_bytes, PackageSnapshotLookup& out);
+auto DaemonLookupPackageSnapshot(const std::filesystem::path& file, const Digest& secret,
+                                 std::string_view expectedPackageId, const Digest& expectedContextDigest,
+                                 size_t maxBytes, PackageSnapshotLookup& out) -> bool;
 
 // Stores a decoded `.cxpkgmod` `PackageSnapshot` in the bounded daemon LRU
 // cache.
-void DaemonStorePackageSnapshot(const std::filesystem::path& file,
-                                const Digest& secret,
-                                std::string_view expected_package_id,
-                                const Digest& expected_context_digest,
-                                const FileStatMeta& stat,
-                                const Digest& content_digest,
-                                const PackageSnapshot& snapshot);
+void DaemonStorePackageSnapshot(const std::filesystem::path& file, const Digest& secret,
+                                std::string_view expectedPackageId, const Digest& expectedContextDigest,
+                                const FileStatMeta& stat, const Digest& contentDigest, const PackageSnapshot& snapshot);
 
-uint64_t DaemonSnapshotMemHitCount() noexcept;
-uint64_t DaemonSnapshotMemMissCount() noexcept;
+auto DaemonSnapshotMemHitCount() noexcept -> uint64_t;
+auto DaemonSnapshotMemMissCount() noexcept -> uint64_t;
 void DaemonResetSnapshotMemCounts() noexcept;
 
-}  // namespace Agni
+} // namespace Agni

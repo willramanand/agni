@@ -45,127 +45,134 @@
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 // Returns false when `AGNI_STD_SNAPSHOT` (fallback `CRUX_STD_SNAPSHOT`) is
 // `"off"`, `"0"`, or `"false"`; true otherwise.
-bool StdSnapshotEnabled();
+auto StdSnapshotEnabled() -> bool;
 
 // Current wall-clock timestamp in Unix nanoseconds (for 2s racily-clean
 // freshness checks).
-int64_t StdSnapshotNowNs();
+auto StdSnapshotNowNs() -> int64_t;
 
 // Computes the full context digest keying a snapshot (binds
 // `std_summary_context` + canonical `std_root` path + snapshot format version).
-Digest StdSnapshotContextDigest(std::string_view std_summary_context,
-                                const std::filesystem::path& std_root);
+auto StdSnapshotContextDigest(std::string_view stdSummaryContext, const std::filesystem::path& stdRoot) -> Digest;
 
-struct StdSnapshotUnitIndex {
-  std::string module_name;
-  std::string rel_path;  // forward-slash path relative to `std_root`
-  std::string runtime_path;
-  Digest source_blake3{};
-  FileStatMeta stat{};
-  int64_t stored_at_ns = 0;
-  std::vector<std::string> dep_modules;
-  uint32_t source_offset = 0;
-  uint32_t source_size = 0;
-  uint32_t blob_offset = 0;
-  uint32_t blob_size = 0;
+struct StdSnapshotUnitIndex
+{
+    std::string m_ModuleName;
+    std::string m_RelPath; // forward-slash path relative to `std_root`
+    std::string m_RuntimePath;
+    Digest m_SourceBlake3{};
+    FileStatMeta m_Stat{};
+    int64_t m_StoredAtNs = 0;
+    std::vector<std::string> m_DepModules;
+    uint32_t m_SourceOffset = 0;
+    uint32_t m_SourceSize = 0;
+    uint32_t m_BlobOffset = 0;
+    uint32_t m_BlobSize = 0;
 };
 
-struct StdSnapshotHydration {
-  bool any_stale_on_disk = false;
-  // Indexed by `program.units` index (only populated for hydrated units).
-  std::vector<std::optional<StdSnapshotUnitFixups>> unit_fixups;
-  std::vector<ModuleExportRoute> export_routes;
+struct StdSnapshotHydration
+{
+    bool m_AnyStaleOnDisk = false;
+    // Indexed by `program.units` index (only populated for hydrated units).
+    std::vector<std::optional<StdSnapshotUnitFixups>> m_UnitFixups;
+    std::vector<ModuleExportRoute> m_ExportRoutes;
 };
 
 // NOLINTNEXTLINE(bugprone-exception-escape): StringUnorderedMap move allocates
 // on MSVC
-struct StdSnapshot {
-  Digest context_digest{};
-  Digest manifest_digest{};
-  std::string raw_bytes;
-  std::vector<StdSnapshotUnitIndex> units;
-  StringUnorderedMap<size_t> by_rel_path;
-  StringUnorderedMap<size_t> by_module_name;
-  std::vector<ModuleExportRoute> export_routes;
-  StringUnorderedMap<size_t> by_export_key;
-  uint32_t prog_offset = 0;
-  uint32_t prog_size = 0;
-  // Daemon in-memory snapshot cache: shares authenticated raw bytes &
-  // pre-decoded program tables across warm requests without copying megabytes
-  // or re-parsing tables.
-  std::shared_ptr<const std::string> shared_raw_bytes;
-  std::shared_ptr<const void> decoded_prog_tables;
+struct StdSnapshot
+{
+    Digest m_ContextDigest{};
+    Digest m_ManifestDigest{};
+    std::string m_RawBytes;
+    std::vector<StdSnapshotUnitIndex> m_Units;
+    StringUnorderedMap<size_t> m_ByRelPath;
+    StringUnorderedMap<size_t> m_ByModuleName;
+    std::vector<ModuleExportRoute> m_ExportRoutes;
+    StringUnorderedMap<size_t> m_ByExportKey;
+    uint32_t m_ProgOffset = 0;
+    uint32_t m_ProgSize = 0;
+    // Daemon in-memory snapshot cache: shares authenticated raw bytes &
+    // pre-decoded program tables across warm requests without copying megabytes
+    // or re-parsing tables.
+    std::shared_ptr<const std::string> m_SharedRawBytes;
+    std::shared_ptr<const void> m_DecodedProgTables;
 
-  [[nodiscard]] std::string_view RawView() const noexcept {
-    if (!raw_bytes.empty()) {
-      return raw_bytes;
+    [[nodiscard]]
+    auto RawView() const noexcept -> std::string_view
+    {
+        if (!m_RawBytes.empty())
+        {
+            return m_RawBytes;
+        }
+        if (m_SharedRawBytes)
+        {
+            return *m_SharedRawBytes;
+        }
+        return {};
     }
-    if (shared_raw_bytes) {
-      return *shared_raw_bytes;
-    }
-    return {};
-  }
 
-  [[nodiscard]] const ModuleExportRoute* FindExportRoute(
-      std::string_view from_module, std::string_view symbol_name) const {
-    std::string key;
-    key.reserve(from_module.size() + 1 + symbol_name.size());
-    key.append(from_module);
-    key.push_back('\x1f');
-    key.append(symbol_name);
-    if (const auto it = by_export_key.find(key); it != by_export_key.end()) {
-      return &export_routes[it->second];
+    [[nodiscard]]
+    auto FindExportRoute(std::string_view fromModule, std::string_view symbolName) const -> const ModuleExportRoute*
+    {
+        std::string key;
+        key.reserve(fromModule.size() + 1 + symbolName.size());
+        key.append(fromModule);
+        key.push_back('\x1f');
+        key.append(symbolName);
+        if (const auto k_It = m_ByExportKey.find(key); k_It != m_ByExportKey.end())
+        {
+            return &m_ExportRoutes[k_It->second];
+        }
+        return nullptr;
     }
-    return nullptr;
-  }
 
-  [[nodiscard]] std::optional<size_t> FindRelPath(std::string_view rel) const {
-    if (const auto it = by_rel_path.find(rel); it != by_rel_path.end()) {
-      return it->second;
+    [[nodiscard]]
+    auto FindRelPath(std::string_view rel) const -> std::optional<size_t>
+    {
+        if (const auto k_It = m_ByRelPath.find(rel); k_It != m_ByRelPath.end())
+        {
+            return k_It->second;
+        }
+        return std::nullopt;
     }
-    return std::nullopt;
-  }
 
-  [[nodiscard]] std::optional<size_t> FindModule(
-      std::string_view module_name) const {
-    if (const auto it = by_module_name.find(module_name);
-        it != by_module_name.end()) {
-      return it->second;
+    [[nodiscard]]
+    auto FindModule(std::string_view moduleName) const -> std::optional<size_t>
+    {
+        if (const auto k_It = m_ByModuleName.find(moduleName); k_It != m_ByModuleName.end())
+        {
+            return k_It->second;
+        }
+        return std::nullopt;
     }
-    return std::nullopt;
-  }
 
-  // Thread-safe: decodes unit `snap_idx` from the authenticated `raw_bytes`
-  // buffer into `out_source`, `out_module`, `out_inactive_spans`, and
-  // `out_fixups`.
-  [[nodiscard]] bool DecodeUnit(size_t snap_idx,
-                                const std::filesystem::path& canonical_path,
-                                Source& out_source, Module& out_module,
-                                std::vector<Span>& out_inactive_spans,
-                                StdSnapshotUnitFixups& out_fixups) const;
+    // Thread-safe: decodes unit `snap_idx` from the authenticated `raw_bytes`
+    // buffer into `out_source`, `out_module`, `out_inactive_spans`, and
+    // `out_fixups`.
+    [[nodiscard]]
+    auto DecodeUnit(size_t snapIdx, const std::filesystem::path& canonicalPath, Source& outSource, Module& outModule,
+                    std::vector<Span>& outInactiveSpans, StdSnapshotUnitFixups& outFixups) const -> bool;
 };
 
 // Verifies magic, version, flags, size cap, keyed BLAKE3 MAC, context digest,
 // manifest digest, and parses the snapshot unit index table. Returns nullopt on
 // any mismatch or corruption.
-std::optional<StdSnapshot> ParseStdSnapshot(
-    const Digest& secret, const Digest& expected_context_digest,
-    std::string bytes, size_t max_bytes = kStdSnapshotMaxBytes);
+auto ParseStdSnapshot(const Digest& secret, const Digest& expectedContextDigest, std::string bytes,
+                      size_t maxBytes = k_StdSnapshotMaxBytes) -> std::optional<StdSnapshot>;
 
 // Verifies that on-disk `full_path` still matches `entry` (stat match outside
 // 2s racily-clean window, or full BLAKE3 verification inside the 2s window).
-bool VerifyStdSnapshotFileFresh(const Digest& expected_blake3,
-                                const FileStatMeta& expected_stat,
-                                uint32_t expected_size, int64_t stored_at_ns,
-                                const std::filesystem::path& full_path,
-                                int64_t now_ns, FileStatMeta& out_stat);
-bool VerifyStdSnapshotUnitFresh(const StdSnapshotUnitIndex& entry,
-                                const std::filesystem::path& full_path,
-                                int64_t now_ns, FileStatMeta& out_stat);
+auto VerifyStdSnapshotFileFresh(const Digest& expectedBlake3, const FileStatMeta& expectedStat, uint32_t expectedSize,
+                                int64_t storedAtNs, const std::filesystem::path& fullPath, int64_t nowNs,
+                                FileStatMeta& outStat) -> bool;
+auto VerifyStdSnapshotUnitFresh(const StdSnapshotUnitIndex& entry, const std::filesystem::path& fullPath, int64_t nowNs,
+                                FileStatMeta& outStat) -> bool;
 
 // Finalizes snapshot hydration after `load_program` finishes:
 // - Verifies transitive hydration consistency atomically (if any stdlib unit
@@ -180,22 +187,20 @@ bool VerifyStdSnapshotUnitFresh(const StdSnapshotUnitIndex& entry,
 //   sealed_methods, const_functions, non_root_body_checks, has_const_for)
 //   filtered strictly to the live hydrated unit set.
 // Returns the number of hydrated `shipped_std` units (0 on fallback).
-size_t HydrateStdSnapshotProgram(Program& program, const StdSnapshot& snapshot);
+auto HydrateStdSnapshotProgram(Program& program, const StdSnapshot& snapshot) -> size_t;
 
 // G5.0: hydrate's first async step: attaches a decoded async fn's poll (moved
 // into `program.async_polls`). False (hydrate falls back) for a fn that is not
 // async or already has a poll (a duplicate entry), or a missing poll. Exposed
 // for tests.
-bool AttachStdAsyncPoll(Program& program,
-                        StdSnapshotUnitFixups::AsyncFnFixup& fixup);
+auto AttachStdAsyncPoll(Program& program, StdSnapshotUnitFixups::AsyncFnFixup& fixup) -> bool;
 
 // Serializes all checked `shipped_std` units & pure-std `Program` tables from
 // `program` (optionally union-merging untouched valid units from
 // `existing_to_merge`) into a MAC-signed `std.cxmod` byte buffer. Returns
 // nullopt if any unit is un-snapshotable or size exceeds cap.
-std::optional<std::string> SerializeStdSnapshot(
-    const Digest& secret, const Digest& context_digest, const Program& program,
-    const std::filesystem::path& std_root,
-    const StdSnapshot* existing_to_merge = nullptr);
+auto SerializeStdSnapshot(const Digest& secret, const Digest& contextDigest, const Program& program,
+                          const std::filesystem::path& stdRoot, const StdSnapshot* existingToMerge = nullptr)
+    -> std::optional<std::string>;
 
-}  // namespace Agni
+} // namespace Agni

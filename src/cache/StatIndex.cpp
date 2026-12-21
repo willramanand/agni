@@ -37,477 +37,547 @@
 #include <unistd.h>
 #endif
 
-namespace Agni {
+namespace Agni
+{
 
-namespace fs = std::filesystem;
+namespace Fs = std::filesystem;
 
-using cache_internal::kHexSize;
-using cache_internal::ParseHex;
-using cache_internal::StreamFile;
+using CacheInternal::k_HexSize;
+using CacheInternal::ParseHex;
+using CacheInternal::StreamFile;
 
-bool MatchesCachedProduct(const Digest& secret, StatIndex* stat_index,
-                          const fs::path& path, std::uint64_t limit,
-                          const FileDigest& expected) {
-  const auto actual = stat_index ? stat_index->ProductDigestOf(path, limit)
-                                 : FileProductDigest(secret, path, limit);
-  return actual && actual->size == expected.size &&
-         DigestEqual(actual->digest, expected.digest);
+auto MatchesCachedProduct(const Digest& secret, StatIndex* statIndex, const Fs::path& path, std::uint64_t limit,
+                          const FileDigest& expected) -> bool
+{
+    const auto k_Actual = statIndex ? statIndex->ProductDigestOf(path, limit) : FileProductDigest(secret, path, limit);
+    return k_Actual && k_Actual->m_Size == expected.m_Size && DigestEqual(k_Actual->m_Digest, expected.m_Digest);
 }
 
-namespace {
-constexpr std::string_view kStatIndexHeader = "crux-stat-index-2\n";
-constexpr std::string_view kStatIndexMacDomain = "crux-stat-index-mac-2\n";
+namespace
+{
+constexpr std::string_view k_StatIndexHeader = "crux-stat-index-2\n";
+constexpr std::string_view k_StatIndexMacDomain = "crux-stat-index-mac-2\n";
 
-Digest StatIndexMac(const Digest& secret, std::string_view body) {
-  Hasher hasher(secret);
-  hasher.Update(kStatIndexMacDomain).Update(body);
-  return hasher.GetDigest();
+auto StatIndexMac(const Digest& secret, std::string_view body) -> Digest
+{
+    Hasher hasher(secret);
+    hasher.Update(k_StatIndexMacDomain).Update(body);
+    return hasher.GetDigest();
 }
 
-std::optional<uint64_t> ParseU64Strict(std::string_view text) {
-  if (text.empty() || text.size() > 20 || (text.size() > 1 && text[0] == '0')) {
-    return std::nullopt;
-  }
-  uint64_t value = 0;
-  const auto [ptr, ec] =
-      std::from_chars(text.data(), text.data() + text.size(), value);
-  if (ec != std::errc{} || ptr != text.data() + text.size()) {
-    return std::nullopt;
-  }
-  return value;
-}
-
-std::optional<int64_t> ParseI64Strict(std::string_view text) {
-  if (text.empty() || text.size() > 20) {
-    return std::nullopt;
-  }
-  const bool neg = text[0] == '-';
-  const std::string_view digits = neg ? text.substr(1) : text;
-  if (digits.empty() || (digits.size() > 1 && digits[0] == '0') ||
-      (neg && digits == "0")) {
-    return std::nullopt;
-  }
-  int64_t value = 0;
-  const auto [ptr, ec] =
-      std::from_chars(text.data(), text.data() + text.size(), value);
-  if (ec != std::errc{} || ptr != text.data() + text.size()) {
-    return std::nullopt;
-  }
-  return value;
-}
-
-int64_t WallNowNs() {
-  const auto now = std::chrono::system_clock::now().time_since_epoch();
-  return std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
-}
-
-bool StatIsClean(const FileStatMeta& st, int64_t now_ns) {
-  if (st.m_FileIdLo == 0 && st.m_FileIdHi == 0) {
-    return false;
-  }
-  const int64_t newest_ns = std::max(st.m_MtimeNs, st.m_CtimeNs);
-  if (st.m_MtimeNs <= 0 || newest_ns <= 0 || newest_ns > now_ns) {
-    return false;
-  }
-  return (now_ns - newest_ns) >= kStatIndexRacilyCleanNs;
-}
-
-std::optional<std::string_view> StatNextLine(std::string_view& bytes) {
-  const auto end = bytes.find('\n');
-  if (end == std::string_view::npos) {
-    return std::nullopt;
-  }
-  const auto line = bytes.substr(0, end);
-  bytes.remove_prefix(end + 1);
-  return line;
-}
-
-std::optional<std::string_view> StatNextWord(std::string_view& line) {
-  const auto end = line.find(' ');
-  if (end == std::string_view::npos) {
-    return std::nullopt;
-  }
-  const auto token = line.substr(0, end);
-  line.remove_prefix(end + 1);
-  return token;
-}
-}  // namespace
-
-bool StatIndexBypassed() {
-  const auto verify = TryEnvironmentValue("AGNI_INTERNAL_VERIFY_INCREMENTAL");
-  const auto no_cache = TryEnvironmentValue("AGNI_INTERNAL_NO_STAT_CACHE");
-  return (verify && *verify == "1") || (no_cache && *no_cache == "1");
-}
-
-std::optional<std::string> FormatStatIndex(
-    const Digest& secret, const std::vector<StatIndexEntry>& entries,
-    size_t max_bytes) {
-  const size_t limit = std::min(max_bytes, kStatIndexMaxBytes);
-  if (entries.size() > kStatIndexEntryLimit) {
-    return std::nullopt;
-  }
-  std::string body = "count " + std::to_string(entries.size()) + '\n';
-  for (const auto& entry : entries) {
-    if (entry.path.empty() || entry.path.find('\n') != std::string::npos) {
-      return std::nullopt;
-    }
-    body += "e " + std::to_string(entry.stat.m_Dev) + ' ' +
-            std::to_string(entry.stat.m_FileIdLo) + ' ' +
-            std::to_string(entry.stat.m_FileIdHi) + ' ' +
-            std::to_string(entry.stat.m_Size) + ' ' +
-            std::to_string(entry.stat.m_MtimeNs) + ' ' +
-            std::to_string(entry.stat.m_CtimeNs) + ' ' +
-            ToHex(entry.blake3_digest) + ' ' + ToHex(entry.product_digest) +
-            ' ' + std::to_string(entry.path.size()) + ':' + entry.path + '\n';
-    if (kStatIndexHeader.size() + 4 + kHexSize + 1 + body.size() > limit) {
-      return std::nullopt;
-    }
-  }
-  std::string text = std::string(kStatIndexHeader) + "mac " +
-                     ToHex(StatIndexMac(secret, body)) + '\n' + body;
-  if (text.size() > limit) {
-    return std::nullopt;
-  }
-  return text;
-}
-
-std::optional<std::vector<StatIndexEntry>> ParseStatIndex(
-    const Digest& secret, std::string_view bytes, size_t max_bytes) {
-  const size_t limit = std::min(max_bytes, kStatIndexMaxBytes);
-  if (bytes.size() > limit || !bytes.starts_with(kStatIndexHeader)) {
-    return std::nullopt;
-  }
-  bytes.remove_prefix(kStatIndexHeader.size());
-  constexpr std::string_view kMacTag = "mac ";
-  if (bytes.size() < kMacTag.size() + kHexSize + 1 ||
-      !bytes.starts_with(kMacTag) || bytes[kMacTag.size() + kHexSize] != '\n') {
-    return std::nullopt;
-  }
-  const auto recorded = ParseHex(bytes.substr(kMacTag.size(), kHexSize));
-  if (!recorded) {
-    return std::nullopt;
-  }
-  bytes.remove_prefix(kMacTag.size() + kHexSize + 1);
-  if (!DigestEqual(*recorded, StatIndexMac(secret, bytes))) {
-    return std::nullopt;
-  }
-  const auto count_line = StatNextLine(bytes);
-  if (!count_line || !count_line->starts_with("count ")) {
-    return std::nullopt;
-  }
-  const auto count = ParseU64Strict(count_line->substr(6));
-  // Minimum entry line is "e 0 0 0 0 0 0 <64hex> <64hex> 1:a\n" = 148 bytes.
-  constexpr size_t kMinEntryBytes = 148;
-  if (!count || *count > kStatIndexEntryLimit ||
-      *count > bytes.size() / kMinEntryBytes) {
-    return std::nullopt;
-  }
-  std::vector<StatIndexEntry> out;
-  out.reserve(static_cast<size_t>(*count));
-  std::unordered_set<std::string> seen;
-  seen.reserve(static_cast<size_t>(*count));
-  for (uint64_t i = 0; i < *count; ++i) {
-    auto line = StatNextLine(bytes);
-    if (!line || !line->starts_with("e ")) {
-      return std::nullopt;
-    }
-    line->remove_prefix(2);
-    const auto dev_s = StatNextWord(*line);
-    const auto id_lo_s = StatNextWord(*line);
-    const auto id_hi_s = StatNextWord(*line);
-    const auto size_s = StatNextWord(*line);
-    const auto mtime_s = StatNextWord(*line);
-    const auto ctime_s = StatNextWord(*line);
-    const auto raw_s = StatNextWord(*line);
-    const auto prod_s = StatNextWord(*line);
-    if (!dev_s || !id_lo_s || !id_hi_s || !size_s || !mtime_s || !ctime_s ||
-        !raw_s || !prod_s) {
-      return std::nullopt;
-    }
-    const auto dev = ParseU64Strict(*dev_s);
-    const auto id_lo = ParseU64Strict(*id_lo_s);
-    const auto id_hi = ParseU64Strict(*id_hi_s);
-    const auto size = ParseU64Strict(*size_s);
-    const auto mtime = ParseI64Strict(*mtime_s);
-    const auto ctime = ParseI64Strict(*ctime_s);
-    const auto raw = ParseHex(*raw_s);
-    const auto prod = ParseHex(*prod_s);
-    const auto colon = line->find(':');
-    if (!dev || !id_lo || !id_hi || !size || !mtime || !ctime || !raw ||
-        !prod || colon == std::string_view::npos) {
-      return std::nullopt;
-    }
-    const auto path_len = ParseU64Strict(line->substr(0, colon));
-    if (!path_len || *path_len == 0 || *path_len != line->size() - colon - 1) {
-      return std::nullopt;
-    }
-    std::string path(line->substr(colon + 1));
-    if (!seen.insert(path).second) {
-      return std::nullopt;
-    }
-    out.push_back(StatIndexEntry{std::move(path),
-                                 {*dev, *id_lo, *id_hi, *size, *mtime, *ctime},
-                                 *raw,
-                                 *prod});
-  }
-  if (!bytes.empty()) {
-    return std::nullopt;
-  }
-  return out;
-}
-
-StatIndex::StatIndex(const Digest& secret, fs::path file, bool bypass)
-    : secret_(secret),
-      file_(std::move(file)),
-      bypass_(bypass || StatIndexBypassed()) {
-  if (bypass_ || file_.empty()) {
-    return;
-  }
-  if (DaemonLookupStatIndex(file_, secret_, entries_)) {
-    return;
-  }
-  std::error_code ec;
-  if (!fs::is_regular_file(fs::symlink_status(file_, ec)) || ec) {
-    return;
-  }
-  const auto read = ReadBounded(file_, kStatIndexMaxBytes);
-  if (read.m_Status != BoundedRead::Status::Ok) {
-    return;
-  }
-  if (auto parsed = ParseStatIndex(secret_, read.m_Text, kStatIndexMaxBytes)) {
-    entries_.reserve(parsed->size());
-    for (auto& entry : *parsed) {
-      std::string key = entry.path;
-      entries_.emplace(std::move(key), std::move(entry));
-    }
-    DaemonStoreStatIndex(file_, secret_, entries_);
-  }
-}
-
-std::optional<StatIndex::DualResult> StatIndex::Resolve(
-    const fs::path& file, uint64_t limit, bool* hit, uint64_t* bytes_streamed) {
-  if (hit) {
-    *hit = false;
-  }
-  std::string key;
-  std::optional<FileStatMeta> st_before;
-  if (!bypass_) {
-    st_before = QueryFileStat(file);
-    if (st_before) {
-      if (st_before->m_Size > limit) {
+auto ParseU64Strict(std::string_view text) -> std::optional<uint64_t>
+{
+    if (text.empty() || text.size() > 20 || (text.size() > 1 && text[0] == '0'))
+    {
         return std::nullopt;
-      }
-      const int64_t now_ns = WallNowNs();
-      if (StatIsClean(*st_before, now_ns)) {
-        key = ProbePathBytes(file.lexically_normal());
-        const std::shared_lock<std::shared_mutex> lock(mu_);
-        if (const auto found = entries_.find(key);
-            found != entries_.end() && found->second.stat == *st_before) {
-          if (hit) {
-            *hit = true;
-          }
-          return DualResult{st_before->m_Size, found->second.blake3_digest,
-                            found->second.product_digest};
+    }
+    uint64_t value = 0;
+    const auto [k_Ptr, k_Ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (k_Ec != std::errc{} || k_Ptr != text.data() + text.size())
+    {
+        return std::nullopt;
+    }
+    return value;
+}
+
+auto ParseI64Strict(std::string_view text) -> std::optional<int64_t>
+{
+    if (text.empty() || text.size() > 20)
+    {
+        return std::nullopt;
+    }
+    const bool k_Neg = text[0] == '-';
+    const std::string_view k_Digits = k_Neg ? text.substr(1) : text;
+    if (k_Digits.empty() || (k_Digits.size() > 1 && k_Digits[0] == '0') || (k_Neg && k_Digits == "0"))
+    {
+        return std::nullopt;
+    }
+    int64_t value = 0;
+    const auto [k_Ptr, k_Ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (k_Ec != std::errc{} || k_Ptr != text.data() + text.size())
+    {
+        return std::nullopt;
+    }
+    return value;
+}
+
+auto WallNowNs() -> int64_t
+{
+    const auto k_Now = std::chrono::system_clock::now().time_since_epoch();
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(k_Now).count();
+}
+
+auto StatIsClean(const FileStatMeta& st, int64_t nowNs) -> bool
+{
+    if (st.m_FileIdLo == 0 && st.m_FileIdHi == 0)
+    {
+        return false;
+    }
+    const int64_t k_NewestNs = std::max(st.m_MtimeNs, st.m_CtimeNs);
+    if (st.m_MtimeNs <= 0 || k_NewestNs <= 0 || k_NewestNs > nowNs)
+    {
+        return false;
+    }
+    return (nowNs - k_NewestNs) >= k_StatIndexRacilyCleanNs;
+}
+
+auto StatNextLine(std::string_view& bytes) -> std::optional<std::string_view>
+{
+    const auto end = bytes.find('\n');
+    if (end == std::string_view::npos)
+    {
+        return std::nullopt;
+    }
+    const auto k_Line = bytes.substr(0, end);
+    bytes.remove_prefix(end + 1);
+    return k_Line;
+}
+
+auto StatNextWord(std::string_view& line) -> std::optional<std::string_view>
+{
+    const auto end = line.find(' ');
+    if (end == std::string_view::npos)
+    {
+        return std::nullopt;
+    }
+    const auto k_Token = line.substr(0, end);
+    line.remove_prefix(end + 1);
+    return k_Token;
+}
+} // namespace
+
+auto StatIndexBypassed() -> bool
+{
+    const auto k_Verify = TryEnvironmentValue("AGNI_INTERNAL_VERIFY_INCREMENTAL");
+    const auto k_NoCache = TryEnvironmentValue("AGNI_INTERNAL_NO_STAT_CACHE");
+    return (k_Verify && *k_Verify == "1") || (k_NoCache && *k_NoCache == "1");
+}
+
+auto FormatStatIndex(const Digest& secret, const std::vector<StatIndexEntry>& entries, size_t maxBytes)
+    -> std::optional<std::string>
+{
+    const size_t k_Limit = std::min(maxBytes, k_StatIndexMaxBytes);
+    if (entries.size() > k_StatIndexEntryLimit)
+    {
+        return std::nullopt;
+    }
+    std::string body = "count " + std::to_string(entries.size()) + '\n';
+    for (const auto& entry : entries)
+    {
+        if (entry.m_Path.empty() || entry.m_Path.find('\n') != std::string::npos)
+        {
+            return std::nullopt;
         }
-      }
-    }
-  }
-  Hasher raw;
-  Hasher prod(secret_);
-  prod.Update("crux-file-1\n");
-  const auto streamed = StreamFile(raw, file, limit, &prod, bytes_streamed);
-  if (!streamed || streamed->more) {
-    return std::nullopt;
-  }
-  const Digest raw_digest = raw.GetDigest();
-  const Digest prod_digest = prod.GetDigest();
-  if (!bypass_ && st_before) {
-    if (const auto st_after = QueryFileStat(file);
-        st_after && *st_before == *st_after &&
-        st_after->m_Size == streamed->size &&
-        StatIsClean(*st_after, WallNowNs())) {
-      if (key.empty()) {
-        key = ProbePathBytes(file.lexically_normal());
-      }
-      if (!key.empty() && key.find('\n') == std::string::npos) {
-        const std::unique_lock<std::shared_mutex> lock(mu_);
-        const auto existing = entries_.find(key);
-        if (existing != entries_.end()) {
-          existing->second.stat = *st_after;
-          existing->second.blake3_digest = raw_digest;
-          existing->second.product_digest = prod_digest;
-          dirty_ = true;
-        } else if (entries_.size() < kStatIndexEntryLimit) {
-          entries_.emplace(
-              key, StatIndexEntry{key, *st_after, raw_digest, prod_digest});
-          dirty_ = true;
+        body += "e " + std::to_string(entry.m_Stat.m_Dev) + ' ' + std::to_string(entry.m_Stat.m_FileIdLo) + ' ' +
+                std::to_string(entry.m_Stat.m_FileIdHi) + ' ' + std::to_string(entry.m_Stat.m_Size) + ' ' +
+                std::to_string(entry.m_Stat.m_MtimeNs) + ' ' + std::to_string(entry.m_Stat.m_CtimeNs) + ' ' +
+                ToHex(entry.m_Blake3Digest) + ' ' + ToHex(entry.m_ProductDigest) + ' ' +
+                std::to_string(entry.m_Path.size()) + ':' + entry.m_Path + '\n';
+        if (k_StatIndexHeader.size() + 4 + k_HexSize + 1 + body.size() > k_Limit)
+        {
+            return std::nullopt;
         }
-      }
     }
-  }
-  return DualResult{streamed->size, raw_digest, prod_digest};
-}
-
-std::optional<FileDigest> StatIndex::ProductDigestOf(const fs::path& file,
-                                                     uint64_t limit, bool* hit,
-                                                     uint64_t* streamed) {
-  const auto got = Resolve(file, limit, hit, streamed);
-  if (!got) {
-    return std::nullopt;
-  }
-  return FileDigest{got->product, got->size};
-}
-
-std::optional<FileDigest> StatIndex::CachedProductDigest(
-    const fs::path& file, uint64_t limit,
-    std::optional<FileStatMeta>* observed_stat) const {
-  if (observed_stat) {
-    observed_stat->reset();
-  }
-  if (bypass_) {
-    return std::nullopt;
-  }
-  const auto st = QueryFileStat(file);
-  if (observed_stat) {
-    *observed_stat = st;
-  }
-  if (!st || st->m_Size > limit || !StatIsClean(*st, WallNowNs())) {
-    return std::nullopt;
-  }
-  const std::string key = ProbePathBytes(file.lexically_normal());
-  const std::shared_lock<std::shared_mutex> lock(mu_);
-  const auto found = entries_.find(key);
-  if (found == entries_.end() || !(found->second.stat == *st)) {
-    return std::nullopt;
-  }
-  return FileDigest{found->second.product_digest, st->m_Size};
-}
-
-void StatIndex::SeedIfClean(const fs::path& file,
-                            const std::optional<FileStatMeta>& st_before,
-                            std::string_view bytes,
-                            const Digest& product_digest) {
-  if (bypass_ || !st_before || st_before->m_Size != bytes.size()) {
-    return;
-  }
-  const auto st_after = QueryFileStat(file);
-  if (!st_after || !(*st_before == *st_after) ||
-      st_after->m_Size != bytes.size() || !StatIsClean(*st_after, WallNowNs())) {
-    return;
-  }
-  const std::string key = ProbePathBytes(file.lexically_normal());
-  if (key.empty() || key.find('\n') != std::string::npos) {
-    return;
-  }
-  Hasher raw;
-  raw.Update(bytes);
-  const Digest raw_digest = raw.GetDigest();
-  const std::unique_lock<std::shared_mutex> lock(mu_);
-  const auto existing = entries_.find(key);
-  if (existing != entries_.end()) {
-    existing->second.stat = *st_after;
-    existing->second.blake3_digest = raw_digest;
-    existing->second.product_digest = product_digest;
-    dirty_ = true;
-  } else if (entries_.size() < kStatIndexEntryLimit) {
-    entries_.emplace(
-        key, StatIndexEntry{key, *st_after, raw_digest, product_digest});
-    dirty_ = true;
-  }
-}
-
-std::optional<std::string> StatIndex::RawFingerprintOf(const fs::path& file,
-                                                       uint64_t limit,
-                                                       bool* hit) {
-  const auto got = Resolve(file, limit, hit);
-  if (!got) {
-    return std::nullopt;
-  }
-  return ToHex(got->raw);
-}
-
-void StatIndex::Save() const {
-  if (bypass_ || file_.empty()) {
-    return;
-  }
-  std::vector<StatIndexEntry> snapshot;
-  {
-    const std::shared_lock<std::shared_mutex> lock(mu_);
-    if (!dirty_ || entries_.empty()) {
-      return;
+    std::string text = std::string(k_StatIndexHeader) + "mac " + ToHex(StatIndexMac(secret, body)) + '\n' + body;
+    if (text.size() > k_Limit)
+    {
+        return std::nullopt;
     }
-    snapshot.reserve(entries_.size());
-    for (const auto& [_, entry] : entries_) {
-      snapshot.push_back(entry);
+    return text;
+}
+
+auto ParseStatIndex(const Digest& secret, std::string_view bytes, size_t maxBytes)
+    -> std::optional<std::vector<StatIndexEntry>>
+{
+    const size_t k_Limit = std::min(maxBytes, k_StatIndexMaxBytes);
+    if (bytes.size() > k_Limit || !bytes.starts_with(k_StatIndexHeader))
+    {
+        return std::nullopt;
     }
-  }
-  std::sort(snapshot.begin(), snapshot.end(),
-            [](const StatIndexEntry& a, const StatIndexEntry& b) {
-              return a.path < b.path;
-            });
-  // Trim from the end if the serialized form exceeds stat_index_max_bytes.
-  std::optional<std::string> formatted = FormatStatIndex(secret_, snapshot);
-  while (!formatted && !snapshot.empty()) {
-    snapshot.resize(snapshot.size() * 3 / 4);
-    formatted = FormatStatIndex(secret_, snapshot);
-  }
-  if (!formatted) {
-    return;
-  }
-  std::error_code ec;
-  fs::create_directories(file_.parent_path(), ec);
-  if (ec) {
-    return;
-  }
-  // Concurrent-writer-safe atomic publish via unique per-process/counter
-  // temp file (never a shared `.staged` name that races across parallel
-  // builds).
-  static std::atomic<uint64_t> save_seq{0};
+    bytes.remove_prefix(k_StatIndexHeader.size());
+    constexpr std::string_view k_MacTag = "mac ";
+    if (bytes.size() < k_MacTag.size() + k_HexSize + 1 || !bytes.starts_with(k_MacTag) ||
+        bytes[k_MacTag.size() + k_HexSize] != '\n')
+    {
+        return std::nullopt;
+    }
+    const auto k_Recorded = ParseHex(bytes.substr(k_MacTag.size(), k_HexSize));
+    if (!k_Recorded)
+    {
+        return std::nullopt;
+    }
+    bytes.remove_prefix(k_MacTag.size() + k_HexSize + 1);
+    if (!DigestEqual(*k_Recorded, StatIndexMac(secret, bytes)))
+    {
+        return std::nullopt;
+    }
+    const auto k_CountLine = StatNextLine(bytes);
+    if (!k_CountLine || !k_CountLine->starts_with("count "))
+    {
+        return std::nullopt;
+    }
+    const auto k_Count = ParseU64Strict(k_CountLine->substr(6));
+    // Minimum entry line is "e 0 0 0 0 0 0 <64hex> <64hex> 1:a\n" = 148 bytes.
+    constexpr size_t k_MinEntryBytes = 148;
+    if (!k_Count || *k_Count > k_StatIndexEntryLimit || *k_Count > bytes.size() / k_MinEntryBytes)
+    {
+        return std::nullopt;
+    }
+    std::vector<StatIndexEntry> out;
+    out.reserve(static_cast<size_t>(*k_Count));
+    std::unordered_set<std::string> seen;
+    seen.reserve(static_cast<size_t>(*k_Count));
+    for (uint64_t i = 0; i < *k_Count; ++i)
+    {
+        auto line = StatNextLine(bytes);
+        if (!line || !line->starts_with("e "))
+        {
+            return std::nullopt;
+        }
+        line->remove_prefix(2);
+        const auto k_DevS = StatNextWord(*line);
+        const auto k_IdLoS = StatNextWord(*line);
+        const auto k_IdHiS = StatNextWord(*line);
+        const auto k_SizeS = StatNextWord(*line);
+        const auto k_MtimeS = StatNextWord(*line);
+        const auto k_CtimeS = StatNextWord(*line);
+        const auto k_RawS = StatNextWord(*line);
+        const auto k_ProdS = StatNextWord(*line);
+        if (!k_DevS || !k_IdLoS || !k_IdHiS || !k_SizeS || !k_MtimeS || !k_CtimeS || !k_RawS || !k_ProdS)
+        {
+            return std::nullopt;
+        }
+        const auto k_Dev = ParseU64Strict(*k_DevS);
+        const auto k_IdLo = ParseU64Strict(*k_IdLoS);
+        const auto k_IdHi = ParseU64Strict(*k_IdHiS);
+        const auto k_Size = ParseU64Strict(*k_SizeS);
+        const auto k_Mtime = ParseI64Strict(*k_MtimeS);
+        const auto k_Ctime = ParseI64Strict(*k_CtimeS);
+        const auto k_Raw = ParseHex(*k_RawS);
+        const auto k_Prod = ParseHex(*k_ProdS);
+        const auto k_Colon = line->find(':');
+        if (!k_Dev || !k_IdLo || !k_IdHi || !k_Size || !k_Mtime || !k_Ctime || !k_Raw || !k_Prod ||
+            k_Colon == std::string_view::npos)
+        {
+            return std::nullopt;
+        }
+        const auto k_PathLen = ParseU64Strict(line->substr(0, k_Colon));
+        if (!k_PathLen || *k_PathLen == 0 || *k_PathLen != line->size() - k_Colon - 1)
+        {
+            return std::nullopt;
+        }
+        std::string path(line->substr(k_Colon + 1));
+        if (!seen.insert(path).second)
+        {
+            return std::nullopt;
+        }
+        out.push_back(
+            StatIndexEntry{std::move(path), {*k_Dev, *k_IdLo, *k_IdHi, *k_Size, *k_Mtime, *k_Ctime}, *k_Raw, *k_Prod});
+    }
+    if (!bytes.empty())
+    {
+        return std::nullopt;
+    }
+    return out;
+}
+
+StatIndex::StatIndex(const Digest& secret, Fs::path file, bool bypass)
+    : m_Secret(secret), m_File(std::move(file)), m_Bypass(bypass || StatIndexBypassed())
+{
+    if (m_Bypass || m_File.empty())
+    {
+        return;
+    }
+    if (DaemonLookupStatIndex(m_File, m_Secret, m_Entries))
+    {
+        return;
+    }
+    std::error_code ec;
+    if (!Fs::is_regular_file(Fs::symlink_status(m_File, ec)) || ec)
+    {
+        return;
+    }
+    const auto k_Read = ReadBounded(m_File, k_StatIndexMaxBytes);
+    if (k_Read.m_Status != BoundedRead::Status::Ok)
+    {
+        return;
+    }
+    if (auto parsed = ParseStatIndex(m_Secret, k_Read.m_Text, k_StatIndexMaxBytes))
+    {
+        m_Entries.reserve(parsed->size());
+        for (auto& entry : *parsed)
+        {
+            std::string key = entry.m_Path;
+            m_Entries.emplace(std::move(key), std::move(entry));
+        }
+        DaemonStoreStatIndex(m_File, m_Secret, m_Entries);
+    }
+}
+
+auto StatIndex::Resolve(const Fs::path& file, uint64_t limit, bool* hit, uint64_t* bytesStreamed)
+    -> std::optional<StatIndex::DualResult>
+{
+    if (hit)
+    {
+        *hit = false;
+    }
+    std::string key;
+    std::optional<FileStatMeta> stBefore;
+    if (!m_Bypass)
+    {
+        stBefore = QueryFileStat(file);
+        if (stBefore)
+        {
+            if (stBefore->m_Size > limit)
+            {
+                return std::nullopt;
+            }
+            const int64_t k_NowNs = WallNowNs();
+            if (StatIsClean(*stBefore, k_NowNs))
+            {
+                key = ProbePathBytes(file.lexically_normal());
+                const std::shared_lock<std::shared_mutex> k_Lock(m_Mu);
+                if (const auto k_Found = m_Entries.find(key);
+                    k_Found != m_Entries.end() && k_Found->second.m_Stat == *stBefore)
+                {
+                    if (hit)
+                    {
+                        *hit = true;
+                    }
+                    return DualResult{stBefore->m_Size, k_Found->second.m_Blake3Digest,
+                                      k_Found->second.m_ProductDigest};
+                }
+            }
+        }
+    }
+    Hasher raw;
+    Hasher prod(m_Secret);
+    prod.Update("crux-file-1\n");
+    const auto k_Streamed = StreamFile(raw, file, limit, &prod, bytesStreamed);
+    if (!k_Streamed || k_Streamed->m_More)
+    {
+        return std::nullopt;
+    }
+    const Digest k_RawDigest = raw.GetDigest();
+    const Digest k_ProdDigest = prod.GetDigest();
+    if (!m_Bypass && stBefore)
+    {
+        if (const auto k_StAfter = QueryFileStat(file); k_StAfter && *stBefore == *k_StAfter &&
+                                                        k_StAfter->m_Size == k_Streamed->m_Size &&
+                                                        StatIsClean(*k_StAfter, WallNowNs()))
+        {
+            if (key.empty())
+            {
+                key = ProbePathBytes(file.lexically_normal());
+            }
+            if (!key.empty() && key.find('\n') == std::string::npos)
+            {
+                const std::unique_lock<std::shared_mutex> k_Lock(m_Mu);
+                const auto k_Existing = m_Entries.find(key);
+                if (k_Existing != m_Entries.end())
+                {
+                    k_Existing->second.m_Stat = *k_StAfter;
+                    k_Existing->second.m_Blake3Digest = k_RawDigest;
+                    k_Existing->second.m_ProductDigest = k_ProdDigest;
+                    m_Dirty = true;
+                }
+                else if (m_Entries.size() < k_StatIndexEntryLimit)
+                {
+                    m_Entries.emplace(key, StatIndexEntry{key, *k_StAfter, k_RawDigest, k_ProdDigest});
+                    m_Dirty = true;
+                }
+            }
+        }
+    }
+    return DualResult{k_Streamed->m_Size, k_RawDigest, k_ProdDigest};
+}
+
+auto StatIndex::ProductDigestOf(const Fs::path& file, uint64_t limit, bool* hit, uint64_t* streamed)
+    -> std::optional<FileDigest>
+{
+    const auto k_Got = Resolve(file, limit, hit, streamed);
+    if (!k_Got)
+    {
+        return std::nullopt;
+    }
+    return FileDigest{k_Got->m_Product, k_Got->m_Size};
+}
+
+auto StatIndex::CachedProductDigest(const Fs::path& file, uint64_t limit,
+                                    std::optional<FileStatMeta>* observedStat) const -> std::optional<FileDigest>
+{
+    if (observedStat)
+    {
+        observedStat->reset();
+    }
+    if (m_Bypass)
+    {
+        return std::nullopt;
+    }
+    const auto k_St = QueryFileStat(file);
+    if (observedStat)
+    {
+        *observedStat = k_St;
+    }
+    if (!k_St || k_St->m_Size > limit || !StatIsClean(*k_St, WallNowNs()))
+    {
+        return std::nullopt;
+    }
+    const std::string k_Key = ProbePathBytes(file.lexically_normal());
+    const std::shared_lock<std::shared_mutex> k_Lock(m_Mu);
+    const auto k_Found = m_Entries.find(k_Key);
+    if (k_Found == m_Entries.end() || !(k_Found->second.m_Stat == *k_St))
+    {
+        return std::nullopt;
+    }
+    return FileDigest{k_Found->second.m_ProductDigest, k_St->m_Size};
+}
+
+void StatIndex::SeedIfClean(const Fs::path& file, const std::optional<FileStatMeta>& stBefore, std::string_view bytes,
+                            const Digest& productDigest)
+{
+    if (m_Bypass || !stBefore || stBefore->m_Size != bytes.size())
+    {
+        return;
+    }
+    const auto k_StAfter = QueryFileStat(file);
+    if (!k_StAfter || !(*stBefore == *k_StAfter) || k_StAfter->m_Size != bytes.size() ||
+        !StatIsClean(*k_StAfter, WallNowNs()))
+    {
+        return;
+    }
+    const std::string k_Key = ProbePathBytes(file.lexically_normal());
+    if (k_Key.empty() || k_Key.find('\n') != std::string::npos)
+    {
+        return;
+    }
+    Hasher raw;
+    raw.Update(bytes);
+    const Digest k_RawDigest = raw.GetDigest();
+    const std::unique_lock<std::shared_mutex> k_Lock(m_Mu);
+    const auto k_Existing = m_Entries.find(k_Key);
+    if (k_Existing != m_Entries.end())
+    {
+        k_Existing->second.m_Stat = *k_StAfter;
+        k_Existing->second.m_Blake3Digest = k_RawDigest;
+        k_Existing->second.m_ProductDigest = productDigest;
+        m_Dirty = true;
+    }
+    else if (m_Entries.size() < k_StatIndexEntryLimit)
+    {
+        m_Entries.emplace(k_Key, StatIndexEntry{k_Key, *k_StAfter, k_RawDigest, productDigest});
+        m_Dirty = true;
+    }
+}
+
+auto StatIndex::RawFingerprintOf(const Fs::path& file, uint64_t limit, bool* hit) -> std::optional<std::string>
+{
+    const auto k_Got = Resolve(file, limit, hit);
+    if (!k_Got)
+    {
+        return std::nullopt;
+    }
+    return ToHex(k_Got->m_Raw);
+}
+
+void StatIndex::Save() const
+{
+    if (m_Bypass || m_File.empty())
+    {
+        return;
+    }
+    std::vector<StatIndexEntry> snapshot;
+    {
+        const std::shared_lock<std::shared_mutex> k_Lock(m_Mu);
+        if (!m_Dirty || m_Entries.empty())
+        {
+            return;
+        }
+        snapshot.reserve(m_Entries.size());
+        for (const auto& [k__, k_Entry] : m_Entries)
+        {
+            snapshot.push_back(k_Entry);
+        }
+    }
+    std::sort(snapshot.begin(), snapshot.end(),
+              [](const StatIndexEntry& a, const StatIndexEntry& b)
+              {
+                  return a.m_Path < b.m_Path;
+              });
+    // Trim from the end if the serialized form exceeds stat_index_max_bytes.
+    std::optional<std::string> formatted = FormatStatIndex(m_Secret, snapshot);
+    while (!formatted && !snapshot.empty())
+    {
+        snapshot.resize(snapshot.size() * 3 / 4);
+        formatted = FormatStatIndex(m_Secret, snapshot);
+    }
+    if (!formatted)
+    {
+        return;
+    }
+    std::error_code ec;
+    Fs::create_directories(m_File.parent_path(), ec);
+    if (ec)
+    {
+        return;
+    }
+    // Concurrent-writer-safe atomic publish via unique per-process/counter
+    // temp file (never a shared `.staged` name that races across parallel
+    // builds).
+    static std::atomic<uint64_t> saveSeq{0};
 #ifdef _WIN32
-  const auto pid = static_cast<unsigned long long>(_getpid());
+    const auto k_Pid = static_cast<unsigned long long>(_getpid());
 #else
-  const auto pid = static_cast<unsigned long long>(::getpid());
+    const auto pid = static_cast<unsigned long long>(::getpid());
 #endif
-  const fs::path staged =
-      file_.parent_path() /
-      ("." + file_.filename().string() + ".tmp-" + std::to_string(pid) + "-" +
-       std::to_string(++save_seq));
-  if (!TryStageFile(staged, *formatted, file_)) {
-    return;
-  }
-  bool published = false;
-  for (int attempt = 0;; ++attempt) {
-    fs::rename(staged, file_, ec);
-    if (!ec) {
-      published = true;
-      break;
+    const Fs::path k_Staged = m_File.parent_path() / ("." + m_File.filename().string() + ".tmp-" +
+                                                      std::to_string(k_Pid) + "-" + std::to_string(++saveSeq));
+    if (!TryStageFile(k_Staged, *formatted, m_File))
+    {
+        return;
     }
-    if (attempt == 5) {
-      break;
-    }
+    bool published = false;
+    for (int attempt = 0;; ++attempt)
+    {
+        Fs::rename(k_Staged, m_File, ec);
+        if (!ec)
+        {
+            published = true;
+            break;
+        }
+        if (attempt == 5)
+        {
+            break;
+        }
 #ifdef _WIN32
-    std::this_thread::sleep_for(std::chrono::milliseconds(4));
+        std::this_thread::sleep_for(std::chrono::milliseconds(4));
 #else
-    break;
+        break;
 #endif
-  }
-  if (!published) {
-    if (TryPublishFile(staged, file_)) {
-      published = true;
-    } else {
-      std::error_code ignored;
-      fs::remove(staged, ignored);
     }
-  }
-  if (published) {
-    const std::shared_lock<std::shared_mutex> lock(mu_);
-    DaemonStoreStatIndex(file_, secret_, entries_);
-  }
+    if (!published)
+    {
+        if (TryPublishFile(k_Staged, m_File))
+        {
+            published = true;
+        }
+        else
+        {
+            std::error_code ignored;
+            Fs::remove(k_Staged, ignored);
+        }
+    }
+    if (published)
+    {
+        const std::shared_lock<std::shared_mutex> k_Lock(m_Mu);
+        DaemonStoreStatIndex(m_File, m_Secret, m_Entries);
+    }
 }
 
-size_t StatIndex::size() const {
-  const std::shared_lock<std::shared_mutex> lock(mu_);
-  return entries_.size();
+auto StatIndex::Size() const -> size_t
+{
+    const std::shared_lock<std::shared_mutex> k_Lock(m_Mu);
+    return m_Entries.size();
 }
 
-}  // namespace Agni
+} // namespace Agni

@@ -13,27 +13,27 @@
 #include <utility>
 #include <vector>
 
-namespace Agni::project {
+namespace Agni::Project {
 namespace fs = std::filesystem;
 namespace {
 
-using git_internal::cache_key;
-using git_internal::check_fetch_allowed;
-using git_internal::check_source;
-using git_internal::create_git_scratch;
-using git_internal::git_error;
-using git_internal::git_ls_remote_limit;
-using git_internal::max_git_url;
-using git_internal::open_git_cache;
-using git_internal::parse_ls_remote_lines;
-using git_internal::registry;
-using git_internal::remove_tree;
-using git_internal::require_clean_config_git;
-using git_internal::run_git;
-using git_internal::Scratch;
-using git_internal::ScratchDir;
-using git_internal::shown;
-using git_internal::temporary_suffix;
+using GitInternal::CacheKey;
+using GitInternal::CheckFetchAllowed;
+using GitInternal::CheckSource;
+using GitInternal::CreateGitScratch;
+using GitInternal::GitError;
+using GitInternal::k_GitLsRemoteLimit;
+using GitInternal::k_MaxGitUrl;
+using GitInternal::OpenGitCache;
+using GitInternal::ParseLsRemoteLines;
+using GitInternal::Registry;
+using GitInternal::RemoveTree;
+using GitInternal::RequireCleanConfigGit;
+using GitInternal::RunGit;
+using GitInternal::Scratch;
+using GitInternal::ScratchDir;
+using GitInternal::Shown;
+using GitInternal::TemporarySuffix;
 
 // The fetch itself: init a work tree whose git directory sits beside it, fetch exactly `rev`
 // (shallow first; a server that refuses a hash want gets a full fetch), verify the commit, check
@@ -42,28 +42,28 @@ std::expected<void, Error> fetch_into(const fs::path& scratch, const std::string
                                       const std::string& rev) {
     const Scratch where{scratch / "no-hooks", scratch / "repo.git", scratch / "tree",
                         scratch / "no-config"};
-    const auto& tree = where.tree;
+    const auto& tree = where.m_Tree;
     const auto failed = [&](const char* step, const ProcessOutput& output) {
-        const auto detail = shown(output.m_Err);
-        return git_error("PKG0002", std::string("git dependency ") + step + " failed (exit " +
+        const auto detail = Shown(output.m_Err);
+        return GitError("PKG0002", std::string("git dependency ") + step + " failed (exit " +
                                         std::to_string(output.m_ExitCode) + "): " + detail);
     };
-    if (auto ok = require_clean_config_git(where); !ok) {
+    if (auto ok = RequireCleanConfigGit(where); !ok) {
         return ok;
     }
     std::error_code made;
     fs::create_directories(tree, made);
     if (made) {
-        return git_error("PKG0002", "cannot create the git checkout directory " + tree.string());
+        return GitError("PKG0002", "cannot create the git checkout directory " + tree.string());
     }
     const bool allow_file = url.starts_with("file://");
-    auto init = run_git(where, {"init", "-q"}, allow_file);
+    auto init = RunGit(where, {"init", "-q"}, allow_file);
     if (!init) return std::unexpected(init.error());
     if (init->m_ExitCode != 0) {
         return failed("init", *init);
     }
     const auto in_tree = [&](const std::vector<std::string>& arguments) {
-        return run_git(where, arguments, allow_file);
+        return RunGit(where, arguments, allow_file);
     };
     auto shallow = in_tree({"fetch", "-q", "--depth", "1", "--no-tags", "--", url, rev});
     if (!shallow) return std::unexpected(shallow.error());
@@ -77,7 +77,7 @@ std::expected<void, Error> fetch_into(const fs::path& scratch, const std::string
     auto commit = in_tree({"rev-parse", "--verify", "-q", rev + "^{commit}", "--"});
     if (!commit) return std::unexpected(commit.error());
     if (commit->m_ExitCode != 0 || commit->m_Out.substr(0, rev.size()) != rev) {
-        return git_error("PKG0002",
+        return GitError("PKG0002",
                          "git dependency rev is not a commit of that repository: " + rev);
     }
     auto checkout = in_tree({"checkout", "-q", "--detach", rev, "--"});
@@ -93,48 +93,48 @@ std::expected<void, Error> fetch_into(const fs::path& scratch, const std::string
 
 std::expected<void, Error> try_discard_git_checkout(const std::string& url,
                                                     const std::string& rev) {
-    if (auto ok = check_source(url, rev); !ok) return ok;
-    const auto cache = open_git_cache();
+    if (auto ok = CheckSource(url, rev); !ok) return ok;
+    const auto cache = OpenGitCache();
     if (!cache) return std::unexpected(cache.error());
-    const auto directory = *cache / cache_key(url, rev);
+    const auto directory = *cache / CacheKey(url, rev);
     std::error_code error;
     if (!fs::is_directory(directory, error)) {
         return {};
     }
     // Renamed aside first: a concurrent reader sees the old tree or none, never a partial one.
-    const auto aside = *cache / (cache_key(url, rev) + ".old-" + temporary_suffix());
+    const auto aside = *cache / (CacheKey(url, rev) + ".old-" + TemporarySuffix());
     fs::rename(directory, aside, error);
     if (error) {
-        return git_error("PKG0002", "cannot discard the cached git checkout " + directory.string());
+        return GitError("PKG0002", "cannot discard the cached git checkout " + directory.string());
     }
-    remove_tree(aside);
+    RemoveTree(aside);
     return {};
 }
 
 std::expected<fs::path, Error> try_git_checkout(const std::string& url, const std::string& rev,
                                                 GitFetch fetch) {
-    if (auto ok = check_source(url, rev); !ok) return std::unexpected(ok.error());
-    const auto cache = open_git_cache();
+    if (auto ok = CheckSource(url, rev); !ok) return std::unexpected(ok.error());
+    const auto cache = OpenGitCache();
     if (!cache) return std::unexpected(cache.error());
-    const auto key = cache_key(url, rev);
+    const auto key = CacheKey(url, rev);
     auto directory = *cache / key;
     std::error_code error;
     if (!fs::is_directory(directory, error)) {
         if (fetch == GitFetch::offline) {
-            return git_error("PKG0002",
+            return GitError("PKG0002",
                              "git dependency is not in the cache and --offline forbids fetching: " +
                                  url);
         }
         if (fetch == GitFetch::unprepared) {
-            return git_error("PKG0007", "dependencies are not prepared; run " +
+            return GitError("PKG0007", "dependencies are not prepared; run " +
                                             std::string(k_ToolName) +
                                             " fetch explicitly before checking");
         }
         fs::create_directories(*cache, error);
-        const auto scratch = *cache / (key + ".tmp-" + temporary_suffix());
+        const auto scratch = *cache / (key + ".tmp-" + TemporarySuffix());
         fs::create_directories(scratch, error);
         if (error) {
-            return git_error("PKG0002",
+            return GitError("PKG0002",
                              "cannot create the git dependency cache " + cache->string());
         }
         ScratchDir cleanup{scratch};
@@ -144,48 +144,48 @@ std::expected<fs::path, Error> try_git_checkout(const std::string& url, const st
         fs::rename(scratch / "tree", directory, error);
         // Lost a race with another fetch of the same key: its tree is the same commit.
         if (error && !fs::is_directory(directory, error)) {
-            return git_error("PKG0002",
+            return GitError("PKG0002",
                              "cannot publish the git dependency checkout " + directory.string());
         }
     }
     auto resolved = fs::canonical(directory, error);
     if (error) {
-        return git_error("PKG0002",
+        return GitError("PKG0002",
                          "cannot resolve the git dependency checkout " + directory.string());
     }
     directory = std::move(resolved);
-    if (const auto found = registry().find(directory); found != registry().end()) {
+    if (const auto found = Registry().find(directory); found != Registry().end()) {
         return directory;
     }
     auto sum = try_tree_checksum(directory);
     if (!sum) return std::unexpected(sum.error());
-    registry().emplace(directory, GitSource{url, rev, std::move(*sum)});
+    Registry().emplace(directory, GitSource{url, rev, std::move(*sum)});
     return directory;
 }
 
 std::expected<std::string, Error> try_git_resolve_tag(const std::string& url,
                                                       const std::string& tag, GitFetch fetch) {
     if (!valid_git_ref(tag)) {
-        return git_error("PKG0001",
+        return GitError("PKG0001",
                          "git dependency tag must be 1..256 bytes of safe printable ASCII "
                          "without spaces, '..', or leading '-'");
     }
-    if (auto ok = check_fetch_allowed(url, fetch); !ok) return std::unexpected(ok.error());
+    if (auto ok = CheckFetchAllowed(url, fetch); !ok) return std::unexpected(ok.error());
     const bool allow_file = url.starts_with("file://");
-    const auto cache = open_git_cache();
+    const auto cache = OpenGitCache();
     if (!cache) return std::unexpected(cache.error());
-    const auto where = create_git_scratch(*cache, "ls-", allow_file);
+    const auto where = CreateGitScratch(*cache, "ls-", allow_file);
     if (!where) return std::unexpected(where.error());
-    const ScratchDir cleanup{where->repository.parent_path()};
+    const ScratchDir cleanup{where->m_Repository.parent_path()};
     const std::string ref = "refs/tags/" + tag;
-    const auto out = run_git(*where, {"ls-remote", "--tags", "--", url, ref, ref + "^{}"},
-                             url.starts_with("file://"), git_ls_remote_limit);
+    const auto out = RunGit(*where, {"ls-remote", "--tags", "--", url, ref, ref + "^{}"},
+                             url.starts_with("file://"), k_GitLsRemoteLimit);
     if (!out) return std::unexpected(out.error());
     if (out->m_ExitCode != 0 || out->m_Truncated) {
-        return git_error("PKG0002", "git ls-remote failed for " + url + ": " + shown(out->m_Err));
+        return GitError("PKG0002", "git ls-remote failed for " + url + ": " + Shown(out->m_Err));
     }
     std::string direct, peeled;
-    for (const auto& [oid, line_ref] : parse_ls_remote_lines(out->m_Out)) {
+    for (const auto& [oid, line_ref] : ParseLsRemoteLines(out->m_Out)) {
         if (line_ref == ref + "^{}") {
             peeled = oid;
         } else if (line_ref == ref) {
@@ -194,7 +194,7 @@ std::expected<std::string, Error> try_git_resolve_tag(const std::string& url,
     }
     const std::string& chosen = !peeled.empty() ? peeled : direct;
     if (chosen.empty()) {
-        return git_error("PKG0002", "git tag '" + tag + "' not found in " + url);
+        return GitError("PKG0002", "git tag '" + tag + "' not found in " + url);
     }
     return chosen;
 }
@@ -203,50 +203,50 @@ std::expected<std::string, Error> try_git_resolve_branch(const std::string& url,
                                                          const std::string& branch,
                                                          GitFetch fetch) {
     if (!valid_git_ref(branch)) {
-        return git_error("PKG0001",
+        return GitError("PKG0001",
                          "git dependency branch must be 1..256 bytes of safe printable ASCII "
                          "without spaces, '..', or leading '-'");
     }
-    if (auto ok = check_fetch_allowed(url, fetch); !ok) return std::unexpected(ok.error());
+    if (auto ok = CheckFetchAllowed(url, fetch); !ok) return std::unexpected(ok.error());
     const bool allow_file = url.starts_with("file://");
-    const auto cache = open_git_cache();
+    const auto cache = OpenGitCache();
     if (!cache) return std::unexpected(cache.error());
-    const auto where = create_git_scratch(*cache, "ls-", allow_file);
+    const auto where = CreateGitScratch(*cache, "ls-", allow_file);
     if (!where) return std::unexpected(where.error());
-    const ScratchDir cleanup{where->repository.parent_path()};
+    const ScratchDir cleanup{where->m_Repository.parent_path()};
     const std::string ref = "refs/heads/" + branch;
-    const auto out = run_git(*where, {"ls-remote", "--heads", "--", url, ref},
-                             url.starts_with("file://"), git_ls_remote_limit);
+    const auto out = RunGit(*where, {"ls-remote", "--heads", "--", url, ref},
+                             url.starts_with("file://"), k_GitLsRemoteLimit);
     if (!out) return std::unexpected(out.error());
     if (out->m_ExitCode != 0 || out->m_Truncated) {
-        return git_error("PKG0002", "git ls-remote failed for " + url + ": " + shown(out->m_Err));
+        return GitError("PKG0002", "git ls-remote failed for " + url + ": " + Shown(out->m_Err));
     }
-    for (const auto& [oid, line_ref] : parse_ls_remote_lines(out->m_Out)) {
+    for (const auto& [oid, line_ref] : ParseLsRemoteLines(out->m_Out)) {
         if (line_ref == ref) {
             return oid;
         }
     }
-    return git_error("PKG0002", "git branch '" + branch + "' not found in " + url);
+    return GitError("PKG0002", "git branch '" + branch + "' not found in " + url);
 }
 
 std::expected<std::vector<GitTagRef>, Error> try_git_list_tags(const std::string& url,
                                                                GitFetch fetch) {
-    if (auto ok = check_fetch_allowed(url, fetch); !ok) return std::unexpected(ok.error());
+    if (auto ok = CheckFetchAllowed(url, fetch); !ok) return std::unexpected(ok.error());
     const bool allow_file = url.starts_with("file://");
-    const auto cache = open_git_cache();
+    const auto cache = OpenGitCache();
     if (!cache) return std::unexpected(cache.error());
-    const auto where = create_git_scratch(*cache, "ls-", allow_file);
+    const auto where = CreateGitScratch(*cache, "ls-", allow_file);
     if (!where) return std::unexpected(where.error());
-    const ScratchDir cleanup{where->repository.parent_path()};
-    const auto out = run_git(*where, {"ls-remote", "--tags", "--", url},
-                             url.starts_with("file://"), git_ls_remote_limit);
+    const ScratchDir cleanup{where->m_Repository.parent_path()};
+    const auto out = RunGit(*where, {"ls-remote", "--tags", "--", url},
+                             url.starts_with("file://"), k_GitLsRemoteLimit);
     if (!out) return std::unexpected(out.error());
     if (out->m_ExitCode != 0 || out->m_Truncated) {
-        return git_error("PKG0002", "git ls-remote failed for " + url + ": " + shown(out->m_Err));
+        return GitError("PKG0002", "git ls-remote failed for " + url + ": " + Shown(out->m_Err));
     }
     std::map<std::string, std::pair<std::string, std::string>> by_tag;
     constexpr std::string_view prefix = "refs/tags/";
-    for (const auto& [oid, line_ref] : parse_ls_remote_lines(out->m_Out)) {
+    for (const auto& [oid, line_ref] : ParseLsRemoteLines(out->m_Out)) {
         if (!line_ref.starts_with(prefix)) {
             continue;
         }
@@ -280,40 +280,40 @@ std::expected<std::string, Error> try_git_resolve_short_rev(const std::string& u
                                                             const std::string& rev_spec,
                                                             GitFetch fetch) {
     if (!valid_git_url(url)) {
-        return git_error("PKG0001",
+        return GitError("PKG0001",
                          "git dependency URLs use https://, ssh://, file://, or user@host:path, "
                          "at most " +
-                             std::to_string(max_git_url) +
+                             std::to_string(k_MaxGitUrl) +
                              " bytes without spaces, '\\', brackets, or control characters");
     }
     if (!valid_git_rev_spec(rev_spec)) {
-        return git_error("PKG0001",
+        return GitError("PKG0001",
                          "git dependency rev must be a 7- to 64-digit lower-case hex commit hash");
     }
     if (valid_git_rev(rev_spec)) {
         return rev_spec;
     }
-    if (auto ok = check_fetch_allowed(url, fetch); !ok) return std::unexpected(ok.error());
+    if (auto ok = CheckFetchAllowed(url, fetch); !ok) return std::unexpected(ok.error());
     const bool allow_file = url.starts_with("file://");
-    const auto cache = open_git_cache();
+    const auto cache = OpenGitCache();
     if (!cache) return std::unexpected(cache.error());
-    const auto where = create_git_scratch(*cache, "rev-", allow_file);
+    const auto where = CreateGitScratch(*cache, "rev-", allow_file);
     if (!where) return std::unexpected(where.error());
-    const ScratchDir cleanup{where->repository.parent_path()};
-    auto fetched = run_git(
+    const ScratchDir cleanup{where->m_Repository.parent_path()};
+    auto fetched = RunGit(
         *where, {"fetch", "-q", "--no-tags", "--", url, "+refs/*:refs/fetched/*"}, allow_file);
     if (!fetched) return std::unexpected(fetched.error());
     if (fetched->m_ExitCode != 0) {
-        return git_error("PKG0002", "git dependency fetch failed (exit " +
+        return GitError("PKG0002", "git dependency fetch failed (exit " +
                                         std::to_string(fetched->m_ExitCode) +
-                                        "): " + shown(fetched->m_Err));
+                                        "): " + Shown(fetched->m_Err));
     }
-    const auto disambig = run_git(*where, {"rev-parse", "--disambiguate=" + rev_spec}, allow_file,
-                                  git_ls_remote_limit);
+    const auto disambig = RunGit(*where, {"rev-parse", "--disambiguate=" + rev_spec}, allow_file,
+                                  k_GitLsRemoteLimit);
     if (!disambig) return std::unexpected(disambig.error());
     if (disambig->m_ExitCode != 0 || disambig->m_Truncated) {
-        return git_error("PKG0002", "git dependency short rev lookup failed for " + url + ": " +
-                                        shown(disambig->m_Err));
+        return GitError("PKG0002", "git dependency short rev lookup failed for " + url + ": " +
+                                        Shown(disambig->m_Err));
     }
     std::vector<std::string> commits;
     for (size_t start = 0; start < disambig->m_Out.size();) {
@@ -329,7 +329,7 @@ std::expected<std::string, Error> try_git_resolve_short_rev(const std::string& u
         if (!valid_git_rev(line) || !line.starts_with(rev_spec)) {
             continue;
         }
-        auto kind = run_git(*where, {"cat-file", "-t", "--", line}, allow_file);
+        auto kind = RunGit(*where, {"cat-file", "-t", "--", line}, allow_file);
         if (!kind) return std::unexpected(kind.error());
         while (!kind->m_Out.empty() && (kind->m_Out.back() == '\n' || kind->m_Out.back() == '\r')) {
             kind->m_Out.pop_back();
@@ -342,53 +342,53 @@ std::expected<std::string, Error> try_git_resolve_short_rev(const std::string& u
         }
     }
     if (commits.empty()) {
-        return git_error("PKG0002",
+        return GitError("PKG0002",
                          "git dependency short rev could not be resolved in " + url + ": " +
                              rev_spec);
     }
     if (commits.size() > 1) {
-        return git_error("PKG0002", "ambiguous git dependency short rev '" + rev_spec + "' in " +
+        return GitError("PKG0002", "ambiguous git dependency short rev '" + rev_spec + "' in " +
                                         url + " (matches multiple commits: " +
                                         commits[0].substr(0, 12) + ", " +
                                         commits[1].substr(0, 12) +
                                         (commits.size() > 2 ? ", ..." : "") + ")");
     }
     const std::string full_rev = commits[0];
-    const auto key = cache_key(url, full_rev);
+    const auto key = CacheKey(url, full_rev);
     auto directory = *cache / key;
     std::error_code error;
     if (!fs::is_directory(directory, error)) {
         auto checkout =
-            run_git(*where, {"checkout", "-q", "--detach", full_rev, "--"}, allow_file);
+            RunGit(*where, {"checkout", "-q", "--detach", full_rev, "--"}, allow_file);
         if (!checkout) return std::unexpected(checkout.error());
         if (checkout->m_ExitCode != 0) {
-            return git_error("PKG0002", "git dependency checkout failed (exit " +
+            return GitError("PKG0002", "git dependency checkout failed (exit " +
                                             std::to_string(checkout->m_ExitCode) +
-                                            "): " + shown(checkout->m_Err));
+                                            "): " + Shown(checkout->m_Err));
         }
-        fs::rename(where->tree, directory, error);
+        fs::rename(where->m_Tree, directory, error);
         if (error && !fs::is_directory(directory, error)) {
-            return git_error("PKG0002",
+            return GitError("PKG0002",
                              "cannot publish the git dependency checkout " + directory.string());
         }
     }
     auto resolved = fs::canonical(directory, error);
     if (error) {
-        return git_error("PKG0002",
+        return GitError("PKG0002",
                          "cannot resolve the git dependency checkout " + directory.string());
     }
     directory = std::move(resolved);
-    if (!registry().contains(directory)) {
+    if (!Registry().contains(directory)) {
         auto sum = try_tree_checksum(directory);
         if (!sum) return std::unexpected(sum.error());
-        registry().emplace(directory, GitSource{url, full_rev, std::move(*sum)});
+        Registry().emplace(directory, GitSource{url, full_rev, std::move(*sum)});
     }
     return full_rev;
 }
 
 const GitSource* git_origin(const fs::path& root) {
-    const auto found = registry().find(root);
-    return found == registry().end() ? nullptr : &found->second;
+    const auto found = Registry().find(root);
+    return found == Registry().end() ? nullptr : &found->second;
 }
 
 std::optional<GitLocation> git_location(const fs::path& path) {
@@ -408,4 +408,4 @@ std::optional<GitLocation> git_location(const fs::path& path) {
     }
 }
 
-} // namespace Agni::project
+} // namespace Agni::Project

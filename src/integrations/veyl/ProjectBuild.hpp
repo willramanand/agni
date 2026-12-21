@@ -7,21 +7,24 @@
 
 #include "package/Error.hpp"
 
-namespace Agni::project {
+namespace Agni::Project
+{
 struct Graph;
 // One invocation owns a prepared set of runtime artifacts. Check both
 // destinations before compilation and repeat checks immediately before writing.
-struct ProjectArtifacts {
-  std::filesystem::path runtime, bundle, cache;
-  bool cached = false;
-  const char* phase = "veyl";
-  [[nodiscard]] std::expected<void, Error> TryPreflight(
-      const std::filesystem::path& binary,
-      const std::filesystem::path& copy_to) const;
-  [[nodiscard]] std::expected<void, Error> TryDeploy(
-      const std::filesystem::path& binary, const std::filesystem::path& copy_to,
-      std::vector<std::string>& copied) const;
+struct ProjectArtifacts
+{
+    std::filesystem::path m_Runtime, m_Bundle, m_Cache;
+    bool m_Cached = false;
+    const char* m_Phase = "veyl";
+    [[nodiscard]]
+    auto TryPreflight(const std::filesystem::path& binary, const std::filesystem::path& copyTo) const
+        -> std::expected<void, Error>;
+    [[nodiscard]]
+    auto TryDeploy(const std::filesystem::path& binary, const std::filesystem::path& copyTo,
+                   std::vector<std::string>& copied) const -> std::expected<void, Error>;
 };
-[[nodiscard]] std::expected<ProjectArtifacts, Error> TryPrepareProjectInputs(
-    Graph& graph, bool release, const std::string& target);
-}  // namespace Agni::project
+[[nodiscard]]
+auto TryPrepareProjectInputs(Graph& graph, bool release, const std::string& target)
+    -> std::expected<ProjectArtifacts, Error>;
+} // namespace Agni::Project

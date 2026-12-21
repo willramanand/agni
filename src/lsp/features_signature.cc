@@ -274,11 +274,11 @@ Json Server::SignatureHelp(Document& document, const Json& params) {
     // parameter.
     const auto& name = function.m_Parameters[i + first_argument].m_Name;
     const auto tag = std::find_if(
-        comment.tags.begin(), comment.tags.end(),
-        [&](const auto& t) { return t.name == "param" && t.argument == name; });
-    if (tag != comment.tags.end()) {
+        comment.m_Tags.begin(), comment.m_Tags.end(),
+        [&](const auto& t) { return t.m_Name == "param" && t.m_Argument == name; });
+    if (tag != comment.m_Tags.end()) {
       auto value = "`" + name + "`";
-      if (auto line = doc::TagLine(tag->text); !line.empty()) {
+      if (auto line = Doc::TagLine(tag->m_Text); !line.empty()) {
         value += " " + line;
       }
       if (value.size() > kMaxCompletionDocBytes) {

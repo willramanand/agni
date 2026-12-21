@@ -108,7 +108,7 @@ auto PrepareDevDeps(const Digest& secret, const DevDepsKeyInput& input, const st
         }
         if (windowsOs)
         {
-            if (expected.m_Implib.size == 0 || !verifyFile(k_LibPath, expected.m_Implib))
+            if (expected.m_Implib.m_Size == 0 || !verifyFile(k_LibPath, expected.m_Implib))
             {
                 return false;
             }
@@ -267,7 +267,7 @@ auto PrepareDevDeps(const Digest& secret, const DevDepsKeyInput& input, const st
         return std::nullopt;
     }
     const auto k_DllDigest = FileProductDigest(secret, k_StagedDll, k_DevDepsMaxBytes);
-    if (!k_DllDigest || k_DllDigest->size == 0)
+    if (!k_DllDigest || k_DllDigest->m_Size == 0)
     {
         k_CleanupStaged();
         return std::nullopt;
@@ -276,7 +276,7 @@ auto PrepareDevDeps(const Digest& secret, const DevDepsKeyInput& input, const st
     if (windowsOs)
     {
         const auto k_Ld = FileProductDigest(secret, k_StagedLib, k_DevDepsMaxBytes);
-        if (!k_Ld || k_Ld->size == 0)
+        if (!k_Ld || k_Ld->m_Size == 0)
         {
             k_CleanupStaged();
             return std::nullopt;

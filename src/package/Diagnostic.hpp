@@ -6,16 +6,17 @@
 
 #include "package/Error.hpp"
 
-namespace Agni::project::internal {
+namespace Agni::Project::Internal
+{
 
-[[nodiscard]] std::unexpected<Error> PackageError(const std::string& code,
-                                                  const std::string& message);
+[[nodiscard]]
+auto PackageError(const std::string& code, const std::string& message) -> std::unexpected<Error>;
 
-std::string ShownKey(std::string_view key);
+auto ShownKey(std::string_view key) -> std::string;
 
-[[nodiscard]] std::expected<void, Error> RequireDependencyAlias(
-    const std::string& alias);
+[[nodiscard]]
+auto RequireDependencyAlias(const std::string& alias) -> std::expected<void, Error>;
 
-bool ValidLibraryDir(std::string_view text);
+auto ValidLibraryDir(std::string_view text) -> bool;
 
-}  // namespace Agni::project::internal
+} // namespace Agni::Project::Internal

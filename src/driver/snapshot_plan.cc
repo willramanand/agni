@@ -108,14 +108,14 @@ std::vector<std::string> PackageOrder(const SourcePlan& plan) {
 
 bool BundleHasReplaceBit(const PackageSnapshot& snap,
                          const fs::path& canon_root) {
-  for (std::size_t i = 0; i < snap.bundle.units.size(); ++i) {
+  for (std::size_t i = 0; i < snap.m_Bundle.m_Units.size(); ++i) {
     Source tmp_src;
     Module tmp_mod;
     std::vector<Span> tmp_inactive;
     StdSnapshotUnitFixups tmp_fixups;
     const fs::path full_path =
-        canon_root / fs::path(snap.bundle.units[i].rel_path);
-    if (!snap.bundle.DecodeUnit(i, full_path, tmp_src, tmp_mod, tmp_inactive,
+        canon_root / fs::path(snap.m_Bundle.m_Units[i].m_RelPath);
+    if (!snap.m_Bundle.DecodeUnit(i, full_path, tmp_src, tmp_mod, tmp_inactive,
                                 tmp_fixups)) {
       continue;
     }
@@ -380,14 +380,14 @@ std::expected<void, std::string> SnapshotPlan::Load(
         bool hit_ok = false;
         if (auto snap =
                 ReadPackageSnapshot(sec, dep_id, base_ctx_digest, slot_path);
-            snap && !snap->bundle.units.empty() &&
-            PackageSnapshotDepsMatch(snap->upstream_deps,
+            snap && !snap->m_Bundle.m_Units.empty() &&
+            PackageSnapshotDepsMatch(snap->m_UpstreamDeps,
                                      pkg_upstream_states) &&
             PackageInputsFresh(*snap, std_root_canon, dep_canon_root, now_ns,
                                verified_package_std)) {
           bool files_fresh = true;
-          for (const auto& u_idx : snap->bundle.units) {
-            const fs::path u_path = dep_canon_root / fs::path(u_idx.rel_path);
+          for (const auto& u_idx : snap->m_Bundle.m_Units) {
+            const fs::path u_path = dep_canon_root / fs::path(u_idx.m_RelPath);
             FileStatMeta dummy{};
             if (!VerifyStdSnapshotUnitFresh(u_idx, u_path, now_ns, dummy)) {
               files_fresh = false;
@@ -396,7 +396,7 @@ std::expected<void, std::string> SnapshotPlan::Load(
           }
           if (files_fresh) {
             const bool rep_bit = BundleHasReplaceBit(*snap, dep_canon_root);
-            pkg_upstream_states[dep_id] = {snap->package_surface, rep_bit};
+            pkg_upstream_states[dep_id] = {snap->m_PackageSurface, rep_bit};
             auto [it, _] =
                 loaded_pkg_snapshots.insert_or_assign(dep_id, std::move(*snap));
             active_pkg_snapshots[dep_id] = &it->second;

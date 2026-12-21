@@ -16,143 +16,163 @@
 #include "package/PackageGraph.hpp"
 #include "package/Paths.hpp"
 
-namespace Agni::project {
-namespace fs = std::filesystem;
-}  // namespace Agni::project
+namespace Agni::Project
+{
+namespace Fs = std::filesystem;
+} // namespace Agni::Project
 
-namespace Agni::project::internal {
-namespace {
+namespace Agni::Project::Internal
+{
+namespace
+{
 
 // Regular .agni files under `directory`, in sorted order. Links are neither
 // followed nor formatted (a rename would replace the link), and `package_root`,
 // when given, keeps the walk inside that package: a nested directory with its
 // own manifest is another package.
-std::expected<void, Error> CollectSources(const fs::path& directory,
-                                           const fs::path* package_root,
-                                           std::set<fs::path>& sources) {
-  std::error_code ec;
-  if (!fs::is_directory(directory, ec) || ec) {
+auto CollectSources(const Fs::path& directory, const Fs::path* packageRoot, std::set<Fs::path>& sources)
+    -> std::expected<void, Error>
+{
+    std::error_code ec;
+    if (!Fs::is_directory(directory, ec) || ec)
+    {
+        return {};
+    }
+    for (auto iterator = Fs::recursive_directory_iterator(directory, ec);
+         !ec && iterator != Fs::recursive_directory_iterator(); iterator.increment(ec))
+    {
+        const auto& entry = *iterator;
+        std::error_code statusEc;
+        const auto k_Own = entry.symlink_status(statusEc).type();
+        if (statusEc)
+        {
+            return PackageError("PKG0003", "cannot inspect " + entry.path().string() + "; check its permissions");
+        }
+        if (k_Own == Fs::file_type::directory)
+        {
+            const auto k_Name = entry.path().filename().string();
+            bool hasManifest = false;
+            if (packageRoot && entry.path() != *packageRoot)
+            {
+                const auto k_Has = HasManifest(entry.path());
+                if (!k_Has)
+                {
+                    return std::unexpected(k_Has.error());
+                }
+                hasManifest = *k_Has;
+            }
+            if (k_Name.starts_with('.') || UnownedDirectories().contains(k_Name) || hasManifest)
+            {
+                iterator.disable_recursion_pending();
+            }
+            continue;
+        }
+        if (k_Own == Fs::file_type::regular && entry.path().extension() == ".agni")
+        {
+            sources.insert(entry.path().lexically_normal());
+        }
+    }
+    if (ec)
+    {
+        return PackageError("PKG0003", "cannot scan " + directory.string() + ": " + ec.message());
+    }
     return {};
-  }
-  for (auto iterator = fs::recursive_directory_iterator(directory, ec);
-       !ec && iterator != fs::recursive_directory_iterator();
-       iterator.increment(ec)) {
-    const auto& entry = *iterator;
-    std::error_code status_ec;
-    const auto own = entry.symlink_status(status_ec).type();
-    if (status_ec) {
-      return PackageError("PKG0003", "cannot inspect " + entry.path().string() +
-                                         "; check its permissions");
-    }
-    if (own == fs::file_type::directory) {
-      const auto name = entry.path().filename().string();
-      bool has_manifest = false;
-      if (package_root && entry.path() != *package_root) {
-        const auto has = HasManifest(entry.path());
-        if (!has) return std::unexpected(has.error());
-        has_manifest = *has;
-      }
-      if (name.starts_with('.') || UnownedDirectories().contains(name) ||
-          has_manifest) {
-        iterator.disable_recursion_pending();
-      }
-      continue;
-    }
-    if (own == fs::file_type::regular && entry.path().extension() == ".agni") {
-      sources.insert(entry.path().lexically_normal());
-    }
-  }
-  if (ec) {
-    return PackageError("PKG0003", "cannot scan " + directory.string() + ": " +
-                                       ec.message());
-  }
-  return {};
 }
 
-std::expected<std::vector<fs::path>, Error> TryPackageSources(
-    const fs::path& root) {
-  const auto package = ReadPackage(GitFetch::unprepared, root, root, {}, {},
-                                   nullptr, nullptr, false);
-  if (!package) return std::unexpected(package.error());
-  std::set<fs::path> sources;
-  for (const auto& directory :
-       {package->source_root, root / "tests", root / "examples"}) {
-    if (auto ok = CollectSources(directory, &root, sources); !ok) {
-      return std::unexpected(ok.error());
+auto TryPackageSources(const Fs::path& root) -> std::expected<std::vector<Fs::path>, Error>
+{
+    const auto k_Package = ReadPackage(GitFetch::unprepared, root, root, {}, {}, nullptr, nullptr, false);
+    if (!k_Package)
+    {
+        return std::unexpected(k_Package.error());
     }
-  }
-  std::error_code ec;
-  if (fs::is_regular_file(package->entry, ec) && !ec &&
-      package->entry.extension() == ".agni") {
-    sources.insert(package->entry.lexically_normal());
-  }
-  return std::vector<fs::path>{sources.begin(), sources.end()};
-}
-
-std::expected<std::vector<fs::path>, Error> TryModuleSources(
-    const Package& package) {
-  std::set<fs::path> sources;
-  if (auto ok = CollectSources(package.source_root, &package.root, sources);
-      !ok) {
-    return std::unexpected(ok.error());
-  }
-  // A source root that is the package root also holds the tests and examples,
-  // which are programs of their own, not modules of the package.
-  std::error_code ec;
-  if (fs::is_directory(package.source_root, ec) && !ec) {
-    const bool same = fs::equivalent(package.source_root, package.root, ec);
-    if (ec) {
-      return PackageError("PKG0003", "cannot compare " +
-                                         package.source_root.string() +
-                                         " and " + package.root.string());
+    std::set<Fs::path> sources;
+    for (const auto& directory : {k_Package->m_SourceRoot, root / "tests", root / "examples"})
+    {
+        if (auto ok = CollectSources(directory, &root, sources); !ok)
+        {
+            return std::unexpected(ok.error());
+        }
     }
-    if (same) {
-      for (const auto& name : {"tests", "examples"}) {
-        const auto skipped = (package.root / name).lexically_normal();
-        std::erase_if(sources, [&](const fs::path& file) {
-          return std::mismatch(skipped.begin(), skipped.end(), file.begin(),
-                               file.end())
-                     .first == skipped.end();
-        });
-      }
+    std::error_code ec;
+    if (Fs::is_regular_file(k_Package->m_Entry, ec) && !ec && k_Package->m_Entry.extension() == ".agni")
+    {
+        sources.insert(k_Package->m_Entry.lexically_normal());
     }
-  }
-  return std::vector<fs::path>{sources.begin(), sources.end()};
+    return std::vector<Fs::path>{sources.begin(), sources.end()};
 }
 
-}  // namespace
-}  // namespace Agni::project::internal
-
-namespace Agni::project {
-
-std::expected<std::vector<fs::path>, Error> TryModuleSources(
-    const Package& package) {
-  return internal::TryModuleSources(package);
+auto TryModuleSources(const Package& package) -> std::expected<std::vector<Fs::path>, Error>
+{
+    std::set<Fs::path> sources;
+    if (auto ok = CollectSources(package.m_SourceRoot, &package.m_Root, sources); !ok)
+    {
+        return std::unexpected(ok.error());
+    }
+    // A source root that is the package root also holds the tests and examples,
+    // which are programs of their own, not modules of the package.
+    std::error_code ec;
+    if (Fs::is_directory(package.m_SourceRoot, ec) && !ec)
+    {
+        const bool k_Same = Fs::equivalent(package.m_SourceRoot, package.m_Root, ec);
+        if (ec)
+        {
+            return PackageError("PKG0003",
+                                "cannot compare " + package.m_SourceRoot.string() + " and " + package.m_Root.string());
+        }
+        if (k_Same)
+        {
+            for (const auto& name : {"tests", "examples"})
+            {
+                const auto k_Skipped = (package.m_Root / name).lexically_normal();
+                std::erase_if(
+                    sources,
+                    [&](const Fs::path& file)
+                    {
+                        return std::mismatch(k_Skipped.begin(), k_Skipped.end(), file.begin(), file.end()).first ==
+                               k_Skipped.end();
+                    });
+            }
+        }
+    }
+    return std::vector<Fs::path>{sources.begin(), sources.end()};
 }
 
-std::expected<std::vector<fs::path>, SourceWalkError>
-TryDiscoverPackageSources(const fs::path& start) {
-  auto root = TryDiscover(start);
-  if (!root) {
-    return std::unexpected(
-        SourceWalkError{!root.error().code.empty(), root.error().what()});
-  }
-  auto sources = internal::TryPackageSources(*root);
-  if (!sources) {
-    return std::unexpected(
-        SourceWalkError{!sources.error().code.empty(), sources.error().what()});
-  }
-  return std::move(*sources);
+} // namespace
+} // namespace Agni::Project::Internal
+
+namespace Agni::Project
+{
+
+auto TryModuleSources(const Package& package) -> std::expected<std::vector<Fs::path>, Error>
+{
+    return Internal::TryModuleSources(package);
 }
 
-std::expected<std::vector<fs::path>, std::string> TryDirectorySources(
-    const fs::path& directory) {
-  std::set<fs::path> sources;
-  auto ok = internal::CollectSources(directory, nullptr, sources);
-  if (!ok) {
-    return std::unexpected(std::string(ok.error().what()));
-  }
-  return std::vector<fs::path>{sources.begin(), sources.end()};
+auto TryDiscoverPackageSources(const Fs::path& start) -> std::expected<std::vector<Fs::path>, SourceWalkError>
+{
+    auto root = TryDiscover(start);
+    if (!root)
+    {
+        return std::unexpected(SourceWalkError{!root.error().m_Code.empty(), root.error().what()});
+    }
+    auto sources = Internal::TryPackageSources(*root);
+    if (!sources)
+    {
+        return std::unexpected(SourceWalkError{!sources.error().m_Code.empty(), sources.error().what()});
+    }
+    return std::move(*sources);
 }
 
-}  // namespace Agni::project
+auto TryDirectorySources(const Fs::path& directory) -> std::expected<std::vector<Fs::path>, std::string>
+{
+    std::set<Fs::path> sources;
+    auto ok = Internal::CollectSources(directory, nullptr, sources);
+    if (!ok)
+    {
+        return std::unexpected(std::string(ok.error().what()));
+    }
+    return std::vector<Fs::path>{sources.begin(), sources.end()};
+}
+
+} // namespace Agni::Project

@@ -139,60 +139,60 @@ std::string BuildWarmKey(const FileRequest& file_request,
 }
 
 void AppendNonRootWarnings(Source& root_src, const WarmProgramEntry& entry) {
-  for (std::size_t i = 1; i < entry.unit_warnings.size(); ++i) {
-    if (!entry.unit_warnings[i].empty()) {
+  for (std::size_t i = 1; i < entry.m_UnitWarnings.size(); ++i) {
+    if (!entry.m_UnitWarnings[i].empty()) {
       root_src.m_Warnings.insert(root_src.m_Warnings.end(),
-                               entry.unit_warnings[i].begin(),
-                               entry.unit_warnings[i].end());
+                               entry.m_UnitWarnings[i].begin(),
+                               entry.m_UnitWarnings[i].end());
     }
   }
-  if (!entry.extra_non_root_warnings.empty()) {
+  if (!entry.m_ExtraNonRootWarnings.empty()) {
     root_src.m_Warnings.insert(root_src.m_Warnings.end(),
-                             entry.extra_non_root_warnings.begin(),
-                             entry.extra_non_root_warnings.end());
+                             entry.m_ExtraNonRootWarnings.begin(),
+                             entry.m_ExtraNonRootWarnings.end());
   }
 }
 
 void ReturnWarmCandidate(std::unique_ptr<WarmProgramEntry>& cand,
                          bool root_was_installed) {
-  if (!cand || !cand->program || !cand->root_source ||
-      cand->program->m_Units.empty() || cand->program->m_PartitionMutatedAsync ||
-      cand->program->m_InstancesForgotten || cand->program->m_ReclaimFailed ||
-      cand->program->m_SnapshotReclaimFailed) {
+  if (!cand || !cand->m_Program || !cand->m_RootSource ||
+      cand->m_Program->m_Units.empty() || cand->m_Program->m_PartitionMutatedAsync ||
+      cand->m_Program->m_InstancesForgotten || cand->m_Program->m_ReclaimFailed ||
+      cand->m_Program->m_SnapshotReclaimFailed) {
     cand.reset();
     return;
   }
-  if (!root_was_installed && !cand->root_stubbed &&
-      !cand->program->m_PhasesComplete) {
+  if (!root_was_installed && !cand->m_RootStubbed &&
+      !cand->m_Program->m_PhasesComplete) {
     cand.reset();
     return;
   }
-  for (std::size_t i = 1; i < cand->program->m_Units.size(); ++i) {
-    if (!cand->program->m_Units[i]->m_Source->m_Diagnostics.empty()) {
+  for (std::size_t i = 1; i < cand->m_Program->m_Units.size(); ++i) {
+    if (!cand->m_Program->m_Units[i]->m_Source->m_Diagnostics.empty()) {
       cand.reset();
       return;
     }
   }
   if (root_was_installed) {
-    ForgetRootChecking(*cand->program);
-    if (cand->program->m_InstancesForgotten || cand->program->m_ReclaimFailed ||
-        cand->program->m_SnapshotReclaimFailed) {
+    ForgetRootChecking(*cand->m_Program);
+    if (cand->m_Program->m_InstancesForgotten || cand->m_Program->m_ReclaimFailed ||
+        cand->m_Program->m_SnapshotReclaimFailed) {
       cand.reset();
       return;
     }
-    auto& root_unit = *cand->program->m_Units[0];
+    auto& root_unit = *cand->m_Program->m_Units[0];
     Module clean_stub;
     clean_stub.m_Name = std::move(root_unit.m_Module.m_Name);
     clean_stub.m_Imports = std::move(root_unit.m_Module.m_Imports);
     root_unit.m_Module = std::move(clean_stub);
     root_unit.m_InactiveSpans.clear();
     root_unit.m_ImplicitImportUses.clear();
-    root_unit.m_Source = cand->root_source.get();
-    cand->root_stubbed = true;
+    root_unit.m_Source = cand->m_RootSource.get();
+    cand->m_RootStubbed = true;
   } else {
-    cand->program->m_Units[0]->m_Source = cand->root_source.get();
+    cand->m_Program->m_Units[0]->m_Source = cand->m_RootSource.get();
   }
-  cand->program->m_BodySummaries = nullptr;
+  cand->m_Program->m_BodySummaries = nullptr;
   DaemonStoreWarmProgram(std::move(cand));
 }
 
@@ -231,37 +231,37 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
   timings.measure("load_modules", [&] {
     if (DaemonDiffWarmProgram(*candidate, source, SourceSizeLimit(),
                               val_workers, diff) &&
-        diff.root_dirty) {
+        diff.m_RootDirty) {
       blocker_clear =
-          root_blocker(*candidate->program, module, file_plan.source_plan.get(),
+          root_blocker(*candidate->m_Program, module, file_plan.source_plan.get(),
                        source.m_Text.size())
               .empty();
     }
   });
-  if (diff.usable) {
-    for (const auto& [u, st, ref_ns] : diff.refreshed_stamps) {
-      if (u >= 1 && u - 1 < candidate->non_root_stamps.size()) {
-        candidate->non_root_stamps[u - 1].stat = st;
-        candidate->non_root_stamps[u - 1].stored_at_ns = ref_ns;
+  if (diff.m_Usable) {
+    for (const auto& [u, st, ref_ns] : diff.m_RefreshedStamps) {
+      if (u >= 1 && u - 1 < candidate->m_NonRootStamps.size()) {
+        candidate->m_NonRootStamps[u - 1].m_Stat = st;
+        candidate->m_NonRootStamps[u - 1].m_StoredAtNs = ref_ns;
       }
     }
-    if (candidate->unit_warnings.size() != candidate->program->m_Units.size()) {
-      candidate->unit_warnings.resize(candidate->program->m_Units.size());
+    if (candidate->m_UnitWarnings.size() != candidate->m_Program->m_Units.size()) {
+      candidate->m_UnitWarnings.resize(candidate->m_Program->m_Units.size());
     }
-    if (diff.root_dirty && !blocker_clear) {
+    if (diff.m_RootDirty && !blocker_clear) {
       // Non-root units & probes remain valid; only the root's
       // imports/name/budgets differed. Keep the untouched warm baseline for the
       // next request.
       ReturnWarmCandidate(candidate, false);
-    } else if (!diff.root_dirty && diff.dirty_non_root.empty()) {
+    } else if (!diff.m_RootDirty && diff.m_DirtyNonRoot.empty()) {
       // Zero units changed (e.g. repeated `agni check` or `touch` on non-root).
-      candidate->program->m_Units[0]->m_Source = &source;
+      candidate->m_Program->m_Units[0]->m_Source = &source;
       checks["syntax"] = "passed";
       checks["types"] = "passed";
       checks["ownership"] = "passed";
       active.clear();
       timings.counters.modules_checked = 0;
-      source.m_Warnings = candidate->unit_warnings[0];
+      source.m_Warnings = candidate->m_UnitWarnings[0];
       AppendNonRootWarnings(source, *candidate);
       warm.cached = std::move(candidate);
       warm.reused = true;
@@ -272,16 +272,16 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
       // syntax/interface/check error!).
       bool non_root_ok = true;
       std::vector<std::size_t> checked_non_root;
-      if (!diff.dirty_non_root.empty()) {
-        candidate->program->m_Units[0]->m_Source = &source;
+      if (!diff.m_DirtyNonRoot.empty()) {
+        candidate->m_Program->m_Units[0]->m_Source = &source;
         std::vector<DirtyUnitInput> dirty_inputs;
-        dirty_inputs.reserve(diff.dirty_non_root.size());
-        for (auto& d : diff.dirty_non_root) {
+        dirty_inputs.reserve(diff.m_DirtyNonRoot.size());
+        for (auto& d : diff.m_DirtyNonRoot) {
           DirtyUnitInput inp;
-          inp.m_UnitIndex = d.unit_index;
-          inp.m_SourceText = std::move(d.source_text);
-          if (d.stat.m_FileIdLo != 0 || d.stat.m_FileIdHi != 0) {
-            inp.m_ReadStat = d.stat;
+          inp.m_UnitIndex = d.m_UnitIndex;
+          inp.m_SourceText = std::move(d.m_SourceText);
+          if (d.m_Stat.m_FileIdLo != 0 || d.m_Stat.m_FileIdHi != 0) {
+            inp.m_ReadStat = d.m_Stat;
           }
           dirty_inputs.push_back(std::move(inp));
         }
@@ -289,11 +289,11 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
         double nr_borrow_ms = 0.0;
         const auto report = progress::CurrentPassReport();
         const auto nr = RecheckNonRootBodies(
-            *candidate->program, dirty_inputs, options.executable,
+            *candidate->m_Program, dirty_inputs, options.executable,
             timings.counters.borrow_work, &nr_resolve_ms, &nr_borrow_ms,
             &report);
         if (nr.m_SyntaxOrCheckError) {
-          if (diff.root_dirty) {
+          if (diff.m_RootDirty) {
             // Both root and non-root changed: fall back cleanly so full
             // check produces exact `--no-daemon` diagnostics & phase order
             // while preserving the rolled-back warm baseline in cache.
@@ -324,52 +324,52 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
           timings.stages["reference_loans"] += nr_borrow_ms;
           checked_non_root = nr.m_CheckedUnits;
           for (const std::size_t u : checked_non_root) {
-            candidate->unit_warnings[u] =
-                candidate->program->m_Units[u]->m_Source->m_Warnings;
-            if (u < candidate->unit_had_skipped_bodies.size() &&
-                !UnitHasSkippedBody(*candidate->program->m_Units[u])) {
-              candidate->unit_had_skipped_bodies[u] = 0;
+            candidate->m_UnitWarnings[u] =
+                candidate->m_Program->m_Units[u]->m_Source->m_Warnings;
+            if (u < candidate->m_UnitHadSkippedBodies.size() &&
+                !UnitHasSkippedBody(*candidate->m_Program->m_Units[u])) {
+              candidate->m_UnitHadSkippedBodies[u] = 0;
             }
           }
         }
       }
 
-      if (non_root_ok && !diff.root_dirty) {
+      if (non_root_ok && !diff.m_RootDirty) {
         // Pure non-root plain-body hit: root (`units[0]`) did NOT change!
         checks["syntax"] = "passed";
         checks["types"] = "passed";
         checks["ownership"] = "passed";
         active.clear();
         timings.counters.modules_checked = checked_non_root.size();
-        source.m_Warnings = candidate->unit_warnings[0];
+        source.m_Warnings = candidate->m_UnitWarnings[0];
         AppendNonRootWarnings(source, *candidate);
         warm.dirty_units = std::move(checked_non_root);
         warm.cached = std::move(candidate);
         warm.reused = true;
         DaemonNoteCacheHit();
-      } else if (non_root_ok && diff.root_dirty) {
+      } else if (non_root_ok && diff.m_RootDirty) {
         // If non-root units were also updated, refresh their stamps & caches so
         // `ReturnWarmCandidate` remains consistent if root recheck fails.
         bool stamps_ok = true;
         for (const std::size_t u : checked_non_root) {
-          if (u >= 1 && u - 1 < candidate->non_root_stamps.size()) {
+          if (u >= 1 && u - 1 < candidate->m_NonRootStamps.size()) {
             if (!DaemonCaptureSingleWarmStamp(
-                    *candidate->program->m_Units[u], SourceSizeLimit(),
-                    candidate->non_root_stamps[u - 1])) {
+                    *candidate->m_Program->m_Units[u], SourceSizeLimit(),
+                    candidate->m_NonRootStamps[u - 1])) {
               stamps_ok = false;
             }
           }
-          if (u < candidate->unit_inputs.size()) {
-            candidate->unit_inputs[u] = UnitInputDigest(
-                *candidate->program, u, &timings.counters.bytes_hashed);
+          if (u < candidate->m_UnitInputs.size()) {
+            candidate->m_UnitInputs[u] = UnitInputDigest(
+                *candidate->m_Program, u, &timings.counters.bytes_hashed);
           }
-          if (u < candidate->source_fingerprints.size()) {
-            candidate->source_fingerprints[u] =
-                Fingerprint(candidate->program->m_Units[u]->m_Source->m_Text);
+          if (u < candidate->m_SourceFingerprints.size()) {
+            candidate->m_SourceFingerprints[u] =
+                Fingerprint(candidate->m_Program->m_Units[u]->m_Source->m_Text);
           }
-          if (u < candidate->source_digests.size()) {
-            candidate->source_digests[u] = ProductDigest(
-                candidate->secret, candidate->program->m_Units[u]->m_Source->m_Text);
+          if (u < candidate->m_SourceDigests.size()) {
+            candidate->m_SourceDigests[u] = ProductDigest(
+                candidate->m_Secret, candidate->m_Program->m_Units[u]->m_Source->m_Text);
           }
         }
         checks["syntax"] = "passed";
@@ -387,16 +387,16 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
           if (HasThreadBail()) {
             stopped = true;
           } else {
-            ForgetRootChecking(*candidate->program);
-            install_root(*candidate->program, source, std::move(module),
+            ForgetRootChecking(*candidate->m_Program);
+            install_root(*candidate->m_Program, source, std::move(module),
                          std::move(inactive));
             root_installed = true;
-            if (!RefuseStdOnly(*candidate->program->m_Units[0])) {
+            if (!RefuseStdOnly(*candidate->m_Program->m_Units[0])) {
               stopped = true;
             } else {
               const auto report = progress::CurrentPassReport();
               timings.measure("resolve_and_typecheck", [&] {
-                RecheckRoot(*candidate->program, options.executable,
+                RecheckRoot(*candidate->m_Program, options.executable,
                              needs_full, &report);
               });
             }
@@ -406,8 +406,8 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
           ClearThreadBail();
         }
         bool non_root_diag = false;
-        for (std::size_t i = 1; i < candidate->program->m_Units.size(); ++i) {
-          if (!candidate->program->m_Units[i]->m_Source->m_Diagnostics.empty()) {
+        for (std::size_t i = 1; i < candidate->m_Program->m_Units.size(); ++i) {
+          if (!candidate->m_Program->m_Units[i]->m_Source->m_Diagnostics.empty()) {
             non_root_diag = true;
             break;
           }
@@ -415,7 +415,7 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
         const bool hit_budget =
             std::any_of(source.m_Diagnostics.begin(), source.m_Diagnostics.end(),
                         [](const Diagnostic& d) { return d.m_Code == "E0002"; });
-        if (candidate->program->m_SnapshotReclaimFailed) {
+        if (candidate->m_Program->m_SnapshotReclaimFailed) {
           needs_full = true;
         }
         if (stopped && !needs_full && !non_root_diag && !hit_budget) {
@@ -431,18 +431,18 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
           ClearThreadBail();
             const auto report = progress::CurrentPassReport();
             timings.measure("reference_loans", [&] {
-              CheckBorrows(*candidate->program, timings.counters.borrow_work,
+              CheckBorrows(*candidate->m_Program, timings.counters.borrow_work,
                             true, nullptr, &report);
             });
             if (HasThreadBail() || !source.m_Diagnostics.empty()) {
               ownership_failed = true;
-            } else if (!ReportPinning(*candidate->program, source)) {
+            } else if (!ReportPinning(*candidate->m_Program, source)) {
               if (stamps_ok) {
                 ReturnWarmCandidate(candidate, true);
               }
               return warm;
             } else {
-              AsyncTransform(*candidate->program, true, report.m_Work);
+              AsyncTransform(*candidate->m_Program, true, report.m_Work);
               if (HasThreadBail() || !source.m_Diagnostics.empty()) {
                 ownership_failed = true;
               }
@@ -456,8 +456,8 @@ WarmRecheck TryWarmRecheck(FileSession& session, const FilePlan& file_plan,
           }
           checks["ownership"] = "passed";
           active.clear();
-          candidate->root_stubbed = false;
-          candidate->unit_warnings[0] = source.m_Warnings;
+          candidate->m_RootStubbed = false;
+          candidate->m_UnitWarnings[0] = source.m_Warnings;
           AppendNonRootWarnings(source, *candidate);
           warm.root_dirty = true;
           warm.dirty_units.push_back(0);

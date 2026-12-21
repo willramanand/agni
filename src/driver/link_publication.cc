@@ -205,9 +205,9 @@ std::expected<void, std::string> LinkPublication::PublishSharedDependencies(
     if (QueryFileStat(dst_rt)) {
       const auto existing =
           cache_state.stat_index.ProductDigestOf(dst_rt, k_DevDepsMaxBytes);
-      if (existing && existing->size == dev_deps_result->m_RuntimeDigest.size &&
-          DigestEqual(existing->digest,
-                      dev_deps_result->m_RuntimeDigest.digest)) {
+      if (existing && existing->m_Size == dev_deps_result->m_RuntimeDigest.m_Size &&
+          DigestEqual(existing->m_Digest,
+                      dev_deps_result->m_RuntimeDigest.m_Digest)) {
         need_place = false;
       }
     }
@@ -228,9 +228,9 @@ std::expected<void, std::string> LinkPublication::PublishSharedDependencies(
         const auto existing =
             FileProductDigest(cache_state.secret, dst_rt, k_DevDepsMaxBytes);
         if (!existing ||
-            existing->size != dev_deps_result->m_RuntimeDigest.size ||
-            !DigestEqual(existing->digest,
-                         dev_deps_result->m_RuntimeDigest.digest)) {
+            existing->m_Size != dev_deps_result->m_RuntimeDigest.m_Size ||
+            !DigestEqual(existing->m_Digest,
+                         dev_deps_result->m_RuntimeDigest.m_Digest)) {
           return std::unexpected(pub.error());
         }
       }

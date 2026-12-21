@@ -33,7 +33,7 @@
 #include <system_error>
 #endif
 
-namespace Agni::project {
+namespace Agni::Project {
 namespace fs = std::filesystem;
 namespace {
 struct Size {
@@ -678,4 +678,4 @@ MenuResult TerminalMenu(std::string_view color_flag) {
     dirty = clear || pointer != hover || before != selected;
   }
 }
-}  // namespace Agni::project
+}  // namespace Agni::Project

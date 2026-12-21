@@ -102,7 +102,7 @@ bool exercise(std::string_view bytes) {
     if (!parsed) {
         return false;
     }
-    require(parsed->m_Units.size() <= Agni::kSummaryUnitLimit, "accepted over the unit bound");
+    require(parsed->m_Units.size() <= Agni::k_SummaryUnitLimit, "accepted over the unit bound");
     if (!bytes.starts_with("crux-summary-3\n")) {
         require(Agni::FormatSummaries(secret, *parsed) == bytes,
                 "accepted bytes are not the canonical encoding");
@@ -111,7 +111,7 @@ bool exercise(std::string_view bytes) {
     require(!bytes.empty() && !Agni::ParseSummaries(secret, bytes, bytes.size() - 1),
             "accepted over the byte bound");
     for (const auto& unit : parsed->m_Units) {
-        require(unit.m_Functions.size() <= Agni::kSummaryFunctionLimit,
+        require(unit.m_Functions.size() <= Agni::k_SummaryFunctionLimit,
                 "accepted over the function bound");
         lex_spans(unit, bytes);
     }

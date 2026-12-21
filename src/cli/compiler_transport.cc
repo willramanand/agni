@@ -21,7 +21,7 @@
 #include "support/ToolName.hpp"
 
 namespace Agni::cli {
-std::expected<void, project::Error> CompilerTransport::Execute(
+std::expected<void, Project::Error> CompilerTransport::Execute(
     CompilerCommand request, CompileResult& out) const {
   auto& command = request.arguments;
   // Re-read per invocation. A project can run multiple builds, and
@@ -120,7 +120,7 @@ std::expected<void, project::Error> CompilerTransport::Execute(
         fallback_command, SIZE_MAX, false, 0, nullptr,
         compiler_matches_toolchain ? nullptr : &drop_hint, &origin);
     if (!captured) {
-      return std::unexpected(project::Error("PKG0002", captured.error()));
+      return std::unexpected(Project::Error("PKG0002", captured.error()));
     }
     out.compiler = std::move(*captured);
   }

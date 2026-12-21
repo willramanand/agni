@@ -29,7 +29,7 @@
 #include <system_error>
 #include <utility>
 
-namespace Agni::project {
+namespace Agni::Project {
 namespace fs = std::filesystem;
 namespace {
 
@@ -226,36 +226,36 @@ bool is_under_root(const fs::path& path, const fs::path& root) {
 }
 
 std::string effective_std(const CSource& cs) {
-    if (!cs.std_ver.empty()) {
-        return cs.std_ver;
+    if (!cs.m_StdVer.empty()) {
+        return cs.m_StdVer;
     }
-    return cs.lang == "c++" ? "c++17" : "c11";
+    return cs.m_Lang == "c++" ? "c++17" : "c11";
 }
 
 std::string spec_identity(const CSource& cs, const fs::path& base, const std::string& git_checksum,
                           const std::vector<std::string>& target_links) {
     std::ostringstream out;
-    out << "name=" << cs.name << "\nlang=" << cs.lang << "\nstd=" << effective_std(cs)
-        << "\ngit=" << cs.git << "\nrev=" << cs.rev << "\nchecksum=" << git_checksum
-        << "\nsubdir=" << cs.subdir.generic_string() << "\nprefix=" << cs.symbol_prefix;
-    if (cs.git.empty()) {
+    out << "name=" << cs.m_Name << "\nlang=" << cs.m_Lang << "\nstd=" << effective_std(cs)
+        << "\ngit=" << cs.m_Git << "\nrev=" << cs.m_Rev << "\nchecksum=" << git_checksum
+        << "\nsubdir=" << cs.m_Subdir.generic_string() << "\nprefix=" << cs.m_SymbolPrefix;
+    if (cs.m_Git.empty()) {
         std::error_code ec;
         const auto canon_base = fs::weakly_canonical(base, ec);
         out << "\nbase=" << (ec ? base : canon_base).generic_string();
     }
-    for (const auto& f : cs.files) {
+    for (const auto& f : cs.m_Files) {
         out << "\nfile=" << f.generic_string();
     }
-    for (const auto& i : cs.includes) {
+    for (const auto& i : cs.m_Includes) {
         out << "\ninc=" << i.generic_string();
     }
-    for (const auto& [k, v] : cs.defines) {
+    for (const auto& [k, v] : cs.m_Defines) {
         out << "\ndef=" << k << "=" << v;
     }
     for (const auto& l : target_links) {
         out << "\nlink=" << l;
     }
-    out << "\nlicense=" << cs.license << "\nnotice=" << cs.notice.generic_string();
+    out << "\nlicense=" << cs.m_License << "\nnotice=" << cs.m_Notice.generic_string();
     return Fingerprint(out.str());
 }
 
@@ -452,8 +452,8 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
                   const std::string& debug_level, GitFetch fetch, bool compile,
                   const fs::path* cache_dir) {
     CSourceBuildResult out;
-    const auto entry_it = graph.packages.find(graph.entry);
-    if (entry_it == graph.packages.end()) {
+    const auto entry_it = graph.m_Packages.find(graph.m_Entry);
+    if (entry_it == graph.m_Packages.end()) {
         return make_cs_error("PKG0002", "[c-source] entry package missing from graph");
     }
     const auto& entry = entry_it->second;
@@ -461,7 +461,7 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
     const bool custom_cache = cache_dir != nullptr && !cache_dir->empty();
     const auto state_dir = std::string(".agni");
     const fs::path cache_root =
-        custom_cache ? (*cache_dir / "c-source") : (entry.root / state_dir / "c-source");
+        custom_cache ? (*cache_dir / "c-source") : (entry.m_Root / state_dir / "c-source");
 
     if (compile) {
         std::error_code dir_ec;
@@ -476,7 +476,7 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
                 return make_cs_error("PKG0002", ok.error());
             }
         } else {
-            if (const auto ok = TryRequireNoLinks(entry.root, fs::path(state_dir) / "c-source",
+            if (const auto ok = TryRequireNoLinks(entry.m_Root, fs::path(state_dir) / "c-source",
                                                   "c-source cache");
                 !ok) {
                 return make_cs_error("PKG0002", ok.error());
@@ -496,34 +496,34 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
     std::map<std::string, Seen> seen;
     std::set<std::string> synthetic_modules;
 
-    for (const auto& [pkg_id, pkg] : graph.packages) {
+    for (const auto& [pkg_id, pkg] : graph.m_Packages) {
         const auto enabled_it = feature_sets.find(pkg_id);
         const std::vector<std::string> no_feats;
         const auto& enabled_feats =
             enabled_it == feature_sets.end() ? no_feats : enabled_it->second;
 
-        for (const auto& [cs_name, cs] : pkg.c_sources) {
+        for (const auto& [cs_name, cs] : pkg.m_CSources) {
             const std::string where = "[c-source." + cs_name + "]";
-            if (!cs.feature.empty()) {
-                if (std::find(enabled_feats.begin(), enabled_feats.end(), cs.feature) ==
+            if (!cs.m_Feature.empty()) {
+                if (std::find(enabled_feats.begin(), enabled_feats.end(), cs.m_Feature) ==
                     enabled_feats.end()) {
                     continue; // feature gate closed
                 }
             }
 
-            if (cs.lang == "c++") {
+            if (cs.m_Lang == "c++") {
                 out.used_cpp = true;
             }
 
             // 1. Resolve dependency root (git checkout or contained local path or pkg.root).
             fs::path base;
             std::string git_checksum;
-            if (!cs.git.empty()) {
+            if (!cs.m_Git.empty()) {
                 if (fetch == GitFetch::unprepared) {
                     // Check without network? Callers using check still validate checkout existence
                     // when git_checkout is invoked with offline/unprepared.
                 }
-                auto checkout_res = try_git_checkout(cs.git, cs.rev, fetch);
+                auto checkout_res = try_git_checkout(cs.m_Git, cs.m_Rev, fetch);
                 if (!checkout_res) {
                     return std::unexpected(checkout_res.error());
                 }
@@ -531,25 +531,25 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
                 if (const auto* origin = git_origin(checkout)) {
                     git_checksum = origin->checksum;
                 }
-                if (cs.subdir.empty()) {
+                if (cs.m_Subdir.empty()) {
                     base = checkout;
                 } else {
-                    auto resolved = confine_existing_path(checkout, cs.subdir, true,
+                    auto resolved = confine_existing_path(checkout, cs.m_Subdir, true,
                                                           where + " subdir");
                     if (!resolved) {
                         return std::unexpected(resolved.error());
                     }
                     base = std::move(*resolved);
                 }
-            } else if (!cs.path.empty()) {
-                auto resolved = confine_existing_path(pkg.root, cs.path, true, where + " path");
+            } else if (!cs.m_Path.empty()) {
+                auto resolved = confine_existing_path(pkg.m_Root, cs.m_Path, true, where + " path");
                 if (!resolved) {
                     return std::unexpected(resolved.error());
                 }
                 base = std::move(*resolved);
             } else {
                 std::error_code ec;
-                base = fs::canonical(pkg.root, ec);
+                base = fs::canonical(pkg.m_Root, ec);
                 if (ec || base.empty()) {
                     return make_cs_error("PKG0002", where + ": package root unavailable");
                 }
@@ -558,7 +558,7 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
             // Collect target links (`all` + OS-specific).
             std::vector<std::string> cs_links;
             for (const char* key : {"all", target.os}) {
-                if (auto it = cs.links.find(key); it != cs.links.end()) {
+                if (auto it = cs.m_Links.find(key); it != cs.m_Links.end()) {
                     for (const auto& lib : it->second) {
                         if (std::find(cs_links.begin(), cs_links.end(), lib) == cs_links.end()) {
                             cs_links.push_back(lib);
@@ -582,18 +582,18 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
 
             // Record lock metadata row.
             CSourceLock lock_row;
-            lock_row.name = cs_name;
-            lock_row.source = cs.git.empty() ? "path" : "git";
-            lock_row.git = cs.git;
-            lock_row.rev = cs.rev;
-            lock_row.checksum = git_checksum;
-            lock_row.license = cs.license;
-            lock_row.notice = cs.notice.generic_string();
+            lock_row.m_Name = cs_name;
+            lock_row.m_Source = cs.m_Git.empty() ? "path" : "git";
+            lock_row.m_Git = cs.m_Git;
+            lock_row.m_Rev = cs.m_Rev;
+            lock_row.m_Checksum = git_checksum;
+            lock_row.m_License = cs.m_License;
+            lock_row.m_Notice = cs.m_Notice.generic_string();
             out.lock_rows.push_back(lock_row);
 
             // Validate notice file if declared.
-            if (!cs.notice.empty()) {
-                if (auto notice = confine_existing_path(base, cs.notice, false, where + " notice");
+            if (!cs.m_Notice.empty()) {
+                if (auto notice = confine_existing_path(base, cs.m_Notice, false, where + " notice");
                     !notice) {
                     return std::unexpected(notice.error());
                 }
@@ -601,8 +601,8 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
 
             // Confine all files, includes, and headers strictly inside `base`.
             std::vector<fs::path> src_files;
-            src_files.reserve(cs.files.size());
-            for (const auto& f : cs.files) {
+            src_files.reserve(cs.m_Files.size());
+            for (const auto& f : cs.m_Files) {
                 auto resolved = confine_existing_path(base, f, false, where + " files");
                 if (!resolved) {
                     return std::unexpected(resolved.error());
@@ -610,8 +610,8 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
                 src_files.push_back(std::move(*resolved));
             }
             std::vector<fs::path> inc_dirs;
-            inc_dirs.reserve(cs.includes.size());
-            for (const auto& inc : cs.includes) {
+            inc_dirs.reserve(cs.m_Includes.size());
+            for (const auto& inc : cs.m_Includes) {
                 auto resolved = confine_existing_path(base, inc, true, where + " includes");
                 if (!resolved) {
                     return std::unexpected(resolved.error());
@@ -619,8 +619,8 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
                 inc_dirs.push_back(std::move(*resolved));
             }
             std::vector<fs::path> hdr_files;
-            hdr_files.reserve(cs.headers.size());
-            for (const auto& h : cs.headers) {
+            hdr_files.reserve(cs.m_Headers.size());
+            for (const auto& h : cs.m_Headers) {
                 auto resolved = confine_existing_path(base, h, false, where + " headers");
                 if (!resolved) {
                     return std::unexpected(resolved.error());
@@ -639,7 +639,7 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
             const fs::path cs_cache = cache_root / cs_name;
             // Synthetic `[c-import]` bridge if headers are declared.
             if (!hdr_files.empty()) {
-                const std::string mod_name = cs.module.empty() ? ("c::" + cs_name) : cs.module;
+                const std::string mod_name = cs.m_Module.empty() ? ("c::" + cs_name) : cs.m_Module;
                 if (!synthetic_modules.insert(mod_name).second) {
                     std::string message = where;
                     message.append(" module '").append(mod_name);
@@ -647,16 +647,16 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
                     return make_cs_error("PKG0001", message);
                 }
                 CImport synth;
-                synth.name = "csource_" + cs_name;
-                synth.module = mod_name;
-                synth.includes = inc_dirs;
-                synth.clang_builtins = true;
-                synth.env_bases.push_back(base);
-                for (const auto& [k, v] : cs.defines) {
-                    synth.defines.push_back(v.empty() ? k : std::string(k).append("=").append(v));
+                synth.m_Name = "csource_" + cs_name;
+                synth.m_Module = mod_name;
+                synth.m_Includes = inc_dirs;
+                synth.m_ClangBuiltins = true;
+                synth.m_EnvBases.push_back(base);
+                for (const auto& [k, v] : cs.m_Defines) {
+                    synth.m_Defines.push_back(v.empty() ? k : std::string(k).append("=").append(v));
                 }
                 if (hdr_files.size() == 1) {
-                    synth.header = hdr_files[0];
+                    synth.m_Header = hdr_files[0];
                 } else {
                     if (compile) {
                         if (const auto ok = TryRequireNoLinks(cache_root, cs_name,
@@ -684,14 +684,14 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
                         if (const auto ok = TryWriteWholeFile(umb_path, umbrella); !ok) {
                             return make_cs_error("PKG0002", ok.error());
                         }
-                        synth.header = umb_path;
+                        synth.m_Header = umb_path;
                         const auto canon_cache = fs::canonical(cs_cache, dir_ec);
                         if (dir_ec || canon_cache.empty()) {
                             return make_cs_error("PKG0002", where + ": cache directory unavailable");
                         }
-                        synth.env_bases.push_back(canon_cache);
+                        synth.m_EnvBases.push_back(canon_cache);
                     } else {
-                        synth.header = hdr_files[0];
+                        synth.m_Header = hdr_files[0];
                     }
                 }
                 out.synthetic_c_imports.push_back(std::move(synth));
@@ -730,7 +730,7 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
             std::vector<PendingTu> pending;
             const std::string opt_flag = opt_level == 0 ? "-O0" : (opt_level >= 3 ? "-O3" : "-O2");
             const std::string std_flag = "-std=" + effective_std(cs);
-            const std::string lang_flag = cs.lang == "c++" ? "c++" : "c";
+            const std::string lang_flag = cs.m_Lang == "c++" ? "c++" : "c";
             const auto builtin_inc = clang_builtin_include();
             std::string compiler_key = native_tools::identity(native_tools::clang()) + "\n" +
                                        native_tools::identity(native_tools::archiver());
@@ -749,7 +749,7 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
                 const auto& src_digest = *src_digest_res;
                 std::ostringstream key_buf;
                 key_buf << "crux-cobj-2|" << tools << "|" << profile << "|" << target.llvm_triple
-                        << "|" << opt_flag << "|" << debug_level << "|" << cs.lang << "|"
+                        << "|" << opt_flag << "|" << debug_level << "|" << cs.m_Lang << "|"
                         << effective_std(cs) << "|"
                         << (builtin_inc ? builtin_inc->generic_string() : "") << "|" << hash << "|"
                         << idx << "|" << src_digest;
@@ -784,7 +784,7 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
                     "-fdata-sections",
                     "-MD",
                 };
-                if (cs.lang == "c++") {
+                if (cs.m_Lang == "c++") {
                     base_argv.emplace_back("-fno-exceptions");
                     base_argv.emplace_back("-fno-rtti");
                     if (std::string_view(target.os) == "windows") {
@@ -826,7 +826,7 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
                         }
                     }
                 }
-                for (const auto& [k, v] : cs.defines) {
+                for (const auto& [k, v] : cs.m_Defines) {
                     base_argv.push_back(
                         v.empty() ? ("-D" + k) : std::string("-D").append(k).append("=").append(v));
                 }
@@ -880,7 +880,7 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
                     }
                     const auto deps = parse_c_source_depfile(dep_read.m_Text, base, sys_roots);
                     if (!deps) {
-                        record_error(item.idx, deps.error().code, deps.error().what());
+                        record_error(item.idx, deps.error().m_Code, deps.error().what());
                         return false;
                     }
                     std::ostringstream meta_out;
@@ -968,4 +968,4 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
     return out;
 }
 
-} // namespace Agni::project
+} // namespace Agni::Project

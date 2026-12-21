@@ -52,8 +52,8 @@ std::vector<std::string> CollectDependencies(
   }
   const auto notices_path = ThirdPartyNoticesPath(file_request.output);
   for (const auto& file : extra_files) {
-    if (file.path != notices_path) {
-      deps.push_back(file.path);
+    if (file.m_Path != notices_path) {
+      deps.push_back(file.m_Path);
     }
   }
   if (!extra_runtime.empty()) {

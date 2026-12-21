@@ -43,7 +43,7 @@
 
 namespace Agni::cli {
 namespace {
-namespace cp = Agni::project;
+namespace cp = Agni::Project;
 namespace fs = std::filesystem;
 
 struct ProjectEnvironment {
@@ -277,21 +277,21 @@ std::expected<int, cp::Error> RunFix(const ProjectBuild& build,
   const auto& root = build.root;
   std::string fix_cpu;
   std::vector<std::string> fix_target_features;
-  for (const auto& [id, package] : report.graph->packages) {
-    const bool root_pkg = id == report.graph->entry;
+  for (const auto& [id, package] : report.graph->m_Packages) {
+    const bool root_pkg = id == report.graph->m_Entry;
     if (!root_pkg &&
-        (!package.cpus.empty() || !package.target_features.empty())) {
-      return std::unexpected(project::Error(
+        (!package.m_Cpus.empty() || !package.m_TargetFeatures.empty())) {
+      return std::unexpected(Project::Error(
           "PKG0001", "[target.*] cpu / features are root package only; "
                          "dependency " +
-                         package.name + " sets them"));
+                         package.m_Name + " sets them"));
     }
-    if (const auto found = package.cpus.find(build.selected.name);
-        root_pkg && found != package.cpus.end()) {
+    if (const auto found = package.m_Cpus.find(build.selected.name);
+        root_pkg && found != package.m_Cpus.end()) {
       fix_cpu = found->second;
     }
-    if (const auto found = package.target_features.find(build.selected.name);
-        root_pkg && found != package.target_features.end()) {
+    if (const auto found = package.m_TargetFeatures.find(build.selected.name);
+        root_pkg && found != package.m_TargetFeatures.end()) {
       fix_target_features = found->second;
     }
   }
@@ -312,8 +312,8 @@ std::expected<int, cp::Error> RunFix(const ProjectBuild& build,
   if (options.fix.has_migrate) {
     return fixes.RunMigration(options.fix, report);
   }
-  std::vector<project::Graph> fix_test_graphs;
-  project::FeatureSets fix_test_feature_sets = feature_sets;
+  std::vector<Project::Graph> fix_test_graphs;
+  Project::FeatureSets fix_test_feature_sets = feature_sets;
   if (options.check.check_tests) {
     const auto test_files = CollectTestPrograms(root);
     if (!test_files.empty()) {
@@ -473,7 +473,7 @@ int RunProject(const ProjectRequest& invocation) {
   auto emit_error = [&](const cp::Error& error) {
     RecoverDiagnosticStyle(invocation, report);
     const std::string code =
-        error.code.empty() ? std::string("PKG0002") : error.code;
+        error.m_Code.empty() ? std::string("PKG0002") : error.m_Code;
     report.Emit(1, code, error.what());
     return 1;
   };

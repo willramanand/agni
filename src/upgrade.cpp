@@ -40,7 +40,7 @@
 #include <utility>
 #include <vector>
 
-namespace Agni::project {
+namespace Agni::Project {
 namespace fs = std::filesystem;
 namespace {
 
@@ -1384,4 +1384,4 @@ std::expected<UpgradeResult, Error> run_upgrade(const UpgradeOptions& options) {
     return result;
 }
 
-} // namespace Agni::project
+} // namespace Agni::Project

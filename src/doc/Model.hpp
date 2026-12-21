@@ -18,56 +18,68 @@
 #include "source/PackagePlan.hpp"
 #include "source/Span.hpp"
 
-namespace Agni::doc {
+namespace Agni::Doc
+{
 
 // Derived behavioral contract dimensions for `pub fn` items (L5.4 / LD-040).
-enum class ContractLevel : uint8_t { kNo = 0, kMay = 1, kYes = 2 };
-enum class ThreadContract : uint8_t { kAny = 0, kTransfer = 1, kLocal = 2 };
+enum class ContractLevel : uint8_t
+{
+    No = 0,
+    May = 1,
+    Yes = 2
+};
+enum class ThreadContract : uint8_t
+{
+    Any = 0,
+    Transfer = 1,
+    Local = 2
+};
 
-struct ContractCard {
-  ContractLevel alloc = ContractLevel::kNo;
-  ContractLevel panics = ContractLevel::kNo;
-  ContractLevel blocks = ContractLevel::kNo;
-  ThreadContract thread = ThreadContract::kAny;
+struct ContractCard
+{
+    ContractLevel m_Alloc = ContractLevel::No;
+    ContractLevel m_Panics = ContractLevel::No;
+    ContractLevel m_Blocks = ContractLevel::No;
+    ThreadContract m_Thread = ThreadContract::Any;
 };
 
 // NOLINTNEXTLINE(bugprone-exception-escape): std::unordered_map move allocates
 // on MSVC
-struct ContractIndex {
-  std::unordered_map<std::string_view, const Function*> by_link_name;
-  std::unordered_map<const Function*, ContractCard> memo;
+struct ContractIndex
+{
+    std::unordered_map<std::string_view, const Function*> m_ByLinkName;
+    std::unordered_map<const Function*, ContractCard> m_Memo;
 };
 
-ContractIndex BuildContractIndex(const Program& program);
-ContractCard DeriveContract(const Program& program, const Unit& unit,
-                            const Function& fn, ContractIndex* cache = nullptr);
-ContractCard DeriveSignatureContract(const Program& program,
-                                     const Function& fn);
-const char* ContractLevelName(ContractLevel level);
-const char* ThreadContractName(ThreadContract thread);
-std::string ContractSummaryText(const ContractCard& card);
+auto BuildContractIndex(const Program& program) -> ContractIndex;
+auto DeriveContract(const Program& program, const Unit& unit, const Function& fn, ContractIndex* cache = nullptr)
+    -> ContractCard;
+auto DeriveSignatureContract(const Program& program, const Function& fn) -> ContractCard;
+auto ContractLevelName(ContractLevel level) -> const char*;
+auto ThreadContractName(ThreadContract thread) -> const char*;
+auto ContractSummaryText(const ContractCard& card) -> std::string;
 
 // One `{@link path}` / `{@link path label}` in a block's body or tag text, or
 // one `@see path`. `span` covers `path` in the source. `@see` URLs
 // (`scheme://...`) are not links.
-struct DocLink {
-  std::string path, label;
-  Span span;
+struct DocLink
+{
+    std::string m_Path, m_Label;
+    Span m_Span;
 };
 // Links of the `///` block at `doc` of `text`, in source order; none inside ```
 // fences.
-std::vector<DocLink> DocLinks(std::string_view text, Span doc);
+auto DocLinks(std::string_view text, Span doc) -> std::vector<DocLink>;
 
 // Resolves `path` in the scope of `program.units[from]`: a local item, an
 // imported symbol or module alias, a full `a::b::Item` / module path, each
 // optionally followed by `.member` (field, variant or method). Returns the
 // canonical id (`a::b::Item`, `a::b::Type.member`, `a::b`).
-std::optional<std::string> ResolveLink(const Program& program, size_t from,
-                                       std::string_view path);
+auto ResolveLink(const Program& program, size_t from, std::string_view path) -> std::optional<std::string>;
 
 // `a.b` (internal module name) -> `a::b`, package identities spelled for users
 // (display_name).
-std::string SpellModule(std::string_view dotted);
+auto SpellModule(std::string_view dotted) -> std::string;
 
 // The entry package's docs as JSON, schema_version "1.1". Run check_docs first
 // (it attaches the
@@ -75,7 +87,6 @@ std::string SpellModule(std::string_view dotted);
 // by id). `plan` (project builds): the entry package's manifest name + version
 // (D319, D328); without one the name is the entry module path and the version
 // `null`.
-std::string DocJson(const Program& program, const SourcePlan* plan = nullptr,
-                    SourceTexts* sources = nullptr);
+auto DocJson(const Program& program, const SourcePlan* plan = nullptr, SourceTexts* sources = nullptr) -> std::string;
 
-}  // namespace Agni::doc
+} // namespace Agni::Doc

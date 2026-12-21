@@ -9,34 +9,30 @@
 #include "base/Digest.hpp"
 #include "partition/InstanceVerdict.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 
 // --- L4.3 Instance Verdict Cache ---
 
-constexpr size_t kInstanceVerdictMaxBytes = size_t{64} << 20;
-constexpr size_t kInstanceVerdictEntryLimit = size_t{1} << 20;
-constexpr size_t kInstanceVerdictDepLimit = size_t{1} << 16;
+constexpr size_t k_InstanceVerdictMaxBytes = size_t{64} << 20;
+constexpr size_t k_InstanceVerdictEntryLimit = size_t{1} << 20;
+constexpr size_t k_InstanceVerdictDepLimit = size_t{1} << 16;
 
-size_t InstanceVerdictSizeBound(size_t entries);
-bool InstanceVerdictCacheEnabled();
-std::optional<std::filesystem::path> InstanceVerdictCacheDirectory();
+auto InstanceVerdictSizeBound(size_t entries) -> size_t;
+auto InstanceVerdictCacheEnabled() -> bool;
+auto InstanceVerdictCacheDirectory() -> std::optional<std::filesystem::path>;
 
-Digest ComputeInstanceVerdictSlotKey(const Digest& secret,
-                                     const Program& program, bool whole_program,
-                                     bool cross_unit_inline,
-                                     bool recheck_borrows);
+auto ComputeInstanceVerdictSlotKey(const Digest& secret, const Program& program, bool wholeProgram,
+                                   bool crossUnitInline, bool recheckBorrows) -> Digest;
 
-std::optional<std::string> FormatInstanceVerdictCache(
-    const Digest& secret, const InstanceVerdictCache& cache);
-std::optional<InstanceVerdictCache> ParseInstanceVerdictCache(
-    const Digest& secret, std::string_view bytes,
-    size_t max_bytes = kInstanceVerdictMaxBytes);
-std::optional<InstanceVerdictCache> ReadInstanceVerdictCache(
-    const Digest& secret, const std::filesystem::path& file, size_t max_bytes);
-bool WriteInstanceVerdictCache(const Digest& secret,
-                               const std::filesystem::path& dir,
-                               const InstanceVerdictCache& cache);
+auto FormatInstanceVerdictCache(const Digest& secret, const InstanceVerdictCache& cache) -> std::optional<std::string>;
+auto ParseInstanceVerdictCache(const Digest& secret, std::string_view bytes,
+                               size_t maxBytes = k_InstanceVerdictMaxBytes) -> std::optional<InstanceVerdictCache>;
+auto ReadInstanceVerdictCache(const Digest& secret, const std::filesystem::path& file, size_t maxBytes)
+    -> std::optional<InstanceVerdictCache>;
+auto WriteInstanceVerdictCache(const Digest& secret, const std::filesystem::path& dir,
+                               const InstanceVerdictCache& cache) -> bool;
 
-}  // namespace Agni
+} // namespace Agni

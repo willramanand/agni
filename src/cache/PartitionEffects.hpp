@@ -8,11 +8,12 @@
 #include "model/Program.hpp"
 #include "partition/Reachability.hpp"
 
-namespace Agni::cache_internal {
+namespace Agni::CacheInternal
+{
 
-std::string PartitionCompilerFingerprint(const Program& program);
-Digest UnitPlacementDigest(const Digest& secret, const Program& program,
-                           size_t index, const SummaryReachMap* summary_reach);
-Digest DigestFromRaw(std::string_view raw);
+auto PartitionCompilerFingerprint(const Program& program) -> std::string;
+auto UnitPlacementDigest(const Digest& secret, const Program& program, size_t index,
+                         const SummaryReachMap* summaryReach) -> Digest;
+auto DigestFromRaw(std::string_view raw) -> Digest;
 
-}  // namespace Agni::cache_internal
+} // namespace Agni::CacheInternal

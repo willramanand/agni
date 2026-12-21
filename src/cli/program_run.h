@@ -25,7 +25,7 @@ struct ProgramRun {
   const std::filesystem::path& root;
   const std::string& fuzz_directory;
 
-  [[nodiscard]] std::expected<int, project::Error> Execute(
+  [[nodiscard]] std::expected<int, Project::Error> Execute(
       CompileResult& out) const;
 };
 }  // namespace Agni::cli

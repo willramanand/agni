@@ -754,7 +754,7 @@ bool valid_sidecar_filename(std::string_view name) {
 std::string format_dev_deps_sidecar(const Digest& secret, std::string_view filename,
                                     const FileDigest& digest) {
     const std::string body = "file " + std::string(filename) + "\nsize " +
-                             std::to_string(digest.size) + "\nproduct " + ToHex(digest.digest) +
+                             std::to_string(digest.m_Size) + "\nproduct " + ToHex(digest.m_Digest) +
                              '\n';
     return std::string(sidecar_header) + "mac " + ToHex(sidecar_mac(secret, body)) + '\n' + body;
 }
@@ -872,12 +872,12 @@ uint64_t input_file_size_limit(std::string_view path) {
         return SourceSizeLimit();
     }
     if (path.ends_with(".a") || path.ends_with(".lib")) {
-        return kObjectSizeLimit;
+        return k_ObjectSizeLimit;
     }
     if (path.ends_with(".dll") || path.ends_with(".so")) {
-        return std::max<uint64_t>(kObjectSizeLimit, uint64_t{256} << 20U);
+        return std::max<uint64_t>(k_ObjectSizeLimit, uint64_t{256} << 20U);
     }
-    return std::min<uint64_t>(kObjectSizeLimit,
+    return std::min<uint64_t>(k_ObjectSizeLimit,
                               std::max<uint64_t>(SourceSizeLimit(), EmbedSizeLimit()));
 }
 
@@ -936,11 +936,11 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
         note("noop check failed: cannot resolve build context paths");
         return std::nullopt;
     }
-    if (!DigestEqual(recorded->context, InputContext(secret, *context_fields))) {
+    if (!DigestEqual(recorded->m_Context, InputContext(secret, *context_fields))) {
         note("request context changed");
         return std::nullopt;
     }
-    const fs::path recorded_output(recorded->output);
+    const fs::path recorded_output(recorded->m_Output);
     if (request.requested_output.empty()) {
         // The default output (named after the entry module, whose bytes are checked below):
         // refuse a planted link as the slow path does.
@@ -957,35 +957,35 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     }
     // Inputs: validate entry source via clean stat-index lookup when available (zero re-hash),
     // otherwise read_bounded once and seed stat-index when outside the racily-clean window.
-    const auto& first = recorded->files.front();
+    const auto& first = recorded->m_Files.front();
     uint64_t entry_streamed = 0;
     bool entry_matched = false;
     std::optional<FileStatMeta> entry_stat_before;
-    if (first.path == request.source_path) {
+    if (first.m_Path == request.source_path) {
         if (const auto cached_entry = stat_index.CachedProductDigest(
                 request.source_path, SourceSizeLimit(), &entry_stat_before)) {
-            if (cached_entry->size == first.size &&
-                DigestEqual(cached_entry->digest, first.digest)) {
+            if (cached_entry->m_Size == first.m_Size &&
+                DigestEqual(cached_entry->m_Digest, first.m_Digest)) {
                 entry_matched = true;
             }
         }
     }
     if (!entry_matched) {
         entry_read = ReadBounded(request.source_path, SourceSizeLimit());
-        if (entry_read->m_Status != BoundedRead::Status::Ok || first.path != request.source_path ||
-            first.size != entry_read->m_Text.size() ||
-            !DigestEqual(first.digest, ProductDigest(secret, entry_read->m_Text))) {
+        if (entry_read->m_Status != BoundedRead::Status::Ok || first.m_Path != request.source_path ||
+            first.m_Size != entry_read->m_Text.size() ||
+            !DigestEqual(first.m_Digest, ProductDigest(secret, entry_read->m_Text))) {
             note("source/vendor file changed or exceeded limit: " + request.source_path);
             return std::nullopt;
         }
         entry_streamed = entry_read->m_Text.size();
         stat_index.SeedIfClean(request.source_path, entry_stat_before, entry_read->m_Text,
-                                 first.digest);
+                                 first.m_Digest);
     }
     // The other sources and the probes are independent reads: checked on the worker pool (-j),
     // stopping at the first difference (100k: ~1400 probes, ~200 files).
-    const size_t other_files = recorded->files.size() - 1;
-    const size_t items = other_files + recorded->probes.size();
+    const size_t other_files = recorded->m_Files.size() - 1;
+    const size_t items = other_files + recorded->m_Probes.size();
     std::atomic<bool> unchanged{true};
     std::atomic<uint64_t> other_bytes_streamed{0};
     std::mutex explain_mu;
@@ -996,24 +996,24 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
             items, [&](size_t item) {
             bool equal = false;
             if (item < other_files) {
-                const auto& file = recorded->files[item + 1];
+                const auto& file = recorded->m_Files[item + 1];
                 uint64_t file_streamed = 0;
                 const auto now = stat_index.ProductDigestOf(
-                    file.path, input_file_size_limit(file.path), nullptr, &file_streamed);
+                    file.m_Path, input_file_size_limit(file.m_Path), nullptr, &file_streamed);
                 if (file_streamed > 0) {
                     other_bytes_streamed.fetch_add(file_streamed, std::memory_order_relaxed);
                 }
-                equal = now && now->size == file.size && DigestEqual(now->digest, file.digest);
+                equal = now && now->m_Size == file.m_Size && DigestEqual(now->m_Digest, file.m_Digest);
                 if (!equal && explain) {
                     const std::lock_guard<std::mutex> lock(explain_mu);
                     if (item < first_mismatch) {
                         first_mismatch = item;
                         mismatch_reason =
-                            "source/vendor file changed or exceeded limit: " + file.path;
+                            "source/vendor file changed or exceeded limit: " + file.m_Path;
                     }
                 }
             } else {
-                const auto& probe = recorded->probes[item - other_files];
+                const auto& probe = recorded->m_Probes[item - other_files];
                 equal = EvaluateProbe(probe) == probe.m_Result;
                 if (!equal && explain) {
                     const std::lock_guard<std::mutex> lock(explain_mu);
@@ -1059,8 +1059,8 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
         std::error_code absent;
         const auto dest_size = fs::file_size(dest, absent);
         if (!absent) {
-            for (const auto& file : recorded->files) {
-                if (file.size == dest_size && SamePath(dest, file.path)) {
+            for (const auto& file : recorded->m_Files) {
+                if (file.m_Size == dest_size && SamePath(dest, file.m_Path)) {
                     note(std::string(label) +
                          " path conflicts with build input or output: " + dest.string());
                     return false;
@@ -1096,7 +1096,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
         return std::nullopt;
     }
     const auto executable = stat_index.ProductDigestOf(recorded_output, UINT64_MAX);
-    if (!executable || !DigestEqual(executable->digest, recorded->executable)) {
+    if (!executable || !DigestEqual(executable->m_Digest, recorded->m_Executable)) {
         note("output binary modified/missing: " + recorded_output.string());
         return std::nullopt;
     }
@@ -1120,9 +1120,9 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
         return std::nullopt;
     }
     const auto cgu_manifest_digest = stat_index.ProductDigestOf(
-        cgu_manifest_path, ManifestSizeBound(ManifestReadEntries(recorded->cgu_count)));
+        cgu_manifest_path, ManifestSizeBound(ManifestReadEntries(recorded->m_CguCount)));
     if (!cgu_manifest_digest ||
-        !DigestEqual(cgu_manifest_digest->digest, recorded->cgu_manifest)) {
+        !DigestEqual(cgu_manifest_digest->m_Digest, recorded->m_CguManifest)) {
         note("cgu manifest mismatch");
         return std::nullopt;
     }
@@ -1136,21 +1136,21 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     // read 0 source bytes).
     timings.counters.bytes_hashed +=
         entry_streamed + other_bytes_streamed.load(std::memory_order_relaxed);
-    timings.counters.cgus_reused += recorded->cgu_count;
+    timings.counters.cgus_reused += recorded->m_CguCount;
     timings.hit = true;
-    note("noop manifest hit (" + std::to_string(recorded->files.size()) + " inputs verified)");
+    note("noop manifest hit (" + std::to_string(recorded->m_Files.size()) + " inputs verified)");
     if (explain) {
         *explain += timings.counters.explain_objects();
     }
     std::vector<std::string> dep_inputs;
-    dep_inputs.reserve(recorded->files.size() + request.link_archives.size() + 2);
+    dep_inputs.reserve(recorded->m_Files.size() + request.link_archives.size() + 2);
     const std::string notices_file =
         (recorded_output.parent_path() /
          (recorded_output.filename().string() + ".THIRD_PARTY_NOTICES.txt"))
             .string();
-    for (const auto& file : recorded->files) {
-        if (file.path != notices_file) {
-            dep_inputs.push_back(file.path);
+    for (const auto& file : recorded->m_Files) {
+        if (file.m_Path != notices_file) {
+            dep_inputs.push_back(file.m_Path);
         }
     }
     if (!request.source_plan_path.empty()) {
@@ -1165,7 +1165,7 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     for (const auto& archive : request.link_archives) {
         dep_inputs.push_back(archive);
     }
-    return NoopHit{recorded_output, recorded->cgu_count, std::move(dep_inputs)};
+    return NoopHit{recorded_output, recorded->m_CguCount, std::move(dep_inputs)};
 }
 } // namespace
 

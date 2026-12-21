@@ -8,9 +8,10 @@
 #include "package/Error.hpp"
 #include "toml_include.hpp"
 
-namespace Agni::project::internal {
+namespace Agni::Project::Internal
+{
 
-[[nodiscard]] std::expected<std::map<std::string, CSource>, Error>
-CSourcesFromToml(const toml::node& node);
+[[nodiscard]]
+auto CSourcesFromToml(const toml::node& node) -> std::expected<std::map<std::string, CSource>, Error>;
 
-}  // namespace Agni::project::internal
+} // namespace Agni::Project::Internal

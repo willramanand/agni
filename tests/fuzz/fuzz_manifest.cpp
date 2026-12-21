@@ -68,12 +68,12 @@ std::string sign(const Digest& key, std::string_view body) {
 // small-bound parse accepted it.
 bool exercise(std::string_view bytes) {
     bool accepted_small = false;
-    for (const size_t bound : {small_bound, Agni::kManifestEntryLimit}) {
+    for (const size_t bound : {small_bound, Agni::k_ManifestEntryLimit}) {
         const auto parsed = Agni::ParseManifest(secret, bytes, bound);
         if (!parsed) {
             continue;
         }
-        require(parsed->cgus.size() <= bound, "accepted more entries than the bound");
+        require(parsed->m_Cgus.size() <= bound, "accepted more entries than the bound");
         const auto text = Agni::FormatManifest(secret, *parsed);
         require(text && *text == bytes, "accepted bytes are not the canonical encoding");
         require(!Agni::ParseManifest(foreign, bytes, bound), "a foreign secret accepted it");
@@ -99,7 +99,7 @@ bool exercise_input(std::string_view bytes) {
             continue;
         }
         require(bytes.size() <= bound, "input: accepted more bytes than the bound");
-        require(!parsed->files.empty() && parsed->cgu_count <= Agni::kManifestEntryLimit,
+        require(!parsed->m_Files.empty() && parsed->m_CguCount <= Agni::k_ManifestEntryLimit,
                 "input: accepted an unwritable manifest");
         const auto text = Agni::FormatInputManifest(secret, *parsed, bound);
         require(text && *text == bytes, "input: accepted bytes are not the canonical encoding");
@@ -130,15 +130,15 @@ std::string line(const Digest& key, const Digest& digest, std::string_view size)
 }
 template <class Put> void write_input_seeds(const Put& put) {
     Agni::InputManifest valid;
-    valid.context = make_key(60);
-    valid.output = "out/app.exe";
-    valid.cgu_manifest = make_key(61);
-    valid.cgu_count = 3;
-    valid.executable = make_key(62);
-    valid.files.push_back({"main.agni", 42, make_key(63)});
-    valid.files.push_back({"dep 1:\n.agni", Agni::kObjectSizeLimit, make_key(64)});
-    valid.probes.push_back({Agni::InputProbe::Kind::Exists, "dep.crn", "", "0"});
-    valid.probes.push_back({Agni::InputProbe::Kind::Equivalent, "a", "b", "1"});
+    valid.m_Context = make_key(60);
+    valid.m_Output = "out/app.exe";
+    valid.m_CguManifest = make_key(61);
+    valid.m_CguCount = 3;
+    valid.m_Executable = make_key(62);
+    valid.m_Files.push_back({"main.agni", 42, make_key(63)});
+    valid.m_Files.push_back({"dep 1:\n.agni", Agni::k_ObjectSizeLimit, make_key(64)});
+    valid.m_Probes.push_back({Agni::InputProbe::Kind::Exists, "dep.crn", "", "0"});
+    valid.m_Probes.push_back({Agni::InputProbe::Kind::Equivalent, "a", "b", "1"});
     const auto text = Agni::FormatInputManifest(secret, valid, small_input_bound).value();
     const auto head = "context " + Agni::ToHex(make_key(60)) + "\noutput 0:\ncgus " +
                       Agni::ToHex(make_key(61)) + " 0\nexe " + Agni::ToHex(make_key(62)) + '\n';
@@ -163,7 +163,7 @@ template <class Put> void write_input_seeds(const Put& put) {
         sign_input(secret, head + "file " + Agni::ToHex(make_key(63)) + " 1 99:main.agni\nend\n"));
     put("refuse-input-size-over-limit",
         sign_input(secret, head + "file " + Agni::ToHex(make_key(63)) + ' ' +
-                               std::to_string(Agni::kObjectSizeLimit + 1) +
+                               std::to_string(Agni::k_ObjectSizeLimit + 1) +
                                " 7:main.agni\nend\n"));
     put("refuse-input-leading-zero",
         sign_input(secret, head + "file " + Agni::ToHex(make_key(63)) + " 01 7:main.agni\nend\n"));
@@ -176,7 +176,7 @@ template <class Put> void write_input_seeds(const Put& put) {
     put("refuse-input-cgu-count",
         sign_input(secret, "context " + Agni::ToHex(make_key(60)) + "\noutput 0:\ncgus " +
                                Agni::ToHex(make_key(61)) + ' ' +
-                               std::to_string(Agni::kManifestEntryLimit + 1) + "\nexe " +
+                               std::to_string(Agni::k_ManifestEntryLimit + 1) + "\nexe " +
                                Agni::ToHex(make_key(62)) + '\n' + file + "end\n"));
 }
 int write_seeds(const std::filesystem::path& directory) {
@@ -189,10 +189,10 @@ int write_seeds(const std::filesystem::path& directory) {
     };
     Agni::Manifest valid;
     for (unsigned char i = 0; i < small_bound; ++i) {
-        valid.cgus.push_back({make_key(static_cast<unsigned char>(10 + i)),
+        valid.m_Cgus.push_back({make_key(static_cast<unsigned char>(10 + i)),
                               make_key(static_cast<unsigned char>(20 + i)), 4096u + i});
     }
-    valid.executable = make_key(30);
+    valid.m_Executable = make_key(30);
     const auto text = Agni::FormatManifest(secret, valid).value();
     const auto exe = "exe " + Agni::ToHex(make_key(30)) + '\n';
     const auto key = make_key(40), digest = make_key(41);
@@ -200,7 +200,7 @@ int write_seeds(const std::filesystem::path& directory) {
     put("accept-valid", text);
     put("accept-no-cgus", sign(secret, exe));
     put("accept-size-limit",
-        sign(secret, line(key, digest, std::to_string(Agni::kObjectSizeLimit)) + exe));
+        sign(secret, line(key, digest, std::to_string(Agni::k_ObjectSizeLimit)) + exe));
     put("refuse-truncated", text.substr(0, text.size() - 1));
     put("refuse-empty", "");
     put("refuse-header-only", "crux-cgu-manifest 4\n");
@@ -227,7 +227,7 @@ int write_seeds(const std::filesystem::path& directory) {
     put("refuse-upper-hex",
         sign(secret, "cgu " + upper + ' ' + Agni::ToHex(digest) + " 1\n" + exe));
     put("refuse-size-over-limit",
-        sign(secret, line(key, digest, std::to_string(Agni::kObjectSizeLimit + 1)) + exe));
+        sign(secret, line(key, digest, std::to_string(Agni::k_ObjectSizeLimit + 1)) + exe));
     put("refuse-leading-zero", sign(secret, line(key, digest, "01") + exe));
     put("refuse-path",
         sign(secret, "cgu ../" + hex.substr(3) + ' ' + Agni::ToHex(digest) + " 1\n" + exe));

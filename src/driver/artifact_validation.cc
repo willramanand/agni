@@ -97,13 +97,13 @@ struct ValidationPass final : ArtifactValidation {
     std::map<Digest, const CopyRecord*> by_base;
     if (cache_state.copy_records) {
       for (const auto& record : *cache_state.copy_records) {
-        by_base.emplace(record.base, &record);
+        by_base.emplace(record.m_Base, &record);
       }
     }
     for (size_t i = 0; i < cgu_count; ++i) {
       if (const auto found = by_base.find(artifacts.base_keys[i]);
           found != by_base.end()) {
-        artifacts.callees[i] = found->second->callees;
+        artifacts.callees[i] = found->second->m_Callees;
         const size_t cgu_unit =
             (cgus.m_Cgus[i].m_WholeProgram || cgus.m_Cgus[i].m_Instances)
                 ? SIZE_MAX
@@ -152,7 +152,7 @@ struct ValidationPass final : ArtifactValidation {
           std_hits[i] = snapshots.std_cache->MaterializeObject(
               artifacts.keys[i],
               cache_state.store.ObjectPath(artifacts.keys[i]),
-              &reads[i].bytes_streamed);
+              &reads[i].m_BytesStreamed);
           return true;
         });
       }
@@ -173,41 +173,41 @@ struct ValidationPass final : ArtifactValidation {
       const auto found = recorded.find(artifacts.keys[i]);
       if (present[i] != 0) {
         artifacts.reused[i] = true;
-        artifacts.digests[i] = found->second->digest;
-        artifacts.sizes[i] = found->second->size;
+        artifacts.digests[i] = found->second->m_Digest;
+        artifacts.sizes[i] = found->second->m_Size;
         artifacts.objects[i] = cache_state.store.ObjectPath(artifacts.keys[i]);
       } else if (std_hits[i]) {
         artifacts.reused[i] = true;
         artifacts.std_reused[i] = true;
-        artifacts.digests[i] = std_hits[i]->digest;
-        artifacts.sizes[i] = std_hits[i]->size;
+        artifacts.digests[i] = std_hits[i]->m_Digest;
+        artifacts.sizes[i] = std_hits[i]->m_Size;
         artifacts.objects[i] = cache_state.store.ObjectPath(artifacts.keys[i]);
       } else if (const ManifestEntry* old =
                      stale_fault && cache_state.manifest &&
-                             i < cache_state.manifest->cgus.size()
-                         ? &cache_state.manifest->cgus[i]
+                             i < cache_state.manifest->m_Cgus.size()
+                         ? &cache_state.manifest->m_Cgus[i]
                          : nullptr;
-                 old && cache_state.store.Get(old->key, old->digest, old->size,
+                 old && cache_state.store.Get(old->m_Key, old->m_Digest, old->m_Size,
                                               nullptr, &reads[i])) {
         artifacts.reused[i] = true;
-        artifacts.digests[i] = old->digest;
-        artifacts.sizes[i] = old->size;
-        artifacts.objects[i] = cache_state.store.ObjectPath(old->key);
+        artifacts.digests[i] = old->m_Digest;
+        artifacts.sizes[i] = old->m_Size;
+        artifacts.objects[i] = cache_state.store.ObjectPath(old->m_Key);
       } else {
         artifacts.misses.push_back(i);
       }
       if (artifacts.reused[i]) {
         timings.counters.object_bytes_reused += artifacts.sizes[i];
       }
-      timings.counters.object_digest_hits += reads[i].digest_hit ? 1 : 0;
-      timings.counters.object_bytes_streamed += reads[i].bytes_streamed;
+      timings.counters.object_digest_hits += reads[i].m_DigestHit ? 1 : 0;
+      timings.counters.object_bytes_streamed += reads[i].m_BytesStreamed;
     }
   }
   bool CheckObjects() {
     std::map<Digest, const ManifestEntry*> recorded;
     if (cache_state.manifest) {
-      for (const auto& entry : cache_state.manifest->cgus) {
-        recorded.emplace(entry.key, &entry);
+      for (const auto& entry : cache_state.manifest->m_Cgus) {
+        recorded.emplace(entry.m_Key, &entry);
       }
     }
     // Every reused object is verified against its MAC'd record (with stat-index
@@ -230,8 +230,8 @@ struct ValidationPass final : ArtifactValidation {
             cgu_count, [&](size_t i) {
               present[i] = entries[i] &&
                                    cache_state.store.Get(
-                                       artifacts.keys[i], entries[i]->digest,
-                                       entries[i]->size,
+                                       artifacts.keys[i], entries[i]->m_Digest,
+                                       entries[i]->m_Size,
                                        &cache_state.stat_index, &reads[i])
                                ? 1
                                : 0;
@@ -300,7 +300,7 @@ struct ValidationPass final : ArtifactValidation {
         ExecutableRecord(cache_state.secret, build_identity.link_identity,
                          artifacts.keys, file_request.output);
     const bool exe_match =
-        record && DigestEqual(*record, cache_state.manifest->executable);
+        record && DigestEqual(*record, cache_state.manifest->m_Executable);
     const bool lib_missing =
         library_products_missing(*file_plan.selected, file_request.library_kind,
                                  "", file_plan.debug_name, file_request.output);
@@ -338,8 +338,8 @@ struct ValidationPass final : ArtifactValidation {
               if (!rt_ec && fs::is_regular_file(st) && !fs::is_symlink(st)) {
                 if (const auto rt_dig = cache_state.stat_index.ProductDigestOf(
                         rt_file, k_DevDepsMaxBytes);
-                    rt_dig && rt_dig->size == parsed->digest.size &&
-                    DigestEqual(rt_dig->digest, parsed->digest.digest)) {
+                    rt_dig && rt_dig->m_Size == parsed->digest.m_Size &&
+                    DigestEqual(rt_dig->m_Digest, parsed->digest.m_Digest)) {
                   cache_state.placed_dev_deps_runtime = rt_file;
                   cache_state.placed_dev_deps_digest = *rt_dig;
                   dev_deps_missing = false;
@@ -397,8 +397,8 @@ struct ValidationPass final : ArtifactValidation {
         const auto& cgu = cgus.m_Cgus[i];
         if (cgu.m_WholeProgram ||
             (!cgu.m_Instances &&
-             cgu.m_Unit < warm.cached->unit_had_skipped_bodies.size() &&
-             warm.cached->unit_had_skipped_bodies[cgu.m_Unit])) {
+             cgu.m_Unit < warm.cached->m_UnitHadSkippedBodies.size() &&
+             warm.cached->m_UnitHadSkippedBodies[cgu.m_Unit])) {
           return std::unexpected(SummaryStale{});
         }
       }

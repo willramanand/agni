@@ -102,11 +102,11 @@ struct ProjectUpgradeOptions {
 
 struct ProjectOptions {
   ProjectOptions() = default;
-  [[nodiscard]] static std::expected<ProjectOptions, project::Error> Parse(
+  [[nodiscard]] static std::expected<ProjectOptions, Project::Error> Parse(
       const ProjectRequest& invocation, ProjectReportOptions& report);
 
   // Command-specific checks follow help, version and target resolution.
-  [[nodiscard]] std::expected<void, project::Error> ValidateForCommand(
+  [[nodiscard]] std::expected<void, Project::Error> ValidateForCommand(
       const ProjectReportOptions& report) const;
 
   std::filesystem::path manifest, path, doc_out;

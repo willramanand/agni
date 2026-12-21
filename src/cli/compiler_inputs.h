@@ -10,7 +10,7 @@
 
 #include "package/Error.hpp"
 
-namespace Agni::project {
+namespace Agni::Project {
 struct Package;
 }
 
@@ -18,7 +18,7 @@ namespace Agni::cli {
 // Own one isolated command input until the compiler has consumed it.
 class PlanFile {
  public:
-  [[nodiscard]] static std::expected<PlanFile, project::Error> Create(
+  [[nodiscard]] static std::expected<PlanFile, Project::Error> Create(
       const std::string& data);
   PlanFile(const PlanFile&) = delete;
   PlanFile& operator=(const PlanFile&) = delete;
@@ -36,11 +36,11 @@ class PlanFile {
 };
 
 // Preserve mtimes of unchanged generated C bindings and test bundles.
-[[nodiscard]] std::expected<bool, project::Error> WriteGeneratedFileIfChanged(
+[[nodiscard]] std::expected<bool, Project::Error> WriteGeneratedFileIfChanged(
     const std::filesystem::path& destination, std::string_view content);
 
-[[nodiscard]] std::expected<std::vector<std::string>, project::Error>
-TestModuleNames(const project::Package& package);
+[[nodiscard]] std::expected<std::vector<std::string>, Project::Error>
+TestModuleNames(const Project::Package& package);
 
 std::filesystem::path ResolveBuildRoot(
     const std::filesystem::path& root, const std::string& cli_build_dir,

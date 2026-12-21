@@ -131,7 +131,7 @@ std::expected<Partition, ReachabilityError> TryPlanPartition(
           } else {
             const auto t2 = std::chrono::steady_clock::now();
             if (DigestEqual(candidate->m_ProgramDigest,
-                            key_info->program_digest) &&
+                            key_info->m_ProgramDigest) &&
                 MaterializePartitionMemo(program, *candidate, result,
                                          counters)) {
               const auto t3 = std::chrono::steady_clock::now();
@@ -156,10 +156,10 @@ std::expected<Partition, ReachabilityError> TryPlanPartition(
               size_t mismatch_u = SIZE_MAX;
               for (size_t u = 0; u < program.m_Units.size() &&
                                  u < candidate->m_UnitPlacements.size() &&
-                                 u < key_info->unit_placements.size();
+                                 u < key_info->m_UnitPlacements.size();
                    ++u) {
                 if (!DigestEqual(candidate->m_UnitPlacements[u],
-                                 key_info->unit_placements[u])) {
+                                 key_info->m_UnitPlacements[u])) {
                   mismatch_u = u;
                   break;
                 }
@@ -224,10 +224,10 @@ std::expected<Partition, ReachabilityError> TryPlanPartition(
       }
     } else {
       PartitionMemo out_memo;
-      out_memo.m_SlotKey = key_info->slot_key;
-      out_memo.m_ProgramDigest = key_info->program_digest;
-      out_memo.m_UnitInputs = std::move(key_info->unit_inputs);
-      out_memo.m_UnitPlacements = std::move(key_info->unit_placements);
+      out_memo.m_SlotKey = key_info->m_SlotKey;
+      out_memo.m_ProgramDigest = key_info->m_ProgramDigest;
+      out_memo.m_UnitInputs = std::move(key_info->m_UnitInputs);
+      out_memo.m_UnitPlacements = std::move(key_info->m_UnitPlacements);
       if (CapturePartitionMemo(program, result, *plan, out_memo) &&
           WritePartitionMemo(*memo_secret, *memo_dir, out_memo) && trace_memo) {
         std::cerr << "[partition-memo] written "

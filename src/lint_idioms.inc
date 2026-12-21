@@ -1,20 +1,20 @@
 // Methods of Linter, run as part of its checked statement/expression walk.
 // Never build a new frontend or reparse a proposed replacement here.
 bool enabled(Idiom rule) const {
-    return rules.policy.settings[static_cast<size_t>(rule)].level != LintLevel::Off;
+    return rules.m_Policy.settings[static_cast<size_t>(rule)].level != LintLevel::Off;
 }
 bool comment_in(Span span) const {
-    const auto it = std::lower_bound(index.comments.begin(), index.comments.end(), span.m_Start,
+    const auto it = std::lower_bound(index.m_Comments.begin(), index.m_Comments.end(), span.m_Start,
                                      [](Span c, size_t pos) { return c.m_End <= pos; });
-    return it != index.comments.end() && it->m_Start < span.m_End;
+    return it != index.m_Comments.end() && it->m_Start < span.m_End;
 }
 void suggest(Idiom id, Span span, Span site, std::string message,
              std::optional<std::string> edit = {}, Span related = {}) {
     if (span.m_Start >= span.m_End || span.m_End > source.m_Text.size() || is_inactive(span)) {
         return;
     }
-    const auto& rule = idiom_rule(id);
-    const auto level = rules.policy.settings[static_cast<size_t>(id)].level;
+    const auto& rule = IdiomRule(id);
+    const auto level = rules.m_Policy.settings[static_cast<size_t>(id)].level;
     if (level == LintLevel::Off) {
         return;
     }
@@ -28,7 +28,7 @@ void suggest(Idiom id, Span span, Span site, std::string message,
         d.m_Related.emplace_back(source.Locate(related), "related branch or operation");
     }
     d.m_Facts.emplace(rule.kind, rule.name, "lint");
-    rules.report(std::move(d), rule, level, site, current_fn_span);
+    rules.Report(std::move(d), rule, level, site, current_fn_span);
 }
 static bool simple_value(const Expr& e) {
     if (e.m_Kind == Expr::Kind::Name) {
@@ -79,7 +79,7 @@ bool visible_method(std::string_view method, std::optional<const Function*>& cac
     if (!cached) {
         const auto lookup = [&](const Unit& owner) -> const Function* {
             if (!owner.m_ShippedStd ||
-                std::ranges::find(rules.unused_modules, &owner) != rules.unused_modules.end()) {
+                std::ranges::find(rules.m_UnusedModules, &owner) != rules.m_UnusedModules.end()) {
                 return nullptr;
             }
             for (const auto& f : owner.m_Module.m_Functions) {
@@ -132,14 +132,14 @@ void length_test(const Expr& e, Span site) {
     // The normalized receiver can inherit the entire call's span. The checked name
     // identifies the local. Offer an edit only when the source mapping is exact.
     const std::string replacement = (negate ? "!" : "") + base->m_Text + ".is_empty()";
-    const bool exact = text_of(source, len.m_Span) == base->m_Text + ".len()" && !e.m_Parenthesized &&
+    const bool exact = TextOf(source, len.m_Span) == base->m_Text + ".len()" && !e.m_Parenthesized &&
                        !len.m_Parenthesized;
     suggest(Idiom::len_zero, e.m_Span, site, "test the slice directly with " + replacement,
             exact ? std::optional<std::string>(replacement) : std::nullopt);
 }
 void guards(const Stmt& st, const Stmt* next) {
     if (!enclosing || !st.m_Condition || !st.m_Body || is_inactive(st.m_Span) ||
-        condition_gated_block(source, *st.m_Body)) {
+        ConditionGatedBlock(source, *st.m_Body)) {
         return;
     }
     const auto& cond = *st.m_Condition;
@@ -165,8 +165,8 @@ void guards(const Stmt& st, const Stmt* next) {
         no->m_Kind == Expr::Kind::Boolean && yes->m_Text != no->m_Text && enclosing->m_Result == Type{"bool"} &&
         yes->m_Type == enclosing->m_Result && no->m_Type == enclosing->m_Result) {
         const Span whole{st.m_Span.m_Start, st.m_Otherwise ? st.m_Span.m_End : alternate->m_Span.m_End};
-        const auto operand = text_of(source, cond.m_Span);
-        const auto original = text_of(source, whole);
+        const auto operand = TextOf(source, cond.m_Span);
+        const auto original = TextOf(source, whole);
         std::optional<std::string> edit;
         if (!operand.empty() && original.starts_with("if") &&
             original.ends_with(st.m_Otherwise ? "}" : ";") && !comment_in(whole)) {
@@ -208,8 +208,8 @@ void guards(const Stmt& st, const Stmt* next) {
                 "assign this local once from an if expression", {}, alternate->m_Span);
     }
     if (enabled(Idiom::else_after_exit) && first && alternate &&
-        stmt_terminates(source, *st.m_Body) && first->m_Kind == Stmt::Kind::Return &&
-        alternate->m_Kind == Stmt::Kind::Return && !condition_gated_block(source, *st.m_Otherwise)) {
+        StmtTerminates(source, *st.m_Body) && first->m_Kind == Stmt::Kind::Return &&
+        alternate->m_Kind == Stmt::Kind::Return && !ConditionGatedBlock(source, *st.m_Otherwise)) {
         suggest(Idiom::else_after_exit, st.m_Otherwise->m_Span, st.m_Span,
                 "the first branch returns. Move the final return after the if", {}, first->m_Span);
     }
@@ -285,7 +285,7 @@ void result_match(const Expr& e, Span statement) {
     if (enabled(Idiom::nested_success_path) && e.m_StatementMatch && ok.m_Body &&
         ok.m_Symbols.front() >= 0 && ok.m_Body->m_Kind == Stmt::Kind::Block &&
         ok.m_Body->m_Statements.size() == 2 && !ok.m_Body->m_UnsafeBlock &&
-        !condition_gated_block(source, *ok.m_Body) && !condition_gated_block(source, *err.m_Body)) {
+        !ConditionGatedBlock(source, *ok.m_Body) && !ConditionGatedBlock(source, *err.m_Body)) {
         const auto& first = *ok.m_Body->m_Statements[0];
         const auto& last = *ok.m_Body->m_Statements[1];
         if (first.m_Kind == Stmt::Kind::Binding && scalar_value(first.m_Type) && !first.m_AsyncLet &&
@@ -365,7 +365,7 @@ void optional_result(const Stmt& st, const Stmt* next) {
         !enclosing->m_Result.m_Element || success->m_Type != *enclosing->m_Result.m_Element || !failure ||
         failure->m_Kind != Expr::Kind::Variant || !failure->m_Args.empty() || !failure->m_Type.Copyable() ||
         failure->m_Type.NeedsCleanup() || !enclosing->m_Result.m_Error ||
-        failure->m_Type != *enclosing->m_Result.m_Error || condition_gated_block(source, *st.m_Body)) {
+        failure->m_Type != *enclosing->m_Result.m_Error || ConditionGatedBlock(source, *st.m_Body)) {
         return;
     }
     suggest(Idiom::manual_ok_or, st.m_Span, st.m_Span,
@@ -438,7 +438,7 @@ bool manual_index(const Stmt& st) {
         loop->m_Condition->m_Kind != Expr::Kind::Binary || loop->m_Condition->m_Text != "<" ||
         !bound_value(loop->m_Condition->m_Args.front().Get(), init->m_Symbol) ||
         !unit_step(loop->m_Increment.Get(), init->m_Symbol) || action->m_Place->m_Symbol == induction ||
-        !loop->m_Body || condition_gated_block(source, *loop->m_Body)) {
+        !loop->m_Body || ConditionGatedBlock(source, *loop->m_Body)) {
         return false;
     }
     const auto* xs = underlying_slice(*length->m_Args[0]);
@@ -458,17 +458,17 @@ void while_range(const Stmt& counter, const Stmt& loop) {
         loop.m_Condition->m_Args.size() != 2 ||
         !bound_value(loop.m_Condition->m_Args[0].Get(), counter.m_Symbol) || !loop.m_Body ||
         loop.m_Body->m_UnsafeBlock || loop.m_Body->m_Statements.size() != 2 ||
-        condition_gated_block(source, *loop.m_Body)) {
+        ConditionGatedBlock(source, *loop.m_Body)) {
         return;
     }
     const auto& limit = *loop.m_Condition->m_Args[1];
     const auto& first = loop.m_Body->m_Statements.front();
     const auto& last = loop.m_Body->m_Statements.back();
-    const auto use = used_symbols.lookup(counter.m_Symbol);
+    const auto use = used_symbols.Lookup(counter.m_Symbol);
     if (limit.m_Kind != Expr::Kind::Name || limit.m_Symbol < 0 || limit.m_Type != counter.m_Type ||
         limit.m_Symbol == counter.m_Symbol || !bound_value(addend(first.Get()), counter.m_Symbol) ||
         first->m_Place->m_Symbol == limit.m_Symbol || first->m_Place->m_Symbol == counter.m_Symbol ||
-        !unit_step(last.Get(), counter.m_Symbol) || !use || use->last > loop.m_Span.m_End ||
+        !unit_step(last.Get(), counter.m_Symbol) || !use || use->m_Last > loop.m_Span.m_End ||
         used_in_inactive_block(counter.m_Name.Str())) {
         return;
     }
@@ -478,14 +478,14 @@ void while_range(const Stmt& counter, const Stmt& loop) {
             {}, counter.m_Span);
 }
 bool standard_call(const Expr& call, std::string_view name) {
-    const auto* target = targets.find(program, call);
-    return target && target->owner->m_ShippedStd && target->function->m_Name == name;
+    const auto* target = targets.Find(program, call);
+    return target && target->m_Owner->m_ShippedStd && target->m_Function->m_Name == name;
 }
 void iterator_loop(const Stmt& st) {
     if (!enabled(Idiom::manual_iterator_loop) || !st.m_Condition ||
         st.m_Condition->m_Kind != Expr::Kind::Boolean || st.m_Condition->m_Text != "true" || !st.m_Body ||
         st.m_Body->m_UnsafeBlock || st.m_Body->m_Statements.size() != 3 ||
-        condition_gated_block(source, *st.m_Body)) {
+        ConditionGatedBlock(source, *st.m_Body)) {
         return;
     }
     const auto& step = *st.m_Body->m_Statements[0];
@@ -512,8 +512,8 @@ void iterator_loop(const Stmt& st) {
         // The guarded binding can replace both tests only if the body neither advances
         // the iterator again nor retains a separate reference to the old optional.
         const auto last_in_loop = [&](int symbol, Span at) {
-            auto it = used_symbols.lookup(symbol);
-            return it && it->last <= at.m_End;
+            auto it = used_symbols.Lookup(symbol);
+            return it && it->m_Last <= at.m_End;
         };
         if (!last_in_loop(step.m_Symbol, final.m_Condition->m_Span) ||
             !last_in_loop(borrow.m_Args[0]->m_Symbol, step.m_Expr->m_Span) ||
@@ -584,7 +584,7 @@ void boolean_runs(const Expr& call, Span statement) {
         const auto& e = *call.m_Args[i];
         return e.m_Kind == Expr::Kind::Boolean && e.m_Type == Type{"bool"} &&
                e.m_Span.m_Start >= call.m_Span.m_Start && e.m_Span.m_End <= call.m_Span.m_End &&
-               e.m_Span.m_Start < e.m_Span.m_End && text_of(source, e.m_Span) == e.m_Text;
+               e.m_Span.m_Start < e.m_Span.m_End && TextOf(source, e.m_Span) == e.m_Text;
     };
     for (size_t i = 0; i < call.m_Args.size();) {
         const size_t first = i++;
@@ -597,11 +597,11 @@ void boolean_runs(const Expr& call, Span statement) {
         if (i - first < 2) {
             continue;
         }
-        const auto* target = targets.find(program, call);
+        const auto* target = targets.Find(program, call);
         if (!target || flag_wrapper(call)) {
             return;
         }
-        const auto& f = *target->function;
+        const auto& f = *target->m_Function;
         if (f.m_Parameters.size() != call.m_Args.size() || f.m_Name.starts_with('$') ||
             !f.m_Generics.empty() || f.m_Test || f.m_Bench) {
             return;
@@ -628,7 +628,7 @@ void boolean_runs(const Expr& call, Span statement) {
                 {call.m_Args[first]->m_Span.m_Start, call.m_Args[i - 1]->m_Span.m_End}, statement,
                 "consecutive boolean literals set these flags in " + f.m_Name + ": " + flags +
                     ". Consider a named operation or an options type",
-                {}, target->owner == &unit ? f.m_Parameters[first].m_Span : Span{});
+                {}, target->m_Owner == &unit ? f.m_Parameters[first].m_Span : Span{});
     }
 }
 void idiom_statement(const Stmt& st, const Stmt* next) {

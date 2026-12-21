@@ -8,80 +8,84 @@
 
 #include "base/Digest.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 struct Partition;
 
 // Everything outside the program that shapes a CGU's object (D41).
-struct CguKeyContext {
-  std::string build_id;  // compiler sources + build settings (CRUX_BUILD_ID)
-  std::string
-      llvm_identity;  // configured LLVM library: version, path, size, mtime
-  std::string target_json;  // target_description_json of the selected target
-  std::string triple;
-  // P2 a6: opt_option() of the level ("-O0" / "-O1[..]" / "-O2"); keyed without
-  // the dash, so O0 / O2 keep the keys they always had.
-  std::string option = "-O0";
-  bool trace_resources = false;
-  bool emit_llvm = false;
-  // H1.1 (D76): `none` / `lines` / `full`, and the remap list as `from=to`
-  // lines.
-  std::string debug = "none";
-  std::string remap = {};
-  // H1.5 (D509): the sanitizer set (`address`); empty = off and keyed exactly
-  // as before.
-  std::string sanitize = {};
-  // H2.4a (D581): `on` / `off` when --unsafe-checks differs from the level's
-  // default; empty = default and keyed exactly as before.
-  std::string unsafe_checks = {};
-  // RF2.a1: `shared` / `static` for a library build (shared on Windows =
-  // dllexport objects); empty = executable and keyed exactly as before.
-  std::string library = {};
-  // P2 a3: the O2 CGU strategy (`whole` / `module`); keyed only when
-  // optimizing.
-  std::string cgus = {};
-  // V-003: --test / --bench builds emit the root-package test/bench table in
-  // the entry CGU.
-  bool test_build = false;
-  bool bench_build = false;
-  // R10.3: LTO mode (`thin` when ThinLTO bitcode is emitted); empty = off
-  // (existing keys intact).
-  std::string lto = {};
-  // Phase 5A: codegen backend (`fast` vs `llvm`) so fast_x64 and LLVM objects
-  // never collide.
-  std::string backend = {};
+struct CguKeyContext
+{
+    std::string m_BuildId;      // compiler sources + build settings (CRUX_BUILD_ID)
+    std::string m_LlvmIdentity; // configured LLVM library: version, path, size, mtime
+    std::string m_TargetJson;   // target_description_json of the selected target
+    std::string m_Triple;
+    // P2 a6: opt_option() of the level ("-O0" / "-O1[..]" / "-O2"); keyed without
+    // the dash, so O0 / O2 keep the keys they always had.
+    std::string m_Option = "-O0";
+    bool m_TraceResources = false;
+    bool m_EmitLlvm = false;
+    // H1.1 (D76): `none` / `lines` / `full`, and the remap list as `from=to`
+    // lines.
+    std::string m_Debug = "none";
+    std::string m_Remap = {};
+    // H1.5 (D509): the sanitizer set (`address`); empty = off and keyed exactly
+    // as before.
+    std::string m_Sanitize = {};
+    // H2.4a (D581): `on` / `off` when --unsafe-checks differs from the level's
+    // default; empty = default and keyed exactly as before.
+    std::string m_UnsafeChecks = {};
+    // RF2.a1: `shared` / `static` for a library build (shared on Windows =
+    // dllexport objects); empty = executable and keyed exactly as before.
+    std::string m_Library = {};
+    // P2 a3: the O2 CGU strategy (`whole` / `module`); keyed only when
+    // optimizing.
+    std::string m_Cgus = {};
+    // V-003: --test / --bench builds emit the root-package test/bench table in
+    // the entry CGU.
+    bool m_TestBuild = false;
+    bool m_BenchBuild = false;
+    // R10.3: LTO mode (`thin` when ThinLTO bitcode is emitted); empty = off
+    // (existing keys intact).
+    std::string m_Lto = {};
+    // Phase 5A: codegen backend (`fast` vs `llvm`) so fast_x64 and LLVM objects
+    // never collide.
+    std::string m_Backend = {};
 };
 // The per-unit part of cgu_keys (raw 32-byte BLAKE3 of "crux-cgu-unit-4" and
 // the unit's source, path, package, runtime path, module name, embeds,
 // condition inputs, symbol import identities and each direct import's name,
 // package and interface_surface_hash). P2 b4 summaries verify a skipped unit
 // against it. Calls interface_surface_hash (single thread).
-std::string UnitInputDigest(const Program& program, size_t index,
-                            uint64_t* source_bytes_hashed = nullptr);
+auto UnitInputDigest(const Program& program, size_t index, uint64_t* sourceBytesHashed = nullptr) -> std::string;
 // Perf Track 4: signature-only provider context digest for downstream CGUs that
 // instantiate generics from or inline-copy from unit `index`. Excludes
 // unreferenced private non-inline non-generic function bodies/helpers and
 // private-body closures so private implementation edits leave downstream CGU
 // keys unchanged.
-std::string UnitProviderContextDigest(const Program& program, size_t index);
+auto UnitProviderContextDigest(const Program& program, size_t index) -> std::string;
 // unit_input_digest per unit, computed once on first use (P2 b4: or taken from
 // `precomputed`, the summary check's digests of this same program state) and
 // shared by cgu_keys and copy_key. `source_bytes_hashed` (optional) grows by
 // the source bytes hashed. Single thread.
-class UnitInputs {
- public:
-  explicit UnitInputs(const Program& program,
-                      uint64_t* source_bytes_hashed = nullptr,
-                      const std::vector<std::string>* precomputed = nullptr);
-  const std::string& operator()(size_t unit);
-  uint64_t* BytesHashed() const { return source_bytes_hashed_; }
+class UnitInputs
+{
+public:
+    explicit UnitInputs(const Program& program, uint64_t* sourceBytesHashed = nullptr,
+                        const std::vector<std::string>* precomputed = nullptr);
+    auto operator()(size_t unit) -> const std::string&;
+    [[nodiscard]]
+    auto BytesHashed() const -> uint64_t*
+    {
+        return m_SourceBytesHashed;
+    }
 
- private:
-  const Program& program_;
-  uint64_t* source_bytes_hashed_;
-  const std::vector<std::string>* precomputed_;
-  std::vector<std::optional<std::string>> inputs_;
+private:
+    const Program& m_Program;
+    uint64_t* m_SourceBytesHashed;
+    const std::vector<std::string>* m_Precomputed;
+    std::vector<std::optional<std::string>> m_Inputs;
 };
 // One key per CGU of `cgus`, in CGU order: keyed BLAKE3 under `secret` of
 // "crux-cgu-11", the context (at O2 with the CGU strategy, P2 a3), and per unit
@@ -96,9 +100,8 @@ class UnitInputs {
 // an encoding. A CGU of Partition::cross_unit_inline is looked up and stored
 // under copy_key of this key instead (P2 a4). Calls interface_surface_hash
 // (single thread).
-std::vector<Digest> CguKeys(const Digest& secret, const CguKeyContext& context,
-                            const Program& program, const Partition& cgus,
-                            UnitInputs& inputs);
+auto CguKeys(const Digest& secret, const CguKeyContext& context, const Program& program, const Partition& cgus,
+             UnitInputs& inputs) -> std::vector<Digest>;
 // P2 a4 (D-P2.31): the key of a CGU of Partition::cross_unit_inline (O2
 // per-module, D-P2.30), whose lowering copies bodies of other units it calls:
 // keyed BLAKE3 of "crux-cgu-copy-1", its cgu_keys key `base`, and per name of
@@ -111,13 +114,12 @@ std::vector<Digest> CguKeys(const Digest& secret, const CguKeyContext& context,
 // callees recorded last time (CopyRecord) equals that build's key exactly when
 // every answer is unchanged: a body edit rebuilds only the CGUs that copied
 // from its unit. Single thread.
-Digest CopyKey(const Digest& secret, const Digest& base, const Program& program,
-               const Partition& cgus, const std::vector<std::string>& callees,
-               UnitInputs& inputs, size_t cgu_unit = SIZE_MAX);
+auto CopyKey(const Digest& secret, const Digest& base, const Program& program, const Partition& cgus,
+             const std::vector<std::string>& callees, UnitInputs& inputs, size_t cguUnit = SIZE_MAX) -> Digest;
 
 // same bytes and `source_bytes_hashed` total as the serial loop.
-[[nodiscard]] std::vector<std::string> UnitInputDigests(
-    const Program& program, size_t workers,
-    uint64_t* source_bytes_hashed = nullptr);
+[[nodiscard]]
+auto UnitInputDigests(const Program& program, size_t workers, uint64_t* sourceBytesHashed = nullptr)
+    -> std::vector<std::string>;
 
-}  // namespace Agni
+} // namespace Agni

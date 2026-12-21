@@ -2,7 +2,8 @@
 
 #include <cstddef>
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 struct Partition;
@@ -12,7 +13,6 @@ struct Partition;
 // shard; never entry, whole_program, user units, or user-dependent
 // `<instances>` shards, and every provider / template / function unit is
 // `shipped_std`).
-bool IsStdCacheEligible(const Program& program, const Partition& cgus,
-                        size_t index);
+auto IsStdCacheEligible(const Program& program, const Partition& cgus, size_t index) -> bool;
 
-}  // namespace Agni
+} // namespace Agni

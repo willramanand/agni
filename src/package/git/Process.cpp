@@ -20,197 +20,230 @@
 #include <utility>
 #include <vector>
 
-namespace Agni::project {
-namespace git_internal {
+namespace Agni::Project
+{
+namespace GitInternal
+{
 
 // H5.5 rule: fetched names and git's own messages are untrusted text in a diagnostic; shown as
 // at most 256 bytes of printable ASCII (other bytes become '?').
-std::string shown(std::string_view text) {
+auto Shown(std::string_view text) -> std::string
+{
     std::string result(text.substr(0, 256));
     std::replace_if(
         result.begin(), result.end(),
-        [](char c) {
-            return c != '\n' && (static_cast<unsigned char>(c) < 0x20 || c == 0x7f ||
-                                 static_cast<unsigned char>(c) > 0x7f);
+        [](char c)
+        {
+            return c != '\n' &&
+                   (static_cast<unsigned char>(c) < 0x20 || c == 0x7f || static_cast<unsigned char>(c) > 0x7f);
         },
         '?');
     return result;
 }
 
-bool lower_hex(std::string_view text) {
+auto LowerHex(std::string_view text) -> bool
+{
     return std::all_of(text.begin(), text.end(),
-                       [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+                       [](char c)
+                       {
+                           return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+                       });
 }
 
-bool is_digits(std::string_view s) {
-    return !s.empty() &&
-           std::all_of(s.begin(), s.end(), [](char c) { return c >= '0' && c <= '9'; });
+auto IsDigits(std::string_view s) -> bool
+{
+    return !s.empty() && std::all_of(s.begin(), s.end(),
+                                     [](char c)
+                                     {
+                                         return c >= '0' && c <= '9';
+                                     });
 }
 
-std::map<fs::path, GitSource>& registry() {
-    static std::map<fs::path, GitSource> sources;
+auto Registry() -> std::map<Fs::path, GitSource>&
+{
+    static std::map<Fs::path, GitSource> sources;
     return sources;
 }
 
-std::optional<fs::path> absolute_environment(const char* name) {
-    const auto value = TryEnvironmentValue(name);
-    if (!value || !*value || (*value)->empty()) {
+auto AbsoluteEnvironment(const char* name) -> std::optional<Fs::path>
+{
+    const auto k_Value = TryEnvironmentValue(name);
+    if (!k_Value || !*k_Value || (*k_Value)->empty())
+    {
         return std::nullopt;
     }
-    fs::path path(**value);
-    return path.is_absolute() ? std::optional<fs::path>(path) : std::nullopt;
+    Fs::path path(**k_Value);
+    return path.is_absolute() ? std::optional<Fs::path>(path) : std::nullopt;
 }
 
-std::optional<fs::path> absolute_agni_env_path(const char* suffix) {
-    const auto value = TryAgniEnv(suffix);
-    if (!value || !*value || (*value)->empty()) {
+auto AbsoluteAgniEnvPath(const char* suffix) -> std::optional<Fs::path>
+{
+    const auto k_Value = TryAgniEnv(suffix);
+    if (!k_Value || !*k_Value || (*k_Value)->empty())
+    {
         return std::nullopt;
     }
-    fs::path path(**value);
-    return path.is_absolute() ? std::optional<fs::path>(path) : std::nullopt;
+    Fs::path path(**k_Value);
+    return path.is_absolute() ? std::optional<Fs::path>(path) : std::nullopt;
 }
 
 // AGNI_GIT (fallback CRUX_GIT) names the program; otherwise the first `git` on PATH. The spawn
 // helpers take a path (no shell, no PATH search), so the lookup is ours.
-std::expected<std::string, Error> git_program() {
-    if (const auto chosen = absolute_agni_env_path("GIT")) {
-        return chosen->string();
+auto GitProgram() -> std::expected<std::string, Error>
+{
+    if (const auto k_Chosen = AbsoluteAgniEnvPath("GIT"))
+    {
+        return k_Chosen->string();
     }
 #ifdef _WIN32
-    constexpr char separator = ';';
-    constexpr const char* name = "git.exe";
+    constexpr char k_Separator = ';';
+    constexpr const char* k_Name = "git.exe";
 #else
     constexpr char separator = ':';
     constexpr const char* name = "git";
 #endif
-    const auto path_val = TryEnvironmentValue("PATH");
-    if (!path_val) {
-        return git_error("PKG0002", path_val.error());
+    const auto k_PathVal = TryEnvironmentValue("PATH");
+    if (!k_PathVal)
+    {
+        return GitError("PKG0002", k_PathVal.error());
     }
-    const auto path = path_val->value_or(std::string{});
-    for (size_t start = 0; start <= path.size();) {
-        auto end = path.find(separator, start);
-        if (end == std::string::npos) {
-            end = path.size();
+    const auto k_Path = k_PathVal->value_or(std::string{});
+    for (size_t start = 0; start <= k_Path.size();)
+    {
+        auto end = k_Path.find(k_Separator, start);
+        if (end == std::string::npos)
+        {
+            end = k_Path.size();
         }
-        const auto directory = path.substr(start, end - start);
+        const auto k_Directory = k_Path.substr(start, end - start);
         start = end + 1;
-        if (directory.empty()) {
+        if (k_Directory.empty())
+        {
             continue;
         }
         std::error_code error;
-        const auto candidate = fs::path(directory) / name;
-        if (candidate.is_absolute() && fs::is_regular_file(candidate, error)) {
-            return candidate.string();
+        const auto k_Candidate = Fs::path(k_Directory) / k_Name;
+        if (k_Candidate.is_absolute() && Fs::is_regular_file(k_Candidate, error))
+        {
+            return k_Candidate.string();
         }
     }
-    return git_error("PKG0002",
-                     "git dependencies need a git program on PATH (or an absolute AGNI_GIT)");
+    return GitError("PKG0002", "git dependencies need a git program on PATH (or an absolute AGNI_GIT)");
 }
 
 // Repository-locating variables git exports to its hooks, and the variables that inject
 // configuration (`git -c` from a parent git, GIT_CONFIG_COUNT / _KEY_n / _VALUE_n); a child
 // must not inherit them.
-const std::vector<std::string>& git_location_variables() {
-    static const std::vector<std::string> names = {"GIT_DIR",
-                                                   "GIT_WORK_TREE",
-                                                   "GIT_INDEX_FILE",
-                                                   "GIT_COMMON_DIR",
-                                                   "GIT_OBJECT_DIRECTORY",
-                                                   "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-                                                   "GIT_NAMESPACE",
-                                                   "GIT_CEILING_DIRECTORIES",
-                                                   "GIT_DISCOVERY_ACROSS_FILESYSTEM",
-                                                   "GIT_PREFIX",
-                                                   "GIT_CONFIG",
-                                                   "GIT_CONFIG_PARAMETERS",
-                                                   "GIT_CONFIG_COUNT",
-                                                   "GIT_CONFIG_SYSTEM",
-                                                   "GIT_ALLOW_PROTOCOL"};
-    return names;
+auto GitLocationVariables() -> const std::vector<std::string>&
+{
+    static const std::vector<std::string> k_Names = {"GIT_DIR",
+                                                     "GIT_WORK_TREE",
+                                                     "GIT_INDEX_FILE",
+                                                     "GIT_COMMON_DIR",
+                                                     "GIT_OBJECT_DIRECTORY",
+                                                     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                                                     "GIT_NAMESPACE",
+                                                     "GIT_CEILING_DIRECTORIES",
+                                                     "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+                                                     "GIT_PREFIX",
+                                                     "GIT_CONFIG",
+                                                     "GIT_CONFIG_PARAMETERS",
+                                                     "GIT_CONFIG_COUNT",
+                                                     "GIT_CONFIG_SYSTEM",
+                                                     "GIT_ALLOW_PROTOCOL"};
+    return k_Names;
 }
 
 // D-B18: git runs with a clean configuration. The system and the user's global config files are
 // never read (no credential helper, `url.<base>.insteadOf` rewrite, hooks path, alias or filter
 // from them), and git never prompts on the terminal (a private https repository fails instead of
 // hanging; ssh keys / agents still work, they are not git config).
-std::vector<std::pair<std::string, std::string>> git_clean_configuration(const Scratch& where) {
-    return {{"GIT_CONFIG_NOSYSTEM", "1"},
-            {"GIT_CONFIG_GLOBAL", where.config.string()},
-            {"GIT_TERMINAL_PROMPT", "0"}};
+auto GitCleanConfiguration(const Scratch& where) -> std::vector<std::pair<std::string, std::string>>
+{
+    return {{"GIT_CONFIG_NOSYSTEM", "1"}, {"GIT_CONFIG_GLOBAL", where.m_Config.string()}, {"GIT_TERMINAL_PROMPT", "0"}};
 }
 
 // `git version 2.45.1.windows.1` -> {2, 45}; nullopt when the text has no such prefix.
-std::optional<std::pair<unsigned, unsigned>> parse_git_version(std::string_view text) {
-    constexpr std::string_view prefix = "git version ";
-    if (!text.starts_with(prefix)) {
+auto ParseGitVersion(std::string_view text) -> std::optional<std::pair<unsigned, unsigned>>
+{
+    constexpr std::string_view k_Prefix = "git version ";
+    if (!text.starts_with(k_Prefix))
+    {
         return std::nullopt;
     }
-    text.remove_prefix(prefix.size());
-    const auto number = [&]() -> std::optional<unsigned> {
+    text.remove_prefix(k_Prefix.size());
+    const auto k_Number = [&]() -> std::optional<unsigned>
+    {
         unsigned value = 0;
         size_t digits = 0;
-        while (digits < text.size() && digits < 6 && text[digits] >= '0' && text[digits] <= '9') {
+        while (digits < text.size() && digits < 6 && text[digits] >= '0' && text[digits] <= '9')
+        {
             value = value * 10 + static_cast<unsigned>(text[digits] - '0');
             ++digits;
         }
         text.remove_prefix(digits);
         return digits == 0 ? std::nullopt : std::optional<unsigned>(value);
     };
-    const auto major = number();
-    if (!major || text.empty() || text.front() != '.') {
+    const auto k_Major = k_Number();
+    if (!k_Major || text.empty() || text.front() != '.')
+    {
         return std::nullopt;
     }
     text.remove_prefix(1);
-    const auto minor = number();
-    if (!minor) {
+    const auto k_Minor = k_Number();
+    if (!k_Minor)
+    {
         return std::nullopt;
     }
-    return std::pair{*major, *minor};
+    return std::pair{*k_Major, *k_Minor};
 }
 
 // GIT_CONFIG_GLOBAL (the clean-config rule above) needs git 2.32: an older git ignores it and
 // reads the user's global config file, so fetching with one is refused, never silently unclean.
 // Checked once per program per process.
-std::expected<void, Error> require_clean_config_git(const Scratch& where) {
+auto RequireCleanConfigGit(const Scratch& where) -> std::expected<void, Error>
+{
     static std::map<std::string, bool> checked;
-    const auto program = git_program();
-    if (!program) {
-        return std::unexpected(program.error());
+    const auto k_Program = GitProgram();
+    if (!k_Program)
+    {
+        return std::unexpected(k_Program.error());
     }
-    if (checked.contains(*program)) {
+    if (checked.contains(*k_Program))
+    {
         return {};
     }
-    const auto configuration = git_clean_configuration(where);
-    const auto output = TryCaptureProcess({*program, "--version"}, git_output_limit, false,
-                                          git_timeout_ms, nullptr, &git_location_variables(),
-                                          &configuration);
-    if (!output) {
-        return git_error("PKG0002", "git could not run: " + output.error());
+    const auto k_Configuration = GitCleanConfiguration(where);
+    const auto k_Output = TryCaptureProcess({*k_Program, "--version"}, k_GitOutputLimit, false, k_GitTimeoutMs, nullptr,
+                                            &GitLocationVariables(), &k_Configuration);
+    if (!k_Output)
+    {
+        return GitError("PKG0002", "git could not run: " + k_Output.error());
     }
-    const auto version = parse_git_version(output->m_Out);
-    if (output->m_ExitCode != 0 || !version || *version < std::pair<unsigned, unsigned>{2, 32}) {
-        return git_error("PKG0002",
-                         "git dependencies need git 2.32 or newer (an older git ignores "
-                         "GIT_CONFIG_GLOBAL and would read your global git config); found: " +
-                             shown(output->m_Out.substr(0, output->m_Out.find('\n'))));
+    const auto k_Version = ParseGitVersion(k_Output->m_Out);
+    if (k_Output->m_ExitCode != 0 || !k_Version || *k_Version < std::pair<unsigned, unsigned>{2, 32})
+    {
+        return GitError("PKG0002", "git dependencies need git 2.32 or newer (an older git ignores "
+                                   "GIT_CONFIG_GLOBAL and would read your global git config); found: " +
+                                       Shown(k_Output->m_Out.substr(0, k_Output->m_Out.find('\n'))));
     }
-    checked.emplace(*program, true);
+    checked.emplace(*k_Program, true);
     return {};
 }
 
-std::expected<ProcessOutput, Error> run_git(const Scratch& where,
-                                            const std::vector<std::string>& arguments,
-                                            bool allow_file_protocol, size_t output_limit) {
-    const auto program = git_program();
-    if (!program) {
-        return std::unexpected(program.error());
+auto RunGit(const Scratch& where, const std::vector<std::string>& arguments, bool allowFileProtocol, size_t outputLimit)
+    -> std::expected<ProcessOutput, Error>
+{
+    const auto k_Program = GitProgram();
+    if (!k_Program)
+    {
+        return std::unexpected(k_Program.error());
     }
-    std::vector<std::string> command = {*program,
-                                        "--git-dir=" + where.repository.string(),
-                                        "--work-tree=" + where.tree.string(),
+    std::vector<std::string> command = {*k_Program,
+                                        "--git-dir=" + where.m_Repository.string(),
+                                        "--work-tree=" + where.m_Tree.string(),
                                         "-c",
-                                        "core.hooksPath=" + where.hooks.string(),
+                                        "core.hooksPath=" + where.m_Hooks.string(),
                                         "-c",
                                         "core.fsmonitor=false",
                                         "-c",
@@ -236,64 +269,72 @@ std::expected<ProcessOutput, Error> run_git(const Scratch& where,
                                         "-c",
                                         "protocol.ssh.allow=always",
                                         "-c",
-                                        allow_file_protocol ? "protocol.file.allow=always"
-                                                            : "protocol.file.allow=never",
+                                        allowFileProtocol ? "protocol.file.allow=always" : "protocol.file.allow=never",
                                         "-c",
                                         "advice.detachedHead=false",
                                         "-c",
                                         "init.defaultBranch=main"};
     command.insert(command.end(), arguments.begin(), arguments.end());
-    const auto configuration = git_clean_configuration(where);
-    auto output = TryCaptureProcess(command, output_limit, false, git_timeout_ms, nullptr,
-                                    &git_location_variables(), &configuration);
-    if (!output) {
-        return git_error("PKG0002", "git could not run: " + output.error());
+    const auto k_Configuration = GitCleanConfiguration(where);
+    auto output = TryCaptureProcess(command, outputLimit, false, k_GitTimeoutMs, nullptr, &GitLocationVariables(),
+                                    &k_Configuration);
+    if (!output)
+    {
+        return GitError("PKG0002", "git could not run: " + output.error());
     }
     return std::move(*output);
 }
 
-void remove_tree(const fs::path& path) noexcept {
+void RemoveTree(const Fs::path& path) noexcept
+{
     // Git writes its object files read-only; clear that so removal works on Windows too.
     std::error_code error;
-    for (auto it = fs::recursive_directory_iterator(path, error);
-         !error && it != fs::recursive_directory_iterator(); it.increment(error)) {
+    for (auto it = Fs::recursive_directory_iterator(path, error); !error && it != Fs::recursive_directory_iterator();
+         it.increment(error))
+    {
         std::error_code ignored;
-        if (!it->is_symlink(ignored)) {
-            fs::permissions(it->path(), fs::perms::owner_write, fs::perm_options::add, ignored);
+        if (!it->is_symlink(ignored))
+        {
+            Fs::permissions(it->path(), Fs::perms::owner_write, Fs::perm_options::add, ignored);
         }
     }
-    fs::remove_all(path, error);
+    Fs::remove_all(path, error);
 }
 
-ScratchDir::~ScratchDir() {
-    if (!path.empty()) {
-        remove_tree(path);
-        path.clear();
+ScratchDir::~ScratchDir()
+{
+    if (!m_Path.empty())
+    {
+        RemoveTree(m_Path);
+        m_Path.clear();
     }
 }
 
-std::string temporary_suffix() {
+auto TemporarySuffix() -> std::string
+{
     std::random_device device;
     std::uniform_int_distribution<uint64_t> pick;
     return HashHex(std::to_string(pick(device)) + std::to_string(pick(device))).substr(0, 16);
 }
 
-std::string cache_key(const std::string& url, const std::string& rev) {
+auto CacheKey(const std::string& url, const std::string& rev) -> std::string
+{
     return HashHex(url + '\n' + rev).substr(0, 32);
 }
 
-std::expected<void, Error> check_source(const std::string& url, const std::string& rev) {
-    if (!valid_git_url(url)) {
-        return git_error("PKG0001",
-                         "git dependency URLs use https://, ssh://, file://, or user@host:path, "
-                         "at most " +
-                             std::to_string(max_git_url) +
-                             " bytes without spaces, '\\', brackets, or control characters");
+auto CheckSource(const std::string& url, const std::string& rev) -> std::expected<void, Error>
+{
+    if (!valid_git_url(url))
+    {
+        return GitError("PKG0001", "git dependency URLs use https://, ssh://, file://, or user@host:path, "
+                                   "at most " +
+                                       std::to_string(k_MaxGitUrl) +
+                                       " bytes without spaces, '\\', brackets, or control characters");
     }
-    if (!valid_git_rev(rev)) {
-        return git_error("PKG0001",
-                         "git dependency rev must be a full 40- or 64-digit lower-case commit hash "
-                         "(branches and tags are not pinned content)");
+    if (!valid_git_rev(rev))
+    {
+        return GitError("PKG0001", "git dependency rev must be a full 40- or 64-digit lower-case commit hash "
+                                   "(branches and tags are not pinned content)");
     }
     return {};
 }
@@ -301,190 +342,220 @@ std::expected<void, Error> check_source(const std::string& url, const std::strin
 // A discard renames the checkout to `<key>.old-<suffix>` and then removes it; a process killed
 // between the two leaves that directory. The first cache open of a process removes such
 // leftovers (never `.tmp-` scratch: that may be another process's fetch in flight).
-std::expected<fs::path, Error> open_git_cache() {
+auto OpenGitCache() -> std::expected<Fs::path, Error>
+{
     static bool swept = false;
     auto cache = try_git_cache_root();
-    if (!cache) {
+    if (!cache)
+    {
         return cache;
     }
-    if (swept) {
+    if (swept)
+    {
         return cache;
     }
     swept = true;
     std::error_code error;
-    std::vector<fs::path> leftovers;
-    for (auto it = fs::directory_iterator(*cache, error); !error && it != fs::directory_iterator();
-         it.increment(error)) {
-        const auto name = it->path().filename().string();
-        const auto dot = name.find(".old-");
+    std::vector<Fs::path> leftovers;
+    for (auto it = Fs::directory_iterator(*cache, error); !error && it != Fs::directory_iterator(); it.increment(error))
+    {
+        const auto k_Name = it->path().filename().string();
+        const auto k_Dot = k_Name.find(".old-");
         std::error_code ignored;
-        if (dot == 32 && lower_hex(std::string_view(name).substr(0, 32)) &&
-            it->is_directory(ignored) && !it->is_symlink(ignored)) {
+        if (k_Dot == 32 && LowerHex(std::string_view(k_Name).substr(0, 32)) && it->is_directory(ignored) &&
+            !it->is_symlink(ignored))
+        {
             leftovers.push_back(it->path());
         }
     }
-    for (const auto& path : leftovers) {
-        remove_tree(path);
+    for (const auto& path : leftovers)
+    {
+        RemoveTree(path);
     }
     return cache;
 }
 
-std::expected<Scratch, Error> create_git_scratch(const fs::path& cache, const std::string& prefix,
-                                                 bool allow_file_protocol) {
+auto CreateGitScratch(const Fs::path& cache, const std::string& prefix, bool allowFileProtocol)
+    -> std::expected<Scratch, Error>
+{
     std::error_code error;
-    fs::create_directories(cache, error);
-    const auto scratch_root = cache / (prefix + temporary_suffix());
-    const Scratch where{scratch_root / "no-hooks", scratch_root / "repo.git", scratch_root / "tree",
-                        scratch_root / "no-config"};
-    ScratchDir cleanup{scratch_root};
-    fs::create_directories(where.tree, error);
-    if (error) {
-        return git_error("PKG0002", "cannot create the git scratch directory " + where.tree.string());
+    Fs::create_directories(cache, error);
+    const auto k_ScratchRoot = cache / (prefix + TemporarySuffix());
+    const Scratch k_Where{k_ScratchRoot / "no-hooks", k_ScratchRoot / "repo.git", k_ScratchRoot / "tree",
+                          k_ScratchRoot / "no-config"};
+    ScratchDir cleanup{k_ScratchRoot};
+    Fs::create_directories(k_Where.m_Tree, error);
+    if (error)
+    {
+        return GitError("PKG0002", "cannot create the git scratch directory " + k_Where.m_Tree.string());
     }
-    if (auto ok = require_clean_config_git(where); !ok) {
+    if (auto ok = RequireCleanConfigGit(k_Where); !ok)
+    {
         return std::unexpected(ok.error());
     }
-    auto init = run_git(where, {"init", "-q"}, allow_file_protocol);
-    if (!init) {
+    auto init = RunGit(k_Where, {"init", "-q"}, allowFileProtocol);
+    if (!init)
+    {
         return std::unexpected(init.error());
     }
-    if (init->m_ExitCode != 0) {
-        return git_error("PKG0002", "git dependency init failed (exit " +
-                                        std::to_string(init->m_ExitCode) +
-                                        "): " + shown(init->m_Err));
+    if (init->m_ExitCode != 0)
+    {
+        return GitError("PKG0002", "git dependency init failed (exit " + std::to_string(init->m_ExitCode) +
+                                       "): " + Shown(init->m_Err));
     }
-    cleanup.release();
-    return where;
+    cleanup.Release();
+    return k_Where;
 }
 
-std::expected<void, Error> check_fetch_allowed(const std::string& url, GitFetch fetch) {
-    if (!valid_git_url(url)) {
-        return git_error("PKG0001",
-                         "git dependency URLs use https://, ssh://, file://, or user@host:path, "
-                         "at most " +
-                             std::to_string(max_git_url) +
-                             " bytes without spaces, '\\', brackets, or control characters");
+auto CheckFetchAllowed(const std::string& url, GitFetch fetch) -> std::expected<void, Error>
+{
+    if (!valid_git_url(url))
+    {
+        return GitError("PKG0001", "git dependency URLs use https://, ssh://, file://, or user@host:path, "
+                                   "at most " +
+                                       std::to_string(k_MaxGitUrl) +
+                                       " bytes without spaces, '\\', brackets, or control characters");
     }
-    if (fetch == GitFetch::offline) {
-        return git_error("PKG0002",
-                         "git dependency is not in the cache and --offline forbids fetching: " + url);
+    if (fetch == GitFetch::offline)
+    {
+        return GitError("PKG0002", "git dependency is not in the cache and --offline forbids fetching: " + url);
     }
-    if (fetch == GitFetch::unprepared) {
-        return git_error("PKG0007", "dependencies are not prepared; run " +
-                                        std::string(k_ToolName) +
-                                        " fetch explicitly before checking");
+    if (fetch == GitFetch::unprepared)
+    {
+        return GitError("PKG0007", "dependencies are not prepared; run " + std::string(k_ToolName) +
+                                       " fetch explicitly before checking");
     }
     return {};
 }
 
-std::vector<std::pair<std::string, std::string>> parse_ls_remote_lines(std::string_view out) {
+auto ParseLsRemoteLines(std::string_view out) -> std::vector<std::pair<std::string, std::string>>
+{
     std::vector<std::pair<std::string, std::string>> entries;
-    for (size_t pos = 0; pos < out.size();) {
+    for (size_t pos = 0; pos < out.size();)
+    {
         auto nl = out.find('\n', pos);
-        if (nl == std::string_view::npos) {
+        if (nl == std::string_view::npos)
+        {
             nl = out.size();
         }
         auto line = out.substr(pos, nl - pos);
-        if (!line.empty() && line.back() == '\r') {
+        if (!line.empty() && line.back() == '\r')
+        {
             line.remove_suffix(1);
         }
         pos = nl + 1;
-        if (line.empty()) {
+        if (line.empty())
+        {
             continue;
         }
-        const auto tab = line.find('\t');
-        if (tab == std::string_view::npos) {
+        const auto k_Tab = line.find('\t');
+        if (k_Tab == std::string_view::npos)
+        {
             continue;
         }
-        const auto oid = line.substr(0, tab);
-        const auto ref = line.substr(tab + 1);
-        if (!valid_git_rev(oid) || ref.empty()) {
+        const auto k_Oid = line.substr(0, k_Tab);
+        const auto k_Ref = line.substr(k_Tab + 1);
+        if (!valid_git_rev(k_Oid) || k_Ref.empty())
+        {
             continue;
         }
-        entries.emplace_back(std::string(oid), std::string(ref));
+        entries.emplace_back(std::string(k_Oid), std::string(k_Ref));
     }
     return entries;
 }
 
-} // namespace git_internal
+} // namespace GitInternal
 
-namespace fs = std::filesystem;
+namespace Fs = std::filesystem;
 
-std::expected<fs::path, Error> try_git_cache_root() {
-    if (const auto home = git_internal::absolute_agni_env_path("HOME")) {
-        return *home / "git";
+auto try_git_cache_root() -> std::expected<Fs::path, Error>
+{
+    if (const auto k_Home = GitInternal::AbsoluteAgniEnvPath("HOME"))
+    {
+        return *k_Home / "git";
     }
 #ifdef _WIN32
-    if (const auto local = git_internal::absolute_environment("LOCALAPPDATA")) {
-        return *local / "agni" / "git";
+    if (const auto k_Local = GitInternal::AbsoluteEnvironment("LOCALAPPDATA"))
+    {
+        return *k_Local / "agni" / "git";
     }
 #else
-    if (const auto xdg = git_internal::absolute_environment("XDG_CACHE_HOME")) {
+    if (const auto xdg = git_internal::absolute_environment("XDG_CACHE_HOME"))
+    {
         return *xdg / "agni" / "git";
     }
-    if (const auto home = git_internal::absolute_environment("HOME")) {
+    if (const auto home = git_internal::absolute_environment("HOME"))
+    {
         return *home / ".cache" / "agni" / "git";
     }
 #endif
-    return git_internal::git_error(
-        "PKG0002", "cannot locate the git dependency cache; set AGNI_HOME to an absolute path");
+    return GitInternal::GitError("PKG0002",
+                                 "cannot locate the git dependency cache; set AGNI_HOME to an absolute path");
 }
 
-std::expected<std::string, Error> try_tree_checksum(const fs::path& root) {
-    std::vector<std::pair<std::string, fs::path>> files;
+auto try_tree_checksum(const Fs::path& root) -> std::expected<std::string, Error>
+{
+    std::vector<std::pair<std::string, Fs::path>> files;
     std::error_code error;
-    for (auto it = fs::recursive_directory_iterator(root, error);
-         !error && it != fs::recursive_directory_iterator(); it.increment(error)) {
-        const auto status = it->symlink_status(error);
-        if (error) {
+    for (auto it = Fs::recursive_directory_iterator(root, error); !error && it != Fs::recursive_directory_iterator();
+         it.increment(error))
+    {
+        const auto k_Status = it->symlink_status(error);
+        if (error)
+        {
             break;
         }
         // A link or junction could point outside the checkout; git with core.symlinks=false
         // writes none, so one here means the cache was tampered with.
-        if (fs::is_symlink(status) || (!fs::is_regular_file(status) && !fs::is_directory(status))) {
-            return git_internal::git_error(
-                "PKG0007", "git dependency checkout holds a link or special file: " +
-                               git_internal::shown(it->path().lexically_relative(root).generic_string()));
+        if (Fs::is_symlink(k_Status) || (!Fs::is_regular_file(k_Status) && !Fs::is_directory(k_Status)))
+        {
+            return GitInternal::GitError("PKG0007",
+                                         "git dependency checkout holds a link or special file: " +
+                                             GitInternal::Shown(it->path().lexically_relative(root).generic_string()));
         }
-        if (fs::is_regular_file(status)) {
+        if (Fs::is_regular_file(k_Status))
+        {
             files.emplace_back(it->path().lexically_relative(root).generic_string(), it->path());
         }
     }
-    if (error) {
-        return git_internal::git_error("PKG0007",
-                                       "cannot read the git dependency checkout " + root.string());
+    if (error)
+    {
+        return GitInternal::GitError("PKG0007", "cannot read the git dependency checkout " + root.string());
     }
     std::sort(files.begin(), files.end());
     Hasher hasher;
     hasher.Update("crux-git-tree-1\n");
     std::vector<char> buffer(1 << 16);
-    for (const auto& [name, path] : files) {
-        std::ifstream input(path, std::ios::binary);
-        if (!input) {
-            return git_internal::git_error("PKG0007", "cannot read the git dependency file " +
-                                                          git_internal::shown(name));
+    for (const auto& [k_Name, k_Path] : files)
+    {
+        std::ifstream input(k_Path, std::ios::binary);
+        if (!input)
+        {
+            return GitInternal::GitError("PKG0007",
+                                         "cannot read the git dependency file " + GitInternal::Shown(k_Name));
         }
-        const auto size = fs::file_size(path, error);
-        if (error) {
-            return git_internal::git_error("PKG0007", "cannot read the git dependency file " +
-                                                          git_internal::shown(name));
+        const auto k_Size = Fs::file_size(k_Path, error);
+        if (error)
+        {
+            return GitInternal::GitError("PKG0007",
+                                         "cannot read the git dependency file " + GitInternal::Shown(k_Name));
         }
-        hasher.Update(name).Update("\0", 1).Update(std::to_string(size)).Update("\0", 1);
+        hasher.Update(k_Name).Update("\0", 1).Update(std::to_string(k_Size)).Update("\0", 1);
         uint64_t seen = 0;
-        while (input) {
+        while (input)
+        {
             input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-            const auto got = static_cast<size_t>(input.gcount());
-            seen += got;
-            hasher.Update(buffer.data(), got);
+            const auto k_Got = static_cast<size_t>(input.gcount());
+            seen += k_Got;
+            hasher.Update(buffer.data(), k_Got);
         }
-        if (seen != size) {
-            return git_internal::git_error("PKG0007",
-                                           "git dependency file changed while it was read: " +
-                                               git_internal::shown(name));
+        if (seen != k_Size)
+        {
+            return GitInternal::GitError("PKG0007", "git dependency file changed while it was read: " +
+                                                        GitInternal::Shown(k_Name));
         }
     }
     return hasher.GetHexDigest();
 }
 
-
-} // namespace Agni::project
+} // namespace Agni::Project

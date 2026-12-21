@@ -16,133 +16,159 @@
 #include "registry_source.hpp"
 #include "toml_include.hpp"
 
-namespace Agni::project::internal {
-namespace fs = std::filesystem;
+namespace Agni::Project::Internal
+{
+namespace Fs = std::filesystem;
 
-std::map<std::pair<std::string, std::string>, GitKeepPin> ExtractLockPins(
-    const toml::table& lock_data, const fs::path& scope_root,
-    const fs::path& scope_logical_root, const fs::path& root,
-    const std::string& exclude_alias, std::string* excluded_rev_out,
-    std::map<std::pair<std::string, std::string>, RegistryKeepPin>*
-        reg_pins_out) {
-  std::map<std::pair<std::string, std::string>, GitKeepPin> pins;
-  if (reg_pins_out) {
-    reg_pins_out->clear();
-  }
-  const auto* rows = lock_data["packages"].as_array();
-  if (!rows) {
-    return pins;
-  }
-  std::optional<std::pair<std::string, std::string>> excluded_source;
-  std::optional<std::pair<std::string, std::string>> excluded_reg_source;
-  std::map<std::string, const toml::table*> by_id;
-  for (const auto& node : *rows) {
-    if (const auto* row = node.as_table()) {
-      if (const auto id = (*row)["id"].value<std::string>()) {
-        by_id.emplace(*id, row);
-      }
+auto ExtractLockPins(const toml::table& lockData, const Fs::path& scopeRoot, const Fs::path& scopeLogicalRoot,
+                     const Fs::path& root, const std::string& excludeAlias, std::string* excludedRevOut,
+                     std::map<std::pair<std::string, std::string>, RegistryKeepPin>* regPinsOut)
+    -> std::map<std::pair<std::string, std::string>, GitKeepPin>
+{
+    std::map<std::pair<std::string, std::string>, GitKeepPin> pins;
+    if (regPinsOut)
+    {
+        regPinsOut->clear();
     }
-  }
-  if (!exclude_alias.empty()) {
-    const auto root_rel =
-        PortablePath(NormalizeLogical(root), scope_logical_root);
-    for (const auto& node : *rows) {
-      const auto* row = node.as_table();
-      if (!row || (*row)["source"].value<std::string>() !=
-                      std::optional<std::string>("path")) {
-        continue;
-      }
-      const auto p = (*row)["path"].value<std::string>();
-      if (!p || (*p != root_rel && !(root == scope_root && *p == "."))) {
-        continue;
-      }
-      if (const auto* deps = (*row)["dependencies"].as_table()) {
-        if (const auto target_id =
-                (*deps)[exclude_alias].value<std::string>()) {
-          if (auto it = by_id.find(*target_id); it != by_id.end()) {
-            const auto src =
-                (*it->second)["source"].value<std::string>().value_or("");
-            if (src == "registry") {
-              const auto reg = (*it->second)["registry"].value<std::string>();
-              const auto nm = (*it->second)["name"].value<std::string>();
-              if (reg && nm) {
-                excluded_reg_source = std::pair{*reg, *nm};
-              }
-            } else {
-              const auto g = (*it->second)["git"].value<std::string>();
-              const auto r = (*it->second)["rev"].value<std::string>();
-              const auto s =
-                  (*it->second)["subdir"].value<std::string>().value_or("");
-              if (g && r) {
-                excluded_source = std::pair{*g, s};
-                if (excluded_rev_out) {
-                  *excluded_rev_out = *r;
-                }
-              }
+    const auto* rows = lockData["packages"].as_array();
+    if (!rows)
+    {
+        return pins;
+    }
+    std::optional<std::pair<std::string, std::string>> excludedSource;
+    std::optional<std::pair<std::string, std::string>> excludedRegSource;
+    std::map<std::string, const toml::table*> byId;
+    for (const auto& node : *rows)
+    {
+        if (const auto* row = node.as_table())
+        {
+            if (const auto k_Id = (*row)["id"].value<std::string>())
+            {
+                byId.emplace(*k_Id, row);
             }
-          }
         }
-      }
     }
-  }
-  std::set<std::pair<std::string, std::string>> dup_pkg_keys;
-  for (const auto& node : *rows) {
-    const auto* row = node.as_table();
-    if (!row) {
-      continue;
-    }
-    const auto src = (*row)["source"].value<std::string>().value_or("");
-    if (src == "registry" && reg_pins_out) {
-      const auto reg = (*row)["registry"].value<std::string>();
-      const auto name = (*row)["name"].value<std::string>();
-      const auto ver = (*row)["version"].value<std::string>();
-      const auto sha = (*row)["archive_sha256"].value<std::string>();
-      const auto sum = (*row)["checksum"].value<std::string>();
-      if (reg && name && ver && sha && sum && valid_registry_url(*reg) &&
-          valid_registry_package_name(*name) && parse_semver(*ver) &&
-          ValidLockChecksum(*sha) && ValidLockChecksum(*sum)) {
-        const auto rkey = std::pair{*reg, *name};
-        if (!excluded_reg_source || *excluded_reg_source != rkey) {
-          reg_pins_out->emplace(rkey, RegistryKeepPin{*ver, *sha, *sum});
+    if (!excludeAlias.empty())
+    {
+        const auto k_RootRel = PortablePath(NormalizeLogical(root), scopeLogicalRoot);
+        for (const auto& node : *rows)
+        {
+            const auto* row = node.as_table();
+            if (!row || (*row)["source"].value<std::string>() != std::optional<std::string>("path"))
+            {
+                continue;
+            }
+            const auto k_P = (*row)["path"].value<std::string>();
+            if (!k_P || (*k_P != k_RootRel && !(root == scopeRoot && *k_P == ".")))
+            {
+                continue;
+            }
+            if (const auto* deps = (*row)["dependencies"].as_table())
+            {
+                if (const auto k_TargetId = (*deps)[excludeAlias].value<std::string>())
+                {
+                    if (const auto k_It = byId.find(*k_TargetId); k_It != byId.end())
+                    {
+                        const auto k_Src = (*k_It->second)["source"].value<std::string>().value_or("");
+                        if (k_Src == "registry")
+                        {
+                            const auto k_Reg = (*k_It->second)["registry"].value<std::string>();
+                            const auto k_Nm = (*k_It->second)["name"].value<std::string>();
+                            if (k_Reg && k_Nm)
+                            {
+                                excludedRegSource = std::pair{*k_Reg, *k_Nm};
+                            }
+                        }
+                        else
+                        {
+                            const auto k_G = (*k_It->second)["git"].value<std::string>();
+                            const auto k_R = (*k_It->second)["rev"].value<std::string>();
+                            const auto k_S = (*k_It->second)["subdir"].value<std::string>().value_or("");
+                            if (k_G && k_R)
+                            {
+                                excludedSource = std::pair{*k_G, k_S};
+                                if (excludedRevOut)
+                                {
+                                    *excludedRevOut = *k_R;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
-      }
-      continue;
     }
-    if (src != "git") {
-      continue;
+    std::set<std::pair<std::string, std::string>> dupPkgKeys;
+    for (const auto& node : *rows)
+    {
+        const auto* row = node.as_table();
+        if (!row)
+        {
+            continue;
+        }
+        const auto k_Src = (*row)["source"].value<std::string>().value_or("");
+        if (k_Src == "registry" && regPinsOut)
+        {
+            const auto k_Reg = (*row)["registry"].value<std::string>();
+            const auto k_Name = (*row)["name"].value<std::string>();
+            const auto k_Ver = (*row)["version"].value<std::string>();
+            const auto k_Sha = (*row)["archive_sha256"].value<std::string>();
+            const auto k_Sum = (*row)["checksum"].value<std::string>();
+            if (k_Reg && k_Name && k_Ver && k_Sha && k_Sum && valid_registry_url(*k_Reg) &&
+                valid_registry_package_name(*k_Name) && parse_semver(*k_Ver) && ValidLockChecksum(*k_Sha) &&
+                ValidLockChecksum(*k_Sum))
+            {
+                const auto k_Rkey = std::pair{*k_Reg, *k_Name};
+                if (!excludedRegSource || *excludedRegSource != k_Rkey)
+                {
+                    regPinsOut->emplace(k_Rkey, RegistryKeepPin{*k_Ver, *k_Sha, *k_Sum});
+                }
+            }
+            continue;
+        }
+        if (k_Src != "git")
+        {
+            continue;
+        }
+        const auto k_Git = (*row)["git"].value<std::string>();
+        const auto k_Rev = (*row)["rev"].value<std::string>();
+        const auto k_Name = (*row)["name"].value<std::string>().value_or("");
+        const auto k_Subdir = (*row)["subdir"].value<std::string>().value_or("");
+        if (!k_Git || !k_Rev || !valid_git_url(*k_Git) || !valid_git_rev(*k_Rev) ||
+            (!k_Subdir.empty() && !LockedSubdir(k_Subdir)))
+        {
+            continue;
+        }
+        if (excludedSource && *excludedSource == std::pair{*k_Git, k_Subdir})
+        {
+            continue;
+        }
+        auto tags = ReadLockGitRefs(*row, "tag", "tags", "invalid locked git tag");
+        auto branches = ReadLockGitRefs(*row, "branch", "branches", "invalid locked git branch");
+        if (!tags || !branches)
+        {
+            continue;
+        }
+        const GitKeepPin k_Pin{*k_Rev, k_Name, std::move(*tags), std::move(*branches)};
+        pins[{*k_Git, k_Subdir.empty() ? std::string{} : "subdir:" + k_Subdir}] = k_Pin;
+        if (!k_Name.empty())
+        {
+            const auto k_Pk = std::pair{*k_Git, "pkg:" + k_Name};
+            if (pins.contains(k_Pk))
+            {
+                dupPkgKeys.insert(k_Pk);
+            }
+            else
+            {
+                pins.emplace(k_Pk, k_Pin);
+            }
+        }
     }
-    const auto git = (*row)["git"].value<std::string>();
-    const auto rev = (*row)["rev"].value<std::string>();
-    const auto name = (*row)["name"].value<std::string>().value_or("");
-    const auto subdir = (*row)["subdir"].value<std::string>().value_or("");
-    if (!git || !rev || !valid_git_url(*git) || !valid_git_rev(*rev) ||
-        (!subdir.empty() && !LockedSubdir(subdir))) {
-      continue;
+    for (const auto& pk : dupPkgKeys)
+    {
+        pins.erase(pk);
     }
-    if (excluded_source && *excluded_source == std::pair{*git, subdir}) {
-      continue;
-    }
-    auto tags = ReadLockGitRefs(*row, "tag", "tags", "invalid locked git tag");
-    auto branches = ReadLockGitRefs(*row, "branch", "branches",
-                                    "invalid locked git branch");
-    if (!tags || !branches) {
-      continue;
-    }
-    GitKeepPin pin{*rev, name, std::move(*tags), std::move(*branches)};
-    pins[{*git, subdir.empty() ? std::string{} : "subdir:" + subdir}] = pin;
-    if (!name.empty()) {
-      const auto pk = std::pair{*git, "pkg:" + name};
-      if (pins.contains(pk)) {
-        dup_pkg_keys.insert(pk);
-      } else {
-        pins.emplace(pk, pin);
-      }
-    }
-  }
-  for (const auto& pk : dup_pkg_keys) {
-    pins.erase(pk);
-  }
-  return pins;
+    return pins;
 }
 
-}  // namespace Agni::project::internal
+} // namespace Agni::Project::Internal

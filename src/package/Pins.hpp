@@ -8,27 +8,28 @@
 
 #include "toml_include.hpp"
 
-namespace Agni::project::internal {
+namespace Agni::Project::Internal
+{
 
-struct GitKeepPin {
-  std::string rev;
-  std::string name;
-  std::vector<std::string> tags;
-  std::vector<std::string> branches;
+struct GitKeepPin
+{
+    std::string m_Rev;
+    std::string m_Name;
+    std::vector<std::string> m_Tags;
+    std::vector<std::string> m_Branches;
 };
 
-struct RegistryKeepPin {
-  std::string version;
-  std::string archive_sha256;
-  std::string checksum;
+struct RegistryKeepPin
+{
+    std::string m_Version;
+    std::string m_ArchiveSha256;
+    std::string m_Checksum;
 };
 
-std::map<std::pair<std::string, std::string>, GitKeepPin> ExtractLockPins(
-    const toml::table& lock_data, const std::filesystem::path& scope_root,
-    const std::filesystem::path& scope_logical_root,
-    const std::filesystem::path& root, const std::string& exclude_alias = {},
-    std::string* excluded_rev_out = nullptr,
-    std::map<std::pair<std::string, std::string>, RegistryKeepPin>*
-        reg_pins_out = nullptr);
+auto ExtractLockPins(const toml::table& lockData, const std::filesystem::path& scopeRoot,
+                     const std::filesystem::path& scopeLogicalRoot, const std::filesystem::path& root,
+                     const std::string& excludeAlias = {}, std::string* excludedRevOut = nullptr,
+                     std::map<std::pair<std::string, std::string>, RegistryKeepPin>* regPinsOut = nullptr)
+    -> std::map<std::pair<std::string, std::string>, GitKeepPin>;
 
-}  // namespace Agni::project::internal
+} // namespace Agni::Project::Internal

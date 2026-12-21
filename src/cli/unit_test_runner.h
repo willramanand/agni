@@ -12,9 +12,9 @@ namespace Agni::cli {
 struct ProjectBuild;
 struct ProjectReport;
 
-[[nodiscard]] std::expected<int, project::Error> RunUnitTests(
+[[nodiscard]] std::expected<int, Project::Error> RunUnitTests(
     ProjectReport& report, const ProjectBuild& build,
-    const project::FeatureSets& features, const std::string& filter,
+    const Project::FeatureSets& features, const std::string& filter,
     std::size_t test_workers);
 }  // namespace Agni::cli
 

@@ -6,19 +6,19 @@
 
 #include "base/Hash.hpp"
 
-namespace Agni::cache_internal {
+namespace Agni::CacheInternal
+{
 
-struct Streamed {
-  uint64_t size = 0;  // bytes hashed (at most the limit)
-  bool more = false;  // the file holds bytes past the limit
+struct Streamed
+{
+    uint64_t m_Size = 0; // bytes hashed (at most the limit)
+    bool m_More = false; // the file holds bytes past the limit
 };
 // Streams the first `limit` bytes of a regular file (checked without following
 // a link) into `hasher`; nothing when the file is not regular or unreadable.
 // Never reads more than limit + 1. `also` (optional) is fed the same bytes (P2
 // b1: two digests from one read).
-std::optional<Streamed> StreamFile(Hasher& hasher,
-                                   const std::filesystem::path& file,
-                                   uint64_t limit, Hasher* also = nullptr,
-                                   uint64_t* bytes_streamed = nullptr);
+auto StreamFile(Hasher& hasher, const std::filesystem::path& file, uint64_t limit, Hasher* also = nullptr,
+                uint64_t* bytesStreamed = nullptr) -> std::optional<Streamed>;
 
-}  // namespace Agni::cache_internal
+} // namespace Agni::CacheInternal

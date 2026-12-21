@@ -30,384 +30,460 @@
 #include "platform/FileStat.hpp"
 #include "typed_walk.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-using cache_internal::HashField;
+using CacheInternal::HashField;
 
-namespace cache_internal {
+namespace CacheInternal
+{
 
-std::string PartitionCompilerFingerprint(const Program& program) {
-  if (program.m_BodySummaries && !program.m_BodySummaries->m_Context.empty()) {
-    const std::string_view ctx = program.m_BodySummaries->m_Context;
-    const size_t nl = ctx.find('\n');
-    return std::string(nl == std::string_view::npos ? ctx : ctx.substr(0, nl));
-  }
-  static const std::string kCached = [] {
-    const auto exe = TryExecutablePath();
-    if (!exe || exe->empty()) {
-      return std::string();
+auto PartitionCompilerFingerprint(const Program& program) -> std::string
+{
+    if (program.m_BodySummaries && !program.m_BodySummaries->m_Context.empty())
+    {
+        const std::string_view k_Ctx = program.m_BodySummaries->m_Context;
+        const size_t k_Nl = k_Ctx.find('\n');
+        return std::string(k_Nl == std::string_view::npos ? k_Ctx : k_Ctx.substr(0, k_Nl));
     }
-    if (const auto st = QueryFileStat(*exe)) {
-      return exe->string() + ":" + std::to_string(st->m_Size) + ":" +
-             std::to_string(st->m_MtimeNs) + ":" + std::to_string(st->m_CtimeNs);
-    }
-    return exe->string();
-  }();
-  return kCached;
+    static const std::string k_Cached = []
+    {
+        const auto k_Exe = TryExecutablePath();
+        if (!k_Exe || k_Exe->empty())
+        {
+            return std::string();
+        }
+        if (const auto k_St = QueryFileStat(*k_Exe))
+        {
+            return k_Exe->string() + ":" + std::to_string(k_St->m_Size) + ":" + std::to_string(k_St->m_MtimeNs) + ":" +
+                   std::to_string(k_St->m_CtimeNs);
+        }
+        return k_Exe->string();
+    }();
+    return k_Cached;
 }
 
-namespace {
+namespace
+{
 
-std::string EncodeRecordedEffectToken(const RecordedEffect& fx) {
-  std::string out = "fx:";
-  out += std::to_string(static_cast<int>(fx.m_Kind));
-  out.push_back(':');
-  AppendLengthPrefixed(out, fx.m_Primary);
-  AppendLengthPrefixed(out, fx.m_Member);
-  AppendLengthPrefixed(out, std::to_string(fx.m_Args.size()));
-  for (const auto& a : fx.m_Args) {
-    AppendLengthPrefixed(out, a);
-  }
-  return out;
+auto EncodeRecordedEffectToken(const RecordedEffect& fx) -> std::string
+{
+    std::string out = "fx:";
+    out += std::to_string(static_cast<int>(fx.m_Kind));
+    out.push_back(':');
+    AppendLengthPrefixed(out, fx.m_Primary);
+    AppendLengthPrefixed(out, fx.m_Member);
+    AppendLengthPrefixed(out, std::to_string(fx.m_Args.size()));
+    for (const auto& a : fx.m_Args)
+    {
+        AppendLengthPrefixed(out, a);
+    }
+    return out;
 }
 
 template <class OnName>
-bool CollectMemoConcreteNominals(const Type& t, OnName&& on_name) {
-  if (t.m_Form == Type::Form::Named && !t.m_Element && !t.m_Error && !t.m_Params) {
-    const std::string_view sv = t.m_Name.Str();
-    if (sv.empty() ||
-        (sv[0] != '(' && sv.find('.') == std::string_view::npos)) {
-      return false;
+auto CollectMemoConcreteNominals(const Type& t, OnName&& onName) -> bool
+{
+    if (t.m_Form == Type::Form::Named && !t.m_Element && !t.m_Error && !t.m_Params)
+    {
+        const std::string_view k_Sv = t.m_Name.Str();
+        if (k_Sv.empty() || (k_Sv[0] != '(' && k_Sv.find('.') == std::string_view::npos))
+        {
+            return false;
+        }
+        if (!(t.m_Traits && t.m_Traits->m_Parametric))
+        {
+            onName(k_Sv);
+            return false;
+        }
+        return true;
     }
-    if (!(t.m_Traits && t.m_Traits->m_Parametric)) {
-      on_name(sv);
-      return false;
-    }
-    return true;
-  }
-  bool parametric = t.m_Form == Type::Form::Parameter ||
-                    (t.m_Traits && t.m_Traits->m_Parametric) ||
-                    (t.m_Form == Type::Form::Array && t.m_LengthExpr != nullptr);
-  if (t.m_Element && CollectMemoConcreteNominals(*t.m_Element, on_name)) {
-    parametric = true;
-  }
-  if (t.m_Error && CollectMemoConcreteNominals(*t.m_Error, on_name)) {
-    parametric = true;
-  }
-  if (t.m_Params) {
-    for (const auto& p : *t.m_Params) {
-      if (CollectMemoConcreteNominals(p, on_name)) {
+    bool parametric = t.m_Form == Type::Form::Parameter || (t.m_Traits && t.m_Traits->m_Parametric) ||
+                      (t.m_Form == Type::Form::Array && t.m_LengthExpr != nullptr);
+    if (t.m_Element && CollectMemoConcreteNominals(*t.m_Element, onName))
+    {
         parametric = true;
-      }
     }
-  }
-  if (!parametric && t.m_Form == Type::Form::Named && !t.m_Name.Empty() &&
-      t.m_Name != "void") {
-    on_name(std::string_view(t.m_Name.Str()));
-  }
-  return parametric;
+    if (t.m_Error && CollectMemoConcreteNominals(*t.m_Error, onName))
+    {
+        parametric = true;
+    }
+    if (t.m_Params)
+    {
+        for (const auto& p : *t.m_Params)
+        {
+            if (CollectMemoConcreteNominals(p, onName))
+            {
+                parametric = true;
+            }
+        }
+    }
+    if (!parametric && t.m_Form == Type::Form::Named && !t.m_Name.Empty() && t.m_Name != "void")
+    {
+        onName(std::string_view(t.m_Name.Str()));
+    }
+    return parametric;
 }
 
-Digest UnitEffectMultisetDigest(const Program& program, size_t index,
-                                const SummaryReachMap* summary_reach) {
-  const auto& unit = *program.m_Units.at(index);
-  std::vector<std::string> items;
-  auto add_type_nominals = [&](std::string_view tag, const Type& t) {
-    CollectMemoConcreteNominals(t, [&](std::string_view nom) {
-      std::string entry(tag);
-      entry.append(nom);
-      items.push_back(std::move(entry));
-    });
-  };
-  auto add_call = [&](std::string_view tag, const InstanceCall& call) {
-    std::string entry(tag);
-    AppendLengthPrefixed(entry, call.m_Generic->m_LinkName);
-    AppendLengthPrefixed(entry, std::to_string(call.m_Args.size()));
-    for (const auto& a : call.m_Args) {
-      const auto enc = EncodeMemoType(program, a);
-      if (!enc.empty()) {
-        AppendLengthPrefixed(entry, enc);
-      } else {
-        AppendLengthPrefixed(entry, "?");
-        AppendLengthPrefixed(entry, a.m_Name.Str());
-      }
-    }
-    items.push_back(std::move(entry));
-  };
-
-  const bool skipped =
-      program.m_BodySummaries && program.m_BodySummaries->Skips(index);
-  const bool use_summary_fx =
-      program.m_BodySummaries && !unit.m_ShippedStd && !unit.m_SnapshotHydrated &&
-      (skipped || index < program.m_BodySummaries->m_Recorded.size());
-  if (use_summary_fx) {
-    const auto& fxs = skipped ? program.m_BodySummaries->m_Used[index]->m_Effects
-                              : program.m_BodySummaries->m_Recorded[index];
-    for (const auto& fx : fxs) {
-      items.push_back(EncodeRecordedEffectToken(fx));
-    }
-  }
-  if (skipped && summary_reach &&
-      index < program.m_BodySummaries->m_Predict.size()) {
-    const auto& pred = program.m_BodySummaries->m_Predict[index];
-    const std::string key(reinterpret_cast<const char*>(pred.data()),
-                          pred.size());
-    if (const auto u_it = summary_reach->m_Units.find(key);
-        u_it != summary_reach->m_Units.end()) {
-      for (const auto& [fn_name, sr] : u_it->second) {
-        items.push_back("sr:" + fn_name);
-        for (const auto& callee : sr.m_Callees) {
-          items.push_back("src:" + callee);
-        }
-        for (const auto& nom : sr.m_NominalTypes) {
-          items.push_back("srn:" + nom);
-        }
-      }
-    }
-  }
-
-  auto visit_non_generic = [&](const Function& f) {
-    if (!f.m_Generics.empty()) {
-      return;
-    }
-    add_type_nominals("sig:", f.m_Result);
-    for (const auto& p : f.m_Parameters) {
-      add_type_nominals("sig:", p.m_Type);
-    }
-    if (f.m_AsyncOp) {
-      add_type_nominals("sig:", f.m_AsyncOp->m_Type);
-    }
-    if (f.m_SummarySkipped || !f.m_Body) {
-      return;
-    }
-    if (use_summary_fx && SummaryPlainFunction(f)) {
-      items.push_back("sr:" + f.m_LinkName);
-      std::vector<std::string> callees;
-      std::vector<std::string> nominals;
-      auto record_type = [&](const Type& root_type) {
-        CollectMemoConcreteNominals(root_type, [&](std::string_view nom) {
-          nominals.emplace_back(nom);
-        });
-      };
-      auto record_link = [&](std::string_view link) {
-        if (!link.empty()) {
-          callees.emplace_back(link);
-        }
-      };
-      record_type(f.m_Result);
-      for (const auto& p : f.m_Parameters) {
-        record_type(p.m_Type);
-      }
-      if (f.m_AsyncOp) {
-        record_type(f.m_AsyncOp->m_Type);
-      }
-      if (f.m_AsyncPoll) {
-        record_link(f.m_AsyncPoll->m_LinkName);
-      }
-      if (f.m_AsyncBody) {
-        record_link(f.m_AsyncBody->m_LinkName);
-      }
-      std::function<void(const Expr&)> walk_plain = [&](const Expr& e) {
-        if (!e.m_LinkName.Empty() && e.m_Kind != Expr::Kind::Cast) {
-          record_link(e.m_LinkName);
-        }
-        if (e.m_Kind == Expr::Kind::Cast &&
-            (e.m_DynInterface || e.m_Type.InterfaceReference() ||
-             e.m_Type.OwnedClosure())) {
-          for (const auto& slot : e.m_FieldNames) {
-            record_link(slot);
-          }
-          if (e.m_DynInterface && !e.m_Args.empty() && e.m_Args[0] &&
-              e.m_Args[0]->m_Type.m_Element) {
-            const Type& concrete = *e.m_Args[0]->m_Type.m_Element;
-            std::string_view key = concrete.m_Name.Str();
-            if (program.m_Structures) {
-              if (const auto st = program.m_Structures->find(concrete.m_Name);
-                  st != program.m_Structures->end() && st->second->m_InstanceOf) {
-                key = st->second->m_InstanceOf->m_Type.m_Name.Str();
-              }
-            }
-            if (program.m_Enumerations && key == concrete.m_Name.Str()) {
-              if (const auto en = program.m_Enumerations->find(concrete.m_Name);
-                  en != program.m_Enumerations->end() &&
-                  en->second->m_InstanceOf) {
-                key = en->second->m_InstanceOf->m_Type.m_Name.Str();
-              }
-            }
-            const std::string lookup_key(key);
-            for (const auto& req : e.m_DynInterface->m_Requirements) {
-              const auto met = program.m_ConformanceMethods.find(
-                  {e.m_DynInterface, lookup_key, "", req.m_Name});
-              if (met != program.m_ConformanceMethods.end() &&
-                  met->second.first && met->second.first->m_Generics.empty()) {
-                record_link(met->second.first->m_LinkName);
-              }
-            }
-          }
-        }
-      };
-      typed_walk::walk_reach_stmt_impl(*f.m_Body, walk_plain, record_type);
-      std::sort(callees.begin(), callees.end());
-      callees.erase(std::unique(callees.begin(), callees.end()), callees.end());
-      for (const auto& c : callees) {
-        items.push_back("src:" + c);
-      }
-      std::sort(nominals.begin(), nominals.end());
-      nominals.erase(std::unique(nominals.begin(), nominals.end()),
-                     nominals.end());
-      for (const auto& nom : nominals) {
-        items.push_back("srn:" + nom);
-      }
-      return;
-    }
-    std::function<void(const Expr&)> walk_expr;
-    auto on_type = [&](const Type& t) { add_type_nominals("nom:", t); };
-    walk_expr = [&](const Expr& e) {
-      if (e.m_InstanceCall && e.m_InstanceCall->m_Generic &&
-          !e.m_InstanceCall->m_Generic->m_Builtin) {
-        add_call("inst:", *e.m_InstanceCall);
-      }
-      if (!e.m_LinkName.Empty() && e.m_Kind != Expr::Kind::Cast) {
-        items.push_back("call:" + e.m_LinkName.Str());
-      }
-      if (e.m_Kind == Expr::Kind::Cast &&
-          (e.m_DynInterface || e.m_Type.InterfaceReference() ||
-           e.m_Type.OwnedClosure())) {
-        for (const auto& slot : e.m_FieldNames) {
-          items.push_back("slot:" + slot);
-        }
-        if (e.m_DynSlotCalls) {
-          for (const auto& call : *e.m_DynSlotCalls) {
-            if (call && call->m_Generic && !call->m_Generic->m_Builtin) {
-              add_call("dyn:", *call);
-            }
-          }
-        }
-      }
+auto UnitEffectMultisetDigest(const Program& program, size_t index, const SummaryReachMap* summaryReach) -> Digest
+{
+    const auto& unit = *program.m_Units.at(index);
+    std::vector<std::string> items;
+    auto addTypeNominals = [&](std::string_view tag, const Type& t)
+    {
+        CollectMemoConcreteNominals(t,
+                                    [&](std::string_view nom)
+                                    {
+                                        std::string entry(tag);
+                                        entry.append(nom);
+                                        items.push_back(std::move(entry));
+                                    });
     };
-    typed_walk::walk_reach_stmt_impl(*f.m_Body, walk_expr, on_type);
-  };
-  for (const auto& f : unit.m_Module.m_Functions) {
-    visit_non_generic(f);
-  }
-  for (const auto& fp : unit.m_Module.m_SynthesizedMethods) {
-    visit_non_generic(*fp);
-  }
-  for (const auto& g : unit.m_Module.m_Globals) {
-    if (g.m_IsStatic) {
-      add_type_nominals("stat:", g.m_Type);
-    }
-  }
-
-  std::sort(items.begin(), items.end());
-  Hasher hasher;
-  hasher.Update("crux-unit-fx-multiset-1\n");
-  HashField(hasher, std::to_string(items.size()));
-  for (const auto& item : items) {
-    HashField(hasher, item);
-  }
-  return hasher.GetDigest();
-}
-
-}  // namespace
-
-Digest UnitPlacementDigest(const Digest& secret, const Program& program,
-                           size_t index, const SummaryReachMap* summary_reach) {
-  const auto& unit = *program.m_Units.at(index);
-  const auto& text = unit.m_Source->m_Text;
-  Hasher hasher(secret);
-  hasher.Update("crux-unit-placement-2\n");
-  HashField(hasher, UnitProviderContextDigest(program, index));
-  // PartitionMemo caches the exact per-CGU `non_generic_fns` list, so include
-  // every function's link_name (including private helpers and closures omitted
-  // from the downstream provider ctx).
-  HashField(hasher, "allfns=" + std::to_string(unit.m_Module.m_Functions.size()));
-  for (const auto& f : unit.m_Module.m_Functions) {
-    HashField(hasher, f.m_LinkName);
-  }
-  HashField(hasher, "allsynth=" +
-                        std::to_string(unit.m_Module.m_SynthesizedMethods.size()));
-  for (const auto& fp : unit.m_Module.m_SynthesizedMethods) {
-    if (fp) {
-      HashField(hasher, fp->m_LinkName);
-    }
-  }
-  HashField(hasher, UnitEffectMultisetDigest(program, index, summary_reach));
-
-  // Generic template body slices (unit_provider_context_digest masks generic
-  // bodies).
-  std::vector<const Function*> templates;
-  for (const auto& f : unit.m_Module.m_Functions) {
-    if (!f.m_Generics.empty()) {
-      templates.push_back(&f);
-    }
-  }
-  for (const auto& fp : unit.m_Module.m_SynthesizedMethods) {
-    if (!fp->m_Generics.empty()) {
-      templates.push_back(fp.get());
-    }
-  }
-  HashField(hasher, "tpls=" + std::to_string(templates.size()));
-  for (const Function* tmpl : templates) {
-    HashField(hasher, tmpl->m_LinkName);
-    const bool has_span =
-        tmpl->m_Span.m_Start < tmpl->m_Span.m_End && tmpl->m_Span.m_End <= text.size();
-    const bool has_body = tmpl->m_Body &&
-                          tmpl->m_Body->m_Span.m_Start < tmpl->m_Body->m_Span.m_End &&
-                          tmpl->m_Body->m_Span.m_End <= text.size();
-    if (!has_span || !has_body) {
-      HashField(hasher, "no-slice");
-    } else {
-      const auto [fn_line, fn_col] = unit.m_Source->Position(tmpl->m_Span.m_Start);
-      const auto [body_line, body_col] =
-          unit.m_Source->Position(tmpl->m_Body->m_Span.m_Start);
-      HashField(hasher, std::to_string(fn_line) + ':' + std::to_string(fn_col));
-      HashField(hasher,
-                std::to_string(body_line) + ':' + std::to_string(body_col));
-      const size_t s0 = std::min(tmpl->m_Span.m_Start, tmpl->m_Body->m_Span.m_Start);
-      const size_t s1 = std::max(tmpl->m_Span.m_End, tmpl->m_Body->m_Span.m_End);
-      HashField(hasher, HashBytes(std::string_view(text.data() + s0, s1 - s0)));
-    }
-  }
-
-  // D36 LPT bucket assignment weights when unit exceeds 64 KiB.
-  constexpr size_t kBucketBytes = 65536;
-  const size_t bytes = text.size();
-  const size_t buckets =
-      std::max<size_t>(1, bytes == 0 ? 0 : (bytes - 1) / kBucketBytes + 1);
-  HashField(hasher, "buckets=" + std::to_string(buckets));
-  if (buckets > 1) {
-    auto hash_fn_weight = [&](const Function& f) {
-      if (!f.m_Generics.empty()) {
-        return;
-      }
-      const size_t sw =
-          f.m_Span.m_End > f.m_Span.m_Start ? f.m_Span.m_End - f.m_Span.m_Start : 0;
-      const size_t pw =
-          f.m_AsyncPoll && f.m_AsyncPoll->m_Span.m_End > f.m_AsyncPoll->m_Span.m_Start
-              ? f.m_AsyncPoll->m_Span.m_End - f.m_AsyncPoll->m_Span.m_Start
-              : 0;
-      HashField(hasher, f.m_LinkName);
-      HashField(hasher, std::to_string(sw + 64 + pw));
+    auto addCall = [&](std::string_view tag, const InstanceCall& call)
+    {
+        std::string entry(tag);
+        AppendLengthPrefixed(entry, call.m_Generic->m_LinkName);
+        AppendLengthPrefixed(entry, std::to_string(call.m_Args.size()));
+        for (const auto& a : call.m_Args)
+        {
+            const auto k_Enc = EncodeMemoType(program, a);
+            if (!k_Enc.empty())
+            {
+                AppendLengthPrefixed(entry, k_Enc);
+            }
+            else
+            {
+                AppendLengthPrefixed(entry, "?");
+                AppendLengthPrefixed(entry, a.m_Name.Str());
+            }
+        }
+        items.push_back(std::move(entry));
     };
-    for (const auto& f : unit.m_Module.m_Functions) {
-      hash_fn_weight(f);
+
+    const bool k_Skipped = program.m_BodySummaries && program.m_BodySummaries->Skips(index);
+    const bool k_UseSummaryFx = program.m_BodySummaries && !unit.m_ShippedStd && !unit.m_SnapshotHydrated &&
+                                (k_Skipped || index < program.m_BodySummaries->m_Recorded.size());
+    if (k_UseSummaryFx)
+    {
+        const auto& fxs =
+            k_Skipped ? program.m_BodySummaries->m_Used[index]->m_Effects : program.m_BodySummaries->m_Recorded[index];
+        for (const auto& fx : fxs)
+        {
+            items.push_back(EncodeRecordedEffectToken(fx));
+        }
     }
-    for (const auto& fp : unit.m_Module.m_SynthesizedMethods) {
-      hash_fn_weight(*fp);
+    if (k_Skipped && summaryReach && index < program.m_BodySummaries->m_Predict.size())
+    {
+        const auto& pred = program.m_BodySummaries->m_Predict[index];
+        const std::string k_Key(reinterpret_cast<const char*>(pred.data()), pred.size());
+        if (const auto k_UIt = summaryReach->m_Units.find(k_Key); k_UIt != summaryReach->m_Units.end())
+        {
+            for (const auto& [k_FnName, k_Sr] : k_UIt->second)
+            {
+                items.push_back("sr:" + k_FnName);
+                for (const auto& callee : k_Sr.m_Callees)
+                {
+                    items.push_back("src:" + callee);
+                }
+                for (const auto& nom : k_Sr.m_NominalTypes)
+                {
+                    items.push_back("srn:" + nom);
+                }
+            }
+        }
     }
-  }
-  return hasher.GetDigest();
+
+    const auto k_VisitNonGeneric = [&](const Function& f)
+    {
+        if (!f.m_Generics.empty())
+        {
+            return;
+        }
+        addTypeNominals("sig:", f.m_Result);
+        for (const auto& p : f.m_Parameters)
+        {
+            addTypeNominals("sig:", p.m_Type);
+        }
+        if (f.m_AsyncOp)
+        {
+            addTypeNominals("sig:", f.m_AsyncOp->m_Type);
+        }
+        if (f.m_SummarySkipped || !f.m_Body)
+        {
+            return;
+        }
+        if (k_UseSummaryFx && SummaryPlainFunction(f))
+        {
+            items.push_back("sr:" + f.m_LinkName);
+            std::vector<std::string> callees;
+            std::vector<std::string> nominals;
+            auto recordType = [&](const Type& rootType)
+            {
+                CollectMemoConcreteNominals(rootType,
+                                            [&](std::string_view nom)
+                                            {
+                                                nominals.emplace_back(nom);
+                                            });
+            };
+            auto recordLink = [&](std::string_view link)
+            {
+                if (!link.empty())
+                {
+                    callees.emplace_back(link);
+                }
+            };
+            recordType(f.m_Result);
+            for (const auto& p : f.m_Parameters)
+            {
+                recordType(p.m_Type);
+            }
+            if (f.m_AsyncOp)
+            {
+                recordType(f.m_AsyncOp->m_Type);
+            }
+            if (f.m_AsyncPoll)
+            {
+                recordLink(f.m_AsyncPoll->m_LinkName);
+            }
+            if (f.m_AsyncBody)
+            {
+                recordLink(f.m_AsyncBody->m_LinkName);
+            }
+            std::function<void(const Expr&)> walkPlain = [&](const Expr& e)
+            {
+                if (!e.m_LinkName.Empty() && e.m_Kind != Expr::Kind::Cast)
+                {
+                    recordLink(e.m_LinkName);
+                }
+                if (e.m_Kind == Expr::Kind::Cast &&
+                    (e.m_DynInterface || e.m_Type.InterfaceReference() || e.m_Type.OwnedClosure()))
+                {
+                    for (const auto& slot : e.m_FieldNames)
+                    {
+                        recordLink(slot);
+                    }
+                    if (e.m_DynInterface && !e.m_Args.empty() && e.m_Args[0] && e.m_Args[0]->m_Type.m_Element)
+                    {
+                        const Type& concrete = *e.m_Args[0]->m_Type.m_Element;
+                        std::string_view key = concrete.m_Name.Str();
+                        if (program.m_Structures)
+                        {
+                            if (const auto k_St = program.m_Structures->find(concrete.m_Name);
+                                k_St != program.m_Structures->end() && k_St->second->m_InstanceOf)
+                            {
+                                key = k_St->second->m_InstanceOf->m_Type.m_Name.Str();
+                            }
+                        }
+                        if (program.m_Enumerations && key == concrete.m_Name.Str())
+                        {
+                            if (const auto k_En = program.m_Enumerations->find(concrete.m_Name);
+                                k_En != program.m_Enumerations->end() && k_En->second->m_InstanceOf)
+                            {
+                                key = k_En->second->m_InstanceOf->m_Type.m_Name.Str();
+                            }
+                        }
+                        const std::string k_LookupKey(key);
+                        for (const auto& req : e.m_DynInterface->m_Requirements)
+                        {
+                            const auto k_Met =
+                                program.m_ConformanceMethods.find({e.m_DynInterface, k_LookupKey, "", req.m_Name});
+                            if (k_Met != program.m_ConformanceMethods.end() && k_Met->second.first &&
+                                k_Met->second.first->m_Generics.empty())
+                            {
+                                recordLink(k_Met->second.first->m_LinkName);
+                            }
+                        }
+                    }
+                }
+            };
+            typed_walk::walk_reach_stmt_impl(*f.m_Body, walkPlain, recordType);
+            std::sort(callees.begin(), callees.end());
+            callees.erase(std::unique(callees.begin(), callees.end()), callees.end());
+            for (const auto& c : callees)
+            {
+                items.push_back("src:" + c);
+            }
+            std::sort(nominals.begin(), nominals.end());
+            nominals.erase(std::unique(nominals.begin(), nominals.end()), nominals.end());
+            for (const auto& nom : nominals)
+            {
+                items.push_back("srn:" + nom);
+            }
+            return;
+        }
+        std::function<void(const Expr&)> walkExpr;
+        auto onType = [&](const Type& t)
+        {
+            addTypeNominals("nom:", t);
+        };
+        walkExpr = [&](const Expr& e)
+        {
+            if (e.m_InstanceCall && e.m_InstanceCall->m_Generic && !e.m_InstanceCall->m_Generic->m_Builtin)
+            {
+                addCall("inst:", *e.m_InstanceCall);
+            }
+            if (!e.m_LinkName.Empty() && e.m_Kind != Expr::Kind::Cast)
+            {
+                items.push_back("call:" + e.m_LinkName.Str());
+            }
+            if (e.m_Kind == Expr::Kind::Cast &&
+                (e.m_DynInterface || e.m_Type.InterfaceReference() || e.m_Type.OwnedClosure()))
+            {
+                for (const auto& slot : e.m_FieldNames)
+                {
+                    items.push_back("slot:" + slot);
+                }
+                if (e.m_DynSlotCalls)
+                {
+                    for (const auto& call : *e.m_DynSlotCalls)
+                    {
+                        if (call && call->m_Generic && !call->m_Generic->m_Builtin)
+                        {
+                            addCall("dyn:", *call);
+                        }
+                    }
+                }
+            }
+        };
+        typed_walk::walk_reach_stmt_impl(*f.m_Body, walkExpr, onType);
+    };
+    for (const auto& f : unit.m_Module.m_Functions)
+    {
+        k_VisitNonGeneric(f);
+    }
+    for (const auto& fp : unit.m_Module.m_SynthesizedMethods)
+    {
+        k_VisitNonGeneric(*fp);
+    }
+    for (const auto& g : unit.m_Module.m_Globals)
+    {
+        if (g.m_IsStatic)
+        {
+            addTypeNominals("stat:", g.m_Type);
+        }
+    }
+
+    std::sort(items.begin(), items.end());
+    Hasher hasher;
+    hasher.Update("crux-unit-fx-multiset-1\n");
+    HashField(hasher, std::to_string(items.size()));
+    for (const auto& item : items)
+    {
+        HashField(hasher, item);
+    }
+    return hasher.GetDigest();
 }
 
-Digest DigestFromRaw(std::string_view raw) {
-  Digest out{};
-  if (raw.size() == out.size()) {
-    std::memcpy(out.data(), raw.data(), out.size());
-  }
-  return out;
+} // namespace
+
+auto UnitPlacementDigest(const Digest& secret, const Program& program, size_t index,
+                         const SummaryReachMap* summaryReach) -> Digest
+{
+    const auto& unit = *program.m_Units.at(index);
+    const auto& text = unit.m_Source->m_Text;
+    Hasher hasher(secret);
+    hasher.Update("crux-unit-placement-2\n");
+    HashField(hasher, UnitProviderContextDigest(program, index));
+    // PartitionMemo caches the exact per-CGU `non_generic_fns` list, so include
+    // every function's link_name (including private helpers and closures omitted
+    // from the downstream provider ctx).
+    HashField(hasher, "allfns=" + std::to_string(unit.m_Module.m_Functions.size()));
+    for (const auto& f : unit.m_Module.m_Functions)
+    {
+        HashField(hasher, f.m_LinkName);
+    }
+    HashField(hasher, "allsynth=" + std::to_string(unit.m_Module.m_SynthesizedMethods.size()));
+    for (const auto& fp : unit.m_Module.m_SynthesizedMethods)
+    {
+        if (fp)
+        {
+            HashField(hasher, fp->m_LinkName);
+        }
+    }
+    HashField(hasher, UnitEffectMultisetDigest(program, index, summaryReach));
+
+    // Generic template body slices (unit_provider_context_digest masks generic
+    // bodies).
+    std::vector<const Function*> templates;
+    for (const auto& f : unit.m_Module.m_Functions)
+    {
+        if (!f.m_Generics.empty())
+        {
+            templates.push_back(&f);
+        }
+    }
+    for (const auto& fp : unit.m_Module.m_SynthesizedMethods)
+    {
+        if (!fp->m_Generics.empty())
+        {
+            templates.push_back(fp.get());
+        }
+    }
+    HashField(hasher, "tpls=" + std::to_string(templates.size()));
+    for (const Function* tmpl : templates)
+    {
+        HashField(hasher, tmpl->m_LinkName);
+        const bool k_HasSpan = tmpl->m_Span.m_Start < tmpl->m_Span.m_End && tmpl->m_Span.m_End <= text.size();
+        const bool k_HasBody = tmpl->m_Body && tmpl->m_Body->m_Span.m_Start < tmpl->m_Body->m_Span.m_End &&
+                               tmpl->m_Body->m_Span.m_End <= text.size();
+        if (!k_HasSpan || !k_HasBody)
+        {
+            HashField(hasher, "no-slice");
+        }
+        else
+        {
+            const auto [k_FnLine, k_FnCol] = unit.m_Source->Position(tmpl->m_Span.m_Start);
+            const auto [k_BodyLine, k_BodyCol] = unit.m_Source->Position(tmpl->m_Body->m_Span.m_Start);
+            HashField(hasher, std::to_string(k_FnLine) + ':' + std::to_string(k_FnCol));
+            HashField(hasher, std::to_string(k_BodyLine) + ':' + std::to_string(k_BodyCol));
+            const size_t k_S0 = std::min(tmpl->m_Span.m_Start, tmpl->m_Body->m_Span.m_Start);
+            const size_t k_S1 = std::max(tmpl->m_Span.m_End, tmpl->m_Body->m_Span.m_End);
+            HashField(hasher, HashBytes(std::string_view(text.data() + k_S0, k_S1 - k_S0)));
+        }
+    }
+
+    // D36 LPT bucket assignment weights when unit exceeds 64 KiB.
+    constexpr size_t k_BucketBytes = 65536;
+    const size_t k_Bytes = text.size();
+    const size_t k_Buckets = std::max<size_t>(1, k_Bytes == 0 ? 0 : (k_Bytes - 1) / k_BucketBytes + 1);
+    HashField(hasher, "buckets=" + std::to_string(k_Buckets));
+    if (k_Buckets > 1)
+    {
+        const auto k_HashFnWeight = [&](const Function& f)
+        {
+            if (!f.m_Generics.empty())
+            {
+                return;
+            }
+            const size_t k_Sw = f.m_Span.m_End > f.m_Span.m_Start ? f.m_Span.m_End - f.m_Span.m_Start : 0;
+            const size_t k_Pw = f.m_AsyncPoll && f.m_AsyncPoll->m_Span.m_End > f.m_AsyncPoll->m_Span.m_Start
+                                    ? f.m_AsyncPoll->m_Span.m_End - f.m_AsyncPoll->m_Span.m_Start
+                                    : 0;
+            HashField(hasher, f.m_LinkName);
+            HashField(hasher, std::to_string(k_Sw + 64 + k_Pw));
+        };
+        for (const auto& f : unit.m_Module.m_Functions)
+        {
+            k_HashFnWeight(f);
+        }
+        for (const auto& fp : unit.m_Module.m_SynthesizedMethods)
+        {
+            k_HashFnWeight(*fp);
+        }
+    }
+    return hasher.GetDigest();
 }
 
-}  // namespace cache_internal
+auto DigestFromRaw(std::string_view raw) -> Digest
+{
+    Digest out{};
+    if (raw.size() == out.size())
+    {
+        std::memcpy(out.data(), raw.data(), out.size());
+    }
+    return out;
+}
 
-}  // namespace Agni
+} // namespace CacheInternal
+
+} // namespace Agni

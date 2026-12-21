@@ -23,268 +23,306 @@
 #include "source/SourceFile.hpp"
 #include "source/SourceLimits.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-namespace fs = std::filesystem;
+namespace Fs = std::filesystem;
 
-using daemon_internal::StatOutsideRacyWindow;
-using daemon_internal::WallNowNs;
-bool DaemonCaptureSingleWarmStamp(const Unit& u, size_t source_limit,
-                                  WarmUnitStamp& stamp) {
-  stamp = WarmUnitStamp{};
-  if (!u.m_Source) {
-    return false;
-  }
-  const int64_t now_ns = WallNowNs();
-  const fs::path upath(u.m_Source->m_Path);
-  const auto st = QueryFileStat(upath);
-  if (!st || st->m_Size != u.m_Source->m_Text.size()) {
-    return false;
-  }
-  const Digest compiled_digest = HashBytes(u.m_Source->m_Text);
-  // Reject mid-build edits (B1): unless we captured `read_stat` before reading
-  // AND it still matches `st` AND `st` is safely outside the 2s mtime/ctime
-  // racy window, re-read disk bytes right now and confirm both content digest
-  // and post-read stat match!
-  const bool fast_verified = u.m_Origin.m_ReadStat && *u.m_Origin.m_ReadStat == *st &&
-                             StatOutsideRacyWindow(*st, now_ns);
-  if (!fast_verified) {
-    const auto disk = ReadBounded(upath, source_limit);
-    const auto st_after = QueryFileStat(upath);
-    if (disk.m_Status != BoundedRead::Status::Ok || !st_after || *st_after != *st ||
-        HashBytes(disk.m_Text) != compiled_digest) {
-      return false;
-    }
-  }
-  stamp.canonical_path = u.m_Source->m_Path;
-  stamp.stat = *st;
-  stamp.stored_at_ns = now_ns;
-  stamp.compiled_raw_digest = compiled_digest;
-  for (const auto& emb : u.m_Embedded) {
-    const fs::path epath(emb.m_Path);
-    const auto est = QueryFileStat(epath);
-    if (!est || est->m_Size != emb.m_Bytes.size()) {
-      return false;
-    }
-    const Digest emb_digest = HashBytes(emb.m_Bytes);
-    const auto disk = ReadBounded(epath, EmbedSizeLimit());
-    const auto est_after = QueryFileStat(epath);
-    if (disk.m_Status != BoundedRead::Status::Ok || !est_after || *est_after != *est ||
-        HashBytes(disk.m_Text) != emb_digest) {
-      return false;
-    }
-    stamp.embedded_stats.emplace_back(emb.m_Path, *est, emb_digest);
-  }
-  return true;
-}
-
-bool DaemonCaptureWarmNonRootStamps(const Program& program, size_t source_limit,
-                                    std::vector<WarmUnitStamp>& out) {
-  out.clear();
-  if (program.m_Units.size() < 2) {
-    return false;
-  }
-  out.reserve(program.m_Units.size() - 1);
-  for (size_t i = 1; i < program.m_Units.size(); ++i) {
-    WarmUnitStamp stamp;
-    if (!DaemonCaptureSingleWarmStamp(*program.m_Units[i], source_limit, stamp)) {
-      out.clear();
-      return false;
-    }
-    out.push_back(std::move(stamp));
-  }
-  return true;
-}
-
-bool DaemonDiffWarmProgram(const WarmProgramEntry& entry,
-                           const Source& root_source, size_t source_limit,
-                           size_t workers, WarmProgramDiff& diff) {
-  diff = WarmProgramDiff{};
-  if (!entry.program || entry.program->m_Units.size() < 2 ||
-      entry.non_root_stamps.size() + 1 != entry.program->m_Units.size()) {
-    return false;
-  }
-  const auto& root = *entry.program->m_Units[0];
-  if (!root.m_Module.m_Embeds.empty()) {
-    return false;
-  }
-  // The loader also records bypassed re-export modules as embedded inputs.
-  // A root with explicit embeds is ineligible, but unchanged re-exports are
-  // safe to reuse. Validate their actual bytes on every edit (no root stamp).
-  for (const auto& hop : root.m_Embedded) {
-    const fs::path path(hop.m_Path);
-    const auto before = QueryFileStat(path);
-    if (!before || before->m_Size != hop.m_Bytes.size()) {
-      return false;
-    }
-    const auto disk = ReadBounded(path, source_limit);
-    if (disk.m_Status != BoundedRead::Status::Ok || disk.m_Text != hop.m_Bytes ||
-        QueryFileStat(path) != before) {
-      return false;
-    }
-  }
-  diff.root_dirty = entry.root_stubbed || !entry.root_source ||
-                    entry.root_source->m_Path != root_source.m_Path ||
-                    entry.root_source->m_Text != root_source.m_Text;
-
-  const int64_t now_ns = WallNowNs();
-  const size_t unit_count = entry.non_root_stamps.size();
-  std::atomic<bool> ok{true};
-  std::vector<std::optional<DirtyNonRootUnit>> dirty_slots(unit_count);
-  std::vector<std::optional<std::pair<FileStatMeta, int64_t>>> refreshed_slots(
-      unit_count);
-
-  // Validate all non-root source files and embedded files (stat + 2s
-  // racily-clean content check). Embedded file drift or shipped_std drift or
-  // deleted/too-large file => full miss (`ok = false`). User non-root source
-  // content change => classified as dirty in `dirty_slots[idx]`.
-  const auto check_unit = [&](size_t idx) {
-    if (!ok.load(std::memory_order_relaxed)) {
-      return false;
-    }
-    const auto& stamp = entry.non_root_stamps[idx];
-    const auto& unit = *entry.program->m_Units[idx + 1];
-    if (!unit.m_Source) {
-      ok.store(false, std::memory_order_relaxed);
-      return false;
-    }
-    // Embedded files must all remain identical; any change forces a full miss.
-    if (stamp.embedded_stats.size() != unit.m_Embedded.size()) {
-      ok.store(false, std::memory_order_relaxed);
-      return false;
-    }
-    for (size_t e = 0; e < stamp.embedded_stats.size(); ++e) {
-      const auto& [epath, estat, edigest] = stamp.embedded_stats[e];
-      const auto cur_estat = QueryFileStat(fs::path(epath));
-      if (!cur_estat || *cur_estat != estat) {
-        ok.store(false, std::memory_order_relaxed);
+using DaemonInternal::StatOutsideRacyWindow;
+using DaemonInternal::WallNowNs;
+auto DaemonCaptureSingleWarmStamp(const Unit& u, size_t sourceLimit, WarmUnitStamp& stamp) -> bool
+{
+    stamp = WarmUnitStamp{};
+    if (!u.m_Source)
+    {
         return false;
-      }
-      if (!StatOutsideRacyWindow(*cur_estat, stamp.stored_at_ns) ||
-          !StatOutsideRacyWindow(*cur_estat, now_ns)) {
-        const auto read = ReadBounded(fs::path(epath), EmbedSizeLimit());
-        if (read.m_Status != BoundedRead::Status::Ok ||
-            HashBytes(read.m_Text) != edigest ||
-            read.m_Text != unit.m_Embedded[e].m_Bytes) {
-          ok.store(false, std::memory_order_relaxed);
-          return false;
+    }
+    const int64_t k_NowNs = WallNowNs();
+    const Fs::path k_Upath(u.m_Source->m_Path);
+    const auto k_St = QueryFileStat(k_Upath);
+    if (!k_St || k_St->m_Size != u.m_Source->m_Text.size())
+    {
+        return false;
+    }
+    const Digest k_CompiledDigest = HashBytes(u.m_Source->m_Text);
+    // Reject mid-build edits (B1): unless we captured `read_stat` before reading
+    // AND it still matches `st` AND `st` is safely outside the 2s mtime/ctime
+    // racy window, re-read disk bytes right now and confirm both content digest
+    // and post-read stat match!
+    const bool k_FastVerified =
+        u.m_Origin.m_ReadStat && *u.m_Origin.m_ReadStat == *k_St && StatOutsideRacyWindow(*k_St, k_NowNs);
+    if (!k_FastVerified)
+    {
+        const auto k_Disk = ReadBounded(k_Upath, sourceLimit);
+        const auto k_StAfter = QueryFileStat(k_Upath);
+        if (k_Disk.m_Status != BoundedRead::Status::Ok || !k_StAfter || *k_StAfter != *k_St ||
+            HashBytes(k_Disk.m_Text) != k_CompiledDigest)
+        {
+            return false;
         }
-      }
     }
-
-    const fs::path upath(stamp.canonical_path);
-    const auto cur_stat = QueryFileStat(upath);
-    if (!cur_stat || cur_stat->m_Size > source_limit) {
-      ok.store(false, std::memory_order_relaxed);
-      return false;
-    }
-    if (*cur_stat == stamp.stat &&
-        StatOutsideRacyWindow(*cur_stat, stamp.stored_at_ns) &&
-        StatOutsideRacyWindow(*cur_stat, now_ns)) {
-      return true;  // clean with zero file reads!
-    }
-
-    // Either stat drifted (edit or touch) or inside 2s racily-clean window:
-    // read once.
-    const int64_t read_start_ns = WallNowNs();
-    auto read = ReadBounded(upath, source_limit);
-    const auto post_stat = QueryFileStat(upath);
-    if (read.m_Status != BoundedRead::Status::Ok) {
-      ok.store(false, std::memory_order_relaxed);
-      return false;
-    }
-    const Digest raw_digest = HashBytes(read.m_Text);
-    if (raw_digest == stamp.compiled_raw_digest &&
-        read.m_Text == unit.m_Source->m_Text) {
-      // Bytes unchanged (touch or racily-clean match): refresh stat +
-      // stored_at_ns so this clean file can re-enter the zero-read stat fast
-      // path once outside the 2s window.
-      if (post_stat && *post_stat == *cur_stat &&
-          (*cur_stat != stamp.stat ||
-           !StatOutsideRacyWindow(*cur_stat, stamp.stored_at_ns))) {
-        refreshed_slots[idx] =
-            std::pair<FileStatMeta, int64_t>{*cur_stat, read_start_ns};
-      }
-      return true;
-    }
-    // Content changed! Shipped stdlib edits always force a full miss.
-    if (unit.m_ShippedStd) {
-      ok.store(false, std::memory_order_relaxed);
-      return false;
-    }
-    DirtyNonRootUnit dirty;
-    dirty.unit_index = idx + 1;
-    dirty.stat =
-        (post_stat && *post_stat == *cur_stat) ? *cur_stat : FileStatMeta{};
-    dirty.source_text = std::move(read.m_Text);
-    dirty.raw_digest = raw_digest;
-    dirty_slots[idx] = std::move(dirty);
-    return true;
-  };
-
-  if (unit_count >= 16 && workers > 1) {
-    RunPool(std::min(workers, unit_count), unit_count, check_unit);
-  } else {
-    for (size_t i = 0; i < unit_count; ++i) {
-      if (!check_unit(i)) {
-        return false;
-      }
-    }
-  }
-  if (!ok.load(std::memory_order_relaxed)) {
-    return false;
-  }
-
-  // Validate all deduplicated filesystem probes (imports, negative lookups, dir
-  // listings).
-  const size_t probe_count = entry.unique_probes.size();
-  const auto check_probe = [&](size_t idx) {
-    if (!ok.load(std::memory_order_relaxed)) {
-      return false;
-    }
-    const auto& probe = entry.unique_probes[idx];
-    if (EvaluateProbe(probe) != probe.m_Result) {
-      ok.store(false, std::memory_order_relaxed);
-      return false;
+    stamp.m_CanonicalPath = u.m_Source->m_Path;
+    stamp.m_Stat = *k_St;
+    stamp.m_StoredAtNs = k_NowNs;
+    stamp.m_CompiledRawDigest = k_CompiledDigest;
+    for (const auto& emb : u.m_Embedded)
+    {
+        const Fs::path k_Epath(emb.m_Path);
+        const auto k_Est = QueryFileStat(k_Epath);
+        if (!k_Est || k_Est->m_Size != emb.m_Bytes.size())
+        {
+            return false;
+        }
+        const Digest k_EmbDigest = HashBytes(emb.m_Bytes);
+        const auto k_Disk = ReadBounded(k_Epath, EmbedSizeLimit());
+        const auto k_EstAfter = QueryFileStat(k_Epath);
+        if (k_Disk.m_Status != BoundedRead::Status::Ok || !k_EstAfter || *k_EstAfter != *k_Est ||
+            HashBytes(k_Disk.m_Text) != k_EmbDigest)
+        {
+            return false;
+        }
+        stamp.m_EmbeddedStats.emplace_back(emb.m_Path, *k_Est, k_EmbDigest);
     }
     return true;
-  };
-  if (probe_count >= 32 && workers > 1) {
-    RunPool(std::min(workers, probe_count), probe_count, check_probe);
-  } else {
-    for (size_t i = 0; i < probe_count; ++i) {
-      if (!check_probe(i)) {
+}
+
+auto DaemonCaptureWarmNonRootStamps(const Program& program, size_t sourceLimit, std::vector<WarmUnitStamp>& out) -> bool
+{
+    out.clear();
+    if (program.m_Units.size() < 2)
+    {
         return false;
-      }
     }
-  }
-  if (!ok.load(std::memory_order_relaxed)) {
-    return false;
-  }
-
-  for (size_t idx = 0; idx < unit_count; ++idx) {
-    if (dirty_slots[idx]) {
-      diff.dirty_non_root.push_back(std::move(*dirty_slots[idx]));
-    } else if (refreshed_slots[idx]) {
-      diff.refreshed_stamps.emplace_back(idx + 1, refreshed_slots[idx]->first,
-                                         refreshed_slots[idx]->second);
+    out.reserve(program.m_Units.size() - 1);
+    for (size_t i = 1; i < program.m_Units.size(); ++i)
+    {
+        WarmUnitStamp stamp;
+        if (!DaemonCaptureSingleWarmStamp(*program.m_Units[i], sourceLimit, stamp))
+        {
+            out.clear();
+            return false;
+        }
+        out.push_back(std::move(stamp));
     }
-  }
-  diff.usable = true;
-  return true;
+    return true;
 }
 
-bool DaemonValidateWarmProgram(const WarmProgramEntry& entry,
-                               size_t source_limit, size_t workers) {
-  Source dummy_root;
-  if (entry.root_source) {
-    dummy_root.m_Path = entry.root_source->m_Path;
-    dummy_root.m_Text = entry.root_source->m_Text;
-  }
-  WarmProgramDiff diff;
-  return DaemonDiffWarmProgram(entry, dummy_root, source_limit, workers,
-                               diff) &&
-         diff.dirty_non_root.empty();
+auto DaemonDiffWarmProgram(const WarmProgramEntry& entry, const Source& rootSource, size_t sourceLimit, size_t workers,
+                           WarmProgramDiff& diff) -> bool
+{
+    diff = WarmProgramDiff{};
+    if (!entry.m_Program || entry.m_Program->m_Units.size() < 2 ||
+        entry.m_NonRootStamps.size() + 1 != entry.m_Program->m_Units.size())
+    {
+        return false;
+    }
+    const auto& root = *entry.m_Program->m_Units[0];
+    if (!root.m_Module.m_Embeds.empty())
+    {
+        return false;
+    }
+    // The loader also records bypassed re-export modules as embedded inputs.
+    // A root with explicit embeds is ineligible, but unchanged re-exports are
+    // safe to reuse. Validate their actual bytes on every edit (no root stamp).
+    for (const auto& hop : root.m_Embedded)
+    {
+        const Fs::path k_Path(hop.m_Path);
+        const auto k_Before = QueryFileStat(k_Path);
+        if (!k_Before || k_Before->m_Size != hop.m_Bytes.size())
+        {
+            return false;
+        }
+        const auto k_Disk = ReadBounded(k_Path, sourceLimit);
+        if (k_Disk.m_Status != BoundedRead::Status::Ok || k_Disk.m_Text != hop.m_Bytes ||
+            QueryFileStat(k_Path) != k_Before)
+        {
+            return false;
+        }
+    }
+    diff.m_RootDirty = entry.m_RootStubbed || !entry.m_RootSource || entry.m_RootSource->m_Path != rootSource.m_Path ||
+                       entry.m_RootSource->m_Text != rootSource.m_Text;
+
+    const int64_t k_NowNs = WallNowNs();
+    const size_t k_UnitCount = entry.m_NonRootStamps.size();
+    std::atomic<bool> ok{true};
+    std::vector<std::optional<DirtyNonRootUnit>> dirtySlots(k_UnitCount);
+    std::vector<std::optional<std::pair<FileStatMeta, int64_t>>> refreshedSlots(k_UnitCount);
+
+    // Validate all non-root source files and embedded files (stat + 2s
+    // racily-clean content check). Embedded file drift or shipped_std drift or
+    // deleted/too-large file => full miss (`ok = false`). User non-root source
+    // content change => classified as dirty in `dirty_slots[idx]`.
+    const auto k_CheckUnit = [&](size_t idx)
+    {
+        if (!ok.load(std::memory_order_relaxed))
+        {
+            return false;
+        }
+        const auto& stamp = entry.m_NonRootStamps[idx];
+        const auto& unit = *entry.m_Program->m_Units[idx + 1];
+        if (!unit.m_Source)
+        {
+            ok.store(false, std::memory_order_relaxed);
+            return false;
+        }
+        // Embedded files must all remain identical; any change forces a full miss.
+        if (stamp.m_EmbeddedStats.size() != unit.m_Embedded.size())
+        {
+            ok.store(false, std::memory_order_relaxed);
+            return false;
+        }
+        for (size_t e = 0; e < stamp.m_EmbeddedStats.size(); ++e)
+        {
+            const auto& [k_Epath, k_Estat, k_Edigest] = stamp.m_EmbeddedStats[e];
+            const auto k_CurEstat = QueryFileStat(Fs::path(k_Epath));
+            if (!k_CurEstat || *k_CurEstat != k_Estat)
+            {
+                ok.store(false, std::memory_order_relaxed);
+                return false;
+            }
+            if (!StatOutsideRacyWindow(*k_CurEstat, stamp.m_StoredAtNs) || !StatOutsideRacyWindow(*k_CurEstat, k_NowNs))
+            {
+                const auto k_Read = ReadBounded(Fs::path(k_Epath), EmbedSizeLimit());
+                if (k_Read.m_Status != BoundedRead::Status::Ok || HashBytes(k_Read.m_Text) != k_Edigest ||
+                    k_Read.m_Text != unit.m_Embedded[e].m_Bytes)
+                {
+                    ok.store(false, std::memory_order_relaxed);
+                    return false;
+                }
+            }
+        }
+
+        const Fs::path k_Upath(stamp.m_CanonicalPath);
+        const auto k_CurStat = QueryFileStat(k_Upath);
+        if (!k_CurStat || k_CurStat->m_Size > sourceLimit)
+        {
+            ok.store(false, std::memory_order_relaxed);
+            return false;
+        }
+        if (*k_CurStat == stamp.m_Stat && StatOutsideRacyWindow(*k_CurStat, stamp.m_StoredAtNs) &&
+            StatOutsideRacyWindow(*k_CurStat, k_NowNs))
+        {
+            return true; // clean with zero file reads!
+        }
+
+        // Either stat drifted (edit or touch) or inside 2s racily-clean window:
+        // read once.
+        const int64_t k_ReadStartNs = WallNowNs();
+        auto read = ReadBounded(k_Upath, sourceLimit);
+        const auto k_PostStat = QueryFileStat(k_Upath);
+        if (read.m_Status != BoundedRead::Status::Ok)
+        {
+            ok.store(false, std::memory_order_relaxed);
+            return false;
+        }
+        const Digest k_RawDigest = HashBytes(read.m_Text);
+        if (k_RawDigest == stamp.m_CompiledRawDigest && read.m_Text == unit.m_Source->m_Text)
+        {
+            // Bytes unchanged (touch or racily-clean match): refresh stat +
+            // stored_at_ns so this clean file can re-enter the zero-read stat fast
+            // path once outside the 2s window.
+            if (k_PostStat && *k_PostStat == *k_CurStat &&
+                (*k_CurStat != stamp.m_Stat || !StatOutsideRacyWindow(*k_CurStat, stamp.m_StoredAtNs)))
+            {
+                refreshedSlots[idx] = std::pair<FileStatMeta, int64_t>{*k_CurStat, k_ReadStartNs};
+            }
+            return true;
+        }
+        // Content changed! Shipped stdlib edits always force a full miss.
+        if (unit.m_ShippedStd)
+        {
+            ok.store(false, std::memory_order_relaxed);
+            return false;
+        }
+        DirtyNonRootUnit dirty;
+        dirty.m_UnitIndex = idx + 1;
+        dirty.m_Stat = (k_PostStat && *k_PostStat == *k_CurStat) ? *k_CurStat : FileStatMeta{};
+        dirty.m_SourceText = std::move(read.m_Text);
+        dirty.m_RawDigest = k_RawDigest;
+        dirtySlots[idx] = std::move(dirty);
+        return true;
+    };
+
+    if (k_UnitCount >= 16 && workers > 1)
+    {
+        RunPool(std::min(workers, k_UnitCount), k_UnitCount, k_CheckUnit);
+    }
+    else
+    {
+        for (size_t i = 0; i < k_UnitCount; ++i)
+        {
+            if (!k_CheckUnit(i))
+            {
+                return false;
+            }
+        }
+    }
+    if (!ok.load(std::memory_order_relaxed))
+    {
+        return false;
+    }
+
+    // Validate all deduplicated filesystem probes (imports, negative lookups, dir
+    // listings).
+    const size_t k_ProbeCount = entry.m_UniqueProbes.size();
+    const auto k_CheckProbe = [&](size_t idx)
+    {
+        if (!ok.load(std::memory_order_relaxed))
+        {
+            return false;
+        }
+        const auto& probe = entry.m_UniqueProbes[idx];
+        if (EvaluateProbe(probe) != probe.m_Result)
+        {
+            ok.store(false, std::memory_order_relaxed);
+            return false;
+        }
+        return true;
+    };
+    if (k_ProbeCount >= 32 && workers > 1)
+    {
+        RunPool(std::min(workers, k_ProbeCount), k_ProbeCount, k_CheckProbe);
+    }
+    else
+    {
+        for (size_t i = 0; i < k_ProbeCount; ++i)
+        {
+            if (!k_CheckProbe(i))
+            {
+                return false;
+            }
+        }
+    }
+    if (!ok.load(std::memory_order_relaxed))
+    {
+        return false;
+    }
+
+    for (size_t idx = 0; idx < k_UnitCount; ++idx)
+    {
+        if (dirtySlots[idx])
+        {
+            diff.m_DirtyNonRoot.push_back(std::move(*dirtySlots[idx]));
+        }
+        else if (refreshedSlots[idx])
+        {
+            diff.m_RefreshedStamps.emplace_back(idx + 1, refreshedSlots[idx]->first, refreshedSlots[idx]->second);
+        }
+    }
+    diff.m_Usable = true;
+    return true;
 }
 
-}  // namespace Agni
+auto DaemonValidateWarmProgram(const WarmProgramEntry& entry, size_t sourceLimit, size_t workers) -> bool
+{
+    Source dummyRoot;
+    if (entry.m_RootSource)
+    {
+        dummyRoot.m_Path = entry.m_RootSource->m_Path;
+        dummyRoot.m_Text = entry.m_RootSource->m_Text;
+    }
+    WarmProgramDiff diff;
+    return DaemonDiffWarmProgram(entry, dummyRoot, sourceLimit, workers, diff) && diff.m_DirtyNonRoot.empty();
+}
+
+} // namespace Agni

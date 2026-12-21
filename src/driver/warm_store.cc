@@ -71,66 +71,66 @@ void CaptureBuildData(WarmProgramEntry& entry, const Program& program,
                       WarmBuildData& data) {
   if (data.summaries) {
     for (std::size_t i = 0; i < program.m_Units.size(); ++i) {
-      entry.unit_had_skipped_bodies[i] = data.summaries->Skips(i) ? 1 : 0;
+      entry.m_UnitHadSkippedBodies[i] = data.summaries->Skips(i) ? 1 : 0;
     }
   }
-  entry.secret = data.secret;
+  entry.m_Secret = data.secret;
   if (!data.unit_inputs.empty() &&
       data.unit_inputs.size() == program.m_Units.size()) {
-    entry.unit_inputs = std::move(data.unit_inputs);
+    entry.m_UnitInputs = std::move(data.unit_inputs);
   } else {
-    entry.unit_inputs.clear();
+    entry.m_UnitInputs.clear();
   }
-  entry.source_fingerprints = std::move(data.source_fingerprints);
-  entry.source_digests = std::move(data.saved_source_digests);
+  entry.m_SourceFingerprints = std::move(data.source_fingerprints);
+  entry.m_SourceDigests = std::move(data.saved_source_digests);
   if (program.m_InterfaceSurfaces) {
-    entry.interface_surface_hashes = program.m_InterfaceSurfaces->m_Hashes;
-    entry.interface_fingerprints =
+    entry.m_InterfaceSurfaceHashes = program.m_InterfaceSurfaces->m_Hashes;
+    entry.m_InterfaceFingerprints =
         program.m_InterfaceSurfaces->m_InterfaceFingerprints;
-    entry.units_by_module = program.m_InterfaceSurfaces->m_UnitsByModule;
+    entry.m_UnitsByModule = program.m_InterfaceSurfaces->m_UnitsByModule;
   }
-  entry.cached_summary_reach = std::move(data.summary_reach);
+  entry.m_CachedSummaryReach = std::move(data.summary_reach);
   if (data.summaries && data.summaries->m_SkippedUnits > 0 &&
       !data.summaries->m_Predict.empty()) {
     auto bs = std::make_unique<BodySummaries>();
     bs->m_Predict = data.summaries->m_Predict;
-    entry.cached_body_summaries = std::move(bs);
+    entry.m_CachedBodySummaries = std::move(bs);
   } else {
-    entry.cached_body_summaries.reset();
+    entry.m_CachedBodySummaries.reset();
   }
 }
 
 void RefreshHashes(WarmProgramEntry& entry, const WarmBuildData& data,
                    std::size_t u) {
   if (!data.unit_inputs.empty() && u < data.unit_inputs.size() &&
-      u < entry.unit_inputs.size()) {
-    entry.unit_inputs[u] = data.unit_inputs[u];
+      u < entry.m_UnitInputs.size()) {
+    entry.m_UnitInputs[u] = data.unit_inputs[u];
   }
   if (u < data.source_fingerprints.size() &&
-      u < entry.source_fingerprints.size()) {
-    entry.source_fingerprints[u] = data.source_fingerprints[u];
+      u < entry.m_SourceFingerprints.size()) {
+    entry.m_SourceFingerprints[u] = data.source_fingerprints[u];
   }
-  if (entry.secret == data.secret && u < data.saved_source_digests.size() &&
-      u < entry.source_digests.size()) {
-    entry.source_digests[u] = data.saved_source_digests[u];
+  if (entry.m_Secret == data.secret && u < data.saved_source_digests.size() &&
+      u < entry.m_SourceDigests.size()) {
+    entry.m_SourceDigests[u] = data.saved_source_digests[u];
   }
 }
 
 void RefreshRootSurface(WarmProgramEntry& entry, const Program& program) {
-  if (!entry.interface_surface_hashes.empty()) {
+  if (!entry.m_InterfaceSurfaceHashes.empty()) {
     if (program.m_InterfaceSurfaces &&
         !program.m_InterfaceSurfaces->m_Hashes.empty()) {
-      entry.interface_surface_hashes[0] = program.m_InterfaceSurfaces->m_Hashes[0];
+      entry.m_InterfaceSurfaceHashes[0] = program.m_InterfaceSurfaces->m_Hashes[0];
     } else {
-      entry.interface_surface_hashes[0].clear();
+      entry.m_InterfaceSurfaceHashes[0].clear();
     }
-    if (!entry.interface_fingerprints.empty()) {
+    if (!entry.m_InterfaceFingerprints.empty()) {
       if (program.m_InterfaceSurfaces &&
           !program.m_InterfaceSurfaces->m_InterfaceFingerprints.empty()) {
-        entry.interface_fingerprints[0] =
+        entry.m_InterfaceFingerprints[0] =
             program.m_InterfaceSurfaces->m_InterfaceFingerprints[0];
       } else {
-        entry.interface_fingerprints[0] = {};
+        entry.m_InterfaceFingerprints[0] = {};
       }
     }
   }
@@ -139,14 +139,14 @@ void RefreshRootSurface(WarmProgramEntry& entry, const Program& program) {
 bool RefreshDirtyUnits(WarmProgramEntry& entry, const Program& program,
                        const WarmRecheck& warm, const WarmBuildData* build) {
   for (const std::size_t u : warm.dirty_units) {
-    if (u >= 1 && u - 1 < entry.non_root_stamps.size()) {
+    if (u >= 1 && u - 1 < entry.m_NonRootStamps.size()) {
       if (!DaemonCaptureSingleWarmStamp(*program.m_Units[u], SourceSizeLimit(),
-                                        entry.non_root_stamps[u - 1])) {
+                                        entry.m_NonRootStamps[u - 1])) {
         return false;
       }
-      if (u < entry.unit_had_skipped_bodies.size() &&
+      if (u < entry.m_UnitHadSkippedBodies.size() &&
           !UnitHasSkippedBody(*program.m_Units[u])) {
-        entry.unit_had_skipped_bodies[u] = 0;
+        entry.m_UnitHadSkippedBodies[u] = 0;
       }
     }
     if (build) RefreshHashes(entry, *build, u);
@@ -165,24 +165,24 @@ void StoreWarmProgram(WarmRecheck& warm, Source& source, Program& program,
   }
   auto entry = warm.cached ? std::move(warm.cached)
                            : std::make_unique<WarmProgramEntry>();
-  entry->context_key = warm.key;
+  entry->m_ContextKey = warm.key;
   if (warm.reused) {
     if (!RefreshDirtyUnits(*entry, program, warm, build)) return;
   } else {
     if (!DaemonCaptureWarmNonRootStamps(program, SourceSizeLimit(),
-                                        entry->non_root_stamps))
+                                        entry->m_NonRootStamps))
       return;
-    entry->unique_probes = UniqueInputProbes(program);
-    entry->unit_had_skipped_bodies.assign(program.m_Units.size(), 0);
+    entry->m_UniqueProbes = UniqueInputProbes(program);
+    entry->m_UnitHadSkippedBodies.assign(program.m_Units.size(), 0);
     if (build) CaptureBuildData(*entry, program, *build);
-    CaptureUnitWarnings(program, source, entry->unit_warnings,
-                        entry->extra_non_root_warnings);
+    CaptureUnitWarnings(program, source, entry->m_UnitWarnings,
+                        entry->m_ExtraNonRootWarnings);
   }
   program.m_BodySummaries = nullptr;
-  entry->root_stubbed = false;
-  entry->root_source = std::make_unique<Source>(std::move(source));
-  entry->program = std::make_unique<Program>(std::move(program));
-  entry->program->m_Units[0]->m_Source = entry->root_source.get();
+  entry->m_RootStubbed = false;
+  entry->m_RootSource = std::make_unique<Source>(std::move(source));
+  entry->m_Program = std::make_unique<Program>(std::move(program));
+  entry->m_Program->m_Units[0]->m_Source = entry->m_RootSource.get();
   DaemonStoreWarmProgram(std::move(entry));
 }
 }  // namespace Agni

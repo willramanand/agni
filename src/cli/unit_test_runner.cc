@@ -32,7 +32,7 @@
 
 namespace Agni::cli {
 namespace {
-namespace cp = Agni::project;
+namespace cp = Agni::Project;
 namespace fs = std::filesystem;
 
 // The `agni test` progress summary (stderr, progress on only): counts, wall
@@ -83,14 +83,14 @@ void PrintTestSummary(
 // false) or failed test (emitted only with `opts.fail_fast`).
 std::expected<int, cp::Error> RunUnitTests(ProjectReport& report,
                                            const ProjectBuild& build,
-                                           const project::FeatureSets& features,
+                                           const Project::FeatureSets& features,
                                            const std::string& filter,
                                            std::size_t test_workers) {
   const auto& opts = build.options.test;
-  const auto& entry = report.graph->packages.at(report.graph->entry);
+  const auto& entry = report.graph->m_Packages.at(report.graph->m_Entry);
   const auto binary = build.effective_build_root /
                       (build.options.build.release ? "release" : "dev") /
-                      "tests" / (entry.name + "-tests" + kExecutableSuffix);
+                      "tests" / (entry.m_Name + "-tests" + kExecutableSuffix);
   const auto built_res =
       build.CompilePrimary(report, features, binary, CompileKind::kUnitTests);
   if (!built_res) {

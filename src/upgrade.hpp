@@ -5,7 +5,7 @@
 
 #include "package/Error.hpp"
 
-namespace Agni::project {
+namespace Agni::Project {
 
 struct UpgradeOptions {
     bool check_only = false;
@@ -34,4 +34,4 @@ struct UpgradeResult {
 // Executes agni upgrade. Returns Error on invalid input or failure.
 [[nodiscard]] std::expected<UpgradeResult, Error> run_upgrade(const UpgradeOptions& options);
 
-} // namespace Agni::project
+} // namespace Agni::Project

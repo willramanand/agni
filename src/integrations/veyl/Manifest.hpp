@@ -4,13 +4,20 @@
 #include <string>
 #include <string_view>
 
-namespace Agni::project {
+namespace Agni::Project
+{
 // The project graph does not inspect these immutable, per-package values.
-struct ProjectInputs {
-  enum class Assets { kProfile, kEmbed, kExternal };
-  std::filesystem::path project, models;
-  std::string module = "ui";
-  Assets assets = Assets::kProfile;
+struct ProjectInputs
+{
+    enum class Assets
+    {
+        Profile,
+        Embed,
+        External
+    };
+    std::filesystem::path m_Project, m_Models;
+    std::string m_Module = "ui";
+    Assets m_Assets = Assets::Profile;
 };
-inline constexpr std::string_view kGeneratedTree = ".agni/veyl/";
-}  // namespace Agni::project
+inline constexpr std::string_view k_GeneratedTree = ".agni/veyl/";
+} // namespace Agni::Project

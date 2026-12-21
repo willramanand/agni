@@ -32,38 +32,38 @@ std::vector<fs::path> CollectTestPrograms(const fs::path& root) {
   return found;
 }
 
-TestPackage::TestPackage(const project::Graph& base)
-    : base_(base), alias_(base.packages.at(base.entry).name) {
+TestPackage::TestPackage(const Project::Graph& base)
+    : base_(base), alias_(base.m_Packages.at(base.m_Entry).m_Name) {
   // Hyphens map to underscores. Names which still aren't identifiers
   // (such as keywords) do not gain an alias.
   std::replace(alias_.begin(), alias_.end(), '-', '_');
-  valid_alias_ = project::ValidAlias(alias_);
+  valid_alias_ = Project::ValidAlias(alias_);
 }
 
-void TestPackage::AddFeatures(project::FeatureSets& features) const {
-  const auto& id = base_.packages.at(base_.entry).id;
+void TestPackage::AddFeatures(Project::FeatureSets& features) const {
+  const auto& id = base_.m_Packages.at(base_.m_Entry).m_Id;
   if (const auto found = features.find(id); found != features.end()) {
     features[id + "_tests"] = found->second;
   }
 }
 
-project::Graph TestPackage::GraphFor(const fs::path& entry,
+Project::Graph TestPackage::GraphFor(const fs::path& entry,
                                      const fs::path& bundle_directory) const {
-  project::Graph graph = base_;
-  const auto& own = graph.packages.at(graph.entry);
-  project::Package program = own;
-  program.id = own.id + "_tests";
-  program.name = own.name + "-tests";
+  Project::Graph graph = base_;
+  const auto& own = graph.m_Packages.at(graph.m_Entry);
+  Project::Package program = own;
+  program.m_Id = own.m_Id + "_tests";
+  program.m_Name = own.m_Name + "-tests";
   if (!bundle_directory.empty()) {
-    program.root = bundle_directory;
-    program.source_root = bundle_directory;
+    program.m_Root = bundle_directory;
+    program.m_SourceRoot = bundle_directory;
   }
-  program.entry = entry;
-  if (valid_alias_ && !own.dependencies.contains(alias_)) {
-    program.dependencies.emplace(alias_, own.id);
+  program.m_Entry = entry;
+  if (valid_alias_ && !own.m_Dependencies.contains(alias_)) {
+    program.m_Dependencies.emplace(alias_, own.m_Id);
   }
-  graph.entry = program.id;
-  graph.packages.emplace(program.id, std::move(program));
+  graph.m_Entry = program.m_Id;
+  graph.m_Packages.emplace(program.m_Id, std::move(program));
   return graph;
 }
 }  // namespace Agni::cli

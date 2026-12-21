@@ -2,8 +2,9 @@
 
 #include <filesystem>
 
-namespace Agni::daemon_internal {
+namespace Agni::DaemonInternal
+{
 
-std::filesystem::path daemon_neutral_working_dir(const std::filesystem::path& fallback_exe);
+auto DaemonNeutralWorkingDir(const std::filesystem::path& fallbackExe) -> std::filesystem::path;
 
-} // namespace Agni::daemon_internal
+} // namespace Agni::DaemonInternal

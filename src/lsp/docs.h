@@ -20,7 +20,7 @@ namespace Agni::lsp {
 // a line.
 class Docs {
   struct Entry {
-    doc::DocComment comment;
+    Doc::DocComment comment;
     std::string markdown;
   };
   std::map<const std::string*, std::vector<size_t>> starts_;
@@ -34,7 +34,7 @@ class Docs {
     return LookupEntry(text, declaration).markdown;
   }
   // The parsed block (body + tags), e.g. for a parameter's `@param` text.
-  const doc::DocComment& Comment(const std::string& text, Span declaration) {
+  const Doc::DocComment& Comment(const std::string& text, Span declaration) {
     return LookupEntry(text, declaration).comment;
   }
 };

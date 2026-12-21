@@ -22,71 +22,62 @@
 #include "model/Program.hpp"
 #include "model/Type.hpp"
 
-namespace Agni::snapshot_internal {
+namespace Agni::SnapshotInternal
+{
 
-struct SnapshotUnitRecord {
-  StdSnapshotUnitIndex index;
-  std::string source_bytes;
-  std::string blob_bytes;
+struct SnapshotUnitRecord
+{
+    StdSnapshotUnitIndex m_Index;
+    std::string m_SourceBytes;
+    std::string m_BlobBytes;
 };
 
-struct PureStdSelection {
-  std::unordered_set<std::string> pure_nominals;
-  std::unordered_map<std::string, std::set<std::string>> instance_deps;
-  std::vector<const Structure*> keep_struct_insts;
-  std::vector<const Enumeration*> keep_enum_insts;
-  std::vector<const Structure*> keep_tuples;
-  std::vector<const Structure*> keep_closures;
-  std::vector<const Enumeration*> keep_results;
-  std::vector<std::string> unwritable;
+struct PureStdSelection
+{
+    std::unordered_set<std::string> m_PureNominals;
+    std::unordered_map<std::string, std::set<std::string>> m_InstanceDeps;
+    std::vector<const Structure*> m_KeepStructInsts;
+    std::vector<const Enumeration*> m_KeepEnumInsts;
+    std::vector<const Structure*> m_KeepTuples;
+    std::vector<const Structure*> m_KeepClosures;
+    std::vector<const Enumeration*> m_KeepResults;
+    std::vector<std::string> m_Unwritable;
 };
 
-bool CollectTypeStdModules(
-    const Type& t, const Program& program, const PtrLookup& ptrs,
-    const std::unordered_set<std::string>& pure_nominals,
-    const std::unordered_map<std::string, std::set<std::string>>& instance_deps,
-    std::set<std::string>& out_mods);
+auto CollectTypeStdModules(const Type& t, const Program& program, const PtrLookup& ptrs,
+                           const std::unordered_set<std::string>& pureNominals,
+                           const std::unordered_map<std::string, std::set<std::string>>& instanceDeps,
+                           std::set<std::string>& outMods) -> bool;
 
-bool CollectTargetKeyStdModules(
-    const std::string& raw_target, const PtrLookup& ptrs,
-    const std::unordered_set<std::string>& pure_nominals,
-    const std::unordered_map<std::string, std::set<std::string>>& instance_deps,
-    std::set<std::string>& out_mods, size_t depth = 0,
-    bool allow_type_param = false);
+auto CollectTargetKeyStdModules(const std::string& rawTarget, const PtrLookup& ptrs,
+                                const std::unordered_set<std::string>& pureNominals,
+                                const std::unordered_map<std::string, std::set<std::string>>& instanceDeps,
+                                std::set<std::string>& outMods, size_t depth = 0, bool allowTypeParam = false) -> bool;
 
-bool CollectArgsTextStdModules(
-    std::string_view args_text, const PtrLookup& ptrs,
-    const std::unordered_set<std::string>& pure_nominals,
-    const std::unordered_map<std::string, std::set<std::string>>& instance_deps,
-    std::set<std::string>& out_mods);
+auto CollectArgsTextStdModules(std::string_view argsText, const PtrLookup& ptrs,
+                               const std::unordered_set<std::string>& pureNominals,
+                               const std::unordered_map<std::string, std::set<std::string>>& instanceDeps,
+                               std::set<std::string>& outMods) -> bool;
 
-std::vector<std::string> ToSortedVec(const std::set<std::string>& s);
+auto ToSortedVec(const std::set<std::string>& s) -> std::vector<std::string>;
 
-PureStdSelection ClassifyPureStdInstances(const Program& program,
-                                          const PtrLookup& ptrs,
-                                          bool is_pkg_mode);
+auto ClassifyPureStdInstances(const Program& program, const PtrLookup& ptrs, bool isPkgMode) -> PureStdSelection;
 
-bool WriteProgramConformanceTables(
-    const Program& program, const PtrLookup& ptrs,
-    const std::vector<size_t>& valid_unit_indices,
-    const PureStdSelection& selection,
-    const std::unordered_set<std::string>& owned_nominals,
-    const std::unordered_set<const Structure*>& written_envs,
-    const std::unordered_set<std::string>& std_async_ops, bool is_pkg_mode,
-    bool strict_std_audit, ProgramTablesBlob& pt);
+auto WriteProgramConformanceTables(const Program& program, const PtrLookup& ptrs,
+                                   const std::vector<size_t>& validUnitIndices, const PureStdSelection& selection,
+                                   const std::unordered_set<std::string>& ownedNominals,
+                                   const std::unordered_set<const Structure*>& writtenEnvs,
+                                   const std::unordered_set<std::string>& stdAsyncOps, bool isPkgMode,
+                                   bool strictStdAudit, ProgramTablesBlob& pt) -> bool;
 
-void MergeExistingSnapshot(const Digest& context_digest,
-                           const std::filesystem::path& root_dir,
-                           const StdSnapshot* existing_to_merge, int64_t now_ns,
-                           std::map<std::string, SnapshotUnitRecord>& merged_units,
-                           ProgramTablesBlob& pt);
+void MergeExistingSnapshot(const Digest& contextDigest, const std::filesystem::path& rootDir,
+                           const StdSnapshot* existingToMerge, int64_t nowNs,
+                           std::map<std::string, SnapshotUnitRecord>& mergedUnits, ProgramTablesBlob& pt);
 
-std::optional<std::string> AssembleSnapshotBytes(
-    const Digest& secret, const Digest& context_digest, const Program& program,
-    const StdSnapshot* existing_to_merge,
-    std::map<std::string, SnapshotUnitRecord>& merged_units,
-    const ProgramTablesBlob& pt, bool trace_pkg);
+auto AssembleSnapshotBytes(const Digest& secret, const Digest& contextDigest, const Program& program,
+                           const StdSnapshot* existingToMerge, std::map<std::string, SnapshotUnitRecord>& mergedUnits,
+                           const ProgramTablesBlob& pt, bool tracePkg) -> std::optional<std::string>;
 
-}  // namespace Agni::snapshot_internal
+} // namespace Agni::SnapshotInternal
 
-#endif  // AGNI_SRC_CACHE_SNAPSHOT_SNAPSHOT_WRITER_INTERNAL_HPP_
+#endif // AGNI_SRC_CACHE_SNAPSHOT_SNAPSHOT_WRITER_INTERNAL_HPP_

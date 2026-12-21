@@ -8,23 +8,24 @@
 #include "package/Error.hpp"
 #include "toml_include.hpp"
 
-namespace Agni::project::internal {
+namespace Agni::Project::Internal
+{
 
 // H5.3a slice 2: agni.lock format 2 adds per-package `features`. VG G3a (PK.2):
 // format 3 adds
 // `[[c_source]]` pins & license metadata. G0.2: format 4 adds registry
 // packages.
-inline constexpr int64_t kLockFormatVersion = 3;
+inline constexpr int64_t k_LockFormatVersion = 3;
 
-inline constexpr int64_t kLockRegistryFormatVersion = 4;
+inline constexpr int64_t k_LockRegistryFormatVersion = 4;
 
-[[nodiscard]] std::expected<void, Error> CheckLockFormat(
-    const toml::table& data, const std::filesystem::path& lock_file);
+[[nodiscard]]
+auto CheckLockFormat(const toml::table& data, const std::filesystem::path& lockFile) -> std::expected<void, Error>;
 
-bool ValidLockChecksum(std::string_view text);
+auto ValidLockChecksum(std::string_view text) -> bool;
 
-bool LockedSubdir(std::string_view text);
+auto LockedSubdir(std::string_view text) -> bool;
 
-bool LowerHex64(std::string_view text);
+auto LowerHex64(std::string_view text) -> bool;
 
-}  // namespace Agni::project::internal
+} // namespace Agni::Project::Internal

@@ -6,29 +6,34 @@
 
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Diagnostic;
 struct Source;
 struct SourceIndex;
 
-bool is_valid_safety_class(std::string_view tag);
+auto IsValidSafetyClass(std::string_view tag) -> bool;
 
-enum class SafetyParse { Missing, Valid, InvalidClass, NonDocComment };
-
-struct SafetyVerdict {
-  SafetyParse kind = SafetyParse::Missing;
-  std::string bad_tag;
-  Span span{};
+enum class SafetyParse
+{
+    Missing,
+    Valid,
+    InvalidClass,
+    NonDocComment
 };
 
-void collect_preceding_comments(const Source& source, const SourceIndex& index,
-                                Span target, Span trailing_window,
-                                std::vector<Span>& out);
-SafetyVerdict inspect_safety_comment(std::string_view text, Span cspan);
-void check_safety_target(const Source& source, const SourceIndex& index,
-                         Span target, Span trailing_window, Span extra_doc,
-                         std::string op, std::string missing_msg,
-                         std::vector<Diagnostic>& out);
+struct SafetyVerdict
+{
+    SafetyParse m_Kind = SafetyParse::Missing;
+    std::string m_BadTag;
+    Span m_Span{};
+};
 
-}  // namespace Agni
+void CollectPrecedingComments(const Source& source, const SourceIndex& index, Span target, Span trailingWindow,
+                              std::vector<Span>& out);
+auto InspectSafetyComment(std::string_view text, Span cspan) -> SafetyVerdict;
+void CheckSafetyTarget(const Source& source, const SourceIndex& index, Span target, Span trailingWindow, Span extraDoc,
+                       std::string op, std::string missingMsg, std::vector<Diagnostic>& out);
+
+} // namespace Agni

@@ -95,7 +95,7 @@ auto StdBundleKey(const Digest& secret, std::string_view triple, std::string_vie
 
 auto FormatStdBundleMeta(const Digest& secret, const FileDigest& digest) -> std::string
 {
-    const std::string k_Body = "size " + std::to_string(digest.size) + "\nproduct " + ToHex(digest.digest) + '\n';
+    const std::string k_Body = "size " + std::to_string(digest.m_Size) + "\nproduct " + ToHex(digest.m_Digest) + '\n';
     return std::string(k_StdBundleMetaHeader) + "mac " + ToHex(StdBundleMetaMac(secret, k_Body)) + '\n' + k_Body;
 }
 
@@ -211,9 +211,9 @@ auto DevDepsKey(const Digest& secret, const DevDepsKeyInput& input) -> Digest
 
 auto FormatDevDepsMeta(const Digest& secret, const DevDepsMeta& meta) -> std::string
 {
-    const std::string k_Body = "dll_size " + std::to_string(meta.m_Dll.size) + "\ndll_product " +
-                               ToHex(meta.m_Dll.digest) + "\nlib_size " + std::to_string(meta.m_Implib.size) +
-                               "\nlib_product " + ToHex(meta.m_Implib.digest) + '\n';
+    const std::string k_Body = "dll_size " + std::to_string(meta.m_Dll.m_Size) + "\ndll_product " +
+                               ToHex(meta.m_Dll.m_Digest) + "\nlib_size " + std::to_string(meta.m_Implib.m_Size) +
+                               "\nlib_product " + ToHex(meta.m_Implib.m_Digest) + '\n';
     return std::string(k_DevDepsMetaHeader) + "mac " + ToHex(DevDepsMetaMac(secret, k_Body)) + '\n' + k_Body;
 }
 

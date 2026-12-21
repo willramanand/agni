@@ -10,16 +10,17 @@
 //
 #include <cstdint>
 
-namespace Agni {
+namespace Agni
+{
 
 // --- Cache management & stats ---
 
 // Marks that the current daemon request hit at least one warm in-memory cache.
 void DaemonNoteCacheHit() noexcept;
-bool DaemonConsumeCacheHit() noexcept;
+auto DaemonConsumeCacheHit() noexcept -> bool;
 
 // Returns total cached entries across all in-memory daemon caches.
-uint64_t DaemonCacheTotalEntries();
+auto DaemonCacheTotalEntries() -> uint64_t;
 
 // Evicts all in-memory daemon caches (parsed modules, stat-index, summaries,
 // warm programs, and LLVMTargetMachine pool via registered callback).
@@ -27,4 +28,4 @@ using DaemonExtraEvictHook = void (*)();
 void DaemonRegisterExtraEvictHook(DaemonExtraEvictHook hook);
 void DaemonCacheEvictAll();
 
-}  // namespace Agni
+} // namespace Agni

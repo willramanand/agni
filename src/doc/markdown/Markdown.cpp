@@ -325,7 +325,7 @@ auto Emphasis(std::string_view text) noexcept -> std::string
         {
             std::size_t closeIndex = index + 3;
             while (closeIndex + 1 < text.size() &&
-                   !(text[closeIndex] == '*' && text[closeIndex + 1] == '*' && !IsSpace(text[closeIndex - 1])))
+                   (text[closeIndex] != '*' || text[closeIndex + 1] != '*' || IsSpace(text[closeIndex - 1])))
             {
                 ++closeIndex;
             }
@@ -569,7 +569,7 @@ public:
         std::string normal;
         for (std::size_t index = 0; index < text.size(); ++index)
         {
-            if (!(text[index] == '\r' && index + 1 < text.size() && text[index + 1] == '\n'))
+            if (text[index] != '\r' || index + 1 >= text.size() || text[index + 1] != '\n')
             {
                 normal += text[index];
             }
@@ -1055,7 +1055,7 @@ private:
             }
             out.push_back(html + "</tr>");
         }
-        out.push_back("</tbody></table>");
+        out.emplace_back("</tbody></table>");
         return index;
     }
 
@@ -1120,7 +1120,7 @@ private:
             }
             if (!stack.empty() && item.m_Indent == stack.back().first)
             {
-                out.push_back("</li>");
+                out.emplace_back("</li>");
             }
             else if (stack.empty() || item.m_Indent > stack.back().first)
             {

@@ -4,179 +4,226 @@
 #include <cstddef>
 #include <string_view>
 
-namespace Agni::project {
-namespace {
+namespace Agni::Project
+{
+namespace
+{
 
-using git_internal::lower_hex;
-using git_internal::max_git_selector_bytes;
-using git_internal::max_git_url;
+using GitInternal::k_MaxGitSelectorBytes;
+using GitInternal::k_MaxGitUrl;
+using GitInternal::LowerHex;
 
-bool is_ssh_user_char(char c) {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' ||
-           c == '_' || c == '-';
-}
-
-bool is_ssh_host_char(char c) {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' ||
+auto IsSshUserChar(char c) -> bool
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' ||
            c == '-';
 }
 
-bool valid_ssh_host(std::string_view host) {
+auto IsSshHostChar(char c) -> bool
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-';
+}
+
+auto ValidSshHost(std::string_view host) -> bool
+{
     return !host.empty() && host.front() != '-' && host.front() != '.' && host.back() != '.' &&
-           host.find("..") == std::string_view::npos &&
-           std::all_of(host.begin(), host.end(), is_ssh_host_char);
+           host.find("..") == std::string_view::npos && std::all_of(host.begin(), host.end(), IsSshHostChar);
 }
 
-bool valid_ssh_user(std::string_view user) {
-    return !user.empty() && user.front() != '-' &&
-           std::all_of(user.begin(), user.end(), is_ssh_user_char);
+auto ValidSshUser(std::string_view user) -> bool
+{
+    return !user.empty() && user.front() != '-' && std::all_of(user.begin(), user.end(), IsSshUserChar);
 }
 
-bool valid_ssh_authority(std::string_view authority) {
+auto ValidSshAuthority(std::string_view authority) -> bool
+{
     if (authority.empty() || authority.find('[') != std::string_view::npos ||
-        authority.find(']') != std::string_view::npos) {
+        authority.find(']') != std::string_view::npos)
+    {
         return false;
     }
     std::string_view hostport = authority;
-    if (const auto at = authority.find('@'); at != std::string_view::npos) {
-        if (authority.find('@', at + 1) != std::string_view::npos) {
+    if (const auto k_At = authority.find('@'); k_At != std::string_view::npos)
+    {
+        if (authority.find('@', k_At + 1) != std::string_view::npos)
+        {
             return false;
         }
-        if (!valid_ssh_user(authority.substr(0, at))) {
+        if (!ValidSshUser(authority.substr(0, k_At)))
+        {
             return false;
         }
-        hostport = authority.substr(at + 1);
+        hostport = authority.substr(k_At + 1);
     }
-    if (const auto colon = hostport.find(':'); colon != std::string_view::npos) {
-        if (hostport.find(':', colon + 1) != std::string_view::npos) {
+    if (const auto k_Colon = hostport.find(':'); k_Colon != std::string_view::npos)
+    {
+        if (hostport.find(':', k_Colon + 1) != std::string_view::npos)
+        {
             return false;
         }
-        const auto port = hostport.substr(colon + 1);
-        if (port.empty() || port.size() > 5 || port.front() == '0' ||
-            !std::all_of(port.begin(), port.end(), [](char c) { return c >= '0' && c <= '9'; })) {
+        const auto k_Port = hostport.substr(k_Colon + 1);
+        if (k_Port.empty() || k_Port.size() > 5 || k_Port.front() == '0' ||
+            !std::all_of(k_Port.begin(), k_Port.end(),
+                         [](char c)
+                         {
+                             return c >= '0' && c <= '9';
+                         }))
+        {
             return false;
         }
-        unsigned port_num = 0;
-        for (char c : port) {
-            port_num = port_num * 10 + static_cast<unsigned>(c - '0');
+        unsigned portNum = 0;
+        for (const char k_C : k_Port)
+        {
+            portNum = portNum * 10 + static_cast<unsigned>(k_C - '0');
         }
-        if (port_num == 0 || port_num > 65535) {
+        if (portNum == 0 || portNum > 65535)
+        {
             return false;
         }
-        hostport = hostport.substr(0, colon);
+        hostport = hostport.substr(0, k_Colon);
     }
-    return valid_ssh_host(hostport);
+    return ValidSshHost(hostport);
 }
 
 } // namespace
 
-bool valid_git_url(std::string_view url) {
-    if (url.empty() || url.size() > max_git_url || url.front() == '-') {
+auto valid_git_url(std::string_view url) -> bool
+{
+    if (url.empty() || url.size() > k_MaxGitUrl || url.front() == '-')
+    {
         return false;
     }
-    if (std::any_of(url.begin(), url.end(), [](char c) {
-            const auto byte = static_cast<unsigned char>(c);
-            return byte <= 0x20 || byte >= 0x7f || c == '\\'; // safe printable ASCII, no '\'
-        })) {
+    if (std::any_of(url.begin(), url.end(),
+                    [](char c)
+                    {
+                        const auto k_Byte = static_cast<unsigned char>(c);
+                        return k_Byte <= 0x20 || k_Byte >= 0x7f || c == '\\'; // safe printable ASCII, no '\'
+                    }))
+    {
         return false;
     }
-    if (url.starts_with("file://")) {
+    if (url.starts_with("file://"))
+    {
         return url.size() > 7;
     }
-    if (url.starts_with("https://")) {
-        const auto rest = url.substr(8);
-        if (rest.empty()) {
+    if (url.starts_with("https://"))
+    {
+        const auto k_Rest = url.substr(8);
+        if (k_Rest.empty())
+        {
             return false;
         }
-        const auto end_auth = rest.find_first_of("/?#");
-        const auto authority = end_auth == std::string_view::npos ? rest : rest.substr(0, end_auth);
-        if (authority.empty() || authority.front() == '-') {
+        const auto k_EndAuth = k_Rest.find_first_of("/?#");
+        const auto k_Authority = k_EndAuth == std::string_view::npos ? k_Rest : k_Rest.substr(0, k_EndAuth);
+        if (k_Authority.empty() || k_Authority.front() == '-')
+        {
             return false;
         }
-        if (const auto at = authority.rfind('@'); at != std::string_view::npos) {
-            const auto user = authority.substr(0, at);
-            const auto hostport = authority.substr(at + 1);
-            if (user.empty() || user.front() == '-' || hostport.empty() ||
-                hostport.front() == '-') {
+        if (const auto k_At = k_Authority.rfind('@'); k_At != std::string_view::npos)
+        {
+            const auto k_User = k_Authority.substr(0, k_At);
+            const auto k_Hostport = k_Authority.substr(k_At + 1);
+            if (k_User.empty() || k_User.front() == '-' || k_Hostport.empty() || k_Hostport.front() == '-')
+            {
                 return false;
             }
         }
         return true;
     }
-    if (url.starts_with("ssh://")) {
-        const auto rest = url.substr(6);
-        const auto slash = rest.find('/');
-        if (slash == std::string_view::npos || slash == 0 || slash + 1 >= rest.size()) {
+    if (url.starts_with("ssh://"))
+    {
+        const auto k_Rest = url.substr(6);
+        const auto k_Slash = k_Rest.find('/');
+        if (k_Slash == std::string_view::npos || k_Slash == 0 || k_Slash + 1 >= k_Rest.size())
+        {
             return false;
         }
-        return valid_ssh_authority(rest.substr(0, slash));
+        return ValidSshAuthority(k_Rest.substr(0, k_Slash));
     }
     if (url.find("://") != std::string_view::npos || url.find('[') != std::string_view::npos ||
-        url.find(']') != std::string_view::npos) {
+        url.find(']') != std::string_view::npos)
+    {
         return false;
     }
     // SCP-style private SSH URL: <user>@<host>:<repo_path>
-    const auto at = url.find('@');
-    const auto colon = url.find(':');
-    if (at == std::string_view::npos || colon == std::string_view::npos || colon <= at + 1 ||
-        url.find('@', at + 1) != std::string_view::npos ||
-        url.find(':', colon + 1) != std::string_view::npos) {
+    const auto k_At = url.find('@');
+    const auto k_Colon = url.find(':');
+    if (k_At == std::string_view::npos || k_Colon == std::string_view::npos || k_Colon <= k_At + 1 ||
+        url.find('@', k_At + 1) != std::string_view::npos || url.find(':', k_Colon + 1) != std::string_view::npos)
+    {
         return false;
     }
-    const auto user = url.substr(0, at);
-    const auto host = url.substr(at + 1, colon - (at + 1));
-    const auto path = url.substr(colon + 1);
-    if (!valid_ssh_user(user) || !valid_ssh_host(host)) {
+    const auto k_User = url.substr(0, k_At);
+    const auto k_Host = url.substr(k_At + 1, k_Colon - (k_At + 1));
+    const auto k_Path = url.substr(k_Colon + 1);
+    if (!ValidSshUser(k_User) || !ValidSshHost(k_Host))
+    {
         return false;
     }
-    return !path.empty() && path.front() != '-' && path.find("..") == std::string_view::npos;
+    return !k_Path.empty() && k_Path.front() != '-' && k_Path.find("..") == std::string_view::npos;
 }
 
-bool valid_git_rev(std::string_view rev) {
-    return (rev.size() == 40 || rev.size() == 64) && lower_hex(rev);
+auto valid_git_rev(std::string_view rev) -> bool
+{
+    return (rev.size() == 40 || rev.size() == 64) && LowerHex(rev);
 }
 
-bool valid_git_rev_spec(std::string_view rev) {
-    return rev.size() >= 7 && rev.size() <= 64 && lower_hex(rev);
+auto valid_git_rev_spec(std::string_view rev) -> bool
+{
+    return rev.size() >= 7 && rev.size() <= 64 && LowerHex(rev);
 }
 
-bool valid_git_ref(std::string_view ref) {
-    if (ref.empty() || ref.size() > max_git_selector_bytes || ref.front() == '-' ||
-        ref.front() == '/' || ref.back() == '/' || ref.back() == '.') {
+auto valid_git_ref(std::string_view ref) -> bool
+{
+    if (ref.empty() || ref.size() > k_MaxGitSelectorBytes || ref.front() == '-' || ref.front() == '/' ||
+        ref.back() == '/' || ref.back() == '.')
+    {
         return false;
     }
     if (ref.find("..") != std::string_view::npos || ref.find("//") != std::string_view::npos ||
         ref.find("@{") != std::string_view::npos || ref.ends_with(".lock") ||
-        ref.find(".lock/") != std::string_view::npos) {
+        ref.find(".lock/") != std::string_view::npos)
+    {
         return false;
     }
-    return std::all_of(ref.begin(), ref.end(), [](char c) {
-        const auto byte = static_cast<unsigned char>(c);
-        if (byte <= 0x20 || byte >= 0x7f) {
-            return false;
-        }
-        return c != '~' && c != '^' && c != ':' && c != '?' && c != '*' && c != '[' && c != '\\';
-    });
+    return std::all_of(ref.begin(), ref.end(),
+                       [](char c)
+                       {
+                           const auto k_Byte = static_cast<unsigned char>(c);
+                           if (k_Byte <= 0x20 || k_Byte >= 0x7f)
+                           {
+                               return false;
+                           }
+                           return c != '~' && c != '^' && c != ':' && c != '?' && c != '*' && c != '[' && c != '\\';
+                       });
 }
 
-bool valid_git_subdir(std::string_view subdir) {
-    if (subdir.empty() || subdir.size() > max_git_selector_bytes || subdir.front() == '-') {
+auto valid_git_subdir(std::string_view subdir) -> bool
+{
+    if (subdir.empty() || subdir.size() > k_MaxGitSelectorBytes || subdir.front() == '-')
+    {
         return false;
     }
-    for (size_t start = 0; start <= subdir.size();) {
+    for (size_t start = 0; start <= subdir.size();)
+    {
         auto end = subdir.find('/', start);
-        if (end == std::string_view::npos) {
+        if (end == std::string_view::npos)
+        {
             end = subdir.size();
         }
-        const auto seg = subdir.substr(start, end - start);
-        if (seg.empty() || seg == "." || seg == ".." || seg.front() == '-' ||
-            std::any_of(seg.begin(), seg.end(), [](char c) {
-                const auto byte = static_cast<unsigned char>(c);
-                return byte <= 0x20 || byte >= 0x7f || c == '\\' || c == ':';
-            })) {
+        const auto k_Seg = subdir.substr(start, end - start);
+        if (k_Seg.empty() || k_Seg == "." || k_Seg == ".." || k_Seg.front() == '-' ||
+            std::any_of(k_Seg.begin(), k_Seg.end(),
+                        [](char c)
+                        {
+                            const auto k_Byte = static_cast<unsigned char>(c);
+                            return k_Byte <= 0x20 || k_Byte >= 0x7f || c == '\\' || c == ':';
+                        }))
+        {
             return false;
         }
-        if (end == subdir.size()) {
+        if (end == subdir.size())
+        {
             break;
         }
         start = end + 1;
@@ -184,23 +231,29 @@ bool valid_git_subdir(std::string_view subdir) {
     return true;
 }
 
-bool valid_git_package_name(std::string_view package) {
-    if (package.empty() || package.size() > max_git_selector_bytes || package.front() == '-' ||
-        package.find("..") != std::string_view::npos) {
+auto valid_git_package_name(std::string_view package) -> bool
+{
+    if (package.empty() || package.size() > k_MaxGitSelectorBytes || package.front() == '-' ||
+        package.find("..") != std::string_view::npos)
+    {
         return false;
     }
-    return std::all_of(package.begin(), package.end(), [](char c) {
-        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-               c == '_' || c == '-';
-    });
+    return std::all_of(package.begin(), package.end(),
+                       [](char c)
+                       {
+                           return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                                  c == '_' || c == '-';
+                       });
 }
 
-std::string_view git_subdir_basename(std::string_view subdir) {
-    while (!subdir.empty() && subdir.back() == '/') {
+auto git_subdir_basename(std::string_view subdir) -> std::string_view
+{
+    while (!subdir.empty() && subdir.back() == '/')
+    {
         subdir.remove_suffix(1);
     }
-    const auto slash = subdir.rfind('/');
-    return slash == std::string_view::npos ? subdir : subdir.substr(slash + 1);
+    const auto k_Slash = subdir.rfind('/');
+    return k_Slash == std::string_view::npos ? subdir : subdir.substr(k_Slash + 1);
 }
 
-} // namespace Agni::project
+} // namespace Agni::Project

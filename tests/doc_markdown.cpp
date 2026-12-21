@@ -72,14 +72,14 @@ int run(int argc, char** argv) {
         R"({"modules":[{"path":"m","items":[{"id":"x","kind":"struct","name":"P"}]}]})";
     const std::string good =
         R"({"modules":[{"path":"m","items":[{"id":"m::P","kind":"struct","name":"P"}]}]})";
-    auto refused = Agni::doc::RenderSite(bad, {});
-    auto rendered = Agni::doc::RenderSite(good, {});
+    auto refused = Agni::Doc::RenderSite(bad, {});
+    auto rendered = Agni::Doc::RenderSite(good, {});
     bool empty_url = false;
-    for (const auto& page : rendered.pages) {
-        empty_url = empty_url || (page.path == "search-index.js" &&
-                                  page.html.find(",\"\"],") != std::string::npos);
+    for (const auto& page : rendered.m_Pages) {
+        empty_url = empty_url || (page.m_Path == "search-index.js" &&
+                                  page.m_Html.find(",\"\"],") != std::string::npos);
     }
-    if (refused.error != "malformed doc JSON: type id `x` is not `m::P`" || rendered.error ||
+    if (refused.m_Error != "malformed doc JSON: type id `x` is not `m::P`" || rendered.m_Error ||
         empty_url) {
         ++failures;
         std::fprintf(stderr, "render_site malformed JSON: wrong result\n");
@@ -116,16 +116,16 @@ int run(int argc, char** argv) {
     const std::string crafted =
         R"({"modules":[{"path":"..\\..\\x","items":[{"id":"..\\..\\x::P/Q:R","kind":"struct",)"
         R"("name":"P/Q:R"}]},{"path":"C:/evil","items":[]},{"path":"..","items":[]}]})";
-    auto hostile = Agni::doc::RenderSite(crafted, {});
-    bool escaped = static_cast<bool>(hostile.error);
-    for (const auto& page : hostile.pages) {
+    auto hostile = Agni::Doc::RenderSite(crafted, {});
+    bool escaped = static_cast<bool>(hostile.m_Error);
+    for (const auto& page : hostile.m_Pages) {
         // At most `dir/file`, the file not a dot name, no separator or drive bytes in it.
-        auto slash = page.path.find('/');
-        auto file = slash == std::string::npos ? page.path : page.path.substr(slash + 1);
+        auto slash = page.m_Path.find('/');
+        auto file = slash == std::string::npos ? page.m_Path : page.m_Path.substr(slash + 1);
         escaped = escaped || file.empty() || file.front() == '.' ||
                   file.find_first_of("/\\:") != std::string::npos;
     }
-    if (escaped || hostile.pages.empty()) {
+    if (escaped || hostile.m_Pages.empty()) {
         ++failures;
         std::fprintf(stderr, "crafted page stems: a page path leaves the site\n");
     }
@@ -134,18 +134,18 @@ int run(int argc, char** argv) {
         R"({"modules":[{"path":"con","items":[{"id":"con::P","kind":"struct","name":"P"}]},)"
         R"({"path":"NUL","items":[]},{"path":"com1","items":[]},{"path":"lpt9","items":[]},)"
         R"({"path":"aux","items":[]},{"path":"app::con","items":[]},{"path":"com0","items":[]}]})";
-    auto named = Agni::doc::RenderSite(devices, {});
-    bool device_page = static_cast<bool>(named.error);
+    auto named = Agni::Doc::RenderSite(devices, {});
+    bool device_page = static_cast<bool>(named.m_Error);
     bool renamed = false;
-    for (const auto& page : named.pages) {
-        auto file = page.path.substr(page.path.rfind('/') + 1);
+    for (const auto& page : named.m_Pages) {
+        auto file = page.m_Path.substr(page.m_Path.rfind('/') + 1);
         auto base = file.substr(0, file.find('.'));
         for (auto& c : base) {
             c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         }
         device_page = device_page || base == "con" || base == "nul" || base == "com1" ||
                       base == "lpt9" || base == "aux";
-        renamed = renamed || page.path == "m/_con.html";
+        renamed = renamed || page.m_Path == "m/_con.html";
     }
     if (device_page || !renamed) {
         ++failures;
@@ -156,20 +156,20 @@ int run(int argc, char** argv) {
     const std::string unicode_case =
         R"({"modules":[{"path":"m","items":[{"id":"m::Äb","kind":"struct","name":"Äb"},)"
         R"({"id":"m::äb","kind":"struct","name":"äb"}]}]})";
-    auto folded = Agni::doc::RenderSite(unicode_case, {});
+    auto folded = Agni::Doc::RenderSite(unicode_case, {});
     std::set<std::string> type_pages;
-    for (const auto& page : folded.pages) {
-        if (page.path.starts_with("t/")) {
-            auto lower = page.path;
+    for (const auto& page : folded.m_Pages) {
+        if (page.m_Path.starts_with("t/")) {
+            auto lower = page.m_Path;
             for (auto& c : lower) {
                 c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
             }
-            bool ascii = std::all_of(page.path.begin(), page.path.end(),
+            bool ascii = std::all_of(page.m_Path.begin(), page.m_Path.end(),
                                      [](char c) { return static_cast<unsigned char>(c) < 0x80; });
-            type_pages.insert(ascii ? lower : "non-ascii:" + page.path);
+            type_pages.insert(ascii ? lower : "non-ascii:" + page.m_Path);
         }
     }
-    if (folded.error || type_pages != std::set<std::string>{"t/m.__b.html", "t/m.__b-2.html"}) {
+    if (folded.m_Error || type_pages != std::set<std::string>{"t/m.__b.html", "t/m.__b-2.html"}) {
         ++failures;
         std::fprintf(stderr, "unicode case stems: type pages clash or keep non-ASCII bytes\n");
         for (const auto& path : type_pages) {
@@ -186,10 +186,10 @@ int run(int argc, char** argv) {
     const std::string members =
         R"({"modules":[{"path":"m","items":[{"id":"m::P","kind":"struct","name":"P"},)"
         R"({"id":"m::P.x","kind":"field","name":"P.x"}]}]})";
-    if (Agni::doc::RenderSite(twice, {}).error != "malformed doc JSON: duplicate id `m::f`" ||
-        Agni::doc::RenderSite(foreign, {}).error !=
+    if (Agni::Doc::RenderSite(twice, {}).m_Error != "malformed doc JSON: duplicate id `m::f`" ||
+        Agni::Doc::RenderSite(foreign, {}).m_Error !=
             "malformed doc JSON: member id `m::Q.x` is not `m::P.x`" ||
-        Agni::doc::RenderSite(members, {}).error) {
+        Agni::Doc::RenderSite(members, {}).m_Error) {
         ++failures;
         std::fprintf(stderr, "render_site ids: duplicate / foreign member id not refused\n");
     }
@@ -200,11 +200,11 @@ int run(int argc, char** argv) {
         R"({"modules":[{"path":"m","items":[{"id":"m::A","kind":"type","name":"A"},)"
         R"({"id":"m::A.get","kind":"fn","name":"A.get"},{"id":"m::get","kind":"fn","name":"get"},)"
         R"({"id":"m::f","kind":"fn","name":"f","doc":"## get\n\nSee [it](#get).","summary":"f"}]}]})";
-    auto anchored = Agni::doc::RenderSite(anchors, {});
+    auto anchored = Agni::Doc::RenderSite(anchors, {});
     std::string module_html;
-    for (const auto& page : anchored.pages) {
-        if (page.path == "m/m.html") {
-            module_html = page.html;
+    for (const auto& page : anchored.m_Pages) {
+        if (page.m_Path == "m/m.html") {
+            module_html = page.m_Html;
         }
     }
     auto count = [](const std::string& html, const std::string& needle) {
@@ -215,7 +215,7 @@ int run(int argc, char** argv) {
         }
         return n;
     };
-    if (anchored.error || count(module_html, "id=\"get\"") != 1 ||
+    if (anchored.m_Error || count(module_html, "id=\"get\"") != 1 ||
         count(module_html, "id=\"A.get\"") != 1 || count(module_html, "<h2 id=\"doc-get\">") != 1 ||
         count(module_html, "href=\"#doc-get\"") != 0 ||
         count(module_html, "<a href=\"#get\">it</a>") != 1 ||
@@ -228,14 +228,14 @@ int run(int argc, char** argv) {
         R"({"modules":[{"path":"m","items":[)"
         R"({"id":"m::f","kind":"fn","name":"f","doc":"## notes\n\nF.","summary":"f"},)"
         R"({"id":"m::g","kind":"fn","name":"g","doc":"## notes\n\nG.","summary":"g"}]}]})";
-    auto twins = Agni::doc::RenderSite(twin_headings, {});
+    auto twins = Agni::Doc::RenderSite(twin_headings, {});
     std::string twins_html;
-    for (const auto& page : twins.pages) {
-        if (page.path == "m/m.html") {
-            twins_html = page.html;
+    for (const auto& page : twins.m_Pages) {
+        if (page.m_Path == "m/m.html") {
+            twins_html = page.m_Html;
         }
     }
-    if (twins.error || count(twins_html, "<h2 id=\"notes\">") != 1 ||
+    if (twins.m_Error || count(twins_html, "<h2 id=\"notes\">") != 1 ||
         count(twins_html, "<h2 id=\"notes-2\">") != 1) {
         ++failures;
         std::fprintf(stderr, "anchors: heading id repeated across bodies\n%s\n",
@@ -247,9 +247,9 @@ int run(int argc, char** argv) {
         const std::set<std::string, std::less<>> items = {"get"};
         const std::string body = "<h2 id=\"notes\">N</h2><h2 id=\"get\">G</h2>";
         std::set<std::string, std::less<>> first_page, second_page;
-        const auto first = Agni::doc::DedupeHeadingIds(body, items, first_page);
-        const auto again = Agni::doc::DedupeHeadingIds(body, items, second_page);
-        const auto shared = Agni::doc::DedupeHeadingIds(body, items, first_page);
+        const auto first = Agni::Doc::DedupeHeadingIds(body, items, first_page);
+        const auto again = Agni::Doc::DedupeHeadingIds(body, items, second_page);
+        const auto shared = Agni::Doc::DedupeHeadingIds(body, items, first_page);
         if (first != again || first != "<h2 id=\"notes\">N</h2><h2 id=\"doc-get\">G</h2>" ||
             shared != "<h2 id=\"notes-2\">N</h2><h2 id=\"doc-get-2\">G</h2>") {
             ++failures;

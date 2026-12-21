@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace Agni::project {
+namespace Agni::Project {
 
 // VG G3a/G3b (PK.2 / PK.2b): host C / C++ `[c-source.<name>]` compilation, bounded depfile
 // parsing, object cache (`crux-cobj-1`), static archiving, dedup/clash detection, and `[c-import]`
@@ -49,4 +49,4 @@ prepare_c_sources(const Graph& graph, const FeatureSets& feature_sets,
                   int opt_level, const std::string& debug_level, GitFetch fetch,
                   bool compile, const std::filesystem::path* cache_dir = nullptr);
 
-} // namespace Agni::project
+} // namespace Agni::Project

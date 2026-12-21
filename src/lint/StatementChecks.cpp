@@ -26,11 +26,14 @@
 #include <utility>
 #include <vector>
 
-namespace Agni {
-namespace {
+namespace Agni
+{
+namespace
+{
 
-void emit_lint(const Source& source, std::vector<Diagnostic>& out, std::string code,
-               std::string message, Span span, std::optional<std::string> fix = std::nullopt) {
+void EmitLint(const Source& source, std::vector<Diagnostic>& out, std::string code, std::string message, Span span,
+              std::optional<std::string> fix = std::nullopt)
+{
     Diagnostic d;
     d.m_Code = std::move(code);
     d.m_Message = std::move(message);
@@ -42,154 +45,185 @@ void emit_lint(const Source& source, std::vector<Diagnostic>& out, std::string c
 
 // Only a resolved literal variant has a known raw value. An open C enum
 // variable can contain a value outside the set of declared discriminants.
-bool literal_repr_fits(const Program& program, const Expr& e, const Type& dst) {
-    if (e.m_Kind != Expr::Kind::PointerMethod || e.m_Text != "distinct_repr" || e.m_Args.size() != 1) {
+auto LiteralReprFits(const Program& program, const Expr& e, const Type& dst) -> bool
+{
+    if (e.m_Kind != Expr::Kind::PointerMethod || e.m_Text != "distinct_repr" || e.m_Args.size() != 1)
+    {
         return false;
     }
     const auto& v = *e.m_Args.front();
     // Open C enumerators lower to a resolved representation round trip.
     if (v.m_Kind == Expr::Kind::PointerMethod && v.m_Text == "distinct_repr" && v.m_Args.size() == 1 &&
-        v.m_Args.front()->m_Constant && v.m_Args.front()->m_Type == e.m_Type) {
-        return integer_fits(*v.m_Args.front()->m_Constant, dst.Bits(), dst.SignedInt());
+        v.m_Args.front()->m_Constant && v.m_Args.front()->m_Type == e.m_Type)
+    {
+        return IntegerFits(*v.m_Args.front()->m_Constant, dst.Bits(), dst.SignedInt());
     }
     if (v.m_Kind != Expr::Kind::Variant || v.m_Symbol < 0 || v.m_Type.m_Form != Type::Form::Named ||
-        !program.m_Enumerations) {
+        !program.m_Enumerations)
+    {
         return false;
     }
-    const auto it = program.m_Enumerations->find(v.m_Type.m_Name);
-    const auto ordinal = static_cast<size_t>(v.m_Symbol);
-    if (it == program.m_Enumerations->end() || !it->second->m_ReprType ||
-        ordinal >= it->second->m_Variants.size()) {
+    const auto k_It = program.m_Enumerations->find(v.m_Type.m_Name);
+    const auto k_Ordinal = static_cast<size_t>(v.m_Symbol);
+    if (k_It == program.m_Enumerations->end() || !k_It->second->m_ReprType ||
+        k_Ordinal >= k_It->second->m_Variants.size())
+    {
         return false;
     }
-    const auto& choice = it->second->m_Variants[ordinal];
-    return integer_fits(choice.m_HasDiscriminant ? choice.m_DiscriminantValue : Wide{ordinal},
-                        dst.Bits(), dst.SignedInt());
+    const auto& choice = k_It->second->m_Variants[k_Ordinal];
+    return IntegerFits(choice.m_HasDiscriminant ? choice.m_DiscriminantValue : Wide{k_Ordinal}, dst.Bits(),
+                       dst.SignedInt());
 }
 
-bool builtin_failure(const Expr* expr) {
+auto BuiltinFailure(const Expr* expr) -> bool
+{
     // The checker rewrites only the built-in assert. A user function called
     // assert, a debug-only check or an arbitrary predicate may return normally.
-    return expr && expr->m_Kind == Expr::Kind::PointerMethod && expr->m_Text == "assert" &&
-           !expr->m_Args.empty() && expr->m_Args[0]->m_Kind == Expr::Kind::Boolean &&
-           expr->m_Args[0]->m_Text == "false";
+    return expr && expr->m_Kind == Expr::Kind::PointerMethod && expr->m_Text == "assert" && !expr->m_Args.empty() &&
+           expr->m_Args[0]->m_Kind == Expr::Kind::Boolean && expr->m_Args[0]->m_Text == "false";
 }
 
 // A straight-line reporting helper may print diagnostics before failing.
 // Do not infer termination by name, through indirect calls, or past any
 // expression that could return from the enclosing function.
-bool reporting_expression(const Expr& e) {
-    if (!e.m_Arms.empty() || e.m_Kind == Expr::Kind::Try || e.m_Count) {
+auto ReportingExpression(const Expr& e) -> bool
+{
+    if (!e.m_Arms.empty() || e.m_Kind == Expr::Kind::Try || e.m_Count)
+    {
         return false;
     }
     return std::all_of(e.m_Args.begin(), e.m_Args.end(),
-                       [](const auto& arg) { return arg && reporting_expression(*arg); });
+                       [](const auto& arg)
+                       {
+                           return arg && ReportingExpression(*arg);
+                       });
 }
 
-bool assertion_failure(const Program& program, const Unit& unit, LintTargets& targets,
-                       const std::vector<Span>& merged_inactive, const Expr* expr) {
-    if (!expr || builtin_failure(expr)) {
+auto AssertionFailure(const Program& program, const Unit& unit, LintTargets& targets,
+                      const std::vector<Span>& mergedInactive, const Expr* expr) -> bool
+{
+    if (!expr || BuiltinFailure(expr))
+    {
         return expr != nullptr;
     }
-    const auto* target = targets.find(program, *expr);
-    if (!target || target->owner != &unit || target->function->m_AsyncFunction) {
+    const auto* target = targets.Find(program, *expr);
+    if (!target || target->m_Owner != &unit || target->m_Function->m_AsyncFunction)
+    {
         return false;
     }
-    const auto* body = target->function->m_Body.Get();
-    if (!body || body->m_Kind != Stmt::Kind::Block || body->m_Statements.empty()) {
+    const auto* body = target->m_Function->m_Body.Get();
+    if (!body || body->m_Kind != Stmt::Kind::Block || body->m_Statements.empty())
+    {
         return false;
     }
     const auto& last = body->m_Statements.back();
-    if (last->m_Kind != Stmt::Kind::Expression || !builtin_failure(last->m_Expr.Get()) ||
-        span_is_inactive(merged_inactive, last->m_Span)) {
+    if (last->m_Kind != Stmt::Kind::Expression || !BuiltinFailure(last->m_Expr.Get()) ||
+        SpanIsInactive(mergedInactive, last->m_Span))
+    {
         return false;
     }
-    return std::all_of(body->m_Statements.begin(), body->m_Statements.end() - 1, [](const auto& stmt) {
-        return (stmt->m_Kind == Stmt::Kind::Discard || stmt->m_Kind == Stmt::Kind::Expression) && stmt->m_Expr &&
-               reporting_expression(*stmt->m_Expr);
-    });
+    return std::all_of(body->m_Statements.begin(), body->m_Statements.end() - 1,
+                       [](const auto& stmt)
+                       {
+                           return (stmt->m_Kind == Stmt::Kind::Discard || stmt->m_Kind == Stmt::Kind::Expression) &&
+                                  stmt->m_Expr && ReportingExpression(*stmt->m_Expr);
+                       });
 }
 
-bool bound_value(const Expr* e, int symbol) {
+auto BoundValue(const Expr* e, int symbol) -> bool
+{
     return e && e->m_Kind == Expr::Kind::Name && symbol >= 0 && e->m_Symbol == symbol;
 }
 
-bool plain_arm(const MatchArm& arm) {
+auto PlainArm(const MatchArm& arm) -> bool
+{
     return !arm.m_Wildcard && !arm.m_Guard && arm.m_Alternatives.empty() && !arm.m_OrGroup &&
            arm.m_TargetConditions.empty() && arm.m_FieldTests.empty();
 }
 
-bool projects_result(const Expr& e) {
+auto ProjectsResult(const Expr& e) -> bool
+{
     // An explicit two-arm success test or conversion to an optional uses the
     // discriminant. A default scalar or identical arms can still hide failure.
-    if (e.m_Arms.size() != 2 || !e.m_Arms[0] || !e.m_Arms[1] || !plain_arm(*e.m_Arms[0]) ||
-        !plain_arm(*e.m_Arms[1])) {
+    if (e.m_Arms.size() != 2 || !e.m_Arms[0] || !e.m_Arms[1] || !PlainArm(*e.m_Arms[0]) || !PlainArm(*e.m_Arms[1]))
+    {
         return false;
     }
     const MatchArm* success = e.m_Arms[0].Get();
     const MatchArm* failure = e.m_Arms[1].Get();
-    if (success->m_Variant == ".err" || success->m_Variant == "err") {
+    if (success->m_Variant == ".err" || success->m_Variant == "err")
+    {
         std::swap(success, failure);
     }
     if ((success->m_Variant != ".ok" && success->m_Variant != "ok") ||
-        (failure->m_Variant != ".err" && failure->m_Variant != "err") || !success->m_Expr ||
-        !failure->m_Expr) {
+        (failure->m_Variant != ".err" && failure->m_Variant != "err") || !success->m_Expr || !failure->m_Expr)
+    {
         return false;
     }
     const auto& yes = *success->m_Expr;
     const auto& no = *failure->m_Expr;
-    if (yes.m_Kind == Expr::Kind::Boolean && no.m_Kind == Expr::Kind::Boolean) {
+    if (yes.m_Kind == Expr::Kind::Boolean && no.m_Kind == Expr::Kind::Boolean)
+    {
         return yes.m_Text != no.m_Text;
     }
     return e.m_Type.m_Form == Type::Form::Optional && no.m_Kind == Expr::Kind::Null &&
            (yes.m_Kind == Expr::Kind::Present ||
-            (success->m_Symbols.size() == 1 && bound_value(&yes, success->m_Symbols.front()) &&
+            (success->m_Symbols.size() == 1 && BoundValue(&yes, success->m_Symbols.front()) &&
              yes.m_Type.m_Form != Type::Form::Optional));
 }
 
-bool has_arm_rationale(const Source& source, Span span) {
+auto HasArmRationale(const Source& source, Span span) -> bool
+{
     // Accept prose attached directly to the error arm, regardless of which
     // verbs the author uses. Ignore headings, work markers and directives.
-    const std::string_view text = source.m_Text;
-    if (span.m_Start >= text.size()) {
+    const std::string_view k_Text = source.m_Text;
+    if (span.m_Start >= k_Text.size())
+    {
         return false;
     }
-    size_t pos = line_start_of(text, span.m_Start);
-    if (!line_is_blank(text.substr(pos, span.m_Start - pos))) {
+    size_t pos = LineStartOf(k_Text, span.m_Start);
+    if (!LineIsBlank(k_Text.substr(pos, span.m_Start - pos)))
+    {
         return false;
     }
     size_t words = 0;
     bool sentence = false;
-    while (pos > 0) {
-        const size_t start = line_start_of(text, pos - 1);
-        auto line = strip_space(text.substr(start, pos - 1 - start));
-        if (!line.starts_with("//") || line.starts_with("///") || is_lint_directive(line)) {
+    while (pos > 0)
+    {
+        const size_t k_Start = LineStartOf(k_Text, pos - 1);
+        auto line = StripSpace(k_Text.substr(k_Start, pos - 1 - k_Start));
+        if (!line.starts_with("//") || line.starts_with("///") || IsLintDirective(line))
+        {
             break;
         }
-        line = strip_space(line.substr(2));
-        const auto lower = to_lower_ascii(line);
-        if (line.empty() || lower.find("todo") != std::string::npos ||
-            lower.find("fixme") != std::string::npos || lower.find("xxx") != std::string::npos) {
+        line = StripSpace(line.substr(2));
+        const auto k_Lower = ToLowerAscii(line);
+        if (line.empty() || k_Lower.find("todo") != std::string::npos || k_Lower.find("fixme") != std::string::npos ||
+            k_Lower.find("xxx") != std::string::npos)
+        {
             return false;
         }
         sentence = sentence || line.ends_with('.') || line.ends_with('!') || line.ends_with(')');
-        bool in_word = false;
-        for (const char c : line) {
-            const bool word = word_byte(c);
-            words += word && !in_word;
-            in_word = word;
+        bool inWord = false;
+        for (const char k_C : line)
+        {
+            const bool k_Word = WordByte(k_C);
+            words += k_Word && !inWord;
+            inWord = k_Word;
         }
-        pos = start;
+        pos = k_Start;
     }
     return sentence && words >= 4;
 }
 
-bool rv_entry_covered_by(const ReceiverView& view, const ReceiverViewEntry& entry) {
-    for (const auto& allow : view.m_Entries) {
+auto RvEntryCoveredBy(const ReceiverView& view, const ReceiverViewEntry& entry) -> bool
+{
+    for (const auto& allow : view.m_Entries)
+    {
         if (allow.m_FieldIndices.size() <= entry.m_FieldIndices.size() &&
-            std::equal(allow.m_FieldIndices.begin(), allow.m_FieldIndices.end(),
-                       entry.m_FieldIndices.begin()) &&
-            (allow.m_Exclusive || !entry.m_Exclusive)) {
+            std::equal(allow.m_FieldIndices.begin(), allow.m_FieldIndices.end(), entry.m_FieldIndices.begin()) &&
+            (allow.m_Exclusive || !entry.m_Exclusive))
+        {
             return true;
         }
     }
@@ -198,175 +232,216 @@ bool rv_entry_covered_by(const ReceiverView& view, const ReceiverViewEntry& entr
 
 } // namespace
 
-void check_counting_for(const Source& source, const Stmt& st, std::vector<Diagnostic>& out) {
+void CheckCountingFor(const Source& source, const Stmt& st, std::vector<Diagnostic>& out)
+{
     const auto* init = st.m_Init.Get();
     const auto* cond = st.m_Condition.Get();
     const auto* step = st.m_Increment.Get();
-    if (!init || !cond || !step || !st.m_Body || init->m_Kind != Stmt::Kind::Binding ||
-        !init->m_MutableBinding || !init->m_Expr || cond->m_Kind != Expr::Kind::Binary ||
-        (cond->m_Text != "<" && cond->m_Text != "<=") || cond->m_Args.size() != 2 ||
-        step->m_Kind != Stmt::Kind::Assign || !step->m_Place || !step->m_Expr) {
+    if (!init || !cond || !step || !st.m_Body || init->m_Kind != Stmt::Kind::Binding || !init->m_MutableBinding ||
+        !init->m_Expr || cond->m_Kind != Expr::Kind::Binary || (cond->m_Text != "<" && cond->m_Text != "<=") ||
+        cond->m_Args.size() != 2 || step->m_Kind != Stmt::Kind::Assign || !step->m_Place || !step->m_Expr)
+    {
         return;
     }
     const auto& name = init->m_Name;
-    const auto one = [](const Expr& e) {
+    const auto k_One = [](const Expr& e)
+    {
         return e.m_Kind == Expr::Kind::Integer && e.m_Literal == Expr::Literal::Number && e.m_Text == "1";
     };
-    const auto named = [&](const Expr& e) { return e.m_Kind == Expr::Kind::Name && e.m_Text == name; };
+    const auto k_Named = [&](const Expr& e)
+    {
+        return e.m_Kind == Expr::Kind::Name && e.m_Text == name;
+    };
     // `i += 1` (the checker makes its value `<place> + 1`) or `i = i + 1`.
     const auto& value = *step->m_Expr;
-    const bool plus_one = value.m_Kind == Expr::Kind::Binary && value.m_Text == "+" &&
-                          value.m_Args.size() == 2 && one(*value.m_Args[1]);
-    const bool steps_one = step->m_Op == "+="  ? one(value) || plus_one
-                           : step->m_Op == "=" ? plus_one && named(*value.m_Args[0])
-                                             : false;
-    if (name.StartsWith('$') || !named(*cond->m_Args[0]) || !named(*step->m_Place) || !steps_one) {
+    const bool k_PlusOne = value.m_Kind == Expr::Kind::Binary && value.m_Text == "+" && value.m_Args.size() == 2 &&
+                           k_One(*value.m_Args[1]);
+    const bool k_StepsOne = step->m_Op == "+="  ? k_One(value) || k_PlusOne
+                            : step->m_Op == "=" ? k_PlusOne && k_Named(*value.m_Args[0])
+                                                : false;
+    if (name.StartsWith('$') || !k_Named(*cond->m_Args[0]) || !k_Named(*step->m_Place) || !k_StepsOne)
+    {
         return;
     }
     const auto& start = *init->m_Expr;
     const auto& stop = *cond->m_Args[1];
-    const auto start_root = simple_bound(start);
-    const auto stop_root = simple_bound(stop);
-    if (!start_root || !stop_root) {
+    const auto k_StartRoot = SimpleBound(start);
+    const auto k_StopRoot = SimpleBound(stop);
+    if (!k_StartRoot || !k_StopRoot)
+    {
         return;
     }
     // D-C264: the range counts in the non-literal bound's type (both literal = i32), so
     // the rewrite keeps `i`'s type only when every non-literal bound already has it.
     const auto& type = init->m_Type;
-    if (!type.Integer()) {
+    if (!type.Integer())
+    {
         return;
     }
-    const bool start_literal = start_root->empty(), stop_literal = stop_root->empty();
-    if (start_literal && stop_literal ? !(type == Type{"i32"})
-                                      : (!start_literal && !(start.m_Type == type)) ||
-                                            (!stop_literal && !(stop.m_Type == type))) {
+    const bool k_StartLiteral = k_StartRoot->empty();
+    const bool k_StopLiteral = k_StopRoot->empty();
+    if (k_StartLiteral && k_StopLiteral
+            ? !(type == Type{"i32"})
+            : (!k_StartLiteral && !(start.m_Type == type)) || (!k_StopLiteral && !(stop.m_Type == type)))
+    {
         return;
     }
     Touched touched;
-    touched.stmt(st.m_Body.Get());
-    if (touched.has(name) || (!stop_literal && touched.has(*stop_root))) {
+    touched.Stmt(st.m_Body.Get());
+    if (touched.Has(name) || (!k_StopLiteral && touched.Has(*k_StopRoot)))
+    {
         return;
     }
     // A bound read through a mutable reference / pointer can change inside any call that
     // is handed the same reference (`bump(p)` with `p.n`), which the names above miss.
-    if (!stop_literal) {
-        const auto* root = bound_root(stop);
-        if (!root) {
+    if (!k_StopLiteral)
+    {
+        const auto* root = BoundRoot(stop);
+        if (!root)
+        {
             return;
         }
-        const auto& root_type = root->m_Type;
-        if (root_type.Pointer() ||
-            (touched.calls && (root_type.ContainsMutableBorrow() || root_type.ContainsRefStruct()))) {
+        const auto& rootType = root->m_Type;
+        if (rootType.Pointer() ||
+            (touched.m_Calls && (rootType.ContainsMutableBorrow() || rootType.ContainsRefStruct())))
+        {
             return;
         }
     }
     // The head's parentheses: `(` after `for` (a label comes before it), `)` before the body.
-    const auto open = source.m_Text.find('(', st.m_Span.m_Start);
-    const auto body = st.m_Body->m_Span.m_Start;
-    if (open == std::string::npos || body > source.m_Text.size() || open >= body) {
+    const auto k_Open = source.m_Text.find('(', st.m_Span.m_Start);
+    const auto k_Body = st.m_Body->m_Span.m_Start;
+    if (k_Open == std::string::npos || k_Body > source.m_Text.size() || k_Open >= k_Body)
+    {
         return;
     }
-    auto close = source.m_Text.rfind(')', body);
-    if (close == std::string::npos || close <= open) {
+    const auto k_Close = source.m_Text.rfind(')', k_Body);
+    if (k_Close == std::string::npos || k_Close <= k_Open)
+    {
         return;
     }
-    const auto first = text_of(source, start.m_Span), last = text_of(source, stop.m_Span);
-    if (first.empty() || last.empty()) {
+    const auto k_First = TextOf(source, start.m_Span);
+    const auto k_Last = TextOf(source, stop.m_Span);
+    if (k_First.empty() || k_Last.empty())
+    {
         return;
     }
     std::string fix = "(";
-    fix.append(name).append(" in ").append(first);
-    fix.append(cond->m_Text == "<=" ? "..=" : "..").append(last).append(")");
-    emit_lint(source, out, "W0920", "counting `for` loop: write `for " + fix + "`",
-              {open, close + 1}, fix);
+    fix.append(name).append(" in ").append(k_First);
+    fix.append(cond->m_Text == "<=" ? "..=" : "..").append(k_Last).append(")");
+    EmitLint(source, out, "W0920", "counting `for` loop: write `for " + fix + "`", {k_Open, k_Close + 1}, fix);
 }
 
-void check_lossy_cast_expr(const Program& program, const Source& source, const SourceIndex& index,
-                           const IntegerGuards& integer_guards, const Expr& e,
-                           std::vector<Diagnostic>& out) {
-    if (e.m_RedundantCast || e.m_DynInterface != nullptr || e.m_Args.size() != 1) {
+void CheckLossyCastExpr(const Program& program, const Source& source, const SourceIndex& index,
+                        const IntegerGuards& integerGuards, const Expr& e, std::vector<Diagnostic>& out)
+{
+    if (e.m_RedundantCast || e.m_DynInterface != nullptr || e.m_Args.size() != 1)
+    {
         return;
     }
-    const auto whole = text_of(source, e.m_Span);
-    if (whole.empty() || !contains_as_keyword(whole)) {
+    const auto k_Whole = TextOf(source, e.m_Span);
+    if (k_Whole.empty() || !ContainsAsKeyword(k_Whole))
+    {
         return;
     }
     const Type& src = e.m_Args[0]->m_Type;
     const Type& dst = e.m_Type;
-    if (src.m_Form == Type::Form::Parameter || dst.m_Form == Type::Form::Parameter) {
+    if (src.m_Form == Type::Form::Parameter || dst.m_Form == Type::Form::Parameter)
+    {
         return;
     }
-    if ((src.Bits() == 0 && !src.Pointer()) || (dst.Bits() == 0 && !dst.Pointer())) {
+    if ((src.Bits() == 0 && !src.Pointer()) || (dst.Bits() == 0 && !dst.Pointer()))
+    {
         return;
     }
-    if (dst.Integer() &&
-        (expr_fits_integer(*e.m_Args[0], dst.Bits(), dst.SignedInt()) ||
-         integer_guards.fits(*e.m_Args[0], dst) || literal_repr_fits(program, *e.m_Args[0], dst))) {
+    if (dst.Integer() && (ExprFitsInteger(*e.m_Args[0], dst.Bits(), dst.SignedInt()) ||
+                          integerGuards.Fits(*e.m_Args[0], dst) || LiteralReprFits(program, *e.m_Args[0], dst)))
+    {
         return;
     }
     std::string reason;
-    if (src.Integer() && dst.Integer()) {
-        const bool lossless =
-            (src.SignedInt() == dst.SignedInt() && dst.Bits() >= src.Bits()) ||
-            (!src.SignedInt() && dst.SignedInt() && dst.Bits() > src.Bits());
-        if (lossless) {
+    if (src.Integer() && dst.Integer())
+    {
+        const bool k_Lossless = (src.SignedInt() == dst.SignedInt() && dst.Bits() >= src.Bits()) ||
+                                (!src.SignedInt() && dst.SignedInt() && dst.Bits() > src.Bits());
+        if (k_Lossless)
+        {
             return;
         }
-        if (dst.Bits() < src.Bits() && src.SignedInt() != dst.SignedInt()) {
+        if (dst.Bits() < src.Bits() && src.SignedInt() != dst.SignedInt())
+        {
             reason = "narrowing and sign-changing";
-        } else if (dst.Bits() < src.Bits()) {
+        }
+        else if (dst.Bits() < src.Bits())
+        {
             reason = "narrowing";
-        } else {
+        }
+        else
+        {
             reason = "sign-changing";
         }
-    } else if (src.Floating() && dst.Integer()) {
+    }
+    else if (src.Floating() && dst.Integer())
+    {
         reason = "truncating float-to-integer";
-    } else if (src.Floating() && dst.Floating() && dst.Bits() < src.Bits()) {
+    }
+    else if (src.Floating() && dst.Floating() && dst.Bits() < src.Bits())
+    {
         reason = "narrowing float";
-    } else if ((src.Pointer() && dst.Integer()) || (src.Integer() && dst.Pointer())) {
+    }
+    else if ((src.Pointer() && dst.Integer()) || (src.Integer() && dst.Pointer()))
+    {
         reason = "pointer/integer";
-    } else {
+    }
+    else
+    {
         return;
     }
-    static constexpr std::initializer_list<std::string_view> kCastWords = {
+    static constexpr std::initializer_list<std::string_view> k_CastWords = {
         "truncat",    "wrap",  "lossy", "narrow",  "sign",   "clamped", "clamp", "bounded",
         "bounds",     "range", "fits",  "checked", "safe",   "safety",  "bit",   "reinterp",
         "provenance", "ffi",   "abi",   "c_int",   "c_size", "syscall", "win32", "posix",
     };
-    if (has_intentional_comment(source, index, e.m_Span, "W0925", "lossy_cast", kCastWords)) {
+    if (HasIntentionalComment(source, index, e.m_Span, "W0925", "lossy_cast", k_CastWords))
+    {
         return;
     }
-    emit_lint(source, out, "W0925",
-              reason + " cast `" + DisplayDiagnosticType(program, src) + " as " +
-                  DisplayDiagnosticType(program, dst) + "`",
-              e.m_Span);
+    EmitLint(source, out, "W0925",
+             reason + " cast `" + DisplayDiagnosticType(program, src) + " as " + DisplayDiagnosticType(program, dst) +
+                 "`",
+             e.m_Span);
 }
 
-void check_discarded_error_expr(const Program& program, const Unit& unit, const Source& source,
-                                const SourceIndex& index, LintTargets& targets, UnitRules& rules,
-                                const std::vector<Span>& merged_inactive,
-                                const LocalUses& used_symbols, const Expr& e, Span statement) {
-    if (e.m_Args.empty()) {
+void CheckDiscardedErrorExpr(const Program& program, const Unit& unit, const Source& source, const SourceIndex& index,
+                             LintTargets& targets, UnitRules& rules, const std::vector<Span>& mergedInactive,
+                             const LocalUses& usedSymbols, const Expr& e, Span statement)
+{
+    if (e.m_Args.empty())
+    {
         return;
     }
     Type scrut = e.m_Args[0]->m_Type;
-    if (scrut.Reference() && scrut.m_Element) {
+    if (scrut.Reference() && scrut.m_Element)
+    {
         scrut = *scrut.m_Element;
     }
-    if (scrut.m_Form != Type::Form::Result || !scrut.m_Error || scrut.m_Error->m_Name == "void" ||
-        projects_result(e)) {
+    if (scrut.m_Form != Type::Form::Result || !scrut.m_Error || scrut.m_Error->m_Name == "void" || ProjectsResult(e))
+    {
         return;
     }
-    static constexpr std::initializer_list<std::string_view> kDiscardErrWords = {
+    static constexpr std::initializer_list<std::string_view> k_DiscardErrWords = {
         "ignore",    "ignored",  "discard",  "best-effort", "best effort", "ok to fail",
         "non-fatal", "nonfatal", "fallback", "harmless",    "benign",      "suppress",
         "swallow",   "silent",   "shutdown", "cleanup",     "teardown",
     };
-    const auto stmt_diverges = [&](auto& self, const Stmt* st) -> bool {
-        if (!st) {
+    const auto k_StmtDiverges = [&](auto& self, const Stmt* st) -> bool
+    {
+        if (!st)
+        {
             return false;
         }
-        switch (st->m_Kind) {
+        switch (st->m_Kind)
+        {
         case Stmt::Kind::Return:
         case Stmt::Kind::Break:
         case Stmt::Kind::Continue:
@@ -374,11 +449,12 @@ void check_discarded_error_expr(const Program& program, const Unit& unit, const 
         case Stmt::Kind::Expression:
         case Stmt::Kind::Match:
             return st->m_Expr && (st->m_Expr->m_Terminates ||
-                                assertion_failure(program, unit, targets, merged_inactive,
-                                                  st->m_Expr.Get()));
+                                  AssertionFailure(program, unit, targets, mergedInactive, st->m_Expr.Get()));
         case Stmt::Kind::Block:
-            for (const auto& sub : st->m_Statements) {
-                if (self(self, sub.Get())) {
+            for (const auto& sub : st->m_Statements)
+            {
+                if (self(self, sub.Get()))
+                {
                     return true;
                 }
             }
@@ -390,238 +466,276 @@ void check_discarded_error_expr(const Program& program, const Unit& unit, const 
             return false;
         }
     };
-    const auto arm_diverges_or_returns_err = [&](const MatchArm& arm) -> bool {
-        if (arm.m_Terminates) {
+    const auto k_ArmDivergesOrReturnsErr = [&](const MatchArm& arm) -> bool
+    {
+        if (arm.m_Terminates)
+        {
             return true;
         }
-        if (arm.m_Expr) {
-            if (arm.m_Expr->m_Terminates ||
-                assertion_failure(program, unit, targets, merged_inactive, arm.m_Expr.Get())) {
+        if (arm.m_Expr)
+        {
+            if (arm.m_Expr->m_Terminates || AssertionFailure(program, unit, targets, mergedInactive, arm.m_Expr.Get()))
+            {
                 return true;
             }
             if (arm.m_Expr->m_Kind == Expr::Kind::Variant && arm.m_Expr->m_ResultConstructor &&
-                (arm.m_Expr->m_Text == ".err" || arm.m_Expr->m_Text == "err")) {
+                (arm.m_Expr->m_Text == ".err" || arm.m_Expr->m_Text == "err"))
+            {
                 return true;
             }
         }
-        return stmt_diverges(stmt_diverges, arm.m_Body.Get());
+        return k_StmtDiverges(k_StmtDiverges, arm.m_Body.Get());
     };
-    for (const auto& arm : e.m_Arms) {
-        if (!arm || !arm->m_Positional || (arm->m_Variant != ".err" && arm->m_Variant != "err")) {
+    for (const auto& arm : e.m_Arms)
+    {
+        if (!arm || !arm->m_Positional || (arm->m_Variant != ".err" && arm->m_Variant != "err"))
+        {
             continue;
         }
         bool discarded = false;
         if (!arm->m_PayloadPatterns.empty() && arm->m_PayloadPatterns[0] &&
-            arm->m_PayloadPatterns[0]->m_Kind == MatchPattern::Kind::Wildcard) {
+            arm->m_PayloadPatterns[0]->m_Kind == MatchPattern::Kind::Wildcard)
+        {
             discarded = true;
-        } else if (arm->m_PayloadPatterns.empty() && arm->m_Bindings.size() == 1) {
+        }
+        else if (arm->m_PayloadPatterns.empty() && arm->m_Bindings.size() == 1)
+        {
             const auto& b = arm->m_Bindings[0];
-            if (b == "_" || (b.size() > 1 && b[0] == '_' && arm->m_Symbols.size() == 1 &&
-                             arm->m_Symbols[0] >= 0 && !used_symbols.contains(arm->m_Symbols[0]))) {
+            if (b == "_" || (b.size() > 1 && b[0] == '_' && arm->m_Symbols.size() == 1 && arm->m_Symbols[0] >= 0 &&
+                             !usedSymbols.Contains(arm->m_Symbols[0])))
+            {
                 discarded = true;
             }
         }
-        if (!discarded || arm_diverges_or_returns_err(*arm)) {
+        if (!discarded || k_ArmDivergesOrReturnsErr(*arm))
+        {
             continue;
         }
-        if (has_arm_rationale(source, arm->m_Span) ||
-            has_intentional_comment(source, index, arm->m_Span, "W0928", "discarded_error",
-                                    kDiscardErrWords, {}, CommentScope::Arm) ||
-            has_intentional_comment(source, index, e.m_Span, "W0928", "discarded_error",
-                                    kDiscardErrWords, {}, CommentScope::Outer)) {
+        if (HasArmRationale(source, arm->m_Span) ||
+            HasIntentionalComment(source, index, arm->m_Span, "W0928", "discarded_error", k_DiscardErrWords, {},
+                                  CommentScope::Arm) ||
+            HasIntentionalComment(source, index, e.m_Span, "W0928", "discarded_error", k_DiscardErrWords, {},
+                                  CommentScope::Outer))
+        {
             continue;
         }
         Diagnostic d;
         d.m_Span = arm->m_Span;
-        d.m_Message = "discarded error payload of type `" +
-                    DisplayDiagnosticType(program, *scrut.m_Error) +
-                    "` without comment explaining why failure is safe to ignore";
-        rules.report(std::move(d), DiagnosticRules::unexplained_error_discard,
-                     rules.error_discard, arm->m_Span, statement);
+        d.m_Message = "discarded error payload of type `" + DisplayDiagnosticType(program, *scrut.m_Error) +
+                      "` without comment explaining why failure is safe to ignore";
+        rules.Report(std::move(d), DiagnosticRules::k_UnexplainedErrorDiscard, rules.k_ErrorDiscard, arm->m_Span,
+                     statement);
     }
 }
 
-void check_needless_discard_stmt(const Program& program, const Source& source,
-                                 const SourceIndex& index, UnitRules& rules,
-                                 const std::vector<Span>& merged_inactive,
-                                 Function* generic_function,
-                                 std::optional<BorrowResults::Storage>& result_storage,
-                                 Span current_fn_span, const Stmt& st) {
-    if (st.m_DestructureEnd || !st.m_Expr || span_is_inactive(merged_inactive, st.m_Span)) {
+void CheckNeedlessDiscardStmt(const Program& program, const Source& source, const SourceIndex& index, UnitRules& rules,
+                              const std::vector<Span>& mergedInactive, Function* genericFunction,
+                              std::optional<BorrowResults::Storage>& resultStorage, Span currentFnSpan, const Stmt& st)
+{
+    if (st.m_DestructureEnd || !st.m_Expr || SpanIsInactive(mergedInactive, st.m_Span))
+    {
         return;
     }
-    const auto whole = text_of(source, st.m_Span);
-    if (!whole.starts_with("discard") || (whole.size() > 7 && word_byte(whole[7]))) {
+    const auto k_Whole = TextOf(source, st.m_Span);
+    if (!k_Whole.starts_with("discard") || (k_Whole.size() > 7 && WordByte(k_Whole[7])))
+    {
         return;
     }
     const Type& type = st.m_Expr->m_Type;
-    if (type.m_Name.Empty() || type.ContainsLinear()) {
+    if (type.m_Name.Empty() || type.ContainsLinear())
+    {
         return;
     }
     // Deleting discard can impose a result-free requirement on callers.
     // Query the same storage as borrowing, including associated types, without
     // publishing any obligations. Phantom arguments carry no such duty.
-    if (generic_function && !result_storage) {
-        result_storage.emplace(program, *generic_function, true, [](uint64_t) {});
+    if (genericFunction && !resultStorage)
+    {
+        resultStorage.emplace(program, *genericFunction, true,
+                              [](uint64_t)
+                              {
+                              });
     }
-    if (result_storage ? result_storage->MayStoreResult(type) : type.ContainsResult()) {
+    if (resultStorage ? resultStorage->MayStoreResult(type) : type.ContainsResult())
+    {
         return;
     }
     // Explicit early destruction (`discard move x`) and borrow/view termination
     // (`discard r`) are intentional lifetime boundaries rather than ignored results.
-    if (st.m_Expr->m_Kind == Expr::Kind::Move && (!type.Copyable() || type.NeedsCleanup())) {
+    if (st.m_Expr->m_Kind == Expr::Kind::Move && (!type.Copyable() || type.NeedsCleanup()))
+    {
         return;
     }
-    if (st.m_Expr->m_Kind == Expr::Kind::Name && (type.Reference() || type.ContainsBorrow())) {
+    if (st.m_Expr->m_Kind == Expr::Kind::Name && (type.Reference() || type.ContainsBorrow()))
+    {
         return;
     }
-    static constexpr std::initializer_list<std::string_view> kNeedlessDiscardWords = {
+    static constexpr std::initializer_list<std::string_view> k_NeedlessDiscardWords = {
         "ignore", "ignored", "silent", "suppress", "keep", "placeholder", "todo", "fixme",
     };
-    if (permits_prose(rules.discard) &&
-        (has_intentional_comment(source, index, st.m_Span, "W0938", "needless_discard",
-                                 kNeedlessDiscardWords) ||
-         has_intentional_comment(source, index, st.m_Span, "W0928", "needless_discard",
-                                 kNeedlessDiscardWords))) {
+    if (PermitsProse(rules.k_Discard) &&
+        (HasIntentionalComment(source, index, st.m_Span, "W0938", "needless_discard", k_NeedlessDiscardWords) ||
+         HasIntentionalComment(source, index, st.m_Span, "W0928", "needless_discard", k_NeedlessDiscardWords)))
+    {
         return;
     }
-    const std::string_view text = source.m_Text;
-    size_t remove_end = st.m_Span.m_Start + 7;
-    while (remove_end < st.m_Expr->m_Span.m_Start && remove_end < text.size() &&
-           (text[remove_end] == ' ' || text[remove_end] == '\t' || text[remove_end] == '\r' ||
-            text[remove_end] == '\n')) {
-        ++remove_end;
+    const std::string_view k_Text = source.m_Text;
+    size_t removeEnd = st.m_Span.m_Start + 7;
+    while (removeEnd < st.m_Expr->m_Span.m_Start && removeEnd < k_Text.size() &&
+           (k_Text[removeEnd] == ' ' || k_Text[removeEnd] == '\t' || k_Text[removeEnd] == '\r' ||
+            k_Text[removeEnd] == '\n'))
+    {
+        ++removeEnd;
     }
-    const auto starts_with_kw = [&](std::string_view kw) {
-        if (remove_end + kw.size() > text.size()) {
+    const auto k_StartsWithKw = [&](std::string_view kw)
+    {
+        if (removeEnd + kw.size() > k_Text.size())
+        {
             return false;
         }
-        const auto tail = text.substr(remove_end);
-        return tail.starts_with(kw) && (tail.size() == kw.size() || !word_byte(tail[kw.size()]));
+        const auto k_Tail = k_Text.substr(removeEnd);
+        return k_Tail.starts_with(kw) && (k_Tail.size() == kw.size() || !WordByte(k_Tail[kw.size()]));
     };
     // `discard if (...) { v } else { w };` places `if` in expression position, where
     // dropping `discard` changes grammar to statement-form `if` and breaks tail values.
-    if (starts_with_kw("if") || starts_with_kw("match")) {
+    if (k_StartsWithKw("if") || k_StartsWithKw("match"))
+    {
         return;
     }
     std::optional<std::string> fix;
     Span span = {st.m_Span.m_Start, st.m_Span.m_Start + 7};
-    if (remove_end == st.m_Expr->m_Span.m_Start) {
-        span = {st.m_Span.m_Start, remove_end};
+    if (removeEnd == st.m_Expr->m_Span.m_Start)
+    {
+        span = {st.m_Span.m_Start, removeEnd};
         fix = std::string{};
     }
-    std::string msg = type.m_Name == "void"
-                          ? "needless `discard` on `void` expression; drop `discard`"
-                          : "needless `discard` on non-result value of type `" +
-                                DisplayDiagnosticType(program, type) + "`; drop `discard`";
+    std::string msg = type.m_Name == "void" ? "needless `discard` on `void` expression; drop `discard`"
+                                            : "needless `discard` on non-result value of type `" +
+                                                  DisplayDiagnosticType(program, type) + "`; drop `discard`";
     Diagnostic d;
     d.m_Message = std::move(msg);
     d.m_Span = span;
     d.m_Fix = std::move(fix);
-    rules.report(std::move(d), DiagnosticRules::needless_discard, rules.discard, st.m_Span,
-                 current_fn_span);
+    rules.Report(std::move(d), DiagnosticRules::needless_discard, rules.k_Discard, st.m_Span, currentFnSpan);
 }
 
-void check_redundant_return_move_expr(const Source& source, const SourceIndex& index,
-                                      UnitRules& rules, const std::vector<Span>& merged_inactive,
-                                      Span current_fn_span, const E& root_expr, Span statement) {
-    VisitReturnMoveTargets(root_expr, [&](const E& e) {
-        if (!e || span_is_inactive(merged_inactive, e->m_Span)) {
-            return;
-        }
-        if (e->m_Kind != Expr::Kind::Move || e->m_Args.size() != 1 || !e->m_Args[0]) {
-            return;
-        }
-        const Expr& inner = *e->m_Args[0];
-        if (e->m_Span.m_Start >= inner.m_Span.m_Start || e->m_Span.m_End > source.m_Text.size()) {
-            return;
-        }
-        const auto whole = text_of(source, e->m_Span);
-        if (!whole.starts_with("move") || (whole.size() > 4 && word_byte(whole[4]))) {
-            return;
-        }
-        if (!inner.m_IsPlace || inner.m_Type.Copyable() || !ReturnMovePlace(inner)) {
-            return;
-        }
-        const Expr* root = &inner;
-        while (root->m_Kind == Expr::Kind::Member && !root->m_Args.empty() && root->m_Args[0]) {
-            root = root->m_Args[0].Get();
-        }
-        if (root->m_Text.empty() || root->m_Text[0] == '$') {
-            return;
-        }
-        static constexpr std::initializer_list<std::string_view> kRedundantMoveWords = {
-            "explicit",
-            "keep",
-        };
-        if (permits_prose(rules.move) &&
-            has_intentional_comment(source, index, e->m_Span, "W0939", "redundant_return_move",
-                                    kRedundantMoveWords)) {
-            return;
-        }
-        const std::string_view text = source.m_Text;
-        size_t remove_end = e->m_Span.m_Start + 4;
-        while (remove_end < inner.m_Span.m_Start && remove_end < text.size() &&
-               (text[remove_end] == ' ' || text[remove_end] == '\t' || text[remove_end] == '\r' ||
-                text[remove_end] == '\n')) {
-            ++remove_end;
-        }
-        std::optional<std::string> fix;
-        Span span = {e->m_Span.m_Start, e->m_Span.m_Start + 4};
-        if (remove_end == inner.m_Span.m_Start) {
-            span = {e->m_Span.m_Start, remove_end};
-            fix = std::string{};
-        }
-        Diagnostic d;
-        d.m_Message =
-            "redundant `move` in return position; the compiler moves this returned value "
-            "automatically";
-        d.m_Span = span;
-        d.m_Fix = std::move(fix);
-        rules.report(std::move(d), DiagnosticRules::redundant_return_move, rules.move, statement,
-                     current_fn_span);
-    });
+void CheckRedundantReturnMoveExpr(const Source& source, const SourceIndex& index, UnitRules& rules,
+                                  const std::vector<Span>& mergedInactive, Span currentFnSpan, const E& rootExpr,
+                                  Span statement)
+{
+    VisitReturnMoveTargets(
+        rootExpr,
+        [&](const E& e)
+        {
+            if (!e || SpanIsInactive(mergedInactive, e->m_Span))
+            {
+                return;
+            }
+            if (e->m_Kind != Expr::Kind::Move || e->m_Args.size() != 1 || !e->m_Args[0])
+            {
+                return;
+            }
+            const Expr& inner = *e->m_Args[0];
+            if (e->m_Span.m_Start >= inner.m_Span.m_Start || e->m_Span.m_End > source.m_Text.size())
+            {
+                return;
+            }
+            const auto k_Whole = TextOf(source, e->m_Span);
+            if (!k_Whole.starts_with("move") || (k_Whole.size() > 4 && WordByte(k_Whole[4])))
+            {
+                return;
+            }
+            if (!inner.m_IsPlace || inner.m_Type.Copyable() || !ReturnMovePlace(inner))
+            {
+                return;
+            }
+            const Expr* root = &inner;
+            while (root->m_Kind == Expr::Kind::Member && !root->m_Args.empty() && root->m_Args[0])
+            {
+                root = root->m_Args[0].Get();
+            }
+            if (root->m_Text.empty() || root->m_Text[0] == '$')
+            {
+                return;
+            }
+            static constexpr std::initializer_list<std::string_view> k_RedundantMoveWords = {
+                "explicit",
+                "keep",
+            };
+            if (PermitsProse(rules.k_Move) &&
+                HasIntentionalComment(source, index, e->m_Span, "W0939", "redundant_return_move", k_RedundantMoveWords))
+            {
+                return;
+            }
+            const std::string_view k_Text = source.m_Text;
+            size_t removeEnd = e->m_Span.m_Start + 4;
+            while (removeEnd < inner.m_Span.m_Start && removeEnd < k_Text.size() &&
+                   (k_Text[removeEnd] == ' ' || k_Text[removeEnd] == '\t' || k_Text[removeEnd] == '\r' ||
+                    k_Text[removeEnd] == '\n'))
+            {
+                ++removeEnd;
+            }
+            std::optional<std::string> fix;
+            Span span = {e->m_Span.m_Start, e->m_Span.m_Start + 4};
+            if (removeEnd == inner.m_Span.m_Start)
+            {
+                span = {e->m_Span.m_Start, removeEnd};
+                fix = std::string{};
+            }
+            Diagnostic d;
+            d.m_Message = "redundant `move` in return position; the compiler moves this returned value "
+                          "automatically";
+            d.m_Span = span;
+            d.m_Fix = std::move(fix);
+            rules.Report(std::move(d), DiagnosticRules::redundant_return_move, rules.k_Move, statement, currentFnSpan);
+        });
 }
 
-void check_receiver_view_fn(const Program& program, const Source& source, const SourceIndex& index,
-                            const Function& f, std::vector<Diagnostic>& out) {
+void CheckReceiverViewFn(const Program& program, const Source& source, const SourceIndex& index, const Function& f,
+                         std::vector<Diagnostic>& out)
+{
     if (!f.m_PublicSymbol || !f.m_ReceiverViewWritten || !f.m_ExportedReceiverView.m_Active ||
-        !f.m_InferredReceiverView.m_Active ||
-        f.m_ReceiverViewSpan.m_End <= f.m_ReceiverViewSpan.m_Start) {
+        !f.m_InferredReceiverView.m_Active || f.m_ReceiverViewSpan.m_End <= f.m_ReceiverViewSpan.m_Start)
+    {
         return;
     }
     // Only suggest narrowing when the body itself respects the written view.
-    for (const auto& used : f.m_InferredReceiverView.m_Entries) {
-        if (!rv_entry_covered_by(f.m_ExportedReceiverView, used)) {
+    for (const auto& used : f.m_InferredReceiverView.m_Entries)
+    {
+        if (!RvEntryCoveredBy(f.m_ExportedReceiverView, used))
+        {
             return;
         }
     }
-    bool strictly_wider = false;
-    for (const auto& allow : f.m_ExportedReceiverView.m_Entries) {
-        if (!rv_entry_covered_by(f.m_InferredReceiverView, allow)) {
-            strictly_wider = true;
+    bool strictlyWider = false;
+    for (const auto& allow : f.m_ExportedReceiverView.m_Entries)
+    {
+        if (!RvEntryCoveredBy(f.m_InferredReceiverView, allow))
+        {
+            strictlyWider = true;
             break;
         }
     }
-    if (!strictly_wider) {
+    if (!strictlyWider)
+    {
         return;
     }
-    static constexpr std::initializer_list<std::string_view> kReceiverViewWords = {
+    static constexpr std::initializer_list<std::string_view> k_ReceiverViewWords = {
         "future", "compat", "reserved", "api", "contract", "interface", "stable", "keep",
     };
-    if (has_intentional_comment(source, index, f.m_ReceiverViewSpan, "W0929", "receiver_view",
-                                kReceiverViewWords, f.m_Doc) ||
-        has_intentional_comment(source, index, f.m_Span, "W0929", "receiver_view",
-                                kReceiverViewWords, f.m_Doc)) {
+    if (HasIntentionalComment(source, index, f.m_ReceiverViewSpan, "W0929", "receiver_view", k_ReceiverViewWords,
+                              f.m_Doc) ||
+        HasIntentionalComment(source, index, f.m_Span, "W0929", "receiver_view", k_ReceiverViewWords, f.m_Doc))
+    {
         return;
     }
-    const std::string narrowed = FormatReceiverView(program, f, f.m_InferredReceiverView);
-    if (narrowed.empty()) {
+    const std::string k_Narrowed = FormatReceiverView(program, f, f.m_InferredReceiverView);
+    if (k_Narrowed.empty())
+    {
         return;
     }
-    emit_lint(source, out, "W0929",
-              "receiver view is wider than needed by method body; narrow to `" + narrowed + "`",
-              f.m_ReceiverViewSpan, narrowed);
+    EmitLint(source, out, "W0929", "receiver view is wider than needed by method body; narrow to `" + k_Narrowed + "`",
+             f.m_ReceiverViewSpan, k_Narrowed);
 }
 
 } // namespace Agni

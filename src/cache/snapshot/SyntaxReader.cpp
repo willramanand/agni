@@ -10,73 +10,80 @@
 #include "model/Arena.hpp"
 #include "model/Module.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-namespace {
+namespace
+{
 
-uint32_t ReadU32LeRaw(const char* p) noexcept {
-  return static_cast<uint32_t>(static_cast<unsigned char>(p[0])) |
-         (static_cast<uint32_t>(static_cast<unsigned char>(p[1])) << 8u) |
-         (static_cast<uint32_t>(static_cast<unsigned char>(p[2])) << 16u) |
-         (static_cast<uint32_t>(static_cast<unsigned char>(p[3])) << 24u);
+auto ReadU32LeRaw(const char* p) noexcept -> uint32_t
+{
+    return static_cast<uint32_t>(static_cast<unsigned char>(p[0])) |
+           (static_cast<uint32_t>(static_cast<unsigned char>(p[1])) << 8u) |
+           (static_cast<uint32_t>(static_cast<unsigned char>(p[2])) << 16u) |
+           (static_cast<uint32_t>(static_cast<unsigned char>(p[3])) << 24u);
 }
 
-bool CtDigestEqual(const uint8_t* a, const Digest& b) noexcept {
-  uint8_t diff = 0;
-  for (size_t i = 0; i < b.size(); ++i) {
-    diff |= static_cast<uint8_t>(a[i] ^ b[i]);
-  }
-  return diff == 0;
+auto CtDigestEqual(const uint8_t* a, const Digest& b) noexcept -> bool
+{
+    uint8_t diff = 0;
+    for (size_t i = 0; i < b.size(); ++i)
+    {
+        diff |= static_cast<uint8_t>(a[i] ^ b[i]);
+    }
+    return diff == 0;
 }
 
-}  // namespace
+} // namespace
 
-bool DecodeModuleAst(std::string_view bytes, size_t source_size, Module& out) {
-  out = Module{};
-  if (bytes.size() < kAstCodecHeaderBytes) {
-    return false;
-  }
-  if (std::memcmp(bytes.data(), kAstCodecMagic, sizeof(kAstCodecMagic)) != 0) {
-    return false;
-  }
-  const uint32_t version = ReadU32LeRaw(bytes.data() + 8);
-  const uint32_t flags = ReadU32LeRaw(bytes.data() + 12);
-  const uint32_t payload_bytes = ReadU32LeRaw(bytes.data() + 16);
-  if (version != kAstCodecVersion || flags != 0 ||
-      payload_bytes > kAstCodecMaxBytes ||
-      bytes.size() !=
-          kAstCodecHeaderBytes + static_cast<size_t>(payload_bytes)) {
-    return false;
-  }
+auto DecodeModuleAst(std::string_view bytes, size_t sourceSize, Module& out) -> bool
+{
+    out = Module{};
+    if (bytes.size() < k_AstCodecHeaderBytes)
+    {
+        return false;
+    }
+    if (std::memcmp(bytes.data(), k_AstCodecMagic, sizeof(k_AstCodecMagic)) != 0)
+    {
+        return false;
+    }
+    const uint32_t k_Version = ReadU32LeRaw(bytes.data() + 8);
+    const uint32_t k_Flags = ReadU32LeRaw(bytes.data() + 12);
+    const uint32_t k_PayloadBytes = ReadU32LeRaw(bytes.data() + 16);
+    if (k_Version != k_AstCodecVersion || k_Flags != 0 || k_PayloadBytes > k_AstCodecMaxBytes ||
+        bytes.size() != k_AstCodecHeaderBytes + static_cast<size_t>(k_PayloadBytes))
+    {
+        return false;
+    }
 
-  const std::string_view prefix = bytes.substr(0, kAstCodecPrefixBytes);
-  const std::string_view payload(bytes.data() + kAstCodecHeaderBytes,
-                                 payload_bytes);
-  const Digest expected = AstCodecChecksum(prefix, payload);
-  const auto* actual =
-      reinterpret_cast<const uint8_t*>(bytes.data() + kAstCodecPrefixBytes);
-  if (!CtDigestEqual(actual, expected)) {
-    return false;
-  }
+    const std::string_view k_Prefix = bytes.substr(0, k_AstCodecPrefixBytes);
+    const std::string_view k_Payload(bytes.data() + k_AstCodecHeaderBytes, k_PayloadBytes);
+    const Digest k_Expected = AstCodecChecksum(k_Prefix, k_Payload);
+    const auto* actual = reinterpret_cast<const uint8_t*>(bytes.data() + k_AstCodecPrefixBytes);
+    if (!CtDigestEqual(actual, k_Expected))
+    {
+        return false;
+    }
 
-  syntax_codec_internal::CodecReader reader(payload.data(), payload.size(),
-                                            source_size);
-  if (!reader.ReadStringTable()) {
-    return false;
-  }
+    SyntaxCodecInternal::CodecReader reader(k_Payload.data(), k_Payload.size(), sourceSize);
+    if (!reader.ReadStringTable())
+    {
+        return false;
+    }
 
-  Module decoded;
-  EnsureArena(decoded);
-  {
-    AstArenaScope scope(decoded.m_Arena.get());
-    syntax_codec_internal::AstDecoder dec{reader};
-    dec.ReadModule(decoded);
-  }
-  if (reader.failed_ || reader.Remaining() != 0) {
-    return false;
-  }
-  out = std::move(decoded);
-  return true;
+    Module decoded;
+    EnsureArena(decoded);
+    {
+        const AstArenaScope k_Scope(decoded.m_Arena.get());
+        SyntaxCodecInternal::AstDecoder dec{reader};
+        dec.ReadModule(decoded);
+    }
+    if (reader.m_Failed || reader.Remaining() != 0)
+    {
+        return false;
+    }
+    out = std::move(decoded);
+    return true;
 }
 
-}  // namespace Agni
+} // namespace Agni

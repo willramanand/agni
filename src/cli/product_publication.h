@@ -9,10 +9,10 @@
 
 #include "package/Error.hpp"
 
-namespace Agni::project {
+namespace Agni::Project {
 struct Graph;
 struct ProjectArtifacts;
-}  // namespace Agni::project
+}  // namespace Agni::Project
 
 namespace Agni::cli {
 struct RuntimeSidecar {
@@ -25,18 +25,18 @@ struct RuntimeSidecar {
 };
 
 struct ProductPublication {
-  const project::Graph& graph;
+  const Project::Graph& graph;
   const std::filesystem::path& root;
   std::filesystem::path copy_to;
-  const project::ProjectArtifacts* integration;
+  const Project::ProjectArtifacts* integration;
   bool verbose;
   std::mutex& verbose_mu;
 
-  [[nodiscard]] std::expected<void, project::Error> GuardMetadata(
+  [[nodiscard]] std::expected<void, Project::Error> GuardMetadata(
       const std::filesystem::path& written, const char* what) const;
-  [[nodiscard]] std::expected<void, project::Error> Preflight(
+  [[nodiscard]] std::expected<void, Project::Error> Preflight(
       const std::filesystem::path& destination) const;
-  [[nodiscard]] std::expected<void, project::Error> Publish(
+  [[nodiscard]] std::expected<void, Project::Error> Publish(
       const std::filesystem::path& destination, const std::string& header,
       const RuntimeSidecar& runtime, std::vector<std::string>& copied) const;
 };

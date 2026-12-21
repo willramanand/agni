@@ -30,875 +30,1038 @@
 #include "registry_source.hpp"
 #include "toml_include.hpp"
 
-namespace Agni::project {
-namespace fs = std::filesystem;
-}  // namespace Agni::project
+namespace Agni::Project
+{
+namespace Fs = std::filesystem;
+} // namespace Agni::Project
 
-namespace Agni::project::internal {
-namespace {
+namespace Agni::Project::Internal
+{
+namespace
+{
 
-std::string TomlBasicString(std::string_view text) {
-  std::string out = "\"";
-  for (char ch : text) {
-    const auto c = static_cast<unsigned char>(ch);
-    if (ch == '\\') {
-      out += "\\\\";
-    } else if (ch == '"') {
-      out += "\\\"";
-    } else if (ch == '\b') {
-      out += "\\b";
-    } else if (ch == '\f') {
-      out += "\\f";
-    } else if (ch == '\n') {
-      out += "\\n";
-    } else if (ch == '\r') {
-      out += "\\r";
-    } else if (ch == '\t') {
-      out += "\\t";
-    } else if (c < 0x20 || c == 0x7f) {
-      static constexpr char kHex[] = "0123456789ABCDEF";
-      out += "\\u00";
-      out.push_back(kHex[(c >> 4) & 0xf]);
-      out.push_back(kHex[c & 0xf]);
-    } else {
-      out.push_back(ch);
+auto TomlBasicString(std::string_view text) -> std::string
+{
+    std::string out = "\"";
+    for (const char k_Ch : text)
+    {
+        const auto k_C = static_cast<unsigned char>(k_Ch);
+        if (k_Ch == '\\')
+        {
+            out += "\\\\";
+        }
+        else if (k_Ch == '"')
+        {
+            out += "\\\"";
+        }
+        else if (k_Ch == '\b')
+        {
+            out += "\\b";
+        }
+        else if (k_Ch == '\f')
+        {
+            out += "\\f";
+        }
+        else if (k_Ch == '\n')
+        {
+            out += "\\n";
+        }
+        else if (k_Ch == '\r')
+        {
+            out += "\\r";
+        }
+        else if (k_Ch == '\t')
+        {
+            out += "\\t";
+        }
+        else if (k_C < 0x20 || k_C == 0x7f)
+        {
+            static constexpr char k_Hex[] = "0123456789ABCDEF";
+            out += "\\u00";
+            out.push_back(k_Hex[(k_C >> 4) & 0xf]);
+            out.push_back(k_Hex[k_C & 0xf]);
+        }
+        else
+        {
+            out.push_back(k_Ch);
+        }
     }
-  }
-  out.push_back('"');
-  return out;
+    out.push_back('"');
+    return out;
 }
 
-std::string FormatInlineDependency(const toml::table& entry) {
-  if (!entry.contains("path") && !entry.contains("git")) {
-    const auto ver = entry["version"].value<std::string>();
-    if (ver && !entry.contains("registry") && !entry.contains("package")) {
-      return TomlBasicString(*ver);
+auto FormatInlineDependency(const toml::table& entry) -> std::string
+{
+    if (!entry.contains("path") && !entry.contains("git"))
+    {
+        const auto k_Ver = entry["version"].value<std::string>();
+        if (k_Ver && !entry.contains("registry") && !entry.contains("package"))
+        {
+            return TomlBasicString(*k_Ver);
+        }
     }
-  }
-  std::string out = "{ ";
-  bool first = true;
-  const auto append_str = [&](std::string_view key) {
-    if (const auto val = entry[key].value<std::string>()) {
-      if (!first) {
-        out += ", ";
-      }
-      first = false;
-      out += std::string(key) + " = " + TomlBasicString(*val);
+    std::string out = "{ ";
+    bool first = true;
+    const auto k_AppendStr = [&](std::string_view key)
+    {
+        if (const auto k_Val = entry[key].value<std::string>())
+        {
+            if (!first)
+            {
+                out += ", ";
+            }
+            first = false;
+            out += std::string(key) + " = " + TomlBasicString(*k_Val);
+        }
+    };
+    if (entry.contains("path"))
+    {
+        k_AppendStr("path");
     }
-  };
-  if (entry.contains("path")) {
-    append_str("path");
-  } else if (entry.contains("git")) {
-    append_str("git");
-    append_str("rev");
-    append_str("tag");
-    append_str("branch");
-    append_str("version");
-    append_str("subdir");
-    append_str("package");
-  } else {
-    append_str("version");
-    append_str("registry");
-    append_str("package");
-  }
-  out += " }";
-  return out;
+    else if (entry.contains("git"))
+    {
+        k_AppendStr("git");
+        k_AppendStr("rev");
+        k_AppendStr("tag");
+        k_AppendStr("branch");
+        k_AppendStr("version");
+        k_AppendStr("subdir");
+        k_AppendStr("package");
+    }
+    else
+    {
+        k_AppendStr("version");
+        k_AppendStr("registry");
+        k_AppendStr("package");
+    }
+    out += " }";
+    return out;
 }
 
-std::expected<std::string, Error> UpdateManifestDependency(
-    const fs::path& manifest_path, const std::string& alias,
-    const toml::table& entry) {
-  const auto raw_read = ReadBounded(manifest_path, MetadataSizeLimit());
-  if (raw_read.m_Status != BoundedRead::Status::Ok) {
-    return PackageError(
-        "PKG0002", "cannot read package manifest: " + manifest_path.string());
-  }
-  const std::string& raw = raw_read.m_Text;
-  const auto skip_inline_ws = [&](size_t pos) {
-    while (pos < raw.size() && (raw[pos] == ' ' || raw[pos] == '\t')) {
-      ++pos;
+auto UpdateManifestDependency(const Fs::path& manifestPath, const std::string& alias, const toml::table& entry)
+    -> std::expected<std::string, Error>
+{
+    const auto k_RawRead = ReadBounded(manifestPath, MetadataSizeLimit());
+    if (k_RawRead.m_Status != BoundedRead::Status::Ok)
+    {
+        return PackageError("PKG0002", "cannot read package manifest: " + manifestPath.string());
     }
-    return pos;
-  };
-  const auto line_end_from = [&](size_t pos) {
-    while (pos < raw.size() && raw[pos] != '\n' && raw[pos] != '\r') {
-      ++pos;
-    }
-    return pos;
-  };
-  const auto skip_line_break = [&](size_t pos) {
-    if (pos < raw.size() && raw[pos] == '\r') {
-      ++pos;
-    }
-    if (pos < raw.size() && raw[pos] == '\n') {
-      ++pos;
-    }
-    return pos;
-  };
-  const auto skip_ws_and_comments = [&](size_t pos) {
-    while (pos < raw.size()) {
-      const char c = raw[pos];
-      if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
-        ++pos;
-      } else if (c == '#') {
-        pos = skip_line_break(line_end_from(pos));
-      } else {
-        break;
-      }
-    }
-    return pos;
-  };
-  const auto skip_string = [&](size_t pos) {
-    if (pos + 2 < raw.size() && raw.compare(pos, 3, "\"\"\"") == 0) {
-      pos += 3;
-      while (pos < raw.size()) {
-        if (raw[pos] == '\\' && pos + 1 < raw.size()) {
-          pos += 2;
-          continue;
+    const std::string& raw = k_RawRead.m_Text;
+    const auto k_SkipInlineWs = [&](size_t pos)
+    {
+        while (pos < raw.size() && (raw[pos] == ' ' || raw[pos] == '\t'))
+        {
+            ++pos;
         }
-        if (raw.compare(pos, 3, "\"\"\"") == 0) {
-          pos += 3;
-          for (int extra = 0; extra < 2 && pos < raw.size() && raw[pos] == '"';
-               ++extra, ++pos) {
-          }
-          return pos;
+        return pos;
+    };
+    const auto k_LineEndFrom = [&](size_t pos)
+    {
+        while (pos < raw.size() && raw[pos] != '\n' && raw[pos] != '\r')
+        {
+            ++pos;
         }
-        ++pos;
-      }
-      return raw.size();
-    }
-    if (pos + 2 < raw.size() && raw.compare(pos, 3, "'''") == 0) {
-      pos += 3;
-      const auto close = raw.find("'''", pos);
-      if (close == std::string::npos) {
+        return pos;
+    };
+    const auto k_SkipLineBreak = [&](size_t pos)
+    {
+        if (pos < raw.size() && raw[pos] == '\r')
+        {
+            ++pos;
+        }
+        if (pos < raw.size() && raw[pos] == '\n')
+        {
+            ++pos;
+        }
+        return pos;
+    };
+    const auto k_SkipWsAndComments = [&](size_t pos)
+    {
+        while (pos < raw.size())
+        {
+            const char k_C = raw[pos];
+            if (k_C == ' ' || k_C == '\t' || k_C == '\r' || k_C == '\n')
+            {
+                ++pos;
+            }
+            else if (k_C == '#')
+            {
+                pos = k_SkipLineBreak(k_LineEndFrom(pos));
+            }
+            else
+            {
+                break;
+            }
+        }
+        return pos;
+    };
+    const auto k_SkipString = [&](size_t pos)
+    {
+        if (pos + 2 < raw.size() && raw.compare(pos, 3, "\"\"\"") == 0)
+        {
+            pos += 3;
+            while (pos < raw.size())
+            {
+                if (raw[pos] == '\\' && pos + 1 < raw.size())
+                {
+                    pos += 2;
+                    continue;
+                }
+                if (raw.compare(pos, 3, "\"\"\"") == 0)
+                {
+                    pos += 3;
+                    for (int extra = 0; extra < 2 && pos < raw.size() && raw[pos] == '"'; ++extra, ++pos)
+                    {
+                    }
+                    return pos;
+                }
+                ++pos;
+            }
+            return raw.size();
+        }
+        if (pos + 2 < raw.size() && raw.compare(pos, 3, "'''") == 0)
+        {
+            pos += 3;
+            const auto k_Close = raw.find("'''", pos);
+            if (k_Close == std::string::npos)
+            {
+                return raw.size();
+            }
+            pos = k_Close + 3;
+            for (int extra = 0; extra < 2 && pos < raw.size() && raw[pos] == '\''; ++extra, ++pos)
+            {
+            }
+            return pos;
+        }
+        const char k_Quote = raw[pos++];
+        while (pos < raw.size())
+        {
+            if (k_Quote == '"' && raw[pos] == '\\' && pos + 1 < raw.size())
+            {
+                pos += 2;
+                continue;
+            }
+            if (raw[pos] == k_Quote)
+            {
+                return pos + 1;
+            }
+            ++pos;
+        }
         return raw.size();
-      }
-      pos = close + 3;
-      for (int extra = 0; extra < 2 && pos < raw.size() && raw[pos] == '\'';
-           ++extra, ++pos) {
-      }
-      return pos;
-    }
-    const char quote = raw[pos++];
-    while (pos < raw.size()) {
-      if (quote == '"' && raw[pos] == '\\' && pos + 1 < raw.size()) {
-        pos += 2;
-        continue;
-      }
-      if (raw[pos] == quote) {
-        return pos + 1;
-      }
-      ++pos;
-    }
-    return raw.size();
-  };
-  const auto parse_key_part = [&](size_t& pos) -> std::optional<std::string> {
-    pos = skip_inline_ws(pos);
-    if (pos >= raw.size()) {
-      return std::nullopt;
-    }
-    if (raw[pos] == '"') {
-      std::string key;
-      ++pos;
-      while (pos < raw.size() && raw[pos] != '"') {
-        if (raw[pos] == '\\' && pos + 1 < raw.size()) {
-          const char esc = raw[++pos];
-          if (esc == 'n') {
-            key.push_back('\n');
-          } else if (esc == 'r') {
-            key.push_back('\r');
-          } else if (esc == 't') {
-            key.push_back('\t');
-          } else {
-            key.push_back(esc);
-          }
-          ++pos;
-        } else {
-          key.push_back(raw[pos++]);
+    };
+    const auto k_ParseKeyPart = [&](size_t& pos) -> std::optional<std::string>
+    {
+        pos = k_SkipInlineWs(pos);
+        if (pos >= raw.size())
+        {
+            return std::nullopt;
         }
-      }
-      if (pos >= raw.size() || raw[pos] != '"') {
-        return std::nullopt;
-      }
-      ++pos;
-      return key;
-    }
-    if (raw[pos] == '\'') {
-      ++pos;
-      const auto close = raw.find('\'', pos);
-      if (close == std::string::npos) {
-        return std::nullopt;
-      }
-      std::string key = raw.substr(pos, close - pos);
-      pos = close + 1;
-      return key;
-    }
-    const size_t start = pos;
-    while (pos < raw.size()) {
-      const char c = raw[pos];
-      if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-          (c >= '0' && c <= '9') || c == '_' || c == '-') {
-        ++pos;
-      } else {
-        break;
-      }
-    }
-    if (pos == start) {
-      return std::nullopt;
-    }
-    return raw.substr(start, pos - start);
-  };
-  const auto parse_dotted_key =
-      [&](size_t& pos,
-          char stop_char) -> std::optional<std::vector<std::string>> {
-    std::vector<std::string> parts;
-    for (;;) {
-      auto part = parse_key_part(pos);
-      if (!part) {
-        return std::nullopt;
-      }
-      parts.push_back(std::move(*part));
-      pos = skip_inline_ws(pos);
-      if (pos < raw.size() && raw[pos] == '.') {
-        ++pos;
-        continue;
-      }
-      if (pos < raw.size() && raw[pos] == stop_char) {
-        return parts;
-      }
-      return std::nullopt;
-    }
-  };
+        if (raw[pos] == '"')
+        {
+            std::string key;
+            ++pos;
+            while (pos < raw.size() && raw[pos] != '"')
+            {
+                if (raw[pos] == '\\' && pos + 1 < raw.size())
+                {
+                    const char k_Esc = raw[++pos];
+                    if (k_Esc == 'n')
+                    {
+                        key.push_back('\n');
+                    }
+                    else if (k_Esc == 'r')
+                    {
+                        key.push_back('\r');
+                    }
+                    else if (k_Esc == 't')
+                    {
+                        key.push_back('\t');
+                    }
+                    else
+                    {
+                        key.push_back(k_Esc);
+                    }
+                    ++pos;
+                }
+                else
+                {
+                    key.push_back(raw[pos++]);
+                }
+            }
+            if (pos >= raw.size() || raw[pos] != '"')
+            {
+                return std::nullopt;
+            }
+            ++pos;
+            return key;
+        }
+        if (raw[pos] == '\'')
+        {
+            ++pos;
+            const auto k_Close = raw.find('\'', pos);
+            if (k_Close == std::string::npos)
+            {
+                return std::nullopt;
+            }
+            std::string key = raw.substr(pos, k_Close - pos);
+            pos = k_Close + 1;
+            return key;
+        }
+        const size_t k_Start = pos;
+        while (pos < raw.size())
+        {
+            const char k_C = raw[pos];
+            if ((k_C >= 'a' && k_C <= 'z') || (k_C >= 'A' && k_C <= 'Z') || (k_C >= '0' && k_C <= '9') || k_C == '_' ||
+                k_C == '-')
+            {
+                ++pos;
+            }
+            else
+            {
+                break;
+            }
+        }
+        if (pos == k_Start)
+        {
+            return std::nullopt;
+        }
+        return raw.substr(k_Start, pos - k_Start);
+    };
+    const auto k_ParseDottedKey = [&](size_t& pos, char stopChar) -> std::optional<std::vector<std::string>>
+    {
+        std::vector<std::string> parts;
+        for (;;)
+        {
+            auto part = k_ParseKeyPart(pos);
+            if (!part)
+            {
+                return std::nullopt;
+            }
+            parts.push_back(std::move(*part));
+            pos = k_SkipInlineWs(pos);
+            if (pos < raw.size() && raw[pos] == '.')
+            {
+                ++pos;
+                continue;
+            }
+            if (pos < raw.size() && raw[pos] == stopChar)
+            {
+                return parts;
+            }
+            return std::nullopt;
+        }
+    };
 
-  bool at_root = true;
-  bool in_deps = false;
-  bool found_deps = false;
-  size_t last_dep_line_end = 0;
-  std::optional<std::pair<size_t, size_t>> matched_span;
+    bool atRoot = true;
+    bool inDeps = false;
+    bool foundDeps = false;
+    size_t lastDepLineEnd = 0;
+    std::optional<std::pair<size_t, size_t>> matchedSpan;
 
-  for (size_t pos = skip_ws_and_comments(0); pos < raw.size();
-       pos = skip_ws_and_comments(pos)) {
-    if (raw[pos] == '[') {
-      at_root = false;
-      const bool is_array = pos + 1 < raw.size() && raw[pos + 1] == '[';
-      size_t k = pos + (is_array ? 2 : 1);
-      const auto parts = parse_dotted_key(k, ']');
-      const size_t line_end = line_end_from(k);
-      const size_t after_nl = skip_line_break(line_end);
-      if (!is_array && parts && parts->size() == 1 &&
-          (*parts)[0] == "dependencies") {
-        in_deps = true;
-        found_deps = true;
-        last_dep_line_end = line_end;
-      } else {
-        if (parts && parts->size() >= 2 && (*parts)[0] == "dependencies" &&
-            (*parts)[1] == alias) {
-          return PackageError(
-              "PKG0001",
-              "cannot update [dependencies." + alias +
-                  "] subtable; use an inline table under [dependencies]");
+    for (size_t pos = k_SkipWsAndComments(0); pos < raw.size(); pos = k_SkipWsAndComments(pos))
+    {
+        if (raw[pos] == '[')
+        {
+            atRoot = false;
+            const bool k_IsArray = pos + 1 < raw.size() && raw[pos + 1] == '[';
+            size_t k = pos + (k_IsArray ? 2 : 1);
+            const auto k_Parts = k_ParseDottedKey(k, ']');
+            const size_t k_LineEnd = k_LineEndFrom(k);
+            const size_t k_AfterNl = k_SkipLineBreak(k_LineEnd);
+            if (!k_IsArray && k_Parts && k_Parts->size() == 1 && (*k_Parts)[0] == "dependencies")
+            {
+                inDeps = true;
+                foundDeps = true;
+                lastDepLineEnd = k_LineEnd;
+            }
+            else
+            {
+                if (k_Parts && k_Parts->size() >= 2 && (*k_Parts)[0] == "dependencies" && (*k_Parts)[1] == alias)
+                {
+                    return PackageError("PKG0001", "cannot update [dependencies." + alias +
+                                                       "] subtable; use an inline table under [dependencies]");
+                }
+                inDeps = false;
+            }
+            pos = k_AfterNl;
+            continue;
         }
-        in_deps = false;
-      }
-      pos = after_nl;
-      continue;
+
+        const size_t k_StmtStart = pos;
+        size_t k = pos;
+        const auto k_Parts = k_ParseDottedKey(k, '=');
+        if (!k_Parts)
+        {
+            pos = k_SkipLineBreak(k_LineEndFrom(pos));
+            continue;
+        }
+        ++k; // skip '='
+        k = k_SkipInlineWs(k);
+        int braceDepth = 0;
+        int bracketDepth = 0;
+        size_t valueEnd = k;
+        while (k < raw.size())
+        {
+            const char k_C = raw[k];
+            if (k_C == '"' || k_C == '\'')
+            {
+                k = k_SkipString(k);
+                valueEnd = k;
+                continue;
+            }
+            if (k_C == '{')
+            {
+                ++braceDepth;
+                ++k;
+                valueEnd = k;
+                continue;
+            }
+            if (k_C == '}' && braceDepth > 0)
+            {
+                --braceDepth;
+                ++k;
+                valueEnd = k;
+                continue;
+            }
+            if (k_C == '[')
+            {
+                ++bracketDepth;
+                ++k;
+                valueEnd = k;
+                continue;
+            }
+            if (k_C == ']' && bracketDepth > 0)
+            {
+                --bracketDepth;
+                ++k;
+                valueEnd = k;
+                continue;
+            }
+            if (k_C == '#')
+            {
+                if (braceDepth > 0 || bracketDepth > 0)
+                {
+                    k = k_SkipLineBreak(k_LineEndFrom(k));
+                    continue;
+                }
+                break;
+            }
+            if (k_C == '\r' || k_C == '\n')
+            {
+                if (braceDepth > 0 || bracketDepth > 0)
+                {
+                    ++k;
+                    continue;
+                }
+                break;
+            }
+            ++k;
+            if (k_C != ' ' && k_C != '\t')
+            {
+                valueEnd = k;
+            }
+        }
+        const size_t k_LineEnd = k_LineEndFrom(k);
+        const size_t k_AfterNl = k_SkipLineBreak(k_LineEnd);
+        if (atRoot && k_Parts->size() >= 2 && (*k_Parts)[0] == "dependencies" && (*k_Parts)[1] == alias)
+        {
+            return PackageError("PKG0001", "cannot update dotted key dependencies." + alias +
+                                               "; use an inline table under [dependencies]");
+        }
+        if (inDeps)
+        {
+            lastDepLineEnd = k_LineEnd;
+            if ((*k_Parts)[0] == alias)
+            {
+                if (k_Parts->size() > 1)
+                {
+                    return PackageError("PKG0001", "cannot update dotted dependency key " + alias +
+                                                       ".*; use an inline table under "
+                                                       "[dependencies]");
+                }
+                matchedSpan = {k_StmtStart, valueEnd};
+            }
+        }
+        pos = k_AfterNl;
     }
 
-    const size_t stmt_start = pos;
-    size_t k = pos;
-    const auto parts = parse_dotted_key(k, '=');
-    if (!parts) {
-      pos = skip_line_break(line_end_from(pos));
-      continue;
+    const std::string k_Nl = raw.find("\r\n") != std::string::npos ? "\r\n" : "\n";
+    const std::string k_Formatted = alias + " = " + FormatInlineDependency(entry);
+    std::string updated;
+    if (matchedSpan)
+    {
+        updated = raw.substr(0, matchedSpan->first) + k_Formatted + raw.substr(matchedSpan->second);
     }
-    ++k;  // skip '='
-    k = skip_inline_ws(k);
-    int brace_depth = 0;
-    int bracket_depth = 0;
-    size_t value_end = k;
-    while (k < raw.size()) {
-      const char c = raw[k];
-      if (c == '"' || c == '\'') {
-        k = skip_string(k);
-        value_end = k;
-        continue;
-      }
-      if (c == '{') {
-        ++brace_depth;
-        ++k;
-        value_end = k;
-        continue;
-      }
-      if (c == '}' && brace_depth > 0) {
-        --brace_depth;
-        ++k;
-        value_end = k;
-        continue;
-      }
-      if (c == '[') {
-        ++bracket_depth;
-        ++k;
-        value_end = k;
-        continue;
-      }
-      if (c == ']' && bracket_depth > 0) {
-        --bracket_depth;
-        ++k;
-        value_end = k;
-        continue;
-      }
-      if (c == '#') {
-        if (brace_depth > 0 || bracket_depth > 0) {
-          k = skip_line_break(line_end_from(k));
-          continue;
+    else if (foundDeps)
+    {
+        updated = raw.substr(0, lastDepLineEnd) + k_Nl + k_Formatted + raw.substr(lastDepLineEnd);
+    }
+    else
+    {
+        updated = raw;
+        if (!updated.empty() && updated.back() != '\n')
+        {
+            updated += k_Nl;
         }
-        break;
-      }
-      if (c == '\r' || c == '\n') {
-        if (brace_depth > 0 || bracket_depth > 0) {
-          ++k;
-          continue;
+        if (!updated.empty() && !updated.ends_with("\n\n") && !updated.ends_with("\r\n\r\n"))
+        {
+            updated += k_Nl;
         }
-        break;
-      }
-      ++k;
-      if (c != ' ' && c != '\t') {
-        value_end = k;
-      }
+        updated += "[dependencies]" + k_Nl + k_Formatted + k_Nl;
     }
-    const size_t line_end = line_end_from(k);
-    const size_t after_nl = skip_line_break(line_end);
-    if (at_root && parts->size() >= 2 && (*parts)[0] == "dependencies" &&
-        (*parts)[1] == alias) {
-      return PackageError("PKG0001",
-                          "cannot update dotted key dependencies." + alias +
-                              "; use an inline table under [dependencies]");
+    if (const auto k_Parsed = TryParseToml(updated); !k_Parsed)
+    {
+        return PackageError("PKG0001", "cannot update manifest dependencies without corrupting TOML "
+                                       "structure");
     }
-    if (in_deps) {
-      last_dep_line_end = line_end;
-      if ((*parts)[0] == alias) {
-        if (parts->size() > 1) {
-          return PackageError("PKG0001",
-                              "cannot update dotted dependency key " + alias +
-                                  ".*; use an inline table under "
-                                  "[dependencies]");
-        }
-        matched_span = {stmt_start, value_end};
-      }
-    }
-    pos = after_nl;
-  }
-
-  const std::string nl = raw.find("\r\n") != std::string::npos ? "\r\n" : "\n";
-  const std::string formatted = alias + " = " + FormatInlineDependency(entry);
-  std::string updated;
-  if (matched_span) {
-    updated = raw.substr(0, matched_span->first) + formatted +
-              raw.substr(matched_span->second);
-  } else if (found_deps) {
-    updated = raw.substr(0, last_dep_line_end) + nl + formatted +
-              raw.substr(last_dep_line_end);
-  } else {
-    updated = raw;
-    if (!updated.empty() && updated.back() != '\n') {
-      updated += nl;
-    }
-    if (!updated.empty() && !updated.ends_with("\n\n") &&
-        !updated.ends_with("\r\n\r\n")) {
-      updated += nl;
-    }
-    updated += "[dependencies]" + nl + formatted + nl;
-  }
-  if (auto parsed = TryParseToml(updated); !parsed) {
-    return PackageError(
-        "PKG0001",
-        "cannot update manifest dependencies without corrupting TOML "
-        "structure");
-  }
-  return updated;
+    return updated;
 }
 
-}  // namespace
-}  // namespace Agni::project::internal
+} // namespace
+} // namespace Agni::Project::Internal
 
-namespace Agni::project {
+namespace Agni::Project
+{
 
-std::expected<void, Error> TryAddDependency(const fs::path& root,
-                                            const std::string& alias,
-                                            const AddSource& source,
-                                            bool locked, bool offline,
-                                            const fs::path& logical_root) {
-  if (auto ok = internal::RequireDependencyAlias(alias); !ok) {
-    return ok;
-  }
-  const fs::path eff_logical_root =
-      logical_root.empty() ? internal::NormalizeLogical(root)
-                           : internal::NormalizeLogical(logical_root);
-  const auto scope = internal::FindLockScope(root, eff_logical_root);
-  if (!scope) return std::unexpected(scope.error());
-  if (auto ok = internal::RefuseVirtualRoot(*scope, root, "add"); !ok) {
-    return ok;
-  }
-  const auto lock = LockPath(scope->root);
-  const auto manifest_path = internal::RequiredManifestIn(root);
-  const bool from_git = !source.git.empty();
-  const bool from_registry = source.is_registry;
-  const int git_selectors =
-      (!source.rev.empty() ? 1 : 0) + (!source.tag.empty() ? 1 : 0) +
-      (!source.branch.empty() ? 1 : 0) + (!source.version.empty() ? 1 : 0);
-  if (!from_registry && from_git == !source.path.empty()) {
-    return internal::PackageError(
-        "PKG0001",
-        "add requires an alias and either --path DIRECTORY, --git URL "
-        "[--rev H | --tag T | --branch B | --version V], or a registry "
-        "package");
-  }
-  if (from_registry && (from_git || !source.path.empty())) {
-    return internal::PackageError(
-        "PKG0001", "add cannot combine registry package with --path or --git");
-  }
-  if (from_git && git_selectors != 1) {
-    return internal::PackageError(
-        "PKG0001",
-        "add --git requires exactly one of --rev, --tag, "
-        "--branch, or --version");
-  }
-  if (from_git && !source.subdir.empty() && !source.package.empty()) {
-    return internal::PackageError(
-        "PKG0001", "add --git cannot combine --subdir and --package");
-  }
-  if (!from_git && !from_registry &&
-      (git_selectors != 0 || !source.subdir.empty() ||
-       !source.package.empty())) {
-    return internal::PackageError(
-        "PKG0001",
-        "add --rev, --tag, --branch, --version, --subdir, "
-        "and --package require "
-        "--git");
-  }
-  fs::path selected;
-  toml::table entry;
-  if (from_registry) {
-    const std::string pkg_name =
-        source.package.empty() ? alias : source.package;
-    if (!valid_registry_package_name(pkg_name)) {
-      return internal::PackageError("PKG0001",
-                                    "add registry package name is invalid: " +
-                                        internal::ShownKey(pkg_name));
+auto TryAddDependency(const Fs::path& root, const std::string& alias, const AddSource& source, bool locked,
+                      bool offline, const Fs::path& logicalRoot) -> std::expected<void, Error>
+{
+    if (auto ok = Internal::RequireDependencyAlias(alias); !ok)
+    {
+        return ok;
     }
-    const auto reg_cfg = try_resolve_registry_config(
-        scope->root, source.registry, offline, !offline);
-    if (!reg_cfg) return std::unexpected(reg_cfg.error());
-    std::string req_ver = source.version;
-    if (req_ver.empty()) {
-      const auto versions = try_fetch_sparse_index(*reg_cfg, pkg_name, offline);
-      if (!versions) return std::unexpected(versions.error());
-      std::optional<SemVer> best_sv;
-      std::string best_str;
-      for (const auto& v : *versions) {
-        if (v.yanked) {
-          continue;
+    const Fs::path k_EffLogicalRoot =
+        logicalRoot.empty() ? Internal::NormalizeLogical(root) : Internal::NormalizeLogical(logicalRoot);
+    const auto k_Scope = Internal::FindLockScope(root, k_EffLogicalRoot);
+    if (!k_Scope)
+    {
+        return std::unexpected(k_Scope.error());
+    }
+    if (auto ok = Internal::RefuseVirtualRoot(*k_Scope, root, "add"); !ok)
+    {
+        return ok;
+    }
+    const auto k_Lock = LockPath(k_Scope->m_Root);
+    const auto k_ManifestPath = Internal::RequiredManifestIn(root);
+    const bool k_FromGit = !source.m_Git.empty();
+    const bool k_FromRegistry = source.m_IsRegistry;
+    const int k_GitSelectors = (!source.m_Rev.empty() ? 1 : 0) + (!source.m_Tag.empty() ? 1 : 0) +
+                               (!source.m_Branch.empty() ? 1 : 0) + (!source.m_Version.empty() ? 1 : 0);
+    if (!k_FromRegistry && k_FromGit == !source.m_Path.empty())
+    {
+        return Internal::PackageError("PKG0001", "add requires an alias and either --path DIRECTORY, --git URL "
+                                                 "[--rev H | --tag T | --branch B | --version V], or a registry "
+                                                 "package");
+    }
+    if (k_FromRegistry && (k_FromGit || !source.m_Path.empty()))
+    {
+        return Internal::PackageError("PKG0001", "add cannot combine registry package with --path or --git");
+    }
+    if (k_FromGit && k_GitSelectors != 1)
+    {
+        return Internal::PackageError("PKG0001", "add --git requires exactly one of --rev, --tag, "
+                                                 "--branch, or --version");
+    }
+    if (k_FromGit && !source.m_Subdir.empty() && !source.m_Package.empty())
+    {
+        return Internal::PackageError("PKG0001", "add --git cannot combine --subdir and --package");
+    }
+    if (!k_FromGit && !k_FromRegistry && (k_GitSelectors != 0 || !source.m_Subdir.empty() || !source.m_Package.empty()))
+    {
+        return Internal::PackageError("PKG0001", "add --rev, --tag, --branch, --version, --subdir, "
+                                                 "and --package require "
+                                                 "--git");
+    }
+    Fs::path selected;
+    toml::table entry;
+    if (k_FromRegistry)
+    {
+        const std::string k_PkgName = source.m_Package.empty() ? alias : source.m_Package;
+        if (!valid_registry_package_name(k_PkgName))
+        {
+            return Internal::PackageError("PKG0001",
+                                          "add registry package name is invalid: " + Internal::ShownKey(k_PkgName));
         }
-        const auto sv = parse_semver(v.vers);
-        if (sv && (!best_sv || *sv > *best_sv)) {
-          best_sv = *sv;
-          best_str = v.vers;
+        const auto k_RegCfg = try_resolve_registry_config(k_Scope->m_Root, source.m_Registry, offline, !offline);
+        if (!k_RegCfg)
+        {
+            return std::unexpected(k_RegCfg.error());
         }
-      }
-      if (!best_sv) {
-        return internal::PackageError(
-            "PKG0002",
-            "no non-yanked versions available for registry package '" +
-                pkg_name + "' in " + reg_cfg->canonical_url);
-      }
-      req_ver = "^" + best_str;
-    } else if (!valid_semver_req(req_ver)) {
-      return internal::PackageError(
-          "PKG0001", "add registry version must be a valid semver requirement");
-    }
-    entry.insert("version", req_ver);
-    if (!source.registry.empty()) {
-      entry.insert("registry", source.registry);
-    }
-    if (pkg_name != alias) {
-      entry.insert("package", pkg_name);
-    }
-  } else if (from_git) {
-    // Untrusted URL / selectors: the same checks as a manifest row, before
-    // anything is written.
-    if (!valid_git_url(source.git)) {
-      return internal::PackageError(
-          "PKG0001",
-          "add --git takes an https://, ssh://, file://, or user@host:path "
-          "URL (<= 2048 bytes)");
-    }
-    entry = toml::table{{"git", source.git}};
-    if (!source.rev.empty()) {
-      if (!valid_git_rev_spec(source.rev)) {
-        return internal::PackageError(
-            "PKG0001",
-            "add --rev takes a 7- to 64-digit lower-case hex commit hash");
-      }
-      entry.insert("rev", source.rev);
-    } else if (!source.tag.empty()) {
-      if (!valid_git_ref(source.tag)) {
-        return internal::PackageError(
-            "PKG0001",
-            "add --tag takes 1..256 bytes of safe printable ASCII without "
-            "whitespace, '..', or leading '-'");
-      }
-      entry.insert("tag", source.tag);
-    } else if (!source.branch.empty()) {
-      if (!valid_git_ref(source.branch)) {
-        return internal::PackageError(
-            "PKG0001",
-            "add --branch takes 1..256 bytes of safe printable ASCII without "
-            "whitespace, '..', or leading '-'");
-      }
-      entry.insert("branch", source.branch);
-    } else {
-      if (!valid_semver_req(source.version)) {
-        return internal::PackageError(
-            "PKG0001",
-            "add --version takes a valid semver requirement (1..256 bytes)");
-      }
-      entry.insert("version", source.version);
-    }
-    if (!source.subdir.empty()) {
-      if (!valid_git_subdir(source.subdir)) {
-        return internal::PackageError(
-            "PKG0001",
-            "add --subdir takes a safe relative path (1..256 bytes)");
-      }
-      entry.insert("subdir", source.subdir);
-    } else if (!source.package.empty()) {
-      if (!valid_git_package_name(source.package)) {
-        return internal::PackageError(
-            "PKG0001",
-            "add --package takes a valid package name (1..256 bytes)");
-      }
-      entry.insert("package", source.package);
-    }
-  } else {
-    const fs::path logical_selected = internal::NormalizeLogical(source.path);
-    std::error_code ec;
-    selected = fs::weakly_canonical(logical_selected, ec);
-    if (ec || !fs::is_directory(selected, ec) || ec) {
-      return internal::PackageError(
-          "PKG0002", "local dependency is unavailable: " +
-                         (ec ? logical_selected.string() : selected.string()));
-    }
-    const std::string dep_path =
-        logical_selected.lexically_relative(eff_logical_root).empty()
-            ? internal::PortablePath(selected, root)
-            : internal::PortablePath(logical_selected, eff_logical_root);
-    entry = toml::table{{"path", dep_path}};
-  }
-  auto manifest = internal::ReadDocument(manifest_path);
-  if (!manifest) return std::unexpected(manifest.error());
-  auto* dependencies = (*manifest)["dependencies"].as_table();
-  if (!dependencies) {
-    manifest->insert("dependencies", toml::table{});
-    dependencies = (*manifest)["dependencies"].as_table();
-  }
-  if (const auto* existing_node = dependencies->get(alias)) {
-    bool same = false;
-    if (from_registry) {
-      const auto new_ver = entry["version"].value<std::string>().value_or("");
-      const auto new_reg = entry["registry"].value<std::string>().value_or("");
-      const auto new_pkg = entry["package"].value<std::string>().value_or("");
-      if (const auto* s = existing_node->as_string()) {
-        same = new_reg.empty() && new_pkg.empty() && s->get() == new_ver;
-      } else if (const auto* t = existing_node->as_table()) {
-        same = !t->contains("path") && !t->contains("git") &&
-               (*t)["version"].value<std::string>().value_or("") == new_ver &&
-               (*t)["registry"].value<std::string>().value_or("") == new_reg &&
-               (*t)["package"].value<std::string>().value_or("") == new_pkg;
-      }
-    } else if (const auto* existing = existing_node->as_table()) {
-      const auto old_path = (*existing)["path"].value<std::string>();
-      const auto old_git = (*existing)["git"].value<std::string>();
-      const auto old_rev = (*existing)["rev"].value<std::string>().value_or("");
-      const auto old_tag = (*existing)["tag"].value<std::string>().value_or("");
-      const auto old_branch =
-          (*existing)["branch"].value<std::string>().value_or("");
-      const auto old_version =
-          (*existing)["version"].value<std::string>().value_or("");
-      const auto old_subdir =
-          (*existing)["subdir"].value<std::string>().value_or("");
-      const auto old_package =
-          (*existing)["package"].value<std::string>().value_or("");
-      const auto old_resolved = [&]() -> fs::path {
-        if (!old_path) {
-          return {};
+        std::string reqVer = source.m_Version;
+        if (reqVer.empty())
+        {
+            const auto k_Versions = try_fetch_sparse_index(*k_RegCfg, k_PkgName, offline);
+            if (!k_Versions)
+            {
+                return std::unexpected(k_Versions.error());
+            }
+            std::optional<SemVer> bestSv;
+            std::string bestStr;
+            for (const auto& v : *k_Versions)
+            {
+                if (v.yanked)
+                {
+                    continue;
+                }
+                const auto k_Sv = parse_semver(v.vers);
+                if (k_Sv && (!bestSv || *k_Sv > *bestSv))
+                {
+                    bestSv = *k_Sv;
+                    bestStr = v.vers;
+                }
+            }
+            if (!bestSv)
+            {
+                return Internal::PackageError("PKG0002", "no non-yanked versions available for registry package '" +
+                                                             k_PkgName + "' in " + k_RegCfg->canonical_url);
+            }
+            reqVer = "^" + bestStr;
         }
-        const fs::path given(*old_path);
+        else if (!valid_semver_req(reqVer))
+        {
+            return Internal::PackageError("PKG0001", "add registry version must be a valid semver requirement");
+        }
+        entry.insert("version", reqVer);
+        if (!source.m_Registry.empty())
+        {
+            entry.insert("registry", source.m_Registry);
+        }
+        if (k_PkgName != alias)
+        {
+            entry.insert("package", k_PkgName);
+        }
+    }
+    else if (k_FromGit)
+    {
+        // Untrusted URL / selectors: the same checks as a manifest row, before
+        // anything is written.
+        if (!valid_git_url(source.m_Git))
+        {
+            return Internal::PackageError("PKG0001", "add --git takes an https://, ssh://, file://, or user@host:path "
+                                                     "URL (<= 2048 bytes)");
+        }
+        entry = toml::table{{"git", source.m_Git}};
+        if (!source.m_Rev.empty())
+        {
+            if (!valid_git_rev_spec(source.m_Rev))
+            {
+                return Internal::PackageError("PKG0001", "add --rev takes a 7- to 64-digit lower-case hex commit hash");
+            }
+            entry.insert("rev", source.m_Rev);
+        }
+        else if (!source.m_Tag.empty())
+        {
+            if (!valid_git_ref(source.m_Tag))
+            {
+                return Internal::PackageError("PKG0001", "add --tag takes 1..256 bytes of safe printable ASCII without "
+                                                         "whitespace, '..', or leading '-'");
+            }
+            entry.insert("tag", source.m_Tag);
+        }
+        else if (!source.m_Branch.empty())
+        {
+            if (!valid_git_ref(source.m_Branch))
+            {
+                return Internal::PackageError("PKG0001",
+                                              "add --branch takes 1..256 bytes of safe printable ASCII without "
+                                              "whitespace, '..', or leading '-'");
+            }
+            entry.insert("branch", source.m_Branch);
+        }
+        else
+        {
+            if (!valid_semver_req(source.m_Version))
+            {
+                return Internal::PackageError("PKG0001",
+                                              "add --version takes a valid semver requirement (1..256 bytes)");
+            }
+            entry.insert("version", source.m_Version);
+        }
+        if (!source.m_Subdir.empty())
+        {
+            if (!valid_git_subdir(source.m_Subdir))
+            {
+                return Internal::PackageError("PKG0001", "add --subdir takes a safe relative path (1..256 bytes)");
+            }
+            entry.insert("subdir", source.m_Subdir);
+        }
+        else if (!source.m_Package.empty())
+        {
+            if (!valid_git_package_name(source.m_Package))
+            {
+                return Internal::PackageError("PKG0001", "add --package takes a valid package name (1..256 bytes)");
+            }
+            entry.insert("package", source.m_Package);
+        }
+    }
+    else
+    {
+        const Fs::path k_LogicalSelected = Internal::NormalizeLogical(source.m_Path);
         std::error_code ec;
-        return fs::weakly_canonical(
-            given.is_absolute() || given.has_root_name() ||
-                    given.has_root_directory()
-                ? given
-                : internal::NormalizeLogical(eff_logical_root / given),
-            ec);
-      };
-      same = from_git ? !old_path && old_git == source.git &&
-                            old_rev == source.rev && old_tag == source.tag &&
-                            old_branch == source.branch &&
-                            old_version == source.version &&
-                            old_subdir == source.subdir &&
-                            old_package == source.package
-                      : !old_git && old_path && old_resolved() == selected;
-    }
-    if (same) {
-      auto resolved = TryResolve(root, locked, true, offline, eff_logical_root);
-      if (!resolved) return std::unexpected(resolved.error());
-      return {};
-    }
-  }
-  if (locked) {
-    return internal::PackageError(
-        "PKG0007",
-        "add would change dependency resolution under "
-        "--locked; no files were modified");
-  }
-  std::optional<toml::table> existing_lock;
-  std::error_code ec;
-  if (fs::is_regular_file(lock, ec) && !ec) {
-    auto doc = internal::ReadDocument(lock);
-    if (!doc) return std::unexpected(doc.error());
-    if (auto ok = internal::CheckLockFormat(*doc, lock); !ok) {
-      return std::unexpected(ok.error());
-    }
-    existing_lock = std::move(*doc);
-  }
-  std::map<std::pair<std::string, std::string>, internal::GitKeepPin> kept_pins;
-  std::map<std::pair<std::string, std::string>, internal::RegistryKeepPin>
-      kept_reg_pins;
-  if (existing_lock) {
-    kept_pins = internal::ExtractLockPins(*existing_lock, scope->root,
-                                          scope->logical_root, root, alias,
-                                          nullptr, &kept_reg_pins);
-  }
-  const auto manifest_text =
-      internal::UpdateManifestDependency(manifest_path, alias, entry);
-  if (!manifest_text) return std::unexpected(manifest_text.error());
-  dependencies->insert_or_assign(alias, entry);
-  const auto git_fetch = offline ? GitFetch::offline : GitFetch::allowed;
-  auto candidate = internal::ResolveFreshGraph(
-      git_fetch, scope->root, &*manifest, scope->members, root,
-      scope->logical_root, scope->logical_members,
-      existing_lock ? &kept_pins : nullptr,
-      existing_lock ? &kept_reg_pins : nullptr);
-  if (!candidate) return std::unexpected(candidate.error());
-  if (auto ok = internal::WritableMetadata(manifest_path); !ok) return ok;
-  if (auto ok = internal::WritableMetadata(lock); !ok) return ok;
-  // Check both sizes before writing either, so a refusal leaves the pair
-  // consistent.
-  auto encoded_lock = internal::EncodeLock(*candidate);
-  if (!encoded_lock) return std::unexpected(encoded_lock.error());
-  auto fresh_lock = std::move(*encoded_lock);
-  if (existing_lock) {
-    fresh_lock =
-        internal::WithCImportRows(std::move(fresh_lock), *existing_lock);
-  }
-  const auto lock_text = internal::FormatDocument(fresh_lock);
-  if (auto ok = internal::CheckMetadataSize(manifest_path, *manifest_text);
-      !ok) {
-    return ok;
-  }
-  if (auto ok = internal::CheckMetadataSize(lock, lock_text); !ok) return ok;
-  // Both are staged before either is published; lock first, so a failed second
-  // rename leaves the user-authored manifest exactly as it was.
-  return internal::WriteIfChanged(
-      {{lock, lock_text}, {manifest_path, *manifest_text}});
-}
-
-std::expected<Graph, Error> TryUpdate(const fs::path& root,
-                                      const std::string& alias, bool offline,
-                                      const fs::path& logical_root) {
-  const auto git_fetch = offline ? GitFetch::offline : GitFetch::allowed;
-  const auto scope = internal::FindLockScope(root, logical_root);
-  if (!scope) return std::unexpected(scope.error());
-  const auto lock = LockPath(scope->root);
-  std::optional<toml::table> old;
-  std::map<std::pair<std::string, std::string>, std::string> pinned;
-  std::map<std::tuple<std::string, std::string, std::string>,
-           std::pair<std::string, std::string>>
-      pinned_reg;
-  std::map<std::tuple<std::string, std::string, std::string>, std::string>
-      old_tags;
-  std::error_code ec;
-  if (fs::is_regular_file(lock, ec) && !ec) {
-    auto doc = internal::ReadDocument(lock);
-    if (!doc) return std::unexpected(doc.error());
-    if (auto ok = internal::CheckLockFormat(*doc, lock); !ok) {
-      return std::unexpected(ok.error());
-    }
-    old = std::move(*doc);
-    // The old lock is untrusted: validate every row strictly before using any
-    // pin or warning text, and never echo untrusted values or open paths from
-    // it.
-    const auto* rows = (*old)["packages"].as_array();
-    if (!rows) {
-      return internal::PackageError("PKG0007",
-                                    "invalid locked packages metadata");
-    }
-    for (const auto& node : *rows) {
-      const auto* row = node.as_table();
-      if (!row) {
-        return internal::PackageError("PKG0007",
-                                      "invalid locked package entry");
-      }
-      const auto source = (*row)["source"].value<std::string>();
-      if (!source ||
-          (*source != "path" && *source != "git" && *source != "registry")) {
-        return internal::PackageError("PKG0007",
-                                      "invalid locked package source");
-      }
-      if (*source == "registry") {
-        const auto reg = (*row)["registry"].value<std::string>();
-        const auto nm = (*row)["name"].value<std::string>();
-        const auto ver = (*row)["version"].value<std::string>();
-        const auto sha = (*row)["archive_sha256"].value<std::string>();
-        const auto sum = (*row)["checksum"].value<std::string>();
-        if (!reg || !nm || !ver || !sha || !sum || !valid_registry_url(*reg) ||
-            !valid_registry_package_name(*nm) || !parse_semver(*ver) ||
-            !internal::ValidLockChecksum(*sha) ||
-            !internal::ValidLockChecksum(*sum)) {
-          return internal::PackageError("PKG0007",
-                                        "invalid locked registry source");
+        selected = Fs::weakly_canonical(k_LogicalSelected, ec);
+        if (ec || !Fs::is_directory(selected, ec) || ec)
+        {
+            return Internal::PackageError("PKG0002", "local dependency is unavailable: " +
+                                                         (ec ? k_LogicalSelected.string() : selected.string()));
         }
-        pinned_reg.emplace(std::tuple{*reg, *nm, *ver}, std::pair{*sha, *sum});
-        continue;
-      }
-      if (*source != "git") {
-        continue;
-      }
-      const auto git = (*row)["git"].value<std::string>();
-      const auto rev = (*row)["rev"].value<std::string>();
-      const auto sum = (*row)["checksum"].value<std::string>();
-      if (!git || !rev || !sum || !valid_git_url(*git) ||
-          !valid_git_rev(*rev) || !internal::ValidLockChecksum(*sum)) {
-        return internal::PackageError("PKG0007", "invalid locked git source");
-      }
-      std::string sub;
-      if (row->contains("subdir")) {
-        const auto parsed_sub = (*row)["subdir"].value<std::string>();
-        if (!parsed_sub || !internal::LockedSubdir(*parsed_sub)) {
-          return internal::PackageError("PKG0007",
-                                        "invalid locked git subdirectory");
+        const std::string k_DepPath = k_LogicalSelected.lexically_relative(k_EffLogicalRoot).empty()
+                                          ? Internal::PortablePath(selected, root)
+                                          : Internal::PortablePath(k_LogicalSelected, k_EffLogicalRoot);
+        entry = toml::table{{"path", k_DepPath}};
+    }
+    auto manifest = Internal::ReadDocument(k_ManifestPath);
+    if (!manifest)
+    {
+        return std::unexpected(manifest.error());
+    }
+    auto* dependencies = (*manifest)["dependencies"].as_table();
+    if (!dependencies)
+    {
+        manifest->insert("dependencies", toml::table{});
+        dependencies = (*manifest)["dependencies"].as_table();
+    }
+    if (const auto* existingNode = dependencies->get(alias))
+    {
+        bool same = false;
+        if (k_FromRegistry)
+        {
+            const auto k_NewVer = entry["version"].value<std::string>().value_or("");
+            const auto k_NewReg = entry["registry"].value<std::string>().value_or("");
+            const auto k_NewPkg = entry["package"].value<std::string>().value_or("");
+            if (const auto* s = existingNode->as_string())
+            {
+                same = k_NewReg.empty() && k_NewPkg.empty() && s->get() == k_NewVer;
+            }
+            else if (const auto* t = existingNode->as_table())
+            {
+                same = !t->contains("path") && !t->contains("git") &&
+                       (*t)["version"].value<std::string>().value_or("") == k_NewVer &&
+                       (*t)["registry"].value<std::string>().value_or("") == k_NewReg &&
+                       (*t)["package"].value<std::string>().value_or("") == k_NewPkg;
+            }
         }
-        sub = *parsed_sub;
-      }
-      const auto tags = internal::ReadLockGitRefs(*row, "tag", "tags",
-                                                  "invalid locked git tag");
-      if (!tags) return std::unexpected(tags.error());
-      const auto branches = internal::ReadLockGitRefs(
-          *row, "branch", "branches", "invalid locked git branch");
-      if (!branches) return std::unexpected(branches.error());
-      pinned.emplace(std::pair{*git, *rev}, *sum);
-      for (const auto& t : *tags) {
-        old_tags.emplace(std::tuple{*git, sub, t}, *rev);
-      }
+        else if (const auto* existing = existingNode->as_table())
+        {
+            const auto k_OldPath = (*existing)["path"].value<std::string>();
+            const auto k_OldGit = (*existing)["git"].value<std::string>();
+            const auto k_OldRev = (*existing)["rev"].value<std::string>().value_or("");
+            const auto k_OldTag = (*existing)["tag"].value<std::string>().value_or("");
+            const auto k_OldBranch = (*existing)["branch"].value<std::string>().value_or("");
+            const auto k_OldVersion = (*existing)["version"].value<std::string>().value_or("");
+            const auto k_OldSubdir = (*existing)["subdir"].value<std::string>().value_or("");
+            const auto k_OldPackage = (*existing)["package"].value<std::string>().value_or("");
+            const auto k_OldResolved = [&]() -> Fs::path
+            {
+                if (!k_OldPath)
+                {
+                    return {};
+                }
+                const Fs::path k_Given(*k_OldPath);
+                std::error_code ec;
+                return Fs::weakly_canonical(k_Given.is_absolute() || k_Given.has_root_name() ||
+                                                    k_Given.has_root_directory()
+                                                ? k_Given
+                                                : Internal::NormalizeLogical(k_EffLogicalRoot / k_Given),
+                                            ec);
+            };
+            same = k_FromGit ? !k_OldPath && k_OldGit == source.m_Git && k_OldRev == source.m_Rev &&
+                                   k_OldTag == source.m_Tag && k_OldBranch == source.m_Branch &&
+                                   k_OldVersion == source.m_Version && k_OldSubdir == source.m_Subdir &&
+                                   k_OldPackage == source.m_Package
+                             : !k_OldGit && k_OldPath && k_OldResolved() == selected;
+        }
+        if (same)
+        {
+            auto resolved = TryResolve(root, locked, true, offline, k_EffLogicalRoot);
+            if (!resolved)
+            {
+                return std::unexpected(resolved.error());
+            }
+            return {};
+        }
     }
-  }
-  std::map<std::pair<std::string, std::string>, internal::GitKeepPin> kept_pins;
-  std::map<std::pair<std::string, std::string>, internal::RegistryKeepPin>
-      kept_reg_pins;
-  if (!alias.empty()) {
-    if (auto ok = internal::RefuseVirtualRoot(*scope, root, "update ALIAS");
-        !ok) {
-      return std::unexpected(ok.error());
+    if (locked)
+    {
+        return Internal::PackageError("PKG0007", "add would change dependency resolution under "
+                                                 "--locked; no files were modified");
     }
-    const auto manifest =
-        internal::ReadDocument(internal::RequiredManifestIn(root));
-    if (!manifest) return std::unexpected(manifest.error());
-    const auto* deps_tbl = (*manifest)["dependencies"].as_table();
-    const auto* dep_node = deps_tbl ? deps_tbl->get(alias) : nullptr;
-    if (!ValidAlias(alias) || !dep_node) {
-      return internal::PackageError(
-          "PKG0001", "update names no dependency of the root package: " +
-                         internal::ShownKey(alias));
-    }
-    std::string locked_rev;
-    if (old) {
-      kept_pins =
-          internal::ExtractLockPins(*old, scope->root, scope->logical_root,
-                                    root, alias, &locked_rev, &kept_reg_pins);
-    }
-    if (const auto* entry = dep_node->as_table()) {
-      const auto url = (*entry)["git"].value<std::string>();
-      if (url && !offline) {
-        const auto manifest_rev =
-            (*entry)["rev"].value<std::string>().value_or("");
-        const std::string& discard_rev =
-            valid_git_rev(manifest_rev) ? manifest_rev : locked_rev;
-        if (!discard_rev.empty()) {
-          if (auto ok = try_discard_git_checkout(*url, discard_rev); !ok) {
+    std::optional<toml::table> existingLock;
+    std::error_code ec;
+    if (Fs::is_regular_file(k_Lock, ec) && !ec)
+    {
+        auto doc = Internal::ReadDocument(k_Lock);
+        if (!doc)
+        {
+            return std::unexpected(doc.error());
+        }
+        if (auto ok = Internal::CheckLockFormat(*doc, k_Lock); !ok)
+        {
             return std::unexpected(ok.error());
-          }
         }
-      }
+        existingLock = std::move(*doc);
     }
-  }
-  auto graph = internal::ResolveFreshGraph(
-      git_fetch, scope->root, nullptr, scope->members, {}, scope->logical_root,
-      scope->logical_members, (!alias.empty() && old) ? &kept_pins : nullptr,
-      (!alias.empty() && old) ? &kept_reg_pins : nullptr);
-  if (!graph) return std::unexpected(graph.error());
-  if (old) {
-    for (const auto& [id, package] : graph->packages) {
-      (void)id;
-      if (!package.registry.empty()) {
-        const auto found_reg =
-            pinned_reg.find({package.registry, package.name, package.version});
-        if (found_reg != pinned_reg.end() &&
-            (found_reg->second.first != package.archive_sha256 ||
-             found_reg->second.second != package.checksum)) {
-          return internal::PackageError(
-              "PKG0007",
-              "registry package content changed under locked version " +
-                  package.name + "@" + package.version);
-        }
-      }
-      const auto found = pinned.find({package.git, package.rev});
-      if (!package.git.empty() && found != pinned.end() &&
-          found->second != package.checksum) {
-        return internal::PackageError(
-            "PKG0007",
-            "git dependency content changed under its locked rev (history "
-            "rewritten or cache tampered); " +
-                lock.filename().string() + " was not changed: " + package.git +
-                " " + package.rev);
-      }
-      if (!package.git.empty()) {
-        for (const auto& tag : package.git_tags) {
-          if (const auto prev =
-                  old_tags.find({package.git, package.subdir, tag});
-              prev != old_tags.end() && prev->second != package.rev) {
-            graph->warnings.push_back("git tag '" + tag + "' for " +
-                                      package.git + " moved from " +
-                                      prev->second + " to " + package.rev);
-          }
-        }
-      }
+    std::map<std::pair<std::string, std::string>, Internal::GitKeepPin> keptPins;
+    std::map<std::pair<std::string, std::string>, Internal::RegistryKeepPin> keptRegPins;
+    if (existingLock)
+    {
+        keptPins = Internal::ExtractLockPins(*existingLock, k_Scope->m_Root, k_Scope->m_LogicalRoot, root, alias,
+                                             nullptr, &keptRegPins);
     }
-  }
-  auto encoded = internal::EncodeLock(*graph);
-  if (!encoded) return std::unexpected(encoded.error());
-  auto fresh = std::move(*encoded);
-  if (old) {
-    fresh = internal::WithCImportRows(std::move(fresh), *old);
-  }
-  if (auto ok = internal::WriteMetadata(lock, internal::FormatDocument(fresh));
-      !ok) {
-    return std::unexpected(ok.error());
-  }
-  auto warnings = std::move(graph->warnings);
-  internal::MemberView(*graph, root, *scope);
-  graph->warnings = std::move(warnings);
-  return std::move(*graph);
+    const auto k_ManifestText = Internal::UpdateManifestDependency(k_ManifestPath, alias, entry);
+    if (!k_ManifestText)
+    {
+        return std::unexpected(k_ManifestText.error());
+    }
+    dependencies->insert_or_assign(alias, entry);
+    const auto k_GitFetch = offline ? GitFetch::offline : GitFetch::allowed;
+    auto candidate = Internal::ResolveFreshGraph(
+        k_GitFetch, k_Scope->m_Root, &*manifest, k_Scope->m_Members, root, k_Scope->m_LogicalRoot,
+        k_Scope->m_LogicalMembers, existingLock ? &keptPins : nullptr, existingLock ? &keptRegPins : nullptr);
+    if (!candidate)
+    {
+        return std::unexpected(candidate.error());
+    }
+    if (auto ok = Internal::WritableMetadata(k_ManifestPath); !ok)
+    {
+        return ok;
+    }
+    if (auto ok = Internal::WritableMetadata(k_Lock); !ok)
+    {
+        return ok;
+    }
+    // Check both sizes before writing either, so a refusal leaves the pair
+    // consistent.
+    auto encodedLock = Internal::EncodeLock(*candidate);
+    if (!encodedLock)
+    {
+        return std::unexpected(encodedLock.error());
+    }
+    auto freshLock = std::move(*encodedLock);
+    if (existingLock)
+    {
+        freshLock = Internal::WithCImportRows(std::move(freshLock), *existingLock);
+    }
+    const auto k_LockText = Internal::FormatDocument(freshLock);
+    if (auto ok = Internal::CheckMetadataSize(k_ManifestPath, *k_ManifestText); !ok)
+    {
+        return ok;
+    }
+    if (auto ok = Internal::CheckMetadataSize(k_Lock, k_LockText); !ok)
+    {
+        return ok;
+    }
+    // Both are staged before either is published; lock first, so a failed second
+    // rename leaves the user-authored manifest exactly as it was.
+    return Internal::WriteIfChanged({{k_Lock, k_LockText}, {k_ManifestPath, *k_ManifestText}});
 }
 
+auto TryUpdate(const Fs::path& root, const std::string& alias, bool offline, const Fs::path& logicalRoot)
+    -> std::expected<Graph, Error>
+{
+    const auto k_GitFetch = offline ? GitFetch::offline : GitFetch::allowed;
+    const auto k_Scope = Internal::FindLockScope(root, logicalRoot);
+    if (!k_Scope)
+    {
+        return std::unexpected(k_Scope.error());
+    }
+    const auto k_Lock = LockPath(k_Scope->m_Root);
+    std::optional<toml::table> old;
+    std::map<std::pair<std::string, std::string>, std::string> pinned;
+    std::map<std::tuple<std::string, std::string, std::string>, std::pair<std::string, std::string>> pinnedReg;
+    std::map<std::tuple<std::string, std::string, std::string>, std::string> oldTags;
+    std::error_code ec;
+    if (Fs::is_regular_file(k_Lock, ec) && !ec)
+    {
+        auto doc = Internal::ReadDocument(k_Lock);
+        if (!doc)
+        {
+            return std::unexpected(doc.error());
+        }
+        if (auto ok = Internal::CheckLockFormat(*doc, k_Lock); !ok)
+        {
+            return std::unexpected(ok.error());
+        }
+        old = std::move(*doc);
+        // The old lock is untrusted: validate every row strictly before using any
+        // pin or warning text, and never echo untrusted values or open paths from
+        // it.
+        const auto* rows = (*old)["packages"].as_array();
+        if (!rows)
+        {
+            return Internal::PackageError("PKG0007", "invalid locked packages metadata");
+        }
+        for (const auto& node : *rows)
+        {
+            const auto* row = node.as_table();
+            if (!row)
+            {
+                return Internal::PackageError("PKG0007", "invalid locked package entry");
+            }
+            const auto k_Source = (*row)["source"].value<std::string>();
+            if (!k_Source || (*k_Source != "path" && *k_Source != "git" && *k_Source != "registry"))
+            {
+                return Internal::PackageError("PKG0007", "invalid locked package source");
+            }
+            if (*k_Source == "registry")
+            {
+                const auto k_Reg = (*row)["registry"].value<std::string>();
+                const auto k_Nm = (*row)["name"].value<std::string>();
+                const auto k_Ver = (*row)["version"].value<std::string>();
+                const auto k_Sha = (*row)["archive_sha256"].value<std::string>();
+                const auto k_Sum = (*row)["checksum"].value<std::string>();
+                if (!k_Reg || !k_Nm || !k_Ver || !k_Sha || !k_Sum || !valid_registry_url(*k_Reg) ||
+                    !valid_registry_package_name(*k_Nm) || !parse_semver(*k_Ver) ||
+                    !Internal::ValidLockChecksum(*k_Sha) || !Internal::ValidLockChecksum(*k_Sum))
+                {
+                    return Internal::PackageError("PKG0007", "invalid locked registry source");
+                }
+                pinnedReg.emplace(std::tuple{*k_Reg, *k_Nm, *k_Ver}, std::pair{*k_Sha, *k_Sum});
+                continue;
+            }
+            if (*k_Source != "git")
+            {
+                continue;
+            }
+            const auto k_Git = (*row)["git"].value<std::string>();
+            const auto k_Rev = (*row)["rev"].value<std::string>();
+            const auto k_Sum = (*row)["checksum"].value<std::string>();
+            if (!k_Git || !k_Rev || !k_Sum || !valid_git_url(*k_Git) || !valid_git_rev(*k_Rev) ||
+                !Internal::ValidLockChecksum(*k_Sum))
+            {
+                return Internal::PackageError("PKG0007", "invalid locked git source");
+            }
+            std::string sub;
+            if (row->contains("subdir"))
+            {
+                const auto k_ParsedSub = (*row)["subdir"].value<std::string>();
+                if (!k_ParsedSub || !Internal::LockedSubdir(*k_ParsedSub))
+                {
+                    return Internal::PackageError("PKG0007", "invalid locked git subdirectory");
+                }
+                sub = *k_ParsedSub;
+            }
+            const auto k_Tags = Internal::ReadLockGitRefs(*row, "tag", "tags", "invalid locked git tag");
+            if (!k_Tags)
+            {
+                return std::unexpected(k_Tags.error());
+            }
+            const auto k_Branches = Internal::ReadLockGitRefs(*row, "branch", "branches", "invalid locked git branch");
+            if (!k_Branches)
+            {
+                return std::unexpected(k_Branches.error());
+            }
+            pinned.emplace(std::pair{*k_Git, *k_Rev}, *k_Sum);
+            for (const auto& t : *k_Tags)
+            {
+                oldTags.emplace(std::tuple{*k_Git, sub, t}, *k_Rev);
+            }
+        }
+    }
+    std::map<std::pair<std::string, std::string>, Internal::GitKeepPin> keptPins;
+    std::map<std::pair<std::string, std::string>, Internal::RegistryKeepPin> keptRegPins;
+    if (!alias.empty())
+    {
+        if (auto ok = Internal::RefuseVirtualRoot(*k_Scope, root, "update ALIAS"); !ok)
+        {
+            return std::unexpected(ok.error());
+        }
+        const auto k_Manifest = Internal::ReadDocument(Internal::RequiredManifestIn(root));
+        if (!k_Manifest)
+        {
+            return std::unexpected(k_Manifest.error());
+        }
+        const auto* depsTbl = (*k_Manifest)["dependencies"].as_table();
+        const auto* depNode = depsTbl ? depsTbl->get(alias) : nullptr;
+        if (!ValidAlias(alias) || !depNode)
+        {
+            return Internal::PackageError("PKG0001", "update names no dependency of the root package: " +
+                                                         Internal::ShownKey(alias));
+        }
+        std::string lockedRev;
+        if (old)
+        {
+            keptPins = Internal::ExtractLockPins(*old, k_Scope->m_Root, k_Scope->m_LogicalRoot, root, alias, &lockedRev,
+                                                 &keptRegPins);
+        }
+        if (const auto* entry = depNode->as_table())
+        {
+            const auto k_Url = (*entry)["git"].value<std::string>();
+            if (k_Url && !offline)
+            {
+                const auto k_ManifestRev = (*entry)["rev"].value<std::string>().value_or("");
+                const std::string& discardRev = valid_git_rev(k_ManifestRev) ? k_ManifestRev : lockedRev;
+                if (!discardRev.empty())
+                {
+                    if (auto ok = try_discard_git_checkout(*k_Url, discardRev); !ok)
+                    {
+                        return std::unexpected(ok.error());
+                    }
+                }
+            }
+        }
+    }
+    auto graph = Internal::ResolveFreshGraph(
+        k_GitFetch, k_Scope->m_Root, nullptr, k_Scope->m_Members, {}, k_Scope->m_LogicalRoot, k_Scope->m_LogicalMembers,
+        (!alias.empty() && old) ? &keptPins : nullptr, (!alias.empty() && old) ? &keptRegPins : nullptr);
+    if (!graph)
+    {
+        return std::unexpected(graph.error());
+    }
+    if (old)
+    {
+        for (const auto& [k_Id, k_Package] : graph->m_Packages)
+        {
+            (void)k_Id;
+            if (!k_Package.m_Registry.empty())
+            {
+                const auto k_FoundReg = pinnedReg.find({k_Package.m_Registry, k_Package.m_Name, k_Package.m_Version});
+                if (k_FoundReg != pinnedReg.end() && (k_FoundReg->second.first != k_Package.m_ArchiveSha256 ||
+                                                      k_FoundReg->second.second != k_Package.m_Checksum))
+                {
+                    return Internal::PackageError("PKG0007", "registry package content changed under locked version " +
+                                                                 k_Package.m_Name + "@" + k_Package.m_Version);
+                }
+            }
+            const auto k_Found = pinned.find({k_Package.m_Git, k_Package.m_Rev});
+            if (!k_Package.m_Git.empty() && k_Found != pinned.end() && k_Found->second != k_Package.m_Checksum)
+            {
+                return Internal::PackageError("PKG0007", "git dependency content changed under its locked rev (history "
+                                                         "rewritten or cache tampered); " +
+                                                             k_Lock.filename().string() + " was not changed: " +
+                                                             k_Package.m_Git + " " + k_Package.m_Rev);
+            }
+            if (!k_Package.m_Git.empty())
+            {
+                for (const auto& tag : k_Package.m_GitTags)
+                {
+                    if (const auto k_Prev = oldTags.find({k_Package.m_Git, k_Package.m_Subdir, tag});
+                        k_Prev != oldTags.end() && k_Prev->second != k_Package.m_Rev)
+                    {
+                        graph->m_Warnings.push_back("git tag '" + tag + "' for " + k_Package.m_Git + " moved from " +
+                                                    k_Prev->second + " to " + k_Package.m_Rev);
+                    }
+                }
+            }
+        }
+    }
+    auto encoded = Internal::EncodeLock(*graph);
+    if (!encoded)
+    {
+        return std::unexpected(encoded.error());
+    }
+    auto fresh = std::move(*encoded);
+    if (old)
+    {
+        fresh = Internal::WithCImportRows(std::move(fresh), *old);
+    }
+    if (auto ok = Internal::WriteMetadata(k_Lock, Internal::FormatDocument(fresh)); !ok)
+    {
+        return std::unexpected(ok.error());
+    }
+    auto warnings = std::move(graph->m_Warnings);
+    Internal::MemberView(*graph, root, *k_Scope);
+    graph->m_Warnings = std::move(warnings);
+    return std::move(*graph);
+}
 
-}  // namespace Agni::project
+} // namespace Agni::Project

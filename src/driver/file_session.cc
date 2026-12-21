@@ -372,15 +372,15 @@ std::expected<int, SummaryStale> FileSession::Execute(FileAttempt attempt) {
         continue;
       }
       const auto limit = is_vendor_archive(file)
-                             ? kObjectSizeLimit
+                             ? k_ObjectSizeLimit
                              : static_cast<uint64_t>(SourceSizeLimit());
       const auto digest = cache_state.stat_index.ProductDigestOf(file, limit);
       build_identity.link_identity +=
           "\n" + file.string() + "=" +
-          (digest ? std::to_string(digest->size) + ":" + ToHex(digest->digest)
+          (digest ? std::to_string(digest->m_Size) + ":" + ToHex(digest->m_Digest)
                   : std::string("unreadable"));
       if (digest) {
-        timings.counters.bytes_hashed += digest->size;
+        timings.counters.bytes_hashed += digest->m_Size;
       }
     }
   }

@@ -10,31 +10,33 @@
 #include "package/Error.hpp"
 #include "toml_include.hpp"
 
-namespace Agni::project::internal {
+namespace Agni::Project::Internal
+{
 
-std::string NormalizeLf(std::string_view value);
+auto NormalizeLf(std::string_view value) -> std::string;
 
-std::string FormatDocument(const toml::table& table);
+auto FormatDocument(const toml::table& table) -> std::string;
 
-[[nodiscard]] std::expected<toml::table, Error> ReadDocument(
-    const std::filesystem::path& path);
+[[nodiscard]]
+auto ReadDocument(const std::filesystem::path& path) -> std::expected<toml::table, Error>;
 
-[[nodiscard]] std::expected<std::string, Error> RequireString(
-    const toml::table& table, const std::string& key);
+[[nodiscard]]
+auto RequireString(const toml::table& table, const std::string& key) -> std::expected<std::string, Error>;
 
-[[nodiscard]] std::expected<void, Error> WritableMetadata(
-    const std::filesystem::path& path);
+[[nodiscard]]
+auto WritableMetadata(const std::filesystem::path& path) -> std::expected<void, Error>;
 
-[[nodiscard]] std::expected<void, Error> WriteIfChanged(
-    const std::vector<std::pair<std::filesystem::path, std::string>>& files);
+[[nodiscard]]
+auto WriteIfChanged(const std::vector<std::pair<std::filesystem::path, std::string>>& files)
+    -> std::expected<void, Error>;
 
-[[nodiscard]] std::expected<void, Error> WriteIfChanged(
-    const std::filesystem::path& path, const std::string& value);
+[[nodiscard]]
+auto WriteIfChanged(const std::filesystem::path& path, const std::string& value) -> std::expected<void, Error>;
 
-[[nodiscard]] std::expected<void, Error> CheckMetadataSize(
-    const std::filesystem::path& path, const std::string& value);
+[[nodiscard]]
+auto CheckMetadataSize(const std::filesystem::path& path, const std::string& value) -> std::expected<void, Error>;
 
-[[nodiscard]] std::expected<void, Error> WriteMetadata(
-    const std::filesystem::path& path, const std::string& value);
+[[nodiscard]]
+auto WriteMetadata(const std::filesystem::path& path, const std::string& value) -> std::expected<void, Error>;
 
-}  // namespace Agni::project::internal
+} // namespace Agni::Project::Internal

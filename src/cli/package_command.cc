@@ -20,7 +20,7 @@
 namespace Agni::cli {
 namespace {
 namespace fs = std::filesystem;
-namespace cp = Agni::project;
+namespace cp = Agni::Project;
 fs::path TryDiscoverProjectRoot(const fs::path& manifest) {
   auto root = cp::TryDiscover(manifest);
   return root ? std::move(*root) : fs::path{};
@@ -438,7 +438,7 @@ std::expected<void, cp::Error> RunUpdate(const ProjectOptions& options,
   }
   report.graph = std::move(*updated);
   if (!report.quiet && report.json) {
-    for (const auto& w : report.graph->warnings) {
+    for (const auto& w : report.graph->m_Warnings) {
       std::cerr << "warning: " << w << '\n';
     }
   }

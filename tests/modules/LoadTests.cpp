@@ -349,10 +349,10 @@ auto PackageReuse() -> bool
     };
     Source live = files.Entry(entry.m_Text);
     const Program k_Reused = k_Load(live);
-    if (!Require(k_Reused.m_SnapshotHydration && !k_Reused.m_SnapshotHydration->any_stale_on_disk &&
+    if (!Require(k_Reused.m_SnapshotHydration && !k_Reused.m_SnapshotHydration->m_AnyStaleOnDisk &&
                      k_Reused.m_Units.size() == 2 && k_Reused.m_Units[1]->m_SnapshotHydrated,
                  "hydrate current package source") ||
-        !Require(!k_Reused.m_SnapshotHydration->unit_fixups.at(0) && k_Reused.m_SnapshotHydration->unit_fixups.at(1) &&
+        !Require(!k_Reused.m_SnapshotHydration->m_UnitFixups.at(0) && k_Reused.m_SnapshotHydration->m_UnitFixups.at(1) &&
                      k_Reused.m_Units[1]->m_Module.m_Name == "root.child",
                  "attach only the imported unit at its walk index"))
     {
@@ -361,7 +361,7 @@ auto PackageReuse() -> bool
     Source unbound = files.Entry(entry.m_Text);
     const Program k_Local = k_Load(unbound, false);
     if (!Require(k_Local.m_Units.size() == 2 && !k_Local.m_Units[1]->m_SnapshotHydrated &&
-                     k_Local.m_SnapshotHydration && !k_Local.m_SnapshotHydration->any_stale_on_disk,
+                     k_Local.m_SnapshotHydration && !k_Local.m_SnapshotHydration->m_AnyStaleOnDisk,
                  "missing package root falls back without claiming stale data"))
     {
         return false;
@@ -369,12 +369,12 @@ auto PackageReuse() -> bool
     files.Write("child.agni", "module child; // edited");
     Source edited = files.Entry(entry.m_Text);
     const Program k_Program = k_Load(edited);
-    return Require(k_Program.m_SnapshotHydration && k_Program.m_SnapshotHydration->any_stale_on_disk,
+    return Require(k_Program.m_SnapshotHydration && k_Program.m_SnapshotHydration->m_AnyStaleOnDisk,
                    "record stale package snapshot") &&
            Require(k_Program.m_Units.size() == 2 && !k_Program.m_Units[1]->m_SnapshotHydrated &&
                        k_Program.m_Units[1]->m_Module.m_Name == "root.child" &&
                        k_Program.m_Units[1]->m_Source->m_Text == "module child; // edited" &&
-                       !k_Program.m_SnapshotHydration->unit_fixups.at(1),
+                       !k_Program.m_SnapshotHydration->m_UnitFixups.at(1),
                    "stale package reads source without snapshot fixups");
 }
 } // namespace

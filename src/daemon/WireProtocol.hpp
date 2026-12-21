@@ -7,96 +7,117 @@
 #include <string>
 #include <string_view>
 
-namespace Agni::daemon_internal {
+namespace Agni::DaemonInternal
+{
 
 // --- Little-endian binary serialization helpers ---
 
-void append_u8(std::string& out, uint8_t v);
-void append_u32(std::string& out, uint32_t v);
-void append_i32(std::string& out, int32_t v);
-void append_u64(std::string& out, uint64_t v);
-bool append_str(std::string& out, std::string_view s, size_t max_total);
+void AppendU8(std::string& out, uint8_t v);
+void AppendU32(std::string& out, uint32_t v);
+void AppendI32(std::string& out, int32_t v);
+void AppendU64(std::string& out, uint64_t v);
+auto AppendStr(std::string& out, std::string_view s, size_t maxTotal) -> bool;
 
-class WireReader {
-  public:
-    explicit WireReader(std::string_view data) : data_(data) {}
-
-    [[nodiscard]] size_t remaining() const noexcept {
-        return data_.size() - pos_;
+class WireReader
+{
+public:
+    explicit WireReader(std::string_view data) : m_Data(data)
+    {
     }
 
-    bool read_u8(uint8_t& out) {
-        if (remaining() < 1) {
+    [[nodiscard]]
+    auto Remaining() const noexcept -> size_t
+    {
+        return m_Data.size() - m_Pos;
+    }
+
+    auto ReadU8(uint8_t& out) -> bool
+    {
+        if (Remaining() < 1)
+        {
             return false;
         }
-        out = static_cast<uint8_t>(data_[pos_++]);
+        out = static_cast<uint8_t>(m_Data[m_Pos++]);
         return true;
     }
 
-    bool read_bool(bool& out) {
+    auto ReadBool(bool& out) -> bool
+    {
         uint8_t v = 0;
-        if (!read_u8(v) || v > 1) {
+        if (!ReadU8(v) || v > 1)
+        {
             return false;
         }
         out = v != 0;
         return true;
     }
 
-    bool read_u32(uint32_t& out) {
-        if (remaining() < 4) {
+    auto ReadU32(uint32_t& out) -> bool
+    {
+        if (Remaining() < 4)
+        {
             return false;
         }
-        const auto* p = reinterpret_cast<const unsigned char*>(data_.data() + pos_);
-        out = static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8U) |
-              (static_cast<uint32_t>(p[2]) << 16U) | (static_cast<uint32_t>(p[3]) << 24U);
-        pos_ += 4;
+        const auto* p = reinterpret_cast<const unsigned char*>(m_Data.data() + m_Pos);
+        out = static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8U) | (static_cast<uint32_t>(p[2]) << 16U) |
+              (static_cast<uint32_t>(p[3]) << 24U);
+        m_Pos += 4;
         return true;
     }
 
-    bool read_i32(int32_t& out) {
+    auto ReadI32(int32_t& out) -> bool
+    {
         uint32_t u = 0;
-        if (!read_u32(u)) {
+        if (!ReadU32(u))
+        {
             return false;
         }
         out = static_cast<int32_t>(u);
         return true;
     }
 
-    bool read_u64(uint64_t& out) {
-        if (remaining() < 8) {
+    auto ReadU64(uint64_t& out) -> bool
+    {
+        if (Remaining() < 8)
+        {
             return false;
         }
-        const auto* p = reinterpret_cast<const unsigned char*>(data_.data() + pos_);
+        const auto* p = reinterpret_cast<const unsigned char*>(m_Data.data() + m_Pos);
         uint64_t v = 0;
-        for (unsigned i = 0; i < 8; ++i) {
+        for (unsigned i = 0; i < 8; ++i)
+        {
             v |= static_cast<uint64_t>(p[i]) << (i * 8U);
         }
         out = v;
-        pos_ += 8;
+        m_Pos += 8;
         return true;
     }
 
-    bool read_str(std::string& out) {
+    auto ReadStr(std::string& out) -> bool
+    {
         uint32_t len = 0;
-        if (!read_u32(len) || len > remaining()) {
+        if (!ReadU32(len) || len > Remaining())
+        {
             return false;
         }
-        out.assign(data_.data() + pos_, len);
-        pos_ += len;
+        out.assign(m_Data.data() + m_Pos, len);
+        m_Pos += len;
         return true;
     }
 
-    [[nodiscard]] bool at_end() const noexcept {
-        return pos_ == data_.size();
+    [[nodiscard]]
+    auto AtEnd() const noexcept -> bool
+    {
+        return m_Pos == m_Data.size();
     }
 
-  private:
-    std::string_view data_;
-    size_t pos_ = 0;
+private:
+    std::string_view m_Data;
+    size_t m_Pos = 0;
 };
 
-bool valid_msg_type(uint32_t raw);
-bool ascii_iequals(std::string_view a, std::string_view b);
-bool ascii_istarts_with(std::string_view s, std::string_view prefix);
+auto ValidMsgType(uint32_t raw) -> bool;
+auto AsciiIequals(std::string_view a, std::string_view b) -> bool;
+auto AsciiIstartsWith(std::string_view s, std::string_view prefix) -> bool;
 
-} // namespace Agni::daemon_internal
+} // namespace Agni::DaemonInternal

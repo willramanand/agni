@@ -11,7 +11,8 @@
 #include <unordered_map>
 #include <vector>
 
-namespace Agni {
+namespace Agni
+{
 
 struct Diagnostic;
 struct Expr;
@@ -21,72 +22,75 @@ struct Source;
 struct SourceIndex;
 struct Unit;
 
-namespace DiagnosticRules {
-inline constexpr Rule redundant_conversion{"W0921", "proven", "redundant_conversion"};
-inline constexpr Rule unused_private_declaration{"W0927", "conservative",
-                                                 "unused_private_declaration"};
-inline constexpr Rule unexplained_error_discard{"W0928", "conservative",
-                                                "unexplained_error_discard"};
+namespace DiagnosticRules
+{
+inline constexpr Rule k_RedundantConversion{"W0921", "proven", "redundant_conversion"};
+inline constexpr Rule k_UnusedPrivateDeclaration{"W0927", "conservative", "unused_private_declaration"};
+inline constexpr Rule k_UnexplainedErrorDiscard{"W0928", "conservative", "unexplained_error_discard"};
 } // namespace DiagnosticRules
 
-inline bool permits_prose(LintLevel level) {
+inline auto PermitsProse(LintLevel level) -> bool
+{
     return level == LintLevel::Warn || level == LintLevel::Info;
 }
 
-bool span_is_inactive(const std::vector<Span>& merged_inactive, Span s);
+auto SpanIsInactive(const std::vector<Span>& mergedInactive, Span s) -> bool;
 
-const DiagnosticRules::Rule& idiom_rule(Idiom id);
+auto IdiomRule(Idiom id) -> const DiagnosticRules::Rule&;
 
 // Bind a directive to a source offset first, then to the declaration or immediate
 // statement encountered by the checked AST walk. Never search neighboring lines when
 // deciding whether a particular finding has an exception.
-struct UnitRules {
+struct UnitRules
+{
     using Rule = DiagnosticRules::Rule;
-    const LintPolicy& policy;
-    const Source& source;
-    const SourceIndex& index;
-    std::vector<Diagnostic>& out;
-    const LintLevel recursion = policy.level(DiagnosticRules::direct_recursion.name);
-    const LintLevel unsafe = policy.level(DiagnosticRules::explicit_unsafe_block.name);
-    const LintLevel imports = policy.level(DiagnosticRules::unused_import.name);
-    const LintLevel discard = policy.level(DiagnosticRules::needless_discard.name);
-    const LintLevel unused_private =
-        policy.level(DiagnosticRules::unused_private_declaration.name);
-    const LintLevel conversion = policy.level(DiagnosticRules::redundant_conversion.name);
-    const LintLevel error_discard = policy.level(DiagnosticRules::unexplained_error_discard.name);
-    const LintLevel move = policy.level(DiagnosticRules::redundant_return_move.name);
+    const LintPolicy& m_Policy;
+    const Source& m_Source;
+    const SourceIndex& m_Index;
+    std::vector<Diagnostic>& m_Out;
+    const LintLevel k_Recursion = m_Policy.level(DiagnosticRules::direct_recursion.name);
+    const LintLevel k_Unsafe = m_Policy.level(DiagnosticRules::explicit_unsafe_block.name);
+    const LintLevel k_Imports = m_Policy.level(DiagnosticRules::unused_import.name);
+    const LintLevel k_Discard = m_Policy.level(DiagnosticRules::needless_discard.name);
+    const LintLevel k_UnusedPrivate = m_Policy.level(DiagnosticRules::k_UnusedPrivateDeclaration.name);
+    const LintLevel k_Conversion = m_Policy.level(DiagnosticRules::k_RedundantConversion.name);
+    const LintLevel k_ErrorDiscard = m_Policy.level(DiagnosticRules::k_UnexplainedErrorDiscard.name);
+    const LintLevel k_Move = m_Policy.level(DiagnosticRules::redundant_return_move.name);
 
-    std::vector<const Unit*> unused_modules = {};
-    struct Exception {
-        Span comment;
-        std::string_view rule;
-        std::string_view reason;
-        bool legacy_code;
-        bool used = false;
+    std::vector<const Unit*> m_UnusedModules = {};
+    struct Exception
+    {
+        Span m_Comment;
+        std::string_view m_Rule;
+        std::string_view m_Reason;
+        bool m_LegacyCode;
+        bool m_Used = false;
     };
-    std::map<size_t, std::vector<Exception>> exceptions = {};
+    std::map<size_t, std::vector<Exception>> m_Exceptions = {};
 
-    void invalid(Span span, std::string message);
-    void directives();
-    static std::string preview(std::string_view name, std::string_view reason);
-    bool allow(std::string_view name, Span site);
-    void finish();
-    void migration_note(Diagnostic& d, const Rule& rule, Span site) const;
-    void report(Diagnostic d, const Rule& rule, LintLevel level, Span site, Span owner = {});
+    void Invalid(Span span, std::string message);
+    void Directives();
+    static auto Preview(std::string_view name, std::string_view reason) -> std::string;
+    auto Allow(std::string_view name, Span site) -> bool;
+    void Finish();
+    void MigrationNote(Diagnostic& d, const Rule& rule, Span site) const;
+    void Report(Diagnostic d, const Rule& rule, LintLevel level, Span site, Span owner = {});
 };
 
 // One lazy declaration index per lint request. Key calls by checker-assigned link
 // identity or template address, never by a spelling in the caller.
-struct LintTargets {
-    struct Target {
-        const Unit* owner;
-        const Function* function;
+struct LintTargets
+{
+    struct Target
+    {
+        const Unit* m_Owner;
+        const Function* m_Function;
     };
-    std::unordered_map<std::string_view, Target> direct;
-    std::unordered_map<const Function*, Target> templates;
-    bool indexed = false;
+    std::unordered_map<std::string_view, Target> m_Direct;
+    std::unordered_map<const Function*, Target> m_Templates;
+    bool m_Indexed = false;
 
-    const Target* find(const Program& program, const Expr& call);
+    auto Find(const Program& program, const Expr& call) -> const Target*;
 };
 
 } // namespace Agni

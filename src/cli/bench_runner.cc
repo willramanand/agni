@@ -27,7 +27,7 @@
 
 namespace Agni::cli {
 namespace {
-namespace cp = Agni::project;
+namespace cp = Agni::Project;
 namespace fs = std::filesystem;
 
 struct BenchEntry {
@@ -132,7 +132,7 @@ double BenchMedian(std::vector<double> vals) {
 
 std::expected<int, cp::Error> RunBenchmarks(
     ProjectReport& report, const ProjectBuild& build,
-    const project::FeatureSets& features, const std::string& filter) {
+    const Project::FeatureSets& features, const std::string& filter) {
   const auto& options = build.options.bench;
   std::error_code ec;
   fs::path save_path;
@@ -151,10 +151,10 @@ std::expected<int, cp::Error> RunBenchmarks(
     }
   }
   const auto& max_ratio = options.max_ratio;
-  const auto& entry = report.graph->packages.at(report.graph->entry);
+  const auto& entry = report.graph->m_Packages.at(report.graph->m_Entry);
   const auto binary = build.effective_build_root /
                       (build.options.build.release ? "release" : "dev") /
-                      "bench" / (entry.name + "-bench" + kExecutableSuffix);
+                      "bench" / (entry.m_Name + "-bench" + kExecutableSuffix);
   const auto built_res =
       build.CompilePrimary(report, features, binary, CompileKind::kBenchmarks);
   if (!built_res) {

@@ -13,58 +13,53 @@
 #include "base/Digest.hpp"
 #include "model/SurfaceHash.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-constexpr size_t kSurfaceDepEntryLimit = size_t{1} << 20;
-constexpr size_t kSurfaceDepMaxBytes = size_t{64} << 20;
-size_t SurfaceDepSizeBound(size_t entries);
+constexpr size_t k_SurfaceDepEntryLimit = size_t{1} << 20;
+constexpr size_t k_SurfaceDepMaxBytes = size_t{64} << 20;
+auto SurfaceDepSizeBound(size_t entries) -> size_t;
 
-struct SurfaceDepManifest {
-  Digest slot_key{};
-  std::vector<SurfaceDependency> deps;
-  bool operator==(const SurfaceDepManifest&) const = default;
+struct SurfaceDepManifest
+{
+    Digest m_SlotKey{};
+    std::vector<SurfaceDependency> m_Deps;
+    auto operator==(const SurfaceDepManifest&) const -> bool = default;
 };
 
-uint8_t SplitSurfaceChangedMask(const SplitSurfaceHash& prev,
-                                const SplitSurfaceHash& next);
-bool SurfaceDependencyMatches(const SurfaceDependency& recorded,
-                              const SplitSurfaceHash& upstream,
-                              bool current_replace_bit);
-Digest ConsumedSurfaceDigest(const Digest& secret, const Digest& unit_key,
-                             uint8_t consumed_mask, bool replace_bit,
-                             const SplitSurfaceHash& upstream);
-Digest CombineConsumedSurfaceKey(const Digest& secret,
-                                 const std::vector<SurfaceDependency>& deps);
+auto SplitSurfaceChangedMask(const SplitSurfaceHash& prev, const SplitSurfaceHash& next) -> uint8_t;
+auto SurfaceDependencyMatches(const SurfaceDependency& recorded, const SplitSurfaceHash& upstream,
+                              bool currentReplaceBit) -> bool;
+auto ConsumedSurfaceDigest(const Digest& secret, const Digest& unitKey, uint8_t consumedMask, bool replaceBit,
+                           const SplitSurfaceHash& upstream) -> Digest;
+auto CombineConsumedSurfaceKey(const Digest& secret, const std::vector<SurfaceDependency>& deps) -> Digest;
 
-std::optional<std::string> FormatSurfaceDeps(
-    const Digest& secret, const SurfaceDepManifest& manifest);
-std::optional<SurfaceDepManifest> ParseSurfaceDeps(
-    const Digest& secret, std::string_view bytes,
-    size_t max_bytes = kSurfaceDepMaxBytes);
-std::optional<SurfaceDepManifest> ReadSurfaceDeps(
-    const Digest& secret, const std::filesystem::path& file, size_t max_bytes);
-bool WriteSurfaceDeps(const Digest& secret, const std::filesystem::path& dir,
-                      const SurfaceDepManifest& manifest);
+auto FormatSurfaceDeps(const Digest& secret, const SurfaceDepManifest& manifest) -> std::optional<std::string>;
+auto ParseSurfaceDeps(const Digest& secret, std::string_view bytes, size_t maxBytes = k_SurfaceDepMaxBytes)
+    -> std::optional<SurfaceDepManifest>;
+auto ReadSurfaceDeps(const Digest& secret, const std::filesystem::path& file, size_t maxBytes)
+    -> std::optional<SurfaceDepManifest>;
+auto WriteSurfaceDeps(const Digest& secret, const std::filesystem::path& dir, const SurfaceDepManifest& manifest)
+    -> bool;
 
 // L4.9 (docs/architecture/l4-3-l4-4-l4-9-incremental.md): upstream dependency
 // surface record for per-package checked snapshots (`.cxpkgmod`), consuming
 // ONLY the facets in `consumed_mask`.
-struct PackageSnapshotDep {
-  std::string package_id;
-  Digest surface_key{};
-  uint8_t consumed_mask = 0;  // non-zero subset of SurfaceFacet::All (1..15)
-  bool replace_bit = false;
-  SplitSurfaceHash surface{};
-  bool operator==(const PackageSnapshotDep&) const = default;
+struct PackageSnapshotDep
+{
+    std::string m_PackageId;
+    Digest m_SurfaceKey{};
+    uint8_t m_ConsumedMask = 0; // non-zero subset of SurfaceFacet::All (1..15)
+    bool m_ReplaceBit = false;
+    SplitSurfaceHash m_Surface{};
+    auto operator==(const PackageSnapshotDep&) const -> bool = default;
 };
 
-Digest PackageSurfaceContextDigest(
-    const Digest& secret, std::string_view summary_context,
-    std::string_view package_id, const std::filesystem::path& package_root,
-    const std::vector<PackageSnapshotDep>& upstream_deps);
-bool PackageSnapshotDepsMatch(
-    const std::vector<PackageSnapshotDep>& recorded,
-    const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>&
-        upstream_states);
+auto PackageSurfaceContextDigest(const Digest& secret, std::string_view summaryContext, std::string_view packageId,
+                                 const std::filesystem::path& packageRoot,
+                                 const std::vector<PackageSnapshotDep>& upstreamDeps) -> Digest;
+auto PackageSnapshotDepsMatch(const std::vector<PackageSnapshotDep>& recorded,
+                              const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>& upstreamStates)
+    -> bool;
 
-}  // namespace Agni
+} // namespace Agni

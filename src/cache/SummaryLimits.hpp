@@ -3,28 +3,28 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace Agni {
+namespace Agni
+{
 
 // Read bounds (untrusted input). The file never exceeds
 // SummarySizeBound(source bytes): every recorded unit and function is a unit
 // / function of the program, so it is proportional to the program.
 // Representation limits, not project caps.
-constexpr size_t kSummaryUnitLimit = size_t{1} << 20;
-constexpr size_t kSummaryFunctionLimit = size_t{1} << 24;  // per unit
-constexpr size_t kSummaryParameterLimit = size_t{1} << 16;
-constexpr size_t kSummaryNameLimit = size_t{1} << 16;
-constexpr size_t SummarySizeBound(uint64_t source_bytes) {
-  const uint64_t floor = uint64_t{16} << 20;
-  const uint64_t scaled = source_bytes > (uint64_t{1} << 40)
-                              ? (uint64_t{1} << 42)
-                              : 4 * source_bytes + floor;
-  return static_cast<size_t>(scaled);
+constexpr size_t k_SummaryUnitLimit = size_t{1} << 20;
+constexpr size_t k_SummaryFunctionLimit = size_t{1} << 24; // per unit
+constexpr size_t k_SummaryParameterLimit = size_t{1} << 16;
+constexpr size_t k_SummaryNameLimit = size_t{1} << 16;
+constexpr auto SummarySizeBound(uint64_t sourceBytes) -> size_t
+{
+    const uint64_t k_Floor = uint64_t{16} << 20;
+    const uint64_t k_Scaled = sourceBytes > (uint64_t{1} << 40) ? (uint64_t{1} << 42) : 4 * sourceBytes + k_Floor;
+    return static_cast<size_t>(k_Scaled);
 }
 
 // A recorded body span must fit 32 bits (a larger source file just records no
 // spans).
-constexpr uint64_t kSummaryOffsetLimit = UINT32_MAX;
+constexpr uint64_t k_SummaryOffsetLimit = UINT32_MAX;
 // The size sidecar's own read bound (one short line).
-constexpr size_t kSummarySizeFileBound = 256;
+constexpr size_t k_SummarySizeFileBound = 256;
 
-}  // namespace Agni
+} // namespace Agni

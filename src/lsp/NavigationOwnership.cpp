@@ -637,10 +637,10 @@ std::string OwnershipHoverNotes(const Analysis& analysis,
           lines.push_back("Allocation: returns heap-allocated `own " +
                           DisplayType(*fn.m_Result.m_Element) + "`");
         } else if (!fn.m_PublicSymbol) {
-          const auto card = doc::DeriveContract(program, *unit, fn);
-          if (card.alloc != doc::ContractLevel::kNo) {
+          const auto card = Doc::DeriveContract(program, *unit, fn);
+          if (card.m_Alloc != Doc::ContractLevel::No) {
             lines.push_back(std::string("Allocation: alloc=") +
-                            doc::ContractLevelName(card.alloc));
+                            Doc::ContractLevelName(card.m_Alloc));
           }
         }
         break;

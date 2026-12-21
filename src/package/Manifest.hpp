@@ -10,17 +10,14 @@
 #include "package/PackageGraph.hpp"
 #include "toml_include.hpp"
 
-namespace Agni::project::internal {
+namespace Agni::Project::Internal
+{
 
-[[nodiscard]] std::expected<Package, Error> ReadPackage(
-    GitFetch git_fetch, const std::filesystem::path& root,
-    const std::filesystem::path& workspace,
-    const std::filesystem::path& logical_root = {},
-    const std::filesystem::path& workspace_logical = {},
-    const toml::table* replacement = nullptr,
-    const GitResolverFn* git_resolver = nullptr,
-    bool resolve_dependencies = true,
-    const RegistryResolverFn* registry_resolver = nullptr,
-    std::shared_ptr<const ProjectInputs>* application_inputs = nullptr);
+[[nodiscard]]
+auto ReadPackage(GitFetch gitFetch, const std::filesystem::path& root, const std::filesystem::path& workspace,
+                 const std::filesystem::path& logicalRoot = {}, const std::filesystem::path& workspaceLogical = {},
+                 const toml::table* replacement = nullptr, const GitResolverFn* gitResolver = nullptr,
+                 bool resolveDependencies = true, const RegistryResolverFn* registryResolver = nullptr,
+                 std::shared_ptr<const ProjectInputs>* applicationInputs = nullptr) -> std::expected<Package, Error>;
 
-}  // namespace Agni::project::internal
+} // namespace Agni::Project::Internal

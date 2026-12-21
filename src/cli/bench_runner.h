@@ -11,9 +11,9 @@ namespace Agni::cli {
 struct ProjectBuild;
 struct ProjectReport;
 
-[[nodiscard]] std::expected<int, project::Error> RunBenchmarks(
+[[nodiscard]] std::expected<int, Project::Error> RunBenchmarks(
     ProjectReport& report, const ProjectBuild& build,
-    const project::FeatureSets& features, const std::string& filter);
+    const Project::FeatureSets& features, const std::string& filter);
 }  // namespace Agni::cli
 
 #endif  // AGNI_SRC_CLI_BENCH_RUNNER_H_

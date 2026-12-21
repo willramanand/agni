@@ -65,20 +65,20 @@ void CheckMetadata(const Fs::path& root)
     // path-independent and identical on both supported hosts.
     Require(Agni::ToHex(k_BundleKey) == "f912bfc76d64c5f22e7ebb957b21e85f521aadb628eb306e8f271958185ca2d8",
             "bundle key");
-    Require(Agni::ToHex(bundleRef.digest) == "c01b2659f21dfe7e141257c74c72e98bb9518bd5fb82f55bbabac0314f4f822b",
+    Require(Agni::ToHex(bundleRef.m_Digest) == "c01b2659f21dfe7e141257c74c72e98bb9518bd5fb82f55bbabac0314f4f822b",
             "archive bytes");
     Require(Agni::HashHex(k_Meta) == "72fcafc52660f1eab6bcf95279b2dfc8fc7388e3f2d939a84589c5a796c69a06",
             "bundle metadata");
     Require(Agni::ToHex(k_Key) == "16b25218b4cec31807233cbd4f6451d1b95d066b748a30151c52a4715ab59aeb", "dev deps key");
     Require(Agni::HashHex(k_Sidecar) == "0af08702d281acb21076d51c3dff334354a58d228984388bbaebd7153deaf2ad",
             "dev deps metadata");
-    Require(Agni::MatchesCachedProduct(k_Secret, nullptr, root / "bundle.a", bundleRef.size, bundleRef),
+    Require(Agni::MatchesCachedProduct(k_Secret, nullptr, root / "bundle.a", bundleRef.m_Size, bundleRef),
             "verified archive");
-    Require(!Agni::MatchesCachedProduct(k_Secret, nullptr, root / "bundle.a", bundleRef.size - 1, bundleRef),
+    Require(!Agni::MatchesCachedProduct(k_Secret, nullptr, root / "bundle.a", bundleRef.m_Size - 1, bundleRef),
             "archive read bound");
     auto stale = bundleRef;
-    ++stale.size;
-    Require(!Agni::MatchesCachedProduct(k_Secret, nullptr, root / "bundle.a", stale.size, stale),
+    ++stale.m_Size;
+    Require(!Agni::MatchesCachedProduct(k_Secret, nullptr, root / "bundle.a", stale.m_Size, stale),
             "recorded size mismatch");
     const auto k_Wrong = Agni::HashBytes("different key");
     Require(!Agni::ParseStdBundleMeta(k_Wrong, k_Meta), "bundle under wrong key");

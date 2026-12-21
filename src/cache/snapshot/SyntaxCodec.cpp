@@ -5,19 +5,21 @@
 #include "base/Digest.hpp"
 #include "base/Hash.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-namespace {
+namespace
+{
 
-constexpr std::string_view kAstCodecChecksumDomain =
-    "agni-ast-codec-blake3-v1\n";
+constexpr std::string_view k_AstCodecChecksumDomain = "agni-ast-codec-blake3-v1\n";
 
-}  // namespace
+} // namespace
 
-Digest AstCodecChecksum(std::string_view prefix20, std::string_view payload) {
-  Hasher h;
-  h.Update(kAstCodecChecksumDomain).Update(prefix20).Update(payload);
-  return h.GetDigest();
+auto AstCodecChecksum(std::string_view prefix20, std::string_view payload) -> Digest
+{
+    Hasher h;
+    h.Update(k_AstCodecChecksumDomain).Update(prefix20).Update(payload);
+    return h.GetDigest();
 }
 
-}  // namespace Agni
+} // namespace Agni

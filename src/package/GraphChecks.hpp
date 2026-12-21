@@ -8,14 +8,16 @@
 #include "package/PackageGraph.hpp"
 #include "toml_include.hpp"
 
-namespace Agni::project::internal {
+namespace Agni::Project::Internal
+{
 
-[[nodiscard]] std::expected<void, Error> ValidateCycle(const Graph& graph);
+[[nodiscard]]
+auto ValidateCycle(const Graph& graph) -> std::expected<void, Error>;
 
-[[nodiscard]] std::expected<std::vector<std::string>, Error> ReadLockGitRefs(
-    const toml::table& row, const char* single_key, const char* multi_key,
-    const char* fail_message);
+[[nodiscard]]
+auto ReadLockGitRefs(const toml::table& row, const char* singleKey, const char* multiKey, const char* failMessage)
+    -> std::expected<std::vector<std::string>, Error>;
 
 void PopulateGitPackageSelectors(Graph& graph);
 
-}  // namespace Agni::project::internal
+} // namespace Agni::Project::Internal

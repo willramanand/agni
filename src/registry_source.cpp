@@ -22,12 +22,12 @@
 #include <utility>
 #include <vector>
 
-namespace Agni::project {
+namespace Agni::Project {
 namespace fs = std::filesystem;
 
-namespace registry_internal {
+namespace RegistryInternal {
 
-std::string shown(std::string_view text) {
+std::string Shown(std::string_view text) {
     std::string out(text.substr(0, 256));
     std::replace_if(
         out.begin(), out.end(),
@@ -39,13 +39,13 @@ std::string shown(std::string_view text) {
     return out;
 }
 
-bool is_lower_hex64(std::string_view text) {
+bool IsLowerHex64(std::string_view text) {
     return text.size() == 64 && std::all_of(text.begin(), text.end(), [](char c) {
                return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
            });
 }
 
-bool valid_bearer_token_syntax(std::string_view token) {
+bool ValidBearerTokenSyntax(std::string_view token) {
     if (token.empty() || token.size() > 512) {
         return false;
     }
@@ -55,7 +55,7 @@ bool valid_bearer_token_syntax(std::string_view token) {
     });
 }
 
-std::string url_decode(std::string_view in) {
+std::string UrlDecode(std::string_view in) {
     std::string out;
     out.reserve(in.size());
     auto hex = [](char c) -> int {
@@ -88,7 +88,7 @@ std::string url_decode(std::string_view in) {
     return out;
 }
 
-std::string url_encode(std::string_view in) {
+std::string UrlEncode(std::string_view in) {
     static constexpr char hex[] = "0123456789ABCDEF";
     std::string out;
     out.reserve(in.size() + 16);
@@ -113,16 +113,16 @@ namespace {
 constexpr std::string_view default_reg_url = "https://pkg.agnilang.org";
 constexpr size_t max_registry_url_bytes = 2048;
 
-using registry_internal::abs_agni_env_path;
-using registry_internal::abs_env_path;
-using registry_internal::allow_insecure_registry;
-using registry_internal::atomic_write_text;
-using registry_internal::check_credentials_permissions;
-using registry_internal::hydrate_config_json;
-using registry_internal::is_loopback_http;
-using registry_internal::reg_error;
-using registry_internal::shown;
-using registry_internal::valid_bearer_token_syntax;
+using RegistryInternal::AbsAgniEnvPath;
+using RegistryInternal::AbsEnvPath;
+using RegistryInternal::AllowInsecureRegistry;
+using RegistryInternal::AtomicWriteText;
+using RegistryInternal::CheckCredentialsPermissions;
+using RegistryInternal::HydrateConfigJson;
+using RegistryInternal::IsLoopbackHttp;
+using RegistryInternal::RegError;
+using RegistryInternal::Shown;
+using RegistryInternal::ValidBearerTokenSyntax;
 
 struct ConfiguredRegistryEntry {
     RegistryConfig cfg;
@@ -146,7 +146,7 @@ std::expected<void, Error> read_config_table(
     ss << in.rdbuf();
     auto tbl_res = Agni::TryParseToml(ss.str(), cfg_path.string());
     if (!tbl_res) {
-        return reg_error("PKG0001", "invalid TOML in " + cfg_path.string() + ": " +
+        return RegError("PKG0001", "invalid TOML in " + cfg_path.string() + ": " +
                                         tbl_res.error().description);
     }
     const toml::table& tbl = *tbl_res;
@@ -160,7 +160,7 @@ std::expected<void, Error> read_config_table(
             if (const auto* s = node.as_string()) {
                 default_reg = s->get();
             } else {
-                return reg_error("PKG0001",
+                return RegError("PKG0001",
                                  "[registries].default must be a string in " + cfg_path.string());
             }
             continue;
@@ -169,7 +169,7 @@ std::expected<void, Error> read_config_table(
         entry.cfg.name = k;
         if (const auto* s = node.as_string()) {
             if (!valid_registry_url(s->get())) {
-                return reg_error("PKG0001", "invalid URL for [registries." + k + "]");
+                return RegError("PKG0001", "invalid URL for [registries." + k + "]");
             }
             entry.cfg.canonical_url = canonical_registry_url(s->get());
             entry.cfg.api_url = entry.cfg.canonical_url + "/api/v1";
@@ -179,7 +179,7 @@ std::expected<void, Error> read_config_table(
             const auto str_or = [&](const char* fld) -> std::expected<std::string, Error> {
                 if (const auto* sv = (*sub)[fld].as_string()) {
                     if (!valid_registry_url(sv->get())) {
-                        return reg_error("PKG0001", "invalid " + std::string(fld) +
+                        return RegError("PKG0001", "invalid " + std::string(fld) +
                                                         " URL for [registries." + k + "]");
                     }
                     return canonical_registry_url(sv->get());
@@ -213,7 +213,7 @@ std::expected<void, Error> read_config_table(
                             ? entry.cfg.index_url.substr(0, entry.cfg.index_url.size() - 6)
                             : entry.cfg.index_url;
                 } else {
-                    return reg_error("PKG0001",
+                    return RegError("PKG0001",
                                      "[registries." + k + "] requires `url` or `api`/`index`");
                 }
             }
@@ -227,7 +227,7 @@ std::expected<void, Error> read_config_table(
                 entry.cfg.dl_url = entry.cfg.canonical_url + "/archives";
             }
         } else {
-            return reg_error("PKG0001", "[registries." + k + "] must be a string or table");
+            return RegError("PKG0001", "[registries." + k + "] must be a string or table");
         }
         named[k] = std::move(entry);
     }
@@ -241,17 +241,17 @@ std::string_view default_registry_url() {
 }
 
 std::expected<fs::path, Error> try_registry_config_dir() {
-    if (const auto cfg = abs_agni_env_path("CONFIG_DIR")) {
+    if (const auto cfg = AbsAgniEnvPath("CONFIG_DIR")) {
         return *cfg;
     }
-    if (const auto home = abs_agni_env_path("HOME")) {
+    if (const auto home = AbsAgniEnvPath("HOME")) {
         return *home;
     }
 #ifdef _WIN32
-    if (const auto appdata = abs_env_path("APPDATA")) {
+    if (const auto appdata = AbsEnvPath("APPDATA")) {
         return *appdata / "agni";
     }
-    if (const auto local = abs_env_path("LOCALAPPDATA")) {
+    if (const auto local = AbsEnvPath("LOCALAPPDATA")) {
         return *local / "agni";
     }
 #else
@@ -262,7 +262,7 @@ std::expected<fs::path, Error> try_registry_config_dir() {
         return *home / ".config" / "agni";
     }
 #endif
-    return reg_error("PKG0002",
+    return RegError("PKG0002",
                      "cannot locate registry config directory; set AGNI_CONFIG_DIR or AGNI_HOME");
 }
 
@@ -300,7 +300,7 @@ bool valid_registry_url(std::string_view url) {
         return !host.empty() && host.front() != '.' && host.front() != ':';
     }
     if (url.starts_with("http://")) {
-        return allow_insecure_registry() && is_loopback_http(url.substr(7));
+        return AllowInsecureRegistry() && IsLoopbackHttp(url.substr(7));
     }
     return false;
 }
@@ -340,7 +340,7 @@ std::string canonical_package_name(std::string_view name) {
 
 std::expected<std::string, Error> try_sparse_index_relpath(std::string_view pkg_name) {
     if (!valid_registry_package_name(pkg_name)) {
-        return reg_error("PKG0001", "invalid registry package name: " + shown(pkg_name));
+        return RegError("PKG0001", "invalid registry package name: " + Shown(pkg_name));
     }
     const std::string name(pkg_name);
     if (name.size() == 1) {
@@ -383,7 +383,7 @@ std::expected<RegistryConfig, Error> try_resolve_registry_config(const fs::path&
     if (key.empty()) {
         const auto env_url = TryAgniEnv("REGISTRY_URL");
         if (!env_url) {
-            return reg_error("PKG0002", env_url.error());
+            return RegError("PKG0002", env_url.error());
         }
         if (*env_url && !(*env_url)->empty()) {
             key = **env_url;
@@ -394,7 +394,7 @@ std::expected<RegistryConfig, Error> try_resolve_registry_config(const fs::path&
 
     if (const auto it = named.find(key); it != named.end()) {
         RegistryConfig cfg = it->second.cfg;
-        if (auto ok = hydrate_config_json(cfg, offline, allow_remote_config, !it->second.has_api,
+        if (auto ok = HydrateConfigJson(cfg, offline, allow_remote_config, !it->second.has_api,
                                           !it->second.has_index, !it->second.has_dl);
             !ok) {
             return std::unexpected(ok.error());
@@ -403,14 +403,14 @@ std::expected<RegistryConfig, Error> try_resolve_registry_config(const fs::path&
     }
 
     if (!valid_registry_url(key)) {
-        return reg_error("PKG0001", "invalid or unconfigured registry: " + shown(key));
+        return RegError("PKG0001", "invalid or unconfigured registry: " + Shown(key));
     }
     const std::string canon_key = canonical_registry_url(key);
     for (const auto& [alias, entry] : named) {
         (void)alias;
         if (entry.cfg.canonical_url == canon_key) {
             RegistryConfig cfg = entry.cfg;
-            if (auto ok = hydrate_config_json(cfg, offline, allow_remote_config, !entry.has_api,
+            if (auto ok = HydrateConfigJson(cfg, offline, allow_remote_config, !entry.has_api,
                                               !entry.has_index, !entry.has_dl);
                 !ok) {
                 return std::unexpected(ok.error());
@@ -424,7 +424,7 @@ std::expected<RegistryConfig, Error> try_resolve_registry_config(const fs::path&
     cfg.api_url = cfg.canonical_url + "/api/v1";
     cfg.index_url = cfg.canonical_url + "/index";
     cfg.dl_url = cfg.canonical_url + "/archives";
-    if (auto ok = hydrate_config_json(cfg, offline, allow_remote_config); !ok) {
+    if (auto ok = HydrateConfigJson(cfg, offline, allow_remote_config); !ok) {
         return std::unexpected(ok.error());
     }
     return cfg;
@@ -434,11 +434,11 @@ std::expected<std::optional<std::string>, Error> try_load_registry_token(
     const RegistryConfig& cfg) {
     const auto env_tok = TryAgniEnv("REGISTRY_TOKEN");
     if (!env_tok) {
-        return reg_error("PKG0003", env_tok.error());
+        return RegError("PKG0003", env_tok.error());
     }
     if (*env_tok && !(*env_tok)->empty()) {
-        if (!valid_bearer_token_syntax(**env_tok)) {
-            return reg_error("PKG0003", "AGNI_REGISTRY_TOKEN contains invalid token characters");
+        if (!ValidBearerTokenSyntax(**env_tok)) {
+            return RegError("PKG0003", "AGNI_REGISTRY_TOKEN contains invalid token characters");
         }
         return std::optional<std::string>(**env_tok);
     }
@@ -451,18 +451,18 @@ std::expected<std::optional<std::string>, Error> try_load_registry_token(
     if (!fs::is_regular_file(cred_path, ec)) {
         return std::optional<std::string>{std::nullopt};
     }
-    if (auto ok = check_credentials_permissions(cred_path); !ok) {
+    if (auto ok = CheckCredentialsPermissions(cred_path); !ok) {
         return std::unexpected(ok.error());
     }
     std::ifstream in(cred_path, std::ios::binary);
     if (!in) {
-        return reg_error("PKG0003", "cannot read credentials file " + cred_path.string());
+        return RegError("PKG0003", "cannot read credentials file " + cred_path.string());
     }
     std::ostringstream ss;
     ss << in.rdbuf();
     auto tbl_res = Agni::TryParseToml(ss.str(), cred_path.string());
     if (!tbl_res) {
-        return reg_error("PKG0003", "invalid TOML in " + cred_path.string() + ": " +
+        return RegError("PKG0003", "invalid TOML in " + cred_path.string() + ": " +
                                         tbl_res.error().description);
     }
     const toml::table& tbl = *tbl_res;
@@ -475,8 +475,8 @@ std::expected<std::optional<std::string>, Error> try_load_registry_token(
         return std::optional<std::string>{std::nullopt};
     }
     if (const auto* tok = (*entry)["token"].as_string()) {
-        if (!valid_bearer_token_syntax(tok->get())) {
-            return reg_error("PKG0003", "stored token in credentials.toml is malformed");
+        if (!ValidBearerTokenSyntax(tok->get())) {
+            return RegError("PKG0003", "stored token in credentials.toml is malformed");
         }
         return std::optional<std::string>(tok->get());
     }
@@ -485,8 +485,8 @@ std::expected<std::optional<std::string>, Error> try_load_registry_token(
 
 std::expected<void, Error> try_save_registry_token(const RegistryConfig& cfg,
                                                    const std::string& token) {
-    if (!valid_bearer_token_syntax(token)) {
-        return reg_error("PKG0001", "registry token must be printable ASCII without whitespace");
+    if (!ValidBearerTokenSyntax(token)) {
+        return RegError("PKG0001", "registry token must be printable ASCII without whitespace");
     }
     const auto cfg_dir = try_registry_config_dir();
     if (!cfg_dir) {
@@ -496,7 +496,7 @@ std::expected<void, Error> try_save_registry_token(const RegistryConfig& cfg,
     std::error_code ec;
     toml::table root_tbl;
     if (fs::is_regular_file(cred_path, ec)) {
-        if (auto ok = check_credentials_permissions(cred_path); !ok) {
+        if (auto ok = CheckCredentialsPermissions(cred_path); !ok) {
             return std::unexpected(ok.error());
         }
         std::ifstream in(cred_path, std::ios::binary);
@@ -517,7 +517,7 @@ std::expected<void, Error> try_save_registry_token(const RegistryConfig& cfg,
     regs->insert_or_assign(cfg.canonical_url, toml::table{{"token", token}});
     std::ostringstream out;
     out << root_tbl << '\n';
-    return atomic_write_text(cred_path, out.str(), true);
+    return AtomicWriteText(cred_path, out.str(), true);
 }
 
 std::expected<bool, Error> try_remove_registry_token(const RegistryConfig& cfg) {
@@ -530,19 +530,19 @@ std::expected<bool, Error> try_remove_registry_token(const RegistryConfig& cfg) 
     if (!fs::is_regular_file(cred_path, ec)) {
         return false;
     }
-    if (auto ok = check_credentials_permissions(cred_path); !ok) {
+    if (auto ok = CheckCredentialsPermissions(cred_path); !ok) {
         return std::unexpected(ok.error());
     }
     std::ifstream in(cred_path, std::ios::binary);
     if (!in) {
-        return reg_error("PKG0003", "cannot read credentials file " + cred_path.string());
+        return RegError("PKG0003", "cannot read credentials file " + cred_path.string());
     }
     std::ostringstream ss;
     ss << in.rdbuf();
     in.close();
     auto root_tbl_res = Agni::TryParseToml(ss.str(), cred_path.string());
     if (!root_tbl_res) {
-        return reg_error("PKG0003", "invalid TOML in " + cred_path.string() + ": " +
+        return RegError("PKG0003", "invalid TOML in " + cred_path.string() + ": " +
                                         root_tbl_res.error().description);
     }
     toml::table root_tbl = std::move(*root_tbl_res);
@@ -553,7 +553,7 @@ std::expected<bool, Error> try_remove_registry_token(const RegistryConfig& cfg) 
     regs->erase(cfg.canonical_url);
     std::ostringstream out;
     out << root_tbl << '\n';
-    if (auto ok = atomic_write_text(cred_path, out.str(), true); !ok) {
+    if (auto ok = AtomicWriteText(cred_path, out.str(), true); !ok) {
         return std::unexpected(ok.error());
     }
     return true;
@@ -561,12 +561,12 @@ std::expected<bool, Error> try_remove_registry_token(const RegistryConfig& cfg) 
 
 std::expected<void, Error> try_unpack_verified_tar_gz(const std::vector<uint8_t>& bytes,
                                                       const fs::path& staging_dir) {
-    return registry_internal::unpack_tar_gz_verified(bytes, staging_dir);
+    return RegistryInternal::UnpackTarGzVerified(bytes, staging_dir);
 }
 
 std::expected<PackedArchive, Error> try_pack_package_tar_gz(const fs::path& package_root) {
-    return registry_internal::pack_tar_gz_deterministic(package_root);
+    return RegistryInternal::PackTarGzDeterministic(package_root);
 }
 
 
-} // namespace Agni::project
+} // namespace Agni::Project

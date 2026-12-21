@@ -24,142 +24,161 @@
 #include "support/ToolName.hpp"
 #include "toml_include.hpp"
 
-namespace Agni::project {
-namespace fs = std::filesystem;
+namespace Agni::Project
+{
+namespace Fs = std::filesystem;
 
-std::expected<Graph, Error> TryResolve(const fs::path& root, bool locked,
-                                       bool prepare, bool offline,
-                                       const fs::path& logical_root) {
-  const auto git_fetch = !prepare  ? GitFetch::unprepared
-                         : offline ? GitFetch::offline
-                                   : GitFetch::allowed;
-  const auto scope = internal::FindLockScope(root, logical_root);
-  if (!scope) return std::unexpected(scope.error());
-  const auto lock = LockPath(scope->root);
-  std::error_code ec;
-  if (fs::is_regular_file(lock, ec) && !ec) {
-    auto data = internal::ReadDocument(lock);
-    if (!data) return std::unexpected(data.error());
-    if (auto ok = internal::CheckLockFormat(*data, lock); !ok) {
-      return std::unexpected(ok.error());
+auto TryResolve(const Fs::path& root, bool locked, bool prepare, bool offline, const Fs::path& logicalRoot)
+    -> std::expected<Graph, Error>
+{
+    const auto k_GitFetch = !prepare ? GitFetch::unprepared : offline ? GitFetch::offline : GitFetch::allowed;
+    const auto k_Scope = Internal::FindLockScope(root, logicalRoot);
+    if (!k_Scope)
+    {
+        return std::unexpected(k_Scope.error());
     }
-    auto maybe_graph = internal::ReadLockedGraph(
-        git_fetch, scope->root, *data, scope->members, scope->logical_root,
-        locked, offline);
-    if (!maybe_graph) return std::unexpected(maybe_graph.error());
-    if (*maybe_graph) {
-      if (prepare && !locked) {
-        const auto raw = ReadBounded(lock, MetadataSizeLimit());
-        if (raw.m_Status == BoundedRead::Status::Ok &&
-            raw.m_Text.find('\r') != std::string::npos) {
-          if (auto ok =
-                  internal::WriteMetadata(lock, internal::NormalizeLf(raw.m_Text));
-              !ok) {
-            return std::unexpected(ok.error());
-          }
+    const auto k_Lock = LockPath(k_Scope->m_Root);
+    std::error_code ec;
+    if (Fs::is_regular_file(k_Lock, ec) && !ec)
+    {
+        auto data = Internal::ReadDocument(k_Lock);
+        if (!data)
+        {
+            return std::unexpected(data.error());
         }
-      }
-      internal::MemberView(**maybe_graph, root, *scope);
-      return std::move(**maybe_graph);
+        if (auto ok = Internal::CheckLockFormat(*data, k_Lock); !ok)
+        {
+            return std::unexpected(ok.error());
+        }
+        auto maybeGraph = Internal::ReadLockedGraph(k_GitFetch, k_Scope->m_Root, *data, k_Scope->m_Members,
+                                                    k_Scope->m_LogicalRoot, locked, offline);
+        if (!maybeGraph)
+        {
+            return std::unexpected(maybeGraph.error());
+        }
+        if (*maybeGraph)
+        {
+            if (prepare && !locked)
+            {
+                const auto k_Raw = ReadBounded(k_Lock, MetadataSizeLimit());
+                if (k_Raw.m_Status == BoundedRead::Status::Ok && k_Raw.m_Text.find('\r') != std::string::npos)
+                {
+                    if (auto ok = Internal::WriteMetadata(k_Lock, Internal::NormalizeLf(k_Raw.m_Text)); !ok)
+                    {
+                        return std::unexpected(ok.error());
+                    }
+                }
+            }
+            Internal::MemberView(**maybeGraph, root, *k_Scope);
+            return std::move(**maybeGraph);
+        }
+        if (locked || !prepare)
+        {
+            return Internal::PackageError("PKG0007", "lockfile is stale; run " + std::string(k_ToolName) +
+                                                         " fetch without --locked to resolve the declaration change");
+        }
+        std::map<std::pair<std::string, std::string>, Internal::RegistryKeepPin> keptRegPins;
+        const auto k_KeptPins =
+            Internal::ExtractLockPins(*data, k_Scope->m_Root, k_Scope->m_LogicalRoot, root, {}, nullptr, &keptRegPins);
+        auto graph =
+            Internal::ResolveFreshGraph(k_GitFetch, k_Scope->m_Root, nullptr, k_Scope->m_Members, {},
+                                        k_Scope->m_LogicalRoot, k_Scope->m_LogicalMembers, &k_KeptPins, &keptRegPins);
+        if (!graph)
+        {
+            return std::unexpected(graph.error());
+        }
+        auto encoded = Internal::EncodeLock(*graph);
+        if (!encoded)
+        {
+            return std::unexpected(encoded.error());
+        }
+        if (auto ok = Internal::WriteMetadata(
+                k_Lock, Internal::FormatDocument(Internal::WithCImportRows(std::move(*encoded), *data)));
+            !ok)
+        {
+            return std::unexpected(ok.error());
+        }
+        Internal::MemberView(*graph, root, *k_Scope);
+        return std::move(*graph);
     }
-    if (locked || !prepare) {
-      return internal::PackageError(
-          "PKG0007",
-          "lockfile is stale; run " + std::string(k_ToolName) +
-              " fetch without --locked to resolve the declaration change");
+    if (locked)
+    {
+        return Internal::PackageError("PKG0007", "missing " + k_Lock.filename().string() + "; run " +
+                                                     std::string(k_ToolName) + " fetch before using --locked");
     }
-    std::map<std::pair<std::string, std::string>, internal::RegistryKeepPin>
-        kept_reg_pins;
-    const auto kept_pins =
-        internal::ExtractLockPins(*data, scope->root, scope->logical_root, root,
-                                  {}, nullptr, &kept_reg_pins);
-    auto graph = internal::ResolveFreshGraph(
-        git_fetch, scope->root, nullptr, scope->members, {},
-        scope->logical_root, scope->logical_members, &kept_pins,
-        &kept_reg_pins);
-    if (!graph) return std::unexpected(graph.error());
-    auto encoded = internal::EncodeLock(*graph);
-    if (!encoded) return std::unexpected(encoded.error());
-    if (auto ok = internal::WriteMetadata(
-            lock, internal::FormatDocument(internal::WithCImportRows(
-                      std::move(*encoded), *data)));
-        !ok) {
-      return std::unexpected(ok.error());
+    auto graph = Internal::ResolveFreshGraph(k_GitFetch, k_Scope->m_Root, nullptr, k_Scope->m_Members, {},
+                                             k_Scope->m_LogicalRoot, k_Scope->m_LogicalMembers);
+    if (!graph)
+    {
+        return std::unexpected(graph.error());
     }
-    internal::MemberView(*graph, root, *scope);
+    if (!prepare && graph->m_Packages.size() > 1)
+    {
+        return Internal::PackageError("PKG0007", "dependencies are not prepared; run " + std::string(k_ToolName) +
+                                                     " fetch explicitly before checking");
+    }
+    if (prepare)
+    {
+        auto encoded = Internal::EncodeLock(*graph);
+        if (!encoded)
+        {
+            return std::unexpected(encoded.error());
+        }
+        if (auto ok = Internal::WriteMetadata(k_Lock, Internal::FormatDocument(*encoded)); !ok)
+        {
+            return std::unexpected(ok.error());
+        }
+    }
+    Internal::MemberView(*graph, root, *k_Scope);
     return std::move(*graph);
-  }
-  if (locked) {
-    return internal::PackageError(
-        "PKG0007", "missing " + lock.filename().string() + "; run " +
-                       std::string(k_ToolName) +
-                       " fetch before using --locked");
-  }
-  auto graph = internal::ResolveFreshGraph(
-      git_fetch, scope->root, nullptr, scope->members, {}, scope->logical_root,
-      scope->logical_members);
-  if (!graph) return std::unexpected(graph.error());
-  if (!prepare && graph->packages.size() > 1) {
-    return internal::PackageError(
-        "PKG0007", "dependencies are not prepared; run " +
-                       std::string(k_ToolName) +
-                       " fetch explicitly before checking");
-  }
-  if (prepare) {
-    auto encoded = internal::EncodeLock(*graph);
-    if (!encoded) return std::unexpected(encoded.error());
-    if (auto ok = internal::WriteMetadata(
-            lock, internal::FormatDocument(*encoded));
-        !ok) {
-      return std::unexpected(ok.error());
+}
+
+auto TryCreateProject(const Fs::path& destination, bool library) -> std::expected<void, Error>
+{
+    std::error_code ec;
+    if (Fs::exists(destination, ec) && !ec)
+    {
+        return Internal::PackageError("PKG0003", "new project destination already exists: " + destination.string());
     }
-  }
-  internal::MemberView(*graph, root, *scope);
-  return std::move(*graph);
+    const auto k_Name = destination.filename().string();
+    if (k_Name.empty() || !std::all_of(k_Name.begin(), k_Name.end(),
+                                       [](char c)
+                                       {
+                                           return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                                                  (c >= '0' && c <= '9') || c == '_' || c == '-';
+                                       }))
+    {
+        return Internal::PackageError("PKG0001", "new project requires a directory name");
+    }
+    const auto k_Entry = library ? "src/lib.agni" : "src/main.agni";
+    const auto k_Manifest = Internal::FormatDocument(
+        toml::table{{"package", toml::table{{"name", k_Name}, {"version", "0.1.0"}, {"entry", k_Entry}}}});
+    if (auto ok = TryWriteWholeFile(destination / "agni.toml", k_Manifest); !ok)
+    {
+        return Internal::PackageError("", ok.error());
+    }
+    if (auto ok =
+            TryWriteWholeFile(destination / k_Entry, library ? "module lib;\n\npub fn value(): i32 { return 42; }\n"
+                                                             : "module main;\n\nfn main(): i32 { return 0; }\n");
+        !ok)
+    {
+        return Internal::PackageError("", ok.error());
+    }
+    if (auto ok = TryWriteWholeFile(destination / ".gitignore", "/.agni/\n"); !ok)
+    {
+        return Internal::PackageError("", ok.error());
+    }
+    const auto k_Canonical = Fs::canonical(destination, ec);
+    if (ec)
+    {
+        return Internal::PackageError("PKG0003", "cannot resolve directory: " + destination.string());
+    }
+    auto resolved = TryResolve(k_Canonical, false, true);
+    if (!resolved)
+    {
+        return std::unexpected(resolved.error());
+    }
+    return {};
 }
 
-std::expected<void, Error> TryCreateProject(const fs::path& destination,
-                                            bool library) {
-  std::error_code ec;
-  if (fs::exists(destination, ec) && !ec) {
-    return internal::PackageError(
-        "PKG0003",
-        "new project destination already exists: " + destination.string());
-  }
-  const auto name = destination.filename().string();
-  if (name.empty() || !std::all_of(name.begin(), name.end(), [](char c) {
-        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-               (c >= '0' && c <= '9') || c == '_' || c == '-';
-      })) {
-    return internal::PackageError("PKG0001",
-                                  "new project requires a directory name");
-  }
-  const auto entry = library ? "src/lib.agni" : "src/main.agni";
-  const auto manifest = internal::FormatDocument(toml::table{
-      {"package",
-       toml::table{{"name", name}, {"version", "0.1.0"}, {"entry", entry}}}});
-  if (auto ok = TryWriteWholeFile(destination / "agni.toml", manifest); !ok) {
-    return internal::PackageError("", ok.error());
-  }
-  if (auto ok = TryWriteWholeFile(
-          destination / entry,
-          library ? "module lib;\n\npub fn value(): i32 { return 42; }\n"
-                  : "module main;\n\nfn main(): i32 { return 0; }\n");
-      !ok) {
-    return internal::PackageError("", ok.error());
-  }
-  if (auto ok = TryWriteWholeFile(destination / ".gitignore", "/.agni/\n");
-      !ok) {
-    return internal::PackageError("", ok.error());
-  }
-  auto canonical = fs::canonical(destination, ec);
-  if (ec) {
-    return internal::PackageError(
-        "PKG0003", "cannot resolve directory: " + destination.string());
-  }
-  auto resolved = TryResolve(canonical, false, true);
-  if (!resolved) return std::unexpected(resolved.error());
-  return {};
-}
-
-}  // namespace Agni::project
+} // namespace Agni::Project

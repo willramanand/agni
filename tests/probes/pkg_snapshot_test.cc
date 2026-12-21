@@ -561,15 +561,15 @@ pub fn main(): i32 {
   // units.
   const auto parsed = ReadPackageSnapshot(secret, pkg_id, ctx, snap_path);
   require(parsed.has_value(), "read_package_snapshot failed");
-  require(parsed->package_id == pkg_id &&
-              parsed->package_surface == pkg_surface &&
-              parsed->upstream_deps == deps,
+  require(parsed->m_PackageId == pkg_id &&
+              parsed->m_PackageSurface == pkg_surface &&
+              parsed->m_UpstreamDeps == deps,
           "PackageSnapshot metadata round-trip mismatch");
 
-  for (const auto& index : parsed->bundle.units) {
+  for (const auto& index : parsed->m_Bundle.m_Units) {
     for (const auto& unit : fresh.m_Units) {
-      if (unit->m_Module.m_Name == index.module_name) {
-        require(index.runtime_path == unit->m_RuntimePath,
+      if (unit->m_Module.m_Name == index.m_ModuleName) {
+        require(index.m_RuntimePath == unit->m_RuntimePath,
                 "snapshot lost runtime path");
       }
     }
@@ -587,14 +587,14 @@ pub fn main(): i32 {
         graph, pkg_id, {{"upstream_dep", {up_base, false}}},
         {{"upstream_dep", up_key}});
     require(edges && edges->size() == 1 &&
-                edges->front().package_id == "upstream_dep",
+                edges->front().m_PackageId == "upstream_dep",
             "expected the tracked upstream surface");
   }
 
   // A package can retain generic identities containing byte offsets in std.
   // Exercise a source-only edit in a private mirror, including a same-size
   // edit and a second package still expecting the old version of this file.
-  require(!parsed->std_inputs.empty(),
+  require(!parsed->m_StdInputs.empty(),
           "missing std dependencies of package snapshot");
   {
     const fs::path mirror = work / "std-mirror";
@@ -605,15 +605,15 @@ pub fn main(): i32 {
       }
       const auto path = fs::path(unit->m_Source->m_Path).generic_string();
       const auto found = std::find_if(
-          parsed->std_inputs.begin(), parsed->std_inputs.end(),
-          [&](const auto& f) { return path.ends_with("/" + f.rel_path); });
-      require(found != parsed->std_inputs.end(),
+          parsed->m_StdInputs.begin(), parsed->m_StdInputs.end(),
+          [&](const auto& f) { return path.ends_with("/" + f.m_RelPath); });
+      require(found != parsed->m_StdInputs.end(),
               "std input not recorded: " + path);
-      if (!original.std_inputs.empty()) {
+      if (!original.m_StdInputs.empty()) {
         continue;
       }
-      original.std_inputs.push_back(*found);
-      const fs::path input = mirror / found->rel_path;
+      original.m_StdInputs.push_back(*found);
+      const fs::path input = mirror / found->m_RelPath;
       fs::create_directories(input.parent_path());
       write_text(input, unit->m_Source->m_Text);
       const auto now = StdSnapshotNowNs();
@@ -622,8 +622,8 @@ pub fn main(): i32 {
               "identical mirrored std source rejected");
       require(checked.size() == 1, "std input verification not memoized");
       PackageSnapshot other;
-      other.std_inputs = original.std_inputs;
-      other.std_inputs.front().source_blake3[0] ^= 1;
+      other.m_StdInputs = original.m_StdInputs;
+      other.m_StdInputs.front().m_SourceBlake3[0] ^= 1;
       require(!PackageInputsFresh(other, mirror, pkg_canon, now, checked),
               "conflicting recorded digest accepted on a shared std input");
       auto changed = std::string(unit->m_Source->m_Text);
@@ -636,7 +636,7 @@ pub fn main(): i32 {
       require(!PackageInputsFresh(original, mirror, pkg_canon, now, checked),
               "package accepted after std source offsets changed");
     }
-    require(!original.std_inputs.empty(), "expected a nonempty std source");
+    require(!original.m_StdInputs.empty(), "expected a nonempty std source");
   }
 
   auto make_base_std_prog = [&]() {
@@ -752,7 +752,7 @@ pub fn main(): i32 {
           "oversize max_bytes accepted");
   {
     auto bad_magic = *bytes;
-    std::memcpy(bad_magic.data(), kStdSnapshotMagic, sizeof(kStdSnapshotMagic));
+    std::memcpy(bad_magic.data(), k_StdSnapshotMagic, sizeof(k_StdSnapshotMagic));
     require(!ParsePackageSnapshot(secret, pkg_id, ctx, bad_magic).has_value(),
             "std_snapshot magic accepted as package snapshot");
   }
@@ -809,9 +809,9 @@ pub fn main(): i32 {
 
     auto hydration = std::make_shared<StdSnapshotHydration>();
     const size_t base = p.m_Units.size();
-    hydration->unit_fixups.resize(base + snap.bundle.units.size());
+    hydration->m_UnitFixups.resize(base + snap.m_Bundle.m_Units.size());
     StringUnorderedMap<size_t> by_mod;
-    for (size_t si = 0; si < snap.bundle.units.size(); ++si) {
+    for (size_t si = 0; si < snap.m_Bundle.m_Units.size(); ++si) {
       auto unit = std::make_unique<Unit>();
       unit->m_Storage = std::make_unique<Source>();
       unit->m_Source = unit->m_Storage.get();
@@ -819,18 +819,18 @@ pub fn main(): i32 {
       unit->m_ShippedStd = false;
       unit->m_SnapshotHydrated = true;
       StdSnapshotUnitFixups fx;
-      require(snap.bundle.DecodeUnit(
-                  si, pkg_canon / snap.bundle.units[si].rel_path, *unit->m_Source,
+      require(snap.m_Bundle.DecodeUnit(
+                  si, pkg_canon / snap.m_Bundle.m_Units[si].m_RelPath, *unit->m_Source,
                   unit->m_Module, unit->m_InactiveSpans, fx),
               "decode_unit failed in completeness test");
       const size_t idx = p.m_Units.size();
       by_mod[unit->m_Module.m_Name] = idx;
-      hydration->unit_fixups[idx] = std::move(fx);
+      hydration->m_UnitFixups[idx] = std::move(fx);
       p.m_Units.push_back(std::move(unit));
     }
-    for (size_t si = 0; si < snap.bundle.units.size(); ++si) {
+    for (size_t si = 0; si < snap.m_Bundle.m_Units.size(); ++si) {
       const size_t idx = base + si;
-      for (const auto& d : snap.bundle.units[si].dep_modules) {
+      for (const auto& d : snap.m_Bundle.m_Units[si].m_DepModules) {
         p.m_Units[idx]->m_Imports[d] = by_mod.at(d);
       }
       p.m_Order.push_back(idx);
@@ -847,7 +847,7 @@ pub fn main(): i32 {
   {
     Program p;
     build_hydrated_candidate(p, *parsed);
-    p.m_SnapshotHydration->unit_fixups.back().reset();
+    p.m_SnapshotHydration->m_UnitFixups.back().reset();
     require(HydratePackageSnapshotProgram(p, *parsed) == 0,
             "missing fixups must reject hydration");
     for (const auto& u : p.m_Units) {
@@ -882,9 +882,9 @@ pub fn main(): i32 {
     Program p;
     build_hydrated_candidate(p, *parsed);
     bool cleared = false;
-    for (auto& fx : p.m_SnapshotHydration->unit_fixups) {
-      if (fx && !fx->async_fns.empty()) {
-        fx->async_fns[0].op.env_name = "nonexistent$op";
+    for (auto& fx : p.m_SnapshotHydration->m_UnitFixups) {
+      if (fx && !fx->m_AsyncFns.empty()) {
+        fx->m_AsyncFns[0].m_Op.m_EnvName = "nonexistent$op";
         cleared = true;
       }
     }
@@ -898,10 +898,10 @@ pub fn main(): i32 {
   // associated_types without conformance.
   {
     PackageSnapshot empty_tables = *parsed;
-    const std::string& raw = empty_tables.bundle.raw_bytes;
-    const size_t cut = empty_tables.bundle.prog_offset;
+    const std::string& raw = empty_tables.m_Bundle.m_RawBytes;
+    const size_t cut = empty_tables.m_Bundle.m_ProgOffset;
     // Truncate program tables blob in raw_bytes
-    empty_tables.bundle.prog_size = 4;
+    empty_tables.m_Bundle.m_ProgSize = 4;
     Program p;
     build_hydrated_candidate(p, empty_tables);
     require(HydratePackageSnapshotProgram(p, empty_tables) == 0,
@@ -1007,10 +1007,10 @@ pub fn main(): i32 {
     {
       Program multi_p = make_checked_stub();
       multi_p.m_SnapshotHydration = std::make_shared<StdSnapshotHydration>();
-      multi_p.m_SnapshotHydration->export_routes.push_back(prior_route);
+      multi_p.m_SnapshotHydration->m_ExportRoutes.push_back(prior_route);
 
       PackageSnapshot pkg_with_route = *parsed;
-      pkg_with_route.bundle.export_routes.push_back(ModuleExportRoute{
+      pkg_with_route.m_Bundle.m_ExportRoutes.push_back(ModuleExportRoute{
           "types", "PkgExport", "types", "Vec2", {{"types", "Alias"}}});
       require(HydratePackageSnapshotUnits(pkg_with_route, pkg_canon, multi_p,
                                           {}, false,
@@ -1021,7 +1021,7 @@ pub fn main(): i32 {
               "snapshot_hydration missing after hydrate");
       bool saw_prior = false;
       bool saw_pkg = false;
-      for (const auto& r : multi_p.m_SnapshotHydration->export_routes) {
+      for (const auto& r : multi_p.m_SnapshotHydration->m_ExportRoutes) {
         if (r.m_FromModule == "prior.pkg" && r.m_SymbolName == "PriorSym") {
           saw_prior = true;
         }
@@ -1040,7 +1040,7 @@ pub fn main(): i32 {
     {
       Program rb_p = make_checked_stub();
       rb_p.m_SnapshotHydration = std::make_shared<StdSnapshotHydration>();
-      rb_p.m_SnapshotHydration->export_routes.push_back(prior_route);
+      rb_p.m_SnapshotHydration->m_ExportRoutes.push_back(prior_route);
 
       const size_t orig_units = rb_p.m_Units.size();
       const auto orig_order = rb_p.m_Order;
@@ -1110,8 +1110,8 @@ pub fn main(): i32 {
       require(rb_p.m_ConstFunctions.size() == orig_const_fns,
               "rollback leaked const_functions");
       require(rb_p.m_SnapshotHydration != nullptr &&
-                  rb_p.m_SnapshotHydration->export_routes.size() == 1 &&
-                  rb_p.m_SnapshotHydration->export_routes[0].m_SymbolName ==
+                  rb_p.m_SnapshotHydration->m_ExportRoutes.size() == 1 &&
+                  rb_p.m_SnapshotHydration->m_ExportRoutes[0].m_SymbolName ==
                       "PriorSym",
               "rollback clobbered prior export_routes");
 
@@ -1220,9 +1220,9 @@ pub fn main(): i32 {
          {"../escape.agni", "/abs/types.agni", "C:/abs/types.agni",
           "sub\\types.agni", "a//types.agni", "./types.agni"}) {
       PackageSnapshot bad_rel_snap = *parsed;
-      require(!bad_rel_snap.bundle.units.empty(),
+      require(!bad_rel_snap.m_Bundle.m_Units.empty(),
               "expected units in parsed snapshot");
-      bad_rel_snap.bundle.units[0].rel_path = bad_rel;
+      bad_rel_snap.m_Bundle.m_Units[0].m_RelPath = bad_rel;
       Program p_bad_rel;
       require(!HydratePackageSnapshotUnits(bad_rel_snap, pkg_canon, p_bad_rel,
                                            {}, false,

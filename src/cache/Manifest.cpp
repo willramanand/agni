@@ -18,314 +18,359 @@
 #include "cache/RecordFields.hpp"
 #include "platform/Files.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-namespace fs = std::filesystem;
+namespace Fs = std::filesystem;
 
-using cache_internal::kHexSize;
-using cache_internal::ParseHex;
-using cache_internal::ParseSize;
+using CacheInternal::k_HexSize;
+using CacheInternal::ParseHex;
+using CacheInternal::ParseSize;
 
-namespace {
+namespace
+{
 
-constexpr std::string_view kManifestHeader = "crux-cgu-manifest 4\n";
-constexpr std::string_view kManifestMacDomain = "crux-cgu-manifest-mac-1\n";
-Digest ManifestMac(const Digest& secret, std::string_view body) {
-  Hasher hasher(secret);
-  hasher.Update(kManifestMacDomain).Update(body);
-  return hasher.GetDigest();
+constexpr std::string_view k_ManifestHeader = "crux-cgu-manifest 4\n";
+constexpr std::string_view k_ManifestMacDomain = "crux-cgu-manifest-mac-1\n";
+auto ManifestMac(const Digest& secret, std::string_view body) -> Digest
+{
+    Hasher hasher(secret);
+    hasher.Update(k_ManifestMacDomain).Update(body);
+    return hasher.GetDigest();
 }
-struct DigestHash {
-  size_t operator()(const Digest& d) const noexcept {
-    size_t h = 0;
-    for (size_t i = 0; i < sizeof(size_t) && i < d.size(); ++i) {
-      h = (h << 8) | d[i];
+struct DigestHash
+{
+    auto operator()(const Digest& d) const noexcept -> size_t
+    {
+        size_t h = 0;
+        for (size_t i = 0; i < sizeof(size_t) && i < d.size(); ++i)
+        {
+            h = (h << 8) | d[i];
+        }
+        return h;
     }
-    return h;
-  }
 };
 
-}  // namespace
+} // namespace
 
-std::optional<std::string> FormatManifest(const Digest& secret,
-                                          const Manifest& manifest) {
-  if (manifest.cgus.size() > kManifestEntryLimit) {
-    return std::nullopt;
-  }
-  std::string body;
-  body.reserve(manifest.cgus.size() * (4 + 2 * kHexSize + 16) + 4 + kHexSize +
-               1);
-  for (const auto& entry : manifest.cgus) {
-    body += "cgu " + ToHex(entry.key) + ' ' + ToHex(entry.digest) + ' ' +
-            std::to_string(entry.size) + '\n';
-  }
-  body += "exe " + ToHex(manifest.executable) + '\n';
-  return std::string(kManifestHeader) + "mac " +
-         ToHex(ManifestMac(secret, body)) + '\n' + body;
-}
-size_t ManifestRetention(size_t cgus) {
-  constexpr size_t kFloor = 4096, kCeiling = kManifestRetentionCeiling;
-  return std::min(kCeiling,
-                  std::max(kFloor, cgus > kCeiling ? kCeiling : 4 * cgus));
-}
-Manifest NextManifest(const std::vector<ManifestEntry>& current,
-                      const Digest& executable, const Manifest* previous) {
-  Manifest next;
-  next.executable = executable;
-  // Keys are distinct per CGU (the unit path is keyed); a repeat would make the
-  // manifest unreadable (parse_manifest refuses duplicates), so only the first
-  // is kept.
-  const size_t retention = ManifestRetention(current.size());
-  next.cgus.reserve(std::min(
-      retention, current.size() + (previous ? previous->cgus.size() : 0)));
-  std::unordered_set<Digest, DigestHash> kept;
-  kept.reserve(next.cgus.capacity() + 1);
-  for (const auto& entry : current) {
-    if (kept.insert(entry.key).second) {
-      next.cgus.push_back(entry);
-    }
-  }
-  if (previous) {
-    const size_t retained_cap = ManifestRetention(next.cgus.size());
-    for (const auto& entry : previous->cgus) {
-      if (next.cgus.size() >= retained_cap) {
-        break;
-      }
-      if (kept.insert(entry.key).second) {
-        next.cgus.push_back(entry);
-      }
-    }
-  }
-  return next;
-}
-std::optional<Manifest> ParseManifest(const Digest& secret,
-                                      std::string_view bytes,
-                                      size_t max_entries) {
-  max_entries = std::min(max_entries, kManifestEntryLimit);
-  if (bytes.size() > ManifestSizeBound(max_entries) ||
-      !bytes.starts_with(kManifestHeader)) {
-    return std::nullopt;
-  }
-  bytes.remove_prefix(kManifestHeader.size());
-  constexpr std::string_view kMacTag = "mac ";
-  if (bytes.size() < kMacTag.size() + kHexSize + 1 ||
-      !bytes.starts_with(kMacTag) || bytes[kMacTag.size() + kHexSize] != '\n') {
-    return std::nullopt;
-  }
-  const auto recorded = ParseHex(bytes.substr(kMacTag.size(), kHexSize));
-  if (!recorded) {
-    return std::nullopt;
-  }
-  bytes.remove_prefix(kMacTag.size() + kHexSize + 1);
-  // Authenticate before parsing: an unauthenticated body is never interpreted.
-  if (!DigestEqual(*recorded, ManifestMac(secret, bytes))) {
-    return std::nullopt;
-  }
-  Manifest manifest;
-  const size_t est = std::min(max_entries, bytes.size() / 138 + 1);
-  manifest.cgus.reserve(est);
-  std::unordered_set<Digest, DigestHash> seen;
-  seen.reserve(est);
-  while (true) {
-    const auto end = bytes.find('\n');
-    if (end == std::string_view::npos) {
-      return std::nullopt;
-    }
-    const auto line = bytes.substr(0, end);
-    bytes.remove_prefix(end + 1);
-    if (line.starts_with("exe ")) {
-      const auto executable = ParseHex(line.substr(4));
-      if (!executable || !bytes.empty()) {
+auto FormatManifest(const Digest& secret, const Manifest& manifest) -> std::optional<std::string>
+{
+    if (manifest.m_Cgus.size() > k_ManifestEntryLimit)
+    {
         return std::nullopt;
-      }
-      manifest.executable = *executable;
-      return manifest;
     }
-    // "cgu " + key + ' ' + digest + ' ' + size
-    constexpr size_t kFixed = 4 + kHexSize + 1 + kHexSize + 1;
-    if (!line.starts_with("cgu ") || line.size() <= kFixed ||
-        line[4 + kHexSize] != ' ' || line[kFixed - 1] != ' ' ||
-        manifest.cgus.size() >= max_entries) {
-      return std::nullopt;
+    std::string body;
+    body.reserve(manifest.m_Cgus.size() * (4 + 2 * k_HexSize + 16) + 4 + k_HexSize + 1);
+    for (const auto& entry : manifest.m_Cgus)
+    {
+        body += "cgu " + ToHex(entry.m_Key) + ' ' + ToHex(entry.m_Digest) + ' ' + std::to_string(entry.m_Size) + '\n';
     }
-    const auto key = ParseHex(line.substr(4, kHexSize));
-    const auto digest = ParseHex(line.substr(4 + kHexSize + 1, kHexSize));
-    const auto size = ParseSize(line.substr(kFixed));
-    if (!key || !digest || !size || !seen.insert(*key).second) {
-      return std::nullopt;
-    }
-    manifest.cgus.push_back({*key, *digest, *size});
-  }
+    body += "exe " + ToHex(manifest.m_Executable) + '\n';
+    return std::string(k_ManifestHeader) + "mac " + ToHex(ManifestMac(secret, body)) + '\n' + body;
 }
-std::optional<Manifest> ReadManifest(const Digest& secret, const fs::path& file,
-                                     size_t max_entries) {
-  max_entries = std::min(max_entries, kManifestEntryLimit);
-  const auto read = ReadBounded(file, ManifestSizeBound(max_entries));
-  if (read.m_Status != BoundedRead::Status::Ok) {
-    return std::nullopt;
-  }
-  return ParseManifest(secret, read.m_Text, max_entries);
+auto ManifestRetention(size_t cgus) -> size_t
+{
+    constexpr size_t k_Floor = 4096;
+    constexpr size_t k_Ceiling = k_ManifestRetentionCeiling;
+    return std::min(k_Ceiling, std::max(k_Floor, cgus > k_Ceiling ? k_Ceiling : 4 * cgus));
+}
+auto NextManifest(const std::vector<ManifestEntry>& current, const Digest& executable, const Manifest* previous)
+    -> Manifest
+{
+    Manifest next;
+    next.m_Executable = executable;
+    // Keys are distinct per CGU (the unit path is keyed); a repeat would make the
+    // manifest unreadable (parse_manifest refuses duplicates), so only the first
+    // is kept.
+    const size_t k_Retention = ManifestRetention(current.size());
+    next.m_Cgus.reserve(std::min(k_Retention, current.size() + (previous ? previous->m_Cgus.size() : 0)));
+    std::unordered_set<Digest, DigestHash> kept;
+    kept.reserve(next.m_Cgus.capacity() + 1);
+    for (const auto& entry : current)
+    {
+        if (kept.insert(entry.m_Key).second)
+        {
+            next.m_Cgus.push_back(entry);
+        }
+    }
+    if (previous)
+    {
+        const size_t k_RetainedCap = ManifestRetention(next.m_Cgus.size());
+        for (const auto& entry : previous->m_Cgus)
+        {
+            if (next.m_Cgus.size() >= k_RetainedCap)
+            {
+                break;
+            }
+            if (kept.insert(entry.m_Key).second)
+            {
+                next.m_Cgus.push_back(entry);
+            }
+        }
+    }
+    return next;
+}
+auto ParseManifest(const Digest& secret, std::string_view bytes, size_t maxEntries) -> std::optional<Manifest>
+{
+    maxEntries = std::min(maxEntries, k_ManifestEntryLimit);
+    if (bytes.size() > ManifestSizeBound(maxEntries) || !bytes.starts_with(k_ManifestHeader))
+    {
+        return std::nullopt;
+    }
+    bytes.remove_prefix(k_ManifestHeader.size());
+    constexpr std::string_view k_MacTag = "mac ";
+    if (bytes.size() < k_MacTag.size() + k_HexSize + 1 || !bytes.starts_with(k_MacTag) ||
+        bytes[k_MacTag.size() + k_HexSize] != '\n')
+    {
+        return std::nullopt;
+    }
+    const auto k_Recorded = ParseHex(bytes.substr(k_MacTag.size(), k_HexSize));
+    if (!k_Recorded)
+    {
+        return std::nullopt;
+    }
+    bytes.remove_prefix(k_MacTag.size() + k_HexSize + 1);
+    // Authenticate before parsing: an unauthenticated body is never interpreted.
+    if (!DigestEqual(*k_Recorded, ManifestMac(secret, bytes)))
+    {
+        return std::nullopt;
+    }
+    Manifest manifest;
+    const size_t k_Est = std::min(maxEntries, bytes.size() / 138 + 1);
+    manifest.m_Cgus.reserve(k_Est);
+    std::unordered_set<Digest, DigestHash> seen;
+    seen.reserve(k_Est);
+    while (true)
+    {
+        const auto end = bytes.find('\n');
+        if (end == std::string_view::npos)
+        {
+            return std::nullopt;
+        }
+        const auto k_Line = bytes.substr(0, end);
+        bytes.remove_prefix(end + 1);
+        if (k_Line.starts_with("exe "))
+        {
+            const auto k_Executable = ParseHex(k_Line.substr(4));
+            if (!k_Executable || !bytes.empty())
+            {
+                return std::nullopt;
+            }
+            manifest.m_Executable = *k_Executable;
+            return manifest;
+        }
+        // "cgu " + key + ' ' + digest + ' ' + size
+        constexpr size_t k_Fixed = 4 + k_HexSize + 1 + k_HexSize + 1;
+        if (!k_Line.starts_with("cgu ") || k_Line.size() <= k_Fixed || k_Line[4 + k_HexSize] != ' ' ||
+            k_Line[k_Fixed - 1] != ' ' || manifest.m_Cgus.size() >= maxEntries)
+        {
+            return std::nullopt;
+        }
+        const auto k_Key = ParseHex(k_Line.substr(4, k_HexSize));
+        const auto k_Digest = ParseHex(k_Line.substr(4 + k_HexSize + 1, k_HexSize));
+        const auto k_Size = ParseSize(k_Line.substr(k_Fixed));
+        if (!k_Key || !k_Digest || !k_Size || !seen.insert(*k_Key).second)
+        {
+            return std::nullopt;
+        }
+        manifest.m_Cgus.push_back({*k_Key, *k_Digest, *k_Size});
+    }
+}
+auto ReadManifest(const Digest& secret, const Fs::path& file, size_t maxEntries) -> std::optional<Manifest>
+{
+    maxEntries = std::min(maxEntries, k_ManifestEntryLimit);
+    const auto k_Read = ReadBounded(file, ManifestSizeBound(maxEntries));
+    if (k_Read.m_Status != BoundedRead::Status::Ok)
+    {
+        return std::nullopt;
+    }
+    return ParseManifest(secret, k_Read.m_Text, maxEntries);
 }
 
-namespace {
-constexpr std::string_view kCopiesHeader = "crux-cgu-copies 1\n";
-Digest CopiesMac(const Digest& secret, std::string_view body) {
-  Hasher hasher(secret);
-  hasher.Update("crux-cgu-copies-mac-1\n").Update(body);
-  return hasher.GetDigest();
+namespace
+{
+constexpr std::string_view k_CopiesHeader = "crux-cgu-copies 1\n";
+auto CopiesMac(const Digest& secret, std::string_view body) -> Digest
+{
+    Hasher hasher(secret);
+    hasher.Update("crux-cgu-copies-mac-1\n").Update(body);
+    return hasher.GetDigest();
 }
 // "base " + hex + ' ' + count + '\n', then "fn " + name + '\n' per callee.
-size_t CopyRecordSize(const CopyRecord& record) {
-  size_t size =
-      5 + kHexSize + 1 + std::to_string(record.callees.size()).size() + 1;
-  for (const auto& name : record.callees) {
-    size += 3 + name.size() + 1;
-  }
-  return size;
+auto CopyRecordSize(const CopyRecord& record) -> size_t
+{
+    size_t size = 5 + k_HexSize + 1 + std::to_string(record.m_Callees.size()).size() + 1;
+    for (const auto& name : record.m_Callees)
+    {
+        size += 3 + name.size() + 1;
+    }
+    return size;
 }
 // A record format_copies can write and parse_copies reads back: names strictly
 // ascending, non-empty, no '\n'.
-bool WellFormed(const CopyRecord& record) {
-  for (size_t i = 0; i < record.callees.size(); ++i) {
-    const auto& name = record.callees[i];
-    if (name.empty() || name.find('\n') != std::string::npos ||
-        (i > 0 && !(record.callees[i - 1] < name))) {
-      return false;
+auto WellFormed(const CopyRecord& record) -> bool
+{
+    for (size_t i = 0; i < record.m_Callees.size(); ++i)
+    {
+        const auto& name = record.m_Callees[i];
+        if (name.empty() || name.find('\n') != std::string::npos || (i > 0 && !(record.m_Callees[i - 1] < name)))
+        {
+            return false;
+        }
     }
-  }
-  return true;
+    return true;
 }
-}  // namespace
-size_t CopiesSizeBound(size_t cgus) {
-  constexpr size_t kFloor = size_t{16} << 20, kPerCgu = size_t{64} << 10;
-  const size_t limit = std::numeric_limits<size_t>::max() / kPerCgu;
-  return std::max(kFloor, (cgus > limit ? limit : cgus) * kPerCgu);
+} // namespace
+auto CopiesSizeBound(size_t cgus) -> size_t
+{
+    constexpr size_t k_Floor = size_t{16} << 20;
+    constexpr size_t k_PerCgu = size_t{64} << 10;
+    const size_t k_Limit = std::numeric_limits<size_t>::max() / k_PerCgu;
+    return std::max(k_Floor, (cgus > k_Limit ? k_Limit : cgus) * k_PerCgu);
 }
-std::string FormatCopies(const Digest& secret,
-                         const std::vector<CopyRecord>& records) {
-  std::string body;
-  for (const auto& record : records) {
-    body += "base " + ToHex(record.base) + ' ' +
-            std::to_string(record.callees.size()) + '\n';
-    for (const auto& name : record.callees) {
-      body += "fn ";
-      body += name;
-      body += '\n';
+auto FormatCopies(const Digest& secret, const std::vector<CopyRecord>& records) -> std::string
+{
+    std::string body;
+    for (const auto& record : records)
+    {
+        body += "base " + ToHex(record.m_Base) + ' ' + std::to_string(record.m_Callees.size()) + '\n';
+        for (const auto& name : record.m_Callees)
+        {
+            body += "fn ";
+            body += name;
+            body += '\n';
+        }
     }
-  }
-  return std::string(kCopiesHeader) + "mac " + ToHex(CopiesMac(secret, body)) +
-         '\n' + body;
+    return std::string(k_CopiesHeader) + "mac " + ToHex(CopiesMac(secret, body)) + '\n' + body;
 }
-std::optional<std::vector<CopyRecord>> NextCopies(
-    const std::vector<CopyRecord>& current,
-    const std::vector<CopyRecord>* previous, size_t cgus) {
-  const size_t bound = CopiesSizeBound(cgus);
-  size_t size = kCopiesHeader.size() + 4 + kHexSize + 1;
-  std::vector<CopyRecord> next;
-  std::set<Digest> kept;
-  for (const auto& record : current) {
-    // A repeated base (never: the unit path is keyed) or a name the grammar
-    // cannot hold would make the file unreadable, so neither is written.
-    if (!WellFormed(record) || !kept.insert(record.base).second) {
-      continue;
-    }
-    size += CopyRecordSize(record);
-    next.push_back(record);
-  }
-  if (size > bound) {
-    return std::nullopt;
-  }
-  if (previous) {
-    const size_t retention = ManifestRetention(cgus);
-    for (const auto& record : *previous) {
-      if (next.size() >= retention) {
-        break;
-      }
-      const size_t more = CopyRecordSize(record);
-      if (size + more > bound) {
-        break;
-      }
-      if (WellFormed(record) && kept.insert(record.base).second) {
-        size += more;
+auto NextCopies(const std::vector<CopyRecord>& current, const std::vector<CopyRecord>* previous, size_t cgus)
+    -> std::optional<std::vector<CopyRecord>>
+{
+    const size_t k_Bound = CopiesSizeBound(cgus);
+    size_t size = k_CopiesHeader.size() + 4 + k_HexSize + 1;
+    std::vector<CopyRecord> next;
+    std::set<Digest> kept;
+    for (const auto& record : current)
+    {
+        // A repeated base (never: the unit path is keyed) or a name the grammar
+        // cannot hold would make the file unreadable, so neither is written.
+        if (!WellFormed(record) || !kept.insert(record.m_Base).second)
+        {
+            continue;
+        }
+        size += CopyRecordSize(record);
         next.push_back(record);
-      }
     }
-  }
-  return next;
-}
-std::optional<std::vector<CopyRecord>> ParseCopies(const Digest& secret,
-                                                   std::string_view bytes,
-                                                   size_t max_bytes) {
-  if (bytes.size() > max_bytes || !bytes.starts_with(kCopiesHeader)) {
-    return std::nullopt;
-  }
-  bytes.remove_prefix(kCopiesHeader.size());
-  constexpr std::string_view kMacTag = "mac ";
-  if (bytes.size() < kMacTag.size() + kHexSize + 1 ||
-      !bytes.starts_with(kMacTag) || bytes[kMacTag.size() + kHexSize] != '\n') {
-    return std::nullopt;
-  }
-  const auto recorded = ParseHex(bytes.substr(kMacTag.size(), kHexSize));
-  if (!recorded) {
-    return std::nullopt;
-  }
-  bytes.remove_prefix(kMacTag.size() + kHexSize + 1);
-  // Authenticate before parsing: an unauthenticated body is never interpreted.
-  if (!DigestEqual(*recorded, CopiesMac(secret, bytes))) {
-    return std::nullopt;
-  }
-  std::vector<CopyRecord> records;
-  std::set<Digest> seen;
-  const auto next_line = [&]() -> std::optional<std::string_view> {
-    const auto end = bytes.find('\n');
-    if (end == std::string_view::npos) {
-      return std::nullopt;
-    }
-    const auto line = bytes.substr(0, end);
-    bytes.remove_prefix(end + 1);
-    return line;
-  };
-  while (!bytes.empty()) {
-    // "base " + key + ' ' + count
-    const auto line = next_line();
-    constexpr size_t kFixed = 5 + kHexSize + 1;
-    if (!line || !line->starts_with("base ") || line->size() <= kFixed ||
-        (*line)[kFixed - 1] != ' ') {
-      return std::nullopt;
-    }
-    const auto base = ParseHex(line->substr(5, kHexSize));
-    // A count is bounded by the bytes left (each name line takes >= 5), so a
-    // forged count never reserves or loops past the file.
-    const auto count = ParseSize(line->substr(kFixed));
-    if (!base || !count || *count > bytes.size() / 5 ||
-        !seen.insert(*base).second) {
-      return std::nullopt;
-    }
-    CopyRecord record{*base, {}};
-    record.callees.reserve(static_cast<size_t>(*count));
-    for (uint64_t i = 0; i < *count; ++i) {
-      const auto name = next_line();
-      if (!name || !name->starts_with("fn ") || name->size() == 3) {
+    if (size > k_Bound)
+    {
         return std::nullopt;
-      }
-      const auto text = name->substr(3);
-      if (!record.callees.empty() && !(record.callees.back() < text)) {
-        return std::nullopt;
-      }
-      record.callees.emplace_back(text);
     }
-    records.push_back(std::move(record));
-  }
-  return records;
+    if (previous)
+    {
+        const size_t k_Retention = ManifestRetention(cgus);
+        for (const auto& record : *previous)
+        {
+            if (next.size() >= k_Retention)
+            {
+                break;
+            }
+            const size_t k_More = CopyRecordSize(record);
+            if (size + k_More > k_Bound)
+            {
+                break;
+            }
+            if (WellFormed(record) && kept.insert(record.m_Base).second)
+            {
+                size += k_More;
+                next.push_back(record);
+            }
+        }
+    }
+    return next;
 }
-std::optional<std::vector<CopyRecord>> ReadCopies(const Digest& secret,
-                                                  const fs::path& file,
-                                                  size_t max_bytes) {
-  const auto read = ReadBounded(file, max_bytes);
-  if (read.m_Status != BoundedRead::Status::Ok) {
-    return std::nullopt;
-  }
-  return ParseCopies(secret, read.m_Text, max_bytes);
+auto ParseCopies(const Digest& secret, std::string_view bytes, size_t maxBytes)
+    -> std::optional<std::vector<CopyRecord>>
+{
+    if (bytes.size() > maxBytes || !bytes.starts_with(k_CopiesHeader))
+    {
+        return std::nullopt;
+    }
+    bytes.remove_prefix(k_CopiesHeader.size());
+    constexpr std::string_view k_MacTag = "mac ";
+    if (bytes.size() < k_MacTag.size() + k_HexSize + 1 || !bytes.starts_with(k_MacTag) ||
+        bytes[k_MacTag.size() + k_HexSize] != '\n')
+    {
+        return std::nullopt;
+    }
+    const auto k_Recorded = ParseHex(bytes.substr(k_MacTag.size(), k_HexSize));
+    if (!k_Recorded)
+    {
+        return std::nullopt;
+    }
+    bytes.remove_prefix(k_MacTag.size() + k_HexSize + 1);
+    // Authenticate before parsing: an unauthenticated body is never interpreted.
+    if (!DigestEqual(*k_Recorded, CopiesMac(secret, bytes)))
+    {
+        return std::nullopt;
+    }
+    std::vector<CopyRecord> records;
+    std::set<Digest> seen;
+    const auto k_NextLine = [&]() -> std::optional<std::string_view>
+    {
+        const auto end = bytes.find('\n');
+        if (end == std::string_view::npos)
+        {
+            return std::nullopt;
+        }
+        const auto k_Line = bytes.substr(0, end);
+        bytes.remove_prefix(end + 1);
+        return k_Line;
+    };
+    while (!bytes.empty())
+    {
+        // "base " + key + ' ' + count
+        const auto k_Line = k_NextLine();
+        constexpr size_t k_Fixed = 5 + k_HexSize + 1;
+        if (!k_Line || !k_Line->starts_with("base ") || k_Line->size() <= k_Fixed || (*k_Line)[k_Fixed - 1] != ' ')
+        {
+            return std::nullopt;
+        }
+        const auto k_Base = ParseHex(k_Line->substr(5, k_HexSize));
+        // A count is bounded by the bytes left (each name line takes >= 5), so a
+        // forged count never reserves or loops past the file.
+        const auto k_Count = ParseSize(k_Line->substr(k_Fixed));
+        if (!k_Base || !k_Count || *k_Count > bytes.size() / 5 || !seen.insert(*k_Base).second)
+        {
+            return std::nullopt;
+        }
+        CopyRecord record{*k_Base, {}};
+        record.m_Callees.reserve(static_cast<size_t>(*k_Count));
+        for (uint64_t i = 0; i < *k_Count; ++i)
+        {
+            const auto k_Name = k_NextLine();
+            if (!k_Name || !k_Name->starts_with("fn ") || k_Name->size() == 3)
+            {
+                return std::nullopt;
+            }
+            const auto k_Text = k_Name->substr(3);
+            if (!record.m_Callees.empty() && !(record.m_Callees.back() < k_Text))
+            {
+                return std::nullopt;
+            }
+            record.m_Callees.emplace_back(k_Text);
+        }
+        records.push_back(std::move(record));
+    }
+    return records;
+}
+auto ReadCopies(const Digest& secret, const Fs::path& file, size_t maxBytes) -> std::optional<std::vector<CopyRecord>>
+{
+    const auto k_Read = ReadBounded(file, maxBytes);
+    if (k_Read.m_Status != BoundedRead::Status::Ok)
+    {
+        return std::nullopt;
+    }
+    return ParseCopies(secret, k_Read.m_Text, maxBytes);
 }
 
-}  // namespace Agni
+} // namespace Agni

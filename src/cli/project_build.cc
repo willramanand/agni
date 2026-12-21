@@ -61,7 +61,7 @@ struct BuildPlan {
   const ProjectBuild& build;
   CompileTask task;
   const ProjectOptions& options = build.options;
-  const project::Package& entry = task.graph.packages.at(task.graph.entry);
+  const Project::Package& entry = task.graph.m_Packages.at(task.graph.m_Entry);
   bool fuzz = build.command == "fuzz";
   ProductPublication publication;
 
@@ -88,29 +88,29 @@ struct BuildPlan {
                     .integration = build.checking ? nullptr : build.integration,
                     .verbose = build.transport.verbose,
                     .verbose_mu = build.transport.verbose_mu} {}
-  [[nodiscard]] std::expected<void, project::Error> Prepare();
-  [[nodiscard]] std::expected<void, project::Error> PrepareOutputs();
-  [[nodiscard]] std::expected<void, project::Error> ResolveProfile();
-  [[nodiscard]] std::expected<void, project::Error> ResolveLinks();
+  [[nodiscard]] std::expected<void, Project::Error> Prepare();
+  [[nodiscard]] std::expected<void, Project::Error> PrepareOutputs();
+  [[nodiscard]] std::expected<void, Project::Error> ResolveProfile();
+  [[nodiscard]] std::expected<void, Project::Error> ResolveLinks();
   std::optional<InProcessHit> CheckCachedBuild(const std::string& option,
                                                const std::string& backend_key);
-  [[nodiscard]] std::expected<void, project::Error> ProbeCache(
+  [[nodiscard]] std::expected<void, Project::Error> ProbeCache(
       CompileResult& out);
-  [[nodiscard]] std::expected<void, project::Error> InvokeCompiler(
+  [[nodiscard]] std::expected<void, Project::Error> InvokeCompiler(
       CompileResult& out);
-  [[nodiscard]] std::expected<void, project::Error> PublishAndRun(
+  [[nodiscard]] std::expected<void, Project::Error> PublishAndRun(
       CompileResult& out) const;
 };
 
-std::expected<void, project::Error> BuildPlan::Prepare() {
+std::expected<void, Project::Error> BuildPlan::Prepare() {
   if (build.custom_cache_root.empty()) {
     if (const auto ok = Agni::TryRequireNoLinks(
             build.root, fs::path(".agni") / "compiler", "cache directory");
         !ok) {
-      return std::unexpected(project::Error("PKG0002", ok.error()));
+      return std::unexpected(Project::Error("PKG0002", ok.error()));
     }
   }
-  auto plan_text_res = project::TryRenderSourcePlan(
+  auto plan_text_res = Project::TryRenderSourcePlan(
       task.graph, task.active_features, build.profile_chain);
   if (!plan_text_res) {
     return std::unexpected(plan_text_res.error());
@@ -133,7 +133,7 @@ std::expected<void, project::Error> BuildPlan::Prepare() {
   return ResolveLinks();
 }
 
-std::expected<void, project::Error> BuildPlan::PrepareOutputs() {
+std::expected<void, Project::Error> BuildPlan::PrepareOutputs() {
   // Parallel `tests/*.agni` runs share project settings; never pass a shared
   // timings path across `agni test` workers.
   std::error_code ec;
@@ -141,7 +141,7 @@ std::expected<void, project::Error> BuildPlan::PrepareOutputs() {
     const auto abs_timings = fs::absolute(options.build.timings, ec);
     if (ec) {
       return std::unexpected(
-          project::Error("PKG0002", "cannot resolve --timings path"));
+          Project::Error("PKG0002", "cannot resolve --timings path"));
     }
     report_path = abs_timings;
     if (const auto ok =
@@ -153,10 +153,10 @@ std::expected<void, project::Error> BuildPlan::PrepareOutputs() {
   // RF2.a2: the root's `[lib]` kind on `agni build` (never the test/bench
   // runners).
   library_kind = build.command == "build" && task.kind == CompileKind::kProgram
-                     ? entry.lib_kind
+                     ? entry.m_LibKind
                      : std::string();
   if (library_kind == "reloadable" && options.build.release) {
-    return std::unexpected(project::Error(
+    return std::unexpected(Project::Error(
         "PKG0001",
         "[lib] kind = \"reloadable\" is dev-only and cannot be built "
         "with --release"));
@@ -164,11 +164,11 @@ std::expected<void, project::Error> BuildPlan::PrepareOutputs() {
   const bool windows_target = std::string_view(build.selected.os) == "windows";
   // RF2.b1: `[lib] header` (inside the package, project.cpp) ->
   // `--emit-header`.
-  if (!library_kind.empty() && !entry.lib_header.empty()) {
-    const auto abs_hdr = fs::absolute(entry.lib_header, ec);
+  if (!library_kind.empty() && !entry.m_LibHeader.empty()) {
+    const auto abs_hdr = fs::absolute(entry.m_LibHeader, ec);
     if (ec) {
       return std::unexpected(
-          project::Error("PKG0002", "cannot resolve [lib] header path"));
+          Project::Error("PKG0002", "cannot resolve [lib] header path"));
     }
     header = abs_hdr.lexically_normal().string();
     if (const auto ok = publication.GuardMetadata(header, "C header"); !ok) {
@@ -177,7 +177,7 @@ std::expected<void, project::Error> BuildPlan::PrepareOutputs() {
   }
   if (!build.checking) {
     if (task.destination.empty() && !library_kind.empty()) {
-      const auto& stem = entry.lib_name.empty() ? entry.name : entry.lib_name;
+      const auto& stem = entry.m_LibName.empty() ? entry.m_Name : entry.m_LibName;
       const bool shared =
           library_kind == "shared" || library_kind == "reloadable";
       task.destination = build.effective_build_root /
@@ -197,12 +197,12 @@ std::expected<void, project::Error> BuildPlan::PrepareOutputs() {
                          (build.profile_chain.empty()
                               ? (options.build.release ? "release" : "dev")
                               : build.profile_chain.front()) /
-                         (entry.name + kExecutableSuffix);
+                         (entry.m_Name + kExecutableSuffix);
     }
     const auto abs_dest = fs::absolute(task.destination, ec);
     if (ec) {
       return std::unexpected(
-          project::Error("PKG0002", "cannot resolve output path"));
+          Project::Error("PKG0002", "cannot resolve output path"));
     }
     task.destination = abs_dest.lexically_normal();
     // Default (and test) products under state dir: refuse a planted link there
@@ -213,7 +213,7 @@ std::expected<void, project::Error> BuildPlan::PrepareOutputs() {
       if (const auto ok = Agni::TryRequireNoLinks(
               build.root, inside.parent_path(), "build output directory");
           !ok) {
-        return std::unexpected(project::Error("PKG0002", ok.error()));
+        return std::unexpected(Project::Error("PKG0002", ok.error()));
       }
     }
     if (const auto ok = publication.GuardMetadata(task.destination, "output");
@@ -224,7 +224,7 @@ std::expected<void, project::Error> BuildPlan::PrepareOutputs() {
       fs::create_directories(task.destination.parent_path(), ec);
       if (ec) {
         return std::unexpected(
-            project::Error("PKG0002", "cannot create output directory: " +
+            Project::Error("PKG0002", "cannot create output directory: " +
                                           ec.message()));
       }
     }
@@ -232,14 +232,14 @@ std::expected<void, project::Error> BuildPlan::PrepareOutputs() {
   return publication.Preflight(task.destination);
 }
 
-std::expected<void, project::Error> BuildPlan::ResolveProfile() {
+std::expected<void, Project::Error> BuildPlan::ResolveProfile() {
   // H1.3a: the flag wins, else the root package's profile, else the profile
   // default: dev = full, release = none (D79, flipped at H1.4 once the budgets
   // held: D298).
   const auto& profiles =
-      build.package_graph.packages.at(build.package_graph.entry);
+      build.package_graph.m_Packages.at(build.package_graph.m_Entry);
   const auto& manifest_debug =
-      options.build.release ? profiles.debug_release : profiles.debug_dev;
+      options.build.release ? profiles.m_DebugRelease : profiles.m_DebugDev;
   debug_level = !options.build.debug.empty() ? options.build.debug
                 : !manifest_debug.empty()    ? manifest_debug
                 : options.build.release      ? "none"
@@ -248,14 +248,14 @@ std::expected<void, project::Error> BuildPlan::ResolveProfile() {
   // P2 a6 (D-P2.35): the same order for the optimization level: flag, else the
   // profile's opt-level, else dev 0 / release 2. The default forwards nothing
   // (the compiler command line stays as before a6); `check` never forwards it.
-  const int manifest_opt = options.build.release ? profiles.opt_level_release
-                                                 : profiles.opt_level_dev;
+  const int manifest_opt = options.build.release ? profiles.m_OptLevelRelease
+                                                 : profiles.m_OptLevelDev;
   default_opt = options.build.release ? 2 : 0;
   opt = !options.build.opt_level.empty() ? options.build.opt_level[0] - '0'
         : manifest_opt >= 0              ? manifest_opt
                                          : default_opt;
   const auto& manifest_lto =
-      options.build.release ? profiles.lto_release : profiles.lto_dev;
+      options.build.release ? profiles.m_LtoRelease : profiles.m_LtoDev;
   lto_mode = !options.build.lto.empty() ? options.build.lto
              : !manifest_lto.empty()    ? manifest_lto
                                         : "off";
@@ -272,7 +272,7 @@ std::expected<void, project::Error> BuildPlan::ResolveProfile() {
   // H1.5 slice 5c: the same order for the sanitizer set; default off. `check`
   // never forwards it (agni check: E0005), like a manifest debug level (D505).
   const auto& manifest_sanitize =
-      options.build.release ? profiles.sanitize_release : profiles.sanitize_dev;
+      options.build.release ? profiles.m_SanitizeRelease : profiles.m_SanitizeDev;
   sanitize_set = !options.build.sanitize.empty() ? options.build.sanitize
                                                  : manifest_sanitize;
   if (sanitize_set == "none" || build.checking) {
@@ -284,7 +284,7 @@ std::expected<void, project::Error> BuildPlan::ResolveProfile() {
   if (fuzz && !fuzzer_set) {
     sanitize_set = "address,fuzzer";
   } else if (!fuzz && fuzzer_set) {
-    return std::unexpected(project::Error(
+    return std::unexpected(Project::Error(
         "PKG0001", "fuzzer sanitizer sets build only through `" +
                        std::string(Agni::k_ToolName) + " fuzz MODULE::FN`"));
   }
@@ -314,7 +314,7 @@ std::expected<void, project::Error> BuildPlan::ResolveProfile() {
   return {};
 }
 
-std::expected<void, project::Error> BuildPlan::ResolveLinks() {
+std::expected<void, Project::Error> BuildPlan::ResolveLinks() {
   // R6a.8 (D988): every package's `[target.<selected>] libraries`, each name
   // once, go to the compiler as `--link-lib=`; the list keys objects, no-op
   // manifest and link (as the compiler keys it), so editing it rebuilds.
@@ -322,7 +322,7 @@ std::expected<void, project::Error> BuildPlan::ResolveLinks() {
   // before any compiler process) splits them into system names and confined
   // project library files.
   if (!build.checking) {
-    link_libraries = build.project_links.system;
+    link_libraries = build.project_links.m_System;
     for (const auto& library : build.cs_build.link_libraries) {
       if (std::find(link_libraries.begin(), link_libraries.end(), library) ==
           link_libraries.end()) {
@@ -336,7 +336,7 @@ std::expected<void, project::Error> BuildPlan::ResolveLinks() {
       }
     }
     if (link_libraries.size() > Agni::max_link_libraries) {
-      return std::unexpected(project::Error(
+      return std::unexpected(Project::Error(
           "PKG0001", "the package graph names more than " +
                          std::to_string(Agni::max_link_libraries) +
                          " libraries for target " + build.selected.name));
@@ -354,8 +354,8 @@ std::expected<void, project::Error> BuildPlan::ResolveLinks() {
     // path, the file resolve_link_inputs confined and digested; the compiler
     // keys its bytes (link identity + no-op manifest), so a rebuilt library
     // relinks.
-    for (const auto& library : build.project_links.files) {
-      link_archives.push_back(library.file.string());
+    for (const auto& library : build.project_links.m_Files) {
+      link_archives.push_back(library.m_File.string());
     }
     for (const auto& archive : build.interop_archives) {
       const std::string s = archive.string();
@@ -365,28 +365,28 @@ std::expected<void, project::Error> BuildPlan::ResolveLinks() {
       }
     }
     if (link_archives.size() > Agni::max_link_archives) {
-      return std::unexpected(project::Error(
+      return std::unexpected(Project::Error(
           "PKG0001", "more than " + std::to_string(Agni::max_link_archives) +
                          " [c-source] archives and project libraries to link"));
     }
   }
   // H5.2 (D-H5.3): the root package's `[target.<selected>] cpu` / `features`
   // only.
-  for (const auto& [id, package] : build.package_graph.packages) {
-    const bool root_pkg = id == build.package_graph.entry;
+  for (const auto& [id, package] : build.package_graph.m_Packages) {
+    const bool root_pkg = id == build.package_graph.m_Entry;
     if (!root_pkg &&
-        (!package.cpus.empty() || !package.target_features.empty())) {
-      return std::unexpected(project::Error(
+        (!package.m_Cpus.empty() || !package.m_TargetFeatures.empty())) {
+      return std::unexpected(Project::Error(
           "PKG0001", "[target.*] cpu / features are root package only; "
                          "dependency " +
-                         package.name + " sets them"));
+                         package.m_Name + " sets them"));
     }
-    if (const auto found = package.cpus.find(build.selected.name);
-        root_pkg && found != package.cpus.end()) {
+    if (const auto found = package.m_Cpus.find(build.selected.name);
+        root_pkg && found != package.m_Cpus.end()) {
       cpu = found->second;
     }
-    if (const auto found = package.target_features.find(build.selected.name);
-        root_pkg && found != package.target_features.end()) {
+    if (const auto found = package.m_TargetFeatures.find(build.selected.name);
+        root_pkg && found != package.m_TargetFeatures.end()) {
       target_features = found->second;
     }
   }
@@ -421,7 +421,7 @@ std::optional<InProcessHit> BuildPlan::CheckCachedBuild(
   // As the compiler derives them from `build <entry> --source-plan P
   // --cache-root C -o D`.
   std::error_code ec;
-  const auto abs_entry = fs::absolute(entry.entry, ec);
+  const auto abs_entry = fs::absolute(entry.m_Entry, ec);
   if (ec) {
     return std::nullopt;
   }
@@ -510,13 +510,13 @@ std::optional<InProcessHit> BuildPlan::CheckCachedBuild(
   return InProcessHit{{0, std::move(out), std::move(err)}, hit->output};
 }
 
-std::expected<void, project::Error> BuildPlan::ProbeCache(CompileResult& out) {
+std::expected<void, Project::Error> BuildPlan::ProbeCache(CompileResult& out) {
   // D70: the no-op check the compiler would run first, run here: a hit spawns
   // no compiler. RF2.d.5: a gated build never takes the fast path (the compiler
   // refuses it too): the previous, ungated build never ran the gate.
   const bool panic_gated =
       task.kind == CompileKind::kProgram && !fuzz &&
-      !(options.build.deny_panic_from.empty() ? entry.lib_deny_panic_from
+      !(options.build.deny_panic_from.empty() ? entry.m_LibDenyPanicFrom
                                               : options.build.deny_panic_from)
            .empty();
   if (options.verbose && !build.json) {
@@ -537,7 +537,7 @@ std::expected<void, project::Error> BuildPlan::ProbeCache(CompileResult& out) {
   if (effective_backend_arg != "auto" && effective_backend_arg != "fast" &&
       effective_backend_arg != "llvm") {
     return std::unexpected(
-        project::Error("PKG0001", "--backend takes auto, fast or llvm"));
+        Project::Error("PKG0001", "--backend takes auto, fast or llvm"));
   }
   const std::string effective_backend_key = Agni::resolve_backend_key(
       effective_backend_arg, Agni::opt_option(opt), debug_level,
@@ -575,7 +575,7 @@ std::expected<void, project::Error> BuildPlan::ProbeCache(CompileResult& out) {
   return {};
 }
 
-std::expected<void, project::Error> BuildPlan::InvokeCompiler(
+std::expected<void, Project::Error> BuildPlan::InvokeCompiler(
     CompileResult& out) {
   auto plan = PlanFile::Create(plan_text);
   if (!plan) {
@@ -584,7 +584,7 @@ std::expected<void, project::Error> BuildPlan::InvokeCompiler(
   std::optional<PlanFile> module_list;
   std::vector<std::string> command{build.transport.compiler.string(),
                                    build.checking ? "check" : "build",
-                                   entry.entry.string(),
+                                   entry.m_Entry.string(),
                                    "--source-plan",
                                    plan->Path().string(),
                                    "--cache-root",
@@ -667,7 +667,7 @@ std::expected<void, project::Error> BuildPlan::InvokeCompiler(
   if (task.kind == CompileKind::kProgram && !fuzz) {
     const bool flags = !options.build.deny_panic_from.empty();
     const auto& entries =
-        flags ? options.build.deny_panic_from : entry.lib_deny_panic_from;
+        flags ? options.build.deny_panic_from : entry.m_LibDenyPanicFrom;
     if (!entries.empty()) {
       std::string listed;
       for (const auto& symbol : entries) {
@@ -675,7 +675,7 @@ std::expected<void, project::Error> BuildPlan::InvokeCompiler(
       }
       command.push_back("--deny-panic-from=" + listed);
       const auto& allowlist =
-          flags ? options.build.panic_allowlist : entry.lib_panic_allowlist;
+          flags ? options.build.panic_allowlist : entry.m_LibPanicAllowlist;
       if (!allowlist.empty()) {
         command.push_back("--panic-allowlist=" + allowlist.string());
       }
@@ -741,7 +741,7 @@ std::expected<void, project::Error> BuildPlan::InvokeCompiler(
       out);
 }
 
-std::expected<void, project::Error> BuildPlan::PublishAndRun(
+std::expected<void, Project::Error> BuildPlan::PublishAndRun(
     CompileResult& out) const {
   if (out.compiler->m_ExitCode) {
     out.exit_code = out.compiler->m_ExitCode;
@@ -749,7 +749,7 @@ std::expected<void, project::Error> BuildPlan::PublishAndRun(
   }
   if (const auto ok = publication.Publish(
           task.destination, header,
-          {entry.entry, cache_root, opt, sanitize_key, effective_lto,
+          {entry.m_Entry, cache_root, opt, sanitize_key, effective_lto,
            effective_dev_shared_deps},
           out.copied_artifacts);
       !ok) {
@@ -770,7 +770,7 @@ std::expected<void, project::Error> BuildPlan::PublishAndRun(
 }
 }  // namespace
 
-std::expected<CompileResult, project::Error> ProjectBuild::Compile(
+std::expected<CompileResult, Project::Error> ProjectBuild::Compile(
     CompileTask task) const {
   BuildPlan plan(*this, std::move(task));
   if (const auto ok = plan.Prepare(); !ok) {
@@ -791,8 +791,8 @@ std::expected<CompileResult, project::Error> ProjectBuild::Compile(
   return out;
 }
 
-std::expected<int, project::Error> ProjectBuild::CompilePrimary(
-    ProjectReport& report, const project::FeatureSets& features,
+std::expected<int, Project::Error> ProjectBuild::CompilePrimary(
+    ProjectReport& report, const Project::FeatureSets& features,
     fs::path destination, CompileKind kind) const {
   auto local = Compile({.graph = package_graph,
                         .active_features = features,

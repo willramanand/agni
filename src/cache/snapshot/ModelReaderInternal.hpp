@@ -3,21 +3,27 @@
 
 #include "cache/snapshot/Binary.hpp"
 
-namespace Agni::snapshot_internal {
+namespace Agni::SnapshotInternal
+{
 
-struct DepthGuard {
-  BinReader& r;
-  bool ok;
-  explicit DepthGuard(BinReader& reader) : r(reader), ok(reader.EnterDepth()) {}
-  ~DepthGuard() {
-    if (ok) {
-      r.LeaveDepth();
+struct DepthGuard
+{
+    BinReader& m_R;
+    bool m_Ok;
+    explicit DepthGuard(BinReader& reader) : m_R(reader), m_Ok(reader.EnterDepth())
+    {
     }
-  }
-  DepthGuard(const DepthGuard&) = delete;
-  DepthGuard& operator=(const DepthGuard&) = delete;
+    ~DepthGuard()
+    {
+        if (m_Ok)
+        {
+            m_R.LeaveDepth();
+        }
+    }
+    DepthGuard(const DepthGuard&) = delete;
+    auto operator=(const DepthGuard&) -> DepthGuard& = delete;
 };
 
-}  // namespace Agni::snapshot_internal
+} // namespace Agni::SnapshotInternal
 
-#endif  // AGNI_SRC_CACHE_SNAPSHOT_MODEL_READER_INTERNAL_HPP_
+#endif // AGNI_SRC_CACHE_SNAPSHOT_MODEL_READER_INTERNAL_HPP_

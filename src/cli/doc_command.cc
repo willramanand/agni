@@ -41,7 +41,7 @@
 
 namespace Agni::cli {
 namespace fs = std::filesystem;
-namespace cp = Agni::project;
+namespace cp = Agni::Project;
 namespace {
 // `agni doc --open`: hands `target` to the desktop opener and returns at once.
 // The opener is never waited on (xdg-open may block until the browser exits);
@@ -80,20 +80,20 @@ bool OpenDetached(const std::string& opener, const std::string& target) {
 }
 }  // namespace
 
-std::expected<bool, project::Error> EmitConventionViolations(
-    const ProjectBuild& build, const project::FeatureSets& feature_sets,
+std::expected<bool, Project::Error> EmitConventionViolations(
+    const ProjectBuild& build, const Project::FeatureSets& feature_sets,
     ProjectReport& report) {
   const auto& graph = build.package_graph;
   const auto& options = build.options;
   if (!options.check.check_conventions) {
     return false;
   }
-  const auto& entry_pkg = graph.packages.at(graph.entry);
+  const auto& entry_pkg = graph.m_Packages.at(graph.m_Entry);
   const auto read =
-      Agni::ReadBounded(entry_pkg.entry, size_t{256} * 1024 * 1024);
+      Agni::ReadBounded(entry_pkg.m_Entry, size_t{256} * 1024 * 1024);
   if (read.m_Status != Agni::BoundedRead::Status::Ok) {
-    return std::unexpected(project::Error(
-        "PKG0002", "cannot read entry source: " + entry_pkg.entry.string()));
+    return std::unexpected(Project::Error(
+        "PKG0002", "cannot read entry source: " + entry_pkg.m_Entry.string()));
   }
   const auto plan_text_res =
       cp::TryRenderSourcePlan(graph, feature_sets, build.profile_chain);
@@ -107,24 +107,24 @@ std::expected<bool, project::Error> EmitConventionViolations(
     const bool cancelled =
         Agni::CurrentThreadBail() == Agni::ThreadBailKind::Cancelled;
     Agni::ClearThreadBail();
-    return std::unexpected(project::Error(
+    return std::unexpected(Project::Error(
         "PKG0002", cancelled ? "compilation cancelled" : "compilation stopped"));
   };
-    Agni::Source src{entry_pkg.entry.string(), read.m_Text, {}};
+    Agni::Source src{entry_pkg.m_Entry.string(), read.m_Text, {}};
     if (!src.TryValidate()) {
-      return std::unexpected(project::Error("PKG0002", "compilation stopped"));
+      return std::unexpected(Project::Error("PKG0002", "compilation stopped"));
     }
     const auto sp = Agni::TryReadSourcePlan(src, fs::path(), &plan_text);
     if (!sp) {
-      return std::unexpected(project::Error("PKG0002", "compilation stopped"));
+      return std::unexpected(Project::Error("PKG0002", "compilation stopped"));
     }
     std::vector<Agni::Token> tokens;
     Agni::Module mod;
     if (!Agni::TryLex(src, tokens) || !Agni::TryParse(src, tokens, mod)) {
-      return std::unexpected(project::Error("PKG0002", "compilation stopped"));
+      return std::unexpected(Project::Error("PKG0002", "compilation stopped"));
     }
     auto prog =
-        Agni::LoadProgram(src, std::move(mod), entry_pkg.entry.parent_path(),
+        Agni::LoadProgram(src, std::move(mod), entry_pkg.m_Entry.parent_path(),
                           sp.get(), build.selected);
     if (Agni::HasThreadBail()) {
       return bail_error();
@@ -137,7 +137,7 @@ std::expected<bool, project::Error> EmitConventionViolations(
     if (!Agni::TryCheckBorrows(prog, borrow_work) || Agni::HasThreadBail()) {
       return bail_error();
     }
-    findings = Agni::doc::CheckConventions(prog);
+    findings = Agni::Doc::CheckConventions(prog);
     if (Agni::HasThreadBail()) {
       return bail_error();
     }
@@ -160,21 +160,21 @@ std::expected<bool, project::Error> EmitConventionViolations(
   return true;
 }
 
-std::expected<int, project::Error> RunDocCommand(
-    const ProjectBuild& build, const project::FeatureSets& feature_sets,
+std::expected<int, Project::Error> RunDocCommand(
+    const ProjectBuild& build, const Project::FeatureSets& feature_sets,
     ProjectReport& report) {
   const auto& options = build.options;
   const auto& root = build.root;
   const auto& custom_cache_root = build.custom_cache_root;
   const bool custom_cache = !custom_cache_root.empty();
   const auto& graph = *report.graph;
-  const auto& entry = graph.packages.at(graph.entry);
+  const auto& entry = graph.m_Packages.at(graph.m_Entry);
   const auto doc_state_dir = std::string(".agni");
   if (!custom_cache) {
     if (const auto ok = Agni::TryRequireNoLinks(
             root, fs::path(doc_state_dir) / "compiler", "cache directory");
         !ok) {
-      return std::unexpected(project::Error("PKG0002", ok.error()));
+      return std::unexpected(Project::Error("PKG0002", ok.error()));
     }
   }
   const auto cache_root =
@@ -187,7 +187,7 @@ std::expected<int, project::Error> RunDocCommand(
     const auto abs_out = fs::absolute(options.doc_out, ec);
     if (ec) {
       return std::unexpected(
-          project::Error("PKG0002", "cannot resolve --out path"));
+          Project::Error("PKG0002", "cannot resolve --out path"));
     }
     site = abs_out.lexically_normal();
   }
@@ -199,13 +199,13 @@ std::expected<int, project::Error> RunDocCommand(
   auto plan = Agni::cli::PlanFile::Create(*plan_text_res);
   if (!plan) {
     const std::string code =
-        plan.error().code.empty() ? std::string("PKG0002") : plan.error().code;
+        plan.error().m_Code.empty() ? std::string("PKG0002") : plan.error().m_Code;
     report.Emit(1, code, plan.error().what());
     return 1;
   }
   std::vector<std::string> command{build.transport.compiler.string(),
                                    "doc",
-                                   entry.entry.string(),
+                                   entry.m_Entry.string(),
                                    "--source-plan",
                                    plan->Path().string(),
                                    "--cache-root",
@@ -227,7 +227,7 @@ std::expected<int, project::Error> RunDocCommand(
                                           nullptr,
                                           &build.transport.diag_environment);
   if (!captured) {
-    return std::unexpected(project::Error("PKG0002", captured.error()));
+    return std::unexpected(Project::Error("PKG0002", captured.error()));
   }
   report.compiler = std::move(*captured);
   report.phases.push_back(

@@ -424,7 +424,7 @@ Json Server::Hover(Document& document, const Json& params) {
   if (analysis->program && (found->m_Kind == SymbolReference::Kind::Method ||
                             found->m_Kind == SymbolReference::Kind::Function)) {
     std::string met;
-    std::optional<doc::ContractCard> hovered_contract;
+    std::optional<Doc::ContractCard> hovered_contract;
     for (const auto& unit : analysis->program->m_Units) {
       if (unit->m_Source->m_Path != found->m_Target) {
         continue;
@@ -437,7 +437,7 @@ Json Server::Hover(Document& document, const Json& params) {
         }
         if (!hovered_contract && function.m_PublicSymbol) {
           hovered_contract =
-              doc::DeriveContract(*analysis->program, *unit, function);
+              Doc::DeriveContract(*analysis->program, *unit, function);
         }
         for (const auto& text :
              SatisfiedRequirements(*analysis->program, *unit, function)) {
@@ -453,17 +453,17 @@ Json Server::Hover(Document& document, const Json& params) {
             const auto at = Describe(*unit, req).m_Declaration;
             if (at.m_Start == found->m_Declaration.m_Start &&
                 at.m_End == found->m_Declaration.m_End) {
-              auto card = doc::DeriveSignatureContract(*analysis->program, req);
+              auto card = Doc::DeriveSignatureContract(*analysis->program, req);
               if (iface.m_Name == "Allocator") {
-                card.alloc = doc::ContractLevel::kMay;
+                card.m_Alloc = Doc::ContractLevel::May;
               } else if (iface.m_Name == "Read" || iface.m_Name == "Write" ||
                          iface.m_Name == "Flush" || iface.m_Name == "Seek") {
-                card.blocks = doc::ContractLevel::kMay;
-                card.panics = doc::ContractLevel::kMay;
+                card.m_Blocks = Doc::ContractLevel::May;
+                card.m_Panics = Doc::ContractLevel::May;
               } else if (iface.m_Name != "Eq" && iface.m_Name != "Order" &&
                          iface.m_Name != "Hash" && iface.m_Name != "Describe" &&
                          iface.m_Name != "Copy" && iface.m_Name != "Operation") {
-                card.panics = doc::ContractLevel::kMay;
+                card.m_Panics = Doc::ContractLevel::May;
               }
               hovered_contract = card;
               break;
@@ -477,7 +477,7 @@ Json Server::Hover(Document& document, const Json& params) {
     }
     if (hovered_contract) {
       const std::string line =
-          "Contract: " + doc::ContractSummaryText(*hovered_contract);
+          "Contract: " + Doc::ContractSummaryText(*hovered_contract);
       documentation =
           line + (documentation.empty() ? "" : "\n\n" + documentation);
     }

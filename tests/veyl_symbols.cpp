@@ -40,14 +40,14 @@ std::set<size_t> offsets(const Json& item, const fs::path& path) {
 }
 
 void run(const fs::path& root) {
-    project::Package owner;
-    owner.root = fs::absolute(root);
-    owner.source_root = owner.root / "src";
-    owner.entry = owner.source_root / "main.agni";
-    const auto revision = owner.root / "revision";
-    const auto src = owner.root / "generated";
-    const auto input = owner.root / "ui/Settings.uix";
-    const auto native = owner.source_root / "app/types.agni";
+    Project::Package owner;
+    owner.m_Root = fs::absolute(root);
+    owner.m_SourceRoot = owner.m_Root / "src";
+    owner.m_Entry = owner.m_SourceRoot / "main.agni";
+    const auto revision = owner.m_Root / "revision";
+    const auto src = owner.m_Root / "generated";
+    const auto input = owner.m_Root / "ui/Settings.uix";
+    const auto native = owner.m_SourceRoot / "app/types.agni";
     const auto model = revision / "models/types.uix";
     const auto wrapper = src / "demo_settings.agni";
     const std::string ui = R"(@ui 2
@@ -94,7 +94,7 @@ fn change(view: &Settings) {
         return *content;
     };
     write(input, std::string("// UTF-8: \xc3\xa9\n") + ui);
-    write(owner.entry, consumer);
+    write(owner.m_Entry, consumer);
     write(wrapper, generated);
     write(native, native_text);
     write(model, model_text);
@@ -140,19 +140,19 @@ fn change(view: &Settings) {
         {"id":"app.types.Mode.light","file":"app/types.agni","native":"app::types::Mode.light","start":40,"end":49}
     ]})");
     auto refresh = [&]() {
-        const auto indexed = project::TryIndexSymbols(owner, "ui", revision, src);
+        const auto indexed = Project::TryIndexSymbols(owner, "ui", revision, src);
         expect(indexed.has_value(), indexed ? "" : indexed.error());
         return *indexed;
     };
     refresh();
     const auto file = revision / "symbols.json";
-    const auto notes = project::TryBindingNotes(
+    const auto notes = Project::TryBindingNotes(
         revision, fs::canonical(src), fs::canonical(wrapper).string() + ":2:20: error E0102");
     expect(notes.has_value(), notes ? "" : notes.error());
     expect(notes->find("Settings.uix:6:8: note: source of demo.Settings.selected") !=
                std::string::npos,
            "missing related UIX declaration");
-    const auto unrelated_notes = project::TryBindingNotes(revision, src, "user.agni:2:20: error");
+    const auto unrelated_notes = Project::TryBindingNotes(revision, src, "user.agni:2:20: error");
     expect(unrelated_notes && unrelated_notes->empty(), "unrelated diagnostic");
     auto stamp = fs::last_write_time(file);
     expect(!refresh() && fs::last_write_time(file) == stamp, "no-op rewrote index");
@@ -183,7 +183,7 @@ fn change(view: &Settings) {
                                                         text.find("selected)"),
                                                         text.rfind("selected")},
            "markup or string indexed");
-    expect(offsets(selected, owner.entry) == std::set<size_t>{consumer.find("selected(1);")},
+    expect(offsets(selected, owner.m_Entry) == std::set<size_t>{consumer.find("selected(1);")},
            "comment, string, or unrelated receiver indexed");
     expect(offsets(selected, wrapper) == std::set<size_t>{generated.find("selected")},
            "missing wrapper accessor");
@@ -199,17 +199,17 @@ fn change(view: &Settings) {
            "handler parameter");
     const auto& item = symbol(result, "app.types.Mode.light");
     expect(*item.StringAt("file") == fs::canonical(native).string(), "native declaration");
-    for (const auto& path : {model, owner.entry, input}) {
+    for (const auto& path : {model, owner.m_Entry, input}) {
         expect(offsets(item, path).size() == 1, "enum reference");
     }
-    write(owner.entry, "// shifted\n" + consumer);
+    write(owner.m_Entry, "// shifted\n" + consumer);
     expect(refresh(), "consumer-only edit ignored");
     const auto next_outcome = Agni::Protocol::TryParseJson(read(file));
     if (!next_outcome.m_Value) {
         throw std::runtime_error(next_outcome.m_Error);
     }
     const auto& next = *next_outcome.m_Value;
-    expect(offsets(symbol(next, "demo.Settings.selected"), owner.entry)
+    expect(offsets(symbol(next, "demo.Settings.selected"), owner.m_Entry)
                .contains(consumer.find("selected(1);") + 11),
            "stale location after edit");
 }

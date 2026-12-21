@@ -21,85 +21,91 @@
 #include "model/Unit.hpp"
 #include "source/Span.hpp"
 
-namespace Agni::snapshot_internal {
+namespace Agni::SnapshotInternal
+{
 
-Function* ResolveUnitFn(Unit& u, const SnapFnRef& ref);
+auto ResolveUnitFn(Unit& u, const SnapFnRef& ref) -> Function*;
 
-struct AstReader {
-  BinReader& r;
-  StdSnapshotUnitFixups* fixups = nullptr;
-  // Direct resolver used when decoding Program-level tables (where all live
-  // units already exist).
-  const StringUnorderedMap<size_t>* live_by_mod = nullptr;
-  Program* live_program = nullptr;
+struct AstReader
+{
+    BinReader& m_R;
+    StdSnapshotUnitFixups* m_Fixups = nullptr;
+    // Direct resolver used when decoding Program-level tables (where all live
+    // units already exist).
+    const StringUnorderedMap<size_t>* m_LiveByMod = nullptr;
+    Program* m_LiveProgram = nullptr;
 
-  SnapUnitRef ReadUnitRef();
-  SnapIfaceRef ReadIfaceRef();
-  SnapFnRef ReadFnRef(bool* wrapped = nullptr);
-  SnapStructRef ReadStructRef();
-  SnapEnumRef ReadEnumRef();
-  SnapConstRef ReadConstRef();
+    auto ReadUnitRef() -> SnapUnitRef;
+    auto ReadIfaceRef() -> SnapIfaceRef;
+    auto ReadFnRef(bool* wrapped = nullptr) -> SnapFnRef;
+    auto ReadStructRef() -> SnapStructRef;
+    auto ReadEnumRef() -> SnapEnumRef;
+    auto ReadConstRef() -> SnapConstRef;
 
-  Unit* ResolveUnit(const SnapUnitRef& ref) const;
-  std::pair<Unit*, const Interface*> ResolveIface(
-      const SnapIfaceRef& ref) const;
-  Function* ResolveFn(const SnapFnRef& ref) const;
-  const Structure* ResolveStruct(const SnapStructRef& ref) const;
-  const Enumeration* ResolveEnum(const SnapEnumRef& ref) const;
-  const Constant* ResolveConst(const SnapConstRef& ref) const;
+    [[nodiscard]]
+    auto ResolveUnit(const SnapUnitRef& ref) const -> Unit*;
+    [[nodiscard]]
+    auto ResolveIface(const SnapIfaceRef& ref) const -> std::pair<Unit*, const Interface*>;
+    [[nodiscard]]
+    auto ResolveFn(const SnapFnRef& ref) const -> Function*;
+    [[nodiscard]]
+    auto ResolveStruct(const SnapStructRef& ref) const -> const Structure*;
+    [[nodiscard]]
+    auto ResolveEnum(const SnapEnumRef& ref) const -> const Enumeration*;
+    [[nodiscard]]
+    auto ResolveConst(const SnapConstRef& ref) const -> const Constant*;
 
-  void ReadTargetPred(TargetPredicate& p);
-  void ReadTargetPreds(std::vector<TargetPredicate>& v);
-  void ReadBuiltinAnn(BuiltinAnnotation& a);
-  void ReadBuiltinAnns(std::vector<BuiltinAnnotation>& v);
-  void ReadUserAnn(UserAnnotation& u);
-  void ReadUserAnns(std::vector<UserAnnotation>& v);
+    void ReadTargetPred(TargetPredicate& p);
+    void ReadTargetPreds(std::vector<TargetPredicate>& v);
+    void ReadBuiltinAnn(BuiltinAnnotation& a);
+    void ReadBuiltinAnns(std::vector<BuiltinAnnotation>& v);
+    void ReadUserAnn(UserAnnotation& u);
+    void ReadUserAnns(std::vector<UserAnnotation>& v);
 
-  void ReadTypeArg(TypeArgument& a);
-  std::shared_ptr<const TypeArguments> ReadTypeArgs();
-  void ReadType(Type& t, bool own_traits);
-  void ReadOptType(OptionalType& ot);
+    void ReadTypeArg(TypeArgument& a);
+    auto ReadTypeArgs() -> std::shared_ptr<const TypeArguments>;
+    void ReadType(Type& t, bool ownTraits);
+    void ReadOptType(OptionalType& ot);
 
-  void ReadGenericParam(GenericParam& g);
-  void ReadGenericParams(std::vector<GenericParam>& v);
+    void ReadGenericParam(GenericParam& g);
+    void ReadGenericParams(std::vector<GenericParam>& v);
 
-  StorePlan ReadStorePlan();
+    auto ReadStorePlan() -> StorePlan;
 
-  std::pair<SnapFnRef, std::vector<Type>> ReadInstanceCallRaw();
+    auto ReadInstanceCallRaw() -> std::pair<SnapFnRef, std::vector<Type>>;
 
-  E ReadOptExpr();
+    auto ReadOptExpr() -> E;
 
-  void ReadMatchValuePattern(MatchValuePattern& vp);
+    void ReadMatchValuePattern(MatchValuePattern& vp);
 
-  std::shared_ptr<MatchPattern> ReadMatchPattern();
+    auto ReadMatchPattern() -> std::shared_ptr<MatchPattern>;
 
-  void ReadMatchArm(MatchArm& arm);
+    void ReadMatchArm(MatchArm& arm);
 
-  void ReadExpr(Expr& e);
+    void ReadExpr(Expr& e);
 
-  S ReadOptStmt();
+    auto ReadOptStmt() -> S;
 
-  void ReadStmt(Stmt& s);
+    void ReadStmt(Stmt& s);
 
-  void ReadReceiverView(ReceiverView& rv);
+    void ReadReceiverView(ReceiverView& rv);
 
-  // `as_poll`: `f` is an async fn's inline poll / next (write_function).
-  void ReadFunction(Function& f, bool as_poll = false);
+    // `as_poll`: `f` is an async fn's inline poll / next (write_function).
+    void ReadFunction(Function& f, bool asPoll = false);
 
-  void ReadField(Field& f);
+    void ReadField(Field& f);
 
-  void ReadStructure(Structure& s, bool is_program_owned, size_t struct_idx,
-                     Unit* fallback_std_unit = nullptr);
+    void ReadStructure(Structure& s, bool isProgramOwned, size_t structIdx, Unit* fallbackStdUnit = nullptr);
 
-  void ReadCapFormulas(CapFormulas& f, size_t param_count);
+    void ReadCapFormulas(CapFormulas& f, size_t paramCount);
 
-  void ReadEnumeration(Enumeration& e, bool is_program_owned, size_t enum_idx);
+    void ReadEnumeration(Enumeration& e, bool isProgramOwned, size_t enumIdx);
 
-  void ReadAssocType(AssociatedType& a);
+    void ReadAssocType(AssociatedType& a);
 
-  void ReadAssocConst(AssociatedConst& c);
+    void ReadAssocConst(AssociatedConst& c);
 
-  void ReadUnitBlob(Module& m, std::vector<Span>& inactive_spans);
+    void ReadUnitBlob(Module& m, std::vector<Span>& inactiveSpans);
 };
 
-}  // namespace Agni::snapshot_internal
+} // namespace Agni::SnapshotInternal

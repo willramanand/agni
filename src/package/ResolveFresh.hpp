@@ -13,18 +13,16 @@
 #include "package/Pins.hpp"
 #include "toml_include.hpp"
 
-namespace Agni::project::internal {
+namespace Agni::Project::Internal
+{
 
-[[nodiscard]] std::expected<Graph, Error> ResolveFreshGraph(
-    GitFetch git_fetch, const std::filesystem::path& root,
-    const toml::table* replacement = nullptr,
-    const std::vector<std::filesystem::path>& entries = {},
-    const std::filesystem::path& replaced = {},
-    const std::filesystem::path& logical_root = {},
-    const std::vector<std::filesystem::path>& logical_entries = {},
-    const std::map<std::pair<std::string, std::string>, GitKeepPin>* kept_pins =
-        nullptr,
-    const std::map<std::pair<std::string, std::string>, RegistryKeepPin>*
-        kept_reg_pins = nullptr);
+[[nodiscard]]
+auto ResolveFreshGraph(GitFetch gitFetch, const std::filesystem::path& root, const toml::table* replacement = nullptr,
+                       const std::vector<std::filesystem::path>& entries = {},
+                       const std::filesystem::path& replaced = {}, const std::filesystem::path& logicalRoot = {},
+                       const std::vector<std::filesystem::path>& logicalEntries = {},
+                       const std::map<std::pair<std::string, std::string>, GitKeepPin>* keptPins = nullptr,
+                       const std::map<std::pair<std::string, std::string>, RegistryKeepPin>* keptRegPins = nullptr)
+    -> std::expected<Graph, Error>;
 
-}  // namespace Agni::project::internal
+} // namespace Agni::Project::Internal

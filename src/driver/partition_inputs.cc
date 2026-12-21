@@ -81,33 +81,33 @@ std::expected<void, ReachabilityError> VerifyUnitInputs(
     }
     build_secret = *loaded;
   }
-  if (warm.reused && warm.cached && warm.cached->secret == build_secret &&
-      warm.cached->unit_inputs.size() == program.m_Units.size()) {
+  if (warm.reused && warm.cached && warm.cached->m_Secret == build_secret &&
+      warm.cached->m_UnitInputs.size() == program.m_Units.size()) {
     // Phase 4A + 7A: clean units and interface-unchanged dirty non-root units
     // keep their invariant interface surface hashes & unit_inputs; recompute
     // ONLY dirty units fresh!
-    if (warm.cached->interface_surface_hashes.size() == program.m_Units.size()) {
+    if (warm.cached->m_InterfaceSurfaceHashes.size() == program.m_Units.size()) {
       auto restored = std::make_unique<Program::InterfaceSurfaces>();
-      restored->m_Hashes = warm.cached->interface_surface_hashes;
-      restored->m_InterfaceFingerprints = warm.cached->interface_fingerprints;
+      restored->m_Hashes = warm.cached->m_InterfaceSurfaceHashes;
+      restored->m_InterfaceFingerprints = warm.cached->m_InterfaceFingerprints;
       if (warm.root_dirty) {
         restored->m_Hashes[0].clear();
         if (!restored->m_InterfaceFingerprints.empty()) {
           restored->m_InterfaceFingerprints[0] = {};
         }
       }
-      restored->m_UnitsByModule = warm.cached->units_by_module;
+      restored->m_UnitsByModule = warm.cached->m_UnitsByModule;
       program.m_InterfaceSurfaces = std::move(restored);
     }
-    unit_inputs = warm.cached->unit_inputs;
+    unit_inputs = warm.cached->m_UnitInputs;
     for (const std::size_t u : warm.dirty_units) {
       if (u < unit_inputs.size()) {
         unit_inputs[u] =
             UnitInputDigest(program, u, &timings.counters.bytes_hashed);
       }
     }
-    inputs.summary_reach = warm.cached->cached_summary_reach;
-    program.m_BodySummaries = warm.cached->cached_body_summaries.get();
+    inputs.summary_reach = warm.cached->m_CachedSummaryReach;
+    program.m_BodySummaries = warm.cached->m_CachedBodySummaries.get();
   } else if (summaries) {
     bool stale = false;
     timings.measure("summary_verify", [&] {

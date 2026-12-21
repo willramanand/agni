@@ -39,7 +39,7 @@
 namespace Agni::cli {
 namespace {
 namespace fs = std::filesystem;
-namespace cp = Agni::project;
+namespace cp = Agni::Project;
 struct IntegrationOutcome {
   bool completed = false;
   CompileResult result;
@@ -109,7 +109,7 @@ std::expected<CompileResult, cp::Error> RunBundledProgram(
 
 std::expected<int, cp::Error> RunTestCommand(
     ProjectReport& report, const ProjectBuild& project_build,
-    const project::FeatureSets& feature_sets, const std::string& test_filter) {
+    const Project::FeatureSets& feature_sets, const std::string& test_filter) {
   const auto& options = project_build.options;
   const auto& root = project_build.root;
   const size_t test_workers =
@@ -156,7 +156,7 @@ std::expected<int, cp::Error> RunTestCommand(
       }));
   const TestPackage tests(*report.graph);
   const std::string& package_name =
-      report.graph->packages.at(report.graph->entry).name;
+      report.graph->m_Packages.at(report.graph->m_Entry).m_Name;
   if (!tests.HasAlias() && !files.empty()) {
     std::cerr << Agni::k_ToolName << ": warning: package name '" << package_name
               << "' is not an import alias, so tests/*.agni cannot import the "

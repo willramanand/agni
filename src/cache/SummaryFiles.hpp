@@ -8,14 +8,14 @@
 #include "model/BodySummary.hpp"
 #include "model/SummaryStale.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 // Returns SummaryStale if either file is missing or invalid.
-[[nodiscard]] std::expected<SummaryFile, SummaryStale> ReadSummariesChecked(
-    const Digest& secret, const std::filesystem::path& file,
-    const std::filesystem::path& size_file);
-std::optional<SummaryFile> ReadSummaries(
-    const Digest& secret, const std::filesystem::path& file,
-    const std::filesystem::path& size_file);
+[[nodiscard]]
+auto ReadSummariesChecked(const Digest& secret, const std::filesystem::path& file,
+                          const std::filesystem::path& sizeFile) -> std::expected<SummaryFile, SummaryStale>;
+auto ReadSummaries(const Digest& secret, const std::filesystem::path& file, const std::filesystem::path& sizeFile)
+    -> std::optional<SummaryFile>;
 
-}  // namespace Agni
+} // namespace Agni

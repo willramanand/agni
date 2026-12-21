@@ -25,596 +25,680 @@
 #include "model/SummaryStale.hpp"
 #include "model/SurfaceHash.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-using cache_internal::DigestBytes;
-namespace {
-constexpr std::string_view kSummaryHeaderV3 = "crux-summary-3\n";
-constexpr std::string_view kSummaryMacDomainV3 = "crux-summary-mac-3\n";
-constexpr std::string_view kSummaryHeaderV4 = "crux-summary-4\n";
-constexpr std::string_view kSummaryMacDomainV4 = "crux-summary-mac-4\n";
-constexpr std::string_view kSummaryHeaderV5 = "crux-summary-5\n";
-constexpr std::string_view kSummaryMacDomainV5 = "crux-summary-mac-5\n";
-constexpr std::string_view kSizeHeader = "crux-summary-size-1 ";
-constexpr std::string_view kSizeMacDomain = "crux-summary-size-mac-1\n";
-constexpr size_t kHexDigits = 2 * k_HashSize;
+using CacheInternal::DigestBytes;
+namespace
+{
+constexpr std::string_view k_SummaryHeaderV3 = "crux-summary-3\n";
+constexpr std::string_view k_SummaryMacDomainV3 = "crux-summary-mac-3\n";
+constexpr std::string_view k_SummaryHeaderV4 = "crux-summary-4\n";
+constexpr std::string_view k_SummaryMacDomainV4 = "crux-summary-mac-4\n";
+constexpr std::string_view k_SummaryHeaderV5 = "crux-summary-5\n";
+constexpr std::string_view k_SummaryMacDomainV5 = "crux-summary-mac-5\n";
+constexpr std::string_view k_SizeHeader = "crux-summary-size-1 ";
+constexpr std::string_view k_SizeMacDomain = "crux-summary-size-mac-1\n";
+constexpr size_t k_HexDigits = 2 * k_HashSize;
 
-constexpr std::array<std::string_view, 13> kSummaryEffectWireNames{
-    "type_instance",    "tuple",          "result_shape",    "dynamic_call",
-    "generic_call",     "closure",        "async_operation", "async_poll",
-    "operation_poll",   "write_instance", "diagnostic",      "registry",
-    "borrow_diagnostic"};
-static_assert(kSummaryEffectWireNames.size() ==
-              static_cast<size_t>(SummaryEffect::Count));
+constexpr std::array<std::string_view, 13> k_SummaryEffectWireNames{
+    "type_instance", "tuple",           "result_shape",     "dynamic_call",   "generic_call",
+    "closure",       "async_operation", "async_poll",       "operation_poll", "write_instance",
+    "diagnostic",    "registry",        "borrow_diagnostic"};
+static_assert(k_SummaryEffectWireNames.size() == static_cast<size_t>(SummaryEffect::Count));
 
-std::optional<SummaryEffect> ParseEffectKind(std::string_view name) {
-  for (size_t i = 0; i <= static_cast<size_t>(SummaryEffect::WriteInstance);
-       ++i) {
-    if (kSummaryEffectWireNames[i] == name) {
-      return static_cast<SummaryEffect>(i);
+auto ParseEffectKind(std::string_view name) -> std::optional<SummaryEffect>
+{
+    for (size_t i = 0; i <= static_cast<size_t>(SummaryEffect::WriteInstance); ++i)
+    {
+        if (k_SummaryEffectWireNames[i] == name)
+        {
+            return static_cast<SummaryEffect>(i);
+        }
     }
-  }
-  return std::nullopt;
-}
-
-Digest SummaryMac(const Digest& secret, std::string_view domain,
-                  std::string_view body) {
-  Hasher hasher(secret);
-  hasher.Update(domain).Update(body);
-  return hasher.GetDigest();
-}
-std::optional<Digest> ParseDigest(std::string_view text) {
-  if (text.size() != kHexDigits) {
     return std::nullopt;
-  }
-  Digest digest{};
-  for (size_t i = 0; i < k_HashSize; ++i) {
-    unsigned value = 0;
-    for (size_t j = 0; j < 2; ++j) {
-      const char c = text[2 * i + j];
-      unsigned nibble = 0;
-      if (c >= '0' && c <= '9') {
-        nibble = static_cast<unsigned>(c - '0');
-      } else if (c >= 'a' && c <= 'f') {
-        nibble = static_cast<unsigned>(c - 'a' + 10);
-      } else {
+}
+
+auto SummaryMac(const Digest& secret, std::string_view domain, std::string_view body) -> Digest
+{
+    Hasher hasher(secret);
+    hasher.Update(domain).Update(body);
+    return hasher.GetDigest();
+}
+auto ParseDigest(std::string_view text) -> std::optional<Digest>
+{
+    if (text.size() != k_HexDigits)
+    {
         return std::nullopt;
-      }
-      value = value * 16 + nibble;
     }
-    digest[i] = static_cast<unsigned char>(value);
-  }
-  return digest;
+    Digest digest{};
+    for (size_t i = 0; i < k_HashSize; ++i)
+    {
+        unsigned value = 0;
+        for (size_t j = 0; j < 2; ++j)
+        {
+            const char k_C = text[2 * i + j];
+            unsigned nibble = 0;
+            if (k_C >= '0' && k_C <= '9')
+            {
+                nibble = static_cast<unsigned>(k_C - '0');
+            }
+            else if (k_C >= 'a' && k_C <= 'f')
+            {
+                nibble = static_cast<unsigned>(k_C - 'a' + 10);
+            }
+            else
+            {
+                return std::nullopt;
+            }
+            value = value * 16 + nibble;
+        }
+        digest[i] = static_cast<unsigned char>(value);
+    }
+    return digest;
 }
 // Decimal without sign or leading zeros, at most `limit`.
-std::optional<size_t> ParseCount(std::string_view text, size_t limit) {
-  if (text.empty() || text.size() > 20 || (text.size() > 1 && text[0] == '0')) {
-    return std::nullopt;
-  }
-  size_t value = 0;
-  const auto [end, error] =
-      std::from_chars(text.data(), text.data() + text.size(), value);
-  if (error != std::errc{} || end != text.data() + text.size() ||
-      value > limit) {
-    return std::nullopt;
-  }
-  return value;
+auto ParseCount(std::string_view text, size_t limit) -> std::optional<size_t>
+{
+    if (text.empty() || text.size() > 20 || (text.size() > 1 && text[0] == '0'))
+    {
+        return std::nullopt;
+    }
+    size_t value = 0;
+    const auto [end, k_Error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (k_Error != std::errc{} || end != text.data() + text.size() || value > limit)
+    {
+        return std::nullopt;
+    }
+    return value;
 }
 // The next `\n`-terminated line (without it), or nothing at the end / on a
 // missing newline.
-std::optional<std::string_view> NextLine(std::string_view& bytes) {
-  const auto end = bytes.find('\n');
-  if (end == std::string_view::npos) {
-    return std::nullopt;
-  }
-  const auto line = bytes.substr(0, end);
-  bytes.remove_prefix(end + 1);
-  return line;
+auto NextLine(std::string_view& bytes) -> std::optional<std::string_view>
+{
+    const auto end = bytes.find('\n');
+    if (end == std::string_view::npos)
+    {
+        return std::nullopt;
+    }
+    const auto k_Line = bytes.substr(0, end);
+    bytes.remove_prefix(end + 1);
+    return k_Line;
 }
 // Splits off the text up to the next space.
-std::optional<std::string_view> Word(std::string_view& line) {
-  const auto end = line.find(' ');
-  if (end == std::string_view::npos) {
-    return std::nullopt;
-  }
-  const auto token = line.substr(0, end);
-  line.remove_prefix(end + 1);
-  return token;
+auto Word(std::string_view& line) -> std::optional<std::string_view>
+{
+    const auto end = line.find(' ');
+    if (end == std::string_view::npos)
+    {
+        return std::nullopt;
+    }
+    const auto k_Token = line.substr(0, end);
+    line.remove_prefix(end + 1);
+    return k_Token;
 }
-Digest SizeMac(const Digest& secret, uint64_t size) {
-  Hasher hasher(secret);
-  hasher.Update(kSizeMacDomain).Update(std::to_string(size));
-  return hasher.GetDigest();
+auto SizeMac(const Digest& secret, uint64_t size) -> Digest
+{
+    Hasher hasher(secret);
+    hasher.Update(k_SizeMacDomain).Update(std::to_string(size));
+    return hasher.GetDigest();
 }
 // "<start>:<end>" with start < end <= summary_offset_limit, or "-".
-bool ParseBodySpan(std::string_view text, SummaryFunction& function) {
-  if (text == "-") {
+auto ParseBodySpan(std::string_view text, SummaryFunction& function) -> bool
+{
+    if (text == "-")
+    {
+        return true;
+    }
+    const auto k_Colon = text.find(':');
+    if (k_Colon == std::string_view::npos)
+    {
+        return false;
+    }
+    const auto k_Start = ParseCount(text.substr(0, k_Colon), k_SummaryOffsetLimit);
+    const auto end = ParseCount(text.substr(k_Colon + 1), k_SummaryOffsetLimit);
+    if (!k_Start || !end || *k_Start >= *end)
+    {
+        return false;
+    }
+    function.m_BodyStart = static_cast<uint32_t>(*k_Start);
+    function.m_BodyEnd = static_cast<uint32_t>(*end);
     return true;
-  }
-  const auto colon = text.find(':');
-  if (colon == std::string_view::npos) {
-    return false;
-  }
-  const auto start = ParseCount(text.substr(0, colon), kSummaryOffsetLimit);
-  const auto end = ParseCount(text.substr(colon + 1), kSummaryOffsetLimit);
-  if (!start || !end || *start >= *end) {
-    return false;
-  }
-  function.m_BodyStart = static_cast<uint32_t>(*start);
-  function.m_BodyEnd = static_cast<uint32_t>(*end);
-  return true;
 }
-std::optional<std::string_view> ParseSizedField(std::string_view& line,
-                                                size_t max_len,
-                                                bool require_trailing_space) {
-  const auto colon = line.find(':');
-  if (colon == std::string_view::npos) {
-    return std::nullopt;
-  }
-  const auto len = ParseCount(line.substr(0, colon), max_len);
-  if (!len || line.size() - colon - 1 < *len) {
-    return std::nullopt;
-  }
-  const auto value = line.substr(colon + 1, *len);
-  line.remove_prefix(colon + 1 + *len);
-  if (require_trailing_space) {
-    if (line.empty() || line[0] != ' ') {
-      return std::nullopt;
-    }
-    line.remove_prefix(1);
-  }
-  return value;
-}
-}  // namespace
-std::string FormatSummaries(const Digest& secret, const SummaryFile& file) {
-  std::string body;
-  bool has_surface_deps = false;
-  for (const auto& unit : file.m_Units) {
-    if (unit.m_Effects.size() > k_SummaryEffectLimit ||
-        unit.m_SurfaceDeps.size() > kSummaryUnitLimit ||
-        unit.m_InferredViews.size() > kSummaryFunctionLimit ||
-        !std::all_of(unit.m_Effects.begin(), unit.m_Effects.end(),
-                     ValidateRecordedEffect)) {
-      continue;
-    }
-    bool sdeps_ok = true;
-    std::unordered_set<std::string> seen_sdeps;
-    seen_sdeps.reserve(unit.m_SurfaceDeps.size());
-    for (const auto& sd : unit.m_SurfaceDeps) {
-      if (!ValidSurfaceMask(sd.m_ConsumedMask) ||
-          DigestEqual(sd.m_UnitKey, unit.m_Predict) ||
-          !seen_sdeps.emplace(DigestBytes(sd.m_UnitKey)).second) {
-        sdeps_ok = false;
-        break;
-      }
-    }
-    if (!sdeps_ok) {
-      continue;
-    }
-    if (!unit.m_SurfaceDeps.empty() || !unit.m_InferredViews.empty()) {
-      has_surface_deps = true;
-    }
-    body += "unit " + ToHex(unit.m_Predict) + ' ' + ToHex(unit.m_Input) + ' ' +
-            ToHex(unit.m_Source) + ' ' + std::to_string(unit.m_Functions.size()) +
-            '\n';
-    for (const auto& f : unit.m_Functions) {
-      body += "fn " + std::to_string(f.m_Index) + ' ';
-      if (f.m_Replaces.empty()) {
-        body += '-';
-      }
-      for (const bool bit : f.m_Replaces) {
-        body += bit ? '1' : '0';
-      }
-      if (f.m_BodyEnd != 0) {
-        body += ' ' + std::to_string(f.m_BodyStart) + ':' +
-                std::to_string(f.m_BodyEnd);
-      } else {
-        body += " -";
-      }
-      body += ' ' + std::to_string(f.m_Name.size()) + ':' + f.m_Name + '\n';
-    }
-    for (const auto& dep : unit.m_Deps) {
-      body += "dep " + ToHex(dep) + '\n';
-    }
-    for (const auto& fx : unit.m_Effects) {
-      const auto kind_name =
-          kSummaryEffectWireNames[static_cast<size_t>(fx.m_Kind)];
-      body += "fx ";
-      body.append(kind_name);
-      body += ' ' + std::to_string(fx.m_Primary.size()) + ':' + fx.m_Primary + ' ' +
-              std::to_string(fx.m_Member.size()) + ':' + fx.m_Member + ' ' +
-              std::to_string(fx.m_Args.size());
-      for (const auto& arg : fx.m_Args) {
-        body += ' ' + std::to_string(arg.size()) + ':' + arg;
-      }
-      body += '\n';
-    }
-    for (const auto& sd : unit.m_SurfaceDeps) {
-      body += "sdep " + ToHex(sd.m_UnitKey) + ' ' +
-              std::to_string(static_cast<unsigned>(sd.m_ConsumedMask)) + ' ' +
-              (sd.m_ReplaceBit ? '1' : '0') + ' ' + ToHex(sd.m_Surface.m_Decl) +
-              ' ' + ToHex(sd.m_Surface.m_Layout) + ' ' +
-              ToHex(sd.m_Surface.m_BorrowExport) + ' ' +
-              ToHex(sd.m_Surface.m_InlineBody) + '\n';
-    }
-    for (const auto& iv : unit.m_InferredViews) {
-      body += "irv " + std::to_string(iv.m_FnIndex) + ' ' +
-              std::to_string(iv.m_LinkName.size()) + ':' + iv.m_LinkName + ' ' +
-              (iv.m_IsSynthesized ? '1' : '0') + ' ' +
-              (iv.m_View.m_Active ? '1' : '0') + ' ' +
-              std::to_string(iv.m_View.m_Entries.size());
-      for (const auto& e : iv.m_View.m_Entries) {
-        body += ' ' + std::to_string(e.m_Exclusive ? 1 : 0) + ' ' +
-                std::to_string(e.m_FieldIndices.size());
-        for (const size_t idx : e.m_FieldIndices) {
-          body += ' ' + std::to_string(idx);
-        }
-      }
-      body += '\n';
-    }
-  }
-  const std::string_view hdr =
-      has_surface_deps ? kSummaryHeaderV5 : kSummaryHeaderV4;
-  const std::string_view mac_dom =
-      has_surface_deps ? kSummaryMacDomainV5 : kSummaryMacDomainV4;
-  return std::string(hdr) + "mac " + ToHex(SummaryMac(secret, mac_dom, body)) +
-         '\n' + body;
-}
-
-std::optional<SummaryFile> ParseSummaries(const Digest& secret,
-                                          std::string_view bytes,
-                                          size_t max_bytes) {
-  if (bytes.size() > max_bytes) {
-    return std::nullopt;
-  }
-  bool allow_effects = false;
-  bool allow_surface_deps = false;
-  std::string_view mac_domain;
-  if (bytes.starts_with(kSummaryHeaderV5)) {
-    bytes.remove_prefix(kSummaryHeaderV5.size());
-    mac_domain = kSummaryMacDomainV5;
-    allow_effects = true;
-    allow_surface_deps = true;
-  } else if (bytes.starts_with(kSummaryHeaderV4)) {
-    bytes.remove_prefix(kSummaryHeaderV4.size());
-    mac_domain = kSummaryMacDomainV4;
-    allow_effects = true;
-  } else if (bytes.starts_with(kSummaryHeaderV3)) {
-    bytes.remove_prefix(kSummaryHeaderV3.size());
-    mac_domain = kSummaryMacDomainV3;
-  } else {
-    return std::nullopt;
-  }
-  constexpr std::string_view kMacTag = "mac ";
-  if (bytes.size() < kMacTag.size() + kHexDigits + 1 ||
-      !bytes.starts_with(kMacTag) ||
-      bytes[kMacTag.size() + kHexDigits] != '\n') {
-    return std::nullopt;
-  }
-  const auto recorded = ParseDigest(bytes.substr(kMacTag.size(), kHexDigits));
-  if (!recorded) {
-    return std::nullopt;
-  }
-  bytes.remove_prefix(kMacTag.size() + kHexDigits + 1);
-  // Authenticate before parsing: an unauthenticated body is never interpreted.
-  if (!DigestEqual(*recorded, SummaryMac(secret, mac_domain, bytes))) {
-    return std::nullopt;
-  }
-  SummaryFile file;
-  std::unordered_map<std::string, bool> seen, seen_source;
-  while (!bytes.empty()) {
-    auto line = NextLine(bytes);
-    if (!line || !line->starts_with("unit ") ||
-        file.m_Units.size() >= kSummaryUnitLimit) {
-      return std::nullopt;
-    }
-    line->remove_prefix(5);
-    const auto predict_text = Word(*line);
-    const auto input_text = Word(*line);
-    const auto source_text = Word(*line);
-    if (!predict_text || !input_text || !source_text) {
-      return std::nullopt;
-    }
-    const auto predict = ParseDigest(*predict_text);
-    const auto input = ParseDigest(*input_text);
-    const auto source = ParseDigest(*source_text);
-    const auto count = ParseCount(*line, kSummaryFunctionLimit);
-    if (!predict || !input || !source || !count || *count > bytes.size() / 5 ||
-        !seen.emplace(DigestBytes(*predict), true).second ||
-        !seen_source.emplace(DigestBytes(*source), true).second) {
-      return std::nullopt;
-    }
-    UnitSummary unit{*predict, *input, *source, {}, {}, {}, {}, {}};
-    for (size_t i = 0; i < *count; ++i) {
-      auto fn = NextLine(bytes);
-      if (!fn || !fn->starts_with("fn ")) {
+auto ParseSizedField(std::string_view& line, size_t maxLen, bool requireTrailingSpace)
+    -> std::optional<std::string_view>
+{
+    const auto k_Colon = line.find(':');
+    if (k_Colon == std::string_view::npos)
+    {
         return std::nullopt;
-      }
-      fn->remove_prefix(3);
-      const auto index_text = Word(*fn);
-      const auto bits = Word(*fn);
-      const auto span_text = Word(*fn);
-      if (!index_text || !bits || !span_text) {
+    }
+    const auto k_Len = ParseCount(line.substr(0, k_Colon), maxLen);
+    if (!k_Len || line.size() - k_Colon - 1 < *k_Len)
+    {
         return std::nullopt;
-      }
-      const auto index = ParseCount(*index_text, kSummaryFunctionLimit - 1);
-      if (!index ||
-          (!unit.m_Functions.empty() && *index <= unit.m_Functions.back().m_Index)) {
-        return std::nullopt;
-      }
-      SummaryFunction function;
-      function.m_Index = static_cast<uint32_t>(*index);
-      if (!ParseBodySpan(*span_text, function)) {
-        return std::nullopt;
-      }
-      if (*bits != "-") {
-        if (bits->empty() || bits->size() > kSummaryParameterLimit) {
-          return std::nullopt;
-        }
-        for (const char c : *bits) {
-          if (c != '0' && c != '1') {
+    }
+    const auto k_Value = line.substr(k_Colon + 1, *k_Len);
+    line.remove_prefix(k_Colon + 1 + *k_Len);
+    if (requireTrailingSpace)
+    {
+        if (line.empty() || line[0] != ' ')
+        {
             return std::nullopt;
-          }
-          function.m_Replaces.push_back(c == '1');
         }
-      }
-      const auto colon = fn->find(':');
-      if (colon == std::string_view::npos) {
-        return std::nullopt;
-      }
-      const auto length = ParseCount(fn->substr(0, colon), kSummaryNameLimit);
-      if (!length || fn->size() - colon - 1 != *length) {
-        return std::nullopt;
-      }
-      function.m_Name = std::string(fn->substr(colon + 1));
-      unit.m_Functions.push_back(std::move(function));
+        line.remove_prefix(1);
     }
-    // P2 a4b: the unit's copy deps, strictly ascending (hex order = byte
-    // order). a7: never the unit itself (summary_copies skips copies from the
-    // own unit), so a self dep is forged or corrupt: the file is refused like
-    // any other grammar break.
-    constexpr std::string_view kDepTag = "dep ";
-    while (bytes.starts_with(kDepTag)) {
-      auto dep = NextLine(bytes);
-      if (!dep || unit.m_Deps.size() >= kSummaryUnitLimit) {
-        return std::nullopt;
-      }
-      dep->remove_prefix(kDepTag.size());
-      const auto digest = ParseDigest(*dep);
-      if (!digest || *digest == unit.m_Predict ||
-          (!unit.m_Deps.empty() && !(unit.m_Deps.back() < *digest))) {
-        return std::nullopt;
-      }
-      unit.m_Deps.push_back(*digest);
+    return k_Value;
+}
+} // namespace
+auto FormatSummaries(const Digest& secret, const SummaryFile& file) -> std::string
+{
+    std::string body;
+    bool hasSurfaceDeps = false;
+    for (const auto& unit : file.m_Units)
+    {
+        if (unit.m_Effects.size() > k_SummaryEffectLimit || unit.m_SurfaceDeps.size() > k_SummaryUnitLimit ||
+            unit.m_InferredViews.size() > k_SummaryFunctionLimit ||
+            !std::all_of(unit.m_Effects.begin(), unit.m_Effects.end(), ValidateRecordedEffect))
+        {
+            continue;
+        }
+        bool sdepsOk = true;
+        std::unordered_set<std::string> seenSdeps;
+        seenSdeps.reserve(unit.m_SurfaceDeps.size());
+        for (const auto& sd : unit.m_SurfaceDeps)
+        {
+            if (!ValidSurfaceMask(sd.m_ConsumedMask) || DigestEqual(sd.m_UnitKey, unit.m_Predict) ||
+                !seenSdeps.emplace(DigestBytes(sd.m_UnitKey)).second)
+            {
+                sdepsOk = false;
+                break;
+            }
+        }
+        if (!sdepsOk)
+        {
+            continue;
+        }
+        if (!unit.m_SurfaceDeps.empty() || !unit.m_InferredViews.empty())
+        {
+            hasSurfaceDeps = true;
+        }
+        body += "unit " + ToHex(unit.m_Predict) + ' ' + ToHex(unit.m_Input) + ' ' + ToHex(unit.m_Source) + ' ' +
+                std::to_string(unit.m_Functions.size()) + '\n';
+        for (const auto& f : unit.m_Functions)
+        {
+            body += "fn " + std::to_string(f.m_Index) + ' ';
+            if (f.m_Replaces.empty())
+            {
+                body += '-';
+            }
+            for (const bool k_Bit : f.m_Replaces)
+            {
+                body += k_Bit ? '1' : '0';
+            }
+            if (f.m_BodyEnd != 0)
+            {
+                body += ' ' + std::to_string(f.m_BodyStart) + ':' + std::to_string(f.m_BodyEnd);
+            }
+            else
+            {
+                body += " -";
+            }
+            body += ' ' + std::to_string(f.m_Name.size()) + ':' + f.m_Name + '\n';
+        }
+        for (const auto& dep : unit.m_Deps)
+        {
+            body += "dep " + ToHex(dep) + '\n';
+        }
+        for (const auto& fx : unit.m_Effects)
+        {
+            const auto k_KindName = k_SummaryEffectWireNames[static_cast<size_t>(fx.m_Kind)];
+            body += "fx ";
+            body.append(k_KindName);
+            body += ' ' + std::to_string(fx.m_Primary.size()) + ':' + fx.m_Primary + ' ' +
+                    std::to_string(fx.m_Member.size()) + ':' + fx.m_Member + ' ' + std::to_string(fx.m_Args.size());
+            for (const auto& arg : fx.m_Args)
+            {
+                body += ' ' + std::to_string(arg.size()) + ':' + arg;
+            }
+            body += '\n';
+        }
+        for (const auto& sd : unit.m_SurfaceDeps)
+        {
+            body += "sdep " + ToHex(sd.m_UnitKey) + ' ' + std::to_string(static_cast<unsigned>(sd.m_ConsumedMask)) +
+                    ' ' + (sd.m_ReplaceBit ? '1' : '0') + ' ' + ToHex(sd.m_Surface.m_Decl) + ' ' +
+                    ToHex(sd.m_Surface.m_Layout) + ' ' + ToHex(sd.m_Surface.m_BorrowExport) + ' ' +
+                    ToHex(sd.m_Surface.m_InlineBody) + '\n';
+        }
+        for (const auto& iv : unit.m_InferredViews)
+        {
+            body += "irv " + std::to_string(iv.m_FnIndex) + ' ' + std::to_string(iv.m_LinkName.size()) + ':' +
+                    iv.m_LinkName + ' ' + (iv.m_IsSynthesized ? '1' : '0') + ' ' + (iv.m_View.m_Active ? '1' : '0') +
+                    ' ' + std::to_string(iv.m_View.m_Entries.size());
+            for (const auto& e : iv.m_View.m_Entries)
+            {
+                body += ' ' + std::to_string(e.m_Exclusive ? 1 : 0) + ' ' + std::to_string(e.m_FieldIndices.size());
+                for (const size_t k_Idx : e.m_FieldIndices)
+                {
+                    body += ' ' + std::to_string(k_Idx);
+                }
+            }
+            body += '\n';
+        }
     }
-    // L4.2 (v4 only): bounded "fx <kind> <plen>:<primary> <mlen>:<member>
-    // <arg_count>
-    // [<alen>:<arg>...]\n".
-    constexpr std::string_view kFxTag = "fx ";
-    while (bytes.starts_with(kFxTag)) {
-      if (!allow_effects) {
+    const std::string_view k_Hdr = hasSurfaceDeps ? k_SummaryHeaderV5 : k_SummaryHeaderV4;
+    const std::string_view k_MacDom = hasSurfaceDeps ? k_SummaryMacDomainV5 : k_SummaryMacDomainV4;
+    return std::string(k_Hdr) + "mac " + ToHex(SummaryMac(secret, k_MacDom, body)) + '\n' + body;
+}
+
+auto ParseSummaries(const Digest& secret, std::string_view bytes, size_t maxBytes) -> std::optional<SummaryFile>
+{
+    if (bytes.size() > maxBytes)
+    {
         return std::nullopt;
-      }
-      auto fx = NextLine(bytes);
-      if (!fx || unit.m_Effects.size() >= k_SummaryEffectLimit) {
-        return std::nullopt;
-      }
-      fx->remove_prefix(kFxTag.size());
-      const auto kind_text = Word(*fx);
-      if (!kind_text) {
-        return std::nullopt;
-      }
-      const auto kind = ParseEffectKind(*kind_text);
-      if (!kind) {
-        return std::nullopt;
-      }
-      const auto primary = ParseSizedField(*fx, k_SummaryEffectStrLimit, true);
-      const auto member = ParseSizedField(*fx, k_SummaryEffectStrLimit, true);
-      if (!primary || !member) {
-        return std::nullopt;
-      }
-      std::optional<size_t> arg_count;
-      const auto space = fx->find(' ');
-      if (space == std::string_view::npos) {
-        arg_count = ParseCount(*fx, k_SummaryEffectArgLimit);
-        fx->remove_prefix(fx->size());
-      } else {
-        arg_count = ParseCount(fx->substr(0, space), k_SummaryEffectArgLimit);
-        if (!arg_count || *arg_count == 0) {
-          return std::nullopt;
-        }
-        fx->remove_prefix(space + 1);
-      }
-      if (!arg_count || *arg_count > fx->size() / 2) {
-        return std::nullopt;
-      }
-      if (*arg_count == 0 && !fx->empty()) {
-        return std::nullopt;
-      }
-      RecordedEffect effect;
-      effect.m_Kind = *kind;
-      effect.m_Primary = std::string(*primary);
-      effect.m_Member = std::string(*member);
-      effect.m_Args.reserve(*arg_count);
-      for (size_t a = 0; a < *arg_count; ++a) {
-        const bool need_space = (a + 1 < *arg_count);
-        const auto arg =
-            ParseSizedField(*fx, k_SummaryEffectStrLimit, need_space);
-        if (!arg) {
-          return std::nullopt;
-        }
-        effect.m_Args.emplace_back(*arg);
-      }
-      if (!fx->empty() || !ValidateRecordedEffect(effect)) {
-        return std::nullopt;
-      }
-      unit.m_Effects.push_back(std::move(effect));
     }
-    // L4.4 (v5 only): bounded split surface deps for early cutoff.
-    constexpr std::string_view kSdepTag = "sdep ";
-    std::unordered_set<std::string> seen_sdeps;
-    while (bytes.starts_with(kSdepTag)) {
-      if (!allow_surface_deps ||
-          unit.m_SurfaceDeps.size() >= kSummaryUnitLimit) {
-        return std::nullopt;
-      }
-      auto sd_line = NextLine(bytes);
-      if (!sd_line) {
-        return std::nullopt;
-      }
-      sd_line->remove_prefix(kSdepTag.size());
-      const auto unit_key_tok = Word(*sd_line);
-      const auto mask_tok = Word(*sd_line);
-      const auto rep_tok = Word(*sd_line);
-      const auto decl_tok = Word(*sd_line);
-      const auto layout_tok = Word(*sd_line);
-      const auto borrow_tok = Word(*sd_line);
-      if (!unit_key_tok || !mask_tok || !rep_tok || !decl_tok || !layout_tok ||
-          !borrow_tok || sd_line->empty()) {
-        return std::nullopt;
-      }
-      const auto unit_key = ParseDigest(*unit_key_tok);
-      const auto mask =
-          ParseCount(*mask_tok, SurfaceFacetMask(SurfaceFacet::All));
-      const auto decl = ParseDigest(*decl_tok);
-      const auto layout = ParseDigest(*layout_tok);
-      const auto borrow_export = ParseDigest(*borrow_tok);
-      const auto inline_body = ParseDigest(*sd_line);
-      if (!unit_key || !mask ||
-          !ValidSurfaceMask(static_cast<uint8_t>(*mask)) ||
-          (*rep_tok != "0" && *rep_tok != "1") || !decl || !layout ||
-          !borrow_export || !inline_body ||
-          DigestEqual(*unit_key, unit.m_Predict) ||
-          !seen_sdeps.emplace(DigestBytes(*unit_key)).second) {
-        return std::nullopt;
-      }
-      SurfaceDependency sd;
-      sd.m_UnitKey = *unit_key;
-      sd.m_ConsumedMask = static_cast<uint8_t>(*mask);
-      sd.m_ReplaceBit = (*rep_tok == "1");
-      sd.m_Surface = {*decl, *layout, *borrow_export, *inline_body};
-      unit.m_SurfaceDeps.push_back(sd);
+    bool allowEffects = false;
+    bool allowSurfaceDeps = false;
+    std::string_view macDomain;
+    if (bytes.starts_with(k_SummaryHeaderV5))
+    {
+        bytes.remove_prefix(k_SummaryHeaderV5.size());
+        macDomain = k_SummaryMacDomainV5;
+        allowEffects = true;
+        allowSurfaceDeps = true;
     }
-    // L-OWN.8 (v5 only): package-internal inferred receiver views (never hashed
-    // externally).
-    auto next_tok =
-        [](std::string_view& cur) -> std::optional<std::string_view> {
-      while (!cur.empty() && cur.front() == ' ') {
-        cur.remove_prefix(1);
-      }
-      if (cur.empty()) {
+    else if (bytes.starts_with(k_SummaryHeaderV4))
+    {
+        bytes.remove_prefix(k_SummaryHeaderV4.size());
+        macDomain = k_SummaryMacDomainV4;
+        allowEffects = true;
+    }
+    else if (bytes.starts_with(k_SummaryHeaderV3))
+    {
+        bytes.remove_prefix(k_SummaryHeaderV3.size());
+        macDomain = k_SummaryMacDomainV3;
+    }
+    else
+    {
         return std::nullopt;
-      }
-      const auto sp = cur.find(' ');
-      const auto tok = sp == std::string_view::npos ? cur : cur.substr(0, sp);
-      cur.remove_prefix(sp == std::string_view::npos ? cur.size() : sp + 1);
-      return tok;
-    };
-    constexpr std::string_view kIrvTag = "irv ";
-    while (bytes.starts_with(kIrvTag)) {
-      if (!allow_surface_deps ||
-          unit.m_InferredViews.size() >= kSummaryFunctionLimit) {
+    }
+    constexpr std::string_view k_MacTag = "mac ";
+    if (bytes.size() < k_MacTag.size() + k_HexDigits + 1 || !bytes.starts_with(k_MacTag) ||
+        bytes[k_MacTag.size() + k_HexDigits] != '\n')
+    {
         return std::nullopt;
-      }
-      auto iv_line = NextLine(bytes);
-      if (!iv_line) {
+    }
+    const auto k_Recorded = ParseDigest(bytes.substr(k_MacTag.size(), k_HexDigits));
+    if (!k_Recorded)
+    {
         return std::nullopt;
-      }
-      iv_line->remove_prefix(kIrvTag.size());
-      const auto fn_tok = next_tok(*iv_line);
-      const auto name_tok = next_tok(*iv_line);
-      const auto synth_tok = next_tok(*iv_line);
-      const auto act_tok = next_tok(*iv_line);
-      const auto cnt_tok = next_tok(*iv_line);
-      if (!fn_tok || !name_tok || !synth_tok || !act_tok || !cnt_tok) {
+    }
+    bytes.remove_prefix(k_MacTag.size() + k_HexDigits + 1);
+    // Authenticate before parsing: an unauthenticated body is never interpreted.
+    if (!DigestEqual(*k_Recorded, SummaryMac(secret, macDomain, bytes)))
+    {
         return std::nullopt;
-      }
-      const auto fn_idx = ParseCount(*fn_tok, kSummaryFunctionLimit - 1);
-      const auto colon = name_tok->find(':');
-      const auto name_len =
-          colon == std::string_view::npos
-              ? std::nullopt
-              : ParseCount(name_tok->substr(0, colon), kSummaryNameLimit);
-      const auto cnt = ParseCount(*cnt_tok, kSummaryParameterLimit);
-      if (!fn_idx || !name_len || name_tok->size() != colon + 1 + *name_len ||
-          (*synth_tok != "0" && *synth_tok != "1") ||
-          (*act_tok != "0" && *act_tok != "1") || !cnt) {
-        return std::nullopt;
-      }
-      SummaryReceiverView iv;
-      iv.m_FnIndex = static_cast<uint32_t>(*fn_idx);
-      iv.m_LinkName = std::string(name_tok->substr(colon + 1));
-      iv.m_IsSynthesized = (*synth_tok == "1");
-      iv.m_View.m_Active = (*act_tok == "1");
-      iv.m_View.m_Entries.reserve(*cnt);
-      for (size_t ei = 0; ei < *cnt; ++ei) {
-        const auto excl_tok = next_tok(*iv_line);
-        const auto plen_tok = next_tok(*iv_line);
-        if (!excl_tok || !plen_tok || (*excl_tok != "0" && *excl_tok != "1")) {
-          return std::nullopt;
-        }
-        const auto plen = ParseCount(*plen_tok, kSummaryParameterLimit);
-        if (!plen || *plen == 0) {
-          return std::nullopt;
-        }
-        ReceiverViewEntry entry;
-        entry.m_Exclusive = (*excl_tok == "1");
-        entry.m_FieldIndices.reserve(*plen);
-        for (size_t pi = 0; pi < *plen; ++pi) {
-          const auto idx_tok = next_tok(*iv_line);
-          if (!idx_tok) {
+    }
+    SummaryFile file;
+    std::unordered_map<std::string, bool> seen;
+    std::unordered_map<std::string, bool> seenSource;
+    while (!bytes.empty())
+    {
+        auto line = NextLine(bytes);
+        if (!line || !line->starts_with("unit ") || file.m_Units.size() >= k_SummaryUnitLimit)
+        {
             return std::nullopt;
-          }
-          const auto fidx = ParseCount(*idx_tok, kSummaryParameterLimit);
-          if (!fidx) {
-            return std::nullopt;
-          }
-          entry.m_FieldIndices.push_back(*fidx);
         }
-        iv.m_View.m_Entries.push_back(std::move(entry));
-      }
-      if (!iv_line->empty()) {
-        return std::nullopt;
-      }
-      unit.m_InferredViews.push_back(std::move(iv));
+        line->remove_prefix(5);
+        const auto k_PredictText = Word(*line);
+        const auto k_InputText = Word(*line);
+        const auto k_SourceText = Word(*line);
+        if (!k_PredictText || !k_InputText || !k_SourceText)
+        {
+            return std::nullopt;
+        }
+        const auto k_Predict = ParseDigest(*k_PredictText);
+        const auto k_Input = ParseDigest(*k_InputText);
+        const auto k_Source = ParseDigest(*k_SourceText);
+        const auto k_Count = ParseCount(*line, k_SummaryFunctionLimit);
+        if (!k_Predict || !k_Input || !k_Source || !k_Count || *k_Count > bytes.size() / 5 ||
+            !seen.emplace(DigestBytes(*k_Predict), true).second ||
+            !seenSource.emplace(DigestBytes(*k_Source), true).second)
+        {
+            return std::nullopt;
+        }
+        UnitSummary unit{*k_Predict, *k_Input, *k_Source, {}, {}, {}, {}, {}};
+        for (size_t i = 0; i < *k_Count; ++i)
+        {
+            auto fn = NextLine(bytes);
+            if (!fn || !fn->starts_with("fn "))
+            {
+                return std::nullopt;
+            }
+            fn->remove_prefix(3);
+            const auto k_IndexText = Word(*fn);
+            const auto k_Bits = Word(*fn);
+            const auto k_SpanText = Word(*fn);
+            if (!k_IndexText || !k_Bits || !k_SpanText)
+            {
+                return std::nullopt;
+            }
+            const auto k_Index = ParseCount(*k_IndexText, k_SummaryFunctionLimit - 1);
+            if (!k_Index || (!unit.m_Functions.empty() && *k_Index <= unit.m_Functions.back().m_Index))
+            {
+                return std::nullopt;
+            }
+            SummaryFunction function;
+            function.m_Index = static_cast<uint32_t>(*k_Index);
+            if (!ParseBodySpan(*k_SpanText, function))
+            {
+                return std::nullopt;
+            }
+            if (*k_Bits != "-")
+            {
+                if (k_Bits->empty() || k_Bits->size() > k_SummaryParameterLimit)
+                {
+                    return std::nullopt;
+                }
+                for (const char k_C : *k_Bits)
+                {
+                    if (k_C != '0' && k_C != '1')
+                    {
+                        return std::nullopt;
+                    }
+                    function.m_Replaces.push_back(k_C == '1');
+                }
+            }
+            const auto k_Colon = fn->find(':');
+            if (k_Colon == std::string_view::npos)
+            {
+                return std::nullopt;
+            }
+            const auto k_Length = ParseCount(fn->substr(0, k_Colon), k_SummaryNameLimit);
+            if (!k_Length || fn->size() - k_Colon - 1 != *k_Length)
+            {
+                return std::nullopt;
+            }
+            function.m_Name = std::string(fn->substr(k_Colon + 1));
+            unit.m_Functions.push_back(std::move(function));
+        }
+        // P2 a4b: the unit's copy deps, strictly ascending (hex order = byte
+        // order). a7: never the unit itself (summary_copies skips copies from the
+        // own unit), so a self dep is forged or corrupt: the file is refused like
+        // any other grammar break.
+        constexpr std::string_view k_DepTag = "dep ";
+        while (bytes.starts_with(k_DepTag))
+        {
+            auto dep = NextLine(bytes);
+            if (!dep || unit.m_Deps.size() >= k_SummaryUnitLimit)
+            {
+                return std::nullopt;
+            }
+            dep->remove_prefix(k_DepTag.size());
+            const auto k_Digest = ParseDigest(*dep);
+            if (!k_Digest || *k_Digest == unit.m_Predict || (!unit.m_Deps.empty() && !(unit.m_Deps.back() < *k_Digest)))
+            {
+                return std::nullopt;
+            }
+            unit.m_Deps.push_back(*k_Digest);
+        }
+        // L4.2 (v4 only): bounded "fx <kind> <plen>:<primary> <mlen>:<member>
+        // <arg_count>
+        // [<alen>:<arg>...]\n".
+        constexpr std::string_view k_FxTag = "fx ";
+        while (bytes.starts_with(k_FxTag))
+        {
+            if (!allowEffects)
+            {
+                return std::nullopt;
+            }
+            auto fx = NextLine(bytes);
+            if (!fx || unit.m_Effects.size() >= k_SummaryEffectLimit)
+            {
+                return std::nullopt;
+            }
+            fx->remove_prefix(k_FxTag.size());
+            const auto k_KindText = Word(*fx);
+            if (!k_KindText)
+            {
+                return std::nullopt;
+            }
+            const auto k_Kind = ParseEffectKind(*k_KindText);
+            if (!k_Kind)
+            {
+                return std::nullopt;
+            }
+            const auto k_Primary = ParseSizedField(*fx, k_SummaryEffectStrLimit, true);
+            const auto k_Member = ParseSizedField(*fx, k_SummaryEffectStrLimit, true);
+            if (!k_Primary || !k_Member)
+            {
+                return std::nullopt;
+            }
+            std::optional<size_t> argCount;
+            const auto k_Space = fx->find(' ');
+            if (k_Space == std::string_view::npos)
+            {
+                argCount = ParseCount(*fx, k_SummaryEffectArgLimit);
+                fx->remove_prefix(fx->size());
+            }
+            else
+            {
+                argCount = ParseCount(fx->substr(0, k_Space), k_SummaryEffectArgLimit);
+                if (!argCount || *argCount == 0)
+                {
+                    return std::nullopt;
+                }
+                fx->remove_prefix(k_Space + 1);
+            }
+            if (!argCount || *argCount > fx->size() / 2)
+            {
+                return std::nullopt;
+            }
+            if (*argCount == 0 && !fx->empty())
+            {
+                return std::nullopt;
+            }
+            RecordedEffect effect;
+            effect.m_Kind = *k_Kind;
+            effect.m_Primary = std::string(*k_Primary);
+            effect.m_Member = std::string(*k_Member);
+            effect.m_Args.reserve(*argCount);
+            for (size_t a = 0; a < *argCount; ++a)
+            {
+                const bool k_NeedSpace = (a + 1 < *argCount);
+                const auto k_Arg = ParseSizedField(*fx, k_SummaryEffectStrLimit, k_NeedSpace);
+                if (!k_Arg)
+                {
+                    return std::nullopt;
+                }
+                effect.m_Args.emplace_back(*k_Arg);
+            }
+            if (!fx->empty() || !ValidateRecordedEffect(effect))
+            {
+                return std::nullopt;
+            }
+            unit.m_Effects.push_back(std::move(effect));
+        }
+        // L4.4 (v5 only): bounded split surface deps for early cutoff.
+        constexpr std::string_view k_SdepTag = "sdep ";
+        std::unordered_set<std::string> seenSdeps;
+        while (bytes.starts_with(k_SdepTag))
+        {
+            if (!allowSurfaceDeps || unit.m_SurfaceDeps.size() >= k_SummaryUnitLimit)
+            {
+                return std::nullopt;
+            }
+            auto sdLine = NextLine(bytes);
+            if (!sdLine)
+            {
+                return std::nullopt;
+            }
+            sdLine->remove_prefix(k_SdepTag.size());
+            const auto k_UnitKeyTok = Word(*sdLine);
+            const auto k_MaskTok = Word(*sdLine);
+            const auto k_RepTok = Word(*sdLine);
+            const auto k_DeclTok = Word(*sdLine);
+            const auto k_LayoutTok = Word(*sdLine);
+            const auto k_BorrowTok = Word(*sdLine);
+            if (!k_UnitKeyTok || !k_MaskTok || !k_RepTok || !k_DeclTok || !k_LayoutTok || !k_BorrowTok ||
+                sdLine->empty())
+            {
+                return std::nullopt;
+            }
+            const auto k_UnitKey = ParseDigest(*k_UnitKeyTok);
+            const auto k_Mask = ParseCount(*k_MaskTok, SurfaceFacetMask(SurfaceFacet::All));
+            const auto k_Decl = ParseDigest(*k_DeclTok);
+            const auto k_Layout = ParseDigest(*k_LayoutTok);
+            const auto k_BorrowExport = ParseDigest(*k_BorrowTok);
+            const auto k_InlineBody = ParseDigest(*sdLine);
+            if (!k_UnitKey || !k_Mask || !ValidSurfaceMask(static_cast<uint8_t>(*k_Mask)) ||
+                (*k_RepTok != "0" && *k_RepTok != "1") || !k_Decl || !k_Layout || !k_BorrowExport || !k_InlineBody ||
+                DigestEqual(*k_UnitKey, unit.m_Predict) || !seenSdeps.emplace(DigestBytes(*k_UnitKey)).second)
+            {
+                return std::nullopt;
+            }
+            SurfaceDependency sd;
+            sd.m_UnitKey = *k_UnitKey;
+            sd.m_ConsumedMask = static_cast<uint8_t>(*k_Mask);
+            sd.m_ReplaceBit = (*k_RepTok == "1");
+            sd.m_Surface = {*k_Decl, *k_Layout, *k_BorrowExport, *k_InlineBody};
+            unit.m_SurfaceDeps.push_back(sd);
+        }
+        // L-OWN.8 (v5 only): package-internal inferred receiver views (never hashed
+        // externally).
+        const auto k_NextTok = [](std::string_view& cur) -> std::optional<std::string_view>
+        {
+            while (!cur.empty() && cur.front() == ' ')
+            {
+                cur.remove_prefix(1);
+            }
+            if (cur.empty())
+            {
+                return std::nullopt;
+            }
+            const auto k_Sp = cur.find(' ');
+            const auto k_Tok = k_Sp == std::string_view::npos ? cur : cur.substr(0, k_Sp);
+            cur.remove_prefix(k_Sp == std::string_view::npos ? cur.size() : k_Sp + 1);
+            return k_Tok;
+        };
+        constexpr std::string_view k_IrvTag = "irv ";
+        while (bytes.starts_with(k_IrvTag))
+        {
+            if (!allowSurfaceDeps || unit.m_InferredViews.size() >= k_SummaryFunctionLimit)
+            {
+                return std::nullopt;
+            }
+            auto ivLine = NextLine(bytes);
+            if (!ivLine)
+            {
+                return std::nullopt;
+            }
+            ivLine->remove_prefix(k_IrvTag.size());
+            const auto k_FnTok = k_NextTok(*ivLine);
+            const auto k_NameTok = k_NextTok(*ivLine);
+            const auto k_SynthTok = k_NextTok(*ivLine);
+            const auto k_ActTok = k_NextTok(*ivLine);
+            const auto k_CntTok = k_NextTok(*ivLine);
+            if (!k_FnTok || !k_NameTok || !k_SynthTok || !k_ActTok || !k_CntTok)
+            {
+                return std::nullopt;
+            }
+            const auto k_FnIdx = ParseCount(*k_FnTok, k_SummaryFunctionLimit - 1);
+            const auto k_Colon = k_NameTok->find(':');
+            const auto k_NameLen = k_Colon == std::string_view::npos
+                                       ? std::nullopt
+                                       : ParseCount(k_NameTok->substr(0, k_Colon), k_SummaryNameLimit);
+            const auto k_Cnt = ParseCount(*k_CntTok, k_SummaryParameterLimit);
+            if (!k_FnIdx || !k_NameLen || k_NameTok->size() != k_Colon + 1 + *k_NameLen ||
+                (*k_SynthTok != "0" && *k_SynthTok != "1") || (*k_ActTok != "0" && *k_ActTok != "1") || !k_Cnt)
+            {
+                return std::nullopt;
+            }
+            SummaryReceiverView iv;
+            iv.m_FnIndex = static_cast<uint32_t>(*k_FnIdx);
+            iv.m_LinkName = std::string(k_NameTok->substr(k_Colon + 1));
+            iv.m_IsSynthesized = (*k_SynthTok == "1");
+            iv.m_View.m_Active = (*k_ActTok == "1");
+            iv.m_View.m_Entries.reserve(*k_Cnt);
+            for (size_t ei = 0; ei < *k_Cnt; ++ei)
+            {
+                const auto k_ExclTok = k_NextTok(*ivLine);
+                const auto k_PlenTok = k_NextTok(*ivLine);
+                if (!k_ExclTok || !k_PlenTok || (*k_ExclTok != "0" && *k_ExclTok != "1"))
+                {
+                    return std::nullopt;
+                }
+                const auto k_Plen = ParseCount(*k_PlenTok, k_SummaryParameterLimit);
+                if (!k_Plen || *k_Plen == 0)
+                {
+                    return std::nullopt;
+                }
+                ReceiverViewEntry entry;
+                entry.m_Exclusive = (*k_ExclTok == "1");
+                entry.m_FieldIndices.reserve(*k_Plen);
+                for (size_t pi = 0; pi < *k_Plen; ++pi)
+                {
+                    const auto k_IdxTok = k_NextTok(*ivLine);
+                    if (!k_IdxTok)
+                    {
+                        return std::nullopt;
+                    }
+                    const auto k_Fidx = ParseCount(*k_IdxTok, k_SummaryParameterLimit);
+                    if (!k_Fidx)
+                    {
+                        return std::nullopt;
+                    }
+                    entry.m_FieldIndices.push_back(*k_Fidx);
+                }
+                iv.m_View.m_Entries.push_back(std::move(entry));
+            }
+            if (!ivLine->empty())
+            {
+                return std::nullopt;
+            }
+            unit.m_InferredViews.push_back(std::move(iv));
+        }
+        file.m_Units.push_back(std::move(unit));
     }
-    file.m_Units.push_back(std::move(unit));
-  }
-  return file;
+    return file;
 }
 
-std::expected<SummaryFile, SummaryStale> ParseSummariesChecked(
-    const Digest& secret, std::string_view bytes, size_t max_bytes) {
-  auto parsed = ParseSummaries(secret, bytes, max_bytes);
-  if (!parsed) {
-    return std::unexpected(SummaryStale{});
-  }
-  return *parsed;
+auto ParseSummariesChecked(const Digest& secret, std::string_view bytes, size_t maxBytes)
+    -> std::expected<SummaryFile, SummaryStale>
+{
+    auto parsed = ParseSummaries(secret, bytes, maxBytes);
+    if (!parsed)
+    {
+        return std::unexpected(SummaryStale{});
+    }
+    return *parsed;
 }
 
-std::string FormatSummarySize(const Digest& secret, uint64_t size) {
-  return std::string(kSizeHeader) + std::to_string(size) + ' ' +
-         ToHex(SizeMac(secret, size)) + '\n';
+auto FormatSummarySize(const Digest& secret, uint64_t size) -> std::string
+{
+    return std::string(k_SizeHeader) + std::to_string(size) + ' ' + ToHex(SizeMac(secret, size)) + '\n';
 }
 
-std::optional<uint64_t> ParseSummarySize(const Digest& secret,
-                                         std::string_view bytes) {
-  if (bytes.size() > kSummarySizeFileBound || !bytes.starts_with(kSizeHeader) ||
-      !bytes.ends_with('\n')) {
-    return std::nullopt;
-  }
-  bytes.remove_prefix(kSizeHeader.size());
-  bytes.remove_suffix(1);
-  const auto size_text = Word(bytes);
-  if (!size_text) {
-    return std::nullopt;
-  }
-  const auto size = ParseCount(*size_text, SummarySizeBound(uint64_t{1} << 41));
-  const auto recorded = ParseDigest(bytes);
-  if (!size || !recorded || !DigestEqual(*recorded, SizeMac(secret, *size))) {
-    return std::nullopt;
-  }
-  return static_cast<uint64_t>(*size);
+auto ParseSummarySize(const Digest& secret, std::string_view bytes) -> std::optional<uint64_t>
+{
+    if (bytes.size() > k_SummarySizeFileBound || !bytes.starts_with(k_SizeHeader) || !bytes.ends_with('\n'))
+    {
+        return std::nullopt;
+    }
+    bytes.remove_prefix(k_SizeHeader.size());
+    bytes.remove_suffix(1);
+    const auto k_SizeText = Word(bytes);
+    if (!k_SizeText)
+    {
+        return std::nullopt;
+    }
+    const auto k_Size = ParseCount(*k_SizeText, SummarySizeBound(uint64_t{1} << 41));
+    const auto k_Recorded = ParseDigest(bytes);
+    if (!k_Size || !k_Recorded || !DigestEqual(*k_Recorded, SizeMac(secret, *k_Size)))
+    {
+        return std::nullopt;
+    }
+    return static_cast<uint64_t>(*k_Size);
 }
 
-}  // namespace Agni
+} // namespace Agni

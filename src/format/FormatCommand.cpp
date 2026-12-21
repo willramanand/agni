@@ -646,16 +646,16 @@ auto RunFormatter(int argc, char** argv) -> int
         {
             return k_Fail(FormatError("FMT0002", ec.message()));
         }
-        auto sources = project::TryDiscoverPackageSources(k_Cwd);
+        auto sources = Project::TryDiscoverPackageSources(k_Cwd);
         if (!sources)
         {
-            if (sources.error().is_project_error)
+            if (sources.error().m_IsProjectError)
             {
-                return k_Fail(FormatError("FMT0001", sources.error().message +
+                return k_Fail(FormatError("FMT0001", sources.error().m_Message +
                                                          "; outside a package, name files, directories "
                                                          "or @FILE lists"));
             }
-            return k_Fail(FormatError("FMT0002", sources.error().message));
+            return k_Fail(FormatError("FMT0002", sources.error().m_Message));
         }
         LintResolver policies({}, Project::k_GeneratedSourceTree);
         for (auto& source : *sources)
@@ -679,7 +679,7 @@ auto RunFormatter(int argc, char** argv) -> int
             std::error_code ec;
             if (Fs::is_directory(operand, ec) && !ec)
             {
-                auto sources = project::TryDirectorySources(operand);
+                auto sources = Project::TryDirectorySources(operand);
                 if (!sources)
                 {
                     return k_Fail(FormatError("FMT0002", sources.error()));

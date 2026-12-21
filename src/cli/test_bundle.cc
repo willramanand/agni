@@ -338,7 +338,7 @@ struct BundleEntry {
   std::string staged_source;
 };
 
-std::expected<fs::path, project::Error> StageBundle(
+std::expected<fs::path, Project::Error> StageBundle(
     const fs::path& root, const fs::path& bundle_dir,
     std::span<const BundleEntry> bundle_entries) {
   const auto inside_bundle = bundle_dir.lexically_relative(root);
@@ -347,14 +347,14 @@ std::expected<fs::path, project::Error> StageBundle(
     if (const auto ok = Agni::TryRequireNoLinks(root, inside_bundle,
                                                 "test bundle directory");
         !ok) {
-      return std::unexpected(project::Error("PKG0002", ok.error()));
+      return std::unexpected(Project::Error("PKG0002", ok.error()));
     }
   }
   std::error_code dir_ec;
   fs::create_directories(bundle_dir, dir_ec);
   if (dir_ec) {
     return std::unexpected(
-        project::Error("PKG0002", "cannot create test bundle directory: " +
+        Project::Error("PKG0002", "cannot create test bundle directory: " +
                                       dir_ec.message()));
   }
   for (const auto& entry : bundle_entries) {
@@ -421,9 +421,9 @@ std::expected<fs::path, project::Error> StageBundle(
 
 }  // namespace
 
-std::expected<TestBundle, project::Error> BuildTestBundle(
+std::expected<TestBundle, Project::Error> BuildTestBundle(
     const ProjectBuild& build, const TestPackage& tests,
-    const project::FeatureSets& features,
+    const Project::FeatureSets& features,
     const std::filesystem::path& tests_dir,
     std::span<const std::filesystem::path> files, ProjectReport& report) {
   const auto sep_env =
@@ -435,7 +435,7 @@ std::expected<TestBundle, project::Error> BuildTestBundle(
   if (separate_test_bins || files.size() < 2) {
     return bundle;
   }
-  const auto& own = build.package_graph.packages.at(build.package_graph.entry);
+  const auto& own = build.package_graph.m_Packages.at(build.package_graph.m_Entry);
   Agni::BuildConfig test_cfg;
   test_cfg.target = &build.selected;
   test_cfg.profiles =
@@ -445,11 +445,11 @@ std::expected<TestBundle, project::Error> BuildTestBundle(
           : build.profile_chain;
   test_cfg.features_declared = true;
   test_cfg.test_build = true;
-  for (const auto& [fname, unused_deps] : own.features) {
+  for (const auto& [fname, unused_deps] : own.m_Features) {
     (void)unused_deps;
     test_cfg.declared_features.push_back(fname);
   }
-  if (const auto fit = features.find(own.id); fit != features.end()) {
+  if (const auto fit = features.find(own.m_Id); fit != features.end()) {
     test_cfg.features.assign(fit->second.begin(), fit->second.end());
   }
   std::vector<BundleEntry> bundle_entries;
@@ -458,7 +458,7 @@ std::expected<TestBundle, project::Error> BuildTestBundle(
     const size_t slot = bundle_entries.size();
     if (auto staged =
             StageTestProgramForBundle(files[idx], slot, test_cfg, tests.Alias(),
-                                      tests.HasAlias(), own.dependencies)) {
+                                      tests.HasAlias(), own.m_Dependencies)) {
       bundle_entries.push_back({idx, slot, std::move(staged->staged_source)});
     }
   }
@@ -471,7 +471,7 @@ std::expected<TestBundle, project::Error> BuildTestBundle(
     return std::unexpected(main_cx.error());
   }
   bundle.executable =
-      tests_dir / (own.name + "-prog-bundle" + Agni::cli::kExecutableSuffix);
+      tests_dir / (own.m_Name + "-prog-bundle" + Agni::cli::kExecutableSuffix);
   auto bundle_graph = tests.GraphFor(*main_cx, bundle_dir);
   auto bundle_res = build.Compile({.graph = bundle_graph,
                                    .active_features = features,

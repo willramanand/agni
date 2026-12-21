@@ -665,22 +665,22 @@ std::string signed_manifest(const Digest& secret, const std::string& body) {
 void manifest_format(const Digest& secret) {
     Manifest written;
     for (unsigned char i = 0; i < 3; ++i) {
-        written.cgus.push_back(
+        written.m_Cgus.push_back(
             {test_key(i), test_key(static_cast<unsigned char>(100 + i)), uint64_t{1000} + i});
     }
-    written.cgus.push_back({test_key(50), test_key(51), kObjectSizeLimit});
-    written.cgus.push_back({test_key(60), test_key(61), 0});
-    written.executable = test_key(200);
+    written.m_Cgus.push_back({test_key(50), test_key(51), k_ObjectSizeLimit});
+    written.m_Cgus.push_back({test_key(60), test_key(61), 0});
+    written.m_Executable = test_key(200);
     const auto text = FormatManifest(secret, written).value();
     const auto read = ParseManifest(secret, text);
-    require(read && read->cgus.size() == written.cgus.size(), "manifest round trip");
-    for (size_t i = 0; i < written.cgus.size(); ++i) {
-        require(read->cgus[i].key == written.cgus[i].key &&
-                    read->cgus[i].digest == written.cgus[i].digest &&
-                    read->cgus[i].size == written.cgus[i].size,
+    require(read && read->m_Cgus.size() == written.m_Cgus.size(), "manifest round trip");
+    for (size_t i = 0; i < written.m_Cgus.size(); ++i) {
+        require(read->m_Cgus[i].m_Key == written.m_Cgus[i].m_Key &&
+                    read->m_Cgus[i].m_Digest == written.m_Cgus[i].m_Digest &&
+                    read->m_Cgus[i].m_Size == written.m_Cgus[i].m_Size,
                 "manifest entry round trip");
     }
-    require(read->executable == written.executable, "manifest exe round trip");
+    require(read->m_Executable == written.m_Executable, "manifest exe round trip");
     require(ParseManifest(secret, signed_manifest(secret, "exe " + ToHex(test_key(9)) + "\n"))
                 .has_value(),
             "a manifest without CGUs is valid");
@@ -706,7 +706,7 @@ void manifest_format(const Digest& secret) {
         {"upper-case hex", line(upper, digest, "1") + exe},
         {"short key", line(key.substr(1), digest, "1") + exe},
         {"leading zero", line(key, digest, "01") + exe},
-        {"size over 2^40", line(key, digest, std::to_string(kObjectSizeLimit + 1)) + exe},
+        {"size over 2^40", line(key, digest, std::to_string(k_ObjectSizeLimit + 1)) + exe},
         {"negative size", line(key, digest, "-1") + exe},
         {"empty size", line(key, digest, "") + exe},
         {"duplicate key", line(key, digest, "1") + line(key, ToHex(test_key(4)), "2") + exe},
@@ -723,7 +723,7 @@ void manifest_format(const Digest& secret) {
     }
     // Over the read bound: refused before the MAC is computed.
     std::string padded = text;
-    padded.resize(ManifestSizeBound(kManifestEntryLimit) + 1, 'x');
+    padded.resize(ManifestSizeBound(k_ManifestEntryLimit) + 1, 'x');
     require(!ParseManifest(secret, padded), "oversized manifest");
     // D61: the byte bound follows the entry bound the reader passes.
     require(ParseManifest(secret, text, 5) && !ParseManifest(secret, text, 4),
@@ -740,16 +740,16 @@ void manifest_format(const Digest& secret) {
     require(counted.size() <= ManifestSizeBound(12), "13 short entries fit 12 entries' bytes");
     require(ParseManifest(secret, counted, 13) && !ParseManifest(secret, counted, 12),
             "entry bound: 13 entries refused with a bound of 12");
-    require(ManifestReadEntries(0) == kManifestRetentionCeiling &&
+    require(ManifestReadEntries(0) == k_ManifestRetentionCeiling &&
                 ManifestReadEntries(60000) == 120000 &&
-                ManifestReadEntries(kManifestEntryLimit / 2) == kManifestEntryLimit &&
-                ManifestReadEntries(kManifestEntryLimit + 5) == kManifestEntryLimit,
+                ManifestReadEntries(k_ManifestEntryLimit / 2) == k_ManifestEntryLimit &&
+                ManifestReadEntries(k_ManifestEntryLimit + 5) == k_ManifestEntryLimit,
             "read entries: max(2 x CGUs, ceiling), at most the entry limit");
     require(ManifestSizeBound(ManifestReadEntries(1)) <= size_t{16} << 20,
             "a small program reads at most 16 MiB of manifest");
     // Over the entry limit nothing is formatted (the parser would refuse it).
     Manifest huge;
-    huge.cgus.resize(kManifestEntryLimit + 1);
+    huge.m_Cgus.resize(k_ManifestEntryLimit + 1);
     require(!FormatManifest(secret, huge), "a manifest over the entry limit is not written");
     std::cout << "ok manifest format: " << text.size() << " bytes, " << grammar.size()
               << " grammar cases\n";
@@ -769,7 +769,7 @@ void copies_format(const Digest& secret, const fs::path& directory) {
     const auto read = ParseCopies(secret, text, bound);
     require(read && read->size() == written.size(), "copies round trip");
     for (size_t i = 0; i < written.size(); ++i) {
-        require((*read)[i].base == written[i].base && (*read)[i].callees == written[i].callees,
+        require((*read)[i].m_Base == written[i].m_Base && (*read)[i].m_Callees == written[i].m_Callees,
                 "copies record round trip");
     }
     require(ParseCopies(secret, signed_copies(secret, ""), bound).has_value(),
@@ -820,8 +820,8 @@ void copies_format(const Digest& secret, const fs::path& directory) {
                                           {test_key(1), {"c"}}};     // repeated base: dropped
     const std::vector<CopyRecord> previous{{test_key(1), {"old"}}, {test_key(4), {"kept"}}};
     const auto next = NextCopies(current, &previous, 3).value();
-    require(next.size() == 2 && next[0].base == test_key(1) && next[0].callees[0] == "a" &&
-                next[1].base == test_key(4),
+    require(next.size() == 2 && next[0].m_Base == test_key(1) && next[0].m_Callees[0] == "a" &&
+                next[1].m_Base == test_key(4),
             "next copies: current first, malformed dropped, previous of other bases kept");
     const std::vector<CopyRecord> oversized{{test_key(1), {std::string(size_t{17} << 20, 'n')}}};
     require(!NextCopies(oversized, nullptr, 1), "copies over the bound are not written");
@@ -839,34 +839,34 @@ void copies_format(const Digest& secret, const fs::path& directory) {
 void manifest_retention_order() {
     Manifest previous;
     for (unsigned char i = 0; i < 6; ++i) {
-        previous.cgus.push_back({test_key(i), test_key(i), i});
+        previous.m_Cgus.push_back({test_key(i), test_key(i), i});
     }
     // Current: key 3 (also in previous) and a new key 9.
     const std::vector<ManifestEntry> current{{test_key(3), test_key(33), 3}, {test_key(9), {}, 9}};
     const auto next = NextManifest(current, test_key(99), &previous);
     std::vector<Digest> order;
-    order.reserve(next.cgus.size());
-    for (const auto& entry : next.cgus) {
-        order.push_back(entry.key);
+    order.reserve(next.m_Cgus.size());
+    for (const auto& entry : next.m_Cgus) {
+        order.push_back(entry.m_Key);
     }
     const std::vector<Digest> expected{test_key(3), test_key(9), test_key(0), test_key(1),
                                        test_key(2), test_key(4), test_key(5)};
     require(order == expected, "retention: current first, then earlier entries in order");
-    require(next.cgus[0].digest == test_key(33), "retention: the current entry wins");
+    require(next.m_Cgus[0].m_Digest == test_key(33), "retention: the current entry wins");
     Manifest many;
     for (size_t i = 0; i < 10000; ++i) {
         Digest k{};
         k[0] = static_cast<unsigned char>(i & 0xff);
         k[1] = static_cast<unsigned char>(i >> 8);
         k[2] = 1;
-        many.cgus.push_back({k, k, 1});
+        many.m_Cgus.push_back({k, k, 1});
     }
     const auto capped = NextManifest(current, test_key(99), &many);
-    require(capped.cgus.size() == ManifestRetention(2) && ManifestRetention(2) == 4096,
+    require(capped.m_Cgus.size() == ManifestRetention(2) && ManifestRetention(2) == 4096,
             "retention: capped at 4096 for a small build");
     require(ManifestRetention(30000) == 100000 && ManifestRetention(size_t{1} << 40) == 100000,
             "retention ceiling");
-    require(NextManifest({{test_key(1), {}, 1}, {test_key(1), {}, 2}}, {}, nullptr).cgus.size() ==
+    require(NextManifest({{test_key(1), {}, 1}, {test_key(1), {}, 2}}, {}, nullptr).m_Cgus.size() ==
                 1,
             "retention: a repeated current key is written once");
     std::cout << "ok manifest retention\n";
@@ -894,7 +894,7 @@ void object_store(const fs::path& directory, const Digest& secret) {
     ObjectReads reads;
     require(!store.Get(key, digest, object.size(), nullptr, &reads),
             "store: truncated object must be refused");
-    require(!reads.digest_hit && reads.bytes_streamed == object.size() - 1,
+    require(!reads.m_DigestHit && reads.m_BytesStreamed == object.size() - 1,
             "store: count the truncated payload, not the expected size");
     // Digest guard: same size, one byte changed.
     auto flipped = object;
@@ -940,18 +940,18 @@ std::string signed_input(const Digest& secret, const std::string& body) {
 }
 InputManifest sample_input() {
     InputManifest m;
-    m.context = test_key(1);
-    m.output = "C:/out dir/app.exe";
-    m.cgu_manifest = test_key(2);
-    m.cgu_count = 7;
-    m.executable = test_key(3);
-    m.files.push_back({"main.agni", 120, test_key(4)});
-    m.files.push_back({std::string("dir/with\nnewline 3:x.agni"), 0, test_key(5)});
-    m.files.push_back({"big.agni", kObjectSizeLimit, test_key(6)});
-    m.probes.push_back({InputProbe::Kind::Exists, "dep.crn", "", "0"});
-    m.probes.push_back({InputProbe::Kind::Canonical, "a/../b.agni", "", "C:/b.agni"});
-    m.probes.push_back({InputProbe::Kind::Equivalent, "x", "y", "1"});
-    m.probes.push_back({InputProbe::Kind::WeaklyCanonical, "", "", "!"});
+    m.m_Context = test_key(1);
+    m.m_Output = "C:/out dir/app.exe";
+    m.m_CguManifest = test_key(2);
+    m.m_CguCount = 7;
+    m.m_Executable = test_key(3);
+    m.m_Files.push_back({"main.agni", 120, test_key(4)});
+    m.m_Files.push_back({std::string("dir/with\nnewline 3:x.agni"), 0, test_key(5)});
+    m.m_Files.push_back({"big.agni", k_ObjectSizeLimit, test_key(6)});
+    m.m_Probes.push_back({InputProbe::Kind::Exists, "dep.crn", "", "0"});
+    m.m_Probes.push_back({InputProbe::Kind::Canonical, "a/../b.agni", "", "C:/b.agni"});
+    m.m_Probes.push_back({InputProbe::Kind::Equivalent, "x", "y", "1"});
+    m.m_Probes.push_back({InputProbe::Kind::WeaklyCanonical, "", "", "!"});
     return m;
 }
 void input_manifest_format(const Digest& secret, const fs::path& directory) {
@@ -959,16 +959,16 @@ void input_manifest_format(const Digest& secret, const fs::path& directory) {
     const auto bound = InputManifestSizeBound();
     const auto text = FormatInputManifest(secret, written, bound).value();
     const auto read = ParseInputManifest(secret, text, bound);
-    require(read && read->context == written.context && read->output == written.output &&
-                read->cgu_manifest == written.cgu_manifest &&
-                read->cgu_count == written.cgu_count && read->executable == written.executable,
+    require(read && read->m_Context == written.m_Context && read->m_Output == written.m_Output &&
+                read->m_CguManifest == written.m_CguManifest &&
+                read->m_CguCount == written.m_CguCount && read->m_Executable == written.m_Executable,
             "input manifest header round trip");
-    require(read->files.size() == written.files.size() && read->probes == written.probes,
+    require(read->m_Files.size() == written.m_Files.size() && read->m_Probes == written.m_Probes,
             "input manifest records round trip");
-    for (size_t i = 0; i < written.files.size(); ++i) {
-        require(read->files[i].path == written.files[i].path &&
-                    read->files[i].size == written.files[i].size &&
-                    read->files[i].digest == written.files[i].digest,
+    for (size_t i = 0; i < written.m_Files.size(); ++i) {
+        require(read->m_Files[i].m_Path == written.m_Files[i].m_Path &&
+                    read->m_Files[i].m_Size == written.m_Files[i].m_Size &&
+                    read->m_Files[i].m_Digest == written.m_Files[i].m_Digest,
                 "input file round trip (length-prefixed paths carry any byte)");
     }
     require(!ParseInputManifest(test_key(77), text, bound),
@@ -1007,13 +1007,13 @@ void input_manifest_format(const Digest& secret, const fs::path& directory) {
         {"field shorter than its bytes", head + "file " + hex(4) + " 5 6:main.agni\nend\n"},
         {"leading zero size", head + "file " + hex(4) + " 05 9:main.agni\nend\n"},
         {"negative size", head + "file " + hex(4) + " -5 9:main.agni\nend\n"},
-        {"size over 2^40", head + "file " + hex(4) + ' ' + std::to_string(kObjectSizeLimit + 1) +
+        {"size over 2^40", head + "file " + hex(4) + ' ' + std::to_string(k_ObjectSizeLimit + 1) +
                                " 9:main.agni\nend\n"},
         {"field length over 2^40",
-         head + "file " + hex(4) + " 5 " + std::to_string(kObjectSizeLimit + 1) + ":x\nend\n"},
+         head + "file " + hex(4) + " 5 " + std::to_string(k_ObjectSizeLimit + 1) + ":x\nend\n"},
         {"upper-case hex", head + "file " + upper + " 5 9:main.agni\nend\n"},
         {"cgu count over the entry limit", "context " + hex(1) + "\noutput 0:\ncgus " + hex(2) +
-                                               ' ' + std::to_string(kManifestEntryLimit + 1) +
+                                               ' ' + std::to_string(k_ManifestEntryLimit + 1) +
                                                "\nexe " + hex(3) + '\n' + file + "end\n"},
         {"probe before file", head + "probe e 1:a 0: 1:0\n" + file + "end\n"},
         {"file after probe", head + file + "probe e 1:a 0: 1:0\n" + file + "end\n"},
@@ -1041,14 +1041,14 @@ void input_manifest_format(const Digest& secret, const fs::path& directory) {
                 FormatInputManifest(secret, written, text.size()),
             "input: nothing over the bound is formatted");
     auto unwritable = written;
-    unwritable.files.clear();
+    unwritable.m_Files.clear();
     require(!FormatInputManifest(secret, unwritable, bound), "input: no files, not written");
     unwritable = written;
-    unwritable.files[0].size = kObjectSizeLimit + 1;
+    unwritable.m_Files[0].m_Size = k_ObjectSizeLimit + 1;
     require(!FormatInputManifest(secret, unwritable, bound),
             "input: file over 2^40, not written");
     unwritable = written;
-    unwritable.cgu_count = kManifestEntryLimit + 1;
+    unwritable.m_CguCount = k_ManifestEntryLimit + 1;
     require(!FormatInputManifest(secret, unwritable, bound),
             "input: CGU count over the entry limit, not written");
     // read_input_manifest: bounded, regular files only, never throws.
@@ -1196,7 +1196,7 @@ void summary_format(const Digest& secret) {
         {"span leading zero", "unit " + p + ' ' + i + " 1\nfn 0 - 01:4 1:a\n"},
         {"span no colon", "unit " + p + ' ' + i + " 1\nfn 0 - 14 1:a\n"},
         {"function count bound",
-         "unit " + p + ' ' + i + ' ' + std::to_string(kSummaryFunctionLimit + 1) + "\n"},
+         "unit " + p + ' ' + i + ' ' + std::to_string(k_SummaryFunctionLimit + 1) + "\n"},
         // P2 a4b: copy deps follow the unit's fn lines, strictly ascending, lower-case hex.
         {"dep before fn", "unit " + p + ' ' + i + " 1\ndep " + q + "\nfn 0 - - 1:a\n"},
         {"dep repeated", "unit " + p + ' ' + i + " 0\ndep " + q + "\ndep " + q + '\n'},
@@ -1840,10 +1840,10 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
 
     // 4. SurfaceDepManifest build_cache store persistence, MAC, and bounds.
     SurfaceDepManifest sdm;
-    sdm.slot_key = test_key(80);
-    sdm.deps = u.m_SurfaceDeps;
+    sdm.m_SlotKey = test_key(80);
+    sdm.m_Deps = u.m_SurfaceDeps;
     require(WriteSurfaceDeps(secret, directory, sdm), "write_surface_deps");
-    const fs::path sdep_file = directory / (ToHex(sdm.slot_key) + ".sdep");
+    const fs::path sdep_file = directory / (ToHex(sdm.m_SlotKey) + ".sdep");
     const auto sdm_read = ReadSurfaceDeps(secret, sdep_file, SurfaceDepSizeBound(16));
     require(sdm_read && *sdm_read == sdm, "SurfaceDepManifest round-trip");
     const auto sdm_bytes = FormatSurfaceDeps(secret, sdm);
@@ -2278,12 +2278,12 @@ int stat_index_tests(const fs::path& scratch) {
         StatIndex idx(secret, index_file, false);
         bool hit = true;
         const auto d1 = idx.ProductDigestOf(target, 1024, &hit);
-        require(d1.has_value() && !hit && DigestEqual(d1->digest, ProductDigest(secret, "hello")),
+        require(d1.has_value() && !hit && DigestEqual(d1->m_Digest, ProductDigest(secret, "hello")),
                 "stat-index: fresh file must miss and hash accurately");
         // Racily-clean file (< 2s old) must NOT be persisted or trusted on immediate re-check.
         write_bytes(target, "world"); // exact same size, within racily-clean window!
         const auto d2 = idx.ProductDigestOf(target, 1024, &hit);
-        require(d2.has_value() && !hit && DigestEqual(d2->digest, ProductDigest(secret, "world")),
+        require(d2.has_value() && !hit && DigestEqual(d2->m_Digest, ProductDigest(secret, "world")),
                 "stat-index: racily-clean same-size edit must invalidate");
         require(MatchesCachedProduct(secret, &idx, target, 5, *d2) &&
                     !MatchesCachedProduct(secret, &idx, target, 5, *d1) &&
@@ -2315,7 +2315,7 @@ int stat_index_tests(const fs::path& scratch) {
         StatIndex idx(secret, index_file, false);
         bool hit = true;
         const auto d1 = idx.ProductDigestOf(target, 1024, &hit);
-        require(d1.has_value() && !hit && DigestEqual(d1->digest, ProductDigest(secret, "world")),
+        require(d1.has_value() && !hit && DigestEqual(d1->m_Digest, ProductDigest(secret, "world")),
                 "stat-index: first lookup of clean file should miss and record");
         idx.Save();
     }
@@ -2325,7 +2325,7 @@ int stat_index_tests(const fs::path& scratch) {
         StatIndex idx(secret, index_file, false);
         bool hit = false;
         const auto d1 = idx.ProductDigestOf(target, 1024, &hit);
-        require(d1.has_value() && hit && DigestEqual(d1->digest, ProductDigest(secret, "world")),
+        require(d1.has_value() && hit && DigestEqual(d1->m_Digest, ProductDigest(secret, "world")),
                 "stat-index: persisted clean file must hit");
         bool raw_hit = false;
         const auto r1 = idx.RawFingerprintOf(target, 1024, &raw_hit);
@@ -2334,7 +2334,7 @@ int stat_index_tests(const fs::path& scratch) {
         // Modify in-place with same size -> mtime/ctime update to now -> must miss & re-hash!
         write_bytes(target, "WORLD");
         const auto d2 = idx.ProductDigestOf(target, 1024, &hit);
-        require(d2.has_value() && !hit && DigestEqual(d2->digest, ProductDigest(secret, "WORLD")),
+        require(d2.has_value() && !hit && DigestEqual(d2->m_Digest, ProductDigest(secret, "WORLD")),
                 "stat-index: edited file must invalidate cached stat entry");
     }
     // Bypass mode must never trust persisted entries.
@@ -2348,7 +2348,7 @@ int stat_index_tests(const fs::path& scratch) {
         StatIndex bypassed_idx(secret, index_file, true);
         bool hit = true;
         const auto d = bypassed_idx.ProductDigestOf(target, 1024, &hit);
-        require(d.has_value() && !hit && DigestEqual(d->digest, ProductDigest(secret, "WORLD")),
+        require(d.has_value() && !hit && DigestEqual(d->m_Digest, ProductDigest(secret, "WORLD")),
                 "stat-index: bypassed index must never hit");
     }
     std::printf("ok stat-index\n");
@@ -2363,8 +2363,8 @@ int stdlib_cache_tests(const fs::path& scratch) {
     const StdObjectMeta meta{4096, HashBytes("object-bytes")};
     const std::string meta_text = FormatStdObjectMeta(secret, meta);
     const auto parsed_meta = ParseStdObjectMeta(secret, meta_text);
-    require(parsed_meta.has_value() && parsed_meta->size == meta.size &&
-                DigestEqual(parsed_meta->blake3, meta.blake3),
+    require(parsed_meta.has_value() && parsed_meta->m_Size == meta.m_Size &&
+                DigestEqual(parsed_meta->m_Blake3, meta.m_Blake3),
             "stdlib-cache: meta round-trip failed");
     {
         std::string bad = meta_text;
@@ -2376,7 +2376,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
     require(!ParseStdObjectMeta(secret, std::string_view(meta_text).substr(0, 20)).has_value(),
             "stdlib-cache: truncated meta accepted");
     {
-        const std::string over = meta_text + std::string(kStdCacheMaxMetaBytes + 10, ' ');
+        const std::string over = meta_text + std::string(k_StdCacheMaxMetaBytes + 10, ' ');
         require(!ParseStdObjectMeta(secret, over).has_value(),
                 "stdlib-cache: oversized meta accepted");
     }
@@ -2405,8 +2405,8 @@ int stdlib_cache_tests(const fs::path& scratch) {
     cache.PublishObject(cgu_key, src_obj, payload.size());
     const fs::path dest_obj = scratch / "new-project" / "objects" / "out.o";
     const auto mat = cache.MaterializeObject(cgu_key, dest_obj);
-    require(mat.has_value() && mat->size == payload.size() &&
-                DigestEqual(mat->digest, ProductDigest(secret, payload)) &&
+    require(mat.has_value() && mat->m_Size == payload.size() &&
+                DigestEqual(mat->m_Digest, ProductDigest(secret, payload)) &&
                 file_bytes(dest_obj) == payload,
             "stdlib-cache: materialize failed on valid object");
     // Materialized file must be an independent copy, never hardlinked to the global cache.
@@ -2458,7 +2458,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
         const auto& saved_crux = *saved_crux_res;
         set_env_var("CRUX_STD_CACHE_MAX_MIB", nullptr);
         set_env_var("AGNI_STD_CACHE_MAX_MIB", nullptr);
-        require(ResolveStdlibCacheMaxBytes() == kStdCacheDefaultMaxBytes,
+        require(ResolveStdlibCacheMaxBytes() == k_StdCacheDefaultMaxBytes,
                 "stdlib-cache: unset MAX_MIB must return default");
         set_env_var("AGNI_STD_CACHE_MAX_MIB", "0");
         require(ResolveStdlibCacheMaxBytes() == 0,
@@ -2471,7 +2471,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
                 "stdlib-cache: MAX_MIB=1048576 (1 TiB) must succeed");
         for (const char* bad : {"abc", "-5", "1048577", "99999999999999999999", "016"}) {
             set_env_var("AGNI_STD_CACHE_MAX_MIB", bad);
-            require(ResolveStdlibCacheMaxBytes() == kStdCacheDefaultMaxBytes,
+            require(ResolveStdlibCacheMaxBytes() == k_StdCacheDefaultMaxBytes,
                     std::string("stdlib-cache: invalid/over-1TiB MAX_MIB '") + bad +
                         "' must fall back to default");
         }
@@ -2483,8 +2483,8 @@ int stdlib_cache_tests(const fs::path& scratch) {
         const FileDigest fd{ProductDigest(secret, "bundle-payload"), 4096};
         const std::string bmeta = FormatStdBundleMeta(secret, fd);
         const auto parsed_bmeta = ParseStdBundleMeta(secret, bmeta);
-        require(parsed_bmeta.has_value() && parsed_bmeta->size == fd.size &&
-                    DigestEqual(parsed_bmeta->digest, fd.digest),
+        require(parsed_bmeta.has_value() && parsed_bmeta->m_Size == fd.m_Size &&
+                    DigestEqual(parsed_bmeta->m_Digest, fd.m_Digest),
                 "std-bundle: meta round-trip failed");
         std::string bad_bmeta = bmeta;
         const auto pos = bad_bmeta.find("mac ");
@@ -2758,7 +2758,7 @@ int stdlib_cache_tests(const fs::path& scratch) {
             const FileDigest expected{ProductDigest(secret, "runtime-dll"), 11};
             write_bytes(staged, "runtime-dll");
             require(MatchesDevRuntime(secret, staged, expected), "dev-deps: matching copy");
-            require(!MatchesDevRuntime(secret, staged, FileDigest{expected.digest, 12}),
+            require(!MatchesDevRuntime(secret, staged, FileDigest{expected.m_Digest, 12}),
                     "dev-deps: wrong size");
             write_bytes(staged, "runtime-bad");
             require(!MatchesDevRuntime(secret, staged, expected), "dev-deps: wrong contents");
@@ -2774,8 +2774,8 @@ int stdlib_cache_tests(const fs::path& scratch) {
             const auto parsed_sc = parse_dev_deps_sidecar(secret, sc_ok);
             require(parsed_sc.has_value() && parsed_sc->has_runtime &&
                         parsed_sc->filename == "dev-deps-0123456789abcdef0123456789abcdef.dll" &&
-                        parsed_sc->digest.size == rfd.size &&
-                        DigestEqual(parsed_sc->digest.digest, rfd.digest),
+                        parsed_sc->digest.m_Size == rfd.m_Size &&
+                        DigestEqual(parsed_sc->digest.m_Digest, rfd.m_Digest),
                     "dev-deps-sidecar: valid sidecar round-trip failed");
             const std::string sc_none = format_dev_deps_sidecar_none(secret);
             const auto parsed_none = parse_dev_deps_sidecar(secret, sc_none);
@@ -2799,10 +2799,10 @@ int stdlib_cache_tests(const fs::path& scratch) {
                              FileDigest{ProductDigest(secret, "lib-bytes"), 8192}};
         const std::string dmeta = FormatDevDepsMeta(secret, dm);
         const auto parsed_dm = ParseDevDepsMeta(secret, dmeta);
-        require(parsed_dm.has_value() && parsed_dm->m_Dll.size == dm.m_Dll.size &&
-                    parsed_dm->m_Implib.size == dm.m_Implib.size &&
-                    DigestEqual(parsed_dm->m_Dll.digest, dm.m_Dll.digest) &&
-                    DigestEqual(parsed_dm->m_Implib.digest, dm.m_Implib.digest),
+        require(parsed_dm.has_value() && parsed_dm->m_Dll.m_Size == dm.m_Dll.m_Size &&
+                    parsed_dm->m_Implib.m_Size == dm.m_Implib.m_Size &&
+                    DigestEqual(parsed_dm->m_Dll.m_Digest, dm.m_Dll.m_Digest) &&
+                    DigestEqual(parsed_dm->m_Implib.m_Digest, dm.m_Implib.m_Digest),
                 "dev-deps: meta round-trip failed");
         std::string bad_dm = dmeta;
         const auto mpos = bad_dm.find("mac ");
@@ -3324,7 +3324,7 @@ int daemon_tests(const fs::path& scratch) {
         lru.Put("a", "111", 30);
         lru.Put("b", "222", 30);
         lru.Put("c", "333", 30);
-        require(lru.size() == 3 && lru.TotalBytes() == 90, "daemon-lru: initial 3 entries");
+        require(lru.Size() == 3 && lru.TotalBytes() == 90, "daemon-lru: initial 3 entries");
         // Promote "a" to MRU so "b" is LRU.
         auto* got_a = lru.Get("a");
         require(got_a != nullptr && *got_a == "111", "daemon-lru: get(a) promotes MRU");
@@ -3334,7 +3334,7 @@ int daemon_tests(const fs::path& scratch) {
         require(lru.Get("b") == nullptr, "daemon-lru: LRU entry b must be evicted");
         require(lru.Get("a") != nullptr && lru.Get("d") != nullptr,
                 "daemon-lru: MRU entries a and d must survive");
-        require(lru.size() <= 3 && lru.TotalBytes() <= 100, "daemon-lru: caps respected");
+        require(lru.Size() <= 3 && lru.TotalBytes() <= 100, "daemon-lru: caps respected");
         // Oversized single item (> max_bytes) must not be inserted.
         lru.Put("huge", "xxx", 101);
         require(lru.Get("huge") == nullptr, "daemon-lru: item > max_bytes rejected");
@@ -3346,8 +3346,8 @@ int daemon_tests(const fs::path& scratch) {
         auto taken = lru.Take("d");
         require(taken.has_value() && *taken == "4444" && lru.Get("d") == nullptr,
                 "daemon-lru: take removes entry");
-        lru.clear();
-        require(lru.size() == 0 && lru.TotalBytes() == 0, "daemon-lru: clear empties cache");
+        lru.Clear();
+        require(lru.Size() == 0 && lru.TotalBytes() == 0, "daemon-lru: clear empties cache");
     }
 
     // 7. Mid-build edit race guard (B1): DaemonCaptureWarmNonRootStamps must refuse to store
@@ -3387,12 +3387,12 @@ int daemon_tests(const fs::path& scratch) {
         require(DaemonCaptureWarmNonRootStamps(prog, size_t{1024} * 1024, stamps),
                 "daemon-b1: clean capture must succeed");
         require(stamps.size() == 1 &&
-                    DigestEqual(stamps[0].compiled_raw_digest, HashBytes(orig_text)),
+                    DigestEqual(stamps[0].m_CompiledRawDigest, HashBytes(orig_text)),
                 "daemon-b1: captured stamp must record compiled raw digest");
 
         WarmProgramEntry entry;
-        entry.program = std::make_unique<Program>(std::move(prog));
-        entry.non_root_stamps = stamps;
+        entry.m_Program = std::make_unique<Program>(std::move(prog));
+        entry.m_NonRootStamps = stamps;
         require(DaemonValidateWarmProgram(entry, size_t{1024} * 1024, 1),
                 "daemon-b1: daemon_validate_warm_program must accept unchanged non-root file");
 
@@ -3401,7 +3401,7 @@ int daemon_tests(const fs::path& scratch) {
         fs::last_write_time(dep_path, old_time);
         std::vector<WarmUnitStamp> stamps_after;
         require(
-            !DaemonCaptureWarmNonRootStamps(*entry.program, size_t{1024} * 1024, stamps_after),
+            !DaemonCaptureWarmNonRootStamps(*entry.m_Program, size_t{1024} * 1024, stamps_after),
             "daemon-b1: mid-build edit (even backdated with same size) must refuse warm cache "
             "store");
 
@@ -3416,30 +3416,30 @@ int daemon_tests(const fs::path& scratch) {
             Source root_check;
             root_check.m_Path = root_src.m_Path;
             root_check.m_Text = "module app;\nimport dep;\nfn main(): i32 { return dep::val(); }\n";
-            entry.root_source = std::make_unique<Source>(root_check);
+            entry.m_RootSource = std::make_unique<Source>(root_check);
             WarmProgramDiff diff;
             require(DaemonDiffWarmProgram(entry, root_check, size_t{1024} * 1024, 1, diff),
                     "daemon-p7a: user non-root edit must stay usable");
-            require(diff.usable && !diff.root_dirty && diff.dirty_non_root.size() == 1 &&
-                        diff.dirty_non_root[0].unit_index == 1 &&
-                        diff.dirty_non_root[0].source_text == race_text,
+            require(diff.m_Usable && !diff.m_RootDirty && diff.m_DirtyNonRoot.size() == 1 &&
+                        diff.m_DirtyNonRoot[0].m_UnitIndex == 1 &&
+                        diff.m_DirtyNonRoot[0].m_SourceText == race_text,
                     "daemon-p7a: must classify unit 1 as dirty with freshly read text");
 
             // Shipped std edit must force full miss (`usable == false`).
-            entry.program->m_Units[1]->m_ShippedStd = true;
+            entry.m_Program->m_Units[1]->m_ShippedStd = true;
             WarmProgramDiff std_diff;
             require(
                 !DaemonDiffWarmProgram(entry, root_check, size_t{1024} * 1024, 1, std_diff) &&
-                    !std_diff.usable,
+                    !std_diff.m_Usable,
                 "daemon-p7a: shipped_std edit must force full miss");
-            entry.program->m_Units[1]->m_ShippedStd = false;
+            entry.m_Program->m_Units[1]->m_ShippedStd = false;
 
             // Root stubbed flag forces root_dirty = true even when root text matches.
-            entry.root_stubbed = true;
+            entry.m_RootStubbed = true;
             WarmProgramDiff stub_diff;
             require(
                 DaemonDiffWarmProgram(entry, root_check, size_t{1024} * 1024, 1, stub_diff) &&
-                    stub_diff.root_dirty,
+                    stub_diff.m_RootDirty,
                 "daemon-p7a: root_stubbed must force root_dirty=true");
         }
     }
@@ -4044,16 +4044,16 @@ int std_snapshot_tests(const fs::path& scratch) {
     const auto bytes_a = SerializeStdSnapshot(secret, ctx_digest, prog, canon_std);
     const auto bytes_b = SerializeStdSnapshot(secret, ctx_digest, prog, canon_std);
     require(bytes_a.has_value() && bytes_b.has_value(), "std-snapshot: serialize failed");
-    require(bytes_a->size() >= kStdSnapshotHeaderBytes, "std-snapshot: serialized too small");
+    require(bytes_a->size() >= k_StdSnapshotHeaderBytes, "std-snapshot: serialized too small");
     // 1. Round-trip determinism (note stored_at_ns may differ only across wall-clock tick; compare
     //    decoded index + manifest_digest + decoded source/module + verify identical size).
     require(bytes_a->size() == bytes_b->size(), "std-snapshot: serialized size non-deterministic");
     const auto snap_a = ParseStdSnapshot(secret, ctx_digest, *bytes_a);
     const auto snap_b = ParseStdSnapshot(secret, ctx_digest, *bytes_b);
     require(snap_a.has_value() && snap_b.has_value(), "std-snapshot: parse valid snapshot failed");
-    require(snap_a->units.size() == 1 && snap_b->units.size() == 1,
+    require(snap_a->m_Units.size() == 1 && snap_b->m_Units.size() == 1,
             "std-snapshot: expected 1 unit");
-    require(DigestEqual(snap_a->manifest_digest, snap_b->manifest_digest),
+    require(DigestEqual(snap_a->m_ManifestDigest, snap_b->m_ManifestDigest),
             "std-snapshot: manifest_digest non-deterministic");
     require(snap_a->FindRelPath("std/sample.agni") == std::optional<size_t>{0},
             "std-snapshot: find_rel_path mismatch");
@@ -4083,10 +4083,10 @@ int std_snapshot_tests(const fs::path& scratch) {
                         params[0].m_RequiresValue->m_Kind == kind &&
                         params[0].m_RequiresValue->m_Span.m_Start == offset,
                     "std-snapshot: lost value requirement or field location");
-            require(std::ranges::any_of(out_fixups.value_requirements,
+            require(std::ranges::any_of(out_fixups.m_ValueRequirements,
                                         [&](const auto& ref) {
-                                            return ref.requirement == params[0].m_RequiresValue &&
-                                                   ref.unit.module_name == "std.sample";
+                                            return ref.m_Requirement == params[0].m_RequiresValue &&
+                                                   ref.m_Unit.m_ModuleName == "std.sample";
                                         }),
                     "std-snapshot: missing value requirement unit reference");
         }
@@ -4101,7 +4101,7 @@ int std_snapshot_tests(const fs::path& scratch) {
             "std-snapshot: wrong secret accepted");
 
     // 3. Every single-byte flip across the entire 48-byte header (magic, version, flags, MAC).
-    for (size_t i = 0; i < kStdSnapshotHeaderBytes; ++i) {
+    for (size_t i = 0; i < k_StdSnapshotHeaderBytes; ++i) {
         std::string flipped = *bytes_a;
         flipped[i] = static_cast<char>(static_cast<unsigned char>(flipped[i]) ^ 0x01u);
         require(!ParseStdSnapshot(secret, ctx_digest, std::move(flipped)).has_value(),
@@ -4116,11 +4116,11 @@ int std_snapshot_tests(const fs::path& scratch) {
     }
 
     // 4. Truncation at every header boundary (0..48) and mid-payload lengths.
-    for (size_t len = 0; len <= kStdSnapshotHeaderBytes; ++len) {
+    for (size_t len = 0; len <= k_StdSnapshotHeaderBytes; ++len) {
         require(!ParseStdSnapshot(secret, ctx_digest, bytes_a->substr(0, len)).has_value(),
                 "std-snapshot: truncated header accepted at len " + std::to_string(len));
     }
-    for (size_t len : {kStdSnapshotHeaderBytes + 1, bytes_a->size() / 2, bytes_a->size() - 1}) {
+    for (size_t len : {k_StdSnapshotHeaderBytes + 1, bytes_a->size() / 2, bytes_a->size() - 1}) {
         require(!ParseStdSnapshot(secret, ctx_digest, bytes_a->substr(0, len)).has_value(),
                 "std-snapshot: truncated payload accepted at len " + std::to_string(len));
     }
@@ -4128,21 +4128,21 @@ int std_snapshot_tests(const fs::path& scratch) {
     // Helper to sign a forged payload with the real secret MAC (tests parser bounds BEFORE
     // reserve).
     auto sign_forged = [&](const std::string& payload) -> std::string {
-        std::string out(kStdSnapshotHeaderBytes, '\0');
-        std::memcpy(out.data(), kStdSnapshotMagic, sizeof(kStdSnapshotMagic));
+        std::string out(k_StdSnapshotHeaderBytes, '\0');
+        std::memcpy(out.data(), k_StdSnapshotMagic, sizeof(k_StdSnapshotMagic));
         auto put_u32 = [&](size_t off, uint32_t v) {
             out[off + 0] = static_cast<char>(v & 0xFFu);
             out[off + 1] = static_cast<char>((v >> 8u) & 0xFFu);
             out[off + 2] = static_cast<char>((v >> 16u) & 0xFFu);
             out[off + 3] = static_cast<char>((v >> 24u) & 0xFFu);
         };
-        put_u32(8, kStdSnapshotVersion);
+        put_u32(8, k_StdSnapshotVersion);
         put_u32(12, 0);
         out.append(payload);
         Hasher h(secret);
         h.Update("crux-std-cxmod-mac-1\n")
             .Update(std::string_view(out.data(), 16))
-            .Update(std::string_view(out.data() + kStdSnapshotHeaderBytes, payload.size()));
+            .Update(std::string_view(out.data() + k_StdSnapshotHeaderBytes, payload.size()));
         const Digest mac = h.GetDigest();
         std::memcpy(out.data() + 16, mac.data(), k_HashSize);
         return out;
@@ -4170,7 +4170,7 @@ int std_snapshot_tests(const fs::path& scratch) {
         std::string payload;
         payload.append(reinterpret_cast<const char*>(ctx_digest.data()), k_HashSize);
         payload.append(k_HashSize, '\0');                                       // manifest_digest
-        append_u32(payload, static_cast<uint32_t>(kStdSnapshotHeaderBytes)); // prog_offset
+        append_u32(payload, static_cast<uint32_t>(k_StdSnapshotHeaderBytes)); // prog_offset
         append_u32(payload, 0);                                                // prog_size
         append_varu(payload, 0xFFFFFFFFu); // forged huge unit_count (> kStdSnapshotMaxUnits)
         require(!ParseStdSnapshot(secret, ctx_digest, sign_forged(payload)).has_value(),
@@ -4180,9 +4180,9 @@ int std_snapshot_tests(const fs::path& scratch) {
         std::string payload;
         payload.append(reinterpret_cast<const char*>(ctx_digest.data()), k_HashSize);
         payload.append(k_HashSize, '\0');
-        append_u32(payload, static_cast<uint32_t>(kStdSnapshotHeaderBytes));
+        append_u32(payload, static_cast<uint32_t>(k_StdSnapshotHeaderBytes));
         append_u32(payload, 0);
-        append_varu(payload, kStdSnapshotMaxUnits + 10); // > max_units
+        append_varu(payload, k_StdSnapshotMaxUnits + 10); // > max_units
         require(!ParseStdSnapshot(secret, ctx_digest, sign_forged(payload)).has_value(),
                 "std-snapshot: unit_count > max_units accepted");
     }
@@ -4191,7 +4191,7 @@ int std_snapshot_tests(const fs::path& scratch) {
         std::string payload;
         payload.append(reinterpret_cast<const char*>(ctx_digest.data()), k_HashSize);
         payload.append(k_HashSize, '\0');
-        append_u32(payload, static_cast<uint32_t>(kStdSnapshotHeaderBytes));
+        append_u32(payload, static_cast<uint32_t>(k_StdSnapshotHeaderBytes));
         append_u32(payload, 0);
         append_varu(payload, 500);
         payload.append(64, '\0');
@@ -4203,7 +4203,7 @@ int std_snapshot_tests(const fs::path& scratch) {
         std::string payload;
         payload.append(reinterpret_cast<const char*>(ctx_digest.data()), k_HashSize);
         payload.append(k_HashSize, '\0');
-        append_u32(payload, static_cast<uint32_t>(kStdSnapshotHeaderBytes));
+        append_u32(payload, static_cast<uint32_t>(k_StdSnapshotHeaderBytes));
         append_u32(payload, 0);
         append_varu(payload, 1); // unit_count = 1
         auto append_raw_str = [&](std::string_view s) {
@@ -4296,8 +4296,8 @@ int std_snapshot_tests(const fs::path& scratch) {
         partial_prog.m_Units.push_back(std::move(u1));
         partial_prog.m_Units.push_back(std::move(u2));
         partial_prog.m_Order = {2, 1, 0};
-        partial_prog.m_SnapshotHydration->unit_fixups.resize(3);
-        partial_prog.m_SnapshotHydration->unit_fixups[1] = std::move(fx1);
+        partial_prog.m_SnapshotHydration->m_UnitFixups.resize(3);
+        partial_prog.m_SnapshotHydration->m_UnitFixups[1] = std::move(fx1);
 
         const size_t hydrated = HydrateStdSnapshotProgram(partial_prog, *snap_a);
         require(hydrated == 0,
@@ -4451,8 +4451,8 @@ int std_snapshot_async_tests(const fs::path& scratch) {
     require(snap.has_value(), "std-snapshot-async: parse failed");
     const auto tcp_idx = snap->FindModule("std.net.async_tcp");
     require(tcp_idx.has_value(), "std-snapshot-async: std.net.async_tcp not in std.cxmod");
-    const auto& tcp_entry = snap->units[*tcp_idx];
-    const fs::path tcp_path = std_root / fs::path(tcp_entry.rel_path);
+    const auto& tcp_entry = snap->m_Units[*tcp_idx];
+    const fs::path tcp_path = std_root / fs::path(tcp_entry.m_RelPath);
     {
         Source src;
         Module mod;
@@ -4460,10 +4460,10 @@ int std_snapshot_async_tests(const fs::path& scratch) {
         StdSnapshotUnitFixups fx;
         require(snap->DecodeUnit(*tcp_idx, tcp_path, src, mod, inactive, fx),
                 "std-snapshot-async: decode async_tcp failed");
-        require(!fx.async_fns.empty(), "std-snapshot-async: no async fn carried");
-        for (const auto& a : fx.async_fns) {
-            require(a.fn && a.fn->m_AsyncFunction && a.poll && a.poll->m_Parameters.size() == 2 &&
-                        !a.op.env_name.empty(),
+        require(!fx.m_AsyncFns.empty(), "std-snapshot-async: no async fn carried");
+        for (const auto& a : fx.m_AsyncFns) {
+            require(a.m_Fn && a.m_Fn->m_AsyncFunction && a.m_Poll && a.m_Poll->m_Parameters.size() == 2 &&
+                        !a.m_Op.m_EnvName.empty(),
                     "std-snapshot-async: async fn decoded without its op / poll");
         }
     }
@@ -4670,10 +4670,10 @@ int std_snapshot_async_tests(const fs::path& scratch) {
         require(msnap.has_value(), std::string("std-snapshot-async: parse failed: ") + what);
         const auto midx = msnap->FindModule("std.net.async_tcp");
         require(midx.has_value(), std::string("std-snapshot-async: no unit: ") + what);
-        const auto& mu = msnap->units[*midx];
-        const std::string_view clean(snap->raw_bytes.data() + tcp_entry.blob_offset,
-                                     tcp_entry.blob_size);
-        const std::string_view hooked(msnap->raw_bytes.data() + mu.blob_offset, mu.blob_size);
+        const auto& mu = msnap->m_Units[*midx];
+        const std::string_view clean(snap->m_RawBytes.data() + tcp_entry.m_BlobOffset,
+                                     tcp_entry.m_BlobSize);
+        const std::string_view hooked(msnap->m_RawBytes.data() + mu.m_BlobOffset, mu.m_BlobSize);
         size_t at = 0;
         while (at < clean.size() && at < hooked.size() && clean[at] == hooked[at]) {
             ++at;
@@ -4690,7 +4690,7 @@ int std_snapshot_async_tests(const fs::path& scratch) {
             return s.DecodeUnit(*midx, tcp_path, src, mod, inactive, fx);
         };
         require(decodes(*msnap), std::string("std-snapshot-async: marked blob refused: ") + what);
-        char& byte = msnap->raw_bytes[mu.blob_offset + at + 5];
+        char& byte = msnap->m_RawBytes[mu.m_BlobOffset + at + 5];
         byte = static_cast<char>((static_cast<uint8_t>(byte) & ~0x10u) | bit_mask);
         require(!decodes(*msnap), std::string("std-snapshot-async: decoded ") + what);
     };
@@ -4727,10 +4727,10 @@ int std_snapshot_async_tests(const fs::path& scratch) {
     // 3. Truncated async unit blob: every cut is rejected by DecodeUnit (bounded reads).
     {
         StdSnapshot cut = *snap;
-        const uint32_t full = tcp_entry.blob_size;
+        const uint32_t full = tcp_entry.m_BlobSize;
         size_t rejected = 0;
         for (uint32_t len = 0; len < full; len += std::max<uint32_t>(1, full / 257)) {
-            cut.units[*tcp_idx].blob_size = len;
+            cut.m_Units[*tcp_idx].m_BlobSize = len;
             Source src;
             Module mod;
             std::vector<Span> inactive;
@@ -4740,7 +4740,7 @@ int std_snapshot_async_tests(const fs::path& scratch) {
             ++rejected;
         }
         for (uint32_t back = 1; back <= 64 && back <= full; ++back) {
-            cut.units[*tcp_idx].blob_size = full - back;
+            cut.m_Units[*tcp_idx].m_BlobSize = full - back;
             Source src;
             Module mod;
             std::vector<Span> inactive;
@@ -4754,7 +4754,7 @@ int std_snapshot_async_tests(const fs::path& scratch) {
 
     // 4. Reject older formats even with a valid MAC.
     for (const uint32_t v : {3U, 5U, 6U, 10U, 11U, 12U, 13U}) {
-        require(kStdSnapshotVersion >= 14,
+        require(k_StdSnapshotVersion >= 14,
                 "std-snapshot-async: version not bumped for opaque moves");
         std::string old = *bytes;
         for (size_t i = 0; i < 4; ++i) {
@@ -4763,8 +4763,8 @@ int std_snapshot_async_tests(const fs::path& scratch) {
         Hasher h(secret);
         h.Update("crux-std-cxmod-mac-1\n")
             .Update(std::string_view(old.data(), 16))
-            .Update(std::string_view(old.data() + kStdSnapshotHeaderBytes,
-                                     old.size() - kStdSnapshotHeaderBytes));
+            .Update(std::string_view(old.data() + k_StdSnapshotHeaderBytes,
+                                     old.size() - k_StdSnapshotHeaderBytes));
         const Digest mac = h.GetDigest();
         std::memcpy(old.data() + 16, mac.data(), k_HashSize);
         require(!ParseStdSnapshot(secret, ctx, std::move(old)).has_value(),

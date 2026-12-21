@@ -66,7 +66,7 @@ bool SessionSnapshots::Resolve(bool is_std, const std::string& package_id,
       rit->second.empty()) {
     return false;
   }
-  out_bundle = &sit->second->bundle;
+  out_bundle = &sit->second->m_Bundle;
   out_root = rit->second;
   return true;
 }
@@ -91,9 +91,9 @@ bool SessionSnapshots::Read(bool is_std, const std::string& package,
   if (rel.empty() || *rel.begin() == "..") return false;
   const auto index = bundle->FindRelPath(rel.generic_string());
   if (!index) return false;
-  const auto& unit = bundle->units[*index];
+  const auto& unit = bundle->m_Units[*index];
   if (direct_path)
-    *direct_path = (root / fs::path(unit.rel_path)).make_preferred();
+    *direct_path = (root / fs::path(unit.m_RelPath)).make_preferred();
   const auto& canonical = direct_path ? *direct_path : path;
   if (!VerifyStdSnapshotUnitFresh(unit, canonical, read_time_ns_,
                                   destination.m_Stat)) {
@@ -136,12 +136,12 @@ void SessionSnapshots::EnqueueDependencies(
   while (!stack.empty()) {
     const size_t cur = stack.back();
     stack.pop_back();
-    for (const auto& dep_mod : bundle->units[cur].dep_modules) {
+    for (const auto& dep_mod : bundle->m_Units[cur].m_DepModules) {
       const auto dep_idx = bundle->FindModule(dep_mod);
       if (!dep_idx) {
         continue;
       }
-      const fs::path dep_path = snap_root / bundle->units[*dep_idx].rel_path;
+      const fs::path dep_path = snap_root / bundle->m_Units[*dep_idx].m_RelPath;
       if (seen.insert(dep_path).second) {
         wave.push_back({dep_path, package, is_std_seed});
         stack.push_back(*dep_idx);
@@ -164,16 +164,16 @@ bool SessionSnapshots::HopFresh(const ModuleExportHop& hop,
 }
 
 void SessionSnapshots::MarkStale() {
-  if (hydration_) hydration_->any_stale_on_disk = true;
+  if (hydration_) hydration_->m_AnyStaleOnDisk = true;
 }
 void SessionSnapshots::Attach(size_t index, ModuleLinks links) {
-  if (hydration_->unit_fixups.size() <= index)
-    hydration_->unit_fixups.resize(index + 1);
-  hydration_->unit_fixups[index] = std::move(links->fixups);
+  if (hydration_->m_UnitFixups.size() <= index)
+    hydration_->m_UnitFixups.resize(index + 1);
+  hydration_->m_UnitFixups[index] = std::move(links->fixups);
 }
 void SessionSnapshots::Trim(size_t size) {
-  if (hydration_ && hydration_->unit_fixups.size() > size)
-    hydration_->unit_fixups.resize(size);
+  if (hydration_ && hydration_->m_UnitFixups.size() > size)
+    hydration_->m_UnitFixups.resize(size);
 }
 void SessionSnapshots::Finish(Program& program,
                               DiscoveredRoutes& discovered_export_routes) {
@@ -182,11 +182,11 @@ void SessionSnapshots::Finish(Program& program,
       hydration_ = std::make_shared<StdSnapshotHydration>();
     }
     for (auto& [_, route] : discovered_export_routes) {
-      hydration_->export_routes.push_back(std::move(route));
+      hydration_->m_ExportRoutes.push_back(std::move(route));
     }
   }
   if (hydration_) {
-    hydration_->unit_fixups.resize(program.m_Units.size());
+    hydration_->m_UnitFixups.resize(program.m_Units.size());
     program.m_SnapshotHydration = std::move(hydration_);
   }
 }

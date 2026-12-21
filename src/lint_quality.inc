@@ -25,7 +25,7 @@ void quality_statement(const Stmt& st, const Stmt* next) {
     if (st.m_Kind == Stmt::Kind::If && st.m_Condition) {
         const auto& test = *st.m_Condition;
         if (enabled(Idiom::constant_boolean_condition) && test.m_Kind == Expr::Kind::Boolean &&
-            (text_of(source, test.m_Span) == "true" || text_of(source, test.m_Span) == "false")) {
+            (TextOf(source, test.m_Span) == "true" || TextOf(source, test.m_Span) == "false")) {
             suggest(Idiom::constant_boolean_condition, test.m_Span, st.m_Span,
                     "literal condition always selects the same path");
         } else if (enabled(Idiom::identical_branch_bodies) && plain_condition(test) &&
@@ -42,13 +42,13 @@ void quality_statement(const Stmt& st, const Stmt* next) {
         return;
     }
     const Span header{st.m_Span.m_Start, st.m_Expr->m_Span.m_Start};
-    const auto binding = text_of(source, header);
+    const auto binding = TextOf(source, header);
     if (!binding.starts_with(st.m_MutableBinding ? "var " : "let ")) {
         return;
     }
     if (st.m_MutableBinding && enabled(Idiom::unnecessary_mutability)) {
-        const auto use = used_symbols.lookup(st.m_Symbol);
-        if (use && !use->needs_mutability && !used_in_inactive_block(st.m_Name.Str())) {
+        const auto use = used_symbols.Lookup(st.m_Symbol);
+        if (use && !use->m_NeedsMutability && !used_in_inactive_block(st.m_Name.Str())) {
             suggest(Idiom::unnecessary_mutability, {header.m_Start, header.m_Start + 3}, st.m_Span,
                     "scalar local " + st.m_Name.Str() + " is never mutated. Consider let");
         }
@@ -56,7 +56,7 @@ void quality_statement(const Stmt& st, const Stmt* next) {
     if (enabled(Idiom::shadowed_local)) {
         for (const auto& p : enclosing->m_Parameters) {
             if (p.m_Symbol >= 0 && p.m_Symbol != st.m_Symbol && p.m_Name == st.m_Name.Str()) {
-                suggest(Idiom::shadowed_local, find_ident_span(source, header, st.m_Name), st.m_Span,
+                suggest(Idiom::shadowed_local, FindIdentSpan(source, header, st.m_Name), st.m_Span,
                         "local " + p.m_Name + " hides a parameter", {}, p.m_Span);
                 break;
             }
@@ -77,7 +77,7 @@ void quality_expression(const Expr& e, Span statement) {
         const auto& operand = *e.m_Args.front();
         if (operand.m_Kind == Expr::Kind::Borrow && operand.m_Text == "&" && operand.m_Args.size() == 1 &&
             operand.m_Args.front()->m_Kind == Expr::Kind::Name && operand.m_Args.front()->m_Symbol >= 0 &&
-            operand.m_Args.front()->m_Type == e.m_Type && text_of(source, e.m_Span).starts_with("*&")) {
+            operand.m_Args.front()->m_Type == e.m_Type && TextOf(source, e.m_Span).starts_with("*&")) {
             suggest(Idiom::redundant_borrow, e.m_Span, statement,
                     "read the local directly instead of dereferencing its shared borrow");
         }

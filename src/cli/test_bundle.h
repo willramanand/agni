@@ -23,9 +23,9 @@ struct TestBundle {
 };
 
 // Only publish slots after compiling the dispatcher successfully.
-[[nodiscard]] std::expected<TestBundle, project::Error> BuildTestBundle(
+[[nodiscard]] std::expected<TestBundle, Project::Error> BuildTestBundle(
     const ProjectBuild& build, const TestPackage& tests,
-    const project::FeatureSets& features,
+    const Project::FeatureSets& features,
     const std::filesystem::path& tests_dir,
     std::span<const std::filesystem::path> files, ProjectReport& report);
 }  // namespace Agni::cli

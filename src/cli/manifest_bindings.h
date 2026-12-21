@@ -10,10 +10,10 @@
 
 namespace Agni {
 struct TargetDescription;
-namespace project {
+namespace Project {
 struct CImport;
 struct Package;
-}  // namespace project
+}  // namespace Project
 }  // namespace Agni
 
 namespace Agni::cli {
@@ -22,13 +22,13 @@ namespace Agni::cli {
 int RunProjectBinding(std::span<std::string> arguments);
 
 struct ManifestBindings {
-  const project::Package& package;
+  const Project::Package& package;
   const TargetDescription& target;
   const std::set<std::string>& extra_known_names;
 
-  [[nodiscard]] std::expected<void, project::Error> Generate(
-      bool locked, bool vendor, std::span<const project::CImport> extra) const;
-  [[nodiscard]] std::expected<void, project::Error> CheckLock() const;
+  [[nodiscard]] std::expected<void, Project::Error> Generate(
+      bool locked, bool vendor, std::span<const Project::CImport> extra) const;
+  [[nodiscard]] std::expected<void, Project::Error> CheckLock() const;
 };
 }  // namespace Agni::cli
 

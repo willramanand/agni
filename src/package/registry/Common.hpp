@@ -7,18 +7,20 @@
 
 #include "package/Error.hpp"
 
-namespace Agni::project::registry_internal {
+namespace Agni::Project::RegistryInternal
+{
 
-[[nodiscard]] inline std::unexpected<Error> reg_error(const std::string& code,
-                                                      const std::string& message) {
+[[nodiscard]]
+inline auto RegError(const std::string& code, const std::string& message) -> std::unexpected<Error>
+{
     return std::unexpected<Error>(Error(code, message));
 }
-std::string shown(std::string_view text);
-bool is_lower_hex64(std::string_view text);
-bool valid_bearer_token_syntax(std::string_view token);
-std::string url_decode(std::string_view in);
-std::string url_encode(std::string_view in);
+auto Shown(std::string_view text) -> std::string;
+auto IsLowerHex64(std::string_view text) -> bool;
+auto ValidBearerTokenSyntax(std::string_view token) -> bool;
+auto UrlDecode(std::string_view in) -> std::string;
+auto UrlEncode(std::string_view in) -> std::string;
 
-} // namespace Agni::project::registry_internal
+} // namespace Agni::Project::RegistryInternal
 
 #endif // AGNI_SRC_PACKAGE_REGISTRY_COMMON_HPP_

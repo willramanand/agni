@@ -22,63 +22,68 @@
 #include <windows.h>
 #endif
 
-namespace Agni::daemon_internal {
+namespace Agni::DaemonInternal
+{
 
-inline constexpr size_t daemon_max_queued_compiles = 12;
+inline constexpr size_t k_DaemonMaxQueuedCompiles = 12;
 
-struct PendingCompile {
+struct PendingCompile
+{
 #ifdef _WIN32
-    HANDLE pipe = INVALID_HANDLE_VALUE;
+    HANDLE m_Pipe = INVALID_HANDLE_VALUE;
 #else
     int client_fd = -1;
 #endif
-    DaemonCompileReq req;
+    DaemonCompileReq m_Req;
 };
 
-struct CompileWorkerContext {
-    const DaemonCompileHandler& handler;
-    const DaemonCacheCountCallback& cache_count;
-    std::function<bool()> check_rss_guardrail;
-    std::chrono::steady_clock::time_point started;
-    std::atomic<int64_t>& last_activity_ms;
-    std::atomic<uint64_t>& requests_served;
-    std::atomic<uint32_t>& inflight_compiles;
-    std::atomic<bool>& stop_requested;
+struct CompileWorkerContext
+{
+    const DaemonCompileHandler& m_Handler;
+    const DaemonCacheCountCallback& m_CacheCount;
+    std::function<bool()> m_CheckRssGuardrail;
+    std::chrono::steady_clock::time_point m_Started;
+    std::atomic<int64_t>& m_LastActivityMs;
+    std::atomic<uint64_t>& m_RequestsServed;
+    std::atomic<uint32_t>& m_InflightCompiles;
+    std::atomic<bool>& m_StopRequested;
 #ifdef _WIN32
-    std::atomic<HANDLE>& stop_event;
+    std::atomic<HANDLE>& m_StopEvent;
 #endif
 };
 
 // Dedicated serialized compile worker thread so STATUS and STOP requests answer immediately
 // on the listener thread without ever blocking behind an active compile, while CompileReq
 // execution remains strictly single-threaded per daemon process (zero shared-global races).
-class CompileWorker {
-  public:
+class CompileWorker
+{
+public:
     explicit CompileWorker(CompileWorkerContext ctx);
     ~CompileWorker();
 
     CompileWorker(const CompileWorker&) = delete;
-    CompileWorker& operator=(const CompileWorker&) = delete;
+    auto operator=(const CompileWorker&) -> CompileWorker& = delete;
 
     // Enqueues a compile request if below `daemon_max_queued_compiles`; on success takes
     // ownership of the pipe/fd in `item`.
-    bool try_enqueue(PendingCompile item);
-    bool can_enqueue();
+    auto TryEnqueue(PendingCompile item) -> bool;
+    auto CanEnqueue() -> bool;
 
-    void start();
-    void stop_and_join();
+    void Start();
+    void StopAndJoin();
 
-  private:
-    int64_t elapsed_since_start_ms() const;
-    static void close_pending_item(PendingCompile& item);
-    void run();
+private:
+    [[nodiscard]]
+    auto ElapsedSinceStartMs() const -> int64_t;
+    static void ClosePendingItem(PendingCompile& item);
+    void Run();
 
-    CompileWorkerContext ctx_;
-    std::mutex queue_mu_;
-    std::condition_variable queue_cv_;
-    std::deque<PendingCompile> compile_queue_;
-    bool queue_shutdown_ = false;
-    std::thread worker_;
+    CompileWorkerContext m_Ctx;
+    std::mutex m_QueueMu;
+    std::condition_variable m_QueueCv;
+    std::deque<PendingCompile> m_CompileQueue;
+    bool m_QueueShutdown = false;
+    std::thread m_Worker;
 };
 
-} // namespace Agni::daemon_internal
+} // namespace Agni::DaemonInternal

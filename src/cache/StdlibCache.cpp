@@ -40,7 +40,7 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <windows.h>  // IWYU pragma: keep
+#include <windows.h> // IWYU pragma: keep
 
 #include <cstdlib>
 #include <memory>
@@ -51,704 +51,818 @@
 #include <unistd.h>
 #endif
 
-namespace Agni {
-namespace fs = std::filesystem;
+namespace Agni
+{
+namespace Fs = std::filesystem;
 
-using cache_internal::DigestBytes;
-using cache_internal::ParseU64;
-using stdlib_internal::ReadRegularFileBounded;
-using stdlib_internal::TouchMtimeBestEffort;
-using stdlib_internal::WriteAndPublishBestEffort;
+using CacheInternal::DigestBytes;
+using CacheInternal::ParseU64;
+using StdlibInternal::ReadRegularFileBounded;
+using StdlibInternal::TouchMtimeBestEffort;
+using StdlibInternal::WriteAndPublishBestEffort;
 
-namespace {
-bool AsciiIequals(std::string_view a, std::string_view b) {
-  if (a.size() != b.size()) {
-    return false;
-  }
-  for (size_t i = 0; i < a.size(); ++i) {
-    const auto ca = static_cast<unsigned char>(a[i]);
-    const auto cb = static_cast<unsigned char>(b[i]);
-    const auto la = (ca >= 'A' && ca <= 'Z')
-                        ? static_cast<unsigned char>(ca - 'A' + 'a')
-                        : ca;
-    const auto lb = (cb >= 'A' && cb <= 'Z')
-                        ? static_cast<unsigned char>(cb - 'A' + 'a')
-                        : cb;
-    if (la != lb) {
-      return false;
+namespace
+{
+auto AsciiIequals(std::string_view a, std::string_view b) -> bool
+{
+    if (a.size() != b.size())
+    {
+        return false;
     }
-  }
-  return true;
+    for (size_t i = 0; i < a.size(); ++i)
+    {
+        const auto k_Ca = static_cast<unsigned char>(a[i]);
+        const auto k_Cb = static_cast<unsigned char>(b[i]);
+        const auto k_La = (k_Ca >= 'A' && k_Ca <= 'Z') ? static_cast<unsigned char>(k_Ca - 'A' + 'a') : k_Ca;
+        const auto k_Lb = (k_Cb >= 'A' && k_Cb <= 'Z') ? static_cast<unsigned char>(k_Cb - 'A' + 'a') : k_Cb;
+        if (k_La != k_Lb)
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
-std::optional<fs::path> EnvPath(const char* name) {
+auto EnvPath(const char* name) -> std::optional<Fs::path>
+{
 #ifdef _WIN32
-  const std::wstring wide(name, name + std::strlen(name));
-  wchar_t* value = nullptr;
-  size_t size = 0;
-  if (_wdupenv_s(&value, &size, wide.c_str()) != 0) {
-    return std::nullopt;
-  }
-  std::unique_ptr<wchar_t, decltype(&std::free)> storage(value, &std::free);
-  return value && *value ? std::optional<fs::path>(fs::path(value))
-                         : std::nullopt;
+    const std::wstring k_Wide(name, name + std::strlen(name));
+    wchar_t* value = nullptr;
+    size_t size = 0;
+    if (_wdupenv_s(&value, &size, k_Wide.c_str()) != 0)
+    {
+        return std::nullopt;
+    }
+    const std::unique_ptr<wchar_t, decltype(&std::free)> k_Storage(value, &std::free);
+    return value && *value ? std::optional<Fs::path>(Fs::path(value)) : std::nullopt;
 #else
-  const auto value = TryEnvironmentValue(name);
-  return value && *value && !(*value)->empty()
-             ? std::optional<fs::path>(fs::path(**value))
-             : std::nullopt;
+    const auto value = TryEnvironmentValue(name);
+    return value && *value && !(*value)->empty() ? std::optional<Fs::path>(Fs::path(**value)) : std::nullopt;
 #endif
 }
 
-std::string FormatReachMap(const Digest& secret, const SummaryReachMap& map) {
-  std::vector<std::string> unit_keys;
-  unit_keys.reserve(map.m_Units.size());
-  for (const auto& [k, _] : map.m_Units) {
-    if (k.size() == k_HashSize) {
-      unit_keys.push_back(k);
+auto FormatReachMap(const Digest& secret, const SummaryReachMap& map) -> std::string
+{
+    std::vector<std::string> unitKeys;
+    unitKeys.reserve(map.m_Units.size());
+    for (const auto& [k_K, k__] : map.m_Units)
+    {
+        if (k_K.size() == k_HashSize)
+        {
+            unitKeys.push_back(k_K);
+        }
     }
-  }
-  std::sort(unit_keys.begin(), unit_keys.end());
-  std::string body;
-  for (const auto& k : unit_keys) {
-    Digest pred{};
-    std::memcpy(pred.data(), k.data(), k_HashSize);
-    const auto& fn_map = map.m_Units.at(k);
-    std::vector<const SummaryFunctionReach*> entries;
-    entries.reserve(fn_map.size());
-    for (const auto& [_, fn_reach] : fn_map) {
-      entries.push_back(&fn_reach);
+    std::sort(unitKeys.begin(), unitKeys.end());
+    std::string body;
+    for (const auto& k : unitKeys)
+    {
+        Digest pred{};
+        std::memcpy(pred.data(), k.data(), k_HashSize);
+        const auto& fnMap = map.m_Units.at(k);
+        std::vector<const SummaryFunctionReach*> entries;
+        entries.reserve(fnMap.size());
+        for (const auto& [k__, k_FnReach] : fnMap)
+        {
+            entries.push_back(&k_FnReach);
+        }
+        std::sort(entries.begin(), entries.end(),
+                  [](const SummaryFunctionReach* a, const SummaryFunctionReach* b)
+                  {
+                      return a->m_LinkName < b->m_LinkName;
+                  });
+        body += "unit " + ToHex(pred) + ' ' + std::to_string(entries.size()) + '\n';
+        for (const auto* e : entries)
+        {
+            body += "fn " + std::to_string(e->m_LinkName.size()) + ':' + e->m_LinkName + ' ' +
+                    std::to_string(e->m_Callees.size()) + ' ' + std::to_string(e->m_NominalTypes.size()) + '\n';
+            for (const auto& c : e->m_Callees)
+            {
+                body += "c " + std::to_string(c.size()) + ':' + c + '\n';
+            }
+            for (const auto& t : e->m_NominalTypes)
+            {
+                body += "t " + std::to_string(t.size()) + ':' + t + '\n';
+            }
+        }
     }
-    std::sort(entries.begin(), entries.end(),
-              [](const SummaryFunctionReach* a, const SummaryFunctionReach* b) {
-                return a->m_LinkName < b->m_LinkName;
-              });
-    body += "unit " + ToHex(pred) + ' ' + std::to_string(entries.size()) + '\n';
-    for (const auto* e : entries) {
-      body += "fn " + std::to_string(e->m_LinkName.size()) + ':' + e->m_LinkName +
-              ' ' + std::to_string(e->m_Callees.size()) + ' ' +
-              std::to_string(e->m_NominalTypes.size()) + '\n';
-      for (const auto& c : e->m_Callees) {
-        body += "c " + std::to_string(c.size()) + ':' + c + '\n';
-      }
-      for (const auto& t : e->m_NominalTypes) {
-        body += "t " + std::to_string(t.size()) + ':' + t + '\n';
-      }
-    }
-  }
-  Hasher h(secret);
-  h.Update("crux-summary-reach-mac-1\n").Update(body);
-  return std::string("crux-summary-reach-1\nmac ") + ToHex(h.GetDigest()) +
-         '\n' + body;
+    Hasher h(secret);
+    h.Update("crux-summary-reach-mac-1\n").Update(body);
+    return std::string("crux-summary-reach-1\nmac ") + ToHex(h.GetDigest()) + '\n' + body;
 }
 
 // Best-effort cross-process exclusive advisory lock file (non-blocking or short
 // bounded retry).
-class StdCacheLock {
- public:
-  StdCacheLock(const fs::path& lock_file, unsigned retry_ms) {
-    std::error_code ec;
-    if (lock_file.has_parent_path()) {
-      fs::create_directories(lock_file.parent_path(), ec);
-      if (ec) {
-        return;
-      }
-    }
+class StdCacheLock
+{
+public:
+    StdCacheLock(const Fs::path& lockFile, unsigned retryMs)
+    {
+        std::error_code ec;
+        if (lockFile.has_parent_path())
+        {
+            Fs::create_directories(lockFile.parent_path(), ec);
+            if (ec)
+            {
+                return;
+            }
+        }
 #ifdef _WIN32
-    handle_ = CreateFileW(
-        lock_file.c_str(), GENERIC_READ | GENERIC_WRITE,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-        OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
-        nullptr);
-    if (handle_ == INVALID_HANDLE_VALUE) {
-      return;
-    }
-    FILE_ATTRIBUTE_TAG_INFO tag{};
-    if (!GetFileInformationByHandleEx(handle_, FileAttributeTagInfo, &tag,
-                                      sizeof tag) ||
-        (tag.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ||
-        ((tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 &&
-         IsReparseTagNameSurrogate(tag.ReparseTag))) {
-      CloseHandle(handle_);
-      handle_ = INVALID_HANDLE_VALUE;
-      return;
-    }
-    const auto deadline =
-        std::chrono::steady_clock::now() + std::chrono::milliseconds(retry_ms);
-    for (;;) {
-      OVERLAPPED ov{};
-      if (LockFileEx(handle_,
-                     LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1,
-                     0, &ov)) {
-        locked_ = true;
-        return;
-      }
-      if (retry_ms == 0 || std::chrono::steady_clock::now() >= deadline) {
-        CloseHandle(handle_);
-        handle_ = INVALID_HANDLE_VALUE;
-        return;
-      }
-      std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
+        m_Handle = CreateFileW(lockFile.c_str(), GENERIC_READ | GENERIC_WRITE,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS,
+                               FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (m_Handle == INVALID_HANDLE_VALUE)
+        {
+            return;
+        }
+        FILE_ATTRIBUTE_TAG_INFO tag{};
+        if (!GetFileInformationByHandleEx(m_Handle, FileAttributeTagInfo, &tag, sizeof tag) ||
+            (tag.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ||
+            ((tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 && IsReparseTagNameSurrogate(tag.ReparseTag)))
+        {
+            CloseHandle(m_Handle);
+            m_Handle = INVALID_HANDLE_VALUE;
+            return;
+        }
+        const auto k_Deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(retryMs);
+        for (;;)
+        {
+            OVERLAPPED ov{};
+            if (LockFileEx(m_Handle, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov))
+            {
+                m_Locked = true;
+                return;
+            }
+            if (retryMs == 0 || std::chrono::steady_clock::now() >= k_Deadline)
+            {
+                CloseHandle(m_Handle);
+                m_Handle = INVALID_HANDLE_VALUE;
+                return;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
 #else
-    fd_ = ::open(lock_file.c_str(), O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC,
-                 0600);
-    if (fd_ < 0) {
-      return;
-    }
-    struct stat st{};
-    if (::fstat(fd_, &st) != 0 || !S_ISREG(st.st_mode)) {
-      ::close(fd_);
-      fd_ = -1;
-      return;
-    }
-    const auto deadline =
-        std::chrono::steady_clock::now() + std::chrono::milliseconds(retry_ms);
-    for (;;) {
-      if (::flock(fd_, LOCK_EX | LOCK_NB) == 0) {
-        locked_ = true;
-        return;
-      }
-      if (retry_ms == 0 || std::chrono::steady_clock::now() >= deadline) {
-        ::close(fd_);
-        fd_ = -1;
-        return;
-      }
-      std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
+        fd_ = ::open(lock_file.c_str(), O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0600);
+        if (fd_ < 0)
+        {
+            return;
+        }
+        struct stat st{};
+        if (::fstat(fd_, &st) != 0 || !S_ISREG(st.st_mode))
+        {
+            ::close(fd_);
+            fd_ = -1;
+            return;
+        }
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(retry_ms);
+        for (;;)
+        {
+            if (::flock(fd_, LOCK_EX | LOCK_NB) == 0)
+            {
+                locked_ = true;
+                return;
+            }
+            if (retry_ms == 0 || std::chrono::steady_clock::now() >= deadline)
+            {
+                ::close(fd_);
+                fd_ = -1;
+                return;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
 #endif
-  }
-  StdCacheLock(const StdCacheLock&) = delete;
-  StdCacheLock& operator=(const StdCacheLock&) = delete;
-  ~StdCacheLock() {
+    }
+    StdCacheLock(const StdCacheLock&) = delete;
+    auto operator=(const StdCacheLock&) -> StdCacheLock& = delete;
+    ~StdCacheLock()
+    {
 #ifdef _WIN32
-    if (handle_ != INVALID_HANDLE_VALUE) {
-      if (locked_) {
-        OVERLAPPED ov{};
-        UnlockFileEx(handle_, 0, 1, 0, &ov);
-      }
-      CloseHandle(handle_);
-    }
+        if (m_Handle != INVALID_HANDLE_VALUE)
+        {
+            if (m_Locked)
+            {
+                OVERLAPPED ov{};
+                UnlockFileEx(m_Handle, 0, 1, 0, &ov);
+            }
+            CloseHandle(m_Handle);
+        }
 #else
-    if (fd_ >= 0) {
-      if (locked_) {
-        (void)::flock(fd_, LOCK_UN);
-      }
-      ::close(fd_);
-    }
+        if (fd_ >= 0)
+        {
+            if (locked_)
+            {
+                (void)::flock(fd_, LOCK_UN);
+            }
+            ::close(fd_);
+        }
 #endif
-  }
-  [[nodiscard]] bool Locked() const { return locked_; }
+    }
+    [[nodiscard]]
+    auto Locked() const -> bool
+    {
+        return m_Locked;
+    }
 
- private:
+private:
 #ifdef _WIN32
-  HANDLE handle_ = INVALID_HANDLE_VALUE;
+    HANDLE m_Handle = INVALID_HANDLE_VALUE;
 #else
-  int fd_ = -1;
+    int fd_ = -1;
 #endif
-  bool locked_ = false;
+    bool m_Locked = false;
 };
-}  // namespace
+} // namespace
 
-uint64_t ResolveStdlibCacheMaxBytes() {
-  if (const auto raw = TryAgniEnv("STD_CACHE_MAX_MIB");
-      raw && *raw && !(*raw)->empty()) {
-    if (**raw == "0") {
-      return 0;
+auto ResolveStdlibCacheMaxBytes() -> uint64_t
+{
+    if (const auto k_Raw = TryAgniEnv("STD_CACHE_MAX_MIB"); k_Raw && *k_Raw && !(*k_Raw)->empty())
+    {
+        if (**k_Raw == "0")
+        {
+            return 0;
+        }
+        if (const auto k_Mib = ParseU64(**k_Raw, uint64_t{1} << 20); k_Mib && *k_Mib > 0)
+        {
+            return *k_Mib << 20U;
+        }
     }
-    if (const auto mib = ParseU64(**raw, uint64_t{1} << 20); mib && *mib > 0) {
-      return *mib << 20U;
-    }
-  }
-  return kStdCacheDefaultMaxBytes;
+    return k_StdCacheDefaultMaxBytes;
 }
 
-std::optional<fs::path> ResolveStdlibCacheDir(bool no_incremental,
-                                              bool verify_incremental) {
-  const auto verify_env =
-      TryEnvironmentValue("AGNI_INTERNAL_VERIFY_INCREMENTAL");
-  if (no_incremental || verify_incremental ||
-      (verify_env && *verify_env == "1")) {
-    return std::nullopt;
-  }
-  if (const auto raw = TryAgniEnv("STD_CACHE");
-      raw && *raw && !(*raw)->empty()) {
-    if (AsciiIequals(**raw, "off") || **raw == "0" ||
-        AsciiIequals(**raw, "false")) {
-      return std::nullopt;
+auto ResolveStdlibCacheDir(bool noIncremental, bool verifyIncremental) -> std::optional<Fs::path>
+{
+    const auto k_VerifyEnv = TryEnvironmentValue("AGNI_INTERNAL_VERIFY_INCREMENTAL");
+    if (noIncremental || verifyIncremental || (k_VerifyEnv && *k_VerifyEnv == "1"))
+    {
+        return std::nullopt;
     }
-    // Prefer wide path on Windows for non-ASCII paths.
-    const auto configured = EnvPath("AGNI_STD_CACHE");
-    const fs::path chosen = configured ? *configured : fs::path(**raw);
-    std::error_code ec;
-    const auto abs = fs::absolute(chosen, ec);
-    if (ec || abs.empty()) {
-      return std::nullopt;
+    if (const auto k_Raw = TryAgniEnv("STD_CACHE"); k_Raw && *k_Raw && !(*k_Raw)->empty())
+    {
+        if (AsciiIequals(**k_Raw, "off") || **k_Raw == "0" || AsciiIequals(**k_Raw, "false"))
+        {
+            return std::nullopt;
+        }
+        // Prefer wide path on Windows for non-ASCII paths.
+        const auto k_Configured = EnvPath("AGNI_STD_CACHE");
+        const Fs::path k_Chosen = k_Configured ? *k_Configured : Fs::path(**k_Raw);
+        std::error_code ec;
+        const auto k_Abs = Fs::absolute(k_Chosen, ec);
+        if (ec || k_Abs.empty())
+        {
+            return std::nullopt;
+        }
+        return k_Abs.lexically_normal();
     }
-    return abs.lexically_normal();
-  }
 #ifdef _WIN32
-  if (const auto local = EnvPath("LOCALAPPDATA");
-      local && local->is_absolute()) {
-    return (*local / "agni" / "std-cache").lexically_normal();
-  }
-  return std::nullopt;
+    if (const auto k_Local = EnvPath("LOCALAPPDATA"); k_Local && k_Local->is_absolute())
+    {
+        return (*k_Local / "agni" / "std-cache").lexically_normal();
+    }
+    return std::nullopt;
 #else
-  if (const auto xdg = EnvPath("XDG_CACHE_HOME"); xdg && xdg->is_absolute()) {
-    return (*xdg / "agni" / "std-cache").lexically_normal();
-  }
-  if (const auto home = EnvPath("HOME"); home && home->is_absolute()) {
-    return (*home / ".cache" / "agni" / "std-cache").lexically_normal();
-  }
-  return std::nullopt;
+    if (const auto xdg = EnvPath("XDG_CACHE_HOME"); xdg && xdg->is_absolute())
+    {
+        return (*xdg / "agni" / "std-cache").lexically_normal();
+    }
+    if (const auto home = EnvPath("HOME"); home && home->is_absolute())
+    {
+        return (*home / ".cache" / "agni" / "std-cache").lexically_normal();
+    }
+    return std::nullopt;
 #endif
 }
 
-StdlibCache::StdlibCache(std::optional<fs::path> root, const Digest& secret)
-    : secret_(secret) {
-  if (!root || root->empty()) {
-    return;
-  }
-  root_ = root->lexically_normal();
-  if (!root_.has_filename() && root_.has_relative_path()) {
-    root_ = root_.parent_path();
-  }
-  enabled_ = !root_.empty();
-}
-
-Digest StdlibCache::ObjectKey(const Digest& secret, const Digest& cgu_key) {
-  Hasher h(secret);
-  h.Update("crux-std-obj-key-1\n").Update(cgu_key.data(), cgu_key.size());
-  return h.GetDigest();
-}
-
-Digest StdlibCache::SummaryContextKey(const Digest& secret,
-                                      std::string_view std_context) {
-  Hasher h(secret);
-  h.Update("crux-std-summary-ctx-1\n").Update(std_context);
-  return h.GetDigest();
-}
-
-bool StdlibCache::CheckDirSafe(const fs::path& leaf) const {
-  if (!enabled_) {
-    return false;
-  }
-  if (root_.is_relative()) {
-    return TryRequireNoLinks({}, root_ / leaf, "stdlib cache").has_value();
-  }
-  if (root_.has_relative_path()) {
-    return TryRequireNoLinks(root_.parent_path(), root_.filename() / leaf,
-                             "stdlib cache")
-        .has_value();
-  }
-  return TryRequireNoLinks(root_, leaf, "stdlib cache").has_value();
-}
-
-fs::path StdlibCache::ObjectPath(const Digest& cgu_key) const {
-  const std::string hex = ToHex(ObjectKey(secret_, cgu_key));
-  return root_ / "obj" / hex.substr(0, 2) / (hex + ".obj");
-}
-
-fs::path StdlibCache::ObjectMetaPath(const Digest& cgu_key) const {
-  const std::string hex = ToHex(ObjectKey(secret_, cgu_key));
-  return root_ / "obj" / hex.substr(0, 2) / (hex + ".sha");
-}
-
-fs::path StdlibCache::CalleesPath(const Digest& base_key) const {
-  const std::string hex = ToHex(ObjectKey(secret_, base_key));
-  return root_ / "copy" / hex.substr(0, 2) / (hex + ".callees");
-}
-
-fs::path StdlibCache::SummaryPath(const Digest& ctx_key) const {
-  return root_ / "summary" / (ToHex(ctx_key) + ".sum");
-}
-
-fs::path StdlibCache::ReachPath(const Digest& ctx_key) const {
-  return root_ / "summary" / (ToHex(ctx_key) + ".reach");
-}
-
-fs::path StdlibCache::SnapshotPath(const Digest& ctx_key) const {
-  return root_ / "snapshot" / (ToHex(ctx_key) + ".cxmod");
-}
-
-std::optional<SummaryFile> StdlibCache::LoadSummaries(
-    const Digest& ctx_key) const {
-  if (!enabled_) {
-    return std::nullopt;
-  }
-  if (!CheckDirSafe("summary")) {
-    return std::nullopt;
-  }
-  const fs::path file = SummaryPath(ctx_key);
-  if (auto cached = DaemonLookupSummaryFile(file, secret_)) {
-    return cached;
-  }
-  std::error_code ec;
-  if (!fs::is_regular_file(fs::symlink_status(file, ec)) || ec) {
-    return std::nullopt;
-  }
-  const auto read = ReadBounded(file, kStdCacheMaxSummaryBytes);
-  if (read.m_Status != BoundedRead::Status::Ok) {
-    return std::nullopt;
-  }
-  auto parsed = ParseSummaries(secret_, read.m_Text, kStdCacheMaxSummaryBytes);
-  if (parsed) {
-    TouchMtimeBestEffort(file);
-    DaemonStoreSummaryFile(file, secret_, *parsed);
-  }
-  return parsed;
-}
-
-std::optional<SummaryReachMap> StdlibCache::LoadReach(
-    const Digest& ctx_key) const {
-  if (!enabled_) {
-    return std::nullopt;
-  }
-  if (!CheckDirSafe("summary")) {
-    return std::nullopt;
-  }
-  const fs::path file = ReachPath(ctx_key);
-  if (auto cached = DaemonLookupSummaryReach(file, secret_)) {
-    return cached;
-  }
-  std::error_code ec;
-  if (!fs::is_regular_file(fs::symlink_status(file, ec)) || ec) {
-    return std::nullopt;
-  }
-  const auto read = ReadBounded(file, kStdCacheMaxSummaryBytes);
-  if (read.m_Status != BoundedRead::Status::Ok) {
-    return std::nullopt;
-  }
-  auto parsed =
-      ParseSummaryReach(secret_, read.m_Text, kStdCacheMaxSummaryBytes);
-  if (parsed) {
-    TouchMtimeBestEffort(file);
-    DaemonStoreSummaryReach(file, secret_, *parsed);
-  }
-  return parsed;
-}
-
-void StdlibCache::PublishSummaries(
-    const Digest& ctx_key, const SummaryFile& fresh_std_units,
-    const SummaryReachMap& fresh_std_reach) const {
-  if (!enabled_ || fresh_std_units.m_Units.empty()) {
-    return;
-  }
-  if (!CheckDirSafe("summary")) {
-    return;
-  }
-  bool updated = false;
-  {
-    // Serialize concurrent load-merge-write across parallel `tests/*.agni`
-    // builds so they never drop each other's newly published stdlib unit
-    // summaries.
-    const StdCacheLock merge_lock(root_ / "summary" / "merge.lock", 250);
-    if (!merge_lock.Locked()) {
-      return;
+StdlibCache::StdlibCache(std::optional<Fs::path> root, const Digest& secret) : m_Secret(secret)
+{
+    if (!root || root->empty())
+    {
+        return;
     }
-    SummaryFile merged;
-    std::unordered_set<std::string> seen_predict, seen_source;
-    for (const auto& u : fresh_std_units.m_Units) {
-      if (merged.m_Units.size() >= kStdCacheMaxSummaryUnits) {
-        break;
-      }
-      const std::string p = DigestBytes(u.m_Predict);
-      const std::string s = DigestBytes(u.m_Source);
-      if (seen_predict.insert(p).second && seen_source.insert(s).second) {
-        merged.m_Units.push_back(u);
-      }
+    m_Root = root->lexically_normal();
+    if (!m_Root.has_filename() && m_Root.has_relative_path())
+    {
+        m_Root = m_Root.parent_path();
     }
-    if (auto existing = LoadSummaries(ctx_key)) {
-      for (const auto& u : existing->m_Units) {
-        if (merged.m_Units.size() >= kStdCacheMaxSummaryUnits) {
-          break;
-        }
-        const std::string p = DigestBytes(u.m_Predict);
-        const std::string s = DigestBytes(u.m_Source);
-        if (!seen_predict.contains(p) && !seen_source.contains(s)) {
-          seen_predict.insert(p);
-          seen_source.insert(s);
-          merged.m_Units.push_back(u);
-        }
-      }
-    }
-    std::sort(merged.m_Units.begin(), merged.m_Units.end(),
-              [](const UnitSummary& a, const UnitSummary& b) {
-                return a.m_Predict < b.m_Predict;
-              });
+    m_Enabled = !m_Root.empty();
+}
 
-    SummaryReachMap merged_reach;
-    if (auto existing_reach = LoadReach(ctx_key)) {
-      for (auto& [k, v] : existing_reach->m_Units) {
-        if (seen_predict.contains(k)) {
-          merged_reach.m_Units.emplace(k, std::move(v));
-        }
-      }
-    }
-    for (const auto& [k, v] : fresh_std_reach.m_Units) {
-      if (seen_predict.contains(k)) {
-        merged_reach.m_Units[k] = v;
-      }
-    }
+auto StdlibCache::ObjectKey(const Digest& secret, const Digest& cguKey) -> Digest
+{
+    Hasher h(secret);
+    h.Update("crux-std-obj-key-1\n").Update(cguKey.data(), cguKey.size());
+    return h.GetDigest();
+}
 
-    const std::string sum_text = FormatSummaries(secret_, merged);
-    const std::string reach_text = FormatReachMap(secret_, merged_reach);
-    if (sum_text.size() > kStdCacheMaxSummaryBytes ||
-        reach_text.size() > kStdCacheMaxSummaryBytes) {
-      return;
+auto StdlibCache::SummaryContextKey(const Digest& secret, std::string_view stdContext) -> Digest
+{
+    Hasher h(secret);
+    h.Update("crux-std-summary-ctx-1\n").Update(stdContext);
+    return h.GetDigest();
+}
+
+auto StdlibCache::CheckDirSafe(const Fs::path& leaf) const -> bool
+{
+    if (!m_Enabled)
+    {
+        return false;
     }
-    // Write reach before summary so a reader seeing a summary always finds
-    // its reach entries.
-    const fs::path rpath = ReachPath(ctx_key);
+    if (m_Root.is_relative())
+    {
+        return TryRequireNoLinks({}, m_Root / leaf, "stdlib cache").has_value();
+    }
+    if (m_Root.has_relative_path())
+    {
+        return TryRequireNoLinks(m_Root.parent_path(), m_Root.filename() / leaf, "stdlib cache").has_value();
+    }
+    return TryRequireNoLinks(m_Root, leaf, "stdlib cache").has_value();
+}
+
+auto StdlibCache::ObjectPath(const Digest& cguKey) const -> Fs::path
+{
+    const std::string k_Hex = ToHex(ObjectKey(m_Secret, cguKey));
+    return m_Root / "obj" / k_Hex.substr(0, 2) / (k_Hex + ".obj");
+}
+
+auto StdlibCache::ObjectMetaPath(const Digest& cguKey) const -> Fs::path
+{
+    const std::string k_Hex = ToHex(ObjectKey(m_Secret, cguKey));
+    return m_Root / "obj" / k_Hex.substr(0, 2) / (k_Hex + ".sha");
+}
+
+auto StdlibCache::CalleesPath(const Digest& baseKey) const -> Fs::path
+{
+    const std::string k_Hex = ToHex(ObjectKey(m_Secret, baseKey));
+    return m_Root / "copy" / k_Hex.substr(0, 2) / (k_Hex + ".callees");
+}
+
+auto StdlibCache::SummaryPath(const Digest& ctxKey) const -> Fs::path
+{
+    return m_Root / "summary" / (ToHex(ctxKey) + ".sum");
+}
+
+auto StdlibCache::ReachPath(const Digest& ctxKey) const -> Fs::path
+{
+    return m_Root / "summary" / (ToHex(ctxKey) + ".reach");
+}
+
+auto StdlibCache::SnapshotPath(const Digest& ctxKey) const -> Fs::path
+{
+    return m_Root / "snapshot" / (ToHex(ctxKey) + ".cxmod");
+}
+
+auto StdlibCache::LoadSummaries(const Digest& ctxKey) const -> std::optional<SummaryFile>
+{
+    if (!m_Enabled)
+    {
+        return std::nullopt;
+    }
+    if (!CheckDirSafe("summary"))
+    {
+        return std::nullopt;
+    }
+    const Fs::path k_File = SummaryPath(ctxKey);
+    if (auto cached = DaemonLookupSummaryFile(k_File, m_Secret))
+    {
+        return cached;
+    }
     std::error_code ec;
-    bool reach_same = false;
-    if (fs::is_regular_file(fs::symlink_status(rpath, ec)) && !ec) {
-      const auto cur_reach = ReadBounded(rpath, reach_text.size() + 1);
-      reach_same = cur_reach.m_Status == BoundedRead::Status::Ok &&
-                   cur_reach.m_Text == reach_text;
+    if (!Fs::is_regular_file(Fs::symlink_status(k_File, ec)) || ec)
+    {
+        return std::nullopt;
     }
-    if (!reach_same) {
-      updated = WriteAndPublishBestEffort(rpath, reach_text) || updated;
+    const auto k_Read = ReadBounded(k_File, k_StdCacheMaxSummaryBytes);
+    if (k_Read.m_Status != BoundedRead::Status::Ok)
+    {
+        return std::nullopt;
     }
-    const fs::path spath = SummaryPath(ctx_key);
-    bool sum_same = false;
-    if (fs::is_regular_file(fs::symlink_status(spath, ec)) && !ec) {
-      const auto cur_sum = ReadBounded(spath, sum_text.size() + 1);
-      sum_same =
-          cur_sum.m_Status == BoundedRead::Status::Ok && cur_sum.m_Text == sum_text;
+    auto parsed = ParseSummaries(m_Secret, k_Read.m_Text, k_StdCacheMaxSummaryBytes);
+    if (parsed)
+    {
+        TouchMtimeBestEffort(k_File);
+        DaemonStoreSummaryFile(k_File, m_Secret, *parsed);
     }
-    if (!sum_same) {
-      updated = WriteAndPublishBestEffort(spath, sum_text) || updated;
-    }
-    DaemonStoreSummaryReach(rpath, secret_, merged_reach);
-    DaemonStoreSummaryFile(spath, secret_, merged);
-  }
-  // Run GC trim outside `merge_lock` so sibling processes' summary merges do
-  // not stall on a cache directory scan.
-  if (updated) {
-    MaybeTrim();
-  }
+    return parsed;
 }
 
-std::optional<StdSnapshot> StdlibCache::LoadSnapshot(
-    const Digest& ctx_key, const Digest& expected_context_digest) const {
-  if (!enabled_) {
-    return std::nullopt;
-  }
-  if (!CheckDirSafe("snapshot")) {
-    return std::nullopt;
-  }
-  const fs::path file = SnapshotPath(ctx_key);
-  auto bytes = ReadRegularFileBounded(file, kStdSnapshotMaxBytes);
-  if (!bytes) {
-    return std::nullopt;
-  }
-  auto parsed = ParseStdSnapshot(secret_, expected_context_digest,
-                                 std::move(*bytes), kStdSnapshotMaxBytes);
-  if (parsed) {
-    TouchMtimeBestEffort(file);
-  }
-  return parsed;
-}
-
-void StdlibCache::PublishSnapshot(const Digest& ctx_key,
-                                  const Digest& context_digest,
-                                  const Program& program,
-                                  const fs::path& std_root) const {
-  if (!enabled_) {
-    return;
-  }
-  if (!CheckDirSafe("snapshot")) {
-    return;
-  }
-  bool updated = false;
-  {
-    const StdCacheLock merge_lock(root_ / "snapshot" / "merge.lock", 250);
-    if (!merge_lock.Locked()) {
-      return;
+auto StdlibCache::LoadReach(const Digest& ctxKey) const -> std::optional<SummaryReachMap>
+{
+    if (!m_Enabled)
+    {
+        return std::nullopt;
     }
-    const auto existing = LoadSnapshot(ctx_key, context_digest);
-    const auto encoded =
-        SerializeStdSnapshot(secret_, context_digest, program, std_root,
-                             existing ? &*existing : nullptr);
-    if (!encoded || encoded->size() > kStdSnapshotMaxBytes) {
-      return;
+    if (!CheckDirSafe("summary"))
+    {
+        return std::nullopt;
     }
-    const fs::path spath = SnapshotPath(ctx_key);
-    updated = WriteAndPublishBestEffort(spath, *encoded);
-  }
-  if (updated) {
-    MaybeTrim();
-  }
-}
-
-void StdlibCache::TrimToBudget(uint64_t max_bytes) const {
-  if (!enabled_ || max_bytes == 0) {
-    return;
-  }
-  TrimImpl(max_bytes, 250);
-}
-
-void StdlibCache::MaybeTrim() const {
-  const uint64_t budget = ResolveStdlibCacheMaxBytes();
-  if (!enabled_ || budget == 0) {
-    return;
-  }
-  // Throttle automatic trims to at most once per 60s under production budgets
-  // (>= 16 MiB) so normal builds pay zero directory-scan cost; small explicit
-  // test budgets trim right away.
-  if (budget >= (uint64_t{16} << 20)) {
+    const Fs::path k_File = ReachPath(ctxKey);
+    if (auto cached = DaemonLookupSummaryReach(k_File, m_Secret))
+    {
+        return cached;
+    }
     std::error_code ec;
-    const fs::path stamp = root_ / "gc.stamp";
-    if (fs::is_regular_file(fs::symlink_status(stamp, ec)) && !ec) {
-      const auto mt = fs::last_write_time(stamp, ec);
-      if (!ec) {
-        const auto now = fs::file_time_type::clock::now();
-        if (mt > now) {
-          // Clock stepped backward: reset future stamp instead of scanning
-          // every call.
-          TouchMtimeBestEffort(stamp);
-          return;
-        }
-        if (now - mt < std::chrono::seconds(60)) {
-          return;
-        }
-      }
+    if (!Fs::is_regular_file(Fs::symlink_status(k_File, ec)) || ec)
+    {
+        return std::nullopt;
     }
-  }
-  TrimImpl(budget, 0);
+    const auto k_Read = ReadBounded(k_File, k_StdCacheMaxSummaryBytes);
+    if (k_Read.m_Status != BoundedRead::Status::Ok)
+    {
+        return std::nullopt;
+    }
+    auto parsed = ParseSummaryReach(m_Secret, k_Read.m_Text, k_StdCacheMaxSummaryBytes);
+    if (parsed)
+    {
+        TouchMtimeBestEffort(k_File);
+        DaemonStoreSummaryReach(k_File, m_Secret, *parsed);
+    }
+    return parsed;
 }
 
-void StdlibCache::TrimImpl(uint64_t max_bytes, unsigned lock_wait_ms) const {
-  if (!enabled_ || max_bytes == 0) {
-    return;
-  }
-  if (!CheckDirSafe("obj") || !CheckDirSafe("copy") ||
-      !CheckDirSafe("summary") || !CheckDirSafe("snapshot")) {
-    return;
-  }
-  const StdCacheLock gc_lock(root_ / "gc.lock", lock_wait_ms);
-  if (!gc_lock.Locked()) {
-    return;
-  }
-  struct CacheEntry {
-    std::string key;
-    fs::file_time_type mtime = fs::file_time_type::min();
-    std::vector<std::pair<fs::path, uint64_t>> files;
-  };
-  std::unordered_map<std::string, CacheEntry> groups;
-  uint64_t total_bytes = 0;
-  const auto now = fs::file_time_type::clock::now();
-  auto scan_file = [&](const fs::path& file, const std::string& group_key) {
-    std::error_code ec;
-    const auto st = fs::symlink_status(file, ec);
-    if (ec || !fs::is_regular_file(st)) {
-      return;
+void StdlibCache::PublishSummaries(const Digest& ctxKey, const SummaryFile& freshStdUnits,
+                                   const SummaryReachMap& freshStdReach) const
+{
+    if (!m_Enabled || freshStdUnits.m_Units.empty())
+    {
+        return;
     }
-    const auto fname = file.filename().string();
-    if (fname == "merge.lock" || fname == "gc.lock" || fname == "gc.stamp") {
-      return;
+    if (!CheckDirSafe("summary"))
+    {
+        return;
     }
-    const auto mt = fs::last_write_time(file, ec);
-    if (ec) {
-      return;
-    }
-    // Skip in-flight temp files unless abandoned for > 5 minutes.
-    if (!fname.empty() && fname[0] == '.') {
-      if (now - mt > std::chrono::minutes(5)) {
-        fs::remove(file, ec);
-      }
-      return;
-    }
-    const uint64_t sz = fs::file_size(file, ec);
-    if (ec) {
-      return;
-    }
-    auto& g = groups[group_key];
-    if (g.key.empty()) {
-      g.key = group_key;
-    }
-    if (mt > g.mtime) {
-      g.mtime = mt;
-    }
-    g.files.emplace_back(file, sz);
-    total_bytes += sz;
-  };
-  const fs::directory_iterator dir_end;
-  std::error_code ec;
-  for (const char* sharded : {"obj", "copy"}) {
-    const fs::path top = root_ / sharded;
-    ec.clear();
-    if (!fs::is_directory(fs::symlink_status(top, ec)) || ec) {
-      continue;
-    }
-    for (fs::directory_iterator shard_it(top, ec); !ec && shard_it != dir_end;
-         shard_it.increment(ec)) {
-      std::error_code shard_ec;
-      const fs::path shard_path = shard_it->path();
-      if (!fs::is_directory(fs::symlink_status(shard_path, shard_ec)) ||
-          shard_ec) {
-        continue;
-      }
-      const std::string shard_name = shard_path.filename().string();
-      std::error_code inner_ec;
-      for (fs::directory_iterator file_it(shard_path, inner_ec);
-           !inner_ec && file_it != dir_end; file_it.increment(inner_ec)) {
-        const std::string key = std::string(sharded) + "/" + shard_name + "/" +
-                                file_it->path().stem().string();
-        scan_file(file_it->path(), key);
-      }
-    }
-  }
-  const fs::path sum_dir = root_ / "summary";
-  ec.clear();
-  if (fs::is_directory(fs::symlink_status(sum_dir, ec)) && !ec) {
-    for (fs::directory_iterator file_it(sum_dir, ec); !ec && file_it != dir_end;
-         file_it.increment(ec)) {
-      scan_file(file_it->path(), "summary/" + file_it->path().stem().string());
-    }
-  }
-  const fs::path snap_dir = root_ / "snapshot";
-  ec.clear();
-  if (fs::is_directory(fs::symlink_status(snap_dir, ec)) && !ec) {
-    for (fs::directory_iterator file_it(snap_dir, ec);
-         !ec && file_it != dir_end; file_it.increment(ec)) {
-      scan_file(file_it->path(), "snapshot/" + file_it->path().stem().string());
-    }
-  }
-  if (total_bytes > max_bytes) {
-    std::vector<CacheEntry*> ordered;
-    ordered.reserve(groups.size());
-    for (auto& [_, entry] : groups) {
-      ordered.push_back(&entry);
-    }
-    std::sort(ordered.begin(), ordered.end(),
-              [](const CacheEntry* a, const CacheEntry* b) {
-                if (a->mtime != b->mtime) {
-                  return a->mtime < b->mtime;
+    bool updated = false;
+    {
+        // Serialize concurrent load-merge-write across parallel `tests/*.agni`
+        // builds so they never drop each other's newly published stdlib unit
+        // summaries.
+        const StdCacheLock k_MergeLock(m_Root / "summary" / "merge.lock", 250);
+        if (!k_MergeLock.Locked())
+        {
+            return;
+        }
+        SummaryFile merged;
+        std::unordered_set<std::string> seenPredict;
+        std::unordered_set<std::string> seenSource;
+        for (const auto& u : freshStdUnits.m_Units)
+        {
+            if (merged.m_Units.size() >= k_StdCacheMaxSummaryUnits)
+            {
+                break;
+            }
+            const std::string k_P = DigestBytes(u.m_Predict);
+            const std::string k_S = DigestBytes(u.m_Source);
+            if (seenPredict.insert(k_P).second && seenSource.insert(k_S).second)
+            {
+                merged.m_Units.push_back(u);
+            }
+        }
+        if (auto existing = LoadSummaries(ctxKey))
+        {
+            for (const auto& u : existing->m_Units)
+            {
+                if (merged.m_Units.size() >= k_StdCacheMaxSummaryUnits)
+                {
+                    break;
                 }
-                return a->key < b->key;
-              });
-    for (const CacheEntry* entry : ordered) {
-      if (total_bytes <= max_bytes) {
-        break;
-      }
-      for (const auto& [f, f_sz] : entry->files) {
-        ec.clear();
-        const bool removed = fs::remove(f, ec);
-        if (!ec && removed) {
-          total_bytes = total_bytes > f_sz ? total_bytes - f_sz : 0;
+                const std::string k_P = DigestBytes(u.m_Predict);
+                const std::string k_S = DigestBytes(u.m_Source);
+                if (!seenPredict.contains(k_P) && !seenSource.contains(k_S))
+                {
+                    seenPredict.insert(k_P);
+                    seenSource.insert(k_S);
+                    merged.m_Units.push_back(u);
+                }
+            }
         }
-      }
+        std::sort(merged.m_Units.begin(), merged.m_Units.end(),
+                  [](const UnitSummary& a, const UnitSummary& b)
+                  {
+                      return a.m_Predict < b.m_Predict;
+                  });
+
+        SummaryReachMap mergedReach;
+        if (auto existingReach = LoadReach(ctxKey))
+        {
+            for (auto& [k_K, v] : existingReach->m_Units)
+            {
+                if (seenPredict.contains(k_K))
+                {
+                    mergedReach.m_Units.emplace(k_K, std::move(v));
+                }
+            }
+        }
+        for (const auto& [k_K, k_V] : freshStdReach.m_Units)
+        {
+            if (seenPredict.contains(k_K))
+            {
+                mergedReach.m_Units[k_K] = k_V;
+            }
+        }
+
+        const std::string k_SumText = FormatSummaries(m_Secret, merged);
+        const std::string k_ReachText = FormatReachMap(m_Secret, mergedReach);
+        if (k_SumText.size() > k_StdCacheMaxSummaryBytes || k_ReachText.size() > k_StdCacheMaxSummaryBytes)
+        {
+            return;
+        }
+        // Write reach before summary so a reader seeing a summary always finds
+        // its reach entries.
+        const Fs::path k_Rpath = ReachPath(ctxKey);
+        std::error_code ec;
+        bool reachSame = false;
+        if (Fs::is_regular_file(Fs::symlink_status(k_Rpath, ec)) && !ec)
+        {
+            const auto k_CurReach = ReadBounded(k_Rpath, k_ReachText.size() + 1);
+            reachSame = k_CurReach.m_Status == BoundedRead::Status::Ok && k_CurReach.m_Text == k_ReachText;
+        }
+        if (!reachSame)
+        {
+            updated = WriteAndPublishBestEffort(k_Rpath, k_ReachText) || updated;
+        }
+        const Fs::path k_Spath = SummaryPath(ctxKey);
+        bool sumSame = false;
+        if (Fs::is_regular_file(Fs::symlink_status(k_Spath, ec)) && !ec)
+        {
+            const auto k_CurSum = ReadBounded(k_Spath, k_SumText.size() + 1);
+            sumSame = k_CurSum.m_Status == BoundedRead::Status::Ok && k_CurSum.m_Text == k_SumText;
+        }
+        if (!sumSame)
+        {
+            updated = WriteAndPublishBestEffort(k_Spath, k_SumText) || updated;
+        }
+        DaemonStoreSummaryReach(k_Rpath, m_Secret, mergedReach);
+        DaemonStoreSummaryFile(k_Spath, m_Secret, merged);
     }
-  }
-  // Record last GC time in `gc.stamp` (best effort).
-  const fs::path stamp = root_ / "gc.stamp";
-  if (fs::is_regular_file(fs::symlink_status(stamp, ec)) && !ec) {
-    TouchMtimeBestEffort(stamp);
-  } else {
-    (void)WriteAndPublishBestEffort(stamp, "1\n");
-  }
+    // Run GC trim outside `merge_lock` so sibling processes' summary merges do
+    // not stall on a cache directory scan.
+    if (updated)
+    {
+        MaybeTrim();
+    }
 }
 
-}  // namespace Agni
+auto StdlibCache::LoadSnapshot(const Digest& ctxKey, const Digest& expectedContextDigest) const
+    -> std::optional<StdSnapshot>
+{
+    if (!m_Enabled)
+    {
+        return std::nullopt;
+    }
+    if (!CheckDirSafe("snapshot"))
+    {
+        return std::nullopt;
+    }
+    const Fs::path k_File = SnapshotPath(ctxKey);
+    auto bytes = ReadRegularFileBounded(k_File, k_StdSnapshotMaxBytes);
+    if (!bytes)
+    {
+        return std::nullopt;
+    }
+    auto parsed = ParseStdSnapshot(m_Secret, expectedContextDigest, std::move(*bytes), k_StdSnapshotMaxBytes);
+    if (parsed)
+    {
+        TouchMtimeBestEffort(k_File);
+    }
+    return parsed;
+}
+
+void StdlibCache::PublishSnapshot(const Digest& ctxKey, const Digest& contextDigest, const Program& program,
+                                  const Fs::path& stdRoot) const
+{
+    if (!m_Enabled)
+    {
+        return;
+    }
+    if (!CheckDirSafe("snapshot"))
+    {
+        return;
+    }
+    bool updated = false;
+    {
+        const StdCacheLock k_MergeLock(m_Root / "snapshot" / "merge.lock", 250);
+        if (!k_MergeLock.Locked())
+        {
+            return;
+        }
+        const auto k_Existing = LoadSnapshot(ctxKey, contextDigest);
+        const auto k_Encoded =
+            SerializeStdSnapshot(m_Secret, contextDigest, program, stdRoot, k_Existing ? &*k_Existing : nullptr);
+        if (!k_Encoded || k_Encoded->size() > k_StdSnapshotMaxBytes)
+        {
+            return;
+        }
+        const Fs::path k_Spath = SnapshotPath(ctxKey);
+        updated = WriteAndPublishBestEffort(k_Spath, *k_Encoded);
+    }
+    if (updated)
+    {
+        MaybeTrim();
+    }
+}
+
+void StdlibCache::TrimToBudget(uint64_t maxBytes) const
+{
+    if (!m_Enabled || maxBytes == 0)
+    {
+        return;
+    }
+    TrimImpl(maxBytes, 250);
+}
+
+void StdlibCache::MaybeTrim() const
+{
+    const uint64_t k_Budget = ResolveStdlibCacheMaxBytes();
+    if (!m_Enabled || k_Budget == 0)
+    {
+        return;
+    }
+    // Throttle automatic trims to at most once per 60s under production budgets
+    // (>= 16 MiB) so normal builds pay zero directory-scan cost; small explicit
+    // test budgets trim right away.
+    if (k_Budget >= (uint64_t{16} << 20))
+    {
+        std::error_code ec;
+        const Fs::path k_Stamp = m_Root / "gc.stamp";
+        if (Fs::is_regular_file(Fs::symlink_status(k_Stamp, ec)) && !ec)
+        {
+            const auto k_Mt = Fs::last_write_time(k_Stamp, ec);
+            if (!ec)
+            {
+                const auto k_Now = Fs::file_time_type::clock::now();
+                if (k_Mt > k_Now)
+                {
+                    // Clock stepped backward: reset future stamp instead of scanning
+                    // every call.
+                    TouchMtimeBestEffort(k_Stamp);
+                    return;
+                }
+                if (k_Now - k_Mt < std::chrono::seconds(60))
+                {
+                    return;
+                }
+            }
+        }
+    }
+    TrimImpl(k_Budget, 0);
+}
+
+void StdlibCache::TrimImpl(uint64_t maxBytes, unsigned lockWaitMs) const
+{
+    if (!m_Enabled || maxBytes == 0)
+    {
+        return;
+    }
+    if (!CheckDirSafe("obj") || !CheckDirSafe("copy") || !CheckDirSafe("summary") || !CheckDirSafe("snapshot"))
+    {
+        return;
+    }
+    const StdCacheLock k_GcLock(m_Root / "gc.lock", lockWaitMs);
+    if (!k_GcLock.Locked())
+    {
+        return;
+    }
+    struct CacheEntry
+    {
+        std::string m_Key;
+        Fs::file_time_type m_Mtime = Fs::file_time_type::min();
+        std::vector<std::pair<Fs::path, uint64_t>> m_Files;
+    };
+    std::unordered_map<std::string, CacheEntry> groups;
+    uint64_t totalBytes = 0;
+    const auto k_Now = Fs::file_time_type::clock::now();
+    const auto k_ScanFile = [&](const Fs::path& file, const std::string& groupKey)
+    {
+        std::error_code ec;
+        const auto k_St = Fs::symlink_status(file, ec);
+        if (ec || !Fs::is_regular_file(k_St))
+        {
+            return;
+        }
+        const auto k_Fname = file.filename().string();
+        if (k_Fname == "merge.lock" || k_Fname == "gc.lock" || k_Fname == "gc.stamp")
+        {
+            return;
+        }
+        const auto k_Mt = Fs::last_write_time(file, ec);
+        if (ec)
+        {
+            return;
+        }
+        // Skip in-flight temp files unless abandoned for > 5 minutes.
+        if (!k_Fname.empty() && k_Fname[0] == '.')
+        {
+            if (k_Now - k_Mt > std::chrono::minutes(5))
+            {
+                Fs::remove(file, ec);
+            }
+            return;
+        }
+        const uint64_t k_Sz = Fs::file_size(file, ec);
+        if (ec)
+        {
+            return;
+        }
+        auto& g = groups[groupKey];
+        if (g.m_Key.empty())
+        {
+            g.m_Key = groupKey;
+        }
+        if (k_Mt > g.m_Mtime)
+        {
+            g.m_Mtime = k_Mt;
+        }
+        g.m_Files.emplace_back(file, k_Sz);
+        totalBytes += k_Sz;
+    };
+    const Fs::directory_iterator k_DirEnd;
+    std::error_code ec;
+    for (const char* sharded : {"obj", "copy"})
+    {
+        const Fs::path k_Top = m_Root / sharded;
+        ec.clear();
+        if (!Fs::is_directory(Fs::symlink_status(k_Top, ec)) || ec)
+        {
+            continue;
+        }
+        for (Fs::directory_iterator shardIt(k_Top, ec); !ec && shardIt != k_DirEnd; shardIt.increment(ec))
+        {
+            std::error_code shardEc;
+            const Fs::path k_ShardPath = shardIt->path();
+            if (!Fs::is_directory(Fs::symlink_status(k_ShardPath, shardEc)) || shardEc)
+            {
+                continue;
+            }
+            const std::string k_ShardName = k_ShardPath.filename().string();
+            std::error_code innerEc;
+            for (Fs::directory_iterator fileIt(k_ShardPath, innerEc); !innerEc && fileIt != k_DirEnd;
+                 fileIt.increment(innerEc))
+            {
+                const std::string k_Key =
+                    std::string(sharded) + "/" + k_ShardName + "/" + fileIt->path().stem().string();
+                k_ScanFile(fileIt->path(), k_Key);
+            }
+        }
+    }
+    const Fs::path k_SumDir = m_Root / "summary";
+    ec.clear();
+    if (Fs::is_directory(Fs::symlink_status(k_SumDir, ec)) && !ec)
+    {
+        for (Fs::directory_iterator fileIt(k_SumDir, ec); !ec && fileIt != k_DirEnd; fileIt.increment(ec))
+        {
+            k_ScanFile(fileIt->path(), "summary/" + fileIt->path().stem().string());
+        }
+    }
+    const Fs::path k_SnapDir = m_Root / "snapshot";
+    ec.clear();
+    if (Fs::is_directory(Fs::symlink_status(k_SnapDir, ec)) && !ec)
+    {
+        for (Fs::directory_iterator fileIt(k_SnapDir, ec); !ec && fileIt != k_DirEnd; fileIt.increment(ec))
+        {
+            k_ScanFile(fileIt->path(), "snapshot/" + fileIt->path().stem().string());
+        }
+    }
+    if (totalBytes > maxBytes)
+    {
+        std::vector<CacheEntry*> ordered;
+        ordered.reserve(groups.size());
+        for (auto& [k__, entry] : groups)
+        {
+            ordered.push_back(&entry);
+        }
+        std::sort(ordered.begin(), ordered.end(),
+                  [](const CacheEntry* a, const CacheEntry* b)
+                  {
+                      if (a->m_Mtime != b->m_Mtime)
+                      {
+                          return a->m_Mtime < b->m_Mtime;
+                      }
+                      return a->m_Key < b->m_Key;
+                  });
+        for (const CacheEntry* entry : ordered)
+        {
+            if (totalBytes <= maxBytes)
+            {
+                break;
+            }
+            for (const auto& [k_F, k_FSz] : entry->m_Files)
+            {
+                ec.clear();
+                const bool k_Removed = Fs::remove(k_F, ec);
+                if (!ec && k_Removed)
+                {
+                    totalBytes = totalBytes > k_FSz ? totalBytes - k_FSz : 0;
+                }
+            }
+        }
+    }
+    // Record last GC time in `gc.stamp` (best effort).
+    const Fs::path k_Stamp = m_Root / "gc.stamp";
+    if (Fs::is_regular_file(Fs::symlink_status(k_Stamp, ec)) && !ec)
+    {
+        TouchMtimeBestEffort(k_Stamp);
+    }
+    else
+    {
+        (void)WriteAndPublishBestEffort(k_Stamp, "1\n");
+    }
+}
+
+} // namespace Agni

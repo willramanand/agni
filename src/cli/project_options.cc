@@ -37,14 +37,14 @@ bool ValidTestTag(std::string_view tag) {
 }
 }  // namespace
 
-std::expected<ProjectOptions, project::Error> ProjectOptions::Parse(
+std::expected<ProjectOptions, Project::Error> ProjectOptions::Parse(
     const ProjectRequest& invocation, ProjectReportOptions& report) {
   ProjectOptions opts;
   std::error_code ec;
   const auto cwd = std::filesystem::current_path(ec);
   if (ec) {
     return std::unexpected(
-        project::Error("PKG0002", "cannot determine current directory: " +
+        Project::Error("PKG0002", "cannot determine current directory: " +
                                       ec.message()));
   }
   opts.manifest = cwd;
@@ -60,8 +60,8 @@ std::expected<ProjectOptions, project::Error> ProjectOptions::Parse(
   opts.build.verify_incremental =
       !verify_environment.empty() && verify_environment != "0";
   const auto fail = [](const std::string& msg)
-      -> std::unexpected<project::Error> {
-    return std::unexpected(project::Error("PKG0001", msg));
+      -> std::unexpected<Project::Error> {
+    return std::unexpected(Project::Error("PKG0001", msg));
   };
   for (int i = 2; i < argc; ++i) {
     const std::string arg = argv[i];
@@ -71,7 +71,7 @@ std::expected<ProjectOptions, project::Error> ProjectOptions::Parse(
       opts.program_arguments.assign(argv + i + 1, argv + argc);
       break;
     }
-    auto value = [&]() -> std::expected<std::string, project::Error> {
+    auto value = [&]() -> std::expected<std::string, Project::Error> {
       if (i + 1 == argc) {
         report.suggest_usage = true;
         return fail("missing value after " + arg);
@@ -213,10 +213,10 @@ std::expected<ProjectOptions, project::Error> ProjectOptions::Parse(
         const auto comma = std::min(arg.find(',', at), arg.size());
         auto symbol = arg.substr(at, comma - at);
         at = comma + 1;
-        if (!project::ValidCSymbol(symbol) ||
-            opts.build.deny_panic_from.size() >= project::kMaxPanicEntries) {
+        if (!Project::ValidCSymbol(symbol) ||
+            opts.build.deny_panic_from.size() >= Project::k_MaxPanicEntries) {
           return fail("--deny-panic-from takes at most " +
-                      std::to_string(project::kMaxPanicEntries) +
+                      std::to_string(Project::k_MaxPanicEntries) +
                       " comma-separated `export C fn` symbols");
         }
         if (std::find(opts.build.deny_panic_from.begin(),
@@ -232,7 +232,7 @@ std::expected<ProjectOptions, project::Error> ProjectOptions::Parse(
       const auto abs = std::filesystem::absolute(arg.substr(18), ec);
       if (ec) {
         return std::unexpected(
-            project::Error("PKG0002", "cannot resolve --panic-allowlist path"));
+            Project::Error("PKG0002", "cannot resolve --panic-allowlist path"));
       }
       opts.build.panic_allowlist = abs;
     } else if (arg == "--lib") {
@@ -679,7 +679,7 @@ std::expected<ProjectOptions, project::Error> ProjectOptions::Parse(
   return opts;
 }
 
-std::expected<void, project::Error> ProjectOptions::ValidateForCommand(
+std::expected<void, Project::Error> ProjectOptions::ValidateForCommand(
     const ProjectReportOptions& report) const {
   const bool check_or_lint =
       report.command == "check" || report.command == "lint";
@@ -770,14 +770,14 @@ std::expected<void, project::Error> ProjectOptions::ValidateForCommand(
       (build.explain_cache && !executable_command && report.command != "test" &&
        !bench_cmd && !fuzz)) {
     return std::unexpected(
-        project::Error("PKG0001",
+        Project::Error("PKG0001",
                        "option does not apply to the requested command"));
   }
   if (report.offline &&
       (report.command == "login" || report.command == "yank" ||
        report.command == "owner" || is_upgrade_command ||
        (report.command == "publish" && !dry_run))) {
-    return std::unexpected(project::Error(
+    return std::unexpected(Project::Error(
         "PKG0001",
         "--offline cannot be used with `" + report.command + "`" +
             (report.command == "publish" ? " (without --dry-run)" : "")));

@@ -11,7 +11,8 @@
 #include "base/Digest.hpp"
 #include "partition/Memo.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Program;
 struct ReachabilityOptions;
@@ -21,40 +22,37 @@ struct SummaryReachMap;
 // memoization, keyed per build by target/opt/strategy configuration plus
 // ordered per-unit placement digests (masked declaration/template/non-plain
 // context + canonical unit effect multiset).
-constexpr size_t kPartitionMemoMaxBytes = size_t{64} << 20;
-constexpr size_t kPartitionMemoUnitLimit = size_t{1} << 20;
-constexpr size_t kPartitionMemoCguLimit = size_t{1} << 20;
-constexpr size_t kPartitionMemoInstanceLimit = size_t{1} << 20;
-constexpr size_t kPartitionMemoFnLimit = size_t{1} << 22;
+constexpr size_t k_PartitionMemoMaxBytes = size_t{64} << 20;
+constexpr size_t k_PartitionMemoUnitLimit = size_t{1} << 20;
+constexpr size_t k_PartitionMemoCguLimit = size_t{1} << 20;
+constexpr size_t k_PartitionMemoInstanceLimit = size_t{1} << 20;
+constexpr size_t k_PartitionMemoFnLimit = size_t{1} << 22;
 
-size_t PartitionMemoSizeBound(size_t units);
-bool PartitionMemoEnabled();
-std::optional<std::filesystem::path> PartitionMemoDirectory();
+auto PartitionMemoSizeBound(size_t units) -> size_t;
+auto PartitionMemoEnabled() -> bool;
+auto PartitionMemoDirectory() -> std::optional<std::filesystem::path>;
 
-struct PartitionMemoKeyInfo {
-  Digest slot_key{};
-  Digest program_digest{};
-  std::vector<Digest> unit_inputs;
-  std::vector<Digest> unit_placements;
+struct PartitionMemoKeyInfo
+{
+    Digest m_SlotKey{};
+    Digest m_ProgramDigest{};
+    std::vector<Digest> m_UnitInputs;
+    std::vector<Digest> m_UnitPlacements;
 };
 
-Digest ComputePartitionSlotKey(const Digest& secret, const Program& program,
-                               int opt_level,
-                               const ReachabilityOptions& reach_opts);
+auto ComputePartitionSlotKey(const Digest& secret, const Program& program, int optLevel,
+                             const ReachabilityOptions& reachOpts) -> Digest;
 
-[[nodiscard]] std::optional<PartitionMemoKeyInfo> ComputePartitionMemoKey(
-    const Digest& secret, const Program& program, int opt_level,
-    const ReachabilityOptions& reach_opts, const SummaryReachMap* summary_reach,
-    const PartitionMemo* candidate = nullptr);
+[[nodiscard]]
+auto ComputePartitionMemoKey(const Digest& secret, const Program& program, int optLevel,
+                             const ReachabilityOptions& reachOpts, const SummaryReachMap* summaryReach,
+                             const PartitionMemo* candidate = nullptr) -> std::optional<PartitionMemoKeyInfo>;
 
-std::optional<std::string> FormatPartitionMemo(const Digest& secret,
-                                               const PartitionMemo& memo);
-std::optional<PartitionMemo> ParsePartitionMemo(
-    const Digest& secret, std::string_view bytes,
-    size_t max_bytes = kPartitionMemoMaxBytes);
-std::optional<PartitionMemo> ReadPartitionMemo(
-    const Digest& secret, const std::filesystem::path& file, size_t max_bytes);
-bool WritePartitionMemo(const Digest& secret, const std::filesystem::path& dir,
-                        const PartitionMemo& memo);
+auto FormatPartitionMemo(const Digest& secret, const PartitionMemo& memo) -> std::optional<std::string>;
+auto ParsePartitionMemo(const Digest& secret, std::string_view bytes, size_t maxBytes = k_PartitionMemoMaxBytes)
+    -> std::optional<PartitionMemo>;
+auto ReadPartitionMemo(const Digest& secret, const std::filesystem::path& file, size_t maxBytes)
+    -> std::optional<PartitionMemo>;
+auto WritePartitionMemo(const Digest& secret, const std::filesystem::path& dir, const PartitionMemo& memo) -> bool;
 
-}  // namespace Agni
+} // namespace Agni

@@ -8,12 +8,13 @@
 #include "package/PackageGraph.hpp"
 #include "toml_include.hpp"
 
-namespace Agni::project::internal {
+namespace Agni::Project::Internal
+{
 
-std::expected<toml::table, Error> EncodeLock(const Graph& graph);
+auto EncodeLock(const Graph& graph) -> std::expected<toml::table, Error>;
 
-std::set<std::string> LockPackageIds(const toml::table& data);
+auto LockPackageIds(const toml::table& data) -> std::set<std::string>;
 
-toml::table WithCImportRows(toml::table fresh, const toml::table& old);
+auto WithCImportRows(toml::table fresh, const toml::table& old) -> toml::table;
 
-}  // namespace Agni::project::internal
+} // namespace Agni::Project::Internal

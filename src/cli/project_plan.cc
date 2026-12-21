@@ -35,7 +35,7 @@
 #include "target.hpp"
 
 namespace Agni::cli {
-namespace cp = Agni::project;
+namespace cp = Agni::Project;
 namespace fs = std::filesystem;
 
 std::expected<ProjectPlan, cp::Error> ProjectPlan::Create(
@@ -87,20 +87,20 @@ std::expected<ProjectPlan, cp::Error> ProjectPlan::Create(
     }
     return plan;
   }
-  for (const auto& [id, package] : report.graph->packages) {
-    if (id != report.graph->entry &&
-        (!package.build_dir.empty() || !package.copy_to.empty())) {
+  for (const auto& [id, package] : report.graph->m_Packages) {
+    if (id != report.graph->m_Entry &&
+        (!package.m_BuildDir.empty() || !package.m_CopyTo.empty())) {
       return std::unexpected(
           cp::Error("PKG0001", "[build] is root package only; dependency " +
-                                   package.name + " sets it"));
+                                   package.m_Name + " sets it"));
     }
   }
-  const auto& entry_build_pkg = report.graph->packages.at(report.graph->entry);
+  const auto& entry_build_pkg = report.graph->m_Packages.at(report.graph->m_Entry);
   plan.effective_build_root = Agni::cli::ResolveBuildRoot(
       plan.root, options.build.build_dir,
-      entry_build_pkg.build_dir_path.empty()
+      entry_build_pkg.m_BuildDirPath.empty()
           ? std::nullopt
-          : std::optional<fs::path>(entry_build_pkg.build_dir_path));
+          : std::optional<fs::path>(entry_build_pkg.m_BuildDirPath));
   if (!options.build.copy_to.empty()) {
     std::error_code ec;
     const auto abs_copy = fs::absolute(options.build.copy_to, ec);
@@ -110,7 +110,7 @@ std::expected<ProjectPlan, cp::Error> ProjectPlan::Create(
     }
     plan.effective_copy_to = abs_copy.lexically_normal();
   } else {
-    plan.effective_copy_to = entry_build_pkg.copy_to_path;
+    plan.effective_copy_to = entry_build_pkg.m_CopyToPath;
   }
   if (report.command == "plan") {
     return plan;
@@ -155,11 +155,11 @@ std::expected<void, cp::Error> ProjectPlan::Resolve(
   // requests + the CLI's root choice, closed over [features] entries); both
   // reach the compiler in plan v2.
   {
-    const auto& own = report.graph->packages.at(report.graph->entry);
+    const auto& own = report.graph->m_Packages.at(report.graph->m_Entry);
     if (!options.build.profile.empty() && options.build.profile != "dev" &&
         options.build.profile != "release") {
-      const auto found = own.profile_inherits.find(options.build.profile);
-      if (found == own.profile_inherits.end()) {
+      const auto found = own.m_ProfileInherits.find(options.build.profile);
+      if (found == own.m_ProfileInherits.end()) {
         return std::unexpected(cp::Error(
             "PKG0001", "--profile names no profile of the root package"));
       }
@@ -175,10 +175,10 @@ std::expected<void, cp::Error> ProjectPlan::Resolve(
     }
     feature_sets = std::move(*features_res);
   }
-  report.phases.push_back({report.graph->reused_lock ? "locked_graph_validation"
+  report.phases.push_back({report.graph->m_ReusedLock ? "locked_graph_validation"
                                                      : "local_resolution",
                            Agni::cli::ElapsedMilliseconds(start),
-                           report.graph->reused_lock});
+                           report.graph->m_ReusedLock});
   return {};
 }
 
@@ -187,17 +187,17 @@ std::expected<void, cp::Error> ProjectPlan::PrepareSources(
     const fs::path& custom_cache_root, bool prepare) {
   // VG G3a (PK.2): prepare active [c-source.*] entries across the package
   // graph.
-  const auto& cs_entry_pkg = report.graph->packages.at(report.graph->entry);
+  const auto& cs_entry_pkg = report.graph->m_Packages.at(report.graph->m_Entry);
   const int cs_manifest_opt = options.build.release
-                                  ? cs_entry_pkg.opt_level_release
-                                  : cs_entry_pkg.opt_level_dev;
+                                  ? cs_entry_pkg.m_OptLevelRelease
+                                  : cs_entry_pkg.m_OptLevelDev;
   const int cs_opt = !options.build.opt_level.empty()
                          ? (options.build.opt_level[0] - '0')
                      : cs_manifest_opt >= 0 ? cs_manifest_opt
                                             : (options.build.release ? 2 : 0);
   const auto& cs_manifest_dbg = options.build.release
-                                    ? cs_entry_pkg.debug_release
-                                    : cs_entry_pkg.debug_dev;
+                                    ? cs_entry_pkg.m_DebugRelease
+                                    : cs_entry_pkg.m_DebugDev;
   const std::string cs_dbg = !options.build.debug.empty() ? options.build.debug
                              : !cs_manifest_dbg.empty()   ? cs_manifest_dbg
                              : options.build.release      ? "none"
@@ -275,7 +275,7 @@ std::expected<void, cp::Error> ProjectPlan::PrepareBindings(
   // manifest cache makes an unchanged header a no-op that never loads
   // libclang); check / doc only read the cache.
   const ManifestBindings bindings{
-      .package = report.graph->packages.at(report.graph->entry),
+      .package = report.graph->m_Packages.at(report.graph->m_Entry),
       .target = *report.target,
       .extra_known_names = interop_build->lock_names,
   };
@@ -291,15 +291,15 @@ std::expected<void, cp::Error> ProjectPlan::PrepareBindings(
     }
   }
   if ((prepare || report.locked) && !interop_build->lock_rows.empty()) {
-    const auto& root_for_lock = report.graph->packages.at(report.graph->entry);
+    const auto& root_for_lock = report.graph->m_Packages.at(report.graph->m_Entry);
     const auto all_lock_rows = cp::TryReadCImportLock(root);
     if (!all_lock_rows) {
       return std::unexpected(all_lock_rows.error());
     }
     std::vector<cp::CImportLock> target_rows;
     for (const auto& r : *all_lock_rows) {
-      if (r.target == report.target->name &&
-          root_for_lock.c_imports.contains(r.name)) {
+      if (r.m_Target == report.target->name &&
+          root_for_lock.m_CImports.contains(r.m_Name)) {
         target_rows.push_back(r);
       }
     }
@@ -329,7 +329,7 @@ std::expected<void, cp::Error> ProjectPlan::PrepareBindings(
 
 std::expected<void, cp::Error> ProjectPlan::PrepareCompilation(
     const ProjectOptions& options, ProjectReport& report) {
-  if (report.graph->project_inputs.contains(report.graph->entry)) {
+  if (report.graph->m_ProjectInputs.contains(report.graph->m_Entry)) {
     const auto began = std::chrono::steady_clock::now();
     auto prep_res = cp::TryPrepareProjectInputs(
         *report.graph, options.build.release, report.target->name);
@@ -337,9 +337,9 @@ std::expected<void, cp::Error> ProjectPlan::PrepareCompilation(
       return std::unexpected(prep_res.error());
     }
     integration = std::move(*prep_res);
-    report.phases.push_back({integration->phase,
+    report.phases.push_back({integration->m_Phase,
                              Agni::cli::ElapsedMilliseconds(began),
-                             integration->cached});
+                             integration->m_Cached});
   }
   auto compiler_res = Agni::TryExecutablePath();
   if (!compiler_res) {
@@ -349,9 +349,9 @@ std::expected<void, cp::Error> ProjectPlan::PrepareCompilation(
   std::error_code ec;
   if (report.command == "build" &&
       (fs::exists(fs::symlink_status(root / "agni-lint.toml", ec)) ||
-       (report.graph->root != root &&
+       (report.graph->m_Root != root &&
         fs::exists(
-            fs::symlink_status(report.graph->root / "agni-lint.toml", ec))))) {
+            fs::symlink_status(report.graph->m_Root / "agni-lint.toml", ec))))) {
     Agni::LintResolver resolver({}, Agni::Project::k_GeneratedSourceTree);
     const auto policy = resolver.try_resolve(root / "agni.toml");
     if (!policy) {
@@ -364,8 +364,8 @@ std::expected<void, cp::Error> ProjectPlan::PrepareCompilation(
   // --lib` layout) has no `main`, so `build` checks it (no executable) instead
   // of failing E0107. RF2.a2 (history.md#library-output): a `[lib]` table makes
   // `build` link that library instead.
-  const auto& root_package = report.graph->packages.at(report.graph->entry);
-  const std::string& lib_kind = root_package.lib_kind;
+  const auto& root_package = report.graph->m_Packages.at(report.graph->m_Entry);
+  const std::string& lib_kind = root_package.m_LibKind;
   if (!lib_kind.empty() &&
       (report.command == "run" || report.command == "fuzz")) {
     return std::unexpected(
@@ -374,7 +374,7 @@ std::expected<void, cp::Error> ProjectPlan::PrepareCompilation(
                                  report.command + " has nothing to run"));
   }
   library_build = report.command == "build" && lib_kind.empty() &&
-                  root_package.entry.stem() == "lib";
+                  root_package.m_Entry.stem() == "lib";
   if (library_build &&
       (!options.build.output.empty() || !options.build.timings.empty() ||
        !options.build.copy_to.empty())) {
@@ -412,16 +412,16 @@ std::expected<void, cp::Error> ProjectPlan::ResolveLinks(
   }
   project_links = std::move(*links_res);
   if (const auto ok = cp::TryRecordLinkLibraryLock(
-          root, *report.graph, report.target->name, project_links.files,
+          root, *report.graph, report.target->name, project_links.m_Files,
           report.locked);
       !ok) {
     return std::unexpected(ok.error());
   }
-  for (const auto& linked : project_links.files) {
-    if (linked.dynamic_crt) {
+  for (const auto& linked : project_links.m_Files) {
+    if (linked.m_DynamicCrt) {
       // D-CI2-5: lld-link takes both CRTs without an error; say so, once.
       std::cerr << "warning: [target." << report.target->name << "] libraries "
-                << linked.name
+                << linked.m_Name
                 << " was built for the dynamic C runtime (/MD, msvcrt) but "
                    "programs link the static one (/MT, libcmt); the executable "
                    "would carry both. Rebuild it /MT (Rust: -C "

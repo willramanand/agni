@@ -3,5 +3,5 @@
 #include "integrations/veyl/ModelExport.hpp"
 
 int main(int argc, char** argv) {
-  return Agni::RunCompilerCli(argc, argv, Agni::veyl::kModelExporter);
+  return Agni::RunCompilerCli(argc, argv, Agni::Veyl::k_ModelExporter);
 }

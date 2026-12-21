@@ -81,7 +81,7 @@ struct ProjectReport : ProjectReportOptions {
   std::optional<Agni::DiagnosticStyle> style;
   const Agni::TargetDescription* target = &Agni::host_target();
   std::vector<ProjectPhase> phases;
-  std::optional<project::Graph> graph;
+  std::optional<Project::Graph> graph;
   std::optional<Agni::ProcessOutput> compiler, program;
   std::vector<TestResult> tests;
   std::vector<UnitTestResult> unit_tests;
@@ -91,8 +91,8 @@ struct ProjectReport : ProjectReportOptions {
   bool bench_ran = false;
   std::vector<std::string> copied_artifacts;
   MigrationSummary migration;
-  std::optional<project::PublishSummary> publish_summary;
-  std::optional<project::UpgradeResult> upgrade_result;
+  std::optional<Project::PublishSummary> publish_summary;
+  std::optional<Project::UpgradeResult> upgrade_result;
   std::vector<std::pair<std::string, std::string>> owners_list;
   bool owners_listed = false;
 

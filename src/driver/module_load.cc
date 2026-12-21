@@ -58,7 +58,7 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& file_plan,
                   file_request.panic_gate.allowlist_path.empty();
   if (warm.reused) {
     timings.counters.daemon_program_hit = 1;
-    program = std::move(*warm.cached->program);
+    program = std::move(*warm.cached->m_Program);
   } else {
     program = timings.measure("load_modules", [&] {
       if (models) {

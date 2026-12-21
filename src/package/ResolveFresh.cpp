@@ -26,1196 +26,1363 @@
 #include "registry_source.hpp"
 #include "toml_include.hpp"
 
-namespace Agni::project::internal {
-namespace fs = std::filesystem;
-namespace {
+namespace Agni::Project::Internal
+{
+namespace Fs = std::filesystem;
+namespace
+{
 
-struct GitRepoCache {
-  explicit GitRepoCache(GitFetch fetch) : git_fetch(fetch) {}
-  const GitFetch git_fetch;
-  std::map<std::pair<std::string, std::string>, std::string> tags;
-  std::map<std::pair<std::string, std::string>, std::string> branches;
-  std::map<std::string, std::vector<GitTagRef>> tag_lists;
-  std::map<std::pair<std::string, std::string>, std::string> short_revs;
-  std::expected<std::string, Error> ResolveTag(const std::string& url,
-                                               const std::string& tag) {
-    const auto key = std::pair{url, tag};
-    if (auto it = tags.find(key); it != tags.end()) {
-      return it->second;
+struct GitRepoCache
+{
+    explicit GitRepoCache(GitFetch fetch) : k_GitFetch(fetch)
+    {
     }
-    auto resolved = try_git_resolve_tag(url, tag, git_fetch);
-    if (!resolved) return std::unexpected(resolved.error());
-    return tags.emplace(key, std::move(*resolved)).first->second;
-  }
-  std::expected<std::string, Error> ResolveBranch(const std::string& url,
-                                                  const std::string& branch) {
-    const auto key = std::pair{url, branch};
-    if (auto it = branches.find(key); it != branches.end()) {
-      return it->second;
+    const GitFetch k_GitFetch;
+    std::map<std::pair<std::string, std::string>, std::string> m_Tags;
+    std::map<std::pair<std::string, std::string>, std::string> m_Branches;
+    std::map<std::string, std::vector<GitTagRef>> m_TagLists;
+    std::map<std::pair<std::string, std::string>, std::string> m_ShortRevs;
+    auto ResolveTag(const std::string& url, const std::string& tag) -> std::expected<std::string, Error>
+    {
+        const auto k_Key = std::pair{url, tag};
+        if (const auto k_It = m_Tags.find(k_Key); k_It != m_Tags.end())
+        {
+            return k_It->second;
+        }
+        auto resolved = try_git_resolve_tag(url, tag, k_GitFetch);
+        if (!resolved)
+        {
+            return std::unexpected(resolved.error());
+        }
+        return m_Tags.emplace(k_Key, std::move(*resolved)).first->second;
     }
-    auto resolved = try_git_resolve_branch(url, branch, git_fetch);
-    if (!resolved) return std::unexpected(resolved.error());
-    return branches.emplace(key, std::move(*resolved)).first->second;
-  }
-  std::expected<const std::vector<GitTagRef>*, Error> ListTags(
-      const std::string& url) {
-    if (auto it = tag_lists.find(url); it != tag_lists.end()) {
-      return &it->second;
+    auto ResolveBranch(const std::string& url, const std::string& branch) -> std::expected<std::string, Error>
+    {
+        const auto k_Key = std::pair{url, branch};
+        if (const auto k_It = m_Branches.find(k_Key); k_It != m_Branches.end())
+        {
+            return k_It->second;
+        }
+        auto resolved = try_git_resolve_branch(url, branch, k_GitFetch);
+        if (!resolved)
+        {
+            return std::unexpected(resolved.error());
+        }
+        return m_Branches.emplace(k_Key, std::move(*resolved)).first->second;
     }
-    auto listed = try_git_list_tags(url, git_fetch);
-    if (!listed) return std::unexpected(listed.error());
-    return &tag_lists.emplace(url, std::move(*listed)).first->second;
-  }
-  std::expected<std::string, Error> ResolveShortRev(
-      const std::string& url, const std::string& rev_spec) {
-    const auto key = std::pair{url, rev_spec};
-    if (auto it = short_revs.find(key); it != short_revs.end()) {
-      return it->second;
+    auto ListTags(const std::string& url) -> std::expected<const std::vector<GitTagRef>*, Error>
+    {
+        if (const auto k_It = m_TagLists.find(url); k_It != m_TagLists.end())
+        {
+            return &k_It->second;
+        }
+        auto listed = try_git_list_tags(url, k_GitFetch);
+        if (!listed)
+        {
+            return std::unexpected(listed.error());
+        }
+        return &m_TagLists.emplace(url, std::move(*listed)).first->second;
     }
-    auto resolved = try_git_resolve_short_rev(url, rev_spec, git_fetch);
-    if (!resolved) return std::unexpected(resolved.error());
-    return short_revs.emplace(key, std::move(*resolved)).first->second;
-  }
+    auto ResolveShortRev(const std::string& url, const std::string& revSpec) -> std::expected<std::string, Error>
+    {
+        const auto k_Key = std::pair{url, revSpec};
+        if (const auto k_It = m_ShortRevs.find(k_Key); k_It != m_ShortRevs.end())
+        {
+            return k_It->second;
+        }
+        auto resolved = try_git_resolve_short_rev(url, revSpec, k_GitFetch);
+        if (!resolved)
+        {
+            return std::unexpected(resolved.error());
+        }
+        return m_ShortRevs.emplace(k_Key, std::move(*resolved)).first->second;
+    }
 };
 
-std::string DescribeGitConstraint(const GitDepSpec& spec) {
-  if (!spec.rev.empty()) {
-    return "rev '" + spec.rev + "'";
-  }
-  if (!spec.tag.empty()) {
-    return "tag '" + spec.tag + "'";
-  }
-  if (!spec.branch.empty()) {
-    return "branch '" + spec.branch + "'";
-  }
-  return "version '" + spec.version + "'";
+auto DescribeGitConstraint(const GitDepSpec& spec) -> std::string
+{
+    if (!spec.m_Rev.empty())
+    {
+        return "rev '" + spec.m_Rev + "'";
+    }
+    if (!spec.m_Tag.empty())
+    {
+        return "tag '" + spec.m_Tag + "'";
+    }
+    if (!spec.m_Branch.empty())
+    {
+        return "branch '" + spec.m_Branch + "'";
+    }
+    return "version '" + spec.m_Version + "'";
 }
 
-}  // namespace
-}  // namespace Agni::project::internal
+} // namespace
+} // namespace Agni::Project::Internal
 
-namespace Agni::project::internal {
+namespace Agni::Project::Internal
+{
 
 // `entries` (D-B20 workspaces): the member roots, walked in order into one
 // graph (default: just `root`); `replaced` is the package whose manifest
 // `replacement` stands for (default `root`).
-std::expected<Graph, Error> ResolveFreshGraph(
-    GitFetch git_fetch, const fs::path& root, const toml::table* replacement,
-    const std::vector<fs::path>& entries, const fs::path& replaced,
-    const fs::path& logical_root, const std::vector<fs::path>& logical_entries,
-    const std::map<std::pair<std::string, std::string>, GitKeepPin>* kept_pins,
-    const std::map<std::pair<std::string, std::string>, RegistryKeepPin>*
-        kept_reg_pins) {
-  struct RecordedConstraint {
-    fs::path requirer_root;
-    std::string requirer;
-    std::string alias;
-    GitDepSpec spec;
-    bool operator==(const RecordedConstraint& other) const {
-      return requirer_root == other.requirer_root &&
-             requirer == other.requirer && alias == other.alias &&
-             spec.url == other.spec.url && spec.rev == other.spec.rev &&
-             spec.tag == other.spec.tag && spec.branch == other.spec.branch &&
-             spec.version == other.spec.version &&
-             spec.subdir == other.spec.subdir &&
-             spec.package == other.spec.package;
-    }
-  };
-  struct GroupState {
-    std::vector<RecordedConstraint> constraints;
-    std::string chosen_rev;
-    std::string chosen_tag;
-    std::optional<GitKeepPin> kept_pin;
-  };
-  struct RegConstraint {
-    fs::path requirer_root;
-    std::string requirer;
-    std::string alias;
-    RegistryDepSpec spec;
-    bool operator==(const RegConstraint& other) const {
-      return requirer_root == other.requirer_root &&
-             requirer == other.requirer && alias == other.alias &&
-             spec.registry == other.spec.registry &&
-             spec.package == other.spec.package &&
-             spec.version == other.spec.version;
-    }
-  };
-  struct RegGroupState {
-    RegistryConfig cfg;
-    std::vector<RegConstraint> constraints;
-    std::string chosen_version;
-    std::string chosen_archive_sha256;
-    std::string chosen_tree_blake3;
-    std::optional<RegistryKeepPin> kept_pin;
-  };
-  std::map<std::pair<std::string, std::string>,
-           std::vector<RegistryIndexVersion>>
-      reg_index_cache;
-  std::map<std::pair<std::string, std::string>, RegGroupState> reg_groups;
-  const auto list_reg_versions = [&](const RegistryConfig& cfg,
-                                     const std::string& pkg_name)
-      -> std::expected<const std::vector<RegistryIndexVersion>*, Error> {
-    const auto key = std::pair{cfg.canonical_url, pkg_name};
-    if (auto it = reg_index_cache.find(key); it != reg_index_cache.end()) {
-      return &it->second;
-    }
-    auto fetched = try_fetch_sparse_index(cfg, pkg_name,
-                                          git_fetch != GitFetch::allowed);
-    if (!fetched) return std::unexpected(fetched.error());
-    return &reg_index_cache.emplace(key, std::move(*fetched)).first->second;
-  };
-  const auto try_kept_reg_pin = [](RegGroupState& rg) -> bool {
-    if (!rg.kept_pin) {
-      return false;
-    }
-    const auto sv = parse_semver(rg.kept_pin->version);
-    if (!sv) {
-      rg.kept_pin.reset();
-      return false;
-    }
-    for (const auto& c : rg.constraints) {
-      if (!semver_req_matches(*sv, c.spec.version)) {
-        rg.kept_pin.reset();
-        return false;
-      }
-    }
-    rg.chosen_version = rg.kept_pin->version;
-    rg.chosen_archive_sha256 = rg.kept_pin->archive_sha256;
-    rg.chosen_tree_blake3 = rg.kept_pin->checksum;
-    return true;
-  };
-  const auto resolve_reg_group =
-      [&](const std::string& pkg_name,
-          RegGroupState& rg) -> std::expected<void, Error> {
-    const auto versions_res = list_reg_versions(rg.cfg, pkg_name);
-    if (!versions_res) return std::unexpected(versions_res.error());
-    const auto& versions = **versions_res;
-    const RegistryIndexVersion* best = nullptr;
-    std::optional<SemVer> best_sv;
-    for (const auto& v : versions) {
-      if (v.yanked) {
-        continue;
-      }
-      const auto sv = parse_semver(v.vers);
-      if (!sv) {
-        continue;
-      }
-      bool ok = true;
-      for (const auto& c : rg.constraints) {
-        if (!semver_req_matches(*sv, c.spec.version)) {
-          ok = false;
-          break;
+auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::table* replacement,
+                       const std::vector<Fs::path>& entries, const Fs::path& replaced, const Fs::path& logicalRoot,
+                       const std::vector<Fs::path>& logicalEntries,
+                       const std::map<std::pair<std::string, std::string>, GitKeepPin>* keptPins,
+                       const std::map<std::pair<std::string, std::string>, RegistryKeepPin>* keptRegPins)
+    -> std::expected<Graph, Error>
+{
+    struct RecordedConstraint
+    {
+        Fs::path m_RequirerRoot;
+        std::string m_Requirer;
+        std::string m_Alias;
+        GitDepSpec m_Spec;
+        auto operator==(const RecordedConstraint& other) const -> bool
+        {
+            return m_RequirerRoot == other.m_RequirerRoot && m_Requirer == other.m_Requirer &&
+                   m_Alias == other.m_Alias && m_Spec.m_Url == other.m_Spec.m_Url &&
+                   m_Spec.m_Rev == other.m_Spec.m_Rev && m_Spec.m_Tag == other.m_Spec.m_Tag &&
+                   m_Spec.m_Branch == other.m_Spec.m_Branch && m_Spec.m_Version == other.m_Spec.m_Version &&
+                   m_Spec.m_Subdir == other.m_Spec.m_Subdir && m_Spec.m_Package == other.m_Spec.m_Package;
         }
-      }
-      if (ok && (!best_sv || *sv > *best_sv)) {
-        best = &v;
-        best_sv = *sv;
-      }
-    }
-    if (!best) {
-      if (rg.constraints.size() == 1) {
-        return PackageError("PKG0002", "no version of registry package '" +
-                                           pkg_name + "' matches '" +
-                                           rg.constraints[0].spec.version +
-                                           "' (requested by '" +
-                                           rg.constraints[0].requirer + "')");
-      }
-      for (size_t i = 1; i < rg.constraints.size(); ++i) {
-        for (size_t j = 0; j < i; ++j) {
-          const bool pair_ok =
-              std::any_of(versions.begin(), versions.end(), [&](const auto& v) {
-                if (v.yanked) {
-                  return false;
-                }
-                const auto sv = parse_semver(v.vers);
-                return sv &&
-                       semver_req_matches(*sv,
-                                          rg.constraints[j].spec.version) &&
-                       semver_req_matches(*sv, rg.constraints[i].spec.version);
-              });
-          if (!pair_ok) {
-            return PackageError(
-                "PKG0001",
-                "conflicting version requirements for registry package '" +
-                    pkg_name + "': package '" + rg.constraints[j].requirer +
-                    "' (version '" + rg.constraints[j].spec.version +
-                    "') and package '" + rg.constraints[i].requirer +
-                    "' (version '" + rg.constraints[i].spec.version + "')");
-          }
+    };
+    struct GroupState
+    {
+        std::vector<RecordedConstraint> m_Constraints;
+        std::string m_ChosenRev;
+        std::string m_ChosenTag;
+        std::optional<GitKeepPin> m_KeptPin;
+    };
+    struct RegConstraint
+    {
+        Fs::path m_RequirerRoot;
+        std::string m_Requirer;
+        std::string m_Alias;
+        RegistryDepSpec m_Spec;
+        auto operator==(const RegConstraint& other) const -> bool
+        {
+            return m_RequirerRoot == other.m_RequirerRoot && m_Requirer == other.m_Requirer &&
+                   m_Alias == other.m_Alias && m_Spec.m_Registry == other.m_Spec.m_Registry &&
+                   m_Spec.m_Package == other.m_Spec.m_Package && m_Spec.m_Version == other.m_Spec.m_Version;
         }
-      }
-      return PackageError(
-          "PKG0001",
-          "conflicting version requirements for registry package '" + pkg_name +
-              "'");
-    }
-    rg.chosen_version = best->vers;
-    rg.chosen_archive_sha256 = best->cksum;
-    rg.chosen_tree_blake3 = best->tree_blake3;
-    return {};
-  };
-  GitRepoCache repo_cache(git_fetch);
-  std::map<std::pair<std::string, std::string>, GroupState> groups;
-  std::map<std::pair<std::string, std::string>,
-           std::pair<std::string, std::string>>
-      unified_keys;
-  const auto canonical_key = [&](const std::string& url,
-                                 const std::string& target) {
-    std::pair<std::string, std::string> cur{url, target};
-    for (auto it = unified_keys.find(cur);
-         it != unified_keys.end() && it->second != cur;
-         it = unified_keys.find(cur)) {
-      cur = it->second;
-    }
-    return cur;
-  };
-  const auto raw_key_of =
-      [](const GitDepSpec& spec) -> std::pair<std::string, std::string> {
-    if (!spec.subdir.empty()) {
-      return {spec.url, "subdir:" + spec.subdir};
-    }
-    if (!spec.package.empty()) {
-      return {spec.url, "pkg:" + spec.package};
-    }
-    return {spec.url, ""};
-  };
-  const auto resolve_group = [&](const std::string& url,
-                                 GroupState& group) -> std::expected<void, Error> {
-    const RecordedConstraint* pinned_by = nullptr;
-    std::string fixed_rev;
-    std::string fixed_tag;
-    for (const auto& c : group.constraints) {
-      if (!c.spec.version.empty()) {
-        continue;
-      }
-      std::string rev;
-      std::string tag;
-      if (!c.spec.rev.empty()) {
-        auto r = repo_cache.ResolveShortRev(url, c.spec.rev);
-        if (!r) return std::unexpected(r.error());
-        rev = std::move(*r);
-      } else if (!c.spec.tag.empty()) {
-        auto r = repo_cache.ResolveTag(url, c.spec.tag);
-        if (!r) return std::unexpected(r.error());
-        rev = std::move(*r);
-        tag = c.spec.tag;
-      } else {
-        auto r = repo_cache.ResolveBranch(url, c.spec.branch);
-        if (!r) return std::unexpected(r.error());
-        rev = std::move(*r);
-      }
-      if (!pinned_by) {
-        pinned_by = &c;
-        fixed_rev = rev;
-        fixed_tag = tag;
-      } else if (rev != fixed_rev) {
-        std::string msg = "conflicting git dependency for ";
-        msg += url;
-        msg += ": package '";
-        msg += pinned_by->requirer;
-        msg += "' (requires ";
-        msg += DescribeGitConstraint(pinned_by->spec);
-        msg += ") and package '";
-        msg += c.requirer;
-        msg += "' (requires ";
-        msg += DescribeGitConstraint(c.spec);
-        msg += ") resolve to different commits (";
-        msg += fixed_rev;
-        msg += " vs ";
-        msg += rev;
-        msg += ')';
-        return PackageError("PKG0001", msg);
-      } else if (fixed_tag.empty() && !tag.empty()) {
-        fixed_tag = tag;
-      }
-    }
-    if (pinned_by) {
-      std::vector<std::string> version_reqs;
-      std::string pkg_name;
-      std::string subdir_name;
-      for (const auto& c : group.constraints) {
-        if (pkg_name.empty() && !c.spec.package.empty()) {
-          pkg_name = c.spec.package;
+    };
+    struct RegGroupState
+    {
+        RegistryConfig m_Cfg;
+        std::vector<RegConstraint> m_Constraints;
+        std::string m_ChosenVersion;
+        std::string m_ChosenArchiveSha256;
+        std::string m_ChosenTreeBlake3;
+        std::optional<RegistryKeepPin> m_KeptPin;
+    };
+    std::map<std::pair<std::string, std::string>, std::vector<RegistryIndexVersion>> regIndexCache;
+    std::map<std::pair<std::string, std::string>, RegGroupState> regGroups;
+    const auto k_ListRegVersions =
+        [&](const RegistryConfig& cfg,
+            const std::string& pkgName) -> std::expected<const std::vector<RegistryIndexVersion>*, Error>
+    {
+        const auto k_Key = std::pair{cfg.canonical_url, pkgName};
+        if (const auto k_It = regIndexCache.find(k_Key); k_It != regIndexCache.end())
+        {
+            return &k_It->second;
         }
-        if (subdir_name.empty() && !c.spec.subdir.empty()) {
-          subdir_name = std::string(git_subdir_basename(c.spec.subdir));
+        auto fetched = try_fetch_sparse_index(cfg, pkgName, gitFetch != GitFetch::allowed);
+        if (!fetched)
+        {
+            return std::unexpected(fetched.error());
         }
-        if (!c.spec.version.empty()) {
-          version_reqs.push_back(c.spec.version);
+        return &regIndexCache.emplace(k_Key, std::move(*fetched)).first->second;
+    };
+    const auto k_TryKeptRegPin = [](RegGroupState& rg) -> bool
+    {
+        if (!rg.m_KeptPin)
+        {
+            return false;
         }
-      }
-      std::string version_tag;
-      if (!version_reqs.empty()) {
-        const auto tags_res = repo_cache.ListTags(url);
-        if (!tags_res) return std::unexpected(tags_res.error());
-        const auto& tags = **tags_res;
-        std::string effective_pkg = pkg_name;
-        bool use_pkg_only =
-            !pkg_name.empty() && has_package_semver_tags(tags, pkg_name);
-        if (pkg_name.empty() && !subdir_name.empty()) {
-          const bool sub_match =
-              (!fixed_tag.empty() &&
-               tag_matches_semver_reqs(fixed_tag, version_reqs, subdir_name,
-                                       true)) ||
-              std::any_of(tags.begin(), tags.end(), [&](const GitTagRef& item) {
-                return tag_matches_semver_reqs(item.tag, version_reqs,
-                                               subdir_name, true);
-              });
-          if (sub_match) {
-            effective_pkg = subdir_name;
-            use_pkg_only = true;
-          }
+        const auto k_Sv = parse_semver(rg.m_KeptPin->m_Version);
+        if (!k_Sv)
+        {
+            rg.m_KeptPin.reset();
+            return false;
         }
-        if (!fixed_tag.empty() &&
-            tag_matches_semver_reqs(fixed_tag, version_reqs, effective_pkg,
-                                    use_pkg_only)) {
-          version_tag = fixed_tag;
-        } else {
-          for (const auto& item : tags) {
-            if (item.rev == fixed_rev &&
-                tag_matches_semver_reqs(item.tag, version_reqs, effective_pkg,
-                                        use_pkg_only)) {
-              version_tag = item.tag;
-              break;
+        for (const auto& c : rg.m_Constraints)
+        {
+            if (!semver_req_matches(*k_Sv, c.m_Spec.m_Version))
+            {
+                rg.m_KeptPin.reset();
+                return false;
             }
-          }
-          if (version_tag.empty()) {
-            const RecordedConstraint* bad = nullptr;
-            for (const auto& c : group.constraints) {
-              if (c.spec.version.empty()) {
+        }
+        rg.m_ChosenVersion = rg.m_KeptPin->m_Version;
+        rg.m_ChosenArchiveSha256 = rg.m_KeptPin->m_ArchiveSha256;
+        rg.m_ChosenTreeBlake3 = rg.m_KeptPin->m_Checksum;
+        return true;
+    };
+    const auto k_ResolveRegGroup = [&](const std::string& pkgName, RegGroupState& rg) -> std::expected<void, Error>
+    {
+        const auto k_VersionsRes = k_ListRegVersions(rg.m_Cfg, pkgName);
+        if (!k_VersionsRes)
+        {
+            return std::unexpected(k_VersionsRes.error());
+        }
+        const auto& versions = **k_VersionsRes;
+        const RegistryIndexVersion* best = nullptr;
+        std::optional<SemVer> bestSv;
+        for (const auto& v : versions)
+        {
+            if (v.yanked)
+            {
                 continue;
-              }
-              const bool ok =
-                  (!fixed_tag.empty() &&
-                   tag_matches_semver_reqs(fixed_tag, {c.spec.version},
-                                           effective_pkg, use_pkg_only)) ||
-                  std::any_of(tags.begin(), tags.end(),
-                              [&](const GitTagRef& item) {
-                                return item.rev == fixed_rev &&
-                                       tag_matches_semver_reqs(
-                                           item.tag, {c.spec.version},
-                                           effective_pkg, use_pkg_only);
-                              });
-              if (!ok) {
-                bad = &c;
+            }
+            const auto k_Sv = parse_semver(v.vers);
+            if (!k_Sv)
+            {
+                continue;
+            }
+            bool ok = true;
+            for (const auto& c : rg.m_Constraints)
+            {
+                if (!semver_req_matches(*k_Sv, c.m_Spec.m_Version))
+                {
+                    ok = false;
+                    break;
+                }
+            }
+            if (ok && (!bestSv || *k_Sv > *bestSv))
+            {
+                best = &v;
+                bestSv = *k_Sv;
+            }
+        }
+        if (!best)
+        {
+            if (rg.m_Constraints.size() == 1)
+            {
+                return PackageError("PKG0002", "no version of registry package '" + pkgName + "' matches '" +
+                                                   rg.m_Constraints[0].m_Spec.m_Version + "' (requested by '" +
+                                                   rg.m_Constraints[0].m_Requirer + "')");
+            }
+            for (size_t i = 1; i < rg.m_Constraints.size(); ++i)
+            {
+                for (size_t j = 0; j < i; ++j)
+                {
+                    const bool k_PairOk =
+                        std::any_of(versions.begin(), versions.end(),
+                                    [&](const auto& v)
+                                    {
+                                        if (v.yanked)
+                                        {
+                                            return false;
+                                        }
+                                        const auto k_Sv = parse_semver(v.vers);
+                                        return k_Sv &&
+                                               semver_req_matches(*k_Sv, rg.m_Constraints[j].m_Spec.m_Version) &&
+                                               semver_req_matches(*k_Sv, rg.m_Constraints[i].m_Spec.m_Version);
+                                    });
+                    if (!k_PairOk)
+                    {
+                        return PackageError("PKG0001", "conflicting version requirements for registry package '" +
+                                                           pkgName + "': package '" + rg.m_Constraints[j].m_Requirer +
+                                                           "' (version '" + rg.m_Constraints[j].m_Spec.m_Version +
+                                                           "') and package '" + rg.m_Constraints[i].m_Requirer +
+                                                           "' (version '" + rg.m_Constraints[i].m_Spec.m_Version +
+                                                           "')");
+                    }
+                }
+            }
+            return PackageError("PKG0001", "conflicting version requirements for registry package '" + pkgName + "'");
+        }
+        rg.m_ChosenVersion = best->vers;
+        rg.m_ChosenArchiveSha256 = best->cksum;
+        rg.m_ChosenTreeBlake3 = best->tree_blake3;
+        return {};
+    };
+    GitRepoCache repoCache(gitFetch);
+    std::map<std::pair<std::string, std::string>, GroupState> groups;
+    std::map<std::pair<std::string, std::string>, std::pair<std::string, std::string>> unifiedKeys;
+    const auto k_CanonicalKey = [&](const std::string& url, const std::string& target)
+    {
+        std::pair<std::string, std::string> cur{url, target};
+        for (auto it = unifiedKeys.find(cur); it != unifiedKeys.end() && it->second != cur; it = unifiedKeys.find(cur))
+        {
+            cur = it->second;
+        }
+        return cur;
+    };
+    const auto k_RawKeyOf = [](const GitDepSpec& spec) -> std::pair<std::string, std::string>
+    {
+        if (!spec.m_Subdir.empty())
+        {
+            return {spec.m_Url, "subdir:" + spec.m_Subdir};
+        }
+        if (!spec.m_Package.empty())
+        {
+            return {spec.m_Url, "pkg:" + spec.m_Package};
+        }
+        return {spec.m_Url, ""};
+    };
+    const auto k_ResolveGroup = [&](const std::string& url, GroupState& group) -> std::expected<void, Error>
+    {
+        const RecordedConstraint* pinnedBy = nullptr;
+        std::string fixedRev;
+        std::string fixedTag;
+        for (const auto& c : group.m_Constraints)
+        {
+            if (!c.m_Spec.m_Version.empty())
+            {
+                continue;
+            }
+            std::string rev;
+            std::string tag;
+            if (!c.m_Spec.m_Rev.empty())
+            {
+                auto r = repoCache.ResolveShortRev(url, c.m_Spec.m_Rev);
+                if (!r)
+                {
+                    return std::unexpected(r.error());
+                }
+                rev = std::move(*r);
+            }
+            else if (!c.m_Spec.m_Tag.empty())
+            {
+                auto r = repoCache.ResolveTag(url, c.m_Spec.m_Tag);
+                if (!r)
+                {
+                    return std::unexpected(r.error());
+                }
+                rev = std::move(*r);
+                tag = c.m_Spec.m_Tag;
+            }
+            else
+            {
+                auto r = repoCache.ResolveBranch(url, c.m_Spec.m_Branch);
+                if (!r)
+                {
+                    return std::unexpected(r.error());
+                }
+                rev = std::move(*r);
+            }
+            if (!pinnedBy)
+            {
+                pinnedBy = &c;
+                fixedRev = rev;
+                fixedTag = tag;
+            }
+            else if (rev != fixedRev)
+            {
+                std::string msg = "conflicting git dependency for ";
+                msg += url;
+                msg += ": package '";
+                msg += pinnedBy->m_Requirer;
+                msg += "' (requires ";
+                msg += DescribeGitConstraint(pinnedBy->m_Spec);
+                msg += ") and package '";
+                msg += c.m_Requirer;
+                msg += "' (requires ";
+                msg += DescribeGitConstraint(c.m_Spec);
+                msg += ") resolve to different commits (";
+                msg += fixedRev;
+                msg += " vs ";
+                msg += rev;
+                msg += ')';
+                return PackageError("PKG0001", msg);
+            }
+            else if (fixedTag.empty() && !tag.empty())
+            {
+                fixedTag = tag;
+            }
+        }
+        if (pinnedBy)
+        {
+            std::vector<std::string> versionReqs;
+            std::string pkgName;
+            std::string subdirName;
+            for (const auto& c : group.m_Constraints)
+            {
+                if (pkgName.empty() && !c.m_Spec.m_Package.empty())
+                {
+                    pkgName = c.m_Spec.m_Package;
+                }
+                if (subdirName.empty() && !c.m_Spec.m_Subdir.empty())
+                {
+                    subdirName = std::string(git_subdir_basename(c.m_Spec.m_Subdir));
+                }
+                if (!c.m_Spec.m_Version.empty())
+                {
+                    versionReqs.push_back(c.m_Spec.m_Version);
+                }
+            }
+            std::string versionTag;
+            if (!versionReqs.empty())
+            {
+                const auto k_TagsRes = repoCache.ListTags(url);
+                if (!k_TagsRes)
+                {
+                    return std::unexpected(k_TagsRes.error());
+                }
+                const auto& tags = **k_TagsRes;
+                std::string effectivePkg = pkgName;
+                bool usePkgOnly = !pkgName.empty() && has_package_semver_tags(tags, pkgName);
+                if (pkgName.empty() && !subdirName.empty())
+                {
+                    const bool k_SubMatch =
+                        (!fixedTag.empty() && tag_matches_semver_reqs(fixedTag, versionReqs, subdirName, true)) ||
+                        std::any_of(tags.begin(), tags.end(),
+                                    [&](const GitTagRef& item)
+                                    {
+                                        return tag_matches_semver_reqs(item.tag, versionReqs, subdirName, true);
+                                    });
+                    if (k_SubMatch)
+                    {
+                        effectivePkg = subdirName;
+                        usePkgOnly = true;
+                    }
+                }
+                if (!fixedTag.empty() && tag_matches_semver_reqs(fixedTag, versionReqs, effectivePkg, usePkgOnly))
+                {
+                    versionTag = fixedTag;
+                }
+                else
+                {
+                    for (const auto& item : tags)
+                    {
+                        if (item.rev == fixedRev &&
+                            tag_matches_semver_reqs(item.tag, versionReqs, effectivePkg, usePkgOnly))
+                        {
+                            versionTag = item.tag;
+                            break;
+                        }
+                    }
+                    if (versionTag.empty())
+                    {
+                        const RecordedConstraint* bad = nullptr;
+                        for (const auto& c : group.m_Constraints)
+                        {
+                            if (c.m_Spec.m_Version.empty())
+                            {
+                                continue;
+                            }
+                            const bool k_Ok =
+                                (!fixedTag.empty() &&
+                                 tag_matches_semver_reqs(fixedTag, {c.m_Spec.m_Version}, effectivePkg, usePkgOnly)) ||
+                                std::any_of(tags.begin(), tags.end(),
+                                            [&](const GitTagRef& item)
+                                            {
+                                                return item.rev == fixedRev &&
+                                                       tag_matches_semver_reqs(item.tag, {c.m_Spec.m_Version},
+                                                                               effectivePkg, usePkgOnly);
+                                            });
+                            if (!k_Ok)
+                            {
+                                bad = &c;
+                                break;
+                            }
+                        }
+                        if (!bad)
+                        {
+                            for (const auto& c : group.m_Constraints)
+                            {
+                                if (!c.m_Spec.m_Version.empty())
+                                {
+                                    bad = &c;
+                                    break;
+                                }
+                            }
+                        }
+                        return PackageError(
+                            "PKG0001", "conflicting git dependency for " + url + ": package '" + pinnedBy->m_Requirer +
+                                           "' (requires " + DescribeGitConstraint(pinnedBy->m_Spec) +
+                                           ") and package '" + bad->m_Requirer + "' (requires " +
+                                           DescribeGitConstraint(bad->m_Spec) + ") cannot resolve to a single commit");
+                    }
+                }
+            }
+            group.m_ChosenRev = fixedRev;
+            group.m_ChosenTag = versionTag;
+            return {};
+        }
+        // Only version constraints in this group.
+        std::vector<std::string> reqs;
+        std::string pkgName;
+        std::string subdirHint;
+        for (const auto& c : group.m_Constraints)
+        {
+            reqs.push_back(c.m_Spec.m_Version);
+            if (pkgName.empty() && !c.m_Spec.m_Package.empty())
+            {
+                pkgName = c.m_Spec.m_Package;
+            }
+            if (subdirHint.empty() && !c.m_Spec.m_Subdir.empty())
+            {
+                subdirHint = c.m_Spec.m_Subdir;
+            }
+        }
+        const auto k_TagsRes = repoCache.ListTags(url);
+        if (!k_TagsRes)
+        {
+            return std::unexpected(k_TagsRes.error());
+        }
+        const auto& tags = **k_TagsRes;
+        const auto k_Picked = select_semver_tag(tags, reqs, pkgName, subdirHint);
+        if (!k_Picked)
+        {
+            if (group.m_Constraints.size() == 1)
+            {
+                return PackageError("PKG0002", "no tag in " + url + " matches version requirement '" + reqs[0] +
+                                                   "' (requested by package '" + group.m_Constraints[0].m_Requirer +
+                                                   "')");
+            }
+            for (size_t i = 1; i < group.m_Constraints.size(); ++i)
+            {
+                const std::vector<std::string> k_Prefix(reqs.begin(), reqs.begin() + static_cast<std::ptrdiff_t>(i));
+                if (select_semver_tag(tags, k_Prefix, pkgName, subdirHint).has_value() &&
+                    !select_semver_tag(
+                         tags,
+                         std::vector<std::string>(reqs.begin(), reqs.begin() + static_cast<std::ptrdiff_t>(i + 1)),
+                         pkgName, subdirHint)
+                         .has_value())
+                {
+                    size_t conflictIdx = 0;
+                    for (size_t j = 0; j < i; ++j)
+                    {
+                        if (!select_semver_tag(tags, {reqs[j], reqs[i]}, pkgName, subdirHint).has_value())
+                        {
+                            conflictIdx = j;
+                            break;
+                        }
+                    }
+                    return PackageError("PKG0001", "conflicting version requirements for git dependency " + url +
+                                                       ": package '" + group.m_Constraints[conflictIdx].m_Requirer +
+                                                       "' (" +
+                                                       DescribeGitConstraint(group.m_Constraints[conflictIdx].m_Spec) +
+                                                       ") and package '" + group.m_Constraints[i].m_Requirer + "' (" +
+                                                       DescribeGitConstraint(group.m_Constraints[i].m_Spec) + ")");
+                }
+            }
+            return PackageError("PKG0001", "conflicting version requirements for git dependency " + url +
+                                               ": package '" + group.m_Constraints.front().m_Requirer + "' (" +
+                                               DescribeGitConstraint(group.m_Constraints.front().m_Spec) +
+                                               ") and package '" + group.m_Constraints.back().m_Requirer + "' (" +
+                                               DescribeGitConstraint(group.m_Constraints.back().m_Spec) + ")");
+        }
+        group.m_ChosenRev = k_Picked->rev;
+        group.m_ChosenTag = k_Picked->tag;
+        return {};
+    };
+    const auto k_MatchesKeptPin = [](const GitKeepPin& pin, const GitDepSpec& spec)
+    {
+        if (!spec.m_Rev.empty())
+        {
+            return pin.m_Rev.starts_with(spec.m_Rev);
+        }
+        if (!spec.m_Tag.empty())
+        {
+            return std::find(pin.m_Tags.begin(), pin.m_Tags.end(), spec.m_Tag) != pin.m_Tags.end();
+        }
+        if (!spec.m_Branch.empty())
+        {
+            return std::find(pin.m_Branches.begin(), pin.m_Branches.end(), spec.m_Branch) != pin.m_Branches.end();
+        }
+        if (!spec.m_Package.empty())
+        {
+            const bool k_PkgOnly = has_package_semver_tags(pin.m_Tags, spec.m_Package);
+            return std::any_of(pin.m_Tags.begin(), pin.m_Tags.end(),
+                               [&](const std::string& t)
+                               {
+                                   return tag_matches_semver_reqs(t, {spec.m_Version}, spec.m_Package, k_PkgOnly);
+                               });
+        }
+        const auto k_SubBase = git_subdir_basename(spec.m_Subdir);
+        if (!k_SubBase.empty() && std::any_of(pin.m_Tags.begin(), pin.m_Tags.end(),
+                                              [&](const std::string& t)
+                                              {
+                                                  return tag_matches_semver_reqs(t, {spec.m_Version}, k_SubBase, true);
+                                              }))
+        {
+            return true;
+        }
+        return std::any_of(pin.m_Tags.begin(), pin.m_Tags.end(),
+                           [&](const std::string& t)
+                           {
+                               return tag_matches_semver_reqs(t, {spec.m_Version}, pin.m_Name, false);
+                           });
+    };
+    const auto k_TryKeptPin = [&](GroupState& group) -> bool
+    {
+        if (!group.m_KeptPin)
+        {
+            return false;
+        }
+        std::vector<std::string> versionReqs;
+        std::string pkgHint = group.m_KeptPin->m_Name;
+        std::string subdirHint;
+        bool hasPkgSelector = false;
+        for (const auto& c : group.m_Constraints)
+        {
+            if (!k_MatchesKeptPin(*group.m_KeptPin, c.m_Spec))
+            {
+                group.m_KeptPin.reset();
+                return false;
+            }
+            if (!c.m_Spec.m_Package.empty())
+            {
+                pkgHint = c.m_Spec.m_Package;
+                hasPkgSelector = true;
+            }
+            if (subdirHint.empty() && !c.m_Spec.m_Subdir.empty())
+            {
+                subdirHint = std::string(git_subdir_basename(c.m_Spec.m_Subdir));
+            }
+            if (!c.m_Spec.m_Version.empty())
+            {
+                versionReqs.push_back(c.m_Spec.m_Version);
+            }
+        }
+        std::string versionTag;
+        if (!versionReqs.empty())
+        {
+            const bool k_PkgOnly = has_package_semver_tags(group.m_KeptPin->m_Tags, pkgHint);
+            if (hasPkgSelector)
+            {
+                for (const auto& t : group.m_KeptPin->m_Tags)
+                {
+                    if (tag_matches_semver_reqs(t, versionReqs, pkgHint, k_PkgOnly))
+                    {
+                        versionTag = t;
+                        break;
+                    }
+                }
+            }
+            else
+            {
+                if (!subdirHint.empty())
+                {
+                    for (const auto& t : group.m_KeptPin->m_Tags)
+                    {
+                        if (tag_matches_semver_reqs(t, versionReqs, subdirHint, true))
+                        {
+                            versionTag = t;
+                            break;
+                        }
+                    }
+                }
+                if (versionTag.empty())
+                {
+                    for (const auto& t : group.m_KeptPin->m_Tags)
+                    {
+                        if (tag_matches_semver_reqs(t, versionReqs, "", false))
+                        {
+                            versionTag = t;
+                            break;
+                        }
+                    }
+                }
+                if (versionTag.empty())
+                {
+                    for (const auto& t : group.m_KeptPin->m_Tags)
+                    {
+                        if (tag_matches_semver_reqs(t, versionReqs, pkgHint, k_PkgOnly))
+                        {
+                            versionTag = t;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (versionTag.empty())
+            {
+                group.m_KeptPin.reset();
+                return false;
+            }
+        }
+        group.m_ChosenRev = group.m_KeptPin->m_Rev;
+        group.m_ChosenTag = versionTag;
+        return true;
+    };
+    const auto k_PruneInactiveConstraints = [&](const Graph& graph, const std::string& partialParentId,
+                                                const Dependency* partialEdge,
+                                                const Fs::path& partialChildRoot) -> std::expected<void, Error>
+    {
+        for (;;)
+        {
+            std::set<Fs::path> activeRoots;
+            std::set<std::string> visited;
+            std::vector<std::string> queue;
+            if (!graph.m_Members.empty())
+            {
+                for (const auto& m : graph.m_Members)
+                {
+                    if (visited.insert(m).second)
+                    {
+                        queue.push_back(m);
+                    }
+                }
+            }
+            else if (!graph.m_Entry.empty())
+            {
+                visited.insert(graph.m_Entry);
+                queue.push_back(graph.m_Entry);
+            }
+            const auto k_GitEdgeActive = [&](const Dependency& dep)
+            {
+                if (dep.m_IsRegistrySource)
+                {
+                    const auto k_RegIt = regGroups.find({dep.m_Registry, dep.m_RegistryPackage});
+                    return k_RegIt != regGroups.end() && dep.m_ArchiveSha256 == k_RegIt->second.m_ChosenArchiveSha256;
+                }
+                if (!dep.m_IsGitSource)
+                {
+                    return true;
+                }
+                const GitDepSpec k_Spec{dep.m_Git,       dep.m_GitRevSpec,
+                                        dep.m_GitTag,    dep.m_GitBranch,
+                                        dep.m_Version,   dep.m_GitPackage.empty() ? dep.m_Subdir : std::string{},
+                                        dep.m_GitPackage};
+                const auto k_Raw = k_RawKeyOf(k_Spec);
+                const auto k_Key = k_CanonicalKey(k_Raw.first, k_Raw.second);
+                const auto k_GitIt = groups.find(k_Key);
+                return k_GitIt != groups.end() && dep.m_Rev == k_GitIt->second.m_ChosenRev &&
+                       (dep.m_Version.empty() || dep.m_ResolvedTag == k_GitIt->second.m_ChosenTag);
+            };
+            while (!queue.empty())
+            {
+                const auto k_PkgId = std::move(queue.back());
+                queue.pop_back();
+                const auto& pkg = graph.m_Packages.at(k_PkgId);
+                activeRoots.insert(pkg.m_Root);
+                for (const auto& [k_Alias, k_Dep] : pkg.m_Requirements)
+                {
+                    const auto k_DepIt = pkg.m_Dependencies.find(k_Alias);
+                    if (k_DepIt == pkg.m_Dependencies.end() || !k_GitEdgeActive(k_Dep))
+                    {
+                        continue;
+                    }
+                    if (visited.insert(k_DepIt->second).second)
+                    {
+                        queue.push_back(k_DepIt->second);
+                    }
+                }
+            }
+            if (!partialChildRoot.empty() &&
+                (partialParentId.empty() ||
+                 (visited.contains(partialParentId) && (!partialEdge || k_GitEdgeActive(*partialEdge)))))
+            {
+                activeRoots.insert(partialChildRoot);
+            }
+            bool changedChoice = false;
+            for (auto it = groups.begin(); it != groups.end();)
+            {
+                auto& group = it->second;
+                const size_t k_Before = group.m_Constraints.size();
+                group.m_Constraints.erase(std::remove_if(group.m_Constraints.begin(), group.m_Constraints.end(),
+                                                         [&](const RecordedConstraint& rc)
+                                                         {
+                                                             return !activeRoots.contains(rc.m_RequirerRoot);
+                                                         }),
+                                          group.m_Constraints.end());
+                if (group.m_Constraints.size() == k_Before)
+                {
+                    ++it;
+                    continue;
+                }
+                if (group.m_Constraints.empty())
+                {
+                    it = groups.erase(it);
+                    continue;
+                }
+                const std::string k_PrevRev = group.m_ChosenRev;
+                const std::string k_PrevTag = group.m_ChosenTag;
+                const std::string k_Url = group.m_Constraints.front().m_Spec.m_Url;
+                group.m_ChosenRev.clear();
+                group.m_ChosenTag.clear();
+                group.m_KeptPin.reset();
+                if (keptPins)
+                {
+                    const auto k_Raw = k_RawKeyOf(group.m_Constraints.front().m_Spec);
+                    auto pin = keptPins->find(k_Raw);
+                    if (pin == keptPins->end() && it->first != k_Raw)
+                    {
+                        pin = keptPins->find(it->first);
+                    }
+                    if (pin != keptPins->end())
+                    {
+                        group.m_KeptPin = pin->second;
+                    }
+                }
+                if (!k_TryKeptPin(group))
+                {
+                    if (auto ok = k_ResolveGroup(k_Url, group); !ok)
+                    {
+                        return ok;
+                    }
+                }
+                if (group.m_ChosenRev != k_PrevRev || group.m_ChosenTag != k_PrevTag)
+                {
+                    changedChoice = true;
+                }
+                ++it;
+            }
+            if (!changedChoice)
+            {
+                for (auto rit = regGroups.begin(); rit != regGroups.end();)
+                {
+                    auto& rg = rit->second;
+                    const size_t k_Before = rg.m_Constraints.size();
+                    rg.m_Constraints.erase(std::remove_if(rg.m_Constraints.begin(), rg.m_Constraints.end(),
+                                                          [&](const RegConstraint& rc)
+                                                          {
+                                                              return !activeRoots.contains(rc.m_RequirerRoot);
+                                                          }),
+                                           rg.m_Constraints.end());
+                    if (rg.m_Constraints.size() == k_Before)
+                    {
+                        ++rit;
+                        continue;
+                    }
+                    if (rg.m_Constraints.empty())
+                    {
+                        rit = regGroups.erase(rit);
+                        continue;
+                    }
+                    const std::string k_PrevSha = rg.m_ChosenArchiveSha256;
+                    rg.m_ChosenVersion.clear();
+                    rg.m_ChosenArchiveSha256.clear();
+                    rg.m_ChosenTreeBlake3.clear();
+                    rg.m_KeptPin.reset();
+                    if (keptRegPins)
+                    {
+                        if (const auto k_Pin = keptRegPins->find(rit->first); k_Pin != keptRegPins->end())
+                        {
+                            rg.m_KeptPin = k_Pin->second;
+                        }
+                    }
+                    if (!k_TryKeptRegPin(rg))
+                    {
+                        if (auto ok = k_ResolveRegGroup(rit->first.second, rg); !ok)
+                        {
+                            return ok;
+                        }
+                    }
+                    if (rg.m_ChosenArchiveSha256 != k_PrevSha)
+                    {
+                        changedChoice = true;
+                    }
+                    ++rit;
+                }
+            }
+            if (!changedChoice)
+            {
                 break;
-              }
             }
-            if (!bad) {
-              for (const auto& c : group.constraints) {
-                if (!c.spec.version.empty()) {
-                  bad = &c;
-                  break;
-                }
-              }
-            }
-            return PackageError(
-                "PKG0001", "conflicting git dependency for " + url +
-                               ": package '" + pinned_by->requirer +
-                               "' (requires " +
-                               DescribeGitConstraint(pinned_by->spec) +
-                               ") and package '" + bad->requirer +
-                               "' (requires " +
-                               DescribeGitConstraint(bad->spec) +
-                               ") cannot resolve to a single commit");
-          }
-        }
-      }
-      group.chosen_rev = fixed_rev;
-      group.chosen_tag = version_tag;
-      return {};
-    }
-    // Only version constraints in this group.
-    std::vector<std::string> reqs;
-    std::string pkg_name;
-    std::string subdir_hint;
-    for (const auto& c : group.constraints) {
-      reqs.push_back(c.spec.version);
-      if (pkg_name.empty() && !c.spec.package.empty()) {
-        pkg_name = c.spec.package;
-      }
-      if (subdir_hint.empty() && !c.spec.subdir.empty()) {
-        subdir_hint = c.spec.subdir;
-      }
-    }
-    const auto tags_res = repo_cache.ListTags(url);
-    if (!tags_res) return std::unexpected(tags_res.error());
-    const auto& tags = **tags_res;
-    const auto picked = select_semver_tag(tags, reqs, pkg_name, subdir_hint);
-    if (!picked) {
-      if (group.constraints.size() == 1) {
-        return PackageError("PKG0002", "no tag in " + url +
-                                           " matches version requirement '" +
-                                           reqs[0] + "' (requested by package '" +
-                                           group.constraints[0].requirer + "')");
-      }
-      for (size_t i = 1; i < group.constraints.size(); ++i) {
-        std::vector<std::string> prefix(
-            reqs.begin(), reqs.begin() + static_cast<std::ptrdiff_t>(i));
-        if (select_semver_tag(tags, prefix, pkg_name, subdir_hint)
-                .has_value() &&
-            !select_semver_tag(
-                 tags,
-                 std::vector<std::string>(
-                     reqs.begin(),
-                     reqs.begin() + static_cast<std::ptrdiff_t>(i + 1)),
-                 pkg_name, subdir_hint)
-                 .has_value()) {
-          size_t conflict_idx = 0;
-          for (size_t j = 0; j < i; ++j) {
-            if (!select_semver_tag(tags, {reqs[j], reqs[i]}, pkg_name,
-                                   subdir_hint)
-                     .has_value()) {
-              conflict_idx = j;
-              break;
-            }
-          }
-          return PackageError(
-              "PKG0001",
-              "conflicting version requirements for git dependency " + url +
-                  ": package '" + group.constraints[conflict_idx].requirer +
-                  "' (" +
-                  DescribeGitConstraint(group.constraints[conflict_idx].spec) +
-                  ") and package '" + group.constraints[i].requirer + "' (" +
-                  DescribeGitConstraint(group.constraints[i].spec) + ")");
-        }
-      }
-      return PackageError(
-          "PKG0001",
-          "conflicting version requirements for git dependency " + url +
-              ": package '" + group.constraints.front().requirer + "' (" +
-              DescribeGitConstraint(group.constraints.front().spec) +
-              ") and package '" + group.constraints.back().requirer + "' (" +
-              DescribeGitConstraint(group.constraints.back().spec) + ")");
-    }
-    group.chosen_rev = picked->rev;
-    group.chosen_tag = picked->tag;
-    return {};
-  };
-  const auto matches_kept_pin = [](const GitKeepPin& pin,
-                                   const GitDepSpec& spec) {
-    if (!spec.rev.empty()) {
-      return pin.rev.starts_with(spec.rev);
-    }
-    if (!spec.tag.empty()) {
-      return std::find(pin.tags.begin(), pin.tags.end(), spec.tag) !=
-             pin.tags.end();
-    }
-    if (!spec.branch.empty()) {
-      return std::find(pin.branches.begin(), pin.branches.end(), spec.branch) !=
-             pin.branches.end();
-    }
-    if (!spec.package.empty()) {
-      const bool pkg_only = has_package_semver_tags(pin.tags, spec.package);
-      return std::any_of(pin.tags.begin(), pin.tags.end(),
-                         [&](const std::string& t) {
-                           return tag_matches_semver_reqs(
-                               t, {spec.version}, spec.package, pkg_only);
-                         });
-    }
-    const auto sub_base = git_subdir_basename(spec.subdir);
-    if (!sub_base.empty() &&
-        std::any_of(
-            pin.tags.begin(), pin.tags.end(), [&](const std::string& t) {
-              return tag_matches_semver_reqs(t, {spec.version}, sub_base, true);
-            })) {
-      return true;
-    }
-    return std::any_of(
-        pin.tags.begin(), pin.tags.end(), [&](const std::string& t) {
-          return tag_matches_semver_reqs(t, {spec.version}, pin.name, false);
-        });
-  };
-  const auto try_kept_pin = [&](GroupState& group) -> bool {
-    if (!group.kept_pin) {
-      return false;
-    }
-    std::vector<std::string> version_reqs;
-    std::string pkg_hint = group.kept_pin->name;
-    std::string subdir_hint;
-    bool has_pkg_selector = false;
-    for (const auto& c : group.constraints) {
-      if (!matches_kept_pin(*group.kept_pin, c.spec)) {
-        group.kept_pin.reset();
-        return false;
-      }
-      if (!c.spec.package.empty()) {
-        pkg_hint = c.spec.package;
-        has_pkg_selector = true;
-      }
-      if (subdir_hint.empty() && !c.spec.subdir.empty()) {
-        subdir_hint = std::string(git_subdir_basename(c.spec.subdir));
-      }
-      if (!c.spec.version.empty()) {
-        version_reqs.push_back(c.spec.version);
-      }
-    }
-    std::string version_tag;
-    if (!version_reqs.empty()) {
-      const bool pkg_only =
-          has_package_semver_tags(group.kept_pin->tags, pkg_hint);
-      if (has_pkg_selector) {
-        for (const auto& t : group.kept_pin->tags) {
-          if (tag_matches_semver_reqs(t, version_reqs, pkg_hint, pkg_only)) {
-            version_tag = t;
-            break;
-          }
-        }
-      } else {
-        if (!subdir_hint.empty()) {
-          for (const auto& t : group.kept_pin->tags) {
-            if (tag_matches_semver_reqs(t, version_reqs, subdir_hint, true)) {
-              version_tag = t;
-              break;
-            }
-          }
-        }
-        if (version_tag.empty()) {
-          for (const auto& t : group.kept_pin->tags) {
-            if (tag_matches_semver_reqs(t, version_reqs, "", false)) {
-              version_tag = t;
-              break;
-            }
-          }
-        }
-        if (version_tag.empty()) {
-          for (const auto& t : group.kept_pin->tags) {
-            if (tag_matches_semver_reqs(t, version_reqs, pkg_hint, pkg_only)) {
-              version_tag = t;
-              break;
-            }
-          }
-        }
-      }
-      if (version_tag.empty()) {
-        group.kept_pin.reset();
-        return false;
-      }
-    }
-    group.chosen_rev = group.kept_pin->rev;
-    group.chosen_tag = version_tag;
-    return true;
-  };
-  const auto prune_inactive_constraints =
-      [&](const Graph& graph, const std::string& partial_parent_id,
-          const Dependency* partial_edge, const fs::path& partial_child_root)
-      -> std::expected<void, Error> {
-        for (;;) {
-          std::set<fs::path> active_roots;
-          std::set<std::string> visited;
-          std::vector<std::string> queue;
-          if (!graph.members.empty()) {
-            for (const auto& m : graph.members) {
-              if (visited.insert(m).second) {
-                queue.push_back(m);
-              }
-            }
-          } else if (!graph.entry.empty()) {
-            visited.insert(graph.entry);
-            queue.push_back(graph.entry);
-          }
-          const auto git_edge_active = [&](const Dependency& dep) {
-            if (dep.is_registry_source) {
-              const auto reg_it =
-                  reg_groups.find({dep.registry, dep.registry_package});
-              return reg_it != reg_groups.end() &&
-                     dep.archive_sha256 == reg_it->second.chosen_archive_sha256;
-            }
-            if (!dep.is_git_source) {
-              return true;
-            }
-            const GitDepSpec spec{
-                dep.git,
-                dep.git_rev_spec,
-                dep.git_tag,
-                dep.git_branch,
-                dep.version,
-                dep.git_package.empty() ? dep.subdir : std::string{},
-                dep.git_package};
-            const auto raw = raw_key_of(spec);
-            const auto key = canonical_key(raw.first, raw.second);
-            const auto git_it = groups.find(key);
-            return git_it != groups.end() &&
-                   dep.rev == git_it->second.chosen_rev &&
-                   (dep.version.empty() ||
-                    dep.resolved_tag == git_it->second.chosen_tag);
-          };
-          while (!queue.empty()) {
-            const auto pkg_id = std::move(queue.back());
-            queue.pop_back();
-            const auto& pkg = graph.packages.at(pkg_id);
-            active_roots.insert(pkg.root);
-            for (const auto& [alias, dep] : pkg.requirements) {
-              const auto dep_it = pkg.dependencies.find(alias);
-              if (dep_it == pkg.dependencies.end() || !git_edge_active(dep)) {
-                continue;
-              }
-              if (visited.insert(dep_it->second).second) {
-                queue.push_back(dep_it->second);
-              }
-            }
-          }
-          if (!partial_child_root.empty() &&
-              (partial_parent_id.empty() ||
-               (visited.contains(partial_parent_id) &&
-                (!partial_edge || git_edge_active(*partial_edge))))) {
-            active_roots.insert(partial_child_root);
-          }
-          bool changed_choice = false;
-          for (auto it = groups.begin(); it != groups.end();) {
-            auto& group = it->second;
-            const size_t before = group.constraints.size();
-            group.constraints.erase(
-                std::remove_if(
-                    group.constraints.begin(), group.constraints.end(),
-                    [&](const RecordedConstraint& rc) {
-                      return !active_roots.contains(rc.requirer_root);
-                    }),
-                group.constraints.end());
-            if (group.constraints.size() == before) {
-              ++it;
-              continue;
-            }
-            if (group.constraints.empty()) {
-              it = groups.erase(it);
-              continue;
-            }
-            const std::string prev_rev = group.chosen_rev;
-            const std::string prev_tag = group.chosen_tag;
-            const std::string url = group.constraints.front().spec.url;
-            group.chosen_rev.clear();
-            group.chosen_tag.clear();
-            group.kept_pin.reset();
-            if (kept_pins) {
-              const auto raw = raw_key_of(group.constraints.front().spec);
-              auto pin = kept_pins->find(raw);
-              if (pin == kept_pins->end() && it->first != raw) {
-                pin = kept_pins->find(it->first);
-              }
-              if (pin != kept_pins->end()) {
-                group.kept_pin = pin->second;
-              }
-            }
-            if (!try_kept_pin(group)) {
-              if (auto ok = resolve_group(url, group); !ok) return ok;
-            }
-            if (group.chosen_rev != prev_rev || group.chosen_tag != prev_tag) {
-              changed_choice = true;
-            }
-            ++it;
-          }
-          if (!changed_choice) {
-            for (auto rit = reg_groups.begin(); rit != reg_groups.end();) {
-              auto& rg = rit->second;
-              const size_t before = rg.constraints.size();
-              rg.constraints.erase(
-                  std::remove_if(rg.constraints.begin(), rg.constraints.end(),
-                                 [&](const RegConstraint& rc) {
-                                   return !active_roots.contains(
-                                       rc.requirer_root);
-                                 }),
-                  rg.constraints.end());
-              if (rg.constraints.size() == before) {
-                ++rit;
-                continue;
-              }
-              if (rg.constraints.empty()) {
-                rit = reg_groups.erase(rit);
-                continue;
-              }
-              const std::string prev_sha = rg.chosen_archive_sha256;
-              rg.chosen_version.clear();
-              rg.chosen_archive_sha256.clear();
-              rg.chosen_tree_blake3.clear();
-              rg.kept_pin.reset();
-              if (kept_reg_pins) {
-                if (const auto pin = kept_reg_pins->find(rit->first);
-                    pin != kept_reg_pins->end()) {
-                  rg.kept_pin = pin->second;
-                }
-              }
-              if (!try_kept_reg_pin(rg)) {
-                if (auto ok = resolve_reg_group(rit->first.second, rg); !ok) {
-                  return ok;
-                }
-              }
-              if (rg.chosen_archive_sha256 != prev_sha) {
-                changed_choice = true;
-              }
-              ++rit;
-            }
-          }
-          if (!changed_choice) {
-            break;
-          }
         }
         return {};
-      };
+    };
 
-  const auto& replaced_root = replaced.empty() ? root : replaced;
-  const std::vector<fs::path> default_entries{root};
-  const std::vector<fs::path> default_logical{
-      logical_root.empty() ? NormalizeLogical(root)
-                           : NormalizeLogical(logical_root)};
-  const auto& entry_roots = entries.empty() ? default_entries : entries;
-  const auto& entry_logicals =
-      entries.empty() ? default_logical : logical_entries;
+    const auto& replacedRoot = replaced.empty() ? root : replaced;
+    const std::vector<Fs::path> k_DefaultEntries{root};
+    const std::vector<Fs::path> k_DefaultLogical{logicalRoot.empty() ? NormalizeLogical(root)
+                                                                     : NormalizeLogical(logicalRoot)};
+    const auto& entryRoots = entries.empty() ? k_DefaultEntries : entries;
+    const auto& entryLogicals = entries.empty() ? k_DefaultLogical : logicalEntries;
 
-  for (unsigned pass = 0; pass < 32; ++pass) {
-    bool need_restart = false;
-    Graph graph;
-    graph.root = root;
-    graph.logical_root = logical_root.empty() ? NormalizeLogical(root)
-                                              : NormalizeLogical(logical_root);
-    std::map<fs::path, std::string> loaded;
-    fs::path current_requirer_root;
-    std::string partial_parent_id;
-    const Dependency* partial_edge = nullptr;
-    fs::path partial_child_root;
+    for (unsigned pass = 0; pass < 32; ++pass)
+    {
+        bool needRestart = false;
+        Graph graph;
+        graph.m_Root = root;
+        graph.m_LogicalRoot = logicalRoot.empty() ? NormalizeLogical(root) : NormalizeLogical(logicalRoot);
+        std::map<Fs::path, std::string> loaded;
+        Fs::path currentRequirerRoot;
+        std::string partialParentId;
+        const Dependency* partialEdge = nullptr;
+        Fs::path partialChildRoot;
 
-    const GitResolverFn resolver =
-        [&](const std::string& requirer_name, const std::string& alias,
-            const GitDepSpec& spec)
-        -> std::expected<std::optional<GitResolvedChoice>, Error> {
-      if (need_restart) {
-        return std::optional<GitResolvedChoice>{std::nullopt};
-      }
-      const auto raw = raw_key_of(spec);
-      const auto key = canonical_key(raw.first, raw.second);
-      auto& group = groups[key];
-      const RecordedConstraint rc{current_requirer_root, requirer_name, alias,
-                                  spec};
-      if (group.chosen_rev.empty()) {
-        group.constraints.push_back(rc);
-        if (kept_pins) {
-          auto pin = kept_pins->find(raw);
-          if (pin == kept_pins->end() && key != raw) {
-            pin = kept_pins->find(key);
-          }
-          if (pin != kept_pins->end()) {
-            group.kept_pin = pin->second;
-            if (try_kept_pin(group)) {
-              return std::optional<GitResolvedChoice>{GitResolvedChoice{
-                  group.chosen_rev,
-                  {},
-                  false,
-                  spec.version.empty() ? std::string{} : group.chosen_tag}};
+        const GitResolverFn k_Resolver =
+            [&](const std::string& requirerName, const std::string& alias,
+                const GitDepSpec& spec) -> std::expected<std::optional<GitResolvedChoice>, Error>
+        {
+            if (needRestart)
+            {
+                return std::optional<GitResolvedChoice>{std::nullopt};
             }
-          }
-        }
-        group.kept_pin.reset();
-        if (auto ok = resolve_group(spec.url, group); !ok) {
-          return std::unexpected(ok.error());
-        }
-        return std::optional<GitResolvedChoice>{GitResolvedChoice{
-            group.chosen_rev,
-            {},
-            false,
-            spec.version.empty() ? std::string{} : group.chosen_tag}};
-      }
-      if (std::find(group.constraints.begin(), group.constraints.end(), rc) ==
-          group.constraints.end()) {
-        group.constraints.push_back(rc);
-        const std::string prev_rev = group.chosen_rev;
-        const std::string prev_tag = group.chosen_tag;
-        if (!try_kept_pin(group)) {
-          if (auto ok = resolve_group(spec.url, group); !ok) {
-            return std::unexpected(ok.error());
-          }
-        }
-        if (group.chosen_rev != prev_rev || group.chosen_tag != prev_tag) {
-          need_restart = true;
-          return std::optional<GitResolvedChoice>{std::nullopt};
-        }
-      }
-      return std::optional<GitResolvedChoice>{GitResolvedChoice{
-          group.chosen_rev,
-          {},
-          false,
-          spec.version.empty() ? std::string{} : group.chosen_tag}};
-    };
-
-    const RegistryResolverFn reg_resolver =
-        [&](const std::string& requirer_name, const std::string& alias,
-            const RegistryDepSpec& spec)
-        -> std::expected<std::optional<RegistryResolvedChoice>, Error> {
-      if (need_restart) {
-        return std::optional<RegistryResolvedChoice>{std::nullopt};
-      }
-      const auto key = std::pair{spec.registry, spec.package};
-      auto& rg = reg_groups[key];
-      if (rg.cfg.canonical_url.empty()) {
-        auto cfg = try_resolve_registry_config(root, spec.registry,
-                                               git_fetch == GitFetch::offline,
-                                               git_fetch == GitFetch::allowed);
-        if (!cfg) return std::unexpected(cfg.error());
-        rg.cfg = std::move(*cfg);
-      }
-      const RegConstraint rc{current_requirer_root, requirer_name, alias, spec};
-      if (rg.chosen_archive_sha256.empty()) {
-        rg.constraints.push_back(rc);
-        if (kept_reg_pins) {
-          if (const auto pin = kept_reg_pins->find(key);
-              pin != kept_reg_pins->end()) {
-            rg.kept_pin = pin->second;
-            if (try_kept_reg_pin(rg)) {
-              return std::optional<RegistryResolvedChoice>{
-                  RegistryResolvedChoice{rg.chosen_version,
-                                         rg.chosen_archive_sha256,
-                                         rg.chosen_tree_blake3, rg.cfg}};
+            const auto k_Raw = k_RawKeyOf(spec);
+            const auto k_Key = k_CanonicalKey(k_Raw.first, k_Raw.second);
+            auto& group = groups[k_Key];
+            const RecordedConstraint k_Rc{currentRequirerRoot, requirerName, alias, spec};
+            if (group.m_ChosenRev.empty())
+            {
+                group.m_Constraints.push_back(k_Rc);
+                if (keptPins)
+                {
+                    auto pin = keptPins->find(k_Raw);
+                    if (pin == keptPins->end() && k_Key != k_Raw)
+                    {
+                        pin = keptPins->find(k_Key);
+                    }
+                    if (pin != keptPins->end())
+                    {
+                        group.m_KeptPin = pin->second;
+                        if (k_TryKeptPin(group))
+                        {
+                            return std::optional<GitResolvedChoice>{
+                                GitResolvedChoice{group.m_ChosenRev,
+                                                  {},
+                                                  false,
+                                                  spec.m_Version.empty() ? std::string{} : group.m_ChosenTag}};
+                        }
+                    }
+                }
+                group.m_KeptPin.reset();
+                if (auto ok = k_ResolveGroup(spec.m_Url, group); !ok)
+                {
+                    return std::unexpected(ok.error());
+                }
+                return std::optional<GitResolvedChoice>{GitResolvedChoice{
+                    group.m_ChosenRev, {}, false, spec.m_Version.empty() ? std::string{} : group.m_ChosenTag}};
             }
-          }
-        }
-        rg.kept_pin.reset();
-        if (auto ok = resolve_reg_group(spec.package, rg); !ok) {
-          return std::unexpected(ok.error());
-        }
-        return std::optional<RegistryResolvedChoice>{
-            RegistryResolvedChoice{rg.chosen_version, rg.chosen_archive_sha256,
-                                   rg.chosen_tree_blake3, rg.cfg}};
-      }
-      if (std::find(rg.constraints.begin(), rg.constraints.end(), rc) ==
-          rg.constraints.end()) {
-        rg.constraints.push_back(rc);
-        const std::string prev_sha = rg.chosen_archive_sha256;
-        if (!try_kept_reg_pin(rg)) {
-          if (auto ok = resolve_reg_group(spec.package, rg); !ok) {
-            return std::unexpected(ok.error());
-          }
-        }
-        if (rg.chosen_archive_sha256 != prev_sha) {
-          need_restart = true;
-          return std::optional<RegistryResolvedChoice>{std::nullopt};
-        }
-      }
-      return std::optional<RegistryResolvedChoice>{
-          RegistryResolvedChoice{rg.chosen_version, rg.chosen_archive_sha256,
-                                 rg.chosen_tree_blake3, rg.cfg}};
-    };
+            if (std::find(group.m_Constraints.begin(), group.m_Constraints.end(), k_Rc) == group.m_Constraints.end())
+            {
+                group.m_Constraints.push_back(k_Rc);
+                const std::string k_PrevRev = group.m_ChosenRev;
+                const std::string k_PrevTag = group.m_ChosenTag;
+                if (!k_TryKeptPin(group))
+                {
+                    if (auto ok = k_ResolveGroup(spec.m_Url, group); !ok)
+                    {
+                        return std::unexpected(ok.error());
+                    }
+                }
+                if (group.m_ChosenRev != k_PrevRev || group.m_ChosenTag != k_PrevTag)
+                {
+                    needRestart = true;
+                    return std::optional<GitResolvedChoice>{std::nullopt};
+                }
+            }
+            return std::optional<GitResolvedChoice>{GitResolvedChoice{
+                group.m_ChosenRev, {}, false, spec.m_Version.empty() ? std::string{} : group.m_ChosenTag}};
+        };
 
-    auto load = [&](const fs::path& path, const fs::path& pkg_logical)
-        -> std::expected<std::pair<std::string, bool>, Error> {
-      std::error_code ec;
-      const auto canonical = fs::canonical(path, ec);
-      if (ec) {
-        return PackageError("PKG0002",
-                            "cannot resolve directory: " + path.string());
-      }
-      if (loaded.contains(canonical)) {
-        return std::pair{loaded.at(canonical), false};
-      }
-      const auto eff_logical = pkg_logical.empty()
-                                   ? NormalizeLogical(canonical)
-                                   : NormalizeLogical(pkg_logical);
-      current_requirer_root = canonical;
-      std::shared_ptr<const ProjectInputs> extension;
-      auto package = ReadPackage(
-          git_fetch, canonical, root, eff_logical, graph.logical_root,
-          canonical == replaced_root ? replacement : nullptr, &resolver, true,
-          &reg_resolver, &extension);
-      if (!package) return std::unexpected(package.error());
-      if (need_restart) {
-        partial_child_root = canonical;
-        return std::pair{std::string{}, false};
-      }
-      if (const auto* reg = registry_origin(canonical)) {
-        if (package->name != reg->package || package->version != reg->version) {
-          return PackageError(
-              "PKG0007",
-              "registry archive manifest identity mismatch: expected " +
-                  reg->package + " " + reg->version + ", found " +
-                  package->name + " " + package->version);
+        const RegistryResolverFn k_RegResolver =
+            [&](const std::string& requirerName, const std::string& alias,
+                const RegistryDepSpec& spec) -> std::expected<std::optional<RegistryResolvedChoice>, Error>
+        {
+            if (needRestart)
+            {
+                return std::optional<RegistryResolvedChoice>{std::nullopt};
+            }
+            const auto k_Key = std::pair{spec.m_Registry, spec.m_Package};
+            auto& rg = regGroups[k_Key];
+            if (rg.m_Cfg.canonical_url.empty())
+            {
+                auto cfg = try_resolve_registry_config(root, spec.m_Registry, gitFetch == GitFetch::offline,
+                                                       gitFetch == GitFetch::allowed);
+                if (!cfg)
+                {
+                    return std::unexpected(cfg.error());
+                }
+                rg.m_Cfg = std::move(*cfg);
+            }
+            const RegConstraint k_Rc{currentRequirerRoot, requirerName, alias, spec};
+            if (rg.m_ChosenArchiveSha256.empty())
+            {
+                rg.m_Constraints.push_back(k_Rc);
+                if (keptRegPins)
+                {
+                    if (const auto k_Pin = keptRegPins->find(k_Key); k_Pin != keptRegPins->end())
+                    {
+                        rg.m_KeptPin = k_Pin->second;
+                        if (k_TryKeptRegPin(rg))
+                        {
+                            return std::optional<RegistryResolvedChoice>{RegistryResolvedChoice{
+                                rg.m_ChosenVersion, rg.m_ChosenArchiveSha256, rg.m_ChosenTreeBlake3, rg.m_Cfg}};
+                        }
+                    }
+                }
+                rg.m_KeptPin.reset();
+                if (auto ok = k_ResolveRegGroup(spec.m_Package, rg); !ok)
+                {
+                    return std::unexpected(ok.error());
+                }
+                return std::optional<RegistryResolvedChoice>{RegistryResolvedChoice{
+                    rg.m_ChosenVersion, rg.m_ChosenArchiveSha256, rg.m_ChosenTreeBlake3, rg.m_Cfg}};
+            }
+            if (std::find(rg.m_Constraints.begin(), rg.m_Constraints.end(), k_Rc) == rg.m_Constraints.end())
+            {
+                rg.m_Constraints.push_back(k_Rc);
+                const std::string k_PrevSha = rg.m_ChosenArchiveSha256;
+                if (!k_TryKeptRegPin(rg))
+                {
+                    if (auto ok = k_ResolveRegGroup(spec.m_Package, rg); !ok)
+                    {
+                        return std::unexpected(ok.error());
+                    }
+                }
+                if (rg.m_ChosenArchiveSha256 != k_PrevSha)
+                {
+                    needRestart = true;
+                    return std::optional<RegistryResolvedChoice>{std::nullopt};
+                }
+            }
+            return std::optional<RegistryResolvedChoice>{
+                RegistryResolvedChoice{rg.m_ChosenVersion, rg.m_ChosenArchiveSha256, rg.m_ChosenTreeBlake3, rg.m_Cfg}};
+        };
+
+        const auto k_Load = [&](const Fs::path& path,
+                                const Fs::path& pkgLogical) -> std::expected<std::pair<std::string, bool>, Error>
+        {
+            std::error_code ec;
+            const auto k_Canonical = Fs::canonical(path, ec);
+            if (ec)
+            {
+                return PackageError("PKG0002", "cannot resolve directory: " + path.string());
+            }
+            if (loaded.contains(k_Canonical))
+            {
+                return std::pair{loaded.at(k_Canonical), false};
+            }
+            const auto k_EffLogical = pkgLogical.empty() ? NormalizeLogical(k_Canonical) : NormalizeLogical(pkgLogical);
+            currentRequirerRoot = k_Canonical;
+            std::shared_ptr<const ProjectInputs> extension;
+            auto package = ReadPackage(gitFetch, k_Canonical, root, k_EffLogical, graph.m_LogicalRoot,
+                                       k_Canonical == replacedRoot ? replacement : nullptr, &k_Resolver, true,
+                                       &k_RegResolver, &extension);
+            if (!package)
+            {
+                return std::unexpected(package.error());
+            }
+            if (needRestart)
+            {
+                partialChildRoot = k_Canonical;
+                return std::pair{std::string{}, false};
+            }
+            if (const auto* reg = registry_origin(k_Canonical))
+            {
+                if (package->m_Name != reg->package || package->m_Version != reg->version)
+                {
+                    return PackageError("PKG0007", "registry archive manifest identity mismatch: expected " +
+                                                       reg->package + " " + reg->version + ", found " +
+                                                       package->m_Name + " " + package->m_Version);
+                }
+            }
+            const auto k_Id = package->m_Id;
+            loaded[k_Canonical] = k_Id;
+            if (!graph.m_Packages.emplace(k_Id, *package).second)
+            {
+                return PackageError("PKG0001", "distinct package sources produced a colliding identity; "
+                                               "no aliasing is "
+                                               "permitted");
+            }
+            if (extension)
+            {
+                graph.m_ProjectInputs.emplace(k_Id, std::move(extension));
+            }
+            return std::pair{k_Id, true};
+        };
+        using Requirement = std::pair<const std::string, Dependency>;
+        const auto k_Link = [&](const std::string& id, const Requirement& edge,
+                                const std::string& target) -> std::expected<void, Error>
+        {
+            const auto& [k_Alias, k_Requirement] = edge;
+            if (k_Requirement.m_IsRegistrySource)
+            {
+                const auto& rg = regGroups.at({k_Requirement.m_Registry, k_Requirement.m_RegistryPackage});
+                const auto& targetPkg = graph.m_Packages.at(target);
+                if (targetPkg.m_Name != k_Requirement.m_RegistryPackage || targetPkg.m_Version != rg.m_ChosenVersion)
+                {
+                    return PackageError("PKG0007", "registry archive manifest identity mismatch: expected " +
+                                                       k_Requirement.m_RegistryPackage + " " + rg.m_ChosenVersion +
+                                                       ", found " + targetPkg.m_Name + " " + targetPkg.m_Version);
+                }
+            }
+            if (k_Requirement.m_Git.empty() && !k_Requirement.m_IsRegistrySource && !k_Requirement.m_Version.empty() &&
+                graph.m_Packages.at(target).m_Version != k_Requirement.m_Version)
+            {
+                return PackageError("PKG0006", "local dependency requires exact version " + k_Requirement.m_Version +
+                                                   ": " + k_Requirement.m_Path.string());
+            }
+            graph.m_Packages.at(id).m_Dependencies.emplace(k_Alias, target);
+            return {};
+        };
+        struct Frame
+        {
+            std::string m_Id;
+            std::map<std::string, Dependency>::const_iterator m_Next;
+        };
+        std::vector<Frame> stack;
+        for (size_t i = 0; i < entryRoots.size(); ++i)
+        {
+            const auto& member = entryRoots[i];
+            const auto k_MemberLogical = i < entryLogicals.size() ? entryLogicals[i] : NormalizeLogical(member);
+            const auto k_LoadedMember = k_Load(member, k_MemberLogical);
+            if (!k_LoadedMember)
+            {
+                return std::unexpected(k_LoadedMember.error());
+            }
+            const auto& [k_Id, k_MemberFresh] = *k_LoadedMember;
+            if (needRestart)
+            {
+                break;
+            }
+            if (!entries.empty())
+            {
+                graph.m_Members.push_back(k_Id);
+            }
+            if (graph.m_Entry.empty())
+            {
+                graph.m_Entry = k_Id;
+            }
+            if (k_MemberFresh)
+            {
+                stack.push_back({k_Id, graph.m_Packages.at(k_Id).m_Requirements.begin()});
+            }
+            while (!stack.empty())
+            {
+                auto& frame = stack.back();
+                if (frame.m_Next == graph.m_Packages.at(frame.m_Id).m_Requirements.end())
+                {
+                    stack.pop_back();
+                    continue;
+                }
+                const auto& edge = *frame.m_Next++;
+                const auto k_LoadedTarget = k_Load(edge.second.m_Path, edge.second.m_LogicalPath);
+                if (!k_LoadedTarget)
+                {
+                    return std::unexpected(k_LoadedTarget.error());
+                }
+                const auto& [k_Target, k_Fresh] = *k_LoadedTarget;
+                if (needRestart)
+                {
+                    partialParentId = frame.m_Id;
+                    partialEdge = &edge.second;
+                    break;
+                }
+                if (auto ok = k_Link(frame.m_Id, edge, k_Target); !ok)
+                {
+                    return std::unexpected(ok.error());
+                }
+                if (k_Fresh)
+                {
+                    stack.push_back({k_Target, graph.m_Packages.at(k_Target).m_Requirements.begin()});
+                }
+            }
+            if (needRestart)
+            {
+                break;
+            }
         }
-      }
-      const auto id = package->id;
-      loaded[canonical] = id;
-      if (!graph.packages.emplace(id, *package).second) {
-        return PackageError(
-            "PKG0001",
-            "distinct package sources produced a colliding identity; "
-            "no aliasing is "
-            "permitted");
-      }
-      if (extension) {
-        graph.project_inputs.emplace(id, std::move(extension));
-      }
-      return std::pair{id, true};
-    };
-    using Requirement = std::pair<const std::string, Dependency>;
-    auto link = [&](const std::string& id, const Requirement& edge,
-                    const std::string& target) -> std::expected<void, Error> {
-      const auto& [alias, requirement] = edge;
-      if (requirement.is_registry_source) {
-        const auto& rg =
-            reg_groups.at({requirement.registry, requirement.registry_package});
-        const auto& target_pkg = graph.packages.at(target);
-        if (target_pkg.name != requirement.registry_package ||
-            target_pkg.version != rg.chosen_version) {
-          return PackageError(
-              "PKG0007",
-              "registry archive manifest identity mismatch: expected " +
-                  requirement.registry_package + " " + rg.chosen_version +
-                  ", found " + target_pkg.name + " " + target_pkg.version);
-        }
-      }
-      if (requirement.git.empty() && !requirement.is_registry_source &&
-          !requirement.version.empty() &&
-          graph.packages.at(target).version != requirement.version) {
-        return PackageError("PKG0006",
-                            "local dependency requires exact version " +
-                                requirement.version + ": " +
-                                requirement.path.string());
-      }
-      graph.packages.at(id).dependencies.emplace(alias, target);
-      return {};
-    };
-    struct Frame {
-      std::string id;
-      std::map<std::string, Dependency>::const_iterator next;
-    };
-    std::vector<Frame> stack;
-    for (size_t i = 0; i < entry_roots.size(); ++i) {
-      const auto& member = entry_roots[i];
-      const auto member_logical = i < entry_logicals.size()
-                                      ? entry_logicals[i]
-                                      : NormalizeLogical(member);
-      const auto loaded_member = load(member, member_logical);
-      if (!loaded_member) return std::unexpected(loaded_member.error());
-      const auto& [id, member_fresh] = *loaded_member;
-      if (need_restart) {
-        break;
-      }
-      if (!entries.empty()) {
-        graph.members.push_back(id);
-      }
-      if (graph.entry.empty()) {
-        graph.entry = id;
-      }
-      if (member_fresh) {
-        stack.push_back({id, graph.packages.at(id).requirements.begin()});
-      }
-      while (!stack.empty()) {
-        auto& frame = stack.back();
-        if (frame.next == graph.packages.at(frame.id).requirements.end()) {
-          stack.pop_back();
-          continue;
-        }
-        const auto& edge = *frame.next++;
-        const auto loaded_target =
-            load(edge.second.path, edge.second.logical_path);
-        if (!loaded_target) return std::unexpected(loaded_target.error());
-        const auto& [target, fresh] = *loaded_target;
-        if (need_restart) {
-          partial_parent_id = frame.id;
-          partial_edge = &edge.second;
-          break;
-        }
-        if (auto ok = link(frame.id, edge, target); !ok) {
-          return std::unexpected(ok.error());
-        }
-        if (fresh) {
-          stack.push_back(
-              {target, graph.packages.at(target).requirements.begin()});
-        }
-      }
-      if (need_restart) {
-        break;
-      }
-    }
-    if (need_restart) {
-      if (auto ok = prune_inactive_constraints(graph, partial_parent_id,
-                                               partial_edge,
-                                               partial_child_root);
-          !ok) {
-        return std::unexpected(ok.error());
-      }
-      continue;
-    }
-    // Phase 1: unify distinct selector forms (e.g., `subdir = "packages/weft"`
-    // vs `package = "weft"`) across all non-nested git edges sharing `(git,
-    // actual_subdir)` before checking nested checkout path dependencies or
-    // final commit equality.
-    const auto spec_of_dep = [](const Dependency& dep) {
-      GitDepSpec spec{
-          dep.git,        dep.git_rev_spec,
-          dep.git_tag,    dep.git_branch,
-          dep.version,    dep.git_package.empty() ? dep.subdir : std::string{},
-          dep.git_package};
-      if (!dep.is_git_source) {
-        spec.rev = dep.rev;
-      }
-      return spec;
-    };
-    struct NonNestedRef {
-      std::pair<std::string, std::string> key;
-      std::string rev;
-      std::string resolved_tag;
-    };
-    std::map<std::pair<std::string, std::string>, NonNestedRef>
-        non_nested_by_actual;
-    for (const auto& [pkg_id, pkg] : graph.packages) {
-      (void)pkg_id;
-      for (const auto& [alias, dep] : pkg.requirements) {
-        (void)alias;
-        if (dep.git.empty() || !dep.is_git_source) {
-          continue;
-        }
-        const auto raw = raw_key_of(spec_of_dep(dep));
-        const auto key = canonical_key(raw.first, raw.second);
-        const auto actual = std::pair{dep.git, dep.subdir};
-        auto it = non_nested_by_actual.find(actual);
-        if (it == non_nested_by_actual.end()) {
-          non_nested_by_actual.emplace(
-              actual, NonNestedRef{key, dep.rev, dep.resolved_tag});
-          continue;
-        }
-        const auto target_key =
-            canonical_key(it->second.key.first, it->second.key.second);
-        if (target_key == key) {
-          continue;
-        }
-        auto& dst = groups[target_key];
-        auto& src = groups[key];
-        for (const auto& c : src.constraints) {
-          if (std::find(dst.constraints.begin(), dst.constraints.end(), c) ==
-              dst.constraints.end()) {
-            dst.constraints.push_back(c);
-          }
-        }
-        unified_keys[key] = target_key;
-        groups.erase(key);
-        const std::string prev_dst_tag = dst.chosen_tag;
-        if (!try_kept_pin(dst)) {
-          if (auto ok = resolve_group(dep.git, dst); !ok) {
-            return std::unexpected(ok.error());
-          }
-        }
-        if (dst.chosen_rev != it->second.rev || dst.chosen_rev != dep.rev ||
-            dst.chosen_tag != prev_dst_tag ||
-            (!it->second.resolved_tag.empty() &&
-             dst.chosen_tag != it->second.resolved_tag) ||
-            (!dep.version.empty() && dep.resolved_tag != dst.chosen_tag)) {
-          need_restart = true;
-        }
-      }
-    }
-    if (!need_restart) {
-      for (const auto& [pkg_id, pkg] : graph.packages) {
-        (void)pkg_id;
-        for (const auto& [alias, dep] : pkg.requirements) {
-          (void)alias;
-          if (dep.is_registry_source) {
-            const auto reg_it =
-                reg_groups.find({dep.registry, dep.registry_package});
-            if (reg_it == reg_groups.end() ||
-                dep.archive_sha256 != reg_it->second.chosen_archive_sha256) {
-              need_restart = true;
-              break;
+        if (needRestart)
+        {
+            if (auto ok = k_PruneInactiveConstraints(graph, partialParentId, partialEdge, partialChildRoot); !ok)
+            {
+                return std::unexpected(ok.error());
             }
             continue;
-          }
-          if (dep.git.empty() || !dep.is_git_source) {
+        }
+        // Phase 1: unify distinct selector forms (e.g., `subdir = "packages/weft"`
+        // vs `package = "weft"`) across all non-nested git edges sharing `(git,
+        // actual_subdir)` before checking nested checkout path dependencies or
+        // final commit equality.
+        const auto k_SpecOfDep = [](const Dependency& dep)
+        {
+            GitDepSpec spec{dep.m_Git,       dep.m_GitRevSpec, dep.m_GitTag,
+                            dep.m_GitBranch, dep.m_Version,    dep.m_GitPackage.empty() ? dep.m_Subdir : std::string{},
+                            dep.m_GitPackage};
+            if (!dep.m_IsGitSource)
+            {
+                spec.m_Rev = dep.m_Rev;
+            }
+            return spec;
+        };
+        struct NonNestedRef
+        {
+            std::pair<std::string, std::string> m_Key;
+            std::string m_Rev;
+            std::string m_ResolvedTag;
+        };
+        std::map<std::pair<std::string, std::string>, NonNestedRef> nonNestedByActual;
+        for (const auto& [k_PkgId, k_Pkg] : graph.m_Packages)
+        {
+            (void)k_PkgId;
+            for (const auto& [k_Alias, k_Dep] : k_Pkg.m_Requirements)
+            {
+                (void)k_Alias;
+                if (k_Dep.m_Git.empty() || !k_Dep.m_IsGitSource)
+                {
+                    continue;
+                }
+                const auto k_Raw = k_RawKeyOf(k_SpecOfDep(k_Dep));
+                const auto k_Key = k_CanonicalKey(k_Raw.first, k_Raw.second);
+                const auto k_Actual = std::pair{k_Dep.m_Git, k_Dep.m_Subdir};
+                const auto k_It = nonNestedByActual.find(k_Actual);
+                if (k_It == nonNestedByActual.end())
+                {
+                    nonNestedByActual.emplace(k_Actual, NonNestedRef{k_Key, k_Dep.m_Rev, k_Dep.m_ResolvedTag});
+                    continue;
+                }
+                const auto k_TargetKey = k_CanonicalKey(k_It->second.m_Key.first, k_It->second.m_Key.second);
+                if (k_TargetKey == k_Key)
+                {
+                    continue;
+                }
+                auto& dst = groups[k_TargetKey];
+                const auto& src = groups[k_Key];
+                for (const auto& c : src.m_Constraints)
+                {
+                    if (std::find(dst.m_Constraints.begin(), dst.m_Constraints.end(), c) == dst.m_Constraints.end())
+                    {
+                        dst.m_Constraints.push_back(c);
+                    }
+                }
+                unifiedKeys[k_Key] = k_TargetKey;
+                groups.erase(k_Key);
+                const std::string k_PrevDstTag = dst.m_ChosenTag;
+                if (!k_TryKeptPin(dst))
+                {
+                    if (auto ok = k_ResolveGroup(k_Dep.m_Git, dst); !ok)
+                    {
+                        return std::unexpected(ok.error());
+                    }
+                }
+                if (dst.m_ChosenRev != k_It->second.m_Rev || dst.m_ChosenRev != k_Dep.m_Rev ||
+                    dst.m_ChosenTag != k_PrevDstTag ||
+                    (!k_It->second.m_ResolvedTag.empty() && dst.m_ChosenTag != k_It->second.m_ResolvedTag) ||
+                    (!k_Dep.m_Version.empty() && k_Dep.m_ResolvedTag != dst.m_ChosenTag))
+                {
+                    needRestart = true;
+                }
+            }
+        }
+        if (!needRestart)
+        {
+            for (const auto& [k_PkgId, k_Pkg] : graph.m_Packages)
+            {
+                (void)k_PkgId;
+                for (const auto& [k_Alias, k_Dep] : k_Pkg.m_Requirements)
+                {
+                    (void)k_Alias;
+                    if (k_Dep.m_IsRegistrySource)
+                    {
+                        const auto k_RegIt = regGroups.find({k_Dep.m_Registry, k_Dep.m_RegistryPackage});
+                        if (k_RegIt == regGroups.end() ||
+                            k_Dep.m_ArchiveSha256 != k_RegIt->second.m_ChosenArchiveSha256)
+                        {
+                            needRestart = true;
+                            break;
+                        }
+                        continue;
+                    }
+                    if (k_Dep.m_Git.empty() || !k_Dep.m_IsGitSource)
+                    {
+                        continue;
+                    }
+                    const auto k_Raw = k_RawKeyOf(k_SpecOfDep(k_Dep));
+                    const auto k_Key = k_CanonicalKey(k_Raw.first, k_Raw.second);
+                    const auto k_GroupIt = groups.find(k_Key);
+                    if (k_GroupIt == groups.end() || k_Dep.m_Rev != k_GroupIt->second.m_ChosenRev ||
+                        (!k_Dep.m_Version.empty() && k_Dep.m_ResolvedTag != k_GroupIt->second.m_ChosenTag))
+                    {
+                        needRestart = true;
+                        break;
+                    }
+                }
+                if (needRestart)
+                {
+                    break;
+                }
+            }
+        }
+        if (needRestart)
+        {
+            if (auto ok = k_PruneInactiveConstraints(graph, {}, nullptr, {}); !ok)
+            {
+                return std::unexpected(ok.error());
+            }
             continue;
-          }
-          const auto raw = raw_key_of(spec_of_dep(dep));
-          const auto key = canonical_key(raw.first, raw.second);
-          const auto group_it = groups.find(key);
-          if (group_it == groups.end() ||
-              dep.rev != group_it->second.chosen_rev ||
-              (!dep.version.empty() &&
-               dep.resolved_tag != group_it->second.chosen_tag)) {
-            need_restart = true;
-            break;
-          }
         }
-        if (need_restart) {
-          break;
+        // Phase 2: all non-nested edges sharing `(git, actual_subdir)` have
+        // converged; reject any conflicting commits across all git edges (including
+        // nested checkout path dependencies).
+        struct EdgeRef
+        {
+            std::string m_Rev;
+            std::string m_Requirer;
+            std::string m_Desc;
+            bool m_IsNestedPath = false;
+            std::string m_NestedRequirer;
+            std::string m_NestedDesc;
+        };
+        std::map<std::pair<std::string, std::string>, EdgeRef> byActual;
+        for (const auto& [k_PkgId, k_Pkg] : graph.m_Packages)
+        {
+            (void)k_PkgId;
+            for (const auto& [k_Alias, k_Dep] : k_Pkg.m_Requirements)
+            {
+                (void)k_Alias;
+                if (k_Dep.m_Git.empty())
+                {
+                    continue;
+                }
+                const bool k_IsNestedPath = !k_Dep.m_IsGitSource;
+                const std::string k_Desc = k_IsNestedPath
+                                               ? ("path dependency inside git checkout at rev '" + k_Dep.m_Rev + "'")
+                                               : DescribeGitConstraint(k_SpecOfDep(k_Dep));
+                const auto k_Actual = std::pair{k_Dep.m_Git, k_Dep.m_Subdir};
+                const auto k_It = byActual.find(k_Actual);
+                if (k_It == byActual.end())
+                {
+                    byActual.emplace(k_Actual, EdgeRef{k_Dep.m_Rev, k_Pkg.m_Name, k_Desc, k_IsNestedPath,
+                                                       k_IsNestedPath ? k_Pkg.m_Name : std::string{},
+                                                       k_IsNestedPath ? k_Desc : std::string{}});
+                    continue;
+                }
+                if (k_Dep.m_Rev != k_It->second.m_Rev)
+                {
+                    const std::string& otherReq = !k_It->second.m_NestedRequirer.empty() ? k_It->second.m_NestedRequirer
+                                                                                         : k_It->second.m_Requirer;
+                    const std::string& otherDesc =
+                        !k_It->second.m_NestedDesc.empty() ? k_It->second.m_NestedDesc : k_It->second.m_Desc;
+                    std::string msg = "conflicting git dependency for ";
+                    msg += k_Dep.m_Git;
+                    msg += ": package '";
+                    msg += otherReq;
+                    msg += "' (requires ";
+                    msg += otherDesc;
+                    msg += ") and package '";
+                    msg += k_Pkg.m_Name;
+                    msg += "' (requires ";
+                    msg += k_Desc;
+                    msg += ") resolve to different commits (";
+                    msg += k_It->second.m_Rev;
+                    msg += " vs ";
+                    msg += k_Dep.m_Rev;
+                    msg += ')';
+                    return PackageError("PKG0001", msg);
+                }
+                if (k_IsNestedPath)
+                {
+                    if (k_It->second.m_NestedRequirer.empty())
+                    {
+                        k_It->second.m_NestedRequirer = k_Pkg.m_Name;
+                        k_It->second.m_NestedDesc = k_Desc;
+                    }
+                }
+                else if (k_It->second.m_IsNestedPath)
+                {
+                    k_It->second.m_Requirer = k_Pkg.m_Name;
+                    k_It->second.m_Desc = k_Desc;
+                    k_It->second.m_IsNestedPath = false;
+                }
+            }
         }
-      }
+        PopulateGitPackageSelectors(graph);
+        if (auto ok = ValidateCycle(graph); !ok)
+        {
+            return std::unexpected(ok.error());
+        }
+        return graph;
     }
-    if (need_restart) {
-      if (auto ok = prune_inactive_constraints(graph, {}, nullptr, {}); !ok) {
-        return std::unexpected(ok.error());
-      }
-      continue;
-    }
-    // Phase 2: all non-nested edges sharing `(git, actual_subdir)` have
-    // converged; reject any conflicting commits across all git edges (including
-    // nested checkout path dependencies).
-    struct EdgeRef {
-      std::string rev;
-      std::string requirer;
-      std::string desc;
-      bool is_nested_path = false;
-      std::string nested_requirer;
-      std::string nested_desc;
-    };
-    std::map<std::pair<std::string, std::string>, EdgeRef> by_actual;
-    for (const auto& [pkg_id, pkg] : graph.packages) {
-      (void)pkg_id;
-      for (const auto& [alias, dep] : pkg.requirements) {
-        (void)alias;
-        if (dep.git.empty()) {
-          continue;
-        }
-        const bool is_nested_path = !dep.is_git_source;
-        const std::string desc =
-            is_nested_path ? ("path dependency inside git checkout at rev '" +
-                              dep.rev + "'")
-                           : DescribeGitConstraint(spec_of_dep(dep));
-        const auto actual = std::pair{dep.git, dep.subdir};
-        auto it = by_actual.find(actual);
-        if (it == by_actual.end()) {
-          by_actual.emplace(actual,
-                            EdgeRef{dep.rev, pkg.name, desc, is_nested_path,
-                                    is_nested_path ? pkg.name : std::string{},
-                                    is_nested_path ? desc : std::string{}});
-          continue;
-        }
-        if (dep.rev != it->second.rev) {
-          const std::string& other_req = !it->second.nested_requirer.empty()
-                                             ? it->second.nested_requirer
-                                             : it->second.requirer;
-          const std::string& other_desc = !it->second.nested_desc.empty()
-                                              ? it->second.nested_desc
-                                              : it->second.desc;
-          std::string msg = "conflicting git dependency for ";
-          msg += dep.git;
-          msg += ": package '";
-          msg += other_req;
-          msg += "' (requires ";
-          msg += other_desc;
-          msg += ") and package '";
-          msg += pkg.name;
-          msg += "' (requires ";
-          msg += desc;
-          msg += ") resolve to different commits (";
-          msg += it->second.rev;
-          msg += " vs ";
-          msg += dep.rev;
-          msg += ')';
-          return PackageError("PKG0001", msg);
-        }
-        if (is_nested_path) {
-          if (it->second.nested_requirer.empty()) {
-            it->second.nested_requirer = pkg.name;
-            it->second.nested_desc = desc;
-          }
-        } else if (it->second.is_nested_path) {
-          it->second.requirer = pkg.name;
-          it->second.desc = desc;
-          it->second.is_nested_path = false;
-        }
-      }
-    }
-    PopulateGitPackageSelectors(graph);
-    if (auto ok = ValidateCycle(graph); !ok) {
-      return std::unexpected(ok.error());
-    }
-    return graph;
-  }
-  return PackageError("PKG0001",
-                      "git dependency constraint resolution did not converge");
+    return PackageError("PKG0001", "git dependency constraint resolution did not converge");
 }
 
-}  // namespace Agni::project::internal
+} // namespace Agni::Project::Internal

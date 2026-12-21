@@ -25,379 +25,446 @@
 #include "support/ToolName.hpp"
 #include "toml_include.hpp"
 
-namespace Agni::project {
-namespace fs = std::filesystem;
+namespace Agni::Project
+{
+namespace Fs = std::filesystem;
 
-fs::path CImportOutput(const fs::path& root, const CImport& import) {
-  auto path = root / std::string(".agni") / "c-import";
-  const auto segments = internal::CImportSegments(import.module);
-  for (const auto& segment : segments) {
-    path /= segment;
-  }
-  if (segments.size() == 1) {
-    path /= "lib";
-  }
-  path += ".agni";
-  return path;
+auto CImportOutput(const Fs::path& root, const CImport& import) -> Fs::path
+{
+    auto path = root / std::string(".agni") / "c-import";
+    const auto k_Segments = Internal::CImportSegments(import.m_Module);
+    for (const auto& segment : k_Segments)
+    {
+        path /= segment;
+    }
+    if (k_Segments.size() == 1)
+    {
+        path /= "lib";
+    }
+    path += ".agni";
+    return path;
 }
 
-std::string CImportModuleDeclaration(const CImport& import) {
-  const auto pos = import.module.find("::");
-  return pos == std::string::npos ? import.module
-                                  : import.module.substr(pos + 2);
+auto CImportModuleDeclaration(const CImport& import) -> std::string
+{
+    const auto k_Pos = import.m_Module.find("::");
+    return k_Pos == std::string::npos ? import.m_Module : import.m_Module.substr(k_Pos + 2);
 }
 
-fs::path CImportVendored(const fs::path& root, const CImport& import) {
-  auto path = root / "vendor" / "c-import";
-  for (const auto& segment : internal::CImportSegments(import.module)) {
-    path /= segment;
-  }
-  path += ".agni";
-  return path;
+auto CImportVendored(const Fs::path& root, const CImport& import) -> Fs::path
+{
+    auto path = root / "vendor" / "c-import";
+    for (const auto& segment : Internal::CImportSegments(import.m_Module))
+    {
+        path /= segment;
+    }
+    path += ".agni";
+    return path;
 }
 
-bool CImportIsVendored(const fs::path& root, const CImport& import) {
-  std::error_code error;
-  return fs::is_directory(root / "vendor" / "c-import" /
-                              internal::CImportSegments(import.module).front(),
-                          error);
+auto CImportIsVendored(const Fs::path& root, const CImport& import) -> bool
+{
+    std::error_code error;
+    return Fs::is_directory(root / "vendor" / "c-import" / Internal::CImportSegments(import.m_Module).front(), error);
 }
 
-}  // namespace Agni::project
+} // namespace Agni::Project
 
-namespace Agni::project::internal {
-namespace {
+namespace Agni::Project::Internal
+{
+namespace
+{
 
-constexpr std::string_view kCImportLockKey = "c_import";
+constexpr std::string_view k_CImportLockKey = "c_import";
 
 // D791 trust boundary: agni.lock is checked in and may be hand edited or
 // hostile.
-std::expected<std::vector<CImportLock>, Error> CImportRows(
-    const toml::table& data) {
-  std::vector<CImportLock> rows;
-  const auto* node = data.get(kCImportLockKey);
-  if (!node) {
+auto CImportRows(const toml::table& data) -> std::expected<std::vector<CImportLock>, Error>
+{
+    std::vector<CImportLock> rows;
+    const auto* node = data.get(k_CImportLockKey);
+    if (!node)
+    {
+        return rows;
+    }
+    const auto* list = node->as_array();
+    if (!list)
+    {
+        return PackageError("PKG0007", "lockfile c_import must be an array of tables");
+    }
+    if (list->size() > k_MaxCImportLockEntries)
+    {
+        return PackageError("PKG0007",
+                            "lockfile holds at most " + std::to_string(k_MaxCImportLockEntries) + " c_import rows");
+    }
+    std::set<std::pair<std::string, std::string>> seen;
+    for (size_t i = 0; i < list->size(); ++i)
+    {
+        const auto k_Bad = [&](const char* what)
+        {
+            std::string message = "lockfile c_import row ";
+            message += std::to_string(i + 1);
+            message += ": ";
+            message += what;
+            return PackageError("PKG0007", message);
+        };
+        const auto* row = list->get(i)->as_table();
+        if (!row || row->size() != 5)
+        {
+            return k_Bad("must be a table of name, target, generator, headers and "
+                         "output");
+        }
+        CImportLock entry;
+        const auto k_Text = [&](const char* key) -> std::expected<std::string, Error>
+        {
+            const auto* value = row->get(key);
+            const auto* string = value ? value->as_string() : nullptr;
+            if (!string)
+            {
+                return k_Bad("name, target, headers and output must be strings");
+            }
+            return string->get();
+        };
+        auto name = k_Text("name");
+        if (!name)
+        {
+            return std::unexpected(name.error());
+        }
+        auto target = k_Text("target");
+        if (!target)
+        {
+            return std::unexpected(target.error());
+        }
+        auto headers = k_Text("headers");
+        if (!headers)
+        {
+            return std::unexpected(headers.error());
+        }
+        auto output = k_Text("output");
+        if (!output)
+        {
+            return std::unexpected(output.error());
+        }
+        entry.m_Name = std::move(*name);
+        entry.m_Target = std::move(*target);
+        entry.m_Headers = std::move(*headers);
+        entry.m_Output = std::move(*output);
+        const auto* generator = row->get("generator");
+        if (!generator || !generator->as_integer() || generator->as_integer()->get() < 1 ||
+            generator->as_integer()->get() > (int64_t{1} << 31))
+        {
+            return k_Bad("generator must be a positive integer");
+        }
+        entry.m_Generator = generator->as_integer()->get();
+        if (!CImportIdentifier(entry.m_Name))
+        {
+            return k_Bad("name must be a c-import table name");
+        }
+        if (entry.m_Target.empty() || entry.m_Target.size() > k_MaxCImportTargetBytes ||
+            !std::all_of(entry.m_Target.begin(), entry.m_Target.end(),
+                         [](char c)
+                         {
+                             return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+                         }))
+        {
+            return k_Bad("target must be a target name");
+        }
+        if (!LowerHex64(entry.m_Headers) || !LowerHex64(entry.m_Output))
+        {
+            return k_Bad("headers and output must be 64 lower-case hex digits");
+        }
+        if (!seen.emplace(entry.m_Name, entry.m_Target).second)
+        {
+            return k_Bad("repeats a name and target");
+        }
+        rows.push_back(std::move(entry));
+    }
     return rows;
-  }
-  const auto* list = node->as_array();
-  if (!list) {
-    return PackageError("PKG0007",
-                        "lockfile c_import must be an array of tables");
-  }
-  if (list->size() > kMaxCImportLockEntries) {
-    return PackageError("PKG0007", "lockfile holds at most " +
-                                       std::to_string(kMaxCImportLockEntries) +
-                                       " c_import rows");
-  }
-  std::set<std::pair<std::string, std::string>> seen;
-  for (size_t i = 0; i < list->size(); ++i) {
-    const auto bad = [&](const char* what) {
-      std::string message = "lockfile c_import row ";
-      message += std::to_string(i + 1);
-      message += ": ";
-      message += what;
-      return PackageError("PKG0007", message);
-    };
-    const auto* row = list->get(i)->as_table();
-    if (!row || row->size() != 5) {
-      return bad("must be a table of name, target, generator, headers and "
-                 "output");
-    }
-    CImportLock entry;
-    const auto text = [&](const char* key) -> std::expected<std::string, Error> {
-      const auto* value = row->get(key);
-      const auto* string = value ? value->as_string() : nullptr;
-      if (!string) {
-        return bad("name, target, headers and output must be strings");
-      }
-      return string->get();
-    };
-    auto name = text("name");
-    if (!name) return std::unexpected(name.error());
-    auto target = text("target");
-    if (!target) return std::unexpected(target.error());
-    auto headers = text("headers");
-    if (!headers) return std::unexpected(headers.error());
-    auto output = text("output");
-    if (!output) return std::unexpected(output.error());
-    entry.name = std::move(*name);
-    entry.target = std::move(*target);
-    entry.headers = std::move(*headers);
-    entry.output = std::move(*output);
-    const auto* generator = row->get("generator");
-    if (!generator || !generator->as_integer() ||
-        generator->as_integer()->get() < 1 ||
-        generator->as_integer()->get() > (int64_t{1} << 31)) {
-      return bad("generator must be a positive integer");
-    }
-    entry.generator = generator->as_integer()->get();
-    if (!CImportIdentifier(entry.name)) {
-      return bad("name must be a c-import table name");
-    }
-    if (entry.target.empty() || entry.target.size() > kMaxCImportTargetBytes ||
-        !std::all_of(entry.target.begin(), entry.target.end(), [](char c) {
-          return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' ||
-                 c == '_';
-        })) {
-      return bad("target must be a target name");
-    }
-    if (!LowerHex64(entry.headers) || !LowerHex64(entry.output)) {
-      return bad("headers and output must be 64 lower-case hex digits");
-    }
-    if (!seen.emplace(entry.name, entry.target).second) {
-      return bad("repeats a name and target");
-    }
-    rows.push_back(std::move(entry));
-  }
-  return rows;
 }
 
-}  // namespace
-}  // namespace Agni::project::internal
+} // namespace
+} // namespace Agni::Project::Internal
 
-namespace Agni::project {
+namespace Agni::Project
+{
 
-std::expected<std::vector<CImportLock>, Error> TryReadCImportLock(
-    const fs::path& root) {
-  const auto scope = internal::FindLockScope(root);  // D-B20: workspace lock
-  if (!scope) return std::unexpected(scope.error());
-  const auto lock = LockPath(scope->root);
-  std::error_code ec;
-  if (!fs::is_regular_file(lock, ec) || ec) {
-    return std::vector<CImportLock>{};
-  }
-  auto data = internal::ReadDocument(lock);
-  if (!data) return std::unexpected(data.error());
-  return internal::CImportRows(*data);
+auto TryReadCImportLock(const Fs::path& root) -> std::expected<std::vector<CImportLock>, Error>
+{
+    const auto k_Scope = Internal::FindLockScope(root); // D-B20: workspace lock
+    if (!k_Scope)
+    {
+        return std::unexpected(k_Scope.error());
+    }
+    const auto k_Lock = LockPath(k_Scope->m_Root);
+    std::error_code ec;
+    if (!Fs::is_regular_file(k_Lock, ec) || ec)
+    {
+        return std::vector<CImportLock>{};
+    }
+    auto data = Internal::ReadDocument(k_Lock);
+    if (!data)
+    {
+        return std::unexpected(data.error());
+    }
+    return Internal::CImportRows(*data);
 }
 
-std::expected<void, Error> TryRecordCImportLock(
-    const fs::path& root, const Package& package, const std::string& target,
-    const std::vector<CImportLock>& current, bool locked,
-    const std::set<std::string>& extra_known_names) {
-  const auto scope = internal::FindLockScope(root);  // D-B20: workspace lock
-  if (!scope) return std::unexpected(scope.error());
-  const auto lock = LockPath(scope->root);
-  std::error_code ec;
-  if (!fs::is_regular_file(lock, ec) || ec) {
-    if (locked) {
-      return internal::PackageError(
-          "PKG0007", "missing " + lock.filename().string() + "; run " +
-                         std::string(k_ToolName) +
-                         " fetch before using --locked");
+auto TryRecordCImportLock(const Fs::path& root, const Package& package, const std::string& target,
+                          const std::vector<CImportLock>& current, bool locked,
+                          const std::set<std::string>& extraKnownNames) -> std::expected<void, Error>
+{
+    const auto k_Scope = Internal::FindLockScope(root); // D-B20: workspace lock
+    if (!k_Scope)
+    {
+        return std::unexpected(k_Scope.error());
     }
-    return {};  // resolve writes the lock first; nothing to record into
-  }
-  auto data = internal::ReadDocument(lock);
-  if (!data) return std::unexpected(data.error());
-  const auto old = internal::CImportRows(*data);
-  if (!old) return std::unexpected(old.error());
-  if (locked) {
-    for (const auto& row : current) {
-      const auto found =
-          std::find_if(old->begin(), old->end(), [&](const CImportLock& o) {
-            return o.name == row.name && o.target == row.target;
-          });
-      std::string message = "[c-import.";
-      message += row.name;
-      if (found == old->end()) {
-        message += "] has no " + lock.filename().string() + " row for target ";
-        message += target;
-      } else if (!row.stale.empty() && !row.vendored) {
-        // CI.1: a cache table whose `[c-import]` config changed since the last
-        // build
-        // (`check --locked` reads the cached output and never runs bind-c).
-        message +=
-            "] drifted from " + lock.filename().string() + " (" + row.stale +
-            "): its [c-import] options changed since the last build; run " +
-            std::string(k_ToolName) + " build";
-        return internal::PackageError("PKG0007", message);
-      } else if (!row.stale.empty()) {
-        // CI.1: the vendored output was bound from other header bytes or other
-        // options; only re-vendoring makes the output, its manifest and the
-        // lock agree.
-        message +=
-            "] drifted from " + lock.filename().string() + " (" + row.stale +
-            (row.stale == "options"
-                 ? "): its [c-import] options changed since it was vendored"
-                 : "): a header changed since it was vendored") +
-            "; run " + std::string(k_ToolName) + " bind-c --vendor";
-        return internal::PackageError("PKG0007", message);
-      } else if (found->generator != row.generator ||
-                 found->headers != row.headers || found->output != row.output) {
-        message += "] drifted from " + lock.filename().string() + " (";
-        message += found->generator != row.generator ? "generator"
-                   : found->headers != row.headers   ? "headers"
-                                                     : "output";
-        message += ')';
-      } else {
-        continue;
-      }
-      message += "; run " + std::string(k_ToolName) +
-                 " build without --locked to update the lock";
-      return internal::PackageError("PKG0007", message);
+    const auto k_Lock = LockPath(k_Scope->m_Root);
+    std::error_code ec;
+    if (!Fs::is_regular_file(k_Lock, ec) || ec)
+    {
+        if (locked)
+        {
+            return Internal::PackageError("PKG0007", "missing " + k_Lock.filename().string() + "; run " +
+                                                         std::string(k_ToolName) + " fetch before using --locked");
+        }
+        return {}; // resolve writes the lock first; nothing to record into
+    }
+    auto data = Internal::ReadDocument(k_Lock);
+    if (!data)
+    {
+        return std::unexpected(data.error());
+    }
+    const auto k_Old = Internal::CImportRows(*data);
+    if (!k_Old)
+    {
+        return std::unexpected(k_Old.error());
+    }
+    if (locked)
+    {
+        for (const auto& row : current)
+        {
+            const auto k_Found = std::find_if(k_Old->begin(), k_Old->end(),
+                                              [&](const CImportLock& o)
+                                              {
+                                                  return o.m_Name == row.m_Name && o.m_Target == row.m_Target;
+                                              });
+            std::string message = "[c-import.";
+            message += row.m_Name;
+            if (k_Found == k_Old->end())
+            {
+                message += "] has no " + k_Lock.filename().string() + " row for target ";
+                message += target;
+            }
+            else if (!row.m_Stale.empty() && !row.m_Vendored)
+            {
+                // CI.1: a cache table whose `[c-import]` config changed since the last
+                // build
+                // (`check --locked` reads the cached output and never runs bind-c).
+                message += "] drifted from " + k_Lock.filename().string() + " (" + row.m_Stale +
+                           "): its [c-import] options changed since the last build; run " + std::string(k_ToolName) +
+                           " build";
+                return Internal::PackageError("PKG0007", message);
+            }
+            else if (!row.m_Stale.empty())
+            {
+                // CI.1: the vendored output was bound from other header bytes or other
+                // options; only re-vendoring makes the output, its manifest and the
+                // lock agree.
+                message += "] drifted from " + k_Lock.filename().string() + " (" + row.m_Stale +
+                           (row.m_Stale == "options" ? "): its [c-import] options changed since it was vendored"
+                                                     : "): a header changed since it was vendored") +
+                           "; run " + std::string(k_ToolName) + " bind-c --vendor";
+                return Internal::PackageError("PKG0007", message);
+            }
+            else if (k_Found->m_Generator != row.m_Generator || k_Found->m_Headers != row.m_Headers ||
+                     k_Found->m_Output != row.m_Output)
+            {
+                message += "] drifted from " + k_Lock.filename().string() + " (";
+                message += k_Found->m_Generator != row.m_Generator ? "generator"
+                           : k_Found->m_Headers != row.m_Headers   ? "headers"
+                                                                   : "output";
+                message += ')';
+            }
+            else
+            {
+                continue;
+            }
+            message += "; run " + std::string(k_ToolName) + " build without --locked to update the lock";
+            return Internal::PackageError("PKG0007", message);
+        }
+        return {};
+    }
+    std::vector<CImportLock> rows;
+    for (const auto& row : *k_Old)
+    {
+        if (row.m_Target != target && (package.m_CImports.contains(row.m_Name) || extraKnownNames.contains(row.m_Name)))
+        {
+            rows.push_back(row);
+        }
+    }
+    rows.insert(rows.end(), current.begin(), current.end());
+    std::sort(rows.begin(), rows.end(),
+              [](const CImportLock& a, const CImportLock& b)
+              {
+                  return std::tie(a.m_Name, a.m_Target) < std::tie(b.m_Name, b.m_Target);
+              });
+    data->erase(Internal::k_CImportLockKey);
+    if (!rows.empty())
+    {
+        toml::array list;
+        for (const auto& row : rows)
+        {
+            list.push_back(toml::table{{"name", row.m_Name},
+                                       {"target", row.m_Target},
+                                       {"generator", row.m_Generator},
+                                       {"headers", row.m_Headers},
+                                       {"output", row.m_Output}});
+        }
+        data->insert(Internal::k_CImportLockKey, std::move(list));
+    }
+    return Internal::WriteMetadata(k_Lock, Internal::FormatDocument(*data));
+}
+
+auto TryAttachCImports(Graph& graph, const std::vector<CImport>& extra,
+                       const std::map<std::string, std::vector<CImport>>& perPkgExtra) -> std::expected<void, Error>
+{
+    auto& entry = graph.m_Packages.at(graph.m_Entry);
+    const auto k_AttachForPkg = [&](Package& owner, const std::vector<const CImport*>& list,
+                                    const Fs::path& depSubdir) -> std::expected<void, Error>
+    {
+        for (const auto* importPtr : list)
+        {
+            const auto& import = *importPtr;
+            const auto& name = import.m_Name;
+            const auto k_Segments = Internal::CImportSegments(import.m_Module);
+            const auto& alias = k_Segments.front();
+            const std::string k_PkgPrefix =
+                depSubdir.empty() ? std::string("c_import_") : ("c_import_" + depSubdir.filename().string() + "_");
+            const auto k_Id = k_PkgPrefix + alias;
+            if (const auto k_Found = owner.m_Dependencies.find(alias);
+                k_Found != owner.m_Dependencies.end() && k_Found->second != k_Id)
+            {
+                std::string message = "[c-import.";
+                message += name;
+                message += "] module root '";
+                message += alias;
+                message += "' is also the alias of [dependencies] ";
+                message += alias;
+                return Internal::PackageError("PKG0001", message);
+            }
+            const bool k_Vendored = depSubdir.empty() && CImportIsVendored(owner.m_Root, import);
+            Fs::path output;
+            if (!depSubdir.empty())
+            {
+                output = entry.m_Root / std::string(".agni") / "c-import" / depSubdir;
+                for (const auto& seg : k_Segments)
+                {
+                    output /= seg;
+                }
+                if (k_Segments.size() == 1)
+                {
+                    output /= "lib";
+                }
+                output += ".agni";
+            }
+            else
+            {
+                output = k_Vendored ? CImportVendored(owner.m_Root, import) : CImportOutput(owner.m_Root, import);
+            }
+            std::error_code error;
+            if (!Fs::is_regular_file(output, error))
+            {
+                return Internal::PackageError(
+                    "PKG0002",
+                    "[c-import." + name +
+                        (k_Vendored ? "] is not vendored; run " + std::string(k_ToolName) + " bind-c --vendor"
+                                    : "] is not generated yet; run " + std::string(k_ToolName) + " build"));
+            }
+            if (!graph.m_Packages.contains(k_Id))
+            {
+                Package synthetic;
+                synthetic.m_Id = k_Id;
+                synthetic.m_Name = alias;
+                synthetic.m_Version = "0.0.0";
+                const auto k_StateDir = std::string(".agni");
+                const Fs::path k_ModRoot =
+                    depSubdir.empty()
+                        ? (owner.m_Root / (k_Vendored ? std::string("vendor") : k_StateDir) / "c-import" / alias)
+                        : (entry.m_Root / k_StateDir / "c-import" / depSubdir / alias);
+                auto canonicalMod = Fs::canonical(k_ModRoot, error);
+                if (error)
+                {
+                    return Internal::PackageError("PKG0002",
+                                                  "cannot resolve c-import directory: " + k_ModRoot.string());
+                }
+                synthetic.m_Root = std::move(canonicalMod);
+                synthetic.m_LogicalRoot = synthetic.m_Root;
+                synthetic.m_SourceRoot = synthetic.m_Root;
+                if (k_Segments.size() == 1)
+                {
+                    auto canonicalOut = Fs::canonical(output, error);
+                    if (error)
+                    {
+                        return Internal::PackageError("PKG0002", "cannot resolve c-import output: " + output.string());
+                    }
+                    synthetic.m_Entry = std::move(canonicalOut);
+                }
+                graph.m_Packages.emplace(k_Id, std::move(synthetic));
+            }
+            else if (k_Segments.size() == 1)
+            {
+                auto canonicalOut = Fs::canonical(output, error);
+                if (error)
+                {
+                    return Internal::PackageError("PKG0002", "cannot resolve c-import output: " + output.string());
+                }
+                graph.m_Packages.at(k_Id).m_Entry = std::move(canonicalOut);
+            }
+            owner.m_Dependencies.emplace(alias, k_Id);
+        }
+        return {};
+    };
+    std::vector<const CImport*> entryAll;
+    for (const auto& [k_UnusedName, k_Import] : entry.m_CImports)
+    {
+        (void)k_UnusedName;
+        entryAll.push_back(&k_Import);
+    }
+    for (const auto& import : extra)
+    {
+        entryAll.push_back(&import);
+    }
+    if (auto ok = k_AttachForPkg(entry, entryAll, {}); !ok)
+    {
+        return ok;
+    }
+    for (const auto& [k_PkgId, k_DepImports] : perPkgExtra)
+    {
+        if (k_PkgId == graph.m_Entry || k_DepImports.empty() || !graph.m_Packages.contains(k_PkgId))
+        {
+            continue;
+        }
+        std::vector<const CImport*> ptrs;
+        ptrs.reserve(k_DepImports.size());
+        for (const auto& item : k_DepImports)
+        {
+            ptrs.push_back(&item);
+        }
+        std::string safeId;
+        safeId.reserve(k_PkgId.size());
+        for (const char k_C : k_PkgId)
+        {
+            safeId.push_back(((k_C >= 'a' && k_C <= 'z') || (k_C >= 'A' && k_C <= 'Z') || (k_C >= '0' && k_C <= '9') ||
+                              k_C == '_' || k_C == '-')
+                                 ? k_C
+                                 : '_');
+        }
+        if (auto ok = k_AttachForPkg(graph.m_Packages.at(k_PkgId), ptrs, Fs::path("deps") / safeId); !ok)
+        {
+            return ok;
+        }
     }
     return {};
-  }
-  std::vector<CImportLock> rows;
-  for (const auto& row : *old) {
-    if (row.target != target && (package.c_imports.contains(row.name) ||
-                                 extra_known_names.contains(row.name))) {
-      rows.push_back(row);
-    }
-  }
-  rows.insert(rows.end(), current.begin(), current.end());
-  std::sort(rows.begin(), rows.end(),
-            [](const CImportLock& a, const CImportLock& b) {
-              return std::tie(a.name, a.target) < std::tie(b.name, b.target);
-            });
-  data->erase(internal::kCImportLockKey);
-  if (!rows.empty()) {
-    toml::array list;
-    for (const auto& row : rows) {
-      list.push_back(toml::table{{"name", row.name},
-                                 {"target", row.target},
-                                 {"generator", row.generator},
-                                 {"headers", row.headers},
-                                 {"output", row.output}});
-    }
-    data->insert(internal::kCImportLockKey, std::move(list));
-  }
-  return internal::WriteMetadata(lock, internal::FormatDocument(*data));
 }
 
-std::expected<void, Error> TryAttachCImports(
-    Graph& graph, const std::vector<CImport>& extra,
-    const std::map<std::string, std::vector<CImport>>& per_pkg_extra) {
-  auto& entry = graph.packages.at(graph.entry);
-  const auto attach_for_pkg =
-      [&](Package& owner, const std::vector<const CImport*>& list,
-          const fs::path& dep_subdir) -> std::expected<void, Error> {
-    for (const auto* import_ptr : list) {
-      const auto& import = *import_ptr;
-      const auto& name = import.name;
-      const auto segments = internal::CImportSegments(import.module);
-      const auto& alias = segments.front();
-      const std::string pkg_prefix =
-          dep_subdir.empty()
-              ? std::string("c_import_")
-              : ("c_import_" + dep_subdir.filename().string() + "_");
-      const auto id = pkg_prefix + alias;
-      if (const auto found = owner.dependencies.find(alias);
-          found != owner.dependencies.end() && found->second != id) {
-        std::string message = "[c-import.";
-        message += name;
-        message += "] module root '";
-        message += alias;
-        message += "' is also the alias of [dependencies] ";
-        message += alias;
-        return internal::PackageError("PKG0001", message);
-      }
-      const bool vendored =
-          dep_subdir.empty() && CImportIsVendored(owner.root, import);
-      fs::path output;
-      if (!dep_subdir.empty()) {
-        output = entry.root / std::string(".agni") / "c-import" / dep_subdir;
-        for (const auto& seg : segments) {
-          output /= seg;
-        }
-        if (segments.size() == 1) {
-          output /= "lib";
-        }
-        output += ".agni";
-      } else {
-        output = vendored ? CImportVendored(owner.root, import)
-                          : CImportOutput(owner.root, import);
-      }
-      std::error_code error;
-      if (!fs::is_regular_file(output, error)) {
-        return internal::PackageError(
-            "PKG0002",
-            "[c-import." + name +
-                (vendored ? "] is not vendored; run " + std::string(k_ToolName) +
-                                " bind-c --vendor"
-                          : "] is not generated yet; run " +
-                                std::string(k_ToolName) + " build"));
-      }
-      if (!graph.packages.contains(id)) {
-        Package synthetic;
-        synthetic.id = id;
-        synthetic.name = alias;
-        synthetic.version = "0.0.0";
-        const auto state_dir = std::string(".agni");
-        fs::path mod_root =
-            dep_subdir.empty()
-                ? (owner.root / (vendored ? std::string("vendor") : state_dir) /
-                   "c-import" / alias)
-                : (entry.root / state_dir / "c-import" / dep_subdir / alias);
-        auto canonical_mod = fs::canonical(mod_root, error);
-        if (error) {
-          return internal::PackageError(
-              "PKG0002", "cannot resolve c-import directory: " +
-                             mod_root.string());
-        }
-        synthetic.root = std::move(canonical_mod);
-        synthetic.logical_root = synthetic.root;
-        synthetic.source_root = synthetic.root;
-        if (segments.size() == 1) {
-          auto canonical_out = fs::canonical(output, error);
-          if (error) {
-            return internal::PackageError(
-                "PKG0002",
-                "cannot resolve c-import output: " + output.string());
-          }
-          synthetic.entry = std::move(canonical_out);
-        }
-        graph.packages.emplace(id, std::move(synthetic));
-      } else if (segments.size() == 1) {
-        auto canonical_out = fs::canonical(output, error);
-        if (error) {
-          return internal::PackageError(
-              "PKG0002", "cannot resolve c-import output: " + output.string());
-        }
-        graph.packages.at(id).entry = std::move(canonical_out);
-      }
-      owner.dependencies.emplace(alias, id);
-    }
-    return {};
-  };
-  std::vector<const CImport*> entry_all;
-  for (const auto& [unused_name, import] : entry.c_imports) {
-    (void)unused_name;
-    entry_all.push_back(&import);
-  }
-  for (const auto& import : extra) {
-    entry_all.push_back(&import);
-  }
-  if (auto ok = attach_for_pkg(entry, entry_all, {}); !ok) {
-    return ok;
-  }
-  for (const auto& [pkg_id, dep_imports] : per_pkg_extra) {
-    if (pkg_id == graph.entry || dep_imports.empty() ||
-        !graph.packages.contains(pkg_id)) {
-      continue;
-    }
-    std::vector<const CImport*> ptrs;
-    ptrs.reserve(dep_imports.size());
-    for (const auto& item : dep_imports) {
-      ptrs.push_back(&item);
-    }
-    std::string safe_id;
-    safe_id.reserve(pkg_id.size());
-    for (char c : pkg_id) {
-      safe_id.push_back(((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-                         (c >= '0' && c <= '9') || c == '_' || c == '-')
-                            ? c
-                            : '_');
-    }
-    if (auto ok = attach_for_pkg(graph.packages.at(pkg_id), ptrs,
-                                 fs::path("deps") / safe_id);
-        !ok) {
-      return ok;
-    }
-  }
-  return {};
-}
-
-
-}  // namespace Agni::project
+} // namespace Agni::Project

@@ -19,10 +19,10 @@ namespace Agni {
 struct TargetDescription;
 }
 
-namespace Agni::project {
+namespace Agni::Project {
 struct ProjectArtifacts;
 struct CSourceBuildResult;
-}  // namespace Agni::project
+}  // namespace Agni::Project
 
 namespace Agni::cli {
 struct CompileResult;
@@ -40,8 +40,8 @@ enum class CompileKind { kProgram, kUnitTests, kBenchmarks };
 
 // One worker owns the destination and constructs its own command and output.
 struct CompileTask {
-  const project::Graph& graph;
-  const project::FeatureSets& active_features;
+  const Project::Graph& graph;
+  const Project::FeatureSets& active_features;
   std::filesystem::path destination;
   CompileKind kind = CompileKind::kProgram;
   bool suppress_tty_progress = false;
@@ -53,7 +53,7 @@ struct CompileTask {
 // task graph can differ from the graph providing workspace profiles and links.
 struct ProjectBuild {
   const ProjectOptions& options;
-  const project::Graph& package_graph;
+  const Project::Graph& package_graph;
   std::string_view command;
   bool json;
   bool checking;
@@ -64,21 +64,21 @@ struct ProjectBuild {
   const std::filesystem::path& effective_copy_to;
   const std::vector<std::string>& profile_chain;
   const TargetDescription& selected;
-  const project::LinkInputs& project_links;
-  const project::CSourceBuildResult& cs_build;
+  const Project::LinkInputs& project_links;
+  const Project::CSourceBuildResult& cs_build;
   std::span<const std::string> interop_libraries;
   std::span<const std::filesystem::path> interop_archives;
-  const project::ProjectArtifacts* integration;
+  const Project::ProjectArtifacts* integration;
   const std::string& fuzz_directory;
   const std::string& fuzz_target;
   const CompilerTransport& transport;
 
-  [[nodiscard]] std::expected<CompileResult, project::Error> Compile(
+  [[nodiscard]] std::expected<CompileResult, Project::Error> Compile(
       CompileTask task) const;
   // Record the entry package's compilation on the driver thread. Test
   // workers use Compile directly and return their individual results.
-  [[nodiscard]] std::expected<int, project::Error> CompilePrimary(
-      ProjectReport& report, const project::FeatureSets& features,
+  [[nodiscard]] std::expected<int, Project::Error> CompilePrimary(
+      ProjectReport& report, const Project::FeatureSets& features,
       std::filesystem::path destination, CompileKind kind) const;
 };
 }  // namespace Agni::cli

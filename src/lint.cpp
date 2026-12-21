@@ -68,17 +68,17 @@ struct Linter {
     size_t loop_depth = 0;
     IntegerGuards integer_guards = {};
     const bool quality_enabled = std::any_of(
-        rules.policy.settings.begin() + static_cast<size_t>(Idiom::unnecessary_mutability),
-        rules.policy.settings.end(),
+        rules.m_Policy.settings.begin() + static_cast<size_t>(Idiom::unnecessary_mutability),
+        rules.m_Policy.settings.end(),
         [](const auto& setting) { return setting.level != LintLevel::Off; });
 
     bool is_inactive(Span s) const {
-        return span_is_inactive(merged_inactive, s);
+        return SpanIsInactive(merged_inactive, s);
     }
 
     bool used_in_inactive_block(std::string_view name) const {
-        const auto it = index.code_words.find(name);
-        if (it == index.code_words.end()) {
+        const auto it = index.m_CodeWords.find(name);
+        if (it == index.m_CodeWords.end()) {
             return false;
         }
         for (const auto& s : it->second) {
@@ -102,45 +102,45 @@ struct Linter {
     }
 
     void counting_for(const Stmt& st) {
-        check_counting_for(source, st, out);
+        CheckCountingFor(source, st, out);
     }
 
     void check_unused_binding(std::string_view name, int symbol, Span stmt_span, Span id_span) {
         if (name.empty() || name[0] == '_' || name[0] == '$' || symbol < 0 ||
-            used_symbols.contains(symbol) || used_in_inactive_block(name)) {
+            used_symbols.Contains(symbol) || used_in_inactive_block(name)) {
             return;
         }
         static constexpr std::initializer_list<std::string_view> kUnusedVarWords = {
             "unused", "keep",  "kept",        "guard", "raii",  "drop",
             "hold",   "alive", "placeholder", "todo",  "fixme", "debug",
         };
-        if (has_intentional_comment(source, index, stmt_span, "W0923", "unused_variable",
+        if (HasIntentionalComment(source, index, stmt_span, "W0923", "unused_variable",
                                     kUnusedVarWords)) {
             return;
         }
         std::optional<std::string> fix;
-        if (text_of(source, id_span) == name) {
+        if (TextOf(source, id_span) == name) {
             fix = "_" + std::string(name);
         }
         emit("W0923", "unused variable `" + std::string(name) + "`", id_span, std::move(fix));
     }
 
     void check_lossy_cast(const Expr& e) {
-        check_lossy_cast_expr(program, source, index, integer_guards, e, out);
+        CheckLossyCastExpr(program, source, index, integer_guards, e, out);
     }
 
     void check_discarded_error(const Expr& e, Span statement) {
-        check_discarded_error_expr(program, unit, source, index, targets, rules, merged_inactive,
+        CheckDiscardedErrorExpr(program, unit, source, index, targets, rules, merged_inactive,
                                    used_symbols, e, statement);
     }
 
     void check_needless_discard(const Stmt& st) {
-        check_needless_discard_stmt(program, source, index, rules, merged_inactive,
+        CheckNeedlessDiscardStmt(program, source, index, rules, merged_inactive,
                                     generic_function, result_storage, current_fn_span, st);
     }
 
     void check_redundant_return_move(const E& root_expr, Span statement) {
-        check_redundant_return_move_expr(source, index, rules, merged_inactive, current_fn_span,
+        CheckRedundantReturnMoveExpr(source, index, rules, merged_inactive, current_fn_span,
                                          root_expr, statement);
     }
 
@@ -151,16 +151,16 @@ struct Linter {
     void visit_guard(const Stmt& st) {
         const auto before = integer_guards;
         lambda(st.m_Condition.Get(), st.m_Span);
-        integer_guards.add(*st.m_Condition, true);
+        integer_guards.Add(*st.m_Condition, true);
         stmt(st.m_Body.Get());
         integer_guards = before;
-        integer_guards.add(*st.m_Condition, false);
+        integer_guards.Add(*st.m_Condition, false);
         stmt(st.m_Otherwise.Get());
         integer_guards = before;
-        if (!st.m_Otherwise && st.m_Body && stmt_terminates(source, *st.m_Body)) {
-            integer_guards.add(*st.m_Condition, false);
+        if (!st.m_Otherwise && st.m_Body && StmtTerminates(source, *st.m_Body)) {
+            integer_guards.Add(*st.m_Condition, false);
         } else {
-            integer_guards.invalidate_writable();
+            integer_guards.InvalidateWritable();
         }
     }
 
@@ -168,13 +168,13 @@ struct Linter {
         if (!st) {
             return;
         }
-        if (!restrictions_only && st->m_Kind == Stmt::Kind::If && plain_guard(st->m_Condition.Get())) {
+        if (!restrictions_only && st->m_Kind == Stmt::Kind::If && PlainGuard(st->m_Condition.Get())) {
             visit_guard(*st);
             return;
         }
-        if (integer_guards.size == 0 && !st->m_RangeFor) {
+        if (integer_guards.m_Size == 0 && !st->m_RangeFor) {
             visit_statement(st, restrictions_only);
-            integer_guards.size = 0;
+            integer_guards.m_Size = 0;
             remember_assertion(*st, restrictions_only);
             return;
         }
@@ -183,24 +183,24 @@ struct Linter {
             (st->m_Kind == Stmt::Kind::Assign && st->m_Place && st->m_Place->m_Kind == Expr::Kind::Name);
         if (simple) {
             Touched effects;
-            effects.expr(st->m_Expr.Get());
-            if (effects.calls || !effects.names.empty() ||
+            effects.Expr(st->m_Expr.Get());
+            if (effects.m_Calls || !effects.m_Names.empty() ||
                 (st->m_Expr && st->m_Expr->m_Kind == Expr::Kind::Match)) {
-                integer_guards.invalidate_writable();
+                integer_guards.InvalidateWritable();
             }
         } else if (st->m_Kind != Stmt::Kind::Block || st->m_UnsafeBlock || st->m_RangeFor || st->m_ForIn) {
-            integer_guards.invalidate_writable();
+            integer_guards.InvalidateWritable();
         }
         const auto before = integer_guards;
         RangeBounds range;
-        if (!restrictions_only && st->m_RangeFor && range.read(*st)) {
-            range.outer = integer_guards.ranges;
-            integer_guards.ranges = &range;
+        if (!restrictions_only && st->m_RangeFor && range.Read(*st)) {
+            range.m_Outer = integer_guards.m_Ranges;
+            integer_guards.m_Ranges = &range;
         }
         visit_statement(st, restrictions_only);
         integer_guards = before;
         if (!simple || st->m_Kind == Stmt::Kind::Assign) {
-            integer_guards.invalidate_writable();
+            integer_guards.InvalidateWritable();
         }
         remember_assertion(*st, restrictions_only);
     }
@@ -208,33 +208,33 @@ struct Linter {
     void remember_assertion(const Stmt& st, bool restrictions_only) {
         if (restrictions_only || st.m_Kind != Stmt::Kind::Expression || !st.m_Expr ||
             st.m_Expr->m_Kind != Expr::Kind::PointerMethod || st.m_Expr->m_Text != "assert" ||
-            st.m_Expr->m_Args.empty() || !plain_guard(st.m_Expr->m_Args.front().Get())) {
+            st.m_Expr->m_Args.empty() || !PlainGuard(st.m_Expr->m_Args.front().Get())) {
             return;
         }
-        integer_guards.add(*st.m_Expr->m_Args.front(), true);
+        integer_guards.Add(*st.m_Expr->m_Args.front(), true);
     }
 
     void visit_statement(const Stmt* st, bool restrictions_only) {
         if (!st) {
             return;
         }
-        if (rules.unsafe != LintLevel::Off && st->m_UnsafeBlock && !is_inactive(st->m_Span) &&
-            text_of(source, st->m_Span).starts_with("unsafe")) {
+        if (rules.k_Unsafe != LintLevel::Off && st->m_UnsafeBlock && !is_inactive(st->m_Span) &&
+            TextOf(source, st->m_Span).starts_with("unsafe")) {
             Diagnostic d;
             d.m_Span = {st->m_Span.m_Start, st->m_Span.m_Start + 6};
             d.m_Message = "explicit `unsafe` block in checked source";
-            rules.report(std::move(d), DiagnosticRules::explicit_unsafe_block, rules.unsafe,
+            rules.Report(std::move(d), DiagnosticRules::explicit_unsafe_block, rules.k_Unsafe,
                          st->m_Span, current_fn_span);
         }
         if (!restrictions_only && st->m_Kind == Stmt::Kind::For) {
-            if (rules.policy.generated || !manual_index(*st)) {
+            if (rules.m_Policy.generated || !manual_index(*st)) {
                 counting_for(*st);
             }
-        } else if (st->m_Kind == Stmt::Kind::Discard && rules.discard != LintLevel::Off &&
-                   (!restrictions_only || !permits_prose(rules.discard))) {
+        } else if (st->m_Kind == Stmt::Kind::Discard && rules.k_Discard != LintLevel::Off &&
+                   (!restrictions_only || !PermitsProse(rules.k_Discard))) {
             check_needless_discard(*st);
-        } else if (rules.move != LintLevel::Off &&
-                   (!restrictions_only || !permits_prose(rules.move)) &&
+        } else if (rules.k_Move != LintLevel::Off &&
+                   (!restrictions_only || !PermitsProse(rules.k_Move)) &&
                    (st->m_Kind == Stmt::Kind::Return ||
                     (st->m_Kind == Stmt::Kind::Expression && st->m_Expr && st->m_Expr->m_Kind == Expr::Kind::Try &&
                      st->m_Expr->m_Text == "$return"))) {
@@ -247,26 +247,26 @@ struct Linter {
             }
             if (!st->m_DestructurePart) {
                 const Span let_kw =
-                    find_ident_span(source, search, st->m_MutableBinding ? "var" : "let");
+                    FindIdentSpan(source, search, st->m_MutableBinding ? "var" : "let");
                 if (let_kw.m_End < search.m_End &&
-                    text_of(source, let_kw) == (st->m_MutableBinding ? "var" : "let")) {
+                    TextOf(source, let_kw) == (st->m_MutableBinding ? "var" : "let")) {
                     search.m_Start = let_kw.m_End;
                 }
             }
             check_unused_binding(st->m_Name, st->m_Symbol, st->m_Span,
-                                 find_ident_span(source, search, st->m_Name));
+                                 FindIdentSpan(source, search, st->m_Name));
         } else if (!restrictions_only && st->m_Kind == Stmt::Kind::IfLet) {
             Span search = st->m_Span;
             if (st->m_Condition && st->m_Condition->m_Span.m_Start > search.m_Start &&
                 st->m_Condition->m_Span.m_Start < search.m_End) {
                 search.m_End = st->m_Condition->m_Span.m_Start;
             }
-            const Span let_kw = find_ident_span(source, search, "let");
-            if (let_kw.m_End < search.m_End && text_of(source, let_kw) == "let") {
+            const Span let_kw = FindIdentSpan(source, search, "let");
+            if (let_kw.m_End < search.m_End && TextOf(source, let_kw) == "let") {
                 search.m_Start = let_kw.m_End;
             }
             check_unused_binding(st->m_Name, st->m_Symbol, st->m_Span,
-                                 find_ident_span(source, search, st->m_Name));
+                                 FindIdentSpan(source, search, st->m_Name));
         } else if (!restrictions_only && st->m_Kind == Stmt::Kind::Block && !st->m_RangeFor && !st->m_ForIn) {
             if (check_safety && st->m_UnsafeBlock && !is_inactive(st->m_Span)) {
                 check_unsafe_block_safety(*st);
@@ -285,22 +285,22 @@ struct Linter {
                 if (ended) {
                     if (!warned && s->m_Span.m_Start < s->m_Span.m_End && !s->m_DestructureEnd &&
                         !s->m_DestructurePart &&
-                        !has_intentional_comment(source, index, s->m_Span, "W0926",
+                        !HasIntentionalComment(source, index, s->m_Span, "W0926",
                                                  "unreachable_code", kUnreachWords)) {
                         emit("W0926", "unreachable code after diverging statement", s->m_Span);
                     }
                     // W0926 only concerns the first unreachable statement. A restriction
                     // still applies to the remaining explicitly written source.
-                    if (rules.recursion == LintLevel::Off && rules.unsafe == LintLevel::Off &&
-                        rules.discard < LintLevel::Error && rules.move < LintLevel::Error) {
+                    if (rules.k_Recursion == LintLevel::Off && rules.k_Unsafe == LintLevel::Off &&
+                        rules.k_Discard < LintLevel::Error && rules.k_Move < LintLevel::Error) {
                         return;
                     }
                     warned = true;
                     stmt(s.Get(), true);
                     continue;
                 }
-                if (enclosing && !rules.policy.generated && !st->m_UnsafeBlock &&
-                    !condition_gated_block(source, *st)) {
+                if (enclosing && !rules.m_Policy.generated && !st->m_UnsafeBlock &&
+                    !ConditionGatedBlock(source, *st)) {
                     const auto* next =
                         i + 1 < st->m_Statements.size() ? st->m_Statements[i + 1].Get() : nullptr;
                     if (next && is_inactive(next->m_Span)) {
@@ -312,7 +312,7 @@ struct Linter {
                     }
                 }
                 stmt(s.Get());
-                if (stmt_terminates(source, *s)) {
+                if (StmtTerminates(source, *s)) {
                     ended = true;
                 }
             }
@@ -336,8 +336,8 @@ struct Linter {
     // SO.2 slice 2: W0921, `x as T` where the argument / returned value already converts to T
     // (same type or lossless widening, D935); the fix is the operand alone.
     void redundant_cast(const Expr& e, Span statement) {
-        const auto operand = text_of(source, e.m_Args[0]->m_Span);
-        const auto whole = text_of(source, e.m_Span);
+        const auto operand = TextOf(source, e.m_Args[0]->m_Span);
+        const auto whole = TextOf(source, e.m_Span);
         if (operand.empty() || whole.empty()) {
             return;
         }
@@ -346,7 +346,7 @@ struct Linter {
         d.m_Fix = std::string(operand);
         d.m_Message = "redundant `as " + DisplayDiagnosticType(program, e.m_Type) +
                     "`: the value already converts here";
-        rules.report(std::move(d), DiagnosticRules::redundant_conversion, rules.conversion,
+        rules.Report(std::move(d), DiagnosticRules::k_RedundantConversion, rules.k_Conversion,
                      statement, current_fn_span);
     }
 
@@ -355,7 +355,7 @@ struct Linter {
         if (!e) {
             return;
         }
-        if (!restrictions_only && !rules.policy.generated && !is_inactive(e->m_Span)) {
+        if (!restrictions_only && !rules.m_Policy.generated && !is_inactive(e->m_Span)) {
             length_test(*e, statement);
             if (quality_enabled) {
                 quality_expression(*e, statement);
@@ -370,7 +370,7 @@ struct Linter {
                 nested_pattern(*e, statement);
             }
         }
-        if (rules.recursion != LintLevel::Off && enclosing &&
+        if (rules.k_Recursion != LintLevel::Off && enclosing &&
             (e->m_Kind == Expr::Kind::Call || e->m_Kind == Expr::Kind::MethodCall) && !is_inactive(e->m_Span)) {
             // Generic calls point at the template even before concrete specialization.
             // Indirect calls have no direct link identity. Never infer a target from text.
@@ -382,18 +382,18 @@ struct Linter {
                 d.m_Span = e->m_Span;
                 d.m_Message = "direct recursive call to `" + enclosing->m_Name +
                             "`; this restriction also covers calls with a base case";
-                rules.report(std::move(d), DiagnosticRules::direct_recursion, rules.recursion,
+                rules.Report(std::move(d), DiagnosticRules::direct_recursion, rules.k_Recursion,
                              statement, current_fn_span);
             }
         }
         if (!restrictions_only && e->m_RedundantCast) {
-            if (rules.conversion != LintLevel::Off) {
+            if (rules.k_Conversion != LintLevel::Off) {
                 redundant_cast(*e, statement);
             }
         } else if (!restrictions_only && e->m_Kind == Expr::Kind::Cast) {
             check_lossy_cast(*e);
         } else if (!restrictions_only && e->m_Kind == Expr::Kind::Match) {
-            if (rules.error_discard != LintLevel::Off) {
+            if (rules.k_ErrorDiscard != LintLevel::Off) {
                 check_discarded_error(*e, statement);
             }
         }
@@ -407,7 +407,7 @@ struct Linter {
             for (size_t i = 0;
                  !restrictions_only && i < arm->m_Bindings.size() && i < arm->m_Symbols.size(); ++i) {
                 Span id_span = arm->m_Span;
-                add_pattern_binding_spans(source, *arm, arm->m_Bindings[i], id_span);
+                AddPatternBindingSpans(source, *arm, arm->m_Bindings[i], id_span);
                 check_unused_binding(arm->m_Bindings[i], arm->m_Symbols[i], arm->m_Span, id_span);
             }
             lambda(arm->m_Guard.Get(), statement, restrictions_only);
@@ -418,13 +418,13 @@ struct Linter {
         // A call or a write there may invalidate evidence about a mutable value.
         if (!restrictions_only && e->m_Kind == Expr::Kind::Binary && e->m_LinkName.Empty() &&
             (e->m_Text == "&&" || e->m_Text == "||") && e->m_Args.size() == 2 &&
-            plain_guard(e->m_Args.front().Get())) {
+            PlainGuard(e->m_Args.front().Get())) {
             const auto& left = *e->m_Args.front();
             const auto* right = e->m_Args.back().Get();
             lambda(&left, statement);
             const auto before = integer_guards;
-            if (immutable_guard(left) || plain_guard(right)) {
-                integer_guards.add(left, e->m_Text == "&&");
+            if (ImmutableGuard(left) || PlainGuard(right)) {
+                integer_guards.Add(left, e->m_Text == "&&");
             }
             lambda(right, statement);
             integer_guards = before;
@@ -440,15 +440,15 @@ struct Linter {
             return;
         }
         Span header_end = st.m_Span;
-        const size_t le = line_end_of(source.m_Text, st.m_Span.m_Start);
+        const size_t le = LineEndOf(source.m_Text, st.m_Span.m_Start);
         header_end.m_End = std::min(st.m_Span.m_End, le);
-        check_safety_target(source, index, st.m_Span, header_end, {}, "unsafe-block",
+        CheckSafetyTarget(source, index, st.m_Span, header_end, {}, "unsafe-block",
                             "untagged `unsafe` block; add a `/// SAFETY(<class>): ...` comment",
                             out);
     }
 
     void check_receiver_view(const Function& f) {
-        check_receiver_view_fn(program, source, index, f, out);
+        CheckReceiverViewFn(program, source, index, f, out);
     }
 
     void check_function(Function& f) {
@@ -457,13 +457,13 @@ struct Linter {
         }
         current_fn_span = f.m_Span;
         check_receiver_view(f);
-        if (!rules.policy.generated && enabled(Idiom::ambiguous_boolean_parameters)) {
+        if (!rules.m_Policy.generated && enabled(Idiom::ambiguous_boolean_parameters)) {
             boolean_parameters(f);
         }
-        used_symbols.symbols.clear();
-        used_symbols.track_mutations =
-            !rules.policy.generated && enabled(Idiom::unnecessary_mutability);
-        collect_used_symbols_stmt(f.m_Body.Get(), used_symbols);
+        used_symbols.m_Symbols.clear();
+        used_symbols.m_TrackMutations =
+            !rules.m_Policy.generated && enabled(Idiom::unnecessary_mutability);
+        CollectUsedSymbolsStmt(f.m_Body.Get(), used_symbols);
 
         const bool skip_params =
             f.m_Builtin || f.m_DefaultBodyTemplate || f.m_CAbi != Function::CAbi::None ||
@@ -478,17 +478,17 @@ struct Linter {
             };
             for (const auto& p : f.m_Parameters) {
                 if (p.m_Name.empty() || p.m_Name == "self" || p.m_Name[0] == '_' || p.m_Name[0] == '$' ||
-                    p.m_Symbol < 0 || used_symbols.contains(p.m_Symbol) ||
+                    p.m_Symbol < 0 || used_symbols.Contains(p.m_Symbol) ||
                     used_in_inactive_block(p.m_Name)) {
                     continue;
                 }
-                if (has_intentional_comment(source, index, p.m_Span, "W0924", "unused_parameter",
+                if (HasIntentionalComment(source, index, p.m_Span, "W0924", "unused_parameter",
                                             kUnusedParamWords, f.m_Doc)) {
                     continue;
                 }
-                const Span id_span = find_ident_span(source, p.m_Span, p.m_Name);
+                const Span id_span = FindIdentSpan(source, p.m_Span, p.m_Name);
                 std::optional<std::string> fix;
-                if (text_of(source, id_span) == p.m_Name) {
+                if (TextOf(source, id_span) == p.m_Name) {
                     fix = "_" + p.m_Name;
                 }
                 emit("W0924", "unused parameter `" + p.m_Name + "`", id_span, std::move(fix));
@@ -506,7 +506,7 @@ struct Linter {
 
 } // namespace
 
-std::vector<Diagnostic> lint(const Program& program, const Source* only, bool check_format) {
+std::vector<Diagnostic> Lint(const Program& program, const Source* only, bool check_format) {
     auto result = try_lint_with_policy(program, only, check_format, nullptr);
     if (!result) {
         Diagnostic diag;
@@ -547,7 +547,7 @@ std::expected<std::vector<Diagnostic>, std::string> try_lint_with_policy(
     for (const auto& u : program.m_Units) {
         unit_names.insert(u->m_Module.m_Name);
         if ((u->m_ShippedStd || u->m_Module.m_Name == "std" || u->m_Module.m_Name.starts_with("std.")) &&
-            is_std_facade_unit(*u)) {
+            IsStdFacadeUnit(*u)) {
             facade_names.insert(u->m_Module.m_Name);
         }
     }
@@ -574,13 +574,13 @@ std::expected<std::vector<Diagnostic>, std::string> try_lint_with_policy(
             check_lint_format(*unit->m_Source, policy, out);
         }
         SourceIndex index;
-        index.structured = policy.configured;
-        scan_source(*unit->m_Source, index);
+        index.m_Structured = policy.configured;
+        ScanSource(*unit->m_Source, index);
         UnitRules rules{policy, *unit->m_Source, index, out};
-        rules.directives();
-        const std::vector<Span> merged_inactive = merge_inactive_spans(unit->m_InactiveSpans);
-        if (rules.imports != LintLevel::Off) {
-            unused_imports(program, *unit, rules);
+        rules.Directives();
+        const std::vector<Span> merged_inactive = MergeInactiveSpans(unit->m_InactiveSpans);
+        if (rules.k_Imports != LintLevel::Off) {
+            UnusedImports(program, *unit, rules);
         }
         Linter linter{targets,         rules, *unit, program, *unit->m_Source, index, conformance_fns,
                       merged_inactive, out,   {},    {},      check_safety};
@@ -597,18 +597,18 @@ std::expected<std::vector<Diagnostic>, std::string> try_lint_with_policy(
         if ((unit->m_ShippedStd || unit->m_Module.m_Name == "std" ||
              unit->m_Module.m_Name.starts_with("std.")) &&
             !facade_names.contains(unit->m_Module.m_Name)) {
-            std_facade_imports(*unit, facade_names, unit_names, out);
+            StdFacadeImports(*unit, facade_names, unit_names, out);
         }
-        if (rules.unused_private != LintLevel::Off) {
-            dead_items(*unit, rules, conformance_fns);
+        if (rules.k_UnusedPrivate != LintLevel::Off) {
+            DeadItems(*unit, rules, conformance_fns);
         }
-        rules.finish();
-        redundant_marker_overrides(*unit, out);
-        check_redundant_from_unit(*unit, out);
-        check_callable_hygiene_unit(program, *unit, out);
-        check_deref_shadow_unit(program, *unit, conformance_fns, out);
+        rules.Finish();
+        RedundantMarkerOverrides(*unit, out);
+        CheckRedundantFromUnit(*unit, out);
+        CheckCallableHygieneUnit(program, *unit, out);
+        CheckDerefShadowUnit(program, *unit, conformance_fns, out);
         if (check_safety) {
-            unsafe_marker_safety(*unit, index, merged_inactive, out);
+            UnsafeMarkerSafety(*unit, index, merged_inactive, out);
         }
     }
     return out;

@@ -12,15 +12,15 @@
 #include "model/Program.hpp"
 #include "model/SurfaceHash.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-SplitSurfaceHash ComputePackageSplitSurface(const Program& program,
-                                            std::string_view package_id);
-bool PackageHasReplaceBit(const Program& program, std::string_view package_id);
-std::optional<std::vector<PackageSnapshotDep>> ComputePackageSnapshotDeps(
-    const Program& program, std::string_view package_id,
-    const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>&
-        upstream_states,
-    const std::unordered_map<std::string, Digest>& upstream_surface_keys);
+auto ComputePackageSplitSurface(const Program& program, std::string_view packageId) -> SplitSurfaceHash;
+auto PackageHasReplaceBit(const Program& program, std::string_view packageId) -> bool;
+auto ComputePackageSnapshotDeps(
+    const Program& program, std::string_view packageId,
+    const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>& upstreamStates,
+    const std::unordered_map<std::string, Digest>& upstreamSurfaceKeys)
+    -> std::optional<std::vector<PackageSnapshotDep>>;
 
-}  // namespace Agni
+} // namespace Agni

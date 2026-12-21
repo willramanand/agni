@@ -18,70 +18,62 @@
 #include "model/Program.hpp"
 #include "model/SurfaceHash.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 // L4.9: Generalized per-package checked snapshots (`.cxpkgmod`).
-struct PackageSourceInput {
-  std::string rel_path;
-  Digest source_blake3{};
-  FileStatMeta stat{};
-  int64_t stored_at_ns = 0;
+struct PackageSourceInput
+{
+    std::string m_RelPath;
+    Digest m_SourceBlake3{};
+    FileStatMeta m_Stat{};
+    int64_t m_StoredAtNs = 0;
 };
 
 // NOLINTNEXTLINE(bugprone-exception-escape): map move allocates on MSVC
-struct PackageSnapshot {
-  std::string package_id;
-  SplitSurfaceHash package_surface{};
-  std::vector<PackageSnapshotDep> upstream_deps;
-  std::vector<PackageSourceInput> std_inputs;
-  std::vector<PackageSourceInput> facade_inputs;
-  StdSnapshot bundle;
+struct PackageSnapshot
+{
+    std::string m_PackageId;
+    SplitSurfaceHash m_PackageSurface{};
+    std::vector<PackageSnapshotDep> m_UpstreamDeps;
+    std::vector<PackageSourceInput> m_StdInputs;
+    std::vector<PackageSourceInput> m_FacadeInputs;
+    StdSnapshot m_Bundle;
 };
 
 // Share successful checks across packages in a single build. Each package
 // must still match its own recorded digest for the shared input.
-bool PackageInputsFresh(const PackageSnapshot& snapshot,
-                        const std::filesystem::path& root,
-                        const std::filesystem::path& package_root,
-                        int64_t now_ns,
-                        std::unordered_map<std::string, Digest>& verified);
+auto PackageInputsFresh(const PackageSnapshot& snapshot, const std::filesystem::path& root,
+                        const std::filesystem::path& packageRoot, int64_t nowNs,
+                        std::unordered_map<std::string, Digest>& verified) -> bool;
 
-Digest PackageSnapshotContextDigest(
-    std::string_view summary_context, std::string_view package_id,
-    const std::filesystem::path& package_root,
-    const std::vector<PackageSnapshotDep>& upstream_deps = {});
+auto PackageSnapshotContextDigest(std::string_view summaryContext, std::string_view packageId,
+                                  const std::filesystem::path& packageRoot,
+                                  const std::vector<PackageSnapshotDep>& upstreamDeps = {}) -> Digest;
 
-std::optional<std::string> SerializePackageSnapshot(
-    const Digest& secret, const Digest& context_digest,
-    std::string_view package_id, const std::filesystem::path& package_root,
-    const SplitSurfaceHash& package_surface,
-    const std::vector<PackageSnapshotDep>& upstream_deps,
-    const Program& program);
+auto SerializePackageSnapshot(const Digest& secret, const Digest& contextDigest, std::string_view packageId,
+                              const std::filesystem::path& packageRoot, const SplitSurfaceHash& packageSurface,
+                              const std::vector<PackageSnapshotDep>& upstreamDeps, const Program& program)
+    -> std::optional<std::string>;
 
-std::optional<PackageSnapshot> ParsePackageSnapshot(
-    const Digest& secret, std::string_view expected_package_id,
-    const Digest& expected_context_digest, std::string bytes,
-    size_t max_bytes = kStdSnapshotMaxBytes);
+auto ParsePackageSnapshot(const Digest& secret, std::string_view expectedPackageId, const Digest& expectedContextDigest,
+                          std::string bytes, size_t maxBytes = k_StdSnapshotMaxBytes) -> std::optional<PackageSnapshot>;
 
-std::optional<PackageSnapshot> ReadPackageSnapshot(
-    const Digest& secret, std::string_view expected_package_id,
-    const Digest& expected_context_digest, const std::filesystem::path& file,
-    size_t max_bytes = kStdSnapshotMaxBytes);
+auto ReadPackageSnapshot(const Digest& secret, std::string_view expectedPackageId, const Digest& expectedContextDigest,
+                         const std::filesystem::path& file, size_t maxBytes = k_StdSnapshotMaxBytes)
+    -> std::optional<PackageSnapshot>;
 
-bool WritePackageSnapshot(const std::filesystem::path& dir,
-                          std::string_view filename, const std::string& bytes);
+auto WritePackageSnapshot(const std::filesystem::path& dir, std::string_view filename, const std::string& bytes)
+    -> bool;
 
-size_t HydratePackageSnapshotProgram(
+auto HydratePackageSnapshotProgram(
     Program& program, const PackageSnapshot& snapshot,
-    const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>&
-        upstream_states = {},
-    bool require_surface_match = false);
+    const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>& upstreamStates = {},
+    bool requireSurfaceMatch = false) -> size_t;
 
-bool HydratePackageSnapshotUnits(
-    const PackageSnapshot& snapshot, const std::filesystem::path& package_root,
-    Program& program,
-    const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>&
-        upstream_states = {},
-    bool require_surface_match = false, int64_t now_ns = StdSnapshotNowNs());
+auto HydratePackageSnapshotUnits(
+    const PackageSnapshot& snapshot, const std::filesystem::path& packageRoot, Program& program,
+    const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>& upstreamStates = {},
+    bool requireSurfaceMatch = false, int64_t nowNs = StdSnapshotNowNs()) -> bool;
 
-}  // namespace Agni
+} // namespace Agni

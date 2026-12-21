@@ -28,65 +28,76 @@
 #include <unistd.h>
 #endif
 
-namespace Agni {
-namespace fs = std::filesystem;
+namespace Agni
+{
+namespace Fs = std::filesystem;
 
-namespace daemon_internal {
+namespace DaemonInternal
+{
 
-fs::path daemon_neutral_working_dir(const fs::path& fallback_exe) {
+auto DaemonNeutralWorkingDir(const Fs::path& fallbackExe) -> Fs::path
+{
 #ifdef _WIN32
     wchar_t buf[MAX_PATH + 1]{};
-    const UINT n = GetSystemDirectoryW(buf, MAX_PATH);
-    if (n > 0 && n < MAX_PATH) {
-        return fs::path(std::wstring(buf, n));
+    const UINT k_N = GetSystemDirectoryW(buf, MAX_PATH);
+    if (k_N > 0 && k_N < MAX_PATH)
+    {
+        return Fs::path(std::wstring(buf, k_N));
     }
-    const UINT wn = GetWindowsDirectoryW(buf, MAX_PATH);
-    if (wn > 0 && wn < MAX_PATH) {
-        return fs::path(std::wstring(buf, wn));
+    const UINT k_Wn = GetWindowsDirectoryW(buf, MAX_PATH);
+    if (k_Wn > 0 && k_Wn < MAX_PATH)
+    {
+        return Fs::path(std::wstring(buf, k_Wn));
     }
-    if (!fallback_exe.empty() && fallback_exe.has_parent_path()) {
-        return fallback_exe.parent_path();
+    if (!fallbackExe.empty() && fallbackExe.has_parent_path())
+    {
+        return fallbackExe.parent_path();
     }
     return {};
 #else
     (void)fallback_exe;
-    return fs::path("/");
+    return Fs::path("/");
 #endif
 }
 
-} // namespace daemon_internal
+} // namespace DaemonInternal
 
-bool daemon_spawn_server_process(const fs::path& compiler_exe, std::optional<uint64_t> idle_secs,
-                                 std::optional<uint64_t> max_rss_mib, uint32_t pool_slot) {
+auto daemon_spawn_server_process(const Fs::path& compilerExe, std::optional<uint64_t> idleSecs,
+                                 std::optional<uint64_t> maxRssMib, uint32_t poolSlot) -> bool
+{
 #ifdef _WIN32
-    std::wstring cmdline =
-        daemon_internal::quote_win_arg(compiler_exe.wstring()) + L" --daemon-serve";
-    if (pool_slot > 0) {
-        cmdline += L" --pool-slot=" + std::to_wstring(pool_slot);
+    std::wstring cmdline = DaemonInternal::QuoteWinArg(compilerExe.wstring()) + L" --daemon-serve";
+    if (poolSlot > 0)
+    {
+        cmdline += L" --pool-slot=" + std::to_wstring(poolSlot);
     }
-    if (idle_secs) {
-        cmdline += L" --idle-timeout=" + std::to_wstring(*idle_secs);
+    if (idleSecs)
+    {
+        cmdline += L" --idle-timeout=" + std::to_wstring(*idleSecs);
     }
-    if (max_rss_mib) {
-        cmdline += L" --max-rss-mib=" + std::to_wstring(*max_rss_mib);
+    if (maxRssMib)
+    {
+        cmdline += L" --max-rss-mib=" + std::to_wstring(*maxRssMib);
     }
-    const fs::path neutral_dir = daemon_internal::daemon_neutral_working_dir(compiler_exe);
-    const std::wstring neutral_wide = neutral_dir.wstring();
-    const wchar_t* cwd_arg = neutral_wide.empty() ? nullptr : neutral_wide.c_str();
+    const Fs::path k_NeutralDir = DaemonInternal::DaemonNeutralWorkingDir(compilerExe);
+    const std::wstring k_NeutralWide = k_NeutralDir.wstring();
+    const wchar_t* cwdArg = k_NeutralWide.empty() ? nullptr : k_NeutralWide.c_str();
     STARTUPINFOW si{};
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};
-    const DWORD base_flags = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP;
-    std::wstring cmd_copy = cmdline;
-    BOOL ok = CreateProcessW(compiler_exe.c_str(), cmd_copy.data(), nullptr, nullptr, FALSE,
-                             base_flags | CREATE_BREAKAWAY_FROM_JOB, nullptr, cwd_arg, &si, &pi);
-    if (!ok) {
+    const DWORD k_BaseFlags = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP;
+    std::wstring cmdCopy = cmdline;
+    BOOL ok = CreateProcessW(compilerExe.c_str(), cmdCopy.data(), nullptr, nullptr, FALSE,
+                             k_BaseFlags | CREATE_BREAKAWAY_FROM_JOB, nullptr, cwdArg, &si, &pi);
+    if (!ok)
+    {
         // Parent job object may disallow breakaway: retry without CREATE_BREAKAWAY_FROM_JOB.
-        cmd_copy = cmdline;
-        ok = CreateProcessW(compiler_exe.c_str(), cmd_copy.data(), nullptr, nullptr, FALSE,
-                            base_flags, nullptr, cwd_arg, &si, &pi);
+        cmdCopy = cmdline;
+        ok = CreateProcessW(compilerExe.c_str(), cmdCopy.data(), nullptr, nullptr, FALSE, k_BaseFlags, nullptr, cwdArg,
+                            &si, &pi);
     }
-    if (!ok) {
+    if (!ok)
+    {
         return false;
     }
     CloseHandle(pi.hThread);
@@ -96,33 +107,41 @@ bool daemon_spawn_server_process(const fs::path& compiler_exe, std::optional<uin
     std::vector<std::string> args;
     args.push_back(compiler_exe.string());
     args.push_back("--daemon-serve");
-    if (pool_slot > 0) {
+    if (pool_slot > 0)
+    {
         args.push_back("--pool-slot=" + std::to_string(pool_slot));
     }
-    if (idle_secs) {
+    if (idle_secs)
+    {
         args.push_back("--idle-timeout=" + std::to_string(*idle_secs));
     }
-    if (max_rss_mib) {
+    if (max_rss_mib)
+    {
         args.push_back("--max-rss-mib=" + std::to_string(*max_rss_mib));
     }
     const pid_t pid = ::fork();
-    if (pid < 0) {
+    if (pid < 0)
+    {
         return false;
     }
-    if (pid == 0) {
+    if (pid == 0)
+    {
         // Grandchild double-fork so the daemon is reparented to init (no zombies) and fully
         // detached from the caller's session & stdio pipes.
         (void)::setsid();
         const pid_t grand = ::fork();
-        if (grand != 0) {
+        if (grand != 0)
+        {
             ::_exit(grand < 0 ? 1 : 0);
         }
         const int devnull = ::open("/dev/null", O_RDWR);
-        if (devnull >= 0) {
+        if (devnull >= 0)
+        {
             (void)::dup2(devnull, 0);
             (void)::dup2(devnull, 1);
             (void)::dup2(devnull, 2);
-            if (devnull > 2) {
+            if (devnull > 2)
+            {
                 ::close(devnull);
             }
         }
@@ -130,7 +149,8 @@ bool daemon_spawn_server_process(const fs::path& compiler_exe, std::optional<uin
         (void)::chdir("/");
         std::vector<char*> cargv;
         cargv.reserve(args.size() + 1);
-        for (auto& a : args) {
+        for (auto& a : args)
+        {
             cargv.push_back(a.data());
         }
         cargv.push_back(nullptr);
@@ -139,37 +159,43 @@ bool daemon_spawn_server_process(const fs::path& compiler_exe, std::optional<uin
     }
     // Reap intermediate child immediately.
     int status = 0;
-    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR)
+    {
+    }
     return true;
 #endif
 }
 
-bool daemon_start_detached(const fs::path& compiler_exe, std::string_view build_id,
-                           std::optional<uint64_t> idle_secs, std::optional<uint64_t> max_rss_mib,
-                           uint32_t pool_slot) {
-    const std::string addr = daemon_endpoint_address(build_id, compiler_exe, pool_slot);
-    if (addr.empty()) {
+auto daemon_start_detached(const Fs::path& compilerExe, std::string_view buildId, std::optional<uint64_t> idleSecs,
+                           std::optional<uint64_t> maxRssMib, uint32_t poolSlot) -> bool
+{
+    const std::string k_Addr = daemon_endpoint_address(buildId, compilerExe, poolSlot);
+    if (k_Addr.empty())
+    {
         return false;
     }
     // Fast check if already running.
-    if (daemon_query_status(build_id, compiler_exe, pool_slot)) {
+    if (daemon_query_status(buildId, compilerExe, poolSlot))
+    {
         return true;
     }
 
-    std::optional<uint64_t> effective_idle = idle_secs;
-    if (!effective_idle && pool_slot > 0) {
-        effective_idle =
-            std::min<uint64_t>(resolve_daemon_idle_secs(), daemon_pool_worker_idle_secs);
+    std::optional<uint64_t> effectiveIdle = idleSecs;
+    if (!effectiveIdle && poolSlot > 0)
+    {
+        effectiveIdle = std::min<uint64_t>(resolve_daemon_idle_secs(), daemon_pool_worker_idle_secs);
     }
-    if (!daemon_spawn_server_process(compiler_exe, effective_idle, max_rss_mib, pool_slot)) {
+    if (!daemon_spawn_server_process(compilerExe, effectiveIdle, maxRssMib, poolSlot))
+    {
         return false;
     }
 
     // Poll until the spawned daemon binds and answers STATUS (bounded wait).
-    const auto deadline =
-        std::chrono::steady_clock::now() + std::chrono::milliseconds(daemon_spawn_wait_ms);
-    while (std::chrono::steady_clock::now() < deadline) {
-        if (daemon_query_status(build_id, compiler_exe, pool_slot)) {
+    const auto k_Deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(daemon_spawn_wait_ms);
+    while (std::chrono::steady_clock::now() < k_Deadline)
+    {
+        if (daemon_query_status(buildId, compilerExe, poolSlot))
+        {
             return true;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -177,11 +203,13 @@ bool daemon_start_detached(const fs::path& compiler_exe, std::string_view build_
     return false;
 }
 
-void daemon_close_inherited_fds() noexcept {
+void daemon_close_inherited_fds() noexcept
+{
 #ifndef _WIN32
     const long max_fd = ::sysconf(_SC_OPEN_MAX);
     const int limit = max_fd > 3 ? static_cast<int>(std::min<long>(max_fd, 4096L)) : 256;
-    for (int fd = 3; fd < limit; ++fd) {
+    for (int fd = 3; fd < limit; ++fd)
+    {
         ::close(fd);
     }
 #endif

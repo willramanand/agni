@@ -9,144 +9,172 @@
 #include <unistd.h>
 #endif
 
-namespace Agni::daemon_internal {
+namespace Agni::DaemonInternal
+{
 
-CompileWorker::CompileWorker(CompileWorkerContext ctx) : ctx_(std::move(ctx)) {}
-
-CompileWorker::~CompileWorker() {
-    stop_and_join();
+CompileWorker::CompileWorker(CompileWorkerContext ctx) : m_Ctx(std::move(ctx))
+{
 }
 
-int64_t CompileWorker::elapsed_since_start_ms() const {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(
-               std::chrono::steady_clock::now() - ctx_.started)
+CompileWorker::~CompileWorker()
+{
+    StopAndJoin();
+}
+
+auto CompileWorker::ElapsedSinceStartMs() const -> int64_t
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - m_Ctx.m_Started)
         .count();
 }
 
-void CompileWorker::close_pending_item(PendingCompile& item) {
+void CompileWorker::ClosePendingItem(PendingCompile& item)
+{
 #ifdef _WIN32
-    if (item.pipe != INVALID_HANDLE_VALUE) {
-        DisconnectNamedPipe(item.pipe);
-        CloseHandle(item.pipe);
-        item.pipe = INVALID_HANDLE_VALUE;
+    if (item.m_Pipe != INVALID_HANDLE_VALUE)
+    {
+        DisconnectNamedPipe(item.m_Pipe);
+        CloseHandle(item.m_Pipe);
+        item.m_Pipe = INVALID_HANDLE_VALUE;
     }
 #else
-    if (item.client_fd >= 0) {
+    if (item.client_fd >= 0)
+    {
         ::close(item.client_fd);
         item.client_fd = -1;
     }
 #endif
 }
 
-bool CompileWorker::can_enqueue() {
-    const std::lock_guard<std::mutex> lock(queue_mu_);
-    return compile_queue_.size() < daemon_max_queued_compiles;
+auto CompileWorker::CanEnqueue() -> bool
+{
+    const std::lock_guard<std::mutex> k_Lock(m_QueueMu);
+    return m_CompileQueue.size() < k_DaemonMaxQueuedCompiles;
 }
 
-bool CompileWorker::try_enqueue(PendingCompile item) {
+auto CompileWorker::TryEnqueue(PendingCompile item) -> bool
+{
     bool queued = false;
     {
-        const std::lock_guard<std::mutex> lock(queue_mu_);
-        if (compile_queue_.size() < daemon_max_queued_compiles) {
-            compile_queue_.push_back(std::move(item));
-            ctx_.last_activity_ms.store(elapsed_since_start_ms(), std::memory_order_release);
-            ctx_.inflight_compiles.fetch_add(1, std::memory_order_acq_rel);
+        const std::lock_guard<std::mutex> k_Lock(m_QueueMu);
+        if (m_CompileQueue.size() < k_DaemonMaxQueuedCompiles)
+        {
+            m_CompileQueue.push_back(std::move(item));
+            m_Ctx.m_LastActivityMs.store(ElapsedSinceStartMs(), std::memory_order_release);
+            m_Ctx.m_InflightCompiles.fetch_add(1, std::memory_order_acq_rel);
             queued = true;
         }
     }
-    if (queued) {
-        queue_cv_.notify_one();
+    if (queued)
+    {
+        m_QueueCv.notify_one();
     }
     return queued;
 }
 
-void CompileWorker::start() {
-    worker_ = std::thread([this]() { run(); });
+void CompileWorker::Start()
+{
+    m_Worker = std::thread(
+        [this]()
+        {
+            Run();
+        });
 }
 
-void CompileWorker::stop_and_join() {
+void CompileWorker::StopAndJoin()
+{
     std::deque<PendingCompile> leftover;
     {
-        const std::lock_guard<std::mutex> lock(queue_mu_);
-        queue_shutdown_ = true;
-        leftover.swap(compile_queue_);
+        const std::lock_guard<std::mutex> k_Lock(m_QueueMu);
+        m_QueueShutdown = true;
+        leftover.swap(m_CompileQueue);
     }
-    queue_cv_.notify_all();
-    for (auto& item : leftover) {
-        close_pending_item(item);
-        ctx_.inflight_compiles.fetch_sub(1, std::memory_order_acq_rel);
+    m_QueueCv.notify_all();
+    for (auto& item : leftover)
+    {
+        ClosePendingItem(item);
+        m_Ctx.m_InflightCompiles.fetch_sub(1, std::memory_order_acq_rel);
     }
-    if (worker_.joinable()) {
-        worker_.join();
+    if (m_Worker.joinable())
+    {
+        m_Worker.join();
     }
 }
 
-void CompileWorker::run() {
-    for (;;) {
+void CompileWorker::Run()
+{
+    for (;;)
+    {
         PendingCompile item;
         {
-            std::unique_lock<std::mutex> lock(queue_mu_);
-            queue_cv_.wait(lock, [&] {
-                return queue_shutdown_ || ctx_.stop_requested.load(std::memory_order_acquire) ||
-                       !compile_queue_.empty();
-            });
-            if (ctx_.stop_requested.load(std::memory_order_acquire)) {
+            std::unique_lock<std::mutex> lock(m_QueueMu);
+            m_QueueCv.wait(lock,
+                           [&]
+                           {
+                               return m_QueueShutdown || m_Ctx.m_StopRequested.load(std::memory_order_acquire) ||
+                                      !m_CompileQueue.empty();
+                           });
+            if (m_Ctx.m_StopRequested.load(std::memory_order_acquire))
+            {
                 std::deque<PendingCompile> dropped;
-                dropped.swap(compile_queue_);
+                dropped.swap(m_CompileQueue);
                 lock.unlock();
-                for (auto& d : dropped) {
-                    close_pending_item(d);
-                    ctx_.inflight_compiles.fetch_sub(1, std::memory_order_acq_rel);
+                for (auto& d : dropped)
+                {
+                    ClosePendingItem(d);
+                    m_Ctx.m_InflightCompiles.fetch_sub(1, std::memory_order_acq_rel);
                 }
                 break;
             }
-            if (compile_queue_.empty()) {
-                if (queue_shutdown_) {
+            if (m_CompileQueue.empty())
+            {
+                if (m_QueueShutdown)
+                {
                     break;
                 }
                 continue;
             }
-            item = std::move(compile_queue_.front());
-            compile_queue_.pop_front();
+            item = std::move(m_CompileQueue.front());
+            m_CompileQueue.pop_front();
         }
         {
-            struct InflightGuard {
-                PendingCompile& pending;
-                CompileWorker& self;
-                ~InflightGuard() {
-                    CompileWorker::close_pending_item(pending);
-                    self.ctx_.last_activity_ms.store(self.elapsed_since_start_ms(),
-                                                     std::memory_order_release);
-                    self.ctx_.inflight_compiles.fetch_sub(1, std::memory_order_acq_rel);
+            struct InflightGuard
+            {
+                PendingCompile& m_Pending;
+                CompileWorker& m_Self;
+                ~InflightGuard()
+                {
+                    CompileWorker::ClosePendingItem(m_Pending);
+                    m_Self.m_Ctx.m_LastActivityMs.store(m_Self.ElapsedSinceStartMs(), std::memory_order_release);
+                    m_Self.m_Ctx.m_InflightCompiles.fetch_sub(1, std::memory_order_acq_rel);
                 }
-            } inflight_guard{item, *this};
-            DaemonCompileResp cresp = ctx_.handler(item.req);
-            const uint64_t served =
-                ctx_.requests_served.fetch_add(1, std::memory_order_acq_rel) + 1;
-            cresp.requests_served = served;
+            } inflightGuard{item, *this};
+            DaemonCompileResp cresp = m_Ctx.m_Handler(item.m_Req);
+            const uint64_t k_Served = m_Ctx.m_RequestsServed.fetch_add(1, std::memory_order_acq_rel) + 1;
+            cresp.requests_served = k_Served;
             cresp.rss_mib = daemon_current_rss_mib();
-            cresp.cache_entries = ctx_.cache_count ? ctx_.cache_count() : 0;
-            if (const auto body = encode_compile_resp(cresp)) {
-                if (const auto resp_bytes =
-                        encode_daemon_frame(DaemonMsgType::CompileResp, *body)) {
+            cresp.cache_entries = m_Ctx.m_CacheCount ? m_Ctx.m_CacheCount() : 0;
+            if (const auto k_Body = encode_compile_resp(cresp))
+            {
+                if (const auto k_RespBytes = encode_daemon_frame(DaemonMsgType::CompileResp, *k_Body))
+                {
 #ifdef _WIN32
-                    if (pipe_write_exact_overlapped(item.pipe, resp_bytes->data(),
-                                                    resp_bytes->size(), 30000)) {
-                        pipe_wait_client_close_bounded(item.pipe, 500);
+                    if (PipeWriteExactOverlapped(item.m_Pipe, k_RespBytes->data(), k_RespBytes->size(), 30000))
+                    {
+                        PipeWaitClientCloseBounded(item.m_Pipe, 500);
                     }
 #else
-                    (void)fd_write_exact(item.client_fd, resp_bytes->data(),
-                                         resp_bytes->size(), 30000);
+                    (void)fd_write_exact(item.client_fd, resp_bytes->data(), resp_bytes->size(), 30000);
 #endif
                 }
             }
         }
-        if (!ctx_.stop_requested.load(std::memory_order_acquire) &&
-            ctx_.check_rss_guardrail()) {
-            ctx_.stop_requested.store(true, std::memory_order_release);
-            queue_cv_.notify_all();
+        if (!m_Ctx.m_StopRequested.load(std::memory_order_acquire) && m_Ctx.m_CheckRssGuardrail())
+        {
+            m_Ctx.m_StopRequested.store(true, std::memory_order_release);
+            m_QueueCv.notify_all();
 #ifdef _WIN32
-            if (HANDLE ev = ctx_.stop_event.load(std::memory_order_acquire)) {
+            if (HANDLE ev = m_Ctx.m_StopEvent.load(std::memory_order_acquire))
+            {
                 SetEvent(ev);
             }
 #endif
@@ -154,4 +182,4 @@ void CompileWorker::run() {
     }
 }
 
-} // namespace Agni::daemon_internal
+} // namespace Agni::DaemonInternal

@@ -5,10 +5,10 @@
 #include <optional>
 #include <string>
 
-namespace Agni::project::internal {
+namespace Agni::Project::Internal
+{
 
-std::optional<std::string> BoundedFileDigest(const std::filesystem::path& file,
-                                             uintmax_t limit,
-                                             bool* dynamic_crt = nullptr);
+auto BoundedFileDigest(const std::filesystem::path& file, uintmax_t limit, bool* dynamicCrt = nullptr)
+    -> std::optional<std::string>;
 
-}  // namespace Agni::project::internal
+} // namespace Agni::Project::Internal

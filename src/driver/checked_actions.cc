@@ -112,7 +112,7 @@ bool CheckDocumentation(FileSession& session, Program& program) {
   if (file_request.doc_check) {
     // Opt-in (D309): plain checks and builds never build doc data.
     active = "docs";
-    for (auto& d : doc::CheckDocs(program, file_request.std_root)) {
+    for (auto& d : Doc::CheckDocs(program, file_request.std_root)) {
       (d.m_Code.starts_with('W') ? source.m_Warnings : source.m_Diagnostics)
           .push_back(std::move(d));
     }
@@ -124,7 +124,7 @@ bool CheckDocumentation(FileSession& session, Program& program) {
   }
   if (file_request.check_conventions) {
     active = "conventions";
-    for (auto& d : doc::CheckConventions(program, file_request.std_root)) {
+    for (auto& d : Doc::CheckConventions(program, file_request.std_root)) {
       (d.m_Code.starts_with('W') ? source.m_Warnings : source.m_Diagnostics)
           .push_back(std::move(d));
     }
@@ -142,8 +142,8 @@ int WriteDocumentation(FileSession& session, const FilePlan& file_plan,
   auto& file_request = session.file_request;
   auto& source = session.source;
   auto& checks = session.checks;
-  doc::SourceTexts sources;
-  const auto text = doc::DocJson(program, file_plan.source_plan.get(),
+  Doc::SourceTexts sources;
+  const auto text = Doc::DocJson(program, file_plan.source_plan.get(),
                                  file_request.html_format ? &sources : nullptr);
   progress::stop();
   source.Report(false, checks, "check",
@@ -151,9 +151,9 @@ int WriteDocumentation(FileSession& session, const FilePlan& file_plan,
   if (file_request.html_format) {
     // Site pages from the same JSON (one source of truth, history.md#crux-doc
     // step 6).
-    auto site = doc::RenderSite(text, sources);
-    if (site.error) {
-      RecordError(source, "E0005", *site.error);
+    auto site = Doc::RenderSite(text, sources);
+    if (site.m_Error) {
+      RecordError(source, "E0005", *site.m_Error);
       return 1;
     }
     std::error_code root_ec;
@@ -161,14 +161,14 @@ int WriteDocumentation(FileSession& session, const FilePlan& file_plan,
     const auto root =
         (root_ec ? file_request.doc_out : abs_root).lexically_normal();
     for (const auto& page :
-         site.pages) {  // check every page before writing any
-      const auto place = (root / fs::path(page.path)).lexically_normal();
+         site.m_Pages) {  // check every page before writing any
+      const auto place = (root / fs::path(page.m_Path)).lexically_normal();
       const auto inside = place.lexically_relative(
           root.has_filename() ? root : root.parent_path());
-      if (fs::path(page.path).is_absolute() || inside.empty() ||
+      if (fs::path(page.m_Path).is_absolute() || inside.empty() ||
           *inside.begin() == "..") {
         RecordError(source, "E0005",
-                    "doc page path leaves the output directory: " + page.path);
+                    "doc page path leaves the output directory: " + page.m_Path);
         return 1;
       }
       if (output_guard.Protects(place)) {
@@ -177,9 +177,9 @@ int WriteDocumentation(FileSession& session, const FilePlan& file_plan,
         return 1;
       }
     }
-    for (const auto& page : site.pages) {
+    for (const auto& page : site.m_Pages) {
       if (auto wr = TryWriteWholeFile(
-              (root / fs::path(page.path)).lexically_normal(), page.html);
+              (root / fs::path(page.m_Path)).lexically_normal(), page.m_Html);
           !wr) {
         RecordError(source, "E9000", wr.error());
         return 1;

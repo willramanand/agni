@@ -48,13 +48,13 @@ namespace {
 
 std::atomic<bool> g_is_server_process{false};
 
-using daemon_internal::ascii_iequals;
-using daemon_internal::ascii_istarts_with;
-using daemon_internal::current_user_identity;
+using DaemonInternal::AsciiIequals;
+using DaemonInternal::AsciiIstartsWith;
+using DaemonInternal::CurrentUserIdentity;
 #ifdef _WIN32
-using daemon_internal::query_process_identity;
-using daemon_internal::utf16_to_utf8;
-using daemon_internal::WindowsProcessIdentity;
+using DaemonInternal::QueryProcessIdentity;
+using DaemonInternal::Utf16ToUtf8;
+using DaemonInternal::WindowsProcessIdentity;
 #endif
 
 std::optional<uint64_t> parse_u64_env(std::string_view text) {
@@ -118,14 +118,14 @@ std::string daemon_endpoint_key_for_identity(std::string_view build_id,
 
 std::string daemon_endpoint_key(std::string_view build_id, const fs::path& compiler_exe,
                                 uint32_t pool_slot) {
-    const std::string user = current_user_identity();
+    const std::string user = CurrentUserIdentity();
     uint32_t integrity_rid = 0;
     bool elevated = false;
 #ifdef _WIN32
     WindowsProcessIdentity self_id;
-    if (query_process_identity(GetCurrentProcess(), self_id)) {
-        integrity_rid = static_cast<uint32_t>(self_id.integrity_rid);
-        elevated = self_id.elevated;
+    if (QueryProcessIdentity(GetCurrentProcess(), self_id)) {
+        integrity_rid = static_cast<uint32_t>(self_id.m_IntegrityRid);
+        elevated = self_id.m_Elevated;
     }
 #endif
     return daemon_endpoint_key_for_identity(build_id, compiler_exe, user, integrity_rid, elevated,
@@ -184,11 +184,11 @@ std::optional<bool> daemon_env_enabled() {
     if (!val || !*val || (*val)->empty()) {
         return std::nullopt;
     }
-    if (ascii_iequals(**val, "1") || ascii_iequals(**val, "on") || ascii_iequals(**val, "auto") ||
-        ascii_iequals(**val, "true")) {
+    if (AsciiIequals(**val, "1") || AsciiIequals(**val, "on") || AsciiIequals(**val, "auto") ||
+        AsciiIequals(**val, "true")) {
         return true;
     }
-    if (ascii_iequals(**val, "0") || ascii_iequals(**val, "off") || ascii_iequals(**val, "false")) {
+    if (AsciiIequals(**val, "0") || AsciiIequals(**val, "off") || AsciiIequals(**val, "false")) {
         return false;
     }
     return std::nullopt;
@@ -243,9 +243,9 @@ bool daemon_should_bypass(int argc, const char* const* argv) {
     // Bypass whenever any AGNI_INTERNAL_* env var is set EXCEPT an explicit
     // safe allowlist so `static const` latched fault/limit hooks can never poison the daemon.
     auto is_safe_internal_var = [](std::string_view key) {
-        return ascii_iequals(key, "AGNI_INTERNAL_VENDOR_ROOT") ||
-               ascii_iequals(key, "AGNI_INTERNAL_NOOP_CHECKED") ||
-               ascii_iequals(key, "AGNI_INTERNAL_TIMINGS_ORIGIN");
+        return AsciiIequals(key, "AGNI_INTERNAL_VENDOR_ROOT") ||
+               AsciiIequals(key, "AGNI_INTERNAL_NOOP_CHECKED") ||
+               AsciiIequals(key, "AGNI_INTERNAL_TIMINGS_ORIGIN");
     };
     bool has_unsafe_internal = false;
 #ifdef _WIN32
@@ -261,8 +261,8 @@ bool daemon_should_bypass(int argc, const char* const* argv) {
             if (eq == std::wstring_view::npos || eq == 0) {
                 continue;
             }
-            const std::string key = utf16_to_utf8(entry.substr(0, eq));
-            if (ascii_istarts_with(key, "AGNI_INTERNAL_") && !is_safe_internal_var(key)) {
+            const std::string key = Utf16ToUtf8(entry.substr(0, eq));
+            if (AsciiIstartsWith(key, "AGNI_INTERNAL_") && !is_safe_internal_var(key)) {
                 const std::wstring_view val = entry.substr(eq + 1);
                 if (!val.empty()) {
                     has_unsafe_internal = true;
@@ -325,13 +325,13 @@ bool is_daemon_forwarded_env_key(std::string_view key) {
     if (key.empty()) {
         return false;
     }
-    if (ascii_istarts_with(key, "AGNI_")) {
+    if (AsciiIstartsWith(key, "AGNI_")) {
         // Never forward daemon transport/toggle vars that could recurse or confuse endpoint state.
-        if (ascii_iequals(key, "AGNI_DAEMON") || ascii_iequals(key, "AGNI_DAEMON_ID") ||
-            ascii_iequals(key, "AGNI_DAEMON_SOCKET") ||
-            ascii_iequals(key, "AGNI_DAEMON_IDLE_SECS") ||
-            ascii_iequals(key, "AGNI_DAEMON_MAX_RSS_MIB") ||
-            ascii_iequals(key, "AGNI_DAEMON_MAX_WORKERS")) {
+        if (AsciiIequals(key, "AGNI_DAEMON") || AsciiIequals(key, "AGNI_DAEMON_ID") ||
+            AsciiIequals(key, "AGNI_DAEMON_SOCKET") ||
+            AsciiIequals(key, "AGNI_DAEMON_IDLE_SECS") ||
+            AsciiIequals(key, "AGNI_DAEMON_MAX_RSS_MIB") ||
+            AsciiIequals(key, "AGNI_DAEMON_MAX_WORKERS")) {
             return false;
         }
         return true;
@@ -372,7 +372,7 @@ bool is_daemon_forwarded_env_key(std::string_view key) {
         "LC_ALL",
     };
     for (const auto allowed : kAllowed) {
-        if (ascii_iequals(key, allowed)) {
+        if (AsciiIequals(key, allowed)) {
             return true;
         }
     }
@@ -398,11 +398,11 @@ std::vector<std::pair<std::string, std::string>> collect_daemon_client_env() {
         if (eq == std::wstring_view::npos || eq == 0) {
             continue;
         }
-        std::string key = utf16_to_utf8(entry.substr(0, eq));
+        std::string key = Utf16ToUtf8(entry.substr(0, eq));
         if (!is_daemon_forwarded_env_key(key)) {
             continue;
         }
-        std::string val = utf16_to_utf8(entry.substr(eq + 1));
+        std::string val = Utf16ToUtf8(entry.substr(eq + 1));
         env.emplace_back(std::move(key), std::move(val));
         if (env.size() >= daemon_max_env_count) {
             break;

@@ -475,7 +475,7 @@ std::shared_ptr<Analysis> AnalyzeOnce(
           source.m_Warnings.push_back(std::move(d));
         }
       }
-      for (auto& d : doc::CheckDocs(*result->program, {}, &source)) {
+      for (auto& d : Doc::CheckDocs(*result->program, {}, &source)) {
         if (d.m_Code != "W0700") {
           source.m_Warnings.push_back(std::move(d));
         }

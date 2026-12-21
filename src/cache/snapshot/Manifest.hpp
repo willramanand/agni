@@ -7,11 +7,11 @@
 #include "cache/snapshot/SnapshotStore.hpp"
 #include "source/ExportRoute.hpp"
 
-namespace Agni::snapshot_internal {
+namespace Agni::SnapshotInternal
+{
 
-Digest ComputeSnapshotMac(const Digest& secret, std::string_view header16,
-                          std::string_view payload);
-Digest ComputeManifestDigest(const std::vector<StdSnapshotUnitIndex>& units,
-                             const std::vector<ModuleExportRoute>& routes);
+auto ComputeSnapshotMac(const Digest& secret, std::string_view header16, std::string_view payload) -> Digest;
+auto ComputeManifestDigest(const std::vector<StdSnapshotUnitIndex>& units, const std::vector<ModuleExportRoute>& routes)
+    -> Digest;
 
-}  // namespace Agni::snapshot_internal
+} // namespace Agni::SnapshotInternal

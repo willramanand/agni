@@ -1,4 +1,3 @@
-
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
@@ -17,201 +16,223 @@
 #include "cache/StdlibFormat.hpp"
 #include "platform/Files.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
-namespace fs = std::filesystem;
+namespace Fs = std::filesystem;
 
-using stdlib_internal::AtomicPublishBestEffort;
-using stdlib_internal::HashRegularFile;
-using stdlib_internal::StreamRegularFile;
-using stdlib_internal::TouchMtimeBestEffort;
-using stdlib_internal::UniqueTempSuffix;
-using stdlib_internal::WriteAndPublishBestEffort;
+using StdlibInternal::AtomicPublishBestEffort;
+using StdlibInternal::HashRegularFile;
+using StdlibInternal::StreamRegularFile;
+using StdlibInternal::TouchMtimeBestEffort;
+using StdlibInternal::UniqueTempSuffix;
+using StdlibInternal::WriteAndPublishBestEffort;
 
-std::optional<FileDigest> StdlibCache::MaterializeObject(
-    const Digest& cgu_key, const fs::path& local_dest,
-    uint64_t* bytes_streamed) const {
-  if (!enabled_) {
-    return std::nullopt;
-  }
-  const std::string hex = ToHex(ObjectKey(secret_, cgu_key));
-  const fs::path shard = fs::path("obj") / hex.substr(0, 2);
-  if (!CheckDirSafe(shard)) {
-    return std::nullopt;
-  }
-  const fs::path meta_file = root_ / shard / (hex + ".sha");
-  const fs::path obj_file = root_ / shard / (hex + ".obj");
-  std::error_code ec;
-  if (!fs::is_regular_file(fs::symlink_status(meta_file, ec)) || ec) {
-    return std::nullopt;
-  }
-  const auto meta_read = ReadBounded(meta_file, kStdCacheMaxMetaBytes);
-  if (meta_read.m_Status != BoundedRead::Status::Ok) {
-    return std::nullopt;
-  }
-  const auto meta = ParseStdObjectMeta(secret_, meta_read.m_Text);
-  if (!meta) {
-    return std::nullopt;
-  }
-  // Single-pass verified stream-copy into a unique staged file in
-  // `local_dest.parent_path()`, eliminating both shared-inode hardlink
-  // hazards across trust boundaries and any verify-then-copy TOCTOU.
-  if (!fs::exists(local_dest.parent_path(), ec)) {
-    ec.clear();
-    fs::create_directories(local_dest.parent_path(), ec);
-    if (ec) {
-      return std::nullopt;
+auto StdlibCache::MaterializeObject(const Digest& cguKey, const Fs::path& localDest, uint64_t* bytesStreamed) const
+    -> std::optional<FileDigest>
+{
+    if (!m_Enabled)
+    {
+        return std::nullopt;
     }
-  }
-  const fs::path staged =
-      local_dest.parent_path() /
-      ("." + local_dest.filename().string() + ".std-" + UniqueTempSuffix());
-  const auto hashed = StreamRegularFile(obj_file, meta->size, &secret_, &staged,
-                                        bytes_streamed);
-  if (!hashed || hashed->size != meta->size ||
-      !DigestEqual(hashed->raw, meta->blake3)) {
-    fs::remove(staged, ec);
-    return std::nullopt;
-  }
-  if (!AtomicPublishBestEffort(staged, local_dest)) {
-    // Concurrent writer may have already published the exact same content at
-    // `local_dest`.
-    const auto existing = StreamRegularFile(local_dest, meta->size, &secret_,
-                                            nullptr, bytes_streamed);
-    if (!existing || existing->size != meta->size ||
-        !DigestEqual(existing->raw, meta->blake3)) {
-      return std::nullopt;
+    const std::string k_Hex = ToHex(ObjectKey(m_Secret, cguKey));
+    const Fs::path k_Shard = Fs::path("obj") / k_Hex.substr(0, 2);
+    if (!CheckDirSafe(k_Shard))
+    {
+        return std::nullopt;
     }
-  }
-  // Touch only `.sha` (1 syscall instead of 2): LRU group age uses max(mtime)
-  // across files.
-  TouchMtimeBestEffort(meta_file);
-  return FileDigest{hashed->product, meta->size};
-}
-
-void StdlibCache::PublishObject(const Digest& cgu_key,
-                                const fs::path& local_object,
-                                uint64_t expected_size) const {
-  if (!enabled_ || expected_size > kStdCacheMaxObjBytes) {
-    return;
-  }
-  const std::string hex = ToHex(ObjectKey(secret_, cgu_key));
-  const fs::path shard = fs::path("obj") / hex.substr(0, 2);
-  if (!CheckDirSafe(shard)) {
-    return;
-  }
-  const fs::path dir = root_ / shard;
-  const fs::path obj_file = dir / (hex + ".obj");
-  const fs::path meta_file = dir / (hex + ".sha");
-  // Skip redundant write only if an existing entry is valid AND its .obj
-  // bytes hash to meta->blake3 (so a same-size corrupted .obj self-heals on
-  // rebuild!).
-  std::error_code ec;
-  if (fs::is_regular_file(fs::symlink_status(meta_file, ec)) && !ec &&
-      fs::is_regular_file(fs::symlink_status(obj_file, ec)) && !ec &&
-      fs::file_size(obj_file, ec) == expected_size && !ec) {
-    const auto meta_read = ReadBounded(meta_file, kStdCacheMaxMetaBytes);
-    if (meta_read.m_Status == BoundedRead::Status::Ok) {
-      if (const auto meta = ParseStdObjectMeta(secret_, meta_read.m_Text);
-          meta && meta->size == expected_size) {
-        const auto existing =
-            HashRegularFile(obj_file, expected_size, nullptr);
-        if (existing && existing->size == expected_size &&
-            DigestEqual(existing->raw, meta->blake3)) {
-          return;
+    const Fs::path k_MetaFile = m_Root / k_Shard / (k_Hex + ".sha");
+    const Fs::path k_ObjFile = m_Root / k_Shard / (k_Hex + ".obj");
+    std::error_code ec;
+    if (!Fs::is_regular_file(Fs::symlink_status(k_MetaFile, ec)) || ec)
+    {
+        return std::nullopt;
+    }
+    const auto k_MetaRead = ReadBounded(k_MetaFile, k_StdCacheMaxMetaBytes);
+    if (k_MetaRead.m_Status != BoundedRead::Status::Ok)
+    {
+        return std::nullopt;
+    }
+    const auto k_Meta = ParseStdObjectMeta(m_Secret, k_MetaRead.m_Text);
+    if (!k_Meta)
+    {
+        return std::nullopt;
+    }
+    // Single-pass verified stream-copy into a unique staged file in
+    // `local_dest.parent_path()`, eliminating both shared-inode hardlink
+    // hazards across trust boundaries and any verify-then-copy TOCTOU.
+    if (!Fs::exists(localDest.parent_path(), ec))
+    {
+        ec.clear();
+        Fs::create_directories(localDest.parent_path(), ec);
+        if (ec)
+        {
+            return std::nullopt;
         }
-      }
     }
-  }
-  fs::create_directories(dir, ec);
-  if (ec) {
-    return;
-  }
-  const fs::path staged_obj =
-      dir / ("." + hex + ".obj.tmp-" + UniqueTempSuffix());
-  const auto hashed =
-      StreamRegularFile(local_object, expected_size, nullptr, &staged_obj);
-  if (!hashed || hashed->size != expected_size) {
-    fs::remove(staged_obj, ec);
-    return;
-  }
-  if (!AtomicPublishBestEffort(staged_obj, obj_file)) {
-    return;
-  }
-  const std::string meta_text =
-      FormatStdObjectMeta(secret_, StdObjectMeta{expected_size, hashed->raw});
-  if (WriteAndPublishBestEffort(meta_file, meta_text)) {
-    const uint64_t budget = ResolveStdlibCacheMaxBytes();
-    if (budget > 0) {
-      const uint64_t threshold = std::min<uint64_t>(
-          std::max<uint64_t>(budget / 4, uint64_t{64} << 10),
-          uint64_t{4} << 20);
-      const uint64_t acc =
-          written_bytes_.fetch_add(expected_size, std::memory_order_relaxed) +
-          expected_size;
-      if (acc >= threshold) {
-        written_bytes_.store(0, std::memory_order_relaxed);
-        MaybeTrim();
-      }
+    const Fs::path k_Staged =
+        localDest.parent_path() / ("." + localDest.filename().string() + ".std-" + UniqueTempSuffix());
+    const auto k_Hashed = StreamRegularFile(k_ObjFile, k_Meta->m_Size, &m_Secret, &k_Staged, bytesStreamed);
+    if (!k_Hashed || k_Hashed->m_Size != k_Meta->m_Size || !DigestEqual(k_Hashed->m_Raw, k_Meta->m_Blake3))
+    {
+        Fs::remove(k_Staged, ec);
+        return std::nullopt;
     }
-  }
+    if (!AtomicPublishBestEffort(k_Staged, localDest))
+    {
+        // Concurrent writer may have already published the exact same content at
+        // `local_dest`.
+        const auto k_Existing = StreamRegularFile(localDest, k_Meta->m_Size, &m_Secret, nullptr, bytesStreamed);
+        if (!k_Existing || k_Existing->m_Size != k_Meta->m_Size || !DigestEqual(k_Existing->m_Raw, k_Meta->m_Blake3))
+        {
+            return std::nullopt;
+        }
+    }
+    // Touch only `.sha` (1 syscall instead of 2): LRU group age uses max(mtime)
+    // across files.
+    TouchMtimeBestEffort(k_MetaFile);
+    return FileDigest{k_Hashed->m_Product, k_Meta->m_Size};
 }
 
-std::optional<std::vector<std::string>> StdlibCache::GetCallees(
-    const Digest& base_key) const {
-  if (!enabled_) {
-    return std::nullopt;
-  }
-  const std::string hex = ToHex(ObjectKey(secret_, base_key));
-  const fs::path shard = fs::path("copy") / hex.substr(0, 2);
-  if (!CheckDirSafe(shard)) {
-    return std::nullopt;
-  }
-  const fs::path file = root_ / shard / (hex + ".callees");
-  std::error_code ec;
-  if (!fs::is_regular_file(fs::symlink_status(file, ec)) || ec) {
-    return std::nullopt;
-  }
-  const auto read = ReadBounded(file, kStdCacheMaxCalleesBytes);
-  if (read.m_Status != BoundedRead::Status::Ok) {
-    return std::nullopt;
-  }
-  auto parsed = ParseStdCallees(secret_, read.m_Text, kStdCacheMaxCalleesBytes);
-  if (parsed) {
-    TouchMtimeBestEffort(file);
-  }
-  return parsed;
+void StdlibCache::PublishObject(const Digest& cguKey, const Fs::path& localObject, uint64_t expectedSize) const
+{
+    if (!m_Enabled || expectedSize > k_StdCacheMaxObjBytes)
+    {
+        return;
+    }
+    const std::string k_Hex = ToHex(ObjectKey(m_Secret, cguKey));
+    const Fs::path k_Shard = Fs::path("obj") / k_Hex.substr(0, 2);
+    if (!CheckDirSafe(k_Shard))
+    {
+        return;
+    }
+    const Fs::path k_Dir = m_Root / k_Shard;
+    const Fs::path k_ObjFile = k_Dir / (k_Hex + ".obj");
+    const Fs::path k_MetaFile = k_Dir / (k_Hex + ".sha");
+    // Skip redundant write only if an existing entry is valid AND its .obj
+    // bytes hash to meta->blake3 (so a same-size corrupted .obj self-heals on
+    // rebuild!).
+    std::error_code ec;
+    if (Fs::is_regular_file(Fs::symlink_status(k_MetaFile, ec)) && !ec &&
+        Fs::is_regular_file(Fs::symlink_status(k_ObjFile, ec)) && !ec && Fs::file_size(k_ObjFile, ec) == expectedSize &&
+        !ec)
+    {
+        const auto k_MetaRead = ReadBounded(k_MetaFile, k_StdCacheMaxMetaBytes);
+        if (k_MetaRead.m_Status == BoundedRead::Status::Ok)
+        {
+            if (const auto k_Meta = ParseStdObjectMeta(m_Secret, k_MetaRead.m_Text);
+                k_Meta && k_Meta->m_Size == expectedSize)
+            {
+                const auto k_Existing = HashRegularFile(k_ObjFile, expectedSize, nullptr);
+                if (k_Existing && k_Existing->m_Size == expectedSize &&
+                    DigestEqual(k_Existing->m_Raw, k_Meta->m_Blake3))
+                {
+                    return;
+                }
+            }
+        }
+    }
+    Fs::create_directories(k_Dir, ec);
+    if (ec)
+    {
+        return;
+    }
+    const Fs::path k_StagedObj = k_Dir / ("." + k_Hex + ".obj.tmp-" + UniqueTempSuffix());
+    const auto k_Hashed = StreamRegularFile(localObject, expectedSize, nullptr, &k_StagedObj);
+    if (!k_Hashed || k_Hashed->m_Size != expectedSize)
+    {
+        Fs::remove(k_StagedObj, ec);
+        return;
+    }
+    if (!AtomicPublishBestEffort(k_StagedObj, k_ObjFile))
+    {
+        return;
+    }
+    const std::string k_MetaText = FormatStdObjectMeta(m_Secret, StdObjectMeta{expectedSize, k_Hashed->m_Raw});
+    if (WriteAndPublishBestEffort(k_MetaFile, k_MetaText))
+    {
+        const uint64_t k_Budget = ResolveStdlibCacheMaxBytes();
+        if (k_Budget > 0)
+        {
+            const uint64_t k_Threshold =
+                std::min<uint64_t>(std::max<uint64_t>(k_Budget / 4, uint64_t{64} << 10), uint64_t{4} << 20);
+            const uint64_t k_Acc = m_WrittenBytes.fetch_add(expectedSize, std::memory_order_relaxed) + expectedSize;
+            if (k_Acc >= k_Threshold)
+            {
+                m_WrittenBytes.store(0, std::memory_order_relaxed);
+                MaybeTrim();
+            }
+        }
+    }
 }
 
-void StdlibCache::PublishCallees(
-    const Digest& base_key, const std::vector<std::string>& callees) const {
-  if (!enabled_) {
-    return;
-  }
-  for (size_t i = 0; i < callees.size(); ++i) {
-    if (callees[i].empty() || callees[i].find('\n') != std::string::npos ||
-        (i > 0 && !(callees[i - 1] < callees[i]))) {
-      return;
+auto StdlibCache::GetCallees(const Digest& baseKey) const -> std::optional<std::vector<std::string>>
+{
+    if (!m_Enabled)
+    {
+        return std::nullopt;
     }
-  }
-  const std::string text = FormatStdCallees(secret_, callees);
-  if (text.size() > kStdCacheMaxCalleesBytes) {
-    return;
-  }
-  const std::string hex = ToHex(ObjectKey(secret_, base_key));
-  const fs::path shard = fs::path("copy") / hex.substr(0, 2);
-  if (!CheckDirSafe(shard)) {
-    return;
-  }
-  const fs::path file = root_ / shard / (hex + ".callees");
-  std::error_code ec;
-  if (fs::is_regular_file(fs::symlink_status(file, ec)) && !ec) {
-    const auto existing = ReadBounded(file, text.size() + 1);
-    if (existing.m_Status == BoundedRead::Status::Ok && existing.m_Text == text) {
-      return;
+    const std::string k_Hex = ToHex(ObjectKey(m_Secret, baseKey));
+    const Fs::path k_Shard = Fs::path("copy") / k_Hex.substr(0, 2);
+    if (!CheckDirSafe(k_Shard))
+    {
+        return std::nullopt;
     }
-  }
-  (void)WriteAndPublishBestEffort(file, text);
+    const Fs::path k_File = m_Root / k_Shard / (k_Hex + ".callees");
+    std::error_code ec;
+    if (!Fs::is_regular_file(Fs::symlink_status(k_File, ec)) || ec)
+    {
+        return std::nullopt;
+    }
+    const auto k_Read = ReadBounded(k_File, k_StdCacheMaxCalleesBytes);
+    if (k_Read.m_Status != BoundedRead::Status::Ok)
+    {
+        return std::nullopt;
+    }
+    auto parsed = ParseStdCallees(m_Secret, k_Read.m_Text, k_StdCacheMaxCalleesBytes);
+    if (parsed)
+    {
+        TouchMtimeBestEffort(k_File);
+    }
+    return parsed;
 }
 
-}  // namespace Agni
+void StdlibCache::PublishCallees(const Digest& baseKey, const std::vector<std::string>& callees) const
+{
+    if (!m_Enabled)
+    {
+        return;
+    }
+    for (size_t i = 0; i < callees.size(); ++i)
+    {
+        if (callees[i].empty() || callees[i].find('\n') != std::string::npos ||
+            (i > 0 && !(callees[i - 1] < callees[i])))
+        {
+            return;
+        }
+    }
+    const std::string k_Text = FormatStdCallees(m_Secret, callees);
+    if (k_Text.size() > k_StdCacheMaxCalleesBytes)
+    {
+        return;
+    }
+    const std::string k_Hex = ToHex(ObjectKey(m_Secret, baseKey));
+    const Fs::path k_Shard = Fs::path("copy") / k_Hex.substr(0, 2);
+    if (!CheckDirSafe(k_Shard))
+    {
+        return;
+    }
+    const Fs::path k_File = m_Root / k_Shard / (k_Hex + ".callees");
+    std::error_code ec;
+    if (Fs::is_regular_file(Fs::symlink_status(k_File, ec)) && !ec)
+    {
+        const auto k_Existing = ReadBounded(k_File, k_Text.size() + 1);
+        if (k_Existing.m_Status == BoundedRead::Status::Ok && k_Existing.m_Text == k_Text)
+        {
+            return;
+        }
+    }
+    (void)WriteAndPublishBestEffort(k_File, k_Text);
+}
+
+} // namespace Agni

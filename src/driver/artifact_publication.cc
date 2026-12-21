@@ -164,7 +164,7 @@ std::expected<void, std::string> PublishObjectManifest(
   // The test-only AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT lowers the bound, so the
   // not-written branch below runs on a small program.
   static const size_t kEntryLimit = ReadLoweredLimit(
-      "AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT", kManifestEntryLimit);
+      "AGNI_INTERNAL_MANIFEST_ENTRY_LIMIT", k_ManifestEntryLimit);
   const auto text =
       cgu_count > kEntryLimit
           ? std::nullopt

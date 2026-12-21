@@ -41,7 +41,7 @@ void ProjectReport::Emit(int code, const std::string& diagnostic,
     const bool rich = style == Agni::DiagnosticStyle::Rich;
     const auto p = Agni::ansi_palette(color);
     if (!quiet && graph) {
-      for (const auto& w : graph->warnings) {
+      for (const auto& w : graph->m_Warnings) {
         if (rich) {
           std::cerr << p.yellow_bold << "warning" << p.reset
                     << " (project): " << w << '\n';
@@ -91,7 +91,7 @@ void ProjectReport::Emit(int code, const std::string& diagnostic,
               << '}';
   }
   std::cout << "],\"packages\":"
-            << (graph ? project::RenderGraphJson(*graph) : "[]");
+            << (graph ? Project::RenderGraphJson(*graph) : "[]");
   if (compiler) {
     std::cout << ",\"compiler_report_json\":" << Agni::Support::JsonString(compiler->m_Out)
               << ",\"compiler_stderr\":" << Agni::Support::JsonString(compiler->m_Err)
@@ -188,10 +188,10 @@ void ProjectReport::Emit(int code, const std::string& diagnostic,
     }
     std::cout << ']';
   }
-  if (graph && !graph->warnings.empty()) {
+  if (graph && !graph->m_Warnings.empty()) {
     std::cout << ",\"warnings\":[";
-    for (std::size_t i = 0; i < graph->warnings.size(); ++i) {
-      std::cout << (i ? "," : "") << Agni::Support::JsonString(graph->warnings[i]);
+    for (std::size_t i = 0; i < graph->m_Warnings.size(); ++i) {
+      std::cout << (i ? "," : "") << Agni::Support::JsonString(graph->m_Warnings[i]);
     }
     std::cout << ']';
   }

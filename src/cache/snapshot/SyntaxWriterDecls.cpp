@@ -6,423 +6,492 @@
 #include "model/Declarations.hpp"
 #include "model/Module.hpp"
 
-namespace Agni::syntax_codec_internal {
+namespace Agni::SyntaxCodecInternal
+{
 
-void AstEncoder::WriteField(const Field& f) {
-  w.WriteString(f.m_Name);
-  WriteType(f.m_Type);
-  w.WriteSpan(f.m_Span);
-  w.WriteBool(f.m_PublicSymbol);
-  w.WriteBool(f.m_PackageOnly);
-  w.WriteSpan(f.m_Doc);
-  WriteBuiltinAnns(f.m_Annotations);
-  WriteUserAnns(f.m_UserAnnotations);
-  w.WriteBool(f.m_HasDefault);
+void AstEncoder::WriteField(const Field& f)
+{
+    m_W.WriteString(f.m_Name);
+    WriteType(f.m_Type);
+    m_W.WriteSpan(f.m_Span);
+    m_W.WriteBool(f.m_PublicSymbol);
+    m_W.WriteBool(f.m_PackageOnly);
+    m_W.WriteSpan(f.m_Doc);
+    WriteBuiltinAnns(f.m_Annotations);
+    WriteUserAnns(f.m_UserAnnotations);
+    m_W.WriteBool(f.m_HasDefault);
 }
 
-void AstEncoder::WriteAssocType(const AssociatedType& at) {
-  w.WriteString(at.m_Name);
-  WriteOptType(at.m_Type);
-  w.WriteSpan(at.m_Span);
-  WriteOptType(at.m_Resolved);
-  w.WriteBool(at.m_Ref);
-  w.WriteSpan(at.m_Doc);
-  w.WriteBool(at.m_Head != std::string::npos);
-  if (at.m_Head != std::string::npos) {
-    w.WriteVarUint(at.m_Head);
-  }
-  WriteGenericParams(at.m_Bound);
-  w.WriteBool(at.m_BoundResolved);
+void AstEncoder::WriteAssocType(const AssociatedType& at)
+{
+    m_W.WriteString(at.m_Name);
+    WriteOptType(at.m_Type);
+    m_W.WriteSpan(at.m_Span);
+    WriteOptType(at.m_Resolved);
+    m_W.WriteBool(at.m_Ref);
+    m_W.WriteSpan(at.m_Doc);
+    m_W.WriteBool(at.m_Head != std::string::npos);
+    if (at.m_Head != std::string::npos)
+    {
+        m_W.WriteVarUint(at.m_Head);
+    }
+    WriteGenericParams(at.m_Bound);
+    m_W.WriteBool(at.m_BoundResolved);
 }
 
-void AstEncoder::WriteModule(const Module& m) {
-  w.WriteString(m.m_Name);
-  w.WriteSpan(m.m_DeclaredStdRoot);
-  w.WriteSpan(m.m_Doc);
-  w.WriteBool(m.m_Inactive);
+void AstEncoder::WriteModule(const Module& m)
+{
+    m_W.WriteString(m.m_Name);
+    m_W.WriteSpan(m.m_DeclaredStdRoot);
+    m_W.WriteSpan(m.m_Doc);
+    m_W.WriteBool(m.m_Inactive);
 
-  w.VecSize(m.m_Functions.size());
-  for (const auto& f : m.m_Functions) {
-    WriteFunction(f);
-  }
-  w.VecSize(m.m_Constants.size());
-  for (const auto& c : m.m_Constants) {
-    w.WriteString(c.m_Name);
-    w.WriteString(c.m_LinkName);
-    WriteType(c.m_Type);
-    WriteOptExpr(c.m_Expr.Get());
-    w.WriteSpan(c.m_Span);
-    w.WriteBool(c.m_PublicSymbol);
-    w.WriteVarInt(c.m_Symbol);
-    WriteTargetPreds(c.m_TargetConditions);
-    w.WriteBool(c.m_Poisoned);
-    w.WriteBool(c.m_Placeholder);
-    w.WriteBool(c.m_Late);
-    w.WriteSpan(c.m_Doc);
-  }
-  w.VecSize(m.m_Aliases.size());
-  for (const auto& a : m.m_Aliases) {
-    w.WriteString(a.m_Name);
-    WriteType(a.m_Target);
-    w.WriteSpan(a.m_Span);
-    w.WriteBool(a.m_PublicSymbol);
-    WriteTargetPreds(a.m_TargetConditions);
-    WriteGenericParams(a.m_Generics);
-    WriteOptType(a.m_Resolved);
-    w.WriteBool(a.m_Active);
-    w.WriteVarUint(a.m_Level);
-    w.WriteVarUint(a.m_Depth);
-    w.WriteVarUint(a.m_ResultPositions);
-    w.WriteBool(a.m_Poisoned);
-    w.WriteBool(a.m_Placeholder);
-    w.WriteSpan(a.m_Doc);
-  }
-  w.VecSize(m.m_Imports.size());
-  for (const auto& im : m.m_Imports) {
-    w.WriteString(im.m_Path);
-    w.WriteString(im.m_Alias);
-    w.WriteSpan(im.m_Span);
-    WriteTargetPreds(im.m_TargetConditions);
-    w.WriteBool(im.m_PublicSymbol);
-    w.WriteString(im.m_CHeader);
-  }
-  w.VecSize(m.m_Structures.size());
-  for (const auto& st : m.m_Structures) {
-    w.WriteSpan(st.m_Span);
-    w.WriteSpan(st.m_Doc);
-    w.VecSize(st.m_Fields.size());
-    for (const auto& fld : st.m_Fields) {
-      WriteField(fld);
+    m_W.VecSize(m.m_Functions.size());
+    for (const auto& f : m.m_Functions)
+    {
+        WriteFunction(f);
     }
-    WriteGenericParams(st.m_Generics);
-    w.VecSize(st.m_WrittenFields.size());
-    for (const auto& wf : st.m_WrittenFields) {
-      WriteType(wf);
+    m_W.VecSize(m.m_Constants.size());
+    for (const auto& c : m.m_Constants)
+    {
+        m_W.WriteString(c.m_Name);
+        m_W.WriteString(c.m_LinkName);
+        WriteType(c.m_Type);
+        WriteOptExpr(c.m_Expr.Get());
+        m_W.WriteSpan(c.m_Span);
+        m_W.WriteBool(c.m_PublicSymbol);
+        m_W.WriteVarInt(c.m_Symbol);
+        WriteTargetPreds(c.m_TargetConditions);
+        m_W.WriteBool(c.m_Poisoned);
+        m_W.WriteBool(c.m_Placeholder);
+        m_W.WriteBool(c.m_Late);
+        m_W.WriteSpan(c.m_Doc);
     }
-    w.VecSize(st.m_InstanceArgs.size());
-    for (const auto& ia : st.m_InstanceArgs) {
-      WriteType(ia);
+    m_W.VecSize(m.m_Aliases.size());
+    for (const auto& a : m.m_Aliases)
+    {
+        m_W.WriteString(a.m_Name);
+        WriteType(a.m_Target);
+        m_W.WriteSpan(a.m_Span);
+        m_W.WriteBool(a.m_PublicSymbol);
+        WriteTargetPreds(a.m_TargetConditions);
+        WriteGenericParams(a.m_Generics);
+        WriteOptType(a.m_Resolved);
+        m_W.WriteBool(a.m_Active);
+        m_W.WriteVarUint(a.m_Level);
+        m_W.WriteVarUint(a.m_Depth);
+        m_W.WriteVarUint(a.m_ResultPositions);
+        m_W.WriteBool(a.m_Poisoned);
+        m_W.WriteBool(a.m_Placeholder);
+        m_W.WriteSpan(a.m_Doc);
     }
-    WriteTargetPreds(st.m_TargetConditions);
-    WriteBuiltinAnns(st.m_Annotations);
-    WriteUserAnns(st.m_UserAnnotations);
-    w.WriteU8(st.m_MetaAnnotationTargets);
-    w.VecSize(st.m_CEnumMembers.size());
-    for (const auto& cm : st.m_CEnumMembers) {
-      w.WriteString(cm.m_Name);
-      w.WriteString(cm.m_Value);
-      w.WriteSpan(cm.m_Span);
+    m_W.VecSize(m.m_Imports.size());
+    for (const auto& im : m.m_Imports)
+    {
+        m_W.WriteString(im.m_Path);
+        m_W.WriteString(im.m_Alias);
+        m_W.WriteSpan(im.m_Span);
+        WriteTargetPreds(im.m_TargetConditions);
+        m_W.WriteBool(im.m_PublicSymbol);
+        m_W.WriteString(im.m_CHeader);
     }
-    w.VecSize(st.m_LinearConsumers.size());
-    for (const auto& lc : st.m_LinearConsumers) {
-      w.WriteString(lc);
+    m_W.VecSize(m.m_Structures.size());
+    for (const auto& st : m.m_Structures)
+    {
+        m_W.WriteSpan(st.m_Span);
+        m_W.WriteSpan(st.m_Doc);
+        m_W.VecSize(st.m_Fields.size());
+        for (const auto& fld : st.m_Fields)
+        {
+            WriteField(fld);
+        }
+        WriteGenericParams(st.m_Generics);
+        m_W.VecSize(st.m_WrittenFields.size());
+        for (const auto& wf : st.m_WrittenFields)
+        {
+            WriteType(wf);
+        }
+        m_W.VecSize(st.m_InstanceArgs.size());
+        for (const auto& ia : st.m_InstanceArgs)
+        {
+            WriteType(ia);
+        }
+        WriteTargetPreds(st.m_TargetConditions);
+        WriteBuiltinAnns(st.m_Annotations);
+        WriteUserAnns(st.m_UserAnnotations);
+        m_W.WriteU8(st.m_MetaAnnotationTargets);
+        m_W.VecSize(st.m_CEnumMembers.size());
+        for (const auto& cm : st.m_CEnumMembers)
+        {
+            m_W.WriteString(cm.m_Name);
+            m_W.WriteString(cm.m_Value);
+            m_W.WriteSpan(cm.m_Span);
+        }
+        m_W.VecSize(st.m_LinearConsumers.size());
+        for (const auto& lc : st.m_LinearConsumers)
+        {
+            m_W.WriteString(lc);
+        }
+        m_W.WriteString(st.m_Name);
+        m_W.WriteString(st.m_ModuleName);
+        WriteType(st.m_Type);
+        uint32_t sflags = 0;
+        const auto k_Sbit = [&](unsigned bit, bool v)
+        {
+            if (v)
+            {
+                sflags |= (uint32_t{1} << bit);
+            }
+        };
+        k_Sbit(0, st.m_PublicSymbol);
+        k_Sbit(1, st.m_RootMade);
+        k_Sbit(2, st.m_NonRootUsed);
+        k_Sbit(3, st.m_Poisoned);
+        k_Sbit(4, st.m_Placeholder);
+        k_Sbit(5, st.m_CLayout);
+        k_Sbit(6, st.m_Reflect);
+        k_Sbit(7, st.m_CUnion);
+        k_Sbit(8, st.m_RefStruct);
+        k_Sbit(9, st.m_Tuple);
+        k_Sbit(10, st.m_Linear);
+        k_Sbit(11, st.m_ClosureMutable);
+        k_Sbit(12, st.m_ClosureOnce);
+        k_Sbit(13, st.m_Distinct);
+        k_Sbit(14, st.m_CEnum);
+        k_Sbit(15, st.m_COpaque);
+        k_Sbit(16, st.m_UnsafeShare);
+        k_Sbit(17, st.m_UnsafeTransfer);
+        k_Sbit(18, st.m_UnsafeReloadSafe);
+        m_W.WriteU32(sflags);
+        m_W.VecSize(st.m_ShareNeeds.size());
+        for (const uint8_t k_X : st.m_ShareNeeds)
+        {
+            m_W.WriteU8(k_X);
+        }
+        m_W.VecSize(st.m_TransferNeeds.size());
+        for (const uint8_t k_X : st.m_TransferNeeds)
+        {
+            m_W.WriteU8(k_X);
+        }
+        m_W.VecSize(st.m_ReloadSafeNeeds.size());
+        for (const uint8_t k_X : st.m_ReloadSafeNeeds)
+        {
+            m_W.WriteU8(k_X);
+        }
     }
-    w.WriteString(st.m_Name);
-    w.WriteString(st.m_ModuleName);
-    WriteType(st.m_Type);
-    uint32_t sflags = 0;
-    auto sbit = [&](unsigned bit, bool v) {
-      if (v) {
-        sflags |= (uint32_t{1} << bit);
-      }
-    };
-    sbit(0, st.m_PublicSymbol);
-    sbit(1, st.m_RootMade);
-    sbit(2, st.m_NonRootUsed);
-    sbit(3, st.m_Poisoned);
-    sbit(4, st.m_Placeholder);
-    sbit(5, st.m_CLayout);
-    sbit(6, st.m_Reflect);
-    sbit(7, st.m_CUnion);
-    sbit(8, st.m_RefStruct);
-    sbit(9, st.m_Tuple);
-    sbit(10, st.m_Linear);
-    sbit(11, st.m_ClosureMutable);
-    sbit(12, st.m_ClosureOnce);
-    sbit(13, st.m_Distinct);
-    sbit(14, st.m_CEnum);
-    sbit(15, st.m_COpaque);
-    sbit(16, st.m_UnsafeShare);
-    sbit(17, st.m_UnsafeTransfer);
-    sbit(18, st.m_UnsafeReloadSafe);
-    w.WriteU32(sflags);
-    w.VecSize(st.m_ShareNeeds.size());
-    for (const uint8_t x : st.m_ShareNeeds) {
-      w.WriteU8(x);
+    m_W.VecSize(m.m_Enumerations.size());
+    for (const auto& en : m.m_Enumerations)
+    {
+        m_W.WriteString(en.m_Name);
+        m_W.WriteString(en.m_ModuleName);
+        WriteType(en.m_Type);
+        m_W.WriteSpan(en.m_Span);
+        m_W.WriteBool(en.m_PublicSymbol);
+        WriteOptType(en.m_ReprType);
+        m_W.WriteSpan(en.m_ReprSpan);
+        m_W.VecSize(en.m_Variants.size());
+        for (const auto& v : en.m_Variants)
+        {
+            m_W.WriteString(v.m_Name);
+            m_W.WriteSpan(v.m_Span);
+            m_W.VecSize(v.m_Fields.size());
+            for (const auto& fld : v.m_Fields)
+            {
+                WriteField(fld);
+            }
+            m_W.WriteSpan(v.m_Doc);
+            m_W.WriteBool(v.m_Wraps);
+            WriteTargetPreds(v.m_TargetConditions);
+            m_W.WriteBool(v.m_Inactive);
+            WriteUserAnns(v.m_UserAnnotations);
+            WriteOptExpr(v.m_Discriminant.get());
+            m_W.WriteBool(v.m_HasDiscriminant);
+            m_W.WriteWide(v.m_DiscriminantValue);
+        }
+        WriteBuiltinAnns(en.m_Annotations);
+        WriteUserAnns(en.m_UserAnnotations);
+        WriteGenericParams(en.m_Generics);
+        m_W.VecSize(en.m_WrittenFields.size());
+        for (const auto& wf : en.m_WrittenFields)
+        {
+            m_W.VecSize(wf.size());
+            for (const auto& t : wf)
+            {
+                WriteType(t);
+            }
+        }
+        WriteTargetPreds(en.m_TargetConditions);
+        uint16_t eflags = 0;
+        if (en.m_RefEnum)
+        {
+            eflags |= (1u << 0);
+        }
+        if (en.m_Linear)
+        {
+            eflags |= (1u << 1);
+        }
+        if (en.m_Poisoned)
+        {
+            eflags |= (1u << 2);
+        }
+        if (en.m_Placeholder)
+        {
+            eflags |= (1u << 3);
+        }
+        if (en.m_UnsafeShare)
+        {
+            eflags |= (1u << 4);
+        }
+        if (en.m_UnsafeTransfer)
+        {
+            eflags |= (1u << 5);
+        }
+        if (en.m_UnsafeReloadSafe)
+        {
+            eflags |= (1u << 6);
+        }
+        m_W.WriteU16(eflags);
+        m_W.WriteSpan(en.m_Doc);
+        m_W.VecSize(en.m_ShareNeeds.size());
+        for (const uint8_t k_X : en.m_ShareNeeds)
+        {
+            m_W.WriteU8(k_X);
+        }
+        m_W.VecSize(en.m_TransferNeeds.size());
+        for (const uint8_t k_X : en.m_TransferNeeds)
+        {
+            m_W.WriteU8(k_X);
+        }
+        m_W.VecSize(en.m_ReloadSafeNeeds.size());
+        for (const uint8_t k_X : en.m_ReloadSafeNeeds)
+        {
+            m_W.WriteU8(k_X);
+        }
     }
-    w.VecSize(st.m_TransferNeeds.size());
-    for (const uint8_t x : st.m_TransferNeeds) {
-      w.WriteU8(x);
+    m_W.VecSize(m.m_Globals.size());
+    for (const auto& g : m.m_Globals)
+    {
+        m_W.WriteString(g.m_Name);
+        m_W.WriteSpan(g.m_Span);
+        WriteOptType(g.m_Annotation);
+        WriteOptExpr(g.m_Initializer.Get());
+        WriteType(g.m_Type);
+        m_W.WriteString(g.m_LinkName);
+        WriteTargetPreds(g.m_TargetConditions);
+        WriteBuiltinAnns(g.m_Annotations);
+        WriteUserAnns(g.m_UserAnnotations);
+        m_W.WriteU8(g.m_MetaAnnotationTargets);
+        m_W.WriteSpan(g.m_Doc);
+        uint8_t gflags = 0;
+        if (g.m_MutableBinding)
+        {
+            gflags |= (1u << 0);
+        }
+        if (g.m_PublicSymbol)
+        {
+            gflags |= (1u << 1);
+        }
+        if (g.m_CExtern)
+        {
+            gflags |= (1u << 2);
+        }
+        if (g.m_Dllimport)
+        {
+            gflags |= (1u << 3);
+        }
+        if (g.m_Poisoned)
+        {
+            gflags |= (1u << 4);
+        }
+        if (g.m_IsStatic)
+        {
+            gflags |= (1u << 5);
+        }
+        if (g.m_Writable)
+        {
+            gflags |= (1u << 6);
+        }
+        if (g.m_PerThread)
+        {
+            gflags |= (1u << 7);
+        }
+        m_W.WriteU8(gflags);
     }
-    w.VecSize(st.m_ReloadSafeNeeds.size());
-    for (const uint8_t x : st.m_ReloadSafeNeeds) {
-      w.WriteU8(x);
+    m_W.VecSize(m.m_Interfaces.size());
+    for (const auto& iface : m.m_Interfaces)
+    {
+        m_W.WriteString(iface.m_Name);
+        m_W.WriteString(iface.m_ModuleName);
+        m_W.WriteSpan(iface.m_Span);
+        m_W.WriteBool(iface.m_PublicSymbol);
+        WriteGenericParams(iface.m_Generics);
+        m_W.VecSize(iface.m_Requirements.size());
+        for (const auto& req : iface.m_Requirements)
+        {
+            WriteFunction(req);
+        }
+        m_W.VecSize(iface.m_Types.size());
+        for (const auto& at : iface.m_Types)
+        {
+            WriteAssocType(at);
+        }
+        m_W.VecSize(iface.m_Constants.size());
+        for (const auto& ac : iface.m_Constants)
+        {
+            m_W.WriteString(ac.m_Name);
+            WriteType(ac.m_Type);
+            m_W.WriteSpan(ac.m_Span);
+            m_W.WriteSpan(ac.m_Doc);
+            m_W.WriteBool(ac.m_Head != std::string::npos);
+            if (ac.m_Head != std::string::npos)
+            {
+                m_W.WriteVarUint(ac.m_Head);
+            }
+            WriteOptType(ac.m_Resolved);
+        }
+        WriteTargetPreds(iface.m_TargetConditions);
+        m_W.WriteBool(iface.m_Poisoned);
+        m_W.WriteBool(iface.m_Placeholder);
+        m_W.WriteBool(iface.m_UnsafeInterface);
+        m_W.WriteSpan(iface.m_Doc);
+        WriteBuiltinAnns(iface.m_Annotations);
     }
-  }
-  w.VecSize(m.m_Enumerations.size());
-  for (const auto& en : m.m_Enumerations) {
-    w.WriteString(en.m_Name);
-    w.WriteString(en.m_ModuleName);
-    WriteType(en.m_Type);
-    w.WriteSpan(en.m_Span);
-    w.WriteBool(en.m_PublicSymbol);
-    WriteOptType(en.m_ReprType);
-    w.WriteSpan(en.m_ReprSpan);
-    w.VecSize(en.m_Variants.size());
-    for (const auto& v : en.m_Variants) {
-      w.WriteString(v.m_Name);
-      w.WriteSpan(v.m_Span);
-      w.VecSize(v.m_Fields.size());
-      for (const auto& fld : v.m_Fields) {
-        WriteField(fld);
-      }
-      w.WriteSpan(v.m_Doc);
-      w.WriteBool(v.m_Wraps);
-      WriteTargetPreds(v.m_TargetConditions);
-      w.WriteBool(v.m_Inactive);
-      WriteUserAnns(v.m_UserAnnotations);
-      WriteOptExpr(v.m_Discriminant.get());
-      w.WriteBool(v.m_HasDiscriminant);
-      w.WriteWide(v.m_DiscriminantValue);
+    m_W.VecSize(m.m_StdOnly.size());
+    for (const auto& pr : m.m_StdOnly)
+    {
+        m_W.WriteString(pr.first);
+        m_W.WriteSpan(pr.second);
     }
-    WriteBuiltinAnns(en.m_Annotations);
-    WriteUserAnns(en.m_UserAnnotations);
-    WriteGenericParams(en.m_Generics);
-    w.VecSize(en.m_WrittenFields.size());
-    for (const auto& wf : en.m_WrittenFields) {
-      w.VecSize(wf.size());
-      for (const auto& t : wf) {
-        WriteType(t);
-      }
+    m_W.VecSize(m.m_PkgOnly.size());
+    for (const auto& pr : m.m_PkgOnly)
+    {
+        m_W.WriteString(pr.first);
+        m_W.WriteSpan(pr.second);
     }
-    WriteTargetPreds(en.m_TargetConditions);
-    uint16_t eflags = 0;
-    if (en.m_RefEnum) {
-      eflags |= (1u << 0);
+    m_W.VecSize(m.m_Conformances.size());
+    for (const auto& cd : m.m_Conformances)
+    {
+        WriteType(cd.m_InterfaceType);
+        WriteType(cd.m_Target);
+        m_W.WriteSpan(cd.m_Span);
+        m_W.WriteSpan(cd.m_InterfaceSpan);
+        m_W.WriteSpan(cd.m_TargetSpan);
+        m_W.WriteSpan(cd.m_StatementSpan);
+        m_W.WriteBool(cd.m_UnsafeMarker);
+        m_W.WriteBool(cd.m_Negated);
+        m_W.WriteBool(cd.m_Statement);
+        WriteTargetPreds(cd.m_TargetConditions);
+        WriteGenericParams(cd.m_StatementGenerics);
+        m_W.WriteSpan(cd.m_Doc);
+        WriteOptType(cd.m_ResolvedTarget);
+        m_W.WriteBool(cd.m_StatementRecord.has_value());
+        if (cd.m_StatementRecord)
+        {
+            m_W.WriteVarUint(*cd.m_StatementRecord);
+        }
+        m_W.WriteBool(cd.m_Owner.has_value());
+        if (cd.m_Owner)
+        {
+            m_W.WriteVarUint(*cd.m_Owner);
+        }
+        m_W.WriteBool(cd.m_OwnerEnumeration);
+        m_W.WriteBool(cd.m_Poisoned);
     }
-    if (en.m_Linear) {
-      eflags |= (1u << 1);
+    m_W.VecSize(m.m_AssociatedDefinitions.size());
+    for (const auto& ad : m.m_AssociatedDefinitions)
+    {
+        WriteType(ad.m_Owner);
+        WriteOptType(ad.m_Interface);
+        m_W.WriteString(ad.m_Name);
+        WriteType(ad.m_Type);
+        m_W.WriteSpan(ad.m_Span);
+        WriteTargetPreds(ad.m_TargetConditions);
+        WriteOptType(ad.m_Resolved);
+        m_W.WriteBool(ad.m_Statement);
+        m_W.WriteBool(ad.m_Poisoned);
     }
-    if (en.m_Poisoned) {
-      eflags |= (1u << 2);
+    m_W.VecSize(m.m_ExplicitOwnerArgs.size());
+    for (const auto& eo : m.m_ExplicitOwnerArgs)
+    {
+        m_W.WriteString(eo.m_Owner);
+        m_W.WriteString(eo.m_Suggestion);
+        m_W.WriteSpan(eo.m_Span);
+        m_W.VecSize(eo.m_Respell.size());
+        for (const auto& r : eo.m_Respell)
+        {
+            m_W.WriteString(r);
+        }
     }
-    if (en.m_Placeholder) {
-      eflags |= (1u << 3);
+    m_W.VecSize(m.m_StaticAsserts.size());
+    for (const auto& sa : m.m_StaticAsserts)
+    {
+        WriteOptExpr(sa.m_Expr.Get());
+        m_W.WriteSpan(sa.m_Span);
+        WriteTargetPreds(sa.m_TargetConditions);
     }
-    if (en.m_UnsafeShare) {
-      eflags |= (1u << 4);
+    m_W.VecSize(m.m_ConditionInputs.size());
+    for (const auto& ci : m.m_ConditionInputs)
+    {
+        m_W.WriteString(ci);
     }
-    if (en.m_UnsafeTransfer) {
-      eflags |= (1u << 5);
-    }
-    if (en.m_UnsafeReloadSafe) {
-      eflags |= (1u << 6);
-    }
-    w.WriteU16(eflags);
-    w.WriteSpan(en.m_Doc);
-    w.VecSize(en.m_ShareNeeds.size());
-    for (const uint8_t x : en.m_ShareNeeds) {
-      w.WriteU8(x);
-    }
-    w.VecSize(en.m_TransferNeeds.size());
-    for (const uint8_t x : en.m_TransferNeeds) {
-      w.WriteU8(x);
-    }
-    w.VecSize(en.m_ReloadSafeNeeds.size());
-    for (const uint8_t x : en.m_ReloadSafeNeeds) {
-      w.WriteU8(x);
-    }
-  }
-  w.VecSize(m.m_Globals.size());
-  for (const auto& g : m.m_Globals) {
-    w.WriteString(g.m_Name);
-    w.WriteSpan(g.m_Span);
-    WriteOptType(g.m_Annotation);
-    WriteOptExpr(g.m_Initializer.Get());
-    WriteType(g.m_Type);
-    w.WriteString(g.m_LinkName);
-    WriteTargetPreds(g.m_TargetConditions);
-    WriteBuiltinAnns(g.m_Annotations);
-    WriteUserAnns(g.m_UserAnnotations);
-    w.WriteU8(g.m_MetaAnnotationTargets);
-    w.WriteSpan(g.m_Doc);
-    uint8_t gflags = 0;
-    if (g.m_MutableBinding) {
-      gflags |= (1u << 0);
-    }
-    if (g.m_PublicSymbol) {
-      gflags |= (1u << 1);
-    }
-    if (g.m_CExtern) {
-      gflags |= (1u << 2);
-    }
-    if (g.m_Dllimport) {
-      gflags |= (1u << 3);
-    }
-    if (g.m_Poisoned) {
-      gflags |= (1u << 4);
-    }
-    if (g.m_IsStatic) {
-      gflags |= (1u << 5);
-    }
-    if (g.m_Writable) {
-      gflags |= (1u << 6);
-    }
-    if (g.m_PerThread) {
-      gflags |= (1u << 7);
-    }
-    w.WriteU8(gflags);
-  }
-  w.VecSize(m.m_Interfaces.size());
-  for (const auto& iface : m.m_Interfaces) {
-    w.WriteString(iface.m_Name);
-    w.WriteString(iface.m_ModuleName);
-    w.WriteSpan(iface.m_Span);
-    w.WriteBool(iface.m_PublicSymbol);
-    WriteGenericParams(iface.m_Generics);
-    w.VecSize(iface.m_Requirements.size());
-    for (const auto& req : iface.m_Requirements) {
-      WriteFunction(req);
-    }
-    w.VecSize(iface.m_Types.size());
-    for (const auto& at : iface.m_Types) {
-      WriteAssocType(at);
-    }
-    w.VecSize(iface.m_Constants.size());
-    for (const auto& ac : iface.m_Constants) {
-      w.WriteString(ac.m_Name);
-      WriteType(ac.m_Type);
-      w.WriteSpan(ac.m_Span);
-      w.WriteSpan(ac.m_Doc);
-      w.WriteBool(ac.m_Head != std::string::npos);
-      if (ac.m_Head != std::string::npos) {
-        w.WriteVarUint(ac.m_Head);
-      }
-      WriteOptType(ac.m_Resolved);
-    }
-    WriteTargetPreds(iface.m_TargetConditions);
-    w.WriteBool(iface.m_Poisoned);
-    w.WriteBool(iface.m_Placeholder);
-    w.WriteBool(iface.m_UnsafeInterface);
-    w.WriteSpan(iface.m_Doc);
-    WriteBuiltinAnns(iface.m_Annotations);
-  }
-  w.VecSize(m.m_StdOnly.size());
-  for (const auto& pr : m.m_StdOnly) {
-    w.WriteString(pr.first);
-    w.WriteSpan(pr.second);
-  }
-  w.VecSize(m.m_PkgOnly.size());
-  for (const auto& pr : m.m_PkgOnly) {
-    w.WriteString(pr.first);
-    w.WriteSpan(pr.second);
-  }
-  w.VecSize(m.m_Conformances.size());
-  for (const auto& cd : m.m_Conformances) {
-    WriteType(cd.m_InterfaceType);
-    WriteType(cd.m_Target);
-    w.WriteSpan(cd.m_Span);
-    w.WriteSpan(cd.m_InterfaceSpan);
-    w.WriteSpan(cd.m_TargetSpan);
-    w.WriteSpan(cd.m_StatementSpan);
-    w.WriteBool(cd.m_UnsafeMarker);
-    w.WriteBool(cd.m_Negated);
-    w.WriteBool(cd.m_Statement);
-    WriteTargetPreds(cd.m_TargetConditions);
-    WriteGenericParams(cd.m_StatementGenerics);
-    w.WriteSpan(cd.m_Doc);
-    WriteOptType(cd.m_ResolvedTarget);
-    w.WriteBool(cd.m_StatementRecord.has_value());
-    if (cd.m_StatementRecord) {
-      w.WriteVarUint(*cd.m_StatementRecord);
-    }
-    w.WriteBool(cd.m_Owner.has_value());
-    if (cd.m_Owner) {
-      w.WriteVarUint(*cd.m_Owner);
-    }
-    w.WriteBool(cd.m_OwnerEnumeration);
-    w.WriteBool(cd.m_Poisoned);
-  }
-  w.VecSize(m.m_AssociatedDefinitions.size());
-  for (const auto& ad : m.m_AssociatedDefinitions) {
-    WriteType(ad.m_Owner);
-    WriteOptType(ad.m_Interface);
-    w.WriteString(ad.m_Name);
-    WriteType(ad.m_Type);
-    w.WriteSpan(ad.m_Span);
-    WriteTargetPreds(ad.m_TargetConditions);
-    WriteOptType(ad.m_Resolved);
-    w.WriteBool(ad.m_Statement);
-    w.WriteBool(ad.m_Poisoned);
-  }
-  w.VecSize(m.m_ExplicitOwnerArgs.size());
-  for (const auto& eo : m.m_ExplicitOwnerArgs) {
-    w.WriteString(eo.m_Owner);
-    w.WriteString(eo.m_Suggestion);
-    w.WriteSpan(eo.m_Span);
-    w.VecSize(eo.m_Respell.size());
-    for (const auto& r : eo.m_Respell) {
-      w.WriteString(r);
-    }
-  }
-  w.VecSize(m.m_StaticAsserts.size());
-  for (const auto& sa : m.m_StaticAsserts) {
-    WriteOptExpr(sa.m_Expr.Get());
-    w.WriteSpan(sa.m_Span);
-    WriteTargetPreds(sa.m_TargetConditions);
-  }
-  w.VecSize(m.m_ConditionInputs.size());
-  for (const auto& ci : m.m_ConditionInputs) {
-    w.WriteString(ci);
-  }
-  WriteTargetPreds(m.m_TargetConditions);
+    WriteTargetPreds(m.m_TargetConditions);
 
-  // Node pointer fixups (`embeds` and `condition_blocks`).
-  w.VecSize(m.m_Embeds.size());
-  for (const auto& em : m.m_Embeds) {
-    w.WriteVarUint(em.m_Start);
-    w.WriteBool(em.m_Node != nullptr);
-    if (em.m_Node) {
-      const auto it = w.expr_ids_.find(em.m_Node);
-      if (it == w.expr_ids_.end()) {
-        w.Fail();
-        return;
-      }
-      w.WriteVarUint(it->second);
+    // Node pointer fixups (`embeds` and `condition_blocks`).
+    m_W.VecSize(m.m_Embeds.size());
+    for (const auto& em : m.m_Embeds)
+    {
+        m_W.WriteVarUint(em.m_Start);
+        m_W.WriteBool(em.m_Node != nullptr);
+        if (em.m_Node)
+        {
+            const auto k_It = m_W.m_ExprIds.find(em.m_Node);
+            if (k_It == m_W.m_ExprIds.end())
+            {
+                m_W.Fail();
+                return;
+            }
+            m_W.WriteVarUint(k_It->second);
+        }
     }
-  }
-  w.VecSize(m.m_ConditionBlocks.size());
-  for (const auto& cb : m.m_ConditionBlocks) {
-    WriteTargetPreds(cb.m_Conditions);
-    w.WriteVarUint(cb.m_Start);
-    w.WriteBool(cb.m_Block != nullptr);
-    if (cb.m_Block) {
-      const auto it = w.stmt_ids_.find(cb.m_Block);
-      if (it == w.stmt_ids_.end()) {
-        w.Fail();
-        return;
-      }
-      w.WriteVarUint(it->second);
+    m_W.VecSize(m.m_ConditionBlocks.size());
+    for (const auto& cb : m.m_ConditionBlocks)
+    {
+        WriteTargetPreds(cb.m_Conditions);
+        m_W.WriteVarUint(cb.m_Start);
+        m_W.WriteBool(cb.m_Block != nullptr);
+        if (cb.m_Block)
+        {
+            const auto k_It = m_W.m_StmtIds.find(cb.m_Block);
+            if (k_It == m_W.m_StmtIds.end())
+            {
+                m_W.Fail();
+                return;
+            }
+            m_W.WriteVarUint(k_It->second);
+        }
+        m_W.WriteBool(cb.m_Match != nullptr);
+        if (cb.m_Match)
+        {
+            const auto k_It = m_W.m_ExprIds.find(cb.m_Match);
+            if (k_It == m_W.m_ExprIds.end())
+            {
+                m_W.Fail();
+                return;
+            }
+            m_W.WriteVarUint(k_It->second);
+        }
+        m_W.WriteBool(cb.m_Arm != nullptr);
+        if (cb.m_Arm)
+        {
+            const auto k_It = m_W.m_ArmIds.find(cb.m_Arm);
+            if (k_It == m_W.m_ArmIds.end())
+            {
+                m_W.Fail();
+                return;
+            }
+            m_W.WriteVarUint(k_It->second);
+        }
     }
-    w.WriteBool(cb.m_Match != nullptr);
-    if (cb.m_Match) {
-      const auto it = w.expr_ids_.find(cb.m_Match);
-      if (it == w.expr_ids_.end()) {
-        w.Fail();
-        return;
-      }
-      w.WriteVarUint(it->second);
-    }
-    w.WriteBool(cb.m_Arm != nullptr);
-    if (cb.m_Arm) {
-      const auto it = w.arm_ids_.find(cb.m_Arm);
-      if (it == w.arm_ids_.end()) {
-        w.Fail();
-        return;
-      }
-      w.WriteVarUint(it->second);
-    }
-  }
 }
 
-}  // namespace Agni::syntax_codec_internal
+} // namespace Agni::SyntaxCodecInternal

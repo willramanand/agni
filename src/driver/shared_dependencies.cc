@@ -53,7 +53,7 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const {
     }
     CoffSymbolSummary sum;
     const std::string key_str = "o:" + ToHex(artifacts.digests[i]);
-    if (!InspectCachedCoff(key_str, artifacts.objects[i], kObjectSizeLimit,
+    if (!InspectCachedCoff(key_str, artifacts.objects[i], k_ObjectSizeLimit,
                            false, sum)) {
       exe_ok = false;
     } else {
@@ -66,9 +66,9 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const {
     }
     CoffSymbolSummary sum;
     const auto raw_dig =
-        cache_state.stat_index.RawFingerprintOf(archive, kObjectSizeLimit);
+        cache_state.stat_index.RawFingerprintOf(archive, k_ObjectSizeLimit);
     const std::string key_str = raw_dig ? ("a:" + *raw_dig) : std::string();
-    if (!InspectCachedCoff(key_str, archive, kObjectSizeLimit, true, sum)) {
+    if (!InspectCachedCoff(key_str, archive, k_ObjectSizeLimit, true, sum)) {
       exe_ok = false;
     } else {
       exe_summaries.push_back(std::move(sum));
@@ -91,7 +91,7 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const {
     for (size_t v = 0; v < runtime.vendored.m_Archives.size(); ++v) {
       cand_vendor_idx.push_back(v);
       const auto raw_dig = cache_state.stat_index.RawFingerprintOf(
-          runtime.vendored.m_Archives[v], kObjectSizeLimit);
+          runtime.vendored.m_Archives[v], k_ObjectSizeLimit);
       if (raw_dig) {
         vendor_digests[v] = *raw_dig;
         all_cand_key.m_VendorMembers.push_back(DevDepsVendorMember{
@@ -121,7 +121,7 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const {
         cand.m_Kind = DevDepsCandidate::Kind::StdCgu;
         const std::string key_str = "o:" + ToHex(artifacts.digests[i]);
         cand.m_Eligible =
-            InspectCachedCoff(key_str, artifacts.objects[i], kObjectSizeLimit,
+            InspectCachedCoff(key_str, artifacts.objects[i], k_ObjectSizeLimit,
                               false, cand.m_Symbols);
         candidates.push_back(std::move(cand));
       }
@@ -132,7 +132,7 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const {
         if (!vendor_digests[v].empty()) {
           cand.m_Eligible = InspectCachedCoff(
               "a:" + vendor_digests[v], runtime.vendored.m_Archives[v],
-              kObjectSizeLimit, true, cand.m_Symbols);
+              k_ObjectSizeLimit, true, cand.m_Symbols);
         } else {
           cand.m_Eligible = false;
         }
@@ -143,7 +143,7 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const {
         rt_cand.m_Kind = DevDepsCandidate::Kind::Runtime;
         rt_cand.m_Eligible = InspectCachedCoff(
             "rt:" + build_identity.runtime_fp, runtime.linked_runtime,
-            kObjectSizeLimit, false, rt_cand.m_Symbols);
+            k_ObjectSizeLimit, false, rt_cand.m_Symbols);
         candidates.push_back(std::move(rt_cand));
       }
       const auto mask = PartitionDevDepsWindows(exe_summaries, candidates);
@@ -214,7 +214,7 @@ void SharedDependencyPlan::PrepareElf(SharedDependencies& shared) const {
   bool all_digests_ok = true;
   for (const auto& archive : runtime.vendored.m_Archives) {
     const auto raw_dig =
-        cache_state.stat_index.RawFingerprintOf(archive, kObjectSizeLimit);
+        cache_state.stat_index.RawFingerprintOf(archive, k_ObjectSizeLimit);
     if (!raw_dig) {
       all_digests_ok = false;
       break;

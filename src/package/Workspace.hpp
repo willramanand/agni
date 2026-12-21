@@ -9,41 +9,42 @@
 #include "package/Error.hpp"
 #include "package/PackageGraph.hpp"
 
-namespace Agni::project::internal {
+namespace Agni::Project::Internal
+{
 
 // D-B20 workspaces: `[workspace] members = ["dir", ..]` in a root manifest
 // (with or without its own `[package]`) shares one agni.lock at the workspace
 // root across the members.
-struct Workspace {
-  std::filesystem::path root;  // canonical; holds agni.lock
-  std::vector<std::filesystem::path>
-      members;  // canonical member roots, the root package (if any) first
-  bool virtual_root = false;  // no `[package]` at the root
+struct Workspace
+{
+    std::filesystem::path m_Root;                 // canonical; holds agni.lock
+    std::vector<std::filesystem::path> m_Members; // canonical member roots, the root package (if any) first
+    bool m_VirtualRoot = false;                   // no `[package]` at the root
 };
 
-[[nodiscard]] std::expected<std::filesystem::path, Error> LocateGitPackage(
-    const std::filesystem::path& checkout, const std::string& package_name,
-    const std::string& url);
+[[nodiscard]]
+auto LocateGitPackage(const std::filesystem::path& checkout, const std::string& packageName, const std::string& url)
+    -> std::expected<std::filesystem::path, Error>;
 
 // Where the lock lives and which member roots it covers (none outside a
 // workspace).
-struct LockScope {
-  std::optional<Workspace> workspace;
-  std::filesystem::path root;
-  std::filesystem::path logical_root;
-  std::vector<std::filesystem::path> members;
-  std::vector<std::filesystem::path> logical_members;
+struct LockScope
+{
+    std::optional<Workspace> m_Workspace;
+    std::filesystem::path m_Root;
+    std::filesystem::path m_LogicalRoot;
+    std::vector<std::filesystem::path> m_Members;
+    std::vector<std::filesystem::path> m_LogicalMembers;
 };
 
-[[nodiscard]] std::expected<LockScope, Error> FindLockScope(
-    const std::filesystem::path& root,
-    const std::filesystem::path& logical_root = {});
+[[nodiscard]]
+auto FindLockScope(const std::filesystem::path& root, const std::filesystem::path& logicalRoot = {})
+    -> std::expected<LockScope, Error>;
 
-void MemberView(Graph& graph, const std::filesystem::path& root,
-                const LockScope& scope);
+void MemberView(Graph& graph, const std::filesystem::path& root, const LockScope& scope);
 
-[[nodiscard]] std::expected<void, Error> RefuseVirtualRoot(
-    const LockScope& scope, const std::filesystem::path& root,
-    const char* command);
+[[nodiscard]]
+auto RefuseVirtualRoot(const LockScope& scope, const std::filesystem::path& root, const char* command)
+    -> std::expected<void, Error>;
 
-}  // namespace Agni::project::internal
+} // namespace Agni::Project::Internal

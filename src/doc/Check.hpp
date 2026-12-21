@@ -11,7 +11,8 @@
 #include "model/Program.hpp"
 #include "source/SourceFile.hpp"
 
-namespace Agni::doc {
+namespace Agni::Doc
+{
 
 // Attaches `///` blocks (re-lexing each unit with trivia) and checks them for
 // every unit of the entry package (program.units[0]'s). Codes: W0700 W0701
@@ -22,14 +23,12 @@ namespace Agni::doc {
 // std. A code starting with `W` is a warning, `E` an error; each carries its
 // location. `only` (the editor, D347): check just the unit whose source it is,
 // leaving the others untouched.
-std::vector<Diagnostic> CheckDocs(Program& program,
-                                  const std::filesystem::path& std_root = {},
-                                  const Source* only = nullptr);
+auto CheckDocs(Program& program, const std::filesystem::path& stdRoot = {}, const Source* only = nullptr)
+    -> std::vector<Diagnostic>;
 
 // Convention check (`--check-conventions`, LD-040): distinguishes explicit `new
 // T` heap allocation from `T.new()` constructors and flags constructors with
 // hidden heap allocation.
-std::vector<Diagnostic> CheckConventions(
-    const Program& program, const std::filesystem::path& std_root = {});
+auto CheckConventions(const Program& program, const std::filesystem::path& stdRoot = {}) -> std::vector<Diagnostic>;
 
-}  // namespace Agni::doc
+} // namespace Agni::Doc

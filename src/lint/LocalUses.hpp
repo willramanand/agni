@@ -9,62 +9,72 @@
 
 #include "source/Span.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 struct Expr;
 struct MatchArm;
 struct Source;
 struct Stmt;
 
-struct LocalUse {
-  size_t last = 0;
-  bool needs_mutability = false;
+struct LocalUse
+{
+    size_t m_Last = 0;
+    bool m_NeedsMutability = false;
 };
 
-struct LocalUses {
-  std::unordered_map<int, LocalUse> symbols;
-  bool track_mutations = false;
+struct LocalUses
+{
+    std::unordered_map<int, LocalUse> m_Symbols;
+    bool m_TrackMutations = false;
 
-  bool contains(int symbol) const { return symbols.contains(symbol); }
-  const LocalUse* lookup(int symbol) const {
-    const auto it = symbols.find(symbol);
-    return it == symbols.end() ? nullptr : &it->second;
-  }
+    [[nodiscard]]
+    auto Contains(int symbol) const -> bool
+    {
+        return m_Symbols.contains(symbol);
+    }
+    [[nodiscard]]
+    auto Lookup(int symbol) const -> const LocalUse*
+    {
+        const auto k_It = m_Symbols.find(symbol);
+        return k_It == m_Symbols.end() ? nullptr : &k_It->second;
+    }
 };
 
-void collect_used_symbols_expr(const Expr* e, LocalUses& used);
-void collect_used_symbols_stmt(const Stmt* st, LocalUses& used);
+void CollectUsedSymbolsExpr(const Expr* e, LocalUses& used);
+void CollectUsedSymbolsStmt(const Stmt* st, LocalUses& used);
 
 // A block under `@target::..` / `@build::..` conditions: the parser starts its
 // span at the `@`. Target selection keeps an active one as a plain Block, so
 // the source is the only mark.
-bool condition_gated_block(const Source& source, const Stmt& st);
+auto ConditionGatedBlock(const Source& source, const Stmt& st) -> bool;
 
 // Whether `st` diverges on every target: a gated block's `return` holds on this
 // target only, so the code after it still runs on the others (no W0926 there).
-bool stmt_terminates(const Source& source, const Stmt& st);
+auto StmtTerminates(const Source& source, const Stmt& st) -> bool;
 
-void add_pattern_binding_spans(const Source& source, const MatchArm& arm,
-                               std::string_view name, Span& out_span);
+void AddPatternBindingSpans(const Source& source, const MatchArm& arm, std::string_view name, Span& outSpan);
 
-bool literal_bound(const Expr& e);
-const Expr* root_name(const Expr* e);
-const Expr* bound_root(const Expr& e);
-std::optional<std::string> simple_bound(const Expr& e);
+auto LiteralBound(const Expr& e) -> bool;
+auto RootName(const Expr* e) -> const Expr*;
+auto BoundRoot(const Expr& e) -> const Expr*;
+auto SimpleBound(const Expr& e) -> std::optional<std::string>;
 
 // Locals the body may change: assigned places, `&mut` borrows, method
 // receivers.
-struct Touched {
-  std::vector<std::string> names;
-  bool calls = false;  // any call: an aliased bound (`&mut`, pointer) may
-                       // change through it
+struct Touched
+{
+    std::vector<std::string> m_Names;
+    bool m_Calls = false; // any call: an aliased bound (`&mut`, pointer) may
+                          // change through it
 
-  void add(const Expr* place);
-  bool has(std::string_view name) const;
-  void expr(const Expr* e);
-  void stmt(const Stmt* st);
+    void Add(const Expr* place);
+    [[nodiscard]]
+    auto Has(std::string_view name) const -> bool;
+    void Expr(const Expr* e);
+    void Stmt(const Stmt* st);
 };
 
-std::vector<Span> merge_inactive_spans(const std::vector<Span>& spans);
+auto MergeInactiveSpans(const std::vector<Span>& spans) -> std::vector<Span>;
 
-}  // namespace Agni
+} // namespace Agni

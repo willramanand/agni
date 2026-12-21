@@ -39,7 +39,7 @@
 
 namespace Agni::cli {
 namespace {
-namespace cp = Agni::project;
+namespace cp = Agni::Project;
 namespace fs = std::filesystem;
 
 // G0.3 Phase 2A: [c-interop], vendor-stage auto-discovery, source pre-scan
@@ -140,7 +140,7 @@ std::expected<std::vector<fs::path>, cp::Error> CollectPkgCSourceIncludeDirs(
     const cp::Package& pkg) {
   std::vector<fs::path> out;
   std::error_code ec;
-  const fs::path canon_pkg = Agni::BindC::CanonicalConfinedPath(pkg.root);
+  const fs::path canon_pkg = Agni::BindC::CanonicalConfinedPath(pkg.m_Root);
   auto push_unique = [&](const fs::path& dir) {
     const fs::path canon = Agni::BindC::CanonicalConfinedPath(dir);
     if (!canon.empty() && fs::is_directory(canon, ec) &&
@@ -148,21 +148,21 @@ std::expected<std::vector<fs::path>, cp::Error> CollectPkgCSourceIncludeDirs(
       out.push_back(canon);
     }
   };
-  for (const auto& [unused_name, cs] : pkg.c_sources) {
+  for (const auto& [unused_name, cs] : pkg.m_CSources) {
     (void)unused_name;
-    if (!cs.path.empty()) {
+    if (!cs.m_Path.empty()) {
       if (const auto ok =
-              Agni::TryRequireNoLinks(pkg.root, cs.path, "c-source path");
+              Agni::TryRequireNoLinks(pkg.m_Root, cs.m_Path, "c-source path");
           !ok) {
         return std::unexpected(cp::Error("PKG0002", ok.error()));
       }
     }
-    const fs::path base = cs.path.empty() ? pkg.root : (pkg.root / cs.path);
+    const fs::path base = cs.m_Path.empty() ? pkg.m_Root : (pkg.m_Root / cs.m_Path);
     const fs::path canon_base = Agni::BindC::CanonicalConfinedPath(base);
     if (!Agni::BindC::PathWithinRoot(canon_base, canon_pkg)) {
       continue;
     }
-    for (const auto& inc : cs.includes) {
+    for (const auto& inc : cs.m_Includes) {
       if (const auto ok =
               Agni::TryRequireNoLinks(canon_base, inc, "c-source include");
           !ok) {
@@ -174,7 +174,7 @@ std::expected<std::vector<fs::path>, cp::Error> CollectPkgCSourceIncludeDirs(
         push_unique(cand);
       }
     }
-    for (const auto& hdr : cs.headers) {
+    for (const auto& hdr : cs.m_Headers) {
       if (const auto ok =
               Agni::TryRequireNoLinks(canon_base, hdr, "c-source header");
           !ok) {
@@ -206,44 +206,44 @@ cp::CInteropConfig MergeCInteropConfig(const cp::CInteropConfig& base,
       }
     }
   };
-  append_unique(out.include_dirs, over->include_dirs);
-  append_unique(out.system_includes, over->system_includes);
-  append_unique(out.defines, over->defines);
-  append_unique(out.library_dirs, over->library_dirs);
-  if (!over->libs.empty()) {
+  append_unique(out.m_IncludeDirs, over->m_IncludeDirs);
+  append_unique(out.m_SystemIncludes, over->m_SystemIncludes);
+  append_unique(out.m_Defines, over->m_Defines);
+  append_unique(out.m_LibraryDirs, over->m_LibraryDirs);
+  if (!over->m_Libs.empty()) {
     if (override_lists) {
-      out.libs = over->libs;
+      out.m_Libs = over->m_Libs;
     } else {
-      append_unique(out.libs, over->libs);
+      append_unique(out.m_Libs, over->m_Libs);
     }
   }
-  if (!over->pkg_config.empty()) {
+  if (!over->m_PkgConfig.empty()) {
     if (override_lists) {
-      out.pkg_config = over->pkg_config;
+      out.m_PkgConfig = over->m_PkgConfig;
     } else {
-      append_unique(out.pkg_config, over->pkg_config);
+      append_unique(out.m_PkgConfig, over->m_PkgConfig);
     }
   }
-  for (const auto& [ak, hv] : over->headers) {
-    out.headers[ak] = hv;
+  for (const auto& [ak, hv] : over->m_Headers) {
+    out.m_Headers[ak] = hv;
   }
-  if (!over->header.empty()) {
-    out.header = over->header;
+  if (!over->m_Header.empty()) {
+    out.m_Header = over->m_Header;
   }
-  if (!over->module.empty()) {
-    out.module = over->module;
+  if (!over->m_Module.empty()) {
+    out.m_Module = over->m_Module;
   }
-  if (!over->overlay.empty()) {
-    out.overlay = over->overlay;
+  if (!over->m_Overlay.empty()) {
+    out.m_Overlay = over->m_Overlay;
   }
-  if (over->clang_builtins.has_value()) {
-    out.clang_builtins = over->clang_builtins;
+  if (over->m_ClangBuiltins.has_value()) {
+    out.m_ClangBuiltins = over->m_ClangBuiltins;
   }
-  if (!over->strip_prefix.empty()) {
-    out.strip_prefix = over->strip_prefix;
+  if (!over->m_StripPrefix.empty()) {
+    out.m_StripPrefix = over->m_StripPrefix;
   }
-  if (!over->dylib_table.empty()) {
-    out.dylib_table = over->dylib_table;
+  if (!over->m_DylibTable.empty()) {
+    out.m_DylibTable = over->m_DylibTable;
   }
   return out;
 }
@@ -365,7 +365,7 @@ PackageBindings::Scan() const {
       profile_chain.empty() ? std::vector<std::string>{"dev"} : profile_chain;
   pkg_build_cfg.features_declared = true;
   pkg_build_cfg.test_build = is_root && request.test_command;
-  for (const auto& [fname, unused_deps] : pkg.features) {
+  for (const auto& [fname, unused_deps] : pkg.m_Features) {
     (void)unused_deps;
     pkg_build_cfg.declared_features.push_back(fname);
   }
@@ -389,7 +389,7 @@ PackageBindings::Scan() const {
     ScanCImports(cx_file, read.m_Text, cfg, scanned_sites);
   };
   std::error_code dir_ec;
-  if (!pkg.source_root.empty() && fs::is_directory(pkg.source_root, dir_ec)) {
+  if (!pkg.m_SourceRoot.empty() && fs::is_directory(pkg.m_SourceRoot, dir_ec)) {
     const auto sources = cp::TryModuleSources(pkg);
     if (!sources) {
       return std::unexpected(sources.error());
@@ -398,8 +398,8 @@ PackageBindings::Scan() const {
       scan_file(src_file, pkg_build_cfg);
     }
   }
-  if (!pkg.entry.empty() && fs::is_regular_file(pkg.entry, dir_ec)) {
-    scan_file(pkg.entry, pkg_build_cfg);
+  if (!pkg.m_Entry.empty() && fs::is_regular_file(pkg.m_Entry, dir_ec)) {
+    scan_file(pkg.m_Entry, pkg_build_cfg);
   }
   if (is_root) {
     Agni::BuildConfig test_cfg = pkg_build_cfg;
@@ -427,7 +427,7 @@ std::vector<std::string> PackageBindings::Arguments(
   if (!is_root) {
     args.emplace_back("--dependency");
   }
-  args.insert(args.end(), {"--confine", pkg.root.string()});
+  args.insert(args.end(), {"--confine", pkg.m_Root.string()});
   for (const auto& sub_dir : job.inc_confine) {
     args.insert(args.end(), {"--confine", sub_dir.string()});
   }
@@ -445,22 +445,22 @@ std::vector<std::string> PackageBindings::Arguments(
   for (const auto& sinc : job.sys_dirs) {
     args.insert(args.end(), {"--system-include", sinc.string()});
   }
-  if (synth.clang_builtins) {
+  if (synth.m_ClangBuiltins) {
     args.emplace_back("--clang-builtins");
   }
-  for (const auto& def : job.cfg.defines) {
+  for (const auto& def : job.cfg.m_Defines) {
     args.insert(args.end(), {"--define", def});
   }
   if (job.overlay) {
     args.insert(args.end(), {"--overlay", job.overlay->string()});
   }
-  if (!job.cfg.strip_prefix.empty()) {
-    args.insert(args.end(), {"--strip-prefix", job.cfg.strip_prefix});
+  if (!job.cfg.m_StripPrefix.empty()) {
+    args.insert(args.end(), {"--strip-prefix", job.cfg.m_StripPrefix});
   }
-  if (!job.cfg.dylib_table.empty()) {
-    args.insert(args.end(), {"--dylib-table", job.cfg.dylib_table});
+  if (!job.cfg.m_DylibTable.empty()) {
+    args.insert(args.end(), {"--dylib-table", job.cfg.m_DylibTable});
   }
-  for (const auto& pc : job.cfg.pkg_config) {
+  for (const auto& pc : job.cfg.m_PkgConfig) {
     args.insert(args.end(), {"--pkg-config", pc});
   }
 
@@ -472,25 +472,25 @@ std::expected<void, cp::Error> PackageBindings::Bind(
     const std::vector<fs::path>& pkg_cs_include_dirs) const {
   const auto& target = request.target;
   const auto& root = request.root;
-  const auto entry_it = request.graph.packages.find(request.graph.entry);
-  if (entry_it == request.graph.packages.end()) {
+  const auto entry_it = request.graph.m_Packages.find(request.graph.m_Entry);
+  if (entry_it == request.graph.m_Packages.end()) {
     return std::unexpected(
         cp::Error("PKG0002", "[c-interop] entry package missing from graph"));
   }
   const auto& entry_pkg = entry_it->second;
   cp::CImport synth;
-  synth.name = job.lock_name;
-  synth.module = job.module;
-  synth.clang_builtins = job.cfg.clang_builtins.value_or(true);
-  synth.defines = job.cfg.defines;
-  synth.dylib_table = job.cfg.dylib_table;
+  synth.m_Name = job.lock_name;
+  synth.m_Module = job.module;
+  synth.m_ClangBuiltins = job.cfg.m_ClangBuiltins.value_or(true);
+  synth.m_Defines = job.cfg.m_Defines;
+  synth.m_DylibTable = job.cfg.m_DylibTable;
 
   auto args = Arguments(job, synth, pkg_cs_include_dirs);
   std::string req_err;
   const auto req = Agni::BindC::ResolveCImportRequest(args, req_err);
   if (!req) {
     return std::unexpected(
-        cp::Error("PKG0001", "package " + pkg.name + " [c-interop] '" +
+        cp::Error("PKG0001", "package " + pkg.m_Name + " [c-interop] '" +
                                  job.header_spec + "': " + req_err));
   }
 
@@ -525,7 +525,7 @@ std::expected<void, cp::Error> PackageBindings::Bind(
     if (request.vendor) {
       // --vendor falls through to regenerate/update vendored output below.
     } else {
-      auto row = CInteropLockRow(job.lock_name, pkg.root, target, req->m_Roots,
+      auto row = CInteropLockRow(job.lock_name, pkg.m_Root, target, req->m_Roots,
                                  *man, vend_cx);
       if (!row) {
         return std::unexpected(row.error());
@@ -562,7 +562,7 @@ std::expected<void, cp::Error> PackageBindings::Bind(
     const int code = Agni::cli::RunProjectBinding(args);
     if (code != 0) {
       return std::unexpected(
-          cp::Error("PKG0001", "package " + pkg.name + " [c-interop] '" +
+          cp::Error("PKG0001", "package " + pkg.m_Name + " [c-interop] '" +
                                    job.header_spec + "' bind-c failed"));
     }
     hit = Agni::BindC::ProbeCImportCache(req->m_Paths, req->m_KeyInput,
@@ -570,7 +570,7 @@ std::expected<void, cp::Error> PackageBindings::Bind(
                                           req->m_Roots);
     if (!hit) {
       return std::unexpected(
-          cp::Error("PKG0002", "package " + pkg.name +
+          cp::Error("PKG0002", "package " + pkg.m_Name +
                                    " [c-interop] cache output "
                                    "missing after generation"));
     }
@@ -580,15 +580,15 @@ std::expected<void, cp::Error> PackageBindings::Bind(
   // so compiler incremental cache keeps warm timestamps.
   fs::path mod_cx;
   if (is_root) {
-    mod_cx = cp::CImportOutput(entry_pkg.root, synth);
+    mod_cx = cp::CImportOutput(entry_pkg.m_Root, synth);
   } else {
-    mod_cx = entry_pkg.root / state_dir / "c-import" / "deps" /
+    mod_cx = entry_pkg.m_Root / state_dir / "c-import" / "deps" /
              SanitizePkgIdForDir(pkg_id);
     std::vector<std::string> segs;
     size_t seg_pos = 0;
     while (true) {
-      const size_t sep = synth.module.find("::", seg_pos);
-      segs.push_back(synth.module.substr(seg_pos, sep == std::string::npos
+      const size_t sep = synth.m_Module.find("::", seg_pos);
+      segs.push_back(synth.m_Module.substr(seg_pos, sep == std::string::npos
                                                       ? std::string::npos
                                                       : sep - seg_pos));
       if (sep == std::string::npos) {
@@ -632,7 +632,7 @@ std::expected<void, cp::Error> PackageBindings::Bind(
     }
   }
 
-  auto row = CInteropLockRow(job.lock_name, pkg.root, target, req->m_Roots,
+  auto row = CInteropLockRow(job.lock_name, pkg.m_Root, target, req->m_Roots,
                              hit->m_Manifest, hit->m_Paths.m_CxPath);
   if (!row) {
     return std::unexpected(row.error());
@@ -655,12 +655,12 @@ std::expected<BindingPaths, cp::Error> PackageBindings::ResolvePaths(
   const auto resolve = [&](const std::string& raw,
                            bool confine) -> std::expected<fs::path, cp::Error> {
     std::string reason;
-    auto resolved = Agni::BindC::ResolveInteropPath(pkg.root, raw, is_root,
+    auto resolved = Agni::BindC::ResolveInteropPath(pkg.m_Root, raw, is_root,
                                                      reason, nullptr);
     if (!resolved) {
       return std::unexpected(
           cp::Error("PKG0001",
-                    "package " + pkg.name + " [c-interop]: " + reason));
+                    "package " + pkg.m_Name + " [c-interop]: " + reason));
     }
     if (confine) {
       const fs::path canon = Agni::BindC::CanonicalConfinedPath(*resolved);
@@ -672,29 +672,29 @@ std::expected<BindingPaths, cp::Error> PackageBindings::ResolvePaths(
     }
     return std::move(*resolved);
   };
-  for (const auto& raw : cfg.include_dirs) {
+  for (const auto& raw : cfg.m_IncludeDirs) {
     auto resolved = resolve(raw, true);
     if (!resolved) {
       return std::unexpected(resolved.error());
     }
     paths.includes.push_back(std::move(*resolved));
   }
-  for (const auto& raw : cfg.system_includes) {
+  for (const auto& raw : cfg.m_SystemIncludes) {
     auto resolved = resolve(raw, true);
     if (!resolved) {
       return std::unexpected(resolved.error());
     }
     paths.system.push_back(std::move(*resolved));
   }
-  for (const auto& raw : cfg.library_dirs) {
+  for (const auto& raw : cfg.m_LibraryDirs) {
     auto resolved = resolve(raw, false);
     if (!resolved) {
       return std::unexpected(resolved.error());
     }
     paths.libraries.push_back(std::move(*resolved));
   }
-  if (!cfg.overlay.empty()) {
-    auto resolved = resolve(cfg.overlay, false);
+  if (!cfg.m_Overlay.empty()) {
+    auto resolved = resolve(cfg.m_Overlay, false);
     if (!resolved) {
       return std::unexpected(resolved.error());
     }
@@ -726,23 +726,23 @@ std::expected<void, cp::Error> PackageBindings::ResolveLinks(
   };
 
   const bool windows = std::string_view(request.target.os) == "windows";
-  if (!is_root && !cfg.pkg_config.empty()) {
+  if (!is_root && !cfg.m_PkgConfig.empty()) {
     return std::unexpected(
         cp::Error("PKG0001",
-                  "package " + pkg.name +
+                  "package " + pkg.m_Name +
                       " [c-interop]: pkg_config is restricted to root "
                       "package"));
   }
-  std::vector<std::string> eff_libs = cfg.libs;
+  std::vector<std::string> eff_libs = cfg.m_Libs;
   std::vector<fs::path> eff_lib_dirs = resolved_lib_dirs;
-  if (!cfg.pkg_config.empty()) {
+  if (!cfg.m_PkgConfig.empty()) {
     std::string perr;
-    const auto pkg_cfg = Agni::BindC::ResolvePkgConfig(cfg.pkg_config, is_root,
+    const auto pkg_cfg = Agni::BindC::ResolvePkgConfig(cfg.m_PkgConfig, is_root,
                                                         "", 30000, perr);
     if (!pkg_cfg) {
       return std::unexpected(
           cp::Error("PKG0001",
-                    "package " + pkg.name + " [c-interop]: " + perr));
+                    "package " + pkg.m_Name + " [c-interop]: " + perr));
     }
     for (const auto& ld : pkg_cfg->m_LibraryDirs) {
       eff_lib_dirs.emplace_back(ld);
@@ -758,7 +758,7 @@ std::expected<void, cp::Error> PackageBindings::ResolveLinks(
         lib_name.find("..") != std::string::npos) {
       return std::unexpected(
           cp::Error("PKG0001",
-                    "package " + pkg.name + " [c-interop] invalid lib"));
+                    "package " + pkg.m_Name + " [c-interop] invalid lib"));
     }
     std::optional<fs::path> static_arch;
     std::error_code ec;
@@ -769,7 +769,7 @@ std::expected<void, cp::Error> PackageBindings::ResolveLinks(
       if (fs::is_symlink(cand, ec)) {
         return std::unexpected(
             cp::Error("PKG0001",
-                      "package " + pkg.name +
+                      "package " + pkg.m_Name +
                           " [c-interop] symlinked library disallowed"));
       }
       if (fs::is_regular_file(cand, ec)) {
@@ -777,7 +777,7 @@ std::expected<void, cp::Error> PackageBindings::ResolveLinks(
         if (!Agni::BindC::PathWithinRoot(canon_cand, canon_ldir)) {
           return std::unexpected(
               cp::Error("PKG0001",
-                        "package " + pkg.name +
+                        "package " + pkg.m_Name +
                             " [c-interop] library escapes library_dirs"));
         }
         static_arch = canon_cand;
@@ -797,22 +797,22 @@ std::expected<void, cp::Error> PackageBindings::Prepare(
     const std::vector<fs::path>& root_cs_include_dirs) const {
   const auto& target = request.target;
   const cp::CInteropConfig* target_over = nullptr;
-  if (const auto tit = pkg.c_interop.targets.find(target.name);
-      tit != pkg.c_interop.targets.end()) {
+  if (const auto tit = pkg.m_CInterop.m_Targets.find(target.name);
+      tit != pkg.m_CInterop.m_Targets.end()) {
     target_over = &tit->second;
   }
   const cp::CInteropConfig eff =
-      MergeCInteropConfig(pkg.c_interop.base, target_over, true);
+      MergeCInteropConfig(pkg.m_CInterop.m_Base, target_over, true);
 
   // Enforce root-only pkg_config even if declared via target override.
-  if (!is_root && !eff.pkg_config.empty()) {
+  if (!is_root && !eff.m_PkgConfig.empty()) {
     return std::unexpected(
         cp::Error("PKG0001",
-                  "package " + pkg.name +
+                  "package " + pkg.m_Name +
                       " [c-interop]: pkg_config is restricted to root package"));
   }
 
-  if (pkg.c_interop.present) {
+  if (pkg.m_CInterop.m_Present) {
     const auto paths = ResolvePaths(eff);
     if (!paths) {
       return std::unexpected(paths.error());
@@ -852,18 +852,18 @@ std::expected<void, cp::Error> PackageBindings::Prepare(
               ? (prev.resolved_header == job.resolved_header)
               : (prev.header_spec == job.header_spec &&
                  prev.caller_dir == job.caller_dir);
-      if (!same_resolved || prev.cfg.defines != job.cfg.defines ||
-          prev.cfg.strip_prefix != job.cfg.strip_prefix ||
-          prev.cfg.dylib_table != job.cfg.dylib_table ||
+      if (!same_resolved || prev.cfg.m_Defines != job.cfg.m_Defines ||
+          prev.cfg.m_StripPrefix != job.cfg.m_StripPrefix ||
+          prev.cfg.m_DylibTable != job.cfg.m_DylibTable ||
           prev.overlay != job.overlay) {
         return std::unexpected(
             cp::Error("PKG0001",
                       "conflicting C import bindings for module '" + key +
-                          "' in package " + pkg.name));
+                          "' in package " + pkg.m_Name));
       }
       return {};
     }
-    if (is_root && pkg.c_imports.contains(job.alias)) {
+    if (is_root && pkg.m_CImports.contains(job.alias)) {
       return std::unexpected(
           cp::Error("PKG0001", "[c-interop] module '" + job.module +
                                    "' duplicates existing [c-import." +
@@ -946,8 +946,8 @@ std::expected<void, cp::Error> PackageBindings::Prepare(
     return job;
   };
 
-  for (const auto& [alias, spec] : eff.headers) {
-    auto job = make_job(alias, "c::" + alias, spec, pkg.root, eff);
+  for (const auto& [alias, spec] : eff.m_Headers) {
+    auto job = make_job(alias, "c::" + alias, spec, pkg.m_Root, eff);
     if (!job) {
       return std::unexpected(job.error());
     }
@@ -955,10 +955,10 @@ std::expected<void, cp::Error> PackageBindings::Prepare(
       return ok;
     }
   }
-  for (const auto& [subname, subcfg] : pkg.c_interop.named) {
+  for (const auto& [subname, subcfg] : pkg.m_CInterop.m_Named) {
     const cp::CInteropConfig* sub_t = nullptr;
-    if (const auto nt = pkg.c_interop.named_targets.find(subname);
-        nt != pkg.c_interop.named_targets.end()) {
+    if (const auto nt = pkg.m_CInterop.m_NamedTargets.find(subname);
+        nt != pkg.m_CInterop.m_NamedTargets.end()) {
       if (const auto tit = nt->second.find(target.name);
           tit != nt->second.end()) {
         sub_t = &tit->second;
@@ -966,9 +966,9 @@ std::expected<void, cp::Error> PackageBindings::Prepare(
     }
     const cp::CInteropConfig merged_sub = MergeCInteropConfig(
         MergeCInteropConfig(eff, &subcfg, true), sub_t, true);
-    if (!is_root && !merged_sub.pkg_config.empty()) {
+    if (!is_root && !merged_sub.m_PkgConfig.empty()) {
       return std::unexpected(
-          cp::Error("PKG0001", "package " + pkg.name + " [c-interop." +
+          cp::Error("PKG0001", "package " + pkg.m_Name + " [c-interop." +
                                    subname +
                                    "]: pkg_config is restricted to root "
                                    "package"));
@@ -981,22 +981,22 @@ std::expected<void, cp::Error> PackageBindings::Prepare(
         return std::unexpected(paths.error());
       }
       cp::CInteropConfig sub_link_only;
-      sub_link_only.libs =
-          sub_t && !sub_t->libs.empty() ? sub_t->libs : subcfg.libs;
-      sub_link_only.pkg_config = sub_t && !sub_t->pkg_config.empty()
-                                     ? sub_t->pkg_config
-                                     : subcfg.pkg_config;
-      if (!sub_link_only.libs.empty() || !sub_link_only.pkg_config.empty()) {
+      sub_link_only.m_Libs =
+          sub_t && !sub_t->m_Libs.empty() ? sub_t->m_Libs : subcfg.m_Libs;
+      sub_link_only.m_PkgConfig = sub_t && !sub_t->m_PkgConfig.empty()
+                                     ? sub_t->m_PkgConfig
+                                     : subcfg.m_PkgConfig;
+      if (!sub_link_only.m_Libs.empty() || !sub_link_only.m_PkgConfig.empty()) {
         if (const auto ok = ResolveLinks(sub_link_only, paths->libraries);
             !ok) {
           return ok;
         }
       }
     }
-    if (!merged_sub.header.empty()) {
+    if (!merged_sub.m_Header.empty()) {
       const std::string mod =
-          merged_sub.module.empty() ? ("c::" + subname) : merged_sub.module;
-      auto job = make_job(subname, mod, merged_sub.header, pkg.root, merged_sub);
+          merged_sub.m_Module.empty() ? ("c::" + subname) : merged_sub.m_Module;
+      auto job = make_job(subname, mod, merged_sub.m_Header, pkg.m_Root, merged_sub);
       if (!job) {
         return std::unexpected(job.error());
       }
@@ -1004,14 +1004,14 @@ std::expected<void, cp::Error> PackageBindings::Prepare(
         return ok;
       }
     }
-    std::map<std::string, std::string> sub_headers = subcfg.headers;
+    std::map<std::string, std::string> sub_headers = subcfg.m_Headers;
     if (sub_t) {
-      for (const auto& [ak, hv] : sub_t->headers) {
+      for (const auto& [ak, hv] : sub_t->m_Headers) {
         sub_headers[ak] = hv;
       }
     }
     for (const auto& [alias, spec] : sub_headers) {
-      auto job = make_job(alias, "c::" + alias, spec, pkg.root, merged_sub);
+      auto job = make_job(alias, "c::" + alias, spec, pkg.m_Root, merged_sub);
       if (!job) {
         return std::unexpected(job.error());
       }
@@ -1042,8 +1042,8 @@ std::expected<void, cp::Error> PackageBindings::Prepare(
 
 std::expected<CInteropPrepared, cp::Error> CInteropRequest::Prepare() const {
   CInteropPrepared out;
-  const auto entry_it = graph.packages.find(graph.entry);
-  if (entry_it == graph.packages.end()) {
+  const auto entry_it = graph.m_Packages.find(graph.m_Entry);
+  if (entry_it == graph.m_Packages.end()) {
     return std::unexpected(
         cp::Error("PKG0002", "[c-interop] entry package missing from graph"));
   }
@@ -1073,10 +1073,10 @@ std::expected<CInteropPrepared, cp::Error> CInteropRequest::Prepare() const {
   const auto vendor_stage_dirs = DiscoverVendorStageIncludes(root, exe_dir);
 
   // Order root package first, then dependencies deterministically by id.
-  std::vector<std::string> pkg_ids{graph.entry};
-  for (const auto& [id, unused_pkg] : graph.packages) {
+  std::vector<std::string> pkg_ids{graph.m_Entry};
+  for (const auto& [id, unused_pkg] : graph.m_Packages) {
     (void)unused_pkg;
-    if (id != graph.entry) {
+    if (id != graph.m_Entry) {
       pkg_ids.push_back(id);
     }
   }
@@ -1084,8 +1084,8 @@ std::expected<CInteropPrepared, cp::Error> CInteropRequest::Prepare() const {
   for (const std::string& pkg_id : pkg_ids) {
     const PackageBindings package{*this,
                                   pkg_id,
-                                  graph.packages.at(pkg_id),
-                                  pkg_id == graph.entry,
+                                  graph.m_Packages.at(pkg_id),
+                                  pkg_id == graph.m_Entry,
                                   vendor_stage_dirs,
                                   state_dir,
                                   cache_dir,

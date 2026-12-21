@@ -14,29 +14,32 @@
 #include <utility>
 #include <vector>
 
-namespace Agni::project::git_internal {
+namespace Agni::Project::GitInternal
+{
 
-namespace fs = std::filesystem;
+namespace Fs = std::filesystem;
 
-[[nodiscard]] inline std::unexpected<Error> git_error(const std::string& code,
-                                                      const std::string& message) {
+[[nodiscard]]
+inline auto GitError(const std::string& code, const std::string& message) -> std::unexpected<Error>
+{
     return std::unexpected<Error>(Error(code, message));
 }
 
-inline constexpr size_t max_git_url = 2048;
-inline constexpr size_t max_git_selector_bytes = 256;
+inline constexpr size_t k_MaxGitUrl = 2048;
+inline constexpr size_t k_MaxGitSelectorBytes = 256;
 // Bounded child output (diagnostics excerpt it) and a deadline per git step (a hung server).
-inline constexpr size_t git_output_limit = size_t{64} * 1024;
-inline constexpr size_t git_ls_remote_limit = size_t{4} * 1024 * 1024;
-inline constexpr unsigned git_timeout_ms = 10 * 60 * 1000;
+inline constexpr size_t k_GitOutputLimit = size_t{64} * 1024;
+inline constexpr size_t k_GitLsRemoteLimit = size_t{4} * 1024 * 1024;
+inline constexpr unsigned k_GitTimeoutMs = 10 * 60 * 1000;
 
-std::string shown(std::string_view text);
-bool lower_hex(std::string_view text);
-bool is_digits(std::string_view s);
-std::map<fs::path, GitSource>& registry();
-std::optional<fs::path> absolute_environment(const char* name);
-std::optional<fs::path> absolute_agni_env_path(const char* suffix);
-[[nodiscard]] std::expected<std::string, Error> git_program();
+auto Shown(std::string_view text) -> std::string;
+auto LowerHex(std::string_view text) -> bool;
+auto IsDigits(std::string_view s) -> bool;
+auto Registry() -> std::map<Fs::path, GitSource>&;
+auto AbsoluteEnvironment(const char* name) -> std::optional<Fs::path>;
+auto AbsoluteAgniEnvPath(const char* suffix) -> std::optional<Fs::path>;
+[[nodiscard]]
+auto GitProgram() -> std::expected<std::string, Error>;
 
 // Every git call: no hooks, no fsmonitor, no symlinks, no end-of-line or LFS rewriting (the
 // checksum must not depend on the host), no submodules, fsck on received objects, and only the
@@ -44,41 +47,48 @@ std::optional<fs::path> absolute_agni_env_path(const char* suffix);
 // Where one fetch works. The repository and work tree are named on every call: a command-line
 // flag beats the environment, so a GIT_DIR the user's shell (a pre-push hook, say) exported can
 // never point these calls at the user's own repository.
-struct Scratch {
-    fs::path hooks; // never created: no hook can exist
-    fs::path repository, tree;
-    fs::path config; // never created: the child's (empty) global config file
+struct Scratch
+{
+    Fs::path m_Hooks; // never created: no hook can exist
+    Fs::path m_Repository, m_Tree;
+    Fs::path m_Config; // never created: the child's (empty) global config file
 };
 
-struct ScratchDir {
-    fs::path path;
+struct ScratchDir
+{
+    Fs::path m_Path;
     ScratchDir(const ScratchDir&) = delete;
-    ScratchDir& operator=(const ScratchDir&) = delete;
-    explicit ScratchDir(fs::path p) : path(std::move(p)) {}
+    auto operator=(const ScratchDir&) -> ScratchDir& = delete;
+    explicit ScratchDir(Fs::path p) : m_Path(std::move(p))
+    {
+    }
     ~ScratchDir();
-    void release() noexcept {
-        path.clear();
+    void Release() noexcept
+    {
+        m_Path.clear();
     }
 };
 
-const std::vector<std::string>& git_location_variables();
-std::vector<std::pair<std::string, std::string>> git_clean_configuration(const Scratch& where);
-std::optional<std::pair<unsigned, unsigned>> parse_git_version(std::string_view text);
-[[nodiscard]] std::expected<void, Error> require_clean_config_git(const Scratch& where);
-[[nodiscard]] std::expected<ProcessOutput, Error> run_git(
-    const Scratch& where, const std::vector<std::string>& arguments,
-    bool allow_file_protocol = false, size_t output_limit = git_output_limit);
-void remove_tree(const fs::path& path) noexcept;
-std::string temporary_suffix();
-std::string cache_key(const std::string& url, const std::string& rev);
-[[nodiscard]] std::expected<void, Error> check_source(const std::string& url,
-                                                      const std::string& rev);
-[[nodiscard]] std::expected<fs::path, Error> open_git_cache();
-[[nodiscard]] std::expected<Scratch, Error> create_git_scratch(const fs::path& cache,
-                                                               const std::string& prefix,
-                                                               bool allow_file_protocol = false);
-[[nodiscard]] std::expected<void, Error> check_fetch_allowed(const std::string& url,
-                                                             GitFetch fetch);
-std::vector<std::pair<std::string, std::string>> parse_ls_remote_lines(std::string_view out);
+auto GitLocationVariables() -> const std::vector<std::string>&;
+auto GitCleanConfiguration(const Scratch& where) -> std::vector<std::pair<std::string, std::string>>;
+auto ParseGitVersion(std::string_view text) -> std::optional<std::pair<unsigned, unsigned>>;
+[[nodiscard]]
+auto RequireCleanConfigGit(const Scratch& where) -> std::expected<void, Error>;
+[[nodiscard]]
+auto RunGit(const Scratch& where, const std::vector<std::string>& arguments, bool allowFileProtocol = false,
+            size_t outputLimit = k_GitOutputLimit) -> std::expected<ProcessOutput, Error>;
+void RemoveTree(const Fs::path& path) noexcept;
+auto TemporarySuffix() -> std::string;
+auto CacheKey(const std::string& url, const std::string& rev) -> std::string;
+[[nodiscard]]
+auto CheckSource(const std::string& url, const std::string& rev) -> std::expected<void, Error>;
+[[nodiscard]]
+auto OpenGitCache() -> std::expected<Fs::path, Error>;
+[[nodiscard]]
+auto CreateGitScratch(const Fs::path& cache, const std::string& prefix, bool allowFileProtocol = false)
+    -> std::expected<Scratch, Error>;
+[[nodiscard]]
+auto CheckFetchAllowed(const std::string& url, GitFetch fetch) -> std::expected<void, Error>;
+auto ParseLsRemoteLines(std::string_view out) -> std::vector<std::pair<std::string, std::string>>;
 
-} // namespace Agni::project::git_internal
+} // namespace Agni::Project::GitInternal

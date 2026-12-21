@@ -26,12 +26,12 @@ int main(int argc, char** argv) {
   }
   const auto route = Agni::cli::RouteCommand(argc, argv);
   if (route == Agni::cli::CommandRoute::kFile) {
-    return Agni::RunCompilerCli(argc, argv, Agni::veyl::kModelExporter);
+    return Agni::RunCompilerCli(argc, argv, Agni::Veyl::k_ModelExporter);
   }
     std::string selection;
     char* chosen[3]{};
     if (argc == 1 || (argc == 2 && std::string_view(argv[1]) == "ui")) {
-      const auto result = Agni::project::TerminalMenu();
+      const auto result = Agni::Project::TerminalMenu();
       if (!result.command) {
         return result.status;
       }

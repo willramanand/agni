@@ -16,17 +16,17 @@ std::vector<std::filesystem::path> CollectTestPrograms(
 // and feature inheritance in test, check, lint and fix.
 class TestPackage {
  public:
-  explicit TestPackage(const project::Graph& base);
+  explicit TestPackage(const Project::Graph& base);
   const std::string& Alias() const { return alias_; }
   bool HasAlias() const { return valid_alias_; }
 
-  void AddFeatures(project::FeatureSets& features) const;
-  project::Graph GraphFor(
+  void AddFeatures(Project::FeatureSets& features) const;
+  Project::Graph GraphFor(
       const std::filesystem::path& entry,
       const std::filesystem::path& bundle_directory = {}) const;
 
  private:
-  const project::Graph& base_;
+  const Project::Graph& base_;
   std::string alias_;
   bool valid_alias_;
 };

@@ -56,48 +56,48 @@ void fixture(const std::string& path) {
     auto tokens = Agni::Lex(source, &trivia);
     auto module = Agni::Parse(source, tokens);
     require(source.m_Diagnostics.empty(), "fixture parses");
-    auto warnings = Agni::doc::AttachDocComments(source, tokens, trivia, module);
+    auto warnings = Agni::Doc::AttachDocComments(source, tokens, trivia, module);
 
     // Module doc: block above `module geo;`.
-    auto module_doc = Agni::doc::ParseDocComment(source.m_Text, module.m_Doc);
-    require(module_doc.body == "Geometry helpers. Second sentence.\n\nMore detail.", "module body");
-    require(module_doc.summary == "Geometry helpers.", "module summary");
+    auto module_doc = Agni::Doc::ParseDocComment(source.m_Text, module.m_Doc);
+    require(module_doc.m_Body == "Geometry helpers. Second sentence.\n\nMore detail.", "module body");
+    require(module_doc.m_Summary == "Geometry helpers.", "module summary");
 
     // Struct + field (with and without `pub`), enum + variant.
     const auto& point = named(module.m_Structures, "Point");
     require(slice(source, point.m_Doc) == "/// A point on the grid.", "struct doc");
-    require(Agni::doc::ParseDocComment(source.m_Text, named(point.m_Fields, "x").m_Doc).body ==
+    require(Agni::Doc::ParseDocComment(source.m_Text, named(point.m_Fields, "x").m_Doc).m_Body ==
                 "Horizontal position.",
             "pub field doc");
     require(named(point.m_Fields, "y").m_Doc.m_End == 0, "undocumented field has no doc");
     const auto& error = named(module.m_Enumerations, "LoadError");
-    require(Agni::doc::ParseDocComment(source.m_Text, error.m_Doc).summary ==
+    require(Agni::Doc::ParseDocComment(source.m_Text, error.m_Doc).m_Summary ==
                 "Why a point fails to load.",
             "enum doc");
-    require(Agni::doc::ParseDocComment(source.m_Text, named(error.m_Variants, "missing").m_Doc).body ==
+    require(Agni::Doc::ParseDocComment(source.m_Text, named(error.m_Variants, "missing").m_Doc).m_Body ==
                 "The file is missing.",
             "variant doc");
     require(named(error.m_Variants, "invalid").m_Doc.m_End == 0, "undocumented variant");
 
     // fn with params / returns / fails / example; a fenced `@` line stays body.
-    auto scale = Agni::doc::ParseDocComment(source.m_Text, named(module.m_Functions, "scale").m_Doc);
-    require(scale.summary == "Scales a value.", "fn summary");
-    require(scale.body.find("@not_a_tag inside a fence") != std::string::npos, "fenced @ is body");
-    require(scale.tags.size() == 5, "five tags");
-    require(scale.tags[0].name == "param" && scale.tags[0].argument == "value" &&
-                scale.tags[0].text == "the input,\n  wrapped onto a second line",
+    auto scale = Agni::Doc::ParseDocComment(source.m_Text, named(module.m_Functions, "scale").m_Doc);
+    require(scale.m_Summary == "Scales a value.", "fn summary");
+    require(scale.m_Body.find("@not_a_tag inside a fence") != std::string::npos, "fenced @ is body");
+    require(scale.m_Tags.size() == 5, "five tags");
+    require(scale.m_Tags[0].m_Name == "param" && scale.m_Tags[0].m_Argument == "value" &&
+                scale.m_Tags[0].m_Text == "the input,\n  wrapped onto a second line",
             "param continues on the next line");
-    require(scale.tags[1].argument == "factor" && scale.tags[1].text == "how much", "param 2");
-    require(scale.tags[2].name == "returns" && scale.tags[2].argument.empty() &&
-                scale.tags[2].text == "the scaled value",
+    require(scale.m_Tags[1].m_Argument == "factor" && scale.m_Tags[1].m_Text == "how much", "param 2");
+    require(scale.m_Tags[2].m_Name == "returns" && scale.m_Tags[2].m_Argument.empty() &&
+                scale.m_Tags[2].m_Text == "the scaled value",
             "returns");
-    require(scale.tags[3].name == "fails" && scale.tags[3].argument == "missing" &&
-                scale.tags[3].text == "when absent",
+    require(scale.m_Tags[3].m_Name == "fails" && scale.m_Tags[3].m_Argument == "missing" &&
+                scale.m_Tags[3].m_Text == "when absent",
             "fails variant");
-    require(scale.tags[4].name == "example" && scale.tags[4].argument == "run expect-exit=0" &&
-                scale.tags[4].text == "```agni\nmodule m;\n```",
+    require(scale.m_Tags[4].m_Name == "example" && scale.m_Tags[4].m_Argument == "run expect-exit=0" &&
+                scale.m_Tags[4].m_Text == "```agni\nmodule m;\n```",
             "example attrs + fence");
-    require(slice(source, scale.tags[2].span) == "@returns the scaled value", "tag span");
+    require(slice(source, scale.m_Tags[2].m_Span) == "@returns the scaled value", "tag span");
     require(named(module.m_Functions, "tail").m_Doc.m_End == 0, "blank line breaks attachment");
 
     // W0701: inside a body, and above a blank line.
@@ -120,7 +120,7 @@ void edge_cases() {
     auto tokens = Agni::Lex(source, &trivia);
     auto module = Agni::Parse(source, tokens);
     require(source.m_Diagnostics.empty(), "edge parses");
-    auto warnings = Agni::doc::AttachDocComments(source, tokens, trivia, module);
+    auto warnings = Agni::Doc::AttachDocComments(source, tokens, trivia, module);
     require(named(module.m_Functions, "a").m_Doc.m_End == 0, "//// is not doc");
     require(named(module.m_Functions, "b").m_Doc.m_End == 0, "plain comment breaks attachment");
     require(slice(source, named(module.m_Functions, "c").m_Doc) == "/// targeted", "@target item doc");
@@ -139,7 +139,7 @@ void trailing_and_import() {
     auto tokens = Agni::Lex(source, &trivia);
     auto module = Agni::Parse(source, tokens);
     require(source.m_Diagnostics.empty(), "trail parses");
-    auto warnings = Agni::doc::AttachDocComments(source, tokens, trivia, module);
+    auto warnings = Agni::Doc::AttachDocComments(source, tokens, trivia, module);
     require(named(module.m_Constants, "B").m_Doc.m_End == 0, "trailing /// does not document B");
     require(warnings.size() == 2,
             "import + trailing orphans, got " + std::to_string(warnings.size()));
@@ -152,7 +152,7 @@ Agni::Module parse_doc(Agni::Source& source, std::vector<Agni::Diagnostic>& warn
     auto tokens = Agni::Lex(source, &trivia);
     auto module = Agni::Parse(source, tokens);
     require(source.m_Diagnostics.empty(), source.m_Path + " parses");
-    warnings = Agni::doc::AttachDocComments(source, tokens, trivia, module);
+    warnings = Agni::Doc::AttachDocComments(source, tokens, trivia, module);
     return module;
 }
 
@@ -166,17 +166,17 @@ void crlf_and_bom() {
     std::vector<Agni::Diagnostic> warnings;
     auto module = parse_doc(crlf, warnings);
     require(warnings.empty(), "crlf: no orphan");
-    auto fn = Agni::doc::ParseDocComment(crlf.m_Text, named(module.m_Functions, "a").m_Doc);
-    require(fn.body == "Adds.\nMore." && fn.summary == "Adds.", "crlf body: " + fn.body);
-    require(fn.tags.size() == 1 && fn.tags[0].text == "the sum\n  on two lines", "crlf tag text");
-    require(Agni::doc::ParseDocComment(crlf.m_Text, module.m_Doc).body == "Mod doc.", "crlf module");
+    auto fn = Agni::Doc::ParseDocComment(crlf.m_Text, named(module.m_Functions, "a").m_Doc);
+    require(fn.m_Body == "Adds.\nMore." && fn.m_Summary == "Adds.", "crlf body: " + fn.m_Body);
+    require(fn.m_Tags.size() == 1 && fn.m_Tags[0].m_Text == "the sum\n  on two lines", "crlf tag text");
+    require(Agni::Doc::ParseDocComment(crlf.m_Text, module.m_Doc).m_Body == "Mod doc.", "crlf module");
 
     // A UTF-8 BOM before a `///` on the first line: the line still starts the block, so the
     // module doc attaches (it used to be an orphan: the BOM bytes counted as code before it).
     Agni::Source bom{"bom.agni", "\xEF\xBB\xBF/// Mod doc.\nmodule m;\n", {}};
     auto bom_module = parse_doc(bom, warnings);
     require(warnings.empty(), "bom: module doc is no orphan");
-    require(Agni::doc::ParseDocComment(bom.m_Text, bom_module.m_Doc).body == "Mod doc.", "bom doc");
+    require(Agni::Doc::ParseDocComment(bom.m_Text, bom_module.m_Doc).m_Body == "Mod doc.", "bom doc");
 }
 
 void indented_fence() {
@@ -190,11 +190,11 @@ void indented_fence() {
     std::vector<Agni::Diagnostic> warnings;
     auto module = parse_doc(source, warnings);
     const auto& doc = named(module.m_Functions, "a").m_Doc;
-    auto parsed = Agni::doc::ParseDocComment(source.m_Text, doc);
-    require(parsed.body.find("@example nope") != std::string::npos, "indented fence keeps @ line");
-    require(parsed.tags.size() == 1 && parsed.tags[0].argument == "run", "one real tag");
-    auto examples = Agni::doc::DocExamples(source.m_Text, doc);
-    require(examples.size() == 1 && examples[0].code == "  fn x() {}\n",
+    auto parsed = Agni::Doc::ParseDocComment(source.m_Text, doc);
+    require(parsed.m_Body.find("@example nope") != std::string::npos, "indented fence keeps @ line");
+    require(parsed.m_Tags.size() == 1 && parsed.m_Tags[0].m_Argument == "run", "one real tag");
+    auto examples = Agni::Doc::DocExamples(source.m_Text, doc);
+    require(examples.size() == 1 && examples[0].m_Code == "  fn x() {}\n",
             "example in indented fence");
 }
 
@@ -204,8 +204,8 @@ void editor_markdown() {
                              "/// @fails missing when\n///   absent\n/// @param n the count\n"
                              "/// @deprecated use {@link c label}\n/// @odd skipped\n"
                              "/// @example run\n/// ```agni\n/// module m;\n/// ```\n";
-    auto comment = Agni::doc::ParseDocComment(text, {0, text.size()});
-    auto markdown = Agni::doc::EditorMarkdown(comment);
+    auto comment = Agni::Doc::ParseDocComment(text, {0, text.size()});
+    auto markdown = Agni::Doc::EditorMarkdown(comment);
     require(markdown == "Reads `a::b` and `{@link raw}`.\n\n**Parameters**\n\n- `n` the count"
                         "\n\n**Fails**\n\n- `missing` when absent\n\n**Deprecated** use label"
                         "\n\n**Example**\n\n```agni\nmodule m;\n```",
@@ -215,15 +215,15 @@ void editor_markdown() {
 // Search-index summaries (C bench 4): Markdown marks dropped, text kept.
 void plain_text() {
     auto plain =
-        Agni::doc::PlainText("Moves *a* **point**; see {@link Point.x} and {@link Side.left the "
+        Agni::Doc::PlainText("Moves *a* **point**; see {@link Point.x} and {@link Side.left the "
                               "left side}, `a * b`, [the lower one]({@link foo}).");
     require(plain == "Moves a point; see Point.x and the left side, a * b, the lower one.",
             "plain text: " + plain);
-    plain = Agni::doc::PlainText("No marks [here] (x) at\nall.");
+    plain = Agni::Doc::PlainText("No marks [here] (x) at\nall.");
     require(plain == "No marks [here] (x) at all.", "plain text verbatim: " + plain);
     // C bench 5: only paired emphasis delimiters go; literal `*` / `_` (math, snake_case) stay.
     plain =
-        Agni::doc::PlainText("Returns a * b or 2*n for snake_case __bold__ _it_ ***both*** *x.");
+        Agni::Doc::PlainText("Returns a * b or 2*n for snake_case __bold__ _it_ ***both*** *x.");
     require(plain == "Returns a * b or 2*n for snake_case bold it both *x.",
             "plain text literal marks: " + plain);
     // C bench 6 (D340): mixed-length runs pair per CommonMark; only the unpaired mark stays.
@@ -231,7 +231,7 @@ void plain_text() {
                                                          {"x *d**", "x d*"},   {"***e***", "e"},
                                                          {"*f**g**h*", "fgh"}, {"a**b*", "a**b*"}};
     for (const auto& [markdown, want] : mixed) {
-        plain = Agni::doc::PlainText(markdown);
+        plain = Agni::Doc::PlainText(markdown);
         require(plain == want, std::string("plain text mixed runs: ") + markdown + " -> " + plain);
     }
 }
@@ -257,7 +257,7 @@ struct LinksCorpus {
         size_t found = 0;
         const auto begin = std::chrono::steady_clock::now();
         for (const auto& doc : docs) {
-            found += Agni::doc::DocLinks(text, doc).size();
+            found += Agni::Doc::DocLinks(text, doc).size();
         }
         const std::chrono::duration<double> took = std::chrono::steady_clock::now() - begin;
         require(found == 0, "links scaling: no links expected");
@@ -281,7 +281,7 @@ void huge_doc_line_is_bounded() {
         const auto& markdown = docs(text, {at, at + 4});
         require(markdown.size() <= budget + 3 && markdown.ends_with("..."),
                 "huge doc line markdown size " + std::to_string(markdown.size()));
-        const auto& body = docs.Comment(text, {at, at + 4}).body;
+        const auto& body = docs.Comment(text, {at, at + 4}).m_Body;
         require(body.size() <= 2 * budget,
                 "huge doc line body size " + std::to_string(body.size()));
         require(body.starts_with('x') && (body.size() - 1) % unit.size() == 0,
@@ -294,9 +294,9 @@ void huge_doc_line_is_bounded() {
         const auto at = tagged.find("fn f");
         Agni::lsp::Docs docs;
         const auto& comment = docs.Comment(tagged, {at, at + 4});
-        require(comment.body.size() <= budget + 1, "huge first line body size");
-        require(comment.tags.size() == 1 && comment.tags[0].name == "param" &&
-                    comment.tags[0].argument == "x" && comment.tags[0].text == "the value",
+        require(comment.m_Body.size() <= budget + 1, "huge first line body size");
+        require(comment.m_Tags.size() == 1 && comment.m_Tags[0].m_Name == "param" &&
+                    comment.m_Tags[0].m_Argument == "x" && comment.m_Tags[0].m_Text == "the value",
                 "huge first line lost its @param tag");
     }
     // A small block is untouched.

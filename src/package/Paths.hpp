@@ -8,25 +8,24 @@
 
 #include "package/Error.hpp"
 
-namespace Agni::project::internal {
+namespace Agni::Project::Internal
+{
 
-std::optional<std::filesystem::path> ManifestIn(
-    const std::filesystem::path& directory);
+auto ManifestIn(const std::filesystem::path& directory) -> std::optional<std::filesystem::path>;
 
-[[nodiscard]] std::expected<bool, Error> HasManifest(
-    const std::filesystem::path& directory);
+[[nodiscard]]
+auto HasManifest(const std::filesystem::path& directory) -> std::expected<bool, Error>;
 
-std::filesystem::path RequiredManifestIn(
-    const std::filesystem::path& directory);
+auto RequiredManifestIn(const std::filesystem::path& directory) -> std::filesystem::path;
 
-std::string PortablePath(const std::filesystem::path& path,
-                         const std::filesystem::path& root);
+auto PortablePath(const std::filesystem::path& path, const std::filesystem::path& root) -> std::string;
 
-std::filesystem::path NormalizeLogical(const std::filesystem::path& p);
+auto NormalizeLogical(const std::filesystem::path& p) -> std::filesystem::path;
 
-[[nodiscard]] std::expected<std::filesystem::path, Error> ContainedPath(
-    const std::filesystem::path& root, const std::string& relative);
+[[nodiscard]]
+auto ContainedPath(const std::filesystem::path& root, const std::string& relative)
+    -> std::expected<std::filesystem::path, Error>;
 
-const std::set<std::string>& UnownedDirectories();
+auto UnownedDirectories() -> const std::set<std::string>&;
 
-}  // namespace Agni::project::internal
+} // namespace Agni::Project::Internal

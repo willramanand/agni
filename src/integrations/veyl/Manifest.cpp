@@ -13,74 +13,99 @@
 #include "support/GeneratedSourceTree.hpp"
 #include "toml_include.hpp"
 
-namespace Agni::project {
-namespace fs = std::filesystem;
-namespace {
-std::expected<std::shared_ptr<const ProjectInputs>, Error> ParseSection(
-    const toml::table& table, const fs::path& root,
-    const ManifestRules& rules) {
-  for (const auto& [key, value] : table) {
-    if ((key.str() != "project" && key.str() != "module" &&
-         key.str() != "assets" && key.str() != "models") ||
-        !value.is_string()) {
-      return internal::PackageError(
-          "PKG0001",
-          "[veyl] accepts project, module, assets and models strings only");
+namespace Agni::Project
+{
+namespace Fs = std::filesystem;
+namespace
+{
+auto ParseSection(const toml::table& table, const Fs::path& root, const ManifestRules& rules)
+    -> std::expected<std::shared_ptr<const ProjectInputs>, Error>
+{
+    for (const auto& [key, value] : table)
+    {
+        if ((key.str() != "project" && key.str() != "module" && key.str() != "assets" && key.str() != "models") ||
+            !value.is_string())
+        {
+            return Internal::PackageError("PKG0001", "[veyl] accepts project, module, assets and models strings only");
+        }
     }
-  }
-  auto opts = std::make_shared<ProjectInputs>();
-  auto proj_key = rules.required(table, "project");
-  if (!proj_key) return std::unexpected(proj_key.error());
-  auto proj_path = rules.contained(root, *proj_key);
-  if (!proj_path) return std::unexpected(proj_path.error());
-  opts->project = std::move(*proj_path);
-  std::error_code ec;
-  if (opts->project.extension() != ".json" ||
-      !fs::is_regular_file(opts->project, ec) || ec) {
-    return internal::PackageError(
-        "PKG0001", "[veyl].project must name a UIX project JSON file");
-  }
-  if (table.contains("module")) {
-    auto mod = rules.required(table, "module");
-    if (!mod) return std::unexpected(mod.error());
-    opts->module = std::move(*mod);
-    if (!rules.identifier(opts->module) || opts->module == "std" ||
-        opts->module == "veyl" || opts->module == "veyl_types") {
-      return internal::PackageError(
-          "PKG0001", "[veyl].module must be a non-reserved module identifier");
+    auto opts = std::make_shared<ProjectInputs>();
+    auto projKey = rules.m_Required(table, "project");
+    if (!projKey)
+    {
+        return std::unexpected(projKey.error());
     }
-  }
-  if (table.contains("assets")) {
-    const auto mode = rules.required(table, "assets");
-    if (!mode) return std::unexpected(mode.error());
-    if (*mode == "embed") {
-      opts->assets = ProjectInputs::Assets::kEmbed;
-    } else if (*mode == "external") {
-      opts->assets = ProjectInputs::Assets::kExternal;
-    } else {
-      return internal::PackageError("PKG0001",
-                                    "[veyl].assets must be embed or external");
+    auto projPath = rules.m_Contained(root, *projKey);
+    if (!projPath)
+    {
+        return std::unexpected(projPath.error());
     }
-  }
-  if (table.contains("models")) {
-    auto models_key = rules.required(table, "models");
-    if (!models_key) return std::unexpected(models_key.error());
-    auto models_path = rules.contained(root, *models_key);
-    if (!models_path) return std::unexpected(models_path.error());
-    opts->models = std::move(*models_path);
-    if (opts->models.extension() != ".toml" ||
-        !fs::is_regular_file(opts->models, ec) || ec) {
-      return internal::PackageError(
-          "PKG0001", "[veyl].models must name a model selector TOML file");
+    opts->m_Project = std::move(*projPath);
+    std::error_code ec;
+    if (opts->m_Project.extension() != ".json" || !Fs::is_regular_file(opts->m_Project, ec) || ec)
+    {
+        return Internal::PackageError("PKG0001", "[veyl].project must name a UIX project JSON file");
     }
-  }
+    if (table.contains("module"))
+    {
+        auto mod = rules.m_Required(table, "module");
+        if (!mod)
+        {
+            return std::unexpected(mod.error());
+        }
+        opts->m_Module = std::move(*mod);
+        if (!rules.m_Identifier(opts->m_Module) || opts->m_Module == "std" || opts->m_Module == "veyl" ||
+            opts->m_Module == "veyl_types")
+        {
+            return Internal::PackageError("PKG0001", "[veyl].module must be a non-reserved module identifier");
+        }
+    }
+    if (table.contains("assets"))
+    {
+        const auto k_Mode = rules.m_Required(table, "assets");
+        if (!k_Mode)
+        {
+            return std::unexpected(k_Mode.error());
+        }
+        if (*k_Mode == "embed")
+        {
+            opts->m_Assets = ProjectInputs::Assets::Embed;
+        }
+        else if (*k_Mode == "external")
+        {
+            opts->m_Assets = ProjectInputs::Assets::External;
+        }
+        else
+        {
+            return Internal::PackageError("PKG0001", "[veyl].assets must be embed or external");
+        }
+    }
+    if (table.contains("models"))
+    {
+        auto modelsKey = rules.m_Required(table, "models");
+        if (!modelsKey)
+        {
+            return std::unexpected(modelsKey.error());
+        }
+        auto modelsPath = rules.m_Contained(root, *modelsKey);
+        if (!modelsPath)
+        {
+            return std::unexpected(modelsPath.error());
+        }
+        opts->m_Models = std::move(*modelsPath);
+        if (opts->m_Models.extension() != ".toml" || !Fs::is_regular_file(opts->m_Models, ec) || ec)
+        {
+            return Internal::PackageError("PKG0001", "[veyl].models must name a model selector TOML file");
+        }
+    }
 
-  return opts;
+    return opts;
 }
-}  // namespace
-const ManifestSection kProjectSection{"veyl", ParseSection};
-}  // namespace Agni::project
+} // namespace
+const ManifestSection k_ProjectSection{"veyl", ParseSection};
+} // namespace Agni::Project
 
-namespace Agni::Project {
-const std::string_view k_GeneratedSourceTree = project::kGeneratedTree;
-}  // namespace Agni::Project
+namespace Agni::Project
+{
+const std::string_view k_GeneratedSourceTree = Project::k_GeneratedTree;
+} // namespace Agni::Project

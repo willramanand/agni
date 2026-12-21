@@ -47,8 +47,8 @@ std::vector<std::string> BuildMetadata::FingerprintSources(
   const size_t unit_count = program.m_Units.size();
   std::vector<std::string> source_fingerprints(unit_count);
   if (warm.reused && warm.cached &&
-      warm.cached->source_fingerprints.size() == unit_count) {
-    source_fingerprints = warm.cached->source_fingerprints;
+      warm.cached->m_SourceFingerprints.size() == unit_count) {
+    source_fingerprints = warm.cached->m_SourceFingerprints;
     for (const size_t u : warm.dirty_units) {
       if (u < unit_count) {
         source_fingerprints[u] = Fingerprint(program.m_Units[u]->m_Source->m_Text);

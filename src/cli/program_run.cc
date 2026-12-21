@@ -72,7 +72,7 @@ class InterruptGuard {
 };
 }  // namespace
 
-std::expected<int, project::Error> ProgramRun::Execute(
+std::expected<int, Project::Error> ProgramRun::Execute(
     CompileResult& out) const {
   if (command == "run" || command == "test") {
     const auto phase_start = std::chrono::steady_clock::now();
@@ -82,7 +82,7 @@ std::expected<int, project::Error> ProgramRun::Execute(
                                        nullptr, nullptr, nullptr, nullptr,
                                        false, true);
     if (!res) {
-      return std::unexpected(project::Error("PKG0002", res.error()));
+      return std::unexpected(Project::Error("PKG0002", res.error()));
     }
     out.program = std::move(*res);
     out.phases.push_back(
@@ -109,30 +109,30 @@ std::expected<int, project::Error> ProgramRun::Execute(
     const auto inside = fs::path("target") / "fuzz" / fuzz_directory;
     if (const auto ok = Agni::TryRequireNoLinks(root, inside, "fuzz directory");
         !ok) {
-      return std::unexpected(project::Error("PKG0002", ok.error()));
+      return std::unexpected(Project::Error("PKG0002", ok.error()));
     }
     std::error_code ec;
     fs::create_directories(base / "corpus", ec);
     if (ec) {
       return std::unexpected(
-          project::Error("PKG0002", "cannot create fuzz corpus directory: " +
+          Project::Error("PKG0002", "cannot create fuzz corpus directory: " +
                                         ec.message()));
     }
     fs::create_directories(base / "artifacts", ec);
     if (ec) {
-      return std::unexpected(project::Error(
+      return std::unexpected(Project::Error(
           "PKG0002",
           "cannot create fuzz artifact directory: " + ec.message()));
     }
     if (const auto ok = Agni::TryRequireNoLinks(root, inside / "corpus",
                                                 "fuzz corpus directory");
         !ok) {
-      return std::unexpected(project::Error("PKG0002", ok.error()));
+      return std::unexpected(Project::Error("PKG0002", ok.error()));
     }
     if (const auto ok = Agni::TryRequireNoLinks(root, inside / "artifacts",
                                                 "fuzz artifact directory");
         !ok) {
-      return std::unexpected(project::Error("PKG0002", ok.error()));
+      return std::unexpected(Project::Error("PKG0002", ok.error()));
     }
     std::vector<std::string> run{
         destination.string(),
@@ -147,7 +147,7 @@ std::expected<int, project::Error> ProgramRun::Execute(
                                          nullptr, nullptr, nullptr, nullptr,
                                          false, true);
       if (!res) {
-        return std::unexpected(project::Error("PKG0002", res.error()));
+        return std::unexpected(Project::Error("PKG0002", res.error()));
       }
       out.program = std::move(*res);
       out.phases.push_back(
@@ -167,7 +167,7 @@ std::expected<int, project::Error> ProgramRun::Execute(
     InterruptGuard interrupt;
     const auto code_res = Agni::TryRunProcess(run);
     if (!code_res) {
-      return std::unexpected(project::Error("PKG0002", code_res.error()));
+      return std::unexpected(Project::Error("PKG0002", code_res.error()));
     }
     const int code = *code_res;
     out.phases.push_back(

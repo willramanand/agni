@@ -11,7 +11,8 @@
 #include "model/BodySummary.hpp"
 #include "model/SummaryStale.hpp"
 
-namespace Agni {
+namespace Agni
+{
 
 // "crux-summary-5\n" (when any unit records `sdep`) or "crux-summary-4\n" (when
 // none do), then "mac <hex64>\n" (and reads legacy
@@ -25,24 +26,22 @@ namespace Agni {
 // "sdep <unit hex64> <mask 1..15> <replace 0|1> <decl hex64> <layout hex64>
 // <borrow hex64> <inline hex64>\n" lines. MAC = keyed BLAKE3 of
 // "crux-summary-mac-5\n" / "crux-summary-mac-4\n" + body after mac line.
-std::string FormatSummaries(const Digest& secret, const SummaryFile& file);
+auto FormatSummaries(const Digest& secret, const SummaryFile& file) -> std::string;
 // Nothing unless `bytes` is exactly a summary file MAC'd under `secret` (size
 // <= max_bytes, MAC checked in constant time before parsing, strict grammar,
 // bounds above, distinct predictions, distinct source keys, increasing function
 // indices, bounded effects). Never throws on content.
-std::optional<SummaryFile> ParseSummaries(const Digest& secret,
-                                          std::string_view bytes,
-                                          size_t max_bytes);
+auto ParseSummaries(const Digest& secret, std::string_view bytes, size_t maxBytes) -> std::optional<SummaryFile>;
 // Strict checked parse variant returning `SummaryStale` on any tampered,
 // malformed, oversized, truncated, or unsupported summary input.
-[[nodiscard]] std::expected<SummaryFile, SummaryStale> ParseSummariesChecked(
-    const Digest& secret, std::string_view bytes, size_t max_bytes);
+[[nodiscard]]
+auto ParseSummariesChecked(const Digest& secret, std::string_view bytes, size_t maxBytes)
+    -> std::expected<SummaryFile, SummaryStale>;
 // Slice 2: the summary file is read before the sources load (its spans steer
 // the lexer), so its read bound comes from a MAC'd size sidecar
 // ("crux-summary-size-1 <bytes> <mac hex64>\n", MAC = keyed BLAKE3 of
 // "crux-summary-size-mac-1\n<bytes>"), and the file must be exactly that size.
-std::string FormatSummarySize(const Digest& secret, uint64_t size);
-std::optional<uint64_t> ParseSummarySize(const Digest& secret,
-                                         std::string_view bytes);
+auto FormatSummarySize(const Digest& secret, uint64_t size) -> std::string;
+auto ParseSummarySize(const Digest& secret, std::string_view bytes) -> std::optional<uint64_t>;
 
-}  // namespace Agni
+} // namespace Agni

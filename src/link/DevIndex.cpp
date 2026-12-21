@@ -174,7 +174,7 @@ auto TryDevDepsFastHitWindows(const Digest& secret, const DevDepsKeyInput& allCa
         return std::nullopt;
     }
     const auto k_Expected = ParseDevDepsMeta(secret, k_MetaRead.m_Text);
-    if (!k_Expected || k_Expected->m_Implib.size == 0)
+    if (!k_Expected || k_Expected->m_Implib.m_Size == 0)
     {
         return std::nullopt;
     }

@@ -11,13 +11,15 @@
 #include "package/Error.hpp"
 #include "toml_include.hpp"
 
-namespace Agni::project::internal {
+namespace Agni::Project::Internal
+{
 
-bool CImportIdentifier(std::string_view text);
+auto CImportIdentifier(std::string_view text) -> bool;
 
-std::vector<std::string> CImportSegments(std::string_view path);
+auto CImportSegments(std::string_view path) -> std::vector<std::string>;
 
-[[nodiscard]] std::expected<std::map<std::string, CImport>, Error> CImports(
-    const toml::node& node, const std::filesystem::path& root);
+[[nodiscard]]
+auto CImports(const toml::node& node, const std::filesystem::path& root)
+    -> std::expected<std::map<std::string, CImport>, Error>;
 
-}  // namespace Agni::project::internal
+} // namespace Agni::Project::Internal

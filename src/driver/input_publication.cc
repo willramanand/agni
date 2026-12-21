@@ -58,15 +58,15 @@ std::expected<bool, std::string> InputPublication::RecordVendorFiles(
     for (const auto& file :
          VendorNoopInputs(link, vendor_dir, file_request.output)) {
       const auto limit = is_vendor_archive(file)
-                             ? kObjectSizeLimit
+                             ? k_ObjectSizeLimit
                              : static_cast<uint64_t>(SourceSizeLimit());
       const auto digest = cache_state.stat_index.ProductDigestOf(file, limit);
       if (!digest || !vendor_recorded) {
         vendor_recorded = false;
         break;
       }
-      timings.counters.bytes_hashed += digest->size;
-      vendor_files.push_back({file.string(), digest->size, digest->digest});
+      timings.counters.bytes_hashed += digest->m_Size;
+      vendor_files.push_back({file.string(), digest->m_Size, digest->m_Digest});
     }
   }
 
@@ -76,9 +76,9 @@ std::vector<Digest> InputPublication::RecordSources(
     InputManifest& record, const WarmRecheck& warm) const {
   const size_t unit_count = program.m_Units.size();
   std::vector<Digest> source_digests(unit_count);
-  if (warm.reused && warm.cached && warm.cached->secret == cache_state.secret &&
-      warm.cached->source_digests.size() == unit_count) {
-    source_digests = warm.cached->source_digests;
+  if (warm.reused && warm.cached && warm.cached->m_Secret == cache_state.secret &&
+      warm.cached->m_SourceDigests.size() == unit_count) {
+    source_digests = warm.cached->m_SourceDigests;
     for (const size_t u : warm.dirty_units) {
       if (u < unit_count) {
         source_digests[u] =
@@ -98,13 +98,13 @@ std::vector<Digest> InputPublication::RecordSources(
     const auto& unit = program.m_Units[i];
     const auto& text_now = unit->m_Source->m_Text;
     timings.counters.bytes_hashed += text_now.size();
-    record.files.push_back(
+    record.m_Files.push_back(
         {unit->m_Source->m_Path, text_now.size(), source_digests[i]});
     // L4 (D642): the bytes this build embedded (not a re-read), so an edit to
     // an embedded file is never a no-op hit.
     for (const auto& file : unit->m_Embedded) {
       timings.counters.bytes_hashed += file.m_Bytes.size();
-      record.files.push_back({file.m_Path, file.m_Bytes.size(),
+      record.m_Files.push_back({file.m_Path, file.m_Bytes.size(),
                               ProductDigest(cache_state.secret, file.m_Bytes)});
     }
   }
@@ -141,25 +141,25 @@ std::expected<RecordedInputs, std::string> InputPublication::Write(
   if (cache_state.use_store && vendor_recorded &&
       cgu_manifest.m_Status == BoundedRead::Status::Ok && executable) {
     InputManifest record;
-    record.context = InputContext(cache_state.secret,
+    record.m_Context = InputContext(cache_state.secret,
                                   noop_context_fields(build_identity.request));
-    record.output = file_request.output.string();
-    record.cgu_manifest = ProductDigest(cache_state.secret, cgu_manifest.m_Text);
-    record.cgu_count = cgu_count;
-    record.executable = executable->digest;
-    record.files.reserve(program.m_Units.size());
+    record.m_Output = file_request.output.string();
+    record.m_CguManifest = ProductDigest(cache_state.secret, cgu_manifest.m_Text);
+    record.m_CguCount = cgu_count;
+    record.m_Executable = executable->m_Digest;
+    record.m_Files.reserve(program.m_Units.size());
     // P2 b1: the source digests on the pool (-j), recorded in unit order.
     result.saved_source_digests = RecordSources(record, warm);
-    record.files.insert(record.files.end(), result.vendor_files.begin(),
+    record.m_Files.insert(record.m_Files.end(), result.vendor_files.begin(),
                         result.vendor_files.end());
     if (!cache_state.placed_dev_deps_runtime.empty() &&
         cache_state.placed_dev_deps_digest) {
-      timings.counters.bytes_hashed += cache_state.placed_dev_deps_digest->size;
-      record.files.push_back({cache_state.placed_dev_deps_runtime.string(),
-                              cache_state.placed_dev_deps_digest->size,
-                              cache_state.placed_dev_deps_digest->digest});
+      timings.counters.bytes_hashed += cache_state.placed_dev_deps_digest->m_Size;
+      record.m_Files.push_back({cache_state.placed_dev_deps_runtime.string(),
+                              cache_state.placed_dev_deps_digest->m_Size,
+                              cache_state.placed_dev_deps_digest->m_Digest});
     }
-    record.probes = UniqueInputProbes(program);
+    record.m_Probes = UniqueInputProbes(program);
     text = FormatInputManifest(cache_state.secret, record,
                                InputManifestSizeBound());
   }

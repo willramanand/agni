@@ -9,39 +9,46 @@
 
 #include "package/Error.hpp"
 
-namespace Agni::project::registry_internal {
+namespace Agni::Project::RegistryInternal
+{
 
 // ---------- CRC32 + RFC 1951 Inflate + RFC 1952 Gzip ----------
 
-void write_le16(std::vector<uint8_t>& out, uint16_t v);
-void write_le32(std::vector<uint8_t>& out, uint32_t v);
+void WriteLe16(std::vector<uint8_t>& out, uint16_t v);
+void WriteLe32(std::vector<uint8_t>& out, uint32_t v);
 
-struct BitStream {
-    const uint8_t* data = nullptr;
-    size_t size = 0;
-    size_t byte_pos = 0;
-    uint64_t bit_buf = 0;
-    int bit_cnt = 0;
+struct BitStream
+{
+    const uint8_t* m_Data = nullptr;
+    size_t m_Size = 0;
+    size_t m_BytePos = 0;
+    uint64_t m_BitBuf = 0;
+    int m_BitCnt = 0;
 
-    void ensure(int need);
-    [[nodiscard]] std::expected<uint32_t, Error> read_bits(int n);
-    void align_byte();
-    [[nodiscard]] std::expected<void, Error> read_bytes(uint8_t* dst, size_t n);
+    void Ensure(int need);
+    [[nodiscard]]
+    auto ReadBits(int n) -> std::expected<uint32_t, Error>;
+    void AlignByte();
+    [[nodiscard]]
+    auto ReadBytes(uint8_t* dst, size_t n) -> std::expected<void, Error>;
 };
 
-struct HuffTable {
-    static constexpr int max_bits = 15;
-    std::array<uint16_t, max_bits + 1> counts{};
-    std::vector<uint16_t> symbols;
+struct HuffTable
+{
+    static constexpr int k_MaxBits = 15;
+    std::array<uint16_t, k_MaxBits + 1> m_Counts{};
+    std::vector<uint16_t> m_Symbols;
 
-    [[nodiscard]] std::expected<void, Error> build(const uint8_t* lengths, size_t num_syms);
-    [[nodiscard]] std::expected<uint16_t, Error> decode(BitStream& bs) const;
+    [[nodiscard]]
+    auto Build(const uint8_t* lengths, size_t numSyms) -> std::expected<void, Error>;
+    [[nodiscard]]
+    auto Decode(BitStream& bs) const -> std::expected<uint16_t, Error>;
 };
 
-[[nodiscard]] std::expected<std::vector<uint8_t>, Error> gunzip_bounded(
-    const std::vector<uint8_t>& gz, size_t max_out);
-std::vector<uint8_t> gzip_stored_deterministic(const std::vector<uint8_t>& raw);
+[[nodiscard]]
+auto GunzipBounded(const std::vector<uint8_t>& gz, size_t maxOut) -> std::expected<std::vector<uint8_t>, Error>;
+auto GzipStoredDeterministic(const std::vector<uint8_t>& raw) -> std::vector<uint8_t>;
 
-} // namespace Agni::project::registry_internal
+} // namespace Agni::Project::RegistryInternal
 
 #endif // AGNI_SRC_PACKAGE_REGISTRY_GZIP_CODEC_HPP_

@@ -28,7 +28,7 @@
 namespace Agni::cli {
 namespace {
 namespace fs = std::filesystem;
-namespace cp = Agni::project;
+namespace cp = Agni::Project;
 // R6a.9e slice 3 (D791): the agni.lock row of one generated (or vendored)
 // output: its bind-c manifest (untrusted, bounded reader) names every header
 // opened; only inputs under the package root count toward `headers` (SDK /
@@ -50,27 +50,27 @@ std::vector<std::string> CImportArguments(const cp::Package& package,
                                           const fs::path& output) {
   std::vector<std::string> arguments{"bind-c",
                                      "--header",
-                                     import.header.string(),
+                                     import.m_Header.string(),
                                      "--module",
                                      cp::CImportModuleDeclaration(import),
                                      "--target",
                                      target.name,
                                      "--out",
                                      output.string()};
-  for (const auto& include : import.includes) {
+  for (const auto& include : import.m_Includes) {
     arguments.insert(arguments.end(), {"--include", include.string()});
   }
-  for (const auto& include : import.system_includes) {
+  for (const auto& include : import.m_SystemIncludes) {
     arguments.insert(arguments.end(), {"--system-include", include.string()});
   }
-  if (import.clang_builtins) {
+  if (import.m_ClangBuiltins) {
     arguments.emplace_back("--clang-builtins");
   }
-  for (const auto& define : import.defines) {
+  for (const auto& define : import.m_Defines) {
     arguments.insert(arguments.end(), {"--define", define});
   }
-  if (!import.dylib_table.empty()) {
-    arguments.insert(arguments.end(), {"--dylib-table", import.dylib_table});
+  if (!import.m_DylibTable.empty()) {
+    arguments.insert(arguments.end(), {"--dylib-table", import.m_DylibTable});
   }
   // HX1.7 (L1604): the paths were checked at manifest parse; bind-c re-resolves
   // them and refuses one that a link swapped in since then takes outside the
@@ -78,8 +78,8 @@ std::vector<std::string> CImportArguments(const cp::Package& package,
   // ${NAME} value the manifest check resolved (the base, not the entry: bind-c
   // would canonicalize the entry to itself). The package root comes first: the
   // options digest spells paths relative to it.
-  arguments.insert(arguments.end(), {"--confine", package.root.string()});
-  for (const auto& base : import.env_bases) {
+  arguments.insert(arguments.end(), {"--confine", package.m_Root.string()});
+  for (const auto& base : import.m_EnvBases) {
     arguments.insert(arguments.end(), {"--confine", base.string()});
   }
   return arguments;
@@ -115,10 +115,10 @@ std::expected<cp::CImportLock, cp::Error> CImportLockRow(
             (vendored ? " bind-c --vendor --target " : " build --target ") +
             std::string(target.name)));
   }
-  std::vector<fs::path> roots{import.header.parent_path()};
-  roots.insert(roots.end(), import.includes.begin(), import.includes.end());
-  roots.insert(roots.end(), import.system_includes.begin(),
-               import.system_includes.end());
+  std::vector<fs::path> roots{import.m_Header.parent_path()};
+  roots.insert(roots.end(), import.m_Includes.begin(), import.m_Includes.end());
+  roots.insert(roots.end(), import.m_SystemIncludes.begin(),
+               import.m_SystemIncludes.end());
   std::string recorded;
   std::string live;
   const auto append = [](std::string& into, const std::string& spelled,
@@ -138,7 +138,7 @@ std::expected<cp::CImportLock, cp::Error> CImportLockRow(
                  // longer names
     }
     const auto file = roots[input.m_Root] / input.m_Path;
-    const auto relative = file.lexically_relative(package.root);
+    const auto relative = file.lexically_relative(package.m_Root);
     if (relative.empty() || *relative.begin() == "..") {
       continue;
     }
@@ -179,11 +179,11 @@ std::expected<cp::CImportLock, cp::Error> CImportLockRow(
       Agni::BindC::TextDigest(bytes.m_Text),
       manifest->m_Generator,
       ""};
-  row.vendored = vendored;
+  row.m_Vendored = vendored;
   if (vendored && live != recorded) {
-    row.stale = "headers";
+    row.m_Stale = "headers";
   } else if (vendored && manifest->m_Options.empty()) {
-    row.options_unchecked =
+    row.m_OptionsUnchecked =
         true;  // vendored before CI.1: a plain build says so
   } else if (source != LockRowSource::kGenerated &&
              !manifest->m_Options.empty()) {
@@ -199,7 +199,7 @@ std::expected<cp::CImportLock, cp::Error> CImportLockRow(
                     "[c-import." + name + "] bind-c options: " + why));
     }
     if (*current != manifest->m_Options) {
-      row.stale = "options";
+      row.m_Stale = "options";
     }
   }
   return row;
@@ -229,10 +229,10 @@ int RunProjectBinding(std::span<std::string> arguments) {
 // `vendor` re-vendors. Each output's lock row is recorded / checked (`locked`,
 // D791) once all are generated.
 std::expected<void, cp::Error> ManifestBindings::Generate(
-    bool locked, bool vendor, std::span<const project::CImport> extra) const {
+    bool locked, bool vendor, std::span<const Project::CImport> extra) const {
   std::vector<cp::CImportLock> rows;
   std::vector<std::pair<const cp::CImport*, bool>> work;
-  for (const auto& [name, import] : package.c_imports) {
+  for (const auto& [name, import] : package.m_CImports) {
     (void)name;
     work.emplace_back(&import, true);
   }
@@ -241,10 +241,10 @@ std::expected<void, cp::Error> ManifestBindings::Generate(
   }
   for (const auto& [import_ptr, declared] : work) {
     const auto& import = *import_ptr;
-    const auto& name = import.name;
+    const auto& name = import.m_Name;
     std::error_code ec;
-    if (declared && !vendor && cp::CImportIsVendored(package.root, import)) {
-      const auto vendored = cp::CImportVendored(package.root, import);
+    if (declared && !vendor && cp::CImportIsVendored(package.m_Root, import)) {
+      const auto vendored = cp::CImportVendored(package.m_Root, import);
       if (!fs::is_regular_file(vendored, ec)) {
         return std::unexpected(cp::Error(
             "PKG0002", "[c-import." + name + "] is not vendored; run " +
@@ -256,14 +256,14 @@ std::expected<void, cp::Error> ManifestBindings::Generate(
         return std::unexpected(row.error());
       }
       rows.push_back(std::move(*row));
-      if (rows.back().options_unchecked && !locked) {
+      if (rows.back().m_OptionsUnchecked && !locked) {
         std::cerr << "warning: [c-import." << name
                   << "] was vendored before the options check; its [c-import] "
                      "options "
                      "are not checked (re-run "
                   << Agni::k_ToolName << " bind-c --vendor)\n";
       }
-      if (const auto& stale = rows.back().stale; !stale.empty() && !locked) {
+      if (const auto& stale = rows.back().m_Stale; !stale.empty() && !locked) {
         // D-CI1-1: no libclang on this path (D792), so nothing is regenerated;
         // the build keeps the vendored output and the lock its vendored digest,
         // and says so.
@@ -276,13 +276,13 @@ std::expected<void, cp::Error> ManifestBindings::Generate(
       }
       continue;
     }
-    const auto output = cp::CImportOutput(package.root, import);
+    const auto output = cp::CImportOutput(package.m_Root, import);
     // Every directory down to the output, the output and its manifest: none may
     // be a link (a planted link would redirect bind-c's writes outside the
     // cache).
     for (const auto& written : {output, Agni::BindC::ManifestPath(output)}) {
       if (const auto ok = Agni::TryRequireNoLinks(
-              package.root, written.lexically_relative(package.root),
+              package.m_Root, written.lexically_relative(package.m_Root),
               "c-import cache path");
           !ok) {
         return std::unexpected(cp::Error("PKG0002", ok.error()));
@@ -312,11 +312,11 @@ std::expected<void, cp::Error> ManifestBindings::Generate(
     if (declared && vendor) {
       // D792: the output and its manifest (lock row inputs) are committed under
       // vendor/c-import; no link anywhere from the package root down to them.
-      const auto vendored = cp::CImportVendored(package.root, import);
+      const auto vendored = cp::CImportVendored(package.m_Root, import);
       for (const auto& written :
            {vendored, Agni::BindC::ManifestPath(vendored)}) {
         if (const auto ok = Agni::TryRequireNoLinks(
-                package.root, written.lexically_relative(package.root),
+                package.m_Root, written.lexically_relative(package.m_Root),
                 "c-import vendor path");
             !ok) {
           return std::unexpected(cp::Error("PKG0002", ok.error()));
@@ -342,12 +342,12 @@ std::expected<void, cp::Error> ManifestBindings::Generate(
             "PKG0002", "cannot copy vendored manifest: " + ec.message()));
       }
       std::cerr << "bind-c: vendored [c-import." << name << "] into "
-                << vendored.lexically_relative(package.root).generic_string()
+                << vendored.lexically_relative(package.m_Root).generic_string()
                 << "\n";
     }
   }
   if (const auto ok = cp::TryRecordCImportLock(
-          package.root, package, target.name, rows, locked, extra_known_names);
+          package.m_Root, package, target.name, rows, locked, extra_known_names);
       !ok) {
     return ok;
   }
@@ -359,14 +359,14 @@ std::expected<void, cp::Error> ManifestBindings::Generate(
 // plus the headers on disk now. A table not generated yet is left to
 // attach_c_imports (PKG0002 "run build").
 std::expected<void, cp::Error> ManifestBindings::CheckLock() const {
-  if (package.c_imports.empty()) {
+  if (package.m_CImports.empty()) {
     return {};
   }
   std::vector<cp::CImportLock> rows;
-  for (const auto& [name, import] : package.c_imports) {
-    const bool vendored = cp::CImportIsVendored(package.root, import);
-    const auto output = vendored ? cp::CImportVendored(package.root, import)
-                                 : cp::CImportOutput(package.root, import);
+  for (const auto& [name, import] : package.m_CImports) {
+    const bool vendored = cp::CImportIsVendored(package.m_Root, import);
+    const auto output = vendored ? cp::CImportVendored(package.m_Root, import)
+                                 : cp::CImportOutput(package.m_Root, import);
     std::error_code error;
     if (!fs::is_regular_file(output, error)) {
       continue;
@@ -379,7 +379,7 @@ std::expected<void, cp::Error> ManifestBindings::CheckLock() const {
     }
     rows.push_back(std::move(*row));
   }
-  return cp::TryRecordCImportLock(package.root, package, target.name, rows,
+  return cp::TryRecordCImportLock(package.m_Root, package, target.name, rows,
                                   true, extra_known_names);
 }
 

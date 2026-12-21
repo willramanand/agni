@@ -11,7 +11,7 @@
 
 #include "protocol/Json.hpp"
 
-namespace Agni::project {
+namespace Agni::Project {
 struct Error;
 struct Graph;
 }
@@ -51,9 +51,9 @@ struct ProjectNavigation {
                                                  const NavigationQuery&);
 };
 
-std::expected<std::optional<ProjectNavigation>, project::Error>
+std::expected<std::optional<ProjectNavigation>, Project::Error>
 TryLoadProjectNavigation(
-    project::Graph& graph,
+    Project::Graph& graph,
     const std::function<void(const std::filesystem::path&)>& watch);
 }  // namespace Agni::lsp
 

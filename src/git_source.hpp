@@ -17,7 +17,7 @@
 // `.git` directory; its tree checksum is what agni.lock pins. Fetched content is untrusted: no
 // hooks, filters or submodules run, links and special files are refused, and the checksum is
 // checked before any manifest in the tree is read.
-namespace Agni::project {
+namespace Agni::Project {
 struct GitSource {
     std::string url, rev, checksum; // checksum: BLAKE3 tree digest, 64 lower-case hex
 };
@@ -118,4 +118,4 @@ std::optional<GitLocation> git_location(const std::filesystem::path& path);
 // symlink, junction or special file is PKG0007.
 [[nodiscard]] std::expected<std::string, Error> try_tree_checksum(
     const std::filesystem::path& root);
-} // namespace Agni::project
+} // namespace Agni::Project

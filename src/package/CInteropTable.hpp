@@ -6,9 +6,10 @@
 #include "package/Error.hpp"
 #include "toml_include.hpp"
 
-namespace Agni::project::internal {
+namespace Agni::Project::Internal
+{
 
-[[nodiscard]] std::expected<CInteropSpec, Error> CInteropFromToml(
-    const toml::node& node, bool is_root);
+[[nodiscard]]
+auto CInteropFromToml(const toml::node& node, bool isRoot) -> std::expected<CInteropSpec, Error>;
 
-}  // namespace Agni::project::internal
+} // namespace Agni::Project::Internal
