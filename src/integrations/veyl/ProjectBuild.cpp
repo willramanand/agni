@@ -427,7 +427,7 @@ fn read_bundle(): ArrayList<u8> fails VeylError {
     };
     var path = exe.to_string_lossy();
     path.push_str(".uib");
-    let bytes = match Fs::read_file(path.view()) {
+    let bytes = match fs::read_file(path.view()) {
         ok(b) => move b,
         err(_) => { return err(.not_found); },
     };
