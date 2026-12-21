@@ -8,6 +8,7 @@
 
 #include "language/Capabilities.hpp"
 #include "model/Annotation.hpp"
+#include "model/Ast.hpp"
 #include "model/Declarations.hpp"
 #include "model/Function.hpp"
 #include "model/Interface.hpp"
@@ -486,6 +487,24 @@ auto InterfaceText(const Module& module) -> std::string
                     out += "params ";
                 }
                 out += p.m_Type.m_Name.Str();
+                if (p.m_HasDefault)
+                {
+                    out += "=default:";
+                    if (p.m_DefaultExpr)
+                    {
+                        if (p.m_DefaultExpr->m_Literal != Expr::Literal::Number)
+                        {
+                            out += "lit";
+                            AppendSurfaceInt(out, static_cast<int>(p.m_DefaultExpr->m_Literal));
+                            out.push_back(':');
+                        }
+                        CompositeConstantText(*p.m_DefaultExpr, out);
+                    }
+                    else
+                    {
+                        out += "none";
+                    }
+                }
                 out.push_back(',');
             }
             out += "):";
@@ -667,6 +686,24 @@ auto InterfaceText(const Module& module) -> std::string
                     out += "params ";
                 }
                 out += p.m_Type.m_Name.Str();
+                if (p.m_HasDefault)
+                {
+                    out += "=default:";
+                    if (p.m_DefaultExpr)
+                    {
+                        if (p.m_DefaultExpr->m_Literal != Expr::Literal::Number)
+                        {
+                            out += "lit";
+                            AppendSurfaceInt(out, static_cast<int>(p.m_DefaultExpr->m_Literal));
+                            out.push_back(':');
+                        }
+                        CompositeConstantText(*p.m_DefaultExpr, out);
+                    }
+                    else
+                    {
+                        out += "none";
+                    }
+                }
                 out.push_back(',');
             }
             if (f.m_CVariadic)

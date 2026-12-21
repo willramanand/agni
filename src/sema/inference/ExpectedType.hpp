@@ -102,4 +102,58 @@ inline auto ErrorExpected(ExpectedType expected) noexcept -> ExpectedType
     return {};
 }
 
+// Edition 3 (§5.8): internal expected-type projection markers for `try` and `await`.
+// Never escape into diagnostics, AST types, or type unification bindings.
+[[nodiscard]]
+inline auto IsAnyErrorType(const Type& t) noexcept -> bool
+{
+    return t.m_Form == Type::Form::Named && t.m_Name == "$any_err";
+}
+
+[[nodiscard]]
+inline auto IsAwaitOutputType(const Type& t) noexcept -> bool
+{
+    return t.m_Form == Type::Form::Named && t.m_Name == "$await_out";
+}
+
+[[nodiscard]]
+inline auto IsProjectedExpected(const Type& t) noexcept -> bool
+{
+    return t.m_Form == Type::Form::Result && t.m_Error &&
+           (IsAnyErrorType(*t.m_Error) || IsAwaitOutputType(*t.m_Error));
+}
+
+[[nodiscard]]
+inline auto MakeTryExpected(const Type& okType) -> Type
+{
+    return Type::Result(okType, Type{"$any_err"});
+}
+
+[[nodiscard]]
+inline auto MakeAwaitExpected(const Type& outType) -> Type
+{
+    return IsProjectedExpected(outType) ? outType : Type::Result(outType, Type{"$await_out"});
+}
+
+[[nodiscard]]
+inline auto PeelProjectedExpected(const Type& t) noexcept -> const Type&
+{
+    const Type* cur = &t;
+    while (IsProjectedExpected(*cur) && cur->m_Element)
+    {
+        cur = cur->m_Element.get();
+    }
+    return *cur;
+}
+
+[[nodiscard]]
+inline auto PeelAwaitExpected(const Type& t) noexcept -> const Type&
+{
+    if (t.m_Form == Type::Form::Result && t.m_Error && IsAwaitOutputType(*t.m_Error) && t.m_Element)
+    {
+        return *t.m_Element;
+    }
+    return t;
+}
+
 } // namespace Agni

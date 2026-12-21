@@ -1,6 +1,13 @@
 #include "sema/CheckerInternal.hpp"
+#include "sema/check/CallDefaults.hpp"
+#include "sema/inference/Evidence.hpp"
+#include "sema/inference/ExpectedType.hpp"
+#include "sema/inference/Explain.hpp"
+#include "sema/inference/NumericPolicy.hpp"
+#include "sema/inference/Obligations.hpp"
 #include "sema/inference/SlotIndex.hpp"
 #include "sema/inference/Unify.hpp"
+#include "sema/inference/WorkBudget.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -194,32 +201,90 @@ auto Checker::Satisfies(const Type& type, const Interface* interface) -> bool
 }
 auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& expected, bool instance) -> Type
 {
+    const bool k_Beta = m_Module.m_LanguageMode == LanguageMode::Beta2026;
     const bool k_Operands = std::exchange(m_GenericOperator, false); // nested calls: plain
+    const size_t k_WrittenCount = e->m_Args.size();
     Bindings bound(f.m_Generics.size());
+    InferenceEvidence evidence;
+    evidence.m_SubjectName = e->m_Text;
+    evidence.m_Site = e->m_Span;
+    InferenceLimits limits;
+    InferenceStats stats;
+    const UnifyHooks k_UnifyHooks{
+        m_Program,
+        [this](const Type& a, const Type& b)
+        {
+            return MatchDefaultSelfTypes(a, b);
+        },
+        [this](const Function& fn, const Type& t, const Bindings& b)
+        {
+            return Substitute(fn, t, b);
+        },
+        [this]()
+        {
+            return Aborted();
+        },
+    };
     const auto k_BindList = [&](const TypeArguments& written, bool onType) -> bool
     {
         // D476: args written on the type (`Pair<u8>.make()`) bind the template's params;
         // args on the method (`p.m<T>()`) bind the method's own.
         // L7.3: synthetic `$Fn*` bounds from bare `f: FnMut(..)` params are always inferred.
         const GenericSlotPlan k_Plan = BuildGenericSlotPlan(f, onType);
-        const auto k_Slots = MapWrittenTypeArgs(k_Plan, written.size(), false);
+        const auto k_Slots = MapWrittenTypeArgs(k_Plan, written.size(), k_Beta);
         if (!k_Slots)
         {
-            const Span k_ErrSpan = onType && !written.empty()
-                                       ? Span{written.front().m_Span.m_Start, written.back().m_Span.m_End}
-                                       : GenericNameSpan(m_S, *e);
-            // D459: D115 names an E04xx code, not indexed yet; E0102 until it lands.
-            FailNonthrowing(m_S, "E0102",
-                            "'" + e->m_Text + "' takes " + std::to_string(k_Plan.m_VisibleCount) + " type argument" +
-                                (k_Plan.m_VisibleCount == 1 ? "" : "s") + (onType ? " on its type" : "") + ", got " +
-                                std::to_string(written.size()),
-                            k_ErrSpan);
+            const bool k_TooMany = k_Beta && written.size() > k_Plan.m_VisibleCount;
+            const Span k_ErrSpan = k_TooMany
+                                       ? Span{written[k_Plan.m_VisibleCount].m_Span.m_Start,
+                                              written.back().m_Span.m_End}
+                                       : (onType && !written.empty()
+                                              ? Span{written.front().m_Span.m_Start, written.back().m_Span.m_End}
+                                              : GenericNameSpan(m_S, *e));
+            if (k_TooMany)
+            {
+                FailNonthrowing(m_S, "E0102",
+                                "too many type arguments for '" + e->m_Text + "': expected at most " +
+                                    std::to_string(k_Plan.m_VisibleCount) + (onType ? " on its type" : "") + ", got " +
+                                    std::to_string(written.size()),
+                                k_ErrSpan);
+            }
+            else
+            {
+                // D459: D115 names an E04xx code, not indexed yet; E0102 until it lands.
+                FailNonthrowing(m_S, "E0102",
+                                "'" + e->m_Text + "' takes " + std::to_string(k_Plan.m_VisibleCount) +
+                                    " type argument" + (k_Plan.m_VisibleCount == 1 ? "" : "s") +
+                                    (onType ? " on its type" : "") + ", got " + std::to_string(written.size()),
+                                k_ErrSpan);
+            }
             return false;
         }
         for (size_t wi = 0; wi < written.size(); ++wi)
         {
             const size_t slot = (*k_Slots)[wi];
             const auto& param = f.m_Generics[slot];
+            if (k_Beta && !written[wi].m_Value && !written[wi].m_Resolved &&
+                written[wi].m_Type.m_Form == Type::Form::Named && written[wi].m_Type.m_Name == "_")
+            {
+                const bool k_BoundUnderscore =
+                    FindVisibleAlias(m_Program, m_Unit, "_").has_value() ||
+                    m_Program.m_Structures->contains(m_Module.m_Name + "._") ||
+                    m_Program.m_Enumerations->contains(m_Module.m_Name + "._") ||
+                    ScopeTypeParameter(m_Program, Type{"_"}) != nullptr ||
+                    (m_CurrentFunction && std::ranges::any_of(m_CurrentFunction->m_Generics,
+                                                              [](const GenericParam& gp)
+                                                              {
+                                                                  return !gp.m_ConstType && gp.m_Name == "_";
+                                                              }));
+                if (!k_BoundUnderscore)
+                {
+                    FailNonthrowing(m_S, "E0102",
+                                    "'_' is not a type-argument placeholder; omit trailing type arguments to infer them",
+                                    written[wi].m_Span);
+                    return false;
+                }
+            }
             if (param.m_ConstType)
             {
                 if (written[wi].m_Resolved)
@@ -234,6 +299,11 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
                     {
                         return false;
                     }
+                }
+                if (k_Beta && bound[slot])
+                {
+                    evidence.RecordSlot(slot, param.m_Name, *bound[slot],
+                                        {EvidenceKind::ExplicitTypeArg, written[wi].m_Span, {}, 0, false}, true);
                 }
                 continue;
             }
@@ -256,6 +326,11 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
             if (Aborted())
             {
                 return false;
+            }
+            if (k_Beta && bound[slot])
+            {
+                evidence.RecordSlot(slot, param.m_Name, *bound[slot],
+                                    {EvidenceKind::ExplicitTypeArg, written[wi].m_Span, {}, 0, false}, false);
             }
         }
         return true;
@@ -286,10 +361,19 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
         {
             told = Type::Array(*told.m_Element, Type::k_Unsized); // R5c.1: arrays auto-view
         }
-        if (!Unify(f, pattern, told, bound))
+        const EvidenceOrigin k_RecvOrigin{EvidenceKind::Receiver, e->m_Args[0]->m_Span, "receiver", 0, false};
+        const bool k_RecvOk =
+            k_Beta ? UnifyTypes(k_UnifyHooks, f, pattern, told, bound, &evidence, &k_RecvOrigin, &stats, &limits, true)
+                   : Unify(f, pattern, told, bound);
+        if (!k_RecvOk)
         {
             if (Aborted())
             {
+                return {};
+            }
+            if (k_Beta && evidence.m_BudgetExceeded)
+            {
+                FailNonthrowing(m_S, "E0102", ExplainBudgetExceeded(evidence), e->m_Args[0]->m_Span);
                 return {};
             }
             FailNonthrowing(m_S, "E0102",
@@ -305,18 +389,42 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
     }
     if (expected && MentionsUnbound(f, f.m_Result, bound))
     {
-        // A clash is not an error here: the ordinary result check reports it.
-        Bindings trial = bound;
-        if (Unify(f, f.m_Result, *expected, trial))
+        const Type& k_ResultExpected = k_Beta ? PeelAwaitExpected(*expected) : *expected;
+        const bool k_SkipAnyErr =
+            k_Beta && IsProjectedExpected(k_ResultExpected) && k_ResultExpected.m_Error &&
+            IsAnyErrorType(*k_ResultExpected.m_Error) && f.m_Result.m_Form != Type::Form::Result;
+        if (!k_SkipAnyErr)
         {
-            bound = std::move(trial);
-        }
-        if (Aborted())
-        {
-            return {};
+            // A clash is not an error here: the ordinary result check reports it.
+            Bindings trial = bound;
+            if (k_Beta)
+            {
+                const EvidenceOrigin k_ExpOrigin{EvidenceKind::ExpectedResult, e->m_Span, "expected result type", 0,
+                                                 false};
+                InferenceEvidence trialEvidence = evidence;
+                if (UnifyTypes(k_UnifyHooks, f, f.m_Result, k_ResultExpected, trial, &trialEvidence, &k_ExpOrigin,
+                               &stats, &limits, true))
+                {
+                    bound = std::move(trial);
+                    evidence = std::move(trialEvidence);
+                }
+                else if (trialEvidence.m_BudgetExceeded)
+                {
+                    FailNonthrowing(m_S, "E0102", ExplainBudgetExceeded(trialEvidence), e->m_Span);
+                    return {};
+                }
+            }
+            else if (Unify(f, f.m_Result, *expected, trial))
+            {
+                bound = std::move(trial);
+            }
+            if (Aborted())
+            {
+                return {};
+            }
         }
     }
-    std::vector<bool> checked(e->m_Args.size(), false);
+    std::vector<bool> checked(k_WrittenCount, false);
     // A bare generic call argument (`make()`) cannot tell its own parameters alone; it waits
     // for the other arguments, then takes the substituted parameter type as its expected one.
     const auto k_BareGenericCall = [&](const E& arg)
@@ -328,6 +436,20 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
         }
         const auto* g = FindFunction(arg->m_Text, arg->m_Span);
         return g && !g->m_Generics.empty() && NeedsSubstitution(g->m_Result);
+    };
+    const auto k_ClosureLit = [&](const Expr& v) -> Function*
+    {
+        const Expr* target = &v;
+        if (target->m_Kind == Expr::Kind::New && target->m_Args.size() == 1 && target->m_Args[0])
+        {
+            target = target->m_Args[0].Get();
+        }
+        if (target->m_Kind == Expr::Kind::Name && target->m_Text.starts_with("$closure"))
+        {
+            const auto k_It = m_Functions.find(target->m_Text);
+            return k_It != m_Functions.end() && k_It->second->m_Closure ? k_It->second : nullptr;
+        }
+        return nullptr;
     };
     const auto k_InferFrom = [&](size_t i, bool deferrable)
     {
@@ -363,9 +485,33 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
         {
             return false;
         }
-        if (told && Unify(f, pattern, *told, trial))
+        if (told)
         {
-            bound = std::move(trial);
+            if (k_Beta)
+            {
+                EvidenceOrigin origin{EvidenceKind::Argument, e->m_Args[i]->m_Span, {}, i, true};
+                if (e->m_Args[i]->m_Kind == Expr::Kind::Name && !e->m_Args[i]->m_Text.empty())
+                {
+                    origin.m_Label =
+                        "argument '" + e->m_Args[i]->m_Text + "' (" + DisplayDiagnosticType(m_Program, *told) + ")";
+                }
+                InferenceEvidence trialEvidence = evidence;
+                if (UnifyTypes(k_UnifyHooks, f, pattern, *told, trial, &trialEvidence, &origin, &stats, &limits, true))
+                {
+                    bound = std::move(trial);
+                    evidence = std::move(trialEvidence);
+                }
+                else if (trialEvidence.m_BudgetExceeded)
+                {
+                    evidence = std::move(trialEvidence);
+                    FailNonthrowing(m_S, "E0102", ExplainBudgetExceeded(evidence), e->m_Args[i]->m_Span);
+                    return false;
+                }
+            }
+            else if (Unify(f, pattern, *told, trial))
+            {
+                bound = std::move(trial);
+            }
         }
         if (Aborted())
         {
@@ -392,20 +538,6 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
         const bool k_Borrowed = pattern.Reference() && arg.m_Kind == Expr::Kind::Borrow;
         const auto& value = k_Borrowed ? *arg.m_Args[0] : arg;
         const auto& parameter = k_Borrowed ? *pattern.m_Element : pattern;
-        const auto k_ClosureLit = [&](const Expr& v) -> Function*
-        {
-            const Expr* target = &v;
-            if (target->m_Kind == Expr::Kind::New && target->m_Args.size() == 1 && target->m_Args[0])
-            {
-                target = target->m_Args[0].Get();
-            }
-            if (target->m_Kind == Expr::Kind::Name && target->m_Text.starts_with("$closure"))
-            {
-                const auto k_It = m_Functions.find(target->m_Text);
-                return k_It != m_Functions.end() && k_It->second->m_Closure ? k_It->second : nullptr;
-            }
-            return nullptr;
-        };
         if (const Function* cl = k_ClosureLit(value))
         {
             const Type* boundSig = nullptr;
@@ -501,10 +633,23 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
             return false;
         }
         checked[i] = true;
-        if (!Unify(f, pattern, e->m_Args[i]->m_Type, bound))
+        const bool k_Fit =
+            k_Beta ? [&]
+            {
+                const EvidenceOrigin k_Origin{EvidenceKind::Argument, e->m_Args[i]->m_Span, {}, i, true};
+                return UnifyTypes(k_UnifyHooks, f, pattern, e->m_Args[i]->m_Type, bound, &evidence, &k_Origin, &stats,
+                                  &limits, true);
+            }()
+                   : Unify(f, pattern, e->m_Args[i]->m_Type, bound);
+        if (!k_Fit)
         {
             if (Aborted())
             {
+                return false;
+            }
+            if (k_Beta && evidence.m_BudgetExceeded)
+            {
+                FailNonthrowing(m_S, "E0102", ExplainBudgetExceeded(evidence), e->m_Args[i]->m_Span);
                 return false;
             }
             FailNonthrowing(m_S, "E0102",
@@ -519,22 +664,726 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
         }
         return false;
     };
-    std::vector<size_t> deferred;
-    for (size_t i = 0; i < e->m_Args.size(); ++i)
+    if (!k_Beta)
     {
-        if (k_InferFrom(i, true))
+        std::vector<size_t> deferred;
+        for (size_t i = 0; i < k_WrittenCount; ++i)
         {
-            deferred.push_back(i);
+            if (k_InferFrom(i, true))
+            {
+                deferred.push_back(i);
+            }
+            if (Aborted())
+            {
+                return {};
+            }
         }
-        if (Aborted())
+        for (const size_t k_I : deferred)
+        {
+            k_InferFrom(k_I, false);
+            if (Aborted())
+            {
+                return {};
+            }
+        }
+    }
+    else
+    {
+        // Edition 3 (§5.6, §5.7, §6.1, §8.4): order-independent worklist inference over
+        // written arguments only (omitted defaults contribute zero evidence — V09).
+        ObligationQueue queue;
+        const auto k_CollectUnboundSlots = [&](const auto& self, const Type& t, const Bindings& b,
+                                               std::vector<size_t>& out) -> void
+        {
+            if (t.m_Form == Type::Form::Parameter)
+            {
+                if (const auto k_Idx = ParameterIndex(f, t); k_Idx && *k_Idx < b.size() && !b[*k_Idx])
+                {
+                    out.push_back(*k_Idx);
+                }
+                return;
+            }
+            if (t.m_Traits && t.m_Traits->m_Parametric)
+            {
+                auto [_, args] = Agni::InstanceParts(m_Program, t);
+                if (args)
+                {
+                    for (const auto& a : *args)
+                    {
+                        self(self, a, b, out);
+                    }
+                }
+            }
+            if (t.m_Form == Type::Form::Array && t.m_LengthExpr)
+            {
+                const auto k_CollectLen = [&](const auto& lenSelf, const Expr& le) -> void
+                {
+                    if (le.m_Kind == Expr::Kind::Name)
+                    {
+                        if (const auto k_Idx = GenericParameterIndex(f, Type{le.m_Text});
+                            k_Idx && *k_Idx < b.size() && !b[*k_Idx])
+                        {
+                            out.push_back(*k_Idx);
+                        }
+                        return;
+                    }
+                    for (const auto& child : le.m_Args)
+                    {
+                        if (child)
+                        {
+                            lenSelf(lenSelf, *child);
+                        }
+                    }
+                };
+                k_CollectLen(k_CollectLen, *t.m_LengthExpr);
+            }
+            if (t.m_Params)
+            {
+                for (const auto& pt : *t.m_Params)
+                {
+                    self(self, pt, b, out);
+                }
+            }
+            if (t.m_Element)
+            {
+                self(self, *t.m_Element, b, out);
+            }
+            if (t.m_Error)
+            {
+                self(self, *t.m_Error, b, out);
+            }
+        };
+        const auto k_WaitSlotsFor = [&](const Type& pattern) -> std::vector<size_t>
+        {
+            std::vector<size_t> slots;
+            k_CollectUnboundSlots(k_CollectUnboundSlots, pattern, bound, slots);
+            std::ranges::sort(slots);
+            slots.erase(std::unique(slots.begin(), slots.end()), slots.end());
+            return slots;
+        };
+        const auto k_ClosureParamSlots = [&](size_t argIndex) -> std::pair<bool, std::vector<size_t>>
+        {
+            const Type& pattern = f.m_Parameters[argIndex].m_Type;
+            const auto& arg = *e->m_Args[argIndex];
+            const bool k_Borrowed = pattern.Reference() && arg.m_Kind == Expr::Kind::Borrow;
+            const auto& value = k_Borrowed ? *arg.m_Args[0] : arg;
+            const auto& parameter = k_Borrowed ? *pattern.m_Element : pattern;
+            const Function* cl = k_ClosureLit(value);
+            if (!cl)
+            {
+                return {false, {}};
+            }
+            const Type* boundSig = nullptr;
+            if (parameter.m_Form == Type::Form::Parameter)
+            {
+                const auto k_Index = ParameterIndex(f, parameter);
+                if (k_Index && f.m_Generics[*k_Index].m_FnSignature)
+                {
+                    boundSig = &*f.m_Generics[*k_Index].m_FnSignature;
+                }
+            }
+            else if (parameter.FnPointer() || parameter.FnInterface())
+            {
+                boundSig = &parameter;
+            }
+            else if ((parameter.Reference() || parameter.m_Form == Type::Form::Owner) && parameter.m_Element &&
+                     parameter.m_Element->FnInterface())
+            {
+                boundSig = parameter.m_Element.get();
+            }
+            if (!boundSig || !boundSig->m_Params)
+            {
+                return {false, {}};
+            }
+            std::vector<size_t> paramSlots;
+            for (const auto& sp : *boundSig->m_Params)
+            {
+                k_CollectUnboundSlots(k_CollectUnboundSlots, sp, bound, paramSlots);
+            }
+            std::ranges::sort(paramSlots);
+            paramSlots.erase(std::unique(paramSlots.begin(), paramSlots.end()), paramSlots.end());
+            return {true, std::move(paramSlots)};
+        };
+        const auto k_WakeDiff = [&](const Bindings& prev, const Bindings& next)
+        {
+            for (size_t s = 0; s < prev.size() && s < next.size(); ++s)
+            {
+                if (!prev[s] && next[s])
+                {
+                    queue.WakeSlot(s);
+                }
+            }
+        };
+        const auto k_LiteralText = [](const Expr& lit) -> std::string
+        {
+            if (lit.m_Kind == Expr::Kind::Unary && lit.m_Text == "-" && !lit.m_Args.empty() && lit.m_Args[0])
+            {
+                return "-" + lit.m_Args[0]->m_Text;
+            }
+            return lit.m_Text;
+        };
+        const auto k_NumericRangeProvenance = [&](const Type& pattern) -> std::string
+        {
+            for (size_t s = 0; s < f.m_Generics.size(); ++s)
+            {
+                if (!bound[s])
+                {
+                    continue;
+                }
+                const auto k_Orig = evidence.SlotOrigin(s);
+                if (!k_Orig)
+                {
+                    continue;
+                }
+                bool mentioned = false;
+                const auto k_Search = [&](const auto& self, const Type& t) -> void
+                {
+                    if (mentioned)
+                    {
+                        return;
+                    }
+                    if (t.m_Form == Type::Form::Parameter)
+                    {
+                        if (ParameterIndex(f, t) == s)
+                        {
+                            mentioned = true;
+                        }
+                        return;
+                    }
+                    if (t.m_Traits && t.m_Traits->m_Parametric)
+                    {
+                        auto [_, args] = Agni::InstanceParts(m_Program, t);
+                        if (args)
+                        {
+                            for (const auto& a : *args)
+                            {
+                                self(self, a);
+                            }
+                        }
+                    }
+                    if (t.m_Element)
+                    {
+                        self(self, *t.m_Element);
+                    }
+                    if (t.m_Error)
+                    {
+                        self(self, *t.m_Error);
+                    }
+                };
+                k_Search(k_Search, pattern);
+                if (mentioned)
+                {
+                    return " (inferred from " + FormatOriginClause(*k_Orig) + ")";
+                }
+            }
+            return {};
+        };
+        const auto k_AddObligation = [&](ObligationKind kind, size_t argIdx, std::vector<size_t> waits) -> bool
+        {
+            const auto k_Id =
+                queue.Add(kind, e->m_Args[argIdx]->m_Span, std::move(waits), static_cast<uint64_t>(argIdx), &stats,
+                          &limits);
+            if (!k_Id)
+            {
+                evidence.RecordBudgetExceeded("pending obligation budget exceeded");
+                FailNonthrowing(m_S, "E0102", ExplainBudgetExceeded(evidence), e->m_Span);
+                return false;
+            }
+            return true;
+        };
+        // Phase 2: Read-only fact gathering + deferral (no runtime effects, no literal defaults).
+        for (size_t i = 0; i < k_WrittenCount; ++i)
+        {
+            const Type& pattern = f.m_Parameters[i].m_Type;
+            if (instance && i == 0)
+            {
+                continue;
+            }
+            const auto& arg = *e->m_Args[i];
+            if (!MentionsUnbound(f, pattern, bound))
+            {
+                // Keep numeric range provenance order-independent (`f(count_u8, 300)` == `f(300, count_u8)`).
+                if (NeedsSubstitution(pattern) && LiteralCategory(arg).has_value())
+                {
+                    if (!k_AddObligation(ObligationKind::DeferredNumeric, i, {}))
+                    {
+                        return {};
+                    }
+                }
+                continue;
+            }
+            std::vector<size_t> waits = k_WaitSlotsFor(pattern);
+            if (LiteralCategory(arg).has_value())
+            {
+                if (!k_AddObligation(ObligationKind::DeferredNumeric, i, std::move(waits)))
+                {
+                    return {};
+                }
+                continue;
+            }
+            if (IsDeferrableInferenceExpr(arg))
+            {
+                if (!k_AddObligation(ObligationKind::DeferredContextual, i, std::move(waits)))
+                {
+                    return {};
+                }
+                continue;
+            }
+            if (k_BareGenericCall(e->m_Args[i]))
+            {
+                if (!k_AddObligation(ObligationKind::DeferredCall, i, std::move(waits)))
+                {
+                    return {};
+                }
+                continue;
+            }
+            const bool k_Borrowed = pattern.Reference() && arg.m_Kind == Expr::Kind::Borrow;
+            const auto& value = k_Borrowed ? *arg.m_Args[0] : arg;
+            if (const Function* cl = k_ClosureLit(value))
+            {
+                auto [k_HasSig, k_ParamWaits] = k_ClosureParamSlots(i);
+                const bool k_OmitsResult =
+                    cl->m_InferClosureResult ||
+                    (cl->m_Result.m_Form == Type::Form::Named && cl->m_Result.m_Name.Empty());
+                if (k_HasSig && (!k_ParamWaits.empty() || k_OmitsResult))
+                {
+                    if (!k_AddObligation(ObligationKind::DeferredClosure, i,
+                                         k_ParamWaits.empty() ? std::move(waits) : std::move(k_ParamWaits)))
+                    {
+                        return {};
+                    }
+                    continue;
+                }
+            }
+            struct HintScope
+            {
+                bool& m_Flag;
+                bool m_Outer;
+                explicit HintScope(bool& flag) : m_Flag(flag), m_Outer(flag)
+                {
+                    m_Flag = true;
+                }
+                ~HintScope()
+                {
+                    m_Flag = m_Outer;
+                }
+            };
+            std::optional<Type> told;
+            {
+                const HintScope k_Scope(m_InferHint);
+                told = Hint(e->m_Args[i]);
+            }
+            if (Aborted())
+            {
+                return {};
+            }
+            if (told)
+            {
+                EvidenceOrigin origin{EvidenceKind::Argument, e->m_Args[i]->m_Span, {}, i, true};
+                if (arg.m_Kind == Expr::Kind::Name && !arg.m_Text.empty())
+                {
+                    origin.m_Label = "argument '" + arg.m_Text + "' (" + DisplayDiagnosticType(m_Program, *told) + ")";
+                }
+                Bindings prev = bound;
+                Bindings trial = bound;
+                InferenceEvidence trialEvidence = evidence;
+                if (UnifyTypes(k_UnifyHooks, f, pattern, *told, trial, &trialEvidence, &origin, &stats, &limits, true))
+                {
+                    bound = std::move(trial);
+                    evidence = std::move(trialEvidence);
+                    k_WakeDiff(prev, bound);
+                }
+                else if (trialEvidence.m_BudgetExceeded)
+                {
+                    evidence = std::move(trialEvidence);
+                    FailNonthrowing(m_S, "E0102", ExplainBudgetExceeded(evidence), e->m_Args[i]->m_Span);
+                    return {};
+                }
+                else if (trialEvidence.m_Conflict)
+                {
+                    evidence = std::move(trialEvidence);
+                    FailNonthrowing(m_S, "E0102", ExplainTypeConflict(m_Program, evidence), e->m_Args[i]->m_Span);
+                    return {};
+                }
+            }
+            if (MentionsUnbound(f, pattern, bound))
+            {
+                std::vector<size_t> remWaits = k_WaitSlotsFor(pattern);
+                if (!k_AddObligation(ObligationKind::DeferredCall, i, std::move(remWaits)))
+                {
+                    return {};
+                }
+            }
+        }
+        // Ensure strict source-order checking (G11): an expression may only be checked during
+        // inference once every non-pure predecessor argument has already been checked.
+        const auto k_IsPureUnchecked = [](const Expr& arg) -> bool
+        {
+            return LiteralCategory(arg).has_value() || arg.m_Kind == Expr::Kind::Boolean ||
+                   arg.m_Kind == Expr::Kind::Null;
+        };
+        const auto k_CanCheckNow = [&](size_t argIdx) -> bool
+        {
+            for (size_t p = 0; p < argIdx; ++p)
+            {
+                if ((instance && p == 0) || checked[p])
+                {
+                    continue;
+                }
+                if (!k_IsPureUnchecked(*e->m_Args[p]))
+                {
+                    return false;
+                }
+            }
+            return true;
+        };
+        const auto k_ExtractFnSignatures = [&]() -> bool
+        {
+            Bindings prev = bound;
+            for (size_t s = 0; s < f.m_Generics.size(); ++s)
+            {
+                const auto& gp = f.m_Generics[s];
+                if (gp.m_FnSignature && bound[s] && MentionsUnbound(f, *gp.m_FnSignature, bound))
+                {
+                    if (const auto k_Told = FnArgumentSignature(*bound[s]))
+                    {
+                        Bindings trial = bound;
+                        if (Unify(f, *gp.m_FnSignature, *k_Told, trial))
+                        {
+                            bound = std::move(trial);
+                        }
+                        if (Aborted())
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+            k_WakeDiff(prev, bound);
+            return true;
+        };
+        // Phase 3: Worklist drain (order-independent resolution).
+        const auto k_DrainWorklist = [&]() -> bool
+        {
+            while (true)
+            {
+                auto ready = queue.TakeReady();
+                if (ready.empty())
+                {
+                    return true;
+                }
+                for (const ObligationId k_Id : ready)
+                {
+                    const Obligation* ob = queue.Get(k_Id);
+                    if (!ob || ob->m_Done)
+                    {
+                        continue;
+                    }
+                    if (!stats.TryConsumeConstraintFiring(limits))
+                    {
+                        evidence.RecordBudgetExceeded("constraint firing budget exceeded");
+                        FailNonthrowing(m_S, "E0102", ExplainBudgetExceeded(evidence), ob->m_Span);
+                        return false;
+                    }
+                    const auto k_ArgIdx = static_cast<size_t>(ob->m_Payload);
+                    const Type& pattern = f.m_Parameters[k_ArgIdx].m_Type;
+                    if (ob->m_Kind == ObligationKind::DeferredNumeric)
+                    {
+                        if (MentionsUnbound(f, pattern, bound))
+                        {
+                            if (!queue.Requeue(k_Id, k_WaitSlotsFor(pattern), &stats, &limits))
+                            {
+                                evidence.RecordBudgetExceeded("obligation retry limit exceeded");
+                                FailNonthrowing(m_S, "E0102", ExplainBudgetExceeded(evidence), ob->m_Span);
+                                return false;
+                            }
+                            continue;
+                        }
+                        Type want = Substitute(f, pattern, bound);
+                        if (Aborted())
+                        {
+                            return false;
+                        }
+                        if (want.m_Form == Type::Form::Optional && want.m_Element)
+                        {
+                            want = *want.m_Element;
+                        }
+                        if (want.Numeric())
+                        {
+                            const auto k_Cat = LiteralCategory(*e->m_Args[k_ArgIdx]);
+                            if (k_Cat && !CheckLiteralFits(m_Program, *e->m_Args[k_ArgIdx], want, false, nullptr))
+                            {
+                                FailNonthrowing(m_S, "E0102",
+                                                FormatNumericRangeDiagnostic(m_Program, *k_Cat, want,
+                                                                             k_LiteralText(*e->m_Args[k_ArgIdx])) +
+                                                    k_NumericRangeProvenance(pattern),
+                                                e->m_Args[k_ArgIdx]->m_Span);
+                                return false;
+                            }
+                        }
+                        queue.Complete(k_Id);
+                        continue;
+                    }
+                    if (ob->m_Kind == ObligationKind::DeferredContextual)
+                    {
+                        if (MentionsUnbound(f, pattern, bound))
+                        {
+                            if (!queue.Requeue(k_Id, k_WaitSlotsFor(pattern), &stats, &limits))
+                            {
+                                evidence.RecordBudgetExceeded("obligation retry limit exceeded");
+                                FailNonthrowing(m_S, "E0102", ExplainBudgetExceeded(evidence), ob->m_Span);
+                                return false;
+                            }
+                            continue;
+                        }
+                        queue.Complete(k_Id);
+                        continue;
+                    }
+                    if (ob->m_Kind == ObligationKind::DeferredClosure)
+                    {
+                        auto [k_HasSig, k_ParamWaits] = k_ClosureParamSlots(k_ArgIdx);
+                        if (k_HasSig && !k_ParamWaits.empty())
+                        {
+                            if (!queue.Requeue(k_Id, std::move(k_ParamWaits), &stats, &limits))
+                            {
+                                evidence.RecordBudgetExceeded("obligation retry limit exceeded");
+                                FailNonthrowing(m_S, "E0102", ExplainBudgetExceeded(evidence), ob->m_Span);
+                                return false;
+                            }
+                            continue;
+                        }
+                        if (!k_CanCheckNow(k_ArgIdx))
+                        {
+                            // Hold until Phase 4c checks earlier arguments in source order (G11).
+                            queue.Complete(k_Id);
+                            continue;
+                        }
+                        Bindings prev = bound;
+                        k_InferFrom(k_ArgIdx, false);
+                        if (Aborted())
+                        {
+                            return false;
+                        }
+                        k_WakeDiff(prev, bound);
+                        queue.Complete(k_Id);
+                        continue;
+                    }
+                    // DeferredCall: once fully bound, Phase 5 checks it in source order.
+                    if (!MentionsUnbound(f, pattern, bound))
+                    {
+                        queue.Complete(k_Id);
+                        continue;
+                    }
+                    if (!queue.Requeue(k_Id, k_WaitSlotsFor(pattern), &stats, &limits))
+                    {
+                        evidence.RecordBudgetExceeded("obligation retry limit exceeded");
+                        FailNonthrowing(m_S, "E0102", ExplainBudgetExceeded(evidence), ob->m_Span);
+                        return false;
+                    }
+                }
+            }
+        };
+        const auto k_RunSourceOrderDeferred = [&](bool requireClosureParamsBound) -> bool
+        {
+            const auto k_NeedsInferenceCheck = [&](size_t idx) -> bool
+            {
+                if ((instance && idx == 0) || checked[idx])
+                {
+                    return false;
+                }
+                const Type& pat = f.m_Parameters[idx].m_Type;
+                if (!MentionsUnbound(f, pat, bound))
+                {
+                    return false;
+                }
+                const Expr& argExpr = *e->m_Args[idx];
+                if (LiteralCategory(argExpr).has_value() || IsContextualValueExpr(argExpr) ||
+                    (requireClosureParamsBound && IsDeferrableInferenceExpr(argExpr)))
+                {
+                    return false;
+                }
+                if (requireClosureParamsBound)
+                {
+                    const bool k_Borrowed = pat.Reference() && argExpr.m_Kind == Expr::Kind::Borrow;
+                    const Expr& val = k_Borrowed ? *argExpr.m_Args[0] : argExpr;
+                    if (k_ClosureLit(val))
+                    {
+                        auto [k_HasSig, k_ParamWaits] = k_ClosureParamSlots(idx);
+                        if (k_HasSig && !k_ParamWaits.empty())
+                        {
+                            return false;
+                        }
+                    }
+                }
+                return true;
+            };
+            size_t lastNeeded = 0;
+            bool anyNeeded = false;
+            for (size_t i = 0; i < k_WrittenCount; ++i)
+            {
+                if (k_NeedsInferenceCheck(i))
+                {
+                    lastNeeded = i;
+                    anyNeeded = true;
+                }
+            }
+            if (!anyNeeded)
+            {
+                return true;
+            }
+            for (size_t i = 0; i <= lastNeeded; ++i)
+            {
+                if ((instance && i == 0) || checked[i])
+                {
+                    continue;
+                }
+                const Expr& argExpr = *e->m_Args[i];
+                const Type& pat = f.m_Parameters[i].m_Type;
+                if (LiteralCategory(argExpr).has_value())
+                {
+                    continue;
+                }
+                if (MentionsUnbound(f, pat, bound))
+                {
+                    if (IsContextualValueExpr(argExpr))
+                    {
+                        continue;
+                    }
+                    if (!k_NeedsInferenceCheck(i))
+                    {
+                        break;
+                    }
+                    Bindings prev = bound;
+                    k_InferFrom(i, false);
+                    if (Aborted())
+                    {
+                        return false;
+                    }
+                    k_WakeDiff(prev, bound);
+                    if (!k_ExtractFnSignatures() || !k_DrainWorklist())
+                    {
+                        return false;
+                    }
+                }
+                else
+                {
+                    // Check already-bound predecessor in strict source order before checking later
+                    // inference arguments (G11: move in arg 0 before use in arg 1).
+                    const Type k_Want = Substitute(f, pat, bound);
+                    if (Aborted())
+                    {
+                        return false;
+                    }
+                    Expression(e->m_Args[i], k_Want);
+                    if (Aborted())
+                    {
+                        return false;
+                    }
+                    checked[i] = true;
+                }
+            }
+            return true;
+        };
+        if (!k_DrainWorklist())
         {
             return {};
         }
-    }
-    for (const size_t k_I : deferred)
-    {
-        k_InferFrom(k_I, false);
-        if (Aborted())
+        // Phase 4c (before defaults and numeric fallback): run remaining non-numeric obligations
+        // in strict source order and extract R8.1 Fn signatures before defaults or fallbacks apply.
+        if (!k_ExtractFnSignatures() || !k_DrainWorklist())
+        {
+            return {};
+        }
+        if (!k_RunSourceOrderDeferred(true))
+        {
+            return {};
+        }
+        if (!k_ExtractFnSignatures() || !k_DrainWorklist())
+        {
+            return {};
+        }
+        // Phase 4a: Declared generic parameter defaults (only after stronger evidence settles).
+        {
+            Bindings prev = bound;
+            for (size_t s = 0; s < f.m_Generics.size(); ++s)
+            {
+                if (!bound[s] && f.m_Generics[s].m_DefaultType && !f.m_Generics[s].m_DefaultType->m_Name.Empty() &&
+                    f.m_Generics[s].m_DefaultType->m_Name != "Self")
+                {
+                    Type defType = *f.m_Generics[s].m_DefaultType;
+                    if (!MentionsUnbound(f, defType, bound))
+                    {
+                        bound[s] = Substitute(f, defType, bound);
+                        if (Aborted())
+                        {
+                            return {};
+                        }
+                        evidence.RecordSlot(s, f.m_Generics[s].m_Name, *bound[s],
+                                            {EvidenceKind::GenericDefault, f.m_Generics[s].m_Span, "generic default", 0,
+                                             false},
+                                            false);
+                    }
+                }
+            }
+            k_WakeDiff(prev, bound);
+            if (!k_DrainWorklist())
+            {
+                return {};
+            }
+        }
+        // Phase 4b: Numeric literal fallback ONLY after non-numeric evidence, defaults, and
+        // Fn signatures settle. Prioritize float literals over integer literals so
+        // `maximum(10, 1.5)` and `maximum(1.5, 10)` agree on f64.
+        for (const NumericCategory k_Pass : {NumericCategory::Float, NumericCategory::Integer})
+        {
+            for (size_t i = 0; i < k_WrittenCount; ++i)
+            {
+                const Type& pattern = f.m_Parameters[i].m_Type;
+                if ((instance && i == 0) || !MentionsUnbound(f, pattern, bound))
+                {
+                    continue;
+                }
+                const auto k_Cat = LiteralCategory(*e->m_Args[i]);
+                if (!k_Cat || *k_Cat != k_Pass)
+                {
+                    continue;
+                }
+                Type numPattern = pattern;
+                while (numPattern.m_Form == Type::Form::Optional || numPattern.Reference())
+                {
+                    if (!numPattern.m_Element)
+                    {
+                        break;
+                    }
+                    numPattern = *numPattern.m_Element;
+                }
+                Bindings prev = bound;
+                Bindings trial = bound;
+                InferenceEvidence trialEvidence = evidence;
+                const EvidenceOrigin k_FallbackOrigin{EvidenceKind::NumericFallback, e->m_Args[i]->m_Span,
+                                                      "numeric fallback", i, true};
+                if (UnifyTypes(k_UnifyHooks, f, numPattern, DefaultNumericType(*k_Cat), trial, &trialEvidence,
+                               &k_FallbackOrigin, &stats, &limits, true))
+                {
+                    bound = std::move(trial);
+                    evidence = std::move(trialEvidence);
+                    k_WakeDiff(prev, bound);
+                    if (!k_DrainWorklist())
+                    {
+                        return {};
+                    }
+                }
+                else if (trialEvidence.m_BudgetExceeded)
+                {
+                    evidence = std::move(trialEvidence);
+                    FailNonthrowing(m_S, "E0102", ExplainBudgetExceeded(evidence), e->m_Args[i]->m_Span);
+                    return {};
+                }
+            }
+        }
+        // Post-fallback pass: unblock any closures whose parameter types were bound by numeric
+        // fallback (e.g. `apply(fn(x) => x + 1, 10)`), still in strict source order.
+        if (!k_RunSourceOrderDeferred(false) || !k_ExtractFnSignatures() || !k_DrainWorklist())
         {
             return {};
         }
@@ -564,12 +1413,20 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
     {
         if (!bound[i])
         {
-            // D459: D115 names an E04xx code, not indexed yet.
-            FailNonthrowing(m_S, "E0102",
-                            std::string("cannot infer ") + (f.m_Generics[i].m_ConstType ? "const" : "type") +
-                                " parameter '" + f.m_Generics[i].m_Name + "' of '" + e->m_Text +
-                                "'; write it explicitly: " + e->m_Text + "<..>(..)",
-                            e->m_Span);
+            if (k_Beta)
+            {
+                FailNonthrowing(m_S, "E0102", ExplainUnresolvedSlot(m_Program, evidence, f.m_Generics[i].m_Name),
+                                e->m_Span);
+            }
+            else
+            {
+                // D459: D115 names an E04xx code, not indexed yet.
+                FailNonthrowing(m_S, "E0102",
+                                std::string("cannot infer ") + (f.m_Generics[i].m_ConstType ? "const" : "type") +
+                                    " parameter '" + f.m_Generics[i].m_Name + "' of '" + e->m_Text +
+                                    "'; write it explicitly: " + e->m_Text + "<..>(..)",
+                                e->m_Span);
+            }
             return {};
         }
         const auto& p = f.m_Generics[i];
@@ -839,6 +1696,19 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
             RecordStop(m_S, std::move(diagnostic));
             return {};
         }
+    }
+    // Edition 3 (§5.10, V09): expand omitted trailing parameter defaults ONLY after generic
+    // inference and bound checks settle, so defaults contribute zero inference evidence.
+    if (k_Beta && !f.m_DynInterface && !f.m_BoundInterface && HasParameterDefaults(f) &&
+        e->m_Args.size() < f.m_Parameters.size())
+    {
+        const size_t k_ExpandedStart = e->m_Args.size();
+        ExpandTrailingCallDefaults(*e, f, k_ExpandedStart);
+        for (size_t di = k_ExpandedStart; di < e->m_Args.size(); ++di)
+        {
+            InvalidateHintTree(*e->m_Args[di]);
+        }
+        checked.resize(e->m_Args.size(), false);
     }
     for (size_t i = 0; i < e->m_Args.size(); ++i)
     {

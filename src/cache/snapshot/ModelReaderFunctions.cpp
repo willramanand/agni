@@ -11,6 +11,7 @@
 #include "cache/snapshot/Format.hpp"
 #include "cache/snapshot/References.hpp"
 #include "model/Annotation.hpp"
+#include "model/Arena.hpp"
 #include "model/Ast.hpp"
 #include "model/Function.hpp"
 #include "model/GenericParam.hpp"
@@ -337,7 +338,29 @@ void AstReader::ReadFunction(Function& f, bool asPoll)
             p.m_Symbol = static_cast<int>(m_R.ReadVarInt());
             p.m_RawAddress = m_R.ReadBool();
             p.m_Params = m_R.ReadBool();
-            p.m_Pinning = m_R.ReadBool();
+            const uint8_t k_Pflags = m_R.ReadU8();
+            if (m_R.m_Failed || (k_Pflags & ~3u) != 0)
+            {
+                m_R.Fail();
+                return;
+            }
+            p.m_Pinning = (k_Pflags & 1u) != 0;
+            p.m_HasDefault = (k_Pflags & 2u) != 0;
+            if (p.m_HasDefault)
+            {
+                p.m_DefaultSpan = m_R.ReadSpan();
+                if (m_R.ReadBool())
+                {
+                    const AstArenaPauseGuard k_Pause;
+                    auto de = std::make_shared<Expr>();
+                    ReadExpr(*de);
+                    if (m_R.m_Failed)
+                    {
+                        return;
+                    }
+                    p.m_DefaultExpr = std::move(de);
+                }
+            }
         }
     }
     {

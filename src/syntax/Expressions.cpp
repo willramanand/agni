@@ -89,12 +89,26 @@ void Parser::ParseInitializer(Expr& e)
                 e.m_RestDefaults = true;
                 break;
             }
-            e.m_FieldNames.push_back(ParseIdentifier().m_Text);
-            Need(":");
-            auto val = ParseExpression();
+            const auto k_Field = ParseIdentifier();
             if (m_Stopped)
             {
                 return;
+            }
+            e.m_FieldNames.push_back(k_Field.m_Text);
+            E val;
+            if (m_LanguageMode == LanguageMode::Beta2026 && !At(":") && (At(",") || At("}")))
+            {
+                val = Synthetic(Expr::Kind::Name, k_Field.m_Text, k_Field.m_Span);
+                val->m_FieldShorthand = true;
+            }
+            else
+            {
+                Need(":");
+                val = ParseExpression();
+                if (m_Stopped)
+                {
+                    return;
+                }
             }
             e.m_Args.push_back(std::move(val));
         } while (Eat(",") && !At("}"));

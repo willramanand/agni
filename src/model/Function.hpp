@@ -39,6 +39,11 @@ struct Parameter
     // call sites and starts the callee's `&mut` parameter binding with a pin-ref
     // flow fact.
     bool m_Pinning = false;
+    // Edition 3 (§5.10): trailing constant parameter default (`port: u16 = 443`).
+    // Heap-owned via shared_ptr so Parameter stays copyable across worker/instance clones.
+    bool m_HasDefault = false;
+    Span m_DefaultSpan = {};
+    std::shared_ptr<Expr> m_DefaultExpr;
 };
 struct ReceiverViewEntry
 {
@@ -376,6 +381,32 @@ struct Function
     std::string m_TestName, m_TestPanics;
     std::vector<std::string> m_TestTags;
 };
+
+inline auto RequiredParameterCount(const Function& f) noexcept -> size_t
+{
+    size_t count = 0;
+    for (const auto& p : f.m_Parameters)
+    {
+        if (p.m_HasDefault)
+        {
+            break;
+        }
+        ++count;
+    }
+    return count;
+}
+
+inline auto HasParameterDefaults(const Function& f) noexcept -> bool
+{
+    for (const auto& p : f.m_Parameters)
+    {
+        if (p.m_HasDefault)
+        {
+            return true;
+        }
+    }
+    return false;
+}
 
 inline auto TaskPolicy(const Function& f) -> std::string_view
 {

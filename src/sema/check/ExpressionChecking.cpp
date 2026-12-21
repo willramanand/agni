@@ -1,4 +1,7 @@
 #include "sema/CheckerInternal.hpp"
+#include "sema/check/CallDefaults.hpp"
+#include "sema/inference/ExpectedType.hpp"
+#include "sema/inference/NumericPolicy.hpp"
 
 #include <algorithm>
 #include <array>
@@ -132,7 +135,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         return;
     }
     ExpandName(e);
-    const Type* constructorContext = expected ? &*expected : nullptr;
+    const Type* constructorContext = expected && !IsProjectedExpected(*expected) ? &*expected : nullptr;
     while (constructorContext && constructorContext->m_Form == Type::Form::Optional)
     {
         constructorContext = constructorContext->m_Element.get();
@@ -230,6 +233,38 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
     {
     case Expr::Kind::Await:
     {
+        if (m_Module.m_LanguageMode == LanguageMode::Beta2026 && expected && e->m_Args[0] &&
+            (e->m_Args[0]->m_Kind == Expr::Kind::Call || e->m_Args[0]->m_Kind == Expr::Kind::MethodCall))
+        {
+            if (!m_CurrentFunction || !m_CurrentFunction->m_AsyncFunction)
+            {
+                FailNonthrowing(m_S, "E0920",
+                                "`await` is allowed only in an `async fn`; a sync caller runs the operation "
+                                "with an executor (`task::block_on(op)`)",
+                                e->m_Span);
+                return;
+            }
+            const bool k_SavedAllowAl = m_AllowAsyncLetAwait;
+            const struct AllowGuard
+            {
+                bool& m_Flag;
+                bool m_Saved;
+                ~AllowGuard()
+                {
+                    m_Flag = m_Saved;
+                }
+            } k_AllowGuard{m_AllowAsyncLetAwait, k_SavedAllowAl};
+            m_AllowAsyncLetAwait = false;
+            Expression(e->m_Args[0], MakeAwaitExpected(*expected));
+            m_AllowAsyncLetAwait = k_SavedAllowAl;
+            if (Aborted())
+            {
+                return;
+            }
+            ResolveOperation(e->m_Args[0]->m_Type, e->m_Span, e->m_Args[0]->m_Span, "await", e->m_Type, e->m_LinkName,
+                             e->m_InstanceCall);
+            break;
+        }
         AwaitExpression(e);
         break;
     }
@@ -263,6 +298,12 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             // `own T fails AllocError` (out of memory -> `AllocError.out_of_memory`).
             e->m_Args[0]->m_Text = "try";
             Expression(e->m_Args[0]);
+        }
+        else if (m_Module.m_LanguageMode == LanguageMode::Beta2026 && expected && e->m_Args[0] &&
+                 (e->m_Args[0]->m_Kind == Expr::Kind::Call || e->m_Args[0]->m_Kind == Expr::Kind::MethodCall ||
+                  e->m_Args[0]->m_Kind == Expr::Kind::Await))
+        {
+            Expression(e->m_Args[0], MakeTryExpected(*expected));
         }
         else
         {
@@ -339,6 +380,64 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         }
         if (!expected || expected->m_Form != Type::Form::Array || expected->m_Length == Type::k_Unsized)
         {
+            if (m_Module.m_LanguageMode == LanguageMode::Beta2026 && !expected && !e->m_Args.empty())
+            {
+                std::optional<Type> elemType;
+                bool allNumeric = true;
+                bool anyFloat = false;
+                for (const auto& item : e->m_Args)
+                {
+                    if (!item)
+                    {
+                        allNumeric = false;
+                        continue;
+                    }
+                    if (const auto k_Cat = LiteralCategory(*item))
+                    {
+                        if (*k_Cat == NumericCategory::Float)
+                        {
+                            anyFloat = true;
+                        }
+                        continue;
+                    }
+                    allNumeric = false;
+                    if (IsDeferrableInferenceExpr(*item))
+                    {
+                        continue;
+                    }
+                    std::optional<Type> h;
+                    {
+                        const PeerHintScope k_Scope(m_InferHint);
+                        h = Hint(item);
+                    }
+                    if (Aborted())
+                    {
+                        return;
+                    }
+                    if (h)
+                    {
+                        elemType = std::move(h);
+                        break;
+                    }
+                }
+                if (!elemType && allNumeric)
+                {
+                    elemType = anyFloat ? DefaultFloatType() : DefaultIntType();
+                }
+                if (elemType)
+                {
+                    for (auto& element : e->m_Args)
+                    {
+                        Expression(element, *elemType);
+                        if (Aborted())
+                        {
+                            return;
+                        }
+                    }
+                    e->m_Type = Type::Array(*elemType, e->m_Args.size());
+                    break;
+                }
+            }
             FailNonthrowing(m_S, "E0102", "an array literal requires an expected fixed array type T[N]", e->m_Span);
             return;
         }
@@ -1489,7 +1588,9 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 return;
             }
             {
-                Span fspan = IdentifierBefore(m_S.m_Text, e->m_Args[i]->m_Span.m_Start, ':');
+                Span fspan = e->m_Args[i]->m_FieldShorthand
+                                 ? e->m_Args[i]->m_Span
+                                 : IdentifierBefore(m_S.m_Text, e->m_Args[i]->m_Span.m_Start, ':');
                 if (fspan.m_End <= fspan.m_Start)
                 {
                     fspan = e->m_Args[i]->m_Span;
@@ -1856,7 +1957,110 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         {
             return;
         }
-        if (FnPointerCall(e))
+        Function* contextualFunction = nullptr;
+        if (m_Module.m_LanguageMode == LanguageMode::Beta2026 && e->m_Kind == Expr::Kind::Call && e->m_ContextualCall)
+        {
+            const std::string k_Member = e->m_Text.starts_with('.') ? e->m_Text.substr(1) : e->m_Text;
+            if (!expected)
+            {
+                FailNonthrowing(m_S, "E0102",
+                                "cannot resolve contextual call '." + k_Member +
+                                    "(...)' without an expected type; add a type annotation or qualify as 'Type::" +
+                                    k_Member + "(...)'",
+                                e->m_Span);
+                return;
+            }
+            Type owner = PeelProjectedExpected(*expected);
+            if (owner.m_Form == Type::Form::Named && !m_Program.m_Structures->contains(owner.m_Name) &&
+                !m_Program.m_Enumerations->contains(owner.m_Name) &&
+                FindVisibleAlias(m_Program, m_Unit, owner.m_Name.Str()))
+            {
+                owner = ResolveType(m_Program, m_Unit, owner, e->m_Span);
+                if (Aborted())
+                {
+                    return;
+                }
+            }
+            Function* resolved = nullptr;
+            if (owner.m_Form == Type::Form::Parameter)
+            {
+                resolved = BoundMethod(owner, k_Member, e->m_Span, nullptr, false);
+                if (Aborted())
+                {
+                    return;
+                }
+                if (!resolved)
+                {
+                    FailNonthrowing(m_S, "E0102",
+                                    "type parameter '" + owner.m_Name.Str() + "' has no associated requirement '" +
+                                        k_Member + "' in its bounds",
+                                    e->m_Span);
+                    return;
+                }
+                e->m_CastType = owner;
+            }
+            else if (owner.m_Form == Type::Form::Named &&
+                     (m_Program.m_Structures->contains(owner.m_Name) ||
+                      m_Program.m_Enumerations->contains(owner.m_Name)))
+            {
+                resolved = FindMethod(owner, k_Member, e->m_Span, false);
+                if (Aborted())
+                {
+                    return;
+                }
+                if (!resolved)
+                {
+                    FailNonthrowing(m_S, "E0102",
+                                    "type '" + DisplayType(owner) + "' has no associated function '" + k_Member + "'",
+                                    e->m_Span);
+                    return;
+                }
+                if (resolved->m_OwnerGenerics > 0 && !e->m_OwnerTypeArgs && !e->m_TypeArgsOnType)
+                {
+                    const std::vector<Type>* instArgs = nullptr;
+                    if (const auto k_St = m_Program.m_Structures->find(owner.m_Name);
+                        k_St != m_Program.m_Structures->end() && k_St->second->m_InstanceOf)
+                    {
+                        instArgs = &k_St->second->m_InstanceArgs;
+                    }
+                    else if (const auto k_En = m_Program.m_Enumerations->find(owner.m_Name);
+                             k_En != m_Program.m_Enumerations->end() && k_En->second->m_InstanceOf)
+                    {
+                        instArgs = &k_En->second->m_InstanceArgs;
+                    }
+                    if (instArgs && !instArgs->empty())
+                    {
+                        auto seeded = std::make_shared<TypeArguments>();
+                        for (const auto& ia : *instArgs)
+                        {
+                            seeded->push_back(TypeArgument{ia, nullptr, e->m_Span, true});
+                        }
+                        e->m_OwnerTypeArgs = std::move(seeded);
+                    }
+                }
+            }
+            else
+            {
+                FailNonthrowing(m_S, "E0102",
+                                "cannot resolve contextual call '." + k_Member + "(...)' for expected type '" +
+                                    DisplayType(owner) + "'; qualify as 'Type::" + k_Member + "(...)'",
+                                e->m_Span);
+                return;
+            }
+            if (resolved->m_Receiver)
+            {
+                FailNonthrowing(m_S, "E0102",
+                                "'." + k_Member +
+                                    "' requires an instance receiver and cannot be used as a contextual call",
+                                e->m_Span);
+                return;
+            }
+            e->m_ContextualCall = false;
+            e->m_Text = owner.m_Form == Type::Form::Parameter ? (owner.m_Name.Str() + "." + k_Member)
+                                                              : (FormatBetaTypeName(owner) + "::" + k_Member);
+            contextualFunction = resolved;
+        }
+        if (!contextualFunction && FnPointerCall(e))
         {
             break;
         }
@@ -1986,7 +2190,11 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         }
         const auto k_OperatorMethod = m_OperatorMethods.find(e.Get());
         const bool k_FromOperator = k_OperatorMethod != m_OperatorMethods.end();
-        if (k_FromOperator)
+        if (contextualFunction)
+        {
+            function = contextualFunction;
+        }
+        else if (k_FromOperator)
         {
             function = k_OperatorMethod->second; // c7: the operand types chose it
             // A scalar receiver (`2.0 * v`, D735) types an untyped literal left operand;
@@ -2432,7 +2640,10 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         e->m_StoreInto = f.m_StoreInto;
         e->m_StoreResult = f.m_StoreResult;
         e->m_ScopedSpawn = f.m_ScopedSpawn;
-        if (!f.m_Parameters.empty() && f.m_Parameters.back().m_Params && e->m_Args.size() + 1 >= f.m_Parameters.size())
+        const bool k_BetaDefaults = m_Module.m_LanguageMode == LanguageMode::Beta2026 && !f.m_CVariadic &&
+                                    !f.m_DynInterface && !f.m_BoundInterface && HasParameterDefaults(f);
+        if (!k_BetaDefaults && !f.m_Parameters.empty() && f.m_Parameters.back().m_Params &&
+            e->m_Args.size() + 1 >= f.m_Parameters.size())
         {
             ParamsArguments(e, f);
             if (Aborted())
@@ -2440,7 +2651,8 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 return;
             }
         }
-        else if (!f.m_Parameters.empty() && m_Program.IsLangItem(LangItem::Caller, f.m_Parameters.back().m_Type) &&
+        else if (!k_BetaDefaults && !f.m_Parameters.empty() &&
+                 m_Program.IsLangItem(LangItem::Caller, f.m_Parameters.back().m_Type) &&
                  e->m_Args.size() + 1 == f.m_Parameters.size())
         {
             e->m_Args.push_back(MakeCaller(e->m_Span, f.m_Parameters.back().m_Type));
@@ -2469,7 +2681,35 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             e->m_Terminates = f.m_NeverResult;
             break;
         }
-        if (e->m_Args.size() != f.m_Parameters.size())
+        if (m_Module.m_LanguageMode == LanguageMode::Beta2026 && !f.m_CVariadic)
+        {
+            bool arityFailed = false;
+            const bool k_Ok = BindAndExpandCallDefaults(
+                *e, f, e->m_Text, k_Instance, k_BetaDefaults, f.m_Generics.empty(),
+                [&](const std::string& msg, Span errSpan)
+                {
+                    arityFailed = true;
+                    if (k_BetaDefaults && (e->m_Args.size() < RequiredParameterCount(f) ||
+                                           e->m_Args.size() > f.m_Parameters.size()))
+                    {
+                        ProbeArguments(e, k_Instance);
+                        if (Aborted())
+                        {
+                            return;
+                        }
+                    }
+                    FailNonthrowing(m_S, "E0102", msg, errSpan);
+                },
+                [this](const Expr& node)
+                {
+                    InvalidateHintTree(node);
+                });
+            if (!k_Ok || arityFailed || Aborted())
+            {
+                return;
+            }
+        }
+        if (!k_BetaDefaults && e->m_Args.size() != f.m_Parameters.size())
         {
             ProbeArguments(e, k_Instance);
             if (Aborted())
@@ -3347,7 +3587,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         FailNonthrowing(m_S, "E0102", "a slice's elements cannot be used as one value; index or borrow it", e->m_Span);
         return;
     }
-    if (expected)
+    if (expected && !IsProjectedExpected(*expected))
     {
         m_AllowIndexWidening = k_IndexWidening;
         Coerce(e, *expected);

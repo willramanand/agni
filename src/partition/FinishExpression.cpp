@@ -173,6 +173,9 @@ auto Instantiator::FinishClone(const Expr& e, E c) -> E
     c->m_ParamsPack = e.m_ParamsPack;
     c->m_InferredCapture = e.m_InferredCapture;
     c->m_RestDefaults = e.m_RestDefaults;
+    c->m_ContextualCall = e.m_ContextualCall;
+    c->m_FieldShorthand = e.m_FieldShorthand;
+    c->m_SynthesizedDefaults = e.m_SynthesizedDefaults;
     c->m_RedundantCast = e.m_RedundantCast;
     c->m_UnionMember = e.m_UnionMember;
     c->m_Prechecked = e.m_Prechecked;

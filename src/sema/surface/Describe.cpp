@@ -9,6 +9,7 @@
 
 #include "language/Capabilities.hpp"
 #include "model/Annotation.hpp"
+#include "model/Ast.hpp"
 #include "model/Declarations.hpp"
 #include "model/Function.hpp"
 #include "model/Interface.hpp"
@@ -488,6 +489,24 @@ auto DescribeInterface(const Program& program, size_t unitIdx) -> std::expected<
                     parts.m_Decl += "params ";
                 }
                 parts.m_Decl += p.m_Type.m_Name.Str();
+                if (p.m_HasDefault)
+                {
+                    parts.m_Decl += "=default:";
+                    if (p.m_DefaultExpr)
+                    {
+                        if (p.m_DefaultExpr->m_Literal != Expr::Literal::Number)
+                        {
+                            parts.m_Decl += "lit";
+                            AppendSurfaceInt(parts.m_Decl, static_cast<int>(p.m_DefaultExpr->m_Literal));
+                            parts.m_Decl.push_back(':');
+                        }
+                        CompositeConstantText(*p.m_DefaultExpr, parts.m_Decl);
+                    }
+                    else
+                    {
+                        parts.m_Decl += "none";
+                    }
+                }
                 parts.m_Decl.push_back(',');
             }
             parts.m_Decl += "):";
@@ -657,6 +676,24 @@ auto DescribeInterface(const Program& program, size_t unitIdx) -> std::expected<
                     parts.m_Decl += "params ";
                 }
                 parts.m_Decl += p.m_Type.m_Name.Str();
+                if (p.m_HasDefault)
+                {
+                    parts.m_Decl += "=default:";
+                    if (p.m_DefaultExpr)
+                    {
+                        if (p.m_DefaultExpr->m_Literal != Expr::Literal::Number)
+                        {
+                            parts.m_Decl += "lit";
+                            AppendSurfaceInt(parts.m_Decl, static_cast<int>(p.m_DefaultExpr->m_Literal));
+                            parts.m_Decl.push_back(':');
+                        }
+                        CompositeConstantText(*p.m_DefaultExpr, parts.m_Decl);
+                    }
+                    else
+                    {
+                        parts.m_Decl += "none";
+                    }
+                }
                 parts.m_Decl.push_back(',');
             }
             if (f.m_CVariadic)

@@ -1,4 +1,6 @@
 #include "sema/CheckerInternal.hpp"
+#include "sema/check/CallDefaults.hpp"
+#include "sema/inference/NumericPolicy.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -467,12 +469,117 @@ void Checker::CheckVariantSubpattern(MatchArm& arm, MatchPattern& pat, const Typ
         }
     }
 }
+namespace
+{
+
+template <typename IsNeverFn, typename HintFn>
+auto ScanArmPeerType(const std::vector<AstPtr<MatchArm>>& arms, bool skipWithBindings, IsNeverFn&& isNever,
+                     HintFn&& hintFn, bool& aborted) -> std::optional<Type>
+{
+    bool allNumeric = true;
+    bool anyFloat = false;
+    for (const auto& arm : arms)
+    {
+        if (!arm || arm->m_Terminates || !arm->m_Expr)
+        {
+            continue;
+        }
+        if (skipWithBindings && (!arm->m_Bindings.empty() || arm->m_Pattern || !arm->m_PayloadPatterns.empty()))
+        {
+            allNumeric = false;
+            continue;
+        }
+        if (arm->m_Body && arm->m_Body->m_Kind == Stmt::Kind::Block)
+        {
+            const bool k_HasLocalBinding = std::ranges::any_of(arm->m_Body->m_Statements,
+                                                               [](const auto& st)
+                                                               {
+                                                                   return st && st->m_Kind == Stmt::Kind::Binding;
+                                                               });
+            if (k_HasLocalBinding)
+            {
+                allNumeric = false;
+                continue;
+            }
+        }
+        if (const auto k_Cat = LiteralCategory(*arm->m_Expr))
+        {
+            if (*k_Cat == NumericCategory::Float)
+            {
+                anyFloat = true;
+            }
+            continue;
+        }
+        allNumeric = false;
+        if (IsDeferrableInferenceExpr(*arm->m_Expr))
+        {
+            continue;
+        }
+        if (isNever(*arm->m_Expr))
+        {
+            if (aborted)
+            {
+                return std::nullopt;
+            }
+            continue;
+        }
+        if (aborted)
+        {
+            return std::nullopt;
+        }
+        auto h = hintFn(arm->m_Expr);
+        if (aborted)
+        {
+            return std::nullopt;
+        }
+        if (h && h->m_Name != "void" && h->m_Name != "never")
+        {
+            return h;
+        }
+    }
+    if (allNumeric && anyFloat)
+    {
+        return DefaultFloatType();
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
 void Checker::CheckStructMatch(Expr& e, const Type& type, bool borrowed, const std::optional<Type>& expected,
                                bool statementContext)
 {
     bool covered = false; // an irrefutable arm seen: later arms are unreachable (E0311)
     bool allReturn = true;
     std::optional<Type> common = expected;
+    if (!common && !statementContext && m_Module.m_LanguageMode == LanguageMode::Beta2026)
+    {
+        bool aborted = false;
+        common = ScanArmPeerType(
+            e.m_Arms, true,
+            [&](const Expr& expr)
+            {
+                if (expr.m_Kind == Expr::Kind::Call && !m_Scopes.HasLocalRoot(expr.m_Text))
+                {
+                    const Function* callee = FindFunction(expr.m_Text, expr.m_Span);
+                    aborted = Aborted();
+                    return !aborted && callee && callee->m_NeverResult;
+                }
+                return false;
+            },
+            [&](const E& expr)
+            {
+                const PeerHintScope k_Scope(m_InferHint);
+                auto h = Hint(expr);
+                aborted = Aborted();
+                return h;
+            },
+            aborted);
+        if (aborted)
+        {
+            return;
+        }
+    }
     const Type::Form k_RefForm = e.m_Args[0]->m_Type.m_Form;
     const Exhaustive::Space k_Space(m_Program);
     std::vector<Exhaustive::Row> rows; // unguarded arms, for E0310
@@ -600,6 +707,34 @@ void Checker::CheckIfExpression(Expr& e, const std::optional<Type>& expected)
     }
     bool allReturn = true;
     std::optional<Type> common = expected;
+    if (!common && m_Module.m_LanguageMode == LanguageMode::Beta2026)
+    {
+        bool aborted = false;
+        common = ScanArmPeerType(
+            e.m_Arms, false,
+            [&](const Expr& expr)
+            {
+                if (expr.m_Kind == Expr::Kind::Call && !m_Scopes.HasLocalRoot(expr.m_Text))
+                {
+                    const Function* callee = FindFunction(expr.m_Text, expr.m_Span);
+                    aborted = Aborted();
+                    return !aborted && callee && callee->m_NeverResult;
+                }
+                return false;
+            },
+            [&](const E& expr)
+            {
+                const PeerHintScope k_Scope(m_InferHint);
+                auto h = Hint(expr);
+                aborted = Aborted();
+                return h;
+            },
+            aborted);
+        if (aborted)
+        {
+            return;
+        }
+    }
     const bool k_OuterForm = std::exchange(m_IfStatementFormNeeded, false);
     const size_t k_Forms = m_StatementForms.size();
     for (auto& arm : e.m_Arms)
@@ -685,6 +820,98 @@ void Checker::CheckIfLetName(Expr& e, const std::optional<Type>& expected)
     }
     bool allReturn = true;
     std::optional<Type> common = expected;
+    if (!common && m_Module.m_LanguageMode == LanguageMode::Beta2026)
+    {
+        // Pre-scan the `else` arm (no extra binding). Also inspect `then` when it is a
+        // pure numeric literal so `if let x = opt { 1 } else { 1.5 }` and its swap agree.
+        const auto& thenArm = e.m_Arms[0];
+        const auto& elseArm = e.m_Arms[1];
+        bool allNumeric = true;
+        bool anyFloat = false;
+        const bool k_ThenNoLocal = thenArm && !thenArm->m_Terminates && thenArm->m_Expr &&
+                                   !(thenArm->m_Body && thenArm->m_Body->m_Kind == Stmt::Kind::Block &&
+                                     std::ranges::any_of(thenArm->m_Body->m_Statements,
+                                                         [](const auto& st)
+                                                         {
+                                                             return st && st->m_Kind == Stmt::Kind::Binding;
+                                                         }));
+        if (k_ThenNoLocal)
+        {
+            if (const auto k_Cat = LiteralCategory(*thenArm->m_Expr))
+            {
+                if (*k_Cat == NumericCategory::Float)
+                {
+                    anyFloat = true;
+                }
+            }
+            else
+            {
+                allNumeric = false;
+            }
+        }
+        else if (thenArm && !thenArm->m_Terminates)
+        {
+            allNumeric = false;
+        }
+        if (elseArm && !elseArm->m_Terminates && elseArm->m_Expr)
+        {
+            bool hasLocal = elseArm->m_Body && elseArm->m_Body->m_Kind == Stmt::Kind::Block &&
+                            std::ranges::any_of(elseArm->m_Body->m_Statements,
+                                                [](const auto& st)
+                                                {
+                                                    return st && st->m_Kind == Stmt::Kind::Binding;
+                                                });
+            if (hasLocal)
+            {
+                allNumeric = false;
+            }
+            else if (const auto k_Cat = LiteralCategory(*elseArm->m_Expr))
+            {
+                if (*k_Cat == NumericCategory::Float)
+                {
+                    anyFloat = true;
+                }
+            }
+            else if (IsDeferrableInferenceExpr(*elseArm->m_Expr))
+            {
+                allNumeric = false;
+            }
+            else
+            {
+                bool isNever = false;
+                if (elseArm->m_Expr->m_Kind == Expr::Kind::Call && !m_Scopes.HasLocalRoot(elseArm->m_Expr->m_Text))
+                {
+                    const Function* callee = FindFunction(elseArm->m_Expr->m_Text, elseArm->m_Expr->m_Span);
+                    if (Aborted())
+                    {
+                        return;
+                    }
+                    isNever = callee && callee->m_NeverResult;
+                }
+                if (!isNever)
+                {
+                    allNumeric = false;
+                    std::optional<Type> h;
+                    {
+                        const PeerHintScope k_Scope(m_InferHint);
+                        h = Hint(elseArm->m_Expr);
+                    }
+                    if (Aborted())
+                    {
+                        return;
+                    }
+                    if (h && h->m_Name != "void" && h->m_Name != "never")
+                    {
+                        common = std::move(h);
+                    }
+                }
+            }
+        }
+        if (!common && allNumeric && anyFloat)
+        {
+            common = DefaultFloatType();
+        }
+    }
     const bool k_OuterForm = std::exchange(m_IfStatementFormNeeded, false);
     auto& then = *e.m_Arms[0];
     m_Scopes.Push();
@@ -1146,6 +1373,34 @@ void Checker::CheckMatch(Expr& e, const std::optional<Type>& expected, bool stat
     bool wildcard = false;
     bool allReturn = true;
     std::optional<Type> common = expected;
+    if (!common && !statementContext && m_Module.m_LanguageMode == LanguageMode::Beta2026)
+    {
+        bool aborted = false;
+        common = ScanArmPeerType(
+            e.m_Arms, true,
+            [&](const Expr& expr)
+            {
+                if (expr.m_Kind == Expr::Kind::Call && !m_Scopes.HasLocalRoot(expr.m_Text))
+                {
+                    const Function* callee = FindFunction(expr.m_Text, expr.m_Span);
+                    aborted = Aborted();
+                    return !aborted && callee && callee->m_NeverResult;
+                }
+                return false;
+            },
+            [&](const E& expr)
+            {
+                const PeerHintScope k_Scope(m_InferHint);
+                auto h = Hint(expr);
+                aborted = Aborted();
+                return h;
+            },
+            aborted);
+        if (aborted)
+        {
+            return;
+        }
+    }
     std::unordered_map<uint32_t, std::map<std::string, Type>> orGroupBindings;
     for (auto& arm : e.m_Arms)
     {
@@ -1721,6 +1976,34 @@ void Checker::CheckValueMatch(Expr& e, const Type& type, const std::optional<Typ
     bool wildcard = false;
     bool allReturn = true;
     std::optional<Type> common = expected;
+    if (!common && !statementContext && m_Module.m_LanguageMode == LanguageMode::Beta2026)
+    {
+        bool aborted = false;
+        common = ScanArmPeerType(
+            e.m_Arms, true,
+            [&](const Expr& expr)
+            {
+                if (expr.m_Kind == Expr::Kind::Call && !m_Scopes.HasLocalRoot(expr.m_Text))
+                {
+                    const Function* callee = FindFunction(expr.m_Text, expr.m_Span);
+                    aborted = Aborted();
+                    return !aborted && callee && callee->m_NeverResult;
+                }
+                return false;
+            },
+            [&](const E& expr)
+            {
+                const PeerHintScope k_Scope(m_InferHint);
+                auto h = Hint(expr);
+                aborted = Aborted();
+                return h;
+            },
+            aborted);
+        if (aborted)
+        {
+            return;
+        }
+    }
     size_t armIndex = 0;
     for (auto& arm : e.m_Arms)
     {

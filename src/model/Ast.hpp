@@ -255,6 +255,12 @@ struct Expr
     // `@build::embed_text` literal whose file the loader has not read yet; `text`
     // holds the written path until then.
     bool m_EmbedPending = false;
+    // Edition 3 (§5.3): unresolved contextual type-level call (`.zero()`, `.create(100)`).
+    bool m_ContextualCall = false;
+    // Edition 3 (§5.1): value expression synthesized from `{ x }` field shorthand.
+    bool m_FieldShorthand = false;
+    // Edition 3 (§5.10): count of trailing default arguments expanded at this direct call site.
+    uint8_t m_SynthesizedDefaults = 0;
 };
 using E = AstPtr<Expr>;
 

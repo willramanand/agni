@@ -100,7 +100,7 @@ auto Agni::CloneConstantExpr(const Expr& e, Span span) -> Agni::E
     }
     c->m_Kind = e.m_Kind;
     c->m_Text = e.m_Text;
-    if (e.m_Kind == Expr::Kind::Variant)
+    if (e.m_Kind == Expr::Kind::Variant || (e.m_Kind == Expr::Kind::Name && e.m_Symbol >= 0))
     {
         c->m_Symbol = e.m_Symbol;
     }

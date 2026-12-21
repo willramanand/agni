@@ -1,4 +1,6 @@
 #include "sema/CheckerInternal.hpp"
+#include "sema/check/CallDefaults.hpp"
+#include "sema/inference/NumericPolicy.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -287,6 +289,50 @@ void Checker::ParamsPack(E& e, const std::optional<Type>& expected)
     if (expected && expected->Slice())
     {
         element = *expected->m_Element->m_Element;
+    }
+    if (!element && m_Module.m_LanguageMode == LanguageMode::Beta2026 && !literal->m_Args.empty())
+    {
+        bool allNumeric = true;
+        bool anyFloat = false;
+        for (const auto& item : literal->m_Args)
+        {
+            if (!item)
+            {
+                allNumeric = false;
+                continue;
+            }
+            if (const auto k_Cat = LiteralCategory(*item))
+            {
+                if (*k_Cat == NumericCategory::Float)
+                {
+                    anyFloat = true;
+                }
+                continue;
+            }
+            allNumeric = false;
+            if (IsDeferrableInferenceExpr(*item))
+            {
+                continue;
+            }
+            std::optional<Type> h;
+            {
+                const PeerHintScope k_Scope(m_InferHint);
+                h = Hint(item);
+            }
+            if (Aborted())
+            {
+                return;
+            }
+            if (h)
+            {
+                element = std::move(h);
+                break;
+            }
+        }
+        if (!element && allNumeric)
+        {
+            element = anyFloat ? DefaultFloatType() : DefaultIntType();
+        }
     }
     for (auto& item : literal->m_Args)
     {

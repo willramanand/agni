@@ -1030,6 +1030,10 @@ void Checker::ValidateQualification(const E& e)
         }
         return text;
     };
+    if (k_Beta && e->m_ContextualCall)
+    {
+        return;
+    }
     StaticPath(*e);
     if (e->m_Kind == Expr::Kind::Call && (PayloadlessVariantReceiver(*e) || ImportedConstantReceiver(*e)))
     {

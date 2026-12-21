@@ -15,6 +15,44 @@
 namespace Agni::SnapshotInternal
 {
 
+namespace
+{
+
+void WriteDefaultExprCanonical(BinWriter& w, AstWriter& aw, const Expr& e)
+{
+    w.WriteU8(static_cast<uint8_t>(e.m_Kind));
+    w.WriteU8(static_cast<uint8_t>(e.m_Literal));
+    w.WriteString(e.m_Text);
+    w.WriteBool(e.m_TypeLevelPath);
+    aw.WriteType(e.m_Type);
+    w.WriteBool(static_cast<bool>(e.m_Constant));
+    if (e.m_Constant)
+    {
+        w.WriteWide(*e.m_Constant);
+    }
+    w.WriteBool(e.m_FloatingConstant.has_value());
+    if (e.m_FloatingConstant)
+    {
+        w.WriteF64(*e.m_FloatingConstant);
+    }
+    w.WriteString(e.m_LinkName);
+    if (e.m_Kind == Expr::Kind::Variant)
+    {
+        w.WriteVarInt(e.m_Symbol);
+    }
+    w.WriteVarUint(e.m_Args.size());
+    for (const auto& arg : e.m_Args)
+    {
+        w.WriteBool(arg != nullptr);
+        if (arg)
+        {
+            WriteDefaultExprCanonical(w, aw, *arg);
+        }
+    }
+}
+
+} // namespace
+
 void WriteFnDeclSignature(BinWriter& w, AstWriter& aw, const Function& f)
 {
     w.WriteString(f.m_Name);
@@ -69,7 +107,24 @@ void WriteFnDeclSignature(BinWriter& w, AstWriter& aw, const Function& f)
         w.WriteBool(p.m_MutableBinding);
         w.WriteBool(p.m_RawAddress);
         w.WriteBool(p.m_Params);
-        w.WriteBool(p.m_Pinning);
+        uint8_t pflags = 0;
+        if (p.m_Pinning)
+        {
+            pflags |= 1u;
+        }
+        if (p.m_HasDefault)
+        {
+            pflags |= 2u;
+        }
+        w.WriteU8(pflags);
+        if (p.m_HasDefault)
+        {
+            w.WriteBool(p.m_DefaultExpr != nullptr);
+            if (p.m_DefaultExpr)
+            {
+                WriteDefaultExprCanonical(w, aw, *p.m_DefaultExpr);
+            }
+        }
     }
     aw.WriteTargetPreds(f.m_TargetConditions);
 }
@@ -387,6 +442,10 @@ void PkgReachState::MarkFn(const Function* f, const Module* m)
     for (const auto& p : f->m_Parameters)
     {
         MarkType(p.m_Type);
+        if (p.m_HasDefault && p.m_DefaultExpr)
+        {
+            MarkExpr(*p.m_DefaultExpr);
+        }
     }
     if (f->m_Body)
     {

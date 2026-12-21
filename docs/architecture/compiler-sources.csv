@@ -1345,3 +1345,4 @@ src/sema/conformance/InterfaceGraph.hpp,src/sema/conformance/InterfaceGraph.hpp,
 src/sema/conformance/InterfaceGraph.cpp,src/sema/conformance/InterfaceGraph.cpp,sema,src/sema/conformance/InterfaceGraph.cpp,7,all,crux_frontend,interface parent composition resolution cycle detection and flattened slot layout
 src/sema/conformance/Delegation.hpp,src/sema/conformance/Delegation.hpp,sema,src/sema/conformance/Delegation.hpp,7,all,,explicit field delegation validation and checked forwarder synthesis
 src/sema/conformance/Delegation.cpp,src/sema/conformance/Delegation.cpp,sema,src/sema/conformance/Delegation.cpp,7,all,crux_frontend,explicit field delegation validation and checked forwarder synthesis
+src/sema/check/CallDefaults.hpp,src/sema/check/CallDefaults.hpp,sema,src/sema/check/CallDefaults.hpp,7,all,,shared direct call parameter default binding and contextual deferral helpers

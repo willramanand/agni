@@ -341,6 +341,9 @@ auto CloneExprHeap(const Expr& src, size_t depth, size_t maxDepth) -> E
     out->m_ResultConstructor = src.m_ResultConstructor;
     out->m_LayoutQuery = src.m_LayoutQuery;
     out->m_EmbedPending = src.m_EmbedPending;
+    out->m_ContextualCall = src.m_ContextualCall;
+    out->m_FieldShorthand = src.m_FieldShorthand;
+    out->m_SynthesizedDefaults = src.m_SynthesizedDefaults;
     out->m_FieldNames = src.m_FieldNames;
     out->m_FieldIndices = src.m_FieldIndices;
     return out;

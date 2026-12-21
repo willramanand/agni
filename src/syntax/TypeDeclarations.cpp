@@ -1181,6 +1181,14 @@ void Parser::ParseInterfaceMember(Interface& interface)
     {
         return;
     }
+    for (const auto& param : requirement.m_Parameters)
+    {
+        if (param.m_HasDefault)
+        {
+            Fail("E0003", "interface requirements cannot declare parameter defaults", param.m_DefaultSpan);
+            return;
+        }
+    }
     if (!requirement.m_Parameters.empty() && requirement.m_Parameters.back().m_Params)
     {
         Fail("E0901", "a `params` interface requirement is not supported yet", requirement.m_Parameters.back().m_Span);

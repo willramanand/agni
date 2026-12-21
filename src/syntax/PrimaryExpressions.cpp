@@ -26,6 +26,15 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
     {
         return {};
     }
+    const auto k_CheckNoNamedArg = [&]
+    {
+        if (m_LanguageMode == LanguageMode::Beta2026 && Peek().m_Kind == Token::Kind::Word &&
+            m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Text == ":")
+        {
+            Fail("E0003", "named arguments are not supported; pass arguments positionally in declaration order",
+                 {Peek().m_Span.m_Start, m_Tokens[m_Position + 1].m_Span.m_End});
+        }
+    };
     E left;
     auto t = Take();
     if (t.m_Text == "fn")
@@ -170,8 +179,66 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
         Mark(t, SyntaxLayout::Role::Prefix);
         left = MakeExpr();
         left->m_Kind = Expr::Kind::Variant;
-        left->m_Text = '.' + ParseIdentifier().m_Text;
-        if (!m_Stopped && namedInitializer && Eat("{"))
+        const bool k_ContextualNew = m_LanguageMode == LanguageMode::Beta2026 && Peek().m_Text == "new" &&
+                                     m_Position + 1 < m_Tokens.size() &&
+                                     (m_Tokens[m_Position + 1].m_Text == "(" || m_Tokens[m_Position + 1].m_Text == "<");
+        const auto k_Name = k_ContextualNew ? MemberName() : ParseIdentifier();
+        left->m_Text = '.' + k_Name.m_Text;
+        if (!m_Stopped && m_LanguageMode == LanguageMode::Beta2026)
+        {
+            if (TypeArgumentsFollow())
+            {
+                left->m_TypeArgs = ParseTypeArguments();
+                if (m_Stopped)
+                {
+                    return {};
+                }
+                if (!At("("))
+                {
+                    Fail("E0003", "contextual type-level member with type arguments must be called with '(...)'",
+                         Peek().m_Span);
+                    return {};
+                }
+            }
+            if (At("("))
+            {
+                left->m_Kind = Expr::Kind::Call;
+                left->m_ContextualCall = true;
+                Mark(Take(), SyntaxLayout::Role::List);
+                if (!At(")"))
+                {
+                    do
+                    {
+                        k_CheckNoNamedArg();
+                        if (m_Stopped)
+                        {
+                            return {};
+                        }
+                        left->m_Args.push_back(ParseExpression());
+                        if (m_Stopped)
+                        {
+                            return {};
+                        }
+                    } while (Eat(",") && !At(")"));
+                }
+                Need(")");
+                if (m_Stopped)
+                {
+                    return {};
+                }
+            }
+            else if (namedInitializer && Eat("{"))
+            {
+                ParseInitializer(*left);
+                left->m_Kind = Expr::Kind::Variant;
+            }
+            if (!m_Stopped && k_ContextualNew && !left->m_ContextualCall)
+            {
+                Fail("E0003", "contextual '.new' must be called with '(...)'", k_Name.m_Span);
+                return {};
+            }
+        }
+        else if (!m_Stopped && namedInitializer && Eat("{"))
         {
             ParseInitializer(*left);
             left->m_Kind = Expr::Kind::Variant;
@@ -615,6 +682,11 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
                 {
                     do
                     {
+                        k_CheckNoNamedArg();
+                        if (m_Stopped)
+                        {
+                            return {};
+                        }
                         left->m_Args.push_back(ParseExpression());
                         if (m_Stopped)
                         {
@@ -646,6 +718,11 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
             {
                 do
                 {
+                    k_CheckNoNamedArg();
+                    if (m_Stopped)
+                    {
+                        return {};
+                    }
                     left->m_Args.push_back(ParseExpression());
                     if (m_Stopped)
                     {

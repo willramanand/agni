@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <memory>
 #include <optional>
@@ -19,6 +20,7 @@
 #include "source/Span.hpp"
 #include "syntax/Identifier.hpp"
 #include "syntax/Layout.hpp"
+#include "syntax/Literals.hpp"
 #include "syntax/ParserInternal.hpp"
 #include "syntax/Token.hpp"
 #include "Target.hpp"
@@ -171,7 +173,7 @@ auto Parser::ParseTypeArguments() -> std::shared_ptr<const TypeArguments>
         return nullptr;
     }
     Mark(k_Langle, SyntaxLayout::Role::AngleOpen);
-    if (At(">"))
+    if (At(">") || (Peek().m_Text.size() > 1 && Peek().m_Text.starts_with('>')))
     {
         Fail("E0003", "a type argument list needs at least one argument", Peek().m_Span);
         return nullptr;
@@ -179,6 +181,11 @@ auto Parser::ParseTypeArguments() -> std::shared_ptr<const TypeArguments>
     TypeArguments arguments;
     do
     {
+        if (At(","))
+        {
+            Fail("E0003", "empty type argument in generic argument list", Peek().m_Span);
+            return nullptr;
+        }
         TypeArgument argument;
         argument.m_Span.m_Start = Peek().m_Span.m_Start;
         if (Peek().m_Kind == Token::Kind::Number || Peek().m_Kind == Token::Kind::Char || At("-"))
@@ -1309,6 +1316,288 @@ void Parser::ParseSignature(Function& f)
                     return;
                 }
             }
+            bool hasDefault = false;
+            Span defaultSpan{};
+            std::shared_ptr<Expr> defaultExpr;
+            if (Eat("="))
+            {
+                const Span k_EqSpan = m_Tokens[m_Position - 1].m_Span;
+                if (m_LanguageMode != LanguageMode::Beta2026)
+                {
+                    Fail("E0003", "parameter default values require Edition 3 (`--edition 2026`)", k_EqSpan);
+                    return;
+                }
+                if (f.m_Closure)
+                {
+                    Fail("E0003", "closures cannot declare parameter defaults", k_EqSpan);
+                    return;
+                }
+                if (f.m_CAbi != Function::CAbi::None)
+                {
+                    Fail("E0003", "foreign ABI functions cannot declare parameter defaults", k_EqSpan);
+                    return;
+                }
+                if (k_Name.m_Text == "self")
+                {
+                    Fail("E0003", "the 'self' receiver cannot declare a default value", k_EqSpan);
+                    return;
+                }
+                if (k_Variadic)
+                {
+                    Fail("E0003", "a `params` parameter cannot declare a default value", k_EqSpan);
+                    return;
+                }
+                if (std::ranges::any_of(f.m_Parameters,
+                                        [](const Parameter& earlier)
+                                        {
+                                            return earlier.m_Params;
+                                        }))
+                {
+                    Fail("E0124", "a `params` parameter must be the last parameter", k_EqSpan);
+                    return;
+                }
+                const auto k_SkipToParamEnd = [&]
+                {
+                    size_t paren = 0;
+                    size_t brace = 0;
+                    size_t bracket = 0;
+                    while (Peek().m_Kind != Token::Kind::End)
+                    {
+                        const auto& text = Peek().m_Text;
+                        if (paren == 0 && brace == 0 && bracket == 0 && (text == "," || text == ")"))
+                        {
+                            break;
+                        }
+                        if (text == "(")
+                        {
+                            ++paren;
+                        }
+                        else if (text == ")")
+                        {
+                            if (paren > 0)
+                            {
+                                --paren;
+                            }
+                        }
+                        else if (text == "{")
+                        {
+                            ++brace;
+                        }
+                        else if (text == "}")
+                        {
+                            if (brace > 0)
+                            {
+                                --brace;
+                            }
+                            else
+                            {
+                                break;
+                            }
+                        }
+                        else if (text == "[")
+                        {
+                            ++bracket;
+                        }
+                        else if (text == "]")
+                        {
+                            if (bracket > 0)
+                            {
+                                --bracket;
+                            }
+                        }
+                        Take();
+                    }
+                };
+                constexpr const char* k_DefaultErr =
+                    "parameter defaults must be a literal, signed numeric literal, 'null', named constant, or "
+                    "payload-free enum variant";
+                E parsedDefault;
+                {
+                    const AstArenaPauseGuard k_Pause;
+                    const auto& tok = Peek();
+                    if (tok.m_Kind == Token::Kind::Number)
+                    {
+                        const Token k_Num = Take();
+                        parsedDefault = MakeExpr();
+                        parsedDefault->m_Kind = Expr::Kind::Integer;
+                        parsedDefault->m_Literal = Expr::Literal::Number;
+                        parsedDefault->m_Text = k_Num.m_Text;
+                        parsedDefault->m_Span = k_Num.m_Span;
+                    }
+                    else if (tok.m_Kind == Token::Kind::FloatNumber)
+                    {
+                        const Token k_Num = Take();
+                        parsedDefault = MakeExpr();
+                        parsedDefault->m_Kind = Expr::Kind::Float;
+                        parsedDefault->m_Text = k_Num.m_Text;
+                        parsedDefault->m_Span = k_Num.m_Span;
+                    }
+                    else if (tok.m_Text == "true" || tok.m_Text == "false")
+                    {
+                        const Token k_Bool = Take();
+                        parsedDefault = MakeExpr();
+                        parsedDefault->m_Kind = Expr::Kind::Boolean;
+                        parsedDefault->m_Text = k_Bool.m_Text;
+                        parsedDefault->m_Span = k_Bool.m_Span;
+                    }
+                    else if (tok.m_Text == "null")
+                    {
+                        const Token k_Null = Take();
+                        parsedDefault = MakeExpr();
+                        parsedDefault->m_Kind = Expr::Kind::Null;
+                        parsedDefault->m_Text = k_Null.m_Text;
+                        parsedDefault->m_Span = k_Null.m_Span;
+                    }
+                    else if (tok.m_Kind == Token::Kind::Char)
+                    {
+                        const Token k_Ch = Take();
+                        size_t at = k_Ch.m_Span.m_Start;
+                        uint32_t ch = 0;
+                        if (!TryScanCharLiteral(m_Source, at, ch))
+                        {
+                            m_Stopped = true;
+                            k_SkipToParamEnd();
+                            return;
+                        }
+                        parsedDefault = MakeExpr();
+                        parsedDefault->m_Kind = Expr::Kind::Integer;
+                        parsedDefault->m_Literal =
+                            (!k_Ch.m_Text.empty() && k_Ch.m_Text.front() == 'b') ? Expr::Literal::Byte
+                                                                                 : Expr::Literal::Char;
+                        parsedDefault->m_Text = std::to_string(ch);
+                        parsedDefault->m_Span = k_Ch.m_Span;
+                    }
+                    else if (tok.m_Kind == Token::Kind::Text && !tok.m_Text.empty() &&
+                             (tok.m_Text.front() == '"' || tok.m_Text.front() == 'c' || tok.m_Text.front() == 'w' ||
+                              tok.m_Text.front() == 'b'))
+                    {
+                        const Token k_Str = Take();
+                        parsedDefault = MakeExpr();
+                        parsedDefault->m_Kind = Expr::Kind::Integer;
+                        bool decoded = false;
+                        if (k_Str.m_Text.front() == 'c' || k_Str.m_Text.front() == 'w')
+                        {
+                            parsedDefault->m_Literal =
+                                k_Str.m_Text.front() == 'c' ? Expr::Literal::CText : Expr::Literal::WText;
+                            m_CTextLiterals = true;
+                            decoded = TryDecodeCText(m_Source, k_Str, parsedDefault->m_Text);
+                        }
+                        else if (k_Str.m_Text.front() == 'b')
+                        {
+                            parsedDefault->m_Literal = Expr::Literal::Bytes;
+                            decoded = TryDecodeByteText(m_Source, k_Str, parsedDefault->m_Text);
+                        }
+                        else
+                        {
+                            parsedDefault->m_Literal = Expr::Literal::Text;
+                            m_TextLiterals = true;
+                            decoded = TryDecodeText(m_Source, k_Str, parsedDefault->m_Text);
+                        }
+                        if (!decoded)
+                        {
+                            m_Stopped = true;
+                            k_SkipToParamEnd();
+                            return;
+                        }
+                        parsedDefault->m_Span = k_Str.m_Span;
+                    }
+                    else if (tok.m_Text == "-")
+                    {
+                        const Token k_Minus = Take();
+                        Mark(k_Minus, SyntaxLayout::Role::Prefix);
+                        const auto& next = Peek();
+                        if (next.m_Kind != Token::Kind::Number && next.m_Kind != Token::Kind::FloatNumber)
+                        {
+                            Fail("E0003", k_DefaultErr, next.m_Span);
+                            k_SkipToParamEnd();
+                            return;
+                        }
+                        const Token k_Num = Take();
+                        auto operand = MakeExpr();
+                        operand->m_Kind =
+                            k_Num.m_Kind == Token::Kind::FloatNumber ? Expr::Kind::Float : Expr::Kind::Integer;
+                        if (operand->m_Kind == Expr::Kind::Integer)
+                        {
+                            operand->m_Literal = Expr::Literal::Number;
+                        }
+                        operand->m_Text = k_Num.m_Text;
+                        operand->m_Span = k_Num.m_Span;
+                        parsedDefault = MakeExpr();
+                        parsedDefault->m_Kind = Expr::Kind::Unary;
+                        parsedDefault->m_Text = "-";
+                        parsedDefault->m_Span = {k_Minus.m_Span.m_Start, k_Num.m_Span.m_End};
+                        parsedDefault->m_Args.push_back(std::move(operand));
+                        parsedDefault->m_TreeDepth = 2;
+                    }
+                    else if (tok.m_Text == ".")
+                    {
+                        const Token k_Dot = Take();
+                        Mark(k_Dot, SyntaxLayout::Role::Prefix);
+                        if (Peek().m_Kind != Token::Kind::Word || ReservedWord(Peek().m_Text))
+                        {
+                            Fail("E0003", k_DefaultErr, Peek().m_Span);
+                            k_SkipToParamEnd();
+                            return;
+                        }
+                        const Token k_Variant = ParseIdentifier();
+                        if (m_Stopped)
+                        {
+                            k_SkipToParamEnd();
+                            return;
+                        }
+                        parsedDefault = MakeExpr();
+                        parsedDefault->m_Kind = Expr::Kind::Variant;
+                        parsedDefault->m_Text = '.' + k_Variant.m_Text;
+                        parsedDefault->m_Span = {k_Dot.m_Span.m_Start, k_Variant.m_Span.m_End};
+                    }
+                    else if (tok.m_Kind == Token::Kind::Word && !ReservedWord(tok.m_Text))
+                    {
+                        const Token k_First = ParseIdentifier();
+                        if (m_Stopped)
+                        {
+                            k_SkipToParamEnd();
+                            return;
+                        }
+                        parsedDefault = MakeExpr();
+                        parsedDefault->m_Kind = Expr::Kind::Name;
+                        parsedDefault->m_Text = k_First.m_Text;
+                        while (Eat("::"))
+                        {
+                            if (Peek().m_Kind != Token::Kind::Word || ReservedWord(Peek().m_Text))
+                            {
+                                Fail("E0003", k_DefaultErr, Peek().m_Span);
+                                k_SkipToParamEnd();
+                                return;
+                            }
+                            const Token k_Seg = ParseIdentifier();
+                            if (m_Stopped)
+                            {
+                                k_SkipToParamEnd();
+                                return;
+                            }
+                            parsedDefault->m_Text += '.' + k_Seg.m_Text;
+                            ++parsedDefault->m_ModuleSegments;
+                            parsedDefault->m_TypeLevelPath = true;
+                        }
+                        parsedDefault->m_Span = {k_First.m_Span.m_Start, m_Tokens[m_Position - 1].m_Span.m_End};
+                    }
+                    else
+                    {
+                        Fail("E0003", k_DefaultErr, tok.m_Span);
+                        k_SkipToParamEnd();
+                        return;
+                    }
+                }
+                if (!At(",") && !At(")"))
+                {
+                    Fail("E0003", k_DefaultErr, Peek().m_Span);
+                    k_SkipToParamEnd();
+                    return;
+                }
+                hasDefault = true;
+                defaultSpan = {k_EqSpan.m_Start, parsedDefault->m_Span.m_End};
+                defaultExpr = ToSharedExpr(std::move(parsedDefault));
+            }
             Parameter parsedParam;
             parsedParam.m_Name = k_Name.m_Text;
             parsedParam.m_Type = ty;
@@ -1316,6 +1605,9 @@ void Parser::ParseSignature(Function& f)
             parsedParam.m_MutableBinding = k_Mut;
             parsedParam.m_Params = k_Variadic;
             parsedParam.m_Pinning = pinning;
+            parsedParam.m_HasDefault = hasDefault;
+            parsedParam.m_DefaultSpan = defaultSpan;
+            parsedParam.m_DefaultExpr = std::move(defaultExpr);
             f.m_Parameters.push_back(std::move(parsedParam));
         } while (Eat(",") && !At(")"));
     }
@@ -1323,6 +1615,25 @@ void Parser::ParseSignature(Function& f)
     if (m_Stopped)
     {
         return;
+    }
+    const Parameter* firstDefault = nullptr;
+    for (const auto& param : f.m_Parameters)
+    {
+        if (param.m_HasDefault)
+        {
+            if (!firstDefault)
+            {
+                firstDefault = &param;
+            }
+        }
+        else if (firstDefault)
+        {
+            Fail("E0003",
+                 "required parameter '" + param.m_Name + "' cannot follow a parameter with a default value ('" +
+                     firstDefault->m_Name + "')",
+                 param.m_Span);
+            return;
+        }
     }
     if (!f.m_DestructorTarget.empty() && (At(":") || At("fails")))
     {

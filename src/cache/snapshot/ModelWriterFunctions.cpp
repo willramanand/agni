@@ -195,7 +195,21 @@ void AstWriter::WriteFunction(const Function& f, bool asPoll)
         m_W.LocalSym(p.m_Symbol);
         m_W.WriteBool(p.m_RawAddress);
         m_W.WriteBool(p.m_Params);
-        m_W.WriteBool(p.m_Pinning);
+        uint8_t pflags = 0;
+        if (p.m_Pinning)
+        {
+            pflags |= 1u;
+        }
+        if (p.m_HasDefault)
+        {
+            pflags |= 2u;
+        }
+        m_W.WriteU8(pflags);
+        if (p.m_HasDefault)
+        {
+            m_W.WriteSpan(p.m_DefaultSpan);
+            WriteOptExpr(p.m_DefaultExpr.get());
+        }
     }
     m_W.WriteVarUint(f.m_ReplacesParameters.size());
     for (const bool k_Bit : f.m_ReplacesParameters)

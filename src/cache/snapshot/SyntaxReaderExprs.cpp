@@ -295,6 +295,8 @@ void AstDecoder::ReadExpr(Expr& e)
     e.m_EmbedPending = k_GetBit(25);
     e.m_Autoref = k_GetBit(26);
     e.m_TypeLevelPath = k_GetBit(27);
+    e.m_ContextualCall = k_GetBit(28);
+    e.m_FieldShorthand = k_GetBit(29);
 
     const uint16_t k_Ext = m_R.ReadU16();
     ReadType(e.m_Type);
@@ -456,6 +458,10 @@ void AstDecoder::ReadExpr(Expr& e)
     if (k_Ext & (1u << 13u))
     {
         e.m_OwnerTypeArgs = ReadTypeArgs();
+    }
+    if (k_Ext & (1u << 14u))
+    {
+        e.m_SynthesizedDefaults = m_R.ReadU8();
     }
 }
 

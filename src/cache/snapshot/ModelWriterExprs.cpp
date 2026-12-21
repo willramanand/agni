@@ -308,6 +308,14 @@ void AstWriter::WriteExpr(const Expr& e)
     {
         flags |= (1u << 27u);
     }
+    if (e.m_ContextualCall)
+    {
+        flags |= (1u << 28u);
+    }
+    if (e.m_FieldShorthand)
+    {
+        flags |= (1u << 29u);
+    }
     // Optional-section presence bits in top bits / second mask to keep common
     // Exprs tiny:
     uint16_t ext = 0;
@@ -370,6 +378,10 @@ void AstWriter::WriteExpr(const Expr& e)
     if (e.m_OwnerTypeArgs)
     {
         ext |= (1u << 14u);
+    }
+    if (e.m_SynthesizedDefaults != 0)
+    {
+        ext |= (1u << 15u);
     }
     m_W.WriteVarUint(flags);
     m_W.WriteU16(ext);
@@ -501,6 +513,10 @@ void AstWriter::WriteExpr(const Expr& e)
     if (ext & (1u << 14u))
     {
         WriteTypeArgs(*e.m_OwnerTypeArgs);
+    }
+    if (ext & (1u << 15u))
+    {
+        m_W.WriteU8(e.m_SynthesizedDefaults);
     }
 }
 

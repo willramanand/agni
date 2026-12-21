@@ -288,6 +288,11 @@ auto UnifyTypes(const UnifyHooks& hooks, const Function& f, const Type& pattern,
     {
         return false;
     }
+    // Edition 3 (§5.8): `try` projects only the success payload; wildcard error binds nothing.
+    if (actual.m_Form == Type::Form::Named && actual.m_Name == "$any_err")
+    {
+        return true;
+    }
     if (pattern.m_Form == Type::Form::Parameter)
     {
         auto index = GenericParameterIndex(f, pattern);

@@ -386,6 +386,8 @@ void AstReader::ReadExpr(Expr& e)
     e.m_MovesOpaqueInputs = (k_Flags & (1u << 25u)) != 0;
     e.m_Autoref = (k_Flags & (1u << 26u)) != 0;
     e.m_TypeLevelPath = (k_Flags & (1u << 27u)) != 0;
+    e.m_ContextualCall = (k_Flags & (1u << 28u)) != 0;
+    e.m_FieldShorthand = (k_Flags & (1u << 29u)) != 0;
 
     ReadType(e.m_Type, false);
     if (k_Ext & (1u << 0u))
@@ -653,6 +655,10 @@ void AstReader::ReadExpr(Expr& e)
     if (k_Ext & (1u << 14u))
     {
         e.m_OwnerTypeArgs = ReadTypeArgs();
+    }
+    if (k_Ext & (1u << 15u))
+    {
+        e.m_SynthesizedDefaults = m_R.ReadU8();
     }
 }
 

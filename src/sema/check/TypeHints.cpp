@@ -1,4 +1,6 @@
 #include "sema/CheckerInternal.hpp"
+#include "sema/check/CallDefaults.hpp"
+#include "sema/inference/NumericPolicy.hpp"
 #include "sema/inference/SlotIndex.hpp"
 
 #include <cstddef>
@@ -91,8 +93,9 @@ auto Checker::MethodHint(const Function* f, const std::optional<Type>& receiver,
             return {};
         }
         const GenericSlotPlan k_Plan = BuildGenericSlotPlan(*f, false);
+        const bool k_Beta = m_Module.m_LanguageMode == LanguageMode::Beta2026;
         const auto k_ExplicitSlots =
-            typeArgs && !typeArgs->empty() ? MapWrittenTypeArgs(k_Plan, typeArgs->size(), false) : std::nullopt;
+            typeArgs && !typeArgs->empty() ? MapWrittenTypeArgs(k_Plan, typeArgs->size(), k_Beta) : std::nullopt;
         if (f->m_Generics.size() != f->m_OwnerGenerics && !k_ExplicitSlots)
         {
             return {};
@@ -117,7 +120,8 @@ auto Checker::MethodHint(const Function* f, const std::optional<Type>& receiver,
             for (size_t i = 0; i < k_ExplicitSlots->size(); ++i)
             {
                 const auto& w = (*typeArgs)[i];
-                if (w.m_Value)
+                if (w.m_Value || f->m_Generics[(*k_ExplicitSlots)[i]].m_ConstType ||
+                    (k_Beta && !w.m_Resolved && w.m_Type.m_Form == Type::Form::Named && w.m_Type.m_Name == "_"))
                 {
                     return {};
                 }
@@ -609,6 +613,10 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
     }
     if (e->m_Kind == Expr::Kind::Call)
     {
+        if (m_Module.m_LanguageMode == LanguageMode::Beta2026 && e->m_ContextualCall)
+        {
+            return std::nullopt;
+        }
         const auto k_Dot = e->m_Text.find_last_of('.');
         if (k_Dot != std::string::npos && m_Scopes.HasLocalRoot(e->m_Text))
         {
@@ -657,13 +665,14 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
         // callee takes explicit `f<..>` arguments we substitute them here.
         if (f && !f->m_Generics.empty() && NeedsSubstitution(f->m_Result))
         {
+            const bool k_Beta = m_Module.m_LanguageMode == LanguageMode::Beta2026;
             if (e->m_OwnerTypeArgs)
             {
                 const GenericSlotPlan k_OwnerPlan = BuildGenericSlotPlan(*f, true);
                 const GenericSlotPlan k_MemberPlan = BuildGenericSlotPlan(*f, false);
-                const auto k_OwnerSlots = MapWrittenTypeArgs(k_OwnerPlan, e->m_OwnerTypeArgs->size(), false);
+                const auto k_OwnerSlots = MapWrittenTypeArgs(k_OwnerPlan, e->m_OwnerTypeArgs->size(), k_Beta);
                 const auto k_MemberSlots =
-                    e->m_TypeArgs ? MapWrittenTypeArgs(k_MemberPlan, e->m_TypeArgs->size(), false) : std::nullopt;
+                    e->m_TypeArgs ? MapWrittenTypeArgs(k_MemberPlan, e->m_TypeArgs->size(), k_Beta) : std::nullopt;
                 if (k_OwnerSlots && (!e->m_TypeArgs || k_MemberSlots))
                 {
                     Bindings explicitBound(f->m_Generics.size());
@@ -673,7 +682,9 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
                         for (size_t argI = 0; argI < slots.size(); ++argI)
                         {
                             const auto& w = written[argI];
-                            if (w.m_Value || f->m_Generics[slots[argI]].m_ConstType)
+                            if (w.m_Value || f->m_Generics[slots[argI]].m_ConstType ||
+                                (k_Beta && !w.m_Resolved && w.m_Type.m_Form == Type::Form::Named &&
+                                 w.m_Type.m_Name == "_"))
                             {
                                 all = false;
                                 return false;
@@ -706,7 +717,7 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
             const GenericSlotPlan k_Plan = BuildGenericSlotPlan(*f, false);
             const auto k_ExplicitSlots =
                 !e->m_OwnerTypeArgs && e->m_TypeArgs && !e->m_TypeArgsOnType && f->m_OwnerGenerics == 0
-                    ? MapWrittenTypeArgs(k_Plan, e->m_TypeArgs->size(), false)
+                    ? MapWrittenTypeArgs(k_Plan, e->m_TypeArgs->size(), k_Beta)
                     : std::nullopt;
             if (k_ExplicitSlots)
             {
@@ -715,7 +726,8 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
                 for (size_t argI = 0; argI < k_ExplicitSlots->size(); ++argI)
                 {
                     const auto& w = (*e->m_TypeArgs)[argI];
-                    if (w.m_Value)
+                    if (w.m_Value || f->m_Generics[(*k_ExplicitSlots)[argI]].m_ConstType ||
+                        (k_Beta && !w.m_Resolved && w.m_Type.m_Form == Type::Form::Named && w.m_Type.m_Name == "_"))
                     {
                         all = false;
                         break;
@@ -727,7 +739,7 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
                         return {};
                     }
                 }
-                if (all)
+                if (all && (!k_Beta || !MentionsUnbound(*f, f->m_Result, explicitBound)))
                 {
                     auto out = Substitute(*f, f->m_Result, explicitBound);
                     return Aborted() ? std::nullopt : std::optional<Type>{std::move(out)};
@@ -747,7 +759,8 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
                     *k_Index < e->m_TypeArgs->size() && !ProjectionParts(f->m_Result))
                 {
                     const auto& w = (*e->m_TypeArgs)[*k_Index];
-                    if (!w.m_Value)
+                    if (!w.m_Value &&
+                        !(k_Beta && !w.m_Resolved && w.m_Type.m_Form == Type::Form::Named && w.m_Type.m_Name == "_"))
                     {
                         auto out = ResolveLocalType(m_Program, m_Unit, m_Scopes, w.m_Type, w.m_Span);
                         return Aborted() ? std::nullopt : std::optional<Type>{std::move(out)};
@@ -799,6 +812,37 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
         {
             return {};
         }
+    }
+    if (e->m_Kind == Expr::Kind::ArrayLiteral && m_Module.m_LanguageMode == LanguageMode::Beta2026 &&
+        !e->m_Args.empty())
+    {
+        std::optional<Type> elemType;
+        for (const auto& item : e->m_Args)
+        {
+            if (!item || IsDeferrableInferenceExpr(*item))
+            {
+                continue;
+            }
+            std::optional<Type> h;
+            {
+                const PeerHintScope k_Scope(m_InferHint);
+                h = Hint(item);
+            }
+            if (Aborted())
+            {
+                return {};
+            }
+            if (h)
+            {
+                elemType = std::move(h);
+                break;
+            }
+        }
+        if (elemType)
+        {
+            return Type::Array(*elemType, e->m_Args.size());
+        }
+        return {};
     }
     if (e->m_Kind == Expr::Kind::Length)
     {

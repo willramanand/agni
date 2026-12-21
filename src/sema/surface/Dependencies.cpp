@@ -571,6 +571,10 @@ auto Surface::CollectDependencies(const Program& program, ReplayedUnit replayed)
             for (const auto& p : f.m_Parameters)
             {
                 markType(p.m_Type, false);
+                if (p.m_HasDefault && p.m_DefaultExpr)
+                {
+                    walkExpr(*p.m_DefaultExpr);
+                }
             }
             markType(f.m_Result, false);
             if (f.m_Body)
@@ -585,6 +589,10 @@ auto Surface::CollectDependencies(const Program& program, ReplayedUnit replayed)
                 for (const auto& p : fp->m_Parameters)
                 {
                     markType(p.m_Type, false);
+                    if (p.m_HasDefault && p.m_DefaultExpr)
+                    {
+                        walkExpr(*p.m_DefaultExpr);
+                    }
                 }
                 markType(fp->m_Result, false);
                 if (fp->m_Body)

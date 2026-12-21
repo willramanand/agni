@@ -103,6 +103,30 @@ auto ReceiverMismatchDetail(const Function& req, const Function& impl) -> std::s
     return ": requirement expects " + std::string(ReceiverModeLabel(k_Req)) + ", but implementation has " +
            std::string(ReceiverModeLabel(k_Impl));
 }
+auto RejectInterfaceImplDefaults(Source& source, const Function& f, const std::string& interfacePath,
+                                 const std::string& reqName, const std::string& targetDesc) -> SemaBailKind
+{
+    for (const auto& p : f.m_Parameters)
+    {
+        if (p.m_HasDefault)
+        {
+            const Span k_Span = p.m_DefaultSpan.m_End > p.m_DefaultSpan.m_Start ? p.m_DefaultSpan : p.m_Span;
+            std::string message = "parameter default on '";
+            message += p.m_Name;
+            message += "' is not allowed because '";
+            message += f.m_Name;
+            message += "' implements interface requirement '";
+            message += interfacePath;
+            message += "::";
+            message += reqName;
+            message += "' (declared in conformance ";
+            message += targetDesc;
+            message += "); remove the default or add a separate convenience method";
+            return FailNonThrowing(source, "E0413", std::move(message), k_Span);
+        }
+    }
+    return SemaBailKind::None;
+}
 void CheckConformanceSafetyWithParents(Source& source, bool unsafeMarker, const Interface& interface,
                                        const std::vector<ReachableInterface>& parents, Span span)
 {
@@ -650,6 +674,13 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                     for (auto& [sc, r] : matchedReqs)
                     {
                         implemented[{sc->m_Interface, sc->m_ArgumentsText}].insert(k_Method);
+                        const std::string k_ReqPath =
+                            sc->m_Interface == interface ? k_Path : sc->m_Interface->m_Name;
+                        if (const auto k_Bail = RejectInterfaceImplDefaults(source, f, k_ReqPath, r->m_Name, k_What);
+                            k_Bail != SemaBailKind::None)
+                        {
+                            return k_Bail;
+                        }
                         if (sc->m_Reused)
                         {
                             continue;
@@ -660,8 +691,6 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                         {
                             return k_Bail;
                         }
-                        const std::string k_ReqPath =
-                            sc->m_Interface == interface ? k_Path : sc->m_Interface->m_Name;
                         if (const auto k_Bail = CheckRequirementBounds(source, k_ReqPath, f, impl.m_StatementGenerics);
                             k_Bail != SemaBailKind::None)
                         {
@@ -1741,6 +1770,12 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                     if (f->m_Poisoned)
                     {
                         return SemaBailKind::Poisoned; // its own error is reported
+                    }
+                    if (const auto k_Bail = RejectInterfaceImplDefaults(source, *f, k_Path, r.m_Name,
+                                                                        DisplayType(target) + " impl " + k_Path);
+                        k_Bail != SemaBailKind::None)
+                    {
+                        return k_Bail;
                     }
                     if (const auto k_Bail = CheckOperatorResult(program, source, interface, *f);
                         k_Bail != SemaBailKind::None)
