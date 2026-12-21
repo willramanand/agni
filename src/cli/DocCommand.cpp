@@ -57,29 +57,29 @@ auto OpenDetached(const std::string& opener, const std::string& target) -> bool
     const std::string k_Quoted = "\"" + target + "\"";
     return _spawnlp(_P_DETACH, opener.c_str(), opener.c_str(), k_Quoted.c_str(), nullptr) != -1;
 #else
-    const pid_t child = fork();
-    if (child < 0)
+    const pid_t k_Child = fork();
+    if (k_Child < 0)
     {
         return false;
     }
-    if (child == 0)
+    if (k_Child == 0)
     {
         setsid();
         if (fork() == 0)
         {
-            const int null = ::open("/dev/null", O_RDWR);
-            if (null >= 0)
+            const int k_Null = ::open("/dev/null", O_RDWR);
+            if (k_Null >= 0)
             {
-                dup2(null, 0);
-                dup2(null, 1);
-                dup2(null, 2);
+                dup2(k_Null, 0);
+                dup2(k_Null, 1);
+                dup2(k_Null, 2);
             }
             execlp(opener.c_str(), opener.c_str(), target.c_str(), static_cast<char*>(nullptr));
         }
         _exit(0);
     }
     int status = 0;
-    waitpid(child, &status, 0);
+    waitpid(k_Child, &status, 0);
     return true;
 #endif
 }
@@ -179,6 +179,10 @@ auto RunDocCommand(const ProjectBuild& build, const Project::FeatureSets& featur
     const auto& root = build.m_Root;
     const auto& customCacheRoot = build.m_CustomCacheRoot;
     const bool k_CustomCache = !customCacheRoot.empty();
+    if (!report.m_Graph)
+    {
+        return std::unexpected(Project::Error("PKG0010", "missing package graph"));
+    }
     const auto& graph = *report.m_Graph;
     const auto& entry = graph.m_Packages.at(graph.m_Entry);
     const auto k_DocStateDir = std::string(".agni");
@@ -256,9 +260,9 @@ auto RunDocCommand(const ProjectBuild& build, const Project::FeatureSets& featur
 #ifdef _WIN32
         const std::string k_Opener = "explorer.exe";
 #elif defined(__APPLE__)
-        const std::string opener = "open";
+        const std::string k_Opener = "open";
 #else
-        const std::string opener = "xdg-open";
+        const std::string k_Opener = "xdg-open";
 #endif
         // No desktop opener: the site is written; the path is in the report.
         (void)OpenDetached(k_Opener, (site / "index.html").string());

@@ -104,22 +104,23 @@ auto Character(int ch) -> Event
 #ifndef _WIN32
 // The handler only records the request. All terminal cleanup runs on the main
 // thread.
-volatile std::sig_atomic_t interrupted = 0;
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
+volatile std::sig_atomic_t g_Interrupted = 0;
 void InterruptMenu(int number)
 {
-    interrupted = number;
+    g_Interrupted = number;
 }
 
-int ReadByte(int timeout)
+auto ReadByte(int timeout) -> int
 {
     pollfd input{STDIN_FILENO, POLLIN, 0};
-    const int ready = ::poll(&input, 1, timeout);
-    if (ready == 0 || (ready < 0 && errno == EINTR))
+    const int k_Ready = ::poll(&input, 1, timeout);
+    if (k_Ready == 0 || (k_Ready < 0 && errno == EINTR))
     {
         return -1;
     }
     unsigned char byte = 0;
-    if (ready < 0 || ::read(STDIN_FILENO, &byte, 1) != 1)
+    if (k_Ready < 0 || ::read(STDIN_FILENO, &byte, 1) != 1)
     {
         return -2;
     }
@@ -128,96 +129,98 @@ int ReadByte(int timeout)
 
 // Only accept complete SGR mouse reports. Reject unknown modifiers, releases
 // and drag clicks.
-Event Mouse(std::string_view sequence)
+auto Mouse(std::string_view sequence) -> Event
 {
     const char* it = sequence.data() + 1;
-    const char* end = sequence.data() + sequence.size() - 1;
-    int button = 0, x = 0, y = 0;
+    const char* const k_End = sequence.data() + sequence.size() - 1;
+    int button = 0;
+    int x = 0;
+    int y = 0;
     for (int* field : {&button, &x, &y})
     {
-        const auto parsed = std::from_chars(it, end, *field);
-        if (parsed.ec != std::errc{} || *field < 0)
+        const auto k_Parsed = std::from_chars(it, k_End, *field);
+        if (k_Parsed.ec != std::errc{} || *field < 0)
         {
             return {};
         }
-        it = parsed.ptr;
-        if (field != &y && (it == end || *it++ != ';'))
+        it = k_Parsed.ptr;
+        if (field != &y && (it == k_End || *it++ != ';'))
         {
             return {};
         }
     }
-    if (it != end || x == 0 || y == 0)
+    if (it != k_End || x == 0 || y == 0)
     {
         return {};
     }
     switch (button)
     {
     case 0:
-        return {Key::kClick, x, y};
+        return {Key::Click, x, y};
     case 35:
-        return {Key::kHover, x, y};
+        return {Key::Hover, x, y};
     case 64:
-        return {Key::kPrevious};
+        return {Key::Previous};
     case 65:
-        return {Key::kNext};
+        return {Key::Next};
     default:
         return {};
     }
 }
 
-Event EscapeKey(bool& pasting)
+auto EscapeKey(bool& pasting) -> Event
 {
-    const int prefix = ReadByte(50);
-    if (prefix != '[' && prefix != 'O')
+    const int k_Prefix = ReadByte(50);
+    if (k_Prefix != '[' && k_Prefix != 'O')
     {
-        return {Key::kBack};
+        return {Key::Back};
     }
     char bytes[40];
     size_t n = 0;
     while (n < sizeof(bytes))
     {
-        const int c = ReadByte(50);
-        if (c < 0)
+        const int k_C = ReadByte(50);
+        if (k_C < 0)
         {
             return {};
         }
-        bytes[n++] = static_cast<char>(c);
-        if (c >= 0x40 && c <= 0x7e)
+        bytes[n++] = static_cast<char>(k_C);
+        if (k_C >= 0x40 && k_C <= 0x7e)
         {
             break;
         }
     }
-    const std::string_view seq(bytes, n);
-    if (seq == "200~" || seq == "201~")
+    const std::string_view k_Seq(bytes, n);
+    if (k_Seq == "200~" || k_Seq == "201~")
     {
-        pasting = seq == "200~";
+        pasting = k_Seq == "200~";
         return {};
     }
-    if (seq == "P" || seq == "11~")
+    if (k_Seq == "P" || k_Seq == "11~")
     {
-        return {Key::kGuide};
+        return {Key::Guide};
     }
-    if (seq == "I" || seq == "O")
+    if (k_Seq == "I" || k_Seq == "O")
     {
-        return {Key::kFocus};
+        return {Key::Focus};
     }
-    if (seq == "A" || seq == "Z")
+    if (k_Seq == "A" || k_Seq == "Z")
     {
-        return {Key::kPrevious};
+        return {Key::Previous};
     }
-    if (seq == "B")
+    if (k_Seq == "B")
     {
-        return {Key::kNext};
+        return {Key::Next};
     }
-    if (seq == "H" || seq == "1~")
+    if (k_Seq == "H" || k_Seq == "1~")
     {
-        return {Key::kFirst};
+        return {Key::First};
     }
-    if (seq == "F" || seq == "4~")
+    if (k_Seq == "F" || k_Seq == "4~")
     {
-        return {Key::kLast};
+        return {Key::Last};
     }
-    return seq.starts_with('<') && seq.ends_with('M') ? Mouse(seq) : Event{};
+    return k_Seq.starts_with('<') && k_Seq.ends_with('M') ? Mouse(k_Seq) : Event{};
 }
 #endif
 
@@ -236,11 +239,12 @@ class Screen
     bool m_Saved = false;
     bool m_Pressed = false;
 #else
-    termios saved{};
-    bool raw = false, pasting = false;
-    static constexpr std::array signals{SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGTSTP};
-    std::array<struct sigaction, signals.size()> old{};
-    size_t installed = 0;
+    termios m_Saved{};
+    bool m_Raw = false;
+    bool m_Pasting = false;
+    static constexpr std::array k_Signals{SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGTSTP};
+    std::array<struct sigaction, k_Signals.size()> m_Old{};
+    size_t m_Installed = 0;
 #endif
     bool m_Visible = false;
 
@@ -267,25 +271,26 @@ public:
             return false;
         }
 #else
-        const auto foreground = ::tcgetpgrp(STDIN_FILENO);
-        if (::tcgetattr(STDIN_FILENO, &saved) != 0 || (foreground > 0 && foreground != ::getpgrp()))
+        const auto k_Foreground = ::tcgetpgrp(STDIN_FILENO);
+        if (::tcgetattr(STDIN_FILENO, &m_Saved) != 0 || (k_Foreground > 0 && k_Foreground != ::getpgrp()))
         {
             return false;
         }
-        interrupted = 0;
+        g_Interrupted = 0;
         struct sigaction action{};
         action.sa_handler = InterruptMenu;
         ::sigemptyset(&action.sa_mask);
-        for (int signum : signals)
+        for (const int k_Signum : k_Signals)
         {
-            if (::sigaction(signum, &action, &old[installed]) != 0)
+            if (::sigaction(k_Signum, &action, &m_Old[m_Installed]) != 0)
             {
                 return false;
             }
-            ++installed;
+            ++m_Installed;
         }
-        termios mode = saved;
-        mode.c_lflag &= ~static_cast<tcflag_t>(ICANON | ECHO | ISIG | IEXTEN);
+        termios mode = m_Saved;
+        mode.c_lflag &= ~static_cast<tcflag_t>(static_cast<tcflag_t>(ICANON) | static_cast<tcflag_t>(ECHO) |
+                                               static_cast<tcflag_t>(ISIG) | static_cast<tcflag_t>(IEXTEN));
         mode.c_iflag &= ~static_cast<tcflag_t>(IXON);
         mode.c_cc[VMIN] = 1;
         mode.c_cc[VTIME] = 0;
@@ -293,7 +298,7 @@ public:
         {
             return false;
         }
-        raw = true;
+        m_Raw = true;
 #endif
         const auto k_Size = Dimensions();
         if (k_Size.m_Width <= 0 || k_Size.m_Height <= 0)
@@ -325,16 +330,16 @@ public:
             SetConsoleMode(m_Output, m_OldOutput);
         }
 #else
-        if (raw)
+        if (m_Raw)
         {
-            while (::tcsetattr(STDIN_FILENO, TCSANOW, &saved) < 0 && errno == EINTR)
+            while (::tcsetattr(STDIN_FILENO, TCSANOW, &m_Saved) < 0 && errno == EINTR)
             {
             }
         }
-        while (installed != 0)
+        while (m_Installed != 0)
         {
-            --installed;
-            ::sigaction(signals[installed], &old[installed], nullptr);
+            --m_Installed;
+            ::sigaction(k_Signals[m_Installed], &m_Old[m_Installed], nullptr);
         }
 #endif
     }
@@ -413,21 +418,21 @@ public:
         }
         return {};
 #else
-        if (interrupted != 0)
+        if (g_Interrupted != 0)
         {
-            return {Key::kInterrupt, 128 + interrupted};
+            return {Key::Interrupt, 128 + g_Interrupted};
         }
-        const int ch = ReadByte(120);
-        if (ch == -2)
+        const int k_Ch = ReadByte(120);
+        if (k_Ch == -2)
         {
-            return {Key::kQuit};
+            return {Key::Quit};
         }
-        const auto event = ch == 27 ? EscapeKey(pasting) : Character(ch);
-        if (interrupted != 0)
+        const auto k_Event = k_Ch == 27 ? EscapeKey(m_Pasting) : Character(k_Ch);
+        if (g_Interrupted != 0)
         {
-            return {Key::kInterrupt, 128 + interrupted};
+            return {Key::Interrupt, 128 + g_Interrupted};
         }
-        return pasting && ch != 3 ? Event{} : event;
+        return m_Pasting && k_Ch != 3 ? Event{} : k_Event;
 #endif
     }
 };
@@ -670,8 +675,11 @@ auto TerminalMenu(std::string_view colorFlag) -> MenuResult
     const bool k_Color = resolve_color(colorFlag, false, true);
     const auto k_Page = ReadMenuContext();
     Size size{};
-    int selected = k_Page.m_First, hover = -1;
-    bool dirty = true, guide = false, clear = false;
+    int selected = k_Page.m_First;
+    int hover = -1;
+    bool dirty = true;
+    bool guide = false;
+    bool clear = false;
     for (;;)
     {
         const auto k_Current = screen.Dimensions();
@@ -712,10 +720,16 @@ auto TerminalMenu(std::string_view colorFlag) -> MenuResult
         {
             continue;
         }
-        const int k_Before = selected, k_Pointer = hover;
+        const int k_Before = selected;
+        const int k_Pointer = hover;
         hover = -1;
         switch (k_Event.m_Key)
         {
+        case Key::Idle:
+        case Key::Focus:
+        case Key::Quit:
+        case Key::Interrupt:
+            break;
         case Key::Guide:
         case Key::Back:
             guide = !guide;
@@ -768,8 +782,6 @@ auto TerminalMenu(std::string_view colorFlag) -> MenuResult
             [[fallthrough]];
         case Key::Accept:
             return {k_Actions[static_cast<size_t>(selected)].m_Command, 0};
-        default:
-            break;
         }
         clear = clear || (guide && k_Before != selected);
         dirty = clear || k_Pointer != hover || k_Before != selected;

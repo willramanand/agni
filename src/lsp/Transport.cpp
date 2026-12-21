@@ -33,7 +33,7 @@ auto ReadInput(char* buffer, size_t size) -> size_t
 #ifdef _WIN32
     const int k_Count = _read(0, buffer, static_cast<unsigned>(size));
 #else
-    const auto count = ::read(0, buffer, size);
+    const auto k_Count = ::read(0, buffer, size);
 #endif
     return k_Count > 0 ? static_cast<size_t>(k_Count) : 0;
 }
@@ -162,6 +162,7 @@ void ReadMessages(Inbox& inbox)
         }
     }
 }
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables) -- Public fuzz seam (tests/fuzz/fuzz_lsp.cpp).
 TransportHooks g_TransportHooks;
 void Send(const Json& message)
 {

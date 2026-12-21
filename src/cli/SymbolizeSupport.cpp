@@ -92,8 +92,8 @@ auto ParseFrame(std::string_view line, TraceFrame& frame) -> bool
     }
     hex.remove_prefix(2);
     unsigned long long value = 0;
-    const auto [end, k_Error] = std::from_chars(hex.data(), hex.data() + hex.size(), value, 16);
-    if (k_Error != std::errc() || end != hex.data() + hex.size() || value == 0)
+    const auto [k_End, k_Error] = std::from_chars(hex.data(), hex.data() + hex.size(), value, 16);
+    if (k_Error != std::errc() || k_End != hex.data() + hex.size() || value == 0)
     {
         return false;
     }
@@ -168,8 +168,8 @@ auto HexOf(std::string_view bytes) -> std::string
     for (const char k_C : bytes)
     {
         const auto k_Byte = static_cast<unsigned char>(k_C);
-        text += k_Digits[k_Byte >> 4];
-        text += k_Digits[k_Byte & 15];
+        text += k_Digits[k_Byte >> 4U];
+        text += k_Digits[k_Byte & 15U];
     }
     return text;
 }
@@ -184,7 +184,8 @@ auto PeBuildId(const Reader& r) -> std::string
     {
         return {};
     }
-    const auto k_Sections = r.Number(k_Nt + 6, 2), k_OptionalSize = r.Number(k_Nt + 20, 2);
+    const auto k_Sections = r.Number(k_Nt + 6, 2);
+    const auto k_OptionalSize = r.Number(k_Nt + 20, 2);
     const auto k_Stamp = r.m_Bytes.substr(k_Nt + 8, 4);
     const auto k_Optional = k_Nt + 24;
     if (!r.Fits(k_Optional, k_OptionalSize) || k_OptionalSize < 2)
@@ -195,14 +196,15 @@ auto PeBuildId(const Reader& r) -> std::string
     const uint64_t k_Directories = k_Magic == 0x20b ? 112 : k_Magic == 0x10b ? 96 : 0;
     // Data directories are 8 bytes each: debug = entry 6 (offset 48), 7 entries
     // needed (56).
-    constexpr uint64_t k_DebugEntry = 48, k_ThroughDebug = 56;
+    constexpr uint64_t k_DebugEntry = 48;
+    constexpr uint64_t k_ThroughDebug = 56;
     if (k_Directories == 0 || k_OptionalSize < k_Directories + k_ThroughDebug || k_OptionalSize < 60)
     {
         return {};
     }
     const auto k_ImageSize = r.m_Bytes.substr(k_Optional + 56, 4);
-    const auto k_DebugRva = r.Number(k_Optional + k_Directories + k_DebugEntry, 4),
-               k_DebugSize = r.Number(k_Optional + k_Directories + k_DebugEntry + 4, 4);
+    const auto k_DebugRva = r.Number(k_Optional + k_Directories + k_DebugEntry, 4);
+    const auto k_DebugSize = r.Number(k_Optional + k_Directories + k_DebugEntry + 4, 4);
     // Debug directory RVA -> file offset through the section table.
     uint64_t debugOffset = 0;
     bool mapped = false;
@@ -214,8 +216,9 @@ auto PeBuildId(const Reader& r) -> std::string
         {
             break;
         }
-        const auto k_Address = r.Number(k_At + 12, 4), k_RawSize = r.Number(k_At + 16, 4),
-                   k_Raw = r.Number(k_At + 20, 4);
+        const auto k_Address = r.Number(k_At + 12, 4);
+        const auto k_RawSize = r.Number(k_At + 16, 4);
+        const auto k_Raw = r.Number(k_At + 20, 4);
         if (k_DebugRva >= k_Address && k_DebugRva - k_Address < k_RawSize)
         {
             debugOffset = k_Raw + (k_DebugRva - k_Address);
@@ -230,8 +233,10 @@ auto PeBuildId(const Reader& r) -> std::string
         {
             break;
         }
-        const auto k_Type = r.Number(k_Entry + 12, 4), k_Size = r.Number(k_Entry + 16, 4),
-                   k_Rva = r.Number(k_Entry + 20, 4), k_Raw = r.Number(k_Entry + 24, 4);
+        const auto k_Type = r.Number(k_Entry + 12, 4);
+        const auto k_Size = r.Number(k_Entry + 16, 4);
+        const auto k_Rva = r.Number(k_Entry + 20, 4);
+        const auto k_Raw = r.Number(k_Entry + 24, 4);
         // IMAGE_DEBUG_TYPE_CODEVIEW (2) with an RSDS record: GUID + age, as stored.
         if (k_Type == 2 && k_Rva && k_Size >= 24 && r.Fits(k_Raw, 24) && r.m_Bytes.substr(k_Raw, 4) == "RSDS")
         {
@@ -247,7 +252,9 @@ auto ElfBuildId(const Reader& r) -> std::string
     {
         return {};
     }
-    const auto k_Phoff = r.Number(0x20, 8), k_Entsize = r.Number(0x36, 2), k_Count = r.Number(0x38, 2);
+    const auto k_Phoff = r.Number(0x20, 8);
+    const auto k_Entsize = r.Number(0x36, 2);
+    const auto k_Count = r.Number(0x38, 2);
     if (k_Entsize < 56)
     {
         return {};
@@ -272,9 +279,11 @@ auto ElfBuildId(const Reader& r) -> std::string
         const auto k_Limit = note + k_Size;
         while (k_Limit - note >= 12)
         {
-            const auto k_NameSize = r.Number(note, 4), k_DescSize = r.Number(note + 4, 4),
-                       k_Type = r.Number(note + 8, 4);
-            const auto k_Name = note + 12, k_Desc = k_Name + ((k_NameSize + 3) & ~uint64_t{3});
+            const auto k_NameSize = r.Number(note, 4);
+            const auto k_DescSize = r.Number(note + 4, 4);
+            const auto k_Type = r.Number(note + 8, 4);
+            const auto k_Name = note + 12;
+            const auto k_Desc = k_Name + ((k_NameSize + 3) & ~uint64_t{3});
             if (k_Desc > k_Limit || k_DescSize > k_Limit - k_Desc)
             {
                 break;
@@ -366,10 +375,10 @@ auto RewriteTrace(std::string_view log, const TraceScan& scan, std::string_view 
     size_t start = 0;
     while (start < symbolizerOutput.size() && blocks.size() <= scan.m_Frames.size())
     {
-        const auto end = symbolizerOutput.find('\n', start);
+        const auto k_End = symbolizerOutput.find('\n', start);
         const auto k_Line = Trimmed(
-            symbolizerOutput.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start));
-        start = end == std::string_view::npos ? symbolizerOutput.size() : end + 1;
+            symbolizerOutput.substr(start, k_End == std::string_view::npos ? std::string_view::npos : k_End - start));
+        start = k_End == std::string_view::npos ? symbolizerOutput.size() : k_End + 1;
         if (k_Line.empty())
         {
             if (!blocks.back().empty())
@@ -392,8 +401,10 @@ auto RewriteTrace(std::string_view log, const TraceScan& scan, std::string_view 
         }
     }
     std::string rewritten;
-    size_t copied = 0, number = 0;
-    bool stopped = false, located = false;
+    size_t copied = 0;
+    size_t number = 0;
+    bool stopped = false;
+    bool located = false;
     for (size_t f = 0; f < scan.m_Frames.size(); ++f)
     {
         const auto& frame = scan.m_Frames[f];
@@ -409,7 +420,8 @@ auto RewriteTrace(std::string_view log, const TraceScan& scan, std::string_view 
             continue; // no symbolizer answer: the raw line stays
         }
         std::string text;
-        bool known = false, entry = false;
+        bool known = false;
+        bool entry = false;
         for (const auto& [k_Function, k_Location] : blocks[f])
         {
             if (k_Function == "??" && k_Location.starts_with("??"))
@@ -522,9 +534,9 @@ auto SymbolizeLog(const Fs::path& executable, const std::string& log, std::strin
     {
         // A return address points past the call: look up the call instruction
         // itself.
-        const auto [end, k_Error] = std::to_chars(buffer, buffer + sizeof(buffer), frame.m_Address - 1, 16);
+        const auto [k_End, k_Error] = std::to_chars(buffer, buffer + sizeof(buffer), frame.m_Address - 1, 16);
         (void)k_Error;
-        command.push_back("0x" + std::string(buffer, end));
+        command.push_back("0x" + std::string(buffer, k_End));
     }
     const auto k_Proc = Agni::TryCaptureProcess(command, SymbolizeLimits::k_SymbolizerOutput, false, k_TimeoutMs);
     if (!k_Proc)
@@ -540,7 +552,7 @@ auto SymbolizeLog(const Fs::path& executable, const std::string& log, std::strin
     }
     if (result.m_Truncated)
     {
-        warning = "llvm-symbolizer output over " + std::to_string(SymbolizeLimits::k_SymbolizerOutput >> 20) +
+        warning = "llvm-symbolizer output over " + std::to_string(SymbolizeLimits::k_SymbolizerOutput >> 20U) +
                   " MiB; frames left raw";
         return log;
     }

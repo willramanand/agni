@@ -112,6 +112,7 @@ struct TransportHooks
     void (*m_Log)(const std::string& line) = nullptr;
     void (*m_InternalError)(const std::string& what) = nullptr;
 };
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables) -- Public fuzz seam (tests/fuzz/fuzz_lsp.cpp).
 extern TransportHooks g_TransportHooks;
 void Send(const Agni::Protocol::Json& message);
 void Log(const std::string& message);

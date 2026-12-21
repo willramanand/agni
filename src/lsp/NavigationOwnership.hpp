@@ -1,5 +1,4 @@
-#ifndef AGNI_SRC_LSP_NAVIGATION_OWNERSHIP_H_
-#define AGNI_SRC_LSP_NAVIGATION_OWNERSHIP_H_
+#pragma once
 
 #include <string>
 
@@ -13,5 +12,3 @@ auto OwnershipHoverNotes(const Analysis& analysis, const SymbolReference& found,
     -> std::string;
 
 } // namespace Agni::Lsp
-
-#endif // AGNI_SRC_LSP_NAVIGATION_OWNERSHIP_H_

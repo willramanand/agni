@@ -211,7 +211,7 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const
                 shared.m_Result = PrepareDevDeps(m_CacheState.k_Secret, keyIn, exportSyms, m_Runtime.m_LinkedRuntime,
                                                  m_Runtime.m_LinkedInt128, m_Runtime.m_SystemLinkArgs,
                                                  m_FileRequest.m_CacheRoot, m_Staging.m_Path, &m_CacheState.m_StatIndex,
-                                                 /*windows_os=*/true, m_LinkThreads, &spawnedDllLinker);
+                                                 /*windowsOs=*/true, m_LinkThreads, &spawnedDllLinker);
                 if (spawnedDllLinker)
                 {
                     ++m_Timings.counters.processes_spawned;
@@ -265,7 +265,7 @@ void SharedDependencyPlan::PrepareElf(SharedDependencies& shared) const
         bool spawnedSoLinker = false;
         shared.m_Result =
             PrepareDevDeps(m_CacheState.k_Secret, keyIn, {}, {}, m_Runtime.m_LinkedInt128, m_Runtime.m_SystemLinkArgs,
-                           m_FileRequest.m_CacheRoot, m_Staging.m_Path, &m_CacheState.m_StatIndex, /*windows_os=*/false,
+                           m_FileRequest.m_CacheRoot, m_Staging.m_Path, &m_CacheState.m_StatIndex, /*windowsOs=*/false,
                            m_LinkThreads, &spawnedSoLinker);
         if (spawnedSoLinker)
         {

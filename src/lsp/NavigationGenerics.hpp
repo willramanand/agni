@@ -1,5 +1,4 @@
-#ifndef AGNI_SRC_LSP_NAVIGATION_GENERICS_H_
-#define AGNI_SRC_LSP_NAVIGATION_GENERICS_H_
+#pragma once
 
 #include <cstddef>
 #include <functional>
@@ -49,5 +48,3 @@ auto MethodInstanceNote(const Analysis& analysis, const SymbolReference& found,
     -> std::optional<std::string>;
 
 } // namespace Agni::Lsp
-
-#endif // AGNI_SRC_LSP_NAVIGATION_GENERICS_H_

@@ -50,7 +50,8 @@ namespace Fs = std::filesystem;
 
 struct ProjectEnvironment
 {
-    static std::expected<ProjectEnvironment, Cp::Error> Create(const ProjectOptions& options, ProjectReport& report)
+    static auto Create(const ProjectOptions& options, ProjectReport& report)
+        -> std::expected<ProjectEnvironment, Cp::Error>
     {
         if (options.m_Quiet && options.m_Verbose)
         {
@@ -97,7 +98,8 @@ void RecoverDiagnosticStyle(const ProjectRequest& invocation, ProjectReport& rep
         // An earlier invalid option may precede the display flags. Keep this
         // recovery off the successful path and never inspect arguments after the
         // separator.
-        std::string_view color, style;
+        std::string_view color;
+        std::string_view style;
         for (std::size_t i = 2; i < invocation.m_Arguments.size(); ++i)
         {
             const std::string_view k_Arg(invocation.m_Arguments[i]);
@@ -119,7 +121,7 @@ void RecoverDiagnosticStyle(const ProjectRequest& invocation, ProjectReport& rep
     }
 }
 
-std::expected<void, Cp::Error> SelectTarget(ProjectOptions& options, ProjectReport& report)
+auto SelectTarget(ProjectOptions& options, ProjectReport& report) -> std::expected<void, Cp::Error>
 {
     const auto* selected = Agni::find_target(options.m_Build.m_Target);
     if (!selected)
@@ -143,7 +145,7 @@ std::expected<void, Cp::Error> SelectTarget(ProjectOptions& options, ProjectRepo
     return options.ValidateForCommand(report);
 }
 
-std::expected<Fs::path, Cp::Error> CustomCacheRoot(const ProjectOptions& options)
+auto CustomCacheRoot(const ProjectOptions& options) -> std::expected<Fs::path, Cp::Error>
 {
     std::string effectiveCacheDir = options.m_Build.m_CacheDir;
     if (effectiveCacheDir.empty())
@@ -171,7 +173,7 @@ struct FuzzTarget
     std::string m_Target, m_Directory;
 };
 
-std::expected<FuzzTarget, Cp::Error> ResolveFuzzTarget(ProjectOptions& options, bool fuzz)
+auto ResolveFuzzTarget(ProjectOptions& options, bool fuzz) -> std::expected<FuzzTarget, Cp::Error>
 {
     FuzzTarget result;
     // Slice 5e (D518): a fuzzer build has no `main` (libFuzzer owns it) and needs
@@ -217,7 +219,7 @@ std::expected<FuzzTarget, Cp::Error> ResolveFuzzTarget(ProjectOptions& options, 
     return result;
 }
 
-std::expected<int, Cp::Error> InspectPolicy(const ProjectOptions& options, const ProjectReport& report)
+auto InspectPolicy(const ProjectOptions& options, const ProjectReport& report) -> std::expected<int, Cp::Error>
 {
     const auto k_RootRes = Cp::TryDiscover(options.m_Manifest);
     if (!k_RootRes)
@@ -274,11 +276,15 @@ std::expected<int, Cp::Error> InspectPolicy(const ProjectOptions& options, const
     return 0;
 }
 
-std::expected<int, Cp::Error> RunFix(const ProjectBuild& build, const Cp::FeatureSets& featureSets,
-                                     ProjectReport& report)
+auto RunFix(const ProjectBuild& build, const Cp::FeatureSets& featureSets, ProjectReport& report)
+    -> std::expected<int, Cp::Error>
 {
     const auto& options = build.m_Options;
     const auto& root = build.m_Root;
+    if (!report.m_Graph)
+    {
+        return std::unexpected(Cp::Error("PKG0010", "missing package graph"));
+    }
     std::string fixCpu;
     std::vector<std::string> fixTargetFeatures;
     for (const auto& [k_Id, k_Package] : report.m_Graph->m_Packages)
@@ -338,8 +344,8 @@ std::expected<int, Cp::Error> RunFix(const ProjectBuild& build, const Cp::Featur
                           fixTestFeatureSets, report);
 }
 
-std::expected<int, Cp::Error> CompileProject(const ProjectBuild& projectBuild, const Cp::FeatureSets& featureSets,
-                                             bool checkOrLint, ProjectReport& report)
+auto CompileProject(const ProjectBuild& projectBuild, const Cp::FeatureSets& featureSets, bool checkOrLint,
+                    ProjectReport& report) -> std::expected<int, Cp::Error>
 {
     const auto& options = projectBuild.m_Options;
     const auto k_CodeRes =
@@ -350,12 +356,17 @@ std::expected<int, Cp::Error> CompileProject(const ProjectBuild& projectBuild, c
         return std::unexpected(k_CodeRes.error());
     }
     int code = *k_CodeRes;
-    std::string checkFailDiag, checkFailMsg;
+    std::string checkFailDiag;
+    std::string checkFailMsg;
     if (code == 0 && checkOrLint && (options.m_Check.m_CheckTests || options.m_Check.m_LintCheck))
     {
         const auto k_TestFiles = CollectTestPrograms(projectBuild.m_Root);
         if (!k_TestFiles.empty())
         {
+            if (!report.m_Graph)
+            {
+                return std::unexpected(Cp::Error("PKG0010", "missing package graph"));
+            }
             const TestPackage k_Tests(*report.m_Graph);
             Cp::FeatureSets testFeatureSets = featureSets;
             k_Tests.AddFeatures(testFeatureSets);
@@ -417,10 +428,9 @@ std::expected<int, Cp::Error> CompileProject(const ProjectBuild& projectBuild, c
     return code;
 }
 
-std::expected<int, Cp::Error> Execute(const ProjectRequest& invocation, const ProjectEnvironment& environment,
-                                      const ProjectOptions& options, const ProjectPlan& plan,
-                                      const Fs::path& customCacheRoot, const FuzzTarget& fuzz,
-                                      const std::string& testFilter, bool checkOrLint, ProjectReport& report)
+auto Execute(const ProjectRequest& invocation, const ProjectEnvironment& environment, const ProjectOptions& options,
+             const ProjectPlan& plan, const Fs::path& customCacheRoot, const FuzzTarget& fuzz,
+             const std::string& testFilter, bool checkOrLint, ProjectReport& report) -> std::expected<int, Cp::Error>
 {
     const auto& featureSets = plan.m_FeatureSets;
     const auto& root = plan.m_Root;
@@ -436,6 +446,10 @@ std::expected<int, Cp::Error> Execute(const ProjectRequest& invocation, const Pr
         .m_ExplainCache = options.m_Build.m_ExplainCache,
         .m_VerboseMu = verboseMu,
     };
+    if (!report.m_Graph)
+    {
+        return std::unexpected(Cp::Error("PKG0010", "missing package graph"));
+    }
     const ProjectBuild k_ProjectBuild{
         .m_Options = options,
         .m_PackageGraph = *report.m_Graph,

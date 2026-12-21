@@ -88,7 +88,7 @@ auto CImportArguments(const Cp::Package& package, const Cp::CImport& import, con
 // CI.1 (finding 5): a committed manifest is untrusted; its inputs are read at
 // most once each and at most this many bytes in all, so a hostile one cannot
 // make a check re-read the same large header a million times.
-constexpr uint64_t k_ImportLockReadBudget = uint64_t{1} << 30;
+constexpr uint64_t k_ImportLockReadBudget = uint64_t{1} << 30U;
 // Where a lock row's output comes from: bind-c just wrote it (`kGenerated`),
 // vendor/c-import
 // (`kVendored`), or the build cache as `check --locked` finds it (`kCached`,
@@ -99,10 +99,9 @@ enum class LockRowSource
     Vendored,
     Cached
 };
-std::expected<Cp::CImportLock, Cp::Error> CImportLockRow(const Cp::Package& package, const std::string& name,
-                                                         const Cp::CImport& import,
-                                                         const Agni::TargetDescription& target, const Fs::path& output,
-                                                         LockRowSource source)
+auto CImportLockRow(const Cp::Package& package, const std::string& name, const Cp::CImport& import,
+                    const Agni::TargetDescription& target, const Fs::path& output, LockRowSource source)
+    -> std::expected<Cp::CImportLock, Cp::Error>
 {
     const bool k_Vendored = source == LockRowSource::Vendored;
     std::string why;
@@ -167,7 +166,7 @@ std::expected<Cp::CImportLock, Cp::Error> CImportLockRow(const Cp::Package& pack
         {
             return std::unexpected(
                 Cp::Error("PKG0001", "[c-import." + name + "] the headers its manifest lists exceed " +
-                                         std::to_string(k_ImportLockReadBudget >> 20) + " MiB in all"));
+                                         std::to_string(k_ImportLockReadBudget >> 20U) + " MiB in all"));
         }
         k_Append(live, k_Spelled,
                  k_Bytes.m_Status == Agni::BoundedRead::Status::Ok ? Agni::BindC::TextDigest(k_Bytes.m_Text)
@@ -228,7 +227,8 @@ auto RunProjectBinding(std::span<std::string> arguments) -> int
         {
             std::cout.rdbuf(m_Saved);
         }
-    } restore{std::cout.rdbuf(std::cerr.rdbuf())};
+    };
+    const CoutRestore k_Restore{std::cout.rdbuf(std::cerr.rdbuf())};
     return Agni::BindC::RunBindC(static_cast<int>(argv.size()), argv.data());
 }
 
@@ -241,8 +241,8 @@ auto RunProjectBinding(std::span<std::string> arguments) -> int
 // table. A vendored module root (D792) is never generated (no libclang) unless
 // `vendor` re-vendors. Each output's lock row is recorded / checked (`locked`,
 // D791) once all are generated.
-std::expected<void, Cp::Error> ManifestBindings::Generate(bool locked, bool vendor,
-                                                          std::span<const Project::CImport> extra) const
+auto ManifestBindings::Generate(bool locked, bool vendor, std::span<const Project::CImport> extra) const
+    -> std::expected<void, Cp::Error>
 {
     std::vector<Cp::CImportLock> rows;
     std::vector<std::pair<const Cp::CImport*, bool>> work;
@@ -377,7 +377,7 @@ std::expected<void, Cp::Error> ManifestBindings::Generate(bool locked, bool vend
 // they read (vendor/c-import, or the build cache, as attach_c_imports picks)
 // plus the headers on disk now. A table not generated yet is left to
 // attach_c_imports (PKG0002 "run build").
-std::expected<void, Cp::Error> ManifestBindings::CheckLock() const
+auto ManifestBindings::CheckLock() const -> std::expected<void, Cp::Error>
 {
     if (m_Package.m_CImports.empty())
     {

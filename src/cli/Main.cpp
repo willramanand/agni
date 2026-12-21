@@ -1,6 +1,8 @@
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdio>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -32,7 +34,8 @@ auto main(int argc, char** argv) -> int
         return Agni::RunCompilerCli(argc, argv, Agni::Veyl::k_ModelExporter);
     }
     std::string selection;
-    char* chosen[3]{};
+    std::array<const char*, 3> chosen{};
+    std::span<const char* const> projectArgs{argv, static_cast<std::size_t>(argc)};
     if (argc == 1 || (argc == 2 && std::string_view(argv[1]) == "ui"))
     {
         const auto k_Result = Agni::Project::TerminalMenu();
@@ -42,9 +45,8 @@ auto main(int argc, char** argv) -> int
         }
         selection = k_Result.m_Command;
         chosen[0] = argv[0];
-        chosen[1] = selection.data();
-        argc = 2;
-        argv = chosen;
+        chosen[1] = selection.c_str();
+        projectArgs = {chosen.data(), 2};
         // The menu offers only project actions, version and help.
     }
     const auto k_Started = std::chrono::steady_clock::now();
@@ -73,7 +75,7 @@ auto main(int argc, char** argv) -> int
             case CommandRoute::Daemon:
                 return Agni::Cli::RunDaemonCommand(argc, argv);
             case CommandRoute::Project:
-                return Agni::Cli::RunProject({{argv, static_cast<std::size_t>(argc)}, k_Started});
+                return Agni::Cli::RunProject({projectArgs, k_Started});
             }
             return 1;
         });

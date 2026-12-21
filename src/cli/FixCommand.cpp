@@ -259,7 +259,8 @@ auto BuildUnifiedDiff(std::string_view relPath, std::string_view before, std::st
                     }
                 }
             }
-            std::size_t i = 0, j = 0;
+            std::size_t i = 0;
+            std::size_t j = 0;
             while (i < k_M && j < k_N)
             {
                 if (k_OldLines[prefix + i] == k_NewLines[prefix + j])
@@ -344,7 +345,8 @@ auto BuildUnifiedDiff(std::string_view relPath, std::string_view before, std::st
             }
             ++idx;
         }
-        std::size_t oldCount = 0, newCount = 0;
+        std::size_t oldCount = 0;
+        std::size_t newCount = 0;
         for (std::size_t k = k_HunkStart; k < hunkEnd; ++k)
         {
             if (ops[k].m_Kind != '+')
@@ -482,8 +484,8 @@ auto CollectMigrationDiagnostics(const Agni::Protocol::Json& diagnostics, const 
                     const auto* repl = edit.StringAt("replacement");
                     const auto* origSha = edit.StringAt("original_sha256");
                     const auto k_Start = edit.IntegerAt("start_byte");
-                    const auto end = edit.IntegerAt("end_byte");
-                    if (!file || !repl || !k_Start || !end || *k_Start < 0 || *end < *k_Start)
+                    const auto k_End = edit.IntegerAt("end_byte");
+                    if (!file || !repl || !k_Start || !k_End || *k_Start < 0 || *k_End < *k_Start)
                     {
                         return std::unexpected(
                             Project::Error("PKG0011", "malformed diagnostic edit payload for " + k_Code));
@@ -501,7 +503,7 @@ auto CollectMigrationDiagnostics(const Agni::Protocol::Json& diagnostics, const 
                     touchedWorkspace = true;
                     pendingGroup.push_back({(*k_Resolved)->first,
                                             (*k_Resolved)->second,
-                                            {static_cast<std::size_t>(*k_Start), static_cast<std::size_t>(*end),
+                                            {static_cast<std::size_t>(*k_Start), static_cast<std::size_t>(*k_End),
                                              k_PrimaryLine, k_PrimaryCol, *repl, origSha ? *origSha : std::string(),
                                              k_Code, k_Msg, k_Rule, k_DiagMigId, k_FixId, editIdx++}});
                 }
@@ -1011,8 +1013,8 @@ auto FixRequest::RunFix(bool dryRun, const std::set<std::string>& codeFilters, b
                     const auto* repl = edit.StringAt("replacement");
                     const auto* origSha = edit.StringAt("original_sha256");
                     const auto k_Start = edit.IntegerAt("start_byte");
-                    const auto end = edit.IntegerAt("end_byte");
-                    if (!file || !repl || !k_Start || !end || *k_Start < 0 || *end < *k_Start)
+                    const auto k_End = edit.IntegerAt("end_byte");
+                    if (!file || !repl || !k_Start || !k_End || *k_Start < 0 || *k_End < *k_Start)
                     {
                         continue;
                     }
@@ -1027,7 +1029,7 @@ auto FixRequest::RunFix(bool dryRun, const std::set<std::string>& codeFilters, b
                         continue;
                     }
                     byFile[(*k_Resolved)->first].push_back({static_cast<std::size_t>(*k_Start),
-                                                            static_cast<std::size_t>(*end),
+                                                            static_cast<std::size_t>(*k_End),
                                                             k_PrimaryLine,
                                                             k_PrimaryCol,
                                                             *repl,

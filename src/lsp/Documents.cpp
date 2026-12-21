@@ -332,7 +332,7 @@ auto Server::DumpAnalysis(Document& document, const Json& params) -> Json
                             // (InFlight::probing)
         const auto k_Ticket = job.m_Ticket;
         m_InFlight = InFlight{k_Ticket, document.m_Key, k_ExpectedGeneration, true, false, job.m_Cancel};
-        m_Worker.Submit(std::move(job));
+        m_Worker.Submit(job);
         analysis = Await(k_Ticket);
         if (analysis)
         {
@@ -366,7 +366,9 @@ auto Server::DumpAnalysis(Document& document, const Json& params) -> Json
     state.Set("version", Json::Number(analysis->m_Version))
         .Set("complete", Json::Boolean(analysis->m_Complete))
         .Set("diagnostics", Diagnostics(*analysis));
-    std::vector<std::string> raw, references, imports;
+    std::vector<std::string> raw;
+    std::vector<std::string> references;
+    std::vector<std::string> imports;
     for (const auto& diagnostic : analysis->m_Source->m_Diagnostics)
     {
         raw.push_back(diagnostic.m_Code + ' ' + k_Span(diagnostic.m_Span) + ' ' + diagnostic.m_Message);
@@ -392,7 +394,12 @@ auto Server::DumpAnalysis(Document& document, const Json& params) -> Json
     if (analysis->m_Program && !analysis->m_Program->m_Units.empty())
     {
         const auto& program = *analysis->m_Program;
-        std::vector<std::string> units, nominal, layouts, functions, inactive;
+        std::vector<std::string> units;
+        std::vector<std::string> nominal;
+        std::vector<std::string> layouts;
+        std::vector<std::string> functions;
+        std::vector<std::string> inactive;
+        units.reserve(program.m_Units.size());
         for (const auto& unit : program.m_Units)
         {
             units.push_back(unit->m_Source->m_Path + ' ' + unit->m_Module.m_Name);
@@ -436,6 +443,7 @@ auto Server::DumpAnalysis(Document& document, const Json& params) -> Json
             }
             functions.push_back(DisplayFunction(function) + " replaces=" + bits);
         }
+        inactive.reserve(root.m_InactiveSpans.size());
         for (const auto& at : root.m_InactiveSpans)
         {
             inactive.push_back(k_Span(at));

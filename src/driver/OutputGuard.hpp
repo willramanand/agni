@@ -39,7 +39,7 @@ private:
 
     struct LoadedInput
     {
-        std::size_t m_Unit;
+        std::size_t m_Unit = 0;
         // No index means the unit source. The root source is already in always_.
         std::optional<std::size_t> m_Embedded;
         bool m_Probed = false;

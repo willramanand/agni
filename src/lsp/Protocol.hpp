@@ -12,7 +12,7 @@ auto ErrorResponse(const Agni::Protocol::Json& id, int code, const std::string& 
 auto ResultResponse(const Agni::Protocol::Json& id, Agni::Protocol::Json result) -> Agni::Protocol::Json;
 auto Notification(const std::string& method, Agni::Protocol::Json params) -> Agni::Protocol::Json;
 void ShowMessage(int type, const std::string& message);
-enum : int
+enum class ProtocolError : int
 {
     ParseError = -32700,
     InvalidRequest = -32600,

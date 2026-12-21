@@ -39,8 +39,8 @@ namespace Agni::Cli
 namespace Cp = Agni::Project;
 namespace Fs = std::filesystem;
 
-std::expected<ProjectPlan, Cp::Error> ProjectPlan::Create(ProjectOptions& options, ProjectReport& report,
-                                                          const Fs::path& customCacheRoot, bool checkOrLint)
+auto ProjectPlan::Create(ProjectOptions& options, ProjectReport& report, const Fs::path& customCacheRoot,
+                         bool checkOrLint) -> std::expected<ProjectPlan, Cp::Error>
 {
     ProjectPlan plan;
     Fs::path logicalRoot;
@@ -71,6 +71,10 @@ std::expected<ProjectPlan, Cp::Error> ProjectPlan::Create(ProjectOptions& option
     if (const auto k_Ok = plan.Resolve(options, report, k_Prepare, logicalRoot); !k_Ok)
     {
         return std::unexpected(k_Ok.error());
+    }
+    if (!report.m_Graph)
+    {
+        return std::unexpected(Cp::Error("PKG0010", "missing package graph"));
     }
     if (report.m_Command == "fetch")
     {
@@ -146,8 +150,8 @@ std::expected<ProjectPlan, Cp::Error> ProjectPlan::Create(ProjectOptions& option
     return plan;
 }
 
-std::expected<void, Cp::Error> ProjectPlan::Resolve(ProjectOptions& options, ProjectReport& report, bool prepare,
-                                                    const Fs::path& logicalRoot)
+auto ProjectPlan::Resolve(ProjectOptions& options, ProjectReport& report, bool prepare, const Fs::path& logicalRoot)
+    -> std::expected<void, Cp::Error>
 {
     const auto k_Start = std::chrono::steady_clock::now();
     auto graphRes = Cp::TryResolve(m_Root, report.m_Locked, prepare, report.m_Offline, logicalRoot);
@@ -187,11 +191,15 @@ std::expected<void, Cp::Error> ProjectPlan::Resolve(ProjectOptions& options, Pro
     return {};
 }
 
-std::expected<void, Cp::Error> ProjectPlan::PrepareSources(const ProjectOptions& options, const ProjectReport& report,
-                                                           const Fs::path& customCacheRoot, bool prepare)
+auto ProjectPlan::PrepareSources(const ProjectOptions& options, const ProjectReport& report,
+                                 const Fs::path& customCacheRoot, bool prepare) -> std::expected<void, Cp::Error>
 {
     // VG G3a (PK.2): prepare active [c-source.*] entries across the package
     // graph.
+    if (!report.m_Graph)
+    {
+        return std::unexpected(Cp::Error("PKG0010", "missing package graph"));
+    }
     const auto& csEntryPkg = report.m_Graph->m_Packages.at(report.m_Graph->m_Entry);
     const int k_CsManifestOpt = options.m_Build.m_Release ? csEntryPkg.m_OptLevelRelease : csEntryPkg.m_OptLevelDev;
     const int k_CsOpt = !options.m_Build.m_OptLevel.empty() ? (options.m_Build.m_OptLevel[0] - '0')
@@ -225,8 +233,8 @@ std::expected<void, Cp::Error> ProjectPlan::PrepareSources(const ProjectOptions&
     return {};
 }
 
-std::expected<void, Cp::Error> ProjectPlan::PrepareBindings(const ProjectOptions& options, ProjectReport& report,
-                                                            bool prepare, bool checkOrLint)
+auto ProjectPlan::PrepareBindings(const ProjectOptions& options, ProjectReport& report, bool prepare, bool checkOrLint)
+    -> std::expected<void, Cp::Error>
 {
     // G0.3 Phase 2A: prepare `[c-interop]` headers + source-scanned `import c` /
     // `@import_c` across check (unless --locked), build, run, test, bench, fuzz,
@@ -247,6 +255,10 @@ std::expected<void, Cp::Error> ProjectPlan::PrepareBindings(const ProjectOptions
     const std::vector<std::string> k_EffProfileChain =
         m_ProfileChain.empty() ? std::vector<std::string>{options.m_Build.m_Release ? "release" : "dev"}
                                : m_ProfileChain;
+    if (!report.m_Graph)
+    {
+        return std::unexpected(Cp::Error("PKG0010", "missing package graph"));
+    }
     const CInteropRequest k_Interop{
         .m_Graph = *report.m_Graph,
         .m_Target = *report.m_Target,
@@ -333,8 +345,13 @@ std::expected<void, Cp::Error> ProjectPlan::PrepareBindings(const ProjectOptions
     return {};
 }
 
-std::expected<void, Cp::Error> ProjectPlan::PrepareCompilation(const ProjectOptions& options, ProjectReport& report)
+auto ProjectPlan::PrepareCompilation(const ProjectOptions& options, ProjectReport& report)
+    -> std::expected<void, Cp::Error>
 {
+    if (!report.m_Graph)
+    {
+        return std::unexpected(Cp::Error("PKG0010", "missing package graph"));
+    }
     if (report.m_Graph->m_ProjectInputs.contains(report.m_Graph->m_Entry))
     {
         const auto k_Began = std::chrono::steady_clock::now();
@@ -389,7 +406,8 @@ std::expected<void, Cp::Error> ProjectPlan::PrepareCompilation(const ProjectOpti
     return {};
 }
 
-std::expected<void, Cp::Error> ProjectPlan::ResolveLinks(const ProjectReport& report, const Fs::path& customCacheRoot)
+auto ProjectPlan::ResolveLinks(const ProjectReport& report, const Fs::path& customCacheRoot)
+    -> std::expected<void, Cp::Error>
 {
     // CI.2 (project-link-inputs.md): every package's `[target.<selected>]
     // libraries`, split into system names and project library files found in its
@@ -407,6 +425,10 @@ std::expected<void, Cp::Error> ProjectPlan::ResolveLinks(const ProjectReport& re
         {
             return std::unexpected(Cp::Error("PKG0002", k_Ok.error()));
         }
+    }
+    if (!report.m_Graph)
+    {
+        return std::unexpected(Cp::Error("PKG0010", "missing package graph"));
     }
     auto linksRes = Cp::TryResolveLinkInputs(*report.m_Graph, *report.m_Target,
                                              k_CustomCache ? customCacheRoot : (m_Root / k_LinksStateDir / "compiler"));

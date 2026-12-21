@@ -42,7 +42,7 @@ auto TextScan::TokenAt(size_t offset) const -> const ScanToken*
         return nullptr;
     }
     const auto& token = *--at;
-    const bool k_Extends = token.m_Kind == ScanToken::LineComment || !token.m_Closed;
+    const bool k_Extends = token.m_Kind == ScanToken::Kind::LineComment || !token.m_Closed;
     return offset < token.m_Span.m_End || (k_Extends && offset == token.m_Span.m_End) ? &token : nullptr;
 }
 
@@ -69,7 +69,7 @@ auto TextScan::CodeEndBefore(const std::string& text, size_t at, size_t floor) c
             break;
         }
         const auto& token = *--after;
-        if (token.m_Kind == ScanToken::String || token.m_Span.m_End != at || token.m_Span.m_Start < floor)
+        if (token.m_Kind == ScanToken::Kind::String || token.m_Span.m_End != at || token.m_Span.m_Start < floor)
         {
             break;
         }
@@ -135,7 +135,7 @@ auto ScanText(const std::string& text, const std::vector<size_t>& probes) -> Tex
             {
                 --end;
             }
-            out.m_Tokens.push_back({ScanToken::LineComment, {i, end}, true});
+            out.m_Tokens.push_back({ScanToken::Kind::LineComment, {i, end}, true});
             ++items;
             k_Settle(next);
         }
@@ -144,7 +144,7 @@ auto ScanText(const std::string& text, const std::vector<size_t>& probes) -> Tex
             const auto k_Close = text.find("*/", i + 2);
             const bool k_Closed = k_Close != std::string::npos;
             next = k_Closed ? k_Close + 2 : k_Size;
-            out.m_Tokens.push_back({ScanToken::BlockComment, {i, next}, k_Closed});
+            out.m_Tokens.push_back({ScanToken::Kind::BlockComment, {i, next}, k_Closed});
             ++items;
             k_Settle(next);
         }
@@ -161,7 +161,7 @@ auto ScanText(const std::string& text, const std::vector<size_t>& probes) -> Tex
             j = std::min(j, k_Size);
             const bool k_Closed = j < k_Size && text[j] == '"';
             next = k_Closed ? j + 1 : j;
-            out.m_Tokens.push_back({ScanToken::String, {i, next}, k_Closed});
+            out.m_Tokens.push_back({ScanToken::Kind::String, {i, next}, k_Closed});
             ++items;
             k_Settle(next);
         }

@@ -1,5 +1,3 @@
-#include "diagnostics/Diagnostic.hpp"
-#include "diagnostics/Recovery.hpp"
 #include "driver/PanicGate.hpp"
 
 #include <algorithm>
@@ -15,6 +13,7 @@
 #include <vector>
 
 #include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "driver/PartitionPlan.hpp"
 #include "ir/ArrayPassing.hpp"
 #include "lowering/api/Emit.hpp"
@@ -36,7 +35,7 @@ namespace Agni
 namespace
 {
 // An allowlist is a small hand-written file (D1008).
-constexpr size_t k_MaxAllowlistBytes = size_t{1} << 20;
+constexpr size_t k_MaxAllowlistBytes = size_t{1} << 20U;
 
 auto Trim(std::string_view text) -> std::string
 {
@@ -143,7 +142,8 @@ auto ReadPanicAllowlist(const Program& program, Source& report, const PanicGateO
         {
             known.insert(k_Name);
         }
-        size_t number = 0, start = 0;
+        size_t number = 0;
+        size_t start = 0;
         while (start < text.size())
         {
             auto end = text.find('\n', start);
@@ -290,7 +290,7 @@ auto CheckPanicReachability(Program& program, Source& report, const PanicGateOpt
             {
                 return std::unexpected(SummaryStale{});
             }
-            if (lowered.HasDiagnostic())
+            if (lowered.HasDiagnostic() && lowered.m_Diagnostic)
             {
                 const auto& d = *lowered.m_Diagnostic;
                 const Source& locSrc = d.m_Source ? *d.m_Source : report;

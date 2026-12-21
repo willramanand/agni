@@ -15,9 +15,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import check_cpp  # noqa: E402
 import cpp_source  # noqa: E402
 
-PILOTS = ("src/driver",
-          "tests/driver", "src/cli", "tests/cli",
-          "src/lsp")
+PILOTS = ()
 PROFILE = ROOT / "scripts/cpp-style.yaml"
 VERSIONS = set(json.loads((ROOT / "cmake/HostToolchains.json").read_text(encoding="utf-8"))["versions"])
 CHECKS = {

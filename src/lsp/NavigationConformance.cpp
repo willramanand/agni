@@ -102,9 +102,9 @@ auto UnitDeclaring(const Program& program, const Interface* interface) -> const 
 // first `=`).
 auto AssociatedNameSpan(const std::string& text, const AssociatedDefinition& definition) -> Span
 {
-    const auto end = std::min(definition.m_Span.m_End, text.size());
+    const auto k_End = std::min(definition.m_Span.m_End, text.size());
     const auto k_Equals = text.find('=', definition.m_Span.m_Start);
-    if (k_Equals == std::string::npos || k_Equals >= end)
+    if (k_Equals == std::string::npos || k_Equals >= k_End)
     {
         return {};
     }

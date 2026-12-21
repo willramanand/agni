@@ -74,6 +74,7 @@ void EmitWarningActions(const ActionSink& sink, const Analysis& analysis, size_t
         }
         else if (warning.m_Code == "W0922" && warning.m_Fix)
         {
+            const auto& fix = *warning.m_Fix;
             // Include the line break only when the edit removes the whole line.
             auto removed = warning.EditRange(k_Span);
             const auto k_Start = k_LineStart(removed.m_Start);
@@ -86,7 +87,7 @@ void EmitWarningActions(const ActionSink& sink, const Analysis& analysis, size_t
             {
                 removed = {k_Start, end == text.size() ? end : end + 1};
             }
-            sink.m_Emit("Remove unused import", source.m_Path, text, {{removed, *warning.m_Fix}}, true);
+            sink.m_Emit("Remove unused import", source.m_Path, text, {{removed, fix}}, true);
         }
         else if (warning.m_Code == "W0701")
         {

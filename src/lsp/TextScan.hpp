@@ -32,12 +32,12 @@ struct ScanCut
 };
 struct ScanToken
 {
-    enum Kind : char
+    enum class Kind : char
     {
         String = 's',
         LineComment = 'l',
         BlockComment = 'b'
-    } m_Kind = String;
+    } m_Kind = Kind::String;
     Span m_Span;          // a string includes its quotes; a line comment stops before the
                           // newline
     bool m_Closed = true; // false: unterminated string / block comment (runs to

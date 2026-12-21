@@ -15,7 +15,7 @@ struct Source;
 // link identity only after the frontend has resolved the program.
 struct BuildIdentity
 {
-    BuildIdentity(const FileRequest& options, const FilePlan& plan, Source& source, std::string buildId);
+    BuildIdentity(const FileRequest& fileRequest, const FilePlan& filePlan, Source& source, std::string buildId);
 
     NoopRequest m_Request;
     std::string m_CompilerIdentity;
@@ -28,7 +28,7 @@ struct BuildIdentity
     bool m_Ok = true;
 
 private:
-    auto ResolveLinkInputs(const FileRequest& options, const FilePlan& plan, Source& source) -> bool;
+    auto ResolveLinkInputs(const FileRequest& fileRequest, const FilePlan& filePlan, Source& source) -> bool;
 };
 
 } // namespace Agni

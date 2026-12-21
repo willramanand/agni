@@ -89,7 +89,11 @@ auto ReadStallSpec(const Fs::path& path, bool probing) -> std::optional<StallSpe
     return found;
 }
 
-std::atomic<int64_t> g_HoldsBegun{0};
+auto HoldsBegunCounter() -> std::atomic<int64_t>&
+{
+    static std::atomic<int64_t> holdsBegun{0};
+    return holdsBegun;
+}
 
 void HoldFor(long millis)
 {
@@ -182,6 +186,10 @@ auto Recheck(Analysis& result, Analysis& base, Module& module, const ProjectCont
         }
         void Restore()
         {
+            if (!m_Base.m_Program || m_Base.m_Program->m_Units.empty())
+            {
+                return;
+            }
             m_Base.m_Program->m_Units[0]->m_Source = m_Base.m_Source.get();
             m_Base.m_Program->m_Resolutions = &m_Base.m_Index;
             if (m_Moved)
@@ -201,14 +209,15 @@ auto Recheck(Analysis& result, Analysis& base, Module& module, const ProjectCont
                                                    std::make_move_iterator(m_RootReferences.end()));
             }
         }
-    } hold{base, result};
+    } hold{base, result, false, false, {}};
     base.m_Reusable = false;
     const auto k_Again = [&](std::string reason)
     {
         rerun = std::move(reason);
         return Recheck::Rerun;
     };
-    bool stopped = false, needsFull = false;
+    bool stopped = false;
+    bool needsFull = false;
     auto cancelRecheck = [&]()
     {
         base.m_Reusable = true;
@@ -572,7 +581,8 @@ void StallForTests(const Fs::path& path, bool probing)
 // above).
 auto RecheckHold(const Fs::path& path, bool probing) -> std::function<void()>
 {
-    static std::atomic<bool> used{false}, probeUsed{false};
+    static std::atomic<bool> used{false};
+    static std::atomic<bool> probeUsed{false};
     const auto k_Spec = ReadStallSpec(path, probing);
     if (!k_Spec || k_Spec->m_Poll == 0 || (probing ? probeUsed : used).exchange(true))
     {
@@ -582,7 +592,7 @@ auto RecheckHold(const Fs::path& path, bool probing) -> std::function<void()>
     {
         if (++seen == at)
         {
-            g_HoldsBegun.fetch_add(1, std::memory_order_relaxed);
+            HoldsBegunCounter().fetch_add(1, std::memory_order_relaxed);
             HoldFor(millis);
         }
     };
@@ -590,7 +600,7 @@ auto RecheckHold(const Fs::path& path, bool probing) -> std::function<void()>
 
 auto AnalysisHolds() -> int64_t
 {
-    return g_HoldsBegun.load(std::memory_order_relaxed);
+    return HoldsBegunCounter().load(std::memory_order_relaxed);
 }
 
 auto OverlayKeys(const Overlays& overlays) -> std::vector<std::string>

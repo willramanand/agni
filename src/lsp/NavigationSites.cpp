@@ -252,7 +252,7 @@ auto QuotedValue(const std::string& value) -> std::string
             out += static_cast<char>(k_C);
         }
     }
-    while (i < value.size() && (static_cast<unsigned char>(value[i]) & 0xc0) == 0x80)
+    while (i < value.size() && (static_cast<unsigned char>(value[i]) & 0xc0u) == 0x80u)
     {
         out += value[i++]; // finish the scalar the cut stopped inside
     }
@@ -285,10 +285,12 @@ auto Server::NewSite(Analysis& analysis, size_t offset) -> std::optional<std::pa
     {
         return std::nullopt;
     }
-    const auto k_Start = at->m_Span.m_Start, end = at->m_Span.m_End;
+    const auto k_Start = at->m_Span.m_Start;
+    const auto k_End = at->m_Span.m_End;
     // The checker records no link for the type of a `new`: resolve the spelled
     // path from the root.
-    std::string name, spelled; // spelled: as written (`mod::T`, c-debt-batch10)
+    std::string name;
+    std::string spelled; // spelled: as written (`mod::T`, c-debt-batch10)
     // Words joined by `::`: step over each `::` to the next word.
     for (++at; at != tokens.end() && at->m_Kind == Token::Kind::Word; at += 2)
     {
@@ -315,7 +317,7 @@ auto Server::NewSite(Analysis& analysis, size_t offset) -> std::optional<std::pa
     {
         return std::nullopt;
     }
-    return std::make_pair(Span{k_Start, end}, std::move(note));
+    return std::make_pair(Span{k_Start, k_End}, std::move(note));
 }
 
 // R2 literals (no symbol, so no checker link): a char / byte literal answers
@@ -387,7 +389,8 @@ auto Server::LiteralSite(Analysis& analysis, size_t offset) -> std::optional<std
     const Token* at = &chosen;
     Source scratch;
     scratch.m_Text = at->m_Text;
-    std::string code, note;
+    std::string code;
+    std::string note;
     if (at->m_Kind == Token::Kind::Char)
     {
         size_t cursor = 0;
@@ -441,7 +444,7 @@ auto Server::LiteralSite(Analysis& analysis, size_t offset) -> std::optional<std
         if (cut > 80)
         {
             cut = 77;
-            while (cut > 0 && (static_cast<unsigned char>(at->m_Text[cut]) & 0xc0) == 0x80)
+            while (cut > 0 && (static_cast<unsigned char>(at->m_Text[cut]) & 0xc0u) == 0x80u)
             {
                 --cut;
             }
@@ -579,7 +582,7 @@ auto Server::LayoutSite(Analysis& analysis, size_t offset) -> std::optional<std:
         size_t cut = std::min<size_t>(k_Newline, 77);
         // Never inside a UTF-8 scalar (an identifier or message with multi-byte
         // characters).
-        while (cut > 0 && cut < code.size() && (static_cast<unsigned char>(code[cut]) & 0xc0) == 0x80)
+        while (cut > 0 && cut < code.size() && (static_cast<unsigned char>(code[cut]) & 0xc0u) == 0x80u)
         {
             --cut;
         }

@@ -99,35 +99,38 @@ PlanFile::~PlanFile()
 // L3: every module of the package's source root but the entry, as the logical
 // names the entry can import (`dir.file`), sorted. A file whose path is no
 // identifier chain is no module.
-auto WriteGeneratedFileIfChanged(const Fs::path& dst, std::string_view content) -> std::expected<bool, Project::Error>
+auto WriteGeneratedFileIfChanged(const Fs::path& destination, std::string_view content)
+    -> std::expected<bool, Project::Error>
 {
     std::error_code ec;
-    if (Fs::is_regular_file(dst, ec))
+    if (Fs::is_regular_file(destination, ec))
     {
-        const auto k_Existing = Agni::ReadBounded(dst, size_t{64} * 1024 * 1024);
+        const auto k_Existing = Agni::ReadBounded(destination, size_t{64} * 1024 * 1024);
         if (k_Existing.m_Status == Agni::BoundedRead::Status::Ok && k_Existing.m_Text == content)
         {
             return false;
         }
     }
-    if (!dst.parent_path().empty())
+    if (!destination.parent_path().empty())
     {
-        Fs::create_directories(dst.parent_path(), ec);
+        Fs::create_directories(destination.parent_path(), ec);
         if (ec)
         {
-            return std::unexpected(Project::Error("PKG0002", "cannot write " + dst.string()));
+            return std::unexpected(Project::Error("PKG0002", "cannot write " + destination.string()));
         }
     }
-    std::ofstream out(dst, std::ios::binary | std::ios::trunc);
+    constexpr auto k_OpenMode = static_cast<std::ios::openmode>(static_cast<unsigned>(std::ios::binary) |
+                                                                static_cast<unsigned>(std::ios::trunc));
+    std::ofstream out(destination, k_OpenMode);
     if (!out)
     {
-        return std::unexpected(Project::Error("PKG0003", "cannot write " + dst.string()));
+        return std::unexpected(Project::Error("PKG0003", "cannot write " + destination.string()));
     }
     out.write(content.data(), static_cast<std::streamsize>(content.size()));
     out.close();
     if (!out)
     {
-        return std::unexpected(Project::Error("PKG0003", "failed writing " + dst.string()));
+        return std::unexpected(Project::Error("PKG0003", "failed writing " + destination.string()));
     }
     return true;
 }

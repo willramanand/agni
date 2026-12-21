@@ -38,8 +38,8 @@ struct CompilerTransport
     const std::vector<std::pair<std::string, std::string>>& m_ProgressEnvironment;
     const std::vector<std::pair<std::string, std::string>>& m_DiagEnvironment;
     std::optional<bool> m_DaemonFlag;
-    bool m_Verbose;
-    bool m_ExplainCache;
+    bool m_Verbose = false;
+    bool m_ExplainCache = false;
     std::mutex& m_VerboseMu;
 
     [[nodiscard]]

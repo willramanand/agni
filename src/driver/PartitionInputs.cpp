@@ -18,6 +18,7 @@
 #include "base/Digest.hpp"
 #include "base/Hash.hpp"
 #include "cache/CguKeys.hpp"
+#include "cache/DigestBytes.hpp"
 #include "cache/KeyFile.hpp"
 #include "cache/StdlibCache.hpp"
 #include "cache/SummaryLimits.hpp"
@@ -121,29 +122,27 @@ auto VerifyUnitInputs(PartitionInputs& inputs, const FileRequest& fileRequest, P
     else if (summaries)
     {
         bool stale = false;
-        timings.measure(
-            "summary_verify",
-            [&]
-            {
-                program.m_InterfaceSurfaces.reset();
-                program.m_DeepInterfaceHashes.reset();
-                // P2 b1: on the pool (-j), one task per unit.
-                const std::size_t k_Units = program.m_Units.size();
-                unitInputs = UnitInputDigests(
-                    program, fileRequest.m_Jobs ? std::min(fileRequest.m_Jobs, k_Units) : DefaultWorkers(k_Units),
-                    &timings.counters.bytes_hashed);
-                for (std::size_t u = 0; u < k_Units; ++u)
-                {
-                    if (summaries->Skips(u) &&
-                        std::string_view(unitInputs[u]) !=
-                            std::string_view(reinterpret_cast<const char*>(summaries->m_Used[u]->m_Input.data()),
-                                             k_HashSize))
-                    {
-                        stale = true;
-                        return;
-                    }
-                }
-            });
+        timings.measure("summary_verify",
+                        [&]
+                        {
+                            program.m_InterfaceSurfaces.reset();
+                            program.m_DeepInterfaceHashes.reset();
+                            // P2 b1: on the pool (-j), one task per unit.
+                            const std::size_t k_Units = program.m_Units.size();
+                            unitInputs = UnitInputDigests(program,
+                                                          fileRequest.m_Jobs ? std::min(fileRequest.m_Jobs, k_Units)
+                                                                             : DefaultWorkers(k_Units),
+                                                          &timings.counters.bytes_hashed);
+                            for (std::size_t u = 0; u < k_Units; ++u)
+                            {
+                                if (summaries->Skips(u) &&
+                                    unitInputs[u] != CacheInternal::DigestBytes(summaries->m_Used[u]->m_Input))
+                                {
+                                    stale = true;
+                                    return;
+                                }
+                            }
+                        });
         if (stale)
         {
             return std::unexpected(ReachabilityError{ReachabilityError::Kind::SummaryStale, {}});
@@ -199,10 +198,8 @@ auto LoadReachability(PartitionInputs& inputs, const FileRequest& fileRequest, c
                     {
                         continue;
                     }
-                    const std::string k_LocalKey(reinterpret_cast<const char*>(summaries->m_Predict[u].data()),
-                                                 k_HashSize);
-                    const std::string k_StdKey(reinterpret_cast<const char*>(summaries->m_StdPredict[u].data()),
-                                               k_HashSize);
+                    const std::string k_LocalKey = CacheInternal::DigestBytes(summaries->m_Predict[u]);
+                    const std::string k_StdKey = CacheInternal::DigestBytes(summaries->m_StdPredict[u]);
                     if (!summaryReach->m_Units.contains(k_LocalKey))
                     {
                         if (const auto k_Found = stdReach->m_Units.find(k_StdKey); k_Found != stdReach->m_Units.end())
@@ -227,13 +224,12 @@ auto LoadReachability(PartitionInputs& inputs, const FileRequest& fileRequest, c
                 {
                     continue;
                 }
-                const std::string k_CurKey(reinterpret_cast<const char*>(summaries->m_Predict[u].data()), k_HashSize);
+                const std::string k_CurKey = CacheInternal::DigestBytes(summaries->m_Predict[u]);
                 if (summaryReach->m_Units.contains(k_CurKey))
                 {
                     continue;
                 }
-                const std::string k_UsedKey(reinterpret_cast<const char*>(summaries->m_Used[u]->m_Predict.data()),
-                                            k_HashSize);
+                const std::string k_UsedKey = CacheInternal::DigestBytes(summaries->m_Used[u]->m_Predict);
                 if (const auto k_Found = summaryReach->m_Units.find(k_UsedKey); k_Found != summaryReach->m_Units.end())
                 {
                     summaryReach->m_Units.emplace(k_CurKey, k_Found->second);

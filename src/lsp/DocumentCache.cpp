@@ -214,7 +214,8 @@ auto Server::ProjectRequest(Document& document, const Json& params, NavigationKi
                                   },
                                   [&](std::string reason)
                                   {
-                                      m_Failure.emplace(RequestFailed, std::move(reason));
+                                      m_Failure.emplace(static_cast<int>(ProtocolError::RequestFailed),
+                                                        std::move(reason));
                                   }};
     return navigation.m_Request(navigation.m_Index, k_Query);
 }
@@ -311,7 +312,7 @@ void Server::Submit(Document& document)
     const auto k_Job = JobFor(document, document.SharedText(), false);
     m_InFlight = InFlight{k_Job.m_Ticket, document.m_Key, document.m_Generation, false, k_Background, k_Job.m_Cancel};
     ++m_Stats.m_AnalysesStarted;
-    m_Worker.Submit(std::move(k_Job));
+    m_Worker.Submit(k_Job);
 }
 
 auto Server::RunningFor(const Document& document) const -> bool
@@ -542,7 +543,7 @@ auto Server::Probe(const Document& document, std::string text, size_t focus) -> 
     auto keys = OverlayKeys(*job.m_Overlays);
     m_InFlight = InFlight{k_Ticket, document.m_Key, document.m_Generation, true, false, job.m_Cancel};
     ++m_Stats.m_ProbeAnalyses;
-    m_Worker.Submit(std::move(job));
+    m_Worker.Submit(job);
     auto result = Await(k_Ticket);
     if (m_Interrupted)
     {
@@ -635,7 +636,7 @@ auto Server::SubmitPrewarm(std::chrono::steady_clock::time_point now,
     m_InFlight = InFlight{k_Job.m_Ticket, document.m_Key, document.m_Generation, true, true, k_Job.m_Cancel};
     m_InFlight->m_Prewarm = true;
     ++m_Stats.m_Prewarms;
-    m_Worker.Submit(std::move(k_Job));
+    m_Worker.Submit(k_Job);
     return true;
 }
 

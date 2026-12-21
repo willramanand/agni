@@ -152,7 +152,7 @@ auto CompilerTransport::Execute(CompilerCommand request, CompileResult& out) con
         }
         out.m_Compiler->m_Err = translated + out.m_Compiler->m_Err;
 #else
-        out.compiler->m_Err = request.noop_explain + out.compiler->m_Err;
+        out.m_Compiler->m_Err = request.m_NoopExplain + out.m_Compiler->m_Err;
 #endif
     }
     out.m_Phases.push_back({request.m_Checking ? "compiler_check" : "compiler_build_and_link",

@@ -484,7 +484,8 @@ auto Server::BuiltinSite(Analysis& analysis, size_t offset) -> std::optional<std
             if (!k_Scan.m_Truncated && !k_Scan.m_Tokens.empty())
             {
                 const auto& comment = k_Scan.m_Tokens.back();
-                if (comment.m_Kind == ScanToken::BlockComment && comment.m_Closed && comment.m_Span.m_End > line &&
+                if (comment.m_Kind == ScanToken::Kind::BlockComment && comment.m_Closed &&
+                    comment.m_Span.m_End > line &&
                     text.find_first_not_of(" \t", comment.m_Span.m_End) == k_At->m_Span.m_Start)
                 {
                     size_t from = comment.m_Span.m_Start == 0 ? 0 : text.rfind('\n', comment.m_Span.m_Start - 1);
@@ -520,7 +521,7 @@ auto Server::BuiltinSite(Analysis& analysis, size_t offset) -> std::optional<std
                     break;
                 }
                 const auto& comment = *(k_After - 1);
-                if (comment.m_Kind == ScanToken::String || !comment.m_Closed || comment.m_Span.m_End < last ||
+                if (comment.m_Kind == ScanToken::Kind::String || !comment.m_Closed || comment.m_Span.m_End < last ||
                     comment.m_Span.m_End > line - 1)
                 {
                     break; // the line above ends in code, a text or a blank line
@@ -536,7 +537,7 @@ auto Server::BuiltinSite(Analysis& analysis, size_t offset) -> std::optional<std
                 // be one.
                 const auto k_First = comment.m_Span.m_Start;
                 const bool k_DocLine =
-                    comment.m_Kind == ScanToken::LineComment && k_First + 2 < comment.m_Span.m_End &&
+                    comment.m_Kind == ScanToken::Kind::LineComment && k_First + 2 < comment.m_Span.m_End &&
                     (text[k_First + 2] == '!' ||
                      (text[k_First + 2] == '/' && (k_First + 3 >= comment.m_Span.m_End || text[k_First + 3] != '/')));
                 if (k_DocLine)

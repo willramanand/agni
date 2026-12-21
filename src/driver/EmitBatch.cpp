@@ -392,9 +392,9 @@ auto EmissionBatch::Run(FileSession& session, std::optional<progress::Scope>& co
         }
         for (const std::size_t k_Cgu : m_Artifacts.m_Misses)
         {
-            if (outcomes[k_Cgu].m_Diagnostic.has_value())
+            if (const auto& diag = outcomes[k_Cgu].m_Diagnostic)
             {
-                const auto& d = *outcomes[k_Cgu].m_Diagnostic;
+                const auto& d = *diag;
                 const Source& locSrc = d.m_Source ? *d.m_Source : source;
                 RecordFailure(source, Diagnostic{d.m_Code, d.m_Message, d.m_Span, locSrc.Locate(d.m_Span)});
                 return {};
@@ -402,10 +402,9 @@ auto EmissionBatch::Run(FileSession& session, std::optional<progress::Scope>& co
         }
         for (const std::size_t k_Cgu : m_Artifacts.m_Misses)
         {
-            if (outcomes[k_Cgu].m_InternalError.has_value())
+            if (const auto& internalError = outcomes[k_Cgu].m_InternalError)
             {
-                RecordFailure(source,
-                              Diagnostic{"E9000", *outcomes[k_Cgu].m_InternalError, {0, 0}, source.Locate({0, 0})});
+                RecordFailure(source, Diagnostic{"E9000", *internalError, {0, 0}, source.Locate({0, 0})});
                 return {};
             }
         }
@@ -440,7 +439,7 @@ auto EmissionBatch::Run(FileSession& session, std::optional<progress::Scope>& co
                     {
                         return std::unexpected(SummaryStale{});
                     }
-                    if (text.HasDiagnostic())
+                    if (text.HasDiagnostic() && text.m_Diagnostic)
                     {
                         const auto& d = *text.m_Diagnostic;
                         const Source& locSrc = d.m_Source ? *d.m_Source : source;
@@ -504,12 +503,12 @@ auto EmissionBatch::Run(FileSession& session, std::optional<progress::Scope>& co
             if (k_Copying)
             {
                 // What this lowering referenced, answered against this program state.
-                m_Artifacts.m_Callees[k_Cgu] = outcome.m_Counts.m_CrossUnitCallees;
+                const auto& callees = m_Artifacts.m_Callees[k_Cgu].emplace(outcome.m_Counts.m_CrossUnitCallees);
                 const std::size_t k_CguUnit = (m_Cgus.m_Cgus[k_Cgu].m_WholeProgram || m_Cgus.m_Cgus[k_Cgu].m_Instances)
                                                   ? SIZE_MAX
                                                   : m_Cgus.m_Cgus[k_Cgu].m_Unit;
-                m_Artifacts.m_Keys[k_Cgu] = CopyKey(m_Secret, m_Artifacts.m_BaseKeys[k_Cgu], m_Program, m_Cgus,
-                                                    *m_Artifacts.m_Callees[k_Cgu], m_UnitInput, k_CguUnit);
+                m_Artifacts.m_Keys[k_Cgu] = CopyKey(m_Secret, m_Artifacts.m_BaseKeys[k_Cgu], m_Program, m_Cgus, callees,
+                                                    m_UnitInput, k_CguUnit);
             }
         }
         if (fileRequest.m_ExplainCache)

@@ -62,6 +62,10 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis, co
         }
         const auto& scrutinee = match->m_Args[0]->m_Type;
         const auto& type = scrutinee.Reference() && scrutinee.m_Element ? *scrutinee.m_Element : scrutinee;
+        if (!analysis.m_Program || !analysis.m_Program->m_Enumerations)
+        {
+            return;
+        }
         const auto k_Found = analysis.m_Program->m_Enumerations->find(type.m_Name);
         if (type.m_Form == Type::Form::Result || k_Found == analysis.m_Program->m_Enumerations->end())
         {

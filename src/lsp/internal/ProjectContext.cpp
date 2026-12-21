@@ -111,7 +111,7 @@ auto IsFresh(const CachedGraph& cached) -> bool
 }
 // The package graph of `root`, resolved once and reused while fresh. Failures
 // are not cached: the next analysis resolves again, as before the cache.
-std::expected<std::shared_ptr<const CachedGraph>, Cp::Error> ResolvedGraph(const Fs::path& root)
+auto ResolvedGraph(const Fs::path& root) -> std::expected<std::shared_ptr<const CachedGraph>, Cp::Error>
 {
     auto& cache = GetContextCache();
     {
@@ -133,7 +133,7 @@ std::expected<std::shared_ptr<const CachedGraph>, Cp::Error> ResolvedGraph(const
     {
         return std::unexpected(resolved.error());
     }
-    entry->m_Graph = std::move(*resolved);
+    entry->m_Graph = *resolved;
     entry->m_Stamps = RootStamps(root);
     if (entry->m_Stamps != k_Before)
     {
@@ -181,8 +181,8 @@ std::expected<std::shared_ptr<const CachedGraph>, Cp::Error> ResolvedGraph(const
     cache.m_Graphs[root] = entry;
     return entry;
 }
-std::expected<std::unique_ptr<SourcePlan>, Cp::Error> PlanFor(const Cp::Graph& graph, const Cp::Package& owner,
-                                                              const Fs::path& entry)
+auto PlanFor(const Cp::Graph& graph, const Cp::Package& owner, const Fs::path& entry)
+    -> std::expected<std::unique_ptr<SourcePlan>, Cp::Error>
 {
     auto rendered = Cp::TryRenderSourcePlan(graph);
     if (!rendered)

@@ -35,7 +35,7 @@ struct ProjectReport;
 #ifdef _WIN32
 inline constexpr char k_ExecutableSuffix[] = ".exe";
 #else
-inline constexpr char kExecutableSuffix[] = "";
+inline constexpr char k_ExecutableSuffix[] = "";
 #endif
 
 enum class CompileKind

@@ -151,7 +151,7 @@ auto PathKey(const Fs::path& path) -> std::string
 #endif
     return key;
 }
-std::optional<Fs::path> UriPath(const std::string& uri)
+auto UriPath(const std::string& uri) -> std::optional<Fs::path>
 {
     if (LowerAscii(uri.substr(0, 7)) != "file://")
     {

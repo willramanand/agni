@@ -441,8 +441,10 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
         const Lowering::ErrorTraceScope k_ErrorTraceScope(m_FileRequest.m_ErrorTraces);
         // staged_ir: scratch for a rejected CGU's text (reject); the --emit-llvm
         // texts go to staging/ir/<i>.ll, the objects to staging/cgu-<i>.o.
-        const auto k_StagedIr = staging.m_Path / "module.ll", k_StagedIrs = staging.m_Path / "ir",
-                   k_StagedRuntime = staging.m_Path / "panic.o", k_StagedInt128 = staging.m_Path / "builtins.a";
+        const auto k_StagedIr = staging.m_Path / "module.ll";
+        const auto k_StagedIrs = staging.m_Path / "ir";
+        const auto k_StagedRuntime = staging.m_Path / "panic.o";
+        const auto k_StagedInt128 = staging.m_Path / "builtins.a";
         if (m_FileRequest.m_EmitLlvm)
         {
             std::error_code irEc;

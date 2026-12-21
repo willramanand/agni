@@ -55,9 +55,9 @@ void AppendFixtureVendorLinks(std::string_view fixture, std::string_view module,
     std::string_view rest = fixture;
     while (!rest.empty())
     {
-        const auto end = rest.find(';');
-        const auto k_Entry = rest.substr(0, end);
-        rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
+        const auto k_End = rest.find(';');
+        const auto k_Entry = rest.substr(0, k_End);
+        rest = k_End == std::string_view::npos ? std::string_view{} : rest.substr(k_End + 1);
         const auto k_Equals = k_Entry.find('=');
         if (k_Equals == std::string_view::npos || k_Entry.substr(0, k_Equals) != module)
         {

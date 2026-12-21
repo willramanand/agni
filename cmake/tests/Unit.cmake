@@ -54,14 +54,14 @@ set_tests_properties(package-resolution PROPERTIES LABELS fast)
 
 add_executable(agni-cgu-artifacts-tests tests/driver/CguArtifactsTests.cpp)
 target_link_libraries(agni-cgu-artifacts-tests PRIVATE agni_base)
-target_compile_options(agni-cgu-artifacts-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-cgu-artifacts-tests)
 add_test(NAME cgu-artifacts COMMAND agni-cgu-artifacts-tests)
 set_tests_properties(cgu-artifacts PROPERTIES LABELS fast)
 
 add_executable(agni-link-staging-tests
   tests/driver/LinkStagingTests.cpp src/driver/LinkStaging.cpp)
 target_link_libraries(agni-link-staging-tests PRIVATE agni_platform)
-target_compile_options(agni-link-staging-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-link-staging-tests)
 add_test(NAME link-staging COMMAND agni-link-staging-tests
   "${CMAKE_CURRENT_BINARY_DIR}/test-link-staging")
 set_tests_properties(link-staging PROPERTIES LABELS fast)
@@ -69,14 +69,14 @@ set_tests_properties(link-staging PROPERTIES LABELS fast)
 add_executable(agni-request-scope-tests
   tests/driver/RequestScopeTests.cpp src/driver/RequestScope.cpp)
 target_link_libraries(agni-request-scope-tests PRIVATE agni_platform)
-target_compile_options(agni-request-scope-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-request-scope-tests)
 add_test(NAME request-scope COMMAND agni-request-scope-tests
   "${CMAKE_CURRENT_BINARY_DIR}/test-request-scope")
 set_tests_properties(request-scope PROPERTIES LABELS fast)
 
 add_executable(agni-summary-retry-tests tests/driver/SummaryRetryTests.cpp)
 target_include_directories(agni-summary-retry-tests PRIVATE src)
-target_compile_options(agni-summary-retry-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-summary-retry-tests)
 add_test(NAME summary-retry COMMAND agni-summary-retry-tests)
 set_tests_properties(summary-retry PROPERTIES LABELS fast)
 
@@ -88,7 +88,7 @@ set_tests_properties(model-lifetime PROPERTIES LABELS fast)
 
 add_executable(agni-command-route-tests tests/cli/CommandRouteTests.cpp)
 target_link_libraries(agni-command-route-tests PRIVATE agni_cli_route)
-target_compile_options(agni-command-route-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-command-route-tests)
 add_test(NAME command-route COMMAND agni-command-route-tests)
 set_tests_properties(command-route PROPERTIES LABELS fast)
 
@@ -218,6 +218,7 @@ agni_host_core(crux-borrow-regions-tests)
 add_test(NAME borrow-regions COMMAND crux-borrow-regions-tests)
 add_executable(crux-lsp-index-tests tests/lsp_interval_index.cpp src/lsp/IntervalIndex.cpp)
 target_include_directories(crux-lsp-index-tests PRIVATE src)
+set_target_properties(crux-lsp-index-tests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(crux-lsp-index-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME lsp-interval-index COMMAND crux-lsp-index-tests)
 add_executable(crux-lsp-reviewed-edit-tests tests/lsp_reviewed_edit.cpp)

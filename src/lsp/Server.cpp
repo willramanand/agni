@@ -384,7 +384,7 @@ auto Echoed(const std::string& method) -> std::string
         return method;
     }
     size_t cut = k_MaxEchoedMethodBytes;
-    while (cut > 0 && (static_cast<unsigned char>(method[cut]) & 0xc0) == 0x80)
+    while (cut > 0 && (static_cast<unsigned char>(method[cut]) & 0xc0u) == 0x80u)
     {
         --cut;
     }
@@ -712,7 +712,7 @@ void Server::Request(const Json& id, const std::string& method, const Json& para
     {
         if (m_Initialized)
         {
-            Send(ErrorResponse(id, InvalidRequest, "server is already initialized"));
+            Send(ErrorResponse(id, static_cast<int>(ProtocolError::InvalidRequest), "server is already initialized"));
             return;
         }
         Send(ResultResponse(id, Initialize(params)));
@@ -720,12 +720,12 @@ void Server::Request(const Json& id, const std::string& method, const Json& para
     }
     if (!m_Initialized)
     {
-        Send(ErrorResponse(id, ServerNotInitialized, "server is not initialized"));
+        Send(ErrorResponse(id, static_cast<int>(ProtocolError::ServerNotInitialized), "server is not initialized"));
         return;
     }
     if (m_ShuttingDown)
     {
-        Send(ErrorResponse(id, InvalidRequest, "server is shutting down"));
+        Send(ErrorResponse(id, static_cast<int>(ProtocolError::InvalidRequest), "server is shutting down"));
         return;
     }
     if (method == "shutdown")
@@ -746,19 +746,19 @@ void Server::Request(const Json& id, const std::string& method, const Json& para
     {
         if (TakeCancellation(id))
         {
-            Send(ErrorResponse(id, RequestCancelled, "request cancelled"));
+            Send(ErrorResponse(id, static_cast<int>(ProtocolError::RequestCancelled), "request cancelled"));
             return;
         }
         Send(ErrorResponse(id, code, message));
     };
     if (k_Spec == table.end())
     {
-        k_ReplyError(MethodNotFound, "unsupported request: " + Echoed(method));
+        k_ReplyError(static_cast<int>(ProtocolError::MethodNotFound), "unsupported request: " + Echoed(method));
         return;
     }
     if (const auto k_Problem = ParamsProblem(k_Spec->m_Params, params); !k_Problem.empty())
     {
-        k_ReplyError(InvalidParams, k_Problem);
+        k_ReplyError(static_cast<int>(ProtocolError::InvalidParams), k_Problem);
         return;
     }
     struct ServingScope
@@ -787,7 +787,7 @@ void Server::Request(const Json& id, const std::string& method, const Json& para
         auto* document = Find(&params);
         if (!document)
         {
-            k_ReplyError(InvalidParams, "textDocument is not open");
+            k_ReplyError(static_cast<int>(ProtocolError::InvalidParams), "textDocument is not open");
             return;
         }
         ++m_Stats.m_Requests[method];
@@ -810,7 +810,7 @@ void Server::Request(const Json& id, const std::string& method, const Json& para
     // A cancellation that arrived during the work still wins; never send both.
     if (TakeCancellation(id))
     {
-        Send(ErrorResponse(id, RequestCancelled, "request cancelled"));
+        Send(ErrorResponse(id, static_cast<int>(ProtocolError::RequestCancelled), "request cancelled"));
         return;
     }
     if (m_Failure)
@@ -887,7 +887,7 @@ void Server::Dispatch(Pending& item)
     }
     if (!item.m_Error.empty())
     {
-        Send(ErrorResponse(Json{}, ParseError, "invalid JSON: " + item.m_Error));
+        Send(ErrorResponse(Json{}, static_cast<int>(ProtocolError::ParseError), "invalid JSON: " + item.m_Error));
         return;
     }
     const auto& message = item.m_Message;
@@ -895,14 +895,16 @@ void Server::Dispatch(Pending& item)
     const auto* id = message.IsObject() ? message.Get("id") : nullptr;
     if (id && !id->IsString() && !id->Integer())
     {
-        Send(ErrorResponse(Json{}, InvalidRequest, "request id must be an integer or string"));
+        Send(ErrorResponse(Json{}, static_cast<int>(ProtocolError::InvalidRequest),
+                           "request id must be an integer or string"));
         return;
     }
     if (!method || !method->IsString())
     {
         if (!id || !message.IsObject())
         {
-            Send(ErrorResponse(Json{}, InvalidRequest, "message is not a JSON-RPC request"));
+            Send(ErrorResponse(Json{}, static_cast<int>(ProtocolError::InvalidRequest),
+                               "message is not a JSON-RPC request"));
         }
         return; // responses to server requests are not expected; ignore them
     }
@@ -916,7 +918,7 @@ void Server::Dispatch(Pending& item)
     }
     if (TakeCancellation(*id))
     {
-        Send(ErrorResponse(*id, RequestCancelled, "request cancelled"));
+        Send(ErrorResponse(*id, static_cast<int>(ProtocolError::RequestCancelled), "request cancelled"));
         return;
     }
     Request(*id, method->Text(), arguments);
@@ -973,7 +975,7 @@ auto Server::Run() -> int
     }
     return *m_ExitCode;
 }
-auto RunLanguageServer(int argc, char** argv) -> int
+auto RunLanguageServer(int argc, const char* const* argv) -> int
 {
     for (int i = 1; i < argc; ++i)
     {

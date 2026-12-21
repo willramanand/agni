@@ -10,9 +10,7 @@
 namespace
 {
 using Agni::Cli::CommandRoute;
-int g_Failures = 0;
-
-void Check(std::initializer_list<const char*> args, CommandRoute expected, bool json = false)
+auto Check(std::initializer_list<const char*> args, CommandRoute expected, bool json = false) -> bool
 {
     const Agni::Cli::ProjectRequest k_Request{std::span(args), {}};
     if (Agni::Cli::RouteCommand(static_cast<int>(args.size()), args.begin()) != expected ||
@@ -25,39 +23,48 @@ void Check(std::initializer_list<const char*> args, CommandRoute expected, bool 
             std::fprintf(stderr, " %s", arg);
         }
         std::fprintf(stderr, "\n");
-        ++g_Failures;
+        return false;
     }
+    return true;
 }
 } // namespace
 
 auto main() -> int
 {
-    Check({}, CommandRoute::Project);
-    Check({"agni"}, CommandRoute::Project);
+    int failures = 0;
+    const auto k_Check = [&](std::initializer_list<const char*> args, CommandRoute expected, bool json = false)
+    {
+        if (!Check(args, expected, json))
+        {
+            ++failures;
+        }
+    };
+    k_Check({}, CommandRoute::Project);
+    k_Check({"agni"}, CommandRoute::Project);
     for (const auto* command : {"check", "build", "run", "doc"})
     {
-        Check({"agni", command}, CommandRoute::Project);
-        Check({"agni", command, "--manifest-path", "value.agni", "--json"}, CommandRoute::Project, true);
-        Check({"agni", command, "--manifest-path", "--json", "--target", "-x"}, CommandRoute::Project, true);
-        Check({"agni", command, "--format", "json", "main.agni"}, CommandRoute::File);
-        Check({"agni", command, "--out", "--", "main.agni"}, CommandRoute::File);
-        Check({"agni", command, "--manifest-path"}, CommandRoute::Project);
-        Check({"agni", command, "--", "main.agni"}, CommandRoute::Project);
+        k_Check({"agni", command}, CommandRoute::Project);
+        k_Check({"agni", command, "--manifest-path", "value.agni", "--json"}, CommandRoute::Project, true);
+        k_Check({"agni", command, "--manifest-path", "--json", "--target", "-x"}, CommandRoute::Project, true);
+        k_Check({"agni", command, "--format", "json", "main.agni"}, CommandRoute::File);
+        k_Check({"agni", command, "--out", "--", "main.agni"}, CommandRoute::File);
+        k_Check({"agni", command, "--manifest-path"}, CommandRoute::Project);
+        k_Check({"agni", command, "--", "main.agni"}, CommandRoute::Project);
     }
-    Check({"agni", "run", "--", "--json"}, CommandRoute::Project);
-    Check({"agni", "run", "--format", "json", "--", "x"}, CommandRoute::Project, true);
-    Check({"agni", "lint", "main.agni"}, CommandRoute::Project);
-    Check({"agni", "fmt"}, CommandRoute::Formatter);
-    Check({"agni", "explain"}, CommandRoute::Explain);
-    Check({"agni", "lsp"}, CommandRoute::LanguageServer);
-    Check({"agni", "symbolize"}, CommandRoute::Symbolize);
-    Check({"agni", "daemon"}, CommandRoute::Daemon);
-    Check({"agni", "bind-c"}, CommandRoute::BindC);
-    Check({"agni", "bind-c", "--vendor"}, CommandRoute::Project);
-    Check({"agni", "bind-c", "--header", "--vendor"}, CommandRoute::BindC);
+    k_Check({"agni", "run", "--", "--json"}, CommandRoute::Project);
+    k_Check({"agni", "run", "--format", "json", "--", "x"}, CommandRoute::Project, true);
+    k_Check({"agni", "lint", "main.agni"}, CommandRoute::Project);
+    k_Check({"agni", "fmt"}, CommandRoute::Formatter);
+    k_Check({"agni", "explain"}, CommandRoute::Explain);
+    k_Check({"agni", "lsp"}, CommandRoute::LanguageServer);
+    k_Check({"agni", "symbolize"}, CommandRoute::Symbolize);
+    k_Check({"agni", "daemon"}, CommandRoute::Daemon);
+    k_Check({"agni", "bind-c"}, CommandRoute::BindC);
+    k_Check({"agni", "bind-c", "--vendor"}, CommandRoute::Project);
+    k_Check({"agni", "bind-c", "--header", "--vendor"}, CommandRoute::BindC);
     for (const auto* command : {"--daemon-serve", "--daemon-status", "--daemon-stop", "capabilities"})
     {
-        Check({"agni", command}, CommandRoute::File);
+        k_Check({"agni", command}, CommandRoute::File);
     }
-    return g_Failures == 0 ? 0 : 1;
+    return failures == 0 ? 0 : 1;
 }

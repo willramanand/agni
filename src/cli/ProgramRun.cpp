@@ -35,7 +35,7 @@ namespace Fs = std::filesystem;
 namespace
 {
 #ifdef _WIN32
-BOOL WINAPI IgnoreInterrupt(DWORD event)
+auto WINAPI IgnoreInterrupt(DWORD event) -> BOOL
 {
     return event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT;
 }
@@ -51,7 +51,7 @@ void IgnoreInterrupt(int)
 class InterruptGuard
 {
 #ifndef _WIN32
-    struct sigaction previous_{};
+    struct sigaction m_Previous{};
 #endif
 
 public:
@@ -64,7 +64,7 @@ public:
         action.sa_handler = IgnoreInterrupt;
         action.sa_flags = SA_RESTART;
         sigemptyset(&action.sa_mask);
-        sigaction(SIGINT, &action, &previous_);
+        sigaction(SIGINT, &action, &m_Previous);
 #endif
     }
     InterruptGuard(const InterruptGuard&) = delete;
@@ -74,7 +74,7 @@ public:
 #ifdef _WIN32
         SetConsoleCtrlHandler(IgnoreInterrupt, FALSE);
 #else
-        sigaction(SIGINT, &previous_, nullptr);
+        sigaction(SIGINT, &m_Previous, nullptr);
 #endif
     }
 };
@@ -163,9 +163,12 @@ auto ProgramRun::Execute(CompileResult& out) const -> std::expected<int, Project
         // Text: the fuzzer inherits stdout / stderr, so its progress shows live and
         // Ctrl-C loses nothing. The build output prints first, then is not
         // re-emitted.
-        Relay(std::cout, out.m_Compiler->m_Out);
-        Relay(std::cerr, out.m_Compiler->m_Err);
-        out.m_Compiler.reset();
+        if (out.m_Compiler)
+        {
+            Relay(std::cout, out.m_Compiler->m_Out);
+            Relay(std::cerr, out.m_Compiler->m_Err);
+            out.m_Compiler.reset();
+        }
         std::cout.flush();
         std::cerr.flush();
         std::fflush(nullptr);

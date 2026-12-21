@@ -82,8 +82,7 @@ void ProjectReport::Emit(int code, const std::string& diagnostic, const std::str
         }
         return;
     }
-    std::cout << "{\"schema_version\":\"1.0\",\"component\":"
-              << Agni::Support::JsonString(std::string(Agni::k_ToolName))
+    std::cout << "{\"schema_version\":\"1.0\",\"component\":" << Agni::Support::JsonString(Agni::k_ToolName)
               << ",\"tool_version\":"
                  "\"" CRUX_COMPILER_VERSION "\",\"command\":"
               << Agni::Support::JsonString(m_Command)
@@ -135,7 +134,8 @@ void ProjectReport::Emit(int code, const std::string& diagnostic, const std::str
     if (m_UnitRan)
     {
         // L3 (D639): `test_cases` (one per selected declaration) + `test_summary`.
-        std::size_t passed = 0, skipped = 0;
+        std::size_t passed = 0;
+        std::size_t skipped = 0;
         std::cout << ",\"test_cases\":[";
         first = true;
         for (const auto& test : m_UnitTests)

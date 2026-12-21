@@ -132,7 +132,7 @@ struct Utf16Cursor
         for (; m_Byte < to && m_Byte < m_Text.size(); ++m_Byte)
         {
             const auto k_C = static_cast<unsigned char>(m_Text[m_Byte]);
-            if ((k_C & 0xc0) != 0x80)
+            if ((k_C & 0xc0u) != 0x80u)
             {
                 m_Units += k_C >= 0xf0 ? 2 : 1;
             }
@@ -275,7 +275,7 @@ auto Server::SignatureHelp(Document& document, const Json& params) -> Json
     if (label.size() > k_MaxSignatureLabelBytes)
     {
         size_t cut = k_MaxSignatureLabelBytes;
-        while (cut > 0 && (static_cast<unsigned char>(label[cut]) & 0xc0) == 0x80)
+        while (cut > 0 && (static_cast<unsigned char>(label[cut]) & 0xc0u) == 0x80u)
         {
             --cut;
         }
@@ -310,10 +310,10 @@ auto Server::SignatureHelp(Document& document, const Json& params) -> Json
     {
         const auto [k_From, k_To] = ranges[i];
         const auto k_Start = units.Advance(k_From);
-        const auto end = units.Advance(k_To);
+        const auto k_End = units.Advance(k_To);
         auto parameter = Json::Object().Set("label", Json::Array()
                                                          .Push(Json::Number(static_cast<int64_t>(k_Start)))
-                                                         .Push(Json::Number(static_cast<int64_t>(end))));
+                                                         .Push(Json::Number(static_cast<int64_t>(k_End))));
         // The parameter's `@param` text (D310): the client shows it for the active
         // parameter.
         const auto& name = function.m_Parameters[i + firstArgument].m_Name;
@@ -332,7 +332,7 @@ auto Server::SignatureHelp(Document& document, const Json& params) -> Json
             if (value.size() > k_MaxCompletionDocBytes)
             {
                 size_t cut = k_MaxCompletionDocBytes;
-                while (cut > 0 && (static_cast<unsigned char>(value[cut]) & 0xc0) == 0x80)
+                while (cut > 0 && (static_cast<unsigned char>(value[cut]) & 0xc0u) == 0x80u)
                 {
                     --cut;
                 }

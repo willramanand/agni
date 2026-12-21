@@ -168,7 +168,8 @@ void WriteVerdictJsonReport(const Fs::path& path, const InstanceVerdictStats& st
     {
         Fs::create_directories(path.parent_path(), ec);
     }
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    std::ofstream out(path, static_cast<std::ios::openmode>(static_cast<unsigned>(std::ios::binary) |
+                                                            static_cast<unsigned>(std::ios::trunc)));
     if (out)
     {
         out.write(body.data(), static_cast<std::streamsize>(body.size()));

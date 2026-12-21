@@ -42,7 +42,7 @@ struct BenchSampleRun
     std::vector<double> m_NsPerIter;
     uint64_t m_Iters = 0, m_TotalWallNs = 0, m_TotalCpuNs = 0, m_BytesPerIter = 0;
 };
-std::expected<std::vector<BenchEntry>, Cp::Error> ListBenchEntries(const Fs::path& binary)
+auto ListBenchEntries(const Fs::path& binary) -> std::expected<std::vector<BenchEntry>, Cp::Error>
 {
     const auto k_Listing = Agni::TryCaptureProcess({binary.string(), "--crux-bench-list"}, k_ProgramOutputLimit);
     if (!k_Listing)
@@ -75,8 +75,8 @@ std::expected<std::vector<BenchEntry>, Cp::Error> ListBenchEntries(const Fs::pat
     return entries;
 }
 
-std::expected<BenchSampleRun, Cp::Error> RunBenchProcess(const Fs::path& binary, size_t index, size_t warmupMs,
-                                                         size_t samples)
+auto RunBenchProcess(const Fs::path& binary, size_t index, size_t warmupMs, size_t samples)
+    -> std::expected<BenchSampleRun, Cp::Error>
 {
     auto res = Agni::TryCaptureProcess({binary.string(), "--crux-bench-run", std::to_string(index), "--warmup-ms",
                                         std::to_string(warmupMs), "--samples", std::to_string(samples)},
@@ -101,7 +101,8 @@ std::expected<BenchSampleRun, Cp::Error> RunBenchProcess(const Fs::path& binary,
         {
             std::istringstream ls(line.substr(18));
             size_t idx = 0;
-            uint64_t iters = 0, wall = 0;
+            uint64_t iters = 0;
+            uint64_t wall = 0;
             if (ls >> idx >> iters >> wall && idx == index && iters > 0)
             {
                 out.m_Iters = iters;
@@ -113,7 +114,8 @@ std::expected<BenchSampleRun, Cp::Error> RunBenchProcess(const Fs::path& binary,
         {
             std::istringstream ls(line.substr(15));
             size_t idx = 0;
-            uint64_t cpu = 0, bpi = 0;
+            uint64_t cpu = 0;
+            uint64_t bpi = 0;
             if (ls >> idx >> cpu >> bpi && idx == index)
             {
                 out.m_TotalCpuNs = cpu;
@@ -136,8 +138,8 @@ auto BenchMedian(std::vector<double> vals) -> double
 }
 } // namespace
 
-std::expected<int, Cp::Error> RunBenchmarks(ProjectReport& report, const ProjectBuild& build,
-                                            const Project::FeatureSets& features, const std::string& filter)
+auto RunBenchmarks(ProjectReport& report, const ProjectBuild& build, const Project::FeatureSets& features,
+                   const std::string& filter) -> std::expected<int, Cp::Error>
 {
     const auto& options = build.m_Options.m_Bench;
     std::error_code ec;
@@ -239,7 +241,8 @@ std::expected<int, Cp::Error> RunBenchmarks(ProjectReport& report, const Project
         {
             mbps = (static_cast<double>(run.m_BytesPerIter) * 1000.0) / k_Med;
         }
-        BenchCaseResult row{b.m_Module, b.m_Name, k_N, run.m_Iters, k_Med, k_P95, k_MinV, k_Mad, k_Cw, mbps};
+        BenchCaseResult row{b.m_Module, b.m_Name, k_N,  run.m_Iters,  k_Med,        k_P95,       k_MinV,
+                            k_Mad,      k_Cw,     mbps, std::nullopt, std::nullopt, std::nullopt};
         if (k_Cw < 0.9 && !report.m_Json)
         {
             std::cerr << Agni::k_ToolName << ": warning: bench " << b.m_Module << "::" << b.m_Name
@@ -279,7 +282,7 @@ std::expected<int, Cp::Error> RunBenchmarks(ProjectReport& report, const Project
             {
                 std::expected<BenchSampleRun, Cp::Error> sa = std::unexpected(Cp::Error("PKG0010", ""));
                 std::expected<BenchSampleRun, Cp::Error> sb = std::unexpected(Cp::Error("PKG0010", ""));
-                if ((r & 1) == 0)
+                if ((r & 1U) == 0)
                 {
                     sa = RunBenchProcess(k_Binary, b.m_Index, 80, 5);
                     if (!sa)

@@ -6,8 +6,8 @@
 #include <cstdlib>
 #include <expected>
 #include <filesystem>
+#include <set>
 #include <string>
-#include <unordered_set>
 
 #include "analysis/PassReport.hpp"
 #include "base/Digest.hpp"
@@ -95,15 +95,13 @@ void RestoreInstanceVerdicts(const FileRequest& fileRequest, const FilePlan& fil
             if (auto prev = ReadInstanceVerdictCache(summaries->m_Secret, k_IverFile, k_InstanceVerdictMaxBytes);
                 prev && DigestEqual(prev->m_SlotKey, k_SlotKey))
             {
-                std::unordered_set<std::string> passedVerdictKeys;
-                passedVerdictKeys.reserve(prev->m_Entries.size());
+                std::set<Digest> passedVerdictKeys;
                 for (const auto& ve : prev->m_Entries)
                 {
                     if (ve.m_Passed && ve.m_VerdictKey != Digest{} && ve.m_TemplateDigest != Digest{} &&
                         ve.m_LayoutDigest != Digest{} && ve.m_ImplDigest != Digest{} && ve.m_ConstDigest != Digest{})
                     {
-                        passedVerdictKeys.emplace(reinterpret_cast<const char*>(ve.m_VerdictKey.data()),
-                                                  ve.m_VerdictKey.size());
+                        passedVerdictKeys.insert(ve.m_VerdictKey);
                     }
                 }
                 program.m_VerifiedInstanceVerdicts.reserve(prev->m_Entries.size());
@@ -115,13 +113,11 @@ void RestoreInstanceVerdicts(const FileRequest& fileRequest, const FilePlan& fil
                     {
                         continue;
                     }
-                    const bool k_DepsOk =
-                        std::ranges::all_of(verdictEntry.m_DepKeys,
-                                            [&](const Digest& dk)
-                                            {
-                                                return passedVerdictKeys.contains(
-                                                    std::string(reinterpret_cast<const char*>(dk.data()), dk.size()));
-                                            });
+                    const bool k_DepsOk = std::ranges::all_of(verdictEntry.m_DepKeys,
+                                                              [&](const Digest& dk)
+                                                              {
+                                                                  return passedVerdictKeys.contains(dk);
+                                                              });
                     if (!k_DepsOk)
                     {
                         continue;

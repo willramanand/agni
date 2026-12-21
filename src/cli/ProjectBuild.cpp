@@ -798,6 +798,10 @@ auto BuildPlan::InvokeCompiler(CompileResult& out) -> std::expected<void, Projec
 
 auto BuildPlan::PublishAndRun(CompileResult& out) const -> std::expected<void, Project::Error>
 {
+    if (!out.m_Compiler)
+    {
+        return std::unexpected(Project::Error("PKG0010", "missing compiler output"));
+    }
     if (out.m_Compiler->m_ExitCode)
     {
         out.m_ExitCode = out.m_Compiler->m_ExitCode;

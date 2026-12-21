@@ -97,7 +97,7 @@ private:
 
 } // namespace
 
-auto RunDaemonServer(int argc, char** argv, const FileExporter& exporter) -> int
+auto RunDaemonServer(int argc, char* const* argv, const FileExporter& exporter) -> int
 {
     std::optional<uint64_t> idleOverride;
     std::optional<uint64_t> maxRssOverride;

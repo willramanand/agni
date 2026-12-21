@@ -76,7 +76,7 @@ auto OrderLinkInputs(const SharedDependencyPlan& plan, const SharedDependencies&
         {
             continue;
         }
-        if (bundledCgu[i])
+        if (bundledCgu[i] && stdBundlePath)
         {
             if (!bundleInserted)
             {

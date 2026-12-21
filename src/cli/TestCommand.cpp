@@ -87,7 +87,7 @@ void PrintProgramOutcome(const ProjectReport& report, const IntegrationOutcome& 
     std::cerr.flush();
 }
 
-std::expected<CompileResult, Cp::Error> RunBundledProgram(const Fs::path& executable, size_t slot)
+auto RunBundledProgram(const Fs::path& executable, size_t slot) -> std::expected<CompileResult, Cp::Error>
 {
     CompileResult result;
     const auto k_PhaseStart = std::chrono::steady_clock::now();
@@ -114,15 +114,17 @@ std::expected<CompileResult, Cp::Error> RunBundledProgram(const Fs::path& execut
 }
 } // namespace
 
-std::expected<int, Cp::Error> RunTestCommand(ProjectReport& report, const ProjectBuild& projectBuild,
-                                             const Project::FeatureSets& featureSets, const std::string& testFilter)
+auto RunTestCommand(ProjectReport& report, const ProjectBuild& projectBuild, const Project::FeatureSets& featureSets,
+                    const std::string& testFilter) -> std::expected<int, Cp::Error>
 {
     const auto& options = projectBuild.m_Options;
     const auto& root = projectBuild.m_Root;
+    const auto k_ParseJobCount = [](const std::string& text) -> std::optional<size_t>
+    {
+        return text.empty() ? std::optional<size_t>{0} : Agni::ParseCount(text);
+    };
     const size_t k_TestWorkers =
-        !options.m_Test.m_Jobs.empty()
-            ? *Agni::ParseCount(options.m_Test.m_Jobs)
-            : (!options.m_Build.m_Jobs.empty() ? *Agni::ParseCount(options.m_Build.m_Jobs) : 0);
+        k_ParseJobCount(!options.m_Test.m_Jobs.empty() ? options.m_Test.m_Jobs : options.m_Build.m_Jobs).value_or(0);
     if (k_TestWorkers > 0)
     {
         Agni::SetFrontendJobs(k_TestWorkers);
@@ -167,6 +169,10 @@ std::expected<int, Cp::Error> RunTestCommand(ProjectReport& report, const Projec
                                                  return k_Name.find(excluded) != std::string::npos;
                                              });
                       }));
+    if (!report.m_Graph)
+    {
+        return std::unexpected(Cp::Error("PKG0010", "missing package graph"));
+    }
     const TestPackage k_Tests(*report.m_Graph);
     const std::string& packageName = report.m_Graph->m_Packages.at(report.m_Graph->m_Entry).m_Name;
     if (!k_Tests.HasAlias() && !files.empty())
@@ -180,8 +186,8 @@ std::expected<int, Cp::Error> RunTestCommand(ProjectReport& report, const Projec
     {
         report.m_Compiler.reset();
         report.m_Program.reset();
-        Cp::FeatureSets featureSets = featureSets;
-        k_Tests.AddFeatures(featureSets);
+        Cp::FeatureSets testFeatureSets = featureSets;
+        k_Tests.AddFeatures(testFeatureSets);
         std::error_code ec;
         const auto k_AbsTests = Fs::absolute(
             projectBuild.m_EffectiveBuildRoot / (options.m_Build.m_Release ? "release" : "dev") / "tests", ec);
@@ -203,7 +209,7 @@ std::expected<int, Cp::Error> RunTestCommand(ProjectReport& report, const Projec
         {
             return std::unexpected(Cp::Error("PKG0002", "cannot create tests output directory: " + ec.message()));
         }
-        const auto k_BundleRes = BuildTestBundle(projectBuild, k_Tests, featureSets, k_TestsDir, files, report);
+        const auto k_BundleRes = BuildTestBundle(projectBuild, k_Tests, testFeatureSets, k_TestsDir, files, report);
         if (!k_BundleRes)
         {
             return std::unexpected(k_BundleRes.error());
@@ -290,7 +296,7 @@ std::expected<int, Cp::Error> RunTestCommand(ProjectReport& report, const Projec
                               const uint32_t k_PoolSlot =
                                   k_DaemonPoolSize > 1 ? static_cast<uint32_t>(idx % k_DaemonPoolSize) : 0U;
                               auto compiled = projectBuild.Compile({.m_Graph = k_Graph,
-                                                                    .m_ActiveFeatures = featureSets,
+                                                                    .m_ActiveFeatures = testFeatureSets,
                                                                     .m_Destination = k_Destination,
                                                                     .m_SuppressTtyProgress = k_TtyProgress,
                                                                     .m_DaemonPoolSlot = k_PoolSlot});

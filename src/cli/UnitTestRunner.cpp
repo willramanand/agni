@@ -53,9 +53,11 @@ void PrintTestSummary(size_t passed, size_t failed, size_t skips, std::chrono::s
     std::vector<std::pair<std::chrono::steady_clock::duration, size_t>> times;
     for (const size_t k_Index : pending)
     {
-        if (began[k_Index] && ended[k_Index] && *ended[k_Index] >= *began[k_Index])
+        const auto& start = began[k_Index];
+        const auto& end = ended[k_Index];
+        if (start && end && *end >= *start)
         {
-            times.emplace_back(*ended[k_Index] - *began[k_Index], k_Index);
+            times.emplace_back(*end - *start, k_Index);
         }
     }
     constexpr size_t k_Slowest = 3;
@@ -81,11 +83,14 @@ void PrintTestSummary(size_t passed, size_t failed, size_t skips, std::chrono::s
 // worker; a panic ends that child process, which continues with the remaining
 // indices of its batch. Nonzero = build failure (emitted; `report.unit_ran`
 // false) or failed test (emitted only with `opts.fail_fast`).
-std::expected<int, Cp::Error> RunUnitTests(ProjectReport& report, const ProjectBuild& build,
-                                           const Project::FeatureSets& features, const std::string& filter,
-                                           std::size_t testWorkers)
+auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Project::FeatureSets& features,
+                  const std::string& filter, std::size_t testWorkers) -> std::expected<int, Cp::Error>
 {
     const auto& opts = build.m_Options.m_Test;
+    if (!report.m_Graph)
+    {
+        return std::unexpected(Cp::Error("PKG0010", "missing package graph"));
+    }
     const auto& entry = report.m_Graph->m_Packages.at(report.m_Graph->m_Entry);
     const auto k_Binary = build.m_EffectiveBuildRoot / (build.m_Options.m_Build.m_Release ? "release" : "dev") /
                           "tests" / (entry.m_Name + "-tests" + k_ExecutableSuffix);
@@ -185,7 +190,9 @@ std::expected<int, Cp::Error> RunUnitTests(ProjectReport& report, const ProjectB
         }
         return true;
     };
-    std::vector<size_t> pending, parallelPending, serialPending;
+    std::vector<size_t> pending;
+    std::vector<size_t> parallelPending;
+    std::vector<size_t> serialPending;
     for (size_t i = 0; i < all.size(); ++i)
     {
         if (k_MatchesFilter(all[i]))
@@ -209,7 +216,8 @@ std::expected<int, Cp::Error> RunUnitTests(ProjectReport& report, const ProjectB
     using Clock = std::chrono::steady_clock;
     const bool k_Live = Agni::progress::enabled();
     std::vector<std::string> labels;
-    std::vector<std::optional<Clock::time_point>> began, ended;
+    std::vector<std::optional<Clock::time_point>> began;
+    std::vector<std::optional<Clock::time_point>> ended;
     if (k_Live)
     {
         labels.reserve(all.size());
@@ -330,16 +338,16 @@ std::expected<int, Cp::Error> RunUnitTests(ProjectReport& report, const ProjectB
                 {
                     line.remove_suffix(1);
                 }
-                const bool begin = line.starts_with("crux-test-begin ");
-                if (begin || line.starts_with("crux-test-end "))
+                const bool k_Begin = line.starts_with("crux-test-begin ");
+                if (k_Begin || line.starts_with("crux-test-end "))
                 {
-                    const auto k_Digits = line.substr(begin ? 16 : 14);
+                    const auto k_Digits = line.substr(k_Begin ? 16 : 14);
                     const auto k_Index = Agni::ParseCount(k_Digits);
                     if (k_Index && *k_Index < all.size())
                     {
-                        (begin ? began : ended)[*k_Index] = Clock::now();
+                        (k_Begin ? began : ended)[*k_Index] = Clock::now();
                         const std::lock_guard<std::mutex> k_Lock(ioMu);
-                        if (begin)
+                        if (k_Begin)
                         {
                             Agni::progress::working_on(&labels[*k_Index]);
                         }
@@ -392,14 +400,14 @@ std::expected<int, Cp::Error> RunUnitTests(ProjectReport& report, const ProjectB
                 }
                 if (line.starts_with("crux-test-begin ") || line.starts_with("crux-test-end "))
                 {
-                    const bool begin = line.starts_with("crux-test-begin ");
-                    const auto k_ParsedIndex = Agni::ParseCount(line.substr(begin ? 16 : 14));
+                    const bool k_Begin = line.starts_with("crux-test-begin ");
+                    const auto k_ParsedIndex = Agni::ParseCount(line.substr(k_Begin ? 16 : 14));
                     if (!k_ParsedIndex)
                     {
                         continue;
                     }
                     const auto k_Index = static_cast<size_t>(*k_ParsedIndex);
-                    if (begin)
+                    if (k_Begin)
                     {
                         current = k_Index;
                         skipReason.reset();
@@ -509,9 +517,9 @@ std::expected<int, Cp::Error> RunUnitTests(ProjectReport& report, const ProjectB
             Agni::RunPool(k_Workers, k_ChunkCount,
                           [&](size_t chunkIdx)
                           {
-                              const size_t begin = chunkIdx * k_Chunk;
-                              const size_t end = std::min(begin + k_Chunk, parallelPending.size());
-                              k_RunSlice(parallelPending, begin, end);
+                              const size_t k_Begin = chunkIdx * k_Chunk;
+                              const size_t k_End = std::min(k_Begin + k_Chunk, parallelPending.size());
+                              k_RunSlice(parallelPending, k_Begin, k_End);
                               return true;
                           });
         }
@@ -526,7 +534,8 @@ std::expected<int, Cp::Error> RunUnitTests(ProjectReport& report, const ProjectB
         report.m_UnitTests.push_back(std::move(all[k_Index]));
     }
     report.m_Phases.push_back({"unit_tests", ElapsedMilliseconds(k_Start), std::nullopt});
-    size_t failed = 0, skips = 0;
+    size_t failed = 0;
+    size_t skips = 0;
     for (const auto& test : report.m_UnitTests)
     {
         failed += test.m_Status == "fail" ? 1 : 0;

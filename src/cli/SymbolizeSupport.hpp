@@ -17,8 +17,12 @@ auto SymbolizeLog(const std::filesystem::path& executable, const std::string& lo
 // symbolize` log size, image read.
 struct SymbolizeLimits
 {
-    static constexpr size_t k_Frames = 256, k_Line = 4096, k_Inlined = 64, k_SymbolizerOutput = size_t{1} << 20,
-                            k_Log = size_t{64} << 20, k_Image = size_t{1} << 30;
+    static constexpr size_t k_Frames = 256;
+    static constexpr size_t k_Line = 4096;
+    static constexpr size_t k_Inlined = 64;
+    static constexpr size_t k_SymbolizerOutput = size_t{1} << 20U;
+    static constexpr size_t k_Log = size_t{64} << 20U;
+    static constexpr size_t k_Image = size_t{1} << 30U;
     static constexpr unsigned k_TimeoutMs = 30000;
 };
 struct TraceFrame

@@ -244,7 +244,8 @@ auto Server::Completion(Document& document, const Json& params) -> Json
         // qualifier.
         const auto k_NamesSymbol = [&](const std::string& path, size_t last)
         {
-            const auto k_Owner = path.substr(0, last), k_Name = path.substr(last + 2);
+            const auto k_Owner = path.substr(0, last);
+            const auto k_Name = path.substr(last + 2);
             return std::any_of(k_Index->m_Symbols.begin(), k_Index->m_Symbols.end(),
                                [&](const auto& s)
                                {
@@ -304,24 +305,25 @@ auto Server::Completion(Document& document, const Json& params) -> Json
             switch (symbol.m_Kind)
             { // LSP SymbolKind -> CompletionItemKind
             case 12:
-                kind = FunctionItem;
+                kind = static_cast<int>(ItemKind::FunctionItem);
                 break;
             case 23:
-                kind = StructItem;
+                kind = static_cast<int>(ItemKind::StructItem);
                 break;
             case 10:
-                kind = EnumItem;
+                kind = static_cast<int>(ItemKind::EnumItem);
                 break;
             case 14:
-                kind = ConstantItem;
+                kind = static_cast<int>(ItemKind::ConstantItem);
                 break;
             case 26:
-                kind = TypeItem;
+                kind = static_cast<int>(ItemKind::TypeItem);
                 break;
             default:
                 continue;
             }
-            if (typesOnly && kind != StructItem && kind != EnumItem && kind != TypeItem)
+            if (typesOnly && kind != static_cast<int>(ItemKind::StructItem) &&
+                kind != static_cast<int>(ItemKind::EnumItem) && kind != static_cast<int>(ItemKind::TypeItem))
             {
                 continue;
             }
@@ -335,7 +337,7 @@ auto Server::Completion(Document& document, const Json& params) -> Json
             {
                 continue;
             }
-            Candidate candidate{symbol.m_Name, kind, Group::AutoImports, "import " + k_Path, {}, {}};
+            Candidate candidate{symbol.m_Name, kind, Group::AutoImports, "import " + k_Path, {}, {}, {}, 0, {}};
             if (const auto k_Whole = bound.find(*k_Module); k_Whole != bound.end())
             {
                 candidate.m_Insert = k_Whole->second + "::" + symbol.m_Name;

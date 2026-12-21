@@ -72,9 +72,9 @@ public:
         byte = std::min(byte, m_Text.size());
         const auto k_Line =
             static_cast<size_t>(std::upper_bound(m_Starts.begin(), m_Starts.end(), byte) - m_Starts.begin() - 1);
-        const auto end = std::min(byte, ContentEnd(k_Line));
+        const auto k_End = std::min(byte, ContentEnd(k_Line));
         size_t units = 0;
-        for (size_t at = m_Starts[k_Line]; at < end;)
+        for (size_t at = m_Starts[k_Line]; at < k_End;)
         {
             const auto k_Width = SequenceLength(static_cast<unsigned char>(m_Text[at]));
             units += utf8 ? k_Width : (k_Width == 4 ? 2 : 1);
@@ -106,9 +106,9 @@ public:
         }
         const auto k_Row = static_cast<size_t>(line);
         auto at = m_Starts[k_Row];
-        const auto end = ContentEnd(k_Row);
+        const auto k_End = ContentEnd(k_Row);
         int64_t units = 0;
-        while (at < end)
+        while (at < k_End)
         {
             const auto k_Width = SequenceLength(static_cast<unsigned char>(m_Text[at]));
             const int64_t k_Step = utf8 ? static_cast<int64_t>(k_Width) : (k_Width == 4 ? 2 : 1);

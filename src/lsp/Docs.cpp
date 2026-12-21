@@ -96,7 +96,7 @@ auto Docs::LookupEntry(const std::string& text, Span declaration) -> const Docs:
         if (content.size() > k_MaxCompletionDocBytes + 1)
         {
             size_t cut = k_MaxCompletionDocBytes + 1;
-            while (cut > 0 && (static_cast<unsigned char>(content[cut]) & 0xc0) == 0x80)
+            while (cut > 0 && (static_cast<unsigned char>(content[cut]) & 0xc0u) == 0x80u)
             {
                 --cut;
             }
@@ -115,7 +115,7 @@ auto Docs::LookupEntry(const std::string& text, Span declaration) -> const Docs:
     else if (result.m_Markdown.size() > k_MaxCompletionDocBytes)
     {
         size_t cut = k_MaxCompletionDocBytes;
-        while (cut > 0 && (static_cast<unsigned char>(result.m_Markdown[cut]) & 0xc0) == 0x80)
+        while (cut > 0 && (static_cast<unsigned char>(result.m_Markdown[cut]) & 0xc0u) == 0x80u)
         {
             --cut;
         }

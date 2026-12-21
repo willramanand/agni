@@ -495,7 +495,7 @@ auto Server::GenericSite(Analysis& analysis, size_t offset) -> std::optional<std
     const auto& site = k_Hit->m_Site;
     const auto& param = *site.m_Param;
     const Span k_At = k_Hit->m_At;
-    if (k_Hit->m_Projection)
+    if (k_Hit->m_Projection && analysis.m_Program)
     {
         const auto& source = analysis.m_Source->m_Text;
         const auto k_Name =

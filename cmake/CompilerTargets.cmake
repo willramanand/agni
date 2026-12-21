@@ -448,7 +448,12 @@ set_source_files_properties(
   src/lint/SourceIndex.cpp src/lint/IntegerBounds.cpp src/lint/SafetyComments.cpp
   src/lint/LocalUses.cpp src/lint/UnitRules.cpp src/lint/UnitDeclarations.cpp
   src/lint/DeclarationRules.cpp src/lint/CallableHygiene.cpp src/lint/StatementChecks.cpp
+  src/driver/ModuleSnapshots.cpp src/driver/ModuleSession.cpp
   PROPERTIES COMPILE_OPTIONS "-Wswitch-enum;-Werror")
+set_source_files_properties(
+  src/cli/SymbolizeSupport.cpp src/lsp/Docs.cpp
+  src/lsp/IntervalIndex.cpp src/driver/LinkDemands.cpp
+  PROPERTIES COMPILE_OPTIONS "-fno-exceptions;-fno-rtti;-Wswitch-enum;-Werror")
 # The no-op build check (P1c 15, D70): shared by file and project builds, no LLVM (the worker pool lives in
 # crux_frontend since P2 b3: the loader prefetches on it).
 add_library(crux_noop STATIC src/noop.cpp src/compiler_identity.cpp)
@@ -616,14 +621,7 @@ add_library(crux_codegen STATIC
   src/driver/PartitionStrategy.cpp)
 target_include_directories(crux_codegen PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(crux_codegen PUBLIC agni_partition crux_frontend crux_noop ${CMAKE_DL_LIBS} PRIVATE agni_cache_key)
-target_compile_features(crux_codegen PRIVATE cxx_std_23)
-set_target_properties(crux_codegen PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(crux_codegen PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
-set_source_files_properties(
-  src/cache/StdlibCache.cpp src/cache/StdlibEligibility.cpp
-  src/cache/StdlibFiles.cpp src/cache/StdlibObjects.cpp
-  src/cache/StdlibSummaries.cpp src/cache/SummaryReach.cpp
-  PROPERTIES COMPILE_OPTIONS "-Wswitch-enum;-Werror")
+agni_host_core(crux_codegen)
 add_library(agni_markdown STATIC src/doc/markdown/Markdown.cpp)
 target_include_directories(agni_markdown PUBLIC src)
 agni_host_core(agni_markdown)
@@ -648,9 +646,7 @@ add_library(agni_compiler OBJECT src/driver/FileSession.cpp src/driver/FileInvoc
 target_sources(agni_compiler PRIVATE src/driver/PanicGate.cpp src/driver/LayoutReport.cpp)
 target_include_directories(agni_compiler SYSTEM PRIVATE third_party/llvm/include)
 target_link_libraries(agni_compiler PUBLIC agni_count agni_doc crux_frontend crux_codegen agni_lowering agni_llvm agni_fast_x64 agni_link crux_runtime PRIVATE agni_cache_key)
-target_compile_features(agni_compiler PRIVATE cxx_std_23)
-set_target_properties(agni_compiler PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_compiler PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_compiler)
 # Both entry points support SDK-free model export. The frontend and
 # generic compiler objects have no dependency on the concrete provider.
 add_library(agni_veyl_export STATIC src/integrations/veyl/ModelExport.cpp)
@@ -659,6 +655,4 @@ target_include_directories(agni_veyl_export SYSTEM PRIVATE third_party/tomlplusp
 agni_host_core(agni_veyl_export)
 add_executable(agni_bootstrap src/cli/BootstrapMain.cpp)
 target_link_libraries(agni_bootstrap PRIVATE agni_compiler agni_veyl_export)
-target_compile_features(agni_bootstrap PRIVATE cxx_std_23)
-set_target_properties(agni_bootstrap PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_bootstrap PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_bootstrap)

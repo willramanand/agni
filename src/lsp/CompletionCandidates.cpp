@@ -93,7 +93,7 @@ class Collector
     }
     static auto Entry(std::string label, int kind, Group group, std::string detail = {}) -> Candidate
     {
-        return {std::move(label), kind, group, std::move(detail), {}, {}};
+        return {std::move(label), kind, group, std::move(detail), {}, {}, {}, 0, {}};
     }
     void Add(Candidate candidate, const Unit* owner = nullptr, Span declaration = {})
     {
@@ -139,7 +139,7 @@ class Collector
     void AddDescribed(const std::string& label, int kind, Group group, const Unit& owner, SymbolReference described,
                       std::string snippet = {})
     {
-        Add({label, kind, group, ShortDetail(std::move(described.m_Detail)), {}, std::move(snippet)}, &owner,
+        Add({label, kind, group, ShortDetail(std::move(described.m_Detail)), {}, std::move(snippet), {}, 0, {}}, &owner,
             described.m_Declaration);
     }
 
@@ -159,37 +159,42 @@ public:
         {
             for (const auto k_Keyword : k_ItemKeywords)
             {
-                Add(Entry(std::string(k_Keyword), KeywordItem, Group::Keywords));
+                Add(Entry(std::string(k_Keyword), static_cast<int>(ItemKind::KeywordItem), Group::Keywords));
             }
             return;
         }
         for (const auto k_Keyword : k_BodyKeywords)
         {
-            Add(Entry(std::string(k_Keyword), KeywordItem, Group::Keywords));
+            Add(Entry(std::string(k_Keyword), static_cast<int>(ItemKind::KeywordItem), Group::Keywords));
         }
         if (m_Snippets)
         {
             // c-unsafe-ed (manual ch. 14 convention): the block with its `// SAFETY:`
             // comment.
             Add({"unsafe { }",
-                 SnippetItem,
+                 static_cast<int>(ItemKind::SnippetItem),
                  Group::Keywords,
                  "unsafe block with a // SAFETY: comment",
                  {},
-                 "// SAFETY: ${1:why the contracts hold}\nunsafe {\n\t$0\n}"});
+                 "// SAFETY: ${1:why the contracts hold}\nunsafe {\n\t$0\n}",
+                 {},
+                 0,
+                 {}});
         }
     }
     void Locals(const std::vector<CompletionProbe::Local>& bindings)
     {
         for (const auto& local : bindings)
         {
-            Add(Entry(local.m_Name, VariableItem, Group::Locals, local.m_Detail));
+            Add(Entry(local.m_Name, static_cast<int>(ItemKind::VariableItem), Group::Locals, local.m_Detail));
         }
     }
     void AddFunction(const Unit& owner, const Function& function, const std::string& label, bool receiver)
     {
         const bool k_Method = function.m_Name.find('.') != std::string::npos;
-        AddDescribed(label, k_Method ? MethodItem : FunctionItem, Group::Items, owner, Describe(owner, function),
+        AddDescribed(label,
+                     k_Method ? static_cast<int>(ItemKind::MethodItem) : static_cast<int>(ItemKind::FunctionItem),
+                     Group::Items, owner, Describe(owner, function),
                      m_Snippets && m_CallSnippets ? CallSnippet(function, label, receiver) : std::string{});
     }
     // Group::Items of a module: everything when it is the root's own, else pub ones.
@@ -210,15 +215,16 @@ public:
             {
                 if (Visible(owner, item.m_PublicSymbol) && !item.m_Name.starts_with('$'))
                 {
-                    AddDescribed(item.m_Name, ConstantItem, Group::Items, owner, Describe(owner, item));
+                    AddDescribed(item.m_Name, static_cast<int>(ItemKind::ConstantItem), Group::Items, owner,
+                                 Describe(owner, item));
                 }
             }
             for (const auto& item : module.m_Globals)
             {
                 if (Visible(owner, item.m_PublicSymbol))
                 {
-                    Add(Entry(item.m_Name, VariableItem, Group::Items, GlobalDetail(item)), &owner,
-                        IdentifierSpan(owner.m_Source->m_Text, item.m_Span, item.m_Name));
+                    Add(Entry(item.m_Name, static_cast<int>(ItemKind::VariableItem), Group::Items, GlobalDetail(item)),
+                        &owner, IdentifierSpan(owner.m_Source->m_Text, item.m_Span, item.m_Name));
                 }
             }
         }
@@ -232,21 +238,24 @@ public:
         {
             if (Visible(owner, item.m_PublicSymbol))
             {
-                AddDescribed(item.m_Name, StructItem, Group::Items, owner, Describe(owner, item));
+                AddDescribed(item.m_Name, static_cast<int>(ItemKind::StructItem), Group::Items, owner,
+                             Describe(owner, item));
             }
         }
         for (const auto& item : module.m_Enumerations)
         {
             if (Visible(owner, item.m_PublicSymbol))
             {
-                AddDescribed(item.m_Name, EnumItem, Group::Items, owner, Describe(owner, item));
+                AddDescribed(item.m_Name, static_cast<int>(ItemKind::EnumItem), Group::Items, owner,
+                             Describe(owner, item));
             }
         }
         for (const auto& item : module.m_Aliases)
         {
             if (Visible(owner, item.m_PublicSymbol))
             {
-                AddDescribed(item.m_Name, TypeItem, Group::Items, owner, Describe(owner, item));
+                AddDescribed(item.m_Name, static_cast<int>(ItemKind::TypeItem), Group::Items, owner,
+                             Describe(owner, item));
             }
         }
         if (&owner != &m_Root)
@@ -261,7 +270,7 @@ public:
         for (const auto& [k_Name, k_Index] : m_Root.m_Imports)
         {
             const auto& owner = *m_Program.m_Units.at(k_Index);
-            Add(Entry(k_Name, ModuleItem, Group::Modules, DescribeModule(owner).m_Detail));
+            Add(Entry(k_Name, static_cast<int>(ItemKind::ModuleItem), Group::Modules, DescribeModule(owner).m_Detail));
         }
     }
     // The names `from` binds by symbol import; `reexported_only` = its `pub
@@ -297,20 +306,23 @@ public:
                         k_At != module.m_ConstantIndex->end())
                     {
                         const auto& item = module.m_Constants.at(k_At->second);
-                        AddDescribed(k_Name, ConstantItem, Group::Items, owner, Describe(owner, item));
+                        AddDescribed(k_Name, static_cast<int>(ItemKind::ConstantItem), Group::Items, owner,
+                                     Describe(owner, item));
                     }
                 }
                 break;
             case Kind::Structure:
                 if (const auto k_At = m_Program.m_Structures->find(k_Key); k_At != m_Program.m_Structures->end())
                 {
-                    AddDescribed(k_Name, StructItem, Group::Items, owner, Describe(owner, *k_At->second));
+                    AddDescribed(k_Name, static_cast<int>(ItemKind::StructItem), Group::Items, owner,
+                                 Describe(owner, *k_At->second));
                 }
                 break;
             case Kind::Enumeration:
                 if (const auto k_At = m_Program.m_Enumerations->find(k_Key); k_At != m_Program.m_Enumerations->end())
                 {
-                    AddDescribed(k_Name, EnumItem, Group::Items, owner, Describe(owner, *k_At->second));
+                    AddDescribed(k_Name, static_cast<int>(ItemKind::EnumItem), Group::Items, owner,
+                                 Describe(owner, *k_At->second));
                 }
                 break;
             case Kind::Alias:
@@ -320,12 +332,14 @@ public:
                         k_At != module.m_AliasIndex->end())
                     {
                         const auto& item = module.m_Aliases.at(k_At->second);
-                        AddDescribed(k_Name, TypeItem, Group::Items, owner, Describe(owner, item));
+                        AddDescribed(k_Name, static_cast<int>(ItemKind::TypeItem), Group::Items, owner,
+                                     Describe(owner, item));
                     }
                 }
                 break;
             case Kind::Interface: // D733: `import std::ops::Add;`
-                Add(Entry(k_Name, InterfaceItem, Group::Items, "interface " + k_Symbol.m_Name));
+                Add(Entry(k_Name, static_cast<int>(ItemKind::InterfaceItem), Group::Items,
+                          "interface " + k_Symbol.m_Name));
                 break;
             case Kind::Static: // HX1.4 (L13): `import m::COUNTER;`
                 if (values)
@@ -334,7 +348,8 @@ public:
                     {
                         if (item.m_Name == k_Symbol.m_Name)
                         {
-                            Add(Entry(k_Name, VariableItem, Group::Items, GlobalDetail(item)));
+                            Add(Entry(k_Name, static_cast<int>(ItemKind::VariableItem), Group::Items,
+                                      GlobalDetail(item)));
                             break;
                         }
                     }
@@ -364,7 +379,7 @@ public:
         Imports(false);
         for (const auto k_Type : k_BuiltinTypes)
         {
-            Add(Entry(std::string(k_Type), KeywordItem, Group::Keywords));
+            Add(Entry(std::string(k_Type), static_cast<int>(ItemKind::KeywordItem), Group::Keywords));
         }
     }
     void Members(const std::string& key, bool array, bool staticOnly)
@@ -372,17 +387,23 @@ public:
         if (array && !staticOnly)
         {
             Add({"len",
-                 MethodItem,
+                 static_cast<int>(ItemKind::MethodItem),
                  Group::Items,
                  "fn len(): usize",
                  {},
-                 m_Snippets && m_CallSnippets ? "len()$0" : ""});
+                 m_Snippets && m_CallSnippets ? "len()$0" : "",
+                 {},
+                 0,
+                 {}});
             Add({"enumerate",
-                 MethodItem,
+                 static_cast<int>(ItemKind::MethodItem),
                  Group::Items,
                  "fn enumerate() (for-in head)",
                  {},
-                 m_Snippets && m_CallSnippets ? "enumerate()$0" : ""});
+                 m_Snippets && m_CallSnippets ? "enumerate()$0" : "",
+                 {},
+                 0,
+                 {}});
         } // L1 (D-C205): no `slice` method; `xs[a..b]` slices
         if (!staticOnly)
         {
@@ -408,20 +429,26 @@ public:
                         {
                             const auto k_Ename = DisplayType(enumeration.m_Type);
                             Add({"from_raw",
-                                 MethodItem,
+                                 static_cast<int>(ItemKind::MethodItem),
                                  Group::Items,
                                  "fn from_raw(raw: " + k_Repr + "): " + k_Ename + '?',
                                  {},
-                                 m_Snippets && m_CallSnippets ? "from_raw($1)$0" : ""});
+                                 m_Snippets && m_CallSnippets ? "from_raw($1)$0" : "",
+                                 {},
+                                 0,
+                                 {}});
                         }
                         else
                         {
                             Add({"raw",
-                                 MethodItem,
+                                 static_cast<int>(ItemKind::MethodItem),
                                  Group::Items,
                                  "fn raw(): " + k_Repr,
                                  {},
-                                 m_Snippets && m_CallSnippets ? "raw()$0" : ""});
+                                 m_Snippets && m_CallSnippets ? "raw()$0" : "",
+                                 {},
+                                 0,
+                                 {}});
                         }
                     }
                     const auto k_Prefix = enumeration.m_Name + '.';
@@ -445,7 +472,7 @@ public:
                 const auto k_OwnerName = DisplayType(structure.m_Type);
                 for (const auto& field : structure.m_Fields)
                 {
-                    Add(Entry(field.m_Name, FieldItem, Group::Items,
+                    Add(Entry(field.m_Name, static_cast<int>(ItemKind::FieldItem), Group::Items,
                               k_OwnerName + "." + field.m_Name + ": " + DisplayType(field.m_Type)));
                 }
             }
@@ -462,18 +489,22 @@ public:
             {
                 if (Visible(*owner, field.m_PublicSymbol))
                 {
-                    AddDescribed(field.m_Name, FieldItem, Group::Items, *owner, Describe(*owner, structure, field));
+                    AddDescribed(field.m_Name, static_cast<int>(ItemKind::FieldItem), Group::Items, *owner,
+                                 Describe(*owner, structure, field));
                 }
             }
         }
         if (!staticOnly && (structure.m_Name == "Slice" || structure.m_Name == "SliceMut"))
         {
             Add({"enumerate",
-                 MethodItem,
+                 static_cast<int>(ItemKind::MethodItem),
                  Group::Items,
                  "fn enumerate() (for-in head)",
                  {},
-                 m_Snippets && m_CallSnippets ? "enumerate()$0" : ""});
+                 m_Snippets && m_CallSnippets ? "enumerate()$0" : "",
+                 {},
+                 0,
+                 {}});
         }
         const auto k_Prefix = structure.m_Name + '.';
         for (const auto& item : owner->m_Module.m_Functions)
@@ -519,7 +550,15 @@ public:
                     detail.append(k_Orders);
                 }
                 detail.append(")").append(op.result);
-                Add({std::move(name), MethodItem, Group::Items, std::move(detail), {}, {}});
+                Add({std::move(name),
+                     static_cast<int>(ItemKind::MethodItem),
+                     Group::Items,
+                     std::move(detail),
+                     {},
+                     {},
+                     {},
+                     0,
+                     {}});
             }
         }
     }
@@ -592,8 +631,8 @@ public:
         }
         for (size_t i = 0; i < enumeration.m_Variants.size(); ++i)
         {
-            AddDescribed(enumeration.m_Variants[i].m_Name, EnumMemberItem, Group::Items, *owner,
-                         Describe(*owner, enumeration, i));
+            AddDescribed(enumeration.m_Variants[i].m_Name, static_cast<int>(ItemKind::EnumMemberItem), Group::Items,
+                         *owner, Describe(*owner, enumeration, i));
         }
     }
     void InitializerFields(const std::string& key, const std::vector<std::string>& given)
@@ -614,7 +653,8 @@ public:
             if (Visible(*owner, field.m_PublicSymbol) &&
                 std::find(given.begin(), given.end(), field.m_Name) == given.end())
             {
-                AddDescribed(field.m_Name, FieldItem, Group::Items, *owner, Describe(*owner, structure, field));
+                AddDescribed(field.m_Name, static_cast<int>(ItemKind::FieldItem), Group::Items, *owner,
+                             Describe(*owner, structure, field));
             }
         }
     }

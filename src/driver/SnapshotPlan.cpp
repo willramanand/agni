@@ -20,6 +20,7 @@
 #include "base/FileMetadata.hpp"
 #include "base/Hash.hpp"
 #include "borrow/Check.hpp"
+#include "cache/DigestBytes.hpp"
 #include "cache/KeyFile.hpp"
 #include "cache/snapshot/PackageStore.hpp"
 #include "cache/snapshot/PackageSurface.hpp"
@@ -97,7 +98,7 @@ auto PackageOrder(const SourcePlan& plan) -> std::vector<std::string>
         state[pkgId] = 1;
         std::vector<std::string> depIds;
         depIds.reserve(k_Pit->second.m_Dependencies.size());
-        for (const auto& [k__, k_TargetId] : k_Pit->second.m_Dependencies)
+        for (const auto& [k_Alias, k_TargetId] : k_Pit->second.m_Dependencies)
         {
             depIds.push_back(k_TargetId);
         }
@@ -110,7 +111,7 @@ auto PackageOrder(const SourcePlan& plan) -> std::vector<std::string>
         state[pkgId] = 2;
         order.push_back(pkgId);
     };
-    for (const auto& [k_PkgId, k__] : plan.m_Packages)
+    for (const auto& [k_PkgId, k_Pkg] : plan.m_Packages)
     {
         if (k_PkgId != plan.m_EntryPackage)
         {
@@ -295,8 +296,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
         // Key `.cxmod` filename by `std_snap_ctx_digest` (which binds
         // `std_root_canon`) so distinct worktrees sharing `AGNI_STD_CACHE` never
         // overwrite each other's snapshot.
-        m_StdSnapKey = StdlibCache::SummaryContextKey(
-            sec, std::string_view(reinterpret_cast<const char*>(m_StdSnapCtxDigest.data()), k_HashSize));
+        m_StdSnapKey = StdlibCache::SummaryContextKey(sec, CacheInternal::DigestBytes(m_StdSnapCtxDigest));
         if (m_StdCache && m_StdCache->Enabled())
         {
             // The main loader starts later. Include this lookup in its total too.
@@ -375,8 +375,8 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                     const std::string k_PkgCtx = PackageContext(k_CommonPkgCtx, depId, depPkg);
                     const Digest k_BaseCtxDigest = PackageSnapshotContextDigest(k_PkgCtx, depId, k_DepCanonRoot, {});
                     pkgSurfaceKeys[depId] = k_BaseCtxDigest;
-                    const Digest k_SlotKey = StdlibCache::SummaryContextKey(
-                        sec, std::string_view(reinterpret_cast<const char*>(k_BaseCtxDigest.data()), k_HashSize));
+                    const Digest k_SlotKey =
+                        StdlibCache::SummaryContextKey(sec, CacheInternal::DigestBytes(k_BaseCtxDigest));
                     const std::string k_SlotFilename = ToHex(k_SlotKey) + ".cxpkgmod";
                     const Fs::path k_SlotPath = k_PkgCacheDir / k_SlotFilename;
 

@@ -367,8 +367,12 @@ auto Server::DiagnosticHover(Analysis& analysis, size_t offset) const -> std::op
                                  });
     const auto& diagnostic = k_Id < source.m_Diagnostics.size() ? source.m_Diagnostics[k_Id]
                                                                 : source.m_Warnings[k_Id - source.m_Diagnostics.size()];
-    return std::pair{diagnostic.m_Span,
-                     explain_markdown(*explain_diagnostic(diagnostic.m_Code), ManualUri(source.m_Path))};
+    const auto k_Explained = explain_diagnostic(diagnostic.m_Code);
+    if (!k_Explained)
+    {
+        return std::nullopt;
+    }
+    return std::pair{diagnostic.m_Span, explain_markdown(*k_Explained, ManualUri(source.m_Path))};
 }
 void Server::Publish(Document& document)
 {

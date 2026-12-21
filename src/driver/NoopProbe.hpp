@@ -16,7 +16,7 @@ enum class IrFault;
 // supply the entry bytes and cache material needed by subsequent stages.
 struct NoopProbe
 {
-    NoopProbe(const FileRequest& options, const NoopRequest& request, Timings& timings, IrFault fault);
+    NoopProbe(const FileRequest& fileRequest, const NoopRequest& request, Timings& timings, IrFault fault);
     std::optional<Digest> m_SecretValue;
     std::optional<BoundedRead> m_EntryRead;
     std::optional<NoopHit> m_Hit;

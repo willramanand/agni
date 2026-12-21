@@ -1,5 +1,3 @@
-#include "diagnostics/Diagnostic.hpp"
-#include "diagnostics/Recovery.hpp"
 #include "driver/Information.hpp"
 
 #include <cstddef>
@@ -10,6 +8,8 @@
 
 #include "cli/CliHelp.hpp"
 #include "config.hpp"
+#include "diagnostics/Diagnostic.hpp"
+#include "diagnostics/Recovery.hpp"
 #include "driver/FileRequest.hpp"
 #include "language/feature_inventory.inc"
 #include "noop.hpp"

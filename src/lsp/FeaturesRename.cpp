@@ -72,15 +72,15 @@ auto InComment(const TextScan& scan, size_t at) -> bool
 {
     const auto* token = at == 0 ? nullptr : TokenFrom(scan, at - 1);
     return token &&
-           (at < token->m_Span.m_End || (token->m_Kind == ScanToken::LineComment && at == token->m_Span.m_End));
+           (at < token->m_Span.m_End || (token->m_Kind == ScanToken::Kind::LineComment && at == token->m_Span.m_End));
 }
 // The start of the `//` or `/* */` comment holding byte `at`, or npos (code or
 // a text literal).
 auto CommentHolding(const TextScan& scan, size_t at) -> size_t
 {
     const auto* token = TokenFrom(scan, at);
-    return token && token->m_Kind != ScanToken::String && at < token->m_Span.m_End ? token->m_Span.m_Start
-                                                                                   : std::string::npos;
+    return token && token->m_Kind != ScanToken::Kind::String && at < token->m_Span.m_End ? token->m_Span.m_Start
+                                                                                         : std::string::npos;
 }
 // `m::name`: the site's own qualifier picks its module, so the bare new name
 // cannot capture it. A symbol import (`import m::name;`) binds `name` in the
@@ -122,12 +122,12 @@ auto Qualified(const std::string& text, const TextScan& scan, Span span) -> bool
     {
         from -= 2; // the `::`
         k_SkipBack(from);
-        const auto end = from;
+        const auto k_End = from;
         while (from > 0 && Word(text[from - 1]))
         {
             --from;
         }
-        if (from == end)
+        if (from == k_End)
         {
             return true; // `::` without a segment before it
         }
@@ -179,7 +179,7 @@ auto Server::FindRenameTarget(Document& document, const Json& params) -> std::op
 {
     const auto k_Refuse = [&](std::string why) -> std::optional<RenameTarget>
     {
-        m_Failure.emplace(RequestFailed, "cannot rename: " + std::move(why));
+        m_Failure.emplace(static_cast<int>(ProtocolError::RequestFailed), "cannot rename: " + std::move(why));
         return std::nullopt;
     };
     if (!Current(document))
@@ -271,7 +271,7 @@ auto Server::Rename(Document& document, const Json& params) -> Json
     const auto& name = *params.StringAt("newName");
     const auto k_Refuse = [&](std::string why) -> Json
     {
-        m_Failure.emplace(RequestFailed, "cannot rename: " + std::move(why));
+        m_Failure.emplace(static_cast<int>(ProtocolError::RequestFailed), "cannot rename: " + std::move(why));
         return {};
     };
     if (ReservedWord(name))
@@ -503,7 +503,7 @@ auto Server::Rename(Document& document, const Json& params) -> Json
     // `changes` map (uri -> edits).
     auto changes = Json::Array();
     auto byUri = Json::Object();
-    LineIndex* lines = nullptr;
+    const LineIndex* lines = nullptr;
     std::unique_ptr<LineIndex> owned;
     Json edits;
     std::string currentKey;

@@ -25,7 +25,7 @@ namespace Agni
 {
 namespace
 {
-auto ReportDaemonStatus(int argc, char** argv) -> int
+auto ReportDaemonStatus(int argc, char* const* argv) -> int
 {
     bool json = false;
     for (int i = 2; i < argc; ++i)

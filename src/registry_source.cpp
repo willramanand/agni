@@ -255,10 +255,10 @@ std::expected<fs::path, Error> try_registry_config_dir() {
         return *local / "agni";
     }
 #else
-    if (const auto xdg = abs_env_path("XDG_CONFIG_HOME")) {
+    if (const auto xdg = AbsEnvPath("XDG_CONFIG_HOME")) {
         return *xdg / "agni";
     }
-    if (const auto home = abs_env_path("HOME")) {
+    if (const auto home = AbsEnvPath("HOME")) {
         return *home / ".config" / "agni";
     }
 #endif

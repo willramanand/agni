@@ -49,7 +49,7 @@ void SessionSnapshots::Start()
         m_Hydration = std::make_shared<StdSnapshotHydration>();
     }
 }
-auto SessionSnapshots::Resolve(bool isStd, const std::string& packageId, const StdSnapshot*& outBundle,
+auto SessionSnapshots::Resolve(bool isStd, const std::string& package, const StdSnapshot*& outBundle,
                                Fs::path& outRoot) const -> bool
 {
     if (isStd)
@@ -62,12 +62,12 @@ auto SessionSnapshots::Resolve(bool isStd, const std::string& packageId, const S
         outRoot = ShippedStdRoot();
         return true;
     }
-    if (!m_Packages || !m_Roots || packageId.empty())
+    if (!m_Packages || !m_Roots || package.empty())
     {
         return false;
     }
-    const auto k_Sit = m_Packages->find(packageId);
-    const auto k_Rit = m_Roots->find(packageId);
+    const auto k_Sit = m_Packages->find(package);
+    const auto k_Rit = m_Roots->find(package);
     if (k_Sit == m_Packages->end() || !k_Sit->second || k_Rit == m_Roots->end() || k_Rit->second.empty())
     {
         return false;
@@ -118,10 +118,11 @@ auto SessionSnapshots::Read(bool isStd, const std::string& package, const Fs::pa
         return false;
     }
     auto source = std::make_unique<Source>();
-    ModuleLinks links(new DeferredModuleLinks{}, DeleteModuleLinks{[](DeferredModuleLinks* payload) noexcept
-                                                                   {
-                                                                       delete payload;
-                                                                   }});
+    ModuleLinks links(new DeferredModuleLinks{},
+                      DeleteModuleLinks{[](DeferredModuleLinks* payload) noexcept
+                                        {
+                                            std::default_delete<DeferredModuleLinks>{}(payload);
+                                        }});
     if (!bundle->DecodeUnit(*k_Index, canonical, *source, destination.m_Module, destination.m_Inactive,
                             links->m_Fixups))
     {
@@ -133,16 +134,16 @@ auto SessionSnapshots::Read(bool isStd, const std::string& package, const Fs::pa
     return true;
 }
 
-void SessionSnapshots::EnqueueDependencies(const Fs::path& seedPath, const std::string& package, bool isStdSeed,
+void SessionSnapshots::EnqueueDependencies(const Fs::path& seed, const std::string& package, bool isStd,
                                            std::set<Fs::path>& seen, std::vector<ModuleCandidate>& wave) const
 {
     const StdSnapshot* bundle = nullptr;
     Fs::path snapRoot;
-    if (!Resolve(isStdSeed, package, bundle, snapRoot) || !WithinRoot(seedPath, snapRoot))
+    if (!Resolve(isStd, package, bundle, snapRoot) || !WithinRoot(seed, snapRoot))
     {
         return;
     }
-    const Fs::path k_Rel = seedPath.lexically_relative(snapRoot);
+    const Fs::path k_Rel = seed.lexically_relative(snapRoot);
     if (k_Rel.empty() || *k_Rel.begin() == "..")
     {
         return;
@@ -167,7 +168,7 @@ void SessionSnapshots::EnqueueDependencies(const Fs::path& seedPath, const std::
             const Fs::path k_DepPath = snapRoot / bundle->m_Units[*k_DepIdx].m_RelPath;
             if (seen.insert(k_DepPath).second)
             {
-                wave.push_back({k_DepPath, package, isStdSeed});
+                wave.push_back({k_DepPath, package, isStd});
                 stack.push_back(*k_DepIdx);
             }
         }
@@ -211,15 +212,15 @@ void SessionSnapshots::Trim(size_t size)
         m_Hydration->m_UnitFixups.resize(size);
     }
 }
-void SessionSnapshots::Finish(Program& program, DiscoveredRoutes& discoveredExportRoutes)
+void SessionSnapshots::Finish(Program& program, DiscoveredRoutes& routes)
 {
-    if (!discoveredExportRoutes.empty())
+    if (!routes.empty())
     {
         if (!m_Hydration)
         {
             m_Hydration = std::make_shared<StdSnapshotHydration>();
         }
-        for (auto& [k__, route] : discoveredExportRoutes)
+        for (auto& [k_Key, route] : routes)
         {
             m_Hydration->m_ExportRoutes.push_back(std::move(route));
         }

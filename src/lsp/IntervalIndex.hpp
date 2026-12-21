@@ -42,7 +42,8 @@ auto LowestRank(const std::vector<size_t>& ids, Rank rank) -> size_t
     size_t best = ids.front();
     for (const size_t k_Id : ids)
     {
-        const auto k_Value = rank(k_Id), k_BestValue = rank(best);
+        const auto k_Value = rank(k_Id);
+        const auto k_BestValue = rank(best);
         if (k_Value < k_BestValue || (k_Value == k_BestValue && k_Id < best))
         {
             best = k_Id;

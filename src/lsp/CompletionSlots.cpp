@@ -53,14 +53,14 @@ auto InterfaceFrom(const Program& program, const Unit& unit, const std::string& 
 
 // UA.7: annotation completion after `@m::` / `@m::Prefix` filtered by site
 // target.
-enum AnnTarget : uint8_t
+enum class AnnTarget : uint8_t
 {
-    AnnStruct = 1U << 0,
-    AnnEnum = 1U << 1,
-    AnnField = 1U << 2,
-    AnnVariant = 1U << 3,
-    AnnFn = 1U << 4,
-    AnnAsync = 1U << 5,
+    Struct = 1U << 0U,
+    Enum = 1U << 1U,
+    Field = 1U << 2U,
+    Variant = 1U << 3U,
+    Fn = 1U << 4U,
+    Async = 1U << 5U,
 };
 
 auto EnclosingDeclKeyword(const std::string& text, const TextScan& scan, int32_t frame) -> char
@@ -72,7 +72,9 @@ auto EnclosingDeclKeyword(const std::string& text, const TextScan& scan, int32_t
     const auto& cur = scan.m_Frames[static_cast<size_t>(frame)];
     const size_t k_Limit = cur.m_Parent >= 0 ? scan.m_Frames[static_cast<size_t>(cur.m_Parent)].m_Start + 1 : 0;
     size_t p = cur.m_Start;
-    size_t parens = 0, brackets = 0, angles = 0;
+    size_t parens = 0;
+    size_t brackets = 0;
+    size_t angles = 0;
     while (p > k_Limit)
     {
         const char k_C = text[p - 1];
@@ -170,11 +172,11 @@ auto AnnotationTargetMask(const std::string& text, size_t start, size_t end, con
         const char k_Kind = EnclosingDeclKeyword(text, k_Ts, frame);
         if (k_Kind == 's')
         {
-            return AnnField;
+            return static_cast<uint8_t>(AnnTarget::Field);
         }
         if (k_Kind == 'e')
         {
-            return AnnVariant;
+            return static_cast<uint8_t>(AnnTarget::Variant);
         }
         int32_t parent = k_Ts.m_Frames[static_cast<size_t>(frame)].m_Parent;
         while (parent >= 0 && k_Ts.m_Frames[static_cast<size_t>(parent)].m_Open != '{')
@@ -183,7 +185,7 @@ auto AnnotationTargetMask(const std::string& text, size_t start, size_t end, con
         }
         if (parent >= 0 && EnclosingDeclKeyword(text, k_Ts, parent) == 'e')
         {
-            return AnnField;
+            return static_cast<uint8_t>(AnnTarget::Field);
         }
         return 0x1FU;
     }
@@ -306,15 +308,17 @@ auto AnnotationTargetMask(const std::string& text, size_t start, size_t end, con
             const std::string_view k_Word(text.data() + k_Wstart, p - k_Wstart);
             if (k_Word == "struct" || k_Word == "union")
             {
-                return AnnStruct;
+                return static_cast<uint8_t>(AnnTarget::Struct);
             }
             if (k_Word == "enum")
             {
-                return AnnEnum;
+                return static_cast<uint8_t>(AnnTarget::Enum);
             }
             if (k_Word == "fn")
             {
-                return async ? AnnFn | AnnAsync : AnnFn;
+                return async ? static_cast<uint8_t>(static_cast<unsigned>(AnnTarget::Fn) |
+                                                    static_cast<unsigned>(AnnTarget::Async))
+                             : static_cast<uint8_t>(AnnTarget::Fn);
             }
             async = async || k_Word == "async";
             if (k_Word == "pub" || k_Word == "c" || k_Word == "ref" || k_Word == "reflect" || k_Word == "linear" ||
@@ -327,7 +331,8 @@ auto AnnotationTargetMask(const std::string& text, size_t start, size_t end, con
         }
         break;
     }
-    return AnnStruct | AnnEnum | AnnFn | AnnAsync;
+    return static_cast<uint8_t>(static_cast<unsigned>(AnnTarget::Struct) | static_cast<unsigned>(AnnTarget::Enum) |
+                                static_cast<unsigned>(AnnTarget::Fn) | static_cast<unsigned>(AnnTarget::Async));
 }
 
 } // namespace
@@ -374,11 +379,11 @@ auto FindConformanceSlot(const std::string& text, size_t start, std::string* own
     }
     if (k_Word.empty() && k_Before == start && k_Before > 0 && text[k_Before - 1] == '.')
     {
-        const auto end = k_Before - 1;
-        const auto k_ReceiverStart = WordBack(text, end);
-        if (k_ReceiverStart < end && WordBefore(text, k_ReceiverStart).first == "fn")
+        const auto k_End = k_Before - 1;
+        const auto k_ReceiverStart = WordBack(text, k_End);
+        if (k_ReceiverStart < k_End && WordBefore(text, k_ReceiverStart).first == "fn")
         {
-            *owner = text.substr(k_ReceiverStart, end - k_ReceiverStart);
+            *owner = text.substr(k_ReceiverStart, k_End - k_ReceiverStart);
             return ConformanceSlot::Method;
         }
     }
@@ -389,13 +394,25 @@ auto ConformanceCandidates(const Analysis& analysis, ConformanceSlot slot, const
     -> std::vector<Candidate>
 {
     std::vector<Candidate> out;
+    if (!analysis.m_Program || analysis.m_Program->m_Units.empty())
+    {
+        return out;
+    }
     const auto& program = *analysis.m_Program;
     const auto& root = *program.m_Units.front();
     if (slot == ConformanceSlot::Interface)
     {
         for (const auto& interface : root.m_Module.m_Interfaces)
         {
-            out.push_back({interface.m_Name, InterfaceItem, Group::Items, "interface " + interface.m_Name, {}, {}});
+            out.push_back({interface.m_Name,
+                           static_cast<int>(ItemKind::InterfaceItem),
+                           Group::Items,
+                           "interface " + interface.m_Name,
+                           {},
+                           {},
+                           {},
+                           0,
+                           {}});
         }
         // Whole-module imports: `alias::I` for each pub interface (spelled like a
         // bound).
@@ -425,15 +442,26 @@ auto ConformanceCandidates(const Analysis& analysis, ConformanceSlot slot, const
                 if (interface.m_PublicSymbol)
                 {
                     out.push_back({binding + "::" + interface.m_Name,
-                                   InterfaceItem,
+                                   static_cast<int>(ItemKind::InterfaceItem),
                                    Group::Items,
                                    "interface " + interface.m_Name,
                                    {},
+                                   {},
+                                   {},
+                                   0,
                                    {}});
                 }
             }
         }
-        out.push_back({"unsafe", KeywordItem, Group::Keywords, "unsafe conformance marker (Share / Transfer)", {}, {}});
+        out.push_back({"unsafe",
+                       static_cast<int>(ItemKind::KeywordItem),
+                       Group::Keywords,
+                       "unsafe conformance marker (Share / Transfer)",
+                       {},
+                       {},
+                       {},
+                       0,
+                       {}});
         return out;
     }
     // Method slot: requirements of the owner's conformances with no `fn owner.m`
@@ -464,10 +492,13 @@ auto ConformanceCandidates(const Analysis& analysis, ConformanceSlot slot, const
             if (!have.contains(requirement.m_Name) && offered.insert(requirement.m_Name).second)
             {
                 out.push_back({requirement.m_Name,
-                               MethodItem,
+                               static_cast<int>(ItemKind::MethodItem),
                                Group::Locals,
                                "unmet requirement of " + interface->m_Name,
                                {},
+                               {},
+                               {},
+                               0,
                                {}});
             }
         }
@@ -477,7 +508,8 @@ auto ConformanceCandidates(const Analysis& analysis, ConformanceSlot slot, const
         auto detail = "fn " + owner;
         detail += '.';
         detail += name;
-        out.push_back({name, MethodItem, Group::Items, std::move(detail), {}, {}});
+        out.push_back(
+            {name, static_cast<int>(ItemKind::MethodItem), Group::Items, std::move(detail), {}, {}, {}, 0, {}});
     }
     return out;
 }
@@ -531,28 +563,28 @@ auto AnnotationCandidates(const Program& program, const Unit& root, const std::s
     std::set<std::string> seen;
     Docs docs;
     const bool k_Reserved = Annotations::ReservedNamespace(qualifier);
-    if (k_Reserved || (qualifier == "task" && (mask & AnnAsync)))
+    if (k_Reserved || (qualifier == "task" && (mask & static_cast<uint8_t>(AnnTarget::Async))))
     {
         unsigned builtinMask = 0;
-        if (mask & AnnStruct)
+        if (mask & static_cast<uint8_t>(AnnTarget::Struct))
         {
             builtinMask |= Annotations::Target::k_Struct | Annotations::Target::k_CStruct |
                            Annotations::Target::k_CUnion | Annotations::Target::k_Declaration;
         }
-        if (mask & AnnEnum)
+        if (mask & static_cast<uint8_t>(AnnTarget::Enum))
         {
             builtinMask |= Annotations::Target::k_Enum | Annotations::Target::k_Declaration;
         }
-        if (mask & AnnField)
+        if (mask & static_cast<uint8_t>(AnnTarget::Field))
         {
             builtinMask |=
                 Annotations::Target::k_Field | Annotations::Target::k_GpuField | Annotations::Target::k_CField;
         }
-        if (mask & AnnVariant)
+        if (mask & static_cast<uint8_t>(AnnTarget::Variant))
         {
             builtinMask |= Annotations::Target::k_Variant;
         }
-        if (mask & AnnFn)
+        if (mask & static_cast<uint8_t>(AnnTarget::Fn))
         {
             builtinMask |=
                 Annotations::Target::k_Function | Annotations::Target::k_CFunction | Annotations::Target::k_Declaration;
@@ -563,10 +595,13 @@ auto AnnotationCandidates(const Program& program, const Unit& root, const std::s
                 seen.insert(std::string(entry.m_Name)).second)
             {
                 out.push_back({std::string(entry.m_Name),
-                               StructItem,
+                               static_cast<int>(ItemKind::StructItem),
                                Group::Items,
                                "@" + std::string(entry.m_Space) + "::" + std::string(entry.m_Name),
                                std::string(entry.m_Attaches),
+                               {},
+                               {},
+                               0,
                                {}});
             }
         }
@@ -597,8 +632,15 @@ auto AnnotationCandidates(const Program& program, const Unit& root, const std::s
         std::string doc = described.m_Declaration.m_End > described.m_Declaration.m_Start && owner.m_Source
                               ? docs(owner.m_Source->m_Text, described.m_Declaration)
                               : std::string{};
-        out.push_back(
-            {label, StructItem, Group::Items, ShortDetail(std::move(described.m_Detail)), std::move(doc), {}});
+        out.push_back({label,
+                       static_cast<int>(ItemKind::StructItem),
+                       Group::Items,
+                       ShortDetail(std::move(described.m_Detail)),
+                       std::move(doc),
+                       {},
+                       {},
+                       0,
+                       {}});
     };
     for (const auto& st : targetUnit->m_Module.m_Structures)
     {

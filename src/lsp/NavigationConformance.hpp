@@ -1,5 +1,4 @@
-#ifndef AGNI_SRC_LSP_NAVIGATION_CONFORMANCE_H_
-#define AGNI_SRC_LSP_NAVIGATION_CONFORMANCE_H_
+#pragma once
 
 #include <cstddef>
 #include <optional>
@@ -37,5 +36,3 @@ auto FindConformanceSite(const Analysis& analysis, size_t offset) -> std::option
 auto InterfaceImplMethods(const std::optional<Program>& program, const SymbolReference& found) -> std::vector<Location>;
 
 } // namespace Agni::Lsp
-
-#endif // AGNI_SRC_LSP_NAVIGATION_CONFORMANCE_H_

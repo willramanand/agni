@@ -5,5 +5,5 @@
 // recipes.
 namespace Agni::Lsp
 {
-auto RunLanguageServer(int argc, char** argv) -> int;
+auto RunLanguageServer(int argc, const char* const* argv) -> int;
 } // namespace Agni::Lsp

@@ -150,7 +150,7 @@ auto DiscoverVendorStageIncludes(const Fs::path& pkgRoot, const Fs::path& exeDir
     return result;
 }
 
-std::expected<std::vector<Fs::path>, Cp::Error> CollectPkgCSourceIncludeDirs(const Cp::Package& pkg)
+auto CollectPkgCSourceIncludeDirs(const Cp::Package& pkg) -> std::expected<std::vector<Fs::path>, Cp::Error>
 {
     std::vector<Fs::path> out;
     std::error_code ec;
@@ -208,8 +208,8 @@ std::expected<std::vector<Fs::path>, Cp::Error> CollectPkgCSourceIncludeDirs(con
     return out;
 }
 
-Cp::CInteropConfig MergeCInteropConfig(const Cp::CInteropConfig& base, const Cp::CInteropConfig* over,
-                                       bool overrideLists)
+auto MergeCInteropConfig(const Cp::CInteropConfig& base, const Cp::CInteropConfig* over, bool overrideLists)
+    -> Cp::CInteropConfig
 {
     Cp::CInteropConfig out = base;
     if (!over)
@@ -283,10 +283,9 @@ Cp::CInteropConfig MergeCInteropConfig(const Cp::CInteropConfig& base, const Cp:
     return out;
 }
 
-std::expected<Cp::CImportLock, Cp::Error> CInteropLockRow(const std::string& lockName, const Fs::path& pkgRoot,
-                                                          const Agni::TargetDescription& target,
-                                                          const std::vector<Fs::path>& roots,
-                                                          const Agni::BindC::Manifest& manifest, const Fs::path& cxPath)
+auto CInteropLockRow(const std::string& lockName, const Fs::path& pkgRoot, const Agni::TargetDescription& target,
+                     const std::vector<Fs::path>& roots, const Agni::BindC::Manifest& manifest, const Fs::path& cxPath)
+    -> std::expected<Cp::CImportLock, Cp::Error>
 {
     std::string recorded;
     std::set<std::string> seen;
@@ -376,22 +375,23 @@ struct PackageBindings
     CInteropPrepared& m_Out;
 
     [[nodiscard]]
-    std::expected<void, Cp::Error> Prepare(const std::vector<Fs::path>& rootCsIncludeDirs) const;
+    auto Prepare(const std::vector<Fs::path>& rootCsIncludeDirs) const -> std::expected<void, Cp::Error>;
     [[nodiscard]]
-    std::expected<std::vector<ScannedCImportSite>, Cp::Error> Scan() const;
+    auto Scan() const -> std::expected<std::vector<ScannedCImportSite>, Cp::Error>;
     [[nodiscard]]
-    std::expected<BindingPaths, Cp::Error> ResolvePaths(const Cp::CInteropConfig& cfg) const;
+    auto ResolvePaths(const Cp::CInteropConfig& cfg) const -> std::expected<BindingPaths, Cp::Error>;
     [[nodiscard]]
-    std::expected<void, Cp::Error> ResolveLinks(const Cp::CInteropConfig& cfg,
-                                                const std::vector<Fs::path>& resolvedLibDirs) const;
+    auto ResolveLinks(const Cp::CInteropConfig& cfg, const std::vector<Fs::path>& resolvedLibDirs) const
+        -> std::expected<void, Cp::Error>;
     [[nodiscard]]
-    std::vector<std::string> Arguments(const BindingJob& job, const Cp::CImport& synth,
-                                       const std::vector<Fs::path>& pkgCsIncludeDirs) const;
+    auto Arguments(const BindingJob& job, const Cp::CImport& synth, const std::vector<Fs::path>& pkgCsIncludeDirs) const
+        -> std::vector<std::string>;
     [[nodiscard]]
-    std::expected<void, Cp::Error> Bind(const BindingJob& job, const std::vector<Fs::path>& pkgCsIncludeDirs) const;
+    auto Bind(const BindingJob& job, const std::vector<Fs::path>& pkgCsIncludeDirs) const
+        -> std::expected<void, Cp::Error>;
 };
 
-std::expected<std::vector<ScannedCImportSite>, Cp::Error> PackageBindings::Scan() const
+auto PackageBindings::Scan() const -> std::expected<std::vector<ScannedCImportSite>, Cp::Error>
 {
     const auto& target = m_Request.m_Target;
     const auto& profileChain = m_Request.m_ProfileChain;
@@ -461,8 +461,8 @@ std::expected<std::vector<ScannedCImportSite>, Cp::Error> PackageBindings::Scan(
     return scannedSites;
 }
 
-std::vector<std::string> PackageBindings::Arguments(const BindingJob& job, const Cp::CImport& synth,
-                                                    const std::vector<Fs::path>& pkgCsIncludeDirs) const
+auto PackageBindings::Arguments(const BindingJob& job, const Cp::CImport& synth,
+                                const std::vector<Fs::path>& pkgCsIncludeDirs) const -> std::vector<std::string>
 {
     // Construct bind-c argument list for request resolution and execution.
     std::vector<std::string> args{
@@ -529,8 +529,8 @@ std::vector<std::string> PackageBindings::Arguments(const BindingJob& job, const
     return args;
 }
 
-std::expected<void, Cp::Error> PackageBindings::Bind(const BindingJob& job,
-                                                     const std::vector<Fs::path>& pkgCsIncludeDirs) const
+auto PackageBindings::Bind(const BindingJob& job, const std::vector<Fs::path>& pkgCsIncludeDirs) const
+    -> std::expected<void, Cp::Error>
 {
     const auto& target = m_Request.m_Target;
     const auto& root = m_Request.m_Root;
@@ -725,7 +725,7 @@ std::expected<void, Cp::Error> PackageBindings::Bind(const BindingJob& job,
     return {};
 }
 
-std::expected<BindingPaths, Cp::Error> PackageBindings::ResolvePaths(const Cp::CInteropConfig& cfg) const
+auto PackageBindings::ResolvePaths(const Cp::CInteropConfig& cfg) const -> std::expected<BindingPaths, Cp::Error>
 {
     BindingPaths paths;
     // Confine binding to the resolved include subpaths. Library directories,
@@ -788,8 +788,8 @@ std::expected<BindingPaths, Cp::Error> PackageBindings::ResolvePaths(const Cp::C
     return paths;
 }
 
-std::expected<void, Cp::Error> PackageBindings::ResolveLinks(const Cp::CInteropConfig& cfg,
-                                                             const std::vector<Fs::path>& resolvedLibDirs) const
+auto PackageBindings::ResolveLinks(const Cp::CInteropConfig& cfg, const std::vector<Fs::path>& resolvedLibDirs) const
+    -> std::expected<void, Cp::Error>
 {
     const auto k_PushLinkLib = [&](const std::string& lib) -> std::expected<void, Cp::Error>
     {
@@ -881,7 +881,7 @@ std::expected<void, Cp::Error> PackageBindings::ResolveLinks(const Cp::CInteropC
     return {};
 }
 
-std::expected<void, Cp::Error> PackageBindings::Prepare(const std::vector<Fs::path>& rootCsIncludeDirs) const
+auto PackageBindings::Prepare(const std::vector<Fs::path>& rootCsIncludeDirs) const -> std::expected<void, Cp::Error>
 {
     const auto& target = m_Request.m_Target;
     const Cp::CInteropConfig* targetOver = nullptr;
@@ -1147,7 +1147,7 @@ std::expected<void, Cp::Error> PackageBindings::Prepare(const std::vector<Fs::pa
 }
 } // namespace
 
-std::expected<CInteropPrepared, Cp::Error> CInteropRequest::Prepare() const
+auto CInteropRequest::Prepare() const -> std::expected<CInteropPrepared, Cp::Error>
 {
     CInteropPrepared out;
     const auto k_EntryIt = m_Graph.m_Packages.find(m_Graph.m_Entry);

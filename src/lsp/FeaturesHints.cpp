@@ -529,7 +529,8 @@ auto Server::InlayHints(Document& document, const Json& params) -> Json
         }
         return hints;
     };
-    const auto k_From = *k_RangeFrom, k_To = *k_RangeTo;
+    const auto k_From = *k_RangeFrom;
+    const auto k_To = *k_RangeTo;
     auto hints = k_Collect(k_From, k_To);
     // Last-good hints per function (D375, history.md#editor-r3d "Last-good inlay
     // hints"): a syntax error anywhere skips the borrow check, so `moved` /
@@ -561,7 +562,8 @@ auto Server::InlayHints(Document& document, const Json& params) -> Json
                 key += "#" + std::to_string(k_Twin);
             }
             present.insert(key);
-            const auto k_CoverFrom = std::max(k_Lo, k_From), k_CoverTo = std::min(k_Hi, k_To);
+            const auto k_CoverFrom = std::max(k_Lo, k_From);
+            const auto k_CoverTo = std::min(k_Hi, k_To);
             if (k_Lo >= k_Hi || k_CoverFrom > k_CoverTo)
             {
                 continue;

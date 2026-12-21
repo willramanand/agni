@@ -152,19 +152,22 @@ auto Server::ResolveAt(Analysis& analysis, size_t offset) -> std::optional<Symbo
 {
     IndexPositions(analysis);
     const SymbolReference* best = nullptr;
-    for (const auto k_I : analysis.m_ReferenceSpans->Containing(offset))
+    if (analysis.m_ReferenceSpans)
     {
-        const auto& reference = analysis.m_Index.m_References[k_I];
-        if (!best || reference.m_Span.m_End - reference.m_Span.m_Start < best->m_Span.m_End - best->m_Span.m_Start)
+        for (const auto k_I : analysis.m_ReferenceSpans->Containing(offset))
         {
-            best = &reference;
+            const auto& reference = analysis.m_Index.m_References[k_I];
+            if (!best || reference.m_Span.m_End - reference.m_Span.m_Start < best->m_Span.m_End - best->m_Span.m_Start)
+            {
+                best = &reference;
+            }
         }
     }
     if (best)
     {
         return *best;
     }
-    if (!analysis.m_Program || analysis.m_Program->m_Units.empty())
+    if (!analysis.m_Program || analysis.m_Program->m_Units.empty() || !analysis.m_TypePathSpans)
     {
         return {};
     }
@@ -585,10 +588,10 @@ auto Server::Hover(Document& document, const Json& params) -> Json
             if (text.starts_with(k_Prefix) &&
                 text.compare(k_Prefix.size(), BindC::k_BannerFrom.size(), BindC::k_BannerFrom) == 0)
             {
-                const auto end = text.find(BindC::k_BannerEnd, k_Start);
-                if (end != std::string::npos && end - k_Start <= 256)
+                const auto k_End = text.find(BindC::k_BannerEnd, k_Start);
+                if (k_End != std::string::npos && k_End - k_Start <= 256)
                 {
-                    marker = "C import from `" + text.substr(k_Start, end - k_Start) + "` (" + std::string(k_Cli) +
+                    marker = "C import from `" + text.substr(k_Start, k_End - k_Start) + "` (" + std::string(k_Cli) +
                              " bind-c).";
                 }
             }
@@ -621,7 +624,7 @@ auto Server::Hover(Document& document, const Json& params) -> Json
     {
         // Response cap: cut on a UTF-8 boundary and say so inside the block.
         size_t cut = k_Budget;
-        while (cut > 0 && (static_cast<unsigned char>(detail[cut]) & 0xc0) == 0x80)
+        while (cut > 0 && (static_cast<unsigned char>(detail[cut]) & 0xc0u) == 0x80u)
         {
             --cut;
         }
@@ -685,6 +688,10 @@ auto Server::Definition(Document& document, const Json& params) -> Json
             where.m_Bytes = k_Hit->m_Site.m_Param->m_Span;
             if (k_Hit->m_Projection)
             {
+                if (!analysis->m_Program)
+                {
+                    return {};
+                }
                 const auto& text = analysis->m_Source->m_Text;
                 const auto k_Name = std::string_view(text).substr(
                     k_Hit->m_Projection->m_Start, k_Hit->m_Projection->m_End - k_Hit->m_Projection->m_Start);
@@ -752,7 +759,8 @@ auto DetailType(const SymbolReference& found) -> std::string
         {
             return {};
         }
-        size_t depth = 0, at = k_Open;
+        size_t depth = 0;
+        size_t at = k_Open;
         for (; at < line.size(); ++at)
         {
             depth += line[at] == '(';
@@ -765,6 +773,11 @@ auto DetailType(const SymbolReference& found) -> std::string
         const auto k_Rest = line.substr(std::min(at + 1, line.size()));
         return k_Rest.starts_with(": ") ? k_Rest.substr(2) : std::string();
     }
+    case SymbolReference::Kind::Structure:
+    case SymbolReference::Kind::Enumeration:
+    case SymbolReference::Kind::Variant:
+    case SymbolReference::Kind::Module:
+    case SymbolReference::Kind::Alias:
     default:
         return {};
     }
@@ -819,7 +832,8 @@ auto Server::TypeDefinition(Document& document, const Json& params) -> Json
         }
         const auto k_Word = k_Type.substr(at, end - at);
         at = end;
-        std::string module, name;
+        std::string module;
+        std::string name;
         for (const auto& [k_Key, k_Structure] : *program.m_Structures)
         {
             if (k_Structure->m_Tuple)

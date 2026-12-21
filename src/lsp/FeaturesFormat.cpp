@@ -31,14 +31,14 @@ auto Server::SplitLines(const std::string& text) -> std::vector<std::string>
     size_t start = 0;
     while (start <= text.size())
     {
-        const auto end = text.find('\n', start);
-        if (end == std::string::npos)
+        const auto k_End = text.find('\n', start);
+        if (k_End == std::string::npos)
         {
             result.push_back(text.substr(start));
             break;
         }
-        result.push_back(text.substr(start, end - start + 1));
-        start = end + 1;
+        result.push_back(text.substr(start, k_End - start + 1));
+        start = k_End + 1;
     }
     return result;
 }
@@ -56,7 +56,8 @@ auto Server::RangeFormatting(const Document& document, const Json& params) -> Js
     }
     // The whole document is formatted once; the edit is accepted only when every
     // changed line lies inside the requested range.
-    const auto k_Before = SplitLines(document.m_Text), k_After = SplitLines(*result);
+    const auto k_Before = SplitLines(document.m_Text);
+    const auto k_After = SplitLines(*result);
     size_t prefix = 0;
     while (prefix < k_Before.size() && prefix < k_After.size() && k_Before[prefix] == k_After[prefix])
     {
@@ -83,8 +84,8 @@ auto Server::RangeFormatting(const Document& document, const Json& params) -> Js
     }
     const auto k_AllowedEnd = [&](size_t offset)
     {
-        const auto end = offset + LineRest(document.m_Text, offset);
-        return end < document.m_Text.size() ? end + 1 : end;
+        const auto k_End = offset + LineRest(document.m_Text, offset);
+        return k_End < document.m_Text.size() ? k_End + 1 : k_End;
     };
     if (!k_First || !k_Last || changedStart < LineStart(document.m_Text, *k_First) ||
         changedEnd > k_AllowedEnd(*k_Last))
@@ -112,7 +113,7 @@ auto Server::LineStart(const std::string& text, size_t offset) -> size_t
 }
 auto Server::LineRest(const std::string& text, size_t offset) -> size_t
 {
-    const auto end = text.find('\n', offset);
-    return (end == std::string::npos ? text.size() : end) - offset;
+    const auto k_End = text.find('\n', offset);
+    return (k_End == std::string::npos ? text.size() : k_End) - offset;
 }
 } // namespace Agni::Lsp

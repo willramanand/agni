@@ -255,9 +255,9 @@ auto RequirementSignature(const Program& program, const Unit& root, const Unit& 
                 }
                 // A final `>>` can be one token. The parser consumes its first
                 // angle for the argument while leaving the token for the list.
-                const auto end =
+                const auto k_End =
                     k_Index + 1 == arguments->size() && text[k_List.m_End - 2] == '>' ? k_List.m_End - 1 : k_Arg.m_End;
-                replacement = text.substr(k_Arg.m_Start, end - k_Arg.m_Start);
+                replacement = text.substr(k_Arg.m_Start, k_End - k_Arg.m_Start);
             }
             else if (k_Generic->m_DefaultType && k_Generic->m_DefaultType->m_Name == "Self")
             {

@@ -167,7 +167,8 @@ auto SystemsBlock(const Analysis& analysis, const SymbolReference& found) -> std
     }
     const auto& module = unit->m_Module;
     const auto& target = analysis.m_Target;
-    std::string facts, active;
+    std::string facts;
+    std::string active;
     switch (found.m_Kind)
     {
     case SymbolReference::Kind::Structure:
@@ -283,6 +284,10 @@ auto SystemsBlock(const Analysis& analysis, const SymbolReference& found) -> std
             }
         }
         break;
+    case SymbolReference::Kind::Local:
+    case SymbolReference::Kind::Field:
+    case SymbolReference::Kind::Variant:
+    case SymbolReference::Kind::Module:
     default:
         break;
     }

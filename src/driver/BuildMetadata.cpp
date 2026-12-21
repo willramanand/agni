@@ -135,7 +135,7 @@ void BuildMetadata::AppendUnits(std::string& metadata, const std::vector<std::st
         metadata += ",\"source_fingerprint\":";
         metadata += Agni::Support::JsonString(sourceFingerprints[i]);
         metadata += ",\"public_interface_fingerprint\":";
-        metadata += Agni::Support::JsonString(std::string(surfaceFingerprint));
+        metadata += Agni::Support::JsonString(surfaceFingerprint);
         metadata += ",\"inactive_spans\":[";
         for (size_t j = 0; j < unit.m_InactiveSpans.size(); ++j)
         {
@@ -243,7 +243,7 @@ auto BuildMetadata::Write(const Source& source, const FilePlan& filePlan, const 
     {
         return std::unexpected(wr.error());
     }
-    if (buildRecord)
+    if (buildRecord && k_BuildRecordFile)
     {
         if (auto wr = TryWriteWholeFile(*k_BuildRecordFile, *buildRecord); !wr)
         {

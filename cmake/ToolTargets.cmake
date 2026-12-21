@@ -100,9 +100,7 @@ add_library(agni_lsp STATIC
   src/lsp/Workspace.cpp
 )
 target_link_libraries(agni_lsp PUBLIC agni_doc agni_package PRIVATE agni_veyl_navigation)
-target_compile_features(agni_lsp PRIVATE cxx_std_23)
-set_target_properties(agni_lsp PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_lsp PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_lsp)
 
 target_link_libraries(crux_tool PUBLIC agni_lsp agni_package)
 add_dependencies(crux_tool agni_formatter_objects)
@@ -140,9 +138,7 @@ agni_host_core(agni_veyl_project)
 # Route and request parsing stay independent of compiler and integration libraries.
 add_library(agni_cli_route STATIC src/cli/CommandRoute.cpp src/cli/ProjectRequest.cpp)
 target_include_directories(agni_cli_route PUBLIC src)
-target_compile_features(agni_cli_route PRIVATE cxx_std_23)
-set_target_properties(agni_cli_route PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_cli_route PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_cli_route)
 add_executable(agni src/cli/Main.cpp src/cli/DaemonCommand.cpp src/cli/SymbolizeCommand.cpp
   src/cli/Relay.cpp src/cli/ProjectOptions.cpp src/cli/ProjectReport.cpp
   src/cli/CompilerInputs.cpp src/cli/CleanCommand.cpp src/cli/FixCommand.cpp
@@ -164,9 +160,7 @@ add_executable(agni src/cli/Main.cpp src/cli/DaemonCommand.cpp src/cli/Symbolize
   src/cli/TerminalMenu.cpp src/cli/SymbolizeSupport.cpp src/ffi/bind_c/BindC.cpp src/ffi/bind_c/Libclang.cpp src/ffi/bind_c/Manifest.cpp src/ffi/bind_c/Overlay.cpp src/ffi/bind_c/Options.cpp src/ffi/bind_c/Watchdog.cpp src/ffi/bind_c/Cache.cpp src/ffi/bind_c/Generator.cpp src/ffi/bind_c/GeneratorMacros.cpp src/ffi/bind_c/GeneratorTypes.cpp src/ffi/bind_c/GeneratorDecls.cpp src/ffi/bind_c/GeneratorCom.cpp)
 target_link_libraries(agni PRIVATE agni_count agni_cache_key crux_tool agni_compiler agni_veyl_export agni_veyl_project agni_cli_route)
 target_include_directories(agni SYSTEM PRIVATE third_party/tomlplusplus)
-target_compile_features(agni PRIVATE cxx_std_23)
-set_target_properties(agni PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni)
 
 if(WIN32)
   # Every executable that runs frontend code reserves main_thread_stack_size (src/stack.hpp,

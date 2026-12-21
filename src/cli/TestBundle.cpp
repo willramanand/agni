@@ -474,13 +474,13 @@ auto StageBundle(const Fs::path& root, const Fs::path& bundleDir, std::span<cons
                   "program argument\");\n";
     dispatcher += "    return 2;\n";
     dispatcher += "}\n";
-    const Fs::path k_MainCx = bundleDir / "main.agni";
-    if (const auto k_Ok = Agni::Cli::WriteGeneratedFileIfChanged(k_MainCx, dispatcher); !k_Ok)
+    Fs::path mainCx = bundleDir / "main.agni";
+    if (const auto k_Ok = Agni::Cli::WriteGeneratedFileIfChanged(mainCx, dispatcher); !k_Ok)
     {
         return std::unexpected(k_Ok.error());
     }
 
-    return k_MainCx;
+    return mainCx;
 }
 
 } // namespace

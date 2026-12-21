@@ -54,7 +54,7 @@ class AnalysisWorker
 public:
     // `finished` runs on the worker thread after each job's result is ready for
     // take().
-    explicit AnalysisWorker(std::function<void()> finished);
+    explicit AnalysisWorker(std::function<void()> doneHook);
     ~AnalysisWorker(); // cancels the running job and joins the thread
     AnalysisWorker(const AnalysisWorker&) = delete;
     auto operator=(const AnalysisWorker&) -> AnalysisWorker& = delete;

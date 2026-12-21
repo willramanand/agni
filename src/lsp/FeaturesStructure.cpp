@@ -135,8 +135,8 @@ auto Server::FoldingRanges(Document& document) -> Json
         auto last = k_Lines.LineOf(frame.m_End);
         if (last > k_First)
         {
-            const auto begin = k_Lines.LineStart(last);
-            const auto k_Content = text.find_first_not_of(" \t", begin);
+            const auto k_Begin = k_Lines.LineStart(last);
+            const auto k_Content = text.find_first_not_of(" \t", k_Begin);
             if (k_Content == frame.m_End)
             {
                 --last;
@@ -159,12 +159,12 @@ auto Server::FoldingRanges(Document& document) -> Json
     };
     for (const auto& token : k_Scan.m_Tokens)
     {
-        if (token.m_Kind == ScanToken::String)
+        if (token.m_Kind == ScanToken::Kind::String)
         {
             continue;
         }
         const auto k_First = k_Lines.LineOf(token.m_Span.m_Start);
-        if (token.m_Kind == ScanToken::BlockComment)
+        if (token.m_Kind == ScanToken::Kind::BlockComment)
         {
             k_Flush();
             const auto k_Last = k_Lines.LineOf(token.m_Span.m_End > 0 ? token.m_Span.m_End - 1 : 0);
@@ -218,7 +218,8 @@ auto Server::FoldingRanges(Document& document) -> Json
     // and memory, not just the response, so a million one-line folds never build
     // a million objects.
     auto result = Json::Array();
-    size_t previous = SIZE_MAX, total = 0;
+    size_t previous = SIZE_MAX;
+    size_t total = 0;
     for (const auto& fold : folds)
     {
         if (fold.m_Start == previous)
@@ -290,7 +291,8 @@ auto Server::SelectionRanges(Document& document, const Json& params) const -> Js
         // cursor itself).
         if (const auto* token = k_Scan.TokenAt(k_Offset))
         {
-            size_t from = k_Offset, to = k_Offset;
+            size_t from = k_Offset;
+            size_t to = k_Offset;
             while (from > 0 && IdentifierChar(text[from - 1]))
             {
                 --from;
@@ -300,7 +302,7 @@ auto Server::SelectionRanges(Document& document, const Json& params) const -> Js
                 ++to;
             }
             k_Push(from, to);
-            if (token->m_Kind == ScanToken::String && token->m_Closed)
+            if (token->m_Kind == ScanToken::Kind::String && token->m_Closed)
             {
                 k_Push(token->m_Span.m_Start + 1, token->m_Span.m_End - 1);
             }
@@ -308,7 +310,8 @@ auto Server::SelectionRanges(Document& document, const Json& params) const -> Js
         }
         else
         {
-            size_t from = k_Offset, to = k_Offset;
+            size_t from = k_Offset;
+            size_t to = k_Offset;
             while (from > 0 && IdentifierChar(text[from - 1]))
             {
                 --from;
@@ -331,16 +334,17 @@ auto Server::SelectionRanges(Document& document, const Json& params) const -> Js
                                                      return cut.m_End < at;
                                                  });
             const auto k_Index = static_cast<size_t>(k_Here - k_Cuts.begin());
-            size_t open = 0, close = text.size();
+            size_t open = 0;
+            size_t close = text.size();
             if (!k_DocumentLevel)
             {
                 const auto& frame = k_Scan.m_Frames[static_cast<size_t>(frameId)];
                 open = frame.m_Start + 1;
                 close = frame.m_End == TextScan::k_Unclosed ? text.size() : frame.m_End;
             }
-            const auto begin = k_Index > 0 ? std::max<size_t>(k_Cuts[k_Index - 1].m_Next, open) : open;
-            const auto end = k_Index < k_Cuts.size() ? std::min<size_t>(k_Cuts[k_Index].m_End, close) : close;
-            const auto k_Segment = k_Blanks.Trimmed(begin, end);
+            const auto k_Begin = k_Index > 0 ? std::max<size_t>(k_Cuts[k_Index - 1].m_Next, open) : open;
+            const auto k_End = k_Index < k_Cuts.size() ? std::min<size_t>(k_Cuts[k_Index].m_End, close) : close;
+            const auto k_Segment = k_Blanks.Trimmed(k_Begin, k_End);
             k_Push(k_Segment.m_Start, k_Segment.m_End);
             if (!k_DocumentLevel)
             {

@@ -85,7 +85,7 @@ auto FindLocalBinding(const Module& module, const std::string& text, Span decl) 
     }
     struct Finder
     {
-        const Function* m_Enclosing;
+        const Function* m_Enclosing = nullptr;
         const std::string& m_Text;
         const std::string& m_Name;
         Span m_Decl;
@@ -377,6 +377,8 @@ auto CapFailingPath(const Program& program, const Type& t, CapQuery query, std::
         }
         return k_Shown + " lacks capability";
     }
+    case Type::Form::FnPointer:
+    case Type::Form::Tuple:
     default:
         return {};
     }
@@ -897,6 +899,9 @@ auto OwnershipHoverNotes(const Analysis& analysis, const SymbolReference& found,
         }
         break;
     }
+    case SymbolReference::Kind::Variant:
+    case SymbolReference::Kind::Module:
+    case SymbolReference::Kind::Alias:
     default:
         break;
     }

@@ -376,7 +376,10 @@ auto TypeSlot(const std::string& text, size_t start) -> std::optional<std::strin
         at = k_SegmentStart;
     }
     auto qualifier = text.substr(at, start - at);
-    size_t angles = 0, parens = 0, brackets = 0, commas = 0;
+    size_t angles = 0;
+    size_t parens = 0;
+    size_t brackets = 0;
+    size_t commas = 0;
     bool first = true;
     const auto k_Introduced = [&]
     {

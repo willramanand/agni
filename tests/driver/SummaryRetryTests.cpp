@@ -49,6 +49,7 @@ auto main() -> int
         return 3;
     }
 
+#if defined(__cpp_exceptions)
     const auto k_Error = [](FileAttempt) -> FileAttemptOutcome
     {
         throw std::runtime_error("error");
@@ -65,5 +66,6 @@ auto main() -> int
             return 6;
         }
     }
+#endif
     return 0;
 }

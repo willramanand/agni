@@ -110,7 +110,7 @@ void Scan(const Fs::path& folder, std::vector<Fs::path>& manifests, std::vector<
         notes.push_back(folder.string() + ": not scanned (" + error.message() + ")");
         return;
     }
-    for (const Fs::recursive_directory_iterator end; at != end; at.increment(error))
+    for (const Fs::recursive_directory_iterator k_End; at != k_End; at.increment(error))
     {
         if (error)
         {
@@ -195,7 +195,8 @@ public:
         {
             return nullptr;
         }
-        std::vector<Fs::path> manifests, sources;
+        std::vector<Fs::path> manifests;
+        std::vector<Fs::path> sources;
         for (const auto& folder : m_Job.m_Folders)
         {
             Scan(folder, manifests, sources, m_Index->m_Notes);
@@ -544,7 +545,7 @@ private:
         {
             if (span.m_End > span.m_Start)
             {
-                m_Index->m_Symbols.push_back({std::move(name), std::move(owner), kind, k_File, span,
+                m_Index->m_Symbols.push_back({name, owner, kind, k_File, span,
                                               topLevel ? unit.m_Module.m_Name : std::string{}, topLevel.value_or(false),
                                               topLevel && k_Entry, extent});
             }

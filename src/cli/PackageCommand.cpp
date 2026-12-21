@@ -29,7 +29,7 @@ auto TryDiscoverProjectRoot(const Fs::path& manifest) -> Fs::path
     return root ? std::move(*root) : Fs::path{};
 }
 
-std::expected<void, Cp::Error> RunNew(const ProjectOptions& options, const ProjectReport& report)
+auto RunNew(const ProjectOptions& options, const ProjectReport& report) -> std::expected<void, Cp::Error>
 {
     if (options.m_Positional.size() != 1 || report.m_Locked)
     {
@@ -44,7 +44,7 @@ std::expected<void, Cp::Error> RunNew(const ProjectOptions& options, const Proje
     return Cp::TryCreateProject(k_Abs.lexically_normal(), options.m_Library);
 }
 
-std::expected<void, Cp::Error> RunLogin(const ProjectOptions& options, const ProjectReport& report)
+auto RunLogin(const ProjectOptions& options, const ProjectReport& report) -> std::expected<void, Cp::Error>
 {
     if (!options.m_Positional.empty() || (options.m_Registry.m_HasLoginDevice && options.m_Registry.m_HasLoginToken))
     {
@@ -110,7 +110,7 @@ std::expected<void, Cp::Error> RunLogin(const ProjectOptions& options, const Pro
     return {};
 }
 
-std::expected<void, Cp::Error> RunLogout(const ProjectOptions& options, const ProjectReport& report)
+auto RunLogout(const ProjectOptions& options, const ProjectReport& report) -> std::expected<void, Cp::Error>
 {
     if (!options.m_Positional.empty())
     {
@@ -134,7 +134,7 @@ std::expected<void, Cp::Error> RunLogout(const ProjectOptions& options, const Pr
     return {};
 }
 
-std::expected<void, Cp::Error> RunPublish(const ProjectOptions& options, ProjectReport& report)
+auto RunPublish(const ProjectOptions& options, ProjectReport& report) -> std::expected<void, Cp::Error>
 {
     if (!options.m_Positional.empty())
     {
@@ -176,7 +176,7 @@ std::expected<void, Cp::Error> RunPublish(const ProjectOptions& options, Project
     return {};
 }
 
-std::expected<void, Cp::Error> RunYank(const ProjectOptions& options, const ProjectReport& report)
+auto RunYank(const ProjectOptions& options, const ProjectReport& report) -> std::expected<void, Cp::Error>
 {
     if (options.m_Positional.size() != 1)
     {
@@ -210,7 +210,7 @@ std::expected<void, Cp::Error> RunYank(const ProjectOptions& options, const Proj
     return {};
 }
 
-std::expected<void, Cp::Error> RunOwner(const ProjectOptions& options, ProjectReport& report)
+auto RunOwner(const ProjectOptions& options, ProjectReport& report) -> std::expected<void, Cp::Error>
 {
     std::string op;
     std::string pkgName;
@@ -307,7 +307,7 @@ std::expected<void, Cp::Error> RunOwner(const ProjectOptions& options, ProjectRe
     return {};
 }
 
-std::expected<void, Cp::Error> RunUpgrade(const ProjectOptions& options, ProjectReport& report)
+auto RunUpgrade(const ProjectOptions& options, ProjectReport& report) -> std::expected<void, Cp::Error>
 {
     if (!options.m_Positional.empty())
     {
@@ -374,7 +374,7 @@ std::expected<void, Cp::Error> RunUpgrade(const ProjectOptions& options, Project
     return {};
 }
 
-std::expected<void, Cp::Error> RunAdd(const ProjectOptions& options, ProjectReport& report)
+auto RunAdd(const ProjectOptions& options, ProjectReport& report) -> std::expected<void, Cp::Error>
 {
     const bool k_EmptyGitArg = (options.m_Git.m_HasUrl && options.m_Git.m_Url.empty()) ||
                                (options.m_Git.m_HasRev && options.m_Git.m_Rev.empty()) ||
@@ -450,7 +450,7 @@ std::expected<void, Cp::Error> RunAdd(const ProjectOptions& options, ProjectRepo
     return {};
 }
 
-std::expected<void, Cp::Error> RunUpdate(const ProjectOptions& options, ProjectReport& report)
+auto RunUpdate(const ProjectOptions& options, ProjectReport& report) -> std::expected<void, Cp::Error>
 {
     // D-B19: a lock rewrite by definition, so --locked contradicts it.
     if (options.m_Positional.size() > 1 || report.m_Locked)
@@ -483,7 +483,7 @@ std::expected<void, Cp::Error> RunUpdate(const ProjectOptions& options, ProjectR
 
 } // namespace
 
-std::expected<bool, Cp::Error> RunPackageCommand(const ProjectOptions& options, ProjectReport& report)
+auto RunPackageCommand(const ProjectOptions& options, ProjectReport& report) -> std::expected<bool, Cp::Error>
 {
     std::expected<void, Cp::Error> status;
     if (report.m_Command == "new")

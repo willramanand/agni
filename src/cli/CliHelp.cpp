@@ -354,7 +354,7 @@ void PrintCliHelp(std::string_view colorFlag)
                  "AGNI_BUILD_DIR\n";
 }
 
-auto TryCliHelp(int argc, char** argv) -> std::optional<int>
+auto TryCliHelp(int argc, const char* const* argv) -> std::optional<int>
 {
     if (argc < 2)
     {

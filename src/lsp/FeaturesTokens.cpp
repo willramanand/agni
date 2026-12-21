@@ -31,7 +31,7 @@ using Agni::Protocol::Json;
 namespace
 {
 // Legend order is the wire encoding: the index into these arrays.
-enum TokenType : uint32_t
+enum class TokenType : uint32_t
 {
     Namespace,
     TypeName,
@@ -48,13 +48,13 @@ enum TokenType : uint32_t
 constexpr std::array<std::string_view, 11> k_TokenTypes = {"namespace",  "type",          "struct", "enum",
                                                            "enumMember", "function",      "method", "property",
                                                            "variable",   "typeParameter", "string"};
-enum TokenModifier : uint32_t
+enum class TokenModifier : uint32_t
 {
-    Declaration = 1u << 0,
-    Readonly = 1u << 1,
-    DefaultLibrary = 1u << 2, // builtin types (D369); std declarations once std ships
-    Mutable = 1u << 3,
-    Public = 1u << 4,
+    Declaration = 1u << 0u,
+    Readonly = 1u << 1u,
+    DefaultLibrary = 1u << 2u, // builtin types (D369); std declarations once std ships
+    Mutable = 1u << 3u,
+    Public = 1u << 4u,
 };
 constexpr std::array<std::string_view, 5> k_TokenModifiers = {"declaration", "readonly", "defaultLibrary", "mutable",
                                                               "public"};
@@ -63,27 +63,27 @@ auto TypeOf(SymbolReference::Kind kind) -> uint32_t
     switch (kind)
     {
     case SymbolReference::Kind::Local:
-        return Variable;
+        return static_cast<uint32_t>(TokenType::Variable);
     case SymbolReference::Kind::Function:
-        return FunctionName;
+        return static_cast<uint32_t>(TokenType::FunctionName);
     case SymbolReference::Kind::Method:
-        return MethodName;
+        return static_cast<uint32_t>(TokenType::MethodName);
     case SymbolReference::Kind::Structure:
-        return Struct;
+        return static_cast<uint32_t>(TokenType::Struct);
     case SymbolReference::Kind::Field:
-        return Property;
+        return static_cast<uint32_t>(TokenType::Property);
     case SymbolReference::Kind::Enumeration:
-        return Enum;
+        return static_cast<uint32_t>(TokenType::Enum);
     case SymbolReference::Kind::Variant:
-        return EnumMember;
+        return static_cast<uint32_t>(TokenType::EnumMember);
     case SymbolReference::Kind::Constant:
-        return Variable;
+        return static_cast<uint32_t>(TokenType::Variable);
     case SymbolReference::Kind::Module:
-        return Namespace;
+        return static_cast<uint32_t>(TokenType::Namespace);
     case SymbolReference::Kind::Alias:
-        return TypeName;
+        return static_cast<uint32_t>(TokenType::TypeName);
     }
-    return Variable;
+    return static_cast<uint32_t>(TokenType::Variable);
 }
 auto ModifiersOf(const SymbolReference& reference) -> uint32_t
 {
@@ -91,19 +91,19 @@ auto ModifiersOf(const SymbolReference& reference) -> uint32_t
     if (reference.m_File == reference.m_Target && reference.m_Span.m_Start == reference.m_Declaration.m_Start &&
         reference.m_Span.m_End == reference.m_Declaration.m_End)
     {
-        bits |= Declaration;
+        bits |= static_cast<uint32_t>(TokenModifier::Declaration);
     }
     if (reference.m_Kind == SymbolReference::Kind::Constant)
     {
-        bits |= Readonly;
+        bits |= static_cast<uint32_t>(TokenModifier::Readonly);
     }
     if (reference.m_Kind == SymbolReference::Kind::Local && reference.m_Detail.starts_with("var "))
     {
-        bits |= Mutable;
+        bits |= static_cast<uint32_t>(TokenModifier::Mutable);
     }
     if (reference.m_Kind != SymbolReference::Kind::Local && reference.m_PublicSymbol)
     {
-        bits |= Public;
+        bits |= static_cast<uint32_t>(TokenModifier::Public);
     }
     return bits;
 }
@@ -151,7 +151,7 @@ auto Server::SemanticData(Document& document, size_t from, size_t to) -> std::op
             {reference.m_Span.m_Start, reference.m_Span.m_End, TypeOf(reference.m_Kind), ModifiersOf(reference)});
         // D369: the receiver type of a method declaration (`fn Point.sum`) before
         // the name.
-        const bool k_Declaration = (ModifiersOf(reference) & Declaration) != 0;
+        const bool k_Declaration = (ModifiersOf(reference) & static_cast<uint32_t>(TokenModifier::Declaration)) != 0;
         if (reference.m_Kind == SymbolReference::Kind::Method && k_Declaration && analysis->m_Program &&
             reference.m_Span.m_Start > 1 && text[reference.m_Span.m_Start - 1] == '.')
         {
@@ -164,8 +164,9 @@ auto Server::SemanticData(Document& document, size_t from, size_t to) -> std::op
             if (const auto k_Found =
                     k_Type.empty() ? std::nullopt : ResolveTypeReference(*analysis->m_Program, 0, k_Type))
             {
-                tokens.push_back({start, reference.m_Span.m_Start - 1, TypeOf(k_Found->m_Kind),
-                                  ModifiersOf(*k_Found) & ~uint32_t{Declaration}});
+                tokens.push_back(
+                    {start, reference.m_Span.m_Start - 1, TypeOf(k_Found->m_Kind),
+                     ModifiersOf(*k_Found) & ~uint32_t{static_cast<uint32_t>(TokenModifier::Declaration)}});
             }
         }
     }
@@ -202,7 +203,7 @@ auto Server::SemanticData(Document& document, size_t from, size_t to) -> std::op
                    at->m_Kind == Agni::Token::Kind::Word && (at + 1)->m_Text == "::";
              at += 2)
         {
-            tokens.push_back({at->m_Span.m_Start, at->m_Span.m_End, Namespace, 0});
+            tokens.push_back({at->m_Span.m_Start, at->m_Span.m_End, static_cast<uint32_t>(TokenType::Namespace), 0});
         }
     }
     // Type paths the checker resolved (signatures, annotations): module segments
@@ -223,7 +224,9 @@ auto Server::SemanticData(Document& document, size_t from, size_t to) -> std::op
                 {
                     // D369: a builtin type (i32, bool, ...) is the default library's
                     // type.
-                    tokens.push_back({k_Segments[i].m_Start, k_Segments[i].m_End, TypeName, DefaultLibrary});
+                    tokens.push_back({k_Segments[i].m_Start, k_Segments[i].m_End,
+                                      static_cast<uint32_t>(TokenType::TypeName),
+                                      static_cast<uint32_t>(TokenModifier::DefaultLibrary)});
                     continue;
                 }
                 if (i + 1 == k_Segments.size())
@@ -237,10 +240,11 @@ auto Server::SemanticData(Document& document, size_t from, size_t to) -> std::op
                 }
                 if (found)
                 {
-                    tokens.push_back({k_Segments[i].m_Start, k_Segments[i].m_End, TypeOf(found->m_Kind),
-                                      found->m_Kind == SymbolReference::Kind::Module
-                                          ? 0
-                                          : ModifiersOf(*found) & ~uint32_t{Declaration}});
+                    tokens.push_back(
+                        {k_Segments[i].m_Start, k_Segments[i].m_End, TypeOf(found->m_Kind),
+                         found->m_Kind == SymbolReference::Kind::Module
+                             ? 0
+                             : ModifiersOf(*found) & ~uint32_t{static_cast<uint32_t>(TokenModifier::Declaration)}});
                 }
             }
         }
@@ -256,14 +260,15 @@ auto Server::SemanticData(Document& document, size_t from, size_t to) -> std::op
             {
                 continue;
             }
-            tokens.push_back(
-                {span.m_Start, span.m_End, TypeParameter, Declaration | (site.m_Param->m_ConstType ? Readonly : 0u)});
+            tokens.push_back({span.m_Start, span.m_End, static_cast<uint32_t>(TokenType::TypeParameter),
+                              static_cast<uint32_t>(TokenModifier::Declaration) |
+                                  (site.m_Param->m_ConstType ? static_cast<uint32_t>(TokenModifier::Readonly) : 0u)});
             for (const auto& use : GenericUses(analysis->m_Layout.m_Tokens, site))
             {
                 if (use.m_End <= text.size())
                 {
-                    tokens.push_back(
-                        {use.m_Start, use.m_End, TypeParameter, site.m_Param->m_ConstType ? Readonly : 0u});
+                    tokens.push_back({use.m_Start, use.m_End, static_cast<uint32_t>(TokenType::TypeParameter),
+                                      site.m_Param->m_ConstType ? static_cast<uint32_t>(TokenModifier::Readonly) : 0u});
                 }
             }
         }
@@ -284,7 +289,7 @@ auto Server::SemanticData(Document& document, size_t from, size_t to) -> std::op
             }
             if (pieceEnd > start)
             {
-                tokens.push_back({start, pieceEnd, String, 0});
+                tokens.push_back({start, pieceEnd, static_cast<uint32_t>(TokenType::String), 0});
             }
             start = end + 1;
         }
@@ -366,8 +371,10 @@ auto Server::SemanticData(Document& document, size_t from, size_t to) -> std::op
                      });
     const LineIndex k_Lines(text);
     std::vector<uint32_t> data;
-    size_t previousEnd = 0, kept = 0;
-    int64_t line = 0, character = 0;
+    size_t previousEnd = 0;
+    size_t kept = 0;
+    int64_t line = 0;
+    int64_t character = 0;
     bool truncated = false;
     for (const auto& token : tokens)
     {
@@ -381,14 +388,18 @@ auto Server::SemanticData(Document& document, size_t from, size_t to) -> std::op
             break;
         }
         const auto k_Start = k_Lines.Position(token.m_Start, m_Utf8);
-        const auto end = k_Lines.Position(token.m_End, m_Utf8);
-        const auto k_AtLine = *k_Start.IntegerAt("line");
-        const auto k_AtCharacter = *k_Start.IntegerAt("character");
-        if (*end.IntegerAt("line") != k_AtLine)
+        const auto k_End = k_Lines.Position(token.m_End, m_Utf8);
+        const auto k_StartLine = k_Start.IntegerAt("line");
+        const auto k_StartCharacter = k_Start.IntegerAt("character");
+        const auto k_EndLine = k_End.IntegerAt("line");
+        const auto k_EndCharacter = k_End.IntegerAt("character");
+        if (!k_StartLine || !k_StartCharacter || !k_EndLine || !k_EndCharacter || *k_EndLine != *k_StartLine)
         {
             continue; // identifiers never span lines; defensive
         }
-        const auto k_Length = *end.IntegerAt("character") - k_AtCharacter;
+        const auto k_AtLine = *k_StartLine;
+        const auto k_AtCharacter = *k_StartCharacter;
+        const auto k_Length = *k_EndCharacter - k_AtCharacter;
         data.push_back(static_cast<uint32_t>(k_AtLine - line));
         data.push_back(static_cast<uint32_t>(k_AtLine == line ? k_AtCharacter - character : k_AtCharacter));
         data.push_back(static_cast<uint32_t>(k_Length));
@@ -477,7 +488,7 @@ auto Server::SemanticTokensDelta(Document& document, const Json& params) -> Json
 }
 auto Server::SemanticTokensRange(Document& document, const Json& params) -> Json
 {
-    auto* analysis = Current(document);
+    const auto* analysis = Current(document);
     if (!analysis)
     {
         return {};

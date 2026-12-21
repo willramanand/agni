@@ -226,7 +226,7 @@ class Server
         bool m_Alias = false;
     };
     auto FindRenameTarget(Document& document, const Agni::Protocol::Json& params) -> std::optional<RenameTarget>;
-    auto Editable(const std::string& pathKeyText) const -> bool;
+    auto Editable(const std::string& key) const -> bool;
     auto PrepareRename(Document& document, const Agni::Protocol::Json& params) -> Agni::Protocol::Json;
     auto Rename(Document& document, const Agni::Protocol::Json& params) -> Agni::Protocol::Json;
     auto DocumentHighlight(Document& document, const Agni::Protocol::Json& params) -> Agni::Protocol::Json;
@@ -334,8 +334,8 @@ public:
 };
 struct CalleeTarget
 {
-    const Unit* m_Owner;
-    const Function* m_Function;
+    const Unit* m_Owner = nullptr;
+    const Function* m_Function = nullptr;
     Span m_Declaration; // the callee's name in its own unit's text
 };
 // The function a resolved reference declares (signature help, inlay hints).

@@ -21,7 +21,7 @@ namespace Agni::Lsp
 struct Analysis;
 
 // LSP CompletionItemKind values used here.
-enum ItemKind : int
+enum class ItemKind : int
 {
     MethodItem = 2,
     FunctionItem = 3,

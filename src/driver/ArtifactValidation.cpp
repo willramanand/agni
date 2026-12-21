@@ -117,19 +117,19 @@ struct ValidationPass final : ArtifactValidation
                                              ? SIZE_MAX
                                              : m_Cgus.m_Cgus[i].m_Unit;
                 m_Artifacts.m_Keys[i] = CopyKey(m_CacheState.k_Secret, m_Artifacts.m_BaseKeys[i], m_Program, m_Cgus,
-                                                *m_Artifacts.m_Callees[i], unitInput, k_CguUnit);
+                                                k_Found->second->m_Callees, unitInput, k_CguUnit);
             }
             else if (m_CacheState.k_UseStore && !m_FileRequest.m_NoIncremental && m_Snapshots.m_StdCache &&
                      m_Snapshots.m_StdCache->Enabled() && IsStdCacheEligible(m_Program, m_Cgus, i))
             {
                 if (auto stdCallees = m_Snapshots.m_StdCache->GetCallees(m_Artifacts.m_BaseKeys[i]))
                 {
-                    m_Artifacts.m_Callees[i] = std::move(*stdCallees);
+                    const auto& callees = m_Artifacts.m_Callees[i].emplace(std::move(*stdCallees));
                     const size_t k_CguUnit = (m_Cgus.m_Cgus[i].m_WholeProgram || m_Cgus.m_Cgus[i].m_Instances)
                                                  ? SIZE_MAX
                                                  : m_Cgus.m_Cgus[i].m_Unit;
                     m_Artifacts.m_Keys[i] = CopyKey(m_CacheState.k_Secret, m_Artifacts.m_BaseKeys[i], m_Program, m_Cgus,
-                                                    *m_Artifacts.m_Callees[i], unitInput, k_CguUnit);
+                                                    callees, unitInput, k_CguUnit);
                 }
             }
         }
@@ -186,12 +186,12 @@ struct ValidationPass final : ArtifactValidation
                 m_Artifacts.m_Sizes[i] = k_Found->second->m_Size;
                 m_Artifacts.m_Objects[i] = m_CacheState.k_Store.ObjectPath(m_Artifacts.m_Keys[i]);
             }
-            else if (stdHits[i])
+            else if (const auto& stdHit = stdHits[i])
             {
                 m_Artifacts.m_Reused[i] = true;
                 m_Artifacts.m_StdReused[i] = true;
-                m_Artifacts.m_Digests[i] = stdHits[i]->m_Digest;
-                m_Artifacts.m_Sizes[i] = stdHits[i]->m_Size;
+                m_Artifacts.m_Digests[i] = stdHit->m_Digest;
+                m_Artifacts.m_Sizes[i] = stdHit->m_Size;
                 m_Artifacts.m_Objects[i] = m_CacheState.k_Store.ObjectPath(m_Artifacts.m_Keys[i]);
             }
             else if (const ManifestEntry* old =
@@ -331,7 +331,8 @@ struct ValidationPass final : ArtifactValidation
         // does a deleted import library of a Windows DLL (RF2.a2).
         const auto k_Record = ExecutableRecord(m_CacheState.k_Secret, m_BuildIdentity.m_LinkIdentity,
                                                m_Artifacts.m_Keys, m_FileRequest.m_Output);
-        const bool k_ExeMatch = k_Record && DigestEqual(*k_Record, m_CacheState.m_Manifest->m_Executable);
+        const bool k_ExeMatch =
+            k_Record && m_CacheState.m_Manifest && DigestEqual(*k_Record, m_CacheState.m_Manifest->m_Executable);
         const bool k_LibMissing = library_products_missing(*m_FilePlan.m_Selected, m_FileRequest.m_LibraryKind, "",
                                                            m_FilePlan.m_DebugName, m_FileRequest.m_Output);
         const bool k_SanMissing =

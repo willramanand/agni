@@ -51,7 +51,7 @@ auto RunSymbolizeCommand(int argc, const char* const* argv) -> int
         log.append(chunk.data(), static_cast<std::size_t>(in.gcount()));
         if (log.size() > SymbolizeLimits::k_Log)
         {
-            std::cerr << Agni::k_ToolName << ": error: log over " << (SymbolizeLimits::k_Log >> 20) << " MiB\n";
+            std::cerr << Agni::k_ToolName << ": error: log over " << (SymbolizeLimits::k_Log >> 20U) << " MiB\n";
             return 1;
         }
     }

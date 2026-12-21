@@ -204,9 +204,9 @@ void ReturnWarmCandidate(std::unique_ptr<WarmProgramEntry>& cand, bool rootWasIn
 
 } // namespace
 
-auto UnitHasSkippedBody(const Unit& u) -> bool
+auto UnitHasSkippedBody(const Unit& unit) -> bool
 {
-    return std::any_of(u.m_Module.m_Functions.begin(), u.m_Module.m_Functions.end(),
+    return std::any_of(unit.m_Module.m_Functions.begin(), unit.m_Module.m_Functions.end(),
                        [](const Function& f)
                        {
                            return f.m_SummarySkipped;

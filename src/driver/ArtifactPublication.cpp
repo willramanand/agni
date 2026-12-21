@@ -147,9 +147,9 @@ auto PublishObjectManifest(const Partition& cgus, const CacheState& cacheState, 
         current.reserve(k_CguCount);
         for (size_t i = 0; i < k_CguCount; ++i)
         {
-            if (artifacts.m_Callees[i])
+            if (const auto& callees = artifacts.m_Callees[i])
             {
-                current.push_back({artifacts.m_BaseKeys[i], *artifacts.m_Callees[i]});
+                current.push_back({artifacts.m_BaseKeys[i], *callees});
             }
         }
         const auto k_Next =

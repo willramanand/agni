@@ -51,7 +51,7 @@ void AnalysisWorker::Submit(const AnalysisJob& job)
 {
     {
         const std::lock_guard k_Lock(m_Mutex);
-        m_Queued = std::move(job);
+        m_Queued = job;
     }
     m_Wake.notify_all();
 }
@@ -77,6 +77,10 @@ void AnalysisWorker::Loop()
                 return;
             }
             job = std::exchange(m_Queued, std::nullopt);
+            if (!job)
+            {
+                continue;
+            }
             m_Running = job->m_Cancel;
         }
         AnalysisDone result;

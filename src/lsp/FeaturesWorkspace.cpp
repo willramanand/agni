@@ -150,7 +150,7 @@ void Server::SubmitWorkspace(bool background)
     work.m_Ticket = ++m_Tickets;
     work.m_Workspace = std::move(job);
     m_InFlight = InFlight{work.m_Ticket, "", m_WorkspaceGeneration, false, background, work.m_Cancel, true};
-    m_Worker.Submit(std::move(work));
+    m_Worker.Submit(work);
 }
 // The index for the current generation, built now when needed; the wait can be
 // cancelled by the served request (D212). Null without folders or when this
@@ -193,6 +193,10 @@ auto Server::CurrentWorkspace() -> std::shared_ptr<const WorkspaceIndex>
         if (!m_InFlight)
         {
             SubmitWorkspace(false);
+        }
+        if (!m_InFlight)
+        {
+            return nullptr;
         }
         Await(m_InFlight->m_Ticket);
         if (m_Interrupted)
@@ -342,8 +346,8 @@ void Server::DidChangeWorkspaceFolders(const Json& params)
 // D247: every site of `found`'s declaration, from `analysis` (the document's
 // current version) and `index` (same open versions, D246), sorted by (file key,
 // span) without duplicates.
-std::vector<Server::Site> Server::DeclarationSites(const Analysis& analysis, const SymbolReference& found,
-                                                   bool includeDeclaration, const WorkspaceIndex* index) const
+auto Server::DeclarationSites(const Analysis& analysis, const SymbolReference& found, bool includeDeclaration,
+                              const WorkspaceIndex* index) const -> std::vector<Server::Site>
 {
     Keys keys;
     const auto k_TargetKey = keys(found.m_Target);
