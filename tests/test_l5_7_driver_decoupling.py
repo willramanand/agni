@@ -16,6 +16,7 @@ Usage:
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -339,7 +340,10 @@ def main():
             AGNI_STD_CACHE="off",
             AGNI_INTERNAL_VENDOR_ROOT=str(vendor_stage),
         )
-        legacy_pkgs = "self: &" in (pkgs_root / "sql-sqlite" / "src" / "lib.agni").read_text(encoding="utf-8")
+        legacy_pkgs = bool(re.search(
+            r"(?m)^\s*(?:pub(?:\(pkg\))?\s+)?fn\s+[A-Z]\w*\.\w+(?:<[^>]*>)?\(\s*self\s*:",
+            (pkgs_root / "sql-sqlite" / "src" / "lib.agni").read_text(encoding="utf-8"),
+        ))
         lang_flags = ["--language=legacy"] if legacy_pkgs else []
         for pkg_name in EXTRACTED_PACKAGES:
             pkg_toml = pkgs_root / pkg_name / "agni.toml"

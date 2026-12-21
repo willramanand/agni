@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,7 +74,7 @@ def write_plan(pkgs_root, app_root, entry_rel, needed, plan):
         if src_dir.is_dir():
             for agni_file in sorted(src_dir.rglob("*.agni")):
                 head = agni_file.read_text(encoding="utf-8", errors="ignore")
-                if "self: &" in head or "self: &mut" in head or ("struct " in head and " impl " in head):
+                if re.search(r"(?m)^\s*(?:pub(?:\(pkg\))?\s+)?fn\s+[A-Z]\w*\.\w+(?:<[^>]*>)?\(\s*self\s*:", head):
                     legacy_pkg = True
                     break
         lines.extend([
