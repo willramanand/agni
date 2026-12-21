@@ -509,8 +509,8 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                 bool ownerDeprecated = false;
                 if (decl.m_Owner)
                 {
-                    assert(decl.owner_enumeration ? module.enumerations[*decl.owner].name == decl.target.name
-                                                  : module.structures[*decl.owner].name == decl.target.name);
+                    assert(decl.m_OwnerEnumeration ? module.m_Enumerations[*decl.m_Owner].m_Name == decl.m_Target.m_Name
+                                                   : module.m_Structures[*decl.m_Owner].m_Name == decl.m_Target.m_Name);
                     generics = decl.m_OwnerEnumeration ? &module.m_Enumerations[*decl.m_Owner].m_Generics
                                                        : &module.m_Structures[*decl.m_Owner].m_Generics;
                     ownerDeprecated =

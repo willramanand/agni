@@ -83,7 +83,7 @@ auto CapabilityGraph::Settle() const -> CapabilityGraph::Work
             [&](auto* item)
             {
                 const auto k_Inserted = writers.emplace(item->m_Type.m_Traits.get(), id).second;
-                assert(inserted);
+                assert(k_Inserted);
                 (void)k_Inserted;
                 SeedItem(*item, entry.m_Interior, entry.m_NoPadding);
             },
