@@ -38,6 +38,7 @@
 #else
 #include <sys/resource.h>
 #include <unistd.h>
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
 extern char** environ;
 #endif
 
@@ -48,7 +49,11 @@ namespace Fs = std::filesystem;
 namespace
 {
 
-std::atomic<bool> g_IsServerProcess{false};
+auto ServerProcessFlag() noexcept -> std::atomic<bool>&
+{
+    static std::atomic<bool> isServerProcess{false};
+    return isServerProcess;
+}
 
 using DaemonInternal::AsciiIequals;
 using DaemonInternal::AsciiIstartsWith;
@@ -127,17 +132,16 @@ auto DaemonEndpointKeyForIdentity(std::string_view buildId, const Fs::path& comp
 auto DaemonEndpointKey(std::string_view buildId, const Fs::path& compilerExe, uint32_t poolSlot) -> std::string
 {
     const std::string k_User = CurrentUserIdentity();
-    uint32_t integrityRid = 0;
-    bool elevated = false;
 #ifdef _WIN32
     WindowsProcessIdentity selfId;
-    if (QueryProcessIdentity(GetCurrentProcess(), selfId))
-    {
-        integrityRid = static_cast<uint32_t>(selfId.m_IntegrityRid);
-        elevated = selfId.m_Elevated;
-    }
+    const bool k_HasId = QueryProcessIdentity(GetCurrentProcess(), selfId);
+    const uint32_t k_IntegrityRid = k_HasId ? static_cast<uint32_t>(selfId.m_IntegrityRid) : 0U;
+    const bool k_Elevated = k_HasId && selfId.m_Elevated;
+#else
+    constexpr uint32_t k_IntegrityRid = 0U;
+    constexpr bool k_Elevated = false;
 #endif
-    return DaemonEndpointKeyForIdentity(buildId, compilerExe, k_User, integrityRid, elevated, poolSlot);
+    return DaemonEndpointKeyForIdentity(buildId, compilerExe, k_User, k_IntegrityRid, k_Elevated, poolSlot);
 }
 
 auto DaemonEndpointAddress(std::string_view buildId, const Fs::path& compilerExe, uint32_t poolSlot) -> std::string
@@ -155,35 +159,35 @@ auto DaemonEndpointAddress(std::string_view buildId, const Fs::path& compilerExe
     }
     return std::string(R"(\\.\pipe\agni-daemon-)") + DaemonEndpointKey(buildId, compilerExe, poolSlot);
 #else
-    if (sock_override && !sock_override->empty())
+    if (k_SockOverride && !k_SockOverride->empty())
     {
-        const Fs::path p(*sock_override);
-        if (p.is_absolute())
+        const Fs::path k_P(*k_SockOverride);
+        if (k_P.is_absolute())
         {
-            if (pool_slot > 0)
+            if (poolSlot > 0)
             {
-                return p.string() + ".pool-" + std::to_string(pool_slot);
+                return k_P.string() + ".pool-" + std::to_string(poolSlot);
             }
-            return p.string();
+            return k_P.string();
         }
     }
     Fs::path base;
-    if (const auto xdg = TryEnvironmentValue("XDG_RUNTIME_DIR"); xdg && *xdg && !(*xdg)->empty())
+    if (const auto k_Xdg = TryEnvironmentValue("XDG_RUNTIME_DIR"); k_Xdg && *k_Xdg && !(*k_Xdg)->empty())
     {
-        const Fs::path xdg_path(**xdg);
-        if (xdg_path.is_absolute())
+        const Fs::path k_XdgPath(**k_Xdg);
+        if (k_XdgPath.is_absolute())
         {
-            base = xdg_path / "agni";
+            base = k_XdgPath / "agni";
         }
     }
     if (base.empty())
     {
-        if (const auto home = TryEnvironmentValue("HOME"); home && *home && !(*home)->empty())
+        if (const auto k_Home = TryEnvironmentValue("HOME"); k_Home && *k_Home && !(*k_Home)->empty())
         {
-            const Fs::path home_path(**home);
-            if (home_path.is_absolute())
+            const Fs::path k_HomePath(**k_Home);
+            if (k_HomePath.is_absolute())
             {
-                base = home_path / ".cache" / "agni";
+                base = k_HomePath / ".cache" / "agni";
             }
         }
     }
@@ -191,7 +195,7 @@ auto DaemonEndpointAddress(std::string_view buildId, const Fs::path& compilerExe
     {
         return {};
     }
-    return (base / ("daemon-" + daemon_endpoint_key(build_id, compiler_exe, pool_slot) + ".sock")).string();
+    return (base / ("daemon-" + DaemonEndpointKey(buildId, compilerExe, poolSlot) + ".sock")).string();
 #endif
 }
 
@@ -318,18 +322,18 @@ auto DaemonShouldBypass(int argc, const char* const* argv) -> bool
     {
         for (char** cur = environ; *cur != nullptr; ++cur)
         {
-            const std::string_view entry(*cur);
-            const size_t eq = entry.find('=');
-            if (eq == std::string_view::npos || eq == 0)
+            const std::string_view k_Entry(*cur);
+            const size_t k_Eq = k_Entry.find('=');
+            if (k_Eq == std::string_view::npos || k_Eq == 0)
             {
                 continue;
             }
-            const std::string_view key = entry.substr(0, eq);
-            if (AsciiIstartsWith(key, "AGNI_INTERNAL_") && !is_safe_internal_var(key))
+            const std::string_view k_Key = k_Entry.substr(0, k_Eq);
+            if (AsciiIstartsWith(k_Key, "AGNI_INTERNAL_") && !k_IsSafeInternalVar(k_Key))
             {
-                if (eq + 1 < entry.size())
+                if (k_Eq + 1 < k_Entry.size())
                 {
-                    has_unsafe_internal = true;
+                    hasUnsafeInternal = true;
                     break;
                 }
             }
@@ -421,9 +425,9 @@ auto IsDaemonForwardedEnvKey(std::string_view key) -> bool
         "LANG",
         "LC_ALL",
     };
-    for (const auto k_Allowed : k_Allowed)
+    for (const auto k_Entry : k_Allowed)
     {
-        if (AsciiIequals(key, k_Allowed))
+        if (AsciiIequals(key, k_Entry))
         {
             return true;
         }
@@ -473,19 +477,19 @@ auto CollectDaemonClientEnv() -> std::vector<std::pair<std::string, std::string>
     {
         for (char** cur = environ; *cur != nullptr; ++cur)
         {
-            const std::string_view entry(*cur);
-            const size_t eq = entry.find('=');
-            if (eq == std::string_view::npos || eq == 0)
+            const std::string_view k_Entry(*cur);
+            const size_t k_Eq = k_Entry.find('=');
+            if (k_Eq == std::string_view::npos || k_Eq == 0)
             {
                 continue;
             }
-            const std::string_view key = entry.substr(0, eq);
-            if (!is_daemon_forwarded_env_key(key))
+            const std::string_view k_Key = k_Entry.substr(0, k_Eq);
+            if (!IsDaemonForwardedEnvKey(k_Key))
             {
                 continue;
             }
-            env.emplace_back(std::string(key), std::string(entry.substr(eq + 1)));
-            if (env.size() >= daemon_max_env_count)
+            env.emplace_back(std::string(k_Key), std::string(k_Entry.substr(k_Eq + 1)));
+            if (env.size() >= k_DaemonMaxEnvCount)
             {
                 break;
             }
@@ -569,9 +573,9 @@ auto BuildDaemonCompileReq(const std::vector<std::string>& argv,
         req.m_StdoutTty = k_IsConsole(STD_OUTPUT_HANDLE);
         req.m_StderrTty = k_IsConsole(STD_ERROR_HANDLE);
 #else
-        req.stdin_tty = ::isatty(0) != 0;
-        req.stdout_tty = ::isatty(1) != 0;
-        req.stderr_tty = ::isatty(2) != 0;
+        req.m_StdinTty = ::isatty(0) != 0;
+        req.m_StdoutTty = ::isatty(1) != 0;
+        req.m_StderrTty = ::isatty(2) != 0;
 #endif
     }
     return req;
@@ -580,22 +584,23 @@ auto BuildDaemonCompileReq(const std::vector<std::string>& argv,
 auto DaemonCurrentRssMib() -> uint64_t
 {
 #ifdef _WIN32
-    PROCESS_MEMORY_COUNTERS_EX pmc{};
+    PROCESS_MEMORY_COUNTERS pmc{};
     pmc.cb = sizeof(pmc);
-    if (K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof(pmc)))
+    if (K32GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc)))
     {
         return static_cast<uint64_t>(pmc.WorkingSetSize) / (1024ULL * 1024ULL);
     }
     return 0;
 #elif defined(__linux__)
     std::ifstream in("/proc/self/statm");
-    uint64_t size_pages = 0, rss_pages = 0;
-    if (in >> size_pages >> rss_pages)
+    uint64_t sizePages = 0;
+    uint64_t rssPages = 0;
+    if (in >> sizePages >> rssPages)
     {
-        const long page_size = ::sysconf(_SC_PAGESIZE);
-        if (page_size > 0)
+        const long k_PageSize = ::sysconf(_SC_PAGESIZE);
+        if (k_PageSize > 0)
         {
-            return (rss_pages * static_cast<uint64_t>(page_size)) / (1024ULL * 1024ULL);
+            return (rssPages * static_cast<uint64_t>(k_PageSize)) / (1024ULL * 1024ULL);
         }
     }
     return 0;
@@ -615,12 +620,12 @@ auto DaemonCurrentRssMib() -> uint64_t
 
 auto DaemonIsServerProcess() noexcept -> bool
 {
-    return g_IsServerProcess.load(std::memory_order_acquire);
+    return ServerProcessFlag().load(std::memory_order_acquire);
 }
 
 void DaemonSetServerProcess(bool value) noexcept
 {
-    g_IsServerProcess.store(value, std::memory_order_release);
+    ServerProcessFlag().store(value, std::memory_order_release);
 }
 
 } // namespace Agni

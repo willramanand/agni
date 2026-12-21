@@ -34,6 +34,7 @@ auto DescribeModule(const Unit& owner) -> SymbolReference;
 void IndexDeclarations(const Program& program, size_t unit, ResolutionIndex& index);
 // Resolves a type path exactly as the checker would inside `unit`; no
 // diagnostics remain.
-auto ResolveTypeReference(Program& program, size_t unit, const std::string& name) -> std::optional<SymbolReference>;
+auto ResolveTypeReference(Program& program, size_t unitIndex, const std::string& name)
+    -> std::optional<SymbolReference>;
 
 } // namespace Agni

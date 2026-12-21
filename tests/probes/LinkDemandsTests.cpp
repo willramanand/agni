@@ -26,10 +26,17 @@ void Require(bool ok, const char* message)
         std::exit(1);
     }
 }
-int g_Lookups = 0;
+struct LookupCounter
+{
+    static auto Count() -> int&
+    {
+        static int lookups = 0;
+        return lookups;
+    }
+};
 auto VendorRoot() -> std::expected<std::filesystem::path, std::string>
 {
-    ++g_Lookups;
+    ++LookupCounter::Count();
     return std::filesystem::path{};
 }
 void CheckInputs()
@@ -66,13 +73,13 @@ void CheckInputs()
     partition.m_ReachedExternFunctions.emplace_back(1, &vendor);
     auto selected = Agni::TryCollectProgramLinkDemands(program, partition, &VendorRoot);
     Require(selected.has_value(), selected ? "" : selected.error().c_str());
-    Require(g_Lookups == 0 && selected->m_VendorNeeded == std::vector<std::string>{"sqlite"} &&
+    Require(LookupCounter::Count() == 0 && selected->m_VendorNeeded == std::vector<std::string>{"sqlite"} &&
                 selected->m_SystemLinks.empty(),
             "unreached declarations and explicit vendors");
     partition.m_ReachedExternGlobals.emplace_back(1, &system);
     selected = Agni::TryCollectProgramLinkDemands(program, partition, &VendorRoot);
     Require(selected.has_value(), selected ? "" : selected.error().c_str());
-    Require(g_Lookups == 1 && selected->m_SystemLinks == std::vector<std::string>{"pthread", "dl"},
+    Require(LookupCounter::Count() == 1 && selected->m_SystemLinks == std::vector<std::string>{"pthread", "dl"},
             "system link order, uniqueness and lazy lookup");
     names.m_Text = "../invalid";
     Require(!Agni::ValidateDeclaredLinkLibraries(program), "invalid library accepted");

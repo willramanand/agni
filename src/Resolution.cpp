@@ -162,12 +162,12 @@ auto ImportPosition(const std::string& text, size_t lastImportEnd) -> ImportInse
         {
             return {0, true, k_Crlf};
         }
-        const size_t end = SkipPathTrivia(text, k_Path.back().m_End, text.size());
-        if (end == text.size() || text[end] != ';')
+        const size_t k_End = SkipPathTrivia(text, k_Path.back().m_End, text.size());
+        if (k_End == text.size() || text[k_End] != ';')
         {
             return {0, true, k_Crlf};
         }
-        at = end + 1;
+        at = k_End + 1;
     }
     // Keep a trailing line comment with the declaration. A block comment
     // may span several lines, so insert before it instead of editing its body.
@@ -176,12 +176,12 @@ auto ImportPosition(const std::string& text, size_t lastImportEnd) -> ImportInse
     {
         return {at, false, k_Crlf, true};
     }
-    const auto end = text.find('\n', at);
-    if (end == std::string::npos)
+    const auto k_End = text.find('\n', at);
+    if (k_End == std::string::npos)
     {
         return {text.size(), false, k_Crlf};
     }
-    return {end && text[end - 1] == '\r' ? end - 1 : end, false, k_Crlf};
+    return {k_End && text[k_End - 1] == '\r' ? k_End - 1 : k_End, false, k_Crlf};
 }
 namespace
 {
@@ -284,11 +284,11 @@ auto DescribeModule(const Unit& owner) -> SymbolReference
     const Span k_Declared = k_Names.empty() ? Span{} : Span{k_Names.front().m_Start, k_Names.back().m_End};
     return Described(owner, SymbolReference::Kind::Module, k_Declared, "module " + DisplayName(owner.m_Module.m_Name));
 }
-void IndexDeclarations(const Program& program, size_t unitIndex, ResolutionIndex& index)
+void IndexDeclarations(const Program& program, size_t unit, ResolutionIndex& index)
 {
-    const auto& unit = *program.m_Units.at(unitIndex);
-    const auto& path = unit.m_Source->m_Path;
-    const auto& module = unit.m_Module;
+    const auto& resolvedUnit = *program.m_Units.at(unit);
+    const auto& path = resolvedUnit.m_Source->m_Path;
+    const auto& module = resolvedUnit.m_Module;
     auto const k_Add = [&](SymbolReference reference)
     {
         if (reference.m_Declaration.m_End > reference.m_Declaration.m_Start)
@@ -302,41 +302,41 @@ void IndexDeclarations(const Program& program, size_t unitIndex, ResolutionIndex
     {
         if (function.m_DestructorTarget.empty())
         {
-            k_Add(Describe(unit, function));
+            k_Add(Describe(resolvedUnit, function));
         }
         for (const auto& parameter : function.m_Parameters)
         {
-            k_Add(Described(unit, SymbolReference::Kind::Local, parameter.m_Span,
+            k_Add(Described(resolvedUnit, SymbolReference::Kind::Local, parameter.m_Span,
                             std::string(parameter.m_MutableBinding ? "var " : "let ") + parameter.m_Name + ": " +
                                 DisplayType(parameter.m_Type)));
         }
     }
     for (const auto& structure : module.m_Structures)
     {
-        k_Add(Describe(unit, structure));
+        k_Add(Describe(resolvedUnit, structure));
         for (const auto& field : structure.m_Fields)
         {
-            k_Add(Describe(unit, structure, field));
+            k_Add(Describe(resolvedUnit, structure, field));
         }
     }
     for (const auto& enumeration : module.m_Enumerations)
     {
-        k_Add(Describe(unit, enumeration));
+        k_Add(Describe(resolvedUnit, enumeration));
         for (size_t i = 0; i < enumeration.m_Variants.size(); ++i)
         {
-            k_Add(Describe(unit, enumeration, i));
+            k_Add(Describe(resolvedUnit, enumeration, i));
         }
     }
     for (const auto& constant : module.m_Constants)
     {
-        k_Add(Describe(unit, constant));
+        k_Add(Describe(resolvedUnit, constant));
     }
     for (const auto& alias : module.m_Aliases)
     {
-        k_Add(Describe(unit, alias));
+        k_Add(Describe(resolvedUnit, alias));
     }
     // Imports link each path segment to the identity selected by the module loader.
-    const auto& text = unit.m_Source->m_Text;
+    const auto& text = resolvedUnit.m_Source->m_Text;
     for (const auto& import : module.m_Imports)
     {
         auto segments = KeywordPath(text, import.m_Span, "import");
@@ -351,7 +351,8 @@ void IndexDeclarations(const Program& program, size_t unitIndex, ResolutionIndex
             continue;
         }
         std::optional<SymbolReference> target;
-        if (auto const k_Found = unit.m_ImportedSymbols.find(import.m_Alias); k_Found != unit.m_ImportedSymbols.end())
+        if (auto const k_Found = resolvedUnit.m_ImportedSymbols.find(import.m_Alias);
+            k_Found != resolvedUnit.m_ImportedSymbols.end())
         {
             const auto& symbol = k_Found->second;
             const auto& defining = *program.m_Units.at(symbol.m_Unit);
@@ -391,12 +392,13 @@ void IndexDeclarations(const Program& program, size_t unitIndex, ResolutionIndex
                 }
             }
         }
-        else if (auto const k_ModuleFound = unit.m_Imports.find(import.m_Alias); k_ModuleFound != unit.m_Imports.end())
+        else if (auto const k_ModuleFound = resolvedUnit.m_Imports.find(import.m_Alias);
+                 k_ModuleFound != resolvedUnit.m_Imports.end())
         {
             target = DescribeModule(*program.m_Units.at(k_ModuleFound->second));
         }
-        else if (auto const k_Builtin = unit.m_BuiltinTypes.find(import.m_Alias);
-                 k_Builtin != unit.m_BuiltinTypes.end())
+        else if (auto const k_Builtin = resolvedUnit.m_BuiltinTypes.find(import.m_Alias);
+                 k_Builtin != resolvedUnit.m_BuiltinTypes.end())
         {
             // StringView slice 3: a type import the loader maps to a std lang item struct
             // (`std::string::StringView` -> std.string.view) links to its declaration.

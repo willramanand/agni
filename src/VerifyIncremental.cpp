@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #else
 #include <unistd.h>
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables) -- POSIX standard external environ.
 extern char** environ;
 #endif
 
@@ -133,7 +134,7 @@ auto TempName() -> std::string
 #ifdef _WIN32
     const auto k_Pid = static_cast<unsigned long long>(_getpid());
 #else
-    const auto pid = static_cast<unsigned long long>(getpid());
+    const auto k_Pid = static_cast<unsigned long long>(getpid());
 #endif
     const auto k_Now = std::chrono::steady_clock::now().time_since_epoch().count();
     return "crux-verify-" + std::to_string(k_Pid) + "-" + std::to_string(k_Now);
@@ -214,11 +215,11 @@ void WriteDump(const Fs::path& dir, const std::vector<std::string>& incremental,
                          "\n\n[incremental command]\n" + CommandText(incremental) + "\n[clean command]\n" +
                          CommandText(clean) + "\n[environment]\n";
 #ifdef _WIN32
-    char** variables = _environ;
+    const char* const* const k_Variables = _environ;
 #else
-    char** variables = environ;
+    const char* const* const k_Variables = environ;
 #endif
-    for (char** variable = variables; variable && *variable; ++variable)
+    for (const char* const* variable = k_Variables; variable && *variable; ++variable)
     {
         const std::string_view k_Entry(*variable);
         if (k_Entry.starts_with("AGNI_") || k_Entry.starts_with("CRUX_"))
@@ -227,7 +228,11 @@ void WriteDump(const Fs::path& dir, const std::vector<std::string>& incremental,
             inputs += '\n';
         }
     }
-    (void)TryWriteWholeFile(dir / "inputs.txt", inputs);
+    if (const auto k_Wrote = TryWriteWholeFile(dir / "inputs.txt", inputs); !k_Wrote)
+    {
+        std::fprintf(stderr, "warning: cannot write %s: %s\n", (dir / "inputs.txt").string().c_str(),
+                     k_Wrote.error().c_str());
+    }
     if (const auto k_Plan = LastValue(arguments, "--source-plan"))
     {
         CopyIfPresent(*k_Plan, dir / "inputs.toml"); // crux removes its plan file after the build
@@ -247,7 +252,7 @@ auto BuildRecordCgu(size_t index, const std::string& name, const std::string& ke
            '\t' + object.string() + '\n';
 }
 
-auto VerifyIncrementalArguments(int argc, char** argv) -> std::optional<std::vector<std::string>>
+auto VerifyIncrementalArguments(int argc, const char* const* argv) -> std::optional<std::vector<std::string>>
 {
     if (argc < 2 || std::string_view(argv[1]) != "build")
     {
@@ -319,7 +324,8 @@ auto VerifyIncremental(const std::vector<std::string>& arguments) -> int
                      (k_Dir / "clean").string().c_str(), dirEc.message().c_str());
         return 1;
     }
-    const auto k_IncrementalRecord = k_Dir / "incremental.record", k_CleanRecord = k_Dir / "clean.record";
+    const auto k_IncrementalRecord = k_Dir / "incremental.record";
+    const auto k_CleanRecord = k_Dir / "clean.record";
 
     std::vector<std::string> incremental{k_Self};
     incremental.insert(incremental.end(), arguments.begin(), arguments.end());
@@ -356,7 +362,12 @@ auto VerifyIncremental(const std::vector<std::string>& arguments) -> int
     const ProcessOutput k_Shadow = k_ShadowRes ? *k_ShadowRes : ProcessOutput{1, {}, k_ShadowRes.error() + "\n"};
     SetVariable("AGNI_INTERNAL_BUILD_RECORD", "");
     SetVariable("AGNI_INTERNAL_VERIFY_INCREMENTAL", "");
-    (void)TryWriteWholeFile(k_Dir / "clean" / "output.txt", k_Shadow.m_Out + k_Shadow.m_Err);
+    if (const auto k_Wrote = TryWriteWholeFile(k_Dir / "clean" / "output.txt", k_Shadow.m_Out + k_Shadow.m_Err);
+        !k_Wrote)
+    {
+        std::fprintf(stderr, "warning: cannot write %s: %s\n", (k_Dir / "clean" / "output.txt").string().c_str(),
+                     k_Wrote.error().c_str());
+    }
     const auto k_CleanBuilt = ReadRecord(k_CleanRecord);
 
     std::string difference;

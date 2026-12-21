@@ -79,17 +79,17 @@ auto ConfineExistingPath(const Fs::path& base, const Fs::path& rel, bool isDir, 
     {
         return MakeCsError("PKG0002", k_Ok.error());
     }
-    const auto k_Full = Fs::weakly_canonical(k_CanonBase / rel, ec);
-    const auto k_Relative = k_Full.lexically_relative(k_CanonBase);
-    if (ec || k_Full.empty() || k_Relative.empty() || *k_Relative.begin() == ".." || k_Relative.is_absolute())
+    auto full = Fs::weakly_canonical(k_CanonBase / rel, ec);
+    const auto k_Relative = full.lexically_relative(k_CanonBase);
+    if (ec || full.empty() || k_Relative.empty() || *k_Relative.begin() == ".." || k_Relative.is_absolute())
     {
         return MakeCsError("PKG0001", where + " path resolves outside its dependency root");
     }
-    if (isDir ? !Fs::is_directory(k_Full, ec) : !Fs::is_regular_file(k_Full, ec))
+    if (isDir ? !Fs::is_directory(full, ec) : !Fs::is_regular_file(full, ec))
     {
         return MakeCsError("PKG0002", where + (isDir ? " directory does not exist" : " file does not exist"));
     }
-    return k_Full;
+    return full;
 }
 
 auto SplitIncludeEnv(std::string_view value) -> std::vector<Fs::path>
@@ -98,7 +98,7 @@ auto SplitIncludeEnv(std::string_view value) -> std::vector<Fs::path>
 #ifdef _WIN32
     constexpr char k_Sep = ';';
 #else
-    constexpr char sep = ':';
+    constexpr char k_Sep = ':';
 #endif
     size_t start = 0;
     while (start <= value.size())
@@ -244,10 +244,10 @@ auto HostSystemIncludeRoots() -> std::vector<Fs::path>
         }
     }
 #else
-    for (const char* sys_dir : {"/usr/include", "/usr/local/include", "/usr/lib", "/lib"})
+    for (const char* sysDir : {"/usr/include", "/usr/local/include", "/usr/lib", "/lib"})
     {
         std::error_code ec;
-        auto canon = Fs::weakly_canonical(Fs::path(sys_dir), ec);
+        auto canon = Fs::weakly_canonical(Fs::path(sysDir), ec);
         if (!ec && Fs::is_directory(canon, ec))
         {
             roots.push_back(std::move(canon));
@@ -332,8 +332,8 @@ auto WriteArchive(const std::vector<Fs::path>& objects, const Fs::path& archiveP
     args.emplace_back("/nologo");
     args.push_back("/out:" + k_Staged.string());
 #else
-    args.push_back("qcsDL");
-    args.push_back(staged.string());
+    args.emplace_back("qcsDL");
+    args.push_back(k_Staged.string());
 #endif
     for (const auto& obj : objects)
     {

@@ -40,7 +40,7 @@ auto SpanIsInactive(const std::vector<Span>& mergedInactive, Span s) -> bool
 auto IdiomRule(Idiom id) -> const DiagnosticRules::Rule&
 {
     static constexpr DiagnosticRules::Rule k_Entries[] = {
-#define AGNI_IDIOM(name, code, severity, description) {#code, "conservative", #name},
+#define AGNI_IDIOM(enumName, name, code, severity, description) {#code, "conservative", #name},
 #include "lint_idioms.def"
 #include "lint_quality.def"
 #undef AGNI_IDIOM

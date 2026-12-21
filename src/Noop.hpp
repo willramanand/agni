@@ -119,20 +119,25 @@ struct Timings
     template <class F>
     auto Measure(const std::string& name, F action)
     {
-        auto const k_Before = std::chrono::steady_clock::now();
-        if constexpr (std::is_void_v<decltype(action())>)
+        struct Scope
         {
-            action();
-            m_Stages[name] +=
-                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - k_Before).count();
-        }
-        else
-        {
-            auto result = action();
-            m_Stages[name] +=
-                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - k_Before).count();
-            return result;
-        }
+            Timings& m_Timings;
+            const std::string& m_Name;
+            std::chrono::steady_clock::time_point m_Before;
+            Scope(Timings& timings, const std::string& stageName)
+                : m_Timings(timings), m_Name(stageName), m_Before(std::chrono::steady_clock::now())
+            {
+            }
+            Scope(const Scope&) = delete;
+            auto operator=(const Scope&) -> Scope& = delete;
+            ~Scope()
+            {
+                m_Timings.m_Stages[m_Name] +=
+                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - m_Before).count();
+            }
+        };
+        const Scope k_Scope(*this, name);
+        return action();
     }
     [[nodiscard]]
     auto Json(bool llvmLoaded) const -> std::string;

@@ -44,7 +44,7 @@ class HostFixtures(unittest.TestCase):
                 other[len(folder) + 1:]
                 for other in module_keys
                 if other != folder and other.startswith(folder + "/")
-            ]
+            ] + list(policy.NON_HOST_SUBDIRS.get(folder, ()))
             with self.subTest(folder=folder):
                 self.assertEqual((directory / ".clang-format").read_bytes(), expected)
                 self.assertTrue(policy.inventory(directory, roles, submodules=submodules))

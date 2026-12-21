@@ -52,7 +52,7 @@ auto Present(const Fs::path& file) -> bool
     return file.is_absolute() && Fs::is_regular_file(file, ec);
 }
 
-Fs::path MsvcRoot()
+auto MsvcRoot() -> Fs::path
 {
     // vswhere also covers custom Visual Studio and Build Tools installations.
     const auto k_ProgramsEnv = TryEnvironmentValue("ProgramFiles(x86)");

@@ -123,13 +123,13 @@ endforeach()
 # Vendored C step 6 slice 1 (D-C32): link inputs (closure, order, each once) + notices.
 add_executable(agni-link-demand-tests tests/probes/LinkDemandsTests.cpp src/driver/LinkDemands.cpp)
 target_link_libraries(agni-link-demand-tests PRIVATE crux_frontend)
-target_compile_options(agni-link-demand-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-link-demand-tests)
 add_test(NAME link-demands COMMAND agni-link-demand-tests)
 set_tests_properties(link-demands PROPERTIES LABELS "fast;vendor" ENVIRONMENT "AGNI_INTERNAL_VENDOR_LINKS=")
 
 add_executable(crux-vendor-link-tests tests/VendorLinkTests.cpp)
 target_link_libraries(crux-vendor-link-tests PRIVATE agni_link)
-target_compile_options(crux-vendor-link-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(crux-vendor-link-tests)
 add_test(NAME vendor-link COMMAND crux-vendor-link-tests "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-link")
 set_tests_properties(vendor-link PROPERTIES LABELS "fast;vendor")
 # Step 6 slice 2 (D-C35): agni link wiring end to end (fixture module + fake vendor root).
@@ -261,7 +261,7 @@ endif()
 # the targets this host cannot build are covered too).
 add_executable(crux-c-abi-probe tests/CAbiProbeTests.cpp)
 target_link_libraries(crux-c-abi-probe PRIVATE crux_frontend crux_codegen agni_lowering)
-target_compile_options(crux-c-abi-probe PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(crux-c-abi-probe)
 add_test(NAME c-abi-ir COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_twins/test_c_scalars.py"
   --ir-only "$<TARGET_FILE:crux-c-abi-probe>" "${CMAKE_CURRENT_BINARY_DIR}/test-c-abi-ir")
 set_tests_properties(c-abi-ir PROPERTIES LABELS "fast;interop" TIMEOUT 300

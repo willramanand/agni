@@ -12,6 +12,7 @@ namespace Agni
 {
 // The stage map of the build running on this thread; set by Agni for the frontend only (the
 // codegen pool reports through its own outcome fields).
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables) -- thread-local active stage map.
 inline thread_local StageMap* g_ActiveStages = nullptr;
 
 // The driver binds ambient timers at scope entry on the calling thread.

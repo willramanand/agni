@@ -27,7 +27,7 @@ auto BuildRecordCgu(size_t index, const std::string& name, const std::string& ke
 // The arguments after argv[0] without `--verify-incremental` when this invocation is a build to
 // verify (the flag, or AGNI_VERIFY_INCREMENTAL set to anything but "" / "0"); nothing otherwise
 // (the flag on another command is then refused by the compiler's own option parser).
-auto VerifyIncrementalArguments(int argc, char** argv) -> std::optional<std::vector<std::string>>;
+auto VerifyIncrementalArguments(int argc, const char* const* argv) -> std::optional<std::vector<std::string>>;
 // Runs both builds and compares them; returns the incremental build's exit code, or 1 on a
 // difference.
 auto VerifyIncremental(const std::vector<std::string>& arguments) -> int;

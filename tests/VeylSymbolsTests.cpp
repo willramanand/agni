@@ -6,8 +6,9 @@
 #include "package/PackageGraph.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <set>
-#include <stdexcept>
+#include <system_error>
 
 namespace
 {
@@ -15,12 +16,28 @@ namespace Fs = std::filesystem;
 using namespace Agni;
 using Agni::Protocol::Json;
 
+[[noreturn]]
+void Fail(const std::string& message)
+{
+    std::fprintf(stderr, "Veyl symbol index: %s\n", message.c_str());
+    std::fflush(stderr);
+    std::_Exit(1);
+}
+
 void Expect(bool condition, const std::string& message)
 {
     if (!condition)
     {
-        throw std::runtime_error(message);
+        Fail(message);
     }
+}
+
+auto CanonicalPath(const Fs::path& path) -> Fs::path
+{
+    std::error_code ec;
+    const auto k_Canonical = Fs::canonical(path, ec);
+    Expect(!ec, ec.message());
+    return k_Canonical;
 }
 
 auto Symbol(const Json& report, const std::string& key) -> const Json&
@@ -32,17 +49,28 @@ auto Symbol(const Json& report, const std::string& key) -> const Json&
             return item;
         }
     }
-    throw std::runtime_error("missing symbol " + key);
+    Fail("missing symbol " + key);
+}
+
+auto RequireInteger(const Json& object, const char* key) -> size_t
+{
+    const auto k_Value = object.IntegerAt(key);
+    if (!k_Value.has_value())
+    {
+        Fail(std::string("missing integer ") + key);
+    }
+    return static_cast<size_t>(*k_Value);
 }
 
 auto Offsets(const Json& item, const Fs::path& path) -> std::set<size_t>
 {
     std::set<size_t> result;
+    const auto k_Canonical = CanonicalPath(path).string();
     for (const auto& ref : item.Get("uses")->Items())
     {
-        if (*ref.StringAt("file") == Fs::canonical(path).string())
+        if (*ref.StringAt("file") == k_Canonical)
         {
-            result.insert(static_cast<size_t>(ref.IntegerAt("start").value()));
+            result.insert(RequireInteger(ref, "start"));
         }
     }
     return result;
@@ -50,8 +78,10 @@ auto Offsets(const Json& item, const Fs::path& path) -> std::set<size_t>
 
 void Run(const Fs::path& root)
 {
+    std::error_code ec;
     Project::Package owner;
-    owner.m_Root = Fs::absolute(root);
+    owner.m_Root = Fs::absolute(root, ec);
+    Expect(!ec, ec.message());
     owner.m_SourceRoot = owner.m_Root / "src";
     owner.m_Entry = owner.m_SourceRoot / "main.agni";
     const auto k_Revision = owner.m_Root / "revision";
@@ -124,7 +154,7 @@ fn change(view: &Settings) {
     })");
     if (!metadataOutcome.m_Value)
     {
-        throw std::runtime_error(metadataOutcome.m_Error);
+        Fail(metadataOutcome.m_Error);
     }
     auto& metadata = *metadataOutcome.m_Value;
     const auto k_Text = read(k_Input);
@@ -160,19 +190,23 @@ fn change(view: &Settings) {
     };
     k_Refresh();
     const auto k_File = k_Revision / "symbols.json";
-    const auto k_Notes = Project::TryBindingNotes(k_Revision, Fs::canonical(k_Src),
-                                                  Fs::canonical(k_Wrapper).string() + ":2:20: error E0102");
+    const auto k_Notes = Project::TryBindingNotes(k_Revision, CanonicalPath(k_Src),
+                                                  CanonicalPath(k_Wrapper).string() + ":2:20: error E0102");
     Expect(k_Notes.has_value(), k_Notes ? "" : k_Notes.error());
     Expect(k_Notes->find("Settings.uix:6:8: note: source of demo.Settings.selected") != std::string::npos,
            "missing related UIX declaration");
     const auto k_UnrelatedNotes = Project::TryBindingNotes(k_Revision, k_Src, "user.agni:2:20: error");
     Expect(k_UnrelatedNotes && k_UnrelatedNotes->empty(), "unrelated diagnostic");
-    const auto k_Stamp = Fs::last_write_time(k_File);
-    Expect(!k_Refresh() && Fs::last_write_time(k_File) == k_Stamp, "no-op rewrote index");
+    const auto k_Stamp = Fs::last_write_time(k_File, ec);
+    Expect(!ec, ec.message());
+    const bool k_Refreshed = k_Refresh();
+    const auto k_AfterStamp = Fs::last_write_time(k_File, ec);
+    Expect(!ec, ec.message());
+    Expect(!k_Refreshed && k_AfterStamp == k_Stamp, "no-op rewrote index");
     const auto k_ResultOutcome = Agni::Protocol::TryParseJson(read(k_File));
     if (!k_ResultOutcome.m_Value)
     {
-        throw std::runtime_error(k_ResultOutcome.m_Error);
+        Fail(k_ResultOutcome.m_Error);
     }
     const auto& result = *k_ResultOutcome.m_Value;
     Expect(result.IntegerAt("format") == 1, "index format");
@@ -182,9 +216,9 @@ fn change(view: &Settings) {
         {
             const auto& path = *pos.StringAt("file");
             const auto k_Body = read(path);
-            const auto k_Start = static_cast<size_t>(pos.IntegerAt("start").value());
-            const auto end = static_cast<size_t>(pos.IntegerAt("end").value());
-            Expect(k_Body.substr(k_Start, end - k_Start) == *item.StringAt("name"), "imprecise byte range");
+            const auto k_Start = RequireInteger(pos, "start");
+            const auto k_End = RequireInteger(pos, "end");
+            Expect(k_Body.substr(k_Start, k_End - k_Start) == *item.StringAt("name"), "imprecise byte range");
             Expect(*result.Get("sha256")->StringAt(path) == Sha256Hex(k_Body), "stale digest");
         };
         k_Check(item);
@@ -209,7 +243,7 @@ fn change(view: &Settings) {
     Expect(Offsets(Symbol(result, "demo.Settings.choose.id"), k_Input).contains(k_Text.find("id\n")),
            "handler parameter");
     const auto& item = Symbol(result, "app.types.Mode.light");
-    Expect(*item.StringAt("file") == Fs::canonical(k_Native).string(), "native declaration");
+    Expect(*item.StringAt("file") == CanonicalPath(k_Native).string(), "native declaration");
     for (const auto& path : {k_Model, owner.m_Entry, k_Input})
     {
         Expect(Offsets(item, path).size() == 1, "enum reference");
@@ -219,7 +253,7 @@ fn change(view: &Settings) {
     const auto k_NextOutcome = Agni::Protocol::TryParseJson(read(k_File));
     if (!k_NextOutcome.m_Value)
     {
-        throw std::runtime_error(k_NextOutcome.m_Error);
+        Fail(k_NextOutcome.m_Error);
     }
     const auto& next = *k_NextOutcome.m_Value;
     Expect(
@@ -228,20 +262,13 @@ fn change(view: &Settings) {
 }
 } // namespace
 
+// NOLINTNEXTLINE(misc-const-correctness) -- Standard C++ main signature requires char**.
 auto main(int argc, char** argv) -> int
 {
     if (argc != 2)
     {
         return 2;
     }
-    try
-    {
-        Run(argv[1]);
-        return 0;
-    }
-    catch (const std::exception& e)
-    {
-        std::fprintf(stderr, "Veyl symbol index: %s\n", e.what());
-        return 1;
-    }
+    Run(argv[1]);
+    return 0;
 }

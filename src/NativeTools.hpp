@@ -21,8 +21,8 @@ auto Development() -> bool;
 #ifdef _WIN32
 struct WindowsSdk
 {
-    std::vector<Fs::path> m_Libraries;
-    std::vector<Fs::path> m_Includes;
+    std::vector<Fs::path> m_Libraries{};
+    std::vector<Fs::path> m_Includes{};
 };
 auto InstalledWindowsSdk() -> const WindowsSdk&;
 #endif
@@ -60,14 +60,14 @@ inline auto SelectTool(const char* key, const char* configured, const char* wind
     return k_Root.is_absolute() ? Regular(k_Root / "LLVM" / "bin" / windows, true) : Fs::path{};
 #elif defined(__linux__)
     (void)windows;
-    if (auto file = regular(Fs::path("/usr/lib/llvm-23/bin") / linux_name, true); !file.empty())
+    if (auto file = Regular(Fs::path("/usr/lib/llvm-23/bin") / linuxName, true); !file.empty())
     {
         return file;
     }
-    return regular(Fs::path("/usr/bin") / (std::string(linux_name) + "-23"), true);
+    return Regular(Fs::path("/usr/bin") / (std::string(linuxName) + "-23"), true);
 #else
     (void)windows;
-    (void)linux_name;
+    (void)linuxName;
     return {};
 #endif
 }
@@ -85,7 +85,7 @@ inline auto Archiver() -> Fs::path
 #ifdef _WIN32
     return Linker(); // lld-link /lib
 #else
-    return select_tool("AGNI_LLVM_AR", CRUX_ARCHIVER_PATH, "", "llvm-ar");
+    return SelectTool("AGNI_LLVM_AR", CRUX_ARCHIVER_PATH, "", "llvm-ar");
 #endif
 }
 inline auto Symbolizer() -> Fs::path
@@ -118,18 +118,18 @@ inline auto Library(bool frontend, bool preserveLeaf = false) -> Fs::path
 #elif defined(__linux__)
     // A versioned prefix may use an unversioned .so symlink. Generic system directories
     // require a major-versioned file. Never pass a bare name to dlopen.
-    const Fs::path prefix = "/usr/lib/llvm-23/lib";
-    if (auto path = select_file(prefix / (frontend ? "libclang.so" : "libLLVM.so")); !path.empty())
+    const Fs::path k_Prefix = "/usr/lib/llvm-23/lib";
+    if (auto path = k_SelectFile(k_Prefix / (frontend ? "libclang.so" : "libLLVM.so")); !path.empty())
     {
         return path;
     }
-    for (const auto& dir : {prefix, Fs::path("/usr/lib/x86_64-linux-gnu"), Fs::path("/usr/lib")})
+    for (const auto& dir : {k_Prefix, Fs::path("/usr/lib/x86_64-linux-gnu"), Fs::path("/usr/lib")})
     {
         for (const auto* name :
              {frontend ? "libclang-23.so" : "libLLVM-23.so", frontend ? "libclang-23.so.1" : "libLLVM-23.so.1",
               frontend ? "libclang.so.23.1" : "libLLVM.so.23.1", frontend ? "libclang.so.23" : "libLLVM.so.23"})
         {
-            if (auto path = select_file(dir / name); !path.empty())
+            if (auto path = k_SelectFile(dir / name); !path.empty())
             {
                 return path;
             }
@@ -206,22 +206,22 @@ inline auto RuntimeFile(const Fs::path& captured) -> Fs::path
         }
     }
 #else
-    auto generic = name;
-    if (const auto pos = generic.find("-x86_64."); pos != std::string::npos)
+    auto generic = k_Name;
+    if (const auto k_Pos = generic.find("-x86_64."); k_Pos != std::string::npos)
     {
-        generic.erase(pos, 7);
+        generic.erase(k_Pos, 7);
     }
-    if (auto file = regular(root / "x86_64-unknown-linux-gnu" / generic); !file.empty())
+    if (auto file = Regular(k_Root / "x86_64-unknown-linux-gnu" / generic); !file.empty())
     {
         return file;
     }
-    if (auto file = regular(root / "x86_64-pc-linux-gnu" / generic); !file.empty())
+    if (auto file = Regular(k_Root / "x86_64-pc-linux-gnu" / generic); !file.empty())
     {
         return file;
     }
-    if (const auto pos = generic.rfind(".a"); pos != std::string::npos)
+    if (const auto k_Pos = generic.rfind(".a"); k_Pos != std::string::npos)
     {
-        return regular(root / "linux" / generic.insert(pos, "-x86_64"));
+        return Regular(k_Root / "linux" / generic.insert(k_Pos, "-x86_64"));
     }
 #endif
     return {};

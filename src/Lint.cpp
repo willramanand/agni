@@ -66,12 +66,13 @@ struct Linter
     bool m_CheckSafety = false;
     const Function* m_Enclosing = nullptr;
     Function* m_GenericFunction = nullptr;
-    std::optional<BorrowResults::Storage> m_ResultStorage;
-    std::optional<const Function*> m_SliceEmpty, m_OptionOkOr;
+    std::optional<BorrowResults::Storage> m_ResultStorage = std::nullopt;
+    std::optional<const Function*> m_SliceEmpty = std::nullopt;
+    std::optional<const Function*> m_OptionOkOr = std::nullopt;
     size_t m_LoopDepth = 0;
     IntegerGuards m_IntegerGuards = {};
     const bool k_QualityEnabled =
-        std::any_of(m_Rules.m_Policy.m_Settings.begin() + static_cast<size_t>(Idiom::unnecessary_mutability),
+        std::any_of(m_Rules.m_Policy.m_Settings.begin() + static_cast<size_t>(Idiom::UnnecessaryMutability),
                     m_Rules.m_Policy.m_Settings.end(),
                     [](const auto& setting)
                     {
@@ -264,7 +265,7 @@ struct Linter
         }
         if (!restrictionsOnly && st->m_Kind == Stmt::Kind::For)
         {
-            if (m_Rules.m_Policy.m_Generated || !manual_index(*st))
+            if (m_Rules.m_Policy.m_Generated || !ManualIndex(*st))
             {
                 CountingFor(*st);
             }
@@ -360,10 +361,10 @@ struct Linter
                     {
                         next = nullptr;
                     }
-                    idiom_statement(*s, next);
+                    IdiomStatement(*s, next);
                     if (k_QualityEnabled)
                     {
-                        quality_statement(*s, next);
+                        QualityStatement(*s, next);
                     }
                 }
                 Stmt(s.Get());
@@ -418,22 +419,22 @@ struct Linter
         }
         if (!restrictionsOnly && !m_Rules.m_Policy.m_Generated && !IsInactive(e->m_Span))
         {
-            length_test(*e, statement);
+            LengthTest(*e, statement);
             if (k_QualityEnabled)
             {
-                quality_expression(*e, statement);
+                QualityExpression(*e, statement);
             }
             if (e->m_Kind == Expr::Kind::Call)
             {
-                boolean_runs(*e, statement);
+                BooleanRuns(*e, statement);
             }
             if (e->m_Kind == Expr::Kind::Match)
             {
-                if (enabled(Idiom::manual_try) || enabled(Idiom::nested_success_path))
+                if (Enabled(Idiom::ManualTry) || Enabled(Idiom::NestedSuccessPath))
                 {
-                    result_match(*e, statement);
+                    ResultMatch(*e, statement);
                 }
-                nested_pattern(*e, statement);
+                NestedPattern(*e, statement);
             }
         }
         if (m_Rules.k_Recursion != LintLevel::Off && m_Enclosing &&
@@ -541,12 +542,12 @@ struct Linter
         }
         m_CurrentFnSpan = f.m_Span;
         CheckReceiverView(f);
-        if (!m_Rules.m_Policy.m_Generated && enabled(Idiom::ambiguous_boolean_parameters))
+        if (!m_Rules.m_Policy.m_Generated && Enabled(Idiom::AmbiguousBooleanParameters))
         {
-            boolean_parameters(f);
+            BooleanParameters(f);
         }
         m_UsedSymbols.m_Symbols.clear();
-        m_UsedSymbols.m_TrackMutations = !m_Rules.m_Policy.m_Generated && enabled(Idiom::unnecessary_mutability);
+        m_UsedSymbols.m_TrackMutations = !m_Rules.m_Policy.m_Generated && Enabled(Idiom::UnnecessaryMutability);
         CollectUsedSymbolsStmt(f.m_Body.Get(), m_UsedSymbols);
 
         const bool k_SkipParams = f.m_Builtin || f.m_DefaultBodyTemplate || f.m_CAbi != Function::CAbi::None ||

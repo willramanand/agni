@@ -14,17 +14,14 @@ namespace
 // constant evaluation (libstdc++ walks it per char, and ~6k rows x 9 fields hit clang's constexpr
 // step limit; MSVC's STL uses a builtin). Arrays only: a non-literal argument fails to build.
 template <std::size_t N>
-consteval auto lit(const char (&text)[N]) -> std::string_view
+consteval auto Lit(const char (&text)[N]) -> std::string_view
 {
     return {text, N - 1};
 }
 
-// clang-format off
-#define CRUX_ARCH_ROW_OF(arch, name, features, result, params, ir_result, ir_params, body, imm,  \
-                         lo, values)                                                             \
-    {lit(arch), lit(name), lit(features), lit(result), lit(params), lit(ir_result),              \
-     lit(ir_params), lit(body), imm, lo, lit(values)},
-// clang-format on
+#define CRUX_ARCH_ROW_OF(arch, name, features, result, params, ir_result, ir_params, body, imm, lo, values)            \
+    {Lit(arch),      Lit(name), Lit(features), Lit(result), Lit(params), Lit(ir_result),                               \
+     Lit(ir_params), Lit(body), imm,           lo,          Lit(values)},
 #define CRUX_ARCH_ROW(name, features, result, params, ir_result, ir_params, body)                                      \
     CRUX_ARCH_ROW_OF("x86_64", name, features, result, params, ir_result, ir_params, body, -1, 0, "")
 #define CRUX_ARCH_IMM_ROW(name, features, result, params, ir_result, ir_params, body, imm, lo, values)                 \

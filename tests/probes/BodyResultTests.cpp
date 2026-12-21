@@ -2,10 +2,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <exception>
 #include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -312,7 +310,8 @@ static auto RunProbe() -> int
 
     // 2. Test deterministic parity across jobs=1 and jobs=8 under reverse sleep
     // jitter.
-    std::string serialOut, parallelOut;
+    std::string serialOut;
+    std::string parallelOut;
     RunParityCheck(1, serialOut);
     RunParityCheck(8, parallelOut);
     Require(serialOut == parallelOut,
@@ -379,13 +378,5 @@ static auto RunProbe() -> int
 
 auto main() -> int
 {
-    try
-    {
-        return Agni::RunProbe();
-    }
-    catch (const std::exception& error)
-    {
-        std::fprintf(stderr, "%s\n", error.what());
-        return 1;
-    }
+    return Agni::RunProbe();
 }

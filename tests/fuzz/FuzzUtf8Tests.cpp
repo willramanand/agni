@@ -13,10 +13,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <system_error>
 #include <vector>
 
 namespace
@@ -76,7 +76,8 @@ auto TableWidth(const unsigned char* bytes, size_t length) -> size_t
 }
 void Check(const unsigned char* data, size_t size)
 {
-    size_t at = 0, count = 0;
+    size_t at = 0;
+    size_t count = 0;
     while (at < size)
     {
         const size_t k_Width = TableWidth(data + at, size - at);
@@ -107,7 +108,7 @@ void Check(const unsigned char* data, size_t size)
     {
         uint32_t value = 0;
         std::memcpy(&value, data, 4);
-        value &= 0x1fffff; // reach the whole scalar range and just past it
+        value &= 0x1fffffU; // reach the whole scalar range and just past it
         unsigned char encoded[4] = {};
         const size_t k_Width = crux_utf8_encode(value, encoded);
         const bool k_Scalar = value <= 0x10ffff && (value < 0xd800 || value > 0xdfff);
@@ -134,42 +135,47 @@ extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
 }
 
 #ifndef CRUX_LIBFUZZER
+// NOLINTNEXTLINE(misc-const-correctness) -- Standard C++ main signature requires char**.
 auto main(int argc, char** argv) -> int
 {
     size_t files = 0;
-    // Filesystem walks and reads throw (missing dir, bad_alloc): report and fail, never escape.
-    try
+    for (int i = 1; i < argc; ++i)
     {
-        for (int i = 1; i < argc; ++i)
+        std::vector<std::filesystem::path> paths;
+        std::error_code ec;
+        if (std::filesystem::is_directory(argv[i], ec))
         {
-            std::vector<std::filesystem::path> paths;
-            if (std::filesystem::is_directory(argv[i]))
+            const std::filesystem::recursive_directory_iterator k_End;
+            for (std::filesystem::recursive_directory_iterator it(argv[i], ec); !ec && it != k_End; it.increment(ec))
             {
-                for (const auto& entry : std::filesystem::recursive_directory_iterator(argv[i]))
+                std::error_code fileEc;
+                if (it->is_regular_file(fileEc))
                 {
-                    if (entry.is_regular_file())
-                    {
-                        paths.push_back(entry.path());
-                    }
+                    paths.push_back(it->path());
                 }
             }
-            else
+            if (ec)
             {
-                paths.emplace_back(argv[i]);
-            }
-            for (const auto& path : paths)
-            {
-                std::ifstream in(path, std::ios::binary);
-                const std::vector<unsigned char> k_Bytes{std::istreambuf_iterator<char>(in), {}};
-                Check(k_Bytes.data(), k_Bytes.size());
-                ++files;
+                std::fprintf(stderr, "fuzz_utf8: input %zu: %s\n", files + 1, ec.message().c_str());
+                return 1;
             }
         }
-    }
-    catch (const std::exception& error)
-    {
-        std::fprintf(stderr, "fuzz_utf8: input %zu: %s\n", files + 1, error.what());
-        return 1;
+        else if (ec)
+        {
+            std::fprintf(stderr, "fuzz_utf8: input %zu: %s\n", files + 1, ec.message().c_str());
+            return 1;
+        }
+        else
+        {
+            paths.emplace_back(argv[i]);
+        }
+        for (const auto& path : paths)
+        {
+            std::ifstream in(path, std::ios::binary);
+            const std::vector<unsigned char> k_Bytes{std::istreambuf_iterator<char>(in), {}};
+            Check(k_Bytes.data(), k_Bytes.size());
+            ++files;
+        }
     }
     std::printf("fuzz_utf8: %zu inputs ok\n", files);
     return files == 0 ? 1 : 0;

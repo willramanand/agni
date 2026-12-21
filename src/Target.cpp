@@ -70,7 +70,8 @@ auto CScalarType(const TargetDescription& target, std::string_view name) -> cons
     {
         return nullptr;
     }
-    const std::string_view k_Os = target.m_Os, k_Arch = target.m_Arch;
+    const std::string_view k_Os = target.m_Os;
+    const std::string_view k_Arch = target.m_Arch;
     // Windows is LLP64 (32-bit long); Linux / macOS LP64. Plain char is unsigned on AArch64
     // Linux (AAPCS64), signed on Apple and Windows AArch64 and on every x86_64 target.
     const bool k_Long32 = k_Os == "windows";
@@ -109,19 +110,22 @@ auto CExtendsSmallIntegers(const TargetDescription& target) -> bool
 {
     // x86_64 SysV / Apple callers extend, Win64 does not; AAPCS64 and Windows ARM64 never do, only
     // Apple's DarwinPCS does (clang: `signext` / `zeroext` appear exactly there).
-    const std::string_view k_Os = target.m_Os, k_Arch = target.m_Arch;
+    const std::string_view k_Os = target.m_Os;
+    const std::string_view k_Arch = target.m_Arch;
     return (k_Arch == "x86_64" && k_Os != "windows") || (k_Arch == "aarch64" && k_Os == "macos");
 }
 auto CBoolZeroext(const TargetDescription& target) -> bool
 {
     // `_Bool` is `zeroext i1` on every x86_64 target (Win64 included) and Apple arm64; AAPCS64 and
     // Windows ARM64 take the plain `i1`.
-    const std::string_view k_Os = target.m_Os, k_Arch = target.m_Arch;
+    const std::string_view k_Os = target.m_Os;
+    const std::string_view k_Arch = target.m_Arch;
     return k_Arch == "x86_64" || (k_Arch == "aarch64" && k_Os == "macos");
 }
 auto ResolveCAggregateRule(const TargetDescription& target) -> CAggregateRule
 {
-    const std::string_view k_Os = target.m_Os, k_Arch = target.m_Arch;
+    const std::string_view k_Os = target.m_Os;
+    const std::string_view k_Arch = target.m_Arch;
     if (k_Arch == "aarch64")
     {
         return CAggregateRule::Aapcs64;
@@ -134,7 +138,8 @@ auto ResolveCAggregateRule(const TargetDescription& target) -> CAggregateRule
 }
 auto AbiUnsupported(const TargetDescription& target, Agni::Abi abi) -> const char*
 {
-    const std::string_view k_Os = target.m_Os, k_Arch = target.m_Arch;
+    const std::string_view k_Os = target.m_Os;
+    const std::string_view k_Arch = target.m_Arch;
     switch (abi)
     {
     case Agni::Abi::C:
@@ -175,9 +180,11 @@ auto ResolveCAggregateRule(const TargetDescription& target, Agni::Abi abi) -> CA
     case Agni::Abi::Win64:
     case Agni::Abi::VectorCall:
         return CAggregateRule::Win64;
-    default:
+    case Agni::Abi::C:
+    case Agni::Abi::EfiApi:
         return ResolveCAggregateRule(target);
     }
+    return ResolveCAggregateRule(target);
 }
 auto CExtendsSmallIntegers(const TargetDescription& target, Agni::Abi abi) -> bool
 {
@@ -188,9 +195,11 @@ auto CExtendsSmallIntegers(const TargetDescription& target, Agni::Abi abi) -> bo
     case Agni::Abi::Win64:
     case Agni::Abi::VectorCall:
         return false;
-    default:
+    case Agni::Abi::C:
+    case Agni::Abi::EfiApi:
         return CExtendsSmallIntegers(target);
     }
+    return CExtendsSmallIntegers(target);
 }
 auto AbiCallConv(const TargetDescription& target, Agni::Abi abi) -> unsigned
 {
@@ -208,9 +217,11 @@ auto AbiCallConv(const TargetDescription& target, Agni::Abi abi) -> unsigned
         return 79; // LLVMWin64CallConv
     case Agni::Abi::VectorCall:
         return 80; // LLVMX86VectorCallCallConv
-    default:
+    case Agni::Abi::C:
+    case Agni::Abi::EfiApi:
         return 0;
     }
+    return 0;
 }
 auto TargetDescription::Family(std::string_view familyName) const -> bool
 {
@@ -237,19 +248,19 @@ auto HostTarget() noexcept -> const TargetDescription&
 #if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
     return k_Targets[0];
 #elif defined(__linux__) && defined(__x86_64__)
-    return targets[1];
+    return k_Targets[1];
 #elif defined(__APPLE__) && defined(__aarch64__)
-    return targets[2];
+    return k_Targets[2];
 #elif defined(_WIN32) && (defined(_M_ARM64) || defined(__aarch64__))
-    return targets[3];
+    return k_Targets[3];
 #elif defined(__linux__) && defined(__aarch64__)
-    return targets[4];
+    return k_Targets[4];
 #elif defined(__APPLE__) && defined(__x86_64__)
-    return targets[5];
+    return k_Targets[5];
 #else
-    static constexpr TargetDescription unavailable{
+    static constexpr TargetDescription k_Unavailable{
         "unsupported", "unsupported", "unsupported", "unsupported", "unsupported", "unsupported", 0};
-    return unavailable;
+    return k_Unavailable;
 #endif
 }
 auto NativeTargetAvailable(const TargetDescription& target) -> bool

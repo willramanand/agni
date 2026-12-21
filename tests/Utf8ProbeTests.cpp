@@ -16,6 +16,7 @@ auto OpenFile(const char* path, const char* mode) -> std::FILE*
 #endif
 }
 } // namespace
+// NOLINTNEXTLINE(misc-const-correctness) -- Standard C++ main signature requires char**.
 auto main(int argc, char** argv) -> int
 {
     if (argc != 3)
@@ -29,7 +30,7 @@ auto main(int argc, char** argv) -> int
         return 3;
     }
     int failure = 0;
-    int length;
+    int length = 0;
     while ((length = std::fgetc(input.get())) != EOF)
     {
         const auto k_Amount = static_cast<size_t>(length);

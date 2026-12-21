@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -31,20 +32,8 @@
 
 namespace
 {
-auto EmptyModuleRoot() -> const std::filesystem::path&
-{
-    // Imports must resolve nowhere: the harness never reads files named by fuzz input.
-    static const std::filesystem::path k_Root = []
-    {
-        auto path = std::filesystem::temp_directory_path() / "crux-fuzz-empty-root";
-        std::filesystem::create_directories(path);
-        return path;
-    }();
-    return k_Root;
-}
 // A harness-detected bug. libFuzzer records abort() as a crash with its input; the replay main
-// exits non-zero instead, which never opens a Windows abort dialog under ctest. Only the
-// formatter stage uses it.
+// exits non-zero instead, which never opens a Windows abort dialog under ctest.
 [[noreturn, maybe_unused]]
 void Crash()
 {
@@ -54,6 +43,29 @@ void Crash()
     std::fflush(stderr);
     std::_Exit(3);
 #endif
+}
+auto EmptyModuleRoot() -> const std::filesystem::path&
+{
+    // Imports must resolve nowhere: the harness never reads files named by fuzz input.
+    static const std::filesystem::path k_Root = []
+    {
+        std::error_code ec;
+        const auto k_Temp = std::filesystem::temp_directory_path(ec);
+        if (ec)
+        {
+            std::fprintf(stderr, "fuzz_frontend: %s\n", ec.message().c_str());
+            Crash();
+        }
+        auto path = k_Temp / "crux-fuzz-empty-root";
+        std::filesystem::create_directories(path, ec);
+        if (ec)
+        {
+            std::fprintf(stderr, "fuzz_frontend: %s\n", ec.message().c_str());
+            Crash();
+        }
+        return path;
+    }();
+    return k_Root;
 }
 // Stage 5 (history.md#borrow-sparse sp6j, D424): one input through the borrow pass with one engine.
 // The borrow diagnostics (code, primary span start), or nothing when an earlier stage diagnosed it.
@@ -75,7 +87,7 @@ auto RunBorrowOutcome(const std::string& text, bool dense) -> std::optional<Borr
             SetBorrowEngineForTesting(std::nullopt);
             ResetTypeInterning();
         }
-    } engine(dense);
+    } const k_Engine(dense);
     Source source{"fuzz.agni", text, {}};
     size_t first = 0;
     bool borrowing = false;
@@ -255,16 +267,25 @@ namespace
 // Inputs that ended in a diagnosis rather than running every stage (reported by the replay main).
 // Only the replay main reads it; libFuzzer builds just count.
 [[maybe_unused]]
-size_t g_DiagnosedInputs = 0;
+auto DiagnosedInputs() -> size_t&
+{
+    static size_t count = 0;
+    return count;
+}
 } // namespace
 
 extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
 {
-    Agni::Source source{"fuzz.agni", std::string(reinterpret_cast<const char*>(data), size), {}};
+    std::string text(size, '\0');
+    if (size > 0)
+    {
+        std::memcpy(text.data(), data, size);
+    }
+    Agni::Source source{"fuzz.agni", std::move(text), {}};
     if (!RunStage(source))
     {
         // Diagnosed input: the expected outcome for most mutations.
-        ++g_DiagnosedInputs;
+        ++DiagnosedInputs();
     }
     // Inputs are independent compilations: drop this one's interned types (the parser stages
     // never reach check(), which resets too).
@@ -274,6 +295,7 @@ extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
 }
 
 #ifndef CRUX_LIBFUZZER
+// NOLINTNEXTLINE(misc-const-correctness) -- Standard C++ main signature requires char**.
 auto main(int argc, char** argv) -> int
 {
     size_t inputs = 0;
@@ -285,7 +307,12 @@ auto main(int argc, char** argv) -> int
             std::fprintf(stderr, "input %zu failed to read: %s\n", inputs + 1, k_Text.error().c_str());
             return false;
         }
-        LLVMFuzzerTestOneInput(reinterpret_cast<const uint8_t*>(k_Text->data()), k_Text->size());
+        std::vector<uint8_t> bytes(k_Text->size());
+        if (!bytes.empty())
+        {
+            std::memcpy(bytes.data(), k_Text->data(), k_Text->size());
+        }
+        LLVMFuzzerTestOneInput(bytes.data(), bytes.size());
         ++inputs;
         return true;
     };
@@ -315,7 +342,7 @@ auto main(int argc, char** argv) -> int
             return 1;
         }
     }
-    std::printf("replayed %zu inputs (%zu diagnosed)\n", inputs, g_DiagnosedInputs);
+    std::printf("replayed %zu inputs (%zu diagnosed)\n", inputs, DiagnosedInputs());
     return inputs ? 0 : 1;
 }
 #endif

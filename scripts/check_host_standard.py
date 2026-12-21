@@ -20,6 +20,74 @@ FILES = {"HostProfileTests.cpp": "cpp_test", "CallingConventionTests.cpp": "cpp_
          "BorrowOptionsTests.cpp": "cpp_test", "MarkdownRecoveryTests.cpp": "cpp_test",
          "JsonProtocolTests.cpp": "cpp_test"}
 MODULES = {
+    'src': {
+        'AnalysisSession.cpp': 'cpp_source',
+        'AnalysisSession.hpp': 'cpp_header',
+        'ArchIntrinsics.cpp': 'cpp_source',
+        'ArchIntrinsics.hpp': 'cpp_header',
+        'AssociatedProjection.hpp': 'cpp_header',
+        'AsyncChecks.hpp': 'cpp_header',
+        'AsyncTransform.cpp': 'cpp_source',
+        'CSource.cpp': 'cpp_source',
+        'CSource.hpp': 'cpp_header',
+        'CapabilityGraph.cpp': 'cpp_source',
+        'CapabilityGraph.hpp': 'cpp_header',
+        'Checker.cpp': 'cpp_source',
+        'CompilerIdentity.cpp': 'cpp_source',
+        'CompilerIdentity.hpp': 'cpp_header',
+        'ConstEval.cpp': 'cpp_source',
+        'ConstEval.hpp': 'cpp_header',
+        'Daemon.cpp': 'cpp_source',
+        'Daemon.hpp': 'cpp_header',
+        'DiagnosticIndex.cpp': 'cpp_source',
+        'DiagnosticIndex.hpp': 'cpp_header',
+        'DiagnosticRelated.hpp': 'cpp_header',
+        'DiagnosticRender.cpp': 'cpp_source',
+        'DiagnosticRender.hpp': 'cpp_header',
+        'DiagnosticRules.hpp': 'cpp_header',
+        'GitSource.cpp': 'cpp_source',
+        'GitSource.hpp': 'cpp_header',
+        'ImportInsertion.hpp': 'cpp_header',
+        'IrFailure.cpp': 'cpp_source',
+        'Lint.cpp': 'cpp_source',
+        'LintPolicy.cpp': 'cpp_source',
+        'LintPolicy.hpp': 'cpp_header',
+        'MemoryOps.hpp': 'cpp_header',
+        'NativeTools.hpp': 'cpp_header',
+        'Natvis.cpp': 'cpp_source',
+        'Natvis.hpp': 'cpp_header',
+        'Noop.cpp': 'cpp_source',
+        'Noop.hpp': 'cpp_header',
+        'OwnedString.hpp': 'cpp_header',
+        'Progress.cpp': 'cpp_source',
+        'Progress.hpp': 'cpp_header',
+        'RegistrySource.cpp': 'cpp_source',
+        'RegistrySource.hpp': 'cpp_header',
+        'Resolution.cpp': 'cpp_source',
+        'RuntimeEmbed.cpp': 'cpp_source',
+        'RuntimeEmbed.hpp': 'cpp_header',
+        'Stack.cpp': 'cpp_source',
+        'Stack.hpp': 'cpp_header',
+        'StageTimer.hpp': 'cpp_header',
+        'Target.cpp': 'cpp_source',
+        'Target.hpp': 'cpp_header',
+        'TomlInclude.hpp': 'cpp_header',
+        'TypedWalk.hpp': 'cpp_header',
+        'Upgrade.cpp': 'cpp_source',
+        'Upgrade.hpp': 'cpp_header',
+        'Utf8.h': 'c_header',
+        'ValueRequirements.hpp': 'cpp_header',
+        'VerifyIncremental.cpp': 'cpp_source',
+        'VerifyIncremental.hpp': 'cpp_header',
+        'WindowsSdk.cpp': 'cpp_source',
+        'WorkCounts.hpp': 'cpp_header',
+        'diagnostic_chapters.inc': 'inc_fragment',
+        'diagnostic_index.inc': 'inc_fragment',
+        'lint_idioms.def': 'def_fragment',
+        'lint_idioms.inc': 'inc_fragment',
+        'lint_quality.def': 'def_fragment',
+        'lint_quality.inc': 'inc_fragment',
+    },
     'src/abi': {
         'CallingConvention.cpp': 'cpp_source',
         'CallingConvention.hpp': 'cpp_header',
@@ -1349,6 +1417,32 @@ MODULES = {
     'src/transform': {
         'AsyncTransform.hpp': 'cpp_header',
     },
+    'tests': {
+        'AnalysisCancelTests.cpp': 'cpp_test',
+        'ArchTableTests.cpp': 'cpp_test',
+        'ArenaInternerTests.cpp': 'cpp_test',
+        'CAbiProbeTests.cpp': 'cpp_test',
+        'CapabilityGraphTests.cpp': 'cpp_test',
+        'DebugUnitTests.cpp': 'cpp_test',
+        'DiagnosticIndexTests.cpp': 'cpp_test',
+        'DocCommentTests.cpp': 'cpp_test',
+        'DocMarkdownTests.cpp': 'cpp_test',
+        'HashTests.cpp': 'cpp_test',
+        'IrFailureTests.cpp': 'cpp_test',
+        'LayoutProbeTests.cpp': 'cpp_test',
+        'LlvmSinkTests.cpp': 'cpp_test',
+        'LlvmSmokeTests.cpp': 'cpp_test',
+        'LspIntervalIndexTests.cpp': 'cpp_test',
+        'LspReviewedEditTests.cpp': 'cpp_test',
+        'ProcessCaptureTests.cpp': 'cpp_test',
+        'ResolutionSpansTests.cpp': 'cpp_test',
+        'RuntimeEmbedTests.cpp': 'cpp_test',
+        'TargetModelTests.cpp': 'cpp_test',
+        'Utf8ProbeTests.cpp': 'cpp_test',
+        'Utf8Tests.cpp': 'cpp_test',
+        'VendorLinkTests.cpp': 'cpp_test',
+        'VeylSymbolsTests.cpp': 'cpp_test',
+    },
     'tests/analysis': {
         'PassReportingTests.cpp': 'cpp_test',
     },
@@ -1400,6 +1494,15 @@ MODULES = {
         'RequestScopeTests.cpp': 'cpp_test',
         'SummaryRetryTests.cpp': 'cpp_test',
     },
+    'tests/fuzz': {
+        'FuzzConfigTests.cpp': 'cpp_test',
+        'FuzzFrontendTests.cpp': 'cpp_test',
+        'FuzzLspTests.cpp': 'cpp_test',
+        'FuzzManifestTests.cpp': 'cpp_test',
+        'FuzzSummaryTests.cpp': 'cpp_test',
+        'FuzzSymbolizeTests.cpp': 'cpp_test',
+        'FuzzUtf8Tests.cpp': 'cpp_test',
+    },
     'tests/ir': {
         'ArrayPassingTests.cpp': 'cpp_test',
         'BuilderTests.cpp': 'cpp_test',
@@ -1438,6 +1541,13 @@ MODULES = {
         'FileStatTests.cpp': 'cpp_test',
         'FilesTests.cpp': 'cpp_test',
         'InputLimitsTests.cpp': 'cpp_test',
+    },
+    'tests/probes': {
+        'BodyResultTests.cpp': 'cpp_test',
+        'DeclOnlyStdTests.cpp': 'cpp_test',
+        'LinkDemandsTests.cpp': 'cpp_test',
+        'PinningTests.cpp': 'cpp_test',
+        'PkgSnapshotTests.cpp': 'cpp_test',
     },
     'tests/sema': {
         'AnnotationDeclarationsTests.cpp': 'cpp_test',
@@ -1546,13 +1656,24 @@ RULES = {"readability-identifier-naming", "readability-inconsistent-declaration-
          "bugprone-assert-side-effect"}
 
 
+CPP_SUFFIXES = {".h", ".hpp", ".hh", ".hxx", ".c", ".cc", ".cpp", ".cxx", ".inc", ".def"}
+NON_HOST_SUBDIRS = {
+    "tests": ("host", "bind_c", "ergonomics", "std_os", "vendor"),
+    "tests/fuzz": ("bind_c",),
+}
+PLATFORM_ONLY_SOURCES = {
+    "src/WindowsSdk.cpp": "nt",
+}
+
+
 def inventory(folder, roles, submodules=()):
     configs = POLICY.keys() if folder == STANDARD else {".clang-format"}
     sub_prefixes = tuple(sub.rstrip("/") + "/" for sub in submodules)
     names = {
         p.relative_to(folder).as_posix()
         for p in folder.rglob("*")
-        if p.is_file() and not p.relative_to(folder).as_posix().startswith(sub_prefixes)
+        if p.is_file() and p.suffix in CPP_SUFFIXES
+        and not p.relative_to(folder).as_posix().startswith(sub_prefixes)
     } - configs
     if not names or names != roles.keys():
         raise RuntimeError(f"missing or unclassified host inputs: {sorted(names ^ roles.keys())}")
@@ -1808,7 +1929,7 @@ def check(build, config, report, *, jobs=None, use_cache=True):
             other[len(folder) + 1:]
             for other in module_keys
             if other != folder and other.startswith(folder + "/")
-        ]
+        ] + list(NON_HOST_SUBDIRS.get(folder, ()))
         files.extend(inventory(directory, roles, submodules=submodules))
         for name, role in roles.items():
             role_map[directory / name] = role
@@ -1911,6 +2032,10 @@ def check(build, config, report, *, jobs=None, use_cache=True):
                 continue
             rows = commands_by_file.get(path.resolve(), [])
             if not rows:
+                required_os = PLATFORM_ONLY_SOURCES.get(rel)
+                if required_os and os.name != required_os:
+                    tasks.append((path, "cpp_source_platform_other", rel, [], False, None))
+                    continue
                 raise RuntimeError(f"missing host command: {path}")
             for row in rows:
                 args = style.arguments(row)
@@ -1965,6 +2090,8 @@ def check(build, config, report, *, jobs=None, use_cache=True):
                 check_header(programs, path, rows, extra_flags=extra)
                 if not has_owned_consumer:
                     tidy_header_only(tidy, path, rows, extra_flags=extra)
+            elif role == "cpp_source_platform_other":
+                return rel, 0, key, False
             else:
                 style.run([*tidy_scoped, "-p", database, path])
             return rel, len(rows), key, False

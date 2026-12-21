@@ -2,7 +2,6 @@
 #include "lsp/ReviewedEdit.hpp"
 
 #include <cstdio>
-#include <exception>
 
 namespace
 {
@@ -70,13 +69,5 @@ auto Run() -> int
 
 auto main() -> int
 {
-    try
-    {
-        return Run();
-    }
-    catch (const std::exception& error)
-    {
-        std::fprintf(stderr, "lsp-reviewed-edit: %s\n", error.what());
-        return 7;
-    }
+    return Run();
 }

@@ -29,7 +29,7 @@ auto ProjectMembers(const GenericParam& owner, Type actual, std::string_view pat
         }
         path.remove_prefix(k_Dot + 1);
         const GenericParam* next = nullptr;
-        for (const auto& [k__, k_Interface] : bound->m_Interfaces)
+        for (const auto& [k_Name, k_Interface] : bound->m_Interfaces)
         {
             if (!k_Interface)
             {

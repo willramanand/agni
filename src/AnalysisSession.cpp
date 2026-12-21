@@ -13,7 +13,13 @@ namespace
 {
 auto ProbePath(const std::string& bytes) -> Fs::path
 {
-    return {std::u8string(reinterpret_cast<const char8_t*>(bytes.data()), bytes.size())};
+    std::u8string u8;
+    u8.reserve(bytes.size());
+    for (const char k_C : bytes)
+    {
+        u8.push_back(static_cast<char8_t>(static_cast<unsigned char>(k_C)));
+    }
+    return {u8};
 }
 // The overlay the loader would read for the unit at `path`: the open document at the resolved
 // path, else one at a path the loader resolved to it (modules/open_unit.cc).
@@ -297,7 +303,8 @@ void InstallRoot(Program& program, Source& source, Module module, std::vector<Sp
     unit.m_Source = &source;
     unit.m_Module = std::move(module);
     unit.m_InactiveSpans = std::move(inactive);
-    std::set<std::string> aliases, paths;
+    std::set<std::string> aliases;
+    std::set<std::string> paths;
     for (const auto& import : unit.m_Module.m_Imports)
     {
         if (aliases.insert(import.m_Alias).second)

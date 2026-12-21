@@ -17,11 +17,14 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <vector>
 
 namespace
 {
@@ -38,7 +41,12 @@ void Require(bool condition, const char* what)
 extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
 {
     namespace Cli = Agni::Cli;
-    const std::string_view k_Input(reinterpret_cast<const char*>(data), size);
+    std::string inputText(size, '\0');
+    if (size > 0)
+    {
+        std::memcpy(inputText.data(), data, size);
+    }
+    const std::string_view k_Input(inputText);
     constexpr std::string_view k_Separator = "\n--crux-symbolizer--\n";
     const auto k_Split = k_Input.find(k_Separator);
     const auto k_Log = k_Input.substr(0, k_Split);
@@ -62,31 +70,36 @@ extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
 }
 
 #ifndef CRUX_LIBFUZZER
+// NOLINTNEXTLINE(misc-const-correctness) -- Standard C++ main signature requires char**.
 auto main(int argc, char** argv) -> int
 {
     size_t files = 0;
-    try
+    for (int i = 1; i < argc; ++i)
     {
-        for (int i = 1; i < argc; ++i)
+        std::error_code ec;
+        const std::filesystem::recursive_directory_iterator k_End;
+        for (std::filesystem::recursive_directory_iterator it(argv[i], ec); !ec && it != k_End; it.increment(ec))
         {
-            for (const auto& entry : std::filesystem::recursive_directory_iterator(argv[i]))
+            std::error_code fileEc;
+            if (!it->is_regular_file(fileEc))
             {
-                if (!entry.is_regular_file())
-                {
-                    continue;
-                }
-                std::ifstream in(entry.path(), std::ios::binary);
-                const std::string k_Text{std::istreambuf_iterator<char>(in), {}};
-                LLVMFuzzerTestOneInput(reinterpret_cast<const uint8_t*>(k_Text.data()), k_Text.size());
-                ++files;
+                continue;
             }
+            std::ifstream in(it->path(), std::ios::binary);
+            const std::string k_Text{std::istreambuf_iterator<char>(in), {}};
+            std::vector<uint8_t> bytes(k_Text.size());
+            if (!bytes.empty())
+            {
+                std::memcpy(bytes.data(), k_Text.data(), k_Text.size());
+            }
+            LLVMFuzzerTestOneInput(bytes.data(), bytes.size());
+            ++files;
         }
-    }
-    catch (const std::exception& error)
-    {
-        // Same contract as a libFuzzer crash: an escaped exception fails the replay.
-        std::fprintf(stderr, "fuzz_symbolize: input %zu escaped: %s\n", files + 1, error.what());
-        return 1;
+        if (ec)
+        {
+            std::fprintf(stderr, "fuzz_symbolize: input %zu escaped: %s\n", files + 1, ec.message().c_str());
+            return 1;
+        }
     }
     std::printf("fuzz_symbolize: %zu inputs\n", files);
     return files ? 0 : 1;

@@ -9,10 +9,11 @@
 #include "target/ObjectFormat.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
-#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 namespace
@@ -21,7 +22,9 @@ void Require(bool condition, const char* message)
 {
     if (!condition)
     {
-        throw std::runtime_error(message);
+        std::fprintf(stderr, "Target model test failed: %s\n", message);
+        std::fflush(stderr);
+        std::_Exit(1);
     }
 }
 void Run()
@@ -78,7 +81,10 @@ void Run()
     // HX1.7 (L312): only the key's own sanitizer set asks for the ASan DLL copy. A library or a
     // fuzz target named *address* made every Windows no-op check miss (the DLL never exists).
     const auto& windows = *FindTarget("windows-x64");
-    const auto k_Output = std::filesystem::temp_directory_path() / "crux-target-tests-none" / "a.exe";
+    std::error_code tempError;
+    const auto k_TempDir = std::filesystem::temp_directory_path(tempError);
+    Require(!tempError, "temp directory lookup failed");
+    const auto k_Output = k_TempDir / "crux-target-tests-none" / "a.exe";
     for (const char* key : {"libs=address", "libs=x,address", "test libs=address", "fuzzer target=m::address",
                             "thread libs=myaddress", ""})
     {
@@ -163,15 +169,7 @@ void Run()
 } // namespace
 auto main() -> int
 {
-    try
-    {
-        Run();
-        std::puts("Target description tests passed.");
-        return 0;
-    }
-    catch (const std::exception& error)
-    {
-        std::fprintf(stderr, "Target model test failed: %s\n", error.what());
-        return 1;
-    }
+    Run();
+    std::puts("Target description tests passed.");
+    return 0;
 }

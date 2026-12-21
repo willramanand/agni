@@ -192,7 +192,7 @@ void SettlePendingInstances(Program& program)
     }
     else
     {
-        for (Structure* s : pendingStructs)
+        for (const Structure* s : pendingStructs)
         {
             const bool k_NoPad = StructureHasNoPadding(program, *s);
             if (s->m_Tuple)

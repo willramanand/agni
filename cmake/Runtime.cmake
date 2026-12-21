@@ -195,4 +195,4 @@ add_custom_command(
   VERBATIM)
 add_library(crux_runtime STATIC src/RuntimeEmbed.cpp "${CRUX_RUNTIME_INC}" "${CRUX_NATVIS_INC}")
 target_include_directories(crux_runtime PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_compile_options(crux_runtime PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(crux_runtime)

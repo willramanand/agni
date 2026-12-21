@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -36,10 +37,10 @@
 
 #ifdef _WIN32
 #include <process.h>
-#define crux_fuzz_pid _getpid
+#define CRUX_FUZZ_PID _getpid
 #else
 #include <unistd.h>
-#define crux_fuzz_pid getpid
+#define CRUX_FUZZ_PID getpid
 #endif
 
 namespace
@@ -72,17 +73,40 @@ auto Scratch() -> const Scratch&
     static const struct Scratch k_Made = []
     {
         struct Scratch result;
-        result.m_Base = Fs::temp_directory_path() / ("crux-fuzz-config-" + std::to_string(crux_fuzz_pid()));
-        Fs::remove_all(result.m_Base);
-        Fs::create_directories(result.m_Base);
+        std::error_code ec;
+        const auto k_Temp = Fs::temp_directory_path(ec);
+        if (ec)
+        {
+            Fail("scratch", ec.message().c_str());
+        }
+        result.m_Base = k_Temp / ("crux-fuzz-config-" + std::to_string(CRUX_FUZZ_PID()));
+        Fs::remove_all(result.m_Base, ec);
+        if (ec)
+        {
+            Fail("scratch", ec.message().c_str());
+        }
+        Fs::create_directories(result.m_Base, ec);
+        if (ec)
+        {
+            Fail("scratch", ec.message().c_str());
+        }
         result.m_Root = result.m_Base / "app";
         const auto k_Created = Cp::TryCreateProject(result.m_Root, false);
         if (!k_Created)
         {
             Fail("scratch", k_Created.error().what());
         }
-        result.m_Root = Fs::canonical(result.m_Root);
-        result.m_ManifestFile = Cp::FindManifestFile(result.m_Root).value();
+        result.m_Root = Fs::canonical(result.m_Root, ec);
+        if (ec)
+        {
+            Fail("scratch", ec.message().c_str());
+        }
+        const auto k_ManifestFile = Cp::FindManifestFile(result.m_Root);
+        if (!k_ManifestFile)
+        {
+            Fail("scratch", "manifest file not found");
+        }
+        result.m_ManifestFile = *k_ManifestFile;
         result.m_LockFile = Cp::LockPath(result.m_Root);
         const auto k_Manifest = Agni::TryReadWholeFile(result.m_ManifestFile);
         if (!k_Manifest)
@@ -102,7 +126,11 @@ auto Scratch() -> const Scratch&
 }
 
 // Stage refusals (a named project / formatter error): the expected outcome for most inputs.
-size_t g_Refusals = 0;
+auto Refusals() -> size_t&
+{
+    static size_t count = 0;
+    return count;
+}
 
 template <class Body>
 void Guarded(const char* stage, const Body& body)
@@ -128,7 +156,7 @@ void Exercise(std::string_view bytes)
                 }
                 if (!Cp::TryResolve(s.m_Root, false, false))
                 {
-                    ++g_Refusals;
+                    ++Refusals();
                 }
             });
     // crux.lock beside the valid manifest: every entry validated before anything loads.
@@ -145,7 +173,7 @@ void Exercise(std::string_view bytes)
                 }
                 if (!Cp::TryResolve(s.m_Root, true, false))
                 {
-                    ++g_Refusals;
+                    ++Refusals();
                 }
             });
     Guarded("c-import lock",
@@ -153,7 +181,7 @@ void Exercise(std::string_view bytes)
             {
                 if (!Cp::TryReadCImportLock(s.m_Root))
                 {
-                    ++g_Refusals;
+                    ++Refusals();
                 }
             });
     if (const auto k_Wrote = Agni::TryWriteWholeFile(lock, s.m_Lock); !k_Wrote)
@@ -172,7 +200,7 @@ void Exercise(std::string_view bytes)
                 const auto k_Read = Agni::ReadFormatConfiguration(s.m_Root / "src" / "main.agni", k_Config);
                 if (!k_Read)
                 {
-                    ++g_Refusals;
+                    ++Refusals();
                     return;
                 }
                 const auto& options = k_Read->m_Options;
@@ -195,7 +223,7 @@ void Exercise(std::string_view bytes)
                     {
                         Fail("source plan", "refused without its E0005 diagnostic");
                     }
-                    ++g_Refusals;
+                    ++Refusals();
                 }
             });
 }
@@ -203,7 +231,12 @@ void Exercise(std::string_view bytes)
 
 extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
 {
-    Exercise(std::string_view(reinterpret_cast<const char*>(data), size));
+    std::string bytes(size, '\0');
+    if (size > 0)
+    {
+        std::memcpy(bytes.data(), data, size);
+    }
+    Exercise(bytes);
     return 0;
 }
 
@@ -213,7 +246,12 @@ namespace
 auto WriteSeeds(const Fs::path& directory) -> int
 {
     const auto& s = Scratch();
-    Fs::create_directories(directory);
+    std::error_code ec;
+    Fs::create_directories(directory, ec);
+    if (ec)
+    {
+        Fail("write_seeds", ec.message().c_str());
+    }
     const auto k_WriteChecked = [](const Fs::path& path, std::string_view text)
     {
         if (const auto k_Wrote = Agni::TryWriteWholeFile(path, text); !k_Wrote)
@@ -246,6 +284,7 @@ auto WriteSeeds(const Fs::path& directory) -> int
 }
 } // namespace
 
+// NOLINTNEXTLINE(misc-const-correctness) -- Standard C++ main signature requires char**.
 auto main(int argc, char** argv) -> int
 {
     size_t files = 0;
@@ -280,7 +319,7 @@ auto main(int argc, char** argv) -> int
     }
     std::error_code ignored;
     Fs::remove_all(Scratch().m_Base, ignored);
-    std::printf("fuzz_config: %zu inputs, %zu stage refusals\n", files, g_Refusals);
+    std::printf("fuzz_config: %zu inputs, %zu stage refusals\n", files, Refusals());
     return files ? 0 : 1;
 }
 #endif

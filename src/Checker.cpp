@@ -31,7 +31,7 @@ void RecordBodyEffect(Program& program, SummaryEffect effect)
         }
         return;
     }
-    if (auto* summaries = program.m_BodySummaries; summaries && summaries->m_ReplayingEffects)
+    if (const auto* summaries = program.m_BodySummaries; summaries && summaries->m_ReplayingEffects)
     {
         return;
     }
@@ -59,7 +59,7 @@ auto RegistryEffectMark(const Program& program) -> uint64_t
     return mark;
 }
 
-EffectCaptureScope::EffectCaptureScope(const Program& p) : m_Program(p)
+EffectCaptureScope::EffectCaptureScope(const Program& program) : m_Program(program)
 {
     if (auto* active = g_ActiveBodyCtx)
     {
@@ -72,7 +72,7 @@ EffectCaptureScope::EffectCaptureScope(const Program& p) : m_Program(p)
         ++m_Ctx->m_EffectScopeDepth;
         return;
     }
-    auto* s = p.m_BodySummaries;
+    auto* s = program.m_BodySummaries;
     if (!s || !s->m_RecordingPlain || s->m_ReplayingEffects)
     {
         return;
@@ -81,7 +81,7 @@ EffectCaptureScope::EffectCaptureScope(const Program& p) : m_Program(p)
     m_Entered = true;
     if (s->m_EffectScopeDepth == 0)
     {
-        s->m_ScopeEntryReg = RegistryEffectMark(p);
+        s->m_ScopeEntryReg = RegistryEffectMark(program);
     }
     ++s->m_EffectScopeDepth;
 }
@@ -144,7 +144,7 @@ void Checker::InitWorkerFrom(Checker& parent)
 }
 auto Checker::FocusedCursor() const noexcept -> bool
 {
-    auto* index = m_Program.m_Resolutions;
+    const auto* index = m_Program.m_Resolutions;
     return index && index->m_Probing && index->m_ProbeFocus && !m_Program.m_Units.empty() &&
            &m_Unit == m_Program.m_Units[0].get();
 }
@@ -1047,14 +1047,16 @@ auto ResolveTypeReference(Program& program, size_t unitIndex, const std::string&
     struct BudgetRestore
     {
         Program& m_Program;
-        size_t m_Spent, m_RootSpent;
+        size_t m_Spent;
+        size_t m_RootSpent;
         ~BudgetRestore()
         {
             m_Program.m_AliasResultPositions = m_Spent;
             m_Program.m_RootResultPositions = m_RootSpent;
             m_Program.m_Navigating = false;
         }
-    } restore{program, program.m_AliasResultPositions, program.m_RootResultPositions};
+    };
+    const BudgetRestore k_Restore{program, program.m_AliasResultPositions, program.m_RootResultPositions};
     program.m_Navigating = true;
     const ThreadBailKind k_SavedBail = CurrentThreadBail();
     ClearThreadBail();
@@ -1068,7 +1070,8 @@ auto ResolveTypeReference(Program& program, size_t unitIndex, const std::string&
                 SetThreadBail(m_Saved);
             }
         }
-    } bailRestore{k_SavedBail};
+    };
+    const BailRestore k_BailRestore{k_SavedBail};
     // A name that spells a type alias navigates to the alias, not through it to its target
     // (R3b.4). Only an alias checking resolved: this never resolves one (see above).
     if (const auto k_Found = FindVisibleAlias(program, unit, name); k_Found && k_Found->m_Alias.m_Resolved)

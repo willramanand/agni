@@ -53,19 +53,23 @@ auto CallingThreadStack() noexcept -> size_t
 #ifdef _WIN32
     return k_MainThreadStackSize;
 #else
-    static const size_t size = []
+    static const size_t k_Size = []
     {
         rlimit limit{};
         if (getrlimit(RLIMIT_STACK, &limit) != 0 || limit.rlim_cur == RLIM_INFINITY)
         {
-            return main_thread_stack_size;
+            return k_MainThreadStackSize;
         }
-        return std::min(main_thread_stack_size, static_cast<size_t>(limit.rlim_cur));
+        return std::min(k_MainThreadStackSize, static_cast<size_t>(limit.rlim_cur));
     }();
-    return size;
+    return k_Size;
 #endif
 }
-thread_local size_t g_StackBudget = CallingThreadStack();
+auto StackBudget() noexcept -> size_t&
+{
+    thread_local size_t budget = CallingThreadStack();
+    return budget;
+}
 
 auto FrontendStack() -> size_t
 {
@@ -92,7 +96,7 @@ auto CurrentThreadId() noexcept -> ThreadId
 #else
 using Thread = pthread_t;
 using ThreadId = pthread_t;
-ThreadId current_thread_id() noexcept
+auto CurrentThreadId() noexcept -> ThreadId
 {
     return pthread_self();
 }
@@ -134,9 +138,9 @@ void JoinWorkerSlot(const WorkerSlot& slot, ThreadId self) noexcept
         CloseHandle(slot.m_Thread);
     }
 #else
-    if (pthread_equal(slot.thread_id, self) == 0)
+    if (pthread_equal(slot.m_ThreadId, self) == 0)
     {
-        pthread_join(slot.thread, nullptr);
+        pthread_join(slot.m_Thread, nullptr);
     }
 #endif
 }
@@ -222,7 +226,7 @@ void WorkerLoop(WorkerSlot* slot)
             index = slot->m_Index;
             slot->m_Batch = nullptr;
         }
-        g_StackBudget = slot->m_Budget;
+        StackBudget() = slot->m_Budget;
         const uint64_t k_Gen = ProcessPriorityGeneration();
         if (k_Gen != seenPriorityGen)
         {
@@ -246,15 +250,15 @@ void WorkerLoop(WorkerSlot* slot)
 }
 
 #ifdef _WIN32
-DWORD WINAPI ThreadEntry(LPVOID argument)
+auto WINAPI ThreadEntry(LPVOID argument) -> DWORD
 {
     WorkerLoop(static_cast<WorkerSlot*>(argument));
     return 0;
 }
 #else
-void* thread_entry(void* argument)
+auto ThreadEntry(void* argument) -> void*
 {
-    worker_loop(static_cast<WorkerSlot*>(argument));
+    WorkerLoop(static_cast<WorkerSlot*>(argument));
     return nullptr;
 }
 #endif
@@ -272,14 +276,14 @@ auto StartWorker(WorkerSlot* slot, size_t stackBytes) -> bool
     {
         return false;
     }
-    const bool started = pthread_attr_setstacksize(&attributes, stack_bytes) == 0 &&
-                         pthread_create(&slot->thread, &attributes, thread_entry, slot) == 0;
-    if (started)
+    const bool k_Started = pthread_attr_setstacksize(&attributes, stackBytes) == 0 &&
+                           pthread_create(&slot->m_Thread, &attributes, ThreadEntry, slot) == 0;
+    if (k_Started)
     {
-        slot->thread_id = slot->thread;
+        slot->m_ThreadId = slot->m_Thread;
     }
     pthread_attr_destroy(&attributes);
-    return started;
+    return k_Started;
 #endif
 }
 
@@ -407,11 +411,11 @@ auto RunOnFrontendStack(const std::function<int()>& body) -> int
 }
 auto CurrentStackBudget() -> size_t
 {
-    return g_StackBudget;
+    return StackBudget();
 }
 auto GetDepthLimits() -> DepthLimits
 {
-    const size_t k_Budget = g_StackBudget;
+    const size_t k_Budget = StackBudget();
     return {k_Budget / k_NestingLevelBytes, k_Budget / k_ExpressionLevelBytes, k_Budget / k_TypeLevelBytes,
             k_Budget / k_AliasLevelBytes, k_Budget / k_AggregateLevelBytes};
 }

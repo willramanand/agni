@@ -154,6 +154,7 @@ void Analyze(Source& entry, Program& program, const Fs::path& srcPath, const Tar
 
 } // namespace
 
+// NOLINTNEXTLINE(misc-const-correctness) -- mirrors main(int, char**) argv pointer type
 static auto RunProbe(int argc, char** argv) -> int
 {
     if (argc < 2)

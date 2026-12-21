@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -38,8 +39,17 @@ namespace Agni
 namespace
 {
 
-std::atomic<bool> g_DiagColor{false};
-std::atomic<DiagnosticStyle> g_DiagStyle{DiagnosticStyle::Short};
+auto DiagColorFlag() noexcept -> std::atomic<bool>&
+{
+    static std::atomic<bool> diagColor{false};
+    return diagColor;
+}
+
+auto DiagStyleFlag() noexcept -> std::atomic<DiagnosticStyle>&
+{
+    static std::atomic<DiagnosticStyle> diagStyle{DiagnosticStyle::Short};
+    return diagStyle;
+}
 
 auto DecimalDigits(size_t n) -> size_t
 {
@@ -116,7 +126,7 @@ auto ExpandLineTabs(std::string_view raw) -> LineView
     size_t col = 0;
     for (char const k_C : raw)
     {
-        if ((static_cast<unsigned char>(k_C) & 0xc0) == 0x80)
+        if ((static_cast<unsigned char>(k_C) & 0xc0U) == 0x80U)
         {
             out.m_Expanded.push_back(k_C);
             continue;
@@ -169,6 +179,10 @@ auto LoadSourceText(const Source& primarySource, const std::string& file,
     }
     auto [it, inserted] = cache.emplace(file, std::move(read.m_Text));
     (void)inserted;
+    if (!it->second)
+    {
+        return std::nullopt;
+    }
     return std::string_view(*it->second);
 }
 
@@ -216,7 +230,7 @@ auto StdoutTerminal() -> bool
 {
 #ifdef _WIN32
     DWORD mode = 0;
-    auto* handle = reinterpret_cast<HANDLE>(_get_osfhandle(1)); // NOLINT(performance-no-int-to-ptr)
+    auto* handle = std::bit_cast<HANDLE>(_get_osfhandle(1));
     return handle != INVALID_HANDLE_VALUE && GetConsoleMode(handle, &mode) != 0;
 #else
     return ::isatty(1) != 0;
@@ -245,7 +259,7 @@ auto EnableTerminalVt(bool forStdout) -> bool
     }
     return SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0;
 #else
-    (void)for_stdout;
+    (void)forStdout;
     return true;
 #endif
 }
@@ -338,22 +352,22 @@ auto DiagnosticStyleName(enum DiagnosticStyle style) -> const char*
 
 void SetDiagnosticColor(bool enabled)
 {
-    g_DiagColor.store(enabled, std::memory_order_relaxed);
+    DiagColorFlag().store(enabled, std::memory_order_relaxed);
 }
 
 auto DiagnosticColor() -> bool
 {
-    return g_DiagColor.load(std::memory_order_relaxed);
+    return DiagColorFlag().load(std::memory_order_relaxed);
 }
 
 void SetDiagnosticStyle(enum DiagnosticStyle style)
 {
-    g_DiagStyle.store(style, std::memory_order_relaxed);
+    DiagStyleFlag().store(style, std::memory_order_relaxed);
 }
 
 auto CurrentDiagnosticStyle() -> DiagnosticStyle
 {
-    return g_DiagStyle.load(std::memory_order_relaxed);
+    return DiagStyleFlag().load(std::memory_order_relaxed);
 }
 
 auto MakeAnsiPalette(bool color) -> AnsiPalette
@@ -614,8 +628,14 @@ auto Sha256Hex(std::string_view data) -> std::string
             const uint32_t k_S1 = Rotr32(w[i - 2], 17) ^ Rotr32(w[i - 2], 19) ^ (w[i - 2] >> 10U);
             w[i] = w[i - 16] + k_S0 + w[i - 7] + k_S1;
         }
-        uint32_t a = h[0], b = h[1], c = h[2], d = h[3];
-        uint32_t e = h[4], f = h[5], g = h[6], hh = h[7];
+        uint32_t a = h[0];
+        uint32_t b = h[1];
+        uint32_t c = h[2];
+        uint32_t d = h[3];
+        uint32_t e = h[4];
+        uint32_t f = h[5];
+        uint32_t g = h[6];
+        uint32_t hh = h[7];
         for (size_t i = 0; i < 64; ++i)
         {
             const uint32_t k_S1 = Rotr32(e, 6) ^ Rotr32(e, 11) ^ Rotr32(e, 25);

@@ -48,28 +48,35 @@ using namespace Agni;
 namespace
 {
 
+[[noreturn]]
+void Fail(const std::string& msg)
+{
+    std::fprintf(stderr, "FAIL: %s\n", msg.c_str());
+    std::fflush(stderr);
+    std::exit(1);
+}
+
 void Require(bool cond, const std::string& msg)
 {
     if (!cond)
     {
-        std::fprintf(stderr, "FAIL: %s\n", msg.c_str());
-        std::fflush(stderr);
-        std::exit(1);
+        Fail(msg);
     }
 }
 
 void WriteText(const Fs::path& p, const std::string& s)
 {
     Fs::create_directories(p.parent_path());
-    std::ofstream out(p, std::ios::binary | std::ios::trunc);
+    std::ofstream out(p, static_cast<std::ios::openmode>(static_cast<unsigned>(std::ios::binary) |
+                                                         static_cast<unsigned>(std::ios::trunc)));
     out.write(s.data(), static_cast<std::streamsize>(s.size()));
-    Require(bool(out), "failed writing " + p.string());
+    Require(static_cast<bool>(out), "failed writing " + p.string());
 }
 
 auto ReadBytes(const Fs::path& p) -> std::string
 {
     std::ifstream in(p, std::ios::binary);
-    Require(bool(in), "failed reading " + p.string());
+    Require(static_cast<bool>(in), "failed reading " + p.string());
     return {(std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()};
 }
 
@@ -292,8 +299,9 @@ auto ExtractPackageSummary(const Program& p, std::string_view pkgId) -> SnapSumm
         if (k_Key.first && k_BelongsPkgMod(k_Key.first->m_ModuleName))
         {
             std::set<std::string> hs;
-            for (const auto& [k_Spec, k__] : k_Heads)
+            for (const auto& [k_Spec, k_Unused] : k_Heads)
             {
+                (void)k_Unused;
                 hs.insert(k_Spec);
             }
             s.m_ConformanceConditions[k_Key.first->m_Name + "|" + k_Key.second] = std::move(hs);
@@ -590,20 +598,27 @@ pub fn main(): i32 {
     const size_t k_PackagePositions = fresh.m_AliasResultPositions - fresh.m_StdResultPositions;
     Require(k_PackagePositions != 0 && fresh.m_StdResultPositions != 0,
             "expected nonzero package and std result budgets");
-    const auto k_Bytes = SerializePackageSnapshot(k_Secret, k_Ctx, k_PkgId, k_PkgCanon, k_PkgSurface, k_Deps, fresh);
-    Require(k_Bytes.has_value(), "serialize_package_snapshot failed");
-    Require(WritePackageSnapshot(k_CacheDir, "pkg_alpha.cxpkgmod", *k_Bytes), "write_package_snapshot failed");
+    const auto k_BytesOpt = SerializePackageSnapshot(k_Secret, k_Ctx, k_PkgId, k_PkgCanon, k_PkgSurface, k_Deps, fresh);
+    if (!k_BytesOpt.has_value())
+    {
+        Fail("serialize_package_snapshot failed");
+    }
+    const auto& bytes = *k_BytesOpt;
+    Require(WritePackageSnapshot(k_CacheDir, "pkg_alpha.cxpkgmod", bytes), "write_package_snapshot failed");
     const Fs::path k_SnapPath = k_CacheDir / "pkg_alpha.cxpkgmod";
 
     // Parse & hydrate into a Program that already holds the live shipped_std
     // units.
-    const auto k_Parsed = ReadPackageSnapshot(k_Secret, k_PkgId, k_Ctx, k_SnapPath);
-    Require(k_Parsed.has_value(), "read_package_snapshot failed");
-    Require(k_Parsed->m_PackageId == k_PkgId && k_Parsed->m_PackageSurface == k_PkgSurface &&
-                k_Parsed->m_UpstreamDeps == k_Deps,
+    const auto k_ParsedOpt = ReadPackageSnapshot(k_Secret, k_PkgId, k_Ctx, k_SnapPath);
+    if (!k_ParsedOpt.has_value())
+    {
+        Fail("read_package_snapshot failed");
+    }
+    const auto& parsed = *k_ParsedOpt;
+    Require(parsed.m_PackageId == k_PkgId && parsed.m_PackageSurface == k_PkgSurface && parsed.m_UpstreamDeps == k_Deps,
             "PackageSnapshot metadata round-trip mismatch");
 
-    for (const auto& index : k_Parsed->m_Bundle.m_Units)
+    for (const auto& index : parsed.m_Bundle.m_Units)
     {
         for (const auto& unit : fresh.m_Units)
         {
@@ -631,7 +646,7 @@ pub fn main(): i32 {
     // A package can retain generic identities containing byte offsets in std.
     // Exercise a source-only edit in a private mirror, including a same-size
     // edit and a second package still expecting the old version of this file.
-    Require(!k_Parsed->m_StdInputs.empty(), "missing std dependencies of package snapshot");
+    Require(!parsed.m_StdInputs.empty(), "missing std dependencies of package snapshot");
     {
         const Fs::path k_Mirror = work / "std-mirror";
         PackageSnapshot original;
@@ -642,12 +657,12 @@ pub fn main(): i32 {
                 continue;
             }
             const auto k_Path = Fs::path(unit->m_Source->m_Path).generic_string();
-            const auto k_Found = std::find_if(k_Parsed->m_StdInputs.begin(), k_Parsed->m_StdInputs.end(),
+            const auto k_Found = std::find_if(parsed.m_StdInputs.begin(), parsed.m_StdInputs.end(),
                                               [&](const auto& f)
                                               {
                                                   return k_Path.ends_with("/" + f.m_RelPath);
                                               });
-            Require(k_Found != k_Parsed->m_StdInputs.end(), "std input not recorded: " + k_Path);
+            Require(k_Found != parsed.m_StdInputs.end(), "std input not recorded: " + k_Path);
             if (!original.m_StdInputs.empty())
             {
                 continue;
@@ -663,7 +678,7 @@ pub fn main(): i32 {
             Require(checked.size() == 1, "std input verification not memoized");
             PackageSnapshot other;
             other.m_StdInputs = original.m_StdInputs;
-            other.m_StdInputs.front().m_SourceBlake3[0] ^= 1;
+            other.m_StdInputs.front().m_SourceBlake3[0] ^= 1U;
             Require(!PackageInputsFresh(other, k_Mirror, k_PkgCanon, k_Now, checked),
                     "conflicting recorded digest accepted on a shared std input");
             auto changed = std::string(unit->m_Source->m_Text);
@@ -729,7 +744,7 @@ pub fn main(): i32 {
         const int64_t k_FutureNs = StdSnapshotNowNs() + 10LL * 1000LL * 1000LL * 1000LL;
         const size_t k_PriorPositions = base.m_AliasResultPositions;
         const size_t k_PriorStd = base.m_StdResultPositions;
-        Require(HydratePackageSnapshotUnits(*k_Parsed, k_PkgCanon, base, k_LiveUpOk, true, k_FutureNs),
+        Require(HydratePackageSnapshotUnits(parsed, k_PkgCanon, base, k_LiveUpOk, true, k_FutureNs),
                 "hydrate_package_snapshot_units failed on valid unconsumed "
                 "upstream change");
 
@@ -751,7 +766,7 @@ pub fn main(): i32 {
             const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>> k_LiveBad{
                 {"upstream_dep", {k_BadSurf, k_BadRep}},
             };
-            Require(!HydratePackageSnapshotUnits(*k_Parsed, k_PkgCanon, badP, k_LiveBad, true, k_FutureNs),
+            Require(!HydratePackageSnapshotUnits(parsed, k_PkgCanon, badP, k_LiveBad, true, k_FutureNs),
                     "consumed upstream edit must reject hydration: " + k_Label);
             Require(badP.m_Units.empty() && !badP.m_HasSnapshotHydrated,
                     "rejected hydration must leave Program clean: " + k_Label);
@@ -760,30 +775,30 @@ pub fn main(): i32 {
 
     // Security & binary corruption checks on ParsePackageSnapshot /
     // ReadPackageSnapshot:
-    Require(!ParsePackageSnapshot(HashBytes("wrong-secret"), k_PkgId, k_Ctx, *k_Bytes).has_value(),
+    Require(!ParsePackageSnapshot(HashBytes("wrong-secret"), k_PkgId, k_Ctx, bytes).has_value(),
             "wrong secret accepted");
-    Require(!ParsePackageSnapshot(k_Secret, "pkg_beta", k_Ctx, *k_Bytes).has_value(), "wrong package_id accepted");
-    Require(!ParsePackageSnapshot(k_Secret, k_PkgId, HashBytes("wrong-ctx"), *k_Bytes).has_value(),
+    Require(!ParsePackageSnapshot(k_Secret, "pkg_beta", k_Ctx, bytes).has_value(), "wrong package_id accepted");
+    Require(!ParsePackageSnapshot(k_Secret, k_PkgId, HashBytes("wrong-ctx"), bytes).has_value(),
             "wrong context accepted");
-    Require(!ParsePackageSnapshot(k_Secret, k_PkgId, k_Ctx, *k_Bytes + "X").has_value(), "trailing byte accepted");
-    Require(!ParsePackageSnapshot(k_Secret, k_PkgId, k_Ctx, *k_Bytes, k_Bytes->size() - 1).has_value(),
+    Require(!ParsePackageSnapshot(k_Secret, k_PkgId, k_Ctx, bytes + "X").has_value(), "trailing byte accepted");
+    Require(!ParsePackageSnapshot(k_Secret, k_PkgId, k_Ctx, bytes, bytes.size() - 1).has_value(),
             "oversize max_bytes accepted");
     {
-        auto badMagic = *k_Bytes;
+        auto badMagic = bytes;
         std::memcpy(badMagic.data(), k_StdSnapshotMagic, sizeof(k_StdSnapshotMagic));
         Require(!ParsePackageSnapshot(k_Secret, k_PkgId, k_Ctx, badMagic).has_value(),
                 "std_snapshot magic accepted as package snapshot");
     }
-    for (size_t i = 0; i < k_Bytes->size(); i += std::max<size_t>(1, k_Bytes->size() / 64))
+    for (size_t i = 0; i < bytes.size(); i += std::max<size_t>(1, bytes.size() / 64))
     {
-        auto flipped = *k_Bytes;
-        flipped[i] ^= 0x01;
+        auto flipped = bytes;
+        flipped[i] = static_cast<char>(static_cast<unsigned char>(flipped[i]) ^ 0x01U);
         Require(!ParsePackageSnapshot(k_Secret, k_PkgId, k_Ctx, flipped).has_value(),
                 "bit flip accepted at offset " + std::to_string(i));
     }
-    for (size_t cut = 0; cut < k_Bytes->size(); cut += std::max<size_t>(1, k_Bytes->size() / 32))
+    for (size_t cut = 0; cut < bytes.size(); cut += std::max<size_t>(1, bytes.size() / 32))
     {
-        Require(!ParsePackageSnapshot(k_Secret, k_PkgId, k_Ctx, k_Bytes->substr(0, cut)).has_value(),
+        Require(!ParsePackageSnapshot(k_Secret, k_PkgId, k_Ctx, bytes.substr(0, cut)).has_value(),
                 "truncated snapshot accepted at " + std::to_string(cut));
     }
 
@@ -793,7 +808,7 @@ pub fn main(): i32 {
         const std::string k_OrigTypes = ReadBytes(k_PkgCanon / "types.agni");
         WriteText(k_PkgCanon / "types.agni", k_OrigTypes + "\n// modified\n");
         Program staleP;
-        Require(!HydratePackageSnapshotUnits(*k_Parsed, k_PkgCanon, staleP, {}, false, StdSnapshotNowNs()),
+        Require(!HydratePackageSnapshotUnits(parsed, k_PkgCanon, staleP, {}, false, StdSnapshotNowNs()),
                 "on-disk edit must reject stale package snapshot");
         Require(staleP.m_Units.empty() && !staleP.m_HasSnapshotHydrated, "stale rejection must roll back cleanly");
         WriteText(k_PkgCanon / "types.agni", k_OrigTypes);
@@ -861,9 +876,9 @@ pub fn main(): i32 {
     // Case A: Missing unit_fixups -> atomic rollback
     {
         Program p;
-        k_BuildHydratedCandidate(p, *k_Parsed);
+        k_BuildHydratedCandidate(p, parsed);
         p.m_SnapshotHydration->m_UnitFixups.back().reset();
-        Require(HydratePackageSnapshotProgram(p, *k_Parsed) == 0, "missing fixups must reject hydration");
+        Require(HydratePackageSnapshotProgram(p, parsed) == 0, "missing fixups must reject hydration");
         for (const auto& u : p.m_Units)
         {
             if (!u->m_ShippedStd && u->m_PackageId == k_PkgId)
@@ -876,7 +891,7 @@ pub fn main(): i32 {
     // Case B: Unhydrated intra-package dependency -> atomic rollback
     {
         Program p;
-        k_BuildHydratedCandidate(p, *k_Parsed);
+        k_BuildHydratedCandidate(p, parsed);
         for (const auto& u : p.m_Units)
         {
             if (u->m_Module.m_Name == "types")
@@ -884,7 +899,7 @@ pub fn main(): i32 {
                 u->m_SnapshotHydrated = false;
             }
         }
-        Require(HydratePackageSnapshotProgram(p, *k_Parsed) == 0, "unhydrated dep must reject hydration");
+        Require(HydratePackageSnapshotProgram(p, parsed) == 0, "unhydrated dep must reject hydration");
         for (const auto& u : p.m_Units)
         {
             if (!u->m_ShippedStd && u->m_PackageId == k_PkgId)
@@ -897,7 +912,7 @@ pub fn main(): i32 {
     // Case C: Missing async_fn op fixup -> atomic rollback
     {
         Program p;
-        k_BuildHydratedCandidate(p, *k_Parsed);
+        k_BuildHydratedCandidate(p, parsed);
         bool cleared = false;
         for (auto& fx : p.m_SnapshotHydration->m_UnitFixups)
         {
@@ -908,14 +923,14 @@ pub fn main(): i32 {
             }
         }
         Require(cleared, "expected async_fn fixup in test pkg");
-        Require(HydratePackageSnapshotProgram(p, *k_Parsed) == 0, "corrupted async op must reject hydration");
+        Require(HydratePackageSnapshotProgram(p, parsed) == 0, "corrupted async op must reject hydration");
     }
 
     // Case D: Corrupted/truncated ProgramTablesBlob (re-MAC'd in-memory) ->
     // rejects missing nominal_layouts, align=0, nominal_depths, orphaned
     // associated_types without conformance.
     {
-        PackageSnapshot emptyTables = *k_Parsed;
+        PackageSnapshot emptyTables = parsed;
         const std::string& raw = emptyTables.m_Bundle.m_RawBytes;
         const size_t k_Cut = emptyTables.m_Bundle.m_ProgOffset;
         // Truncate program tables blob in raw_bytes
@@ -937,9 +952,15 @@ pub fn main(): i32 {
         k_Stripped.m_NominalLayouts->erase("types.Vec2");
         const auto k_BytesNoLay =
             SerializePackageSnapshot(k_Secret, k_Ctx, k_PkgId, k_PkgCanon, k_PkgSurface, k_Deps, k_Stripped);
-        Require(k_BytesNoLay.has_value(), "stripped ser failed");
+        if (!k_BytesNoLay.has_value())
+        {
+            Fail("stripped ser failed");
+        }
         const auto k_SnapNoLay = ParsePackageSnapshot(k_Secret, k_PkgId, k_Ctx, *k_BytesNoLay);
-        Require(k_SnapNoLay.has_value(), "stripped parse failed");
+        if (!k_SnapNoLay.has_value())
+        {
+            Fail("stripped parse failed");
+        }
         Program pNoLay;
         Require(!HydratePackageSnapshotUnits(*k_SnapNoLay, k_PkgCanon, pNoLay, {}, false,
                                              StdSnapshotNowNs() + 10000000000LL),
@@ -950,7 +971,15 @@ pub fn main(): i32 {
         k_StrippedDepth.m_NominalDepths->erase("types.Vec2");
         const auto k_BytesNoDep =
             SerializePackageSnapshot(k_Secret, k_Ctx, k_PkgId, k_PkgCanon, k_PkgSurface, k_Deps, k_StrippedDepth);
+        if (!k_BytesNoDep.has_value())
+        {
+            Fail("stripped depth ser failed");
+        }
         const auto k_SnapNoDep = ParsePackageSnapshot(k_Secret, k_PkgId, k_Ctx, *k_BytesNoDep);
+        if (!k_SnapNoDep.has_value())
+        {
+            Fail("stripped depth parse failed");
+        }
         Program pNoDep;
         Require(!HydratePackageSnapshotUnits(*k_SnapNoDep, k_PkgCanon, pNoDep, {}, false,
                                              StdSnapshotNowNs() + 10000000000LL),
@@ -961,7 +990,15 @@ pub fn main(): i32 {
         strippedConf.m_Conformances.clear();
         const auto k_BytesNoConf =
             SerializePackageSnapshot(k_Secret, k_Ctx, k_PkgId, k_PkgCanon, k_PkgSurface, k_Deps, strippedConf);
+        if (!k_BytesNoConf.has_value())
+        {
+            Fail("stripped conf ser failed");
+        }
         const auto k_SnapNoConf = ParsePackageSnapshot(k_Secret, k_PkgId, k_Ctx, *k_BytesNoConf);
+        if (!k_SnapNoConf.has_value())
+        {
+            Fail("stripped conf parse failed");
+        }
         Program pNoConf;
         Require(!HydratePackageSnapshotUnits(*k_SnapNoConf, k_PkgCanon, pNoConf, {}, false,
                                              StdSnapshotNowNs() + 10000000000LL),
@@ -973,7 +1010,15 @@ pub fn main(): i32 {
         (*k_ZeroAlign.m_NominalLayouts)["types.Vec2"] = StorageLayout{8, 0};
         const auto k_BytesZeroAlign =
             SerializePackageSnapshot(k_Secret, k_Ctx, k_PkgId, k_PkgCanon, k_PkgSurface, k_Deps, k_ZeroAlign);
+        if (!k_BytesZeroAlign.has_value())
+        {
+            Fail("zero align ser failed");
+        }
         const auto k_SnapZeroAlign = ParsePackageSnapshot(k_Secret, k_PkgId, k_Ctx, *k_BytesZeroAlign);
+        if (!k_SnapZeroAlign.has_value())
+        {
+            Fail("zero align parse failed");
+        }
         Program pZeroAlign;
         Require(!HydratePackageSnapshotUnits(*k_SnapZeroAlign, k_PkgCanon, pZeroAlign, {}, false,
                                              StdSnapshotNowNs() + 10000000000LL),
@@ -1010,7 +1055,7 @@ pub fn main(): i32 {
             multiP.m_SnapshotHydration = std::make_shared<StdSnapshotHydration>();
             multiP.m_SnapshotHydration->m_ExportRoutes.push_back(k_PriorRoute);
 
-            PackageSnapshot pkgWithRoute = *k_Parsed;
+            PackageSnapshot pkgWithRoute = parsed;
             pkgWithRoute.m_Bundle.m_ExportRoutes.push_back(
                 ModuleExportRoute{"types", "PkgExport", "types", "Vec2", {{"types", "Alias"}}});
             Require(HydratePackageSnapshotUnits(pkgWithRoute, k_PkgCanon, multiP, {}, false,
@@ -1207,9 +1252,8 @@ pub fn main(): i32 {
 
             // Confirm rolled-back Program still hydrates cleanly with a valid package
             // snapshot.
-            Require(
-                HydratePackageSnapshotUnits(*k_Parsed, k_PkgCanon, rbP, {}, false, StdSnapshotNowNs() + 10000000000LL),
-                "valid package hydration after prior rollback must succeed");
+            Require(HydratePackageSnapshotUnits(parsed, k_PkgCanon, rbP, {}, false, StdSnapshotNowNs() + 10000000000LL),
+                    "valid package hydration after prior rollback must succeed");
         }
 
         // Regression #3: Reject .. / absolute / backslash / empty-segment rel_path
@@ -1218,7 +1262,7 @@ pub fn main(): i32 {
         for (const std::string& badRel : {"../escape.agni", "/abs/types.agni", "C:/abs/types.agni", "sub\\types.agni",
                                           "a//types.agni", "./types.agni"})
         {
-            PackageSnapshot badRelSnap = *k_Parsed;
+            PackageSnapshot badRelSnap = parsed;
             Require(!badRelSnap.m_Bundle.m_Units.empty(), "expected units in parsed snapshot");
             badRelSnap.m_Bundle.m_Units[0].m_RelPath = badRel;
             Program pBadRel;

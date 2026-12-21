@@ -42,10 +42,9 @@
 #ifndef PSAPI_VERSION
 #define PSAPI_VERSION 2
 #endif
-// clang-format off
 #include <windows.h>
+
 #include <psapi.h>
-// clang-format on
 #else
 #include <cstdio>
 #include <sys/resource.h>
@@ -105,14 +104,14 @@ auto SampleProcessMemory() -> ProcessMemorySample
 #ifdef __linux__
     if (std::FILE* statm = std::fopen("/proc/self/statm", "r"))
     {
-        unsigned long long size_pages = 0;
-        unsigned long long resident_pages = 0;
-        if (std::fscanf(statm, "%llu %llu", &size_pages, &resident_pages) == 2)
+        unsigned long long sizePages = 0;
+        unsigned long long residentPages = 0;
+        if (std::fscanf(statm, "%llu %llu", &sizePages, &residentPages) == 2)
         {
-            const long page_size = ::sysconf(_SC_PAGESIZE);
-            if (page_size > 0)
+            const long k_PageSize = ::sysconf(_SC_PAGESIZE);
+            if (k_PageSize > 0)
             {
-                sample.working_set_bytes = static_cast<uint64_t>(resident_pages) * static_cast<uint64_t>(page_size);
+                sample.m_WorkingSetBytes = static_cast<uint64_t>(residentPages) * static_cast<uint64_t>(k_PageSize);
             }
         }
         std::fclose(statm);
@@ -122,14 +121,14 @@ auto SampleProcessMemory() -> ProcessMemorySample
     if (::getrusage(RUSAGE_SELF, &ru) == 0 && ru.ru_maxrss > 0)
     {
 #ifdef __APPLE__
-        sample.peak_rss_bytes = static_cast<uint64_t>(ru.ru_maxrss);
+        sample.m_PeakRssBytes = static_cast<uint64_t>(ru.ru_maxrss);
 #else
-        sample.peak_rss_bytes = static_cast<uint64_t>(ru.ru_maxrss) * 1024ULL;
+        sample.m_PeakRssBytes = static_cast<uint64_t>(ru.ru_maxrss) * 1024ULL;
 #endif
     }
-    if (sample.working_set_bytes == 0)
+    if (sample.m_WorkingSetBytes == 0)
     {
-        sample.working_set_bytes = sample.peak_rss_bytes;
+        sample.m_WorkingSetBytes = sample.m_PeakRssBytes;
     }
 #endif
     if (sample.m_PeakRssBytes < sample.m_WorkingSetBytes)
@@ -245,12 +244,12 @@ void Timings::AdoptDriverOrigin()
     const std::string& text = **k_Value;
     long long ns = 0;
     double driverMs = 0;
-    const char* const begin = text.c_str();
-    const char* const end = begin + text.size();
-    const auto k_ParsedNs = std::from_chars(begin, begin + k_Colon, ns);
-    const auto k_ParsedMs = std::from_chars(begin + k_Colon + 1, end, driverMs);
-    if (k_ParsedNs.ec != std::errc() || k_ParsedNs.ptr != begin + k_Colon || k_ParsedMs.ec != std::errc() ||
-        k_ParsedMs.ptr != end)
+    const char* const k_Begin = text.c_str();
+    const char* const k_End = k_Begin + text.size();
+    const auto k_ParsedNs = std::from_chars(k_Begin, k_Begin + k_Colon, ns);
+    const auto k_ParsedMs = std::from_chars(k_Begin + k_Colon + 1, k_End, driverMs);
+    if (k_ParsedNs.ec != std::errc() || k_ParsedNs.ptr != k_Begin + k_Colon || k_ParsedMs.ec != std::errc() ||
+        k_ParsedMs.ptr != k_End)
     {
         return;
     }
@@ -554,7 +553,8 @@ auto TryNoopManifestFile(const NoopRequest& request) -> std::optional<Fs::path>
 
 auto NoopContextFields(const NoopRequest& request, StatIndex* statIndex) -> std::vector<std::string>
 {
-    return *BuildNoopContextFields(request, statIndex, nullptr);
+    const auto k_Fields = BuildNoopContextFields(request, statIndex, nullptr);
+    return k_Fields ? *k_Fields : std::vector<std::string>{};
 }
 
 auto NoopManifestFile(const NoopRequest& request) -> Fs::path
@@ -835,7 +835,7 @@ auto ParseSidecarHex64(std::string_view text) -> std::optional<Digest>
         {
             return std::nullopt;
         }
-        out[i] = static_cast<unsigned char>((k_Hi << 4) | k_Lo);
+        out[i] = static_cast<unsigned char>((static_cast<unsigned>(k_Hi) << 4U) | static_cast<unsigned>(k_Lo));
     }
     return out;
 }
@@ -1062,7 +1062,7 @@ auto Check(const NoopRequest& request, Timings& timings, std::optional<Digest>& 
         {
             m_Index.Save();
         }
-    } saveStatIndex{statIndex};
+    } const k_SaveStatIndex{statIndex};
     std::error_code contextEc;
     const auto k_ContextFields = BuildNoopContextFields(request, &statIndex, &contextEc);
     if (!k_ContextFields)
@@ -1438,7 +1438,8 @@ auto NoopHitReport(const NoopRequest& request, bool json, const std::string& tar
         checks[name] = "passed";
     }
     const Source k_Source{request.m_SourcePath, "", {}};
-    std::ostringstream out, err;
+    std::ostringstream out;
+    std::ostringstream err;
     k_Source.Report(json, checks, "build", target, out, err, false, version);
     if (!json)
     {

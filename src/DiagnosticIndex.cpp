@@ -187,7 +187,7 @@ auto ExplainTextFormatted(const DiagnosticExplanation& explanation, bool color) 
     return out;
 }
 
-auto RunExplain(int argc, char** argv) -> int
+auto RunExplain(int argc, const char* const* argv) -> int
 {
     // argv[0] = "explain"
     const auto k_Cli = k_ToolName;

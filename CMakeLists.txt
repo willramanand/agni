@@ -1,9 +1,22 @@
 cmake_minimum_required(VERSION 3.25)
 project(Agni VERSION 0.9.0 LANGUAGES CXX)
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+function(agni_host_core target)
+  get_target_property(_type ${target} TYPE)
+  if(_type STREQUAL "EXECUTABLE")
+    target_compile_features(${target} PRIVATE cxx_std_23)
+  else()
+    target_compile_features(${target} PUBLIC cxx_std_23)
+  endif()
+  set_target_properties(${target} PROPERTIES
+    CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+  target_compile_options(${target} PRIVATE
+    -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow -Wswitch-enum -Werror)
+endfunction()
 
 include(cmake/Toolchain.cmake)
 include(cmake/Runtime.cmake)

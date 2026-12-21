@@ -32,20 +32,6 @@ else()
 endif()
 find_package(Threads REQUIRED)
 
-# Apply the C++23 profile only after checking the target and its dependencies.
-function(agni_host_core target)
-  get_target_property(_type ${target} TYPE)
-  if(_type STREQUAL "EXECUTABLE")
-    target_compile_features(${target} PRIVATE cxx_std_23)
-  else()
-    target_compile_features(${target} PUBLIC cxx_std_23)
-  endif()
-  set_target_properties(${target} PROPERTIES
-    CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-  target_compile_options(${target} PRIVATE
-    -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow -Wswitch-enum -Werror)
-endfunction()
-
 add_library(agni_count STATIC src/support/count/ParseCount.cpp)
 target_include_directories(agni_count PUBLIC src)
 agni_host_core(agni_count)
@@ -88,10 +74,7 @@ agni_host_core(agni_diagnostic_options)
 add_library(agni_stack STATIC src/Stack.cpp src/source/SourceLimits.cpp)
 target_include_directories(agni_stack PUBLIC src)
 target_link_libraries(agni_stack PRIVATE agni_platform Threads::Threads)
-target_compile_features(agni_stack PRIVATE cxx_std_23)
-set_target_properties(agni_stack PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_stack PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
-set_source_files_properties(src/source/SourceLimits.cpp PROPERTIES COMPILE_OPTIONS "-Wswitch-enum;-Werror")
+agni_host_core(agni_stack)
 
 # Shared scheduling and process-wide job limits are independent of the compiler.
 add_library(agni_concurrency STATIC
@@ -338,129 +321,12 @@ target_sources(crux_frontend PRIVATE src/lint/CallableHygiene.cpp)
 target_sources(crux_frontend PRIVATE src/lint/StatementChecks.cpp)
 target_include_directories(crux_frontend PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(crux_frontend SYSTEM PRIVATE third_party/tomlplusplus)
-target_compile_features(crux_frontend PRIVATE cxx_std_23)
-set_target_properties(crux_frontend PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(crux_frontend PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
-set_source_files_properties(
-  src/source/SourceFile.cpp src/source/ShippedStd.cpp src/source/PackageSpelling.cpp
-  src/source/FilesystemProbe.cpp src/diagnostics/Report.cpp src/diagnostics/Recovery.cpp
-  src/diagnostics/ItemPaths.cpp src/support/Fingerprint.cpp
-  src/format/Formatter.cpp src/format/FormatterConfig.cpp
-  src/analysis/BodyRecheck.cpp src/analysis/BorrowPass.cpp src/analysis/ModuleAdmission.cpp
-  src/borrow/Access.cpp src/borrow/BranchJoin.cpp src/borrow/Cfg.cpp src/borrow/CfgBackward.cpp
-  src/borrow/CfgForward.cpp src/borrow/Evaluate.cpp src/borrow/EvaluateCalls.cpp
-  src/borrow/EvaluateIntrinsics.cpp src/borrow/EvaluatePlaces.cpp src/borrow/FlowState.cpp
-  src/borrow/LoanRegions.cpp src/borrow/LoanSet.cpp src/borrow/LocalState.cpp src/borrow/Moves.cpp
-  src/borrow/Pinning.cpp src/borrow/PinningContracts.cpp src/borrow/PinningFlow.cpp
-  src/borrow/PlaceIndex.cpp src/borrow/Places.cpp src/borrow/ReceiverViews.cpp src/borrow/Replay.cpp
-  src/borrow/ResultPaths.cpp src/borrow/ReturnLoans.cpp src/borrow/Run.cpp src/borrow/ScopeExit.cpp
-  src/borrow/Ssa.cpp src/borrow/StaticDefs.cpp src/borrow/StoreLoans.cpp src/borrow/StoreValues.cpp
-  src/borrow/Transfer.cpp
-  src/model/BodyEffects.cpp src/model/BodySummaries.cpp src/model/StatementQueries.cpp
-  src/model/Type.cpp src/model/TypeDecoding.cpp src/model/TypeDisplay.cpp
-  src/model/TypeEncoding.cpp src/model/TypeIdentity.cpp src/model/WideConstant.cpp
-  src/modules/Discovery.cpp src/modules/EmbeddedInputs.cpp src/modules/Exports.cpp
-  src/modules/ImportCandidates.cpp src/modules/ImportWalk.cpp src/modules/OpenUnit.cpp
-  src/modules/PackageSpelling.cpp src/modules/Paths.cpp src/modules/Prefetch.cpp
-  src/modules/SourcePlan.cpp
-  src/syntax/AnnotationParser.cpp src/syntax/Annotations.cpp src/syntax/CallableDeclarations.cpp
-  src/syntax/Declarations.cpp src/syntax/Entry.cpp src/syntax/Expressions.cpp src/syntax/Lexer.cpp
-  src/syntax/Literals.cpp src/syntax/MatchPatterns.cpp src/syntax/Parser.cpp
-  src/syntax/ParserCursor.cpp src/syntax/PathSpans.cpp src/syntax/PrimaryExpressions.cpp
-  src/syntax/Selection.cpp src/syntax/Statements.cpp src/syntax/TypeDeclarations.cpp
-  src/syntax/Types.cpp
-  src/sema/AssociatedTypes.cpp src/sema/Context.cpp src/sema/DeclarationIndex.cpp
-  src/sema/GpuLayout.cpp src/sema/ImportedSymbols.cpp src/sema/InstanceTypes.cpp
-  src/sema/Linear.cpp src/sema/LookupDiagnostics.cpp src/sema/MemberLookup.cpp
-  src/sema/NameLookup.cpp src/sema/Visibility.cpp src/sema/async/AsyncFrame.cpp
-  src/sema/async/AsyncLifting.cpp src/sema/async/AsyncQueries.cpp src/sema/body/AsyncOperations.cpp
-  src/sema/body/BorrowedResults.cpp src/sema/body/ClosureBorrows.cpp src/sema/body/ClosureContext.cpp
-  src/sema/body/ClosureRewrite.cpp src/sema/body/ClosureScan.cpp src/sema/body/ClosureScope.cpp
-  src/sema/body/Completion.cpp src/sema/body/DeclarationOwner.cpp src/sema/body/Destructure.cpp
-  src/sema/body/EditorLinks.cpp src/sema/body/Exhaustiveness.cpp src/sema/body/IntegerFolding.cpp
-  src/sema/body/IntrinsicMethods.cpp src/sema/body/LinearUse.cpp src/sema/body/LocalTypes.cpp
-  src/sema/body/MatchIntervals.cpp src/sema/body/Materialize.cpp src/sema/body/Merge.cpp
-  src/sema/body/NumericLiterals.cpp src/sema/body/PatternValues.cpp src/sema/body/References.cpp
-  src/sema/body/Schedule.cpp src/sema/body/Symbols.cpp src/sema/body/TaskPlan.cpp
-  src/sema/body/WaveDiagnostics.cpp src/sema/body/WorkerOutcome.cpp src/sema/capability/FormulaGraph.cpp
-  src/sema/capability/InstanceTraits.cpp src/sema/capability/TemplateFormulas.cpp src/sema/check/ArrayAndAsync.cpp
-  src/sema/check/BodyScheduling.cpp src/sema/check/BuiltinsAndPrimitives.cpp src/sema/check/ClosuresAndCoercions.cpp
-  src/sema/check/ConstantsAndStatics.cpp src/sema/check/ExpressionChecking.cpp src/sema/check/GenericCalls.cpp
-  src/sema/check/InterfaceCoercion.cpp src/sema/check/Interpolation.cpp src/sema/check/MatchChecking.cpp
-  src/sema/check/MetaAndMemory.cpp src/sema/check/MethodLookup.cpp src/sema/check/NumericAndSimd.cpp
-  src/sema/check/OperatorsAndHints.cpp src/sema/check/StatementChecking.cpp src/sema/check/TargetIntrinsics.cpp
-  src/sema/check/TypeHints.cpp src/sema/conformance/AssociatedChecks.cpp src/sema/conformance/AssociatedConstants.cpp
-  src/sema/conformance/DefaultMethods.cpp src/sema/conformance/InterfaceResolution.cpp src/sema/conformance/Registration.cpp
-  src/sema/conformance/Requirements.cpp src/sema/conformance/Rules.cpp src/sema/conformance/Targets.cpp
-  src/sema/const_eval/Machine.cpp src/sema/const_eval/MetaEval.cpp src/sema/const_eval/SubsetCheck.cpp
-  src/sema/effects/Decode.cpp src/sema/effects/Record.cpp src/sema/effects/Replay.cpp
-  src/sema/generics/Bindings.cpp src/sema/generics/BoundDiagnostics.cpp src/sema/generics/Bounds.cpp
-  src/sema/generics/CallableBounds.cpp src/sema/generics/ConcreteCalls.cpp src/sema/generics/ConstArguments.cpp
-  src/sema/generics/ConstEvaluation.cpp src/sema/generics/InstanceBorrows.cpp src/sema/generics/InstanceBounds.cpp
-  src/sema/generics/Instantiate.cpp src/sema/generics/InterfaceBounds.cpp src/sema/generics/MarkerBounds.cpp
-  src/sema/generics/Owner.cpp src/sema/generics/ParameterLookup.cpp src/sema/generics/Parameters.cpp
-  src/sema/generics/PlainBounds.cpp src/sema/generics/SelfTypes.cpp src/sema/generics/SettleInstances.cpp
-  src/sema/generics/StorePlan.cpp src/sema/generics/StructuralBounds.cpp src/sema/generics/VerdictBypass.cpp
-  src/sema/incremental/BodyCompatibility.cpp src/sema/incremental/RecheckRoot.cpp src/sema/incremental/StageBodies.cpp
-  src/sema/passes/AnnotationDeclarations.cpp src/sema/passes/BodySignatures.cpp src/sema/passes/CSignatures.cpp
-  src/sema/passes/CSymbols.cpp src/sema/passes/CapabilityPromises.cpp src/sema/passes/ConformanceDeclarations.cpp
-  src/sema/passes/DeclarationRecovery.cpp src/sema/passes/Declare.cpp src/sema/passes/DeferredAssertions.cpp
-  src/sema/passes/Deprecation.cpp src/sema/passes/DistinctTypes.cpp src/sema/passes/ErrorWraps.cpp
-  src/sema/passes/FunctionSignatures.cpp src/sema/passes/GlobalSignatures.cpp src/sema/passes/InterfaceSignatures.cpp
-  src/sema/passes/LanguageItems.cpp src/sema/passes/LayoutDirectives.cpp src/sema/passes/Layouts.cpp
-  src/sema/passes/MarkerDeclarations.cpp src/sema/passes/MarkerOverrides.cpp src/sema/passes/MethodSignatures.cpp
-  src/sema/passes/NominalSignatures.cpp src/sema/passes/PackedFields.cpp src/sema/passes/Prepare.cpp
-  src/sema/passes/ResultBorrows.cpp src/sema/passes/RuntimeSignatures.cpp src/sema/passes/SignatureBounds.cpp
-  src/sema/passes/Signatures.cpp src/sema/passes/TemplateSignatures.cpp src/sema/passes/TraitValidation.cpp
-  src/sema/passes/Units.cpp src/sema/surface/Dependencies.cpp src/sema/surface/Describe.cpp
-  src/sema/surface/DescribeDecls.cpp src/sema/surface/DescribeTypes.cpp src/sema/surface/Hash.cpp
-  src/sema/types/Aliases.cpp src/sema/types/ArrayStorage.cpp src/sema/types/CRepresentation.cpp
-  src/sema/types/EnumBacking.cpp src/sema/types/Facts.cpp src/sema/types/FrameLayout.cpp
-  src/sema/types/LanguageTypes.cpp src/sema/types/LayoutQueries.cpp src/sema/types/LengthFolding.cpp
-  src/sema/types/NominalLayout.cpp src/sema/types/PromisePadding.cpp src/sema/types/Resolve.cpp
-  src/sema/types/ResolveAlias.cpp src/sema/types/ResultPositions.cpp src/sema/types/ResultShape.cpp
-  src/sema/types/Simd.cpp src/sema/types/TemplateResolution.cpp src/sema/types/TypeLimits.cpp
-  src/sema/types/VoidResult.cpp
-  src/ir/TypeShape.cpp src/ir/DataLayout.cpp src/ir/ArrayPassing.cpp
-  src/ir/CheckedShape.cpp src/ir/Reflection.cpp src/ffi/CHeader.cpp
-  src/cache/Summary.cpp src/cache/SummaryReport.cpp src/cache/Products.cpp
-  src/cache/StatIndex.cpp src/cache/ObjectStore.cpp src/cache/Files.cpp
-  src/cache/Manifest.cpp src/cache/InputManifest.cpp src/cache/CguKeys.cpp
-  src/cache/CguKeysContext.cpp src/cache/InstanceVerdict.cpp
-  src/cache/PartitionEffects.cpp src/cache/PartitionMemo.cpp
-  src/cache/SurfaceDependencies.cpp src/cache/SummaryFormat.cpp
-  src/cache/SummaryFiles.cpp src/cache/StdlibFormat.cpp
-  src/cache/snapshot/PointerLookup.cpp src/cache/snapshot/ModelWriter.cpp
-  src/cache/snapshot/ModelWriterTypes.cpp src/cache/snapshot/ModelWriterExprs.cpp
-  src/cache/snapshot/ModelWriterFunctions.cpp src/cache/snapshot/ModelWriterDecls.cpp
-  src/cache/snapshot/ModelReader.cpp src/cache/snapshot/ModelReaderTypes.cpp
-  src/cache/snapshot/ModelReaderExprs.cpp src/cache/snapshot/ModelReaderFunctions.cpp
-  src/cache/snapshot/ModelReaderDecls.cpp src/cache/snapshot/PackageSurface.cpp
-  src/cache/snapshot/PackageSurfaceWrite.cpp src/cache/snapshot/PackageSurfaceDeps.cpp
-  src/cache/snapshot/Hydrate.cpp src/cache/snapshot/HydrateFixups.cpp
-  src/cache/snapshot/HydrateTables.cpp src/cache/snapshot/Manifest.cpp
-  src/cache/snapshot/SnapshotStore.cpp src/cache/snapshot/SnapshotWriter.cpp
-  src/cache/snapshot/SnapshotWriterDeps.cpp src/cache/snapshot/SnapshotWriterTables.cpp
-  src/cache/snapshot/SnapshotWriterMerge.cpp src/cache/snapshot/PackageStore.cpp
-  src/daemon/ClientSession.cpp src/daemon/CompileWorker.cpp
-  src/daemon/ServerLoop.cpp src/daemon/ServerSpawn.cpp src/daemon/Transport.cpp
-  src/daemon/WireProtocol.cpp src/daemon/DaemonCache.cpp src/daemon/WarmProgram.cpp
-  src/lint/SourceIndex.cpp src/lint/IntegerBounds.cpp src/lint/SafetyComments.cpp
-  src/lint/LocalUses.cpp src/lint/UnitRules.cpp src/lint/UnitDeclarations.cpp
-  src/lint/DeclarationRules.cpp src/lint/CallableHygiene.cpp src/lint/StatementChecks.cpp
-  src/driver/ModuleSnapshots.cpp src/driver/ModuleSession.cpp
-  PROPERTIES COMPILE_OPTIONS "-Wswitch-enum;-Werror")
-set_source_files_properties(
-  src/cli/SymbolizeSupport.cpp src/lsp/Docs.cpp
-  src/lsp/IntervalIndex.cpp src/driver/LinkDemands.cpp
-  PROPERTIES COMPILE_OPTIONS "-fno-exceptions;-fno-rtti;-Wswitch-enum;-Werror")
+agni_host_core(crux_frontend)
 # The no-op build check (P1c 15, D70): shared by file and project builds, no LLVM (the worker pool lives in
 # crux_frontend since P2 b3: the loader prefetches on it).
 add_library(crux_noop STATIC src/Noop.cpp src/CompilerIdentity.cpp)
 target_link_libraries(crux_noop PUBLIC crux_frontend PRIVATE agni_cache_key)
-target_compile_features(crux_noop PRIVATE cxx_std_23)
-set_target_properties(crux_noop PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(crux_noop PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(crux_noop)
 # Lower checked functions into a typed sink. Both native backends and the
 # textual IR path share this producer. The editor only needs the frontend.
 add_library(agni_lowering STATIC

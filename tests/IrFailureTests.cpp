@@ -4,10 +4,10 @@
 #include "platform/Crash.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <optional>
-#include <stdexcept>
 #include <string>
 
 namespace Fs = std::filesystem;
@@ -18,7 +18,9 @@ void Require(bool condition, const std::string& message)
 {
     if (!condition)
     {
-        throw std::runtime_error(message);
+        std::fprintf(stderr, "ir-failure: %s\n", message.c_str());
+        std::fflush(stderr);
+        std::exit(1);
     }
 }
 auto Read(const Fs::path& path) -> std::string
@@ -60,7 +62,8 @@ void Dump(const Fs::path& root)
     using Agni::FailedIrPath;
     using Agni::TrySaveFailedIr;
     Fs::remove_all(root);
-    const auto k_Slot = root / "slot", k_Staging = k_Slot / "staging";
+    const auto k_Slot = root / "slot";
+    const auto k_Staging = k_Slot / "staging";
     Fs::create_directories(k_Staging);
     const auto k_Target = FailedIrPath(k_Slot);
     Require(k_Target.parent_path() == k_Slot && k_Target.filename() == "failed-module.ll",
@@ -75,7 +78,7 @@ void Dump(const Fs::path& root)
     Require(!Fs::exists(k_Staged), "small module moved, not copied");
 
     // No size cap (the old one truncated past 32 MiB): a 33 MiB module is kept whole.
-    const std::string k_Big(size_t{33} << 20, 'x');
+    const std::string k_Big(size_t{33} << 20U, 'x');
     Write(k_Staged, k_Big);
     const auto k_Large = TrySaveFailedIr(k_Staged, k_Target);
     Require(k_Large.has_value(), k_Large.has_value() ? "" : "large module save failed: " + k_Large.error());
@@ -162,24 +165,18 @@ void FaultKinds()
 }
 } // namespace
 
+// NOLINTNEXTLINE(misc-const-correctness) -- standard main signature
 auto main(int argc, char** argv) -> int
 {
-    try
+    if (argc != 2)
     {
-        if (argc != 2)
-        {
-            throw std::runtime_error("usage: crux-ir-failure-tests WORK");
-        }
-        Excerpt();
-        Dump(Fs::path(argv[1]));
-        FaultKinds();
-        FatalReason();
-    }
-    catch (const std::exception& error)
-    {
-        std::fprintf(stderr, "ir-failure: %s\n", error.what());
+        std::fprintf(stderr, "ir-failure: usage: crux-ir-failure-tests WORK\n");
         return 1;
     }
+    Excerpt();
+    Dump(Fs::path(argv[1]));
+    FaultKinds();
+    FatalReason();
     std::puts("ir-failure: ok");
     return 0;
 }

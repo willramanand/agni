@@ -274,6 +274,10 @@ inline auto MakeDiagnostic(const Source& source, Rule rule, Span span, std::stri
     -> Diagnostic
 {
     auto diagnostic = Error(source, rule, span, std::move(message), std::move(operation), std::move(note));
+    if (!diagnostic.m_Facts)
+    {
+        diagnostic.m_Facts.emplace();
+    }
     auto& facts = *diagnostic.m_Facts;
     facts.m_Place = std::move(place);
     for (const auto& item : origins)

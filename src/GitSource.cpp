@@ -241,7 +241,8 @@ auto TryGitResolveTag(const std::string& url, const std::string& tag, GitFetch f
     {
         return GitError("PKG0002", "git ls-remote failed for " + url + ": " + Shown(k_Out->m_Err));
     }
-    std::string direct, peeled;
+    std::string direct;
+    std::string peeled;
     for (const auto& [k_Oid, k_LineRef] : ParseLsRemoteLines(k_Out->m_Out))
     {
         if (k_LineRef == k_Ref + "^{}")
@@ -476,13 +477,13 @@ auto TryGitResolveShortRev(const std::string& url, const std::string& revSpec, G
                                        " (matches multiple commits: " + commits[0].substr(0, 12) + ", " +
                                        commits[1].substr(0, 12) + (commits.size() > 2 ? ", ..." : "") + ")");
     }
-    const std::string k_FullRev = commits[0];
-    const auto k_Key = CacheKey(url, k_FullRev);
+    std::string fullRev = commits[0];
+    const auto k_Key = CacheKey(url, fullRev);
     auto directory = *k_Cache / k_Key;
     std::error_code error;
     if (!Fs::is_directory(directory, error))
     {
-        auto checkout = RunGit(*k_Where, {"checkout", "-q", "--detach", k_FullRev, "--"}, k_AllowFile);
+        auto checkout = RunGit(*k_Where, {"checkout", "-q", "--detach", fullRev, "--"}, k_AllowFile);
         if (!checkout)
         {
             return std::unexpected(checkout.error());
@@ -511,9 +512,9 @@ auto TryGitResolveShortRev(const std::string& url, const std::string& revSpec, G
         {
             return std::unexpected(sum.error());
         }
-        Registry().emplace(directory, GitSource{url, k_FullRev, std::move(*sum)});
+        Registry().emplace(directory, GitSource{url, fullRev, std::move(*sum)});
     }
-    return k_FullRev;
+    return fullRev;
 }
 
 auto GitOrigin(const Fs::path& root) -> const GitSource*

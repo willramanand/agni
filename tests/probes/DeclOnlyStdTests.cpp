@@ -153,12 +153,12 @@ drop fn Foo(self: &mut Foo) {}
             }
             return nullptr;
         };
-        Function* wCl = k_FindFn("with_closure");
-        Function* wCap = k_FindFn("with_block_closure");
-        Function* wInt = k_FindFn("with_interp");
-        Function* genM = k_FindFn("GenBox.get");
-        Function* cFn = k_FindFn("cadd");
-        Function* fDrop = k_FindFn("$drop.Foo");
+        const Function* wCl = k_FindFn("with_closure");
+        const Function* wCap = k_FindFn("with_block_closure");
+        const Function* wInt = k_FindFn("with_interp");
+        const Function* genM = k_FindFn("GenBox.get");
+        const Function* cFn = k_FindFn("cadd");
+        const Function* fDrop = k_FindFn("$drop.Foo");
         Function* fInc = k_FindFn("Foo.inc");
         CheckOrDie(wCl && wCl->m_LazyBody.m_End == 0, "with_closure must fall back cleanly");
         CheckOrDie(wCap && wCap->m_LazyBody.m_End == 0, "with_capture_closure must fall back cleanly");
@@ -193,7 +193,9 @@ drop fn Foo(self: &mut Foo) {}
         Program pFull = LoadProgram(eFull, std::move(mFullEntry), k_AppRoot, nullptr, k_Cfg);
 
         CheckOrDie(pFull.m_Units.size() == pDecl.m_Units.size(), "closure unit count mismatch");
-        size_t stdTotal = 0, stdSkipped = 0, stdReparsed = 0;
+        size_t stdTotal = 0;
+        size_t stdSkipped = 0;
+        size_t stdReparsed = 0;
         for (size_t i = 0; i < pDecl.m_Units.size(); ++i)
         {
             auto& du = *pDecl.m_Units[i];

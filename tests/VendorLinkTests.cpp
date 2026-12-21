@@ -5,25 +5,29 @@
 #include "platform/VendorCatalog.hpp"
 
 #include <cstdio>
-#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <system_error>
 #include <vector>
 
 namespace Fs = std::filesystem;
 
 namespace
 {
-int g_Failures = 0;
+auto Failures() -> int&
+{
+    static int count = 0;
+    return count;
+}
 
 void Expect(const char* name, bool condition, const std::string& detail = {})
 {
     std::printf("%s %s\n", condition ? "ok  " : "FAIL", name);
     if (!condition)
     {
-        ++g_Failures;
+        ++Failures();
         if (!detail.empty())
         {
             std::printf("  %s\n", detail.c_str());
@@ -33,14 +37,17 @@ void Expect(const char* name, bool condition, const std::string& detail = {})
 
 void Write(const Fs::path& path, const std::string& text)
 {
-    Fs::create_directories(path.parent_path());
+    std::error_code ec;
+    Fs::create_directories(path.parent_path(), ec);
+    Expect("create parent directory", !ec, ec.message());
     std::ofstream(path, std::ios::binary) << text;
 }
 
 void Lib(const Fs::path& root, const std::string& name, const std::vector<std::string>& archives,
          const std::vector<std::string>& deps)
 {
-    std::string listed, depends;
+    std::string listed;
+    std::string depends;
     for (const auto& archive : archives)
     {
         listed += archive + "\n";
@@ -75,14 +82,25 @@ auto ArchiveNames(const Agni::VendorLink& link) -> std::string
     }
     return Joined(names);
 }
-auto Run(int argc, char** argv) -> int
+auto Run(int argc, const char* const* argv) -> int
 {
     if (argc != 2)
     {
         return 2;
     }
-    const Fs::path k_Work = Fs::absolute(argv[1]);
-    Fs::remove_all(k_Work);
+    std::error_code ec;
+    const Fs::path k_Work = Fs::absolute(argv[1], ec);
+    if (ec)
+    {
+        std::fprintf(stderr, "vendor_link: %s\n", ec.message().c_str());
+        return 1;
+    }
+    Fs::remove_all(k_Work, ec);
+    if (ec)
+    {
+        std::fprintf(stderr, "vendor_link: %s\n", ec.message().c_str());
+        return 1;
+    }
     const Fs::path k_Root = k_Work / "lib" / "crux" / "vendor";
     Lib(k_Root, "aws-lc", {"aws-lc-ssl-5.12.0.a", "aws-lc-5.12.0.a"}, {});
     Lib(k_Root, "nghttp2", {"nghttp2-1.66.0.a"}, {});
@@ -126,12 +144,14 @@ auto Run(int argc, char** argv) -> int
 
     // Notices beside the output only when a vendored lib links.
     const Fs::path k_Out = k_Work / "out" / "app.exe";
-    Fs::create_directories(k_Out.parent_path());
+    Fs::create_directories(k_Out.parent_path(), ec);
+    Expect("create output directory", !ec, ec.message());
     std::string error;
     const Fs::path k_NoticesFile = k_Out.parent_path() / "app.exe.THIRD_PARTY_NOTICES.txt";
     Expect("notices named after the output (D-C34)", Agni::ThirdPartyNoticesPath(k_Out) == k_NoticesFile);
     Expect("no libs -> ok", Agni::WriteThirdPartyNotices(k_Out, {}, k_Root, error));
-    Expect("no libs -> no notices file", !Fs::exists(k_NoticesFile));
+    const bool k_HasInitialNotices = Fs::exists(k_NoticesFile, ec);
+    Expect("no libs -> no notices file", !ec && !k_HasInitialNotices, ec.message());
     link = Agni::VendorLinkInputs({"curl"}, k_Root);
     Expect("notices written", Agni::WriteThirdPartyNotices(k_Out, link.m_Libs, k_Root, error), error);
     std::ostringstream text;
@@ -149,10 +169,12 @@ auto Run(int argc, char** argv) -> int
            k_Notices);
     // A rebuild without vendored code retires our notices, never a file someone else wrote.
     Expect("no libs again -> ok", Agni::WriteThirdPartyNotices(k_Out, {}, k_Root, error), error);
-    Expect("stale agni notices removed", !Fs::exists(k_NoticesFile));
+    const bool k_HasStaleNotices = Fs::exists(k_NoticesFile, ec);
+    Expect("stale agni notices removed", !ec && !k_HasStaleNotices, ec.message());
     Write(k_NoticesFile, "my own notes\n");
     Expect("foreign file -> ok", Agni::WriteThirdPartyNotices(k_Out, {}, k_Root, error), error);
-    Expect("foreign file kept", Fs::exists(k_NoticesFile));
+    const bool k_HasForeignNotices = Fs::exists(k_NoticesFile, ec);
+    Expect("foreign file kept", !ec && k_HasForeignNotices, ec.message());
     // Depth bound has its own message (not "invalid name").
     for (int i = 0; i < 70; ++i)
     {
@@ -163,27 +185,24 @@ auto Run(int argc, char** argv) -> int
     Expect("vendor root beside bin",
            Agni::VendorRootFor(Fs::path("C:/t/bin/agni.exe")) == Fs::path("C:/t/lib/agni/vendor"));
 
-    if (g_Failures)
+    if (Failures() != 0)
     {
-        std::printf("vendor_link: %d failed\n", g_Failures);
+        std::printf("vendor_link: %d failed\n", Failures());
         return 1;
     }
-    Fs::remove_all(k_Work);
+    Fs::remove_all(k_Work, ec);
+    if (ec)
+    {
+        std::fprintf(stderr, "vendor_link: %s\n", ec.message().c_str());
+        return 1;
+    }
     std::printf("vendor_link: ok\n");
     return 0;
 }
 } // namespace
 
-// Filesystem setup throws on I/O errors: report and fail, never escape main.
+// NOLINTNEXTLINE(misc-const-correctness) -- Standard C++ main signature requires char**.
 auto main(int argc, char** argv) -> int
 {
-    try
-    {
-        return Run(argc, argv);
-    }
-    catch (const std::exception& error)
-    {
-        std::fprintf(stderr, "vendor_link: %s\n", error.what());
-        return 1;
-    }
+    return Run(argc, argv);
 }

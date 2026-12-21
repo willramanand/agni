@@ -1,24 +1,14 @@
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#endif
+#include "Upgrade.hpp"
 
-#include "platform/VendorCatalog.hpp"
 #include "config.hpp"
 #include "DiagnosticRender.hpp"
 #include "GitSource.hpp"
-#include "protocol/Json.hpp"
+#include "package/Error.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Subprocess.hpp"
-#include "package/Error.hpp"
-#include <filesystem>
+#include "platform/VendorCatalog.hpp"
+#include "protocol/Json.hpp"
 #include "support/ToolName.hpp"
-#include "Upgrade.hpp"
 
 #include <algorithm>
 #include <array>
@@ -27,6 +17,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <expected>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <optional>
@@ -40,6 +31,16 @@
 #include <thread>
 #include <utility>
 #include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 
 namespace Agni::Project
 {
@@ -393,7 +394,7 @@ auto FindProgram(const char* agniEnvSuffix, const char* exeName, const char* win
 #ifdef _WIN32
     constexpr char k_Sep = ';';
 #else
-    constexpr char sep = ':';
+    constexpr char k_Sep = ':';
 #endif
     const auto k_PathEnv = TryEnvironmentValue("PATH").value_or(std::nullopt).value_or(std::string{});
     for (size_t start = 0; start <= k_PathEnv.size();)
@@ -430,7 +431,7 @@ auto FindProgram(const char* agniEnvSuffix, const char* exeName, const char* win
         }
     }
 #else
-    (void)win_sys32_name;
+    (void)winSys32Name;
 #endif
     return MakeError("PKG0002", missingMsg);
 }
@@ -440,7 +441,7 @@ auto FindCurlProgram() -> std::expected<std::string, Error>
 #ifdef _WIN32
     return FindProgram("CURL", "curl.exe", "curl.exe", "upgrade requires `curl` on PATH (or an absolute AGNI_CURL)");
 #else
-    return find_program("CURL", "curl", nullptr, "upgrade requires `curl` on PATH (or an absolute AGNI_CURL)");
+    return FindProgram("CURL", "curl", nullptr, "upgrade requires `curl` on PATH (or an absolute AGNI_CURL)");
 #endif
 }
 
@@ -449,7 +450,7 @@ auto FindTarProgram() -> std::expected<std::string, Error>
 #ifdef _WIN32
     return FindProgram("TAR", "tar.exe", "tar.exe", "upgrade requires `tar` on PATH (or an absolute AGNI_TAR)");
 #else
-    return find_program("TAR", "tar", nullptr, "upgrade requires `tar` on PATH (or an absolute AGNI_TAR)");
+    return FindProgram("TAR", "tar", nullptr, "upgrade requires `tar` on PATH (or an absolute AGNI_TAR)");
 #endif
 }
 
@@ -766,9 +767,9 @@ auto ExtractArchiveChecked(const Fs::path& archivePath, const Fs::path& extractD
     const char* verboseFlag = "-tvf";
     const char* extractFlag = "-xf";
 #else
-    const char* list_flag = "-tzf";
-    const char* verbose_flag = "-tvzf";
-    const char* extract_flag = "-xzf";
+    const char* listFlag = "-tzf";
+    const char* verboseFlag = "-tvzf";
+    const char* extractFlag = "-xzf";
 #endif
 
     // 1. Validate all entry paths before extraction.
@@ -898,10 +899,10 @@ auto CopyFileWithPerms(const Fs::path& src, const Fs::path& dst) -> std::expecte
         return MakeError("PKG0003", "cannot stage file " + dst.string() + ": " + ec.message());
     }
 #ifndef _WIN32
-    const auto st = Fs::status(src, ec);
+    const auto k_St = Fs::status(src, ec);
     if (!ec)
     {
-        Fs::permissions(dst, st.permissions(), Fs::perm_options::replace, ec);
+        Fs::permissions(dst, k_St.permissions(), Fs::perm_options::replace, ec);
     }
 #endif
     return {};
@@ -1069,7 +1070,8 @@ auto MatchingFiles(const Fs::path& a, const Fs::path& b) -> bool
 {
     std::ifstream left(a, std::ios::binary);
     std::ifstream right(b, std::ios::binary);
-    std::array<char, 32768> x{}, y{};
+    std::array<char, 32768> x{};
+    std::array<char, 32768> y{};
     while (left && right)
     {
         left.read(x.data(), static_cast<std::streamsize>(x.size()));
@@ -1109,7 +1111,7 @@ auto InstallPayload(const Fs::path& payload, const Fs::path& prefix, const Fs::p
 #ifdef _WIN32
     constexpr auto k_Suffix = ".exe";
 #else
-    constexpr auto suffix = "";
+    constexpr auto k_Suffix = "";
 #endif
     const Fs::path k_Tool = std::string(Agni::k_ToolName) + k_Suffix;
     const auto k_Executable = Fs::path("bin") / k_Tool;
@@ -1258,25 +1260,25 @@ auto InstallPayload(const Fs::path& payload, const Fs::path& prefix, const Fs::p
             }
 #ifndef _WIN32
             // Preserve the existing access scope and never add special mode bits.
-            const auto st = Fs::status(self, ec);
+            const auto k_St = Fs::status(self, ec);
             if (ec)
             {
-                return rollback(Error("PKG0003", "cannot install release: " + ec.message()));
+                return k_Rollback(Error("PKG0003", "cannot install release: " + ec.message()));
             }
-            const auto access = st.permissions() & Fs::perms::all;
-            Fs::permissions(unit.staged, access, Fs::perm_options::replace, ec);
+            const auto k_Access = k_St.permissions() & Fs::perms::all;
+            Fs::permissions(unit.m_Staged, k_Access, Fs::perm_options::replace, ec);
             if (ec)
             {
-                return rollback(Error("PKG0003", "cannot install release: " + ec.message()));
+                return k_Rollback(Error("PKG0003", "cannot install release: " + ec.message()));
             }
-            if (const auto ok = copy_file_with_perms(self, unit.saved); !ok)
+            if (const auto k_Ok = CopyFileWithPerms(self, unit.m_Saved); !k_Ok)
             {
-                return rollback(ok.error());
+                return k_Rollback(k_Ok.error());
             }
-            Fs::permissions(unit.saved, access, Fs::perm_options::replace, ec);
+            Fs::permissions(unit.m_Saved, k_Access, Fs::perm_options::replace, ec);
             if (ec)
             {
-                return rollback(Error("PKG0003", "cannot install release: " + ec.message()));
+                return k_Rollback(Error("PKG0003", "cannot install release: " + ec.message()));
             }
 #endif
         }
@@ -1291,10 +1293,11 @@ auto InstallPayload(const Fs::path& payload, const Fs::path& prefix, const Fs::p
     }
     for (auto& unit : units)
     {
-        bool const k_SaveFirst = unit.m_Existing;
-#ifndef _WIN32
+#ifdef _WIN32
+        const bool k_SaveFirst = unit.m_Existing;
+#else
         // The old image was copied above. POSIX can rename over the running file atomically.
-        save_first = save_first && &unit != &units.back();
+        const bool k_SaveFirst = unit.m_Existing && &unit != &units.back();
 #endif
         if (k_SaveFirst)
         {

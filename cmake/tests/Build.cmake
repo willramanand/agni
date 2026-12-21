@@ -1,6 +1,6 @@
 add_executable(crux-runtime-embed-tests tests/RuntimeEmbedTests.cpp)
 target_link_libraries(crux-runtime-embed-tests PRIVATE crux_runtime crux_frontend)
-target_compile_options(crux-runtime-embed-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(crux-runtime-embed-tests)
 add_test(NAME runtime-embed COMMAND crux-runtime-embed-tests)
 add_test(NAME build-id COMMAND "${CMAKE_COMMAND}"
          "-DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/scripts/build_id.cmake"

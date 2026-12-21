@@ -127,7 +127,8 @@ void CheckEditorSuspensions(Program& program)
                                             {
                                                 m_Function.m_Body = std::move(m_Original);
                                             }
-                                        } restore{f, std::exchange(f.m_Body, CloneEditorBody(*f.m_Body))};
+                                        };
+                                        const Restore k_Restore{f, std::exchange(f.m_Body, CloneEditorBody(*f.m_Body))};
                                         if (PollCancellationNonThrowing())
                                         {
                                             RecordThreadCancelled();

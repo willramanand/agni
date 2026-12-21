@@ -14,8 +14,8 @@
 
 #include <array>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
-#include <stdexcept>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -38,7 +38,9 @@ void Require(bool value, const char* message)
 {
     if (!value)
     {
-        throw std::runtime_error(message);
+        std::fprintf(stderr, "%s\n", message);
+        std::fflush(stderr);
+        std::exit(1);
     }
 }
 
@@ -53,7 +55,9 @@ void LateFailure()
 {
     // A phantom linear argument sees a recursive owner. Only the second
     // enum payload reveals the obligation that makes the instance fail Copy.
-    Structure token, wrapper, instance;
+    Structure token;
+    Structure wrapper;
+    Structure instance;
     Enumeration cycle;
     token.m_Type = Nominal("Token");
     token.m_Linear = true;
@@ -82,17 +86,19 @@ void LateFailure()
 
     // A stale true on either side of the cycle could sustain the other.
     token.m_Linear = false;
-    graph.Settle();
+    static_cast<void>(graph.Settle());
     Require(instance.m_Type.Copyable() && cycle.m_Type.Copyable() && !cycle.m_Type.ContainsLinear(),
             "a new pass must restart recursive obligations");
     token.m_Linear = true;
-    graph.Settle();
+    static_cast<void>(graph.Settle());
     Require(!instance.m_Type.Copyable(), "restoring the root must restore the failure");
 }
 
 void ScopedInstances()
 {
-    Structure wrapper, first, second;
+    Structure wrapper;
+    Structure first;
+    Structure second;
     first.m_Type = Nominal("Box<T>");
     second.m_Type = Nominal("Box<T>");
     first.m_InstanceOf = second.m_InstanceOf = &wrapper;
@@ -126,18 +132,19 @@ void ScopedInstances()
 
     Function drop;
     wrapper.m_Destructor = &drop;
-    graph.Settle();
+    static_cast<void>(graph.Settle());
     Require(tuple.m_Type.NeedsCleanup() && !first.m_Type.Copyable() && second.m_Type.NeedsCleanup(),
             "the template can acquire a destructor during signatures");
     wrapper.m_Destructor = nullptr;
-    graph.Settle();
+    static_cast<void>(graph.Settle());
     Require(!tuple.m_Type.NeedsCleanup() && first.m_Type.Copyable() && !second.m_Type.Copyable(),
             "a later request must forget a removed destructor");
 }
 
 void TupleLoans()
 {
-    Structure tuple, view;
+    Structure tuple;
+    Structure view;
     tuple.m_Type = Nominal("tuple");
     tuple.m_Tuple = true;
     view.m_Type = Nominal("View");
@@ -149,20 +156,20 @@ void TupleLoans()
     CapabilityGraph graph;
     graph.Add(tuple);
     graph.Add(view);
-    graph.Settle();
+    static_cast<void>(graph.Settle());
     Require(tuple.m_RefStruct && tuple.m_Type.ContainsBorrow() && tuple.m_Type.ContainsMutableBorrow() &&
                 tuple.m_Type.DropReadsLoans(),
             "tuple borrows, exclusive loans and destructor reads propagate together");
     tuple.m_Fields.front().m_Type = Type::Compose(Type::Form::SharedReference, view.m_Type);
-    graph.Settle();
+    static_cast<void>(graph.Settle());
     Require(tuple.m_Fields.front().m_Type.Copyable() && tuple.m_Type.ContainsMutableBorrow(),
             "shared references retain the exclusive loans of their referent");
     view.m_Fields.front().m_Type = Type::Compose(Type::Form::SharedReference, Type{"i32"});
-    graph.Settle();
+    static_cast<void>(graph.Settle());
     Require(tuple.m_Type.ContainsBorrow() && !tuple.m_Type.ContainsMutableBorrow(),
             "changing the referent to shared-only must clear the propagated exclusive loan");
     view.m_Fields.front().m_Type = Type::Compose(Type::Form::MutableReference, Type{"i32"});
-    graph.Settle();
+    static_cast<void>(graph.Settle());
     Require(tuple.m_Type.ContainsMutableBorrow(), "changing the referent must restore the loan");
     tuple.m_Fields.front().m_Type = Type::Compose(Type::Form::Pointer, view.m_Type);
     const auto k_Work = graph.Settle();
@@ -225,7 +232,8 @@ void SharedSuffix()
 void PerPropertyAndFormulas()
 {
     // 1. Cross-property reverse edge: `&Inner` derives `Transfer` from `Inner.Share`.
-    Structure holder, inner;
+    Structure holder;
+    Structure inner;
     holder.m_Type = Nominal("Holder");
     holder.m_RefStruct = true;
     holder.m_Type.m_Traits->m_Borrows = true;
@@ -242,7 +250,7 @@ void PerPropertyAndFormulas()
     Require(k_W1.m_PropEdges > 0, "per-property dependency edges must be recorded");
 
     inner.m_Type.m_Traits->m_InteriorRoot = true;
-    markerGraph.Settle();
+    static_cast<void>(markerGraph.Settle());
     Require(!inner.m_Type.Caps().m_Share && !holder.m_Type.Caps().m_Share && !holder.m_Type.Caps().m_Transfer,
             "Share failure on Inner must propagate across Share -> Transfer edge to Holder");
 
@@ -253,7 +261,8 @@ void PerPropertyAndFormulas()
 
     Structure pairBox;
     pairBox.m_Type = Nominal("PairBox");
-    GenericParam gpT, gpU;
+    GenericParam gpT;
+    GenericParam gpU;
     gpT.m_Name = "T";
     gpT.m_Type = Type{"T"};
     gpT.m_Type.m_Form = Type::Form::Parameter;
@@ -370,14 +379,18 @@ void ReviewRegressions()
     fg.SetFormulaGraph(k_LocalG);
     fg.Add(hydratedInst);
     fg.Add(localTmpl);
-    fg.Settle();
+    static_cast<void>(fg.Settle());
     Require(localTmpl.m_CapFormulas.m_Valid, "foreign hydrated graph substitution must succeed");
     const auto k_LocalPtr = localTmpl.m_CapFormulas.EvalAll({Type::Compose(Type::Form::Pointer, Type{"u8"})});
     Require(!k_LocalPtr[static_cast<size_t>(CapProp::Share)],
             "foreign formula substitution must preserve Share semantics");
 
     // 2. Multi-member template SCC (A<T> <-> B<T>) must expose SCC peer formulas cleanly.
-    Structure sccA, sccB, instAT, instBT, tok;
+    Structure sccA;
+    Structure sccB;
+    Structure instAT;
+    Structure instBT;
+    Structure tok;
     tok.m_Type = Nominal("Tok");
     tok.m_Linear = true;
     GenericParam gpT;
@@ -411,7 +424,7 @@ void ReviewRegressions()
     sg.Add(sccB);
     sg.Add(instAT);
     sg.Add(instBT);
-    sg.Settle();
+    static_cast<void>(sg.Settle());
     Require(sccA.m_CapFormulas.m_Valid && sccB.m_CapFormulas.m_Valid,
             "multi-member template SCC must build valid formulas for all members");
     const auto k_ATok = sccA.m_CapFormulas.EvalAll({tok.m_Type});
@@ -432,11 +445,14 @@ void ReviewRegressions()
     CapabilityGraph pg;
     pg.SetFormulaGraph(k_ProjG);
     pg.Add(projBox);
-    pg.Settle();
+    static_cast<void>(pg.Settle());
     Require(!projBox.m_CapFormulas.m_Valid, "unmatched Parameter projection must abort formula building");
 
     // 4. Formula Plain must still verify concrete nested generic field padding.
-    Structure innerPad, outerPad, innerU64, outerU64;
+    Structure innerPad;
+    Structure outerPad;
+    Structure innerU64;
+    Structure outerU64;
     innerPad.m_Type = Nominal("InnerPad");
     innerPad.m_Generics = {gpT};
     innerPad.m_Fields = {{"a", Type{"u8"}, {}}, {"b", gpT.m_Type, {}}};
@@ -455,7 +471,7 @@ void ReviewRegressions()
     padCg.Add(innerPad);
     padCg.Add(innerPadT);
     padCg.Add(outerPad);
-    padCg.Settle();
+    static_cast<void>(padCg.Settle());
     Require(innerPad.m_CapFormulas.m_Valid && outerPad.m_CapFormulas.m_Valid,
             "padding templates must have structural formulas");
 
@@ -473,7 +489,9 @@ void ReviewRegressions()
             "formula Plain must reject outer when nested generic field has padding");
 
     // 5. Nested Nominal LoanDrop must include target borrows && destructor.
-    Structure refDrop, refDropT, outerRef;
+    Structure refDrop;
+    Structure refDropT;
+    Structure outerRef;
     Function dtor;
     refDrop.m_Type = Nominal("RefDrop");
     refDrop.m_Generics = {gpT};
@@ -502,7 +520,7 @@ void ReviewRegressions()
     ldg.Add(refDrop);
     ldg.Add(refDropT);
     ldg.Add(outerRef);
-    ldg.Settle();
+    static_cast<void>(ldg.Settle());
     Require(outerRef.m_CapFormulas.m_Valid, "LoanDrop outer template must build formulas");
     const auto k_LdRes = outerRef.m_CapFormulas.EvalAll({Type::Compose(Type::Form::SharedReference, Type{"i32"})});
     Require(k_LdRes[static_cast<size_t>(CapProp::LoanDrop)],
@@ -538,19 +556,12 @@ void ReviewRegressions()
 
 auto main() -> int
 {
-    try
-    {
-        LateFailure();
-        ScopedInstances();
-        TupleLoans();
-        LateSingleton();
-        SharedSuffix();
-        PerPropertyAndFormulas();
-        ReviewRegressions();
-    }
-    catch (const std::exception& error)
-    {
-        std::fprintf(stderr, "%s\n", error.what());
-        return 1;
-    }
+    LateFailure();
+    ScopedInstances();
+    TupleLoans();
+    LateSingleton();
+    SharedSuffix();
+    PerPropertyAndFormulas();
+    ReviewRegressions();
+    return 0;
 }

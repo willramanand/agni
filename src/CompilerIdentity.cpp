@@ -42,10 +42,10 @@ public:
             m_Size = (uint64_t{m_Initial.nFileSizeHigh} << 32U) | m_Initial.nFileSizeLow;
         }
 #else
-        file_ = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOCTTY | O_NONBLOCK);
-        if (file_ >= 0 && ::fstat(file_, &initial_) == 0 && S_ISREG(initial_.st_mode) && initial_.st_size > 0)
+        m_File = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOCTTY | O_NONBLOCK);
+        if (m_File >= 0 && ::fstat(m_File, &m_Initial) == 0 && S_ISREG(m_Initial.st_mode) && m_Initial.st_size > 0)
         {
-            size_ = static_cast<uint64_t>(initial_.st_size);
+            m_Size = static_cast<uint64_t>(m_Initial.st_size);
         }
 #endif
     }
@@ -59,9 +59,9 @@ public:
             CloseHandle(m_File);
         }
 #else
-        if (file_ >= 0)
+        if (m_File >= 0)
         {
-            ::close(file_);
+            ::close(m_File);
         }
 #endif
     }
@@ -76,10 +76,10 @@ public:
                m_Initial.nFileIndexLow == k_Now.m_Initial.nFileIndexLow;
 #else
         struct stat now{};
-        return ::stat(path.c_str(), &now) == 0 && initial_.st_dev == now.st_dev && initial_.st_ino == now.st_ino &&
-               initial_.st_size == now.st_size && initial_.st_mtim.tv_sec == now.st_mtim.tv_sec &&
-               initial_.st_mtim.tv_nsec == now.st_mtim.tv_nsec && initial_.st_ctim.tv_sec == now.st_ctim.tv_sec &&
-               initial_.st_ctim.tv_nsec == now.st_ctim.tv_nsec;
+        return ::stat(path.c_str(), &now) == 0 && m_Initial.st_dev == now.st_dev && m_Initial.st_ino == now.st_ino &&
+               m_Initial.st_size == now.st_size && m_Initial.st_mtim.tv_sec == now.st_mtim.tv_sec &&
+               m_Initial.st_mtim.tv_nsec == now.st_mtim.tv_nsec && m_Initial.st_ctim.tv_sec == now.st_ctim.tv_sec &&
+               m_Initial.st_ctim.tv_nsec == now.st_ctim.tv_nsec;
 #endif
     }
     [[nodiscard]]
@@ -105,7 +105,7 @@ public:
             return {};
         }
 #else
-        if (::pread(file_, bytes.data(), bytes.size(), static_cast<off_t>(offset)) !=
+        if (::pread(m_File, bytes.data(), bytes.size(), static_cast<off_t>(offset)) !=
             static_cast<ssize_t>(bytes.size()))
         {
             return {};
@@ -120,8 +120,8 @@ private:
     HANDLE m_File = INVALID_HANDLE_VALUE;
     BY_HANDLE_FILE_INFORMATION m_Initial{};
 #else
-    int file_ = -1;
-    struct stat initial_{};
+    int m_File = -1;
+    struct stat m_Initial{};
 #endif
 };
 
@@ -189,60 +189,60 @@ auto IdentityRecord(const Image& image) -> std::string
     return record;
 }
 #else
-std::string identity_record(const Image& image)
+auto IdentityRecord(const Image& image) -> std::string
 {
-    const auto header = image.read(0, 64);
+    const auto k_Header = image.Read(0, 64);
     // ELF64, little endian, current version, executable or PIE.
-    if (!header.starts_with("\177ELF\2\1\1") || little(header, 20, 4) != 1 ||
-        (little(header, 16, 2) != 2 && little(header, 16, 2) != 3) || little(header, 52, 2) != 64 ||
-        little(header, 58, 2) != 64)
+    if (!k_Header.starts_with("\177ELF\2\1\1") || Little(k_Header, 20, 4) != 1 ||
+        (Little(k_Header, 16, 2) != 2 && Little(k_Header, 16, 2) != 3) || Little(k_Header, 52, 2) != 64 ||
+        Little(k_Header, 58, 2) != 64)
     {
         return {};
     }
-    const auto sections = little(header, 40, 8);
-    const auto count = little(header, 60, 2);
-    const auto names_index = little(header, 62, 2);
-    if (sections < 64 || count == 0 || count > 4096 || names_index == 0 || names_index >= count)
+    const auto k_Sections = Little(k_Header, 40, 8);
+    const auto k_Count = Little(k_Header, 60, 2);
+    const auto k_NamesIndex = Little(k_Header, 62, 2);
+    if (k_Sections < 64 || k_Count == 0 || k_Count > 4096 || k_NamesIndex == 0 || k_NamesIndex >= k_Count)
     {
         return {};
     }
-    const auto table = image.read(sections, count * 64);
-    if (table.empty())
+    const auto k_Table = image.Read(k_Sections, k_Count * 64);
+    if (k_Table.empty())
     {
         return {};
     }
-    const auto names_entry = std::string_view(table).substr(names_index * 64, 64);
-    if (little(names_entry, 4, 4) != 3)
+    const auto k_NamesEntry = std::string_view(k_Table).substr(k_NamesIndex * 64, 64);
+    if (Little(k_NamesEntry, 4, 4) != 3)
     { // SHT_STRTAB
         return {};
     }
-    const auto names = image.read(little(names_entry, 24, 8), little(names_entry, 32, 8));
-    if (names.empty() || names.front() != '\0' || names.back() != '\0')
+    const auto k_Names = image.Read(Little(k_NamesEntry, 24, 8), Little(k_NamesEntry, 32, 8));
+    if (k_Names.empty() || k_Names.front() != '\0' || k_Names.back() != '\0')
     {
         return {};
     }
     std::string record;
-    for (size_t i = 0; i < table.size(); i += 64)
+    for (size_t i = 0; i < k_Table.size(); i += 64)
     {
-        const auto entry = std::string_view(table).substr(i, 64);
-        const auto name = little(entry, 0, 4);
-        if (name >= names.size())
+        const auto k_Entry = std::string_view(k_Table).substr(i, 64);
+        const auto k_Name = Little(k_Entry, 0, 4);
+        if (k_Name >= k_Names.size())
         {
             return {};
         }
-        if (!std::string_view(names).substr(name).starts_with(section_name))
+        if (!std::string_view(k_Names).substr(k_Name).starts_with(k_SectionName))
         {
             continue;
         }
-        const auto offset = little(entry, 24, 8);
+        const auto k_Offset = Little(k_Entry, 24, 8);
         // Some linkers keep SHF_GNU_RETAIN from the input object.
-        constexpr uint64_t retain = 0x200000;
-        if (!record.empty() || little(entry, 4, 4) != 1 || (little(entry, 8, 8) & ~retain) != 2 ||
-            little(entry, 32, 8) != record_size || offset < 64)
+        constexpr uint64_t k_Retain = 0x200000;
+        if (!record.empty() || Little(k_Entry, 4, 4) != 1 || (Little(k_Entry, 8, 8) & ~k_Retain) != 2 ||
+            Little(k_Entry, 32, 8) != k_RecordSize || k_Offset < 64)
         {
             return {};
         }
-        record = image.read(offset, record_size);
+        record = image.Read(k_Offset, k_RecordSize);
         if (record.empty())
         {
             return {};

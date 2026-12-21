@@ -22,8 +22,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
-#include <stdexcept>
+#include <system_error>
 #ifdef _WIN32
 #include <process.h>
 #else
@@ -69,6 +70,26 @@ void Put(const Fs::path& file, const std::string& text)
 }
 // The scratch package every session indexes, one per process (libFuzzer -jobs share the temp
 // dir and opcode 31 writes to it). Raw-mode inputs naming other roots are skipped (outside()).
+auto CopyText(const uint8_t* data, size_t size) -> std::string
+{
+    std::string text(size, '\0');
+    if (size > 0)
+    {
+        std::memcpy(text.data(), data, size);
+    }
+    return text;
+}
+[[noreturn]]
+void Crash(const char* what, const std::string& detail)
+{
+    std::fprintf(stderr, "fuzz_lsp: %s: %s\n", what, detail.c_str());
+    std::fflush(stderr);
+#ifdef CRUX_LIBFUZZER
+    std::abort();
+#else
+    std::_Exit(3); // no Windows abort dialog under ctest
+#endif
+}
 auto WorkspaceRoot() -> const Fs::path&
 {
     static const Fs::path k_Root = []
@@ -76,19 +97,33 @@ auto WorkspaceRoot() -> const Fs::path&
 #ifdef _WIN32
         const auto k_Pid = _getpid();
 #else
-        const auto pid = getpid();
+        const auto k_Pid = getpid();
 #endif
-        const auto k_Path = Fs::temp_directory_path() / ("agni-fuzz-lsp-" + std::to_string(k_Pid));
-        Fs::create_directories(k_Path / "src");
+        std::error_code ec;
+        const auto k_Temp = Fs::temp_directory_path(ec);
+        if (ec)
+        {
+            Crash("workspace", ec.message());
+        }
+        const auto k_Path = k_Temp / ("agni-fuzz-lsp-" + std::to_string(k_Pid));
+        Fs::create_directories(k_Path / "src", ec);
+        if (ec)
+        {
+            Crash("workspace", ec.message());
+        }
         return k_Path.lexically_normal();
     }();
     return k_Root;
 }
 // Opcode 31 dirtied the package: the next input starts from the baseline again.
-bool g_Dirty = true;
+auto Dirty() -> bool&
+{
+    static bool dirty = true;
+    return dirty;
+}
 void ResetWorkspace()
 {
-    if (!g_Dirty)
+    if (!Dirty())
     {
         return;
     }
@@ -99,7 +134,7 @@ void ResetWorkspace()
     Put(root / "agni.toml", k_ManifestText);
     Put(root / "src" / "util.agni", k_UtilText);
     Put(root / "src" / "main.agni", k_MainText);
-    g_Dirty = false;
+    Dirty() = false;
 }
 void PutLib()
 {
@@ -159,22 +194,11 @@ auto NamesOutside(const std::string& body) -> bool
     return Outside(*k_Parsed.m_Value);
 }
 
-[[noreturn]]
-void Crash(const char* what, const std::string& detail)
-{
-    std::fprintf(stderr, "fuzz_lsp: %s: %s\n", what, detail.c_str());
-    std::fflush(stderr);
-#ifdef CRUX_LIBFUZZER
-    std::abort();
-#else
-    std::_Exit(3); // no Windows abort dialog under ctest
-#endif
-}
-
 class Cursor
 {
     const uint8_t* m_Data;
-    size_t m_Size, m_At = 0;
+    size_t m_Size;
+    size_t m_At = 0;
 
 public:
     Cursor(const uint8_t* bytes, size_t count) : m_Data(bytes), m_Size(count)
@@ -197,7 +221,7 @@ public:
     auto Text() -> std::string
     {
         const auto k_Length = std::min<size_t>(Byte() % 32, m_Size - std::min(m_At, m_Size));
-        std::string result(reinterpret_cast<const char*>(m_Data + m_At), k_Length);
+        std::string result = CopyText(m_Data + m_At, k_Length);
         m_At += k_Length;
         return result;
     }
@@ -297,7 +321,7 @@ class Session
             {
                 PutLib();
             }
-            g_Dirty = true;
+            Dirty() = true;
             Put(k_Files[k_Which], k_Bases[k_Which] + in.Text());
             Watched(k_Files[k_Which], 2);
             break;
@@ -306,7 +330,7 @@ class Session
         {
             const auto k_File = root / "src" / (in.Small(2) ? "util.agni" : "main.agni");
             std::error_code error;
-            g_Dirty = true;
+            Dirty() = true;
             Fs::remove(k_File, error);
             Watched(k_File, 3);
             break;
@@ -314,7 +338,7 @@ class Session
         case 3:
         {
             const auto k_Variant = static_cast<size_t>(in.Small(4));
-            g_Dirty = true;
+            Dirty() = true;
             if (k_Variant == 2)
             {
                 PutLib();
@@ -326,7 +350,7 @@ class Session
         case 4:
         {
             // A second package opened as its own workspace folder.
-            g_Dirty = true;
+            Dirty() = true;
             PutLib();
             const auto k_Folder = Json::Object()
                                       .Set("uri", Json::String(Agni::Lsp::PathUri(root / "lib")))
@@ -370,7 +394,8 @@ public:
     // False (input skipped) when a raw message names a path outside the scratch package.
     auto Raw(const uint8_t* data, size_t size) -> bool
     {
-        std::string rest(reinterpret_cast<const char*>(data), size);
+        const std::string k_Chunk = CopyText(data, size);
+        std::string rest = k_Chunk;
         std::vector<Agni::Lsp::Frame> frames;
         (void)Agni::Lsp::TakeFrames(rest, frames);
         for (const auto& frame : frames)
@@ -380,7 +405,7 @@ public:
                 return false;
             }
         }
-        m_Stream.append(reinterpret_cast<const char*>(data), size);
+        m_Stream.append(k_Chunk);
         return true;
     }
     void Decode(Cursor& in)
@@ -598,11 +623,19 @@ public:
 };
 
 // Replay `--echo`: print every server message, to check what a seed reaches.
-bool g_Echo = false;
-size_t g_SkippedRaw = 0; // raw inputs naming paths outside the scratch package
+auto Echo() -> bool&
+{
+    static bool echo = false;
+    return echo;
+}
+auto SkippedRaw() -> size_t&
+{
+    static size_t skipped = 0; // raw inputs naming paths outside the scratch package
+    return skipped;
+}
 void Ignore(const std::string& text)
 {
-    if (g_Echo)
+    if (Echo())
     {
         std::printf("%s\n", text.c_str());
     }
@@ -630,7 +663,7 @@ extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
     {
         if (!session.Raw(data + 1, size - 1))
         {
-            ++g_SkippedRaw;
+            ++SkippedRaw();
             return 0;
         }
     }
@@ -646,52 +679,60 @@ extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
 }
 
 #ifndef CRUX_LIBFUZZER
+// NOLINTNEXTLINE(misc-const-correctness) -- Standard C++ main signature requires char**.
 auto main(int argc, char** argv) -> int
 {
     size_t inputs = 0;
-    const auto k_Replay = [&](const Fs::path& path)
+    const auto k_Replay = [&](const Fs::path& path) -> bool
     {
         const auto k_Text = Agni::TryReadWholeFile(path);
         if (!k_Text)
         {
-            throw std::runtime_error(k_Text.error());
+            std::fprintf(stderr, "input %zu escaped with an exception: %s\n", inputs + 1, k_Text.error().c_str());
+            return false;
         }
-        LLVMFuzzerTestOneInput(reinterpret_cast<const uint8_t*>(k_Text->data()), k_Text->size());
-        ++inputs;
-    };
-    try
-    {
-        for (int i = 1; i < argc; ++i)
+        std::vector<uint8_t> bytes(k_Text->size());
+        if (!bytes.empty())
         {
-            const Fs::path k_Path = argv[i];
-            if (k_Path == "--echo")
+            std::memcpy(bytes.data(), k_Text->data(), k_Text->size());
+        }
+        LLVMFuzzerTestOneInput(bytes.data(), bytes.size());
+        ++inputs;
+        return true;
+    };
+    for (int i = 1; i < argc; ++i)
+    {
+        const Fs::path k_Path = argv[i];
+        std::error_code ec;
+        if (k_Path == "--echo")
+        {
+            Echo() = true;
+        }
+        else if (Fs::is_directory(k_Path, ec))
+        {
+            const Fs::recursive_directory_iterator k_End;
+            for (Fs::recursive_directory_iterator it(k_Path, ec); !ec && it != k_End; it.increment(ec))
             {
-                g_Echo = true;
-            }
-            else if (Fs::is_directory(k_Path))
-            {
-                for (const auto& entry : Fs::recursive_directory_iterator(k_Path))
+                std::error_code fileEc;
+                if (it->is_regular_file(fileEc) && !k_Replay(it->path()))
                 {
-                    if (entry.is_regular_file())
-                    {
-                        k_Replay(entry.path());
-                    }
+                    return 1;
                 }
             }
-            else
+            if (ec)
             {
-                k_Replay(k_Path);
+                std::fprintf(stderr, "input %zu escaped with an exception: %s\n", inputs + 1, ec.message().c_str());
+                return 1;
             }
         }
-        std::error_code error;
-        Fs::remove_all(WorkspaceRoot(), error);
+        else if (!k_Replay(k_Path))
+        {
+            return 1;
+        }
     }
-    catch (const std::exception& error)
-    {
-        std::fprintf(stderr, "input %zu escaped with an exception: %s\n", inputs + 1, error.what());
-        return 1;
-    }
-    std::printf("replayed %zu lsp sessions (%zu raw skipped: outside paths)\n", inputs, g_SkippedRaw);
+    std::error_code error;
+    Fs::remove_all(WorkspaceRoot(), error);
+    std::printf("replayed %zu lsp sessions (%zu raw skipped: outside paths)\n", inputs, SkippedRaw());
     return inputs ? 0 : 1;
 }
 #endif

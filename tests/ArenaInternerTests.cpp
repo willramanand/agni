@@ -13,10 +13,8 @@
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
-#include <exception>
 #include <iostream>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -199,8 +197,8 @@ void CheckArenaAndToSharedExpr()
                 st->m_Expr = std::move(ex);
                 root->m_Statements.push_back(std::move(st));
             }
-            const Expr* rawBeforeMove = root->m_Statements[0]->m_Expr.Get();
-            m.m_Embeds.push_back({const_cast<Expr*>(rawBeforeMove), 0});
+            Expr* rawBeforeMove = root->m_Statements[0]->m_Expr.Get();
+            m.m_Embeds.push_back({rawBeforeMove, 0});
             Module moved = std::move(m);
             CHECK(moved.m_Embeds[0].m_Node == rawBeforeMove);
             CHECK(moved.m_Embeds[0].m_Node->m_Text == "0");
@@ -369,54 +367,42 @@ void CheckAstPtrSelfChildMove()
     CHECK(outerStmt && !outerStmt.IsArena() && outerStmt->m_Name == "ret_stmt");
 }
 
-struct ThrowingNode
+struct TrackedNode
 {
     alignas(8) int m_Id = 0;
     static inline int s_Constructed = 0;
     static inline int s_Destroyed = 0;
 
-    ThrowingNode(int v, bool shouldThrow) : m_Id(v)
+    explicit TrackedNode(int v) : m_Id(v)
     {
-        if (shouldThrow)
-        {
-            throw std::runtime_error("boom");
-        }
         ++s_Constructed;
     }
-    ~ThrowingNode()
+    ~TrackedNode()
     {
         ++s_Destroyed;
     }
 };
 
-void CheckTypedSlabPoolExceptionSafety()
+void CheckTypedSlabPoolLifecycle()
 {
-    ThrowingNode::s_Constructed = 0;
-    ThrowingNode::s_Destroyed = 0;
+    TrackedNode::s_Constructed = 0;
+    TrackedNode::s_Destroyed = 0;
     {
-        TypedSlabPool<ThrowingNode, 4> pool;
-        pool.Create(1, false);
-        pool.Create(2, false);
+        TypedSlabPool<TrackedNode, 4> pool;
+        pool.Create(1);
+        pool.Create(2);
         CHECK(pool.AllocatedCount() == 2);
-        bool caught = false;
-        try
-        {
-            pool.Create(3, true);
-        }
-        catch (const std::runtime_error&)
-        {
-            caught = true;
-        }
-        CHECK(caught);
+        // ReserveSlot must not advance AllocatedCount until placement construction commits.
+        CHECK(pool.ReserveSlot() != nullptr);
         CHECK(pool.AllocatedCount() == 2);
-        CHECK(ThrowingNode::s_Constructed == 2);
-        CHECK(ThrowingNode::s_Destroyed == 0);
-        pool.Create(4, false);
+        CHECK(TrackedNode::s_Constructed == 2);
+        CHECK(TrackedNode::s_Destroyed == 0);
+        pool.Create(3);
         CHECK(pool.AllocatedCount() == 3);
     }
-    // ~TypedSlabPool must destroy all 3 successfully constructed nodes and zero unconstructed ones.
-    CHECK(ThrowingNode::s_Constructed == 3);
-    CHECK(ThrowingNode::s_Destroyed == 3);
+    // ~TypedSlabPool must destroy all 3 constructed nodes and zero unconstructed ones.
+    CHECK(TrackedNode::s_Constructed == 3);
+    CHECK(TrackedNode::s_Destroyed == 3);
 }
 
 void CheckHybridLongTypeName()
@@ -460,27 +446,14 @@ void CheckHybridLongTypeName()
 
 auto main() -> int
 {
-    try
-    {
-        CheckPreseededBuiltins();
-        CheckPointerStabilityAndPages();
-        CheckMultithreadInterner();
-        CheckArenaAndToSharedExpr();
-        CheckBorrowCfgCsr();
-        CheckAstPtrSelfChildMove();
-        CheckTypedSlabPoolExceptionSafety();
-        CheckHybridLongTypeName();
-        std::cout << "arena_interner tests passed\n";
-        return 0;
-    }
-    catch (const std::exception& error)
-    {
-        std::fprintf(stderr, "arena_interner failed: %s\n", error.what());
-        return 1;
-    }
-    catch (...)
-    {
-        std::fputs("arena_interner failed: unknown exception\n", stderr);
-        return 1;
-    }
+    CheckPreseededBuiltins();
+    CheckPointerStabilityAndPages();
+    CheckMultithreadInterner();
+    CheckArenaAndToSharedExpr();
+    CheckBorrowCfgCsr();
+    CheckAstPtrSelfChildMove();
+    CheckTypedSlabPoolLifecycle();
+    CheckHybridLongTypeName();
+    std::cout << "arena_interner tests passed\n";
+    return 0;
 }

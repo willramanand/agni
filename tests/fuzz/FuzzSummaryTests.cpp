@@ -31,6 +31,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -143,16 +144,29 @@ auto ExerciseSize(std::string_view bytes) -> bool
     return true;
 }
 
-std::optional<bool> g_RawOutcome;     // the replay main reads the last raw result
-std::optional<bool> g_RawSizeOutcome; // ... and the last raw size-sidecar result
+auto RawOutcome() -> std::optional<bool>&
+{
+    static std::optional<bool> value; // the replay main reads the last raw result
+    return value;
+}
+auto RawSizeOutcome() -> std::optional<bool>&
+{
+    static std::optional<bool> value; // ... and the last raw size-sidecar result
+    return value;
+}
 } // namespace
 
 extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
 {
-    const std::string_view k_Bytes(reinterpret_cast<const char*>(data), size);
-    g_RawOutcome = Exercise(k_Bytes);
+    std::string bytes(size, '\0');
+    if (size > 0)
+    {
+        std::memcpy(bytes.data(), data, size);
+    }
+    const std::string_view k_Bytes(bytes);
+    RawOutcome() = Exercise(k_Bytes);
     (void)Exercise(Sign(k_Secret, k_Bytes));
-    g_RawSizeOutcome = ExerciseSize(k_Bytes);
+    RawSizeOutcome() = ExerciseSize(k_Bytes);
     return 0;
 }
 
@@ -162,7 +176,13 @@ namespace
 auto WriteSeeds(const std::filesystem::path& directory) -> int
 {
     namespace Fs = std::filesystem;
-    Fs::create_directories(directory);
+    std::error_code ec;
+    Fs::create_directories(directory, ec);
+    if (ec)
+    {
+        std::fprintf(stderr, "fuzz_summary: %s\n", ec.message().c_str());
+        return 1;
+    }
     const auto k_Put = [&](const std::string& name, const std::string& bytes)
     {
         if (const auto k_Wrote = Agni::TryWriteWholeFile(directory / name, bytes); !k_Wrote)
@@ -178,7 +198,9 @@ auto WriteSeeds(const std::filesystem::path& directory) -> int
     valid.m_Units.push_back({MakeKey(10), MakeKey(11), MakeKey(12), {{0, "crux_fn_lib$a", {}}, lazy}, {}, {}, {}, {}});
     valid.m_Units.push_back({MakeKey(13), MakeKey(11), MakeKey(14), {}, {MakeKey(10)}, {}, {}, {}});
     const auto k_Text = Agni::FormatSummaries(k_Secret, valid);
-    const auto k_P = Agni::ToHex(MakeKey(20)), k_I = Agni::ToHex(MakeKey(21)), k_S = Agni::ToHex(MakeKey(22));
+    const auto k_P = Agni::ToHex(MakeKey(20));
+    const auto k_I = Agni::ToHex(MakeKey(21));
+    const auto k_S = Agni::ToHex(MakeKey(22));
     const auto k_Unit = "unit " + k_P + ' ' + k_I + ' ' + k_S + ' ';
     k_Put("accept-valid", k_Text);
     k_Put("accept-empty-body", Sign(k_Secret, ""));
@@ -212,10 +234,13 @@ auto WriteSeeds(const std::filesystem::path& directory) -> int
 }
 } // namespace
 
+// NOLINTNEXTLINE(misc-const-correctness) -- Standard C++ main signature requires char**.
 auto main(int argc, char** argv) -> int
 {
     namespace Fs = std::filesystem;
-    size_t inputs = 0, accepted = 0, refused = 0;
+    size_t inputs = 0;
+    size_t accepted = 0;
+    size_t refused = 0;
     const auto k_Replay = [&](const Fs::path& path)
     {
         const auto k_Text = Agni::TryReadWholeFile(path);
@@ -224,10 +249,15 @@ auto main(int argc, char** argv) -> int
             std::fprintf(stderr, "input %zu failed to read: %s\n", inputs + 1, k_Text.error().c_str());
             std::exit(1);
         }
-        LLVMFuzzerTestOneInput(reinterpret_cast<const uint8_t*>(k_Text->data()), k_Text->size());
+        std::vector<uint8_t> bytes(k_Text->size());
+        if (!bytes.empty())
+        {
+            std::memcpy(bytes.data(), k_Text->data(), k_Text->size());
+        }
+        LLVMFuzzerTestOneInput(bytes.data(), bytes.size());
         ++inputs;
         const auto k_Name = path.filename().string();
-        const auto& outcome = k_Name.find("-size-") != std::string::npos ? g_RawSizeOutcome : g_RawOutcome;
+        const auto& outcome = k_Name.find("-size-") != std::string::npos ? RawSizeOutcome() : RawOutcome();
         if (k_Name.starts_with("accept-"))
         {
             ++accepted;

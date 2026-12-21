@@ -29,11 +29,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <vector>
 
 namespace
 {
@@ -122,16 +124,29 @@ auto ExerciseInput(std::string_view bytes) -> bool
     return acceptedSmall;
 }
 
-std::optional<bool> g_RawOutcome;      // the replay main reads the last raw result
-std::optional<bool> g_RawInputOutcome; // ... and the last raw input-manifest result
+auto RawOutcome() -> std::optional<bool>&
+{
+    static std::optional<bool> value; // the replay main reads the last raw result
+    return value;
+}
+auto RawInputOutcome() -> std::optional<bool>&
+{
+    static std::optional<bool> value; // ... and the last raw input-manifest result
+    return value;
+}
 } // namespace
 
 extern "C" auto LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) -> int
 {
-    const std::string_view k_Bytes(reinterpret_cast<const char*>(data), size);
-    g_RawOutcome = Exercise(k_Bytes);
+    std::string bytes(size, '\0');
+    if (size > 0)
+    {
+        std::memcpy(bytes.data(), data, size);
+    }
+    const std::string_view k_Bytes(bytes);
+    RawOutcome() = Exercise(k_Bytes);
     (void)Exercise(Sign(k_Secret, k_Bytes));
-    g_RawInputOutcome = ExerciseInput(k_Bytes);
+    RawInputOutcome() = ExerciseInput(k_Bytes);
     (void)ExerciseInput(SignInput(k_Secret, k_Bytes));
     return 0;
 }
@@ -156,21 +171,33 @@ void WriteInputSeeds(const Put& put)
     valid.m_Files.push_back({"dep 1:\n.agni", Agni::k_ObjectSizeLimit, MakeKey(64)});
     valid.m_Probes.push_back({Agni::InputProbe::Kind::Exists, "dep.crn", "", "0"});
     valid.m_Probes.push_back({Agni::InputProbe::Kind::Equivalent, "a", "b", "1"});
-    const auto k_Text = Agni::FormatInputManifest(k_Secret, valid, k_SmallInputBound).value();
+    const auto k_Formatted = Agni::FormatInputManifest(k_Secret, valid, k_SmallInputBound);
+    if (!k_Formatted.has_value())
+    {
+        Require(false, "failed to format valid input manifest seed");
+        return;
+    }
+    const auto& text = *k_Formatted;
     const auto k_Head = "context " + Agni::ToHex(MakeKey(60)) + "\noutput 0:\ncgus " + Agni::ToHex(MakeKey(61)) +
                         " 0\nexe " + Agni::ToHex(MakeKey(62)) + '\n';
     const auto k_File = "file " + Agni::ToHex(MakeKey(63)) + " 1 7:main.agni\n";
-    put("accept-input-valid", k_Text);
+    put("accept-input-valid", text);
     put("accept-input-minimal", SignInput(k_Secret, k_Head + k_File + "end\n"));
-    put("refuse-input-truncated", k_Text.substr(0, k_Text.size() - 1));
+    put("refuse-input-truncated", text.substr(0, text.size() - 1));
     put("refuse-input-empty", "");
     put("refuse-input-header-only", "crux-input-manifest 1\n");
-    auto badMac = k_Text;
+    auto badMac = text;
     badMac[26] = badMac[26] == '0' ? '1' : '0';
     put("refuse-input-bad-mac", badMac);
-    put("refuse-input-foreign-secret", Agni::FormatInputManifest(k_Foreign, valid, k_SmallInputBound).value());
+    const auto k_ForeignText = Agni::FormatInputManifest(k_Foreign, valid, k_SmallInputBound);
+    if (!k_ForeignText.has_value())
+    {
+        Require(false, "failed to format foreign input manifest seed");
+        return;
+    }
+    put("refuse-input-foreign-secret", *k_ForeignText);
     put("refuse-input-cgu-mac", Sign(k_Secret, k_Head + k_File + "end\n"));
-    auto padded = k_Text;
+    auto padded = text;
     padded.resize(k_SmallInputBound + 1, '\n');
     put("refuse-input-oversized", padded);
     put("refuse-input-no-files", SignInput(k_Secret, k_Head + "end\n"));
@@ -195,12 +222,19 @@ void WriteInputSeeds(const Put& put)
 auto WriteSeeds(const std::filesystem::path& directory) -> int
 {
     namespace Fs = std::filesystem;
-    Fs::create_directories(directory);
+    std::error_code ec;
+    Fs::create_directories(directory, ec);
+    if (ec)
+    {
+        std::fprintf(stderr, "input 1 escaped with an exception: %s\n", ec.message().c_str());
+        return 1;
+    }
     const auto k_Put = [&](const std::string& name, const std::string& bytes)
     {
         if (const auto k_Wrote = Agni::TryWriteWholeFile(directory / name, bytes); !k_Wrote)
         {
-            throw std::runtime_error(k_Wrote.error());
+            std::fprintf(stderr, "input 1 escaped with an exception: %s\n", k_Wrote.error().c_str());
+            std::exit(1);
         }
     };
     Agni::Manifest valid;
@@ -210,17 +244,24 @@ auto WriteSeeds(const std::filesystem::path& directory) -> int
             {MakeKey(static_cast<unsigned char>(10 + i)), MakeKey(static_cast<unsigned char>(20 + i)), 4096u + i});
     }
     valid.m_Executable = MakeKey(30);
-    const auto k_Text = Agni::FormatManifest(k_Secret, valid).value();
+    const auto k_Formatted = Agni::FormatManifest(k_Secret, valid);
+    if (!k_Formatted.has_value())
+    {
+        Require(false, "failed to format valid manifest seed");
+        return 1;
+    }
+    const auto& text = *k_Formatted;
     const auto k_Exe = "exe " + Agni::ToHex(MakeKey(30)) + '\n';
-    const auto k_Key = MakeKey(40), k_Digest = MakeKey(41);
+    const auto k_Key = MakeKey(40);
+    const auto k_Digest = MakeKey(41);
     const auto k_Hex = Agni::ToHex(k_Key);
-    k_Put("accept-valid", k_Text);
+    k_Put("accept-valid", text);
     k_Put("accept-no-cgus", Sign(k_Secret, k_Exe));
     k_Put("accept-size-limit", Sign(k_Secret, Line(k_Key, k_Digest, std::to_string(Agni::k_ObjectSizeLimit)) + k_Exe));
-    k_Put("refuse-truncated", k_Text.substr(0, k_Text.size() - 1));
+    k_Put("refuse-truncated", text.substr(0, text.size() - 1));
     k_Put("refuse-empty", "");
     k_Put("refuse-header-only", "crux-cgu-manifest 4\n");
-    auto padded = k_Text;
+    auto padded = text;
     padded.resize(Agni::ManifestSizeBound(k_SmallBound) + 1, '\n');
     k_Put("refuse-oversized", padded);
     std::string four;
@@ -229,10 +270,16 @@ auto WriteSeeds(const std::filesystem::path& directory) -> int
         four += Line(MakeKey(static_cast<unsigned char>(50 + i)), k_Digest, "1");
     }
     k_Put("refuse-over-entry-bound", Sign(k_Secret, four + k_Exe));
-    auto badMac = k_Text;
+    auto badMac = text;
     badMac[24] = badMac[24] == '0' ? '1' : '0';
     k_Put("refuse-bad-mac", badMac);
-    k_Put("refuse-foreign-secret", Agni::FormatManifest(k_Foreign, valid).value());
+    const auto k_ForeignText = Agni::FormatManifest(k_Foreign, valid);
+    if (!k_ForeignText.has_value())
+    {
+        Require(false, "failed to format foreign manifest seed");
+        return 1;
+    }
+    k_Put("refuse-foreign-secret", *k_ForeignText);
     k_Put("refuse-duplicate-keys", Sign(k_Secret, Line(k_Key, k_Digest, "1") + Line(k_Key, MakeKey(42), "2") + k_Exe));
     auto nonHex = k_Hex;
     nonHex[7] = 'g';
@@ -253,21 +300,30 @@ auto WriteSeeds(const std::filesystem::path& directory) -> int
 }
 } // namespace
 
+// NOLINTNEXTLINE(misc-const-correctness) -- Standard C++ main signature requires char**.
 auto main(int argc, char** argv) -> int
 {
     namespace Fs = std::filesystem;
-    size_t inputs = 0, accepted = 0, refused = 0;
-    const auto k_Replay = [&](const Fs::path& path)
+    size_t inputs = 0;
+    size_t accepted = 0;
+    size_t refused = 0;
+    const auto k_Replay = [&](const Fs::path& path) -> bool
     {
         const auto k_Text = Agni::TryReadWholeFile(path);
         if (!k_Text)
         {
-            throw std::runtime_error(k_Text.error());
+            std::fprintf(stderr, "input %zu escaped with an exception: %s\n", inputs + 1, k_Text.error().c_str());
+            return false;
         }
-        LLVMFuzzerTestOneInput(reinterpret_cast<const uint8_t*>(k_Text->data()), k_Text->size());
+        std::vector<uint8_t> bytes(k_Text->size());
+        if (!bytes.empty())
+        {
+            std::memcpy(bytes.data(), k_Text->data(), k_Text->size());
+        }
+        LLVMFuzzerTestOneInput(bytes.data(), bytes.size());
         ++inputs;
         const auto k_Name = path.filename().string();
-        const auto& outcome = k_Name.find("-input-") != std::string::npos ? g_RawInputOutcome : g_RawOutcome;
+        const auto& outcome = k_Name.find("-input-") != std::string::npos ? RawInputOutcome() : RawOutcome();
         if (k_Name.starts_with("accept-"))
         {
             ++accepted;
@@ -286,42 +342,37 @@ auto main(int argc, char** argv) -> int
                 std::exit(1);
             }
         }
+        return true;
     };
-    try
+    if (argc == 3 && std::string_view(argv[1]) == "--write-seeds")
     {
-        if (argc == 3 && std::string_view(argv[1]) == "--write-seeds")
+        return WriteSeeds(argv[2]);
+    }
+    for (int i = 1; i < argc; ++i)
+    {
+        const Fs::path k_Path = argv[i];
+        std::error_code ec;
+        if (Fs::is_directory(k_Path, ec))
         {
-            return WriteSeeds(argv[2]);
-        }
-        for (int i = 1; i < argc; ++i)
-        {
-            const Fs::path k_Path = argv[i];
-            if (Fs::is_directory(k_Path))
+            const Fs::recursive_directory_iterator k_End;
+            for (Fs::recursive_directory_iterator it(k_Path, ec); !ec && it != k_End; it.increment(ec))
             {
-                for (const auto& entry : Fs::recursive_directory_iterator(k_Path))
+                std::error_code fileEc;
+                if (it->is_regular_file(fileEc) && !k_Replay(it->path()))
                 {
-                    if (entry.is_regular_file())
-                    {
-                        k_Replay(entry.path());
-                    }
+                    return 1;
                 }
             }
-            else
+            if (ec)
             {
-                k_Replay(k_Path);
+                std::fprintf(stderr, "input %zu escaped with an exception: %s\n", inputs + 1, ec.message().c_str());
+                return 1;
             }
         }
-    }
-    catch (const std::exception& error)
-    {
-        // Same contract as a libFuzzer crash: an escaped exception fails the replay.
-        std::fprintf(stderr, "input %zu escaped with an exception: %s\n", inputs + 1, error.what());
-        return 1;
-    }
-    catch (...)
-    {
-        std::fprintf(stderr, "input %zu escaped with an unknown exception\n", inputs + 1);
-        return 1;
+        else if (!k_Replay(k_Path))
+        {
+            return 1;
+        }
     }
     std::printf("replayed %zu inputs (%zu accept, %zu refuse)\n", inputs, accepted, refused);
     return inputs && accepted && refused ? 0 : 1;

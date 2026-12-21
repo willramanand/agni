@@ -13,13 +13,13 @@ namespace Agni
 {
 struct TargetDescription
 {
-    const char* m_Name;
-    const char* m_Os;
-    const char* m_Arch;
-    const char* m_Abi;
-    const char* m_Environment;
-    const char* m_LlvmTriple;
-    unsigned m_PointerBits;
+    const char* m_Name = nullptr;
+    const char* m_Os = nullptr;
+    const char* m_Arch = nullptr;
+    const char* m_Abi = nullptr;
+    const char* m_Environment = nullptr;
+    const char* m_LlvmTriple = nullptr;
+    unsigned m_PointerBits = 0;
     // clang's `target datalayout` for the triple; lowering sizes follow it.
     const char* m_LlvmDatalayout = "";
     [[nodiscard]]

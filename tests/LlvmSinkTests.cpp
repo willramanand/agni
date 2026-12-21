@@ -9,8 +9,8 @@
 #include "Target.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
-#include <stdexcept>
 #include <string>
 
 using namespace Agni;
@@ -22,7 +22,9 @@ void Require(bool condition, const std::string& message)
 {
     if (!condition)
     {
-        throw std::runtime_error(message);
+        std::fprintf(stderr, "llvm-sink: %s\n", message.c_str());
+        std::fflush(stderr);
+        std::exit(1);
     }
 }
 
@@ -31,11 +33,13 @@ using Emit = std::function<void(IrTypes&, ModuleBuilder&, FunctionBuilder&)>;
 // The runtime signatures lowering registers (ModuleEmission.cpp), so guard() finds crux_panic.
 void DeclareRuntime(const IrTypes& t, ModuleBuilder& m)
 {
-    auto ptr = t.Ptr(), i32 = t.I32(), none = t.VoidType();
-    m.Declare({"crux_panic", none, {ptr, ptr, i32, i32}, {}, {}});
-    m.Declare({"crux_allocate", ptr, {t.I64(), t.I64(), ptr, ptr, i32, i32}, {}, {}});
-    m.Declare({"crux_deallocate", none, {ptr, t.I64(), t.I64(), ptr}, {}, {}});
-    m.Declare({"crux_note_drop", none, {ptr}, {}, {}});
+    const auto k_Ptr = t.Ptr();
+    const auto k_I32 = t.I32();
+    const auto k_None = t.VoidType();
+    m.Declare({"crux_panic", k_None, {k_Ptr, k_Ptr, k_I32, k_I32}, {}, {}});
+    m.Declare({"crux_allocate", k_Ptr, {t.I64(), t.I64(), k_Ptr, k_Ptr, k_I32, k_I32}, {}, {}});
+    m.Declare({"crux_deallocate", k_None, {k_Ptr, t.I64(), t.I64(), k_Ptr}, {}, {}});
+    m.Declare({"crux_note_drop", k_None, {k_Ptr}, {}, {}});
 }
 
 auto Parse(const LlvmApi& api, LLVMContextRef context, const std::string& text) -> LLVMModuleRef
@@ -47,7 +51,9 @@ auto Parse(const LlvmApi& api, LLVMContextRef context, const std::string& text) 
     {
         const std::string k_Error = message ? message : "?";
         api.m_LlvmDisposeMessage(message);
-        throw std::runtime_error("parse: " + k_Error);
+        std::fprintf(stderr, "llvm-sink: parse: %s\n", k_Error.c_str());
+        std::fflush(stderr);
+        std::exit(1);
     }
     return module;
 }
@@ -112,19 +118,20 @@ void EmitMemory(IrTypes& t, ModuleBuilder& m, FunctionBuilder& fn)
     fn.Define("internal", m.LookupCallee("memory"), {{{}, "%arg0"}}, {});
     const auto k_Pointer = fn.StackSlot("%p", t.Ptr());
     fn.FrameStore(fn.Argument("%arg0"), k_Pointer);
-    auto s = fn.StackSlot("%s0", k_Named), copy = fn.StackSlot("%s1", k_Named);
+    const auto k_S = fn.StackSlot("%s0", k_Named);
+    const auto k_Copy = fn.StackSlot("%s1", k_Named);
     const auto k_Live = fn.Flag("%live0");
     fn.Store(fn.Boolean(true), k_Live);
-    const auto k_X = fn.Field(s, 0);
+    const auto k_X = fn.Field(k_S, 0);
     fn.Store(fn.Integer(t.I32(), "7"), k_X);
-    const auto k_Array = fn.Field(s, 1);
+    const auto k_Array = fn.Field(k_S, 1);
     fn.Store(fn.Load(k_X), fn.Element(k_Array, fn.Integer(t.I64(), "2"), true));
     const auto k_Index = fn.Cast(CastOp::Sext, fn.Load(k_X), t.I64());
     fn.Store(fn.Integer(t.I32(), "-1"), fn.Element(k_Array, k_Index, false));
     const auto k_Heap = Addr::Assume(t, fn.Load(k_Pointer), t.I32());
     fn.Store(fn.Integer(t.I32(), "3"), fn.Offset(k_Heap, k_Index));
-    fn.Memcpy(copy, s);
-    fn.Memset0(s);
+    fn.Memcpy(k_Copy, k_S);
+    fn.Memset0(k_S);
     const auto k_N = fn.StackSlot("%n", k_Nested);
     const auto k_Flat = t.Flat(k_Nested);
     auto packed = fn.Insert(fn.Poison(k_Flat), fn.Integer(t.I32(), "1"), 0);
@@ -254,9 +261,11 @@ void Scalars()
                {
                    m.Declare({"scalars", t.I64(), {t.I64(), t.F64(), t.F32()}, {}, {}});
                    fn.Define("internal", m.LookupCallee("scalars"), {{{}, "%arg0"}, {{}, "%arg1"}, {{}, "%arg2"}}, {});
-                   auto a = fn.Argument("%arg0"), d = fn.Argument("%arg1"), f = fn.Argument("%arg2");
+                   const auto k_A = fn.Argument("%arg0");
+                   auto d = fn.Argument("%arg1");
+                   auto f = fn.Argument("%arg2");
                    const auto k_Three = fn.Integer(t.I64(), "3");
-                   auto acc = a;
+                   auto acc = k_A;
                    for (const auto k_Pred : {Pred::Eq, Pred::Ne, Pred::Slt, Pred::Sle, Pred::Sgt, Pred::Sge, Pred::Ult,
                                              Pred::Ule, Pred::Ugt, Pred::Uge})
                    {
@@ -346,27 +355,30 @@ void Control()
                    {
                        many.emplace_back(fn.Integer(t.I32(), std::to_string(i)), fn.Label());
                    }
-                   auto otherwise = fn.Label(), join = fn.Label();
-                   fn.Switch(k_A, otherwise, many);
+                   const auto k_Otherwise = fn.Label();
+                   const auto k_Join = fn.Label();
+                   fn.Switch(k_A, k_Otherwise, many);
                    std::vector<std::pair<Value, std::string>> incoming;
                    for (size_t i = 0; i < many.size(); ++i)
                    {
                        fn.begin(many[i].second);
                        incoming.emplace_back(fn.Integer(t.I32(), std::to_string(i * 10)), many[i].second);
-                       fn.Jump(join);
+                       fn.Jump(k_Join);
                    }
-                   fn.begin(otherwise);
-                   auto fewA = fn.Label(), fewB = fn.Label(), dead = fn.Label();
-                   fn.Switch(k_A, dead, {{fn.Integer(t.I32(), "7"), fewA}, {fn.Integer(t.I32(), "8"), fewB}});
-                   fn.begin(dead);
+                   fn.begin(k_Otherwise);
+                   const auto k_FewA = fn.Label();
+                   const auto k_FewB = fn.Label();
+                   const auto k_Dead = fn.Label();
+                   fn.Switch(k_A, k_Dead, {{fn.Integer(t.I32(), "7"), k_FewA}, {fn.Integer(t.I32(), "8"), k_FewB}});
+                   fn.begin(k_Dead);
                    fn.Unreachable();
-                   fn.begin(fewA);
-                   incoming.emplace_back(k_A, fewA);
-                   fn.Jump(join);
-                   fn.begin(fewB);
-                   incoming.emplace_back(fn.Integer(t.I32(), "1"), fewB);
-                   fn.Jump(join);
-                   fn.begin(join);
+                   fn.begin(k_FewA);
+                   incoming.emplace_back(k_A, k_FewA);
+                   fn.Jump(k_Join);
+                   fn.begin(k_FewB);
+                   incoming.emplace_back(fn.Integer(t.I32(), "1"), k_FewB);
+                   fn.Jump(k_Join);
+                   fn.begin(k_Join);
                    const auto k_Merged = fn.Phi(t.I32(), incoming);
                    auto total = fn.StackSlot("%total", t.I64());
                    fn.Store(fn.Integer(t.I64(), "0"), total);
@@ -375,11 +387,12 @@ void Control()
                                   {
                                       fn.Store(fn.Binary(BinOp::Add, fn.Load(total), i), total);
                                   });
-                   auto yes = fn.Label(), no = fn.Label();
-                   fn.Br(fn.Boolean(true), yes, no);
-                   fn.begin(no);
+                   const auto k_Yes = fn.Label();
+                   const auto k_No = fn.Label();
+                   fn.Br(fn.Boolean(true), k_Yes, k_No);
+                   fn.begin(k_No);
                    fn.Ret(fn.Integer(t.I32(), "0"));
-                   fn.begin(yes);
+                   fn.begin(k_Yes);
                    fn.Ret(fn.Cast(CastOp::Trunc, fn.Load(total), t.I32()));
                    fn.Close();
                });
@@ -395,12 +408,13 @@ void EntryLabel()
                    m.Declare({"pick", t.I32(), {t.I32()}, {}, {}});
                    fn.Define("internal", m.LookupCallee("pick"), {{{}, "%arg0"}}, {});
                    auto a = fn.Argument("%arg0");
-                   auto other = fn.Label(), join = fn.Label();
-                   fn.Br(fn.Icmp(Pred::Eq, a, fn.Integer(t.I32(), "0")), join, other);
-                   fn.begin(other);
-                   fn.Jump(join);
-                   fn.begin(join);
-                   fn.Ret(fn.Phi(t.I32(), {{fn.Integer(t.I32(), "5"), "entry"}, {a, other}}));
+                   const auto k_Other = fn.Label();
+                   const auto k_Join = fn.Label();
+                   fn.Br(fn.Icmp(Pred::Eq, a, fn.Integer(t.I32(), "0")), k_Join, k_Other);
+                   fn.begin(k_Other);
+                   fn.Jump(k_Join);
+                   fn.begin(k_Join);
+                   fn.Ret(fn.Phi(t.I32(), {{fn.Integer(t.I32(), "5"), "entry"}, {a, k_Other}}));
                    fn.Close();
                });
 }
@@ -438,11 +452,12 @@ void Calls()
                    fn.Ret(fn.Icmp(Pred::Ne, fn.Argument("%arg0"), fn.Integer(t.I64(), "0")));
                    fn.Close();
                    fn.Define("internal", m.LookupCallee("user_main"), {}, {});
-                   auto result = fn.StackSlot("%r", pair), copy = fn.StackSlot("%c", pair);
-                   fn.Memset0(copy);
+                   const auto k_Result = fn.StackSlot("%r", pair);
+                   const auto k_Copy = fn.StackSlot("%c", pair);
+                   fn.Memset0(k_Copy);
                    const auto k_Ok = *fn.Call(m.LookupCallee("test"), {fn.Integer(t.I64(), "4")});
-                   const Addr k_Sret = result;
-                   fn.Call(m.LookupCallee("make"), {fn.Cast(CastOp::Zext, k_Ok, t.I8()), Arg(copy, t)}, &k_Sret);
+                   const Addr k_Sret = k_Result;
+                   fn.Call(m.LookupCallee("make"), {fn.Cast(CastOp::Zext, k_Ok, t.I8()), Arg(k_Copy, t)}, &k_Sret);
                    fn.Ret();
                    fn.Close();
                    m.EntryPoint(m.LookupCallee("user_main"));
@@ -689,29 +704,21 @@ void R10AttributesAndWeights()
 
 auto main() -> int
 {
-    try
-    {
-        Normalisation();
-        Memory();
-        DiscardedNames();
-        UnbegunLabel();
-        FloatBits();
-        Scalars();
-        Aggregates();
-        Control();
-        EntryLabel();
-        Calls();
-        Globals();
-        ConstantGepOnGlobal();
-        TestStartupHooks();
-        NullPointerOffsets();
-        R10AttributesAndWeights();
-    }
-    catch (const std::exception& error)
-    {
-        std::fprintf(stderr, "llvm-sink: %s\n", error.what());
-        return 1;
-    }
+    Normalisation();
+    Memory();
+    DiscardedNames();
+    UnbegunLabel();
+    FloatBits();
+    Scalars();
+    Aggregates();
+    Control();
+    EntryLabel();
+    Calls();
+    Globals();
+    ConstantGepOnGlobal();
+    TestStartupHooks();
+    NullPointerOffsets();
+    R10AttributesAndWeights();
     std::puts("llvm-sink: ok");
     return 0;
 }

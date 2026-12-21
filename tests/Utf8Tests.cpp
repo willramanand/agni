@@ -1,13 +1,15 @@
 #include "Utf8.h"
 
 #include <array>
+#include <charconv>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
-#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace
 {
@@ -15,25 +17,36 @@ void Require(bool value, const char* message)
 {
     if (!value)
     {
-        throw std::runtime_error(message);
+        std::fprintf(stderr, "UTF-8 test failed: %s\n", message);
+        std::fflush(stderr);
+        std::_Exit(1);
     }
+}
+auto ToBytes(std::string_view text) -> std::vector<unsigned char>
+{
+    std::vector<unsigned char> bytes(text.size());
+    if (!bytes.empty())
+    {
+        std::memcpy(bytes.data(), text.data(), text.size());
+    }
+    return bytes;
 }
 // Lossy decode: well-formed scalars copied, one U+FFFD (EF BF BD) per maximal ill-formed
 // subpart (the reference for std String.from_utf8_lossy).
 auto LossyDecode(std::string_view text) -> std::string
 {
-    const auto* bytes = reinterpret_cast<const unsigned char*>(text.data());
+    const auto k_Bytes = ToBytes(text);
     std::string out;
     for (size_t at = 0; at < text.size();)
     {
-        const size_t k_Width = crux_utf8_decode(bytes + at, text.size() - at).width;
+        const size_t k_Width = crux_utf8_decode(k_Bytes.data() + at, text.size() - at).width;
         if (k_Width != 0)
         {
             out.append(text.substr(at, k_Width));
             at += k_Width;
             continue;
         }
-        const size_t k_Subpart = crux_utf8_maximal_subpart(bytes + at, text.size() - at);
+        const size_t k_Subpart = crux_utf8_maximal_subpart(k_Bytes.data() + at, text.size() - at);
         Require(k_Subpart >= 1, "an invalid sequence has a maximal subpart of at least 1 byte");
         out.append("\xef\xbf\xbd");
         at += k_Subpart;
@@ -93,11 +106,13 @@ void Run()
                               std::string_view{"\xf4\x90\x80\x80", 4}, std::string_view{"\xf5\x80\x80\x80", 4},
                               std::string_view{"\xf8\x88\x80\x80\x80", 5}, std::string_view{"\xe2(\xa1", 3}})
     {
-        Require(crux_utf8_validate(reinterpret_cast<const unsigned char*>(k_Text.data()), k_Text.size()).valid == 0,
+        const auto k_Bytes = ToBytes(k_Text);
+        Require(crux_utf8_validate(k_Bytes.data(), k_Bytes.size()).valid == 0,
                 "malformed/overlong/surrogate/out of range encodings must be rejected");
     }
     const std::string_view k_Text{"A\0\xc3\xa9\xf0\x9f\x98\x80\xef\xbb\xbf", 11};
-    const auto k_Validation = crux_utf8_validate(reinterpret_cast<const unsigned char*>(k_Text.data()), k_Text.size());
+    const auto k_Bytes = ToBytes(k_Text);
+    const auto k_Validation = crux_utf8_validate(k_Bytes.data(), k_Bytes.size());
     Require(k_Validation.valid && k_Validation.scalar_count == 5 && k_Validation.error_offset == 11,
             "NUL, non-BMP and BOM are ordinary valid text scalars");
     // Unicode 3.9 worked example: 61 F1 80 80 E1 80 C2 62 80 63 80 BF 64 ->
@@ -113,16 +128,17 @@ void Run()
 }
 auto Mix(uint64_t x) -> uint64_t
 {
-    x ^= x << 13;
-    x ^= x >> 7;
-    return x ^ (x << 17);
+    x ^= x << 13U;
+    x ^= x >> 7U;
+    return x ^ (x << 17U);
 }
 // --lossy-hash N (R5.5b): the C++ side of test_std_string_lossy_differential. N seeded inputs
 // (xorshift64, 0..23 bytes, 1/3 ASCII, 2/3 0x80..0xFF) through lossy_decode; every output byte
 // and length folds into one hash that String.from_utf8_lossy must reproduce.
 auto LossyHash(uint64_t inputs) -> uint64_t
 {
-    uint64_t state = 88172645463325252u, hash = 1469598103934665603u;
+    uint64_t state = 88172645463325252U;
+    uint64_t hash = 1469598103934665603U;
     for (uint64_t q = 0; q < inputs; ++q)
     {
         char buffer[24] = {};
@@ -132,7 +148,7 @@ auto LossyHash(uint64_t inputs) -> uint64_t
         {
             state = Mix(state);
             const uint64_t k_R = state;
-            buffer[i] = static_cast<char>(k_R % 3 == 0 ? (k_R >> 8) % 0x80 : 0x80 + (k_R >> 8) % 0x80);
+            buffer[i] = static_cast<char>(k_R % 3 == 0 ? (k_R >> 8U) % 0x80U : 0x80U + (k_R >> 8U) % 0x80U);
         }
         const std::string k_Out = LossyDecode(std::string_view{buffer, k_N});
         for (const char k_Byte : k_Out)
@@ -144,23 +160,21 @@ auto LossyHash(uint64_t inputs) -> uint64_t
     return hash;
 }
 } // namespace
+// NOLINTNEXTLINE(misc-const-correctness) -- Standard C++ main signature requires char**.
 auto main(int argc, char** argv) -> int
 {
-    try
+    if (argc == 3 && std::string_view{argv[1]} == "--lossy-hash")
     {
-        if (argc == 3 && std::string_view{argv[1]} == "--lossy-hash")
-        {
-            const uint64_t k_Inputs = std::strtoull(argv[2], nullptr, 10);
-            std::printf("%llu\n", static_cast<unsigned long long>(LossyHash(k_Inputs)));
-            return 0;
-        }
-        Run();
-        std::puts("UTF-8 core tests passed; all 1,112,064 scalars round-tripped.");
+        uint64_t inputs = 0;
+        const std::string_view k_Arg{argv[2]};
+        const auto* const k_Begin = k_Arg.data();
+        const auto* const k_End = k_Begin + k_Arg.size();
+        const auto [k_Ptr, k_Ec] = std::from_chars(k_Begin, k_End, inputs);
+        Require(k_Ec == std::errc{} && k_Ptr == k_End, "invalid --lossy-hash count");
+        std::printf("%llu\n", static_cast<unsigned long long>(LossyHash(inputs)));
         return 0;
     }
-    catch (const std::exception& error)
-    {
-        std::fprintf(stderr, "UTF-8 test failed: %s\n", error.what());
-        return 1;
-    }
+    Run();
+    std::puts("UTF-8 core tests passed; all 1,112,064 scalars round-tripped.");
+    return 0;
 }

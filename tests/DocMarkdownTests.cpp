@@ -9,16 +9,15 @@
 #include <cctype>
 #include <chrono>
 #include <cstdio>
-#include <exception>
 #include <fstream>
 #include <set>
 #include <sstream>
-#include <stdexcept>
 #include <string>
 
 namespace
 {
 
+// NOLINTNEXTLINE(misc-const-correctness) -- mirrors main(int, char**) argv pointer type
 auto Run(int argc, char** argv) -> int
 {
     if (argc != 2)
@@ -37,7 +36,8 @@ auto Run(int argc, char** argv) -> int
     auto dataOutcome = Agni::Protocol::TryParseJson(text.str());
     if (!dataOutcome.m_Value)
     {
-        throw std::runtime_error(dataOutcome.m_Error);
+        std::fprintf(stderr, "crux-doc-markdown-tests: %s\n", dataOutcome.m_Error.c_str());
+        return 2;
     }
     const auto& data = *dataOutcome.m_Value;
     Agni::Doc::MarkdownOptions options;
@@ -45,7 +45,8 @@ auto Run(int argc, char** argv) -> int
     {
         options.m_Known.insert(name.Text());
     }
-    int failures = 0, cases = 0;
+    int failures = 0;
+    int cases = 0;
     for (const auto& item : data.Get("cases")->Items())
     {
         ++cases;
@@ -269,7 +270,8 @@ auto Run(int argc, char** argv) -> int
     {
         const std::set<std::string, std::less<>> k_Items = {"get"};
         const std::string k_Body = "<h2 id=\"notes\">N</h2><h2 id=\"get\">G</h2>";
-        std::set<std::string, std::less<>> firstPage, secondPage;
+        std::set<std::string, std::less<>> firstPage;
+        std::set<std::string, std::less<>> secondPage;
         const auto k_First = Agni::Doc::DedupeHeadingIds(k_Body, k_Items, firstPage);
         const auto k_Again = Agni::Doc::DedupeHeadingIds(k_Body, k_Items, secondPage);
         const auto k_Shared = Agni::Doc::DedupeHeadingIds(k_Body, k_Items, firstPage);
@@ -287,21 +289,7 @@ auto Run(int argc, char** argv) -> int
 
 } // namespace
 
-// A throw (bad JSON in the cases file ...) is a clean failure, never an escaped exception
-// (clang-tidy bugprone-exception-escape).
 auto main(int argc, char** argv) -> int
 {
-    try
-    {
-        return Run(argc, argv);
-    }
-    catch (const std::exception& error)
-    {
-        std::fprintf(stderr, "crux-doc-markdown-tests: %s\n", error.what());
-    }
-    catch (...)
-    {
-        std::fprintf(stderr, "crux-doc-markdown-tests: unknown exception\n");
-    }
-    return 2;
+    return Run(argc, argv);
 }

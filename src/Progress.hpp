@@ -48,7 +48,7 @@ struct State
     std::atomic<const std::string*> m_Item{nullptr};
     std::atomic<const char*> m_Phase{nullptr}; // a checker phase name (static text)
 };
-inline State g_State;
+inline State g_State; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables) -- shared progress atomic state.
 
 inline auto Enabled() -> bool
 {
@@ -106,19 +106,19 @@ inline void Add(std::atomic<uint64_t>& counter, uint64_t count = 1)
 }
 
 // Starts `stage` (the previous one ends first: its plain line prints). `total` 0 = unknown.
-void begin(Stage stage, uint64_t total);
+void Begin(Stage stage, uint64_t total);
 // Ends `stage` when it is still the current one (plain mode prints its line); drops its item.
-void end(Stage stage) noexcept;
+void End(Stage stage) noexcept;
 inline auto BeginScope(Stage stage, uint64_t total) -> bool
 {
     if (!Enabled() || g_State.m_Stage.load(std::memory_order_relaxed) == static_cast<uint8_t>(stage))
     {
         return false;
     }
-    begin(stage, total);
+    Begin(stage, total);
     return true;
 }
-// RAII stage: begin on construction, end on destruction (exceptions included), so no item
+// RAII stage: Begin on construction, End on destruction (exceptions included), so no item
 // pointer outlives the units it points into.
 class Scope
 {
@@ -132,7 +132,7 @@ public:
     {
         if (m_Active)
         {
-            end(m_Stage);
+            End(m_Stage);
         }
     }
 

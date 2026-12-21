@@ -20,7 +20,6 @@
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -32,7 +31,9 @@ void Require(bool value, const std::string& message)
 {
     if (!value)
     {
-        throw std::runtime_error(message);
+        std::fprintf(stderr, "Doc comment test failed: %s\n", message.c_str());
+        std::fflush(stderr);
+        std::exit(1);
     }
 }
 
@@ -46,7 +47,9 @@ auto Named(const std::vector<T>& items, const std::string& name) -> const T&
             return item;
         }
     }
-    throw std::runtime_error("no item " + name);
+    std::fprintf(stderr, "Doc comment test failed: no item %s\n", name.c_str());
+    std::fflush(stderr);
+    std::exit(1);
 }
 
 auto Slice(const Agni::Source& source, Agni::Span span) -> std::string
@@ -57,7 +60,7 @@ auto Slice(const Agni::Source& source, Agni::Span span) -> std::string
 void Fixture(const std::string& path)
 {
     const std::ifstream k_In(path, std::ios::binary);
-    Require(bool(k_In), "cannot open " + path);
+    Require(static_cast<bool>(k_In), "cannot open " + path);
     std::stringstream text;
     text << k_In.rdbuf();
     Agni::Source source{path, text.str(), {}};
@@ -268,12 +271,12 @@ struct LinksCorpus
     auto Seconds() const -> double
     {
         size_t found = 0;
-        const auto begin = std::chrono::steady_clock::now();
+        const auto k_Begin = std::chrono::steady_clock::now();
         for (const auto& doc : m_Docs)
         {
             found += Agni::Doc::DocLinks(m_Text, doc).size();
         }
-        const std::chrono::duration<double> k_Took = std::chrono::steady_clock::now() - begin;
+        const std::chrono::duration<double> k_Took = std::chrono::steady_clock::now() - k_Begin;
         Require(found == 0, "links scaling: no links expected");
         return k_Took.count();
     }
@@ -324,7 +327,8 @@ void HugeDocLineIsBounded()
 
 void LinksScaleLinearly()
 {
-    const LinksCorpus k_SmallCorpus(6000), k_LargeCorpus(24000);
+    const LinksCorpus k_SmallCorpus(6000);
+    const LinksCorpus k_LargeCorpus(24000);
     double scale = 1;
     if (const auto k_EnvRes = Agni::TryEnvironmentValue("CRUX_TEST_TIMEOUT_SCALE"); k_EnvRes && *k_EnvRes)
     {
@@ -340,7 +344,8 @@ void LinksScaleLinearly()
     double ratio = 0;
     for (int attempt = 0; attempt < k_Attempts; ++attempt)
     {
-        double small = 1e9, large = 1e9;
+        double small = 1e9;
+        double large = 1e9;
         for (int run = 0; run < 5; ++run)
         {
             small = std::min(small, k_SmallCorpus.Seconds());
@@ -358,26 +363,19 @@ void LinksScaleLinearly()
 
 } // namespace
 
+// NOLINTNEXTLINE(misc-const-correctness) -- standard main signature
 auto main(int argc, char** argv) -> int
 {
-    try
-    {
-        Require(argc == 2, "usage: crux-doc-tests <basic.agni>");
-        Fixture(argv[1]);
-        EdgeCases();
-        TrailingAndImport();
-        CrlfAndBom();
-        IndentedFence();
-        EditorMarkdown();
-        PlainText();
-        LinksScaleLinearly();
-        HugeDocLineIsBounded();
-        std::puts("Doc comment tests passed.");
-        return 0;
-    }
-    catch (const std::exception& error)
-    {
-        std::fprintf(stderr, "Doc comment test failed: %s\n", error.what());
-        return 1;
-    }
+    Require(argc == 2, "usage: crux-doc-tests <basic.agni>");
+    Fixture(argv[1]);
+    EdgeCases();
+    TrailingAndImport();
+    CrlfAndBom();
+    IndentedFence();
+    EditorMarkdown();
+    PlainText();
+    LinksScaleLinearly();
+    HugeDocLineIsBounded();
+    std::puts("Doc comment tests passed.");
+    return 0;
 }

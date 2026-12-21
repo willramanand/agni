@@ -1,9 +1,10 @@
+#include "RegistrySource.hpp"
+
 #include "package/Error.hpp"
 #include "package/registry/Common.hpp"
 #include "package/registry/HttpClient.hpp"
 #include "package/registry/TarArchive.hpp"
 #include "platform/Environment.hpp"
-#include "RegistrySource.hpp"
 #include "TomlInclude.hpp"
 
 #include <algorithm>
@@ -94,7 +95,7 @@ auto UrlDecode(std::string_view in) -> std::string
             const int k_Lo = k_Hex(in[i + 2]);
             if (k_Hi >= 0 && k_Lo >= 0)
             {
-                out.push_back(static_cast<char>((k_Hi << 4) | k_Lo));
+                out.push_back(static_cast<char>((static_cast<unsigned>(k_Hi) << 4U) | static_cast<unsigned>(k_Lo)));
                 i += 2;
                 continue;
             }
@@ -125,7 +126,7 @@ auto UrlEncode(std::string_view in) -> std::string
         else
         {
             out.push_back('%');
-            out.push_back(k_Hex[(k_B >> 4U) & 0xFU]);
+            out.push_back(k_Hex[(static_cast<unsigned>(k_B) >> 4U) & 0xFU]);
             out.push_back(k_Hex[k_B & 0xFU]);
         }
     }
@@ -323,13 +324,13 @@ auto TryRegistryConfigDir() -> std::expected<Fs::path, Error>
         return *k_Local / "agni";
     }
 #else
-    if (const auto xdg = AbsEnvPath("XDG_CONFIG_HOME"))
+    if (const auto k_Xdg = AbsEnvPath("XDG_CONFIG_HOME"))
     {
-        return *xdg / "agni";
+        return *k_Xdg / "agni";
     }
-    if (const auto home = AbsEnvPath("HOME"))
+    if (const auto k_Home = AbsEnvPath("HOME"))
     {
-        return *home / ".config" / "agni";
+        return *k_Home / ".config" / "agni";
     }
 #endif
     return RegError("PKG0002", "cannot locate registry config directory; set AGNI_CONFIG_DIR or AGNI_HOME");

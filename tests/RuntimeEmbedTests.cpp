@@ -6,8 +6,9 @@
 #include "Target.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cstdio>
-#include <stdexcept>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -18,7 +19,9 @@ void Require(bool condition, const std::string& message)
 {
     if (!condition)
     {
-        throw std::runtime_error(message);
+        std::fprintf(stderr, "runtime embed test failed: %s\n", message.c_str());
+        std::fflush(stderr);
+        std::_Exit(1);
     }
 }
 auto Byte(std::string_view bytes, size_t at) -> unsigned
@@ -55,20 +58,29 @@ auto ArchiveSymbols(std::string_view archive, const std::string& name) -> std::v
 {
     Require(archive.starts_with("!<arch>\n"), name + ": int128 helpers are no archive");
     Require(archive.size() >= 68 && archive.substr(8, 2) == "/ ", name + ": int128 archive has no symbol table");
-    const size_t k_Size = std::stoul(std::string(archive.substr(8 + 48, 10)));
+    std::string_view sizeText = archive.substr(8 + 48, 10);
+    while (!sizeText.empty() && sizeText.back() == ' ')
+    {
+        sizeText.remove_suffix(1);
+    }
+    size_t parsedSize = 0;
+    const auto [k_Ptr, k_Ec] = std::from_chars(sizeText.data(), sizeText.data() + sizeText.size(), parsedSize);
+    Require(k_Ec == std::errc{} && k_Ptr == sizeText.data() + sizeText.size(),
+            name + ": int128 archive member size invalid");
+    const size_t k_Size = parsedSize;
     const auto k_Table = archive.substr(68, k_Size);
     Require(k_Table.size() == k_Size && k_Size >= 4, name + ": int128 symbol table truncated");
     const size_t k_Count =
-        (Byte(k_Table, 0) << 24) | (Byte(k_Table, 1) << 16) | (Byte(k_Table, 2) << 8) | Byte(k_Table, 3);
+        (Byte(k_Table, 0) << 24U) | (Byte(k_Table, 1) << 16U) | (Byte(k_Table, 2) << 8U) | Byte(k_Table, 3);
     Require(4 + k_Count * 4 <= k_Size, name + ": int128 symbol table count out of range");
     std::vector<std::string> names;
     size_t at = 4 + k_Count * 4;
     for (size_t i = 0; i < k_Count; ++i)
     {
-        const size_t end = k_Table.find('\0', at);
-        Require(end != std::string_view::npos, name + ": int128 symbol name unterminated");
-        names.emplace_back(k_Table.substr(at, end - at));
-        at = end + 1;
+        const size_t k_End = k_Table.find('\0', at);
+        Require(k_End != std::string_view::npos, name + ": int128 symbol name unterminated");
+        names.emplace_back(k_Table.substr(at, k_End - at));
+        at = k_End + 1;
     }
     return names;
 }
@@ -160,15 +172,7 @@ void Run()
 
 auto main() -> int
 {
-    try
-    {
-        Run();
-        std::puts("runtime embed tests passed");
-        return 0;
-    }
-    catch (const std::exception& error)
-    {
-        std::fprintf(stderr, "runtime embed test failed: %s\n", error.what());
-        return 1;
-    }
+    Run();
+    std::puts("runtime embed tests passed");
+    return 0;
 }

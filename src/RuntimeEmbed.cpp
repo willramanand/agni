@@ -11,6 +11,7 @@ namespace
 template <size_t N>
 auto Bytes(const unsigned char (&object)[N]) -> std::string_view
 {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- embedded byte array to string_view.
     return {reinterpret_cast<const char*>(object), N};
 }
 #endif
@@ -18,6 +19,7 @@ auto Bytes(const unsigned char (&object)[N]) -> std::string_view
 
 auto EmbeddedNatvis() -> std::string_view
 {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- embedded byte array to string_view.
     return {reinterpret_cast<const char*>(natvis_text), sizeof(natvis_text)};
 }
 
@@ -48,7 +50,7 @@ auto EmbeddedInt128(std::string_view llvmTriple) -> std::string_view
     }
     return Bytes(runtime_int128);
 #else
-    (void)llvm_triple;
+    (void)llvmTriple;
     return {};
 #endif
 }
@@ -62,13 +64,13 @@ auto EmbeddedRuntime(std::string_view llvmTriple, bool optimized, bool traceReso
         return {};
     }
 #ifdef CRUX_RUNTIME_HAS_TSAN
-    if (thread_sanitizer)
+    if (threadSanitizer)
     {
         if (optimized)
         {
-            return trace_resources ? bytes(runtime_o2_trace_tsan) : bytes(runtime_o2_tsan);
+            return traceResources ? Bytes(runtime_o2_trace_tsan) : Bytes(runtime_o2_tsan);
         }
-        return trace_resources ? bytes(runtime_o0_trace_tsan) : bytes(runtime_o0_tsan);
+        return traceResources ? Bytes(runtime_o0_trace_tsan) : Bytes(runtime_o0_tsan);
     }
 #else
     (void)threadSanitizer;
@@ -87,11 +89,11 @@ auto EmbeddedRuntime(std::string_view llvmTriple, bool optimized, bool traceReso
     }
     return traceResources ? Bytes(runtime_o0_trace) : Bytes(runtime_o0);
 #else
-    (void)llvm_triple;
+    (void)llvmTriple;
     (void)optimized;
-    (void)trace_resources;
-    (void)address_sanitizer;
-    (void)thread_sanitizer;
+    (void)traceResources;
+    (void)addressSanitizer;
+    (void)threadSanitizer;
     return {};
 #endif
 }

@@ -6,13 +6,11 @@
 #include "syntax/PathSpans.hpp"
 
 #include <cstdio>
-#include <exception>
 #include <string>
 #include <vector>
 
 namespace
 {
-int g_Failures = 0;
 auto Joined(const std::string& text, const std::vector<Agni::Span>& spans) -> std::string
 {
     std::string out;
@@ -22,36 +20,29 @@ auto Joined(const std::string& text, const std::vector<Agni::Span>& spans) -> st
     }
     return out;
 }
-void Expect(const std::string& text, const std::string& expected)
+void Expect(const std::string& text, const std::string& expected, int& failures)
 {
     const auto k_Got = Joined(text, Agni::ModuleDeclarationPath(text));
     if (k_Got != expected)
     {
         std::fprintf(stderr, "'%s': expected '%s', got '%s'\n", text.c_str(), expected.c_str(), k_Got.c_str());
-        ++g_Failures;
+        ++failures;
     }
 }
 } // namespace
 
 auto main() -> int
 {
-    try
-    {
-        Expect("module main;\nfn main() {}\n", "main");
-        Expect("// The module entry.\n/// doc\nmodule app::cli;\n", "app::cli");
-        Expect("fn main(): i32 {\n    let v = s.module::x;\n}\n", "");
-        Expect("\"module\" module x;", "");
-        Expect("fn main() {}\nmodule late;\n", ""); // not first: never the declaration
-        Expect("", "");
-    }
-    catch (const std::exception& error)
-    {
-        std::fprintf(stderr, "resolution-spans: %s\n", error.what());
-        return 1;
-    }
-    if (g_Failures == 0)
+    int failures = 0;
+    Expect("module main;\nfn main() {}\n", "main", failures);
+    Expect("// The module entry.\n/// doc\nmodule app::cli;\n", "app::cli", failures);
+    Expect("fn main(): i32 {\n    let v = s.module::x;\n}\n", "", failures);
+    Expect("\"module\" module x;", "", failures);
+    Expect("fn main() {}\nmodule late;\n", "", failures); // not first: never the declaration
+    Expect("", "", failures);
+    if (failures == 0)
     {
         std::puts("resolution-spans: ok");
     }
-    return g_Failures == 0 ? 0 : 1;
+    return failures == 0 ? 0 : 1;
 }

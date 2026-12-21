@@ -28,8 +28,8 @@ class CapabilityGraph
     struct Entry
     {
         std::variant<Structure*, Enumeration*> m_Item;
-        bool m_Interior;
-        bool m_NoPadding;
+        bool m_Interior = false;
+        bool m_NoPadding = false;
     };
     std::vector<Entry> m_Entries;
     std::shared_ptr<CapFormulaGraph> m_FormulaGraph;

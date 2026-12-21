@@ -3,8 +3,8 @@
 #include "lsp/IntervalIndex.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <random>
-#include <stdexcept>
 #include <vector>
 
 namespace
@@ -14,7 +14,9 @@ void Require(bool value, const char* message)
 {
     if (!value)
     {
-        throw std::runtime_error(message);
+        std::fprintf(stderr, "FAIL: %s\n", message);
+        std::fflush(stderr);
+        std::exit(1);
     }
 }
 auto Brute(const std::vector<IntervalIndex::Entry>& entries, size_t offset) -> std::vector<size_t>
@@ -82,14 +84,6 @@ void Run()
 
 auto main() -> int
 {
-    try
-    {
-        Run();
-    }
-    catch (const std::exception& error)
-    {
-        std::fprintf(stderr, "FAIL: %s\n", error.what());
-        return 1;
-    }
+    Run();
     return 0;
 }

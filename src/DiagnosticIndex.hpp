@@ -1,6 +1,6 @@
+#pragma once
 // The diagnostic registry lives in diagnostic_index.inc. The generator resolves chapter links.
 // `agni explain` and the language server (diagnostic link, hover) read it.
-#pragma once
 #include <optional>
 #include <string>
 #include <string_view>
@@ -38,5 +38,5 @@ auto ExplainMarkdown(const DiagnosticExplanation& explanation, std::string_view 
 // else the index row (`13-diagnostics.md#code-index`).
 auto ManualLink(const DiagnosticExplanation& explanation) -> std::string;
 // `agni explain CODE`: prints to stdout; 0 on success, 1 for an unknown code, 2 for bad usage.
-auto RunExplain(int argc, char** argv) -> int;
+auto RunExplain(int argc, const char* const* argv) -> int;
 } // namespace Agni

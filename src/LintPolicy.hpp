@@ -18,7 +18,7 @@ namespace Agni
 enum class Idiom : size_t
 {
     LastCoreRule = 7,
-#define AGNI_IDIOM(name, code, severity, description) name,
+#define AGNI_IDIOM(enumName, name, code, severity, description) enumName,
 #include "lint_idioms.def"
 #include "lint_quality.def"
 #undef AGNI_IDIOM

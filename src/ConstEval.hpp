@@ -50,9 +50,10 @@ struct Value
     std::vector<Value> m_Parts;
     std::optional<std::string> m_Text = std::nullopt;
     Value() = default;
-    Value(Wide b) : m_Bits(b)
+    Value(Wide b) // NOLINT(google-explicit-constructor): scalars read as values
+        : m_Bits(b)
     {
-    } // NOLINT(google-explicit-constructor): scalars read as values
+    }
 };
 
 struct Outcome

@@ -34,11 +34,11 @@ constexpr Rule k_Rules[] = {
      LintLevel::Warn, LintLevel::Warn},
     {"W0928", "unexplained_error_discard", "Discarded result error without an explanation", LintLevel::Warn,
      LintLevel::Warn},
-#define AGNI_IDIOM(name, code, severity, description)                                                                  \
+#define AGNI_IDIOM(enumName, name, code, severity, description)                                                        \
     {#code, #name, description, LintLevel::severity, LintLevel::severity},
 #include "lint_idioms.def"
 #undef AGNI_IDIOM
-#define AGNI_IDIOM(name, code, severity, description)                                                                  \
+#define AGNI_IDIOM(enumName, name, code, severity, description)                                                        \
     {#code, #name, description, LintLevel::Off, LintLevel::Off, LintLevel::severity},
 #include "lint_quality.def"
 #undef AGNI_IDIOM
@@ -784,7 +784,7 @@ auto DescribeLintPolicy(const LintPolicy& policy, const Fs::path& file, bool jso
         const auto k_Level = k_Levels[static_cast<size_t>(setting.m_Level)];
         if (json)
         {
-            out << (i ? "," : "") << Agni::Support::JsonString(std::string(k_Rules[i].m_Name)) << ":{\"code\":\""
+            out << (i ? "," : "") << Agni::Support::JsonString(k_Rules[i].m_Name) << ":{\"code\":\""
                 << k_Rules[i].m_Code << "\",\"level\":\"" << k_Level
                 << "\",\"locked\":" << (setting.m_Level == LintLevel::Forbid ? "true" : "false")
                 << ",\"origin\":" << Agni::Support::JsonString(setting.m_Origin) << '}';

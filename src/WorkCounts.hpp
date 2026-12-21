@@ -17,6 +17,7 @@ struct BuildWork
     }
 };
 
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables) -- thread-local active work counters.
 inline thread_local BuildWork* g_ActiveWork = nullptr;
 class WorkScope
 {

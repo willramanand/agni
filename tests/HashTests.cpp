@@ -88,6 +88,8 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -102,9 +104,9 @@
 #include <mutex>
 #include <optional>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <tuple>
 #include <utility>
@@ -130,12 +132,27 @@ namespace
 namespace Fs = std::filesystem;
 using namespace Agni;
 
+[[noreturn]]
+void Fail(const std::string& message)
+{
+    std::printf("FAIL: %s\n", message.c_str());
+    std::fflush(stdout);
+    std::exit(1);
+}
+
 void Require(bool condition, const std::string& message)
 {
     if (!condition)
     {
-        throw std::runtime_error(message);
+        Fail(message);
     }
+}
+
+auto DigestToBytes(const Digest& key) -> std::string
+{
+    std::string out(key.size(), '\0');
+    std::memcpy(out.data(), key.data(), key.size());
+    return out;
 }
 
 auto Pattern(size_t size) -> std::string
@@ -154,8 +171,8 @@ auto BytesHex(const unsigned char* data, size_t size) -> std::string
     std::string out;
     for (size_t i = 0; i < size; ++i)
     {
-        out += k_Digits[data[i] >> 4];
-        out += k_Digits[data[i] & 15];
+        out += k_Digits[static_cast<unsigned char>(data[i]) >> 4U];
+        out += k_Digits[static_cast<unsigned char>(data[i]) & 15U];
     }
     return out;
 }
@@ -191,7 +208,8 @@ struct Scanner
         {
             ++m_At;
         }
-        size_t value = 0, digits = 0;
+        size_t value = 0;
+        size_t digits = 0;
         for (; m_At < m_Text.size() && m_Text[m_At] >= '0' && m_Text[m_At] <= '9'; ++m_At, ++digits)
         {
             value = value * 10 + static_cast<size_t>(m_Text[m_At] - '0');
@@ -247,7 +265,8 @@ auto Vectors(const Fs::path& file) -> int
         Require(ToHex(KeyedHash(k_Key, k_Input)) == k_ExpectKeyed.substr(0, 64), "keyed" + k_Where);
         for (const size_t k_Chunk : {size_t{1}, size_t{7}, size_t{64}, size_t{1023}, size_t{4096}})
         {
-            Hasher plain, keyed(k_Key);
+            Hasher plain;
+            Hasher keyed(k_Key);
             for (size_t at = 0; at < k_Input.size(); at += k_Chunk)
             {
                 const auto k_Piece = std::string_view(k_Input).substr(at, k_Chunk);
@@ -300,7 +319,7 @@ auto Stream(const Fs::path& scratch) -> int
     // file_fingerprint streams 64 KiB buffers: cross a buffer boundary.
     Fs::create_directories(scratch);
     const auto k_File = scratch / "stream.bin";
-    const auto k_Big = Pattern((size_t{1} << 16) * 2 + 1025);
+    const auto k_Big = Pattern((size_t{1} << 16U) * 2 + 1025);
     {
         std::ofstream out(k_File, std::ios::binary);
         out.write(k_Big.data(), static_cast<std::streamsize>(k_Big.size()));
@@ -318,7 +337,7 @@ void SetSecretFile(const Fs::path& path)
 #ifdef _WIN32
     Require(_putenv_s("AGNI_INTERNAL_CACHE_SECRET_FILE", path.string().c_str()) == 0, "putenv");
 #else
-    require(::setenv("AGNI_INTERNAL_CACHE_SECRET_FILE", path.c_str(), 1) == 0, "setenv");
+    Require(::setenv("AGNI_INTERNAL_CACHE_SECRET_FILE", path.c_str(), 1) == 0, "setenv");
 #endif
 }
 
@@ -330,7 +349,8 @@ auto FileBytes(const Fs::path& path) -> std::string
 
 void WriteBytes(const Fs::path& path, const std::string& bytes)
 {
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    std::ofstream out(path, static_cast<std::ios::openmode>(static_cast<unsigned>(std::ios::binary) |
+                                                            static_cast<unsigned>(std::ios::trunc)));
     out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
 }
 
@@ -339,31 +359,28 @@ auto LoadSecretOrThrow() -> Digest
     auto loaded = LoadOrCreateCacheSecret();
     if (!loaded)
     {
-        throw std::runtime_error(loaded.error());
+        Fail(loaded.error());
     }
     return *loaded;
 }
 
 auto Refuses(const std::string& needle) -> bool
 {
-    try
+    const auto k_Loaded = LoadOrCreateCacheSecret();
+    if (!k_Loaded)
     {
-        (void)LoadSecretOrThrow();
-    }
-    catch (const std::runtime_error& error)
-    {
-        if (std::string(error.what()).find(needle) != std::string::npos)
+        if (k_Loaded.error().find(needle) != std::string::npos)
         {
             return true;
         }
-        std::cout << "unexpected error: " << error.what() << '\n';
+        std::cout << "unexpected error: " << k_Loaded.error() << '\n';
     }
     return false;
 }
 
 auto AsBytes(const Digest& key) -> std::string
 {
-    return {reinterpret_cast<const char*>(key.data()), key.size()};
+    return DigestToBytes(key);
 }
 
 #ifdef _WIN32
@@ -379,7 +396,10 @@ void RequireOwnerOnly(const Fs::path& path, const std::string& what)
     const bool k_HaveUser = size != 0 && GetTokenInformation(token, TokenUser, buffer.data(), size, &size);
     CloseHandle(token);
     Require(k_HaveUser, "read token user");
-    PSID user = reinterpret_cast<TOKEN_USER*>(buffer.data())->User.Sid;
+    TOKEN_USER tokenUser{};
+    Require(sizeof(tokenUser) <= buffer.size(), "token user buffer size");
+    std::memcpy(&tokenUser, buffer.data(), sizeof(tokenUser));
+    PSID user = tokenUser.User.Sid;
 
     PSID owner = nullptr;
     PACL dacl = nullptr;
@@ -400,7 +420,14 @@ void RequireOwnerOnly(const Fs::path& path, const std::string& what)
     const auto* ace = static_cast<const ACCESS_ALLOWED_ACE*>(rawAce);
     Require(ace->Header.AceType == ACCESS_ALLOWED_ACE_TYPE, what + ": ACE must be an allow ACE");
     Require((ace->Header.AceFlags & INHERITED_ACE) == 0, what + ": ACE must not be inherited");
-    Require(EqualSid(const_cast<DWORD*>(&ace->SidStart), user), what + ": ACE must be for the current user");
+    BYTE sidCopy[SECURITY_MAX_SID_SIZE]{};
+    constexpr size_t k_SidOffset = offsetof(ACCESS_ALLOWED_ACE, SidStart);
+    const auto k_AceSize = static_cast<size_t>(ace->Header.AceSize);
+    Require(k_AceSize >= k_SidOffset, what + ": ACE smaller than SidStart offset");
+    const size_t k_SidSize = k_AceSize - k_SidOffset;
+    Require(k_SidSize <= sizeof(sidCopy), what + ": ACE SID too large");
+    std::memcpy(sidCopy, &ace->SidStart, k_SidSize);
+    Require(EqualSid(sidCopy, user), what + ": ACE must be for the current user");
     Require((ace->Mask & FILE_ALL_ACCESS) == FILE_ALL_ACCESS, what + ": ACE must grant full access");
 }
 #endif
@@ -415,51 +442,45 @@ auto SecretReuseChecks(const Fs::path& scratch) -> int
     const auto k_Key = LoadSecretOrThrow();
     size_t checks = 0;
 #ifndef _WIN32
-    for (const mode_t mode : std::initializer_list<mode_t>{0644, 0640, 0604, 0620, 0602})
+    for (const mode_t k_Mode : std::initializer_list<mode_t>{0644U, 0640U, 0604U, 0620U, 0602U})
     {
-        require(::chmod(key_file.c_str(), mode) == 0, "chmod key");
-        require(refuses("readable or writable by other users"),
-                "key mode " + std::to_string(mode) + " must be refused");
-        require(file_bytes(key_file) == as_bytes(key), "a refused key is left in place");
+        Require(::chmod(k_KeyFile.c_str(), k_Mode) == 0, "chmod key");
+        Require(Refuses("readable or writable by other users"),
+                "key mode " + std::to_string(k_Mode) + " must be refused");
+        Require(FileBytes(k_KeyFile) == AsBytes(k_Key), "a refused key is left in place");
         ++checks;
     }
-    require(::chmod(key_file.c_str(), 0600) == 0 && load_secret_or_throw() == key, "0600 key reused");
-    for (const mode_t mode : std::initializer_list<mode_t>{0770, 0707, 0730})
+    Require(::chmod(k_KeyFile.c_str(), 0600U) == 0 && LoadSecretOrThrow() == k_Key, "0600 key reused");
+    for (const mode_t k_Mode : std::initializer_list<mode_t>{0770U, 0707U, 0730U})
     {
-        require(::chmod(dir.c_str(), mode) == 0, "chmod dir");
-        require(refuses("writable by other users"), "directory mode " + std::to_string(mode) + " must be refused");
+        Require(::chmod(k_Dir.c_str(), k_Mode) == 0, "chmod dir");
+        Require(Refuses("writable by other users"), "directory mode " + std::to_string(k_Mode) + " must be refused");
         ++checks;
     }
     // Read-only for others is fine: they cannot swap the key (it stays 0600).
-    require(::chmod(dir.c_str(), 0755) == 0 && load_secret_or_throw() == key, "0755 directory reused");
-    require(::chmod(dir.c_str(), 0700) == 0, "chmod dir back");
+    Require(::chmod(k_Dir.c_str(), 0755U) == 0 && LoadSecretOrThrow() == k_Key, "0755 directory reused");
+    Require(::chmod(k_Dir.c_str(), 0700U) == 0, "chmod dir back");
     // A pre-existing group-writable directory is refused before a key is created in it.
-    const auto shared = scratch / "shared";
-    Fs::create_directories(shared);
-    require(::chmod(shared.c_str(), 0775) == 0, "chmod shared");
-    set_secret_file(shared / "cache-key");
-    require(refuses("writable by other users") && !Fs::exists(shared / "cache-key"),
+    const auto k_Shared = scratch / "shared";
+    Fs::create_directories(k_Shared);
+    Require(::chmod(k_Shared.c_str(), 0775U) == 0, "chmod shared");
+    SetSecretFile(k_Shared / "cache-key");
+    Require(Refuses("writable by other users") && !Fs::exists(k_Shared / "cache-key"),
             "no key is created in a group-writable directory");
     ++checks;
     if (::geteuid() == 0)
     {
         // Root can plant another user's key: refused by owner.
-        set_secret_file(key_file);
-        require(::chown(key_file.c_str(), 1, 1) == 0, "chown key");
-        require(refuses("owned by another user"), "a key owned by another user must be refused");
+        SetSecretFile(k_KeyFile);
+        Require(::chown(k_KeyFile.c_str(), 1, 1) == 0, "chown key");
+        Require(Refuses("owned by another user"), "a key owned by another user must be refused");
         // sudo keeping HOME: root must not be told to remove the user's key (D62).
-        std::string message;
-        try
-        {
-            (void)load_secret_or_throw();
-        }
-        catch (const std::runtime_error& error)
-        {
-            message = error.what();
-        }
-        require(message.find("XDG_CACHE_HOME") != std::string::npos && message.find("remove it") == std::string::npos,
-                "root is pointed at a cache of its own, not at removing the key: " + message);
-        require(::chown(key_file.c_str(), 0, 0) == 0, "chown key back");
+        const auto k_Loaded = LoadOrCreateCacheSecret();
+        const std::string k_Message = k_Loaded ? std::string{} : k_Loaded.error();
+        Require(k_Message.find("XDG_CACHE_HOME") != std::string::npos &&
+                    k_Message.find("remove it") == std::string::npos,
+                "root is pointed at a cache of its own, not at removing the key: " + k_Message);
+        Require(::chown(k_KeyFile.c_str(), 0, 0) == 0, "chown key back");
         ++checks;
     }
 #else
@@ -515,9 +536,9 @@ auto Secret(const Fs::path& scratch) -> int
     Require(k_Created != Digest{}, "create: key must not be all zero");
 #ifndef _WIN32
     struct stat info{};
-    require(::stat(key_file.c_str(), &info) == 0 && (info.st_mode & 0777) == 0600,
+    Require(::stat(k_KeyFile.c_str(), &info) == 0 && (static_cast<unsigned>(info.st_mode) & 0777U) == 0600U,
             "create: key file mode must be 0600");
-    require(::stat(dir.c_str(), &info) == 0 && (info.st_mode & 0777) == 0700,
+    Require(::stat(k_Dir.c_str(), &info) == 0 && (static_cast<unsigned>(info.st_mode) & 0777U) == 0700U,
             "create: key directory mode must be 0700");
 #else
     RequireOwnerOnly(k_KeyFile, "create");
@@ -569,13 +590,14 @@ auto Secret(const Fs::path& scratch) -> int
                 threads.emplace_back(
                     [&, i]
                     {
-                        try
+                        const auto k_Loaded = LoadOrCreateCacheSecret();
+                        if (k_Loaded)
                         {
-                            results[i] = LoadSecretOrThrow();
+                            results[i] = *k_Loaded;
                         }
-                        catch (const std::exception& error)
+                        else
                         {
-                            errors[i] = error.what();
+                            errors[i] = k_Loaded.error();
                         }
                     });
             }
@@ -662,7 +684,8 @@ void IndexIndependent(Program& program)
     const auto k_ImportsRes = DeepImportOrder(program, importer);
     Require(k_ImportsRes.has_value(), "deep_import_order failed");
     const auto& imports = *k_ImportsRes;
-    const size_t k_A = std::min(imports[0], imports[1]), k_B = std::max(imports[0], imports[1]);
+    const size_t k_A = std::min(imports[0], imports[1]);
+    const size_t k_B = std::max(imports[0], imports[1]);
     std::swap(program.m_Units[k_A], program.m_Units[k_B]);
     const auto k_Remap = [&](size_t index)
     {
@@ -736,31 +759,42 @@ void ManifestFormat(const Digest& secret)
     written.m_Cgus.push_back({TestKey(50), TestKey(51), k_ObjectSizeLimit});
     written.m_Cgus.push_back({TestKey(60), TestKey(61), 0});
     written.m_Executable = TestKey(200);
-    const auto k_Text = FormatManifest(secret, written).value();
-    const auto k_Read = ParseManifest(secret, k_Text);
-    Require(k_Read && k_Read->m_Cgus.size() == written.m_Cgus.size(), "manifest round trip");
+    const auto k_TextOpt = FormatManifest(secret, written);
+    if (!k_TextOpt)
+    {
+        Fail("format manifest failed");
+    }
+    const auto& text = *k_TextOpt;
+    const auto k_ReadOpt = ParseManifest(secret, text);
+    if (!k_ReadOpt)
+    {
+        Fail("manifest round trip");
+    }
+    const auto& read = *k_ReadOpt;
+    Require(read.m_Cgus.size() == written.m_Cgus.size(), "manifest round trip");
     for (size_t i = 0; i < written.m_Cgus.size(); ++i)
     {
-        Require(k_Read->m_Cgus[i].m_Key == written.m_Cgus[i].m_Key &&
-                    k_Read->m_Cgus[i].m_Digest == written.m_Cgus[i].m_Digest &&
-                    k_Read->m_Cgus[i].m_Size == written.m_Cgus[i].m_Size,
+        Require(read.m_Cgus[i].m_Key == written.m_Cgus[i].m_Key &&
+                    read.m_Cgus[i].m_Digest == written.m_Cgus[i].m_Digest &&
+                    read.m_Cgus[i].m_Size == written.m_Cgus[i].m_Size,
                 "manifest entry round trip");
     }
-    Require(k_Read->m_Executable == written.m_Executable, "manifest exe round trip");
+    Require(read.m_Executable == written.m_Executable, "manifest exe round trip");
     Require(ParseManifest(secret, SignedManifest(secret, "exe " + ToHex(TestKey(9)) + "\n")).has_value(),
             "a manifest without CGUs is valid");
-    Require(!ParseManifest(TestKey(77), k_Text), "another secret's manifest must be refused");
+    Require(!ParseManifest(TestKey(77), text), "another secret's manifest must be refused");
     // Every single-byte change (MAC, header or body) is refused.
-    for (size_t at = 0; at < k_Text.size(); ++at)
+    for (size_t at = 0; at < text.size(); ++at)
     {
-        auto damaged = k_Text;
-        damaged[at] = static_cast<char>(damaged[at] ^ 0x01);
+        auto damaged = text;
+        damaged[at] = static_cast<char>(static_cast<unsigned char>(damaged[at]) ^ 0x01U);
         Require(!ParseManifest(secret, damaged), "flipped byte " + std::to_string(at));
     }
-    Require(!ParseManifest(secret, k_Text + "x"), "trailing byte");
-    Require(!ParseManifest(secret, k_Text.substr(0, k_Text.size() - 1)), "truncated");
+    Require(!ParseManifest(secret, text + "x"), "trailing byte");
+    Require(!ParseManifest(secret, text.substr(0, text.size() - 1)), "truncated");
     Require(!ParseManifest(secret, ""), "empty");
-    const auto k_Key = ToHex(TestKey(1)), k_Digest = ToHex(TestKey(2));
+    const auto k_Key = ToHex(TestKey(1));
+    const auto k_Digest = ToHex(TestKey(2));
     const auto k_Exe = "exe " + ToHex(TestKey(3)) + "\n";
     const auto k_Line = [&](const std::string& k, const std::string& d, const std::string& size)
     {
@@ -790,13 +824,13 @@ void ManifestFormat(const Digest& secret)
         Require(!ParseManifest(secret, SignedManifest(secret, k_Body)), "grammar: " + k_Name);
     }
     // Over the read bound: refused before the MAC is computed.
-    std::string padded = k_Text;
+    std::string padded = text;
     padded.resize(ManifestSizeBound(k_ManifestEntryLimit) + 1, 'x');
     Require(!ParseManifest(secret, padded), "oversized manifest");
     // D61: the byte bound follows the entry bound the reader passes.
-    Require(ParseManifest(secret, k_Text, 5) && !ParseManifest(secret, k_Text, 4),
+    Require(ParseManifest(secret, text, 5) && !ParseManifest(secret, text, 4),
             "entry bound: 5 entries read with a bound of 5, refused with 4");
-    padded = k_Text;
+    padded = text;
     padded.resize(ManifestSizeBound(5) + 1, 'x');
     Require(!ParseManifest(secret, padded, 5), "oversized for its entry bound");
     // 13 shortest entries fit the byte bound of 12: the entry count alone refuses them.
@@ -813,13 +847,13 @@ void ManifestFormat(const Digest& secret)
                 ManifestReadEntries(k_ManifestEntryLimit / 2) == k_ManifestEntryLimit &&
                 ManifestReadEntries(k_ManifestEntryLimit + 5) == k_ManifestEntryLimit,
             "read entries: max(2 x CGUs, ceiling), at most the entry limit");
-    Require(ManifestSizeBound(ManifestReadEntries(1)) <= size_t{16} << 20,
+    Require(ManifestSizeBound(ManifestReadEntries(1)) <= size_t{16} << 20U,
             "a small program reads at most 16 MiB of manifest");
     // Over the entry limit nothing is formatted (the parser would refuse it).
     Manifest huge;
     huge.m_Cgus.resize(k_ManifestEntryLimit + 1);
     Require(!FormatManifest(secret, huge), "a manifest over the entry limit is not written");
-    std::cout << "ok manifest format: " << k_Text.size() << " bytes, " << k_Grammar.size() << " grammar cases\n";
+    std::cout << "ok manifest format: " << text.size() << " bytes, " << k_Grammar.size() << " grammar cases\n";
 }
 // A copies body MAC'd under `secret` exactly as format_copies does.
 auto SignedCopies(const Digest& secret, const std::string& body) -> std::string
@@ -835,11 +869,16 @@ void CopiesFormat(const Digest& secret, const Fs::path& directory)
         {TestKey(1), {"engine.big", "engine.small"}}, {TestKey(2), {}}, {TestKey(3), {"x"}}};
     const auto k_Text = FormatCopies(secret, k_Written);
     const auto k_Bound = CopiesSizeBound(3);
-    const auto k_Read = ParseCopies(secret, k_Text, k_Bound);
-    Require(k_Read && k_Read->size() == k_Written.size(), "copies round trip");
+    const auto k_ReadOpt = ParseCopies(secret, k_Text, k_Bound);
+    if (!k_ReadOpt)
+    {
+        Fail("copies round trip");
+    }
+    const auto& read = *k_ReadOpt;
+    Require(read.size() == k_Written.size(), "copies round trip");
     for (size_t i = 0; i < k_Written.size(); ++i)
     {
-        Require((*k_Read)[i].m_Base == k_Written[i].m_Base && (*k_Read)[i].m_Callees == k_Written[i].m_Callees,
+        Require(read[i].m_Base == k_Written[i].m_Base && read[i].m_Callees == k_Written[i].m_Callees,
                 "copies record round trip");
     }
     Require(ParseCopies(secret, SignedCopies(secret, ""), k_Bound).has_value(), "no records is valid");
@@ -847,7 +886,7 @@ void CopiesFormat(const Digest& secret, const Fs::path& directory)
     for (size_t at = 0; at < k_Text.size(); ++at)
     {
         auto damaged = k_Text;
-        damaged[at] = static_cast<char>(damaged[at] ^ 0x01);
+        damaged[at] = static_cast<char>(static_cast<unsigned char>(damaged[at]) ^ 0x01U);
         Require(!ParseCopies(secret, damaged, k_Bound), "copies flipped byte " + std::to_string(at));
     }
     Require(!ParseCopies(secret, k_Text + "x", k_Bound), "copies trailing byte");
@@ -880,8 +919,8 @@ void CopiesFormat(const Digest& secret, const Fs::path& directory)
     {
         Require(!ParseCopies(secret, SignedCopies(secret, k_Body), k_Bound), "copies grammar: " + k_Name);
     }
-    Require(CopiesSizeBound(0) == size_t{16} << 20 && CopiesSizeBound(1000) == size_t{1000} << 16 &&
-                CopiesSizeBound(std::numeric_limits<size_t>::max()) > (size_t{16} << 20),
+    Require(CopiesSizeBound(0) == size_t{16} << 20U && CopiesSizeBound(1000) == size_t{1000} << 16U &&
+                CopiesSizeBound(std::numeric_limits<size_t>::max()) > (size_t{16} << 20U),
             "copies bound: max(16 MiB, 64 KiB x CGUs), no overflow");
     // The writer keeps current records first, skips ones the grammar cannot hold, and retains
     // previous records of other bases only.
@@ -889,11 +928,16 @@ void CopiesFormat(const Digest& secret, const Fs::path& directory)
                                             {TestKey(2), {"b", "a"}}, // unsorted: dropped
                                             {TestKey(1), {"c"}}};     // repeated base: dropped
     const std::vector<CopyRecord> k_Previous{{TestKey(1), {"old"}}, {TestKey(4), {"kept"}}};
-    const auto k_Next = NextCopies(k_Current, &k_Previous, 3).value();
-    Require(k_Next.size() == 2 && k_Next[0].m_Base == TestKey(1) && k_Next[0].m_Callees[0] == "a" &&
-                k_Next[1].m_Base == TestKey(4),
+    const auto k_NextOpt = NextCopies(k_Current, &k_Previous, 3);
+    if (!k_NextOpt)
+    {
+        Fail("next copies failed");
+    }
+    const auto& next = *k_NextOpt;
+    Require(next.size() == 2 && next[0].m_Base == TestKey(1) && next[0].m_Callees[0] == "a" &&
+                next[1].m_Base == TestKey(4),
             "next copies: current first, malformed dropped, previous of other bases kept");
-    const std::vector<CopyRecord> k_Oversized{{TestKey(1), {std::string(size_t{17} << 20, 'n')}}};
+    const std::vector<CopyRecord> k_Oversized{{TestKey(1), {std::string(size_t{17} << 20U, 'n')}}};
     Require(!NextCopies(k_Oversized, nullptr, 1), "copies over the bound are not written");
     // read_copies: a file round trips; missing, directory and oversized files are nothing.
     Fs::create_directories(directory);
@@ -929,15 +973,15 @@ void ManifestRetentionOrder()
     for (size_t i = 0; i < 10000; ++i)
     {
         Digest k{};
-        k[0] = static_cast<unsigned char>(i & 0xff);
-        k[1] = static_cast<unsigned char>(i >> 8);
+        k[0] = static_cast<unsigned char>(static_cast<unsigned>(i) & 0xffU);
+        k[1] = static_cast<unsigned char>(static_cast<unsigned>(i) >> 8U);
         k[2] = 1;
         many.m_Cgus.push_back({k, k, 1});
     }
     const auto k_Capped = NextManifest(k_Current, TestKey(99), &many);
     Require(k_Capped.m_Cgus.size() == ManifestRetention(2) && ManifestRetention(2) == 4096,
             "retention: capped at 4096 for a small build");
-    Require(ManifestRetention(30000) == 100000 && ManifestRetention(size_t{1} << 40) == 100000, "retention ceiling");
+    Require(ManifestRetention(30000) == 100000 && ManifestRetention(size_t{1} << 40U) == 100000, "retention ceiling");
     Require(NextManifest({{TestKey(1), {}, 1}, {TestKey(1), {}, 2}}, {}, nullptr).m_Cgus.size() == 1,
             "retention: a repeated current key is written once");
     std::cout << "ok manifest retention\n";
@@ -1035,33 +1079,43 @@ void InputManifestFormat(const Digest& secret, const Fs::path& directory)
 {
     const auto k_Written = SampleInput();
     const auto k_Bound = InputManifestSizeBound();
-    const auto k_Text = FormatInputManifest(secret, k_Written, k_Bound).value();
-    const auto k_Read = ParseInputManifest(secret, k_Text, k_Bound);
-    Require(k_Read && k_Read->m_Context == k_Written.m_Context && k_Read->m_Output == k_Written.m_Output &&
-                k_Read->m_CguManifest == k_Written.m_CguManifest && k_Read->m_CguCount == k_Written.m_CguCount &&
-                k_Read->m_Executable == k_Written.m_Executable,
+    const auto k_TextOpt = FormatInputManifest(secret, k_Written, k_Bound);
+    if (!k_TextOpt)
+    {
+        Fail("format input manifest failed");
+    }
+    const auto& text = *k_TextOpt;
+    const auto k_ReadOpt = ParseInputManifest(secret, text, k_Bound);
+    if (!k_ReadOpt)
+    {
+        Fail("input manifest header round trip");
+    }
+    const auto& read = *k_ReadOpt;
+    Require(read.m_Context == k_Written.m_Context && read.m_Output == k_Written.m_Output &&
+                read.m_CguManifest == k_Written.m_CguManifest && read.m_CguCount == k_Written.m_CguCount &&
+                read.m_Executable == k_Written.m_Executable,
             "input manifest header round trip");
-    Require(k_Read->m_Files.size() == k_Written.m_Files.size() && k_Read->m_Probes == k_Written.m_Probes,
+    Require(read.m_Files.size() == k_Written.m_Files.size() && read.m_Probes == k_Written.m_Probes,
             "input manifest records round trip");
     for (size_t i = 0; i < k_Written.m_Files.size(); ++i)
     {
-        Require(k_Read->m_Files[i].m_Path == k_Written.m_Files[i].m_Path &&
-                    k_Read->m_Files[i].m_Size == k_Written.m_Files[i].m_Size &&
-                    k_Read->m_Files[i].m_Digest == k_Written.m_Files[i].m_Digest,
+        Require(read.m_Files[i].m_Path == k_Written.m_Files[i].m_Path &&
+                    read.m_Files[i].m_Size == k_Written.m_Files[i].m_Size &&
+                    read.m_Files[i].m_Digest == k_Written.m_Files[i].m_Digest,
                 "input file round trip (length-prefixed paths carry any byte)");
     }
-    Require(!ParseInputManifest(TestKey(77), k_Text, k_Bound), "another secret's input manifest must be refused");
-    for (size_t at = 0; at < k_Text.size(); ++at)
+    Require(!ParseInputManifest(TestKey(77), text, k_Bound), "another secret's input manifest must be refused");
+    for (size_t at = 0; at < text.size(); ++at)
     {
-        auto damaged = k_Text;
-        damaged[at] = static_cast<char>(damaged[at] ^ 0x01);
+        auto damaged = text;
+        damaged[at] = static_cast<char>(static_cast<unsigned char>(damaged[at]) ^ 0x01U);
         Require(!ParseInputManifest(secret, damaged, k_Bound), "input manifest flipped byte " + std::to_string(at));
     }
-    Require(!ParseInputManifest(secret, k_Text + "x", k_Bound), "input: trailing byte");
-    Require(!ParseInputManifest(secret, k_Text.substr(0, k_Text.size() - 1), k_Bound), "input: truncated");
+    Require(!ParseInputManifest(secret, text + "x", k_Bound), "input: trailing byte");
+    Require(!ParseInputManifest(secret, text.substr(0, text.size() - 1), k_Bound), "input: truncated");
     Require(!ParseInputManifest(secret, "", k_Bound), "input: empty");
     // The CGU manifest's MAC domain must not authenticate an input manifest body.
-    const auto k_Body = k_Text.substr(k_Text.find('\n', 22) + 1);
+    const auto k_Body = text.substr(text.find('\n', 22) + 1);
     {
         Hasher mac(secret);
         mac.Update("crux-cgu-manifest-mac-1\n").Update(k_Body);
@@ -1112,10 +1166,10 @@ void InputManifestFormat(const Digest& secret, const Fs::path& directory)
         Require(!ParseInputManifest(secret, SignedInput(secret, k_CaseBody), k_Bound), "input grammar: " + k_Name);
     }
     // Bounds: refused before the MAC over max_bytes; nothing over the bound is written.
-    Require(!ParseInputManifest(secret, k_Text, k_Text.size() - 1) && ParseInputManifest(secret, k_Text, k_Text.size()),
+    Require(!ParseInputManifest(secret, text, text.size() - 1) && ParseInputManifest(secret, text, text.size()),
             "input: the byte bound is exact");
-    Require(!FormatInputManifest(secret, k_Written, k_Text.size() - 1) &&
-                FormatInputManifest(secret, k_Written, k_Text.size()),
+    Require(!FormatInputManifest(secret, k_Written, text.size() - 1) &&
+                FormatInputManifest(secret, k_Written, text.size()),
             "input: nothing over the bound is formatted");
     auto unwritable = k_Written;
     unwritable.m_Files.clear();
@@ -1130,9 +1184,9 @@ void InputManifestFormat(const Digest& secret, const Fs::path& directory)
     Fs::remove_all(directory);
     Fs::create_directories(directory / "dir");
     const auto k_FilePath = directory / "input-manifest";
-    WriteBytes(k_FilePath, k_Text);
+    WriteBytes(k_FilePath, text);
     Require(ReadInputManifest(secret, k_FilePath, k_Bound).has_value(), "input: read back");
-    Require(!ReadInputManifest(secret, k_FilePath, k_Text.size() - 1), "input: read over bound");
+    Require(!ReadInputManifest(secret, k_FilePath, text.size() - 1), "input: read over bound");
     Require(!ReadInputManifest(secret, directory / "dir", k_Bound), "input: directory refused");
     Require(!ReadInputManifest(secret, directory / "missing", k_Bound), "input: missing");
     // Probe replay answers what the loader recorded.
@@ -1152,7 +1206,7 @@ void InputManifestFormat(const Digest& secret, const Fs::path& directory)
                 EvaluateProbe({InputProbe::Kind::Canonical, k_Bytes(directory / "b.agni"), "", ""}) == "!",
             "probe replay");
     Fs::remove_all(directory);
-    std::cout << "ok input manifest format: " << k_Text.size() << " bytes, " << k_Grammar.size() << " grammar cases\n";
+    std::cout << "ok input manifest format: " << text.size() << " bytes, " << k_Grammar.size() << " grammar cases\n";
 }
 auto SignedSummary(const Digest& secret, const std::string& body) -> std::string
 {
@@ -1182,7 +1236,7 @@ void SummarySizeFormat(const Digest& secret, const Fs::path& directory)
     for (size_t at = 0; at < k_Text.size(); ++at)
     {
         auto damaged = k_Text;
-        damaged[at] = static_cast<char>(damaged[at] ^ 0x01);
+        damaged[at] = static_cast<char>(static_cast<unsigned char>(damaged[at]) ^ 0x01U);
         Require(!ParseSummarySize(secret, damaged), "forged size byte " + std::to_string(at));
     }
     for (size_t keep = 0; keep < k_Text.size(); ++keep)
@@ -1237,7 +1291,7 @@ void SummaryFormat(const Digest& secret)
     for (size_t at = 0; at < k_Text.size(); ++at)
     {
         auto damaged = k_Text;
-        damaged[at] = static_cast<char>(damaged[at] ^ 0x01);
+        damaged[at] = static_cast<char>(static_cast<unsigned char>(damaged[at]) ^ 0x01U);
         Require(!ParseSummaries(secret, damaged, k_Text.size()), "forged byte " + std::to_string(at));
     }
     for (size_t keep = 0; keep < k_Text.size(); ++keep)
@@ -1247,12 +1301,14 @@ void SummaryFormat(const Digest& secret)
     Require(!ParseSummaries(secret, k_Text, k_Text.size() - 1), "over the read bound");
     Require(ParseSummaries(secret, SignedSummary(secret, ""), 1024).has_value(), "empty body is valid");
     // Authenticated but malformed: the grammar is strict even under a valid MAC.
-    const auto k_P = ToHex(TestKey(5)), k_I = ToHex(TestKey(6)) + ' ' + ToHex(TestKey(7));
-    const auto k_Q = ToHex(TestKey(10)), k_J = ToHex(TestKey(6)) + ' ' + ToHex(TestKey(12));
+    const auto k_P = ToHex(TestKey(5));
+    const auto k_I = ToHex(TestKey(6)) + ' ' + ToHex(TestKey(7));
+    const auto k_Q = ToHex(TestKey(10));
+    const auto k_J = ToHex(TestKey(6)) + ' ' + ToHex(TestKey(12));
     Require(ParseSummaries(secret,
                            SignedSummary(secret, "unit " + k_P + ' ' + k_I + " 1\nfn 0 - 0:4294967295 1:a\nunit " +
                                                      k_Q + ' ' + k_J + " 0\n"),
-                           1 << 20)
+                           1U << 20U)
                 .has_value(),
             "span at the offset limit, shared input digest");
     const std::map<std::string, std::string> k_Bad = {
@@ -1289,12 +1345,12 @@ void SummaryFormat(const Digest& secret)
     Require(ParseSummaries(secret,
                            SignedSummary(secret, "unit " + k_P + ' ' + k_I + " 1\nfn 0 - - 1:a\ndep " + k_Q + "\ndep " +
                                                      ToHex(TestKey(13)) + '\n'),
-                           1 << 20)
+                           1U << 20U)
                 .has_value(),
             "copy deps after the fn lines");
     for (const auto& [k_Name, k_Body] : k_Bad)
     {
-        Require(!ParseSummaries(secret, SignedSummary(secret, k_Body), 1 << 20), "summary grammar: " + k_Name);
+        Require(!ParseSummaries(secret, SignedSummary(secret, k_Body), 1U << 20U), "summary grammar: " + k_Name);
     }
     std::printf("ok summary format: %zu bytes, %zu grammar cases\n", k_Text.size(), k_Bad.size());
 }
@@ -1306,7 +1362,7 @@ void SummaryFxFormat(const Digest& secret, const Fs::path& directory)
         auto res = ParseSummariesChecked(k, bytes, maxBytes);
         if (!res)
         {
-            throw res.error();
+            Fail("unexpected SummaryStale in ParseSummariesChecked");
         }
         return *res;
     };
@@ -1315,30 +1371,21 @@ void SummaryFxFormat(const Digest& secret, const Fs::path& directory)
         auto res = ReadSummariesChecked(k, file, sizeFile);
         if (!res)
         {
-            throw res.error();
+            Fail("unexpected SummaryStale in ReadSummariesChecked");
         }
         return *res;
     };
     const auto k_EnterUnitChecked = [&](BodySummaries& bs, Program& prog, size_t idx)
     {
-        auto res = bs.EnterUnit(prog, idx, ParseLazyBody);
-        if (!res)
+        const auto k_Res = bs.EnterUnit(prog, idx, ParseLazyBody);
+        if (!k_Res)
         {
-            throw res.error();
+            Fail("unexpected SummaryStale in EnterUnit");
         }
     };
     const auto k_ExpectStale = [&](const std::string& label, auto&& fn)
     {
-        bool caught = false;
-        try
-        {
-            fn();
-        }
-        catch (const SummaryStale&)
-        {
-            caught = true;
-        }
-        Require(caught, "expected SummaryStale for " + label);
+        Require(!fn(), "expected SummaryStale for " + label);
     };
 
     SummaryFile written;
@@ -1382,7 +1429,7 @@ void SummaryFxFormat(const Digest& secret, const Fs::path& directory)
     k_ExpectStale("oversize disk read",
                   [&]
                   {
-                      (void)k_ReadChecked(secret, directory / "s4", directory / "s4.size");
+                      return ReadSummariesChecked(secret, directory / "s4", directory / "s4.size").has_value();
                   });
     Fs::remove_all(directory);
 
@@ -1390,16 +1437,16 @@ void SummaryFxFormat(const Digest& secret, const Fs::path& directory)
     k_ExpectStale("foreign key",
                   [&]
                   {
-                      (void)k_ParseChecked(TestKey(77), k_Text, k_Text.size());
+                      return ParseSummariesChecked(TestKey(77), k_Text, k_Text.size()).has_value();
                   });
     for (size_t at = 0; at < k_Text.size(); ++at)
     {
         auto damaged = k_Text;
-        damaged[at] = static_cast<char>(damaged[at] ^ 0x01);
+        damaged[at] = static_cast<char>(static_cast<unsigned char>(damaged[at]) ^ 0x01U);
         k_ExpectStale("tampered byte " + std::to_string(at),
                       [&]
                       {
-                          (void)k_ParseChecked(secret, damaged, k_Text.size());
+                          return ParseSummariesChecked(secret, damaged, k_Text.size()).has_value();
                       });
     }
     for (size_t keep = 0; keep < k_Text.size(); ++keep)
@@ -1407,41 +1454,44 @@ void SummaryFxFormat(const Digest& secret, const Fs::path& directory)
         k_ExpectStale("truncated to " + std::to_string(keep),
                       [&]
                       {
-                          (void)k_ParseChecked(secret, k_Text.substr(0, keep), k_Text.size());
+                          return ParseSummariesChecked(secret, k_Text.substr(0, keep), k_Text.size()).has_value();
                       });
     }
     k_ExpectStale("read bound exceeded",
                   [&]
                   {
-                      (void)k_ParseChecked(secret, k_Text, k_Text.size() - 1);
+                      return ParseSummariesChecked(secret, k_Text, k_Text.size() - 1).has_value();
                   });
 
     // Version compatibility: v3 & v4 read cleanly without sdep; cross-version MAC & unsupported
     // headers fail.
     const auto k_P = ToHex(TestKey(30));
     const auto k_I = ToHex(TestKey(31)) + ' ' + ToHex(TestKey(32));
-    const auto k_V3Ok = k_ParseChecked(secret, SignedSummary(secret, "unit " + k_P + ' ' + k_I + " 0\n"), 1 << 20);
+    const auto k_V3Ok = k_ParseChecked(secret, SignedSummary(secret, "unit " + k_P + ' ' + k_I + " 0\n"), 1U << 20U);
     Require(k_V3Ok.m_Units.size() == 1 && k_V3Ok.m_Units[0].m_Effects.empty(), "v3 compat without fx");
-    const auto k_V4Ok =
-        k_ParseChecked(secret, SignedSummaryV4(secret, "unit " + k_P + ' ' + k_I + " 0\nfx tuple 0: 0: 0\n"), 1 << 20);
+    const auto k_V4Ok = k_ParseChecked(
+        secret, SignedSummaryV4(secret, "unit " + k_P + ' ' + k_I + " 0\nfx tuple 0: 0: 0\n"), 1U << 20U);
     Require(k_V4Ok.m_Units.size() == 1 && k_V4Ok.m_Units[0].m_Effects.size() == 1 &&
                 k_V4Ok.m_Units[0].m_SurfaceDeps.empty(),
             "v4 compat without sdep");
     k_ExpectStale("v3 with fx rejected",
                   [&]
                   {
-                      (void)k_ParseChecked(
-                          secret, SignedSummary(secret, "unit " + k_P + ' ' + k_I + " 0\nfx tuple 0: 0: 0\n"), 1 << 20);
+                      return ParseSummariesChecked(
+                                 secret, SignedSummary(secret, "unit " + k_P + ' ' + k_I + " 0\nfx tuple 0: 0: 0\n"),
+                                 1U << 20U)
+                          .has_value();
                   });
     k_ExpectStale("v4 with sdep rejected",
                   [&]
                   {
                       const auto k_K = ToHex(TestKey(34));
-                      (void)k_ParseChecked(secret,
-                                           SignedSummaryV4(secret, "unit " + k_P + ' ' + k_I + " 0\nsdep " + k_K +
-                                                                       " 1 0 " + k_K + ' ' + k_K + ' ' + k_K + ' ' +
-                                                                       k_K + '\n'),
-                                           1 << 20);
+                      return ParseSummariesChecked(secret,
+                                                   SignedSummaryV4(secret, "unit " + k_P + ' ' + k_I + " 0\nsdep " +
+                                                                               k_K + " 1 0 " + k_K + ' ' + k_K + ' ' +
+                                                                               k_K + ' ' + k_K + '\n'),
+                                                   1U << 20U)
+                          .has_value();
                   });
     k_ExpectStale("v4 mac on v3 header",
                   [&]
@@ -1449,8 +1499,9 @@ void SummaryFxFormat(const Digest& secret, const Fs::path& directory)
                       Hasher mac(secret);
                       const std::string k_Body = "unit " + k_P + ' ' + k_I + " 0\n";
                       mac.Update("crux-summary-mac-4\n").Update(k_Body);
-                      (void)k_ParseChecked(secret, "crux-summary-3\nmac " + mac.GetHexDigest() + '\n' + k_Body,
-                                           1 << 20);
+                      return ParseSummariesChecked(secret, "crux-summary-3\nmac " + mac.GetHexDigest() + '\n' + k_Body,
+                                                   1U << 20U)
+                          .has_value();
                   });
     k_ExpectStale("v4 mac on v5 header",
                   [&]
@@ -1458,8 +1509,9 @@ void SummaryFxFormat(const Digest& secret, const Fs::path& directory)
                       Hasher mac(secret);
                       const std::string k_Body = "unit " + k_P + ' ' + k_I + " 0\n";
                       mac.Update("crux-summary-mac-4\n").Update(k_Body);
-                      (void)k_ParseChecked(secret, "crux-summary-5\nmac " + mac.GetHexDigest() + '\n' + k_Body,
-                                           1 << 20);
+                      return ParseSummariesChecked(secret, "crux-summary-5\nmac " + mac.GetHexDigest() + '\n' + k_Body,
+                                                   1U << 20U)
+                          .has_value();
                   });
     k_ExpectStale("unknown v6 header",
                   [&]
@@ -1467,8 +1519,9 @@ void SummaryFxFormat(const Digest& secret, const Fs::path& directory)
                       Hasher mac(secret);
                       const std::string k_Body = "unit " + k_P + ' ' + k_I + " 0\n";
                       mac.Update("crux-summary-mac-5\n").Update(k_Body);
-                      (void)k_ParseChecked(secret, "crux-summary-6\nmac " + mac.GetHexDigest() + '\n' + k_Body,
-                                           1 << 20);
+                      return ParseSummariesChecked(secret, "crux-summary-6\nmac " + mac.GetHexDigest() + '\n' + k_Body,
+                                                   1U << 20U)
+                          .has_value();
                   });
 
     // Authenticated malformed, oversized, unbalanced, and misordered fx lines -> SummaryStale.
@@ -1508,7 +1561,7 @@ void SummaryFxFormat(const Digest& secret, const Fs::path& directory)
         k_ExpectStale("fx grammar: " + k_Name,
                       [&]
                       {
-                          (void)k_ParseChecked(secret, SignedSummaryV4(secret, k_Body), 1 << 20);
+                          return ParseSummariesChecked(secret, SignedSummaryV4(secret, k_Body), 1U << 20U).has_value();
                       });
     }
 
@@ -1572,7 +1625,7 @@ void SummaryFxFormat(const Digest& secret, const Fs::path& directory)
         k_ExpectStale("null replay_effect on non-empty effects",
                       [&]
                       {
-                          k_EnterUnitChecked(bs, prog, 0);
+                          return bs.EnterUnit(prog, 0, ParseLazyBody).has_value();
                       });
         Require(!bs.Skips(0), "null replay_effect must not mark unit skipped");
 
@@ -1584,7 +1637,7 @@ void SummaryFxFormat(const Digest& secret, const Fs::path& directory)
         k_ExpectStale("failing replay_effect",
                       [&]
                       {
-                          k_EnterUnitChecked(bs, prog, 0);
+                          return bs.EnterUnit(prog, 0, ParseLazyBody).has_value();
                       });
         Require(!bs.Skips(0), "failing replay_effect must not mark unit skipped");
 
@@ -1614,7 +1667,7 @@ void SummaryReachFormat(const Digest& secret, const Fs::path& directory)
     const auto k_P = ToHex(TestKey(5));
     const std::string k_Valid = k_SignedReach("unit " + k_P + " 1\nfn 3:foo 1 1\nc 3:bar\nt 3:Baz\n");
     const auto k_Parsed = ParseSummaryReach(secret, k_Valid, k_Valid.size());
-    const std::string k_Pbytes(reinterpret_cast<const char*>(TestKey(5).data()), TestKey(5).size());
+    const std::string k_Pbytes = DigestToBytes(TestKey(5));
     Require(k_Parsed && k_Parsed->m_Units.size() == 1 &&
                 k_Parsed->m_Units.at(k_Pbytes).at("foo").m_Callees == std::vector<std::string>{"bar"} &&
                 k_Parsed->m_Units.at(k_Pbytes).at("foo").m_NominalTypes == std::vector<std::string>{"Baz"},
@@ -1624,7 +1677,7 @@ void SummaryReachFormat(const Digest& secret, const Fs::path& directory)
     for (size_t at = 0; at < k_Valid.size(); ++at)
     {
         auto damaged = k_Valid;
-        damaged[at] = static_cast<char>(damaged[at] ^ 0x01);
+        damaged[at] = static_cast<char>(static_cast<unsigned char>(damaged[at]) ^ 0x01U);
         Require(!ParseSummaryReach(secret, damaged, k_Valid.size()), "forged summary_reach byte " + std::to_string(at));
     }
     // 2. Truncated file / payload.
@@ -1642,7 +1695,7 @@ void SummaryReachFormat(const Digest& secret, const Fs::path& directory)
     };
     for (const auto& [k_Name, k_Body] : k_BadCounts)
     {
-        Require(!ParseSummaryReach(secret, k_SignedReach(k_Body), 1 << 20), "summary_reach bounds: " + k_Name);
+        Require(!ParseSummaryReach(secret, k_SignedReach(k_Body), 1U << 20U), "summary_reach bounds: " + k_Name);
     }
     // 4. Oversize payload & file on disk exceeding max_bytes.
     Require(!ParseSummaryReach(secret, k_Valid, k_Valid.size() - 1), "summary_reach over memory bound");
@@ -1661,16 +1714,7 @@ void SplitSurfaceFormat(const Digest& secret, const Fs::path& directory)
 {
     const auto k_ExpectStale = [&](const std::string& label, auto&& fn)
     {
-        bool caught = false;
-        try
-        {
-            fn();
-        }
-        catch (const SummaryStale&)
-        {
-            caught = true;
-        }
-        Require(caught, "split-surface expected SummaryStale for " + label);
+        Require(!fn(), "split-surface expected SummaryStale for " + label);
     };
 
     const auto k_Base = ComputeSplitSurfaceHash("decl v1", "layout v1", "borrow v1", "inline v1");
@@ -1780,30 +1824,26 @@ void SplitSurfaceFormat(const Digest& secret, const Fs::path& directory)
     k_ExpectStale("v5 wrong secret",
                   [&]
                   {
-                      Require(!ParseSummariesChecked(TestKey(77), k_S5, k_S5.size()), "expected stale");
-                      throw SummaryStale{};
+                      return ParseSummariesChecked(TestKey(77), k_S5, k_S5.size()).has_value();
                   });
     k_ExpectStale("v5 trailing garbage",
                   [&]
                   {
-                      Require(!ParseSummariesChecked(secret, k_S5 + "junk\n", k_S5.size() + 5), "expected stale");
-                      throw SummaryStale{};
+                      return ParseSummariesChecked(secret, k_S5 + "junk\n", k_S5.size() + 5).has_value();
                   });
     k_ExpectStale("v5 max_bytes exceeded",
                   [&]
                   {
-                      Require(!ParseSummariesChecked(secret, k_S5, k_S5.size() - 1), "expected stale");
-                      throw SummaryStale{};
+                      return ParseSummariesChecked(secret, k_S5, k_S5.size() - 1).has_value();
                   });
     for (size_t at = 0; at < k_S5.size(); at += std::max<size_t>(1, k_S5.size() / 40))
     {
         auto damaged = k_S5;
-        damaged[at] = static_cast<char>(damaged[at] ^ 0x01);
+        damaged[at] = static_cast<char>(static_cast<unsigned char>(damaged[at]) ^ 0x01U);
         k_ExpectStale("v5 tamper @" + std::to_string(at),
                       [&]
                       {
-                          Require(!ParseSummariesChecked(secret, damaged, k_S5.size()), "expected stale");
-                          throw SummaryStale{};
+                          return ParseSummariesChecked(secret, damaged, k_S5.size()).has_value();
                       });
     }
     for (size_t keep = 0; keep < k_S5.size(); keep += std::max<size_t>(1, k_S5.size() / 24))
@@ -1811,8 +1851,7 @@ void SplitSurfaceFormat(const Digest& secret, const Fs::path& directory)
         k_ExpectStale("v5 truncated @" + std::to_string(keep),
                       [&]
                       {
-                          Require(!ParseSummariesChecked(secret, k_S5.substr(0, keep), k_S5.size()), "expected stale");
-                          throw SummaryStale{};
+                          return ParseSummariesChecked(secret, k_S5.substr(0, keep), k_S5.size()).has_value();
                       });
     }
 
@@ -1839,10 +1878,7 @@ void SplitSurfaceFormat(const Digest& secret, const Fs::path& directory)
         k_ExpectStale("bad sdep: " + k_Name,
                       [&]
                       {
-                          if (!ParseSummariesChecked(secret, SignedSummaryV5(secret, k_Body), 1 << 20))
-                          {
-                              throw SummaryStale{};
-                          }
+                          return ParseSummariesChecked(secret, SignedSummaryV5(secret, k_Body), 1U << 20U).has_value();
                       });
     }
 
@@ -1888,9 +1924,7 @@ void SplitSurfaceFormat(const Digest& secret, const Fs::path& directory)
             bs.m_Loaded.m_Units = {rec};
             bs.Index();
             bs.Begin(prog);
-            bs.m_CurrentSurfaceStates.emplace(
-                std::string(reinterpret_cast<const char*>(k_UpstreamKey.data()), k_UpstreamKey.size()),
-                std::make_pair(curSurf, curRep));
+            bs.m_CurrentSurfaceStates.emplace(DigestToBytes(k_UpstreamKey), std::make_pair(curSurf, curRep));
             Require(bs.EnterUnit(prog, 0, ParseLazyBody).has_value(), "EnterUnit succeeded");
 
             // A one-unit recheck clears stale edges. A summary hit retains its cached masks.
@@ -1947,7 +1981,7 @@ void SplitSurfaceFormat(const Digest& secret, const Fs::path& directory)
         bs.m_StdLoaded.m_Units = {k_Candidate(3, false)};
         bs.Index();
         const Digest k_Shared = UnitSurfaceKey(prog, 3);
-        const std::string k_Key(reinterpret_cast<const char*>(k_Shared.data()), k_Shared.size());
+        const std::string k_Key = DigestToBytes(k_Shared);
         bs.Begin(prog);
         Require(bs.EnterUnit(prog, 0, ParseLazyBody).has_value(), "EnterUnit succeeded");
         Require(bs.m_Used[0] == &bs.m_Loaded.m_Units[1] && bs.m_SplitSurfaceCutoffs == 1,
@@ -1977,20 +2011,22 @@ void SplitSurfaceFormat(const Digest& secret, const Fs::path& directory)
     const Fs::path k_SdepFile = directory / (ToHex(sdm.m_SlotKey) + ".sdep");
     const auto k_SdmRead = ReadSurfaceDeps(secret, k_SdepFile, SurfaceDepSizeBound(16));
     Require(k_SdmRead && *k_SdmRead == sdm, "SurfaceDepManifest round-trip");
-    const auto k_SdmBytes = FormatSurfaceDeps(secret, sdm);
-    Require(k_SdmBytes.has_value(), "format_surface_deps");
-    Require(!ParseSurfaceDeps(TestKey(77), *k_SdmBytes, k_SdmBytes->size()),
-            "SurfaceDepManifest wrong secret rejected");
-    Require(!ParseSurfaceDeps(secret, *k_SdmBytes + "x", k_SdmBytes->size() + 1),
-            "SurfaceDepManifest trailing rejected");
-    Require(!ParseSurfaceDeps(secret, k_SdmBytes->substr(0, k_SdmBytes->size() - 1), k_SdmBytes->size()),
-            "SurfaceDepManifest truncation rejected");
-    Require(!ParseSurfaceDeps(secret, *k_SdmBytes, k_SdmBytes->size() - 1),
-            "SurfaceDepManifest oversize bound rejected");
+    const auto k_SdmBytesOpt = FormatSurfaceDeps(secret, sdm);
+    if (!k_SdmBytesOpt.has_value())
     {
-        auto damaged = *k_SdmBytes;
-        damaged[damaged.size() / 2] ^= 0x01;
-        Require(!ParseSurfaceDeps(secret, damaged, k_SdmBytes->size()), "SurfaceDepManifest byte tamper rejected");
+        Fail("format_surface_deps");
+    }
+    const auto& sdmBytes = *k_SdmBytesOpt;
+    Require(!ParseSurfaceDeps(TestKey(77), sdmBytes, sdmBytes.size()), "SurfaceDepManifest wrong secret rejected");
+    Require(!ParseSurfaceDeps(secret, sdmBytes + "x", sdmBytes.size() + 1), "SurfaceDepManifest trailing rejected");
+    Require(!ParseSurfaceDeps(secret, sdmBytes.substr(0, sdmBytes.size() - 1), sdmBytes.size()),
+            "SurfaceDepManifest truncation rejected");
+    Require(!ParseSurfaceDeps(secret, sdmBytes, sdmBytes.size() - 1), "SurfaceDepManifest oversize bound rejected");
+    {
+        auto damaged = sdmBytes;
+        damaged[damaged.size() / 2] =
+            static_cast<char>(static_cast<unsigned char>(damaged[damaged.size() / 2]) ^ 0x01U);
+        Require(!ParseSurfaceDeps(secret, damaged, sdmBytes.size()), "SurfaceDepManifest byte tamper rejected");
     }
 
     Fs::remove_all(directory);
@@ -2090,11 +2126,11 @@ auto Workers(const Fs::path& /*unused*/) -> int
 {
     Require(Agni::AvailableCpus() >= 1, "workers: available_cpus() is 0");
     Require(Agni::PhysicalCpus() >= 1, "workers: physical_cpus() is 0");
-    const size_t k_Def = Agni::DefaultWorkers(1u << 20);
+    const size_t k_Def = Agni::DefaultWorkers(1U << 20U);
     Require(k_Def >= 1 && k_Def <= Agni::AvailableCpus(),
             "workers: default_workers(huge) out of [1, available_cpus()]");
-    const size_t k_Cg0 = Agni::DefaultCodegenWorkers(1u << 20, 0);
-    const size_t k_Cg2 = Agni::DefaultCodegenWorkers(1u << 20, 2);
+    const size_t k_Cg0 = Agni::DefaultCodegenWorkers(1U << 20U, 0);
+    const size_t k_Cg2 = Agni::DefaultCodegenWorkers(1U << 20U, 2);
     Require(k_Cg0 >= 1 && k_Cg0 <= Agni::AvailableCpus(), "workers: default_codegen_workers(O0) out of range");
     Require(k_Cg2 >= 1 && k_Cg2 <= Agni::AvailableCpus(), "workers: default_codegen_workers(O2) out of range");
     Require(Agni::DefaultCodegenWorkers(64, 0, 5) == 5, "workers: explicit_jobs override ignored");
@@ -2105,7 +2141,7 @@ auto Workers(const Fs::path& /*unused*/) -> int
     cpu_set_t one;
     CPU_ZERO(&one);
     cpu_set_t current;
-    require(sched_getaffinity(0, sizeof current, &current) == 0, "workers: sched_getaffinity");
+    Require(sched_getaffinity(0, sizeof(current), &current) == 0, "workers: sched_getaffinity");
     for (int cpu = 0; cpu < CPU_SETSIZE; ++cpu)
     {
         if (CPU_ISSET(cpu, &current))
@@ -2114,7 +2150,7 @@ auto Workers(const Fs::path& /*unused*/) -> int
             break;
         }
     }
-    require(sched_setaffinity(0, sizeof one, &one) == 0, "workers: sched_setaffinity");
+    Require(sched_setaffinity(0, sizeof(one), &one) == 0, "workers: sched_setaffinity");
 #else
     std::printf("ok workers (no affinity API checked)\n");
     return 0;
@@ -2208,10 +2244,10 @@ auto JobserverLeak(const Fs::path& path) -> int
 {
     // Intentionally leak held JobserverSlot locks by terminating without running destructors:
     // the OS kernel must immediately reclaim every LockFileEx / flock lock.
-    auto* server = new Agni::Jobserver(path, 3);
-    Require(server->Enabled(), "jobserver-leak: server not enabled");
-    auto* slots = new Agni::JobserverSlot(*server, 3);
-    Require(slots->Count() == 3, "jobserver-leak: failed to acquire all 3 slots");
+    static Agni::Jobserver server(path, 3);
+    Require(server.Enabled(), "jobserver-leak: server not enabled");
+    static const Agni::JobserverSlot k_Slots(server, 3);
+    Require(k_Slots.Count() == 3, "jobserver-leak: failed to acquire all 3 slots");
 #ifdef _WIN32
     TerminateProcess(GetCurrentProcess(), 0);
 #endif
@@ -2275,12 +2311,18 @@ auto TestJobserver(const Fs::path& path) -> int
         const Agni::JobserverSlot k_Held(server, 2);
         Require(k_Held.Count() == 2, "jobserver: expected 2 slots held");
         auto s1 = server.TryAcquireOne();
-        Require(s1.has_value(), "jobserver: expected 1 remaining slot via try_acquire_one");
+        if (!s1.has_value())
+        {
+            Fail("jobserver: expected 1 remaining slot via try_acquire_one");
+        }
         const auto k_S2 = server.TryAcquireOne();
         Require(!k_S2.has_value(), "jobserver: expected no remaining slot via try_acquire_one");
         server.ReleaseOne(*s1);
         auto s3 = server.TryAcquireOne();
-        Require(s3.has_value(), "jobserver: expected released slot to be re-acquirable");
+        if (!s3.has_value())
+        {
+            Fail("jobserver: expected released slot to be re-acquirable");
+        }
         server.ReleaseOne(*s3);
     }
     std::printf("ok jobserver\n");
@@ -2359,11 +2401,11 @@ void SetEnvVar(const char* name, const char* value)
 #else
     if (!value || *value == '\0')
     {
-        require(::unsetenv(name) == 0, std::string("unsetenv ") + name);
+        Require(::unsetenv(name) == 0, std::string("unsetenv ") + name);
     }
     else
     {
-        require(::setenv(name, value, 1) == 0, std::string("setenv ") + name);
+        Require(::setenv(name, value, 1) == 0, std::string("setenv ") + name);
     }
 #endif
 }
@@ -2392,14 +2434,13 @@ void BackdateMtimeAndCtime(const Fs::path& path, int secondsAgo)
 #else
     // POSIX ctime cannot be backdated. StatIndex compares wall timestamps, so a
     // monotonic sleep alone can end inside the guard after a VM clock correction.
-    using namespace std::chrono;
-    const auto clean_after = system_clock::now() + milliseconds(2150);
-    const auto deadline = steady_clock::now() + seconds(15);
-    while (system_clock::now() < clean_after)
+    const auto k_CleanAfter = std::chrono::system_clock::now() + std::chrono::milliseconds(2150);
+    const auto k_Deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+    while (std::chrono::system_clock::now() < k_CleanAfter)
     {
-        require(steady_clock::now() < deadline, "backdate: wall clock did not advance");
-        std::this_thread::sleep_for(
-            std::min(clean_after - system_clock::now(), system_clock::duration(milliseconds(2150))));
+        Require(std::chrono::steady_clock::now() < k_Deadline, "backdate: wall clock did not advance");
+        std::this_thread::sleep_for(std::min(k_CleanAfter - std::chrono::system_clock::now(),
+                                             std::chrono::system_clock::duration(std::chrono::milliseconds(2150))));
     }
 #endif
 }
@@ -2413,26 +2454,30 @@ auto StatIndexTests(const Fs::path& scratch) -> int
     const StatIndexEntry k_Sample{"/tmp/sample.agni",
                                   FileStatMeta{42, 1001, 0, 123, 1700000000000000000LL, 1700000000000000123LL},
                                   HashBytes("abc"), ProductDigest(k_Secret, "abc")};
-    const auto k_Formatted = FormatStatIndex(k_Secret, {k_Sample});
-    Require(k_Formatted.has_value(), "stat-index: format failed");
-    const auto k_Parsed = ParseStatIndex(k_Secret, *k_Formatted);
+    const auto k_FormattedOpt = FormatStatIndex(k_Secret, {k_Sample});
+    if (!k_FormattedOpt.has_value())
+    {
+        Fail("stat-index: format failed");
+    }
+    const auto& formatted = *k_FormattedOpt;
+    const auto k_Parsed = ParseStatIndex(k_Secret, formatted);
     Require(k_Parsed.has_value() && k_Parsed->size() == 1 && (*k_Parsed)[0] == k_Sample,
             "stat-index: round-trip mismatch");
     // Tampered MAC.
     {
-        std::string bad = *k_Formatted;
+        std::string bad = formatted;
         const auto k_Pos = bad.find("mac ");
         Require(k_Pos != std::string::npos, "stat-index: missing mac line");
         bad[k_Pos + 4] = bad[k_Pos + 4] == '0' ? '1' : '0';
         Require(!ParseStatIndex(k_Secret, bad).has_value(), "stat-index: tampered MAC accepted");
     }
     // Wrong secret.
-    Require(!ParseStatIndex(HashBytes("wrong-secret"), *k_Formatted).has_value(), "stat-index: wrong secret accepted");
+    Require(!ParseStatIndex(HashBytes("wrong-secret"), formatted).has_value(), "stat-index: wrong secret accepted");
     // Truncated payload.
-    Require(!ParseStatIndex(k_Secret, std::string_view(*k_Formatted).substr(0, k_Formatted->size() / 2)).has_value(),
+    Require(!ParseStatIndex(k_Secret, std::string_view(formatted).substr(0, formatted.size() / 2)).has_value(),
             "stat-index: truncated payload accepted");
     // Oversized file limit.
-    Require(!ParseStatIndex(k_Secret, *k_Formatted, k_Formatted->size() - 1).has_value(),
+    Require(!ParseStatIndex(k_Secret, formatted, formatted.size() - 1).has_value(),
             "stat-index: oversized file accepted");
     // Forged huge count (valid MAC, count exceeds remaining bytes -> rejected before reserve).
     {
@@ -2451,12 +2496,20 @@ auto StatIndexTests(const Fs::path& scratch) -> int
         StatIndex idx(k_Secret, k_IndexFile, false);
         bool hit = true;
         const auto k_D1 = idx.ProductDigestOf(k_Target, 1024, &hit);
-        Require(k_D1.has_value() && !hit && DigestEqual(k_D1->m_Digest, ProductDigest(k_Secret, "hello")),
+        if (!k_D1.has_value())
+        {
+            Fail("stat-index: fresh file failed");
+        }
+        Require(!hit && DigestEqual(k_D1->m_Digest, ProductDigest(k_Secret, "hello")),
                 "stat-index: fresh file must miss and hash accurately");
         // Racily-clean file (< 2s old) must NOT be persisted or trusted on immediate re-check.
         WriteBytes(k_Target, "world"); // exact same size, within racily-clean window!
         const auto k_D2 = idx.ProductDigestOf(k_Target, 1024, &hit);
-        Require(k_D2.has_value() && !hit && DigestEqual(k_D2->m_Digest, ProductDigest(k_Secret, "world")),
+        if (!k_D2.has_value())
+        {
+            Fail("stat-index: racily-clean same-size edit failed");
+        }
+        Require(!hit && DigestEqual(k_D2->m_Digest, ProductDigest(k_Secret, "world")),
                 "stat-index: racily-clean same-size edit must invalidate");
         Require(MatchesCachedProduct(k_Secret, &idx, k_Target, 5, *k_D2) &&
                     !MatchesCachedProduct(k_Secret, &idx, k_Target, 5, *k_D1) &&
@@ -2586,7 +2639,7 @@ auto StdlibCacheTests(const Fs::path& scratch) -> int
     // Tamper 1 byte in cached .obj (same size!) -> must reject, AND re-publishing must self-heal.
     {
         std::string tampered = k_Payload;
-        tampered[0] ^= 0x01;
+        tampered[0] = static_cast<char>(static_cast<unsigned char>(tampered[0]) ^ 0x01U);
         WriteBytes(k_CachedObj, tampered);
         Require(!k_Cache.MaterializeObject(k_CguKey, scratch / "dest_bad1.o").has_value(),
                 "stdlib-cache: tampered .obj accepted");
@@ -2628,9 +2681,9 @@ auto StdlibCacheTests(const Fs::path& scratch) -> int
         SetEnvVar("AGNI_STD_CACHE_MAX_MIB", "0");
         Require(ResolveStdlibCacheMaxBytes() == 0, "stdlib-cache: MAX_MIB=0 must disable cap (unlimited)");
         SetEnvVar("AGNI_STD_CACHE_MAX_MIB", "16");
-        Require(ResolveStdlibCacheMaxBytes() == (uint64_t{16} << 20), "stdlib-cache: MAX_MIB=16 must return 16 MiB");
+        Require(ResolveStdlibCacheMaxBytes() == (uint64_t{16} << 20U), "stdlib-cache: MAX_MIB=16 must return 16 MiB");
         SetEnvVar("AGNI_STD_CACHE_MAX_MIB", "1048576"); // exactly 1 TiB (allowed upper bound)
-        Require(ResolveStdlibCacheMaxBytes() == (uint64_t{1048576} << 20),
+        Require(ResolveStdlibCacheMaxBytes() == (uint64_t{1048576} << 20U),
                 "stdlib-cache: MAX_MIB=1048576 (1 TiB) must succeed");
         for (const char* bad : {"abc", "-5", "1048577", "99999999999999999999", "016"})
         {
@@ -2679,7 +2732,7 @@ auto StdlibCacheTests(const Fs::path& scratch) -> int
         }
         const auto k_Rejected = PrepareStdBundle(k_Secret, "x86_64-unknown-linux-gnu", "x86_64", badMembers,
                                                  scratch / "bundle-cache-reject", scratch / "bundle-stage-reject.a",
-                                                 nullptr, /*coff_indexed=*/false);
+                                                 nullptr, /*coffIndexed=*/false);
         Require(!k_Rejected.has_value(), "std-bundle: prepare_std_bundle must refuse member whose "
                                          "on-disk bytes do not match product_digest");
     }
@@ -2689,12 +2742,12 @@ auto StdlibCacheTests(const Fs::path& scratch) -> int
         auto pushLe16 = [](std::string& s, uint16_t v)
         {
             s.push_back(static_cast<char>(v & 0xFFU));
-            s.push_back(static_cast<char>((v >> 8U) & 0xFFU));
+            s.push_back(static_cast<char>((static_cast<unsigned>(v) >> 8U) & 0xFFU));
         };
         auto pushLe32 = [](std::string& s, uint32_t v)
         {
             s.push_back(static_cast<char>(v & 0xFFU));
-            s.push_back(static_cast<char>((v >> 8U) & 0xFFU));
+            s.push_back(static_cast<char>((static_cast<unsigned>(v) >> 8U) & 0xFFU));
             s.push_back(static_cast<char>((v >> 16U) & 0xFFU));
             s.push_back(static_cast<char>((v >> 24U) & 0xFFU));
         };
@@ -3086,7 +3139,7 @@ void CompilerIdentityTests(const Fs::path& scratch)
     {
         for (size_t i = 0; i < width; ++i)
         {
-            data.at(at + i) = static_cast<char>((value >> (i * 8)) & 255);
+            data.at(at + i) = static_cast<char>((value >> (i * 8U)) & 255U);
         }
     };
     std::string valid(1024, '\0');
@@ -3120,13 +3173,13 @@ void CompilerIdentityTests(const Fs::path& scratch)
     put(valid, 128 + 24, 384, 8);
     put(valid, 128 + 32, 9, 8);
     valid.replace(385, 7, ".cruxid");
-    constexpr size_t entry = 192;
-    constexpr size_t stride = 64;
-    put(valid, entry, 1, 4);
-    put(valid, entry + 4, 1, 4);
-    put(valid, entry + 8, 2, 8);
-    put(valid, entry + 24, 512, 8);
-    put(valid, entry + 32, 73, 8);
+    constexpr size_t k_Entry = 192;
+    constexpr size_t k_Stride = 64;
+    put(valid, k_Entry, 1, 4);
+    put(valid, k_Entry + 4, 1, 4);
+    put(valid, k_Entry + 8, 2, 8);
+    put(valid, k_Entry + 24, 512, 8);
+    put(valid, k_Entry + 32, 73, 8);
 #endif
     WriteBytes(k_File, valid);
     Require(CompilerHasIdentity(k_File, k_Id), "identity: valid record");
@@ -3171,15 +3224,15 @@ void CompilerIdentityTests(const Fs::path& scratch)
     k_Corrupt(k_Entry + 20, UINT32_MAX, 4);
     k_Corrupt(k_Entry + 36, 0xc0000040U, 4);
 #else
-    corrupt(40, UINT64_MAX, 8);
-    corrupt(60, UINT16_MAX, 2);
-    corrupt(62, 4, 2);
-    corrupt(128 + 32, UINT64_MAX, 8);
-    corrupt(128 + 24, UINT64_MAX, 8);
-    corrupt(entry, UINT32_MAX, 4);
-    corrupt(entry + 8, 3, 8);
-    corrupt(entry + 24, UINT64_MAX, 8);
-    corrupt(entry + 32, 74, 8);
+    k_Corrupt(40, UINT64_MAX, 8);
+    k_Corrupt(60, UINT16_MAX, 2);
+    k_Corrupt(62, 4, 2);
+    k_Corrupt(128 + 32, UINT64_MAX, 8);
+    k_Corrupt(128 + 24, UINT64_MAX, 8);
+    k_Corrupt(k_Entry, UINT32_MAX, 4);
+    k_Corrupt(k_Entry + 8, 3, 8);
+    k_Corrupt(k_Entry + 24, UINT64_MAX, 8);
+    k_Corrupt(k_Entry + 32, 74, 8);
 #endif
 #else
     (void)scratch;
@@ -3191,10 +3244,10 @@ auto DaemonTests(const Fs::path& scratch) -> int
     CompilerIdentityTests(scratch);
     const auto k_PushU32 = [](std::string& out, uint32_t v)
     {
-        out.push_back(static_cast<char>(v & 0xFFu));
-        out.push_back(static_cast<char>((v >> 8) & 0xFFu));
-        out.push_back(static_cast<char>((v >> 16) & 0xFFu));
-        out.push_back(static_cast<char>((v >> 24) & 0xFFu));
+        out.push_back(static_cast<char>(v & 0xFFU));
+        out.push_back(static_cast<char>((v >> 8U) & 0xFFU));
+        out.push_back(static_cast<char>((v >> 16U) & 0xFFU));
+        out.push_back(static_cast<char>((v >> 24U) & 0xFFU));
     };
 
     // 1. Wire framing round-trip for StatusResp, StopResp, CompileReq, CompileResp.
@@ -3209,9 +3262,15 @@ auto DaemonTests(const Fs::path& scratch) -> int
         stIn.m_Endpoint = "\\\\.\\pipe\\agni-daemon-test";
 
         const auto k_EncodedPayload = EncodeStatusResp(stIn);
-        Require(k_EncodedPayload.has_value(), "daemon: encode StatusResp payload");
+        if (!k_EncodedPayload.has_value())
+        {
+            Fail("daemon: encode StatusResp payload");
+        }
         const auto k_FrameBytes = EncodeDaemonFrame(DaemonMsgType::StatusResp, *k_EncodedPayload);
-        Require(k_FrameBytes.has_value(), "daemon: encode StatusResp frame failed");
+        if (!k_FrameBytes.has_value())
+        {
+            Fail("daemon: encode StatusResp frame failed");
+        }
 
         DaemonFrame decodedFrame;
         Require(DecodeDaemonFrame(*k_FrameBytes, decodedFrame), "daemon: decode StatusResp frame");
@@ -3227,9 +3286,15 @@ auto DaemonTests(const Fs::path& scratch) -> int
     }
     {
         const auto k_Payload = EncodeStopResp(true);
-        Require(k_Payload.has_value(), "daemon: encode StopResp payload");
+        if (!k_Payload.has_value())
+        {
+            Fail("daemon: encode StopResp payload");
+        }
         const auto k_FrameBytes = EncodeDaemonFrame(DaemonMsgType::StopResp, *k_Payload);
-        Require(k_FrameBytes.has_value(), "daemon: encode StopResp frame");
+        if (!k_FrameBytes.has_value())
+        {
+            Fail("daemon: encode StopResp frame");
+        }
         DaemonFrame decoded;
         Require(DecodeDaemonFrame(*k_FrameBytes, decoded) && decoded.m_Type == DaemonMsgType::StopResp,
                 "daemon: decode StopResp frame");
@@ -3247,9 +3312,15 @@ auto DaemonTests(const Fs::path& scratch) -> int
         reqIn.m_Env = {{"PATH", "/usr/bin"}, {"AGNI_STD_CACHE", "1"}};
 
         const auto k_Payload = EncodeCompileReq(reqIn);
-        Require(k_Payload.has_value(), "daemon: encode CompileReq payload");
+        if (!k_Payload.has_value())
+        {
+            Fail("daemon: encode CompileReq payload");
+        }
         const auto k_FrameBytes = EncodeDaemonFrame(DaemonMsgType::CompileReq, *k_Payload);
-        Require(k_FrameBytes.has_value(), "daemon: encode CompileReq frame");
+        if (!k_FrameBytes.has_value())
+        {
+            Fail("daemon: encode CompileReq frame");
+        }
         DaemonFrame decoded;
         Require(DecodeDaemonFrame(*k_FrameBytes, decoded) && decoded.m_Type == DaemonMsgType::CompileReq,
                 "daemon: decode CompileReq frame");
@@ -3282,9 +3353,15 @@ auto DaemonTests(const Fs::path& scratch) -> int
         respIn.m_StderrBytes = "warning: unused variable\n";
 
         const auto k_Payload = EncodeCompileResp(respIn);
-        Require(k_Payload.has_value(), "daemon: encode CompileResp payload");
+        if (!k_Payload.has_value())
+        {
+            Fail("daemon: encode CompileResp payload");
+        }
         const auto k_FrameBytes = EncodeDaemonFrame(DaemonMsgType::CompileResp, *k_Payload);
-        Require(k_FrameBytes.has_value(), "daemon: encode CompileResp frame");
+        if (!k_FrameBytes.has_value())
+        {
+            Fail("daemon: encode CompileResp frame");
+        }
         DaemonFrame decoded;
         Require(DecodeDaemonFrame(*k_FrameBytes, decoded) && decoded.m_Type == DaemonMsgType::CompileResp,
                 "daemon: decode CompileResp frame");
@@ -3333,7 +3410,10 @@ auto DaemonTests(const Fs::path& scratch) -> int
         Require(!DecodeDaemonFrame(oversizeHdr, out), "daemon: reject oversized header length");
         // Trailing bytes
         auto valid = EncodeDaemonFrame(DaemonMsgType::StatusReq, {});
-        Require(valid.has_value(), "daemon: encode StatusReq");
+        if (!valid.has_value())
+        {
+            Fail("daemon: encode StatusReq");
+        }
         valid->push_back('Z');
         Require(!DecodeDaemonFrame(*valid, out), "daemon: reject trailing bytes");
     }
@@ -3427,7 +3507,7 @@ auto DaemonTests(const Fs::path& scratch) -> int
         Require(k_Addr.starts_with("\\\\.\\pipe\\agni-daemon-"),
                 "daemon: Windows endpoint must be a named pipe under \\\\.\\pipe\\agni-daemon-");
 #else
-        require(addr.find("daemon-") != std::string::npos && addr.ends_with(".sock"),
+        Require(k_Addr.find("daemon-") != std::string::npos && k_Addr.ends_with(".sock"),
                 "daemon: POSIX endpoint must end with .sock");
 #endif
     }
@@ -3465,7 +3545,7 @@ auto DaemonTests(const Fs::path& scratch) -> int
         lru.Put("c", "333", 30);
         Require(lru.Size() == 3 && lru.TotalBytes() == 90, "daemon-lru: initial 3 entries");
         // Promote "a" to MRU so "b" is LRU.
-        auto* gotA = lru.Get("a");
+        const auto* gotA = lru.Get("a");
         Require(gotA != nullptr && *gotA == "111", "daemon-lru: get(a) promotes MRU");
         // Insert "d" (30 bytes) -> exceeds entry cap (3) and byte cap (100), evicts "b" (and "c"
         // for bytes).
@@ -3594,7 +3674,9 @@ auto DaemonTests(const Fs::path& scratch) -> int
                 "daemon-p6b: capture_stdio must clear tty flags");
         Require(std::find(k_ReqMerged.m_Argv.begin(), k_ReqMerged.m_Argv.end(), "--daemon") == k_ReqMerged.m_Argv.end(),
                 "daemon-p6b: --daemon must be stripped from request argv");
-        bool sawNoop = false, sawColor = false, sawDaemon = false;
+        bool sawNoop = false;
+        bool sawColor = false;
+        bool sawDaemon = false;
         for (const auto& [k_Ek, k_Ev] : k_ReqMerged.m_Env)
         {
             if (k_Ek == "AGNI_INTERNAL_NOOP_CHECKED" && k_Ev == "miss")
@@ -3688,7 +3770,10 @@ auto DaemonTests(const Fs::path& scratch) -> int
         releaseCompile.set_value();
         clientThread.join();
 
-        Require(k_MidStatus.has_value(), "daemon-p6b: STATUS must succeed while CompileReq is active");
+        if (!k_MidStatus.has_value())
+        {
+            Fail("daemon-p6b: STATUS must succeed while CompileReq is active");
+        }
         Require(k_StMs < 1000, "daemon-p6b: STATUS blocked behind active CompileReq");
         Require(k_MidStatus->m_CacheEntries == 7, "daemon-p6b: STATUS cache_entries mismatch");
         Require(compileOk.load() && compileResp.m_ExitCode == 0 && compileResp.m_StdoutBytes == "compiled-ok\n" &&
@@ -3717,7 +3802,8 @@ auto FastX64Tests(const Fs::path&) -> int
 
     const auto k_Rd16 = [](const std::string& s, size_t o) -> uint16_t
     {
-        return static_cast<uint16_t>(static_cast<uint8_t>(s[o]) | (static_cast<uint8_t>(s[o + 1]) << 8U));
+        return static_cast<uint16_t>(static_cast<unsigned>(static_cast<uint8_t>(s[o])) |
+                                     (static_cast<unsigned>(static_cast<uint8_t>(s[o + 1])) << 8U));
     };
     auto rd32 = [](const std::string& s, size_t o) -> uint32_t
     {
@@ -3779,9 +3865,14 @@ auto FastX64Tests(const Fs::path&) -> int
         }
         return out;
     };
-    bool sawGroup = false, sawSymtab = false, sawRela = false;
-    bool sawRodata = false, sawRelro = false, sawGotpcrelx = false;
-    bool sawEhFrame = false, sawRelaEhFrame = false;
+    bool sawGroup = false;
+    bool sawSymtab = false;
+    bool sawRela = false;
+    bool sawRodata = false;
+    bool sawRelro = false;
+    bool sawGotpcrelx = false;
+    bool sawEhFrame = false;
+    bool sawRelaEhFrame = false;
     uint32_t comdatRelaIdx = 0;
     std::vector<uint32_t> groupMembers;
     for (uint16_t i = 0; i < k_Shnum; ++i)
@@ -3890,7 +3981,12 @@ auto FastX64Tests(const Fs::path&) -> int
             }
             return out;
         };
-        uint64_t symOff = 0, symSz = 0, strOff = 0, strSz = 0, relaOff = 0, relaSz = 0;
+        uint64_t symOff = 0;
+        uint64_t symSz = 0;
+        uint64_t strOff = 0;
+        uint64_t strSz = 0;
+        uint64_t relaOff = 0;
+        uint64_t relaSz = 0;
         for (uint16_t i = 0; i < k_PShnum; ++i)
         {
             const size_t k_O = static_cast<size_t>(k_PShoff) + static_cast<size_t>(i) * 64U;
@@ -3912,7 +4008,8 @@ auto FastX64Tests(const Fs::path&) -> int
             }
         }
         Require(symSz > 0 && strSz > 0 && relaSz >= 48, "PIC vis ELF64 tables present");
-        bool sawExtGot = false, sawLocPc32 = false;
+        bool sawExtGot = false;
+        bool sawLocPc32 = false;
         for (uint64_t p = 0; p + 24 <= relaSz; p += 24)
         {
             const uint64_t k_Rinfo = k_Rd64(elf, static_cast<size_t>(relaOff + p + 8));
@@ -3968,8 +4065,13 @@ auto FastX64Tests(const Fs::path&) -> int
     {
         const auto& coff = k_A.m_DebugLinesCoff;
         const uint16_t k_Nsec = k_Rd16(coff, 2);
-        bool sawDebugT = false, sawDebugS = false, sawAssocDebugS = false;
-        bool hasF1 = false, hasF2 = false, hasF3 = false, hasF4 = false;
+        bool sawDebugT = false;
+        bool sawDebugS = false;
+        bool sawAssocDebugS = false;
+        bool hasF1 = false;
+        bool hasF2 = false;
+        bool hasF3 = false;
+        bool hasF4 = false;
         for (uint16_t s = 0; s < k_Nsec; ++s)
         {
             const size_t k_Sh = 20U + static_cast<size_t>(s) * 40U;
@@ -4050,7 +4152,11 @@ auto FastX64Tests(const Fs::path&) -> int
             }
             return out;
         };
-        bool sawLine = false, sawRelaLine = false, sawInfo = false, sawAbbrev = false, sawRanges = false;
+        bool sawLine = false;
+        bool sawRelaLine = false;
+        bool sawInfo = false;
+        bool sawAbbrev = false;
+        bool sawRanges = false;
         for (uint16_t i = 0; i < k_DShnum; ++i)
         {
             const size_t k_O = static_cast<size_t>(k_DShoff) + static_cast<size_t>(i) * 64U;
@@ -4125,7 +4231,10 @@ auto FastX64Tests(const Fs::path&) -> int
                     k_ExShoff + k_RealShnum * 64ULL == ex.size(),
                 "ELF64 section 0 sh_size/sh_link match full header table");
         bool sawShndx = false;
-        uint64_t symtabOffEx = 0, symtabSzEx = 0, shndxOffEx = 0, shndxSzEx = 0;
+        uint64_t symtabOffEx = 0;
+        uint64_t symtabSzEx = 0;
+        uint64_t shndxOffEx = 0;
+        uint64_t shndxSzEx = 0;
         for (uint64_t i = 0; i < k_RealShnum; ++i)
         {
             const auto k_Sh = static_cast<size_t>(k_ExShoff + i * 64ULL);
@@ -4145,7 +4254,8 @@ auto FastX64Tests(const Fs::path&) -> int
         Require(sawShndx && symtabSzEx > 0 && shndxSzEx * 6ULL == symtabSzEx,
                 "ELF64 >= 0xFF00 emits matching SHT_SYMTAB_SHNDX");
         const uint64_t k_NExSyms = symtabSzEx / 24ULL;
-        bool sawZeroShndx = false, sawHighShndx = false;
+        bool sawZeroShndx = false;
+        bool sawHighShndx = false;
         for (uint64_t s = 0; s < k_NExSyms; ++s)
         {
             const uint16_t k_StShndx = k_Rd16(ex, static_cast<size_t>(symtabOffEx + s * 24ULL + 6ULL));
@@ -4232,26 +4342,35 @@ auto StdSnapshotTests(const Fs::path& scratch) -> int
     const Digest k_CtxDigest = StdSnapshotContextDigest("test-std-summary-ctx-v1", k_CanonStd);
     const auto k_BytesA = SerializeStdSnapshot(k_Secret, k_CtxDigest, prog, k_CanonStd);
     const auto k_BytesB = SerializeStdSnapshot(k_Secret, k_CtxDigest, prog, k_CanonStd);
-    Require(k_BytesA.has_value() && k_BytesB.has_value(), "std-snapshot: serialize failed");
-    Require(k_BytesA->size() >= k_StdSnapshotHeaderBytes, "std-snapshot: serialized too small");
+    if (!k_BytesA.has_value() || !k_BytesB.has_value())
+    {
+        Fail("std-snapshot: serialize failed");
+    }
+    const auto& bytesA = *k_BytesA;
+    const auto& bytesB = *k_BytesB;
+    Require(bytesA.size() >= k_StdSnapshotHeaderBytes, "std-snapshot: serialized too small");
     // 1. Round-trip determinism (note stored_at_ns may differ only across wall-clock tick; compare
     //    decoded index + manifest_digest + decoded source/module + verify identical size).
-    Require(k_BytesA->size() == k_BytesB->size(), "std-snapshot: serialized size non-deterministic");
-    const auto k_SnapA = ParseStdSnapshot(k_Secret, k_CtxDigest, *k_BytesA);
-    const auto k_SnapB = ParseStdSnapshot(k_Secret, k_CtxDigest, *k_BytesB);
-    Require(k_SnapA.has_value() && k_SnapB.has_value(), "std-snapshot: parse valid snapshot failed");
-    Require(k_SnapA->m_Units.size() == 1 && k_SnapB->m_Units.size() == 1, "std-snapshot: expected 1 unit");
-    Require(DigestEqual(k_SnapA->m_ManifestDigest, k_SnapB->m_ManifestDigest),
+    Require(bytesA.size() == bytesB.size(), "std-snapshot: serialized size non-deterministic");
+    const auto k_SnapA = ParseStdSnapshot(k_Secret, k_CtxDigest, bytesA);
+    const auto k_SnapB = ParseStdSnapshot(k_Secret, k_CtxDigest, bytesB);
+    if (!k_SnapA.has_value() || !k_SnapB.has_value())
+    {
+        Fail("std-snapshot: parse valid snapshot failed");
+    }
+    const auto& snapA = *k_SnapA;
+    const auto& snapB = *k_SnapB;
+    Require(snapA.m_Units.size() == 1 && snapB.m_Units.size() == 1, "std-snapshot: expected 1 unit");
+    Require(DigestEqual(snapA.m_ManifestDigest, snapB.m_ManifestDigest),
             "std-snapshot: manifest_digest non-deterministic");
-    Require(k_SnapA->FindRelPath("std/sample.agni") == std::optional<size_t>{0},
-            "std-snapshot: find_rel_path mismatch");
-    Require(k_SnapA->FindModule("std.sample") == std::optional<size_t>{0}, "std-snapshot: find_module mismatch");
+    Require(snapA.FindRelPath("std/sample.agni") == std::optional<size_t>{0}, "std-snapshot: find_rel_path mismatch");
+    Require(snapA.FindModule("std.sample") == std::optional<size_t>{0}, "std-snapshot: find_module mismatch");
     {
         Source outSrc;
         Module outMod;
         std::vector<Span> outInactive;
         StdSnapshotUnitFixups outFixups;
-        Require(k_SnapA->DecodeUnit(0, k_CanonFile, outSrc, outMod, outInactive, outFixups),
+        Require(snapA.DecodeUnit(0, k_CanonFile, outSrc, outMod, outInactive, outFixups),
                 "std-snapshot: decode_unit failed");
         Require(outSrc.m_Text == k_SrcText, "std-snapshot: decoded source text mismatch");
         Require(outMod.m_Name == "std.sample" && outMod.m_Functions.size() == 6 &&
@@ -4283,23 +4402,21 @@ auto StdSnapshotTests(const Fs::path& scratch) -> int
 
     // 2. Wrong context digest & wrong secret rejected.
     const Digest k_WrongCtx = HashBytes("wrong-context");
-    Require(!ParseStdSnapshot(k_Secret, k_WrongCtx, *k_BytesA).has_value(),
-            "std-snapshot: wrong context digest accepted");
+    Require(!ParseStdSnapshot(k_Secret, k_WrongCtx, bytesA).has_value(), "std-snapshot: wrong context digest accepted");
     const Digest k_WrongSecret = HashBytes("wrong-secret");
-    Require(!ParseStdSnapshot(k_WrongSecret, k_CtxDigest, *k_BytesA).has_value(),
-            "std-snapshot: wrong secret accepted");
+    Require(!ParseStdSnapshot(k_WrongSecret, k_CtxDigest, bytesA).has_value(), "std-snapshot: wrong secret accepted");
 
     // 3. Every single-byte flip across the entire 48-byte header (magic, version, flags, MAC).
     for (size_t i = 0; i < k_StdSnapshotHeaderBytes; ++i)
     {
-        std::string flipped = *k_BytesA;
+        std::string flipped = bytesA;
         flipped[i] = static_cast<char>(static_cast<unsigned char>(flipped[i]) ^ 0x01u);
         Require(!ParseStdSnapshot(k_Secret, k_CtxDigest, std::move(flipped)).has_value(),
                 "std-snapshot: header single-byte flip accepted at offset " + std::to_string(i));
     }
     // Payload byte flip also rejected by MAC.
     {
-        std::string flipped = *k_BytesA;
+        std::string flipped = bytesA;
         flipped.back() = static_cast<char>(static_cast<unsigned char>(flipped.back()) ^ 0x80u);
         Require(!ParseStdSnapshot(k_Secret, k_CtxDigest, std::move(flipped)).has_value(),
                 "std-snapshot: payload byte flip accepted");
@@ -4308,12 +4425,12 @@ auto StdSnapshotTests(const Fs::path& scratch) -> int
     // 4. Truncation at every header boundary (0..48) and mid-payload lengths.
     for (size_t len = 0; len <= k_StdSnapshotHeaderBytes; ++len)
     {
-        Require(!ParseStdSnapshot(k_Secret, k_CtxDigest, k_BytesA->substr(0, len)).has_value(),
+        Require(!ParseStdSnapshot(k_Secret, k_CtxDigest, bytesA.substr(0, len)).has_value(),
                 "std-snapshot: truncated header accepted at len " + std::to_string(len));
     }
-    for (const size_t k_Len : {k_StdSnapshotHeaderBytes + 1, k_BytesA->size() / 2, k_BytesA->size() - 1})
+    for (const size_t k_Len : {k_StdSnapshotHeaderBytes + 1, bytesA.size() / 2, bytesA.size() - 1})
     {
-        Require(!ParseStdSnapshot(k_Secret, k_CtxDigest, k_BytesA->substr(0, k_Len)).has_value(),
+        Require(!ParseStdSnapshot(k_Secret, k_CtxDigest, bytesA.substr(0, k_Len)).has_value(),
                 "std-snapshot: truncated payload accepted at len " + std::to_string(k_Len));
     }
 
@@ -4366,7 +4483,7 @@ auto StdSnapshotTests(const Fs::path& scratch) -> int
     //    Counts & raw_str lengths use LEB128 `varu` matching `BinWriter::varu`.
     {
         std::string payload;
-        payload.append(reinterpret_cast<const char*>(k_CtxDigest.data()), k_HashSize);
+        payload.append(DigestToBytes(k_CtxDigest));
         payload.append(k_HashSize, '\0');                                      // manifest_digest
         k_AppendU32(payload, static_cast<uint32_t>(k_StdSnapshotHeaderBytes)); // prog_offset
         k_AppendU32(payload, 0);                                               // prog_size
@@ -4376,7 +4493,7 @@ auto StdSnapshotTests(const Fs::path& scratch) -> int
     }
     {
         std::string payload;
-        payload.append(reinterpret_cast<const char*>(k_CtxDigest.data()), k_HashSize);
+        payload.append(DigestToBytes(k_CtxDigest));
         payload.append(k_HashSize, '\0');
         k_AppendU32(payload, static_cast<uint32_t>(k_StdSnapshotHeaderBytes));
         k_AppendU32(payload, 0);
@@ -4387,7 +4504,7 @@ auto StdSnapshotTests(const Fs::path& scratch) -> int
     {
         // unit_count <= max_units (500) but exceeds remaining() / 32 on a tiny payload.
         std::string payload;
-        payload.append(reinterpret_cast<const char*>(k_CtxDigest.data()), k_HashSize);
+        payload.append(DigestToBytes(k_CtxDigest));
         payload.append(k_HashSize, '\0');
         k_AppendU32(payload, static_cast<uint32_t>(k_StdSnapshotHeaderBytes));
         k_AppendU32(payload, 0);
@@ -4399,7 +4516,7 @@ auto StdSnapshotTests(const Fs::path& scratch) -> int
     {
         // Forged 1 unit whose dep_modules count is 0x7FFFFFFF (valid MAC, tiny payload).
         std::string payload;
-        payload.append(reinterpret_cast<const char*>(k_CtxDigest.data()), k_HashSize);
+        payload.append(DigestToBytes(k_CtxDigest));
         payload.append(k_HashSize, '\0');
         k_AppendU32(payload, static_cast<uint32_t>(k_StdSnapshotHeaderBytes));
         k_AppendU32(payload, 0);
@@ -4420,7 +4537,7 @@ auto StdSnapshotTests(const Fs::path& scratch) -> int
     }
 
     // 6. Oversized > 64 MiB cap (both parser max_bytes and StdlibCache::load_snapshot on >64 MiB).
-    Require(!ParseStdSnapshot(k_Secret, k_CtxDigest, *k_BytesA, k_BytesA->size() - 1).has_value(),
+    Require(!ParseStdSnapshot(k_Secret, k_CtxDigest, bytesA, bytesA.size() - 1).has_value(),
             "std-snapshot: payload > max_bytes accepted");
     const Fs::path k_CacheRoot = scratch / "std-cache";
     const StdlibCache k_Cache(k_CacheRoot, k_Secret);
@@ -4429,9 +4546,10 @@ auto StdSnapshotTests(const Fs::path& scratch) -> int
     {
         const Fs::path k_OverPath = k_Cache.SnapshotPath(k_CtxKeyOver);
         Fs::create_directories(k_OverPath.parent_path());
-        std::ofstream out(k_OverPath, std::ios::binary | std::ios::trunc);
+        std::ofstream out(k_OverPath, static_cast<std::ios::openmode>(static_cast<unsigned>(std::ios::binary) |
+                                                                      static_cast<unsigned>(std::ios::trunc)));
         Require(static_cast<bool>(out), "std-snapshot: failed to create >64 MiB test file");
-        const std::string k_Chunk(size_t{1} << 20, '\0');
+        const std::string k_Chunk(size_t{1} << 20U, '\0');
         for (size_t mb = 0; mb < 64; ++mb)
         {
             out.write(k_Chunk.data(), static_cast<std::streamsize>(k_Chunk.size()));
@@ -4479,7 +4597,7 @@ auto StdSnapshotTests(const Fs::path& scratch) -> int
         u1->m_Source = u1->m_Storage.get();
         std::vector<Span> inactive;
         StdSnapshotUnitFixups fx1;
-        Require(k_SnapA->DecodeUnit(0, k_CanonFile, *u1->m_Source, u1->m_Module, inactive, fx1),
+        Require(snapA.DecodeUnit(0, k_CanonFile, *u1->m_Source, u1->m_Module, inactive, fx1),
                 "std-snapshot: decode_unit for M1 partial test failed");
         u1->m_ShippedStd = true;
         u1->m_SnapshotHydrated = true;
@@ -4499,7 +4617,7 @@ auto StdSnapshotTests(const Fs::path& scratch) -> int
         partialProg.m_SnapshotHydration->m_UnitFixups.resize(3);
         partialProg.m_SnapshotHydration->m_UnitFixups[1] = std::move(fx1);
 
-        const size_t k_Hydrated = HydrateStdSnapshotProgram(partialProg, *k_SnapA);
+        const size_t k_Hydrated = HydrateStdSnapshotProgram(partialProg, snapA);
         Require(k_Hydrated == 0, "std-snapshot: partial/unhydrated dep MUST cancel all hydration atomically");
         Require(!partialProg.m_Units[0]->m_SnapshotHydrated && !partialProg.m_Units[1]->m_SnapshotHydrated &&
                     !partialProg.m_Units[2]->m_SnapshotHydrated,
@@ -4510,7 +4628,7 @@ auto StdSnapshotTests(const Fs::path& scratch) -> int
 
     std::printf("ok std-snapshot (size=%zu bytes, header_flips=48, "
                 "truncations+forged_counts+64MiB+lru_gc+atomic_abort)\n",
-                k_BytesA->size());
+                bytesA.size());
     return 0;
 }
 
@@ -4609,8 +4727,9 @@ auto StdSnapshotAsyncTests(const Fs::path& scratch) -> int
             {
                 if (k_Key.second == "std.ops.Reverse" && k_Key.first->m_Name == "Eq")
                 {
-                    for (const auto& [k__, k_Conditions] : heads)
+                    for (const auto& [k_Unused, k_Conditions] : heads)
                     {
+                        (void)k_Unused;
                         Require(k_Conditions.size() == 1 && k_Conditions[0].size() == 1 &&
                                     k_Conditions[0][0].m_Iface == k_Key.first,
                                 "std-snapshot: missing Reverse equality bound");
@@ -4618,7 +4737,7 @@ auto StdSnapshotAsyncTests(const Fs::path& scratch) -> int
                     return heads;
                 }
             }
-            throw std::runtime_error("std-snapshot: missing Reverse conformance");
+            Fail("std-snapshot: missing Reverse conformance");
         };
         auto& heads = k_ReverseEq(prog);
         Require(heads.size() == 1, "std-snapshot: expected one Reverse head");
@@ -4636,9 +4755,15 @@ auto StdSnapshotAsyncTests(const Fs::path& scratch) -> int
         prog.m_ConformanceHomes.erase(k_Extra);
         heads.erase("i32,");
         arguments.clear();
-        Require(k_Typed.has_value(), "std-snapshot: typed head refused");
+        if (!k_Typed.has_value())
+        {
+            Fail("std-snapshot: typed head refused");
+        }
         const auto k_Decoded = ParseStdSnapshot(k_Secret, k_Ctx, *k_Typed);
-        Require(k_Decoded.has_value(), "std-snapshot: typed head failed to parse");
+        if (!k_Decoded.has_value())
+        {
+            Fail("std-snapshot: typed head failed to parse");
+        }
         auto restored = load(&*k_Decoded);
         Require(HydrateStdSnapshotProgram(restored, *k_Decoded) > 0, "std-snapshot: typed head failed to hydrate");
         const auto& loaded = k_ReverseEq(restored);
@@ -4648,19 +4773,31 @@ auto StdSnapshotAsyncTests(const Fs::path& scratch) -> int
     }
     const auto k_Bytes = SerializeStdSnapshot(k_Secret, k_Ctx, prog, k_StdRoot);
     // Before G5.0 any std unit with an async fn refused the whole snapshot.
-    Require(k_Bytes.has_value(), "std-snapshot-async: std with async fns refused std.cxmod");
-    const auto k_Snap = ParseStdSnapshot(k_Secret, k_Ctx, *k_Bytes);
-    Require(k_Snap.has_value(), "std-snapshot-async: parse failed");
-    const auto k_TcpIdx = k_Snap->FindModule("std.net.async_tcp");
-    Require(k_TcpIdx.has_value(), "std-snapshot-async: std.net.async_tcp not in std.cxmod");
-    const auto& tcpEntry = k_Snap->m_Units[*k_TcpIdx];
+    if (!k_Bytes.has_value())
+    {
+        Fail("std-snapshot-async: std with async fns refused std.cxmod");
+    }
+    const auto& bytes = *k_Bytes;
+    const auto k_Snap = ParseStdSnapshot(k_Secret, k_Ctx, bytes);
+    if (!k_Snap.has_value())
+    {
+        Fail("std-snapshot-async: parse failed");
+    }
+    const auto& snap = *k_Snap;
+    const auto k_TcpIdx = snap.FindModule("std.net.async_tcp");
+    if (!k_TcpIdx.has_value())
+    {
+        Fail("std-snapshot-async: std.net.async_tcp not in std.cxmod");
+    }
+    const size_t k_TcpIdxVal = *k_TcpIdx;
+    const auto& tcpEntry = snap.m_Units[k_TcpIdxVal];
     const Fs::path k_TcpPath = k_StdRoot / Fs::path(tcpEntry.m_RelPath);
     {
         Source src;
         Module mod;
         std::vector<Span> inactive;
         StdSnapshotUnitFixups fx;
-        Require(k_Snap->DecodeUnit(*k_TcpIdx, k_TcpPath, src, mod, inactive, fx),
+        Require(snap.DecodeUnit(k_TcpIdxVal, k_TcpPath, src, mod, inactive, fx),
                 "std-snapshot-async: decode async_tcp failed");
         Require(!fx.m_AsyncFns.empty(), "std-snapshot-async: no async fn carried");
         for (const auto& a : fx.m_AsyncFns)
@@ -4673,8 +4810,8 @@ auto StdSnapshotAsyncTests(const Fs::path& scratch) -> int
 
     // 1. Warm load: hydrates, links every std async fn to its op + poll, and checks clean.
     {
-        Program warm = load(&*k_Snap);
-        const size_t k_Hydrated = HydrateStdSnapshotProgram(warm, *k_Snap);
+        Program warm = load(&snap);
+        const size_t k_Hydrated = HydrateStdSnapshotProgram(warm, snap);
         Require(k_Hydrated > 0, "std-snapshot-async: warm load did not hydrate");
         size_t linked = 0;
         for (const auto& u : warm.m_Units)
@@ -4737,12 +4874,14 @@ auto StdSnapshotAsyncTests(const Fs::path& scratch) -> int
             {
                 k_Add(e.m_Type.m_Name.Str(), e.m_Type, e.m_RefEnum);
             };
-            for (const auto& [k__, k_S] : *p.m_Structures)
+            for (const auto& [k_Unused, k_S] : *p.m_Structures)
             {
+                (void)k_Unused;
                 k_AddStruct(*k_S);
             }
-            for (const auto& [k__, k_E] : *p.m_Enumerations)
+            for (const auto& [k_Unused, k_E] : *p.m_Enumerations)
             {
+                (void)k_Unused;
                 k_AddEnum(*k_E);
             }
             for (const auto* v : {&p.m_StructureInstances, &p.m_ClosureEnvironments, &p.m_TupleStructures})
@@ -4786,9 +4925,9 @@ auto StdSnapshotAsyncTests(const Fs::path& scratch) -> int
     // 2. Corrupt frames (valid MAC: the writer emits what the in-memory op holds): the reader's
     //    bounds reject each, so hydration falls back (0 units) instead of lowering garbage.
     Structure* op = nullptr;
-    Function* opFn = nullptr;    // op's async fn
-    Function* otherFn = nullptr; // another async fn of the unit
-    Function* plainFn = nullptr; // a non-async fn of the unit
+    const Function* opFn = nullptr;    // op's async fn
+    const Function* otherFn = nullptr; // another async fn of the unit
+    Function* plainFn = nullptr;       // a non-async fn of the unit
     Module* tcpModule = nullptr;
     for (const auto& u : prog.m_Units)
     {
@@ -4847,7 +4986,7 @@ auto StdSnapshotAsyncTests(const Fs::path& scratch) -> int
         k_ExpectRejected("slot flag out of range");
         op->m_AsyncSlots[0] = k_Saved;
         const size_t k_SavedStates = op->m_AsyncStates;
-        op->m_AsyncStates = (size_t{1} << 20) + 1; // > the reader's per-count cap
+        op->m_AsyncStates = (size_t{1} << 20U) + 1; // > the reader's per-count cap
         k_ExpectRejected("oversized async_states");
         op->m_AsyncStates = k_SavedStates;
         // Many more slots than fields: each must still name a field.
@@ -4946,9 +5085,15 @@ auto StdSnapshotAsyncTests(const Fs::path& scratch) -> int
     // The restored program publishes a hydrating snapshot again (the corruptions were undone).
     {
         const auto k_Again = SerializeStdSnapshot(k_Secret, k_Ctx, prog, k_StdRoot);
-        Require(k_Again.has_value(), "std-snapshot-async: restored program refused");
+        if (!k_Again.has_value())
+        {
+            Fail("std-snapshot-async: restored program refused");
+        }
         const auto k_AgainSnap = ParseStdSnapshot(k_Secret, k_Ctx, *k_Again);
-        Require(k_AgainSnap.has_value(), "std-snapshot-async: restored parse failed");
+        if (!k_AgainSnap.has_value())
+        {
+            Fail("std-snapshot-async: restored parse failed");
+        }
         Program p = load(&*k_AgainSnap);
         Require(HydrateStdSnapshotProgram(p, *k_AgainSnap) > 0,
                 "std-snapshot-async: restored program does not hydrate");
@@ -4956,28 +5101,28 @@ auto StdSnapshotAsyncTests(const Fs::path& scratch) -> int
 
     // 3. Truncated async unit blob: every cut is rejected by DecodeUnit (bounded reads).
     {
-        StdSnapshot cut = *k_Snap;
+        StdSnapshot cut = snap;
         const uint32_t k_Full = tcpEntry.m_BlobSize;
         size_t rejected = 0;
         for (uint32_t len = 0; len < k_Full; len += std::max<uint32_t>(1, k_Full / 257))
         {
-            cut.m_Units[*k_TcpIdx].m_BlobSize = len;
+            cut.m_Units[k_TcpIdxVal].m_BlobSize = len;
             Source src;
             Module mod;
             std::vector<Span> inactive;
             StdSnapshotUnitFixups fx;
-            Require(!cut.DecodeUnit(*k_TcpIdx, k_TcpPath, src, mod, inactive, fx),
+            Require(!cut.DecodeUnit(k_TcpIdxVal, k_TcpPath, src, mod, inactive, fx),
                     "std-snapshot-async: truncated blob accepted at " + std::to_string(len));
             ++rejected;
         }
         for (uint32_t back = 1; back <= 64 && back <= k_Full; ++back)
         {
-            cut.m_Units[*k_TcpIdx].m_BlobSize = k_Full - back;
+            cut.m_Units[k_TcpIdxVal].m_BlobSize = k_Full - back;
             Source src;
             Module mod;
             std::vector<Span> inactive;
             StdSnapshotUnitFixups fx;
-            Require(!cut.DecodeUnit(*k_TcpIdx, k_TcpPath, src, mod, inactive, fx),
+            Require(!cut.DecodeUnit(k_TcpIdxVal, k_TcpPath, src, mod, inactive, fx),
                     "std-snapshot-async: tail-truncated blob accepted at -" + std::to_string(back));
             ++rejected;
         }
@@ -4988,7 +5133,7 @@ auto StdSnapshotAsyncTests(const Fs::path& scratch) -> int
     for (const uint32_t k_V : {3U, 5U, 6U, 10U, 11U, 12U, 13U})
     {
         Require(k_StdSnapshotVersion >= 14, "std-snapshot-async: version not bumped for opaque moves");
-        std::string old = *k_Bytes;
+        std::string old = bytes;
         for (size_t i = 0; i < 4; ++i)
         {
             old[8 + i] = static_cast<char>((k_V >> (8 * i)) & 0xFFu);
@@ -5005,109 +5150,102 @@ auto StdSnapshotAsyncTests(const Fs::path& scratch) -> int
 
     std::printf("ok std-snapshot-async (size=%zu bytes, traits_parity, corrupt_frames=7, "
                 "linkage=3, flag_bits=2, poll_attach=3, truncations, version_mismatch)\n",
-                k_Bytes->size());
+                bytes.size());
     return 0;
 }
 } // namespace
 
+// NOLINTNEXTLINE(misc-const-correctness) -- standard main signature
 auto main(int argc, char** argv) -> int
 {
-    try
+    Require(argc == 3, "usage: crux-hash-tests "
+                       "vectors|stream|secret|refused|deep|manifest|workers|pool|jobserver|jobserver-leak|"
+                       "jobserver-hold|jobserver-dynamic|stat-index|stdlib-cache|std-snapshot|"
+                       "std-snapshot-async|daemon <path>");
+    const std::string k_Mode = argv[1];
+    const Fs::path k_Path = argv[2];
+    if (k_Mode == "vectors")
     {
-        Require(argc == 3, "usage: crux-hash-tests "
-                           "vectors|stream|secret|refused|deep|manifest|workers|pool|jobserver|jobserver-leak|"
-                           "jobserver-hold|jobserver-dynamic|stat-index|stdlib-cache|std-snapshot|"
-                           "std-snapshot-async|daemon <path>");
-        const std::string k_Mode = argv[1];
-        const Fs::path k_Path = argv[2];
-        if (k_Mode == "vectors")
-        {
-            return Vectors(k_Path);
-        }
-        if (k_Mode == "stream")
-        {
-            return Stream(k_Path);
-        }
-        if (k_Mode == "secret")
-        {
-            return Secret(k_Path);
-        }
-        if (k_Mode == "refused")
-        {
-            return Refused(k_Path);
-        }
-        if (k_Mode == "deep")
-        {
-            return Deep(k_Path);
-        }
-        if (k_Mode == "manifest")
-        {
-            return TestManifest(k_Path);
-        }
-        if (k_Mode == "workers")
-        {
-            return Workers(k_Path);
-        }
-        if (k_Mode == "pool")
-        {
-            return Pool(k_Path);
-        }
-        if (k_Mode == "jobserver-leak")
-        {
-            return JobserverLeak(k_Path);
-        }
-        if (k_Mode == "jobserver")
-        {
-            return TestJobserver(k_Path);
-        }
-        if (k_Mode == "jobserver-hold")
-        {
-            return JobserverHold(k_Path);
-        }
-        if (k_Mode == "jobserver-dynamic")
-        {
-            return JobserverDynamic(k_Path);
-        }
-        if (k_Mode == "stat-index")
-        {
-            return StatIndexTests(k_Path);
-        }
-        if (k_Mode == "stdlib-cache")
-        {
-            return StdlibCacheTests(k_Path);
-        }
-        if (k_Mode == "std-snapshot")
-        {
-            return StdSnapshotTests(k_Path);
-        }
-        if (k_Mode == "std-snapshot-async")
-        {
-            // Checking + lowering real std needs the driver's deep frontend stack.
-            return Agni::RunOnFrontendStack(
-                [&]
-                {
-                    return StdSnapshotAsyncTests(k_Path);
-                });
-        }
-        if (k_Mode == "daemon")
-        {
-            return DaemonTests(k_Path);
-        }
-        if (k_Mode == "fast-x64")
-        {
-            return FastX64Tests(k_Path);
-        }
-        if (k_Mode == "split-surface")
-        {
-            SplitSurfaceFormat(TestKey(11), k_Path);
-            return 0;
-        }
-        Require(false, "unknown mode " + k_Mode);
+        return Vectors(k_Path);
     }
-    catch (const std::exception& error)
+    if (k_Mode == "stream")
     {
-        std::printf("FAIL: %s\n", error.what());
-        return 1;
+        return Stream(k_Path);
     }
+    if (k_Mode == "secret")
+    {
+        return Secret(k_Path);
+    }
+    if (k_Mode == "refused")
+    {
+        return Refused(k_Path);
+    }
+    if (k_Mode == "deep")
+    {
+        return Deep(k_Path);
+    }
+    if (k_Mode == "manifest")
+    {
+        return TestManifest(k_Path);
+    }
+    if (k_Mode == "workers")
+    {
+        return Workers(k_Path);
+    }
+    if (k_Mode == "pool")
+    {
+        return Pool(k_Path);
+    }
+    if (k_Mode == "jobserver-leak")
+    {
+        return JobserverLeak(k_Path);
+    }
+    if (k_Mode == "jobserver")
+    {
+        return TestJobserver(k_Path);
+    }
+    if (k_Mode == "jobserver-hold")
+    {
+        return JobserverHold(k_Path);
+    }
+    if (k_Mode == "jobserver-dynamic")
+    {
+        return JobserverDynamic(k_Path);
+    }
+    if (k_Mode == "stat-index")
+    {
+        return StatIndexTests(k_Path);
+    }
+    if (k_Mode == "stdlib-cache")
+    {
+        return StdlibCacheTests(k_Path);
+    }
+    if (k_Mode == "std-snapshot")
+    {
+        return StdSnapshotTests(k_Path);
+    }
+    if (k_Mode == "std-snapshot-async")
+    {
+        // Checking + lowering real std needs the driver's deep frontend stack.
+        return Agni::RunOnFrontendStack(
+            [&]
+            {
+                return StdSnapshotAsyncTests(k_Path);
+            });
+    }
+    if (k_Mode == "daemon")
+    {
+        return DaemonTests(k_Path);
+    }
+    if (k_Mode == "fast-x64")
+    {
+        return FastX64Tests(k_Path);
+    }
+    if (k_Mode == "split-surface")
+    {
+        SplitSurfaceFormat(TestKey(11), k_Path);
+        return 0;
+    }
+    Require(false, "unknown mode " + k_Mode);
     return 1;
 }
