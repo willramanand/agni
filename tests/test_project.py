@@ -3651,11 +3651,11 @@ fn main(): i32 {
             'pub import types::ORIGIN;\npub import types::KIND;\n'
             'pub fn area(): i32 { return geometry::side() * geometry::side(); }\n')
         (package/'src/types.agni').write_text('module types;\n'
-            'pub enum Format impl Copy { unknown, rgba8, bgra8 }\npub struct P impl Copy { pub x: f32; pub y: f32; }\n'
+            'pub enum Format: Copy { unknown, rgba8, bgra8 }\npub struct P: Copy { pub x: f32; pub y: f32; }\n'
             'pub const CLEAR: f32[4] = [-1.0, -1.0, -1.0, -1.0];\npub const PAIR: f64[2] = [0.5, 2.5];\n'
             'pub const GRID: f32[2][2] = [[1.0, 2.0], [3.0, 4.0]];\n'
-            'pub const ORIGIN: P = P { x: 1.5, y: -2.0 };\npub const KIND: Format = Format.bgra8;\n'
-            'pub struct ViewDesc impl Copy { pub format: Format = Format.rgba8; pub mip: u32 = 1;'
+            'pub const ORIGIN: P = P { x: 1.5, y: -2.0 };\npub const KIND: Format = Format::bgra8;\n'
+            'pub struct ViewDesc: Copy { pub format: Format = Format::rgba8; pub mip: u32 = 1;'
             ' pub clear: f32[4] = CLEAR; pub at: P = ORIGIN; }\n'
             'pub fn check(f: Format): i32 { return match f { .unknown => 1, .rgba8 => 2, .bgra8 => 3, }; }\n')
         (package/'tests/smoke.agni').write_text('module smoke;\nimport shapes;\nimport shapes::CLEAR;\n'
@@ -6965,7 +6965,7 @@ fn main(): i32 {
         (app / 'src/ann.agni').write_text(
             'module ann;\n'
             '@meta::annotation("field")\n'
-            'pub struct Range impl Copy { pub min: i32; pub max: i32; }\n',
+            'pub struct Range: Copy { pub min: i32; pub max: i32; }\n',
             encoding='utf-8',
         )
         (app / 'src/iface.agni').write_text(
@@ -6973,7 +6973,7 @@ fn main(): i32 {
             'import std::meta;\n'
             'import ann;\n'
             'pub interface Validate {\n'
-            '    fn is_valid(self: &Self): bool {\n'
+            '    fn is_valid(): bool {\n'
             '        const for (f in meta::fields<Self>()) {\n'
             '            if let r = f.annotation<ann::Range>() {\n'
             '                if let val = f.get_if<i32>(self) {\n'
@@ -6990,7 +6990,7 @@ fn main(): i32 {
             'module main;\n'
             'import ann;\n'
             'import iface;\n'
-            'struct Config impl iface::Validate {\n'
+            'struct Config: iface::Validate {\n'
             '    @ann::Range { min: 1, max: 10 }\n'
             '    pub port: i32;\n'
             '}\n'
@@ -7041,7 +7041,7 @@ fn main(): i32 {
             'import std::fs;\n'
             'import std::string::String;\n'
             'fn main(): i32 {\n'
-            '    let s = match json::encode_with(&String.from("copyto"), json::Format.compact()) { ok(v) => move v, err(_) => { return 2; } };\n'
+            '    let s = match json::encode_with(&String::from("copyto"), json::Format::compact()) { ok(v) => move v, err(_) => { return 2; } };\n'
             '    var so = io::stdout();\n'
             '    discard io::write_all(&mut so, s.as_bytes());\n'
             '    if (s.len() == 999999) { discard fs::exists("nope"); }\n'

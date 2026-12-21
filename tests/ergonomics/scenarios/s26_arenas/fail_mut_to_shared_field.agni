@@ -24,23 +24,23 @@ fn eval(e: &Expr): i64 {
 // `: &Expr from a` -> E0902 "returning a reference to a ref struct is not supported yet"
 // (fail_return_ref_to_ref_enum.agni) -> return the root node by value.
 fn build(a: &Arena): Expr from a {
-    let two = a.create(Expr.num { v: 2 });
-    let three = a.create(Expr.num { v: 3 });
-    let four = a.create(Expr.num { v: 4 });
-    let sum = a.create(Expr.add { l: two, r: three });
-    return Expr.mul { l: sum, r: four };   // (2 + 3) * 4
+    let two = a.create(Expr::num { v: 2 });
+    let three = a.create(Expr::num { v: 3 });
+    let four = a.create(Expr::num { v: 4 });
+    let sum = a.create(Expr::add { l: two, r: three });
+    return Expr::mul { l: sum, r: four };   // (2 + 3) * 4
 }
 
 fn main(): i32 {
-    let tree_arena = Arena.new(AllocRef.heap());
+    let tree_arena = Arena::new(AllocRef::heap());
     let root = build(&tree_arena);
     var total = eval(&root);               // 20
 
-    var frame_arena = Arena.new(AllocRef.heap());
+    var frame_arena = Arena::new(AllocRef::heap());
     var frame: i64 = 0;
     while (frame < 3) {
         {
-            var passes = ArenaList<i64>.new(&frame_arena);
+            var passes = ArenaList<i64>::new(&frame_arena);
             passes.push(frame);
             passes.push(frame * 10);
             while (true) {

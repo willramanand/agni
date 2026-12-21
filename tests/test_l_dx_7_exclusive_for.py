@@ -102,7 +102,7 @@ fn bump_enumerated(px: SliceMut<i32>) {
 }
 
 fn main(): i32 {
-    var xs = ArrayList<i32>.new();
+    var xs = ArrayList<i32>::new();
     for (i in 0..4) {
         xs.push(i + 1); // [1, 2, 3, 4]
     }
@@ -165,7 +165,7 @@ fn main(): i32 {
             """module test;
 import std::collection::ArrayList;
 fn main(): i32 {
-    var xs = ArrayList<i32>.new();
+    var xs = ArrayList<i32>::new();
     xs.push(1);
     for (x in xs.as_slice()) {
         *x = 2;
@@ -192,7 +192,7 @@ fn main(): i32 {
             """module test;
 import std::collection::ArrayList;
 fn main(): i32 {
-    var xs = ArrayList<i32>.new();
+    var xs = ArrayList<i32>::new();
     xs.push(1);
     let _p = xs.as_slice().as_mut_ptr();
     return 0;
@@ -209,35 +209,35 @@ import std::iter;
 import std::ops;
 import std::slice;
 
-struct Countdown impl iter::Iterator {
+struct Countdown: iter::Iterator {
     cur: i32;
 }
-type Countdown.Item = i32;
-fn Countdown.next(self: &mut Self): i32? {
+type Countdown::Item = i32;
+mut fn Countdown.next(): i32? {
     if (self.cur <= 0) { return null; }
     let v = self.cur;
     self.cur -= 1;
     return v;
 }
 
-struct CopyCounter impl iter::Iterator {
+struct CopyCounter: iter::Iterator {
     cur: i32;
     limit: i32;
 }
-type CopyCounter.Item = i32;
-fn CopyCounter.next(self: &mut Self): i32? {
+type CopyCounter::Item = i32;
+mut fn CopyCounter.next(): i32? {
     if (self.cur >= self.limit) { return null; }
     let v = self.cur;
     self.cur += 1;
     return v;
 }
 
-ref struct SliceRefIter impl iter::Iterator {
+ref struct SliceRefIter: iter::Iterator {
     s: Slice<i32>;
     idx: usize;
 }
-type SliceRefIter.Item = &i32;
-fn SliceRefIter.next(self: &mut Self): &i32? from self.s {
+type SliceRefIter::Item = &i32;
+mut fn SliceRefIter.next(): &i32? from self.s {
     if (self.idx >= self.s.len()) { return null; }
     let p = &self.s[self.idx];
     self.idx += 1;
@@ -245,9 +245,9 @@ fn SliceRefIter.next(self: &mut Self): &i32? from self.s {
 }
 
 fn cmp_i32(a: &i32, b: &i32): ops::Ordering {
-    if (*a < *b) { return ops::Ordering.less; }
-    if (*a > *b) { return ops::Ordering.greater; }
-    return ops::Ordering.equal;
+    if (*a < *b) { return ops::Ordering::less; }
+    if (*a > *b) { return ops::Ordering::greater; }
+    return ops::Ordering::equal;
 }
 
 fn main(): i32 {
@@ -333,12 +333,12 @@ fn main(): i32 {
 import std::iter;
 import std::slice;
 
-ref struct SliceRefIter impl iter::Iterator {
+ref struct SliceRefIter: iter::Iterator {
     s: Slice<i32>;
     idx: usize;
 }
-type SliceRefIter.Item = &i32;
-fn SliceRefIter.next(self: &mut Self): &i32? from self.s {
+type SliceRefIter::Item = &i32;
+mut fn SliceRefIter.next(): &i32? from self.s {
     if (self.idx >= self.s.len()) { return null; }
     let p = &self.s[self.idx];
     self.idx += 1;

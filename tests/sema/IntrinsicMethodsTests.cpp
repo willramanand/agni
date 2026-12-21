@@ -52,7 +52,7 @@ void TestIntegerMethods()
 {
     CheckCall("fn f():u8{return (0x81 as u8).rotate_left(9);}", "int.rotate_left", "u8", "u8", 3);
     CheckCall("fn f():u32{return (0x81 as u8).count_ones();}", "int.count_ones", "u8", "u32", 2);
-    CheckCall("fn f():i16{return i16.from_be_bytes([0xff,0xfe]);}", "int.from_be_bytes", "i16", "i16", -2);
+    CheckCall("fn f():i16{return i16::from_be_bytes([0xff,0xfe]);}", "int.from_be_bytes", "i16", "i16", -2);
     CheckCall("fn f(x:&i32):u32{return x.count_ones();}", "int.count_ones", "i32", "u32");
     CheckCall("fn f(x:u16):u8[2]{return x.to_le_bytes();}", "int.to_le_bytes", "u16", "u8[2]");
     CheckCall("fn f():bool{return (8 as u32).is_power_of_two();}", "int.is_power_of_two", "u32", "bool", 1);

@@ -91,7 +91,7 @@ def main():
         "module app;\n"
         "import std::sql;\n"
         "fn main(): i32 {\n"
-        "    let u = sql::Uuid.nil();\n"
+        "    let u = sql::Uuid::nil();\n"
         "    if (u.is_nil()) { return 0; }\n"
         "    return 1;\n"
         "}\n",

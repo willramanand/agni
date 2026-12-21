@@ -73,8 +73,8 @@ class L410BodyResultTests(unittest.TestCase):
             (proj / "shared.agni").write_text(
                 "module shared;\n"
                 "pub struct Err { pub code: i32; }\n"
-                "pub struct Box<T: Copy> impl Copy { pub v: T; }\n"
-                "pub enum Mode impl Copy { idle, scaled { pub factor: i32 } }\n"
+                "pub struct Box<T: Copy>: Copy { pub v: T; }\n"
+                "pub enum Mode: Copy { idle, scaled { pub factor: i32 } }\n"
                 "pub fn wrap<T: Copy>(x: T): Box<T> { return Box<T> { v: x }; }\n"
                 "pub fn check_pos(x: i32): i32 fails Err {\n"
                 "    if (x < 0) { return err(Err { code: 1 }); }\n"
@@ -95,11 +95,11 @@ class L410BodyResultTests(unittest.TestCase):
                 "    let b = shared::wrap<i32>(x);\n"
                 "    let pair = (b.v, x + 4);\n"
                 "    let r = match shared::check_pos(pair.0) { ok(v) => v, err(_) => 0, };\n"
-                "    return r + pair.1 + shared::score_mode(shared::Mode.scaled { factor: x });\n"
+                "    return r + pair.1 + shared::score_mode(shared::Mode::scaled { factor: x });\n"
                 "}\n"
                 "pub fn a2(x: i32): i32 {\n"
                 "    let f = fn(z: i32): i32 => z + x;\n"
-                "    return f(7) + shared::score_mode(shared::Mode.idle);\n"
+                "    return f(7) + shared::score_mode(shared::Mode::idle);\n"
                 "}\n",
                 encoding="utf-8",
             )
@@ -109,7 +109,7 @@ class L410BodyResultTests(unittest.TestCase):
                 "import mod_a;\n"
                 "pub fn b1(x: i32): i32 { return mod_a::a1(x) + mod_a::a2(x); }\n"
                 "pub fn b2(x: i32): i32 {\n"
-                "    let m = if (x % 2 == 0) { shared::Mode.idle } else { shared::Mode.scaled { factor: x } };\n"
+                "    let m = if (x % 2 == 0) { shared::Mode::idle } else { shared::Mode::scaled { factor: x } };\n"
                 "    return shared::score_mode(m) + shared::wrap<i32>(x).v;\n"
                 "}\n",
                 encoding="utf-8",

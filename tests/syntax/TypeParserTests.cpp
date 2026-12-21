@@ -139,13 +139,13 @@ void SealedMethodClosureScopes()
 {
     Agni::Source source{"sealed.agni",
                         R"(module sealed;
-                           fn Slice<T: ops::Eq + ops::Order>.bounded(self: Self) {
+                           move fn Slice<T: ops::Eq + ops::Order>.bounded() {
                                discard fn(v: T): T => v;
                            }
-                           fn SliceMut.generic<U>(self: Self) {
+                           move fn SliceMut.generic<U>() {
                                discard fn(v: T, other: U): U => other;
                            }
-                           fn Option.plain(self: Self) {
+                           move fn Option.plain() {
                                discard fn(v: T): T => v;
                                discard fn(v: i32): i32 => v;
                            }

@@ -19,6 +19,7 @@
 #include "model/GenericParam.hpp"
 #include "model/Module.hpp"
 #include "model/Program.hpp"
+#include "model/QualifiedMember.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
 #include "model/WideConstant.hpp"
@@ -30,6 +31,7 @@
 #include "sema/body/NumericLiterals.hpp"
 #include "sema/conformance/Targets.hpp"
 #include "sema/generics/Bounds.hpp"
+#include "sema/generics/Owner.hpp"
 #include "sema/generics/TypeParameters.hpp"
 #include "sema/passes/CSignatures.hpp"
 #include "sema/passes/DeclarationRecovery.hpp"
@@ -1055,6 +1057,35 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
                 if (k_Binding != lexicalBinders.end())
                 {
                     k_Binding->second.m_BoundsReady = true;
+                }
+                if (f.m_DestructorTarget.empty() && !f.m_DefaultBodyTemplate && !f.m_ConformanceStatement)
+                {
+                    if (const auto k_Dot = f.m_Name.find('.'); k_Dot != std::string::npos)
+                    {
+                        const auto k_Owner = f.m_Name.substr(0, k_Dot);
+                        const auto k_Method = f.m_Name.substr(k_Dot + 1);
+                        const std::string k_Key = unit.m_Module.m_Name + '.' + k_Owner;
+                        const bool k_LocalOwner =
+                            program.m_Structures->contains(k_Key) || program.m_Enumerations->contains(k_Key);
+                        const SealedOwner k_Sealed =
+                            f.m_ConformanceQualifier || k_LocalOwner || k_Method.find('.') != std::string::npos
+                                ? SealedOwner::None
+                                : ClassifySealedOwner(program, unit, k_Owner);
+                        if (k_Sealed == SealedOwner::None && (k_Method.find('.') != std::string::npos || !k_LocalOwner))
+                        {
+                            if (f.m_ConformanceQualifier)
+                            {
+                                return FailNonThrowing(*unit.m_Source, "E0413",
+                                                       "'" + QualifiedMemberName(f) +
+                                                           "' is not a requirement of a conformance of " + k_Owner +
+                                                           " (qualifier names no conformance statement here)",
+                                                       f.m_Span);
+                            }
+                            return FailNonThrowing(*unit.m_Source, "E0111",
+                                                   "methods must be defined on a type in its defining module",
+                                                   f.m_Span);
+                        }
+                    }
                 }
                 std::vector<Type> written;
                 if (f.m_CAbi != Function::CAbi::None)

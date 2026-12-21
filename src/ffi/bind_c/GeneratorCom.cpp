@@ -145,7 +145,7 @@ void Generator::ComFinish()
             {
                 bytes += (i > 3 ? ", " : "") + Hex(g[i]);
             }
-            m_Items.push_back(Cat("pub fn ", iface, ".iid(): com::Guid {\n    return com::Guid { ",
+            m_Items.push_back(Cat("pub fn ", iface, "::iid(): com::Guid {\n    return com::Guid { ",
                                   "data1: ", Hex(g[0]), ", data2: ", Hex(g[1]), ", data3: ", Hex(g[2]), ", data4: [",
                                   bytes, "] };\n}\n"));
         }
@@ -216,7 +216,7 @@ void Generator::ComFinish()
             else
             {
                 Skip("interface", iface,
-                     "no " + std::string(BrandTitle()) + " implementation (X.implement): " + reason);
+                     "no " + std::string(BrandTitle()) + " implementation (X::implement): " + reason);
             }
         }
     }
@@ -332,7 +332,7 @@ auto Generator::ComServer(const std::string& iface, const std::vector<std::strin
     }
     // The listed interfaces this object also is (checked vtable prefixes), for
     // QueryInterface.
-    std::string iids = iface + ".iid()";
+    std::string iids = iface + "::iid()";
     size_t iidCount = 1;
     std::set<std::string> answered{iface, "IUnknown"};
     for (const std::string& base : bases)
@@ -362,7 +362,7 @@ auto Generator::ComServer(const std::string& iface, const std::vector<std::strin
             reason += "'s";
             return std::nullopt;
         }
-        iids += ", " + base + ".iid()";
+        iids += ", " + base + "::iid()";
         ++iidCount;
     }
     const std::string k_Bound = "<T: " + k_Impl + " + Share + Transfer>";
@@ -371,7 +371,7 @@ auto Generator::ComServer(const std::string& iface, const std::vector<std::strin
                           ": one method per vtable slot after "
                           "IUnknown's, with\n/// the slot's raw C parameters (the callers are "
                           "foreign code: check every pointer).\n/// `",
-                          iface, ".implement(value)` makes an object.\npub interface ", k_Impl, " {\n");
+                          iface, "::implement(value)` makes an object.\npub interface ", k_Impl, " {\n");
     std::string thunks;
     std::string table;
     for (size_t s = 0; s < slots.size(); ++s)
@@ -425,19 +425,19 @@ auto Generator::ComServer(const std::string& iface, const std::vector<std::strin
                        "    /// SAFETY(ffi): COM calls a slot with this object's "
                        "own interface "
                        "pointer.\n    unsafe {\n        return ",
-                       k_Object, ".query(this_, ", names[1], ", ", names[2], ", &iids);\n    }\n");
+                       k_Object, "::query(this_, ", names[1], ", ", names[2], ", &iids);\n    }\n");
         }
         else if (s < 3)
         {
             body = Cat("    /// SAFETY(ffi): COM calls a slot with this object's own "
                        "interface "
                        "pointer.\n    unsafe {\n        return ",
-                       k_Object, s == 1 ? ".add_ref" : ".release", "(this_);\n    }\n");
+                       k_Object, s == 1 ? "::add_ref" : "::release", "(this_);\n    }\n");
         }
         else
         {
             const std::string k_Method = AgniName(slot.m_Name);
-            out += Cat("    fn ", k_Method, "(self: &Self", k_Count > 1 ? ", " : "",
+            out += Cat("    fn ", k_Method, "(",
                        params.substr(params.find(',') == std::string::npos ? params.size() : params.find(',') + 2), ")",
                        k_Returns, ";\n");
             body = Cat("    /// SAFETY(ffi): COM calls a slot with this object's own "
@@ -445,7 +445,7 @@ auto Generator::ComServer(const std::string& iface, const std::vector<std::strin
                        "pointer, holding a\n    /// reference for the call.\n    "
                        "unsafe {\n"
                        "        ",
-                       result.empty() ? "" : "return ", "(*", k_Object, ".value_of(this_)).", k_Method, "(", args,
+                       result.empty() ? "" : "return ", "(*", k_Object, "::value_of(this_)).", k_Method, "(", args,
                        ");\n    }\n");
         }
         thunks +=
@@ -455,7 +455,7 @@ auto Generator::ComServer(const std::string& iface, const std::vector<std::strin
     out += "}\n\n" + thunks;
     out += Cat("/// A new ", BrandTitle(), " `", iface, "` object over `value` (count 1): COM callers reach its `",
                k_Impl, "`\n/// methods, QueryInterface answers IUnknown, ", iface,
-               " and its bases, the last Release drops `value`.\npub fn ", iface, ".implement", k_Bound,
+               " and its bases, the last Release drops `value`.\npub fn ", iface, "::implement", k_Bound,
                "(value: T): com::Com<", iface, "> {\n    let vtbl = ", k_Vtbl, " {\n", table,
                "    };\n    /// SAFETY(ffi): ", iface,
                "'s vtable, every slot this object's thunk.\n    unsafe {\n     "
@@ -1113,7 +1113,7 @@ auto Generator::ComWrapper(const std::string& iface, const ComSlot& slot, std::s
     {
         shape = k_CanonicalResult.m_Kind == k_CxTypeVoid ? Shape::Void : Shape::Plain;
     }
-    std::string params = "self: &" + iface;
+    std::string params;
     std::string args = "com_this";
     std::set<std::string> taken{"self"};
     bool usesBstr = false; // set com_bstr_ only once the wrapper is emitted
@@ -1168,7 +1168,7 @@ auto Generator::ComWrapper(const std::string& iface, const ComSlot& slot, std::s
                 return std::nullopt;
             }
         }
-        params += ", " + name + ": " + *k_Mapped;
+        params += (params.empty() ? "" : ", ") + name + ": " + *k_Mapped;
         std::string pass = k_Form.m_Pass.empty() ? "#" : k_Form.m_Pass;
         if (pass == "#" && MoveComValue(k_Arg))
         {
@@ -1210,16 +1210,16 @@ auto Generator::ComWrapper(const std::string& iface, const ComSlot& slot, std::s
         break;
     case Shape::Generic:
         signature += "<U: com::Interface>(" + params + "): com::Com<U> fails com::HResult";
-        body += "        let com_iid = U.iid();\n        var com_out: void*? = "
+        body += "        let com_iid = U::iid();\n        var com_out: void*? = "
                 "null;\n"
                 "        let com_hr = " +
                 k_Call + args + ", &raw com_iid, com::void_slot(&mut com_out));\n" +
-                "        return com::Com<U>.adopt_out(com_hr" + k_HrCast + ", com_out);\n";
+                "        return com::Com<U>::adopt_out(com_hr" + k_HrCast + ", com_out);\n";
         break;
     case Shape::Typed:
         signature += "(" + params + "): com::Com<" + k_OutIface + "> fails com::HResult";
         body += "        var com_out: " + k_OutIface + "*? = null;\n        let com_hr = " + k_Call + args +
-                ", com::out_slot(&mut com_out));\n        return com::Com<" + k_OutIface + ">.adopt_ptr(com_hr" +
+                ", com::out_slot(&mut com_out));\n        return com::Com<" + k_OutIface + ">::adopt_ptr(com_hr" +
                 k_HrCast + ", com_out);\n";
         break;
     case Shape::Text:
@@ -1229,7 +1229,7 @@ auto Generator::ComWrapper(const std::string& iface, const ComSlot& slot, std::s
         signature += "(" + params + "): bstr::Bstr fails com::HResult";
         body += "        var com_out: u16*? = null;\n        let com_hr = " + k_Call + args +
                 ", bstr::out_slot(&mut com_out));\n"
-                "        let com_text = bstr::Bstr.from_raw(com_out);\n"
+                "        let com_text = bstr::Bstr::from_raw(com_out);\n"
                 "        try com::require(com_hr" +
                 k_HrCast +
                 ");\n"
@@ -1241,7 +1241,7 @@ auto Generator::ComWrapper(const std::string& iface, const ComSlot& slot, std::s
         signature += "(" + params + "): " + record;
         body = "        let com_this = com::this_ptr(self);\n"
                "        var com_ret = memory::Uninit<" +
-               record + ">.new();\n" + "        " + k_Call + "com_this, com_ret.as_mut_ptr()" +
+               record + ">::new();\n" + "        " + k_Call + "com_this, com_ret.as_mut_ptr()" +
                args.substr(std::string("com_this").size()) + ");\n" + "        return com_ret.assume_init();\n";
         break;
     }

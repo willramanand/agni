@@ -94,7 +94,7 @@ pub enum Choice<T> {
 }
 
 pub interface Measurable {
-    fn score(self: &Self): i32 {
+    fn score(): i32 {
         return 42;
     }
     type Item;
@@ -108,7 +108,7 @@ pub struct PlainConfig {
     pub arr: i32[4];
 }
 
-pub struct Widget<T> impl Measurable {
+pub struct Widget<T>: Measurable {
     pub value: T;
 }
 
@@ -119,7 +119,7 @@ pub struct OwnBox<linear T> {
 OwnBox<T> impl not Copy;
 OwnBox<T: Share> impl unsafe Share;
 
-type Widget.Item = i32;
+type Widget::Item = i32;
 
 pub fn make_match(c: Choice<i32>): i32 {
     return match (c) {
@@ -189,11 +189,11 @@ pub struct Holder<T> {
 }
 
 pub interface Handler {
-    async fn handle(self: &Self, req: i32): i32;
-    fn peek_op(op: Self.handle.Op): i32;
+    async fn handle(req: i32): i32;
+    fn peek_op(op: Self::handle::Op): i32;
 }
 
-pub fn hold_op<H: Handler>(op: Holder<H.handle.Op>): H.handle.Op {
+pub fn hold_op<H: Handler>(op: Holder<H::handle::Op>): H::handle::Op {
     return op.item;
 }
 

@@ -154,7 +154,7 @@ void TestSafetyCutoff()
 
 void TestSafetyRegistration()
 {
-    const auto k_List = Testing::CheckModule("unsafe interface Raw {} struct Item impl Raw {}", true);
+    const auto k_List = Testing::CheckModule("unsafe interface Raw {} struct Item: Raw {}", true);
     const auto k_Statement = Testing::CheckModule("interface Safe {} u32 impl unsafe Safe;", true);
     Require(k_List.m_Units.front()->m_Source->m_Diagnostics.front().m_Code == "E0422" &&
                 k_Statement.m_Units.front()->m_Source->m_Diagnostics.front().m_Code == "E0102" &&
@@ -164,7 +164,7 @@ void TestSafetyRegistration()
 
 void TestRequirementParts()
 {
-    auto program = Testing::CheckModule("interface Read {type Item; fn read(self:&Self,n:u32):Self.Item;} struct "
+    auto program = Testing::CheckModule("interface Read {type Item; fn read(n:u32):Self::Item;} struct "
                                         "Box {v:u32;} fn readBox(self:&Box,n:u32):u32{return self.v;}");
     auto& unit = *program.m_Units.front();
     const auto& interface = unit.m_Module.m_Interfaces.front();

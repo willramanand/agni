@@ -28,7 +28,7 @@ import std::string::String;
 import std::string::StringView;
 
 fn fuzz_packet_reader(data: Slice<u8>) {
-    var recv = RecvBuf.new(1048576);
+    var recv = RecvBuf::new(1048576);
     if (data.len() > 1048576) {
         return;
     }
@@ -38,7 +38,7 @@ fn fuzz_packet_reader(data: Slice<u8>) {
             return;
         },
     }
-    var pr = PacketReader.new(262144);
+    var pr = PacketReader::new(262144);
     var steps: usize = 0;
     while (steps < 32) {
         steps += 1;
@@ -67,7 +67,7 @@ fn fuzz_packet_reader(data: Slice<u8>) {
 
 fn make_col(ct: u8): ColumnDef {
     return ColumnDef {
-        name: String.from("c"),
+        name: String::from("c"),
         character_set: 255,
         column_length: 16,
         column_type: ct,
@@ -90,14 +90,14 @@ pub fn parse(data: Slice<u8>) {
     discard proto::parse_query_response_start(data);
     discard proto::parse_stmt_prepare_response(data);
 
-    var r1 = Reader.new(data);
+    var r1 = Reader::new(data);
     discard proto::read_lenenc_int(&mut r1);
-    var r2 = Reader.new(data);
+    var r2 = Reader::new(data);
     discard proto::read_lenenc_int_or_null(&mut r2);
-    var r3 = Reader.new(data);
+    var r3 = Reader::new(data);
     discard proto::read_lenenc_str_or_null(&mut r3);
 
-    var spans = ArrayList<TextCellSpan>.new();
+    var spans = ArrayList<TextCellSpan>::new();
     let counts: usize[4] = [0, 1, 3, 16];
     var i: usize = 0;
     while (i < counts.len()) {
@@ -106,7 +106,7 @@ pub fn parse(data: Slice<u8>) {
         i += 1;
     }
 
-    var cols = ArrayList<ColumnDef>.new();
+    var cols = ArrayList<ColumnDef>::new();
     cols.push(make_col(proto::MYSQL_TYPE_TINY));
     cols.push(make_col(proto::MYSQL_TYPE_SHORT));
     cols.push(make_col(proto::MYSQL_TYPE_LONG));
@@ -123,8 +123,8 @@ pub fn parse(data: Slice<u8>) {
     discard proto::parse_binary_row_or_done(data, cols.as_slice(), false, &mut spans);
 
     // Exercise text & binary cell decoders on parsed spans or raw payload slices.
-    var cells = ArrayList<DecodedCell>.new();
-    var scratch = ArrayList<u8>.new();
+    var cells = ArrayList<DecodedCell>::new();
+    var scratch = ArrayList<u8>::new();
     if (spans.len() == cols.len()) {
         discard codec::decode_binary_cells(
             data,
@@ -139,10 +139,10 @@ pub fn parse(data: Slice<u8>) {
         discard codec::decode_binary_cell(data, 0, data.len(), &cols[k], &mut scratch);
         k += 1;
     }
-    var tcols = ArrayList<ColumnDef>.new();
+    var tcols = ArrayList<ColumnDef>::new();
     tcols.push(make_col(proto::MYSQL_TYPE_VAR_STRING));
     if (data.len() >= 1) {
-        var tspans = ArrayList<TextCellSpan>.new();
+        var tspans = ArrayList<TextCellSpan>::new();
         match proto::parse_text_row_or_done(data, 1, true, &mut tspans) {
             ok(rd) => {
                 match move rd {
@@ -162,7 +162,7 @@ pub fn parse(data: Slice<u8>) {
     }
 
     // Exercise AuthMachine state transitions on untrusted auth packets.
-    let pw = Secret.from_text("fuzz_pw");
+    let pw = Secret::from_text("fuzz_pw");
     let plugins: StringView[4] = [
         "caching_sha2_password",
         "mysql_native_password",
@@ -171,12 +171,12 @@ pub fn parse(data: Slice<u8>) {
     ];
     var pi: usize = 0;
     while (pi < plugins.len()) {
-        var pol = AuthPolicy.default(data.len() % 2 == 0);
+        var pol = AuthPolicy::default(data.len() % 2 == 0);
         pol.allow_public_key_retrieval = true;
-        match AuthMachine.start(plugins[pi], data, &pw, move pol) {
+        match AuthMachine::start(plugins[pi], data, &pw, move pol) {
             ok(pair) => {
                 var m = move pair.0;
-                var st = ProtoState.new();
+                var st = ProtoState::new();
                 match proto::parse_auth_step_packet(data) {
                     ok(pkt) => {
                         discard m.on_step(move pkt, &mut st, &pw);

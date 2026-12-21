@@ -47,7 +47,7 @@ struct Log {
     digits: i32;
 }
 
-fn Log.push(self: &mut Log, digit: i32) {
+mut fn Log.push(digit: i32) {
     self.digits = self.digits * 10 + digit;
 }
 
@@ -69,11 +69,11 @@ struct Buffer {
     total: i32;
 }
 
-fn Buffer.push(self: &mut Buffer, n: i32) {
+mut fn Buffer.push(n: i32) {
     self.total += n;
 }
 
-fn Buffer.flush(self: &mut Buffer) {
+mut fn Buffer.flush() {
     self.total += 40;
 }
 
@@ -114,7 +114,7 @@ enum Fail {
 }
 
 fn risky(): i32 fails Fail {
-    return err(Fail.bad);
+    return err(Fail::bad);
 }
 
 fn run(): i32 fails Fail {
@@ -151,7 +151,7 @@ drop fn Resource(self: &mut Resource) {
     self.finished = true;
 }
 
-fn Resource.add(self: &mut Resource, amount: i32) {
+mut fn Resource.add(amount: i32) {
     self.counter.value += amount;
 }
 
@@ -297,16 +297,16 @@ linear struct Txn {
     amount: u32;
 }
 
-fn Txn.open(amount: u32): Txn {
+fn Txn::open(amount: u32): Txn {
     return Txn { amount: amount };
 }
 
-fn Txn.commit(self: Txn, ledger: &mut Ledger) {
+move fn Txn.commit(ledger: &mut Ledger) {
     ledger.total += self.amount;
 }
 
 fn pay(amount: u32, ledger: &mut Ledger): u32 fails u32 {
-    let txn = Txn.open(amount);
+    let txn = Txn::open(amount);
     if (amount > 100) {
         return err(amount); // error exit: txn is cleaned up normally
     }
@@ -337,7 +337,7 @@ linear struct Txn {
     amount: u32;
 }
 
-fn Txn.commit(self: Txn) {
+move fn Txn.commit() {
 }
 
 fn main() {
@@ -380,7 +380,7 @@ enum Boom {
 
 fn step(ok_flag: bool): i32 fails Boom {
     if (!ok_flag) {
-        return err(Boom.fail);
+        return err(Boom::fail);
     }
     return ok(1);
 }
@@ -418,7 +418,7 @@ drop fn Txn(self: &mut Txn) {
     *self.out -= self.amount; // rollback if error exit or cancelled
 }
 
-fn Txn.commit(self: Txn) {
+move fn Txn.commit() {
     *self.out += self.amount;
     let Txn { amount: _a, out: _o } = move self; // skips `Txn` drop fn
 }

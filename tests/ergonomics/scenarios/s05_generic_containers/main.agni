@@ -14,8 +14,8 @@ struct Ring<T> {
     len: usize;
 }
 
-fn Ring.with_capacity(n: usize): Self {
-    var items = ArrayList<T?>.new();
+fn Ring::with_capacity(n: usize): Self {
+    var items = ArrayList<T?>::new();
     var i: usize = 0;
     while (i < n) {
         items.push(null);
@@ -24,7 +24,7 @@ fn Ring.with_capacity(n: usize): Self {
     return Self { items: move items, head: 0, len: 0 };
 }
 
-fn Ring.push(self: &mut Self, v: T): T? {
+mut fn Ring.push(v: T): T? {
     let cap = self.items.len();
     let slot = (self.head + self.len) % cap;
     let old = std::memory::replace(&mut self.items[slot], move v);
@@ -36,7 +36,7 @@ fn Ring.push(self: &mut Self, v: T): T? {
     return move old;
 }
 
-fn Ring.get(self: &Self, i: usize): &T? {
+fn Ring.get(i: usize): &T? {
     if (i >= self.len) {
         return null;
     }
@@ -53,19 +53,19 @@ struct Item {
 }
 
 fn main(): i32 {
-    var r = Ring<Item>.with_capacity(2);
-    discard r.push(Item { name: String.from("a"), weight: 1 });
-    discard r.push(Item { name: String.from("b"), weight: 2 });
-    let evicted = r.push(Item { name: String.from("c"), weight: 3 });
-    var by_name = Map<String, u32>.new();
+    var r = Ring<Item>::with_capacity(2);
+    discard r.push(Item { name: String::from("a"), weight: 1 });
+    discard r.push(Item { name: String::from("b"), weight: 2 });
+    let evicted = r.push(Item { name: String::from("c"), weight: 3 });
+    var by_name = Map<String, u32>::new();
     var i: usize = 0;
     while (i < 2) {
         if let it = r.get(i) {
-            discard by_name.insert(String.from(it.name.view()), it.weight); // no String.clone
+            discard by_name.insert(String::from(it.name.view()), it.weight); // no String.clone
         }
         i += 1;
     }
-    let key = String.from("c");
+    let key = String::from("c");
     // `by_name.get(&key) ?? &0` is E0204 (temporary `0` not promoted); bind a default first.
     let zero: u32 = 0;
     let w = by_name.get(&key) ?? &zero;

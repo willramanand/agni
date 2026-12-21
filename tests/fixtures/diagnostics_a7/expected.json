@@ -90,7 +90,7 @@
           "contract",
           "p03_ref_escape.agni",
           7,
-          "self"
+          "fn"
         ]
       ]
     }
@@ -177,7 +177,7 @@
           "contract",
           "stdlib/std/collection/array_list.agni",
           902,
-          "self"
+          "pub"
         ]
       ]
     }

@@ -20,7 +20,7 @@ enum Msg {
 
 fn divmod(a: i32, b: i32): (i32, i32) fails E {
     if (b == 0) {
-        return err(E.fail);
+        return err(E::fail);
     }
     return ok((a / b, a % b));
 }
@@ -53,7 +53,7 @@ fn main(): i32 {
         ok((q, r)) => q + r,
         err(_) => 0,
     };
-    let m = Msg.pair { pt: Pt { x: 2, y: 6, ok_flag: false }, code: 8 };
+    let m = Msg::pair { pt: Pt { x: 2, y: 6, ok_flag: false }, code: 8 };
     let mv = match m {
         .pair { pt: { x, y, ok_flag: _ }, code } => x + y + code,
         .flag { on: true, n } => n,

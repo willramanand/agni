@@ -46,55 +46,55 @@ fn push_digit(log: &AtomicShared<Atomic<u64>>, digit: u64): void {
     a.store_explicit(prev * 10 + digit, .release);
 }
 
-struct PushMultiPoll impl Operation {
+struct PushMultiPoll: Operation {
     step: u32;
     polls_needed: u32;
     code: u64;
     log: AtomicShared<Atomic<u64>>;
     cancelled_seen: AtomicShared<Atomic<bool>>?;
 }
-type PushMultiPoll.Output = i32;
+type PushMultiPoll::Output = i32;
 
-fn PushMultiPoll.poll(self: &mut Self, cx: &mut Cx): Poll<i32> {
+mut fn PushMultiPoll.poll(cx: &mut Cx): Poll<i32> {
     if (cx.is_cancelled()) {
         if let seen = &self.cancelled_seen {
             seen.get().store_explicit(true, .release);
         }
-        return Poll<i32>.ready { value: -1 };
+        return Poll<i32>::ready { value: -1 };
     }
     self.step += 1;
     if (self.step < self.polls_needed) {
         cx.waker().wake();
-        return Poll<i32>.pending;
+        return Poll<i32>::pending;
     }
     push_digit(&self.log, self.code);
-    return Poll<i32>.ready { value: self.code as i32 };
+    return Poll<i32>::ready { value: self.code as i32 };
 }
 
-struct TrackedOp impl Operation {
+struct TrackedOp: Operation {
     step: u32;
     id: u64;
     drop_id: u64;
     log: AtomicShared<Atomic<u64>>?;
     abort_on_cancel: bool;
 }
-type TrackedOp.Output = i32;
+type TrackedOp::Output = i32;
 
-fn TrackedOp.poll(self: &mut Self, cx: &mut Cx): Poll<i32> {
+mut fn TrackedOp.poll(cx: &mut Cx): Poll<i32> {
     if (self.abort_on_cancel && cx.is_cancelled()) {
-        return Poll<i32>.ready { value: -1 };
+        return Poll<i32>::ready { value: -1 };
     }
     self.step += 1;
     if (self.step == 1) {
         cx.waker().wake();
-        return Poll<i32>.pending;
+        return Poll<i32>::pending;
     }
     if (self.id != 0) {
         if let l = &self.log {
             push_digit(l, self.id);
         }
     }
-    return Poll<i32>.ready { value: self.id as i32 };
+    return Poll<i32>::ready { value: self.id as i32 };
 }
 
 drop fn TrackedOp(self: &mut TrackedOp) {
@@ -261,8 +261,8 @@ async fn with_exits(
 
 fn main(): i32 {
     // Mode 1: early return inside inner block -> LIFO: 6 (inner defer await), 5 (c), 4 (defer discard await), 3 (b), 2 (defer await), 1 (a)
-    let log1 = AtomicShared<Atomic<u64>>.new(Atomic<u64>.new(0));
-    let val1 = AtomicShared<Atomic<i32>>.new(Atomic<i32>.new(0));
+    let log1 = AtomicShared<Atomic<u64>>::new(Atomic<u64>::new(0));
+    let val1 = AtomicShared<Atomic<i32>>::new(Atomic<i32>::new(0));
     let r1 = task::block_on(with_exits(1, val1.clone(), log1.clone()));
     match r1 {
         ok(v) => { if (v != 77) { return 1; } },
@@ -271,8 +271,8 @@ fn main(): i32 {
     if (log1.get().load_explicit(.acquire) != 654321) { return 3; }
 
     // Mode 2: try failure -> same LIFO 654321
-    let log2 = AtomicShared<Atomic<u64>>.new(Atomic<u64>.new(0));
-    let val2 = AtomicShared<Atomic<i32>>.new(Atomic<i32>.new(0));
+    let log2 = AtomicShared<Atomic<u64>>::new(Atomic<u64>::new(0));
+    let val2 = AtomicShared<Atomic<i32>>::new(Atomic<i32>::new(0));
     let r2 = task::block_on(with_exits(2, val2.clone(), log2.clone()));
     match r2 {
         ok(_) => { return 4; },
@@ -281,8 +281,8 @@ fn main(): i32 {
     if (log2.get().load_explicit(.acquire) != 654321) { return 5; }
 
     // Mode 0: inner block (6, 5), 2 loop passes (8, 8), then normal return: 7 (sync defer, adds 100 to val0 AFTER return expr read), 4, 3, 2, 1
-    let log0 = AtomicShared<Atomic<u64>>.new(Atomic<u64>.new(0));
-    let val0 = AtomicShared<Atomic<i32>>.new(Atomic<i32>.new(0));
+    let log0 = AtomicShared<Atomic<u64>>::new(Atomic<u64>::new(0));
+    let val0 = AtomicShared<Atomic<i32>>::new(Atomic<i32>::new(0));
     let r0 = task::block_on(with_exits(0, val0.clone(), log0.clone()));
     match r0 {
         ok(v) => { if (v != 42) { return 6; } },
@@ -297,16 +297,16 @@ fn main(): i32 {
 
     def test_shielded_across_cancel_and_timeout(self):
         src = PRELUDE + """
-struct PendingWaiter impl Operation {
+struct PendingWaiter: Operation {
     polls: u32;
     cancel_on_poll: u32;
     canceller: Canceller;
 }
-type PendingWaiter.Output = Result<i32, IoError>;
+type PendingWaiter::Output = Result<i32, IoError>;
 
-fn PendingWaiter.poll(self: &mut Self, cx: &mut Cx): Poll<Result<i32, IoError>> {
+mut fn PendingWaiter.poll(cx: &mut Cx): Poll<Result<i32, IoError>> {
     if let r = cx.reason() {
-        return Poll<Result<i32, IoError>>.ready { value: err(r.to_io_error()) };
+        return Poll<Result<i32, IoError>>::ready { value: err(r.to_io_error()) };
     }
     self.polls += 1;
     if (self.polls == self.cancel_on_poll) {
@@ -314,9 +314,9 @@ fn PendingWaiter.poll(self: &mut Self, cx: &mut Cx): Poll<Result<i32, IoError>> 
     }
     if (self.polls < 4) {
         cx.waker().wake();
-        return Poll<Result<i32, IoError>>.pending;
+        return Poll<Result<i32, IoError>>::pending;
     }
-    return Poll<Result<i32, IoError>>.ready { value: ok(0) };
+    return Poll<Result<i32, IoError>>::ready { value: ok(0) };
 }
 
 async fn cancelled_task(
@@ -351,24 +351,24 @@ async fn scoped_shield_restores_outer_cancel(
     return ok(0);
 }
 
-struct SpinSlowly impl Operation {
+struct SpinSlowly: Operation {
     polls: u32;
     log: AtomicShared<Atomic<u64>>;
     saw_cancel: AtomicShared<Atomic<bool>>;
 }
-type SpinSlowly.Output = i32;
+type SpinSlowly::Output = i32;
 
-fn SpinSlowly.poll(self: &mut Self, cx: &mut Cx): Poll<i32> {
+mut fn SpinSlowly.poll(cx: &mut Cx): Poll<i32> {
     if (cx.is_cancelled()) {
         self.saw_cancel.get().store_explicit(true, .release);
     }
     self.polls += 1;
     if (self.polls < 3) {
         cx.waker().wake();
-        return Poll<i32>.pending;
+        return Poll<i32>::pending;
     }
     push_digit(&self.log, 4);
-    return Poll<i32>.ready { value: 1 };
+    return Poll<i32>::ready { value: 1 };
 }
 
 async fn expired_timeout_cleanup(
@@ -377,17 +377,17 @@ async fn expired_timeout_cleanup(
 ): i32 {
     defer await SpinSlowly { polls: 0, log: move log, saw_cancel: move saw_cancel };
     // Burn past the short 1ms outer timeout before hitting exit.
-    let start = time::Instant.now();
-    while (time::Instant.now().duration_since(start) < Duration.from_millis(5)) {}
+    let start = time::Instant::now();
+    while (time::Instant::now().duration_since(start) < Duration::from_millis(5)) {}
     discard await task::checkpoint();
     return 1;
 }
 
 fn main(): i32 {
     // 1. CancelScope triggers mid-task -> try exits -> defer await runs shielded to completion!
-    let log2 = AtomicShared<Atomic<u64>>.new(Atomic<u64>.new(0));
-    let saw_cancel2 = AtomicShared<Atomic<bool>>.new(Atomic<bool>.new(false));
-    let cs = CancelScope.new();
+    let log2 = AtomicShared<Atomic<u64>>::new(Atomic<u64>::new(0));
+    let saw_cancel2 = AtomicShared<Atomic<bool>>::new(Atomic<bool>::new(false));
+    let cs = CancelScope::new();
     let scope2 = cs.scope();
     let res2 = task::block_on_ctx(
         &scope2,
@@ -406,10 +406,10 @@ fn main(): i32 {
     if (log2.get().load_explicit(.acquire) != 9) { return 4; }
 
     // 2. Scoped `{ defer await }` restores outer cancellation afterwards
-    let log3 = AtomicShared<Atomic<u64>>.new(Atomic<u64>.new(0));
-    let saw_in3 = AtomicShared<Atomic<bool>>.new(Atomic<bool>.new(false));
-    let saw_after3 = AtomicShared<Atomic<bool>>.new(Atomic<bool>.new(false));
-    let cs3 = CancelScope.new();
+    let log3 = AtomicShared<Atomic<u64>>::new(Atomic<u64>::new(0));
+    let saw_in3 = AtomicShared<Atomic<bool>>::new(Atomic<bool>::new(false));
+    let saw_after3 = AtomicShared<Atomic<bool>>::new(Atomic<bool>::new(false));
+    let cs3 = CancelScope::new();
     let scope3 = cs3.scope();
     let res3 = task::block_on_ctx(
         &scope3,
@@ -430,11 +430,11 @@ fn main(): i32 {
     }
 
     // 3. Outer timeout already expired when entering defer await -> still completes shielded!
-    let log4 = AtomicShared<Atomic<u64>>.new(Atomic<u64>.new(0));
-    let saw_cancel4 = AtomicShared<Atomic<bool>>.new(Atomic<bool>.new(false));
+    let log4 = AtomicShared<Atomic<u64>>::new(Atomic<u64>::new(0));
+    let saw_cancel4 = AtomicShared<Atomic<bool>>::new(Atomic<bool>::new(false));
     let res4 = task::block_on(
         task::timeout(
-            Duration.from_millis(1),
+            Duration::from_millis(1),
             expired_timeout_cleanup(log4.clone(), saw_cancel4.clone()),
         ),
     );
@@ -480,11 +480,11 @@ async fn drop_mid_defer_await(log: AtomicShared<Atomic<u64>>): i32 {
 }
 
 fn main(): i32 {
-    let w = Waker.noop();
-    var cx = Cx.from_waker(&w);
+    let w = Waker::noop();
+    var cx = Cx::from_waker(&w);
 
     // Case A: drop while suspended before defer await -> drops $awaiting (4), b (2), sync defer (7), a (1), skips async defer (9)
-    let log_a = AtomicShared<Atomic<u64>>.new(Atomic<u64>.new(0));
+    let log_a = AtomicShared<Atomic<u64>>::new(Atomic<u64>::new(0));
     {
         var op = two_phase(log_a.clone());
         match op.poll(&mut cx) {
@@ -495,7 +495,7 @@ fn main(): i32 {
     if (log_a.get().load_explicit(.acquire) != 4271) { return 2; }
 
     // Case B: drop while suspended mid-way INSIDE defer await -> drops child TrackedOp (5) and a (1) once!
-    let log_b = AtomicShared<Atomic<u64>>.new(Atomic<u64>.new(0));
+    let log_b = AtomicShared<Atomic<u64>>::new(Atomic<u64>::new(0));
     {
         var op2 = drop_mid_defer_await(log_b.clone());
         match op2.poll(&mut cx) {

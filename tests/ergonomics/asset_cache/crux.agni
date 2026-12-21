@@ -14,7 +14,7 @@ struct Cache {
     len: usize;
 }
 
-fn Cache.find(self: &mut Cache, id: u32): &mut Texture? {
+mut fn Cache.find(id: u32): &mut Texture? {
     var i: usize = 0;
     while (i < self.len) {
         if (self.textures[i].id == id) {
@@ -25,7 +25,7 @@ fn Cache.find(self: &mut Cache, id: u32): &mut Texture? {
     return null;
 }
 
-fn Cache.get_or_load(self: &mut Cache, id: u32): &mut Texture {
+mut fn Cache.get_or_load(id: u32): &mut Texture {
     if let found = self.find(id) {
         return move found;
     }

@@ -77,24 +77,24 @@ import std::fmt::Formatter;
 import std::string::String;
 import std::string::StringView;
 
-pub struct Endpoint impl Display {
+pub struct Endpoint: Display {
     pub host: String;
     pub port: u16;
     pub tls: bool;
 }
 
-pub fn Endpoint.fmt(self: &Self, out: &mut Formatter): bool {
+pub fn Endpoint.fmt(out: &mut Formatter): bool {
     return match out.try_write($"{self.host}:{self.port,1} tls={self.tls}") {
         ok() => true,
         err(_) => false,
     };
 }
 
-pub struct BigRepeat impl Display {
+pub struct BigRepeat: Display {
     pub count: usize;
 }
 
-pub fn BigRepeat.fmt(self: &Self, out: &mut Formatter): bool {
+pub fn BigRepeat.fmt(out: &mut Formatter): bool {
     var i: usize = 0;
     while (i < self.count) {
         if (!out.write_str("0123456789")) {
@@ -105,11 +105,11 @@ pub fn BigRepeat.fmt(self: &Self, out: &mut Formatter): bool {
     return true;
 }
 
-pub ref struct CountedShortCircuit impl Display {
+pub ref struct CountedShortCircuit: Display {
     pub attempts: &Cell<i32>;
 }
 
-pub fn CountedShortCircuit.fmt(self: &Self, out: &mut Formatter): bool {
+pub fn CountedShortCircuit.fmt(out: &mut Formatter): bool {
     self.attempts.set(self.attempts.get() + 1);
     if (!out.write_str("1234567890")) {
         return false;
@@ -126,11 +126,11 @@ fn format_into_string<T: Display>(item: &T, dst: &mut String): bool {
 }
 
 fn main(): i32 {
-    let ep = Endpoint { host: String.from("api.local"), port: 8443, tls: true };
+    let ep = Endpoint { host: String::from("api.local"), port: 8443, tls: true };
 
     // 1. Direct Display into fmt::Buffer (zero heap allocation).
     var raw: u8[32] = [0; 32];
-    var buf = Buffer.over(&mut raw);
+    var buf = Buffer::over(&mut raw);
     match buf.try_display(&ep) {
         ok() => {},
         err(_) => { return 1; },
@@ -145,7 +145,7 @@ fn main(): i32 {
 
     // 2. Overflow atomically preserves previous Buffer contents and short-circuits Formatter.
     var tiny: u8[8] = [0; 8];
-    var small_buf = Buffer.over(&mut tiny);
+    var small_buf = Buffer::over(&mut tiny);
     match small_buf.try_write($"ok") { ok() => {}, err(_) => { return 4; } }
     match small_buf.try_display(&ep) {
         ok() => { return 5; },
@@ -154,7 +154,7 @@ fn main(): i32 {
     if (small_buf.len() != 2) { return 6; }
 
     // Verify Formatter.write_str short-circuits immediately on Buffer overflow (`attempts == 1`):
-    let attempts = Cell.new(0);
+    let attempts = Cell::new(0);
     let sc = CountedShortCircuit { attempts: &attempts };
     match small_buf.try_display(&sc) {
         ok() => { return 12; },
@@ -163,17 +163,17 @@ fn main(): i32 {
     if (small_buf.len() != 2 || attempts.get() != 1) { return 13; }
 
     // 3. Direct Display into String (unbounded > 4 KiB, zero stack buffer intermediary).
-    var s = String.new();
+    var s = String::new();
     if (!format_into_string(&ep, &mut s)) { return 7; }
     if (s != expected) { return 8; }
 
-    var big_s = String.new();
+    var big_s = String::new();
     let big = BigRepeat { count: 500 };
     if (!format_into_string(&big, &mut big_s)) { return 9; }
     if (big_s.len() != 5000) { return 10; }
 
     // 4. Built-in primitive Display impls.
-    var p_s = String.new();
+    var p_s = String::new();
     let n: i64 = -77;
     if (!format_into_string(&n, &mut p_s) || p_s != "-77") { return 11; }
 

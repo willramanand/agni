@@ -71,7 +71,7 @@ import std::time::Duration;
 
 fn main(): i32 {
     let caller_tid = thread::current_id();
-    let pool = blocking::Pool.new(2);
+    let pool = blocking::Pool::new(2);
     if (pool.max_threads() != 2 || pool.active_threads() != 0) {
         return 1;
     }
@@ -88,8 +88,8 @@ fn main(): i32 {
     }
 
     // Multiple concurrent blocking ops never exceed max_threads (2).
-    let a = pool.run(fn(): i32 { thread::sleep(Duration.from_millis(10)); return 10; });
-    let b = pool.run(fn(): i32 { thread::sleep(Duration.from_millis(10)); return 20; });
+    let a = pool.run(fn(): i32 { thread::sleep(Duration::from_millis(10)); return 10; });
+    let b = pool.run(fn(): i32 { thread::sleep(Duration::from_millis(10)); return 20; });
     let c = pool.run(fn(): i32 { return 12; });
     let sum = task::block_on(task::join3(move a, move b, move c));
     if (sum.0 + sum.1 + sum.2 != 42) {
@@ -100,12 +100,12 @@ fn main(): i32 {
     }
 
     // Abandoning an unfinished BlockingOp drops cleanly without leak or UAF; Pool drop drains.
-    let done = AtomicShared<Atomic<u32>>.new(Atomic<u32>.new(0));
+    let done = AtomicShared<Atomic<u32>>::new(Atomic<u32>::new(0));
     let done_bg = done.clone();
     {
-        let pool2 = blocking::Pool.new(1);
+        let pool2 = blocking::Pool::new(1);
         let _dropped = pool2.run(fn [move done_bg](): i32 {
-            thread::sleep(Duration.from_millis(15));
+            thread::sleep(Duration::from_millis(15));
             discard done_bg.get().fetch_add_wrapping_explicit(1, .acq_rel);
             return 99;
         });
@@ -115,11 +115,11 @@ fn main(): i32 {
     }
 
     // Burst jobs when idle_threads > 0 still spawn workers up to max_threads (Round 1).
-    let pool3 = blocking::Pool.new(3);
+    let pool3 = blocking::Pool::new(3);
     if (task::block_on(pool3.run(fn(): i32 { return 1; })) != 1) {
         return 7;
     }
-    let gate3 = AtomicShared<Atomic<u32>>.new(Atomic<u32>.new(0));
+    let gate3 = AtomicShared<Atomic<u32>>::new(Atomic<u32>::new(0));
     let g1 = gate3.clone();
     let g2 = gate3.clone();
     let g3 = gate3.clone();
@@ -159,10 +159,10 @@ import std::task::Waker;
 import std::task::blocking;
 
 fn main(): i32 {
-    let pool = blocking::Pool.new(1);
+    let pool = blocking::Pool::new(1);
     var op = pool.run(fn(): i32 { return 7; });
-    let wk = Waker.noop();
-    var cx = Cx.from_waker(&wk);
+    let wk = Waker::noop();
+    var cx = Cx::from_waker(&wk);
     while (!op.poll(&mut cx).is_ready()) {}
     discard op.poll(&mut cx);
     return 0;
@@ -199,13 +199,13 @@ fn noop_clone(d: usize): usize { return d; }
 fn noop_rel(_d: usize) {}
 
 async fn connect_via_async(port: u16): Result<i32, io_error::IoError> {
-    let ctx = Context.timeout(Duration.from_secs(5));
-    let _stream = try await AsyncTcpStream.connect_host(&ctx, "127.0.0.1", port);
+    let ctx = Context::timeout(Duration::from_secs(5));
+    let _stream = try await AsyncTcpStream::connect_host(&ctx, "127.0.0.1", port);
     return ok(0);
 }
 
 fn main(): i32 {
-    var listener = match TcpListener.bind(SocketAddr.v4(127, 0, 0, 1, 0)) {
+    var listener = match TcpListener::bind(SocketAddr::v4(127, 0, 0, 1, 0)) {
         ok(l) => move l,
         err(_e) => { return 1; },
     };
@@ -229,14 +229,14 @@ fn main(): i32 {
     });
 
     // Verify connect_host_on offloads DNS onto blocking pool without blocking the polling thread.
-    let pool = blocking::Pool.new(1);
-    let ctx = Context.timeout(Duration.from_secs(5));
-    var op = AsyncTcpStream.connect_host_on(&ctx, &pool, "localhost", port);
+    let pool = blocking::Pool::new(1);
+    let ctx = Context::timeout(Duration::from_secs(5));
+    var op = AsyncTcpStream::connect_host_on(&ctx, &pool, "localhost", port);
     if (pool.active_threads() != 1) {
         return 2;
     }
 
-    var reactor = match OsReactor.new() {
+    var reactor = match OsReactor::new() {
         ok(r) => move r,
         err(_e) => { return 3; },
     };
@@ -290,7 +290,7 @@ import std::task::notify::Notify;
 import std::thread;
 import std::time::Duration;
 
-static WAKE_COUNT: Atomic<u32> = Atomic.new(0);
+static WAKE_COUNT: Atomic<u32> = Atomic::new(0);
 
 fn count_wake(_data: usize) {
     discard WAKE_COUNT.fetch_add_wrapping_explicit(1, .acq_rel);
@@ -300,7 +300,7 @@ fn count_release(_data: usize) {}
 
 fn counting_waker(): Waker {
     unsafe {
-        return Waker.from_raw(
+        return Waker::from_raw(
             0,
             WakerVtable { wake: count_wake, clone: count_clone, release: count_release }
         );
@@ -308,12 +308,12 @@ fn counting_waker(): Waker {
 }
 
 fn check_notify_single_wake(): i32 {
-    let n = Notify.new();
+    let n = Notify::new();
     // 1. Permit before notified() -> immediately ready, zero lost wakes.
     n.notify_one();
     n.notify_one(); // saturates at 1 permit
     let wk = counting_waker();
-    var cx = Cx.from_waker(&wk);
+    var cx = Cx::from_waker(&wk);
     var p1 = n.notified();
     if (!p1.poll(&mut cx).is_ready()) {
         return 10;
@@ -387,7 +387,7 @@ fn check_notify_single_wake(): i32 {
 
 fn check_channel_single_wake(): i32 {
     let wk = counting_waker();
-    var cx = Cx.from_waker(&wk);
+    var cx = Cx::from_waker(&wk);
 
     // 1. RecvOp pending then woken at most once across consecutive sends on unbounded channel.
     let uch = channel::unbounded<i32>();
@@ -462,7 +462,7 @@ fn check_channel_single_wake(): i32 {
     let pipe = channel::bounded<i32>(2);
     let tx = pipe.sender.clone();
     { let _unused_sender = move pipe.sender; }
-    let n = Notify.new();
+    let n = Notify::new();
     let n_tx = n.clone();
     let prod = thread::start(fn [move tx, move n_tx](): i32 {
         var i: i32 = 1;
@@ -566,8 +566,8 @@ import std::task::local::Task;
 import std::thread;
 import std::time::Duration;
 
-static JOB_WAKES: Atomic<u32> = Atomic.new(0);
-static JOB_RELS: Atomic<u32> = Atomic.new(0);
+static JOB_WAKES: Atomic<u32> = Atomic::new(0);
+static JOB_RELS: Atomic<u32> = Atomic::new(0);
 
 fn on_job_wake(_d: usize) {
     discard JOB_WAKES.fetch_add_wrapping_explicit(1, .acq_rel);
@@ -579,7 +579,7 @@ fn on_job_rel(_d: usize) {
 
 async fn double_job(pool: &blocking::Pool): i32 {
     let h1 = pool.run(fn(): i32 {
-        thread::sleep(Duration.from_millis(8));
+        thread::sleep(Duration::from_millis(8));
         return 19;
     });
     let h2 = pool.run(fn(): i32 {
@@ -593,7 +593,7 @@ async fn double_job(pool: &blocking::Pool): i32 {
 fn main(): i32 {
     var total: i32 = 0;
     {
-        let pool = blocking::Pool.new(2);
+        let pool = blocking::Pool::new(2);
         // 1. `await` directly on `blocking::BlockingOp` inside an `async fn`.
         let v1 = task::block_on(double_job(&pool));
         if (v1 != 42) {
@@ -601,7 +601,7 @@ fn main(): i32 {
         }
 
         // 2. Verify custom Waker receives wake when BlockingOp transitions from pending -> ready.
-        let gate = AtomicShared<Atomic<u32>>.new(Atomic<u32>.new(0));
+        let gate = AtomicShared<Atomic<u32>>::new(Atomic<u32>::new(0));
         let gate_bg = gate.clone();
         var h = pool.run(fn [move gate_bg](): i32 {
             while (gate_bg.get().load_explicit(.acquire) == 0) {
@@ -609,26 +609,26 @@ fn main(): i32 {
             }
             return 77;
         });
-        var wk = Waker.noop();
+        var wk = Waker::noop();
         unsafe {
-            wk = Waker.from_raw(0, WakerVtable { wake: on_job_wake, clone: on_job_clone, release: on_job_rel });
+            wk = Waker::from_raw(0, WakerVtable { wake: on_job_wake, clone: on_job_clone, release: on_job_rel });
         }
-        var cx = Cx.from_waker(&wk);
+        var cx = Cx::from_waker(&wk);
         JOB_WAKES.store_explicit(0, .release);
         if (h.poll(&mut cx).is_ready()) {
             return -2;
         }
         gate.get().store_explicit(1, .release);
         while (!h.poll(&mut cx).is_ready()) {
-            thread::sleep(Duration.from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
         if (JOB_WAKES.load_explicit(.acquire) > 1) {
             return -3;
         }
 
         // 3. Spawn blocking::BlockingOp inside LocalExecutor.
-        var ex = LocalExecutor.new(2);
-        var slot = Task<blocking::BlockingOp<i32>>.new(pool.run(fn(): i32 { return 55; }));
+        var ex = LocalExecutor::new(2);
+        var slot = Task<blocking::BlockingOp<i32>>::new(pool.run(fn(): i32 { return 55; }));
         unsafe {
             if (!ex.spawn_slot(&mut slot)) {
                 return -4;
@@ -636,14 +636,14 @@ fn main(): i32 {
         }
         while (ex.len() > 0) {
             discard ex.run_until_stalled();
-            thread::sleep(Duration.from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
         if ((slot.take() ?? 0) != 55) {
             return -5;
         }
 
         // 4. Dropping BlockingOp clears packet.waker under lock before job finishes (zero UAF).
-        let drop_gate = AtomicShared<Atomic<u32>>.new(Atomic<u32>.new(0));
+        let drop_gate = AtomicShared<Atomic<u32>>::new(Atomic<u32>::new(0));
         let drop_gate_bg = drop_gate.clone();
         JOB_WAKES.store_explicit(0, .release);
         JOB_RELS.store_explicit(0, .release);
@@ -654,11 +654,11 @@ fn main(): i32 {
                 }
                 return 88;
             });
-            var drop_wk = Waker.noop();
+            var drop_wk = Waker::noop();
             unsafe {
-                drop_wk = Waker.from_raw(0, WakerVtable { wake: on_job_wake, clone: on_job_clone, release: on_job_rel });
+                drop_wk = Waker::from_raw(0, WakerVtable { wake: on_job_wake, clone: on_job_clone, release: on_job_rel });
             }
-            var drop_cx = Cx.from_waker(&drop_wk);
+            var drop_cx = Cx::from_waker(&drop_wk);
             if (h_drop.poll(&mut drop_cx).is_ready()) {
                 return -6;
             }
@@ -692,49 +692,49 @@ import std::thread;
 import std::time::Duration;
 import std::time::Instant;
 
-struct YieldForever impl Operation {
+struct YieldForever: Operation {
     ticks: AtomicShared<Atomic<u32>>;
 }
-type YieldForever.Output = i32;
+type YieldForever::Output = i32;
 
-fn YieldForever.poll(self: &mut Self, cx: &mut Cx): Poll<i32> {
+mut fn YieldForever.poll(cx: &mut Cx): Poll<i32> {
     discard self.ticks.get().fetch_add_wrapping_explicit(1, .acq_rel);
     cx.waker().wake();
-    return Poll<i32>.pending;
+    return Poll<i32>::pending;
 }
 
-struct SlowTick impl Operation {
+struct SlowTick: Operation {
     ms: u64;
     ran: bool;
 }
-type SlowTick.Output = i32;
+type SlowTick::Output = i32;
 
-fn SlowTick.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
+mut fn SlowTick.poll(_cx: &mut Cx): Poll<i32> {
     if (!self.ran) {
         self.ran = true;
-        thread::sleep(Duration.from_millis(self.ms));
+        thread::sleep(Duration::from_millis(self.ms));
     }
-    return Poll<i32>.ready { value: 1 };
+    return Poll<i32>::ready { value: 1 };
 }
 
-struct NeverWoken impl Operation {
+struct NeverWoken: Operation {
     dummy: u8;
 }
-type NeverWoken.Output = i32;
+type NeverWoken::Output = i32;
 
-fn NeverWoken.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
-    return Poll<i32>.pending;
+mut fn NeverWoken.poll(_cx: &mut Cx): Poll<i32> {
+    return Poll<i32>::pending;
 }
 
 fn main(): i32 {
     // 1. Zero budget executes zero polls.
-    var ex0 = LocalExecutor.new(2);
-    let c0 = AtomicShared<Atomic<u32>>.new(Atomic<u32>.new(0));
-    var t0 = Task<YieldForever>.new(YieldForever { ticks: c0.clone() });
+    var ex0 = LocalExecutor::new(2);
+    let c0 = AtomicShared<Atomic<u32>>::new(Atomic<u32>::new(0));
+    var t0 = Task<YieldForever>::new(YieldForever { ticks: c0.clone() });
     unsafe {
         if (!ex0.spawn_slot(&mut t0)) { return 1; }
     }
-    if (ex0.run_for(Duration.from_millis(0)) != 0 || c0.get().load_explicit(.acquire) != 0) {
+    if (ex0.run_for(Duration::from_millis(0)) != 0 || c0.get().load_explicit(.acquire) != 0) {
         return 2;
     }
 
@@ -745,43 +745,43 @@ fn main(): i32 {
     }
 
     // 3. Time budget bounds continuous self-waking loop.
-    let started = Instant.now();
-    let p_timed = ex0.run_for(Duration.from_millis(20));
+    let started = Instant::now();
+    let p_timed = ex0.run_for(Duration::from_millis(20));
     let elapsed = started.elapsed();
     if (p_timed == 0 || elapsed.as_millis() > 500) {
         return 4;
     }
 
     // 4. Slow queued tasks stop mid-pass once budget expires, then resume without starving tail slots.
-    var ex_slow = LocalExecutor.new(4);
-    var s1 = Task<SlowTick>.new(SlowTick { ms: 12, ran: false });
-    var s2 = Task<SlowTick>.new(SlowTick { ms: 12, ran: false });
-    var s3 = Task<SlowTick>.new(SlowTick { ms: 12, ran: false });
-    var s4 = Task<SlowTick>.new(SlowTick { ms: 12, ran: false });
+    var ex_slow = LocalExecutor::new(4);
+    var s1 = Task<SlowTick>::new(SlowTick { ms: 12, ran: false });
+    var s2 = Task<SlowTick>::new(SlowTick { ms: 12, ran: false });
+    var s3 = Task<SlowTick>::new(SlowTick { ms: 12, ran: false });
+    var s4 = Task<SlowTick>::new(SlowTick { ms: 12, ran: false });
     unsafe {
         if (!ex_slow.spawn_slot(&mut s1) || !ex_slow.spawn_slot(&mut s2) ||
             !ex_slow.spawn_slot(&mut s3) || !ex_slow.spawn_slot(&mut s4)) {
             return 5;
         }
     }
-    let batch1 = ex_slow.run_for(Duration.from_millis(10));
+    let batch1 = ex_slow.run_for(Duration::from_millis(10));
     if (batch1 == 0 || batch1 >= 4) {
         return 6;
     }
-    let batch2 = ex_slow.run_for(Duration.from_secs(2));
+    let batch2 = ex_slow.run_for(Duration::from_secs(2));
     if (batch1 + batch2 != 4 || ex_slow.len() != 0) {
         return 7;
     }
 
     // 5. Stalled executor exits immediately instead of burning a long budget.
-    var ex_idle = LocalExecutor.new(2);
-    var idle_task = Task<NeverWoken>.new(NeverWoken { dummy: 0 });
+    var ex_idle = LocalExecutor::new(2);
+    var idle_task = Task<NeverWoken>::new(NeverWoken { dummy: 0 });
     unsafe {
         if (!ex_idle.spawn_slot(&mut idle_task)) { return 8; }
     }
-    let idle_t0 = Instant.now();
-    let p_idle1 = ex_idle.run_for(Duration.from_millis(500));
-    let p_idle2 = ex_idle.run_for(Duration.from_millis(500));
+    let idle_t0 = Instant::now();
+    let p_idle1 = ex_idle.run_for(Duration::from_millis(500));
+    let p_idle2 = ex_idle.run_for(Duration::from_millis(500));
     if (p_idle1 != 1 || p_idle2 != 0 || idle_t0.elapsed().as_millis() > 250) {
         return 9;
     }
@@ -806,15 +806,15 @@ async fn count_step(): i32 {
 }
 
 fn main(): i32 {
-    var ex = LocalExecutor.new(2);
-    var t1 = Task.new(count_step());
-    var t2 = Task.new(count_step());
+    var ex = LocalExecutor::new(2);
+    var t1 = Task::new(count_step());
+    var t2 = Task::new(count_step());
     unsafe {
         if (!ex.spawn_slot(&mut t1) || !ex.spawn_slot(&mut t2)) {
             return 1;
         }
     }
-    discard ex.run_for(Duration.from_millis(200));
+    discard ex.run_for(Duration::from_millis(200));
     let a = t1.take() ?? 0;
     let b = t2.take() ?? 0;
     return a + b - 42;

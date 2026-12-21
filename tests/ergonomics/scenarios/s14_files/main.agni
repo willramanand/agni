@@ -31,7 +31,7 @@ fn count_fields(path: StringView): usize fails ToolError {
 }
 
 fn write_sample(path: StringView) fails ToolError {
-    var f = try File.create(path);
+    var f = try File::create(path);
     discard try f.write("a,b,c\n".bytes());
     discard try f.write("d,e\n".bytes());
     try f.sync_all();

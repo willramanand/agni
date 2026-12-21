@@ -99,12 +99,12 @@ import std::shared::Shared;
 import std::slice;
 import std::string::String;
 
-struct MemReader impl Read {
+struct MemReader: Read {
     data: u8[5];
     pos: usize;
 }
 
-fn MemReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
+mut fn MemReader::Read.read(buf: SliceMut<u8>): usize fails IoError {
     if (self.pos >= 5 || buf.len() == 0) {
         return ok(0);
     }
@@ -126,21 +126,21 @@ struct OwnedWrapper {
 
 fn main(): i32 {
     // Owned BufReader<MemReader> fits inside owned structs & Shared today.
-    var ow = OwnedWrapper { br: BufReader<MemReader>.with_capacity(4, MemReader { data: [104, 105, 10, 111, 107], pos: 0 }) };
-    var line = String.new();
+    var ow = OwnedWrapper { br: BufReader<MemReader>::with_capacity(4, MemReader { data: [104, 105, 10, 111, 107], pos: 0 }) };
+    var line = String::new();
     match ow.br.read_line(&mut line) {
         ok(n) => { if (n != 3) { return 1; } },
         err(_) => { return 2; },
     }
     if (!line.as_bytes().eq(b"hi\\n")) { return 3; }
 
-    let sh = Shared.new(BufReader<MemReader>.new(MemReader { data: [65, 66, 67, 68, 69], pos: 0 }));
+    let sh = Shared::new(BufReader<MemReader>::new(MemReader { data: [65, 66, 67, 68, 69], pos: 0 }));
     discard move sh;
 
     // Borrowed SliceReader and ReadRef work directly with BufRead / Read free functions.
     let raw: u8[4] = [111, 110, 101, 10];
-    var sr = SliceReader.new(&raw[..]);
-    var line2 = String.new();
+    var sr = SliceReader::new(&raw[..]);
+    var line2 = String::new();
     match io::read_line(&mut sr, &mut line2) {
         ok(n) => { if (n != 4) { return 4; } },
         err(_) => { return 5; },
@@ -148,7 +148,7 @@ fn main(): i32 {
     if (!line2.as_bytes().eq(b"one\\n")) { return 6; }
 
     var mr = MemReader { data: [1, 2, 3, 4, 5], pos: 0 };
-    var rr = ReadRef.new(&mut mr);
+    var rr = ReadRef::new(&mut mr);
     var out: u8[3] = [0; 3];
     match io::read_exact(&mut rr, &mut out[..]) {
         ok() => {},
@@ -208,7 +208,7 @@ struct OwnedWrap {
 
 fn main(): i32 {
     let o = OwnedWrap { w: Wrap<u32> { v: 11 } };
-    let sh = Shared.new(Wrap<u32> { v: 31 });
+    let sh = Shared::new(Wrap<u32> { v: 31 });
     let sum = o.w.v + (*sh.get()).v;
     discard move sh;
     return if (sum == 42) { 0 } else { 1 };
@@ -344,12 +344,12 @@ struct OwnedHost {
 
 fn main(): i32 {
     let host = OwnedHost { w: Wrap<u32> { v: 42 } };
-    let sh = Shared.new(Wrap<u32> { v: 7 });
+    let sh = Shared::new(Wrap<u32> { v: 7 });
     discard move sh;
 
     let raw: u8[3] = [97, 98, 10];
-    var br = BufReader<SliceReader>.new(SliceReader.new(&raw[..]));
-    var line = String.new();
+    var br = BufReader<SliceReader>::new(SliceReader::new(&raw[..]));
+    var line = String::new();
     match br.read_line(&mut line) {
         ok(n) => { if (n != 3) { return 1; } },
         err(_) => { return 2; },

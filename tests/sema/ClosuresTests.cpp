@@ -87,7 +87,7 @@ void TestReturns()
 }
 void TestReborrows()
 {
-    const auto k_Receiver = CheckClosure("struct Item{value:i32;} fn Item.bump(self:&mut Item){self.value+=1;} "
+    const auto k_Receiver = CheckClosure("struct Item{value:i32;} mut fn Item.bump(){self.value+=1;} "
                                          "fn main(){var x=Item{value:0};let r=&mut x;var f=fn(){r.bump();};f();}");
     const auto& method = Capture(*k_Receiver.m_ClosureEnvironments.at(0));
     Require(method.m_Reborrow == 2 && method.m_Methods.size() == 1 && method.m_Methods.front() == "bump",

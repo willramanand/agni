@@ -15,7 +15,7 @@ struct Queue {
     len: usize;
 }
 
-fn Queue.push(self: &mut Queue, kind: u32) {
+mut fn Queue.push(kind: u32) {
     if (self.len < EVENTS) {
         self.kinds[self.len] = kind;
         self.len += 1;
@@ -34,7 +34,7 @@ ref struct Ctx {
     events: &mut Queue;
 }
 
-fn World.ctx(self: &mut World): Ctx {
+mut fn World.ctx(): Ctx {
     return Ctx { positions: &mut self.positions, velocities: &self.velocities, events: &mut self.events };
 }
 

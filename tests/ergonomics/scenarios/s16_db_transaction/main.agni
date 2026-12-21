@@ -18,16 +18,16 @@ struct Account {   // `impl meta::Record` is E0102: inferred for every struct
 
 fn transfer(db: &mut Connection, from_id: i64, to_id: i64, amount: i64) fails SqlError {
     var tx = try db.begin();
-    let p1: SqlParam[2] = [SqlParam.of_i64(amount), SqlParam.of_i64(from_id)];
+    let p1: SqlParam[2] = [SqlParam::of_i64(amount), SqlParam::of_i64(from_id)];
     discard try tx.exec("UPDATE acct SET balance = balance - ?1 WHERE id = ?2", &p1);
-    let p2: SqlParam[2] = [SqlParam.of_i64(amount), SqlParam.of_i64(to_id)];
+    let p2: SqlParam[2] = [SqlParam::of_i64(amount), SqlParam::of_i64(to_id)];
     discard try tx.exec("UPDATE acct SET balance = balance + ?1 WHERE id = ?2", &p2);
     try tx.commit();   // an early `try` return drops `tx` -> rollback
     return ok();
 }
 
 fn main(): i32 {
-    let server = FakeServer.new(Dialect.sqlite);
+    let server = FakeServer::new(Dialect::sqlite);
     var db = server.connect();
     let none: SqlParam[0] = [];
     discard db.exec("CREATE TABLE acct (id INTEGER PRIMARY KEY, balance INTEGER)", &none);

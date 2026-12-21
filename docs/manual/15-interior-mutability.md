@@ -81,7 +81,7 @@ fn add_both(a: &Cell<i32>, b: &Cell<i32>) {
 }
 
 fn main(): i32 {
-    let stats = Stats { hits: Cell.new(0), misses: Cell.new(0) };
+    let stats = Stats { hits: Cell::new(0), misses: Cell::new(0) };
     record(&stats, true);
     record(&stats, true);
     record(&stats, false);
@@ -105,7 +105,7 @@ struct Name {
 drop fn Name(self: &mut Name) {}
 
 fn main() {
-    let c = Cell.new(Name { id: 1 });
+    let c = Cell::new(Name { id: 1 });
     let n = c.get();
 }
 ```
@@ -132,7 +132,7 @@ fn poke(slot: &InteriorMut<i32>) {
 }
 
 fn main(): i32 {
-    let slot = InteriorMut<i32>.new(0);
+    let slot = InteriorMut<i32>::new(0);
     poke(&slot);
     return (move slot).into_inner();
 }
@@ -197,7 +197,7 @@ module interior::opt_in;
 fn needs_share<T: Share>(value: &T) {}
 
 /// Invariant: `table` points to immutable static data; nothing writes through it.
-struct Lookup impl unsafe Share, unsafe Transfer {
+struct Lookup: unsafe Share, unsafe Transfer {
     table: const u8*;
 }
 
@@ -222,7 +222,7 @@ struct Job {
 }
 
 fn main() {
-    let job = Job { id: 1, counter: Cell.new(0) };
+    let job = Job { id: 1, counter: Cell::new(0) };
     needs_share(&job);
 }
 ```
@@ -279,7 +279,7 @@ fn take_transfer<T: Transfer>(v: T): T {
 }
 
 fn main(): i32 {
-    let c = Cell.new(42);
+    let c = Cell::new(42);
     let moved = take_transfer(move c);
     return moved.get();
 }
@@ -293,7 +293,7 @@ module interior::store_graph;
 import std::collection::store::Store;
 
 fn main(): i32 {
-    var store = Store<i32>.new();
+    var store = Store<i32>::new();
     let h = store.insert(40);
     if let p = store.get_mut(h) {
         *p += 2;

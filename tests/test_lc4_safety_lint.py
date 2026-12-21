@@ -238,7 +238,7 @@ fn main(): i32 { return 0; }
         code = (
             "module lc4_all_valid;\n"
             "/// SAFETY(owner): uniquely owned backing pointer\n"
-            "pub struct Buf impl unsafe Transfer {\n"
+            "pub struct Buf: unsafe Transfer {\n"
             "    raw: u8*;\n"
             "}\n"
             "/// SAFETY(sync): thread-safe shared guard\n"

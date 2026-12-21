@@ -89,13 +89,13 @@ import std::time::Duration;
 
 fn main(): i32 {
     // No reactor in the context: the sleep blocks in place.
-    if (task::block_on(timer::sleep(Duration.from_millis(1))) != null) {
+    if (task::block_on(timer::sleep(Duration::from_millis(1))) != null) {
         return 1;
     }
-    match OsReactor.new() {
+    match OsReactor::new() {
         ok(reactor) => {
             var r = move reactor;
-            match r.block_on(timer::sleep(Duration.from_millis(1))) {
+            match r.block_on(timer::sleep(Duration::from_millis(1))) {
                 ok(error) => {
                     if (error != null || r.len() != 0) {
                         return 2;
@@ -218,7 +218,7 @@ async fn one(): i32 { return 1; }
 
 @task::local
 async fn total(): i32 {
-    let n = Shared.new(41);
+    let n = Shared::new(41);
     let delta = await one();
     return *n.get() + delta;
 }
@@ -290,13 +290,13 @@ import std::task::timer;
 import std::time::Duration;
 
 async fn work(): i32 {
-    discard await timer::sleep(Duration.from_nanos(0));
+    discard await timer::sleep(Duration::from_nanos(0));
     return 42;
 }
 
 fn main(): i32 {
-    var exec = LocalExecutor.new(2);
-    var slot = Task.new(work());
+    var exec = LocalExecutor::new(2);
+    var slot = Task::new(work());
     discard exec.spawn_in(&mut slot);
     let moved = move slot;
     discard move moved;
@@ -390,19 +390,19 @@ import std::task;
 import std::task::local::LocalExecutor;
 import std::task::local::Task;
 
-struct Yield impl task::Operation {
+struct Yield: task::Operation {
     left: u32;
 }
 
-type Yield.Output = u32;
+type Yield::Output = u32;
 
 fn Yield.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {
     if (self.left == 0) {
-        return task::Poll<u32>.ready { value: 1 };
+        return task::Poll<u32>::ready { value: 1 };
     }
     self.left = self.left - 1;
     cx.waker().wake();
-    return task::Poll<u32>.pending;
+    return task::Poll<u32>::pending;
 }
 
 async fn frame_work(n: u32): u32 {
@@ -411,13 +411,13 @@ async fn frame_work(n: u32): u32 {
 }
 
 fn main() {
-    var executor = LocalExecutor.new(4);
-    var slot = Task.new(frame_work(1));
+    var executor = LocalExecutor::new(4);
+    var slot = Task::new(frame_work(1));
     var total: u32 = 0;
     var frame: u32 = 0;
     while (frame < 10) {
         if (!slot.is_spawned()) {
-            slot = Task.new(frame_work(frame));
+            slot = Task::new(frame_work(frame));
             // SAFETY: neither `executor` nor `slot` moves while `slot` is spawned.
             unsafe {
                 discard executor.spawn_slot(&mut slot);
@@ -455,19 +455,19 @@ module manual::async_interface;
 import std::task;
 
 interface Stepper {
-    async fn step(self: &mut Self, delta: i32): i32;
-    async fn double_step(self: &mut Self, delta: i32): i32 {
+    async mut fn step(delta: i32): i32;
+    async mut fn double_step(delta: i32): i32 {
         let a = await self.step(delta);
         let b = await self.step(delta);
         return a + b;
     }
 }
 
-struct Counter impl Stepper {
+struct Counter: Stepper {
     value: i32;
 }
 
-async fn Counter.step(self: &mut Self, delta: i32): i32 {
+async mut fn Counter.step(delta: i32): i32 {
     self.value += delta;
     return self.value;
 }
@@ -690,9 +690,9 @@ import std::thread;
 import std::time::Duration;
 
 fn main(): i32 {
-    let src = CancelSource.new();
-    let ctx = src.context().with_timeout(Duration.from_secs(30));
-    let job = CancelSource.child_of(&ctx);
+    let src = CancelSource::new();
+    let ctx = src.context().with_timeout(Duration::from_secs(30));
+    let job = CancelSource::child_of(&ctx);
     let job_ctx = job.context();
     let hook = job_ctx.on_done(fn(r: Reason) {
         // Runs once, on the cancelling thread.
@@ -703,7 +703,7 @@ fn main(): i32 {
         return true;
     });
     // `wait(timeout)` returns the reason, or null when `timeout` (here: none) ran out first.
-    if ((job_ctx.wait(null) ?? Reason.deadline_exceeded) != Reason.cancelled) {
+    if ((job_ctx.wait(null) ?? Reason::deadline_exceeded) != Reason::cancelled) {
         return 1;
     }
     discard (move t).join();
@@ -713,8 +713,8 @@ fn main(): i32 {
         },
         err(e) => {}, // io::ErrorKind.cancelled
     }
-    let soon = Context.timeout(Duration.from_millis(1));
-    if ((soon.wait(null) ?? Reason.cancelled) != Reason.deadline_exceeded) {
+    let soon = Context::timeout(Duration::from_millis(1));
+    if ((soon.wait(null) ?? Reason::cancelled) != Reason::deadline_exceeded) {
         return 3;
     }
     return 0;
@@ -755,7 +755,7 @@ import std::context::CancelSource;
 import std::os::signal;
 
 fn main(): i32 {
-    let src = CancelSource.new();
+    let src = CancelSource::new();
     let ctx = src.context();
     let signals: signal::Signal[2] = [.interrupt, .terminate];
     let hook = match signal::cancel_on(&signals, src.canceller()) {
@@ -784,13 +784,13 @@ and `for (n in iter)` loops until `next()` returns `null`:
 module manual::iterators;
 import std::iter;
 
-struct Countdown impl iter::Iterator {
+struct Countdown: iter::Iterator {
     n: u32;
 }
 
-type Countdown.Item = u32;
+type Countdown::Item = u32;
 
-fn Countdown.next(self: &mut Self): u32? {
+mut fn Countdown.next(): u32? {
     if (self.n == 0) {
         return null;
     }
@@ -835,7 +835,7 @@ linear struct Ticket {
     id: u32;
 }
 
-fn Ticket.redeem(self: Ticket): u32 {
+move fn Ticket.redeem(): u32 {
     return self.id;
 }
 

@@ -8,12 +8,12 @@ struct World {
     events: i32;
 }
 
-fn World.grow(self: &mut World) {
+mut fn World.grow() {
     self.chunks.push(1);
 }
 
 fn main(): i32 {
-    var w = World { chunks: ArrayList<i32>.new(), events: 0 };
+    var w = World { chunks: ArrayList<i32>::new(), events: 0 };
     w.chunks.push(5);
     let first = &w.chunks[0];
     w.grow();

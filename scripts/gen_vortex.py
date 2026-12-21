@@ -214,26 +214,26 @@ def agni_impls(layer):
 
 def agni_layer(layer):
     k, cross = layer.k, layer.cross
-    out = [f"pub interface Score{k} {{", f"    fn score{k}(self: &Self): u64;", "}", "",
-           f"pub struct Unit{k} impl {agni_impls(layer)} {{", "    pub seed: u64;", "}", "",
-           f"pub fn Unit{k}.score{k}(self: &Unit{k}): u64 {{",
+    out = [f"pub interface Score{k} {{", f"    fn score{k}(): u64;", "}", "",
+           f"pub struct Unit{k}: {agni_impls(layer)} {{", "    pub seed: u64;", "}", "",
+           f"pub fn Unit{k}.score{k}(): u64 {{",
            f"    return (self.seed * {layer.unit_mul} + {layer.unit_add}) % 65521;", "}", ""]
     if cross is not None:
-        out += [f"pub fn Unit{k}.score{cross.index}(self: &Unit{k}): u64 {{",
+        out += [f"pub fn Unit{k}.score{cross.index}(): u64 {{",
                 f"    return (self.seed * {layer.cross_mul} + {layer.cross_add}) % 65521;", "}", ""]
-    out += [f"pub struct Gauge{k} impl {agni_impls(layer)} {{", "    pub level: u64;", "    pub bias: u32;", "}", "",
-            f"pub fn Gauge{k}.score{k}(self: &Gauge{k}): u64 {{",
+    out += [f"pub struct Gauge{k}: {agni_impls(layer)} {{", "    pub level: u64;", "    pub bias: u32;", "}", "",
+            f"pub fn Gauge{k}.score{k}(): u64 {{",
             f"    return (self.level * {layer.gauge_mul} + (self.bias as u64)) % 65521;", "}", ""]
     if cross is not None:
-        out += [f"pub fn Gauge{k}.score{cross.index}(self: &Gauge{k}): u64 {{",
+        out += [f"pub fn Gauge{k}.score{cross.index}(): u64 {{",
                 f"    return (self.level * {layer.cross_gauge} + (self.bias as u64) * 2) % 65521;", "}", ""]
     params = ", ".join(f"{TYPE_PARAMS[i]}: Score{k}" for i in range(layer.arity))
     args = ", ".join(f"{ARG_NAMES[i]}: &{TYPE_PARAMS[i]}" for i in range(layer.arity))
-    out += [f"pub struct Pair{k}<A: Copy, B: Copy> impl Copy {{", "    pub left: A;", "    pub right: B;", "}", "",
-            f"pub enum Slot{k}<T: Copy> impl Copy {{", "    empty,", "    full { pub item: T },", "}", "",
+    out += [f"pub struct Pair{k}<A: Copy, B: Copy>: Copy {{", "    pub left: A;", "    pub right: B;", "}", "",
+            f"pub enum Slot{k}<T: Copy>: Copy {{", "    empty,", "    full { pub item: T },", "}", "",
             f"pub fn slot{k}<T: Copy>(item: T, keep: bool): Slot{k}<T> {{",
-            "    if (keep) {", f"        return Slot{k}<T>.full {{ item: item }};", "    }",
-            f"    return Slot{k}<T>.empty;", "}", "",
+            "    if (keep) {", f"        return Slot{k}<T>::full {{ item: item }};", "    }",
+            f"    return Slot{k}<T>::empty;", "}", "",
             *mix_head(k, params, args, layer.arity),
             f"    let pair = Pair{k}<u64, u64> {{ left: a.score{k}(), right: seed % {layer.pair_mod} }};",
             "    var total: u64 = pair.left + pair.right;",
@@ -245,16 +245,16 @@ def agni_layer(layer):
             f"    total = total + bonus + c.score{k}() * 3;"]
     out += [f"    total = total + {ARG_NAMES[i]}.score{k}() * {i + 1};" for i in range(3, layer.arity)]
     out += ["    return total % 65521;", "}", "",
-            f"struct Steps{k} impl iter::Iterator {{", "    left: u64;", "    at: u64;", "}", "",
-            f"type Steps{k}.Item = u64;", "",
-            f"fn Steps{k}.next(self: &mut Steps{k}): u64? {{",
+            f"struct Steps{k}: iter::Iterator {{", "    left: u64;", "    at: u64;", "}", "",
+            f"type Steps{k}::Item = u64;", "",
+            f"mut fn Steps{k}.next(): u64? {{",
             "    if (self.left == 0) {", "        return null;", "    }",
             "    self.left -= 1;",
             f"    self.at = (self.at * {layer.step_mul} + {layer.step_add}) % 1009;",
             "    return self.at;", "}", "",
             f"fn apply{k}<F: Fn(u64): u64>(f: F, x: u64): u64 {{", "    return f(x);", "}", "",
             f"pub fn gather{k}(seed: u64): u64 {{",
-            "    var items = ArrayList<u64>.new();",
+            "    var items = ArrayList<u64>::new();",
             f"    for (v in Steps{k} {{ left: {layer.steps}, at: seed % 101 }}) {{",
             "        items.push(v * 3 % 997);", "    }",
             "    let offset: u64 = seed % 13;",

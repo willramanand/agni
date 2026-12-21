@@ -69,27 +69,27 @@ enum TargetTag {{
     live_tag {{ pub v: i32 }},
 }}
 
-pub const fn Pair.new(a: T, b: T): Self {{
+pub const fn Pair::new(a: T, b: T): Self {{
     return Pair<T> {{ x: move a, y: move b }};
 }}
 
-const K_ATOMIC: Atomic<u32> = Atomic<u32>.new(3);
-const K_CELL: Cell<i32> = Cell<i32>.new(4);
-const K_MUTEX: Mutex<i32> = Mutex<i32>.new(5);
-const K_CV: Condvar = Condvar.new();
-const K_ONCE: Once<i32> = Once<i32>.new();
-const K_MAIN: MainThread<i32> = MainThread<i32>.new(6);
-const K_IM: InteriorMut<i32> = InteriorMut<i32>.new(2);
-const K_UNINIT: Uninit<i32> = Uninit<i32>.new();
-const K_ENUM_ONCE: Once<TargetTag> = Once<TargetTag>.new();
-const K_PAIR: Pair<i32> = Pair<i32>.new(7, 7);
+const K_ATOMIC: Atomic<u32> = Atomic<u32>::new(3);
+const K_CELL: Cell<i32> = Cell<i32>::new(4);
+const K_MUTEX: Mutex<i32> = Mutex<i32>::new(5);
+const K_CV: Condvar = Condvar::new();
+const K_ONCE: Once<i32> = Once<i32>::new();
+const K_MAIN: MainThread<i32> = MainThread<i32>::new(6);
+const K_IM: InteriorMut<i32> = InteriorMut<i32>::new(2);
+const K_UNINIT: Uninit<i32> = Uninit<i32>::new();
+const K_ENUM_ONCE: Once<TargetTag> = Once<TargetTag>::new();
+const K_PAIR: Pair<i32> = Pair<i32>::new(7, 7);
 
-static S_ATOMIC: Atomic<u32> = Atomic<u32>.new(1);
-static S_MUTEX: Mutex<i32> = Mutex<i32>.new(2);
-static S_CV: Condvar = Condvar.new();
-static S_ONCE: Once<i32> = Once<i32>.new();
-static S_MAIN: MainThread<i32> = MainThread<i32>.new(3);
-thread_local static TL_CELL: Cell<i32> = Cell<i32>.new(9);
+static S_ATOMIC: Atomic<u32> = Atomic<u32>::new(1);
+static S_MUTEX: Mutex<i32> = Mutex<i32>::new(2);
+static S_CV: Condvar = Condvar::new();
+static S_ONCE: Once<i32> = Once<i32>::new();
+static S_MAIN: MainThread<i32> = MainThread<i32>::new(3);
+thread_local static TL_CELL: Cell<i32> = Cell<i32>::new(9);
 
 fn main(): i32 {{
     let a = K_ATOMIC;
@@ -118,7 +118,7 @@ fn main(): i32 {{
     }}
     total += K_PAIR.x + K_PAIR.y - 7;
     let eo = K_ENUM_ONCE;
-    match eo.get_or_init(fn(): TargetTag {{ return TargetTag.live_tag {{ v: 1 }}; }}) {{
+    match eo.get_or_init(fn(): TargetTag {{ return TargetTag::live_tag {{ v: 1 }}; }}) {{
         .live_tag {{ v }} => {{ total += *v - 1; }},
         _ => {{ return 98; }},
     }}
@@ -177,7 +177,7 @@ fn main(): i32 {{
         bad_inst = self.tmp / "bad_inst.agni"
         bad_inst.write_text(
             "module main;\nimport std::memory::core::Uninit;\n"
-            "const BAD: Uninit<i32*> = Uninit<i32*>.new();\nfn main() {}\n",
+            "const BAD: Uninit<i32*> = Uninit<i32*>::new();\nfn main() {}\n",
             encoding="utf-8",
         )
         r2 = subprocess.run(
@@ -195,7 +195,7 @@ fn main(): i32 {{
         all_inactive.write_text(
             "module main;\nimport std::memory::core::Uninit;\n"
             f'enum EmptyForHost {{ @target::os("{inactive_os}") only }}\n'
-            "const BAD: Uninit<EmptyForHost> = Uninit<EmptyForHost>.new();\n"
+            "const BAD: Uninit<EmptyForHost> = Uninit<EmptyForHost>::new();\n"
             "fn main() {}\n",
             encoding="utf-8",
         )

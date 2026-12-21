@@ -22,7 +22,7 @@
 /// }
 ///
 /// fn main(): i32 {
-///     var store = Store<Node>.new();
+///     var store = Store<Node>::new();
 ///     let root = store.insert(Node { parent: null, value: 10 });
 ///     let child = store.insert(Node { parent: root, value: 32 });
 ///     var sum: i32 = 0;

@@ -59,7 +59,7 @@ drop fn TrackedRes(self: &mut TrackedRes) {
     push_digit(&self.log, self.id);
 }
 
-struct MultiPollOp impl Operation {
+struct MultiPollOp: Operation {
     step: u32;
     polls_needed: u32;
     value: i32;
@@ -68,9 +68,9 @@ struct MultiPollOp impl Operation {
     digit: u64;
     cancelled_seen: AtomicShared<Atomic<bool>>?;
 }
-type MultiPollOp.Output = i32;
+type MultiPollOp::Output = i32;
 
-fn MultiPollOp.poll(self: &mut Self, cx: &mut Cx): Poll<i32> {
+mut fn MultiPollOp.poll(cx: &mut Cx): Poll<i32> {
     if let p = &self.polls {
         let a = p.get();
         a.store_explicit(a.load_explicit(.acquire) + 1, .release);
@@ -84,37 +84,37 @@ fn MultiPollOp.poll(self: &mut Self, cx: &mut Cx): Poll<i32> {
                 push_digit(l, self.digit);
             }
         }
-        return Poll<i32>.ready { value: -1 };
+        return Poll<i32>::ready { value: -1 };
     }
     self.step += 1;
     if (self.step < self.polls_needed) {
         cx.waker().wake();
-        return Poll<i32>.pending;
+        return Poll<i32>::pending;
     }
     if (self.digit != 0) {
         if let l = &self.log {
             push_digit(l, self.digit);
         }
     }
-    return Poll<i32>.ready { value: self.value };
+    return Poll<i32>::ready { value: self.value };
 }
 
-struct ReadyTrackedOp impl Operation {
+struct ReadyTrackedOp: Operation {
     res_id: u64;
     drop_id: u64;
     step: u32;
     polls_needed: u32;
     log: AtomicShared<Atomic<u64>>;
 }
-type ReadyTrackedOp.Output = TrackedRes;
+type ReadyTrackedOp::Output = TrackedRes;
 
-fn ReadyTrackedOp.poll(self: &mut Self, cx: &mut Cx): Poll<TrackedRes> {
+mut fn ReadyTrackedOp.poll(cx: &mut Cx): Poll<TrackedRes> {
     self.step += 1;
     if (!cx.is_cancelled() && self.step < self.polls_needed) {
         cx.waker().wake();
-        return Poll<TrackedRes>.pending;
+        return Poll<TrackedRes>::pending;
     }
-    return Poll<TrackedRes>.ready {
+    return Poll<TrackedRes>::ready {
         value: TrackedRes { id: self.res_id, log: self.log.clone() },
     };
 }
@@ -162,29 +162,29 @@ async fn make_linear(): LinearOut {
     return LinearOut { v: 7 };
 }
 
-struct PendingDrainOp impl Operation {
+struct PendingDrainOp: Operation {
     step: u32;
     polls_needed: u32;
     cancelled_polls: u32;
     log: AtomicShared<Atomic<u64>>;
     digit: u64;
 }
-type PendingDrainOp.Output = i32;
+type PendingDrainOp::Output = i32;
 
-fn PendingDrainOp.poll(self: &mut Self, cx: &mut Cx): Poll<i32> {
+mut fn PendingDrainOp.poll(cx: &mut Cx): Poll<i32> {
     self.step += 1;
     if (cx.is_cancelled()) {
         self.cancelled_polls += 1;
         // Require multiple drain polls after cancellation so parent suspends across drain.
         if (self.cancelled_polls < 3) {
             cx.waker().wake();
-            return Poll<i32>.pending;
+            return Poll<i32>::pending;
         }
         push_digit(&self.log, self.digit);
-        return Poll<i32>.ready { value: -1 };
+        return Poll<i32>::ready { value: -1 };
     }
     cx.waker().wake();
-    return Poll<i32>.pending;
+    return Poll<i32>::pending;
 }
 
 fn may_fail(bad: bool): i32 fails IoError {
@@ -267,8 +267,8 @@ async fn branch_consume(take_left: bool): i32 {
 async fn run_all(): i32 {
     var x: i32 = 1;
     var y: i32 = 2;
-    let fast_polls = AtomicShared<Atomic<u32>>.new(Atomic<u32>.new(0));
-    let bg_polls = AtomicShared<Atomic<u32>>.new(Atomic<u32>.new(0));
+    let fast_polls = AtomicShared<Atomic<u32>>::new(Atomic<u32>::new(0));
+    let bg_polls = AtomicShared<Atomic<u32>>::new(Atomic<u32>::new(0));
 
     // Ready on eager poll #1 -> await fast must not poll a second time.
     async let fast = MultiPollOp {
@@ -440,8 +440,8 @@ async fn return_preserved_across_drain_suspend(log: AtomicShared<Atomic<u64>>): 
 }
 
 fn main(): i32 {
-    let log1 = AtomicShared<Atomic<u64>>.new(Atomic<u64>.new(0));
-    let seen1 = AtomicShared<Atomic<bool>>.new(Atomic<bool>.new(false));
+    let log1 = AtomicShared<Atomic<u64>>::new(Atomic<u64>::new(0));
+    let seen1 = AtomicShared<Atomic<bool>>::new(Atomic<bool>::new(false));
     discard task::block_on(normal_and_defer(log1.clone(), seen1.clone()));
     if (!seen1.get().load_explicit(.acquire)) {
         return 21;
@@ -450,15 +450,15 @@ fn main(): i32 {
         return 22;
     }
 
-    let log2 = AtomicShared<Atomic<u64>>.new(Atomic<u64>.new(0));
-    let seen2 = AtomicShared<Atomic<bool>>.new(Atomic<bool>.new(false));
+    let log2 = AtomicShared<Atomic<u64>>::new(Atomic<u64>::new(0));
+    let seen2 = AtomicShared<Atomic<bool>>::new(Atomic<bool>::new(false));
     let r2 = task::block_on(early_return_drain(log2.clone(), seen2.clone()));
     if (r2 != 42 || !seen2.get().load_explicit(.acquire) || log2.get().load_explicit(.acquire) != 21) {
         return 23;
     }
 
-    let log3 = AtomicShared<Atomic<u64>>.new(Atomic<u64>.new(0));
-    let seen3 = AtomicShared<Atomic<bool>>.new(Atomic<bool>.new(false));
+    let log3 = AtomicShared<Atomic<u64>>::new(Atomic<u64>::new(0));
+    let seen3 = AtomicShared<Atomic<bool>>::new(Atomic<bool>::new(false));
     let r3 = task::block_on(try_error_drain(log3.clone(), seen3.clone()));
     var r3_ok = false;
     match r3 {
@@ -469,13 +469,13 @@ fn main(): i32 {
         return 24;
     }
 
-    let log4 = AtomicShared<Atomic<u64>>.new(Atomic<u64>.new(0));
+    let log4 = AtomicShared<Atomic<u64>>::new(Atomic<u64>::new(0));
     discard task::block_on(loop_continue_drain(log4.clone()));
     if (log4.get().load_explicit(.acquire) != 12) {
         return 25;
     }
 
-    let log5 = AtomicShared<Atomic<u64>>.new(Atomic<u64>.new(0));
+    let log5 = AtomicShared<Atomic<u64>>::new(Atomic<u64>::new(0));
     let p = task::block_on(return_preserved_across_drain_suspend(log5.clone()));
     if (p.a != 123456789 || p.b != 987654321 || log5.get().load_explicit(.acquire) != 7) {
         return 26;
@@ -509,11 +509,11 @@ async fn parent_with_children(log: AtomicShared<Atomic<u64>>): i32 {
 }
 
 fn main(): i32 {
-    let log = AtomicShared<Atomic<u64>>.new(Atomic<u64>.new(0));
+    let log = AtomicShared<Atomic<u64>>::new(Atomic<u64>::new(0));
     {
         var op = parent_with_children(log.clone());
-        let w = task::Waker.noop();
-        var cx = task::Cx.from_waker(&w);
+        let w = task::Waker::noop();
+        var cx = task::Cx::from_waker(&w);
         discard op.poll(&mut cx);
         // `op` goes out of scope abruptly without draining:
         // eager poll #1 of `ready_cached` dropped its child (2).

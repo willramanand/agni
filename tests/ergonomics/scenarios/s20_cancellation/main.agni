@@ -15,14 +15,14 @@ fn process(ctx: &Context, out: &mut u32): void fails io::IoError {
         if (*out >= 1000000) {
             return ok();
         }
-        thread::sleep(Duration.from_micros(50));
+        thread::sleep(Duration::from_micros(50));
     }
     return ok();
 }
 
 fn main(): i32 {
-    let src = CancelSource.new();
-    let ctx = src.context().with_timeout(Duration.from_secs(5));
+    let src = CancelSource::new();
+    let ctx = src.context().with_timeout(Duration::from_secs(5));
     let worker_ctx = ctx.clone();
     let t = thread::start(fn [move worker_ctx](): u32 {
         var n: u32 = 0;
@@ -38,7 +38,7 @@ fn main(): i32 {
         }
         return n;
     });
-    thread::sleep(Duration.from_millis(20));
+    thread::sleep(Duration::from_millis(20));
     src.cancel();
     let n = (move t).join();
     return if (n > 0 && n < 1000000) { 0 } else { 1 };

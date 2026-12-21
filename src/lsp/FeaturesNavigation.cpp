@@ -149,6 +149,36 @@ auto UserAnnotationValue(const Analysis& analysis, size_t offset) -> std::option
     return std::nullopt;
 }
 } // namespace
+namespace
+{
+auto IsSynthesizedSelfDecl(const Analysis& analysis, const SymbolReference& reference) -> bool
+{
+    if (reference.m_Kind != SymbolReference::Kind::Local || !analysis.m_Program ||
+        analysis.m_Program->m_Units.empty() || !analysis.m_Source)
+    {
+        return false;
+    }
+    if (!reference.m_Detail.starts_with("let self: ") && !reference.m_Detail.starts_with("var self: "))
+    {
+        return false;
+    }
+    const auto& text = analysis.m_Source->m_Text;
+    if (reference.m_Span.m_Start > reference.m_Span.m_End || reference.m_Span.m_End > text.size() ||
+        text.compare(reference.m_Span.m_Start, reference.m_Span.m_End - reference.m_Span.m_Start, "self") == 0)
+    {
+        return false;
+    }
+    for (const auto& fn : analysis.m_Program->m_Units[0]->m_Module.m_Functions)
+    {
+        if (HasSynthesizedSelfParam(fn) && fn.m_Parameters.front().m_Span.m_Start == reference.m_Span.m_Start &&
+            fn.m_Parameters.front().m_Span.m_End == reference.m_Span.m_End)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
 // The checker-recorded link under `offset` (the innermost; ties -> the first
 // recorded), else a type path resolved by the checker.
 auto Server::ResolveAt(Analysis& analysis, size_t offset) -> std::optional<SymbolReference>
@@ -160,6 +190,10 @@ auto Server::ResolveAt(Analysis& analysis, size_t offset) -> std::optional<Symbo
         for (const auto k_I : analysis.m_ReferenceSpans->Containing(offset))
         {
             const auto& reference = analysis.m_Index.m_References[k_I];
+            if (IsSynthesizedSelfDecl(analysis, reference))
+            {
+                continue;
+            }
             if (!best || reference.m_Span.m_End - reference.m_Span.m_Start < best->m_Span.m_End - best->m_Span.m_Start)
             {
                 best = &reference;
@@ -225,6 +259,18 @@ auto Server::ResolveAt(Analysis& analysis, size_t offset) -> std::optional<Symbo
             if (k_Tok != tokens.end() && k_Tok->m_Span.m_Start <= offset && k_Tok->m_Kind == Token::Kind::Word &&
                 k_Tok - tokens.begin() >= 2 && k_Tok[-1].m_Text == "::")
             {
+                // Defer `type T[::I]::Name = ...;` declaration heads to FindConformanceSite.
+                for (const auto& def : analysis.m_Program->m_Units[0]->m_Module.m_AssociatedDefinitions)
+                {
+                    const auto k_Eq = text.find('=', def.m_Span.m_Start);
+                    const auto k_HeadEnd =
+                        (k_Eq != std::string::npos && k_Eq < def.m_Span.m_End) ? k_Eq : def.m_Span.m_End;
+                    if (def.m_Span.m_Start <= k_Tok->m_Span.m_Start && k_Tok->m_Span.m_End <= k_HeadEnd &&
+                        k_Tok->m_Text == def.m_Name)
+                    {
+                        return {};
+                    }
+                }
                 auto ownerTok = k_Tok - 2;
                 // Skip `<...>` generic arguments before `::` (e.g. `Type<T>::m`).
                 if (ownerTok->m_Kind == Token::Kind::Symbol &&
@@ -317,6 +363,69 @@ auto Server::ResolveAt(Analysis& analysis, size_t offset) -> std::optional<Symbo
                         targetUnit = analysis.m_Program->m_Units.at(k_Sym->second.m_Unit).get();
                         ownerName = k_Sym->second.m_Name;
                     }
+                    // Follow type aliases (e.g. `type Twin<T> = Pair<T, T>;` in `Twin<u8>::make`).
+                    for (int hop = 0; hop < 8 && !ownerName.empty(); ++hop)
+                    {
+                        const TypeAlias* matched = nullptr;
+                        for (const auto& alias : targetUnit->m_Module.m_Aliases)
+                        {
+                            if (alias.m_Name == ownerName)
+                            {
+                                matched = &alias;
+                                break;
+                            }
+                        }
+                        if (!matched)
+                        {
+                            break;
+                        }
+                        const Type& target = matched->m_Resolved ? *matched->m_Resolved : matched->m_Target;
+                        if (target.m_Form != Type::Form::Named)
+                        {
+                            break;
+                        }
+                        std::string next = target.m_Name.Str();
+                        if (const auto k_Lt = next.find('<'); k_Lt != std::string::npos)
+                        {
+                            next.resize(k_Lt);
+                        }
+                        if (const auto k_Dot = next.rfind('.'); k_Dot != std::string::npos)
+                        {
+                            const std::string k_Mod = next.substr(0, k_Dot);
+                            ownerName = next.substr(k_Dot + 1);
+                            const Unit* nextUnit = ExactUnit(*analysis.m_Program, *targetUnit, k_Mod);
+                            if (!nextUnit)
+                            {
+                                for (const auto& u : analysis.m_Program->m_Units)
+                                {
+                                    if (u && u->m_Module.m_Name == k_Mod)
+                                    {
+                                        nextUnit = u.get();
+                                        break;
+                                    }
+                                }
+                            }
+                            if (nextUnit)
+                            {
+                                targetUnit = nextUnit;
+                            }
+                            else
+                            {
+                                ownerName.clear();
+                                break;
+                            }
+                        }
+                        else if (const auto k_Sym = targetUnit->m_ImportedSymbols.find(next);
+                                 k_Sym != targetUnit->m_ImportedSymbols.end())
+                        {
+                            targetUnit = analysis.m_Program->m_Units.at(k_Sym->second.m_Unit).get();
+                            ownerName = k_Sym->second.m_Name;
+                        }
+                        else
+                        {
+                            ownerName = std::move(next);
+                        }
+                    }
                     const auto& member = k_Tok->m_Text;
                     const auto& unit = *targetUnit;
                     const auto k_Target = [&]() -> std::optional<SymbolReference>
@@ -387,6 +496,102 @@ auto Server::ResolveAt(Analysis& analysis, size_t offset) -> std::optional<Symbo
                     {
                         return k_Target;
                     }
+                }
+            }
+            // Handle `Type[<Args>]::member` (with optional `mod::` prefix) when hovering `Type`.
+            if (k_Tok != tokens.end() && k_Tok->m_Span.m_Start <= offset && k_Tok->m_Kind == Token::Kind::Word &&
+                k_Tok->m_Text != "Self" && k_Tok + 1 != tokens.end())
+            {
+                auto after = k_Tok + 1;
+                if (after->m_Text == "<")
+                {
+                    int depth = 0;
+                    bool matched = false;
+                    for (; after != tokens.end() && after->m_Kind != Token::Kind::End; ++after)
+                    {
+                        if (after->m_Kind == Token::Kind::Symbol)
+                        {
+                            if (after->m_Text == "<")
+                            {
+                                ++depth;
+                            }
+                            else if (after->m_Text.find_first_not_of('>') == std::string::npos)
+                            {
+                                depth -= static_cast<int>(after->m_Text.size());
+                                if (depth <= 0)
+                                {
+                                    ++after;
+                                    matched = depth == 0;
+                                    break;
+                                }
+                            }
+                            else if (after->m_Text == ";" || after->m_Text == "{" || after->m_Text == "(")
+                            {
+                                break;
+                            }
+                        }
+                    }
+                    if (!matched)
+                    {
+                        after = tokens.end();
+                    }
+                }
+                if (after != tokens.end() && after->m_Text == "::" && after + 1 != tokens.end() &&
+                    after[1].m_Kind == Token::Kind::Word)
+                {
+                    std::string fullName = k_Tok->m_Text;
+                    std::string prefix;
+                    auto q = k_Tok;
+                    while (q - tokens.begin() >= 2 && q[-1].m_Text == "::" && q[-2].m_Kind == Token::Kind::Word)
+                    {
+                        prefix = prefix.empty() ? q[-2].m_Text : (q[-2].m_Text + "." + prefix);
+                        q -= 2;
+                    }
+                    if (!prefix.empty())
+                    {
+                        fullName = prefix + "." + fullName;
+                    }
+                    if (auto typeRef = ResolveTypeReference(*analysis.m_Program, 0, fullName))
+                    {
+                        typeRef->m_File = analysis.m_Source->m_Path;
+                        typeRef->m_Span = k_Tok->m_Span;
+                        return typeRef;
+                    }
+                }
+            }
+            // Implicit `self` inside a Beta2026 method body (`HasSynthesizedSelfParam`).
+            if (k_Tok != tokens.end() && k_Tok->m_Span.m_Start <= offset && k_Tok->m_Kind == Token::Kind::Word &&
+                k_Tok->m_Text == "self" &&
+                (k_Tok == tokens.begin() || (k_Tok[-1].m_Text != "." && k_Tok[-1].m_Text != "::")))
+            {
+                const Function* enclosing = nullptr;
+                for (const auto& fn : analysis.m_Program->m_Units[0]->m_Module.m_Functions)
+                {
+                    if (!HasSynthesizedSelfParam(fn) || !fn.m_Body)
+                    {
+                        continue;
+                    }
+                    if (fn.m_Body->m_Span.m_Start <= offset && offset < fn.m_Body->m_Span.m_End)
+                    {
+                        if (!enclosing || (fn.m_Body->m_Span.m_End - fn.m_Body->m_Span.m_Start) <
+                                              (enclosing->m_Body->m_Span.m_End - enclosing->m_Body->m_Span.m_Start))
+                        {
+                            enclosing = &fn;
+                        }
+                    }
+                }
+                if (enclosing)
+                {
+                    const auto& param = enclosing->m_Parameters.front();
+                    SymbolReference ref;
+                    ref.m_Kind = SymbolReference::Kind::Local;
+                    ref.m_File = analysis.m_Source->m_Path;
+                    ref.m_Span = k_Tok->m_Span;
+                    ref.m_Target = analysis.m_Source->m_Path;
+                    ref.m_Declaration = param.m_Span;
+                    ref.m_Detail =
+                        std::string(param.m_MutableBinding ? "var " : "let ") + "self: " + DisplayType(param.m_Type);
+                    return ref;
                 }
             }
         }

@@ -101,7 +101,7 @@ class StdImportHygieneTests(unittest.TestCase):
             src.write_text(
                 "module test_uuid;\n"
                 "import std::uuid::Uuid;\n"
-                "fn main(): i32 { let u = Uuid.nil(); return if u.is_nil() { 0 } else { 1 }; }\n",
+                "fn main(): i32 { let u = Uuid::nil(); return if u.is_nil() { 0 } else { 1 }; }\n",
                 encoding="utf-8",
             )
             for target in ("windows-x64", "linux-x64", "macos-arm64"):
@@ -150,7 +150,7 @@ class StdImportHygieneTests(unittest.TestCase):
                 "    var pw: u8[2] = [1, 2];\n"
                 "    var salt: u8[8] = [0; 8];\n"
                 "    var out: u8[32] = [0; 32];\n"
-                "    match pbkdf2::pbkdf2(hmac::Algorithm.sha256, &pw[..], &salt[..], 1, &mut out[..]) {\n"
+                "    match pbkdf2::pbkdf2(hmac::Algorithm::sha256, &pw[..], &salt[..], 1, &mut out[..]) {\n"
                 "        ok() => { return 0; },\n"
                 "        err(_) => { return 1; },\n"
                 "    }\n"
@@ -207,10 +207,10 @@ class StdImportHygieneTests(unittest.TestCase):
                 "    var pw: u8[2] = [1, 2];\n"
                 "    var salt: u8[8] = [0; 8];\n"
                 "    var out: u8[32] = [0; 32];\n"
-                "    let p = kdf::Params.default();\n"
-                "    let sp = kdf::ScryptParams.new(14, 8, 1);\n"
-                "    discard kdf::pbkdf2(hmac::Algorithm.sha256, &pw[..], &salt[..], 1, &mut out[..]);\n"
-                "    discard kdf::argon2(kdf::Argon2.id, &pw[..], &salt[..], &pw[0..0], &pw[0..0], p, &mut out[..]);\n"
+                "    let p = kdf::Params::default();\n"
+                "    let sp = kdf::ScryptParams::new(14, 8, 1);\n"
+                "    discard kdf::pbkdf2(hmac::Algorithm::sha256, &pw[..], &salt[..], 1, &mut out[..]);\n"
+                "    discard kdf::argon2(kdf::Argon2::id, &pw[..], &salt[..], &pw[0..0], &pw[0..0], p, &mut out[..]);\n"
                 "    discard kdf::scrypt(&pw[..], &salt[..], sp, &mut out[..]);\n"
                 "    return 0;\n"
                 "}\n",

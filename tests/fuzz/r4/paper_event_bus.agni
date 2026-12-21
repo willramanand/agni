@@ -18,7 +18,7 @@ struct Event {
 
 fn say(label: StringView, a: u32, b: u32) {
     var storage: u8[64] = [0; 64];
-    var buf = Buffer.over(&mut storage);
+    var buf = Buffer::over(&mut storage);
     discard buf.try_write($"{label} {a} {b}\n");
     var stdout = io::stdout();
     discard io::write_all(&mut stdout, buf.as_bytes());
@@ -28,7 +28,7 @@ struct Counter {
     hits: u32;
 }
 
-fn Counter.record(self: &mut Counter, e: &Event) {
+mut fn Counter.record(e: &Event) {
     self.hits += 1;
     say("count", self.hits, e.code);
 }
@@ -37,15 +37,15 @@ struct Bus {
     handlers: ArrayList<own FnMut(&Event)>;
 }
 
-fn Bus.new(): Bus {
-    return { handlers: ArrayList.new() };
+fn Bus::new(): Bus {
+    return { handlers: ArrayList::new() };
 }
 
-fn Bus.on(self: &mut Bus, handler: own FnMut(&Event)) {
+mut fn Bus.on(handler: own FnMut(&Event)) {
     self.handlers.push(move handler);
 }
 
-fn Bus.emit(self: &mut Bus, e: &Event) {
+mut fn Bus.emit(e: &Event) {
     for (var i: usize = 0; i < self.handlers.len(); i += 1) {
         let h = &mut self.handlers[i];
         (*h)(e);
@@ -59,7 +59,7 @@ fn wrap<T, F: Fn(&mut T, &Event)>(state: T, apply: F): own FnMut(&Event) {
 }
 
 fn batcher(size: usize): own FnMut(&Event) {
-    var pending = ArrayList<u32>.new();
+    var pending = ArrayList<u32>::new();
     return new fn [move pending, move size](e: &Event) {
         pending.push(e.code);
         if (pending.len() == size) {
@@ -74,8 +74,8 @@ fn batcher(size: usize): own FnMut(&Event) {
 }
 
 fn main(): i32 {
-    var bus = Bus.new();
-    bus.on(wrap(Counter { hits: 0 }, Counter.record));
+    var bus = Bus::new();
+    bus.on(wrap(Counter { hits: 0 }, Counter::record));
     bus.on(batcher(2));
     let codes: u32[5] = [1, 2, 4, 8, 16];
     for (var i: usize = 0; i < codes.len(); i += 1) {

@@ -540,14 +540,56 @@ auto MethodInstanceNote(const Analysis& analysis, const SymbolReference& found,
         return std::nullopt;
     }
     const auto k_Line = found.m_Detail.substr(found.m_Detail.rfind('\n') + 1);
-    if (!k_Line.starts_with("fn "))
+    std::string_view restLine = k_Line;
+    for (;;)
+    {
+        if (restLine.starts_with("pub "))
+        {
+            restLine.remove_prefix(4);
+        }
+        else if (restLine.starts_with("unsafe "))
+        {
+            restLine.remove_prefix(7);
+        }
+        else if (restLine.starts_with("mut "))
+        {
+            restLine.remove_prefix(4);
+        }
+        else if (restLine.starts_with("move "))
+        {
+            restLine.remove_prefix(5);
+        }
+        else
+        {
+            break;
+        }
+    }
+    if (!restLine.starts_with("fn "))
     {
         return std::nullopt;
     }
-    // `fn Pair.map<U>(..)` -> `Pair.map` (the method's own generic list is no
-    // part of the name).
-    auto name = k_Line.substr(3, k_Line.find('(') - 3);
-    name = name.substr(0, name.find('<'));
+    const auto k_OpenParen = restLine.find('(');
+    if (k_OpenParen == std::string_view::npos)
+    {
+        return std::nullopt;
+    }
+    // `fn Pair.map<U>(..)` / `fn Pair::make(..)` -> `Pair.map` / `Pair.make`.
+    auto rawName = std::string(restLine.substr(3, k_OpenParen - 3));
+    rawName = rawName.substr(0, rawName.find('<'));
+    std::string name;
+    name.reserve(rawName.size());
+    for (size_t i = 0; i < rawName.size(); ++i)
+    {
+        if (i + 1 < rawName.size() && rawName[i] == ':' && rawName[i + 1] == ':')
+        {
+            name += '.';
+            ++i;
+        }
+        else
+        {
+            name += rawName[i];
+        }
+    }
     const Function* method = nullptr;
     for (const auto& unit : analysis.m_Program->m_Units)
     {

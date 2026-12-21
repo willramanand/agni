@@ -486,24 +486,24 @@ pub const fn magic_seed(): i32 { return 7; }
 pub interface Metric {
     type Output;
     const SCALE: i32;
-    fn measure(self: &Self): Self.Output;
+    fn measure(): Self::Output;
 }
 @layout::align(16)
-pub struct Vec2 impl Copy { pub x: i32; pub y: i32; }
-pub struct Boxed<T: Copy> impl Copy { pub val: T; }
-pub struct Counter impl Metric { pub hits: i32; }
-type Counter.Output = i32;
-const Counter.SCALE: i32 = 3;
-pub fn Counter.measure(self: &Self): Self.Output { return self.hits + 1; }
+pub struct Vec2: Copy { pub x: i32; pub y: i32; }
+pub struct Boxed<T: Copy>: Copy { pub val: T; }
+pub struct Counter: Metric { pub hits: i32; }
+type Counter::Output = i32;
+const Counter::SCALE: i32 = 3;
+pub fn Counter.measure(): Self::Output { return self.hits + 1; }
 Boxed<T: Metric> impl Metric;
-type Boxed.Output = i32;
-const Boxed.SCALE: i32 = 1;
-pub fn Boxed.measure(self: &Self): Self.Output { return 1; }
-pub struct Holder<T: Metric> impl Metric { pub inner: T; }
-type Holder.Output = T.Output;
-const Holder.SCALE: i32 = 2;
-pub fn Holder.measure(self: &Self): Self.Output { return self.inner.measure(); }
-pub enum Choice<T: Copy> impl Copy { Empty, Some { pub val: T }, Pair { pub a: i32, pub b: i32 }, }
+type Boxed::Output = i32;
+const Boxed::SCALE: i32 = 1;
+pub fn Boxed.measure(): Self::Output { return 1; }
+pub struct Holder<T: Metric>: Metric { pub inner: T; }
+type Holder::Output = T::Output;
+const Holder::SCALE: i32 = 2;
+pub fn Holder.measure(): Self::Output { return self.inner.measure(); }
+pub enum Choice<T: Copy>: Copy { Empty, Some { pub val: T }, Pair { pub a: i32, pub b: i32 }, }
 )");
 
     WriteText(k_PkgDir / "lib.agni", R"(module lib;
@@ -512,7 +512,7 @@ import std::task;
 
 pub fn check_const_for<T: types::Metric>(item: &T): i32 {
     static_assert(types::magic_seed() == 7, "seed check");
-    return T.SCALE;
+    return T::SCALE;
 }
 pub fn use_result(v: i32): i32 fails types::ErrTag {
     if (v < 0) { return err(types::ErrTag { code: v }); }
@@ -529,7 +529,7 @@ pub fn main(): i32 {
     let c = types::Counter { hits: 4 };
     let bc = types::Holder<types::Counter> { inner: types::Counter { hits: 5 } };
     let b = types::Boxed<types::Vec2> { val: types::Vec2 { x: 1, y: 2 } };
-    let ch = types::Choice<i32>.Some { val: 9 };
+    let ch = types::Choice<i32>::Some { val: 9 };
     var r: i32 = 0;
     match (use_result(3)) {
         ok(n) => { r = n; }

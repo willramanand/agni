@@ -5,27 +5,27 @@ import std::collection::ArrayList;
 // Scenario 7: interfaces: static dispatch (bound), dynamic dispatch (&I), owned heterogeneous
 // collection (own I).
 interface Shape {
-    fn area(self: &Self): f32;
-    fn scale(self: &mut Self, k: f32);
+    fn area(): f32;
+    mut fn scale(k: f32);
 }
 
-struct Circle impl Shape {
+struct Circle: Shape {
     r: f32;
 }
 
-fn Circle.area(self: &Circle): f32 => 3.0 * self.r * self.r;
+fn Circle.area(): f32 => 3.0 * self.r * self.r;
 
-fn Circle.scale(self: &mut Circle, k: f32) {
+mut fn Circle.scale(k: f32) {
     self.r *= k;
 }
 
-struct Square impl Shape {
+struct Square: Shape {
     s: f32;
 }
 
-fn Square.area(self: &Square): f32 => self.s * self.s;
+fn Square.area(): f32 => self.s * self.s;
 
-fn Square.scale(self: &mut Square, k: f32) {
+mut fn Square.scale(k: f32) {
     self.s *= k;
 }
 
@@ -54,8 +54,8 @@ fn main(): i32 {
     let b = total_dyn(&mixed);
     // Owned heterogeneous list: `own Shape` is E0901 (fail_own_iface.agni). Today: a closed enum
     // over the variants, or one list per concrete type.
-    var circles = ArrayList<Circle>.new();
-    var squares = ArrayList<Square>.new();
+    var circles = ArrayList<Circle>::new();
+    var squares = ArrayList<Square>::new();
     circles.push(Circle { r: 1.0 });
     squares.push(Square { s: 1.0 });
     let c = total_static(circles.as_slice()) + total_static(squares.as_slice());

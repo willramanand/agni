@@ -30,14 +30,14 @@ struct Bus {
     click_handlers: ArrayList<Handler>;
 }
 
-fn Bus.on(self: &mut Bus, k: EventKind, h: Handler) {
+mut fn Bus.on(k: EventKind, h: Handler) {
     match k {
         .key => self.key_handlers.push(move h),
         .click => self.click_handlers.push(move h),
     }
 }
 
-fn Bus.emit(self: &mut Bus, app: &mut App, e: &Event) {
+mut fn Bus.emit(app: &mut App, e: &Event) {
     var list = match kind_of(e) {
         .key => &mut self.key_handlers,
         .click => &mut self.click_handlers,
@@ -50,8 +50,8 @@ fn Bus.emit(self: &mut Bus, app: &mut App, e: &Event) {
 
 fn main(): i32 {
     var bus = Bus {
-        key_handlers: ArrayList<own FnMut(&mut App, &Event)>.new(),
-        click_handlers: ArrayList<own FnMut(&mut App, &Event)>.new(),
+        key_handlers: ArrayList<own FnMut(&mut App, &Event)>::new(),
+        click_handlers: ArrayList<own FnMut(&mut App, &Event)>::new(),
     };
     var app = App { keys: 0, clicks: 0 };
     let weight: i32 = 2;
@@ -69,8 +69,8 @@ fn main(): i32 {
             _ => {},
         }
     });
-    bus.emit(&mut app, &Event.key { code: 3 });
-    bus.emit(&mut app, &Event.click { x: 1, y: 2 });
-    bus.emit(&mut app, &Event.key { code: 4 });
+    bus.emit(&mut app, &Event::key { code: 3 });
+    bus.emit(&mut app, &Event::click { x: 1, y: 2 });
+    bus.emit(&mut app, &Event::key { code: 4 });
     return (app.keys as i32) + app.clicks;   // 7 + 6 = 13
 }

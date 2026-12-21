@@ -96,7 +96,7 @@ pub fn probe_free(m: &Mutex<u32>): void {
 /// A user's method with the same name.
 pub struct Local { pub value: u32; }
 /// Read with no synchronization.
-pub fn Local.lock(self: &Self): u32 { return self.value; }
+pub fn Local.lock(): u32 { return self.value; }
 """
 
 
@@ -124,22 +124,22 @@ pub struct Point {
 /// Pure interface.
 pub interface PureCheck {
     /// Returns true if valid.
-    fn valid(self: &Self): bool;
+    fn valid(): bool;
 }
 
 /// Non-allocating value constructor.
-pub fn Point.new(x: i32, y: i32): Point {
+pub fn Point::new(x: i32, y: i32): Point {
     return Point { x: x, y: y };
 }
 
 /// Non-allocating empty collection constructor wrapper.
 pub fn empty_list(): ArrayList<u8> {
-    return ArrayList<u8>.new();
+    return ArrayList<u8>::new();
 }
 
 /// Non-allocating empty string constructor wrapper.
 pub fn empty_string(): String {
-    return String.new();
+    return String::new();
 }
 
 /// Explicit heap allocation via `new Point`.
@@ -149,22 +149,22 @@ pub fn alloc_point(x: i32, y: i32): own Point {
 
 /// Heap-allocated shared local reference (`!Transfer`).
 pub fn make_shared(v: u32): Shared<u32> {
-    return Shared<u32>.new(v);
+    return Shared<u32>::new(v);
 }
 
 /// Allocating string constructor wrapper.
 pub fn make_text(): String {
-    return String.from("agni");
+    return String::from("agni");
 }
 
 /// Pre-allocated list wrapper (`with_capacity`).
 pub fn sized_list(n: usize): ArrayList<u8> {
-    return ArrayList<u8>.with_capacity(n);
+    return ArrayList<u8>::with_capacity(n);
 }
 
 /// Allocator-parameterized constructor (`using`).
 pub fn in_list(alloc: AllocRef): ArrayList<u8> {
-    return ArrayList<u8>.using(move alloc);
+    return ArrayList<u8>::using(move alloc);
 }
 
 /// Panic-free wrapping arithmetic.
@@ -181,7 +181,7 @@ pub fn checked_add(a: i32, b: i32): i32 {
 
 /// Blocking OS thread sleep.
 pub fn pause_ms(): void {
-    thread::sleep(Duration.from_millis(1));
+    thread::sleep(Duration::from_millis(1));
 }
 
 /// Panic-free, allocation-free transferable async fn.
@@ -306,7 +306,7 @@ class L54ContractCardsTests(unittest.TestCase):
                     self.assertIn(c["panics"], ("no", "may", "yes"), item["id"])
                     self.assertIn(c["blocks"], ("no", "may", "yes"), item["id"])
                     self.assertIn(c["thread"], ("any", "transfer", "local"), item["id"])
-                if item["id"] == "std::shared::Shared.new":
+                if item["id"] == "std::shared::Shared::new":
                     golden_seen[item["id"]] = item.get("contract")
 
         std_task = Path(__file__).resolve().parents[1] / "stdlib" / "std" / "task.agni"
@@ -329,7 +329,7 @@ class L54ContractCardsTests(unittest.TestCase):
 
         # Golden assertions covering >= 10 representative pub fns (incl. alloc/non-alloc ctors + review regressions).
         expected_golden = {
-            "golden_cards::Point.new": {"alloc": "no", "panics": "no", "blocks": "no", "thread": "any"},
+            "golden_cards::Point::new": {"alloc": "no", "panics": "no", "blocks": "no", "thread": "any"},
             "golden_cards::empty_list": {"alloc": "no", "panics": "no", "blocks": "no", "thread": "any"},
             "golden_cards::empty_string": {"alloc": "no", "panics": "no", "blocks": "no", "thread": "any"},
             "golden_cards::alloc_point": {"alloc": "yes", "panics": "no", "blocks": "no", "thread": "any"},
@@ -346,7 +346,7 @@ class L54ContractCardsTests(unittest.TestCase):
             "golden_cards::mut_a": {"alloc": "yes", "panics": "may", "blocks": "no", "thread": "any"},
             "golden_cards::mut_b": {"alloc": "yes", "panics": "may", "blocks": "no", "thread": "any"},
             "golden_cards::local_async": {"alloc": "no", "panics": "may", "blocks": "no", "thread": "local"},
-            "std::shared::Shared.new": {"alloc": "yes", "panics": "may", "blocks": "no", "thread": "local"},
+            "std::shared::Shared::new": {"alloc": "yes", "panics": "may", "blocks": "no", "thread": "local"},
             "std::task::block_on_spin": {"alloc": "no", "panics": "no", "blocks": "may", "thread": "local"},
         }
         for sym_id, want in expected_golden.items():
@@ -406,16 +406,16 @@ class L54ContractCardsTests(unittest.TestCase):
             + LOCK_PROBES +
             "pub struct Point { pub x: i32; pub y: i32; }\n"
             "/// Non-allocating ctor.\n"
-            "pub fn Point.new(x: i32, y: i32): Point { return Point { x: x, y: y }; }\n"
+            "pub fn Point::new(x: i32, y: i32): Point { return Point { x: x, y: y }; }\n"
             "/// Explicit heap alloc.\n"
             "pub fn heap_point(x: i32, y: i32): own Point { return new Point { x: x, y: y }; }\n"
             "/// Checked add.\n"
             "pub fn add_checked(a: i32, b: i32): i32 { return a + b; }\n"
             "fn main(): void {\n"
-            "    let p = Point.new(1, 2);\n"
+            "    let p = Point::new(1, 2);\n"
             "    let q = heap_point(p.x, p.y);\n"
             "    discard add_checked(q.x, q.y);\n"
-            "    let m = Mutex<u32>.new(0);\n"
+            "    let m = Mutex<u32>::new(0);\n"
             "    discard lock_read(&m);\n"
             "    probe_free(&m);\n"
             "}\n"
@@ -505,7 +505,7 @@ pub struct Pair {
 }
 
 /// Non-allocating value constructor.
-pub fn Pair.new(a: i32, b: i32): Pair {
+pub fn Pair::new(a: i32, b: i32): Pair {
     return Pair { a: a, b: b };
 }
 
@@ -515,18 +515,18 @@ pub struct Buffer {
 }
 
 /// Non-allocating constructor.
-pub fn Buffer.new(): Buffer {
-    return Buffer { bytes: ArrayList<u8>.new() };
+pub fn Buffer::new(): Buffer {
+    return Buffer { bytes: ArrayList<u8>::new() };
 }
 
 /// Explicit allocator constructor passes LD-040.
-pub fn Buffer.using(alloc: AllocRef): Buffer {
-    return Buffer { bytes: ArrayList<u8>.with_capacity_in(16, move alloc) };
+pub fn Buffer::using(alloc: AllocRef): Buffer {
+    return Buffer { bytes: ArrayList<u8>::with_capacity_in(16, move alloc) };
 }
 
 /// Generic `<A: Allocator>` constructor passes LD-040 without false positive.
-pub fn Pair.init<A: Allocator>(alloc: &A, a: i32, b: i32): own Pair {
-    let layout = Layout.of<Pair>();
+pub fn Pair::init<A: Allocator>(alloc: &A, a: i32, b: i32): own Pair {
+    let layout = Layout::of<Pair>();
     discard alloc.alloc(layout);
     return new Pair { a: a, b: b };
 }
@@ -538,12 +538,12 @@ pub fn alloc_pair(a: i32, b: i32): own Pair {
 
 /// Entrypoint.
 fn main(): void {
-    let p = Pair.new(1, 2);
+    let p = Pair::new(1, 2);
     let hp = alloc_pair(p.a, p.b);
-    let b = Buffer.new();
-    let heap = AllocRef.heap();
-    let pi = Pair.init(&heap, 3, 4);
-    let b2 = Buffer.using(AllocRef.heap());
+    let b = Buffer::new();
+    let heap = AllocRef::heap();
+    let pi = Pair::init(&heap, 3, 4);
+    let b2 = Buffer::using(AllocRef::heap());
     discard move hp;
     discard move pi;
     discard move b;
@@ -583,8 +583,8 @@ pub struct BadCache {
 }
 
 /// Violates LD-040: allocates inside `.new()`.
-pub fn BadCache.new(): BadCache {
-    return BadCache { bytes: ArrayList<u8>.with_capacity(64) };
+pub fn BadCache::new(): BadCache {
+    return BadCache { bytes: ArrayList<u8>::with_capacity(64) };
 }
 
 /// Box hiding `new HiddenHeap` behind `.new()`.
@@ -594,7 +594,7 @@ pub struct HiddenHeap {
 }
 
 /// Violates LD-040: hides `new HiddenHeap` inside `.new()`.
-pub fn HiddenHeap.new(v: i32): own HiddenHeap {
+pub fn HiddenHeap::new(v: i32): own HiddenHeap {
     return new HiddenHeap { v: v };
 }
 
@@ -604,8 +604,8 @@ pub struct BadShared {
 }
 
 /// Violates LD-040: hides `Shared.new` allocation inside `.new()`.
-pub fn BadShared.new(v: i32): BadShared {
-    return BadShared { inner: Shared<i32>.new(v) };
+pub fn BadShared::new(v: i32): BadShared {
+    return BadShared { inner: Shared<i32>::new(v) };
 }
 
 /// Generic wrapper hiding `with_capacity` inside `.new()`.
@@ -614,16 +614,16 @@ pub struct BadGeneric<T> {
 }
 
 /// Violates LD-040 on generic constructor.
-pub fn BadGeneric.new(): BadGeneric<T> {
-    return BadGeneric<T> { items: ArrayList<T>.with_capacity(8) };
+pub fn BadGeneric::new(): BadGeneric<T> {
+    return BadGeneric<T> { items: ArrayList<T>::with_capacity(8) };
 }
 
 /// Entrypoint.
 fn main(): void {
-    let a = BadCache.new();
-    let b = HiddenHeap.new(3);
-    let c = BadShared.new(4);
-    let d = BadGeneric<i32>.new();
+    let a = BadCache::new();
+    let b = HiddenHeap::new(3);
+    let c = BadShared::new(4);
+    let d = BadGeneric<i32>::new();
     discard move a;
     discard move b;
     discard move c;

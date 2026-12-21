@@ -8,8 +8,8 @@ struct Counter {
 }
 
 fn main(): i32 {
-    let flag = Atomic<bool>.new(true);
-    let c = Counter { hits: Atomic<u32>.new(40) };
+    let flag = Atomic<bool>::new(true);
+    let c = Counter { hits: Atomic<u32>::new(40) };
     c.hits.fetch_add_wrapping(2);
     atomic::fence(.seq_cst);
     let seen = c.hits.load();

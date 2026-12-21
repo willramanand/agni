@@ -14,21 +14,21 @@ import std::io;
 
 interface Iterator {
     type Item;
-    fn next(self: &mut Self): Self.Item?;
+    mut fn next(): Self::Item?;
 }
 
-ref struct Items<T: Copy> impl Iterator {
+ref struct Items<T: Copy>: Iterator {
     rest: Slice<T>;
     pos: usize;
 }
 
-type Items.Item = T;
+type Items::Item = T;
 
-fn Items.over(items: Slice<T>): Items<T> {
+fn Items::over(items: Slice<T>): Items<T> {
     return { rest: items, pos: 0 };
 }
 
-fn Items.next(self: &mut Items<T>): T? {
+mut fn Items.next(): T? {
     if (self.pos == self.rest.len()) {
         return null;
     }
@@ -37,7 +37,7 @@ fn Items.next(self: &mut Items<T>): T? {
     return first;
 }
 
-fn count<I: Iterator, F: Fn(&I.Item): bool>(var it: I, keep: F): usize {
+fn count<I: Iterator, F: Fn(&I::Item): bool>(var it: I, keep: F): usize {
     var n: usize = 0;
     while (true) {
         if let item = it.next() {
@@ -52,7 +52,7 @@ fn count<I: Iterator, F: Fn(&I.Item): bool>(var it: I, keep: F): usize {
 }
 
 fn pair(parts: Slice<u32>): u32 {
-    var it = Items<u32>.over(parts);
+    var it = Items<u32>::over(parts);
     let a = it.next();
     let b = it.next();
     if let x = a {
@@ -64,7 +64,7 @@ fn pair(parts: Slice<u32>): u32 {
 }
 
 fn sum(parts: Slice<u32>): u32 {
-    var it = Items<u32>.over(parts);
+    var it = Items<u32>::over(parts);
     var total: u32 = 0;
     while (true) {
         if let x = it.next() {
@@ -78,9 +78,9 @@ fn sum(parts: Slice<u32>): u32 {
 
 fn report(out: &mut Buffer, parts: Slice<u32>) fails FormatOverflow {
     let limit: u32 = 10;
-    let big = count(Items<u32>.over(parts), fn(x: &u32): bool => *x > limit);
+    let big = count(Items<u32>::over(parts), fn(x: &u32): bool => *x > limit);
     let empty: u32[0] = [];
-    let none = count(Items<u32>.over(&empty), fn(x: &u32): bool => true);
+    let none = count(Items<u32>::over(&empty), fn(x: &u32): bool => true);
     try out.try_write($"pair={pair(parts)} sum={sum(parts)} big={big} none={none}\n");
     return ok();
 }
@@ -88,7 +88,7 @@ fn report(out: &mut Buffer, parts: Slice<u32>) fails FormatOverflow {
 fn main(): i32 {
     let parts: u32[5] = [4, 17, 9, 30, 11];
     var storage: u8[128] = [0; 128];
-    var out = Buffer.over(&mut storage);
+    var out = Buffer::over(&mut storage);
     let r = match report(&mut out, &parts) {
         ok() => 0,
         err(e) => 1,

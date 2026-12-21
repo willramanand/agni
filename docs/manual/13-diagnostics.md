@@ -190,16 +190,16 @@ module diagnostics::shapes;
 
 interface Shape {
     type Unit;
-    fn area(self: &Self): Self.Unit;
+    fn area(): Self::Unit;
 }
 
-struct Square impl Shape {
+struct Square: Shape {
     side: i32;
 }
 
-type Square.Unit = i32;
+type Square::Unit = i32;
 
-fn Square.area(self: &Square): i32 {
+fn Square.area(): i32 {
     return self.side * self.side;
 }
 
@@ -220,14 +220,14 @@ module diagnostics::missing_method;
 
 interface Shape {
     type Unit;
-    fn area(self: &Self): i32;
+    fn area(): i32;
 }
 
-struct Square impl Shape {
+struct Square: Shape {
     side: i32;
 }
 
-type Square.Unit = i32;
+type Square::Unit = i32;
 
 fn main(): i32 {
     return 0;
@@ -242,14 +242,14 @@ no conformance requires. Make the signature equal to the requirement, with `Self
 module diagnostics::mismatch;
 
 interface Shape {
-    fn area(self: &Self): i32;
+    fn area(): i32;
 }
 
-struct Square impl Shape {
+struct Square: Shape {
     side: i32;
 }
 
-fn Square.area(self: &Square): i64 {
+fn Square.area(): i64 {
     return 1;
 }
 
@@ -266,7 +266,7 @@ structure alone never counts. Add `impl Shape` to the declaration. A `Copy` boun
 module diagnostics::undeclared;
 
 interface Shape {
-    fn area(self: &Self): i32;
+    fn area(): i32;
 }
 
 struct Square {
@@ -293,7 +293,7 @@ rule fires.
 module shapes::geometry;
 
 pub interface Shape {
-    fn area(self: &Self): i32;
+    fn area(): i32;
 }
 ```
 
@@ -313,7 +313,7 @@ import shapes::square;
 
 square::Square impl geometry::Shape;
 
-pub fn square::Square.area(self: &square::Square): i32 {
+pub fn square::Square.area(): i32 {
     return 1;
 }
 
@@ -334,18 +334,18 @@ without `self`). A value call `x.get()` with two such bounds is the same error; 
 module diagnostics::shared_name;
 
 interface Shape {
-    fn area(self: &Self): i32;
+    fn area(): i32;
 }
 
 interface Land {
-    fn area(self: &Self): u8;
+    fn area(): u8;
 }
 
-struct Square impl Shape, Land {
+struct Square: Shape, Land {
     side: i32;
 }
 
-fn Square.area(self: &Square): i32 {
+fn Square.area(): i32 {
     return 1;
 }
 
@@ -361,14 +361,14 @@ must be `pub` too, or callers elsewhere could not use what the conformance promi
 module diagnostics::visibility;
 
 pub interface Shape {
-    fn area(self: &Self): i32;
+    fn area(): i32;
 }
 
-pub struct Square impl Shape {
+pub struct Square: Shape {
     side: i32;
 }
 
-fn Square.area(self: &Square): i32 {
+fn Square.area(): i32 {
     return 1;
 }
 
@@ -384,14 +384,14 @@ interface), across all modules. Delete the second one.
 module diagnostics::duplicate;
 
 interface Shape {
-    fn area(self: &Self): i32;
+    fn area(): i32;
 }
 
-struct Square impl Shape, Shape {
+struct Square: Shape, Shape {
     side: i32;
 }
 
-fn Square.area(self: &Square): i32 {
+fn Square.area(): i32 {
     return 1;
 }
 
@@ -409,12 +409,12 @@ D840). `impl unsafe` on a safe interface is `E0102`.
 module diagnostics::unsafe_conformance;
 
 unsafe interface Narrow {
-    fn width(self: &Self): usize;
+    fn width(): usize;
 }
 
-struct Wide impl Narrow {}
+struct Wide: Narrow {}
 
-fn Wide.width(self: &Self): usize {
+fn Wide.width(): usize {
     return 9;
 }
 
@@ -432,19 +432,19 @@ reference can call (spec §11 Object safety, checked per method). Call it on the
 module diagnostics::dispatch;
 
 interface Shape {
-    fn area(self: &Self): i32;
-    fn unit(): i32;
+    fn area(): i32;
+    fn Self::unit(): i32;
 }
 
-struct Square impl Shape {
+struct Square: Shape {
     side: i32;
 }
 
-fn Square.area(self: &Square): i32 {
+fn Square.area(): i32 {
     return self.side;
 }
 
-fn Square.unit(): i32 {
+fn Square::unit(): i32 {
     return 1;
 }
 

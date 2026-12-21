@@ -437,7 +437,7 @@ struct Exporter
         m_Schema += "}\n";
         return Helper(*unit, type->m_Span, name + "_tag", mapping + "    };\n}") &&
                Helper(*unit, type->m_Span, name + "_from_tag",
-                      "(tag: i32): Native_" + name + "? { return Native_" + name + ".from_raw(tag); }");
+                      "(tag: i32): Native_" + name + "? { return Native_" + name + "::from_raw(tag); }");
     }
 
     auto EmitField(const Unit& unit, const Structure& type, const Field& field) -> bool

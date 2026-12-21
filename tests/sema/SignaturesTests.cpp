@@ -94,8 +94,8 @@ void TestBorrowSignatures()
 {
     Program accepted;
     AddUnit(accepted, "module one; fn f<F:Fn():i32>(v:F):i32{return v();}"
-                      "interface Get{ref type Item;fn get(self:&mut "
-                      "Self,key:&u32):Self.Item from self;}");
+                      "interface Get{ref type Item;mut fn get("
+                      "key:&u32):Self::Item from self;}");
     Check(accepted, false);
     Reject("module one; fn f<F:Fn():i32>(v:F):F{return move v;}", "E0204", 12, 51,
            "closure type parameter 'F' cannot escape through the result "
@@ -105,9 +105,9 @@ void TestBorrowSignatures()
            "closure type parameter 'F' may only be a whole parameter type "
            "(F, &F or &mut F)",
            "borrow.nested-closure");
-    Reject("module one; interface Get{ref type Item;fn get(self:&mut "
-           "Self,key:&u32):Self.Item from key;}",
-           "E0204", 40, 91,
+    Reject("module one; interface Get{ref type Item;mut fn get("
+           "key:&u32):Self::Item from key;}",
+           "E0204", 40, 81,
            "a requirement whose result names a `ref type` borrows the receiver: "
            "take `self` and write no `from` (or `from self`)",
            "borrow.lending-requirement");
@@ -167,7 +167,7 @@ void TestBinders()
             "unrelated generic functions share a binder");
     Program inherited;
     AddUnit(inherited, "module one; struct Cell<T> { item:T; } fn "
-                       "Cell.view(self:&Cell<T>):&T from self{return &self.item;}");
+                       "Cell.view():&T from self{return &self.item;}");
     Check(inherited, false);
     const auto& member = inherited.m_Units.front()->m_Module.m_Functions.front();
     Require(member.m_Generics.front().m_Type.m_ParameterScope.Str() == "one:24", "member lost its owner's binder");
@@ -176,7 +176,7 @@ void TestBinders()
            "const parameters on generic aliases are not checked yet");
     Reject("module one; fn f<const N: f32>() {}", "E0102", 23, 24,
            "const parameter 'N' needs an integer type (`const N: usize`)");
-    Reject("module one; struct Cell<T> { item:T; } fn Cell<U>.view(self:&Self):&T "
+    Reject("module one; struct Cell<T> { item:T; } fn Cell<U>.view():&T "
            "from self{return &self.item;}",
            "E0419", 46, 49, "parameters come from `struct Cell<T>`; write `fn Cell.view`");
 }
@@ -184,13 +184,13 @@ void TestOwners()
 {
     Program associated;
     AddUnit(associated, R"(module one;
-interface Get { type Item; fn get(self:&Self):Self.Item; }
-struct First impl Get { item:i32; }
-type First.Item=i32;
-fn First.get(self:&Self):Self.Item{return self.item;}
-struct Second impl Get { item:u32; }
-type Second.Item=u32;
-fn Second.get(self:&Self):Self.Item{return self.item;}
+interface Get { type Item; fn get():Self::Item; }
+struct First: Get { item:i32; }
+type First::Item=i32;
+fn First.get():Self::Item{return self.item;}
+struct Second: Get { item:u32; }
+type Second::Item=u32;
+fn Second.get():Self::Item{return self.item;}
 )");
     Check(associated, false);
     const auto& methods = associated.m_Units.front()->m_Module.m_Functions;
@@ -200,8 +200,8 @@ fn Second.get(self:&Self):Self.Item{return self.item;}
     Program generic;
     AddUnit(generic, R"(module one;
 struct Cell<T>{item:T;}
-fn Cell.make(value:T):Self{return Self{item:value};}
-fn mk():Cell<i32>{return Cell<i32>.make(42);}
+fn Cell::make(value:T):Self{return Self{item:value};}
+fn mk():Cell<i32>{return Cell<i32>::make(42);}
 )");
     Check(generic, false);
     const auto& functions = generic.m_Units.front()->m_Module.m_Functions;

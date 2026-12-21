@@ -332,7 +332,7 @@ void TestExplainSanitization()
 
 void TestLanguageMode()
 {
-    Require(k_DefaultLanguageMode == LanguageMode::Legacy, "default LanguageMode must be Legacy");
+    Require(k_DefaultLanguageMode == LanguageMode::Beta2026, "default LanguageMode must be Beta2026");
     Require(LanguageModeName(LanguageMode::Legacy) == "legacy", "Legacy name mismatch");
     Require(LanguageModeName(LanguageMode::Beta2026) == "2026", "Beta2026 name mismatch");
 

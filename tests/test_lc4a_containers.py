@@ -65,14 +65,14 @@ class Lc4aAuditTests(unittest.TestCase):
 
     def test_generic_containers_negative_non_transfer_handoff(self):
         cases = [
-            ("ArrayList<Shared<u32>>", "var c = ArrayList<Shared<u32>>.new(); c.push(Shared.new(1 as u32));"),
-            ("InlineList<Shared<u32>, 4>", "var c = InlineList<Shared<u32>, 4>.new(); discard c.try_push(Shared.new(1 as u32));"),
-            ("SmallList<Shared<u32>, 4>", "var c = SmallList<Shared<u32>, 4>.new(); c.push(Shared.new(1 as u32));"),
-            ("Deque<Shared<u32>>", "var c = Deque<Shared<u32>>.new(); c.push_back(Shared.new(1 as u32));"),
-            ("Map<u32, Shared<u32>>", "var c = Map<u32, Shared<u32>>.new(); discard c.insert(1, Shared.new(2 as u32));"),
-            ("OrderedMap<u32, Shared<u32>>", "var c = OrderedMap<u32, Shared<u32>>.new(); discard c.insert(1, Shared.new(2 as u32));"),
-            ("FrozenList<Shared<u32>>", "var tmp = ArrayList<Shared<u32>>.new(); tmp.push(Shared.new(1 as u32)); let c = (move tmp).freeze();"),
-            ("Store<Shared<u32>>", "var c = Store<Shared<u32>>.new(); discard c.insert(Shared.new(1 as u32));"),
+            ("ArrayList<Shared<u32>>", "var c = ArrayList<Shared<u32>>::new(); c.push(Shared::new(1 as u32));"),
+            ("InlineList<Shared<u32>, 4>", "var c = InlineList<Shared<u32>, 4>::new(); discard c.try_push(Shared::new(1 as u32));"),
+            ("SmallList<Shared<u32>, 4>", "var c = SmallList<Shared<u32>, 4>::new(); c.push(Shared::new(1 as u32));"),
+            ("Deque<Shared<u32>>", "var c = Deque<Shared<u32>>::new(); c.push_back(Shared::new(1 as u32));"),
+            ("Map<u32, Shared<u32>>", "var c = Map<u32, Shared<u32>>::new(); discard c.insert(1, Shared::new(2 as u32));"),
+            ("OrderedMap<u32, Shared<u32>>", "var c = OrderedMap<u32, Shared<u32>>::new(); discard c.insert(1, Shared::new(2 as u32));"),
+            ("FrozenList<Shared<u32>>", "var tmp = ArrayList<Shared<u32>>::new(); tmp.push(Shared::new(1 as u32)); let c = (move tmp).freeze();"),
+            ("Store<Shared<u32>>", "var c = Store<Shared<u32>>::new(); discard c.insert(Shared::new(1 as u32));"),
         ]
         for label, init in cases:
             with self.subTest(container=label):
@@ -112,15 +112,15 @@ import std::atomic::Atomic;
 import std::ops;
 import std::thread;
 
-static DROPS: Atomic<u32> = Atomic.new(0);
-static ORDER_ACC: Atomic<u32> = Atomic.new(0);
+static DROPS: Atomic<u32> = Atomic::new(0);
+static ORDER_ACC: Atomic<u32> = Atomic::new(0);
 
-struct Item impl ops::Eq, ops::Order {
+struct Item: ops::Eq, ops::Order {
     id: u32;
 }
 
-fn Item.eq(self: &Self, other: &Self): bool => self.id == other.id;
-fn Item.compare(self: &Self, other: &Self): ops::Ordering {
+fn Item.eq(other: &Self): bool => self.id == other.id;
+fn Item.compare(other: &Self): ops::Ordering {
     if (self.id < other.id) { return .less; }
     if (self.id > other.id) { return .greater; }
     return .equal;
@@ -136,7 +136,7 @@ drop fn Item(self: &mut Item) {
 fn main(): i32 {
     // ArrayList: push 1,2,3, pop 3, drop remaining 1,2 in forward order -> 12
     {
-        var al = ArrayList<Item>.new();
+        var al = ArrayList<Item>::new();
         al.push(Item { id: 1 });
         al.push(Item { id: 2 });
         al.push(Item { id: 3 });
@@ -152,7 +152,7 @@ fn main(): i32 {
     DROPS.store(0);
     ORDER_ACC.store(0);
     {
-        var il = InlineList<Item, 4>.new();
+        var il = InlineList<Item, 4>::new();
         discard il.try_push(Item { id: 1 });
         discard il.try_push(Item { id: 2 });
     }
@@ -160,7 +160,7 @@ fn main(): i32 {
 
     DROPS.store(0);
     {
-        var sl = SmallList<Item, 2>.new();
+        var sl = SmallList<Item, 2>::new();
         sl.push(Item { id: 1 });
         sl.push(Item { id: 2 });
         sl.push(Item { id: 3 }); // spills to heap
@@ -169,7 +169,7 @@ fn main(): i32 {
 
     DROPS.store(0);
     {
-        var dq = Deque<Item>.new();
+        var dq = Deque<Item>::new();
         dq.push_back(Item { id: 1 });
         dq.push_back(Item { id: 2 });
         dq.push_front(Item { id: 3 });
@@ -179,7 +179,7 @@ fn main(): i32 {
 
     DROPS.store(0);
     {
-        var mp = Map<u32, Item>.new();
+        var mp = Map<u32, Item>::new();
         discard mp.insert(10, Item { id: 1 });
         discard mp.insert(20, Item { id: 2 });
         discard mp.remove(&10);
@@ -188,7 +188,7 @@ fn main(): i32 {
 
     DROPS.store(0);
     {
-        var om = OrderedMap<Item, Item>.new();
+        var om = OrderedMap<Item, Item>::new();
         discard om.insert(Item { id: 1 }, Item { id: 2 });
         discard om.insert(Item { id: 3 }, Item { id: 4 });
     }
@@ -196,7 +196,7 @@ fn main(): i32 {
 
     DROPS.store(0);
     {
-        var fl_src = ArrayList<Item>.new();
+        var fl_src = ArrayList<Item>::new();
         fl_src.push(Item { id: 1 });
         fl_src.push(Item { id: 2 });
         let fl = (move fl_src).freeze();
@@ -206,7 +206,7 @@ fn main(): i32 {
 
     DROPS.store(0);
     {
-        var st = Store<Item>.new();
+        var st = Store<Item>::new();
         let k1 = st.insert(Item { id: 1 });
         let k2 = st.insert(Item { id: 2 });
         if let removed = st.remove(k1) { discard move removed; }
@@ -228,7 +228,7 @@ import std::memory::AllocRef;
 import std::memory::Arena;
 import std::thread;
 fn main() {
-    let arena = Arena.new(AllocRef.heap());
+    let arena = Arena::new(AllocRef::heap());
     thread::scope(fn(s: &thread::Scope) {
         let h = s.start(fn(): usize {
             let _a = &arena;
@@ -249,7 +249,7 @@ import std::memory::Arena;
 struct Res { x: u32; }
 drop fn Res(self: &mut Res) {}
 fn main() {
-    let arena = Arena.new(AllocRef.heap());
+    let arena = Arena::new(AllocRef::heap());
     discard arena.create(Res { x: 1 });
 }
 """,
@@ -263,7 +263,7 @@ import std::memory::Arena;
 import std::thread;
 struct Node { val: u32; }
 fn main(): i32 {
-    let arena = Arena.new(AllocRef.heap());
+    let arena = Arena::new(AllocRef::heap());
     let a = arena.create(Node { val: 10 });
     let b = arena.create(Node { val: 32 });
     a.val += b.val;
@@ -287,7 +287,7 @@ import std::cell::Cell;
 import std::sync::AtomicShared;
 import std::thread;
 fn main() {
-    let x = AtomicShared.new(Cell.new(1 as u32));
+    let x = AtomicShared::new(Cell::new(1 as u32));
     let h = thread::start(fn [move x](): u32 => x.get().get());
     discard (move h).join();
 }
@@ -296,11 +296,11 @@ fn main() {
         )
         # Non-Transfer inside Mutex/RwLock/Once/mpsc/MainThread fails Transfer
         for label, body in [
-            ("Mutex<Shared<u32>>", "let x = Mutex.new(Shared.new(1 as u32));"),
-            ("RwLock<Shared<u32>>", "let x = RwLock.new(Shared.new(1 as u32));"),
-            ("Once<Shared<u32>>", "let x: Once<Shared<u32>> = Once.new();"),
+            ("Mutex<Shared<u32>>", "let x = Mutex::new(Shared::new(1 as u32));"),
+            ("RwLock<Shared<u32>>", "let x = RwLock::new(Shared::new(1 as u32));"),
+            ("Once<Shared<u32>>", "let x: Once<Shared<u32>> = Once::new();"),
             ("Channel<Shared<u32>>", "let x = mpsc::channel<Shared<u32>>(2);"),
-            ("MainThread<u32>", "let x = MainThread.new(1 as u32);"),
+            ("MainThread<u32>", "let x = MainThread::new(1 as u32);"),
         ]:
             with self.subTest(sync=label):
                 self.check_reject(
@@ -333,8 +333,8 @@ import std::sync::mpsc;
 import std::thread;
 import std::time::Duration;
 
-static DROPS: Atomic<u32> = Atomic.new(0);
-static CHILD_DROPS: Atomic<u32> = Atomic.new(0);
+static DROPS: Atomic<u32> = Atomic::new(0);
+static CHILD_DROPS: Atomic<u32> = Atomic::new(0);
 
 struct Tracked { v: u32; }
 drop fn Tracked(self: &mut Tracked) {
@@ -349,7 +349,7 @@ drop fn ChildTracked(self: &mut ChildTracked) {
 fn main(): i32 {
     // AtomicShared multi-thread drop == 1
     {
-        let a = AtomicShared.new(Tracked { v: 1 });
+        let a = AtomicShared::new(Tracked { v: 1 });
         let b = a.clone();
         let h = thread::start(fn [move b](): u32 => b.get().v);
         if ((move h).join() != 1) { return 1; }
@@ -372,19 +372,19 @@ fn main(): i32 {
     }
     var wait_ms: u32 = 0;
     while (CHILD_DROPS.load_explicit(.acquire) == 0 && wait_ms < 2000) {
-        thread::sleep(Duration.from_millis(1));
+        thread::sleep(Duration::from_millis(1));
         wait_ms += 1;
     }
     if (CHILD_DROPS.load_explicit(.acquire) != 1) { return 7; }
 
     // Once COMPLETE vs INCOMPLETE drop count:
-    let once_done: Once<Tracked> = Once.new();
-    let once_empty: Once<Tracked> = Once.new();
+    let once_done: Once<Tracked> = Once::new();
+    let once_empty: Once<Tracked> = Once::new();
     DROPS.store(0);
     {
-        let o1 = Once<Tracked>.new();
+        let o1 = Once<Tracked>::new();
         discard o1.get_or_init(fn(): Tracked => Tracked { v: 3 });
-        let o2 = Once<Tracked>.new();
+        let o2 = Once<Tracked>::new();
         discard o2.is_completed();
     }
     if (DROPS.load() != 1) { return 4; }
@@ -394,8 +394,8 @@ fn main(): i32 {
     // Mutex + RwLock drop count
     DROPS.store(0);
     {
-        let mu = Mutex.new(Tracked { v: 11 });
-        let rw = RwLock.new(Tracked { v: 12 });
+        let mu = Mutex::new(Tracked { v: 11 });
+        let rw = RwLock::new(Tracked { v: 12 });
         let g1 = mu.lock();
         let g2 = rw.read();
         if (g1.get().v + g2.get().v != 23) { return 5; }
@@ -416,8 +416,8 @@ import std::http::message::ChunkPoll;
 import std::http::message::Response;
 import std::shared::Shared;
 fn main() {
-    let s = Shared.new(1 as u32);
-    discard Response.chunked(
+    let s = Shared::new(1 as u32);
+    discard Response::chunked(
         200,
         "text/plain",
         new fn [move s](buf: &mut ArrayList<u8>): ChunkPoll {
@@ -439,8 +439,8 @@ import std::http::message::ChunkPoll;
 import std::http::message::Response;
 import std::shared::Shared;
 fn main() {
-    let s = Shared.new(1 as u32);
-    discard Response.chunked_transfer(
+    let s = Shared::new(1 as u32);
+    discard Response::chunked_transfer(
         200,
         "text/plain",
         fn [move s](buf: &mut ArrayList<u8>): ChunkPoll {
@@ -462,8 +462,8 @@ import std::http::message::Response;
 import std::http::message::UpgradeStream;
 import std::shared::Shared;
 fn main() {
-    let s = Shared.new(1 as u32);
-    discard Response.upgrade_transfer(
+    let s = Shared::new(1 as u32);
+    discard Response::upgrade_transfer(
         101,
         fn [move s](_us: &mut UpgradeStream, _ctx: &Context) {
             discard s.get();
@@ -493,7 +493,7 @@ fn main() {}
 import std::http::message::UpgradeStream;
 import std::http::websocket::transport::RawUpgradeAdapter;
 fn escape(u: &mut UpgradeStream): RawUpgradeAdapter {
-    return RawUpgradeAdapter.from_ref(u);
+    return RawUpgradeAdapter::from_ref(u);
 }
 fn main() {}
 """,
@@ -508,9 +508,9 @@ import std::sql::pool::PoolConfig;
 import std::sql::testing::FakeServer;
 
 fn main() {
-    let srv = FakeServer.new(Dialect.mysql);
+    let srv = FakeServer::new(Dialect::mysql);
     let cloned = srv.clone();
-    discard cloned.pool(PoolConfig.default());
+    discard cloned.pool(PoolConfig::default());
 }
 """
         )
@@ -530,9 +530,9 @@ import std::thread;
 
 fn main(): i32 {
     // Response created with Response.chunked_transfer is Transfer and runnable across threads
-    let counter = AtomicShared.new(Atomic<u32>.new(0));
+    let counter = AtomicShared::new(Atomic<u32>::new(0));
     let c2 = counter.clone();
-    let resp = Response.chunked_transfer(
+    let resp = Response::chunked_transfer(
         200,
         "text/plain",
         fn [move c2](_buf: &mut ArrayList<u8>): ChunkPoll {
@@ -543,7 +543,7 @@ fn main(): i32 {
     if (resp.status.code != 200) { return 1; }
     let h = thread::start(fn [move resp](): u32 {
         var r = move resp;
-        var buf = ArrayList<u8>.new();
+        var buf = ArrayList<u8>::new();
         match &mut r.body {
             .stream { produce } => {
                 discard produce.next(&mut buf);
@@ -556,10 +556,10 @@ fn main(): i32 {
     if (counter.get().load() != 1) { return 6; }
 
     // AllocRef.shared drop count and allocation tracking
-    let alloc_arc = AtomicShared.new(Counting<Heap>.new(Heap {}));
+    let alloc_arc = AtomicShared::new(Counting<Heap>::new(Heap {}));
     {
-        let aref = AllocRef.shared(alloc_arc.clone());
-        var list = ArrayList<u32>.using(move aref);
+        let aref = AllocRef::shared(alloc_arc.clone());
+        var list = ArrayList<u32>::using(move aref);
         list.push(42);
         if (list[0] != 42) { return 3; }
     }

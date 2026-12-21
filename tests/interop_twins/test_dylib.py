@@ -91,7 +91,7 @@ fn kind(e: &DylibError): StringView {
 fn abi_mode(path: Slice<u8>) {
     // SAFETY: the test library exports `unsigned dl_abi_version(void)`, no initializers.
     unsafe {
-        match Library.open(PathView.from_bytes(path)) {
+        match Library::open(PathView::from_bytes(path)) {
             ok(lib) => {
                 match lib.require_abi("dl_abi_version", 3) {
                     ok() => {
@@ -129,7 +129,7 @@ fn abi_mode(path: Slice<u8>) {
 fn try_open(label: StringView, path: Slice<u8>) {
     // SAFETY: only the test library (no initializers) or nothing loads.
     unsafe {
-        match Library.open(PathView.from_bytes(path)) {
+        match Library::open(PathView::from_bytes(path)) {
             ok(lib) => {
                 discard io::println($"{label} loaded");
             },
@@ -158,7 +158,7 @@ fn use_library(lib: &Library): i32 fails DylibError {
 fn main_mode(path: Slice<u8>, copy: Slice<u8>) {
     // SAFETY: the test library has no initializers.
     unsafe {
-        match Library.open(PathView.from_bytes(path)) {
+        match Library::open(PathView::from_bytes(path)) {
             ok(lib) => {
                 match use_library(&lib) {
                     ok(v) => {
@@ -199,7 +199,7 @@ fn main_mode(path: Slice<u8>, copy: Slice<u8>) {
             },
         }
         // The Library above is dropped: its copy can go, and a fresh load works again.
-        match Library.open(PathView.from_bytes(copy)) {
+        match Library::open(PathView::from_bytes(copy)) {
             ok(lib) => {
                 match use_library(&lib) {
                     ok(v) => {
@@ -214,9 +214,9 @@ fn main_mode(path: Slice<u8>, copy: Slice<u8>) {
                 discard io::println($"copy {kind(&e)}");
             },
         }
-        let removed = match fs::remove_file(PathView.from_bytes(copy)) { ok() => true, err(e) => false, };
+        let removed = match fs::remove_file(PathView::from_bytes(copy)) { ok() => true, err(e) => false, };
         discard io::println($"closed removed={removed}");
-        match Library.open_beside_exe("LIBNAME") {
+        match Library::open_beside_exe("LIBNAME") {
             ok(lib) => {
                 match use_library(&lib) {
                     ok(v) => {
@@ -231,7 +231,7 @@ fn main_mode(path: Slice<u8>, copy: Slice<u8>) {
                 discard io::println($"beside {kind(&e)} {e.os_message}");
             },
         }
-        match Library.open_beside_exe("../LIBNAME") {
+        match Library::open_beside_exe("../LIBNAME") {
             ok(lib) => {
                 discard io::println("beside-path loaded");
             },
@@ -279,7 +279,7 @@ reflect c struct VkBroken {
 fn table_mode(path: Slice<u8>) {
     // SAFETY: the test library exports these with exactly these C types, no initializers.
     unsafe {
-        match Library.open(PathView.from_bytes(path)) {
+        match Library::open(PathView::from_bytes(path)) {
             ok(lib) => {
                 match (move lib).load_table<Table>() {
                     ok(loaded) => {
@@ -298,7 +298,7 @@ fn table_mode(path: Slice<u8>) {
                 discard io::println($"open {kind(&e)}");
             },
         }
-        match Library.open(PathView.from_bytes(path)) {
+        match Library::open(PathView::from_bytes(path)) {
             ok(lib) => {
                 match (move lib).load_table<Broken>() {
                     ok(loaded) => {
@@ -314,7 +314,7 @@ fn table_mode(path: Slice<u8>) {
                 discard io::println($"open {kind(&e)}");
             },
         }
-        match Library.open(PathView.from_bytes(path)) {
+        match Library::open(PathView::from_bytes(path)) {
             ok(lib) => {
                 match (move lib).load_table<VkLoader>() {
                     ok(loaded) => {

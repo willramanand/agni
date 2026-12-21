@@ -19,27 +19,27 @@ enum E {
 
 fn res(n: i32): i32 fails E {
     if (n < 0) {
-        return err(E.fail);
+        return err(E::fail);
     }
     return ok(n);
 }
 
 fn sig_of(n: i32): Sig fails E {
     if (n < 0) {
-        return err(E.fail);
+        return err(E::fail);
     }
-    return ok(Sig.pong);
+    return ok(Sig::pong);
 }
 
 fn main(): i32 {
     let b = true;
-    let s = Sig.ping;
+    let s = Sig::ping;
     let a = match (b, s) {
         (true, .ping) => 1,
         (true, .pong) => 2,
         (false, _) => 3,
     };
-    let m = Msg.flag { on: true, n: 4 };
+    let m = Msg::flag { on: true, n: 4 };
     let p = match (m, 3) {
         (.flag { on: true, n }, k) => n + k,
         (.flag { on: false }, _) => 0,
@@ -47,7 +47,7 @@ fn main(): i32 {
         (.wrap { inner: .pong, }, k) => k,
         (.none, _) => 0,
     };
-    let q = match ((Sig.ping, true), Sig.pong) {
+    let q = match ((Sig::ping, true), Sig::pong) {
         ((.ping, true), _) => 1,
         ((.ping, false), .pong) => 2,
         ((_, _), _) => 3,
@@ -57,7 +57,7 @@ fn main(): i32 {
         (ok(_), false) => 0,
         (err(_), _) => 99,
     };
-    let w = match (Msg.wrap { inner: Sig.pong }) {
+    let w = match (Msg::wrap { inner: Sig::pong }) {
         .wrap { inner: .pong } => 5,
         _ => 0,
     };

@@ -35,8 +35,8 @@ CASES = [
      "pub fn f(log: bool, save: bool): bool { return log || save; }",
      "pub fn f(log: bool, id: i32, save: bool): bool { return log && id > 0 && save; }"),
     ("W0967", "allocation_in_loop",
-     LIST + "while (n > 0) { var a = ArrayList<u8>.with_capacity(n); return a.len(); } return 0; }",
-     LIST + "var a = ArrayList<u8>.with_capacity(n); return a.len(); }"),
+     LIST + "while (n > 0) { var a = ArrayList<u8>::with_capacity(n); return a.len(); } return 0; }",
+     LIST + "var a = ArrayList<u8>::with_capacity(n); return a.len(); }"),
     ("W0968", "unnecessary_clone",
      STRING + "return s.clone().len(); }", STRING + "return s.len(); }"),
 ]
@@ -132,8 +132,8 @@ class FirstParty(unittest.TestCase):
 
     def test_literal_representation_and_unsigned_operations(self):
         cases = [
-            ("Closed.low.raw()", 0), ("Closed.high.raw()", 1),
-            ("Flag.low.raw()", 0), ("Flag.high.raw()", 1), ("(move v).raw()", 1),
+            ("Closed::low.raw()", 0), ("Closed::high.raw()", 1),
+            ("Flag::low.raw()", 0), ("Flag::high.raw()", 1), ("(move v).raw()", 1),
             ("(x % 8) * 8", 0), ("(x % 33) * 8", 1), ("48 + (x % 10)", 0),
             ("(x & 31) * 2", 0), ("(x & 128) * 2", 1),
         ]

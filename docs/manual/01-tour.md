@@ -306,7 +306,7 @@ module tour::list_loop;
 import std::collection::ArrayList;
 
 fn main(): i32 {
-    var items = ArrayList<i32>.new();
+    var items = ArrayList<i32>::new();
     items.push(40);
     items.push(2);
     var total = 0;

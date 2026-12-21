@@ -18,20 +18,20 @@ struct Pool {
     count: usize;
 }
 
-fn Pool.create(): Pool {
+fn Pool::create(): Pool {
     return Pool {
         slots: [
-            memory::Uninit<Particle>.new(),
-            memory::Uninit<Particle>.new(),
-            memory::Uninit<Particle>.new(),
-            memory::Uninit<Particle>.new(),
+            memory::Uninit<Particle>::new(),
+            memory::Uninit<Particle>::new(),
+            memory::Uninit<Particle>::new(),
+            memory::Uninit<Particle>::new(),
         ],
         alive: [false; CAPACITY],
         count: 0,
     };
 }
 
-fn Pool.emit(self: &mut Pool, x: f32, life: u32): bool {
+mut fn Pool.emit(x: f32, life: u32): bool {
     var i: usize = 0;
     while (i < CAPACITY) {
         if (!self.alive[i]) {
@@ -45,7 +45,7 @@ fn Pool.emit(self: &mut Pool, x: f32, life: u32): bool {
     return false;
 }
 
-fn Pool.update(self: &mut Pool) {
+mut fn Pool.update() {
     var i: usize = 0;
     while (i < CAPACITY) {
         if (self.alive[i]) {
@@ -67,7 +67,7 @@ fn Pool.update(self: &mut Pool) {
 }
 
 fn main(): i32 {
-    var pool = Pool.create();
+    var pool = Pool::create();
     pool.emit(0.0, 1);
     pool.emit(5.0, 3);
     pool.update();

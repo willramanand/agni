@@ -10,11 +10,11 @@ ref struct Cursor {
     at: usize;
 }
 
-fn Cursor.new(src: StringView): Cursor => Cursor { src: src, at: 0 };
+fn Cursor::new(src: StringView): Cursor => Cursor { src: src, at: 0 };
 
 // Token borrows the source text, not the cursor: `from self.src` lets the cursor advance
 // while earlier tokens stay alive.
-fn Cursor.next_word(self: &mut Cursor): StringView? from self.src {
+mut fn Cursor.next_word(): StringView? from self.src {
     let bytes = self.src.bytes();
     while (self.at < bytes.len() && bytes[self.at] == b' ') {
         self.at += 1;
@@ -40,7 +40,7 @@ fn bump(p: Pair) {
 
 fn main(): i32 {
     let text = "alpha beta  gamma";
-    var c = Cursor.new(text);
+    var c = Cursor::new(text);
     let a = c.next_word() ?? "";
     let b = c.next_word() ?? "";
     let g = c.next_word() ?? "";

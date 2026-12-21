@@ -28,9 +28,9 @@ fn main(): i32 {
     let got = run_once(move finish);
 
     // Two sibling closures sharing one non-Copy slot: Cell gives shared mutation.
-    let slot = Cell<ArrayList<i32>?>.new(null);
+    let slot = Cell<ArrayList<i32>?>::new(null);
     let produce = fn() {
-        var l = ArrayList<i32>.new();
+        var l = ArrayList<i32>::new();
         l.push(4);
         discard slot.replace(move l);
     };

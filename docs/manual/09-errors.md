@@ -384,10 +384,10 @@ fn find_device(slot: u32*, present: bool): u32*? {
 }
 
 fn open(present: bool): usize fails DeviceError {
-    var names = ArrayList<u8>.new();
+    var names = ArrayList<u8>::new();
     try names.try_reserve(64); // AllocError -> DeviceError.alloc
     var slot: u32 = 0;
-    let handle = try find_device(&raw mut slot, present).ok_or(DeviceError.no_device);
+    let handle = try find_device(&raw mut slot, present).ok_or(DeviceError::no_device);
     let device = try new Device { handle: handle }; // out of memory -> DeviceError.alloc
     return ok(names.capacity());
 }

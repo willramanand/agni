@@ -75,7 +75,7 @@ parse/tuple_err_one_type.agni error E0003@126..127
 parse/tuple_err_one_value.agni error E0003@143..144
 parse/tuple_err_unit_type.agni error E0003@123..124
 parse/tuple_err_unit_value.agni error E0003@142..143
-parse/tuple_for.agni error E0204@1832..1849
+parse/tuple_for.agni error E0204@1816..1833
 parse/tuple_match.agni success
 parse/tuple_values.agni success
 parse/tuple_variant_patterns.agni success

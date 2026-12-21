@@ -90,21 +90,21 @@ class ExportIndexTests(unittest.TestCase):
                         td_path,
                         "uuid",
                         "module app;\nimport std::uuid::Uuid;\n"
-                        "fn main(): i32 { let u = Uuid.nil(); return if u.is_nil() { 0 } else { 1 }; }\n",
+                        "fn main(): i32 { let u = Uuid::nil(); return if u.is_nil() { 0 } else { 1 }; }\n",
                         target,
                     )
                     sql_uuid_n = measure_modules_checked(
                         td_path,
                         "sqluuid",
                         "module app;\nimport std::sql::Uuid;\n"
-                        "fn main(): i32 { let u = Uuid.nil(); return if u.is_nil() { 0 } else { 1 }; }\n",
+                        "fn main(): i32 { let u = Uuid::nil(); return if u.is_nil() { 0 } else { 1 }; }\n",
                         target,
                     )
                     sqltypes_uuid_n = measure_modules_checked(
                         td_path,
                         "sqltypes_uuid",
                         "module app;\nimport std::sql::types::Uuid;\n"
-                        "fn main(): i32 { let u = Uuid.nil(); return if u.is_nil() { 0 } else { 1 }; }\n",
+                        "fn main(): i32 { let u = Uuid::nil(); return if u.is_nil() { 0 } else { 1 }; }\n",
                         target,
                     )
                     self.assertLessEqual(sql_uuid_n, uuid_n + 2, (target, sql_uuid_n, uuid_n))
@@ -116,7 +116,7 @@ class ExportIndexTests(unittest.TestCase):
                 td_path,
                 "sql_facade",
                 "module app;\nimport std::sql;\n"
-                "fn main(): i32 { let u = sql::Uuid.nil(); return if u.is_nil() { 0 } else { 1 }; }\n",
+                "fn main(): i32 { let u = sql::Uuid::nil(); return if u.is_nil() { 0 } else { 1 }; }\n",
                 "windows-x64",
             )
             # Post-L5.7 decoupling (`std::sql` no longer bundles concrete drivers), `std::sql`
@@ -137,13 +137,13 @@ class ExportIndexTests(unittest.TestCase):
             uuid_src = td_path / "uuid.agni"
             uuid_src.write_text(
                 "module app;\nimport std::uuid::Uuid;\n"
-                "fn main(): i32 { let u = Uuid.nil(); return if u.is_nil() { 0 } else { 1 }; }\n",
+                "fn main(): i32 { let u = Uuid::nil(); return if u.is_nil() { 0 } else { 1 }; }\n",
                 encoding="utf-8",
             )
             sql_src = td_path / "sqluuid.agni"
             sql_src.write_text(
                 "module app;\nimport std::sql::Uuid;\n"
-                "fn main(): i32 { let u = Uuid.nil(); return if u.is_nil() { 0 } else { 1 }; }\n",
+                "fn main(): i32 { let u = Uuid::nil(); return if u.is_nil() { 0 } else { 1 }; }\n",
                 encoding="utf-8",
             )
 
@@ -292,19 +292,19 @@ class ExportIndexTests(unittest.TestCase):
                 "import std::ops::Ordering;\n"
                 "fn same(a: Uuid, b: DirectUuid): bool { return a == b; }\n"
                 "fn main(): i32 {\n"
-                "    let a = Uuid.nil();\n"
-                "    let b = DirectUuid.nil();\n"
+                "    let a = Uuid::nil();\n"
+                "    let b = DirectUuid::nil();\n"
                 "    if (!same(a, b)) { return 1; }\n"
                 "    match a.compare(&b) {\n"
                 "        .equal => {},\n"
                 "        _ => { return 2; },\n"
                 "    }\n"
-                "    var h1 = SipHash13.new();\n"
-                "    var h2 = SipHash13.new();\n"
+                "    var h1 = SipHash13::new();\n"
+                "    var h2 = SipHash13::new();\n"
                 "    a.hash(&mut h1);\n"
                 "    b.hash(&mut h2);\n"
                 "    if (h1.finish() != h2.finish()) { return 3; }\n"
-                "    match Uuid.parse(\"00000000-0000-0000-0000-000000000000\") {\n"
+                "    match Uuid::parse(\"00000000-0000-0000-0000-000000000000\") {\n"
                 "        ok(p) => { if (p != a) { return 4; } },\n"
                 "        err(_) => { return 5; },\n"
                 "    }\n"
@@ -319,13 +319,13 @@ class ExportIndexTests(unittest.TestCase):
             # 2. Multi-hop user facade (mid1 -> mid2 -> def) avoids loading unrelated heavy_dep module
             #    while preserving impl Show on Token and catching E0110/E0111/E0415/E0901 cleanly.
             (td_path / "iface.agni").write_text(
-                "module iface;\npub interface Show { fn code(self: &Self): i32; }\n",
+                "module iface;\npub interface Show { fn code(): i32; }\n",
                 encoding="utf-8",
             )
             (td_path / "def.agni").write_text(
                 "module def;\nimport iface::Show;\n"
-                "pub struct Token impl Show, Copy { pub val: i32; }\n"
-                "pub fn Token.code(self: &Self): i32 { return self.val; }\n"
+                "pub struct Token: Show, Copy { pub val: i32; }\n"
+                "pub fn Token.code(): i32 { return self.val; }\n"
                 "fn secret(): i32 { return 99; }\n",
                 encoding="utf-8",
             )

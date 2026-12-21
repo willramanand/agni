@@ -6,7 +6,7 @@ import std::env;
 import std::fs;
 
 pub fn parse(data: Slice<u8>) {
-    let hdr_opts = csv::Options.default();
+    let hdr_opts = csv::Options::default();
     match csv::parse_bytes(data, &hdr_opts) {
         ok(doc) => {
             for (rec in doc.records.as_slice()) {
@@ -18,7 +18,7 @@ pub fn parse(data: Slice<u8>) {
         },
         err(_) => {},
     }
-    let raw_opts = csv::Options.no_headers();
+    let raw_opts = csv::Options::no_headers();
     match csv::parse_bytes(data, &raw_opts) {
         ok(doc2) => {
             discard doc2.to_string();

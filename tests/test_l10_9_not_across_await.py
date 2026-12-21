@@ -36,18 +36,18 @@ import std::task::Operation;
 import std::task::Poll;
 import std::thread::MainThread;
 
-struct ReadyOnce impl Operation {
+struct ReadyOnce: Operation {
     step: u32;
 }
-type ReadyOnce.Output = u32;
+type ReadyOnce::Output = u32;
 
-fn ReadyOnce.poll(self: &mut Self, cx: &mut Cx): Poll<u32> {
+mut fn ReadyOnce.poll(cx: &mut Cx): Poll<u32> {
     self.step += 1;
     if (self.step == 1) {
         cx.waker().wake();
-        return Poll<u32>.pending;
+        return Poll<u32>::pending;
     }
-    return Poll<u32>.ready { value: 1 };
+    return Poll<u32>::ready { value: 1 };
 }
 """
 
@@ -195,7 +195,7 @@ ref enum GuardChoice {
     held { g: RwLockReadGuard<i32> },
 }
 async fn bad_enum(rw: &RwLock<i32>): u32 {
-    let c = GuardChoice.held { g: rw.read() };
+    let c = GuardChoice::held { g: rw.read() };
     let x = await ReadyOnce { step: 0 };
     match move c {
         .empty => { return x; }
@@ -350,8 +350,8 @@ async fn sync_only_lock(m: &Mutex<i32>): i32 {
 }
 
 fn main(): i32 {
-    let m = Mutex<i32>.new(10);
-    let rw = RwLock<i32>.new(4);
+    let m = Mutex<i32>::new(10);
+    let rw = RwLock<i32>::new(4);
     let r = task::block_on(scoped_before_await(&m, &rw));
     if (r != 18) {
         return 1;

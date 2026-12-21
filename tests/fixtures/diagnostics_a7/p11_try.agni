@@ -12,7 +12,7 @@ enum IoError {
 }
 
 fn parse(s: StringView): i32 fails ParseError {
-    return err(ParseError.bad_digit);
+    return err(ParseError::bad_digit);
 }
 
 fn load(): i32 fails IoError {

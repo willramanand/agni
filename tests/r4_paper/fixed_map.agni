@@ -9,18 +9,18 @@ import std::io;
 import std::ops::Eq;
 
 interface Hash {
-    fn hash(self: &Self): u64;
+    fn hash(): u64;
 }
 
-struct Key impl Hash, Eq {
+struct Key: Hash, Eq {
     id: u32;
 }
 
-fn Key.hash(self: &Key): u64 {
+fn Key.hash(): u64 {
     return (self.id as u64) * 2654435761;
 }
 
-fn Key.eq(self: &Key, other: &Key): bool {
+fn Key.eq(other: &Key): bool {
     return self.id == other.id;
 }
 
@@ -38,11 +38,11 @@ struct Map<K: Hash + Eq + Copy, V: Copy> {
     used: usize;
 }
 
-fn Map.empty(): Map<K, V> {
+fn Map::empty(): Map<K, V> {
     return { keys: [null; N], values: [null; N], used: 0 };
 }
 
-fn Map.slot(self: &Map<K, V>, key: &K): usize {
+fn Map.slot(key: &K): usize {
     var i = (key.hash() % (N as u64)) as usize;
     var probes: usize = 0;
     while (probes < N) {
@@ -59,7 +59,7 @@ fn Map.slot(self: &Map<K, V>, key: &K): usize {
     return N;
 }
 
-fn Map.get_mut(self: &mut Map<K, V>, key: &K): &mut V? {
+mut fn Map.get_mut(key: &K): &mut V? {
     let i = self.slot(key);
     if (i == N) {
         return null;
@@ -70,7 +70,7 @@ fn Map.get_mut(self: &mut Map<K, V>, key: &K): &mut V? {
     return null;
 }
 
-fn Map.insert(self: &mut Map<K, V>, key: K, value: V) fails MapError {
+mut fn Map.insert(key: K, value: V) fails MapError {
     let i = self.slot(&key);
     if (i == N) {
         return err(.full);
@@ -93,7 +93,7 @@ fn bump(m: &mut Map<Key, u32>, k: u32) fails MapError {
 }
 
 fn run(out: &mut Buffer) fails FormatOverflow {
-    var m = Map<Key, u32>.empty();
+    var m = Map<Key, u32>::empty();
     let words: u32[12] = [3, 7, 3, 11, 7, 3, 19, 27, 35, 43, 51, 59];
     var failed: u32 = 0;
     for (var i: usize = 0; i < words.len(); i += 1) {
@@ -118,7 +118,7 @@ fn run(out: &mut Buffer) fails FormatOverflow {
 
 fn main(): i32 {
     var storage: u8[128] = [0; 128];
-    var out = Buffer.over(&mut storage);
+    var out = Buffer::over(&mut storage);
     let r = match run(&mut out) {
         ok() => 0,
         err(e) => 1,

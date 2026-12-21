@@ -41,7 +41,7 @@ import std::task::timer;
 import std::time::Duration;
 
 async fn fixed_op(v: i32): i32 {
-    discard await timer::sleep(Duration.from_nanos(0));
+    discard await timer::sleep(Duration::from_nanos(0));
     return v;
 }
 
@@ -194,16 +194,16 @@ import std::task::timer;
 import std::time::Duration;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 fn main(): i32 {
     var op = FixedLeaf { v: 1 };
-    let wk = task::Waker.noop();
-    var cx = task::Cx.from_waker(&wk);
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
     discard op.poll(&mut cx);
     let op2 = move op;
     discard move op2;
@@ -219,17 +219,17 @@ import std::task::timer;
 import std::time::Duration;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 async fn run(cond: bool): i32 {
     var op = FixedLeaf { v: 7 };
     var out: i32 = 0;
     if (cond) {
-        out = op.poll(&mut task::Cx.from_waker(&task::Waker.noop())).is_ready() ? 1 : 0;
+        out = op.poll(&mut task::Cx::from_waker(&task::Waker::noop())).is_ready() ? 1 : 0;
     } else {
         let moved = move op;
         out = moved.v;
@@ -245,16 +245,16 @@ fn main(): i32 { return 0; }
 import std::task;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 fn drive(cond: bool): i32 {
     var op = FixedLeaf { v: 7 };
-    let wk = task::Waker.noop();
-    var cx = task::Cx.from_waker(&wk);
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
     if (cond) {
         discard op.poll(&mut cx);
     }
@@ -272,10 +272,10 @@ import std::task::timer;
 import std::time::Duration;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 async fn good_rvalue(): i32 {
@@ -292,18 +292,18 @@ fn main(): i32 { return task::block_on(good_rvalue()) - 9; }
 import std::task;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 struct Holder { op: FixedLeaf; }
 
 fn main(): i32 {
     var h = Holder { op: FixedLeaf { v: 3 } };
-    let wk = task::Waker.noop();
-    var cx = task::Cx.from_waker(&wk);
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
     discard h.op.poll(&mut cx);
     let h2 = move h;
     discard move h2;
@@ -317,16 +317,16 @@ fn main(): i32 {
 import std::task;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 fn main(): i32 {
     var ops: FixedLeaf[2] = [FixedLeaf { v: 1 }, FixedLeaf { v: 2 }];
-    let wk = task::Waker.noop();
-    var cx = task::Cx.from_waker(&wk);
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
     discard ops[0].poll(&mut cx);
     let ops2 = move ops;
     discard move ops2;
@@ -341,16 +341,16 @@ import std::memory::core as memory;
 import std::task;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 fn main(): i32 {
     var op = FixedLeaf { v: 1 };
-    let wk = task::Waker.noop();
-    var cx = task::Cx.from_waker(&wk);
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
     discard op.poll(&mut cx);
     discard memory::replace(&mut op, FixedLeaf { v: 2 });
     return 0;
@@ -363,18 +363,18 @@ fn main(): i32 {
 import std::task;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 fn swapper(x: &mut FixedLeaf) { discard move x; }
 
 fn main(): i32 {
     var op = FixedLeaf { v: 1 };
-    let wk = task::Waker.noop();
-    var cx = task::Cx.from_waker(&wk);
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
     discard op.poll(&mut cx);
     swapper(&mut op);
     return 0;
@@ -388,18 +388,18 @@ import std::memory::core as memory;
 import std::task;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 struct Pair { op: FixedLeaf; n: i32; }
 
 fn main(): i32 {
     var p = Pair { op: FixedLeaf { v: 10 }, n: 1 };
-    let wk = task::Waker.noop();
-    var cx = task::Cx.from_waker(&wk);
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
     discard p.op.poll(&mut cx);
     let old = memory::replace(&mut p.n, 5);
     return if (old == 1 && p.n == 5) { 0 } else { 1 };
@@ -414,18 +414,18 @@ import std::memory::core as memory;
 import std::task;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 struct Pair { op: FixedLeaf; n: i32; }
 
 fn main(): i32 {
     var p = Pair { op: FixedLeaf { v: 10 }, n: 1 };
-    let wk = task::Waker.noop();
-    var cx = task::Cx.from_waker(&wk);
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
     discard p.op.poll(&mut cx);
     discard memory::replace(&mut p.op, FixedLeaf { v: 20 });
     return 0;
@@ -438,16 +438,16 @@ fn main(): i32 {
 import std::task;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 fn main(): i32 {
     var s: FixedLeaf? = FixedLeaf { v: 5 };
-    let wk = task::Waker.noop();
-    var cx = task::Cx.from_waker(&wk);
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
     if let op = &mut s {
         discard op.poll(&mut cx);
     }
@@ -463,22 +463,22 @@ fn main(): i32 {
 import std::task;
 
 @task::fixed
-struct InnerOp impl task::Operation { v: i32; }
-type InnerOp.Output = i32;
+struct InnerOp: task::Operation { v: i32; }
+type InnerOp::Output = i32;
 fn InnerOp.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
-struct OuterOp impl task::Operation { inner: InnerOp; }
-type OuterOp.Output = i32;
+struct OuterOp: task::Operation { inner: InnerOp; }
+type OuterOp::Output = i32;
 fn OuterOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
     return self.inner.poll(cx);
 }
 
 fn main(): i32 {
     var outer = OuterOp { inner: InnerOp { v: 4 } };
-    let wk = task::Waker.noop();
-    var cx = task::Cx.from_waker(&wk);
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
     discard outer.poll(&mut cx);
     let inner2 = move outer.inner;
     discard move inner2;
@@ -509,10 +509,10 @@ import std::task::timer;
 import std::time::Duration;
 
 fn main(): i32 {
-    var s = timer::sleep(Duration.from_nanos(0));
+    var s = timer::sleep(Duration::from_nanos(0));
     let s2 = move s;
-    var exec = LocalExecutor.new(2);
-    var slot = Task.new(move s2);
+    var exec = LocalExecutor::new(2);
+    var slot = Task::new(move s2);
     if (!exec.spawn_in(&mut slot)) { return 1; }
     exec.run();
     discard slot.take();
@@ -526,10 +526,10 @@ import std::task::timer;
 import std::time::Duration;
 
 fn main(): i32 {
-    var s = timer::sleep(Duration.from_nanos(0));
+    var s = timer::sleep(Duration::from_nanos(0));
     let s2 = move s;
-    var exec = LocalExecutor.new(2);
-    var slot = Task.new(move s2);
+    var exec = LocalExecutor::new(2);
+    var slot = Task::new(move s2);
     discard exec.spawn_in(&mut slot);
     let slot2 = move slot;
     discard move slot2;
@@ -546,17 +546,17 @@ import std::collection::array_list::ArrayList;
 import std::task;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 fn main(): i32 {
-    var list = ArrayList<FixedLeaf>.new();
+    var list = ArrayList<FixedLeaf>::new();
     list.push(FixedLeaf { v: 1 });
-    let wk = task::Waker.noop();
-    var cx = task::Cx.from_waker(&wk);
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
     discard list[0].poll(&mut cx);
     return 0;
 }
@@ -568,10 +568,10 @@ fn main(): i32 {
 import std::task;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 fn borrow_mut(x: &mut FixedLeaf): &mut FixedLeaf from x { return x; }
@@ -579,8 +579,8 @@ fn borrow_mut(x: &mut FixedLeaf): &mut FixedLeaf from x { return x; }
 fn main(): i32 {
     var op = FixedLeaf { v: 1 };
     let r = borrow_mut(&mut op);
-    let wk = task::Waker.noop();
-    var cx = task::Cx.from_waker(&wk);
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
     discard r.poll(&mut cx);
     return 0;
 }
@@ -592,17 +592,17 @@ fn main(): i32 {
 import std::task;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 fn main(): i32 {
     var op = FixedLeaf { v: 42 };
     let raw_op = &raw mut op;
-    let wk = task::Waker.noop();
-    var cx = task::Cx.from_waker(&wk);
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
     unsafe {
         match (*raw_op).poll(&mut cx) {
             .ready { value } => { return value - 42; },
@@ -615,19 +615,19 @@ fn main(): i32 {
 import std::task;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 struct CellBox { op: FixedLeaf; }
-fn CellBox.mut_op(self: &mut Self): &mut FixedLeaf from self { return &mut self.op; }
+mut fn CellBox.mut_op(): &mut FixedLeaf from self { return &mut self.op; }
 
 fn main(): i32 {
     var box = CellBox { op: FixedLeaf { v: 1 } };
-    let wk = task::Waker.noop();
-    var cx = task::Cx.from_waker(&wk);
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
     let p = box.mut_op();
     discard p.poll(&mut cx);
     return 0;
@@ -642,16 +642,16 @@ fn main(): i32 {
 import std::task;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 fn main(): i32 {
     var b: own FixedLeaf = new FixedLeaf { v: 15 };
-    let wk = task::Waker.noop();
-    var cx = task::Cx.from_waker(&wk);
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
     discard (*b).poll(&mut cx);
     var b2 = move b;
     match (*b2).poll(&mut cx) {
@@ -668,10 +668,10 @@ fn main(): i32 {
 import std::task;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 fn steal(var b: own FixedLeaf): FixedLeaf {
@@ -688,10 +688,10 @@ import std::memory::core as memory;
 import std::task;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 struct Holder { op: FixedLeaf; }
@@ -715,10 +715,10 @@ import std::memory::core as memory;
 import std::task;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 struct Holder { op: FixedLeaf; count: i32; }
@@ -741,10 +741,10 @@ fn main(): i32 {
 import std::task;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 ref struct Hold { r: &mut FixedLeaf; }
@@ -763,10 +763,10 @@ fn main(): i32 { return 0; }
 import std::task;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 fn bad_move(pin op: &mut FixedLeaf): i32 {
@@ -780,16 +780,16 @@ fn main(): i32 { return 0; }
 import std::task;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 fn main(): i32 {
     var op = FixedLeaf { v: 1 };
-    let wk = task::Waker.noop();
-    var cx = task::Cx.from_waker(&wk);
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
     discard op.poll(&mut cx);
     var cb = fn (): i32 { op.v = 2; return op.v; };
     return cb();
@@ -803,10 +803,10 @@ fn main(): i32 {
 import std::task;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 fn pair_refs<ref A, ref B>(a: A, b: B): (A, B) from a, b {
@@ -816,8 +816,8 @@ fn pair_refs<ref A, ref B>(a: A, b: B): (A, B) from a, b {
 fn main(): i32 {
     var a = FixedLeaf { v: 1 };
     var b = FixedLeaf { v: 2 };
-    let wk = task::Waker.noop();
-    var cx = task::Cx.from_waker(&wk);
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
     discard a.poll(&mut cx);
     discard b.poll(&mut cx);
     let p = pair_refs(&mut a, &mut b);
@@ -832,7 +832,7 @@ fn main(): i32 {
 import std::task;
 
 @task::fixed
-pub struct BadFixed impl Copy {
+pub struct BadFixed: Copy {
     x: i32;
 }
 
@@ -845,16 +845,16 @@ fn main(): i32 { return 0; }
 import std::task;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 fn pick(cond: bool): i32 {
     var op = FixedLeaf { v: 3 };
-    let wk = task::Waker.noop();
-    var cx = task::Cx.from_waker(&wk);
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
     if (cond) {
         discard op.poll(&mut cx);
     }
@@ -871,16 +871,16 @@ fn main(): i32 { return pick(false); }
 import std::task;
 
 @task::fixed
-struct FixedLeaf impl task::Operation { v: i32; }
-type FixedLeaf.Output = i32;
+struct FixedLeaf: task::Operation { v: i32; }
+type FixedLeaf::Output = i32;
 fn FixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 fn main(): i32 {
     var op = FixedLeaf { v: 11 };
-    let wk = task::Waker.noop();
-    var cx = task::Cx.from_waker(&wk);
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
     discard op.poll(&mut cx);
     op = FixedLeaf { v: 22 };
     let op2 = move op;
@@ -898,13 +898,13 @@ import std::task::timer;
 import std::time::Duration;
 
 async fn work(): i32 {
-    discard await timer::sleep(Duration.from_nanos(0));
+    discard await timer::sleep(Duration::from_nanos(0));
     return 42;
 }
 
 fn main(): i32 {
-    var exec = LocalExecutor.new(2);
-    var slot = Task.new(work());
+    var exec = LocalExecutor::new(2);
+    var slot = Task::new(work());
     discard exec.spawn_in(&mut slot);
     let moved = move slot;
     discard move moved;
@@ -921,13 +921,13 @@ import std::task::timer;
 import std::time::Duration;
 
 async fn work(): i32 {
-    discard await timer::sleep(Duration.from_nanos(0));
+    discard await timer::sleep(Duration::from_nanos(0));
     return 77;
 }
 
 fn main(): i32 {
-    var exec = LocalExecutor.new(2);
-    var slot = Task.new(work());
+    var exec = LocalExecutor::new(2);
+    var slot = Task::new(work());
     if (!exec.spawn_in(&mut slot)) { return 1; }
     exec.run();
     let v = slot.take() ?? 0;
@@ -945,13 +945,13 @@ import std::task::timer;
 import std::time::Duration;
 
 async fn work(): i32 {
-    discard await timer::sleep(Duration.from_nanos(0));
+    discard await timer::sleep(Duration::from_nanos(0));
     return 33;
 }
 
 fn main(): i32 {
-    var exec = LocalExecutor.new(2);
-    var slot = Task.new(work());
+    var exec = LocalExecutor::new(2);
+    var slot = Task::new(work());
     if (!exec.spawn_in(&mut slot)) { return 1; }
     var exec2 = move exec;
     exec2.run();
@@ -998,13 +998,13 @@ import std::time::Duration;
 async fn self_borrow_op(): i32 {
     var x: i32 = 19;
     let p = &x;
-    discard await timer::sleep(Duration.from_nanos(0));
+    discard await timer::sleep(Duration::from_nanos(0));
     return *p + 1;
 }
 
 fn main(): i32 {
-    var exec = LocalExecutor.new(2);
-    var slot = Task.new(self_borrow_op());
+    var exec = LocalExecutor::new(2);
+    var slot = Task::new(self_borrow_op());
     if (!exec.spawn_in(&mut slot)) { return 1; }
     exec.run();
     return if ((slot.take() ?? 0) == 20) { 0 } else { 2 };
@@ -1017,18 +1017,18 @@ import std::task::timer;
 import std::time::Duration;
 
 @task::fixed
-struct PlainFixedLeaf impl task::Operation {
+struct PlainFixedLeaf: task::Operation {
     v: i32;
 }
-type PlainFixedLeaf.Output = i32;
+type PlainFixedLeaf::Output = i32;
 fn PlainFixedLeaf.poll(pin self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
-    return task::Poll<i32>.ready { value: self.v };
+    return task::Poll<i32>::ready { value: self.v };
 }
 
 fn main(): i32 {
     var op = PlainFixedLeaf { v: 19 };
-    let wk = task::Waker.noop();
-    var cx = task::Cx.from_waker(&wk);
+    let wk = task::Waker::noop();
+    var cx = task::Cx::from_waker(&wk);
     discard op.poll(&mut cx);
     memory::forget(move op);
     return 0;
@@ -1215,21 +1215,21 @@ import std::task::Operation;
 import std::task::Poll;
 
 @task::fixed
-struct CustomOp impl Operation {
+struct CustomOp: Operation {
     done: bool;
 }
 
-type CustomOp.Output = i32;
+type CustomOp::Output = i32;
 
 fn needs_pin(pin _op: &mut CustomOp) {}
 
 fn CustomOp.poll(pin self: &mut Self, cx: &mut Cx): Poll<i32> {
     if (cx.is_cancelled()) {
-        return Poll.ready { value: -1 };
+        return Poll::ready { value: -1 };
     }
     needs_pin(self);
     self.done = true;
-    return Poll.ready { value: %VAL% };
+    return Poll::ready { value: %VAL% };
 }
 
 fn main(): i32 {
@@ -1308,18 +1308,18 @@ import std::task::Operation;
 import std::task::Poll;
 
 @task::fixed
-struct CustomOp impl Operation {
+struct CustomOp: Operation {
     done: bool;
 }
 
-type CustomOp.Output = i32;
+type CustomOp::Output = i32;
 
 fn CustomOp.poll(pin self: &mut Self, cx: &mut Cx): Poll<i32> {
     if (cx.is_cancelled()) {
-        return Poll.ready { value: -1 };
+        return Poll::ready { value: -1 };
     }
     discard memory::replace(self, CustomOp { done: true });
-    return Poll.ready { value: 99 };
+    return Poll::ready { value: 99 };
 }
 
 fn main(): i32 {

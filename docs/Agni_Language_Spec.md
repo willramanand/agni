@@ -217,7 +217,7 @@ A function, method, interface method, or closure signature may declare a single 
 
 ### Edition 3 (`language = "2026"`) syntax and inference
 
-Packages opt into Edition 3 explicitly via `[package] language = "2026"` in `agni.toml` or `--language=2026` on the CLI. During the transition, `legacy` remains the default mode.
+Edition 3 (`language = "2026"`) is the default language mode. Packages or CLI invocations that still require the prior syntax opt in explicitly via `[package] language = "legacy"` in `agni.toml` or `--language=legacy` on the CLI.
 
 - **Implicit receivers and preserved explicit forms:**
   - Inside a type's instance method definitions (`fn Type.name(...)`, `mut fn Type.name(...)`, `move fn Type.name(...)`), receiver capability is declared on `fn`: `fn` takes shared `&Self`, `mut fn` takes exclusive `&mut Self`, and `move fn` takes owned `Self`.
@@ -238,9 +238,10 @@ Packages opt into Edition 3 explicitly via `[package] language = "2026"` in `agn
   - Defaults are filled only at eligible direct call sites. Function pointers, closures, and interface dispatch always retain full declared arity.
   - Default parameter values are strictly forbidden on **all** interface requirements and on **all** concrete methods selected to satisfy any interface requirement.
   - Named arguments remain excluded.
-- **Excluded / deferred syntax:**
+- **Shorthand closures (§11.1):**
+  - Shorthand closures are supported in `language = "2026"` when parameter types are contextually known: `x => x.active`, `(a, b) => a.key < b.key`, `() => refresh()`, and block bodies `x => { process(x); }`.
+- **Excluded syntax:**
   - Generic `_` placeholders (§5.5) are NOT part of the grammar.
-  - Shorthand closures (§11.1) are NOT part of the grammar.
 
 ## 5. Types and numeric behavior
 
@@ -872,7 +873,7 @@ For a method receiver `x: &&I`, `x.m()` reads the inner shared interface referen
 
 ### Closures and callable types
 
-Closure expressions use `fn(parameters): R { body }` or the expression-body form `fn(parameters): R => expression` (section 4: exactly `{ return expression; }`); capture lists are explicit only for moves: `fn [move request]() { ... }`. Example: `items.sort_by(fn(a: &Item, b: &Item): Ordering => a.cost.cmp(b.cost));`. There is no `|x|` closure syntax, no shorthand closures (§11.1), and no implicit return from a closure block.
+Closure expressions use `fn(parameters): R { body }` or the expression-body form `fn(parameters): R => expression` (section 4: exactly `{ return expression; }`); capture lists are explicit only for moves: `fn [move request]() { ... }`. In Edition 3 (`language = "2026"`, the default mode), shorthand closures (§11.1) are also supported when parameter types are inferred from context: `x => x.active`, `(a, b) => a.key < b.key`, `() => refresh()`, and `x => { process(x); }` (nesting right-associatively as `x => y => x + y`). Example: `items.sort_by(fn(a: &Item, b: &Item): Ordering => a.cost.cmp(b.cost));`. There is no `|x|` closure syntax and no implicit return from a closure block.
 
 An expression closure with typed parameters or no parameters may omit the result. In `fn(v: i32) => v * 2`, the result is `i32`. A concrete result from an immediate callable type or bound can type the expression, including constructors such as `ok(v)`. Otherwise the expression must determine the result on its own. Later calls never supply context. Write an explicit result for a borrowed value without a known result type or when the borrow source is ambiguous. An actual void expression gives a void closure. To ignore an ordinary value, write `: void` explicitly. A returned `Result` must be handled at the call.
 
@@ -2073,7 +2074,7 @@ The driver may dispatch checking, semantic queries, binding generation and forma
 [package]
 name = "vortex-packer"
 version = "0.1.0"
-language = "2026" # optional; default "legacy" during transition (CLI: --language=2026)
+language = "2026" # optional; default "2026" (opt into legacy with "legacy" / CLI: --language=legacy)
 
 [dependencies]
 vortex_common = { path = "../vortex-common" }
@@ -2346,7 +2347,7 @@ closure     = "fn" [ "[" "move" identifier { "," "move" identifier } "]" ] "(" [
 
 Prefix type parsing consumes the reference/owner expression before an unparenthesized optional suffix, giving the grouping defined in section 5. `&mut` is two tokens, `&` followed by `mut`; the EBNF spelling is shorthand. `try await f()` parses as `try (await f())`. `defer_stmt` accepts any `statement` (`defer cleanup();`, `defer { ... }`, and inside `async fn`, `defer await cleanup();`). C interop items (section 14): `extern <abi>`/`export <abi>` functions use `function` with those modifiers (`abi` names, section 15 Codegen control; storage stays `C`); `directive` covers the built-in annotation namespaces (section 13), whose argument forms each directive defines; `asm(...)` statements and `global_asm` items follow section 15 Codegen control rule 6 (`asm_operand` / `asm_options` spelled there; module level takes `sym`/`const` operands only); `enum` = tagged unions (section 7), `distinct` = nominal value types (section 5), `interface`, `conf_list`, `conformance_stmt`, `assoc_def` and qualified `receiver`s = section 11 (`impl` is reserved; the `impl I for T { .. }` block is a parse error), `static` = section 4 (`thread_local static` is reserved syntax, deferred to R8 with threads, section 12); `name wraps E` variants are error-enum wrapping variants (section 8); generic parameters, bounds, defaults (`Rhs = Self`) and const parameters follow section 11, as do `fn(...)` function-pointer types, `Fn` / `FnMut` / `FnOnce` closure interfaces and closure expressions; `pattern` covers the `match` forms of section 7 (`if_let` takes an identifier (optional unwrap) or the full `pattern`, which means `match value { pattern => block, _ => else }` (L8, D-C221); integer / `char` patterns include inclusive `a..=b` and half-open `a..b` ranges (D-C220); an arm guard `pattern if cond =>` (L8, D649) runs after the bindings, never counts for exhaustiveness, falls through to later arms when false, cannot move (E0313) and cannot write or `&mut`-borrow a `&mut` scrutinee (E0202); L1 adds `while let` with the same grammar); `...` ends `extern` import parameters only (section 14 C variadic imports, E0871); `not` takes one predicate and conditions also precede block statements (section 16 Build conditions); `raw_pointee` spells `const T*`, `const T**` and `const T[N]*` (the `const` qualifies the innermost pointee; parenthesize it before `?`: `(const T*)?`); C item productions are `declaration` alternatives, so the grammar has one closed top level (statement and expression productions below `function` bodies are summarized, not exhaustive); function-pointer parameter names do not affect type identity. `T[N]*` is a pointer to a fixed array; explicit parentheses may be used for clarity. Angle-bracket nesting is parsed in type context without treating two closing generic brackets as a shift. Declaration modifier combinations are validated rather than accepting all permutations; the formatter emits `pub`, `export C`/`extern C`, `unsafe`, `async`, `inline`/`noinline`, `const` in that order where legal. Zero or more target annotations may precede an import/declaration and combine with AND semantics. Imports with no alias introduce the last path component as their module binding or selected symbol name.
 
-In Edition 3 (`language = "2026"` / `--language=2026`), the productions above add: receiver modifiers `mut` / `move` before `fn` (with `pin self`, field-scoped `self: &mut T.{...}`, and `drop fn` preserved; `static fn` and explicit non-`pin` `self` retired), unified `::` type-level paths (`fn Type::name`, `fn Self::name`, `Type::CONST`, `Type::Assoc`, `Enum::variant`, `mod::Type::member`), direct conformance lists `":" conf_item { "," conf_item }` on unbacked `struct` / `enum` declarations (backed native enums and `c enum` keep `impl`), interface composition `":" iface_ref { "," iface_ref }`, explicit field delegation `iface_ref "(" identifier ")"` on structs, struct field shorthand `identifier` inside `{ ... }`, contextual leading-`.` calls (`.create(...)`, `.make<T>(...)`), and trailing constant parameter defaults `"=" const_expr` (forbidden on interface requirements and concrete methods selected for any interface requirement). Generic `_` placeholders (§5.5) and shorthand closures (§11.1) are NOT part of the grammar.
+In Edition 3 (`language = "2026"`, default; opt into legacy with `--language=legacy`), the productions above add: receiver modifiers `mut` / `move` before `fn` (with `pin self`, field-scoped `self: &mut T.{...}`, and `drop fn` preserved; `static fn` and explicit non-`pin` `self` retired), unified `::` type-level paths (`fn Type::name`, `fn Self::name`, `Type::CONST`, `Type::Assoc`, `Enum::variant`, `mod::Type::member`), direct conformance lists `":" conf_item { "," conf_item }` on unbacked `struct` / `enum` declarations (backed native enums and `c enum` keep `impl`), interface composition `":" iface_ref { "," iface_ref }`, explicit field delegation `iface_ref "(" identifier ")"` on structs, struct field shorthand `identifier` inside `{ ... }`, contextual leading-`.` calls (`.create(...)`, `.make<T>(...)`), trailing constant parameter defaults `"=" const_expr` (forbidden on interface requirements and concrete methods selected for any interface requirement), and shorthand closures (§11.1: `x => expr`, `(a, b) => expr`, `() => expr`, `x => { ... }`). Generic `_` placeholders (§5.5) are NOT part of the grammar.
 
 ## 21. Conformance and validation gates
 

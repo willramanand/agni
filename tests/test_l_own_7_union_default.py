@@ -141,12 +141,12 @@ fn try_narrow(a: &i32, b: &i32, fail_on_b: bool): i32 fails RefErr from b {
     return ok(*a + *b);
 }
 
-fn BoxPair.keep_self(self: &Self, other: &i32): &i32 {
+fn BoxPair.keep_self(other: &i32): &i32 {
     discard other;
     return &self.value;
 }
 
-fn Tag.pick_non_borrowed_self(self: Self, a: &i32, b: &i32, flag: bool): &i32 {
+move fn Tag.pick_non_borrowed_self(a: &i32, b: &i32, flag: bool): &i32 {
     discard self;
     if (flag) { return a; }
     return b;
@@ -327,7 +327,7 @@ fn main(): i32 {
                 "receiver_still_defaults_to_self",
                 "module t;\n"
                 "struct S { x: i32; }\n"
-                "fn S.bad(self: &Self, other: &i32): &i32 { return other; }\n"
+                "fn S.bad(other: &i32): &i32 { return other; }\n"
                 "fn main() {}\n",
                 "E0204",
             ),
@@ -379,10 +379,10 @@ fn main(): i32 {
             "interface_requirement_union",
             "module t;\n"
             "interface Picker {\n"
-            "  fn choose(self: Self, a: &i32, b: &i32): &i32;\n"
+            "  move fn choose(a: &i32, b: &i32): &i32;\n"
             "}\n"
-            "struct Impl impl Picker {}\n"
-            "fn Impl.choose(self: Self, a: &i32, b: &i32): &i32 { discard self; discard a; return b; }\n"
+            "struct Impl: Picker {}\n"
+            "move fn Impl.choose(a: &i32, b: &i32): &i32 { discard self; discard a; return b; }\n"
             "fn call_it<P: Picker>(p: P): i32 {\n"
             "  var x = 1; var y = 2;\n"
             "  let r = (move p).choose(&x, &y);\n"

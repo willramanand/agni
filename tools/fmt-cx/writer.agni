@@ -376,7 +376,7 @@ fn space_between(src: StringView, left: Item, right: Item): bool {
                 return true;
             }
             return is(src, left, "let") || is(src, left, "var") || is(src, left, "return") ||
-                is(src, left, "match") || is(src, left, "in") || is(src, left, "yield") ||
+                is(src, left, "match") || is(src, left, "in") ||
                 is(src, left, "discard") || is(src, left, "defer") || is(src, left, "move") ||
                 is(src, left, "try") || is(src, left, "await") || is(src, left, "spawn") ||
                 is(src, left, "else") || is(src, left, "as") || is(src, left, "if") ||
@@ -753,6 +753,104 @@ fn suffix(f: &mut Format, index: usize, multi: bool) {
     }
 }
 
+// C++ `ConformanceListWidth`: a Beta2026 conformance head (`struct T: A, B {`, `enum E: u8, Eq {`,
+// `interface I: A, B {`) measured from immediately after `:` to `{` or `;`. `ok == false` when a
+// line comment, embedded newline, or hard block forces wrapping.
+struct ConWidth {
+    ok: bool;
+    len: usize;
+    has_comma: bool;
+}
+
+fn conformance_list_width(src: StringView, f: &mut Format, after_colon: usize,
+                          limit_end: usize): ConWidth {
+    var has_comma = false;
+    var len: usize = 0;
+    var has_prev = false;
+    var prev: usize = 0;
+    var k = after_colon + 1;
+    while (k < limit_end) {
+        let it = f.items[k];
+        if ((it.info & (is_line_comment | is_statement_end | has_newline)) != 0) {
+            return ConWidth { ok: false, len: 0, has_comma: has_comma };
+        }
+        if ((it.info & is_comment) != 0) {
+            if (newlines(src, f.items[k - 1].end as usize, it.start as usize, 1) ||
+                (k + 1 < f.item_count &&
+                    newlines(src, it.end as usize, f.items[k + 1].start as usize, 1))) {
+                return ConWidth { ok: false, len: 0, has_comma: has_comma };
+            }
+            len += item_columns(src, it) + 1;
+            prev = k;
+            has_prev = true;
+            k += 1;
+            continue;
+        }
+        if (is(src, it, ";")) {
+            len += 1;
+            break;
+        }
+        if (is(src, it, "{")) {
+            if (is_attached_braces(f)) {
+                if (has_prev && space_between(src, f.items[prev], it)) {
+                    len += 1;
+                }
+                len += 1;
+            }
+            break;
+        }
+        if (is(src, it, ",")) {
+            has_comma = true;
+        }
+        if (has_prev && space_between(src, f.items[prev], it)) {
+            len += 1;
+        } else if (has_prev == false) {
+            len += 1;
+        }
+        len += item_columns(src, it);
+        prev = k;
+        has_prev = true;
+        if ((it.info & is_open) != 0) {
+            let nested_end = it.closing as usize;
+            if (nested_end <= k || nested_end >= limit_end) {
+                return ConWidth { ok: false, len: 0, has_comma: has_comma };
+            }
+            if (hard(role(it)) && nested_end > k + 1) {
+                return ConWidth { ok: false, len: 0, has_comma: has_comma };
+            }
+            var m = k + 1;
+            while (m <= nested_end) {
+                let nested = f.items[m];
+                if ((nested.info & (is_line_comment | is_statement_end | has_newline)) != 0) {
+                    return ConWidth { ok: false, len: 0, has_comma: has_comma };
+                }
+                if ((nested.info & is_comment) != 0) {
+                    if (newlines(src, f.items[m - 1].end as usize, nested.start as usize, 1) ||
+                        (m + 1 < f.item_count &&
+                            newlines(src, nested.end as usize, f.items[m + 1].start as usize, 1))) {
+                        return ConWidth { ok: false, len: 0, has_comma: has_comma };
+                    }
+                }
+                if ((nested.info & is_open) != 0 && hard(role(nested)) &&
+                    nested.closing as usize > m + 1) {
+                    return ConWidth { ok: false, len: 0, has_comma: has_comma };
+                }
+                if ((nested.info & is_comment) == 0 && space_between(src, f.items[prev], nested)) {
+                    len += 1;
+                } else if ((nested.info & is_comment) != 0) {
+                    len += 1;
+                }
+                len += item_columns(src, nested);
+                prev = m;
+                m += 1;
+            }
+            k = nested_end;
+        }
+        k += 1;
+    }
+    return ConWidth { ok: true, len: len, has_comma: has_comma };
+}
+
 // C++ `render(begin, end, context, multi)`.
 fn render(src: StringView, f: &mut Format, begin: usize, end: usize, context: u32, multi: bool) {
     if (f.failed != 0) {
@@ -769,17 +867,29 @@ fn render(src: StringView, f: &mut Format, begin: usize, end: usize, context: u3
     // IS1 C2 (C++ `conformance_head`): `struct S impl A, B {` / `u32 impl A, B;` keep the list's
     // commas on the head line.
     var conformance_head = false;
+    var conformance_wrapped = false;
+    var type_decl_head = false;
     var expr_cont = false;
     while (i < end && f.failed == 0) {
         let it = f.items[i];
         let start = it.start as usize;
-        if ((it.info & is_comment) == 0) {
-            if (is(src, it, "impl") ||
-                borrow_sources(src, f, i, end, has_previous, previous)) {
-                conformance_head = true;
-            } else if (is(src, it, ";") || is(src, it, "{")) {
-                conformance_head = false;
+        let is_beta_type_kw = context == 0 && (it.info & is_comment) == 0 &&
+            (is(src, it, "struct") || is(src, it, "enum") || is(src, it, "interface"));
+        if ((it.info & is_comment) == 0 &&
+            (is(src, it, "impl") || borrow_sources(src, f, i, end, has_previous, previous))) {
+            conformance_head = true;
+        } else if (is_beta_type_kw) {
+            type_decl_head = true;
+        } else if ((it.info & is_comment) == 0 && (is(src, it, ";") || is(src, it, "{"))) {
+            if (conformance_wrapped) {
+                f.depth -= 1;
+                conformance_wrapped = false;
+                if (is(src, it, "{")) {
+                    line(f, 1);
+                }
             }
+            conformance_head = false;
+            type_decl_head = false;
         }
         if (multi && i > 0 && starts_line(f)) {
             let before = f.items[i - 1].end as usize;
@@ -880,49 +990,64 @@ fn render(src: StringView, f: &mut Format, begin: usize, end: usize, context: u3
         }
         write_item(src, f, i);
         suffix(f, i, multi);
-        let logical_check = is_width_wrapping(f) && logical_context(context) &&
-            (is(src, it, "&&") || is(src, it, "||"));
-        var clause_too_long = false;
-        if (logical_check) {
-            let clause = logical_clause_width(src, f, i, end, multi);
-            clause_too_long = fits(f, 1 + clause) == false;
-        }
-        if (clause_too_long) {
-            if (expr_cont == false) {
-                f.depth += 1;
-                expr_cont = true;
+        if (type_decl_head && is(src, it, ":")) {
+            type_decl_head = false;
+            conformance_head = true;
+            if (is_width_wrapping(f)) {
+                let cw = conformance_list_width(src, f, i, end);
+                if (cw.ok == false || (fits(f, cw.len) == false && cw.has_comma)) {
+                    conformance_wrapped = true;
+                    f.depth += 1;
+                    line(f, 1);
+                }
             }
-            line(f, 1);
-        } else if (is(src, it, ";")) {
-            if (expr_cont) {
-                f.depth -= 1;
-                expr_cont = false;
+        } else {
+            let logical_check = is_width_wrapping(f) && logical_context(context) &&
+                (is(src, it, "&&") || is(src, it, "||"));
+            var clause_too_long = false;
+            if (logical_check) {
+                let clause = logical_clause_width(src, f, i, end, multi);
+                clause_too_long = fits(f, 1 + clause) == false;
             }
-            // `for (init; condition; step)` and `[value; count]` stay on a line.
-            if (context == layout::control || context == layout::list) {
-                space(f);
-            } else {
+            if (clause_too_long) {
+                if (expr_cont == false) {
+                    f.depth += 1;
+                    expr_cont = true;
+                }
                 line(f, 1);
-            }
-        } else if (is(src, it, ",")) {
-            if (multi && context != layout::control && conformance_head == false) {
-                line(f, 1);
-            } else {
-                space(f);
-            }
-        } else if ((it.info & is_statement_end) != 0) {
-            if (expr_cont) {
-                f.depth -= 1;
-                expr_cont = false;
-            }
-            var breaks = true;
-            if (i + 1 < end) {
-                let next = f.items[i + 1];
-                breaks = is(src, next, "else") == false && is(src, next, ",") == false &&
-                    is(src, next, ";") == false && is(src, next, ")") == false;
-            }
-            if (breaks) {
-                line(f, 1);
+            } else if (is(src, it, ";")) {
+                if (expr_cont) {
+                    f.depth -= 1;
+                    expr_cont = false;
+                }
+                // `for (init; condition; step)` and `[value; count]` stay on a line.
+                if (context == layout::control || context == layout::list) {
+                    space(f);
+                } else {
+                    line(f, 1);
+                }
+            } else if (is(src, it, ",")) {
+                if (conformance_wrapped) {
+                    line(f, 1);
+                } else if (multi && context != layout::control && conformance_head == false) {
+                    line(f, 1);
+                } else {
+                    space(f);
+                }
+            } else if ((it.info & is_statement_end) != 0) {
+                if (expr_cont) {
+                    f.depth -= 1;
+                    expr_cont = false;
+                }
+                var breaks = true;
+                if (i + 1 < end) {
+                    let next = f.items[i + 1];
+                    breaks = is(src, next, "else") == false && is(src, next, ",") == false &&
+                        is(src, next, ";") == false && is(src, next, ")") == false;
+                }
+                if (breaks) {
+                    line(f, 1);
+                }
             }
         }
         has_previous = true;
@@ -930,6 +1055,9 @@ fn render(src: StringView, f: &mut Format, begin: usize, end: usize, context: u3
         i += 1;
     }
     if (expr_cont) {
+        f.depth -= 1;
+    }
+    if (conformance_wrapped) {
         f.depth -= 1;
     }
     f.groups -= 1;
@@ -1053,6 +1181,64 @@ fn collect(src: StringView, p: &mut layout::Layout, f: &mut Format) {
     }
 }
 
+// C++ `MarkBeta2026DelegationParens`: field delegation parens in
+// `struct Player: Living(health), Spawnable {` carry Role::None from the parser; mark them Tight
+// so `space_between` emits `Living(health)` rather than `Living (health)`.
+fn mark_beta2026_delegation_parens(src: StringView, f: &mut Format) {
+    var brace_depth: usize = 0;
+    var angle_depth: usize = 0;
+    var type_decl_head = false;
+    var after_colon = false;
+    var i: usize = 0;
+    while (i < f.item_count) {
+        let it = f.items[i];
+        if ((it.info & is_comment) != 0) {
+            i += 1;
+            continue;
+        }
+        if (is(src, it, "{")) {
+            brace_depth += 1;
+            type_decl_head = false;
+            after_colon = false;
+            angle_depth = 0;
+            i += 1;
+            continue;
+        }
+        if (is(src, it, "}")) {
+            if (brace_depth > 0) {
+                brace_depth -= 1;
+            }
+            i += 1;
+            continue;
+        }
+        if (brace_depth > 0) {
+            i += 1;
+            continue;
+        }
+        if (is(src, it, "struct") || is(src, it, "enum") || is(src, it, "interface")) {
+            type_decl_head = true;
+            after_colon = false;
+            angle_depth = 0;
+        } else if (type_decl_head) {
+            let r = role(it);
+            if (r == layout::angle_open) {
+                angle_depth += 1;
+            } else if (r == layout::angle_close && angle_depth > 0) {
+                angle_depth -= 1;
+            } else if (angle_depth == 0 && is(src, it, ":")) {
+                after_colon = true;
+            } else if (is(src, it, ";")) {
+                type_decl_head = false;
+                after_colon = false;
+                angle_depth = 0;
+            } else if (after_colon && angle_depth == 0 && is(src, it, "(")) {
+                f.items[i].info = (it.info - r) | layout::tight;
+            }
+        }
+        i += 1;
+    }
+}
+
 // C++ `mark_pattern_signs`: a pattern bound's `-` carries no role; mark it Prefix when it starts
 // a pattern alternative or range end so `-5..=-1` prints tight.
 fn mark_pattern_signs(src: StringView, f: &mut Format) {
@@ -1150,6 +1336,7 @@ fn format_valid(src: StringView, p: &mut layout::Layout, f: &mut Format) {
         .crlf => true,
     };
     mark_pattern_signs(src, f);
+    mark_beta2026_delegation_parens(src, f);
     match_brackets(f);
     if (f.failed != 0) {
         return;

@@ -154,7 +154,7 @@ fn hud(buf: &mut Buffer, fps: f64, digits: u32): bool {
 
 fn main(): i32 {
     var storage: u8[16] = [0; 16];
-    var buf = Buffer.over(&mut storage);
+    var buf = Buffer::over(&mut storage);
     if (!hud(&mut buf, 59.94, 1) || buf.len() != 8) {             // "fps 59.9"
         return 1;
     }
@@ -182,11 +182,11 @@ import std::string::String;
 fn main(): i32 {
     let host = "api";
     let port: u16 = 8080;
-    let url = String.format($"https://{host}:{port}");
+    let url = String::format($"https://{host}:{port}");
     if (url != "https://api:8080") {
         return 1;
     }
-    var out = String.from("addr=");
+    var out = String::from("addr=");
     match out.try_write($"{url}") {
         ok() => {},
         err(_) => { return 2; },
@@ -215,12 +215,12 @@ import std::fmt::{Buffer, Display, Formatter};
 import std::io;
 import std::string::StringView;
 
-struct Pair impl Display {
+struct Pair: Display {
     a: i32;
     b: i32;
 }
 
-fn Pair.fmt(self: &Self, out: &mut Formatter): bool {
+fn Pair.fmt(out: &mut Formatter): bool {
     return out.write_str("(")
         && out.write_i64(self.a as i64)
         && out.write_str(",")
@@ -233,14 +233,14 @@ fn main() fails io::IoError {
     let m: i16 = -1;
     try io::println($"{n:X} {m:x} {n:B} {n:D}");
     var storage: u8[32] = [0; 32];
-    var buf = Buffer.over(&mut storage);
+    var buf = Buffer::over(&mut storage);
     let p = Pair { a: 3, b: 4 };
     match buf.try_display(&p) {
         ok() => {},
         err(_) => { return ok(); },
     }
     unsafe {
-        let view = StringView.from_utf8_unchecked(buf.as_bytes());
+        let view = StringView::from_utf8_unchecked(buf.as_bytes());
         try io::println($"{view}");
     }
     return ok();
@@ -260,8 +260,8 @@ module formatting::display_not_hole;
 import std::fmt::{Display, Formatter};
 import std::io;
 
-struct Item impl Display { v: i32; }
-fn Item.fmt(self: &Self, out: &mut Formatter): bool {
+struct Item: Display { v: i32; }
+fn Item.fmt(out: &mut Formatter): bool {
     return out.write_i64(self.v as i64);
 }
 

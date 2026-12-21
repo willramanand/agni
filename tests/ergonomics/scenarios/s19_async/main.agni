@@ -11,7 +11,7 @@ import std::time::Duration;
 enum LoadError { missing }
 
 async fn fetch(id: u32): u32 fails LoadError {
-    discard await timer::sleep(Duration.from_millis(1));
+    discard await timer::sleep(Duration::from_millis(1));
     if (id == 0) {
         return err(.missing);
     }
@@ -40,9 +40,9 @@ fn main(): i32 {
         err(e) => { return 100; },
     };
     // Concurrent: no join(a, b) combinator; spawn two tasks into caller-owned slots (unsafe).
-    var exec = LocalExecutor.new(2);
-    var ta = Task.new(fetch_or_zero(3));
-    var tb = Task.new(fetch_or_zero(4));
+    var exec = LocalExecutor::new(2);
+    var ta = Task::new(fetch_or_zero(3));
+    var tb = Task::new(fetch_or_zero(4));
     unsafe {
         // SAFETY: exec, ta, tb don't move until both finish.
         discard exec.spawn_slot(&mut ta);

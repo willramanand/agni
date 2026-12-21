@@ -38,7 +38,7 @@ fn walk_val(v: &toml::Value, depth: u32): u64 {
 }
 
 pub fn parse(data: Slice<u8>) {
-    let opts = toml::Options.default();
+    let opts = toml::Options::default();
     match toml::parse_bytes(data, &opts) {
         ok(doc) => {
             var it = doc.root().iter();

@@ -98,21 +98,21 @@ fn generic_set_first<T: Copy>(xs: SliceMut<T>, val: T) {
 }
 
 fn generic_roundtrip<T: Copy>(seed: T): usize {
-    var list = ArrayList<T>.new();
+    var list = ArrayList<T>::new();
     list.push(seed);
     list.push(seed);
     return generic_slice_len(&list);
 }
 
 fn main(): i32 {
-    var s = String.from("hello");
+    var s = String::from("hello");
     if (view_len(&s) != 5) { return 1; }
     let pv: StringView = pass_through_view(&s);
     if (pv != "hello") { return 2; }
     let mv: StringView = &mut s;
     if (mv.bytes().len() != 5) { return 3; }
 
-    var xs = ArrayList<i32>.new();
+    var xs = ArrayList<i32>::new();
     xs.push(10);
     xs.push(20);
     xs.push(30);
@@ -134,7 +134,7 @@ fn main(): i32 {
 import std::string::String;
 import std::string::StringView;
 fn main(): i32 {
-    var s = String.from("hi");
+    var s = String::from("hi");
     let v: StringView = &s;
     s.push('!');
     return v.bytes().len() as i32;
@@ -148,7 +148,7 @@ fn main(): i32 {
             """module main;
 import std::collection::array_list::ArrayList;
 fn main(): i32 {
-    var xs = ArrayList<i32>.new();
+    var xs = ArrayList<i32>::new();
     xs.push(1);
     let sl: Slice<i32> = &xs;
     xs.push(2);
@@ -163,7 +163,7 @@ fn main(): i32 {
             """module main;
 import std::collection::array_list::ArrayList;
 fn main(): i32 {
-    var xs = ArrayList<i32>.new();
+    var xs = ArrayList<i32>::new();
     xs.push(1);
     let mut_sl: SliceMut<i32> = &mut xs;
     xs.push(2);
@@ -179,7 +179,7 @@ fn main(): i32 {
             """module main;
 import std::collection::array_list::ArrayList;
 fn main(): i32 {
-    let xs = ArrayList<i32>.new();
+    let xs = ArrayList<i32>::new();
     let mut_sl: SliceMut<i32> = &xs;
     discard mut_sl;
     return 0;
@@ -196,7 +196,7 @@ import std::sync::arc::AtomicShared;
 import std::thread;
 
 fn main(): i32 {
-    let total = AtomicShared<Atomic<i32>>.new(Atomic<i32>.new(0));
+    let total = AtomicShared<Atomic<i32>>::new(Atomic<i32>::new(0));
     let t1 = total.clone();
     let t2 = total.clone();
     let t3 = total.clone();
@@ -207,7 +207,7 @@ fn main(): i32 {
     let h2 = thread::start_void(fn [move t2]() {
         discard t2.get().fetch_add_wrapping(20);
     });
-    match thread::Builder.new().name("void-worker").start_void(fn [move t3]() {
+    match thread::Builder::new().name("void-worker").start_void(fn [move t3]() {
         discard t3.get().fetch_add_wrapping(12);
     }) {
         ok(h3) => {

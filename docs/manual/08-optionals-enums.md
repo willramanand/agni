@@ -101,7 +101,7 @@ enum Event {
 }
 
 fn main(): i32 {
-    let event = Event.resize { width: 20, height: 22 };
+    let event = Event::resize { width: 20, height: 22 };
     return match event {
         .quit => 0,
         .resize { width, height } => width + height,
@@ -210,7 +210,7 @@ module enums::borrowed_match;
 
 enum Kind { one, two, }
 
-fn Kind.tag(self: &Kind): i32 {
+fn Kind.tag(): i32 {
     return match self { .one => 42, .two => 0, };
 }
 
@@ -334,7 +334,7 @@ fn score(e: Event): i32 {
 }
 
 fn main(): i32 {
-    var total = score(Event.damage { amount: 12 }) + score(Event.quit);
+    var total = score(Event::damage { amount: 12 }) + score(Event::quit);
     if let 0..10 = total {
         total = 0;
     }
@@ -364,7 +364,7 @@ fn score(e: Event): i32 {
 }
 
 fn main(): i32 {
-    return score(Event.damage { amount: 12 }) + score(Event.damage { amount: 6 }) + score(Event.quit) + 6;
+    return score(Event::damage { amount: 12 }) + score(Event::damage { amount: 6 }) + score(Event::quit) + 6;
 }
 ```
 
@@ -421,9 +421,9 @@ fn main() {}
 
 ## Language mode 2026
 
-When a package opts into `language = "2026"` in `agni.toml` (or you pass `--language=2026`), enum paths
-and conformances follow the 2026 rules. See the [OO syntax migration guide](../migration/oo-syntax.md)
-for the full rewrite table and migration command.
+When using `language = "2026"` (the default mode), enum paths and conformances follow the 2026 rules.
+See the OO syntax migration guide (`docs/migration/oo-syntax.md`) for the full rewrite table and
+migration command.
 
 ```agni ignore
 module enums::mode_2026;
@@ -514,7 +514,7 @@ import std::string::String;
 fn take(s: String): bool => s.len() > 0;
 
 fn main(): i32 {
-    let label = String.from("hi");
+    let label = String::from("hi");
     let x = 1;
     return match x {
         1 if take(move label) => 1,
@@ -534,7 +534,7 @@ enum ErrKind { bad }
 enum Boxed { has { r: Result<i32, ErrKind> }, empty }
 
 fn main(): i32 {
-    let b = Boxed.has { r: ok(1) };
+    let b = Boxed::has { r: ok(1) };
     return match b {
         .has {} => 1,
         .empty => 0,

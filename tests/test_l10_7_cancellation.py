@@ -79,11 +79,11 @@ import std::task::reactor::OsReactor;
 import std::thread;
 import std::time::Duration;
 
-struct ParkUntilCancelOp impl Operation {
+struct ParkUntilCancelOp: Operation {
     parked: AtomicShared<Atomic<bool>>;
     polls: AtomicShared<Atomic<u32>>;
 }
-type ParkUntilCancelOp.Output = Result<u32, IoError>;
+type ParkUntilCancelOp::Output = Result<u32, IoError>;
 
 fn is_cancelled(e: IoError): bool {
     return match (e.kind) {
@@ -92,13 +92,13 @@ fn is_cancelled(e: IoError): bool {
     };
 }
 
-fn ParkUntilCancelOp.poll(self: &mut Self, cx: &mut Cx): Poll<Result<u32, IoError>> {
+mut fn ParkUntilCancelOp.poll(cx: &mut Cx): Poll<Result<u32, IoError>> {
     discard self.polls.get().fetch_add_wrapping_explicit(1, .acq_rel);
     if let r = cx.reason() {
-        return Poll<Result<u32, IoError>>.ready { value: err(r.to_io_error()) };
+        return Poll<Result<u32, IoError>>::ready { value: err(r.to_io_error()) };
     }
     self.parked.get().store_explicit(true, .release);
-    return Poll<Result<u32, IoError>>.pending;
+    return Poll<Result<u32, IoError>>::pending;
 }
 
 async fn yield_until_cancelled(loops: &mut u32): void fails IoError {
@@ -116,7 +116,7 @@ async fn yield_until_cancelled(loops: &mut u32): void fails IoError {
 fn main(): void {
     // 1. Hierarchical propagation: parent -> child -> grandchild; child cancel does NOT cancel parent or sibling.
     {
-        let root = CancelScope.new();
+        let root = CancelScope::new();
         let child_a = root.child();
         let child_b = root.child();
         let grand_a = child_a.child();
@@ -150,9 +150,9 @@ fn main(): void {
     }
 
     // 2. Dropping a parent CancelScope cancels its active children (unlink break + structured cancel).
-    var leaked_child_scope = Scope.none();
+    var leaked_child_scope = Scope::none();
     {
-        let p = CancelScope.new();
+        let p = CancelScope::new();
         let ch = p.child();
         leaked_child_scope = ch.scope();
         assert(!leaked_child_scope.is_cancelled(), "child scope live before parent drop");
@@ -161,17 +161,17 @@ fn main(): void {
 
     // 3. Cross-thread Canceller wakes parked task::block_on_ctx without spinning.
     {
-        let root = CancelScope.new();
+        let root = CancelScope::new();
         let child = root.child();
         let trig = child.canceller();
-        let parked = AtomicShared.new(Atomic<bool>.new(false));
-        let polls = AtomicShared.new(Atomic<u32>.new(0));
+        let parked = AtomicShared::new(Atomic<bool>::new(false));
+        let polls = AtomicShared::new(Atomic<u32>::new(0));
         let parked_w = parked.clone();
         let worker = thread::start(fn [move trig, move parked_w](): i32 {
             while (!parked_w.get().load_explicit(.acquire)) {
-                thread::sleep(Duration.from_millis(1));
+                thread::sleep(Duration::from_millis(1));
             }
-            thread::sleep(Duration.from_millis(15));
+            thread::sleep(Duration::from_millis(15));
             trig.cancel();
             return 0;
         });
@@ -188,20 +188,20 @@ fn main(): void {
 
     // 4. Cross-thread Canceller wakes OsReactor.block_on_ctx as well.
     {
-        let root = CancelScope.new();
+        let root = CancelScope::new();
         let trig = root.canceller();
-        let parked = AtomicShared.new(Atomic<bool>.new(false));
-        let polls = AtomicShared.new(Atomic<u32>.new(0));
+        let parked = AtomicShared::new(Atomic<bool>::new(false));
+        let polls = AtomicShared::new(Atomic<u32>::new(0));
         let parked_w = parked.clone();
         let worker = thread::start(fn [move trig, move parked_w](): i32 {
             while (!parked_w.get().load_explicit(.acquire)) {
-                thread::sleep(Duration.from_millis(1));
+                thread::sleep(Duration::from_millis(1));
             }
-            thread::sleep(Duration.from_millis(15));
+            thread::sleep(Duration::from_millis(15));
             trig.cancel();
             return 0;
         });
-        var reactor = match (OsReactor.new()) {
+        var reactor = match (OsReactor::new()) {
             ok(r) => move r,
             err(_) => { assert(false, "OsReactor.new failed"); return; },
         };
@@ -222,10 +222,10 @@ fn main(): void {
 
     // 5. yield_now returns false once cancelled, and checkpoint fails immediately without yielding.
     {
-        let scope = CancelScope.new();
+        let scope = CancelScope::new();
         let trig = scope.canceller();
         let killer = thread::start(fn [move trig](): i32 {
-            thread::sleep(Duration.from_millis(15));
+            thread::sleep(Duration::from_millis(15));
             trig.cancel();
             return 0;
         });
@@ -258,31 +258,31 @@ import std::task::timer;
 import std::thread;
 import std::time::Duration;
 
-struct NeverTrackedOp impl Operation {
+struct NeverTrackedOp: Operation {
     drops: AtomicShared<Atomic<u32>>;
     polls: AtomicShared<Atomic<u32>>;
 }
-type NeverTrackedOp.Output = i32;
+type NeverTrackedOp::Output = i32;
 
-fn NeverTrackedOp.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
+mut fn NeverTrackedOp.poll(_cx: &mut Cx): Poll<i32> {
     discard self.polls.get().fetch_add_wrapping_explicit(1, .acq_rel);
-    return Poll<i32>.pending;
+    return Poll<i32>::pending;
 }
 
 drop fn NeverTrackedOp(self: &mut NeverTrackedOp) {
     discard self.drops.get().fetch_add_wrapping_explicit(1, .acq_rel);
 }
 
-struct ReadyTrackedOp impl Operation {
+struct ReadyTrackedOp: Operation {
     drops: AtomicShared<Atomic<u32>>;
     polls: AtomicShared<Atomic<u32>>;
     val: i32;
 }
-type ReadyTrackedOp.Output = i32;
+type ReadyTrackedOp::Output = i32;
 
-fn ReadyTrackedOp.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
+mut fn ReadyTrackedOp.poll(_cx: &mut Cx): Poll<i32> {
     discard self.polls.get().fetch_add_wrapping_explicit(1, .acq_rel);
-    return Poll<i32>.ready { value: self.val };
+    return Poll<i32>::ready { value: self.val };
 }
 
 drop fn ReadyTrackedOp(self: &mut ReadyTrackedOp) {
@@ -304,16 +304,16 @@ fn is_cancelled(e: IoError): bool {
 }
 
 async fn cooperative_sleep_check(): i32 fails IoError {
-    if let e = await timer::sleep(Duration.from_secs(5)) {
+    if let e = await timer::sleep(Duration::from_secs(5)) {
         return err(e);
     }
     return ok(1);
 }
 
 async fn narrowed_timeout_keeps_outer_live(): bool fails IoError {
-    let drops = AtomicShared.new(Atomic<u32>.new(0));
-    let polls = AtomicShared.new(Atomic<u32>.new(0));
-    match (await task::timeout(Duration.from_millis(15), NeverTrackedOp { drops: drops.clone(), polls: polls.clone() })) {
+    let drops = AtomicShared::new(Atomic<u32>::new(0));
+    let polls = AtomicShared::new(Atomic<u32>::new(0));
+    match (await task::timeout(Duration::from_millis(15), NeverTrackedOp { drops: drops.clone(), polls: polls.clone() })) {
         ok(_) => { return ok(false); },
         err(e) => {
             if (!is_timed_out(e)) { return ok(false); }
@@ -327,10 +327,10 @@ async fn narrowed_timeout_keeps_outer_live(): bool fails IoError {
 fn main(): void {
     // 1. Pre-expired deadline (0ms) rejects immediately and drops inner once.
     {
-        let drops = AtomicShared.new(Atomic<u32>.new(0));
-        let polls = AtomicShared.new(Atomic<u32>.new(0));
+        let drops = AtomicShared::new(Atomic<u32>::new(0));
+        let polls = AtomicShared::new(Atomic<u32>::new(0));
         let res = task::block_on(
-            task::timeout(Duration.from_millis(0), ReadyTrackedOp { drops: drops.clone(), polls: polls.clone(), val: 99 })
+            task::timeout(Duration::from_millis(0), ReadyTrackedOp { drops: drops.clone(), polls: polls.clone(), val: 99 })
         );
         match (res) {
             ok(_) => { assert(false, "expired deadline must return timed_out"); },
@@ -342,10 +342,10 @@ fn main(): void {
 
     // 2. Timeout before ReadyTrackedOp finishes returns ok and drops inner once.
     {
-        let drops = AtomicShared.new(Atomic<u32>.new(0));
-        let polls = AtomicShared.new(Atomic<u32>.new(0));
+        let drops = AtomicShared::new(Atomic<u32>::new(0));
+        let polls = AtomicShared::new(Atomic<u32>::new(0));
         let res = task::block_on(
-            task::timeout(Duration.from_millis(500), ReadyTrackedOp { drops: drops.clone(), polls: polls.clone(), val: 77 })
+            task::timeout(Duration::from_millis(500), ReadyTrackedOp { drops: drops.clone(), polls: polls.clone(), val: 77 })
         );
         match (res) {
             ok(v) => { assert(v == 77, "expected 77"); },
@@ -356,10 +356,10 @@ fn main(): void {
 
     // 3. Timeout bounding NeverTrackedOp aborts on expiry and drops inner once.
     {
-        let drops = AtomicShared.new(Atomic<u32>.new(0));
-        let polls = AtomicShared.new(Atomic<u32>.new(0));
+        let drops = AtomicShared::new(Atomic<u32>::new(0));
+        let polls = AtomicShared::new(Atomic<u32>::new(0));
         let res = task::block_on(
-            task::timeout(Duration.from_millis(20), NeverTrackedOp { drops: drops.clone(), polls: polls.clone() })
+            task::timeout(Duration::from_millis(20), NeverTrackedOp { drops: drops.clone(), polls: polls.clone() })
         );
         match (res) {
             ok(_) => { assert(false, "NeverTrackedOp must time out"); },
@@ -370,19 +370,19 @@ fn main(): void {
 
     // 4. Inner timeout expiry leaves outer scope uncancelled, plus nested timeout (outer shorter vs inner shorter).
     {
-        let outer = CancelScope.new();
+        let outer = CancelScope::new();
         let osc = outer.scope();
         match (task::block_on_ctx(&osc, narrowed_timeout_keeps_outer_live())) {
             ok(flag) => { assert(flag, "outer scope remained live"); },
             err(_) => { assert(false, "checkpoint should not fail after inner timeout"); },
         }
 
-        let d_n = AtomicShared.new(Atomic<u32>.new(0));
-        let p_n = AtomicShared.new(Atomic<u32>.new(0));
+        let d_n = AtomicShared::new(Atomic<u32>::new(0));
+        let p_n = AtomicShared::new(Atomic<u32>::new(0));
         let nested = task::block_on(
             task::timeout(
-                Duration.from_millis(15),
-                task::timeout(Duration.from_millis(500), NeverTrackedOp { drops: d_n.clone(), polls: p_n.clone() })
+                Duration::from_millis(15),
+                task::timeout(Duration::from_millis(500), NeverTrackedOp { drops: d_n.clone(), polls: p_n.clone() })
             )
         );
         match (nested) {
@@ -397,7 +397,7 @@ fn main(): void {
 
     // 5. timer::sleep leaf obeys Cx.reason() under timeout and cancel_scope.
     {
-        let res = task::block_on(task::timeout(Duration.from_millis(15), cooperative_sleep_check()));
+        let res = task::block_on(task::timeout(Duration::from_millis(15), cooperative_sleep_check()));
         match (res) {
             ok(inner) => {
                 match (inner) {
@@ -411,11 +411,11 @@ fn main(): void {
 
     // 6. task::cancel_scope(op) aborts NeverTrackedOp on cross-thread cancel and releases once.
     {
-        let drops = AtomicShared.new(Atomic<u32>.new(0));
-        let polls = AtomicShared.new(Atomic<u32>.new(0));
+        let drops = AtomicShared::new(Atomic<u32>::new(0));
+        let polls = AtomicShared::new(Atomic<u32>::new(0));
         let (scoped, cancel) = task::cancel_scope(NeverTrackedOp { drops: drops.clone(), polls: polls.clone() });
         let worker = thread::start(fn [move cancel](): i32 {
-            thread::sleep(Duration.from_millis(20));
+            thread::sleep(Duration::from_millis(20));
             cancel.cancel();
             return 0;
         });
@@ -475,7 +475,7 @@ async fn shielded_inner(c: Canceller, flag: AtomicShared<Atomic<bool>>): i32 {
     if (!await task::yield_now()) {
         return -2;
     }
-    if (await timer::sleep(Duration.from_millis(15)) != null) {
+    if (await timer::sleep(Duration::from_millis(15)) != null) {
         return -3;
     }
     flag.get().store_explicit(true, .release);
@@ -495,7 +495,7 @@ async fn shielded_cleanup_section(c: Canceller, ran_shielded: AtomicShared<Atomi
 }
 
 async fn shield_sleep_inner(flag: AtomicShared<Atomic<bool>>): i32 {
-    discard await timer::sleep(Duration.from_millis(30));
+    discard await timer::sleep(Duration::from_millis(30));
     flag.get().store_explicit(true, .release);
     return 123;
 }
@@ -515,67 +515,67 @@ async fn check_only(): i32 {
 }
 
 async fn sleep_long(): i32 {
-    discard await timer::sleep(Duration.from_secs(5));
+    discard await timer::sleep(Duration::from_secs(5));
     return 99;
 }
 
-struct CountedSleepOp impl Operation {
+struct CountedSleepOp: Operation {
     polls: AtomicShared<Atomic<u32>>;
     inner: timer::Sleep;
 }
-type CountedSleepOp.Output = i32;
+type CountedSleepOp::Output = i32;
 
-fn CountedSleepOp.poll(self: &mut Self, cx: &mut Cx): Poll<i32> {
+mut fn CountedSleepOp.poll(cx: &mut Cx): Poll<i32> {
     discard self.polls.get().fetch_add_wrapping_explicit(1, .acq_rel);
     match (self.inner.poll(cx)) {
-        .ready { value: _ } => { return Poll<i32>.ready { value: 55 }; },
-        .pending => { return Poll<i32>.pending; },
+        .ready { value: _ } => { return Poll<i32>::ready { value: 55 }; },
+        .pending => { return Poll<i32>::pending; },
     }
 }
 
-struct SlowInitPollOp impl Operation {
+struct SlowInitPollOp: Operation {
     polls: AtomicShared<Atomic<u32>>;
     drops: AtomicShared<Atomic<u32>>;
 }
-type SlowInitPollOp.Output = i32;
+type SlowInitPollOp::Output = i32;
 
-fn SlowInitPollOp.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
+mut fn SlowInitPollOp.poll(_cx: &mut Cx): Poll<i32> {
     discard self.polls.get().fetch_add_wrapping_explicit(1, .acq_rel);
-    thread::sleep(Duration.from_millis(20));
-    return Poll<i32>.pending;
+    thread::sleep(Duration::from_millis(20));
+    return Poll<i32>::pending;
 }
 
 drop fn SlowInitPollOp(self: &mut SlowInitPollOp) {
     discard self.drops.get().fetch_add_wrapping_explicit(1, .acq_rel);
 }
 
-struct CancelOnceShieldOp impl Operation {
+struct CancelOnceShieldOp: Operation {
     polls: AtomicShared<Atomic<u32>>;
     trigger: Canceller;
     fired: bool;
     inner: timer::Sleep;
 }
-type CancelOnceShieldOp.Output = i32;
+type CancelOnceShieldOp::Output = i32;
 
-fn CancelOnceShieldOp.poll(self: &mut Self, cx: &mut Cx): Poll<i32> {
+mut fn CancelOnceShieldOp.poll(cx: &mut Cx): Poll<i32> {
     discard self.polls.get().fetch_add_wrapping_explicit(1, .acq_rel);
     if (!self.fired) {
         self.fired = true;
         self.trigger.cancel();
     }
     match (self.inner.poll(cx)) {
-        .ready { value: _ } => { return Poll<i32>.ready { value: 88 }; },
-        .pending => { return Poll<i32>.pending; },
+        .ready { value: _ } => { return Poll<i32>::ready { value: 88 }; },
+        .pending => { return Poll<i32>::pending; },
     }
 }
 
 fn main(): void {
     // 1. Pre-cancelled / mid-cancelled outer scope still lets shield run and exit with pending cancel preserved.
     {
-        let cs = CancelScope.new();
+        let cs = CancelScope::new();
         let c = cs.canceller();
         let sc = cs.scope();
-        let flag = AtomicShared.new(Atomic<bool>.new(false));
+        let flag = AtomicShared::new(Atomic<bool>::new(false));
         let res = task::block_on_ctx(&sc, shielded_cleanup_section(move c, flag.clone()));
         assert(flag.get().load_explicit(.acquire), "shielded section finished");
         match (res) {
@@ -586,8 +586,8 @@ fn main(): void {
 
     // 2. Outer timeout wraps shield: shield completes 30ms sleep un-aborted, post-shield sees .timed_out.
     {
-        let flag = AtomicShared.new(Atomic<bool>.new(false));
-        let res = task::block_on(task::timeout(Duration.from_millis(5), shield_vs_outer_timeout(flag.clone())));
+        let flag = AtomicShared::new(Atomic<bool>::new(false));
+        let res = task::block_on(task::timeout(Duration::from_millis(5), shield_vs_outer_timeout(flag.clone())));
         assert(flag.get().load_explicit(.acquire), "shield ran un-aborted under shorter outer timeout");
         match (res) {
             ok(inner) => {
@@ -602,41 +602,41 @@ fn main(): void {
 
     // 3. shield_for has its own deadline independent of outer cancel.
     {
-        let outer = CancelScope.new();
+        let outer = CancelScope::new();
         outer.cancel();
         let osc = outer.scope();
-        let ok_res = task::block_on_ctx(&osc, task::shield_for(Duration.from_millis(200), check_only()));
+        let ok_res = task::block_on_ctx(&osc, task::shield_for(Duration::from_millis(200), check_only()));
         match (ok_res) {
             ok(v) => { assert(v == 11, "shield_for ignored outer cancel"); },
             err(_) => { assert(false, "shield_for within budget should succeed"); },
         }
 
-        let slow_res = task::block_on_ctx(&osc, task::shield_for(Duration.from_millis(15), sleep_long()));
+        let slow_res = task::block_on_ctx(&osc, task::shield_for(Duration::from_millis(15), sleep_long()));
         match (slow_res) {
             ok(_) => { assert(false, "shield_for own deadline must expire"); },
             err(e) => { assert(is_timed_out(e), "shield_for timed_out"); },
         }
     }
 
-    // 4. Regression: shield under ALREADY EXPIRED outer Scope.timeout(0ms) must sleep cleanly without spinning or deadlocking.
+    // 4. Regression: shield under ALREADY EXPIRED outer Scope::timeout(0ms) must sleep cleanly without spinning or deadlocking.
     {
-        let expired_scope = Scope.timeout(Duration.from_millis(0));
-        let p_block = AtomicShared.new(Atomic<u32>.new(0));
+        let expired_scope = Scope::timeout(Duration::from_millis(0));
+        let p_block = AtomicShared::new(Atomic<u32>::new(0));
         let v_block = task::block_on_ctx(
             &expired_scope,
-            task::shield(CountedSleepOp { polls: p_block.clone(), inner: timer::sleep(Duration.from_millis(20)) })
+            task::shield(CountedSleepOp { polls: p_block.clone(), inner: timer::sleep(Duration::from_millis(20)) })
         );
         assert(v_block == 55, "block_on_ctx expired outer deadline shielded sleep finished");
         assert(p_block.get().load_explicit(.acquire) <= 4, "block_on_ctx shield must not busy-spin on expired deadline");
 
-        let p_react = AtomicShared.new(Atomic<u32>.new(0));
-        var reactor = match (OsReactor.new()) {
+        let p_react = AtomicShared::new(Atomic<u32>::new(0));
+        var reactor = match (OsReactor::new()) {
             ok(r) => move r,
             err(_) => { assert(false, "OsReactor.new failed"); return; },
         };
         let r_res = reactor.block_on_ctx(
             &expired_scope,
-            task::shield(CountedSleepOp { polls: p_react.clone(), inner: timer::sleep(Duration.from_millis(20)) })
+            task::shield(CountedSleepOp { polls: p_react.clone(), inner: timer::sleep(Duration::from_millis(20)) })
         );
         match (r_res) {
             ok(v) => { assert(v == 55, "reactor block_on_ctx expired outer deadline shielded sleep finished"); },
@@ -647,15 +647,15 @@ fn main(): void {
 
     // 5. Regression: already-cancelled CancelScoped wrapping shield must not spin re-arming hook_waker.
     {
-        let polls = AtomicShared.new(Atomic<u32>.new(0));
-        let dummy = CancelScope.new();
+        let polls = AtomicShared::new(Atomic<u32>::new(0));
+        let dummy = CancelScope::new();
         let (scoped, sc_trig) = task::cancel_scope(
             task::shield(
                 CancelOnceShieldOp {
                     polls: polls.clone(),
                     trigger: dummy.canceller(),
                     fired: false,
-                    inner: timer::sleep(Duration.from_millis(20)),
+                    inner: timer::sleep(Duration::from_millis(20)),
                 }
             )
         );
@@ -670,11 +670,11 @@ fn main(): void {
 
     // 6. Regression: ShieldFor whose deadline expires INSIDE inner poll fails timed_out immediately without re-arming.
     {
-        let polls = AtomicShared.new(Atomic<u32>.new(0));
-        let drops = AtomicShared.new(Atomic<u32>.new(0));
+        let polls = AtomicShared::new(Atomic<u32>::new(0));
+        let drops = AtomicShared::new(Atomic<u32>::new(0));
         let res = task::block_on(
             task::shield_for(
-                Duration.from_millis(5),
+                Duration::from_millis(5),
                 SlowInitPollOp { polls: polls.clone(), drops: drops.clone() }
             )
         );
@@ -722,10 +722,10 @@ struct TraceCounters {
 }
 
 fn new_counters(): AtomicShared<TraceCounters> {
-    return AtomicShared.new(TraceCounters {
-        commits: Atomic<u32>.new(0),
-        rollbacks: Atomic<u32>.new(0),
-        drops: Atomic<u32>.new(0),
+    return AtomicShared::new(TraceCounters {
+        commits: Atomic<u32>::new(0),
+        rollbacks: Atomic<u32>::new(0),
+        drops: Atomic<u32>::new(0),
     });
 }
 
@@ -735,7 +735,7 @@ linear struct LinearLease {
     counts: AtomicShared<TraceCounters>;
 }
 
-fn LinearLease.commit(var self: LinearLease) {
+move fn LinearLease.commit() {
     discard self.counts.get().commits.fetch_add_wrapping_explicit(1, .acq_rel);
     self.committed = true;
 }
@@ -757,14 +757,14 @@ async fn consume_after_yield(l: LinearLease): i32 {
     return 1;
 }
 
-struct ParkNeverOp impl task::Operation {
+struct ParkNeverOp: task::Operation {
     ready_flag: AtomicShared<Atomic<bool>>;
 }
-type ParkNeverOp.Output = i32;
+type ParkNeverOp::Output = i32;
 
-fn ParkNeverOp.poll(self: &mut Self, _cx: &mut task::Cx): task::Poll<i32> {
+mut fn ParkNeverOp.poll(_cx: &mut task::Cx): task::Poll<i32> {
     self.ready_flag.get().store_explicit(true, .release);
-    return task::Poll<i32>.pending;
+    return task::Poll<i32>::pending;
 }
 
 async fn consume_after_mid_cancel(l: LinearLease, parked: AtomicShared<Atomic<bool>>): i32 {
@@ -797,7 +797,7 @@ async fn staged_linear_work(
     }
     // Suspension 2 (try await checkpoint / sleep).
     try await task::checkpoint();
-    discard await timer::sleep(Duration.from_millis(5));
+    discard await timer::sleep(Duration::from_millis(5));
     if (cancel_at_step == 3) {
         trigger.cancel();
         try await task::checkpoint();
@@ -808,14 +808,14 @@ async fn staged_linear_work(
 }
 
 async fn sleep_forever_io(): i32 fails IoError {
-    if let e = await timer::sleep(Duration.from_secs(5)) {
+    if let e = await timer::sleep(Duration::from_secs(5)) {
         return err(e);
     }
     return ok(1);
 }
 
 async fn sleep_forever_code(): u8 {
-    if let e = await timer::sleep(Duration.from_secs(5)) {
+    if let e = await timer::sleep(Duration::from_secs(5)) {
         return match (e.kind) {
             .cancelled => 1,
             .timed_out => 2,
@@ -826,11 +826,11 @@ async fn sleep_forever_code(): u8 {
 }
 
 fn main(): void {
-    // Trace 1: Dropped BEFORE polling (both direct drop and Duration.from_millis(0) timeout).
+    // Trace 1: Dropped BEFORE polling (both direct drop and Duration::from_millis(0) timeout).
     {
         let c_param = new_counters();
         let op_param = consume_after_yield(make_lease(10, c_param.clone()));
-        let expired = task::block_on(task::timeout(Duration.from_millis(0), move op_param));
+        let expired = task::block_on(task::timeout(Duration::from_millis(0), move op_param));
         match (expired) {
             ok(_) => { assert(false, "expired linear op fails"); },
             err(_) => {},
@@ -843,7 +843,7 @@ fn main(): void {
     // Trace 2: Cancel at suspension 1 -> both live linear values roll back once.
     {
         let c = new_counters();
-        let cs = CancelScope.new();
+        let cs = CancelScope::new();
         let sc = cs.scope();
         let res = task::block_on_ctx(&sc, staged_linear_work(c.clone(), 1, cs.canceller()));
         match (res) {
@@ -858,7 +858,7 @@ fn main(): void {
     // Trace 3: Partial move (`first` committed, then cancel before/at suspension 2) -> 1 commit, 1 rollback.
     {
         let c = new_counters();
-        let cs = CancelScope.new();
+        let cs = CancelScope::new();
         let sc = cs.scope();
         let res = task::block_on_ctx(&sc, staged_linear_work(c.clone(), 2, cs.canceller()));
         match (res) {
@@ -873,7 +873,7 @@ fn main(): void {
     // Trace 4: Try-exit cancel at suspension 3 -> same exact counts (1 commit, 1 rollback).
     {
         let c = new_counters();
-        let cs = CancelScope.new();
+        let cs = CancelScope::new();
         let sc = cs.scope();
         let res = task::block_on_ctx(&sc, staged_linear_work(c.clone(), 3, cs.canceller()));
         match (res) {
@@ -888,7 +888,7 @@ fn main(): void {
     // Trace 5: Normal completion -> 2 commits, 0 rollbacks; plus mid-suspension cancel_scope abort.
     {
         let c = new_counters();
-        let cs = CancelScope.new();
+        let cs = CancelScope::new();
         let sc = cs.scope();
         let res = task::block_on_ctx(&sc, staged_linear_work(c.clone(), 0, cs.canceller()));
         match (res) {
@@ -901,16 +901,16 @@ fn main(): void {
 
         // Mid-suspension abort via cancel_scope firing while parked between suspension 1 and 2.
         let c_mid = new_counters();
-        let parked = AtomicShared.new(Atomic<bool>.new(false));
+        let parked = AtomicShared::new(Atomic<bool>::new(false));
         let parked_w = parked.clone();
         let (scoped, cancel) = task::cancel_scope(
             consume_after_mid_cancel(make_lease(9, c_mid.clone()), parked.clone())
         );
         let worker = thread::start(fn [move cancel, move parked_w](): i32 {
             while (!parked_w.get().load_explicit(.acquire)) {
-                thread::sleep(Duration.from_millis(1));
+                thread::sleep(Duration::from_millis(1));
             }
-            thread::sleep(Duration.from_millis(10));
+            thread::sleep(Duration::from_millis(10));
             cancel.cancel();
             return 0;
         });
@@ -927,19 +927,19 @@ fn main(): void {
 
     // Trace 6: LocalExecutor + OsReactor.run_local with Task.with_scope & std::context::Context bridge.
     {
-        let cs = CancelScope.new();
+        let cs = CancelScope::new();
         let trig = cs.canceller();
-        var ex = LocalExecutor.new(4);
-        var t = Task.with_scope(sleep_forever_code(), cs.scope());
+        var ex = LocalExecutor::new(4);
+        var t = Task::with_scope(sleep_forever_code(), cs.scope());
         unsafe {
             assert(ex.spawn_slot(&mut t), "spawn_slot succeeded");
         }
-        var reactor = match (OsReactor.new()) {
+        var reactor = match (OsReactor::new()) {
             ok(r) => move r,
             err(_) => { assert(false, "OsReactor.new failed"); return; },
         };
         let worker = thread::start(fn [move trig](): i32 {
-            thread::sleep(Duration.from_millis(20));
+            thread::sleep(Duration::from_millis(20));
             trig.cancel();
             return 0;
         });
@@ -955,7 +955,7 @@ fn main(): void {
         }
 
         // Bridge std::context::CancelSource through std::task::scope::block_on_context + drop-before-cancel cycle check.
-        let src = context::CancelSource.new();
+        let src = context::CancelSource::new();
         {
             var k: u32 = 0;
             while (k < 64) {
@@ -966,7 +966,7 @@ fn main(): void {
         }
         let ctx_c = src.canceller();
         let ctx_worker = thread::start(fn [move ctx_c](): i32 {
-            thread::sleep(Duration.from_millis(20));
+            thread::sleep(Duration::from_millis(20));
             ctx_c.cancel();
             return 0;
         });

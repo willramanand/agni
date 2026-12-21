@@ -189,10 +189,10 @@ def main(argv=None):
         # caller. A phantom argument and a callback signature do not store it.
         generic = work / "generic.agni"
         source = """module main;
-interface Read { type Output; fn get(self: &Self): Self.Output; }
-struct Reader impl Read {}
-type Reader.Output = Result<i32, i32>;
-fn Reader.get(self: &Self): Result<i32, i32> { return ok(1); }
+interface Read { type Output; fn get(): Self::Output; }
+struct Reader: Read {}
+type Reader::Output = Result<i32, i32>;
+fn Reader.get(): Result<i32, i32> { return ok(1); }
 struct Slot<T> { value: T; }
 struct Phantom<T> { tag: i32; }
 struct Callback<T> { invoke: fn(): T; }

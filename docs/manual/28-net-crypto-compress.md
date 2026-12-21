@@ -81,22 +81,22 @@ import std::compress::Limits;
 fn main(): i32 {
     let payload = "vortex frame state snapshot -- repeated data repeated data repeated data".bytes();
 
-    var z_out = ArrayList<u8>.new();
+    var z_out = ArrayList<u8>::new();
     let z_ok = match zstd::compress_to(payload, &mut z_out, 3) {
         ok() => true,
         err(_) => false,
     };
     if (!z_ok) { return 1; }
 
-    var z_plain = ArrayList<u8>.new();
-    let z_dec_ok = match zstd::decompress_to(z_out.as_slice(), &mut z_plain, Limits.new()) {
+    var z_plain = ArrayList<u8>::new();
+    let z_dec_ok = match zstd::decompress_to(z_out.as_slice(), &mut z_plain, Limits::new()) {
         ok() => true,
         err(_) => false,
     };
     if (!z_dec_ok || z_plain.len() != payload.len()) { return 2; }
 
-    var l_out = ArrayList<u8>.new();
-    let l_ok = match lz4::compress_to(payload, &mut l_out, lz4::Level.fast_default()) {
+    var l_out = ArrayList<u8>::new();
+    let l_ok = match lz4::compress_to(payload, &mut l_out, lz4::Level::fast_default()) {
         ok() => true,
         err(_) => false,
     };
@@ -133,7 +133,7 @@ fn main(): i32 {
         err(_) => { return 1; },
     }
 
-    let key = match aead::Key.new(.aes_256_gcm, &okm[..]) {
+    let key = match aead::Key::new(.aes_256_gcm, &okm[..]) {
         ok(k) => move k,
         err(_) => { return 2; },
     };
@@ -161,7 +161,7 @@ fn main(): i32 {
         err(_) => {},
     }
 
-    let sk = match ed25519::SigningKey.generate() {
+    let sk = match ed25519::SigningKey::generate() {
         ok(k) => move k,
         err(_) => { return 8; },
     };
@@ -217,7 +217,7 @@ import std::time::Duration;
 import std::thread;
 
 fn main(): i32 {
-    let srv = match udp::UdpSocket.bind(net::SocketAddr.v4(127, 0, 0, 1, 0), udp::UdpOptions.default()) {
+    let srv = match udp::UdpSocket::bind(net::SocketAddr::v4(127, 0, 0, 1, 0), udp::UdpOptions::default()) {
         ok(s) => move s,
         err(_) => { return 1; },
     };
@@ -225,7 +225,7 @@ fn main(): i32 {
         ok(a) => a,
         err(_) => { return 2; },
     };
-    let cli = match udp::UdpSocket.bind(net::SocketAddr.v4(127, 0, 0, 1, 0), udp::UdpOptions.default()) {
+    let cli = match udp::UdpSocket::bind(net::SocketAddr::v4(127, 0, 0, 1, 0), udp::UdpOptions::default()) {
         ok(s) => move s,
         err(_) => { return 3; },
     };
@@ -250,7 +250,7 @@ fn main(): i32 {
                 }
             },
         }
-        thread::sleep(Duration.from_millis(1));
+        thread::sleep(Duration::from_millis(1));
         tries += 1;
     }
     return 7;
@@ -509,7 +509,7 @@ import std::net::tcp::TcpStream;
 import std::net::url::Url;
 
 fn main() fails io::IoError {
-    let parsed = match Url.parse("https://example.com:8443/api?v=1") {
+    let parsed = match Url::parse("https://example.com:8443/api?v=1") {
         ok(u) => move u,
         err(_) => { return err(io::IoError { kind: .invalid_input, code: 0 }); },
     };
@@ -517,9 +517,9 @@ fn main() fails io::IoError {
         return err(io::IoError { kind: .other, code: 0 });
     }
 
-    let listener = try TcpListener.bind(SocketAddr.v4(127, 0, 0, 1, 0));
+    let listener = try TcpListener::bind(SocketAddr::v4(127, 0, 0, 1, 0));
     let addr = try listener.local_addr();
-    var client = try TcpStream.connect(&Context.none(), addr);
+    var client = try TcpStream::connect(&Context::none(), addr);
     let accepted = try listener.accept();
     var server = move accepted.0;
 

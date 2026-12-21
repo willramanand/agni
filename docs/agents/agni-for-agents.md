@@ -102,22 +102,22 @@ Methods are module-scope `fn Type.name`; conformance is declared on the type hea
 module agents::interfaces;
 
 interface Shape {
-    fn area(self: &Self): i32;
+    fn area(): i32;
 }
 
 interface Maker {
-    fn make(v: i32): Self;
+    fn Self::make(v: i32): Self;
 }
 
-struct Square impl Shape, Maker {
+struct Square: Shape, Maker {
     side: i32;
 }
 
-fn Square.area(self: &Square): i32 {
+fn Square.area(): i32 {
     return self.side * self.side;
 }
 
-fn Square.make(v: i32): Square {
+fn Square::make(v: i32): Square {
     return { side: v };
 }
 
@@ -126,7 +126,7 @@ fn total<T: Shape>(item: &T): i32 {
 }
 
 fn build<T: Maker>(v: i32): T {
-    return T.make(v);
+    return T::make(v);
 }
 
 fn main(): i32 {
@@ -160,13 +160,13 @@ module agents::unsafe_interface;
 
 /// `width` is at most 4.
 unsafe interface Narrow {
-    fn width(self: &Self): usize;
+    fn width(): usize;
 }
 
 /// Unsafe impl: always 3.
-struct Three impl unsafe Narrow {}
+struct Three: unsafe Narrow {}
 
-fn Three.width(self: &Self): usize {
+fn Three.width(): usize {
     return 3;
 }
 
@@ -272,7 +272,7 @@ ref struct Cursor {
     pos: usize;
 }
 
-fn Cursor.next(self: &mut Cursor): i32 {
+mut fn Cursor.next(): i32 {
     let v = self.items[self.pos];
     self.pos += 1;
     return v;
@@ -319,21 +319,21 @@ module agents::generic_types;
 
 interface Source {
     type Item;
-    fn next(self: &mut Self): Self.Item?;
+    mut fn next(): Self::Item?;
 }
 
-struct Counter<T: Copy> impl Source {
+struct Counter<T: Copy>: Source {
     value: T;
     left: u32;
 }
 
-type Counter.Item = T;
+type Counter::Item = T;
 
-fn Counter.start(value: T, left: u32): Counter<T> {
+fn Counter::start(value: T, left: u32): Counter<T> {
     return { value: value, left: left };
 }
 
-fn Counter.next(self: &mut Counter<T>): T? {
+mut fn Counter.next(): T? {
     if (self.left == 0) {
         return null;
     }
@@ -341,7 +341,7 @@ fn Counter.next(self: &mut Counter<T>): T? {
     return self.value;
 }
 
-fn total<S: Source, F: Fn(&S.Item): i32>(var s: S, weigh: F): i32 {
+fn total<S: Source, F: Fn(&S::Item): i32>(var s: S, weigh: F): i32 {
     var sum = 0;
     while (true) {
         if let item = s.next() {
@@ -354,7 +354,7 @@ fn total<S: Source, F: Fn(&S.Item): i32>(var s: S, weigh: F): i32 {
 }
 
 fn main(): i32 {
-    let c = Counter<i32>.start(6, 7);
+    let c = Counter<i32>::start(6, 7);
     return total(c, fn(x: &i32): i32 => *x);
 }
 ```
@@ -383,12 +383,12 @@ fn sum(params values: Slice<i32>): i32 {
 }
 
 fn main(): i32 {
-    var xs = ArrayList<i32>.new();
+    var xs = ArrayList<i32>::new();
     xs.push(10);
     xs.push(20);
     let last = xs.pop() ?? 0;
-    let name = String.from("abc");
-    var arena = Arena.new(AllocRef.heap());
+    let name = String::from("abc");
+    var arena = Arena::new(AllocRef::heap());
     let p = arena.create(Point { x: 6 });
     let row: i32[3] = [1, 2, 3];
     return last + xs[0] + p.x + (name.len() as i32) + sum(&row) - sum(1, 2) - 0 * sum();
@@ -409,7 +409,7 @@ struct Log {
     count: i32;
 }
 
-fn Log.bump(self: &mut Log) {
+mut fn Log.bump() {
     self.count += 1;
 }
 
@@ -432,7 +432,7 @@ fn main(): i32 {
     {
         defer log.bump();
     }
-    var total = amount(Event.damage { amount: 10 }) + log.count;
+    var total = amount(Event::damage { amount: 10 }) + log.count;
     if let v = find(true) {
         total += v;
     }
@@ -529,14 +529,15 @@ fn main(): i32 {
 
 ## Language mode 2026
 
-New packages can opt into `language = "2026"` via `agni new --language=2026`, or by adding
-`language = "2026"` under `[package]` in `agni.toml` (or passing `--language=2026` on CLI commands).
-Existing packages migrate with:
+`language = "2026"` is the **default** language mode. Packages that still require the prior syntax
+opt back in with `language = "legacy"` under `[package]` in `agni.toml` or `--language=legacy` on
+CLI commands.
+Existing legacy packages migrate with:
 
 - `agni fix --migrate=oo-syntax --dry-run` — preview mechanical rewrites and preserved exceptions.
 - `agni fix --migrate=oo-syntax --apply` — apply rewrites across the package and verify under `--language=2026`.
-- `agni fmt --language=2026` — format sources using 2026 syntax rules.
-- `agni doc --language=2026` — generate documentation in 2026 mode.
+- `agni fmt` — format sources using 2026 syntax rules.
+- `agni doc` — generate documentation in 2026 mode.
 
 See the [OO syntax migration guide](../migration/oo-syntax.md) for whole-package scope and details.
 
@@ -558,6 +559,8 @@ When targeting `language = "2026"`, emit these idiomatic forms:
 - **Contextual calls:** `.create(100)` when the expected type is known.
 - **Parameter defaults:** trailing constant defaults only, direct calls only, forbidden on interface
   requirements and concrete implementations of interface requirements, and no named arguments.
+- **Shorthand closures:** `x => x.active`, `(a, b) => a.key < b.key`, `() => refresh()`, and block
+  bodies `x => { process(x); }` when parameter types are inferred from context.
 
 ```agni ignore
 module agents::mode_2026;

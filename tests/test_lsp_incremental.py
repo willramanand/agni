@@ -33,7 +33,7 @@ TIMEOUT_S = 600
 
 LIB = """module lib;
 
-pub enum E impl Copy { bad, }
+pub enum E: Copy { bad, }
 
 pub type R = Result<u64, E>;
 
@@ -85,7 +85,7 @@ pub fn total(h: Held): u64 {
 }
 
 pub interface Measure {
-    fn measure(self: &Self): u64;
+    fn measure(): u64;
 }
 
 pub fn measured<T: Measure>(x: &T): u64 {
@@ -452,8 +452,8 @@ def run_shapes(agni, work, sequences, rng, checker):
                           allowed=("shape",))
         # A root statement of a root interface for a lib struct registers its method on lib's
         # struct; deleting the statement + method must take the method away (full check: E0100).
-        show = "interface Show { fn show(self: &Self): u64; }\n"
-        impl = "lib::Held impl Show;\nfn lib::Held.show(self: &lib::Held): u64 { return 1; }\n"
+        show = "interface Show { fn show(): u64; }\n"
+        impl = "lib::Held impl Show;\nfn lib::Held.show(): u64 { return 1; }\n"
         call = "fn f(h: lib::Held): u64 { return h.show(); }\n"
         for label, text in (("impl", show + impl + call), ("impl deleted", show + call),
                             ("impl back", show + impl + call), ("interface deleted", call)):
@@ -461,11 +461,11 @@ def run_shapes(agni, work, sequences, rng, checker):
             checker.check(session, main, f"shapes root {label}", root_only=True, allowed=("shape",))
         # IS1 A2 (debt :555): a root list conformance meets a bound; removing `impl Area` must
         # bring E0414 back on the root recheck (the root's conformances are pruned).
-        area = ("interface Area { fn area(self: &Self): u64; }\n"
+        area = ("interface Area { fn area(): u64; }\n"
                 "fn need<T: Area>(x: &T): u64 { return x.area(); }\n"
-                "fn Sq.area(self: &Sq): u64 { return self.s; }\n"
+                "fn Sq.area(): u64 { return self.s; }\n"
                 "fn g(q: Sq): u64 { return need(&q); }\n")
-        listed, bare = "struct Sq impl Area { s: u64; }\n", "struct Sq { s: u64; }\n"
+        listed, bare = "struct Sq: Area { s: u64; }\n", "struct Sq { s: u64; }\n"
         for label, text, code in (("list", listed, False), ("list removed", bare, True),
                                   ("list back", listed, False)):
             session.change(main, MAIN + "\n" + text + area)
@@ -475,10 +475,10 @@ def run_shapes(agni, work, sequences, rng, checker):
                 print(f"FAIL shapes root {label}: E0414 expected={code}")
         # IS1 A3: root statements (foreign struct + primitive, root = I's module) meet a bound;
         # removing them brings E0414 back on the root recheck (statement homes are pruned).
-        rank = ("interface Rank { fn rank(self: &Self): u64; }\n"
+        rank = ("interface Rank { fn rank(): u64; }\n"
                 "fn need_rank<T: Rank>(x: &T): u64 { return x.rank(); }\n"
-                "fn lib::Held.rank(self: &lib::Held): u64 { return 1; }\n"
-                "fn u64.rank(self: &u64): u64 { return 3; }\n"
+                "fn lib::Held.rank(): u64 { return 1; }\n"
+                "fn u64.rank(): u64 { return 3; }\n"
                 "fn r(h: lib::Held): u64 { let n: u64 = 2; return need_rank(&h) + need_rank(&n); }\n")
         stated = "lib::Held impl Rank;\nu64 impl Rank;\n"
         for label, text, code in (("statements", stated + rank, False), ("statements removed", rank, True),
@@ -488,14 +488,14 @@ def run_shapes(agni, work, sequences, rng, checker):
             if ("E0414" in json.dumps(session.dump(main))) != code:
                 checker.failures += 1
                 print(f"FAIL shapes root {label}: E0414 expected={code}")
-        # IS1 A6 slice 2: a root qualified member `fn Tq.Tally.tally` meets the conformance
+        # IS1 A6 slice 2: a root qualified member `fn Tq::Tally.tally` meets the conformance
         # and a bound call; removing it brings E0412 back on the root recheck (qualified keys
         # and conformance_methods pruned with the root).
-        tally = ("interface Tally { fn tally(self: &Self): u64; }\n"
-                 "struct Tq impl Tally { t: u64; }\n"
+        tally = ("interface Tally { fn tally(): u64; }\n"
+                 "struct Tq: Tally { t: u64; }\n"
                  "fn need_tally<T: Tally>(x: &T): u64 { return x.tally(); }\n"
                  "fn k(q: Tq): u64 { return need_tally(&q) + q.tally(); }\n")
-        member = "fn Tq.Tally.tally(self: &Tq): u64 { return self.t; }\n"
+        member = "fn Tq::Tally.tally(): u64 { return self.t; }\n"
         for label, text, code in (("qualified", tally + member, False), ("qualified removed", tally, True),
                                   ("qualified back", tally + member, False)):
             session.change(main, MAIN + "\n" + text)
@@ -504,13 +504,13 @@ def run_shapes(agni, work, sequences, rng, checker):
                 checker.failures += 1
                 print(f"FAIL shapes root {label}: E0412 expected={code}")
         # c-debt-batch6 (IS1 A6 slice 3 row): a root statement-target qualified member
-        # `fn u64.Tick.tick` add / remove / re-add; removing it brings E0412 back on the root
+        # `fn u64::Tick.tick` add / remove / re-add; removing it brings E0412 back on the root
         # recheck (statement methods pruned with the root's conformance_methods).
-        tick = ("interface Tick { fn tick(self: &Self): u64; }\n"
+        tick = ("interface Tick { fn tick(): u64; }\n"
                 "u64 impl Tick;\n"
                 "fn need_tick<T: Tick>(x: &T): u64 { return x.tick(); }\n"
                 "fn tk(): u64 { let n: u64 = 4; return need_tick(&n); }\n")
-        member = "fn u64.Tick.tick(self: &u64): u64 { return *self; }\n"
+        member = "fn u64::Tick.tick(): u64 { return *self; }\n"
         for label, text, code in (("statement qualified", tick + member, False),
                                   ("statement qualified removed", tick, True),
                                   ("statement qualified back", tick + member, False)):
@@ -524,8 +524,8 @@ def run_shapes(agni, work, sequences, rng, checker):
         # the root target. Dropping the root's method or its `impl` must bring the error back
         # on the root recheck, and a stale entry naming the old root must not survive it.
         measure = ("fn use_measure(q: Mq): u64 { return lib::measured(&q); }\n")
-        method = "fn Mq.measure(self: &Mq): u64 { return self.m; }\n"
-        conforming, plain = "struct Mq impl lib::Measure { m: u64; }\n", "struct Mq { m: u64; }\n"
+        method = "fn Mq.measure(): u64 { return self.m; }\n"
+        conforming, plain = "struct Mq: lib::Measure { m: u64; }\n", "struct Mq { m: u64; }\n"
         for label, text, code in (("lib bound", conforming + method + measure, None),
                                   ("lib bound method removed", conforming + measure, "E0412"),
                                   ("lib bound back", conforming + method + measure, None),

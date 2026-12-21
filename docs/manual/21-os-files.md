@@ -134,7 +134,7 @@ import std::path::Path;
 import std::path::PathView;
 
 fn main(): i32 {
-    let p = PathView.posix("src/fmt/main.agni");
+    let p = PathView::posix("src/fmt/main.agni");
     if let ext = p.extension() {
         if (ext.len() != 4) { // "agni"
             return 1;
@@ -146,12 +146,12 @@ fn main(): i32 {
             return 2;
         }
     }
-    let n = PathView.posix("a/./b/../c/").normalize();
+    let n = PathView::posix("a/./b/../c/").normalize();
     if (n.len() != 3) { // a/c
         return 3;
     }
-    let w = PathView.windows("C:\\work\\x.txt");
-    if (!w.is_absolute() || PathView.windows("\\work").is_absolute()) {
+    let w = PathView::windows("C:\\work\\x.txt");
+    if (!w.is_absolute() || PathView::windows("\\work").is_absolute()) {
         return 4;
     }
     return 0;
@@ -196,7 +196,7 @@ import std::memory::AllocRef;
 import std::path::PathView;
 
 fn run(): i32 fails io::IoError {
-    let path = PathView.new("manual-fs-demo.txt");
+    let path = PathView::new("manual-fs-demo.txt");
     try fs::write_atomic(path, "old".bytes());
     try fs::write_atomic(path, "new text".bytes());
     let data = try fs::read_file(path);
@@ -278,8 +278,8 @@ import std::io;
 import std::path::PathView;
 
 fn run(): i32 fails io::IoError {
-    let top = PathView.new("manual-dirs-demo");
-    let deep = PathView.new("manual-dirs-demo/a/b");
+    let top = PathView::new("manual-dirs-demo");
+    let deep = PathView::new("manual-dirs-demo/a/b");
     try fs::create_dir_all(deep);
     try fs::create_dir_all(deep); // already there: fine
     try fs::write_file("manual-dirs-demo/a/note.txt", "hi".bytes());
@@ -334,7 +334,7 @@ import std::process::Child;
 import std::process::Command;
 
 fn launch(): Child fails io::IoError {
-    return Command.new("sample").start();
+    return Command::new("sample").start();
 }
 
 fn main() {}
@@ -352,7 +352,7 @@ import std::process::Command;
 import std::process::Output;
 
 fn capture(): Output fails io::IoError {
-    var child = try Command.new("sample")
+    var child = try Command::new("sample")
         .stdin(.piped)
         .stdout(.piped)
         .stderr(.piped)
@@ -409,22 +409,22 @@ extern C fn eventfd(initial: c_uint, flags: c_int): c_int;
 @target::os("windows")
 fn new_event(): WaitHandle {
     unsafe {
-        return WaitHandle.from_raw(CreateEventW(0, 1, 0, 0));
+        return WaitHandle::from_raw(CreateEventW(0, 1, 0, 0));
     }
 }
 
 @target::os("linux")
 fn new_event(): WaitHandle {
     unsafe {
-        return WaitHandle.from_raw(eventfd(0, 0));
+        return WaitHandle::from_raw(eventfd(0, 0));
     }
 }
 
 fn main(): i32 {
     let event = new_event();
-    match event.wait(Duration.from_millis(10)) {
+    match event.wait(Duration::from_millis(10)) {
         ok(result) => {
-            if (result == WaitResult.timeout) {
+            if (result == WaitResult::timeout) {
                 return 0;
             }
             return 1;
@@ -507,14 +507,14 @@ import std::io;
 
 fn main() fails io::IoError {
     let p = "manual-exclusive-demo.lock";
-    var opts = OpenOptions.new();
+    var opts = OpenOptions::new();
     opts.write = true;
     opts.create_new = true;
     {
-        var f = try File.open_with(p, &opts);
+        var f = try File::open_with(p, &opts);
         try io::write_all(&mut f, "pid".bytes());
     }
-    match File.open_with(p, &opts) {
+    match File::open_with(p, &opts) {
         ok(_) => {
             try fs::remove_file(p);
             return err(io::IoError { kind: .other, code: 0 });

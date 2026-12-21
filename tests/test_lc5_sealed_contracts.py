@@ -86,12 +86,12 @@ linear struct Token {
     v: i32;
 }
 
-fn Token.consume(self: Self): i32 {
+move fn Token.consume(): i32 {
     return self.v;
 }
 
 fn main(): i32 {
-    let layout = memory::Layout.of<i32>();
+    let layout = memory::Layout::of<i32>();
     let heap = memory::Heap {};
     let block = match heap.alloc(layout) {
         ok(p) => p,
@@ -100,32 +100,32 @@ fn main(): i32 {
     unsafe {
         let p = memory::transmute<i32*>(block);
         p.write(10);
-        var u = Unique<i32>.new_unchecked(p);
+        var u = Unique<i32>::new_unchecked(p);
         if (*u.as_ptr() != 10) { return 2; }
         *u.as_mut_ptr() = 21;
 
         check_share(&u);
         let u_ptr = (move u).into_raw();
-        let u2 = Unique<i32>.new_unchecked(u_ptr);
+        let u2 = Unique<i32>::new_unchecked(u_ptr);
         let h = thread::start(fn [move u2](): i32 {
             let p2 = move u2;
             unsafe {
                 let got = *p2.as_ptr();
                 let raw = (move p2).into_raw();
-                memory::Heap {}.free(memory::transmute<u8*>(raw), memory::Layout.of<i32>());
+                memory::Heap {}.free(memory::transmute<u8*>(raw), memory::Layout::of<i32>());
                 return got;
             }
         });
         let joined = (move h).join();
         if (joined != 21) { return 3; }
 
-        let d = Unique<i32>.dangling();
+        let d = Unique<i32>::dangling();
         if (d.as_ptr().addr() != memory::align_of<i32>()) { return 4; }
         discard (move d).into_raw();
 
         // Unique<Token> accepts linear T and releases cleanly via into_raw.
         var tok_slot = Token { v: 21 };
-        let ut = Unique<Token>.new_unchecked(&raw mut tok_slot);
+        let ut = Unique<Token>::new_unchecked(&raw mut tok_slot);
         let raw_tok = (move ut).into_raw();
         let tv = (*raw_tok).v;
         discard (move tok_slot).consume();
@@ -144,7 +144,7 @@ fn main(): i32 {
 import std::memory::Unique;
 fn need_copy<T: Copy>(_x: T) {}
 fn main() {
-    let u = Unique<i32>.dangling();
+    let u = Unique<i32>::dangling();
     need_copy(u);
 }
 """,
@@ -171,7 +171,7 @@ import std::cell::Cell;
 import std::memory::Unique;
 fn need_share<T: Share>(_x: &T) {}
 fn main() {
-    let u = Unique<Cell<i32>>.dangling();
+    let u = Unique<Cell<i32>>::dangling();
     need_share(&u);
 }
 """,
@@ -186,7 +186,7 @@ import std::shared::Shared;
 import std::memory::Unique;
 fn need_transfer<T: Transfer>(_x: T) {}
 fn main() {
-    let u = Unique<Shared<i32>>.dangling();
+    let u = Unique<Shared<i32>>::dangling();
     need_transfer(move u);
 }
 """,
@@ -200,7 +200,7 @@ fn main() {
 import std::memory::Unique;
 linear struct Token { x: i32; }
 fn main() {
-    let _u = Unique<Token>.dangling();
+    let _u = Unique<Token>::dangling();
 }
 """,
             ["E0208"],
@@ -223,10 +223,10 @@ import std::collection::SmallList;
 import std::thread;
 
 linear struct Token { v: i32; }
-fn Token.consume(self: Self): i32 { return self.v; }
+move fn Token.consume(): i32 { return self.v; }
 
 fn main(): i32 {
-    var sl = SmallList<i32, 2>.new();
+    var sl = SmallList<i32, 2>::new();
     sl.push(10);
     sl.push(12);
     sl.push(20); // spills to heap Unique<i32>
@@ -238,7 +238,7 @@ fn main(): i32 {
     });
     if ((move h).join() != 42) { return 2; }
 
-    var al = ArrayList<i32>.new();
+    var al = ArrayList<i32>::new();
     al.push(19);
     al.push(23);
     let fl = (move al).freeze();
@@ -248,7 +248,7 @@ fn main(): i32 {
     if ((move h2).join() != 42) { return 3; }
 
     // ArrayListIntoIter also propagates Transfer structurally through Unique<T>.
-    var al2 = ArrayList<i32>.new();
+    var al2 = ArrayList<i32>::new();
     al2.push(40);
     al2.push(2);
     var it = (move al2).into_iter();
@@ -263,7 +263,7 @@ fn main(): i32 {
     if (tot != 42) { return 4; }
 
     // SmallList with linear Token: spill, pop back down, and destroy_empty.
-    var tl = SmallList<Token, 2>.new();
+    var tl = SmallList<Token, 2>::new();
     tl.push(Token { v: 1 });
     tl.push(Token { v: 2 });
     tl.push(Token { v: 39 });
@@ -289,8 +289,8 @@ import std::cell::Cell;
 import std::collection::SmallList;
 fn need_share<T: Share>(_x: &T) {}
 fn main() {
-    var sl = SmallList<Cell<i32>, 2>.new();
-    sl.push(Cell.new(1));
+    var sl = SmallList<Cell<i32>, 2>::new();
+    sl.push(Cell::new(1));
     need_share(&sl);
 }
 """,
@@ -305,8 +305,8 @@ import std::collection::ArrayList;
 import std::collection::FrozenList;
 fn need_share<T: Share>(_x: &T) {}
 fn main() {
-    var al = ArrayList<Cell<i32>>.new();
-    al.push(Cell.new(1));
+    var al = ArrayList<Cell<i32>>::new();
+    al.push(Cell::new(1));
     let fl = (move al).freeze();
     need_share(&fl);
 }
@@ -327,18 +327,18 @@ import std::memory::Region;
 import std::memory::StableList;
 import std::memory::arena::ArenaList;
 
-struct SlabPool impl unsafe Region {
+struct SlabPool: unsafe Region {
     buf: u8[64];
     used: Cell<usize>;
 }
 
-pub unsafe fn SlabPool.alloc_raw(self: &Self, layout: Layout): u8* fails AllocError {
+pub unsafe fn SlabPool.alloc_raw(layout: Layout): u8* fails AllocError {
     let align = layout.align();
     let size = layout.size();
     let cur = self.used.get();
     let start = (cur + align - 1) & ~(align - 1);
     if (start > 64 || size > 64 - start) {
-        return err(AllocError.out_of_memory);
+        return err(AllocError::out_of_memory);
     }
     self.used.set(start + size);
     unsafe {
@@ -346,7 +346,7 @@ pub unsafe fn SlabPool.alloc_raw(self: &Self, layout: Layout): u8* fails AllocEr
     }
 }
 
-struct UserStable impl unsafe StableList {
+struct UserStable: unsafe StableList {
     count: usize;
 }
 
@@ -359,8 +359,8 @@ fn alloc_from_region<R: Region>(region: &R, layout: Layout): u8* fails AllocErro
 fn accept_stable<ref L: StableList>(_list: &L) {}
 
 fn main(): i32 {
-    let arena = Arena.new(AllocRef.heap());
-    match alloc_from_region(&arena, Layout.of<u64>()) {
+    let arena = Arena::new(AllocRef::heap());
+    match alloc_from_region(&arena, Layout::of<u64>()) {
         ok(p) => {
             unsafe {
                 let u = memory::transmute<u64*>(p);
@@ -371,8 +371,8 @@ fn main(): i32 {
         err(_) => { return 2; }
     }
 
-    let pool = SlabPool { buf: [0; 64], used: Cell.new(0) };
-    match alloc_from_region(&pool, Layout.of<u64>()) {
+    let pool = SlabPool { buf: [0; 64], used: Cell::new(0) };
+    match alloc_from_region(&pool, Layout::of<u64>()) {
         ok(p) => {
             unsafe {
                 let u = memory::transmute<u64*>(p);
@@ -383,7 +383,7 @@ fn main(): i32 {
         err(_) => { return 4; }
     }
 
-    var al = ArenaList<i32>.new(&arena);
+    var al = ArenaList<i32>::new(&arena);
     al.push(10);
     al.push(32);
     accept_stable(&al);
@@ -403,9 +403,9 @@ fn main(): i32 {
 import std::memory::AllocError;
 import std::memory::Layout;
 import std::memory::Region;
-struct BadPool impl Region { dummy: u8; }
-fn BadPool.alloc_raw(self: &Self, _layout: Layout): u8* fails AllocError {
-    return err(AllocError.out_of_memory);
+struct BadPool: Region { dummy: u8; }
+fn BadPool.alloc_raw(_layout: Layout): u8* fails AllocError {
+    return err(AllocError::out_of_memory);
 }
 fn main() {}
 """,
@@ -416,7 +416,7 @@ fn main() {}
             "safe_impl_stable_rejected",
             """module main;
 import std::memory::StableList;
-struct BadList impl StableList { dummy: u8; }
+struct BadList: StableList { dummy: u8; }
 fn main() {}
 """,
             ["E0422"],
@@ -431,18 +431,18 @@ import std::memory::AllocError;
 import std::memory::Layout;
 import std::memory::Region;
 
-struct SlabPool impl unsafe Region {
+struct SlabPool: unsafe Region {
     buf: u8[128];
     used: Cell<usize>;
 }
 
-pub unsafe fn SlabPool.alloc_raw(self: &Self, layout: Layout): u8* fails AllocError {
+pub unsafe fn SlabPool.alloc_raw(layout: Layout): u8* fails AllocError {
     let align = layout.align();
     let size = layout.size();
     let cur = self.used.get();
     let start = (cur + align - 1) & ~(align - 1);
     if (start > 128 || size > 128 - start) {
-        return err(AllocError.out_of_memory);
+        return err(AllocError::out_of_memory);
     }
     self.used.set(start + size);
     unsafe {
@@ -460,7 +460,7 @@ fn accept_owned<T: Owned>(_v: T) {}
 fn main(): i32 {
     let owned_v = NonCopyNoDrop { val: 1 };
     accept_owned(move owned_v);
-    let pool = SlabPool { buf: [0; 128], used: Cell.new(0) };
+    let pool = SlabPool { buf: [0; 128], used: Cell::new(0) };
     let v1 = NonCopyNoDrop { val: 20 };
     let v2 = NonCopyNoDrop { val: 22 };
     let a = memory_core::region_create(&pool, move v1);
@@ -485,14 +485,14 @@ import std::memory::core as memory_core;
 import std::memory::AllocError;
 import std::memory::Layout;
 import std::memory::Region;
-struct Pool impl unsafe Region { used: Cell<usize>; }
-pub unsafe fn Pool.alloc_raw(self: &Self, _layout: Layout): u8* fails AllocError {
-    return err(AllocError.out_of_memory);
+struct Pool: unsafe Region { used: Cell<usize>; }
+pub unsafe fn Pool.alloc_raw(_layout: Layout): u8* fails AllocError {
+    return err(AllocError::out_of_memory);
 }
 struct WithDrop { v: i32; }
 drop fn WithDrop(self: &mut WithDrop) {}
 fn main() {
-    let pool = Pool { used: Cell.new(0) };
+    let pool = Pool { used: Cell::new(0) };
     discard memory_core::region_create(&pool, WithDrop { v: 1 });
 }
 """,
@@ -524,16 +524,16 @@ import std::cell::Cell;
 import std::memory::AllocError;
 import std::memory::Layout;
 import std::memory::Region;
-struct Pool impl unsafe Region { used: Cell<usize>; }
-pub unsafe fn Pool.alloc_raw(self: &Self, _layout: Layout): u8* fails AllocError {
-    return err(AllocError.out_of_memory);
+struct Pool: unsafe Region { used: Cell<usize>; }
+pub unsafe fn Pool.alloc_raw(_layout: Layout): u8* fails AllocError {
+    return err(AllocError::out_of_memory);
 }
 pub fn fake_create<R: Region, ref T: NoDrop>(_r: &R, _v: T): &mut T {
     var v = move _v;
     return &mut v;
 }
 fn main() {
-    let pool = Pool { used: Cell.new(0) };
+    let pool = Pool { used: Cell::new(0) };
     let n: i32 = 1;
     discard fake_create(&pool, &n);
 }
@@ -544,7 +544,7 @@ fn main() {
             "shared_self_mut_return_rejected",
             """module main;
 struct Pool { v: i32; }
-pub fn Pool.bad_create(self: &Self): &mut i32 from self {
+pub fn Pool.bad_create(): &mut i32 from self {
     return &mut self.v;
 }
 fn main() {}

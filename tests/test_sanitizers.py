@@ -156,7 +156,7 @@ import std::memory::Allocator;
 import std::memory::Heap;
 import std::memory::testing::Counting;
 fn trip<A: Allocator>(a: &A): i32 fails AllocError {
-    let l = try Layout.array<u8>(100);
+    let l = try Layout::array<u8>(100);
     let p = try a.alloc(l);
     var i: usize = 0;
     unsafe {
@@ -165,12 +165,12 @@ fn trip<A: Allocator>(a: &A): i32 fails AllocError {
         q.add(4999).write(1);
         i = 0;
         while (i < 100) { if (q.add(i).read() != (i as u8)) { return ok(1); } i = i + 1; }
-        a.free(q, try Layout.from_size_align(5000, 1));
+        a.free(q, try Layout::from_size_align(5000, 1));
     }
     return ok(0);
 }
 fn main(): i32 {
-    let c = Counting.new(Heap {});
+    let c = Counting::new(Heap {});
     let r = match trip(&c) { ok(v) => v, err(e) => 2, };
     if (c.live_blocks() != 0) { return 3; }
     return r;
@@ -184,7 +184,7 @@ import std::shared::Weak;
 struct Item { v: i32; }
 struct Holder { item: own Item; }
 fn main(): i32 {
-    let a = Shared.new(Holder { item: new Item { v: 7 } });
+    let a = Shared::new(Holder { item: new Item { v: 7 } });
     let b = a.clone();
     let w = b.downgrade();
     if (a.get().item.v + b.get().item.v != 14) { return 1; }
@@ -207,9 +207,9 @@ import std::collection::ArrayList;
 struct Value { v: i64; }
 struct Boxed { inner: own Value; }
 fn main(): i32 {
-    let c = AtomicShared.new(Counting.new(Heap {}));
+    let c = AtomicShared::new(Counting::new(Heap {}));
     {
-        var xs = ArrayList<Boxed>.using(AllocRef.shared(c.clone()));
+        var xs = ArrayList<Boxed>::using(AllocRef::shared(c.clone()));
         var i: i64 = 0;
         while (i < 200) { xs.push(Boxed { inner: new Value { v: i } }); i = i + 1; }
         let last = xs.pop();
@@ -239,19 +239,19 @@ import std::memory::testing::Counting;
 import std::memory::AllocRef;
 import std::shared::Shared; import std::sync::AtomicShared;
 fn trip(a: &AllocRef): i32 fails AllocError {
-    let layout = try Layout.from_size_align(16, 8);
+    let layout = try Layout::from_size_align(16, 8);
     let p = try a.alloc(layout);
     var q = p;
     unsafe { q = try a.realloc(p, layout, 64); }
-    unsafe { a.free(q, try Layout.from_size_align(64, 8)); }
+    unsafe { a.free(q, try Layout::from_size_align(64, 8)); }
     return ok(0);
 }
 fn main(): i32 {
-    let c = AtomicShared.new(Counting.new(Heap {}));
+    let c = AtomicShared::new(Counting::new(Heap {}));
     {
-        let r = AllocRef.shared(c.clone());
+        let r = AllocRef::shared(c.clone());
         if (match trip(&r) { ok(v) => false, err(e) => true, }) { return 1; }
-        let h = AllocRef.heap();
+        let h = AllocRef::heap();
         if (match trip(&h) { ok(v) => false, err(e) => true, }) { return 2; }
     }
     if (c.strong_count() != 1 || c.get().live_blocks() != 0) { return 3; }
@@ -267,9 +267,9 @@ import std::shared::Shared; import std::sync::AtomicShared;
 @layout::align(4096) struct Page { v: u8; }
 struct Pair { a: i64; b: i32; }
 fn main(): i32 {
-    let c = AtomicShared.new(Counting.new(Heap {}));
+    let c = AtomicShared::new(Counting::new(Heap {}));
     {
-        var arena = Arena.new(AllocRef.shared(c.clone()));
+        var arena = Arena::new(AllocRef::shared(c.clone()));
         var round = 0;
         while (round < 3) {
             var i: i64 = 0;
@@ -297,17 +297,17 @@ import std::shared::Shared; import std::sync::AtomicShared;
 import std::collection::ArrayList;
 import std::string::String;
 fn main(): i32 {
-    let c = AtomicShared.new(Counting.new(Heap {}));
+    let c = AtomicShared::new(Counting::new(Heap {}));
     {
-        var s = String.using(AllocRef.shared(c.clone()));
+        var s = String::using(AllocRef::shared(c.clone()));
         var i = 0;
         while (i < 300) { s.push('\\u{E9}'); s.push_str("ab"); i = i + 1; }
         if (s.len() != 1200) { return 1; }
         s.clear();
         s.push('\\u{1F600}');
-        var bytes = ArrayList<u8>.using(AllocRef.shared(c.clone()));
+        var bytes = ArrayList<u8>::using(AllocRef::shared(c.clone()));
         bytes.push(0xC3); bytes.push(0x28);
-        let bad = match String.from_utf8(move bytes) { ok(t) => false, err(e) => true, };
+        let bad = match String::from_utf8(move bytes) { ok(t) => false, err(e) => true, };
         if (!bad) { return 2; }
         let raw: u8[9] = [0x61, 0xF1, 0x80, 0x80, 0xE1, 0x80, 0xC2, 0x62, 0xF4];
         var j = 0;

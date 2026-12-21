@@ -104,6 +104,15 @@ pub struct Layout {
     pub in_closure: bool;
     // True when the current `@` directive stack holds a `task::*` or `codegen::*` entry.
     pub task_or_codegen: bool;
+    // Beta2026: true inside contexts that disallow shorthand closures (e.g. match arm guards).
+    pub disallow_shorthand: bool;
+    // Beta2026: signature flags recorded by `signature` for method / requirement / ABI checks.
+    pub sig_has_default: bool;
+    pub sig_has_pin_self: bool;
+    pub sig_has_receiver_view: bool;
+    pub sig_has_plain_self: bool;
+    // Beta2026: true inside an instance method / default interface body with implicit `self`.
+    pub implicit_self: bool;
 }
 
 /// Empty tables, ready for `parse`.
@@ -140,6 +149,12 @@ pub fn empty(): Layout {
         user_anns: false,
         in_closure: false,
         task_or_codegen: false,
+        disallow_shorthand: false,
+        sig_has_default: false,
+        sig_has_pin_self: false,
+        sig_has_receiver_view: false,
+        sig_has_plain_self: false,
+        implicit_self: false,
     };
 }
 
@@ -560,7 +575,17 @@ fn literal_argument(src: StringView, p: &mut Layout): bool {
 // `type_arguments`: `<A, B>`; a number / char literal (optionally negated) for a const parameter.
 fn type_arguments(src: StringView, p: &mut Layout) {
     mark_need(src, p, "<", angle_open);
+    if (at(src, p, ">") || (lex::code(p.tok.kind) == 3 && p.tok.end - p.tok.start > 1 && src.byte(
+        p.tok.start
+    ) == b'>')) {
+        fail(p);
+        return;
+    }
     while (p.failed == 0) {
+        if (at(src, p, ",")) {
+            fail(p);
+            return;
+        }
         if (literal_argument(src, p)) {
             if (at(src, p, "-")) {
                 mark_here(p, prefix);
@@ -610,8 +635,16 @@ fn generic_params(src: StringView, p: &mut Layout) {
             parse_type(src, p);
         } else if (eat(src, p, ":")) {
             bound(src, p);
+            if (at(src, p, "(")) {
+                fail(p);
+                return;
+            }
             while (p.failed == 0 && eat(src, p, "+")) {
                 bound(src, p);
+                if (at(src, p, "(")) {
+                    fail(p);
+                    return;
+                }
             }
         }
         // R4c c7: `<Rhs = Self>` interface parameter default.
@@ -751,29 +784,13 @@ fn type_atom(src: StringView, p: &mut Layout, outer_result: bool) {
         }
         return;
     }
-    let self_type = at(src, p, "Self");
-    let name = p.tok;
     identifier(src, p);
-    let single = at(src, p, "::") == false;
     while (p.failed == 0 && eat(src, p, "::")) {
         identifier(src, p);
     }
-    // `Self.Name` only for the one-segment path `Self` (C++ `name == "Self"`); `T.Name` for a
-    // type parameter `T` of the current fn (C++ `type_parameter_names`, c5 slice 2 D475).
+    // Beta2026: associated and module-qualified types use `::`, not `.`.
     // GE.2: stop before `.{` so `self: &mut T.{...}` leaves `.{` for the receiver-view parser.
     let rv_brace = at(src, p, ".") && spells(src, following(src, p), "{");
-    if (rv_brace == false && single && (self_type || type_parameter(src, p, name)) && eat(
-        src,
-        p,
-        "."
-    )) {
-        identifier(src, p);
-        // L10.10 (D1138): `<H: Handler>` async method operation associated type `H.m.Op`.
-        if (at(src, p, ".") && is(src, following(src, p), "Op")) {
-            take(src, p);
-            identifier(src, p);
-        }
-    }
     if (rv_brace == false && at(src, p, ".")) {
         fail(p);
         return;
@@ -1392,6 +1409,32 @@ fn skip_vis_cursor(src: StringView, t_in: lex::Token): lex::Token {
     return t;
 }
 
+fn is_receiver_mod(src: StringView, t: lex::Token): bool {
+    return spells(src, t, "mut") || spells(src, t, "move");
+}
+
+fn mod_then_fn(src: StringView, t_in: lex::Token): bool {
+    var t = t_in;
+    while (is_receiver_mod(src, t)) {
+        t = lex::next(src, t.end);
+    }
+    return spells(src, t, "fn");
+}
+
+fn is_static_fn_prefix(src: StringView, t_in: lex::Token): bool {
+    var t = lex::next(src, t_in.end);
+    if (spells(src, t, "const")) {
+        t = lex::next(src, t.end);
+    }
+    if (spells(src, t, "async")) {
+        t = lex::next(src, t.end);
+    }
+    if (spells(src, t, "unsafe")) {
+        t = lex::next(src, t.end);
+    }
+    return mod_then_fn(src, t);
+}
+
 // C++ `directive_attachable` + the attach kind of the declaration at the current token;
 // 0 = no directive attaches (E0801 before it parses).
 fn directive_target(src: StringView, p: &mut Layout): u64 {
@@ -1457,11 +1500,20 @@ fn directive_target(src: StringView, p: &mut Layout): u64 {
     ))) {
         return (to_static as u64) | to_module_static;
     }
-    if (spells(src, t, "fn") || (spells(src, t, "unsafe") && spells(src, second, "fn"))) {
-        return to_function as u64;
-    }
-    if (p.task_or_codegen && user_annotation_attachable(src, p)) {
-        return to_function as u64;
+    if (user_annotation_attachable(src, p)) {
+        var ft = t;
+        if (spells(src, ft, "const")) {
+            ft = lex::next(src, ft.end);
+        }
+        if (spells(src, ft, "async")) {
+            ft = lex::next(src, ft.end);
+        }
+        if (spells(src, ft, "unsafe")) {
+            ft = lex::next(src, ft.end);
+        }
+        if (mod_then_fn(src, ft)) {
+            return to_function as u64;
+        }
     }
     return 0;
 }
@@ -1504,6 +1556,9 @@ fn user_annotation_attachable(src: StringView, p: &mut Layout): bool {
         ft = lex::next(src, ft.end);
     }
     if (spells(src, ft, "unsafe")) {
+        ft = lex::next(src, ft.end);
+    }
+    if (is_receiver_mod(src, ft)) {
         ft = lex::next(src, ft.end);
     }
     return spells(src, ft, "fn");
@@ -1867,6 +1922,50 @@ fn gated_part(src: StringView, p: &mut Layout) {
     p.user_anns = outer_user;
 }
 
+// Beta2026 parameter default value: literal, signed numeric literal, `null`, named constant path,
+// or payload-free contextual variant (`.name`). Must end at `,` or `)`.
+fn param_default(src: StringView, p: &mut Layout) {
+    let kind = lex::code(p.tok.kind);
+    if (kind == 1 || kind == 2 || kind == 6 || at(src, p, "true") || at(src, p, "false") || at(
+        src,
+        p,
+        "null"
+    )) {
+        take(src, p);
+    } else if (kind == 5) {
+        let first = src.byte(p.tok.start);
+        if (first != b'"' && first != b'c' && first != b'w' && first != b'b') {
+            fail(p);
+            return;
+        }
+        take(src, p);
+    } else if (at(src, p, "-")) {
+        mark_here(p, prefix);
+        take(src, p);
+        let nkind = lex::code(p.tok.kind);
+        if (nkind != 1 && nkind != 2) {
+            fail(p);
+            return;
+        }
+        take(src, p);
+    } else if (at(src, p, ".")) {
+        mark_here(p, prefix);
+        take(src, p);
+        identifier(src, p);
+    } else if (kind == 0 && reserved(src, p) == false) {
+        identifier(src, p);
+        while (p.failed == 0 && eat(src, p, "::")) {
+            identifier(src, p);
+        }
+    } else {
+        fail(p);
+        return;
+    }
+    if (p.failed == 0 && at(src, p, ",") == false && at(src, p, ")") == false) {
+        fail(p);
+    }
+}
+
 fn signature(src: StringView, p: &mut Layout) {
     let from = p.tok.start;
     let generic = at(src, p, "<");
@@ -1879,6 +1978,11 @@ fn signature(src: StringView, p: &mut Layout) {
     }
     mark_need(src, p, "(", list);
     p.variadic = false;
+    p.sig_has_default = false;
+    p.sig_has_pin_self = false;
+    p.sig_has_receiver_view = false;
+    p.sig_has_plain_self = false;
+    var saw_default = false;
     p.sig_params.clear();
     if (at(src, p, ")") == false) {
         while (p.failed == 0) {
@@ -1890,11 +1994,13 @@ fn signature(src: StringView, p: &mut Layout) {
                 break;
             }
             // R5.8a (D615): contextual `params` before a parameter name (C++ `signature`).
+            var is_params = false;
             if (at(src, p, "params")) {
                 let n = following(src, p);
                 if (lex::code(n.kind) == 0 && reserved_token(src, n) == false) {
                     take(src, p);
                     p.variadic = true;
+                    is_params = true;
                 }
             }
             // L10.4: contextual `pin` parameter modifier (`pin self`, `pin slot`, `pin var slot`).
@@ -1917,16 +2023,23 @@ fn signature(src: StringView, p: &mut Layout) {
                 let n = following(src, p);
                 if (lex::code(n.kind) == 0 && reserved_token(src, n) == false) {
                     take(src, p);
+                    saw_pin = true;
                 }
             }
-            p.sig_params.push(p.tok);
+            let param_name = p.tok;
+            let param_index = p.sig_params.len();
+            let is_self = is(src, param_name, "self");
+            p.sig_params.push(param_name);
             identifier(src, p);
             var type_start = p.tok;
+            var has_rv = false;
             if (p.in_closure == false || at(src, p, ":")) {
                 need(src, p, ":");
                 type_start = p.tok;
                 parse_type(src, p);
                 if (p.failed == 0 && at(src, p, ".") && spells(src, following(src, p), "{")) {
+                    has_rv = true;
+                    p.sig_has_receiver_view = true;
                     take(src, p);
                     mark_need(src, p, "{", list);
                     if (at(src, p, "}") == false) {
@@ -1949,13 +2062,32 @@ fn signature(src: StringView, p: &mut Layout) {
                     need(src, p, "}");
                 }
             }
+            if (is_self) {
+                if (param_index == 0 && saw_pin) {
+                    p.sig_has_pin_self = true;
+                } else if (has_rv == false) {
+                    p.sig_has_plain_self = true;
+                }
+            }
             // C++ E0124: a `params` type is exactly `Slice<T>` (not `SliceMut<T>`, no suffix).
-            if (p.variadic && (spells(src, type_start, "Slice") == false || spells(
+            if (is_params && (spells(src, type_start, "Slice") == false || spells(
                 src,
                 lex::next(src, type_start.end),
                 "<"
             ) == false || src.byte(p.last_end - 1) != b'>')) {
                 fail(p);
+            }
+            if (eat(src, p, "=")) {
+                if (p.in_closure || is_self || is_params || p.variadic) {
+                    fail(p);
+                    return;
+                }
+                param_default(src, p);
+                saw_default = true;
+                p.sig_has_default = true;
+            } else if (saw_default) {
+                fail(p);
+                return;
             }
             if (eat(src, p, ",") == false || at(src, p, ")")) {
                 break;
@@ -2004,8 +2136,8 @@ fn variant_fields(src: StringView, p: &mut Layout) {
     }
 }
 
-// IS1 C2 (C++ `conformance_list`): `[unsafe] [not] I<..> {, [unsafe] [not] I<..>}` after `impl`.
-fn conformance_list(src: StringView, p: &mut Layout) {
+// IS1 C2 (C++ `conformance_list`): `[unsafe] [not] I<..> [(field)] {, ...}`.
+fn conformance_list(src: StringView, p: &mut Layout, allow_delegation: bool) {
     while (p.failed == 0) {
         let saw_unsafe = eat(src, p, "unsafe");
         let saw_not = eat(src, p, "not");
@@ -2014,6 +2146,30 @@ fn conformance_list(src: StringView, p: &mut Layout) {
             return;
         }
         parse_type(src, p);
+        if (at(src, p, "(")) {
+            if (allow_delegation == false || saw_not) {
+                fail(p);
+                return;
+            }
+            take(src, p);
+            if (at(src, p, ")") || at(src, p, "self")) {
+                fail(p);
+                return;
+            }
+            identifier(src, p);
+            if (at(src, p, ",") || at(src, p, ".") || at(src, p, "::") || at(src, p, "(") || at(
+                src,
+                p,
+                "["
+            )) {
+                fail(p);
+                return;
+            }
+            need(src, p, ")");
+        } else if (allow_delegation && at(src, p, "via")) {
+            fail(p);
+            return;
+        }
         if (eat(src, p, ",") == false) {
             break;
         }
@@ -2021,7 +2177,7 @@ fn conformance_list(src: StringView, p: &mut Layout) {
 }
 
 // C++ `qualifier_follows`: at a `<` after a receiver segment, true when its matching `>` is
-// followed by `.` (`fn Vec3.Mul<f32>.mul`), false for a method's generics (`fn Pair.m<C>(`).
+// followed by `.` or `::` (`fn Vec3::Mul<f32>.mul`, `fn Pair<T>::make`), false for generics.
 fn qualifier_follows(src: StringView, p: &mut Layout): bool {
     var depth: i64 = 0;
     var t = p.tok;
@@ -2049,7 +2205,8 @@ fn qualifier_follows(src: StringView, p: &mut Layout): bool {
                 return false;
             }
             if (depth == 0) {
-                return is(src, lex::next(src, t.end), ".");
+                let next = lex::next(src, t.end);
+                return is(src, next, ".") || is(src, next, "::");
             }
         }
         t = lex::next(src, t.end);
@@ -2103,7 +2260,7 @@ fn owner_bounded(src: StringView, p: &mut Layout): bool {
     return false;
 }
 
-// C++ `receiver_tail`: `. [iface_ref .] name` after a receiver path.
+// C++ `receiver_tail`: `.name` in Beta2026 (interface qualifiers use `::`, not `.`).
 fn receiver_tail(src: StringView, p: &mut Layout) {
     need(src, p, ".");
     member_name(src, p);
@@ -2118,21 +2275,30 @@ fn receiver_tail(src: StringView, p: &mut Layout) {
     ) == false)) {
         return;
     }
-    if (at(src, p, "<")) {
-        type_arguments(src, p);
-    }
-    need(src, p, ".");
-    member_name(src, p);
+    fail(p);
 }
 
 fn enum_declaration(src: StringView, p: &mut Layout) {
     identifier(src, p);
     generic_params(src, p);
     if (eat(src, p, ":")) {
-        parse_type(src, p);
-    }
-    if (eat(src, p, "impl")) {
-        conformance_list(src, p);
+        if (at(src, p, "unsafe") || at(src, p, "not")) {
+            conformance_list(src, p, false);
+        } else {
+            parse_type(src, p);
+            if (at(src, p, "(")) {
+                fail(p);
+                return;
+            }
+            if (eat(src, p, "impl")) {
+                conformance_list(src, p, false);
+            } else if (eat(src, p, ",")) {
+                conformance_list(src, p, false);
+            }
+        }
+    } else if (at(src, p, "impl")) {
+        fail(p);
+        return;
     }
     mark_need(src, p, "{", enumeration);
     while (p.failed == 0 && at(src, p, "}") == false) {
@@ -2171,7 +2337,7 @@ fn c_enum_declaration(src: StringView, p: &mut Layout) {
         parse_type(src, p);
     }
     if (eat(src, p, "impl")) {
-        conformance_list(src, p);
+        conformance_list(src, p, false);
     }
     mark_need(src, p, "{", enumeration);
     while (p.failed == 0 && at(src, p, "}") == false) {
@@ -2195,8 +2361,12 @@ fn struct_declaration(src: StringView, p: &mut Layout, c_record: bool, is_union:
     let generic = at(src, p, "<");
     generic_params(src, p);
     let until = p.last_end;
-    if (eat(src, p, "impl")) {
-        conformance_list(src, p);
+    if (eat(src, p, ":")) {
+        conformance_list(src, p, is_union == false);
+    }
+    if (at(src, p, "impl")) {
+        fail(p);
+        return;
     }
     mark_need(src, p, "{", members);
     // RF2.d.2 (F-030): field types may project the struct's params (`B.Device`).
@@ -2263,6 +2433,22 @@ fn interface_declaration(src: StringView, p: &mut Layout) {
     let generic = at(src, p, "<");
     generic_params(src, p);
     let until = p.last_end;
+    if (eat(src, p, ":")) {
+        if (at(src, p, "{")) {
+            fail(p);
+            return;
+        }
+        while (p.failed == 0) {
+            parse_type(src, p);
+            if (at(src, p, "(") || at(src, p, "+")) {
+                fail(p);
+                return;
+            }
+            if (eat(src, p, ",") == false) {
+                break;
+            }
+        }
+    }
     mark_need(src, p, "{", members);
     let outer_start = p.owner_start;
     let outer_end = p.owner_end;
@@ -2289,36 +2475,95 @@ fn interface_declaration(src: StringView, p: &mut Layout) {
             parse_type(src, p);
             need(src, p, ";");
         } else {
+            if (at(src, p, "static") && is_static_fn_prefix(src, p.tok)) {
+                fail(p);
+                return;
+            }
             var req_async = false;
             let async_next = lex::next(src, p.tok.end);
-            if (spells(src, p.tok, "async") && (spells(src, async_next, "fn") || spells(
+            if (spells(src, p.tok, "async") && (mod_then_fn(src, async_next) || (spells(
                 src,
                 async_next,
                 "unsafe"
-            ))) {
+            ) && mod_then_fn(src, lex::next(src, async_next.end))))) {
                 take(src, p);
                 req_async = true;
             }
-            eat(src, p, "unsafe"); // R5.2: `unsafe fn free(...)` requirement
-            if (req_async == false && spells(src, p.tok, "async") && spells(
+            eat(src, p, "unsafe");
+            if (req_async == false && spells(src, p.tok, "async") && mod_then_fn(
                 src,
-                lex::next(src, p.tok.end),
-                "fn"
+                lex::next(src, p.tok.end)
             )) {
                 take(src, p);
             }
+            var req_has_mod = false;
+            if (is_receiver_mod(src, p.tok) && mod_then_fn(src, p.tok)) {
+                take(src, p);
+                if (is_receiver_mod(src, p.tok)) {
+                    fail(p);
+                    return;
+                }
+                req_has_mod = true;
+            }
             need(src, p, "fn");
+            let req_name = p.tok;
             identifier(src, p);
+            var req_assoc = false;
+            if (eat(src, p, "::")) {
+                if (is(src, req_name, "Self") == false || req_has_mod) {
+                    fail(p);
+                    return;
+                }
+                member_name(src, p);
+                req_assoc = true;
+            }
             signature(src, p);
+            if (p.sig_has_default || p.sig_has_receiver_view) {
+                fail(p);
+                return;
+            }
+            if (req_assoc == false) {
+                if (p.sig_has_pin_self) {
+                    if (req_has_mod) {
+                        fail(p);
+                        return;
+                    }
+                } else if (p.sig_has_plain_self) {
+                    fail(p);
+                    return;
+                }
+            }
             if (at(src, p, "{")) {
                 // Default interface method body (`no ';'`).
                 let outer_locals = p.locals.len();
+                let saved_implicit_self = p.implicit_self;
+                p.implicit_self = req_assoc == false && p.sig_has_pin_self == false;
                 var s: usize = 0;
                 while (s < p.sig_params.len()) {
                     p.locals.push(p.sig_params[s]);
                     s += 1;
                 }
                 block_stmt(src, p);
+                p.implicit_self = saved_implicit_self;
+                if (p.locals.len() > outer_locals) {
+                    p.locals.truncate(outer_locals);
+                }
+            } else if (eat(src, p, "=>")) {
+                if (at(src, p, "{")) {
+                    fail(p);
+                    return;
+                }
+                let outer_locals = p.locals.len();
+                let saved_implicit_self = p.implicit_self;
+                p.implicit_self = req_assoc == false && p.sig_has_pin_self == false;
+                var s: usize = 0;
+                while (s < p.sig_params.len()) {
+                    p.locals.push(p.sig_params[s]);
+                    s += 1;
+                }
+                expression(src, p, 1, true, false);
+                need(src, p, ";");
+                p.implicit_self = saved_implicit_self;
                 if (p.locals.len() > outer_locals) {
                     p.locals.truncate(outer_locals);
                 }
@@ -2338,13 +2583,21 @@ fn interface_declaration(src: StringView, p: &mut Layout) {
 // IS1 C4 / SA.11: `impl I for T { .. }` is no declaration (no special C++ code since SA.11):
 // `impl` is reserved, so it falls to the `fn` path and fails like C++ refuses it.
 fn declaration(src: StringView, p: &mut Layout) {
-    // L-7 slice 3: `[pub] const fn f(..)` is a function evaluable at compile time.
-    if (at(src, p, "const") && spells(src, following(src, p), "fn")) {
+    // L-7 slice 3: `[pub] const [mut|move] fn f(..)` is a function evaluable at compile time.
+    if (at(src, p, "const") && mod_then_fn(src, following(src, p))) {
         take(src, p);
     } else if (eat(src, p, "const")) {
         identifier(src, p);
-        if (eat(src, p, ".")) {
-            identifier(src, p); // R4-11: `const T.NAME: U = ..;` conformance constant
+        if (at(src, p, ".")) {
+            fail(p);
+            return;
+        }
+        while (p.failed == 0 && eat(src, p, "::")) {
+            identifier(src, p);
+        }
+        if (at(src, p, ".")) {
+            fail(p);
+            return;
         }
         need(src, p, ":");
         parse_type(src, p);
@@ -2356,27 +2609,119 @@ fn declaration(src: StringView, p: &mut Layout) {
     if (eat(src, p, "type")) {
         let owner = p.tok;
         identifier(src, p);
-        // C++ `owner_args_at`: written owner args (`type H<T>.I.Name`, E0419 in the checker)
-        // stay as type arguments, like a plain `fn Owner<T>.m`.
+        if (at(src, p, ".")) {
+            fail(p);
+            return;
+        }
         let owner_args = owner_args_follow(src, p);
         if (owner_args) {
             type_arguments(src, p);
-        }
-        if (at(src, p, ".") || at(src, p, "::")) {
-            // IS1 C2: `type T.Name = X;`, `type T.I<A>.Name = X;`, `type q::Sq.Name = X;`.
-            var qualified = false;
-            while (p.failed == 0 && owner_args == false && eat(src, p, "::")) {
-                qualified = true;
-                identifier(src, p);
+            if (at(src, p, ".")) {
+                fail(p);
+                return;
             }
-            if (owner_args == false && owner_args_follow(src, p)) {
+            need(src, p, "::");
+            identifier(src, p);
+            if (at(src, p, "<") && qualifier_follows(src, p)) {
                 type_arguments(src, p);
+                if (at(src, p, ".")) {
+                    fail(p);
+                    return;
+                }
+                need(src, p, "::");
+                identifier(src, p);
+            } else if (at(src, p, "::")) {
+                while (p.failed == 0 && eat(src, p, "::")) {
+                    identifier(src, p);
+                    if (at(src, p, "<") && qualifier_follows(src, p)) {
+                        break;
+                    }
+                }
+                if (at(src, p, "<") && qualifier_follows(src, p)) {
+                    type_arguments(src, p);
+                    if (at(src, p, ".")) {
+                        fail(p);
+                        return;
+                    }
+                    need(src, p, "::");
+                    identifier(src, p);
+                }
             }
-            receiver_tail(src, p);
+            if (at(src, p, ".")) {
+                fail(p);
+                return;
+            }
             need(src, p, "=");
             p.owner_start = 0;
             p.owner_end = 0;
-            if (qualified == false) {
+            owner_params(src, p, owner);
+            parse_type(src, p);
+            p.owner_start = 0;
+            p.owner_end = 0;
+            need(src, p, ";");
+            return;
+        }
+        if (at(src, p, "::")) {
+            var seg_count: usize = 1;
+            while (p.failed == 0 && eat(src, p, "::")) {
+                identifier(src, p);
+                seg_count += 1;
+                if (at(src, p, "<") && qualifier_follows(src, p)) {
+                    break;
+                }
+            }
+            if (at(src, p, "<") && qualifier_follows(src, p)) {
+                if (owner_bounded(src, p)) {
+                    type_arguments(src, p);
+                    if (at(src, p, ".")) {
+                        fail(p);
+                        return;
+                    }
+                    need(src, p, "::");
+                    identifier(src, p);
+                    if (at(src, p, "<") && qualifier_follows(src, p)) {
+                        type_arguments(src, p);
+                        if (at(src, p, ".")) {
+                            fail(p);
+                            return;
+                        }
+                        need(src, p, "::");
+                        identifier(src, p);
+                    } else if (at(src, p, "::")) {
+                        while (p.failed == 0 && eat(src, p, "::")) {
+                            identifier(src, p);
+                            if (at(src, p, "<") && qualifier_follows(src, p)) {
+                                break;
+                            }
+                        }
+                        if (at(src, p, "<") && qualifier_follows(src, p)) {
+                            type_arguments(src, p);
+                            if (at(src, p, ".")) {
+                                fail(p);
+                                return;
+                            }
+                            need(src, p, "::");
+                            identifier(src, p);
+                        }
+                    }
+                } else {
+                    type_arguments(src, p);
+                    if (at(src, p, ".")) {
+                        fail(p);
+                        return;
+                    }
+                    need(src, p, "::");
+                    identifier(src, p);
+                }
+            }
+            if (at(src, p, ".")) {
+                fail(p);
+                return;
+            }
+            need(src, p, "=");
+            p.owner_start = 0;
+            p.owner_end = 0;
+            if (seg_count == 2) {
                 owner_params(src, p, owner);
             }
             parse_type(src, p);
@@ -2486,6 +2831,10 @@ fn declaration(src: StringView, p: &mut Layout) {
     )) {
         eat(src, p, "thread_local");
     }
+    if (at(src, p, "static") && is_static_fn_prefix(src, p.tok)) {
+        fail(p);
+        return;
+    }
     if (eat(src, p, "static") || eat(src, p, "var") || eat(src, p, "let")) {
         identifier(src, p);
         if (eat(src, p, ":")) {
@@ -2505,16 +2854,18 @@ fn declaration(src: StringView, p: &mut Layout) {
             parse_type(src, p);
         }
         need(src, p, "impl");
-        conformance_list(src, p);
+        conformance_list(src, p, false);
         need(src, p, ";");
         return;
     }
     // R6a.1 (C++ module loop): `extern C fn f(..): R;`, `export C [unsafe] fn f(..) {..}`.
     var imported = false;
+    var c_abi = false;
     if ((at(src, p, "extern") || at(src, p, "export")) && lex::code(
         lex::next(src, p.tok.end).kind
     ) == 0) {
         imported = at(src, p, "extern");
+        c_abi = true;
         take(src, p);
         if (abi_word(src, p.tok) == false) {
             fail(p); // C++ E0608: an ABI name (H6.1)
@@ -2535,35 +2886,183 @@ fn declaration(src: StringView, p: &mut Layout) {
             need(src, p, ";");
             return;
         }
+        var check_tok = p.tok;
+        if (spells(src, check_tok, "unsafe")) {
+            check_tok = lex::next(src, check_tok.end);
+        }
+        if (is_receiver_mod(src, check_tok) && mod_then_fn(src, check_tok)) {
+            fail(p);
+            return;
+        }
     }
     let destructor = eat(src, p, "drop");
-    eat(src, p, "unsafe");
-    // R9 (C++ parser): `[unsafe] async fn` before `fn`.
-    if (spells(src, p.tok, "async") && spells(src, lex::next(src, p.tok.end), "fn")) {
+    var written_unsafe = false;
+    if (at(src, p, "unsafe") && mod_then_fn(src, lex::next(src, p.tok.end))) {
         take(src, p);
+        written_unsafe = true;
+    }
+    // R9 (C++ parser): `[unsafe] async [unsafe] [mut|move] fn`.
+    if (spells(src, p.tok, "async") && (mod_then_fn(src, lex::next(src, p.tok.end)) || (spells(
+        src,
+        lex::next(src, p.tok.end),
+        "unsafe"
+    ) && mod_then_fn(src, lex::next(src, lex::next(src, p.tok.end).end))))) {
+        take(src, p);
+    }
+    if (written_unsafe == false && at(src, p, "unsafe") && mod_then_fn(
+        src,
+        lex::next(src, p.tok.end)
+    )) {
+        take(src, p);
+    }
+    var has_receiver_mod = false;
+    if (is_receiver_mod(src, p.tok) && mod_then_fn(src, p.tok)) {
+        take(src, p);
+        if (is_receiver_mod(src, p.tok)) {
+            fail(p);
+            return;
+        }
+        has_receiver_mod = true;
     }
     need(src, p, "fn");
     let owner = p.tok;
-    path(src, p);
-    // R5c.1 (D-R5c.11): `fn Slice<T: ops::Eq>.eq` re-spells the owner's params with bounds;
-    // a plain `fn Owner<T>.m` keeps type arguments (C++ `bounded_owner_args`).
-    if (owner_args_follow(src, p)) {
-        if (owner_bounded(src, p)) {
-            generic_params(src, p);
-        } else {
-            type_arguments(src, p);
+    identifier(src, p);
+    var seg_count: usize = 1;
+    var stopped_at_args = false;
+    while (p.failed == 0 && eat(src, p, "::")) {
+        let next_tok = lex::next(src, p.tok.end);
+        let allow_new = at(src, p, "new") && (is(src, next_tok, "::") == false && is(
+            src,
+            next_tok,
+            "."
+        ) == false);
+        if (allow_new) {
+            member_name(src, p);
+            seg_count += 1;
+            break;
+        }
+        identifier(src, p);
+        seg_count += 1;
+        if (at(src, p, "<") && qualifier_follows(src, p)) {
+            stopped_at_args = true;
+            break;
         }
     }
     p.owner_start = 0;
     p.owner_end = 0;
-    if (destructor || at(src, p, ".")) {
-        owner_params(src, p, owner); // RF2.d.2: the owner's params project too
-    }
-    if (at(src, p, ".")) {
+    var is_instance_method = false;
+    var is_assoc_syntax = false;
+    if (at(src, p, "<") && (stopped_at_args || seg_count == 1)) {
+        if (owner_args_follow(src, p)) {
+            let is_bounded = owner_bounded(src, p);
+            if (seg_count == 1 || is_bounded) {
+                if (is_bounded) {
+                    generic_params(src, p);
+                } else {
+                    type_arguments(src, p);
+                }
+                owner_params(src, p, owner);
+                if (at(src, p, ".")) {
+                    receiver_tail(src, p);
+                    is_instance_method = true;
+                } else if (eat(src, p, "::")) {
+                    member_name(src, p);
+                    if (at(src, p, "<") && qualifier_follows(src, p)) {
+                        type_arguments(src, p);
+                        if (eat(src, p, "::")) {
+                            is_assoc_syntax = true;
+                        } else {
+                            need(src, p, ".");
+                            is_instance_method = true;
+                        }
+                        member_name(src, p);
+                    } else if (eat(src, p, ".")) {
+                        member_name(src, p);
+                        is_instance_method = true;
+                    } else if (at(src, p, "::")) {
+                        while (p.failed == 0 && eat(src, p, "::")) {
+                            member_name(src, p);
+                            if (at(src, p, "<") && qualifier_follows(src, p)) {
+                                break;
+                            }
+                        }
+                        if (at(src, p, "<") && qualifier_follows(src, p)) {
+                            type_arguments(src, p);
+                            if (eat(src, p, "::")) {
+                                is_assoc_syntax = true;
+                            } else {
+                                need(src, p, ".");
+                                is_instance_method = true;
+                            }
+                            member_name(src, p);
+                        } else if (eat(src, p, ".")) {
+                            member_name(src, p);
+                            is_instance_method = true;
+                        } else {
+                            is_assoc_syntax = true;
+                        }
+                    } else {
+                        is_assoc_syntax = true;
+                    }
+                } else {
+                    fail(p);
+                    return;
+                }
+            } else {
+                type_arguments(src, p);
+                if (eat(src, p, "::")) {
+                    is_assoc_syntax = true;
+                } else {
+                    need(src, p, ".");
+                    is_instance_method = true;
+                }
+                member_name(src, p);
+                owner_params(src, p, owner);
+            }
+        } else if (seg_count > 1) {
+            is_assoc_syntax = true;
+            owner_params(src, p, owner);
+        }
+    } else if (at(src, p, ".")) {
+        owner_params(src, p, owner);
         receiver_tail(src, p);
+        is_instance_method = true;
+    } else if (seg_count > 1) {
+        is_assoc_syntax = true;
+        owner_params(src, p, owner);
+    }
+    if (destructor) {
+        owner_params(src, p, owner);
+        if (has_receiver_mod) {
+            fail(p);
+            return;
+        }
+    } else if (has_receiver_mod && (is_instance_method == false || c_abi)) {
+        fail(p);
+        return;
+    }
+    if (at(src, p, ".") || at(src, p, "::")) {
+        fail(p);
+        return;
     }
     signature(src, p);
+    if (c_abi && p.sig_has_default) {
+        fail(p);
+        return;
+    }
+    if (is_instance_method && destructor == false && c_abi == false && is_assoc_syntax == false) {
+        if (p.sig_has_receiver_view || p.sig_has_pin_self) {
+            if (has_receiver_mod) {
+                fail(p);
+                return;
+            }
+        } else if (p.sig_has_plain_self) {
+            fail(p);
+            return;
+        }
+    }
     p.locals.clear();
+    p.implicit_self = is_instance_method && destructor == false && c_abi == false && is_assoc_syntax == false && p.sig_has_receiver_view == false && p.sig_has_pin_self == false;
     var s: usize = 0;
     while (s < p.sig_params.len()) {
         p.locals.push(p.sig_params[s]);
@@ -2575,6 +3074,7 @@ fn declaration(src: StringView, p: &mut Layout) {
     } else if (eat(src, p, "=>")) {
         // R4b b2 (C++ `Parser::expression_body`): `=> e;`; `=> {` is E0003.
         if (at(src, p, "{")) {
+            p.implicit_self = false;
             fail(p);
             return;
         }
@@ -2583,6 +3083,7 @@ fn declaration(src: StringView, p: &mut Layout) {
     } else {
         block_stmt(src, p);
     }
+    p.implicit_self = false;
     p.params_end = 0;
     p.owner_start = 0;
     p.owner_end = 0;
@@ -2658,6 +3159,8 @@ pub fn parse(src: StringView, p: &mut Layout) {
     p.in_cast = false;
     p.const_pointer = false;
     p.user_anns = false;
+    p.disallow_shorthand = false;
+    p.implicit_self = false;
     p.tok = lex::next(src, lex::first(src));
     if (lex::code(p.tok.kind) == 7) {
         lex_fail(p);
@@ -2778,6 +3281,8 @@ const shape_variant: u32 = 5;
 const shape_closure: u32 = 6;
 // A dereference `*x` or an index `a[i]`: with a name / member, what C++ assigns to (E0106).
 const shape_place: u32 = 7;
+// A parenthesized name path `(a)`: keeps Name behavior for `{` / `.` / assignment, forbids `::`.
+const shape_paren_name: u32 = 8;
 
 // R4d d2 (C++ `Parser::closure_literal`), after `fn`: `(params): R { .. }` / `=> e` (no `;`).
 // R4d d4: an optional `[move a, move b]` capture list; type parameters E0003.
@@ -2789,7 +3294,12 @@ fn closure_literal(src: StringView, p: &mut Layout) {
             let name = p.tok;
             identifier(src, p);
             // C++ E0100 (names no enclosing parameter or local) / E0003 (captured twice).
-            if (p.failed == 0 && (named(src, name, &p.locals) == false || named(
+            let in_locals = named(src, name, &p.locals) || (p.implicit_self && is(
+                src,
+                name,
+                "self"
+            ));
+            if (p.failed == 0 && (in_locals == false || named(
                 src,
                 name,
                 &moves
@@ -2885,21 +3395,28 @@ fn precedence(src: StringView, p: &mut Layout): u32 {
     return 0;
 }
 
-// `initializer`: after its `{` (already marked List and taken): `name: expr, ... [..]` up to `}`.
+// `initializer`: after its `{` (already marked List and taken): `name[: expr], ... [..]` up to `}`.
 fn initializer(src: StringView, p: &mut Layout) {
+    let saved_ds = p.disallow_shorthand;
+    p.disallow_shorthand = false;
     if (at(src, p, "}") == false) {
         while (p.failed == 0) {
             if (eat(src, p, "..")) {
                 break;
             }
             identifier(src, p);
-            need(src, p, ":");
-            expression(src, p, 1, true, false);
+            if (at(src, p, ":") == false && (at(src, p, ",") || at(src, p, "}"))) {
+                // Beta2026 field shorthand: `{ x }` == `{ x: x }`.
+            } else {
+                need(src, p, ":");
+                expression(src, p, 1, true, false);
+            }
             if (eat(src, p, ",") == false || at(src, p, "}")) {
                 break;
             }
         }
     }
+    p.disallow_shorthand = saved_ds;
     need(src, p, "}");
 }
 
@@ -2926,10 +3443,15 @@ fn match_arm(src: StringView, p: &mut Layout): bool {
     let outer_locals = p.locals.len();
     match_pattern(src, p);
     if (eat(src, p, "if")) { // L8 (D649) guard; C++ `arm->guard = expr(1, false)`
+        let saved_ds = p.disallow_shorthand;
+        p.disallow_shorthand = true;
         expression(src, p, 1, false, false);
+        p.disallow_shorthand = saved_ds;
     }
     need(src, p, "=>");
     let block = at(src, p, "{");
+    let saved_ds = p.disallow_shorthand;
+    p.disallow_shorthand = false;
     if (block) {
         block_stmt(src, p);
         eat(src, p, ",");
@@ -2937,6 +3459,7 @@ fn match_arm(src: StringView, p: &mut Layout): bool {
         expression(src, p, 1, true, false);
         need(src, p, ",");
     }
+    p.disallow_shorthand = saved_ds;
     // Captures see pattern bindings in this arm's guard and body only.
     p.locals.truncate(outer_locals);
     return block;
@@ -2950,6 +3473,60 @@ fn typed_struct_pattern_follows(src: StringView, p: &mut Layout): bool {
         next,
         "<"
     ));
+}
+
+// Beta2026: `Type::Variant` / `mod::Enum::Variant` pattern prefix.
+fn qualified_variant_pattern_follows(src: StringView, p: &mut Layout): bool {
+    return lex::code(p.tok.kind) == 0 && reserved(src, p) == false && is(
+        src,
+        following(src, p),
+        "::"
+    );
+}
+
+// Beta2026: `C++ QualifiedStructPatternFollows`: qualified path ending in `<` or `{ .. }`.
+fn qualified_struct_pattern_follows(src: StringView, p: &mut Layout): bool {
+    if (lex::code(p.tok.kind) != 0 || reserved(src, p)) {
+        return false;
+    }
+    var t = lex::next(src, p.tok.end);
+    var has_qual = false;
+    while (is(src, t, "::")) {
+        let n = lex::next(src, t.end);
+        if (lex::code(n.kind) != 0) {
+            break;
+        }
+        has_qual = true;
+        t = lex::next(src, n.end);
+    }
+    if (has_qual == false || lex::code(t.kind) == 4) {
+        return false;
+    }
+    if (is(src, t, "<")) {
+        return true;
+    }
+    if (is(src, t, "{") == false) {
+        return false;
+    }
+    var depth: usize = 1;
+    var prev = t;
+    t = lex::next(src, t.end);
+    while (lex::code(t.kind) != 4 && lex::code(t.kind) != 7) {
+        if (depth == 1 && is(src, t, "..") && (is(src, prev, "{") || is(src, prev, ","))) {
+            return true;
+        }
+        if (is(src, t, "{") || is(src, t, "(") || is(src, t, "[")) {
+            depth += 1;
+        } else if (is(src, t, "}") || is(src, t, ")") || is(src, t, "]")) {
+            depth -= 1;
+            if (depth == 0) {
+                break;
+            }
+        }
+        prev = t;
+        t = lex::next(src, t.end);
+    }
+    return false;
 }
 
 // `ok(` / `err(`: the positional result variant form (C++ `result_pattern_follows`).
@@ -3022,6 +3599,25 @@ fn sub_match_pattern(src: StringView, p: &mut Layout) {
         need(src, p, ")");
         if (arity == 0 || (arity == 1 && rest == false)) {
             fail(p);
+        }
+        p.depth -= 1;
+        return;
+    }
+    if (qualified_variant_pattern_follows(src, p) && qualified_struct_pattern_follows(
+        src,
+        p
+    ) == false) {
+        path(src, p);
+        if (at(src, p, "{")) {
+            mark_here(p, list);
+            take(src, p);
+            while (p.failed == 0 && at(src, p, "}") == false) {
+                pattern_field(src, p);
+                if (eat(src, p, ",") == false) {
+                    break;
+                }
+            }
+            need(src, p, "}");
         }
         p.depth -= 1;
         return;
@@ -3116,7 +3712,10 @@ fn match_pattern(src: StringView, p: &mut Layout) {
     if (eat(src, p, "_")) {
         return;
     }
-    if (at(src, p, ".") || result_pattern_follows(src, p)) {
+    if (at(src, p, ".") || result_pattern_follows(src, p) || (qualified_variant_pattern_follows(
+        src,
+        p
+    ) && qualified_struct_pattern_follows(src, p) == false)) {
         let start = p.locals.len();
         sub_match_pattern(src, p);
         if (p.failed != 0 || at(src, p, "|") == false) {
@@ -3125,7 +3724,13 @@ fn match_pattern(src: StringView, p: &mut Layout) {
         sort_bindings(src, p, start);
         let end = p.locals.len();
         while (p.failed == 0 && eat(src, p, "|")) {
-            if (at(src, p, ".") == false && result_pattern_follows(src, p) == false) {
+            if (at(src, p, ".") == false && result_pattern_follows(
+                src,
+                p
+            ) == false && (qualified_variant_pattern_follows(
+                src,
+                p
+            ) == false || qualified_struct_pattern_follows(src, p))) {
                 fail(p);
                 return;
             }
@@ -3278,6 +3883,224 @@ fn raw_address_follows(src: StringView, p: &mut Layout): bool {
     ) || is(src, next, "try") || is(src, next, "await");
 }
 
+const shorthand_none: u32 = 0;
+const shorthand_single: u32 = 1;
+const shorthand_paren: u32 = 2;
+const shorthand_invalid: u32 = 3;
+
+fn shorthand_return_arrow_follows(src: StringView, colon_tok: lex::Token): bool {
+    var paren: usize = 0;
+    var bracket: usize = 0;
+    var angle: usize = 0;
+    var count: usize = 0;
+    var t = lex::next(src, colon_tok.end);
+    while (count < 64 && lex::code(t.kind) != 4 && lex::code(t.kind) != 7) {
+        if (is(src, t, "{") || is(src, t, "}") || (is(src, t, ";") && bracket == 0)) {
+            return false;
+        }
+        if (is(src, t, "(")) {
+            paren += 1;
+        } else if (is(src, t, ")")) {
+            if (paren == 0) {
+                return false;
+            }
+            paren -= 1;
+        } else if (is(src, t, "[")) {
+            bracket += 1;
+        } else if (is(src, t, "]")) {
+            if (bracket == 0) {
+                return false;
+            }
+            bracket -= 1;
+        } else if (is(src, t, "<")) {
+            angle += 1;
+        } else if (angle > 0 && lex::code(t.kind) == 3 && src.byte(t.start) == b'>') {
+            var closes: usize = 0;
+            while (closes < t.end - t.start && src.byte(t.start + closes) == b'>') {
+                closes += 1;
+            }
+            if (closes >= angle) {
+                angle = 0;
+            } else {
+                angle -= closes;
+            }
+        } else if (paren == 0 && bracket == 0 && angle == 0) {
+            if (is(src, t, ",")) {
+                return false;
+            }
+            if (is(src, t, "=>")) {
+                return count > 0;
+            }
+        }
+        count += 1;
+        t = lex::next(src, t.end);
+    }
+    return false;
+}
+
+// Beta2026 (C++ `Parser::ShorthandClosureKind`): classify `x => ...` / `(a, b) => ...`.
+fn shorthand_closure_kind(src: StringView, first: lex::Token, after: lex::Token): u32 {
+    if (lex::code(first.kind) == 0) {
+        if (reserved_token(src, first) == false && is(src, after, "=>")) {
+            return shorthand_single;
+        }
+        return shorthand_none;
+    }
+    if (is(src, first, "(") == false) {
+        return shorthand_none;
+    }
+    if (is(src, after, ")")) {
+        let next = lex::next(src, after.end);
+        if (is(src, next, "=>")) {
+            return shorthand_paren;
+        }
+        if (is(src, next, ":") && shorthand_return_arrow_follows(src, next)) {
+            return shorthand_invalid;
+        }
+        return shorthand_none;
+    }
+    var t = after;
+    var params: usize = 0;
+    var valid = true;
+    while (lex::code(t.kind) != 4 && lex::code(t.kind) != 7) {
+        if (plain_word(src, t) == false) {
+            valid = false;
+            break;
+        }
+        params += 1;
+        if (params > 64) {
+            valid = false;
+            break;
+        }
+        t = lex::next(src, t.end);
+        if (is(src, t, ",")) {
+            t = lex::next(src, t.end);
+            if (is(src, t, ")")) {
+                break;
+            }
+            continue;
+        }
+        if (is(src, t, ")")) {
+            break;
+        }
+        valid = false;
+        break;
+    }
+    if (valid && is(src, t, ")")) {
+        let next = lex::next(src, t.end);
+        if (is(src, next, "=>")) {
+            return shorthand_paren;
+        }
+        if (is(src, next, ":") && shorthand_return_arrow_follows(src, next)) {
+            return shorthand_invalid;
+        }
+        return shorthand_none;
+    }
+    // Near-miss scan: typed / modified parameter header `(...) =>` or `(...): R =>`.
+    var paren_depth: usize = 1;
+    var bracket_depth: usize = 0;
+    var top_commas: usize = 0;
+    var saw_type_or_mod = false;
+    var prev = first;
+    var s = after;
+    var scanned: usize = 0;
+    while (scanned < 256 && lex::code(s.kind) != 4 && lex::code(s.kind) != 7) {
+        if (is(src, s, "{") || is(src, s, "}") || (is(src, s, ";") && bracket_depth == 0)) {
+            return shorthand_none;
+        }
+        if (is(src, s, "(")) {
+            paren_depth += 1;
+        } else if (is(src, s, ")")) {
+            paren_depth -= 1;
+            if (paren_depth == 0) {
+                if (bracket_depth == 0) {
+                    let next = lex::next(src, s.end);
+                    if (saw_type_or_mod && is(src, next, "=>")) {
+                        return shorthand_invalid;
+                    }
+                    if (is(src, next, ":") && shorthand_return_arrow_follows(src, next)) {
+                        return shorthand_invalid;
+                    }
+                }
+                return shorthand_none;
+            }
+        } else if (is(src, s, "[")) {
+            bracket_depth += 1;
+        } else if (is(src, s, "]")) {
+            if (bracket_depth == 0) {
+                return shorthand_none;
+            }
+            bracket_depth -= 1;
+        } else if (paren_depth == 1 && bracket_depth == 0) {
+            if (is(src, s, ",")) {
+                top_commas += 1;
+                if (top_commas > 64) {
+                    return shorthand_none;
+                }
+            } else if (is(src, s, ":") && lex::code(prev.kind) == 0) {
+                saw_type_or_mod = true;
+            } else if (lex::code(s.kind) == 0 && (is(src, s, "var") || is(src, s, "pin") || is(
+                src,
+                s,
+                "params"
+            ) || is(src, s, "move"))) {
+                saw_type_or_mod = true;
+            }
+        }
+        prev = s;
+        s = lex::next(src, s.end);
+        scanned += 1;
+    }
+    return shorthand_none;
+}
+
+// Beta2026 (C++ `Parser::ParseShorthandClosure`).
+fn parse_shorthand_closure(src: StringView, p: &mut Layout, parenthesized: bool) {
+    let outer_locals = p.locals.len();
+    var params_seen = ArrayList<lex::Token>::new();
+    if (parenthesized) {
+        mark_here(p, list);
+        take(src, p); // `(`
+        if (at(src, p, ")") == false) {
+            while (p.failed == 0) {
+                let param = p.tok;
+                identifier(src, p);
+                if (p.failed == 0 && named(src, param, &params_seen)) {
+                    fail(p);
+                    if (p.locals.len() > outer_locals) {
+                        p.locals.truncate(outer_locals);
+                    }
+                    return;
+                }
+                params_seen.push(param);
+                p.locals.push(param);
+                if (eat(src, p, ",") == false || at(src, p, ")")) {
+                    break;
+                }
+            }
+        }
+        need(src, p, ")");
+    } else {
+        let param = p.tok;
+        identifier(src, p);
+        p.locals.push(param);
+    }
+    let block_body = at(src, p, "=>") && is(src, following(src, p), "{");
+    let saved_ds = p.disallow_shorthand;
+    p.disallow_shorthand = false;
+    if (block_body) {
+        take(src, p); // `=>`
+        block_stmt(src, p);
+    } else {
+        need(src, p, "=>");
+        expression(src, p, 1, true, false);
+    }
+    p.disallow_shorthand = saved_ds;
+    if (p.locals.len() > outer_locals) {
+        p.locals.truncate(outer_locals);
+    }
+}
+
 fn primary(src: StringView, p: &mut Layout, named: bool, statement_match: bool): u32 {
     let kind = lex::code(p.tok.kind);
     if (at(src, p, "@")) {
@@ -3298,6 +4121,17 @@ fn primary(src: StringView, p: &mut Layout, named: bool, statement_match: bool):
         closure_literal(src, p);
         return shape_closure;
     }
+    if (p.disallow_shorthand == false) {
+        let sc = shorthand_closure_kind(src, p.tok, following(src, p));
+        if (sc == shorthand_invalid) {
+            fail(p);
+            return shape_closure;
+        }
+        if (sc != shorthand_none) {
+            parse_shorthand_closure(src, p, sc == shorthand_paren);
+            return shape_closure;
+        }
+    }
     if (eat(src, p, "if")) {
         if_expression(src, p); // D1107: an `if` expression (C++ `if_expression`)
         return shape_other;
@@ -3316,7 +4150,50 @@ fn primary(src: StringView, p: &mut Layout, named: bool, statement_match: bool):
     if (at(src, p, ".")) {
         mark_here(p, prefix);
         take(src, p);
-        identifier(src, p);
+        let next_tok = following(src, p);
+        let contextual_new = at(src, p, "new") && (is(src, next_tok, "(") || is(
+            src,
+            next_tok,
+            "<"
+        ));
+        if (contextual_new) {
+            member_name(src, p);
+        } else {
+            identifier(src, p);
+        }
+        if (p.failed == 0 && type_arguments_follow(src, p)) {
+            type_arguments(src, p);
+            if (p.failed == 0 && at(src, p, "(") == false) {
+                fail(p);
+                return shape_other;
+            }
+        }
+        if (p.failed == 0 && at(src, p, "(")) {
+            mark_here(p, list);
+            take(src, p);
+            let saved_ds = p.disallow_shorthand;
+            p.disallow_shorthand = false;
+            if (at(src, p, ")") == false) {
+                while (p.failed == 0) {
+                    if (lex::code(p.tok.kind) == 0 && is(src, following(src, p), ":")) {
+                        fail(p);
+                        p.disallow_shorthand = saved_ds;
+                        return shape_other;
+                    }
+                    expression(src, p, 1, true, false);
+                    if (eat(src, p, ",") == false || at(src, p, ")")) {
+                        break;
+                    }
+                }
+            }
+            p.disallow_shorthand = saved_ds;
+            need(src, p, ")");
+            return shape_other;
+        }
+        if (contextual_new) {
+            fail(p);
+            return shape_other;
+        }
         if (named && at(src, p, "{")) {
             mark_here(p, list);
             take(src, p);
@@ -3378,18 +4255,23 @@ fn primary(src: StringView, p: &mut Layout, named: bool, statement_match: bool):
     if (at(src, p, "(")) {
         let opening = p.tok.start;
         take(src, p);
+        let saved_ds = p.disallow_shorthand;
+        p.disallow_shorthand = false;
         if (at(src, p, ")")) {
             fail(p);
+            p.disallow_shorthand = saved_ds;
             return shape_other;
         }
         if (lex::code(p.tok.kind) == 0 && is(src, following(src, p), ":")) {
             fail(p);
         }
-        // C++ returns the inner node: `(a)` stays a Name (`(a) { x: 1 }`, `(a).b` folds).
+        // C++ returns the inner node: `(a)` stays a Name (`(a) { x: 1 }`, `(a).b` folds),
+        // marked `shape_paren_name` so `(a)::b` is refused.
         var inner = expression(src, p, 1, true, false);
         if (eat(src, p, ",")) {
             if (at(src, p, ")")) {
                 fail(p);
+                p.disallow_shorthand = saved_ds;
                 return shape_other;
             }
             mark(p, opening, list);
@@ -3403,18 +4285,25 @@ fn primary(src: StringView, p: &mut Layout, named: bool, statement_match: bool):
                 }
             }
             need(src, p, ")");
+            p.disallow_shorthand = saved_ds;
             return shape_other;
         }
         need(src, p, ")");
+        p.disallow_shorthand = saved_ds;
         if (inner == shape_statement_match) {
             inner = shape_match;
+        } else if (inner == shape_name) {
+            inner = shape_paren_name;
         }
         return inner;
     }
     if (at(src, p, "[")) {
         mark_here(p, list);
         take(src, p);
+        let saved_ds = p.disallow_shorthand;
+        p.disallow_shorthand = false;
         array_literal(src, p);
+        p.disallow_shorthand = saved_ds;
         return shape_other;
     }
     if (at(src, p, "{")) {
@@ -3440,7 +4329,15 @@ fn primary(src: StringView, p: &mut Layout, named: bool, statement_match: bool):
         fail(p); // expected expression
         return shape_other;
     }
-    path(src, p);
+    identifier(src, p);
+    while (p.failed == 0 && eat(src, p, "::")) {
+        let allow_new = (at(src, p, "new") && is(src, following(src, p), "::")) == false;
+        if (allow_new) {
+            member_name(src, p);
+        } else {
+            identifier(src, p);
+        }
+    }
     if (type_arguments_follow(src, p)) {
         type_arguments(src, p);
     }
@@ -3537,6 +4434,7 @@ fn hole_expression(
     let last_end = p.last_end;
     let params_start = p.params_start;
     let params_end = p.params_end;
+    let saved_implicit_self = p.implicit_self;
     var outer = ArrayList<lex::Token>::new();
     var k: usize = 0;
     while (k < p.locals.len()) {
@@ -3544,6 +4442,7 @@ fn hole_expression(
         k += 1;
     }
     p.locals.clear();
+    p.implicit_self = false;
     p.params_start = 0;
     p.params_end = 0;
     p.tok = lex::next(src, open + 1);
@@ -3564,6 +4463,7 @@ fn hole_expression(
         p.locals.push(outer[k]);
         k += 1;
     }
+    p.implicit_self = saved_implicit_self;
     p.params_start = params_start;
     p.params_end = params_end;
     p.last_end = last_end;
@@ -3617,7 +4517,9 @@ fn expression(
     }
     var shape = primary(src, p, named, statement_match);
     // A name path that took `<..>` (`Type<T>.m`) keeps them on the type: no method args after.
-    var name_args = shape == shape_name && p.last_end > 0 && src.byte(p.last_end - 1) == b'>';
+    var name_args = (shape == shape_name || shape == shape_paren_name) && p.last_end > 0 && src.byte(
+        p.last_end - 1
+    ) == b'>';
     if (shape == shape_statement_match) {
         p.depth -= 1;
         return shape_match;
@@ -3633,14 +4535,37 @@ fn expression(
     // True while the expression so far is an unparenthesized `==` / `<`-level binary (C++
     // E0004 refuses a second comparison on it); any postfix operator clears it.
     var comparison_left = false;
+    var saw_dot = false;
+    var has_owner_args = false;
     while (p.failed == 0) {
         let after_comparison = comparison_left;
         comparison_left = false;
         if (at(src, p, "::")) {
-            fail(p); // `::` qualifies modules only
+            if (shape == shape_name && saw_dot == false) {
+                take(src, p);
+                let allow_new = (at(src, p, "new") && is(src, following(src, p), "::")) == false;
+                if (allow_new) {
+                    member_name(src, p);
+                } else {
+                    identifier(src, p);
+                }
+                if (p.failed == 0 && type_arguments_follow(src, p)) {
+                    type_arguments(src, p);
+                    if (name_args) {
+                        if (has_owner_args) {
+                            fail(p);
+                            break;
+                        }
+                        has_owner_args = true;
+                    }
+                    name_args = true;
+                }
+                continue;
+            }
+            fail(p); // `::` qualifies modules / type-level paths only
             break;
         }
-        if (named && shape == shape_name && at(src, p, "{")) {
+        if (named && (shape == shape_name || shape == shape_paren_name) && at(src, p, "{")) {
             mark_here(p, list);
             take(src, p);
             initializer(src, p);
@@ -3655,14 +4580,21 @@ fn expression(
             }
             mark_here(p, list);
             take(src, p);
+            let saved_ds = p.disallow_shorthand;
+            p.disallow_shorthand = false;
             if (at(src, p, ")") == false) {
                 while (p.failed == 0) {
+                    if (lex::code(p.tok.kind) == 0 && is(src, following(src, p), ":")) {
+                        fail(p);
+                        break;
+                    }
                     expression(src, p, 1, true, false);
                     if (eat(src, p, ",") == false || at(src, p, ")")) {
                         break;
                     }
                 }
             }
+            p.disallow_shorthand = saved_ds;
             need(src, p, ")");
             shape = shape_other;
             continue;
@@ -3676,6 +4608,7 @@ fn expression(
             continue;
         }
         if (eat(src, p, ".")) {
+            saw_dot = true;
             let member_kind = lex::code(p.tok.kind);
             if (member_kind == 1 || member_kind == 2) {
                 let tok = p.tok;
@@ -3757,7 +4690,7 @@ fn expression(
             }
             member_name(src, p); // a name path stays a name (C++ folds `a.b` into the Name)
             // D468 / H2.2a: a generic method's explicit args (`value.m<T>(..)`, `f().cast<U>()`).
-            if (shape == shape_name) {
+            if (shape == shape_name || shape == shape_paren_name) {
                 if (name_args == false && type_arguments_follow(src, p)) {
                     type_arguments(src, p);
                     name_args = true;
@@ -3773,6 +4706,8 @@ fn expression(
         if (at(src, p, "[")) {
             mark_here(p, tight);
             take(src, p);
+            let saved_ds = p.disallow_shorthand;
+            p.disallow_shorthand = false;
             // L1 (D632): `xs[a..b]` / `[..b]` / `[a..]` / `[..]` / `[a..=b]`.
             if (at(src, p, "..") == false && at(src, p, "..=") == false) {
                 expression(src, p, 1, true, false);
@@ -3782,6 +4717,7 @@ fn expression(
                     expression(src, p, 1, true, false);
                 }
             }
+            p.disallow_shorthand = saved_ds;
             need(src, p, "]");
             shape = shape_place;
             continue;
@@ -4277,7 +5213,7 @@ fn simple(src: StringView, p: &mut Layout, semicolon: bool) {
     } else {
         let shape = expression(src, p, 1, true, false);
         if (assignment(src, p)) {
-            if (shape != shape_name && shape != shape_member && shape != shape_place) {
+            if (shape != shape_name && shape != shape_paren_name && shape != shape_member && shape != shape_place) {
                 fail(p); // C++ E0106: assignment requires an addressable place
             }
             take(src, p);

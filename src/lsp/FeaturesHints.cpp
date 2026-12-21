@@ -23,6 +23,7 @@
 #include "lsp/Bounds.hpp"
 #include "lsp/Documents.hpp"
 #include "lsp/IntervalIndex.hpp"
+#include "lsp/NavigationConformance.hpp"
 #include "lsp/Positions.hpp"
 #include "lsp/Protocol.hpp"
 #include "lsp/Server.hpp"
@@ -63,25 +64,34 @@ auto Word(char c) -> bool
 {
     return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
 }
-// True for `Type.method(` where `name` is `Type.method`: the identifier before
-// the dot at `callee` is the method's type (a type alias spelling is not
-// recognized).
+// True for `Type.method(` or `Type::method(` where `name` is `Type.method`:
+// the identifier before the separator at `callee` is the method's type (a type
+// alias spelling is not recognized).
 auto TypeQualified(const std::string& text, size_t callee, const std::string& name) -> bool
 {
     const auto k_Dot = name.rfind('.');
-    if (k_Dot == std::string::npos || callee == 0 || text[callee - 1] != '.')
+    size_t sepLen = 0;
+    if (callee >= 1 && text[callee - 1] == '.')
+    {
+        sepLen = 1;
+    }
+    else if (callee >= 2 && text[callee - 1] == ':' && text[callee - 2] == ':')
+    {
+        sepLen = 2;
+    }
+    if (k_Dot == std::string::npos || k_Dot == 0 || sepLen == 0)
     {
         return false;
     }
     auto typeStart = name.find_last_of(":.", k_Dot - 1);
-    typeStart = typeStart == std::string::npos || k_Dot == 0 ? 0 : typeStart + 1;
+    typeStart = typeStart == std::string::npos ? 0 : typeStart + 1;
     const auto k_Type = std::string_view(name).substr(typeStart, k_Dot - typeStart);
-    size_t start = callee - 1;
+    size_t start = callee - sepLen;
     while (start > 0 && Word(text[start - 1]))
     {
         --start;
     }
-    return std::string_view(text).substr(start, callee - 1 - start) == k_Type;
+    return std::string_view(text).substr(start, callee - sepLen - start) == k_Type;
 }
 auto TypeHasParam(const Type& t) -> bool
 {
@@ -233,6 +243,22 @@ auto Server::InlayHints(Document& document, const Json& params) -> Json
             visit.push_back(*at);
         }
         m_Stats.m_HintReferences += static_cast<int64_t>(visit.size());
+        std::vector<std::pair<size_t, size_t>> synthSelfDeclSpans;
+        if (analysis->m_Program && !analysis->m_Program->m_Units.empty())
+        {
+            for (const auto& fn : analysis->m_Program->m_Units[0]->m_Module.m_Functions)
+            {
+                if (HasSynthesizedSelfParam(fn))
+                {
+                    const auto& span = fn.m_Parameters.front().m_Span;
+                    if (span.m_Start <= span.m_End && span.m_End <= text.size() &&
+                        text.compare(span.m_Start, span.m_End - span.m_Start, "self") != 0)
+                    {
+                        synthSelfDeclSpans.emplace_back(span.m_Start, span.m_End);
+                    }
+                }
+            }
+        }
         for (const auto k_Id : visit)
         {
             const auto& reference = references[k_Id];
@@ -241,6 +267,12 @@ auto Server::InlayHints(Document& document, const Json& params) -> Json
                                        reference.m_Span.m_End == reference.m_Declaration.m_End;
             if (reference.m_Kind == SymbolReference::Kind::Local && k_Declaration)
             {
+                if ((reference.m_Detail.starts_with("let self: ") || reference.m_Detail.starts_with("var self: ")) &&
+                    std::find(synthSelfDeclSpans.begin(), synthSelfDeclSpans.end(),
+                              std::pair{reference.m_Span.m_Start, reference.m_Span.m_End}) != synthSelfDeclSpans.end())
+                {
+                    continue;
+                }
                 if (!m_HintSettings.m_BindingTypes || !k_Inside(reference.m_Span.m_End))
                 {
                     continue;

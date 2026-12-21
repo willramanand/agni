@@ -10,7 +10,10 @@
 
 #include "analysis/ModuleAdmission.hpp"
 #include "analysis/Recheck.hpp"
+#include "model/Declarations.hpp"
+#include "model/Module.hpp"
 #include "model/Program.hpp"
+#include "model/Type.hpp"
 #include "model/Unit.hpp"
 #include "sema/incremental/BodyCompatibility.hpp"
 #include "source/SourceFile.hpp"
@@ -22,6 +25,62 @@
 
 namespace Agni
 {
+
+namespace
+{
+// Mirror Declare.cpp's Beta2026 single-target `enum E: Interface` resolution
+// against the already-checked module so `IsBodyOnlyCompatible` and
+// `RecheckNonRootBodies` see matching `m_Conformances` entries and spans.
+void ReconcileEnumColonTargets(const Module& oldMod, Module& newMod)
+{
+    if (oldMod.m_LanguageMode != newMod.m_LanguageMode ||
+        oldMod.m_Enumerations.size() != newMod.m_Enumerations.size() ||
+        oldMod.m_Conformances.size() <= newMod.m_Conformances.size())
+    {
+        return;
+    }
+    size_t cursor = newMod.m_Conformances.size();
+    for (size_t ei = 0; ei < newMod.m_Enumerations.size(); ++ei)
+    {
+        const auto& oldEnum = oldMod.m_Enumerations[ei];
+        auto& newEnum = newMod.m_Enumerations[ei];
+        if (!newEnum.m_ColonSingleTarget.HasValue() || oldEnum.m_ColonSingleTarget.HasValue() ||
+            oldEnum.m_ReprType.HasValue())
+        {
+            continue;
+        }
+        if (oldEnum.m_Poisoned || newEnum.m_Poisoned || cursor >= oldMod.m_Conformances.size())
+        {
+            return;
+        }
+        const auto& oldConf = oldMod.m_Conformances[cursor];
+        const Type& target = *newEnum.m_ColonSingleTarget;
+        if (!oldConf.m_Owner || *oldConf.m_Owner != ei || !oldConf.m_OwnerEnumeration || oldConf.m_Statement ||
+            oldConf.m_Negated || oldConf.m_UnsafeMarker || !oldConf.m_DelegateField.empty() ||
+            !oldConf.m_TargetConditions.empty() || !newEnum.m_TargetConditions.empty() ||
+            oldConf.m_Target.m_Form != Type::Form::Named || oldConf.m_Target.m_Args ||
+            oldConf.m_Target.m_Name.Str() != newEnum.m_Name || oldConf.m_InterfaceType.m_Form != Type::Form::Named ||
+            oldConf.m_InterfaceType.m_Args || target.m_Form != Type::Form::Named || target.m_Args ||
+            oldConf.m_InterfaceType.m_Name.Str() != target.m_Name.Str())
+        {
+            return;
+        }
+        ConformanceDecl c;
+        c.m_Owner = ei;
+        c.m_OwnerEnumeration = true;
+        c.m_Target = Type{newEnum.m_Name};
+        c.m_TargetSpan = newEnum.m_Span;
+        c.m_Statement = false;
+        c.m_InterfaceType = target;
+        c.m_InterfaceSpan = newEnum.m_ColonSingleSpan;
+        c.m_Span = newEnum.m_ColonSingleSpan;
+        newMod.m_Conformances.push_back(std::move(c));
+        newEnum.m_ColonSingleTarget = std::nullopt;
+        newEnum.m_ColonSingleSpan = {};
+        ++cursor;
+    }
+}
+} // namespace
 
 auto StageBodyChanges(const Program& program, const std::vector<DirtyUnitInput>& dirtyUnits)
     -> std::optional<StagedBodies>
@@ -53,8 +112,10 @@ auto StageBodyChanges(const Program& program, const std::vector<DirtyUnitInput>&
         item.m_UnitIndex = d.m_UnitIndex;
         item.m_Source = std::make_unique<Source>(Source{oldUnit.m_Source->m_Path, d.m_SourceText, {}});
         std::vector<Token> newTokens;
+        ParseOptions parseOptions;
+        parseOptions.m_LanguageMode = oldUnit.m_Module.m_LanguageMode;
         if (!item.m_Source->TryValidate() || !TryLex(*item.m_Source, newTokens) ||
-            !TryParse(*item.m_Source, newTokens, item.m_Module) || !item.m_Source->m_Diagnostics.empty())
+            !TryParse(*item.m_Source, newTokens, item.m_Module, parseOptions) || !item.m_Source->m_Diagnostics.empty())
         {
             return std::nullopt;
         }
@@ -78,6 +139,7 @@ auto StageBodyChanges(const Program& program, const std::vector<DirtyUnitInput>&
             tmpUnit.m_Module.m_Name = oldUnit.m_PackageId + '.' + tmpUnit.m_Module.m_Name;
         }
         item.m_Module = std::move(tmpUnit.m_Module);
+        ReconcileEnumColonTargets(oldUnit.m_Module, item.m_Module);
         if (!item.m_Source->m_Diagnostics.empty() ||
             !IsBodyOnlyCompatible(oldUnit, *item.m_Source, item.m_Module, newTokens, item.m_ReplaceableFns))
         {

@@ -764,7 +764,7 @@ void Generator::Record(CXCursor cursor, const std::string& cName, const std::str
                    "object, "
                    "its IID is\n/// IID_" +
                    k_AgniName + " from the bound headers; the vtable pointer comes first.\n" + head +
-                   " impl unsafe com::Interface";
+                   ": unsafe com::Interface";
             m_ComWithIid.insert(k_AgniName);
         }
     }

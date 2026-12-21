@@ -95,16 +95,16 @@ enum TopErr {
 
 fn read_step(flag: i32): i32 fails LowErr {
     if (flag == 1) {
-        return err(LowErr.io { code: 42 });
+        return err(LowErr::io { code: 42 });
     }
     if (flag == 2) {
-        return err(LowErr.eof);
+        return err(LowErr::eof);
     }
     return ok(flag + 10);
 }
 
 fn parse_step(flag: i32): i32 fails MidErr {
-    let v = try read_step(flag).map_err(fn(e: LowErr) => MidErr.parse { line: 7, cause: e });
+    let v = try read_step(flag).map_err(fn(e: LowErr) => MidErr::parse { line: 7, cause: e });
     return ok(v * 2);
 }
 
@@ -115,12 +115,12 @@ fn wrapped_top(flag: i32): i32 fails TopErr {
 }
 
 fn mapped_top(flag: i32): i32 fails TopErr {
-    let v = try parse_step(flag).map_err(fn(m: MidErr) => TopErr.mapped { tag: 99, cause: m });
+    let v = try parse_step(flag).map_err(fn(m: MidErr) => TopErr::mapped { tag: 99, cause: m });
     return ok(v + 3);
 }
 
 fn or_err_top(flag: i32): i32 fails TopErr {
-    let v = try read_step(flag).or_err(TopErr.fallback);
+    let v = try read_step(flag).or_err(TopErr::fallback);
     return ok(v + 5);
 }
 
@@ -245,18 +245,18 @@ enum Outer {
 
 fn step(fail: bool): i32 fails Inner {
     if (fail) {
-        return err(Inner.bad { code: 9 });
+        return err(Inner::bad { code: 9 });
     }
     return ok(11);
 }
 
 pub fn chain_map_err(fail: bool): i32 fails Outer {
-    let v = try step(fail).map_err(fn(e: Inner) => Outer.wrapped { cause: e });
+    let v = try step(fail).map_err(fn(e: Inner) => Outer::wrapped { cause: e });
     return ok(v + 1);
 }
 
 pub fn chain_or_err(fail: bool): i32 fails Outer {
-    let v = try step(fail).or_err(Outer.fixed);
+    let v = try step(fail).or_err(Outer::fixed);
     return ok(v + 2);
 }
 
@@ -303,7 +303,7 @@ fn main(): i32 {
             "user_sealed_result_forbidden",
             """module main;
 
-fn Result.custom(self: &Self): bool {
+fn Result.custom(): bool {
     return true;
 }
 

@@ -103,7 +103,7 @@ pub interface OperationStep {
     fn poll(pin self: &mut Self): i32;
 }
 
-pub struct ConcreteOp impl OperationStep {
+pub struct ConcreteOp: OperationStep {
     count: i32;
 }
 
@@ -112,11 +112,11 @@ pub fn ConcreteOp.poll(pin self: &mut Self): i32 {
     return self.count;
 }
 
-pub struct InheritOp impl OperationStep {
+pub struct InheritOp: OperationStep {
     count: i32;
 }
 
-pub fn InheritOp.poll(self: &mut Self): i32 {
+pub mut fn InheritOp.poll(): i32 {
     self.count += 2;
     return self.count;
 }
@@ -274,7 +274,7 @@ pub interface Step {
 }
 
 /// Concrete step.
-pub struct MyOp impl Step {
+pub struct MyOp: Step {
     /// Step value.
     pub v: i32;
 }
@@ -323,23 +323,23 @@ pub interface WithPin {
 }
 
 pub interface NoPin {
-    fn step(self: &mut Self): i32;
+    mut fn step(): i32;
 }
 
-pub struct DualA impl WithPin, NoPin {
+pub struct DualA: WithPin, NoPin {
     v: i32;
 }
 
-pub fn DualA.step(self: &mut Self): i32 {
+pub mut fn DualA.step(): i32 {
     self.v += 1;
     return self.v;
 }
 
-pub struct DualB impl NoPin, WithPin {
+pub struct DualB: NoPin, WithPin {
     v: i32;
 }
 
-pub fn DualB.step(self: &mut Self): i32 {
+pub mut fn DualB.step(): i32 {
     self.v += 2;
     return self.v;
 }

@@ -5,6 +5,6 @@ pub struct World {
     pub events: i32;
 }
 
-pub fn World.emit(self: &mut World, value: &i32) {
+pub mut fn World.emit(value: &i32) {
     self.events += *value;
 }

@@ -923,7 +923,7 @@ pub mut fn ArrayList<T: Copy>.extend_from_slice(items: Slice<T>) {
 /// module ex::resize_zeroed;
 /// import std::collection::ArrayList;
 /// fn main(): i32 {
-///     var xs = ArrayList<u32>.new();
+///     var xs = ArrayList<u32>::new();
 ///     xs.push(7);
 ///     match xs.try_resize_zeroed(4) {
 ///         ok() => {},

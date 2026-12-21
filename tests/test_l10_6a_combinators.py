@@ -72,54 +72,54 @@ struct Trace {
 }
 
 fn new_trace(rem: u32, value: u32): AtomicShared<Trace> {
-    return AtomicShared<Trace>.new(Trace {
-        polls: Atomic<u32>.new(0),
-        drops: Atomic<u32>.new(0),
-        rem: Atomic<u32>.new(rem),
+    return AtomicShared<Trace>::new(Trace {
+        polls: Atomic<u32>::new(0),
+        drops: Atomic<u32>::new(0),
+        rem: Atomic<u32>::new(rem),
         value: value,
     });
 }
 
-struct CountdownOp impl Operation {
+struct CountdownOp: Operation {
     tr: AtomicShared<Trace>;
     completed: bool;
 }
-type CountdownOp.Output = u32;
+type CountdownOp::Output = u32;
 
-fn CountdownOp.poll(self: &mut Self, cx: &mut Cx): Poll<u32> {
+mut fn CountdownOp.poll(cx: &mut Cx): Poll<u32> {
     assert(!self.completed, "completed child polled again");
     let t = self.tr.get();
     discard t.polls.fetch_add_wrapping_explicit(1, .acq_rel);
     let left = t.rem.load_explicit(.acquire);
     if (left == 0) {
         self.completed = true;
-        return Poll<u32>.ready { value: t.value };
+        return Poll<u32>::ready { value: t.value };
     }
     t.rem.store_explicit(left - 1, .release);
     cx.waker().wake();
-    return Poll<u32>.pending;
+    return Poll<u32>::pending;
 }
 
 drop fn CountdownOp(self: &mut CountdownOp) {
     discard self.tr.get().drops.fetch_add_wrapping_explicit(1, .acq_rel);
 }
 
-struct StringOp impl Operation {
+struct StringOp: Operation {
     drops: AtomicShared<Atomic<u32>>;
     polls: AtomicShared<Atomic<u32>>;
     rem: u32;
     text: String;
 }
-type StringOp.Output = String;
+type StringOp::Output = String;
 
-fn StringOp.poll(self: &mut Self, cx: &mut Cx): Poll<String> {
+mut fn StringOp.poll(cx: &mut Cx): Poll<String> {
     discard self.polls.get().fetch_add_wrapping_explicit(1, .acq_rel);
     if (self.rem == 0) {
-        return Poll<String>.ready { value: memory::replace(&mut self.text, String.from("")) };
+        return Poll<String>::ready { value: memory::replace(&mut self.text, String::from("")) };
     }
     self.rem = self.rem - 1;
     cx.waker().wake();
-    return Poll<String>.pending;
+    return Poll<String>::pending;
 }
 
 drop fn StringOp(self: &mut StringOp) {
@@ -154,13 +154,13 @@ fn main(): void {
     assert(tb2.get().drops.load_explicit(.acquire) == 1, "right dropped once");
 
     // 3. Non-Copy String outputs moved cleanly, exact single drops.
-    let sd1 = AtomicShared<Atomic<u32>>.new(Atomic<u32>.new(0));
-    let sp1 = AtomicShared<Atomic<u32>>.new(Atomic<u32>.new(0));
-    let sd2 = AtomicShared<Atomic<u32>>.new(Atomic<u32>.new(0));
-    let sp2 = AtomicShared<Atomic<u32>>.new(Atomic<u32>.new(0));
+    let sd1 = AtomicShared<Atomic<u32>>::new(Atomic<u32>::new(0));
+    let sp1 = AtomicShared<Atomic<u32>>::new(Atomic<u32>::new(0));
+    let sd2 = AtomicShared<Atomic<u32>>::new(Atomic<u32>::new(0));
+    let sp2 = AtomicShared<Atomic<u32>>::new(Atomic<u32>::new(0));
     let sr = task::block_on(task::join(
-        StringOp { drops: sd1.clone(), polls: sp1.clone(), rem: 2, text: String.from("alpha") },
-        StringOp { drops: sd2.clone(), polls: sp2.clone(), rem: 0, text: String.from("beta") },
+        StringOp { drops: sd1.clone(), polls: sp1.clone(), rem: 2, text: String::from("alpha") },
+        StringOp { drops: sd2.clone(), polls: sp2.clone(), rem: 0, text: String::from("beta") },
     ));
     assert(sr.0 == "alpha" && sr.1 == "beta", "join String values");
     assert(sp1.get().load_explicit(.acquire) == 3, "string op 1 polls");
@@ -192,9 +192,9 @@ fn main(): void {
         CountdownOp { tr: fast.clone(), completed: false },
         CountdownOp { tr: slow.clone(), completed: false },
     );
-    let w = Waker.noop();
+    let w = Waker::noop();
     {
-        var cx = Cx.from_waker(&w);
+        var cx = Cx::from_waker(&w);
         match (joined.poll(&mut cx)) {
             .ready { value: _ } => { assert(false, "should still pend"); }
             .pending => {}
@@ -230,29 +230,29 @@ struct BranchState {
 }
 
 fn new_branch_state(rem: u32, val: u32): AtomicShared<BranchState> {
-    return AtomicShared<BranchState>.new(BranchState {
-        polls: Atomic<u32>.new(0),
-        drops: Atomic<u32>.new(0),
-        rem: Atomic<u32>.new(rem),
+    return AtomicShared<BranchState>::new(BranchState {
+        polls: Atomic<u32>::new(0),
+        drops: Atomic<u32>::new(0),
+        rem: Atomic<u32>::new(rem),
         val: val,
     });
 }
 
-struct TimedBranch impl Operation {
+struct TimedBranch: Operation {
     st: AtomicShared<BranchState>;
 }
-type TimedBranch.Output = u32;
+type TimedBranch::Output = u32;
 
-fn TimedBranch.poll(self: &mut Self, cx: &mut Cx): Poll<u32> {
+mut fn TimedBranch.poll(cx: &mut Cx): Poll<u32> {
     let s = self.st.get();
     discard s.polls.fetch_add_wrapping_explicit(1, .acq_rel);
     let left = s.rem.load_explicit(.acquire);
     if (left == 0) {
-        return Poll<u32>.ready { value: s.val };
+        return Poll<u32>::ready { value: s.val };
     }
     s.rem.store_explicit(left - 1, .release);
     cx.waker().wake();
-    return Poll<u32>.pending;
+    return Poll<u32>::pending;
 }
 
 drop fn TimedBranch(self: &mut TimedBranch) {
@@ -299,9 +299,9 @@ fn main(): void {
         TimedBranch { st: la3.clone() },
         TimedBranch { st: rb3.clone() },
     );
-    let w = Waker.noop();
+    let w = Waker::noop();
     {
-        var cx1 = Cx.from_waker(&w);
+        var cx1 = Cx::from_waker(&w);
         match (sel.poll(&mut cx1)) {
             .ready { value: _ } => { assert(false, "expected pending on poll 0"); }
             .pending => {}
@@ -310,7 +310,7 @@ fn main(): void {
     assert(la3.get().drops.load_explicit(.acquire) == 0 && rb3.get().drops.load_explicit(.acquire) == 0, "both live");
     // Poll 1 rotates start to branch B -> B returns ready immediately, both A and B dropped inside poll!
     {
-        var cx2 = Cx.from_waker(&w);
+        var cx2 = Cx::from_waker(&w);
         match (sel.poll(&mut cx2)) {
             .ready { value } => {
                 match (value) {
@@ -335,7 +335,7 @@ fn main(): void {
         TimedBranch { st: rb4.clone() },
     );
     {
-        var cx3 = Cx.from_waker(&w);
+        var cx3 = Cx::from_waker(&w);
         match (sel_mid.poll(&mut cx3)) {
             .ready { value: _ } => { assert(false, "expected pending"); }
             .pending => {}
@@ -359,33 +359,33 @@ import std::task::Cx;
 import std::task::Operation;
 import std::task::Poll;
 
-struct LogOp impl Operation {
+struct LogOp: Operation {
     id: u32;
     ready_after: u32;
     polls: u32;
     always_wake: bool;
     log: AtomicShared<Mutex<ArrayList<u32>>>;
 }
-type LogOp.Output = u32;
+type LogOp::Output = u32;
 
-fn LogOp.poll(self: &mut Self, cx: &mut Cx): Poll<u32> {
+mut fn LogOp.poll(cx: &mut Cx): Poll<u32> {
     {
         var g = self.log.get().lock();
         g.get_mut().push(self.id);
     }
     self.polls = self.polls + 1;
     if (self.polls >= self.ready_after) {
-        return Poll<u32>.ready { value: self.id };
+        return Poll<u32>::ready { value: self.id };
     }
     if (self.always_wake) {
         cx.waker().wake();
     }
-    return Poll<u32>.pending;
+    return Poll<u32>::pending;
 }
 
 fn main(): void {
     // Join3 rotating fairness across 3 polls when peers wake every tick.
-    let log3 = AtomicShared<Mutex<ArrayList<u32>>>.new(Mutex<ArrayList<u32>>.new(ArrayList<u32>.new()));
+    let log3 = AtomicShared<Mutex<ArrayList<u32>>>::new(Mutex<ArrayList<u32>>::new(ArrayList<u32>::new()));
     let res3 = task::block_on(task::join3(
         LogOp { id: 0, ready_after: 3, polls: 0, always_wake: true, log: log3.clone() },
         LogOp { id: 1, ready_after: 3, polls: 0, always_wake: true, log: log3.clone() },
@@ -403,7 +403,7 @@ fn main(): void {
     }
 
     // Select alternating fairness: constantly waking left peer cannot starve right peer on poll 1.
-    let logs = AtomicShared<Mutex<ArrayList<u32>>>.new(Mutex<ArrayList<u32>>.new(ArrayList<u32>.new()));
+    let logs = AtomicShared<Mutex<ArrayList<u32>>>::new(Mutex<ArrayList<u32>>::new(ArrayList<u32>::new()));
     let sel_res = task::block_on(task::select(
         LogOp { id: 10, ready_after: 2, polls: 0, always_wake: true, log: logs.clone() },
         LogOp { id: 20, ready_after: 2, polls: 0, always_wake: true, log: logs.clone() },
@@ -453,7 +453,7 @@ async fn parent_work(p: &u32, s: Shared<u32>): u32 {
 
 fn main(): void {
     let base: u32 = 10;
-    let s = Shared<u32>.new(5);
+    let s = Shared<u32>::new(5);
     // j2 = (13, 10), j3 = (11, 12, 15), sel = left(20) -> 13+10+11+12+15+20 = 81.
     let total = task::block_on(parent_work(&base, move s));
     assert(total == 81, "local + param-borrowing combinators");
@@ -478,26 +478,26 @@ import std::task::Operation;
 import std::task::Poll;
 import std::task::Waker;
 
-struct Ready impl Operation {{
+struct Ready: Operation {{
     v: u32;
 }}
-type Ready.Output = u32;
-fn Ready.poll(self: &mut Self, cx: &mut Cx): Poll<u32> {{
-    return Poll<u32>.ready {{ value: self.v }};
+type Ready::Output = u32;
+mut fn Ready.poll(cx: &mut Cx): Poll<u32> {{
+    return Poll<u32>::ready {{ value: self.v }};
 }}
 
 fn main(): void {{
     var op = {expr};
-    let w = Waker.noop();
+    let w = Waker::noop();
     {{
-        var cx1 = Cx.from_waker(&w);
+        var cx1 = Cx::from_waker(&w);
         match (op.poll(&mut cx1)) {{
             .ready {{ value: _ }} => {{}}
             .pending => {{ assert(false, "expected ready"); }}
         }}
     }}
     {{
-        var cx2 = Cx.from_waker(&w);
+        var cx2 = Cx::from_waker(&w);
         discard op.poll(&mut cx2);
     }}
 }}
@@ -519,12 +519,12 @@ import std::task::Cx;
 import std::task::Operation;
 import std::task::Poll;
 
-struct Ready impl Operation {
+struct Ready: Operation {
     v: u32;
 }
-type Ready.Output = u32;
-fn Ready.poll(self: &mut Self, cx: &mut Cx): Poll<u32> {
-    return Poll<u32>.ready { value: self.v };
+type Ready::Output = u32;
+mut fn Ready.poll(cx: &mut Cx): Poll<u32> {
+    return Poll<u32>::ready { value: self.v };
 }
 
 fn main(): void {

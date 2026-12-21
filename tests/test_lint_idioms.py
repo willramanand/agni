@@ -42,7 +42,7 @@ A = [
 
 READ = "enum Err { bad, other }\nfn read(x: i32): i32 fails Err { if (x < 0) { return err(.bad); } return ok(x); }\n"
 F = READ + "pub fn f(x: i32): i32 fails Err { "
-OPT = "import std::option;\nenum Err { bad, other }\npub fn required(x: i32?): i32 fails Err { return x.ok_or(Err.bad); }\npub fn f(x: i32?): i32 fails Err { "
+OPT = "import std::option;\nenum Err { bad, other }\npub fn required(x: i32?): i32 fails Err { return x.ok_or(Err::bad); }\npub fn f(x: i32?): i32 fails Err { "
 NEST = "enum Inner { a, b }\nenum Outer { some { item: Inner }, none }\npub fn f(x: Outer): i32 { "
 B = [
     ("W0950", "manual_try",
@@ -54,9 +54,9 @@ B = [
      F + "return ok((try read(x)) + 1); }",
      F + "return read(x); }", False),
     ("W0952", "manual_ok_or",
-     OPT + "if let v = x { return ok(v); } return err(Err.bad); }",
-     OPT + "if let v = x { return ok(v+1); } return err(Err.bad); }",
-     OPT + "return x.ok_or(Err.bad); }", False),
+     OPT + "if let v = x { return ok(v); } return err(Err::bad); }",
+     OPT + "if let v = x { return ok(v+1); } return err(Err::bad); }",
+     OPT + "return x.ok_or(Err::bad); }", False),
     ("W0953", "nested_success_path",
      F + "match read(x) { ok(v) => { let y = v + 1; return ok(y); }, err(_) => { return err(.other); }, } }",
      F + "match read(x) { ok(v) => { return ok(v); }, err(_) => { return err(.other); }, } }",
@@ -85,9 +85,9 @@ C = [
      ITER+"while (true) { let step = it.next(); if (step == null) { break; } sum += (step ?? 0) + (step ?? 0); } return sum; }",
      ITER+"while let value = it.next() { sum += value; } return sum; }",False),
     ("W0958","reserve_after_new",
-     LIST+"var xs = ArrayList<u8>.new(); xs.reserve(n); return xs.len(); }",
-     LIST+"var xs = ArrayList<u8>.new(); xs.push(1); xs.reserve(n); return xs.len(); }",
-     LIST+"var xs = ArrayList<u8>.with_capacity(n); return xs.len(); }",False),
+     LIST+"var xs = ArrayList<u8>::new(); xs.reserve(n); return xs.len(); }",
+     LIST+"var xs = ArrayList<u8>::new(); xs.push(1); xs.reserve(n); return xs.len(); }",
+     LIST+"var xs = ArrayList<u8>::with_capacity(n); return xs.len(); }",False),
 ]
 FLAGS = "fn record(has_parse_or_missing: bool, has_validation: bool): bool { return has_parse_or_missing || has_validation; }\n"
 D = [
@@ -115,7 +115,7 @@ EXPECTED_RANGES = {
     "W0955": "for (i in 0..xs.len()) { sum += xs[i]; }",
     "W0956": "while (i < n) { sum += i; i += 1; }",
     "W0957": "while (true) { let step = it.next(); if (step == null) { break; } sum += step ?? 0; }",
-    "W0958": "ArrayList<u8>.new()",
+    "W0958": "ArrayList<u8>::new()",
     "W0959": "true, false"
 }
 
@@ -175,8 +175,8 @@ class Idioms(unittest.TestCase):
                              "xs.is_empty()" if expr.startswith("0 ==") else "!xs.is_empty()")
         no_method = "pub fn f(xs: Slice<u8>): bool { return xs.len() == 0; }"
         fake = ("pub struct Other { n: i32; }\n"
-                "pub fn Other.len(self: &Other): i32 { return self.n; }\n"
-                "pub fn Other.is_empty(self: &Other): bool { return self.n < 0; }\n"
+                "pub fn Other.len(): i32 { return self.n; }\n"
+                "pub fn Other.is_empty(): bool { return self.n < 0; }\n"
                 "pub fn f(x: &Other): bool { return x.len() == 0; }")
         for text in (fake, no_method, src.replace("Slice<u8>): bool { return xs.len", "Slice<Slice<u8>>): bool { return xs.len")):
             self.assertFalse([d for d in self.check(text) if d["code"]=="W0943"])
@@ -218,17 +218,17 @@ class Idioms(unittest.TestCase):
             return any(d["code"]==code for d in self.check(body, {name:"warn"}))
         wrapper = src.replace("pub fn f(x: i32): i32 fails Err",
                               "enum Outer { cause wraps Err, other }\npub fn f(x: i32): i32 fails Outer")
-        wrapper = wrapper.replace("err(e);", "err(Outer.cause { cause: e });")
+        wrapper = wrapper.replace("err(e);", "err(Outer::cause { cause: e });")
         self.assertTrue(has(wrapper))
         self.assertFalse(has(wrapper.replace("cause wraps Err", "cause { cause: Err }")))
         chain = wrapper.replace("enum Outer { cause wraps Err", "enum Mid { cause wraps Err }\nenum Outer { cause wraps Mid")
-        self.assertFalse(has(chain.replace("cause: e", "cause: Mid.cause { cause: e }")))
+        self.assertFalse(has(chain.replace("cause: e", "cause: Mid::cause { cause: e }")))
         self.assertFalse(has(src.replace("return err(e);", "let logged = x + 1; return err(e);")))
         self.assertFalse(has(B[1][2].replace("fn f(x: i32): i32 fails","fn f(x: i32): i32? fails"),
                              "redundant_result_rewrap","W0951"))
         for body in ("let n = try read(x); return ok(n);", "return ok(try read(x));"):
             self.assertTrue(has(F+body+" }","redundant_result_rewrap","W0951"))
-        self.assertFalse(has(OPT+"if let v = x { return ok(v); } let e = Err.bad; return err(e); }",
+        self.assertFalse(has(OPT+"if let v = x { return ok(v); } let e = Err::bad; return err(e); }",
             "manual_ok_or","W0952"))
 
     def test_traversal_boundaries(self):
@@ -253,7 +253,7 @@ class Idioms(unittest.TestCase):
         self.assertNotIn("W0957",codes(header+loop+'let second = it.next(); '+work+' } } return false; }'))
         self.assertNotIn("W0957",codes(header+'while let tok = it.next() { '+work+' } return false; }'))
         fallible = ("enum E { bad }\nstruct Reader { n: usize; }\n"
-                    "fn Reader.next(self: &mut Self): usize? fails E { return ok(self.n); }\n"
+                    "mut fn Reader.next(): usize? fails E { return ok(self.n); }\n"
                     "pub fn f(n: usize): usize fails E { var it = Reader { n: n }; var sum: usize = 0; "
                     "while (true) { let step = try it.next(); if (step == null) { break; } sum += step ?? 0; } return ok(sum); }")
         self.assertNotIn("W0957",codes(fallible))

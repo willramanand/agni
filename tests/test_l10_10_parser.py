@@ -92,12 +92,12 @@ class L1010ParserTests(unittest.TestCase):
         src = """module l10_10_ok;
 pub struct Holder<T>{pub item:T;}
 pub interface Handler{
-async fn handle(self:&Self,req:i32):i32;
-async unsafe fn step(self:&mut Self,x:i32):i32{return x+1;}
-unsafe async fn step2(self:&Self,x:i32):i32;
-fn inspect(op:Self.handle.Op):i32;
+async fn handle(req:i32):i32;
+async unsafe mut fn step(x:i32):i32{return x+1;}
+unsafe async fn step2(x:i32):i32;
+fn inspect(op:Self::handle::Op):i32;
 }
-pub fn project_op<H:Handler>(a:H.handle.Op,b:Holder<H.handle.Op?>):i32{return 0;}
+pub fn project_op<H:Handler>(a:H::handle::Op,b:Holder<H::handle::Op?>):i32{return 0;}
 pub async fn main():i32{
 let base:i32=7;
 let c1=async fn(x:i32):i32=>x+1;
@@ -110,11 +110,11 @@ return 0;
             "l10_10_ok",
             src,
             [
-                "async fn handle(self: &Self, req: i32): i32;",
-                "async unsafe fn step(self: &mut Self, x: i32): i32 {",
-                "unsafe async fn step2(self: &Self, x: i32): i32;",
-                "fn inspect(op: Self.handle.Op): i32;",
-                "pub fn project_op<H: Handler>(a: H.handle.Op, b: Holder<H.handle.Op?>): i32 {",
+                "async fn handle(req: i32): i32;",
+                "async unsafe mut fn step(x: i32): i32 {",
+                "unsafe async fn step2(x: i32): i32;",
+                "fn inspect(op: Self::handle::Op): i32;",
+                "pub fn project_op<H: Handler>(a: H::handle::Op, b: Holder<H::handle::Op?>): i32 {",
                 "pub async fn main(): i32 {",
                 "let c1 = async fn(x: i32): i32 => x + 1;",
                 "let c2 = async fn [move base](x: i32): i32 {",
@@ -166,7 +166,7 @@ return 0;
                 self.assertIn(expected_code, codes, (name, report))
 
         accepted = [
-            ("async_iface_check", "module m;\nimport std::task;\npub interface H { async fn handle(self: &Self): i32; }\nfn main(): void {}\n"),
+            ("async_iface_check", "module m;\nimport std::task;\npub interface H { async fn handle(): i32; }\nfn main(): void {}\n"),
             ("async_closure_check", "module m;\nimport std::task;\nfn main(): void { let f = async fn(x: i32): i32 => x + 1; discard f; }\n"),
             ("async_main_check", "module m;\nasync fn main(): i32 { return 0; }\n"),
         ]

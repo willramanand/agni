@@ -58,7 +58,7 @@ fn main(): i32 {
         },
     }
     // R6a.4e slice 2: a BufWriter flush (explicit, then on finish) loops the same way.
-    var buffered = io::BufWriter.new(io::stdout());
+    var buffered = io::BufWriter::new(io::stdout());
     match io::write_str(&mut buffered, "buffered ") {
         ok() => {},
         err(e) => {
@@ -142,7 +142,7 @@ fn run(): i32 fails io::IoError {
         fault_install();
         fault_install_reads();
     }
-    let path = PathView.new("f.txt");
+    let path = PathView::new("f.txt");
     var first: u8[1000] = [0; 1000];
     var second: u8[1000] = [0; 1000];
     for (var i: usize = 0; i < 1000; i += 1) {
@@ -264,11 +264,11 @@ fn run(): i32 fails io::IoError {
             try io::println($"{e}");
         },
     }
-    let shown = io::IoError { kind: io::ErrorKind.device_error, code: 0 };
+    let shown = io::IoError { kind: io::ErrorKind::device_error, code: 0 };
     try io::println($"{shown}");
     // R6a.4d: a plain write_file running out of space fails storage_full (no atomicity promised:
     // the file holds a prefix, removed here so the harness sees only f.txt).
-    let other = PathView.new("g.txt");
+    let other = PathView::new("g.txt");
     unsafe {
         fault_fail_writes_after(2);
     }

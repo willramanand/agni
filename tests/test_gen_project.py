@@ -34,15 +34,15 @@ EXE = ".exe" if os.name == "nt" else ""
 
 # Seed-1 10k tree digest, pinned so output determinism holds across hosts and Python versions,
 # not only within one run. Output bytes change -> bump FORMAT_VERSION in the generator + re-pin.
-SEED1_10K_DIGEST = "986a29577189fd195e8b5c64e0ba72adfba0784a46ad19d3ddcf9b4ac040d2bb"
+SEED1_10K_DIGEST = "0dedf007e3cdde75d09b3ac38b3d874afd86c4917a077a9932f8fb849d47bde7"
 # The c/ subtree is unchanged since FORMAT_VERSION 1 (step-1 measurements stay valid); twins added at
-# version 2 must not move it. Version 4 renames paths and metadata, retaining the
-# source text from LC6: `impl Copy` on Record/Mode/CellU structs.
-SEED1_10K_SUBTREES = {"agni/": "baef5f2ebcd38ef40a7d526228e8e14013a6a7c7b172bbe0f6d7c2b2f4d5b6dc",
+# version 2 must not move it. Version 4 renames paths and metadata; Beta2026 updates `agni/` to
+# `: Copy` and `::` enum variants.
+SEED1_10K_SUBTREES = {"agni/": "46172b90087aa6497316225a85b1fc524990fe448c27e9190dde507833140dcf",
                       "c/": "e431f0ee648fdd79105a144e66919dcc69a9c297c4fce646973e8ab9104ef824"}
 
 # P2 a1: seed-1 vortex tree (gen_vortex.generate(1)); vortex bytes change -> bump VORTEX_FORMAT + re-pin.
-VORTEX_SEED1_DIGEST = "3af3a4e596afe673161eba326f2cad0c63cf89201563a506a6a9290157fa8253"
+VORTEX_SEED1_DIGEST = "c6914da806f9bdf5c7253a9fdc5abd6b2d5999ba2a365750c4858ab10d0189a5"
 
 sys.path.insert(0, str(GENERATOR.parent))
 import gen_project  # noqa: E402  (in-process seed sweep)

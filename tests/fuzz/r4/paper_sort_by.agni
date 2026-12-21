@@ -26,12 +26,12 @@ fn sort_by<T: Copy, F: Fn(&T, &T): Ordering>(items: SliceMut<T>, compare: F) {
 // u32 has no compare method outside a generic T: Order body (friction log R4d d5).
 fn order(a: u32, b: u32): Ordering {
     if (a < b) {
-        return Ordering.less;
+        return Ordering::less;
     }
     if (a > b) {
-        return Ordering.greater;
+        return Ordering::greater;
     }
-    return Ordering.equal;
+    return Ordering::equal;
 }
 
 struct Part {
@@ -60,7 +60,7 @@ fn show(out: &mut Buffer, label: StringView, parts: Slice<Part>) fails FormatOve
 }
 
 fn run(out: &mut Buffer) fails FormatOverflow {
-    var parts = ArrayList<Part>.new();
+    var parts = ArrayList<Part>::new();
     parts.push(Part { cost: 30, kind: 2 });
     parts.push(Part { cost: 10, kind: 0 });
     parts.push(Part { cost: 20, kind: 1 });
@@ -80,7 +80,7 @@ fn run(out: &mut Buffer) fails FormatOverflow {
 
 fn main(): i32 {
     var storage: u8[256] = [0; 256];
-    var out = Buffer.over(&mut storage);
+    var out = Buffer::over(&mut storage);
     let r = match run(&mut out) {
         ok() => 0,
         err(e) => 1,

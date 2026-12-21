@@ -14,11 +14,11 @@ struct World {
     velocities: Vec2[COUNT];
 }
 
-fn World.position_edit(self: &mut World): SliceMut<Vec2> {
+mut fn World.position_edit(): SliceMut<Vec2> {
     return &mut self.positions;
 }
 
-fn World.velocity_view(self: &World): Slice<Vec2> {
+fn World.velocity_view(): Slice<Vec2> {
     return &self.velocities;
 }
 

@@ -57,7 +57,7 @@ struct InnerCopy {
     x: i32;
 }
 
-fn InnerCopy.get(self: &Self): i32 => self.x;
+fn InnerCopy.get(): i32 => self.x;
 
 struct OuterCopy {
     inner: InnerCopy;
@@ -81,7 +81,7 @@ fn main(): i32 {
     let c1 = fn() => take_payload(move p);
     assert(c1() == 11, "M1 move value without capture list");
 
-    let s = String.from("abc");
+    let s = String::from("abc");
     let once_owner: own FnOnce(): i32 = new fn(): i32 {
         let taken = move s;
         return taken.len() as i32;
@@ -117,7 +117,7 @@ fn main(): i32 {
 import std::string::String;
 fn sink(s: String) {}
 fn main() {
-    let s = String.from("hi");
+    let s = String::from("hi");
     let f = fn() => sink(move s);
     sink(move s);
     discard f();
@@ -179,7 +179,7 @@ drop fn Txn(self: &mut Txn) {
     }
 }
 
-fn Txn.commit(self: Txn, fail: bool): i32 fails TxErr {
+move fn Txn.commit(fail: bool): i32 fails TxErr {
     if (fail) {
         return err(.aborted);
     }
@@ -218,7 +218,7 @@ fn main(): i32 {
             "l7_11_borrowed_receiver",
             """module main;
 struct Tx { x: i32; }
-fn Tx.finish(self: &mut Self) { consume self; }
+mut fn Tx.finish() { consume self; }
 fn main() {}
 """,
             {"E0102"},
@@ -230,7 +230,7 @@ fn main() {}
             """module main;
 struct Tx { x: i32; }
 drop fn Tx(self: &mut Tx) {}
-async fn Tx.finish(self: Tx) {
+async move fn Tx.finish() {
     consume self;
 }
 fn main() {}
@@ -244,7 +244,7 @@ fn main() {}
             """module main;
 struct Tx { x: i32; }
 drop fn Tx(self: &mut Tx) {}
-fn Tx.finish(self: Tx): i32 {
+move fn Tx.finish(): i32 {
     consume self;
     return self.x;
 }
@@ -260,7 +260,7 @@ fn main() {}
 struct Tx { x: i32; }
 drop fn Tx(self: &mut Tx) {}
 fn read_i(p: &i32): i32 => *p;
-fn Tx.finish(self: Tx): i32 {
+move fn Tx.finish(): i32 {
     let r = &self.x;
     consume self;
     return read_i(r);
@@ -276,7 +276,7 @@ fn main() {}
             """module main;
 linear struct Token { id: i32; }
 struct Holder { tok: Token; }
-fn Holder.finish(self: Holder) {
+move fn Holder.finish() {
     consume self;
 }
 fn main() {}
@@ -297,7 +297,7 @@ drop fn ForeignTx(self: &mut ForeignTx) {}
             "l7_11_foreign_module",
             """module main;
 import txmod::ForeignTx;
-fn ForeignTx.finish(self: ForeignTx) {
+move fn ForeignTx.finish() {
     consume self;
 }
 fn main() {}
@@ -316,7 +316,7 @@ fn get_dynamic_ptr(): fn(i32): i32 {
 }
 
 fn main(): i32 {
-    var list = ArrayList<own FnMut(i32): i32>.new();
+    var list = ArrayList<own FnMut(i32): i32>::new();
     let f_item: own Fn(i32): i32 = add_five;
     assert(f_item(10) == 15, "fn item to own Fn");
 

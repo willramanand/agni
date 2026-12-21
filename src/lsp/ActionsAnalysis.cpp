@@ -12,6 +12,7 @@
 
 #include "DiagnosticRules.hpp"
 #include "diagnostics/Diagnostic.hpp"
+#include "lsp/NavigationConformance.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"
 #include "model/Display.hpp"
@@ -157,14 +158,33 @@ auto RequirementSignature(const Program& program, const Unit& root, const Unit& 
     {
         return std::nullopt;
     }
-    const size_t k_Method = requirement.m_UnsafeFunction ? 2 : 1;
-    if (tokens.size() <= k_Method + 1 || tokens[k_Method].m_Text != requirement.m_Name ||
-        tokens[k_Method + 1].m_Text != "(")
+    size_t k_Fn = 0;
+    while (k_Fn < tokens.size() &&
+           (tokens[k_Fn].m_Text == "unsafe" || tokens[k_Fn].m_Text == "mut" || tokens[k_Fn].m_Text == "move"))
+    {
+        ++k_Fn;
+    }
+    if (k_Fn >= tokens.size() || tokens[k_Fn].m_Text != "fn")
     {
         return std::nullopt;
     }
-    std::string result = signature.m_Text.substr(0, tokens[k_Method].m_Span.m_Start) + owner + ".";
-    size_t copied = tokens[k_Method].m_Span.m_Start;
+    const size_t k_Method = k_Fn + 1;
+    size_t k_Open = k_Method + 1;
+    if (k_Method + 3 < tokens.size() && tokens[k_Method].m_Text == "Self" && tokens[k_Method + 1].m_Text == "::" &&
+        tokens[k_Method + 2].m_Text == requirement.m_Name && tokens[k_Method + 3].m_Text == "(")
+    {
+        k_Open = k_Method + 3;
+    }
+    else if (tokens.size() <= k_Method + 1 || tokens[k_Method].m_Text != requirement.m_Name ||
+             tokens[k_Method + 1].m_Text != "(")
+    {
+        return std::nullopt;
+    }
+    const bool k_Beta = root.m_Module.m_LanguageMode == LanguageMode::Beta2026;
+    const std::string_view k_Sep = (k_Beta && requirement.m_AssociatedSyntax) ? "::" : ".";
+    std::string result =
+        signature.m_Text.substr(0, tokens[k_Method].m_Span.m_Start) + owner + std::string(k_Sep) + requirement.m_Name;
+    size_t copied = tokens[k_Open].m_Span.m_Start;
     const auto& arguments = conformance.m_InterfaceType.m_Args;
     const auto* generics = &conformance.m_StatementGenerics;
     if (conformance.m_Owner)
@@ -182,12 +202,35 @@ auto RequirementSignature(const Program& program, const Unit& root, const Unit& 
         const auto k_Head = type.substr(0, type.find("::"));
         return std::ranges::find(*generics, k_Head, &GenericParam::m_Name) != generics->end();
     };
-    size_t parameter = 0;
-    for (size_t i = k_Method + 2; i + 1 < tokens.size(); ++i)
+    size_t parameter = HasSynthesizedSelfParam(requirement) ? 1 : 0;
+    int parenDepth = 0;
+    for (size_t i = k_Open; i + 1 < tokens.size(); ++i)
     {
         const auto& token = tokens[i];
+        if (token.m_Text == "(")
+        {
+            ++parenDepth;
+            continue;
+        }
+        if (token.m_Text == ")")
+        {
+            if (parenDepth > 0)
+            {
+                --parenDepth;
+            }
+            continue;
+        }
         if (token.m_Kind != Token::Kind::Word)
         {
+            continue;
+        }
+        if (parenDepth == 1 && tokens[i + 1].m_Text == ":")
+        {
+            if (parameter < requirement.m_Parameters.size() &&
+                requirement.m_Parameters[parameter].m_Span.m_Start == k_Span.m_Start + token.m_Span.m_Start)
+            {
+                ++parameter;
+            }
             continue;
         }
         if (parameter < requirement.m_Parameters.size() &&
@@ -201,40 +244,14 @@ auto RequirementSignature(const Program& program, const Unit& root, const Unit& 
         {
             break; // the remaining tokens are binding and field names
         }
-        if (tokens[i - 1].m_Text == ".")
+        if (tokens[i - 1].m_Text == "." || tokens[i - 1].m_Text == "::")
         {
-            continue; // the associated name in Self.T is not a parameter
+            continue; // the associated name in Self.T / Self::T is not a parameter
         }
         std::string replacement;
-        if (tokens[i + 1].m_Text == "::")
+        if (word == "Self")
         {
-            std::string prefix = word;
-            while (i + 2 < tokens.size() && tokens[i + 1].m_Text == "::")
-            {
-                i += 2;
-                if (i + 1 < tokens.size() && tokens[i + 1].m_Text == "::")
-                {
-                    prefix += "." + tokens[i].m_Text;
-                }
-            }
-            if (&home == &root)
-            {
-                continue;
-            }
-            const auto* unit = ExactUnit(program, home, prefix);
-            if (!unit)
-            {
-                return std::nullopt;
-            }
-            replacement = CallerName(program, root, *unit, tokens[i].m_Text);
-            if (k_Shadowed(replacement))
-            {
-                return std::nullopt;
-            }
-        }
-        else if (word == "Self")
-        {
-            if (tokens[i + 1].m_Text == ".")
+            if (tokens[i + 1].m_Text == "." || tokens[i + 1].m_Text == "::")
             {
                 continue;
             }
@@ -262,6 +279,32 @@ auto RequirementSignature(const Program& program, const Unit& root, const Unit& 
             else if (k_Generic->m_DefaultType && k_Generic->m_DefaultType->m_Name == "Self")
             {
                 replacement = k_Self;
+            }
+        }
+        else if (tokens[i + 1].m_Text == "::")
+        {
+            std::string prefix = word;
+            while (i + 2 < tokens.size() && tokens[i + 1].m_Text == "::")
+            {
+                i += 2;
+                if (i + 1 < tokens.size() && tokens[i + 1].m_Text == "::")
+                {
+                    prefix += "." + tokens[i].m_Text;
+                }
+            }
+            if (&home == &root)
+            {
+                continue;
+            }
+            const auto* unit = ExactUnit(program, home, prefix);
+            if (!unit)
+            {
+                return std::nullopt;
+            }
+            replacement = CallerName(program, root, *unit, tokens[i].m_Text);
+            if (k_Shadowed(replacement))
+            {
+                return std::nullopt;
             }
         }
         else if (&home != &root)

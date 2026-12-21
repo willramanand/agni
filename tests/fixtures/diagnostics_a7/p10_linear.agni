@@ -4,7 +4,7 @@ linear struct Txn {
     id: i32;
 }
 
-fn Txn.commit(self: Txn): i32 {
+move fn Txn.commit(): i32 {
     let Txn { id } = move self;
     return id;
 }

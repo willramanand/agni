@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "lsp/Documents.hpp"
+#include "lsp/NavigationConformance.hpp"
 #include "model/Ast.hpp"
 #include "model/Function.hpp"
 #include "model/Unit.hpp"
@@ -170,6 +171,70 @@ void EmitReceiverViewActions(const ActionSink& sink, const Analysis& analysis, c
         {
             continue;
         }
+        const std::string k_Suffix = FormatReceiverView(*analysis.m_Program, f, f.m_InferredReceiverView);
+        if (k_Suffix.empty())
+        {
+            continue;
+        }
+        if (HasSynthesizedSelfParam(f) && !f.m_Parameters.front().m_Pinning)
+        {
+            if (f.m_WrittenReceiverMode != Function::WrittenReceiverMode::Shared &&
+                f.m_WrittenReceiverMode != Function::WrittenReceiverMode::Mutable)
+            {
+                continue;
+            }
+            const auto k_Dot = f.m_Name.rfind('.');
+            if (k_Dot == std::string::npos || k_Dot == 0)
+            {
+                continue;
+            }
+            const auto k_Owner = f.m_OwnerGenerics > 0 ? std::string("Self") : f.m_Name.substr(0, k_Dot);
+            auto start = std::partition_point(lexed.begin(), lexed.end(),
+                                              [&](const Agni::Token& t)
+                                              {
+                                                  return t.m_Span.m_Start < f.m_Span.m_Start;
+                                              });
+            auto fnTok = lexed.end();
+            auto openParen = lexed.end();
+            for (auto t = start; t != lexed.end() && t->m_Span.m_Start < k_HeaderEnd; ++t)
+            {
+                if (fnTok == lexed.end() && t->m_Text == "fn")
+                {
+                    fnTok = t;
+                }
+                else if (fnTok != lexed.end() && t->m_Text == "(")
+                {
+                    openParen = t;
+                    break;
+                }
+            }
+            if (fnTok == lexed.end() || openParen == lexed.end() || openParen->m_Span.m_End > text.size())
+            {
+                continue;
+            }
+            std::vector<std::pair<Span, std::string>> edits;
+            const bool k_Mut = f.m_WrittenReceiverMode == Function::WrittenReceiverMode::Mutable;
+            if (k_Mut)
+            {
+                if (fnTok != lexed.begin() && fnTok[-1].m_Text == "mut" &&
+                    fnTok[-1].m_Span.m_Start <= fnTok->m_Span.m_Start)
+                {
+                    edits.emplace_back(Span{fnTok[-1].m_Span.m_Start, fnTok->m_Span.m_Start}, "");
+                }
+                else
+                {
+                    continue;
+                }
+            }
+            std::string inserted = std::string("self: ") + (k_Mut ? "&mut " : "&") + k_Owner + k_Suffix;
+            if (f.m_Parameters.size() > 1)
+            {
+                inserted += ", ";
+            }
+            edits.emplace_back(Span{openParen->m_Span.m_End, openParen->m_Span.m_End}, std::move(inserted));
+            sink.m_Emit("Write inferred receiver view", source.m_Path, text, std::move(edits), false);
+            continue;
+        }
         const size_t k_SearchFrom = f.m_Parameters[0].m_Span.m_End;
         auto it = std::partition_point(lexed.begin(), lexed.end(),
                                        [&](const Agni::Token& t)
@@ -220,12 +285,8 @@ void EmitReceiverViewActions(const ActionSink& sink, const Analysis& analysis, c
         {
             continue;
         }
-        const std::string k_Suffix = FormatReceiverView(*analysis.m_Program, f, f.m_InferredReceiverView);
-        if (!k_Suffix.empty())
-        {
-            sink.m_Emit("Write inferred receiver view", source.m_Path, text, {{Span{*insertAt, *insertAt}, k_Suffix}},
-                        false);
-        }
+        sink.m_Emit("Write inferred receiver view", source.m_Path, text, {{Span{*insertAt, *insertAt}, k_Suffix}},
+                    false);
     }
 }
 

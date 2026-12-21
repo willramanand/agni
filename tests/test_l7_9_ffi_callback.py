@@ -115,7 +115,7 @@ drop fn BoxState(self: &mut BoxState) {
 
 export C fn c_acc_local(raw: void*, delta: c_int): c_int {
     unsafe {
-        let p = CallbackBox<BoxState>.as_ptr(raw);
+        let p = CallbackBox<BoxState>::as_ptr(raw);
         (*p).sum += delta;
         return (*p).sum;
     }
@@ -123,7 +123,7 @@ export C fn c_acc_local(raw: void*, delta: c_int): c_int {
 
 export C fn c_acc_shared(raw: void*, delta: c_int): c_int {
     unsafe {
-        let a = UserData<Atomic<i32>>.borrow_raw(raw);
+        let a = UserData<Atomic<i32>>::borrow_raw(raw);
         let prev = a.fetch_add_wrapping(delta);
         return prev + delta;
     }
@@ -136,11 +136,11 @@ fn c_driver(f: extern C fn(void*, c_int): c_int, raw: void*, arg: c_int): c_int 
 }
 
 fn main(): i32 {
-    let drops = AtomicShared<Atomic<i32>>.new(Atomic<i32>.new(0));
+    let drops = AtomicShared<Atomic<i32>>::new(Atomic<i32>::new(0));
     {
-        let cb = Callback<extern C fn(void*, c_int): c_int, CallbackBox<BoxState>>.new(
+        let cb = Callback<extern C fn(void*, c_int): c_int, CallbackBox<BoxState>>::new(
             c_acc_local,
-            CallbackBox<BoxState>.new(BoxState { sum: 10, drops: drops.clone() }),
+            CallbackBox<BoxState>::new(BoxState { sum: 10, drops: drops.clone() }),
         );
         // Move before C invocation: heap pointer stays stable.
         let moved = move cb;
@@ -148,7 +148,7 @@ fn main(): i32 {
         let r2 = c_driver(moved.fn_ptr(), moved.ctx_ref().as_raw(), 7);
         if (r1 != 15 || r2 != 22) { return 1; }
         unsafe {
-            let view = CallbackBox<BoxState>.borrow_raw(ctx_raw(&moved));
+            let view = CallbackBox<BoxState>::borrow_raw(ctx_raw(&moved));
             if (view.sum != 22) { return 2; }
         }
         let ctx_only = (move moved).into_ctx();
@@ -158,9 +158,9 @@ fn main(): i32 {
     if (drops.get().load_explicit(.acquire) != 1) { return 4; }
 
     // Transfer + Share UserData callback dispatched from a spawned OS thread.
-    let shared_cb = Callback<extern C fn(void*, c_int): c_int, UserData<Atomic<i32>>>.new(
+    let shared_cb = Callback<extern C fn(void*, c_int): c_int, UserData<Atomic<i32>>>::new(
         c_acc_shared,
-        UserData<Atomic<i32>>.new(Atomic<i32>.new(100)),
+        UserData<Atomic<i32>>::new(Atomic<i32>::new(100)),
     );
     let h = thread::start(fn [move shared_cb](): i32 {
         let a = c_driver(shared_cb.fn_ptr(), ctx_raw(&shared_cb), 23);
@@ -205,16 +205,16 @@ fn c_invoke_status(f: extern C fn(void*, c_int): c_int, ctx: void*, arg: c_int):
 
 fn main(): i32 {
     // 1. Zero-sized capture-free VoidCallback
-    let zst = VoidCallback.new(fn() {});
+    let zst = VoidCallback::new(fn() {});
     c_invoke_void(zst.fn_ptr(), zst.ctx_ptr());
 
     // 2. Thread-safe VoidCallback + StatusCallback across thread::start + single drop
-    let hits = AtomicShared<Atomic<i32>>.new(Atomic<i32>.new(0));
-    let drops1 = AtomicShared<Atomic<i32>>.new(Atomic<i32>.new(0));
+    let hits = AtomicShared<Atomic<i32>>::new(Atomic<i32>::new(0));
+    let drops1 = AtomicShared<Atomic<i32>>::new(Atomic<i32>::new(0));
     {
         let tok = DropToken { drops: drops1.clone() };
         let hits_cb = hits.clone();
-        let vcb = VoidCallback.new(fn [move hits_cb, move tok]() {
+        let vcb = VoidCallback::new(fn [move hits_cb, move tok]() {
             discard &tok;
             discard hits_cb.get().fetch_add_wrapping(10);
         });
@@ -228,20 +228,20 @@ fn main(): i32 {
     if (hits.get().load_explicit(.acquire) != 10) { return 2; }
     if (drops1.get().load_explicit(.acquire) != 1) { return 3; }
 
-    let scb = StatusCallback.new(fn(x: c_int): c_int => x * 3 + 1);
+    let scb = StatusCallback::new(fn(x: c_int): c_int => x * 3 + 1);
     let hs = thread::start(fn [move scb](): i32 {
         return c_invoke_status(scb.fn_ptr(), scb.ctx_ptr(), 14);
     });
     if ((move hs).join() != 43) { return 4; }
 
     // 3. LocalVoidCallback & LocalStatusCallback (!Transfer Cell/Shared captures + FnMut + single drop)
-    let drops2 = AtomicShared<Atomic<i32>>.new(Atomic<i32>.new(0));
-    let mut_out = Shared.new(InteriorMut.new(0));
+    let drops2 = AtomicShared<Atomic<i32>>::new(Atomic<i32>::new(0));
+    let mut_out = Shared::new(InteriorMut::new(0));
     {
-        let local_cell = Cell<i32>.new(1);
+        let local_cell = Cell<i32>::new(1);
         let tok2 = DropToken { drops: drops2.clone() };
         let mut_out_cb = mut_out.clone();
-        let lv = LocalVoidCallback.new(new fn [move local_cell, move mut_out_cb, move tok2]() {
+        let lv = LocalVoidCallback::new(new fn [move local_cell, move mut_out_cb, move tok2]() {
             discard &tok2;
             let next = local_cell.get() + 4;
             local_cell.set(next);
@@ -257,8 +257,8 @@ fn main(): i32 {
             if (*p != 9) { return 5; }
         }
 
-        let cell_sum = Cell<c_int>.new(100);
-        let ls = LocalStatusCallback.new(new fn [move cell_sum](d: c_int): c_int {
+        let cell_sum = Cell<c_int>::new(100);
+        let ls = LocalStatusCallback::new(new fn [move cell_sum](d: c_int): c_int {
             let next = cell_sum.get() + d;
             cell_sum.set(next);
             return next;
@@ -279,7 +279,7 @@ import std::ffi::VoidCallback;
 import std::memory::core as mem;
 
 fn main(): i32 {
-    let cb = VoidCallback.new(fn() {});
+    let cb = VoidCallback::new(fn() {});
     let f = cb.fn_ptr();
     unsafe {
         let np = mem::transmute<void*>(0 as usize);
@@ -303,10 +303,10 @@ struct CbTarget {
 }
 
 fn main(): i32 {
-    let dummy = LocalVoidCallback.new(new fn() {});
-    let target = Shared.new(InteriorMut.new(CbTarget { fp: dummy.fn_ptr(), ctx: dummy.ctx_ptr(), has: false }));
+    let dummy = LocalVoidCallback::new(new fn() {});
+    let target = Shared::new(InteriorMut::new(CbTarget { fp: dummy.fn_ptr(), ctx: dummy.ctx_ptr(), has: false }));
     let t_cb = target.clone();
-    let lv = LocalVoidCallback.new(new fn [move t_cb]() {
+    let lv = LocalVoidCallback::new(new fn [move t_cb]() {
         var fp_opt: (extern C fn(void*))? = null;
         var ctx_opt: void*? = null;
         unsafe {
@@ -346,10 +346,10 @@ struct StTarget {
 }
 
 fn main(): i32 {
-    let dummy = LocalStatusCallback.new(new fn(x: c_int): c_int => x);
-    let target = Shared.new(InteriorMut.new(StTarget { fp: dummy.fn_ptr(), ctx: dummy.ctx_ptr(), has: false }));
+    let dummy = LocalStatusCallback::new(new fn(x: c_int): c_int => x);
+    let target = Shared::new(InteriorMut::new(StTarget { fp: dummy.fn_ptr(), ctx: dummy.ctx_ptr(), has: false }));
     let t_cb = target.clone();
-    let ls = LocalStatusCallback.new(new fn [move t_cb](x: c_int): c_int {
+    let ls = LocalStatusCallback::new(new fn [move t_cb](x: c_int): c_int {
         var fp_opt: (extern C fn(void*, c_int): c_int)? = null;
         var ctx_opt: void*? = null;
         unsafe {
@@ -384,7 +384,7 @@ fn main(): i32 {
             """module main;
 import std::ffi::VoidCallback;
 fn main(): i32 {
-    let cb = VoidCallback.new(fn() {});
+    let cb = VoidCallback::new(fn() {});
     (cb.fn_ptr())(cb.ctx_ptr());
     return 0;
 }
@@ -394,9 +394,9 @@ fn main(): i32 {
 
         # Thread-pinned types (!Transfer) rejected across thread::start -> E0863
         for kind, decl in (
-            ("callback_box", "let x = CallbackBox<i32>.new(1);"),
-            ("local_void", "let x = LocalVoidCallback.new(fn() {});"),
-            ("local_status", "let x = LocalStatusCallback.new(fn(a: c_int): c_int => a);"),
+            ("callback_box", "let x = CallbackBox<i32>::new(1);"),
+            ("local_void", "let x = LocalVoidCallback::new(fn() {});"),
+            ("local_status", "let x = LocalStatusCallback::new(fn(a: c_int): c_int => a);"),
         ):
             self.check_reject(
                 f"non_transfer_{kind}",
@@ -426,8 +426,8 @@ import std::cell::Cell;
 import std::ffi::VoidCallback;
 
 fn main(): i32 {
-    let c = Cell<i32>.new(1);
-    let cb = VoidCallback.new(fn [move c]() { discard c.get(); });
+    let c = Cell<i32>::new(1);
+    let cb = VoidCallback::new(fn [move c]() { discard c.get(); });
     discard move cb;
     return 0;
 }

@@ -56,7 +56,7 @@ pub move fn CStr.bytes(): Slice<u8> {
 ///     layer.name[1] = 75;
 ///     let p: const c_char* = (&raw layer.name).cast<c_char>();
 ///     unsafe {
-///         if let name = CStr.from_ptr_bounded(&layer, p, 8) {
+///         if let name = CStr::from_ptr_bounded(&layer, p, 8) {
 ///             if (name.eq(c"VK")) {
 ///                 return 0;
 ///             }

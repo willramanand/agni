@@ -37,15 +37,15 @@ module net;
 import std::string::StringView;
 
 @meta::annotation("field")
-pub struct Bits impl Copy {
+pub struct Bits: Copy {
     pub bits: u8;
 }
 
 @meta::annotation("field")
-pub struct Skip impl Copy {}
+pub struct Skip: Copy {}
 
 @meta::annotation("struct", "enum", "variant", "fn")
-pub ref struct Tag impl Copy {
+pub ref struct Tag: Copy {
     pub label: StringView = "default";
 }
 ```
@@ -107,7 +107,7 @@ module manual::ua_derive;
 import std::meta;
 
 pub interface Checksum {
-    fn checksum(self: &Self): u32 {
+    fn checksum(): u32 {
         var acc: u32 = 0;
         const for <F: Checksum>(f in meta::fields<Self>()) {
             acc = acc +% f.get(self).checksum();
@@ -117,19 +117,19 @@ pub interface Checksum {
 }
 
 u32 impl Checksum;
-pub fn u32.checksum(self: &Self): u32 {
+pub fn u32.checksum(): u32 {
     return *self;
 }
 
-pub struct Header impl Checksum {
+pub struct Header: Checksum {
     pub magic: u32;
     pub flags: u32;
 }
 
-pub struct Custom impl Checksum {
+pub struct Custom: Checksum {
     pub raw: u32;
 }
-pub fn Custom.checksum(self: &Self): u32 {
+pub fn Custom.checksum(): u32 {
     return self.raw + 100;
 }
 
@@ -156,7 +156,7 @@ module model;
 import std::string::StringView;
 
 @meta::annotation("struct", "field", "variant", "fn")
-pub ref struct Label impl Copy {
+pub ref struct Label: Copy {
     pub text: StringView;
 }
 
@@ -253,16 +253,16 @@ module manual::ua_field_defaults;
 import std::meta;
 
 pub interface ToU32 {
-    fn to_u32(self: &Self): u32;
+    fn to_u32(): u32;
 }
 u8 impl ToU32;
-pub fn u8.to_u32(self: &Self): u32 { return *self as u32; }
+pub fn u8.to_u32(): u32 { return *self as u32; }
 u16 impl ToU32;
-pub fn u16.to_u32(self: &Self): u32 { return *self as u32; }
+pub fn u16.to_u32(): u32 { return *self as u32; }
 bool impl ToU32;
-pub fn bool.to_u32(self: &Self): u32 { return if *self { 1 } else { 0 }; }
+pub fn bool.to_u32(): u32 { return if *self { 1 } else { 0 }; }
 
-pub struct ServerCfg impl Copy {
+pub struct ServerCfg: Copy {
     pub retries: u8 = 3;
     pub port: u16 = 8080;
     pub tls: bool;
@@ -389,7 +389,7 @@ Invalid annotation struct declarations fail with `E0807`.
 module manual::ua_bad_target;
 
 @meta::annotation("struct")
-pub struct OnlyStruct impl Copy {}
+pub struct OnlyStruct: Copy {}
 
 struct Holder {
     @manual::ua_bad_target::OnlyStruct
@@ -470,11 +470,11 @@ module manual::ua_header_bound_all_fields;
 import std::meta;
 
 @meta::annotation("field")
-pub struct Skip impl Copy {}
+pub struct Skip: Copy {}
 
-interface Mark { fn mark(self: &Self): i32; }
+interface Mark { fn mark(): i32; }
 u32 impl Mark;
-pub fn u32.mark(self: &Self): i32 { return 1; }
+pub fn u32.mark(): i32 { return 1; }
 
 struct Plain { v: i32; }
 struct Row {
@@ -503,7 +503,7 @@ fn main(): i32 {
 module manual::ua_repeated;
 
 @meta::annotation("field")
-pub struct Tag impl Copy { pub n: i32 = 1; }
+pub struct Tag: Copy { pub n: i32 = 1; }
 
 struct S {
     @manual::ua_repeated::Tag { n: 1 }
@@ -518,7 +518,7 @@ fn main() {}
 module manual::ua_nonconst;
 
 @meta::annotation("field")
-pub struct Tag impl Copy { pub n: i32; }
+pub struct Tag: Copy { pub n: i32; }
 
 fn runtime_num(): i32 { return 7; }
 

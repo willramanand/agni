@@ -471,7 +471,7 @@ module closures::mut_capture;
 
 struct Counter { n: i32; }
 
-fn Counter.add_twice(self: &mut Counter, v: i32): i32 {
+mut fn Counter.add_twice(v: i32): i32 {
     let peek = fn(): i32 => self.n;
     let before = peek();
     var add = fn() { self.n = self.n + v; };
@@ -737,7 +737,7 @@ fn main(): i32 { return run(fn(): i32 => 42); }
 ```agni expect-error=E0901
 module closures::extra_bound;
 
-interface Label { fn label(self: &Self): i32; }
+interface Label { fn label(): i32; }
 fn run<F: Fn(): i32 + Label>(f: F): i32 { return f(); }
 fn main() {}
 ```

@@ -135,7 +135,7 @@ import std::string::StringView;
 extern C fn strlen(s: const c_char*): usize;
 
 fn length(text: StringView): usize fails NulError {
-    let owned = try CString.from(text);
+    let owned = try CString::from(text);
     var n: usize = 0;
     // SAFETY: a CString is NUL-terminated and outlives the call.
     unsafe {
@@ -430,7 +430,7 @@ struct Counter {
     hits: i32;
 }
 
-static HOOK: Atomic<(extern C fn(void*))?> = Atomic.new(null);
+static HOOK: Atomic<(extern C fn(void*))?> = Atomic::new(null);
 
 export C fn on_event(user: void*) {
     unsafe {
@@ -609,15 +609,15 @@ c enum Access { read = 1, write = 2 }
 
 export C fn retry(s: Status): Status {
     match s {
-        .busy => { return Status.ok; }
+        .busy => { return Status::ok; }
         _ => { return s; }
     }
 }
 
 fn main(): i32 {
-    let both = Access.read | Access.write;
-    if (both.raw() != 3 || retry(.busy) != Status.ok) { return 1; }
-    if (retry(Status.from_raw(42)).raw() != 42) { return 2; }
+    let both = Access::read | Access::write;
+    if (both.raw() != 3 || retry(.busy) != Status::ok) { return 1; }
+    if (retry(Status::from_raw(42)).raw() != 42) { return 2; }
     return 0;
 }
 ```
@@ -849,7 +849,7 @@ fn add_with(path: PathView): i32 fails DylibError {
     var sum: c_int = 0;
     // SAFETY: the plugin exports `int plugin_add(int, int)`.
     unsafe {
-        let lib = try Library.open(path);
+        let lib = try Library::open(path);
         let add = try lib.symbol<extern C fn(c_int, c_int): c_int>("plugin_add");
         sum = add.get()(40, 2);
     }
@@ -922,7 +922,7 @@ reflect c struct Plugin {
 fn add_with(path: PathView): i32 fails DylibError {
     // SAFETY: the plugin exports these with exactly these C types.
     unsafe {
-        let lib = try Library.open(path);
+        let lib = try Library::open(path);
         let loaded = try (move lib).load_table<Plugin>();
         let add = loaded.fns().add;
         return ok(add(40, 2));
@@ -1018,7 +1018,7 @@ fn checksum(path: PathView, page: u32): u64 fails DylibError {
     // SAFETY: the library exports these symbols with exactly these C types and ThothBuf's
     // layout, and no export unwinds or panics across the boundary (each returns a status).
     unsafe {
-        let lib = try Library.open(path);
+        let lib = try Library::open(path);
         try lib.require_abi("thoth_abi_version", THOTH_ABI);
         let loaded = try (move lib).load_table<Thoth>();
         let thoth = loaded.fns();
@@ -1119,9 +1119,9 @@ drop fn Encoder(self: &mut Encoder) {
 }
 
 /// A new encoder at `level` (0 to 9).
-pub fn Encoder.new(level: i32): Encoder fails CodecError {
+pub fn Encoder::new(level: i32): Encoder fails CodecError {
     if (level < 0 || level > 9) {
-        return err(CodecError.bad_level);
+        return err(CodecError::bad_level);
     }
     // SAFETY: codec_new takes any level in 0..=9 and returns null on failure.
     unsafe {
@@ -1129,21 +1129,21 @@ pub fn Encoder.new(level: i32): Encoder fails CodecError {
             return ok(Encoder { raw: raw });
         }
     }
-    return err(CodecError.create_failed);
+    return err(CodecError::create_failed);
 }
 
 /// Encodes `input` into `out`; returns how many bytes of `out` hold the result.
-pub fn Encoder.encode(self: &mut Self, input: Slice<u8>, out: SliceMut<u8>): usize fails CodecError {
+pub mut fn Encoder.encode(input: Slice<u8>, out: SliceMut<u8>): usize fails CodecError {
     var written: isize = 0;
     // SAFETY: each pointer travels with its own slice's length; `raw` is live (owned by self).
     unsafe {
         written = codec_encode(self.raw, input.as_ptr(), input.len(), out.as_mut_ptr(), out.len());
     }
     if (written < 0) {
-        return err(CodecError.rejected);
+        return err(CodecError::rejected);
     }
     if (written as usize > out.len()) {
-        return err(CodecError.broken_contract); // never trust a returned length
+        return err(CodecError::broken_contract); // never trust a returned length
     }
     return ok(written as usize);
 }
@@ -1444,7 +1444,7 @@ export C fn flag_or(a: Flags, b: Flags, ok_flag: c_bool): c_int {
 }
 
 fn main(): i32 {
-    let rc = flag_or(Flags.read, Flags.write, true);
+    let rc = flag_or(Flags::read, Flags::write, true);
     if (rc != 3) {
         return 1;
     }

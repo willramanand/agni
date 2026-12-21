@@ -8,7 +8,7 @@ fn send<T: Transfer>(v: T) {
 }
 
 fn check_send(p: u8*) {
-    let c = Cell<u8*>.new(p);
+    let c = Cell<u8*>::new(p);
     send(move c);
 }
 

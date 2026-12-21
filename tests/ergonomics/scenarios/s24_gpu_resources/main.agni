@@ -21,19 +21,19 @@ struct Retired {
     frame: u64;
 }
 
-fn Device.create_buffer(self: &mut Device, size: u64): Buffer {
+mut fn Device.create_buffer(size: u64): Buffer {
     self.live += 1;
     self.next_id += 1;
     return Buffer { id: self.next_id, size: size };
 }
 
 // Consume the linear handle: the only way to end a Buffer.
-fn Device.destroy_later(self: &mut Device, b: Buffer, frame: u64) {
+mut fn Device.destroy_later(b: Buffer, frame: u64) {
     let Buffer { id, size } = move b;
     self.graveyard.push(Retired { id: id, frame: frame });
 }
 
-fn Device.end_frame(self: &mut Device, completed: u64) {
+mut fn Device.end_frame(completed: u64) {
     var i: usize = 0;
     while (i < self.graveyard.len()) {
         if (self.graveyard[i].frame <= completed) {
@@ -50,14 +50,14 @@ struct Mesh {
     ibo: Buffer;
 }
 
-fn Device.destroy_mesh(self: &mut Device, m: Mesh, frame: u64) {
+mut fn Device.destroy_mesh(m: Mesh, frame: u64) {
     let Mesh { vbo, ibo } = move m;
     self.destroy_later(move vbo, frame);
     self.destroy_later(move ibo, frame);
 }
 
 fn main(): i32 {
-    var dev = Device { live: 0, next_id: 0, graveyard: ArrayList<Retired>.new() };
+    var dev = Device { live: 0, next_id: 0, graveyard: ArrayList<Retired>::new() };
     let mesh = Mesh { vbo: dev.create_buffer(1024), ibo: dev.create_buffer(256) };
     let staging = dev.create_buffer(4096);
     dev.destroy_later(move staging, 0);

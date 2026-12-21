@@ -129,10 +129,10 @@ fn with_interp(x: i32): StringView {
     return $"val={x}";
 }
 struct GenBox<T> { value: T; }
-fn GenBox.get(self: &GenBox<T>): T { return self.value; }
+fn GenBox.get(): T { return self.value; }
 const fn cadd(a: i32, b: i32): i32 { return a + b; }
 struct Foo { x: i32; }
-fn Foo.inc(self: Foo): i32 { return self.x + 1; }
+move fn Foo.inc(): i32 { return self.x + 1; }
 drop fn Foo(self: &mut Foo) {}
 )";
         Source s{"closures.agni", k_Src, {}};
@@ -177,7 +177,7 @@ drop fn Foo(self: &mut Foo) {}
     // `lazy_body.end != 0`.
     {
         const std::string k_EntryText = "module app::main;\nimport std::uuid::Uuid;\nfn main() { let u = "
-                                        "Uuid.nil(); discard u.is_nil(); }\n";
+                                        "Uuid::nil(); discard u.is_nil(); }\n";
         const TargetDescription k_Target = HostTarget();
         struct BuildConfig const k_Cfg{&k_Target};
         const Fs::path k_AppRoot = Fs::temp_directory_path();

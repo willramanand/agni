@@ -23,9 +23,9 @@ fn parse(valid: bool): Result<i32, Fault> {
 }
 
 fn main(): i32 {
-    let color = Color.green;
-    let shape = Shape.rect { width: 3, height: 9000000000 };
-    let round = Shape.circle { radius: 5 };
+    let color = Color::green;
+    let shape = Shape::rect { width: 3, height: 9000000000 };
+    let round = Shape::circle { radius: 5 };
     let some: i32? = 11;
     let none: i32? = null;
     let good = parse(true);

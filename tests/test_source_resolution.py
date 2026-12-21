@@ -125,7 +125,7 @@ class Resolution(unittest.TestCase):
 
     def test_reserved_root(self):
         self.write({"main.agni": "module main;\nimport std::uuid::Uuid;\n"
-                    "fn main(): i32 { let u = Uuid.nil(); return if u.is_nil() { 0 } else { 1 }; }\n",
+                    "fn main(): i32 { let u = Uuid::nil(); return if u.is_nil() { 0 } else { 1 }; }\n",
                     "std/uuid.cx": "module std::uuid;\n"})
         self.variants()
         self.write({"std/uuid.agni": "module std::uuid;\n"})

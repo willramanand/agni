@@ -135,11 +135,11 @@ export C fn mark(context: void*?) {
 fn kinds(): i32 {
     unsafe {
         // A qualified constant chain (shapes::E.a.raw()) is E0003 today: bind locals first.
-        let sign_neg = shapes::Sign.SIGN_NEG;
-        let mode_b = shapes::Mode.MODE_B;
-        if (shapes::shapes_next_color(shapes::Color.GREEN) != shapes::Color.BLUE) { return 20; }
+        let sign_neg = shapes::Sign::SIGN_NEG;
+        let mode_b = shapes::Mode::MODE_B;
+        if (shapes::shapes_next_color(shapes::Color::GREEN) != shapes::Color::BLUE) { return 20; }
         if (shapes::shapes_next_color(.BLUE).raw() != 0) { return 21; }
-        if (shapes::shapes_sign(-5) != shapes::Sign.SIGN_NEG || (move sign_neg).raw() != -2) { return 22; }
+        if (shapes::shapes_sign(-5) != shapes::Sign::SIGN_NEG || (move sign_neg).raw() != -2) { return 22; }
         if ((move mode_b).raw() != 2147483647) { return 23; }
         let n = shapes::shapes_number(0x01020304);
         if (n.bytes[0] != 4 || n.i != 0x01020304) { return 24; }
@@ -148,7 +148,7 @@ fn kinds(): i32 {
         let poly: shapes::Polygon = {
             points: [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 6 }],
             weights: [shapes::shapes_number(0), shapes::shapes_number(10)],
-            color: shapes::Color.BLUE,
+            color: shapes::Color::BLUE,
         };
         if (shapes::shapes_polygon_sum(&raw poly) != 51) { return 26; }
         if (shapes::shapes_apply(triple, 4) != 12 || shapes::shapes_apply(null, 4) != -1) { return 27; }
@@ -168,7 +168,7 @@ fn kinds(): i32 {
         if (shapes::shapes_device_id(dev) != 3) { return 32; }
         let b = shapes::shapes_buffer(77);
         if (shapes::shapes_buffer_id(move b) != 77 || shapes::shapes_buffer(77).repr() != 77) { return 33; }
-        if (shapes::shapes_buffer_id(shapes::ShapesBuffer.from_repr(5)) != 5) { return 34; }
+        if (shapes::shapes_buffer_id(shapes::ShapesBuffer::from_repr(5)) != 5) { return 34; }
     }
     if (shapes::SHAPES_MAX != 64 || shapes::SHAPES_NEG != -3 || shapes::SHAPES_MIX != 65) { return 35; }
     if (shapes::SHAPES_MASK != 2147483648 || shapes::SHAPES_BIG != 4294967296) { return 36; }
@@ -521,7 +521,7 @@ fn main() {
     // SAFETY: the test libraries export the header's functions with its C types and have no
     // initializers.
     unsafe {
-        match Library.open(PathView.from_bytes(argv[1].as_bytes())) {
+        match Library::open(PathView::from_bytes(argv[1].as_bytes())) {
             ok(lib) => {
                 match (move lib).load_table<dt::DtApi>() {
                     ok(loaded) => {

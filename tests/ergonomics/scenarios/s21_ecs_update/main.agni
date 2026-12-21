@@ -17,7 +17,7 @@ struct World {
 }
 
 // `spawn` is a reserved (unimplemented) keyword -> E0003 "expected identifier" (fail_spawn_keyword.agni)
-fn World.add(self: &mut World, p: Vec2, v: Vec2): usize {
+mut fn World.add(p: Vec2, v: Vec2): usize {
     self.pos.push(p);
     self.vel.push(v);
     self.alive.push(true);
@@ -56,9 +56,9 @@ fn swap_velocities(w: &mut World, a: usize, b: usize) {
 
 fn main(): i32 {
     var w = World {
-        pos: ArrayList<Vec2>.new(),
-        vel: ArrayList<Vec2>.new(),
-        alive: ArrayList<bool>.new(),
+        pos: ArrayList<Vec2>::new(),
+        vel: ArrayList<Vec2>::new(),
+        alive: ArrayList<bool>::new(),
         frame: 0,
     };
     discard w.add(Vec2 { x: 0.0, y: 0.0 }, Vec2 { x: 60.0, y: 0.0 });

@@ -68,15 +68,15 @@ struct Holder {
     pub buf: String;
 }
 
-struct Tag impl fmt::Describe {
+struct Tag: fmt::Describe {
     pub flag: bool;
 }
-fn Tag.description(self: &Self): StringView {
+fn Tag.description(): StringView {
     return if (self.flag) { "ok" } else { "no" };
 }
 
 fn generic_format<T: fmt::Describe>(label: StringView, value: T): String {
-    return String.format($"{label}={value}");
+    return String::format($"{label}={value}");
 }
 
 fn take_string(s: String): bool {
@@ -89,22 +89,22 @@ fn take_two_strings(a: String, b: String): bool {
 
 fn main(): i32 {
     let assert = 1;
-    var s = String.new();
+    var s = String::new();
     let count: i32 = 12;
     let tag: StringView = "abc";
     s.write($"n={count},tag={tag},");
     s.write("raw;");
 
-    var holder = Holder { buf: String.new() };
+    var holder = Holder { buf: String::new() };
     holder.buf.write($"hex={0x2a:x}");
     let sv: StringView = "|tail";
     holder.buf.write(sv);
 
-    let f1 = String.format($"a={count},b={tag}");
+    let f1 = String::format($"a={count},b={tag}");
     let t = Tag { flag: true };
     let f2 = generic_format("k", t);
-    let f3 = String.format("literal");
-    let f4 = String.format(tag);
+    let f3 = String::format("literal");
+    let f4 = String::format(tag);
 
     if (assert != 1) { return 99; }
     if (s != "n=12,tag=abc,raw;") { return 1; }
@@ -113,8 +113,8 @@ fn main(): i32 {
     if (f2 != "k=ok") { return 4; }
     if (f3 != "literal") { return 5; }
     if (f4 != "abc") { return 6; }
-    if (!take_string(String.format($"arg:{count + 30}"))) { return 7; }
-    if (!take_two_strings(String.format($"first={count}"), String.format($"second={tag}"))) { return 8; }
+    if (!take_string(String::format($"arg:{count + 30}"))) { return 7; }
+    if (!take_two_strings(String::format($"first={count}"), String::format($"second={tag}"))) { return 8; }
     return 0;
 }
 """
@@ -123,7 +123,7 @@ fn main(): i32 {
             """module main;
 import std::string::String;
 fn main(): i32 {
-    let bad = String.format<i32>($"x={1}");
+    let bad = String::format<i32>($"x={1}");
     discard bad;
     return 0;
 }
@@ -134,7 +134,7 @@ fn main(): i32 {
             """module main;
 import std::string::String;
 fn main(): i32 {
-    var s = String.new();
+    var s = String::new();
     s.write<i32>($"x={1}");
     return 0;
 }
@@ -171,7 +171,7 @@ fn consume_pair(w: DropWatch, s: String): i32 {
 fn run_early_exit(flag: bool, drops: i32*): i32 fails i32 {
     return ok(consume_pair(
         DropWatch { count: drops },
-        String.format($"v={try fallible_hole(flag)}")
+        String::format($"v={try fallible_hole(flag)}")
     ));
 }
 
@@ -201,35 +201,35 @@ fn main(): i32 {
 
 pub interface Backend {
     type CommandList: Copy + Transfer;
-    fn make_cmd(id: u32): Self.CommandList;
-    fn cmd_id(cmd: Self.CommandList): u32;
+    fn Self::make_cmd(id: u32): Self::CommandList;
+    fn Self::cmd_id(cmd: Self::CommandList): u32;
 }
 
-pub struct DummyCmd impl Copy {
+pub struct DummyCmd: Copy {
     pub raw: u32;
 }
 
-pub struct DummyBackend impl Backend, Copy {}
-type DummyBackend.CommandList = DummyCmd;
-pub fn DummyBackend.make_cmd(id: u32): DummyCmd { return DummyCmd { raw: id }; }
-pub fn DummyBackend.cmd_id(cmd: DummyCmd): u32 { return cmd.raw; }
+pub struct DummyBackend: Backend, Copy {}
+type DummyBackend::CommandList = DummyCmd;
+pub fn DummyBackend::make_cmd(id: u32): DummyCmd { return DummyCmd { raw: id }; }
+pub fn DummyBackend::cmd_id(cmd: DummyCmd): u32 { return cmd.raw; }
 
-pub struct GraphCmdHandle<B: Backend> impl Copy {
-    pub cmd: B.CommandList;
+pub struct GraphCmdHandle<B: Backend>: Copy {
+    pub cmd: B::CommandList;
 }
 
-pub struct HandleWrapper<B: Backend> impl Copy {
+pub struct HandleWrapper<B: Backend>: Copy {
     pub inner: GraphCmdHandle<B>;
     pub tag: u32;
 }
 
 fn dup_handle<B: Backend>(h: GraphCmdHandle<B>): (u32, u32) {
     let copy_h = h;
-    return (B.cmd_id(h.cmd), B.cmd_id(copy_h.cmd));
+    return (B::cmd_id(h.cmd), B::cmd_id(copy_h.cmd));
 }
 
 fn main(): i32 {
-    let h = GraphCmdHandle<DummyBackend> { cmd: DummyBackend.make_cmd(7) };
+    let h = GraphCmdHandle<DummyBackend> { cmd: DummyBackend::make_cmd(7) };
     let w = HandleWrapper<DummyBackend> { inner: h, tag: 9 };
     let (a, b) = dup_handle<DummyBackend>(w.inner);
     if (a != 7 || b != 7 || w.tag != 9) { return 1; }
@@ -242,8 +242,8 @@ fn main(): i32 {
 pub interface Backend {
     type NonCopy;
 }
-pub struct BadHandle<B: Backend> impl Copy {
-    pub item: B.NonCopy;
+pub struct BadHandle<B: Backend>: Copy {
+    pub item: B::NonCopy;
 }
 fn main(): i32 { return 0; }
 """,
@@ -256,26 +256,26 @@ fn main(): i32 { return 0; }
 
 pub interface Backend {
     type Device;
-    fn create_device(): Self.Device;
-    fn score(dev: &Self.Device, v: u32): u32;
+    fn Self::create_device(): Self::Device;
+    fn Self::score(dev: &Self::Device, v: u32): u32;
 }
 
 pub struct CpuDev { pub scale: u32; }
-pub struct CpuBackend impl Backend {}
-type CpuBackend.Device = CpuDev;
-pub fn CpuBackend.create_device(): CpuDev { return CpuDev { scale: 3 }; }
-pub fn CpuBackend.score(dev: &CpuDev, v: u32): u32 { return dev.scale * v; }
+pub struct CpuBackend: Backend {}
+type CpuBackend::Device = CpuDev;
+pub fn CpuBackend::create_device(): CpuDev { return CpuDev { scale: 3 }; }
+pub fn CpuBackend::score(dev: &CpuDev, v: u32): u32 { return dev.scale * v; }
 
 pub struct Renderer<B: Backend> {
-    pub dev: B.Device;
+    pub dev: B::Device;
     pub passes: u32;
 }
 
-pub fn Renderer.render_into_ex(self: &mut Renderer<B>, w: u32, h: u32, flag: bool): u32 {
+pub mut fn Renderer.render_into_ex(w: u32, h: u32, flag: bool): u32 {
     if (flag) {
         self.passes += 1;
     }
-    return B.score(&self.dev, w + h) + self.passes;
+    return B::score(&self.dev, w + h) + self.passes;
 }
 
 pub struct EmbeddedHost<B: Backend> {
@@ -292,7 +292,7 @@ fn step_host<B: Backend>(eh: &mut EmbeddedHost<B>, flag: bool): u32 {
 fn main(): i32 {
     var host = EmbeddedHost<CpuBackend> {
         id: 1,
-        renderer: Renderer<CpuBackend> { dev: CpuBackend.create_device(), passes: 0 },
+        renderer: Renderer<CpuBackend> { dev: CpuBackend::create_device(), passes: 0 },
         phys_width: 4,
         phys_height: 5,
     };
@@ -311,18 +311,18 @@ import std::memory::arena::Arena;
 import std::memory::arena::ArenaList;
 
 pub interface Backend {
-    fn bias(): i32;
+    fn Self::bias(): i32;
 }
 
-pub struct AddBackend impl Backend {}
-pub fn AddBackend.bias(): i32 { return 10; }
+pub struct AddBackend: Backend {}
+pub fn AddBackend::bias(): i32 { return 10; }
 
 fn run_with_arena<B: Backend>(seed: i32): i32 {
-    let arena = Arena.new(AllocRef.heap());
-    var list: ArenaList<&Fn(i32): i32> = ArenaList.new(&arena);
-    let cb = arena.create(fn(x: i32): i32 { return x + seed + B.bias(); });
+    let arena = Arena::new(AllocRef::heap());
+    var list: ArenaList<&Fn(i32): i32> = ArenaList::new(&arena);
+    let cb = arena.create(fn(x: i32): i32 { return x + seed + B::bias(); });
     let direct = cb(20);
-    let cb2 = arena.create(fn(x: i32): i32 { return x + seed + B.bias(); });
+    let cb2 = arena.create(fn(x: i32): i32 { return x + seed + B::bias(); });
     list.push(move cb2);
     if let found = list.get(0) {
         return direct + (*found)(20);

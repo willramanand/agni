@@ -1288,7 +1288,7 @@ fn main(): i32 { return S { v: 0 }.ping(); }
                 proj, files = self.write_project(
                     f"m06_{fixture.stem}",
                     {"src/main.agni": fixture.read_text(encoding="utf-8")},
-                    language=None,
+                    language="legacy",
                 )
                 target = files["src/main.agni"]
                 original = target.read_text(encoding="utf-8")
@@ -1344,7 +1344,7 @@ fn main(): i32 { return S { v: 0 }.ping(); }
 
                 self.build_and_run_file(target, cache=self.cache, language="2026", expected_rc=0, suffix=f"_{fixture.stem}")
 
-        # Representative multi-file rehearsal with examples/arithmetic.agni & examples/borrowed-enums.agni
+        # Representative multi-file rehearsal with already-migrated Beta2026 examples
         arith_text = (EXAMPLES_DIR / "arithmetic.agni").read_text(encoding="utf-8")
         enums_text = (EXAMPLES_DIR / "borrowed-enums.agni").read_text(encoding="utf-8")
         multi_proj, multi_files = self.write_project(
@@ -1353,19 +1353,21 @@ fn main(): i32 { return S { v: 0 }.ping(); }
                 "src/main.agni": arith_text,
                 "src/borrowed_enums.agni": enums_text,
             },
-            language=None,
+            language="2026",
         )
         dry_multi = run_cmd(
             AGNI_EXE, "fix", "--migrate=oo-syntax", "--dry-run",
             "--manifest-path", multi_proj / "agni.toml", "--offline", "--format", "json", expected=0,
         )
         self.assertTrue(json.loads(dry_multi.stdout)["dry_run"])
+        self.assertEqual(json.loads(dry_multi.stdout)["applied_fixes"], 0)
 
         apply_multi = run_cmd(
             AGNI_EXE, "fix", "--migrate=oo-syntax", "--apply",
             "--manifest-path", multi_proj / "agni.toml", "--offline", "--format", "json", expected=0,
         )
         self.assertTrue(json.loads(apply_multi.stdout)["verified_empty_second_diff"])
+        self.assertEqual(json.loads(apply_multi.stdout)["applied_fixes"], 0)
 
         second_multi = run_cmd(
             AGNI_EXE, "fix", "--migrate=oo-syntax", "--language=2026",
@@ -1765,14 +1767,25 @@ fn main(): i32 {
         cases = [(f.stem, f.read_text(encoding="utf-8")) for f in sorted(FIXTURES_DIR.glob("*.agni"))]
         cases.append(("runtime_legacy", runtime_legacy))
 
-        # Stage baseline binary alongside share/agni/stdlib so ShippedStdRoot()
-        # locates the repo stdlib (a non-development binary resolves
-        # <exe_dir>/../share/agni/stdlib for module loading, not --std-root).
+        # Stage baseline binary alongside legacy share/agni/stdlib so ShippedStdRoot()
+        # locates a stdlib matching the pre-cutover baseline compiler.
         base_prefix = self.tmp / "s06_baseline_prefix"
         base_bin = base_prefix / "bin" / BASELINE_EXE.name
         base_bin.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(BASELINE_EXE, base_bin)
-        shutil.copytree(REPO_ROOT / "stdlib", base_prefix / "share" / "agni" / "stdlib")
+        baseline_std = base_prefix / "share" / "agni"
+        baseline_std.mkdir(parents=True, exist_ok=True)
+        git_std = subprocess.run(
+            ["git", "-C", str(REPO_ROOT), "archive", "--format=tar", "a918bbe0e", "stdlib"],
+            capture_output=True,
+        )
+        if git_std.returncode == 0 and git_std.stdout:
+            import io
+            import tarfile
+            with tarfile.open(fileobj=io.BytesIO(git_std.stdout), mode="r:") as tf:
+                tf.extractall(baseline_std)
+        else:
+            shutil.copytree(REPO_ROOT / "stdlib", baseline_std / "stdlib")
 
         for name, legacy_src in cases:
             with self.subTest(case=name):
@@ -1782,7 +1795,7 @@ fn main(): i32 {
                 run_cmd(base_bin, "build", base_file, "--cache-root", base_cache, "-o", base_exe, expected=0)
                 base_run = run_cmd(base_exe, cwd=self.tmp, expected=None)
 
-                proj, files = self.write_project(f"s06_mig_{name}", {"src/main.agni": legacy_src}, language=None)
+                proj, files = self.write_project(f"s06_mig_{name}", {"src/main.agni": legacy_src}, language="legacy")
                 run_cmd(
                     AGNI_EXE, "fix", "--migrate=oo-syntax", "--apply",
                     "--manifest-path", proj / "agni.toml", "--offline", "--format", "json", expected=0,
@@ -1808,21 +1821,23 @@ fn main(): i32 {
         self.assertNotEqual(bad_mode.returncode, 0)
         self.assertIn("--language", bad_mode.stderr)
 
-        # 2. Missing mode defaults deterministically to legacy
+        # 2. Missing mode defaults deterministically to Beta2026
         beta_only = self.write_file(
             "s07_beta_only.agni",
             "module s07_beta_only;\ninterface I { fn m(): i32; }\nstruct S: I { x: i32; }\nfn S.m(): i32 => self.x;\nfn main(): i32 => S { x: 0 }.m();\n",
         )
-        run_cmd(AGNI_EXE, "check", beta_only, "--cache-root", self.cache, expected=1)
+        run_cmd(AGNI_EXE, "check", beta_only, "--cache-root", self.cache, expected=0)
+        run_cmd(AGNI_EXE, "check", beta_only, "--language=legacy", "--cache-root", self.cache, expected=1)
         run_cmd(AGNI_EXE, "check", beta_only, "--language=2026", "--cache-root", self.cache, expected=0)
-        self.build_and_run_file(beta_only, cache=self.cache, language="2026", expected_rc=0, suffix="_loose")
+        self.build_and_run_file(beta_only, cache=self.cache, language=None, expected_rc=0, suffix="_default")
 
-        # 3. Legacy file succeeds without --language
+        # 3. Legacy file requires explicit --language=legacy
         legacy_ok = self.write_file(
             "s07_legacy_ok.agni",
             "module s07_legacy_ok;\nstruct S { x: i32; }\nfn S.m(self: &Self): i32 { return self.x; }\nfn main(): i32 { return S { x: 0 }.m(); }\n",
         )
-        run_cmd(AGNI_EXE, "check", legacy_ok, "--cache-root", self.cache, expected=0)
+        run_cmd(AGNI_EXE, "check", legacy_ok, "--cache-root", self.cache, expected=1)
+        run_cmd(AGNI_EXE, "check", legacy_ok, "--language=legacy", "--cache-root", self.cache, expected=0)
 
         # 4. agni new --language=2026
         new_proj = self.tmp / "s07_new_pkg"
@@ -1831,21 +1846,37 @@ fn main(): i32 {
         self.assertRegex(toml_text, r'language\s*=\s*"2026"')
         self.build_project(new_proj, self.tmp / "s07_new_build", expected=0)
 
-        # 5. Mixed dependency: Beta2026 user importing Legacy std::io
-        mixed_file = self.write_file(
-            "s07_mixed.agni",
-            """module s07_mixed;
+        # 5. Mixed dependency: Beta2026 user importing Beta2026 std::io
+        mixed_beta = self.write_file(
+            "s07_mixed_beta.agni",
+            """module s07_mixed_beta;
 import std::io;
 import std::string::String;
 fn main(): i32 {
-    var s = String::from("mixed-ok");
+    var s = String::from("mixed-beta-ok");
     discard std::io::println(s.view());
     return 0;
 }
 """,
         )
-        _, proc = self.build_and_run_file(mixed_file, cache=self.cache, language="2026", expected_rc=0)
-        self.assertIn("mixed-ok", proc.stdout)
+        _, proc_beta = self.build_and_run_file(mixed_beta, cache=self.cache, language=None, expected_rc=0)
+        self.assertIn("mixed-beta-ok", proc_beta.stdout)
+
+        # 6. Mixed dependency: explicit --language=legacy user importing Beta2026 std::io
+        mixed_legacy = self.write_file(
+            "s07_mixed_legacy.agni",
+            """module s07_mixed_legacy;
+import std::io;
+import std::string::String;
+fn main(): i32 {
+    var s = String.from("mixed-legacy-ok");
+    discard std::io::println(s.view());
+    return 0;
+}
+""",
+        )
+        _, proc_legacy = self.build_and_run_file(mixed_legacy, cache=self.cache, language="legacy", expected_rc=0)
+        self.assertIn("mixed-legacy-ok", proc_legacy.stdout)
 
     # ------------------------------------------------------------------
     # S08: Migration with inactive @target::os & @build::feature + fmt bootstrap

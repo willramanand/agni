@@ -1,12 +1,15 @@
-# Migrating to OO syntax (`language = "2026"`)
+# OO syntax (`language = "2026"`, default) and migrating from legacy
 
-Agni's `language = "2026"` mode streamlines method declarations, type-level access, conformances, and
-call-site ergonomics while keeping the same value-type semantics, ownership model, and runtime layout.
-Legacy mode remains the default until a package opts in.
+Agni's `language = "2026"` mode is now the **default** language mode. It streamlines method
+declarations, type-level access, conformances, and call-site ergonomics while keeping the same
+value-type semantics, ownership model, and runtime layout. Packages that have not migrated yet may
+opt back into legacy mode explicitly with `language = "legacy"` in `agni.toml` or `--language=legacy`
+on the CLI.
 
-## Opting into `language = "2026"`
+## Language mode selection
 
-Set `language = "2026"` under `[package]` in `agni.toml`:
+`language = "2026"` is selected by default when omitted. You may still record it explicitly under
+`[package]` in `agni.toml`:
 
 ```toml
 [package]
@@ -15,13 +18,22 @@ name = "my_app"
 version = "0.1.0"
 ```
 
-You can also scaffold a new package already configured for 2026 mode:
+To keep an unmigrated package in legacy mode temporarily:
 
-```sh
-agni new --language=2026 my_app
+```toml
+[package]
+language = "legacy"
+name = "my_legacy_app"
+version = "0.1.0"
 ```
 
-For one-off commands against an unmigrated package or standalone file, pass `--language=2026` to
+You can scaffold a new package (defaulting to `2026`) with:
+
+```sh
+agni new my_app
+```
+
+For one-off commands against a legacy package or standalone file, pass `--language=legacy` to
 `agni check`, `agni run`, `agni test`, `agni fmt`, or `agni doc`.
 
 ## Running the migration tool
@@ -71,6 +83,7 @@ What `agni fix --migrate=oo-syntax` covers:
 | Field delegation | *(new)* | `struct Player: Living(health)` |
 | Struct field shorthand | `Point { x: x, y: y }` | `Point { x, y }` |
 | Contextual factory call | `let p: Point = Point.create(100);` | `let p: Point = .create(100);` |
+| Shorthand closures | `fn(x: Item): bool => x.active` | `x => x.active`, `(a, b) => a.key < b.key`, `() => refresh()`, `x => { process(x); }` |
 
 Instance method declarations, field reads, and method calls continue to use `.` (`fn Point.sum()`, `point.x`, `point.sum()`).
 
@@ -117,8 +130,8 @@ agni test --language=2026
 agni doc --language=2026
 ```
 
-Once `language = "2026"` is saved under `[package]` in `agni.toml`, the `--language=2026` flag is
-optional for package commands.
+Once `language = "2026"` is active (the default, or saved explicitly under `[package]` in
+`agni.toml`), `--language=2026` is optional for package commands.
 
 ## Related docs
 

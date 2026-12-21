@@ -199,7 +199,7 @@ class DaemonWarmSnapshotCacheTests(unittest.TestCase):
                     f"module app_{i};\n"
                     "import std::json;\n"
                     "import std::string;\n"
-                    f'fn main(): i32 {{ let s = std::string::String.from("hello"); '
+                    f'fn main(): i32 {{ let s = std::string::String::from("hello"); '
                     f"return (s.len() as i32) + {i}; }}\n",
                     encoding="utf-8",
                 )
@@ -262,7 +262,7 @@ class DaemonWarmSnapshotCacheTests(unittest.TestCase):
             p_heal = work / "app_heal.agni"
             p_heal.write_text(
                 "module app_heal;\nimport std::string;\n"
-                'fn main(): i32 { let s = std::string::String.from("ok"); return s.len() as i32; }\n',
+                'fn main(): i32 { let s = std::string::String::from("ok"); return s.len() as i32; }\n',
                 encoding="utf-8",
             )
             rh = subprocess.run(

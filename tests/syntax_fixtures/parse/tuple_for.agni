@@ -12,14 +12,14 @@ struct Pt {
     y: i32;
 }
 
-struct Counter impl iter::Iterator {
+struct Counter: iter::Iterator {
     cur: i32;
     end: i32;
 }
 
-type Counter.Item = (i32, i32);
+type Counter::Item = (i32, i32);
 
-fn Counter.next(self: &mut Counter): (i32, i32)? {
+mut fn Counter.next(): (i32, i32)? {
     if (self.cur >= self.end) {
         return null;
     }
@@ -51,7 +51,7 @@ fn main(): i32 {
     for (Pt { x, .. } in pts) {
         pt_sum += *x;
     }
-    var xs = ArrayList<i32>.new();
+    var xs = ArrayList<i32>::new();
     xs.push(5);
     xs.push(6);
     var al_sum: usize = 0;

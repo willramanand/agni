@@ -17,6 +17,7 @@
 #include "analysis/Resolution.hpp"
 #include "analysis/ResolutionIndex.hpp"
 #include "lsp/Documents.hpp"
+#include "lsp/NavigationConformance.hpp"
 #include "lsp/Positions.hpp"
 #include "lsp/Protocol.hpp"
 #include "lsp/Server.hpp"
@@ -140,6 +141,22 @@ auto Server::SemanticData(Document& document, size_t from, size_t to) -> std::op
     }
     const auto& text = analysis->m_Source->m_Text;
     std::vector<Token> tokens;
+    std::vector<std::pair<size_t, size_t>> synthSelfDeclSpans;
+    if (analysis->m_Program && !analysis->m_Program->m_Units.empty())
+    {
+        for (const auto& fn : analysis->m_Program->m_Units[0]->m_Module.m_Functions)
+        {
+            if (HasSynthesizedSelfParam(fn))
+            {
+                const auto& span = fn.m_Parameters.front().m_Span;
+                if (span.m_Start <= span.m_End && span.m_End <= text.size() &&
+                    text.compare(span.m_Start, span.m_End - span.m_Start, "self") != 0)
+                {
+                    synthSelfDeclSpans.emplace_back(span.m_Start, span.m_End);
+                }
+            }
+        }
+    }
     for (const auto& reference : analysis->m_Index.m_References)
     {
         if (reference.m_File != analysis->m_Source->m_Path || reference.m_Span.m_End <= reference.m_Span.m_Start ||
@@ -147,25 +164,45 @@ auto Server::SemanticData(Document& document, size_t from, size_t to) -> std::op
         {
             continue;
         }
+        // Skip bogus decl tokens emitted on `fn` for Beta2026 synthesized implicit `self`.
+        if (reference.m_Kind == SymbolReference::Kind::Local &&
+            (reference.m_Detail.starts_with("let self: ") || reference.m_Detail.starts_with("var self: ")) &&
+            std::find(synthSelfDeclSpans.begin(), synthSelfDeclSpans.end(),
+                      std::pair{reference.m_Span.m_Start, reference.m_Span.m_End}) != synthSelfDeclSpans.end())
+        {
+            continue;
+        }
         tokens.push_back(
             {reference.m_Span.m_Start, reference.m_Span.m_End, TypeOf(reference.m_Kind), ModifiersOf(reference)});
-        // D369: the receiver type of a method declaration (`fn Point.sum`) before
-        // the name.
+        // D369: the receiver type of a method declaration (`fn Point.sum` /
+        // `fn Pair::make`) before the name.
         const bool k_Declaration = (ModifiersOf(reference) & static_cast<uint32_t>(TokenModifier::Declaration)) != 0;
-        if (reference.m_Kind == SymbolReference::Kind::Method && k_Declaration && analysis->m_Program &&
-            reference.m_Span.m_Start > 1 && text[reference.m_Span.m_Start - 1] == '.')
+        size_t sepLen = 0;
+        if (reference.m_Kind == SymbolReference::Kind::Method && k_Declaration && analysis->m_Program)
         {
-            auto start = reference.m_Span.m_Start - 1;
+            if (reference.m_Span.m_Start > 1 && text[reference.m_Span.m_Start - 1] == '.')
+            {
+                sepLen = 1;
+            }
+            else if (reference.m_Span.m_Start > 2 && text[reference.m_Span.m_Start - 1] == ':' &&
+                     text[reference.m_Span.m_Start - 2] == ':')
+            {
+                sepLen = 2;
+            }
+        }
+        if (sepLen != 0)
+        {
+            auto start = reference.m_Span.m_Start - sepLen;
             while (start > 0 && (std::isalnum(static_cast<unsigned char>(text[start - 1])) || text[start - 1] == '_'))
             {
                 --start;
             }
-            const auto k_Type = text.substr(start, reference.m_Span.m_Start - 1 - start);
+            const auto k_Type = text.substr(start, reference.m_Span.m_Start - sepLen - start);
             if (const auto k_Found =
                     k_Type.empty() ? std::nullopt : ResolveTypeReference(*analysis->m_Program, 0, k_Type))
             {
                 tokens.push_back(
-                    {start, reference.m_Span.m_Start - 1, TypeOf(k_Found->m_Kind),
+                    {start, reference.m_Span.m_Start - sepLen, TypeOf(k_Found->m_Kind),
                      ModifiersOf(*k_Found) & ~uint32_t{static_cast<uint32_t>(TokenModifier::Declaration)}});
             }
         }
@@ -253,6 +290,30 @@ auto Server::SemanticData(Document& document, size_t from, size_t to) -> std::op
     // `const N` reads as a readonly type parameter.
     if (analysis->m_Program && !analysis->m_Program->m_Units.empty())
     {
+        const auto& lexed = analysis->m_Layout.m_Tokens;
+        for (const auto& fn : analysis->m_Program->m_Units[0]->m_Module.m_Functions)
+        {
+            if (!HasSynthesizedSelfParam(fn) || !fn.m_Body)
+            {
+                continue;
+            }
+            const auto k_Mods =
+                fn.m_Parameters.front().m_MutableBinding ? static_cast<uint32_t>(TokenModifier::Mutable) : 0u;
+            auto at = std::partition_point(lexed.begin(), lexed.end(),
+                                           [&](const Agni::Token& t)
+                                           {
+                                               return t.m_Span.m_Start < fn.m_Body->m_Span.m_Start;
+                                           });
+            for (; at != lexed.end() && at->m_Span.m_End <= fn.m_Body->m_Span.m_End; ++at)
+            {
+                if (at->m_Kind == Agni::Token::Kind::Word && at->m_Text == "self" && at->m_Span.m_End <= text.size() &&
+                    (at == lexed.begin() || (at[-1].m_Text != "." && at[-1].m_Text != "::")))
+                {
+                    tokens.push_back(
+                        {at->m_Span.m_Start, at->m_Span.m_End, static_cast<uint32_t>(TokenType::Variable), k_Mods});
+                }
+            }
+        }
         for (const auto& site : GenericSites(analysis->m_Program->m_Units[0]->m_Module, analysis->m_Layout.m_Tokens))
         {
             const auto& span = site.m_Param->m_Span;

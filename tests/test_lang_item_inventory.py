@@ -67,7 +67,7 @@ class LangItemInventory(unittest.TestCase):
             text = path.read_text(encoding='utf-8')
             for match in re.finditer(r'^\s*@runtime::lang_item\("(\w+)"\)', text, re.M):
                 module = re.search(r'^module ([\w:]+);', text, re.M)
-                declaration = re.match(r'\s*pub\s+(?:unsafe\s+)?(ref struct|c struct|struct|enum|interface|fn)\s+([\w.]+)',
+                declaration = re.match(r'\s*pub\s+(?:unsafe\s+)?(?:(?:mut|move)\s+)?(ref struct|c struct|struct|enum|interface|fn)\s+([\w.]+)',
                                        text[match.end():])
                 self.assertIsNotNone(module, path)
                 self.assertIsNotNone(declaration, path)
@@ -150,7 +150,7 @@ class LangItemInventory(unittest.TestCase):
         language = [(entry, 'std.string.view'), (entry, 'std.ffi.cstr'),
                     (declarations, 'std.memory.core'),
                     ('sema/types/Simd.cpp', 'std.simd.Simd'),
-                    ('sema/check/GenericCalls.cpp', 'std.collection.array_list'),
+                    ('sema/inference/Unify.cpp', 'std.collection.array_list'),
                     ('sema/check/Interpolation.cpp', 'std.string'),
                     ('sema/check/Interpolation.cpp', 'std.string'),
                     ('sema/check/Interpolation.cpp', 'std.string'),
@@ -188,7 +188,7 @@ class LangItemInventory(unittest.TestCase):
             text = path.read_text(encoding='utf-8')
             for marker in re.finditer(r'^\s*@runtime::builtin\b', text, re.M):
                 module = re.search(r'^module ([\w:]+);', text, re.M)
-                declaration = re.match(r'\s*(?:pub(?:\(std\))?\s+)?(?:unsafe\s+)?fn\s+([\w.]+)',
+                declaration = re.match(r'\s*(?:pub(?:\(std\))?\s+)?(?:unsafe\s+)?(?:(?:mut|move)\s+)?fn\s+([\w.]+)',
                                        text[marker.end():])
                 self.assertIsNotNone(module, path)
                 self.assertIsNotNone(declaration, path)

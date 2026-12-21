@@ -60,8 +60,8 @@ def read_counters(timings_path):
 
 def test_sqluuid_cold_warm_and_facade(agni, work):
     for label, import_line, call_line in [
-        ("sqluuid_symbol", "import std::sql::Uuid;", "let u = Uuid.nil();"),
-        ("sqluuid_facade", "import std::sql;", "let u = sql::Uuid.nil();"),
+        ("sqluuid_symbol", "import std::sql::Uuid;", "let u = Uuid::nil();"),
+        ("sqluuid_facade", "import std::sql;", "let u = sql::Uuid::nil();"),
     ]:
         case = work / label
         case.mkdir(parents=True, exist_ok=True)
@@ -140,12 +140,12 @@ def test_uuid_then_sqluuid_union_merge(agni, work):
     sql_src = case / "sqluuid.agni"
     uuid_src.write_text(
         "module app;\nimport std::uuid;\nfn main(): i32 {\n"
-        "    let u = uuid::Uuid.nil();\n    if (u.is_nil()) { return 0; }\n    return 1;\n}\n",
+        "    let u = uuid::Uuid::nil();\n    if (u.is_nil()) { return 0; }\n    return 1;\n}\n",
         encoding="utf-8",
     )
     sql_src.write_text(
         "module app;\nimport std::sql::Uuid;\nfn main(): i32 {\n"
-        "    let u = Uuid.nil();\n    if (u.is_nil()) { return 0; }\n    return 1;\n}\n",
+        "    let u = Uuid::nil();\n    if (u.is_nil()) { return 0; }\n    return 1;\n}\n",
         encoding="utf-8",
     )
     env_on = {
@@ -189,7 +189,7 @@ def test_diagnostics_parity_and_corruption_refusal(agni, work):
     ok_src = case / "main.agni"
     ok_src.write_text(
         "module app;\nimport std::sql::Uuid;\nfn main(): i32 {\n"
-        "    let u = Uuid.nil();\n    if (u.is_nil()) { return 0; }\n    return 1;\n}\n",
+        "    let u = Uuid::nil();\n    if (u.is_nil()) { return 0; }\n    return 1;\n}\n",
         encoding="utf-8",
     )
     err_src = case / "bad.agni"

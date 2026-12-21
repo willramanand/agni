@@ -210,12 +210,12 @@ pub mut fn SipHash13.write_str<ref T: Text>(text: T) {
 /// import std::hash::Hash;
 /// import std::hash::SipHash13;
 ///
-/// struct Point impl Hash {
+/// struct Point: Hash {
 ///     x: i32;
 ///     y: i32;
 /// }
 ///
-/// fn Point.hash(self: &Self, state: &mut SipHash13) {
+/// fn Point.hash(state: &mut SipHash13) {
 ///     self.x.hash(state);
 ///     self.y.hash(state);
 /// }
@@ -226,7 +226,7 @@ pub mut fn SipHash13.write_str<ref T: Text>(text: T) {
 ///     if (hash::hash_one(7, 9, &p) != hash::hash_one(7, 9, &q)) {
 ///         return 1;
 ///     }
-///     var text = SipHash13.with_keys(7, 9);
+///     var text = SipHash13::with_keys(7, 9);
 ///     text.write_str("name");
 ///     return 0;
 /// }

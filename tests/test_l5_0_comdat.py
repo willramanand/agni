@@ -64,7 +64,7 @@ class FastX64ComdatTests(unittest.TestCase):
             "module main;\n"
             "import std::uuid::Uuid;\n"
             "fn main(): i32 {\n"
-            "    let u = Uuid.nil();\n"
+            "    let u = Uuid::nil();\n"
             "    return if (u.is_nil()) { 0 } else { 1 };\n"
             "}\n"
         )

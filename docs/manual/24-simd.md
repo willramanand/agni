@@ -71,7 +71,7 @@ module simd::tour;
 
 fn main(): i32 {
     let a: f32x4 = [1.0, 2.0, 3.0, 4.0];
-    let b = f32x4.splat(0.5);
+    let b = f32x4::splat(0.5);
     let c = a * b + a; // lane-wise, IEEE, no fast-math
     if (c[3] != 6.0) {
         return 1;
@@ -80,7 +80,7 @@ fn main(): i32 {
     if (e[3] != 7.0) {
         return 4;
     }
-    let m = c.lanes_gt(f32x4.splat(2.0)); // i32x4 mask: all ones or zero per lane
+    let m = c.lanes_gt(f32x4::splat(2.0)); // i32x4 mask: all ones or zero per lane
     let d = m.select(c, b);
     if (d.reduce_add() != 0.5 + 3.0 + 4.5 + 6.0) {
         return 2;
@@ -192,11 +192,11 @@ import std::arch;
 
 @codegen::target_feature("avx2", "fma")
 fn dot_avx2(a: Slice<f32>, b: Slice<f32>): f32 {
-    return (f32x8.load(a, 0) * f32x8.load(b, 0)).reduce_add();
+    return (f32x8::load(a, 0) * f32x8::load(b, 0)).reduce_add();
 }
 
 fn dot_plain(a: Slice<f32>, b: Slice<f32>): f32 {
-    return (f32x8.load(a, 0) * f32x8.load(b, 0)).reduce_add();
+    return (f32x8::load(a, 0) * f32x8::load(b, 0)).reduce_add();
 }
 
 fn main(): i32 {
@@ -236,7 +236,7 @@ import std::arch::x86_64;
 import std::arch::x86_64::M128;
 
 fn main(): i32 {
-    let a = M128.from_repr(f32x4.splat(1.5));
+    let a = M128::from_repr(f32x4::splat(1.5));
     let sum = x86_64::_mm_add_ps(a, a).repr();
     if (sum.reduce_add() != 12.0) {
         return 1;
@@ -247,7 +247,7 @@ fn main(): i32 {
             return 2;
         }
     }
-    let b = M128.from_repr(f32x4.from_array([1.0, 2.0, 3.0, 4.0]));
+    let b = M128::from_repr(f32x4::from_array([1.0, 2.0, 3.0, 4.0]));
     if (x86_64::_mm_shuffle_ps(b, b, 0x1B).repr()[0] != 4.0) {
         return 3;
     }
@@ -262,7 +262,7 @@ import std::arch::x86_64::M128;
 
 fn main(): i32 {
     var pick: i32 = 0x1B;
-    let a = M128.from_repr(f32x4.splat(1.0));
+    let a = M128::from_repr(f32x4::splat(1.0));
     let r = x86_64::_mm_shuffle_ps(a, a, pick);
     return pick;
 }
@@ -308,21 +308,21 @@ import std::math::linalg::Quat;
 import std::math::linalg::Vec3;
 
 fn main(): i32 {
-    let turn = Quat.from_rotation_y(1.5707964); // 90 degrees around +y
-    let model = Mat4.from_scale_rotation_translation(Vec3.splat(2.0), turn,
-                                                     Vec3.new(0.0, 0.0, -5.0));
-    let p = model.transform_point3(Vec3.unit_x()); // x -> -z, scaled, moved
-    if (!p.abs_diff_eq(Vec3.new(0.0, 0.0, -7.0), 0.0001)) {
+    let turn = Quat::from_rotation_y(1.5707964); // 90 degrees around +y
+    let model = Mat4::from_scale_rotation_translation(Vec3::splat(2.0), turn,
+                                                     Vec3::new(0.0, 0.0, -5.0));
+    let p = model.transform_point3(Vec3::unit_x()); // x -> -z, scaled, moved
+    if (!p.abs_diff_eq(Vec3::new(0.0, 0.0, -7.0), 0.0001)) {
         return 1;
     }
-    let view = Mat4.look_at_rh(Vec3.new(0.0, 0.0, 3.0), Vec3.zero(), Vec3.unit_y());
-    let proj = Mat4.perspective_rh(1.0, 16.0 / 9.0, 0.1, 100.0);
+    let view = Mat4::look_at_rh(Vec3::new(0.0, 0.0, 3.0), Vec3::zero(), Vec3::unit_y());
+    let proj = Mat4::perspective_rh(1.0, 16.0 / 9.0, 0.1, 100.0);
     let clip = proj * view * p.extend(1.0);
     if (!(clip.z() / clip.w() > 0.0 && clip.z() / clip.w() < 1.0)) {
         return 2;
     }
     if let inverse = model.inverse() {
-        if ((model * inverse).abs_diff_eq(Mat4.identity(), 0.0001)) {
+        if ((model * inverse).abs_diff_eq(Mat4::identity(), 0.0001)) {
             return 0;
         }
     }
@@ -353,14 +353,14 @@ c struct Light {
 }
 
 fn main(): i32 {
-    let basis = Mat3.from_scale(Vec3.new(2.0, 2.0, 2.0));
-    let v = basis * Vec3A.new(1.0, 2.0, 3.0);
-    if (v != Vec3A.new(2.0, 4.0, 6.0)) {
+    let basis = Mat3::from_scale(Vec3::new(2.0, 2.0, 2.0));
+    let v = basis * Vec3A::new(1.0, 2.0, 3.0);
+    if (v != Vec3A::new(2.0, 4.0, 6.0)) {
         return 1;
     }
     let light = Light { position: v.to_vec3(), radius: 1.0 };
-    let cell = IVec2.new(3, 4) * 2;
-    if (cell != IVec2.new(6, 8) || light.radius != 1.0) {
+    let cell = IVec2::new(3, 4) * 2;
+    if (cell != IVec2::new(6, 8) || light.radius != 1.0) {
         return 2;
     }
     return 0;

@@ -151,7 +151,7 @@ fn main(): i32 {
     let byte: u8 = 0xFF;
     let signed = byte.cast_signed();              // -1, where `byte as i8` panics P0004
     let back = signed.cast_unsigned();            // 255
-    let one = f32.from_bits(0x3F800000);          // 1.0
+    let one = f32::from_bits(0x3F800000);          // 1.0
     if (signed != -1 || back != 255 || one != 1.0 || (0.5 as f64).to_bits() != 0x3FE0000000000000) {
         return 1;
     }
@@ -185,7 +185,7 @@ module types::identifier;
 distinct Id: u64;
 
 fn main(): i32 {
-    let id = Id.from_repr(42);
+    let id = Id::from_repr(42);
     return id.repr() as i32;
 }
 ```
@@ -211,8 +211,8 @@ module types::distinct_no_math;
 distinct Meter: i32;
 
 fn main(): i32 {
-    let a = Meter.from_repr(1);
-    let b = Meter.from_repr(2);
+    let a = Meter::from_repr(1);
+    let b = Meter::from_repr(2);
     return (a + b).repr();
 }
 ```
@@ -421,7 +421,7 @@ module types::chars;
 fn main(): u32 {
     let c = 'd';
     let offset = c as u32 - 'a' as u32;
-    if let back = char.from_u32(0x41 + offset) {
+    if let back = char::from_u32(0x41 + offset) {
         if (back == 'D' && b'A' == 65) {
             return offset;
         }
@@ -689,12 +689,12 @@ import std::fmt::Formatter;
 import std::string::String;
 import std::string::StringView;
 
-struct Port impl Display {
+struct Port: Display {
     host: String;
     port: u16;
 }
 
-fn Port.fmt(self: &Self, out: &mut Formatter): bool {
+fn Port.fmt(out: &mut Formatter): bool {
     return match out.try_write($"{self.host}:{self.port,1}") {
         ok() => true,
         err(_) => false,
@@ -702,24 +702,24 @@ fn Port.fmt(self: &Self, out: &mut Formatter): bool {
 }
 
 fn main(): i32 {
-    let ep = Port { host: String.from("db"), port: 5432 };
+    let ep = Port { host: String::from("db"), port: 5432 };
 
     // 1. Direct interpolation into String (`String impl fmt::Handler` and `String.format`).
-    var s = String.new();
+    var s = String::new();
     match s.try_write($"target={ep.host}:{ep.port,1}") {
         ok() => {},
         err(_) => { return 1; },
     }
-    let formatted = String.format($"target={ep.host}:{ep.port,1}");
+    let formatted = String::format($"target={ep.host}:{ep.port,1}");
     if (s != "target=db:5432" || formatted != s) { return 2; }
 
     // 2. Writer-based `Display` into `String` (zero intermediate buffer) and `fmt::Buffer`.
-    var rendered = String.new();
+    var rendered = String::new();
     var sink = fn(text: StringView): bool { return rendered.fmt_literal(text); };
     if (!fmt::display_to(&ep, &mut sink) || rendered != "db:5432") { return 3; }
 
     var raw: u8[16] = [0; 16];
-    var buf = Buffer.over(&mut raw);
+    var buf = Buffer::over(&mut raw);
     match buf.try_display(&ep) { ok() => {}, err(_) => { return 4; } }
     if (buf.len() != 7) { return 5; }
     return 42;
@@ -738,7 +738,7 @@ fn wrote(r: Result<void, FormatOverflow>): bool {
 
 fn main(): i32 {
     var storage: u8[32] = [0; 32];
-    var buf = Buffer.over(&mut storage);
+    var buf = Buffer::over(&mut storage);
     let n: i32 = -42;
     if (!wrote(buf.try_write($"n={n,5}|{255:X4}|{true}"))) {   // "n=  -42|00FF|true"
         return 1;
@@ -761,7 +761,7 @@ import std::fmt::Buffer;
 
 fn main() {
     var storage: u8[8] = [0; 8];
-    var buf = Buffer.over(&mut storage);
+    var buf = Buffer::over(&mut storage);
     let r = buf.try_write($"{true:X}");   // E0125: specifiers apply to integer and float holes only
 }
 ```
@@ -873,7 +873,7 @@ fn width(text: StringView): usize {
 }
 
 fn main(): i32 {
-    var s = String.from("h");
+    var s = String::from("h");
     s.push('\u{e9}');          // appends the scalar's UTF-8 bytes: 2
     s.push_str("llo ");        // 4
     s.push('\u{1F600}');       // 4
@@ -896,7 +896,7 @@ module types::bound_view;
 import std::string::String;
 
 fn main(): i32 {
-    var s = String.from("abc");
+    var s = String::from("abc");
     let v = s.view();     // borrows `s` while `v` lives
     s.push_str("d");      // E0202: `s` changes under the view
     return v.byte_len() as i32;
@@ -919,22 +919,22 @@ import std::collection::ArrayList;
 import std::string::String;
 
 fn main(): i32 {
-    var good = ArrayList<u8>.new();
+    var good = ArrayList<u8>::new();
     good.push(0x63);
     good.push(0xC3);
     good.push(0xA9);    // "c" and U+00E9
-    let text = match String.from_utf8(move good) {
+    let text = match String::from_utf8(move good) {
         ok(t) => move t,
-        err(e) => String.new(),
+        err(e) => String::new(),
     };
     if (text != "c\u{E9}") {
         return 1;
     }
-    var bad = ArrayList<u8>.new();
+    var bad = ArrayList<u8>::new();
     bad.push(0x61);
     bad.push(0xE2);
     bad.push(0x82);     // "a" then a truncated 3-byte sequence
-    let offset = match String.from_utf8(move bad) {
+    let offset = match String::from_utf8(move bad) {
         ok(t) => 0 as usize,
         err(e) => e.offset,
     };
@@ -942,7 +942,7 @@ fn main(): i32 {
         return 2;
     }
     let raw: u8[5] = [0x61, 0xF1, 0x80, 0x80, 0x62];
-    let lossy = String.from_utf8_lossy(raw[0..5]);
+    let lossy = String::from_utf8_lossy(raw[0..5]);
     if (lossy != "a\u{FFFD}b") {
         return 3;
     }
@@ -969,8 +969,8 @@ import std::sync::AtomicShared;
 import std::string::String;
 
 fn main(): i32 {
-    let broken = AtomicShared.new(Failing.new(Heap {}, 0));
-    var s = String.using(AllocRef.shared(broken.clone()));
+    let broken = AtomicShared::new(Failing::new(Heap {}, 0));
+    var s = String::using(AllocRef::shared(broken.clone()));
     let failed = match s.try_push_str("hello") {
         ok() => false,
         err(e) => true,
@@ -1017,8 +1017,8 @@ module types::owned_add;
 import std::string::String;
 
 fn main() {
-    let a = String.from("a");
-    let b = String.from("b");
+    let a = String::from("a");
+    let b = String::from("b");
     let joined = a + b;
 }
 ```
@@ -1030,7 +1030,7 @@ module types::owned_const;
 
 import std::string::String;
 
-const LABEL: String = String.from("ok");
+const LABEL: String = String::from("ok");
 
 fn main() {}
 ```

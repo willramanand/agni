@@ -1,7 +1,7 @@
 module probe::missing_import;
 
 fn main(): usize {
-    var xs = ArrayList<i32>.new();
+    var xs = ArrayList<i32>::new();
     xs.push(1);
     return xs.len();
 }

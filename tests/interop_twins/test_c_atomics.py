@@ -115,7 +115,7 @@ fn main(): i32 {
         align as usize != memory::align_of<Atomic<u32>>()) {
         return 1;
     }
-    let hits = Atomic<u32>.new(0);
+    let hits = Atomic<u32>::new(0);
     let n: u32 = ROUNDS;
     var started: i32 = 0;
     unsafe { started = c_start(hits.as_ptr(), n); }
@@ -131,7 +131,7 @@ fn main(): i32 {
     unsafe { seen = c_load(hits.as_ptr()); }
     if (seen != 2 * n) { return 4; }
     // H4.2c: a null-niche Atomic<i32*?> shared with C's `_Atomic(int32_t *)`.
-    let head = Atomic<i32*?>.new(null);
+    let head = Atomic<i32*?>::new(null);
     var value: i32 = 42;
     var other: i32 = 7;
     var got: i32 = 0;

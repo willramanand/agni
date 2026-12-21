@@ -83,13 +83,13 @@ struct PipeCore {
     s_write_waker: task::Waker?;
 }
 
-fn PipeCore.new(): Shared<InteriorMut<PipeCore>> {
-    return Shared.new(
-        InteriorMut.new(
+fn PipeCore::new(): Shared<InteriorMut<PipeCore>> {
+    return Shared::new(
+        InteriorMut::new(
             PipeCore {
-                c2s: ArrayList<u8>.new(),
+                c2s: ArrayList<u8>::new(),
                 c2s_pos: 0,
-                s2c: ArrayList<u8>.new(),
+                s2c: ArrayList<u8>::new(),
                 s2c_pos: 0,
                 c_closed: false,
                 s_closed: false,
@@ -105,7 +105,7 @@ fn PipeCore.new(): Shared<InteriorMut<PipeCore>> {
     );
 }
 
-struct PipeStream impl AsyncRead, AsyncWrite {
+struct PipeStream: AsyncRead, AsyncWrite {
     core: Shared<InteriorMut<PipeCore>>;
     is_client: bool;
 }
@@ -123,13 +123,12 @@ fn compact_if_empty(buf: &mut ArrayList<u8>, pos: &mut usize) {
     }
 }
 
-pub fn PipeStream.AsyncRead.poll_read(
-    self: &mut Self,
+pub mut fn PipeStream::AsyncRead.poll_read(
     cx: &mut task::Cx,
     buf: SliceMut<u8>
 ): task::Poll<Result<usize, io::IoError>> {
     if (buf.len() == 0) {
-        return task::Poll<Result<usize, io::IoError>>.ready { value: ok(0) };
+        return task::Poll<Result<usize, io::IoError>>::ready { value: ok(0) };
     }
     unsafe {
         let c = self.core.get().get_ptr();
@@ -137,10 +136,10 @@ pub fn PipeStream.AsyncRead.poll_read(
             let avail = (*c).s2c.len() - (*c).s2c_pos;
             if (avail == 0) {
                 if ((*c).s_closed) {
-                    return task::Poll<Result<usize, io::IoError>>.ready { value: ok(0) };
+                    return task::Poll<Result<usize, io::IoError>>::ready { value: ok(0) };
                 }
                 (*c).c_read_waker = cx.waker().clone();
-                return task::Poll<Result<usize, io::IoError>>.pending;
+                return task::Poll<Result<usize, io::IoError>>::pending;
             }
             var take = avail;
             if (take > buf.len()) { take = buf.len(); }
@@ -152,15 +151,15 @@ pub fn PipeStream.AsyncRead.poll_read(
             (*c).s2c_pos += take;
             compact_if_empty(&mut (*c).s2c, &mut (*c).s2c_pos);
             wake_opt(&mut (*c).s_write_waker);
-            return task::Poll<Result<usize, io::IoError>>.ready { value: ok(take) };
+            return task::Poll<Result<usize, io::IoError>>::ready { value: ok(take) };
         } else {
             let avail = (*c).c2s.len() - (*c).c2s_pos;
             if (avail == 0) {
                 if ((*c).c_closed) {
-                    return task::Poll<Result<usize, io::IoError>>.ready { value: ok(0) };
+                    return task::Poll<Result<usize, io::IoError>>::ready { value: ok(0) };
                 }
                 (*c).s_read_waker = cx.waker().clone();
-                return task::Poll<Result<usize, io::IoError>>.pending;
+                return task::Poll<Result<usize, io::IoError>>::pending;
             }
             var take = avail;
             if (take > buf.len()) { take = buf.len(); }
@@ -172,12 +171,12 @@ pub fn PipeStream.AsyncRead.poll_read(
             (*c).c2s_pos += take;
             compact_if_empty(&mut (*c).c2s, &mut (*c).c2s_pos);
             wake_opt(&mut (*c).c_write_waker);
-            return task::Poll<Result<usize, io::IoError>>.ready { value: ok(take) };
+            return task::Poll<Result<usize, io::IoError>>::ready { value: ok(take) };
         }
     }
 }
 
-pub fn PipeStream.AsyncRead.clear_read_watch(self: &mut Self) {
+pub mut fn PipeStream::AsyncRead.clear_read_watch() {
     unsafe {
         let c = self.core.get().get_ptr();
         if (self.is_client) {
@@ -188,23 +187,22 @@ pub fn PipeStream.AsyncRead.clear_read_watch(self: &mut Self) {
     }
 }
 
-pub fn PipeStream.AsyncWrite.poll_write(
-    self: &mut Self,
+pub mut fn PipeStream::AsyncWrite.poll_write(
     cx: &mut task::Cx,
     bytes: Slice<u8>
 ): task::Poll<Result<usize, io::IoError>> {
     if (bytes.len() == 0) {
-        return task::Poll<Result<usize, io::IoError>>.ready { value: ok(0) };
+        return task::Poll<Result<usize, io::IoError>>::ready { value: ok(0) };
     }
     unsafe {
         let c = self.core.get().get_ptr();
         if (self.is_client) {
             if ((*c).stall_c_write) {
                 (*c).c_write_waker = cx.waker().clone();
-                return task::Poll<Result<usize, io::IoError>>.pending;
+                return task::Poll<Result<usize, io::IoError>>::pending;
             }
             if ((*c).c_closed) {
-                return task::Poll<Result<usize, io::IoError>>.ready {
+                return task::Poll<Result<usize, io::IoError>>::ready {
                     value: err(io::IoError { kind: .broken_pipe, code: 0 }),
                 };
             }
@@ -215,10 +213,10 @@ pub fn PipeStream.AsyncWrite.poll_write(
             }
             (*c).c_write_bytes_total += bytes.len();
             wake_opt(&mut (*c).s_read_waker);
-            return task::Poll<Result<usize, io::IoError>>.ready { value: ok(bytes.len()) };
+            return task::Poll<Result<usize, io::IoError>>::ready { value: ok(bytes.len()) };
         } else {
             if ((*c).s_closed) {
-                return task::Poll<Result<usize, io::IoError>>.ready {
+                return task::Poll<Result<usize, io::IoError>>::ready {
                     value: err(io::IoError { kind: .broken_pipe, code: 0 }),
                 };
             }
@@ -228,16 +226,16 @@ pub fn PipeStream.AsyncWrite.poll_write(
                 i += 1;
             }
             wake_opt(&mut (*c).c_read_waker);
-            return task::Poll<Result<usize, io::IoError>>.ready { value: ok(bytes.len()) };
+            return task::Poll<Result<usize, io::IoError>>::ready { value: ok(bytes.len()) };
         }
     }
 }
 
-pub fn PipeStream.AsyncWrite.poll_flush(self: &mut Self, _cx: &mut task::Cx): task::Poll<io::IoError?> {
-    return task::Poll<io::IoError?>.ready { value: null };
+pub mut fn PipeStream::AsyncWrite.poll_flush(_cx: &mut task::Cx): task::Poll<io::IoError?> {
+    return task::Poll<io::IoError?>::ready { value: null };
 }
 
-pub fn PipeStream.AsyncWrite.poll_shutdown(self: &mut Self, _cx: &mut task::Cx): task::Poll<io::IoError?> {
+pub mut fn PipeStream::AsyncWrite.poll_shutdown(_cx: &mut task::Cx): task::Poll<io::IoError?> {
     unsafe {
         let c = self.core.get().get_ptr();
         if (self.is_client) {
@@ -248,10 +246,10 @@ pub fn PipeStream.AsyncWrite.poll_shutdown(self: &mut Self, _cx: &mut task::Cx):
             wake_opt(&mut (*c).c_read_waker);
         }
     }
-    return task::Poll<io::IoError?>.ready { value: null };
+    return task::Poll<io::IoError?>::ready { value: null };
 }
 
-pub fn PipeStream.AsyncWrite.clear_write_watch(self: &mut Self) {
+pub mut fn PipeStream::AsyncWrite.clear_write_watch() {
     unsafe {
         let c = self.core.get().get_ptr();
         if (self.is_client) {
@@ -270,16 +268,16 @@ struct TlsCtxPair {
 
 fn make_tls_pair(): TlsCtxPair? {
     let names: StringView[1] = ["localhost"];
-    let id = match tls::Identity.self_signed(&names[..], Duration.from_secs(3600)) {
+    let id = match tls::Identity::self_signed(&names[..], Duration::from_secs(3600)) {
         ok(v) => move v,
         err(_) => { return null; },
     };
     let pin = id.cert_hash();
-    let srv_ctx = match tls::ServerContext.new(tls::ServerConfig.new(move id)) {
+    let srv_ctx = match tls::ServerContext::new(tls::ServerConfig::new(move id)) {
         ok(c) => move c,
         err(_) => { return null; },
     };
-    let cli_ctx = match tls::ClientContext.new(tls::ClientConfig.new(tls::Trust.pinned_one(pin))) {
+    let cli_ctx = match tls::ClientContext::new(tls::ClientConfig::new(tls::Trust::pinned_one(pin))) {
         ok(c) => move c,
         err(_) => { return null; },
     };
@@ -364,21 +362,21 @@ import std::net::tls;
 import std::task;
 import std::time::Duration;
 
-struct DummyStream impl AsyncRead, AsyncWrite { x: i32; }
-fn DummyStream.poll_read(self: &mut Self, _cx: &mut task::Cx, _buf: SliceMut<u8>): task::Poll<Result<usize, io::IoError>> {
-    return task::Poll<Result<usize, io::IoError>>.ready { value: ok(0) };
+struct DummyStream: AsyncRead, AsyncWrite { x: i32; }
+mut fn DummyStream.poll_read(_cx: &mut task::Cx, _buf: SliceMut<u8>): task::Poll<Result<usize, io::IoError>> {
+    return task::Poll<Result<usize, io::IoError>>::ready { value: ok(0) };
 }
-fn DummyStream.clear_read_watch(self: &mut Self) {}
-fn DummyStream.poll_write(self: &mut Self, _cx: &mut task::Cx, bytes: Slice<u8>): task::Poll<Result<usize, io::IoError>> {
-    return task::Poll<Result<usize, io::IoError>>.ready { value: ok(bytes.len()) };
+mut fn DummyStream.clear_read_watch() {}
+mut fn DummyStream.poll_write(_cx: &mut task::Cx, bytes: Slice<u8>): task::Poll<Result<usize, io::IoError>> {
+    return task::Poll<Result<usize, io::IoError>>::ready { value: ok(bytes.len()) };
 }
-fn DummyStream.poll_flush(self: &mut Self, _cx: &mut task::Cx): task::Poll<io::IoError?> {
-    return task::Poll<io::IoError?>.ready { value: null };
+mut fn DummyStream.poll_flush(_cx: &mut task::Cx): task::Poll<io::IoError?> {
+    return task::Poll<io::IoError?>::ready { value: null };
 }
-fn DummyStream.poll_shutdown(self: &mut Self, _cx: &mut task::Cx): task::Poll<io::IoError?> {
-    return task::Poll<io::IoError?>.ready { value: null };
+mut fn DummyStream.poll_shutdown(_cx: &mut task::Cx): task::Poll<io::IoError?> {
+    return task::Poll<io::IoError?>::ready { value: null };
 }
-fn DummyStream.clear_write_watch(self: &mut Self) {}
+mut fn DummyStream.clear_write_watch() {}
 
 async fn handler_default(stream: &mut AsyncTlsStream<DummyStream>): i32 fails tls::TlsError {
     defer discard await stream.close_notify();
@@ -387,7 +385,7 @@ async fn handler_default(stream: &mut AsyncTlsStream<DummyStream>): i32 fails tl
 }
 
 async fn handler_grace(stream: &mut AsyncTlsStream<DummyStream>): i32 fails tls::TlsError {
-    defer discard await stream.close_notify_with_grace(Duration.from_millis(50));
+    defer discard await stream.close_notify_with_grace(Duration::from_millis(50));
     discard await stream.flush();
     return ok(2);
 }
@@ -417,12 +415,12 @@ async fn client_early_exit(
     ctx: &tls::ClientContext,
     pipe: PipeStream,
 ): i32 fails tls::TlsError {
-    var cli = try await AsyncTlsStream<PipeStream>.connect(ctx, "localhost", move pipe);
+    var cli = try await AsyncTlsStream<PipeStream>::connect(ctx, "localhost", move pipe);
     defer discard await cli.close_notify();
     let msg: u8[5] = [104, 101, 108, 108, 111]; // "hello"
     match await cli.write_all(&msg[..]) {
         ok() => {},
-        err(e) => { return err(tls::TlsError { kind: .io, io_kind: e.kind, detail: String.from("io") }); },
+        err(e) => { return err(tls::TlsError { kind: .io, io_kind: e.kind, detail: String::from("io") }); },
     }
     return ok(10);
 }
@@ -432,17 +430,17 @@ async fn client_cancelled_shielded(
     pipe: PipeStream,
     canceller: task::Canceller,
 ): i32 fails tls::TlsError {
-    var cli = try await AsyncTlsStream<PipeStream>.connect(ctx, "localhost", move pipe);
-    defer discard await cli.close_notify_with_grace(Duration.from_millis(500));
+    var cli = try await AsyncTlsStream<PipeStream>::connect(ctx, "localhost", move pipe);
+    defer discard await cli.close_notify_with_grace(Duration::from_millis(500));
     let msg: u8[4] = [112, 105, 110, 103]; // "ping"
     match await cli.write_all(&msg[..]) {
         ok() => {},
-        err(e) => { return err(tls::TlsError { kind: .io, io_kind: e.kind, detail: String.from("io") }); },
+        err(e) => { return err(tls::TlsError { kind: .io, io_kind: e.kind, detail: String::from("io") }); },
     }
     canceller.cancel();
     match await task::checkpoint() {
         ok() => {},
-        err(e) => { return err(tls::TlsError { kind: .io, io_kind: e.kind, detail: String.from("io") }); },
+        err(e) => { return err(tls::TlsError { kind: .io, io_kind: e.kind, detail: String::from("io") }); },
     }
     return ok(0);
 }
@@ -453,7 +451,7 @@ async fn server_expect_clean_eof(
     expected_len: usize,
     first_byte: u8,
 ): i32 {
-    var srv = match await AsyncTlsStream<PipeStream>.accept(ctx, move pipe) {
+    var srv = match await AsyncTlsStream<PipeStream>::accept(ctx, move pipe) {
         ok(s) => move s,
         err(_) => { return 20; },
     };
@@ -510,7 +508,7 @@ async fn run_client_cancelled_shielded(
 
 @task::local
 async fn run_case_a(pair: &TlsCtxPair): i32 {
-    let core = PipeCore.new();
+    let core = PipeCore::new();
     let cli_pipe = PipeStream { core: core.clone(), is_client: true };
     let srv_pipe = PipeStream { core: core.clone(), is_client: false };
     let (cr, sr) = await task::join(
@@ -524,7 +522,7 @@ async fn run_case_a(pair: &TlsCtxPair): i32 {
 
 @task::local
 async fn run_case_b(pair: &TlsCtxPair, canceller: task::Canceller): i32 {
-    let core = PipeCore.new();
+    let core = PipeCore::new();
     let cli_pipe = PipeStream { core: core.clone(), is_client: true };
     let srv_pipe = PipeStream { core: core.clone(), is_client: false };
     // Run the server task under `task::shield` so cancelling the client's scope doesn't abort
@@ -542,7 +540,7 @@ fn main(): i32 {
     if let pair = make_tls_pair() {
         let a = task::block_on(run_case_a(&pair));
         if (a != 0) { return a; }
-        let cs = CancelScope.new();
+        let cs = CancelScope::new();
         let scope = cs.scope();
         let b = task::block_on_ctx(&scope, run_case_b(&pair, cs.canceller()));
         if (b != 0) { return b; }
@@ -568,14 +566,14 @@ struct HandshakeStreams {
 }
 
 async fn connect_opt(ctx: &tls::ClientContext, pipe: PipeStream): AsyncTlsStream<PipeStream>? {
-    match await AsyncTlsStream<PipeStream>.connect(ctx, "localhost", move pipe) {
+    match await AsyncTlsStream<PipeStream>::connect(ctx, "localhost", move pipe) {
         ok(s) => { return move s; },
         err(_) => { return null; },
     }
 }
 
 async fn accept_opt(ctx: &tls::ServerContext, pipe: PipeStream): AsyncTlsStream<PipeStream>? {
-    match await AsyncTlsStream<PipeStream>.accept(ctx, move pipe) {
+    match await AsyncTlsStream<PipeStream>::accept(ctx, move pipe) {
         ok(s) => { return move s; },
         err(_) => { return null; },
     }
@@ -613,7 +611,7 @@ async fn run_grace_timeout(
         (*p).stall_c_write = true;
     }
     canceller.cancel();
-    let res = await cli.close_notify_with_grace(Duration.from_millis(40));
+    let res = await cli.close_notify_with_grace(Duration::from_millis(40));
     match move res {
         ok() => { return 32; },
         err(e) => {
@@ -645,9 +643,9 @@ async fn parked_client_with_defer(cli_in: AsyncTlsStream<PipeStream>): i32 {
 }
 
 fn test_grace_timeout(pair: &TlsCtxPair): i32 {
-    let core = PipeCore.new();
+    let core = PipeCore::new();
     if let hs = setup_handshake_pair(pair, core.clone()) {
-        let cs = CancelScope.new();
+        let cs = CancelScope::new();
         let scope = cs.scope();
         let rc = task::block_on_ctx(&scope, run_grace_timeout(move hs.cli, move core, cs.canceller()));
         discard move hs.srv;
@@ -657,15 +655,15 @@ fn test_grace_timeout(pair: &TlsCtxPair): i32 {
 }
 
 fn test_abrupt_drop(pair: &TlsCtxPair): i32 {
-    let core = PipeCore.new();
+    let core = PipeCore::new();
     if let hs = setup_handshake_pair(pair, core.clone()) {
         var bytes_before: usize = 0;
         unsafe {
             let p = core.get().get_ptr();
             bytes_before = (*p).c_write_bytes_total;
         }
-        let w = task::Waker.noop();
-        var cx = task::Cx.from_waker(&w);
+        let w = task::Waker::noop();
+        var cx = task::Cx::from_waker(&w);
         {
             var op = parked_client_with_defer(move hs.cli);
             match op.poll(&mut cx) {
@@ -735,11 +733,11 @@ struct PipeCore {
     c_write_waker: task::Waker?;
 }
 
-fn PipeCore.new(): Shared<InteriorMut<PipeCore>> {
-    return Shared.new(
-        InteriorMut.new(
+fn PipeCore::new(): Shared<InteriorMut<PipeCore>> {
+    return Shared::new(
+        InteriorMut::new(
             PipeCore {
-                c2s: ArrayList<u8>.new(),
+                c2s: ArrayList<u8>::new(),
                 c2s_pos: 0,
                 c_closed: false,
                 stall_c_write: false,
@@ -753,7 +751,7 @@ fn PipeCore.new(): Shared<InteriorMut<PipeCore>> {
     );
 }
 
-struct PipeStream impl AsyncRead, AsyncWrite {
+struct PipeStream: AsyncRead, AsyncWrite {
     core: Shared<InteriorMut<PipeCore>>;
     is_client: bool;
 }
@@ -764,27 +762,26 @@ fn wake_opt(wk: &mut (task::Waker?)) {
     }
 }
 
-pub fn PipeStream.AsyncRead.poll_read(
-    self: &mut Self,
+pub mut fn PipeStream::AsyncRead.poll_read(
     cx: &mut task::Cx,
     buf: SliceMut<u8>
 ): task::Poll<Result<usize, io::IoError>> {
     if (buf.len() == 0) {
-        return task::Poll<Result<usize, io::IoError>>.ready { value: ok(0) };
+        return task::Poll<Result<usize, io::IoError>>::ready { value: ok(0) };
     }
     unsafe {
         let c = self.core.get().get_ptr();
         if (self.is_client) {
             (*c).c_read_waker = cx.waker().clone();
-            return task::Poll<Result<usize, io::IoError>>.pending;
+            return task::Poll<Result<usize, io::IoError>>::pending;
         }
         let avail = (*c).c2s.len() - (*c).c2s_pos;
         if (avail == 0) {
             if ((*c).c_closed) {
-                return task::Poll<Result<usize, io::IoError>>.ready { value: ok(0) };
+                return task::Poll<Result<usize, io::IoError>>::ready { value: ok(0) };
             }
             (*c).s_read_waker = cx.waker().clone();
-            return task::Poll<Result<usize, io::IoError>>.pending;
+            return task::Poll<Result<usize, io::IoError>>::pending;
         }
         var take = avail;
         if (take > buf.len()) { take = buf.len(); }
@@ -794,11 +791,11 @@ pub fn PipeStream.AsyncRead.poll_read(
             i += 1;
         }
         (*c).c2s_pos += take;
-        return task::Poll<Result<usize, io::IoError>>.ready { value: ok(take) };
+        return task::Poll<Result<usize, io::IoError>>::ready { value: ok(take) };
     }
 }
 
-pub fn PipeStream.AsyncRead.clear_read_watch(self: &mut Self) {
+pub mut fn PipeStream::AsyncRead.clear_read_watch() {
     unsafe {
         let c = self.core.get().get_ptr();
         if (self.is_client) {
@@ -810,8 +807,7 @@ pub fn PipeStream.AsyncRead.clear_read_watch(self: &mut Self) {
     }
 }
 
-pub fn PipeStream.AsyncWrite.poll_write(
-    self: &mut Self,
+pub mut fn PipeStream::AsyncWrite.poll_write(
     cx: &mut task::Cx,
     bytes: Slice<u8>
 ): task::Poll<Result<usize, io::IoError>> {
@@ -819,7 +815,7 @@ pub fn PipeStream.AsyncWrite.poll_write(
         let c = self.core.get().get_ptr();
         if (self.is_client && (*c).stall_c_write) {
             (*c).c_write_waker = cx.waker().clone();
-            return task::Poll<Result<usize, io::IoError>>.pending;
+            return task::Poll<Result<usize, io::IoError>>::pending;
         }
         var i: usize = 0;
         while (i < bytes.len()) {
@@ -827,24 +823,24 @@ pub fn PipeStream.AsyncWrite.poll_write(
             i += 1;
         }
         wake_opt(&mut (*c).s_read_waker);
-        return task::Poll<Result<usize, io::IoError>>.ready { value: ok(bytes.len()) };
+        return task::Poll<Result<usize, io::IoError>>::ready { value: ok(bytes.len()) };
     }
 }
 
-pub fn PipeStream.AsyncWrite.poll_flush(self: &mut Self, _cx: &mut task::Cx): task::Poll<io::IoError?> {
-    return task::Poll<io::IoError?>.ready { value: null };
+pub mut fn PipeStream::AsyncWrite.poll_flush(_cx: &mut task::Cx): task::Poll<io::IoError?> {
+    return task::Poll<io::IoError?>::ready { value: null };
 }
 
-pub fn PipeStream.AsyncWrite.poll_shutdown(self: &mut Self, _cx: &mut task::Cx): task::Poll<io::IoError?> {
+pub mut fn PipeStream::AsyncWrite.poll_shutdown(_cx: &mut task::Cx): task::Poll<io::IoError?> {
     unsafe {
         let c = self.core.get().get_ptr();
         (*c).c_closed = true;
         wake_opt(&mut (*c).s_read_waker);
     }
-    return task::Poll<io::IoError?>.ready { value: null };
+    return task::Poll<io::IoError?>::ready { value: null };
 }
 
-pub fn PipeStream.AsyncWrite.clear_write_watch(self: &mut Self) {
+pub mut fn PipeStream::AsyncWrite.clear_write_watch() {
     unsafe {
         let c = self.core.get().get_ptr();
         if (self.is_client) {
@@ -863,7 +859,7 @@ struct MockTlsStream<S: AsyncRead + AsyncWrite> {
     close_err: io::IoError?;
 }
 
-fn MockTlsStream.new(inner: S, yield_once: bool): Self {
+fn MockTlsStream::new(inner: S, yield_once: bool): Self {
     return MockTlsStream<S> {
         inner: move inner,
         notify_sent: false,
@@ -874,17 +870,17 @@ fn MockTlsStream.new(inner: S, yield_once: bool): Self {
     };
 }
 
-fn MockTlsStream.clear_watches(self: &mut Self) {
+mut fn MockTlsStream.clear_watches() {
     self.inner.clear_read_watch();
     self.inner.clear_write_watch();
 }
 
-ref struct MockCloseOp<S: AsyncRead + AsyncWrite> impl task::Operation {
+ref struct MockCloseOp<S: AsyncRead + AsyncWrite>: task::Operation {
     stream: &mut MockTlsStream<S>;
     pending: bool;
 }
 
-type MockCloseOp.Output = bool;
+type MockCloseOp::Output = bool;
 
 drop fn MockCloseOp(self: &mut MockCloseOp<S>) {
     if (self.pending) {
@@ -893,19 +889,19 @@ drop fn MockCloseOp(self: &mut MockCloseOp<S>) {
     }
 }
 
-fn MockCloseOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
+mut fn MockCloseOp.poll(cx: &mut task::Cx): task::Poll<bool> {
     if (self.stream.yield_once_before_write && self.stream.out_step == 0) {
         self.stream.out_step = 1;
         self.pending = true;
         cx.waker().wake();
-        return task::Poll<bool>.pending;
+        return task::Poll<bool>::pending;
     }
     if (!self.stream.notify_sent) {
         let alert: u8[1] = [CLOSE_NOTIFY_TAG];
         match self.stream.inner.poll_write(cx, &alert[..]) {
             .pending => {
                 self.pending = true;
-                return task::Poll<bool>.pending;
+                return task::Poll<bool>::pending;
             },
             .ready { value } => {
                 match value {
@@ -914,7 +910,7 @@ fn MockCloseOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
                         self.stream.close_err = e;
                         self.stream.close_done = true;
                         self.pending = false;
-                        return task::Poll<bool>.ready { value: true };
+                        return task::Poll<bool>::ready { value: true };
                     },
                 }
             },
@@ -923,13 +919,13 @@ fn MockCloseOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     match self.stream.inner.poll_flush(cx) {
         .pending => {
             self.pending = true;
-            return task::Poll<bool>.pending;
+            return task::Poll<bool>::pending;
         },
         .ready { value } => {
             self.stream.close_err = value;
             self.stream.close_done = true;
             self.pending = false;
-            return task::Poll<bool>.ready { value: true };
+            return task::Poll<bool>::ready { value: true };
         },
     }
 }
@@ -940,7 +936,7 @@ fn make_close_op<S: AsyncRead + AsyncWrite>(
     return MockCloseOp<S> { stream: move s, pending: false };
 }
 
-async fn MockTlsStream.close_notify_with_grace(self: &mut Self, grace: Duration): void fails io::IoError {
+async mut fn MockTlsStream.close_notify_with_grace(grace: Duration): void fails io::IoError {
     self.close_done = false;
     self.close_err = null;
     discard await task::shield_for(grace, make_close_op<S>(self));
@@ -956,14 +952,14 @@ async fn MockTlsStream.close_notify_with_grace(self: &mut Self, grace: Duration)
 
 async fn client_early_exit(s_in: MockTlsStream<PipeStream>): i32 {
     var s = move s_in;
-    defer discard await s.close_notify_with_grace(Duration.from_millis(200));
+    defer discard await s.close_notify_with_grace(Duration::from_millis(200));
     discard await task::yield_now();
     return 7;
 }
 
 async fn client_cancelled_shielded(s_in: MockTlsStream<PipeStream>, canceller: task::Canceller): i32 fails io::IoError {
     var s = move s_in;
-    defer discard await s.close_notify_with_grace(Duration.from_millis(500));
+    defer discard await s.close_notify_with_grace(Duration::from_millis(500));
     canceller.cancel();
     discard try await task::checkpoint();
     return ok(0);
@@ -981,7 +977,7 @@ async fn client_stalled_timeout(
         (*p).stall_c_write = true;
     }
     canceller.cancel();
-    match await s.close_notify_with_grace(Duration.from_millis(35)) {
+    match await s.close_notify_with_grace(Duration::from_millis(35)) {
         ok() => { return 21; },
         err(e) => {
             match e.kind {
@@ -1001,13 +997,13 @@ async fn client_stalled_timeout(
 
 async fn client_parked_read(s_in: MockTlsStream<PipeStream>): i32 {
     var s = move s_in;
-    defer discard await s.close_notify_with_grace(Duration.from_millis(200));
+    defer discard await s.close_notify_with_grace(Duration::from_millis(200));
     var buf: u8[4] = [0; 4];
     var op = task::yield_now();
     discard await move op;
     discard &mut buf;
-    let w = task::Waker.noop();
-    var lcx = task::Cx.from_waker(&w);
+    let w = task::Waker::noop();
+    var lcx = task::Cx::from_waker(&w);
     match s.inner.poll_read(&mut lcx, &mut buf[..]) {
         .pending => {
             discard await task::checkpoint();
@@ -1028,19 +1024,19 @@ fn core_c2s_len_and_last(core: &Shared<InteriorMut<PipeCore>>): (usize, u8) {
 
 fn main(): i32 {
     // 1. Early return runs defer discard await close_notify cleanly
-    let c1 = PipeCore.new();
-    let r1 = task::block_on(client_early_exit(MockTlsStream<PipeStream>.new(PipeStream { core: c1.clone(), is_client: true }, true)));
+    let c1 = PipeCore::new();
+    let r1 = task::block_on(client_early_exit(MockTlsStream<PipeStream>::new(PipeStream { core: c1.clone(), is_client: true }, true)));
     if (r1 != 7) { return 1; }
     let (n1, last1) = core_c2s_len_and_last(&c1);
     if (n1 != 1 || last1 != CLOSE_NOTIFY_TAG) { return 2; }
 
     // 2. Cancelled outer scope still runs defer discard await close_notify_with_grace shielded!
-    let c2 = PipeCore.new();
-    let cs2 = CancelScope.new();
+    let c2 = PipeCore::new();
+    let cs2 = CancelScope::new();
     let scope2 = cs2.scope();
     let r2 = task::block_on_ctx(
         &scope2,
-        client_cancelled_shielded(MockTlsStream<PipeStream>.new(PipeStream { core: c2.clone(), is_client: true }, true), cs2.canceller()),
+        client_cancelled_shielded(MockTlsStream<PipeStream>::new(PipeStream { core: c2.clone(), is_client: true }, true), cs2.canceller()),
     );
     match r2 {
         ok(_) => { return 3; },
@@ -1055,13 +1051,13 @@ fn main(): i32 {
     if (n2 != 1 || last2 != CLOSE_NOTIFY_TAG) { return 5; }
 
     // 3. Stalled write under cancelled outer scope triggers shield_for 35ms timeout + clear_watches()
-    let c3 = PipeCore.new();
-    let cs3 = CancelScope.new();
+    let c3 = PipeCore::new();
+    let cs3 = CancelScope::new();
     let scope3 = cs3.scope();
     let r3 = task::block_on_ctx(
         &scope3,
         client_stalled_timeout(
-            MockTlsStream<PipeStream>.new(PipeStream { core: c3.clone(), is_client: true }, false),
+            MockTlsStream<PipeStream>::new(PipeStream { core: c3.clone(), is_client: true }, false),
             c3.clone(),
             cs3.canceller(),
         ),
@@ -1071,11 +1067,11 @@ fn main(): i32 {
     if (n3 != 0) { return 24; }
 
     // 4. Abrupt drop before exit skips defer await (no CLOSE_NOTIFY sent)
-    let c4 = PipeCore.new();
-    let w4 = task::Waker.noop();
-    var cx4 = task::Cx.from_waker(&w4);
+    let c4 = PipeCore::new();
+    let w4 = task::Waker::noop();
+    var cx4 = task::Cx::from_waker(&w4);
     {
-        var op4 = client_parked_read(MockTlsStream<PipeStream>.new(PipeStream { core: c4.clone(), is_client: true }, false));
+        var op4 = client_parked_read(MockTlsStream<PipeStream>::new(PipeStream { core: c4.clone(), is_client: true }, false));
         match op4.poll(&mut cx4) {
             .pending => {},
             .ready { value: _ } => { return 30; },
@@ -1085,12 +1081,12 @@ fn main(): i32 {
     if (n4 != 0) { return 31; }
 
     // 5. Moving close_notify future across frames BEFORE first poll stays valid and completes
-    let c5 = PipeCore.new();
-    var s5 = MockTlsStream<PipeStream>.new(PipeStream { core: c5.clone(), is_client: true }, true);
-    let w5 = task::Waker.noop();
-    var cx5 = task::Cx.from_waker(&w5);
+    let c5 = PipeCore::new();
+    var s5 = MockTlsStream<PipeStream>::new(PipeStream { core: c5.clone(), is_client: true }, true);
+    let w5 = task::Waker::noop();
+    var cx5 = task::Cx::from_waker(&w5);
     {
-        var op5a = s5.close_notify_with_grace(Duration.from_millis(200));
+        var op5a = s5.close_notify_with_grace(Duration::from_millis(200));
         var op5b = move op5a;
         match op5b.poll(&mut cx5) {
             .pending => {},

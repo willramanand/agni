@@ -171,13 +171,13 @@ enum HighErr {
 
 fn step(fail: bool): i32 fails LowErr {
     if (fail) {
-        return err(LowErr.io { code: 42 });
+        return err(LowErr::io { code: 42 });
     }
     return ok(10);
 }
 
 fn map_wrap(fail: bool): i32 fails HighErr {
-    let v = try step(fail).map_err(fn(e) => HighErr.wrapped { tag: 7, cause: e });
+    let v = try step(fail).map_err(fn(e) => HighErr::wrapped { tag: 7, cause: e });
     return ok(v + 5);
 }
 
@@ -240,7 +240,7 @@ struct Acc {
     base: i32;
 }
 
-fn Acc.run(self: &Self, var f: FnMut(i32): i32): i32 {
+fn Acc.run(var f: FnMut(i32): i32): i32 {
     return f(self.base);
 }
 

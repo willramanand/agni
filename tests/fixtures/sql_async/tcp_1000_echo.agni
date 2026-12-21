@@ -38,7 +38,7 @@ fn encode_tag(dst: SliceMut<u8>, idx: usize) {
 }
 
 // Server per-connection echo state machine: reads 8 bytes, writes 8 bytes back, reads until EOF.
-struct ServerEchoOp impl task::Operation {
+struct ServerEchoOp: task::Operation {
     stream: AsyncTcpStream;
     buf: u8[8];
     read_pos: usize;
@@ -47,9 +47,9 @@ struct ServerEchoOp impl task::Operation {
     failed: bool;
 }
 
-type ServerEchoOp.Output = bool;
+type ServerEchoOp::Output = bool;
 
-fn ServerEchoOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
+mut fn ServerEchoOp.poll(cx: &mut task::Cx): task::Poll<bool> {
     while (true) {
         if (self.phase == 0) {
             if (self.read_pos >= 8) {
@@ -58,20 +58,20 @@ fn ServerEchoOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
             }
             match self.stream.poll_read(cx, (&mut self.buf)[self.read_pos..8]) {
                 .pending => {
-                    return task::Poll<bool>.pending;
+                    return task::Poll<bool>::pending;
                 },
                 .ready { value } => {
                     match value {
                         ok(n) => {
                             if (n == 0) {
                                 self.failed = true;
-                                return task::Poll<bool>.ready { value: false };
+                                return task::Poll<bool>::ready { value: false };
                             }
                             self.read_pos += n;
                         },
                         err(_) => {
                             self.failed = true;
-                            return task::Poll<bool>.ready { value: false };
+                            return task::Poll<bool>::ready { value: false };
                         },
                     }
                 },
@@ -83,20 +83,20 @@ fn ServerEchoOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
             }
             match self.stream.poll_write(cx, (&self.buf)[self.write_pos..8]) {
                 .pending => {
-                    return task::Poll<bool>.pending;
+                    return task::Poll<bool>::pending;
                 },
                 .ready { value } => {
                     match value {
                         ok(n) => {
                             if (n == 0) {
                                 self.failed = true;
-                                return task::Poll<bool>.ready { value: false };
+                                return task::Poll<bool>::ready { value: false };
                             }
                             self.write_pos += n;
                         },
                         err(_) => {
                             self.failed = true;
-                            return task::Poll<bool>.ready { value: false };
+                            return task::Poll<bool>::ready { value: false };
                         },
                     }
                 },
@@ -105,20 +105,20 @@ fn ServerEchoOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
             var eof_buf: u8[8] = [0; 8];
             match self.stream.poll_read(cx, (&mut eof_buf)[0..8]) {
                 .pending => {
-                    return task::Poll<bool>.pending;
+                    return task::Poll<bool>::pending;
                 },
                 .ready { value } => {
                     match value {
                         ok(n) => {
                             if (n == 0) {
-                                return task::Poll<bool>.ready { value: true };
+                                return task::Poll<bool>::ready { value: true };
                             }
                             self.failed = true;
-                            return task::Poll<bool>.ready { value: false };
+                            return task::Poll<bool>::ready { value: false };
                         },
                         err(_) => {
                             self.failed = true;
-                            return task::Poll<bool>.ready { value: false };
+                            return task::Poll<bool>::ready { value: false };
                         },
                     }
                 },
@@ -129,7 +129,7 @@ fn ServerEchoOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
 
 // Client per-connection echo state machine: connects, sends 8-byte tag, reads 8-byte echo,
 // verifies payload, shuts down write half.
-struct ClientEchoOp impl task::Operation {
+struct ClientEchoOp: task::Operation {
     addr: SocketAddr;
     idx: usize;
     connect_op: async_tcp::TcpConnectOp?;
@@ -141,13 +141,13 @@ struct ClientEchoOp impl task::Operation {
     phase: u8; // 0 = connecting, 1 = writing, 2 = reading
 }
 
-type ClientEchoOp.Output = bool;
+type ClientEchoOp::Output = bool;
 
-fn ClientEchoOp.new(addr: SocketAddr, idx: usize): Self {
+fn ClientEchoOp::new(addr: SocketAddr, idx: usize): Self {
     var op = ClientEchoOp {
         addr: addr,
         idx: idx,
-        connect_op: async_tcp::TcpConnectOp.new(&Context.none(), addr),
+        connect_op: async_tcp::TcpConnectOp::new(&Context::none(), addr),
         stream: null,
         tx: [0; 8],
         rx: [0; 8],
@@ -159,14 +159,14 @@ fn ClientEchoOp.new(addr: SocketAddr, idx: usize): Self {
     return move op;
 }
 
-fn ClientEchoOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
+mut fn ClientEchoOp.poll(cx: &mut task::Cx): task::Poll<bool> {
     while (true) {
         if (self.phase == 0) {
             var res_opt: Result<AsyncTcpStream, io::IoError>? = null;
             if let cop = &mut self.connect_op {
                 match cop.poll(cx) {
                     .pending => {
-                        return task::Poll<bool>.pending;
+                        return task::Poll<bool>::pending;
                     },
                     .ready { value } => {
                         res_opt = move value;
@@ -182,11 +182,11 @@ fn ClientEchoOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
                         continue;
                     },
                     err(_) => {
-                        return task::Poll<bool>.ready { value: false };
+                        return task::Poll<bool>::ready { value: false };
                     },
                 }
             }
-            return task::Poll<bool>.ready { value: false };
+            return task::Poll<bool>::ready { value: false };
         } else if (self.phase == 1) {
             if (self.tx_pos >= 8) {
                 self.phase = 2;
@@ -195,18 +195,18 @@ fn ClientEchoOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
             if let s = &mut self.stream {
                 match s.poll_write(cx, (&self.tx)[self.tx_pos..8]) {
                     .pending => {
-                        return task::Poll<bool>.pending;
+                        return task::Poll<bool>::pending;
                     },
                     .ready { value } => {
                         match value {
                             ok(n) => {
                                 if (n == 0) {
-                                    return task::Poll<bool>.ready { value: false };
+                                    return task::Poll<bool>::ready { value: false };
                                 }
                                 self.tx_pos += n;
                             },
                             err(_) => {
-                                return task::Poll<bool>.ready { value: false };
+                                return task::Poll<bool>::ready { value: false };
                             },
                         }
                     },
@@ -217,30 +217,30 @@ fn ClientEchoOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
                 var i: usize = 0;
                 while (i < 8) {
                     if (self.rx[i] != self.tx[i]) {
-                        return task::Poll<bool>.ready { value: false };
+                        return task::Poll<bool>::ready { value: false };
                     }
                     i += 1;
                 }
                 if let s = &mut self.stream {
                     discard s.poll_shutdown(cx);
                 }
-                return task::Poll<bool>.ready { value: true };
+                return task::Poll<bool>::ready { value: true };
             }
             if let s = &mut self.stream {
                 match s.poll_read(cx, (&mut self.rx)[self.rx_pos..8]) {
                     .pending => {
-                        return task::Poll<bool>.pending;
+                        return task::Poll<bool>::pending;
                     },
                     .ready { value } => {
                         match value {
                             ok(n) => {
                                 if (n == 0) {
-                                    return task::Poll<bool>.ready { value: false };
+                                    return task::Poll<bool>::ready { value: false };
                                 }
                                 self.rx_pos += n;
                             },
                             err(_) => {
-                                return task::Poll<bool>.ready { value: false };
+                                return task::Poll<bool>::ready { value: false };
                             },
                         }
                     },
@@ -251,7 +251,7 @@ fn ClientEchoOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
 }
 
 // Accepts `target` connections and spawns each into `server_tasks` + `executor`.
-struct AcceptLoopOp impl task::Operation {
+struct AcceptLoopOp: task::Operation {
     listener: AsyncTcpListener;
     target: usize;
     accepted: usize;
@@ -259,13 +259,13 @@ struct AcceptLoopOp impl task::Operation {
     executor: LocalExecutor*;
 }
 
-type AcceptLoopOp.Output = bool;
+type AcceptLoopOp::Output = bool;
 
-fn AcceptLoopOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
+mut fn AcceptLoopOp.poll(cx: &mut task::Cx): task::Poll<bool> {
     while (self.accepted < self.target) {
         match self.listener.poll_accept(cx) {
             .pending => {
-                return task::Poll<bool>.pending;
+                return task::Poll<bool>::pending;
             },
             .ready { value } => {
                 match move value {
@@ -274,7 +274,7 @@ fn AcceptLoopOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
                         unsafe {
                             let slot_idx = (*self.server_tasks).len();
                             (*self.server_tasks).push(
-                                Task.new(
+                                Task::new(
                                     ServerEchoOp {
                                         stream: move stream,
                                         buf: [0; 8],
@@ -288,28 +288,28 @@ fn AcceptLoopOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
                             if (!(*self.executor).spawn_slot(
                                 &mut (*self.server_tasks)[slot_idx]
                             )) {
-                                return task::Poll<bool>.ready { value: false };
+                                return task::Poll<bool>::ready { value: false };
                             }
                         }
                         self.accepted += 1;
                     },
                     err(_) => {
-                        return task::Poll<bool>.ready { value: false };
+                        return task::Poll<bool>::ready { value: false };
                     },
                 }
             },
         }
     }
-    return task::Poll<bool>.ready { value: true };
+    return task::Poll<bool>::ready { value: true };
 }
 
 fn test_1000_echo(reactor: &mut OsReactor): i32 {
-    var opts = tcp::TcpOptions.default();
+    var opts = tcp::TcpOptions::default();
     opts.backlog = 512;
     var round: usize = 0;
     while (round < BATCH_COUNT) {
-        var listener = match AsyncTcpListener.bind_with(
-            SocketAddr.v4(127, 0, 0, 1, 0),
+        var listener = match AsyncTcpListener::bind_with(
+            SocketAddr::v4(127, 0, 0, 1, 0),
             opts
         ) {
             ok(l) => move l,
@@ -324,13 +324,13 @@ fn test_1000_echo(reactor: &mut OsReactor): i32 {
             },
         };
 
-        var ex = LocalExecutor.new(BATCH_SIZE * 2 + 4);
-        var client_tasks = ArrayList<Task<ClientEchoOp>>.new();
+        var ex = LocalExecutor::new(BATCH_SIZE * 2 + 4);
+        var client_tasks = ArrayList<Task<ClientEchoOp>>::new();
         client_tasks.reserve(BATCH_SIZE);
-        var server_tasks = ArrayList<Task<ServerEchoOp>>.new();
+        var server_tasks = ArrayList<Task<ServerEchoOp>>::new();
         server_tasks.reserve(BATCH_SIZE);
 
-        var accept_task = Task.new(
+        var accept_task = Task::new(
             AcceptLoopOp {
                 listener: move listener,
                 target: BATCH_SIZE,
@@ -348,7 +348,7 @@ fn test_1000_echo(reactor: &mut OsReactor): i32 {
         var i: usize = 0;
         while (i < BATCH_SIZE) {
             let tag_id = round * BATCH_SIZE + i;
-            client_tasks.push(Task.new(ClientEchoOp.new(addr, tag_id)));
+            client_tasks.push(Task::new(ClientEchoOp::new(addr, tag_id)));
             unsafe {
                 if (!ex.spawn_slot(&mut client_tasks[i])) {
                     return 4;
@@ -411,25 +411,25 @@ fn test_1000_echo(reactor: &mut OsReactor): i32 {
 
 // Registers 200 sockets simultaneously (exceeding Windows 63-handle WFMO limit), cancels 100
 // while pending, wakes the other 100 via writes, and confirms reactor.len() == 0.
-struct WaitReadOp impl task::Operation {
+struct WaitReadOp: task::Operation {
     stream: AsyncTcpStream;
     buf: u8[4];
 }
 
-type WaitReadOp.Output = bool;
+type WaitReadOp::Output = bool;
 
-fn WaitReadOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
+mut fn WaitReadOp.poll(cx: &mut task::Cx): task::Poll<bool> {
     match self.stream.poll_read(cx, (&mut self.buf)[0..4]) {
         .pending => {
-            return task::Poll<bool>.pending;
+            return task::Poll<bool>::pending;
         },
         .ready { value } => {
             match value {
                 ok(n) => {
-                    return task::Poll<bool>.ready { value: n == 4 };
+                    return task::Poll<bool>::ready { value: n == 4 };
                 },
                 err(_) => {
-                    return task::Poll<bool>.ready { value: false };
+                    return task::Poll<bool>::ready { value: false };
                 },
             }
         },
@@ -437,9 +437,9 @@ fn WaitReadOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
 }
 
 fn test_simultaneous_200_and_cancel(reactor: &mut OsReactor): i32 {
-    var opts = tcp::TcpOptions.default();
+    var opts = tcp::TcpOptions::default();
     opts.backlog = 512;
-    let listener = match AsyncTcpListener.bind_with(SocketAddr.v4(127, 0, 0, 1, 0), opts) {
+    let listener = match AsyncTcpListener::bind_with(SocketAddr::v4(127, 0, 0, 1, 0), opts) {
         ok(l) => move l,
         err(_) => {
             return 20;
@@ -451,15 +451,15 @@ fn test_simultaneous_200_and_cancel(reactor: &mut OsReactor): i32 {
             return 21;
         },
     };
-    var clients = ArrayList<tcp::TcpStream>.new();
+    var clients = ArrayList<tcp::TcpStream>::new();
     clients.reserve(SIMUL_SOCKS);
-    var read_tasks = ArrayList<Task<WaitReadOp>>.new();
+    var read_tasks = ArrayList<Task<WaitReadOp>>::new();
     read_tasks.reserve(SIMUL_SOCKS);
-    var ex = LocalExecutor.new(SIMUL_SOCKS + 4);
+    var ex = LocalExecutor::new(SIMUL_SOCKS + 4);
 
     var i: usize = 0;
     while (i < SIMUL_SOCKS) {
-        let c = match tcp::TcpStream.connect(&Context.none(), addr) {
+        let c = match tcp::TcpStream::connect(&Context::none(), addr) {
             ok(s) => move s,
             err(_) => {
                 return 22;
@@ -471,14 +471,14 @@ fn test_simultaneous_200_and_cancel(reactor: &mut OsReactor): i32 {
                 return 23;
             },
         };
-        let as_stream = match AsyncTcpStream.from_std(move accepted) {
+        let as_stream = match AsyncTcpStream::from_std(move accepted) {
             ok(s) => move s,
             err(_) => {
                 return 24;
             },
         };
         clients.push(move c);
-        read_tasks.push(Task.new(WaitReadOp { stream: move as_stream, buf: [0; 4] }));
+        read_tasks.push(Task::new(WaitReadOp { stream: move as_stream, buf: [0; 4] }));
         unsafe {
             if (!ex.spawn_slot(&mut read_tasks[i])) {
                 return 25;
@@ -544,21 +544,21 @@ fn test_simultaneous_200_and_cancel(reactor: &mut OsReactor): i32 {
 
 async fn run_connect_check(cand: Slice<SocketAddr>, unused_addr: SocketAddr, port: u16): AsyncTcpStream fails io::IoError {
     // 1. connect with 0ms timeout context must fail on unused_addr.
-    match await AsyncTcpStream.connect(&Context.timeout(Duration.from_millis(0)), unused_addr) {
+    match await AsyncTcpStream::connect(&Context::timeout(Duration::from_millis(0)), unused_addr) {
         ok(_) => {
             return err(io::IoError { kind: .other, code: 0 });
         },
         err(_) => {},
     }
     // 2. connect_host resolves 127.0.0.1 and connects within ctx timeout.
-    let s_host = try await AsyncTcpStream.connect_host(
-        &Context.timeout(Duration.from_secs(6)),
+    let s_host = try await AsyncTcpStream::connect_host(
+        &Context::timeout(Duration::from_secs(6)),
         "127.0.0.1",
         port
     );
     discard move s_host;
     // 3. connect_addrs falls through from refused unused_addr to live addr.
-    let s = try await AsyncTcpStream.connect_addrs(&Context.timeout(Duration.from_secs(6)), cand);
+    let s = try await AsyncTcpStream::connect_addrs(&Context::timeout(Duration::from_secs(6)), cand);
     return ok(move s);
 }
 
@@ -589,7 +589,7 @@ async fn run_echo_io_checks(
 }
 
 fn test_async_api(reactor: &mut OsReactor): i32 {
-    var listener = match AsyncTcpListener.bind(SocketAddr.v4(127, 0, 0, 1, 0)) {
+    var listener = match AsyncTcpListener::bind(SocketAddr::v4(127, 0, 0, 1, 0)) {
         ok(l) => move l,
         err(_) => {
             return 38;
@@ -601,7 +601,7 @@ fn test_async_api(reactor: &mut OsReactor): i32 {
             return 39;
         },
     };
-    let unused_listener = match AsyncTcpListener.bind(SocketAddr.v4(127, 0, 0, 1, 0)) {
+    let unused_listener = match AsyncTcpListener::bind(SocketAddr::v4(127, 0, 0, 1, 0)) {
         ok(l) => move l,
         err(_) => {
             return 38;
@@ -696,7 +696,7 @@ fn test_async_api(reactor: &mut OsReactor): i32 {
 }
 
 async fn connect_tcp_opt(addr: SocketAddr): AsyncTcpStream? {
-    match await AsyncTcpStream.connect(&Context.none(), addr) {
+    match await AsyncTcpStream::connect(&Context::none(), addr) {
         ok(s) => {
             return move s;
         },
@@ -707,8 +707,8 @@ async fn connect_tcp_opt(addr: SocketAddr): AsyncTcpStream? {
 }
 
 fn connect_pair(reactor: &mut OsReactor, listener: &mut AsyncTcpListener, addr: SocketAddr): (AsyncTcpStream, AsyncTcpStream) fails io::IoError {
-    var ex = LocalExecutor.new(4);
-    var c_task = Task.new(connect_tcp_opt(addr));
+    var ex = LocalExecutor::new(4);
+    var c_task = Task::new(connect_tcp_opt(addr));
     unsafe {
         discard ex.spawn_slot(&mut c_task);
     }
@@ -726,7 +726,7 @@ fn connect_pair(reactor: &mut OsReactor, listener: &mut AsyncTcpListener, addr: 
 }
 
 fn test_reactor_lifecycle_and_cancel(reactor: &mut OsReactor): i32 {
-    var listener = match AsyncTcpListener.bind(SocketAddr.v4(127, 0, 0, 1, 0)) {
+    var listener = match AsyncTcpListener::bind(SocketAddr::v4(127, 0, 0, 1, 0)) {
         ok(l) => move l,
         err(_) => {
             return 50;
@@ -741,8 +741,8 @@ fn test_reactor_lifecycle_and_cancel(reactor: &mut OsReactor): i32 {
 
     // 1. No-reactor fallback returns .would_block immediately without blocking.
     {
-        let nw = task::Waker.noop();
-        var ncx = task::Cx.from_waker(&nw);
+        let nw = task::Waker::noop();
+        var ncx = task::Cx::from_waker(&nw);
         match listener.poll_accept(&mut ncx) {
             .ready { value } => {
                 match move value {
@@ -775,8 +775,8 @@ fn test_reactor_lifecycle_and_cancel(reactor: &mut OsReactor): i32 {
         };
         var cli = move pair.0;
         let _srv = move pair.1;
-        let nw = task::Waker.noop();
-        var ncx = task::Cx.from_waker(&nw);
+        let nw = task::Waker::noop();
+        var ncx = task::Cx::from_waker(&nw);
         var buf: u8[8] = [0; 8];
         match cli.poll_read(&mut ncx, (&mut buf)[0..8]) {
             .ready { value } => {
@@ -801,7 +801,7 @@ fn test_reactor_lifecycle_and_cancel(reactor: &mut OsReactor): i32 {
         {
             var rop = async_tcp::read(&mut cli, (&mut buf)[0..8]);
             let rw = reactor.waker();
-            var rcx = task::Cx.with_reactor(&rw, &mut *reactor);
+            var rcx = task::Cx::with_reactor(&rw, &mut *reactor);
             match rop.poll(&mut rcx) {
                 .pending => {},
                 .ready { value: res } => {
@@ -820,7 +820,7 @@ fn test_reactor_lifecycle_and_cancel(reactor: &mut OsReactor): i32 {
 
     // 3. Drop OsReactor while AsyncTcpStream still holds an armed read_reg -> drop stream safely.
     {
-        var temp_rx = match OsReactor.new() {
+        var temp_rx = match OsReactor::new() {
             ok(r) => move r,
             err(_) => {
                 return 58;
@@ -837,7 +837,7 @@ fn test_reactor_lifecycle_and_cancel(reactor: &mut OsReactor): i32 {
         {
             var buf: u8[8] = [0; 8];
             let rw = temp_rx.waker();
-            var rcx = task::Cx.with_reactor(&rw, &mut temp_rx);
+            var rcx = task::Cx::with_reactor(&rw, &mut temp_rx);
             match cli.poll_read(&mut rcx, (&mut buf)[0..8]) {
                 .pending => {},
                 .ready { value: r } => {
@@ -871,7 +871,7 @@ fn test_reactor_lifecycle_and_cancel(reactor: &mut OsReactor): i32 {
         var buf: u8[8] = [0; 8];
         {
             let rw = reactor.waker();
-            var rcx = task::Cx.with_reactor(&rw, &mut *reactor);
+            var rcx = task::Cx::with_reactor(&rw, &mut *reactor);
             match cli.poll_read(&mut rcx, (&mut buf)[0..8]) {
                 .pending => {},
                 .ready { value: r } => {
@@ -919,7 +919,7 @@ fn test_reactor_lifecycle_and_cancel(reactor: &mut OsReactor): i32 {
         var fills: usize = 0;
         while (fills < 1024) {
             let rw = reactor.waker();
-            var rcx = task::Cx.with_reactor(&rw, &mut *reactor);
+            var rcx = task::Cx::with_reactor(&rw, &mut *reactor);
             match cli.poll_write(&mut rcx, (&chunk)[0..16384]) {
                 .pending => {
                     blocked = true;
@@ -948,7 +948,7 @@ fn test_reactor_lifecycle_and_cancel(reactor: &mut OsReactor): i32 {
         // the reactor must NOT falsely fire the `WRITABLE` watch while `srv` isn't draining.
         var waits: usize = 0;
         while (waits < 2) {
-            match reactor.wait(Duration.from_millis(20)) {
+            match reactor.wait(Duration::from_millis(20)) {
                 ok() => {},
                 err(_) => {
                     return 72;
@@ -1036,7 +1036,7 @@ fn test_reactor_lifecycle_and_cancel(reactor: &mut OsReactor): i32 {
 }
 
 fn main(): i32 {
-    var reactor = match OsReactor.new() {
+    var reactor = match OsReactor::new() {
         ok(r) => move r,
         err(_) => {
             return 90;

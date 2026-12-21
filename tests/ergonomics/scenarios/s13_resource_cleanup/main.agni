@@ -14,7 +14,7 @@ drop fn Guard(self: &mut Guard) {
     *self.count -= 1;
 }
 
-fn Guard.acquire(count: &mut i32): Guard {
+fn Guard::acquire(count: &mut i32): Guard {
     *count += 1;
     return Guard { count: move count };   // `count: count` is E0205: a `&mut` param must be moved
 }
@@ -24,14 +24,14 @@ linear struct Txn {
     id: i32;
 }
 
-fn Txn.commit(self: Txn): i32 => self.id;
+move fn Txn.commit(): i32 => self.id;
 
 fn note(c: &mut Counter) {
     c.live += 1;
 }
 
 fn work(fail: bool, live: &mut i32): i32 {
-    let g = Guard.acquire(live);
+    let g = Guard::acquire(live);
     var log = Counter { live: 0 };
     defer note(&mut log);   // `defer` takes one call only (no block form)
     if (fail) {

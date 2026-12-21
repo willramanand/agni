@@ -350,8 +350,13 @@ auto ResponseFile(const std::string& name) -> std::expected<std::vector<Fs::path
     }
     return paths;
 }
-auto DetectPackageLanguageMode(const Fs::path& path, std::map<Fs::path, LanguageMode>& cache)
-    -> std::expected<LanguageMode, FormatError>
+struct DetectedLanguageMode
+{
+    LanguageMode m_Mode = k_DefaultLanguageMode;
+    bool m_Explicit = false;
+};
+auto DetectPackageLanguageMode(const Fs::path& path, std::map<Fs::path, DetectedLanguageMode>& cache)
+    -> std::expected<DetectedLanguageMode, FormatError>
 {
     std::error_code ec;
     const auto k_Abs = Fs::absolute(path, ec);
@@ -386,16 +391,18 @@ auto DetectPackageLanguageMode(const Fs::path& path, std::map<Fs::path, Language
             const auto k_Input = ReadBounded(*k_Manifest, MetadataSizeLimit());
             if (k_Input.m_Status != BoundedRead::Status::Ok)
             {
-                cache.emplace(directory, k_DefaultLanguageMode);
-                return k_DefaultLanguageMode;
+                const DetectedLanguageMode k_Result{k_DefaultLanguageMode, false};
+                cache.emplace(directory, k_Result);
+                return k_Result;
             }
             auto parsed = TryParseToml(k_Input.m_Text, *k_PathText);
             if (!parsed)
             {
-                cache.emplace(directory, k_DefaultLanguageMode);
-                return k_DefaultLanguageMode;
+                const DetectedLanguageMode k_Result{k_DefaultLanguageMode, false};
+                cache.emplace(directory, k_Result);
+                return k_Result;
             }
-            LanguageMode mode = k_DefaultLanguageMode;
+            DetectedLanguageMode result{k_DefaultLanguageMode, false};
             if (const auto* pkg = (*parsed)["package"].as_table(); pkg && pkg->contains("language"))
             {
                 const auto* lang = (*pkg)["language"].as_string();
@@ -405,10 +412,10 @@ auto DetectPackageLanguageMode(const Fs::path& path, std::map<Fs::path, Language
                     return std::unexpected(
                         FormatError("FMT0001", "[package] language must be \"legacy\" or \"2026\" in " + *k_PathText));
                 }
-                mode = *k_Mode;
+                result = {*k_Mode, true};
             }
-            cache.emplace(directory, mode);
-            return mode;
+            cache.emplace(directory, result);
+            return result;
         }
         const auto k_Parent = directory.parent_path();
         if (k_Parent == directory)
@@ -417,7 +424,7 @@ auto DetectPackageLanguageMode(const Fs::path& path, std::map<Fs::path, Language
         }
         directory = k_Parent;
     }
-    return k_DefaultLanguageMode;
+    return DetectedLanguageMode{k_DefaultLanguageMode, false};
 }
 void Report(int code, bool check, const std::vector<FileEdit>& files, const std::string& diagnostic = {},
             const std::string& message = {}, const std::vector<Diagnostic>& syntaxDiagnostics = {},
@@ -533,7 +540,7 @@ auto RunFormatter(int argc, char** argv) -> int
     Fs::path stdinPath;
     Fs::path config;
     std::optional<LanguageMode> explicitLanguage;
-    std::map<Fs::path, LanguageMode> languageCache;
+    std::map<Fs::path, DetectedLanguageMode> languageCache;
     // Explicit lists remain operands even when they contain no paths.
     // Only an omitted operand selects the current package.
     bool hasOperand = false;
@@ -720,7 +727,7 @@ auto RunFormatter(int argc, char** argv) -> int
         return k_Fail(FormatError("FMT0001", "AGNI_FMT_ENGINE must be agni or cxx"));
     }
     bool useCxxForLanguage = explicitLanguage.has_value();
-    if (!useCxxForLanguage && !json && (stdinMode || hasOperand) && k_Engine != "cxx")
+    if (!useCxxForLanguage && !explicitLanguage && !json && (stdinMode || hasOperand) && k_Engine.empty())
     {
         if (stdinMode)
         {
@@ -729,7 +736,7 @@ auto RunFormatter(int argc, char** argv) -> int
             {
                 return k_Fail(detected.error());
             }
-            useCxxForLanguage = *detected == LanguageMode::Beta2026;
+            useCxxForLanguage = detected->m_Explicit && detected->m_Mode == LanguageMode::Legacy;
         }
         else
         {
@@ -740,7 +747,7 @@ auto RunFormatter(int argc, char** argv) -> int
                 {
                     return k_Fail(detected.error());
                 }
-                if (*detected == LanguageMode::Beta2026)
+                if (detected->m_Explicit && detected->m_Mode == LanguageMode::Legacy)
                 {
                     useCxxForLanguage = true;
                     break;
@@ -760,7 +767,7 @@ auto RunFormatter(int argc, char** argv) -> int
                         {
                             return k_Fail(sourceMode.error());
                         }
-                        if (*sourceMode == LanguageMode::Beta2026)
+                        if (sourceMode->m_Explicit && sourceMode->m_Mode == LanguageMode::Legacy)
                         {
                             useCxxForLanguage = true;
                             break;
@@ -915,7 +922,7 @@ auto RunFormatter(int argc, char** argv) -> int
             {
                 return k_Fail(detected.error());
             }
-            configuration->m_Options.m_LanguageMode = *detected;
+            configuration->m_Options.m_LanguageMode = detected->m_Mode;
         }
         edit.m_Config = configuration->m_Path;
         if (const auto k_ConfigText = DisplayFormatPath(edit.m_Config); !k_ConfigText)

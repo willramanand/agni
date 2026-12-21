@@ -116,10 +116,10 @@ fn record(stats: &Stats): u32 {
 }
 
 fn main(): i32 {
-    let stats = Stats { hits: Atomic<u32>.new(40) };
+    let stats = Stats { hits: Atomic<u32>::new(40) };
     record(&stats);
     record(&stats);
-    let flag = Atomic<bool>.new(false);
+    let flag = Atomic<bool>::new(false);
     flag.store(true);
     match stats.hits.compare_exchange(42, 0) {
         ok(old) => { return old as i32; }
@@ -142,8 +142,8 @@ import std::atomic;
 import std::atomic::Atomic;
 
 fn main(): i32 {
-    let ready = Atomic<bool>.new(false);
-    let data = Atomic<i32>.new(0);
+    let ready = Atomic<bool>::new(false);
+    let data = Atomic<i32>::new(0);
     data.store_explicit(7, .relaxed);
     ready.store_explicit(true, .release); // publishes the relaxed store above
     if (ready.load_explicit(.acquire)) {  // pairs with the release store
@@ -186,7 +186,7 @@ module manual::atomic_get_mut;
 import std::atomic::Atomic;
 
 fn main(): u32 {
-    var counter = Atomic<u32>.new(40);
+    var counter = Atomic<u32>::new(40);
     let value = counter.get_mut();
     *value = *value + 2;
     if (!counter.is_lock_free()) {
@@ -211,7 +211,7 @@ import std::atomic::Atomic;
 import std::atomic::fence;
 
 fn main(): i32 {
-    let data = Atomic<i32>.new(0);
+    let data = Atomic<i32>::new(0);
     data.store_explicit(3, .relaxed);
     fence(.release); // orders the relaxed store before any later flag store
     return data.load_explicit(.relaxed);
@@ -242,7 +242,7 @@ Pointer atomics have `load`, `store`, `swap` and `compare_exchange` only (no poi
 module atomics::optional_pointer;
 import std::atomic::Atomic;
 
-static HEAD: Atomic<i32*?> = Atomic.new(null);
+static HEAD: Atomic<i32*?> = Atomic::new(null);
 
 fn main(): i32 {
     var x: i32 = 7;
@@ -269,9 +269,9 @@ module manual::statics;
 import std::atomic::Atomic;
 import std::thread;
 
-static HITS: Atomic<u64> = Atomic.new(0);
+static HITS: Atomic<u64> = Atomic::new(0);
 @layout::align(64) // its own cache line: no false sharing with HITS
-static FAST: Atomic<u64> = Atomic.new(0);
+static FAST: Atomic<u64> = Atomic::new(0);
 static LIMIT: u64 = 1000;
 
 fn count() {
@@ -337,7 +337,7 @@ import std::atomic::Atomic;
 // C: uint32_t c_bump(_Atomic uint32_t *p) { return atomic_fetch_add(p, 1); }
 extern C fn c_bump(p: u32*): u32;
 
-static TICKS: Atomic<u32> = Atomic.new(0);
+static TICKS: Atomic<u32> = Atomic::new(0);
 
 fn tick(): u32 {
     // SAFETY: TICKS lives for the whole program; C touches it only through atomics.

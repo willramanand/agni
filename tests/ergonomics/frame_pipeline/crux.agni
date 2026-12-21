@@ -37,7 +37,7 @@ fn render(frame: &mut Frame, camera: &Camera) {
     frame.last_x = camera.x * camera.scale;
 }
 
-fn Game.tick(self: &mut Game, tick: u32) {
+mut fn Game.tick(tick: u32) {
     poll(&mut self.input, tick);
     update_camera(&mut self.camera, &self.input);
     render(&mut self.frame, &self.camera);

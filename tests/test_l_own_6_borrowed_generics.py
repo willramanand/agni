@@ -111,12 +111,12 @@ enum MaybeRef<ref T> {
     none,
 }
 
-struct MemReader impl Read {
+struct MemReader: Read {
     data: u8[4];
     pos: usize;
 }
 
-fn MemReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
+mut fn MemReader::Read.read(buf: SliceMut<u8>): usize fails IoError {
     if (self.pos >= self.data.len() || buf.len() == 0) {
         return ok(0);
     }
@@ -140,20 +140,20 @@ fn main(): i32 {
     let x: u32 = 19;
     let borrowed = Outer<&u32> { w: Wrap<&u32> { v: &x } };
     let borrowed_tup = TupleWrap<&u32> { pair: (&x, 1) };
-    let borrowed_enum = MaybeRef<&u32>.some { v: &x };
+    let borrowed_enum = MaybeRef<&u32>::some { v: &x };
     var owned = OwnedStore {
         outer: Outer<u32> { w: Wrap<u32> { v: 10 } },
         tup: TupleWrap<u32> { pair: (2, 3) },
-        maybe: MaybeRef<u32>.some { v: 5 },
-        reader: BufReader<MemReader>.new(MemReader { data: [1, 2, 3, 4], pos: 0 }),
+        maybe: MaybeRef<u32>::some { v: 5 },
+        reader: BufReader<MemReader>::new(MemReader { data: [1, 2, 3, 4], pos: 0 }),
     };
     let raw: u8[2] = [9, 8];
-    let slice_br = BufReader<SliceReader>.new(SliceReader.new(&raw[..]));
+    let slice_br = BufReader<SliceReader>::new(SliceReader::new(&raw[..]));
     discard slice_br.get_ref();
     let mr = owned.reader.get_mut();
     mr.pos = 1;
-    let sh = Shared.new(Outer<u32> { w: Wrap<u32> { v: 7 } });
-    let sh_tup = Shared.new(TupleWrap<u32> { pair: (1, 2) });
+    let sh = Shared::new(Outer<u32> { w: Wrap<u32> { v: 7 } });
+    let sh_tup = Shared::new(TupleWrap<u32> { pair: (1, 2) });
     discard move sh;
     discard move sh_tup;
     discard move owned.reader;
@@ -240,7 +240,7 @@ import std::io::stream::SliceReader;
 
 fn main(): i32 {
     let raw: u8[2] = [1, 2];
-    var br = BufReader<SliceReader>.new(SliceReader.new(&raw[..]));
+    var br = BufReader<SliceReader>::new(SliceReader::new(&raw[..]));
     discard br.get_mut();
     return 0;
 }
@@ -260,7 +260,7 @@ fn touch_mut<ref R: Read>(br: &mut BufReader<R>) {
 
 fn main(): i32 {
     let raw: u8[2] = [1, 2];
-    var br = BufReader<SliceReader>.new(SliceReader.new(&raw[..]));
+    var br = BufReader<SliceReader>::new(SliceReader::new(&raw[..]));
     touch_mut(&mut br);
     return 0;
 }
@@ -306,7 +306,7 @@ import std::io::stream::SliceReader;
 
 fn escape(): BufReader<SliceReader> {
     let raw: u8[2] = [1, 2];
-    return BufReader<SliceReader>.new(SliceReader.new(&raw[..]));
+    return BufReader<SliceReader>::new(SliceReader::new(&raw[..]));
 }
 
 fn main(): i32 { return 0; }
@@ -355,11 +355,11 @@ import std::io::stream::Read;
 struct Wrap<ref T> { v: T; }
 struct NeedOwned<T: Owned> { v: T; }
 
-struct MemReader impl Read {
+struct MemReader: Read {
     pos: usize;
 }
 
-fn MemReader.Read.read(self: &mut Self, _buf: SliceMut<u8>): usize fails IoError {
+mut fn MemReader::Read.read(_buf: SliceMut<u8>): usize fails IoError {
     return ok(0);
 }
 
@@ -381,7 +381,7 @@ fn main(): i32 {
     let b = forward_default<Wrap<u32>>(Wrap<u32> { v: 6 });
     let c = forward_owned<u32>(7);
     let d = NeedOwned<BufReader<MemReader>> {
-        v: BufReader<MemReader>.new(MemReader { pos: 0 }),
+        v: BufReader<MemReader>::new(MemReader { pos: 0 }),
     };
     discard move d;
     return if (a + b.v + c == 18) { 0 } else { 1 };
@@ -420,7 +420,7 @@ import std::io::stream::SliceReader;
 struct NeedOwned<T: Owned> { v: T; }
 fn main(): i32 {
     let raw: u8[1] = [1];
-    let _r = NeedOwned<SliceReader> { v: SliceReader.new(&raw[..]) };
+    let _r = NeedOwned<SliceReader> { v: SliceReader::new(&raw[..]) };
     return 0;
 }
 """,
@@ -494,7 +494,7 @@ fn main(): i32 {
 import std::collection::ArrayList;
 import std::string::StringView;
 fn main(): i32 {
-    var xs = ArrayList<StringView>.new();
+    var xs = ArrayList<StringView>::new();
     xs.push("hi");
     return 0;
 }
@@ -534,7 +534,7 @@ fn accept_bufreader(r: BufReader<File>): BufReader<File> {
 
 fn main(): i32 {
     let a = keep_owned<i32>(12);
-    var s = String.new();
+    var s = String::new();
     discard s.push_str("ok");
     let b = NeedOwned<String> { v: move s };
     discard accept_bufreader;

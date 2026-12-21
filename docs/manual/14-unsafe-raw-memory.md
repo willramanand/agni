@@ -69,13 +69,13 @@ module raw::unsafe_interface;
 
 /// `width` is at most 4 (callers index a `[u8; 4]` with it unchecked).
 unsafe interface Narrow {
-    fn width(self: &Self): usize;
+    fn width(): usize;
 }
 
 /// Unsafe impl: always 3.
-struct Three impl unsafe Narrow {}
+struct Three: unsafe Narrow {}
 
-fn Three.width(self: &Self): usize {
+fn Three.width(): usize {
     return 3;
 }
 
@@ -174,13 +174,13 @@ the method body is not an `unsafe` block itself:
 module raw::unsafe_member;
 
 interface Poke {
-    unsafe fn poke(self: &Self, p: i32*);
+    unsafe fn poke(p: i32*);
 }
 
-struct Nine impl Poke {
+struct Nine: Poke {
 }
 
-unsafe fn Nine.poke(self: &Self, p: i32*) {
+unsafe fn Nine.poke(p: i32*) {
     unsafe {
         *p = 9;
     }
@@ -399,7 +399,7 @@ fn release<A: Allocator>(a: &A, block: u8*, layout: Layout) {
 
 // Two blocks; the first is freed on every exit, including when the second fails.
 fn pair<A: Allocator>(a: &A): u32 fails AllocError {
-    let layout = try Layout.array<u32>(8);
+    let layout = try Layout::array<u32>(8);
     let first = try a.alloc(layout);
     defer release(a, first, layout);
     let second = try a.alloc(layout);
@@ -410,14 +410,14 @@ fn pair<A: Allocator>(a: &A): u32 fails AllocError {
 fn main(): i32 {
     var k: usize = 0;
     while (k < 2) {
-        let counting = Counting.new(Failing.new(Heap {}, k));
+        let counting = Counting::new(Failing::new(Heap {}, k));
         let failed = match pair(&counting) { ok(v) => false, err(e) => true, };
         if (!failed || counting.live_blocks() != 0) {
             return 1;
         }
         k = k + 1;
     }
-    let counting = Counting.new(Heap {});
+    let counting = Counting::new(Heap {});
     let value = match pair(&counting) { ok(v) => v, err(e) => 0, };
     if (counting.live_blocks() != 0 || counting.peak_bytes() != 64) {
         return 2;
@@ -448,7 +448,7 @@ import std::cell::Cell;
 import std::shared::Shared;
 
 fn main(): i32 {
-    let total = Shared.new(Cell.new(40));
+    let total = Shared::new(Cell::new(40));
     let alias = total.clone();
     alias.get().set(alias.get().get() + 2);
     let watch = total.downgrade();
@@ -495,7 +495,7 @@ import std::shared::Shared;
 import std::sync::AtomicShared;
 
 fn round_trip(a: &AllocRef): i32 fails AllocError {
-    let layout = try Layout.array<u32>(4);
+    let layout = try Layout::array<u32>(4);
     let block = try a.alloc(layout);
     unsafe {
         a.free(block, layout);
@@ -504,10 +504,10 @@ fn round_trip(a: &AllocRef): i32 fails AllocError {
 }
 
 fn main(): i32 {
-    let heap = AllocRef.heap();
-    let counting = AtomicShared.new(Counting.new(Heap {}));
+    let heap = AllocRef::heap();
+    let counting = AtomicShared::new(Counting::new(Heap {}));
     {
-        let handle = AllocRef.shared(counting.clone());
+        let handle = AllocRef::shared(counting.clone());
         if (counting.strong_count() != 2) {
             return 1;
         }
@@ -548,10 +548,10 @@ struct Buf {
     data: u32[4];
 }
 
-fn Buf.view(self: &mut Buf): SliceMut<u32> from self {
+mut fn Buf.view(): SliceMut<u32> from self {
     let p = &raw mut self.data[0];
     unsafe {
-        return SliceMut.from_raw_parts_mut(self, p, 4);
+        return SliceMut::from_raw_parts_mut(self, p, 4);
     }
 }
 
@@ -562,7 +562,7 @@ fn main(): u32 {
     var total: u32 = 0;
     unsafe {
         let p = v.as_ptr();
-        let s = Slice.from_raw_parts(p, 4);
+        let s = Slice::from_raw_parts(p, 4);
         total = s[0] + s[1] + s[2] + s[3];
     }
     return total;
@@ -574,7 +574,7 @@ module raw::raw_view_escape;
 
 fn first(p: const u32*): Slice<u32> {
     unsafe {
-        return Slice.from_raw_parts(p, 1);
+        return Slice::from_raw_parts(p, 1);
     }
 }
 
@@ -603,7 +603,7 @@ fn main(): usize {
     let view = bytes[0..2];
     // SAFETY: "Hi" is ASCII, so the bytes are well-formed UTF-8.
     unsafe {
-        return count(StringView.from_utf8_unchecked(view));
+        return count(StringView::from_utf8_unchecked(view));
     }
 }
 ```

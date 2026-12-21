@@ -73,11 +73,11 @@ struct Counter {
     value: i32;
 }
 
-fn Counter.add(self: &mut Counter, amount: i32) {
+mut fn Counter.add(amount: i32) {
     self.value += amount;
 }
 
-fn Counter.get(self: &Counter): i32 {
+fn Counter.get(): i32 {
     return self.value;
 }
 
@@ -100,11 +100,11 @@ struct Counter {
     value: i32;
 }
 
-fn Counter.add(self: &mut Counter, amount: i32) {
+mut fn Counter.add(amount: i32) {
     self.value += amount;
 }
 
-fn Counter.get(self: &Counter): i32 {
+fn Counter.get(): i32 {
     return self.value;
 }
 
@@ -152,11 +152,11 @@ struct Inventory {
     selected: i32;
 }
 
-fn Inventory.item(self: &Inventory): &i32 {
+fn Inventory.item(): &i32 {
     return &self.selected;
 }
 
-fn Inventory.edit(self: &mut Inventory): &mut i32 {
+mut fn Inventory.edit(): &mut i32 {
     return &mut self.selected;
 }
 
@@ -254,7 +254,7 @@ import std::memory::arena::Arena;
 import std::memory::AllocRef;
 
 fn main(): i32 {
-    var arena = Arena.new(AllocRef.heap());
+    var arena = Arena::new(AllocRef::heap());
     let x = arena.create(1);
     let y = arena.create(2);
     *x += 10;
@@ -280,9 +280,9 @@ import std::memory::AllocRef;
 type Step = &Fn(i32): i32;
 
 fn main(): i32 {
-    let arena = Arena.new(AllocRef.heap());
+    let arena = Arena::new(AllocRef::heap());
     let bias: i32 = 20;
-    var steps = ArenaList<Step>.new(&arena);
+    var steps = ArenaList<Step>::new(&arena);
     let add = arena.create(fn(x: i32): i32 { return x + bias; });
     steps.push(&*add);
     var total: i32 = 2;
@@ -327,7 +327,7 @@ import std::memory::arena::Arena;
 import std::memory::AllocRef;
 
 fn main(): i32 {
-    var arena = Arena.new(AllocRef.heap());
+    var arena = Arena::new(AllocRef::heap());
     let x = arena.create(1);
     arena.reset();
     return *x;
@@ -351,10 +351,10 @@ struct Pass { log: i32; }
 type PassFn = &mut FnMut(&mut Pass);
 
 fn main(): i32 {
-    let arena = Arena.new(AllocRef.heap());
+    let arena = Arena::new(AllocRef::heap());
     let scene = Scene { base: 3 };
     var p = Pass { log: 0 };
-    var passes = ArenaList<PassFn>.new(&arena);
+    var passes = ArenaList<PassFn>::new(&arena);
     var geometry = fn(p: &mut Pass) { p.log = p.log * 10 + scene.base; };
     passes.push(&mut geometry);
     var tonemap = fn(p: &mut Pass) { p.log = p.log * 10 + scene.base + 1; };
@@ -456,7 +456,7 @@ ref struct Window {
     offset: i32;
 }
 
-fn Window.read(self: Window): i32 {
+move fn Window.read(): i32 {
     return *self.data + self.offset;
 }
 
@@ -506,7 +506,7 @@ ref struct Tokens {
     pos: usize;
 }
 
-fn Tokens.next(self: &mut Tokens): Slice<u8>? from self.text {
+mut fn Tokens.next(): Slice<u8>? from self.text {
     if (self.pos >= self.text.len()) {
         return null;
     }
@@ -541,7 +541,7 @@ ref struct Items {
     rest: Slice<u32>;
 }
 
-fn Items.next(self: &mut Items): u32? {
+mut fn Items.next(): u32? {
     if (self.rest.len() == 0) {
         return null;
     }
@@ -572,7 +572,7 @@ ref struct Items {
     rest: Slice<u32>;
 }
 
-fn Items.reset(self: &mut Items, other: Slice<u32>) {
+mut fn Items.reset(other: Slice<u32>) {
     self.rest = other;
 }
 ```
@@ -597,7 +597,7 @@ ref struct ItemsMut {
     rest: SliceMut<u32>;
 }
 
-fn ItemsMut.next(self: &mut ItemsMut): &mut u32? from self.rest {
+mut fn ItemsMut.next(): &mut u32? from self.rest {
     if (self.rest.len() == 0) {
         return null;
     }
@@ -627,7 +627,7 @@ ref struct ItemsMut {
     rest: SliceMut<u32>;
 }
 
-fn ItemsMut.next(self: &mut ItemsMut, stop: bool): &mut u32? from self.rest {
+mut fn ItemsMut.next(stop: bool): &mut u32? from self.rest {
     let s = (move self.rest).split_first_mut();
     if (stop) {
         return null; // the hole is still open here
@@ -644,7 +644,7 @@ ref struct ItemsMut {
     rest: SliceMut<u32>;
 }
 
-fn ItemsMut.next(self: &mut ItemsMut): u32? {
+mut fn ItemsMut.next(): u32? {
     let n = self.rest.len();
     if (n == 0) {
         return null;
@@ -675,7 +675,7 @@ ref struct ItemsMut {
     rest: SliceMut<u32>;
 }
 
-fn ItemsMut.skip(self: &mut ItemsMut) {
+mut fn ItemsMut.skip() {
     self.rest = (move self.rest)[1..self.rest.len()];
 }
 ```
@@ -693,7 +693,7 @@ ref struct ItemsMut {
     rest: SliceMut<u32>;
 }
 
-fn ItemsMut.next(self: &mut ItemsMut): &mut u32? from self.rest {
+mut fn ItemsMut.next(): &mut u32? from self.rest {
     if (self.rest.len() == 0) {
         return null;
     }
@@ -728,7 +728,7 @@ ref struct ItemsMut {
     rest: SliceMut<u32>;
 }
 
-fn ItemsMut.next(self: &mut ItemsMut): &mut u32? from self.rest {
+mut fn ItemsMut.next(): &mut u32? from self.rest {
     if (self.rest.len() == 0) {
         return null;
     }
@@ -871,7 +871,7 @@ ref struct Holder {
     it: It?;
 }
 
-fn Holder.take(self: &mut Holder): It? from self.it {
+mut fn Holder.take(): It? from self.it {
     let old = memory::replace(&mut self.it, null);
     return move old;
 }
@@ -935,17 +935,17 @@ module borrowing::ref_type;
 
 interface Iter {
     ref type Item;
-    fn next(self: &mut Self): Self.Item?;
+    mut fn next(): Self::Item?;
 }
 
-ref struct Items impl Iter {
+ref struct Items: Iter {
     s: Slice<u32>;
     at: usize;
 }
 
-type Items.Item = &u32;
+type Items::Item = &u32;
 
-fn Items.next(self: &mut Items): &u32? from self.s {
+mut fn Items.next(): &u32? from self.s {
     if (self.at >= self.s.len()) {
         return null;
     }
@@ -981,17 +981,17 @@ module borrowing::ref_type_generic;
 
 interface Iter {
     ref type Item;
-    fn next(self: &mut Self): Self.Item?;
+    mut fn next(): Self::Item?;
 }
 
-ref struct Items impl Iter {
+ref struct Items: Iter {
     s: Slice<u32>;
     at: usize;
 }
 
-type Items.Item = &u32;
+type Items::Item = &u32;
 
-fn Items.next(self: &mut Items): &u32? from self.s {
+mut fn Items.next(): &u32? from self.s {
     if (self.at >= self.s.len()) {
         return null;
     }
@@ -999,7 +999,7 @@ fn Items.next(self: &mut Items): &u32? from self.s {
     return &self.s[self.at - 1];
 }
 
-fn first<ref I: Iter>(var it: I): I.Item? {
+fn first<ref I: Iter>(var it: I): I::Item? {
     return it.next();
 }
 
@@ -1032,9 +1032,9 @@ ref enum Pick {
 
 fn pick(x: &i32, take: bool): Pick {
     if (take) {
-        return Pick.one { r: x };
+        return Pick::one { r: x };
     }
-    return Pick.none;
+    return Pick::none;
 }
 
 fn main(): i32 {
@@ -1061,7 +1061,7 @@ ref enum Holder { some { window: Window }, }
 
 fn main(): i32 {
     let n = 42;
-    let h = Holder.some { window: Window { data: &n } };
+    let h = Holder::some { window: Window { data: &n } };
     let items: Holder[1] = [h];
     return match items[0] {
         .some { window } => *window.data,
@@ -1090,7 +1090,7 @@ ref enum Pick {
 
 fn main(): i32 {
     var value = 42;
-    let p = Pick.one { r: &value };
+    let p = Pick::one { r: &value };
     value = 0;
     match p {
         .one { r } => { return *r; },
@@ -1165,7 +1165,7 @@ fn apply(r: &mut State) {
 fn main(): i32 {
     var state = State { count: 20 };
     apply(&mut state);
-    var list = ArrayList<i32>.new();
+    var list = ArrayList<i32>::new();
     list.push(2);
     list.push(list.len() as i32); // autoref receiver also reserves two-phase access
     return state.count + list[0];

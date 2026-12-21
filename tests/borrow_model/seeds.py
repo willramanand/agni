@@ -203,7 +203,7 @@ RAW = {
 # until the last read through that view. RR3/RR4 borrow the inner place directly.
 RR_STACK = "fn main() { var x: i32 = 1; var p = &mut x; let r = &mut p; "
 RR_ARENA = ("import std::memory::arena::Arena;\nimport std::memory::AllocRef;\n"
-            "fn main() { let arena = Arena.new(AllocRef.heap()); var x: i32 = 1; let r = arena.create(&mut x); ")
+            "fn main() { let arena = Arena::new(AllocRef::heap()); var x: i32 = 1; let r = arena.create(&mut x); ")
 RR_LIVE = "let s = &*r; **r = 4; let v = **s; }\n"
 RR_INNER = "let s = &**r; **r = 4; let v = *s; }\n"
 RR_AFTER = "let s = &*r; let v = **s; **r = 4; let now = **r; }\n"
@@ -218,12 +218,12 @@ RAW["RR6"] = ("module rr6;\n" + RR_ARENA + RR_AFTER, "accept")
 # items (move-out + split) are disjoint, so two live items and an owner write after them; K16b /
 # K16d: an impl returning a borrow of the field (exclusive, or shared from `&ItemsMut`) = E0204.
 K16_HEAD = ("module {m};\nimport std::slice;\nref struct ItemsMut {{ rest: SliceMut<i32>; }}\n")
-K16_NEXT = ("fn ItemsMut.next(self: &mut ItemsMut): &mut i32? from self.rest {\n"
+K16_NEXT = ("mut fn ItemsMut.next(): &mut i32? from self.rest {\n"
             "    if (self.rest.len() == 0) { return null; }\n"
             "    let s = (move self.rest).split_first_mut();\n"
             "    self.rest = move s.rest;\n    return move s.first;\n}\n")
 RAW["K16b"] = (K16_HEAD.format(m="k16b") +
-               "fn ItemsMut.next(self: &mut ItemsMut): &mut i32? from self.rest {\n"
+               "mut fn ItemsMut.next(): &mut i32? from self.rest {\n"
                "    if (self.rest.len() == 0) { return null; }\n    return &mut self.rest[0];\n}\n"
                "fn main() { }\n", "E0204 (D124)")
 RAW["K16c"] = (K16_HEAD.format(m="k16c") + K16_NEXT +
@@ -236,7 +236,7 @@ RAW["K16c2"] = (K16_HEAD.format(m="k16c2") + K16_NEXT +
                 "    let a = it.next(); xs[0] = 3;\n    if let x = move a { *x += 1; } }\n",
                 "E0202 (D124)")
 RAW["K16d"] = (K16_HEAD.format(m="k16d") + K16_NEXT +
-               "fn ItemsMut.peek(self: &ItemsMut): &i32? from self.rest {\n"
+               "fn ItemsMut.peek(): &i32? from self.rest {\n"
                "    if (self.rest.len() == 0) { return null; }\n    return &self.rest[0];\n}\n"
                "fn main() { var xs: i32[2] = [1, 2]; var it: ItemsMut = { rest: &mut xs };\n"
                "    let p = it.peek(); if let a = it.next() { *a += 1; }\n"
@@ -249,13 +249,13 @@ RAW["K16d"] = (K16_HEAD.format(m="k16d") + K16_NEXT +
 RV_WORLD = ("struct Inner { a: i32; b: i32; }\n"
             "struct World { inner: Inner; other: i32; flag: bool; }\n")
 RAW["RV1"] = ("module rv1;\n" + RV_WORLD +
-              "fn World.bump_a(self: &mut World) { self.inner.a += 1; }\n"
-              "fn World.read_b(self: &World): i32 { return self.inner.b; }\n"
+              "mut fn World.bump_a() { self.inner.a += 1; }\n"
+              "fn World.read_b(): i32 { return self.inner.b; }\n"
               "fn main() { var w = World { inner: { a: 1, b: 2 }, other: 3, flag: false };\n"
               "    let r = &w.inner.b; w.bump_a(); let s = *r + w.read_b(); }\n",
               "accept (GE.2 disjoint nested fields)")
 RAW["RV2"] = ("module rv2;\n" + RV_WORLD +
-              "fn World.bump_a(self: &mut World) { self.inner.a += 1; }\n"
+              "mut fn World.bump_a() { self.inner.a += 1; }\n"
               "fn main() { var w = World { inner: { a: 1, b: 2 }, other: 3, flag: false };\n"
               "    let r = &w.inner.a; w.bump_a(); let s = *r; }\n",
               "E0202 (GE.2 overlapping field)")
@@ -268,41 +268,41 @@ RAW["RV4"] = ("module rv4;\n" + RV_WORLD +
               "fn main() { }\n",
               "E0201 (GE.2 mut field in shared receiver view)")
 RAW["RV5"] = ("module rv5;\n" + RV_WORLD +
-              "fn World.bump_a(self: &mut World) { self.inner.a += 1; }\n"
-              "fn World.step_a(self: &mut World) { self.bump_a(); }\n"
+              "mut fn World.bump_a() { self.inner.a += 1; }\n"
+              "mut fn World.step_a() { self.bump_a(); }\n"
               "fn main() { var w = World { inner: { a: 1, b: 2 }, other: 3, flag: false };\n"
               "    let r = &mut w.other; w.step_a(); *r += 1; }\n",
               "accept (GE.2 fixpoint propagation)")
 RAW["RV6"] = ("module rv6;\n" + RV_WORLD +
-              "fn World.bump_a(self: &mut World) { self.inner.a += 1; }\n"
+              "mut fn World.bump_a() { self.inner.a += 1; }\n"
               "fn step(w: &mut World) { let r = &mut w.other; w.bump_a(); *r += 1; }\n"
               "fn main() { }\n",
               "accept (GE.2 reborrow through &mut W)")
 RAW["RV7"] = ("module rv7;\n" + RV_WORLD +
-              "fn World.read_a(self: &World): i32 { return self.inner.a; }\n"
+              "fn World.read_a(): i32 { return self.inner.a; }\n"
               "fn step(w: &World): i32 { let r = &w.other; return *r + w.read_a(); }\n"
               "fn main() { }\n",
               "accept (GE.2 reborrow through &W)")
 
 ARENA = {
-    "A1": ("let a = Arena.new(AllocRef.heap()); let x = a.create(1); let y = a.create(2); "
+    "A1": ("let a = Arena::new(AllocRef::heap()); let x = a.create(1); let y = a.create(2); "
            "*x += *y; *y += *x; let v = *x + *y;", "accept: results are disjoint"),
-    "A2": ("var a = Arena.new(AllocRef.heap()); let x = a.create(1); a.reset(); let v = *x;",
+    "A2": ("var a = Arena::new(AllocRef::heap()); let x = a.create(1); a.reset(); let v = *x;",
            "reject: reset under a live result"),
-    "A3": ("let a = Arena.new(AllocRef.heap()); let x = a.create(1); let b = move a; let v = *x;",
+    "A3": ("let a = Arena::new(AllocRef::heap()); let x = a.create(1); let b = move a; let v = *x;",
            "reject: move under a live result"),
-    "A4": ("var o = 0; var r = &mut o; { let a = Arena.new(AllocRef.heap()); r = a.create(1); } "
+    "A4": ("var o = 0; var r = &mut o; { let a = Arena::new(AllocRef::heap()); r = a.create(1); } "
            "let v = *r;", "reject: result outlives the arena"),
-    "A5": ("let a = Arena.new(AllocRef.heap()); let s = &a; let x = s.create(1); let y = a.create(2); "
+    "A5": ("let a = Arena::new(AllocRef::heap()); let s = &a; let x = s.create(1); let y = a.create(2); "
            "*x += *y; let z = s.create(3); *z += *x;", "accept: shared loans on the arena do not reach results"),
-    "A6": ("var a = Arena.new(AllocRef.heap()); let x = a.create(1); *x += 1; a.reset();",
+    "A6": ("var a = Arena::new(AllocRef::heap()); let x = a.create(1); *x += 1; a.reset();",
            "accept: the loan ends at the result's last use"),
-    "A7": ("var a = Arena.new(AllocRef.heap()); let x = a.create(1); let m = &mut a; m.reset(); "
+    "A7": ("var a = Arena::new(AllocRef::heap()); let x = a.create(1); let m = &mut a; m.reset(); "
            "*x += 1;", "reject: exclusive arena loan under a live result"),
-    "A8": ("let a = Arena.new(AllocRef.heap()); let x = a.create(1); let y = &mut *x; *x += 1; "
+    "A8": ("let a = Arena::new(AllocRef::heap()); let x = a.create(1); let y = &mut *x; *x += 1; "
            "*y += 1;", "reject: a result is an ordinary exclusive reference"),
     # HX1.3: one call site in a loop reuses one fresh origin; each result dies in its iteration.
-    "A11": ("var a = Arena.new(AllocRef.heap()); var i = 0; var s = 0; "
+    "A11": ("var a = Arena::new(AllocRef::heap()); var i = 0; var s = 0; "
             "while (i < 3) { let x = a.create(i); *x += 1; s += *x; i += 1; } a.reset();",
             "accept: per-iteration results end before reset"),
 }
@@ -311,14 +311,14 @@ for _k, (_body, _target) in ARENA.items():
     RAW[_k] = (f"module {_k.lower()};\n{ARENA_PRELUDE}fn main() {{ {_body} }}\n", _target)
 # The seal (spec 6 audited list): the same shape outside the shipped std is E0204.
 RAW["A9"] = ("module a9;\nstruct Arena { n: i32; }\n"
-             "fn Arena.create(self: &Arena, v: i32): &mut i32 { return &mut self.n; }\n"
+             "fn Arena.create(v: i32): &mut i32 { return &mut self.n; }\n"
              "fn main() { }\n", "reject: E0204 (sealed list)")
 # HX1.3: an arena reached through a `from self` getter. The result is a reborrow of the getter's
 # loan (no fresh-loan path), so reset under it is E0202 (A10, sound) and a second create through
 # the getter is E0202 too (A10b, conservative: precision row in history.md#hardening-debt, HX2).
 _A10_HEAD = (ARENA_PRELUDE + "struct Holder { a: Arena; }\n"
-             "fn Holder.arena(self: &Holder): &Arena from self { return &self.a; }\n"
-             "fn main() { var h: Holder = { a: Arena.new(AllocRef.heap()) }; let x = h.arena().create(1); ")
+             "fn Holder.arena(): &Arena from self { return &self.a; }\n"
+             "fn main() { var h: Holder = { a: Arena::new(AllocRef::heap()) }; let x = h.arena().create(1); ")
 RAW["A10"] = (f"module a10;\n{_A10_HEAD}h.a.reset(); *x += 1; }}\n", "reject: reset under a live result")
 RAW["A10b"] = (f"module a10b;\n{_A10_HEAD}let y = h.arena().create(2); *x += *y; h.a.reset(); }}\n",
                "accept (model); E0202 today: getter result is not a fresh loan")
@@ -410,11 +410,11 @@ SPV = {
     "SP3": ("var xs: i32[3] = [1, 2, 3]; let s = (&mut xs[..]).split_first_mut(); "
             "let p = move s.first; let q = move s.rest; *p += 1; q[0] += 1; *p += 1;",
             "accept: split items are disjoint"),
-    "SV1": ("var t: String = String.from(\"abc\"); let v = t.view(); let n = v.byte_len(); t.push('d');",
+    "SV1": ("var t: String = String::from(\"abc\"); let v = t.view(); let n = v.byte_len(); t.push('d');",
             "accept: view dead before the push"),
-    "SV2": ("var t: String = String.from(\"abc\"); let v = t.view(); t.push('d'); let n = v.byte_len();",
+    "SV2": ("var t: String = String::from(\"abc\"); let v = t.view(); t.push('d'); let n = v.byte_len();",
             "reject: push under a live view"),
-    "SV3": ("var t: String = String.from(\"abc\"); var v: StringView = \"x\"; "
+    "SV3": ("var t: String = String::from(\"abc\"); var v: StringView = \"x\"; "
             "if (t.view().byte_len() > 1) { v = t.view(); } t.push('d'); let n = v.byte_len();",
             "reject: view joined from a String loan"),
 }

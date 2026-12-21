@@ -64,7 +64,7 @@ class AsyncDiagnosticsL101Tests(unittest.TestCase):
             (
                 "module main;\nimport std::task;\n"
                 "pub interface AsyncService {\n"
-                "    async fn handle(self: &Self, req: i32): i32;\n"
+                "    async fn handle(req: i32): i32;\n"
                 "}\n"
                 "fn after_ok(): i32 { return 1; }\n"
                 "fn main(): void {}\n",
@@ -74,7 +74,7 @@ class AsyncDiagnosticsL101Tests(unittest.TestCase):
                 "module main;\nimport std::task;\n"
                 "async fn helper(x: i32): i32 { return x + 1; }\n"
                 "pub interface AsyncDefault {\n"
-                "    async fn handle(self: &Self, req: i32): i32 {\n"
+                "    async fn handle(req: i32): i32 {\n"
                 "        return await helper(req);\n"
                 "    }\n"
                 "}\n"
@@ -84,7 +84,7 @@ class AsyncDiagnosticsL101Tests(unittest.TestCase):
             (
                 "module main;\nimport std::task;\n"
                 "pub interface AsyncUnsafe {\n"
-                "    unsafe async fn step(self: &Self): i32;\n"
+                "    unsafe async fn step(): i32;\n"
                 "}\n"
                 "fn main(): void {}\n",
                 "unsafe async fn",
@@ -99,7 +99,7 @@ class AsyncDiagnosticsL101Tests(unittest.TestCase):
             (
                 "module main;\n"
                 "pub interface AsyncStream {\n"
-                "    async gen fn next_item(self: &Self): i32;\n"
+                "    async gen fn next_item(): i32;\n"
                 "}\n"
                 "fn main(): void {}\n",
                 "async gen fn",
@@ -107,7 +107,7 @@ class AsyncDiagnosticsL101Tests(unittest.TestCase):
             (
                 "module main;\n"
                 "pub interface AsyncStreamDefault {\n"
-                "    async gen fn next_item(self: &Self): i32 {\n"
+                "    async gen fn next_item(): i32 {\n"
                 "        yield 1;\n"
                 "        return;\n"
                 "    }\n"

@@ -665,13 +665,13 @@ class LspTests(unittest.TestCase):
                      'pub struct Holder {\n    pub width: i32;\n}\n')
     FEATURE_MAIN=('module main;\nimport shapes::geometry::Holder as Crate;\nimport shapes::geometry as geo;\n\n'
                   'const local_limit: i32 = 3;\n\nstruct Point {\n    x: i32;\n}\n\n'
-                  'fn Point.sum(self: &Point): i32 {\n    return self.x;\n}\n\n'
+                  'fn Point.sum(): i32 {\n    return self.x;\n}\n\n'
                   'enum Kind {\n    small,\n    large { size: i32 },\n}\n\n'
                   'fn measure(item: &Crate, count: i32): i32 {\n'
                   '    return item.width + count + local_limit + geo::limit;\n}\n\n'
                   'fn pick(kind: Kind): i32 {\n    return match kind {\n        .small => 0,\n'
                   '        .large { size } => size,\n    };\n}\n\n'
-                  'fn main(): i32 {\n    let pt = Point { x: 1 };\n    let k = Kind.large { size: 2 };\n'
+                  'fn main(): i32 {\n    let pt = Point { x: 1 };\n    let k = Kind::large { size: 2 };\n'
                   '    let c = Crate { width: 1 };\n    return pt.sum() + measure(&c, 2) + pick(k);\n}\n')
 
     def test_hover_and_definition_cover_each_symbol_kind(self):
@@ -700,7 +700,7 @@ class LspTests(unittest.TestCase):
             ('limit',2,library,'limit',0,'pub const limit: i32'),       # geo::limit
             ('Crate',1,library,'Holder',0,'struct Holder'),                    # aliased type in a signature
             ('Point',2,main,'Point',0,'struct Point'),                   # type in a parameter
-            ('self',1,main,'self',0,'let self: &main::Point'),               # receiver in a member path
+            ('self',0,main,'fn',0,'let self: &main::Point'),               # receiver in a member path
             ('pt',1,main,'pt',0,'let pt: main::Point'),                        # local in a method call
             ('Kind',1,main,'Kind',0,'enum Kind'),                        # local type in a signature
             ('Crate',0,library,'Holder',0,'struct Holder'),                    # alias on the import line
@@ -732,7 +732,7 @@ class LspTests(unittest.TestCase):
               '    return s.x + w[0] as i32 + c.width + q.x;\n}\n\n'
               'fn main(): i32 {\n    let data: Wide = [1; 4];\n    let p = Point { x: 2 };\n'
               '    let k = Crate { width: 3 };\n    let g = geo::Crate { width: 4 };\n'
-              '    let order = Sort.small;\n    return read(&p, data, &k) + g.width;\n}\n')
+              '    let order = Sort::small;\n    return read(&p, data, &k) + g.width;\n}\n')
         main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
@@ -757,7 +757,7 @@ class LspTests(unittest.TestCase):
             ('Crate',0,library,'Crate',0,('pub type Crate = Holder',)),                        # the import line
             ('Point',2,main,'Point',0,('struct Point',)),                                   # a struct stays a struct
             ('Crate',3,library,'Crate',0,('pub type Crate = Holder',)),                        # module-qualified geo::Crate
-            ('Sort',1,main,'Sort',0,('type Sort = Kind','// resolves to main::Kind')),      # `Sort.` variant qualifier
+            ('Sort',1,main,'Sort',0,('type Sort = Kind','// resolves to main::Kind')),      # `Sort::` variant qualifier
         )
         for needle,occurrence,target,declaration,declared,lines in cases:
             with self.subTest(needle=needle,occurrence=occurrence):
@@ -778,8 +778,8 @@ class LspTests(unittest.TestCase):
 
     def test_parametric_receiver_hover_and_definition(self):
         text = ('module main;\nstruct Box2<V> { v: V; }\n'
-                'fn Box2.put(self: &mut Self, val: V) { self.v = move val; }\n'
-                'fn Box2<V: Copy>.get(self: &Self): V { return self.v; }\n'
+                'mut fn Box2.put(val: V) { self.v = move val; }\n'
+                'fn Box2<V: Copy>.get(): V { return self.v; }\n'
                 'fn main(): i32 { var b = Box2<i32> { v: 1 }; b.put(2); return b.get(); }\n')
         main = self.write('main.agni', text)
         client = self.client()
@@ -841,8 +841,8 @@ class LspTests(unittest.TestCase):
     def test_hover_shows_interface_references(self):
         # R4d d1: an `&I` parameter / local and a dynamic call hover with the interface's name
         # (old: E0901 "used as a type (dynamic dispatch)").
-        text=('module main;\n\ninterface Shape {\n    fn area(self: &Self): i32;\n}\n\n'
-              'struct Sq impl Shape {\n    s: i32;\n}\n\nfn Sq.area(self: &Sq): i32 {\n    return self.s;\n}\n\n'
+        text=('module main;\n\ninterface Shape {\n    fn area(): i32;\n}\n\n'
+              'struct Sq: Shape {\n    s: i32;\n}\n\nfn Sq.area(): i32 {\n    return self.s;\n}\n\n'
               'fn measure(s: &Shape): i32 {\n    return s.area();\n}\n\n'
               'fn main(): i32 {\n    let q = Sq { s: 2 };\n    let r: &Shape = &q;\n    return measure(r);\n}\n')
         path=self.write('main.agni',text)
@@ -854,19 +854,19 @@ class LspTests(unittest.TestCase):
             return client.result('textDocument/hover',{'textDocument':{'uri':uri(path)},
                                                       'position':position(text,at,False)})['contents']['value']
         # Spelled like a struct reference (`&main::Sq` for `Sq.area`'s receiver).
-        self.assertIn('fn Sq.area(self: &main::Sq): i32',hover('area(self'))
+        self.assertIn('fn Sq.area(): i32',hover('area(): i32 {'))
         self.assertIn('fn measure(s: &main::Shape): i32',hover('measure('))
         self.assertIn('&main::Shape',hover('r)'))
-        self.assertIn('fn area(self: &Self): i32',hover('area()'))  # the requirement
+        self.assertIn('fn area(): i32',hover('area()'))  # the requirement
         self.assertEqual(client.stop(),0)
 
     def test_hover_shows_unsafe_interface(self):
         # R5.7b (D840): the conformance's interface path hovers `unsafe interface Raw`.
-        text=('module main;\n\nunsafe interface Raw {\n    fn get(self: &Self): i32;\n}\n\n'
-              'interface Safe {\n    fn put(self: &Self): i32;\n}\n\n'
+        text=('module main;\n\nunsafe interface Raw {\n    fn get(): i32;\n}\n\n'
+              'interface Safe {\n    fn put(): i32;\n}\n\n'
               '/// SAFETY(raw): A satisfies Raw contract in this test fixture.\n'
-              'struct A impl unsafe Raw, Safe {}\n\nfn A.get(self: &Self): i32 {\n    return 1;\n}\n\n'
-              'fn A.put(self: &Self): i32 {\n    return 2;\n}\n\nfn main() {}\n')
+              'struct A: unsafe Raw, Safe {}\n\nfn A.get(): i32 {\n    return 1;\n}\n\n'
+              'fn A.put(): i32 {\n    return 2;\n}\n\nfn main() {}\n')
         path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
@@ -935,7 +935,7 @@ class LspTests(unittest.TestCase):
         # R5.4c / R5.5c: `ArrayList<T>` and `String` (generic + plain owners in std) hover as types,
         # methods and locals, and `list.` / `text.` complete their methods with signatures.
         text=('module main;\nimport std::collection::array_list::ArrayList;\nimport std::string::String;\n\n'
-              'fn main(): i32 {\n    var xs = ArrayList<i32>.new();\n    xs.push(1);\n    var s = String.new();\n'
+              'fn main(): i32 {\n    var xs = ArrayList<i32>::new();\n    xs.push(1);\n    var s = String::new();\n'
               '    s.push(\'a\');\n    let n = (xs.len() as i32) + (s.len() as i32);\n    return n;\n}\n')
         path=self.write('main.agni',text)
         client=self.client(options={'agni':{'testing':True}})
@@ -947,13 +947,13 @@ class LspTests(unittest.TestCase):
         self.assertIn('Instance `ArrayList<i32>`: size 40',got)
         self.assertIn('contiguous growable list',got)
         got=value('xs.push',inside=4)
-        self.assertIn('pub fn ArrayList.push(self: &mut std::collection::array_list::ArrayList<T>, value: T)',got)
+        self.assertIn('pub mut fn ArrayList.push(value: T)',got)
         self.assertIn('stops the program when the allocator fails',got)
         self.assertIn('var xs: std::collection::array_list::ArrayList<i32>',value('xs ='))
-        got=value('String.new')
+        got=value('String::new')
         self.assertIn('pub struct String',got)
         self.assertIn('always well-formed UTF-8 text',got)
-        self.assertIn('pub fn String.push(self: &mut std::string::String, c: char)',value('\n    s.push',inside=8))
+        self.assertIn('pub mut fn String.push(c: char)',value('\n    s.push',inside=8))
         def complete(fragment):
             edited=text.replace('    return n;','    let r = %s;\n    return n;'%fragment)
             client.version=getattr(client,'version',1)+1
@@ -967,12 +967,12 @@ class LspTests(unittest.TestCase):
         self.assertTrue({'len','capacity','push','try_push','push_within_capacity','pop','insert','remove',
                          'swap_remove','truncate','clear','shrink_to_fit','reserve','try_reserve'}<=set(listed),listed)
         self.assertNotIn('bytes',listed)
-        self.assertIn('pub fn ArrayList.pop(self: &mut std::collection::array_list::ArrayList<T>): T?',listed['pop'])
+        self.assertIn('pub mut fn ArrayList.pop(): T?',listed['pop'])
         listed=complete('s.')
         self.assertTrue({'len','push','try_push','push_str','try_push_str','push_utf8_lossy','view','clear',
                          'reserve'}<=set(listed),listed)
         self.assertNotIn('bytes',listed)
-        self.assertIn('pub fn String.view(self: &std::string::String): StringView',listed['view'])
+        self.assertIn('pub fn String.view(): StringView',listed['view'])
         self.assertEqual(client.stop(),0)
 
     def test_navigation_reaches_a_type_with_a_field_error(self):
@@ -1107,7 +1107,7 @@ class LspTests(unittest.TestCase):
     def test_static_document_symbols(self):
         # R8.5 carry: `static` / `thread_local static` items are document symbols (Variable, with
         # their type); old: only functions, types and constants were listed.
-        text=('module main;\n\nimport std::cell::Cell;\n\nthread_local static COUNT: Cell<u32> = Cell.new(0);\n\n'
+        text=('module main;\n\nimport std::cell::Cell;\n\nthread_local static COUNT: Cell<u32> = Cell::new(0);\n\n'
               'static LIMIT: u32 = 3;\n\nfn main(): i32 {\n    COUNT.set(LIMIT);\n    return COUNT.get() as i32;\n}\n')
         path=self.write('main.agni',text)
         client=self.client()
@@ -1329,7 +1329,7 @@ class LspTests(unittest.TestCase):
         for name in ('vortex-common','vortex-packer'):
             shutil.copytree(examples/name,self.root/name,ignore=shutil.ignore_patterns('.agni'))
         lib_text=('module lib;\n\n/// The answer.\npub fn value(): i32 {\n    return 42;\n}\n\n'
-                  'pub struct Point impl Copy {\n    pub x: i32;\n}\n\n'
+                  'pub struct Point: Copy {\n    pub x: i32;\n}\n\n'
                   'pub fn origin(): Point {\n    return Point { x: 0 };\n}\n\n'
                   'pub fn take(at: Point, n: i32): i32 {\n    return at.x + n;\n}\n')
         (self.root/'vortex-common/src/lib.agni').write_text(lib_text)
@@ -1432,7 +1432,7 @@ class LspTests(unittest.TestCase):
         for name in ('vortex-common','vortex-packer'):
             shutil.copytree(examples/name,self.root/name,ignore=shutil.ignore_patterns('.agni'))
         lib_text=('module lib;\n\npub fn value(): i32 {\n    return 42;\n}\n\n'
-                  'pub struct Point impl Copy {\n    pub x: i32;\n}\n\n'
+                  'pub struct Point: Copy {\n    pub x: i32;\n}\n\n'
                   'pub fn origin(): Point {\n    return Point { x: 0 };\n}\n\n'
                   'pub fn take(at: Point, n: i32): i32 {\n    return at.x + n;\n}\n')
         (self.root/'vortex-common/src/lib.agni').write_text(lib_text)
@@ -1711,12 +1711,12 @@ class LspTests(unittest.TestCase):
                 (fn + fn, 'duplicate lang item'),
                 (fn.replace('<T>', '<T, U>'), "lang item 'ReflectInfo'"),
                 (fn.replace('pub fn', 'fn'), "lang item 'ReflectInfo'"),
-                (fn.replace('pub fn', 'pub(pkg) fn'), '@runtime::lang_item'),
+                (fn.replace('pub fn', 'pub(pkg) fn'), "lang item 'ReflectInfo'"),
                 (fn.replace('"ReflectInfo"', '"Atomic"'), 'unknown function lang item'),
                 ('pub struct FieldInfo<T, U> {}\n@runtime::lang_item("ReflectFieldHas")\n'
-                 'pub fn FieldInfo.has<ref A>(self: &Self): bool { return false; }', "lang item 'ReflectFieldHas'"),
+                 'pub fn FieldInfo.has<ref A>(): bool { return false; }', "lang item 'ReflectFieldHas'"),
                 ('pub struct Other<T> {}\n@runtime::lang_item("ReflectFieldHas")\n'
-                 'pub fn Other.has<ref A>(self: &Self): bool { return false; }', "lang item 'ReflectFieldHas'"),
+                 'pub fn Other.has<ref A>(): bool { return false; }', "lang item 'ReflectFieldHas'"),
         ], 2):
             with self.subTest(body=body):
                 self.change(client, path, version, 'module std::reflect;\n' + body)
@@ -1815,12 +1815,12 @@ class LspTests(unittest.TestCase):
         stdlib=Path(__file__).resolve().parents[1]/'stdlib'
         path=stdlib/'std'/'reflect.agni'
         body=('\nstruct ZapNode {\n    pub items: ArrayList<u8>;\n    pub flag: bool;\n}\n'
-              'fn ZapNode.flagged(self: Self): Self {\n    var n = move self;\n'
+              'move fn ZapNode.flagged(): Self {\n    var n = move self;\n'
               '    n.flag = true;\n    return n;\n}\n'
               'fn zap_find(want: bool): ZapNode? {\n    if (want) {\n'
-              '        return ZapNode { items: ArrayList<u8>.new(), flag: false };\n    }\n'
+              '        return ZapNode { items: ArrayList<u8>::new(), flag: false };\n    }\n'
               '    return null;\n}\n'
-              '@meta::annotation("field", "variant")\npub ref struct ZapAnn impl Copy {\n'
+              '@meta::annotation("field", "variant")\npub ref struct ZapAnn: Copy {\n'
               '    pub name: StringView;\n}\n'
               'reflect struct ZapRec {\n    @std::reflect::ZapAnn { name: "x" }\n    pub x: i32;\n}\n'
               'enum ZapEnum {\n    @std::reflect::ZapAnn { name: "r" } red,\n    green,\n}\n'
@@ -1932,16 +1932,16 @@ class LspTests(unittest.TestCase):
     COMPLETION_LIBRARY=('module shapes::geometry;\n\n/// Default upper bound.\npub const limit: i32 = 7;\n'
                         'const secret: i32 = 1;\n\n/// A box.\npub struct Holder {\n    /// Width in cells.\n'
                         '    pub width: i32;\n}\n\npub struct Gauge {\n    pub level: i32;\n    hidden_level: i32;\n}\n\n'
-                        'pub fn Gauge.read(self: &Gauge): i32 {\n    return self.level;\n}\n\n'
-                        'fn Gauge.tune(self: &Gauge): i32 {\n    return self.hidden_level;\n}\n\n'
+                        'pub fn Gauge.read(): i32 {\n    return self.level;\n}\n\n'
+                        'fn Gauge.tune(): i32 {\n    return self.hidden_level;\n}\n\n'
                         'pub fn gauge(): Gauge {\n    return Gauge { level: 1, hidden_level: 2 };\n}\n\n'
                         'pub fn area(b: &Holder): i32 {\n    return b.width;\n}\n\n'
                         'fn hidden(): i32 {\n    return 1;\n}\n\npub type Size = i32;\n')
     COMPLETION_MAIN=('module main;\nimport shapes::geometry::Holder as Crate;\nimport shapes::geometry as geo;\n\n'
                      '/// Local limit doc.\nconst local_limit: i32 = 3;\n\n'
                      'struct Point {\n    x: i32;\n    y: i32;\n}\n\n'
-                     '/// Sum doc.\nfn Point.sum(self: &Point): i32 {\n    return self.x + self.y;\n}\n\n'
-                     'fn Point.origin(): Point {\n    return Point { x: 0, y: 0 };\n}\n\n'
+                     '/// Sum doc.\nfn Point.sum(): i32 {\n    return self.x + self.y;\n}\n\n'
+                     'fn Point::origin(): Point {\n    return Point { x: 0, y: 0 };\n}\n\n'
                      'enum Kind {\n    small,\n    large { size: i32 },\n}\n\n'
                      '/// Adds two numbers.\n/// Second line.\nfn add(a: i32, b: i32): i32 {\n    return a + b;\n}\n\n'
                      'fn main(): i32 {\n    let pt = Point { x: 1, y: 2 };\n    let count = 2;\n'
@@ -1989,10 +1989,10 @@ class LspTests(unittest.TestCase):
             ('let r = co|;',{'count','local_limit'},set()),                       # prefix: client filters
             ('let r = pt.|;',{'x','y','sum'},{'origin','count'}),                  # fields + methods
             ('let r = pt.s|;',{'x','y','sum'},{'origin'}),
-            ('let r = Point.|;',{'origin'},{'sum','x','y'}),                      # static methods
+            ('let r = Point::|;',{'origin'},{'sum','x','y'}),                      # static methods
             ('let r = geo::|;',{'limit','area','gauge','Holder','Gauge','Size'},{'secret','hidden','count'}),
             ('let r = g.|;',{'level','read'},{'hidden_level','tune'}),           # foreign privacy
-            ('let r = Kind.|;',{'small','large'},{'count'}),                      # variants
+            ('let r = Kind::|;',{'small','large'},{'count'}),                      # variants
             ('let r: Kind = .|;',{'small','large'},{'count'}),                    # contextual variant
             ('let r = Point { x: 1, | };',{'y'},{'x','count'}),                   # initializer fields
             ('let r = Crate { | };',{'width'},{'count'}),                         # through an import alias
@@ -2683,7 +2683,7 @@ class LspTests(unittest.TestCase):
         self.assertEqual(foreign['limit']['detail'],'pub const limit: i32')
         fields={i['label']:i for i in self.complete(client,path,'    let r = Crate { | };')['items']}
         self.assertEqual(fields['width']['documentation']['value'],'Width in cells.')
-        variants={i['label']:i for i in self.complete(client,path,'    let r = Kind.|;')['items']}
+        variants={i['label']:i for i in self.complete(client,path,'    let r = Kind::|;')['items']}
         self.assertEqual(variants['large']['kind'],20)
         before=client.result('agni/stats',{})
         self.complete(client,path,'    let r = pt.|')
@@ -2748,9 +2748,9 @@ class LspTests(unittest.TestCase):
 
     SIGNATURE_MAIN=('module main;\n\n/// Adds two numbers.\nfn add(a: i32, b: i32): i32 {\n    return a + b;\n}\n\n'
                     'struct Point {\n    x: i32;\n    y: i32;\n}\n\n'
-                    '/// Scales the point.\nfn Point.scale(self: &Point, factor: i32): i32 {\n'
+                    '/// Scales the point.\nfn Point.scale(factor: i32): i32 {\n'
                     '    return self.x * factor;\n}\n\n'
-                    'fn Point.origin(): Point {\n    return Point { x: 0, y: 0 };\n}\n\n'
+                    'fn Point::origin(): Point {\n    return Point { x: 0, y: 0 };\n}\n\n'
                     'fn main(): i32 {\n    let pt = Point { x: 1, y: 2 };\n    //BODY\n    return 0;\n}\n')
 
     def signature_client(self,**initialize):
@@ -2797,13 +2797,13 @@ class LspTests(unittest.TestCase):
                                  {'kind':'markdown','value':'Adds two numbers.'})
         with self.subTest('method: the receiver is not an argument'):
             result=self.signature(client,path,'    let r = pt.scale(1, |')
-            self.assertEqual(result['signatures'][0]['label'],'fn Point.scale(self: &main::Point, factor: i32): i32')
+            self.assertEqual(result['signatures'][0]['label'],'fn Point.scale(factor: i32): i32')
             self.assertEqual(self.parameters(result),['factor: i32'])
             self.assertEqual(result['signatures'][0]['documentation']['value'],'Scales the point.')
             self.assertEqual(self.parameters(self.signature(client,path,'    let r = pt.scale(|);')),['factor: i32'])
         with self.subTest('static method, no parameters'):
-            result=self.signature(client,path,'    let r = Point.origin(|')
-            self.assertEqual(result['signatures'][0]['label'],'fn Point.origin(): main::Point')
+            result=self.signature(client,path,'    let r = Point::origin(|')
+            self.assertEqual(result['signatures'][0]['label'],'fn Point::origin(): main::Point')
             self.assertEqual((self.parameters(result),result['activeParameter']),([],0))
             self.assertNotIn('documentation',result['signatures'][0])
         for fragment in ('let r = (1 + |','let r = add("a, |','// add(1, |','/* add(1, |','if (|\n    return 0;',
@@ -2933,7 +2933,7 @@ class LspTests(unittest.TestCase):
         # shadow the function and end the probe before the call under the cursor is indexed.
         text=('module main;\n\n/// Adds two numbers.\nfn add(a: i32, b: i32): i32 {\n    return a + b;\n}\n\n'
               'enum Kind {\n    small,\n    large { add: i32 },\n}\n\n'
-              'fn main(): i32 {\n    let k = Kind.small;\n    //BODY\n    return 0;\n}\n')
+              'fn main(): i32 {\n    let k = Kind::small;\n    //BODY\n    return 0;\n}\n')
         path=self.write('main.agni',text)
         client=self.client()
         client.open(path,text)
@@ -3023,7 +3023,7 @@ class LspTests(unittest.TestCase):
               '/// Equality.\n'
               'interface Same {\n'
               '    /// The test.\n'
-              '    fn same(self: &Self, other: &Self): bool;\n'
+              '    fn same(other: &Self): bool;\n'
               '}\n'
               'fn check<T: Same>(a: &T, b: &T): bool { return a.same(b); }\n'
               'fn main() {}\n')
@@ -3621,24 +3621,24 @@ pub fn wrap<R, F: FnOnce(): R>(f: F) { let t = make<R, F>(move f); }
 
     def test_projected_result_requirements_follow_edits(self):
         good="""module util;
-pub interface Get { type Item; fn get(self: &Self): Self.Item; }
-pub struct S impl Get {}
-type S.Item = Result<i32, i32>;
-pub fn S.get(self: &Self): Result<i32, i32> { return ok(1); }
-pub struct N impl Get {}
-type N.Item = i32;
-pub fn N.get(self: &Self): i32 { return 1; }
+pub interface Get { type Item; fn get(): Self::Item; }
+pub struct S: Get {}
+type S::Item = Result<i32, i32>;
+pub fn S.get(): Result<i32, i32> { return ok(1); }
+pub struct N: Get {}
+type N::Item = i32;
+pub fn N.get(): i32 { return 1; }
 pub interface Outer { type Inner: Get; }
-pub struct A impl Outer {}
-type A.Inner = N;
-pub struct B impl Outer {}
-type B.Inner = S;
+pub struct A: Outer {}
+type A::Inner = N;
+pub struct B: Outer {}
+type B::Inner = S;
 pub fn take<I: Get>(x: &I) { discard x.get(); }
 """
         bad=good.replace("discard x.get();","let y = x.get();")
         util=self.write("util.agni",bad)
         self.write("relay.agni","module relay; import util; "
-                   "pub fn relay<T: util::Outer>(x: &T.Inner) { util::take(x); }\n")
+                   "pub fn relay<T: util::Outer>(x: &T::Inner) { util::take(x); }\n")
         plain=("module main; import util; import relay; "
                "fn main() { let x = util::N{}; relay::relay<util::A>(&x); }\n")
         result=plain.replace("util::N","util::S").replace("util::A","util::B")
@@ -4444,14 +4444,14 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # methods, consts), or a rename turns into an alias rename of one file.
         library_text=('module shapes::geometry;\n\npub const limit: i32 = 7;\n\n'
                       'pub struct Holder {\n    pub width: i32;\n}\n\n'
-                      'pub fn Holder.area(self: &Holder): i32 {\n    return self.width;\n}\n')
+                      'pub fn Holder.area(): i32 {\n    return self.width;\n}\n')
         library=self.write('shapes/geometry.agni',library_text)
         text=('module main;\nimport shapes::geometry as geo;\n\n'
               'enum Kind {\n    small,\n    large,\n}\n\n'
               'fn pick(kind: Kind): i32 {\n    return match kind {\n        .small => 0,\n'
               '        .large => 1,\n    };\n}\n\n'
               'fn main(): i32 {\n    let b = geo::Holder { width: geo::limit };\n'
-              '    return b.width + b.area() + pick(Kind.large);\n}\n')
+              '    return b.width + b.area() + pick(Kind::large);\n}\n')
         main=self.write('main.agni',text)
         client=self.client(folders=[self.root])
         client.open(main,text)
@@ -4710,7 +4710,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             ('i32','type',['defaultLibrary']),
             # D369: the receiver type of `fn Point.sum`; builtin types are defaultLibrary.
             ('Point','struct',[]),('sum','method',['declaration']),
-            ('self','variable',['declaration']),('Point','struct',[]),('i32','type',['defaultLibrary']),
+            ('i32','type',['defaultLibrary']),
             ('self','variable',[]),('x','property',[]),
             ('Kind','enum',['declaration']),('small','enumMember',['declaration']),
             ('large','enumMember',['declaration']),('i32','type',['defaultLibrary']),
@@ -4880,7 +4880,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     # ----- inlay hints (R3c.5 slice 2, D221, D252) -----
     HINT_MAIN=('module main;\n\nstruct Inventory {\n    selected: i32;\n}\n\n'
-               'fn Inventory.item(self: &Inventory): &i32 {\n    return &self.selected;\n}\n\n'
+               'fn Inventory.item(): &i32 {\n    return &self.selected;\n}\n\n'
                'fn add(left: i32, right: i32): i32 {\n    return left + right;\n}\n\n'
                'fn choose(first: &i32, second: &i32): &i32 from second {\n    return second;\n}\n\n'
                'fn keep(value: &i32, count: i32): &i32 {\n    return value;\n}\n\n'
@@ -4960,7 +4960,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             'import std::source as source;\n'
             'import std::string::StringView;\n'
             'struct Cmds { tag: i32; }\n'
-            'fn Cmds.emit(self: &Self, name: StringView, at: source::Caller): u32 {\n'
+            'fn Cmds.emit(name: StringView, at: source::Caller): u32 {\n'
             '    return at.line();\n'
             '}\n'
             'fn main(): i32 {\n'
@@ -5045,9 +5045,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # D362: `Inventory.pick(&inv, 2)` passes the receiver as its first argument, so it is
         # labelled; `inv.pick(2)` leaves it implied.
         text=('module main;\n\nstruct Inventory {\n    selected: i32;\n}\n\n'
-              'fn Inventory.pick(self: &Inventory, slot: i32): i32 {\n    return self.selected + slot;\n}\n\n'
+              'fn Inventory.pick(slot: i32): i32 {\n    return self.selected + slot;\n}\n\n'
               'fn main(): i32 {\n    let inv = Inventory { selected: 40 };\n'
-              '    return Inventory.pick(&inv, 2) + inv.pick(3);\n}\n')
+              '    return Inventory::pick(&inv, 2) + inv.pick(3);\n}\n')
         main=self.write('main.agni',text)
         client=self.client(options={'agni':{'inlayHints':{'bindingTypes':False}}})
         client.open(main,text)
@@ -5195,8 +5195,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_hints_last_good_same_name_methods(self):
         # Memo keys carry the owner type: `A.use` and `B.use` keep their own `moved` hints.
         text=self.OWNER_HEAD+('struct A {\n    n: i32;\n}\n\nstruct B {\n    n: i32;\n}\n\n'
-                              'fn A.use(self: &A): i32 {\n    let x = new Item { value: 1 };\n    return take(move x);\n}\n\n'
-                              'fn B.use(self: &B): i32 {\n    let y = new Item { value: 2 };\n    return take(move y);\n}\n\n'
+                              'fn A.use(): i32 {\n    let x = new Item { value: 1 };\n    return take(move x);\n}\n\n'
+                              'fn B.use(): i32 {\n    let y = new Item { value: 2 };\n    return take(move y);\n}\n\n'
                               'fn broken(): i32 {\n    return 1;\n}\n\n'
                               'fn main(): i32 {\n    return broken();\n}\n')
         client,hints,change=self.last_good_client(text)
@@ -5243,7 +5243,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             'enum Shape {\n    Dot,\n    Line,\n}\n\n'
             'fn area(p: &Point, scale: i32): i32 {\n    return p.x * p.y * scale;\n}\n\n'
             'fn main(): i32 {\n    let origin = Point { x: 1, y: 2 };\n    var total: i32 = area(&origin, LIMIT);\n'
-            '    let kind = Shape.Dot;\n    total = total + origin.x;\n    return total;\n}\n')
+            '    let kind = Shape::Dot;\n    total = total + origin.x;\n    return total;\n}\n')
     KEYWORDS={'module','const','struct','enum','fn','return','let','var','i32','main'}
 
     def test_polish_hover_never_empty_on_a_name(self):
@@ -5350,9 +5350,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_structured_ownership_related_information(self):
         head='module main; /* \U0001f600 */ '
         cases=[
-            (head+'struct S{x:i32;} fn S.get(self:&S,other:&i32):&i32{return other;} fn main(){}',
+            (head+'struct S{x:i32;} fn S.get(other:&i32):&i32{return other;} fn main(){}',
              'E0204',[('the returned value borrows from here','other'),
-                      ('self is the default source of the returned borrow','self')]),
+                      ('self is the default source of the returned borrow','fn')]),
             (head+'fn f(c:bool,first:&i32,other:&i32):&i32 from first{var v=first;if(c){v=other;}'
                   'if(c){return first;}return v;} fn main(){}',
              'E0204',[('the returned value may borrow from here','other'),
@@ -5362,7 +5362,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             (head+'linear struct Txn{id:i32;} fn main(){let t=Txn{id:1};return;}',
              'E0208',[("linear obligation on 't' declared here",'let t=Txn{id:1};')]),
             (head+'enum ParseError{bad} enum IoError{closed} '
-                  'fn parse(x:i32):i32 fails ParseError{return err(ParseError.bad);} '
+                  'fn parse(x:i32):i32 fails ParseError{return err(ParseError::bad);} '
                   'fn load():i32 fails IoError{let v=try parse(1);return ok(v);} fn main(){}',
              'E0302',[('this expression fails with main::ParseError','parse(1)'),
                       ('the enclosing function returns Result<i32, main::IoError>','fn load():i32 fails IoError')]),
@@ -5421,7 +5421,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             declaration=content.index('r:&mut' if version==2 else 'r=&mut')
             self.assertEqual(definition['range']['start'],position(content,declaration,False))
         # A cancellation obligation applies even without a single await.
-        cancel=(head+'linear struct Ticket{id:u32;} fn Ticket.finish(self:Ticket){} '
+        cancel=(head+'linear struct Ticket{id:u32;} move fn Ticket.finish(){} '
                 'async fn run(t:Ticket){(move t).finish();}'+tail)
         d,=self.recheck(client,main,cancel,4)
         self.assertEqual(d['code'],'E0208')
@@ -5914,13 +5914,13 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_code_action_drops_explicit_owner_params(self):
         # IS1 A8 (D727): `fn Holder<T>.I<A>.m` / `type Holder<T>.I<A>.Name` -> E0419; the fix
         # drops the written `<..>` (one spelling, owner params implicit).
-        head=('module main;\ninterface Get<A> { type Out; fn get(self: &Self, a: A): i32; }\n'
-              'struct Holder<T> impl Get<i32> { v: T; }\n')
-        good_type='type Holder.Get<i32>.Out = T;\n'
-        good_fn='fn Holder.Get<i32>.get(self: &Holder<T>, a: i32): i32 { return a; }\n'
+        head=('module main;\ninterface Get<A> { type Out; fn get(a: A): i32; }\n'
+              'struct Holder<T>: Get<i32> { v: T; }\n')
+        good_type='type Holder::Get<i32>::Out = T;\n'
+        good_fn='fn Holder::Get<i32>.get(a: i32): i32 { return a; }\n'
         tail='fn main(): i32 { let h = Holder<u8> { v: 1 }; return h.get(0); }\n'
-        for i,(text,fixed) in enumerate(((head+good_type.replace('Holder.','Holder<T>.')+good_fn+tail,head+good_type+good_fn+tail),
-                                         (head+good_type+good_fn.replace('fn Holder.','fn Holder<T>.')+tail,head+good_type+good_fn+tail))):
+        for i,(text,fixed) in enumerate(((head+good_type.replace('Holder::','Holder<T>::')+good_fn+tail,head+good_type+good_fn+tail),
+                                         (head+good_type+good_fn.replace('fn Holder::','fn Holder<T>::')+tail,head+good_type+good_fn+tail))):
             with self.subTest(case=i):
                 main=self.write(f'owner_params{i}/main.agni',text)
                 client=self.client()
@@ -6003,7 +6003,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_code_action_remove_unused_import(self):
         # D1105: W0922 on an unused flat import; the quick fix deletes its whole line.
         text=('module main;\nimport std::collection::ArrayList;\nimport std::time::Duration;\n'
-              'fn main(): i32 {\n    var xs = ArrayList<i32>.new();\n    let _n = xs.len(); return 0;\n}\n')
+              'fn main(): i32 {\n    var xs = ArrayList<i32>::new();\n    let _n = xs.len(); return 0;\n}\n')
         main=self.write('unusedimport/main.agni',text)
         client=self.client()
         client.open(main,text)
@@ -6019,7 +6019,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_implicit_move_return_diagnostics(self):
         head = self.OWNER_HEAD + 'fn pass(x: own Item): own Item => x;\n'
-        text = head + 'fn Pair.first(self: Pair): own Item { return self.a; }\nfn main() {}\n'
+        text = head + 'move fn Pair.first(): own Item { return self.a; }\nfn main() {}\n'
         main = self.write('return_moves/main.agni', text)
         client = self.client()
         client.open(main, text)
@@ -6263,15 +6263,15 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertIn('    return ok(42);\n',fixed)
         self.assertEqual(self.recheck(client,main,fixed,2),[])
 
-        err_text=head+'fn make_err(): i32 fails Err {\n    return Err.bad;\n}\n\nfn main(): i32 {\n    discard make_err();\n    return 0;\n}\n'
+        err_text=head+'fn make_err(): i32 fails Err {\n    return Err::bad;\n}\n\nfn main(): i32 {\n    discard make_err();\n    return 0;\n}\n'
         self.assertEqual([d['code'] for d in self.recheck(client,main,err_text,3)],['E0102'])
         got=self.actions(client,main,err_text)
         self.assertEqual(list(got),["Wrap in 'err(...)'"])
         fixed_err=self.applied(err_text,got["Wrap in 'err(...)'"][0])
-        self.assertIn('    return err(Err.bad);\n',fixed_err)
+        self.assertIn('    return err(Err::bad);\n',fixed_err)
         self.assertEqual(self.recheck(client,main,fixed_err,4),[])
 
-        err_local=head+'fn make_err(): i32 fails Err {\n    let e = Err.bad;\n    return e;\n}\n\nfn main(): i32 {\n    discard make_err();\n    return 0;\n}\n'
+        err_local=head+'fn make_err(): i32 fails Err {\n    let e = Err::bad;\n    return e;\n}\n\nfn main(): i32 {\n    discard make_err();\n    return 0;\n}\n'
         self.assertEqual([d['code'] for d in self.recheck(client,main,err_local,5)],['E0102'])
         got=self.actions(client,main,err_local)
         self.assertEqual(list(got),["Wrap in 'err(...)'"])
@@ -6345,44 +6345,44 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_code_action_assoc_type_and_const_stubs(self):
         # E0412: missing associated type and associated constant stubs on both conformance lists
         # and conformance statements; invalid statement targets are skipped.
-        list_type=('module main;\n\ninterface Iter {\n    type Item;\n    fn peek(self: &Self): Self.Item;\n}\n'
-                   'struct Boxed impl Iter {\n    n: i32;\n}\n'
-                   'fn Boxed.peek(self: &Self): i32 { return self.n; }\n'
+        list_type=('module main;\n\ninterface Iter {\n    type Item;\n    fn peek(): Self::Item;\n}\n'
+                   'struct Boxed: Iter {\n    n: i32;\n}\n'
+                   'fn Boxed.peek(): i32 { return self.n; }\n'
                    'fn main(): i32 { return 0; }\n')
         main=self.write('assoc_stubs/main.agni',list_type)
         client=self.client()
         client.open(main,list_type)
         self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0412'])
         got=self.actions(client,main,list_type)
-        self.assertEqual(list(got),['Add `type Boxed.Item` stub'])
-        fixed=self.applied(list_type,got['Add `type Boxed.Item` stub'][0])
-        self.assertIn('struct Boxed impl Iter {\n    n: i32;\n}\n\ntype Boxed.Item = i32;\n',fixed)
+        self.assertEqual(list(got),['Add `type Boxed::Item` stub'])
+        fixed=self.applied(list_type,got['Add `type Boxed::Item` stub'][0])
+        self.assertIn('struct Boxed: Iter {\n    n: i32;\n}\n\ntype Boxed::Item = i32;\n',fixed)
         self.assertEqual(self.recheck(client,main,fixed,2),[])
 
-        stmt_type=('module main;\n\ninterface Iter {\n    type Item;\n    fn peek(self: &Self): Self.Item;\n}\n'
+        stmt_type=('module main;\n\ninterface Iter {\n    type Item;\n    fn peek(): Self::Item;\n}\n'
                    'u32 impl Iter;\n'
-                   'fn u32.peek(self: &u32): i32 { return 0; }\n'
+                   'fn u32.peek(): i32 { return 0; }\n'
                    'fn main(): i32 { return 0; }\n')
         self.assertEqual([d['code'] for d in self.recheck(client,main,stmt_type,3)],['E0412'])
         got=self.actions(client,main,stmt_type)
-        self.assertEqual(list(got),['Add `type u32.Item` stub'])
-        fixed_stmt=self.applied(stmt_type,got['Add `type u32.Item` stub'][0])
-        self.assertIn('u32 impl Iter;\n\ntype u32.Item = i32;\n',fixed_stmt)
+        self.assertEqual(list(got),['Add `type u32::Item` stub'])
+        fixed_stmt=self.applied(stmt_type,got['Add `type u32::Item` stub'][0])
+        self.assertIn('u32 impl Iter;\n\ntype u32::Item = i32;\n',fixed_stmt)
         self.assertEqual(self.recheck(client,main,fixed_stmt,4),[])
 
         list_const=('module main;\n\ninterface Tag {\n    const CODE: u32;\n    const READY: bool;\n}\n'
-                    'struct Flag impl Tag {\n    v: i32;\n}\n'
+                    'struct Flag: Tag {\n    v: i32;\n}\n'
                     'fn main(): i32 { return 0; }\n')
         self.assertEqual([d['code'] for d in self.recheck(client,main,list_const,5)],['E0412'])
         got=self.actions(client,main,list_const)
-        self.assertEqual(list(got),['Add `const Flag.CODE` stub'])
-        step1=self.applied(list_const,got['Add `const Flag.CODE` stub'][0])
-        self.assertIn('struct Flag impl Tag {\n    v: i32;\n}\n\nconst Flag.CODE: u32 = 0;\n',step1)
+        self.assertEqual(list(got),['Add `const Flag::CODE` stub'])
+        step1=self.applied(list_const,got['Add `const Flag::CODE` stub'][0])
+        self.assertIn('struct Flag: Tag {\n    v: i32;\n}\n\nconst Flag::CODE: u32 = 0;\n',step1)
         self.assertEqual([d['code'] for d in self.recheck(client,main,step1,6)],['E0412'])
         got2=self.actions(client,main,step1)
-        self.assertEqual(list(got2),['Add `const Flag.READY` stub'])
-        step2=self.applied(step1,got2['Add `const Flag.READY` stub'][0])
-        self.assertIn('const Flag.READY: bool = false;',step2)
+        self.assertEqual(list(got2),['Add `const Flag::READY` stub'])
+        step2=self.applied(step1,got2['Add `const Flag::READY` stub'][0])
+        self.assertIn('const Flag::READY: bool = false;',step2)
         self.assertEqual(self.recheck(client,main,step2,7),[])
 
         stmt_const=('module main;\n\ninterface Tag {\n    const CODE: u32;\n}\n'
@@ -6390,9 +6390,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                     'fn main(): i32 { return 0; }\n')
         self.assertEqual([d['code'] for d in self.recheck(client,main,stmt_const,8)],['E0412'])
         got=self.actions(client,main,stmt_const)
-        self.assertEqual(list(got),['Add `const u32.CODE` stub'])
-        fixed_sc=self.applied(stmt_const,got['Add `const u32.CODE` stub'][0])
-        self.assertIn('u32 impl Tag;\n\nconst u32.CODE: u32 = 0;\n',fixed_sc)
+        self.assertEqual(list(got),['Add `const u32::CODE` stub'])
+        fixed_sc=self.applied(stmt_const,got['Add `const u32::CODE` stub'][0])
+        self.assertIn('u32 impl Tag;\n\nconst u32::CODE: u32 = 0;\n',fixed_sc)
         self.assertEqual(self.recheck(client,main,fixed_sc,9),[])
 
         # Guard: compound statement target gets no associated constant stub.
@@ -6553,7 +6553,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_reviewed_import_uses_current_snapshot(self):
         first='module main; // \U0001f600'
-        text=first+'\r\nfn main() { var xs=ArrayList<i32>.new(); }\r\n'
+        text=first+'\r\nfn main() { var xs=ArrayList<i32>::new(); }\r\n'
         inserted='\r\nimport std::collection::ArrayList;'
         fixed=first+inserted+text[len(first):]
         main=self.write('reviewed_import/main.agni',fixed)
@@ -6639,7 +6639,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(client.stop(),0)
 
     def test_reviewed_import_remains_in_dependency(self):
-        lib='module lib;\npub fn f(){var xs=ArrayList<i32>.new();}\n'
+        lib='module lib;\npub fn f(){var xs=ArrayList<i32>::new();}\n'
         other=self.write('import_scope/lib.agni',lib)
         text='module main;\nimport lib;\nfn main(){}\n'
         main=self.write('import_scope/main.agni',text)
@@ -7431,11 +7431,11 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # c-fmt-generics2: `T.Item` hovers the projection, its bound interface and the type each
         # impl resolves it to; go-to-def on a generic param use (fn / struct / enum / alias)
         # lands on the param's declaration.
-        text=('module main;\n\ninterface Source { type Item; fn get(self: &Self): Self.Item; }\n'
-              'struct Bytes impl Source { v: u8; }\n'
-              'type Bytes.Item = u8;\n'
-              'fn Bytes.get(self: &Bytes): u8 { return self.v; }\n'
-              'fn pull<T: Source>(s: &T): T.Item { return s.get(); }\n'
+        text=('module main;\n\ninterface Source { type Item; fn get(): Self::Item; }\n'
+              'struct Bytes: Source { v: u8; }\n'
+              'type Bytes::Item = u8;\n'
+              'fn Bytes.get(): u8 { return self.v; }\n'
+              'fn pull<T: Source>(s: &T): T::Item { return s.get(); }\n'
               'struct Pair<A, B> { a: A; b: B; }\n'
               'enum Opt<E> { some { v: E }, none }\n'
               'type Twin<W> = Pair<W, W>;\n'
@@ -7447,10 +7447,10 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(errors(client.diagnostics(main)),[])
         value=lambda *args,**kw: (self.hover_at(client,main,text,*args,**kw) or {}).get('contents',{}).get('value','')
         item=value('Item {',inside=0)
-        self.assertIn('```agni\nT.Item\n```',item)
+        self.assertIn('```agni\nT::Item\n```',item)
         self.assertIn('declared by bound `Source`',item)
         self.assertIn('- `Bytes`: `u8`',item)
-        self.assertIn('Type parameter of `pull`.',value('T.Item',inside=0))
+        self.assertIn('Type parameter of `pull`.',value('T::Item',inside=0))
         # A nominal arg is keyed qualified, written bare: the instance (and its layout) is found.
         self.assertIn('Instance `Pair<Opt<u8>, u32>`: size',value('Pair<Opt',inside=1))
         def definition(needle,declared,inside=0):
@@ -7459,7 +7459,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                                                          'position':position(text,at,False)})
             self.assertIsNotNone(got,needle)
             self.assertEqual(got['range']['start'],position(text,text.index(declared),False),needle)
-        definition('T.Item','T: Source')
+        definition('T::Item','T: Source')
         definition('&T)','T: Source',1)
         definition('A; b','A, B>')
         definition('B; }','B> {')
@@ -7473,9 +7473,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # as unknown; go-to-def on `Item` of `T.Item` lands on the bound's `type Item;`; instance
         # keys compare qualified, so `util::Opt<u8>` and `Opt<u8>` args find their own instance.
         self.write('util.agni','module util;\npub enum Opt<E> { some { v: E }, none }\n')
-        text=('module main;\nimport util;\n\ninterface Source { type Item; fn get(self: &Self): Self.Item; }\n'
-              'fn pull<T: Source>(s: &T): T.Item { return s.get(); }\n'
-              'fn typo<T: Source>(s: &T): T.Itme { return s.get(); }\n'
+        text=('module main;\nimport util;\n\ninterface Source { type Item; fn get(): Self::Item; }\n'
+              'fn pull<T: Source>(s: &T): T::Item { return s.get(); }\n'
+              'fn typo<T: Source>(s: &T): T::Itme { return s.get(); }\n'
               'struct Pair<A, B> { a: A; b: B; }\n'
               'enum Opt<E> { some { v: E, w: u64 }, none }\n'
               'fn far(p: Pair<util::Opt<u8>, u8>): u8 { return p.b; }\n'
@@ -7535,9 +7535,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         text=('module main;\n\nstruct Holder<T> { item: T; n: i32; }\n'
               'drop fn Holder(self: &mut Self) { }\n'
               'struct Pair<A, B> { a: A; b: B; n: i32; }\ntype Twin<T> = Pair<T, T>;\n'
-              'fn Pair.make(a: A, b: B): Self { let p: Self = Self { a: move a, b: move b, n: 1 }; return move p; }\n'
-              'fn Pair.twice(a: A, b: B): i32 { let p = Self.make(move a, move b); return p.n * 2; }\n'
-              'fn main(): i32 { let h = Holder<u8> { item: 1, n: 2 }; let t = Twin<u8>.make(3, 4);'
+              'fn Pair::make(a: A, b: B): Self { let p: Self = Self { a: move a, b: move b, n: 1 }; return move p; }\n'
+              'fn Pair::twice(a: A, b: B): i32 { let p = Self::make(move a, move b); return p.n * 2; }\n'
+              'fn main(): i32 { let h = Holder<u8> { item: 1, n: 2 }; let t = Twin<u8>::make(3, 4);'
               ' return h.n + (t.b as i32); }\n')
         main=self.write('main.agni',text)
         client=self.client()
@@ -7553,12 +7553,12 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         definition('Holder(self','struct Holder')
         self.assertIn('`Self` here is `Holder<T>`',value('Self) {'))
         self.assertIn('`Self` here is `Pair<A, B>`',value('Self = Self'))
-        self.assertIn('`Self` here is `Pair<A, B>`',value('Self.make'))
+        self.assertIn('`Self` here is `Pair<A, B>`',value('Self::make'))
         definition('Self {','struct Pair')
-        definition('Self.make','struct Pair')
-        definition('make(move','fn Pair.make')
-        definition('Twin<u8>.make','type Twin')
-        definition('make(3','fn Pair.make')
+        definition('Self::make','struct Pair')
+        definition('make(move','fn Pair::make')
+        definition('Twin<u8>::make','type Twin')
+        definition('make(3','fn Pair::make')
         symbols=client.result('textDocument/documentSymbol',{'textDocument':{'uri':uri(main)}})
         tree={s['name']:[c['name'] for c in s.get('children',[])] for s in symbols[0]['children']}
         self.assertEqual(tree.get('Holder'),['item','n','drop'],tree)
@@ -7576,7 +7576,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
               'drop fn Opt(self: &mut Self) { }\n'
               'fn main(): i32 { let b = Buf<u8, 4> { items: [1, 2, 3, 4], len: 4 };\n'
               '    let p = Pair { a: 1 as u8, b: 2 };\n'
-              '    let r = Res.closed; let o = Opt<u8>.none;\n'
+              '    let r = Res::closed; let o = Opt<u8>::none;\n'
               '    return (b.len as i32) + (p.a as i32);\n}\n')
         main=self.write('main.agni',text)
         client=self.client()
@@ -7647,7 +7647,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         text=('module main;\nimport std::string::StringView as Text;\n\n'
               'fn main(): i32 {\n    var bytes: u8[2] = [72, 105];\n    let view = bytes[0..2];\n'
               '    // SAFETY: "Hi" is ASCII.\n    // (two comment lines)\n'
-              '    unsafe {\n        let n = Text.from_utf8_unchecked(view).byte_len();\n'
+              '    unsafe {\n        let n = Text::from_utf8_unchecked(view).byte_len();\n'
               '        if (n != 2) { return 1; }\n    }\n\n'
               '    unsafe {\n    }\n    return 0;\n}\n')
         main=self.write('main.agni',text)
@@ -7658,7 +7658,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertIn('Its `// SAFETY:` comment says why they hold.',hover('unsafe {',inside=0))
         self.assertIn('No `// SAFETY:` comment above it',hover('unsafe {',occurrence=1,inside=0))
         got=hover('from_utf8_unchecked')
-        self.assertIn('unsafe fn StringView.from_utf8_unchecked(bytes: Slice<u8>): StringView',got)
+        self.assertIn('unsafe fn StringView::from_utf8_unchecked(bytes: Slice<u8>): StringView',got)
         self.assertIn('Contract: `bytes` is well-formed UTF-8',got)
         self.assertIn('14-unsafe-raw-memory.md#views-from-raw-parts',got)
         # D-C103 nit: a `/// SAFETY:` doc comment is not the SAFETY comment; a receiver that is
@@ -7734,9 +7734,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # c-generic-methods (c5 slice 3, D476): methods on generic types hover with the instance's
         # args at the call site, go to `fn Pair.m`, complete after `p.` and nest under `Pair`.
         text=('module main;\n\nstruct Pair<A, B> { a: A; b: B; }\n'
-              'fn Pair.swap(self: Self, x: B): Pair<B, A> { return Pair<B, A> { a: move x, b: move self.a }; }\n'
-              'fn Pair.make(a: A, b: B): Pair<A, B> { return Pair<A, B> { a: move a, b: move b }; }\n'
-              'fn main(): i32 {\n    let p = Pair<u8, u64>.make(1, 2);\n'
+              'move fn Pair.swap(x: B): Pair<B, A> { return Pair<B, A> { a: move x, b: move self.a }; }\n'
+              'fn Pair::make(a: A, b: B): Pair<A, B> { return Pair<A, B> { a: move a, b: move b }; }\n'
+              'fn main(): i32 {\n    let p = Pair<u8, u64>::make(1, 2);\n'
               '    let q = p.swap(3);\n    return q.b as i32;\n}\n')
         main=self.write('main.agni',text)
         client=self.client()
@@ -7749,7 +7749,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             self.assertIsNotNone(got,needle)
             self.assertEqual(got['range']['start']['line'],position(text,text.index(declared),False)['line'],needle)
         definition('swap(3','fn Pair.swap')
-        definition('make(1','fn Pair.make')
+        definition('make(1','fn Pair::make')
         symbols=client.result('textDocument/documentSymbol',{'textDocument':{'uri':uri(main)}})
         tree={s['name']:[c['name'] for c in s.get('children',[])] for s in symbols[0]['children']} \
             if symbols and symbols[0]['name']=='main' and 'children' in symbols[0] else \
@@ -7757,12 +7757,12 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertIn('swap',tree.get('Pair',[]),tree)
         self.assertIn('make',tree.get('Pair',[]),tree)
         swap=value('swap(3')
-        self.assertIn('fn Pair.swap(self: main::Pair<A, B>, x: B): main::Pair<B, A>',swap)
-        self.assertIn('At this call: `Pair<u8, u64>.swap(self: main::Pair<u8, u64>, x: u64): '
+        self.assertIn('move fn Pair.swap(x: B): main::Pair<B, A>',swap)
+        self.assertIn('At this call: `Pair<u8, u64>.swap(x: u64): '
                       'main::Pair<u64, u8>`',swap)
         make=value('make(1')
         self.assertIn('At this call: `Pair<u8, u64>.make(a: u8, b: u64): main::Pair<u8, u64>`',make)
-        self.assertNotIn('At this call',value('Pair.make(a',inside=6))   # the declaration itself
+        self.assertNotIn('At this call',value('Pair::make(a',inside=6))   # the declaration itself
         edited=text.replace('p.swap(3);','p.;')
         client.notify('textDocument/didChange',{'textDocument':{'uri':uri(main),'version':2},
                                                 'contentChanges':[{'text':edited}]})
@@ -7776,10 +7776,10 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # c-static-assert-ed (c-generic-methods review nits): `fn Pair.map<U>` keeps its "At this
         # call" line (name lookup strips `<U>`); `T.Item` with an imported bound hovers the bound
         # and goes to its `type Item;` in the other file (was units[0] only -> null).
-        src=self.write('src.agni','module src;\npub interface Source { type Item; fn get(self: &Self): Self.Item; }\n')
+        src=self.write('src.agni','module src;\npub interface Source { type Item; fn get(): Self::Item; }\n')
         text=('module main;\nimport src;\n\nstruct Pair<A, B> { a: A; b: B; }\n'
-              'fn Pair.map<U>(self: Self, u: U): U { return move u; }\n'
-              'fn pull<T: src::Source>(s: &T): T.Item { return s.get(); }\n'
+              'move fn Pair.map<U>(u: U): U { return move u; }\n'
+              'fn pull<T: src::Source>(s: &T): T::Item { return s.get(); }\n'
               'fn main(): i32 {\n    let p = Pair<u8, u64> { a: 1, b: 2 };\n'
               '    let n: i32 = 3;\n    return p.map(n);\n}\n')
         main=self.write('main.agni',text)
@@ -7788,7 +7788,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(errors(client.diagnostics(main)),[])
         value=lambda *args,**kw: (self.hover_at(client,main,text,*args,**kw) or {}).get('contents',{}).get('value','')
         mapped=value('map(n')
-        self.assertIn('At this call: `Pair<u8, u64>.map(self: main::Pair<u8, u64>, u: U): U`',mapped)
+        self.assertIn('At this call: `Pair<u8, u64>.map(u: U): U`',mapped)
         self.assertIn('declared by bound `Source`',value('Item {',inside=0))
         got=client.result('textDocument/definition',{'textDocument':{'uri':uri(main)},
             'position':position(text,text.index('Item {'),False)})
@@ -7800,16 +7800,16 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # c-static-assert-ed review nits: a `geo::Show` bound (alias of nested `shapes::geometry`)
         # declares `T.Item` (was a `module.name + "."` compare); "Per impl" lists impls of that interface
         # only, not of a same-named `Show` in another module (was a last-segment compare).
-        geo=self.write('shapes/geometry.agni','module shapes::geometry;\npub interface Show { type Item; fn get(self: &Self): Self.Item; }\n'
-                   'pub struct Holder impl Show { pub v: i32; }\n'
-                   'type Holder.Item = i32;\n'
-                   'pub fn Holder.get(self: &Holder): i32 { return self.v; }\n')
-        self.write('other.agni','module other;\npub interface Show { type Item; fn get(self: &Self): Self.Item; }\n'
-                   'pub struct Thing impl Show { pub v: u8; }\n'
-                   'type Thing.Item = u8;\n'
-                   'pub fn Thing.get(self: &Thing): u8 { return self.v; }\n')
+        geo=self.write('shapes/geometry.agni','module shapes::geometry;\npub interface Show { type Item; fn get(): Self::Item; }\n'
+                   'pub struct Holder: Show { pub v: i32; }\n'
+                   'type Holder::Item = i32;\n'
+                   'pub fn Holder.get(): i32 { return self.v; }\n')
+        self.write('other.agni','module other;\npub interface Show { type Item; fn get(): Self::Item; }\n'
+                   'pub struct Thing: Show { pub v: u8; }\n'
+                   'type Thing::Item = u8;\n'
+                   'pub fn Thing.get(): u8 { return self.v; }\n')
         text=('module main;\nimport shapes::geometry as geo;\nimport other;\n\n'
-              'fn pull<T: geo::Show>(s: &T): T.Item { return s.get(); }\n'
+              'fn pull<T: geo::Show>(s: &T): T::Item { return s.get(); }\n'
               'fn main(): i32 { return 0; }\n')
         main=self.write('main.agni',text)
         client=self.client()
@@ -7863,11 +7863,11 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # c-static-assert-ed4: each `.f` of an offset_of path goes to its field; a method call on
         # a generic struct instance (`b.score()`, `struct Holder<T> impl Score`) goes to `fn Holder.score`.
         text=('module main;\nimport std::memory;\n\n'
-              'interface Score { fn score(self: &Self): i32; }\n'
+              'interface Score { fn score(): i32; }\n'
               'struct Pair {\n    a: u8;\n    b: u32;\n}\n\n'
               'struct Outer {\n    p: Pair;\n    c: u64;\n}\n\n'
-              'struct Holder<T> impl Score { item: T; n: i32; }\n'
-              'fn Holder.score(self: &Self): i32 { return self.n; }\n\n'
+              'struct Holder<T>: Score { item: T; n: i32; }\n'
+              'fn Holder.score(): i32 { return self.n; }\n\n'
               'static_assert(memory::offset_of<Outer>(.c) == 8, "c offset");\n\n'
               'fn total<T: Score>(x: &T): i32 { return x.score(); }\n'
               'fn main(): i32 {\n    let o = memory::offset_of<Outer>(.p.b);\n'
@@ -7886,13 +7886,13 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(target('p.b)',0),position(text,text.index('p: Pair'),False))
         self.assertEqual(target('b)',0),position(text,text.index('b: u32'),False))
         self.assertEqual(target('c) ==',0),position(text,text.index('c: u64'),False))
-        self.assertEqual(target('score() +'),position(text,text.index('score(self: &Self): i32 { return'),False))
+        self.assertEqual(target('score() +'),position(text,text.index('score(): i32 { return'),False))
         # A bound call `x.score()` on `T: Score`: the requirement first, then each impl method.
         got=client.result('textDocument/definition',{'textDocument':{'uri':uri(main)},
             'position':position(text,text.index('score(); }')+1,False)})
         self.assertEqual([g['range']['start'] for g in got],
-                         [position(text,text.index('score(self: &Self): i32; }'),False),
-                          position(text,text.index('score(self: &Self): i32 { return'),False)])
+                         [position(text,text.index('score(): i32; }'),False),
+                          position(text,text.index('score(): i32 { return'),False)])
         hover=self.hover_at(client,main,text,'score(); }')['contents']['value']
         self.assertIn('fn score',hover)
         self.assertEqual(client.stop(),0)
@@ -7901,11 +7901,11 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # R4-1 slice 3: `T.make(..)` / `T.Maker.make(..)` on a type param hover the requirement
         # and go to it, then the impl (old: no symbol there, the static call was not indexed).
         text=('module main;\n\n'
-              'interface Maker { fn make(v: i32): Self; fn get(self: &Self): i32; }\n'
-              'struct S impl Maker { x: i32; }\n'
-              'fn S.make(v: i32): S { return S { x: v }; }\n'
-              'fn S.get(self: &S): i32 { return self.x; }\n\n'
-              'fn build<T: Maker>(): i32 { return T.make(1).get() + T.Maker.make(2).get(); }\n'
+              'interface Maker { fn Self::make(v: i32): Self; fn get(): i32; }\n'
+              'struct S: Maker { x: i32; }\n'
+              'fn S::make(v: i32): S { return S { x: v }; }\n'
+              'fn S.get(): i32 { return self.x; }\n\n'
+              'fn build<T: Maker>(): i32 { return T::make(1).get() + T::Maker::make(2).get(); }\n'
               'fn main(): i32 { return build<S>(); }\n')
         main=self.write('main.agni',text)
         client=self.client()
@@ -7919,7 +7919,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             self.assertEqual(starts[0],position(text,text.index('make(v: i32): Self'),False),needle)
             self.assertIn(position(text,text.index('make(v: i32): S {'),False),starts,needle)
             hover=self.hover_at(client,main,text,needle)['contents']['value']
-            self.assertIn('fn make(v: i32): Self',hover,needle)
+            self.assertIn('fn Self::make(v: i32): Self',hover,needle)
         self.assertEqual(client.stop(),0)
 
     def test_memory_byte_operation_hovers(self):
@@ -8122,9 +8122,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # T through an alias (`Flag` = bool) filters like bool; a generic T lists every op.
         text=('module main;\nimport std::atomic;\nimport std::atomic::Atomic;\n\ntype Flag = bool;\n\n'
               'fn peek<T: Copy>(g: &Atomic<T>): T {\n    return g.load();\n}\n\n'
-              'fn main(): i32 {\n    let a = Atomic<u32>.new(1);\n    let b = Atomic<bool>.new(false);\n'
-              '    let c = Atomic<Flag>.new(true);\n'
-              '    var x: i32 = 1;\n    let p = Atomic<i32*>.new(&raw mut x);\n'
+              'fn main(): i32 {\n    let a = Atomic<u32>::new(1);\n    let b = Atomic<bool>::new(false);\n'
+              '    let c = Atomic<Flag>::new(true);\n'
+              '    var x: i32 = 1;\n    let p = Atomic<i32*>::new(&raw mut x);\n'
               '    return a.load() as i32;\n}\n')
         path=self.write('main.agni',text)
         client=self.client()
@@ -8236,7 +8236,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # is one E0003 per block (SA.11: parse error + note); a requirement still takes no default
         # body (E0003 on `{`).
         text=('module main;\n\n'
-              'interface Label { fn label(self: &Self): i32; }\n'
+              'interface Label { fn label(): i32; }\n'
               'struct A { n: i32; }\nstruct B { n: i32; }\n'
               'impl Label for A { fn label(self: &Self): i32 { return self.n; } }\n'
               'impl Label for B { fn label(self: &Self): i32 { return 2; } }\n\n'
@@ -8256,38 +8256,38 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # statement on a primitive (`fn u32.label`) and a foreign receiver (`fn q::Sq.label`).
         self.write('q.agni','module q;\npub struct Sq { pub n: i32; }\n')
         text=('module main;\nimport q;\n\n'
-              'interface Label { fn label(self: &Self): i32; }\n'
-              'struct A impl Label { n: i32; }\n'
-              'fn A.label(self: &Self): i32 { return self.n; }\n'
+              'interface Label { fn label(): i32; }\n'
+              'struct A: Label { n: i32; }\n'
+              'fn A.label(): i32 { return self.n; }\n'
               'u32 impl Label;\n'
-              'fn u32.label(self: &u32): i32 { return 3; }\n'
+              'fn u32.label(): i32 { return 3; }\n'
               'q::Sq impl Label;\n'
-              'fn q::Sq.label(self: &q::Sq): i32 { return self.n; }\n\n'
+              'fn q::Sq.label(): i32 { return self.n; }\n\n'
               'fn read<T: Label>(x: &T): i32 { return x.label(); }\n'
               'fn main(): i32 {\n    let a = A { n: 2 };\n    return read(&a);\n}\n')
         main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
-        expected=[position(text,text.index('label(self: &Self): i32;'),False),
-                  position(text,text.index('label(self: &Self): i32 { return self.n'),False),
-                  position(text,text.index('label(self: &u32)'),False),
-                  position(text,text.index('label(self: &q::Sq)'),False)]
-        for needle in ('label(); }','label(self: &Self): i32;'):
+        expected=[position(text,text.index('label(): i32;'),False),
+                  position(text,text.index('label(): i32 { return self.n'),False),
+                  position(text,text.index('label(): i32 { return 3'),False),
+                  position(text,text.index('q::Sq.label(): i32')+6,False)]
+        for needle in ('label(); }','label(): i32;'):
             with self.subTest(needle=needle):
                 got=client.result('textDocument/definition',{'textDocument':{'uri':uri(main)},
                     'position':position(text,text.index(needle)+1,False)})
                 self.assertEqual(sorted(tuple(g['range']['start'].values()) for g in got),
                                  sorted(tuple(p.values()) for p in expected))
-        got=(self.hover_at(client,main,text,'label(self: &Self): i32;') or {}).get('contents',{}).get('value','')
+        got=(self.hover_at(client,main,text,'label(): i32;') or {}).get('contents',{}).get('value','')
         self.assertIn('Requirement `label` of interface `Label`, met by 3 methods.',got)
-        for needle in ('label(self: &Self): i32 {','label(self: &u32)','label(self: &q::Sq)'):
+        for needle in ('label(): i32 { return self.n','label(): i32 { return 3','q::Sq.label(): i32'):
             with self.subTest(needle=needle):
-                got=(self.hover_at(client,main,text,needle) or {}).get('contents',{}).get('value','')
-                self.assertIn('Satisfies `Label.label`.',got)
+                got=(self.hover_at(client,main,text,needle,inside=6 if needle.startswith('q::') else 1) or {}).get('contents',{}).get('value','')
+                self.assertIn('Satisfies `Label::label`.',got)
         # Find-references from the requirement: every method meeting it (+ the declaration
         # when asked); from a bound call: its other uses and the methods.
-        for needle,declaration in (('label(self: &Self): i32;',False),('label(self: &Self): i32;',True),('label(); }',True)):
+        for needle,declaration in (('label(): i32;',False),('label(): i32;',True),('label(); }',True)):
             with self.subTest(needle=needle,declaration=declaration):
                 got=client.result('textDocument/references',{'textDocument':{'uri':uri(main)},
                     'position':position(text,text.index(needle)+1,False),'context':{'includeDeclaration':declaration}})
@@ -8302,14 +8302,14 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # (`u32 impl Show;`) and `type T.Name` / `type T.I.Name` names hover and go to the
         # interface (its `type Item;`); a `T.Item` projection lists the list-form types too.
         text=('module main;\n\n'
-              'interface Show { type Item; fn get(self: &Self): Self.Item; }\n'
-              'struct Holder<T> impl Show { v: i32; }\n'
-              'type Holder.Item = i32;\n'
-              'fn Holder.get(self: &Self): i32 { return self.v; }\n'
+              'interface Show { type Item; fn get(): Self::Item; }\n'
+              'struct Holder<T>: Show { v: i32; }\n'
+              'type Holder::Item = i32;\n'
+              'fn Holder.get(): i32 { return self.v; }\n'
               'u32 impl Show;\n'
-              'type u32.Show.Item = u8;\n'
-              'fn u32.get(self: &u32): u8 { return 1; }\n\n'
-              'fn pull<T: Show>(s: &T): T.Item { return s.get(); }\n'
+              'type u32::Show::Item = u8;\n'
+              'fn u32.get(): u8 { return 1; }\n\n'
+              'fn pull<T: Show>(s: &T): T::Item { return s.get(); }\n'
               'fn main(): i32 { return 0; }\n')
         main=self.write('main.agni',text)
         client=self.client()
@@ -8327,7 +8327,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 self.assertEqual(definition(needle)['range']['start'],interface)
         item=position(text,text.index('Item; fn get'),False)
         # The head as spelled (is1-c3 review): no internal `main.` prefix, `.Show` qualifier kept.
-        for needle,shown in (('Item = i32','type Holder.Item = i32\n'),('Item = u8','type u32.Show.Item = u8\n')):
+        for needle,shown in (('Item = i32','type Holder::Item = i32\n'),('Item = u8','type u32::Show::Item = u8\n')):
             with self.subTest(needle=needle):
                 got=(self.hover_at(client,main,text,needle) or {}).get('contents',{}).get('value','')
                 self.assertIn('```agni\n'+shown,got)
@@ -8340,10 +8340,10 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # Outline: the statement (named by its line) and both associated definitions.
         outline=client.result('textDocument/documentSymbol',{'textDocument':{'uri':uri(main)}})
         names={(s['name'],s['kind']) for s in outline[0]['children']}
-        self.assertTrue({('u32 impl Show',11),('Holder.Item',26),('u32.Item',26)}<=names,names)
+        self.assertTrue({('u32 impl Show',11),('Holder::Item',26),('u32::Show::Item',26)}<=names,names)
         # Root recheck: dropping the statement + its defs drops them from the projection.
-        fewer=text.replace('u32 impl Show;\n','').replace('type u32.Show.Item = u8;\n','')
-        fewer=fewer.replace('fn u32.get(self: &u32): u8 { return 1; }\n','')
+        fewer=text.replace('u32 impl Show;\n','').replace('type u32::Show::Item = u8;\n','')
+        fewer=fewer.replace('fn u32.get(): u8 { return 1; }\n','')
         self.assertEqual(self.recheck(client,main,fewer,2),[])
         projection=(self.hover_at(client,main,fewer,'Item {',inside=0) or {}).get('contents',{}).get('value','')
         self.assertIn(': `i32`',projection)
@@ -8355,14 +8355,14 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # interfaces in scope (`geo::Shape` through a whole-module import) and `unsafe`; after
         # `fn S.` the unmet requirements of S's conformances first, then S's methods.
         self.write('shapes/geometry.agni','module shapes::geometry;\n'
-                   'pub interface Shape { fn area(self: &Self): i32; }\ninterface Hidden { }\n')
+                   'pub interface Shape { fn area(): i32; }\ninterface Hidden { }\n')
         base=('module main;\nimport shapes::geometry as geo;\n\n'
-              'interface Label { fn label(self: &Self): i32; fn tag(self: &Self): i32; }\n'
-              'interface Named { fn name(self: &Self): i32; }\n'
-              'struct A impl Label, Named { n: i32; }\n'
-              'fn A.label(self: &Self): i32 { return self.n; }\n'
-              'fn A.tag(self: &Self): i32 { return 1; }\n'
-              'fn A.extra(self: &Self): i32 { return 2; }\n'
+              'interface Label { fn label(): i32; fn tag(): i32; }\n'
+              'interface Named { fn name(): i32; }\n'
+              'struct A: Label, Named { n: i32; }\n'
+              'fn A.label(): i32 { return self.n; }\n'
+              'fn A.tag(): i32 { return 1; }\n'
+              'fn A.extra(): i32 { return 2; }\n'
               '//SLOT\n'
               'fn main(): i32 { return 0; }\n')
         main=self.write('main.agni',base)
@@ -8399,10 +8399,10 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # signature (Self -> T, `Self.Name` kept), placed after the declaration; applying it
         # clears the error.
         text=('module main;\n\n'
-              'interface Draw { type Item; fn draw(self: &Self, other: &Self); fn get(self: &Self): Self.Item; }\n'
-              'struct Pad impl Draw {\n    n: i32;\n}\n'
-              'type Pad.Item = i32;\n'
-              'fn Pad.get(self: &Self): i32 { return self.n; }\n'
+              'interface Draw { type Item; fn draw(other: &Self); fn get(): Self::Item; }\n'
+              'struct Pad: Draw {\n    n: i32;\n}\n'
+              'type Pad::Item = i32;\n'
+              'fn Pad.get(): i32 { return self.n; }\n'
               'fn main(): i32 { return 0; }\n')
         main=self.write('main.agni',text)
         client=self.client()
@@ -8411,45 +8411,45 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         got=self.actions(client,main,text)
         self.assertIn('Add `fn Pad.draw` stub',got)
         fixed=self.applied(text,got['Add `fn Pad.draw` stub'][0])
-        self.assertIn('struct Pad impl Draw {\n    n: i32;\n}\n\nfn Pad.draw(self: &Pad, other: &Pad) {\n}\n',fixed)
+        self.assertIn('struct Pad: Draw {\n    n: i32;\n}\n\nfn Pad.draw(other: &Pad) {\n}\n',fixed)
         self.assertEqual(self.recheck(client,main,fixed,2),[])
-        # `Self.Item` stays (it resolves inside `fn T.m`).
-        missing=fixed.replace('fn Pad.get(self: &Self): i32 { return self.n; }\n','')
+        # `Self::Item` stays (it resolves inside `fn T.m`).
+        missing=fixed.replace('fn Pad.get(): i32 { return self.n; }\n','')
         self.assertEqual([d.get('code') for d in self.recheck(client,main,missing,3)],['E0412'])
         got=self.actions(client,main,missing)
-        self.assertIn('fn Pad.get(self: &Pad): Self.Item {\n}',self.applied(missing,got['Add `fn Pad.get` stub'][0]))
+        self.assertIn('fn Pad.get(): Self::Item {\n}',self.applied(missing,got['Add `fn Pad.get` stub'][0]))
         self.assertEqual(client.stop(),0)
 
     def test_is1_missing_requirement_imported_interface(self):
         self.write('shapes/drawing.agni',
-                   'module shapes::drawing; pub interface Draw<T> { fn draw(self: &Self, v: T); }\n')
+                   'module shapes::drawing; pub interface Draw<T> { fn draw(v: T); }\n')
         for use,bound in [('shapes::drawing::Draw as Paint','Paint'),
                           ('shapes::drawing as art','art::Draw')]:
             with self.subTest(use=use):
                 # An unrelated local declaration has the same name as the resolved interface.
                 text=('module main;\nimport '+use+';\n'
-                      'interface Draw { fn draw(self: &Self); }\n'
-                      'struct Pad impl '+bound+'<u8> { n: u8; }\nfn main() {}\n')
+                      'interface Draw { fn draw(); }\n'
+                      'struct Pad: '+bound+'<u8> { n: u8; }\nfn main() {}\n')
                 main=self.write('main.agni',text)
                 client=self.client()
                 client.open(main,text)
                 self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0412'])
                 got=self.actions(client,main,text)
                 fixed=self.applied(text,got['Add `fn Pad.draw` stub'][0])
-                self.assertIn('fn Pad.draw(self: &Pad, v: u8)',fixed)
+                self.assertIn('fn Pad.draw(v: u8)',fixed)
                 self.assertEqual(self.recheck(client,main,fixed,2),[])
                 self.assertEqual(client.stop(),0)
 
     def test_is1_stub_qualifies_foreign_types_before_generic_substitution(self):
         self.write('helper.agni','module helper; pub struct V { pub x:i32; } '
-                   'pub interface Draw<T> { fn draw(self: &Self, v: V, local: T); }\n')
+                   'pub interface Draw<T> { fn draw(v: V, local: T); }\n')
         for imports,bound,spelling in [
                 ('import helper as h;', 'h::Draw', 'h::V'),
                 ('import helper::Draw as Paint; import helper::V as Foreign;', 'Paint', 'Foreign'),
                 ('import helper::Draw as Paint;', 'Paint', None)]:
             with self.subTest(imports=imports):
                 text=('module main; '+imports+' struct V { pub y:i32; } '
-                      'struct Pad impl '+bound+'<V> { n:u8; } fn main() {}\n')
+                      'struct Pad: '+bound+'<V> { n:u8; } fn main() {}\n')
                 main=self.write('main.agni',text)
                 client=self.client()
                 client.open(main,text)
@@ -8457,7 +8457,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 got=self.actions(client,main,text)
                 if spelling:
                     fixed=self.applied(text,got['Add `fn Pad.draw` stub'][0])
-                    self.assertIn('fn Pad.draw(self: &Pad, v: '+spelling+', local: V)',fixed)
+                    self.assertIn('fn Pad.draw(v: '+spelling+', local: V)',fixed)
                     self.assertEqual(self.recheck(client,main,fixed,2),[])
                 else:
                     # The only visible V belongs to the caller.
@@ -8467,17 +8467,17 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_is1_stub_keeps_caller_paths_and_from_names(self):
         self.write('dep.agni','module dep; pub struct T {pub x: i32;}\n')
         for decl,imports,bound,signature,body in [
-                ('import dep::T as V; pub interface Draw<T> {fn draw(self: &Self, v: V, local: T);}',
-                 'import dep as d;', 'h::Draw<u8>', 'fn Pad.draw(self: &Pad, v: d::T, local: u8)', ''),
-                ('import dep as origin; pub interface Draw<T> {fn draw(self: &Self, v: origin::T, local: T);}',
-                 'import dep as d;', 'h::Draw<u8>', 'fn Pad.draw(self: &Pad, v: d::T, local: u8)', ''),
-                ('pub struct x {pub n:i32;} pub interface Draw {fn draw(self: &Self, x: &i32): &i32 from x;}',
-                 '', 'h::Draw', 'fn Pad.draw(self: &Pad, x: &i32): &i32 from x', 'return x;'),
-                ('pub interface Draw<T> {fn draw(self: &Self, T: &T): &T from T;}',
-                 '', 'h::Draw<i32>', 'fn Pad.draw(self: &Pad, T: &i32): &i32 from T', 'return T;')]:
+                ('import dep::T as V; pub interface Draw<T> {fn draw(v: V, local: T);}',
+                 'import dep as d;', 'h::Draw<u8>', 'fn Pad.draw(v: d::T, local: u8)', ''),
+                ('import dep as origin; pub interface Draw<T> {fn draw(v: origin::T, local: T);}',
+                 'import dep as d;', 'h::Draw<u8>', 'fn Pad.draw(v: d::T, local: u8)', ''),
+                ('pub struct x {pub n:i32;} pub interface Draw {fn draw(x: &i32): &i32 from x;}',
+                 '', 'h::Draw', 'fn Pad.draw(x: &i32): &i32 from x', 'return x;'),
+                ('pub interface Draw<T> {fn draw(T: &T): &T from T;}',
+                 '', 'h::Draw<i32>', 'fn Pad.draw(T: &i32): &i32 from T', 'return T;')]:
             with self.subTest(decl=decl):
                 self.write('helper.agni','module helper; '+decl+'\n')
-                text=('module main; '+imports+' import helper as h; struct Pad impl '+bound+
+                text=('module main; '+imports+' import helper as h; struct Pad: '+bound+
                       ' {n:u8;} fn main() {}\n')
                 main=self.write('main.agni',text)
                 client=self.client(folders=[self.root])
@@ -8492,15 +8492,15 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_is1_stub_nested_arguments_and_owner_scope(self):
         self.write('helper.agni','module helper; pub struct V {pub n:u8;} '
-                   'pub interface Draw<T> {fn draw(self: &Self, v: V, local: T);}\n')
+                   'pub interface Draw<T> {fn draw(v: V, local: T);}\n')
         for imports,decl,signature in [
-                ('import helper as h;', 'struct Pad impl h::Draw<Box<u8>> { n:u8; }',
-                 'fn Pad.draw(self: &Pad, v: h::V, local: Box<u8>)'),
-                ('import helper as h;', 'struct Pad<A> impl h::Draw<A> { n:A; }',
-                 'fn Pad.draw(self: &Self, v: h::V, local: A)'),
-                ('import helper as A;', 'struct Pad<A> impl A::Draw<A> { n:A; }', None),
+                ('import helper as h;', 'struct Pad: h::Draw<Box<u8>> { n:u8; }',
+                 'fn Pad.draw(v: h::V, local: Box<u8>)'),
+                ('import helper as h;', 'struct Pad<A>: h::Draw<A> { n:A; }',
+                 'fn Pad.draw(v: h::V, local: A)'),
+                ('import helper as A;', 'struct Pad<A>: A::Draw<A> { n:A; }', None),
                 ('import helper::Draw as Paint; import helper::V as A;',
-                 'struct Pad<A> impl Paint<A> { n:A; }', None)]:
+                 'struct Pad<A>: Paint<A> { n:A; }', None)]:
             with self.subTest(decl=decl):
                 text=('module main; '+imports+' struct Box<T> { n:T; } '+decl+' fn main() {}\n')
                 main=self.write('main.agni',text)
@@ -8519,33 +8519,33 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_is1_imported_requirement_members(self):
         self.write('helper.agni','module helper; pub type Count = i32; '
                    'pub interface Draw { type Val; const WIDTH: Count; '
-                   'fn draw(self: &Self, width: Count); }\n')
+                   'fn draw(width: Count); }\n')
         for imports,bound,visible in [
                 ('import helper as h;', 'h::Draw', 'h::Count'),
                 ('import helper::Draw as Paint; import helper::Count as N;', 'Paint', 'N'),
                 ('import helper::Draw as Paint;', 'Paint', None)]:
             with self.subTest(imports=imports):
                 text=('module main; '+imports+' type Count = bool; '
-                      'struct Pad impl '+bound+' {n:u8;} fn main() {}\n')
+                      'struct Pad: '+bound+' {n:u8;} fn main() {}\n')
                 main=self.write('main.agni',text)
                 client=self.client()
                 client.open(main,text)
                 self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0412'])
                 got=self.actions(client,main,text)
-                text=self.applied(text,got['Add `type Pad.Val` stub'][0])
-                self.assertIn('type Pad.Val = i32;',text)
+                text=self.applied(text,got['Add `type Pad::Val` stub'][0])
+                self.assertIn('type Pad::Val = i32;',text)
                 self.assertEqual([d['code'] for d in self.recheck(client,main,text,2)],['E0412'])
                 got=self.actions(client,main,text)
                 if visible:
-                    text=self.applied(text,got['Add `const Pad.WIDTH` stub'][0])
-                    self.assertIn('const Pad.WIDTH: '+visible+' = 0;',text)
+                    text=self.applied(text,got['Add `const Pad::WIDTH` stub'][0])
+                    self.assertIn('const Pad::WIDTH: '+visible+' = 0;',text)
                     self.assertEqual([d['code'] for d in self.recheck(client,main,text,3)],['E0412'])
                     got=self.actions(client,main,text)
                     text=self.applied(text,got['Add `fn Pad.draw` stub'][0])
-                    self.assertIn('fn Pad.draw(self: &Pad, width: '+visible+')',text)
+                    self.assertIn('fn Pad.draw(width: '+visible+')',text)
                     self.assertEqual(self.recheck(client,main,text,4),[])
                 else:
-                    self.assertNotIn('Add `const Pad.WIDTH` stub',got)
+                    self.assertNotIn('Add `const Pad::WIDTH` stub',got)
                 self.assertEqual(client.stop(),0)
 
     def test_is1_imported_constant_scalar_uses_resolved_alias(self):
@@ -8574,25 +8574,25 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 self.write('helper.agni','module helper; '+head+
                            ' pub interface Draw {const WIDTH: '+typename+';}\n')
                 text=('module main; import helper as h; '+imports+
-                      ' struct Pad impl h::Draw {n:u8;} fn main() {}\n')
+                      ' struct Pad: h::Draw {n:u8;} fn main() {}\n')
                 main=self.write('main.agni',text)
                 client=self.client()
                 client.open(main,text)
                 self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0412'])
                 got=self.actions(client,main,text)
                 if spelling:
-                    fixed=self.applied(text,got['Add `const Pad.WIDTH` stub'][0])
-                    self.assertIn('const Pad.WIDTH: '+spelling+';',fixed)
+                    fixed=self.applied(text,got['Add `const Pad::WIDTH` stub'][0])
+                    self.assertIn('const Pad::WIDTH: '+spelling+';',fixed)
                     self.assertEqual(self.recheck(client,main,fixed,2),[])
                 else:
-                    self.assertNotIn('Add `const Pad.WIDTH` stub',got)
+                    self.assertNotIn('Add `const Pad::WIDTH` stub',got)
                 self.assertEqual(client.stop(),0)
 
     def test_is1_optional_const_needs_a_visible_alias(self):
         self.write('helper.agni','module helper; pub type Count = i32?; '
                    'pub interface Draw { const WIDTH: Count; }\n')
         text=('module main; import helper::Draw as Paint; type Count = i32?; '
-              'struct Pad impl Paint {n:u8;} fn main() {}\n')
+              'struct Pad: Paint {n:u8;} fn main() {}\n')
         main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
@@ -8605,7 +8605,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # same stub (old: its message has no "define `fn ..`" hint -> no action), placed after
         # the statement; applying it clears the error.
         text=('module main;\n\n'
-              'interface Hash { fn hash(self: &Self): u64; }\n'
+              'interface Hash { fn hash(): u64; }\n'
               'u32 impl Hash;\n'
               'fn main(): i32 { return 0; }\n')
         main=self.write('main.agni',text)
@@ -8615,7 +8615,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         got=self.actions(client,main,text)
         self.assertIn('Add `fn u32.hash` stub',got)
         fixed=self.applied(text,got['Add `fn u32.hash` stub'][0])
-        self.assertIn('u32 impl Hash;\n\nfn u32.hash(self: &u32): u64 {\n}\n',fixed)
+        self.assertIn('u32 impl Hash;\n\nfn u32.hash(): u64 {\n}\n',fixed)
         # The stub body is empty (a `u64` result still needs a return); E0412 is gone.
         self.assertNotIn('E0412',[d.get('code') for d in self.recheck(client,main,fixed,2)])
         self.assertEqual(client.stop(),0)
@@ -8629,7 +8629,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             with self.subTest(target=target):
                 text=('module main;\n\n'
                       'struct Holder<T> { v: T; }\n'
-                      'interface Hash { fn hash(self: &Self): u64; }\n'
+                      'interface Hash { fn hash(): u64; }\n'
                       +target+' impl Hash;\n'
                       'fn main(): i32 { return 0; }\n')
                 main=self.write('main.agni',text)
@@ -8646,9 +8646,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # (`interface Hash {..} u32 impl Hash;`) got no stub (old rule: target starts its line);
         # an `a::B` path target keeps its `::` with blanks dropped.
         self.write('a.agni','module a;\npub struct B { v: u8; }\n')
-        for line,stub in (('interface Hash { fn hash(self: &Self): u64; } u32 impl Hash;',
+        for line,stub in (('interface Hash { fn hash(): u64; } u32 impl Hash;',
                            'Add `fn u32.hash` stub'),
-                          ('interface Hash { fn hash(self: &Self): u64; }\na :: B impl Hash;',
+                          ('interface Hash { fn hash(): u64; }\na :: B impl Hash;',
                            'Add `fn a::B.hash` stub')):
             with self.subTest(line=line):
                 text=('module main;\nimport a;\n\n'+line+'\n'
@@ -8668,10 +8668,10 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # lands after `fn` and substitutes the interface's arguments; completion inside an
         # open `<` of a list item is no interface slot.
         text=('module main;\n\n'
-              'interface Into<T> { fn f(self: &Self): T; }\n'
+              'interface Into<T> { fn f(): T; }\n'
               'interface Tag<T> { }\n'
-              'struct Wrap<T> impl Tag<T> { v: T; }\n'
-              'struct Pad impl Into<u8> { n: u8; }\n'
+              'struct Wrap<T>: Tag<T> { v: T; }\n'
+              'struct Pad: Into<u8> { n: u8; }\n'
               'fn main(): i32 { return 0; }\n')
         main=self.write('main.agni',text)
         client=self.client()
@@ -8681,7 +8681,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         at=text.index('Tag<T> {',text.index('struct Wrap'))+4
         got=client.result('textDocument/definition',{'textDocument':{'uri':uri(main)},'position':position(text,at,False)})
         got=got[0] if isinstance(got,list) else got
-        self.assertEqual(got['range']['start'],position(text,text.index('T> impl'),False))
+        self.assertEqual(got['range']['start'],position(text,text.index('T>: Tag'),False))
         hover=client.result('textDocument/hover',{'textDocument':{'uri':uri(main)},'position':position(text,at,False)})
         self.assertNotIn('interface Tag',(hover or {}).get('contents',{}).get('value',''))
         # The interface path itself still hovers the interface.
@@ -8690,8 +8690,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         actions=self.actions(client,main,text)
         self.assertIn('Add `fn Pad.f` stub',actions)
         fixed=self.applied(text,actions['Add `fn Pad.f` stub'][0])
-        self.assertIn('struct Pad impl Into<u8> { n: u8; }\n\nfn Pad.f(self: &Pad): u8 {\n}\n',fixed)
-        slot=text.replace('fn main','struct B impl Into<u8, \nfn main')
+        self.assertIn('struct Pad: Into<u8> { n: u8; }\n\nfn Pad.f(): u8 {\n}\n',fixed)
+        slot=text.replace('fn main','struct B: Into<u8, \nfn main')
         offset=slot.index('Into<u8, ')+9
         client.notify('textDocument/didChange',{'textDocument':{'uri':uri(main),'version':2},
                                                 'contentChanges':[{'text':slot}]})
@@ -8706,9 +8706,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # name (type positions only). An `unsafe I<A>` item never reaches E0412 today (E0102
         # first, D703), so its c.span match has no LSP test.
         text=('module main;\n\n'
-              'interface Into<T> { fn f(self: &Self, T: T): T; }\n'
-              'struct T impl Into<u8> { n: u8; }\n'
-              'struct Pad impl Into<i64> { n: u8; }\n'
+              'interface Into<T> { fn f(T: T): T; }\n'
+              'struct T: Into<u8> { n: u8; }\n'
+              'struct Pad: Into<i64> { n: u8; }\n'
               'fn main(): i32 { return 0; }\n')
         main=self.write('main.agni',text)
         client=self.client()
@@ -8716,10 +8716,10 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertIn('E0412',[d.get('code') for d in errors(client.diagnostics(main))])
         got=self.actions(client,main,text)
         self.assertIn('Add `fn T.f` stub',got)
-        self.assertIn('struct T impl Into<u8> { n: u8; }\n\nfn T.f(self: &T, T: u8): u8 {\n}\n',
+        self.assertIn('struct T: Into<u8> { n: u8; }\n\nfn T.f(T: u8): u8 {\n}\n',
                       self.applied(text,got['Add `fn T.f` stub'][0]))
         self.assertIn('Add `fn Pad.f` stub',got)
-        self.assertIn('fn Pad.f(self: &Pad, T: i64): i64 {\n}\n',
+        self.assertIn('fn Pad.f(T: i64): i64 {\n}\n',
                       self.applied(text,got['Add `fn Pad.f` stub'][0]))
         self.assertEqual(client.stop(),0)
 
@@ -8728,15 +8728,15 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # named like the interface parameter (`Self.T`) stays a projection. Old (no skip):
         # `v: Self.i64`.
         text=('module main;\n\n'
-              'interface Into<T> { type T; fn f(self: &Self, v: Self.T): T; }\n'
-              'struct Pad impl Into<i64> { n: u8; }\ntype Pad.T = u8;\n'
+              'interface Into<T> { type T; fn f(v: Self::T): T; }\n'
+              'struct Pad: Into<i64> { n: u8; }\ntype Pad::T = u8;\n'
               'fn main(): i32 { return 0; }\n')
         main=self.write('main.agni',text)
         client=self.client()
         client.open(main,text)
         self.assertIn('E0412',[d.get('code') for d in errors(client.diagnostics(main))])
         got=self.actions(client,main,text)
-        self.assertIn('fn Pad.f(self: &Pad, v: Self.T): i64 {\n}\n',
+        self.assertIn('fn Pad.f(v: Self::T): i64 {\n}\n',
                       self.applied(text,got['Add `fn Pad.f` stub'][0]))
         self.assertEqual(client.stop(),0)
 
@@ -9041,14 +9041,14 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         project=self.root/'calls'
         subprocess.run([str(TOOL),'new',str(project)],check=True,capture_output=True,timeout=60*SCALE)
         main=project/'src/main.agni'
-        text=('module main;\n\nstruct Point {\n    x: i32;\n}\n\nfn Point.get(self: &Point): i32 {\n'
+        text=('module main;\n\nstruct Point {\n    x: i32;\n}\n\nfn Point.get(): i32 {\n'
               '    return self.x;\n}\n\nfn main(): i32 {\n    let p = Point { x: 1 };\n'
               '    let s = "\U0001F600"; return p.get();\n}\n')
         main.write_text(text,encoding='utf-8')
         client=self.client(folders=[self.root])
         client.open(main,text)
         self.assertEqual(errors(client.diagnostics(main)),[])
-        index=text.index('get(self')
+        index=text.index('get()')
         items=client.result('textDocument/prepareCallHierarchy',{'textDocument':{'uri':uri(main)},
                                                                  'position':position(text,index,False)})
         self.assertEqual(len(items),1,items)
@@ -9160,12 +9160,12 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             'import std::string::StringView;\n\n'
             '/// Quantizes an unsigned field to `bits` bits.\n'
             '@meta::annotation("field")\n'
-            'pub struct Bits impl Copy {\n'
+            'pub struct Bits: Copy {\n'
             '    pub bits: u8;\n'
             '}\n\n'
             '/// Descriptive tag annotation.\n'
             '@meta::annotation("struct", "fn")\n'
-            'pub ref struct Tag impl Copy {\n'
+            'pub ref struct Tag: Copy {\n'
             '    pub label: StringView = "v1";\n'
             '}\n'
         )
@@ -9235,26 +9235,26 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             'module net;\n\n'
             'import std::string::StringView;\n\n'
             '@meta::annotation("field")\n'
-            'pub struct Bits impl Copy {\n'
+            'pub struct Bits: Copy {\n'
             '    pub bits: u8;\n'
             '}\n\n'
             '@meta::annotation("struct")\n'
-            'pub ref struct Wire impl Copy {\n'
+            'pub ref struct Wire: Copy {\n'
             '    pub tag: StringView = "v1";\n'
             '}\n\n'
             '@meta::annotation("enum")\n'
-            'pub struct EnumTag impl Copy {}\n\n'
+            'pub struct EnumTag: Copy {}\n\n'
             '@meta::annotation("variant")\n'
-            'pub struct VarTag impl Copy {}\n\n'
+            'pub struct VarTag: Copy {}\n\n'
             '@meta::annotation("fn")\n'
-            'pub struct FnTag impl Copy {}\n'
+            'pub struct FnTag: Copy {}\n'
         )
         net_path = self.write('net.agni', net_text)
         self.write('app/task.agni', (
             'module app::task;\n'
             'pub import net::FnTag as no_share;\n'
-            '@meta::annotation("fn") pub struct local impl Copy {}\n'
-            '@meta::annotation("fn") pub struct Trace impl Copy {}\n'
+            '@meta::annotation("fn") pub struct local: Copy {}\n'
+            '@meta::annotation("fn") pub struct Trace: Copy {}\n'
         ))
         main_text = (
             'module main;\n\n'
@@ -9463,7 +9463,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             '    events: i32;\n'
             '    velocities: i32;\n'
             '}\n'
-            'pub fn World.step(self: &mut World): i32 {\n'
+            'pub mut fn World.step(): i32 {\n'
             '    self.events += 1;\n'
             '    return self.velocities;\n'
             '}\n'

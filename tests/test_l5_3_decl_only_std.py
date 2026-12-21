@@ -66,7 +66,7 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
             "module main;\n"
             "import std::uuid::Uuid;\n"
             "fn main(): i32 {\n"
-            "    let u = Uuid.nil();\n"
+            "    let u = Uuid::nil();\n"
             "    if (u.is_nil()) { return 0; }\n"
             "    return 1;\n"
             "}\n"
@@ -211,7 +211,7 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
             "module main;\n"
             "import std::uuid::Uuid;\n"
             "fn main(): i32 {\n"
-            "    let u = Uuid.nil(1);\n"
+            "    let u = Uuid::nil(1);\n"
             "    return if u.is_nil() { 0 } else { 1 };\n"
             "}\n"
         )

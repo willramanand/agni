@@ -20,7 +20,7 @@ struct Queue {
     len: usize;
 }
 
-fn Queue.push(self: &mut Queue, event: Event) {
+mut fn Queue.push(event: Event) {
     if (self.len < EVENTS) {
         self.items[self.len] = event;
         self.len += 1;
@@ -32,7 +32,7 @@ struct World {
     events: Queue;
 }
 
-fn World.emit(self: &mut World, event: Event) {
+mut fn World.emit(event: Event) {
     self.events.push(event);
 }
 

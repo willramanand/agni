@@ -11,7 +11,7 @@ pub struct Cell {
     hidden: i32;
 }
 
-pub(pkg) fn Cell.peek(self: &Cell): i32 {
+pub(pkg) fn Cell.peek(): i32 {
     return self.raw + self.hidden;
 }
 

@@ -112,20 +112,20 @@ import std::hash::Hash;
 import std::ops;
 import std::string::String;
 
-struct Empty impl ops::Eq, Hash, ops::Order {}
+struct Empty: ops::Eq, Hash, ops::Order {}
 
-struct Inner impl ops::Eq, Hash, ops::Order {
+struct Inner: ops::Eq, Hash, ops::Order {
     pub tag: u16;
     secret: i32;
 }
 
-struct Outer impl ops::Eq, Hash, ops::Order {
+struct Outer: ops::Eq, Hash, ops::Order {
     inner: Inner;
     name: String;
     pub weight: i32;
 }
 
-c struct CPair impl ops::Eq, Hash, ops::Order {
+c struct CPair: ops::Eq, Hash, ops::Order {
     pub x: u32;
     pub y: u32;
 }
@@ -159,9 +159,9 @@ fn main(): i32 {
         return 5;
     }
 
-    let a = Outer { inner: Inner { tag: 1, secret: 2 }, name: String.from("alpha"), weight: 10 };
-    let b = Outer { inner: Inner { tag: 1, secret: 2 }, name: String.from("alpha"), weight: 10 };
-    let c = Outer { inner: Inner { tag: 1, secret: 2 }, name: String.from("beta"), weight: 1 };
+    let a = Outer { inner: Inner { tag: 1, secret: 2 }, name: String::from("alpha"), weight: 10 };
+    let b = Outer { inner: Inner { tag: 1, secret: 2 }, name: String::from("alpha"), weight: 10 };
+    let c = Outer { inner: Inner { tag: 1, secret: 2 }, name: String::from("beta"), weight: 1 };
     if (a != b || a == c || !(a < c)) {
         return 6;
     }
@@ -175,7 +175,7 @@ fn main(): i32 {
         return 8;
     }
 
-    var map = Map<Inner, i32>.new();
+    var map = Map<Inner, i32>::new();
     discard map.insert(Inner { tag: 2, secret: 100 }, 42);
     discard map.insert(Inner { tag: 2, secret: 200 }, 84);
     if let got = map.get(&Inner { tag: 2, secret: 200 }) {
@@ -211,24 +211,24 @@ import std::hash::Hash;
 import std::ops;
 import std::string::String;
 
-enum Color impl ops::Eq, Hash, ops::Order {
+enum Color: ops::Eq, Hash, ops::Order {
     red,
     green,
     blue,
 }
 
-enum Event impl ops::Eq, Hash, ops::Order {
+enum Event: ops::Eq, Hash, ops::Order {
     none,
     tick { seq: u32 },
     msg { channel: u8, label: String },
 }
 
-enum CustomEq impl ops::Eq, Hash, ops::Order {
+enum CustomEq: ops::Eq, Hash, ops::Order {
     a { code: i32, ignored: i32 },
     b { code: i32, ignored: i32 },
 }
 
-fn CustomEq.eq(self: &Self, other: &Self): bool {
+fn CustomEq.eq(other: &Self): bool {
     match (*self) {
         .a { code: x, ignored: _ } => {
             match (*other) {
@@ -246,23 +246,23 @@ fn CustomEq.eq(self: &Self, other: &Self): bool {
 }
 
 fn main(): i32 {
-    if (Color.red != Color.red || Color.red == Color.green) {
+    if (Color::red != Color::red || Color::red == Color::green) {
         return 1;
     }
-    if (!(Color.red < Color.green) || !(Color.green < Color.blue) || Color.blue <= Color.red) {
+    if (!(Color::red < Color::green) || !(Color::green < Color::blue) || Color::blue <= Color::red) {
         return 2;
     }
-    if (hash::hash_one(1, 2, &Color.red) != hash::hash_one(1, 2, &Color.red) ||
-        hash::hash_one(1, 2, &Color.red) == hash::hash_one(1, 2, &Color.blue)) {
+    if (hash::hash_one(1, 2, &Color::red) != hash::hash_one(1, 2, &Color::red) ||
+        hash::hash_one(1, 2, &Color::red) == hash::hash_one(1, 2, &Color::blue)) {
         return 3;
     }
 
-    let e0 = Event.none;
-    let e1 = Event.tick { seq: 0 };
-    let e2 = Event.tick { seq: 5 };
-    let e3 = Event.msg { channel: 1, label: String.from("hi") };
-    let e4 = Event.msg { channel: 1, label: String.from("hi") };
-    let e5 = Event.msg { channel: 2, label: String.from("aa") };
+    let e0 = Event::none;
+    let e1 = Event::tick { seq: 0 };
+    let e2 = Event::tick { seq: 5 };
+    let e3 = Event::msg { channel: 1, label: String::from("hi") };
+    let e4 = Event::msg { channel: 1, label: String::from("hi") };
+    let e5 = Event::msg { channel: 2, label: String::from("aa") };
 
     if (e0 == e1 || e1 == e2 || e3 != e4 || e4 == e5) {
         return 4;
@@ -278,9 +278,9 @@ fn main(): i32 {
         return 6;
     }
 
-    var map = Map<Event, i32>.new();
-    discard map.insert(Event.msg { channel: 7, label: String.from("k") }, 123);
-    if let v = map.get(&Event.msg { channel: 7, label: String.from("k") }) {
+    var map = Map<Event, i32>::new();
+    discard map.insert(Event::msg { channel: 7, label: String::from("k") }, 123);
+    if let v = map.get(&Event::msg { channel: 7, label: String::from("k") }) {
         if (*v != 123) {
             return 7;
         }
@@ -289,8 +289,8 @@ fn main(): i32 {
     }
 
     // Custom Eq overrides default while Order & Hash keep default bodies.
-    let ca = CustomEq.a { code: 5, ignored: 1 };
-    let cb = CustomEq.a { code: 5, ignored: 99 };
+    let ca = CustomEq::a { code: 5, ignored: 1 };
+    let cb = CustomEq::a { code: 5, ignored: 99 };
     if (ca != cb || !(ca < cb)) {
         return 9;
     }
@@ -312,7 +312,7 @@ import std::ops;
 
 enum Perm { read, write, exec }
 
-struct PipelineKey impl ops::Eq {
+struct PipelineKey: ops::Eq {
     perms: Flags<Perm>;
     stage: u32;
 }
@@ -323,7 +323,7 @@ enum OpCode: u16 impl ops::Eq, Hash, ops::Order {
     close = 30,
 }
 
-struct Pair<T: ops::Eq> impl ops::Eq {
+struct Pair<T: ops::Eq>: ops::Eq {
     pub first: T;
     pub second: T;
 }
@@ -331,7 +331,7 @@ struct Pair<T: ops::Eq> impl ops::Eq {
 Pair<T: ops::Eq + ops::Order> impl ops::Order;
 Pair<T: ops::Eq + Hash> impl Hash;
 
-enum Maybe<T: ops::Eq> impl ops::Eq {
+enum Maybe<T: ops::Eq>: ops::Eq {
     nothing,
     just { value: T },
 }
@@ -339,7 +339,7 @@ enum Maybe<T: ops::Eq> impl ops::Eq {
 Maybe<T: ops::Eq + Hash> impl Hash;
 Maybe<T: ops::Eq + ops::Order> impl ops::Order;
 
-struct Dual impl ops::Eq<Other> {
+struct Dual: ops::Eq<Other> {
     x: i32;
 }
 
@@ -347,7 +347,7 @@ struct Other {
     y: i32;
 }
 
-fn Dual.ops::Eq<Other>.eq(self: &Self, other: &Other): bool {
+fn Dual::ops::Eq<Other>.eq(other: &Other): bool {
     return self.x == other.y;
 }
 
@@ -363,12 +363,12 @@ fn main(): i32 {
         return 3;
     }
 
-    if (OpCode.ping == OpCode.pong || !(OpCode.ping < OpCode.pong) || !(OpCode.pong < OpCode.close)) {
+    if (OpCode::ping == OpCode::pong || !(OpCode::ping < OpCode::pong) || !(OpCode::pong < OpCode::close)) {
         return 4;
     }
-    var cmap = Map<OpCode, i32>.new();
-    discard cmap.insert(OpCode.pong, 77);
-    if let ov = cmap.get(&OpCode.pong) {
+    var cmap = Map<OpCode, i32>::new();
+    discard cmap.insert(OpCode::pong, 77);
+    if let ov = cmap.get(&OpCode::pong) {
         if (*ov != 77) {
             return 5;
         }
@@ -382,9 +382,9 @@ fn main(): i32 {
         return 7;
     }
 
-    let m1 = Maybe<i32>.just { value: 9 };
-    let m2 = Maybe<i32>.just { value: 12 };
-    if (Maybe<i32>.nothing == m1 || !(Maybe<i32>.nothing < m1) || !(m1 < m2)) {
+    let m1 = Maybe<i32>::just { value: 9 };
+    let m2 = Maybe<i32>::just { value: 12 };
+    if (Maybe<i32>::nothing == m1 || !(Maybe<i32>::nothing < m1) || !(m1 < m2)) {
         return 8;
     }
 
@@ -407,7 +407,7 @@ fn main(): i32 {
 module main;
 import std::ops;
 struct NoEq { v: i32; }
-struct Bad impl ops::Eq {
+struct Bad: ops::Eq {
     inner: NoEq;
 }
 fn main() {}
@@ -423,7 +423,7 @@ fn main() {}
 module main;
 import std::hash::Hash;
 struct NoHash { v: i32; }
-struct Bad impl Hash {
+struct Bad: Hash {
     key: NoHash;
 }
 fn main() {}
@@ -438,7 +438,7 @@ fn main() {}
             """
 module main;
 import std::ops;
-struct Bad impl ops::Eq, ops::Order {
+struct Bad: ops::Eq, ops::Order {
     score: f64;
 }
 fn main() {}
@@ -454,7 +454,7 @@ fn main() {}
 module main;
 import std::ops;
 struct NoEq { v: i32; }
-enum Bad impl ops::Eq {
+enum Bad: ops::Eq {
     ok_var,
     bad_var { payload: NoEq },
 }
@@ -470,7 +470,7 @@ fn main() {}
             """
 module main;
 import std::ops;
-enum Bad impl ops::Eq, ops::Order {
+enum Bad: ops::Eq, ops::Order {
     first,
     second { flag: bool },
 }
@@ -487,7 +487,7 @@ fn main() {}
 module main;
 import std::ops;
 struct Other { y: i32; }
-struct Bad impl ops::Eq<Other> {
+struct Bad: ops::Eq<Other> {
     x: i32;
 }
 fn main() {}
@@ -502,7 +502,7 @@ fn main() {}
             """
 module main;
 enum PlainEnum { a, b }
-fn main(): bool { return PlainEnum.a == PlainEnum.b; }
+fn main(): bool { return PlainEnum::a == PlainEnum::b; }
 """,
             "E0102",
             "ops::Eq",
@@ -514,7 +514,7 @@ fn main(): bool { return PlainEnum.a == PlainEnum.b; }
             """
 module main;
 import std::ops;
-c union BadUnion impl ops::Eq {
+c union BadUnion: ops::Eq {
     a: i32;
     b: f32;
 }
@@ -530,7 +530,7 @@ fn main() {}
 module main;
 import std::ops;
 struct NoEq { x: i32; }
-struct Wrap<T> impl ops::Eq { val: T; }
+struct Wrap<T>: ops::Eq { val: T; }
 fn main(): bool {
     let a = Wrap{val: NoEq{x: 1}};
     let b = Wrap{val: NoEq{x: 1}};
@@ -549,7 +549,7 @@ module main;
 import std::meta;
 import std::ops;
 interface Mix<Rhs = Self> {
-    fn mix(self: &Self, other: &Rhs): bool {
+    fn mix(other: &Rhs): bool {
         let p: &Self = other;
         const for <linear ref F: ops::Eq> (f in meta::fields<Self>()) {
             discard (f.get(self) == f.get(p));
@@ -563,7 +563,7 @@ interface Mix<Rhs = Self> {
     }
 }
 struct Other { y: i32; }
-struct Bad impl Mix<Other> {
+struct Bad: Mix<Other> {
     x: i32;
 }
 fn main() {}
@@ -580,7 +580,7 @@ import std::meta;
 import std::ops;
 
 pub interface Codec {
-    fn tag_sum(self: &Self): i32 {
+    fn tag_sum(): i32 {
         const for <linear ref F: ops::Eq> (f in meta::fields<Self>()) {
             if (f.get(self) != f.get(self)) {
                 return 1;
@@ -604,7 +604,7 @@ import std::meta;
 import std::ops;
 
 pub interface Codec {
-    fn tag_sum_b(self: &Self): i32 {
+    fn tag_sum_b(): i32 {
         const for <linear ref F: ops::Eq> (f in meta::fields<Self>()) {
             if (f.get(self) != f.get(self)) {
                 return 2;
@@ -629,16 +629,16 @@ import std::ops;
 import mod_a;
 import mod_b;
 
-struct Wrap<T> impl ops::Eq {
+struct Wrap<T>: ops::Eq {
     val: T;
 }
 
-struct Both impl mod_a::Codec, mod_b::Codec {
+struct Both: mod_a::Codec, mod_b::Codec {
     x: i32;
     y: i32;
 }
 
-enum Kind impl mod_a::Codec, mod_b::Codec {
+enum Kind: mod_a::Codec, mod_b::Codec {
     alpha,
     beta { x: i32 },
 }
@@ -654,7 +654,7 @@ fn main(): i32 {
     if (b.tag_sum() != 12 || b.tag_sum_b() != 24) {
         return 2;
     }
-    let k = Kind.beta { x: 3 };
+    let k = Kind::beta { x: 3 };
     if (k.tag_sum() != 110 || k.tag_sum_b() != 220) {
         return 3;
     }

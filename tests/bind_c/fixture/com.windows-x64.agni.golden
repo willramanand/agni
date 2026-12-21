@@ -47,7 +47,7 @@ pub c struct ICounterVtbl {
 
 /// SAFETY(ffi): The sealed interface belongs to a live COM object, its IID is
 /// IID_ICounter from the bound headers; the vtable pointer comes first.
-pub struct ICounter impl unsafe com::Interface {
+pub struct ICounter: unsafe com::Interface {
     lpVtbl: const ICounterVtbl*;
     com_seal: com::Sealed;
 }
@@ -99,7 +99,7 @@ pub c struct IMidlVtbl {
 
 /// SAFETY(ffi): The sealed interface belongs to a live COM object, its IID is
 /// IID_IMidl from the bound headers; the vtable pointer comes first.
-pub struct IMidl impl unsafe com::Interface {
+pub struct IMidl: unsafe com::Interface {
     lpVtbl: const IMidlVtbl*;
     com_seal: com::Sealed;
 }
@@ -136,7 +136,7 @@ pub c struct ISizedVtbl {
 
 /// SAFETY(ffi): The sealed interface belongs to a live COM object, its IID is
 /// IID_ISized from the bound headers; the vtable pointer comes first.
-pub struct ISized impl unsafe com::Interface {
+pub struct ISized: unsafe com::Interface {
     lpVtbl: const ISizedVtbl*;
     com_seal: com::Sealed;
 }
@@ -160,19 +160,19 @@ pub c struct ITextVtbl {
 
 /// SAFETY(ffi): The sealed interface belongs to a live COM object, its IID is
 /// IID_IText from the bound headers; the vtable pointer comes first.
-pub struct IText impl unsafe com::Interface {
+pub struct IText: unsafe com::Interface {
     lpVtbl: const ITextVtbl*;
     com_seal: com::Sealed;
 }
 
-pub fn ICounter.iid(): com::Guid {
+pub fn ICounter::iid(): com::Guid {
     return com::Guid { data1: 0x11223344, data2: 0x5566, data3: 0x7788, data4: [0x1, 0x2, 0x3, 0x4, 0x5, 0x6, 0x7, 0x8] };
 }
 
 /// SAFETY(ffi): test twin: refcounts are touched only by the thread holding the reference
 ICounter impl unsafe Transfer;
 
-pub fn ICounter.Add(self: &ICounter, n: c_int, total: &mut c_int) fails com::HResult {
+pub fn ICounter.Add(n: c_int, total: &mut c_int) fails com::HResult {
     /// SAFETY(ffi): The sealed receiver is live. Each argument is a value or a
     /// reference the selected vtable slot may access for this call.
     unsafe {
@@ -182,7 +182,7 @@ pub fn ICounter.Add(self: &ICounter, n: c_int, total: &mut c_int) fails com::HRe
     return ok();
 }
 
-pub fn ICounter.Poll(self: &ICounter): com::HResult fails com::HResult {
+pub fn ICounter.Poll(): com::HResult fails com::HResult {
     /// SAFETY(ffi): The sealed receiver is live. Each argument is a value or a
     /// reference the selected vtable slot may access for this call.
     unsafe {
@@ -191,29 +191,29 @@ pub fn ICounter.Poll(self: &ICounter): com::HResult fails com::HResult {
     }
 }
 
-pub fn ICounter.GetPair(self: &ICounter, scale: c_int): Pair {
+pub fn ICounter.GetPair(scale: c_int): Pair {
     /// SAFETY(ffi): The sealed receiver is live. Each argument is a value or a
     /// reference the selected vtable slot may access for this call.
     unsafe {
         let com_this = com::this_ptr(self);
-        var com_ret = memory::Uninit<Pair>.new();
+        var com_ret = memory::Uninit<Pair>::new();
         ((*self.lpVtbl).GetPair)(com_this, com_ret.as_mut_ptr(), scale);
         return com_ret.assume_init();
     }
 }
 
-pub fn ICounter.GetDesc(self: &ICounter): Desc {
+pub fn ICounter.GetDesc(): Desc {
     /// SAFETY(ffi): The sealed receiver is live. Each argument is a value or a
     /// reference the selected vtable slot may access for this call.
     unsafe {
         let com_this = com::this_ptr(self);
-        var com_ret = memory::Uninit<Desc>.new();
+        var com_ret = memory::Uninit<Desc>::new();
         ((*self.lpVtbl).GetDesc)(com_this, com_ret.as_mut_ptr());
         return com_ret.assume_init();
     }
 }
 
-pub fn ICounter.Count(self: &ICounter): UINT {
+pub fn ICounter.Count(): UINT {
     /// SAFETY(ffi): The sealed receiver is live. Each argument is a value or a
     /// reference the selected vtable slot may access for this call.
     unsafe {
@@ -222,7 +222,7 @@ pub fn ICounter.Count(self: &ICounter): UINT {
     }
 }
 
-pub fn ICounter.Reset(self: &ICounter) {
+pub fn ICounter.Reset() {
     /// SAFETY(ffi): The sealed receiver is live. Each argument is a value or a
     /// reference the selected vtable slot may access for this call.
     unsafe {
@@ -231,62 +231,62 @@ pub fn ICounter.Reset(self: &ICounter) {
     }
 }
 
-pub fn ICounter.Clone(self: &ICounter): com::Com<ICounter> fails com::HResult {
+pub fn ICounter.Clone(): com::Com<ICounter> fails com::HResult {
     /// SAFETY(ffi): The sealed receiver is live. Each argument is a value or a
     /// reference the selected vtable slot may access for this call.
     unsafe {
         let com_this = com::this_ptr(self);
         var com_out: ICounter*? = null;
         let com_hr = ((*self.lpVtbl).Clone)(com_this, com::out_slot(&mut com_out));
-        return com::Com<ICounter>.adopt_ptr(com_hr, com_out);
+        return com::Com<ICounter>::adopt_ptr(com_hr, com_out);
     }
 }
 
-pub fn ICounter.Query<U: com::Interface>(self: &ICounter, tag: c_int): com::Com<U> fails com::HResult {
+pub fn ICounter.Query<U: com::Interface>(tag: c_int): com::Com<U> fails com::HResult {
     /// SAFETY(ffi): The sealed receiver is live. Each argument is a value or a
     /// reference the selected vtable slot may access for this call.
     unsafe {
         let com_this = com::this_ptr(self);
-        let com_iid = U.iid();
+        let com_iid = U::iid();
         var com_out: void*? = null;
         let com_hr = ((*self.lpVtbl).Query)(com_this, tag, &raw com_iid, com::void_slot(&mut com_out));
-        return com::Com<U>.adopt_out(com_hr, com_out);
+        return com::Com<U>::adopt_out(com_hr, com_out);
     }
 }
 
 /// `ICounter` implemented in Agni: one method per vtable slot after IUnknown's, with
 /// the slot's raw C parameters (the callers are foreign code: check every pointer).
-/// `ICounter.implement(value)` makes an object.
+/// `ICounter::implement(value)` makes an object.
 pub interface ICounterImpl {
-    fn Add(self: &Self, n: c_int, total: c_int*?): HRESULT;
-    fn Poll(self: &Self): HRESULT;
-    fn GetPair(self: &Self, result: Pair*, scale: c_int): Pair*;
-    fn GetDesc(self: &Self, RetVal: Desc*?): Desc*?;
-    fn Count(self: &Self): UINT;
-    fn Reset(self: &Self);
-    fn Clone(self: &Self, ppCounter: ICounter**?): HRESULT;
-    fn Query(self: &Self, tag: c_int, riid: REFIID?, ppv: void**?): HRESULT;
+    fn Add(n: c_int, total: c_int*?): HRESULT;
+    fn Poll(): HRESULT;
+    fn GetPair(result: Pair*, scale: c_int): Pair*;
+    fn GetDesc(RetVal: Desc*?): Desc*?;
+    fn Count(): UINT;
+    fn Reset();
+    fn Clone(ppCounter: ICounter**?): HRESULT;
+    fn Query(tag: c_int, riid: REFIID?, ppv: void**?): HRESULT;
 }
 
 extern C fn ICounter_impl_QueryInterface<T: ICounterImpl + Share + Transfer>(this_: ICounter*, riid: REFIID?, ppvObject: void**?): HRESULT {
-    let iids: com::Guid[1] = [ICounter.iid()];
+    let iids: com::Guid[1] = [ICounter::iid()];
     /// SAFETY(ffi): COM calls a slot with this object's own interface pointer.
     unsafe {
-        return com::Object<ICounterVtbl, T>.query(this_, riid, ppvObject, &iids);
+        return com::Object<ICounterVtbl, T>::query(this_, riid, ppvObject, &iids);
     }
 }
 
 extern C fn ICounter_impl_AddRef<T: ICounterImpl + Share + Transfer>(this_: ICounter*): ULONG {
     /// SAFETY(ffi): COM calls a slot with this object's own interface pointer.
     unsafe {
-        return com::Object<ICounterVtbl, T>.add_ref(this_);
+        return com::Object<ICounterVtbl, T>::add_ref(this_);
     }
 }
 
 extern C fn ICounter_impl_Release<T: ICounterImpl + Share + Transfer>(this_: ICounter*): ULONG {
     /// SAFETY(ffi): COM calls a slot with this object's own interface pointer.
     unsafe {
-        return com::Object<ICounterVtbl, T>.release(this_);
+        return com::Object<ICounterVtbl, T>::release(this_);
     }
 }
 
@@ -294,7 +294,7 @@ extern C fn ICounter_impl_Add<T: ICounterImpl + Share + Transfer>(this_: ICounte
     /// SAFETY(ffi): COM calls a slot with this object's own interface pointer, holding a
     /// reference for the call.
     unsafe {
-        return (*com::Object<ICounterVtbl, T>.value_of(this_)).Add(n, total);
+        return (*com::Object<ICounterVtbl, T>::value_of(this_)).Add(n, total);
     }
 }
 
@@ -302,7 +302,7 @@ extern C fn ICounter_impl_Poll<T: ICounterImpl + Share + Transfer>(this_: ICount
     /// SAFETY(ffi): COM calls a slot with this object's own interface pointer, holding a
     /// reference for the call.
     unsafe {
-        return (*com::Object<ICounterVtbl, T>.value_of(this_)).Poll();
+        return (*com::Object<ICounterVtbl, T>::value_of(this_)).Poll();
     }
 }
 
@@ -310,7 +310,7 @@ extern C fn ICounter_impl_GetPair<T: ICounterImpl + Share + Transfer>(this_: ICo
     /// SAFETY(ffi): COM calls a slot with this object's own interface pointer, holding a
     /// reference for the call.
     unsafe {
-        return (*com::Object<ICounterVtbl, T>.value_of(this_)).GetPair(result, scale);
+        return (*com::Object<ICounterVtbl, T>::value_of(this_)).GetPair(result, scale);
     }
 }
 
@@ -318,7 +318,7 @@ extern C fn ICounter_impl_GetDesc<T: ICounterImpl + Share + Transfer>(this_: ICo
     /// SAFETY(ffi): COM calls a slot with this object's own interface pointer, holding a
     /// reference for the call.
     unsafe {
-        return (*com::Object<ICounterVtbl, T>.value_of(this_)).GetDesc(RetVal);
+        return (*com::Object<ICounterVtbl, T>::value_of(this_)).GetDesc(RetVal);
     }
 }
 
@@ -326,7 +326,7 @@ extern C fn ICounter_impl_Count<T: ICounterImpl + Share + Transfer>(this_: ICoun
     /// SAFETY(ffi): COM calls a slot with this object's own interface pointer, holding a
     /// reference for the call.
     unsafe {
-        return (*com::Object<ICounterVtbl, T>.value_of(this_)).Count();
+        return (*com::Object<ICounterVtbl, T>::value_of(this_)).Count();
     }
 }
 
@@ -334,7 +334,7 @@ extern C fn ICounter_impl_Reset<T: ICounterImpl + Share + Transfer>(this_: ICoun
     /// SAFETY(ffi): COM calls a slot with this object's own interface pointer, holding a
     /// reference for the call.
     unsafe {
-        (*com::Object<ICounterVtbl, T>.value_of(this_)).Reset();
+        (*com::Object<ICounterVtbl, T>::value_of(this_)).Reset();
     }
 }
 
@@ -342,7 +342,7 @@ extern C fn ICounter_impl_Clone<T: ICounterImpl + Share + Transfer>(this_: ICoun
     /// SAFETY(ffi): COM calls a slot with this object's own interface pointer, holding a
     /// reference for the call.
     unsafe {
-        return (*com::Object<ICounterVtbl, T>.value_of(this_)).Clone(ppCounter);
+        return (*com::Object<ICounterVtbl, T>::value_of(this_)).Clone(ppCounter);
     }
 }
 
@@ -350,13 +350,13 @@ extern C fn ICounter_impl_Query<T: ICounterImpl + Share + Transfer>(this_: ICoun
     /// SAFETY(ffi): COM calls a slot with this object's own interface pointer, holding a
     /// reference for the call.
     unsafe {
-        return (*com::Object<ICounterVtbl, T>.value_of(this_)).Query(tag, riid, ppv);
+        return (*com::Object<ICounterVtbl, T>::value_of(this_)).Query(tag, riid, ppv);
     }
 }
 
 /// A new Agni `ICounter` object over `value` (count 1): COM callers reach its `ICounterImpl`
 /// methods, QueryInterface answers IUnknown, ICounter and its bases, the last Release drops `value`.
-pub fn ICounter.implement<T: ICounterImpl + Share + Transfer>(value: T): com::Com<ICounter> {
+pub fn ICounter::implement<T: ICounterImpl + Share + Transfer>(value: T): com::Com<ICounter> {
     let vtbl = ICounterVtbl {
         QueryInterface: ICounter_impl_QueryInterface<T>,
         AddRef: ICounter_impl_AddRef<T>,
@@ -376,11 +376,11 @@ pub fn ICounter.implement<T: ICounterImpl + Share + Transfer>(value: T): com::Co
     }
 }
 
-pub fn IMidl.iid(): com::Guid {
+pub fn IMidl::iid(): com::Guid {
     return com::Guid { data1: 0xa1b2c3d4, data2: 0xe5f6, data3: 0x718, data4: [0x29, 0x3a, 0x4b, 0x5c, 0x6d, 0x7e, 0x8f, 0x90] };
 }
 
-pub fn IMidl.After(self: &IMidl): UINT {
+pub fn IMidl.After(): UINT {
     /// SAFETY(ffi): The sealed receiver is live. Each argument is a value or a
     /// reference the selected vtable slot may access for this call.
     unsafe {
@@ -389,7 +389,7 @@ pub fn IMidl.After(self: &IMidl): UINT {
     }
 }
 
-pub unsafe fn IMidl.Peek(self: &IMidl, value: (const void*)?) fails com::HResult {
+pub unsafe fn IMidl.Peek(value: (const void*)?) fails com::HResult {
     /// SAFETY(ffi): The sealed receiver is live. The caller must keep each
     /// pointer valid for the selected vtable slot's full contract.
     unsafe {
@@ -399,7 +399,7 @@ pub unsafe fn IMidl.Peek(self: &IMidl, value: (const void*)?) fails com::HResult
     return ok();
 }
 
-pub unsafe fn IMidl.ResourceBarrier(self: &IMidl, n: UINT, barriers: (const Barrier*)?) {
+pub unsafe fn IMidl.ResourceBarrier(n: UINT, barriers: (const Barrier*)?) {
     /// SAFETY(ffi): The sealed receiver is live. The caller must keep each
     /// pointer valid for the selected vtable slot's full contract.
     unsafe {
@@ -408,11 +408,11 @@ pub unsafe fn IMidl.ResourceBarrier(self: &IMidl, n: UINT, barriers: (const Barr
     }
 }
 
-pub fn ISized.iid(): com::Guid {
+pub fn ISized::iid(): com::Guid {
     return com::Guid { data1: 0x55667788, data2: 0x99aa, data3: 0xbbcc, data4: [0xf, 0xe, 0xd, 0xc, 0xb, 0xa, 0x9, 0x8] };
 }
 
-pub unsafe fn ISized.GetMany(self: &ISized, n: UINT, items: ISized**?) fails com::HResult {
+pub unsafe fn ISized.GetMany(n: UINT, items: ISized**?) fails com::HResult {
     /// SAFETY(ffi): The sealed receiver is live. The caller must keep each
     /// pointer valid for the selected vtable slot's full contract.
     unsafe {
@@ -422,35 +422,35 @@ pub unsafe fn ISized.GetMany(self: &ISized, n: UINT, items: ISized**?) fails com
     return ok();
 }
 
-pub fn ISized.GetOne(self: &ISized): com::Com<ISized> fails com::HResult {
+pub fn ISized.GetOne(): com::Com<ISized> fails com::HResult {
     /// SAFETY(ffi): The sealed receiver is live. Each argument is a value or a
     /// reference the selected vtable slot may access for this call.
     unsafe {
         let com_this = com::this_ptr(self);
         var com_out: ISized*? = null;
         let com_hr = ((*self.lpVtbl).GetOne)(com_this, com::out_slot(&mut com_out));
-        return com::Com<ISized>.adopt_ptr(com_hr, com_out);
+        return com::Com<ISized>::adopt_ptr(com_hr, com_out);
     }
 }
 
-pub fn IText.iid(): com::Guid {
+pub fn IText::iid(): com::Guid {
     return com::Guid { data1: 0x99aabbcc, data2: 0xddee, data3: 0xff00, data4: [0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80] };
 }
 
-pub fn IText.Echo(self: &IText, in: &bstr::Bstr): bstr::Bstr fails com::HResult {
+pub fn IText.Echo(in: &bstr::Bstr): bstr::Bstr fails com::HResult {
     /// SAFETY(ffi): The sealed receiver is live. Each argument is a value or a
     /// reference the selected vtable slot may access for this call.
     unsafe {
         let com_this = com::this_ptr(self);
         var com_out: u16*? = null;
         let com_hr = ((*self.lpVtbl).Echo)(com_this, in.as_raw(), bstr::out_slot(&mut com_out));
-        let com_text = bstr::Bstr.from_raw(com_out);
+        let com_text = bstr::Bstr::from_raw(com_out);
         try com::require(com_hr);
         return ok(com_text);
     }
 }
 
-pub fn IText.Length(self: &IText, value: &bstr::Bstr): UINT {
+pub fn IText.Length(value: &bstr::Bstr): UINT {
     /// SAFETY(ffi): The sealed receiver is live. Each argument is a value or a
     /// reference the selected vtable slot may access for this call.
     unsafe {
@@ -459,14 +459,14 @@ pub fn IText.Length(self: &IText, value: &bstr::Bstr): UINT {
     }
 }
 
-pub fn IText.Name(self: &IText): bstr::Bstr fails com::HResult {
+pub fn IText.Name(): bstr::Bstr fails com::HResult {
     /// SAFETY(ffi): The sealed receiver is live. Each argument is a value or a
     /// reference the selected vtable slot may access for this call.
     unsafe {
         let com_this = com::this_ptr(self);
         var com_out: u16*? = null;
         let com_hr = ((*self.lpVtbl).Name)(com_this, bstr::out_slot(&mut com_out));
-        let com_text = bstr::Bstr.from_raw(com_out);
+        let com_text = bstr::Bstr::from_raw(com_out);
         try com::require(com_hr);
         return ok(com_text);
     }

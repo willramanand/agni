@@ -342,23 +342,23 @@ struct Pair<T> {
     pub b: T;
 }
 
-pub const fn Pair.new(a: T, b: T): Self {
+pub const fn Pair::new(a: T, b: T): Self {
     return Pair<T> { a: move a, b: move b };
 }
 
-struct Tag impl Describe {
+struct Tag: Describe {
     code: i32;
 }
 
-pub fn Tag.description(self: &Self): StringView {
+pub fn Tag.description(): StringView {
     return "tag";
 }
 
-static PAIR_STATIC: Pair<i32> = Pair<i32>.new(20, 22);
+static PAIR_STATIC: Pair<i32> = Pair<i32>::new(20, 22);
 
 fn main(): i32 {
     var storage: u8[32] = [0; 32];
-    var buf = Buffer.over(&mut storage);
+    var buf = Buffer::over(&mut storage);
     let t = Tag { code: 1 };
     match buf.try_write($"{t}={PAIR_STATIC.a}") {
         ok() => {},

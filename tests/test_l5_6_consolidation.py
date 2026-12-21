@@ -113,8 +113,8 @@ class SourceHygieneTests(unittest.TestCase):
         self.assertEqual(bufread_files, ["stdlib/std/io/stream.agni"])
 
         fs_txt = (STD_DIR / "fs.agni").read_text(encoding="utf-8")
-        self.assertRegex(fs_txt, r"pub\s+struct\s+File\s+impl\b[^\n]*\bFlush\b")
-        self.assertRegex(fs_txt, r"pub\s+fn\s+File\.flush\b")
+        self.assertRegex(fs_txt, r"pub\s+struct\s+File\s*:\s*[^\n]*\bFlush\b")
+        self.assertRegex(fs_txt, r"pub\s+mut\s+fn\s+File\.flush\b")
         self.assertTrue((REPO / "docs" / "architecture" / "std-consolidation-l5-6.md").is_file())
 
     def test_sql_query_control_deadline_and_drop_cleanup(self):
@@ -131,7 +131,7 @@ class SourceHygieneTests(unittest.TestCase):
             txt = path.read_text(encoding="utf-8")
             self.assertRegex(
                 txt,
-                r"drop\s+fn\s+FakeDriver\([^)]*\)\s*\{[\s\S]*?QueryControl\.clear_context\(",
+                r"drop\s+fn\s+FakeDriver\([^)]*\)\s*\{[\s\S]*?QueryControl::clear_context\(",
                 f"{path.relative_to(REPO)} drop fn missing QueryControl.clear_context",
             )
 
@@ -185,24 +185,24 @@ import std::task::reactor::OsReactor;
 import std::thread;
 import std::time::Duration;
 
-struct CountingHeap impl unsafe Allocator {
+struct CountingHeap: unsafe Allocator {
     count: Atomic<usize>;
 }
 
-fn CountingHeap.alloc(self: &Self, layout: Layout): u8* fails AllocError {
+fn CountingHeap.alloc(layout: Layout): u8* fails AllocError {
     discard self.count.fetch_add_wrapping(1);
     let h = Heap {};
     return h.alloc(layout);
 }
 
-unsafe fn CountingHeap.free(self: &Self, block: u8*, layout: Layout) {
+unsafe fn CountingHeap.free(block: u8*, layout: Layout) {
     unsafe {
         let h = Heap {};
         h.free(block, layout);
     }
 }
 
-unsafe fn CountingHeap.realloc(self: &Self, block: u8*, old: Layout, new_size: usize): u8* fails AllocError {
+unsafe fn CountingHeap.realloc(block: u8*, old: Layout, new_size: usize): u8* fails AllocError {
     discard self.count.fetch_add_wrapping(1);
     unsafe {
         let h = Heap {};
@@ -222,9 +222,9 @@ fn write_and_flush_generic<ref W: Write + Flush>(w: &mut W, data: Slice<u8>): bo
 }
 
 fn collect_lines_generic<ref R: BufRead>(r: &mut R): ArrayList<String> {
-    var lines = ArrayList<String>.new();
+    var lines = ArrayList<String>::new();
     while (true) {
-        var line = String.new();
+        var line = String::new();
         match read_line(r, &mut line) {
             ok(n) => {
                 if (n == 0) {
@@ -240,9 +240,9 @@ fn collect_lines_generic<ref R: BufRead>(r: &mut R): ArrayList<String> {
 
 fn test_io_bufread_and_flush(): i32 {
     let payload = "alpha\nbeta\ngamma";
-    let tmp_path = Path.from("__TMP_FILE__");
+    let tmp_path = Path::from("__TMP_FILE__");
     {
-        var f = match fs::File.create(&tmp_path) {
+        var f = match fs::File::create(&tmp_path) {
             ok(file) => move file,
             err(_) => { return 11; },
         };
@@ -255,30 +255,30 @@ fn test_io_bufread_and_flush(): i32 {
         }
     }
 
-    let counter = AtomicShared<CountingHeap>.new(CountingHeap { count: Atomic<usize>.new(0) });
-    let alloc = AllocRef.shared(counter.clone());
-    var rf = match fs::File.open(&tmp_path) {
+    let counter = AtomicShared<CountingHeap>::new(CountingHeap { count: Atomic<usize>::new(0) });
+    let alloc = AllocRef::shared(counter.clone());
+    var rf = match fs::File::open(&tmp_path) {
         ok(file) => move file,
         err(_) => { return 14; },
     };
-    var br = BufReader.with_capacity_in(4, move rf, move alloc);
+    var br = BufReader::with_capacity_in(4, move rf, move alloc);
     if (br.allocator().is_heap()) {
         return 15;
     }
     let file_lines = collect_lines_generic(&mut br);
-    var rf2 = match fs::File.open(&tmp_path) {
+    var rf2 = match fs::File::open(&tmp_path) {
         ok(file) => move file,
         err(_) => {
             discard fs::remove_file(&tmp_path);
             return 22;
         },
     };
-    var br2 = BufReader.using(move rf2, AllocRef.heap());
+    var br2 = BufReader::using(move rf2, AllocRef::heap());
     if (!br2.allocator().is_heap()) {
         discard fs::remove_file(&tmp_path);
         return 22;
     }
-    var bytes2 = ArrayList<u8>.new();
+    var bytes2 = ArrayList<u8>::new();
     match br2.read_until(b'\n', &mut bytes2) {
         ok(n) => {
             if (n != 6 || bytes2.as_slice()[0] != b'a' || bytes2.as_slice()[5] != b'\n') {
@@ -302,8 +302,8 @@ fn test_io_bufread_and_flush(): i32 {
         return 18;
     }
 
-    var sr = SliceReader.new("one,two".bytes());
-    var part = ArrayList<u8>.new();
+    var sr = SliceReader::new("one,two".bytes());
+    var part = ArrayList<u8>::new();
     match read_until(&mut sr, b',', &mut part) {
         ok(n) => {
             if (n != 4) {
@@ -348,19 +348,19 @@ fn test_canonical_ascii_hex_base64(): i32 {
         return 36;
     }
 
-    var hex_bytes = ArrayList<u8>.new();
+    var hex_bytes = ArrayList<u8>::new();
     let raw_hex1: u8[2] = [0x0F, 0xA0];
     let raw_hex2: u8[2] = [0xDE, 0xAD];
     hex::append_lower(&mut hex_bytes, raw_hex1[..]);
-    var hex_str = String.new();
+    var hex_str = String::new();
     hex::encode_to_string(&mut hex_str, raw_hex2[..]);
     if (hex_bytes.as_slice().len() != 4 || hex_bytes.as_slice()[0] != b'0' || hex_bytes.as_slice()[3] != b'0' || hex_str.view() != "dead") {
         return 37;
     }
 
-    var b64_str = String.new();
+    var b64_str = String::new();
     base64::encode_to(&mut b64_str, "hi!".bytes());
-    var b64_bytes = ArrayList<u8>.new();
+    var b64_bytes = ArrayList<u8>::new();
     base64::encode_bytes_to(&mut b64_bytes, "hi!".bytes());
     if (b64_str.view() != "aGkh" || b64_bytes.as_slice().len() != 4) {
         return 38;
@@ -369,15 +369,15 @@ fn test_canonical_ascii_hex_base64(): i32 {
 }
 
 fn test_async_tcp_result_direct(): i32 {
-    var rx = match OsReactor.new() {
+    var rx = match OsReactor::new() {
         ok(r) => move r,
         err(_) => { return 60; },
     };
-    let cs = CancelSource.new();
+    let cs = CancelSource::new();
     cs.cancel();
     let ctx = cs.context();
-    let addr = SocketAddr.v4(127, 0, 0, 1, 1);
-    match rx.block_on(AsyncTcpStream.connect(&ctx, addr)) {
+    let addr = SocketAddr::v4(127, 0, 0, 1, 1);
+    match rx.block_on(AsyncTcpStream::connect(&ctx, addr)) {
         ok(res) => {
             match move res {
                 ok(_) => { return 61; },
@@ -461,15 +461,15 @@ import std::time::Duration;
 
 fn check_api(srv: &FakeServer) fails sql::SqlError {
     var conn = srv.connect();
-    let cs = CancelSource.new();
+    let cs = CancelSource::new();
     let ctx = cs.context();
     conn.set_context(&ctx);
     let empty: sql::SqlParam[0] = [];
     discard try conn.scalar<i64>("SELECT 1", &empty);
     conn.clear_context();
-    let dl_ctx = Context.timeout(Duration.from_millis(5));
+    let dl_ctx = Context::timeout(Duration::from_millis(5));
     conn.set_context(&dl_ctx);
-    discard try conn.set_query_timeout(Duration.from_millis(10));
+    discard try conn.set_query_timeout(Duration::from_millis(10));
     return ok();
 }
 

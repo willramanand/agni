@@ -12,7 +12,7 @@ struct Node {
 }
 
 fn main(): i32 {
-    var nodes = Store<Node>.new();
+    var nodes = Store<Node>::new();
     let root = nodes.insert(Node { parent: null, local_x: 1.0, world_x: 0.0 });
     let child = nodes.insert(Node { parent: root, local_x: 2.0, world_x: 0.0 });
     if let r = nodes.get_mut(root) {

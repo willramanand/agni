@@ -93,12 +93,12 @@ class L710CallableFailsTests(unittest.TestCase):
 import std::fmt;
 import std::string::StringView;
 
-enum OpErr impl fmt::Describe {
+enum OpErr: fmt::Describe {
     negative,
     overflow,
 }
 
-fn OpErr.description(self: &Self): StringView {
+fn OpErr.description(): StringView {
     return match *self {
         .negative => "negative",
         .overflow => "overflow",
@@ -109,7 +109,7 @@ struct Token { val: i32; }
 
 fn non_neg_id(x: i32): i32 fails OpErr {
     if (x < 0) {
-        return err(OpErr.negative);
+        return err(OpErr::negative);
     }
     return ok(x);
 }
@@ -161,58 +161,58 @@ fn id_plain(x: i32): i32 {
 
 fn main(): i32 fails OpErr {
     // 1. Infallible callable matches infallible.
-    if (apply_infallible(id_plain, 9) != 10) { return err(OpErr.overflow); }
+    if (apply_infallible(id_plain, 9) != 10) { return err(OpErr::overflow); }
 
     // 2. fn(...): T fails E pointer (direct + generic fn inference).
     let gp: fn(i32): i32 fails OpErr = non_neg_id;
-    if (try apply_ptr(gp, 7) != 7) { return err(OpErr.overflow); }
+    if (try apply_ptr(gp, 7) != 7) { return err(OpErr::overflow); }
     let g_inst = checked_gen<i32, OpErr>;
-    match g_inst(5, true, OpErr.negative) {
-        ok(_) => { return err(OpErr.overflow); },
+    match g_inst(5, true, OpErr::negative) {
+        ok(_) => { return err(OpErr::overflow); },
         err(e) => {
             match e {
                 .negative => {},
-                .overflow => { return err(OpErr.overflow); },
+                .overflow => { return err(OpErr::overflow); },
             }
         },
     }
 
     // 3. Generic Fn / FnMut / FnOnce bounds with inferred closure return.
     if (try apply_fn(fn(x) { return non_neg_id(x); }, 4) != 4) {
-        return err(OpErr.overflow);
+        return err(OpErr::overflow);
     }
     var acc = 10;
     let sum = try apply_fnmut(fn(x: i32): i32 fails OpErr {
-        if (x < 0) { return err(OpErr.negative); }
+        if (x < 0) { return err(OpErr::negative); }
         acc += x;
         return ok(acc);
     }, 1);
-    if (sum != 24 || acc != 13) { return err(OpErr.overflow); }
+    if (sum != 24 || acc != 13) { return err(OpErr::overflow); }
 
     let tok = Token { val: 8 };
     let once_res = try apply_fnonce(fn [move tok](x: i32): i32 fails OpErr {
-        if (x < 0) { return err(OpErr.negative); }
+        if (x < 0) { return err(OpErr::negative); }
         return ok(tok.val + x);
     }, 2);
-    if (once_res != 10) { return err(OpErr.overflow); }
+    if (once_res != 10) { return err(OpErr::overflow); }
 
     // 4. Erased &Fn / own FnMut / own FnOnce with fails E.
     let c_ref = fn(x: i32): i32 fails OpErr { return non_neg_id(x); };
-    if (try apply_ref_fn(&c_ref, 6) != 6) { return err(OpErr.overflow); }
+    if (try apply_ref_fn(&c_ref, 6) != 6) { return err(OpErr::overflow); }
 
     var mut_box = 1;
     let mut_res = try apply_own_fnmut(new fn [move mut_box](x: i32): i32 fails OpErr {
-        if (x > 100) { return err(OpErr.overflow); }
+        if (x > 100) { return err(OpErr::overflow); }
         mut_box += x;
         return ok(mut_box);
     }, 9);
-    if (mut_res != 10) { return err(OpErr.overflow); }
+    if (mut_res != 10) { return err(OpErr::overflow); }
 
     let tok2 = Token { val: 30 };
     if (try apply_own_fnonce(new fn [move tok2](x: i32): i32 fails OpErr {
         return ok(tok2.val + x);
     }, 12) != 42) {
-        return err(OpErr.overflow);
+        return err(OpErr::overflow);
     }
     return ok(0);
 }
@@ -230,7 +230,7 @@ struct Tracked {
     id: i32;
 }
 
-static DROPS: Atomic<i32> = Atomic<i32>.new(0);
+static DROPS: Atomic<i32> = Atomic<i32>::new(0);
 
 drop fn Tracked(self: &mut Tracked) {
     DROPS.store(DROPS.load() + 1);
@@ -239,7 +239,7 @@ drop fn Tracked(self: &mut Tracked) {
 fn main(): i32 {
     DROPS.store(0);
     {
-        var xs = ArrayList<Tracked>.new();
+        var xs = ArrayList<Tracked>::new();
         xs.push(Tracked { id: 5 });
         xs.push(Tracked { id: 1 });
         xs.push(Tracked { id: 4 });
@@ -294,7 +294,7 @@ fn main(): i32 {
     }
 
     // Mutating retain_mut + dedup_by_key with stateful FnMut.
-    var nums = ArrayList<i32>.new();
+    var nums = ArrayList<i32>::new();
     nums.push(1);
     nums.push(2);
     nums.push(2);

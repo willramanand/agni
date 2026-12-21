@@ -1,4 +1,4 @@
-"""Stage E executable and compile-fail tests (Edition 3 §1.2, §4.4, §4.6, §4.7, D01-D10)."""
+"""Stage E executable and compile-fail tests (Edition 3 §1.2, §4.4, §4.6, §4.7, acceptance D-01 through D-10)."""
 import json
 import os
 import shutil
@@ -1115,7 +1115,7 @@ fn main(): i32 {
             contains="return",
         )
 
-    # D09 & D10 (§4.7 real std::io::Write comparison): handwritten vs delegated Output.
+    # D09 & acceptance D-10 (§4.7 real std::io::Write comparison): handwritten vs delegated Output.
     def test_d09_d10_std_io_write_handwritten_vs_delegated(self):
         src = self.write_file(
             "d09_d10_write.agni",
@@ -1188,7 +1188,7 @@ fn bytes_equal(a: &ArrayList<u8>, b: &ArrayList<u8>): bool {
 }
 
 fn main(): i32 {
-    // D10: identical layout (size_of / align_of).
+    // acceptance D-10: identical layout (size_of / align_of).
     if (memory::size_of<HandOutput>() != memory::size_of<DelegOutput>()) { return 1; }
     if (memory::align_of<HandOutput>() != memory::align_of<DelegOutput>()) { return 2; }
 

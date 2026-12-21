@@ -154,37 +154,37 @@ struct Inner {
     pub cb: fn(i32): i32;
 }
 
-fn Inner.get(self: &Self): i32 {
+fn Inner.get(): i32 {
     return self.count;
 }
 
-fn Inner.inc(self: &mut Self, delta: i32) {
+mut fn Inner.inc(delta: i32) {
     self.count += delta;
 }
 
-struct BoxWrap<T> impl ops::Deref, ops::DerefMut {
+struct BoxWrap<T>: ops::Deref, ops::DerefMut {
     val: T;
 }
-type BoxWrap.Target = T;
+type BoxWrap::Target = T;
 
-fn BoxWrap.deref(self: &Self): &T from self {
+fn BoxWrap.deref(): &T from self {
     return &self.val;
 }
 
-fn BoxWrap.deref_mut(self: &mut Self): &mut T from self {
+mut fn BoxWrap.deref_mut(): &mut T from self {
     return &mut self.val;
 }
 
-struct Outer<T> impl ops::Deref, ops::DerefMut {
+struct Outer<T>: ops::Deref, ops::DerefMut {
     mid: T;
 }
-type Outer.Target = T;
+type Outer::Target = T;
 
-fn Outer.deref(self: &Self): &T from self {
+fn Outer.deref(): &T from self {
     return &self.mid;
 }
 
-fn Outer.deref_mut(self: &mut Self): &mut T from self {
+mut fn Outer.deref_mut(): &mut T from self {
     return &mut self.mid;
 }
 
@@ -218,7 +218,7 @@ fn main(): i32 {
     let arr_box = BoxWrap<i32[3]> { val: [1, 2, 3] };
     if (arr_box.len() != 3) { return 6; }
 
-    let str_box = BoxWrap<string::String> { val: string::String.from("abc") };
+    let str_box = BoxWrap<string::String> { val: string::String::from("abc") };
     if (str_box.view().bytes().len() != 3) { return 7; }
 
     return 0;
@@ -233,18 +233,18 @@ import std::ops;
 struct Inner {
     pub value: i32;
 }
-fn Inner.tag(self: &Self): i32 { return 10; }
-fn Inner.only_inner(self: &Self): i32 { return 7; }
+fn Inner.tag(): i32 { return 10; }
+fn Inner.only_inner(): i32 { return 7; }
 
-struct Outer impl ops::Deref, ops::DerefMut {
+struct Outer: ops::Deref, ops::DerefMut {
     inner: Inner;
     pub value: i32;
 }
-type Outer.Target = Inner;
+type Outer::Target = Inner;
 
-fn Outer.deref(self: &Self): &Inner from self { return &self.inner; }
-fn Outer.deref_mut(self: &mut Self): &mut Inner from self { return &mut self.inner; }
-fn Outer.tag(self: &Self): i32 { return 99; }
+fn Outer.deref(): &Inner from self { return &self.inner; }
+mut fn Outer.deref_mut(): &mut Inner from self { return &mut self.inner; }
+fn Outer.tag(): i32 { return 99; }
 
 fn main(): i32 {
     let o = Outer { inner: Inner { value: 1 }, value: 50 };
@@ -270,10 +270,10 @@ fn main(): i32 {
         ro_head = """module test;
 import std::ops;
 struct Inner { pub count: i32; }
-fn Inner.inc(self: &mut Self) { self.count += 1; }
-struct Ro<T> impl ops::Deref { val: T; }
-type Ro.Target = T;
-fn Ro.deref(self: &Self): &T from self { return &self.val; }
+mut mut fn Inner.inc() { self.count += 1; }
+struct Ro<T>: ops::Deref { val: T; }
+type Ro::Target = T;
+fn Ro.deref(): &T from self { return &self.val; }
 """
         self.check_reject(
             "ro_field_write",
@@ -291,10 +291,10 @@ fn Ro.deref(self: &Self): &T from self { return &self.val; }
             """module test;
 import std::ops;
 struct Inner { pub count: i32; }
-struct Rw<T> impl ops::Deref, ops::DerefMut { val: T; }
-type Rw.Target = T;
-fn Rw.deref(self: &Self): &T from self { return &self.val; }
-fn Rw.deref_mut(self: &mut Self): &mut T from self { return &mut self.val; }
+struct Rw<T>: ops::Deref, ops::DerefMut { val: T; }
+type Rw::Target = T;
+fn Rw.deref(): &T from self { return &self.val; }
+mut fn Rw.deref_mut(): &mut T from self { return &mut self.val; }
 fn main(): i32 { let r = Rw<Inner> { val: Inner { count: 1 } }; r.count = 2; return 0; }
 """,
             "E0104",
@@ -312,7 +312,7 @@ fn main(): i32 { let r = Rw<Inner> { val: Inner { count: 1 } }; r.count = 2; ret
 import std::sync::mutex::Mutex;
 struct Counter { pub count: i32; }
 fn main(): i32 {
-    let m = Mutex<Counter>.new(Counter { count: 0 });
+    let m = Mutex<Counter>::new(Counter { count: 0 });
     discard m.count;
     return 0;
 }
@@ -324,14 +324,14 @@ fn main(): i32 {
             "ambiguous_target_interfaces",
             """module test;
 import std::ops;
-interface A { fn ping(self: &Self): i32; }
-interface B { fn ping(self: &Self): i32; }
-struct Target impl A, B { x: i32; }
-fn Target.A.ping(self: &Self): i32 { return 1; }
-fn Target.B.ping(self: &Self): i32 { return 2; }
-struct Wrap impl ops::Deref { t: Target; }
-type Wrap.Target = Target;
-fn Wrap.deref(self: &Self): &Target from self { return &self.t; }
+interface A { fn ping(): i32; }
+interface B { fn ping(): i32; }
+struct Target: A, B { x: i32; }
+fn Target::A.ping(): i32 { return 1; }
+fn Target::B.ping(): i32 { return 2; }
+struct Wrap: ops::Deref { t: Target; }
+type Wrap::Target = Target;
+fn Wrap.deref(): &Target from self { return &self.t; }
 fn main(): i32 { let w = Wrap { t: Target { x: 0 } }; return w.ping(); }
 """,
             "E0416",
@@ -341,9 +341,9 @@ fn main(): i32 { let w = Wrap { t: Target { x: 0 } }; return w.ping(); }
             "cyclic_deref_bounded",
             """module test;
 import std::ops;
-struct Cycle impl ops::Deref { v: i32; }
-type Cycle.Target = Cycle;
-fn Cycle.deref(self: &Self): &Cycle from self { return self; }
+struct Cycle: ops::Deref { v: i32; }
+type Cycle::Target = Cycle;
+fn Cycle.deref(): &Cycle from self { return self; }
 fn main(): i32 { let c = Cycle { v: 1 }; return c.missing_field; }
 """,
             "E0102",
@@ -357,15 +357,15 @@ import std::ops;
 struct Inner {
     pub count: i32;
 }
-fn Inner.get(self: &Self): i32 { return self.count; }
-fn Inner.inc(self: &mut Self) { self.count += 1; }
+fn Inner.get(): i32 { return self.count; }
+mut fn Inner.inc() { self.count += 1; }
 
-struct BoxWrap<T> impl ops::Deref, ops::DerefMut {
+struct BoxWrap<T>: ops::Deref, ops::DerefMut {
     val: T;
 }
-type BoxWrap.Target = T;
-fn BoxWrap.deref(self: &Self): &T from self { return &self.val; }
-fn BoxWrap.deref_mut(self: &mut Self): &mut T from self { return &mut self.val; }
+type BoxWrap::Target = T;
+fn BoxWrap.deref(): &T from self { return &self.val; }
+mut fn BoxWrap.deref_mut(): &mut T from self { return &mut self.val; }
 
 fn main(): i32 {
     var b = BoxWrap<Inner> { val: Inner { count: 1 } };
@@ -444,18 +444,18 @@ struct Big {
     pub pad: i64;
 }
 
-struct Bad impl ops::Deref, ops::DerefMut {
+struct Bad: ops::Deref, ops::DerefMut {
     a: Small;
     b: Big;
 }
-type Bad.ops::Deref.Target = Small;
-type Bad.ops::DerefMut.Target = Big;
+type Bad::ops::Deref::Target = Small;
+type Bad::ops::DerefMut::Target = Big;
 
-fn Bad.deref(self: &Self): &Small from self {
+fn Bad.deref(): &Small from self {
     return &self.a;
 }
 
-fn Bad.deref_mut(self: &mut Self): &mut Big from self {
+mut fn Bad.deref_mut(): &mut Big from self {
     return &mut self.b;
 }
 

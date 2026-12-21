@@ -110,9 +110,9 @@ fn pass_generic_transfer<T: Transfer>(b: GenericBox<T>) {
 }
 
 fn main() {
-    need_transfer(InteriorMut<i32>.new(1));
-    need_transfer(Cell.new(2));
-    let b = GenericBox<Cell<i32>> { inner: InteriorMut<Cell<i32>>.new(Cell.new(3)) };
+    need_transfer(InteriorMut<i32>::new(1));
+    need_transfer(Cell::new(2));
+    let b = GenericBox<Cell<i32>> { inner: InteriorMut<Cell<i32>>::new(Cell::new(3)) };
     pass_generic_transfer(move b);
 }
 """
@@ -125,7 +125,7 @@ import std::cell::Cell;
 import std::thread;
 
 fn main(): i32 {
-    let c = Cell.new(20);
+    let c = Cell::new(20);
     let h = thread::start(fn [move c](): Cell<i32> {
         c.set(c.get() + 22);
         return move c;
@@ -144,7 +144,7 @@ fn main(): i32 {
 import std::memory::InteriorMut;
 import std::shared::Shared;
 fn need_transfer<T: Transfer>(x: T) { discard move x; }
-fn main() { need_transfer(InteriorMut<Shared<i32>>.new(Shared.new(1))); }
+fn main() { need_transfer(InteriorMut<Shared<i32>>::new(Shared::new(1))); }
 """,
             ),
             (
@@ -153,7 +153,7 @@ fn main() { need_transfer(InteriorMut<Shared<i32>>.new(Shared.new(1))); }
 import std::cell::Cell;
 import std::shared::Shared;
 fn need_transfer<T: Transfer>(x: T) { discard move x; }
-fn main() { need_transfer(Cell.new(Shared.new(1))); }
+fn main() { need_transfer(Cell::new(Shared::new(1))); }
 """,
             ),
             (
@@ -163,7 +163,7 @@ import std::memory::InteriorMut;
 import std::shared::Shared;
 struct GenericBox<T> { inner: InteriorMut<T>; }
 fn need_transfer<T: Transfer>(x: T) { discard move x; }
-fn main() { need_transfer(GenericBox<Shared<i32>> { inner: InteriorMut<Shared<i32>>.new(Shared.new(1)) }); }
+fn main() { need_transfer(GenericBox<Shared<i32>> { inner: InteriorMut<Shared<i32>>::new(Shared::new(1)) }); }
 """,
             ),
             (
@@ -171,7 +171,7 @@ fn main() { need_transfer(GenericBox<Shared<i32>> { inner: InteriorMut<Shared<i3
                 """module main;
 import std::memory::InteriorMut;
 fn need_share<T: Share>(x: &T) {}
-fn main() { let m = InteriorMut<i32>.new(1); need_share(&m); }
+fn main() { let m = InteriorMut<i32>::new(1); need_share(&m); }
 """,
             ),
             (
@@ -179,7 +179,7 @@ fn main() { let m = InteriorMut<i32>.new(1); need_share(&m); }
                 """module main;
 import std::cell::Cell;
 fn need_share<T: Share>(x: &T) {}
-fn main() { let c = Cell.new(1); need_share(&c); }
+fn main() { let c = Cell::new(1); need_share(&c); }
 """,
             ),
         ]
@@ -198,7 +198,7 @@ fn main() { let c = Cell.new(1); need_share(&c); }
 import std::thread;
 import std::thread::MainThread;
 fn main() {
-    let m = MainThread.new(1);
+    let m = MainThread::new(1);
     let h = thread::start(fn [move m](): i32 { return 0; });
     (move h).join();
 }
@@ -220,7 +220,7 @@ fn main() { need_transfer<OsReactor>(); }
 import std::sync::RwLock;
 import std::thread;
 fn main() {
-    let l = RwLock.new(1);
+    let l = RwLock::new(1);
     thread::scope(fn(s: &thread::Scope) {
         let g = l.read();
         let a = s.start(fn [move g](): i32 { return *g.get(); });
@@ -236,7 +236,7 @@ fn main() {
 import std::sync::RwLock;
 import std::thread;
 fn main() {
-    let l = RwLock.new(1);
+    let l = RwLock::new(1);
     thread::scope(fn(s: &thread::Scope) {
         let g = l.write();
         let a = s.start(fn [move g](): i32 { return *g.get(); });

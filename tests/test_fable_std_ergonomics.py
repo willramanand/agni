@@ -90,20 +90,20 @@ import std::fmt;
 import std::string::String;
 import std::string::StringView;
 
-pub struct MyErr impl fmt::Describe, Copy {
+pub struct MyErr: fmt::Describe, Copy {
     pub code: i32;
 }
-pub fn MyErr.description(self: &Self): StringView {
+pub fn MyErr.description(): StringView {
     return "bad_input";
 }
 
 fn main(): i32 {
-    var s = String.new();
+    var s = String::new();
     let n: i32 = -42;
     let u: u32 = 255;
     let flag = true;
     let ch = 'λ';
-    let name = String.from("agni");
+    let name = String::from("agni");
     let pi: f64 = 3.14159;
     let e = MyErr { code: 7 };
     match s.try_write($"n={n} hex={u,4:X2} hex4={u:X4} b={flag} c={ch} s={name,-6} f={pi:F2} e={e}") {
@@ -115,8 +115,8 @@ fn main(): i32 {
     }
 
     // Grows past any fixed stack buffer size (> 4 KiB) without overflow.
-    var big = String.new();
-    var chunk = String.new();
+    var big = String::new();
+    var chunk = String::new();
     var i: usize = 0;
     while (i < 500) {
         chunk.push_str("0123456789");
@@ -129,11 +129,11 @@ fn main(): i32 {
     if (big.len() != 5010) { return 4; }
 
     // Constant-folded $"..." with String.format and String.write.
-    let c_txt = String.format($"val={"12"}");
+    let c_txt = String::format($"val={"12"}");
     if (c_txt != "val=12") { return 5; }
-    let raw_txt = String.format("raw-text");
+    let raw_txt = String::format("raw-text");
     if (raw_txt != "raw-text") { return 6; }
-    var w = String.from("a:");
+    var w = String::from("a:");
     w.write($"b");
     if (w != "a:b") { return 7; }
 
@@ -153,15 +153,15 @@ struct Counter {
     pub count: i32;
     pub label: i32;
 }
-fn Counter.total(self: &Self): i32 {
+fn Counter.total(): i32 {
     return self.count + self.label;
 }
-fn Counter.inc(self: &mut Self, delta: i32) {
+mut fn Counter.inc(delta: i32) {
     self.count += delta;
 }
 
 fn main(): i32 {
-    let m = Mutex.new(Counter { count: 10, label: 5 });
+    let m = Mutex::new(Counter { count: 10, label: 5 });
     {
         var g = m.lock();
         if (g.count != 10 || g.total() != 15) { return 1; }
@@ -175,7 +175,7 @@ fn main(): i32 {
         if (g2.total() != 20) { return 3; }
     }
 
-    let rw = RwLock.new(Counter { count: 100, label: 7 });
+    let rw = RwLock::new(Counter { count: 100, label: 7 });
     {
         let rg = rw.read();
         if (rg.count != 100 || rg.total() != 107 || rg.get().count != 100) { return 4; }
@@ -202,7 +202,7 @@ fn main(): i32 {
                 "module main;\nimport std::sync::rwlock::RwLock;\n"
                 "struct C { pub x: i32; }\n"
                 "fn main(): i32 {\n"
-                "    let rw = RwLock.new(C { x: 1 });\n"
+                "    let rw = RwLock::new(C { x: 1 });\n"
                 "    var rg = rw.read();\n"
                 "    rg.x = 2;\n"
                 "    return 0;\n"
@@ -213,7 +213,7 @@ fn main(): i32 {
                 "module main;\nimport std::sync::mutex::Mutex;\n"
                 "struct C { pub x: i32; }\n"
                 "fn main(): i32 {\n"
-                "    let m = Mutex.new(C { x: 1 });\n"
+                "    let m = Mutex::new(C { x: 1 });\n"
                 "    return m.x;\n"
                 "}\n",
             ),
@@ -236,7 +236,7 @@ import std::option;
 import std::result;
 import std::string::String;
 
-pub enum Err impl Copy, Eq {
+pub enum Err: Copy, Eq {
     missing,
     bad,
     recovered,
@@ -271,7 +271,7 @@ fn main(): i32 {
     let m1 = parse_pos(5).map(fn (x: i32): i32 { return x + 1; });
     if ((m1.ok() ?? 0) != 11) { return 3; }
 
-    let s_ok: Result<String, Err> = ok(String.from("hello"));
+    let s_ok: Result<String, Err> = ok(String::from("hello"));
     let s_len = (move s_ok)
         .map(fn (s: String): String {
             var out = move s;
@@ -318,7 +318,7 @@ fn bump(m: &mut Map<String, i32>, key: StringView): i32 {
 }
 
 fn main(): i32 {
-    var m: Map<String, i32> = Map.new();
+    var m: Map<String, i32> = Map::new();
     if (bump(&mut m, "hits") != 1) { return 1; }
     if (bump(&mut m, "hits") != 2) { return 2; }
     let kept = m.get_or_insert_str("hits", 999);
@@ -362,7 +362,7 @@ import std::string::String;
 
 fn sum_items<ref E: SqlExecutor>(exec: &mut E, min_id: i64): i64 fails SqlError {
     var st = try exec.prepare("SELECT id, tag, score FROM items WHERE id >= ?1 ORDER BY id");
-    let params: SqlParam[1] = [SqlParam.i64_val { v: min_id }];
+    let params: SqlParam[1] = [SqlParam::i64_val { v: min_id }];
     var rows = try st.cursor(&params);
     var acc: i64 = 0;
     while (true) {
@@ -379,25 +379,25 @@ fn sum_items<ref E: SqlExecutor>(exec: &mut E, min_id: i64): i64 fails SqlError 
 }
 
 fn make_fake_result(): FakeResult {
-    var r = FakeResult.new();
+    var r = FakeResult::new();
     r.col("id");
     r.col("tag");
     r.col("score");
     r.row();
-    r.cell(FakeCell.int { v: 1 });
-    r.cell(FakeCell.text { v: String.from("aa") });
-    r.cell(FakeCell.int { v: 10 });
+    r.cell(FakeCell::int { v: 1 });
+    r.cell(FakeCell::text { v: String::from("aa") });
+    r.cell(FakeCell::int { v: 10 });
     r.row();
-    r.cell(FakeCell.int { v: 2 });
-    r.cell(FakeCell.text { v: String.from("bbb") });
-    r.cell(FakeCell.int { v: 20 });
+    r.cell(FakeCell::int { v: 2 });
+    r.cell(FakeCell::text { v: String::from("bbb") });
+    r.cell(FakeCell::int { v: 20 });
     return move r;
 }
 
 fn run_sql(): i32 fails SqlError {
     let sql = "SELECT id, tag, score FROM items WHERE id >= ?1 ORDER BY id";
     let expected: i64 = (1 + 2 + 10) + (2 + 3 + 20);
-    let srv = FakeServer.new(.sqlite);
+    let srv = FakeServer::new(.sqlite);
     srv.on_query(sql, make_fake_result());
     srv.on_exec("SAVEPOINT sp1", 0);
     srv.on_exec("RELEASE SAVEPOINT sp1", 0);
@@ -419,7 +419,7 @@ fn run_sql(): i32 fails SqlError {
     }
 
     // 3. PooledConn through SqlExecutor.prepare
-    var cfg = PoolConfig.default();
+    var cfg = PoolConfig::default();
     cfg.max_size = 1;
     let pool = try srv.pool(cfg);
     {
@@ -454,12 +454,12 @@ import std::http::types::Uri;
 import std::string::String;
 
 fn main(): i32 {
-    if (Scheme.http.as_str() != "http" || Scheme.http.is_secure()) { return 1; }
-    if (Scheme.https.as_str() != "https" || !Scheme.https.is_secure()) { return 2; }
-    if (Scheme.ws.as_str() != "ws" || Scheme.ws.is_secure()) { return 3; }
-    if (Scheme.wss.as_str() != "wss" || !Scheme.wss.is_secure()) { return 4; }
+    if (Scheme::http.as_str() != "http" || Scheme::http.is_secure()) { return 1; }
+    if (Scheme::https.as_str() != "https" || !Scheme::https.is_secure()) { return 2; }
+    if (Scheme::ws.as_str() != "ws" || Scheme::ws.is_secure()) { return 3; }
+    if (Scheme::wss.as_str() != "wss" || !Scheme::wss.is_secure()) { return 4; }
 
-    let r0 = match Request.new(.get, "/hello") { ok(r) => move r, err(_) => { return 5; } };
+    let r0 = match Request::new(.get, "/hello") { ok(r) => move r, err(_) => { return 5; } };
     if (r0.scheme != .http || r0.is_secure) { return 6; }
 
     let r_https = (move r0).with_scheme(.https);
@@ -475,18 +475,18 @@ fn main(): i32 {
     if (r_override.scheme != .wss || r_override.is_secure) { return 10; }
 
     // Existing struct literal callers omitting `scheme` / `is_secure` get safe `.http` / `false` defaults.
-    let parsed_uri = match Uri.parse("/lit") { ok(u) => move u, err(_) => { return 11; } };
+    let parsed_uri = match Uri::parse("/lit") { ok(u) => move u, err(_) => { return 11; } };
     let r_lit = Request {
         method: .get,
-        raw_method: String.from("GET"),
+        raw_method: String::from("GET"),
         uri: move parsed_uri,
         version_major: 1,
         version_minor: 1,
-        headers: Headers.new(),
-        path_params: ArrayList<QueryParam>.new(),
-        remote_addr: String.new(),
+        headers: Headers::new(),
+        path_params: ArrayList<QueryParam>::new(),
+        remote_addr: String::new(),
         protocol: null,
-        body_buf: ArrayList<u8>.new(),
+        body_buf: ArrayList<u8>::new(),
         body_loaded: true,
     };
     if (r_lit.scheme != .http || r_lit.is_secure) { return 12; }

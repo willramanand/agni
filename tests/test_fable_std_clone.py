@@ -79,7 +79,7 @@ import std::option;
 import std::result;
 import std::string::String;
 
-pub struct UserProfile impl Clone {
+pub struct UserProfile: Clone {
     pub id: u64;
     pub active: bool;
     pub name: String;
@@ -93,15 +93,15 @@ fn dup<T: Clone>(v: &T): T {
 
 fn main(): i32 {
     // 1. String + ArrayList<String> deep clone (independent mutation).
-    var tags = ArrayList<String>.new();
-    tags.push(String.from("alpha"));
-    tags.push(String.from("beta"));
+    var tags = ArrayList<String>::new();
+    tags.push(String::from("alpha"));
+    tags.push(String::from("beta"));
     let p1 = UserProfile {
         id: 42,
         active: true,
-        name: String.from("ada"),
+        name: String::from("ada"),
         tags: move tags,
-        note: String.from("hi"),
+        note: String::from("hi"),
     };
     var p2 = dup(&p1);
     if (p1.id != p2.id || p1.active != p2.active || p1.name != p2.name || p1.tags != p2.tags) { return 1; }
@@ -114,7 +114,7 @@ fn main(): i32 {
     if (p2.name != "ada-v2" || p2.tags[0] != "alpha-mut") { return 3; }
 
     // 2. Option<String> + Result<String, String> clone (some, null, ok, err).
-    let o1: String? = String.from("present");
+    let o1: String? = String::from("present");
     let o2 = dup(&o1);
     let ov1 = if let s = &o1 { s.view() } else { "" };
     let ov2 = if let s = &o2 { s.view() } else { "" };
@@ -123,25 +123,25 @@ fn main(): i32 {
     let o_none2 = dup(&o_none);
     if (o_none2 != null) { return 5; }
 
-    let r_ok: Result<String, i32> = ok(String.from("yay"));
+    let r_ok: Result<String, i32> = ok(String::from("yay"));
     let r_ok2 = dup(&r_ok);
     discard move r_ok;
-    let r_ok_v = if let s = (move r_ok2).ok() { move s } else { String.new() };
+    let r_ok_v = if let s = (move r_ok2).ok() { move s } else { String::new() };
     if (r_ok_v != "yay") { return 6; }
-    let r_err: Result<i32, String> = err(String.from("nay"));
+    let r_err: Result<i32, String> = err(String::from("nay"));
     let r_err2 = dup(&r_err);
     discard move r_err;
-    let r_err_v = if let s = (move r_err2).err() { move s } else { String.new() };
+    let r_err_v = if let s = (move r_err2).err() { move s } else { String::new() };
     if (r_err_v != "nay") { return 7; }
 
     // 3. Map<String, ArrayList<String>>.clone deep isolation.
-    var m1: Map<String, ArrayList<String>> = Map.new();
-    var v1 = ArrayList<String>.new();
-    v1.push(String.from("x"));
-    discard m1.insert(String.from("k1"), move v1);
+    var m1: Map<String, ArrayList<String>> = Map::new();
+    var v1 = ArrayList<String>::new();
+    v1.push(String::from("x"));
+    discard m1.insert(String::from("k1"), move v1);
     var m2 = dup(&m1);
     if let slot = m2.get_mut_str("k1") {
-        slot.push(String.from("y"));
+        slot.push(String::from("y"));
     } else {
         return 8;
     }
@@ -150,33 +150,33 @@ fn main(): i32 {
     if (l1 != 1 || l2 != 2) { return 9; }
 
     // 4. OrderedMap<String, i32> & Set<String> clone.
-    var om1: OrderedMap<String, i32> = OrderedMap.new();
-    discard om1.insert(String.from("b"), 2);
-    discard om1.insert(String.from("a"), 1);
+    var om1: OrderedMap<String, i32> = OrderedMap::new();
+    discard om1.insert(String::from("b"), 2);
+    discard om1.insert(String::from("a"), 1);
     var om2 = om1.clone();
-    discard om2.insert(String.from("c"), 3);
-    let k_a = String.from("a");
+    discard om2.insert(String::from("c"), 3);
+    let k_a = String::from("a");
     if (om1.len() != 2 || om2.len() != 3 || *(om2.get(&k_a) ?? &0) != 1) { return 10; }
 
-    var s1: Set<String> = Set.new();
-    discard s1.insert(String.from("one"));
+    var s1: Set<String> = Set::new();
+    discard s1.insert(String::from("one"));
     var s2 = s1.clone();
-    discard s2.insert(String.from("two"));
-    let k_one = String.from("one");
+    discard s2.insert(String::from("two"));
+    let k_one = String::from("one");
     if (s1.len() != 1 || s2.len() != 2 || !s2.contains(&k_one)) { return 11; }
 
-    var sa: Set<String> = Set.new();
-    discard sa.insert(String.from("a"));
-    discard sa.insert(String.from("b"));
-    var sb: Set<String> = Set.new();
-    discard sb.insert(String.from("b"));
-    discard sb.insert(String.from("c"));
+    var sa: Set<String> = Set::new();
+    discard sa.insert(String::from("a"));
+    discard sa.insert(String::from("b"));
+    var sb: Set<String> = Set::new();
+    discard sb.insert(String::from("b"));
+    discard sb.insert(String::from("c"));
     let su = sa.union_set(&sb);
     let si = sa.intersection_set(&sb);
     let sd = sa.difference_set(&sb);
-    let ka = String.from("a");
-    let kb = String.from("b");
-    let kc = String.from("c");
+    let ka = String::from("a");
+    let kb = String::from("b");
+    let kc = String::from("c");
     if (su.len() != 3 || !su.contains(&ka) || !su.contains(&kb) || !su.contains(&kc)) { return 13; }
     if (si.len() != 1 || !si.contains(&kb) || si.contains(&ka)) { return 14; }
     if (sd.len() != 1 || !sd.contains(&ka) || sd.contains(&kb)) { return 15; }
@@ -202,15 +202,15 @@ import std::string::String;
 import std::sync::arc::AtomicShared;
 
 fn main(): i32 {
-    let sh = Shared.new(String.from("shared"));
+    let sh = Shared::new(String::from("shared"));
     let sh2 = sh.clone();
     if (*sh.get() != "shared" || *sh2.get() != "shared") { return 1; }
 
-    let ash = AtomicShared.new(123);
+    let ash = AtomicShared::new(123);
     let ash2 = ash.clone();
     if (*ash.get() != 123 || *ash2.get() != 123) { return 2; }
 
-    let al = AllocRef.heap();
+    let al = AllocRef::heap();
     let _al2 = al.clone();
     return 0;
 }
@@ -221,26 +221,26 @@ fn main(): i32 {
 import std::ops::Clone;
 import std::string::String;
 
-struct Hidden impl Clone {
+struct Hidden: Clone {
     secret: String;
     pub ok_field: i32;
 }
 
 fn main() {
-    let h = Hidden { secret: String.from("x"), ok_field: 1 };
+    let h = Hidden { secret: String::from("x"), ok_field: 1 };
     let _c = h.clone();
 }
 '''
         bad_enum = r'''module main;
 import std::ops::Clone;
 
-enum BadEnum impl Clone {
+enum BadEnum: Clone {
     a,
     b,
 }
 
 fn main() {
-    let e = BadEnum.a;
+    let e = BadEnum::a;
     let _c = e.clone();
 }
 '''

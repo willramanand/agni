@@ -90,9 +90,9 @@ class L712SurfaceTests(unittest.TestCase):
         # All 5 formerly-reserved keywords work as ordinary identifiers everywhere.
         good = (
             "module main;\n"
-            "interface Named { fn get(self: &Self): i32; }\n"
-            "struct inline impl Named { public: i32; noinline: i32; spawn: i32; tasks: i32; }\n"
-            "fn inline.get(self: &Self): i32 { return self.public + self.noinline; }\n"
+            "interface Named { fn get(): i32; }\n"
+            "struct inline: Named { public: i32; noinline: i32; spawn: i32; tasks: i32; }\n"
+            "fn inline.get(): i32 { return self.public + self.noinline; }\n"
             "fn spawn(tasks: i32, inline: i32): i32 {\n"
             "    let public = tasks + inline;\n"
             "    let noinline = 3;\n"
@@ -201,9 +201,9 @@ class L712SurfaceTests(unittest.TestCase):
         iter_src = (
             "module main;\n"
             "import std::iter::Iterator;\n"
-            "struct Seq impl Iterator { cur: i32; }\n"
-            "type Seq.Iterator.Item = i32;\n"
-            "fn Seq.Iterator.next(self: &mut Seq): i32? {\n"
+            "struct Seq: Iterator { cur: i32; }\n"
+            "type Seq::Iterator::Item = i32;\n"
+            "mut fn Seq::Iterator.next(): i32? {\n"
             "    if (self.cur >= 3) { return null; }\n"
             "    let v = if (self.cur == 0) { 10 } else if (self.cur == 1) { 20 } else { 12 };\n"
             "    self.cur += 1;\n"

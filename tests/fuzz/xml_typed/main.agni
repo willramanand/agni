@@ -10,7 +10,7 @@ import std::xml as xml;
 
 @xml::Root { name: "item" }
 @serial::DenyUnknown
-struct FuzzItem impl xml::Decode, xml::Encode {
+struct FuzzItem: xml::Decode, xml::Encode {
     @xml::Attribute
     @serial::Default
     pub id: i32;
@@ -26,7 +26,7 @@ struct FuzzItem impl xml::Decode, xml::Encode {
 }
 
 pub fn parse(data: Slice<u8>) {
-    let opts = xml::Options.default();
+    let opts = xml::Options::default();
     match xml::decode_bytes<FuzzItem>(data, &opts) {
         ok(item) => {
             discard xml::encode<FuzzItem>(&item);

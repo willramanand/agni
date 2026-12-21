@@ -72,9 +72,9 @@ import std::task::waker::Waker;
 import std::task::waker::WakerVtable;
 import std::thread;
 
-static WAKES: Atomic<u32> = Atomic.new(0);
-static CLONES: Atomic<u32> = Atomic.new(0);
-static RELEASES: Atomic<u32> = Atomic.new(0);
+static WAKES: Atomic<u32> = Atomic::new(0);
+static CLONES: Atomic<u32> = Atomic::new(0);
+static RELEASES: Atomic<u32> = Atomic::new(0);
 
 fn on_wake(data: usize) {
     discard WAKES.fetch_add_wrapping_explicit(data as u32, .acq_rel);
@@ -87,36 +87,36 @@ fn on_release(_data: usize) {
     discard RELEASES.fetch_add_wrapping_explicit(1, .acq_rel);
 }
 
-struct SplitOp impl Operation {
+struct SplitOp: Operation {
     step: u32;
     held: waker::Waker?;
 }
-type SplitOp.Output = u32;
+type SplitOp::Output = u32;
 
-fn SplitOp.poll(self: &mut Self, cx: &mut Cx): Poll<u32> {
+mut fn SplitOp.poll(cx: &mut Cx): Poll<u32> {
     self.step += 1;
     if (self.step == 1) {
         let cloned: task::Waker = cx.waker().clone();
         self.held = move cloned;
         cx.waker().wake();
-        return Poll<u32>.pending;
+        return Poll<u32>::pending;
     }
     self.held = null;
-    return Poll<u32>.ready { value: self.step * 10 };
+    return Poll<u32>::ready { value: self.step * 10 };
 }
 
 async fn double_poll(): u32 {
     return await SplitOp { step: 0, held: null };
 }
 
-struct GateOp impl Operation {
+struct GateOp: Operation {
     armed: bool;
 }
-type GateOp.Output = u32;
+type GateOp::Output = u32;
 
-fn GateOp.poll(self: &mut Self, cx: &mut task::Cx): Poll<u32> {
+mut fn GateOp.poll(cx: &mut task::Cx): Poll<u32> {
     if (self.armed) {
-        return Poll<u32>.ready { value: 7 };
+        return Poll<u32>::ready { value: 7 };
     }
     self.armed = true;
     let w: Waker = cx.waker().clone();
@@ -125,20 +125,20 @@ fn GateOp.poll(self: &mut Self, cx: &mut task::Cx): Poll<u32> {
         return 0;
     });
     discard (move t).join();
-    return Poll<u32>.pending;
+    return Poll<u32>::pending;
 }
 
 fn main(): i32 {
     {
-        var raw = waker::Waker.noop();
+        var raw = waker::Waker::noop();
         unsafe {
-            raw = Waker.from_raw(
+            raw = Waker::from_raw(
                 3,
                 WakerVtable { wake: on_wake, clone: on_clone, release: on_release }
             );
         }
         var op = SplitOp { step: 0, held: null };
-        var cx = Cx.from_waker(&raw);
+        var cx = Cx::from_waker(&raw);
         match op.poll(&mut cx) {
             .pending => {},
             .ready { value: _ } => { return 1; }
@@ -160,7 +160,7 @@ fn main(): i32 {
     if (task::block_on(double_poll()) != 20) {
         return 6;
     }
-    match OsReactor.new() {
+    match OsReactor::new() {
         ok(reactor) => {
             var r = move reactor;
             match r.block_on(GateOp { armed: false }) {
@@ -189,30 +189,30 @@ import std::task::Cx;
 import std::task::Operation;
 import std::task::Poll;
 
-struct CheckBoth impl Operation {
+struct CheckBoth: Operation {
     ctx: Context;
     stage: u32;
 }
-type CheckBoth.Output = bool;
+type CheckBoth::Output = bool;
 
 fn inspect_cancel(ctx: &Context, _cx: &Cx): bool {
     return ctx.is_done();
 }
 
-fn CheckBoth.poll(self: &mut Self, cx: &mut Cx): Poll<bool> {
+mut fn CheckBoth.poll(cx: &mut Cx): Poll<bool> {
     if (inspect_cancel(&self.ctx, cx)) {
         if let r = self.ctx.reason() {
-            return Poll<bool>.ready { value: r == Reason.cancelled };
+            return Poll<bool>::ready { value: r == Reason::cancelled };
         }
-        return Poll<bool>.ready { value: false };
+        return Poll<bool>::ready { value: false };
     }
     self.stage += 1;
     cx.waker().wake();
-    return Poll<bool>.pending;
+    return Poll<bool>::pending;
 }
 
 fn main(): i32 {
-    let src = CancelSource.new();
+    let src = CancelSource::new();
     let ctx = src.context();
     src.cancel();
     var op = CheckBoth { ctx: move ctx, stage: 0 };
@@ -234,10 +234,10 @@ import std::task::Cx;
 import std::task::Operation;
 import std::task::Poll;
 
-struct Bad impl Operation {}
-type Bad.Output = u32;
-fn Bad.poll(self: &mut Self, _cx: &mut Context): Poll<u32> {
-    return Poll<u32>.ready { value: 0 };
+struct Bad: Operation {}
+type Bad::Output = u32;
+mut fn Bad.poll(_cx: &mut Context): Poll<u32> {
+    return Poll<u32>::ready { value: 0 };
 }
 fn main(): i32 { return 0; }
 """,

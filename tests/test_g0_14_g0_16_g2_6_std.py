@@ -45,39 +45,39 @@ import std::time::duration::Duration;
 
 fn test_g0_14_duration() {
     let max_u64: u64 = 18446744073709551615;
-    let d_max = Duration.from_secs(max_u64).saturating_add(Duration.from_nanos(999999999));
+    let d_max = Duration::from_secs(max_u64).saturating_add(Duration::from_nanos(999999999));
     assert(d_max.as_secs() == max_u64 && d_max.subsec_nanos() == 999999999);
-    let sat_sum = d_max.saturating_add(Duration.from_nanos(1));
+    let sat_sum = d_max.saturating_add(Duration::from_nanos(1));
     assert(sat_sum == d_max);
 
-    let a = Duration.from_millis(1750);
-    let b = Duration.from_millis(500);
+    let a = Duration::from_millis(1750);
+    let b = Duration::from_millis(500);
     let sum_sat = a.saturating_add(b);
     assert(sum_sat.as_secs() == 2 && sum_sat.subsec_millis() == 250);
-    assert(a.saturating_sub(Duration.from_secs(10)) == Duration.from_secs(0));
+    assert(a.saturating_sub(Duration::from_secs(10)) == Duration::from_secs(0));
 
     assert(a.min(b) == b);
     assert(a.max(b) == a);
-    let c = Duration.from_nanos(1000000001);
-    let d = Duration.from_nanos(1000000002);
+    let c = Duration::from_nanos(1000000001);
+    let d = Duration::from_nanos(1000000002);
     assert(c.min(d) == c && d.max(c) == d);
 
-    if let m1 = Duration.from_millis(1500).checked_mul(3) {
+    if let m1 = Duration::from_millis(1500).checked_mul(3) {
         assert(m1.as_secs() == 4 && m1.subsec_millis() == 500);
     } else {
         assert(false, "checked_mul normal");
     }
-    assert(Duration.from_secs(max_u64 / 2 + 1).checked_mul(2) == null);
-    if let m0 = Duration.from_secs(0).checked_mul(max_u64) {
-        assert(m0 == Duration.from_secs(0));
+    assert(Duration::from_secs(max_u64 / 2 + 1).checked_mul(2) == null);
+    if let m0 = Duration::from_secs(0).checked_mul(max_u64) {
+        assert(m0 == Duration::from_secs(0));
     } else {
         assert(false, "checked_mul zero");
     }
-    assert(Duration.from_secs(max_u64 / 2 + 1).saturating_mul(2) == d_max);
-    assert(Duration.from_millis(250).mul(5) == Duration.from_millis(1250));
+    assert(Duration::from_secs(max_u64 / 2 + 1).saturating_mul(2) == d_max);
+    assert(Duration::from_millis(250).mul(5) == Duration::from_millis(1250));
 
-    assert(Duration.from_secs(5).checked_div(0) == null);
-    if let q1 = Duration.from_secs(1).checked_div(4) {
+    assert(Duration::from_secs(5).checked_div(0) == null);
+    if let q1 = Duration::from_secs(1).checked_div(4) {
         assert(q1.as_secs() == 0 && q1.subsec_millis() == 250);
     } else {
         assert(false, "checked_div subsec");
@@ -87,7 +87,7 @@ fn test_g0_14_duration() {
     } else {
         assert(false, "checked_div 128-bit remainder");
     }
-    assert(Duration.from_secs(5).div(2) == Duration.from_millis(2500));
+    assert(Duration::from_secs(5).div(2) == Duration::from_millis(2500));
 }
 
 fn test_g0_16_ascii_slice_string_arraylist() {
@@ -132,15 +132,15 @@ fn test_g0_16_ascii_slice_string_arraylist() {
     let nums_slice: Slice<i32> = &nums;
     assert(nums_slice.contains(&30) && !nums_slice.contains(&99));
 
-    var names = ArrayList<String>.new();
-    names.push(String.from("alpha"));
-    names.push(String.from("beta"));
-    let beta = String.from("beta");
-    let gamma = String.from("gamma");
+    var names = ArrayList<String>::new();
+    names.push(String::from("alpha"));
+    names.push(String::from("beta"));
+    let beta = String::from("beta");
+    let gamma = String::from("gamma");
     assert(names.contains(&beta));
     assert(!names.contains(&gamma));
 
-    var built = String.new();
+    var built = String::new();
     built.push_byte(b'H');
     match built.try_push_byte(b'i') {
         ok() => {},
@@ -173,7 +173,7 @@ fn test_g2_6_escape_js_string() {
     let want = "\\u003C/script\\u003E\\u0026\\u0027\\u0022\\\\\\u0000\\u000A\\u000D\\u001F\\u007F\\u2028\\u2029café🚀";
     assert(got.view() == want);
 
-    var bw = ByteWriter.new();
+    var bw = ByteWriter::new();
     match escape::write_escaped_js_string(&mut bw, payload) {
         ok() => {},
         // ignore: ByteWriter memory sink test

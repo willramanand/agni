@@ -113,39 +113,39 @@ class LDx6OwnInterfaceAnyTests(unittest.TestCase):
 import std::collection::ArrayList;
 
 interface Counter {
-    fn read(self: &Self): i32;
-    fn add(self: &mut Self, delta: i32);
+    fn read(): i32;
+    mut fn add(delta: i32);
 }
 
 interface Marker {}
 
-struct Step impl Counter, Marker {
+struct Step: Counter, Marker {
     val: i32;
 }
-fn Step.read(self: &Self): i32 {
+fn Step.read(): i32 {
     return self.val;
 }
-fn Step.add(self: &mut Self, delta: i32) {
+mut fn Step.add(delta: i32) {
     self.val += delta;
 }
 
-struct DoubleStep impl Counter {
+struct DoubleStep: Counter {
     val: i32;
 }
-fn DoubleStep.read(self: &Self): i32 {
+fn DoubleStep.read(): i32 {
     return self.val;
 }
-fn DoubleStep.add(self: &mut Self, delta: i32) {
+mut fn DoubleStep.add(delta: i32) {
     self.val += delta * 2;
 }
 
-struct Boxed<T: Counter + Owned> impl Counter {
+struct Boxed<T: Counter + Owned>: Counter {
     inner: T;
 }
-fn Boxed.read(self: &Self): i32 {
+fn Boxed.read(): i32 {
     return self.inner.read();
 }
-fn Boxed.add(self: &mut Self, delta: i32) {
+mut fn Boxed.add(delta: i32) {
     self.inner.add(delta);
 }
 
@@ -184,7 +184,7 @@ fn main(): i32 {
     let marker: own Marker = new Step { val: 1 } as own Marker;
     discard &marker;
 
-    var list = ArrayList<own Counter>.new();
+    var list = ArrayList<own Counter>::new();
     list.push(move direct);
     list.push(new DoubleStep { val: 4 } as own Counter);
     list.push(make_step(7));
@@ -218,16 +218,16 @@ import std::sync::mpsc;
 import std::thread;
 
 interface Named {
-    fn tag(self: &Self): i32;
+    fn tag(): i32;
 }
 
-struct Tracked impl Named {
+struct Tracked: Named {
     tag_val: i32;
     drops: i32*;
 }
 Tracked impl not Copy;
 
-fn Tracked.tag(self: &Self): i32 {
+fn Tracked.tag(): i32 {
     return self.tag_val;
 }
 
@@ -243,7 +243,7 @@ struct ZstTracked {
 }
 ZstTracked impl not Copy;
 
-static ZST_DROPS: Atomic<i32> = Atomic.new(0);
+static ZST_DROPS: Atomic<i32> = Atomic::new(0);
 
 drop fn ZstTracked(self: &mut ZstTracked) {
     discard ZST_DROPS.fetch_add_wrapping(1);
@@ -264,7 +264,7 @@ drop fn SendTracked(self: &mut SendTracked) {
     }
 }
 
-static THREAD_DROPS: Atomic<i32> = Atomic.new(0);
+static THREAD_DROPS: Atomic<i32> = Atomic::new(0);
 
 fn main(): i32 {
     var drops: i32 = 0;
@@ -282,7 +282,7 @@ fn main(): i32 {
 
     // 2. Heterogeneous `ArrayList<own Named>` + `move` => exact 1 drop per element.
     {
-        var items = ArrayList<own Named>.new();
+        var items = ArrayList<own Named>::new();
         let a = new Tracked { tag_val: 22, drops: &raw mut drops } as own Named;
         items.push(move a);
         items.push(new Tracked { tag_val: 33, drops: &raw mut drops } as own Named);
@@ -296,7 +296,7 @@ fn main(): i32 {
 
     // 3. `Any` dropped without downcast => 1 drop.
     {
-        let boxed = Any.new(Tracked { tag_val: 44, drops: &raw mut drops });
+        let boxed = Any::new(Tracked { tag_val: 44, drops: &raw mut drops });
         if (!boxed.is<Tracked>() || boxed.is<i32>()) {
             return 5;
         }
@@ -310,7 +310,7 @@ fn main(): i32 {
 
     // 4. `Any` successful downcast<Tracked>() + downcast_ref / downcast_mut => exact 1 drop after caller drops value.
     {
-        var a = Any.new(Tracked { tag_val: 50, drops: &raw mut drops });
+        var a = Any::new(Tracked { tag_val: 50, drops: &raw mut drops });
         if let r = a.downcast_ref<Tracked>() {
             if (r.tag_val != 50) {
                 return 8;
@@ -345,7 +345,7 @@ fn main(): i32 {
 
     // 5. `Any` FAILED downcast<i32>() => payload drops ONCE immediately.
     {
-        let a = Any.new(Tracked { tag_val: 66, drops: &raw mut drops });
+        let a = Any::new(Tracked { tag_val: 66, drops: &raw mut drops });
         let wrong = (move a).downcast<i32>();
         if (wrong != null) {
             return 16;
@@ -360,7 +360,7 @@ fn main(): i32 {
 
     // 6. `Any.try_downcast<Wrong>()` preserves payload untouched (0 drops), drops once when `err(a)` drops.
     {
-        let a = Any.new(Tracked { tag_val: 77, drops: &raw mut drops });
+        let a = Any::new(Tracked { tag_val: 77, drops: &raw mut drops });
         match (move a).try_downcast<i32>() {
             ok(_n) => { return 19; }
             err(back) => {
@@ -384,7 +384,7 @@ fn main(): i32 {
 
     // 7. Owned String + ZST drop tracking in `Any`.
     {
-        let s_any = Any.new(String.from("agni-any"));
+        let s_any = Any::new(String::from("agni-any"));
         let s_got = (move s_any).downcast<String>();
         if let s = move s_got {
             if (s.len() != 8) {
@@ -395,11 +395,11 @@ fn main(): i32 {
         }
     }
     {
-        let z_ok = Any.new(ZstTracked { marker: [] });
+        let z_ok = Any::new(ZstTracked { marker: [] });
         if ((move z_ok).downcast<ZstTracked>() == null) {
             return 26;
         }
-        let z_bad = Any.new(ZstTracked { marker: [] });
+        let z_bad = Any::new(ZstTracked { marker: [] });
         if ((move z_bad).downcast<i32>() != null) {
             return 27;
         }
@@ -413,7 +413,7 @@ fn main(): i32 {
     let tx = move pair.sender;
     let rx = move pair.receiver;
     let handle = thread::start(fn [move tx](): i32 {
-        let msg = TransferAny.new(SendTracked { val: 99, drops: &raw THREAD_DROPS });
+        let msg = TransferAny::new(SendTracked { val: 99, drops: &raw THREAD_DROPS });
         discard tx.send(move msg);
         return 0;
     });
@@ -453,12 +453,12 @@ fn main(): i32 {
 import std::thread;
 
 interface Work {
-    fn run(self: &Self): i32;
+    fn run(): i32;
 }
-struct Job impl Work {
+struct Job: Work {
     v: i32;
 }
-fn Job.run(self: &Self): i32 {
+fn Job.run(): i32 {
     return self.v;
 }
 fn main(): i32 {
@@ -478,12 +478,12 @@ import std::sync::mpsc;
 import std::thread;
 
 interface Work {
-    fn run(self: &Self): i32;
+    fn run(): i32;
 }
-struct Job impl Work {
+struct Job: Work {
     v: i32;
 }
-fn Job.run(self: &Self): i32 {
+fn Job.run(): i32 {
     return self.v;
 }
 fn main(): i32 {
@@ -508,7 +508,7 @@ import std::any::Any;
 import std::thread;
 
 fn main(): i32 {
-    let a = Any.new(42);
+    let a = Any::new(42);
     let h = thread::start(fn [move a](): i32 {
         return (move a).downcast<i32>() ?? 0;
     });
@@ -526,7 +526,7 @@ import std::any::TransferAny;
 import std::shared::Shared;
 
 fn main(): i32 {
-    let ta = TransferAny.new(Shared<i32>.new(5));
+    let ta = TransferAny::new(Shared<i32>::new(5));
     discard move ta;
     return 0;
 }
@@ -540,12 +540,12 @@ fn main(): i32 {
             """module main;
 
 interface I {
-    fn ping(self: &Self): i32;
+    fn ping(): i32;
 }
-linear struct Token impl I {
+linear struct Token: I {
     v: i32;
 }
-fn Token.ping(self: &Self): i32 {
+fn Token.ping(): i32 {
     return self.v;
 }
 fn main(): i32 {
@@ -564,7 +564,7 @@ linear struct Token {
     v: i32;
 }
 fn main(): i32 {
-    let a = Any.new(Token { v: 1 });
+    let a = Any::new(Token { v: 1 });
     discard move a;
     return 0;
 }
@@ -580,8 +580,8 @@ import std::any::Any;
 import std::string::String;
 
 fn main(): i32 {
-    let s = String.from("hi");
-    let a = Any.new(s.view());
+    let s = String::from("hi");
+    let a = Any::new(s.view());
     discard move a;
     return 0;
 }
@@ -595,12 +595,12 @@ fn main(): i32 {
             """module main;
 
 interface I {
-    fn get(self: &Self): i32;
+    fn get(): i32;
 }
-struct S impl I {
+struct S: I {
     v: i32;
 }
-fn S.get(self: &Self): i32 {
+fn S.get(): i32 {
     return self.v;
 }
 fn main(): i32 {
@@ -616,12 +616,12 @@ fn main(): i32 {
             """module main;
 
 interface I {
-    fn get(self: &Self): i32;
+    fn get(): i32;
 }
-struct S impl I {
+struct S: I {
     v: i32;
 }
-fn S.get(self: &Self): i32 {
+fn S.get(): i32 {
     return self.v;
 }
 fn main(): i32 {
@@ -637,12 +637,12 @@ fn main(): i32 {
             """module main;
 
 interface I {
-    fn bump(self: &mut Self);
+    mut fn bump();
 }
-struct S impl I {
+struct S: I {
     v: i32;
 }
-fn S.bump(self: &mut Self) {
+mut fn S.bump() {
     self.v += 1;
 }
 fn main(): i32 {
@@ -658,12 +658,12 @@ fn main(): i32 {
             """module main;
 
 interface I {
-    fn get(self: &Self): i32;
+    fn get(): i32;
 }
-struct S impl I {
+struct S: I {
     v: i32;
 }
-fn S.get(self: &Self): i32 {
+fn S.get(): i32 {
     return self.v;
 }
 fn main(): i32 {
@@ -679,12 +679,12 @@ fn main(): i32 {
             """module main;
 
 interface Bad {
-    fn clone_self(self: &Self): Self;
+    fn clone_self(): Self;
 }
-struct S impl Bad {
+struct S: Bad {
     v: i32;
 }
-fn S.clone_self(self: &Self): Self {
+fn S.clone_self(): Self {
     return S { v: self.v };
 }
 fn main(): i32 {

@@ -111,10 +111,10 @@ pub(pkg) fn size_fd(fd: i32): (u16, u16)? {
 /// @fails IoError when `fd` is not a terminal or `tcgetattr`/`tcsetattr` fails.
 pub(pkg) fn enter_raw_fd(fd: i32): RawState fails IoError {
     if (fd < 0) {
-        return err(IoError { kind: IoErrorKind.invalid_input, code: 0 });
+        return err(IoError { kind: IoErrorKind::invalid_input, code: 0 });
     }
     if (!is_terminal_fd(fd)) {
-        return err(IoError { kind: IoErrorKind.invalid_input, code: ENOTTY });
+        return err(IoError { kind: IoErrorKind::invalid_input, code: ENOTTY });
     }
     var orig = TermiosBuf { words: [0; 10] };
     {
@@ -126,9 +126,9 @@ pub(pkg) fn enter_raw_fd(fd: i32): RawState fails IoError {
         if (rc != 0) {
             let code = errno();
             if (code == ENOTTY) {
-                return err(IoError { kind: IoErrorKind.invalid_input, code: code });
+                return err(IoError { kind: IoErrorKind::invalid_input, code: code });
             }
-            return err(IoError.from_os(code));
+            return err(IoError::from_os(code));
         }
     }
     var raw = orig;
@@ -147,7 +147,7 @@ pub(pkg) fn enter_raw_fd(fd: i32): RawState fails IoError {
         }
         let code = errno();
         if (code != EINTR) {
-            return err(IoError.from_os(code));
+            return err(IoError::from_os(code));
         }
     }
 }
@@ -170,7 +170,7 @@ pub(pkg) fn restore_raw(state: &RawState) fails IoError {
         }
         let code = errno();
         if (code != EINTR) {
-            return err(IoError.from_os(code));
+            return err(IoError::from_os(code));
         }
     }
 }

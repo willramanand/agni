@@ -45,18 +45,18 @@ enum OwnedErr {
     failed,
 }
 
-struct PendingOnce impl Operation {
+struct PendingOnce: Operation {
     done: bool;
 }
-type PendingOnce.Output = i32;
+type PendingOnce::Output = i32;
 
-fn PendingOnce.poll(self: &mut Self, cx: &mut Cx): Poll<i32> {
+mut fn PendingOnce.poll(cx: &mut Cx): Poll<i32> {
     if (!self.done) {
         self.done = true;
         cx.waker().wake();
-        return Poll<i32>.pending;
+        return Poll<i32>::pending;
     }
-    return Poll<i32>.ready { value: 1 };
+    return Poll<i32>::ready { value: 1 };
 }
 """
 
@@ -114,7 +114,7 @@ class Ld039BorrowedErrorsTests(unittest.TestCase):
             COMMON_HEADER
             + """
 fn leaf_local(): i32 fails RefErr {
-    let s = String.from("boom");
+    let s = String::from("boom");
     return err(RefErr { msg: s.view() });
 }
 fn main(): i32 {
@@ -134,7 +134,7 @@ fn borrow_fail(s: &String): i32 fails RefErr from s {
     return err(RefErr { msg: s.view() });
 }
 fn caller(): i32 fails RefErr {
-    let local = String.from("err");
+    let local = String::from("err");
     let v = try borrow_fail(&local);
     return ok(v);
 }
@@ -176,8 +176,8 @@ fn caller(a: &String, b: &String): i32 fails RefErr {
     return ok(v);
 }
 fn main(): i32 {
-    let a = String.from("a");
-    var b = String.from("b");
+    let a = String::from("a");
+    var b = String::from("b");
     let r = caller(&a, &b);
     b.push_str("c");
     match r {
@@ -198,7 +198,7 @@ fn borrow_fail(s: &String): i32 fails RefErr from s {
     return err(RefErr { msg: s.view() });
 }
 fn main(): i32 {
-    var s = String.from("abc");
+    var s = String::from("abc");
     let r = borrow_fail(&s);
     s.push_str("def");
     match r {
@@ -262,7 +262,7 @@ fn inner_fail(s: &String): i32 fails RefErr from s {
     return err(RefErr { msg: s.view() });
 }
 fn wrap_local(): i32 fails RefOuter {
-    let s = String.from("local");
+    let s = String::from("local");
     let x = try inner_fail(&s);
     return ok(x);
 }
@@ -284,7 +284,7 @@ fn inner_fail(s: &String): i32 fails RefErr from s {
     return err(RefErr { msg: s.view() });
 }
 fn wrap_return_local(): i32 fails RefOuter {
-    let s = String.from("local");
+    let s = String::from("local");
     return inner_fail(&s);
 }
 fn main(): i32 {
@@ -296,13 +296,13 @@ fn main(): i32 {
         )
 
     def test_c_temporary_owner_borrowed_errors_rejected(self):
-        # 1. Returning a borrowed error built from a temporary `String.from(...)` -> E0204.
+        # 1. Returning a borrowed error built from a temporary `String::from(...)` -> E0204.
         self.check_reject(
             "temp_owner_return_err",
             COMMON_HEADER
             + """
 fn make_tmp(): i32 fails RefErr {
-    return err(RefErr { msg: String.from("temp").view() });
+    return err(RefErr { msg: String::from("temp").view() });
 }
 fn main(): i32 {
     discard make_tmp();
@@ -321,7 +321,7 @@ fn borrow_fail(s: &String): i32 fails RefErr from s {
     return err(RefErr { msg: s.view() });
 }
 fn main(): i32 {
-    let r = borrow_fail(&String.from("ephemeral"));
+    let r = borrow_fail(&String::from("ephemeral"));
     match r {
         ok(v) => { return v; }
         err(e) => { return e.msg.byte_len() as i32; }
@@ -341,7 +341,7 @@ fn borrow_sv(v: StringView): i32 fails RefErr from v {
 }
 fn outer(cond: bool): i32 fails RefErr {
     if (cond) {
-        let x = try borrow_sv(String.from("temp").view());
+        let x = try borrow_sv(String::from("temp").view());
         return ok(x);
     }
     return ok(0);
@@ -365,7 +365,7 @@ fn borrow_fail(s: &String): i32 fails RefErr from s {
 }
 @task::local
 async fn bad(): i32 fails RefErr {
-    let s = String.from("frame");
+    let s = String::from("frame");
     let r = borrow_fail(&s);
     discard await PendingOnce { done: false };
     match r {
@@ -388,7 +388,7 @@ fn borrow_fail(s: &String): i32 fails RefErr from s {
     return err(RefErr { msg: s.view() });
 }
 gen fn bad(): i32 {
-    let s = String.from("frame");
+    let s = String::from("frame");
     let r = borrow_fail(&s);
     yield 1;
     let out = match r {
@@ -414,7 +414,7 @@ fn check_cell(c: &Cell<i32>): i32 fails CellErr from c {
     return err(CellErr { cell: c });
 }
 async fn bad(): i32 {
-    let c = Cell<i32>.new(1);
+    let c = Cell<i32>::new(1);
     let r = check_cell(&c);
     discard await PendingOnce { done: false };
     match r {
@@ -458,7 +458,7 @@ fn narrow_caller(a: &String, _b: &String): i32 fails RefErr from a {
 }
 @task::local
 async fn local_frame_ref_err(): i32 {
-    let empty = String.from("");
+    let empty = String::from("");
     let r = check_input(&empty);
     discard await PendingOnce { done: false };
     match r {
@@ -472,8 +472,8 @@ async fn async_owned(): i32 fails OuterOwned {
     return ok(v);
 }
 fn main(): i32 {
-    let s = String.from("ok");
-    var b = String.from("b");
+    let s = String::from("ok");
+    var b = String::from("b");
     let narrowed = narrow_caller(&s, &b);
     b.push_str("c");
     let n = match narrowed {

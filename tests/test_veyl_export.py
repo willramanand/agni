@@ -29,8 +29,8 @@ pub struct User {
 
 pub fn user(email: String?): User {
     return User {
-        id: 8, name: String.from("Rae"), email: move email, role: .editor,
-        private_note: String.new(), local_note: String.new()
+        id: 8, name: String::from("Rae"), email: move email, role: .editor,
+        private_note: String::new(), local_note: String::new()
     };
 }
 """
@@ -53,14 +53,14 @@ fn main(): i32 {
     assert(project::User_name(&empty) == "Rae");
     assert(project::User_role(&empty) == 1);
     if let unwanted = project::User_email(&empty) { return 10; }
-    let full = types::user(String.from("rae@example.test"));
+    let full = types::user(String::from("rae@example.test"));
     if let email = project::User_email(&full) {
         assert(email == "rae@example.test");
     } else { return 11; }
     if let unknown = project::UserRole_from_tag(3) { return 12; }
     if let role = project::UserRole_from_tag(2) {
         assert(project::UserRole_tag(&role) == 2);
-        assert(role == types::UserRole.administrator);
+        assert(role == types::UserRole::administrator);
     } else { return 13; }
     return 0;
 }

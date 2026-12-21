@@ -953,7 +953,7 @@ fn connect_ctx(ctx: &Context, addr: &UnixAddr): UnixStream fails io_error::IoErr
         var connected = false;
         while (!connected) {
             try ctx.check();
-            var step = posix::UnixConnectStep.retry;
+            var step = posix::UnixConnectStep::retry;
             match posix::unix_connect_step(fd, verified.path().bytes()) {
                 ok(st) => {
                     step = st;

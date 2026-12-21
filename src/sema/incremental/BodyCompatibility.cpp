@@ -231,7 +231,8 @@ auto IsBodyOnlyCompatible(const Unit& oldUnit, const Source& newSource, const Mo
     {
         return false;
     }
-    if (oldMod.m_Name != newMod.m_Name || oldMod.m_Imports.size() != newMod.m_Imports.size())
+    if (oldMod.m_LanguageMode != newMod.m_LanguageMode || oldMod.m_Name != newMod.m_Name ||
+        oldMod.m_Imports.size() != newMod.m_Imports.size())
     {
         return false;
     }

@@ -73,19 +73,19 @@ struct ScriptState {
 }
 
 fn new_script(): AtomicShared<Mutex<ScriptState>> {
-    return AtomicShared<Mutex<ScriptState>>.new(Mutex<ScriptState>.new(ScriptState {
-        data: ArrayList<u8>.new(),
+    return AtomicShared<Mutex<ScriptState>>::new(Mutex<ScriptState>::new(ScriptState {
+        data: ArrayList<u8>::new(),
         writes: 0,
         drops: 0,
         step: 0,
     }));
 }
 
-struct ScriptWriter impl Write {
+struct ScriptWriter: Write {
     st: AtomicShared<Mutex<ScriptState>>;
 }
 
-fn ScriptWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+mut fn ScriptWriter::Write.write(bytes: Slice<u8>): usize fails IoError {
     var g = self.st.get().lock();
     let s = g.get_mut();
     s.writes = s.writes + 1;
@@ -106,7 +106,7 @@ fn ScriptWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoEr
         return ok(take);
     }
     if (cur == 1) {
-        return err(IoError { kind: ErrorKind.would_block, code: 11 });
+        return err(IoError { kind: ErrorKind::would_block, code: 11 });
     }
     if (cur == 2) {
         let take: usize = if (bytes.len() < 2) { bytes.len() } else { 2 };
@@ -118,7 +118,7 @@ fn ScriptWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoEr
         return ok(take);
     }
     if (cur == 3) {
-        return err(IoError { kind: ErrorKind.broken_pipe, code: 32 });
+        return err(IoError { kind: ErrorKind::broken_pipe, code: 32 });
     }
     var i: usize = 0;
     while (i < bytes.len()) {
@@ -136,7 +136,7 @@ drop fn ScriptWriter(self: &mut ScriptWriter) {
 
 fn main(): void fails IoError {
     let st = new_script();
-    var bw = BufWriter<ScriptWriter>.with_capacity(64, ScriptWriter { st: st.clone() });
+    var bw = BufWriter<ScriptWriter>::with_capacity(64, ScriptWriter { st: st.clone() });
     try bw.write_str("hello ");
     try bw.write_str("world!");
     assert(bw.buffered() == 12, "all 12 bytes buffered before finish");
@@ -195,7 +195,7 @@ fn main(): void fails IoError {
 
     // Also verify into_inner delegates cleanly and preserves tail on failure.
     let st2 = new_script();
-    var bw2 = BufWriter<ScriptWriter>.with_capacity(64, ScriptWriter { st: st2.clone() });
+    var bw2 = BufWriter<ScriptWriter>::with_capacity(64, ScriptWriter { st: st2.clone() });
     try bw2.write_str("abcdef");
     var r2 = match (move bw2).into_inner() {
         ok(w) => {
@@ -245,24 +245,24 @@ struct Trace {
 }
 
 fn new_trace(fail_all: bool): AtomicShared<Mutex<Trace>> {
-    return AtomicShared<Mutex<Trace>>.new(Mutex<Trace>.new(Trace {
-        data: ArrayList<u8>.new(),
+    return AtomicShared<Mutex<Trace>>::new(Mutex<Trace>::new(Trace {
+        data: ArrayList<u8>::new(),
         writes: 0,
         drops: 0,
         fail_all: fail_all,
     }));
 }
 
-struct TraceWriter impl Write {
+struct TraceWriter: Write {
     tr: AtomicShared<Mutex<Trace>>;
 }
 
-fn TraceWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+mut fn TraceWriter::Write.write(bytes: Slice<u8>): usize fails IoError {
     var g = self.tr.get().lock();
     let t = g.get_mut();
     t.writes = t.writes + 1;
     if (t.fail_all) {
-        return err(IoError { kind: ErrorKind.broken_pipe, code: 1 });
+        return err(IoError { kind: ErrorKind::broken_pipe, code: 1 });
     }
     var i: usize = 0;
     while (i < bytes.len()) {
@@ -279,25 +279,25 @@ drop fn TraceWriter(self: &mut TraceWriter) {
 }
 
 fn fail_after_buffering(tr: AtomicShared<Mutex<Trace>>): void fails IoError {
-    var bw = BufWriter<TraceWriter>.with_capacity(64, TraceWriter { tr: move tr });
+    var bw = BufWriter<TraceWriter>::with_capacity(64, TraceWriter { tr: move tr });
     try bw.write_str("should-not-flush-on-err");
     // Unwinding via err() must drop bw without attempting any write!
     if (true) {
-        return err(IoError { kind: ErrorKind.other, code: 7 });
+        return err(IoError { kind: ErrorKind::other, code: 7 });
     }
     let w = (move bw).abort();
     discard move w;
     return ok();
 }
 
-struct PendingNever impl Operation {
+struct PendingNever: Operation {
     armed: AtomicShared<Atomic<bool>>;
 }
-type PendingNever.Output = u8;
+type PendingNever::Output = u8;
 
-fn PendingNever.poll(self: &mut Self, cx: &mut Cx): Poll<u8> {
+mut fn PendingNever.poll(cx: &mut Cx): Poll<u8> {
     self.armed.get().store_explicit(true, .release);
-    return Poll<u8>.pending;
+    return Poll<u8>::pending;
 }
 
 async fn ready_first(armed: AtomicShared<Atomic<bool>>): u8 {
@@ -305,7 +305,7 @@ async fn ready_first(armed: AtomicShared<Atomic<bool>>): u8 {
 }
 
 async fn hold_bufwriter_across_await(tr: AtomicShared<Mutex<Trace>>, armed: AtomicShared<Atomic<bool>>): u8 {
-    var bw = BufWriter<TraceWriter>.with_capacity(64, TraceWriter { tr: move tr });
+    var bw = BufWriter<TraceWriter>::with_capacity(64, TraceWriter { tr: move tr });
     match bw.write_str("buffered-before-cancel") {
         ok() => {},
         err(e) => { discard e; },
@@ -317,7 +317,7 @@ async fn hold_bufwriter_across_await(tr: AtomicShared<Mutex<Trace>>, armed: Atom
 }
 
 async fn hold_finish_error_across_await(tr: AtomicShared<Mutex<Trace>>, armed: AtomicShared<Atomic<bool>>): u8 {
-    var bw = BufWriter<TraceWriter>.with_capacity(64, TraceWriter { tr: move tr });
+    var bw = BufWriter<TraceWriter>::with_capacity(64, TraceWriter { tr: move tr });
     match bw.write_str("buffered-before-finish-cancel") {
         ok() => {},
         err(e) => { discard e; },
@@ -337,7 +337,7 @@ async fn hold_finish_error_across_await(tr: AtomicShared<Mutex<Trace>>, armed: A
 fn main(): void fails IoError {
     // 1. Explicit abort() discards buffered data with zero writes.
     let t1 = new_trace(false);
-    var bw1 = BufWriter<TraceWriter>.with_capacity(64, TraceWriter { tr: t1.clone() });
+    var bw1 = BufWriter<TraceWriter>::with_capacity(64, TraceWriter { tr: t1.clone() });
     try bw1.write_str("aborted-bytes");
     let inner1 = (move bw1).abort();
     discard move inner1;
@@ -350,7 +350,7 @@ fn main(): void fails IoError {
 
     // 2. BufFinishError.abort() after failed finish never retries writes.
     let t2 = new_trace(true);
-    var bw2 = BufWriter<TraceWriter>.with_capacity(64, TraceWriter { tr: t2.clone() });
+    var bw2 = BufWriter<TraceWriter>::with_capacity(64, TraceWriter { tr: t2.clone() });
     try bw2.write_str("fail-once");
     match (move bw2).finish() {
         ok(w) => {
@@ -386,7 +386,7 @@ fn main(): void fails IoError {
 
     // 4. Async cancellation (dropping suspended Operation holding BufWriter via select) never writes.
     let t4 = new_trace(false);
-    let armed = AtomicShared<Atomic<bool>>.new(Atomic<bool>.new(false));
+    let armed = AtomicShared<Atomic<bool>>::new(Atomic<bool>::new(false));
     let won = task::block_on(task::select(
         hold_bufwriter_across_await(t4.clone(), armed.clone()),
         ready_first(armed.clone()),
@@ -402,7 +402,7 @@ fn main(): void fails IoError {
 
     // 5. Async cancellation while holding BufFinishError across await drops cleanly with zero retry writes.
     let t5 = new_trace(true);
-    let armed5 = AtomicShared<Atomic<bool>>.new(Atomic<bool>.new(false));
+    let armed5 = AtomicShared<Atomic<bool>>::new(Atomic<bool>::new(false));
     let won5 = task::block_on(task::select(
         hold_finish_error_across_await(t5.clone(), armed5.clone()),
         ready_first(armed5.clone()),
@@ -440,25 +440,25 @@ struct StepState {
 }
 
 fn new_step(limit: usize, fail_after_first: bool): AtomicShared<Mutex<StepState>> {
-    return AtomicShared<Mutex<StepState>>.new(Mutex<StepState>.new(StepState {
-        data: ArrayList<u8>.new(),
+    return AtomicShared<Mutex<StepState>>::new(Mutex<StepState>::new(StepState {
+        data: ArrayList<u8>::new(),
         step: 0,
         limit: limit,
         fail_after_first: fail_after_first,
     }));
 }
 
-struct StepWriter impl Write {
+struct StepWriter: Write {
     st: AtomicShared<Mutex<StepState>>;
 }
 
-fn StepWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+mut fn StepWriter::Write.write(bytes: Slice<u8>): usize fails IoError {
     var g = self.st.get().lock();
     let s = g.get_mut();
     let cur = s.step;
     s.step = cur + 1;
     if (s.fail_after_first && cur == 1) {
-        return err(IoError { kind: ErrorKind.would_block, code: 11 });
+        return err(IoError { kind: ErrorKind::would_block, code: 11 });
     }
     var take = bytes.len();
     if (cur == 0 && s.limit < take) {
@@ -487,7 +487,7 @@ fn finish_or_abort(bw: BufWriter<StepWriter>): void fails IoError {
 fn main(): void fails IoError {
     // 1. Pass-through write (bytes.len() >= size): short write 5, then error -> returns ok(5).
     let s1 = new_step(5, true);
-    var bw1 = BufWriter<StepWriter>.with_capacity(8, StepWriter { st: s1.clone() });
+    var bw1 = BufWriter<StepWriter>::with_capacity(8, StepWriter { st: s1.clone() });
     let msg1 = "abcdefghijkl".bytes();
     let n1 = try bw1.write(msg1);
     assert(n1 == 5, "passthrough returns exact 5-byte accepted prefix");
@@ -501,8 +501,8 @@ fn main(): void fails IoError {
 
     // 2. Line-mode pass-through (lines > size - held.len()): short write 4000, then error -> returns ok(4000).
     let s2 = new_step(4000, true);
-    var bw2 = BufWriter<StepWriter>.line_flushed(StepWriter { st: s2.clone() });
-    var msg2_list = ArrayList<u8>.new();
+    var bw2 = BufWriter<StepWriter>::line_flushed(StepWriter { st: s2.clone() });
+    var msg2_list = ArrayList<u8>::new();
     var k: usize = 0;
     while (k < 8197) {
         msg2_list.push(65 + ((k % 26) as u8));
@@ -524,7 +524,7 @@ fn main(): void fails IoError {
 
     // 3. Line-mode buffered fit (lines <= size - held.len()) with mid-flush short write + error -> returns ok(lines).
     let s3 = new_step(2, true);
-    var bw3 = BufWriter<StepWriter>.line_flushed(StepWriter { st: s3.clone() });
+    var bw3 = BufWriter<StepWriter>::line_flushed(StepWriter { st: s3.clone() });
     let msg3 = "hi\\ntail".bytes();
     let n3 = try bw3.write(msg3);
     assert(n3 == 3, "line-mode buffered fit reports accepted line prefix");
@@ -548,7 +548,7 @@ fn main(): void fails IoError {
 import std::io;
 
 fn main(): void fails io::IoError {
-    var out = io::BufWriter.new(io::stdout());
+    var out = io::BufWriter::new(io::stdout());
     try out.write_str("hello");
     return ok();
 }
@@ -562,7 +562,7 @@ fn main(): void fails io::IoError {
 import std::io;
 
 fn work(flag: bool): void fails io::IoError {
-    var out = io::BufWriter.new(io::stdout());
+    var out = io::BufWriter::new(io::stdout());
     try out.write_str("hello");
     if (flag) {
         discard (move out).abort();
@@ -581,7 +581,7 @@ fn main(): void {}
 import std::io;
 
 fn main(): void {
-    let out = io::BufWriter.new(io::stdout());
+    let out = io::BufWriter::new(io::stdout());
     match (move out).finish() {
         ok(_) => {},
         err(e) => {

@@ -64,8 +64,8 @@ TESTS = [
 
 # Each body returns its read bits already shifted; the outcome is the OR over threads (< 16).
 BODIES = """
-static X: Atomic<u32> = Atomic.new(0);
-static Y: Atomic<u32> = Atomic.new(0);
+static X: Atomic<u32> = Atomic::new(0);
+static Y: Atomic<u32> = Atomic::new(0);
 
 export C fn litmus_reset() {
     X.store_explicit(0, .relaxed);
@@ -385,19 +385,19 @@ import std::path::PathView;
 import std::thread;
 import std::time::Duration;
 """ + BODIES + """
-static ARRIVED: Atomic<u32> = Atomic.new(0);
-static SENSE: Atomic<u32> = Atomic.new(0);
-static QUIT: Atomic<u32> = Atomic.new(0);
-static EXPIRED: Atomic<u32> = Atomic.new(0);
-static FINISHED: Atomic<u32> = Atomic.new(0);
-static NEXT_ID: Atomic<u32> = Atomic.new(1);
-static THREADS: Atomic<u32> = Atomic.new(2);
-static CURRENT: Atomic<u32> = Atomic.new(0);
-static R0: Atomic<u32> = Atomic.new(0);
-static R1: Atomic<u32> = Atomic.new(0);
-static R2: Atomic<u32> = Atomic.new(0);
-static R3: Atomic<u32> = Atomic.new(0);
-static SINK: Atomic<u32> = Atomic.new(0);
+static ARRIVED: Atomic<u32> = Atomic::new(0);
+static SENSE: Atomic<u32> = Atomic::new(0);
+static QUIT: Atomic<u32> = Atomic::new(0);
+static EXPIRED: Atomic<u32> = Atomic::new(0);
+static FINISHED: Atomic<u32> = Atomic::new(0);
+static NEXT_ID: Atomic<u32> = Atomic::new(1);
+static THREADS: Atomic<u32> = Atomic::new(2);
+static CURRENT: Atomic<u32> = Atomic::new(0);
+static R0: Atomic<u32> = Atomic::new(0);
+static R1: Atomic<u32> = Atomic::new(0);
+static R2: Atomic<u32> = Atomic::new(0);
+static R3: Atomic<u32> = Atomic::new(0);
+static SINK: Atomic<u32> = Atomic::new(0);
 
 fn body(test: u32, tid: u32): u32 {
     if (test == 0) { if (tid == 0) { return mp_t0(); } return mp_t1(); }
@@ -476,7 +476,7 @@ fn watchdog() {
             EXPIRED.store(1);
             return;
         }
-        thread::sleep(Duration.from_millis(20));
+        thread::sleep(Duration::from_millis(20));
         waited += 20;
     }
 }

@@ -156,7 +156,7 @@ import std::string::StringView;
 // SAFETY: every harness source is well-formed UTF-8 where it reaches `view`.
 fn view(bytes: Slice<u8>): StringView {{
     unsafe {{
-        return StringView.from_utf8_unchecked(bytes);
+        return StringView::from_utf8_unchecked(bytes);
     }}
 }}
 fn main(): i32 {{
@@ -193,7 +193,7 @@ import std::string::StringView;
 // SAFETY: every harness source is well-formed UTF-8 where it reaches `view`.
 fn view(bytes: Slice<u8>): StringView {{
     unsafe {{
-        return StringView.from_utf8_unchecked(bytes);
+        return StringView::from_utf8_unchecked(bytes);
     }}
 }}
 fn word(b: Slice<u8>, i: usize): u32 {{
@@ -241,7 +241,7 @@ import std::string::StringView;
 // SAFETY: every harness source is well-formed UTF-8 where it reaches `view`.
 fn view(bytes: Slice<u8>): StringView {{
     unsafe {{
-        return StringView.from_utf8_unchecked(bytes);
+        return StringView::from_utf8_unchecked(bytes);
     }}
 }}
 fn main(): i32 {{
@@ -274,7 +274,7 @@ import std::string::StringView;
 // SAFETY: every harness source is well-formed UTF-8 where it reaches `view`.
 fn view(bytes: Slice<u8>): StringView {{
     unsafe {{
-        return StringView.from_utf8_unchecked(bytes);
+        return StringView::from_utf8_unchecked(bytes);
     }}
 }}
 fn word(b: Slice<u8>, i: usize): u32 {{
@@ -510,10 +510,10 @@ LAYOUT_SNIPPETS = {
     "reject-closure-generic": b"module m;\nfn f() { let a = fn<T>(x: T) {}; }\n",
     "reject-closure-arrow-block": b"module m;\nfn f() { let a = fn() => { }; }\n",
     "reject-closure-call": b"module m;\nfn f() { let a = fn() {}(); }\n",
-    # R4d d2: calls through fn pointers parse (`a[0](1)`, `f()(x)`, `(a)(1)`); a contextual
-    # variant stays not callable (C++ E0102). `fn(A): R` types, also in type arguments.
+    # R4d d2: calls through fn pointers parse (`a[0](1)`, `f()(x)`, `(a)(1)`); in Beta2026,
+    # `.v(1)` is a contextual type-level call. `fn(A): R` types, also in type arguments.
     "indirect-calls": b"module m;\nfn f() { a[0](1); f()(x); (s.g)(2); (a)(1); }\n",
-    "reject-indirect-variant": b"module m;\nfn f() { let a = .v(1); }\n",
+    "contextual-call-variant": b"module m;\nfn f() { let a = .v(1); }\n",
     # D743: a suffix after `fn(..)` with no result is refused (C++ E0003): parenthesize.
     "reject-fn-pointer-suffix": b"module m;\nstruct S { a: fn(&mut S)[4]; }\n",
     "fn-pointer-types": (b"module m;\nstruct S { a: (fn(&mut S))[4]; b: fn(i32, u8): i32?; }\n"
@@ -794,7 +794,7 @@ import std::string::StringView;
 // SAFETY: every harness source is well-formed UTF-8 where it reaches `view`.
 fn view(bytes: Slice<u8>): StringView {{
     unsafe {{
-        return StringView.from_utf8_unchecked(bytes);
+        return StringView::from_utf8_unchecked(bytes);
     }}
 }}
 fn main(): i32 {{
@@ -908,7 +908,7 @@ import std::string::StringView;
 // SAFETY: every harness source is well-formed UTF-8 where it reaches `view`.
 fn view(bytes: Slice<u8>): StringView {{
     unsafe {{
-        return StringView.from_utf8_unchecked(bytes);
+        return StringView::from_utf8_unchecked(bytes);
     }}
 }}
 fn main(): i32 {{
@@ -1115,8 +1115,8 @@ def check_fuzz(agni, work, index, name, data):
 UGLY = b"module m;\nfn f( a:i32 ) {   g(a); }\n"
 PRETTY = b"module m;\nfn f(a: i32) {\n    g(a);\n}\n"
 PRETTY_2 = b"module m;\nfn f(a: i32) {\n  g(a);\n}\n"
-HELP = (b"agni fmt [FILE|DIR|@LIST]... [--check] [--config PATH] [--format human|json]\n"
-        b"agni fmt --stdin --stdin-filepath PATH [--check] [--config PATH]\n"
+HELP = (b"agni fmt [FILE|DIR|@LIST]... [--check] [--config PATH] [--format human|json] [--language legacy|2026]\n"
+        b"agni fmt --stdin --stdin-filepath PATH [--check] [--config PATH] [--language legacy|2026]\n"
         b"No operand: every .agni source of the package around the current directory.\n"
         b"DIR: every .agni file below it (links skipped). @LIST: one UTF-8 path per line, relative to the current directory.\n"
         b"Files are replaced only after all inputs pass syntax/preservation checks.\n"

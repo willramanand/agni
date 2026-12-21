@@ -25,7 +25,7 @@ fn walk_el(el: xml::Element, depth: u32): u64 {
 }
 
 pub fn parse(data: Slice<u8>) {
-    var r = xml::Reader<SliceReader>.from_bytes(data);
+    var r = xml::Reader<SliceReader>::from_bytes(data);
     while (true) {
         match r.next_event() {
             ok(k) => {
@@ -34,7 +34,7 @@ pub fn parse(data: Slice<u8>) {
             err(_) => { break; },
         }
     }
-    let opts = xml::Options.default();
+    let opts = xml::Options::default();
     match xml::parse_bytes(data, &opts) {
         ok(doc) => {
             discard walk_el(doc.root(), 0);

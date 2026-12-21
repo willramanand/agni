@@ -109,27 +109,27 @@ class FableLangErgonomicsBatch1Tests(unittest.TestCase):
 import std::meta;
 
 pub interface ToU32 {
-    fn to_u32(self: &Self): u32;
+    fn to_u32(): u32;
 }
 
 u8 impl ToU32;
-pub fn u8.to_u32(self: &Self): u32 { return *self as u32; }
+pub fn u8.to_u32(): u32 { return *self as u32; }
 u16 impl ToU32;
-pub fn u16.to_u32(self: &Self): u32 { return *self as u32; }
+pub fn u16.to_u32(): u32 { return *self as u32; }
 u32 impl ToU32;
-pub fn u32.to_u32(self: &Self): u32 { return *self; }
+pub fn u32.to_u32(): u32 { return *self; }
 i32 impl ToU32;
-pub fn i32.to_u32(self: &Self): u32 { return *self as u32; }
+pub fn i32.to_u32(): u32 { return *self as u32; }
 bool impl ToU32;
-pub fn bool.to_u32(self: &Self): u32 { return if *self { 1 } else { 0 }; }
+pub fn bool.to_u32(): u32 { return if *self { 1 } else { 0 }; }
 
-pub struct ServerCfg impl Copy {
+pub struct ServerCfg: Copy {
     pub retries: u8 = 3;
     pub port: u16 = 8080;
     pub tls: bool;
 }
 
-pub struct MetricsCfg impl Copy {
+pub struct MetricsCfg: Copy {
     pub count: u32 = 7;
     pub limit: i32;
 }
@@ -235,11 +235,11 @@ fn main(): i32 {
 
 import std::ops::Index;
 
-struct Table impl Index {
+struct Table: Index {
     data: i32[8];
 }
-type Table.Output = i32;
-fn Table.index(self: &Self, idx: usize): &i32 from self {
+type Table::Output = i32;
+fn Table.index(idx: usize): &i32 from self {
     return &self.data[idx];
 }
 
@@ -349,7 +349,7 @@ fn main(): i32 {
         }
     }
     for (i in 0..2) {
-        let msg = Message.Pair { values: [5, 6] };
+        let msg = Message::Pair { values: [5, 6] };
         match msg {
             .Pair { values: view } => { total += view[i]; },
             .Empty => { return 1; },
@@ -366,30 +366,30 @@ import std::ops::Index;
 import std::ops::IndexMut;
 import std::ops::Deref;
 
-struct Pairs impl Index, IndexMut {
+struct Pairs: Index, IndexMut {
     vals: i32[4];
 }
-type Pairs.Output = i32;
-fn Pairs.index(self: &Self, idx: usize): &i32 from self {
+type Pairs::Output = i32;
+fn Pairs.index(idx: usize): &i32 from self {
     return &self.vals[idx];
 }
-fn Pairs.index_mut(self: &mut Self, idx: usize): &mut i32 from self {
+mut fn Pairs.index_mut(idx: usize): &mut i32 from self {
     return &mut self.vals[idx];
 }
 
-struct DerefBox impl Deref {
+struct DerefBox: Deref {
     inner: Pairs;
 }
-type DerefBox.Target = Pairs;
-fn DerefBox.deref(self: &Self): &Pairs from self {
+type DerefBox::Target = Pairs;
+fn DerefBox.deref(): &Pairs from self {
     return &self.inner;
 }
 
-struct ArrBox impl Deref {
+struct ArrBox: Deref {
     items: i32[2];
 }
-type ArrBox.Target = i32[2];
-fn ArrBox.deref(self: &Self): &i32[2] from self {
+type ArrBox::Target = i32[2];
+fn ArrBox.deref(): &i32[2] from self {
     return &self.items;
 }
 
@@ -397,11 +397,11 @@ struct Client {
     pub closed: bool;
     pub count: i32;
 }
-fn Client.bump(self: &mut Self, delta: i32): i32 {
+mut fn Client.bump(delta: i32): i32 {
     self.count += delta;
     return self.count;
 }
-fn Client.read_count(self: &Self): i32 {
+fn Client.read_count(): i32 {
     return self.count;
 }
 
@@ -409,7 +409,7 @@ ref struct RefHolder {
     pub view: &i32;
     pub len: i32;
 }
-fn RefHolder.read_val(self: &Self): i32 {
+fn RefHolder.read_val(): i32 {
     return *self.view + self.len;
 }
 
@@ -493,7 +493,7 @@ fn main(): i32 {
 
         bad_method_safe = r'''module main;
 struct Cl { pub v: i32; }
-fn Cl.get(self: &Self): i32 { return self.v; }
+fn Cl.get(): i32 { return self.v; }
 fn main(): i32 {
     let c = Cl { v: 1 };
     let p: const Cl* = &raw c;
@@ -528,7 +528,7 @@ fn main(): i32 {
 
         bad_raw_by_val_borrow = r'''module main;
 ref struct Holder { pub view: &i32; }
-fn Holder.consume(self: Self): i32 { return *self.view; }
+move fn Holder.consume(): i32 { return *self.view; }
 fn main(): i32 {
     let x: i32 = 5;
     let h = Holder { view: &x };
@@ -551,15 +551,15 @@ enum Blend {
 }
 
 interface DefaultOrMatcher {
-    fn is_dual_default(self: &Self): bool {
-        return match (Blend.Src1Color) {
+    fn is_dual_default(): bool {
+        return match (Blend::Src1Color) {
             .Src1Color | .OneMinusSrc1Color => true,
             .Zero | .One => false,
         };
     }
 }
 
-struct BlendHarness impl DefaultOrMatcher {
+struct BlendHarness: DefaultOrMatcher {
     pub dummy: i32;
 }
 
@@ -591,22 +591,22 @@ fn unwrap_both(r: Result<i32, i32>): i32 {
 }
 
 fn main(): i32 {
-    if (!is_dual_src(Blend.Src1Color) || !is_dual_src(Blend.OneMinusSrc1Color)) {
+    if (!is_dual_src(Blend::Src1Color) || !is_dual_src(Blend::OneMinusSrc1Color)) {
         return 1;
     }
-    if (is_dual_src(Blend.Zero) || is_dual_src(Blend.One)) {
+    if (is_dual_src(Blend::Zero) || is_dual_src(Blend::One)) {
         return 2;
     }
-    if (extract_msg(Msg.Pair { x: 2, y: 3 }, true) != 23) {
+    if (extract_msg(Msg::Pair { x: 2, y: 3 }, true) != 23) {
         return 3;
     }
-    if (extract_msg(Msg.Swapped { y: 5, x: 4 }, true) != 45) {
+    if (extract_msg(Msg::Swapped { y: 5, x: 4 }, true) != 45) {
         return 4;
     }
-    if (extract_msg(Msg.Swapped { y: 5, x: 4 }, false) != 4) {
+    if (extract_msg(Msg::Swapped { y: 5, x: 4 }, false) != 4) {
         return 5;
     }
-    if (extract_msg(Msg.Empty, true) != -1) {
+    if (extract_msg(Msg::Empty, true) != -1) {
         return 6;
     }
     if (unwrap_both(ok(9)) != 9 || unwrap_both(err(12)) != 12) {
@@ -616,7 +616,7 @@ fn main(): i32 {
     if (!bh.is_dual_default()) {
         return 9;
     }
-    if let .Zero | .One = Blend.One {
+    if let .Zero | .One = Blend::One {
         return 0;
     }
     return 8;

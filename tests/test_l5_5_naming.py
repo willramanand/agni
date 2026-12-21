@@ -143,7 +143,7 @@ class SourceConventionTests(unittest.TestCase):
         message_src = (STD_DIR / "http" / "message.agni").read_text(encoding="utf-8")
         pool_src = (STD_DIR / "sql" / "pool.agni").read_text(encoding="utf-8")
 
-        self.assertRegex(cookie_src, r"pub fn SetCookie\.max_age\([^)]*:\s*Duration\)")
+        self.assertRegex(cookie_src, r"pub move fn SetCookie\.max_age\([^)]*:\s*Duration\)")
         self.assertRegex(message_src, r"pub fn alt_svc_value\([^)]*:\s*Duration\)")
         self.assertRegex(pool_src, r"pub sqlite_busy_timeout:\s*Duration;")
         self.assertNotIn("max_age_secs", message_src)
@@ -291,14 +291,14 @@ fn main(): i32 {{
     }}
     assert(arr[0] == 11 && arr[2] == 33, "checked_get_two_mut updated elements");
 
-    let mtx = Mutex<i32>.new(7);
+    let mtx = Mutex<i32>::new(7);
     if let mg = mtx.lock_if_free() {{
         assert(*mg.get() == 7, "lock_if_free succeeded");
     }} else {{
         assert(false, "lock_if_free expected free lock");
     }}
 
-    let rw = RwLock<i32>.new(99);
+    let rw = RwLock<i32>::new(99);
     if let rg = rw.read_if_free() {{
         assert(*rg.get() == 99, "read_if_free succeeded");
     }} else {{
@@ -311,28 +311,28 @@ fn main(): i32 {{
         assert(false, "write_if_free expected guard");
     }}
 
-    var clk = ManualClock.zero();
-    assert(clk.checked_advance(Duration.from_millis(50)), "ManualClock.checked_advance succeeded");
+    var clk = ManualClock::zero();
+    assert(clk.checked_advance(Duration::from_millis(50)), "ManualClock.checked_advance succeeded");
 
     var rng_buf: u8[16] = [0; 16];
     match os_rng::try_fill(&mut rng_buf) {{
         ok() => {{}},
         err(e) => {{
             var eb: u8[64] = [0; 64];
-            var fbuf = Buffer.over(&mut eb);
+            var fbuf = Buffer::over(&mut eb);
             discard fbuf.try_write($"{{e}}");
             assert(fbuf.as_bytes().len() > 0, "RandomError formats via Describe");
         }},
     }}
 
     // 2. Allocator naming: SmallList.using, Frozen*.using, fs::read_file / read_file_in, utf16::to_wide_nul / _in
-    var small = SmallList<i32, 4>.using(AllocRef.heap());
+    var small = SmallList<i32, 4>::using(AllocRef::heap());
     small.push(1);
     assert(small.len() == 1, "SmallList.using works");
 
-    let fl = FrozenList<i32>.using(AllocRef.heap());
-    let fm = FrozenMap<String, i32>.using(AllocRef.heap());
-    let fs_empty = FrozenSet<i32>.using(AllocRef.heap());
+    let fl = FrozenList<i32>::using(AllocRef::heap());
+    let fm = FrozenMap<String, i32>::using(AllocRef::heap());
+    let fs_empty = FrozenSet<i32>::using(AllocRef::heap());
     assert(fl.len() == 0 && fm.len() == 0 && fs_empty.len() == 0, "Frozen*.using empty");
 
     match fs::write_file("{sample_file}", "abc".bytes()) {{
@@ -343,7 +343,7 @@ fn main(): i32 {{
         ok(bytes) => {{ assert(bytes.as_slice().eq("abc".bytes()), "read_file default heap"); }},
         err(_) => {{ assert(false, "read_file default heap failed"); }},
     }}
-    match fs::read_file_in("{sample_file}", AllocRef.heap()) {{
+    match fs::read_file_in("{sample_file}", AllocRef::heap()) {{
         ok(bytes) => {{ assert(bytes.as_slice().eq("abc".bytes()), "read_file_in arena"); }},
         err(_) => {{ assert(false, "read_file_in arena failed"); }},
     }}
@@ -352,20 +352,20 @@ fn main(): i32 {{
         ok(wide_default) => {{ assert(wide_default.len() == 3, "utf16 to_wide_nul"); }},
         err(_) => {{ assert(false, "utf16 to_wide_nul failed"); }},
     }}
-    match utf16::to_wide_nul_in("hi".bytes(), AllocRef.heap()) {{
+    match utf16::to_wide_nul_in("hi".bytes(), AllocRef::heap()) {{
         ok(wide_in) => {{ assert(wide_in.len() == 3, "utf16 to_wide_nul_in"); }},
         err(_) => {{ assert(false, "utf16 to_wide_nul_in failed"); }},
     }}
 
     // 3. Duration parameters
-    let cookie = SetCookie.new("sid", "xyz").max_age(Duration.from_secs(60));
+    let cookie = SetCookie::new("sid", "xyz").max_age(Duration::from_secs(60));
     match cookie.to_header_value() {{
         ok(hdr) => {{ assert(hdr.view().contains("Max-Age=60"), "SetCookie.max_age(Duration)"); }},
         err(_) => {{ assert(false, "SetCookie.to_header_value failed"); }},
     }}
 
     // 4. Iterator types
-    var map = Map<i32, i32>.new();
+    var map = Map<i32, i32>::new();
     discard map.insert(1, 10);
     var mk: MapKeys<i32, i32> = map.keys();
     if let k = mk.next() {{
@@ -387,33 +387,33 @@ fn main(): i32 {{
     assert(fmv.next() == null, "FrozenMapValues");
 
     // 5. Domain errors + Describe
-    let io_e = IoError {{ kind: ErrorKind.not_found, code: 2 }};
+    let io_e = IoError {{ kind: ErrorKind::not_found, code: 2 }};
     var desc_buf: u8[128] = [0; 128];
-    var dbuf = Buffer.over(&mut desc_buf);
+    var dbuf = Buffer::over(&mut desc_buf);
     discard dbuf.try_write($"{{io_e}}");
     assert(dbuf.as_bytes().len() > 0, "IoError Describe formatting");
 
     // 6. _to encoders
     var b64_long: u8[100] = [0xAB; 100];
-    var b64_to_long = String.new();
+    var b64_to_long = String::new();
     base64::encode_to(&mut b64_to_long, &b64_long);
     let b64_exp_long = base64::encode(&b64_long);
     assert(b64_to_long.view().bytes().eq(b64_exp_long.view().bytes()), "base64::encode_to >48B parity");
 
-    var b64_np = String.new();
+    var b64_np = String::new();
     base64::encode_nopad_to(&mut b64_np, "f".bytes());
     assert(b64_np.view().bytes().eq("Zg".bytes()), "base64::encode_nopad_to");
 
-    var b64_u = String.new();
+    var b64_u = String::new();
     base64::encode_url_to(&mut b64_u, "f".bytes());
     assert(b64_u.view().bytes().eq("Zg==".bytes()), "base64::encode_url_to");
 
-    var b64_unp = String.new();
+    var b64_unp = String::new();
     base64::encode_url_nopad_to(&mut b64_unp, &b64_long);
     let b64_unp_exp = base64::encode_url_nopad(&b64_long);
     assert(b64_unp.view().bytes().eq(b64_unp_exp.view().bytes()), "base64::encode_url_nopad_to >48B parity");
 
-    var pem_out = String.new();
+    var pem_out = String::new();
     match pem::encode_to(&mut pem_out, "TEST", &b64_long) {{
         ok() => {{
             match pem::encode("TEST", &b64_long) {{
@@ -426,20 +426,20 @@ fn main(): i32 {{
         err(_) => {{ assert(false, "pem::encode_to failed"); }},
     }}
 
-    var csv_bw = ByteWriter.new();
-    var csv_recs: ArrayList<csv::Record> = ArrayList<csv::Record>.new();
+    var csv_bw = ByteWriter::new();
+    var csv_recs: ArrayList<csv::Record> = ArrayList<csv::Record>::new();
     match csv::write_records_to(csv_recs.as_slice(), &mut csv_bw) {{
         ok() => {{}},
         err(_) => {{ assert(false, "csv::write_records_to failed"); }},
     }}
 
-    var xml_bw = ByteWriter.new();
-    var xml_evs: ArrayList<Event> = ArrayList<Event>.new();
-    xml_evs.push(Event.start_element {{
-        name: String.from("root"),
-        attributes: ArrayList<Attr>.new(),
+    var xml_bw = ByteWriter::new();
+    var xml_evs: ArrayList<Event> = ArrayList<Event>::new();
+    xml_evs.push(Event::start_element {{
+        name: String::from("root"),
+        attributes: ArrayList<Attr>::new(),
     }});
-    xml_evs.push(Event.end_element {{ name: String.from("root") }});
+    xml_evs.push(Event::end_element {{ name: String::from("root") }});
     match xmlw::write_to(xml_evs.as_slice(), &mut xml_bw) {{
         ok() => {{
             let xbytes = (move xml_bw).into_bytes();
@@ -480,11 +480,11 @@ import std::sql::pool::PoolConfig;
 import std::time::duration::Duration;
 
 fn main() {
-    let alt = alt_svc_value(8443, Duration.from_secs(120));
+    let alt = alt_svc_value(8443, Duration::from_secs(120));
     discard move alt;
 
-    var pcfg = PoolConfig.default();
-    pcfg.sqlite_busy_timeout = Duration.from_secs(3);
+    var pcfg = PoolConfig::default();
+    pcfg.sqlite_busy_timeout = Duration::from_secs(3);
     discard move pcfg;
 }
 """,

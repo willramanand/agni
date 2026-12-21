@@ -14,13 +14,13 @@ import std::sync::AtomicShared;
 // Each capacity puts the first boundary at a different byte, including inside
 // a scalar. The whole-line decoder decides how malformed subparts are grouped.
 fn all_splits(bytes: Slice<u8>): bool fails IoError {
-    var expected = String.from("prefix:");
+    var expected = String::from("prefix:");
     let before = expected.len();
     expected.push_utf8_lossy(bytes);
     var cap: usize = 1;
     while (cap <= bytes.len() + 1) {
-        var r = BufReader.with_capacity(cap, SliceReader.new(bytes));
-        var out = String.from("prefix:");
+        var r = BufReader::with_capacity(cap, SliceReader::new(bytes));
+        var out = String::from("prefix:");
         let n = try r.read_line(&mut out);
         if (out != expected || n != expected.len() - before) {
             return ok(false);
@@ -35,11 +35,11 @@ fn all_splits(bytes: Slice<u8>): bool fails IoError {
 
 // One byte per successful read, interrupted once mid-scalar. A later error
 // leaves a proven malformed lead followed by a still-possible UTF-8 prefix.
-struct Drip impl Read {
+struct Drip: Read {
     step: usize;
 }
 
-fn Drip.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
+mut fn Drip::Read.read(buf: SliceMut<u8>): usize fails IoError {
     let data: u8[9] = [0xE2, 0, 0x82, 0xAC, 10, 65, 0xC0, 0xF0, 0x9F];
     let step = self.step;
     self.step += 1;
@@ -88,8 +88,8 @@ fn main(): i32 fails IoError {
     if (!try all_splits(&malformed)) {
         return ok(5);
     }
-    var r = BufReader.with_capacity(5, SliceReader.new("€\nnext".bytes()));
-    var line = String.new();
+    var r = BufReader::with_capacity(5, SliceReader::new("€\nnext".bytes()));
+    var line = String::new();
     if (
         try io::read_line(&mut r, &mut line) != 4 || line != "€\n" || r.buffered() != 1
     ) {
@@ -98,7 +98,7 @@ fn main(): i32 fails IoError {
     if (try r.read_line(&mut line) != 4 || line != "€\nnext") {
         return ok(7);
     }
-    var short = BufReader.with_capacity(8, Drip { step: 0 });
+    var short = BufReader::with_capacity(8, Drip { step: 0 });
     line.clear();
     if (try short.read_line(&mut line) != 4 || line != "€\n") {
         return ok(8);
@@ -120,9 +120,9 @@ fn main(): i32 fails IoError {
         },
     }
     // A failed append must not consume the chunk that could not be appended.
-    let failing = AtomicShared.new(Failing.new(Heap {}, 0));
-    var limited = String.using(AllocRef.shared(move failing));
-    var src = SliceReader.new("hello\n".bytes());
+    let failing = AtomicShared::new(Failing::new(Heap {}, 0));
+    var limited = String::using(AllocRef::shared(move failing));
+    var src = SliceReader::new("hello\n".bytes());
     match io::read_line(&mut src, &mut limited) {
         ok(_) => {
             return ok(12);

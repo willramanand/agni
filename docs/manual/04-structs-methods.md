@@ -98,20 +98,20 @@ struct Counter {
     step: i32;
 }
 
-fn Counter.create(step: i32): Counter {
+fn Counter::create(step: i32): Counter {
     return { value: 0, step: step };
 }
 
-fn Counter.advance(self: &mut Counter) {
+mut fn Counter.advance() {
     self.value += self.step;
 }
 
-fn Counter.current(self: &Counter): i32 {
+fn Counter.current(): i32 {
     return self.value;
 }
 
 fn main(): i32 {
-    var counter = Counter.create(5);
+    var counter = Counter::create(5);
     counter.advance();
     counter.advance();
     let other = Counter { value: 1, step: 2 };
@@ -136,7 +136,7 @@ struct Boxed {
     value: i32;
 }
 
-fn Boxed.value(self: &Boxed): i32 => self.value;
+fn Boxed.value(): i32 => self.value;
 
 fn main() {}
 ```
@@ -150,7 +150,7 @@ struct Counter {
     value: i32;
 }
 
-fn Counter.advance(self: &mut Counter) {
+mut fn Counter.advance() {
     self.value += 1;
 }
 
@@ -177,11 +177,11 @@ struct Player {
     health: i32;
 }
 
-fn Player.is_alive(self: &Player): bool => self.health > 0;
+fn Player.is_alive(): bool => self.health > 0;
 
-fn Player.heal(self: &mut Player) => self.add(2);
+mut fn Player.heal() => self.add(2);
 
-fn Player.add(self: &mut Player, amount: i32) {
+mut fn Player.add(amount: i32) {
     self.health += amount;
 }
 
@@ -221,11 +221,11 @@ pub struct Circle {
     id: i32;
 }
 
-pub fn Circle.create(radius: i32): Circle {
+pub fn Circle::create(radius: i32): Circle {
     return { radius: radius, id: 7 };
 }
 
-pub fn Circle.diameter(self: &Circle): i32 {
+pub fn Circle.diameter(): i32 {
     return self.radius * 2;
 }
 ```
@@ -236,7 +236,7 @@ module structs::visibility;
 import shapes::circle;
 
 fn main(): i32 {
-    let ring = circle::Circle.create(5);
+    let ring = circle::Circle::create(5);
     return ring.diameter();
 }
 ```
@@ -269,13 +269,13 @@ struct Pair<A, B> {
 
 type Twin<T> = Pair<T, T>;
 
-fn Pair.make(first: A, second: B): Self {
+fn Pair::make(first: A, second: B): Self {
     return Self { first: move first, second: move second };
 }
 
 fn main(): i32 {
-    let p = Pair<u8, u16>.make(1, 2);
-    let t = Twin<i32>.make(3, 4);
+    let p = Pair<u8, u16>::make(1, 2);
+    let t = Twin<i32>::make(3, 4);
     return (p.first as i32) + t.second - (p.second as i32) + 4;
 }
 ```
@@ -294,7 +294,7 @@ struct Cell<T> {
     v: T;
 }
 
-fn Cell<T: ops::Eq>.same(self: &Self, other: &Self): bool {
+fn Cell<T: ops::Eq>.same(other: &Self): bool {
     return self.v.eq(&other.v);
 }
 
@@ -355,10 +355,10 @@ method can use the constant declared on the type.
 ```agni run expect-exit=4
 module structs::constant_members;
 
-interface Size { fn len(self: &Self): usize; }
-struct Buf<const N: usize> impl Size { data: u8[N]; }
+interface Size { fn len(): usize; }
+struct Buf<const N: usize>: Size { data: u8[N]; }
 
-fn Buf.len(self: &Self): usize { return N; }
+fn Buf.len(): usize { return N; }
 drop fn Buf(self: &mut Self) {}
 
 fn size<const N: usize>(a: &u8[N]): usize { return N; }
@@ -428,12 +428,12 @@ module structs::phantom;
 import std::memory;
 
 interface Layout {
-    fn slots(): u32;
+    fn Self::slots(): u32;
 }
 
-struct NoGroups impl Layout { }
+struct NoGroups: Layout { }
 
-fn NoGroups.slots(): u32 {
+fn NoGroups::slots(): u32 {
     return 0;
 }
 
@@ -446,8 +446,8 @@ struct Pipeline<Bind: Layout, Push, Vert> {
     key: u32;
 }
 
-fn Pipeline.groups(self: &Pipeline<Bind, Push, Vert>): u32 {
-    return Bind.slots() + self.key;
+fn Pipeline.groups(): u32 {
+    return Bind::slots() + self.key;
 }
 
 fn make<G: Layout, P, V>(key: u32): Pipeline<G, P, V> {
@@ -492,31 +492,31 @@ module structs::interfaces;
 
 interface Area {
     type Unit;
-    fn area(self: &Self): Self.Unit;
+    fn area(): Self::Unit;
 }
 
 interface Hash {
-    fn hash(self: &Self): u64;
+    fn hash(): u64;
 }
 
-struct Rect impl Area, Hash {
+struct Rect: Area, Hash {
     w: i32;
     h: i32;
 }
 
-type Rect.Unit = i32;
+type Rect::Unit = i32;
 
-fn Rect.area(self: &Rect): i32 {
+fn Rect.area(): i32 {
     return self.w * self.h;
 }
 
-fn Rect.hash(self: &Rect): u64 {
+fn Rect.hash(): u64 {
     return (self.w as u64) * 31 + (self.h as u64);
 }
 
 u32 impl Hash;
 
-fn u32.hash(self: &u32): u64 {
+fn u32.hash(): u64 {
     return ((*self) as u64) * 31;
 }
 
@@ -541,30 +541,30 @@ module structs::qualified;
 
 interface Mul<R> {
     type Output;
-    fn mul(self: Self, rhs: R): Self.Output;
+    move fn mul(rhs: R): Self::Output;
 }
 
-struct Vec3 impl Mul<i32>, Mul<Vec3> {
+struct Vec3: Mul<i32>, Mul<Vec3> {
     x: i32;
     y: i32;
     z: i32;
 }
 
-type Vec3.Mul<i32>.Output = Vec3;
-type Vec3.Mul<Vec3>.Output = i32;
+type Vec3::Mul<i32>::Output = Vec3;
+type Vec3::Mul<Vec3>::Output = i32;
 
-fn Vec3.Mul<i32>.mul(self: Vec3, rhs: i32): Vec3 {
+move fn Vec3::Mul<i32>.mul(rhs: i32): Vec3 {
     return Vec3 { x: self.x * rhs, y: self.y * rhs, z: self.z * rhs };
 }
 
-fn Vec3.Mul<Vec3>.mul(self: Vec3, rhs: Vec3): i32 {
+move fn Vec3::Mul<Vec3>.mul(rhs: Vec3): i32 {
     return self.x * rhs.x + self.y * rhs.y + self.z * rhs.z;
 }
 
 fn main(): i32 {
     let v = Vec3 { x: 1, y: 2, z: 3 };
-    let scaled = Vec3.Mul<i32>.mul(v, 2);
-    let dot = Vec3.Mul<Vec3>.mul(v, v);
+    let scaled = Vec3::Mul<i32>::mul(v, 2);
+    let dot = Vec3::Mul<Vec3>::mul(v, v);
     return scaled.z + dot;
 }
 ```
@@ -577,22 +577,22 @@ when it is formed.
 module structs::holder;
 
 interface Score {
-    fn score(self: &Self): i32;
+    fn score(): i32;
 }
 
-struct Points impl Score {
+struct Points: Score {
     n: i32;
 }
 
-fn Points.score(self: &Points): i32 {
+fn Points.score(): i32 {
     return self.n;
 }
 
-struct Holder<T: Score> impl Score {
+struct Holder<T: Score>: Score {
     item: T;
 }
 
-fn Holder.score(self: &Self): i32 {
+fn Holder.score(): i32 {
     return self.item.score() + 1;
 }
 
@@ -626,11 +626,11 @@ own value. The concrete type's constant can set an array length.
 module structs::concrete_length;
 
 interface Length { const N: usize; }
-struct Line impl Length { a: u32; }
-const Line.N: usize = 4;
+struct Line: Length { a: u32; }
+const Line::N: usize = 4;
 
 fn main(): i32 {
-    let row: u32[Line.N] = [0; Line.N];
+    let row: u32[Line::N] = [0; Line::N];
     return row.len() as i32;
 }
 ```
@@ -668,15 +668,15 @@ uses the default `total`. Defining `fn Points.total` would override it.
 module structs::defaults;
 
 interface Score {
-    fn base(self: &Self): i32;
-    fn total(self: &Self): i32 {
+    fn base(): i32;
+    fn total(): i32 {
         return self.base() + 2;
     }
 }
 
-struct Points impl Score { n: i32; }
+struct Points: Score { n: i32; }
 
-fn Points.base(self: &Self): i32 => self.n;
+fn Points.base(): i32 => self.n;
 
 fn main(): i32 {
     let p = Points { n: 40 };
@@ -691,9 +691,9 @@ Leaving the choice to the compiler fails with `E0416`.
 ```agni expect-error=E0416
 module structs::ambiguous_default;
 
-interface A { fn size(self: &Self): i32 { return 1; } }
-interface B { fn size(self: &Self): i32 { return 2; } }
-struct Both impl A, B {}
+interface A { fn size(): i32 { return 1; } }
+interface B { fn size(): i32 { return 2; } }
+struct Both: A, B {}
 
 fn main() {}
 ```
@@ -712,7 +712,7 @@ import std::ops;
 struct Box<T> { item: T; }
 Box<T: ops::Eq> impl ops::Eq;
 
-fn Box<T: ops::Eq>.eq(self: &Self, other: &Self): bool {
+fn Box<T: ops::Eq>.eq(other: &Self): bool {
     return self.item.eq(&other.item);
 }
 
@@ -741,41 +741,41 @@ through `&I` it is `E0421`: there is no value to find the table.
 module structs::factories;
 
 interface Maker {
-    fn make(v: i32): Self;
-    fn get(self: &Self): i32;
+    fn Self::make(v: i32): Self;
+    fn get(): i32;
 }
 
-struct Counter impl Maker {
+struct Counter: Maker {
     n: i32;
 }
 
-fn Counter.make(v: i32): Counter {
+fn Counter::make(v: i32): Counter {
     return Counter { n: v };
 }
 
-fn Counter.get(self: &Counter): i32 {
+fn Counter.get(): i32 {
     return self.n;
 }
 
-struct Doubler impl Maker {
+struct Doubler: Maker {
     n: i32;
 }
 
-fn Doubler.make(v: i32): Doubler {
+fn Doubler::make(v: i32): Doubler {
     return Doubler { n: v * 2 };
 }
 
-fn Doubler.get(self: &Doubler): i32 {
+fn Doubler.get(): i32 {
     return self.n;
 }
 
 fn build<T: Maker>(v: i32): i32 {
-    let made = T.make(v);
+    let made = T::make(v);
     return made.get();
 }
 
 fn main(): i32 {
-    return build<Counter>(5) + build<Doubler>(5) + Counter.make(6).get();
+    return build<Counter>(5) + build<Doubler>(5) + Counter::make(6).get();
 }
 ```
 
@@ -789,32 +789,32 @@ and `&mut T` to `&mut I`. One function then serves every implementor:
 module structs::shapes;
 
 interface Shape {
-    fn area(self: &Self): i32;
-    fn grow(self: &mut Self, by: i32);
+    fn area(): i32;
+    mut fn grow(by: i32);
 }
 
-struct Square impl Shape {
+struct Square: Shape {
     side: i32;
 }
 
-fn Square.area(self: &Square): i32 {
+fn Square.area(): i32 {
     return self.side * self.side;
 }
 
-fn Square.grow(self: &mut Square, by: i32) {
+mut fn Square.grow(by: i32) {
     self.side = self.side + by;
 }
 
-struct Rect impl Shape {
+struct Rect: Shape {
     w: i32;
     h: i32;
 }
 
-fn Rect.area(self: &Rect): i32 {
+fn Rect.area(): i32 {
     return self.w * self.h;
 }
 
-fn Rect.grow(self: &mut Rect, by: i32) {
+mut fn Rect.grow(by: i32) {
     self.w = self.w + by;
 }
 
@@ -857,9 +857,9 @@ concrete implementor to call its method.
 ```agni run expect-exit=42
 module structs::concrete_reader;
 
-interface Read<T> { fn read(self: &Self): T; }
-struct Answer impl Read<i32> {}
-fn Answer.read(self: &Answer): i32 => 42;
+interface Read<T> { fn read(): T; }
+struct Answer: Read<i32> {}
+fn Answer.read(): i32 => 42;
 
 fn read(r: &Answer): i32 { return r.read(); }
 
@@ -875,7 +875,7 @@ even when all the type arguments are known.
 ```agni expect-error=E0901
 module structs::generic_reader;
 
-interface Read<T> { fn read(self: &Self): T; }
+interface Read<T> { fn read(): T; }
 fn read(r: &Read<i32>): i32 { return r.read(); }
 fn main() {}
 ```
@@ -888,9 +888,9 @@ interface object that you can pass, move, and store without a generic parameter
 ```agni run expect-exit=42
 module structs::owned_interface;
 
-interface Shape { fn area(self: &Self): i32; }
-struct Circle impl Shape { val: i32; }
-fn Circle.area(self: &Circle): i32 => self.val;
+interface Shape { fn area(): i32; }
+struct Circle: Shape { val: i32; }
+fn Circle.area(): i32 => self.val;
 
 fn take(shape: own Shape): i32 { return shape.area(); }
 
@@ -902,10 +902,9 @@ fn main(): i32 {
 
 ## Language mode 2026
 
-When a package opts into `language = "2026"` in `agni.toml` (or you pass `--language=2026`), Agni uses a
-streamlined OO syntax while keeping the same value-type layout, ownership, and interface rules. See the
-[OO syntax migration guide](../migration/oo-syntax.md) to migrate existing code with
-`agni fix --migrate=oo-syntax`.
+When using `language = "2026"` (the default mode), Agni uses a streamlined OO syntax while keeping
+the same value-type layout, ownership, and interface rules. See the OO syntax migration guide
+(`docs/migration/oo-syntax.md`) to migrate legacy code with `agni fix --migrate=oo-syntax`.
 
 ```agni ignore
 module structs::mode_2026;

@@ -23,9 +23,9 @@ import std::sql::wire::secret::Secret;
 import std::string::utf8;
 
 fn feed_stream(data: Slice<u8>, chunk_size: usize) {
-    var recv = RecvBuf.new(65536);
-    var params = ServerParams.new();
-    var cells = ArrayList<DataCell>.new();
+    var recv = RecvBuf::new(65536);
+    var params = ServerParams::new();
+    var cells = ArrayList<DataCell>::new();
     var at: usize = 0;
     while (at < data.len()) {
         var end = at + chunk_size;
@@ -81,7 +81,7 @@ pub fn parse(data: Slice<u8>) {
     feed_stream(data, 65536);
     feed_stream(data, 7);
     if (data.len() >= 1) {
-        var params = ServerParams.new();
+        var params = ServerParams::new();
         let tail = data[1..data.len()];
         discard proto::decode_body(data[0], tail, &mut params);
         // Explicitly exercise COPY and NotificationResponse decoders on fuzzed payloads.
@@ -91,7 +91,7 @@ pub fn parse(data: Slice<u8>) {
         discard proto::decode_body(b'd', tail, &mut params);
         discard proto::decode_body(b'c', tail, &mut params);
         discard proto::decode_body(b'A', tail, &mut params);
-        var cells = ArrayList<DataCell>.new();
+        var cells = ArrayList<DataCell>::new();
         discard proto::decode_data_row(tail, null, &mut cells);
         discard codec::decode_date_cell(tail);
         discard codec::decode_time_cell(tail);
@@ -99,19 +99,19 @@ pub fn parse(data: Slice<u8>) {
         discard codec::decode_numeric_bin(tail);
 
         // Exercise ProtoState transitions (startup, simple/extended query, COPY IN/OUT) and AuthSession
-        var st = ProtoState.new();
-        var st_copy = ProtoState.new();
+        var st = ProtoState::new();
+        var st_copy = ProtoState::new();
         st_copy.phase = .ready;
         discard st_copy.begin_simple_query();
-        var st_ext = ProtoState.new();
+        var st_ext = ProtoState::new();
         st_ext.phase = .ready;
         discard st_ext.begin_extended_query();
-        var st_ext_desc = ProtoState.new();
+        var st_ext_desc = ProtoState::new();
         st_ext_desc.phase = .ready;
         discard st_ext_desc.begin_extended_query_with_desc(true);
-        let pw_sec = Secret.from_bytes("pw".bytes());
-        var auth = AuthSession.new("u", &pw_sec, false, null, .prefer, AuthPolicy.any());
-        var out = WriteBuf.new(4096);
+        let pw_sec = Secret::from_bytes("pw".bytes());
+        var auth = AuthSession::new("u", &pw_sec, false, null, .prefer, AuthPolicy::any());
+        var out = WriteBuf::new(4096);
         discard proto::write_copy_data(&mut out, tail);
         discard proto::write_copy_done(&mut out);
         match utf8::view(tail) {
@@ -122,7 +122,7 @@ pub fn parse(data: Slice<u8>) {
                 discard proto::write_copy_fail(&mut out, "fuzz fail");
             },
         }
-        var recv2 = RecvBuf.new(65536);
+        var recv2 = RecvBuf::new(65536);
         discard recv2.feed(data);
         while (true) {
             match proto::next_frame(&mut recv2) {

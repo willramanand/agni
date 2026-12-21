@@ -87,7 +87,7 @@ import std::xml;
 
 @xml::Root { name: "service" }
 @serial::DenyUnknown
-struct Service impl json::Decode, json::Encode, toml::Decode, toml::Encode, xml::Decode, xml::Encode, csv::Decode, csv::Encode {
+struct Service: json::Decode, json::Encode, toml::Decode, toml::Encode, xml::Decode, xml::Encode, csv::Decode, csv::Encode {
     @xml::Attribute
     @csv::Column { name: "svc_id" }
     pub id: i32;
@@ -110,7 +110,7 @@ struct Service impl json::Decode, json::Encode, toml::Decode, toml::Encode, xml:
 fn main(): i32 {
     var svc = Service {
         id: 42,
-        name: String.from("alpha"),
+        name: String::from("alpha"),
         retries: 3,
         runtime_pid: 999,
         note: null,
@@ -162,7 +162,7 @@ import std::string::String;
 import std::toml;
 import std::xml;
 
-struct CsvRow impl csv::Decode {
+struct CsvRow: csv::Decode {
     pub a: i32;
 }
 
@@ -180,7 +180,7 @@ fn check_class(c: serial::ErrorClass): i32 {
 
 fn main(): i32 {
     // 1. Default Options + zero-limit invalid_config across all 4 formats.
-    var j_opts = json::Options.default();
+    var j_opts = json::Options::default();
     if (!j_opts.limits.is_valid()) { return 1; }
     j_opts.limits.max_items = 0;
     match json::parse_with("[1]", &j_opts) {
@@ -188,7 +188,7 @@ fn main(): i32 {
         err(e) => { if (e.kind != .invalid_config || e.kind.class() != .config) { return 3; } },
     }
 
-    var t_opts = toml::Options.default();
+    var t_opts = toml::Options::default();
     if (!t_opts.limits.is_valid()) { return 4; }
     t_opts.limits.max_number_bytes = 0;
     match toml::parse_with("a = 1", &t_opts) {
@@ -196,7 +196,7 @@ fn main(): i32 {
         err(e) => { if (e.kind != .invalid_config || e.kind.class() != .config) { return 6; } },
     }
 
-    var x_opts = xml::Options.default();
+    var x_opts = xml::Options::default();
     if (!x_opts.limits.is_valid()) { return 7; }
     x_opts.limits.max_items = 0;
     match xml::parse_with("<a/>", &x_opts) {
@@ -204,7 +204,7 @@ fn main(): i32 {
         err(e) => { if (e.kind != .invalid_config || e.kind.class() != .config) { return 9; } },
     }
 
-    var c_opts = csv::Options.default();
+    var c_opts = csv::Options::default();
     if (!c_opts.limits.is_valid()) { return 10; }
     c_opts.limits.max_number_bytes = 0;
     match csv::parse_with("a\n1\n", &c_opts) {
@@ -213,21 +213,21 @@ fn main(): i32 {
     }
 
     // 2. ErrorClass totality spot-checks across formats.
-    if (check_class(json::ErrorKind.unexpected_end.class()) != 1) { return 20; }
-    if (check_class(json::ErrorKind.too_many_items.class()) != 2) { return 21; }
-    if (check_class(json::ErrorKind.type_mismatch.class()) != 3) { return 22; }
-    if (check_class(json::ErrorKind.missing_field.class()) != 3) { return 23; }
-    if (check_class(json::ErrorKind.io_error.class()) != 4) { return 24; }
-    if (check_class(json::ErrorKind.invalid_config.class()) != 6) { return 25; }
-    if (check_class(json::ErrorKind.out_of_memory.class()) != 5) { return 26; }
-    if (check_class(json::ErrorKind.non_finite_float.class()) != 7) { return 26; }
+    if (check_class(json::ErrorKind::unexpected_end.class()) != 1) { return 20; }
+    if (check_class(json::ErrorKind::too_many_items.class()) != 2) { return 21; }
+    if (check_class(json::ErrorKind::type_mismatch.class()) != 3) { return 22; }
+    if (check_class(json::ErrorKind::missing_field.class()) != 3) { return 23; }
+    if (check_class(json::ErrorKind::io_error.class()) != 4) { return 24; }
+    if (check_class(json::ErrorKind::invalid_config.class()) != 6) { return 25; }
+    if (check_class(json::ErrorKind::out_of_memory.class()) != 5) { return 26; }
+    if (check_class(json::ErrorKind::non_finite_float.class()) != 7) { return 26; }
 
-    if (check_class(toml::ErrorKind.number_too_long.class()) != 2) { return 27; }
-    if (check_class(toml::ErrorKind.missing_field.class()) != 3) { return 28; }
-    if (check_class(xml::ErrorKind.root_mismatch.class()) != 3) { return 29; }
-    if (check_class(xml::ErrorKind.dtd_forbidden.class()) != 1) { return 30; }
-    if (check_class(csv::ErrorKind.non_finite_float.class()) != 7) { return 31; }
-    if (check_class(csv::ErrorKind.too_many_items.class()) != 2) { return 32; }
+    if (check_class(toml::ErrorKind::number_too_long.class()) != 2) { return 27; }
+    if (check_class(toml::ErrorKind::missing_field.class()) != 3) { return 28; }
+    if (check_class(xml::ErrorKind::root_mismatch.class()) != 3) { return 29; }
+    if (check_class(xml::ErrorKind::dtd_forbidden.class()) != 1) { return 30; }
+    if (check_class(csv::ErrorKind::non_finite_float.class()) != 7) { return 31; }
+    if (check_class(csv::ErrorKind::too_many_items.class()) != 2) { return 32; }
 
     // 3. Document parse -> to_string / write_document -> parse identity for all 4 formats.
     let jd1 = match json::parse("{\"k\":[1,true,null]}") { ok(d) => move d, err(_) => { return 40; } };
@@ -253,25 +253,25 @@ fn main(): i32 {
     let cd1 = match csv::parse("name,age\r\nAlice,30\r\nBob,25\r\n") { ok(d) => move d, err(_) => { return 54; } };
     if (cd1.headers == null || cd1.records.len() != 2) { return 55; }
     let cs1 = match cd1.to_string() { ok(s) => move s, err(_) => { return 56; } };
-    var cbw = ByteWriter.new();
+    var cbw = ByteWriter::new();
     match csv::write_document(&mut cbw, &cd1) { ok() => {}, err(_) => { return 57; } }
     if (cs1 != "name,age\r\nAlice,30\r\nBob,25\r\n") { return 58; }
 
     // 4. Table-driven shared Limits checks across JSON / TOML / XML / CSV.
     // 4a. max_items
-    var j_mi = json::Options.default();
+    var j_mi = json::Options::default();
     j_mi.limits.max_items = 2;
     match json::parse_with("[1,2,3]", &j_mi) {
         ok(_) => { return 60; },
         err(e) => { if (e.kind != .too_many_items) { return 61; } },
     }
-    var x_mi = xml::Options.default();
+    var x_mi = xml::Options::default();
     x_mi.limits.max_items = 2;
     match xml::parse_with("<r><a/><b/></r>", &x_mi) {
         ok(_) => { return 62; },
         err(e) => { if (e.kind != .too_many_items) { return 63; } },
     }
-    var c_mi = csv::Options.default();
+    var c_mi = csv::Options::default();
     c_mi.limits.max_items = 1;
     match csv::parse_with("h\n1\n2\n", &c_mi) {
         ok(_) => { return 64; },
@@ -279,7 +279,7 @@ fn main(): i32 {
     }
 
     // 4b. max_number_bytes
-    var t_mn = toml::Options.default();
+    var t_mn = toml::Options::default();
     t_mn.limits.max_number_bytes = 3;
     match toml::parse_with("x = 1234", &t_mn) {
         ok(_) => { return 66; },
@@ -287,7 +287,7 @@ fn main(): i32 {
     }
 
     // 4c. xml::Reader.{skip_element, read_element_text} + Reader constructors
-    var xr = xml::Reader<SliceReader>.from_str("<root><skip><a>nested</a></skip><val>hello</val></root>");
+    var xr = xml::Reader<SliceReader>::from_str("<root><skip><a>nested</a></skip><val>hello</val></root>");
     match xr.next_event() {
         ok(k) => { if (k != .start_element) { return 71; } },
         err(_) => { return 70; },
@@ -306,8 +306,8 @@ fn main(): i32 {
 
     // 4d. json::Reader.from_str / from_bytes + decode_reader + encode non_finite_float
     let jr_src = "{\"n\":7}";
-    var jr = json::Reader.from_str(jr_src);
-    discard json::Reader.from_bytes(jr_src.bytes());
+    var jr = json::Reader::from_str(jr_src);
+    discard json::Reader::from_bytes(jr_src.bytes());
     match json::decode_reader<json::JsonScalar>(&mut jr) {
         ok(_) => { return 79; },
         err(_) => {},
@@ -320,13 +320,13 @@ fn main(): i32 {
 
     // 4e. Regressions: cumulative JSON max_items, CSV max_input_bytes == 0 -> invalid_config,
     // and CSV fast-path unquoted/quoted max_input_bytes -> input_too_large.
-    var j_nest = json::Options.default();
+    var j_nest = json::Options::default();
     j_nest.limits.max_items = 4;
     match json::decode_with<ArrayList<ArrayList<i32>>>("[[1,2],[3,4]]", &j_nest) {
         ok(_) => { return 82; },
         err(e) => { if (e.kind != .too_many_items) { return 83; } },
     }
-    var c_zero = csv::Options.default();
+    var c_zero = csv::Options::default();
     c_zero.limits.max_input_bytes = 0;
     match csv::parse_with("a\n1\n", &c_zero) {
         ok(_) => { return 84; },
@@ -336,7 +336,7 @@ fn main(): i32 {
         ok(_) => { return 86; },
         err(e) => { if (e.kind != .invalid_config) { return 87; } },
     }
-    var c_in = csv::Options.default();
+    var c_in = csv::Options::default();
     c_in.limits.max_input_bytes = 8;
     match csv::parse_with("a,b\n123456789\n", &c_in) {
         ok(_) => { return 88; },
@@ -366,7 +366,7 @@ import std::string::StringView;
 import std::xml;
 
 @xml::Root { name: "entry" }
-struct Entry impl xml::Decode, xml::Encode {
+struct Entry: xml::Decode, xml::Encode {
     @xml::Attribute
     pub id: i32;
     @xml::Attribute
@@ -376,7 +376,7 @@ struct Entry impl xml::Decode, xml::Encode {
 
 @xml::Root { name: "catalog" }
 @serial::DenyUnknown
-struct Catalog impl xml::Decode, xml::Encode {
+struct Catalog: xml::Decode, xml::Encode {
     @xml::Attribute
     pub version: String;
     @xml::Rename { name: "entry" }
@@ -391,25 +391,25 @@ struct Catalog impl xml::Decode, xml::Encode {
 }
 
 @xml::Root { name: "box" }
-struct OptTextBox impl xml::Decode {
+struct OptTextBox: xml::Decode {
     @xml::Text
     pub val: i32?;
 }
 
 @xml::Root { name: "box" }
-struct OptStrBox impl xml::Decode {
+struct OptStrBox: xml::Decode {
     @xml::Text
     pub val: String?;
 }
 
 @xml::Root { name: "box" }
-struct DefTextBox impl xml::Decode {
+struct DefTextBox: xml::Decode {
     @xml::Text
     @serial::Default
     pub n: i32;
 }
 
-enum Msg impl xml::Encode {
+enum Msg: xml::Encode {
     @xml::Rename { name: "ok_unit" }
     ok_val,
     @serial::Rename { name: "detail" }
@@ -418,7 +418,7 @@ enum Msg impl xml::Encode {
         @xml::Text pub text: String,
     },
 }
-fn Msg.encode_xml_element(self: &Self, w: &mut xml::Writer<WriteRef>, elem_name: StringView) fails xml::Error {
+fn Msg.encode_xml_element(w: &mut xml::Writer<WriteRef>, elem_name: StringView) fails xml::Error {
     return xml::encode_enum(self, w, elem_name);
 }
 
@@ -457,9 +457,9 @@ fn main(): i32 {
     }
 
     // Enum encode_enum unit + payload.
-    let m1 = Msg.ok_val;
-    let m2 = Msg.with_id { code: 7, text: String.from("hi") };
-    var bw = ByteWriter.new();
+    let m1 = Msg::ok_val;
+    let m2 = Msg::with_id { code: 7, text: String::from("hi") };
+    var bw = ByteWriter::new();
     {
         var wr = xml::writer_to(&mut bw);
         match wr.start_element("msgs") { ok() => {}, err(_) => { return 30; } }
@@ -468,7 +468,7 @@ fn main(): i32 {
         match wr.end_element() { ok() => {}, err(_) => { return 33; } }
         match wr.finish() { ok() => {}, err(_) => { return 34; } }
     }
-    match String.from_utf8((move bw).into_bytes()) {
+    match String::from_utf8((move bw).into_bytes()) {
         ok(s) => {
             if (!s.view().contains("<m1>ok_unit</m1>") || !s.view().contains("<m2><detail code=\"7\">hi</detail></m2>")) { return 35; }
         },
@@ -488,7 +488,7 @@ fn main(): i32 {
     if (db1.n != 0) { return 49; }
 
     // Cumulative XML max_items across nested collections (entries=2 + tags=2 > max_items=3).
-    var x_lim = xml::Options.default();
+    var x_lim = xml::Options::default();
     x_lim.limits.max_items = 3;
     let xml_over = "<catalog version=\"1.0\">"
         + "<entry id=\"1\" score=\"1.0\"><label>a</label></entry>"
@@ -512,7 +512,7 @@ fn main(): i32 {
             (
                 "two_xml_text.agni",
                 "module main;\nimport std::string::String;\nimport std::xml;\n"
-                "struct Bad impl xml::Decode {\n"
+                "struct Bad: xml::Decode {\n"
                 "    @xml::Text pub a: String;\n"
                 "    @xml::Text pub b: String;\n"
                 "}\n"
@@ -523,7 +523,7 @@ fn main(): i32 {
             (
                 "attr_and_text_xml.agni",
                 "module main;\nimport std::string::String;\nimport std::xml;\n"
-                "struct BadCombo impl xml::Decode {\n"
+                "struct BadCombo: xml::Decode {\n"
                 "    @xml::Attribute @xml::Text pub a: String;\n"
                 "}\n"
                 "fn main(): i32 { return 0; }\n",
@@ -533,7 +533,7 @@ fn main(): i32 {
             (
                 "private_xml.agni",
                 "module main;\nimport std::xml;\n"
-                "pub struct Hidden impl xml::Decode { pub a: i32; secret: i32; }\n"
+                "pub struct Hidden: xml::Decode { pub a: i32; secret: i32; }\n"
                 "fn main(): i32 { return 0; }\n",
                 "E0835",
                 "every field pub",
@@ -615,7 +615,7 @@ fn check_overrides(retries: u32, enabled: bool, offset: i32, rate: f64, zeroed: 
         json_code = (
             "module main;\nimport std::json;\n" + common_types +
             r'''
-struct Cfg impl json::Decode {
+struct Cfg: json::Decode {
     pub name: String;
     pub retries: u32 = 3;
     pub enabled: bool = true;
@@ -642,7 +642,7 @@ fn main(): i32 {
         toml_code = (
             "module main;\nimport std::toml;\n" + common_types +
             r'''
-struct Cfg impl toml::Decode {
+struct Cfg: toml::Decode {
     pub name: String;
     pub retries: u32 = 3;
     pub enabled: bool = true;
@@ -670,7 +670,7 @@ fn main(): i32 {
             "module main;\nimport std::xml;\n" + common_types +
             r'''
 @xml::Root { name: "cfg" }
-struct Cfg impl xml::Decode {
+struct Cfg: xml::Decode {
     pub name: String;
     pub retries: u32 = 3;
     pub enabled: bool = true;
@@ -680,7 +680,7 @@ struct Cfg impl xml::Decode {
     pub zeroed: i32;
 }
 @xml::Root { name: "note" }
-struct TextCfg impl xml::Decode {
+struct TextCfg: xml::Decode {
     @xml::Attribute
     pub id: i32;
     @xml::Text
@@ -706,7 +706,7 @@ fn main(): i32 {
         csv_code = (
             "module main;\nimport std::csv;\n" + common_types +
             r'''
-struct Cfg impl csv::Decode {
+struct Cfg: csv::Decode {
     pub name: String;
     pub retries: u32 = 3;
     pub enabled: bool = true;
@@ -726,7 +726,7 @@ fn main(): i32 {
         ok(_) => { return 34; },
         err(e) => { if (e.kind != .missing_field) { return 35; } },
     }
-    var pos_opts = csv::Options.no_headers();
+    var pos_opts = csv::Options::no_headers();
     pos_opts.flexible_fields = true;
     let c_pos = match csv::decode_with<Cfg>("svc\n", &pos_opts) { ok(v) => move v, err(_) => { return 36; } };
     if (c_pos.len() != 1 || !check_defaults(c_pos[0].retries, c_pos[0].enabled, c_pos[0].offset, c_pos[0].rate, c_pos[0].zeroed, &c_pos[0].name)) { return 37; }

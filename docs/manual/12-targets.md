@@ -347,7 +347,7 @@ enum HandleKind {
 
 fn main(): i32 {
     let mode = simd_mode();
-    let k = HandleKind.generic;
+    let k = HandleKind::generic;
     return match k {
         .generic => if (mode >= 1) { 0 } else { 1 },
         _ => 2,

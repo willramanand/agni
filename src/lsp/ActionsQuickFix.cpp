@@ -651,8 +651,10 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis, co
             }
             return at;
         };
+        const bool k_Beta = root->m_Module.m_LanguageMode == LanguageMode::Beta2026;
+        const std::string_view k_AssocSep = k_Beta ? "::" : ".";
         auto member = owner;
-        member.append(".").append(name);
+        member.append(k_AssocSep).append(name);
         if (subject->m_Kind == MissingRequirement::Kind::AssocType)
         {
             const bool k_HasType = std::ranges::any_of(declared->m_Types,
@@ -715,7 +717,10 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis, co
             return;
         }
         const auto k_At = k_InsertionAt();
-        sink.m_Emit("Add `fn " + member + "` stub", source.m_Path, text,
+        const std::string_view k_MethodSep = (k_Beta && requirement->m_AssociatedSyntax) ? "::" : ".";
+        auto methodMember = owner;
+        methodMember.append(k_MethodSep).append(name);
+        sink.m_Emit("Add `fn " + methodMember + "` stub", source.m_Path, text,
                     {{Span{k_At, k_At}, "\n\n" + *k_Signature + " {\n}"}}, true);
     }
     else if (diagnostic.m_Code == "E0419" && k_Span.m_Start < k_Span.m_End && k_Span.m_End <= text.size() &&

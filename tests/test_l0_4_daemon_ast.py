@@ -58,7 +58,7 @@ class DaemonAstCodecTests(unittest.TestCase):
         (case_dir / "m1.agni").write_text(
             f"module m1;\n"
             f"pub enum Tag {{ Alpha, Beta {{ v: i32 }} }}\n"
-            f"pub interface Eval {{ fn eval(self: &Self): i32 {{ return 7; }} }}\n"
+            f"pub interface Eval {{ fn eval(): i32 {{ return 7; }} }}\n"
             f"pub struct OwnBox<linear T> {{ pub value: T; }}\n"
             f"OwnBox<T> impl not Copy;\n"
             f"{mod_body}\n",

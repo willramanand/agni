@@ -50,11 +50,11 @@ The left operand's type picks the conformance; `Output` names the result type.
 module manual::ops_add;
 import std::ops;
 
-struct Vec2 impl ops::Add, ops::Eq { x: i32; y: i32; }
-type Vec2.ops::Add.Output = Vec2;
+struct Vec2: ops::Add, ops::Eq { x: i32; y: i32; }
+type Vec2::ops::Add::Output = Vec2;
 
-fn Vec2.add(self: Vec2, rhs: Vec2): Vec2 { return Vec2 { x: self.x + rhs.x, y: self.y + rhs.y }; }
-fn Vec2.eq(self: &Vec2, other: &Vec2): bool { return self.x == other.x && self.y == other.y; }
+move fn Vec2.add(rhs: Vec2): Vec2 { return Vec2 { x: self.x + rhs.x, y: self.y + rhs.y }; }
+fn Vec2.eq(other: &Vec2): bool { return self.x == other.x && self.y == other.y; }
 
 fn main(): i32 {
     var p = Vec2 { x: 20, y: 1 };
@@ -77,13 +77,13 @@ import std::ops::Clone;
 import std::ops::Eq;
 import std::string::String;
 
-pub struct Tag impl Eq, Clone {
+pub struct Tag: Eq, Clone {
     pub id: i32;
     pub label: String;
 }
 
 fn main(): i32 {
-    let a = Tag { id: 42, label: String.from("v1") };
+    let a = Tag { id: 42, label: String::from("v1") };
     var b = a.clone();
     if (a != b) { return 1; }
     b.label.push_str("-copy");
@@ -104,19 +104,19 @@ import std::ops::Eq;
 import std::ops::Order;
 import std::ops::Ordering;
 
-struct Version impl Eq, Order { major: i32; minor: i32; }
+struct Version: Eq, Order { major: i32; minor: i32; }
 
-fn Version.eq(self: &Version, other: &Version): bool {
+fn Version.eq(other: &Version): bool {
     return self.major == other.major && self.minor == other.minor;
 }
-fn Version.compare(self: &Version, other: &Version): Ordering {
+fn Version.compare(other: &Version): Ordering {
     if (self.major != other.major) {
-        if (self.major < other.major) { return Ordering.less; }
-        return Ordering.greater;
+        if (self.major < other.major) { return Ordering::less; }
+        return Ordering::greater;
     }
-    if (self.minor < other.minor) { return Ordering.less; }
-    if (self.minor > other.minor) { return Ordering.greater; }
-    return Ordering.equal;
+    if (self.minor < other.minor) { return Ordering::less; }
+    if (self.minor > other.minor) { return Ordering::greater; }
+    return Ordering::equal;
 }
 
 fn main(): i32 {
@@ -142,7 +142,7 @@ Derived `Eq` and `Order` compare struct fields in declaration order without writ
 module manual::ops_derive_order;
 import std::ops::{Eq, Order};
 
-struct SemVer impl Eq, Order {
+struct SemVer: Eq, Order {
     major: i32;
     minor: i32;
     patch: i32;
@@ -162,9 +162,9 @@ Operator methods cannot declare `fails` (`E0413`), and assigning through `a[i]` 
 module manual::ops_no_fails;
 import std::ops;
 
-struct SafeInt impl ops::Add { v: i32; }
-type SafeInt.Output = SafeInt;
-fn SafeInt.add(self: SafeInt, rhs: SafeInt): SafeInt fails i32 {
+struct SafeInt: ops::Add { v: i32; }
+type SafeInt::Output = SafeInt;
+move fn SafeInt.add(rhs: SafeInt): SafeInt fails i32 {
     return ok(SafeInt { v: self.v + rhs.v });
 }
 ```
@@ -173,9 +173,9 @@ fn SafeInt.add(self: SafeInt, rhs: SafeInt): SafeInt fails i32 {
 module manual::ops_readonly_index;
 import std::ops;
 
-struct ReadOnly impl ops::Index { items: i32[2]; }
-type ReadOnly.Output = i32;
-fn ReadOnly.index(self: &ReadOnly, i: usize): &i32 { return &self.items[i]; }
+struct ReadOnly: ops::Index { items: i32[2]; }
+type ReadOnly::Output = i32;
+fn ReadOnly.index(i: usize): &i32 { return &self.items[i]; }
 
 fn main() {
     var r = ReadOnly { items: [1, 2] };
@@ -208,7 +208,7 @@ that would name two specializations of `Eq`.
 module manual::ops_generic;
 import std::ops;
 
-fn total<T: ops::Add + Copy>(a: T, b: T): T.Output { return a + b; }
+fn total<T: ops::Add + Copy>(a: T, b: T): T::Output { return a + b; }
 fn smaller<T: ops::Order>(a: &T, b: &T): bool { return a < b; }
 
 fn main(): i32 {
@@ -263,12 +263,12 @@ With the default output type, the same bound covers each step of the chain.
 module manual::ops_chains;
 import std::ops;
 
-struct Vec2 impl ops::Add, ops::Mul<f32>, ops::Eq { x: f32; y: f32; }
-type Vec2.ops::Add.Output = Vec2;
-type Vec2.ops::Mul<f32>.Output = Vec2;
-fn Vec2.add(self: Vec2, o: Vec2): Vec2 { return Vec2 { x: self.x + o.x, y: self.y + o.y }; }
-fn Vec2.ops::Mul<f32>.mul(self: Vec2, k: f32): Vec2 { return Vec2 { x: self.x * k, y: self.y * k }; }
-fn Vec2.eq(self: &Vec2, other: &Vec2): bool { return self.x == other.x && self.y == other.y; }
+struct Vec2: ops::Add, ops::Mul<f32>, ops::Eq { x: f32; y: f32; }
+type Vec2::ops::Add::Output = Vec2;
+type Vec2::ops::Mul<f32>::Output = Vec2;
+move fn Vec2.add(o: Vec2): Vec2 { return Vec2 { x: self.x + o.x, y: self.y + o.y }; }
+move fn Vec2::ops::Mul<f32>.mul(k: f32): Vec2 { return Vec2 { x: self.x * k, y: self.y * k }; }
+fn Vec2.eq(other: &Vec2): bool { return self.x == other.x && self.y == other.y; }
 
 fn sum3<T: ops::Add + Copy>(a: T, b: T, c: T): T { return a + b + c; }
 fn grow<T: ops::Mul<f32> + Copy>(v: T): T { return v * 2.0 * 3.0; }
@@ -287,9 +287,9 @@ module manual::ops_output_other;
 import std::ops;
 
 struct Meters { v: f32; }
-struct Feet impl ops::Mul<f32> { v: f32; }
-type Feet.ops::Mul<f32>.Output = Meters;
-fn Feet.ops::Mul<f32>.mul(self: Feet, k: f32): Meters { return Meters { v: self.v * k * 0.3048 }; }
+struct Feet: ops::Mul<f32> { v: f32; }
+type Feet::ops::Mul<f32>::Output = Meters;
+move fn Feet::ops::Mul<f32>.mul(k: f32): Meters { return Meters { v: self.v * k * 0.3048 }; }
 
 fn twice<T: ops::Mul<f32> + Copy>(a: T): T { return a * 2.0; }
 
@@ -302,12 +302,12 @@ fn main() {
 module manual::ops_bound_args;
 import std::ops;
 
-struct Vec2 impl ops::Mul<f32>, ops::Eq { x: f32; y: f32; }
-type Vec2.ops::Mul<f32>.Output = Vec2;
-fn Vec2.ops::Mul<f32>.mul(self: Vec2, k: f32): Vec2 { return Vec2 { x: self.x * k, y: self.y * k }; }
-fn Vec2.eq(self: &Vec2, other: &Vec2): bool { return self.x == other.x && self.y == other.y; }
+struct Vec2: ops::Mul<f32>, ops::Eq { x: f32; y: f32; }
+type Vec2::ops::Mul<f32>::Output = Vec2;
+move fn Vec2::ops::Mul<f32>.mul(k: f32): Vec2 { return Vec2 { x: self.x * k, y: self.y * k }; }
+fn Vec2.eq(other: &Vec2): bool { return self.x == other.x && self.y == other.y; }
 
-fn scaled<T: ops::Mul<f32> + Copy>(a: T, k: f32): T.Output { return a * k; }
+fn scaled<T: ops::Mul<f32> + Copy>(a: T, k: f32): T::Output { return a * k; }
 
 fn main(): i32 {
     let v = scaled(Vec2 { x: 1.0, y: 2.0 }, 3.0);
@@ -331,13 +331,13 @@ left takes the statement's scalar type.
 module manual::ops_scalar;
 import std::ops;
 
-struct Vec2 impl ops::Mul<f32> { x: f32; y: f32; }
-type Vec2.ops::Mul<f32>.Output = Vec2;
-fn Vec2.ops::Mul<f32>.mul(self: Vec2, k: f32): Vec2 { return Vec2 { x: self.x * k, y: self.y * k }; }
+struct Vec2: ops::Mul<f32> { x: f32; y: f32; }
+type Vec2::ops::Mul<f32>::Output = Vec2;
+move fn Vec2::ops::Mul<f32>.mul(k: f32): Vec2 { return Vec2 { x: self.x * k, y: self.y * k }; }
 
 f32 impl ops::Mul<Vec2>;
-type f32.ops::Mul<Vec2>.Output = Vec2;
-pub fn f32.ops::Mul<Vec2>.mul(self: f32, v: Vec2): Vec2 { return v * self; }
+type f32::ops::Mul<Vec2>::Output = Vec2;
+pub move fn f32::ops::Mul<Vec2>.mul(v: Vec2): Vec2 { return v * self; }
 
 fn main(): i32 {
     let v = 2.0 * Vec2 { x: 10.0, y: 11.0 };
@@ -357,12 +357,12 @@ interfaces. Built-in arrays and views keep their own indexing.
 module manual::ops_index;
 import std::ops;
 
-struct Scores impl ops::Index, ops::IndexMut { items: i32[3]; }
-type Scores.Output = i32;
-fn Scores.index(self: &Scores, i: usize): &i32 { return &self.items[i]; }
-fn Scores.index_mut(self: &mut Scores, i: usize): &mut i32 { return &mut self.items[i]; }
+struct Scores: ops::Index, ops::IndexMut { items: i32[3]; }
+type Scores::Output = i32;
+fn Scores.index(i: usize): &i32 { return &self.items[i]; }
+mut fn Scores.index_mut(i: usize): &mut i32 { return &mut self.items[i]; }
 
-fn first<T: ops::Index>(t: &T): &T.Output { return &t[0]; }
+fn first<T: ops::Index>(t: &T): &T::Output { return &t[0]; }
 
 fn main(): i32 {
     var s = Scores { items: [10, 20, 30] };
@@ -382,10 +382,10 @@ A write evaluates the right side and the index before it borrows `a`, so `a[0] =
 module manual::ops_index_alias;
 import std::ops;
 
-struct Scores impl ops::Index, ops::IndexMut { items: i32[3]; }
-type Scores.Output = i32;
-fn Scores.index(self: &Scores, i: usize): &i32 { return &self.items[i]; }
-fn Scores.index_mut(self: &mut Scores, i: usize): &mut i32 { return &mut self.items[i]; }
+struct Scores: ops::Index, ops::IndexMut { items: i32[3]; }
+type Scores::Output = i32;
+fn Scores.index(i: usize): &i32 { return &self.items[i]; }
+mut fn Scores.index_mut(i: usize): &mut i32 { return &mut self.items[i]; }
 
 fn main() {
     var s = Scores { items: [1, 2, 3] };
@@ -410,7 +410,7 @@ Derived `Eq` and `Order` compare struct fields in declaration order without writ
 module manual::ops_derive_order;
 import std::ops::{Eq, Order};
 
-struct SemVer impl Eq, Order {
+struct SemVer: Eq, Order {
     major: i32;
     minor: i32;
     patch: i32;
@@ -430,9 +430,9 @@ Operator methods cannot declare `fails` (`E0413`), and assigning through `a[i]` 
 module manual::ops_no_fails;
 import std::ops;
 
-struct SafeInt impl ops::Add { v: i32; }
-type SafeInt.Output = SafeInt;
-fn SafeInt.add(self: SafeInt, rhs: SafeInt): SafeInt fails i32 {
+struct SafeInt: ops::Add { v: i32; }
+type SafeInt::Output = SafeInt;
+move fn SafeInt.add(rhs: SafeInt): SafeInt fails i32 {
     return ok(SafeInt { v: self.v + rhs.v });
 }
 ```
@@ -441,9 +441,9 @@ fn SafeInt.add(self: SafeInt, rhs: SafeInt): SafeInt fails i32 {
 module manual::ops_readonly_index;
 import std::ops;
 
-struct ReadOnly impl ops::Index { items: i32[2]; }
-type ReadOnly.Output = i32;
-fn ReadOnly.index(self: &ReadOnly, i: usize): &i32 { return &self.items[i]; }
+struct ReadOnly: ops::Index { items: i32[2]; }
+type ReadOnly::Output = i32;
+fn ReadOnly.index(i: usize): &i32 { return &self.items[i]; }
 
 fn main() {
     var r = ReadOnly { items: [1, 2] };

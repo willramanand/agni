@@ -25,11 +25,11 @@ HELPER_CX = r'''module helper;
 import std::meta;
 import std::string::StringView;
 
-@meta::annotation("field") pub ref struct Rename impl Copy { pub name: StringView; }
-@meta::annotation("field") pub struct Skip impl Copy {}
-@meta::annotation("struct") pub struct Tag impl Copy {}
+@meta::annotation("field") pub ref struct Rename: Copy { pub name: StringView; }
+@meta::annotation("field") pub struct Skip: Copy {}
+@meta::annotation("struct") pub struct Tag: Copy {}
 
-pub struct Support impl Copy {
+pub struct Support: Copy {
     pub rename: bool;
     pub skip: bool;
 }
@@ -45,7 +45,7 @@ pub const fn unsupported<T: meta::Record>(s: Support): bool {
 pub const ONLY_RENAME: Support = Support { rename: true, skip: false };
 
 pub interface Codec {
-    fn codec_ok(self: &Self): i32 {
+    fn codec_ok(): i32 {
         static_assert(!unsupported<Self>(ONLY_RENAME), "codec does not support @Skip");
         return 11;
     }
@@ -124,7 +124,7 @@ import std::meta;
 import helper;
 
 @helper::Tag
-struct Good impl helper::Codec {
+struct Good: helper::Codec {
     @helper::Rename { name: "id" }
     pub value: i32;
 }
@@ -133,7 +133,7 @@ struct Wrap<T: meta::Record> {
     pub inner: T;
 }
 
-fn Wrap.verify(self: &Self): i32 {
+fn Wrap.verify(): i32 {
     static_assert(!helper::unsupported<T>(helper::ONLY_RENAME), "wrap rejects @Skip");
     static_assert(meta::of<T>().has<helper::Tag>(), "wrap requires @Tag");
     return 31;
@@ -183,7 +183,7 @@ fn main() {
 
 import helper;
 
-struct BadCodec impl helper::Codec {
+struct BadCodec: helper::Codec {
     @helper::Skip
     pub x: i32;
 }
@@ -214,7 +214,7 @@ struct Wrap<T: meta::Record> {
     pub inner: T;
 }
 
-fn Wrap.verify(self: &Self): i32 {
+fn Wrap.verify(): i32 {
     static_assert(!helper::unsupported<T>(helper::ONLY_RENAME), "wrap rejects @Skip");
     return 1;
 }
@@ -243,7 +243,7 @@ fn main(): i32 {
 
 import helper;
 
-struct Wrap<T> impl helper::Codec {
+struct Wrap<T>: helper::Codec {
     @helper::Skip
     pub inner: T;
 }

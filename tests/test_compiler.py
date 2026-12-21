@@ -19455,9 +19455,9 @@ fn main() {}
         # run at O0 and O2: worklist from call sites, nested instances, bound methods resolved
         # on the concrete type, `instances` counted in timings.
         text = ("module tests::inst;\n"
-                "interface Shape { fn area(self: &Self): i32; }\n"
-                "struct Sq impl Shape { side: i32; }\n"
-                "fn Sq.area(self: &Sq): i32 { return self.side * self.side; }\n"
+                "interface Shape { fn area(): i32; }\n"
+                "struct Sq: Shape { side: i32; }\n"
+                "fn Sq.area(): i32 { return self.side * self.side; }\n"
                 "fn id<T>(x: T): T { return move x; }\n"
                 "fn area_of<T: Shape>(x: &T): i32 { return x.area(); }\n"
                 "fn twice<T: Shape>(x: &T): i32 { return area_of(x) + area_of(x); }\n"
@@ -19689,28 +19689,28 @@ fn main(): i32 {
         self.import_program({
             "main.agni": "module app; import geo; import shp; fn main(): i32 { let s = geo::Sq { side: 3 }; return shp::area_of(&s); }",
             "geo.agni": "module geo; pub struct Sq { pub side: i32; }",
-            "shp.agni": "module shp; import geo; pub interface Shape { fn area(self: &Self): i32; }"
-                      " geo::Sq impl Shape; pub fn geo::Sq.area(self: &geo::Sq): i32 { return self.side + 7; }"
+            "shp.agni": "module shp; import geo; pub interface Shape { fn area(): i32; }"
+                      " geo::Sq impl Shape; pub fn geo::Sq.area(): i32 { return self.side + 7; }"
                       " pub fn area_of<T: Shape>(x: &T): i32 { return x.area(); }"}, exit_code=10)
 
     def test_generic_instance_impl_bound(self):
         # c4 slice 2 (D467): a bound call in an instance over an enum or a primitive links that
         # type's impl method (was E0901), O0 + O2.
-        text = ("module tests::em;\ninterface Score { fn score(self: &Self): i32; }\n"
-                "enum Color impl Score { red, green, }\n"
-                "fn Color.score(self: &Color): i32 { return match *self { .red => 3, .green => 4, }; }\n"
-                "i32 impl Score;\nfn i32.score(self: &i32): i32 { return *self + 1; }\n"
+        text = ("module tests::em;\ninterface Score { fn score(): i32; }\n"
+                "enum Color: Score { red, green, }\n"
+                "fn Color.score(): i32 { return match *self { .red => 3, .green => 4, }; }\n"
+                "i32 impl Score;\nfn i32.score(): i32 { return *self + 1; }\n"
                 "fn total<T: Score>(x: &T): i32 { return x.score(); }\n"
-                "fn main(): i32 { let c = Color.green; let n: i32 = 10; return total(&c) + total(&n); }\n")
+                "fn main(): i32 { let c = Color::green; let n: i32 = 10; return total(&c) + total(&n); }\n")
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(text, exit_code=15, mode=mode)
         # Enum declared in one module, its impl in the interface's module.
         self.import_program({
-            "main.agni": "module app; import col; import sc; fn main(): i32 { let c = col::Color.green; return sc::total(&c); }",
-            "col.agni": "module col; pub enum Color impl Copy { red, green, }",
-            "sc.agni": "module sc; import col; pub interface Score { fn score(self: &Self): i32; }"
-                     " col::Color impl Score; pub fn col::Color.score(self: &col::Color): i32 { return match *self { .red => 3, .green => 9, }; }"
+            "main.agni": "module app; import col; import sc; fn main(): i32 { let c = col::Color::green; return sc::total(&c); }",
+            "col.agni": "module col; pub enum Color: Copy { red, green, }",
+            "sc.agni": "module sc; import col; pub interface Score { fn score(): i32; }"
+                     " col::Color impl Score; pub fn col::Color.score(): i32 { return match *self { .red => 3, .green => 9, }; }"
                      " pub fn total<T: Score>(x: &T): i32 { return x.score(); }"}, exit_code=9)
 
     def test_generic_instance_cache(self):

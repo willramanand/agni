@@ -320,12 +320,12 @@ module arrays::iterate;
 import std::collection::ArrayList;
 import std::iter;
 
-struct Countdown impl iter::Iterator {
+struct Countdown: iter::Iterator {
     n: i32;
 }
-type Countdown.Item = i32;
+type Countdown::Item = i32;
 
-fn Countdown.next(self: &mut Self): i32? {
+mut fn Countdown.next(): i32? {
     if (self.n == 0) {
         return null;
     }
@@ -334,7 +334,7 @@ fn Countdown.next(self: &mut Self): i32? {
 }
 
 fn main(): i32 {
-    var list = ArrayList<i32>.new();
+    var list = ArrayList<i32>::new();
     list.push(10);
     list.push(20);
     for (x in &mut list) {

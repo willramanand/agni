@@ -37,11 +37,11 @@ fn pick_longer(a: StringView, b: StringView): StringView from a, b {
     return if a.byte_len() >= b.byte_len() { a } else { b };
 }
 
-fn Inventory.name_at(self: &Inventory, i: usize): StringView {
+fn Inventory.name_at(i: usize): StringView {
     return self.names[i].view();
 }
 
-fn Inventory.count_mut(self: &mut Inventory, i: usize): &mut u32 {
+mut fn Inventory.count_mut(i: usize): &mut u32 {
     return &mut self.counts[i];
 }
 
@@ -50,8 +50,8 @@ fn main(): i32 {
     let l = longest(&words) ?? "";
     let f = first_word("hello world");
     let p = pick_longer(l, f);
-    var inv = Inventory { names: ArrayList<String>.new(), counts: ArrayList<u32>.new() };
-    inv.names.push(String.from("sword"));
+    var inv = Inventory { names: ArrayList<String>::new(), counts: ArrayList<u32>::new() };
+    inv.names.push(String::from("sword"));
     inv.counts.push(1);
     *inv.count_mut(0) += 2;
     let n = inv.name_at(0);

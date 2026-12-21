@@ -19,7 +19,7 @@ using Testing::Require;
 void CheckReceiverAndDestructor()
 {
     const auto k_Program = Testing::CheckModule("struct Guard {value:i32;} drop fn Guard(self:&mut Guard){} fn "
-                                                "Guard.get(self:&Guard):&i32{return &self.value;}");
+                                                "Guard.get():&i32{return &self.value;}");
     const auto& module = k_Program.m_Units.front()->m_Module;
     const auto& drop = module.m_Functions.at(0);
     const auto& method = module.m_Functions.at(1);
@@ -54,7 +54,7 @@ void CheckEntryOrder()
 {
     const auto k_Program = Testing::CheckModule(R"(struct Scope {}
  @runtime::scope("entry") fn run<F:FnOnce(&Scope)>(f:F){discard f;}
- @runtime::scope("spawn") unsafe fn Scope.spawn(self:&Scope,n:i32){})");
+ @runtime::scope("spawn") unsafe fn Scope.spawn(n:i32){})");
     const auto& functions = k_Program.m_Units.front()->m_Module.m_Functions;
     Require(functions.at(0).m_ScopeEntry && functions.at(1).m_ScopedSpawn,
             "scope entry did not see a later spawn method");

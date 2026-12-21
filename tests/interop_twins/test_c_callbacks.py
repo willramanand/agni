@@ -200,8 +200,8 @@ extern C fn c_hook_value(h: Hook): i32;
 extern C fn c_hook_make(full: i32): Hook;
 export C fn flip_status(s: Status): Status {
     match s {
-        .ok => { return Status.failed; }
-        _ => { return Status.from_raw(s.raw() + 1); }
+        .ok => { return Status::failed; }
+        _ => { return Status::from_raw(s.raw() + 1); }
     }
 }
 export C fn add3(a: i32, b: i32): i32 { return a + b + 3; }
@@ -326,22 +326,22 @@ fn main(): i32 {
     unsafe { k = c_probe(echo); }
     if (k != 3) { return 23; }
     // R6a.7 slice 3: c enum by value both ways, opaque handle round trip.
-    unsafe { k = c_status_code(Status.busy) + c_status_code(Status.from_raw(5)); }
+    unsafe { k = c_status_code(Status::busy) + c_status_code(Status::from_raw(5)); }
     if (k != 112) { return 24; }
-    var st = Status.ok;
-    unsafe { st = c_next_status(Status.ok); }
-    if (st != Status.busy) { return 25; }
-    unsafe { st = c_next_status(Status.failed); }
+    var st = Status::ok;
+    unsafe { st = c_next_status(Status::ok); }
+    if (st != Status::busy) { return 25; }
+    unsafe { st = c_next_status(Status::failed); }
     if (st.raw() != 42) { return 26; }
-    unsafe { k = c_small(Small.big); }
+    unsafe { k = c_small(Small::big); }
     if (k != 1) { return 27; }
-    var sb = Small.big;
+    var sb = Small::big;
     unsafe { sb = c_small_back(); }
     if (sb.raw() != 201) { return 28; }
-    unsafe { st = c_apply_status(flip_status, Status.busy); }
+    unsafe { st = c_apply_status(flip_status, Status::busy); }
     if (st.raw() != 8) { return 29; }
-    unsafe { st = c_apply_status(flip_status, Status.ok); }
-    if (st != Status.failed) { return 30; }
+    unsafe { st = c_apply_status(flip_status, Status::ok); }
+    if (st != Status::failed) { return 30; }
     k = 0;
     unsafe {
         if let c = c_tally_new(40) {

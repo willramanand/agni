@@ -19,7 +19,7 @@ pub fn generic<T>(n: i32, item: T): T {
     return generic<T>(n - 1, move item);
 }
 pub struct Count { value: i32; }
-pub fn Count.down(self: &Count, n: i32): i32 {
+pub fn Count.down(n: i32): i32 {
     if (n == 0) { return self.value; }
     return self.down(n - 1);
 }

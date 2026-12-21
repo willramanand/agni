@@ -124,7 +124,7 @@ import std::os::windows::bstr::Bstr;
 
 fn units_with_nul(): usize fails AllocError {
     let units: u16[3] = [104, 0, 105];
-    let text = try Bstr.from_units(units[..]);
+    let text = try Bstr::from_units(units[..]);
     return ok(text.units().len()); // 3: the NUL is part of the string
 }
 
@@ -284,7 +284,7 @@ module native::com_helpers;
 import std::os::windows::com;
 
 fn check_guid_and_status(): i32 fails com::HResult {
-    let a = com::IUnknown.iid();
+    let a = com::IUnknown::iid();
     let b = com::Guid {
         data1: 0,
         data2: 0,

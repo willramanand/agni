@@ -4,7 +4,7 @@ struct Holder {
     v: i32;
 }
 
-fn Holder.pick(self: &Holder, other: &i32): &i32 {
+fn Holder.pick(other: &i32): &i32 {
     return other;
 }
 

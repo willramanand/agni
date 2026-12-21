@@ -1595,7 +1595,7 @@ private:
         os << "pub c " << k_TagKw << " " << k_Cname;
         if (k_TagKw == "struct")
         {
-            os << " impl Copy";
+            os << ": Copy";
         }
         os << " {\n";
         if (const Agni::Protocol::Json* inner = node.Get("inner"); inner && inner->IsArray())

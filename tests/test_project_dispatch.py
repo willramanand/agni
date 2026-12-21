@@ -131,7 +131,7 @@ class ProjectDispatch(unittest.TestCase):
             (["build", "--manifest-path"], 1, "PKG0001: missing value after --manifest-path"),
             (["--unknown"], 1, "PKG0901: command is not implemented; consult agni capabilities"),
             (["bind-c", "--vendor", "--bad"], 1, "PKG0001: unknown option: --bad"),
-            (["lsp", "--bad"], 1, "agni lsp: unsupported option '--bad'; usage: agni lsp [--stdio]"),
+            (["lsp", "--bad"], 1, "agni lsp: unsupported option '--bad'; usage: agni lsp [--stdio] [--language=<legacy|2026>]"),
             (["symbolize"], 2, "usage: agni symbolize <exe> [<log>]"),
             (["daemon", "unknown"], 1, "usage: agni daemon start [--idle-timeout=N] [--max-rss-mib=M] | status [--format json] | stop"),
             (["daemon", "start", "--idle-timeout=invalid"], 1, "agni: error: --idle-timeout takes a positive integer"),

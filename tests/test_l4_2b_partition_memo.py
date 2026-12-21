@@ -99,8 +99,8 @@ class L42bPartitionMemoTests(unittest.TestCase):
                 "import std::collection::ArrayList;\n"
                 "import std::task;\n"
                 "pub struct Err { pub code: i32; }\n"
-                "pub struct Box<T: Copy> impl Copy { pub v: T; }\n"
-                "pub enum Slot<T: Copy> impl Copy { empty, full { pub v: T } }\n"
+                "pub struct Box<T: Copy>: Copy { pub v: T; }\n"
+                "pub enum Slot<T: Copy>: Copy { empty, full { pub v: T } }\n"
                 "pub fn wrap<T: Copy>(x: T): Box<T> { return Box<T> { v: x }; }\n"
                 "pub fn slot_val<T: Copy>(s: Slot<T>, fallback: T): T {\n"
                 "    match s {\n"
@@ -109,7 +109,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
                 "    }\n"
                 "}\n"
                 "pub fn list_len<T: Copy>(x: T): usize {\n"
-                "    var list = ArrayList<T>.new();\n"
+                "    var list = ArrayList<T>::new();\n"
                 "    list.push(x);\n"
                 "    list.push(x);\n"
                 "    return list.len();\n"
@@ -131,7 +131,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
                 "fn helper_priv(v: i32): i32 { return v + 1; }\n"
                 "pub fn compute(x: i32): i32 {\n"
                 "    let b = shared::wrap<i32>(x);\n"
-                "    let s = shared::Slot<i32>.full { v: b.v };\n"
+                "    let s = shared::Slot<i32>::full { v: b.v };\n"
                 "    let sv = shared::slot_val<i32>(s, 0);\n"
                 "    let ln = shared::list_len<i32>(sv) as i32;\n"
                 "    let ar = task::block_on(shared::async_add<i32>(sv, ln));\n"
@@ -585,13 +585,13 @@ class L42bPartitionMemoTests(unittest.TestCase):
         t_memo = self.root / "scale_memo.json"
 
         files: dict[str, str] = {}
-        tags = "".join(f"pub struct Tag{i:03d} impl Copy {{ pub x: i32; }}\n" for i in range(leaf_count))
+        tags = "".join(f"pub struct Tag{i:03d}: Copy {{ pub x: i32; }}\n" for i in range(leaf_count))
         files["shared.agni"] = (
             "module shared;\n"
             "pub struct Err { pub code: i32; }\n"
             + tags
-            + "pub struct Box<T: Copy> impl Copy { pub v: T; }\n"
-            + "pub struct Pair<A: Copy, B: Copy> impl Copy { pub a: A; pub b: B; }\n"
+            + "pub struct Box<T: Copy>: Copy { pub v: T; }\n"
+            + "pub struct Pair<A: Copy, B: Copy>: Copy { pub a: A; pub b: B; }\n"
             + "pub fn wrap<T: Copy>(x: T): Box<T> { return Box<T> { v: x }; }\n"
             + "pub fn mix<A: Copy, B: Copy>(a: A, b: B): Pair<A, B> { return Pair<A, B> { a: a, b: b }; }\n"
             + "pub fn check_pos(x: i32): i32 fails Err {\n"
@@ -704,7 +704,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
         exe = self.root / f"async_frame{EXE}"
         t_path = self.root / "async_frame_timings.json"
 
-        tags = "".join(f"pub struct ATag{i:03d} impl Copy {{ pub v: i32; }}\n" for i in range(leaf_count))
+        tags = "".join(f"pub struct ATag{i:03d}: Copy {{ pub v: i32; }}\n" for i in range(leaf_count))
         files: dict[str, str] = {
             "shared.agni": (
                 "module shared;\n"

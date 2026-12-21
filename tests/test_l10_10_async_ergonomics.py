@@ -104,7 +104,7 @@ fn bump_twice<F: FnMut(): &mut i32 from self>(var f: F): i32 {
     return *f();
 }
 
-async fn run_lending<ref O: task::Operation, F: FnMut(): O from self>(var f: F): (O.Output, O.Output) {
+async fn run_lending<ref O: task::Operation, F: FnMut(): O from self>(var f: F): (O::Output, O::Output) {
     let a = await f();
     let b = await f();
     return (move a, move b);
@@ -163,7 +163,7 @@ fn main(): void {}
             "lending_async_generic_overlap",
             """module main;
 import std::task;
-async fn use<ref O: task::Operation, F: FnMut(): O from self>(var f: F): (O.Output, O.Output) {
+async fn use<ref O: task::Operation, F: FnMut(): O from self>(var f: F): (O::Output, O::Output) {
     let op1 = f();
     let op2 = f();
     return (await op1, await op2);
@@ -233,8 +233,8 @@ import std::task;
 import std::task::erased;
 
 pub interface Stepper {
-    async fn step(self: &mut Self, delta: i32): i32;
-    async fn double_step(self: &mut Self, delta: i32): i32 {
+    async mut fn step(delta: i32): i32;
+    async mut fn double_step(delta: i32): i32 {
         let a = await self.step(delta);
         let b = await self.step(delta);
         return a + b;
@@ -242,28 +242,28 @@ pub interface Stepper {
 }
 
 pub interface Reader {
-    async fn read_add(self: &Self, v: &i32): i32;
+    async fn read_add(v: &i32): i32;
 }
 
-pub struct Counter impl Stepper, Reader {
+pub struct Counter: Stepper, Reader {
     pub value: i32;
 }
 
-pub async fn Counter.step(self: &mut Self, delta: i32): i32 {
+pub async mut fn Counter.step(delta: i32): i32 {
     self.value += delta;
     return self.value;
 }
 
-pub async fn Counter.read_add(self: &Self, v: &i32): i32 {
+pub async fn Counter.read_add(v: &i32): i32 {
     return self.value + *v;
 }
 
-pub struct BoxedVal<T> impl Stepper {
+pub struct BoxedVal<T>: Stepper {
     pub base: i32;
     pub tag: T;
 }
 
-pub async fn BoxedVal.step(self: &mut Self, delta: i32): i32 {
+pub async mut fn BoxedVal.step(delta: i32): i32 {
     self.base += delta;
     return self.base;
 }
@@ -301,7 +301,7 @@ fn main(): i32 {
             """module main;
 import std::task;
 interface Reader {
-    async fn read_val(self: &Self, v: &i32): i32;
+    async fn read_val(v: &i32): i32;
 }
 async fn bad<H: Reader>(h: &H): i32 {
     var x: i32 = 1;
@@ -318,7 +318,7 @@ fn main(): void {}
             """module main;
 import std::task;
 interface UseHandle {
-    async fn peek(self: &Self, h: Handle): i32;
+    async fn peek(h: Handle): i32;
 }
 ref struct Handle {
     r: &i32;
@@ -340,7 +340,7 @@ fn main(): void {}
             """module main;
 import std::task;
 interface Svc {
-    async fn ping(self: &Self): i32;
+    async fn ping(): i32;
 }
 async fn call_dyn(s: &Svc): i32 { return await s.ping(); }
 fn main(): void {}
@@ -353,10 +353,10 @@ fn main(): void {}
             """module main;
 import std::task;
 interface Svc {
-    async fn ping(self: &Self): i32;
+    async fn ping(): i32;
 }
-struct Impl impl Svc {}
-fn Impl.ping(self: &Self): i32 { return 1; }
+struct Impl: Svc {}
+fn Impl.ping(): i32 { return 1; }
 fn main(): void {}
 """,
             "E0413",
@@ -510,8 +510,8 @@ async fn main(): u8 {
             """module main;
 import std::fmt;
 import std::string::StringView;
-pub enum AppErr impl fmt::Describe { Boom }
-pub fn AppErr.description(self: &Self): StringView => "async-boom";
+pub enum AppErr: fmt::Describe { Boom }
+pub fn AppErr.description(): StringView => "async-boom";
 async fn main(): i32 fails AppErr {
     return ok(9);
 }
@@ -523,10 +523,10 @@ async fn main(): i32 fails AppErr {
             """module main;
 import std::fmt;
 import std::string::StringView;
-pub enum AppErr impl fmt::Describe { Boom }
-pub fn AppErr.description(self: &Self): StringView => "async-boom";
+pub enum AppErr: fmt::Describe { Boom }
+pub fn AppErr.description(): StringView => "async-boom";
 async fn main(): void fails AppErr {
-    return err(AppErr.Boom);
+    return err(AppErr::Boom);
 }
 """,
             expected_exit=1,

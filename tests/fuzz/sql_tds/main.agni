@@ -28,8 +28,8 @@ import std::sql::wire::buf::RecvBuf;
 import std::string::utf8;
 
 fn feed_packets(data: Slice<u8>, chunk_size: usize) {
-    var recv = RecvBuf.new(65536 + packet::HEADER_LEN);
-    var pr = PacketReader.new(65536);
+    var recv = RecvBuf::new(65536 + packet::HEADER_LEN);
+    var pr = PacketReader::new(65536);
     var at: usize = 0;
     while (at < data.len()) {
         var end = at + chunk_size;
@@ -179,11 +179,11 @@ fn record_token_trace(
 }
 
 fn feed_token_stream(stream: Slice<u8>): (ArrayList<u64>, bool) {
-    var cols = ArrayList<ColumnMeta>.new();
-    var spans = ArrayList<CellSpan>.new();
-    var scratch = ArrayList<u8>.new();
-    var cells = ArrayList<DecodedCell>.new();
-    var trace = ArrayList<u64>.new();
+    var cols = ArrayList<ColumnMeta>::new();
+    var spans = ArrayList<CellSpan>::new();
+    var scratch = ArrayList<u8>::new();
+    var cells = ArrayList<DecodedCell>::new();
+    var trace = ArrayList<u64>::new();
     var off: usize = 0;
     var steps: usize = 0;
     while (off < stream.len() && steps < 256) {
@@ -230,13 +230,13 @@ fn feed_token_stream(stream: Slice<u8>): (ArrayList<u64>, bool) {
 }
 
 fn feed_token_stream_chunked(stream: Slice<u8>, chunk_size: usize): (ArrayList<u64>, bool) {
-    var rbuf = RecvBuf.new(stream.len() + 64);
-    var state = RowStreamState.new();
-    var cols = ArrayList<ColumnMeta>.new();
-    var spans = ArrayList<CellSpan>.new();
-    var scratch = ArrayList<u8>.new();
-    var cells = ArrayList<DecodedCell>.new();
-    var trace = ArrayList<u64>.new();
+    var rbuf = RecvBuf::new(stream.len() + 64);
+    var state = RowStreamState::new();
+    var cols = ArrayList<ColumnMeta>::new();
+    var spans = ArrayList<CellSpan>::new();
+    var scratch = ArrayList<u8>::new();
+    var cells = ArrayList<DecodedCell>::new();
+    var trace = ArrayList<u64>::new();
     var off: usize = 0;
     var steps: usize = 0;
     while ((off < stream.len() || !rbuf.is_empty()) && steps < 4096) {
@@ -340,14 +340,14 @@ pub fn parse(data: Slice<u8>) {
     }
 
     // Exercise individual scalar & code-page decoders directly on arbitrary tail bytes.
-    var scratch = ArrayList<u8>.new();
+    var scratch = ArrayList<u8>::new();
     discard codec::decode_tds_date(data);
     discard codec::decode_tds_datetime(data);
     discard codec::decode_tds_smalldatetime(data);
     discard codec::decode_tds_guid(data);
     discard codec::decode_tds_money_to_scratch(data, &mut scratch);
     discard codec::decode_utf16le_to_scratch(data, &mut scratch);
-    let coll = TdsCollation.default();
+    let coll = TdsCollation::default();
     discard codec::decode_varchar_to_scratch(data, &coll, &mut scratch);
     if (data.len() >= 1) {
         let scale = data[0] % 8;
@@ -360,7 +360,7 @@ pub fn parse(data: Slice<u8>) {
 
     match utf8::view(data) {
         ok(sv) => {
-            discard TdsConfig.from_url(sv);
+            discard TdsConfig::from_url(sv);
             discard login::parse_sha256_hex(sv);
             discard rpc::parse_suggested_param_type(sv);
         },

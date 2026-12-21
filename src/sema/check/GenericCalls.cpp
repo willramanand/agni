@@ -362,8 +362,10 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
             told = Type::Array(*told.m_Element, Type::k_Unsized); // R5c.1: arrays auto-view
         }
         const EvidenceOrigin k_RecvOrigin{EvidenceKind::Receiver, e->m_Args[0]->m_Span, "receiver", 0, false};
+        // Caller types are rigid with respect to callee's fresh instantiation slots even when
+        // self-recursion or same-owner methods share `m_ParameterScope`; keep occursCheck off here.
         const bool k_RecvOk =
-            k_Beta ? UnifyTypes(k_UnifyHooks, f, pattern, told, bound, &evidence, &k_RecvOrigin, &stats, &limits, true)
+            k_Beta ? UnifyTypes(k_UnifyHooks, f, pattern, told, bound, &evidence, &k_RecvOrigin, &stats, &limits, false)
                    : Unify(f, pattern, told, bound);
         if (!k_RecvOk)
         {
@@ -403,7 +405,7 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
                                                  false};
                 InferenceEvidence trialEvidence = evidence;
                 if (UnifyTypes(k_UnifyHooks, f, f.m_Result, k_ResultExpected, trial, &trialEvidence, &k_ExpOrigin,
-                               &stats, &limits, true))
+                               &stats, &limits, false))
                 {
                     bound = std::move(trial);
                     evidence = std::move(trialEvidence);
@@ -496,7 +498,7 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
                         "argument '" + e->m_Args[i]->m_Text + "' (" + DisplayDiagnosticType(m_Program, *told) + ")";
                 }
                 InferenceEvidence trialEvidence = evidence;
-                if (UnifyTypes(k_UnifyHooks, f, pattern, *told, trial, &trialEvidence, &origin, &stats, &limits, true))
+                if (UnifyTypes(k_UnifyHooks, f, pattern, *told, trial, &trialEvidence, &origin, &stats, &limits, false))
                 {
                     bound = std::move(trial);
                     evidence = std::move(trialEvidence);
@@ -644,7 +646,7 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
             {
                 const EvidenceOrigin k_Origin{EvidenceKind::Argument, e->m_Args[i]->m_Span, {}, i, true};
                 return UnifyTypes(k_UnifyHooks, f, pattern, e->m_Args[i]->m_Type, bound, &evidence, &k_Origin, &stats,
-                                  &limits, true);
+                                  &limits, false);
             }()
                    : Unify(f, pattern, e->m_Args[i]->m_Type, bound);
         if (!k_Fit)
@@ -993,7 +995,7 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
                 Bindings prev = bound;
                 Bindings trial = bound;
                 InferenceEvidence trialEvidence = evidence;
-                if (UnifyTypes(k_UnifyHooks, f, pattern, *told, trial, &trialEvidence, &origin, &stats, &limits, true))
+                if (UnifyTypes(k_UnifyHooks, f, pattern, *told, trial, &trialEvidence, &origin, &stats, &limits, false))
                 {
                     bound = std::move(trial);
                     evidence = std::move(trialEvidence);
@@ -1369,7 +1371,7 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
                 const EvidenceOrigin k_FallbackOrigin{EvidenceKind::NumericFallback, e->m_Args[i]->m_Span,
                                                       "numeric fallback", i, true};
                 if (UnifyTypes(k_UnifyHooks, f, numPattern, DefaultNumericType(*k_Cat), trial, &trialEvidence,
-                               &k_FallbackOrigin, &stats, &limits, true))
+                               &k_FallbackOrigin, &stats, &limits, false))
                 {
                     bound = std::move(trial);
                     evidence = std::move(trialEvidence);

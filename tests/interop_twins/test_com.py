@@ -122,7 +122,7 @@ c struct ICounterVtbl {
 
 /// Invariant: as bind-c --com emits it (H9.3e): sealed, so only COM objects hold one; the IID
 /// is the C twin's; the vtable pointer comes first.
-struct ICounter impl unsafe com::Interface {
+struct ICounter: unsafe com::Interface {
     lpVtbl: const ICounterVtbl*;
     com_seal: com::Sealed;
 }
@@ -132,18 +132,18 @@ ICounter impl unsafe Transfer;
 
 type CounterPtr = ICounter*;
 
-fn ICounter.iid(): Guid {
+fn ICounter::iid(): Guid {
     return Guid { data1: 0x11223344, data2: 0x5566, data3: 0x7788, data4: [1, 2, 3, 4, 5, 6, 7, 8] };
 }
 
-fn ICounter.this(self: &ICounter): ICounter* {
+fn ICounter.this(): ICounter* {
     // SAFETY: `self` is the interface struct a live object starts with.
     unsafe {
         return memory::transmute<CounterPtr>(&raw *self);
     }
 }
 
-fn ICounter.Add(self: &ICounter, n: i32): i32 fails HResult {
+fn ICounter.Add(n: i32): i32 fails HResult {
     var out: i32 = 0;
     var hr: i32 = 0;
     // SAFETY: a live object; Add writes one i32.
@@ -155,22 +155,22 @@ fn ICounter.Add(self: &ICounter, n: i32): i32 fails HResult {
 }
 
 // `status` method: positive codes are the value.
-fn ICounter.Poll(self: &ICounter): HResult fails HResult {
+fn ICounter.Poll(): HResult fails HResult {
     var hr: i32 = 0;
     // SAFETY: a live object.
     unsafe {
         hr = ((*self.lpVtbl).Poll)(self.this());
     }
-    return ok(HResult.new(try com::check(hr)));
+    return ok(HResult::new(try com::check(hr)));
 }
 
 /// Invariant: sealed like ICounter; no object answers its IID (QueryInterface fails).
-struct IOther impl unsafe com::Interface {
+struct IOther: unsafe com::Interface {
     lpVtbl: const IUnknownVtbl*;
     com_seal: com::Sealed;
 }
 
-fn IOther.iid(): Guid {
+fn IOther::iid(): Guid {
     return Guid { data1: 0xDEAD, data2: 1, data3: 2, data4: [0, 0, 0, 0, 0, 0, 0, 1] };
 }
 
@@ -195,7 +195,7 @@ fn freed(): u32 {
 fn make(): Com<ICounter> {
     // SAFETY: counter_make returns a fresh object with one reference for us.
     unsafe {
-        return Com<ICounter>.from_raw(counter_make());
+        return Com<ICounter>::from_raw(counter_make());
     }
 }
 """
@@ -300,7 +300,7 @@ fn checks(): i32 {
         }
         // SAFETY: `raw` carries the reference `into_raw` gave back.
         unsafe {
-            discard Com<ICounter>.from_raw(raw);
+            discard Com<ICounter>::from_raw(raw);
         }
         if (refs() != 1 || freed() != 0) {
             return 21;
@@ -354,7 +354,7 @@ fn main() {
 fn other(): Com<IOther> {
     // SAFETY: never run (compile-only check).
     unsafe {
-        return Com<IOther>.from_raw(memory::transmute<OtherPtr>(counter_make()));
+        return Com<IOther>::from_raw(memory::transmute<OtherPtr>(counter_make()));
     }
 }
 

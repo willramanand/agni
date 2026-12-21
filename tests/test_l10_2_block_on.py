@@ -111,17 +111,17 @@ struct RemoteState {
     mu_ready: Mutex<Waker?>;
 }
 
-struct P11Op impl Operation {
+struct P11Op: Operation {
     st: AtomicShared<RemoteState>;
     polls: AtomicShared<Atomic<u32>>;
 }
-type P11Op.Output = u32;
+type P11Op::Output = u32;
 
-fn P11Op.poll(self: &mut Self, cx: &mut Cx): Poll<u32> {
+mut fn P11Op.poll(cx: &mut Cx): Poll<u32> {
     let count = self.polls.get().fetch_add_wrapping_explicit(1, .acq_rel) + 1;
     let inner = self.st.get();
     if (inner.ready.load_explicit(.acquire)) {
-        return Poll<u32>.ready { value: count };
+        return Poll<u32>::ready { value: count };
     }
     if (!inner.has_waker.load_explicit(.acquire)) {
         var g = inner.mu_ready.lock();
@@ -129,9 +129,9 @@ fn P11Op.poll(self: &mut Self, cx: &mut Cx): Poll<u32> {
         inner.has_waker.store_explicit(true, .release);
     }
     if (inner.ready.load_explicit(.acquire)) {
-        return Poll<u32>.ready { value: count };
+        return Poll<u32>::ready { value: count };
     }
-    return Poll<u32>.pending;
+    return Poll<u32>::pending;
 }
 
 fn push_u64(out: &mut ArrayList<u8>, v: u64) {
@@ -139,7 +139,7 @@ fn push_u64(out: &mut ArrayList<u8>, v: u64) {
         out.push(48);
         return;
     }
-    var rev = ArrayList<u8>.new();
+    var rev = ArrayList<u8>::new();
     var n = v;
     while (n > 0) {
         let d = (n % 10) as u8;
@@ -158,11 +158,11 @@ fn push_ascii(out: &mut ArrayList<u8>, s: std::string::StringView) {
 }
 
 fn main(): i32 {
-    let polls_ctr = AtomicShared.new(Atomic<u32>.new(0));
-    let st = AtomicShared.new(RemoteState {
-        ready: Atomic.new(false),
-        has_waker: Atomic.new(false),
-        mu_ready: Mutex.new(null),
+    let polls_ctr = AtomicShared::new(Atomic<u32>::new(0));
+    let st = AtomicShared::new(RemoteState {
+        ready: Atomic::new(false),
+        has_waker: Atomic::new(false),
+        mu_ready: Mutex::new(null),
     });
 
     // Wait until armed then sleep 500 ms and wake
@@ -170,9 +170,9 @@ fn main(): i32 {
     let child = thread::start(fn [move st_child](): i32 {
         let inner = st_child.get();
         while (!inner.has_waker.load_explicit(.acquire)) {
-            thread::sleep(Duration.from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
-        thread::sleep(Duration.from_millis(500));
+        thread::sleep(Duration::from_millis(500));
         inner.ready.store_explicit(true, .release);
         var w_opt: Waker? = null;
         {
@@ -185,7 +185,7 @@ fn main(): i32 {
         return 0;
     });
 
-    let t0 = Instant.now();
+    let t0 = Instant::now();
     let cpu0 = current_thread_cpu_nanos();
     let final_polls = task::block_on(P11Op { st: st.clone(), polls: polls_ctr.clone() });
     let cpu1 = current_thread_cpu_nanos();
@@ -193,7 +193,7 @@ fn main(): i32 {
     discard (move child).join();
 
     let cpu_ms = (cpu1 - cpu0) / 1000000;
-    var s1 = ArrayList<u8>.new();
+    var s1 = ArrayList<u8>::new();
     push_ascii(&mut s1, "POLLS=");
     push_u64(&mut s1, final_polls as u64);
     push_ascii(&mut s1, " WALL_MS=");
@@ -208,15 +208,15 @@ fn main(): i32 {
     if (cpu_ms > 50) { return 3; }
 
     // Also check timed timer::sleep(200 ms) parks cleanly
-    let ts0 = Instant.now();
+    let ts0 = Instant::now();
     let scpu0 = current_thread_cpu_nanos();
-    if (task::block_on(timer::sleep(Duration.from_millis(200))) != null) {
+    if (task::block_on(timer::sleep(Duration::from_millis(200))) != null) {
         return 4;
     }
     let scpu1 = current_thread_cpu_nanos();
     let swall = ts0.elapsed().as_millis();
     let scpu_ms = (scpu1 - scpu0) / 1000000;
-    var s2 = ArrayList<u8>.new();
+    var s2 = ArrayList<u8>::new();
     push_ascii(&mut s2, "SLEEP_WALL_MS=");
     push_u64(&mut s2, swall);
     push_ascii(&mut s2, " SLEEP_CPU_MS=");
@@ -250,47 +250,47 @@ import std::thread;
 import std::time::Duration;
 
 // 1. Pre-park wake (already woken during poll 1, wakes immediately on poll 2)
-struct PreWakeOp impl Operation {
+struct PreWakeOp: Operation {
     polls: u32;
 }
-type PreWakeOp.Output = u32;
-fn PreWakeOp.poll(self: &mut Self, cx: &mut Cx): Poll<u32> {
+type PreWakeOp::Output = u32;
+mut fn PreWakeOp.poll(cx: &mut Cx): Poll<u32> {
     self.polls += 1;
     if (self.polls >= 2) {
-        return Poll<u32>.ready { value: self.polls };
+        return Poll<u32>::ready { value: self.polls };
     }
     cx.waker().wake();
-    return Poll<u32>.pending;
+    return Poll<u32>::pending;
 }
 
 // 2. Capture waker and return immediately so wake() happens STALE after block_on returned
-struct CaptureWakerOp impl Operation {
+struct CaptureWakerOp: Operation {
     slot: AtomicShared<Mutex<Waker?>>;
 }
-type CaptureWakerOp.Output = i32;
-fn CaptureWakerOp.poll(self: &mut Self, cx: &mut Cx): Poll<i32> {
+type CaptureWakerOp::Output = i32;
+mut fn CaptureWakerOp.poll(cx: &mut Cx): Poll<i32> {
     let mut_g = self.slot.get();
     var g = mut_g.lock();
     *g.get_mut() = cx.waker().clone();
-    return Poll<i32>.ready { value: 77 };
+    return Poll<i32>::ready { value: 77 };
 }
 
 // 3. Spin op for block_on_spin
-struct SpinOp impl Operation {
+struct SpinOp: Operation {
     polls: u32;
 }
-type SpinOp.Output = u32;
-fn SpinOp.poll(self: &mut Self, _cx: &mut Cx): Poll<u32> {
+type SpinOp::Output = u32;
+mut fn SpinOp.poll(_cx: &mut Cx): Poll<u32> {
     self.polls += 1;
     if (self.polls >= 5) {
-        return Poll<u32>.ready { value: self.polls };
+        return Poll<u32>::ready { value: self.polls };
     }
-    return Poll<u32>.pending;
+    return Poll<u32>::pending;
 }
 
 // 4. Custom Park for block_on_with
-static CP_WAKE_COUNT: Atomic<u32> = Atomic.new(0);
-static CP_NOTIFY: Atomic<bool> = Atomic.new(false);
+static CP_WAKE_COUNT: Atomic<u32> = Atomic::new(0);
+static CP_NOTIFY: Atomic<bool> = Atomic::new(false);
 
 fn cp_wake(_d: usize) {
     CP_NOTIFY.store_explicit(true, .release);
@@ -299,43 +299,43 @@ fn cp_wake(_d: usize) {
 fn cp_clone(d: usize): usize { return d; }
 fn cp_release(_d: usize) {}
 
-struct CustomPark impl Park {
+struct CustomPark: Park {
     parks: u32;
 }
-fn CustomPark.waker(self: &mut Self): Waker {
-    var w = Waker.noop();
+mut fn CustomPark.waker(): Waker {
+    var w = Waker::noop();
     unsafe {
-        w = Waker.from_raw(1, WakerVtable { wake: cp_wake, clone: cp_clone, release: cp_release });
+        w = Waker::from_raw(1, WakerVtable { wake: cp_wake, clone: cp_clone, release: cp_release });
     }
     return w;
 }
-fn CustomPark.park(self: &mut Self) {
+mut fn CustomPark.park() {
     self.parks += 1;
     // Simulate custom park waking on signal
     while (!CP_NOTIFY.load_explicit(.acquire)) {
-        thread::sleep(Duration.from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     CP_NOTIFY.store_explicit(false, .release);
 }
 
-struct ParkChildOp impl Operation {
+struct ParkChildOp: Operation {
     ready: AtomicShared<Atomic<bool>>;
     armed: AtomicShared<Atomic<bool>>;
     waker_mu: AtomicShared<Mutex<Waker?>>;
     polls: u32;
 }
-type ParkChildOp.Output = u32;
-fn ParkChildOp.poll(self: &mut Self, cx: &mut Cx): Poll<u32> {
+type ParkChildOp::Output = u32;
+mut fn ParkChildOp.poll(cx: &mut Cx): Poll<u32> {
     self.polls += 1;
     if (self.ready.get().load_explicit(.acquire)) {
-        return Poll<u32>.ready { value: self.polls };
+        return Poll<u32>::ready { value: self.polls };
     }
     if (!self.armed.get().load_explicit(.acquire)) {
         var g = self.waker_mu.get().lock();
         *g.get_mut() = cx.waker().clone();
         self.armed.get().store_explicit(true, .release);
     }
-    return Poll<u32>.pending;
+    return Poll<u32>::pending;
 }
 
 fn main(): i32 {
@@ -343,7 +343,7 @@ fn main(): i32 {
     if (task::block_on(PreWakeOp { polls: 0 }) != 2) { return 1; }
 
     // Stale wake after block_on returns AND across slot reuse
-    let cap_slot = AtomicShared.new(Mutex<Waker?>.new(null));
+    let cap_slot = AtomicShared::new(Mutex<Waker?>::new(null));
     if (task::block_on(CaptureWakerOp { slot: cap_slot.clone() }) != 77) { return 2; }
     var stale: Waker? = null;
     {
@@ -370,17 +370,17 @@ fn main(): i32 {
     if (task::block_on_spin(SpinOp { polls: 0 }) != 5) { return 5; }
 
     // Custom Park via block_on_with
-    let rdy = AtomicShared.new(Atomic<bool>.new(false));
-    let arm = AtomicShared.new(Atomic<bool>.new(false));
-    let wm = AtomicShared.new(Mutex<Waker?>.new(null));
+    let rdy = AtomicShared::new(Atomic<bool>::new(false));
+    let arm = AtomicShared::new(Atomic<bool>::new(false));
+    let wm = AtomicShared::new(Mutex<Waker?>::new(null));
     let r2 = rdy.clone();
     let a2 = arm.clone();
     let w2 = wm.clone();
     let child = thread::start(fn [move r2, move a2, move w2](): i32 {
         while (!a2.get().load_explicit(.acquire)) {
-            thread::sleep(Duration.from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
-        thread::sleep(Duration.from_millis(20));
+        thread::sleep(Duration::from_millis(20));
         r2.get().store_explicit(true, .release);
         var wo: Waker? = null;
         {
@@ -433,18 +433,18 @@ fn is_unsupported(k: io::ErrorKind): bool {{
 }}
 
 fn main(): i32 {{
-    let t0 = Instant.now();
+    let t0 = Instant::now();
 
     // 1. Sleep under block_on_spin (no timer hook) -> immediate .unsupported
-    if let err_sleep = task::block_on_spin(timer::sleep(Duration.from_secs(5))) {{
+    if let err_sleep = task::block_on_spin(timer::sleep(Duration::from_secs(5))) {{
         if (!is_unsupported(err_sleep.kind)) {{ return 1; }}
     }} else {{
         return 2;
     }}
 
     // 2. TcpListener.readable under block_on (no I/O reactor) -> immediate .unsupported
-    let addr = SocketAddr.v4(127, 0, 0, 1, 0);
-    var lst = match TcpListener.bind(addr) {{ ok(l) => move l, err(_) => {{ return 3; }} }};
+    let addr = SocketAddr::v4(127, 0, 0, 1, 0);
+    var lst = match TcpListener::bind(addr) {{ ok(l) => move l, err(_) => {{ return 3; }} }};
     if let err_tcp = task::block_on(lst.readable()) {{
         if (!is_unsupported(err_tcp.kind)) {{ return 4; }}
     }} else {{
@@ -452,7 +452,7 @@ fn main(): i32 {{
     }}
 
     // 3. UdpSocket.readable under block_on -> immediate .unsupported
-    var udp = match UdpSocket.bind(SocketAddr.v4(127, 0, 0, 1, 0), UdpOptions.default()) {{ ok(u) => move u, err(_) => {{ return 6; }} }};
+    var udp = match UdpSocket::bind(SocketAddr::v4(127, 0, 0, 1, 0), UdpOptions::default()) {{ ok(u) => move u, err(_) => {{ return 6; }} }};
     if let err_udp = task::block_on(udp.readable()) {{
         if (!is_unsupported(err_udp.kind)) {{ return 7; }}
     }} else {{
@@ -460,7 +460,7 @@ fn main(): i32 {{
     }}
 
     // 4. Watcher.changed under block_on -> immediate .unsupported
-    var watcher = match Watcher.new("{watch_dir_lit}", WatchOptions.new()) {{ ok(w) => move w, err(_) => {{ return 9; }} }};
+    var watcher = match Watcher::new("{watch_dir_lit}", WatchOptions::new()) {{ ok(w) => move w, err(_) => {{ return 9; }} }};
     match task::block_on(watcher.changed()) {{
         .error {{ error }} => {{
             if (!is_unsupported(error.kind)) {{ return 10; }}
@@ -469,7 +469,7 @@ fn main(): i32 {{
     }}
 
     // 5. SignalListener.next under block_on -> immediate .unsupported
-    match SignalListener.listen() {{
+    match SignalListener::listen() {{
         ok(s) => {{
             var sig = move s;
             match task::block_on(sig.next()) {{
@@ -484,7 +484,7 @@ fn main(): i32 {{
 
     // 6. Child.exited on long-lived child returns immediate .unsupported (never blocks synchronously)
     @target::os("windows") {{
-        match Command.new("C:\\\\Windows\\\\System32\\\\PING.EXE").arg("-n").arg("6").arg("127.0.0.1").start() {{
+        match Command::new("C:\\\\Windows\\\\System32\\\\PING.EXE").arg("-n").arg("6").arg("127.0.0.1").start() {{
             ok(proc) => {{
                 var ch = move proc;
                 match task::block_on(ch.exited()) {{
@@ -500,7 +500,7 @@ fn main(): i32 {{
         }}
     }}
     @target::family("posix") {{
-        match Command.new("{sleep_lit}").arg("5").start() {{
+        match Command::new("{sleep_lit}").arg("5").start() {{
             ok(proc) => {{
                 var ch = move proc;
                 match task::block_on(ch.exited()) {{
@@ -517,7 +517,7 @@ fn main(): i32 {{
     }}
 
     // Everything returned quickly without blocking on the 5s Sleep or sockets/watcher/signal
-    if (t0.elapsed() > Duration.from_secs(3)) {{ return 16; }}
+    if (t0.elapsed() > Duration::from_secs(3)) {{ return 16; }}
     return 0;
 }}
 """,
@@ -534,12 +534,12 @@ import std::task::Cx;
 import std::task::Operation;
 import std::task::Poll;
 
-struct ReadyOp impl Operation { n: u32; }
-type ReadyOp.Output = u32;
-fn ReadyOp.poll(self: &mut Self, _cx: &mut Cx): Poll<u32> {
+struct ReadyOp: Operation { n: u32; }
+type ReadyOp::Output = u32;
+mut fn ReadyOp.poll(_cx: &mut Cx): Poll<u32> {
     self.n += 1;
-    if (self.n >= 3) { return Poll<u32>.ready { value: self.n }; }
-    return Poll<u32>.pending;
+    if (self.n >= 3) { return Poll<u32>::ready { value: self.n }; }
+    return Poll<u32>::pending;
 }
 
 fn main(): i32 {
@@ -587,17 +587,17 @@ struct SharedWait {
     waker: Mutex<Waker?>;
 }
 
-struct OverflowOp impl Operation {
+struct OverflowOp: Operation {
     st: AtomicShared<SharedWait>;
     parked: AtomicShared<Atomic<u32>>;
     armed: bool;
 }
-type OverflowOp.Output = u32;
+type OverflowOp::Output = u32;
 
-fn OverflowOp.poll(self: &mut Self, cx: &mut Cx): Poll<u32> {
+mut fn OverflowOp.poll(cx: &mut Cx): Poll<u32> {
     let s = self.st.get();
     if (s.ready.load_explicit(.acquire)) {
-        return Poll<u32>.ready { value: 1 };
+        return Poll<u32>::ready { value: 1 };
     }
     if (!self.armed) {
         self.armed = true;
@@ -607,20 +607,20 @@ fn OverflowOp.poll(self: &mut Self, cx: &mut Cx): Poll<u32> {
         }
         discard self.parked.get().fetch_add_wrapping_explicit(1, .acq_rel);
     }
-    return Poll<u32>.pending;
+    return Poll<u32>::pending;
 }
 
 fn main(): i32 {
     let n: usize = 132;
-    let parked = AtomicShared.new(Atomic<u32>.new(0));
-    var states = ArrayList<AtomicShared<SharedWait>>.new();
-    var handles = ArrayList<thread::JoinHandle<u32>>.new();
+    let parked = AtomicShared::new(Atomic<u32>::new(0));
+    var states = ArrayList<AtomicShared<SharedWait>>::new();
+    var handles = ArrayList<thread::JoinHandle<u32>>::new();
 
     var i: usize = 0;
     while (i < n) {
-        let st = AtomicShared.new(SharedWait {
-            ready: Atomic.new(false),
-            waker: Mutex.new(null),
+        let st = AtomicShared::new(SharedWait {
+            ready: Atomic::new(false),
+            waker: Mutex::new(null),
         });
         let st_c = st.clone();
         let p_c = parked.clone();
@@ -633,9 +633,9 @@ fn main(): i32 {
     }
 
     while (parked.get().load_explicit(.acquire) < (n as u32)) {
-        thread::sleep(Duration.from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
-    thread::sleep(Duration.from_millis(10));
+    thread::sleep(Duration::from_millis(10));
 
     // Wake all 132 (including heap overflow slots >= 128) and also keep a stale clone from the last one
     var stale: Waker? = null;

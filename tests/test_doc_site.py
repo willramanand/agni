@@ -89,19 +89,19 @@ class DocSiteTests(unittest.TestCase):
         source.parent.mkdir(exist_ok=True, parents=True)
         source.write_text("""module driver;
 pub interface WireDriver {
-    fn dialect(self: &Self): i32;
+    fn dialect(): i32;
 }
 /// Client. See {@link Client.dialect} and {@link Client.WireDriver.dialect}.
-pub struct Client impl WireDriver {}
+pub struct Client: WireDriver {}
 /// A unique implementation can still be linked as {@link Unique.WireDriver.dialect}.
-pub struct Unique impl WireDriver {}
-pub fn Unique.WireDriver.dialect(self: &Self): i32 { return 3; }
+pub struct Unique: WireDriver {}
+pub fn Unique::WireDriver.dialect(): i32 { return 3; }
 /// Visible to direct callers.
-pub fn Client.dialect(self: &Self): i32 {
+pub fn Client.dialect(): i32 {
     return 1;
 }
 /// Visible through the interface.
-pub fn Client.WireDriver.dialect(self: &Self): i32 {
+pub fn Client::WireDriver.dialect(): i32 {
     return 2;
 }
 """, encoding="utf8")
@@ -121,15 +121,15 @@ pub fn Client.WireDriver.dialect(self: &Self): i32 {
         source.parent.mkdir(exist_ok=True, parents=True)
         content = """module pair;
 pub interface Left {
-    fn read(self: &Self): i32;
+    fn read(): i32;
 }
 pub interface Right {
-    fn read(self: &Self): i32;
+    fn read(): i32;
 }
 /// See {@link Both.Left.read} and {@link Both.Right.read}.
-pub struct Both impl Left, Right {}
-pub fn Both.Right.read(self: &Self): i32 { return 1; }
-pub fn Both.Left.read(self: &Self): i32 { return 2; }
+pub struct Both: Left, Right {}
+pub fn Both::Right.read(): i32 { return 1; }
+pub fn Both::Left.read(): i32 { return 2; }
 """
         source.write_text(content, encoding="utf8")
         pages = build_site(source, WORK / "pair")
@@ -154,7 +154,7 @@ pub enum Binary: u8 impl Eq, Copy {
     plus = 1,
 }
 /// Compare the two discriminants.
-pub fn Binary.eq(self: &Self, other: &Self): bool {
+pub fn Binary.eq(other: &Self): bool {
     return self.raw() == other.raw();
 }
 """, encoding="utf8")
@@ -170,8 +170,8 @@ pub fn Binary.eq(self: &Self, other: &Self): bool {
         source.parent.mkdir(exist_ok=True, parents=True)
         source.write_text("""module ops;
 import std::ops::Eq;
-pub struct Own impl Eq { value: i32; }
-pub fn Own.Eq.eq(self: &Self, other: &Self): bool {
+pub struct Own: Eq { value: i32; }
+pub fn Own::Eq.eq(other: &Self): bool {
     return self.value == other.value;
 }
 """, encoding="utf8")
@@ -267,7 +267,7 @@ pub fn Own.Eq.eq(self: &Self, other: &Self): bool {
             "/// Badge cases.\nmodule lib;\n"
             "/// A box.\npub struct Item { /// The value.\n pub value: i32; }\n"
             "/// Reads `a < b`; see {@link Item}.\n/// @deprecated use something else\n"
-            "pub fn Item.read(self: &Item): i32 { return self.value; }\n"
+            "pub fn Item.read(): i32 { return self.value; }\n"
             "/// Windows only.\n@target::os(\"windows\") pub fn native() {}\n"
             "/// Linux only.\n@target::os(\"linux\") pub fn native() {}\n"
             "/// Raw <b> is not in the subset.\npub fn raw() {}\n"

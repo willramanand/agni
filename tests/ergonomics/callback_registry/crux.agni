@@ -20,12 +20,12 @@ fn double(world: &mut World) {
     world.score *= 2;
 }
 
-fn World.register(self: &mut World, system: fn(&mut World)) {
+mut fn World.register(system: fn(&mut World)) {
     self.systems[self.count] = system;
     self.count += 1;
 }
 
-fn World.run(self: &mut World) {
+mut fn World.run() {
     var i: usize = 0;
     while (i < self.count) {
         self.systems[i](self);

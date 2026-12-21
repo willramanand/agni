@@ -181,13 +181,13 @@ class L81PapercutsTests(unittest.TestCase):
     def test_formatter_long_lines_wrap_and_stay_idempotent(self):
         samples = [
             # Long signature suffix pushing line > 100 columns.
-            "module m;\npub fn TarReader.from_bytes_with(bytes: Slice<u8>, limits: ArchiveLimits): TarReader<SliceReader> fails ArchiveError { return err(ArchiveError.unexpected); }\n",
+            "module m;\npub fn TarReader.from_bytes_with(bytes: Slice<u8>, limits: ArchiveLimits): TarReader<SliceReader> fails ArchiveError { return err(ArchiveError::unexpected); }\n",
             # Long multi-parameter generic declaration.
             "module m;\nstruct LongGenericStruct<AlphaTypeParam, BetaTypeParam, GammaTypeParam, DeltaTypeParam, EpsilonTypeParam> { x: i32; }\n",
             # Long `if` logical condition chain (> 100 columns).
             "module m;\nfn f(a: i32, b: i32): bool { if (a == 1 && b == 2 && a + b > 10 && a * b < 1000 && a != b && b != 0 && a + 100 > b + 200 && a + b > 0) { return true; } return false; }\n",
             # Long `return` `&&` chain.
-            "module m;\nfn eq(self: &Self, other: &Self): bool { return self.max_entries == other.max_entries && self.max_entry_bytes == other.max_entry_bytes && self.max_total_bytes == other.max_total_bytes && self.max_ratio == other.max_ratio; }\n",
+            "module m;\nfn eq(other: &Self): bool { return self.max_entries == other.max_entries && self.max_entry_bytes == other.max_entry_bytes && self.max_total_bytes == other.max_total_bytes && self.max_ratio == other.max_ratio; }\n",
             # Nested call + trailing args + comments across width boundary.
             "module m;\nfn outer(alpha: i32, beta: i32): i32 { let r = long_helper_fn(inner_compute_value(alpha, beta, 123456), second_very_long_argument_here, third_arg /* keep */); return r; }\n",
         ]
@@ -268,7 +268,7 @@ fn main(): i32 {
     let arr: u8[2] = [97, 98];
     var mut_arr: i32[3] = [1, 2, 3];
     let rhs_i32: i32[3] = [1, 2, 3];
-    var xs = ArrayList<u8>.new();
+    var xs = ArrayList<u8>::new();
     xs.push(97);
     xs.push(98);
 

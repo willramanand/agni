@@ -16,10 +16,10 @@ struct Job {
 
 fn main(): i32 {
     let ch = sync::channel<Job>(16);
-    let rx = AtomicShared.new(Mutex.new(move ch.receiver));
+    let rx = AtomicShared::new(Mutex::new(move ch.receiver));
     let tx = move ch.sender;
-    let results = AtomicShared.new(Mutex<ArrayList<u64>>.new(ArrayList<u64>.new()));
-    var workers = ArrayList<JoinHandle<u32>>.new();
+    let results = AtomicShared::new(Mutex<ArrayList<u64>>::new(ArrayList<u64>::new()));
+    var workers = ArrayList<JoinHandle<u32>>::new();
     var w: u32 = 0;
     while (w < 3) {
         let my_rx = rx.clone();

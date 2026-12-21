@@ -96,7 +96,7 @@ fn sum(n: u64): u64 {
 fn main(): u64 {
     let n: u64 = 8;
     let worker = thread::start(fn [move n](): u64 { return sum(n); });
-    thread::sleep(Duration.from_millis(1));
+    thread::sleep(Duration::from_millis(1));
     let total = (move worker).join();
     if (thread::available_parallelism() < 1) {
         return 1;
@@ -144,9 +144,9 @@ fn accepts<T: Transfer>() {}
 fn main(): i32 {
     accepts<Path>();
     accepts<Map<u32, i32>>();
-    var values = ArrayList<i32>.new();
+    var values = ArrayList<i32>::new();
     values.push(40);
-    let label = String.from("ok");
+    let label = String::from("ok");
     let worker = thread::start(fn [move values, move label](): i32 {
         return values[0] + (label.len() as i32);
     });
@@ -261,7 +261,7 @@ fn relay(handle: JoinHandle<bool>): bool {
 }
 
 fn main(): i32 {
-    let settings = Builder.new().name("loader").stack_size(1048576);
+    let settings = Builder::new().name("loader").stack_size(1048576);
     match (move settings).start(fn (): bool { return named(); }) {
         ok(handle) => {
             if (relay(move handle)) {
@@ -290,7 +290,7 @@ module main;
 import std::thread;
 
 /// Example only: points at a local of `main`, which joins the thread before it returns.
-struct Racy impl unsafe Transfer { p: i64*; }
+struct Racy: unsafe Transfer { p: i64*; }
 
 fn main(): i32 {
     var x: i64 = 0;
@@ -344,7 +344,7 @@ fn check(value: i32): i32 {
 }
 
 fn main(): i32 {
-    match Builder.new().name("worker").start(fn (): i32 { return check(-1); }) {
+    match Builder::new().name("worker").start(fn (): i32 { return check(-1); }) {
         ok(handle) => {
             return (move handle).join();
         },
@@ -517,7 +517,7 @@ import std::sync::Mutex;
 import std::thread;
 
 fn main(): i32 {
-    let hits = Mutex<u64>.new(0);
+    let hits = Mutex<u64>::new(0);
     thread::scope(fn(s: &thread::Scope) {
         var k: u32 = 0;
         while (k < 4) {
@@ -560,12 +560,12 @@ struct Counter {
     pub value: i32;
 }
 
-fn Counter.add(self: &mut Self, delta: i32) {
+mut fn Counter.add(delta: i32) {
     self.value += delta;
 }
 
 fn main(): i32 {
-    let shared = AtomicShared<RwLock<Counter>>.new(RwLock<Counter>.new(Counter { value: 10 }));
+    let shared = AtomicShared<RwLock<Counter>>::new(RwLock<Counter>::new(Counter { value: 10 }));
     let writer = shared.clone();
     let handle = thread::spawn_void(fn [move writer]() {
         var w = writer.get().write();
@@ -591,8 +591,8 @@ import std::sync::Mutex;
 import std::thread;
 
 fn main(): u32 {
-    let ready = Mutex<u32>.new(0);
-    let changed = Condvar.new();
+    let ready = Mutex<u32>::new(0);
+    let changed = Condvar::new();
     thread::scope(fn(s: &thread::Scope) {
         let producer = s.start(fn(): u32 {
             var g = ready.lock();
@@ -620,8 +620,8 @@ import std::sync::Once;
 import std::thread;
 
 fn main(): u64 {
-    let table = Once<u64>.new();
-    let start = Barrier.new(4);
+    let table = Once<u64>::new();
+    let start = Barrier::new(4);
     thread::scope(fn(s: &thread::Scope) {
         var k: u32 = 0;
         while (k < 4) {
@@ -704,7 +704,7 @@ import std::sync::AtomicShared;
 import std::thread;
 
 fn main(): u32 {
-    let hits = AtomicShared.new(Atomic<u32>.new(0));
+    let hits = AtomicShared::new(Atomic<u32>::new(0));
     let mine = hits.clone();
     let worker = thread::start(fn [move mine](): u32 {
         mine.get().fetch_add_wrapping(40);
@@ -738,8 +738,8 @@ import std::cell::Cell;
 import std::sync::Mutex;
 import std::thread;
 
-static TOTAL: Mutex<u64> = Mutex.new(0);
-thread_local static CALLS: Cell<u32> = Cell.new(0);
+static TOTAL: Mutex<u64> = Mutex::new(0);
+thread_local static CALLS: Cell<u32> = Cell::new(0);
 
 fn work(): u32 {
     var i: u32 = 0;
@@ -776,7 +776,7 @@ struct Ui {
     clicks: u32;
 }
 
-static UI: MainThread<Ui> = MainThread.new(Ui { clicks: 40 });
+static UI: MainThread<Ui> = MainThread::new(Ui { clicks: 40 });
 
 fn main(): u32 {
     UI.with(fn(ui: &mut Ui) { ui.clicks += 2; });

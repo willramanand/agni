@@ -62,7 +62,7 @@ pub fn Once.get_or_init<F: FnOnce(): T>(f: F): &T {
 /// ```agni
 /// module ex::once_get_set;
 /// import std::sync::Once;
-/// static TABLE: Once<u32> = Once.new();
+/// static TABLE: Once<u32> = Once::new();
 /// fn main(): i32 {
 ///     if (TABLE.get() != null) {
 ///         return 1;

@@ -40,8 +40,8 @@ fn parse_mesh(data: ArrayList<u8>): Mesh fails ParseError {
     return ok(Mesh { vertex_count: count, bytes: move data });
 }
 
-fn Assets.load(self: &mut Assets, path: StringView): Handle<Mesh> fails AssetError {
-    let key = String.from(path);
+mut fn Assets.load(path: StringView): Handle<Mesh> fails AssetError {
+    let key = String::from(path);
     if let h = self.by_path.get(&key) {
         return ok(*h);
     }
@@ -59,7 +59,7 @@ fn main(): i32 {
         ok() => {},
         err(e) => { return 100; },
     }
-    var assets = Assets { meshes: Store<Mesh>.new(), by_path: Map<String, Handle<Mesh>>.new() };
+    var assets = Assets { meshes: Store<Mesh>::new(), by_path: Map<String, Handle<Mesh>>::new() };
     var score: i32 = 0;
     match assets.load("s23_mesh.bin") {
         ok(h) => {

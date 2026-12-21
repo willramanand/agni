@@ -3,7 +3,7 @@ module main;
 import std::collection::ArrayList;
 
 fn main(): i32 {
-    var xs = ArrayList<i32>.new();
+    var xs = ArrayList<i32>::new();
     xs.push(1);
     xs.extend_from_slice(xs.as_slice());
     return xs.len() as i32;

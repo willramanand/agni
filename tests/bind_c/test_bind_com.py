@@ -203,7 +203,7 @@ fn refs(): u32 {
 fn make(): Com<ICounter> {
     // SAFETY: a fresh reference for us.
     unsafe {
-        return Com<ICounter>.from_raw(counter_make());
+        return Com<ICounter>::from_raw(counter_make());
     }
 }
 
@@ -217,7 +217,7 @@ fn commit_mib(): u32 {
 fn make_text(): Com<IText> {
     // SAFETY: a fresh reference for us.
     unsafe {
-        return Com<IText>.from_raw(text_make());
+        return Com<IText>::from_raw(text_make());
     }
 }
 
@@ -293,12 +293,12 @@ fn run(): i32 fails com::HResult {
 }
 
 fn text(units: Slice<u16>): Bstr {
-    match Bstr.from_units(units) {
+    match Bstr::from_units(units) {
         ok(b) => {
             return move b;
         },
         err(e) => {
-            return Bstr.empty();
+            return Bstr::empty();
         },
     }
 }
@@ -316,7 +316,7 @@ fn text_checks(): i32 fails com::HResult {
     if (e.len() != 3 || e.units()[1] != 0 || e.units()[2] != 105) {
         return ok(31);
     }
-    let empty = Bstr.empty();
+    let empty = Bstr::empty();
     let none = try t.get().Echo(&empty);
     if (!none.is_empty() || none.as_raw() != null) {
         return ok(32);
@@ -351,9 +351,9 @@ fn text_checks(): i32 fails com::HResult {
     var huge = lone[..];
     // SAFETY: from_units reads only len() before its guard refuses the slice.
     unsafe {
-        huge = Slice.from_raw_parts(&lone, &raw lone[0], 2147483648);
+        huge = Slice::from_raw_parts(&lone, &raw lone[0], 2147483648);
     }
-    match Bstr.from_units(huge) {
+    match Bstr::from_units(huge) {
         ok(v) => {
             return ok(40);
         },
@@ -366,7 +366,7 @@ fn text_checks(): i32 fails com::HResult {
             }
         },
     }
-    var big = ArrayList<u16>.new();
+    var big = ArrayList<u16>::new();
     for (var i: usize = 0; i < 8192; i += 1) {
         big.push(97);
     }
@@ -385,11 +385,11 @@ fn text_checks(): i32 fails com::HResult {
 }
 
 // H9.3d (D-C398): a Crux ICounter (bind-c --com-implement ICounter) the C++ twin drives.
-struct CruxCounter impl bound::ICounterImpl {
+struct CruxCounter: bound::ICounterImpl {
     total: Atomic<i32>;
 }
 
-fn CruxCounter.Add(self: &CruxCounter, n: c_int, total: c_int*?): bound::HRESULT {
+fn CruxCounter.Add(n: c_int, total: c_int*?): bound::HRESULT {
     if (n < 0) {
         return -2147024809; // E_INVALIDARG
     }
@@ -404,11 +404,11 @@ fn CruxCounter.Add(self: &CruxCounter, n: c_int, total: c_int*?): bound::HRESULT
     return 0;
 }
 
-fn CruxCounter.Poll(self: &CruxCounter): bound::HRESULT {
+fn CruxCounter.Poll(): bound::HRESULT {
     return 0;
 }
 
-fn CruxCounter.GetPair(self: &CruxCounter, result: Pair*, scale: c_int): Pair* {
+fn CruxCounter.GetPair(result: Pair*, scale: c_int): Pair* {
     // SAFETY: the member-form hidden result slot the caller passes (never null).
     unsafe {
         result.write(Pair { x: self.total.load() * scale, y: -7 });
@@ -416,7 +416,7 @@ fn CruxCounter.GetPair(self: &CruxCounter, result: Pair*, scale: c_int): Pair* {
     return result;
 }
 
-fn CruxCounter.GetDesc(self: &CruxCounter, RetVal: Desc*?): Desc*? {
+fn CruxCounter.GetDesc(RetVal: Desc*?): Desc*? {
     if let out = RetVal {
         // SAFETY: the caller's result slot.
         unsafe {
@@ -427,19 +427,19 @@ fn CruxCounter.GetDesc(self: &CruxCounter, RetVal: Desc*?): Desc*? {
     return RetVal;
 }
 
-fn CruxCounter.Count(self: &CruxCounter): bound::UINT {
+fn CruxCounter.Count(): bound::UINT {
     return self.total.load() as c_uint;
 }
 
-fn CruxCounter.Reset(self: &CruxCounter) {
+fn CruxCounter.Reset() {
     self.total.store(0);
 }
 
-fn CruxCounter.Clone(self: &CruxCounter, ppCounter: ICounter**?): bound::HRESULT {
+fn CruxCounter.Clone(ppCounter: ICounter**?): bound::HRESULT {
     return -2147467263; // E_NOTIMPL
 }
 
-fn CruxCounter.Query(self: &CruxCounter, tag: c_int, riid: bound::REFIID?, ppv: void**?): bound::HRESULT {
+fn CruxCounter.Query(tag: c_int, riid: bound::REFIID?, ppv: void**?): bound::HRESULT {
     if let out = ppv {
         // SAFETY: a non-null out slot is writable.
         unsafe {
@@ -452,7 +452,7 @@ fn CruxCounter.Query(self: &CruxCounter, tag: c_int, riid: bound::REFIID?, ppv: 
 type OptSlot = (void*?)*;
 
 fn served(): i32 {
-    let c = ICounter.implement(CruxCounter { total: Atomic<i32>.new(0) });
+    let c = ICounter::implement(CruxCounter { total: Atomic<i32>::new(0) });
     // SAFETY: the twin drives the object only during the call; c holds a reference throughout.
     unsafe {
         return counter_drive(c.as_raw());
@@ -528,12 +528,12 @@ UNSAFE_CASES = {
 }
 """),
     # A user struct cannot claim to be an interface without an audited `impl unsafe`.
-    "safe_impl": ("E0422", """struct Fake impl com::Interface {
+    "safe_impl": ("E0422", """struct Fake: com::Interface {
     lpVtbl: const void*;
 }
 
-fn Fake.iid(): com::Guid {
-    return ICounter.iid();
+fn Fake::iid(): com::Guid {
+    return ICounter::iid();
 }
 """),
 }
@@ -576,11 +576,11 @@ def main():
     if expect("bind-c --com-implement ICounter IOrphan INope", served.returncode == 0,
               served.stdout + served.stderr):
         text = (work / "served.agni").read_text(encoding="utf-8")
-        expect("ICounterImpl + ICounter.implement emitted",
+        expect("ICounterImpl + ICounter::implement emitted",
                "\npub interface ICounterImpl {\n" in text and
-               "\npub fn ICounter.implement<T: ICounterImpl + Share + Transfer>(value: T): "
+               "\npub fn ICounter::implement<T: ICounterImpl + Share + Transfer>(value: T): "
                "com::Com<ICounter> {" in text and
-               "let iids: com::Guid[1] = [ICounter.iid()];" in text)
+               "let iids: com::Guid[1] = [ICounter::iid()];" in text)
         expect("IOrphan (no IID) and INope (unbound) are reported skips, nothing emitted",
                "IOrphanImpl" not in text and "interface IOrphan: no Agni implementation" in
                served.stderr and "INope: --com-implement names no bound COM interface" in
@@ -596,10 +596,10 @@ def main():
               based.stdout + based.stderr):
         text = (based_dir / "bound.agni").read_text(encoding="utf-8")
         expect("IDerived QI answers IBase, never same-shape ITwin",
-               "let iids: com::Guid[2] = [IDerived.iid(), IBase.iid()];" in text and
-               "ITwin.iid()" not in text.split("IDerivedImpl", 1)[-1], text)
+               "let iids: com::Guid[2] = [IDerived::iid(), IBase::iid()];" in text and
+               "ITwin::iid()" not in text.split("IDerivedImpl", 1)[-1], text)
         expect("argN fallback skips a taken C name",
-               "fn Get(self: &Self, arg2: c_int, arg2_: c_int): HRESULT;" in text, text)
+               "fn Get(arg2: c_int, arg2_: c_int): HRESULT;" in text, text)
         expect("a base that is not a vtable prefix is a reported skip",
                "IBaseImpl" not in text and "base IDerived is no bound COM interface" in
                based.stderr, based.stderr)
@@ -654,10 +654,10 @@ def status_legs(agni, work):
     status = ": com::HResult fails com::HResult {"
     expect("[[status]] ISwap.Present returns the success code",
            wrapper_line(text, "ISwap.Present") ==
-           "pub fn ISwap.Present(self: &ISwap, SyncInterval: UINT, Flags: UINT)" + status, text)
+           "pub fn ISwap.Present(SyncInterval: UINT, Flags: UINT)" + status, text)
     expect("derived ISwap3.Present inherits the base [[status]] entry",
            wrapper_line(text, "ISwap3.Present") ==
-           "pub fn ISwap3.Present(self: &ISwap3, SyncInterval: UINT, Flags: UINT)" + status and
+           "pub fn ISwap3.Present(SyncInterval: UINT, Flags: UINT)" + status and
            "return com::status(((*self.lpVtbl).Present)(com_this, SyncInterval, Flags));"
            in text, text)
     expect("other methods and unrelated interfaces keep com::require",
@@ -692,16 +692,16 @@ def unsound_legs(agni, work):
            unsafe("BareText") and "bstr::Bstr" in wrapper_line(text, "IHole.BareText"), text)
     expect("`__RPC__deref_out_opt` single out slots stay the safe result forms",
            wrapper_line(text, "IHole.One") ==
-           "pub fn IHole.One(self: &IHole): com::Com<IHole> fails com::HResult {" and
+           "pub fn IHole.One(): com::Com<IHole> fails com::HResult {" and
            wrapper_line(text, "IHole.OneText") ==
-           "pub fn IHole.OneText(self: &IHole): bstr::Bstr fails com::HResult {", text)
+           "pub fn IHole.OneText(): bstr::Bstr fails com::HResult {", text)
     expect("a count-like integer beside a SAL pointer keeps it raw (unsafe)",
            unsafe("SetTargets") and unsafe("SetSized") and unsafe("GetCounted"), text)
     expect("overlay [[single]] proves a counted pointer; no count = proved",
            wrapper_line(text, "IHole.SetOne") ==
-           "pub fn IHole.SetOne(self: &IHole, NumViews: UINT, pTarget: &HOLE_POINT) {" and
+           "pub fn IHole.SetOne(NumViews: UINT, pTarget: &HOLE_POINT) {" and
            wrapper_line(text, "IHole.SetAt") ==
-           "pub fn IHole.SetAt(self: &IHole, Index: UINT, pTarget: &HOLE_POINT) {", text)
+           "pub fn IHole.SetAt(Index: UINT, pTarget: &HOLE_POINT) {", text)
     for method in ("Write", "View", "Jump", "Slot", "Token", "GetHandle"):
         expect(f"address-like value keeps IHole.{method} unsafe", unsafe(method),
                wrapper_line(text, f"IHole.{method}"))
@@ -709,7 +709,7 @@ def unsound_legs(agni, work):
            "the wrapper unsafe; a pointer-free one stays safe",
            unsafe("Prebuild") and unsafe("SetRange") and
            wrapper_line(text, "IHole.SetPlain") ==
-           "pub fn IHole.SetPlain(self: &IHole, pDesc: &HOLE_PLAIN_DESC) {", text)
+           "pub fn IHole.SetPlain(pDesc: &HOLE_PLAIN_DESC) {", text)
     expect("non-const character pointers stay raw in every direction",
            unsafe("Rename") and unsafe("Fill") and unsafe("Mark") and
            "&mut WCHAR" not in text and "&mut c_char" not in text, text)
@@ -725,23 +725,23 @@ def unsound_legs(agni, work):
     # type stays (`&X` / `(&X)?`), only an [[addref]] entry makes the wrapper safe.
     expect("an interface argument without [[addref]] keeps the wrapper unsafe (retention)",
            wrapper_line(text, "IHole.Keep") ==
-           "pub unsafe fn IHole.Keep(self: &IHole, pObject: &IHole) {" and
+           "pub unsafe fn IHole.Keep(pObject: &IHole) {" and
            wrapper_line(text, "IHole.KeepOpt") ==
-           "pub unsafe fn IHole.KeepOpt(self: &IHole, pObject: (&IHole)?) {" and
+           "pub unsafe fn IHole.KeepOpt(pObject: (&IHole)?) {" and
            wrapper_line(text, "IHole.Use") ==
-           "pub unsafe fn IHole.Use(self: &IHole, pSink: &IHole) {",
+           "pub unsafe fn IHole.Use(pSink: &IHole) {",
            text)
     expect("[[addref]] per method / per interface (`*`) proves the borrow",
            wrapper_line(text, "IHole.Advise") ==
-           "pub fn IHole.Advise(self: &IHole, pSink: &IHole, pCookie: &mut ULONG) fails "
+           "pub fn IHole.Advise(pSink: &IHole, pCookie: &mut ULONG) fails "
            "com::HResult {" and
            wrapper_line(text, "IVouch.Attach") ==
-           "pub fn IVouch.Attach(self: &IVouch, pHole: &IHole) {" and
+           "pub fn IVouch.Attach(pHole: &IHole) {" and
            wrapper_line(text, "IVouch.AttachOpt") ==
-           "pub fn IVouch.AttachOpt(self: &IVouch, pHole: (&IHole)?) {", text)
+           "pub fn IVouch.AttachOpt(pHole: (&IHole)?) {", text)
     expect("[[addref]] never proves an aggregation outer",
            wrapper_line(text, "IVouch.Outer") ==
-           "pub unsafe fn IVouch.Outer(self: &IVouch, pUnkOuter: IHole*?) {",
+           "pub unsafe fn IVouch.Outer(pUnkOuter: IHole*?) {",
            wrapper_line(text, "IVouch.Outer"))
     expect("every IHole wrapper is accounted for",
            all(wrapper_line(text, f"IHole.{m}") for m in (
@@ -806,73 +806,73 @@ def windows_legs(agni, work):
                checked.stdout + checked.stderr)
     expect("conflicting DEFINE_GUID drops the IID",
            "IID_IOrphan is defined twice with different values" in text and
-           "IOrphan impl unsafe com::Interface" not in text and "IOrphan.iid" not in text)
+           "IOrphan: unsafe com::Interface" not in text and "IOrphan::iid" not in text)
     expect("MIDL_INTERFACE text gives IMidl's IID",
-           "IMidl impl unsafe com::Interface" in text and
+           "IMidl: unsafe com::Interface" in text and
            "data1: 0xa1b2c3d4, data2: 0xe5f6, data3: 0x718, data4: [0x29, 0x3a, 0x4b, 0x5c, "
            "0x6d, 0x7e, 0x8f, 0x90]" in text)
     expect("an unbindable slot stays layout-only; later slots keep their wrappers",
            "    /// Not bound (see the skip line); layout only.\n    pub Take: void*?;\n" in text
            and "pub fn IMidl.After(" in text and "IMidl.Take(" not in text, text)
     expect("a pointer to an unbound record degrades to an untyped pointer in a slot",
-           "pub unsafe fn IMidl.Peek(self: &IMidl, value: (const void*)?) fails com::HResult"
+           "pub unsafe fn IMidl.Peek(value: (const void*)?) fails com::HResult"
            in text, text)
     expect("RF1.e: an anonymous union member binds as a named inner c union; slot typed",
            "pub c union Barrier_0 {\n    pub Transition: TransitionB;\n"
            "    pub Aliasing: AliasingB;\n}" in text and
            "    pub Flags: c_int;\n    pub anonymous: Barrier_0;\n}" in text and
-           "pub unsafe fn IMidl.ResourceBarrier(self: &IMidl, n: UINT, barriers: "
+           "pub unsafe fn IMidl.ResourceBarrier(n: UINT, barriers: "
            "(const Barrier*)?)" in text, text)
     expect("H9.3e: interface structs are sealed and an unsafe com::Interface impl",
-           "pub struct ICounter impl unsafe com::Interface {\n"
+           "pub struct ICounter: unsafe com::Interface {\n"
            "    lpVtbl: const ICounterVtbl*;\n    com_seal: com::Sealed;\n}" in text and
            "pub lpVtbl" not in text, text)
     expect("H9.3e: proved wrappers are safe; `_Out_ int*` is `&mut c_int`",
-           "pub fn ICounter.Add(self: &ICounter, n: c_int, total: &mut c_int) fails "
+           "pub fn ICounter.Add(n: c_int, total: &mut c_int) fails "
            "com::HResult" in text and
-           "pub fn ICounter.Count(self: &ICounter): UINT" in text and
-           "pub fn ICounter.Query<U: com::Interface>(self: &ICounter, tag: c_int): com::Com<U>"
+           "pub fn ICounter.Count(): UINT" in text and
+           "pub fn ICounter.Query<U: com::Interface>(tag: c_int): com::Com<U>"
            in text, text)
     expect("a sized `_Out_writes_(n) Y**` keeps raw parameters; `_COM_Outptr_` is a Com<Y>",
-           "pub unsafe fn ISized.GetMany(self: &ISized, n: UINT, items: ISized**?) fails "
+           "pub unsafe fn ISized.GetMany(n: UINT, items: ISized**?) fails "
            "com::HResult" in text and
-           "pub fn ISized.GetOne(self: &ISized): com::Com<ISized> fails com::HResult"
+           "pub fn ISized.GetOne(): com::Com<ISized> fails com::HResult"
            in text, text)
     expect("BSTR [in] = &bstr::Bstr borrow; BSTR* / LPBSTR [out] = owned bstr::Bstr",
-           "pub fn IText.Echo(self: &IText, in: &bstr::Bstr): bstr::Bstr fails "
+           "pub fn IText.Echo(in: &bstr::Bstr): bstr::Bstr fails "
            "com::HResult" in text and
-           "pub fn IText.Length(self: &IText, value: &bstr::Bstr): UINT" in text and
-           "pub fn IText.Name(self: &IText): bstr::Bstr fails com::HResult" in text and
+           "pub fn IText.Length(value: &bstr::Bstr): UINT" in text and
+           "pub fn IText.Name(): bstr::Bstr fails com::HResult" in text and
            "import std::os::windows::bstr;" in text, text)
     sized = work / "sized" / "bound.agni"
     sized.parent.mkdir()
     ran = bind(agni, sized, "windows-x64", ["--com"], header="com-sized.h")
     sized_text = sized.read_text(encoding="utf-8") if ran.returncode == 0 else ""
     expect("`_Inout_updates_(n)` / `_Outptr_result_buffer_(n)` slots keep raw parameters too",
-           "pub unsafe fn IBuf.Update(self: &IBuf, n: UINT, items: IBuf**?) fails com::HResult"
+           "pub unsafe fn IBuf.Update(n: UINT, items: IBuf**?) fails com::HResult"
            in sized_text and
-           "pub unsafe fn IBuf.Fill(self: &IBuf, n: UINT, items: IBuf**?) fails com::HResult"
+           "pub unsafe fn IBuf.Fill(n: UINT, items: IBuf**?) fails com::HResult"
            in sized_text and
-           "pub fn IBuf.GetOne(self: &IBuf): com::Com<IBuf> fails com::HResult"
+           "pub fn IBuf.GetOne(): com::Com<IBuf> fails com::HResult"
            in sized_text, ran.stdout + ran.stderr + sized_text)
     expect("`_Inout_ BSTR*` keeps the raw pointer (unsafe); `_Out_ BSTR*` is the owned Bstr",
-           "pub unsafe fn IBuf.Swap(self: &IBuf, text: BSTR*?) fails com::HResult" in sized_text
-           and "pub fn IBuf.Take(self: &IBuf): bstr::Bstr fails com::HResult" in sized_text,
+           "pub unsafe fn IBuf.Swap(text: BSTR*?) fails com::HResult" in sized_text
+           and "pub fn IBuf.Take(): bstr::Bstr fails com::HResult" in sized_text,
            sized_text)
     # IBuf.Pick borrows an interface no [[addref]] vouches for (D-C363): unsafe, same types.
     expect("H9.3e: `__RPC__out` / `__RPC__in(_opt)` prove; sized or unannotated stay unsafe",
-           "pub fn IBuf.Size(self: &IBuf, w: &mut UINT, h: &mut UINT) fails com::HResult"
+           "pub fn IBuf.Size(w: &mut UINT, h: &mut UINT) fails com::HResult"
            in sized_text and
-           "pub unsafe fn IBuf.Pick(self: &IBuf, other: (&IBuf)?, vendor: (&GUID)?, kind: &GUID) "
+           "pub unsafe fn IBuf.Pick(other: (&IBuf)?, vendor: (&GUID)?, kind: &GUID) "
            "fails com::HResult" in sized_text and
-           "pub unsafe fn IBuf.Load(self: &IBuf, items: (const UINT*)?, n: UINT)" in sized_text
-           and "pub unsafe fn IBuf.Note(self: &IBuf, noted: UINT*?)" in sized_text, sized_text)
+           "pub unsafe fn IBuf.Load(items: (const UINT*)?, n: UINT)" in sized_text
+           and "pub unsafe fn IBuf.Note(noted: UINT*?)" in sized_text, sized_text)
     expect("a NUL-terminated `__RPC__in LPCWSTR` is never a proved one-element borrow",
-           "pub unsafe fn IBuf.Open(self: &IBuf, name: LPCWSTR?) fails com::HResult" in sized_text
+           "pub unsafe fn IBuf.Open(name: LPCWSTR?) fails com::HResult" in sized_text
            and "&WCHAR" not in sized_text and "&c_ushort" not in sized_text, sized_text)
     expect("MIDL `__RPC__deref_inout_opt[_string] BSTR*` keeps the raw pointer like `_Inout_`",
-           "pub unsafe fn IBuf.Edit(self: &IBuf, text: BSTR*?) fails com::HResult" in sized_text
-           and "pub unsafe fn IBuf.Edit2(self: &IBuf, text: BSTR*?) fails com::HResult"
+           "pub unsafe fn IBuf.Edit(text: BSTR*?) fails com::HResult" in sized_text
+           and "pub unsafe fn IBuf.Edit2(text: BSTR*?) fails com::HResult"
            in sized_text, sized_text)
     unsound_legs(agni, work)
     status_legs(agni, work)
@@ -897,8 +897,8 @@ def windows_legs(agni, work):
            "config is not applied" in typo_text,
            ran.stdout + ran.stderr + typo_text)
     expect("overlay [[unsafe]] keeps a provable wrapper `unsafe fn`",
-           "pub unsafe fn ICounter.Count(self: &ICounter): UINT" in typo_text and
-           "pub fn ICounter.Reset(self: &ICounter)" in typo_text, typo_text)
+           "pub unsafe fn ICounter.Count(): UINT" in typo_text and
+           "pub fn ICounter.Reset()" in typo_text, typo_text)
     guid = work / "guid" / "bound.agni"
     guid.parent.mkdir()
     ran = bind(agni, guid, "windows-x64", ["--com"], header="com-guid-only.h")
@@ -913,7 +913,7 @@ def windows_legs(agni, work):
                            capture_output=True, text=True, timeout=300, cwd=guid.parent)
     expect("the GUID-only module compiles", built.returncode == 0, built.stdout + built.stderr)
     expect("malformed MIDL_INTERFACE uuids give no IID",
-           "IBadHex impl unsafe com::Interface" not in text and "IShort impl unsafe com::Interface" not in text
+           "IBadHex: unsafe com::Interface" not in text and "IShort: unsafe com::Interface" not in text
            and "no DEFINE_GUID IID_IShort or MIDL_INTERFACE(..) IShort" in text)
     expect("no Share without a citation; Transfer with it",
            "ICounter impl unsafe Share" not in text and

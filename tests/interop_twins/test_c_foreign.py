@@ -143,7 +143,7 @@ fn main(): i32 {
     let count = size as usize / memory::size_of<u32>();
     var observed: u32 = 0;
     unsafe {
-        let view = SliceMut.from_raw_parts_mut(mapped, count);
+        let view = SliceMut::from_raw_parts_mut(mapped, count);
         // C wrote i * 3 for block index i = 16 ..= 47.
         if (view.len() != 32 || view[0] != 48 || view[31] != 141) { return 3; }
         if (sum(view) != 3 * (16 + 47) * 16) { return 4; }

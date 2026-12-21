@@ -99,14 +99,14 @@ import std::task::scope::Unobserved;
 import std::task::timer;
 import std::time::Duration;
 
-struct ImmediateValueOp impl Operation {
+struct ImmediateValueOp: Operation {
     id: i32;
     drops: AtomicShared<Atomic<u32>>;
 }
-type ImmediateValueOp.Output = i32;
+type ImmediateValueOp::Output = i32;
 
-fn ImmediateValueOp.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
-    return Poll<i32>.ready { value: self.id };
+mut fn ImmediateValueOp.poll(_cx: &mut Cx): Poll<i32> {
+    return Poll<i32>::ready { value: self.id };
 }
 
 drop fn ImmediateValueOp(self: &mut ImmediateValueOp) {
@@ -115,7 +115,7 @@ drop fn ImmediateValueOp(self: &mut ImmediateValueOp) {
 
 async fn delayed_child(id: i32, ms: u64, done_count: AtomicShared<Atomic<u32>>): i32 {
     if (ms > 0) {
-        discard await timer::sleep(Duration.from_millis(ms));
+        discard await timer::sleep(Duration::from_millis(ms));
     }
     discard done_count.get().fetch_add_wrapping_explicit(1, .acq_rel);
     return id;
@@ -124,8 +124,8 @@ async fn delayed_child(id: i32, ms: u64, done_count: AtomicShared<Atomic<u32>>):
 @task::local
 async fn run_executor_group_suite(): i32 {
     // 1. Bounded capacity, try_spawn backpressure, outer move while slots active, out-of-order completion.
-    var done_count = AtomicShared.new(Atomic<u32>.new(0));
-    var g = Group<BoxedOp<i32>>.new(2);
+    var done_count = AtomicShared::new(Atomic<u32>::new(0));
+    var g = Group<BoxedOp<i32>>::new(2);
     assert(g.capacity() == 2, "group capacity 2");
     assert(g.active() == 0, "group active starts 0");
     assert(g.len() == 0, "group len starts 0");
@@ -176,7 +176,7 @@ async fn run_executor_group_suite(): i32 {
     assert(stats.count == 0 && stats.cancelled == 0, "close after draining reports zero unobserved");
 
     // 2. wait() drains all children and reports count, close() drains leftover unobserved outputs cleanly.
-    var g3 = Group<BoxedOp<i32>>.new(3);
+    var g3 = Group<BoxedOp<i32>>::new(3);
     match g3.try_spawn(erased::boxed(delayed_child(1, 5, done_count.clone()))) {
         ok() => {},
         err(u) => { discard move u; assert(false, "g3 spawn 1"); },
@@ -202,7 +202,7 @@ async fn slow_cancel_child(cancelled_seen: AtomicShared<Atomic<bool>>): i32 {
 }
 
 async fn drop_early_abort_helper(cancelled_seen: AtomicShared<Atomic<bool>>): i32 fails i32 {
-    var g = Group<BoxedOp<i32>>.new(2);
+    var g = Group<BoxedOp<i32>>::new(2);
     match g.try_spawn(erased::boxed(slow_cancel_child(move cancelled_seen))) {
         ok() => {},
         err(u) => { discard move u; assert(false, "abort child spawned"); },
@@ -220,8 +220,8 @@ async fn check_error_drop_and_ops(cancelled_seen: AtomicShared<Atomic<bool>>): i
     }
 
     // Drop counter check for unstarted op returned from overflow try_spawn.
-    let drops = AtomicShared.new(Atomic<u32>.new(0));
-    var g_small = Group<ImmediateValueOp>.new(1);
+    let drops = AtomicShared::new(Atomic<u32>::new(0));
+    var g_small = Group<ImmediateValueOp>::new(1);
     match g_small.try_spawn(ImmediateValueOp { id: 1, drops: drops.clone() }) {
         ok() => {},
         err(u) => { discard move u; assert(false, "fill 1"); },
@@ -243,15 +243,15 @@ async fn check_error_drop_and_ops(cancelled_seen: AtomicShared<Atomic<bool>>): i
 
 fn main(): void {
     // Run under LocalExecutor + OsReactor (with LocalSpawner)
-    var exec = LocalExecutor.new(32);
-    let r_res = OsReactor.new();
+    var exec = LocalExecutor::new(32);
+    let r_res = OsReactor::new();
     var reactor = match move r_res {
         ok(r) => move r,
         err(_) => { assert(false, "OsReactor.new failed"); return; },
     };
-    var t1 = Task.new(run_executor_group_suite());
-    let seen = AtomicShared.new(Atomic<bool>.new(false));
-    var t2 = Task.new(check_error_drop_and_ops(move seen));
+    var t1 = Task::new(run_executor_group_suite());
+    let seen = AtomicShared::new(Atomic<bool>::new(false));
+    var t2 = Task::new(check_error_drop_and_ops(move seen));
     unsafe {
         assert(exec.spawn_slot(&mut t1), "spawn t1");
         assert(exec.spawn_slot(&mut t2), "spawn t2");
@@ -265,8 +265,8 @@ fn main(): void {
 
     // Backpressure `spawn()` under `block_on`: cap=1 full with non-void child runs child 0 to completion,
     // refuses silent output eviction (`false`), then admits child 1 cleanly once `next()` frees slot 0.
-    var done_bp = AtomicShared.new(Atomic<u32>.new(0));
-    var g_bp = Group<BoxedOp<i32>>.new(1);
+    var done_bp = AtomicShared::new(Atomic<u32>::new(0));
+    var g_bp = Group<BoxedOp<i32>>::new(1);
     match g_bp.try_spawn(erased::boxed(delayed_child(11, 5, done_bp.clone()))) {
         ok() => {},
         err(u) => { discard move u; assert(false, "bp slot 0"); },
@@ -282,8 +282,8 @@ fn main(): void {
     assert(done_bp.get().load_explicit(.acquire) == 2, "bp done_count == 2");
 
     // 3. Unobserved outputs & active cancels counted cleanly by close()
-    var done_unobs = AtomicShared.new(Atomic<u32>.new(0));
-    var g4 = Group<BoxedOp<i32>>.new(2);
+    var done_unobs = AtomicShared::new(Atomic<u32>::new(0));
+    var g4 = Group<BoxedOp<i32>>::new(2);
     match g4.try_spawn(erased::boxed(delayed_child(7, 1, done_unobs.clone()))) {
         ok() => {},
         err(u) => { discard move u; assert(false, "g4 slot 0"); },
@@ -296,7 +296,7 @@ fn main(): void {
     assert(s4.count == 2 && s4.cancelled == 2, "g4 close cancels both running slots and counts 2 unretrieved outputs");
 
     // 4. Closed-group detached GroupNext/GroupWait non-hang check
-    var g_det = Group<BoxedOp<i32>>.new(2);
+    var g_det = Group<BoxedOp<i32>>::new(2);
     var det_next = g_det.next();
     var det_wait = g_det.wait();
     discard task::block_on((move g_det).close());
@@ -304,8 +304,8 @@ fn main(): void {
     assert(task::block_on(move det_wait) == 0, "detached wait on closed group returns 0 without hanging");
 
     // Degraded mode: `task::block_on` with NO Cx.spawner runs Group children cooperatively inline.
-    var done_inline = AtomicShared.new(Atomic<u32>.new(0));
-    var g_inline = Group<BoxedOp<i32>>.new(2);
+    var done_inline = AtomicShared::new(Atomic<u32>::new(0));
+    var g_inline = Group<BoxedOp<i32>>::new(2);
     match g_inline.try_spawn(erased::boxed(delayed_child(100, 0, done_inline.clone()))) {
         ok() => {},
         err(u) => { discard move u; assert(false, "inline 0"); },
@@ -357,9 +357,9 @@ import std::task::timer;
 import std::time::Duration;
 
 async fn fail_fast_child(finished: AtomicShared<Atomic<u32>>): i32 fails IoError {
-    discard await timer::sleep(Duration.from_millis(5));
+    discard await timer::sleep(Duration::from_millis(5));
     discard finished.get().fetch_add_wrapping_explicit(1, .acq_rel);
-    return err(IoError { kind: ErrorKind.permission_denied, code: 13 });
+    return err(IoError { kind: ErrorKind::permission_denied, code: 13 });
 }
 
 async fn cancellable_sibling(finished: AtomicShared<Atomic<u32>>): i32 fails IoError {
@@ -367,9 +367,9 @@ async fn cancellable_sibling(finished: AtomicShared<Atomic<u32>>): i32 fails IoE
     while (i < 50) {
         if (!await task::yield_now()) {
             discard finished.get().fetch_add_wrapping_explicit(1, .acq_rel);
-            return err(IoError { kind: ErrorKind.cancelled, code: 0 });
+            return err(IoError { kind: ErrorKind::cancelled, code: 0 });
         }
-        discard await timer::sleep(Duration.from_millis(5));
+        discard await timer::sleep(Duration::from_millis(5));
         i += 1;
     }
     discard finished.get().fetch_add_wrapping_explicit(1, .acq_rel);
@@ -393,7 +393,7 @@ async fn wait_cancel_return(): i32 {
 
 @task::local
 async fn nested_inner_group_op(outer_factor: i32, inner_cancelled_ok: AtomicShared<Atomic<bool>>): i32 {
-    var inner_g = Group<ErasedOp<i32>>.new(3);
+    var inner_g = Group<ErasedOp<i32>>::new(3);
     match inner_g.try_spawn(erased::boxed(simple_add(outer_factor, 1))) {
         ok() => {},
         err(u) => { discard move u; assert(false, "inner spawn 1"); },
@@ -416,7 +416,7 @@ async fn nested_inner_group_op(outer_factor: i32, inner_cancelled_ok: AtomicShar
     discard task::block_on((move inner_g).close());
 
     // Inner explicit cancel must not cancel outer scope
-    var iso_g = Group<ErasedOp<i32>>.new(1);
+    var iso_g = Group<ErasedOp<i32>>::new(1);
     match iso_g.try_spawn(erased::boxed(wait_cancel_return())) {
         ok() => {},
         err(u) => { discard move u; assert(false, "iso spawn"); },
@@ -429,27 +429,27 @@ async fn nested_inner_group_op(outer_factor: i32, inner_cancelled_ok: AtomicShar
     return total;
 }
 
-static ZST_DROPS: Atomic<u32> = Atomic.new(0);
+static ZST_DROPS: Atomic<u32> = Atomic::new(0);
 
-struct ZstDropOp impl Operation {
+struct ZstDropOp: Operation {
 }
-type ZstDropOp.Output = i32;
+type ZstDropOp::Output = i32;
 
-fn ZstDropOp.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
-    return Poll<i32>.ready { value: 77 };
+mut fn ZstDropOp.poll(_cx: &mut Cx): Poll<i32> {
+    return Poll<i32>::ready { value: 77 };
 }
 
 drop fn ZstDropOp(self: &mut ZstDropOp) {
     discard ZST_DROPS.fetch_add_wrapping_explicit(1, .acq_rel);
 }
 
-struct DroppedCustomOp impl Operation {
+struct DroppedCustomOp: Operation {
     drops: AtomicShared<Atomic<u32>>;
 }
-type DroppedCustomOp.Output = i32;
+type DroppedCustomOp::Output = i32;
 
-fn DroppedCustomOp.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
-    return Poll<i32>.pending;
+mut fn DroppedCustomOp.poll(_cx: &mut Cx): Poll<i32> {
+    return Poll<i32>::pending;
 }
 
 drop fn DroppedCustomOp(self: &mut DroppedCustomOp) {
@@ -467,7 +467,7 @@ async fn count_cancel_exit(counter: AtomicShared<Atomic<u32>>): i32 {
 
 @task::local
 async fn run_timeout_group_op(children_cancelled: AtomicShared<Atomic<u32>>): i32 {
-    var g = Group<ErasedOp<i32>>.new(2);
+    var g = Group<ErasedOp<i32>>::new(2);
     match g.try_spawn(erased::boxed(count_cancel_exit(children_cancelled.clone()))) {
         ok() => {},
         err(u) => { discard move u; assert(false, "to child 0"); },
@@ -489,15 +489,15 @@ async fn run_timeout_group_op(children_cancelled: AtomicShared<Atomic<u32>>): i3
 }
 
 async fn cancel_after_20ms(trig: Canceller): i32 {
-    discard await timer::sleep(Duration.from_millis(20));
+    discard await timer::sleep(Duration::from_millis(20));
     trig.cancel();
     return 1;
 }
 
 async fn suite(): i32 {
     // 1. ErasedOp.in_buffer zero-alloc storage + drop semantics
-    let drop_hits = AtomicShared.new(Atomic<u32>.new(0));
-    var buf = ArrayList<u8>.new();
+    let drop_hits = AtomicShared::new(Atomic<u32>::new(0));
+    var buf = ArrayList<u8>::new();
     var bi: usize = 0;
     while (bi < 256) {
         buf.push(0);
@@ -528,18 +528,18 @@ async fn suite(): i32 {
 }
 
 fn main(): void {
-    var exec = LocalExecutor.new(32);
-    let r_res = OsReactor.new();
+    var exec = LocalExecutor::new(32);
+    let r_res = OsReactor::new();
     var reactor = match move r_res {
         ok(r) => move r,
         err(_) => { assert(false, "OsReactor.new failed"); return; },
     };
 
-    let timed_cancelled = AtomicShared.new(Atomic<u32>.new(0));
-    let outer_cs = CancelScope.new();
-    var outer_group_task = Task.with_scope(run_timeout_group_op(timed_cancelled.clone()), outer_cs.scope());
-    var cancel_timer_task = Task.new(cancel_after_20ms(outer_cs.canceller()));
-    var root = Task.new(suite());
+    let timed_cancelled = AtomicShared::new(Atomic<u32>::new(0));
+    let outer_cs = CancelScope::new();
+    var outer_group_task = Task::with_scope(run_timeout_group_op(timed_cancelled.clone()), outer_cs.scope());
+    var cancel_timer_task = Task::new(cancel_after_20ms(outer_cs.canceller()));
+    var root = Task::new(suite());
     unsafe {
         assert(exec.spawn_slot(&mut outer_group_task), "spawn outer_group_task");
         assert(exec.spawn_slot(&mut cancel_timer_task), "spawn cancel_timer_task");
@@ -555,8 +555,8 @@ fn main(): void {
     assert(timed_cancelled.get().load_explicit(.acquire) == 2, "outer cancel propagated to both group children");
 
     // join_results: first error cancels remaining siblings and awaits full drain before returning.
-    let finished = AtomicShared.new(Atomic<u32>.new(0));
-    var jg = Group<ErasedOp<Result<i32, IoError>>>.new(4);
+    let finished = AtomicShared::new(Atomic<u32>::new(0));
+    var jg = Group<ErasedOp<Result<i32, IoError>>>::new(4);
     match jg.try_spawn(erased::boxed(fail_fast_child(finished.clone()))) {
         ok() => {},
         err(u) => { discard move u; assert(false, "fail child"); },
@@ -586,8 +586,8 @@ fn main(): void {
     assert(finished.get().load_explicit(.acquire) == 3, "every sibling drained before join_results returned");
 
     // Nested Groups + collect_all
-    let inner_ok = AtomicShared.new(Atomic<bool>.new(false));
-    var outer_g = Group<ErasedOp<i32>>.new(2);
+    let inner_ok = AtomicShared::new(Atomic<bool>::new(false));
+    var outer_g = Group<ErasedOp<i32>>::new(2);
     match outer_g.try_spawn(erased::boxed(nested_inner_group_op(10, inner_ok.clone()))) {
         ok() => {},
         err(u) => { discard move u; assert(false, "nested 1"); },
@@ -619,16 +619,16 @@ import std::task::Operation;
 import std::task::Poll;
 import std::task::group::Group;
 
-struct ConstOp impl Operation {
+struct ConstOp: Operation {
     v: i32;
 }
-type ConstOp.Output = i32;
-fn ConstOp.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
-    return Poll<i32>.ready { value: self.v };
+type ConstOp::Output = i32;
+mut fn ConstOp.poll(_cx: &mut Cx): Poll<i32> {
+    return Poll<i32>::ready { value: self.v };
 }
 
 fn main(): void {
-    var g = Group<ConstOp>.new(2);
+    var g = Group<ConstOp>::new(2);
     discard g.try_spawn(ConstOp { v: 1 });
 }
 """,
@@ -647,18 +647,18 @@ import std::task::Operation;
 import std::task::Poll;
 import std::task::group::Group;
 
-ref struct MutBorrowOp impl Operation {
+ref struct MutBorrowOp: Operation {
     target: &mut i32;
 }
-type MutBorrowOp.Output = i32;
-fn MutBorrowOp.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
+type MutBorrowOp::Output = i32;
+mut fn MutBorrowOp.poll(_cx: &mut Cx): Poll<i32> {
     *self.target += 1;
-    return Poll<i32>.ready { value: *self.target };
+    return Poll<i32>::ready { value: *self.target };
 }
 
 fn main(): void {
     var x: i32 = 10;
-    var g = Group<MutBorrowOp>.new(2);
+    var g = Group<MutBorrowOp>::new(2);
     let op = MutBorrowOp { target: &mut x };
     discard g.try_spawn(move op);
     x = 99;
@@ -678,18 +678,18 @@ import std::task::Operation;
 import std::task::Poll;
 import std::task::group::Group;
 
-ref struct MutBorrowOp impl Operation {
+ref struct MutBorrowOp: Operation {
     target: &mut i32;
 }
-type MutBorrowOp.Output = i32;
-fn MutBorrowOp.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
+type MutBorrowOp::Output = i32;
+mut fn MutBorrowOp.poll(_cx: &mut Cx): Poll<i32> {
     *self.target += 1;
-    return Poll<i32>.ready { value: *self.target };
+    return Poll<i32>::ready { value: *self.target };
 }
 
 fn main(): void {
     var x: i32 = 10;
-    var g = Group<MutBorrowOp>.new(2);
+    var g = Group<MutBorrowOp>::new(2);
     let op = MutBorrowOp { target: &mut x };
     discard g.try_spawn(move op);
     let closing = (move g).close();
@@ -728,18 +728,18 @@ import std::task::Operation;
 import std::task::Poll;
 import std::task::group::Group;
 
-struct ConstOp impl Operation {
+struct ConstOp: Operation {
     v: i32;
 }
-type ConstOp.Output = i32;
-fn ConstOp.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
-    return Poll<i32>.ready { value: self.v };
+type ConstOp::Output = i32;
+mut fn ConstOp.poll(_cx: &mut Cx): Poll<i32> {
+    return Poll<i32>::ready { value: self.v };
 }
 
 fn need_transfer<T: Transfer>(_v: T): void {}
 
 fn main(): void {
-    var g = Group<ConstOp>.new(2);
+    var g = Group<ConstOp>::new(2);
     let c = (move g).close();
     need_transfer(move c);
 }
@@ -757,18 +757,18 @@ import std::task::Operation;
 import std::task::Poll;
 import std::task::group::Group;
 
-struct ConstOp impl Operation {
+struct ConstOp: Operation {
     v: i32;
 }
-type ConstOp.Output = i32;
-fn ConstOp.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
-    return Poll<i32>.ready { value: self.v };
+type ConstOp::Output = i32;
+mut fn ConstOp.poll(_cx: &mut Cx): Poll<i32> {
+    return Poll<i32>::ready { value: self.v };
 }
 
 fn need_transfer<T: Transfer>(_v: T): void {}
 
 fn main(): void {
-    var g = Group<ConstOp>.new(2);
+    var g = Group<ConstOp>::new(2);
     let n = g.next();
     need_transfer(move n);
     discard task::block_on((move g).close());
@@ -787,18 +787,18 @@ import std::task::Operation;
 import std::task::Poll;
 import std::task::group::Group;
 
-struct ConstOp impl Operation {
+struct ConstOp: Operation {
     v: i32;
 }
-type ConstOp.Output = i32;
-fn ConstOp.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
-    return Poll<i32>.ready { value: self.v };
+type ConstOp::Output = i32;
+mut fn ConstOp.poll(_cx: &mut Cx): Poll<i32> {
+    return Poll<i32>::ready { value: self.v };
 }
 
 fn need_transfer<T: Transfer>(_v: T): void {}
 
 fn main(): void {
-    var g = Group<ConstOp>.new(2);
+    var g = Group<ConstOp>::new(2);
     let w = g.wait();
     need_transfer(move w);
     discard task::block_on((move g).close());
@@ -817,18 +817,18 @@ import std::task::Operation;
 import std::task::Poll;
 import std::task::group::Group;
 
-struct ConstOp impl Operation {
+struct ConstOp: Operation {
     v: i32;
 }
-type ConstOp.Output = i32;
-fn ConstOp.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
-    return Poll<i32>.ready { value: self.v };
+type ConstOp::Output = i32;
+mut fn ConstOp.poll(_cx: &mut Cx): Poll<i32> {
+    return Poll<i32>::ready { value: self.v };
 }
 
 fn need_transfer<ref T: Transfer>(_v: T): void {}
 
 fn main(): void {
-    var g = Group<ConstOp>.new(2);
+    var g = Group<ConstOp>::new(2);
     let s = g.spawn(ConstOp { v: 1 });
     need_transfer(move s);
     discard task::block_on((move g).close());
@@ -848,17 +848,17 @@ import std::task::Operation;
 import std::task::Poll;
 import std::task::group::Group;
 
-struct ConstOp impl Operation {
+struct ConstOp: Operation {
     v: i32;
 }
-type ConstOp.Output = i32;
-fn ConstOp.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
-    return Poll<i32>.ready { value: self.v };
+type ConstOp::Output = i32;
+mut fn ConstOp.poll(_cx: &mut Cx): Poll<i32> {
+    return Poll<i32>::ready { value: self.v };
 }
 
 fn main(): void {
     let max_u: usize = ~0;
-    var g = Group<ConstOp>.new(max_u);
+    var g = Group<ConstOp>::new(max_u);
     discard task::block_on((move g).close());
 }
 """,
@@ -893,22 +893,22 @@ import std::time::Duration;
 import std::time::Instant;
 
 // Idle sleeper task: counts every poll; after first spawn poll it sleeps permanently without calling wake.
-struct IdleSleeperOp impl Operation {
+struct IdleSleeperOp: Operation {
     polls: AtomicShared<Atomic<u64>>;
     completed: bool;
 }
-type IdleSleeperOp.Output = u64;
+type IdleSleeperOp::Output = u64;
 
-fn IdleSleeperOp.poll(self: &mut Self, _cx: &mut Cx): Poll<u64> {
+mut fn IdleSleeperOp.poll(_cx: &mut Cx): Poll<u64> {
     if (self.completed) {
-        return Poll<u64>.ready { value: 0 };
+        return Poll<u64>::ready { value: 0 };
     }
     discard self.polls.get().fetch_add_wrapping_explicit(1, .acq_rel);
-    return Poll<u64>.pending;
+    return Poll<u64>::pending;
 }
 
 // FIFO & self-wake / cross-thread wake stress op
-struct ChannelWorkerOp impl Operation {
+struct ChannelWorkerOp: Operation {
     id: usize;
     waker_slot: AtomicShared<Atomic<usize>>;
     wake_ptr: usize;
@@ -917,9 +917,9 @@ struct ChannelWorkerOp impl Operation {
     mid_poll_hook: bool;
     self_wake_count: u64;
 }
-type ChannelWorkerOp.Output = u64;
+type ChannelWorkerOp::Output = u64;
 
-fn ChannelWorkerOp.poll(self: &mut Self, cx: &mut Cx): Poll<u64> {
+mut fn ChannelWorkerOp.poll(cx: &mut Cx): Poll<u64> {
     discard self.polls_seen.get().fetch_add_wrapping_explicit(1, .acq_rel);
     if (self.wake_ptr != 0) {
         unsafe {
@@ -934,28 +934,28 @@ fn ChannelWorkerOp.poll(self: &mut Self, cx: &mut Cx): Poll<u64> {
         // Waking own task DURING STATE_RUNNING must set STATE_RUNNING_WOKEN and trigger re-queue without losing wake.
         self.self_wake_count += 1;
         cx.waker().clone().wake();
-        return Poll<u64>.pending;
+        return Poll<u64>::pending;
     }
     if (self.mid_poll_hook && self.self_wake_count >= 3) {
-        return Poll<u64>.ready { value: self.self_wake_count };
+        return Poll<u64>::ready { value: self.self_wake_count };
     }
     let done_so_far = self.polls_seen.get().load_explicit(.acquire);
     if (done_so_far >= self.remaining_ticks) {
-        return Poll<u64>.ready { value: done_so_far };
+        return Poll<u64>::ready { value: done_so_far };
     }
-    return Poll<u64>.pending;
+    return Poll<u64>::pending;
 }
 
-struct FifoMarkerOp impl Operation {
+struct FifoMarkerOp: Operation {
     tag: u64;
     seq_acc: AtomicShared<Atomic<u64>>;
     ready_to_finish: AtomicShared<Atomic<bool>>;
 }
-type FifoMarkerOp.Output = u64;
+type FifoMarkerOp::Output = u64;
 
-fn FifoMarkerOp.poll(self: &mut Self, _cx: &mut Cx): Poll<u64> {
+mut fn FifoMarkerOp.poll(_cx: &mut Cx): Poll<u64> {
     if (!self.ready_to_finish.get().load_explicit(.acquire)) {
-        return Poll<u64>.pending;
+        return Poll<u64>::pending;
     }
     // Encode poll order base-10: old*10 + tag
     while (true) {
@@ -966,19 +966,19 @@ fn FifoMarkerOp.poll(self: &mut Self, _cx: &mut Cx): Poll<u64> {
             err(_) => {},
         }
     }
-    return Poll<u64>.ready { value: self.tag };
+    return Poll<u64>::ready { value: self.tag };
 }
 
 fn main(): void {
     // 1. O(ready) non-scanning verification: 1999 idle tasks + 1 active task
     {
-        var exec = LocalExecutor.new(2048);
-        let idle_polls = AtomicShared.new(Atomic<u64>.new(0));
-        var idle_tasks = ArrayList<Task<IdleSleeperOp>>.new();
+        var exec = LocalExecutor::new(2048);
+        let idle_polls = AtomicShared::new(Atomic<u64>::new(0));
+        var idle_tasks = ArrayList<Task<IdleSleeperOp>>::new();
         idle_tasks.reserve(1999);
         var i: usize = 0;
         while (i < 1999) {
-            idle_tasks.push_within_capacity(Task.new(IdleSleeperOp { polls: idle_polls.clone(), completed: false }));
+            idle_tasks.push_within_capacity(Task::new(IdleSleeperOp { polls: idle_polls.clone(), completed: false }));
             i += 1;
         }
         i = 0;
@@ -988,9 +988,9 @@ fn main(): void {
             }
             i += 1;
         }
-        var active_polls = AtomicShared.new(Atomic<u64>.new(0));
-        var hook_ready = AtomicShared.new(Atomic<usize>.new(0));
-        var self_wake_task = Task.new(ChannelWorkerOp {
+        var active_polls = AtomicShared::new(Atomic<u64>::new(0));
+        var hook_ready = AtomicShared::new(Atomic<usize>::new(0));
+        var self_wake_task = Task::new(ChannelWorkerOp {
             id: 1999,
             waker_slot: move hook_ready,
             wake_ptr: 0,
@@ -1022,12 +1022,12 @@ fn main(): void {
 
     // 2. FIFO ordering and `run_polls(max_polls)` budget test
     {
-        var exec = LocalExecutor.new(8);
-        let seq = AtomicShared.new(Atomic<u64>.new(0));
-        let ready = AtomicShared.new(Atomic<bool>.new(true));
-        var t1 = Task.new(FifoMarkerOp { tag: 1, seq_acc: seq.clone(), ready_to_finish: ready.clone() });
-        var t2 = Task.new(FifoMarkerOp { tag: 2, seq_acc: seq.clone(), ready_to_finish: ready.clone() });
-        var t3 = Task.new(FifoMarkerOp { tag: 3, seq_acc: seq.clone(), ready_to_finish: ready.clone() });
+        var exec = LocalExecutor::new(8);
+        let seq = AtomicShared::new(Atomic<u64>::new(0));
+        let ready = AtomicShared::new(Atomic<bool>::new(true));
+        var t1 = Task::new(FifoMarkerOp { tag: 1, seq_acc: seq.clone(), ready_to_finish: ready.clone() });
+        var t2 = Task::new(FifoMarkerOp { tag: 2, seq_acc: seq.clone(), ready_to_finish: ready.clone() });
+        var t3 = Task::new(FifoMarkerOp { tag: 3, seq_acc: seq.clone(), ready_to_finish: ready.clone() });
         unsafe {
             assert(exec.spawn_slot(&mut t1), "fifo t1");
             assert(exec.spawn_slot(&mut t2), "fifo t2");
@@ -1041,18 +1041,18 @@ fn main(): void {
 
     // 3. Cross-thread Waker stress: producer threads burst concurrent wakeups across IDLE and RUNNING states
     {
-        var exec = LocalExecutor.new(16);
+        var exec = LocalExecutor::new(16);
         var slot0: Waker? = null;
         var slot1: Waker? = null;
         var slot2: Waker? = null;
         var slot3: Waker? = null;
-        var flags = ArrayList<AtomicShared<Atomic<usize>>>.new();
-        var counts = ArrayList<AtomicShared<Atomic<u64>>>.new();
-        var tasks = ArrayList<Task<ChannelWorkerOp>>.new();
+        var flags = ArrayList<AtomicShared<Atomic<usize>>>::new();
+        var counts = ArrayList<AtomicShared<Atomic<u64>>>::new();
+        var tasks = ArrayList<Task<ChannelWorkerOp>>::new();
         var k: usize = 0;
         while (k < 4) {
-            flags.push(AtomicShared.new(Atomic<usize>.new(0)));
-            counts.push(AtomicShared.new(Atomic<u64>.new(0)));
+            flags.push(AtomicShared::new(Atomic<usize>::new(0)));
+            counts.push(AtomicShared::new(Atomic<u64>::new(0)));
             k += 1;
         }
         var a0: usize = 0;
@@ -1065,10 +1065,10 @@ fn main(): void {
             a2 = (&raw mut slot2).expose_provenance();
             a3 = (&raw mut slot3).expose_provenance();
         }
-        tasks.push(Task.new(ChannelWorkerOp { id: 0, waker_slot: flags[0].clone(), wake_ptr: a0, remaining_ticks: 25, polls_seen: counts[0].clone(), mid_poll_hook: false, self_wake_count: 0 }));
-        tasks.push(Task.new(ChannelWorkerOp { id: 1, waker_slot: flags[1].clone(), wake_ptr: a1, remaining_ticks: 25, polls_seen: counts[1].clone(), mid_poll_hook: false, self_wake_count: 0 }));
-        tasks.push(Task.new(ChannelWorkerOp { id: 2, waker_slot: flags[2].clone(), wake_ptr: a2, remaining_ticks: 25, polls_seen: counts[2].clone(), mid_poll_hook: false, self_wake_count: 0 }));
-        tasks.push(Task.new(ChannelWorkerOp { id: 3, waker_slot: flags[3].clone(), wake_ptr: a3, remaining_ticks: 25, polls_seen: counts[3].clone(), mid_poll_hook: false, self_wake_count: 0 }));
+        tasks.push(Task::new(ChannelWorkerOp { id: 0, waker_slot: flags[0].clone(), wake_ptr: a0, remaining_ticks: 25, polls_seen: counts[0].clone(), mid_poll_hook: false, self_wake_count: 0 }));
+        tasks.push(Task::new(ChannelWorkerOp { id: 1, waker_slot: flags[1].clone(), wake_ptr: a1, remaining_ticks: 25, polls_seen: counts[1].clone(), mid_poll_hook: false, self_wake_count: 0 }));
+        tasks.push(Task::new(ChannelWorkerOp { id: 2, waker_slot: flags[2].clone(), wake_ptr: a2, remaining_ticks: 25, polls_seen: counts[2].clone(), mid_poll_hook: false, self_wake_count: 0 }));
+        tasks.push(Task::new(ChannelWorkerOp { id: 3, waker_slot: flags[3].clone(), wake_ptr: a3, remaining_ticks: 25, polls_seen: counts[3].clone(), mid_poll_hook: false, self_wake_count: 0 }));
         k = 0;
         while (k < 4) {
             unsafe { assert(exec.spawn_slot(&mut tasks[k]), "spawn stress worker"); }
@@ -1085,7 +1085,7 @@ fn main(): void {
         let w1 = mem_core::replace(&mut slot1, null);
         let w2 = mem_core::replace(&mut slot2, null);
         let w3 = mem_core::replace(&mut slot3, null);
-        let stop_flag = AtomicShared.new(Atomic<bool>.new(false));
+        let stop_flag = AtomicShared::new(Atomic<bool>::new(false));
         let sf_a = stop_flag.clone();
         let sf_b = stop_flag.clone();
 
@@ -1096,7 +1096,7 @@ fn main(): void {
                 if let b = &w1 { b.clone().wake(); }
                 n += 1;
                 if (n % 20 == 0) {
-                    thread::sleep(Duration.from_millis(1));
+                    thread::sleep(Duration::from_millis(1));
                 }
             }
             discard move w0;
@@ -1110,7 +1110,7 @@ fn main(): void {
                 if let b = &w3 { b.clone().wake(); }
                 n += 1;
                 if (n % 20 == 0) {
-                    thread::sleep(Duration.from_millis(1));
+                    thread::sleep(Duration::from_millis(1));
                 }
             }
             discard move w2;
@@ -1119,14 +1119,14 @@ fn main(): void {
         });
 
         // Drive executor on main thread concurrently with background cross-thread wakeups until all 4 reach 25 polls!
-        let start = Instant.now();
+        let start = Instant::now();
         while (exec.len() > 0) {
-            discard exec.run_for(Duration.from_millis(2));
-            if (Instant.now().duration_since(start).as_millis() > 5000) {
+            discard exec.run_for(Duration::from_millis(2));
+            if (Instant::now().duration_since(start).as_millis() > 5000) {
                 break;
             }
             if (exec.len() > 0) {
-                thread::sleep(Duration.from_millis(1));
+                thread::sleep(Duration::from_millis(1));
             }
         }
         stop_flag.get().store_explicit(true, .release);

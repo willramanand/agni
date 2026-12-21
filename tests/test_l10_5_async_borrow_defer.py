@@ -32,35 +32,35 @@ import std::task::Operation;
 import std::task::Poll;
 import std::task::Waker;
 
-struct YieldOnce impl Operation {
+struct YieldOnce: Operation {
     step: u32;
     out: i32;
 }
-type YieldOnce.Output = i32;
+type YieldOnce::Output = i32;
 
-fn YieldOnce.poll(self: &mut Self, cx: &mut Cx): Poll<i32> {
+mut fn YieldOnce.poll(cx: &mut Cx): Poll<i32> {
     self.step += 1;
     if (self.step == 1) {
         cx.waker().wake();
-        return Poll<i32>.pending;
+        return Poll<i32>::pending;
     }
-    return Poll<i32>.ready { value: self.out };
+    return Poll<i32>::ready { value: self.out };
 }
 
-struct TrackedYieldOnce impl Operation {
+struct TrackedYieldOnce: Operation {
     step: u32;
     id: u64;
     log: u64*;
 }
-type TrackedYieldOnce.Output = u64;
+type TrackedYieldOnce::Output = u64;
 
-fn TrackedYieldOnce.poll(self: &mut Self, cx: &mut Cx): Poll<u64> {
+mut fn TrackedYieldOnce.poll(cx: &mut Cx): Poll<u64> {
     self.step += 1;
     if (self.step == 1) {
         cx.waker().wake();
-        return Poll<u64>.pending;
+        return Poll<u64>::pending;
     }
-    return Poll<u64>.ready { value: self.id };
+    return Poll<u64>::ready { value: self.id };
 }
 
 drop fn TrackedYieldOnce(self: &mut TrackedYieldOnce) {
@@ -215,8 +215,8 @@ async fn phased(mode: i32, p: Tracked, log: u64*): u64 fails Err {
 }
 
 fn main(): i32 {
-    let w = Waker.noop();
-    var cx = Cx.from_waker(&w);
+    let w = Waker::noop();
+    var cx = Cx::from_waker(&w);
 
     // 1. Dropped unpolled (state 0): only parameter p (9) drops.
     var log0: u64 = 0;
@@ -288,7 +288,7 @@ struct Buf {
     val: u64;
     log: u64*;
 }
-fn Buf.flush(self: &mut Buf) {
+mut fn Buf.flush() {
     unsafe {
         *self.log = *self.log * 100 + self.val;
     }
@@ -334,8 +334,8 @@ async fn workflow(mode: i32, log: u64*): u64 fails Err {
 }
 
 fn main(): i32 {
-    let w = Waker.noop();
-    var cx = Cx.from_waker(&w);
+    let w = Waker::noop();
+    var cx = Cx::from_waker(&w);
 
     // 1. Drop before poll: 0 defers run.
     var log0: u64 = 0;

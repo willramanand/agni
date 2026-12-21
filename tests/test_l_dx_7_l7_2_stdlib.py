@@ -86,23 +86,23 @@ class Ldx7L72StdlibTests(unittest.TestCase):
 import std::iter;
 import std::slice;
 
-struct Countdown impl iter::Iterator {
+struct Countdown: iter::Iterator {
     cur: i32;
 }
-type Countdown.Item = i32;
-fn Countdown.next(self: &mut Self): i32? {
+type Countdown::Item = i32;
+mut fn Countdown.next(): i32? {
     if (self.cur <= 0) { return null; }
     let v = self.cur;
     self.cur -= 1;
     return v;
 }
 
-ref struct SliceRefIter impl iter::Iterator {
+ref struct SliceRefIter: iter::Iterator {
     s: Slice<i32>;
     idx: usize;
 }
-type SliceRefIter.Item = &i32;
-fn SliceRefIter.next(self: &mut Self): &i32? from self.s {
+type SliceRefIter::Item = &i32;
+mut fn SliceRefIter.next(): &i32? from self.s {
     if (self.idx >= self.s.len()) { return null; }
     let p = &self.s[self.idx];
     self.idx += 1;
@@ -197,25 +197,25 @@ import std::memory::cleansing;
 import std::memory::testing;
 import std::memory::core;
 
-struct BoxWrap<T> impl ops::Deref, ops::DerefMut {
+struct BoxWrap<T>: ops::Deref, ops::DerefMut {
     val: T;
 }
-type BoxWrap.ops::Deref.Target = T;
-type BoxWrap.ops::DerefMut.Target = T;
+type BoxWrap::ops::Deref::Target = T;
+type BoxWrap::ops::DerefMut::Target = T;
 
-fn BoxWrap.deref(self: &Self): &T from self {
+fn BoxWrap.deref(): &T from self {
     return &self.val;
 }
 
-fn BoxWrap.deref_mut(self: &mut Self): &mut T from self {
+mut fn BoxWrap.deref_mut(): &mut T from self {
     return &mut self.val;
 }
 
-fn read_target<ref D: ops::Deref>(box_ref: &D): &D.Target from box_ref {
+fn read_target<ref D: ops::Deref>(box_ref: &D): &D::Target from box_ref {
     return box_ref.deref();
 }
 
-fn bump_target<ref D: ops::DerefMut>(box_ref: &mut D): &mut D.Target from box_ref {
+fn bump_target<ref D: ops::DerefMut>(box_ref: &mut D): &mut D::Target from box_ref {
     return box_ref.deref_mut();
 }
 
@@ -230,14 +230,14 @@ fn main(): i32 {
     *bump_target<ops::Reverse<i32>>(&mut r) = 19;
     if (*r.deref() != 19) { return 4; }
 
-    var ca = cleansing::Cleansing<testing::Counting<core::Heap>>.new(
-        testing::Counting<core::Heap>.new(core::Heap {})
+    var ca = cleansing::Cleansing<testing::Counting<core::Heap>>::new(
+        testing::Counting<core::Heap>::new(core::Heap {})
     );
     if (ca.deref().live_blocks() != 0) { return 5; }
     discard ca.deref().deref();
 
-    var fa = testing::Failing<testing::Counting<core::Heap>>.new(
-        testing::Counting<core::Heap>.new(core::Heap {}),
+    var fa = testing::Failing<testing::Counting<core::Heap>>::new(
+        testing::Counting<core::Heap>::new(core::Heap {}),
         2
     );
     if (fa.deref().live_blocks() != 0) { return 6; }
@@ -251,11 +251,11 @@ fn main(): i32 {
             """module test;
 import std::ops;
 
-struct BoxWrap<T> impl ops::Deref {
+struct BoxWrap<T>: ops::Deref {
     val: T;
 }
-type BoxWrap.ops::Deref.Target = T;
-fn BoxWrap.deref(self: &Self): &T from self { return &self.val; }
+type BoxWrap::ops::Deref::Target = T;
+fn BoxWrap.deref(): &T from self { return &self.val; }
 
 fn main(): i32 {
     var b = BoxWrap<i32> { val: 10 };
@@ -273,12 +273,12 @@ import std::ops;
 import std::iter;
 import std::slice;
 
-ref struct SliceRefIter impl iter::Iterator {
+ref struct SliceRefIter: iter::Iterator {
     s: Slice<i32>;
     idx: usize;
 }
-type SliceRefIter.Item = &i32;
-fn SliceRefIter.next(self: &mut Self): &i32? from self.s {
+type SliceRefIter::Item = &i32;
+mut fn SliceRefIter.next(): &i32? from self.s {
     if (self.idx >= self.s.len()) { return null; }
     let p = &self.s[self.idx];
     self.idx += 1;
@@ -303,12 +303,12 @@ fn main(): i32 {
 import std::ops;
 import std::sync::mutex;
 
-fn use_deref<ref D: ops::Deref>(d: &D): &D.Target from d {
+fn use_deref<ref D: ops::Deref>(d: &D): &D::Target from d {
     return d.deref();
 }
 
 fn main(): i32 {
-    let m = mutex::Mutex<i32>.new(5);
+    let m = mutex::Mutex<i32>::new(5);
     discard use_deref(&m);
     return 0;
 }
@@ -322,12 +322,12 @@ import std::ops;
 import std::memory::cleansing;
 import std::memory::core;
 
-fn use_deref_mut<ref D: ops::DerefMut>(d: &mut D): &mut D.Target from d {
+fn use_deref_mut<ref D: ops::DerefMut>(d: &mut D): &mut D::Target from d {
     return d.deref_mut();
 }
 
 fn main(): i32 {
-    var ca = cleansing::Cleansing<core::Heap>.new(core::Heap {});
+    var ca = cleansing::Cleansing<core::Heap>::new(core::Heap {});
     discard use_deref_mut(&mut ca);
     return 0;
 }
@@ -341,12 +341,12 @@ import std::ops;
 import std::memory::testing;
 import std::memory::core;
 
-fn use_deref_mut<ref D: ops::DerefMut>(d: &mut D): &mut D.Target from d {
+fn use_deref_mut<ref D: ops::DerefMut>(d: &mut D): &mut D::Target from d {
     return d.deref_mut();
 }
 
 fn main(): i32 {
-    var fa = testing::Failing<core::Heap>.new(core::Heap {}, 1);
+    var fa = testing::Failing<core::Heap>::new(core::Heap {}, 1);
     discard use_deref_mut(&mut fa);
     return 0;
 }
@@ -360,12 +360,12 @@ import std::ops;
 import std::memory::testing;
 import std::memory::core;
 
-fn use_deref_mut<ref D: ops::DerefMut>(d: &mut D): &mut D.Target from d {
+fn use_deref_mut<ref D: ops::DerefMut>(d: &mut D): &mut D::Target from d {
     return d.deref_mut();
 }
 
 fn main(): i32 {
-    var cnt = testing::Counting<core::Heap>.new(core::Heap {});
+    var cnt = testing::Counting<core::Heap>::new(core::Heap {});
     discard use_deref_mut(&mut cnt);
     return 0;
 }

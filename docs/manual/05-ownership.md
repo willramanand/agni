@@ -45,16 +45,16 @@ struct Counter {
     value: i32;
 }
 
-fn Counter.create(): own Counter {
+fn Counter::create(): own Counter {
     return new Counter { value: 40 };
 }
 
-fn Counter.add(self: &mut Counter, amount: i32) {
+mut fn Counter.add(amount: i32) {
     self.value += amount;
 }
 
 fn main(): i32 {
-    var counter = Counter.create();
+    var counter = Counter::create();
     counter.add(2);
     let transferred = move counter;
     return transferred.value;
@@ -155,7 +155,7 @@ struct Pair {
     right: own Buffer;
 }
 
-fn Pair.take_left(self: Pair): own Buffer {
+move fn Pair.take_left(): own Buffer {
     return self.left;
 }
 
@@ -341,7 +341,7 @@ linear struct Token {
     id: u32;
 }
 
-fn Token.redeem(self: Token) {
+move fn Token.redeem() {
 }
 
 struct Ticket {

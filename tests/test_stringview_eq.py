@@ -72,13 +72,13 @@ fn check_pair(a: StringView, b: StringView): bool {
     let eq = a == b;
     let ord = a.compare(&b);
     let rev = b.compare(&a);
-    let agrees = (ord == Ordering.equal) == eq;
-    let anti = if (ord == Ordering.less) {
-        rev == Ordering.greater && generic_lt(&a, &b) && !generic_lt(&b, &a)
-    } else if (ord == Ordering.greater) {
-        rev == Ordering.less && generic_lt(&b, &a) && !generic_lt(&a, &b)
+    let agrees = (ord == Ordering::equal) == eq;
+    let anti = if (ord == Ordering::less) {
+        rev == Ordering::greater && generic_lt(&a, &b) && !generic_lt(&b, &a)
+    } else if (ord == Ordering::greater) {
+        rev == Ordering::less && generic_lt(&b, &a) && !generic_lt(&a, &b)
     } else {
-        rev == Ordering.equal && !generic_lt(&a, &b) && !generic_lt(&b, &a)
+        rev == Ordering::equal && !generic_lt(&a, &b) && !generic_lt(&b, &a)
     };
     let same_hash = if (eq) {
         hash::hash_one(11, 22, &a) == hash::hash_one(11, 22, &b)
@@ -91,8 +91,8 @@ fn check_pair(a: StringView, b: StringView): bool {
 fn main(): i32 {
     // 1. Empty views & Strings
     let empty_v: StringView = "";
-    let empty_s = String.new();
-    let from_empty = String.from("");
+    let empty_s = String::new();
+    let from_empty = String::from("");
     if (!(empty_v == "") || !(empty_s == empty_v) || !(empty_v == empty_s) || !(empty_s == from_empty)) {
         return 1;
     }
@@ -105,7 +105,7 @@ fn main(): i32 {
     // 2. Unequal prefixes & identical content
     let p1: StringView = "alpha";
     let p2: StringView = "alphabet";
-    var dyn_alpha = String.from("alp");
+    var dyn_alpha = String::from("alp");
     dyn_alpha.push_str("ha");
     if (!(p1 == dyn_alpha.view()) || !(dyn_alpha == p1) || !(p1 == dyn_alpha)) { return 10; }
     if (p1 == p2 || p2 == dyn_alpha || dyn_alpha == p2 || !(p2 != p1)) { return 11; }
@@ -113,17 +113,17 @@ fn main(): i32 {
     if (!check_pair(p1, dyn_alpha.view()) || !check_pair(p1, p2) || !check_pair(empty_v, p1)) {
         return 13;
     }
-    if (p1.compare(&p2) != Ordering.less || p2.compare(&p1) != Ordering.greater) { return 14; }
+    if (p1.compare(&p2) != Ordering::less || p2.compare(&p1) != Ordering::greater) { return 14; }
     if (hash::hash_one(99, 123, &p1) != hash::hash_one(99, 123, &dyn_alpha)) { return 15; }
     if (hash::hash_one(99, 123, &p1) == hash::hash_one(99, 123, &p2)) { return 16; }
 
     // 3. Unicode scalars, UTF-8 byte order (unsigned: non-ASCII > ASCII), no normalization
     let pre = "caf\\u{00E9}";
     let dec = "cafe\\u{0301}";
-    let s_pre = String.from("caf\\u{00E9}");
+    let s_pre = String::from("caf\\u{00E9}");
     let emoji1 = "\\u{1F600}";
     let emoji2 = "\\u{1F603}";
-    let s_e1 = String.from("\\u{1F600}");
+    let s_e1 = String::from("\\u{1F600}");
     if (!(pre == s_pre) || !(s_pre == pre) || pre == dec || s_pre == dec || dec == s_pre) {
         return 20;
     }
@@ -135,7 +135,7 @@ fn main(): i32 {
     }
     if (hash::hash_one(5, 6, &pre) != hash::hash_one(5, 6, &s_pre)) { return 23; }
     if (hash::hash_one(5, 6, &emoji1) != hash::hash_one(5, 6, &s_e1)) { return 24; }
-    if ("z".compare(&"\\u{00E9}") != Ordering.less || emoji1.compare(&emoji2) != Ordering.less) {
+    if ("z".compare(&"\\u{00E9}") != Ordering::less || emoji1.compare(&emoji2) != Ordering::less) {
         return 25;
     }
 
@@ -143,11 +143,11 @@ fn main(): i32 {
     let nul_a = "abc\\u{0000}x";
     let nul_b = "abc\\u{0000}y";
     if (nul_a == nul_b || !check_pair(nul_a, nul_b)) { return 30; }
-    if (nul_a.compare(&nul_b) != Ordering.less) { return 31; }
+    if (nul_a.compare(&nul_b) != Ordering::less) { return 31; }
 
     // 5. String Order agrees with StringView Order
-    let s_a = String.from("alpha");
-    let s_b = String.from("alphabet");
+    let s_a = String::from("alpha");
+    let s_b = String::from("alphabet");
     if (!(s_a < s_b) || s_a.compare(&s_b) != p1.compare(&p2)) { return 40; }
 
     return 0;
@@ -168,7 +168,7 @@ import std::string::String;
 import std::string::StringView;
 
 @serial::DenyUnknown
-struct Cfg impl toml::Decode, json::Decode {
+struct Cfg: toml::Decode, json::Decode {
     @toml::Rename { name: "port_num" }
     @json::Rename { name: "port_num" }
     pub port: i64;
@@ -177,14 +177,14 @@ struct Cfg impl toml::Decode, json::Decode {
 
 @xml::Root { name: "user" }
 @serial::DenyUnknown
-struct UserXml impl xml::Decode, xml::Encode {
+struct UserXml: xml::Decode, xml::Encode {
     @xml::Attribute
     pub id: i64;
     @xml::Rename { name: "display_name" }
     pub name: String;
 }
 
-struct CsvRow impl csv::Decode {
+struct CsvRow: csv::Decode {
     pub id: i64;
     @serial::Rename { name: "display_name" }
     pub name: String;

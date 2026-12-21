@@ -116,7 +116,7 @@ pub fn String::try_from_utf8_lossy(bytes: Slice<u8>): Self fails AllocError {
 ///
 /// fn main(): i32 {
 ///     let raw: u8[5] = [0x61, 0xF1, 0x80, 0x80, 0x62];
-///     let text = String.from_utf8_lossy(raw[0..5]);
+///     let text = String::from_utf8_lossy(raw[0..5]);
 ///     if (text == "a\u{FFFD}b") {
 ///         return 0;
 ///     }

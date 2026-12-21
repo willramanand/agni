@@ -8,7 +8,7 @@ fn apply<F: Fn(i32): i32>(f: F, x: i32): i32 {
 }
 
 fn main(): i32 {
-    var xs = ArrayList<i32>.new();
+    var xs = ArrayList<i32>::new();
     xs.push(4);
     xs.push(5);
     let a = apply(fn(x) => x + 1, 1);                                     // untyped param + no ret

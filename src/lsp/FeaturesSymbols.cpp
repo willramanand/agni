@@ -211,7 +211,8 @@ auto Server::DocumentSymbols(Document& document) const -> Json
             }
             name = {stop - std::min(stop - definition.m_Span.m_Start, definition.m_Name.size()), stop};
         }
-        symbols.Push(Symbol(DisplayType(definition.m_Owner) + "." + definition.m_Name, 26,
+        const std::string_view k_AssocSep = module.m_LanguageMode == LanguageMode::Beta2026 ? "::" : ".";
+        symbols.Push(Symbol(DisplayType(definition.m_Owner) + std::string(k_AssocSep) + definition.m_Name, 26,
                             "= " + DisplayType(definition.m_Type), k_Lines, definition.m_Span, name, m_Utf8));
     }
     // c-static-assert-ed3: module-level `static_assert(cond, "message");` items,

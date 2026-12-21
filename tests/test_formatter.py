@@ -66,10 +66,10 @@ class FormatterTests(unittest.TestCase):
     def test_written_owner_args_are_kept(self):
         # fmt-cx-fuzz find: `type H<T>.I.Name = X;` (E0419 program) lost its `<T>` (the parser
         # skipped the owner args without recording layout tokens); `fn H<T>.m` already kept them.
-        source=('module m;\ninterface G<A> { type Out; }\nstruct H<T> impl G<i32> { v: T; }\n'
-                'type  H<T>.G<i32>.Out = T;\ntype H<H<u8>>.G<i32>.Out = u8;\nfn H<T>.m(self: &Self) {}\n')
+        source=('module m;\ninterface G<A> { type Out; }\nstruct H<T>: G<i32> { v: T; }\n'
+                'type  H<T>::G<i32>::Out = T;\ntype H<H<u8>>::G<i32>::Out = u8;\nfn H<T>.m() {}\n')
         formatted=self.stable(source)
-        self.assertIn(b'\ntype H<T>.G<i32>.Out = T;\ntype H<H<u8>>.G<i32>.Out = u8;\nfn H<T>.m(self: &Self) {}\n',formatted)
+        self.assertIn(b'\ntype H<T>::G<i32>::Out = T;\ntype H<H<u8>>::G<i32>::Out = u8;\nfn H<T>.m() {}\n',formatted)
 
     def test_params_parameter_round_trips(self):
         # R5.8a (D615): the C++ formatter keeps `params` (layout polish = R5.8b).
@@ -99,12 +99,12 @@ class FormatterTests(unittest.TestCase):
         # D-C85: interfaces and conformance statements carry annotation ends too.
         source=('module targets;@target::os("linux") interface I{fn f();}'
                 'struct S{}@target::os("linux") S impl I;'
-                '@target::os("linux") S impl J;@target::os("linux") type S.T=i32;')
+                '@target::os("linux") S impl J;@target::os("linux") type S::T=i32;')
         formatted=self.stable(source)
         self.assertIn(b'@target::os("linux")\ninterface I',formatted)
         self.assertIn(b'@target::os("linux")\nS impl I;',formatted)
         self.assertIn(b'@target::os("linux")\nS impl J;',formatted)
-        self.assertIn(b'@target::os("linux")\ntype S.T = i32;',formatted)
+        self.assertIn(b'@target::os("linux")\ntype S::T = i32;',formatted)
 
     def test_target_annotations_break_on_static_assert(self):
         # c-static-assert-ed4: an annotated module static_assert breaks after its annotation like

@@ -1,33 +1,33 @@
 module interfaces;
 
 // R4c c2: interface declarations and conformances format like structs and methods.
-pub interface Shape{ type Unit; fn area(self:&Self):Self.Unit; fn scaled(self:&Self,k:i32):Self; }
-interface Pick{ fn pick(self:&Self,o:&i32):&i32 from self; }
-struct Square impl Shape,Pick{ side:i32; }
-type Square.Unit=i32;
-pub fn Square.area(self:&Square):i32{ return self.side*self.side; }
-    fn Square.scaled(self:&Self,k:i32):Self{ return Self{ side:self.side*k }; }
-fn Square.pick(self:&Square,o:&i32):&i32 from self{ return &self.side; }
+pub interface Shape{ type Unit; fn area():Self::Unit; fn scaled(k:i32):Self; }
+interface Pick{ fn pick(o:&i32):&i32 from self; }
+struct Square: Shape,Pick{ side:i32; }
+type Square::Unit=i32;
+pub fn Square.area():i32{ return self.side*self.side; }
+    fn Square.scaled(k:i32):Self{ return Self{ side:self.side*k }; }
+fn Square.pick(o:&i32):&i32 from self{ return &self.side; }
 
 fn main():i32{ let s=Square{ side:3 }; return s.area(); }
 
 // IS1 (spec section 11): conformance lists, statements, `type T.Name`, qualified receivers.
-interface Score{ fn score(self:&Self):i32; }
-struct Holder<T:Score> impl Score{ item:T; }
-struct Sprite impl Score,Debug{ position:i32; }
-struct Cell impl unsafe Share,Mul<f32>{ p:u8*; }
+interface Score{ fn score():i32; }
+struct Holder<T:Score>: Score{ item:T; }
+struct Sprite: Score,Debug{ position:i32; }
+struct Cell: unsafe Share,Mul<f32>{ p:u8*; }
 // R5.7b (D840): an unsafe interface; each conformance writes `impl unsafe`.
-pub   unsafe   interface Raw{ fn get(self:&Self):i32; }
-struct Grid impl  unsafe Raw{ n:i32; }
+pub   unsafe   interface Raw{ fn get():i32; }
+struct Grid:  unsafe Raw{ n:i32; }
 u8 impl unsafe Raw;
-enum Kind impl Score{ circle, square }
+enum Kind: Score{ circle, square }
 u32 impl Hash;
 q::Sq impl Shape,Debug;
 @target::os("linux") Vec3 impl Mul<f32>;
-type Bytes.Item=u8;
-type Vec3.Mul<f32>.Output=Vec3;
-@target::os("linux") type q::Sq.Unit=i32;
-fn Holder.score(self:&Self):i32{ return self.item.score(); }
-fn q::Sq.area(self:&q::Sq):i32{ return 1; }
-fn Vec3.Mul<f32>.mul(self:Vec3,rhs:f32):Vec3{ return self; }
-fn Pair.pick<C>(self:&Pair,c:C){}
+type Bytes::Item=u8;
+type Vec3::Mul<f32>::Output=Vec3;
+@target::os("linux") type q::Sq::Unit=i32;
+fn Holder.score():i32{ return self.item.score(); }
+fn q::Sq.area():i32{ return 1; }
+move fn Vec3::Mul<f32>.mul(rhs:f32):Vec3{ return self; }
+fn Pair.pick<C>(c:C){}

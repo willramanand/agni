@@ -103,7 +103,7 @@ fn total(s: Slice<i32>): i32 {
 }
 
 fn main(): i32 {
-    var xs = ArrayList<i32>.new();
+    var xs = ArrayList<i32>::new();
     xs.reserve(8);
     var i: i32 = 1;
     while (i <= 8) {
@@ -141,7 +141,7 @@ module arrays::edits;
 import std::collection::ArrayList;
 
 fn main(): i32 {
-    var xs = ArrayList<i32>.new();
+    var xs = ArrayList<i32>::new();
     let start: i32[4] = [1, 2, 4, 5];
     xs.extend_from_slice(&start);
     xs.insert(2, 3);
@@ -149,7 +149,7 @@ fn main(): i32 {
     let moved = xs.swap_remove(0);
     xs.truncate(2);
     xs.shrink_to_fit();
-    var want = ArrayList<i32>.new();
+    var want = ArrayList<i32>::new();
     want.push(5);
     want.push(3);
     if (xs != want || xs.capacity() != 2) {
@@ -177,20 +177,20 @@ import std::sync::AtomicShared;
 import std::string::String;
 
 fn main(): i32 {
-    let counting = AtomicShared.new(Counting.new(Heap {}));
+    let counting = AtomicShared::new(Counting::new(Heap {}));
     {
-        var names = ArrayList<String>.using(AllocRef.shared(counting.clone()));
-        names.push(String.from("alpha"));
-        names.push(String.from("be"));
-        names.push(String.from("gamma"));
+        var names = ArrayList<String>::using(AllocRef::shared(counting.clone()));
+        names.push(String::from("alpha"));
+        names.push(String::from("be"));
+        names.push(String::from("gamma"));
         names[1].push('t');          // `list[i]` borrows the element mutably
         names[1].push('a');
-        let last = names.pop() ?? String.new();   // moved out; the caller owns it now
+        let last = names.pop() ?? String::new();   // moved out; the caller owns it now
         if (last != "gamma" || names.len() != 2 || names[1] != "beta") {
             return 1;
         }
-        var grid = ArrayList<ArrayList<i32>>.new();
-        var row = ArrayList<i32>.new();
+        var grid = ArrayList<ArrayList<i32>>::new();
+        var row = ArrayList<i32>::new();
         row.push(7);
         grid.push(move row);
         if (grid[0][0] != 7) {
@@ -226,8 +226,8 @@ import std::sync::AtomicShared;
 
 fn main(): i32 {
     // `Failing` makes allocation request 0 fail, like an out-of-memory machine.
-    let broken = AtomicShared.new(Failing.new(Heap {}, 0));
-    var xs = ArrayList<i32>.using(AllocRef.shared(broken.clone()));
+    let broken = AtomicShared::new(Failing::new(Heap {}, 0));
+    var xs = ArrayList<i32>::using(AllocRef::shared(broken.clone()));
     let failed = match xs.try_push(1) {
         ok() => false,
         err(e) => true,
@@ -235,7 +235,7 @@ fn main(): i32 {
     if (!failed || xs.len() != 0) {
         return 1;
     }
-    var ys = ArrayList<i32>.new();
+    var ys = ArrayList<i32>::new();
     let reserved = match ys.try_reserve(4) {   // the heap does not fail here
         ok() => true,
         err(e) => false,
@@ -260,8 +260,8 @@ import std::shared::Shared;
 import std::sync::AtomicShared;
 
 fn main(): i32 {
-    let broken = AtomicShared.new(Failing.new(Heap {}, 0));
-    var xs = ArrayList<i32>.using(AllocRef.shared(broken.clone()));
+    let broken = AtomicShared::new(Failing::new(Heap {}, 0));
+    var xs = ArrayList<i32>::using(AllocRef::shared(broken.clone()));
     xs.push(1);
     return 0;
 }
@@ -287,7 +287,7 @@ struct Pair<T> {
 
 Pair<T: ops::Eq> impl ops::Eq;
 
-fn Pair<T: ops::Eq>.eq(self: &Self, other: &Self): bool {
+fn Pair<T: ops::Eq>.eq(other: &Self): bool {
     return self.a == other.a && self.b == other.b;
 }
 
@@ -311,8 +311,8 @@ import std::collection::ArrayList;
 struct Item { n: i32; }
 
 fn main() {
-    let a = ArrayList<Item>.new();
-    let b = ArrayList<Item>.new();
+    let a = ArrayList<Item>::new();
+    let b = ArrayList<Item>::new();
     let same = a == b;
 }
 ```
@@ -329,8 +329,8 @@ import std::collection::ArrayList;
 import std::string::String;
 
 fn main(): i32 {
-    var names = ArrayList<String>.new();
-    names.push(String.from("a"));
+    var names = ArrayList<String>::new();
+    names.push(String::from("a"));
     let all = names.as_mut_slice();
     let first = move all[0];   // E0206: use memory::replace(&mut all[0], v)
     return first.len() as i32;
@@ -355,7 +355,7 @@ import std::memory::AllocRef;
 struct Point { x: i32; y: i32; }
 
 fn main(): i32 {
-    var arena = Arena.new(AllocRef.heap());
+    var arena = Arena::new(AllocRef::heap());
     var round = 0;
     var total = 0;
     while (round < 3) {
@@ -381,8 +381,8 @@ import std::memory::AllocRef;
 import std::string::String;
 
 fn main(): i32 {
-    let arena = Arena.new(AllocRef.heap());
-    let name = arena.create(String.from("a"));   // E0102: String has a destructor
+    let arena = Arena::new(AllocRef::heap());
+    let name = arena.create(String::from("a"));   // E0102: String has a destructor
     return 0;
 }
 ```
@@ -403,12 +403,12 @@ import std::hash;
 import std::hash::Hash;
 import std::hash::SipHash13;
 
-struct Point impl Hash {
+struct Point: Hash {
     x: i32;
     y: i32;
 }
 
-fn Point.hash(self: &Self, state: &mut SipHash13) {
+fn Point.hash(state: &mut SipHash13) {
     self.x.hash(state);
     self.y.hash(state);
 }
@@ -419,7 +419,7 @@ fn main(): i32 {
     if (hash::hash_one(1, 2, &a) != hash::hash_one(1, 2, &b)) {
         return 1;
     }
-    var state = SipHash13.with_keys(1, 2);   // streaming: any split of the same bytes agrees
+    var state = SipHash13::with_keys(1, 2);   // streaming: any split of the same bytes agrees
     state.write_str("key");
     if (state.finish() == hash::hash_one(1, 2, &a)) {
         return 2;
@@ -441,12 +441,12 @@ import std::string::StringView;
 
 fn main(): i32 {
     let text: StringView = "key";
-    var state = SipHash13.with_keys(1, 2);
+    var state = SipHash13::with_keys(1, 2);
     state.write_str(text);
     if (state.finish() != hash::hash_one(1, 2, &text)) { return 1; }
-    var raw = SipHash13.with_keys(1, 2);
+    var raw = SipHash13::with_keys(1, 2);
     raw.write(text.bytes());
-    var split = SipHash13.with_keys(1, 2);
+    var split = SipHash13::with_keys(1, 2);
     split.write("k".bytes());
     split.write("ey".bytes());
     if (raw.finish() != split.finish()) { return 2; }
@@ -499,7 +499,7 @@ module collections::generic_method;
 import std::hash::Hasher;
 
 interface Digest {
-    fn hash<H: Hasher>(self: &Self, state: &mut H);
+    fn hash<H: Hasher>(state: &mut H);
 }
 ```
 
@@ -517,7 +517,7 @@ module collections::maps;
 import std::collection::Map;
 
 fn main(): i32 {
-    var ages = Map<u32, i32>.new();
+    var ages = Map<u32, i32>::new();
     let old = ages.insert(7, 30);       // null: 7 was new
     if (old != null) {
         return 1;
@@ -531,7 +531,7 @@ fn main(): i32 {
             return 3;
         }
     }
-    var counts = Map<u8, i32>.new();
+    var counts = Map<u8, i32>::new();
     for (c in "hello".bytes()) {
         *counts.get_or_insert(*c, 0) += 1;   // count each byte
     }
@@ -569,7 +569,7 @@ module collections::character_key;
 import std::collection::Map;
 
 fn main(): i32 {
-    var m = Map<char, i32>.new();
+    var m = Map<char, i32>::new();
     let c: char = 'x';
     let old = m.insert(c, 42);
     if let n = m.get(&c) { return *n; }
@@ -591,7 +591,7 @@ module collections::map_entries;
 import std::collection::Map;
 
 fn main(): i32 {
-    var counts = Map<u8, i32>.new();
+    var counts = Map<u8, i32>::new();
     for (c in "banana".bytes()) {
         *counts.entry(*c).or_insert(0) += 1;
     }
@@ -629,7 +629,7 @@ module collections::entry_chain;
 import std::collection::Map;
 
 fn main() {
-    var counts = Map<u8, i32>.new();
+    var counts = Map<u8, i32>::new();
     counts.entry(1).and_modify(fn(n: &mut i32) { *n += 1; }).or_insert(0);
 }
 ```
@@ -645,10 +645,10 @@ module collections::map_drain;
 import std::collection::Map;
 
 fn main(): i32 {
-    var stock = Map<u32, u32>.new();
+    var stock = Map<u32, u32>::new();
     let a = stock.insert(1, 10);
     let b = stock.insert(2, 20);
-    var delivery = Map<u32, u32>.new();
+    var delivery = Map<u32, u32>::new();
     let c = delivery.insert(2, 25);   // replaces 20
     let d = delivery.insert(3, 30);
     stock.extend(move delivery);
@@ -694,7 +694,7 @@ module collections::sets;
 import std::collection::Set;
 
 fn main(): i32 {
-    var seen = Set<u8>.new();
+    var seen = Set<u8>::new();
     var repeats = 0;
     for (c in "mississippi".bytes()) {
         if (!seen.insert(*c)) {   // false: already in the set
@@ -704,7 +704,7 @@ fn main(): i32 {
     if (seen.len() != 4 || repeats != 7) {
         return 1;
     }
-    var vowels = Set<u8>.new();
+    var vowels = Set<u8>::new();
     for (c in "aeiou".bytes()) {
         let fresh = vowels.insert(*c);
     }
@@ -744,7 +744,7 @@ import std::ops::Clone;
 import std::string::String;
 
 fn main(): i32 {
-    var counts = Map<String, i32>.new();
+    var counts = Map<String, i32>::new();
     *counts.get_or_insert_str("hits", 0) += 2;
     *counts.get_or_insert_str("hits", 99) += 1;
     let total = counts.get_str("hits");
@@ -756,12 +756,12 @@ fn main(): i32 {
         return 1;
     }
 
-    var a = Set<String>.new();
-    discard a.insert(String.from("alpha"));
-    discard a.insert(String.from("beta"));
-    var b = Set<String>.new();
-    discard b.insert(String.from("beta"));
-    discard b.insert(String.from("gamma"));
+    var a = Set<String>::new();
+    discard a.insert(String::from("alpha"));
+    discard a.insert(String::from("beta"));
+    var b = Set<String>::new();
+    discard b.insert(String::from("beta"));
+    discard b.insert(String::from("gamma"));
 
     let u = a.union_set(&b);
     let i = a.intersection_set(&b);
@@ -791,7 +791,7 @@ module collections::borrow_across_push;
 import std::collection::ArrayList;
 
 fn main(): i32 {
-    var xs = ArrayList<i32>.new();
+    var xs = ArrayList<i32>::new();
     xs.push(10);
     let first = &xs[0];
     xs.push(20);
@@ -808,13 +808,13 @@ import std::collection::{Map, OrderedMap, Bound};
 import std::hash::Hash;
 import std::ops::{Eq, Order};
 
-struct Cell impl Eq, Order, Hash {
+struct Cell: Eq, Order, Hash {
     x: i32;
     y: i32;
 }
 
 fn main(): i32 {
-    var grid = Map<Cell, i32>.with_seed(1, 2);
+    var grid = Map<Cell, i32>::with_seed(1, 2);
     let c = Cell { x: 2, y: 5 };
     discard grid.insert(c, 42);
     if let v = grid.get(&c) {
@@ -823,12 +823,12 @@ fn main(): i32 {
         return 2;
     }
 
-    var sorted = OrderedMap<Cell, i32>.new();
+    var sorted = OrderedMap<Cell, i32>::new();
     discard sorted.insert(Cell { x: 2, y: 0 }, 20);
     discard sorted.insert(Cell { x: 1, y: 9 }, 10);
     let hi = Cell { x: 2, y: 0 };
     var sum = 0;
-    for (kv in sorted.range(Bound.unbounded, Bound.excluded { value: &hi })) {
+    for (kv in sorted.range(Bound::unbounded, Bound::excluded { value: &hi })) {
         sum += *kv.1;
     }
     if (sum != 10) { return 3; }

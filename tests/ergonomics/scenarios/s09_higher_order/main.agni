@@ -29,7 +29,7 @@ fn compose<F: Fn(i32): i32, G: Fn(i32): i32>(f: F, g: G, x: i32): i32 {
 fn neg(x: i32): i32 => -x;
 
 fn main(): i32 {
-    var xs = ArrayList<i32>.new();
+    var xs = ArrayList<i32>::new();
     xs.push(1);
     xs.push(2);
     xs.push(3);

@@ -46,7 +46,7 @@ void CheckNamedLayoutArguments()
 }
 void CheckDefaultBodyOwnership()
 {
-    const auto k_Program = Testing::CheckModule("interface Value {fn get(self:&Self):u32{return 7;}}");
+    const auto k_Program = Testing::CheckModule("interface Value {fn get():u32{return 7;}}");
     const auto& module = k_Program.m_Units.front()->m_Module;
     const auto& requirement = module.m_Interfaces.front().m_Requirements.front();
     Require(!requirement.m_Body && requirement.m_DefaultTemplate &&

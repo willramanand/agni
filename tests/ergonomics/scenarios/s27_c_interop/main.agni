@@ -25,7 +25,7 @@ export C fn by_x(a: const void*, b: const void*): c_int {
 }
 
 fn c_len(text: StringView): usize {
-    let owned = match CString.from(text) {
+    let owned = match CString::from(text) {
         ok(s) => move s,
         err(e) => { return 0; },
     };

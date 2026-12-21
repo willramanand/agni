@@ -436,11 +436,17 @@ auto Server::BuiltinSite(Analysis& analysis, size_t offset) -> std::optional<std
     // StringView slice 3 (sv-std3): the type name itself hovers from the std
     // leaf's source (resolution: the lang item struct), so no builtin text
     // answers it here.
-    if (const auto* dot = k_Previous(k_At); k_At->m_Text == "from_utf8_unchecked" && dot && dot->m_Text == "." &&
-                                            dot != &tokens.front() && k_NamesStringView(dot - 1))
+    if (const auto* dot = k_Previous(k_At);
+        k_At->m_Text == "from_utf8_unchecked" && dot && (dot->m_Text == "." || dot->m_Text == "::") &&
+        dot != &tokens.front() && k_NamesStringView(dot - 1))
     {
-        return k_Answer("unsafe fn StringView.from_utf8_unchecked(bytes: Slice<u8>): "
-                        "StringView",
+        const bool k_Beta =
+            dot->m_Text == "::" ||
+            (analysis.m_Program && !analysis.m_Program->m_Units.empty() &&
+             analysis.m_Program->m_Units.front()->m_Module.m_LanguageMode == LanguageMode::Beta2026);
+        const std::string_view k_Sep = k_Beta ? "::" : ".";
+        return k_Answer("unsafe fn StringView" + std::string(k_Sep) +
+                            "from_utf8_unchecked(bytes: Slice<u8>): StringView",
                         "Views `bytes` as text without checking it. Contract: `bytes` is "
                         "well-formed UTF-8. Needs `unsafe { }` (E0830); binding or returning "
                         "the "

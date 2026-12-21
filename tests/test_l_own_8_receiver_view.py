@@ -99,10 +99,10 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
                     "    pub a: i32;\n"
                     "    pub b: i32;\n"
                     "}\n\n"
-                    "pub fn Pair.inner_a(self: &Self): i32 {\n"
+                    "pub fn Pair.inner_a(): i32 {\n"
                     "    return self.a;\n"
                     "}\n\n"
-                    "pub fn Pair.outer_a(self: &Self): i32 {\n"
+                    "pub fn Pair.outer_a(): i32 {\n"
                     "    return self.inner_a();\n"
                     "}\n"
                 ),
@@ -113,7 +113,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
                     "    pub p: Pair;\n"
                     "    pub tag: i32;\n"
                     "}\n\n"
-                    "pub fn Holder.read_outer(self: &Self): i32 {\n"
+                    "pub fn Holder.read_outer(): i32 {\n"
                     "    return self.p.outer_a();\n"
                     "}\n"
                 ),
@@ -163,7 +163,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
         exe = self.root / f"xpkg_bin{EXE}"
 
         def write_lib(explicit_view: bool, extra_body: str = "return self.a;") -> None:
-            sig = "self: &mut Self.{ a }" if explicit_view else "self: &mut Self"
+            sig = "pub fn Pair.bump_a(self: &mut Self.{ a }): i32" if explicit_view else "pub mut fn Pair.bump_a(): i32"
             write_tree(
                 pkg_lib,
                 {
@@ -173,11 +173,11 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
                         "    pub a: i32;\n"
                         "    pub b: i32;\n"
                         "}\n\n"
-                        f"pub fn Pair.bump_a({sig}): i32 {{\n"
+                        f"{sig} {{\n"
                         "    self.a += 1;\n"
                         "    return self.a;\n"
                         "}\n\n"
-                        "pub fn Pair.internal_helper(self: &Self): i32 {\n"
+                        "pub fn Pair.internal_helper(): i32 {\n"
                         f"    {extra_body}\n"
                         "}\n"
                     ),
@@ -286,7 +286,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
                         "    pub a: i32;\n"
                         "    pub b: i32;\n"
                         "}\n\n"
-                        "pub fn Pair.read_a(self: &Self): i32 {\n"
+                        "pub fn Pair.read_a(): i32 {\n"
                         f"    {ret}\n"
                         "}\n"
                     ),
@@ -347,8 +347,8 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
                 "main.agni": (
                     "module main;\n\n"
                     "struct Buf { val: i32; }\n"
-                    "fn Buf.get_val(self: &Self): i32 { return self.val; }\n"
-                    "fn Buf.add_val(self: &mut Self, delta: i32): i32 {\n"
+                    "fn Buf.get_val(): i32 { return self.val; }\n"
+                    "mut fn Buf.add_val(delta: i32): i32 {\n"
                     "    self.val += delta;\n"
                     "    return self.val;\n"
                     "}\n\n"
@@ -372,14 +372,14 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
                 "main.agni": (
                     "module main;\n\n"
                     "struct Buf { val: i32; }\n"
-                    "fn Buf.get_val(self: &Self): i32 { return self.val; }\n"
-                    "fn Buf.add_val(self: &mut Self, delta: i32): i32 {\n"
+                    "fn Buf.get_val(): i32 { return self.val; }\n"
+                    "mut fn Buf.add_val(delta: i32): i32 {\n"
                     "    self.val += delta;\n"
                     "    return self.val;\n"
                     "}\n\n"
                     "fn main(): i32 {\n"
                     "    var b = Buf { val: 21 };\n"
-                    "    return Buf.add_val(&mut b, b.get_val());\n"
+                    "    return Buf::add_val(&mut b, b.get_val());\n"
                     "}\n"
                 ),
             },
@@ -394,8 +394,8 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
                 "main.agni": (
                     "module main;\n\n"
                     "struct Buf { val: i32; }\n"
-                    "fn Buf.get_val(self: &Self): i32 { return self.val; }\n"
-                    "fn Buf.add_val(self: &mut Self, delta: i32): i32 {\n"
+                    "fn Buf.get_val(): i32 { return self.val; }\n"
+                    "mut fn Buf.add_val(delta: i32): i32 {\n"
                     "    self.val += delta;\n"
                     "    return self.val;\n"
                     "}\n\n"
@@ -420,7 +420,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
                     "module main;\n"
                     "import std::collection::ArrayList;\n\n"
                     "fn main(): i32 {\n"
-                    "    var xs = ArrayList<i32>.new();\n"
+                    "    var xs = ArrayList<i32>::new();\n"
                     "    xs.push(42);\n"
                     "    return xs[0];\n"
                     "}\n"
@@ -453,14 +453,14 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
                 storage = (
                     "module storage;\n"
                     "pub struct Pair { pub a: i32; pub b: i32; }\n"
-                    "pub fn Pair.read_a(self: &Self): i32 { return self.a; }\n"
+                    "pub fn Pair.read_a(): i32 { return self.a; }\n"
                 )
             else:
                 storage = (
                     "module storage;\n"
                     "pub struct Pair { pub a: i32; pub b: i32; }\n"
                     "pub fn added_top(): i32 { return 0; }\n"
-                    "pub fn Pair.read_a(self: &Self): i32 { return self.a + self.b; }\n"
+                    "pub fn Pair.read_a(): i32 { return self.a + self.b; }\n"
                 )
             write_tree(
                 proj,

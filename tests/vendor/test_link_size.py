@@ -330,12 +330,12 @@ def main():
     # own directive brings bcrypt) and draws a key.
     vg5 = {
         "vg5_list": "import std::collection::ArrayList;\n\nfn main(): i32 {\n"
-                    "    var xs = ArrayList<i32>.new();\n    xs.push(3);\n    return (xs.len() as i32) - 1;\n}\n",
+                    "    var xs = ArrayList<i32>::new();\n    xs.push(3);\n    return (xs.len() as i32) - 1;\n}\n",
         "vg5_seed": "import std::collection::Map;\n\nfn main(): i32 {\n"
-                    "    var m = Map<i32, i32>.with_seed(1, 2);\n    discard m.insert(1, 2);\n"
+                    "    var m = Map<i32, i32>::with_seed(1, 2);\n    discard m.insert(1, 2);\n"
                     "    return (m.len() as i32) - 1;\n}\n",
         "vg5_default": "import std::collection::Map;\n\nfn main(): i32 {\n"
-                       "    var m = Map<i32, i32>.new();\n    discard m.insert(1, 2);\n"
+                       "    var m = Map<i32, i32>::new();\n    discard m.insert(1, 2);\n"
                        "    return (m.len() as i32) - 1;\n}\n",
     }
     for label, body in vg5.items():

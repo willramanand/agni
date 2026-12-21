@@ -77,11 +77,11 @@ class Lc3Lc6Tests(unittest.TestCase):
         ):
             src = (
                 "module main;\n"
-                f"struct Box impl not {cap} {{ x: i32; }}\n"
+                f"struct Box: not {cap} {{ x: i32; }}\n"
                 f"{bound_fn}\n"
                 "fn probe(b: own Box) { need(b); }\n" if cap == "Transfer" else
                 "module main;\n"
-                f"struct Box impl not {cap} {{ x: i32; }}\n"
+                f"struct Box: not {cap} {{ x: i32; }}\n"
                 f"{bound_fn}\n"
                 "fn probe(b: &Box) { need(b); }\n"
             )
@@ -99,24 +99,24 @@ class Lc3Lc6Tests(unittest.TestCase):
         self.expect_error(copy_src, "E0102", needle="opted out of Copy at")
 
     def test_lc3_invalid_opt_outs_and_contradictions(self):
-        self.expect_error("module main; struct S impl unsafe not Share { x: i32; } fn main() {}",
+        self.expect_error("module main; struct S: unsafe not Share { x: i32; } fn main() {}",
                           "E0003")
-        self.expect_error("module main; struct S impl not unsafe Share { x: i32; } fn main() {}",
+        self.expect_error("module main; struct S: not unsafe Share { x: i32; } fn main() {}",
                           "E0003")
-        self.expect_error("module main; struct S impl not Plain { x: i32; } fn main() {}",
+        self.expect_error("module main; struct S: not Plain { x: i32; } fn main() {}",
                           "E0863")
-        self.expect_error("module main; interface I {} struct S impl not I { x: i32; } fn main() {}",
+        self.expect_error("module main; interface I {} struct S: not I { x: i32; } fn main() {}",
                           "E0863")
         self.expect_error(
             "module main;\n"
             "/// SAFETY: test\n"
-            "struct S impl unsafe Share, not Share { x: i32; }\n"
+            "struct S: unsafe Share, not Share { x: i32; }\n"
             "fn main() {}",
             "E0418",
         )
         self.expect_error(
             "module main;\n"
-            "pub struct S impl Copy, not Copy { pub x: i32; }\n"
+            "pub struct S: Copy, not Copy { pub x: i32; }\n"
             "fn main() {}",
             "E0418",
         )
@@ -129,7 +129,7 @@ class Lc3Lc6Tests(unittest.TestCase):
             "/// SAFETY: pure integer.\n"
             "Pure impl unsafe Share;\n"
             "/// SAFETY: raw pointer really needs override.\n"
-            "struct Raw impl unsafe Transfer { p: u8*; }\n"
+            "struct Raw: unsafe Transfer { p: u8*; }\n"
             "fn main() {}\n"
         )
         rc, data, _ = self.run_check(src, lint=True)
@@ -182,8 +182,8 @@ class Lc3Lc6Tests(unittest.TestCase):
         # Valid pub Copy & Plain promises (list, statement, enum, conditional generics).
         ok_src = (
             "module main;\n"
-            "pub struct Point impl Copy, Plain { pub x: i32; pub y: i32; }\n"
-            "pub enum Mode impl Copy { Fast, Slow { v: u32 } }\n"
+            "pub struct Point: Copy, Plain { pub x: i32; pub y: i32; }\n"
+            "pub enum Mode: Copy { Fast, Slow { v: u32 } }\n"
             "pub struct Pair<T> { pub a: T; pub b: T; }\n"
             "Pair<T: Copy> impl Copy;\n"
             "Pair<T: Plain> impl Plain;\n"
@@ -200,22 +200,22 @@ class Lc3Lc6Tests(unittest.TestCase):
         rc, data, _ = self.run_check(ok_src)
         self.assertEqual(rc, 0, data)
         # Cannot assert Copy or Plain unsafely.
-        self.expect_error("module main; pub struct P impl unsafe Copy { pub x: i32; } fn main() {}",
+        self.expect_error("module main; pub struct P: unsafe Copy { pub x: i32; } fn main() {}",
                           "E0102")
-        self.expect_error("module main; pub struct P impl unsafe Plain { pub x: i32; } fn main() {}",
+        self.expect_error("module main; pub struct P: unsafe Plain { pub x: i32; } fn main() {}",
                           "E0832")
         # Invalid Copy promise rejected at declaration.
         self.expect_error(
-            "module main; pub struct Bad impl Copy { x: own i32; } fn main() {}",
+            "module main; pub struct Bad: Copy { x: own i32; } fn main() {}",
             "E0102", needle="cannot satisfy `impl Copy`",
         )
         # Invalid Plain promise (concrete padding & enum) rejected at declaration.
         self.expect_error(
-            "module main; pub struct BadPad impl Plain { pub a: u8; pub b: u32; } fn main() {}",
+            "module main; pub struct BadPad: Plain { pub a: u8; pub b: u32; } fn main() {}",
             "E0832", needle="cannot satisfy `impl Plain`",
         )
         self.expect_error(
-            "module main; pub enum BadEnum impl Plain { A } fn main() {}",
+            "module main; pub enum BadEnum: Plain { A } fn main() {}",
             "E0832", needle="cannot satisfy `impl Plain`",
         )
         # Generic padding must be caught AT DECLARATION even with no failing instantiation!
@@ -240,7 +240,7 @@ class Lc3Lc6Tests(unittest.TestCase):
         dep_src = (
             "module dep;\n"
             "pub struct PublicPlain { pub x: i32; }\n"
-            "pub struct PromisedCopy impl Copy { pub x: i32; }\n"
+            "pub struct PromisedCopy: Copy { pub x: i32; }\n"
         )
         user_unpromised_copy = (
             "module main;\n"
@@ -349,7 +349,7 @@ class Lc3Lc6Tests(unittest.TestCase):
         strict_env = {"AGNI_STRICT_CAPABILITY_PROMISES": "1"}
         ok_strict = (
             "module main;\n"
-            "pub struct OnlyPlain impl Plain { pub x: i32; }\n"
+            "pub struct OnlyPlain: Plain { pub x: i32; }\n"
             "pub struct Wrap<T> { pub v: T; }\n"
             "Wrap<T: Plain> impl Plain;\n"
             "fn need_copy<T: Copy>() {}\n"
@@ -434,7 +434,7 @@ class Lc3Lc6Tests(unittest.TestCase):
         non_id_src = (
             "module main;\n"
             "/// SAFETY: raw pointer node.\n"
-            "struct Node<T> impl unsafe Share { next: (own Node<u8*>)?; v: T; }\n"
+            "struct Node<T>: unsafe Share { next: (own Node<u8*>)?; v: T; }\n"
             "fn main() {}\n"
         )
         rc4, data4, _ = self.run_check(non_id_src, lint=True)

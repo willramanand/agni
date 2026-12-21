@@ -45,8 +45,8 @@ struct Cell<T> public=1 copyable=0 cleanup=0 results=0 released_linear=0 interio
 struct World public=1 copyable=0 cleanup=0 results=0 released_linear=0 interior=0 borrows=0 mutable_borrows=0 loan_drop=0 share=1 transfer=1 reload_safe=1 plain=0 zero_valid=1 strict_promises=1 destructor=0 c=0 u=0 linear=0 {events:i32 public=1;velocities:i32 public=1 pkg;hidden:u32 public=0;}
 const offset:i32=5
 pkg_only helper
-fn World.step(&mut (surface.World),):i32 receiver=1 abi=0C references=non_escaping rview=mut:events,&:velocities replace=0 unsafe=0 never=0 async=0 const=0 features=
-fn World.noop(&(surface.World),):i32 receiver=1 abi=0C references=non_escaping rview= replace=0 unsafe=0 never=0 async=0 const=0 features=
+fn World.step(&mut (surface.World),):i32 receiver=1 rmode=4 abi=0C references=non_escaping rview=mut:events,&:velocities replace=0 unsafe=0 never=0 async=0 const=0 features=
+fn World.noop(&(surface.World),):i32 receiver=1 rmode=4 abi=0C references=non_escaping rview= replace=0 unsafe=0 never=0 async=0 const=0 features=
 fn identity<T>(T,):T receiver=0 abi=0C references=non_escaping replace=0 unsafe=0 never=0 async=0 const=0 features=
 const fn agni_fn_surface$bump  $0{0  - - -{8 (6 + i32(3 n i32 $0)(3 offset i32 5 0 0 0)) - - - - - -} - - - -}
 fn bump(i32,):i32 receiver=0 abi=0C references=non_escaping replace=0 unsafe=0 never=0 async=0 const=1 features=
@@ -107,7 +107,7 @@ void TestSurface()
     Program program = Checked(k_Source);
     const auto k_Baseline = ReadSurface(program);
     Require(k_Baseline.m_Text == k_Interface, "interface spelling changed");
-    Require(ToHex(k_Baseline.m_Split.m_Decl) == "968ef4f897a79056acd5077322adceaf6fcb586210f7a5ed72c0c9f647b1c34a",
+    Require(ToHex(k_Baseline.m_Split.m_Decl) == "fe9091ef81106b447957aafb455623d6197e018f011effa87351de36bfe656dd",
             "decl hash changed");
     Require(ToHex(k_Baseline.m_Split.m_Layout) == "385783b26610f326107a47890a8ac68311d24392335726887c1cf4a5922de6a6",
             "layout hash changed");
@@ -117,9 +117,9 @@ void TestSurface()
     Require(ToHex(k_Baseline.m_Split.m_InlineBody) ==
                 "25a8fcaeda1507a212ea652d52b661d98ac9145ed2df2c796763d53598352013",
             "inline_body hash changed");
-    Require(k_Baseline.m_Deep == "0c02aa318f157b9a2557d8c8908aa918731f14f88448ed043ac8845e85a24d96",
+    Require(k_Baseline.m_Deep == "6541b9faeb4661f9361d754d68a236210965ab71f6214af8346abb7d4aaec689",
             "deep hash changed");
-    Require(k_Baseline.m_Visible == "7fa2b833e9b03e2a3745d81c95647e08e61d81d3dcdc3394211164b8b4f4d21f",
+    Require(k_Baseline.m_Visible == "d6c6d5a332bd80ac9f601ced42c9a40153d91789d2f45e1c3ede49cd066c662f",
             "visible hash changed");
     Require(k_Baseline == ReadSurface(program), "memoized surface differs");
 

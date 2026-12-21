@@ -48,13 +48,13 @@ void TestEarlyInstance()
 {
     auto program = Testing::CheckModule(R"(
 fn inspect(c:&Core<Null>):u32 { return c.raw.x + c.held.v.x; }
-interface Backend { type Device; fn make(): Self.Device; }
+interface Backend { type Device; fn Self::make(): Self::Device; }
 struct Device { x:u32; }
-struct Null impl Backend {}
-type Null.Device = Device;
-fn Null.make(): Device { return Device { x: 42 }; }
+struct Null: Backend {}
+type Null::Device = Device;
+fn Null::make(): Device { return Device { x: 42 }; }
 struct Hold<X> { v:X; }
-struct Core<B: Backend> { raw:B.Device; held:Hold<B.Device>; }
+struct Core<B: Backend> { raw:B::Device; held:Hold<B::Device>; }
 )");
     const auto& types = *program.m_Structures;
     const auto* generic = types.at("test.Core");
@@ -97,7 +97,7 @@ void TestPromises()
     unit.m_Module.m_Structures.at(0).m_SnapshotHydrated = true;
     PreviewCapabilityPromises(program);
     Require(warnings.size() == 2, "preview warned on a hydrated declaration");
-    const auto k_Padded = Testing::CheckModule("struct Padded impl Plain {a:u8; b:u32;}", true);
+    const auto k_Padded = Testing::CheckModule("struct Padded: Plain {a:u8; b:u32;}", true);
     Require(k_Padded.m_Units.front()->m_Source->m_Diagnostics.at(0).m_Code == "E0832",
             "padding lost its explicit Plain diagnostic");
     auto generic = Testing::CheckModule("struct Adjacent<T:Plain> {a:T; b:T;} struct Varied<T:Plain> {a:u8; "

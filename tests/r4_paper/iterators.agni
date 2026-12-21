@@ -17,17 +17,17 @@ import std::io;
 import std::iter::Iterator;
 import std::slice;
 
-ref struct Items<T> impl Iterator {
+ref struct Items<T>: Iterator {
     rest: Slice<T>;
 }
 
-type Items.Item = &T;
+type Items::Item = &T;
 
-fn Items.over(items: Slice<T>): Items<T> {
+fn Items::over(items: Slice<T>): Items<T> {
     return { rest: items };
 }
 
-fn Items.next(self: &mut Items<T>): &T? from self.rest {
+mut fn Items.next(): &T? from self.rest {
     if (self.rest.len() == 0) {
         return null;
     }
@@ -36,13 +36,13 @@ fn Items.next(self: &mut Items<T>): &T? from self.rest {
     return first;
 }
 
-ref struct ItemsMut<T> impl Iterator {
+ref struct ItemsMut<T>: Iterator {
     rest: SliceMut<T>;
 }
 
-type ItemsMut.Item = &mut T;
+type ItemsMut::Item = &mut T;
 
-fn ItemsMut.next(self: &mut ItemsMut<T>): &mut T? from self.rest {
+mut fn ItemsMut.next(): &mut T? from self.rest {
     if (self.rest.len() == 0) {
         return null;
     }
@@ -74,7 +74,7 @@ fn bump_pair(parts: SliceMut<u32>) {
     }
 }
 
-fn count<ref I: Iterator, F: Fn(&I.Item): bool>(var it: I, keep: F): usize {
+fn count<ref I: Iterator, F: Fn(&I::Item): bool>(var it: I, keep: F): usize {
     var n: usize = 0;
     while (true) {
         if let item = it.next() {
@@ -89,7 +89,7 @@ fn count<ref I: Iterator, F: Fn(&I.Item): bool>(var it: I, keep: F): usize {
 }
 
 fn pair(parts: Slice<u32>): u32 {
-    var it = Items.over(parts);
+    var it = Items::over(parts);
     let a = it.next();
     let b = it.next();
     if let x = a {
@@ -101,7 +101,7 @@ fn pair(parts: Slice<u32>): u32 {
 }
 
 fn sum(parts: Slice<u32>): u32 {
-    var it = Items.over(parts);
+    var it = Items::over(parts);
     var total: u32 = 0;
     while (true) {
         if let x = it.next() {
@@ -115,9 +115,9 @@ fn sum(parts: Slice<u32>): u32 {
 
 fn report(out: &mut Buffer, parts: Slice<u32>) fails FormatOverflow {
     let limit: u32 = 10;
-    let big = count(Items.over(parts), fn(x: & &u32): bool => **x > limit);
+    let big = count(Items::over(parts), fn(x: & &u32): bool => **x > limit);
     let empty: u32[0] = [];
-    let none = count(Items<u32>.over(&empty), fn(x: & &u32): bool => true);
+    let none = count(Items<u32>::over(&empty), fn(x: & &u32): bool => true);
     try out.try_write($"pair={pair(parts)} sum={sum(parts)} big={big} none={none}\n");
     return ok();
 }
@@ -127,7 +127,7 @@ fn main(): i32 {
     bump_each(&mut parts);
     bump_pair(&mut parts);
     var storage: u8[128] = [0; 128];
-    var out = Buffer.over(&mut storage);
+    var out = Buffer::over(&mut storage);
     let r = match report(&mut out, &parts) {
         ok() => 0,
         err(e) => 1,

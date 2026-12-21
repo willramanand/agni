@@ -25,7 +25,7 @@ namespace
 using Testing::Require;
 void TestDefaultMethodArena()
 {
-    auto program = Testing::CheckModule("interface Value {fn get(self:&Self):u32{return 7;}} struct Item {}");
+    auto program = Testing::CheckModule("interface Value {fn get():u32{return 7;}} struct Item {}");
     auto& unit = *program.m_Units.front();
     const auto& interface = unit.m_Module.m_Interfaces.front();
     const auto& requirement = interface.m_Requirements.front();

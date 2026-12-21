@@ -108,7 +108,7 @@ auto main() -> int
     // engine override bypasses the small-body shortcut for both runs.
     constexpr Case k_Cases[] = {
         {"module flow; struct Pair { a:i32; b:i32; } fn "
-         "Pair.read(self:&Pair):i32{return self.a;} fn use(p:&Pair):i32{return "
+         "Pair.read():i32{return self.a;} fn use(p:&Pair):i32{return "
          "p.read();}",
          201, 145, 3},
         {"module flow; fn first():i32{var n:i32=1; let r=&n; let a=*r; let "
