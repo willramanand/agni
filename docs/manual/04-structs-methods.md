@@ -900,6 +900,89 @@ fn main(): i32 {
 }
 ```
 
+## Language mode 2026
+
+When a package opts into `language = "2026"` in `agni.toml` (or you pass `--language=2026`), Agni uses a
+streamlined OO syntax while keeping the same value-type layout, ownership, and interface rules. See the
+[OO syntax migration guide](../migration/oo-syntax.md) to migrate existing code with
+`agni fix --migrate=oo-syntax`.
+
+```agni ignore
+module structs::mode_2026;
+
+interface Damageable {
+    mut fn take_damage(amount: i32);
+}
+
+interface Healable {
+    mut fn heal(amount: i32);
+}
+
+interface Living: Damageable, Healable {}
+
+struct Health: Living {
+    value: i32;
+}
+
+mut fn Health.take_damage(amount: i32) {
+    self.value -= amount;
+}
+
+mut fn Health.heal(amount: i32) {
+    self.value += amount;
+}
+
+struct Player: Living(health) {
+    health: Health;
+}
+
+struct Point {
+    x: i32;
+    y: i32;
+}
+
+fn Point::create(x: i32, y: i32 = 0): Point {
+    return Point { x, y };
+}
+
+fn Point.sum(): i32 => self.x + self.y;
+
+move fn Point.into_x(): i32 => self.x;
+
+fn main(): i32 {
+    let origin: Point = .create(100);
+    let p = Point::create(20, 22);
+    return origin.x + p.sum() + p.into_x() - 120;
+}
+```
+
+Key rules in `language = "2026"`:
+
+- **Implicit receivers.** On a method declared on a type, `fn` binds `self: &Self`, `mut fn` binds
+  `self: &mut Self`, and `move fn` binds `self: Self`. Omit `self` from the parameter list.
+- **Preserved explicit receiver forms.** Write explicit receivers for `pin self`, field-scoped views
+  (`self: &mut World.{entities, clock}`), and destructors (`drop fn T(self: &mut T) { ... }`).
+- **`fn Type::name` and `::` type-level access.** Declare and call associated/static functions with
+  `::` (`fn Point::create(...)`, `Point::create(20, 22)`, `T::make(1)`), and qualify interface paths
+  with `::` (`fn Vec3::Mul<i32>.mul(...)`, `Vec3::Mul<i32>::mul(v, 2)`). Instance method declarations
+  and member access continue to use `.` (`fn Point.sum()`, `p.sum()`).
+- **Direct conformances.** Declare unconditional conformances on the type head with `:` instead of
+  `impl`: `struct S: I { ... }` (and `struct S: unsafe I { ... }` for an `unsafe interface`).
+  Conditional conformances (`Box<T: Eq> impl Eq;`) and standalone conformances (`u32 impl Hash;`) keep
+  their `impl` statements.
+- **Interface composition.** Combine super-interfaces directly with `:`:
+  `interface Living: Damageable, Healable`.
+- **Explicit field delegation.** Forward an interface's requirements to a field in the type head:
+  `struct Player: Living(health)`.
+- **Struct field shorthand.** When a local variable matches the field name, write `Point { x, y }`
+  instead of `Point { x: x, y: y }`.
+- **Contextual calls.** When the expected type is known from context (a typed `let`, argument, or
+  return), call a factory with a leading dot: `let p: Point = .create(100);`.
+- **Trailing constant parameter defaults.** Functions and inherent methods may supply trailing constant
+  default arguments (`fn Point::create(x: i32, y: i32 = 0): Point`). Defaults apply to direct calls
+  only, are forbidden on interface requirements and on concrete implementations of interface
+  requirements, and there are no named arguments.
+
 ## Unsafe code
 
 `unsafe fn`, `unsafe { }` blocks, raw pointers, layout queries and byte-level operations have

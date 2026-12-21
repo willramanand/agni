@@ -419,6 +419,60 @@ fn head(xs: Slice<i32>): i32 {
 fn main() {}
 ```
 
+## Language mode 2026
+
+When a package opts into `language = "2026"` in `agni.toml` (or you pass `--language=2026`), enum paths
+and conformances follow the 2026 rules. See the [OO syntax migration guide](../migration/oo-syntax.md)
+for the full rewrite table and migration command.
+
+```agni ignore
+module enums::mode_2026;
+
+interface Describe {
+    fn tag(): i32;
+}
+
+enum Event: Describe {
+    quit,
+    resize { width: i32, height: i32 },
+}
+
+fn Event.tag(): i32 => match self {
+    .quit => 0,
+    .resize { width, height } => *width + *height,
+};
+
+enum Code: u16 impl Describe {
+    ok = 0,
+    failed = 1,
+}
+
+fn Code.tag(): i32 => self.raw() as i32;
+
+c enum Color: u32 impl Describe {
+    red = 1,
+    blue = 2,
+}
+
+fn Color.tag(): i32 => self.raw() as i32;
+
+fn main(): i32 {
+    let event = Event::resize { width: 20, height: 22 };
+    let code = Code::ok;
+    let color = Color::red;
+    return event.tag() + code.tag() + color.tag() - 1;
+}
+```
+
+- **Type-qualified variant access uses `::`.** Write `Event::resize { width: 20, height: 22 }` instead
+  of `Event.resize { ... }`. Contextual `.resize { ... }` still works when the enum type is expected.
+- **Direct enum conformances use `:`.** Unbacked native enums declare conformances directly on the
+  header: `enum E: I { ... }` (and `enum E: unsafe I { ... }` for an `unsafe interface`).
+- **Backed native enums keep `impl`.** Because `:` already introduces the backing integer type, write
+  `enum Code: u16 impl I { ... }`.
+- **C enums keep `impl`.** Likewise, C-representation enums declare conformances with `impl`:
+  `c enum Color: u32 impl I { ... }`.
+
 ## Why this design
 
 - **`T?` as a built-in wrapper with implicit `T -> T?` promotion.** Writing `return { points: 42 };` in a

@@ -30,7 +30,7 @@ See [Choose a command](../manual/02-toolchain.md#choose-a-command) for routing a
 | last expression as the result | `return value;` always (or an `=> expr` body) | spec 4 |
 | `impl I for T { fn m(..) }` | `struct T impl I { .. }` + module-scope `fn T.m(self: &T, ..)` | spec 11, manual 04 |
 | `impl T { fn new() }` | `fn T.new(): T` or `fn T.create(): T`, called `T.create()` | spec 4 |
-| `T::create()` / `String::new()` | `T.create()` (`.` for type members, `::` only for modules) | spec 4 |
+| `T::create()` / `String::new()` | Legacy: `T.create()` (`.` for type members, `::` for modules). Mode 2026: `T::create()` / `Enum::variant` | spec 4, migration |
 | `unsafe impl Send for T` | `struct T impl unsafe I` (only for an `unsafe interface`) | spec 11, manual 14 |
 | `impl I for u32` (foreign type) | statement `u32 impl I;` in the interface's module | spec 11 |
 | `Result<T, E>` + `?` | `fn f(): T fails E` + prefix `try f()`; `return ok(v);` / `err(e)` | spec 8, manual 09 |
@@ -526,6 +526,70 @@ fn main(): i32 {
   through `&mut` is called as `(*h)(e)`; `&&T` lexes as `&&` (write `& &T`).
 - Suspected compiler or std bug: write a minimal repro (<= 15 lines) first, then a friction-log entry or a
   debt row with it. Document any workaround alongside the reproduction.
+
+## Language mode 2026
+
+New packages can opt into `language = "2026"` via `agni new --language=2026`, or by adding
+`language = "2026"` under `[package]` in `agni.toml` (or passing `--language=2026` on CLI commands).
+Existing packages migrate with:
+
+- `agni fix --migrate=oo-syntax --dry-run` — preview mechanical rewrites and preserved exceptions.
+- `agni fix --migrate=oo-syntax --apply` — apply rewrites across the package and verify under `--language=2026`.
+- `agni fmt --language=2026` — format sources using 2026 syntax rules.
+- `agni doc --language=2026` — generate documentation in 2026 mode.
+
+See the [OO syntax migration guide](../migration/oo-syntax.md) for whole-package scope and details.
+
+When targeting `language = "2026"`, emit these idiomatic forms:
+
+- **Implicit receivers:** `fn` (`&Self`), `mut fn` (`&mut Self`), `move fn` (`Self`); omit `self`
+  from the parameter list.
+- **Preserved explicit receivers:** keep explicit syntax for `pin self`, field-scoped views
+  (`self: &mut World.{...}`), and `drop fn`.
+- **Type-level `::` access:** `fn Type::assoc` for associated/static functions, `Type::create(...)`,
+  `Enum::variant`, `T::make(...)`. Keep `.` for instance method declarations (`fn/mut fn/move fn Type.name`)
+  and instance member access (`p.sum()`).
+- **Conformances:** `struct S: I` and `enum E: I` for direct conformances. Keep `impl` for backed
+  native enums (`enum Code: u16 impl I`), C enums (`c enum Color: u32 impl I`), conditional
+  conformances (`Box<T: Eq> impl Eq;`), and standalone conformances (`u32 impl Hash;`).
+- **Interface composition:** `interface Living: Damageable, Healable`.
+- **Explicit field delegation:** `struct Player: Living(health)`.
+- **Struct field shorthand:** `Point { x, y }`.
+- **Contextual calls:** `.create(100)` when the expected type is known.
+- **Parameter defaults:** trailing constant defaults only, direct calls only, forbidden on interface
+  requirements and concrete implementations of interface requirements, and no named arguments.
+
+```agni ignore
+module agents::mode_2026;
+
+interface Damageable { mut fn take_damage(amount: i32); }
+interface Healable { mut fn heal(amount: i32); }
+interface Living: Damageable, Healable {}
+
+struct Health: Living { value: i32; }
+mut fn Health.take_damage(amount: i32) { self.value -= amount; }
+mut fn Health.heal(amount: i32) { self.value += amount; }
+
+struct Player: Living(health) { health: Health; }
+
+struct Point { x: i32; y: i32; }
+fn Point::create(x: i32, y: i32 = 0): Point => Point { x, y };
+fn Point.sum(): i32 => self.x + self.y;
+mut fn Point.shift(dx: i32) { self.x += dx; }
+move fn Point.take_x(): i32 => self.x;
+
+interface Describe { fn tag(): i32; }
+enum Code: u16 impl Describe { ok = 0 }
+fn Code.tag(): i32 => self.raw() as i32;
+c enum Color: u32 impl Describe { red = 1 }
+fn Color.tag(): i32 => self.raw() as i32;
+
+fn main(): i32 {
+    var p: Point = .create(40);
+    p.shift(2);
+    return p.take_x();
+}
+```
 
 ## Where to look
 

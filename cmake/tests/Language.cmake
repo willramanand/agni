@@ -331,3 +331,24 @@ set_tests_properties(as07-empty-slice PROPERTIES LABELS fast TIMEOUT 300)
 add_test(NAME as11-params-regression COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_as11_params_regression.py"
   "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-as11-work")
 set_tests_properties(as11-params-regression PROPERTIES LABELS fast TIMEOUT 300)
+add_test(NAME oo-stage-b COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_oo_stage_b.py"
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-oo-stage-b-work")
+set_tests_properties(oo-stage-b PROPERTIES LABELS fast TIMEOUT 180)
+add_test(NAME oo-stage-c COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_oo_stage_c.py"
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-oo-stage-c-work")
+set_tests_properties(oo-stage-c PROPERTIES LABELS fast TIMEOUT 180)
+add_test(NAME oo-stage-d COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_oo_stage_d.py"
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-oo-stage-d-work")
+set_tests_properties(oo-stage-d PROPERTIES LABELS fast TIMEOUT 180)
+add_test(NAME oo-stage-e COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_oo_stage_e.py"
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-oo-stage-e-work")
+set_tests_properties(oo-stage-e PROPERTIES LABELS fast TIMEOUT 180)
+add_test(NAME oo-stage-f COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_oo_stage_f.py"
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-oo-stage-f-work")
+set_tests_properties(oo-stage-f PROPERTIES LABELS fast TIMEOUT 180)
+add_test(NAME oo-stage-f1 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_oo_stage_f1.py"
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-oo-stage-f1-work")
+set_tests_properties(oo-stage-f1 PROPERTIES LABELS fast TIMEOUT 180)
+add_test(NAME oo-stage-g COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_oo_stage_g.py"
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-oo-stage-g-work")
+set_tests_properties(oo-stage-g PROPERTIES LABELS fast TIMEOUT 180)

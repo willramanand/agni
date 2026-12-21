@@ -2327,11 +2327,51 @@ private:
             }
             if (!sawAs && k_Start < k_End)
             {
-                // Checker-lowered C enum / backed enum constant (`C.One`, `B.One`).
-                const auto k_Dots = FindTypeLevelDots(k_Start, k_End, true);
-                for (const size_t k_DotIdx : k_Dots)
+                // Checker-lowered C enum / backed enum constant (`C.One`, `B.One`) or
+                // retype/conversion call (`StringView.from_utf8_unchecked(bytes)`, `char.from_u32(x)`).
+                size_t headEnd = k_End;
+                int angleDepth = 0;
+                for (size_t i = k_Start; i < k_End; ++i)
                 {
-                    AddEdit(m_Tokens[k_DotIdx].m_Span, "::", "oo-syntax.type-level-const");
+                    if (m_Tokens[i].m_Text == "<")
+                    {
+                        ++angleDepth;
+                    }
+                    else if (IsClosingAngle(m_Tokens[i].m_Text))
+                    {
+                        angleDepth = std::max(0, angleDepth - static_cast<int>(m_Tokens[i].m_Text.size()));
+                    }
+                    else if (angleDepth == 0 && (m_Tokens[i].m_Text == "(" || m_Tokens[i].m_Text == "{"))
+                    {
+                        headEnd = i;
+                        break;
+                    }
+                }
+                bool boundReceiverPrefix = false;
+                if (headEnd < k_End && !expr->m_Args.empty() && expr->m_Args[0])
+                {
+                    if (expr->m_Args[0]->m_Autoref)
+                    {
+                        boundReceiverPrefix = true;
+                    }
+                    else
+                    {
+                        const Span k_Arg0Span = expr->m_Args[0]->m_Span;
+                        if (k_Arg0Span.m_Start == expr->m_Span.m_Start && k_Arg0Span.m_End > k_Arg0Span.m_Start &&
+                            k_Arg0Span.m_End < m_Tokens[headEnd].m_Span.m_Start)
+                        {
+                            boundReceiverPrefix = true;
+                        }
+                    }
+                }
+                if (!boundReceiverPrefix)
+                {
+                    const auto k_Dots = FindTypeLevelDots(k_Start, headEnd, true);
+                    const char* k_Rule = headEnd < k_End ? "oo-syntax.type-level-call" : "oo-syntax.type-level-const";
+                    for (const size_t k_DotIdx : k_Dots)
+                    {
+                        AddEdit(m_Tokens[k_DotIdx].m_Span, "::", k_Rule);
+                    }
                 }
             }
             break;
